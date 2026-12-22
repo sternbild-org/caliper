@@ -34,7 +34,7 @@ enum class DType : uint8_t { F32, F16, BF16, I64, I32, U8, U16, U32 };
 size_t dtype_size(DType dt) noexcept;
 const char* dtype_name(DType dt) noexcept;
 
-enum class DeviceType : uint8_t { CPU, Metal, CUDA };
+enum class DeviceType : uint8_t { CPU, CUDA, Metal };
 struct Device {
     DeviceType type = DeviceType::CPU;
     int index = 0;
@@ -48,6 +48,8 @@ struct Device {
 ```
 
 `dtype_size()` returns the byte width of one element, and `dtype_name()` returns the wire string (`"f32"`, `"f16"`, `"bf16"`, `"i64"`, `"i32"`, `"u8"`, `"u16"`, or `"u32"`).
+
+`DeviceType` uses the values of `CaliperDeviceKind` in Caliper SDK. Rebuild C++ clients and libraries together because tensor views pass this byte between them. Caliper Net does not transmit this byte.
 
 ## Tensor View Type
 

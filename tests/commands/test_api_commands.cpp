@@ -46,6 +46,7 @@
 #include <sys/socket.h>
 #include <sys/time.h>
 #include <unistd.h>
+#include "../support/mcp_connection.h"
 #include "../support/test_wait.h"
 
 namespace fs = std::filesystem;
@@ -57,13 +58,14 @@ namespace {
 
 const std::string kToken = "api_commands_token-0123456789abcdef";      // the person's: origin api
 const std::string kMcpToken = "api_commands_mcp-token-0123456789abcd";  // the API file's: origin mcp
+std::string g_mcp_token;     // an MCP connection of the running SessionApp: origin mcp
 std::string g_agent_token;   // issued by the running SessionApp: origin agent
 std::string g_session_token;   // a browser session's (api_server.h, THE BROWSER SESSION): origin ui
 
 // The token whose origin a request runs from: the origin is the token's, and
 // X-Caliper-Origin, which these helpers still send, is ignored.
 const std::string& token_for(const std::string& origin) {
-    if (origin == "mcp") return kMcpToken;
+    if (origin == "mcp") return g_mcp_token;
     if (origin == "agent") return g_agent_token;
     if (origin == "ui") return g_session_token;
     return kToken;
@@ -237,6 +239,7 @@ struct SessionApp {
     fs::path root;
     std::unique_ptr<caliper_builder::Session> session;
     std::unique_ptr<caliper_api::Server> server;
+    std::unique_ptr<caliper_test::McpConnection> mcp;
     std::thread frame;
     std::atomic<bool> stop{false};
 
@@ -270,6 +273,8 @@ struct SessionApp {
         std::string err;
         REQUIRE_MESSAGE(server->start(&err), err);
         g_agent_token = server->issue_token("agent");
+        mcp = std::make_unique<caliper_test::McpConnection>(server->port(), kMcpToken);
+        g_mcp_token = mcp->token();
         // The frame thread, as the app's frame loop: it names itself to the
         // registry, takes the API's calls and drains the command queue.
         frame = std::thread([this] {
@@ -288,6 +293,7 @@ struct SessionApp {
     ~SessionApp() {
         stop.store(true);
         if (frame.joinable()) frame.join();
+        mcp.reset();
         server->set_command_gateway(nullptr);
         server->stop();
         session->close();
@@ -716,10 +722,10 @@ json control_command(uint16_t port, const std::string& name, const json& args, c
 // value for a run that the control did not show, keeps a drag value out of the
 // journal and records the release with the control's id.
 TEST_CASE("api commands: a browser control acts on the run that it showed, as a control of the app window") {
+    AttachedRun run;
     SessionApp app;
     const uint16_t port = app.port();
-    AttachedRun run;
-    app.session->set_run_control(&run);
+    caliper_test::on_drain(*app.session, [&] { app.session->set_run_control(&run); });
     open_browser_session(app);
     const std::string panel = "X-Caliper-Source-Panel: lr%20slider\r\n";
     const json lr{{"name", "lr"}, {"value", 0.02}};
@@ -727,8 +733,10 @@ TEST_CASE("api commands: a browser control acts on the run that it showed, as a 
     const json stale = control_command(port, "run.set_param", lr, panel + "X-Caliper-Control-Attachment: train.py%2F17%2F41%2F1%2F2\r\n");
     CHECK(error_code(stale) == caliper_builder::kRunNotAttached);
     const std::string shown = "X-Caliper-Control-Attachment: train.py%2F17%2F42%2F1%2F2\r\n";
-    CHECK(control_command(port, "run.set_param", lr, panel + shown + "X-Caliper-Parameter-Drag: 1\r\n")["ok"] == true);
-    CHECK(control_command(port, "run.set_param", lr, panel + shown)["ok"] == true);
+    const json drag = control_command(port, "run.set_param", lr, panel + shown + "X-Caliper-Parameter-Drag: 1\r\n");
+    const json release = control_command(port, "run.set_param", lr, panel + shown);
+    CHECK_MESSAGE(drag["ok"] == true, drag.dump());
+    CHECK_MESSAGE(release["ok"] == true, release.dump());
     {
         std::lock_guard<std::mutex> g(run.lock);
         CHECK(run.sent.size() == 2);
@@ -744,7 +752,7 @@ TEST_CASE("api commands: a browser control acts on the run that it showed, as a 
     CHECK(set[1].ok);
     CHECK(set[1].origin == caliper_builder::CommandOrigin::ui);
     CHECK(set[1].client == "browser");
-    app.session->set_run_control(nullptr);
+    caliper_test::on_drain(*app.session, [&] { app.session->set_run_control(nullptr); });
 }
 
 // page.snapshot (core/session/page_snapshot.h): the browser session and the viewer token read
@@ -856,9 +864,9 @@ TEST_CASE("api commands: browser review preserves interpreter path bytes") {
     card.invocation.name = "run.start";
     card.invocation.origin = caliper_builder::CommandOrigin::ui;
     card.invocation.client = "browser";
-    card.invocation.session = "owner";
-    const auto review_for = [&](const std::string& session) {
-        const auto body = caliper_api::approval_state_json(card.approval, false, pending, session);
+    card.invocation.connection = "owner";
+    const auto review_for = [&](const std::string& connection) {
+        const auto body = caliper_api::approval_state_json(card.approval, false, pending, connection);
         return json::parse(body).at("review");
     };
 
@@ -1038,6 +1046,59 @@ TEST_CASE("api commands: mcp and agent receive IDs before the person decides") {
     CHECK(app.session->queue().deny(id2).get().error.code == "command.denied");
     CHECK(error_code(decided_outcome(port, id2, "agent")) == "command.denied");
     CHECK(app.session->registry().pending_approvals().empty());
+}
+
+TEST_CASE("api commands: each connection reads and cancels only its own jobs and approvals") {
+    SessionApp app;
+    const uint16_t port = app.port();
+    save_one_instrument(port);
+    // Each pair has one origin and one client name. The second chat has the
+    // new token that the app issues when the side chat starts again.
+    caliper_test::McpConnection first(port, kMcpToken), second(port, kMcpToken);
+    std::string own = first.token(), other = second.token();
+    SUBCASE("two MCP connections") {}
+    SUBCASE("an MCP connection and the shared token of the API file") { other = kMcpToken; }
+    SUBCASE("a side chat and its restart") {
+        own = app.server->issue_token("agent", "chat");
+        other = app.server->issue_token("agent", "chat");
+    }
+    auto as = [&](const std::string& token, const std::string& name, const json& args) {
+        const std::string body = args.dump();
+        return read_response(send_request(port, "POST", "/v0/commands/" + name,
+                                          "Authorization: Bearer " + token +
+                                              "\r\nContent-Type: application/json\r\nContent-Length: " +
+                                              std::to_string(body.size()) + "\r\n",
+                                          body))
+            .value();
+    };
+
+    const json receipt = as(own, "data.query", {{"sql", "SELECT 42 AS answer"}});
+    REQUIRE_MESSAGE(receipt["ok"] == true, receipt.dump());
+    const json job = receipt["result"]["job"];
+    // The end is in the record when this follow returns.
+    json answer = receipt;
+    caliper_test::follow_command_job(answer, [&](const json& query) { return as(own, "events.wait", query).at("result"); });
+    CHECK(answer["result"]["rows"] == json::array({json::array({42})}));
+    // A replay of the ring and a snapshot of the record.
+    for (const json& query : {json{{"job", job}, {"cursor", 0}}, json{{"job", job}, {"snapshot", true}}}) {
+        const json mine = as(own, "events.wait", query)["result"]["events"].back();
+        CHECK(mine["state"] == "done");
+        CHECK(mine["result"] == answer["result"]);
+        const json theirs = as(other, "events.wait", query)["result"]["events"].back();
+        CHECK(theirs["state"] == "done");
+        CHECK_FALSE(theirs.contains("result"));
+    }
+    CHECK(error_code(as(other, "job.cancel", {{"job", job}})) == "command.not_allowed");
+    // The job has its end, thus its owner has nothing left to cancel.
+    CHECK(as(own, "job.cancel", {{"job", job}})["result"]["requested"] == false);
+
+    const json held = as(own, "instrument.save", {{"overwrite", true}});
+    REQUIRE(error_code(held) == "command.needs_approval");
+    const std::string card = held["error"]["approval"].get<std::string>();
+    CHECK(error_code(as(other, "approval.cancel", {{"approval", card}})) == "command.not_allowed");
+    CHECK(app.session->queue().deny(card).get().error.code == "command.denied");
+    CHECK(error_code(as(other, "approval.result", {{"approval", card}})) == "command.not_allowed");
+    CHECK(error_code(as(own, "approval.result", {{"approval", card}})["result"]["response"]) == "command.denied");
 }
 
 TEST_CASE("api commands: with review on, an agent's blueprint edit is held with its diff until the person approves") {

@@ -3,7 +3,7 @@
 // input. The page holds IDs and versions, never the session's state: a command's effect comes back in
 // the next page.snapshot, as the app window reads it from its own session.
 
-import { HTTP_API_PREFIX } from '../versions.gen.js';
+import { HTTP_API_PREFIX } from '../../../sdk/js/versions.gen.js';
 import type { PageCredentials } from './page.js';
 
 /** The interface context of a control that the person changed (CommandInvocation in src/core/commands/command.h). */

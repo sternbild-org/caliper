@@ -109,10 +109,10 @@ def test_offline_command_sidecar(actual, tmp_path, monkeypatch):
                     assert "result" in message, message
                     return message["result"]
 
-        def complete(name, params):
+        def complete(name, params, needs_approval=False):
             reply = tool(name, params)
-            if name == "trace.run":
-                # Only the trace changes the run. The fixture host grants its card.
+            if needs_approval:
+                # The fixture host grants the card.
                 assert reply.get("isError"), reply
                 error = json.loads(reply["content"][0]["text"])["error"]
                 assert error["code"] == "command.needs_approval"
@@ -149,7 +149,9 @@ def test_offline_command_sidecar(actual, tmp_path, monkeypatch):
         examples = complete("feature.examples", {"layer": 0, "feature": feature})
         assert len(examples["examples"]) == 16
         assert len(examples["examples"][0]["tokens"]) == 33
-        assert complete("trace.run", {"prompt": "AB", "max_targets": 32, "max_nodes": 64, "max_edges": 128})["state"] == "done"
+        # Only the trace changes the run, thus only the trace needs consent.
+        assert complete("trace.run", {"prompt": "AB", "max_targets": 32, "max_nodes": 64, "max_edges": 128},
+                        needs_approval=True)["state"] == "done"
         assert complete("trace.status", {})["state"] == "done"
         graph = complete("trace.read", {"node_limit": 256, "edge_limit": 256})
         feature_node = next(i for i, node in enumerate(graph["nodes"]) if node["kind"] == "feature")

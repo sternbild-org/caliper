@@ -118,9 +118,11 @@ inline bool to_caliper_dtype(caliper::DType dt, CaliperDType* out) noexcept {
 
 inline bool to_caliper_device(caliper::DeviceType dev, CaliperDeviceKind* out) noexcept {
     switch (dev) {
-        case caliper::DeviceType::CPU:   *out = CALIPER_DEV_CPU;   return true;
+        // BEGIN generated device cases
+        case caliper::DeviceType::CPU: *out = CALIPER_DEV_CPU; return true;
+        case caliper::DeviceType::CUDA: *out = CALIPER_DEV_CUDA; return true;
         case caliper::DeviceType::Metal: *out = CALIPER_DEV_METAL; return true;
-        case caliper::DeviceType::CUDA:  *out = CALIPER_DEV_CUDA;  return true;
+        // END generated device cases
         default:                         return false;
     }
 }
@@ -184,7 +186,7 @@ inline bool to_caliper_tensor(const caliper::TensorView& tv, CaliperTensor* out,
     }
     if (tv.device.is_cpu()) {
         t.data = const_cast<void*>(tv.data);
-    } else if (tv.device.is_metal()) {
+    } else if (tv.device.uses_buffer_object()) {
         t.data = tv.native_handle;
     } else {
         t.data = tv.native_handle != nullptr ? tv.native_handle : const_cast<void*>(tv.data);

@@ -1,8 +1,8 @@
 # Caliper JS
 
-Caliper JS displays live model streams and recorded runs inside a web browser. It ships the browser package (`web/`) with three custom elements: `<caliper-view>`, `<caliper-controls>`, and `<caliper-replay>`. Use Caliper JS to watch a training script in a browser tab or embed live views in a custom page or notebook. You can also share a static recording with no server.
+Caliper JS displays live model streams and recorded runs in a web browser. The package in `sdk/js/` supplies three custom elements, `<caliper-view>`, `<caliper-controls>` and `<caliper-replay>`. Use Caliper JS to watch a training script in a browser tab or embed live views in a page or notebook. You can also share a static recording with no server.
 
-Caliper JS works beside Caliper App and Caliper Py. Caliper Py publishes reduced tensor snapshots and run controls from a training script over the [Caliper Net](../reference/wire-protocol.md). Caliper JS consumes those streams directly from `caliper.serve()` or through a `caliper serve` hub. Caliper App also serves a Caliper Web page at `/v0/blueprint` through [Caliper API](../agents/http-api.md#get-v0blueprint) to preview saved blueprint instruments in a browser.
+Caliper JS works beside Caliper App and Caliper Py. Caliper Py publishes reduced tensor snapshots and run controls from a training script over the [Caliper Net](../reference/wire-protocol.md). Caliper JS consumes those streams directly from `caliper.serve()` or through a `caliper serve` hub. Caliper App also serves a Caliper Web page at `/v0/blueprint` through [Caliper API](../agents/http-api.md#get-v0blueprint) for instruments in a browser. A viewer link lets you read the page. Use **Open in browser** in Caliper App to control the run.
 
 ```mermaid
 flowchart LR
@@ -32,7 +32,7 @@ Each guide walks through one browser workflow with real commands and code:
 
 - [Live View Pages](live-page-embed.md): Embed `<caliper-view>` and `<caliper-controls>` in a custom HTML page, listen for events, and serve assets with CORS headers.
 - [Recording Replay](recording-replay.md): Replay static `.calrec` recordings with `<caliper-replay>`, configure fallback images, and host assets without a server.
-- [Hub Streams](hub-streaming.md): Serve Caliper Web from `caliper serve`, connect multiple Python runs, inspect ended sessions, and preview blueprints from Caliper App.
+- [Hub Streams](hub-streaming.md): Serve Caliper Web from `caliper serve`, connect multiple Python runs, inspect ended sessions, and control a run from Caliper App.
 
 ## Reference
 
@@ -41,4 +41,4 @@ The element reference and protocol specifications document every attribute, meth
 - [Caliper JS Elements](browser-elements.md): Attributes, properties, methods, events, renderer selection, and reconnection rules for `<caliper-view>`, `<caliper-controls>`, and `<caliper-replay>`.
 - [Caliper Net](../reference/wire-protocol.md): Binary frame format, handshake checks, subscriptions, controls, and linked selections on `/v3/stream`.
 - [Shot and Serve Commands](../reference/shot-and-serve-commands.md#caliper-serve): Command-line options and hub file layout for `caliper serve`.
-- [Caliper API](../agents/http-api.md#get-v0blueprint): Browser preview routes (`/v0/blueprint` and `/v0/blueprint/{file}`) served by Caliper App.
+- [Caliper API](../agents/http-api.md#get-v0blueprint): Instrument page routes (`/v0/blueprint` and `/v0/blueprint/{file}`) served by Caliper App.

@@ -646,7 +646,7 @@ std::string num(double v) {
 }
 
 // What the page's header says about a view, as the element's own views say
-// it (web/src/views/info.ts formats it): JSON facts by kind.
+// it (sdk/js/views/info.ts formats it): JSON facts by kind.
 std::string facts(const caliper_live_views::View& v) {
     char b[256];
     switch (v.kind) {
@@ -1092,7 +1092,7 @@ void start() {
     ImPlot::CreateContext();
     ImGuiIO& io = ImGui::GetIO();
     io.IniFilename = nullptr;   // no file system in the page
-    // The native app's look (src/app/main.cpp): its faces, then its style.
+    // The native app's look (src/app/application/application.cpp): its faces, then its style.
     const caliper_web::EmbeddedFont ui = caliper_web::ui_font(), mono = caliper_web::mono_font();
     sternbild::load_fonts_from_memory(ui.data, ui.size, mono.data, mono.size);
     sternbild::apply_style();

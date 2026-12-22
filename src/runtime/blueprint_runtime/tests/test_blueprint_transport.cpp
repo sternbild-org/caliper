@@ -195,6 +195,7 @@ TEST_CASE("blueprint transport: with a session host, the buttons and keys send c
     std::vector<cb::CommandInvocation> outbox;
     BlueprintLiveHost host = s.host();
     host.commands = &outbox;
+    host.session_cursor = true;
     const blueprint::Control& t = s.blueprint.controls.front();
     auto draw = [&] { return caliper_host::draw_transport_control(t, kRow, BlueprintLook{}, host); };
     auto keys = [&] { return caliper_host::handle_transport_keys(s.blueprint, host); };

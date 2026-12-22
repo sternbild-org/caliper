@@ -2,7 +2,6 @@
 
 #include "gpu/colormaps/colormap_keys.h"
 #include "gpu/shaders/generated/programs_vulkan.h"
-#include "compute/producer/cuda_storage.h"
 
 #include <cmath>
 #include <cstdio>
@@ -118,8 +117,8 @@ struct VulkanSlotFrame::State {
     // View IDs restart for every session. A frame retains the claim but must
     // not keep a detached reader alive or supply a sequence to a new reader.
     std::weak_ptr<caliper_live::Source> source;
-    std::shared_ptr<caliper_live::CudaRead> claim;
-    caliper_live::CudaSlot slot;
+    std::shared_ptr<caliper_live::Read> claim;
+    caliper_live::StreamSlot slot;
     gfx::cmap::Range range;
     bool readback = false;
     bool submitted = false;
@@ -173,7 +172,7 @@ struct VulkanSlotFrame::State {
             failure = "The Vulkan import would exceed the claimed pages.";
             return false;
         }
-        gfx::ExternalBuffer ext;
+        gfx::ExternalMemory ext;
         ext.handle = static_cast<uint8_t*>(s.host_base) + s.byte_offset;
         ext.size = bytes + padding;
         ext.usage = gfx::kStorage;
@@ -418,15 +417,15 @@ VulkanSlotRenderer::VulkanSlotRenderer(std::shared_ptr<Programs> programs)
     : programs_(std::move(programs)) {}
 
 std::unique_ptr<VulkanSlotRenderer> VulkanSlotRenderer::create(
-    std::shared_ptr<gfx::VulkanDevice> device, const caliper_producer_linux::CudaStorage& cuda,
+    std::shared_ptr<gfx::VulkanDevice> device, const caliper::device::Context& context,
     std::string& error) {
-    if (!device || device->uuid != cuda.uuid()) {
+    if (!device || device->uuid != context.uuid) {
         error = "The Vulkan slot renderer and CUDA reader need the same device.";
         return {};
     }
     auto programs = std::make_shared<Programs>();
     programs->device = std::move(device);
-    programs->ordinal = cuda.device_ordinal();
+    programs->ordinal = context.index;
     if (!programs->init(error)) return {};
     return std::unique_ptr<VulkanSlotRenderer>(new VulkanSlotRenderer(std::move(programs)));
 }
@@ -453,8 +452,8 @@ std::unique_ptr<VulkanSlotFrame> VulkanSlotRenderer::read(
     const uint64_t seq = previous ? previous->slot().snapshot.seq : 0;
     // A5 owns the claim. The callback takes only metadata. No device touches
     // the payload here. Publication already awaited the producer's CUDA writes.
-    state->claim = caliper_live::read_cuda(*source, key, seq, stream,
-        [&](const caliper_live::CudaSlot& slot, void*) {
+    state->claim = source->read_slot(key, seq, stream,
+        [&](const caliper_live::StreamSlot& slot, void*) {
             state->slot = slot;
             state->slot.snapshot.map = nullptr;  // borrowed only until the next take
             return true;
@@ -521,7 +520,7 @@ bool VulkanSlotFrame::read_pixels(std::string& error) {
     return wait(error);
 }
 
-const caliper_live::CudaSlot& VulkanSlotFrame::slot() const { return state_->slot; }
+const caliper_live::StreamSlot& VulkanSlotFrame::slot() const { return state_->slot; }
 VkImageView VulkanSlotFrame::texture() const {
     return state_->status == ReadStatus::Complete ? state_->view : VK_NULL_HANDLE;
 }

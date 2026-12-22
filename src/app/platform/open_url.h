@@ -1,7 +1,7 @@
 #pragma once
 // ============================================================================
 // open_url.h: hands a link of Caliper API's browser viewer to the person's
-// default browser, for the blueprint page's Open in browser action (src/app/main.cpp).
+// default browser, for the blueprint page's Open in browser action (src/app/application/api.cpp).
 //
 // Only a link of this machine's loopback API is opened:
 // http://127.0.0.1:<port>/v0/blueprint?..., of the characters a link of the
@@ -36,6 +36,9 @@ bool viewer_instrument_id(const std::string& id);
 // reaped off the calling thread. False, with the reason, when it cannot be
 // started. Not on Windows.
 bool spawn_detached(const std::vector<std::string>& argv, std::string* why);
+
+// A separate redirect page for each app process on Linux. Other platforms need no file.
+std::string browser_redirect_page();
 
 // Opens `url` in the default browser; false, with the reason, when the link
 // is not one viewer_link_openable() takes, the redirect page cannot be

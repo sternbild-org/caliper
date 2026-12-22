@@ -1348,7 +1348,7 @@ TEST_CASE("capture.frame holds the ordered session prefix across submitting thre
     right.join();
     CommandInvocation read;
     read.name = "blueprint.get";
-    CHECK(q.invoke(read).error.code == "command.busy"); // A frame cannot pump the backlog.
+    CHECK(q.invoke(read).result.at("open") == false); // A frame does not pump the backlog.
     CHECK(q.drain() == 4); // The blueprint, both earlier edits and the cancellation.
     REQUIRE(cancel.get().result.at("requested") == true);
     REQUIRE(create.get().ok);

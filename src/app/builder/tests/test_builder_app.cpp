@@ -10,13 +10,15 @@
 // The saved blueprint equals dashboard.blueprint.toml.
 //
 // It needs the caliper executable (CALIPER_TEST_CALIPER_EXE, set by its ctest
-// entry) and a Metal device; without them it says it is skipped.
+// entry). Each child must report the backend that the app selects.
 #include <stb_image.h>
 
 #include "protocol/env_gen.h"
 #include "blueprint_test_workspace.h"
+#include "../../../../tests/support/gpu_skip.h"
 #include "../../../../tests/support/test_proc.h"
 
+#include "runtime/embed/core_lifecycle.h"
 #include "core/stores/metrics_store.h"
 #include "app/shell/demo_workspace.h"
 #include "core/workspace/workspace_files.h"
@@ -242,13 +244,39 @@ caliper_builder::acp::RunResult run_app(const std::string& exe, const std::strin
     return caliper_builder::acp::run_process(o, lim);
 }
 
-// The test's root folder with the folders run_app() uses; "" when the case
-// cannot run here (it says why).
-std::string app_root(const char* exe, const std::string& name) {
+// Direct runs can omit the app. A required GPU run must exercise it.
+// The device control in Testing, GPU Tests, applies before any child starts.
+const char* app_executable() {
+    const char* exe = std::getenv(caliper_env::kTestCaliperExe);
     if (!exe || !*exe) {
-        std::printf("caliper_builder_app skipped: needs %s\n", caliper_env::kTestCaliperExe);
-        return {};
+        REQUIRE_MESSAGE(!caliper_test::require_gpu(), "missing " << std::string(caliper_env::kTestCaliperExe));
+        MESSAGE("caliper_builder_app skipped: needs " << std::string(caliper_env::kTestCaliperExe));
+        return nullptr;
     }
+    if (caliper_test::force_no_gpu()) {
+        CALIPER_NOTE_NO_GPU("no device by request of " << std::string(caliper_env::kTestForceNoGpu));
+        return nullptr;
+    }
+    return exe;
+}
+
+// The app and test link the same core. Ask it which backend the child must
+// report. Selection alone cannot show that the child started the renderer.
+bool app_renderer_ready(const std::string& log, int code) {
+    std::string why;
+    const auto renderer = caliper_host::core_select_renderer(&why);
+    REQUIRE_MESSAGE(renderer, why);
+    const std::string backend = renderer->name();
+    const auto start = caliper_test::app_renderer_start(log, code, backend);
+    if (start == caliper_test::AppRendererStart::no_device) {
+        CALIPER_NOTE_NO_GPU("no device for " << backend);
+        return false;
+    }
+    REQUIRE_MESSAGE(start == caliper_test::AppRendererStart::started, "expected [renderer] " << backend);
+    return true;
+}
+
+std::string app_root(const std::string& name) {
     const std::string root = fresh_dir(name);
     for (const auto& d : {root + "/shots", root + "/data", root + "/apps", root + "/ws"})
         std::filesystem::create_directories(d);
@@ -257,13 +285,30 @@ std::string app_root(const char* exe, const std::string& name) {
 
 }  // namespace
 
+TEST_CASE("hidden app: only the selected renderer and an explicit device refusal identify startup") {
+    using caliper_test::app_renderer_start;
+    using Start = caliper_test::AppRendererStart;
+    CHECK(app_renderer_start("[renderer] metal\n", 0, "metal") == Start::started);
+    CHECK(app_renderer_start("[renderer] vulkan\n[ui] done\n", 0, "vulkan") == Start::started);
+    CHECK(app_renderer_start("[renderer] vulkan\n", 0, "metal") == Start::failed);
+    CHECK(app_renderer_start("[renderer] metal-error\n", 0, "metal") == Start::failed);
+    CHECK(app_renderer_start("[ui] done\n", 0, "vulkan") == Start::failed);
+
+    // main.cpp returns 1 on a refusal. VK_ERROR_INITIALIZATION_FAILED (-3)
+    // differs from a successful probe with a count of zero.
+    const std::string refusal = "caliper: the Vulkan renderer could not start (Vulkan found no physical device.";
+    CHECK(app_renderer_start(refusal + ")", 1, "vulkan") == Start::no_device);
+    CHECK(app_renderer_start(refusal + " (VkResult -3))", 1, "vulkan") == Start::failed);
+    CHECK(app_renderer_start(refusal + ")", 0, "vulkan") == Start::failed);
+    const std::string metal = "caliper: the Metal renderer could not start (";
+    CHECK(app_renderer_start(metal + "no Metal device)", 1, "metal") == Start::no_device);
+    CHECK(app_renderer_start(metal + "no Metal command queue)", 1, "metal") == Start::failed);
+}
+
 TEST_CASE("builder app: the dashboard built by hand in the hidden app, saved and opened again" *
           doctest::test_suite("app")) {
-    const char* exe = std::getenv(caliper_env::kTestCaliperExe);
-    if (!exe || !*exe) {
-        std::printf("caliper_builder_app skipped: needs %s\n", caliper_env::kTestCaliperExe);
-        return;
-    }
+    const char* exe = app_executable();
+    if (!exe) return;
     const char* offline = std::getenv(caliper_env::kAgentOffline);
     REQUIRE_MESSAGE((offline && std::string(offline) == "1"), "run this test through ctest, which sets the switch");
     const std::string root = fresh_dir("builder-app");
@@ -292,13 +337,7 @@ TEST_CASE("builder app: the dashboard built by hand in the hidden app, saved and
     const int status = app.wait();
     INFO(app.text);
     CHECK_FALSE(stopped);
-    if (app.text.find("[renderer] metal") == std::string::npos) {
-        const char* required = std::getenv(caliper_env::kRequireGpu);
-        // A required GPU makes a missing renderer a failure (Testing, GPU Tests).
-        REQUIRE_FALSE((required && std::string(required) == "1"));
-        std::printf("caliper_builder_app skipped: no Metal device\n");
-        return;
-    }
+    if (!app_renderer_ready(app.text, status)) return;
     CHECK(status == 0);
     CHECK(app.text.find("[ui] done") != std::string::npos);
 
@@ -352,11 +391,8 @@ TEST_CASE("builder app: the dashboard built by hand in the hidden app, saved and
 // unsaved instrument.
 TEST_CASE("builder app: opening a project from the command line leaves it empty, and New Instrument makes an "
           "instrument in the workspace" * doctest::test_suite("app")) {
-    const char* exe = std::getenv(caliper_env::kTestCaliperExe);
-    if (!exe || !*exe) {
-        std::printf("caliper_builder_app skipped: needs %s\n", caliper_env::kTestCaliperExe);
-        return;
-    }
+    const char* exe = app_executable();
+    if (!exe) return;
     const char* offline = std::getenv(caliper_env::kAgentOffline);
     REQUIRE_MESSAGE((offline && std::string(offline) == "1"), "run this test through ctest, which sets the switch");
     const std::string root = fresh_dir("builder-app-new");
@@ -383,10 +419,7 @@ TEST_CASE("builder app: opening a project from the command line leaves it empty,
     const auto run = caliper_builder::acp::run_process(o, lim);
     INFO("stderr tail: " << run.err.substr(run.err.size() > 4000 ? run.err.size() - 4000 : 0));
     REQUIRE(run.error.ok());
-    if (run.err.find("[renderer] metal") == std::string::npos) {
-        std::printf("caliper_builder_app skipped: no Metal device\n");
-        return;
-    }
+    if (!app_renderer_ready(run.err, run.status.code)) return;
     CHECK(run.status.success());
     CHECK(run.err.find("[ui] done") != std::string::npos);
     // Both instruments were made from the person's origin, untitled: New
@@ -404,9 +437,9 @@ TEST_CASE("builder app: opening a project from the command line leaves it empty,
 // CALIPER_TEST_WINDOW sets the window size (1440x900) and CALIPER_TEST_SHOTS
 // a folder for the captures, metric-runs-<collapsed|expanded>-<W>x<H>.png.
 TEST_CASE("builder app: a panel from a metric of a run opened in Sources" * doctest::test_suite("app")) {
-    const char* exe = std::getenv(caliper_env::kTestCaliperExe);
-    const std::string root = app_root(exe, "builder-app-metric-runs");
-    if (root.empty()) return;
+    const char* exe = app_executable();
+    if (!exe) return;
+    const std::string root = app_root("builder-app-metric-runs");
     std::string window = "1440x900", shots = root + "/shots";
     if (const char* w = std::getenv(caliper_env::kTestWindow); w && *w) window = w;
     if (const char* d = std::getenv(caliper_env::kTestShots); d && *d) shots = d;
@@ -434,10 +467,7 @@ TEST_CASE("builder app: a panel from a metric of a run opened in Sources" * doct
     const auto result = run_app(exe, root, script, {{caliper_env::kWindowSize, window}, {caliper_env::kTestBlueprintUiShots, shots}});
     INFO("stderr tail: " << result.err.substr(result.err.size() > 4000 ? result.err.size() - 4000 : 0));
     REQUIRE(result.error.ok());
-    if (result.err.find("[renderer] metal") == std::string::npos) {
-        std::printf("caliper_builder_app skipped: no Metal device\n");
-        return;
-    }
+    if (!app_renderer_ready(result.err, result.status.code)) return;
     CHECK(result.status.success());
     CHECK(result.err.find("[ui] done") != std::string::npos);
     CHECK(std::filesystem::is_regular_file(shots + "/metric-runs-expanded-" + window + ".png"));
@@ -456,9 +486,9 @@ TEST_CASE("builder app: a panel from a metric of a run opened in Sources" * doct
 // CALIPER_TEST_WINDOW sets the window size (1440x900) and CALIPER_TEST_SHOTS
 // a folder for the capture, pieces-<W>x<H>.png.
 TEST_CASE("builder app: the workspace's pieces in Sources" * doctest::test_suite("app")) {
-    const char* exe = std::getenv(caliper_env::kTestCaliperExe);
-    const std::string root = app_root(exe, "builder-app-pieces");
-    if (root.empty()) return;
+    const char* exe = app_executable();
+    if (!exe) return;
+    const std::string root = app_root("builder-app-pieces");
     std::string window = "1440x900", shots = root + "/shots";
     if (const char* w = std::getenv(caliper_env::kTestWindow); w && *w) window = w;
     if (const char* d = std::getenv(caliper_env::kTestShots); d && *d) shots = d;
@@ -499,10 +529,7 @@ TEST_CASE("builder app: the workspace's pieces in Sources" * doctest::test_suite
                                  {caliper_env::kTestBlueprintUiShots, shots}});
     INFO("stderr tail: " << result.err.substr(result.err.size() > 4000 ? result.err.size() - 4000 : 0));
     REQUIRE(result.error.ok());
-    if (result.err.find("[renderer] metal") == std::string::npos) {
-        std::printf("caliper_builder_app skipped: no Metal device\n");
-        return;
-    }
+    if (!app_renderer_ready(result.err, result.status.code)) return;
     CHECK(result.status.success());
     CHECK(result.err.find("[ui] done") != std::string::npos);
     CHECK(std::filesystem::is_regular_file(shots + "/pieces-" + window + ".png"));
@@ -524,9 +551,9 @@ TEST_CASE("builder app: the workspace's pieces in Sources" * doctest::test_suite
 // the capture is panel-remove-hover-<W>x<H>.png, the × on the hovered panel.
 TEST_CASE("builder app: a panel removed with its x, its menu and the delete key, and brought back with undo" *
           doctest::test_suite("app")) {
-    const char* exe = std::getenv(caliper_env::kTestCaliperExe);
-    const std::string root = app_root(exe, "builder-app-remove-panel");
-    if (root.empty()) return;
+    const char* exe = app_executable();
+    if (!exe) return;
+    const std::string root = app_root("builder-app-remove-panel");
     std::string window = "1440x900", shots = root + "/shots";
     if (const char* w = std::getenv(caliper_env::kTestWindow); w && *w) window = w;
     if (const char* d = std::getenv(caliper_env::kTestShots); d && *d) shots = d;
@@ -562,10 +589,7 @@ TEST_CASE("builder app: a panel removed with its x, its menu and the delete key,
                                  {caliper_env::kTestBlueprintUiShots, shots}});
     INFO("stderr tail: " << result.err.substr(result.err.size() > 4000 ? result.err.size() - 4000 : 0));
     REQUIRE(result.error.ok());
-    if (result.err.find("[renderer] metal") == std::string::npos) {
-        std::printf("caliper_builder_app skipped: no Metal device\n");
-        return;
-    }
+    if (!app_renderer_ready(result.err, result.status.code)) return;
     CHECK(result.status.success());
     CHECK(result.err.find("[ui] done") != std::string::npos);
     CHECK(std::filesystem::is_regular_file(shots + "/panel-remove-hover-" + window + ".png"));
@@ -585,9 +609,9 @@ TEST_CASE("builder app: a panel removed with its x, its menu and the delete key,
 
 TEST_CASE("builder app: non-closable panel and Lock Layout hide close controls and refuse removal" *
           doctest::test_suite("app")) {
-    const char* exe = std::getenv(caliper_env::kTestCaliperExe);
-    const std::string root = app_root(exe, "builder-app-lock-closable");
-    if (root.empty()) return;
+    const char* exe = app_executable();
+    if (!exe) return;
+    const std::string root = app_root("builder-app-lock-closable");
     std::string window = "1440x900", shots = root + "/shots";
     if (const char* w = std::getenv(caliper_env::kTestWindow); w && *w) window = w;
     if (const char* d = std::getenv(caliper_env::kTestShots); d && *d) shots = d;
@@ -620,10 +644,7 @@ TEST_CASE("builder app: non-closable panel and Lock Layout hide close controls a
                                  {caliper_env::kTestBlueprintUiShots, shots}});
     INFO("stderr tail: " << result.err.substr(result.err.size() > 4000 ? result.err.size() - 4000 : 0));
     REQUIRE(result.error.ok());
-    if (result.err.find("[renderer] metal") == std::string::npos) {
-        std::printf("caliper_builder_app skipped: no Metal device\n");
-        return;
-    }
+    if (!app_renderer_ready(result.err, result.status.code)) return;
     CHECK(result.status.success());
     CHECK(result.err.find("[ui] done") != std::string::npos);
     std::vector<std::string> removed;
@@ -811,11 +832,8 @@ TEST_CASE("builder app: the browser's opener gets only the standard descriptors"
 // project's tab, while the start screen lists projects only.
 TEST_CASE("builder app: Home from a new instrument shows its project open, and opening the project returns to it" *
           doctest::test_suite("app")) {
-    const char* exe = std::getenv(caliper_env::kTestCaliperExe);
-    if (!exe || !*exe) {
-        std::printf("caliper_builder_app skipped: needs %s\n", caliper_env::kTestCaliperExe);
-        return;
-    }
+    const char* exe = app_executable();
+    if (!exe) return;
     const char* offline = std::getenv(caliper_env::kAgentOffline);
     REQUIRE_MESSAGE((offline && std::string(offline) == "1"), "run this test through ctest, which sets the switch");
     const std::string root = fresh_dir("builder-app-home");
@@ -847,10 +865,7 @@ TEST_CASE("builder app: Home from a new instrument shows its project open, and o
     const auto run = caliper_builder::acp::run_process(o, lim);
     INFO("stderr tail: " << run.err.substr(run.err.size() > 4000 ? run.err.size() - 4000 : 0));
     REQUIRE(run.error.ok());
-    if (run.err.find("[renderer] metal") == std::string::npos) {
-        std::printf("caliper_builder_app skipped: no Metal device\n");
-        return;
-    }
+    if (!app_renderer_ready(run.err, run.status.code)) return;
     CHECK(run.status.success());
     CHECK(run.err.find("[ui] Projects lists recent ws:OPEN") != std::string::npos);
     CHECK(run.err.find("[ui] the project tabs are training-run") != std::string::npos);
@@ -868,9 +883,9 @@ TEST_CASE("builder app: Open Project and New Project open their folder as the wo
           " (F2 for Open Project)"
 #endif
           * doctest::test_suite("app")) {
-    const char* exe = std::getenv(caliper_env::kTestCaliperExe);
-    const std::string root = app_root(exe, "recent-projects");
-    if (root.empty()) return;
+    const char* exe = app_executable();
+    if (!exe) return;
+    const std::string root = app_root("recent-projects");
     // Another project with one instrument, for Open Project.
     const std::string board = root + "/beta/instruments/board";
     std::filesystem::create_directories(board);
@@ -895,10 +910,7 @@ TEST_CASE("builder app: Open Project and New Project open their folder as the wo
         "; click new-project:create; save until; save cancel; page landing; landing recent gamma:OPEN,beta,ws; quit");
     INFO("stderr tail: " << run.err.substr(run.err.size() > 4000 ? run.err.size() - 4000 : 0));
     REQUIRE(run.error.ok());
-    if (run.err.find("[renderer] metal") == std::string::npos) {
-        std::printf("caliper_builder_app skipped: no Metal device\n");
-        return;
-    }
+    if (!app_renderer_ready(run.err, run.status.code)) return;
     CHECK(run.status.success());
     CHECK(run.err.find("[ui] Projects lists recent beta:OPEN,ws") != std::string::npos);
     CHECK(run.err.find("[ui] selected project tab board") != std::string::npos);
@@ -925,9 +937,9 @@ TEST_CASE("builder app: Open Project and New Project open their folder as the wo
 // Inspector held (Open as Copy, Duplicate, Rename, Remove), with the same
 // dialogs and checks; a tab shows Original and unsaved as its marks.
 TEST_CASE("builder app: a project tab's file actions preserve the original and save edited copies" * doctest::test_suite("app")) {
-    const char* exe = std::getenv(caliper_env::kTestCaliperExe);
-    const std::string root = app_root(exe, "saved-row-actions");
-    if (root.empty()) return;
+    const char* exe = app_executable();
+    if (!exe) return;
+    const std::string root = app_root("saved-row-actions");
     caliper_host::BuiltInDemo demo;
     demo.id = "sample";
     demo.source_dir = root + "/source";
@@ -1044,10 +1056,7 @@ TEST_CASE("builder app: a project tab's file actions preserve the original and s
     ExitStatus status;
     REQUIRE(app->wait_for(-1, &status));
     INFO(log);
-    if (log.find("[renderer] metal") == std::string::npos) {
-        std::printf("caliper_builder_app skipped: no Metal device\n");
-        return;
-    }
+    if (!app_renderer_ready(log, status.code)) return;
     REQUIRE(status.success());
     REQUIRE(log.find("[ui] done") != std::string::npos);
     CHECK(events == std::vector<std::string>{copy_event, lock_event, display_event});
@@ -1079,11 +1088,8 @@ TEST_CASE("builder app: a project tab's file actions preserve the original and s
 // Without the hook, a hidden app refuses, says so, and starts nothing.
 TEST_CASE("builder app: Open in browser gives a browser session's link, with the API it starts, to the test hook" *
           doctest::test_suite("app")) {
-    const char* exe = std::getenv(caliper_env::kTestCaliperExe);
-    if (!exe || !*exe) {
-        std::printf("caliper_builder_app skipped: needs %s\n", caliper_env::kTestCaliperExe);
-        return;
-    }
+    const char* exe = app_executable();
+    if (!exe) return;
     const char* offline = std::getenv(caliper_env::kAgentOffline);
     REQUIRE_MESSAGE((offline && std::string(offline) == "1"), "run this test through ctest, which sets the switch");
     const std::string root = fresh_dir("builder-app-browser");
@@ -1179,10 +1185,7 @@ TEST_CASE("builder app: Open in browser gives a browser session's link, with the
     app.join();
     INFO("stderr tail: " << run.err.substr(run.err.size() > 4000 ? run.err.size() - 4000 : 0));
     REQUIRE(run.error.ok());
-    if (run.err.find("[renderer] metal") == std::string::npos) {
-        std::printf("caliper_builder_app skipped: no Metal device\n");
-        return;
-    }
+    if (!app_renderer_ready(run.err, run.status.code)) return;
     REQUIRE_FALSE(url.empty());
     CHECK(run.status.success());
     CHECK(run.err.find("[ui] done") != std::string::npos);
@@ -1202,7 +1205,9 @@ TEST_CASE("builder app: Open in browser gives a browser session's link, with the
     std::filesystem::remove(link_file);
     const auto refused = spawn(false, "wait 60; page blueprint; wait 20; click page:browser; wait 20; quit");
     INFO("stderr tail: " << refused.err.substr(refused.err.size() > 4000 ? refused.err.size() - 4000 : 0));
+    REQUIRE(refused.error.ok());
     CHECK(refused.status.success());
+    if (!app_renderer_ready(refused.err, refused.status.code)) return;
     CHECK(refused.err.find("[ui] done") != std::string::npos);
     CHECK(refused.err.find("[browser] not opened: the app runs hidden") != std::string::npos);
     CHECK(refused.out.find("[api] Caliper API on") == std::string::npos);
@@ -1215,11 +1220,8 @@ TEST_CASE("builder app: Open in browser gives a browser session's link, with the
 // and quit takes the API with it. Each ended token is refused at once.
 TEST_CASE("builder app: the browser session ends at a new link, at the page's return to the app and at quit" *
           doctest::test_suite("app")) {
-    const char* exe = std::getenv(caliper_env::kTestCaliperExe);
-    if (!exe || !*exe) {
-        std::printf("caliper_builder_app skipped: needs %s\n", caliper_env::kTestCaliperExe);
-        return;
-    }
+    const char* exe = app_executable();
+    if (!exe) return;
     const char* offline = std::getenv(caliper_env::kAgentOffline);
     REQUIRE_MESSAGE((offline && std::string(offline) == "1"), "run this test through ctest, which sets the switch");
     const std::string root = fresh_dir("builder-app-browser-session");
@@ -1298,10 +1300,7 @@ TEST_CASE("builder app: the browser session ends at a new link, at the page's re
     app.join();
     INFO("stderr tail: " << run.err.substr(run.err.size() > 4000 ? run.err.size() - 4000 : 0));
     REQUIRE(run.error.ok());
-    if (run.err.find("[renderer] metal") == std::string::npos) {
-        std::printf("caliper_builder_app skipped: no Metal device\n");
-        return;
-    }
+    if (!app_renderer_ready(run.err, run.status.code)) return;
     REQUIRE_FALSE(second.empty());
     CHECK(run.status.success());
     CHECK(run.err.find("[ui] done") != std::string::npos);
@@ -1317,9 +1316,9 @@ TEST_CASE("builder app: the browser session ends at a new link, at the page's re
 // alone started, and its API file goes with it, while the app runs on.
 TEST_CASE("builder app: Open in browser stops the API it started when no link is handed over" *
           doctest::test_suite("app")) {
-    const char* exe = std::getenv(caliper_env::kTestCaliperExe);
-    const std::string root = app_root(exe, "builder-app-browser-refused");
-    if (root.empty()) return;
+    const char* exe = app_executable();
+    if (!exe) return;
+    const std::string root = app_root("builder-app-browser-refused");
     saved_dashboard(root);
     const auto run = run_app(exe, root,
                              "wait 60; page blueprint; wait 20; click page:browser; wait 20; files " + root +
@@ -1328,10 +1327,7 @@ TEST_CASE("builder app: Open in browser stops the API it started when no link is
                               {caliper_env::kTestOpenUrl, root + "/no-such-folder/link.txt"}});
     INFO("stderr tail: " << run.err.substr(run.err.size() > 4000 ? run.err.size() - 4000 : 0));
     REQUIRE(run.error.ok());
-    if (run.err.find("[renderer] metal") == std::string::npos) {
-        std::printf("caliper_builder_app skipped: no Metal device\n");
-        return;
-    }
+    if (!app_renderer_ready(run.err, run.status.code)) return;
     CHECK(run.status.success());
     CHECK(run.err.find("[browser] Caliper API started on 127.0.0.1:") != std::string::npos);
     CHECK(run.err.find("[browser] Caliper API stopped on 127.0.0.1:") != std::string::npos);
@@ -1344,9 +1340,9 @@ TEST_CASE("builder app: Open in browser stops the API it started when no link is
 // already ACTIVE.
 TEST_CASE("builder app: an agent's instrument.open of the dashboard on screen keeps its row ACTIVE" *
           doctest::test_suite("app")) {
-    const char* exe = std::getenv(caliper_env::kTestCaliperExe);
-    const std::string root = app_root(exe, "builder-app-active");
-    if (root.empty()) return;
+    const char* exe = app_executable();
+    if (!exe) return;
+    const std::string root = app_root("builder-app-active");
     saved_dashboard(root);
     const std::string ready = root + "/ready", done = root + "/done";
     caliper_builder::acp::RunResult run;
@@ -1385,10 +1381,7 @@ TEST_CASE("builder app: an agent's instrument.open of the dashboard on screen ke
     app.join();
     INFO("stderr tail: " << run.err.substr(run.err.size() > 4000 ? run.err.size() - 4000 : 0));
     REQUIRE(run.error.ok());
-    if (run.err.find("[renderer] metal") == std::string::npos) {
-        std::printf("caliper_builder_app skipped: no Metal device\n");
-        return;
-    }
+    if (!app_renderer_ready(run.err, run.status.code)) return;
     CHECK(before == "ACTIVE");
     CHECK(opened);
     CHECK(after == "ACTIVE");
@@ -1401,9 +1394,9 @@ TEST_CASE("builder app: an agent's instrument.open of the dashboard on screen ke
 // the app says so; Home, then F6 Dashboard on the landing, shows it. The
 // instrument is the first one with a library beside the app.
 TEST_CASE("builder app: an agent's new dashboard leaves the person's instrument page" * doctest::test_suite("app")) {
-    const char* exe = std::getenv(caliper_env::kTestCaliperExe);
-    const std::string root = app_root(exe, "builder-app-agent-instrument");
-    if (root.empty()) return;
+    const char* exe = app_executable();
+    if (!exe) return;
+    const std::string root = app_root("builder-app-agent-instrument");
     // An instrument with a library beside the app, whichever the build made: the host
     // names none, so its id comes from its manifest.
     std::string instrument;
@@ -1432,10 +1425,7 @@ TEST_CASE("builder app: an agent's new dashboard leaves the person's instrument 
                               {caliper_env::kCommandResults, results}});
     INFO("stderr tail: " << run.err.substr(run.err.size() > 4000 ? run.err.size() - 4000 : 0));
     REQUIRE(run.error.ok());
-    if (run.err.find("[renderer] metal") == std::string::npos) {
-        std::printf("caliper_builder_app skipped: no Metal device\n");
-        return;
-    }
+    if (!app_renderer_ready(run.err, run.status.code)) return;
     CHECK(run.status.success());
     CHECK(read_text(results).find("\"ok\":true") != std::string::npos);
     CHECK(run.err.find("[blueprint] an agent opened Agent board; the instrument's page stays") != std::string::npos);
@@ -1446,9 +1436,9 @@ TEST_CASE("builder app: an agent's new dashboard leaves the person's instrument 
 // and the page reports that behavior after the title changes.
 TEST_CASE("builder app: with unsaved changes the page says the browser shows the open instrument" *
           doctest::test_suite("app")) {
-    const char* exe = std::getenv(caliper_env::kTestCaliperExe);
-    const std::string root = app_root(exe, "builder-app-browser-note");
-    if (root.empty()) return;
+    const char* exe = app_executable();
+    if (!exe) return;
+    const std::string root = app_root("builder-app-browser-note");
     saved_dashboard(root);
     const std::string link = root + "/link.txt";
     const auto run = run_app(exe, root,
@@ -1459,10 +1449,7 @@ TEST_CASE("builder app: with unsaved changes the page says the browser shows the
                              {{caliper_env::kCommandScript, root + "/build.jsonl"}, {caliper_env::kTestOpenUrl, link}});
     INFO("stderr tail: " << run.err.substr(run.err.size() > 4000 ? run.err.size() - 4000 : 0));
     REQUIRE(run.error.ok());
-    if (run.err.find("[renderer] metal") == std::string::npos) {
-        std::printf("caliper_builder_app skipped: no Metal device\n");
-        return;
-    }
+    if (!app_renderer_ready(run.err, run.status.code)) return;
     CHECK(run.status.success());
     CHECK(run.err.find("[ui] the browser note is \"the browser shows the open instrument\"") != std::string::npos);
     CHECK(run.err.find("[ui] done") != std::string::npos);

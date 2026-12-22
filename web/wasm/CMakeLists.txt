@@ -22,6 +22,7 @@ add_compile_options(-fwasm-exceptions)
 
 get_filename_component(CALIPER_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/../.." ABSOLUTE)
 set(TP "${CALIPER_ROOT}/third_party")
+add_subdirectory("${CALIPER_ROOT}/src/compute/device" device)
 
 option(CALIPER_WEB_CLOSURE "Run the Closure compiler over the JavaScript glue (Release)" ON)
 
@@ -97,8 +98,9 @@ foreach(_luau_target Luau.Common Luau.Ast Luau.Bytecode Luau.Compiler Luau.VM Lu
         target_compile_options(${_luau_target} PRIVATE -fwasm-exceptions)
     endif()
 endforeach()
-target_link_libraries(caliper_view_layer PUBLIC nlohmann_json::nlohmann_json PRIVATE Luau.VM Luau.Compiler Luau.Analysis)
+target_link_libraries(caliper_view_layer PUBLIC nlohmann_json::nlohmann_json PRIVATE caliper_device Luau.VM Luau.Compiler Luau.Analysis)
 target_sources(caliper_view_layer PRIVATE
+    ${CALIPER_ROOT}/src/runtime/interface_engine/luau_checks.cpp
     ${CALIPER_ROOT}/src/runtime/interface_engine/ui_anim.cpp
     ${CALIPER_ROOT}/src/runtime/interface_engine/ui_gestures.cpp
     ${CALIPER_ROOT}/src/runtime/interface_engine/ui_host_modules.cpp
@@ -164,7 +166,7 @@ target_sources(caliper_view_layer PRIVATE ${CALIPER_ROOT}/src/runtime/draw/scene
 set_property(SOURCE ${CALIPER_ROOT}/src/runtime/live/live_scene.cpp ${CALIPER_ROOT}/src/runtime/live/scene_legacy.cpp ${CALIPER_ROOT}/src/runtime/draw/scene_pieces.cpp
     APPEND PROPERTY COMPILE_DEFINITIONS CALIPER_HAVE_SCENE_PIECES=1)
 target_link_libraries(caliper_view_layer PUBLIC caliper_blueprint_reader)
-target_compile_definitions(caliper_view_layer PUBLIC IMGUI_IMPL_WEBGPU_BACKEND_DAWN CALIPER_HAVE_UI_VM=1)
+target_compile_definitions(caliper_view_layer PUBLIC IMGUI_IMPL_WEBGPU_BACKEND_DAWN)
 # The scene core's arithmetic without contraction, as natively (the root CMakeLists.txt's caliper_scene),
 # so that both compute the same uniform bytes; WebAssembly has no fused multiply-add, so this only
 # states it.
@@ -225,6 +227,7 @@ add_library(caliper_page_runtime STATIC
     ${_builder}/session/evaluation_scope.cpp
     ${_builder}/session/event.cpp
     ${_builder}/session/history.cpp
+    ${_builder}/session/cursor.cpp
     ${_builder}/session/page_snapshot.cpp
     ${_builder}/session/panel_snapshot.cpp
     ${_builder}/session/piece_library.cpp
@@ -233,6 +236,7 @@ add_library(caliper_page_runtime STATIC
     ${_builder}/session/values.cpp
     ${_builder}/text/bound_text.cpp
     ${CALIPER_ROOT}/src/runtime/draw/draw_host.cpp
+    ${CALIPER_ROOT}/src/runtime/blueprint_runtime/instrument_draw.cpp
     ${CALIPER_ROOT}/src/runtime/loading/workspace_loading_surfaces.cpp)
 target_include_directories(caliper_page_runtime PRIVATE ${_builder}/session ${CALIPER_ROOT}/src)
 target_compile_definitions(caliper_page_runtime PRIVATE

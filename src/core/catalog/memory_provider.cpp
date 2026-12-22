@@ -83,11 +83,6 @@ void InMemoryCatalogProvider::fail_with(Error error) {
     failure_ = std::move(error);
 }
 
-std::size_t InMemoryCatalogProvider::size() const {
-    std::lock_guard<std::mutex> lock(mutex_);
-    return items_.size();
-}
-
 CatalogListResult InMemoryCatalogProvider::list(const CatalogFilter& filter) {
     CatalogListResult out;
     std::lock_guard<std::mutex> lock(mutex_);

@@ -1,6 +1,7 @@
 // Opening a link of the browser viewer in the default browser (open_url.h).
 #include "app/platform/open_url.h"
 
+#include "protocol/base/app_paths.h"
 #include "protocol/caliper_versions.gen.h"
 #include "protocol/net/hub.h"
 #include "core/names_gen.h"
@@ -195,6 +196,15 @@ std::string file_url(const std::string& path) {
         }
     }
     return out;
+}
+
+std::string browser_redirect_page() {
+#if defined(__APPLE__) || defined(_WIN32)
+    return {};
+#else
+    // Each process that shares the data folder must replace only its own launch code.
+    return caliper::app_data_path("browser-open-" + std::to_string(::getpid()) + ".html");
+#endif
 }
 
 bool open_in_default_browser(const std::string& url, const std::string& redirect, std::string* why) {

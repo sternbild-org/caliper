@@ -19,13 +19,9 @@
 #include "runtime/blueprint_runtime/blueprint_offscreen.h"
 #include "runtime/blueprint_runtime/blueprint_runtime.h"
 #include "runtime/blueprint_runtime/stroke_evidence.h"
-#include "runtime/live/camera_drag.h"   // a right click on a camera's picture is a click as the camera decides it
+#include "runtime/scene/camera_defaults.h"
 #include "runtime/live/live_scene.h"   // camera.get and camera.set read and move a panel's scene view
 #include "core/stores/export_service.h"     // export_encode_png
-#if defined(__APPLE__)
-#include "compute/gfx/metal_backend.h"
-#include "gpu/shaders/generated/programs_metal.h"
-#endif
 #include "runtime/loading/loading_run.h"
 #include "runtime/loading/load_frame.h"
 #include "runtime/loading/view_loading.h"
@@ -153,10 +149,14 @@ private:
 #else
         std::string why;
         if (!canvas_) canvas_ = BlueprintOffscreen::create(64, 64, 1.0f, &why);
-        if (!canvas_ || !canvas_->native_device()) return refuse("The scene cannot be drawn off screen: " + why + ".");
-        auto gfx = caliper_gfx::make_metal_backend(canvas_->native_device(), canvas_->native_queue());
-        if (!gfx) return refuse("The scene cannot be drawn off screen: no Metal backend.");
-        caliper_live_views::SceneView view(*gfx, caliper_gfx::shaders::kMetalPrograms);
+        if (!canvas_) return refuse("The scene cannot be drawn off screen: " + why + ".");
+        auto open = canvas_->scene_layer();
+        std::unique_ptr<caliper_gfx::Backend> owned;
+        caliper_gfx::Backend* gfx = nullptr;
+        const caliper_gfx::ProgramDesc* programs = nullptr;
+        if (!open || !open(&owned, &gfx, &programs, &why))
+            return refuse("The scene cannot be drawn off screen: no Metal backend.");
+        caliper_live_views::SceneView view(*gfx, programs);
         if (!view.init(&why)) return refuse("The scene cannot be drawn off screen: " + why + ".");
         view.set_box_fit(true);
         view.set_starting(blueprint_starting_camera(panel));
@@ -255,23 +255,20 @@ struct BlueprintPage::Impl {
         }
     }
 
-    // The person's control commands that wait for their receipt, which the
-    // control's notice shows (BlueprintRuntime::take_control_commands()). Each
-    // is immediate, thus its result is ready after the next drain.
+    // A command that a control of the page sent, until the queue completes its result.
     struct ControlCommand {
         std::string control, name;
         std::uint64_t generation = 0;
         std::future<cb::CommandResult> result;
     };
     std::vector<ControlCommand> control_commands;
-    void submit_control_commands(cb::Session& session) {
-        for (auto& inv : runtime->take_control_commands()) {
-            ControlCommand pending;
-            pending.control = inv.source_panel;
-            pending.name = inv.name;
-            pending.generation = runtime->blueprint_generation();
-            pending.result = session.queue().submit(std::move(inv));
-            control_commands.push_back(std::move(pending));
+    // The queue of the session is the one command path. A result arrives at a later drain, and a
+    // refusal shows on the control that the person used.
+    void send_control_commands(cb::Session& session) {
+        for (auto& command : runtime->take_control_commands()) {
+            ControlCommand sent{command.source_panel, command.name, runtime->blueprint_generation(), {}};
+            sent.result = session.queue().submit(std::move(command));
+            control_commands.push_back(std::move(sent));
         }
     }
     void note_control_commands() {
@@ -617,7 +614,7 @@ struct BlueprintPage::Impl {
             const float dx = io.MousePos.x - press.x, dy = io.MousePos.y - press.y;
             const bool camera = runtime && runtime->camera_area(f.id, press.x, press.y);
             const bool click =
-                camera ? caliper_live_views::camera_press_is_click(
+                camera ? caliper_scene::camera_press_is_click(
                              std::max(io.MouseDragMaxDistanceSqr[ImGuiMouseButton_Right], dx * dx + dy * dy))
                        : !ImGui::IsMouseDragPastThreshold(ImGuiMouseButton_Right) &&
                              dx * dx + dy * dy <= io.MouseDragThreshold * io.MouseDragThreshold;
@@ -765,6 +762,7 @@ struct BlueprintPage::Impl {
         }
         piece_commands.erase(std::remove_if(piece_commands.begin(), piece_commands.end(),
             [](const auto& command) { return command.combined; }), piece_commands.end());
+        control_commands.clear();   // The controls of the next session did not send them.
         bound = s;
         source = s ? std::make_unique<PageSource>(*s) : nullptr;
         runtime->set_source(source.get());
@@ -1199,6 +1197,7 @@ struct BlueprintPage::Impl {
             ViewLoading loading(!building(), page_cover);
             ImGui::BeginDisabled(recovering);
             if (ses && !from_file) note_piece_commands(*ses, true);
+            note_control_commands();
             if (widget) widget->frame(look, focused, /*keys=*/false);
             if (building()) {
                 // The builder's regions; it draws the runtime on its canvas,
@@ -1223,6 +1222,7 @@ struct BlueprintPage::Impl {
                 // during runtime->draw(); flush_ui_state_writes() is an idempotent fallback and
                 // never submits state.set through CommandQueue.
                 runtime->flush_ui_state_writes();
+                send_control_commands(*ses);
                 if (!from_file) {
                     for (auto& uc : runtime->take_ui_commands()) {
                         cb::CommandInvocation inv;
@@ -1303,14 +1303,11 @@ struct BlueprintPage::Impl {
                         piece_commands.push_back(std::move(pending));
                     }
                     note_piece_commands(*ses);
-                    submit_control_commands(*ses);
-                    note_control_commands();
                     for (auto& fa : runtime->take_foreign_piece_approvals()) {
                         ses->submit_approve_foreign_piece(fa.target, fa.sha256);
                     }
                 } else {
                     (void)runtime->take_ui_commands();
-                    (void)runtime->take_control_commands();
                     (void)runtime->take_foreign_piece_approvals();
                 }
             }
@@ -1504,6 +1501,7 @@ cb::CommandInvocation instrument_open(const std::string& id, const caliper_api::
     inv.turn_open = source.turn_open;
     inv.group = source.group;
     inv.client = source.client;
+    inv.connection = source.connection;
     return inv;
 }
 }  // namespace
@@ -2034,11 +2032,10 @@ bool BlueprintPage::facts(const std::string& blueprint_path, BlueprintInstrument
 }
 
 void BlueprintPage::shutdown() {
-    // The app has closed the builder session by now (main.cpp closes it
-    // before the renderer, and the page's textures need the renderer gone
-    // first): the inline surface forgets its preview without a command,
-    // since a command into the closed session crashed the app on quitting
-    // with a prompt open; then it goes, before the runtime it is attached to.
+    // CaliperApp::cleanup() in application/application.cpp closes the session
+    // before the renderer. The page releases its textures after renderer shutdown.
+    // The inline surface must discard the preview without a command because
+    // the session is closed. The surface must go before its runtime.
     if (impl_->app) impl_->app->set_camera_seam(nullptr);   // camera.get and camera.set end with the page
     // page.snapshot stops reading the runtime's refusals before the runtime goes.
     if (impl_->notices_session && impl_->app && impl_->app->session() == impl_->notices_session)

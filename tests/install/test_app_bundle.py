@@ -143,24 +143,8 @@ class AppBundleTest(unittest.TestCase):
             contents / "Resources" / "examples" / "mnist" / "mnist.py",
             contents / "Resources" / "examples" / "mnist" / "instruments" / "class_separation" / "class_separation.caliper.toml",
             contents / "Resources" / "examples" / "mnist" / "instruments" / "class_separation" / "class_separation.blueprint.toml",
-            contents / "Resources" / "examples" / "mnist" / "pieces" / "mnist_class_axes" / "1" / "piece.toml",
-            contents / "Resources" / "examples" / "mnist" / "pieces" / "mnist_class_axes" / "1" / "ui.luau",
-            contents / "Resources" / "examples" / "mnist" / "pieces" / "mnist_class_axes" / "3" / "piece.toml",
-            contents / "Resources" / "examples" / "mnist" / "pieces" / "mnist_class_axes" / "3" / "ui.luau",
-            contents / "Resources" / "examples" / "mnist" / "pieces" / "mnist_class_axes" / "4" / "piece.toml",
-            contents / "Resources" / "examples" / "mnist" / "pieces" / "mnist_class_axes" / "4" / "ui.luau",
-            contents / "Resources" / "examples" / "mnist" / "pieces" / "mnist_class_axes" / "5" / "piece.toml",
-            contents / "Resources" / "examples" / "mnist" / "pieces" / "mnist_class_axes" / "5" / "ui.luau",
-            contents / "Resources" / "examples" / "mnist" / "pieces" / "mnist_class_axes" / "7" / "piece.toml",
-            contents / "Resources" / "examples" / "mnist" / "pieces" / "mnist_class_axes" / "7" / "ui.luau",
             contents / "Resources" / "examples" / "mnist" / "pieces" / "mnist_class_axes" / "8" / "piece.toml",
             contents / "Resources" / "examples" / "mnist" / "pieces" / "mnist_class_axes" / "8" / "ui.luau",
-            contents / "Resources" / "examples" / "mnist" / "pieces" / "mnist_digit_inspector" / "1" / "piece.toml",
-            contents / "Resources" / "examples" / "mnist" / "pieces" / "mnist_digit_inspector" / "1" / "ui.luau",
-            contents / "Resources" / "examples" / "mnist" / "pieces" / "mnist_digit_inspector" / "3" / "piece.toml",
-            contents / "Resources" / "examples" / "mnist" / "pieces" / "mnist_digit_inspector" / "3" / "ui.luau",
-            contents / "Resources" / "examples" / "mnist" / "pieces" / "mnist_digit_inspector" / "4" / "piece.toml",
-            contents / "Resources" / "examples" / "mnist" / "pieces" / "mnist_digit_inspector" / "4" / "ui.luau",
             contents / "Resources" / "examples" / "mnist" / "pieces" / "mnist_digit_inspector" / "5" / "piece.toml",
             contents / "Resources" / "examples" / "mnist" / "pieces" / "mnist_digit_inspector" / "5" / "ui.luau",
         ]
@@ -199,6 +183,18 @@ class AppBundleTest(unittest.TestCase):
         for rel_dir in ("PlugIns", "Frameworks"):
             dir_path = contents / rel_dir
             self.assertTrue(dir_path.is_dir(), f"missing bundle directory: {dir_path}")
+
+    def test_help_matches_source(self) -> None:
+        source = REPO_ROOT / "docs"
+        help_dir = self.bundle_path / "Contents" / "Resources" / "docs"
+        # Relative links need the same paths as the source pages and navigation.
+        for page in source.rglob("*"):
+            if page.is_file():
+                relative = page.relative_to(source)
+                with self.subTest(page=relative):
+                    copy = help_dir / relative
+                    self.assertTrue(copy.is_file(), f"missing help file: {copy}")
+                    self.assertTrue(filecmp.cmp(page, copy, shallow=False), f"stale help file: {copy}")
 
     def test_web_assets_match_source(self) -> None:
         source = REPO_ROOT / "sdk" / "python" / "caliper" / "_web"

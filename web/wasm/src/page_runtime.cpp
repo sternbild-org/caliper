@@ -9,6 +9,7 @@
 #include "runtime/blueprint_runtime/blueprint_live_host.h"
 #include "runtime/blueprint_runtime/blueprint_mirror.h"
 #include "runtime/blueprint_runtime/blueprint_runtime.h"
+#include "runtime/blueprint_runtime/instrument_draw.h"
 #include "protocol/caliper_codes.gen.h"
 #include "runtime/draw/draw_runtime_impl.h"   // the parameter bytes of the last encoded frame
 #include "runtime/live/live_scene.h"
@@ -186,6 +187,13 @@ int g_last_ticket = 0;
 // sends them to the app, one at a time and in this order (web/src/blueprint/connection.ts).
 void send_commands(Page& p) {
     for (cb::CommandInvocation& inv : p.runtime.take_control_commands()) {
+        if (!p.person) {
+            // A viewer can change a local value, but cannot send a command to the session.
+            p.runtime.note_command_result(inv.source_panel, inv.name,
+                                          caliper_host::apply_local_control(inv, &p.mirror.values(), &p.mirror.events()),
+                                          p.runtime.blueprint_generation());
+            continue;
+        }
         // The person moved the session's one cursor: the page shows it again, not a step of its own.
         if (inv.name.rfind("cursor.", 0) == 0) p.mirror.follow_app_cursor();
         // A ticket is free again once its answer came. INT_MAX commands are never open at once.
@@ -742,9 +750,9 @@ void page_runtime_draw() {
             std::optional<caliper_host::LoadSurface> status;
             if (caliper_host::ProjectLoading::live_sources(*blueprint))
                 status = p.load.run_status(p.mirror.load_state(), p.mirror.run().state().attached);
-            const auto draw = p.load.draw_instrument(p.runtime, area, caliper_host::house_blueprint_look(), status,
-                                                   caliper_host::LoadFacts{true, p.mirror.load_shaders()}, p.group_loading);
-            using Draw = caliper_host::ProjectLoading::InstrumentDraw;
+            const auto draw = caliper_host::draw_instrument(p.runtime, p.load, area, caliper_host::house_blueprint_look(),
+                                                           status, {true, p.mirror.load_shaders()}, p.group_loading);
+            using Draw = caliper_host::InstrumentDraw;
             p.covered = draw != Draw::instrument;
             p.terminal_cover = draw == Draw::terminal_cover;
         } else {

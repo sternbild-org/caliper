@@ -114,13 +114,13 @@ blueprint::Control make(const std::string& id, blueprint::ControlKind kind, cons
 struct Ui {
     ImGuiContext* ctx;
     std::unique_ptr<cb::Session> session;
-    std::vector<cb::CommandInvocation> outbox;  // the runtime's outbox of control commands
+    std::vector<cb::CommandInvocation> commands;   // what the runtime collects for its host
     void attach(BlueprintLiveHost& host) {
         auto opened = cb::Session::open(blueprint_test::fresh_dir("run-controls"));
         REQUIRE_MESSAGE(opened.error.ok(), opened.error.message);
         session = std::move(opened.session);
         session->set_run_control(host.run);
-        host.commands = &outbox;
+        host.commands = &commands;
         host.events = &session->events();
     }
     std::vector<cb::Event> controls() {
@@ -148,9 +148,9 @@ struct Ui {
         inside();
         ImGui::End();
         ImGui::Render();
-        // The app takes the outbox after the draw and submits it to the session.
+        // The app takes the commands after the draw.
         if (session)
-            for (auto& inv : std::exchange(outbox, {})) session->queue().submit(std::move(inv));
+            for (auto& command : std::exchange(commands, {})) session->queue().submit(std::move(command));
     }
     int click(float x, float y, const std::function<bool()>& draw) {
         ImGui::SetCurrentContext(ctx);
@@ -306,6 +306,86 @@ TEST_CASE("blueprint controls: a slider bound to value holds its value and pushe
     const double v = rec.events[0].fields["value"].get<double>();
     CHECK(v >= 9.0);
     CHECK(v == std::round(v));
+}
+
+TEST_CASE("blueprint controls: a slider bound to a state sends its previews and its committed value as commands") {
+    Ui ui;
+    blueprint::Control c = make("token_pick", blueprint::ControlKind::slider, "state:token");
+    const blueprint::Blueprint bp = instrument_blueprint({c});
+    cb::ValueStore values;
+    values.reset(bp);
+    Recorder rec;
+    std::vector<cb::CommandInvocation> commands;
+    BlueprintLiveHost host{&rec, nullptr, &values, nullptr, &bp};
+    host.commands = &commands;
+    const BlueprintLook look;
+    const auto draw = [&] { return caliper_host::draw_blueprint_control(c, kRow, look, host); };
+    const json before = values.control_value("token_pick");
+    CHECK(ui.click(390, 15, draw) >= 1);
+
+    // The draw changed nothing. The commands say what the person did.
+    CHECK(values.control_value("token_pick") == before);
+    CHECK(rec.events.empty());
+    REQUIRE(commands.size() >= 2);
+    for (std::size_t i = 0; i < commands.size(); ++i) {
+        CHECK(commands[i].name == "control.set");
+        CHECK(commands[i].origin == cb::CommandOrigin::ui);
+        CHECK(commands[i].args.at("id") == "token_pick");
+        CHECK(commands[i].parameter_drag == (i + 1 < commands.size()));
+    }
+    // The release repeats the last preview although no command was applied yet.
+    CHECK(commands.back().args.at("value") == commands[commands.size() - 2].args.at("value"));
+    CHECK(commands.back().args.at("value") != before);
+
+    // A host without a session applies them to its own values. One edit gives one event of each kind,
+    // and `previous` is the value before the drag.
+    for (const auto& command : commands) CHECK(caliper_host::apply_local_control(command, &values, &rec).ok);
+    REQUIRE(rec.events.size() == 2);
+    CHECK(rec.events[0].kind == cb::EventKind::control);
+    CHECK(rec.events[1].kind == cb::EventKind::state);
+    CHECK(rec.events[1].fields.at("previous") == before);
+    CHECK(values.control_value("token_pick") == commands.back().args.at("value"));
+
+    // Such a host only shows the run, thus it refuses a run command and names the reason.
+    cb::CommandInvocation action;
+    action.name = "run.action";
+    const auto refused = caliper_host::apply_local_control(action, &values, &rec);
+    CHECK(refused.error.code == "command.not_available");
+    CHECK_FALSE(refused.error.message.empty());
+}
+
+TEST_CASE("blueprint controls: a control shows the refusal of its command until a command succeeds") {
+    Ui ui;
+    FakeRun run;
+    run.run = training();
+    caliper_host::BlueprintTextures textures;
+    caliper_host::BlueprintRuntime rt(textures);
+    rt.set_instruments(nullptr, &run);
+    rt.set_blueprint(instrument_blueprint({make("save", blueprint::ControlKind::button, "action:save")}));
+    const BlueprintLook look;
+    std::vector<cb::CommandInvocation> sent;
+    const auto draw = [&] {
+        rt.draw(ImRect(0, 0, 400, 30), look);
+        for (auto& command : rt.take_control_commands()) sent.push_back(std::move(command));
+        return false;
+    };
+    ui.click(200, 15, draw);
+    REQUIRE(sent.size() == 1);
+    CHECK(sent[0].name == "run.action");
+    CHECK(sent[0].source_panel == "save");
+    CHECK(sent[0].control_attachment == std::optional<std::string>("first"));
+    CHECK(rt.take_control_commands().empty());
+    CHECK(rt.panel_notice("save").empty());
+
+    const auto generation = rt.blueprint_generation();
+    rt.note_command_result("save", "run.action", cb::CommandResult::failure("", cb::Error("run.refused",
+        "The script is busy.", "")), generation);
+    ui.frame(draw);
+    CHECK(rt.panel_notice("save") == "run.action was refused  The script is busy.");
+    CHECK(rt.command_refusals().at("save").second.code == "run.refused");
+    rt.note_command_result("save", "run.action", cb::CommandResult::success("", json::object()), generation);
+    ui.frame(draw);
+    CHECK(rt.panel_notice("save").empty());
 }
 
 TEST_CASE("blueprint controls: a button queues its action, and run:pause pauses a run and resumes a paused one") {

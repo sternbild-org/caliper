@@ -1212,6 +1212,6 @@ TEST_CASE("panel layouts retain graph coverage and disjoint example and probabil
         }
     }
 }
-#include "../../support/interp_pieces/dense_cells.h"
-#include "../../support/interp_pieces/exposure.h"
+#include "dense_cells.h"
+#include "exposure.h"
 CALIPER_GPU_TEST_MAIN()

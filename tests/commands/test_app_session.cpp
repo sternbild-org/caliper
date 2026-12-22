@@ -12,6 +12,7 @@
 // It checks the final launch state through Caliper API, stops the app with
 // SIGTERM, and reads what the app left in the workspace.
 #include <doctest/doctest.h>
+#include <imgui.h>
 
 #include "protocol/caliper_versions.gen.h"
 
@@ -21,6 +22,7 @@
 #include "app/builder/panel_renderer.h"
 #include "app/builder/blueprint_page.h"
 #include "runtime/live/live_attach.h"
+#include "runtime/live/live_controls.h"
 #include "runtime/live/live_programs.h"
 #include "core/jobs/job_system.h"
 #include "core/workspace/workspace_files.h"
@@ -50,6 +52,7 @@
 #include <array>
 #include <atomic>
 #include <chrono>
+#include <condition_variable>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
@@ -59,6 +62,7 @@
 #include <sstream>
 #include <string>
 #include <thread>
+#include <tuple>
 #include <vector>
 #include "../support/test_wait.h"
 
@@ -160,6 +164,11 @@ cb::CommandInvocation inv(const std::string& name, json args = json::object(),
     i.args = std::move(args);
     i.origin = origin;
     return i;
+}
+
+// The arguments of panel.create for one text panel.
+json note_args(const std::string& text = "a note") {
+    return {{"id", "note"}, {"primitive", "text"}, {"options", {{"text", text}}}};
 }
 
 cb::CommandDescriptor toy(const std::string& name, bool frame_thread) {
@@ -485,8 +494,7 @@ TEST_CASE("app session: a file job leaves the frame free for edits and preserves
         caliper_workspace::WorkspaceLock held(session.workspace(), ec);
         REQUIRE_FALSE(ec);
         saved = session.queue().submit_following(inv("instrument.save", {{"id", "draft"}}));
-        REQUIRE(call(session, inv("panel.create", {{"id", "note"}, {"primitive", "text"},
-                                                   {"options", {{"text", "A later edit"}}}})).ok);
+        REQUIRE(call(session, inv("panel.create", note_args("A later edit"))).ok);
         const auto scan = call(session, inv("events.wait", {{"snapshot", true}, {"kinds", {"job"}}}));
         REQUIRE(scan.ok);
         const auto& entries = scan.result.at("events");
@@ -676,7 +684,7 @@ TEST_CASE("app session: the host serves app.info, app.instruments, app.launch, c
 
     // panel.render: command.not_available until the blueprint runtime gives a renderer.
     REQUIRE(call(s, inv("blueprint.new", {{"title", "Demo"}})).ok);
-    REQUIRE(call(s, inv("panel.create", {{"id", "note"}, {"primitive", "text"}, {"options", {{"text", "a note"}}}})).ok);
+    REQUIRE(call(s, inv("panel.create", note_args())).ok);
     const cb::CommandResult none = call(s, inv("panel.render", {{"id", "note"}}));
     CHECK(none.error.code == "command.not_available");
     CHECK(none.error.message.find("blueprint runtime") != std::string::npos);
@@ -709,7 +717,7 @@ TEST_CASE("app session: one Activity line per journaled command, with its origin
     FrameLoop loop;
     loop.run(options(t.str("ws")));
     cb::Session& s = loop.open();
-    const json note = {{"id", "note"}, {"primitive", "text"}, {"options", {{"text", "a note"}}}};
+    const json note = note_args();
     REQUIRE(call(s, inv("blueprint.new", {{"title", "Demo"}})).ok);
     json dry = note;
     dry["dry_run"] = true;
@@ -754,7 +762,7 @@ TEST_CASE("app session: the journal line of a command from the ui origin goes to
     };
     loop.run(options(t.str("ws")), h);
     cb::Session& s = loop.open();
-    const json note = {{"id", "note"}, {"primitive", "text"}, {"options", {{"text", "a note"}}}};
+    const json note = note_args();
     REQUIRE(call(s, inv("blueprint.new", {{"title", "Demo"}})).ok);
     REQUIRE(call(s, inv("panel.create", note, cb::CommandOrigin::api)).ok);
     CHECK(call(s, inv("panel.create", note)).error.code == "panel.exists");   // the person's own, failed
@@ -901,7 +909,7 @@ TEST_CASE("app session: an agent's blueprint edit is held with its diff in the p
 
     // From mcp, reviewed by default: the edit waits for the person.
     auto held = s.queue().submit(
-        inv("panel.create", {{"id", "note"}, {"primitive", "text"}, {"options", {{"text", "a note"}}}},
+        inv("panel.create", note_args(),
             cb::CommandOrigin::mcp));
     const auto request = held.get();
     REQUIRE(request.error.code == "command.needs_approval");
@@ -2071,6 +2079,21 @@ struct FakeLink final : caliper_live::RunLink {
         return it == param_errors.end() ? std::string() : it->second;
     }
     std::string control_session() const override { return session; }
+    // The refusals that the run bar shows: op, name, why and whether the script is the same.
+    std::vector<std::tuple<std::string, std::string, std::string, bool>> shown;
+    std::condition_variable shown_changed;
+    void show_refusal(const std::string& op, const std::string& n, const std::string& why, bool same_run) override {
+        std::lock_guard<std::mutex> lock(m);
+        shown.emplace_back(op, n, why, same_run);
+        shown_changed.notify_all();
+    }
+    std::tuple<std::string, std::string, std::string, bool> next_refusal() {
+        std::unique_lock<std::mutex> lock(m);
+        shown_changed.wait(lock, [&] { return !shown.empty(); });
+        auto first = std::move(shown.front());
+        shown.erase(shown.begin());
+        return first;
+    }
 
     FakeLink() {
         ctl.run_state = "running";
@@ -2354,6 +2377,154 @@ TEST_CASE("app session: the session holds the app's run control, and the run com
     std::lock_guard<std::mutex> lock(link.m);
     REQUIRE(link.sent.size() == 2);
     CHECK(link.sent[1].value == "0.03");
+}
+
+TEST_CASE("app session: the run bar shows why the command layer refused a click") {
+    TempDir t("run-bar");
+    // The frame thread owns the session, thus the test plays the frame loop itself.
+    const auto frames_until = [](AppSession& app, const std::function<bool()>& done) {
+        while (!done()) app.frame();
+    };
+    FakeLink link;
+    caliper_host::JobSystem jobs;
+    std::ostringstream err;
+    const auto start = [&](AppSession& app, const std::string& workspace) {
+        AppSession::Hooks hooks;
+        hooks.err = &err;
+        hooks.run_job = [&jobs](const std::string& label, std::function<void()> fn) {
+            return jobs.submit(label, std::move(fn)).refusal;
+        };
+        app.set_run_link(&link);
+        app.start(options(workspace, false), hooks);
+    };
+    const auto shown = [&] { return !link.shown.empty(); };
+    {
+        AppSession app;
+        start(app, t.str("ws"));
+        // The first click opens the workspace and keeps its place until then.
+        app.submit_run_control("run", "evaluate", {}, 0, false);
+        frames_until(app, shown);
+        auto [op, name, why, same] = link.next_refusal();
+        CHECK(op == "run");
+        CHECK(name == "evaluate");
+        CHECK_FALSE(why.empty());
+        CHECK(same);
+        // A click that belongs to a script that left does not mark the parameter of the next one.
+        app.submit_run_control("set", "lr", caliper_net::Json(0.02), 0, false);
+        link.session = "second";
+        frames_until(app, shown);
+        std::tie(op, name, why, same) = link.next_refusal();
+        CHECK(op == "set");
+        CHECK_FALSE(same);
+        CHECK(link.sent.empty());
+        // A success leaves the bar alone.
+        app.submit_run_control("run", "save", {}, 0, false);
+        frames_until(app, [&] { return !link.sent.empty(); });
+        CHECK_FALSE(shown());
+        app.close();
+    }
+    write_text(t.str("file"), "not a folder");
+    AppSession app;
+    start(app, t.str("file"));
+    app.submit_run_control("pause", "", {}, 0, false);
+    frames_until(app, shown);
+    CHECK(std::get<2>(link.next_refusal()) == app.open_error());
+    app.submit_run_control("pause", "", {}, 0, false);
+    CHECK(std::get<2>(link.next_refusal()) == app.open_error());
+    app.close();
+}
+
+namespace {
+
+// The source of a run bar. It records each request that passes by the session.
+struct BarSource final : caliper_live::Source {
+    caliper_live::Controls ctl;
+    std::vector<std::string> direct;
+    std::string label() const override { return "first"; }
+    std::string script() const override { return "train.py"; }
+    std::uint64_t start_unix_ms() const override { return 0; }
+    std::int32_t producer_pid() const override { return 0; }
+    bool producer_alive() override { return true; }
+    bool sync(std::vector<caliper_live::SourceView>*) override { return false; }
+    bool take(std::uint64_t, std::uint64_t, caliper_live::Snapshot*) override { return false; }
+    void release_prev(std::uint64_t) override {}
+    void unclaim(std::uint64_t) override {}
+    void drew(std::uint64_t, std::uint64_t, std::uint64_t) override {}
+    std::uint64_t producer_dropped(std::uint64_t) override { return 0; }
+    void heartbeat() override {}
+    bool controls(caliper_live::Controls* out) override {
+        *out = ctl;
+        return true;
+    }
+    caliper_live::ControlAccess control_access() override { return {true, ""}; }
+    std::uint32_t send_control(const std::string& op, const std::string&, const caliper_net::Json&, std::uint32_t,
+                               std::string*) override {
+        direct.push_back(op);
+        return static_cast<std::uint32_t>(direct.size());
+    }
+};
+
+// Draws one frame of the run bar without a window or a renderer, and presses the button `pressed`.
+void draw_bar(caliper_live::RunControls& bar, caliper_live::ControlsLook look, const std::string& pressed) {
+    look.button = [&](const char* label, bool enabled, const char*) { return enabled && pressed == label; };
+    ImGui::NewFrame();
+    ImGui::Begin("bar");
+    caliper_live::draw_run_bar(bar, look, 1080);
+    ImGui::End();
+    ImGui::Render();
+}
+
+}  // namespace
+
+TEST_CASE("app session: each press on the run bar is one command of the session") {
+    TempDir t("run-bar-commands");
+    FakeLink link;
+    AppSession app;
+    std::ostringstream err;
+    caliper_host::JobSystem jobs;
+    AppSession::Hooks hooks;
+    hooks.err = &err;
+    hooks.run_job = [&jobs](const std::string& label, std::function<void()> fn) {
+        return jobs.submit(label, std::move(fn)).refusal;
+    };
+    app.set_run_link(&link);
+    app.start(options(t.str("ws")), hooks);
+
+    ImGuiContext* previous = ImGui::GetCurrentContext();
+    ImGuiContext* context = ImGui::CreateContext();
+    ImGui::SetCurrentContext(context);
+    auto& io = ImGui::GetIO();
+    io.IniFilename = nullptr;
+    io.BackendFlags |= ImGuiBackendFlags_RendererHasTextures;
+    io.DisplaySize = ImVec2(1100, 200);
+    BarSource source;
+    source.ctl = link.ctl;
+    caliper_live::RunControls bar;
+    bar.update(&source, 1);
+    caliper_live::ControlsLook look;
+    look.submit = app.run_bar_submit();
+    struct Press {
+        std::string button, op, name;
+    };
+    for (const auto& [button, op, name] :
+         std::vector<Press>{{"Pause", "pause", ""}, {"Step", "step", ""}, {"save", "run", "save"}}) {
+        CAPTURE(button);
+        draw_bar(bar, look, button);
+        CHECK(link.sent.empty());   // the frame submits, and only the drain sends
+        while (link.sent.empty()) app.frame();
+        REQUIRE(link.sent.size() == 1);
+        CHECK(link.sent[0].op == op);
+        CHECK(link.sent[0].name == name);
+        link.sent.clear();
+    }
+    CHECK(source.direct.empty());
+    ImGui::DestroyContext(context);
+    ImGui::SetCurrentContext(previous);
+    const std::string workspace = app.session()->workspace();
+    app.close();
+    std::vector<std::string> names;
+    for (const auto& e : cb::read_journal(workspace + "/journal/commands.jsonl").events) names.push_back(e.name);
+    CHECK(names == std::vector<std::string>{"run.pause", "run.pause", "run.action"});
 }
 
 TEST_CASE("app session: the run control reads the CONTROLS key interventions in the run control's form") {

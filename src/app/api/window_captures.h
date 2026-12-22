@@ -1,7 +1,7 @@
 #pragma once
 // ============================================================================
 // window_captures.h: Caliper API's GET /v0/capture.png in the app's window
-// (main.cpp). The API hands the frame thread a Capture call at the start of a
+// (application/frame_loop.cpp). The API hands the frame thread a Capture call at the start of a
 // frame; here it waits for the renderer's read-back of a presented frame
 // (HostRenderer::window_capture_request / window_capture_poll):
 //

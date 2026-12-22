@@ -474,6 +474,59 @@ return {
         CHECK(lint_has_code(res["lint"], "blueprint.lint_broken_link"));
     }
 
+    // A slider control writes by a command, which its host applies before the next draw. The reader changes in
+    // that frame, thus the link holds.
+    {
+        const std::string reader_luau = R"luau(
+--!strict
+return {
+    draw = function(_ctx: UiContext): ()
+        local raw = state.get("target_val")
+        local v = if type(raw) == "number" then raw else 0.2
+        local w, h = ui.avail_size()
+        canvas.begin("reader", w, h)
+        canvas.rect_filled(0, 0, w, h, theme.ground)
+        canvas.rect_filled(0, 0, w * v, h, theme.accent)
+        canvas.finish()
+    end,
+}
+)luau";
+        blueprint::Piece piece = make_inline_ui_piece("slider_reader", reader_luau);
+        blueprint::Blueprint bp;
+        bp.version = blueprint::kFormatVersion;
+        bp.instrument.title = "Slider Link";
+        bp.states.push_back(make_num_state("target_val", 0.2));
+        bp.panels.push_back(make_ui_panel("viewer"));
+        bp.pieces.push_back(piece);
+        blueprint::Program program;
+        program.id = "viewer_ui";
+        program.panel = "viewer";
+        program.piece = blueprint::PieceRef{piece.name, piece.version, piece.hash, blueprint::PieceFrom::inline_piece};
+        bp.programs.push_back(program);
+        blueprint::Control slider;
+        slider.id = "target";
+        slider.kind = blueprint::ControlKind::slider;
+        slider.bind = "state:target_val";
+        slider.options.min = 0.0;
+        slider.options.max = 1.0;
+        bp.controls.push_back(slider);
+        blueprint::LayoutNode root;
+        root.kind = blueprint::LayoutNode::Kind::split;
+        root.split = blueprint::SplitDirection::vertical;
+        root.shares = {80.0, 20.0};
+        root.children = {blueprint::LayoutNode::of_panel("viewer"), blueprint::LayoutNode::of_panel("target")};
+        bp.layout = std::move(root);
+        const json gestures = json::array({{{"op", "drag"}, {"panel", "target"}, {"fx", 0.5}, {"fy", 0.5},
+                                            {"fx2", 0.7}, {"fy2", 0.5}, {"expect_linked_change", true}}});
+        const json res = invoke_ok(s, "blueprint.check",
+                                   {{"text", blueprint::to_toml(bp)}, {"width", 760}, {"height", 420}, {"gestures", gestures}});
+        INFO("slider=" << res["lint"].dump());
+        REQUIRE(res["replay"].size() == 1);
+        CHECK(res["replay"][0]["mutated_links"] == true);
+        CHECK(res["replay"][0]["linked_changed"] == true);
+        CHECK_FALSE(lint_has_code(res["lint"], "blueprint.lint_broken_link"));
+    }
+
     // Case D: fractional areas are linked views within one panel. The four
     // frames below are the replay API's default drag length, not a time bound.
     for (const std::string reader : {"state", "count", "mask", "is_selected"})
@@ -549,14 +602,11 @@ end}
         bp.version = blueprint::kFormatVersion;
         bp.instrument.title = "Linked Areas";
         bp.states.push_back(make_num_state("target_val", 0.2));
-        blueprint::Panel panel;
-        panel.id = "areas";
-        panel.primitive = blueprint::Primitive::ui;
-        bp.panels.push_back(panel);
+        bp.panels.push_back(make_ui_panel("areas"));
         bp.pieces.push_back(piece);
         blueprint::Program program;
         program.id = "areas_ui";
-        program.panel = panel.id;
+        program.panel = "areas";
         program.piece = blueprint::PieceRef{piece.name, piece.version, piece.hash, blueprint::PieceFrom::inline_piece};
         bp.programs.push_back(program);
         const auto gestures = json::array({{{"op", "drag"}, {"panel", "areas"},

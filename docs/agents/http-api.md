@@ -18,7 +18,7 @@ Frame capture works in Metal and Linux Vulkan app windows and in windowless mode
 | `GET /v0/blueprint` | Caliper Web page for blueprint-based instruments |
 | `GET /v0/blueprint/{file}` | One of the three WebAssembly view files loaded by the browser page |
 | `POST /v0/session` | The browser page exchanges the launch code of its link for the browser session token |
-| `DELETE /v0/session` | The browser page ends its browser session when it closes |
+| `DELETE /v0/session` | Ends a browser session on request |
 
 ## Startup
 
@@ -76,7 +76,7 @@ Do not give the same file to `--api-token-file` and to `caliper serve --token-fi
 
 ### App Startup
 
-Two features in the app start Caliper API when the app started without `--api`. The first is the [Side Chat](side-chat.md). The second is **Open in browser** on the blueprint page ([Builder Pane](../builder/builder-pane.md#browser-preview)), which opens a saved instrument in Caliper Web. In both cases, the HTTP interface follows `--api` rules, and no setting changes its address or port. The app reports startup in Activity and on standard error. On standard output, it prints the start line of `--api`. An HTTP interface started with `--api` stays untouched, and neither feature starts a second server or stops it.
+Two features in the app start Caliper API when the app started without `--api`. The first is the [Side Chat](side-chat.md). The second is **Open in browser** on the blueprint page ([Builder Pane](../builder/builder-pane.md#browser-window)), which opens a saved instrument in Caliper Web. In both cases, the HTTP interface follows `--api` rules, and no setting changes its address or port. The app reports startup in Activity and on standard error. On standard output, it prints the start line of `--api`. An HTTP interface started with `--api` stays untouched, and neither feature starts a second server or stops it.
 
 **Side chat startup.** The side chat starts the HTTP interface on your first message. The chat agent does not read `api.json`. Each agent session receives its own connection file, `api-agent-<pid>-<n>.json` in the app-data folder, with identical keys and mode 0600. Its token runs commands as origin `agent`, thus blueprint edits wait for your review. The app revokes that token and removes the file when the session ends. The Caliper AI sidecar receives its own connection file in the same way. When the chat agent ends, the side chat stops the HTTP interface it started and removes the connection file. If Open in browser issued a link from that instance, the HTTP interface stays active until the app quits.
 
@@ -120,7 +120,7 @@ Only `POST /v0/commands/{name}` accepts a body, and the HTTP interface refuses a
 The browser session has three tokens, and the app holds one browser session at most:
 
 - The launch code of the Open in browser link opens `GET /v0/blueprint`, which does not use it up, and `POST /v0/session`, which uses it up.
-- The browser session token runs from origin `ui`, as the app's own UI does. It comes only in the `Authorization` header, and the page never puts it in an address. The page keeps it in the session storage of its tab, as MSAL.js and oidc-client-ts keep a token by default. The browser keeps that storage across a reload of the tab and clears it when the tab closes. A page of another origin cannot read it, and the browser does not send it by itself, as it sends a cookie. It runs only the commands of the app's own instrument page, project tabs and review cards, and the run commands, listed below. It also reads `GET /v0/approvals/{id}` and the page, and it ends its session with `DELETE /v0/session`.
+- The browser session token runs from origin `ui`, as the app's own UI does. It comes only in the `Authorization` header, and the page never puts it in an address. The page keeps it in the session storage of its tab, as MSAL.js and oidc-client-ts keep a token by default. The browser keeps that storage across a reload of the tab and clears it when the tab closes. A page of another origin cannot read it, and the browser does not send it by itself, as it sends a cookie. It runs only the commands of the app's own instrument page, project tabs and review cards, and the run commands, listed below. It also gives access to `GET /v0/approvals/{id}` and the page.
 - The asset token opens only the three view files, in the query of their addresses.
 
 Every other route and command is refused with 403, and the stream refuses all three tokens. When a request with one of them carries an `Origin` header, it must be the server itself (`http://127.0.0.1:<port>` or `http://localhost:<port>`), not another loopback page. The session ends, and its tokens answer 401 on every route at once, in these cases:
@@ -157,7 +157,7 @@ The origin of a command decides what the app reviews. The server derives origin 
 | Token in `api.json` | `api.json` | `mcp` | Blueprint edits wait for review, and destructive commands wait for approval | Watches only |
 | Agent session token | `api-agent-<pid>-<n>.json` | `agent` | Same as `mcp` | Watches only |
 | Viewer token | Blueprint page link | `viewer` | Reads only | Refused |
-| Browser session token | Memory of the browser page | `ui` | None, as for the app's own UI. A run start waits for a card, and `run.fork` refuses | Refused |
+| Browser session token | Session storage of the tab | `ui` | None, as for the app's own UI. A run start waits for a card, and `run.fork` refuses | Refused |
 
 The HTTP interface ignores `X-Caliper-Origin` for every token except the viewer token, thus no client can spoof an origin.
 
@@ -268,7 +268,7 @@ The last three headers give the command of a control in the browser window the s
 
 Each command with the shared MCP token makes its own undo step. On a private MCP connection, an explicit group takes precedence over the turn ID.
 
-When `api.json` sets `mcp_connection` to true, an outside client can open `GET /v0/mcp/connection` with its bearer token. The response body holds a private bearer token for subsequent calls. Keep the first socket open until the client disconnects. Socket closure revokes the private token. Each edit approved after closure gets a separate undo step.
+When `api.json` sets `mcp_connection` to true, an outside client can open `GET /v0/mcp/connection` with its bearer token. The response body holds a private bearer token for subsequent calls. Keep the first socket open until the client disconnects. Socket closure revokes the private token. The [answer of a command](run-control-and-events.md#answer-owner) belongs to this connection. The shared token in `api.json` can submit a command, but it cannot read the answer of a job or an approval response. Each edit approved after closure gets a separate undo step.
 
 An automatic agent turn starts a new step before another edit would exceed the history byte limit. The history discards older steps when it needs space. A preview checks its argument budget before it accepts each edit. One Undo reverses the whole accepted preview. If the workspace changes before the command body arrives, the app refuses the command.
 
@@ -309,13 +309,11 @@ Read [approval events](run-control-and-events.md#approval-events) for this ID.
 Each request starts with `requested` and ends with `allowed`, `denied` or `cancelled`.
 The card has no time limit.
 Use `approval.cancel` with `{"approval":"ap-3"}` to withdraw a request.
-The original client and origin or the person in Caliper App can cancel it.
-A browser page can cancel only its own request in the same session.
+The connection that sent the command or the person in Caliper App can cancel it.
 A withdrawal or session closure ends the request with `cancelled`.
 The stand-in server also releases a follow when the client disconnects.
 Read `approval.result` for the command response.
-Only the original caller or the person in Caliper App can read the response.
-The original origin, client and session must match because a decision event can reveal the approval ID.
+Only the [connection that sent the command](run-control-and-events.md#answer-owner) or the person in Caliper App can read the response, because a decision event can reveal the approval ID.
 
 The app displays each pending approval as a card above the jobs tray on every page. The card shows the origin badge (`MCP agent`, `Side chat`, `Widget agent`, `API`, `App` for your own panels, or `Caliper Web` for the page of your browser session), the command and its target. For a blueprint edit, it shows changed keys with validator warnings and the full diff on demand. For a destructive command, it shows what the command would lose. Choose Approve or Deny, or for rule-eligible commands from the chat agent or `api.json`, choose Allow once, Allow always for this session, or Always allow `<command>`. On the blueprint page, affected panels show REVIEW, and stale cards replace automatically if the blueprint changes. Hidden app tests decide through `CALIPER_TEST_APPROVALS` ([Host Variables](../reference/folders-and-environment.md#host-variables)).
 
@@ -353,7 +351,9 @@ A code that is used, older than 60 seconds or replaced by a newer link answers 4
 
 Serves the Caliper Web instrument page. The page reads `token` and `instrument` from `/v0/blueprint?token=<token>&instrument=<id>`. A launch code is exchanged at `POST /v0/session` before the page reads data. Without an instrument id, the page uses `instrument.list` to show links to saved instruments. The response restricts its content security policy to the server origin and permits WebAssembly execution. It also sets `Referrer-Policy: no-referrer`.
 
-The page uses the app blueprint runtime compiled to WebAssembly. One WebGPU canvas draws the instrument, including its layout and pieces. The page reads its instrument through `page.snapshot`. It uses a local mirror of the session, and local picks and other local changes do not change the app session. The [Page Snapshot](#page-snapshot) section describes the response.
+The page uses the app blueprint runtime compiled to WebAssembly. One WebGPU canvas draws the instrument, including its layout and pieces. The page reads its instrument through `page.snapshot` and uses a local mirror of the session. The [Page Snapshot](#page-snapshot) section describes the response.
+
+The transport of a browser session moves the session cursor. A viewer keeps its cursor, picks and other local changes on its page.
 
 The app serves three module files beside the page. Their requests use the viewer token or the browser session asset token in the query. Your session token can also read them.
 

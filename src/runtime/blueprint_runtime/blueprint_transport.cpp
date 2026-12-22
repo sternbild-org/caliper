@@ -65,7 +65,7 @@ bool act(BlueprintLiveHost& host, Act a, const std::string& control) {
     cb::StepHistorySource& h = *host.history;
     const cb::CursorState now = h.cursor();
     const bool kept = !h.kept_steps().empty();
-    const bool session = host.commands != nullptr;
+    const bool session = host.session_cursor;
     switch (a) {
         case Act::back:
         case Act::forward: {
@@ -189,7 +189,7 @@ bool draw_transport_control(const blueprint::Control& control, const ImRect& rec
             if (cmd.args.contains("speed") && cmd.args["speed"].is_number()) {
                 const double speed = cmd.args["speed"].get<double>();
                 if (!std::isfinite(speed) || speed <= 0.0) continue;
-                if (host.commands) {
+                if (host.session_cursor) {
                     send(host, control.id, "cursor.set", {{"speed", speed}});
                     continue;
                 }

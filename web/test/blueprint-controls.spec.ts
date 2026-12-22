@@ -1,6 +1,6 @@
 import { test, expect } from '@playwright/test';
 import {
-  PAGE_CANVAS, clickCanvas, columnSlot, mockApp, openBlueprint, pageState, panelData, settled, snapshot,
+  PAGE_CANVAS, clickCanvas, columnSlot, mockApp, openBlueprint, pageState, panelData, settled, snapshot, waitForBlueprintDraw,
   type Json, type MockApp,
 } from './blueprint-mock.js';
 
@@ -82,16 +82,18 @@ test('a button in the person\'s window sends its command with its context and ke
   };
   await mockApp(page, app);
   await openBlueprint(page, 'buttons');
-  const facts = () => pageState(page).then((s) => s.page.controls);
-  await expect.poll(async () => (await facts())?.clamp?.enabled).toBe(true);
-  await clickCanvas(page, (await facts()).clamp.rect);
-  await expect.poll(() => app.requests.find((r) => r.name === 'run.action')).toBeTruthy();
-  const sent = app.requests.find((r) => r.name === 'run.action')!;
+  const { page: first } = await waitForBlueprintDraw(page, { versions: { blueprint: 'b1', frame: 'f1' } });
+  expect(first.controls.clamp.enabled).toBe(true);
+  await clickCanvas(page, first.controls.clamp.rect);
+  const { page: answer } = await waitForBlueprintDraw(page, { refusal: 'clamp' });
+  const actions = app.requests.filter((r) => r.name === 'run.action');
+  expect(actions).toHaveLength(1);
+  const sent = actions[0];
   expect(sent.args).toEqual({ name: 'apply_clamp' });
   expect(sent.headers['x-caliper-source-panel']).toBe('clamp');
   expect(sent.headers['x-caliper-control-attachment']).toBe('fixture.py%2F1%2F2%2F0%2F1');
   expect(sent.headers['x-caliper-parameter-drag']).toBeUndefined();
-  await expect.poll(async () => (await facts()).clamp.refusal).toEqual({
+  expect(answer.controls.clamp.refusal).toEqual({
     command: 'run.action', code: 'run.not_attached', message: 'The run changed. Use the control again.',
   });
 });

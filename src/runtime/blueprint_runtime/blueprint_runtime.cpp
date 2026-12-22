@@ -67,6 +67,15 @@ namespace {
 
 ImFont* font_or_current(ImFont* f) { return f ? f : ImGui::GetFont(); }
 
+// A refused command in the words of a panel's notice, which a control uses too.
+std::string refused_label(const std::string& command) { return command + " was refused"; }
+const std::string& refused_reason(const caliper_builder::Error& error) {
+    return error.message.empty() ? error.code : error.message;
+}
+std::string refused_line(const std::pair<std::string, caliper_builder::Error>& refusal) {
+    return refused_label(refusal.first) + "  " + refused_reason(refusal.second);
+}
+
 ImVec2 text_size(ImFont* f, float size, const std::string& s) {
     return font_or_current(f)->CalcTextSizeA(size, FLT_MAX, 0.0f, s.c_str());
 }
@@ -263,7 +272,7 @@ void draw_progress_overlay(const PanelProgress& prog, const ImRect& c, const Blu
                 const float fill_w = std::round(bar_w * frac);
                 if (fill_w > 0.0f) dl->AddRectFilled(b0, ImVec2(b0.x + fill_w, b1.y), L.accent);
             } else {
-                caliper_ui::draw_activity_mark(dl, b0, b1, L.accent, s);
+                sternbild::activity_mark(dl, b0, b1, L.accent, s);
             }
             dl->AddRect(b0, b1, L.rule);
         }
@@ -369,13 +378,6 @@ bool BlueprintColorKey::find_index(const std::string& name, size_t* out) const {
 
 ImU32 BlueprintColorKey::color(const std::string& name) {
     return blueprint_palette_color(index(name));
-}
-
-bool BlueprintColorKey::find(const std::string& name, ImU32* out) const {
-    size_t i = 0;
-    if (!find_index(name, &i)) return false;
-    *out = blueprint_palette_color(i);
-    return true;
 }
 
 // ---- textures -----------------------------------------------------------------------
@@ -2892,7 +2894,6 @@ struct BlueprintRuntime::UiPanelStates {
     std::vector<UiPanelPickWrite> pending_picks;
     std::vector<caliper_ui::UiCursorWrite> pending_cursor_writes;
     std::vector<UiPanelCommand> pending_commands;
-    std::vector<caliper_builder::CommandInvocation> control_commands;  // take_control_commands()
 #ifndef __EMSCRIPTEN__
     std::optional<stroke::Controller> stroke;
     bool checked_stroke = false;
@@ -2900,6 +2901,7 @@ struct BlueprintRuntime::UiPanelStates {
 #endif
     std::vector<ForeignPieceApproval> pending_foreign_approvals;
     using CommandRefusal = std::pair<std::string, caliper_builder::Error>;
+    std::vector<caliper_builder::CommandInvocation> control_commands;   // take_control_commands()
     std::map<std::string, CommandRefusal> command_refusals;  // by panel id (note_command_result)
     std::map<std::string, std::string> drawn_notices;    // by panel id, as the last draw showed them
     std::string command_notice_run;                      // the run they were refused in
@@ -3234,10 +3236,10 @@ bool BlueprintRuntime::points_turn(const std::string& panel_id, double q[4]) con
 }
 
 void BlueprintRuntime::set_instruments(caliper_builder::EventSink* events, caliper_builder::RunControl* run,
-                                       bool takes_commands) {
+                                       bool session_cursor) {
+    session_cursor_ = session_cursor;
     events_ = events;
     run_ = run;
-    takes_commands_ = takes_commands;
     ProgramHost& ph = ui_states_->active_program_host();
     if (events) ph.host.set_events(events);       // the programs' draw events
     if (events && !ui_states_->isolated_host) ph.events_owner = this;
@@ -3304,7 +3306,8 @@ BlueprintLiveHost BlueprintRuntime::instrument_host(const blueprint::Blueprint* 
     BlueprintLiveHost h;
     h.events = events_;
     h.run = run_;
-    h.commands = takes_commands_ ? &ui_states_->control_commands : nullptr;
+    h.commands = &ui_states_->control_commands;
+    h.session_cursor = session_cursor_;
     h.values = values_;
     h.history = history_;
     h.blueprint = shown;
@@ -3512,6 +3515,16 @@ bool BlueprintRuntime::draw_control(const blueprint::Control& control, const ImR
         ImGui::GetWindowDrawList()->AddRectFilled(r.Min, r.Max, L.ground);
         BlueprintLiveHost host = instrument_host(blueprint_ ? &*blueprint_ : nullptr);
         changed = draw_blueprint_control(control, r, L, host);
+        // A control has no title strip for the notice of a panel. It gives the same words where a
+        // disabled control gives its reason.
+        std::string notice;
+        if (const auto refusal = ui_states_->command_refusal(control.id);
+            refusal && ImGui::IsWindowHovered(ImGuiHoveredFlags_AllowWhenBlockedByActiveItem |
+                                              ImGuiHoveredFlags_ChildWindows)) {
+            notice = refused_line(*refusal);
+            ImGui::SetTooltip("%s", notice.c_str());
+        }
+        ui_states_->drawn_notices[control.id] = std::move(notice);
         // An item at the corner, so the child's bounds come from an item.
         ImGui::SetCursorScreenPos(r.Min);
         ImGui::Dummy(ImVec2(0.0f, 0.0f));
@@ -3969,15 +3982,13 @@ std::vector<BlueprintRuntime::UiPanelPickWrite> BlueprintRuntime::take_ui_pick_w
     return out;
 }
 
+std::vector<caliper_builder::CommandInvocation> BlueprintRuntime::take_control_commands() {
+    return std::exchange(ui_states_->control_commands, {});
+}
+
 std::vector<BlueprintRuntime::UiPanelCommand> BlueprintRuntime::take_ui_commands() {
     std::vector<UiPanelCommand> out;
     out.swap(ui_states_->pending_commands);
-    return out;
-}
-
-std::vector<caliper_builder::CommandInvocation> BlueprintRuntime::take_control_commands() {
-    std::vector<caliper_builder::CommandInvocation> out;
-    out.swap(ui_states_->control_commands);
     return out;
 }
 
@@ -5123,8 +5134,7 @@ void BlueprintRuntime::draw(const ImRect& area, const BlueprintLook& L) {
             e.view.command_notice = {};
             if (const auto refusal = ui_states_->command_refusal(lp.id)) {
                 const auto& [command, error] = *refusal;
-                e.view.command_notice = {PanelStateKind::error, command + " was refused",
-                                         error.message.empty() ? error.code : error.message};
+                e.view.command_notice = {PanelStateKind::error, refused_label(command), refused_reason(error)};
             }
             BlueprintPanelFrame f = draw_blueprint_panel(e.view, r, L, textures_, band, header_right_);
             ui_states_->drawn_notices[lp.id] = f.notice;
@@ -5272,7 +5282,8 @@ void BlueprintRuntime::draw(const ImRect& area, const BlueprintLook& L) {
         !drag_hold && !has_wheel_input;
 
     // If the pointer is inside a control leaf (or dragging/releasing one), run controls in Pass 0 so
-    // control edits update every UI and non-UI panel on the same frame.
+    // cursor edits update every UI and non-UI panel on the same frame. The other edits are commands, which
+    // the host applies before the next draw, thus every panel reads their values together in that frame.
     const bool holding_ui_panel = continuing_drag && !ui_states_->last_interacted_ui_panel.empty();
     bool pointer_in_control = continuing_drag && ui_states_->last_interacted_control;
     if (!pointer_in_control && !holding_ui_panel && !popup && wheel_panel.empty()) {
@@ -5827,10 +5838,6 @@ bool OffscreenUiSession::has_program() const {
 
 std::size_t OffscreenUiSession::collect_garbage() {
     return impl_ ? impl_->ui_host.collect_garbage() : 0;
-}
-
-std::size_t OffscreenUiSession::current_memory_bytes() const {
-    return impl_ ? impl_->ui_host.current_memory_bytes() : 0;
 }
 
 std::size_t OffscreenUiSession::peak_memory_bytes() const {

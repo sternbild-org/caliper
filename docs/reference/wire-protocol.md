@@ -40,9 +40,9 @@ Read the job snapshot and follow from its cursor because the job can finish befo
 Set `job` to the ID in both requests. The event names the `command`.
 Only a `done` event has a `result`, with the `job_result` schema of that command.
 A failed or cancelled command reports its `code`, `reason` and `where`.
-These four fields go only to the client that submitted the command and to the person in Caliper App.
-Another client reads the same job states without them.
-Use `job.cancel` to request cancellation. If the job already committed its changes, the request cannot reverse them.
+These four fields go only to the [connection that submitted the command](../agents/run-control-and-events.md#answer-owner) and to the person in Caliper App.
+Another client reads the same job states without them, and its `label` is the name of the command alone.
+The same connection and the person can use `job.cancel` to request cancellation. If the job already committed its changes, the request cannot reverse them.
 
 A job holds the resources of its command from its admission to its end.
 A second job that needs the loader store or the workspace files of the first waits behind it as a job, with its own receipt.
@@ -80,7 +80,7 @@ The workspace name excludes the local path because every command client can read
 | `approval` | `reason` | Cause of denial or cancellation. Empty for consent. |
 | `approval` | `replacement` | New approval ID after a change to the reviewed content. Empty without a replacement. |
 | `job` | `job` | Job ID. Caliper App reserves zero for submissions without an ID. |
-| `job` | `label` | Job name in the tray. |
+| `job` | `label` | Job name in the tray. For a command job, only the submitter of the command and the person receive the ID in it. Other readers receive the name of the command. |
 | `job` | `state` | Phase of this job. Values are `accepted`, `started`, `progress`, `done`, `failed`, `cancelled`, `removed`. |
 | `job` | `progress` | Fraction complete, as caliper.jobs.v1 specifies. Zero before the first report. |
 | `job` | `message` | Last progress message from the job. |
@@ -91,10 +91,10 @@ The workspace name excludes the local path because every command client can read
 | `job` | `where` | Location of the command error, if known. Only the submitter of the command and the person receive it. |
 | `app` | `page` | Page on display. Values are `landing`, `instrument`, `live`, `blueprint`. |
 | `app` | `workspace` | Workspace name without the local path. |
-| `app` | `instrument` | ID of the instrument on the page. Empty outside an instrument. |
-| `app` | `attached` | True while the page has an attached live source. |
-| `app` | `attachment` | Live session ID, or an empty string when absent. |
-| `app` | `run` | ID of the managed run on the page. Empty without a managed run. |
+| `app` | `instrument` | Instrument ID of the open blueprint or app page. Empty outside an instrument. |
+| `app` | `attached` | True while a live source is attached, even before it sends its session ID. |
+| `app` | `attachment` | Attachment ID, or an empty string when absent. |
+| `app` | `run` | ID of the managed run of the attachment. Empty without a managed run. |
 <!-- END generated state events -->
 
 ## Roles and Terms
@@ -380,7 +380,7 @@ The folder `tests/support/fixtures/wire_v3` holds test data that every codec imp
 
 - **C++ (`NetSource` and hub):** `src/protocol/net/wire.cpp`, `src/protocol/net/wire_controls.cpp`, `src/protocol/net/wire_programs.cpp`, `src/protocol/net/wire_scene.cpp`, and `src/protocol/net/wire_timelines.cpp`.
 - **Caliper Py (`caliper`):** `sdk/python/caliper/_wire.py`, `sdk/python/caliper/_wire_frame.py`, `sdk/python/caliper/_wire_messages.py`, `sdk/python/caliper/_wire_dataview.py`, `sdk/python/caliper/_wire_controls.py`, `sdk/python/caliper/_wire_scenes.py`, `sdk/python/caliper/_wire_programs.py`, and `sdk/python/caliper/_wire_recordings.py`.
-- **Caliper JS (`web/`):** `web/src/protocol/codec.ts`, `web/src/protocol/frame.ts`, `web/src/protocol/messages.ts`, `web/src/protocol/controls.ts`, `web/src/protocol/param-text.ts`, `web/src/protocol/scenes.ts`, `web/src/protocol/programs.ts`, and `web/src/protocol/timelines.ts`.
+- **Caliper JS** uses `sdk/js/protocol/` for `codec.ts`, `frame.ts`, `messages.ts`, `controls.ts`, `param-text.ts`, `scenes.ts`, `programs.ts` and `timelines.ts`.
 
 | File | Contents |
 |---|---|

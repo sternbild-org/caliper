@@ -209,6 +209,7 @@ struct Host {
     std::string pending;
     int port = 0;
     std::string token;
+    HeldSocket connection;  // The host answers only the connection that sent a command.
 
     Host(const std::string& ws, const std::string& api_dir, const std::string& barrier = {}) {
         acp::SpawnOptions so;
@@ -228,6 +229,9 @@ struct Host {
         struct stat st;
         REQUIRE(::stat(api_file.c_str(), &st) == 0);
         CHECK((st.st_mode & 0777) == 0600);
+        const HttpReply reply = http(port, "GET", "/v0/mcp/connection", token, {}, {}, -1, false, &connection);
+        REQUIRE(reply.status == 200);
+        token = reply.body;
     }
 
     json follow(json env) {

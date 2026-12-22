@@ -7,7 +7,7 @@
 // which /v0/session answers the viewer origin and the audio capability when
 // available.
 
-import { HTTP_API_PREFIX } from '../versions.gen.js';
+import { HTTP_API_PREFIX } from '../../../sdk/js/versions.gen.js';
 import type { PageCredentials } from './page.js';
 
 const sessionUrl = (base: URL) => new URL(`/${HTTP_API_PREFIX}/session`, base);

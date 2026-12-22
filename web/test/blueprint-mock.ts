@@ -178,8 +178,9 @@ export function waitForBlueprintDraw(page: Page, request: {
   versions?: { blueprint: string; frame: string };
   after?: number;
   pieces?: string[];
+  refusal?: string;
 }): Promise<PageState> {
-  return page.evaluate(async ({ versions, after, pieces = [] }) => {
+  return page.evaluate(async ({ versions, after, pieces = [], refusal }) => {
     const browser = window as unknown as {
       caliperBlueprint: { debugState(): PageState };
       caliperStats: { error?: string };
@@ -225,7 +226,8 @@ export function waitForBlueprintDraw(page: Page, request: {
         // A pending answer or staged replacement still describes the previous instrument.
         let complete = submitted && state.answer === 'ok' && !state.replacing && !state.covered &&
           (!versions || (state.blueprintVersion === versions.blueprint && state.frameVersion === versions.frame)) &&
-          (after === undefined || state.framesApplied > after);
+          (after === undefined || state.framesApplied > after) &&
+          (!refusal || !!state.controls?.[refusal]?.refusal);
 
         // A refused or stopped program cannot supply the requested draw.
         const failed = state.programs?.find((program: Json) => program.error || program.draw?.error ||

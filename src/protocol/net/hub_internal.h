@@ -192,6 +192,16 @@ struct SelectionState {
     bool empty = true;               // nothing selected: not sent to a late viewer
 };
 
+// The packet of a CONTROL that waits for the command of the app.
+struct HeldControl {
+    HeldControl(std::shared_ptr<ControlGate> g, SharedBytes p) : gate(std::move(g)), packet(std::move(p)) {}
+    HeldControl(const HeldControl&) = delete;
+    HeldControl& operator=(const HeldControl&) = delete;
+    ~HeldControl() { gate->close(); }   // A gate can outlive the hub, but never its route.
+    const std::shared_ptr<ControlGate> gate;
+    const SharedBytes packet;
+};
+
 // A CONTROL forwarded to a producer, waiting for its CONTROL_REPLY (3.1).
 struct ControlRoute {
     ConnId viewer = 0;
@@ -201,8 +211,7 @@ struct ControlRoute {
     uint64_t deadline_ms = 0;        // dropped with `timeout` after this
     std::string evaluation_view;    // the offer promised by a paired terminal success
     std::string evaluation_id;      // cleared if data reaches the viewer before the reply
-    HubOptions::ControlDecision decision;
-    SharedBytes packet; // Retain only while the app owns the decision.
+    std::shared_ptr<HeldControl> held;   // until the hub sends the packet
 };
 
 struct EvaluationReply {
@@ -550,6 +559,8 @@ struct Hub::Impl {
     void viewer_control(hub_detail::Peer& p, const wire::Control& ctl);
     void viewer_program(hub_detail::Peer& p, const wire::Program& m);
     void answer_program_route(const hub_detail::ProgramRoute& r, const char* code, const std::string& text);
+    // Sends the packets that commands released and answers the ones that they refused, in request order.
+    void forward_controls(hub_detail::Session& s);
     void answer_route(const hub_detail::ControlRoute& r, const char* code, const std::string& text);
     void control_error(hub_detail::Peer& p, uint32_t request_id, const std::string& op,
                        const std::optional<std::string>& name, const char* code, const std::string& text,
@@ -583,7 +594,6 @@ struct Hub::Impl {
     bool send_snapshot(hub_detail::Peer& p, hub_detail::VSub& v);
 
     // ---- producers & retention (hub_producer.cpp) ----------------------------------
-    static bool valid_id_char(char ch);
     void on_producer_hello(hub_detail::Peer& p, const wire::Hello& h);
     static void set_producer_caps(hub_detail::Session& s, const std::vector<std::string>& caps);
     void welcome_producer(hub_detail::Peer& p, hub_detail::Session& s);

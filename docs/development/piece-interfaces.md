@@ -990,7 +990,7 @@ The last good frame includes child windows from `ui.area`, scroll regions, and t
 
 Scene views also retain separate color targets for tentative frames. Texture leases keep cached targets alive after viewport eviction. A persistent error clears the saved frame before texture release. The texture retirement owner survives panel closure until the renderer releases uploaded textures.
 
-The soak test (`caliper_ui_soak_tests`, `src/runtime/interface_engine/tests/test_ui_soak.cpp`) draws 2,000 frames after warmup for eleven MNIST cases. It covers `conv_layer_maps`, `dense_layer_response`, `digit_draw_pad`, `mnist_class_axes`, `mnist_digit_inspector`, `morph_boundary_stage`, `morph_digit_selector`, and `pool_and_channel_detail`. It also covers `digit_occlusion`, `mnist_probe_scores`, and `spatial_robustness`.
+The soak test (`caliper_ui_soak_tests`, `src/runtime/interface_engine/tests/test_ui_soak.cpp`) draws 2,000 frames after warmup for thirteen MNIST cases. It covers `conv_layer_maps`, `dense_layer_response`, `digit_draw_pad`, `mnist_class_axes`, `mnist_digit_inspector`, `morph_boundary_stage`, `morph_digit_selector`, and `pool_and_channel_detail`. It also covers `digit_occlusion`, `mnist_probe_scores`, `occlusion_probe_scores`, `spatial_robustness`, and `stroke_evidence`. Each case reads the one version in the folder of its piece.
 
 The test checks for drawing errors and error cards. It allows up to 2 KiB of post-GC heap span and up to 2 KiB of growth from warmup or frame 500. It also requires peak heap to stay below `caliper_ui::limits::kMemoryBytesMax`. Acceptance tests in `caliper_ui_tests` and the three Blueprint Runtime GPU shards verify a `256x256` map and a `100,000`-point `scene.points` call with zero refusal. Those three shards are `caliper_blueprint_runtime_gpu`, `caliper_blueprint_runtime_gpu_gallery`, and `caliper_blueprint_runtime_gpu_exemplars`.
 
@@ -1143,7 +1143,7 @@ Two internal C++17 static libraries separate headless script validation from Dea
 
 Caliper Web uses the same C++ Luau runtime and ImGui and ImPlot bindings as Caliper App. The `caliper-views.wasm` module includes the blueprint runtime and draws the instrument page on one WebGPU canvas. The page reads its data through `page.snapshot`. The module also includes the Sternbild fonts, input code, theme, and WebGPU renderer. `web/wasm/emscripten-version.txt` pins the Emscripten version. When WebGPU is unavailable, the page shows a notice.
 
-The browser session and viewer link both set `ctx.can_evaluate` to `false`. A piece can draw evaluation results from the app and show its read-only notice. The page keeps picks and cursor changes local.
+The browser session and viewer link both set `ctx.can_evaluate` to `false`. A piece can draw evaluation results from the app and show its read-only notice. The page keeps picks local. The transport of a browser session moves the session cursor. A viewer keeps a local cursor.
 
 Emscripten builds require native WebAssembly exceptions across Luau and every C++ binding unit. `Luau.VM`, `Luau.Compiler`, `Luau.Analysis`, and the binding library in `web/wasm/CMakeLists.txt` compile and link with `-fwasm-exceptions`. With `-fwasm-exceptions`, `luaL_error`, `LUA_ERRMEM`, and `Luau::ParseError` unwind cleanly and run C++ RAII destructors (such as `UiCheckpoint`) without WebAssembly module aborts.
 

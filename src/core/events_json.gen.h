@@ -92,7 +92,7 @@ inline constexpr char kEventSchema[] = R"json(
         "string",
         "null"
       ],
-      "description": "Live view name for a pick or selection, or null."
+      "description": "Stream name for a pick or selection, or null."
     },
     "origin": {
       "type": "string",
@@ -105,14 +105,6 @@ inline constexpr char kEventSchema[] = R"json(
         "script"
       ],
       "description": "Source of the event. The app reports host state as ui."
-    },
-    "entity": {
-      "type": "string",
-      "description": "pick: the entity path of the item picked."
-    },
-    "primitive": {
-      "type": "string",
-      "description": "pick: the scene part of the item, such as points or boxes."
     },
     "index": {
       "type": [
@@ -156,48 +148,6 @@ inline constexpr char kEventSchema[] = R"json(
         "type": "integer"
       },
       "description": "pick on an image: the pixel, x then y."
-    },
-    "entities": {
-      "type": "array",
-      "maxItems": 256,
-      "description": "select: the items selected by entity; empty when the selection was cleared.",
-      "items": {
-        "type": "object",
-        "additionalProperties": false,
-        "required": [
-          "entity",
-          "primitive",
-          "indices",
-          "row_ids"
-        ],
-        "properties": {
-          "entity": {
-            "type": "string",
-            "description": "The entity path."
-          },
-          "primitive": {
-            "type": "string",
-            "description": "The scene part."
-          },
-          "indices": {
-            "type": "array",
-            "items": {
-              "type": "integer"
-            },
-            "description": "The items' indices in the batch."
-          },
-          "row_ids": {
-            "type": "array",
-            "items": {
-              "type": [
-                "integer",
-                "null"
-              ]
-            },
-            "description": "The items' rows in the source tensor."
-          }
-        }
-      }
     },
     "truncated": {
       "type": "boolean",
@@ -432,7 +382,7 @@ inline constexpr char kEventSchema[] = R"json(
     },
     "label": {
       "type": "string",
-      "description": "Job name in the tray."
+      "description": "Job name in the tray. For a command job, only the submitter of the command and the person receive the ID in it. Other readers receive the name of the command."
     },
     "progress": {
       "type": "number",
@@ -464,7 +414,57 @@ inline constexpr char kEventSchema[] = R"json(
     },
     "attachment": {
       "type": "string",
-      "description": "Live session ID, or an empty string when absent."
+      "description": "Attachment ID, or an empty string when absent."
+    },
+    "entity": {
+      "type": "string",
+      "description": "pick: the entity path of the item picked."
+    },
+    "primitive": {
+      "type": "string",
+      "description": "pick: the scene part of the item, such as points or boxes."
+    },
+    "entities": {
+      "type": "array",
+      "maxItems": 256,
+      "description": "select: the items selected by entity; empty when the selection was cleared.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "entity",
+          "primitive",
+          "indices",
+          "row_ids"
+        ],
+        "properties": {
+          "entity": {
+            "type": "string",
+            "description": "The entity path."
+          },
+          "primitive": {
+            "type": "string",
+            "description": "The scene part."
+          },
+          "indices": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            },
+            "description": "The items' indices in the batch."
+          },
+          "row_ids": {
+            "type": "array",
+            "items": {
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "description": "The items' rows in the source tensor."
+          }
+        }
+      }
     }
   }
 }

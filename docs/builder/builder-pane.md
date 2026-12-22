@@ -16,7 +16,7 @@ Click **Save** or press ⌘S to save the blueprint in `instruments/<id>/`. The i
 
 The first save of an instrument that was never saved opens the **Save Instrument** dialog. **Name** shows the title, and **ID** shows the id that the name gives, as `instrument.save` derives it. When the first proposal is in use, it gets `-2`, `-3`, and so on. The ID follows the name until you edit the ID. Press Return or choose **Save**. The dialog sets the title and saves the instrument under the id. Esc or **Cancel** saves nothing.
 
-The Save of "Save changes to <name>?" opens the same dialog for an instrument that was never saved. Its Cancel also cancels the action that waited. **Open in browser** opens a saved instrument in a browser ([Browser Preview](#browser-preview)).
+The Save of "Save changes to <name>?" opens the same dialog for an instrument that was never saved. Its Cancel also cancels the action that waited. **Open in browser** opens a saved instrument in a browser ([Browser Window](#browser-window)).
 
 The open blueprint stays open, with its unsaved changes, when you go Home. If the blueprint has unsaved changes, the app asks "Save changes to <name>?" before New Instrument, before you open another instrument or another project, and before you close the window or quit with ⌘Q. The name is the blueprint's title. Click **Save** or press Enter to save and continue. **Don't Save** continues without a save. Click **Cancel** or press Esc to keep the current instrument.
 
@@ -130,9 +130,9 @@ With nothing focused, Properties shows the blueprint's title, description, Lock 
 
 Click **Text** to show the blueprint TOML beneath the canvas. Click **Edit** to edit it. Click **Done** or press Esc to leave the editor. An edit applies as soon as the text is a valid blueprint, and the panels follow. While the text is not valid, each error's line is marked with its code and the message is in the line's tooltip. The panels keep the last valid blueprint, and other changes wait until you fix the text or leave the editor. A change made on the canvas or in Properties shows in the text at once, and the strip scrolls to the changed line.
 
-## Browser Preview
+## Browser Window
 
-Click **Open in browser** to open the preview in your default browser. Caliper Web draws the blueprint on display in the app, including unsaved changes. App run controls are disabled. The browser keeps its history cursor, layout changes and picks local. The button works in build mode and outside it. [Caliper API](../agents/http-api.md#get-v0blueprint)
+Click **Open in browser** to open the instrument in your default browser. Caliper Web draws the blueprint on display in the app, including unsaved changes. Use the run controls in either window to pause, resume, step or change a parameter. The transport of a browser session moves the session cursor. Layout changes and picks stay on the browser page. The button works in build mode and outside it. [Caliper API](../agents/http-api.md#get-v0blueprint)
 
 The browser session follows the open instrument. When you change tabs or start a new run, the page shows a cover until the instrument is ready. During a temporary connection loss, the page dims the last view and disables input. Input returns after the browser draws a valid snapshot. The button is disabled, with the reason in its tooltip, for a blueprint that was never saved and for an instrument written as a blueprint found outside the workspace.
 
