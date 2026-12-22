@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import io
 import json
 import logging
@@ -10,10 +11,10 @@ import threading
 
 import pytest
 
-from conftest import COMMAND_TABLE, FAKE_KEY, general_tool_count, tiny_png
+from conftest import COMMAND_TABLE, FAKE_KEY, FakeCaliper, general_tool_count, tiny_png
 
 from caliper.agent import keyguard
-from caliper.agent.caliper_api import (ApiFileError, MAX_IMAGE_BYTES, default_api_file, follow_job, output_from_envelope,
+from caliper.agent.caliper_api import (ApiFileError, CaliperApi, MAX_IMAGE_BYTES, default_api_file, follow_job, output_from_envelope,
                                        parse_api_file, png_size)
 from pydantic_ai.exceptions import ModelHTTPError, ModelRateLimitError, ToolFailed
 from pydantic_ai.messages import ModelRequest, ModelResponse, ToolCallPart, ToolReturnPart
@@ -84,6 +85,28 @@ def test_commands_not_for_agents_are_offered_in_no_session_and_never_sent(calipe
     finally:
         asyncio.run(api.aclose())
     assert [c["path"] for c in caliper.commands(dry=None)] == ["/v0/commands/history.list"]
+
+
+def test_the_sidecar_sends_every_call_on_one_mcp_connection_and_ends_it_at_close(tmp_path):
+    fake = FakeCaliper(tmp_path, mcp_connection=True)
+
+    async def run():
+        api = CaliperApi(fake.api_file)
+        try:
+            # The fake refuses the shared token on every path but the connection.
+            for out in await asyncio.gather(*(api.call("history.list", {}) for _ in range(3))):
+                assert out.ok, out.text
+            assert (await api.call("app.info", {})).ok
+            assert fake.connection_events.get() == "open"
+            assert fake.connection_events.empty()   # one connection, still open
+        finally:
+            await api.aclose()
+
+    try:
+        asyncio.run(run())
+        assert fake.connection_events.get() == "end"
+    finally:
+        fake.close()
 
 
 def test_the_agents_flag_is_read_from_the_table_generically():

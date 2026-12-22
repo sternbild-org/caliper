@@ -11,6 +11,7 @@
 #include <core/commands/schema.h>
 #include <core/commands/sha256.h>
 #include <core/loaders/inference.h>
+#include <core/session/loader_catalog.h>
 #include <core/loaders/loader.h>
 #include <core/loaders/paths.h>
 #include <core/session/interactive_commands.h>

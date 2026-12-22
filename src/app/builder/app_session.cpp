@@ -4,9 +4,7 @@
 #include "protocol/caliper_codes.gen.h"
 #include "protocol/env_gen.h"
 
-#if defined(__APPLE__) && defined(CALIPER_HAVE_METAL)
-#include "compute/gfx/metal_backend.h"
-#endif
+#include "compute/gfx/backend_caches.h"
 
 #if CALIPER_WITH_BUILDER
 #include "app/api/session_gateway.h"
@@ -33,6 +31,7 @@
 #include <filesystem>
 #include <limits>
 #include <fstream>
+#include <future>
 #include <optional>
 #include <set>
 #include <thread>
@@ -220,6 +219,7 @@ cb::RunState AppRunControl::state() {
         st.why_not = "The script has sent no controls yet.";
     if (!c) return st;
     st.state = c->run_state;
+    st.stop_pending = link_->stop_pending();
     if (c->has_step) st.step = static_cast<std::int64_t>(c->step);
     if (c->run_state == CALIPER_NET_RUN_STEPPING) st.steps_left = static_cast<std::int64_t>(c->steps_left);
     for (const caliper_live::ControlParam& p : c->params) {
@@ -227,7 +227,7 @@ cb::RunState AppRunControl::state() {
         r.name = p.name;
         r.type = p.type;
         r.value = from_net(p.value);
-        r.pending = from_net(p.pending);
+        r.pending = from_net(link_->pending_value(p));
         if (p.has_min) r.min = p.min;
         if (p.has_max) r.max = p.max;
         r.log = p.log;
@@ -240,7 +240,7 @@ cb::RunState AppRunControl::state() {
         r.name = a.name;
         r.help = a.help;
         r.running = a.running;
-        r.queued = a.queued;
+        r.queued = link_->action_waiting(a);
         st.actions.push_back(std::move(r));
     }
     return st;
@@ -562,7 +562,8 @@ struct AppSession::Impl {
             return failed(caliper_codes::kCommandNotAvailable, "app.launch needs the origin of whoever asked.");
         }
         cb::CommandOutput app_launch(const std::string& id, const cb::CommandInvocation& inv) override {
-            return im->app_launch(id, {cb::command_origin_name(inv.origin), inv.client, inv.agent_turn, inv.group, inv.turn_open});
+            return im->app_launch(id, {cb::command_origin_name(inv.origin), inv.client, inv.agent_turn, inv.group, inv.turn_open,
+                                       inv.connection});
         }
         cb::CommandOutput render_panel(const cb::blueprint::Blueprint& blueprint, const cb::PanelData& data, int width,
                                        int height) override {
@@ -695,9 +696,7 @@ struct AppSession::Impl {
             return;
         }
         s.history().shrink_for_pressure();
-#if defined(__APPLE__) && defined(CALIPER_HAVE_METAL)
-        caliper_gfx::metal_shrink_caches();
-#endif
+        caliper_gfx::shrink_backend_caches();
         if (level == MemoryPressureLevel::kWarning) {
             say("system memory pressure warning: shrank step history and shader caches");
             queue_activity_log("memory pressure", "caches", "warning: shrank caches");
@@ -973,6 +972,38 @@ struct AppSession::Impl {
     }
 
     std::set<std::string> requested_stops;
+    // A command of the run bar, from the click to its result.
+    struct RunBarControl {
+        std::string op, name, attachment;
+        cb::CommandInvocation invocation;          // until the queue takes it
+        std::future<cb::CommandResult> result;     // from then on
+    };
+    // The first click can open a lazy workspace. Keep it until adoption creates the queue.
+    std::vector<RunBarControl> opening_controls;
+    std::vector<RunBarControl> sent_controls;
+
+    void send_run_control(cb::Session& s, RunBarControl control) {
+        control.result = s.queue().submit(std::move(control.invocation));
+        sent_controls.push_back(std::move(control));
+    }
+
+    void refuse_run_control(const RunBarControl& control, const std::string& why) {
+        if (auto* link = run_ctl.link())
+            link->show_refusal(control.op, control.name, why, control.attachment == run_ctl.control_session());
+    }
+
+    // The bar shows each refusal of the command layer, as it shows a refusal of the script.
+    void note_run_controls() {
+        for (auto it = sent_controls.begin(); it != sent_controls.end();) {
+            if (it->result.wait_for(std::chrono::seconds(0)) != std::future_status::ready) {
+                ++it;
+                continue;
+            }
+            const cb::CommandResult r = it->result.get();
+            if (!r.ok) refuse_run_control(*it, r.error.message.empty() ? r.error.code : r.error.message);
+            it = sent_controls.erase(it);
+        }
+    }
 
     void frame() {
         caliper_workspace::WorkspaceLock::NoWait no_wait;
@@ -999,7 +1030,15 @@ struct AppSession::Impl {
         // A change of agent-permissions.json on disk shows in Settings, the
         // chat header, the banner and the status bar from this frame on.
         if (s && s->refresh_permissions()) say_permissions_reloaded(*s);
-        if (!s) return;
+        if (!s) {
+            if (const std::string why = open_failure(); !why.empty()) {
+                for (const auto& control : opening_controls) refuse_run_control(control, why);
+                opening_controls.clear();
+            }
+            return;
+        }
+        for (auto& control : opening_controls) send_run_control(*s, std::move(control));
+        opening_controls.clear();
         s->reconcile_hosts();
         for (const auto& id : requested_stops) {
             cb::CommandInvocation invocation;
@@ -1010,6 +1049,7 @@ struct AppSession::Impl {
         }
         requested_stops.clear();
         pump(*s);
+        note_run_controls();
         flush_lines();
         // The API reads the cards of this frame.
         std::shared_ptr<GatewayCore> current_gateway;
@@ -1333,7 +1373,7 @@ public:
 
     // On the frame thread: the queue's outcomes and the pending approvals of
     // the last frame.
-    std::string approval_json(const std::string& approval_id, const std::string& browser_session) override {
+    std::string approval_json(const std::string& approval_id, const std::string& browser) override {
         bool decided = false;  // A closed workspace has no retained answers.
         std::vector<cb::PendingApproval> pending;
         {
@@ -1344,7 +1384,7 @@ public:
                 pending = core_->im->pending;
             }
         }
-        return caliper_api::approval_state_json(approval_id, decided, pending, browser_session);
+        return caliper_api::approval_state_json(approval_id, decided, pending, browser);
     }
 
 private:
@@ -1488,6 +1528,41 @@ void AppSession::set_camera_seam(CameraSeam seam) {
 }
 
 void AppSession::set_run_link(caliper_live::RunLink* link) { impl_->run_ctl.set_link(link); }
+
+void AppSession::submit_run_control(const std::string& op, const std::string& name, const caliper_net::Json& value,
+                                    std::uint32_t count, bool drag) {
+    auto request = caliper_api::run_control_request(op, name, value, count);
+    request.origin = "ui";
+    auto call = caliper_api::request_invocation(std::move(request));
+    Impl::RunBarControl control{op, name, impl_->run_ctl.control_session(), std::move(call.invocation), {}};
+    if (!call.refused.empty()) {
+        // The refusal is the answer that an API client receives. The bar shows its reason.
+        const json answer = parse_object(call.refused);
+        const json error = answer.is_object() ? answer.value("error", json::object()) : json::object();
+        impl_->refuse_run_control(control, error.value("message", std::string("The request is not valid.")));
+        return;
+    }
+    control.invocation.parameter_drag = drag;
+    control.invocation.control_attachment = control.attachment;
+    if (auto* s = session()) {
+        impl_->send_run_control(*s, std::move(control));
+        return;
+    }
+    ensure_open();
+    if (opening()) {
+        impl_->opening_controls.push_back(std::move(control));
+        return;
+    }
+    const std::string why = impl_->open_failure();
+    impl_->refuse_run_control(control, why.empty() ? std::string("The workspace is not open.") : why);
+}
+
+std::function<void(const std::string&, const std::string&, const caliper_net::Json&, std::uint32_t, bool)>
+AppSession::run_bar_submit() {
+    return [this](const auto& op, const auto& name, const auto& value, std::uint32_t count, bool drag) {
+        submit_run_control(op, name, value, count, drag);
+    };
+}
 
 caliper_builder::RunControl* AppSession::run_control() { return &impl_->run_ctl; }
 
@@ -1677,9 +1752,7 @@ struct AppSession::Impl {
 
     void on_memory_pressure(MemoryPressureLevel level) {
         if (level == MemoryPressureLevel::kNormal) return;
-#if defined(__APPLE__) && defined(CALIPER_HAVE_METAL)
-        caliper_gfx::metal_shrink_caches();
-#endif
+        caliper_gfx::shrink_backend_caches();
         if (level == MemoryPressureLevel::kCritical) {
             caliper_host::StderrLine() << "[session] critical system memory pressure: shrank caches";
         }
@@ -1725,6 +1798,9 @@ bool AppSession::has_command_jobs() const { return false; }
 bool AppSession::script_running() const { return false; }
 void AppSession::set_panel_renderer(std::shared_ptr<PanelRenderSeam>) {}
 void AppSession::set_run_link(caliper_live::RunLink*) {}
+void AppSession::submit_run_control(const std::string&, const std::string&, const caliper_net::Json&, std::uint32_t, bool) {}
+std::function<void(const std::string&, const std::string&, const caliper_net::Json&, std::uint32_t, bool)>
+AppSession::run_bar_submit() { return {}; }
 caliper_builder::RunControl* AppSession::run_control() { return nullptr; }
 void AppSession::set_model_runner(caliper_builder::ModelRunner*) {}
 void AppSession::set_program_host(caliper_builder::ProgramHost*) {}

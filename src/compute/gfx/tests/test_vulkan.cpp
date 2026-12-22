@@ -1,7 +1,7 @@
 // Headless Vulkan compute on CUDA-owned pages. Run on the GB10 with validation enabled.
 #include "compute/gfx/vulkan_backend.h"
 #include "compute/gfx/vulkan_device.h"
-#include "compute/producer/cuda_storage.h"
+#include "compute/device/cuda/cuda_storage.h"
 
 #include <caliper/wgsl.h>
 
@@ -140,7 +140,7 @@ Kernel compile(gfx::Backend& backend, const char* name) {
 }
 
 struct Allocation {
-    std::shared_ptr<cuda::CudaAllocation> owner;
+    std::shared_ptr<caliper::device::Allocation> owner;
     std::vector<uint8_t> original;
     uint64_t offset = 0;
     gfx::Buffer buffer;
@@ -151,8 +151,8 @@ void store_word(std::vector<uint8_t>* bytes, uint64_t offset, uint32_t value) {
     std::memcpy(bytes->data() + size_t(offset), &value, sizeof(value));
 }
 
-gfx::ExternalBuffer external(const Allocation& allocation, bool read_only) {
-    gfx::ExternalBuffer result;
+gfx::ExternalMemory external(const Allocation& allocation, bool read_only) {
+    gfx::ExternalMemory result;
     result.kind = gfx::ExternalKind::HostMemory;
     result.handle = allocation.owner->info().host_base;
     result.size = allocation.owner->info().allocation_bytes;
@@ -172,7 +172,7 @@ Allocation allocate(cuda::CudaStorage& storage, const gfx::VulkanDevice& device,
                                     device.host_alignment, error);
     require(bool(result.owner), "CUDA allocation failed " + *error);
     const auto& info = result.owner->info();
-    require(info.host_base && info.cuda_base && info.generation && info.uuid == storage.uuid(),
+    require(info.host_base && info.device_base && info.generation && info.uuid == storage.uuid(),
             "CUDA allocation has incomplete metadata");
     result.original.assign(size_t(info.allocation_bytes), kGuard);
     if (input)
@@ -211,8 +211,8 @@ void retained_buffer(gfx::Backend& backend, gfx::VulkanDevice& device) {
     auto owner = std::make_shared<gfx::VulkanBuffer>();
     require(device.allocate(*owner, 4096, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, &error), error);
     gfx::VulkanBufferView view{VK_NULL_HANDLE, owner->buffer, owner->size};
-    gfx::ExternalBuffer ext;
-    ext.kind = gfx::ExternalKind::VulkanBuffer;
+    gfx::ExternalMemory ext;
+    ext.kind = gfx::ExternalKind::BackendBuffer;
     ext.handle = &view;
     ext.owner = owner;
     ext.size = view.bytes;
@@ -376,7 +376,7 @@ void compute(cuda::CudaStorage& storage, gfx::VulkanDevice& device, gfx::Backend
     auto retiring_group = backend.create_bind_group(group(prepare.program, 1, 2, retiring));
     require(bool(retiring_group), "retirement bind group failed " + backend.last_error());
     cuda_check(storage.synchronize(&error), "replacement CUDA completion failed", error);
-    std::weak_ptr<cuda::CudaAllocation> pending = retiring.owner;
+    std::weak_ptr<caliper::device::Allocation> pending = retiring.owner;
     gfx::Serial second = 0;
     {
         UnreportedProgress unreported(device);

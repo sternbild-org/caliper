@@ -2,10 +2,10 @@
 import { MAX_ACTIONS_PER_FRAME, WebAudioPlayer, isBrowserAudioEnabled,
   type AudioAction, type AudioSourceMeta, type UiAudioInfo } from '../audio/player.js';
 import { COMMAND_HANDLER_FAILED, COMMAND_QUEUE_FULL, COMMAND_SHUTDOWN,
-  CONTROL_NOT_FOUND, INSTRUMENT_NOT_FOUND, PANEL_NOT_FOUND } from '../codes.gen.js';
-import { PRODUCTS } from '../names.gen.js';
-import { HTTP_API_PREFIX } from '../versions.gen.js';
-import { hasAdapter, LOADER_FILE } from '../wasm.js';
+  CONTROL_NOT_FOUND, INSTRUMENT_NOT_FOUND, PANEL_NOT_FOUND } from '../../../sdk/js/codes.gen.js';
+import { PRODUCTS } from '../../../sdk/js/names.gen.js';
+import { HTTP_API_PREFIX } from '../../../sdk/js/versions.gen.js';
+import { hasAdapter, LOADER_FILE } from '../../../sdk/js/wasm.js';
 
 export interface PageCredentials { token: string; assetToken: string; origin: 'viewer' | 'ui'; audio: boolean }
 

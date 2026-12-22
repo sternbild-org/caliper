@@ -301,6 +301,7 @@ private:
     CommandOutput call(const Entry& entry, const CommandInvocation& inv, bool redo,
                        const ApprovalContent* approved = nullptr, std::string_view allowed_by = {});
     Error apply_record(HistoryRecord& record, bool undo);
+    bool record_request(const CommandInvocation& inv, bool changed) const;
     std::uint64_t journal_do(const CommandInvocation& inv, bool ok, const std::string& error,
                              const std::string& allowed_by = {});
     void journal_history(const CommandInvocation& inv, bool undo, const std::string& group,

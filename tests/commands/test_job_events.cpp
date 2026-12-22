@@ -16,10 +16,13 @@ using nlohmann::json;
 namespace {
 
 // Events as a client that does not own their job reads them: the answer of
-// the command, its result or its error, is absent.
+// the command, its result or its error, is absent, and the label is the name
+// of the command alone.
 json without_answer(json events) {
-    for (auto& event : events)
+    for (auto& event : events) {
         for (const char* key : {"result", "code", "reason", "where"}) event.erase(key);
+        event["label"] = event.at("command");
+    }
     return events;
 }
 
@@ -39,14 +42,25 @@ struct Bench {
     }
 
     // A caller of events.wait. The person reads in the local window, with
-    // the origin ui and no client or session.
-    static CommandInvocation reader(CommandOrigin origin, std::string client = {}, std::string session = {}) {
+    // the origin ui and no client or connection.
+    static CommandInvocation reader(CommandOrigin origin, std::string client = {}, std::string connection = {}) {
         CommandInvocation call;
         call.name = "events.wait";
         call.origin = origin;
         call.client = std::move(client);
-        call.session = std::move(session);
+        call.connection = std::move(connection);
         return call;
+    }
+
+    // Submits a command that starts a job, and returns its receipt.
+    CommandResult start(CommandInvocation caller, const char* name, json args) {
+        caller.name = name;
+        caller.args = std::move(args);
+        auto submitted = session->queue().submit(std::move(caller));
+        REQUIRE(session->queue().drain(1) == 1);
+        auto receipt = submitted.get();
+        REQUIRE_MESSAGE(receipt.ok, receipt.error.message);
+        return receipt;
     }
 
     json read(json args, CommandInvocation call = reader(CommandOrigin::api)) {
@@ -176,53 +190,105 @@ TEST_CASE("data.query publishes its page, SQL failure or cancellation on the job
     SUBCASE("cancel") { CHECK(bench.job("data.query", page, true).error.code == "command.cancelled"); }
 }
 
-TEST_CASE("a job end gives its answer only to the submitter and the person, live and in a late snapshot") {
+TEST_CASE("a job end gives its answer only to the submitting connection and the person, live and in a late snapshot") {
     Bench bench("job-owner");
-    // One browser page submits. A second page, the side chat agent and an
-    // outside agent are other clients. The person reads in the local window.
-    const auto owner = Bench::reader(CommandOrigin::ui, "browser", "1");
     const auto person = Bench::reader(CommandOrigin::ui);
-    const std::vector<CommandInvocation> others{Bench::reader(CommandOrigin::ui, "browser", "2"),
-                                                Bench::reader(CommandOrigin::agent, "chat"),
-                                                Bench::reader(CommandOrigin::mcp)};
+    // Two connections of one origin with one client name. The last one is a
+    // side chat that restarted: its agent has a new token, thus a new
+    // connection.
+    CommandOrigin origin = CommandOrigin::mcp;
+    std::string client;
+    SUBCASE("outside agents") {}
+    SUBCASE("browser pages") { origin = CommandOrigin::ui; client = "browser"; }
+    SUBCASE("programs of the person") { origin = CommandOrigin::api; }
+    SUBCASE("a side chat before and after a restart") { origin = CommandOrigin::agent; client = "chat"; }
+    const auto first = Bench::reader(origin, client, "first");
+    const auto second = Bench::reader(origin, client, "second");
+    // The third one sends no identity, as a client of the shared token does.
+    const auto shared = Bench::reader(CommandOrigin::mcp);
     // A page of rows, then a failure whose reason quotes the query.
     for (const char* sql : {"SELECT 42 AS answer", "SELECT * FROM missing"}) {
         CAPTURE(sql);
-        const auto cursor = bench.ring->latest();
-        CommandInvocation query = owner;
-        query.name = "data.query";
-        query.args = {{"sql", sql}};
-        auto submitted = bench.session->queue().submit(std::move(query));
-        REQUIRE(bench.session->queue().drain(1) == 1);
-        const auto receipt = submitted.get();
-        REQUIRE_MESSAGE(receipt.ok, receipt.error.message);
-        const auto job = receipt.result.at("job");
-        const auto end = bench.session->follow_job(receipt);
-        // The last event of each read is the end. A late reader that replays
-        // the record of the job gets the same end as a live reader.
-        auto read_end = [&](const CommandInvocation& reader) {
-            const auto live = bench.read({{"job", job}, {"cursor", cursor}}, reader).at("events");
-            const auto late = bench.read({{"job", job}, {"snapshot", true}}, reader).at("events");
-            REQUIRE_FALSE(live.empty());
-            REQUIRE(late.size() == 1);
-            CHECK(late.back() == live.back());
-            return live.back();
-        };
-        const json answered = read_end(owner);
-        if (end.ok) {
-            CHECK(answered.at("state") == "done");
-            CHECK(answered.at("result") == end.result);
-        } else {
-            CHECK(answered.at("state") == "failed");
-            CHECK(answered.at("code") == end.error.code);
-            CHECK(answered.at("reason") == end.error.message);
-        }
-        CHECK(read_end(person) == answered);
-        for (const auto& other : others) {
-            CAPTURE(other.client);
-            CHECK(read_end(other) == without_answer(json::array({answered})).front());
+        for (const auto* owner : {&first, &second, &shared}) {
+            CAPTURE(owner->connection);
+            const auto cursor = bench.ring->latest();
+            const auto receipt = bench.start(*owner, "data.query", {{"sql", sql}});
+            const auto job = receipt.result.at("job");
+            const auto end = bench.session->follow_job(receipt);
+            // The last event of each read is the end. A late reader that
+            // replays the record of the job gets the same end as a live reader.
+            auto read_end = [&](const CommandInvocation& reader) {
+                const auto live = bench.read({{"job", job}, {"cursor", cursor}}, reader).at("events");
+                const auto late = bench.read({{"job", job}, {"snapshot", true}}, reader).at("events");
+                REQUIRE_FALSE(live.empty());
+                REQUIRE(late.size() == 1);
+                CHECK(late.back() == live.back());
+                return live.back();
+            };
+            const json answered = read_end(person);
+            if (end.ok) {
+                CHECK(answered.at("state") == "done");
+                CHECK(answered.at("result") == end.result);
+            } else {
+                CHECK(answered.at("state") == "failed");
+                CHECK(answered.at("code") == end.error.code);
+                CHECK(answered.at("reason") == end.error.message);
+            }
+            const json hidden = without_answer(json::array({answered})).front();
+            for (const auto* reader : {&first, &second, &shared}) {
+                CAPTURE(reader->connection);
+                CHECK(read_end(*reader) == (reader == owner && owner != &shared ? answered : hidden));
+            }
         }
     }
+}
+
+TEST_CASE("only the submitting connection and the person cancel a command job") {
+    Bench bench("job-cancel-owner");
+    const auto first = Bench::reader(CommandOrigin::mcp, {}, "first");
+    const auto second = Bench::reader(CommandOrigin::mcp, {}, "second");
+    // The lock of the workspace holds the worker, thus the job stays open
+    // until this test cancels it.
+    std::error_code ec;
+    auto hold = std::make_unique<caliper_workspace::WorkspaceLock>(bench.session->workspace(), ec);
+    REQUIRE_FALSE(ec);
+    const auto scan = bench.start(first, "instrument.list", json::object());
+    const auto receipt = bench.start(first, "data.query", {{"sql", "SELECT 42 AS answer"}});
+    const auto job = receipt.result.at("job").get<std::uint64_t>();
+    auto cancel = [&](CommandInvocation caller) {
+        caller.name = "job.cancel";
+        caller.args = {{"job", job}};
+        return bench.session->invoke(std::move(caller));
+    };
+    for (const auto& other : {second, Bench::reader(CommandOrigin::mcp), Bench::reader(CommandOrigin::ui, "browser", "page")})
+        CHECK(cancel(other).error.code == "command.not_allowed");
+    CommandInvocation caller = first;
+    SUBCASE("the submitter") {}
+    SUBCASE("the person") { caller = Bench::reader(CommandOrigin::ui); }
+    const auto stopped = cancel(caller);
+    REQUIRE_MESSAGE(stopped.ok, stopped.error.message);
+    CHECK(stopped.result.at("requested") == true);
+    hold.reset();
+    CHECK(bench.session->follow_job(receipt).error.code == "command.cancelled");
+    CHECK(bench.session->follow_job(scan).ok);
+}
+
+TEST_CASE("the label of a command job names its argument only to the submitter and the person") {
+    Bench bench("job-label");
+    // A loader run of an agent waits for a card, and one of a browser page does not.
+    const auto owner = Bench::reader(CommandOrigin::ui, "browser", "first");
+    const auto receipt = bench.start(owner, "loader.run", {{"id", "private_name"}});
+    bench.session->follow_job(receipt);
+    auto labels = [&](const CommandInvocation& reader) {
+        std::vector<std::string> out;
+        const json page = bench.read({{"job", receipt.result.at("job")}, {"cursor", 0}}, reader);
+        for (const auto& event : page.at("events")) out.push_back(event.at("label"));
+        REQUIRE_FALSE(out.empty());
+        return out;
+    };
+    for (const auto& label : labels(owner)) CHECK(label == "loader.run private_name");
+    for (const auto& label : labels(Bench::reader(CommandOrigin::ui))) CHECK(label == "loader.run private_name");
+    for (const auto& label : labels(Bench::reader(CommandOrigin::ui, "browser", "second"))) CHECK(label == "loader.run");
 }
 
 TEST_CASE("each job descriptor starts a job for its example") {
@@ -745,7 +811,7 @@ TEST_CASE("a child job confirms cancellation once even if its process disconnect
     CHECK(states.back().state == JobState::Cancelled);
 }
 
-TEST_CASE("a failed open leaves the host job stream available") {
+TEST_CASE("a failed open leaves the job stream available") {
     Bench bench("busy-owner");
     SessionOptions options;
     options.events = bench.ring;

@@ -62,7 +62,7 @@ int main(int argc, char** argv) {
     cb::CommandServer server(session, server_options);
     if (auto error = server.start()) { std::cerr << error.message; return 1; }
     std::string api;
-    if (auto error = cb::write_api_file(argv[3],server.port(),server_options.token,&api)) {
+    if (auto error = cb::write_api_file(argv[3],server.port(),server_options.token,&api,true)) {
         std::cerr << error.message; return 1;
     }
     bool announced = false;

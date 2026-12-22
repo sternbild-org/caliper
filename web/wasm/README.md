@@ -32,7 +32,7 @@ The module compiles the native app's view code unchanged, so the views in the br
 
 | Native files | In the module |
 |---|---|
-| `src/runtime/live/live_views.cpp`, `live_views_draw.cpp` | Compiled unchanged. The non-Apple block of `live_views.cpp` stands in for `live_views_metal.mm` |
+| `src/runtime/live/live_views.cpp`, `live_views_draw.cpp` | Compiled unchanged. The host adapter supplies CPU views |
 | `src/runtime/live/live_scene.cpp`, `live_views_scene.cpp`, `src/runtime/scene/*.cpp` | Compiled unchanged: the scene view and the scene core it draws through |
 | `src/runtime/draw/scene_pieces.cpp` | Compiled unchanged: the converter of each scene batch into a program of a library piece, with which the scene view draws its shapes, as in the app |
 | `src/core/blueprint/toml_form.cpp` and the blueprint sources it needs | Compiled unchanged, with toml++: the reader of the library pieces' manifests, which the converter calls |
@@ -42,7 +42,7 @@ The module compiles the native app's view code unchanged, so the views in the br
 | `src/protocol/net/wire.cpp`, `json.cpp` | Compiled unchanged into `caliper_wire`, the codec of Caliper Net wire protocol v3 that the native source and the hub use too |
 | `src/runtime/ui/sternbild_fonts.cpp`, `sternbild_theme.cpp` | Compiled unchanged: the app's faces and style |
 | `src/runtime/instrument_host/host_services.cpp` | Replaced by `src/web_services.cpp`, which provides the three functions the views use (`services_set_renderer`, `services_renderer`, `services_bridge`); the real file pulls in DuckDB, the stores and the job system |
-| `embed_core.cpp`, `live_core.cpp`, `live_attach.cpp`, `live_net_source.mm`, `live_session.mm`, `live_client.mm`, `live_views_metal.mm`, `viewer_main.mm` | Not compiled: the instrument loader, the services, the jobs and the app paths, the native transports and the macOS viewer shell |
+| `embed_core.cpp`, `live_core.cpp`, `live_attach.cpp`, `live_net_source.mm`, `live_session.mm`, `live_client.mm`, `viewer_main.mm` | Not compiled: the instrument loader, the services, the jobs and the app paths, the native transports and the macOS viewer shell |
 | `src/compute/gfx/core.cpp`, `src/compute/gfx/webgpu_backend.cpp` | Compiled: the graphics layer's core (validation, the uniform arena, frames, serials and readback) and its WebGPU backend on the standard `webgpu.h` |
 | `metal_renderer.mm`, `vulkan_renderer.cpp` | Not compiled. `src/runtime/renderer/webgpu_renderer.cpp` draws instead |
 | Dear ImGui, ImPlot, `imgui_impl_wgpu` | Compiled unchanged with ImPlot3D. The text editor is not compiled |
@@ -122,7 +122,7 @@ The views pan and zoom as the element's TypeScript views do, in the browser and 
 
 ## Selections, picks and hovers
 
-The views select, pick and hover with the gestures of the element's TypeScript views (`web/src/views/interact.ts`), and report the same details (Caliper Net wire protocol v3, "Events"). A shift-drag selects: in points a lasso, or a rectangle with shift and alt; in a heatmap or an image a block of cells, kept inside the tile where it began in a mosaic; in a series a range of steps; in a histogram a range of bins. A shift-click clears the selection, which an empty detail reports. A click picks the point, cell, step or bin under the pointer, and a hover is reported when the hovered item changes, at most 30 times a second. In 3-D points a drag orbits and a right, middle, alt or ctrl drag pans; in 2-D points any drag pans and the wheel zooms. The points outside a selection are dimmed, and the count of selected points shows in the corner.
+The views select, pick and hover with the gestures of the element's TypeScript views (`sdk/js/views/interact.ts`), and report the same details (Caliper Net wire protocol v3, "Events"). A shift-drag selects: in points a lasso, or a rectangle with shift and alt; in a heatmap or an image a block of cells, kept inside the tile where it began in a mosaic; in a series a range of steps; in a histogram a range of bins. A shift-click clears the selection, which an empty detail reports. A click picks the point, cell, step or bin under the pointer, and a hover is reported when the hovered item changes, at most 30 times a second. In 3-D points a drag orbits and a right, middle, alt or ctrl drag pans; in 2-D points any drag pans and the wheel zooms. The points outside a selection are dimmed, and the count of selected points shows in the corner.
 
 The details are in source indices: each snapshot's payload axes (`axes`, `tile`) go with it into the view layer, which maps a payload index to the source positions it stands for. Each event goes to the producer as an EVENT on the module's own connection, with the subscription, the `seq` and the data view of the snapshot the view shows, and to the page through `onEvent`, and `onSelect` for selections. The element passes a selection on as its `caliper-select` event, so a widget's `selection` and the server's `events()` receive the same detail whichever renderer drew the view.
 

@@ -5,6 +5,7 @@
 // program.patch, and a test for each refusal of a path that would leave the
 // workspace's pieces folder.
 #include "core/session/tests/helpers.h"
+#include "core/blueprint/luau_checks.h"
 
 #include <core/commands/command_table.h>
 #include <compute/programs/pieces.h>
@@ -1143,52 +1144,23 @@ TEST_CASE("pieces: piece.check and blueprint.validate pass the MNIST pieces and 
         return j;
     };
 
-    // 1. The exemplar pieces pass piece.check with ok == true and zero warnings.
-    struct GoodPiece {
-        const char* name;
-        int version;
-    };
-    const GoodPiece kGoodPieces[] = {
-        {"mnist_class_axes", 1},
-        {"mnist_class_axes", 4},
-        {"mnist_class_axes", 5},
-        {"mnist_class_axes", 7},
-        {"mnist_class_axes", 8},
-        {"mnist_digit_inspector", 1},
-        {"mnist_digit_inspector", 4},
-        {"mnist_digit_inspector", 5},
-        {"digit_draw_pad", 1},
-        {"conv_layer_maps", 1},
-        {"pool_and_channel_detail", 1},
-        {"dense_layer_response", 1},
-        {"morph_boundary_stage", 3},
-        {"morph_boundary_stage", 4},
-        {"morph_boundary_stage", 5},
-        {"morph_digit_selector", 2},
-        {"morph_digit_selector", 3},
-        {"digit_draw_pad", 4},
-        {"conv_layer_maps", 2},
-        {"pool_and_channel_detail", 2},
-        {"dense_layer_response", 2},
-        {"mnist_transform_probe", 4},
-        {"mnist_transform_probe", 5},
-        {"mnist_transform_probe", 6},
-        {"mnist_transform_probe", 7},
-        {"mnist_transform_probe", 8},
-        {"mnist_probe_scores", 1},
-        {"mnist_probe_scores", 2},
-        {"mnist_probe_scores", 3},
-        {"mnist_probe_scores", 4},
-        {"spatial_robustness", 1},
-        {"spatial_robustness", 2},
-        {"robustness_chart", 1},
-        {"stroke_evidence", 1},
-    };
-    for (const GoodPiece& piece : kGoodPieces) {
-        CAPTURE(piece.name);
-        CAPTURE(piece.version);
-        const json r = check_piece_json(
-            load_piece_json(mnist_ws / "pieces" / piece.name / std::to_string(piece.version)), false, nullptr);
+    // 1. Every exemplar piece passes piece.check with ok == true and zero warnings. Each piece folder holds one
+    // version.
+    std::vector<fs::path> piece_dirs;
+    for (const fs::directory_entry& piece : fs::directory_iterator(mnist_ws / "pieces"))
+        for (const fs::directory_entry& version : fs::directory_iterator(piece.path())) piece_dirs.push_back(version.path());
+    REQUIRE_FALSE(piece_dirs.empty());
+    for (const fs::path& dir : piece_dirs) {
+        CAPTURE(dir.string());
+        const json r = check_piece_json(load_piece_json(dir), false, nullptr);
+        // pool_and_channel_detail 4 declares a tensor input, but it has no derive or draw half to read one, and
+        // piece.check refuses that manifest. The test states the refusal, thus a corrected version fails it here.
+        if (dir.parent_path().filename() == "pool_and_channel_detail" && dir.filename() == "4") {
+            CHECK(r["ok"] == false);
+            REQUIRE(r["messages"].size() == 1);
+            CHECK(r["messages"][0]["where"] == "inputs[0].kind");
+            continue;
+        }
         CHECK_MESSAGE(r["ok"] == true, r["messages"].dump());
         CHECK_MESSAGE(r["messages"].empty(), r["messages"].dump());
     }
@@ -1197,7 +1169,6 @@ TEST_CASE("pieces: piece.check and blueprint.validate pass the MNIST pieces and 
     {
         const json r = check_piece_json(load_piece_json(dash_ws / "pieces" / "mnist_training_control" / "1"), false, nullptr);
         CHECK(r["ok"] == true);
-#if defined(CALIPER_HAVE_UI_VM)
         std::set<std::string> codes;
         for (const json& m : r["messages"]) {
             CHECK(m["severity"] == "warning");
@@ -1205,18 +1176,18 @@ TEST_CASE("pieces: piece.check and blueprint.validate pass the MNIST pieces and 
             CHECK(m["line"].get<int>() >= 1);
             codes.insert(m["code"].get<std::string>());
         }
-        CHECK(codes == std::set<std::string>{
-                           caliper_codes::kPieceUiLintStockChartStack,
-                           caliper_codes::kPieceUiLintButtonPanel,
-                           caliper_codes::kPieceUiLintRawColor,
-                           caliper_codes::kPieceUiLintRawSpacing,
-                       });
-#endif
+        std::set<std::string> expected;
+        if (luau_checks()) expected = {
+            caliper_codes::kPieceUiLintStockChartStack,
+            caliper_codes::kPieceUiLintButtonPanel,
+            caliper_codes::kPieceUiLintRawColor,
+            caliper_codes::kPieceUiLintRawSpacing,
+        };
+        CHECK(codes == expected);
     }
     {
         const json r = check_piece_json(load_piece_json(dash_ws / "pieces" / "mnist_probe_digits" / "1"), false, nullptr);
         CHECK(r["ok"] == true);
-#if defined(CALIPER_HAVE_UI_VM)
         std::set<std::string> codes;
         for (const json& m : r["messages"]) {
             CHECK(m["severity"] == "warning");
@@ -1224,9 +1195,10 @@ TEST_CASE("pieces: piece.check and blueprint.validate pass the MNIST pieces and 
             CHECK(m["line"].get<int>() >= 1);
             codes.insert(m["code"].get<std::string>());
         }
-        CHECK(codes == std::set<std::string>{caliper_codes::kPieceUiLintDiscreteFilterTable,
-                                              caliper_codes::kPieceUiLintRawSpacing});
-#endif
+        std::set<std::string> expected;
+        if (luau_checks()) expected = {caliper_codes::kPieceUiLintDiscreteFilterTable,
+                                       caliper_codes::kPieceUiLintRawSpacing};
+        CHECK(codes == expected);
     }
 
     // 3. All five exemplar blueprints pass lint and validation with zero UI lint warnings.
@@ -1256,8 +1228,7 @@ TEST_CASE("pieces: piece.check and blueprint.validate pass the MNIST pieces and 
         CHECK_MESSAGE(lint_warning_codes_from_json(validated["warnings"]).empty(), validated["warnings"].dump());
     }
 
-    // 4. Old M9 mnist_dashboard.blueprint.toml emits blueprint.lint_no_continuous_link + all 3 piece lint codes
-    //    when the UI VM is built (and avoids false positives when CALIPER_HAVE_UI_VM is absent).
+    // 4. Without source analysis the session cannot rule out a gesture in a UI panel.
     {
         const fs::path bp_path = dash_ws / "mnist_dashboard.blueprint.toml";
         const std::string text = read_text(bp_path.string());
@@ -1270,8 +1241,8 @@ TEST_CASE("pieces: piece.check and blueprint.validate pass the MNIST pieces and 
         const auto direct = lint_blueprint_ui(PieceLibrary::builtin(), dash_ws.string(), parsed.blueprint);
         const json validated = ok(*dash_session, "blueprint.validate", {{"text", text}});
         CHECK(validated["valid"] == true);
-#if defined(CALIPER_HAVE_UI_VM)
-        const std::set<std::string> expected{
+        std::set<std::string> expected;
+        if (luau_checks()) expected = {
             caliper_codes::kBlueprintLintNoContinuousLink,
             caliper_codes::kPieceUiLintStockChartStack,
             caliper_codes::kPieceUiLintButtonPanel,
@@ -1281,10 +1252,6 @@ TEST_CASE("pieces: piece.check and blueprint.validate pass the MNIST pieces and 
         };
         CHECK(warning_codes(direct) == expected);
         CHECK(lint_warning_codes_from_json(validated["warnings"]) == expected);
-#else
-        CHECK(warning_codes(direct).empty());
-        CHECK(lint_warning_codes_from_json(validated["warnings"]).empty());
-#endif
     }
 
     // 5. A synthetic blueprint without a continuous link triggers blueprint.lint_no_continuous_link,
@@ -1335,15 +1302,15 @@ TEST_CASE("pieces: piece.check and blueprint.validate pass the MNIST pieces and 
         };
         const json r = check_piece_json(piece_j, false, nullptr);
         CHECK(r["ok"] == true);
-#if defined(CALIPER_HAVE_UI_VM)
         std::set<std::string> codes;
         for (const json& m : r["messages"]) {
             CHECK(m["severity"] == "warning");
             CHECK(m["file"] == "ui.luau");
             codes.insert(m["code"].get<std::string>());
         }
-        CHECK(codes == std::set<std::string>{caliper_codes::kPieceUiLintBakedData});
-#endif
+        std::set<std::string> expected;
+        if (luau_checks()) expected.insert(caliper_codes::kPieceUiLintBakedData);
+        CHECK(codes == expected);
 
         blueprint::Piece piece;
         piece.name = "baked_snap";
@@ -1373,11 +1340,6 @@ TEST_CASE("pieces: piece.check and blueprint.validate pass the MNIST pieces and 
 
         const json validated = ok(*good_session, "blueprint.validate", {{"text", blueprint::to_toml(bp)}});
         CHECK(validated["valid"] == true);
-#if defined(CALIPER_HAVE_UI_VM)
-        CHECK(lint_warning_codes_from_json(validated["warnings"]) ==
-              std::set<std::string>{caliper_codes::kPieceUiLintBakedData});
-#else
-        CHECK(lint_warning_codes_from_json(validated["warnings"]).empty());
-#endif
+        CHECK(lint_warning_codes_from_json(validated["warnings"]) == expected);
     }
 }

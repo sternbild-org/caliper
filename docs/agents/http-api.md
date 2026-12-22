@@ -263,7 +263,7 @@ Runs the command `{name}`, such as `blueprint.new` or `panel.patch`. The body ho
 
 Each command with the shared MCP token makes its own undo step. On a private MCP connection, an explicit group takes precedence over the turn ID.
 
-When `api.json` sets `mcp_connection` to true, an outside client can open `GET /v0/mcp/connection` with its bearer token. The response body holds a private bearer token for subsequent calls. Keep the first socket open until the client disconnects. Socket closure revokes the private token. Each edit approved after closure gets a separate undo step.
+When `api.json` sets `mcp_connection` to true, an outside client can open `GET /v0/mcp/connection` with its bearer token. The response body holds a private bearer token for subsequent calls. Keep the first socket open until the client disconnects. Socket closure revokes the private token. The [answer of a command](run-control-and-events.md#answer-owner) belongs to this connection. The shared token in `api.json` can submit a command, but it cannot read the answer of a job or an approval response. Each edit approved after closure gets a separate undo step.
 
 An automatic agent turn starts a new step before another edit would exceed the history byte limit. The history discards older steps when it needs space. A preview checks its argument budget before it accepts each edit. One Undo reverses the whole accepted preview. If the workspace changes before the command body arrives, the app refuses the command.
 
@@ -304,13 +304,11 @@ Read [approval events](run-control-and-events.md#approval-events) for this ID.
 Each request starts with `requested` and ends with `allowed`, `denied` or `cancelled`.
 The card has no time limit.
 Use `approval.cancel` with `{"approval":"ap-3"}` to withdraw a request.
-The original client and origin or the person in Caliper App can cancel it.
-A browser page can cancel only its own request in the same session.
+The connection that sent the command or the person in Caliper App can cancel it.
 A withdrawal or session closure ends the request with `cancelled`.
 The stand-in server also releases a follow when the client disconnects.
 Read `approval.result` for the command response.
-Only the original caller or the person in Caliper App can read the response.
-The original origin, client and session must match because a decision event can reveal the approval ID.
+Only the [connection that sent the command](run-control-and-events.md#answer-owner) or the person in Caliper App can read the response, because a decision event can reveal the approval ID.
 
 The app displays each pending approval as a card above the jobs tray on every page. The card shows the origin badge (`MCP agent`, `Side chat`, `Widget agent`, `API`, `App` for your own panels, or `Caliper Web` for the page of your browser session), the command and its target. For a blueprint edit, it shows changed keys with validator warnings and the full diff on demand. For a destructive command, it shows what the command would lose. Choose Approve or Deny, or for rule-eligible commands from the chat agent or `api.json`, choose Allow once, Allow always for this session, or Always allow `<command>`. On the blueprint page, affected panels show REVIEW, and stale cards replace automatically if the blueprint changes. Hidden app tests decide through `CALIPER_TEST_APPROVALS` ([Host Variables](../reference/folders-and-environment.md#host-variables)).
 
