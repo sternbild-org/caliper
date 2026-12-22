@@ -33,7 +33,6 @@ DETAIL_TEXT_MAX = 256
 
 OP_INTERVENE = "intervene"
 INTERVENE_OPS = ("ablate", "add", "scale", "clamp", "patch")
-INTERVENE_RESERVED = ("steer",)
 MAX_POINTS_LISTED = 4096               # CALIPER_NET_MAX_POINTS_LISTED
 MAX_INTERVENTIONS = 64                 # CALIPER_NET_MAX_INTERVENTIONS
 POINT_MAX = 255                        # CALIPER_NET_POINT_MAX
@@ -130,11 +129,6 @@ def _scalar(v):
         except (TypeError, ValueError, RuntimeError):
             return v
     return v
-
-
-def _step_ok(v) -> bool:
-    return v is None or (isinstance(v, numbers.Integral) and not isinstance(v, bool)
-                         and 0 <= v < _INT_EXACT)
 
 
 # ===========================================================================

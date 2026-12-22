@@ -193,7 +193,6 @@ class ScriptedModel(FunctionModel):
 
     @asynccontextmanager
     async def request_stream(self, messages, model_settings, model_request_parameters, run_context=None):
-        del run_context  # The Pydantic AI signature accepts context. The script supplies each reply.
         model_settings, model_request_parameters = self.prepare_request(model_settings, model_request_parameters)
         step = self._state.next_step()
         self._state.log({
