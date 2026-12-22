@@ -152,8 +152,8 @@ class Includes(SourceCases, unittest.TestCase):
         self.assertIn((self.source, "app/window.h"), self.findings())
 
     def test_app_cannot_use_private_headers_from_agent(self):
-        self.write("src/app/probe.cpp", '#include "agent/mcp/codec.h"\n')
-        self.assertIn(("src/app/probe.cpp", "agent/mcp/codec.h"), self.findings())
+        self.write("src/app/probe.cpp", '#include "agent/mcp/codec.h"\n#include "agent/acp/acp_client.h"\n')
+        self.assertEqual(self.findings(), Counter([("src/app/probe.cpp", "agent/mcp/codec.h")]))
 
     def test_module_tests_inherit_layer_and_module_rules(self):
         source = "src/runtime/loading/tests/probe.cpp"
