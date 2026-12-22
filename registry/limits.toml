@@ -521,6 +521,7 @@ bindings = [
 [limit.wire_action_wait_ms]
 summary = "Maximum wait in milliseconds for a queued run control action to start."
 contract = "wire_protocol_3_1"
+removed_by = "Teardown and Stated Ends"
 status = "active"
 class = "wait"
 value = 600000
@@ -534,6 +535,7 @@ bindings = [
 [limit.wire_details_timeout_ms]
 summary = "Maximum wait in milliseconds for a script selection-details callback."
 contract = "wire_protocol_3_1"
+removed_by = "Teardown and Stated Ends"
 status = "active"
 class = "wait"
 value = 2000
@@ -547,6 +549,7 @@ bindings = [
 [limit.wire_reply_wait_ms]
 summary = "Maximum wait in milliseconds before a hub answers an unanswered CONTROL request with timeout."
 contract = "wire_protocol_3_1"
+removed_by = "Teardown and Stated Ends"
 status = "active"
 class = "wait"
 value = 60000

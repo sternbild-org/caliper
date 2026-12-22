@@ -58,9 +58,9 @@ Waits and silence watchdogs bound stalled peers, reconnect backoff, and frame ca
 | `wire_ping_interval_ms` | `20000 ms` | None | Interval in milliseconds between PING messages on an open Caliper Net link. | No reason. [Teardown and Stated Ends](#teardown-and-stated-ends) removes this value. |
 | `wire_pong_timeout_ms` | `20000 ms` | None | Maximum wait in milliseconds for the matching PONG after PING leaves the output queue. | No reason. [Teardown and Stated Ends](#teardown-and-stated-ends) removes this value. |
 | `wire_idle_timeout_ms` | `30000 ms` | None | Legacy idle limit in milliseconds. The constant remains available to callers. | No reason. [Teardown and Stated Ends](#teardown-and-stated-ends) removes this value. |
-| `wire_action_wait_ms` | `600000 ms` | None | Maximum wait in milliseconds for a queued run control action to start. | [Wire Protocol 3.1](#wire-protocol-31) fixes this value. |
-| `wire_details_timeout_ms` | `2000 ms` | None | Maximum wait in milliseconds for a script selection-details callback. | [Wire Protocol 3.1](#wire-protocol-31) fixes this value. |
-| `wire_reply_wait_ms` | `60000 ms` | None | Maximum wait in milliseconds before a hub answers an unanswered CONTROL request with timeout. | [Wire Protocol 3.1](#wire-protocol-31) fixes this value. |
+| `wire_action_wait_ms` | `600000 ms` | None | Maximum wait in milliseconds for a queued run control action to start. | [Wire Protocol 3.1](#wire-protocol-31) fixes this value. [Teardown and Stated Ends](#teardown-and-stated-ends) removes it. |
+| `wire_details_timeout_ms` | `2000 ms` | None | Maximum wait in milliseconds for a script selection-details callback. | [Wire Protocol 3.1](#wire-protocol-31) fixes this value. [Teardown and Stated Ends](#teardown-and-stated-ends) removes it. |
+| `wire_reply_wait_ms` | `60000 ms` | None | Maximum wait in milliseconds before a hub answers an unanswered CONTROL request with timeout. | [Wire Protocol 3.1](#wire-protocol-31) fixes this value. [Teardown and Stated Ends](#teardown-and-stated-ends) removes it. |
 | `wire_recording_linger_ms` | `600000 ms` | None | Duration in milliseconds that an opened recording remains listed after its last viewer leaves. | No reason. [Registered Limits](#registered-limits) removes this value. |
 | `live_attach_window_ns` | `1000000000 ns` | None | Heartbeat age threshold in nanoseconds for shared-memory live viewer attachment. | No reason. [Teardown and Stated Ends](#teardown-and-stated-ends) removes this value. |
 | `acp_cancel_timeout_ms` | `10000 ms` | None | Wait in milliseconds after session/cancel before AcpClient synthesizes turn end. | No reason. [Teardown and Stated Ends](#teardown-and-stated-ends) removes this value. |
@@ -1650,10 +1650,13 @@ Each list names the limits for one item of the [Plan](../roadmap/plan.md).
 - `subprocess_kill_grace_ms`
 - `web_shared_socket_release_ms`
 - `web_socket_watchdog_poll_ms`
+- `wire_action_wait_ms`
+- `wire_details_timeout_ms`
 - `wire_handshake_timeout_ms`
 - `wire_idle_timeout_ms`
 - `wire_ping_interval_ms`
 - `wire_pong_timeout_ms`
+- `wire_reply_wait_ms`
 - `ws_body_timeout_ms`
 - `ws_close_timeout_ms`
 - `ws_connect_timeout_ms`
