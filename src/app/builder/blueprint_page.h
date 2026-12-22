@@ -24,10 +24,7 @@
 // (AppSession::journaled()), and hands it to the runtime, which resolves only
 // the panels whose fragment changed, and every panel again when the
 // catalog's revision grows (a loader ran). Nothing is resolved per frame.
-// While a long command runs on the session's worker, the page reads neither
-// the session nor its catalog or store: it draws what it has, a panel that
-// must be resolved meanwhile waits in a "Data busy" state, and every panel is
-// resolved again once the worker is done.
+// A command job leaves the last committed catalog available to the page.
 //
 // panel.render. make_panel_renderer() gives the session its PanelRenderSeam
 // (panel_renderer.h): the runtime's OffscreenPanelRenderer, whose canvas is

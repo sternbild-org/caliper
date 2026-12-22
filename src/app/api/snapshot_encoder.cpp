@@ -243,7 +243,7 @@ bool SnapshotEncoder::running() const {
 }
 
 std::string snapshot_slot(const caliper_builder::CommandInvocation& invocation) {
-    return !invocation.session.empty() ? "session:" + invocation.session : "request:" + invocation.id;
+    return invocation.client == "browser" ? "browser:" + invocation.connection : "request:" + invocation.id;
 }
 
 }  // namespace caliper_api

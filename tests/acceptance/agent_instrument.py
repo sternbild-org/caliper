@@ -43,6 +43,7 @@ import time
 import zlib
 from pathlib import Path
 
+from approval import command_answer
 from mnist_history import HISTORY_STEPS, check_kept_steps, history_ready
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -175,7 +176,7 @@ class Mcp:
         r = self.request("tools/call", {"name": tool, "arguments": arguments})
         if "result" not in r:
             raise Fail(f"{tool}: {r}")
-        return r["result"]
+        return command_answer(self.request, r["result"])
 
 
 def stop_proc(p: subprocess.Popen | None) -> None:

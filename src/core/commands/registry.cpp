@@ -1,4 +1,5 @@
 #include <core/commands/registry.h>
+#include <core/commands/queue.h>
 #include <core/commands/schema.h>
 
 #include "protocol/caliper_codes.gen.h"
@@ -65,7 +66,30 @@ CommandDescriptor make_history(const char* name, const char* brief, const char* 
     d.frame_thread = true;
     // Moving the history changes the workspace; listing it reads.
     d.effect = mutates ? CommandEffect::change : CommandEffect::read;
+    if (mutates) {
+        // A step with a loader record or a saved instrument record replays
+        // with SQL or file access, which the session sequence does not do.
+        d.job = JobUse::by_step;
+        // The result has one of two forms. The immediate form has the three
+        // fields of the move. The receipt has only the job ID, and the end
+        // event of that job carries the move in the job_result schema.
+        d.job_result = d.result;
+        d.result = {{"oneOf", {d.job_result, job_receipt_schema()}}};
+        d.summary += " When a step holds a loader change or a saved instrument change, the command returns only a "
+                     "job ID. Follow the job events with events.wait, and the end event carries the result. Until "
+                     "that end, each command that changes the workspace gets command.busy. The command does not "
+                     "wait for an open job: when a job holds the history, the loader store or the workspace files "
+                     "that the steps need, it gets command.busy.";
+    }
     return d;
+}
+
+// The fault of a handler that starts a job where the caller gets its result in
+// this turn: a row with an immediate result, or a follow-up of a command.
+CommandOutput refused_start(const std::string& name) {
+    return CommandOutput::fail(Error(caliper_codes::kCommandHandlerFailed,
+                                     "The command " + name + " promises an immediate result, but its handler started a job.",
+                                     name));
 }
 
 bool is_history(std::string_view name) {
@@ -150,6 +174,7 @@ CommandRegistry::CommandRegistry(RegistryOptions options) : options_(std::move(o
     if (!options_.wall_now) options_.wall_now = [] { return std::chrono::system_clock::now(); };
     if (options_.max_pending == 0) options_.max_pending = 1;
     for (auto& d : history_command_descriptors()) {
+        if (d.mutates) d.claims = d.claims.with(Resource::history, ClaimMode::shared);
         const std::string name = d.name;
         commands_.emplace(name, Entry{std::move(d), [](const CommandContext&) { return CommandOutput(); }});
         order_.push_back(name);
@@ -161,6 +186,10 @@ Error CommandRegistry::add(CommandDescriptor d, CommandHandler handler) {
     std::lock_guard<std::recursive_mutex> lock(mutex_);
     if (commands_.count(d.name))
         return Error(caliper_codes::kCommandBadDescriptor, "A command of this name is already in the registry.", d.name);
+    // Each command that files an undo step changes the history in its own
+    // turn, thus it shares the history and waits for no one. Only a history
+    // job holds the history across turns, in exclusive mode.
+    if (d.mutates) d.claims = d.claims.with(Resource::history, ClaimMode::shared);
     const std::string name = d.name;
     commands_.emplace(name, Entry{std::move(d), std::move(handler)});
     order_.push_back(name);
@@ -180,7 +209,14 @@ Error CommandRegistry::add_all(const std::vector<CommandDescriptor>& descriptors
 
 void CommandRegistry::bind_undo(std::string kind, UndoValidator validate, UndoHandler apply) {
     std::lock_guard<std::recursive_mutex> lock(mutex_);
-    undo_handlers_.insert_or_assign(std::move(kind), UndoBinding{std::move(validate), std::move(apply)});
+    undo_handlers_.insert_or_assign(std::move(kind), UndoBinding{std::move(validate), std::move(apply), {}, {}, {}});
+}
+
+void CommandRegistry::bind_undo(std::string kind, UndoValidator validate, const ResourceClaims& claims, UndoWork work,
+                                UndoApply apply) {
+    std::lock_guard<std::recursive_mutex> lock(mutex_);
+    undo_handlers_.insert_or_assign(std::move(kind),
+                                    UndoBinding{std::move(validate), {}, claims, std::move(work), std::move(apply)});
 }
 
 std::optional<UndoRecord> CommandRegistry::decode_undo_record(const json& value, std::string* refusal) const {
@@ -195,7 +231,8 @@ std::optional<UndoRecord> CommandRegistry::decode_undo_record(const json& value,
     if (!value.contains("kind") || !value["kind"].is_string()) return refuse("The undo record needs a kind.");
     const auto& kind = value["kind"].get_ref<const std::string&>();
     const auto binding = undo_handlers_.find(kind);
-    if (kind.empty() || binding == undo_handlers_.end() || !binding->second.apply || !binding->second.validate)
+    if (kind.empty() || binding == undo_handlers_.end() || !binding->second.validate ||
+        (!binding->second.apply && !binding->second.work))
         return refuse("Unknown undo record kind: " + kind + ".");
 
     auto valid = [&](const json& fields) {
@@ -222,6 +259,7 @@ std::vector<std::string> CommandRegistry::undo_kinds() const {
 }
 
 Error CommandRegistry::bind(std::string_view name, CommandHandler handler) {
+    if (queue_) queue_->check_sequence(); // A handler can run without the registry lock.
     std::lock_guard<std::recursive_mutex> lock(mutex_);
     const auto it = commands_.find(name);
     if (it == commands_.end()) return Error(caliper_codes::kCommandUnknown, "No command has this name.", std::string(name));
@@ -275,17 +313,44 @@ void CommandRegistry::set_approval_observer(ApprovalObserver observer) {
     observer_ = std::move(observer);
 }
 
-void CommandRegistry::observe(const Parked& parked, std::string_view state) {
-    if (!observer_) return;
-    const auto it = commands_.find(parked.invocation.name);
-    try {
-        observer_(PendingApproval{parked.approval, parked.invocation,
-                                  it != commands_.end() ? it->second.descriptor.summary : std::string(),
-                                  parked.requested_at, parked.content.review},
-                  state);
-    } catch (...) {
-        // An observer that throws loses its own news only.
+CommandResult CommandRegistry::finish_approval(const Parked& card, ApprovalState state, CommandResult result) {
+    if (card.publication) card.publication->finish(state, result);
+    return store_answer(card, std::move(result));
+}
+
+CommandResult CommandRegistry::store_answer(const Parked& card, CommandResult result) {
+    // Decision and publication share the registry lock. Keep the answers
+    // for every card that can close in one batch.
+    answers_.push_back({card.approval, CommandOwner(card.invocation), result});
+    while (answers_.size() > options_.max_pending) answers_.pop_front();
+    return result;
+}
+
+bool CommandRegistry::approval_decided(const std::string& id) const {
+    // A status lookup must not copy a potentially large command response.
+    std::lock_guard<std::recursive_mutex> lock(mutex_);
+    return std::any_of(answers_.begin(), answers_.end(), [&](const auto& answer) { return answer.id == id; });
+}
+
+std::optional<CommandResult> CommandRegistry::approval_outcome(const std::string& id) const {
+    std::lock_guard<std::recursive_mutex> lock(mutex_);
+    for (auto it = answers_.rbegin(); it != answers_.rend(); ++it)
+        if (it->id == id) return it->result;
+    return std::nullopt;
+}
+
+CommandOutput CommandRegistry::approval_result(const std::string& id, const CommandInvocation& caller) const {
+    std::lock_guard<std::recursive_mutex> lock(mutex_);
+    for (const auto& answer : answers_) {
+        if (answer.id != id) continue;
+        // The public decision event identifies a card but grants no access to its output.
+        if (!answer.owner.allows(caller))
+            return CommandOutput::fail(Error(caliper_codes::kCommandNotAllowed,
+                "Only the caller or the person can read this response.", "args.approval"));
+        return CommandOutput::ok({{"response", command_result_to_json(answer.result)}});
     }
+    return CommandOutput::fail(Error(caliper_codes::kCommandUnknownApproval,
+        "No result is available for this approval ID.", "args.approval"));
 }
 
 void CommandRegistry::set_journal(CommandJournal* journal) {
@@ -296,11 +361,6 @@ void CommandRegistry::set_journal(CommandJournal* journal) {
 void CommandRegistry::set_frame_thread(std::optional<std::thread::id> id) {
     std::lock_guard<std::recursive_mutex> lock(mutex_);
     frame_thread_ = id;
-}
-
-bool CommandRegistry::on_frame_thread() const {
-    std::lock_guard<std::recursive_mutex> lock(mutex_);
-    return !frame_thread_ || *frame_thread_ == std::this_thread::get_id();
 }
 
 Error CommandRegistry::journal_error() const {
@@ -325,6 +385,11 @@ void CommandRegistry::restore_history(std::vector<HistoryStep> undo, std::vector
     history_.restore(std::move(undo), std::move(redo));
 }
 
+void CommandRegistry::set_claim_gate(ClaimGate gate) {
+    std::lock_guard<std::recursive_mutex> lock(mutex_);
+    gate_ = std::move(gate);
+}
+
 void CommandRegistry::set_history_observer(std::function<void(bool)> observer) {
     std::lock_guard<std::recursive_mutex> lock(mutex_);
     history_observer_ = std::move(observer);
@@ -333,12 +398,12 @@ void CommandRegistry::set_history_observer(std::function<void(bool)> observer) {
 void CommandRegistry::stop_commands() {
     std::lock_guard<std::recursive_mutex> lock(mutex_);
     stopped_ = true;
+    cancel_pending();
     history_observer_ = {};
 }
 
-CommandHistory CommandRegistry::history_snapshot(const std::function<void()>& capture_document) const {
+CommandHistory CommandRegistry::history_snapshot() const {
     std::lock_guard<std::recursive_mutex> lock(mutex_);
-    if (capture_document) capture_document();
     return history_;
 }
 
@@ -374,6 +439,14 @@ ApprovalNote CommandRegistry::ask_notes(const CommandDescriptor& d, const Comman
     } catch (...) {
         return {};
     }
+}
+
+bool CommandRegistry::record_request(const CommandInvocation& inv, bool changed) const {
+    // A producer change belongs in the journal but cannot undo a document edit or clear redo.
+    // Slider motion previews the edit. Only the final value is a completed request.
+    if (inv.parameter_drag) return false;
+    if (is_run_control(inv.name)) return true;
+    return changed || (journal_ && journal_->options().include_read_only);
 }
 
 std::uint64_t CommandRegistry::journal_do(const CommandInvocation& inv, bool ok, const std::string& error,
@@ -449,7 +522,7 @@ CommandOutput CommandRegistry::call(const Entry& entry, const CommandInvocation&
                                     const ApprovalContent* approved, std::string_view allowed_by) {
     CommandContext ctx{inv, entry.descriptor, redo,
                        approved && approved->digest ? &*approved->digest : nullptr,
-                       approved ? &approved->review : nullptr, allowed_by};
+                       approved ? &approved->review : nullptr, allowed_by, queue_ ? &queue_->token() : nullptr};
     HandlerScope scope;
     try {
         CommandOutput out = entry.handler(ctx);
@@ -467,11 +540,15 @@ CommandOutput CommandRegistry::call(const Entry& entry, const CommandInvocation&
 }
 
 CommandResult CommandRegistry::invoke(CommandInvocation inv) {
+    return queue_ ? queue_->invoke(std::move(inv)) : dispatch(std::move(inv));
+}
+
+CommandResult CommandRegistry::dispatch(CommandInvocation inv) {
     if (g_in_handler)
         return CommandResult::failure(inv.id, Error(caliper_codes::kCommandReentrant,
                                                     "A handler cannot invoke a command; it calls library functions.",
                                                     inv.name));
-    std::lock_guard<std::recursive_mutex> lock(mutex_);
+    std::unique_lock<std::recursive_mutex> lock(mutex_);
     if (stopped_) return CommandResult::failure(inv.id, Error(caliper_codes::kCommandShutdown, "The session is closed."));
     if (inv.id.empty()) inv.id = "c-" + std::to_string(next_invocation_++);
     if (inv.args.is_null()) inv.args = json::object();  // no arguments, as when the field is absent
@@ -494,13 +571,9 @@ CommandResult CommandRegistry::invoke(CommandInvocation inv) {
         err.code = caliper_codes::kCommandInvalidArgs;
         return CommandResult::failure(inv.id, err);
     }
-    // The browser's blueprint page reads. Every command whose effect is not
-    // `read` is refused to it before any policy sees it, so it is never
-    // journaled: one that changes the workspace, one that changes the app's
-    // state without a workspace change (the effect change, such as state.set,
-    // and unset, which counts as change), and one that acts on the running
-    // script (the effect run).
-    if (inv.origin == CommandOrigin::viewer &&
+    // The blueprint viewer only reads. The stream hub can authorize one control
+    // for its own producer. That grant never covers the app's attachment.
+    if (inv.origin == CommandOrigin::viewer && !(inv.stream_control && is_run_control(inv.name)) &&
         (entry.descriptor.mutates || entry.descriptor.effect != CommandEffect::read)) {
         const char* what = entry.descriptor.mutates                        ? " changes the workspace"
                            : entry.descriptor.effect == CommandEffect::run ? " acts on the running script"
@@ -559,7 +632,7 @@ CommandResult CommandRegistry::invoke(CommandInvocation inv) {
         return finish_refused(inv, entry, caliper_codes::kCommandDenied,
                               note.message.empty() ? inv.name + " was denied by the approval policy." : note.message);
     if (decision == ApprovalDecision::ask) return park(inv, entry, std::move(steps));
-    return run(inv, entry, steps, note.allowed_by);
+    return run(lock, inv, entry, steps, note.allowed_by);
 }
 
 CommandResult CommandRegistry::park(const CommandInvocation& inv, const Entry& entry, std::vector<std::uint64_t> steps) {
@@ -579,22 +652,12 @@ CommandResult CommandRegistry::park(const CommandInvocation& inv, const Entry& e
             parked.content = ApprovalContent(nullptr, [] { return false; });
         }
     }
-    const std::string why =
-        parked.content.review.is_null()
-            ? " needs the person's approval in Caliper, because it deletes or overwrites saved data or runs a Python "
-              "loader. It runs once they approve it."
-        : inv.name == "instrument.save"
-            ? " overwrites a saved instrument, and the person reviews the content it writes in Caliper first. It runs "
-              "once they approve it."
-        : inv.name == "run.start"
-            ? " starts Python code on this computer, and the person reviews the script and interpreter in Caliper "
-              "first. It runs once they approve it."
-            : " changes the open blueprint, and the person reviews such changes in Caliper before they apply. It runs "
-              "once they approve it.";
-    CommandResult r = CommandResult::failure(inv.id, Error(caliper_codes::kCommandNeedsApproval, inv.name + why, ""));
+    CommandResult r = CommandResult::failure(
+        inv.id, Error(caliper_codes::kCommandNeedsApproval,
+                      inv.name + " needs the person's approval. Read the approval event with events.wait for the decision."));
     r.approval = parked.approval;
-    observe(parked, "pending");
     pending_.push_back(std::move(parked));
+    if (observer_) pending_.back().publication = observer_(r.approval, inv);
     return r;
 }
 
@@ -602,13 +665,17 @@ CommandResult CommandRegistry::finish_refused(const CommandInvocation& inv, cons
                                               std::string message) {
     if (inv.name == "history.undo" || inv.name == "history.redo")
         journal_history(inv, inv.name == "history.undo", inv.group, {}, false, code);
-    else if (entry.descriptor.mutates || (journal_ && journal_->options().include_read_only))
+    else if (record_request(inv, entry.descriptor.mutates))
         journal_do(inv, false, code);
     return CommandResult::failure(inv.id, Error(code, std::move(message), ""));
 }
 
 CommandResult CommandRegistry::approve(const std::string& approval_id, bool reissue) {
-    std::lock_guard<std::recursive_mutex> lock(mutex_);
+    return queue_ ? queue_->decide(approval_id, true, reissue) : dispatch_approval(approval_id, reissue);
+}
+
+CommandResult CommandRegistry::dispatch_approval(const std::string& approval_id, bool reissue) {
+    std::unique_lock<std::recursive_mutex> lock(mutex_);
     if (stopped_) return CommandResult::failure({}, Error(caliper_codes::kCommandShutdown, "The session is closed."));
     const auto it = std::find_if(pending_.begin(), pending_.end(),
                                  [&](const Parked& p) { return p.approval == approval_id; });
@@ -616,22 +683,20 @@ CommandResult CommandRegistry::approve(const std::string& approval_id, bool reis
         return CommandResult::failure(
             "", Error(caliper_codes::kCommandUnknownApproval, "No invocation waits for approval under this id.", approval_id));
     const auto cmd = commands_.find(it->invocation.name);
-    if (cmd == commands_.end()) {
-        pending_.erase(it);
-        return CommandResult::failure("", Error(caliper_codes::kCommandUnknown, "The command is gone.", approval_id));
-    }
+    if (cmd == commands_.end())
+        return cancel_approval(approval_id, Error(caliper_codes::kCommandUnknown, "The command is gone.", approval_id));
     if (wrong_thread(cmd->second.descriptor))
         return CommandResult::failure(it->invocation.id,
                                       Error(caliper_codes::kCommandWrongThread,
                                             it->invocation.name + " runs only on the app's frame thread.", "name"));
     Parked parked = std::move(*it);
     pending_.erase(it);
-    observe(parked, "approved");
+    const Entry& entry = cmd->second;
     bool holds = true;
     if (parked.content.validate || check_) {
         try {
             holds = (!parked.content.validate || parked.content.validate()) &&
-                    (!check_ || check_(cmd->second.descriptor, parked.invocation));
+                    (!check_ || check_(entry.descriptor, parked.invocation));
         } catch (...) {
             holds = false;
         }
@@ -639,32 +704,45 @@ CommandResult CommandRegistry::approve(const std::string& approval_id, bool reis
     if (!holds) {
         // What the person approved changed while the card waited.
         const auto conflict = [&] {
-            return finish_refused(parked.invocation, cmd->second, caliper_codes::kHistoryConflict,
+            return finish_refused(parked.invocation, entry, caliper_codes::kHistoryConflict,
                                   parked.invocation.name +
                                       " was approved for content that changed while the person decided, so it did "
                                       "not run; send it again to have the new content approved.");
         };
-        if (!reissue) return conflict();
+        if (!reissue) return finish_approval(parked, ApprovalState::Cancelled, conflict());
         const bool run_start = parked.invocation.name == "run.start";
-        const ApprovalDecision again = ask_policy(cmd->second.descriptor, parked.invocation);
-        if (run_start) (void)ask_notes(cmd->second.descriptor, parked.invocation);
+        const ApprovalDecision again = ask_policy(entry.descriptor, parked.invocation);
+        if (run_start) (void)ask_notes(entry.descriptor, parked.invocation);
         if (again == ApprovalDecision::deny)
-            return finish_refused(parked.invocation, cmd->second, caliper_codes::kCommandDenied,
-                                  parked.invocation.name + " was denied by the approval policy.");
-        if (again == ApprovalDecision::ask) return park(parked.invocation, cmd->second, parked.steps);
-        // A held run.start needs a new invocation if the interpreter changed and policy now allows it.
-        if (run_start) return conflict();
+            return finish_approval(parked, ApprovalState::Cancelled,
+                                   finish_refused(parked.invocation, entry, caliper_codes::kCommandDenied,
+                                                  parked.invocation.name + " was denied by the approval policy."));
+        if (again == ApprovalDecision::ask)
+            return finish_approval(parked, ApprovalState::Cancelled, park(parked.invocation, entry, parked.steps));
+        // Consent for one interpreter never transfers to a different one.
+        if (run_start) return finish_approval(parked, ApprovalState::Cancelled, conflict());
     }
-    return run(parked.invocation, cmd->second, parked.steps, {}, &parked.content);
+    // Consent and execution are distinct. A save can fail after valid consent.
+    // A handler can take time or fail after consent. Remove the request
+    // before it starts, while the registry still serializes result reads.
+    if (parked.publication) parked.publication->finish(ApprovalState::Allowed, {});
+    return store_answer(parked, run(lock, parked.invocation, entry, parked.steps, {}, &parked.content));
 }
 
-CommandResult CommandRegistry::deny(const std::string& approval_id) { return decide(approval_id, caliper_codes::kCommandDenied); }
-
-CommandResult CommandRegistry::expire_approval(const std::string& approval_id) {
-    return decide(approval_id, caliper_codes::kCommandApprovalTimeout);
+CommandResult CommandRegistry::deny(const std::string& approval_id) {
+    return queue_ ? queue_->decide(approval_id, false, false) : dispatch_denial(approval_id);
 }
 
-CommandResult CommandRegistry::decide(const std::string& approval_id, const std::string& code) {
+CommandResult CommandRegistry::dispatch_denial(const std::string& approval_id) {
+    return decide(approval_id, ApprovalState::Denied, Error(caliper_codes::kCommandDenied, "The person denied the command."));
+}
+
+CommandResult CommandRegistry::cancel_approval(const std::string& approval_id, Error error) {
+    if (!error) error = Error(caliper_codes::kCommandCancelled, "The caller cancelled the command.");
+    return decide(approval_id, ApprovalState::Cancelled, std::move(error));
+}
+
+CommandResult CommandRegistry::decide(const std::string& approval_id, ApprovalState state, Error error) {
     std::lock_guard<std::recursive_mutex> lock(mutex_);
     const auto it = std::find_if(pending_.begin(), pending_.end(),
                                  [&](const Parked& p) { return p.approval == approval_id; });
@@ -673,47 +751,76 @@ CommandResult CommandRegistry::decide(const std::string& approval_id, const std:
             "", Error(caliper_codes::kCommandUnknownApproval, "No invocation waits for approval under this id.", approval_id));
     Parked parked = std::move(*it);
     pending_.erase(it);
-    observe(parked, code == caliper_codes::kCommandDenied ? "denied" : "expired");
-    const std::string message = code == caliper_codes::kCommandDenied
-                                    ? "The person denied " + parked.invocation.name + "."
-                                    : "Nobody approved " + parked.invocation.name + " in time, so it was withdrawn.";
+    // Only a refusal by the person enters the journal. A cancellation does
+    // not decide the permission or apply any part of the command.
     const auto cmd = commands_.find(parked.invocation.name);
-    if (cmd == commands_.end()) return CommandResult::failure(parked.invocation.id, Error(code, message, ""));
-    return finish_refused(parked.invocation, cmd->second, code, message);
-}
-
-bool CommandRegistry::cancel_approval(const std::string& approval_id) {
-    return cancel_approval(approval_id, nullptr);
-}
-
-bool CommandRegistry::cancel_approval(const std::string& approval_id, std::string* invocation_id) {
-    std::lock_guard<std::recursive_mutex> lock(mutex_);
-    const auto it = std::find_if(pending_.begin(), pending_.end(),
-                                 [&](const Parked& p) { return p.approval == approval_id; });
-    if (it == pending_.end()) return false;
-    if (invocation_id) *invocation_id = std::move(it->invocation.id);
-    pending_.erase(it);
-    return true;
+    auto result = state == ApprovalState::Denied && cmd != commands_.end()
+        ? finish_refused(parked.invocation, cmd->second, error.code, std::move(error.message))
+        : CommandResult::failure(parked.invocation.id, std::move(error));
+    return finish_approval(parked, state, std::move(result));
 }
 
 std::size_t CommandRegistry::cancel_pending() {
     std::lock_guard<std::recursive_mutex> lock(mutex_);
-    const std::size_t n = pending_.size();
-    pending_.clear();
-    return n;
+    const auto count = pending_.size();
+    while (!pending_.empty()) {
+        const auto id = pending_.front().approval;
+        cancel_approval(id, stopped_ ? Error(caliper_codes::kCommandShutdown, "The session ended.") : Error{});
+    }
+    return count;
 }
 
-CommandResult CommandRegistry::run(CommandInvocation& inv, const Entry& entry,
+CommandResult CommandRegistry::run(std::unique_lock<std::recursive_mutex>& lock, CommandInvocation& inv, const Entry& entry,
                                    const std::vector<std::uint64_t>& steps, const std::string& allowed_by,
                                    const ApprovalContent* approved) {
     CommandResult result;
     if (inv.name == "history.undo" || inv.name == "history.redo") {
-        result = run_history_move(inv, inv.name == "history.undo", steps);
-        if (history_observer_) history_observer_(!steps.empty());
+        // The move checks its own results, also the end of a move that is a job.
+        return run_history_move(inv, entry, inv.name == "history.undo", steps);
     } else if (inv.name == "history.list") {
         result = run_history_list(inv);
     } else {
+        // An immediate command promises its result in this turn, thus it
+        // cannot wait for a resource of an open job.
+        if (gate_.holder) {
+            // A job can wait for files or the writer. A history move changes
+            // the meaning of the caller's edit, so it needs a new request.
+            const ResourceClaims& all = entry.descriptor.claims;
+            const ResourceClaims needs = entry.descriptor.job == JobUse::never
+                ? all : ResourceClaims{}.with(Resource::history, all.mode(Resource::history));
+            if (const auto held = gate_.holder(needs)) return CommandResult::busy(inv.id, held->job, held->resource);
+        }
+        // Only a session drain can run a bound handler. Approval and history
+        // readers need the registry lock for publication, not for the handler.
+        if (queue_) lock.unlock();
         CommandOutput out = call(entry, inv, false, approved, allowed_by);
+        if (queue_) lock.lock();
+        // The row promises its result in this drain turn, and its callers
+        // read that result from the response. They would not follow a job.
+        if (out.start && entry.descriptor.job == JobUse::never)
+            out = refused_start(inv.name);
+        if (out.start) {
+            // The card and its arguments can leave the registry before the reply.
+            result = out.start([this, command = inv, allowed_by](CommandOutput reply) mutable {
+                std::lock_guard<std::recursive_mutex> lock(mutex_);
+                return complete(command, commands_.at(command.name), allowed_by, std::move(reply));
+            });
+        } else {
+            return complete(inv, entry, allowed_by, std::move(out));
+        }
+    }
+    if (result.ok && options_.check_results)
+        if (Error err = validate_command_value(entry.descriptor.result, command_result_value(result), "result")) {
+            err.code = caliper_codes::kCommandInvalidResult;
+            return CommandResult::failure(inv.id, err);
+        }
+    return result;
+}
+
+CommandResult CommandRegistry::complete(CommandInvocation& inv, const Entry& entry, const std::string& allowed_by,
+                                         CommandOutput out) {
+    CommandResult result;
+    {
         const bool changed = entry.descriptor.mutates && !out.no_effect;
         if (changed && !out.error) history_.group_edit(inv);
         if (!out.error && !out.follow_ups.empty()) {
@@ -745,7 +852,7 @@ CommandResult CommandRegistry::run(CommandInvocation& inv, const Entry& entry,
             use_recorded = true;
         }
         const CommandInvocation& kept = use_recorded ? recorded_inv : inv;
-        const bool journal_this = changed || (journal_ && journal_->options().include_read_only);
+        const bool journal_this = record_request(inv, changed);
         if (out.error) {
             if (journal_this) journal_do(kept, false, out.error.code, allowed_by);
             return CommandResult::failure(inv.id, out.error);
@@ -769,8 +876,9 @@ CommandResult CommandRegistry::run(CommandInvocation& inv, const Entry& entry,
         result = CommandResult::success(inv.id, std::move(out.result));
         result.deferred = std::move(out.deferred);
     }
+    const auto& schema = entry.descriptor.job_result.is_null() ? entry.descriptor.result : entry.descriptor.job_result;
     if (result.ok && options_.check_results)
-        if (Error err = validate_command_value(entry.descriptor.result, command_result_value(result), "result")) {
+        if (Error err = validate_command_value(schema, command_result_value(result), "result")) {
             err.code = caliper_codes::kCommandInvalidResult;
             return CommandResult::failure(inv.id, err);
         }
@@ -778,7 +886,7 @@ CommandResult CommandRegistry::run(CommandInvocation& inv, const Entry& entry,
 }
 
 CommandResult CommandRegistry::run_follow_ups(const CommandInvocation& inv, const Entry& entry, CommandOutput& out) {
-    const bool journal_parent = entry.descriptor.mutates || (journal_ && journal_->options().include_read_only);
+    const bool journal_parent = record_request(inv, entry.descriptor.mutates);
     auto fail = [&](Error e) {
         if (journal_parent) journal_do(inv, false, e.code);
         return CommandResult::failure(inv.id, std::move(e));
@@ -807,11 +915,15 @@ CommandResult CommandRegistry::run_follow_ups(const CommandInvocation& inv, cons
             return bad(k, sub.name + " does not mutate, is destructive or is a history command.");
         if (Error err = validate_command_value(d.args, sub.args, "args")) return bad(k, err.where + ": " + err.message);
         if (wrong_thread(d)) return bad(k, sub.name + " runs only on the app's frame thread.");
+        if (d.job == JobUse::always) return bad(k, sub.name + " is a job, and a follow-up ends in this turn.");
         entries.push_back(&it->second);
     }
     std::vector<CommandOutput> outs;
     for (std::size_t k = 0; k < subs.size(); ++k) {
         CommandOutput o = call(*entries[k], subs[k], false);
+        // The response of the parent is the only receipt of a follow-up, and
+        // it promises that each follow-up has ended.
+        if (o.start) o = refused_start(subs[k].name);
         if (o.error) {
             // Undo the follow-ups that ran, newest first, so that a failed
             // invocation changes nothing.
@@ -903,49 +1015,185 @@ Error CommandRegistry::apply_record(HistoryRecord& record, bool undo) {
     }
 }
 
-Error CommandRegistry::undo_step(HistoryStep& step) {
-    for (std::size_t k = step.records.size(); k-- > 0;) {
-        if (Error err = apply_record(step.records.edit()[k], true)) {
-            // Roll back: redo the records already undone, oldest first.
-            for (std::size_t j = k + 1; j < step.records.size(); ++j)
-                if (Error again = apply_record(step.records.edit()[j], false))
-                    return Error(caliper_codes::kHistoryInconsistent,
-                                 "The undo of " + step.records[k].invocation.name + " failed (" + err.message +
-                                     "), and redoing " + step.records[j].invocation.name +
-                                     " to roll it back failed too (" + again.message +
-                                     "). The history was cleared; the workspace may be partly changed.",
-                                 step.records[k].invocation.name);
-            if (err.code == caliper_codes::kHistoryConflict && step.records[k].undo.kind == UndoRecord::kBlueprintChange &&
-                step.records[k].merged > 1)
-                return err;
-            return Error(caliper_codes::kHistoryUndoFailed,
-                         "The undo of " + step.records[k].invocation.name + " failed: " + err.message,
-                         step.records[k].invocation.name);
+// One history move, across the turns of the drain. An immediate move ends in
+// its first turn. A move that is a job continues after each worker leg.
+struct CommandRegistry::Move {
+    CommandInvocation inv;
+    bool undo = false;
+    std::size_t want = 1;
+    bool ended = false;
+    std::size_t done = 0;
+    json summaries = json::array();
+    // The top step: how many of its records moved, in the order of the move.
+    std::size_t at = 0;
+    // A record failed. The records that moved go back, the newest first.
+    bool rollback = false;
+    Error fault;
+    std::string fault_command;
+    bool fault_as_is = false;
+    std::shared_ptr<UndoWorked> leg;  // The worker part in flight.
+};
+
+JobLeg CommandRegistry::advance_move(Move& m, JobControl* control, const Error& worker_fault, CommandResult& result) {
+    const bool undo = m.undo;
+    // `moved` says that the history changed: a step moved or was dropped.
+    const auto end = [&](CommandResult r, bool moved) {
+        m.ended = true;
+        result = std::move(r);
+        if (history_observer_) history_observer_(moved);
+        return JobLeg{};
+    };
+    const auto before = [&](Error& err) {
+        if (m.done > 0)
+            err.message += " " + std::to_string(m.done) + (m.done == 1 ? " step was " : " steps were ") +
+                           (undo ? "undone" : "redone") + " before it.";
+    };
+    // The record at one position of the top step, in the order of the move.
+    const auto record_at = [&](HistoryStep& step, std::size_t position) -> HistoryRecord& {
+        const std::size_t n = step.records.size();
+        return step.records.edit()[undo ? n - 1 - position : position];
+    };
+    // Takes the outcome of one record. False when the move has ended.
+    const auto settle = [&](HistoryStep& step, HistoryRecord& record, Error err) {
+        if (m.rollback) {
+            if (!err) {
+                --m.at;
+                return true;
+            }
+            const std::string group = step.group;
+            // Clearing the history destroys both the step and the failed record.
+            const std::string rollback_command = record.invocation.name;
+            history_.clear();
+            journal_history(m.inv, undo, group, {}, false, caliper_codes::kHistoryInconsistent);
+            end(CommandResult::failure(m.inv.id, Error(caliper_codes::kHistoryInconsistent,
+                std::string("The ") + (undo ? "undo" : "redo") + " of " + m.fault_command + " failed (" +
+                    m.fault.message + "), and " + (undo ? "redoing " : "undoing ") + rollback_command +
+                    " to roll it back failed too (" + err.message +
+                    "). The history was cleared; the workspace may be partly changed.",
+                m.fault_command)), true);
+            return false;
         }
+        if (!err) {
+            ++m.at;
+            return true;
+        }
+        // A cancellation before the commit point changed nothing, thus the
+        // history stays whole. The commit point is the first record of a job.
+        if (control && control->cancelled() && m.at == 0) {
+            Error cancelled(caliper_codes::kCommandCancelled, "The job was cancelled.", m.inv.name);
+            before(cancelled);
+            journal_history(m.inv, undo, step.group, {}, false, cancelled.code);
+            end(CommandResult::failure(m.inv.id, std::move(cancelled)), m.done > 0);
+            return false;
+        }
+        m.fault = std::move(err);
+        m.fault_command = record.invocation.name;
+        m.fault_as_is = undo && m.fault.code == caliper_codes::kHistoryConflict &&
+                        record.undo.kind == UndoRecord::kBlueprintChange && record.merged > 1;
+        m.rollback = true;
+        return true;
+    };
+
+    if (m.leg) {
+        HistoryStep* step = undo ? history_.top_undo() : history_.top_redo();
+        const bool reverse = m.rollback;
+        HistoryRecord& record = record_at(*step, reverse ? m.at - 1 : m.at);
+        const bool record_undo = undo != reverse;
+        Error err = worker_fault ? worker_fault : m.leg->error;
+        const auto binding = undo_handlers_.find(record.undo.kind);
+        // Data beside a fault means a change that is half made. Its state
+        // change still runs, and the fault of the worker part stays.
+        if (!worker_fault && m.leg->data.has_value() && binding != undo_handlers_.end() && binding->second.drain) {
+            HandlerScope scope;
+            json& fields = !record_undo && !record.undo.merged_redo.is_null() ? record.undo.merged_redo : record.undo.fields;
+            try {
+                Error applied = binding->second.drain(fields, record_undo, m.leg->data);
+                if (!err) err = std::move(applied);
+            } catch (const std::exception& e) {
+                err = Error(caliper_codes::kCommandHandlerFailed, e.what(), record.invocation.name);
+            } catch (...) {
+                err = Error(caliper_codes::kCommandHandlerFailed, "The history handler threw a non-standard exception.",
+                            record.invocation.name);
+            }
+        }
+        m.leg.reset();
+        if (!settle(*step, record, std::move(err))) return {};
     }
-    return {};
+
+    for (;;) {
+        HistoryStep* step = undo ? history_.top_undo() : history_.top_redo();
+        if (m.done == m.want || !step) {
+            if (m.done == 0)
+                return end(CommandResult::failure(
+                    m.inv.id, Error(undo ? caliper_codes::kHistoryNothingToUndo : caliper_codes::kHistoryNothingToRedo,
+                                    undo ? "There is nothing to undo." : "There is nothing to redo.", "")), false);
+            return end(CommandResult::success(m.inv.id, json{{"steps", m.summaries},
+                                                             {"can_undo", history_.can_undo()},
+                                                             {"can_redo", history_.can_redo()}}), true);
+        }
+        if (!m.rollback && m.at == step->records.size()) {
+            // The whole step moved. Only now does the history move.
+            m.summaries.push_back(history_step_summary_to_json(CommandHistory::summarize(*step)));
+            const std::string group = step->group;
+            std::vector<std::uint64_t> seqs = step->seqs();
+            if (undo)
+                history_.undone();
+            else
+                history_.redone();
+            journal_history(m.inv, undo, group, std::move(seqs), true, {});
+            ++m.done;
+            m.at = 0;
+            continue;
+        }
+        if (m.rollback && m.at == 0) {
+            // The step is as it was before the move. Report the first fault.
+            Error err = std::move(m.fault);
+            if (!m.fault_as_is)
+                err = Error(undo ? caliper_codes::kHistoryUndoFailed : caliper_codes::kHistoryRedoFailed,
+                            std::string("The ") + (undo ? "undo" : "redo") + " of " + m.fault_command +
+                                " failed: " + err.message,
+                            m.fault_command);
+            const std::string group = step->group;
+            if (undo) {
+                history_.clear_undo();
+                err.message += " The step and every older step were dropped from the history.";
+            } else {
+                history_.clear_redo();
+                err.message += " The step and every step after it were dropped from the history.";
+            }
+            before(err);
+            journal_history(m.inv, undo, group, {}, false, err.code);
+            return end(CommandResult::failure(m.inv.id, std::move(err)), true);
+        }
+        const bool reverse = m.rollback;
+        HistoryRecord& record = record_at(*step, reverse ? m.at - 1 : m.at);
+        const bool record_undo = undo != reverse;
+        const auto binding = undo_handlers_.find(record.undo.kind);
+        if (binding != undo_handlers_.end() && binding->second.work) {
+            if (!control) {
+                // A registry with no session has no worker for this record.
+                if (!settle(*step, record, Error(caliper_codes::kCommandNotBound,
+                        "The history record " + record.undo.kind + " needs the job worker of a session.",
+                        record.invocation.name)))
+                    return {};
+                continue;
+            }
+            m.leg = std::make_shared<UndoWorked>();
+            const json& fields = !record_undo && !record.undo.merged_redo.is_null() ? record.undo.merged_redo : record.undo.fields;
+            return [work = binding->second.work, fields, record_undo, worked = m.leg](JobControl& control, StoreWriter* writer) {
+                *worked = work(fields, record_undo, control, writer);
+            };
+        }
+        // The first record of a job is its commit point, also when the
+        // drain applies it.
+        Error err = control && !control->commit()
+            ? Error(caliper_codes::kCommandCancelled, "The job was cancelled.", m.inv.name)
+            : apply_record(record, record_undo);
+        if (!settle(*step, record, std::move(err))) return {};
+    }
 }
 
-Error CommandRegistry::redo_step(HistoryStep& step) {
-    for (std::size_t k = 0; k < step.records.size(); ++k) {
-        if (Error err = apply_record(step.records.edit()[k], false)) {
-            for (std::size_t j = k; j-- > 0;)
-                if (Error again = apply_record(step.records.edit()[j], true))
-                    return Error(caliper_codes::kHistoryInconsistent,
-                                 "The redo of " + step.records[k].invocation.name + " failed (" + err.message +
-                                     "), and undoing " + step.records[j].invocation.name +
-                                     " to roll it back failed too (" + again.message +
-                                     "). The history was cleared; the workspace may be partly changed.",
-                                 step.records[k].invocation.name);
-            return Error(caliper_codes::kHistoryRedoFailed,
-                         "The redo of " + step.records[k].invocation.name + " failed: " + err.message,
-                         step.records[k].invocation.name);
-        }
-    }
-    return {};
-}
-
-CommandResult CommandRegistry::run_history_move(const CommandInvocation& inv, bool undo,
+CommandResult CommandRegistry::run_history_move(const CommandInvocation& inv, const Entry& entry, bool undo,
                                                 const std::vector<std::uint64_t>& expected) {
     const auto& stack = undo ? history_.undo_stack() : history_.redo_stack();
     // An approved history command checks that the steps it was approved for
@@ -956,46 +1204,62 @@ CommandResult CommandRegistry::run_history_move(const CommandInvocation& inv, bo
                 inv.id, Error(caliper_codes::kHistoryChanged,
                               "The history changed while the request waited for approval; list it and ask again.", ""));
 
-    const std::size_t want = steps_arg(inv.args, 1);
-    json summaries = json::array();
-    std::size_t done = 0;
-    for (; done < want; ++done) {
-        HistoryStep* step = undo ? history_.top_undo() : history_.top_redo();
-        if (!step) {
-            if (done == 0)
-                return CommandResult::failure(
-                    inv.id, Error(undo ? caliper_codes::kHistoryNothingToUndo : caliper_codes::kHistoryNothingToRedo,
-                                  undo ? "There is nothing to undo." : "There is nothing to redo.", ""));
-            break;
+    auto move = std::make_shared<Move>();
+    move->inv = inv;
+    move->undo = undo;
+    move->want = steps_arg(inv.args, 1);
+    // Read the complete move before its first write. Its records decide if
+    // the move needs a worker and which resources it claims, so that no
+    // conflict can stop the move after half a group.
+    ResourceClaims claims = entry.descriptor.claims;
+    bool worker = false;
+    for (std::size_t i = 0; i < std::min(move->want, stack.size()); ++i) {
+        const HistoryStep& step = stack[stack.size() - 1 - i];
+        for (const auto& record : step.records) {
+            const auto binding = undo_handlers_.find(record.undo.kind);
+            if (binding == undo_handlers_.end() || !binding->second.work) continue;
+            worker = true;
+            claims = claims.merged(binding->second.claims);
         }
-        Error err = undo ? undo_step(*step) : redo_step(*step);
-        const std::string group = step->group;
-        if (err) {
-            if (err.code == caliper_codes::kHistoryInconsistent) {
-                history_.clear();
-            } else if (undo) {
-                history_.clear_undo();
-                err.message += " The step and every older step were dropped from the history.";
-            } else {
-                history_.clear_redo();
-                err.message += " The step and every step after it were dropped from the history.";
-            }
-            if (done > 0)
-                err.message += " " + std::to_string(done) + (done == 1 ? " step was " : " steps were ") +
-                               (undo ? "undone" : "redone") + " before it.";
-            journal_history(inv, undo, group, {}, false, err.code);
-            return CommandResult::failure(inv.id, err);
-        }
-        summaries.push_back(history_step_summary_to_json(CommandHistory::summarize(*step)));
-        std::vector<std::uint64_t> seqs = step->seqs();
-        if (undo)
-            history_.undone();
-        else
-            history_.redone();
-        journal_history(inv, undo, group, std::move(seqs), true, {});
     }
-    return CommandResult::success(
-        inv.id, json{{"steps", summaries}, {"can_undo", history_.can_undo()}, {"can_redo", history_.can_redo()}});
+    const auto checked = [this, schema = entry.descriptor.job_result](CommandResult result) {
+        if (result.ok && options_.check_results)
+            if (Error err = validate_command_value(schema, command_result_value(result), "result")) {
+                err.code = caliper_codes::kCommandInvalidResult;
+                return CommandResult::failure(result.id, err);
+            }
+        return result;
+    };
+    if (!worker || !gate_.job) {
+        if (gate_.holder)
+            if (const auto held = gate_.holder(claims)) return CommandResult::busy(inv.id, held->job, held->resource);
+        CommandResult result;
+        advance_move(*move, nullptr, {}, result);
+        return checked(std::move(result));
+    }
+    // The job holds the history across its turns, thus no other command
+    // can file a step or move the history until its reply. The move does not
+    // wait behind an open job, because the reply of that job can file a step
+    // above the steps that the caller asked for.
+    claims = claims.with(Resource::history, ClaimMode::exclusive);
+    if (gate_.holder)
+        if (const auto held = gate_.holder(claims)) return CommandResult::busy(inv.id, held->job, held->resource);
+    CommandOutput out = gate_.job(CommandContext{inv, entry.descriptor}, claims,
+        [this, move](JobControl& control, const Error& fault) -> JobStep {
+            std::lock_guard<std::recursive_mutex> lock(mutex_);
+            CommandResult result;
+            if (JobLeg leg = advance_move(*move, &control, fault, result)) return {std::move(leg), {}};
+            return {{}, result.ok ? CommandOutput::ok(std::move(result.result)) : CommandOutput::fail(result.error)};
+        });
+    return out.start([this, move, checked](CommandOutput reply) {
+        std::lock_guard<std::recursive_mutex> lock(mutex_);
+        // A job that ended before its first turn, such as a cancelled one,
+        // gets its journal line here.
+        if (!move->ended && reply.error)
+            journal_history(move->inv, move->undo, move->inv.group, {}, false, reply.error.code);
+        return checked(reply.error ? CommandResult::failure(move->inv.id, reply.error)
+                                   : CommandResult::success(move->inv.id, std::move(reply.result)));
+    });
 }
 
 CommandResult CommandRegistry::run_history_list(const CommandInvocation& inv) {

@@ -23,6 +23,9 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[2]
+sys.path.insert(0, str(HERE.parent))
+from approval import command_answer
+
 SKIP = 77
 META = {"io.modelcontextprotocol/protocolVersion": "2026-07-28",
         "io.modelcontextprotocol/clientCapabilities": {},
@@ -65,7 +68,7 @@ class Mcp:
         r = self.request("tools/call", {"name": tool, "arguments": arguments})
         if "result" not in r:
             raise Fail(f"{tool}: {r}")
-        return r["result"]
+        return command_answer(self.request, r["result"])
 
     def body(self, tool, arguments):
         r = self.call(tool, arguments)

@@ -503,10 +503,7 @@ CommandOutput Session::Impl::page_snapshot(const CommandContext& ctx) {
         m.i64(load_shaders->total);
     }
     std::map<std::string, SnapshotNotice> notices;
-    {
-        std::lock_guard<std::mutex> lock(page_notices_mutex);
-        if (page_notices) notices = page_notices();
-    }
+    if (page_notices) notices = page_notices();
     for (const auto& [panel, n] : notices) {
         m.str(panel);
         m.str(n.command);

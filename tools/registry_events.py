@@ -23,9 +23,12 @@ def validate(data: dict[str, Any]) -> None:
             raise ValueError(f"Unknown enum in {kind}")
 
 
-def records(data: dict[str, Any]):
+def records(data: dict[str, Any], *, common_only: bool = False):
     for kind, enums in data["records"].items():
         fields = {name: data["fields"][name] for name in data["kinds"][kind]}
+        if common_only:
+            for key in data["extensions"].get(kind, ()):
+                del fields[key]
         # A phase enum applies only to its record. For example, a state
         # variable can have any ID, including one outside the job phases.
         for name, values in enums.items():
@@ -40,7 +43,7 @@ def header(data: dict[str, Any]) -> str:
              "", "namespace caliper_builder {", "",
              "enum class EventKind { " + ", ".join(tags) + " };",
              "inline constexpr const char* kEventKinds[] = {" + json.dumps(list(tags))[1:-1] + "};", ""]
-    for kind, fields in records(data):
+    for kind, fields in records(data, common_only=True):
         members = []
         for name, spec in fields.items():
             value = TYPES[spec["type"]]
@@ -62,7 +65,7 @@ def codec(data: dict[str, Any]) -> str:
     for keys in data["kinds"].values():
         lines.append("        {" + json.dumps(keys)[1:-1] + "},")
     lines.extend(["    };", "    return keys[static_cast<unsigned>(kind)];", "}", ""])
-    for kind, fields in records(data):
+    for kind, fields in records(data, common_only=True):
         for name, spec in fields.items():
             if "enum" not in spec:
                 continue
@@ -91,5 +94,8 @@ def reference(data: dict[str, Any]) -> str:
     lines = ["| Kind | Field | Meaning |", "|---|---|---|"]
     for kind, fields in records(data):
         for name, field in fields.items():
-            lines.append(f"| `{kind}` | `{name}` | {field['description']} |")
+            description = data["meanings"][kind].get(name, field["description"])
+            if "enum" in field:
+                description += " Values are " + ", ".join(f"`{value}`" for value in field["enum"]) + "."
+            lines.append(f"| `{kind}` | `{name}` | {description} |")
     return "\n".join([*lines, ""])

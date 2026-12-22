@@ -98,7 +98,6 @@ public:
     // the strip is open in this frame.
     void begin_frame(std::vector<JobSystem::JobView> views, double now);
     int running_count() const;
-    bool running(uint64_t job) const;
     bool open() const { return presence_.open(); }
     bool layout_pending() const { return presence_.layout_pending(); }
 
@@ -112,7 +111,12 @@ public:
     // draws the tray: the approval cards' strip (builder/approval_cards.h).
     void set_next_strip(std::function<void()> draw) { next_strip_ = std::move(draw); }
 
+    // The session owns command jobs. A build without a session has host jobs only.
+    std::function<void(std::uint64_t)> cancel_command;
+    std::function<void()> clear_commands;
+
 private:
+    void cancel(std::uint64_t id);
     void draw_tray();
     void draw_list();   // every entry, one per row, in the "+N more" popup
     void clear_finished();

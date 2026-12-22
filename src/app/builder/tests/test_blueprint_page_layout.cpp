@@ -19,6 +19,7 @@
 #include "runtime/ui/sternbild_theme.h"
 
 #include <core/session/session.h>
+#include "core/workspace/workspace_files.h"
 
 #include <doctest/doctest.h>
 
@@ -30,7 +31,7 @@
 #include <fstream>
 #include <functional>
 #include <sstream>
-#include <utility>
+#include <thread>
 #include <vector>
 
 // BlueprintPage::draw_bars() writes the host status bar via draw_host_status_items() (normally in landing_screen.cpp).
@@ -118,15 +119,11 @@ struct HeadlessPageUi {
 };
 
 
-// This fixture supplies the app's existing job hook. Jobs complete when the
-// test calls them, and the command queue advances only when the test pumps it.
+// This fixture opens the workspace inline. Command jobs use the real worker.
 struct PageSession {
     std::ostringstream err;
     AppSession app;
     BlueprintPage page;
-    std::function<void()> scan_work;
-    uint64_t job_id = 0;
-    bool hold_scan = false;
 
     explicit PageSession(const std::filesystem::path& ws) {
         AppSession::Options opts;
@@ -135,33 +132,39 @@ struct PageSession {
         opts.from = "--workspace";
         AppSession::Hooks hooks;
         hooks.err = &err;
-        hooks.run_job = [this](const std::string& label, std::function<void()> work) {
-            if (label == "instrument.list" && hold_scan) scan_work = std::move(work);
-            else work();
-            return JobSystem::Submission{++job_id, {}};
+        hooks.run_job = [](const std::string&, std::function<void()> work) {
+            work();
+            return std::string();
         };
         app.start(opts, hooks);
         app.ensure_open();
         app.frame();
         REQUIRE_MESSAGE(app.session(), app.open_error());
     }
-    void scan(const std::function<void()>& sequence) {
+    void finish_jobs() {
         auto& queue = app.session()->queue();
-        while (queue.peek()) app.frame();
-        caliper_builder::CommandInvocation list;
-        list.name = "instrument.list";
-        auto result = queue.submit(std::move(list));
-        hold_scan = true;
-        app.frame();
-        hold_scan = false;
-        REQUIRE(scan_work);
-        CHECK(app.worker_job() == job_id);
-        sequence();
-        std::exchange(scan_work, {})();
-        CHECK(result.get().ok);
+        while (app.has_command_jobs()) {
+            queue.wait_for_work();
+            app.frame();
+        }
+    }
+    void scan(const std::function<void()>& sequence) {
+        auto& session = *app.session();
+        finish_jobs();
+        {
+            std::error_code ec;
+            caliper_workspace::WorkspaceLock hold(session.workspace(), ec);
+            REQUIRE_FALSE(ec);
+            caliper_builder::CommandInvocation list;
+            list.name = "instrument.list";
+            auto result = session.queue().submit(std::move(list));
+            session.queue().drain();
+            REQUIRE(result.get().ok);
+            sequence();
+        }
+        finish_jobs();
     }
     ~PageSession() {
-        if (scan_work) scan_work();  // A failed assertion can interrupt the scan.
         app.close();
         page.shutdown();
     }
@@ -206,7 +209,7 @@ TEST_CASE("live click driver: Detach uses the verified position for the press") 
     int home_activations = 0, detach_activations = 0;
     auto& io = ImGui::GetIO();
     const auto draw = [&] {
-        driver.begin_draw("live");
+        driver.begin_draw("live", app);
         ui.frame([&] {
             presses += io.MouseClicked[0];
             releases += io.MouseReleased[0];
@@ -329,8 +332,7 @@ TEST_CASE("live click driver: a jobs tray preserves the Detach press") {
     int presses = 0, releases = 0, detach_activations = 0;
     auto& io = ImGui::GetIO();
     const auto draw = [&] {
-        driver.begin_draw("live");
-        job.id = fixture.job_id;
+        driver.begin_draw("live", app);
         tray.begin_frame({job}, now);
         ui.frame([&] {
             presses += io.MouseClicked[0];
@@ -352,7 +354,6 @@ TEST_CASE("live click driver: a jobs tray preserves the Detach press") {
         fixture.scan([&] {
             // A pending tray blocks the move. Give the driver a settled
             // layout and submit the strip itself first on the press.
-            job.id = fixture.job_id;
             tray.begin_frame({job}, now);
             now = JobsTrayPresence::kOpenDelay;
             draw_tray = false;
@@ -373,7 +374,7 @@ TEST_CASE("live click driver: a jobs tray preserves the Detach press") {
             CHECK_MESSAGE(driver.error().empty(), driver.error());
             draw();
             CHECK(detach_activations == 1);
-            CHECK(app.worker_busy());
+            CHECK(app.has_command_jobs());
             feed();  // Verify the release.
             CHECK(driver.done());
             CHECK(driver.released());
@@ -401,7 +402,7 @@ TEST_CASE("live click driver: a jobs tray preserves the Detach press") {
             CHECK(ui.ctx->ActiveIdMouseButton == 0);
             CHECK(ImGui::GetKeyOwner(ImGuiKey_MouseLeft) == detach_id);
             CHECK(detach_activations == 0);
-            CHECK(app.worker_busy());
+            CHECK(app.has_command_jobs());
             io.AddMouseButtonEvent(0, false);
             draw();
             CHECK(detach_activations == 1);
@@ -422,7 +423,7 @@ TEST_CASE("live click driver: an earlier press cannot register a missing scripte
     int presses = 0, releases = 0, detach_activations = 0;
     auto& io = ImGui::GetIO();
     const auto draw = [&] {
-        driver.begin_draw("live");
+        driver.begin_draw("live", app);
         ui.frame([&] {
             presses += io.MouseClicked[0];
             releases += io.MouseReleased[0];
@@ -474,30 +475,34 @@ TEST_CASE("live click driver: an earlier press cannot register a missing scripte
     CHECK(detach_activations == 0);
 }
 
-TEST_CASE("worker driver: only the session job in the drawn tray determines busy") {
+TEST_CASE("worker driver: only command jobs in the last draw determine busy") {
     HeadlessPageUi ui;
     PageSession fixture(blueprint_test::fresh_dir("driver-worker"));
     BlueprintUiDriver driver("worker busy;worker idle", "");
     JobsTray tray;
-    JobSystem::JobView job;
-    job.running = true;
-    fixture.scan([&] {
-        job.id = fixture.job_id;
-        tray.begin_frame({job}, 0);
-    });
-    // The command left the registry before the tray received its end.
-    REQUIRE_FALSE(fixture.app.worker_busy());
-    const auto frame = [&] {
-        driver.begin_draw("live");
+    JobSystem::JobView other;
+    other.label = "workspace";
+    other.running = true;
+    const auto draw = [&] {
+        driver.begin_draw("live", fixture.app);
         ui.frame([&] { tray.draw(); });
         driver.finish_draw(fixture.page, fixture.app, tray);
-        driver.feed(fixture.page);
     };
-    frame();
+    fixture.scan([&] {
+        JobSystem::JobView scan;
+        scan.label = "instrument.list";
+        scan.running = true;
+        tray.begin_frame({scan, other}, 0);
+        draw();
+    });
+    // The drain applied the reply after the last draw, before input.
+    REQUIRE_FALSE(fixture.app.has_command_jobs());
+    driver.feed(fixture.page);
     REQUIRE(driver.take_log() == std::vector<std::string>{"the worker is busy"});
-    ++job.id;  // Only an unrelated job remains in the tray.
-    tray.begin_frame({job}, JobsTrayPresence::kOpenDelay);
-    frame();
+    tray.begin_frame({other}, JobsTrayPresence::kOpenDelay);
+    draw();
+    REQUIRE(tray.running_count() == 1);
+    driver.feed(fixture.page);
     CHECK(driver.take_log() == std::vector<std::string>{"the worker is idle"});
     CHECK(driver.done());
 }
@@ -513,14 +518,9 @@ TEST_CASE("click driver: Home requires a current draw and an idle worker only be
     const auto feed = [&] { driver.feed(page); };
     bool home = false;
     const auto draw = [&] {
-        JobsTray tray;
-        JobSystem::JobView job;
-        job.id = fixture.job_id;
-        job.running = app.worker_busy();
-        tray.begin_frame({job}, 0);
-        driver.begin_draw("blueprint");
+        driver.begin_draw("blueprint", app);
         ui.frame([&] { home = page.draw(app, "headless", nullptr).home; });
-        driver.finish_draw(page, app, tray);
+        driver.finish_draw(page, app, {});
     };
     feed();
     CHECK(driver.released());
@@ -529,7 +529,7 @@ TEST_CASE("click driver: Home requires a current draw and an idle worker only be
     REQUIRE(page.item_rect("page:home", rect));
 
     SUBCASE("The instrument has no Home rectangle yet") {
-        driver.begin_draw("instrument");
+        driver.begin_draw("instrument", app);
         ui.frame([] {});
         driver.finish_draw(page, app, {});
         feed();
@@ -651,7 +651,7 @@ TEST_CASE("click driver: Home waits for the save dialog to release the page afte
     driver.set_save_prompt(&prompt);
     bool home = false;
     const auto draw = [&] {
-        driver.begin_draw("blueprint");
+        driver.begin_draw("blueprint", app);
         ui.frame([&] {
             home = page.draw(app, "headless", nullptr, false, &prompt).home;
             prompt.instruments.draw(app);
@@ -661,6 +661,7 @@ TEST_CASE("click driver: Home waits for the save dialog to release the page afte
     prompt.instruments.save_untitled(app);
     draw();
     app.session()->queue().drain();  // Supply the catalog for the Save button.
+    fixture.finish_jobs();
     draw();
     REQUIRE(ImGui::GetTopMostPopupModal());
     ui.key(ImGuiKey_Enter, draw);
@@ -669,7 +670,7 @@ TEST_CASE("click driver: Home waits for the save dialog to release the page afte
     REQUIRE(save->invocation.name == "instrument.save");
 
     // The save publishes the files before the queue returns its result.
-    // The fixture runs the job inline. Draw at that boundary with the dialog still open.
+    // Draw in the drain callback while the dialog still awaits the end.
     app.session()->registry().set_history_observer([&](bool) {
         loader.scan((ws / "instruments").string());
         prompt.instruments.set_catalog(loader, nullptr);
@@ -677,9 +678,10 @@ TEST_CASE("click driver: Home waits for the save dialog to release the page afte
         driver.feed(page);
     });
     app.frame();
+    fixture.finish_jobs();
     app.session()->registry().set_history_observer({});
     REQUIRE(driver.take_log() == std::vector<std::string>{"the tab run-42 opens"});
-    REQUIRE_FALSE(app.worker_busy());
+    REQUIRE_FALSE(app.has_command_jobs());
     REQUIRE(ImGui::GetTopMostPopupModal());
     float rect[4];
     REQUIRE(page.item_rect("page:home", rect));
@@ -720,7 +722,7 @@ TEST_CASE("click driver: Series uses the builder layout after the import tray cl
     tray.begin_frame({job}, 0);
     const auto draw = [&] {
         app.frame();
-        driver.begin_draw("blueprint");
+        driver.begin_draw("blueprint", app);
         ui.frame([&] { page.draw(app, "headless", &tray); });
         driver.finish_draw(page, app, tray);
     };
@@ -738,7 +740,7 @@ TEST_CASE("click driver: Series uses the builder layout after the import tray cl
         draw();
     }
     REQUIRE_MESSAGE(driver.error().empty(), driver.error());
-    REQUIRE_FALSE(app.worker_busy());
+    REQUIRE_FALSE(app.has_command_jobs());
     REQUIRE(pane->source_id() == "metrics");
     REQUIRE_FALSE(pane->primitive_plan(caliper_builder::blueprint::Primitive::series).refusal);
 
@@ -815,7 +817,7 @@ TEST_CASE("click driver: focus and menu use the panel after the tray opens") {
     const auto button = menu ? ImGuiMouseButton_Right : ImGuiMouseButton_Left;
     BlueprintUiDriver driver(menu ? "menu panel:note" : "focus note", "");
     const auto draw = [&] {
-        driver.begin_draw("blueprint");
+        driver.begin_draw("blueprint", fixture.app);
         ui.frame([&] { fixture.page.draw(fixture.app, "headless", &tray); });
         driver.finish_draw(fixture.page, fixture.app, tray);
     };
@@ -851,7 +853,7 @@ TEST_CASE("click driver: focus and menu use the panel after the tray opens") {
     REQUIRE_FALSE(ui.ctx->OpenPopupStack.empty());
     REQUIRE(ui.ctx->OpenPopupStack.back().Window->Hidden);
     driver = BlueprintUiDriver("click menu:remove", "");
-    driver.begin_draw("blueprint");
+    driver.begin_draw("blueprint", fixture.app);
     driver.finish_draw(fixture.page, fixture.app, tray);
     const auto before = ui.ctx->InputEventsNextEventId;
     feed();
@@ -874,9 +876,8 @@ static void focus_after_scan(HeadlessPageUi& ui, PageSession& fixture, Blueprint
     job.label = "instrument.list";
     driver.set_save_prompt(prompt);
     const auto draw = [&](double now) {
-        driver.begin_draw("blueprint");
-        job.id = fixture.job_id;
-        job.running = app.worker_busy();
+        driver.begin_draw("blueprint", app);
+        job.running = app.has_command_jobs();
         tray.begin_frame({job}, now);
         ui.frame([&] {
             page.draw(app, "headless", &tray, false, prompt);
@@ -888,7 +889,7 @@ static void focus_after_scan(HeadlessPageUi& ui, PageSession& fixture, Blueprint
         driver.finish_draw(page, app, tray);
     };
     const auto feed = [&] { driver.feed(page); };
-    // The page reads the document before the scan takes the registry.
+    // Draw the document before the scan starts.
     draw(0);
     fixture.scan([&] {
         draw(0);
@@ -981,12 +982,13 @@ TEST_CASE("click driver: a visible disabled tab cannot receive a click") {
     BlueprintUiDriver driver("click tab:board", "");
     driver.set_save_prompt(&prompt);
     const auto draw = [&] {
-        driver.begin_draw("blueprint");
+        driver.begin_draw("blueprint", fixture.app);
         ui.frame([&] { fixture.page.draw(fixture.app, "headless", nullptr, false, &prompt); });
         driver.finish_draw(fixture.page, fixture.app, {});
     };
     draw();
     fixture.app.session()->queue().drain();
+    fixture.finish_jobs();
     draw();
     float rect[4];
     REQUIRE(fixture.page.item_rect("tab:board", rect));
@@ -1222,6 +1224,7 @@ TEST_CASE("blueprint page: Home cancels a tab open queued by Don't Save") {
     };
     draw();
     session.queue().drain();   // complete the catalog reads before selecting a tab
+    fixture.finish_jobs();
     draw();
     float rect[4] = {};
     REQUIRE(page.item_rect("tab:meter", rect));
@@ -1253,6 +1256,76 @@ TEST_CASE("blueprint page: Home cancels a tab open queued by Don't Save") {
     CHECK(page.item_rect("selected-tab:meter_copy", rect));
     CHECK_FALSE(page.item_rect("selected-tab:meter", rect));
     CHECK(prompt.instruments.tabs.marks("meter_copy") == "unsaved");
+}
+
+TEST_CASE("blueprint page: a click that leaves a field keeps its edit while an agent reads") {
+    namespace cb = caliper_builder;
+    const std::filesystem::path ws = blueprint_test::fresh_dir("page-field-click");
+    write_instrument(ws, "meter", "Meter");
+    write_text_panel(ws, "note");
+    HeadlessPageUi ui;
+    PageSession fixture(ws);
+    auto& app = fixture.app;
+    auto& page = fixture.page;
+    InstrumentLoader loader({}, (ws / "data").string());
+    loader.set_workspace(app.workspace());
+    loader.scan((std::filesystem::path(app.workspace()) / "instruments").string());
+    SavePrompt prompt;
+    prompt.instruments.set_catalog(loader, nullptr);
+    fixture.open("board");
+    page.builder()->set_build_mode(true);
+    page.focus_panel("note");
+    BlueprintUiDriver driver("", "");
+    const auto draw = [&] {
+        app.frame();
+        prompt.frame(app);
+        std::thread([&] {  // The read of an agent waits during each draw.
+            cb::CommandInvocation read;
+            read.name = "blueprint.get";
+            read.origin = cb::CommandOrigin::mcp;
+            app.session()->queue().submit(std::move(read));
+        }).join();
+        driver.begin_draw("blueprint", app);
+        ui.frame([&] {
+            page.draw(app, "headless", nullptr, false, &prompt);
+            page.finish_tab_input(app, prompt);
+        });
+        driver.finish_draw(page, app, {});
+    };
+    const auto play = [&](const std::string& script) {
+        driver = BlueprintUiDriver(script, "");
+        driver.set_save_prompt(&prompt);
+        while (!driver.done() || !driver.released()) {
+            driver.feed(page);
+            draw();
+        }
+        REQUIRE_MESSAGE(driver.error().empty(), driver.error());
+        app.frame();
+        fixture.finish_jobs();
+        draw();
+    };
+    const auto has = [&](const char* id) { return app.session()->open_blueprint()->blueprint.find_panel(id) != nullptr; };
+    draw();
+    draw();
+    play("click prop:id;type card");
+    REQUIRE(has("note"));
+    SUBCASE("Undo takes back the edit of the field") {
+        play("click bar:undo");
+        CHECK(has("note"));
+        CHECK(app.session()->registry().history_state(1).redo.size() == 1);
+    }
+    SUBCASE("Save writes the edit of the field") {
+        play("click bar:save");
+        CHECK(has("card"));
+        CHECK(SavePrompt::state(app) == SavePrompt::Unsaved::no);
+    }
+    SUBCASE("A project tab asks about the edit of the field") {
+        play("click tab:meter");
+        while (prompt.waiting() && !prompt.is_open()) draw();
+        CHECK(prompt.is_open());
+        CHECK(has("card"));
+    }
+    CHECK_MESSAGE(page.builder()->error().code.empty(), page.builder()->error().code);
 }
 
 TEST_CASE("blueprint page: overflow popups keep their keys and leave room for typed commands") {

@@ -214,8 +214,7 @@
 //   save save|dont-save|cancel
 //                        wait until it is open, then answer it as a click on
 //                        that button does
-//   worker busy|idle     wait until the session's worker runs a command, or
-//                        runs none (a long data.query from a test, say)
+//   worker busy|idle     wait for a draw with or without active command jobs
 //   close                a request to close the window, as its close button
 //                        and ⌘Q make, which asks first when the open blueprint
 //                        has unsaved changes
@@ -337,11 +336,13 @@ public:
         if (!done()) error_ = "MNIST launch refused";
     }
 
-    // Collect the page and its items together. No step can use a partial draw.
-    void begin_draw(std::string page) {
+    // Sample command jobs with the tray. The next drain can apply a job
+    // reply before input, and unrelated host jobs can keep the tray open.
+    void begin_draw(std::string page, const AppSession& app) {
         page_ = std::move(page);
         page_items_.clear();
         draw_ = {};
+        draw_.command_jobs = app.has_command_jobs();
     }
     void remember_page_item(const std::string& name, ImRect rect = {ImGui::GetItemRectMin(), ImGui::GetItemRectMax()}) {
         if (rect.GetWidth() <= 0.0f || rect.GetHeight() <= 0.0f) return;
@@ -394,9 +395,6 @@ public:
     void finish_draw(BlueprintPage& page, AppSession& app, const JobsTray& tray, ChatPane* chat = nullptr) {
         draw_.complete = true;
         if (done()) return;
-        // The worker can release the session before its job reports Done.
-        // Only the tray knows which job state belongs to these rectangles.
-        draw_.worker_busy = tray.running(app.worker_job());
         draw_.settled = page_ == "blueprint" ? page.layout_settled(save_prompt_) : !tray.layout_pending();
         const Step& s = steps_[at_];
         if (s.verb == "until") {
@@ -407,10 +405,10 @@ public:
         if (s.verb == "selection") draw_.selection = page.selection_json();
         if (s.verb == "save" && save_prompt_ && save_prompt_->is_open()) draw_.save_name = save_prompt_->name();
         if ((s.verb == "shot" || s.verb == "shot-event") && !armed_) {
-            // Read the undo count while this draw still owns the idle registry.
+            // The shot describes this draw, before the next drain can change the history.
             draw_.shot_facts = "surface " + page.widget_state() + ", focus " +
                 (page.focused_panel().empty() ? std::string("none") : page.focused_panel()) + ", undo " +
-                (draw_.worker_busy ? std::string("busy") : std::to_string(undo_steps(app))) +
+                (draw_.command_jobs ? std::string("busy") : std::to_string(undo_steps(app))) +
                 (chat ? ", chat " + chat->state() : std::string());
 #if CALIPER_WITH_BUILDER
             if (settings_) draw_.shot_facts += std::string(", settings ") + (settings_->is_open() ? "open" : "closed");
@@ -462,8 +460,8 @@ public:
             draw_.draft_chips = chat->draft_chips();
             if (what == "item") draw_.chat_item = chat->has_item(a, b == "-" ? std::string() : b, c);
 #if CALIPER_WITH_BUILDER
-            // The next drain can start another command on the registry.
-            if (what == "get" && !settle_ && draw_.chat_state != "none" && !draw_.worker_busy)
+            // Compare the chat with the pane before the next drain.
+            if (what == "get" && !settle_ && draw_.chat_state != "none" && !draw_.command_jobs)
                 if (auto* session = app.session()) read_chat(*session, *chat, !a.empty());
 #endif
         }
@@ -724,7 +722,7 @@ public:
             // Only Live Detach must cancel the request during the locked scan.
             const bool busy = s.verb == "click" && page_ == "live" && name == "page:detach" && at_ &&
                               steps_[at_ - 1].verb == "worker" && steps_[at_ - 1].arg == "busy";
-            if (draw_.worker_busy != busy) {
+            if (draw_.command_jobs != busy) {
                 if (!waiting_for_worker_) log_.push_back(busy ? "waiting for a busy worker" : "waiting for an idle worker");
                 waiting_for_worker_ = true;
                 return;
@@ -1239,7 +1237,7 @@ public:
             } else if (what == "get") {
 #if CALIPER_WITH_BUILDER
                 if (draw_.chat_state == "none") return patience("the chat is not made yet");
-                if (draw_.worker_busy || !draw_.chat_read) return patience("the session is busy or not open");
+                if (draw_.command_jobs || !draw_.chat_read) return patience("the session is busy or not open");
                 if (!a.empty()) std::ofstream(a, std::ios::binary | std::ios::trunc) << draw_.chat_read->data << "\n";
                 next(draw_.chat_read->summary);
 #else
@@ -1293,7 +1291,7 @@ public:
             }
         } else if (s.verb == "worker") {
             if (s.arg != "busy" && s.arg != "idle") return void(error_ = "worker takes busy or idle");
-            if (draw_.worker_busy != (s.arg == "busy")) return patience("the worker is not " + s.arg);
+            if (draw_.command_jobs != (s.arg == "busy")) return patience("the worker is not " + s.arg);
             next("the worker is " + s.arg);
         } else if (s.verb == "close") {
             if (!close_) return void(error_ = "close: the app gave no close request");
@@ -1723,7 +1721,7 @@ private:
     }
 
     struct Draw {
-        bool complete = false, worker_busy = false, settled = false;
+        bool complete = false, command_jobs = false, settled = false;
         std::optional<int> cards;
         std::optional<std::string> save_name;
         std::string browser_note, selection, shot_facts, surface, surface_facts, section;

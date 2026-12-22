@@ -67,7 +67,7 @@
 // stay the page's.
 //
 // Command approvals. A command the agent sends through caliper-mcp that
-// needs the person's approval is held by the command layer, and the app's
+// needs review returns its approval ID at once. The app's
 // approval cards (approval_cards.h, another component) show it in their
 // strip; the side chat draws no second card. While a turn runs it mirrors
 // each pending approval of the origin `agent` as one row in the conversation,
@@ -311,7 +311,7 @@ public:
         // approval cards' strip.
         std::function<void(const std::string& approval)> show_approval;
         // The outcome of an approval that is no longer pending: approved,
-        // denied, timed out or failed; "" when it is not known.
+        // denied, cancelled or failed; "" when it is not known.
         std::function<std::string(const std::string& approval)> approval_outcome;
         // The new approval an approval was reissued as, when what its card
         // showed changed while it waited and the command waits again on a
@@ -336,8 +336,8 @@ public:
         // "Accept edits", "Read only", "Allow all"); "" or none hides it.
         std::function<std::string()> permission_mode;
         // Sets it: "ask", "accept_edits", "read_only", or "allow_all" from
-        // its own menu item only.
-        std::function<void(const std::string& mode)> set_permission_mode;
+        // its own menu item only. Gives the error of a failed save.
+        std::function<caliper_builder::Error(const std::string& mode)> set_permission_mode;
         // While the saved file still holds Allow all after a failed save of
         // another mode, what the banner says instead ("" or none otherwise);
         // the banner then stays, and End saves the chosen mode again.
@@ -351,7 +351,12 @@ public:
         // The HTTP server binds the open turn to this chat's token.
         std::function<std::string(bool open)> set_turn;
         std::function<caliper_builder::HistoryStepSummary()> top_step;
-        std::function<bool(std::uint64_t step_id)> undo_step;
+        // Starts the undo of the top step, or gives the refusal. A step with
+        // a loader change or a saved instrument change runs as a job, and
+        // `*job` then gets its ID. undo_end gives the end of that job: nothing
+        // while it runs, then its error, which is empty after a success.
+        std::function<caliper_builder::Error(std::uint64_t step_id, std::uint64_t* job)> undo_step;
+        std::function<std::optional<caliper_builder::Error>(std::uint64_t job)> undo_end;
     };
 
     SideChat(Options options, Hooks hooks = {});
@@ -503,10 +508,16 @@ private:
     ChatItem* find_tool(const std::string& id);
     ChatItem* last_of(ChatItem::Kind kind);
     void notice(const std::string& tag, const caliper_builder::Error& error, std::vector<std::string> lines = {});
+    void set_permission_mode(const std::string& mode);
     void refresh_agents();
 
     Options options_;
     Hooks hooks_;
+    // An undo that runs as a job, and the commands of its step. The items
+    // show "undone" only after the end of the job.
+    std::uint64_t undo_job_ = 0;
+    std::vector<std::uint64_t> undo_seqs_;
+    void mark_undone(const std::vector<std::uint64_t>& seqs);
     std::vector<ChatAgent> agents_;
     std::optional<ChatAgent> ollama_offer_;
     ChatState state_ = ChatState::no_agent;

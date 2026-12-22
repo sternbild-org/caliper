@@ -35,6 +35,9 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[2]
+sys.path.insert(0, str(HERE.parent))
+from approval import command_answer
+
 SKIP = 77
 META = {"io.modelcontextprotocol/protocolVersion": "2026-07-28",
         "io.modelcontextprotocol/clientCapabilities": {},
@@ -97,7 +100,7 @@ class Mcp:
         r = self.request("tools/call", {"name": tool, "arguments": arguments})
         if "result" not in r:
             raise Fail(f"{tool}: protocol answer without a result: {json.dumps(r)[:600]}")
-        return r["result"]
+        return command_answer(self.request, r["result"])
 
 
 def stop(p):
@@ -568,7 +571,9 @@ class Test:
         every = re.search(r"every (\d+) steps", note)
         budget = note.startswith("Updates every ") and "keep to 2 % of the training time" in note
         floor = note.startswith("Updates on passes of the views alone")
-        if not every or int(every.group(1)) < 3 or not (budget or floor):
+        # This fixture sets --pace. The producer can then use a single step
+        # per pass because the pace supplies the step time (cadence.n_min).
+        if not every or int(every.group(1)) < 1 or not (budget or floor):
             raise Fail(f"step {self.cur}: the cadence warning of {ACT_ID} is {note!r}")
         print(f"  cadence warning of {ACT_ID}: {note}")
         self.capture("terrain-full")

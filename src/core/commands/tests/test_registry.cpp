@@ -207,6 +207,62 @@ TEST_CASE("no handler throws across the registry, and handlers cannot invoke com
     CHECK_FALSE(state(r).can_undo);
 }
 
+TEST_CASE("a handler that starts a job for a row with an immediate result gets a handler fault") {
+    CommandRegistry r;
+    int started = 0;
+    const auto start_job = [&started](const CommandContext& c) {
+        CommandOutput out;
+        out.start = [&started, id = c.invocation.id](CommandOutput::Finish) {
+            ++started;
+            return CommandResult::success(id, {{"job", started}});
+        };
+        return out;
+    };
+    REQUIRE(r.add(descriptor("toy.now", false), start_job).ok());
+    CommandDescriptor job = descriptor("toy.job", false);
+    job.job = cb::JobUse::always;
+    REQUIRE(r.add(job, start_job).ok());
+    const auto refused = r.invoke(inv("toy.now"));
+    CHECK(refused.error.code == "command.handler_failed");
+    CHECK(started == 0);
+    // The same handler on a job row returns its receipt.
+    CHECK(r.invoke(inv("toy.job")).result == json{{"job", 1}});
+}
+
+TEST_CASE("a follow-up that starts a job is refused and leaves no change") {
+    CommandRegistry r;
+    Store s;
+    add_toy(r, s);
+    int started = 0;
+    const auto start_job = [&started](const CommandContext& c) {
+        CommandOutput out;
+        out.start = [&started, id = c.invocation.id](CommandOutput::Finish) {
+            ++started;
+            return CommandResult::success(id, {{"job", started}});
+        };
+        return out;
+    };
+    // One row promises an immediate result, and its handler starts a job. The
+    // other row is a job.
+    REQUIRE(r.add(descriptor("toy.now", true), start_job).ok());
+    CommandDescriptor job = descriptor("toy.job", true);
+    job.job = cb::JobUse::always;
+    REQUIRE(r.add(job, start_job).ok());
+    REQUIRE(r.add(descriptor("toy.batch", true), [](const CommandContext& c) {
+                 CommandOutput out = CommandOutput::ok({});
+                 out.follow_ups.push_back(inv("toy.set", {{"key", "a"}, {"value", 1}}, CommandOrigin::ui, "g"));
+                 out.follow_ups.push_back(inv(c.invocation.args.at("key").get<std::string>(), {}, CommandOrigin::ui, "g"));
+                 return out;
+             }).ok());
+    for (const char* name : {"toy.now", "toy.job"}) {
+        CAPTURE(name);
+        CHECK(r.invoke(inv("toy.batch", {{"key", name}})).error.code == "command.handler_failed");
+        CHECK(started == 0);
+        CHECK(s.values.count("a") == 0);
+        CHECK_FALSE(state(r).can_undo);
+    }
+}
+
 TEST_CASE("results are checked against their schema when asked") {
     RegistryOptions options;
     options.check_results = true;
@@ -424,6 +480,7 @@ TEST_CASE("a failed redo rolls back, and a failed rollback leaves the history cl
         s.fail_redo_of = 3;  // the rollback of k3 fails too
         const auto failed = r.invoke(inv("history.undo"));
         CHECK(failed.error.code == "history.inconsistent");
+        CHECK(failed.error.message.find("redoing toy.set") != std::string::npos);
         CHECK_FALSE(state(r).can_undo);
         CHECK_FALSE(state(r).can_redo);
     }
@@ -811,10 +868,11 @@ TEST_CASE("the approval review is kept with each parked invocation and shown in 
     CHECK(reviews == 0);
     const CommandResult asked = r.invoke(inv("toy.set", {{"key", "a"}, {"value", 2}}, CommandOrigin::agent));
     REQUIRE(asked.error.code == "command.needs_approval");
-    CHECK(asked.error.message.find("reviews") != std::string::npos);
+    CHECK_FALSE(asked.approval.empty());
     const CommandResult thrown = r.invoke(inv("toy.set", {{"key", "a"}, {"value", 13}}, CommandOrigin::mcp));
     REQUIRE(thrown.error.code == "command.needs_approval");
-    CHECK(thrown.error.message.find("deletes or overwrites") != std::string::npos);
+    CHECK_FALSE(thrown.approval.empty());
+    CHECK(thrown.approval != asked.approval);
     CHECK(reviews == 2);
     const auto pending = r.pending_approvals();
     REQUIRE(pending.size() == 2);
