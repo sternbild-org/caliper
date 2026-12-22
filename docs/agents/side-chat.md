@@ -74,7 +74,7 @@ The conversation holds your messages, the agent text, its thoughts as one line, 
 
 An edit you approve after the turn ends gets its own step. An automatic turn can take more than one step when another edit would exceed the history byte limit. One Undo reverses an accepted preview. The history discards older steps when it needs space.
 
-**Groups.** Consecutive calls of the same command fold into one row with the count, the approval outcome, and the status, such as "source.add ×9 · approved · done". A click opens the row. A group with a failed call, or with an approval that was denied, timed out, or failed, uses bronze text and starts open. A single call without an approval stays a plain row.
+**Groups.** Consecutive calls of the same command fold into one row with the count, the approval outcome, and the status, such as "source.add ×9 · approved · done". A click opens the row. A group with a failed call, or with an approval that was denied, cancelled, or failed, uses bronze text and starts open. A single call without an approval stays a plain row.
 
 **Input.** The input is one line that grows to six lines with Shift+Enter or Command+Enter. Click **Send** or press Enter to send a message. Shift+Tab changes the app mode. The agent picker beside it lists the agents by name, with NOT FOUND for those absent from `PATH`, plus Custom command and Local model.
 
@@ -84,7 +84,7 @@ The app decides which agent commands wait for your approval card, regardless of 
 
 | Mode | Behavior |
 |---|---|
-| Ask | Edits of the open blueprint and commands that delete or overwrite saved data or run a Python loader wait for your card. This is the default. |
+| Ask | Edits of the open blueprint and commands that delete or overwrite saved data or run a Python loader wait for your card. Commands that change a run also need approval. This is the default. |
 | Accept edits | Edits of the open blueprint apply at once. Every other command that required a card still asks. |
 | Read only | The agent can read and propose (dry runs and preview edits). The app refuses every other change and tells the agent why. |
 | Allow all | Commands run without a card, except an overwrite of a saved instrument or the replacement of a blueprint with unsaved changes. Run commands, managed runs, and Python loaders run without a card. You choose it from the last menu item or in settings. The app saves it, and it stays on after a restart until you choose another mode. While it is on, a banner, ALLOW ALL with End, stays under the header, and the status bar shows `allow all for side chat`. End sets Ask. If the app cannot save the change, the banner stays with "Still saved" and settings explain why. |
@@ -197,9 +197,9 @@ The app does not write over a file with errors, thus the file keeps your text. W
 
 A rule in the file covers the same agents and commands as Always allow on a card. A rule lets one agent run one command without a card. The command must be open to agents, and it must change something, because a read never asks. The commands `instrument.copy`, `instrument.rename`, `instrument.remove`, `instrument.save`, `blueprint.new`, `blueprint.open` and `instrument.open` bind their card to the content that it shows. No rule covers these seven commands, and a rule for one of them is an error. Read only beats every rule, and a card that shows data loss asks in every mode.
 
-No rule lets a Python loader or a run start run without a card. The commands `loader.run`, `loader.create` and `loader.update` can run the script of a Python loader. The commands `run.start` and `run.fork` start a managed run. No rule covers these five commands, and no card of theirs offers a rule. A rule for one of them in the file is an error of that rule only. The rule never applies, also for a loader that runs no Python, but the other rules of the file apply.
+No rule lets a Python loader or a run start run without a card. The commands `loader.run`, `loader.create` and `loader.update` can run the script of a Python loader. The command `run.start` starts a managed run. The command [`run.fork`](managed-runs.md#fork) refuses before review. No rule covers these five commands, and no card of theirs offers a rule. A rule for one of them in the file is an error of that rule only. The rule never applies, also for a loader that runs no Python, but the other rules of the file apply.
 
-The app keeps such a rule in the file when it saves. Settings show the number of such rules and the first under Permissions, and each rule has Revoke. Allow all still runs these commands without a card, and Read only still refuses them.
+The app keeps such a rule in the file when it saves. Settings show the number of such rules and the first under Permissions, and each rule has Revoke. Allow all can bypass review for a loader or a run start. Read only refuses both.
 
 ### User-Level File
 

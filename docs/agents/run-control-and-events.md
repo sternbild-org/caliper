@@ -2,13 +2,13 @@
 
 An agent that uses Caliper MCP (`caliper-mcp`) can add a control to the open blueprint, change a parameter of the script attached to Caliper App, and read app events. This page describes the run commands, their approval rules, the interventions and the command `events.wait`. [Control Commands](../builder/blueprint-format.md#control-commands) describes the commands that edit controls.
 
-Each command maps to one Caliper MCP tool with the first dot of its name replaced by `_`, such as `run_set_param` and `events_wait`. [Tools](mcp-server.md#tools) says where to read the arguments, the result and the codes of a command.
+Each command open to agents maps to one Caliper MCP tool with the first dot of its name replaced by `_`, such as `run_set_param` and `events_wait`. [Tools](mcp-server.md#tools) says where to read the arguments, the result and the codes of a command.
 
 ## Run Commands
 
-The run commands act on the script attached to the app. The app sends each request as a CONTROL message of the Caliper Net wire protocol 3.1 through its active viewer connection. The agent never talks to the script directly, and no request blocks on the script. A value or action reaches the script at its next step, and a `run` event reports the outcome.
+The run commands act on the script attached to the app. The app sends control requests through the active viewer connection with the [Caliper Net protocol](../reference/wire-protocol.md). The agent never talks to the script directly, and no request blocks on the script. A value or action reaches the script at its next step, and a `run` event reports the outcome.
 
-[Run Control and Managed Run Commands](../reference/mcp-commands.md#run-control-and-managed-run-commands) lists the arguments. An agent starts with `run.state`, which says whether a script is attached, whether the app can control it and which parameters and actions it has. Then `run.set_param` changes a parameter, `run.action` starts an action, and `run.pause` pauses, resumes or steps the run. `run.eval` evaluates an input on the model without a change of the run. A call acts on the attached script unless it names another run ([Two Runs in One Panel](managed-runs.md#two-runs-in-one-panel)).
+[Run Control and Managed Run Commands](../reference/mcp-commands.md#run-control-and-managed-run-commands) lists the arguments. An agent starts with `run.state`, which says whether a script is attached, whether the app can control it and which parameters and actions it has. Then `run.set_param` changes a parameter, `run.action` starts an action, and `run.pause` pauses, resumes or steps the run. `run.eval` evaluates an input on the model without a change of the run. The state, parameter, action and pause commands can also select another run ([Two Runs in One Panel](managed-runs.md#two-runs-in-one-panel)).
 
 `run.set_param` answers before the value applies, because the script takes the value at its next step. The script clamps the value to the range of the parameter. The `run` event of change `param` then carries the value after the clamp. Under `caliper.watch(model, optimizer)`, the next step is the next `optimizer.step()`.
 
@@ -16,7 +16,9 @@ The run commands act on the script attached to the app. The app sends each reque
 
 ## Approval Rules
 
-The mutating run commands (`run.set_param`, `run.action`, and `run.pause`) have the effect class `run`. Each changes the running script and nothing in the workspace. It has no undo, and the journal does not record it. The origins `agent` and `mcp` need your approval. The origins `ui`, `builder` and `api` run it at once. `run.state` and `run.eval` have the effect class `read` and run with no card.
+The commands `run.set_param`, `run.action` and `run.pause` have the effect class `run`. Each changes the script. The journal records the request, but a document undo cannot reverse a script action. The mode and your rules determine when the origins `agent` and `mcp` need approval. A command that needs approval returns an [approval ID](#approval-events) at once. The origins `ui`, `builder` and `api` need no card for these controls. The commands `run.state` and `run.eval` have the effect class `read` and need no card.
+
+The app accepts a viewer control only through a stream that permits control. The hub checks access and reserves the request for the selected producer. The session records the command with origin `viewer`. If the viewer or its script disconnects before the command runs, the command fails with `run.not_attached`. The viewer receives the reason of a refusal as the message of the `forbidden` error. The blueprint viewer token still permits reads only.
 
 | Mode | A `run` command |
 |---|---|
@@ -27,7 +29,7 @@ The mutating run commands (`run.set_param`, `run.action`, and `run.pause`) have 
 
 The card states the change and the script, such as "Set parameter lr to 0.005 in train.py. The change applies at the next step." Its buttons are `Allow once`, `Allow <words> for this session` (or `Allow always for this session` without a target), `Always allow`, and `Deny`. For `run.set_param` and `run.action`, both rule buttons name the target, such as "Allow changes of lr for this session" and "Always allow changes of lr".
 
-The saved rule uses a target key such as `run.set_param:lr` in `agent-permissions.json`. Thus one rule covers one parameter or action rather than the whole command. The key for `run.pause` is the command name. Sliders and buttons in your own blueprint send values directly, thus they show no card.
+The saved rule uses a target key such as `run.set_param:lr` in `agent-permissions.json`. Thus one rule covers one parameter or action rather than the whole command. The key for `run.pause` is the command name. Sliders and buttons in your blueprint send commands through the session queue without a card.
 
 ## Run Control Permission
 
@@ -45,7 +47,7 @@ During rapid pointer drags, `RunControls` keeps at most one `run.eval` request i
 
 Every completed evaluation publishes live sources on the watched model: `live:eval.input`, `live:eval.output`, `live:eval.probs`, and `live:eval.<module>.act`. An evaluation with `reply: "scores"` publishes only `live:eval.reply`, the tag, the model step and the log-probabilities of each row ([Scores Reply](../development/piece-interfaces.md#scores-reply)). With a `key`, it publishes `live:eval.reply.<key>` in place of `live:eval.reply`, and a checkpoint serves every waiting key at the same model step. A single-sample evaluation also publishes `live:eval.single.*` sources. Batch evaluations leave these sources unchanged, so their shapes and retained steps remain stable. In `LiveCatalog`, 4-D `(B, C, H, W)` feature maps untile to `[C, H, W]` for `sources.tensor(slot)`. Panels can bind those sources beside training views while training plots stay unchanged.
 
-`run.eval` carries `effect = "read"` and shows no review card for UI pieces (`client = "piece"`), read-only viewers, or `AgentMode::read_only` sessions. Review cards guard commands that alter the run or the workspace. `run.eval` runs under `torch.no_grad()` and `internal_forward()`. It saves and restores every submodule `training` flag and device RNG state, and it suspends interventions for the pass. It leaves optimizer state, parameter gradients, loss records, training `<module>.act` views, and step count untouched. Input validation bounds every payload, and latest-wins coalescing bounds in-flight work to one request for each requester.
+`run.eval` carries `effect = "read"` and shows no review card for UI pieces (`client = "piece"`) or `AgentMode::read_only` sessions. The [viewer token](http-api.md#security) does not permit this command. Review cards guard commands that alter the run or the workspace. `run.eval` runs under `torch.no_grad()` and `internal_forward()`. It saves and restores every submodule `training` flag and device RNG state, and it suspends interventions for the pass. It leaves optimizer state, parameter gradients, loss records, training `<module>.act` views, and step count untouched. Input validation bounds every payload, and latest-wins coalescing bounds in-flight work to one request for each requester.
 
 ## Intervention Commands
 
@@ -55,7 +57,7 @@ An intervention changes a point of the model at a step boundary during a trainin
 
 Each module of `model.named_modules()` is a point, with its dotted name, such as `blocks.0.attn`. A module gives heads when it has an integer attribute `num_heads`, `n_heads` or `n_head`, and one child `nn.Linear` named `out_proj`, `o_proj`, `c_proj` or `proj` whose `in_features` divides by the head count. Each head is then a point `<module>#<h>`, such as `blocks.0.attn#3`. A module of the class `nn.MultiheadAttention` gives no heads, because it never calls its `out_proj`. Multiple `scale` and `clamp` interventions can share a layer on distinct features.
 
-`intervene.set` answers at once, and the script applies the intervention at its next step. A `run` event of change `intervene` then reports each applied change, with the `point`, the `op` and the `step`. The `op` is null when the interventions of the point were cleared. The commands have the effect class `run`, thus they follow the Approval Rules above. A rule allows one point, with the key `intervene.set:<point>` or `intervene.clear:<point>`, and clearing all interventions always asks.
+`intervene.set` answers at once, and the script applies the intervention at its next step. A `run` event of change `intervene` then reports each applied change, with the `point`, the `op` and the `step`. The `op` is null when the interventions of the point were cleared. Only `intervene.set` and `intervene.clear` change the run and follow the [approval rules](#approval-rules). A rule allows one point, with the key `intervene.set:<point>` or `intervene.clear:<point>`, and clearing all interventions always asks.
 
 [Model Interventions](../reference/refusal-codes.md#model-interventions) lists the codes of these commands. The codes of the run commands also apply.
 
@@ -69,26 +71,26 @@ Blueprint format 4 has no control that binds an intervention, and `control.creat
 
 The app keeps a separate history for each kind in one ring. The command `events.wait` returns the events after a cursor, and a call can select kinds and panels. An agent waits for an event after a change, and it does not poll the state. [Event Stream Commands](../reference/mcp-commands.md#event-stream-commands) lists the arguments. The table below lists the kinds, and the output schema of the tool `events_wait` describes each key.
 
-Pass the cursor of each result to the next call. The new cursor is past every event that the call looked at, also the events that did not match, thus the next call does not read them again. The result also says whether the ring dropped events of a requested kind before the call and whether more matching events wait.
+Pass the cursor of each result to the next call. The new cursor is past every event that the call looked at, also the events that did not match, thus the next call does not read them again. The result reports gaps for the requested kinds and indicates whether more matches remain. A gap can span events that other kinds still retain.
 
 The call returns immediately if an event matches. Otherwise the caller waits while other commands run. A call can follow the events without a deadline, because a job can take an unknown time. A disconnect releases this wait. Any other call ends at its wait time, and Caliper MCP adds the transport margin. An event without a panel never matches a call that selects panels. Hovers never enter the ring.
 
-A call can also ask for a snapshot of the [current job and app states](../reference/wire-protocol.md#command-events). A snapshot returns immediately and replaces the read after a cursor.
+A call can also ask for a snapshot of the [pending approvals, jobs and app state](../reference/wire-protocol.md#command-events). A snapshot returns immediately and replaces the read after a cursor. It ignores the event limit because it must be complete.
 
 <!-- BEGIN generated event kinds -->
 | Kind | Cause | Fields |
 |---|---|---|
 | `pick` | A click on an item of a scene, or `selection.set` | `entity`, `primitive`, `index`, `row_id`, `position`, `pixel`, `fields`, `program`, `item`, `annotation` |
 | `select` | A selection in a scene, made or cleared | `entities`, `truncated` |
-| `control` | The person finished an edit of a control, or `control.set` set one | `control`, `bind`, `value`, `key` |
+| `control` | The session accepted a run control, a person completed an edit or `control.set` set a value | `control`, `bind`, `value`, `key` |
 | `run` | The attached script changed | `change`, `state`, `step`, `name`, `value`, `status`, `text`, `attached`, `script`, `run`, `parent`, `exit_code`, `error`, `point`, `op` |
 | `blueprint` | A command changed the open blueprint | `command`, `event`, `instrument` |
-| `approval` | A card asked or was decided | `approval`, `command`, `state`, `target` |
+| `approval` | A command requests approval or its card closes | `approval`, `command`, `state`, `target`, `reason`, `replacement` |
 | `program` | A program changed its state or issued a warning ([GPU Programs](gpu-programs.md#program-events)) | `program`, `change`, `host`, `half`, `pass`, `code`, `message`, `line`, `column` |
 | `state` | A state variable changed | `state`, `value`, `previous`, `writer` |
 | `cursor` | The time cursor changed | `change`, `step`, `first`, `latest`, `playing`, `speed` |
 | `chat` | An item of the side chat conversation appeared or changed its status, or the header of the chat changed ([Conversation Commands](side-chat.md#conversation-commands)) | `state`, `stamp` |
-| `job` | The job system reports a change | `job`, `label`, `state`, `progress`, `message`, `reason` |
+| `job` | The job system reports a change | `job`, `label`, `state`, `progress`, `message`, `reason`, `command`, `result`, `code`, `where` |
 | `app` | The page, instrument, workspace or attachment changes | `page`, `workspace`, `instrument`, `attached`, `attachment`, `run` |
 <!-- END generated event kinds -->
 
@@ -96,10 +98,80 @@ A pick in a scene panel has the panel id in `panel` and the name of the scene in
 
 The key `fields` of a `pick` event holds the pick fields of the item, such as `row`, `column`, `x`, `y`, `z`, `value` and `step` for a surface ([Pick Fields](../builder/scene-entities.md#pick-fields)). The key `annotation` is set when the pick hit a label or a marker. A move of the cursor by play or by a new live step adds no event.
 
-A `control` event is one event for each finished edit. A slider sends each value to the script while you drag it, but the ring gets only the last value, at the end of the drag or typed entry. A button gives one event for each click.
+A `control` event is one event for each finished edit. A slider sends each value to the script while you drag it, but the ring gets only the last value, at the end of the drag or typed entry. A button gives one event for each click. A run command of an agent, an MCP client or the HTTP API also gives one `control` event when the session accepts it.
 
-A `run` event says what changed: the state of the run, a parameter, an action, the attachment of a script, a managed run or an intervention. The outcome of a run command thus arrives as a `run` event.
+A `run` event says what changed: the state of the run, a parameter, an action, the attachment of a script, a managed run or an intervention. The outcome of a run command thus arrives as a `run` event. The step is null before the first step of the script.
 
 A `chat` event has the origin `ui` and holds no text of the conversation. Its `state` is the state of the chat, and its `stamp` is the stamp of the newest change. The app adds at most one in a frame, and a text that only grows adds none. Only the origin `ui` reads the items, with `chat.get`.
 
-A `blueprint` event comes from the journal. It names the blueprint that is open after the command, and undo and redo also give one. An `approval` event comes when a card asks and when it is decided. It also comes for a run command that you deny or that expires.
+A `blueprint` event comes from the journal. It names the blueprint that is open after the command, and undo and redo also give one.
+
+### Command Jobs
+
+The [command table](http-api.md#get-v0commands) gives each job two schemas.
+The `result` schema describes the receipt with the job ID.
+The `job_result` schema describes the output of the command.
+
+After a receipt such as `{"job":12}`, call `events.wait` with `{"snapshot":true,"job":12}`.
+Read the current state first because the command can finish before you receive the ID.
+For an active job, pass the returned cursor with `"job":12` and `"follow":true`.
+The request waits for the next event. If `lost` is positive, request a new snapshot.
+
+Read `result` from the `done` event.
+A `failed` or `cancelled` event gives the error code, reason and location.
+Each job has one end. Two clients can follow the same ID independently.
+Only the [owner](#answer-owner) of the job and the person in Caliper App receive the result or the error.
+Another client receives the same states without them, because job IDs are sequential and a result can hold the data of the person.
+Its `label` is the name of the command alone, because the full label names an argument.
+
+Use `job.cancel` with `{"job":12}` to request a stop.
+Only the owner and the person can stop a job. Another client gets `command.not_allowed`, because a stop ends the work of the owner.
+The reply says whether the job accepted the request.
+A query can stop during a scan. A file operation can stop before publication.
+After an irreversible change starts, the job must report its actual outcome.
+
+### Answer Owner
+
+The answer of a command belongs to the connection that submitted the command.
+One rule decides who reads the end of a job and the response of `approval.result`, and who uses `job.cancel` and `approval.cancel`.
+The server gives each connection a random identity when it issues the token of that connection.
+No request can name an identity, and no response shows one.
+Two connections with the same origin and client name are thus two owners.
+The identity is random because a restarted server must not repeat an earlier one.
+
+| Client | Connection |
+|---|---|
+| Local window of the person | None. The person reads each answer and can stop each job. |
+| Browser page | One for each browser session. A new launch code starts a new session. |
+| Side chat or inline chat | One for each agent token, thus one for each start of the agent. |
+| Outside agent (`mcp`) | One for each open [`GET /v0/mcp/connection`](http-api.md#post-v0commandsname). Caliper MCP and the Caliper Py agent open it themselves. |
+| Outside agent with the token of `api.json` alone | None, because every outside agent can read that token. It reads no answer of a job and no approval response. |
+| Script, Caliper Py or Caliper CLI with your access token | One for all, because the holder of that token is the person. It changes when the API server restarts. |
+| Viewer page | One for all, because all pages share the viewer token and read only the instrument list. |
+
+A side chat that starts again does not read the answers of the commands that its predecessor sent.
+The app revokes the earlier token at the end of the agent process.
+The new process can be another agent or another model, its conversation can be empty, and it did not submit those commands.
+The person still reads the answers in the app, and the new agent can submit a read again.
+An outside agent that loses its connection also becomes a new owner, for the same reason.
+
+### Approval Events
+
+A command that needs review returns `command.needs_approval` with its ID in `error.approval`.
+Keep this ID and do not submit the command again.
+Call `events.wait` with `{"snapshot":true,"kinds":["approval"]}` for all pending requests.
+Each request has `state` set to `requested`.
+For a run command, `target` names the parameter or action.
+
+Pass the returned `cursor`, `"kinds":["approval"]` and `"follow":true` to `events.wait`.
+Match the `approval` ID on each event.
+Each request ends once with `allowed`, `denied` or `cancelled`.
+The registry sends `allowed` before the command starts because consent and execution have separate results.
+A denial or cancellation includes a `reason`.
+If `replacement` names a new ID, follow that ID because the content now needs a new review.
+
+If the snapshot omits your ID, the command can already have a result.
+Read `approval.result` with `{"approval":"ap-3"}` for ID `ap-3`.
+Its `response` contains the original command result or error.
+Check `response.ok` even after `allowed` because execution can fail.
+If you lose events, request a new snapshot before you continue.

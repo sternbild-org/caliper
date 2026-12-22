@@ -192,6 +192,16 @@ struct SelectionState {
     bool empty = true;               // nothing selected: not sent to a late viewer
 };
 
+// The packet of a CONTROL that waits for the command of the app.
+struct HeldControl {
+    HeldControl(std::shared_ptr<ControlGate> g, SharedBytes p) : gate(std::move(g)), packet(std::move(p)) {}
+    HeldControl(const HeldControl&) = delete;
+    HeldControl& operator=(const HeldControl&) = delete;
+    ~HeldControl() { gate->close(); }   // A gate can outlive the hub, but never its route.
+    const std::shared_ptr<ControlGate> gate;
+    const SharedBytes packet;
+};
+
 // A CONTROL forwarded to a producer, waiting for its CONTROL_REPLY (3.1).
 struct ControlRoute {
     ConnId viewer = 0;
@@ -201,6 +211,7 @@ struct ControlRoute {
     uint64_t deadline_ms = 0;        // dropped with `timeout` after this
     std::string evaluation_view;    // the offer promised by a paired terminal success
     std::string evaluation_id;      // cleared if data reaches the viewer before the reply
+    std::shared_ptr<HeldControl> held;   // until the hub sends the packet
 };
 
 struct EvaluationReply {
@@ -265,6 +276,7 @@ struct Session {
     std::set<std::string> text_params;
     std::map<std::string, SelectionState> selections;
     std::map<uint32_t, ControlRoute> routes;
+    std::string run_state = CALIPER_NET_RUN_NONE; // Until the first CONTROLS there is no checkpoint.
     size_t evaluation_replies_waiting = 0;
     uint32_t next_control = 1;
     // 3.2 draft. `controls_plain` is `controls` without the key "interventions",
@@ -547,6 +559,8 @@ struct Hub::Impl {
     void viewer_control(hub_detail::Peer& p, const wire::Control& ctl);
     void viewer_program(hub_detail::Peer& p, const wire::Program& m);
     void answer_program_route(const hub_detail::ProgramRoute& r, const char* code, const std::string& text);
+    // Sends the packets that commands released and answers the ones that they refused, in request order.
+    void forward_controls(hub_detail::Session& s);
     void answer_route(const hub_detail::ControlRoute& r, const char* code, const std::string& text);
     void control_error(hub_detail::Peer& p, uint32_t request_id, const std::string& op,
                        const std::optional<std::string>& name, const char* code, const std::string& text,

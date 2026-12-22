@@ -427,6 +427,8 @@ Inside `ui.luau`, maintain any high-dimensional orthonormal projection basis dir
 
 Each command maps to one Caliper MCP tool, with the first dot of its name replaced by `_`. The commands `piece.check`, `piece.list`, `piece.show`, and `program.read` read. The commands `piece.save`, `piece.copy`, `piece.update`, and `piece.remove` change the workspace or the open blueprint.
 
+The commands `piece.list` and `piece.remove` return [job IDs](run-control-and-events.md#command-jobs). Read the job events for their results.
+
 [Piece Library Commands](../reference/mcp-commands.md#piece-library-commands) and [GPU Program Commands](../reference/mcp-commands.md#gpu-program-commands) list the arguments, and [Tools](mcp-server.md#tools) says where to read the results. An agent finds a piece with `piece.list`, reads it with `piece.show` and checks a draft with `piece.check`. `piece.copy` makes an own version of a library piece, `piece.save` moves an inline piece into the workspace, and `piece.update` writes a new version.
 
 `piece.check` composes each pass with the prelude and the generated header, and it compiles it as the script and the viewer compile it. The messages of the compiler name the file and the line in that file. `piece.update` and `piece.save` run the same checks first.

@@ -83,8 +83,7 @@ struct BlueprintLook;
 class WidgetSession {
 public:
     virtual ~WidgetSession() = default;
-    // False while the session must be left alone this frame (a long command
-    // runs on the app's worker); what the surface would run waits.
+    // A surface can defer work until its session is ready.
     virtual bool ready() const { return true; }
     virtual caliper_builder::CommandResult run(const std::string& name, nlohmann::json args) = 0;
     virtual std::optional<caliper_builder::OpenBlueprint> open_blueprint() const = 0;
@@ -98,9 +97,7 @@ public:
     }
 };
 
-// A WidgetSession over a builder Session: run() is Session::invoke() from the
-// ui origin; `busy`, when given, says when ready() is false
-// (AppSession::worker_busy()).
+// The widget sends commands from the UI origin.
 class SessionWidgetSession : public WidgetSession {
 public:
     explicit SessionWidgetSession(caliper_builder::Session& session, std::function<bool()> busy = {});
@@ -368,7 +365,7 @@ class InlineWidget {
 public:
     struct Options {
         caliper_builder::Session* session = nullptr;
-        std::function<bool()> busy;              // AppSession::worker_busy()
+        std::function<bool()> busy;
         std::unique_ptr<WidgetAgent> agent;
         WidgetSurface::Hooks hooks;
         // The context bundle's sizing: the model's context length and whether

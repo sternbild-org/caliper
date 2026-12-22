@@ -582,10 +582,20 @@ void RunsPanel::frame(cb::Session* session, cb::ModelRunner* runner, bool busy,
     session_ = session;
     runner_ = runner;
     metrics_ = std::move(metrics);
-    bool answered = false;
-    if (pending_.valid() && pending_.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
-        const cb::CommandResult r = pending_.get();
-        answered = true;
+    std::optional<cb::CommandResult> answer;
+    if (pending_.valid() && pending_.wait_for(std::chrono::seconds(0)) == std::future_status::ready)
+        answer = pending_.get();
+    else if (session_ && !busy && !approval_.empty())
+        answer = session_->follow_approval(approval_, approval_cursor_);
+    if (answer && !answer->approval.empty()) {
+        if (!approval_.empty())
+            problem_ = "The Python interpreter changed before the run started. Review the updated card.";
+        forget_card();
+        approval_ = answer->approval;
+        answer.reset();
+    }
+    if (answer) {
+        const auto& r = *answer;
         forget_card();
         if (!r.ok) {
             problem_ = r.error.message.empty() ? r.error.code : r.error.message;
@@ -600,28 +610,17 @@ void RunsPanel::frame(cb::Session* session, cb::ModelRunner* runner, bool busy,
             }
         }
         pending_name_.clear();
-    } else if (pending_.valid() && session_ && !busy) {
+    } else if (session_ && !busy && !approval_.empty() && !decided_ && card_.empty()) {
         read_card();
     }
-    if (open_ || answered) refresh();
+    if (open_ || answer) refresh();
 }
 
 void RunsPanel::read_card() {
-    // The session parks a start or a fork on its card for every origin
-    // (design/hosted-runs.md, Review Card); the panel shows that card.
-    const std::string previous_approval = !decided_approval_.empty() ? decided_approval_ : card_approval_;
-    card_.clear();
-    card_approval_.clear();
+    // The command ID can survive a new review. Only the approval ID
+    // identifies the interpreter and script that this decision covers.
     for (const cb::PendingApproval& p : session_->registry().pending_approvals()) {
-        if (p.invocation.id != sent_id_ || p.approval == decided_approval_) continue;
-        if (!previous_approval.empty() && previous_approval != p.approval) {
-            if (const std::optional<cb::CommandResult> prior = session_->queue().approval_outcome(previous_approval);
-                prior && prior->error.code == caliper_codes::kCommandNeedsApproval && prior->approval == p.approval) {
-                problem_ = "The Python interpreter changed before the run started. Review the updated card.";
-            }
-            if (decided_approval_ == previous_approval) decided_approval_.clear();
-        }
-        card_approval_ = p.approval;
+        if (p.approval != approval_) continue;
         const auto interpreter = cb::run_review_interpreter(p.review);
         card_ = cb::run_card_text(p.invocation, card_script_, interpreter ? &*interpreter : nullptr);
         return;
@@ -630,8 +629,9 @@ void RunsPanel::read_card() {
 
 void RunsPanel::forget_card() {
     card_.clear();
-    card_approval_.clear();
-    decided_approval_.clear();
+    approval_.clear();
+    approval_cursor_.reset();
+    decided_ = false;
 }
 
 void RunsPanel::set_script(const std::string& script) {
@@ -704,16 +704,15 @@ bool RunsPanel::review() {
 }
 
 bool RunsPanel::decide(bool approve) {
-    if (!session_ || card_approval_.empty()) return false;
+    if (!session_ || card_.empty() || decided_) return false;
     // The decision runs at the queue's next drain; the card does not come
     // back while the approval waits for it.
     if (approve)
-        session_->queue().approve(card_approval_);
+        session_->queue().approve(approval_);
     else
-        session_->queue().deny(card_approval_);
-    decided_approval_ = card_approval_;
+        session_->queue().deny(approval_);
+    decided_ = true;
     card_.clear();
-    card_approval_.clear();
     return true;
 }
 
@@ -736,8 +735,7 @@ bool RunsPanel::send(const char* name, json args) {
     inv.name = name;
     inv.args = std::move(args);
     inv.origin = cb::CommandOrigin::ui;
-    inv.id = "runs-panel-" + std::to_string(++sent_count_);   // finds the session's card of this call
-    sent_id_ = inv.id;
+    inv.id = "runs-panel-" + std::to_string(++sent_count_);
     forget_card();
     pending_ = session_->queue().submit(std::move(inv));
     pending_name_ = name;
@@ -1048,7 +1046,7 @@ void RunsPanel::draw(float x, float y, float w, float h, const BlueprintLook& L)
         for (std::size_t i = 0; i < lay.card_lines.size(); ++i)
             text_at(dl, L.ui, L.ui_size, ImVec2(lay.card.x + m.gap, lay.card.y + m.gap + i * m.line), L.text,
                     lay.card_lines[i]);
-        if (house_button(L, dl, lay.approve, "##runs.approve", "Approve", !card_approval_.empty(), true)) approve();
+        if (house_button(L, dl, lay.approve, "##runs.approve", "Approve", !card_.empty() && !decided_, true)) approve();
         if (house_button(L, dl, lay.cancel, "##runs.cancel", "Cancel")) cancel_review();
     }
     if (lay.problem.w > 0.0f)

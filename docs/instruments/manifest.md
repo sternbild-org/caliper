@@ -96,7 +96,7 @@ A caller can name another manifest id with the `manifest_id` argument of `instru
 
 ### Saved Instrument Commands
 
-[Workspace Instrument Commands](../reference/mcp-commands.md#workspace-instrument-commands) lists the arguments of the commands in this section. The Copy dialog requests the occupied workspace IDs with `instrument.list {"include_occupied":true}`. These IDs include reserved names and folders without a saved blueprint.
+[Workspace Instrument Commands](../reference/mcp-commands.md#workspace-instrument-commands) lists the arguments of the commands in this section. The Copy dialog requests the occupied workspace IDs with `instrument.list {"include_occupied":true}`. These IDs include reserved names and folders without a saved blueprint. The list, copy, rename, remove and save commands return [job IDs](../agents/run-control-and-events.md#command-jobs). Read the job events for the final results.
 
 Use `instrument.copy {"from":"class_separation","id":"my_tour"}` to copy the saved blueprint and manifest in the same workspace. A title in the call sets the display name in both the blueprint and the manifest. Without a title, the copy keeps the source name. One Undo removes the copy.
 
