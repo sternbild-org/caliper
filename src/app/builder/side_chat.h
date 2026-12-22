@@ -351,11 +351,11 @@ public:
         // The HTTP server binds the open turn to this chat's token.
         std::function<std::string(bool open)> set_turn;
         std::function<caliper_builder::HistoryStepSummary()> top_step;
-        // Starts the undo of the top step. False means a refusal. A step with
+        // Starts the undo of the top step, or gives the refusal. A step with
         // a loader change or a saved instrument change runs as a job, and
         // `*job` then gets its ID. undo_end gives the end of that job: nothing
         // while it runs, then its error, which is empty after a success.
-        std::function<bool(std::uint64_t step_id, std::uint64_t* job)> undo_step;
+        std::function<caliper_builder::Error(std::uint64_t step_id, std::uint64_t* job)> undo_step;
         std::function<std::optional<caliper_builder::Error>(std::uint64_t job)> undo_end;
     };
 

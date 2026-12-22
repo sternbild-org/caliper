@@ -629,7 +629,10 @@ bool SideChat::undo_turn(int turn) {
         undo_job_)
         return false;
     std::uint64_t job = 0;
-    if (!hooks_.undo_step(top.id, &job)) return false;
+    if (const Error refused = hooks_.undo_step(top.id, &job)) {
+        notice("UNDO FAILED", refused);
+        return false;
+    }
     if (job && hooks_.undo_end) {
         undo_job_ = job;
         undo_seqs_ = top.seqs;
