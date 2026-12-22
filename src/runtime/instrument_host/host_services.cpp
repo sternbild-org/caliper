@@ -433,8 +433,6 @@ void services_shutdown() {
     g_metrics.close();
 }
 
-ArtifactStore& host_artifact_store() { return g_artifacts; }
-
 DataStore& host_data_store() { return g_data; }
 
 JobSystem& host_job_system() { return g_jobs; }

@@ -3,6 +3,7 @@
 // and v4 fixtures, all eight edge mechanisms, deterministic column layout,
 // x.node_editor saved coordinate overrides, and headless ImGui rendering with
 // item_rect() registration and node-click focus sync.
+#include "runtime/interface_engine/luau_checks.h"
 #include "app/builder/builder_pane.h"
 #include "app/builder/node_editor_draw.h"
 #include "app/builder/node_editor_edit.h"
@@ -1486,7 +1487,7 @@ SessionGraphRig open_session_rig(const std::string& name, bool with_mnist_pieces
 
     cb::SessionOptions opts;
     opts.registry.check_results = true;
-    auto opened = cb::Session::open(rig.ws, opts);
+    auto opened = cb::Session::open(caliper_ui::luau_checks(), rig.ws, opts);
     REQUIRE_MESSAGE(opened.error.ok(), opened.error.message);
     rig.session = std::move(opened.session);
 
@@ -1665,7 +1666,7 @@ TEST_CASE("node_editor: lossless round-trip across all 5 MNIST blueprints and al
         std::string parse_diags;
         for (const auto& d : reparsed.diagnostics) parse_diags += d.code + ": " + d.message + "\n";
         REQUIRE_MESSAGE(reparsed.ok(), parse_diags);
-        const auto val = blueprint::validate(reparsed.blueprint);
+        const auto val = blueprint::validate(caliper_ui::luau_checks(), reparsed.blueprint);
         std::string val_diags;
         for (const auto& d : val.diagnostics)
             if (d.severity == blueprint::Severity::error) val_diags += d.code + ": " + d.message + "\n";
@@ -2375,7 +2376,7 @@ panel = "curves"
         req.arg = "";
         REQUIRE_MESSAGE(rig.pane->graph_add_node(req), rig.pane->error().message);
         CHECK(rig.current_bp().controls.size() == 1);
-        CHECK(blueprint::validate(rig.current_bp()).ok());
+        CHECK(blueprint::validate(caliper_ui::luau_checks(), rig.current_bp()).ok());
     }
 
     // 4. Add Panels (scene + ui), verifying [layout] remains valid.
@@ -2390,7 +2391,7 @@ panel = "curves"
         req_ui.arg = "ui";
         REQUIRE_MESSAGE(rig.pane->graph_add_node(req_ui), rig.pane->error().message);
         CHECK(rig.current_bp().panels.size() == 3);
-        CHECK(blueprint::validate(rig.current_bp()).ok());
+        CHECK(blueprint::validate(caliper_ui::luau_checks(), rig.current_bp()).ok());
     }
 
     // 5. Add inline Piece (auto-binds to UI panel).
@@ -2401,7 +2402,7 @@ panel = "curves"
         REQUIRE_MESSAGE(rig.pane->graph_add_node(req), rig.pane->error().message);
         REQUIRE(rig.current_bp().programs.size() == 1);
         CHECK(rig.current_bp().programs[0].panel.has_value());
-        CHECK(blueprint::validate(rig.current_bp()).ok());
+        CHECK(blueprint::validate(caliper_ui::luau_checks(), rig.current_bp()).ok());
     }
 
     // 6. Add Scene Entity into the newly created scene panel.
@@ -2416,7 +2417,7 @@ panel = "curves"
         req.target_panel = scene_panel_id;
         REQUIRE_MESSAGE(rig.pane->graph_add_node(req), rig.pane->error().message);
         REQUIRE(rig.current_bp().find_panel(scene_panel_id)->entities.size() == 1);
-        CHECK(blueprint::validate(rig.current_bp()).ok());
+        CHECK(blueprint::validate(caliper_ui::luau_checks(), rig.current_bp()).ok());
     }
 
     // 7. Refusals: virtual nodes cannot be deleted; referenced source cannot be deleted.
@@ -2442,11 +2443,11 @@ panel = "curves"
 
         REQUIRE_MESSAGE(rig.pane->graph_delete_nodes({"panel:" + scene_panel_id}), rig.pane->error().message);
         CHECK(rig.current_bp().find_panel(scene_panel_id) == nullptr);
-        CHECK(blueprint::validate(rig.current_bp()).ok());
+        CHECK(blueprint::validate(caliper_ui::luau_checks(), rig.current_bp()).ok());
 
         REQUIRE_MESSAGE(rig.pane->graph_delete_nodes({"control:" + ctrl_id}), rig.pane->error().message);
         CHECK(rig.current_bp().find_control(ctrl_id) == nullptr);
-        CHECK(blueprint::validate(rig.current_bp()).ok());
+        CHECK(blueprint::validate(caliper_ui::luau_checks(), rig.current_bp()).ok());
 
         // Entity add with no scene panel left must cleanly refuse.
         NodeAddRequest bad_ent;
@@ -3368,7 +3369,7 @@ children = ["chart", "ui_p"]
     CHECK(ui->bind.count("pick") == 0);
     CHECK(ui->bind.count("entities") == 0);
     CHECK(ui->bind.size() == 6);
-    CHECK(blueprint::validate(bp_after).ok());
+    CHECK(blueprint::validate(caliper_ui::luau_checks(), bp_after).ok());
 }
 
 TEST_CASE("node_editor: F5 post-add popup selection persists to next frame and slider bounds stay ordered") {
@@ -3666,7 +3667,7 @@ children = [
     CHECK(after.find_control("c_dep") == nullptr);
     CHECK(after.find_panel("p_pick") == nullptr);
     CHECK(after.find_panel("keep_txt") != nullptr);
-    CHECK(blueprint::validate(after).ok());
+    CHECK(blueprint::validate(caliper_ui::luau_checks(), after).ok());
 }
 
 // ============================================================================

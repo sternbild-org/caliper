@@ -87,6 +87,7 @@ from ._env_gen import (
     CALIPER_RUN_PARENT,
     CALIPER_RUN_RESUME,
 )
+from ._inference_checkpoint import CHECKPOINT_BYTES, CHECKPOINT_FORMAT, checkpoint_metadata
 from ._machine_budget import keep_bytes
 from ._whole_file import Durability, write_whole_file
 
@@ -360,8 +361,6 @@ class ManagedRun:
             self._load(pkg, model, optimizer)
 
     def _load(self, pkg, model, optimizer) -> None:
-        if self.inference is not None:
-            from .interp._hosted_resources import CHECKPOINT_BYTES, checkpoint_metadata
         with open(self.resume, "rb") as f:
             data = f.read(CHECKPOINT_BYTES + 1) if self.inference is not None else f.read()
         if self.inference is not None:
@@ -442,7 +441,6 @@ class ManagedRun:
         extra = {"format": FORMAT, "version": VERSION, "run": self.id, "parent": self.parent,
                  "step": step, "params": params}
         if self.inference is not None:
-            from .interp._hosted_resources import CHECKPOINT_FORMAT, checkpoint_metadata
             extra.update(self.inference.state_dict(), format=CHECKPOINT_FORMAT)
             if not checkpoint_metadata(extra):
                 raise ValueError("inference checkpoint exceeds the metadata limits")

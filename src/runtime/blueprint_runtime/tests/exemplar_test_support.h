@@ -1,5 +1,6 @@
 // Shared synthetic inputs and offscreen helpers for exemplar tests.
 #pragma once
+#include "runtime/interface_engine/luau_checks.h"
 #include "runtime/blueprint_runtime/blueprint_offscreen.h"
 #include "runtime/blueprint_runtime/blueprint_runtime.h"
 
@@ -544,7 +545,7 @@ inline std::unique_ptr<caliper_builder::Session> open_test_session(const std::st
     caliper_builder::SessionOptions opts;
     opts.registry.check_results = true;
     opts.scope_instrument_evaluations = scope_evaluations;
-    auto opened = caliper_builder::Session::open(ws_dir, opts);
+    auto opened = caliper_builder::Session::open(caliper_ui::luau_checks(), ws_dir, opts);
     REQUIRE_MESSAGE(opened.error.ok(), opened.error.message);
     return std::move(opened.session);
 }

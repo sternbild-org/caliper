@@ -1,78 +1,7 @@
-#include <doctest/doctest.h>
-#include "app/builder/app_session.h"
-#include "protocol/caliper_codes.gen.h"
-#include "core/platform/crash_guard.h"
-#include "runtime/instrument_host/instrument_loader.h"
-#include "app/api/process_start.h"
-#include "core/jobs/job_system.h"
-#include "protocol/net/json.h"
-#include "../support/test_temp.h"
-#include <caliper/fixture_host.h>
-#include <caliper/services/jobs_v1.h>
-#include <atomic>
-#include <chrono>
-#include <cstdio>
-#include <cstdlib>
-#include <filesystem>
-#include <fstream>
-#include <functional>
-#include <stdexcept>
-#include <string>
-#include <thread>
-#include "../support/test_wait.h"
-#ifdef _WIN32
-// POSIX setenv/unsetenv don't exist on MSVC; _putenv_s with "" removes.
-#define setenv(k, v, overwrite) _putenv_s(k, v)
-#define unsetenv(k) _putenv_s(k, "")
-#else
-#include <csignal>
-#include <sys/wait.h>
-#include <unistd.h>
-#endif
-using namespace caliper_host;
-
-static bool names_a_fault(const std::string& fault) {
-    // POSIX guard reports "SIGSEGV (...)" / "SIGBUS (...)", Windows "SEH ...".
-    return fault.find("SIG") != std::string::npos ||
-           fault.find("SEH") != std::string::npos;
-}
-
-#if defined(__SANITIZE_THREAD__)
-constexpr bool kThreadSanitizer = true;
-#elif defined(__has_feature)
-#if __has_feature(thread_sanitizer)
-constexpr bool kThreadSanitizer = true;
-#else
-constexpr bool kThreadSanitizer = false;
-#endif
-#else
-constexpr bool kThreadSanitizer = false;
-#endif
-
-bool skip_deliberate_fault() {
-    // TSan's stack and shadow memory change how deliberate memory faults arrive.
-    // In particular, the recursion can spin instead of reaching its guard page.
-    if constexpr (kThreadSanitizer) {
-        MESSAGE("deliberate memory fault skipped under ThreadSanitizer");
-        return true;
-    }
-    return false;
-}
-
-#ifndef _WIN32
-static bool expected_termination_signal(int status) {
-    const int signal = WTERMSIG(status);
-    bool expected = signal == SIGSEGV || signal == SIGBUS;
-#if defined(__SANITIZE_ADDRESS__) || defined(__SANITIZE_THREAD__)
-    expected = expected || signal == SIGABRT;
-#elif defined(__has_feature)
-#if __has_feature(address_sanitizer) || __has_feature(thread_sanitizer) || __has_feature(undefined_behavior_sanitizer)
-    expected = expected || signal == SIGABRT;
-#endif
-#endif
-    return expected;
-}
-#endif
+#include "guard_fixture.h"
+#include "protocol/platform/process.h"
+void exercise_concurrent_fault();
+void check_concurrent_fault();
 
 TEST_CASE("guard: normal call passes through, side effects run") {
     int x = 0;
@@ -207,7 +136,7 @@ TEST_CASE("guard: exception thrown by an instrument quarantines it, host survive
     };
 
     SUBCASE("thrown from frame()") {
-        unsetenv("CALIPER_THROWING_WHERE");            // fixture default
+        caliper::platform::set_environment("CALIPER_THROWING_WHERE", nullptr);            // fixture default
         InstrumentLoader L(caps, CALIPER_TEST_DATA_ROOT);
         L.scan(CALIPER_TEST_FIXTURES_DIR);
         int i = find_throwing(L);
@@ -220,7 +149,7 @@ TEST_CASE("guard: exception thrown by an instrument quarantines it, host survive
         CHECK_FALSE(L.frame(i, fi));                   // never called again
     }
     SUBCASE("thrown from initialize()") {
-        setenv("CALIPER_THROWING_WHERE", "initialize", 1);
+        caliper::platform::set_environment("CALIPER_THROWING_WHERE", "initialize");
         InstrumentLoader L(caps, CALIPER_TEST_DATA_ROOT);
         L.scan(CALIPER_TEST_FIXTURES_DIR);
         int i = find_throwing(L);
@@ -229,22 +158,12 @@ TEST_CASE("guard: exception thrown by an instrument quarantines it, host survive
         CHECK(L.at(i).status == InstrumentStatus::Quarantined);
         CHECK(L.at(i).status_text.find("initialize()") != std::string::npos);
         CHECK(names_exception(L.at(i).status_text, "throwing_instrument.initialize"));
-        unsetenv("CALIPER_THROWING_WHERE");
+        caliper::platform::set_environment("CALIPER_THROWING_WHERE", nullptr);
     }
     // The host (this test process) is alive to assert all of the above.
 }
 
 namespace {
-// Hang guard: stops a stuck test, not a speed bar.
-bool wait_for(const std::function<bool()>& pred, int ms) {
-    const auto until = std::chrono::steady_clock::now() +
-                       std::chrono::milliseconds(caliper_test::scaled_wait(ms));
-    while (std::chrono::steady_clock::now() < until) {
-        if (pred()) return true;
-        std::this_thread::sleep_for(std::chrono::milliseconds(1));
-    }
-    return pred();
-}
 bool all_finished(JobSystem& js) {
     auto vs = js.views();
     for (auto& v : vs)
@@ -279,7 +198,7 @@ TEST_CASE("guard: a fault in an instrument's background job quarantines the inst
     const HostCaps caps{4, "0.6.0",
                         {"caliper.ui.v1", "caliper.log.v1", "caliper.jobs.v1"}};
     auto launch_and_fail_a_job = [&](InstrumentLoader& L, const char* where) {
-        setenv("CALIPER_THROWING_WHERE", where, 1);
+        caliper::platform::set_environment("CALIPER_THROWING_WHERE", where);
         L.scan(CALIPER_TEST_FIXTURES_DIR);
         int i = -1;
         for (int k = 0; k < L.count(); k++)
@@ -318,7 +237,7 @@ TEST_CASE("guard: a fault in an instrument's background job quarantines the inst
         CHECK(L.at(i).status == InstrumentStatus::Quarantined);
         CHECK(L.at(i).instance == nullptr);
     }
-    unsetenv("CALIPER_THROWING_WHERE");
+    caliper::platform::set_environment("CALIPER_THROWING_WHERE", nullptr);
     // The host (this test process) is alive, and the job system still works.
     std::atomic<bool> ran{false};
     uint64_t id = js.submit("after", [](void* u, const CaliperJobControl*) {
@@ -348,7 +267,7 @@ TEST_CASE("loader: restart is offered after a C++ exception, refused after a sig
         return n;
     };
     auto launch_in = [&](InstrumentLoader& L, const char* where) {
-        setenv("CALIPER_THROWING_WHERE", where, 1);
+        caliper::platform::set_environment("CALIPER_THROWING_WHERE", where);
         L.scan(CALIPER_TEST_FIXTURES_DIR);
         int i = -1;
         for (int k = 0; k < L.count(); k++)
@@ -358,7 +277,7 @@ TEST_CASE("loader: restart is offered after a C++ exception, refused after a sig
     };
     // The fresh instance must not fail again: the fixture fails nowhere now.
     auto restart_ok = [&](InstrumentLoader& L, int i) {
-        setenv("CALIPER_THROWING_WHERE", "none", 1);
+        caliper::platform::set_environment("CALIPER_THROWING_WHERE", "none");
         REQUIRE(L.restart(i, *fx.host()));
         CHECK(L.at(i).status == InstrumentStatus::Active);
         CHECK(L.at(i).fault_kind == FaultKind::None);
@@ -369,7 +288,7 @@ TEST_CASE("loader: restart is offered after a C++ exception, refused after a sig
     };
     auto refused = [&](InstrumentLoader& L, int i) {
         const std::string why = L.at(i).status_text;
-        setenv("CALIPER_THROWING_WHERE", "none", 1);
+        caliper::platform::set_environment("CALIPER_THROWING_WHERE", "none");
         const int inits = count("throwing.initialize");
         CHECK_FALSE(L.restartable(i));
         CHECK_FALSE(L.restart(i, *fx.host()));
@@ -449,7 +368,7 @@ TEST_CASE("loader: restart is offered after a C++ exception, refused after a sig
         const int i = launch_in(L, "frame");
         REQUIRE(L.launch(i, *fx.host()));
         CHECK_FALSE(L.frame(i, fi));
-        setenv("CALIPER_THROWING_WHERE", "cleanup", 1);
+        caliper::platform::set_environment("CALIPER_THROWING_WHERE", "cleanup");
         CHECK_FALSE(L.restart(i, *fx.host()));
         CHECK(L.at(i).status == InstrumentStatus::Quarantined);
         CHECK(L.at(i).status_text.find("crashed while restarting") !=
@@ -472,28 +391,15 @@ TEST_CASE("loader: restart is offered after a C++ exception, refused after a sig
         CHECK_FALSE(L.restartable(L.count()));
     }
     js.cancel_all_and_join();
-    unsetenv("CALIPER_THROWING_WHERE");
+    caliper::platform::set_environment("CALIPER_THROWING_WHERE", nullptr);
     g_test_jobs = nullptr;
 }
 
 TEST_CASE("guard: concurrent guarded calls keep the guard armed for each other") {
-    if (skip_deliberate_fault()) return;
-    // Frame thread and job workers now guard at the same time. Once something
-    // has displaced the guard's handlers (doctest around every case, Python's
-    // faulthandler for an interpreter's lifetime) the re-arm is shared: the
-    // call that finishes first must not restore the displacer while another
-    // thread's guarded call is still running.
-#ifndef _WIN32
-    // Displace it here, so the case does not depend on which ran before it:
-    // arm the guard, then install a handler over it. Reaching that handler
-    // means a fault went unguarded; it ends the binary with a telling code.
-    (void)guarded_call([] {});
-    struct sigaction displacer {}, saved_segv {}, saved_bus {};
-    displacer.sa_handler = [](int) { _exit(97); };
-    sigemptyset(&displacer.sa_mask);
-    sigaction(SIGSEGV, &displacer, &saved_segv);
-    sigaction(SIGBUS, &displacer, &saved_bus);
-#endif
+    if (!skip_deliberate_fault()) check_concurrent_fault();
+}
+
+void exercise_concurrent_fault() {
     std::atomic<bool> b_in{false}, a_in{false}, b_done{false};
     std::thread b([&] {
         (void)guarded_call([&] {
@@ -510,78 +416,10 @@ TEST_CASE("guard: concurrent guarded calls keep the guard armed for each other")
         *p = 1;                                      // A faults after B left
     });
     b.join();
-#ifndef _WIN32
-    sigaction(SIGSEGV, &saved_segv, nullptr);
-    sigaction(SIGBUS, &saved_bus, nullptr);
-#endif
     CHECK_FALSE(r.ok);
     CHECK(names_a_fault(r.fault));
 }
 
-#ifndef _WIN32
-TEST_CASE("guard: a fault outside any guarded region still terminates") {
-    if (skip_deliberate_fault()) return;
-    // Install-once must not swallow unguarded faults. A forked child arms the
-    // guard with an ok call, then faults OUTSIDE guarded_call: whatever
-    // disposition is in effect (the guard chaining to the default, or — under
-    // doctest, whose own per-case handler is primary — that handler) must end
-    // the child BY THE SIGNAL: not an exit code (swallowed), not a timeout
-    // (looping). The child's stdio goes to /dev/null so the harness's own
-    // crash report from inside it does not masquerade as ours.
-    pid_t pid = fork();
-    REQUIRE(pid >= 0);
-    if (pid == 0) {
-        if (FILE* sink = std::fopen("/dev/null", "w")) {
-            dup2(fileno(sink), 1);
-            dup2(fileno(sink), 2);
-        }
-        (void)guarded_call([] {});
-        volatile int* p = nullptr;
-        *p = 1;
-        _exit(0);                                      // not reached
-    }
-    int status = 0;
-    REQUIRE(waitpid(pid, &status, 0) == pid);
-    CHECK(WIFSIGNALED(status));
-    CHECK(expected_termination_signal(status));
-}
-
-TEST_CASE("guard: a host-internal job that faults still takes the process down") {
-    if (skip_deliberate_fault()) return;
-    // JobSystem::submit() is the host's own path and stays unguarded on
-    // purpose: a host bug must fail loudly, not become a failed job. A forked
-    // child arms the guard (so its handlers are in place and chaining), then
-    // faults in an unguarded job; it must die BY THE SIGNAL. Exit code 3 would
-    // mean the fault was swallowed into a failed job. Bounded wait: a hung
-    // child is killed and reported, never waited on forever.
-    pid_t pid = fork();
-    REQUIRE(pid >= 0);
-    if (pid == 0) {
-        if (FILE* sink = std::fopen("/dev/null", "w")) {
-            dup2(fileno(sink), 1);
-            dup2(fileno(sink), 2);
-        }
-        (void)guarded_call([] {});
-        JobSystem js;
-        uint64_t id = js.submit("host-internal", [](void*, const CaliperJobControl*) {
-            volatile int* p = nullptr;
-            *p = 1;
-        }, nullptr);
-        (void)wait_for([&] { return !js.is_running(id); }, 5000);
-        _exit(js.failed(id) ? 3 : 0);                // not reached
-    }
-    int status = 0;
-    pid_t got = 0;
-    const bool exited = wait_for([&] {
-        got = waitpid(pid, &status, WNOHANG);
-        return got == pid;
-    }, 20000);
-    if (!exited) { kill(pid, SIGKILL); waitpid(pid, &status, 0); }
-    REQUIRE(exited);
-    CHECK(WIFSIGNALED(status));
-    CHECK(expected_termination_signal(status));
-}
-#endif
 
 TEST_CASE("loader: a configured process host never falls back to the app process") {
     InstrumentLoader loader({4, "0.6.0", {}}, CALIPER_TEST_DATA_ROOT);

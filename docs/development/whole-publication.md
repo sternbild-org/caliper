@@ -8,12 +8,14 @@ A file that a second process reads appears through a write to a new file in the 
 
 ### File Helper
 
-`caliper::write_whole_file` in `src/protocol/platform/whole_file.h` is the one helper in C++. It sits in the first layer, thus each layer, each command line tool and the SDK sources can use it. It creates `.<name>.<16 hexadecimal digits>.tmp` beside the target with an exclusive create that follows no link, writes the content, and renames the new file over the target. On an error, the target is as it was and the new file is removed. The helper owns no state and takes no lock. A writer that reads, merges and writes holds its own lock around the call, and a job calls the helper at its commit point.
+`caliper::write_whole_file` in `src/protocol/platform/whole_file.h` is the one helper in C++. It sits in the first layer, thus each layer, each command line tool and the SDK sources can use it. It creates `.<name>.<16 hexadecimal digits>.tmp` beside the target with an exclusive create that follows no link, writes the content, and renames the new file over the target. If an error stops the rename, the helper leaves the target as it was and removes the new file. The helper owns no state and takes no lock. A writer that reads, merges and writes holds its own lock around the call, and a job calls the helper at its commit point.
 
 The writer chooses one of two durabilities for each kind of file, and it states the reason at the call:
 
 - **Process.** The file is whole for each reader, with no flush to the disk. This form is for content that a crash of the machine makes useless, such as the port and the token of a running process.
-- **Disk.** The file is on the disk when the call returns. The helper syncs the new file before the rename and the folder after it, as LevelDB does for its `CURRENT` file. On macOS the sync is `F_FULLFSYNC`, because `fsync` there does not make the drive write its cache. This form is for data of a person, such as a document, a setting or a checkpoint.
+- **Disk.** The file is on the disk when the call succeeds. The helper syncs the new file before the rename and the folder after it, as LevelDB does for its `CURRENT` file. On macOS the sync is `F_FULLFSYNC`, because `fsync` there does not make the drive write its cache. This form is for data of a person, such as a document, a setting or a checkpoint.
+
+If the folder sync fails after the rename, the helper reports an error. A reader that opens the target then sees the new file. A machine crash can restore the old folder entry.
 
 `FileAccess::owner` creates the new file with mode 0600 on POSIX. The mode applies at creation, thus no other user can open private content before the rename. A reader that has the old file open keeps the old content after the rename. A link at the target is replaced, and the destination of the link does not change. A writer that must refuse a link checks before the call. On POSIX, `write_whole_file_at` in `whole_file_posix.h` writes relative to a folder that the caller holds open, such as the pinned parent folder of a workspace file.
 
@@ -31,11 +33,11 @@ The table lists each kind of file that one process writes and another process re
 |---|---|---|---|
 | Caliper API file `api.json` and agent API files | `AppApi` through `write_hub_file` (`src/protocol/net/hub.cpp`) | Caliper MCP (`src/agent/mcp/api_file.cpp`), the agent sidecar (`sdk/python/caliper/agent/caliper_api.py`), test drivers | Helper, process durability, owner access. Each reader reads once. |
 | Hub file `hub.json` | `caliper serve` through `write_hub_file` | `sdk/python/caliper/_net.py`, the hub tests | Helper, process durability, owner access |
-| Stand-in `api.json` | `write_api_file` (`src/core/session/command_server.cpp`) | As the Caliper API file | Helper, process durability, owner access |
+| Stand-in `api.json` | `write_api_file` (`src/core/session/platform/command_server_posix.cpp`) | As the Caliper API file | Helper, process durability, owner access |
 | Run link file `link.txt` | Caliper C++ (`sdk/cpp/src/run_impl.cpp`), Caliper Py (`sdk/python/caliper/_managed.py`) | `ModelRunner` | Helper, process durability, owner access |
 | Model checkpoints | `sdk/python/caliper/_managed.py` | The next run, `ModelRunner` | Helper, disk durability, owner access |
 | Widget agent settings, first launch state, side chat settings, recent workspaces | `src/app/builder/agent_settings.cpp`, `src/app/builder/chat_pane.cpp`, `src/app/pages/recent_workspaces.cpp` | The same files in the next app | Helper, disk durability. The recent list holds its lock file around the write. |
-| Agent permissions | `write_agent_permissions` (`src/core/commands/permissions.cpp`) under a lock file | Each session that opens a workspace | Helper, disk durability, owner access, under the lock file. Readers compare a stamp of the file. |
+| Agent permissions | `write_agent_permissions` (`src/core/commands/permissions.cpp`) under a lock file | Each session that opens a workspace | Helper, process durability, owner access, under the lock file. Readers compare a stamp of the file. |
 | Desktop settings | `DesktopSettings` (`src/app/shell/desktop_settings.cpp`) | A second app, an editor of the person | A rename that does not replace for a new file, and a write in place through the handle of the read for an existing file. Readers compare a revision before and after each read. |
 | Session checkpoint and its blobs | `write_file_atomic` (`src/core/session/util.cpp`) | The next session of the workspace | Helper, disk durability. The next publication removes a new file that a crash left. |
 | Workspace documents | `write_regular` and `copy_regular` (`src/core/workspace/workspace_files.cpp`) | The session, the instrument host, the blueprint page | Folder form of the helper relative to the pinned parent folder, disk durability |

@@ -81,13 +81,12 @@ if(APPLE AND TARGET caliper_producer_shared)
     add_executable(caliper_cpp_producer_tests
         test_cpp_producer.cpp
         test_metal_buf.mm
-        ${CMAKE_SOURCE_DIR}/src/protocol/base/sha256.cpp
     )
     set_source_files_properties(test_metal_buf.mm PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
     add_dependencies(caliper_cpp_producer_tests caliper_producer_shared)
     target_link_libraries(caliper_cpp_producer_tests PRIVATE
         Caliper::Caliper
-        caliper_net
+        caliper_net caliper_sha256
         doctest::doctest
         "-framework Metal"
         "-framework Foundation"
@@ -117,7 +116,6 @@ if(CALIPER_WITH_TORCH)
     add_executable(caliper_cpp_torch_tests
         test_cpp_torch.cpp
         test_cpp_audio.cpp
-        ${CMAKE_SOURCE_DIR}/src/protocol/base/sha256.cpp
     )
     target_compile_definitions(caliper_cpp_torch_tests PRIVATE CALIPER_TEST_WITH_TORCH=1)
     if(APPLE AND TARGET caliper_producer_shared)
@@ -125,7 +123,7 @@ if(CALIPER_WITH_TORCH)
     endif()
     target_link_libraries(caliper_cpp_torch_tests PRIVATE
         Caliper::Caliper
-        caliper_net
+        caliper_net caliper_sha256
         doctest::doctest
         ${TORCH_LIBRARIES}
     )

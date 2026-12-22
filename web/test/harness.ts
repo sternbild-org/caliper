@@ -5,7 +5,7 @@
 import { MockSource, rng } from '../src/mock/mock.js';
 import { StaticSource } from '../src/mock/static.js';
 import { mountViewer } from '../src/page/viewer.js';
-import { colormapLut, paletteLut } from '../src/render/colormap.js';
-import { decode, encode } from '../src/protocol/codec.js';
+import { colormapLut, paletteLut } from '../../sdk/js/colors/colormap.js';
+import { decode, encode } from '../../sdk/js/protocol/codec.js';
 
 Object.assign(window, { harness: { MockSource, StaticSource, mountViewer, rng, colormapLut, paletteLut, decode, encode } });

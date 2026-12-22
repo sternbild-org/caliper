@@ -1,4 +1,5 @@
 // Multi-size gallery and gesture replay tests for ui.area free fractional layout (PR 7, M15).
+#include "runtime/interface_engine/luau_checks.h"
 #include "runtime/blueprint_runtime/blueprint_offscreen.h"
 #include "runtime/blueprint_runtime/blueprint_runtime.h"
 
@@ -174,7 +175,7 @@ json invoke_ok(caliper_builder::Session& s, const std::string& cmd, const json& 
 std::unique_ptr<caliper_builder::Session> open_test_session(const std::string& ws_dir) {
     caliper_builder::SessionOptions opts;
     opts.registry.check_results = true;
-    auto opened = caliper_builder::Session::open(ws_dir, opts);
+    auto opened = caliper_builder::Session::open(caliper_ui::luau_checks(), ws_dir, opts);
     REQUIRE_MESSAGE(opened.error.ok(), opened.error.message);
     return std::move(opened.session);
 }

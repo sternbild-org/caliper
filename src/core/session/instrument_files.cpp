@@ -291,7 +291,7 @@ Error read_instrument_files(const fs::path& workspace, const std::string& id, Sa
     return read_pair(workspace, workspace / "instruments" / id, id, out);
 }
 
-Error retarget_instrument(SavedInstrument& files, const std::string& id, bool copy,
+Error retarget_instrument(const LuauChecks& checks, SavedInstrument& files, const std::string& id, bool copy,
                           const std::string& title) {
     toml::table table;
     if (Error e = parse_manifest(files.manifest, files.id, table)) return e;
@@ -307,7 +307,7 @@ Error retarget_instrument(SavedInstrument& files, const std::string& id, bool co
             if (Error e = first_blueprint_error(parsed.diagnostics)) return e;
             blueprint::Blueprint named;
             named.instrument.title = title;
-            if (Error e = first_blueprint_error(blueprint::validate(named).diagnostics)) return e;
+            if (Error e = first_blueprint_error(blueprint::validate(checks, named).diagnostics)) return e;
             parsed.blueprint.instrument.title = title;
             files.blueprint = blueprint::to_toml(parsed.blueprint);
             if (files.blueprint.size() > blueprint::limits::kTextBytes)

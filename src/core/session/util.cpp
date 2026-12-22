@@ -1,6 +1,5 @@
 #include "protocol/caliper_codes.gen.h"
 #include "core/session/util.h"
-#include "protocol/platform/whole_file.h"
 
 #include <core/loaders/paths.h>
 
@@ -10,17 +9,8 @@
 #include <filesystem>
 #include <fstream>
 #include <sstream>
-#include <sys/stat.h>
-
-#ifndef _WIN32
-#include <fcntl.h>
-#include <unistd.h>
-#else
-#include <windows.h>
-#include <fcntl.h>
-#include <io.h>
-#include <process.h>
-#endif
+#include "core/platform/file_time.h"
+#include "protocol/platform/whole_file.h"
 
 namespace caliper_builder::session_detail {
 
@@ -50,27 +40,11 @@ void fix_nonfinite(QueryResult& result) {
 
 std::string utc_text(std::int64_t seconds) {
     const std::time_t t = static_cast<std::time_t>(seconds);
-    std::tm tm{};
-#ifdef _WIN32
-    gmtime_s(&tm, &t);
-#else
-    gmtime_r(&t, &tm);
-#endif
+    const std::tm tm = caliper::platform::utc_time(t);
     char buf[32];
     std::snprintf(buf, sizeof buf, "%04d-%02d-%02dT%02d:%02d:%02dZ", tm.tm_year + 1900, tm.tm_mon + 1, tm.tm_mday,
                   tm.tm_hour, tm.tm_min, tm.tm_sec);
     return buf;
-}
-
-std::optional<std::string> file_mtime_utc(const std::string& path) {
-#ifdef _WIN32
-    struct _stat64 st;
-    if (_wstat64(fs::u8path(path).wstring().c_str(), &st) != 0) return std::nullopt;
-#else
-    struct stat st;
-    if (::stat(path.c_str(), &st) != 0) return std::nullopt;
-#endif
-    return utc_text(static_cast<std::int64_t>(st.st_mtime));
 }
 
 Error read_file_bounded(const std::string& path, std::size_t max, std::string* out, const std::string& too_large_code) {
@@ -91,29 +65,6 @@ Error read_file_bounded(const std::string& path, std::size_t max, std::string* o
         return Error(too_large_code, "The file changed while it was read.", path);
     *out = std::move(text);
     return {};
-}
-
-#ifndef _WIN32
-static void sync_checkpoint_entry(const fs::path& path, int flags) {
-    const int fd = ::open(path.c_str(), O_RDONLY | O_NOFOLLOW | O_CLOEXEC | flags);
-    if (fd < 0) throw std::system_error(errno, std::generic_category(), "Open checkpoint for sync");
-#ifdef __APPLE__
-    const int status = ::fcntl(fd, F_FULLFSYNC);
-#else
-    const int status = ::fsync(fd);
-#endif
-    const int error = errno;
-    ::close(fd);
-    if (status < 0) throw std::system_error(error, std::generic_category(), "Sync workspace checkpoint");
-}
-#endif
-
-void sync_checkpoint_directory(const fs::path& path) {
-#ifndef _WIN32
-    sync_checkpoint_entry(path, O_DIRECTORY);
-#else
-    (void)path;
-#endif
 }
 
 Error write_file_atomic(const std::string& path, const std::string& text,

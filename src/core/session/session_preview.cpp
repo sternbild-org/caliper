@@ -60,7 +60,7 @@ json Session::Impl::review_of(const CommandInvocation& inv) {
         const std::string after = blueprint::to_toml(e.blueprint);
         const std::string label = blueprint_label();
         std::vector<blueprint::Diagnostic> warnings = e.warnings;
-        for (blueprint::Diagnostic& d : lint_blueprint_ui(PieceLibrary::builtin(), workspace, e.blueprint)) {
+        for (blueprint::Diagnostic& d : lint_blueprint_ui(checks, PieceLibrary::builtin(), workspace, e.blueprint)) {
             if (d.code != caliper_codes::kPieceUiLintEmptyPanel && d.code != caliper_codes::kPieceUiLintBakedData &&
                 d.code != caliper_codes::kPieceUiLintUnreadableText)
                 warnings.push_back(std::move(d));
@@ -368,8 +368,8 @@ CommandOutput Session::Impl::preview_diff(const CommandContext& ctx) {
     Preview* p = nullptr;
     if (Error e = use_preview(str_arg(ctx.invocation.args, "id"), "args.id", &p)) return CommandOutput::fail(e);
     const std::string label = blueprint_label();
-    std::vector<blueprint::Diagnostic> diags = blueprint::validate(p->shadow, resolver()).diagnostics;
-    for (blueprint::Diagnostic& d : lint_blueprint_ui(PieceLibrary::builtin(), workspace, p->shadow)) {
+    std::vector<blueprint::Diagnostic> diags = blueprint::validate(checks, p->shadow, resolver()).diagnostics;
+    for (blueprint::Diagnostic& d : lint_blueprint_ui(checks, PieceLibrary::builtin(), workspace, p->shadow)) {
         if (d.code != caliper_codes::kPieceUiLintEmptyPanel && d.code != caliper_codes::kPieceUiLintBakedData &&
             d.code != caliper_codes::kPieceUiLintUnreadableText)
             diags.push_back(std::move(d));
@@ -396,8 +396,8 @@ CommandOutput Session::Impl::preview_commit(const CommandContext& ctx) {
     Preview* p = nullptr;
     if (Error e = use_preview(str_arg(ctx.invocation.args, "id"), "args.id", &p)) return CommandOutput::fail(e);
     const std::string label = blueprint_label();
-    std::vector<blueprint::Diagnostic> diags = blueprint::validate(p->shadow, resolver()).diagnostics;
-    for (blueprint::Diagnostic& d : lint_blueprint_ui(PieceLibrary::builtin(), workspace, p->shadow)) {
+    std::vector<blueprint::Diagnostic> diags = blueprint::validate(checks, p->shadow, resolver()).diagnostics;
+    for (blueprint::Diagnostic& d : lint_blueprint_ui(checks, PieceLibrary::builtin(), workspace, p->shadow)) {
         if (d.code != caliper_codes::kPieceUiLintEmptyPanel && d.code != caliper_codes::kPieceUiLintBakedData &&
             d.code != caliper_codes::kPieceUiLintUnreadableText)
             diags.push_back(std::move(d));

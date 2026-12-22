@@ -4,6 +4,7 @@
 // catalog id `live:program.p1`. The first case is headless and feeds the live
 // catalog the frame a core would give it; the second, in the suite "gpu",
 // feeds a real core through caliper_core_live_apply and draws the panel.
+#include "runtime/interface_engine/luau_checks.h"
 #include "runtime/blueprint_runtime/blueprint_prepare.h"
 #include "runtime/blueprint_runtime/blueprint_runtime.h"
 
@@ -57,7 +58,7 @@ struct Setup {
     caliper_builder::blueprint::Blueprint blueprint;
 
     Setup(const std::string& dir_name) {
-        auto opened = caliper_builder::Session::open(fresh_dir(dir_name), {});
+        auto opened = caliper_builder::Session::open(caliper_ui::luau_checks(), fresh_dir(dir_name), {});
         REQUIRE_MESSAGE(opened.error.ok(), opened.error.message);
         session = std::move(opened.session);
         providers = register_catalog_providers(*session, nullptr, nullptr);

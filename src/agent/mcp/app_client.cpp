@@ -324,7 +324,10 @@ json AppClient::call(const CommandDescriptor& d, const json& sent, const std::at
         req.headers.push_back({"X-Caliper-Origin", options_.origin});
         limits.read_timeout_ms = options_.command_timeout_ms;
         limits.total_timeout_ms = 0;
-        if (d.name == "events.wait") {
+        if (d.name == "events.wait" && args.contains("follow") && args["follow"] == true) {
+            // A job can take longer than any transport silence window.
+            limits.follow_events = true;
+        } else if (d.name == "events.wait") {
             // A long poll (design/instruments.md, Long Poll): the app holds
             // the call up to timeout_s, 10 when absent and 60 at most, and
             // the client waits that long plus the margin of an API v0 call,

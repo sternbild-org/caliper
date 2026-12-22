@@ -1,8 +1,8 @@
 // A StreamClient that tests drive by hand: they declare views, push snapshots
 // and series deltas with known data, and read back what the viewer sent.
 
-import { emit, type ConnectionState, type StreamClient, type StreamListener } from '../client/stream.js';
-import { KIND_IDS, type DataView, type Kind, type SnapshotMsg, type ViewEntry, type ViewerEvent } from '../protocol/messages.js';
+import { emit, type ConnectionState, type StreamClient, type StreamListener } from '../../../sdk/js/client/stream.js';
+import { KIND_IDS, type DataView, type Kind, type SnapshotMsg, type ViewEntry, type ViewerEvent } from '../../../sdk/js/protocol/messages.js';
 
 export class StaticSource implements StreamClient {
   state: ConnectionState = 'connecting';

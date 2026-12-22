@@ -13,7 +13,7 @@ except ModuleNotFoundError:  # pragma: no cover - package import fallback
 
 ENV_HEADER_REL = "src/protocol/env_gen.h"
 ENV_PYTHON_REL = "sdk/python/caliper/_env_gen.py"
-ENV_TS_REL = "web/src/env.gen.ts"
+ENV_TS_REL = "sdk/js/env.gen.ts"
 
 
 def _gen_banner(name: str) -> str:
@@ -110,7 +110,7 @@ def render_env_python(data: Mapping[str, Any]) -> str:
 
 
 def render_env_ts(data: Mapping[str, Any]) -> str:
-    """Render web/src/env.gen.ts from registry/env.toml."""
+    """Render sdk/js/env.gen.ts from registry/env.toml."""
     active_names = _active_env_names(data)
     lines = [
         f"// {_gen_banner('env')}",

@@ -1,6 +1,7 @@
 // approval_cards.cpp: the approval cards (approval_cards.h): the cards'
 // logic over the session's pending approvals, their layout as plain
 // rectangles, and the strip and the panel mark drawn with ImGui.
+#include "runtime/interface_engine/luau_checks.h"
 #include "app/builder/approval_cards.h"
 
 #include <iostream>
@@ -504,7 +505,7 @@ ApprovalCard SessionApprovals::card(const cb::PendingApproval& p) {
     // The compact diff of the edit made on the open blueprint as it is now; the
     // review's unified diff when it no longer applies.
     if (before && cb::is_blueprint_edit_command(inv.name)) {
-        const cb::BlueprintEdit e = cb::apply_blueprint_edit(*before, inv.name, inv.args, s.source_resolver());
+        const cb::BlueprintEdit e = cb::apply_blueprint_edit(caliper_ui::luau_checks(), *before, inv.name, inv.args, s.source_resolver());
         if (!e.error) {
             std::string target;
             if (inv.name == "panel.patch" || inv.name == "panel.remove") target = str_arg(inv.args, "id");

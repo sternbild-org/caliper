@@ -24,7 +24,7 @@ Each active prefix below groups related codes by subsystem and names its primary
 | `catalog.*` | Data Catalog Providers | `src/core/catalog/catalog.cpp` | The data catalog emits these codes for provider registration, identifier syntax, lookup, and sample errors. |
 | `chat.*` | Side Chat Startup | `src/app/builder/side_chat_agents.cpp` | Caliper App emits these codes when side chat lacks a workspace, agent, MCP binary, or HTTP API. |
 | `command.*` | Command Layer Dispatch | `src/core/commands/registry.cpp` | The command registry emits these codes for envelope, schema, permission, approval, queue, and handler failures. |
-| `conformance.*` | Agent Conformance Harness | `src/agent/sidecar/conformance/conformance_main.cpp` | The conformance harness emits these codes when a tested agent exits early or misses a deadline. |
+| `conformance.*` | Agent Conformance Harness | `tests/commands/conformance_main.cpp` | The conformance harness emits these codes when a tested agent exits early or misses a deadline. |
 | `control.*` | Interactive Controls | `src/core/session/control_edit.cpp` | The session layer and Caliper Web emit these codes for control edits, removal, lookup, and value refusals. |
 | `cursor.*` | Time Cursor Navigation | `src/core/session/cursor_commands.cpp` | The session layer emits this code when no source keeps step history for time cursor motion. |
 | `data.*` | Workspace Data Queries | `src/core/session/session_catalog.cpp` | The session layer emits these codes for workspace DuckDB SQL validation, timeout, and query failures. |
@@ -54,7 +54,7 @@ Each active prefix below groups related codes by subsystem and names its primary
 | `run.*` | Managed and Live Runs | `src/core/session/run_control.h` | The run control layer emits these codes for script attachment, parameters, actions, and managed run lifecycle refusals. |
 | `scene.*` | Scene Piece Rendering | `src/runtime/draw/scene_pieces.cpp` | The scene draw layer emits these codes when built-in library pieces reject entity inputs or stop on errors. |
 | `selection.*` | Selection Commands | `src/core/session/selection_commands.cpp` | The session layer emits this code when a selection command receives malformed or out-of-bounds item entries. |
-| `server.*` | Standalone Command Server | `src/core/session/command_server.cpp` | The standalone command server emits these codes for startup options, sockets, port conflicts, and platform limits. |
+| `server.*` | Standalone Command Server | `src/core/session/platform/command_server_posix.cpp` | The standalone command server emits these codes for startup options, sockets, port conflicts, and platform limits. |
 | `session.*` | Builder Sessions | `src/core/session/session.cpp` | The builder session emits these codes for workspace setup, file I/O, size caps, and protected settings refusals. |
 | `source.*` | Blueprint Sources | `src/core/session/blueprint_edit.cpp` | The session layer emits these codes for blueprint source creation, updates, dependency checks, and lookup refusals. |
 | `state.*` | Blueprint State Variables | `src/core/session/state_commands.cpp` | The session layer emits these codes for state variable creation, updates, removal, lookup, and value checks. |
@@ -323,12 +323,12 @@ Codes under `command.*` originate from `src/core/commands/registry.cpp`.
 
 ### Agent Conformance Harness
 
-Codes under `conformance.*` originate from `src/agent/sidecar/conformance/conformance_main.cpp`.
+Codes under `conformance.*` originate from `tests/commands/conformance_main.cpp`.
 
 | Code | Source | Summary |
 |---|---|---|
-| `conformance.agent_ended` | `src/agent/sidecar/conformance/conformance_main.cpp` | The tested agent exits or stops before the conformance task completes. |
-| `conformance.timeout` | `src/agent/sidecar/conformance/conformance_main.cpp` | The tested agent does not complete the conformance task within the configured timeout. |
+| `conformance.agent_ended` | `tests/commands/conformance_main.cpp` | The tested agent exits or stops before the conformance task completes. |
+| `conformance.timeout` | `tests/commands/conformance_main.cpp` | The tested agent does not complete the conformance task within the configured timeout. |
 
 ### Interactive Controls
 
@@ -613,7 +613,7 @@ Codes under `permissions.*` originate from `src/core/commands/permissions.cpp`.
 
 | Code | Source | Summary |
 |---|---|---|
-| `permissions.lock_failed` | `src/core/commands/permissions.cpp` | The permissions store fails to acquire the lock on the agent permissions file. |
+| `permissions.lock_failed` | `src/core/commands/platform/command_files_posix.cpp` | The permissions store fails to acquire the lock on the agent permissions file. |
 | `permissions.no_principal` | `src/core/session/session_permissions.cpp` | A permission mode change names a principal outside side chat and Caliper MCP. |
 | `permissions.no_rule` | `src/core/session/session_permissions.cpp` | The approval request cannot form a reusable permission rule and requires a per-card decision. |
 | `permissions.read_failed` | `src/core/session/session_permissions.cpp` | The session layer fails to read the persisted agent permissions file before an update. |
@@ -694,9 +694,9 @@ Codes under `process.*` originate from `src/core/platform/subprocess.cpp`.
 | Code | Source | Summary |
 |---|---|---|
 | `process.bad_argument` | `src/core/platform/subprocess.cpp` | Subprocess launch receives an empty argument list, invalid environment entry, or bad option. |
-| `process.not_found` | `src/core/platform/subprocess.cpp` | The subprocess runner finds no requested executable on disk or on `PATH`. |
-| `process.spawn_failed` | `src/core/platform/subprocess.cpp` | The OS fails to create pipes or spawn the child process. |
-| `process.unsupported` | `src/core/platform/subprocess.cpp` | This platform build omits subprocess launch or pipe support. |
+| `process.not_found` | `src/core/platform/subprocess_posix.cpp` | The subprocess runner finds no requested executable on disk or on `PATH`. |
+| `process.spawn_failed` | `src/core/platform/subprocess_posix.cpp` | The OS fails to create pipes or spawn the child process. |
+| `process.unsupported` | `src/core/platform/subprocess_win.cpp` | This platform build omits subprocess launch or pipe support. |
 
 ### GPU Programs
 
@@ -844,16 +844,16 @@ Codes under `selection.*` originate from `src/core/session/selection_commands.cp
 
 ### Standalone Command Server
 
-Codes under `server.*` originate from `src/core/session/command_server.cpp`.
+Codes under `server.*` originate from `src/core/session/platform/command_server_posix.cpp`.
 
 | Code | Source | Summary |
 |---|---|---|
-| `server.bad_origin` | `src/core/session/command_server.cpp` | The standalone command server receives an invalid default origin at setup. |
-| `server.io` | `src/core/session/command_server.cpp` | The standalone command server fails to create the wake pipe, socket, or `api.json` file. |
-| `server.no_token` | `src/core/session/command_server.cpp` | The standalone command server refuses to start without an authentication token. |
-| `server.port_taken` | `src/core/session/command_server.cpp` | The standalone command server fails to bind because another process uses the loopback port. |
-| `server.started` | `src/core/session/command_server.cpp` | The caller tries to start a standalone command server that already runs. |
-| `server.unsupported` | `src/core/session/command_server.cpp` | This platform build omits the standalone command server implementation. |
+| `server.bad_origin` | `src/core/session/platform/command_server_posix.cpp` | The standalone command server receives an invalid default origin at setup. |
+| `server.io` | `src/core/session/platform/command_server_posix.cpp` | The standalone command server fails to create the wake pipe, socket, or `api.json` file. |
+| `server.no_token` | `src/core/session/platform/command_server_posix.cpp` | The standalone command server refuses to start without an authentication token. |
+| `server.port_taken` | `src/core/session/platform/command_server_posix.cpp` | The standalone command server fails to bind because another process uses the loopback port. |
+| `server.started` | `src/core/session/platform/command_server_posix.cpp` | The caller tries to start a standalone command server that already runs. |
+| `server.unsupported` | `src/core/session/platform/command_server_win.cpp` | This platform build omits the standalone command server implementation. |
 
 ### Builder Sessions
 

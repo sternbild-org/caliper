@@ -16,6 +16,7 @@
 // Every wait timeout in this file (runner.wait_for, child->wait, PassGate,
 // and the poll loops) is a hang guard that stops a stuck test, not a speed
 // bar.
+#include "support/builder/format_checks.h"
 #include "protocol/base/app_paths.h"
 #include "protocol/caliper_codes.gen.h"
 #include "protocol/env_gen.h"
@@ -1223,7 +1224,7 @@ TEST_CASE("runner: semantic probe metadata survives the managed connection") {
     REQUIRE(control);
     REQUIRE(runner.wait_for([&](const auto&) { return control->intervention_points().size() == expected.size(); }, 30000));
     CHECK(runner.intervention_points(entry.id).size() == expected.size());
-    auto opened = cb::Session::open(workspace.ws);
+    auto opened = cb::Session::open(caliper_test::format_checks, workspace.ws);
     REQUIRE(opened.session);
     opened.session->set_run_control(control);
     cb::CommandInvocation command;
@@ -1314,7 +1315,7 @@ TEST_CASE("runner: intervention discriminators survive the managed route") {
         control = runner.control_of(entry.id, &error);
         return control && control->state().control && control->interventions_supported();
     });
-    auto opened = cb::Session::open(workspace.ws);
+    auto opened = cb::Session::open(caliper_test::format_checks, workspace.ws);
     REQUIRE(opened.session);
     opened.session->set_run_control(control);
     const auto interventions = caliper_test::check_intervention_records(*control, *opened.session, records);

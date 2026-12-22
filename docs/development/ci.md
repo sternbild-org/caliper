@@ -2,16 +2,22 @@
 
 Caliper builds and checks code on GitHub Actions. The table gives the scope of each workflow.
 
+## Sender Build
+
+The `sender` job in the Linux workflow checks out only `protocol` and `compute` under `src/`. It builds Caliper SDK tests, Caliper C++ and the Caliper Py extensions. CTest checks the native targets. Python imports each extension to check symbol resolution. The `linux` check requires this job for changes in native scope.
+
 ## Workflows
 
 | Workflow | File | Triggers | Scope |
 |---|---|---|---|
+| Boundaries | `.github/workflows/boundaries.yml` | Each pull request and merge group | Checks [source boundaries](#source-boundaries) on the merge tree. |
 | Unused Code | `.github/workflows/unused.yml` | Pull requests, merge groups and pushes to `main` | Checks Python, Caliper JS and CMake target membership. |
 | Build | `.github/workflows/build.yml` | Every pull request, pushes to `main` outside docs-only paths, and manual runs | Builds and tests Caliper App, Caliper Py, builder, and Caliper SDK targets on macOS and Windows. |
 | Sanitizers | `.github/workflows/sanitizers.yml` | Every pull request, pushes to `main` outside docs-only paths, manual runs, and the nightly workflow | Runs `scope` on every pull request, runs no native job on draft or docs-only changes, and runs `asan` as one job and `tsan` as two shards on `macos-15` ([Sanitizer Workflow](#sanitizer-workflow)). |
+| Layout | `.github/workflows/layout.yml` | Pull requests, merge groups and pushes to `main` | Checks layer folders and test locations in the checkout. |
 | Identity | `.github/workflows/identity.yml` | Pull requests, merge groups and pushes to `main` | Checks commit identities and public output for contributor data, and checks that no retired word gains uses. |
 | Linux | `.github/workflows/linux.yml` | Every pull request with drafts, merge groups, pushes to `main` outside docs-only paths, and manual runs | Builds the app and the builder without Torch and CUDA on a hosted Linux aarch64 runner and runs the tests that need no GPU ([Linux Workflow](#linux-workflow)). |
-| `Browser views` | `.github/workflows/web.yml` | Pull requests and pushes to `main` that change `web/`, WebAssembly sources, or packaging scripts, plus manual runs | Builds WebAssembly views for Caliper JS at pinned Emscripten, runs Playwright suites in Chromium, uploads `caliper-views`, and builds the wheel on `main` or manual runs. |
+| `Browser views` | `.github/workflows/web.yml` | Pull requests and pushes to `main` that change `sdk/js/`, `web/`, WebAssembly sources or package scripts, plus manual runs | Builds WebAssembly views for Caliper JS with Emscripten, runs Playwright in Chromium and uploads `caliper-views`. Builds the wheel on `main` or manual runs. |
 | Nightly Tests | `.github/workflows/nightly.yml` | Daily at 09:23 UTC and manual runs | Runs native tests with the `nightly` label on macOS and Windows, browser bounds, pixel parity, and packaged install on macOS, plus the TSan stress job. |
 | Shaders | `.github/workflows/shaders.yml` | Pull requests and pushes to `main` that change `src/gpu/shaders/`, `src/compute/gfx/gfx.h`, or `tools/shaders/`, plus manual runs | Builds pinned Naga, runs `tools/shaders/generate.py --check`, tests the generator, validates SPIR-V, and checks C++17 headers ([Graphics and Pieces](graphics-and-pieces.md#translator)). |
 | WGSL Library | `.github/workflows/wgsl.yml` | Pull requests and pushes to `main` that change `tools/shaders/caliper-wgsl/`, `cmake/CaliperWgsl.cmake`, `src/compute/programs/tests/`, or generated shaders, plus manual runs | Builds prebuilt `caliper_wgsl` archives on macOS and Windows, runs Rust and C tests, uploads archives, and publishes a release when requested on `main`. |
@@ -25,11 +31,11 @@ A newer push to the same branch cancels an active run in the same concurrency gr
 
 ## Workflow Selection and Merging
 
-GitHub selects most workflows of a pull request from the changed files. Those workflows filter paths with `paths` or `paths-ignore`. A pull request that changes only `site/` runs Site. A pull request that changes only documentation runs Docs. A pull request that changes code runs Build and every other workflow that its files select.
+GitHub selects most workflows of a pull request from the changed files. Those workflows filter paths with `paths` or `paths-ignore`. Site checks changes to `site/`, and Docs checks documentation changes. Boundaries runs for every change because a reference page can change a rule. A pull request that changes code runs Build and every other workflow that its files select.
 
 Sanitizers runs its scope job on every pull request, and Build on every pull request that is not a draft. Neither runs a native job on draft, docs-only, or site-only pull requests.
 
-Build, Linux, Sanitizers and the web workflow read the scope checker from the event base. They look for `sanitizer_expectations.py` in `tools/` first. They use the copy in `tools/` only if the first path is absent. A checker failure ends the scope job.
+Build, Linux, Sanitizers and the Caliper JS workflow read `tools/sanitizer_expectations.py` from the event base. Thus a proposed checker cannot select its own jobs. The checker compares the base with the merge checkout through `--check-pr-paths "$BASE_SHA" HEAD`. A missing base, a missing script or a checker failure stops the scope job.
 
 The read-only `identity` job uses full history to check each commit between the event base and head. It applies the [identity rule](code-conventions.md#commits-and-pull-requests) to the original author and committer addresses without mailmap aliases. It rejects addresses outside its allow list.
 
@@ -44,6 +50,18 @@ Windows profile names can contain spaces, and Windows accepts both slashes and b
 A home path error gives the file name and path relative to the checkout or the specified output folder. For a commit message, the error gives the full commit ID. Line numbers start at one and include blank lines. The job omits the matched text and masks private path components. It escapes special characters in file names because the runner can read them as commands.
 
 Branch protection on `main` requires the six checks `macos`, `asan`, `tsan`, `windows`, `linux` and `identity`. Each of these jobs reports on every pull request that is not a draft. When a scope job finds no native work, the job still reports a result, thus a docs-only pull request is not blocked. A pull request merges through the merge queue only after every other check that ran on it passes. Branch protection does not apply to administrators. [Commits and Pull Requests](code-conventions.md#commits-and-pull-requests) gives the merge rule.
+
+## Layout Checks
+
+The Layout workflow checks all tracked paths because a test can occur in any folder. A documentation change can also change the [Layers](system-architecture.md#layers) table. The workflow uses the merge checkout for pull requests and merge groups. Run the same commands from the repository root.
+
+```sh
+python3 -m unittest tests/commands/tools/test_check_layout.py -v
+python3 tools/check_layout.py layers
+python3 tools/check_layout.py tests
+```
+
+The first layout check reports each missing or extra layer folder under `src/`. It needs the tracked table in System Architecture. The second check applies [Test Structure](testing.md#test-structure) to the test files. An empty test inventory fails the comparison.
 
 ## Lane Workflows
 
@@ -109,7 +127,7 @@ To reproduce a lane locally, run the same configure, build, and test commands. [
 
 ## Linux Workflow
 
-`.github/workflows/linux.yml` builds Caliper on GitHub's hosted Linux aarch64 runner (`ubuntu-24.04-arm`). The job `linux-build` configures the `release-notorch` preset, builds the app `caliper` and four test binaries, and runs the Linux CPU gate tests. These tests cover the command-line parser and metrics cases, the builder subprocess cases, the Caliper C++ wire fixtures, the controls test, and 18 CLI checks. The hosted runner has no GPU, and thus the CUDA and Vulkan tests stay in the Spark gate on the GB10.
+`.github/workflows/linux.yml` builds Caliper on GitHub's hosted Linux aarch64 runner (`ubuntu-24.04-arm`). The job `linux-build` configures the `release-notorch` preset, builds the app `caliper` and the module test binaries, and runs the Linux CPU gate tests. These tests cover the command-line parser and metrics cases, the builder subprocess cases, the Caliper C++ wire fixtures, the controls test, and 18 CLI checks. The hosted runner has no GPU, and thus the CUDA and Vulkan tests stay in the Spark gate on the GB10.
 
 The workflow runs on every pull request, drafts included, because the hosted Linux runners use a separate pool from the macOS runners. The job `linux` reports the result on every pull request, including documentation-only changes where `linux-scope` finds no native work. Branch protection on `main` requires `linux`. The owner of the Linux track proposes each addition to the job, and the owner of the workflow files adds it.
 
@@ -185,10 +203,10 @@ Vulture assigns those categories a confidence of 90 or 100.
 Its 60 category also reports names that external code calls, such as test fixtures and callbacks.
 Use the full report with coverage data before you remove a function.
 
-Knip starts at the bundle and test entry points of Caliper JS.
+Knip starts at the Caliper JS bundle entry points in `sdk/js/` and the page and test entry points in `web/`.
 The registry generates a complete set of constants for each language.
 Knip checks whether the web code reaches each generated module. Each client uses only part of the common vocabulary.
-The device table in `web/src/devices.gen.ts` has no web reader.
+The device table in `sdk/js/devices.gen.ts` has no web reader.
 [Device Adapter Follow-Ups](https://github.com/sternbild-org/caliper/pull/100) changes its generator and reference tables.
 Remove the file exception when the device work removes the TypeScript output or adds a web reader.
 
@@ -200,6 +218,47 @@ Remove the file exception when the device work removes the TypeScript output or 
 - `python tools/check_site.py`: Fails when a site script does not parse with `node --check`, or when a page or module names a local file that does not exist. Links into `docs/` are left to the Docs workflow, because the deploy adds the docs site there.
 - `python -m unittest tests/commands/tools/test_site_examples.py`: Tests the examples page generator and its template.
 - `python tools/smoke_site.py`: Serves `site/`, opens the landing page in the Chrome of the runner image, scrolls through every section, and fails on an uncaught page error.
+
+## Source Boundaries
+
+The `boundaries` job checks the [layer rules](system-architecture.md#layers) on each pull request and merge group.
+It checks the proposed tree because two changes can introduce a violation together.
+Run the commands from the repository root in a Python environment.
+
+| Check | Setup | Command |
+|---|---|---|
+| C and C++ includes | `sh tools/boundaries/includes/install.sh` | `python -m tools.boundaries.check includes` |
+| Caliper Py imports | `python -m pip install -r tools/boundaries/python/requirements.txt` | `python -m tools.boundaries.check python` |
+| Caliper JS imports | `npm ci --prefix tools/boundaries/web --ignore-scripts` | `python -m tools.boundaries.check web` |
+| Platform conditions | Python standard library | `python -m tools.boundaries.check platform` |
+
+Chromium `checkdeps` checks each include against the `DEPS` rules.
+The check compares the rules with the layer tables, [Module Dependencies](system-architecture.md#module-dependencies) and the path map of the move.
+Each module inherits its layer rules. Its own file blocks includes of the modules that use it.
+Use `python -m tools.boundaries.includes.deps` to generate these files after a change to the source of the rules.
+The path map identifies the public headers that left an `include/` folder.
+
+Import Linter checks [Caliper Py imports](code-conventions.md#file-placement-and-includes).
+Each violation fails the check because the base package must work without the optional dependencies.
+
+The ESLint rule `import/no-restricted-paths` checks [TypeScript imports](code-conventions.md#file-placement-and-includes) across the entire Caliper JS package.
+The linter has a separate lock file because the parser needs TypeScript 5 and the web build uses TypeScript 7.
+The import plugin supports ESLint through version 9.
+
+The [platform check](system-architecture.md#architecture-properties) examines preprocessor conditions in native sources and tests.
+It counts each directive once, even when a condition spans lines or names more than one platform.
+An OS suffix on a file name gives no exemption because shared folders must stay independent of the OS.
+
+Every include and import must pass. Only the platform check reads `baseline.txt` beside its code.
+The file lists each path with a violation once, in sort order.
+Before the first list, Git identifies moved tests because their conditions can change paths with the tests.
+The check counts a move only when the original file retains no platform conditions.
+
+Remove a path when its last violation goes.
+The check fails on a stale path, an addition to the list or a new violation in a listed file.
+It compares the proposed tree with the event base in CI and with `HEAD` locally.
+Add `--base origin/main` to the platform command to check the full change.
+Run `python -m unittest tests/commands/tools/test_boundaries.py` for the isolated cases.
 
 ## Documentation Checks
 
@@ -280,4 +339,4 @@ After one run has saved the cache, a job downloads no dependency source. Every c
 
 **Windows Test Hangs.** A missing DLL can open a loader dialog on the runner and block the test. Run the executable directly in Bash. Exit code `0xC0000135` indicates a missing DLL.
 
-**Windows stack overflow termination in `caliper_tests`.** The crash guard must re-arm the thread guard page after a contained overflow (`_resetstkoflw` in `src/core/platform/crash_guard.cpp`), or a second overflow on the same thread ends the process.
+**Windows stack overflow termination in `caliper_crash_guard_tests`.** The crash guard must re-arm the thread guard page after a contained overflow (`_resetstkoflw` in `src/core/platform/crash_guard.cpp`), or a second overflow on the same thread ends the process.

@@ -1,6 +1,7 @@
 // caliper-blueprint-shot as a process: a workspace with a Parquet file and a
 // safetensors file, the dashboard of dashboard.blueprint.toml built through
 // commands and saved as an instrument, then drawn by the harness into a PNG.
+#include "runtime/interface_engine/luau_checks.h"
 #include <stb_image.h>
 
 #include "runtime/blueprint_runtime/blueprint_prepare.h"
@@ -197,7 +198,7 @@ TEST_CASE("caliper-blueprint-shot and caliper shot render workspace UI pieces wi
         "panel = \"badge\"\n";
 
     {
-        auto opened = caliper_builder::Session::open(ws.string());
+        auto opened = caliper_builder::Session::open(caliper_ui::luau_checks(), ws.string());
         REQUIRE_MESSAGE(opened.error.ok(), opened.error.message);
         auto& s = *opened.session;
         ok(s, "blueprint.new");

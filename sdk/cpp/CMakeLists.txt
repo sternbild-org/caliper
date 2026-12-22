@@ -9,7 +9,6 @@ add_library(caliper_cpp SHARED
     src/selection_details_wait.cpp
     src/program_runtime.cpp
     src/run_impl.cpp
-    ${CMAKE_SOURCE_DIR}/src/protocol/base/sha256.cpp
 )
 add_library(Caliper::Caliper ALIAS caliper_cpp)
 
@@ -28,14 +27,17 @@ target_compile_features(caliper_cpp PUBLIC cxx_std_17)
 target_compile_definitions(caliper_cpp PRIVATE CALIPER_CPP_EXPORTS)
 if(APPLE)
     # Keep the sender independent of the optional device frameworks.
-    target_sources(caliper_cpp PRIVATE ${CMAKE_SOURCE_DIR}/src/compute/device/host/segment_posix.cpp)
+    target_link_libraries(caliper_cpp PRIVATE caliper_device_segments)
 elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     # Reuse the PIC client and reader without exporting their C API from the sender.
     add_library(caliper_cpp_posix STATIC $<TARGET_OBJECTS:caliper_live_posix>)
     target_link_libraries(caliper_cpp PRIVATE caliper_cpp_posix caliper_device)
     target_link_options(caliper_cpp PRIVATE "LINKER:--exclude-libs,$<TARGET_FILE_NAME:caliper_cpp_posix>")
 endif()
-target_link_libraries(caliper_cpp PRIVATE caliper_net caliper_app_paths caliper_whole_file)
+target_link_libraries(caliper_cpp PRIVATE caliper_net caliper_app_paths caliper_sha256 caliper_audio_config)
+if(TARGET caliper_live_ownership)
+    target_link_libraries(caliper_cpp PRIVATE caliper_live_ownership)
+endif()
 if(UNIX)
     target_link_libraries(caliper_cpp PRIVATE ${CMAKE_DL_LIBS})
 endif()

@@ -5,6 +5,7 @@
 #pragma once
 
 #define DOCTEST_CONFIG_IMPLEMENT
+#include "runtime/interface_engine/luau_checks.h"
 #include <doctest/doctest.h>
 #include "../../support/gpu_skip.h"
 
@@ -232,7 +233,7 @@ inline bool load_piece(const std::string& name, cs::Piece* piece, std::string* w
 // composed and compiled. Every pass must compile; a build without the composers or the compiler
 // fails here, because the match needs both.
 inline void check_piece(const cs::Piece& piece) {
-    const nlohmann::json r = caliper_builder::check_piece_json(cs::to_json(piece), false, nullptr);
+    const nlohmann::json r = caliper_builder::check_piece_json(caliper_ui::luau_checks(), cs::to_json(piece), false, nullptr);
     std::string messages;
     for (const nlohmann::json& m : r["messages"]) messages += m.dump() + "\n";
     CHECK_MESSAGE(r["ok"] == true, messages);

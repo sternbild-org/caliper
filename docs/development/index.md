@@ -28,7 +28,7 @@ The [Glossary](../reference/glossary.md) gives the one name of each concept. The
 
 ## Subsystems
 
-Five pages describe the current subsystems in detail. [Module Map](module-map.md) inventories every source directory, native target, Python module, Caliper JS bundle, and Rust crate. [Data Flow and Threads](data-flow-and-threads.md) traces the processes, live view streams, command queues, and interpretability RPC across threads and locks. [Whole Publication](whole-publication.md) lists the files, shared lists and controls that a second process, thread or driver observes, and how each becomes visible. [Graphics and Pieces](graphics-and-pieces.md) documents `caliper_gfx`, integer-key colormaps, shader translation, `ScenePieces`, `DrawRuntime`, and the WGSL piece sandbox. [UI Pieces](piece-interfaces.md) specifies the `ui.luau` piece format, its immediate-mode interface, sandbox limits, the Luau type-check step, and native and WebAssembly builds.
+[Module Map](module-map.md) inventories every source directory, native target, Python module, Caliper JS bundle, and Rust crate. [Data Flow and Threads](data-flow-and-threads.md) traces the processes, live view streams, command queues, and interpretability RPC across threads and locks. [Whole Publication](whole-publication.md) lists the files, shared lists and controls that a second process, thread or driver observes, and how each becomes visible. [Graphics and Pieces](graphics-and-pieces.md) documents `caliper_gfx`, integer-key colormaps, shader translation, `ScenePieces`, `DrawRuntime`, and the WGSL piece sandbox. [UI Pieces](piece-interfaces.md) specifies the `ui.luau` piece format, its immediate-mode interface, sandbox limits, the Luau type-check step, and native and WebAssembly builds.
 
 ## Extensions
 

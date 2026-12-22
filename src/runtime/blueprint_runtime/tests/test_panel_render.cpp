@@ -4,6 +4,7 @@
 // run headless.
 #define STB_IMAGE_IMPLEMENTATION
 #define STBI_ONLY_PNG
+#include "runtime/interface_engine/luau_checks.h"
 #include <stb_image.h>
 
 #include "runtime/blueprint_runtime/blueprint_annotations.h"
@@ -547,7 +548,7 @@ TEST_CASE("blueprint.check: Class Separation, Stroke Evidence, and Decision Boun
         fs::copy(mnist_dir / "pieces", fs::path(ws) / "pieces", fs::copy_options::recursive);
         fs::copy(mnist_dir / "instruments", fs::path(ws) / "instruments", fs::copy_options::recursive);
 
-        auto opened = caliper_builder::Session::open(ws);
+        auto opened = caliper_builder::Session::open(caliper_ui::luau_checks(), ws);
         REQUIRE_MESSAGE(opened.error.ok(), opened.error.message);
         auto& s = *opened.session;
         auto live = make_mnist_live_source(c.include_eval);
@@ -609,7 +610,7 @@ TEST_CASE("blueprint.check: Class Separation, Stroke Evidence, and Decision Boun
 
 TEST_CASE("Decision Boundary offers steps with retained digit metadata for both panels") {
     const std::string ws = fresh_dir("decision-boundary-retained-metadata");
-    auto opened = caliper_builder::Session::open(ws);
+    auto opened = caliper_builder::Session::open(caliper_ui::luau_checks(), ws);
     REQUIRE(opened.error.ok());
     auto& s = *opened.session;
     auto live = make_mnist_live_source(true);
@@ -696,7 +697,7 @@ TEST_CASE("blueprint.check: old M9 MNIST dashboard is rejected with dashboard li
     fs::copy(fixture_dir / "pieces", fs::path(ws) / "pieces", fs::copy_options::recursive);
     const std::string bp_text = read_file_text((fixture_dir / "mnist_dashboard.blueprint.toml").string());
 
-    auto opened = caliper_builder::Session::open(ws);
+    auto opened = caliper_builder::Session::open(caliper_ui::luau_checks(), ws);
     REQUIRE_MESSAGE(opened.error.ok(), opened.error.message);
     auto& s = *opened.session;
     s.data_sources().set(caliper_builder::CatalogKind::live, make_mnist_live_source(false));
@@ -723,7 +724,7 @@ TEST_CASE("blueprint.check: design lints return warnings with ok true while corr
     if (!canvas()) return;
 
     const std::string ws = fresh_dir("check-design-warnings");
-    auto opened = caliper_builder::Session::open(ws);
+    auto opened = caliper_builder::Session::open(caliper_ui::luau_checks(), ws);
     REQUIRE_MESSAGE(opened.error.ok(), opened.error.message);
     auto& s = *opened.session;
     s.set_review(caliper_builder::CommandOrigin::agent, false);
@@ -1230,7 +1231,7 @@ TEST_CASE("blueprint.check: detects runtime error, NaN, missing source, clipped 
     };
 
     const std::string ws = fresh_dir("check-faults");
-    auto opened = caliper_builder::Session::open(ws);
+    auto opened = caliper_builder::Session::open(caliper_ui::luau_checks(), ws);
     REQUIRE_MESSAGE(opened.error.ok(), opened.error.message);
     auto& s = *opened.session;
     auto live = std::make_shared<SyntheticLiveSource>();
@@ -1651,7 +1652,7 @@ TEST_CASE("blueprint.check reports peak heap, heap growth, guard_usage, and slow
     };
 
     const std::string ws = fresh_dir("check-telemetry");
-    auto opened = caliper_builder::Session::open(ws);
+    auto opened = caliper_builder::Session::open(caliper_ui::luau_checks(), ws);
     REQUIRE_MESSAGE(opened.error.ok(), opened.error.message);
     auto& s = *opened.session;
     auto host = std::make_shared<FakeHost>(canvas(), &s);
@@ -2073,7 +2074,7 @@ return {
     bp.programs.push_back(prog);
 
     const std::string ws = fresh_dir("check-map256");
-    auto opened = caliper_builder::Session::open(ws);
+    auto opened = caliper_builder::Session::open(caliper_ui::luau_checks(), ws);
     REQUIRE_MESSAGE(opened.error.ok(), opened.error.message);
     auto& s = *opened.session;
 
@@ -2104,7 +2105,7 @@ TEST_CASE("blueprint.check: size matrix and bad-data probes preserve live source
     if (!canvas()) return;
     namespace bp = caliper_builder::blueprint;
     const auto ws = fresh_dir("check-probes");
-    auto opened = caliper_builder::Session::open(ws);
+    auto opened = caliper_builder::Session::open(caliper_ui::luau_checks(), ws);
     REQUIRE_MESSAGE(opened.error.ok(), opened.error.message);
     auto& session = *opened.session;
     auto source = std::make_shared<SyntheticLiveSource>();
@@ -2241,7 +2242,7 @@ end}
 
 TEST_CASE("prepare_panel uses window step stamps on native series panels and multi-rank UI piece windows") {
     const std::string ws = fresh_dir("window-step-stamps");
-    auto opened = caliper_builder::Session::open(ws);
+    auto opened = caliper_builder::Session::open(caliper_ui::luau_checks(), ws);
     REQUIRE_MESSAGE(opened.error.ok(), opened.error.message);
     auto& s = *opened.session;
     s.data_sources().set(caliper_builder::CatalogKind::live, std::make_shared<SyntheticLiveSource>());

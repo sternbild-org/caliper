@@ -12,6 +12,22 @@ from caliper import _whole_file
 from caliper._whole_file import Durability, write_whole_file
 
 
+def test_reader_sees_old_file_until_all_new_bytes_are_ready(tmp_path, monkeypatch):
+    target = tmp_path / "link.txt"
+    write_whole_file(target, b"old", Durability.PROCESS)
+    replace = os.replace
+
+    def publish(source, destination):
+        assert target.read_bytes() == b"old"
+        with open(source, "rb") as staged:
+            assert staged.read() == b"first last"
+        replace(source, destination)
+
+    monkeypatch.setattr(os, "replace", publish)
+    write_whole_file(target, b"first last", Durability.PROCESS)
+    assert target.read_bytes() == b"first last"
+
+
 def test_new_content_replaces_the_old_file_and_no_new_file_stays(tmp_path):
     target = tmp_path / "link.txt"
     write_whole_file(target, b"http://old", Durability.PROCESS)

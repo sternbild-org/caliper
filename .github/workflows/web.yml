@@ -4,9 +4,9 @@ on:
   push:
     branches: [main]
     # The module's sources (tools/wasm_views.py INPUTS, which fetch_wasm.py
-    # relies on), the web package, the Python package's assets and the scripts
+    # relies on), Caliper JS and its pages, the Python package's assets and the scripts
     # and packaging that handle them, and the colormap's C++ cases.
-    paths: ['web/**', 'src/**', 'sdk/c/include/**', 'sdk/instrument/include/**', 'cmake/Dependencies.cmake', 'cmake/SternbildTokens.cmake',
+    paths: ['web/**', 'sdk/js/**', 'src/**', 'sdk/c/include/**', 'sdk/instrument/include/**', 'cmake/Dependencies.cmake', 'cmake/SternbildTokens.cmake',
             'third_party/imgui', 'third_party/implot', 'third_party/implot3d',
             'sdk/python/caliper/**', 'sdk/python/check_web_views.cmake',
             'sdk/python/tests/test_assets.py', 'sdk/python/tests/test_wasm_scripts.py',
@@ -18,7 +18,8 @@ on:
     # A draft pull request starts no job (the scope job checks the draft flag, and the other jobs need it), and
     # marking it ready starts them.
     types: [opened, synchronize, reopened, ready_for_review]
-    paths: ['web/**', 'src/**', 'sdk/c/include/**', 'sdk/instrument/include/**', 'cmake/Dependencies.cmake', 'cmake/SternbildTokens.cmake',
+    # The browser bundles combine the elements in sdk/js with the pages in web.
+    paths: ['web/**', 'sdk/js/**', 'src/**', 'sdk/c/include/**', 'sdk/instrument/include/**', 'cmake/Dependencies.cmake', 'cmake/SternbildTokens.cmake',
             'third_party/imgui', 'third_party/implot', 'third_party/implot3d',
             'sdk/python/caliper/**', 'sdk/python/check_web_views.cmake',
             'sdk/python/tests/test_assets.py', 'sdk/python/tests/test_wasm_scripts.py',
@@ -65,14 +66,8 @@ jobs:
             result=native=true
           else
             set -eo pipefail
-            # Keep both base paths until Move Completion.
-            new_base_script="$(git ls-tree --name-only "$BASE_SHA" -- tools/sanitizer_expectations.py)"
-            if [ -n "$new_base_script" ]; then
-              base_script=tools/sanitizer_expectations.py
-            else
-              base_script=scripts/sanitizer_expectations.py
-            fi
-            result="$(git show "$BASE_SHA:$base_script" | python3 - --check-pr-paths "$BASE_SHA" HEAD)"
+            # An empty revision would read the proposed index instead of the event base.
+            result="$(git show "${BASE_SHA:?Missing event base}:tools/sanitizer_expectations.py" | python3 - --check-pr-paths "$BASE_SHA" HEAD)"
           fi
           case "$result" in
             native=true|native=false) echo "$result" >> "$GITHUB_OUTPUT" ;;
@@ -184,9 +179,10 @@ jobs:
       # which the browser rows of the colormap by keys and the Canvas 2D colormap compare with.
       - name: Write the colormap's cases
         run: |
-          c++ -std=c++17 -O2 -Isrc -Isdk/instrument/include -Itests tests/support/shaders/colormap_cases_tool.cpp \
-              src/runtime/tensor_bridge/tensor_bridge.cpp -o "$RUNNER_TEMP/caliper_colormap_cases"
-          "$RUNNER_TEMP/caliper_colormap_cases" "$RUNNER_TEMP/colormap_cases.bin"
+          # Build only the CPU fixture. The browser runner has no desktop submodules.
+          cmake -S tests/support/shaders -B "$RUNNER_TEMP/colormaps" -DCMAKE_BUILD_TYPE=Release
+          cmake --build "$RUNNER_TEMP/colormaps" --target caliper_colormap_cases
+          "$RUNNER_TEMP/colormaps/caliper_colormap_cases" "$RUNNER_TEMP/colormap_cases.bin"
           echo "CALIPER_COLORMAP_CASES=$RUNNER_TEMP/colormap_cases.bin" >> "$GITHUB_ENV"
       # The module tests install only playwright-core. The bundle needs esbuild from web/.
       # After a test failure, install it only if setup supplied Node and CALIPER_PYTHON.

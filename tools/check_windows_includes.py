@@ -59,27 +59,59 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 # macOS-only translation units of the macOS build (if(APPLE), if(NOT WIN32) and the
 # live-session filter of CMakeLists.txt; the live and socket tests of tests/CMakeLists.txt).
 MACOS_ONLY = {
+    "src/protocol/platform/whole_file_posix.cpp",
+    "src/protocol/platform/tests/test_whole_file_posix.cpp",
+    "tests/commands/platform/test_command_server_posix.cpp",
+    "tests/commands/platform/test_piece_links_posix.cpp",
+    "src/protocol/platform/environment_mac.cpp",
+    "src/core/platform/crash_guard_posix.cpp",
+    "src/core/platform/tests/test_device_mac.cpp",
+    "tests/commands/platform/test_guard_posix.cpp",
+    "src/core/workspace/platform/files_posix.cpp",
+    "src/core/workspace/platform/rename_mac.cpp",
+    "src/compute/producer/tests/platform/test_producer_operators_mac.cpp",
+    "src/protocol/net/platform/decimal_posix.cpp",
+    "src/protocol/net/platform/discovery_posix.cpp",
+    "src/protocol/platform/random_mac.cpp",
+    "tests/commands/platform/test_hub_app_mac.cpp",
+    "tests/commands/platform/test_live_wire_posix.cpp",
+    # CMake selects the Windows counterparts in caliper_system and the budget suite.
+    "src/protocol/platform/clock_mac.cpp",
+    "src/protocol/platform/memory_mac.cpp",
+    "src/protocol/platform/paths_mac.cpp",
+    "src/protocol/platform/pressure_mac.cpp",
+    "src/protocol/platform/process_posix.cpp",
+    "tests/commands/platform/budget_mac.cpp",
+    "tests/commands/platform/test_pressure_posix.cpp",
     # The Mac instrument session transfers a private socket over its inherited descriptor.
-    "src/core/stores/service_channel.cpp",
+    "src/core/stores/platform/service_channel_posix.cpp",
+    "src/core/stores/platform/query_files_posix.cpp",
+    "src/core/stores/platform/descriptor_mac.cpp",
     "tests/commands/test_service_proxies.cpp",
-    "src/runtime/live/live_core.cpp",
-    "src/runtime/live/live_attach.cpp",
-    # Windows maps named sections and excludes the POSIX session targets.
-    "src/compute/device/host/segment_posix.cpp",
+    # The POSIX client maps shared memory. Windows builds live_unsupported.cpp.
     "src/compute/live/live_client.cpp",
+    "src/compute/live/discovery.cpp",
+    "src/compute/live/platform/publication_posix.cpp",
+    "src/compute/live/platform/publication_mac.cpp",
+    "src/compute/live/platform/reader_mac.cpp",
+    "src/compute/live/platform/ownership_mac.cpp",
+    "src/compute/live/platform/discovery_mac.cpp",
+    "src/compute/live/tests/platform/test_live_mac.cpp",
     "src/compute/live/live_run.cpp",
     "src/compute/live/tests/test_live_posix.cpp",
+    "src/runtime/live/live_core.cpp",
+    "src/runtime/live/live_attach.cpp",
+    "src/protocol/net/tests/platform/test_net_ws_posix.cpp",
+    "tests/commands/platform/test_hub_posix.cpp",
+    # Windows maps named sections and excludes the POSIX session targets.
+    "src/compute/device/host/platform/segment_posix.cpp",
+    "src/compute/device/host/platform/backing_mac.cpp",
     "sdk/python/src/_live.cpp",
-    "src/protocol/net/tests/test_net_ws.cpp",
-    "tests/commands/test_net_hub.cpp",
     "src/app/api/tests/test_api.cpp",
     "tests/interface/test_live.cpp",
     "tests/interface/test_live_net.cpp",
     "tests/interface/test_live_views.cpp",
     "sdk/cpp/tests/test_cpp_producer.cpp",
-    # Windows builds the file helper from whole_file_win.cpp (CMakeLists.txt).
-    "src/protocol/platform/whole_file_posix.cpp",
-    "src/protocol/platform/tests/test_whole_file_posix.cpp",
 }
 # Translation units the Windows lane does not compile because the builder is off
 # there: CALIPER_WITH_BUILDER defaults to OFF on Windows (CMakeLists.txt), and
@@ -93,10 +125,15 @@ OFF_ON_WINDOWS = (
     "src/core/commands/",
     "src/core/loaders/",
     "src/core/operators/",
+    "src/core/platform/time_posix.cpp",
+    "src/core/platform/file_time_mac.cpp",
     "src/core/platform/child_process_posix.cpp",
     "src/core/platform/child_process_win.cpp",
-    "src/core/platform/fd_io.cpp",
+    "src/core/platform/fd_io_posix.cpp",
     "src/core/platform/subprocess.cpp",
+    "src/core/platform/subprocess_posix.cpp",
+    "src/core/platform/spawn_mac.cpp",
+    "src/core/platform/pipe_mac.cpp",
     "src/core/platform/tests/test_subprocess.cpp",
     "src/core/session/",
     "src/core/text/",
@@ -118,9 +155,6 @@ OFF_ON_WINDOWS = (
 
 
 def off_on_windows(rel: str) -> bool:
-    # The WGSL tests build without the builder.
-    if rel == "src/compute/programs/tests/wgsl_tests.cpp":
-        return False
     # The host also uses these workspace file operations when the builder is off.
     if rel in {"src/core/workspace/workspace_files.cpp", "src/app/builder/demo_files.cpp"}:
         return False
@@ -131,18 +165,36 @@ def off_on_windows(rel: str) -> bool:
 # include paths and definitions it shares (its target's).
 WINDOWS_ONLY = {
     "src/protocol/platform/whole_file_win.cpp": "src/protocol/platform/whole_file_posix.cpp",
+    "src/core/platform/crash_guard_win.cpp": "src/core/platform/crash_guard_posix.cpp",
+    "src/core/platform/mouse_latency_unsupported.cpp": "src/runtime/instrument_host/instrument_loader.cpp",
+    "src/core/platform/tests/test_device_cuda.cpp": "src/core/platform/tests/test_device_mac.cpp",
+    "tests/commands/platform/test_guard_win.cpp": "tests/commands/platform/test_guard_posix.cpp",
+    "src/core/stores/platform/query_files_win.cpp": "src/core/stores/platform/query_files_posix.cpp",
+    "src/core/workspace/platform/files_win.cpp": "src/core/workspace/platform/files_posix.cpp",
+    "src/compute/device/cuda/platform/host_pages_win.cpp": "src/compute/gfx/core.cpp",
+    "src/compute/device/cuda/tests/platform/test_cuda_storage_win.cpp": "src/compute/producer/tests/test_producer.cpp",
+    "src/protocol/net/platform/decimal_win.cpp": "src/protocol/net/platform/decimal_posix.cpp",
+    "src/protocol/net/platform/discovery_win.cpp": "src/protocol/net/platform/discovery_posix.cpp",
+    "src/compute/device/cuda/platform/driver_win.cpp": "src/protocol/platform/memory_mac.cpp",
+    "src/protocol/platform/clock_standard.cpp": "src/protocol/platform/clock_mac.cpp",
+    "src/protocol/platform/memory_win.cpp": "src/protocol/platform/memory_mac.cpp",
+    "src/protocol/platform/paths_win.cpp": "src/protocol/platform/paths_mac.cpp",
+    "src/protocol/platform/pressure_win.cpp": "src/protocol/platform/pressure_mac.cpp",
+    "src/protocol/platform/process_win.cpp": "src/protocol/platform/process_posix.cpp",
+    "src/protocol/platform/random_win.cpp": "src/protocol/platform/random_mac.cpp",
     "src/core/platform/feed_provider_win.cpp": "src/runtime/instrument_host/instrument_loader.cpp",
-    "src/compute/device/host/segment_win.cpp": "src/compute/device/host/host.cpp",
+    "src/compute/device/host/platform/segment_win.cpp": "src/compute/device/host/host.cpp",
     "src/compute/device/cuda/cuda.cpp": "src/compute/device/host/host.cpp",
     "src/compute/device/cuda/cuda_driver.cpp": "src/compute/device/host/host.cpp",
     "src/compute/device/cuda/cuda_storage.cpp": "src/compute/device/host/host.cpp",
-    "src/compute/device/cuda/interop_win.cpp": "src/compute/device/host/host.cpp",
-    "src/compute/gfx/vulkan_win32.cpp": "src/compute/gfx/core.cpp",
+    "src/compute/device/cuda/platform/interop_win.cpp": "src/compute/device/host/host.cpp",
+    "src/compute/gfx/platform/vulkan_win32.cpp": "src/compute/gfx/core.cpp",
     "src/compute/device/cuda/tests/test_cuda_storage.cpp": "src/compute/producer/tests/test_producer.cpp",
     "src/runtime/live/live_unsupported.cpp": "src/runtime/live/live_controls.cpp",
     "src/runtime/renderer/vulkan_renderer.cpp": "src/runtime/embed/core_lifecycle.cpp",
     "examples/embed_host/main_win32.cpp": "tests/interface/test_embed.cpp",
-    "tests/install/sdk_install_probe/probe.cpp": "sdk/instrument/tests/test_sugar.cpp",
+    # Both fixtures use doctest, the SDK fixture host and the full UI stack.
+    "tests/install/sdk_install_probe/probe.cpp": "tests/interface/test_ui_recovery.cpp",
 }
 # tests/install/sdk_install_probe/no_embed/no_embed.cpp is left out: it is built to fail
 # (an instrument that includes <caliper/embed.h> must not compile).
@@ -301,6 +353,15 @@ def write_standins(base: str) -> list[str]:
                 fh.write(body if text is not None and name == "std" else text if text is not None else
                          f'#error "MSVC has no <{f}>: an unguarded include on the Windows path"\n')
         dirs.append(d)
+    # The Mac build directory contains the POSIX socket interface. Use the
+    # Windows source selected by the sender target for the Windows probe.
+    # The workspace library also uses private types from its selected header.
+    with open(os.path.join(base, "feed_channels.h"), "w") as header:
+        header.write('#include "core/platform/tests/feed_win.h"\n')
+    with open(os.path.join(base, "workspace_handles.h"), "w") as header:
+        header.write('#include "core/workspace/platform/handles_win.h"\n')
+    with open(os.path.join(base, "caliper_net_sockets.h"), "w") as header:
+        header.write('#include "protocol/net/platform/sockets_win.h"\n')
     return dirs
 
 
@@ -319,7 +380,10 @@ def flags_of(entry: dict, build: str) -> tuple[list[str], str]:
     while i < len(args):
         a = args[i]
         if a in ("-I", "-isystem", "-iquote") and i + 1 < len(args):
-            if args[i + 1].startswith(ROOT) or args[i + 1].startswith(build):
+            # The LibTorch headers can live in the shared dependency cache.
+            # Keep both Torch include roots, but omit the macOS SDK headers.
+            path = args[i + 1]
+            if path.startswith((ROOT, build)) or os.path.isdir(os.path.join(path, "torch")):
                 out += [a, args[i + 1]]
             i += 2
             continue
@@ -390,7 +454,7 @@ SUSPECT_SET = set(SUSPECT)
 NOT_A_CALL_AFTER = {".", "->", ">", "*", "&", "~"}
 # Sites read and found harmless: file, identifier and a piece of the source line.
 REVIEWED = {
-    ("src/protocol/net/ws.cpp", "poll", "ev = poll((int)"),   # Server::poll, called inside the class
+    ("src/protocol/net/ws.cpp", "poll", "ev = poll(-1);"),  # Server::poll takes one argument. POSIX poll takes three.
     # caliper_gfx::Backend::poll(), with no arguments, called inside the class
     # (src/compute/gfx/gfx.h); POSIX poll takes three.
     ("src/compute/gfx/core.cpp", "poll", "poll();"),
@@ -440,7 +504,7 @@ def check(unit, standins, keep):
     cmd = (["clang", "-E", "-target", "x86_64-pc-windows-msvc", "-fms-extensions", "-fms-compatibility",
             "-fms-compatibility-version=19.40", "-nostdinc", "-nostdinc++", "-U__clang__",
             "-Wno-builtin-macro-redefined", "-Wno-pragma-system-header-outside-header"]
-           + lang + ["-std=" + std] + ["-D" + d for d in EXTRA_DEFINES] + fl
+           + lang + ["-iquote", os.path.dirname(standins[0]), "-std=" + std] + ["-D" + d for d in EXTRA_DEFINES] + fl
            + sum((["-isystem", d] for d in standins), []) + [os.path.join(ROOT, rel)])
     r = subprocess.run(cmd, capture_output=True, text=True, cwd=ROOT)
     findings = []

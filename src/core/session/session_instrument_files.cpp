@@ -131,7 +131,7 @@ CommandOutput Session::Impl::instrument_file_command(const CommandContext& ctx) 
     InstrumentChange change;
     if (!remove) {
         change.after = saved;
-        if (Error e = retarget_instrument(*change.after, target, copy, str_arg(inv.args, "title")))
+        if (Error e = retarget_instrument(checks, *change.after, target, copy, str_arg(inv.args, "title")))
             return CommandOutput::fail(e);
     }
     if (!copy) change.before = std::move(saved);

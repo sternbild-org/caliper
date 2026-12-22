@@ -8,9 +8,8 @@ set_target_properties(caliper_vulkan_slot PROPERTIES POSITION_INDEPENDENT_CODE O
 if(BUILD_TESTS AND USE_CUDA AND TARGET CUDA::cudart AND CALIPER_TEST_VULKAN_CUDA)
     add_executable(caliper_vulkan_slot_tests
         ${CMAKE_SOURCE_DIR}/tests/acceptance/gfx/vulkan_slot.cpp
-        ${CMAKE_SOURCE_DIR}/src/protocol/base/sha256.cpp
     )
-    target_link_libraries(caliper_vulkan_slot_tests PRIVATE caliper_vulkan_slot CUDA::cudart)
+    target_link_libraries(caliper_vulkan_slot_tests PRIVATE caliper_vulkan_slot caliper_sha256 CUDA::cudart)
     if(CALIPER_ACCEPTANCE_PYTHON)
         add_test(NAME caliper_vulkan_slot_acceptance
             COMMAND "${CALIPER_ACCEPTANCE_PYTHON}" "${CMAKE_SOURCE_DIR}/tests/acceptance/gfx/vulkan_slot.py"
@@ -49,7 +48,7 @@ if(NOT SKBUILD)
 endif()
 
 if(BUILD_TESTS AND CALIPER_TEST_VULKAN_CUDA AND TARGET caliper::wgsl)
-    add_executable(caliper_vulkan_graphics_tests ${CMAKE_SOURCE_DIR}/src/compute/gfx/tests/vulkan_graphics.cpp)
+    add_executable(caliper_vulkan_graphics_tests ${CMAKE_SOURCE_DIR}/tests/interface/gfx/vulkan_graphics.cpp)
     target_link_libraries(caliper_vulkan_graphics_tests PRIVATE
         caliper_gfx caliper_device caliper::wgsl volk::volk)
     if(TARGET caliper_draw_host)

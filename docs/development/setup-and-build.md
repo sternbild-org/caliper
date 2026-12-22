@@ -26,7 +26,7 @@ Caliper builds native C++ and Objective-C++ binaries, Python extensions, Rust sh
 
 ### Native Toolchains
 
-Every platform requires Git, CMake 3.25 or later, Ninja, and a C++20 compiler. A manual configure without presets accepts CMake 3.20, but `CMakePresets.json` uses Ninja and requires CMake 3.25 or later. Caliper App targets (`caliper` and `caliper_host_lib`) compile as C++20, while portable libraries (`caliper_net`, `caliper_gfx`, `caliper_scene`, and `src/core/`) compile as C++17.
+Every platform requires Git, CMake 3.25 or later, Ninja, and a C++20 compiler. A manual configure without presets accepts CMake 3.20, but `CMakePresets.json` uses Ninja and requires CMake 3.25 or later. Caliper App, `caliper_host_lib` and module tests use C++20. The instrument fixtures use designated initializers. Portable libraries (`caliper_net`, `caliper_gfx`, `caliper_scene`, and `src/core/`) compile as C++17.
 
 On macOS, build on macOS 14 (Sonoma) or later on Apple Silicon with Xcode, Command Line Tools, and `xcrun --find metal`. Every Apple binary targets macOS 14.0 (`cmake/CaliperMacOSTarget.cmake`). Set `-DCMAKE_OSX_DEPLOYMENT_TARGET=<version>` or `MACOSX_DEPLOYMENT_TARGET` to choose a different minimum version.
 
@@ -108,6 +108,7 @@ The core build compiles no instruments by default. External C++ instruments buil
 | `CALIPER_STATIC_CRT` | `OFF` | Uses MSVC `/MT` instead of the default dynamic `/MD` runtime |
 | `USE_CUDA` | `ON` | Enables CUDA support when a toolkit exists (turns `OFF` otherwise) |
 | `USE_MPS` | `ON` on macOS with Metal | Enables Apple Silicon MPS support |
+| `CALIPER_TOP_LAYER` | `app` | Includes the named [layer](system-architecture.md#layers) and its prerequisites. Use `compute` for the SDK and sender without a host. |
 | `BUILD_TESTS` | `OFF` (`ON` in presets) | Registers the doctest, Python, and boundary suites in CTest |
 | `CALIPER_BUILDER_TEST_PYTHON` | Auto-detected | Python interpreter for loader, session, and Caliper AI (`caliper-agent`) tests |
 | `CALIPER_ACCEPTANCE_PYTHON` | Empty | Python interpreter with `torch` and Caliper Py for acceptance and runner tests |
@@ -243,7 +244,7 @@ The C++ example can use the MNIST data cache from the Python example. From the c
 
 ```sh
 ./cmake-build-mnist/mnist_train --mode app --device cuda \
-  --steps 80 --probe-every 5 --pace 0.05 --assets "$PWD/python/caliper/_web"
+  --steps 80 --probe-every 5 --pace 0.05 --assets "$PWD/sdk/python/caliper/_web"
 ```
 
 Open the private stream link in the local browser. Apply the same `embedding` payload check and confirm that the trainer prints `done`. Both senders complete the copies of the CUDA embedding points and labels to host memory before they send the snapshot.
@@ -253,6 +254,9 @@ Open the private stream link in the local browser. Apply the same `embedding` pa
 Caliper JS assets and graphics-layer shaders use dedicated generator scripts so standard C++ and Python builds need neither Node.js nor Emscripten.
 
 ### Caliper JS Bundles
+
+The browser build combines the Caliper JS entry points in `sdk/js/` with the Caliper Web pages in `web/src/`.
+The WebAssembly module has a separate build in `web/wasm/`.
 
 `tools/build_web.py` runs `npm ci` and `npm run build` (`node build.mjs` with `esbuild`) inside `web/`. It then copies `caliper-view.js`, `caliper-widget.js`, `caliper-controls-widget.js`, `index.html`, and `blueprint.html` into `sdk/python/caliper/_web/`. Those five bundles stay committed so Python users need no Node.js, and CMake embeds `sdk/python/caliper/_web/blueprint.html` into `caliper_blueprint_page`.
 

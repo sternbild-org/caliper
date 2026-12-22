@@ -1,5 +1,6 @@
 // Behavioral unit tests, Python launch-stage subprocess integration, and headless
 // Dear ImGui render tests for src/app/alive/*.
+#include "runtime/interface_engine/luau_checks.h"
 #include "app/alive/alive_host.h"
 #include "app/alive/alive_ui.h"
 #include "runtime/loading/view_loading.h"
@@ -1140,7 +1141,7 @@ TEST_CASE("alive freshness: VictoriaMetrics update-rhythm rule and all four STAT
 
     caliper_builder::SessionOptions sess_opts;
     sess_opts.scope_instrument_evaluations = true;
-    auto opened_ws = caliper_builder::Session::open(ws.string(), sess_opts);
+    auto opened_ws = caliper_builder::Session::open(caliper_ui::luau_checks(), ws.string(), sess_opts);
     REQUIRE_MESSAGE(opened_ws.error.ok(), opened_ws.error.code << ": " << opened_ws.error.message);
     std::unique_ptr<caliper_builder::Session> session = std::move(opened_ws.session);
     const auto evaluations = std::make_shared<EvaluationCatalog>();

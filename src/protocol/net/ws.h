@@ -60,11 +60,8 @@
 // is no name resolution. Applying the protocol's 403 rules (token, Host,
 // Origin) is the caller's job; Event::Request carries what it needs.
 //
-// PORTABILITY. BSD sockets; the few Winsock differences (closesocket,
-// WSAGetLastError, WSAPoll, ioctlsocket, WSAStartup) sit behind macros in
-// ws.cpp. The Windows branch has been checked against the documented Winsock
-// declarations but not yet compiled with MSVC; WSAPoll gets no entry for a
-// connection that asks for no event.
+// CMake selects the socket interface for the transport. The interface owns
+// startup, readiness, error codes and the address policy for a listener.
 #include "protocol/base/machine_budget.h"
 
 #include <algorithm>
@@ -268,8 +265,6 @@ public:
     // Back-pressure: bytes still to be written (0 when the id is unknown).
     size_t queued_bytes(ConnId c) const;
     size_t queued_messages(ConnId c) const;
-    // CLOCK_MONOTONIC-like ms of the last byte received (protocol idle timers).
-    uint64_t last_input_ms(ConnId c) const;
     // The next polls read this prefix within the normal per-socket budget.
     std::shared_ptr<const InputReceipt> snapshot_input(ConnId c);
     bool is_open(ConnId c) const;   // upgraded, not closing

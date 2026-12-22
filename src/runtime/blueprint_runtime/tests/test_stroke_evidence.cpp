@@ -1,3 +1,4 @@
+#include "runtime/interface_engine/luau_checks.h"
 #include "runtime/blueprint_runtime/blueprint_runtime.h"
 #include "runtime/blueprint_runtime/stroke_evidence.h"
 #include "runtime/blueprint_runtime/tests/blueprint_test_data.h"
@@ -293,7 +294,7 @@ TEST_CASE("Stroke Evidence pins A for delayed scores after B replaces the full f
 TEST_CASE("Stroke Evidence resolves original and refreshed held pairs from accepted frames") {
     const auto bp = instrument();
     const auto group = Bindings::from(bp).value();
-    auto opened = cb::Session::open(blueprint_test::fresh_dir("stroke-held-pairs"));
+    auto opened = cb::Session::open(caliper_ui::luau_checks(), blueprint_test::fresh_dir("stroke-held-pairs"));
     REQUIRE_MESSAGE(opened.error.ok(), opened.error.message);
     auto& session = *opened.session;
     auto& raw = session.history();
@@ -374,7 +375,7 @@ TEST_CASE("Stroke Evidence resolves original and refreshed held pairs from accep
 TEST_CASE("Live Stroke Evidence resolves the accepted publication across every panel") {
     const auto bp = instrument(true);
     const auto group = Bindings::from(bp).value();
-    auto opened = cb::Session::open(blueprint_test::fresh_dir("stroke-live-selection"));
+    auto opened = cb::Session::open(caliper_ui::luau_checks(), blueprint_test::fresh_dir("stroke-live-selection"));
     REQUIRE_MESSAGE(opened.error.ok(), opened.error.message);
     auto& session = *opened.session;
     auto& raw = session.history();

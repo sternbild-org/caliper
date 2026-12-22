@@ -479,7 +479,7 @@ int poll_scene(CaliperCore* core, CaliperLiveState* L, View& v) {
 bool find_session(const std::string& root, const std::string& token, SessionEntry* out) {
     std::vector<SessionEntry> all;
     std::string err;
-    if (!caliper_live::list_sessions(root, &all, &err)) return false;
+    if (!caliper_live::list_runs(root, &all, &err)) return false;
     for (auto& e : all)
         if (e.session == token) { *out = e; return true; }
     return false;
@@ -681,7 +681,7 @@ void refresh_picker(CaliperLiveState* L, bool force) {
     if (!force && L->sessions_t && t - L->sessions_t < kPickerRefreshNs) return;
     L->sessions_t = t;
     std::string err;
-    if (!caliper_live::list_sessions(root_of(L), &L->sessions, &err)) L->picker_error = err;
+    if (!caliper_live::list_runs(root_of(L), &L->sessions, &err)) L->picker_error = err;
     else L->picker_error.clear();
 }
 
@@ -980,7 +980,7 @@ extern "C" int caliper_core_live_attach_pid(CaliperCore* core, int32_t pid, cons
     if (!core) return 0;
     std::vector<SessionEntry> all;
     std::string err;
-    if (!caliper_live::list_sessions(caliper_live::data_root(data_root), &all, &err)) {
+    if (!caliper_live::list_runs(caliper_live::data_root(data_root), &all, &err)) {
         core->fail("live_attach_pid: " + err);
         return 0;
     }

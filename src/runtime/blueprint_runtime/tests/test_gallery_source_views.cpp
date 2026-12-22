@@ -1,4 +1,5 @@
 // GPU gallery, picking, and 60 Hz benchmark tests for direct source-bound views (PR 2A, M15).
+#include "runtime/interface_engine/luau_checks.h"
 #include "runtime/blueprint_runtime/blueprint_offscreen.h"
 #include "runtime/blueprint_runtime/blueprint_runtime.h"
 
@@ -347,7 +348,7 @@ static void activation_gallery(bool benchmark) {
     const auto parsed = blueprint::parse_toml(read_text_file(bp_path));
     REQUIRE_MESSAGE(parsed.ok(), (parsed.diagnostics.empty() ? "" : parsed.diagnostics[0].message));
     const blueprint::Blueprint& bp = parsed.blueprint;
-    const auto val = blueprint::validate(bp);
+    const auto val = blueprint::validate(caliper_ui::luau_checks(), bp);
     REQUIRE_MESSAGE(val.ok(), (val.diagnostics.empty() ? "" : val.diagnostics[0].message));
 
     // Verify workspace piece hash matches manifest and blueprint pin.
@@ -469,7 +470,7 @@ static void points_gallery(bool benchmark) {
     const auto parsed = blueprint::parse_toml(read_text_file(bp_path));
     REQUIRE_MESSAGE(parsed.ok(), (parsed.diagnostics.empty() ? "" : parsed.diagnostics[0].message));
     const blueprint::Blueprint& bp = parsed.blueprint;
-    const auto val = blueprint::validate(bp);
+    const auto val = blueprint::validate(caliper_ui::luau_checks(), bp);
     REQUIRE_MESSAGE(val.ok(), (val.diagnostics.empty() ? "" : val.diagnostics[0].message));
 
     REQUIRE(bp.programs.size() == 1);

@@ -50,20 +50,6 @@ caliper_fetch_tomlplusplus()
 # a blueprint, command arguments, the journal, MCP and ACP messages.
 caliper_fetch_nlohmann_json()
 
-# The file helper of the protocol layer (src/protocol/platform/whole_file.h),
-# which the modules use to publish a file whole. The root build defines it, and
-# the standalone build compiles the same source for its OS.
-if(NOT TARGET caliper_whole_file)
-    if(WIN32)
-        add_library(caliper_whole_file STATIC "${_caliper_repo_root}/src/protocol/platform/whole_file_win.cpp")
-    else()
-        add_library(caliper_whole_file STATIC "${_caliper_repo_root}/src/protocol/platform/whole_file_posix.cpp")
-    endif()
-    target_include_directories(caliper_whole_file PUBLIC "${_caliper_repo_root}/src")
-    target_compile_features(caliper_whole_file PUBLIC cxx_std_17)
-    set_target_properties(caliper_whole_file PROPERTIES POSITION_INDEPENDENT_CODE ON)
-endif()
-
 # DuckDB, as one target the modules link: caliper_builder_duckdb.
 add_library(caliper_builder_duckdb INTERFACE)
 if(TARGET duckdb_static)
@@ -94,9 +80,10 @@ endif()
 # One doctest main shared by every module's test executable. A module adds
 #   caliper_builder_add_tests(<module> SOURCES <files> LIBS <targets>)
 # and gets the ctest test builder_<module>.
-if(BUILD_TESTS)
+# The standalone builder has no parent test framework.
+if(BUILD_TESTS AND NOT TARGET caliper_builder_test_main)
     caliper_fetch_doctest()
-    add_library(caliper_builder_test_main OBJECT ../../tests/support/builder/test_main.cpp)
+    add_library(caliper_builder_test_main STATIC ../../tests/support/builder/test_main.cpp)
     target_link_libraries(caliper_builder_test_main PUBLIC doctest::doctest)
 endif()
 
@@ -106,6 +93,7 @@ function(caliper_builder_add_tests module)
     endif()
     cmake_parse_arguments(ARG "" "" "SOURCES;LIBS" ${ARGN})
     add_executable(caliper_builder_${module}_tests ${ARG_SOURCES})
+    target_include_directories(caliper_builder_${module}_tests PRIVATE "${_caliper_repo_root}/tests")
     target_link_libraries(caliper_builder_${module}_tests PRIVATE
         caliper_builder_test_main doctest::doctest ${ARG_LIBS})
     target_compile_definitions(caliper_builder_${module}_tests PRIVATE
@@ -119,7 +107,7 @@ endfunction()
 set(CALIPER_BUILDER_INCLUDE_ROOT "${_caliper_repo_root}/src")
 
 # One Python interpreter for the Python loader, session scope-parity and
-# caliper-agent tests across src/core/ and src/host/builder/. When empty,
+# caliper-agent tests across src/core/ and src/app/builder/. When empty,
 # auto-select a local venv (or CALIPER_ACCEPTANCE_PYTHON) that already has the
 # builder and agent test dependencies. When set explicitly, verify those
 # dependencies at configure time so test_context_bundle and builder_agent_py
@@ -212,15 +200,68 @@ if(BUILD_TESTS)
 endif()
 
 include_directories("${_caliper_repo_root}/src")
+# Standalone builder targets also use the protocol clocks and process services.
+include(../protocol/platform/services.cmake)
 
 if(CALIPER_BUILDER_STANDALONE)
     set(_module_build_root "${CMAKE_CURRENT_BINARY_DIR}")
 else()
     set(_module_build_root "${CMAKE_BINARY_DIR}/src")
 endif()
-foreach(_module core/blueprint compute/programs core/text core/operators core/catalog
-                core/commands core/loaders agent/acp core/session agent/mcp agent/sidecar)
-    if(EXISTS "${_caliper_repo_root}/src/${_module}/CMakeLists.txt")
-        add_subdirectory("${_caliper_repo_root}/src/${_module}" "${_module_build_root}/${_module}")
+# The standalone builder has no parent to configure the sandbox.
+if(NOT TARGET caliper_programs)
+    add_subdirectory("${_caliper_repo_root}/src/compute/programs" "${_module_build_root}/compute/programs")
+endif()
+
+# Both the Python loader and the agent launch child processes.
+find_package(Threads REQUIRED)
+include(platform/spawn.cmake)
+add_library(caliper_subprocess STATIC platform/subprocess.cpp)
+if(WIN32)
+    target_sources(caliper_subprocess PRIVATE platform/subprocess_win.cpp)
+else()
+    target_link_libraries(caliper_subprocess PRIVATE caliper_spawn)
+    target_sources(caliper_subprocess PRIVATE platform/subprocess_posix.cpp platform/fd_io_posix.cpp)
+    if(APPLE)
+        target_sources(caliper_subprocess PRIVATE platform/pipe_mac.cpp)
+    else()
+        target_sources(caliper_subprocess PRIVATE platform/pipe_linux.cpp)
     endif()
+endif()
+target_include_directories(caliper_subprocess PUBLIC "${CALIPER_BUILDER_INCLUDE_ROOT}")
+target_link_libraries(caliper_subprocess PUBLIC Threads::Threads nlohmann_json::nlohmann_json)
+if(BUILD_TESTS)
+    add_executable(caliper_acp_test_child ../../tests/support/builder/test_child.cpp)
+    if(WIN32)
+        target_sources(caliper_acp_test_child PRIVATE ../../tests/support/platform/child_win.cpp)
+    else()
+        target_sources(caliper_acp_test_child PRIVATE ../../tests/support/platform/child_posix.cpp)
+    endif()
+    # The fixture uses POSIX signals and file descriptors.
+    if(NOT WIN32)
+        caliper_builder_add_tests(subprocess SOURCES platform/tests/test_subprocess.cpp LIBS caliper_subprocess)
+        add_dependencies(caliper_builder_subprocess_tests caliper_acp_test_child)
+        target_compile_definitions(caliper_builder_subprocess_tests PRIVATE
+            CALIPER_ACP_TEST_CHILD="$<TARGET_FILE:caliper_acp_test_child>")
+    endif()
+endif()
+
+# The standalone project includes agent fixtures. Those fixtures use the
+# same headless compiler as native hosts, while core targets need no VM.
+if(CALIPER_BUILDER_STANDALONE AND BUILD_TESTS)
+    include(../runtime/view_sources.cmake)
+    add_subdirectory(../runtime/interface_engine "${_module_build_root}/runtime/interface_engine")
+endif()
+
+include(page_sources.cmake)
+foreach(module blueprint text operators catalog commands loaders session)
+    add_subdirectory(${module})
 endforeach()
+
+# The standalone developer tools include the clients of the command server.
+if(CALIPER_BUILDER_STANDALONE OR CALIPER_BUILD_agent)
+    add_subdirectory(../agent "${_module_build_root}/agent")
+endif()
+if(BUILD_TESTS)
+    add_subdirectory(../../tests/commands "${CMAKE_BINARY_DIR}/tests/commands")
+endif()

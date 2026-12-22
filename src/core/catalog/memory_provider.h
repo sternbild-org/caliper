@@ -29,7 +29,6 @@ public:
     Error put_tensor(CatalogEntry entry, std::vector<std::uint8_t> bytes);
     bool remove(const std::string& id);
     void fail_with(Error error);  // an empty Error clears the failure
-    std::size_t size() const;
 
     CatalogListResult list(const CatalogFilter& filter) override;
     CatalogDescribeResult describe(const std::string& id) override;

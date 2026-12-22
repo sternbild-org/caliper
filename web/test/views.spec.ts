@@ -5,8 +5,8 @@
 // Canvas 2D in every project, WebGPU's included.
 
 import type { Page } from '@playwright/test';
-import { colormapLut, lutIndex, PALETTE } from '../src/render/colormap.js';
-import { TOKENS } from '../src/render/palette.gen.js';
+import { colormapLut, lutIndex, PALETTE } from '../../sdk/js/colors/colormap.js';
+import { TOKENS } from '../../sdk/js/colors/palette.gen.js';
 import { bodyPixels, expect, shotPath, test } from './util.js';
 
 type Dbg = Record<string, unknown> & {
@@ -182,7 +182,7 @@ test.describe('heatmap', () => {
   });
 
   test('a drag pans from the first pixel of motion, and a press released within 2 pixels is a pick that puts the window back', async ({ harness: page }) => {
-    // The rule of the app's camera press (src/runtime/live/camera_drag.h), which web/src/views/interact.ts follows.
+    // The rule of the app's camera press (src/runtime/live/camera_drag.h), which sdk/js/views/interact.ts follows.
     await mount(page, 'h', 'heatmap');
     await push(page, 'h', { data: values(1), shape: [R, Cn], vmin: 0, vmax: 31 });
     const d = await dbg(page, 'h');
@@ -448,7 +448,7 @@ test.describe('points', () => {
     await settled(page, 'p3');
     const cam0 = d.camera as { az: number; el: number };
     const cam = (await dbg(page, 'p3')).camera as { az: number; el: number };
-    // Orbit.rotate applies 0.01 rad/px (web/src/views/camera.ts:97-100); allow float64 step-summation round-off.
+    // Orbit.rotate applies 0.01 rad/px (sdk/js/views/camera.ts:97-100); allow float64 step-summation round-off.
     const wantAz = cam0.az + 120 * 0.01;
     const wantEl = Math.max(-1.55, Math.min(1.55, cam0.el + 30 * 0.01));
     expect(Math.abs(cam.az - wantAz)).toBeLessThanOrEqual(16 * Number.EPSILON * Math.max(1, Math.abs(wantAz)));

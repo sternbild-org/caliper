@@ -9,8 +9,9 @@ from caliper import _controls, _wire
 from caliper import _interpret_protocol as protocol
 from caliper.interp._backend import make_tiny_backend
 from caliper.interp._index import FeatureIndex, build_index
-from caliper.interp._memory import CleanStop
-from caliper.interp._service import InterpretationService, Refused, register_service, unregister_service
+from caliper._interpret_protocol import Refused
+from caliper._machine_budget import CleanStop
+from caliper.interp._service import InterpretationService, register_service, unregister_service
 
 
 class Transport:

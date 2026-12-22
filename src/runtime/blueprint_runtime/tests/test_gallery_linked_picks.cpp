@@ -1,4 +1,5 @@
 // Linked key spaces, zero-script source linking, and same-frame hover/selection GPU replay tests (PR 5, M15).
+#include "runtime/interface_engine/luau_checks.h"
 #include "runtime/blueprint_runtime/blueprint_offscreen.h"
 #include "runtime/blueprint_runtime/blueprint_runtime.h"
 
@@ -319,7 +320,7 @@ TEST_CASE("gallery: linked_picks same-frame hover on canvas tile updates 3-D sce
 
     caliper_builder::SessionOptions opts;
     opts.registry.check_results = true;
-    auto opened = caliper_builder::Session::open(ws, opts);
+    auto opened = caliper_builder::Session::open(caliper_ui::luau_checks(), ws, opts);
     REQUIRE_MESSAGE(opened.error.ok(), opened.error.message);
     auto& s = *opened.session;
 
@@ -468,7 +469,7 @@ TEST_CASE("linked_picks: zero-script source linking across plot.scatter and scen
         const std::string ws = fresh_dir(scene_auto_highlight ? "zero_script_hl_on" : "zero_script_hl_off");
         caliper_builder::SessionOptions opts;
         opts.registry.check_results = true;
-        auto opened = caliper_builder::Session::open(ws, opts);
+        auto opened = caliper_builder::Session::open(caliper_ui::luau_checks(), ws, opts);
         REQUIRE_MESSAGE(opened.error.ok(), opened.error.message);
         auto& s = *opened.session;
 
@@ -693,7 +694,7 @@ TEST_CASE("linked_picks: hover-leave, Mark A->empty/Mark B, named-space clear, a
     const std::string ws = fresh_dir("linked_picks_review_regressions");
     caliper_builder::SessionOptions opts;
     opts.registry.check_results = true;
-    auto opened = caliper_builder::Session::open(ws, opts);
+    auto opened = caliper_builder::Session::open(caliper_ui::luau_checks(), ws, opts);
     REQUIRE_MESSAGE(opened.error.ok(), opened.error.message);
     auto& s = *opened.session;
 
@@ -964,7 +965,7 @@ TEST_CASE("linked_picks: non-strip scene.lines hover and highlight alignment (se
     const std::string ws = fresh_dir("linked_picks_nonstrip_lines");
     caliper_builder::SessionOptions opts;
     opts.registry.check_results = true;
-    auto opened = caliper_builder::Session::open(ws, opts);
+    auto opened = caliper_builder::Session::open(caliper_ui::luau_checks(), ws, opts);
     REQUIRE_MESSAGE(opened.error.ok(), opened.error.message);
     auto& s = *opened.session;
 
@@ -1213,7 +1214,7 @@ TEST_CASE("linked_picks: blueprint.check avoids false lint_broken_link on hover-
     const std::string ws = fresh_dir("linked_picks_scoped_deps");
     caliper_builder::SessionOptions opts;
     opts.registry.check_results = true;
-    auto opened = caliper_builder::Session::open(ws, opts);
+    auto opened = caliper_builder::Session::open(caliper_ui::luau_checks(), ws, opts);
     REQUIRE_MESSAGE(opened.error.ok(), opened.error.message);
     auto& s = *opened.session;
 
@@ -1353,7 +1354,7 @@ TEST_CASE("linked_picks: GPU fallback respects selectable above the immediate pi
     if (!c) return;
 
     const std::string ws = fresh_dir("linked_picks_gpu_fallback");
-    auto opened = caliper_builder::Session::open(ws, {});
+    auto opened = caliper_builder::Session::open(caliper_ui::luau_checks(), ws, {});
     REQUIRE_MESSAGE(opened.error.ok(), opened.error.message);
     auto& session = *opened.session;
     std::vector<float> points(65537u * 2u, 10.0f);
@@ -1474,7 +1475,7 @@ TEST_CASE("linked_picks: guard recovery preserves picks after a scene preview") 
     BlueprintOffscreen* c = canvas();
     if (!c) return;
     const std::string ws = fresh_dir("linked_picks_recovery");
-    auto opened = caliper_builder::Session::open(ws, {});
+    auto opened = caliper_builder::Session::open(caliper_ui::luau_checks(), ws, {});
     REQUIRE_MESSAGE(opened.error.ok(), opened.error.message);
     auto& session = *opened.session;
     const auto piece = make_inline_ui_piece("pick_recovery", R"luau(

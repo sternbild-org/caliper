@@ -6,6 +6,7 @@
 #include <core/loaders/loader.h>
 
 #include "protocol/caliper_codes.gen.h"
+#include "core/loaders/interpreter_path.h"
 #include "core/loaders/file_io.h"
 
 #include <algorithm>
@@ -25,12 +26,6 @@ namespace {
 const unsigned char kLoaderHost[] = {
 #include "loader_host_py.inc"
 };
-
-#ifdef _WIN32
-constexpr char kPathListSeparator = ';';
-#else
-constexpr char kPathListSeparator = ':';
-#endif
 
 const char* kCsvTypes[] = {"BIGINT", "DOUBLE", "BOOLEAN", "VARCHAR"};
 
@@ -52,10 +47,10 @@ std::string absolute_entries(const std::string& list) {
     std::string out;
     std::size_t start = 0;
     while (start <= list.size()) {
-        const std::size_t end = list.find(kPathListSeparator, start);
+        const std::size_t end = list.find(path_list_separator(), start);
         const std::string entry = list.substr(start, end == std::string::npos ? std::string::npos : end - start);
         if (!entry.empty() && fs::u8path(entry).is_absolute()) {
-            if (!out.empty()) out += kPathListSeparator;
+            if (!out.empty()) out += path_list_separator();
             out += entry;
         }
         if (end == std::string::npos) break;
@@ -274,11 +269,7 @@ Error error_from_record(const fs::path& folder, const PythonOutputLimits& limits
 // An interpreter is an absolute path or a command name; a relative path would
 // depend on the working folder.
 Error check_python_name(const std::string& name) {
-    const bool separator = name.find('/') != std::string::npos
-#ifdef _WIN32
-                           || name.find('\\') != std::string::npos
-#endif
-        ;
+    const bool separator = has_directory_separator(name);
     if (name.empty() || has_control(name) || (separator && !fs::u8path(name).is_absolute())) {
         return Error(caliper_codes::kLoaderBadValue,
                      "`reader.python` is an absolute path or a command name looked up on PATH; a relative path is "
@@ -363,7 +354,7 @@ std::vector<std::pair<std::string, std::string>> python_environment(const Python
     std::string path = absolute_entries(env_or_empty("PATH"));
     if (path.empty()) path = "/usr/bin:/bin";
     if (!python.venv.empty()) {
-        path = (fs::u8path(python.venv) / "bin").u8string() + kPathListSeparator + path;
+        path = (fs::u8path(python.venv) / "bin").u8string() + path_list_separator() + path;
         env.emplace_back("VIRTUAL_ENV", python.venv);
     }
     env.emplace_back("PATH", path);

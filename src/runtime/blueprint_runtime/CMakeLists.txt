@@ -19,26 +19,14 @@ endif()
 # runtime draws with, is defined in the root CMakeLists.txt beside the caliper
 # executable, which links the same library.
 add_library(caliper_blueprint_runtime STATIC
-    blueprint_controls.cpp
-    blueprint_layout.cpp
-    blueprint_mirror.cpp
-    blueprint_prepare.cpp
-    blueprint_runtime.cpp
+    ${CALIPER_PAGE_SOURCES}
     stroke_evidence.cpp
     blueprint_session_source.cpp
     blueprint_offscreen.cpp
-    blueprint_entities.cpp
-    blueprint_shortcuts.cpp
-    blueprint_transport.cpp
-    blueprint_annotations.cpp
-    component_kit.cpp
-    # The loading surfaces of an instrument page (src/runtime/loading/workspace_loading.h) that the app's
-    # blueprint page, Caliper Web's page and the parity tools draw with.
-    ${CMAKE_SOURCE_DIR}/src/runtime/loading/workspace_loading_surfaces.cpp
     ${CMAKE_SOURCE_DIR}/src/runtime/live/ui_scene_host.cpp)
 target_include_directories(caliper_blueprint_runtime PUBLIC ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(caliper_blueprint_runtime
-    PUBLIC libcaliper caliper_builder_session caliper_sternbild_ui caliper_ui_imgui
+    PUBLIC caliper_builder_session libcaliper caliper_sternbild_ui caliper_ui_imgui
     PRIVATE caliper_audio_engine)
 set_target_properties(caliper_blueprint_runtime PROPERTIES CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON)
 if(NOT MSVC)
@@ -110,7 +98,7 @@ if(BUILD_TESTS AND TARGET doctest::doctest)
         tests/test_gallery_linked_picks.cpp
         tests/test_gallery_gpu_marks.cpp)
     target_link_libraries(caliper_blueprint_runtime_tests PRIVATE
-        caliper_blueprint_runtime doctest::doctest caliper_builder_duckdb caliper_builder_acp
+        caliper_blueprint_runtime doctest::doctest caliper_builder_duckdb caliper_subprocess
         caliper_catalog_providers)
     target_include_directories(caliper_blueprint_runtime_tests PRIVATE ${THIRD_PARTY_DIR}/stb ${CMAKE_SOURCE_DIR}/tests)
     target_compile_definitions(caliper_blueprint_runtime_tests PRIVATE

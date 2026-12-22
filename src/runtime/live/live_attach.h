@@ -4,7 +4,7 @@
 // Two pieces, both thin over the live core so the protocol lives in one place:
 //   SessionList  the live sessions under <data_root>/live and the streams of
 //                caliper.serve() under <data_root>/streams, relisted at most
-//                once a second; caliper_live::list_sessions reclaims a dead or
+//                once a second; caliper_live::list_runs reclaims a dead or
 //                reused pid's session as it reads (so a SIGKILLed script's row
 //                disappears) and marks the rest (../../compute/live/live_source.h SessionState),
 //                and list_streams does the same for a stream's file. A stream's

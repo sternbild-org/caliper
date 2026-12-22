@@ -40,7 +40,7 @@ target_include_directories(caliper_builder_mcp
     PRIVATE "${_caliper_repo_root}/src")
 # The built-in library of pieces is served as resources (caliper_builder_programs).
 target_link_libraries(caliper_builder_mcp PUBLIC caliper_builder_commands nlohmann_json::nlohmann_json Threads::Threads
-                      PRIVATE caliper_builder_programs)
+                      PRIVATE caliper_programs)
 target_compile_features(caliper_builder_mcp PUBLIC cxx_std_17)
 target_compile_definitions(caliper_builder_mcp PRIVATE CALIPER_MCP_VERSION="0.1.0")
 
@@ -61,7 +61,8 @@ if(BUILD_TESTS)
         list(APPEND _mcp_test_sources tests/fake_http.cpp tests/test_http.cpp tests/test_loopback_http.cpp
              tests/test_app_client.cpp tests/test_process.cpp)
     endif()
-    caliper_builder_add_tests(mcp SOURCES ${_mcp_test_sources} LIBS caliper_builder_mcp caliper_builder_acp)
+    # The process fixtures use pipes and child processes without an ACP peer.
+    caliper_builder_add_tests(mcp SOURCES ${_mcp_test_sources} LIBS caliper_builder_mcp caliper_subprocess)
     add_dependencies(caliper_builder_mcp_tests caliper-mcp)
     target_compile_definitions(caliper_builder_mcp_tests PRIVATE
         CALIPER_MCP_EXE="$<TARGET_FILE:caliper-mcp>")
@@ -71,7 +72,7 @@ if(BUILD_TESTS)
     # endpoints, which exists only when DuckDB is given.
     if(NOT WIN32 AND TARGET caliper_builder_session AND TARGET caliper-builder-host)
         caliper_builder_add_tests(mcp_acceptance SOURCES tests/test_acceptance_mcp.cpp
-            LIBS caliper_builder_mcp caliper_builder_session caliper_builder_acp caliper_builder_duckdb)
+            LIBS caliper_builder_mcp caliper_builder_session caliper_subprocess caliper_builder_duckdb)
         add_dependencies(caliper_builder_mcp_acceptance_tests caliper-mcp caliper-builder-host)
         target_compile_definitions(caliper_builder_mcp_acceptance_tests PRIVATE
             CALIPER_MCP_EXE="$<TARGET_FILE:caliper-mcp>"
@@ -84,7 +85,7 @@ if(BUILD_TESTS)
     if(NOT WIN32)
         set(CALIPER_BUILDER_TEST_APP "" CACHE FILEPATH
             "A caliper executable for the end-to-end test of caliper-mcp; empty skips it")
-        caliper_builder_add_tests(mcp_app SOURCES tests/test_app_e2e.cpp LIBS caliper_builder_mcp caliper_builder_acp)
+        caliper_builder_add_tests(mcp_app SOURCES tests/test_app_e2e.cpp LIBS caliper_builder_mcp caliper_subprocess)
         add_dependencies(caliper_builder_mcp_app_tests caliper-mcp)
         target_include_directories(caliper_builder_mcp_app_tests SYSTEM PRIVATE
             "${CMAKE_CURRENT_SOURCE_DIR}/../../../third_party/stb")

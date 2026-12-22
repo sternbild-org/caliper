@@ -15,6 +15,8 @@ import math
 import weakref
 
 from . import _intervention_protocol as metadata
+from ._autorelease_mac import autorelease_scope
+from ._machine_budget import CleanStop
 from ._codes_gen import (
     INTERVENE_BAD_RANGE,
     INTERVENE_BAD_REQUEST,
@@ -580,7 +582,6 @@ class _TensorHook:
         self.on_error = None
 
     def _failed(self, error: BaseException) -> None:
-        from .interp._memory import CleanStop
         self.errors += 1
         self.error = f"{type(error).__name__}: {error}"[:300]
         callback = self.on_error
@@ -594,7 +595,6 @@ class _TensorHook:
                 pass
 
     def post(self, module, args, output):
-        from .interp._memory import CleanStop
         if self.removed or _hook_muted(self) or selected_rows(self.executor.model) == ():
             return None
         self.calls += 1
@@ -864,7 +864,6 @@ class InterventionExecutor:
 
     def _source(self, spec: dict):
         import torch
-        from .interp._memory import autorelease_scope
         prompt, point = spec["source_prompt"], spec["point"]
         key = (prompt, point)
         if key not in self._cache:

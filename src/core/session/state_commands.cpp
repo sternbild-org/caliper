@@ -32,9 +32,9 @@ BlueprintEdit refuse(Error err) {
 
 // Validates the edited blueprint: the first error refuses the edit; otherwise the
 // warnings are kept.
-BlueprintEdit finish(blueprint::Blueprint next, const blueprint::SourceResolver& resolver, json result) {
+BlueprintEdit finish(const LuauChecks& checks, blueprint::Blueprint next, const blueprint::SourceResolver& resolver, json result) {
     BlueprintEdit out;
-    blueprint::ValidationReport report = blueprint::validate(next, resolver);
+    blueprint::ValidationReport report = blueprint::validate(checks, next, resolver);
     if (Error err = first_blueprint_error(report.diagnostics)) {
         out.error = std::move(err);
         return out;
@@ -96,7 +96,7 @@ Error set_key(blueprint::StateVar& s, const std::string& key, const json& v, con
     return {};
 }
 
-BlueprintEdit state_create(const blueprint::Blueprint& s, const json& args, const blueprint::SourceResolver& resolver) {
+BlueprintEdit state_create(const LuauChecks& checks, const blueprint::Blueprint& s, const json& args, const blueprint::SourceResolver& resolver) {
     const std::string id = str_arg(args, "id");
     if (state_index(s, id) != s.states.size())
         return refuse(Error(caliper_codes::kStateExists,
@@ -110,10 +110,10 @@ BlueprintEdit state_create(const blueprint::Blueprint& s, const json& args, cons
     blueprint::Blueprint next = s;
     next.version = std::max(next.version, blueprint::kFormatVersion);
     next.states.push_back(std::move(v));
-    return finish(std::move(next), resolver, json{{"id", id}});
+    return finish(checks, std::move(next), resolver, json{{"id", id}});
 }
 
-BlueprintEdit state_patch(const blueprint::Blueprint& s, const json& args, const blueprint::SourceResolver& resolver) {
+BlueprintEdit state_patch(const LuauChecks& checks, const blueprint::Blueprint& s, const json& args, const blueprint::SourceResolver& resolver) {
     const std::string id = str_arg(args, "id");
     const std::size_t index = state_index(s, id);
     if (index == s.states.size())
@@ -126,7 +126,7 @@ BlueprintEdit state_patch(const blueprint::Blueprint& s, const json& args, const
     blueprint::Blueprint next = s;
     for (const auto& [key, value] : set->items())
         if (Error e = set_key(next.states[index], key, value, "args.set." + key)) return refuse(std::move(e));
-    return finish(std::move(next), resolver, json{{"id", id}});
+    return finish(checks, std::move(next), resolver, json{{"id", id}});
 }
 
 // What reads or writes the state variable `id`: a reference, a control bound
@@ -143,7 +143,7 @@ std::string user_of(const blueprint::Blueprint& s, const std::string& id) {
     return {};
 }
 
-BlueprintEdit state_remove(const blueprint::Blueprint& s, const json& args, const blueprint::SourceResolver& resolver) {
+BlueprintEdit state_remove(const LuauChecks& checks, const blueprint::Blueprint& s, const json& args, const blueprint::SourceResolver& resolver) {
     const std::string id = str_arg(args, "id");
     const std::size_t index = state_index(s, id);
     if (index == s.states.size())
@@ -155,7 +155,7 @@ BlueprintEdit state_remove(const blueprint::Blueprint& s, const json& args, cons
                             "args.id"));
     blueprint::Blueprint next = s;
     next.states.erase(next.states.begin() + static_cast<std::ptrdiff_t>(index));
-    return finish(std::move(next), resolver, json{{"id", id}});
+    return finish(checks, std::move(next), resolver, json{{"id", id}});
 }
 
 CommandOutput no_blueprint() {
@@ -222,11 +222,11 @@ CommandOutput control_set(const CommandContext& ctx, InteractiveContext& ic) {
 
 }  // namespace
 
-BlueprintEdit apply_state_edit(const blueprint::Blueprint& blueprint, std::string_view name, const nlohmann::json& args,
+BlueprintEdit apply_state_edit(const LuauChecks& checks, const blueprint::Blueprint& blueprint, std::string_view name, const nlohmann::json& args,
                           const blueprint::SourceResolver& resolver) {
-    if (name == "state.create") return state_create(blueprint, args, resolver);
-    if (name == "state.patch") return state_patch(blueprint, args, resolver);
-    if (name == "state.remove") return state_remove(blueprint, args, resolver);
+    if (name == "state.create") return state_create(checks, blueprint, args, resolver);
+    if (name == "state.patch") return state_patch(checks, blueprint, args, resolver);
+    if (name == "state.remove") return state_remove(checks, blueprint, args, resolver);
     return refuse(not_implemented(name));
 }
 

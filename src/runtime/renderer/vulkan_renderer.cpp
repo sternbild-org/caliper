@@ -76,7 +76,7 @@
 #include <utility>
 #include <vector>
 
-#include "compute/gfx/vulkan_win32.h"
+#include "compute/gfx/platform/vulkan_win32.h"
 
 // Build-time SPIR-V of shaders/colormap.comp (glslang -V --vn kColormapSpv),
 // byte-identical index math to the CPU reference (§16).

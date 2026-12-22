@@ -191,6 +191,8 @@ Caliper does not read `CALIPER_API_TOKEN`. The shell examples in [Caliper API](.
 | `CALIPER_REQUIRE_WEB_VIEWS` | `bool` | Unset | Fails wheel builds and `sdk/python/tests/test_assets.py` when equal to `1` and WebAssembly assets are absent. Value `0` turns CI errors into warnings. |
 | `CALIPER_TEST_RENDERER_FAIL` | `bool` | Unset | Causes Metal or Vulkan renderer startup to fail before device initialization when equal to `1`, for refusal tests on GPU machines. |
 | `CALIPER_TEST_CALIPER_EXE` | `path` | Unset | Names the `caliper` executable that C++ and Caliper Py tests launch. When unset, those tests skip. |
+| `CALIPER_TEST_VIEWER_EXE` | `path` | Unset | Names the Caliper Viewer executable for the headless stream test in Caliper API. |
+| `CALIPER_THROWING_WHERE` | `string` | `frame` | Selects the point at which the test instrument simulates a failure. |
 | `CALIPER_TEST_PRODUCER_EXE` | `path` | Unset | Names the `caliper-attention-producer` executable that live integration tests launch alongside Caliper App. When unset, live tests skip. |
 | `CALIPER_TEST_LIVE_POSIX_EXE` | `path` | Unset | Names the `caliper_live_posix_tests` executable that the CUDA cases of `sdk/python/tests/test_live_run.py` launch as a CPU session reader. |
 | `CALIPER_TEST_INSTRUMENTS` | `path` | Unset | Names the folder of built test instruments that app integration tests pass to Caliper App. When unset, those tests skip. |
@@ -211,7 +213,7 @@ Caliper does not read `CALIPER_API_TOKEN`. The shell examples in [Caliper API](.
 | `CALIPER_BENCH_GRID` | `int` | `0` | Overrides the loss-landscape grid resolution per side in `tools/bench/bench_landscape.py`. Value `0` keeps the notebook default of 41. |
 | `CALIPER_NOTEBOOK_STEPS` | `int` | Unset | Overrides the step limit for notebooks in `tools/bench/bench_landscape.py` and `examples/mnist/train.ipynb`. |
 | `CALIPER_TEST_FORCE_NO_GPU` | `bool` | Unset | Makes GPU test suites behave as if no GPU device exists when equal to `1`. |
-| `CALIPER_TEST_INSTRUMENT_DIR` | `path` | Unset | Runs the headless acceptance case in `caliper_tests` on the built instruments in this folder. When unset, that case skips. |
+| `CALIPER_TEST_INSTRUMENT_DIR` | `path` | Unset | Runs the headless acceptance case in `caliper_instrument_host_tests` on the built instruments in this folder. When unset, that case skips. |
 | `CALIPER_GFX_RECORD` | `path` | Unset | Writes texture reference hashes and transfer facts from `caliper_gfx_texture_tests` to this file. |
 | `CALIPER_GFX_REFERENCES` | `path` | `tests/support/gfx/references/texture_path.txt` | Names the texture reference file that `caliper_gfx_texture_tests` reads in place of `tests/support/gfx/references/texture_path.txt`. |
 | `CALIPER_GFX_CAPTURE_DIR` | `path` | Unset | Sets the output folder where `caliper_gfx_tests`, `caliper_gfx_views_tests`, and `caliper_gfx_texture_tests` write PNG readback captures. When unset, they write nothing. |
@@ -221,7 +223,7 @@ Caliper does not read `CALIPER_API_TOKEN`. The shell examples in [Caliper API](.
 | `CALIPER_GFX_SCENE_VIEW_BENCH` | `bool` | Unset | Runs the 512 by 512 demo scene and mesh-update benchmark in `caliper_gfx_tests` when equal to `1`. If not `1`, it returns immediately. |
 | `CALIPER_GFX_CMAP_BENCH` | `bool` | Unset | Runs the GPU colormap benchmark in `caliper_gfx_tests` on 1,024 by 1,024 and 2,048 by 2,048 heatmaps when present. When absent, it returns immediately. |
 | `CALIPER_GFX_CMAP_BENCH_SAMPLES` | `int` | `40` | Sets the sample count per pass for the `CALIPER_GFX_CMAP_BENCH` benchmark in `caliper_gfx_tests`. |
-| `CALIPER_CMAP_BENCH` | `bool` | Unset | Runs the colormap-key derivation and cache-hit benchmark in `caliper_tests` when present. When absent, that case returns immediately. |
+| `CALIPER_CMAP_BENCH` | `bool` | Unset | Runs the colormap-key derivation and cache-hit benchmark in `caliper_colormaps_tests` when present. When absent, that case returns immediately. |
 | `CALIPER_SLOW_TESTS` | `bool` | Unset | Runs the `slow` CTest targets `caliper_colormap_exhaustive` and `caliper_colormap_gpu_exhaustive` when equal to `1`. When unset, both exit with code 77. |
 | `CALIPER_TEST_THREADS` | `int` | `6` | Sets the CPU thread count for `caliper_colormap_exhaustive` and `caliper_colormap_gpu_exhaustive`, from 1 to 6. |
 | `CALIPER_EXHAUSTIVE_RANGES` | `int` | Unset | Limits `caliper_colormap_exhaustive` to its first N ranges for quick memory checks. A partial run always fails. |

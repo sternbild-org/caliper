@@ -25,7 +25,6 @@
 #include "protocol/net/json.h"
 #include "protocol/net/wire.h"
 #include "protocol/net/ws.h"
-#include "protocol/platform/whole_file.h"
 
 #include <algorithm>
 #include <atomic>
@@ -37,7 +36,6 @@
 #include <memory>
 #include <mutex>
 #include <optional>
-#include <random>
 #include <sstream>
 #include <string>
 #include <system_error>
@@ -45,12 +43,9 @@
 #include <variant>
 #include <vector>
 
-#ifndef _WIN32
-#  include <sys/stat.h>
-#endif
-#ifdef __APPLE__
-#  include <stdlib.h>   // arc4random_buf
-#endif
+#include "protocol/net/platform/discovery.h"
+#include "protocol/platform/random.h"
+#include "protocol/platform/whole_file.h"
 
 namespace caliper_net {
 
@@ -77,26 +72,8 @@ std::string base64url(const uint8_t* p, size_t n) {
     return out;
 }
 
-void secure_random(uint8_t* p, size_t n) {
-#if defined(__APPLE__)
-    arc4random_buf(p, n);
-#elif defined(_WIN32)
-    std::random_device rd;   // rand_s, the system's cryptographic generator, on MSVC
-    for (size_t i = 0; i < n; ++i) p[i] = (uint8_t)rd();
-#else
-    std::ifstream f("/dev/urandom", std::ios::binary);
-    f.read((char*)p, (std::streamsize)n);
-    if (!f) {
-        std::random_device rd;
-        for (size_t i = 0; i < n; ++i) p[i] = (uint8_t)rd();
-    }
-#endif
-}
-
 }  // namespace
 
-// The constructor enters no shared list. Hub::Hub enters the complete Impl into
-// the callbacks of its monitor, whose thread calls them.
 Hub::Impl::Impl(HubOptions o) : opt(std::move(o)), server(ws_options(opt)) {
     pressure_monitor = std::make_unique<caliper_host::MemoryPressureMonitor>();
     last_pressure = pressure_monitor->current_level();
@@ -692,22 +669,12 @@ bool valid_token(const std::string& t) {
 
 std::string random_token() {
     uint8_t b[24];
-    secure_random(b, sizeof b);
+    caliper::platform::secure_random(b, sizeof b);
     return base64url(b, sizeof b);
 }
 
 bool read_token_file(const std::string& path, std::string* token, std::string* err) {
-#ifndef _WIN32
-    struct stat st{};
-    if (::stat(path.c_str(), &st) != 0) {
-        *err = "cannot read the token file " + path;
-        return false;
-    }
-    if (st.st_mode & 077) {
-        *err = "the token file " + path + " can be read or written by other users; make it private (chmod 600)";
-        return false;
-    }
-#endif
+    if (!check_token_access(path, err)) return false;
     std::ifstream f(path, std::ios::binary);
     if (!f) {
         *err = "cannot read the token file " + path;

@@ -113,13 +113,13 @@
 #include <core/session/events.h>
 #include <core/session/history.h>
 #include <core/session/page_snapshot.h>
-#include <core/session/loader_catalog.h>
 #include <core/session/program_host.h>
 #include <core/session/resolve.h>
 #include <core/session/run_control.h>
 #include <core/session/runner_commands.h>
 #include <core/session/values.h>
 #include <core/blueprint/blueprint.h>
+#include "core/blueprint/luau_checks.h"
 #include <core/blueprint/validate.h>
 
 #include <nlohmann/json.hpp>
@@ -299,6 +299,9 @@ struct SessionOptions {
     std::function<void(const Error&)> on_state_problem;
     // Called when the new file of the manifest holds its text and before its rename.
     std::function<void()> before_checkpoint_publish;
+    // The host can start jobs before it opens the workspace. Adopt that
+    // workspace's ring so those events and later commands share a sequence.
+    std::shared_ptr<EventRing> events;
 };
 
 // A rule's reach when the person answers a card: this session, or saved.
@@ -344,7 +347,7 @@ public:
         std::unique_ptr<Session> session;
     };
     // Opens the workspace folder, creating it and its layout when missing.
-    static Open open(const std::string& workspace, SessionOptions options = {});
+    static Open open(LuauChecks checks, const std::string& workspace, SessionOptions options = {});
 
     ~Session();
     Session(const Session&) = delete;
@@ -357,7 +360,6 @@ public:
     CommandQueue& queue();
     LoaderStore& store();
     Catalog& catalog();
-    LoaderCatalogProvider& loader_catalog();
 
     // Runs one invocation on the calling thread (registry().invoke()).
     CommandResult invoke(CommandInvocation invocation);
@@ -386,7 +388,6 @@ public:
     // pane's and takes it back with null before it destroys it; without one
     // the four commands answer command.not_available. Any thread.
     void set_chat_control(ChatControl* control);
-    ChatControl* chat_control() const;
 
     // The hosts of the open blueprint's GPU programs (in the attached script) and
     // pieces' draw halves (in the viewer), which program.status reads and which the
@@ -551,7 +552,7 @@ public:
     struct Impl;
 
 private:
-    Session();
+    explicit Session(LuauChecks checks);
     std::unique_ptr<Impl> impl_;
 };
 
@@ -567,6 +568,6 @@ struct BlueprintReplay {
     std::vector<std::uint64_t> applied;  // the journal seqs applied
     std::vector<std::string> problems;   // lines the reader skipped
 };
-BlueprintReplay replay_blueprint_journal(const std::string& workspace);
+BlueprintReplay replay_blueprint_journal(LuauChecks checks, const std::string& workspace);
 
 }  // namespace caliper_builder

@@ -8,7 +8,7 @@
 #include "protocol/env_gen.h"
 #include "gpu/colormaps/colormap_keys.h"
 #include "../support/shaders/colormap_cases.h"
-#include "runtime/tensor_bridge/tensor_bridge.h"
+#include "gpu/colormaps/colormap_ref.h"
 #include <caliper/live_net.h>
 
 #include <algorithm>
@@ -17,6 +17,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <ios>
 #include <limits>
 #include <memory>
 #include <string>

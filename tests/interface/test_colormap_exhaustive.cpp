@@ -12,7 +12,7 @@
 #include "protocol/env_gen.h"
 #include "gpu/colormaps/colormap_keys.h"
 #include "../support/shaders/colormap_cases.h"
-#include "runtime/tensor_bridge/tensor_bridge.h"
+#include "gpu/colormaps/colormap_ref.h"
 
 #include <algorithm>
 #include <atomic>

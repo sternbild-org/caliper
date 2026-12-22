@@ -24,7 +24,7 @@ Standalone pieces run through `[[program]]` bindings in a blueprint, while built
 
 Scene-wired pieces carry live batches from Caliper Py over the Caliper Net wire protocol (version 3.2) under capability `scene_pieces`. A new scene-wired piece requires coordinated edits across codecs, packers, inbox assembly, and draw writers:
 
-1. Register part constants, section order, and checks in `sdk/c/include/caliper/live_net.h`, `src/protocol/net/wire_scene.cpp`, `sdk/python/caliper/_wire_scenes.py`, and `web/src/protocol/scenes.ts`.
+1. Register part constants, section order, and checks in `sdk/c/include/caliper/live_net.h`, `src/protocol/net/wire_scene.cpp`, `sdk/python/caliper/_wire_scenes.py`, and `sdk/js/protocol/scenes.ts`.
 2. Add the pin, route rule, and host array packer in `sdk/python/caliper/_scene_pieces.py` (`PINS`, `route()`, `pack()`).
 3. Add resource assembly and array unpack helpers in `src/runtime/live/scene_piece_form.cpp` (`ScenePieceInbox`, `scene_piece_arrays()`).
 4. Add the resource writer in `src/runtime/draw/scene_pieces.cpp` to fill piece buffers with resolved colormaps and transforms.

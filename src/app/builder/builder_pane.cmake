@@ -77,7 +77,7 @@ if(BUILD_TESTS AND TARGET doctest::doctest)
         ${_pane_dir}/tests/test_builder_shot.cpp)
     # caliper_catalog_providers (added later, with the same session library):
     # the metrics of a real MetricsStore in Sources, grouped by run.
-    target_link_libraries(caliper_builder_pane_tests PRIVATE caliper_builder_pane doctest::doctest caliper_builder_duckdb
+    target_link_libraries(caliper_builder_pane_tests PRIVATE caliper_demo_workspace caliper_builder_pane doctest::doctest caliper_builder_duckdb
         caliper_builder_acp caliper_widget_surface caliper_catalog_providers)
     if(TARGET caliper_blueprint_page_layout)
         target_sources(caliper_builder_pane_tests PRIVATE
@@ -89,8 +89,7 @@ if(BUILD_TESTS AND TARGET doctest::doctest)
             ${CMAKE_SOURCE_DIR}/src/app/pages/workspace_tabs.cpp
             ${CMAKE_SOURCE_DIR}/src/app/pages/instrument_actions.cpp
             ${CMAKE_SOURCE_DIR}/src/app/pages/instrument_page.cpp)
-        target_link_libraries(caliper_builder_pane_tests PRIVATE caliper_blueprint_page_layout caliper_api_session
-            caliper_whole_file)
+        target_link_libraries(caliper_builder_pane_tests PRIVATE caliper_blueprint_page_layout caliper_api_session)
         caliper_blueprint_runtime_fonts(caliper_builder_pane_tests)
     endif()
     if(TARGET caliper AND NOT WIN32)

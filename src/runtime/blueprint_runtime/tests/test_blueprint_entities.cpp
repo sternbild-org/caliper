@@ -7,6 +7,7 @@
 // fills the panel's width, that a pick at the pixel of a known cell gives its row and column,
 // and that the starting camera of view_camera and of a saved view applies.
 // CALIPER_BLUEPRINT_TEST_DUMP=<folder> keeps each picture.
+#include "runtime/interface_engine/luau_checks.h"
 #include <doctest/doctest.h>
 
 #include "protocol/env_gen.h"
@@ -2291,7 +2292,7 @@ return {
 )luau";
     const blueprint::Piece piece = make_inline_ui_piece("eval_asker", ui_src);
     const std::string ws = fresh_dir("piece-command-notice");
-    auto opened = caliper_builder::Session::open(ws, {});
+    auto opened = caliper_builder::Session::open(caliper_ui::luau_checks(), ws, {});
     REQUIRE_MESSAGE(opened.error.ok(), opened.error.message);
     std::unique_ptr<caliper_builder::Session> ses = std::move(opened.session);
     EvalRun run;
@@ -2451,7 +2452,7 @@ return {
     for (bool ui_first : {true, false}) {
         CAPTURE(ui_first);
         const std::string ws = fresh_dir(ui_first ? "channel-state-ui-first" : "channel-state-scene-first");
-        auto opened = caliper_builder::Session::open(ws, {});
+        auto opened = caliper_builder::Session::open(caliper_ui::luau_checks(), ws, {});
         REQUIRE_MESSAGE(opened.error.ok(), opened.error.message);
         std::unique_ptr<caliper_builder::Session> ses = std::move(opened.session);
 
@@ -2617,7 +2618,7 @@ return {
     for (bool ui_first : {true, false}) {
         CAPTURE(ui_first);
         const std::string ws = fresh_dir(ui_first ? "channel-cursor-ui-first" : "channel-cursor-scene-first");
-        auto opened = caliper_builder::Session::open(ws, {});
+        auto opened = caliper_builder::Session::open(caliper_ui::luau_checks(), ws, {});
         REQUIRE_MESSAGE(opened.error.ok(), opened.error.message);
         std::unique_ptr<caliper_builder::Session> ses = std::move(opened.session);
         caliper_host::CatalogProviders providers = caliper_host::register_catalog_providers(*ses, nullptr, nullptr);
@@ -2789,7 +2790,7 @@ return {
 
     const blueprint::Piece ui_piece = make_inline_ui_piece("cmd_review_driver", ui_src);
     const std::string ws = fresh_dir("channel-review-cards");
-    auto opened = caliper_builder::Session::open(ws, {});
+    auto opened = caliper_builder::Session::open(caliper_ui::luau_checks(), ws, {});
     REQUIRE_MESSAGE(opened.error.ok(), opened.error.message);
     std::unique_ptr<caliper_builder::Session> ses = std::move(opened.session);
     StubRunControl run_ctrl;
@@ -2914,7 +2915,7 @@ return {
 )luau";
 
     const std::string ws = fresh_dir("live-multi-panel-budget");
-    auto opened = caliper_builder::Session::open(ws, {});
+    auto opened = caliper_builder::Session::open(caliper_ui::luau_checks(), ws, {});
     REQUIRE_MESSAGE(opened.error.ok(), opened.error.message);
     std::unique_ptr<caliper_builder::Session> ses = std::move(opened.session);
 
@@ -3267,7 +3268,7 @@ return {
 )luau";
 
     const std::string ws = fresh_dir("live-input-priority-r2");
-    auto opened = caliper_builder::Session::open(ws, {});
+    auto opened = caliper_builder::Session::open(caliper_ui::luau_checks(), ws, {});
     REQUIRE_MESSAGE(opened.error.ok(), opened.error.message);
     std::unique_ptr<caliper_builder::Session> ses = std::move(opened.session);
 
@@ -3705,7 +3706,7 @@ return {
 )luau";
 
     const std::string ws = fresh_dir("live-queued-batches-r4");
-    auto opened = caliper_builder::Session::open(ws, {});
+    auto opened = caliper_builder::Session::open(caliper_ui::luau_checks(), ws, {});
     REQUIRE_MESSAGE(opened.error.ok(), opened.error.message);
     std::unique_ptr<caliper_builder::Session> ses = std::move(opened.session);
 

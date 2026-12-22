@@ -1,5 +1,6 @@
 // node_editor_edit.cpp: Blueprint v4 edit planner for the M19 Node Editor
 // (node_editor_edit.h).
+#include "runtime/interface_engine/luau_checks.h"
 #include "app/builder/node_editor_edit.h"
 
 #include "protocol/caliper_codes.gen.h"
@@ -1465,7 +1466,7 @@ NodeEditPlan NodeEditPlanner::plan_disconnect_many(const std::vector<GraphEdge>&
         NodeEditPlan step = sub.plan_disconnect(edge);
         if (step.refusal) return step;
         for (const auto& cmd : step.commands) {
-            cb::BlueprintEdit applied = cb::apply_blueprint_edit(cur, cmd.name, cmd.args, ctx_.resolver);
+            cb::BlueprintEdit applied = cb::apply_blueprint_edit(caliper_ui::luau_checks(), cur, cmd.name, cmd.args, ctx_.resolver);
             if (applied.error) {
                 total.refusal = std::move(applied.error);
                 total.commands.clear();
@@ -1477,10 +1478,6 @@ NodeEditPlan NodeEditPlanner::plan_disconnect_many(const std::vector<GraphEdge>&
     }
     if (total.commands.empty()) return refuse(caliper_codes::kBuilderNothing, "No wires to disconnect.");
     return total;
-}
-
-NodeEditPlan NodeEditPlanner::plan_delete_node(const std::string& node_key) const {
-    return plan_delete_nodes({node_key});
 }
 
 NodeEditPlan NodeEditPlanner::plan_delete_nodes(const std::vector<std::string>& node_keys) const {
@@ -1769,7 +1766,7 @@ NodeEditPlan NodeEditPlanner::plan_add_node(const NodeAddRequest& req) const {
                     if (!ab) continue;
                     json trial_create = create;
                     trial_create["bind"] = pane_bind_json(*ab);
-                    if (cb::apply_blueprint_edit(bp, "panel.create", trial_create, ctx_.resolver).error) continue;
+                    if (cb::apply_blueprint_edit(caliper_ui::luau_checks(), bp, "panel.create", trial_create, ctx_.resolver).error) continue;
                     create = std::move(trial_create);
                     bound_ok = true;
                     break;
@@ -1785,11 +1782,11 @@ NodeEditPlan NodeEditPlanner::plan_add_node(const NodeAddRequest& req) const {
                         const auto ab = pane_auto_bind(prim, sid, sh);
                         if (!ab) continue;
                         cb::BlueprintEdit step1 =
-                            cb::apply_blueprint_edit(bp, "source.add", {{"id", sid}, {"catalog", cid}}, ctx_.resolver);
+                            cb::apply_blueprint_edit(caliper_ui::luau_checks(), bp, "source.add", {{"id", sid}, {"catalog", cid}}, ctx_.resolver);
                         if (step1.error) continue;
                         json trial_create = create;
                         trial_create["bind"] = pane_bind_json(*ab);
-                        if (cb::apply_blueprint_edit(step1.blueprint, "panel.create", trial_create, ctx_.resolver).error)
+                        if (cb::apply_blueprint_edit(caliper_ui::luau_checks(), step1.blueprint, "panel.create", trial_create, ctx_.resolver).error)
                             continue;
                         plan.commands.push_back(make_cmd("source.add", {{"id", sid}, {"catalog", cid}}));
                         create = std::move(trial_create);
@@ -1813,7 +1810,7 @@ NodeEditPlan NodeEditPlanner::plan_add_node(const NodeAddRequest& req) const {
                 blueprint::Blueprint trial = bp;
                 bool trial_ok = true;
                 for (const auto& c : plan.commands) {
-                    cb::BlueprintEdit step = cb::apply_blueprint_edit(trial, c.name, c.args, ctx_.resolver);
+                    cb::BlueprintEdit step = cb::apply_blueprint_edit(caliper_ui::luau_checks(), trial, c.name, c.args, ctx_.resolver);
                     if (step.error) {
                         trial_ok = false;
                         break;

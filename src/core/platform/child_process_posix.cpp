@@ -17,36 +17,12 @@
 #include <sys/wait.h>
 #include <unistd.h>
 
-#if defined(__APPLE__)
-#include <crt_externs.h>
-#define CALIPER_ENVIRON (*_NSGetEnviron())
-#else
-extern char** environ;
-#define CALIPER_ENVIRON environ
-#endif
+#include "core/platform/spawn_posix.h"
+#include "protocol/platform/paths.h"
 
 namespace caliper_runner {
 
 namespace {
-
-// Asks posix_spawn to change the child's working folder. POSIX.1-2024 names
-// the call posix_spawn_file_actions_addchdir; older systems have the _np form.
-bool add_chdir(posix_spawn_file_actions_t* actions, const std::string& dir) {
-#if defined(__APPLE__) || (defined(__GLIBC__) && (__GLIBC__ > 2 || (__GLIBC__ == 2 && __GLIBC_MINOR__ >= 29)))
-#if defined(__clang__)
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Wdeprecated-declarations"
-#endif
-    return posix_spawn_file_actions_addchdir_np(actions, dir.c_str()) == 0;
-#if defined(__clang__)
-#pragma clang diagnostic pop
-#endif
-#else
-    (void)actions;
-    (void)dir;
-    return false;
-#endif
-}
 
 class PosixChild final : public ChildProcess {
 public:
@@ -122,7 +98,7 @@ private:
 
 std::vector<std::pair<std::string, std::string>> current_environment() {
     std::vector<std::pair<std::string, std::string>> out;
-    for (char** e = CALIPER_ENVIRON; e && *e; ++e) {
+    for (char** e = caliper::platform::environment(); e && *e; ++e) {
         const std::string kv(*e);
         const std::size_t eq = kv.find('=');
         if (eq == std::string::npos || eq == 0) continue;
@@ -164,7 +140,7 @@ std::unique_ptr<ChildProcess> start_child(const ChildSpec& spec, std::string* er
                                            O_WRONLY | O_CREAT | O_APPEND | O_NOFOLLOW, S_IRUSR | S_IWUSR);
     const int error_rc = posix_spawn_file_actions_adddup2(
         &actions, spec.inherit_stderr ? STDERR_FILENO : STDOUT_FILENO, STDERR_FILENO);
-    const bool chdir_ok = spec.cwd.empty() || add_chdir(&actions, spec.cwd);
+    const bool chdir_ok = spec.cwd.empty() || caliper::platform::add_chdir(&actions, spec.cwd);
 
     short flags = POSIX_SPAWN_SETSIGMASK | POSIX_SPAWN_SETSIGDEF | POSIX_SPAWN_SETPGROUP;
 #ifdef POSIX_SPAWN_CLOEXEC_DEFAULT

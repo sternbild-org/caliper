@@ -1,4 +1,5 @@
 // The builder session in the app (app_session.h).
+#include "runtime/interface_engine/luau_checks.h"
 #include "app/builder/app_session.h"
 #include "app/shell/stderr_line.h"
 #include "protocol/caliper_codes.gen.h"
@@ -792,6 +793,7 @@ struct AppSession::Impl {
                 previous.reset();
             }
             cb::SessionOptions so;
+            so.events = opt.events;
             so.scope_instrument_evaluations = true;
             so.on_instruments_changed = [this] {
                 instruments_saved.fetch_add(1, std::memory_order_acq_rel);
@@ -809,7 +811,7 @@ struct AppSession::Impl {
             so.on_state_problem = [this](const cb::Error& e) { queue_activity_log("session", e.code, e.message); };
             so.permissions_file = opt.permissions_file;
             so.protected_files = opt.protected_files;
-            cb::Session::Open o = cb::Session::open(opt.workspace, std::move(so));
+            cb::Session::Open o = cb::Session::open(caliper_ui::luau_checks(), opt.workspace, std::move(so));
             const bool recovered_document = o.session && o.session->displayed_open_blueprint().has_value();
             std::lock_guard<std::mutex> lock(m);
             open_ms = std::chrono::duration<double, std::milli>(Clock::now() - t0).count();

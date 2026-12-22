@@ -12,6 +12,7 @@
 #include <set>
 
 #include "core/blueprint/internal.h"
+#include "core/blueprint/luau_checks.h"
 #include "core/blueprint/validate_additions.h"
 #include "protocol/caliper_codes.gen.h"
 
@@ -110,8 +111,8 @@ struct Bound {
 
 class Validator {
 public:
-    Validator(const Blueprint& blueprint, const SourceResolver& resolver, ValidationReport& report)
-        : blueprint_(blueprint), resolver_(resolver), report_(report), sink_(report.diagnostics) {}
+    Validator(const LuauChecks& checks, const Blueprint& blueprint, const SourceResolver& resolver, ValidationReport& report)
+        : checks_(checks), blueprint_(blueprint), resolver_(resolver), report_(report), sink_(report.diagnostics) {}
 
     void run() {
         if (blueprint_.version < kFormatVersion || blueprint_.version > kLatestFormatVersion) {
@@ -504,7 +505,7 @@ private:
                             path + ".name");
             if (piece.description.size()) text(piece.description, path + ".description", limits::kTitleChars,
                                                TextKind::line, false);
-            programs::Verdict manifest = programs::check_piece_manifest(piece);
+            programs::Verdict manifest = check_manifest(checks_, piece);
             if (!manifest.ok()) {
                 if (manifest.where == "ui.luau") {
                     if (manifest.line)
@@ -1610,6 +1611,7 @@ private:
         }
     }
 
+    const LuauChecks& checks_;
     const Blueprint& blueprint_;
     const SourceResolver& resolver_;
     ValidationReport& report_;
@@ -1631,24 +1633,24 @@ private:
 
 }  // namespace
 
-ValidationReport validate(const Blueprint& blueprint, const SourceResolver& resolver) {
+ValidationReport validate(const LuauChecks& checks, const Blueprint& blueprint, const SourceResolver& resolver) {
     ValidationReport report;
     try {
-        Validator(blueprint, resolver, report).run();
+        Validator(checks, blueprint, resolver, report).run();
     } catch (...) {
         report.diagnostics.push_back({Severity::error, caliper_codes::kBlueprintInternal, "The blueprint library failed unexpectedly.", ""});
     }
     return report;
 }
 
-ValidationReport check_toml(std::string_view text, const SourceResolver& resolver) {
+ValidationReport check_toml(const LuauChecks& checks, std::string_view text, const SourceResolver& resolver) {
     ParseResult parsed = parse_toml(text);
     if (!parsed.ok()) {
         ValidationReport report;
         report.diagnostics = std::move(parsed.diagnostics);
         return report;
     }
-    ValidationReport report = validate(parsed.blueprint, resolver);
+    ValidationReport report = validate(checks, parsed.blueprint, resolver);
     locate(report.diagnostics, parsed.positions);
     return report;
 }

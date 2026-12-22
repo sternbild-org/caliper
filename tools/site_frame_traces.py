@@ -24,7 +24,7 @@ MN_COMMON = "examples/mnist/mnist_common.hpp"
 TORCH = "sdk/instrument/include/caliper/adapters/torch.hpp"
 MR = "src/runtime/renderer/metal_renderer.mm"
 VR = "src/runtime/renderer/vulkan_renderer.cpp"
-CU = "src/compute/device/cuda/interop_win.cpp"
+CU = "src/compute/device/cuda/platform/interop_win.cpp"
 KERNEL = "src/compute/device/cuda/kernels/cmap_direct.cu"
 
 # A ref is (path, text) or (path, text, anchor): the line holding text, the first one after the anchor's line when

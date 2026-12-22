@@ -5,7 +5,7 @@
 #include "protocol/base/load_log.h"
 #include "protocol/caliper_codes.gen.h"
 
-#if defined(__ARM_NEON) && defined(__aarch64__) && !defined(_WIN32)
+#if defined(__ARM_NEON) && defined(__aarch64__) && defined(CALIPER_SENDER_NEON)
 #include <arm_neon.h>
 #endif
 
@@ -36,7 +36,6 @@ const char* kNotBuilt =
 }  // namespace
 
 void NetSender::set_global_watch_capabilities(bool on) { g_watch_caps.store(on); }
-bool NetSender::global_watch_capabilities() { return g_watch_caps.load(); }
 uint64_t NetSender::encode_failed_count() { return g_encode_failed.load(std::memory_order_relaxed); }
 
 SharedBytes NetSender::encode_message(const wire::Message& m) {
@@ -504,23 +503,6 @@ int NetSender::controllers_count() {
     return n;
 }
 
-bool NetSender::has_capability_peer(const std::string& cap) {
-    std::lock_guard<std::mutex> g(mu_);
-    for (const auto& [id, l] : links_) {
-        if (!l.closing && l.attached && link_has_cap(l, cap)) return true;
-    }
-    return false;
-}
-
-std::vector<ConnId> NetSender::peers_with_capability(const std::string& cap) {
-    std::lock_guard<std::mutex> g(mu_);
-    std::vector<ConnId> out;
-    for (const auto& [id, l] : links_) {
-        if (!l.closing && l.attached && link_has_cap(l, cap)) out.push_back(id);
-    }
-    return out;
-}
-
 bool NetSender::peer_may_control(ConnId c) {
     std::lock_guard<std::mutex> g(mu_);
     auto it = links_.find(c);
@@ -721,7 +703,7 @@ void NetSender::host_stats(Snap& s) {
     auto range = [&](const float* p, size_t n, double* lo, double* hi) {
         float a = pos_inf, b = neg_inf;
         size_t i = 0;
-#if defined(__ARM_NEON) && defined(__aarch64__) && !defined(_WIN32)
+#if defined(__ARM_NEON) && defined(__aarch64__) && defined(CALIPER_SENDER_NEON)
         if (n >= 8) {
             float32x4_t a0 = vdupq_n_f32(pos_inf), a1 = a0, b0 = vdupq_n_f32(neg_inf), b1 = b0;
             for (; i + 8 <= n; i += 8) {
@@ -755,7 +737,7 @@ void NetSender::host_stats(Snap& s) {
         if (d < 1 || d > 3 || n * d * 4 > s.data.size()) return;
         float a[3] = {pos_inf, pos_inf, pos_inf}, b[3] = {neg_inf, neg_inf, neg_inf};
         size_t i = 0;
-#if defined(__ARM_NEON) && defined(__aarch64__) && !defined(_WIN32)
+#if defined(__ARM_NEON) && defined(__aarch64__) && defined(CALIPER_SENDER_NEON)
         if (d == 3 || d == 2) {
             const float32x4_t inf = vdupq_n_f32(pos_inf), ninf = vdupq_n_f32(neg_inf);
             float32x4_t lx = inf, ly = inf, lz = inf, hx = ninf, hy = ninf, hz = ninf;

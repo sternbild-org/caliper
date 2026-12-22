@@ -2,11 +2,10 @@
 # interface, the merging Catalog, an in-memory provider and the tensor sampler
 # (design/catalog.md).
 add_library(caliper_builder_catalog STATIC
-    catalog_entry.cpp
     catalog.cpp
     memory_provider.cpp
     tensor_sample.cpp
-    text_util.cpp)
+    ${CALIPER_PAGE_CATALOG})
 target_include_directories(caliper_builder_catalog PUBLIC "${CALIPER_BUILDER_INCLUDE_ROOT}")
 target_link_libraries(caliper_builder_catalog PUBLIC nlohmann_json::nlohmann_json)
 target_compile_features(caliper_builder_catalog PUBLIC cxx_std_17)

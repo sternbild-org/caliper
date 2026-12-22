@@ -35,6 +35,19 @@ struct Folder {
 
 }  // namespace
 
+TEST_CASE("whole file: a reader still sees the old file after a partial write and flush") {
+    Folder folder;
+    const auto target = folder.path / "link.txt";
+    REQUIRE_FALSE(caliper::write_whole_file(target, "old", caliper::FileDurability::process));
+    auto fill = [&](std::FILE* out) {
+        if (std::fputs("first", out) < 0 || std::fflush(out) != 0) return false;
+        CHECK(read_text(target) == "old");
+        return std::fputs(" last", out) >= 0;
+    };
+    REQUIRE_FALSE(caliper::write_whole_file(target, fill, caliper::FileDurability::process));
+    CHECK(read_text(target) == "first last");
+}
+
 TEST_CASE("whole file: the new content replaces the old file and no new file stays") {
     Folder folder;
     const fs::path target = folder.path / "api.json";

@@ -10,11 +10,7 @@
 #                          process code compiles and is not tested)
 set(_runner_dir ${CMAKE_SOURCE_DIR}/src/core/runner)
 add_library(caliper_runner STATIC ${_runner_dir}/model_runner.cpp ${_runner_dir}/run_connection.cpp)
-if(WIN32)
-    target_sources(caliper_runner PRIVATE ${_runner_dir}/../platform/child_process_win.cpp)
-else()
-    target_sources(caliper_runner PRIVATE ${_runner_dir}/../platform/child_process_posix.cpp)
-endif()
+target_link_libraries(caliper_runner PRIVATE caliper_child_process)
 target_link_libraries(caliper_runner PUBLIC caliper_builder_session caliper_net caliper_app_paths)
 target_link_libraries(caliper_runner PRIVATE caliper_workspace_files)
 target_include_directories(caliper_runner PUBLIC ${CMAKE_SOURCE_DIR}/src)
@@ -22,7 +18,6 @@ set_target_properties(caliper_runner PROPERTIES CXX_STANDARD 17 CXX_STANDARD_REQ
 if(NOT MSVC)
     target_compile_options(caliper_runner PRIVATE -Wall -Wextra)
 endif()
-target_link_libraries(caliper PRIVATE caliper_runner)
 
 if(BUILD_TESTS AND TARGET doctest::doctest AND NOT WIN32)
     # A Python that imports Caliper Py from this checkout: the acceptance Python, else
@@ -33,7 +28,7 @@ if(BUILD_TESTS AND TARGET doctest::doctest AND NOT WIN32)
     endif()
     add_executable(caliper_runner_tests ${_runner_dir}/tests/test_model_runner.cpp)
     target_include_directories(caliper_runner_tests PRIVATE ${CMAKE_SOURCE_DIR}/tests)
-    target_link_libraries(caliper_runner_tests PRIVATE caliper_runner caliper_builder_test_main doctest::doctest)
+    target_link_libraries(caliper_runner_tests PRIVATE caliper_runner caliper_builder_test_main)
     target_compile_definitions(caliper_runner_tests PRIVATE
         CALIPER_RUNNER_TEST_PYTHON="${_runner_python}"
         CALIPER_RUNNER_PYTHONPATH="${CMAKE_SOURCE_DIR}/sdk/python"
@@ -43,10 +38,4 @@ if(BUILD_TESTS AND TARGET doctest::doctest AND NOT WIN32)
     add_test(NAME caliper_runner COMMAND caliper_runner_tests)
     set_tests_properties(caliper_runner PROPERTIES LABELS "builder" TIMEOUT 0 COST 42
         ENVIRONMENT "CALIPER_AGENT_OFFLINE=1;CALIPER_DATA_DIR=${CMAKE_CURRENT_BINARY_DIR}/app-data/caliper_runner")
-endif()
-
-if(BUILD_TESTS AND NOT WIN32)
-    add_executable(caliper-interpret-command-host ${CMAKE_SOURCE_DIR}/tests/commands/interp/command_host.cpp)
-    target_link_libraries(caliper-interpret-command-host PRIVATE caliper_runner caliper_builder_session_host)
-    target_compile_features(caliper-interpret-command-host PRIVATE cxx_std_17)
 endif()
