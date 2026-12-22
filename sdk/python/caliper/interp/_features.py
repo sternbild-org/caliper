@@ -11,7 +11,8 @@ import torch
 
 from .._codes_gen import INTERVENE_BAD_REQUEST
 from .._intervention_protocol import InterventionError
-from ._memory import autorelease_scope
+from .._autorelease_mac import autorelease_scope
+from .._machine_budget import CleanStop
 
 if TYPE_CHECKING:
     from ._backend import Backend
@@ -234,7 +235,6 @@ class _FeatureLayerGroup:
         return acts_mod, touched_features
 
     def _apply_transcoder(self, module, args, output):
-        from ._memory import CleanStop
         x_in = self._cached_input
         self._cached_input = None
         if x_in is None:
@@ -281,7 +281,6 @@ class _FeatureLayerGroup:
         return self._run_sae(x_in, output)
 
     def _run_sae(self, x_in: torch.Tensor, output: torch.Tensor):
-        from ._memory import CleanStop
         active = self._active_members(self.members[0].is_muted) if self.members else []
         if not active:
             return None
@@ -333,7 +332,6 @@ class _FeatureHook:
         self.group.close_if_empty()
 
     def fail(self, exc: BaseException) -> None:
-        from ._memory import CleanStop
         self.errors += 1
         self.error = f"{type(exc).__name__}: {exc}"[:300]
         cb = self.on_error

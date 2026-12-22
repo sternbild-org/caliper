@@ -4,11 +4,11 @@ import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 
-import { COLORMAPS } from '../src/protocol/messages.js';
-import { colormapLut } from '../src/render/colormap.js';
-import { FLAT_POINT, BLUEPRINT_COLORMAP_NAMES, isBlueprintColormapName, blueprintColormapLut } from '../src/render/colormaps.gen.js';
-import { CATEGORICAL, HOUSE_PIGMENTS, TOKENS } from '../src/render/palette.gen.js';
-import { C } from '../src/views/theme.js';
+import { COLORMAPS } from '../../sdk/js/protocol/messages.js';
+import { colormapLut } from '../../sdk/js/colors/colormap.js';
+import { FLAT_POINT, BLUEPRINT_COLORMAP_NAMES, isBlueprintColormapName, blueprintColormapLut } from '../../sdk/js/colors/colormaps.gen.js';
+import { CATEGORICAL, HOUSE_PIGMENTS, TOKENS } from '../../sdk/js/colors/palette.gen.js';
+import { C } from '../../sdk/js/views/theme.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(here, '..', '..');

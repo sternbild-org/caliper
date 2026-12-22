@@ -4,15 +4,15 @@
 // that have an adapter), fed the same fixed scene by mock_server.py --scene:
 // the box with its ticks, the default camera, the depth cues and the rotate
 // toggle, so the WebAssembly views are compared with the Canvas 2D view.
-// web/wasm/README.md and web/src/views/box3d.ts describe them. The last test holds the
+// web/wasm/README.md and sdk/js/views/box3d.ts describe them. The last test holds the
 // WebAssembly points view's draw by the library piece points@1 to its initial payload draw.
 
 import { test, type Page } from '@playwright/test';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { CAMERA } from '../src/views/camera.js';
-import { PALETTE } from '../src/render/colormap.js';
+import { CAMERA } from '../../sdk/js/views/camera.js';
+import { PALETTE } from '../../sdk/js/colors/colormap.js';
 import { bodyPixels, drawn, expect, serve, shotPath, WEB } from './util.js';
 import { HAVE_PYTHON, startProducer, WASM, type Producer } from './producer.js';
 
@@ -96,7 +96,7 @@ test('a point in front of the target is drawn larger than one behind it, which i
   try {
     const which = renderers(info.project.name);
     await open(page, prod, which);
-    // Depth-cue dimming (web/src/views/points.ts, points@1 draw.wgsl):
+    // Depth-cue dimming (sdk/js/views/points.ts, points@1 draw.wgsl):
     // Bbox is [-1, 1]^3 (radius sqrt(3)) and the far point sits at (-0.45, -0.45, -0.45).
     // Along the default camera direction e, w_far - fadeW0 = -dot(p_far, e), and
     // fade = 1 - 0.5 * (w_far - fadeW0) / radius. Both TS (1/32 sprite step) and WGSL

@@ -15,14 +15,26 @@ CW, CH = 320, 240
 
 @pytest.fixture(scope="module", autouse=True)
 def canvas():
-    caliper.offscreen(CW, CH)
-    yield
+    yield caliper.offscreen(CW, CH)
     caliper.close()
 
 
 @pytest.fixture(autouse=True)
 def _need_live_views():
     live_views_or_skip()
+
+
+def test_frame_stats_reset_keeps_the_frame_total(canvas):
+    canvas.core.frame_stats(reset=True)
+    caliper.frame()
+    stats = canvas.core.frame_stats(reset=True)
+    # One explicit frame separates the two resets on this synchronous canvas.
+    assert stats["window_frames"] == 1
+    assert stats["copies"] == stats["last_frame_copies"]
+    assert stats["copy_bytes"] == stats["last_frame_copy_bytes"]
+    after = canvas.core.frame_stats()
+    assert after["frames"] == stats["frames"]
+    assert after["window_frames"] == after["copies"] == after["copy_bytes"] == 0
 
 
 @pytest.mark.parametrize("device", DEVICES)

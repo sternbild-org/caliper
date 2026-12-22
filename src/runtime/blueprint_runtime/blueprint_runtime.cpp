@@ -263,7 +263,7 @@ void draw_progress_overlay(const PanelProgress& prog, const ImRect& c, const Blu
                 const float fill_w = std::round(bar_w * frac);
                 if (fill_w > 0.0f) dl->AddRectFilled(b0, ImVec2(b0.x + fill_w, b1.y), L.accent);
             } else {
-                caliper_ui::draw_activity_mark(dl, b0, b1, L.accent, s);
+                sternbild::activity_mark(dl, b0, b1, L.accent, s);
             }
             dl->AddRect(b0, b1, L.rule);
         }
@@ -369,13 +369,6 @@ bool BlueprintColorKey::find_index(const std::string& name, size_t* out) const {
 
 ImU32 BlueprintColorKey::color(const std::string& name) {
     return blueprint_palette_color(index(name));
-}
-
-bool BlueprintColorKey::find(const std::string& name, ImU32* out) const {
-    size_t i = 0;
-    if (!find_index(name, &i)) return false;
-    *out = blueprint_palette_color(i);
-    return true;
 }
 
 // ---- textures -----------------------------------------------------------------------
@@ -5815,10 +5808,6 @@ bool OffscreenUiSession::has_program() const {
 
 std::size_t OffscreenUiSession::collect_garbage() {
     return impl_ ? impl_->ui_host.collect_garbage() : 0;
-}
-
-std::size_t OffscreenUiSession::current_memory_bytes() const {
-    return impl_ ? impl_->ui_host.current_memory_bytes() : 0;
 }
 
 std::size_t OffscreenUiSession::peak_memory_bytes() const {

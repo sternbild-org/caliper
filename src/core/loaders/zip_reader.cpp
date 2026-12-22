@@ -110,14 +110,6 @@ Error inflate_member(InputFile& file, const ZipEntry& e, std::vector<uint8_t>* o
 
 }  // namespace
 
-bool zip_has_deflate() {
-#ifdef CALIPER_BUILDER_HAVE_ZLIB
-    return true;
-#else
-    return false;
-#endif
-}
-
 Error read_zip_directory(InputFile& f, const ReaderLimits& limits, std::vector<ZipEntry>* entries) {
     const std::string& where = f.path();
     const uint64_t size = f.size();
