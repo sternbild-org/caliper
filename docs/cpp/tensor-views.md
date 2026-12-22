@@ -100,4 +100,4 @@ When a program holds many layers, register one grouped view with `caliper::offer
 
 ## Rate Limits and Shutdown
 
-Snapshot views default to `kDefaultRateHz` (`60.0` Hz). Local series publication defaults to `0.0`. Set `rate_hz = 0.0` to snapshot on every call when a slot is free. Set a lower frequency to reduce CPU and socket work. Call `caliper::close()` before program exit to stop background threads and remove local session files cleanly.
+New heatmaps, images, point clouds and histograms default to `kDefaultRateHz` (`60.0` Hz). Audio and local series publication default to `0.0`. Set `rate_hz = 0.0` to snapshot on every call when a slot is free. Set a lower frequency to reduce CPU and socket work. Call `caliper::close()` before program exit to stop background threads and remove local session files cleanly.
