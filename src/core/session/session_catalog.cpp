@@ -71,8 +71,10 @@ struct Session::Impl::LoaderWork {
 
 CommandOutput Session::Impl::loader_job(const CommandContext& ctx,
         CommandOutput (LoaderWork::*operation)(const CommandInvocation&), bool allow_python) {
-    auto inputs = std::make_tuple(store->job_handle(), workspace, ctx.invocation, operation, allow_python);
-    return jobs->prepare(*ctx.drain, ctx, std::move(inputs), [](auto values, JobControl& control) -> CommandJobs::Reply {
+    auto gather = [](const DrainToken&, Impl& owner, const CommandContext& request, auto operation, bool allow_python) {
+        return std::make_tuple(owner.store->job_handle(), owner.workspace, request.invocation, operation, allow_python);
+    };
+    return jobs->prepare(*ctx.drain, ctx, gather, [](auto values, JobControl& control) -> CommandJobs::Reply {
         auto [source, root, inv, run, python] = std::move(values);
         LoaderWork work{std::move(source), std::move(root), python, &control, {}};
         CommandJobs::Reply out = (work.*run)(inv);
@@ -81,7 +83,7 @@ CommandOutput Session::Impl::loader_job(const CommandContext& ctx,
             owner.provider->touch();
         };
         return out;
-    });
+    }, operation, allow_python);
 }
 
 // Checks the input path of a loader for its origin, and grants a path
@@ -193,8 +195,10 @@ CommandOutput Session::Impl::data_query(const CommandContext& ctx) {
                   int_arg(a, "timeout_ms", 0), 0,
                   static_cast<std::int64_t>(std::numeric_limits<std::uint32_t>::max())))
             : default_query_silence_ms();
-    auto inputs = std::make_tuple(store->job_handle(), str_arg(a, "sql"), limit, timeout_ms, cursor);
-    return jobs->prepare(*ctx.drain, ctx, std::move(inputs), [](auto values, JobControl& control) -> CommandJobs::Reply {
+    auto gather = [](const DrainToken&, Impl& owner, const CommandContext& request, auto limit, auto timeout, auto cursor) {
+        return std::make_tuple(owner.store->job_handle(), str_arg(request.invocation.args, "sql"), limit, timeout, cursor);
+    };
+    return jobs->prepare(*ctx.drain, ctx, gather, [](auto values, JobControl& control) -> CommandJobs::Reply {
         auto [source, sql, count, timeout, cursor] = std::move(values);
         QueryResult q = source.query(sql, count, timeout, cursor, &control);
         if (q.error) {
@@ -227,7 +231,7 @@ CommandOutput Session::Impl::data_query(const CommandContext& ctx) {
                                   {"next_cursor", next_cursor_json},
                                   {"truncated", truncated},
                                   {"elapsed_ms", q.elapsed_ms}});
-    });
+    }, limit, timeout_ms, cursor);
 }
 
 // The undo of commands that created loaders: deletes them if their recipes

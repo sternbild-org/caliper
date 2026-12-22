@@ -118,12 +118,16 @@ A stand-alone relay has no workspace or journal.
 
 A [command job](../reference/wire-protocol.md#command-events) returns its ID on the first drain after approval.
 The workspace owns one command worker because a loader run or file change can depend on the previous write.
+The drain keeps the caller's arguments while a job waits.
+After the previous reply, the drain grants the next job its turn.
+Only then does it read the document, history and store for that job.
+A save thus follows a rename of the same document.
 The worker receives values, immutable snapshots and store handles.
 Its function cannot capture the session.
 It can report progress but cannot change the session.
 It posts a reply to the queue, then the drain applies the change and publishes the end.
 From admission to that end, a file job reserves the workspace files and a loader job reserves the loader store.
-The worker runs later jobs in order.
+The worker runs later jobs in order. A history move can change what a later edit means.
 The frame thread cannot wait for those resources because it must draw the next frame.
 A conflicting write, undo or redo returns `command.busy` with the job ID in `error.job`.
 If a different process holds the file lock, the refusal has no job ID.

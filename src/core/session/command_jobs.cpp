@@ -4,6 +4,7 @@
 #include "core/events_json.gen.h"
 #include "protocol/caliper_codes.gen.h"
 #include <algorithm>
+#include <utility>
 
 namespace caliper_builder {
 
@@ -13,13 +14,17 @@ struct CommandJobs::Job {
     std::string name;
     std::string origin;
     Event record;
+    std::string command_id;
     JobControl control;
+    GatherInputs gather;
     Work work;
     CommandOutput::Finish complete;
 };
 
-CommandJobs::CommandJobs(Session::Impl& session, CommandQueue& queue, EventRing& ring, std::function<bool()> critical_pressure)
-    : session_(session), queue_(queue), ring_(ring), critical_pressure_(std::move(critical_pressure)) {
+CommandJobs::CommandJobs(Session::Impl& session, CommandQueue& queue, EventRing& ring,
+                         std::function<bool()> critical_pressure, Worker worker)
+    : session_(session), queue_(queue), ring_(ring), critical_pressure_(std::move(critical_pressure)),
+      manual_(std::move(worker)) {
     queue_.on_shutdown([this] { stop(); });
 }
 
@@ -46,45 +51,76 @@ void CommandJobs::publish(Job& job, JobState state, std::shared_ptr<const Comman
     ring_.publish(std::move(e), &job.record, state == JobState::Removed);
 }
 
-CommandOutput CommandJobs::admit(const DrainToken&, const CommandContext& ctx, Work work) {
+CommandOutput CommandJobs::admit(const DrainToken&, const CommandContext& ctx, GatherInputs gather) {
     queue_.check_sequence();
     const auto& inv = ctx.invocation;
     std::string label = inv.name;
     if (inv.args.contains("id") && inv.args["id"].is_string()) label += " " + inv.args["id"].get<std::string>();
     CommandOutput out;
     out.start = [this, resource = ctx.descriptor.job, id = inv.id, name = inv.name, origin = inv.origin, label = std::move(label),
-                 work = std::move(work)](CommandOutput::Finish complete) mutable {
+                 gather = std::move(gather)](CommandOutput::Finish complete) mutable {
         const auto number = next_job_id();
         auto& job = *jobs_.emplace(number, std::make_unique<Job>()).first->second;
         job.event = {number, label, JobState::Accepted, 0, {}, {}};
         job.resource = resource;
         job.name = name;
         job.origin = command_origin_name(origin);
-        job.work = std::move(work);
+        job.command_id = id;
+        job.gather = std::move(gather);
         job.complete = std::move(complete);
         publish(job, JobState::Accepted);
-        auto refuse = [this, &job, &label](const std::string& message) {
-            job.work = {};  // A refused job must release its workspace snapshot.
-            // Defer even a refusal until the caller can subscribe to the end.
-            queue_.post_reply([this, &job, error = Error(caliper_codes::kCommandFailed, message, label)] {
-                finish(queue_.token(), job, CommandOutput::fail(error));
-            });
-        };
         if (critical_pressure_ && critical_pressure_()) {
-            refuse("The job was refused due to critical system memory pressure.");
-        } else try {
-            if (!worker_.joinable()) worker_ = std::thread([this] { run(); });
-            {
-                std::lock_guard<std::mutex> lock(mutex_);
-                waiting_.push_back(&job);
-            }
-            changed_.notify_one();
-        } catch (const std::system_error& e) {
-            refuse(e.what());
+            job.gather = {};
+            // Defer even a refusal until the caller can subscribe to the end.
+            queue_.post_reply([this, &job] {
+                finish(queue_.token(), job, CommandOutput::fail(Error(caliper_codes::kCommandFailed,
+                    "The job was refused due to critical system memory pressure.", job.name)));
+            });
+        } else {
+            waiting_.push_back(&job);
+            grant(queue_.token());
         }
         return CommandResult::success(id, {{"job", number}});
     };
     return out;
+}
+
+void CommandJobs::grant(const DrainToken& token) {
+    if (active_ || waiting_.empty() || stopping_) return;
+    active_ = waiting_.front();
+    waiting_.pop_front();
+    Job& job = *active_;
+    auto gather = std::move(job.gather);
+    try {
+        job.work = gather(token, session_);
+        if (manual_) {
+            // A manual executor can hold a task beyond cancellation or shutdown.
+            manual_leg_ = std::make_shared<std::function<void()>>([this, &job] {
+                manual_leg_.reset();
+                execute(job);
+            });
+            manual_([task = std::weak_ptr<std::function<void()>>(manual_leg_)] {
+                if (auto run = task.lock()) (*run)();
+            });
+            return;
+        }
+        if (!worker_.joinable()) worker_ = std::thread([this] { run(); });
+        {
+            std::lock_guard<std::mutex> lock(mutex_);
+            ready_ = &job;
+        }
+        changed_.notify_one();
+        return;
+    } catch (const std::exception& e) {
+        queue_.post_reply([this, &job, message = std::string(e.what())] {
+            finish(queue_.token(), job, CommandOutput::fail(Error(caliper_codes::kCommandHandlerFailed, message, job.name)));
+        });
+    } catch (...) {
+        queue_.post_reply([this, &job] {
+            finish(queue_.token(), job, CommandOutput::fail(Error(caliper_codes::kCommandHandlerFailed,
+                "The job inputs could not be prepared.", job.name)));
+        });
+    }
 }
 
 void CommandJobs::run() {
@@ -92,25 +128,28 @@ void CommandJobs::run() {
         Job* job;
         {
             std::unique_lock<std::mutex> lock(mutex_);
-            changed_.wait(lock, [&] { return stopping_ || !waiting_.empty(); });
-            if (waiting_.empty()) return;
-            job = waiting_.front();
-            waiting_.pop_front();
+            changed_.wait(lock, [&] { return stopping_ || ready_; });
+            if (!ready_) return;
+            job = std::exchange(ready_, nullptr);
         }
-        Reply out;
-        try {
-            auto work = std::move(job->work);
-            if (!job->control.cancelled()) {
-                publish(*job, JobState::Started);
-                out = work(job->control);
-            }
-        } catch (const std::exception& e) {
-            out = CommandOutput::fail(Error(caliper_codes::kCommandHandlerFailed, e.what(), job->name));
-        } catch (...) {
-            out = CommandOutput::fail(Error(caliper_codes::kCommandHandlerFailed, "The command worker failed.", job->name));
-        }
-        queue_.post_reply([this, job, out = std::move(out)]() mutable { finish(queue_.token(), *job, std::move(out)); });
+        execute(*job);
     }
+}
+
+void CommandJobs::execute(Job& job) {
+    Reply out;
+    try {
+        auto work = std::move(job.work);
+        if (!job.control.cancelled()) {
+            publish(job, JobState::Started);
+            out = work(job.control);
+        }
+    } catch (const std::exception& e) {
+        out = CommandOutput::fail(Error(caliper_codes::kCommandHandlerFailed, e.what(), job.name));
+    } catch (...) {
+        out = CommandOutput::fail(Error(caliper_codes::kCommandHandlerFailed, "The command worker failed.", job.name));
+    }
+    queue_.post_reply([this, &job, out = std::move(out)]() mutable { finish(queue_.token(), job, std::move(out)); });
 }
 
 void CommandJobs::finish(const DrainToken& token, Job& job, Reply out) {
@@ -129,8 +168,16 @@ void CommandJobs::finish(const DrainToken& token, Job& job, Reply out) {
             out = CommandOutput::fail(Error(caliper_codes::kCommandHandlerFailed, "The job reply failed.", job.name));
         }
     }
+    // Every subscriber needs an end even if the registry cannot record the result.
     auto complete = std::move(job.complete);
-    auto result = complete(std::move(out));
+    CommandResult result;
+    try {
+        result = complete(std::move(out));
+    } catch (const std::exception& e) {
+        result = CommandResult::failure(job.command_id, Error(caliper_codes::kCommandHandlerFailed, e.what(), job.name));
+    } catch (...) {
+        result = CommandResult::failure(job.command_id, Error(caliper_codes::kCommandHandlerFailed, "The job completion failed.", job.name));
+    }
     const auto state = result.ok ? JobState::Done :
         result.error.code == caliper_codes::kCommandCancelled ? JobState::Cancelled : JobState::Failed;
     auto end = std::make_shared<const CommandResult>(std::move(result));
@@ -142,6 +189,10 @@ void CommandJobs::finish(const DrainToken& token, Job& job, Reply out) {
     if (finished_.size() > ring_.capacity()) {
         remove(*jobs_.at(finished_.front()));
         finished_.pop_front();
+    }
+    if (&job == active_) {
+        active_ = nullptr;
+        grant(token);
     }
 }
 
@@ -173,24 +224,22 @@ bool CommandJobs::cancel(const DrainToken& token, std::uint64_t id) {
     auto it = jobs_.find(id);
     if (it == jobs_.end() || !it->second->complete) return false; // A finished job has no work to cancel.
     Job& job = *it->second;
-    {
-        // Taking the job and withdrawing it are mutually exclusive. After
-        // the worker takes it, only the worker reply can end it.
-        std::unique_lock<std::mutex> lock(mutex_);
-        const auto pending = std::find(waiting_.begin(), waiting_.end(), &job);
-        if (pending == waiting_.end()) {
-            lock.unlock(); // An interrupt can call a library outside the worker queue.
-            return job.control.cancel();
-        }
-        waiting_.erase(pending);
-    }
+    // Only the drain can withdraw a waiting request. A granted job owns its reply.
+    const auto pending = std::find(waiting_.begin(), waiting_.end(), &job);
+    if (pending != waiting_.end()) waiting_.erase(pending);
+    else if (active_ == &job && manual_leg_) {
+        manual_leg_.reset();
+        job.work = {};
+    } else return job.control.cancel();
     job.control.cancel();
-    job.work = {};
+    job.gather = {};
     finish(token, job, {});
     return true;
 }
 
 void CommandJobs::stop() {
+    while (!waiting_.empty()) cancel(queue_.token(), waiting_.front()->event.job);
+    if (manual_leg_) cancel(queue_.token(), active_->event.job);
     for (auto& [id, job] : jobs_) job->control.cancel();
     {
         std::lock_guard<std::mutex> lock(mutex_);

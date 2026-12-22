@@ -14,7 +14,11 @@
 
 #include <doctest/doctest.h>
 
+#include <algorithm>
 #include <chrono>
+#include <deque>
+#include <functional>
+#include <future>
 #include <set>
 #include <thread>
 
@@ -762,6 +766,64 @@ TEST_CASE("a bundled instrument stays read-only and its saved files can be copie
     write_text(f.ws + "/.caliper-bundled-files.json", "{");
     CHECK(err(*f.s, "instrument.save", {{"overwrite", true}}) == "session.io");
     CHECK(read_text(f.ws + "/" + path) == saved);
+}
+
+TEST_CASE("shutdown ends a command before its manual worker starts") {
+    Fixture f("job-before-start");
+    std::function<void()> task;
+    SessionOptions options;
+    options.job_worker = [&](auto run) { task = std::move(run); };
+    f.reopen(std::move(options));
+    CommandInvocation list;
+    list.name = "instrument.list";
+    auto result = f.s->queue().submit_following(std::move(list));
+    f.s->queue().drain();
+    REQUIRE(task);
+    f.s.reset();
+    CHECK(result.get().error.code == "command.cancelled");
+    task(); // A late executor no longer owns the cancelled work.
+}
+
+TEST_CASE("a file job reads the document after the preceding rename has its reply") {
+    Fixture f("file-job-grant");
+    ok(*f.s, "blueprint.new", {{"title", "Before"}});
+    ok(*f.s, "instrument.save", {{"id", "first"}});
+    std::deque<std::function<void()>> work;
+    SessionOptions options;
+    options.job_worker = [&](auto run) { work.push_back(std::move(run)); };
+    f.reopen(std::move(options));
+    ok(*f.s, "blueprint.set_text", {{"text", "caliper_blueprint = 4\n[instrument]\ntitle = 'Draft'\n"}});
+    auto& queue = f.s->queue();
+    auto submit = [&](const std::string& name, json args) {
+        CommandInvocation inv;
+        inv.name = name;
+        inv.args = std::move(args);
+        return queue.submit_following(std::move(inv));
+    };
+    auto rename = submit("instrument.rename", {{"id", "first"}, {"to", "second"}});
+    auto list = submit("instrument.list", json::object());
+    auto save = submit("instrument.save", {{"overwrite", true}});
+    queue.drain();
+    auto turn = [&](std::future<CommandResult>& reply) {
+        REQUIRE(work.size() == 1); // Only the holder has inputs for a worker.
+        auto run = std::move(work.front());
+        work.pop_front();
+        run();
+        CHECK(work.empty()); // Only the drain can grant the next job.
+        queue.drain();
+        auto result = reply.get();
+        REQUIRE_MESSAGE(result.ok, result.error.message);
+        return result.result;
+    };
+    turn(rename);
+    const auto rows = turn(list).at("instruments");
+    const auto row = std::find_if(rows.begin(), rows.end(), [](const json& item) { return item.at("id") == "second"; });
+    REQUIRE(row != rows.end());
+    CHECK(row->at("dirty") == true);
+    CHECK(turn(save).at("id") == "second");
+    CHECK_FALSE(fs::exists(f.ws + "/instruments/first"));
+    CHECK(read_text(f.ws + "/instruments/second/second.blueprint.toml").find("Draft") != std::string::npos);
+    CHECK_FALSE(f.s->open_blueprint()->dirty);
 }
 
 TEST_CASE("rename and remove restore both saved files and preserve the open draft across undo and redo") {

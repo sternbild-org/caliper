@@ -311,10 +311,13 @@ CommandOutput Session::Impl::piece_cmd(const CommandContext& ctx) {
     if (ctx.descriptor.job == CommandJob::files) {
         // The registry owns history on the drain. The worker reads a copy of
         // the open document and checks saved pins under the workspace lock.
-        const bool retained = ctx.invocation.name == "piece.remove" &&
-            history_pins_piece(args.at("name").get<std::string>(), args.at("version").get<std::uint32_t>());
-        auto inputs = std::make_tuple(ctx.invocation, ctx.descriptor, open_copy(), workspace, retained);
-        return jobs->prepare(*ctx.drain, ctx, std::move(inputs), [](auto values, JobControl& control) -> CommandJobs::Reply {
+        auto gather = [](const DrainToken&, Impl& owner, const CommandContext& request) {
+            const auto& inv = request.invocation;
+            const bool retained = inv.name == "piece.remove" &&
+                owner.history_pins_piece(inv.args.at("name").get<std::string>(), inv.args.at("version").get<std::uint32_t>());
+            return std::make_tuple(inv, request.descriptor, owner.open_copy(), owner.workspace, retained);
+        };
+        return jobs->prepare(*ctx.drain, ctx, gather, [](auto values, JobControl& control) -> CommandJobs::Reply {
             auto [inv, descriptor, draft, root, pinned] = std::move(values);
             return piece_command({inv, descriptor}, draft, root, PieceLibrary::builtin(), pinned, &control);
         });
@@ -745,7 +748,7 @@ Session::Open Session::open(const std::string& workspace, SessionOptions options
         im.checkpoint();
         im.queue = std::make_unique<CommandQueue>(*im.registry, im.options.queue);
         im.queue->on_applied([raw](const DrainToken&) { raw->checkpoint(); });
-        im.jobs = std::make_unique<CommandJobs>(im, *im.queue, *im.events, im.options.critical_pressure);
+        im.jobs = std::make_unique<CommandJobs>(im, *im.queue, *im.events, im.options.critical_pressure, im.options.job_worker);
         im.registry->set_history_guard([raw](const CommandDescriptor& command) -> Error {
             // History replays the original write on the drain. Deletion is
             // also a loader write, although its forward path has no job.
