@@ -630,6 +630,12 @@ End every GPU test binary with `CALIPER_GPU_TEST_MAIN()` instead of `DOCTEST_CON
 
 ## Test Hooks
 
+Both scripted UI drivers read each step condition from the last complete draw.
+A command can finish while the Jobs tray still shows it.
+The blueprint driver checks the worker, the tray layout and the target rectangle from the same frame.
+It waits for the layout to settle before it moves the pointer.
+If the target moves after that, the driver refuses the press and reports both points.
+
 Several test-only environment variables control scripted UI input, approval decisions, Python checks, and frame logging. The user page [Folders and Environment](../reference/folders-and-environment.md) omits these hooks:
 
 - `CALIPER_TEST_UI` and `CALIPER_TEST_BLUEPRINT_UI` accept scripted interaction grammars defined in `src/runtime/live/live_ui_driver.h` and `src/app/builder/blueprint_ui_driver.h`. `CALIPER_TEST_BLUEPRINT_UI_SHOTS` saves captures from scripted blueprint UI steps (`src/app/builder/blueprint_ui_driver.h`).

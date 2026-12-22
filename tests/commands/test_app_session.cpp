@@ -195,7 +195,7 @@ struct FrameLoop {
             activity.push_back({e, ob, d});
         };
         h.run_job = [this](const std::string& label, std::function<void()> fn) {
-            return jobs.submit(label, std::move(fn)).refusal;
+            return jobs.submit(label, std::move(fn));
         };
         if (!h.request_capture)
             h.request_capture = [this] {

@@ -74,6 +74,7 @@
 // drive it with a fake frame loop.
 // ============================================================================
 #include "protocol/base/memory_pressure.h"
+#include "core/jobs/job_system.h"
 
 #include <chrono>
 #include <cstdint>
@@ -234,9 +235,9 @@ public:
     // unless it says otherwise.
     struct Hooks {
         // Starts fn once on a worker thread, under a label for the jobs tray.
-        // An empty string means accepted. A refusal gives the reason and never calls fn.
+        // The host returns the job ID for the tray. A refusal never calls fn.
         // Without this hook, fn runs on a thread of its own.
-        std::function<std::string(const std::string& label, std::function<void()> fn)> run_job;
+        std::function<JobSystem::Submission(const std::string& label, std::function<void()> fn)> run_job;
         std::function<std::string()> info_json;      // the body of GET /v0/info
         std::function<std::string()> instruments_json;   // the body of GET /v0/instruments
         // `origin` is the command origin of whoever asked ("ui", "api",
@@ -329,6 +330,9 @@ public:
     // A long command runs on the worker: the frame thread must leave the
     // session's queue, registry, store and catalog alone this frame.
     bool worker_busy() const;
+    // The last command job on the frame thread. The tray reports its end
+    // after the worker releases the registry. Zero means no host job.
+    uint64_t worker_job() const;
     // instrument.list and piece.list release the document lock before they
     // scan files. Launch review can read the blueprint during either scan.
     bool worker_blocks_open_review() const;

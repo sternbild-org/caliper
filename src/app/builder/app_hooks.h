@@ -60,7 +60,7 @@ inline AppSession::Hooks app_session_hooks() {
     // The session's worker is a job of the host's job system, so a long
     // command shows in the jobs tray.
     h.run_job = [](const std::string& label, std::function<void()> fn) {
-        return host_job_system().submit(label, std::move(fn)).refusal;
+        return host_job_system().submit(label, std::move(fn));
     };
     h.info_json = [] {
         CliContext ctx;

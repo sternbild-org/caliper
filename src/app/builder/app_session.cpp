@@ -625,6 +625,7 @@ struct AppSession::Impl {
     bool failure_reported = false;
     int in_flight = 0;   // worker jobs that make or use the session
     std::atomic<WorkerTask> worker{WorkerTask::none};
+    uint64_t worker_job = 0;
     std::shared_ptr<HostBinding> binding;
     AppRunControl run_ctl;   // the session's run control from its adoption until close()
     std::mutex runner_m;     // coordinates set_model_runner() with critical-pressure stops
@@ -760,13 +761,13 @@ struct AppSession::Impl {
         if (hooks.log) hooks.log(event, object, detail);
     }
 
-    std::string run(const std::string& label, std::function<void()> fn) {
+    JobSystem::Submission run(const std::string& label, std::function<void()> fn) {
         if (hooks.run_job) return hooks.run_job(label, std::move(fn));
         std::thread thread;
         try {
             thread = std::thread(std::move(fn));
         } catch (const std::system_error&) {
-            return "The job could not start a worker thread.";
+            return {0, "The job could not start a worker thread."};
         }
         thread.detach();
         return {};
@@ -781,7 +782,7 @@ struct AppSession::Impl {
             state = State::opening;
             ++in_flight;
         }
-        std::string refusal = run("workspace", [this] {
+        auto job = run("workspace", [this] {
             InFlightGuard guard{this};
             const auto t0 = Clock::now();
             // Release the previous workspace lock before opening even the same folder again.
@@ -823,11 +824,11 @@ struct AppSession::Impl {
                 if (state == State::opening) state = State::failed;
             }
         });
-        if (!refusal.empty()) {
+        if (!job.refusal.empty()) {
             InFlightGuard guard{this};
             std::lock_guard<std::mutex> lock(m);
             if (state == State::opening) {
-                error = std::move(refusal);
+                error = std::move(job.refusal);
                 state = State::failed;
             }
         }
@@ -980,13 +981,14 @@ struct AppSession::Impl {
             ++in_flight;
             worker.store(task, std::memory_order_release);
         }
-        std::string refusal = run(label, [this, &q] {
+        auto job = run(label, [this, &q] {
             InFlightGuard guard{this, true};
             q.drain(1);
         });
-        if (!refusal.empty()) {
+        worker_job = job.id;
+        if (!job.refusal.empty()) {
             InFlightGuard guard{this, true};
-            q.reject_next(cb::Error(caliper_codes::kCommandFailed, std::move(refusal), label));
+            q.reject_next(cb::Error(caliper_codes::kCommandFailed, std::move(job.refusal), label));
         }
     }
 
@@ -1522,6 +1524,8 @@ std::string AppSession::open_error() const {
 
 const std::string& AppSession::workspace() const { return impl_->opt.workspace; }
 
+uint64_t AppSession::worker_job() const { return impl_->worker_job; }
+
 bool AppSession::worker_busy() const { return impl_->worker_busy(); }
 
 bool AppSession::worker_blocks_open_review() const {
@@ -1775,6 +1779,7 @@ bool AppSession::opening() const { return false; }
 bool AppSession::restored_document() const { return false; }
 std::string AppSession::open_error() const { return "the builder is not in this build"; }
 const std::string& AppSession::workspace() const { return impl_->opt.workspace; }
+uint64_t AppSession::worker_job() const { return 0; }
 bool AppSession::worker_busy() const { return false; }
 bool AppSession::worker_blocks_open_review() const { return false; }
 bool AppSession::script_running() const { return false; }

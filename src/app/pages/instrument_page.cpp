@@ -153,6 +153,10 @@ int JobsTray::running_count() const {
     return static_cast<int>(std::count_if(views_.begin(), views_.end(), [](const auto& v) { return v.running; }));
 }
 
+bool JobsTray::running(uint64_t job) const {
+    return job && std::any_of(views_.begin(), views_.end(), [job](const auto& v) { return v.id == job && v.running; });
+}
+
 void JobsTray::clear_finished() {
     host_job_system().clear_finished();
     failed_.clear();
