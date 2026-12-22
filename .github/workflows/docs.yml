@@ -5,17 +5,13 @@ on:
     # The docs site, its theme and MkDocs config
     # (the landing site in site/ has its own fast check in site.yml),
     # the sources the docs embed as snippets, the docstrings and headers
-    # the API reference is built from, and the command table, piece
-    # definitions, and root docs checked here.
+    # the API reference is built from, piece definitions, and root docs checked
+    # here, and each output of tools/registry.py (test_registry.py compares).
     paths: ['docs/**', 'docs-theme/**', 'mkdocs.yml',
             'sdk/instrument/include/**', 'sdk/c/include/caliper/**', 'sdk/python/caliper/**', 'examples/**',
             'pyproject.toml', '.gitmodules', 'third_party/*',
             'cmake/Dependencies.cmake', 'web/package.json', 'web/docs-embed/**',
             'web/wasm/emscripten-version.txt', 'AGENTS.md', 'CLAUDE.md', 'CONTRIBUTING.md', 'README.md',
-            'src/core/commands/command_table.json', 'src/core/commands/command_rows.gen.h',
-            'src/core/commands/former_names.gen.h', 'src/app/api/command_callers.gen.h',
-            'tools/registry_commands.py', 'tools/registry_command_types.py', 'tools/registry_command_docs.py',
-            'tools/registry_command_bindings.py', 'sdk/python/caliper/agent/_commands_gen.py',
             'src/compute/programs/piece.h',
             'src/compute/programs/pieces.h',
             'src/compute/programs/piece_checks.cpp',
@@ -30,17 +26,9 @@ on:
             'tools/sanitizer_expectations.py', 'tests/commands/tools/test_sanitizer_expectations.py',
             'tools/sanitize-summary.py', 'tests/commands/tools/test_sanitize_summary.py',
             'tests/commands/tools/test_check_doc_references.py',
-            'registry/**', 'tools/registry.py', 'tools/registry_binding.py',
-            'tools/registry_env_binding.py', 'tools/registry_codes.py',
-            'tools/registry_examples.py', 'tools/registry_demos.py',
-            'tests/commands/tools/test_registry.py', 'tests/commands/tools/test_registry_env_binding.py',
-            'tests/commands/tools/test_registry_codes.py', 'tests/commands/tools/test_registry_examples.py',
-            'tests/commands/tools/test_registry_demos.py',
-            'src/protocol/caliper_versions.gen.h', 'src/protocol/env_gen.h', 'src/core/names_gen.h',
-            'src/cli/demos_gen.h', 'src/cli/demos.gen.json',
-            'src/protocol/caliper_codes.gen.h',
-            'sdk/js/versions.gen.ts', 'sdk/js/env.gen.ts', 'sdk/js/names.gen.ts',
-            'sdk/js/codes.gen.ts', 'sdk/js/commands.gen.ts',
+            'registry/**', 'tools/registry*.py', 'tests/commands/tools/test_registry*.py',
+            'src/**/*.gen.*', 'src/**/*_gen.h', 'src/core/commands/command_table.json',
+            'cmake/*.gen.cmake', 'sdk/js/*.gen.ts', 'sdk/cpp/include/caliper/*.hpp',
             '.github/pull_request_template.md', '.github/workflows/docs.yml']
   workflow_dispatch:
 permissions:

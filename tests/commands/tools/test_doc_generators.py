@@ -123,10 +123,14 @@ class McpGeneratorTest(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "panel.data.*callers"):
                 registry_commands.validate(data)
 
-    def test_drift_fails(self):
-        self.out.write_text("changed\n", encoding="utf-8")
-        problems = registry.check_registries(self.root, ["commands"])
-        self.assertIn(f"{registry_command_docs.REFERENCE_REL}: drifted from registry/commands.toml", problems)
+    def test_drift_in_each_output_fails(self):
+        for target in registry.HANDLERS["commands"].full_targets:
+            path = self.root / target.rel
+            text = path.read_text(encoding="utf-8")
+            path.write_text(text + "\n", encoding="utf-8")
+            self.assertEqual(registry.check_registries(self.root, ["commands"]),
+                             [f"{target.rel}: drifted from registry/commands.toml"])
+            path.write_text(text, encoding="utf-8")
 
 
 class PieceGeneratorTest(unittest.TestCase):
