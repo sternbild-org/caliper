@@ -1,6 +1,6 @@
 // The display thread owns the queue and the stream. Each view can submit one
 // replacement while its current frame remains available for draw and hover.
-#include "runtime/live/slot_view.h"
+#include "compute/live/slot_view.h"
 #include "runtime/renderer/linux_vulkan.h"
 
 namespace caliper_host {

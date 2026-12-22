@@ -27,7 +27,7 @@
 
 #include "runtime/embed/embed_core.h"
 #include "compute/device/device_adapter.h"
-#include "runtime/live/slot_view.h"
+#include "compute/live/slot_view.h"
 #include "runtime/instrument_host/host_services.h"   // services_bridge
 #include "runtime/embed/render_stats.h"    // copy counters
 #include "runtime/renderer/host_renderer.h"
