@@ -77,6 +77,9 @@ MACOS_ONLY = {
     "tests/interface/test_live_net.cpp",
     "tests/interface/test_live_views.cpp",
     "sdk/cpp/tests/test_cpp_producer.cpp",
+    # Windows builds the file helper from whole_file_win.cpp (CMakeLists.txt).
+    "src/protocol/platform/whole_file_posix.cpp",
+    "src/protocol/platform/tests/test_whole_file_posix.cpp",
 }
 # Translation units the Windows lane does not compile because the builder is off
 # there: CALIPER_WITH_BUILDER defaults to OFF on Windows (CMakeLists.txt), and
@@ -127,6 +130,7 @@ def off_on_windows(rel: str) -> bool:
 # Windows-only translation units, each with the macOS translation unit whose
 # include paths and definitions it shares (its target's).
 WINDOWS_ONLY = {
+    "src/protocol/platform/whole_file_win.cpp": "src/protocol/platform/whole_file_posix.cpp",
     "src/core/platform/feed_provider_win.cpp": "src/runtime/instrument_host/instrument_loader.cpp",
     "src/compute/device/host/segment_win.cpp": "src/compute/device/host/host.cpp",
     "src/compute/device/cuda/cuda.cpp": "src/compute/device/host/host.cpp",
