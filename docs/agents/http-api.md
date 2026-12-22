@@ -286,7 +286,7 @@ For example, `instrument.list` returns `{"id":"api-9","ok":true,"result":{"job":
 Read [job events](run-control-and-events.md#command-jobs) for the instruments or the reason for failure.
 An approval can also return a job ID in `response.result`.
 
-Commands act on the builder session workspace (`--workspace` or `CALIPER_WORKSPACE`, else `workspace/` in the app-data folder, as [Caliper CLI](../reference/cli.md#workspace) describes). The first command opens the default workspace, and concurrent commands wait for it. If the workspace fails to open, the command answers `command.not_available` with the reason. `GET /v0/commands` needs no workspace. When `instrument.open` succeeds from any origin, the app opens that instrument on the blueprint page. With no blueprint open, `blueprint.get` answers `{"open": false}` rather than an error, and with one open it answers `"open": true` with the blueprint.
+Commands act on the builder session workspace (`--workspace` or `CALIPER_WORKSPACE`, else `workspace/` in the app-data folder, as [Caliper CLI](../reference/cli.md#workspace) describes). The first command opens the default workspace, and concurrent commands wait for it. If the workspace fails to open, the command answers `command.not_available` with the reason, and the next command tries the open again. `GET /v0/commands` needs no workspace. When `instrument.open` succeeds from any origin, the app opens that instrument on the blueprint page. With no blueprint open, `blueprint.get` answers `{"open": false}` rather than an error, and with one open it answers `"open": true` with the blueprint.
 
 ```json
 {"id":"api-7","ok":true,"result":{"applied":true,"diff":"...","id":"note","warnings":[]}}

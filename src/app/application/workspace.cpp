@@ -451,7 +451,7 @@ std::string CaliperApp::project_name() const {
 // it, and nothing is unsaved in a workspace that has just opened.
 void CaliperApp::show_project_workspace() {
 #if CALIPER_WITH_BUILDER
-    session_->ensure_open();
+    session_->open_for_action();
     save_prompt_.ask("open " + project_name(), [this] { open_first_instrument(); }, {},
                      [this] { resume_project_instrument(); }, /*resume_workspace=*/true);
 #else
@@ -463,7 +463,6 @@ void CaliperApp::show_project_workspace() {
 // instrument's page, else as show_project_workspace(). It never asks to
 // save. A command job leaves the open document available to the page.
 void CaliperApp::show_open_workspace() {
-    session_->ensure_open();
     if (session_->session() &&
         caliper_host::BlueprintPage::has_open_blueprint(*session_))
         open_blueprint_page();

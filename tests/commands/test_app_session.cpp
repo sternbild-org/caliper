@@ -940,6 +940,109 @@ TEST_CASE("app session: a workspace that cannot be opened leaves the app running
     CHECK(loop.err.str().find("[session] workspace not opened: " + t.str("file") + ": ") != std::string::npos);
 }
 
+TEST_CASE("app session: an action after a refused open tries the open again, and a frame does not") {
+    TempDir t("open-again");
+    bool host_jobs = true;
+    SUBCASE("A Host Job Opens the Workspace") {}
+    SUBCASE("A Thread of the Session Opens the Workspace") { host_jobs = false; }
+    auto other = cb::Session::open(t.str("ws"), {});
+    REQUIRE_MESSAGE(other.session, other.error.message);
+    write_text(t.str("script.jsonl"), "{\"name\": \"blueprint.new\", \"args\": {\"title\": \"From the Script\"}}\n");
+
+    // The frame thread owns the session, thus the test plays the frame loop itself.
+    caliper_host::JobSystem jobs;
+    std::ostringstream err;
+    std::vector<std::string> refusals;
+    std::vector<std::string> detached;
+    std::vector<std::string> stopped;
+    AppSession app;
+    AppSession::Hooks hooks;
+    hooks.err = &err;
+    hooks.log = [&](const std::string& event, const std::string&, const std::string& detail) {
+        if (event == "workspace not opened") refusals.push_back(detail);
+    };
+    hooks.detach = [&](const std::string& attachment) {
+        detached.push_back(attachment);
+        return true;
+    };
+    hooks.stop_instrument = [&](const std::string& id) {
+        stopped.push_back(id);
+        return true;
+    };
+    if (host_jobs)
+        hooks.run_job = [&jobs](const std::string& label, std::function<void()> fn) {
+            return jobs.submit(label, std::move(fn)).refusal;
+        };
+    AppSession::Options o = options(t.str("ws"));
+    o.script = t.str("script.jsonl");
+    o.results = t.str("results.jsonl");
+    app.start(o, hooks);
+    // Runs frames until no open is in progress and a frame has taken its result.
+    const auto settle = [&app] {
+        while (app.opening()) app.frame();
+        app.frame();
+    };
+    const auto gateway = app.command_gateway();
+    const auto command = [&](const std::string& id) {
+        caliper_api::CommandRequest r;
+        r.id = id;
+        r.name = "blueprint.new";
+        r.args = R"({"title": "Demo"})";
+        r.origin = "api";
+        auto pending = gateway->submit(r);
+        while (!pending->ready()) app.frame();
+        return json::parse(pending->envelope());
+    };
+
+    app.frame();
+    app.frame();
+    settle();
+    REQUIRE(refusals.size() == 1);
+    CHECK(refusals[0].find("Another session") != std::string::npos);
+    const std::string script_result = read_text(t.str("results.jsonl"));
+    CHECK_FALSE(script_result.empty());
+    CHECK_FALSE(app.script_running());
+
+    // Each action makes one new try, and its answer is the result of that try.
+    const json refused = command("api-1");
+    settle();
+    CHECK(refused["error"]["code"] == "command.not_available");
+    CHECK(refusals.size() == 2);
+    // The frames between two actions make none.
+    for (int i = 0; i < 4; ++i) {
+        app.frame();
+        CHECK_FALSE(app.opening());
+    }
+    CHECK(refusals.size() == 2);
+
+    // Detach and Stop need no workspace, thus they also act when the new try is refused.
+    app.request_detach("first");
+    app.request_instrument_stop("hung");
+    settle();
+    CHECK(refusals.size() == 3);
+    CHECK(detached == std::vector<std::string>{"first"});
+    CHECK(stopped == std::vector<std::string>{"hung"});
+
+    other.session.reset();
+    for (int i = 0; i < 4; ++i) {
+        app.frame();
+        CHECK_FALSE(app.opening());
+    }
+    CHECK(app.session() == nullptr);
+    const json opened = command("api-2");
+    CHECK_MESSAGE(opened["ok"] == true, opened.dump());
+    CHECK(app.session() != nullptr);
+    CHECK(app.open_error().empty());
+    settle();
+    CHECK(refusals.size() <= 3);
+    // A request that ended with the refusal does not run again in the open workspace.
+    CHECK(detached.size() == 1);
+    CHECK(stopped.size() == 1);
+    // The script already gave its result. The close joins its thread.
+    app.close();
+    CHECK(read_text(t.str("results.jsonl")) == script_result);
+}
+
 TEST_CASE("app session: the command script runs through the queue and writes each result") {
     TempDir t("script");
     write_text(t.str("script.jsonl"),
@@ -2585,7 +2688,9 @@ TEST_CASE("app session: the run bar shows why the command layer refused a click"
     app.submit_run_control("pause", "", {}, 0, false);
     frames_until(app, shown);
     CHECK(std::get<2>(link.next_refusal()) == app.open_error());
+    // The second click tries the open again, and the bar shows the reason of that try.
     app.submit_run_control("pause", "", {}, 0, false);
+    frames_until(app, shown);
     CHECK(std::get<2>(link.next_refusal()) == app.open_error());
     app.close();
 }
