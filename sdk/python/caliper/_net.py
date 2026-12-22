@@ -483,9 +483,6 @@ class _Wake:
     def clear(self) -> None:
         self._flag = False
 
-    def is_set(self) -> bool:
-        return self._flag
-
     async def wait(self, timeout: float | None = None) -> None:
         if self._flag:
             return
@@ -683,16 +680,6 @@ class Link:
         if _VIEWS not in self.control and not self.overflow:
             self.control.append(_VIEWS)
         self.wake.set()
-
-    def start_upstream(self) -> None:
-        """After a hub's WELCOME on an outbound producer connection (not built
-        yet): the hub is this session's one viewer, so the link is attached and
-        sends VIEWS; everything else is the same as for a viewer."""
-        self.follows_default = False
-        if not self.attached:
-            self.attached = True
-            self.p.attached_changed(+1)
-        self.queue_views()
 
     def start(self, capabilities: list) -> None:
         """After WELCOME: the session list and the server's default attachment."""

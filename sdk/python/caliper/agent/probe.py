@@ -1,7 +1,7 @@
 """The capability probe: what a model can do, learned from its server with a few cheap requests.
 
 The widget agent's settings run it when the person picks a model
-(design/widget-agent.md, Capabilities and degradations), through the
+(docs/agents/inline-chat-startup.md, Model Checks), through the
 sidecar's command line, `caliper-agent probe` (cli.py), which prints one JSON
 object. What it learns is cached (capabilities.py) and read by the sidecar at
 start, so a model without tool calling is refused before any session, a model

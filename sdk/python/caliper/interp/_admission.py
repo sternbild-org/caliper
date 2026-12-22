@@ -61,9 +61,3 @@ def _admit_model_load(snapshot, memory, device):
     # The reserve covers loader metadata, tokenizer data, and allocator overhead.
     _admit_load(memory, copies * loaded + stored + largest + 512_000_000, "model load admission")
     return loaded, largest
-
-
-def _admit_model_transfer(memory, estimate, device):
-    loaded, largest = estimate
-    required = 0 if _device.of(device).host else loaded + largest
-    _admit_load(memory, required + 512_000_000, "model device admission")
