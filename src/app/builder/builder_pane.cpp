@@ -54,9 +54,16 @@ uint64_t SessionBuilderPort::catalog_revision() const { return session_.catalog(
 
 uint64_t SessionBuilderPort::version() const { return version_ ? version_() : BuilderPort::version(); }
 
-bool SessionBuilderPort::can_undo() const { return session_.registry().history_state(1).can_undo; }
+bool SessionBuilderPort::history_job_open() const { return session_.history_job_open(); }
 
-bool SessionBuilderPort::can_redo() const { return session_.registry().history_state(1).can_redo; }
+// The history does not move for a second caller while a history job is open.
+bool SessionBuilderPort::can_undo() const {
+    return !session_.history_job_open() && session_.registry().history_state(1).can_undo;
+}
+
+bool SessionBuilderPort::can_redo() const {
+    return !session_.history_job_open() && session_.registry().history_state(1).can_redo;
+}
 
 std::vector<std::string> SessionBuilderPort::dim_names(const std::string& catalog_id) const {
     return names_ ? names_(catalog_id) : std::vector<std::string>();
@@ -656,8 +663,8 @@ bool BuilderPane::run_plan(PanePlan plan, const std::string& merge) {
     for (auto& c : plan.commands) {
         const CommandResult r = send(c, group, plan.commands.size() == 1 ? key : std::string());
         if (!r.ok) {
-            // Take back what ran of the group, so a gesture is all or nothing.
-            if (ran > 0) send(invocation("history.undo", json::object()), std::string(), std::string());
+            // A gesture contains only blueprint edits. Its rollback has no worker leg.
+            if (ran > 0) send(invocation("history.undo", json::object()), {}, {});
             error_ = r.error;
             reread();
             return false;
@@ -1484,6 +1491,8 @@ bool BuilderPane::redo() { return move_history("history.redo"); }
 
 bool BuilderPane::move_history(const char* name) {
     if (!port_->ready()) return refuse(Error(caliper_codes::kBuilderBusy, "A loader is running.", ""));
+    // The submitted future carries the end, and the session owns the claim in the meantime.
+    if (port_->history_job_open()) return refuse(Error(caliper_codes::kBuilderBusy, "An undo or a redo is running.", ""));
     end_gesture();
     if (editing_ && draft_pending_) set_editing(false);
     auto inv = invocation(name, json::object());

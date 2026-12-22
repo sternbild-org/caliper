@@ -53,6 +53,15 @@ std::optional<CommandOrigin> command_origin_from_name(std::string_view name) {
     return std::nullopt;
 }
 
+const char* resource_name(Resource resource) {
+    switch (resource) {
+        case Resource::store_writer: return "the loader store";
+        case Resource::workspace_files: return "the workspace files";
+        case Resource::history: return "the history";
+    }
+    return "a resource";
+}
+
 const char* command_effect_name(CommandEffect effect) {
     switch (effect) {
         case CommandEffect::read: return "read";
@@ -115,6 +124,12 @@ Error check_command_descriptor(const CommandDescriptor& d) {
             return bad("Example " + std::to_string(i) + " fails the schema: " + err.message,
                        "examples[" + std::to_string(i) + "]");
     return {};
+}
+
+json job_receipt_schema() {
+    // IDs start above zero because zero means there is no job to follow.
+    return json::parse(R"json({"type":"object","additionalProperties":false,"required":["job"],
+        "properties":{"job":{"type":"integer","minimum":1,"description":"Positive ID of the accepted job. Use this ID to follow its events."}}})json");
 }
 
 json command_descriptor_to_json(const CommandDescriptor& d) {
@@ -252,6 +267,16 @@ CommandResult CommandResult::success(std::string id, json result) {
     r.id = std::move(id);
     r.ok = true;
     r.result = std::move(result);
+    return r;
+}
+
+CommandResult CommandResult::busy(std::string id, std::uint64_t holder, Resource resource) {
+    // The job ID has its own field. A client must not read a location or a
+    // message to decide what it waits for.
+    CommandResult r = failure(std::move(id), Error(caliper_codes::kCommandBusy,
+        "Job " + std::to_string(holder) + " holds " + resource_name(resource) +
+            " until its end. Follow the end event of that job, and then submit the command again."));
+    r.error.job = holder;
     return r;
 }
 

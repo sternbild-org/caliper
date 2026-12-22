@@ -99,28 +99,48 @@ void apply_change(std::shared_ptr<Document>& doc, InstrumentChange& change, bool
 
 }  // namespace
 
+namespace {
+// What the worker part of a file record gives to its drain part.
+struct ReplayedFiles {
+    InstrumentChange change;
+    Error error;  // A rename that is half published still changes the document.
+    std::map<std::string, std::int64_t> depths;
+};
+}  // namespace
+
 void Session::Impl::bind_instrument_undo() {
-    registry->bind_undo(kInstrumentFiles, valid_instrument_files, [this](json& fields, bool undo) -> Error {
-        std::lock_guard<std::mutex> lock(doc_mutex);
-        std::error_code ec;
-        // A replay must return to the renderer even if another process holds the workspace.
-        caliper_workspace::WorkspaceLock workspace_lock(ws(), ec, {}, false);
-        if (ec == std::errc::resource_unavailable_try_again)
-            return Error(caliper_codes::kCommandBusy, "Another process holds the workspace.");
-        if (ec) return Error(caliper_codes::kSessionIo, "The workspace could not be locked: " + ec.message());
-        InstrumentChange change{read_saved(fields.at("before")), read_saved(fields.at("after")),
-                                fields.at("detached_doc").get<std::uint64_t>(), fields.at("detached_display").get<std::uint64_t>()};
-        bool published = false;
-        Error error = write_change(ws(), change, undo, true, published);
-        if (error && !published) return error;
-        apply_change(doc, change, undo, error, options);
-        history.retain_depths(saved_history_depths(workspace, options.scope_instrument_evaluations));
-        if (options.on_instruments_changed) options.on_instruments_changed();
-        if (error) return error;
-        fields["detached_doc"] = change.detached_doc;
-        fields["detached_display"] = change.detached_display;
-        return {};
-    });
+    // The replay writes files under the workspace file lock, thus it runs
+    // on a worker and excludes each other use of the workspace files. The
+    // worker part owns its inputs: the workspace path and the scope flag are
+    // values. The drain part is the only one that touches the session.
+    const auto claims = ResourceClaims{}.with(Resource::workspace_files, ClaimMode::exclusive);
+    registry->bind_undo(kInstrumentFiles, valid_instrument_files, claims,
+        [root = ws(), scope = options.scope_instrument_evaluations](const json& fields, bool undo,
+                                                                    JobControl& control, StoreWriter*) -> UndoWorked {
+            std::error_code ec;
+            caliper_workspace::WorkspaceLock workspace_lock(root, ec);
+            if (ec) return {Error(caliper_codes::kSessionIo, "The workspace could not be locked: " + ec.message()), {}};
+            InstrumentChange change{read_saved(fields.at("before")), read_saved(fields.at("after")),
+                                    fields.at("detached_doc").get<std::uint64_t>(),
+                                    fields.at("detached_display").get<std::uint64_t>()};
+            // File publication is the first change that a second party can see.
+            if (!control.commit()) return {Error(caliper_codes::kCommandCancelled, "The job was cancelled."), {}};
+            bool published = false;
+            Error error = write_change(root, change, undo, true, published);
+            if (error && !published) return {error, {}};
+            return {error, ReplayedFiles{std::move(change), error, saved_history_depths(root.u8string(), scope)}};
+        },
+        [this](json& kept, bool undo, std::any& data) -> Error {
+            auto& replayed = std::any_cast<ReplayedFiles&>(data);
+            std::lock_guard<std::mutex> lock(doc_mutex);
+            apply_change(doc, replayed.change, undo, replayed.error, options);
+            history.retain_depths(std::move(replayed.depths));
+            if (options.on_instruments_changed) options.on_instruments_changed();
+            if (replayed.error) return replayed.error;
+            kept["detached_doc"] = replayed.change.detached_doc;
+            kept["detached_display"] = replayed.change.detached_display;
+            return {};
+        });
 }
 
 CommandOutput Session::Impl::instrument_file_command(const CommandContext& ctx) {

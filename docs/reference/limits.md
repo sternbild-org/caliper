@@ -36,7 +36,7 @@ Large queries, scenes, and streams use cursor paging, chunked parts, retained ri
 
 | Limit | Rule or Value | Override | Summary | Source |
 |---|---|---|---|---|
-| `workspace_query_paging` | cursor_paging | None | Cursor-paged streaming for workspace SQL queries in place of a fixed row cap. | Db::query streams DuckDB chunks with zero-based cursor, total_rows, and next_cursor pagination. |
+| `workspace_query_paging` | cursor_paging | None | Cursor-paged streaming for workspace SQL queries in place of a fixed row cap. | ReadDb::query streams DuckDB chunks with zero-based cursor, total_rows, and next_cursor pagination. |
 | `hub_viewer_backpressure` | backpressure | None | Socket-drain backpressure and in-place state coalescing for slow hub viewers. | Replaces disconnect code 1008 on slow viewer queues with can_queue checks and latest-wins coalescing. |
 | `py_scene_resource_parts` | stream_parts (part_bytes=8 MiB) | None | Chunk size for streaming large published scene and piece resources in Caliper Py. | Splits resource payloads into 8 MiB parts so each part plus header stays half of the 16 MiB control queue floor. |
 | `py_scene_split_update` | stream_parts (formula=row-wise SCENE_UPDATE splitting up to MAX_PIECES frames under MAX_UPDATE_BYTES) | None | Row-wise multi-frame encoder for array-form scene updates in Caliper Py. | Splits large scene updates up to 512 MiB across up to 16 frames within the 64 MiB frame size. |

@@ -1,8 +1,17 @@
 #pragma once
-// The session owns one worker because workspace writes and loader runs
-// share a store. Only the drain applies replies. Errors and cancellation
-// end the same job record that clients see in the workspace snapshot.
+// CommandJobs: the jobs of the command path of one session.
+//
+// The drain accepts a job, decides its claims, applies each reply and owns
+// the tray records. A job starts when the claim table grants its claims
+// (claims.h), and its claims end with its reply. A worker runs only the legs
+// of granted jobs and posts a reply, also on an error. The session has one
+// worker thread, and the claims give the order, so the worker count is only
+// a capacity. A cancellation of a job that no worker took ends that job on
+// the drain at once. Errors and cancellation end the same job record that
+// clients see in the workspace snapshot.
 #include "core/jobs/job_control.h"
+#include "core/loaders/store.h"
+#include "core/session/claims.h"
 #include "core/session/events.h"
 #include "core/session/session.h"
 
@@ -24,8 +33,9 @@ class CommandJobs {
 public:
     using Worker = std::function<void(std::function<void()>)>;
     CommandJobs(Session::Impl& session, CommandQueue& queue, EventRing& ring, std::function<bool()> critical_pressure,
-                Worker worker);
+                Worker worker, std::optional<StoreWriter> writer);
     ~CommandJobs();
+    using WriterSlot = std::optional<StoreWriter>;
     struct Reply : CommandOutput {
         Reply() = default;
         Reply(CommandOutput out) : CommandOutput(std::move(out)) {}
@@ -39,59 +49,83 @@ public:
         static_assert(((std::is_arithmetic_v<A> || std::is_member_function_pointer_v<A>) && ...),
                       "Only operation selectors and scalar arguments can precede the grant");
         auto digest = ctx.approved_digest ? std::make_optional(*ctx.approved_digest) : std::nullopt;
-        return admit(token, ctx, [inv = ctx.invocation, descriptor = ctx.descriptor, digest = std::move(digest),
+        return admit(token, ctx, ctx.descriptor.claims, {}, [inv = ctx.invocation, descriptor = ctx.descriptor, digest = std::move(digest),
                                   gather, function, args...](const DrainToken& turn, Session::Impl& owner) {
             const CommandContext request{inv, descriptor, false, digest ? &*digest : nullptr, nullptr, {}, &turn};
             return make_work(gather(turn, owner, request, args...), function);
         });
     }
     bool cancel(const DrainToken&, std::uint64_t id);
-    // A job reserves its resource from admission through its reply. The
-    // serial worker can wait behind it. A frame writer must refuse instead.
-    Error conflict(const DrainToken&, CommandJob resource) const;
+    // A move can run several worker legs interleaved with drain turns.
+    CommandOutput prepare_history(const DrainToken& token, const CommandContext& ctx,
+                                  const ResourceClaims& claims, JobPlan plan) {
+        return admit(token, ctx, claims, std::move(plan), {});
+    }
+    std::optional<ClaimHolder> holder(const ResourceClaims& claims) const {
+        queue_.check_sequence();
+        return claims_.holder(claims);
+    }
     bool active() const { queue_.check_sequence(); return jobs_.size() != finished_.size(); }
     void clear_finished();
     CommandResult follow(CommandResult receipt);
 
 private:
     struct Job;
-    using Work = std::function<Reply(JobControl&)>;
+    struct Work {
+        std::function<Reply(JobControl&)> run;
+        // The slot shares the lifetime of its tuple. Only the drain moves
+        // the handle, before dispatch and after a reply or withdrawal.
+        std::shared_ptr<WriterSlot> writer;
+    };
     using GatherInputs = std::function<Work(const DrainToken&, Session::Impl&)>;
     template<class... T, class F>
     static Work make_work(std::tuple<T...> inputs, F function) {
         static_assert((job_input<T> && ...), "A job must own its inputs or hold immutable snapshots");
         using Inputs = std::tuple<T...>;
-        Reply (*task)(Inputs, JobControl&) = function;
-        // The scheduler copies a callable. Only the worker consumes the tuple.
-        return [data = std::make_shared<Inputs>(std::move(inputs)), task](JobControl& control) {
-            return task(std::move(*data), control);
-        };
+        auto data = std::make_shared<Inputs>(std::move(inputs));
+        if constexpr ((std::is_same_v<WriterSlot, T> || ...)) {
+            // Keep the tuple intact so an exception cannot consume the writer.
+            Reply (*task)(Inputs&, JobControl&) = function;
+            return {[data, task](JobControl& c) { return task(*data, c); },
+                    std::shared_ptr<WriterSlot>(data, &std::get<WriterSlot>(*data))};
+        } else {
+            Reply (*task)(Inputs, JobControl&) = function;
+            return {[data, task](JobControl& c) { return task(std::move(*data), c); }, {}};
+        }
     }
-    CommandOutput admit(const DrainToken&, const CommandContext&, GatherInputs);
-    void grant(const DrainToken&);
-    void execute(Job&);
+    CommandOutput admit(const DrainToken&, const CommandContext&, const ResourceClaims&, JobPlan, GatherInputs);
     void stop();
-    void run();
+    void work();
+    void post(Job& job);
+    void run(std::uint64_t id);
+    Error run_leg(Job& job, const JobLeg& leg);
+    bool withdraw(Job& job);
+    void advance(Job& job, Error fault, bool at_admission);
     void publish(Job& job, JobState state, std::shared_ptr<const CommandResult> result = nullptr);
     void remove(Job& job);
-    void finish(const DrainToken&, Job& job, Reply out);
+    void finish(Job& job, Reply out);
 
     Session::Impl& session_; // Only the drain passes it to gather and apply.
     CommandQueue& queue_;
     EventRing& ring_;
     std::function<bool()> critical_pressure_;
+    Worker worker_;
     // Jobs retain a stable address until the drain removes their tray entry.
     std::map<std::uint64_t, std::unique_ptr<Job>> jobs_;
     std::deque<std::uint64_t> finished_;
-    std::deque<Job*> waiting_; // Only the drain grants a turn after the preceding reply.
-    Job* active_ = nullptr;
-    Worker manual_;
-    std::shared_ptr<std::function<void()>> manual_leg_; // The drain can withdraw an unstarted leg.
+    ClaimTable claims_;
+    // Present while no job holds it. Only the drain moves it.
+    std::optional<StoreWriter> writer_;
+    // The drain refuses new legs after the stop and runs a remaining leg itself.
+    bool stopped_ = false;
     std::mutex mutex_;
     std::condition_variable changed_;
-    Job* ready_ = nullptr; // The one granted job that the worker has yet to take.
+    // Granted jobs whose next leg no worker took yet. The mutex orders a
+    // worker that takes a job against a cancellation that withdraws it.
+    std::map<std::uint64_t, Job*> ready_;
+    std::deque<std::function<void()>> tasks_;
     bool stopping_ = false;
-    std::thread worker_;
+    std::thread thread_;
 };
 
 }  // namespace caliper_builder

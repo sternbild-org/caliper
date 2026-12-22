@@ -113,6 +113,8 @@ public:
     virtual caliper_builder::CommandResult run(caliper_builder::CommandInvocation inv) = 0;
     // The app drains the session queue and runs imports and piece usage scans on its worker.
     virtual std::future<caliper_builder::CommandResult> submit(caliper_builder::CommandInvocation inv) = 0;
+    // Only a session can hold the history across worker replies.
+    virtual bool history_job_open() const { return false; }
     virtual std::optional<caliper_builder::OpenBlueprint> open_blueprint() const = 0;
     virtual caliper_builder::blueprint::SourceResolver resolver() const = 0;
     virtual uint64_t catalog_revision() const = 0;
@@ -148,6 +150,7 @@ public:
     bool ready() const override;
     caliper_builder::CommandResult run(caliper_builder::CommandInvocation inv) override;
     std::future<caliper_builder::CommandResult> submit(caliper_builder::CommandInvocation inv) override;
+    bool history_job_open() const override;
     std::optional<caliper_builder::OpenBlueprint> open_blueprint() const override;
     caliper_builder::blueprint::SourceResolver resolver() const override;
     uint64_t catalog_revision() const override;

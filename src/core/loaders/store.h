@@ -17,8 +17,7 @@
 // rows in line with the files.
 //
 // A Python loader (python_loader.h) runs the user's code, so run() refuses one
-// unless RunOptions::allow_python is set for that run, and the store's lock is
-// released while the script runs.
+// unless RunOptions::allow_python is set for that run.
 //
 // Safety (design/loaders.md, "Safety"): every input path must lie in the
 // workspace or in a grant; the database is opened with external access off,
@@ -27,9 +26,17 @@
 // or a query must be exactly one SELECT. Only a user action should call
 // grant(); a grant reopens the database with the new allowed paths.
 //
-// One LoaderStore per workspace per process. The mutex protects metadata
-// and writes. A query takes a separate DuckDB connection under the lock,
-// then releases it before the scan. Failures return an error.
+// One LoaderStore per workspace per process. The store has exactly one write
+// connection, and only StoreWriter holds it. The reason is that DuckDB
+// resolves two writers by the failure of one transaction, and an order by
+// convention fails at the first caller that does not know it. StoreWriter is
+// move-only and exists once: take_writer() hands it out, and whoever holds it
+// is the only writer, on one thread at a time. LoaderStore itself only reads.
+// Its functions use a read connection whose type has no write function
+// (ReadDb in db.h), and they see the last committed state. The mutex of the
+// store guards that connection and the published grants for a short read. No
+// write holds it, except while a grant reopens the database. Failures return
+// an error.
 #include <core/error.h>
 #include <core/loaders/loaded_source.h>
 #include <core/loaders/loader.h>
@@ -42,6 +49,7 @@
 
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -62,7 +70,8 @@ struct RunOptions {
     // The user approved running this Python loader's script now. Without it,
     // run() fails a Python loader with loader.python_needs_approval.
     bool allow_python = false;
-    // A command run owns a connection and can roll back until commit.
+    // A run with a control can roll back until its commit point, and a
+    // cancellation interrupts its query.
     JobControl* control = nullptr;
 };
 
@@ -95,19 +104,24 @@ struct StoreOpen {
     std::unique_ptr<LoaderStore> store;
 };
 
-class LoaderStore {
+// The one writer of a store. Every change of the workspace database and of
+// the loader files goes through it. It is move-only, thus the party that
+// holds it is the only writer. Its reads see its own committed writes.
+class StoreWriter {
 public:
-    // Opens (and creates, when missing) the workspace folder and its database.
-    static StoreOpen open(const std::string& workspace, const StoreOptions& options = {});
-    ~LoaderStore();
-    LoaderStore(LoaderStore&&) = default;
-    // A job owns its handle. The store's synchronized database state outlives every handle.
-    LoaderStore job_handle() const { return LoaderStore(impl_); }
+    StoreWriter(StoreWriter&&) noexcept;
+    StoreWriter& operator=(StoreWriter&&) noexcept;
+    StoreWriter(const StoreWriter&) = delete;
+    StoreWriter& operator=(const StoreWriter&) = delete;
+    // The writer returns its connection to the store, which closes it last.
+    ~StoreWriter();
 
     const std::string& workspace() const;
 
     // Grants a file or folder the user dropped or named, records it in
     // inputs.toml and reopens the database. The root folder cannot be granted.
+    // The reopen waits until each open query connection has closed, because
+    // a connection cannot outlive its database.
     Error grant(const std::string& path);
     std::vector<std::string> granted_files() const;
     std::vector<std::string> granted_folders() const;
@@ -115,19 +129,13 @@ public:
     // Validates the loader and its paths, writes loaders/<id>.loader.toml and
     // its caliper.loaders row. Its sources stay as the last run left them.
     Error save(const Loader& loader);
-    struct LoaderGet {
-        Error error;
-        Loader loader;
-        LoaderRecord record;
-    };
-    LoaderGet get(const std::string& id);
-    std::vector<LoaderRecord> list();
     // Deletes the loader's file, its row, its sources, their views and tables
     // and their derived tensors.
     Error remove(const std::string& id);
     // Runs a saved loader: replaces its sources atomically, or leaves the
     // previous ones whole when it fails. The status is recorded either way,
-    // except for a Python loader refused for want of approval.
+    // except for a Python loader refused for want of approval. With a
+    // control, a cancellation before the commit point rolls the run back.
     RunResult run(const std::string& id, const RunOptions& options = {});
 
     // For files the user dropped: grants each one outside the workspace (when
@@ -139,6 +147,51 @@ public:
         std::string loader_id;
     };
     std::vector<ImportItem> import_files(const std::vector<std::string>& paths, bool grant_outside = true);
+
+    // Recreates the database rows from the workspace files: drops the
+    // relations loaders made, empties both tables, reads every loader file and
+    // runs each loader, reading a Python loader's kept outputs instead of
+    // running its script. A loader that fails keeps its row with the error.
+    Error rebuild();
+
+    struct LoaderGet {
+        Error error;
+        Loader loader;
+        LoaderRecord record;
+    };
+    LoaderGet get(const std::string& id);
+    std::vector<LoaderRecord> list();
+    std::vector<LoadedSource> sources_of(const std::string& loader_id);
+
+private:
+    friend class LoaderStore;
+    struct State;
+    explicit StoreWriter(std::unique_ptr<State> state);
+    void release();
+    std::unique_ptr<State> state_;
+};
+
+class LoaderStore {
+public:
+    // Opens (and creates, when missing) the workspace folder and its database.
+    static StoreOpen open(const std::string& workspace, const StoreOptions& options = {});
+    ~LoaderStore();
+    LoaderStore(LoaderStore&&) = default;
+    // Each query opens a read connection. Only the claim grants the writer.
+    LoaderStore read_handle() const { return LoaderStore(shared_); }
+
+    const std::string& workspace() const;
+
+    // The one writer of this store. The store gives it out one time. A second
+    // call returns nothing until the holder destroys the handle.
+    std::optional<StoreWriter> take_writer();
+
+    std::vector<std::string> granted_files() const;
+    std::vector<std::string> granted_folders() const;
+
+    using LoaderGet = StoreWriter::LoaderGet;
+    LoaderGet get(const std::string& id);
+    std::vector<LoaderRecord> list();
 
     // The catalog side: sources filtered by kind ("table", "tensor" or empty)
     // and a name prefix, at most `limit` (0 for all), ordered by id.
@@ -167,18 +220,13 @@ public:
                       uint32_t timeout_ms = default_query_silence_ms(), uint64_t cursor = 0,
                       JobControl* control = nullptr);
 
-    // Recreates the database rows from the workspace files: drops the
-    // relations loaders made, empties both tables, reads every loader file and
-    // runs each loader, reading a Python loader's kept outputs instead of
-    // running its script. A loader that fails keeps its row with the error.
-    Error rebuild();
-
     struct Impl;
+    struct Shared;
 
 private:
     LoaderStore();
-    explicit LoaderStore(std::shared_ptr<Impl> state) : impl_(std::move(state)) {}
-    std::shared_ptr<Impl> impl_;
+    explicit LoaderStore(std::shared_ptr<Shared> state) : shared_(std::move(state)) {}
+    std::shared_ptr<Shared> shared_;
 };
 
 }  // namespace caliper_builder
