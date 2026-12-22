@@ -2,18 +2,25 @@
 #include <csignal>
 #include <sys/wait.h>
 #include <unistd.h>
+
+static void arm_child_guard() {
+    // The child inherits the test runner's signal handlers. Start with the
+    // default disposition so only the kernel reports the deliberate fault
+    // to the parent, independent of which case first installed the guard.
+    struct sigaction action {};
+    action.sa_handler = SIG_DFL;
+    sigemptyset(&action.sa_mask);
+    if (sigaction(SIGSEGV, &action, nullptr) || sigaction(SIGBUS, &action, nullptr))
+        _exit(EXIT_FAILURE);  // The parent requires termination by signal.
+    (void)guarded_call([] {});
+}
+
 static bool expected_termination_signal(int status) {
     const int signal = WTERMSIG(status);
-    bool expected = signal == SIGSEGV || signal == SIGBUS;
-#if defined(__SANITIZE_ADDRESS__) || defined(__SANITIZE_THREAD__)
-    expected = expected || signal == SIGABRT;
-#elif defined(__has_feature)
-#if __has_feature(address_sanitizer) || __has_feature(thread_sanitizer) || __has_feature(undefined_behavior_sanitizer)
-    expected = expected || signal == SIGABRT;
-#endif
-#endif
-    return expected;
+    // POSIX hosts report an invalid memory access with either signal.
+    return signal == SIGSEGV || signal == SIGBUS;
 }
+
 void exercise_concurrent_fault();
 void check_concurrent_fault() {
     // Frame thread and job workers now guard at the same time. Once something
@@ -36,21 +43,11 @@ void check_concurrent_fault() {
 }
 TEST_CASE("guard: a fault outside any guarded region still terminates") {
     if (skip_deliberate_fault()) return;
-    // Install-once must not swallow unguarded faults. A forked child arms the
-    // guard with an ok call, then faults OUTSIDE guarded_call: whatever
-    // disposition is in effect (the guard chaining to the default, or — under
-    // doctest, whose own per-case handler is primary — that handler) must end
-    // the child BY THE SIGNAL: not an exit code (swallowed), not a timeout
-    // (looping). The child's stdio goes to /dev/null so the harness's own
-    // crash report from inside it does not masquerade as ours.
+    // The guard must pass a fault outside guarded_call to the default handler.
     pid_t pid = fork();
     REQUIRE(pid >= 0);
     if (pid == 0) {
-        if (FILE* sink = std::fopen("/dev/null", "w")) {
-            dup2(fileno(sink), 1);
-            dup2(fileno(sink), 2);
-        }
-        (void)guarded_call([] {});
+        arm_child_guard();
         volatile int* p = nullptr;
         *p = 1;
         _exit(0);                                      // not reached
@@ -72,11 +69,7 @@ TEST_CASE("guard: a host-internal job that faults still takes the process down")
     pid_t pid = fork();
     REQUIRE(pid >= 0);
     if (pid == 0) {
-        if (FILE* sink = std::fopen("/dev/null", "w")) {
-            dup2(fileno(sink), 1);
-            dup2(fileno(sink), 2);
-        }
-        (void)guarded_call([] {});
+        arm_child_guard();
         JobSystem js;
         uint64_t id = js.submit("host-internal", [](void*, const CaliperJobControl*) {
             volatile int* p = nullptr;
