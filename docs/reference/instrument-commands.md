@@ -61,7 +61,7 @@ An instrument passes when it is `READY` or `SHADOWED`. `check` exits with 0 when
 
 Runs the same checks on a local folder and installs both `kind = "library"` and `kind = "blueprint"` instruments into the user instruments folder. For a library instrument, `install` copies its library, its optional `assets/<stem>/` folder beside the library, and its manifest directly into the user instruments folder. For a blueprint instrument, `install` copies `<stem>.caliper.toml`, its blueprint file, and any optional `assets/<stem>/` folder into `<user instruments folder>/<stem>/`. An instrument that reads files from beside its library or blueprint keeps them in `assets/<stem>/`. An installed asset folder replaces the old one as a whole. Other files beside the instrument are not copied. A build folder resolves as for `check`, with the same `using the instruments in` line.
 
-The install is all or nothing for the whole folder. Every file and asset folder is first copied to a hidden temporary name beside its destination. Then `install` renames each item into place, with each manifest after its library or blueprint file and assets. Thus Caliper App never sees a partial install. If a step fails, `install` removes what it placed, puts back what it replaced, and leaves the user instruments folder as it was. The output is the lines of `check`, then one line per instrument:
+The install is all or nothing for the whole folder. For a library instrument, `install` first copies each item to a hidden temporary name beside its destination. It then renames the library and assets into place before the manifest. For a blueprint, it prepares one hidden folder and renames the folder as a unit. Thus Caliper App never sees a partial install. If a step fails, `install` removes what it placed, puts back what it replaced, and leaves the user instruments folder as it was. The output lists the checks without the summary count. Each installed instrument then has one line.
 
 ```text
 installed ai.caliperapp.mnist 0.1.0 in <user instruments folder>
@@ -114,7 +114,7 @@ using the Caliper SDK in /home/me/caliper-sdk
 configuring /home/me/my_viewer/build with /usr/local/bin/cmake
 ...
 using the instruments in /home/me/my_viewer/build/instruments
-READY  dev.example.my-viewer  0.1.0  /home/me/my_viewer/build/instruments
+READY  dev.example.my-viewer  0.1.0  library  <build folder>/instruments
 1 of 1 instruments pass the checks
 ```
 
@@ -133,7 +133,7 @@ When none of them holds Caliper SDK, `build` prints where it looked and lets CMa
 - `<folder>` is not a folder or holds no `CMakeLists.txt`.
 - No cmake is found (`caliper: cmake was not found: install CMake 3.18 or later and put it on PATH, or set CALIPER_CMAKE to its path`), or `CALIPER_CMAKE` names something that is not a program.
 - `CALIPER_SDK_DIR` names a folder without Caliper SDK.
-- Configure fails. When CMake finds no C++ compiler, build tool, or Caliper SDK, the last line states the cause and install steps. An example is `caliper: no Caliper SDK was found. Install it from a Caliper build with cmake --install <build folder> --prefix <prefix> --component sdk, then set CALIPER_SDK_DIR=<prefix> or use the prefix ~/caliper-sdk`.
+- Configure fails. When CMake finds no C++ compiler, build tool, or Caliper SDK, the last line states the cause and install steps. An example is `caliper: no Caliper SDK was found. Install it from a Caliper App build with cmake --install <build folder> --prefix <prefix> --component sdk, then set CALIPER_SDK_DIR=<prefix> or use the prefix ~/caliper-sdk`.
 - The build fails, or an instrument in the build folder fails the checks.
 
 `build` is built and tested on macOS. The Windows build refuses it (see [Windows Limits](cli.md#windows-limits)). On Windows, configure and build with CMake as [Caliper SDK Package](../instruments/sdk-package.md#package-usage) describes.
