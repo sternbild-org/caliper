@@ -242,7 +242,7 @@ bool apply_texture(CaliperCore* core, View& v, const CaliperLiveSnapshot& s,
         d.vmax = 1.0f;
     }
     const uint8_t* hover = nullptr;
-    if (!caliper_embed_views::view_tensor(core, &d, source, &hover)) {
+    if (!caliper_embed_views::panel_tensor(core, &d, source, &hover)) {
         std::string e = core->last_error;
         const std::string pre = "view_tensor('" + v.name + "'): ";
         if (e.compare(0, pre.size(), pre) == 0) e = e.substr(pre.size());

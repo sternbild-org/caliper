@@ -119,8 +119,8 @@ const char* caliper_core_last_error(CaliperCore* core) {
 // host-side so it can reach the host-only set_mapping), an ImGui window per view
 // composited after the instrument. Frame-thread only, like every bridge op.
 //
-// A native buffer must import in place because view_info reports this path
-// to the caller. A failed import leaves the previous view intact.
+// A native buffer must import in place because the panel info reports this
+// path to the caller. A failed import leaves the previous view intact.
 // ===========================================================================
 using caliper_embed_views::TensorView;
 
@@ -316,14 +316,14 @@ void caliper_embed_views_draw(CaliperCore* core) {
 }
 
 int caliper_core_view_tensor(CaliperCore* core, const CaliperViewDesc* desc) {
-    return caliper_embed_views::view_tensor(core, desc, nullptr);
+    return caliper_embed_views::panel_tensor(core, desc, nullptr);
 }
 
-int caliper_embed_views::view_tensor(CaliperCore* core, const CaliperViewDesc* desc,
-                                     const caliper::device::ExternalMemory* source, const uint8_t** hover) {
+int caliper_embed_views::panel_tensor(CaliperCore* core, const PanelDesc* desc,
+                                      const caliper::device::ExternalMemory* source, const uint8_t** hover) {
     if (!core) return 0;
     const auto t0 = std::chrono::steady_clock::now();
-    if (!desc || desc->struct_size < sizeof(CaliperViewDesc)) {
+    if (!desc || desc->struct_size < sizeof(PanelDesc)) {
         core->fail("view_tensor: null/short CaliperViewDesc");
         return 0;
     }

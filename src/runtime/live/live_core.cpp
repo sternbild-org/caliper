@@ -257,7 +257,7 @@ bool apply_v12(CaliperCore* core, View& v, const Snapshot& s) {
     } else {
         d.colormap = 0; d.vmin = 0.0f; d.vmax = 1.0f;
     }
-    if (!caliper_embed_views::view_tensor(core, &d, &s.memory)) {
+    if (!caliper_embed_views::panel_tensor(core, &d, &s.memory)) {
         v.error = caliper_core_last_error(core);
         return false;
     }

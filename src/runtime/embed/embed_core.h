@@ -28,10 +28,13 @@
 // recreate, or by caliper_core_shutdown BEFORE the renderer is unbound.
 namespace caliper_live { struct SlotImage; }
 namespace caliper_embed_views {
+// Internal code uses the panel term. The public C name changes with the rename.
+using PanelDesc = CaliperViewDesc;
+
 // Live sources lend the allocation through the update. A C caller lends
 // only a tensor, thus the adapter must supply its descriptor.
-int view_tensor(CaliperCore*, const CaliperViewDesc*, const caliper::device::ExternalMemory*,
-                const uint8_t** hover = nullptr);
+int panel_tensor(CaliperCore*, const PanelDesc*, const caliper::device::ExternalMemory*,
+                 const uint8_t** hover = nullptr);
 
 struct TensorView {
     // The image owns the slot during hover and each UI submission.

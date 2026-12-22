@@ -103,7 +103,7 @@ The `host` adapter wraps CPU tensors in place. A view copies the data at upload.
 
 A live source supplies one `ExternalMemory` descriptor for a snapshot. Texture, point and CPU views check each byte range against that allocation before use. The slot claim protects the contents. A retained object protects only the allocation.
 
-The public C structures `CaliperLiveSnapshot` and `CaliperViewDesc` carry tensors and offsets. They have no field for the descriptor or its C++ owner. Only these entry points reconstruct the descriptor. The registry identifies the adapter from the tensor device and its exports. The adapter wraps the tensor and supplies the memory kind and handle type.
+`CaliperLiveSnapshot` and the public C structure of a tensor panel carry tensors and offsets. They have no field for the descriptor or its C++ owner. Only these entry points reconstruct the descriptor. The registry identifies the adapter from the tensor device and its exports. The adapter wraps the tensor and supplies the memory kind and handle type.
 
 The public seam of the instrument side stays as it is. An instrument fills a `CaliperTensor`, whose `device` field is a `CaliperDeviceKind`, and passes it to the tensor bridge service ([Zero-Copy Tensors](../python/zero-copy-tensors.md)). The tensor bridge in `runtime` selects the adapter by that kind, and the live client and the producer select it in the same way. Thus each path of that page is one adapter with one graphics backend, and no condition in shared code selects a path.
 
