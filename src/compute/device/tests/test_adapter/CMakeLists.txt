@@ -1,0 +1,1 @@
+caliper_register_adapter(test_adapter.cpp)

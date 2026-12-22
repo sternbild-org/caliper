@@ -49,7 +49,7 @@ if(BUILD_TESTS AND CALIPER_TEST_VULKAN_CUDA AND TARGET doctest::doctest)
         ${CMAKE_SOURCE_DIR}/tests/support/test_main.cpp
         ${_surface_dir}/shared_surface_linux.cpp)
     target_link_libraries(caliper_instrument_surface_tests PRIVATE
-        doctest::doctest libcaliper caliper_process_services caliper_cuda_storage caliper_test_run_marker)
+        doctest::doctest libcaliper caliper_process_services caliper_device caliper_test_run_marker)
     target_include_directories(caliper_instrument_surface_tests PRIVATE
         ${CMAKE_SOURCE_DIR}/src ${CMAKE_SOURCE_DIR}/tests)
     target_compile_definitions(caliper_instrument_surface_tests PRIVATE IMGUI_IMPL_VULKAN_USE_VOLK

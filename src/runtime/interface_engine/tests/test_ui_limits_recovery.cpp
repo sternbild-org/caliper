@@ -2672,7 +2672,7 @@ return {
             CHECK_MESSAGE(res.ok(), res.error.code << ": " << res.error.message);
             CHECK_MESSAGE(vm.diagnostic().ok(), vm.diagnostic().code << ": " << vm.diagnostic().message);
             if (frame < last_post_shrink_frame) {
-                // Advance lua_clock() by one production frame period (UiFrameInput::dt, ui_vm.h:334)
+                // Advance lua_clock() by one production frame period (UiFrameInput::dt in ui_frame.h)
                 // between post-shrink frames so incremental marking spans realistic frame intervals.
                 start = lua_clock();
                 while (lua_clock() - start < static_cast<double>(in.dt)) {

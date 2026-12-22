@@ -63,7 +63,6 @@ from ._controls_types import (
     ERR_OP_RESERVED,
     ERR_UNKNOWN_POINT,
     INTERVENE_OPS,
-    INTERVENE_RESERVED,
     IV_ACTIVE,
     IV_ENDED,
     IV_PENDING,
@@ -107,7 +106,6 @@ from ._controls_types import (
     _param_spec,
     _run_value,
     _scalar,
-    _step_ok,
     _w,
     intervention_key,
 )

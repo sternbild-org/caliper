@@ -210,7 +210,7 @@ TEST_CASE("gfx/Metal layer: a quad drawn through the layer reads back byte-exact
     std::unique_ptr<Backend> gfx = metal_layer();
     if (!gfx) CALIPER_SKIP_NO_GPU("no Metal device");
     CHECK(std::string(gfx->caps().backend) == "metal");
-    CHECK(gfx->caps().has(kCapImportMetalBuffer));
+    CHECK(gfx->caps().has(kCapImportNativeBuffer));
     const int W = 32, H = 32;
     const uint32_t clear = 0xff000000u;
     Texture color = gfx->create_texture({W, H, Format::RGBA8Unorm, kRenderTarget | kSampled | kCopySrcTex, "color"});
@@ -388,8 +388,8 @@ fragment uint2 fs_instance_pick(Output in [[stage_in]]) { return in.id; }
     std::memcpy(static_cast<uint8_t*>(producer.contents) + kOffset, rows, sizeof rows);
     gfx->take_stats();
 
-    ExternalBuffer ext;
-    ext.kind = ExternalKind::MetalBuffer;
+    ExternalMemory ext;
+    ext.kind = ExternalKind::NativeBuffer;
     ext.handle = (__bridge void*)producer;
     ext.size = kBytes;
     ext.usage = kVertex;
@@ -462,7 +462,7 @@ fragment uint2 fs_instance_pick(Output in [[stage_in]]) { return in.id; }
     uint8_t* unaligned = host.data() + 4;
     if (reinterpret_cast<uintptr_t>(unaligned) % getpagesize() == 0) unaligned += 4;
     std::memcpy(unaligned + kOffset, rows, sizeof rows);
-    ExternalBuffer hext;
+    ExternalMemory hext;
     hext.kind = ExternalKind::HostMemory;
     hext.handle = unaligned;
     hext.size = kBytes;
@@ -521,8 +521,8 @@ fragment uint2 fs_instance_pick(Output in [[stage_in]]) { return in.id; }
     // The CPU view of an imported MTLBuffer: its contents in shared storage, none in private storage.
     id<MTLBuffer> shared_buf = [device newBufferWithBytes:rows length:sizeof rows options:MTLResourceStorageModeShared];
     id<MTLBuffer> private_buf = [device newBufferWithLength:sizeof rows options:MTLResourceStorageModePrivate];
-    ExternalBuffer mext;
-    mext.kind = ExternalKind::MetalBuffer;
+    ExternalMemory mext;
+    mext.kind = ExternalKind::NativeBuffer;
     mext.handle = (__bridge void*)shared_buf;
     mext.size = sizeof rows;
     mext.usage = kVertex;
@@ -542,7 +542,7 @@ fragment uint2 fs_instance_pick(Output in [[stage_in]]) { return in.id; }
     td.usage = MTLTextureUsageShaderRead;
     id<MTLTexture> mt = [device newTextureWithDescriptor:td];
     ExternalTexture et;
-    et.kind = ExternalKind::MetalTexture;
+    et.kind = ExternalKind::NativeTexture;
     et.handle = (__bridge void*)mt;
     et.width = et.height = 4;
     et.format = Format::RGBA8Unorm;
@@ -745,7 +745,7 @@ TEST_CASE("gfx/Metal layer: a write after a queued write lands last, while the q
             // The submit that uses the resource waits on the first event, so it is unfinished
             // when the first write comes: the buffer is its copy's source, the texture its target.
             Frame f;
-            f.wait(ExternalSync{ExternalSync::MetalEvent, (__bridge void*)gates.submit, 1});
+            f.wait(ExternalSync{ExternalSync::Event, (__bridge void*)gates.submit, 1});
             f.copy_buffer_to_texture(buf, 0, kW * 4, tex);
             const Serial s = gfx->submit(std::move(f));
             REQUIRE_MESSAGE(s != 0, gfx->last_error());

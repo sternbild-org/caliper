@@ -83,7 +83,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 RESULTS = os.path.join(HERE, "results")
 NET_CLIENT = os.path.join(HERE, "net_client.py")
 sys.path.insert(0, HERE)
-from net_client import standin_encode, standin_decode   # noqa: E402  (the stand-in codec)
+from net_client import SUBSCRIPTION_REPLY, standin_encode, standin_decode   # noqa: E402  (the stand-in codec)
 from workload import Workload as TrainingWorkload
 
 
@@ -491,7 +491,7 @@ class StandinStream:
             c.views.add(view)
             self._subs[view] = self._subs.get(view, 0) + 1
             # A sent request alone does not prove the next sample has a subscriber.
-            c.fifo.append(standin_encode({"type": "view_reply", "view": view}))
+            c.fifo.append(standin_encode({"type": SUBSCRIPTION_REPLY, "view": view}))
             h = self._history.get(view)
             if h:
                 start = h[0][0]

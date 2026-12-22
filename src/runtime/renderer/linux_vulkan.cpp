@@ -2,10 +2,10 @@
 #include "runtime/renderer/linux_vulkan.h"
 
 #include "compute/gfx/vulkan_backend.h"
+#include "gpu/shaders/generated/programs_vulkan.h"
 #include "runtime/loading/load_frame.h"
 #include "runtime/loading/load_ui_textures.h"
-#include "compute/producer/cuda_storage.h"
-#include "protocol/base/cuda_driver.h"
+#include "compute/device/device_adapter.h"
 #include "runtime/renderer/linux_vulkan_targets.h"
 #include "runtime/renderer/vulkan_display.h"
 #include "runtime/ui/frame_textures.h"
@@ -27,53 +27,28 @@
 
 namespace caliper_host {
 namespace {
-namespace cu = cudadrv;
 namespace gpu = caliper_gfx;
-using caliper_producer_linux::CudaStorage;
 using linux_vk::check;
 using linux_vk::kMaxFramesInFlight;
 using linux_vk::Target;
-
-void check_cuda(cu::CUresult result, const char* operation) {
-    if (result == cu::CUDA_SUCCESS) return;
-    const char* reason = nullptr;
-    cu::host_api().cuGetErrorName(result, &reason);
-    throw std::runtime_error(std::string(operation) + " failed (" +
-                             (reason ? reason : std::to_string(result)) + ")");
-}
 
 // ImGui stores a single Vulkan texture on a shared font atlas. A canvas on
 // the display thread borrows that device and queue, with its own gfx backend,
 // render pass, draw buffers and ImGui descriptor pool.
 struct Display {
-    std::shared_ptr<CudaStorage> cuda;
+    // Release the graphics device before the primary context leaves this thread.
+    std::unique_ptr<caliper::device::Context> context;
     std::shared_ptr<gpu::VulkanDevice> device;
-    cu::CUdevice cuda_device{};
-    cu::CUcontext primary = nullptr;
-    bool pushed = false;
-
-    ~Display() {
-        device.reset();
-        if (!primary) return;
-        const auto& driver = cu::host_api();
-        cu::CUcontext current = nullptr;
-        if (pushed && (driver.cuCtxGetCurrent(&current) != cu::CUDA_SUCCESS || current != primary ||
-                       driver.cuCtxPopCurrent(&current) != cu::CUDA_SUCCESS))
-            std::fprintf(stderr, "[vulkan] Could not restore the previous CUDA context.\n");
-        if (driver.cuDevicePrimaryCtxRelease(cuda_device) != cu::CUDA_SUCCESS)
-            std::fprintf(stderr, "[vulkan] Could not release the CUDA primary context.\n");
-    }
 
     void start(GLFWwindow* window, VkSurfaceKHR* surface) {
         std::string error;
-        cuda = CudaStorage::create(0, &error);
-        if (!cuda) throw std::runtime_error(error);
-        const auto& driver = cu::host_api();
-        check_cuda(driver.cuDeviceGet(&cuda_device, cuda->device_ordinal()), "cuDeviceGet");
-        check_cuda(driver.cuDevicePrimaryCtxRetain(&primary, cuda_device), "cuDevicePrimaryCtxRetain");
-        check_cuda(driver.cuCtxPushCurrent(primary), "cuCtxPushCurrent");
-        pushed = true;
-        device = make_vulkan_display(window, cuda->uuid(), surface, &error);
+        auto* adapter = caliper::device::select(caliper::device::Export::Stream, error);
+        if (!adapter) throw std::runtime_error(error);
+        if (!adapter->capabilities(0).registered_storage)
+            throw std::runtime_error("The display requires registered shared storage.");
+        context = adapter->activate(0, error);  // the display uses the framework default
+        if (!context) throw std::runtime_error(error);
+        device = make_vulkan_display(window, context->uuid, surface, &error);
         if (!device) throw std::runtime_error(error);
         // Reload even if a previous device had the same handle value.
         volkLoadDevice(device->device);
@@ -451,6 +426,7 @@ public:
     void canvas_shutdown() override { shutdown(); }
     void* native_device() const override { return r_ ? r_->d.device : nullptr; }
     void* native_queue() const override { return r_ ? r_->d.queue : nullptr; }
+    const gpu::ProgramDesc* scene_programs() const override { return gpu::shaders::kVulkanPrograms; }
     gpu::Backend* gfx() override { return r_ ? r_->graphics.get() : nullptr; }
 
     std::shared_ptr<gpu::VulkanDevice> device() const override { return r_ ? r_->display->device : nullptr; }
@@ -462,7 +438,7 @@ public:
             return nullptr;
         }
         if (!r_->slots)
-            r_->slots = VulkanSlotRenderer::create(r_->display->device, *r_->display->cuda, error);
+            r_->slots = VulkanSlotRenderer::create(r_->display->device, *r_->display->context, error);
         return r_->slots.get();
     }
 

@@ -30,7 +30,7 @@ export interface ViewFacts {
 }
 
 /** A scene's line, as the native scene view's header writes it (src/runtime/live/live_scene.cpp). */
-export function sceneInfo(entities: number, items: number, copied: number, gpuMs: number | null): string {
+function sceneInfo(entities: number, items: number, copied: number, gpuMs: number | null): string {
   const n = (v: number) => v.toLocaleString('en-US');
   const bytes = (b: number) => (b < 1024 ? `${b} B` : b < 1024 * 1024 ? `${(b / 1024).toFixed(1)} KB` : `${(b / 1048576).toFixed(1)} MB`);
   let s = `${n(entities)} ${entities === 1 ? 'entity' : 'entities'}  ${n(items)} items`;

@@ -22,10 +22,6 @@
 #include "runtime/live/camera_drag.h"   // a right click on a camera's picture is a click as the camera decides it
 #include "runtime/live/live_scene.h"   // camera.get and camera.set read and move a panel's scene view
 #include "core/stores/export_service.h"     // export_encode_png
-#if defined(__APPLE__)
-#include "compute/gfx/metal_backend.h"
-#include "gpu/shaders/generated/programs_metal.h"
-#endif
 #include "runtime/loading/loading_run.h"
 #include "runtime/loading/load_frame.h"
 #include "runtime/loading/view_loading.h"
@@ -196,10 +192,14 @@ private:
 #else
         std::string why;
         if (!canvas_) canvas_ = BlueprintOffscreen::create(64, 64, 1.0f, &why);
-        if (!canvas_ || !canvas_->native_device()) return refuse("The scene cannot be drawn off screen: " + why + ".");
-        auto gfx = caliper_gfx::make_metal_backend(canvas_->native_device(), canvas_->native_queue());
-        if (!gfx) return refuse("The scene cannot be drawn off screen: no Metal backend.");
-        caliper_live_views::SceneView view(*gfx, caliper_gfx::shaders::kMetalPrograms);
+        if (!canvas_) return refuse("The scene cannot be drawn off screen: " + why + ".");
+        auto open = canvas_->scene_layer();
+        std::unique_ptr<caliper_gfx::Backend> owned;
+        caliper_gfx::Backend* gfx = nullptr;
+        const caliper_gfx::ProgramDesc* programs = nullptr;
+        if (!open || !open(&owned, &gfx, &programs, &why))
+            return refuse("The scene cannot be drawn off screen: no Metal backend.");
+        caliper_live_views::SceneView view(*gfx, programs);
         if (!view.init(&why)) return refuse("The scene cannot be drawn off screen: " + why + ".");
         view.set_box_fit(true);
         view.set_starting(blueprint_starting_camera(panel));
@@ -2043,11 +2043,10 @@ bool BlueprintPage::facts(const std::string& blueprint_path, BlueprintInstrument
 }
 
 void BlueprintPage::shutdown() {
-    // The app has closed the builder session by now (main.cpp closes it
-    // before the renderer, and the page's textures need the renderer gone
-    // first): the inline surface forgets its preview without a command,
-    // since a command into the closed session crashed the app on quitting
-    // with a prompt open; then it goes, before the runtime it is attached to.
+    // CaliperApp::cleanup() in application/application.cpp closes the session
+    // before the renderer. The page releases its textures after renderer shutdown.
+    // The inline surface must discard the preview without a command because
+    // the session is closed. The surface must go before its runtime.
     if (impl_->app) impl_->app->set_camera_seam(nullptr);   // camera.get and camera.set end with the page
     // page.snapshot stops reading the runtime's refusals before the runtime goes.
     if (impl_->notices_session && impl_->app && impl_->app->session() == impl_->notices_session)
