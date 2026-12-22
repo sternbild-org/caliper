@@ -164,7 +164,7 @@ void CaliperApp::run(const caliper_host::StopRequest& stop) {
         session_->frame();
 #if CALIPER_WITH_BUILDER
         if (pending_stream_ && !pending_stream_->link.empty() &&
-            !session_->opening() && !session_->worker_busy()) {
+            !session_->opening() && !session_->has_command_jobs()) {
             auto request = std::move(*pending_stream_);
             pending_stream_.reset();
             attach_stream(std::move(request));
@@ -223,7 +223,7 @@ void CaliperApp::run(const caliper_host::StopRequest& stop) {
         if (recorded_project_ != workspace_dir_ && session_->session()) remember_project(workspace_dir_);
         poll_recent_updates();
         save_prompt_.frame(*session_);   // "Save changes to <name>?" and what waits on it
-        approvals_->frame(session_->session(), session_->worker_busy(), glfwGetTime());
+        approvals_->frame(session_->session(), false, glfwGetTime());
 #if CALIPER_WITH_BUILDER
         // The same note in the instrument's status bar while the demo is open and no run is attached.
         blueprint_page_->set_status_note(
@@ -619,7 +619,7 @@ void CaliperApp::run(const caliper_host::StopRequest& stop) {
                                                   caliper_host::house_blueprint_look());
             }
         }
-        if (active_demo_ && runner_ && session_->session() && !session_->worker_busy()) {
+        if (active_demo_ && runner_ && session_->session()) {
             session_->session()->history().retain_programs(demo_capture_.programs);
             // Reopening a project or using an external stream never starts a local trainer.
             if ((demo_without_run_ || stream_demo_) && !pending_demo_run_.empty()) {
@@ -1004,7 +1004,7 @@ void CaliperApp::sync_alive_host() {
     in.live_url = live_url_;
     if (live_.attached() && !live_url_.empty())
         in.read_network_attachment(live_.core());
-    in.session = (session_ && !session_->worker_busy()) ? session_->session() : nullptr;
+    in.session = session_ ? session_->session() : nullptr;
     if (loader_) {
         in.tabs.reserve(static_cast<std::size_t>(loader_->count()));
         for (int i = 0; i < loader_->count(); ++i) {

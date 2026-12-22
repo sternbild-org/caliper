@@ -47,6 +47,7 @@ import urllib.request
 from contextlib import contextmanager
 from pathlib import Path
 
+from approval import command_answer, job_answer, wait_for_approval
 from mnist_history import HISTORY_STEPS, check_ui_data, kept_source
 
 sys.path.append(str(Path(__file__).resolve().parents[1] / "support"))
@@ -217,7 +218,7 @@ class Mcp:
         res = r.get("result")
         if res is None:
             raise Fail(f"{tool}: {json.dumps(r)[:900]}")
-        return res
+        return command_answer(self.request, res)
 
     def call(self, tool: str, arguments: dict | None = None, meta: dict | None = None, *, allow_error: bool = False):
         res = self.call_raw(tool, arguments or {}, meta)
@@ -343,6 +344,10 @@ class App:
         req = urllib.request.Request(self.base + path, data=data, method=method,
                                      headers={"Authorization": f"Bearer {self.token}",
                                               "Content-Type": "application/json"})
+        if path == "/commands/events.wait" and body.get("follow"):
+            # Only an event or a closed connection ends a follow.
+            with urllib.request.urlopen(req, timeout=None) as response:
+                return response.read()
         with (self.budget.rpc_timeout(f"caliper ({self.label}) {method} {path}") as timeout,
               urllib.request.urlopen(req, timeout=timeout) as r):
             return r.read()
@@ -353,6 +358,7 @@ class App:
 
     def command(self, name: str, args: dict | None = None, *, ok: bool = True) -> dict:
         env = self.http("POST", f"/commands/{name}", args or {})
+        env = job_answer(lambda query: self.command("events.wait", query), env)
         if ok and not env.get("ok"):
             raise Fail(f"{name}: {json.dumps(env)[:900]}")
         return env.get("result", {}) if env.get("ok") else env
@@ -383,24 +389,29 @@ def undo_steps(history: dict) -> list[dict]:
     return history.get("undo") or []
 
 
-def approved(app: App, approvals: Path, name: str, args: dict, done, budget: Budget) -> None:
-    """One command from origin api. Always verifies done(), even when the command succeeds immediately."""
+def approved(app: App, approvals: Path, name: str, args: dict, done) -> None:
+    """Check the effect after the decision and any resulting job."""
+    def read(query):
+        return app.command("events.wait", query)
+
     env = app.http("POST", f"/commands/{name}", args)
-    if env.get("ok"):
-        if not done():
-            raise Fail(f"{name}: succeeded immediately, but postcondition failed")
-        return
-    if env.get("error", {}).get("code") != "command.needs_approval":
-        raise Fail(f"{name}: {json.dumps(env)[:900]}")
-    approve(approvals, f"approve {name} api")
-    budget.until(f"{name} after its approval", done, POLL_STATE_S)
+    if env.get("error", {}).get("code") == "command.needs_approval":
+        approval = env["error"]["approval"]
+        approve(approvals, f"approve {name} api")
+        wait_for_approval(read, approval)
+        env = app.command("approval.result", {"approval": approval})["response"]
+    answer = job_answer(read, env)
+    if not answer.get("ok"):
+        raise Fail(f"{name}: {json.dumps(answer)[:900]}")
+    if not done():
+        raise Fail(f"{name}: the command ended but its postcondition failed")
 
 
-def history_move(app: App, approvals: Path, name: str, budget: Budget) -> None:
+def history_move(app: App, approvals: Path, name: str) -> None:
     """One history.undo or history.redo, which changes the number of undo steps."""
     before = len(undo_steps(app.command("history.list", {})))
     approved(app, approvals, name, {},
-             lambda: len(undo_steps(app.command("history.list", {}))) != before, budget)
+             lambda: len(undo_steps(app.command("history.list", {}))) != before)
 
 
 def check_steps(history: dict, expected: list[tuple], where: str) -> list[tuple]:
@@ -808,7 +819,7 @@ def drive(a) -> dict:
             ("history.redo", first_turn_titles, "redo first agent turn"),
             ("history.redo", agent_titles, "redo second agent turn"),
         ):
-            history_move(first, approvals, move, budget)
+            history_move(first, approvals, move)
             check_blueprint_state(mcp.call("blueprint_get"), copy_id, titles, where)
         listed_before = {i["id"]: i for i in mcp.call("instrument_list", {}).get("instruments", [])}
         if not listed_before.get(copy_id, {}).get("dirty"):
@@ -861,12 +872,12 @@ def drive(a) -> dict:
             (hand_titles, "after undo of restored first agent turn"),
             (original_titles, "after undo of restored hand edit"),
         ):
-            history_move(second, approvals, "history.undo", budget)
+            history_move(second, approvals, "history.undo")
             check_blueprint_state(second.command("blueprint.get"), copy_id, titles, where)
 
         undone = 3
         while second.command("history.list", {}).get("can_undo"):
-            history_move(second, approvals, "history.undo", budget)
+            history_move(second, approvals, "history.undo")
             undone += 1
             if undone > len(expected_steps):
                 raise Fail(f"undo exceeded expected {len(expected_steps)} steps")
@@ -876,7 +887,7 @@ def drive(a) -> dict:
 
         redone = 0
         while second.command("history.list", {}).get("can_redo"):
-            history_move(second, approvals, "history.redo", budget)
+            history_move(second, approvals, "history.redo")
             redone += 1
             if redone > len(expected_steps):
                 raise Fail(f"redo exceeded expected {len(expected_steps)} steps")
@@ -906,7 +917,6 @@ def drive(a) -> dict:
         approved(
             second, approvals, "instrument.save", {"id": copy_id, "overwrite": True},
             lambda: (lambda rows: copy_id in rows and not rows[copy_id].get("dirty"))(catalog_state()[0]),
-            budget,
         )
         copy_dir = ws / "instruments" / copy_id
         copy_bp = copy_dir / f"{copy_id}.blueprint.toml"
@@ -916,7 +926,6 @@ def drive(a) -> dict:
             second, approvals, "instrument.rename", {"id": copy_id, "to": renamed_id},
             lambda: (lambda s: renamed_id in s[0] and copy_id not in s[0]
                      and renamed_id in s[1] and copy_id not in s[1])(catalog_state()),
-            budget,
         )
         renamed_dir = ws / "instruments" / renamed_id
         renamed_bp = renamed_dir / f"{renamed_id}.blueprint.toml"
@@ -928,7 +937,6 @@ def drive(a) -> dict:
             second, approvals, "instrument.remove", {"id": renamed_id},
             lambda: (lambda s: not ({copy_id, renamed_id} & set(s[0]))
                      and not ({copy_id, renamed_id} & s[1]))(catalog_state()),
-            budget,
         )
         if copy_dir.exists() or renamed_dir.exists():
             raise Fail(f"removed instrument files still exist on disk: copy={copy_dir.exists()} renamed={renamed_dir.exists()}")

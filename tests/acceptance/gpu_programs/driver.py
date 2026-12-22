@@ -29,6 +29,9 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[2]
+sys.path.insert(0, str(HERE.parent))
+from approval import command_answer
+
 sys.path.append(str(ROOT / "tests" / "support"))
 from process_end import end_processes
 SKIP = 77
@@ -81,7 +84,7 @@ class Mcp:
         r = self.request("tools/call", {"name": tool, "arguments": arguments})
         if "result" not in r:
             raise Fail(f"{tool}: {r}")
-        return r["result"]
+        return command_answer(self.request, r["result"])
 
     def body(self, tool, arguments):
         r = self.call(tool, arguments)

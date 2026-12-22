@@ -104,14 +104,39 @@ def test_offline_command_sidecar(actual, tmp_path, monkeypatch):
                     assert "result" in message, message
                     return message["result"]
 
-        def complete(name, params):
+        def complete(name, params, needs_approval=False):
             reply = tool(name, params)
-            deadline = time.monotonic() + 30  # hang guard
-            while not reply.get("isError") and reply["structuredContent"]["pending"]:
-                assert time.monotonic() < deadline
-                reply = tool(name, {"request_id": reply["structuredContent"]["request_id"]})
-            assert not reply.get("isError"), reply
-            return reply["structuredContent"]["result"]
+            if needs_approval:
+                # The fixture host grants the card.
+                assert reply.get("isError"), reply
+                error = json.loads(reply["content"][0]["text"])["error"]
+                assert error["code"] == "command.needs_approval"
+                approval = error["approval"]
+                # Read from the start because the host can answer before the first read.
+                cursor = 0
+                while True:
+                    page = tool("events.wait", {"cursor": cursor, "kinds": ["approval"], "follow": True})
+                    assert not page.get("isError"), page
+                    events = page["structuredContent"]
+                    cursor = events["cursor"]
+                    decision = next((e for e in events["events"] if e["approval"] == approval
+                                     and e["state"] != "requested"), None)
+                    if decision is not None:
+                        assert decision["state"] == "allowed", decision
+                        break
+                reply = tool("approval.result", {"approval": approval})
+                assert not reply.get("isError"), reply
+                response = reply["structuredContent"]["response"]
+                assert response["ok"], response
+                result = response["result"]
+            else:
+                assert not reply.get("isError"), reply
+                result = reply["structuredContent"]
+            while result["pending"]:
+                reply = tool(name, {"request_id": result["request_id"]})
+                assert not reply.get("isError"), reply
+                result = reply["structuredContent"]
+            return result["result"]
 
         assert complete("feature.dictionary", {})["metadata"]["layers"] == 2
         feature = int(actual.index.counts[0].argmax())
@@ -119,7 +144,9 @@ def test_offline_command_sidecar(actual, tmp_path, monkeypatch):
         examples = complete("feature.examples", {"layer": 0, "feature": feature})
         assert len(examples["examples"]) == 16
         assert len(examples["examples"][0]["tokens"]) == 33
-        assert complete("trace.run", {"prompt": "AB", "max_targets": 32, "max_nodes": 64, "max_edges": 128})["state"] == "done"
+        # Only the trace changes the run, thus only the trace needs consent.
+        assert complete("trace.run", {"prompt": "AB", "max_targets": 32, "max_nodes": 64, "max_edges": 128},
+                        needs_approval=True)["state"] == "done"
         assert complete("trace.status", {})["state"] == "done"
         graph = complete("trace.read", {"node_limit": 256, "edge_limit": 256})
         feature_node = next(i for i, node in enumerate(graph["nodes"]) if node["kind"] == "feature")

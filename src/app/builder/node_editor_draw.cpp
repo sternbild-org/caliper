@@ -3,6 +3,7 @@
 // persistence (node_editor_draw.h).
 #include "app/builder/node_editor_draw.h"
 
+#include "runtime/blueprint_runtime/blueprint_live_host.h"
 #include "runtime/blueprint_runtime/blueprint_runtime.h"
 #include "runtime/ui/sternbild_theme.h"
 
@@ -1346,14 +1347,15 @@ void draw_node_editor_graph(NodeEditorState& state, const caliper_builder::bluep
                         } else if (bp_control->kind == caliper_builder::blueprint::ControlKind::button) {
                             std::string btn_label = bp_control->bind;
                             bool active_btn = false;
-                            if (bp_control->bind == "run:pause" && live->run_attached) {
-                                const bool pausing = live->run_state == "pausing";
-                                active_btn = pausing || live->run_state == "paused";
+                            if (bp_control->bind == "run:pause" && live->run.attached) {
+                                const bool pausing = live->run.state == "pausing";
+                                active_btn = pausing || live->run.state == "paused";
                                 btn_label = pausing ? "Stop" : active_btn ? "Resume" : "Pause";
                             }
+                            const bool enabled = tgt && blueprint_button_disabled_reason(*tgt, live->run).empty();
                             const auto btn = draw_node_live_button(
                                 ndl, look, mono_font, look.small_size, "##live.trigger", inner_w, live_ctrl_h,
-                                btn_label, active_btn, live->run_attached, true);
+                                btn_label, active_btn, enabled, true);
                             items["graph:live:" + node.key + ":trigger"] = sr(btn.rect);
                             if (btn.hovered || btn.active || btn.clicked) live_control_interacted = true;
                             if (btn.clicked) {

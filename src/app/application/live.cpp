@@ -220,7 +220,9 @@ void CaliperApp::attach_stream(const std::string& link) {
 void CaliperApp::attach_stream(caliper_host::StreamAttachRequest request) {
 #if CALIPER_WITH_BUILDER
     // Set Retention before the network source subscribes to its views.
-    if (session_->opening() || session_->worker_busy() ||
+    // A pending stream can replace the workspace. Preserve the
+    // current attachment until outstanding commands have an end.
+    if (session_->opening() || session_->has_command_jobs() ||
         (!session_->session() && session_->open_error().empty())) {
         pending_stream_ = std::move(request);
         caliper_host::StderrLine() << "[live] stream request deferred";
@@ -460,7 +462,8 @@ void CaliperApp::draw_live_page() {
     // the run state, pause, resume and step, the script's parameters and
     // actions, and why they are off when they are.
     caliper_live::RunControls* rc = live_.controls();
-    const caliper_live::ControlsLook look = house_controls_look();
+    caliper_live::ControlsLook look = house_controls_look();
+    look.submit = session_->run_bar_submit();
     if (rc) {
         sternbild::control_bar_begin();
         caliper_live::draw_run_bar(*rc, look, ImGui::GetContentRegionAvail().x);
@@ -605,7 +608,7 @@ void CaliperApp::frame_runner() {
     if (!runner_) return;
     if (!runner_session_) {
         caliper_builder::Session* s = session_->session();
-        if (s && !session_->worker_busy()) {
+        if (s) {
             const caliper_builder::Error e = s->catalog().add_provider("runs", runner_->catalog_provider());
             if (!e.ok()) caliper_host::StderrLine() << "[session] run sources: " << e.message;
             s->data_sources().set(caliper_builder::CatalogKind::run, runner_->data_source());

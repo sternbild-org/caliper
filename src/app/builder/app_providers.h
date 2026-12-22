@@ -10,9 +10,7 @@
 // detach are seen. close() removes them before the session closes, and so
 // before the host's stores shut down.
 //
-// Frame thread only. While the session's worker runs a long command the
-// providers are not registered yet (the catalog is the worker's then); the
-// live update itself touches only the provider. Built with
+// Frame thread only. Built with
 // CALIPER_WITH_BUILDER; without it both calls do nothing.
 // ============================================================================
 #include <memory>

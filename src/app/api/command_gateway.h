@@ -23,7 +23,11 @@
 // ============================================================================
 #include <atomic>
 #include <memory>
+#include <optional>
+#include <cstdint>
 #include <string>
+
+namespace caliper_net { class ControlGate; class Json; }
 
 namespace caliper_api {
 
@@ -34,7 +38,7 @@ struct CommandSource {
     std::string agent_turn;    // opaque, scoped to that token
     std::string group;         // explicit X-Caliper-Group, when present
     std::shared_ptr<const std::atomic<bool>> turn_open;
-    std::string session;       // origin ui: the browser session the token belongs to
+    std::string connection;    // the identity the server issued with that token; "" for the shared mcp token
 };
 
 // One command request, as the server hands it to the command layer.
@@ -43,10 +47,12 @@ struct CommandRequest : CommandSource {
     std::string name;          // the command's name, from the path
     std::string args;          // the body: JSON text whose value is an object, at most 1 MiB
     std::string preview;       // from X-Caliper-Preview: a stacked preview's id; "" for none
-    // How long a command that needs approval waits for the person's decision
-    // (mcp and agent); 0 answers command.needs_approval at once (api).
-    int approval_wait_ms = 0;
+    // Only the stream hub can reserve a route to a viewer's producer (net/control_gate.h).
+    std::shared_ptr<caliper_net::ControlGate> stream_control;
 };
+
+CommandRequest run_control_request(const std::string& op, const std::string& name, const caliper_net::Json& value,
+                                   std::uint32_t count);
 
 // A command handed to the command layer, whose result may not be there yet.
 class PendingCommand {
@@ -54,6 +60,9 @@ public:
     virtual ~PendingCommand() = default;
     // True once the command layer has answered. Never waits.
     virtual bool ready() = 0;
+    // A command normally has a transport deadline. Only a subscribed
+    // reader can wait until an event or a disconnect.
+    virtual bool follows_events() const { return false; }
     // The result envelope as JSON text: {"id", "ok", "result"} or
     // {"id", "ok", "error": {"code", "message", "where"[, "approval"]}}.
     // Called once, after ready() returned true.
@@ -78,10 +87,10 @@ public:
     virtual std::string agent_table_json() const { return table_json(); }
     // Hands one command to the command layer. On the frame thread.
     virtual std::unique_ptr<PendingCommand> submit(CommandRequest request) = 0;
-    // {"approval": id, "state": "pending" | "decided" | "unknown",
-    //  "result": <envelope> | null}, for GET /v0/approvals/{id}. On the
-    // frame thread. browser_session is set only for its authenticated browser.
-    virtual std::string approval_json(const std::string& approval_id, const std::string& browser_session = {}) = 0;
+    // The review and state of one ID. Only approval.result returns output.
+    // The frame reads GET /v0/approvals/{id}. `browser` is the connection of an
+    // authenticated browser page, and empty for every other reader.
+    virtual std::string approval_json(const std::string& approval_id, const std::string& browser = {}) = 0;
 };
 
 }  // namespace caliper_api

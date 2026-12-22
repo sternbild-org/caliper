@@ -953,7 +953,7 @@ TEST_CASE("builder app: a project tab's file actions preserve the original and s
     const auto extra = root + "/ws/instruments/meter/alternate.caliper.toml";
     std::ofstream(extra) << "[instrument]\nid = 'sample.alternate'\nname = 'Alternate'\nversion = '1.0.0'\n"
                             "kind = 'blueprint'\nblueprint = 'meter.blueprint.toml'\n";
-    const auto busy = root + "/lock-ready", held = root + "/lock-held", displayed = root + "/loading-shown";
+    const auto busy = root + "/lock-ready", held = root + "/lock-held", displayed = root + "/instrument-shown";
     const auto proposed = root + "/copy-proposed", taken = root + "/copy-taken";
     const auto options = app_options(exe, root,
         // The project opens in its workspace on its first tab, the bundled original. The
@@ -979,12 +979,10 @@ TEST_CASE("builder app: a project tab's file actions preserve the original and s
         "menu tab:spare; click tab-menu:remove; dialog Remove; key enter; "
         "tabs meter,meter_copy,meter_copy_copy_2; worker idle; click tab:meter; tab meter; click bar:build; "
         "click prop:blueprint.title; key cmd+a; type Edited Meter; key enter; tab marks meter Original · unsaved; "
-        // Home while another process holds the workspace's lock: the start screen
-        // lists no project instruments, so it has no loading state. Enter on the
-        // open project shows its page at once, with the loading cover until the
-        // page can read the instrument, and then the instrument with its marks.
+        // A scan waits for the other process. The open document and its
+        // controls must be visible before that process releases the lock.
         "touch " + busy + "; wait-file " + held + "; click page:home; page landing; "
-        "key enter; page blueprint; hold load:cover until load:cover; touch " + displayed + "; "
+        "key enter; page blueprint; item bar:build present; touch " + displayed + "; "
         "tab marks meter Original · unsaved; click bar:build; key cmd+z; "
         "click page:home; page landing; key enter; page blueprint; tab marks meter Original; click bar:build; key cmd+shift+z; "
         "click page:home; page landing; key enter; page blueprint; tab marks meter Original · unsaved; "
@@ -1011,7 +1009,7 @@ TEST_CASE("builder app: a project tab's file actions preserve the original and s
     std::string log, partial;
     const std::string copy_event = "[ui] touch copy-proposed";
     const std::string lock_event = "[ui] touch lock-ready";
-    const std::string cover_event = "[ui] touch loading-shown";
+    const std::string display_event = "[ui] touch instrument-shown";
     std::vector<std::string> events;
     char bytes[4096];
     size_t size = 0;
@@ -1037,10 +1035,12 @@ TEST_CASE("builder app: a project tab's file actions preserve the original and s
                 lock.emplace(root + "/ws", ec);
                 CHECK_FALSE(ec);
                 std::ofstream{held};
-            } else if (line == cover_event) {
+            } else if (line == display_event) {
                 events.push_back(line);
                 lock.reset();
             } else if (line.rfind("[ui] stopped:", 0) == 0) {
+                // Teardown joins the scan. It needs the lock even on a failed assertion.
+                lock.reset();
                 ::kill(app->pid(), SIGTERM);
             }
         }
@@ -1054,7 +1054,7 @@ TEST_CASE("builder app: a project tab's file actions preserve the original and s
     if (!app_renderer_ready(log, status.code)) return;
     REQUIRE(status.success());
     REQUIRE(log.find("[ui] done") != std::string::npos);
-    CHECK(events == std::vector<std::string>{copy_event, lock_event, cover_event});
+    CHECK(events == std::vector<std::string>{copy_event, lock_event, display_event});
     const auto files = root + "/ws/instruments/";
     CHECK(read_text(files + "meter/meter.blueprint.toml") == original);
     CHECK(std::filesystem::is_empty(files + "racing_copy"));

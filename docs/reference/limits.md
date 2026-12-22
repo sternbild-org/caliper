@@ -36,7 +36,7 @@ Large queries, scenes, and streams use cursor paging, chunked parts, retained ri
 
 | Limit | Rule or Value | Override | Summary | Source |
 |---|---|---|---|---|
-| `workspace_query_paging` | cursor_paging | None | Cursor-paged streaming for workspace SQL queries in place of a fixed row cap. | Db::query streams DuckDB chunks with zero-based cursor, total_rows, and next_cursor pagination. |
+| `workspace_query_paging` | cursor_paging | None | Cursor-paged streaming for workspace SQL queries in place of a fixed row cap. | ReadDb::query streams DuckDB chunks with zero-based cursor, total_rows, and next_cursor pagination. |
 | `hub_viewer_backpressure` | backpressure | None | Socket-drain backpressure and in-place state coalescing for slow hub viewers. | Replaces disconnect code 1008 on slow viewer queues with can_queue checks and latest-wins coalescing. |
 | `py_scene_resource_parts` | stream_parts (part_bytes=8 MiB) | None | Chunk size for streaming large published scene and piece resources in Caliper Py. | Splits resource payloads into 8 MiB parts so each part plus header stays half of the 16 MiB control queue floor. |
 | `py_scene_split_update` | stream_parts (formula=row-wise SCENE_UPDATE splitting up to MAX_PIECES frames under MAX_UPDATE_BYTES) | None | Row-wise multi-frame encoder for array-form scene updates in Caliper Py. | Splits large scene updates up to 512 MiB across up to 16 frames within the 64 MiB frame size. |
@@ -68,9 +68,7 @@ Waits and silence watchdogs bound stalled peers, reconnect backoff, and frame ca
 | `login_shell_timeout_ms` | `2000` | None | Maximum wait in milliseconds for the macOS login shell to print its environment at startup before Caliper App terminates the shell process group. | Startup hang guard for Finder and Dock launches in `src/app/platform/login_shell_env.h`. |
 | `subprocess_kill_grace_ms` | `2000` | None | Grace wait in milliseconds between SIGTERM and SIGKILL for builder child processes. | Bounded shutdown grace period shared by acp::Process, Python loader, and Caliper MCP. |
 | `subprocess_run_timeout_ms` | `60000` | None | Default hang guard in milliseconds for helper commands launched through run_process. | Bounded run limit in RunLimits for one-shot helper subprocesses. |
-| `mcp_command_approval_timeout_ms` | `130000` | None | Maximum wait in milliseconds for a Caliper MCP command call that waits on approval. | Sum of the 120 s approval hold in Caliper API plus 10 s transport margin. |
 | `mcp_connect_timeout_ms` | `2000` | None | TCP connect timeout in milliseconds for loopback HTTP calls from Caliper MCP. | Bounded loopback socket connect limit in HttpLimits. |
-| `api_approval_wait_ms` | `120000` | None | Maximum hold in milliseconds while Caliper API waits for user approval of a command. | Two-minute user approval hold defined by Caliper API and CommandServer. |
 | `api_command_timeout_ms` | `600000` | None | Maximum wait in milliseconds for a queued command in Caliper API before HTTP 504. | Matches the 600 s CALIPER_NET_ACTION_WAIT_MS upper wait across Caliper API and CommandServer. |
 | `api_frame_timeout_ms` | `5000` | None | Maximum wait in milliseconds for the frame thread to answer a Caliper API call. | Returns HTTP 504 if the frame thread stalls past 5 s in caliper_api::Options. |
 | `api_launch_code_life_ms` | `60000` | None | Maximum wait in milliseconds of the launch code of an Open in Browser link before its single exchange at /v0/session. | Engineering choice of 60 s for a cold browser start, inside the 10-minute maximum that RFC 6749 section 4.1.2 recommends for a single-use authorization code. |
@@ -106,7 +104,6 @@ Waits and silence watchdogs bound stalled peers, reconnect backoff, and frame ca
 | `python_loader_default_timeout_s` | `120` | None | Default execution time limit in seconds for a Python loader script. | Default two-minute run limit in src/core/loaders/python_loader.h. |
 | `python_loader_max_timeout_s` | `3600` | None | Maximum configurable execution time limit in seconds for a Python loader script. | One-hour maximum run limit in src/core/loaders/python_loader.h. |
 | `preview_idle_timeout_ms` | `1800000` | None | Idle lifetime in milliseconds before an unused stacked blueprint preview expires. | 30-minute idle expiration in PreviewLimits inside src/core/session/session.h. |
-| `app_capture_timeout_s` | `5` | None | Maximum wait in seconds for a frame readback before capture.frame fails. | Five-second capture hang guard in AppSession::Options. |
 | `live_net_attach_wait_ms` | `2000` | None | Maximum wait in milliseconds for caliper_core_live_attach_url to contact a stream server. | Two-second attach timeout documented in sdk/c/include/caliper/live.h and src/runtime/live/live_core.cpp. |
 | `live_net_stop_flush_ms` | `300` | None | Flush wait in milliseconds when the native network viewer source stops. | Short teardown flush wait in src/runtime/live/live_net_source.mm. |
 | `live_net_backoff_first_ms` | `250` | None | Initial reconnect delay in milliseconds for the native network viewer source. | Exponential reconnect base delay in src/runtime/live/live_net_source.mm. |
@@ -126,7 +123,6 @@ Waits and silence watchdogs bound stalled peers, reconnect backoff, and frame ca
 | `agent_probe_silence_watchdog` | silence_watchdog (default=30 s, heartbeat=10 s, missed_heartbeats=3) | `CALIPER_PROBE_SILENCE_S`, `CALIPER_PROBE_SILENCE_MS`, `CALIPER_WATCHDOG_SILENCE_MS` | Silence watchdog window for model capability probe streams in Caliper AI. | Inherits the 30 s default from `sdk/python/caliper/_watchdog.py` and resets on every streamed token or chunk. |
 | `agent_acp_shutdown_grace_s` | `2.0` | None | Shutdown grace wait in seconds for in-flight ACP tasks in Caliper AI. | Bounds graceful sidecar shutdown in `sdk/python/caliper/agent/acp.py` when stdin closes. |
 | `agent_close_wait_s` | `10.0` | None | Maximum wait in seconds for a cancelled turn to end during `session/close`. | Teardown wait in `sdk/python/caliper/agent/agent.py`, equal to the 10-second `acp_cancel_timeout_ms`. |
-| `agent_api_call_timeout_s` | `130.0` | None | HTTP read timeout in seconds for Caliper AI calls to Caliper API. | Equals the 120 s user approval wait in Caliper App plus 10 s execution headroom. |
 | `agent_api_connect_timeout_s` | `5.0` | None | Loopback TCP connect timeout in seconds for Caliper AI requests to Caliper API. | Bounds local connection setup in `sdk/python/caliper/agent/caliper_api.py`. |
 | `agent_probe_list_timeout_s` | `10.0` | None | HTTP timeout in seconds when Caliper AI lists models from a provider endpoint. | Bounds metadata listing calls in `sdk/python/caliper/agent/probe.py`. |
 | `agent_probe_connect_timeout_s` | `10.0` | None | TCP connect timeout in seconds for model capability probes in Caliper AI. | Bounds initial socket connection in `sdk/python/caliper/agent/probe.py`. |
@@ -617,7 +613,6 @@ Tuning constants record measured thresholds and capacities for graphics, layout,
 | `ws_read_budget_bytes` | `4194304` | None | Maximum inbound bytes read per socket poll iteration on one WebSocket connection. | 4 MiB per-poll read slice keeps Hub event-loop latency fair in src/protocol/net/ws.h. |
 | `acp_jsonrpc_poll_ms` | `25` | None | Poll interval in milliseconds for ACP JSON-RPC reader and writer stop checks. | 25 ms stop-flag check cadence in src/agent/acp/jsonrpc.h. |
 | `metrics_catalog_refresh_ms` | `250` | None | Minimum interval in milliseconds between live metrics catalog summary refreshes. | 250 ms refresh throttle in src/runtime/catalog_providers/metrics_catalog.h. |
-| `approval_cards_read_interval_s` | `0.1` | None | Minimum interval in seconds between reads of the pending approval queue. | 0.1-second UI poll interval in src/app/builder/approval_cards.h. |
 | `frame_log_max_lines` | `20000` | None | Maximum frame-timing CSV lines written by the diagnostic frame logger before stop. | 20,000-line diagnostic log cap (~5.5 minutes at 60 Hz) in src/app/shell/frame_log.h. |
 | `frame_log_flush_lines` | `60` | None | Number of frame-timing CSV lines buffered before one fflush call. | 60-line flush cadence (~1 second at 60 Hz) in src/app/shell/frame_log.h. |
 | `undo_history_max_steps` | `200` | None | Maximum blueprint undo history steps kept in one session. | 200-step undo stack limit in src/core/commands/history.h. |

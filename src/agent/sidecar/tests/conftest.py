@@ -46,6 +46,7 @@ os.environ[OFFLINE_ENV] = "1"
 COMMAND_TABLE = AGENT_DIR.parents[1] / "core" / "commands" / "command_table.json"
 FAKE_KEY = "sk-ant-api03-TESTONLY-" + "Zx9" * 20 + "-fakeAA"
 FAKE_TOKEN = "fakeSessionToken_0123456789abcdef"
+FAKE_CONNECTION_TOKEN = "fakeConnectionToken_0123456789abcdef"
 
 sys.path.insert(0, str(PYTHON_DIR))
 
@@ -82,7 +83,10 @@ def tiny_png(width: int = 2, height: int = 2) -> bytes:
 class FakeCaliper:
     """Caliper API on loopback, with a blueprint the panel commands change."""
 
-    def __init__(self, folder: Path, *, command_layer: bool = True, capture_status: int = 200) -> None:
+    def __init__(self, folder: Path, *, command_layer: bool = True, capture_status: int = 200,
+                 mcp_connection: bool = False) -> None:
+        # The events of the MCP connection, in order: "open", then "end".
+        self.connection_events: queue.SimpleQueue[str] = queue.SimpleQueue()
         self.calls: list[dict] = []
         self.command_layer = command_layer
         self.capture_status = capture_status
@@ -106,7 +110,8 @@ class FakeCaliper:
                 self._reply(status, json.dumps(doc).encode())
 
             def _authorised(self) -> bool:
-                if self.headers.get("Authorization") != f"Bearer {FAKE_TOKEN}":
+                shared = self.path == f"{_API_PREFIX}/mcp/connection" or not mcp_connection
+                if self.headers.get("Authorization") != f"Bearer {FAKE_TOKEN if shared else FAKE_CONNECTION_TOKEN}":
                     self._json(401, {"error": "The session token is missing or wrong."})
                     return False
                 return True
@@ -120,6 +125,12 @@ class FakeCaliper:
                                      "services": ["caliper.ui.v1"], "ui_stack": None, "version": PRODUCT})
                 elif self.path == f"{_API_PREFIX}/instruments":
                     self._json(200, {"instruments": []})
+                elif self.path == f"{_API_PREFIX}/mcp/connection" and mcp_connection:
+                    self._reply(200, FAKE_CONNECTION_TOKEN.encode(), "text/plain")
+                    fake.connection_events.put("open")
+                    self.rfile.read(1)   # returns when the client closes the socket
+                    fake.connection_events.put("end")
+                    self.close_connection = True
                 elif self.path == f"{_API_PREFIX}/capture.png":
                     if fake.capture_status == 200:
                         self._reply(200, tiny_png(4, 3), "image/png")
@@ -153,7 +164,8 @@ class FakeCaliper:
         self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
         self.thread.start()
         self.api_file = folder / "api.json"
-        self.api_file.write_text(json.dumps({"version": 1, "pid": os.getpid(), "port": self.port,
+        self.api_file.write_text(json.dumps({"version": 1, "mcp_connection": mcp_connection, "pid": os.getpid(),
+                                              "port": self.port,
                                              "token": FAKE_TOKEN, "url": f"http://127.0.0.1:{self.port}{_API_PREFIX}",
                                              "stream_url": f"ws://127.0.0.1:{self.port}/v{WIRE_PROTOCOL_MAJOR}/stream"}))
 

@@ -1,5 +1,6 @@
 // Db: DuckDB opened with the safety settings, behind a small interface. This is
 // the one file of the module that includes duckdb.hpp.
+#include "core/jobs/job_control.h"
 #include "core/loaders/db.h"
 
 #include "protocol/caliper_codes.gen.h"
@@ -29,7 +30,7 @@ namespace detail {
 
 using json = nlohmann::json;
 
-struct Db::Impl {
+struct ReadDb::Impl {
     std::unique_ptr<duckdb::DuckDB> db;
     std::unique_ptr<duckdb::Connection> con;
 };
@@ -151,7 +152,11 @@ Error Db::open(const std::string& path, const DbOptions& options, std::unique_pt
     return {};
 }
 
-Db::~Db() {
+ReadDb::ReadDb() = default;
+Db::Db() = default;
+Db::~Db() = default;
+
+ReadDb::~ReadDb() {
     if (!impl_) return;
     try {
         impl_->con.reset();
@@ -170,8 +175,10 @@ Error Db::execute(const std::string& sql) {
     return {};
 }
 
-Error Db::rows(const std::string& sql, json* out) {
+Error ReadDb::rows(const std::string& sql, json* out) {
     *out = json::array();
+    // The statement check is what keeps a write out of a read connection.
+    if (Error e = check_select(sql)) return e;
     try {
         auto r = impl_->con->Query(sql);
         if (r->HasError()) return error_of(*r);
@@ -186,7 +193,7 @@ Error Db::rows(const std::string& sql, json* out) {
     return {};
 }
 
-Error Db::scalar(const std::string& sql, int64_t* out) {
+Error ReadDb::scalar(const std::string& sql, int64_t* out) {
     json r;
     if (Error e = rows(sql, &r)) return e;
     if (r.empty() || r[0].empty() || !r[0][0].is_number_integer()) {
@@ -196,7 +203,7 @@ Error Db::scalar(const std::string& sql, int64_t* out) {
     return {};
 }
 
-Error Db::describe(const std::string& relation_sql, std::vector<ColumnInfo>* out) {
+Error ReadDb::describe(const std::string& relation_sql, std::vector<ColumnInfo>* out) {
     out->clear();
     try {
         auto r = impl_->con->Query("SELECT * FROM (" + relation_sql + ") LIMIT 0");
@@ -224,7 +231,7 @@ Error check_one(duckdb::Connection& con, const std::string& sql, duckdb::Stateme
 
 }  // namespace
 
-Error Db::check_select(const std::string& sql) {
+Error ReadDb::check_select(const std::string& sql) {
     return check_one(*impl_->con, sql, duckdb::StatementType::SELECT_STATEMENT, "SELECT");
 }
 
@@ -232,12 +239,29 @@ Error Db::check_create(const std::string& sql) {
     return check_one(*impl_->con, sql, duckdb::StatementType::CREATE_STATEMENT, "CREATE");
 }
 
-QueryResult Db::query(const std::string& sql, uint64_t row_limit, uint32_t timeout_ms, uint64_t cursor) {
+void ReadDb::interrupt() { impl_->con->Interrupt(); }
+
+std::unique_ptr<ReadDb> ReadDb::reader() const {
+    std::unique_ptr<ReadDb> reader(new ReadDb());
+    reader->impl_ = std::make_unique<Impl>();
+    reader->impl_->con = std::make_unique<duckdb::Connection>(*impl_->con->context->db);
+    return reader;
+}
+
+QueryResult ReadDb::query(const std::string& sql, uint64_t row_limit, uint32_t timeout_ms, uint64_t cursor,
+                      JobControl* control) {
     QueryResult result;
     const auto start = std::chrono::steady_clock::now();
     if (row_limit < 1) row_limit = 1;
     if (timeout_ms == 0) timeout_ms = default_query_silence_ms();
     duckdb::Connection& con = *impl_->con;
+    // Remove the callback before the worker releases its connection, also
+    // on a parser error. The control mutex orders this with cancellation.
+    struct Interrupt {
+        JobControl* control;
+        ~Interrupt() { if (control) control->interrupt_with({}); }
+    } interrupt{control};
+    if (control) control->interrupt_with([&con] { con.Interrupt(); });
     std::vector<duckdb::unique_ptr<duckdb::SQLStatement>> statements;
     try {
         statements = con.ExtractStatements(sql);
@@ -313,6 +337,7 @@ QueryResult Db::query(const std::string& sql, uint64_t row_limit, uint32_t timeo
         }
     });
     try {
+        if (control && control->cancelled()) throw std::runtime_error("The query was cancelled.");
         auto r = con.SendQuery(std::move(statements[0]));
         watchdog.touch();
         if (r->HasError()) {
@@ -324,6 +349,7 @@ QueryResult Db::query(const std::string& sql, uint64_t row_limit, uint32_t timeo
             uint64_t seen = 0;
             uint64_t materialized = 0;
             while (true) {
+                if (control && control->cancelled()) break;
                 auto chunk = r->Fetch();
                 if (!chunk || chunk->size() == 0) {
                     if (r->HasError()) result.error = error_of(*r);

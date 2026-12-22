@@ -190,7 +190,7 @@ set_tests_properties(caliper_loader_noblueprint PROPERTIES TIMEOUT 0)
 # Job publications cross the host and the command layer. A headless session
 # can prove them without an app, a network listener or a graphics backend.
 if(CALIPER_WITH_BUILDER)
-    add_executable(caliper_job_events_tests commands/test_job_events.cpp)
+    add_executable(caliper_job_events_tests commands/test_job_events.cpp commands/test_command_claims.cpp)
     target_link_libraries(caliper_job_events_tests PRIVATE caliper_builder_test_main caliper_host_lib
         caliper_builder_session caliper_net caliper_test_run_marker)
     target_compile_definitions(caliper_job_events_tests PRIVATE CALIPER_TEST_SOURCE_ROOT="${CMAKE_SOURCE_DIR}"

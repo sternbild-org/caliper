@@ -24,17 +24,20 @@
 #include <imgui.h>
 #include <imgui_internal.h>
 
+#include <chrono>
 #include <cmath>
 #include <cstdint>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <future>
 #include <limits>
 #include <map>
 #include <memory>
 #include <mutex>
 #include <sstream>
 #include <string>
+#include <thread>
 #include <vector>
 
 using namespace caliper_host;
@@ -367,7 +370,7 @@ cb::CommandResult invoke_ok(cb::Session& session, const std::string& name, json 
     inv.name = name;
     inv.args = std::move(args);
     inv.origin = origin;
-    cb::CommandResult r = session.invoke(std::move(inv));
+    cb::CommandResult r = session.follow_job(session.invoke(std::move(inv)));
     INFO("command: " << name << " error: " << r.error.code << " " << r.error.message);
     REQUIRE(r.ok);
     return r;
@@ -588,8 +591,8 @@ panel = "loss_chart"
     SessionBuilderPort port(session);
     const NodeEditorLiveSnapshot snap = port.live_snapshot();
     CHECK(snap.attached);
-    CHECK(snap.run_attached);
-    CHECK(snap.run_state == "running");
+    CHECK(snap.run.attached);
+    CHECK(snap.run.state == "running");
     CHECK(snap.has_live_activity());
 
     // 1. Live catalog metadata
@@ -1006,8 +1009,23 @@ TEST_CASE("node_editor_live: live rewiring on class_separation copy updates pane
     // Rewire `live_curve.y` in the Node Editor from `loss_history` to `accuracy_history`
     // (connect `accuracy_history` first so required slot `y` stays non-empty, then disconnect `loss_history`).
     const int reconciles_before_rewire = prog_host.reconcile_count();
+    // The read of an agent waits for the next frame while the person drops the wire.
+    auto& queue = session.queue();
+    queue.bind_to_current_thread([] { return true; });
+    std::future<cb::CommandResult> read;
+    std::thread([&] {
+        cb::CommandInvocation inv;
+        inv.name = "panel.data";
+        inv.args = {{"panel", "live_curve"}};
+        inv.origin = cb::CommandOrigin::mcp;
+        read = queue.submit(std::move(inv));
+    }).join();
     REQUIRE_MESSAGE(pane.graph_connect("source:accuracy_history", "out", "panel:live_curve", "y"),
                     pane.error().message);
+    CHECK(read.wait_for(std::chrono::seconds(0)) != std::future_status::ready);  // The frame did not run it.
+    queue.drain();
+    CHECK(read.get().result.at("data").at("lines").size() == 2);
+    queue.bind_to_current_thread();
     REQUIRE_MESSAGE(pane.graph_disconnect("source:loss_history", "out", "panel:live_curve", "y"),
                     pane.error().message);
     session.reconcile_hosts();
@@ -1413,7 +1431,7 @@ panel = "info"
     CHECK(run_ctl.pause_calls == 1);
     CHECK(run_ctl.current.state == "running");
 
-    // 2. Draw a Graph frame while running (draw_->live_snapshot.run_state == "running"), then
+    // 2. Draw a Graph frame while running (draw_->live_snapshot.run.state == "running"), then
     //    transition the script to "pausing" externally WITHOUT another draw_body frame.
     pane.set_graph_mode(true);
     ui.draw_frame(pane);
