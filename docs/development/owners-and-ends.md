@@ -25,6 +25,7 @@ The session sequence is the thread that drains the command queue: the frame thre
 | Command job | The session sequence, through `CommandJobs` (`src/core/session/command_jobs.cpp`) | The job event with the state `done`, `failed` or `cancelled` and the field `end`: `normal`, `error`, `cancelled` for a request of a client, or `shutdown` for the close of the session | None |
 | Approval | The session sequence, through `CommandRegistry` | The approval event with the state `allowed`, `denied` or `cancelled` and a reason text | None |
 | Host job | `JobSystem` (`src/core/jobs/job_system.cpp`) | The job event at the return of the worker function. If the worker observes cancellation, `end` identifies the first request. A client requests `cancelled` and a session close requests `shutdown`. | None. Caliper App waits for each worker to return and joins it before it releases the instrument. |
+| Job during a failed launch | `InstrumentLoader` and `JobSystem` | If `initialize` returns false, the loader requests cancellation for that instance. It calls `destroy` once after the last join. | A catalog refresh retains the old entry until the jobs end. |
 | Workspace open job | `AppSession`, through a host job or its own thread | The state `ready` or `failed` of `AppSession` under its mutex | A close during an open waits for adoption or failure. The worker does not read the cancel flag. |
 | Command script | `AppSession` | The line `done` of the results file | None. The thread ends when the queue answers `command.shutdown`. |
 

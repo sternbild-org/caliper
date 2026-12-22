@@ -111,6 +111,12 @@ bool initialize(void* self, const CaliperHost* host) {
     // say when it is destroyed.
     if (throws_in("initialize"))
         throw std::runtime_error("throwing_instrument.initialize");
+    if (throws_in("refused-job") && inst->jobs) {
+        inst->jobs->submit("initialization", [](void* user, const CaliperJobControl*) {
+            say(static_cast<Instance*>(user), "throwing.job");
+        }, inst);
+        return false;
+    }
     say(inst, "throwing.initialize");
     return true;
 }

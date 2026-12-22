@@ -16,6 +16,7 @@
 #include <filesystem>
 #include <fstream>
 #include <functional>
+#include <future>
 #include <stdexcept>
 #include <string>
 #include <thread>
@@ -274,6 +275,62 @@ float tj_progress(uint64_t id) { return g_test_jobs->progress_of(id); }
 const CaliperJobsV1 kTestJobs = {sizeof(CaliperJobsV1), &tj_submit, &tj_cancel,
                                  &tj_running, &tj_progress};
 } // namespace
+
+TEST_CASE("loader: an initialization refusal keeps the instance until its worker returns") {
+    struct Hold {
+        std::promise<void> entered, release, returned;
+        std::promise<bool> cancelled;
+        CaliperJobFn run = nullptr;
+    } hold;
+    // The service has no context pointer. Keep the callback on this job's
+    // thread until the test releases it, outside the instrument instance.
+    static Hold* current;
+    current = &hold;
+    JobSystem jobs;
+    g_test_jobs = &jobs;
+    CaliperJobsV1 service = kTestJobs;
+    service.submit = [](const char* label, CaliperJobFn fn, void* user) {
+        current->run = fn;
+        auto id = tj_submit(label, [](void* ptr, const CaliperJobControl* control) {
+            current->returned.set_value_at_thread_exit();
+            current->run(ptr, control);
+            current->entered.set_value();
+            current->release.get_future().get();
+            current->cancelled.set_value(control->cancelled(control));
+        }, user);
+        current->entered.get_future().get();
+        return id;
+    };
+    caliper::testing::FixtureHost fx;
+    fx.provide(CALIPER_JOBS_V1, &service);
+    const HostCaps caps{4, "0.6.0", {"caliper.ui.v1", "caliper.log.v1", "caliper.jobs.v1"}};
+    InstrumentLoader loader(caps, CALIPER_TEST_DATA_ROOT, &jobs);
+    loader.scan(CALIPER_TEST_FIXTURES_DIR);
+    const int i = loader.find("ai.caliperapp.test.throwing");
+    REQUIRE(i >= 0);
+    setenv("CALIPER_THROWING_WHERE", "refused-job", 1);
+    CHECK_FALSE(loader.launch(i, *fx.host()));
+    unsetenv("CALIPER_THROWING_WHERE");
+    CHECK(loader.at(i).status == InstrumentStatus::Failed);
+    auto destroyed = [&] {
+        int n = 0;
+        for (const auto& line : fx.log_lines()) n += line == "throwing.destroy";
+        return n;
+    };
+    SUBCASE("catalog refresh") { loader.close_all(); }
+    SUBCASE("failed entry stays in the catalog") { CHECK(loader.at(i).instance == nullptr); }
+    loader.poll_processes();
+    CHECK(destroyed() == 0);
+    hold.release.set_value();
+    hold.returned.get_future().get();
+    loader.poll_processes();
+    CHECK(hold.cancelled.get_future().get());
+    CHECK(destroyed() == 1);
+    loader.close_all();
+    CHECK(destroyed() == 1);
+    g_test_jobs = nullptr;
+    current = nullptr;
+}
 
 TEST_CASE("guard: a fault in an instrument's background job quarantines the instrument") {
     if (skip_deliberate_fault()) return;

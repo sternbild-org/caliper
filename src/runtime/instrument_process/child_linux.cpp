@@ -105,7 +105,7 @@ int serve(char** argv) {
     }, &layout);
 
     bool startup_closed = false;
-    InstrumentLoader loader(host_caps(), argv[5]);
+    InstrumentLoader loader(host_caps(), argv[5], &host_job_system());
     const auto approve = [&](const char* name) { return approve_service(name, startup_closed); };
     loader.set_service_check(approve);
     if (!loader.scan_selected(argv[3])) fault("Could not read the selected instrument manifest.");
@@ -127,7 +127,13 @@ int serve(char** argv) {
         break;
     }
     if (!startup_closed) {
-        if (!loader.launch(index, host) && !startup_closed) fault(loader.at(index).status_text);
+        if (!loader.launch(index, host) && !startup_closed) {
+            if (loader.at(index).status == InstrumentStatus::Failed) {
+                host_job_system().cancel_all_and_join();
+                loader.poll_processes();
+            }
+            fault(loader.at(index).status_text);
+        }
     }
     const bool connected = !startup_closed && reply({ReplyKind::started});
 

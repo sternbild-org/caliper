@@ -26,6 +26,7 @@
 #include "core/jobs/job_system.h"
 #include "protocol/base/app_paths.h"
 #include "runtime/instrument_host/instrument_loader.h"
+#include "runtime/instrument_host/host_services.h"
 #include "runtime/instrument_host/negotiation.h"
 #include "runtime/live/live_attach.h"
 #include "runtime/live/live_controls.h"
@@ -244,7 +245,8 @@ private:
     LandingScreen landing_;
     std::unique_ptr<caliper_host::InstrumentLoader> loader_ =
         std::make_unique<caliper_host::InstrumentLoader>(caliper_host::host_caps(),
-                                                         caliper::app_data_path("data"));
+                                                         caliper::app_data_path("data"),
+                                                         &caliper_host::host_job_system());
     int active_instrument_ = -1;
     bool pending_home_ = false;
     std::function<void()> after_home_;  // An open that needs the previous callbacks to return.

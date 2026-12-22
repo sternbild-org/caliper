@@ -15,6 +15,7 @@
 namespace caliper_host {
 
 class JobOwner;   // ../../core/jobs/job_system.h
+class JobSystem;
 
 enum class InstrumentStatus {
     Ready,        // negotiated, will dlopen on launch
@@ -62,6 +63,7 @@ struct InstrumentEntry {
     // After an Exception quarantine the instance is still a sound object (the
     // stack unwound and its destructors ran), so it is kept here, never
     // called, for restart() to clean up and destroy before making a new one.
+    // A failed initialization also keeps its instance until the jobs return.
     // Null after a Signal (abandoned: no cleanup/destroy, §15) or when the
     // fault left nothing to release.
     void* stale_instance = nullptr;
@@ -202,7 +204,9 @@ std::string format_blueprint_diagnostic(const std::string& file, const Blueprint
 // is not replaced by the next one until the host scans again.
 class InstrumentLoader {
 public:
-    InstrumentLoader(HostCaps caps, std::string data_root);
+    // A host that offers jobs supplies the same system it joins before
+    // loader destruction. A manifest scanner has no workers.
+    InstrumentLoader(HostCaps caps, std::string data_root, JobSystem* jobs = nullptr);
     ~InstrumentLoader() { close_all(); }
 
     void set_process_factory(caliper_surface::Factory factory) { process_factory_ = std::move(factory); }
@@ -311,6 +315,9 @@ private:
     static void quarantine(InstrumentEntry& a, const std::string& why, FaultKind kind,
                            void* instance, bool initialized);
 
+    void finish_failed_launch(InstrumentEntry& entry);
+    JobSystem* jobs_;
+    std::vector<std::unique_ptr<InstrumentEntry>> failed_launches_;
     caliper_surface::Factory process_factory_;
     std::function<bool(const char*)> service_check_;
     HostCaps caps_;

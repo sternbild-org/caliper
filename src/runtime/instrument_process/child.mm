@@ -94,7 +94,7 @@ int serve(char** argv) {
         static_cast<DockLayout*>(ctx)->hint(title, role);
     }, &layout);
 
-    InstrumentLoader loader(host_caps(), argv[5]);
+    InstrumentLoader loader(host_caps(), argv[5], &host_job_system());
     loader.set_service_check(approve_service);
     if (!loader.scan_selected(argv[3])) fault("Could not read the selected instrument manifest.");
     const int index = loader.find(argv[4]);
@@ -111,7 +111,13 @@ int serve(char** argv) {
     if (loader.at(index).manifest.kind != InstrumentKind::Library) fault("The selected instrument has no library.");
     for (const auto& required : loader.at(index).manifest.required_services)
         if (!serves(required.c_str()) && !approve_service(required.c_str())) fault(missing_service_reason(required));
-    if (!loader.launch(index, host)) fault(loader.at(index).status_text);
+    if (!loader.launch(index, host)) {
+        if (loader.at(index).status == InstrumentStatus::Failed) {
+            host_job_system().cancel_all_and_join();
+            loader.poll_processes();
+        }
+        fault(loader.at(index).status_text);
+    }
     const bool connected = reply({ReplyKind::started});
 
     id<MTLTexture> slots[2]{};

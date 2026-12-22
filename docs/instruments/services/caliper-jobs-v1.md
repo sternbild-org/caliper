@@ -46,6 +46,8 @@ A `frame()` that already runs when its job faults finishes before the quarantine
 
 **Shutdown.** Home and quit request cancellation. The frame loop keeps the job in the tray until the callback returns. Caliper App joins the worker before it releases the instrument. A callback that ignores cancellation can prevent the page or the app from closing.
 
+**Failed launch.** If `initialize` returns false, Caliper App refuses new jobs for that instance and requests cancellation of its jobs. It waits for all its workers to return before it calls `destroy`. It skips `on_cleanup` because initialization failed.
+
 **Finished workers.** The app joins the thread of a finished job on the next `submit` or the next frame. Thus a long session of short jobs does not accumulate threads. The job stays in the full list of the jobs tray (`+N more`) until you clear it. The strip of the tray counts the job as finished while the strip is open.
 
 **Ids.** `submit` returns a job id. The id `0` is never valid and means the submission failed, for example because a headless host does not provide the service. `is_running` and `progress_of` return `false` and `0` for an unknown or finished id.

@@ -169,7 +169,7 @@ int run_shot(const CommandLine& cl) {
     // instruments included. Scanning reads manifests only and creates nothing.
     const std::string workspace =
         workspace_choice(cl, std::getenv(caliper_env::kWorkspace), (data_root / "workspace").string()).dir;
-    s.loader = std::make_unique<InstrumentLoader>(host_caps(), (data_root / "data").string());
+    s.loader = std::make_unique<InstrumentLoader>(host_caps(), (data_root / "data").string(), &host_job_system());
     InstrumentLoader& loader = *s.loader;
     loader.set_workspace(workspace);
     loader.scan(instrument_search_dirs(cl.instrument_dirs, std::getenv(caliper_env::kInstrumentPath),
