@@ -23,7 +23,7 @@ Follow these steps to add a Track 2 parameter type or `CONTROL` operation:
 1. Define wire constants, limits, and the capability name in `sdk/c/include/caliper/live_net.h`.
 2. Update all three wire codecs: `src/protocol/net/wire_controls.cpp`, `sdk/python/caliper/_wire_controls.py`, and `sdk/js/protocol/controls.ts`.
 3. Update `sdk/js/protocol/param-text.ts` and `sdk/js/protocol/messages.ts` if the change adds a value format.
-4. Update Caliper Py control modules: `sdk/python/caliper/_controls.py`, `_controls_blueprint.py`, `_controls_selection.py`, and `_controls_interventions.py`.
+4. Update the relevant modules in `sdk/python/caliper/`. These include `_controls.py`, `_controls_types.py`, `_controls_selection.py` and `_controls_interventions.py`.
 5. Update Caliper App controls in `src/runtime/live/live_controls.cpp`, `src/app/builder/app_session.cpp`, and `src/core/session/run_commands.cpp`.
 6. Update the Caliper JS `<caliper-controls>` element in `sdk/js/controls.ts` and `sdk/js/controls/run.ts`.
 

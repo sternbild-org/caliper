@@ -395,18 +395,18 @@ The wire protocol says that no message carries code. PROGRAM is the one exceptio
 
 ### `program`
 
-PROGRAM installs, replaces or removes one program. A `set` carries one section, `wgsl`, of dtype u8 and shape (B,): the source as UTF-8, 1 to 65,536 bytes. A `remove` carries no section.
+PROGRAM installs, replaces or removes a program. The `params` operation updates parameter values without a new program. A `set` carries one section, `wgsl`, of dtype u8 and shape (B,): the source as UTF-8, 1 to 65,536 bytes. A `remove` carries no section.
 
 | Key | Type | Meaning |
 |---|---|---|
 | `request_id` | integer (uint32) | Chosen by the viewer, echoed by PROGRAM_STATE or ERROR |
-| `op` | string | `set` or `remove` |
-| `id` | string | 1 to 55 bytes of `[a-z0-9_-]` that start with a letter, so that the view `program.<id>` fits a view name |
+| `op` | string | `set`, `remove` or `params` |
+| `id` | string | Up to 55 bytes. Use a lowercase letter followed by characters from `[a-z0-9_-]`, or a qualified `operator.<id>.<n>` or `scene.<n>` identifier. |
 | `declaration` | object | `set` only: the program declaration without `wgsl` |
-| `scene` | string | `set` of a geometry output only: the scene name of the target panel |
+| `scene` | string | Target scene name. A geometry declaration requires it. Other declarations can omit it. |
 | `sha256` | string | `set` only: the SHA-256 of the source, 64 lowercase hex digits |
 
-The codecs check the parts of the declaration that size a buffer in the script, in this order: `output` with `kind` (`geometry` or `pixels`); for geometry, `part` (`points` or `lines`), `max_count` (1 to 1,000,000), `arrays` (unique names of `positions`, `colors`, `values` and `radii`, with `positions`) and an optional `entity` path; for pixels, `width` and `height` (1 to 2,048) and an optional `format` (`rgba8unorm`); then `inputs` (at most 8 objects `{var, source}`, `source` 1 to 255 bytes), `limits` (`time_ms` above 0 and at most 50, `memory_mb` 1 to 512, `every` 1 to 10,000), `workgroups` (three integers from 1 to 65,535) and `entry`. The script checks the hash against the source and refuses a mismatch with ERROR `bad_request`. Its sandbox checks the rest before any run.
+The codecs check the parts of the declaration that size a buffer in the script, in this order: `output` with `kind` (`geometry`, `pixels` or `tensor`) and, for a tensor, `shape`; for geometry, `part` (`points` or `lines`), `max_count` (1 to 1,000,000), `arrays` (unique names of `positions`, `colors`, `values` and `radii`, with `positions`) and an optional `entity` path; for pixels, `width` and `height` (1 to 2,048) and an optional `format` (`rgba8unorm`); then `inputs` (at most 8 objects `{var, source}`, `source` 1 to 255 bytes), `limits` (`time_ms` above 0 and at most 50, `memory_mb` 1 to 512, `every` 1 to 10,000), `workgroups` (three integers from 1 to 65,535) and `entry`. The script checks the hash against the source and refuses a mismatch with ERROR `bad_request`. Its sandbox checks the rest before any run.
 
 ### `program_state`
 
@@ -617,7 +617,7 @@ A sender may include optional `stats` with three finite floats `[min, max, rms]`
 |---|---|---|
 | `sample_rate` | integer | Required integer in `8,000` to `192,000` Hz |
 | `data_view` | object | Empty object `{}` |
-| `stats` | array, optional | Three finite floats `[min, max, rms]` when present |
+| `stats` | array, optional | An empty array or three finite floats `[min, max, rms]` |
 | Section `data` | RAW `f32`, `[F, C]` | Little-endian interleaved PCM, `F >= 1`, `C` in `{1, 2}`, byte length `F * C * 4 <= 67,043,328` |
 | Section `stamp` | RAW `i64`, `[2]`, optional | `[step, wall_ns]` when peers negotiate `timelines` |
 

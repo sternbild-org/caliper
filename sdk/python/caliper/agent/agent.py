@@ -78,8 +78,8 @@ MAX_PROMPT_CHARS = 200_000
 EFFORTS = ("low", "medium", "high", "xhigh", "max")
 CLOSE_WAIT_S = 10.0
 
-# A widget session's defaults on the Claude API (design/widget-agent.md, The turn
-# budget, the model and the effort): the fastest and cheapest model of the
+# A widget session's defaults on the Claude API (docs/agents/inline-chat-setup.md,
+# Model Choice): the fastest and cheapest model of the
 # picker, at low effort, for a small edit with its context given in full.
 WIDGET_CLAUDE_MODEL = "claude-haiku-5-5"
 WIDGET_CLAUDE_EFFORT = "low"

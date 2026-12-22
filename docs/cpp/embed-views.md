@@ -87,7 +87,7 @@ Call `core.shutdown()` (or let `core` leave scope) before you destroy the native
 
 ## Live Session Attachment
 
-On macOS, connect `Core` to an in-process or external `caliper::Session` with `core.attach(session)`. `attach()` uses WebSocket when `session.serving()` is true, and it uses POSIX shared memory when `session.local_open()` is true:
+On macOS, use `core.attach(session)` with a `caliper::Session` object in the same process. For an external producer, use the session name or stream URL. `attach()` uses WebSocket when `session.serving()` is true, and it uses POSIX shared memory when `session.local_open()` is true:
 
 ```cpp
 #include <chrono>

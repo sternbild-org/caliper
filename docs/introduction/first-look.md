@@ -1,6 +1,6 @@
 # First Look
 
-This Caliper Web replay shows the first training epoch of the MNIST example, recorded at every step, directly in the browser through WebGPU. Its first row shows the `conv1` activations and the 3-D digit embeddings from `fc1`. The second row shows the loss and accuracy curves, and the third row shows the `conv1` filters and the `fc1` weight histogram.
+This Caliper Web replay shows the first training epoch of the MNIST example in the browser through WebGPU. Some views have fewer samples than the number of training steps. The first two views show the `conv1` activations and the 3-D digit embeddings from `fc1`. The loss and accuracy curves come next, then the `conv1` filters and the `fc1` weight histogram. The number of views per row depends on the available width.
 
 <div>
 <script type="module" src="../../assets/caliper-replay/caliper-replay.js"></script>

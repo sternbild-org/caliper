@@ -25,7 +25,7 @@ The required-services check also runs inside `launch()`. After `dlopen` and desc
 
 ## Loader Statuses
 
-After an instrument passes negotiation, the **loader** finds the binary, calls `dlopen`, checks the descriptor against the manifest, and runs the lifecycle under the crash guard. On macOS, this loader runs in `caliper-instrument-host`. The other hosts run it in their own process. The loader sorts failures into two statuses:
+After an instrument passes negotiation, the **loader** finds the binary, calls `dlopen`, checks the descriptor against the manifest, and runs the lifecycle under the crash guard. On macOS, this loader runs in `caliper-instrument-host`. The Linux app with Vulkan also uses a child process. Hosts without a process factory run the loader in process. Failures can also include a `Refused` status after the loader checks services in the binary descriptor.
 
 - **Failed**: The instrument is broken, but Caliper App works normally. Causes are a bad manifest, a missing or unloadable binary, a descriptor that contradicts its manifest, or a lifecycle hook that returned an honest "no". The instrument can launch again after the cause is fixed.
 - **Quarantined**: The instrument faulted, its process exited, or a job that it submitted faulted. A native fault is a signal (SIGSEGV, SIGBUS, SIGFPE or SIGILL, including a stack overflow) or a C++ exception that escapes an entry point. The loader never calls the faulted instance again.
@@ -39,7 +39,7 @@ What happens next in an in-process host depends on the kind of fault:
 
 `scan()` is manifest-first and never calls `dlopen`. Thus Caliper App decides parse, missing-binary, and negotiation results before any instrument code runs. On macOS, the app's scan makes these decisions before it starts an instrument host. Everything from `load failed` downward happens only inside `launch()`, which starts the instrument host on macOS.
 
-A copy can also be **Shadowed**. Of the copies of one instrument id that pass negotiation, the loader keeps one `Ready`. It picks the highest version, and at equal versions the copy found first in the [search order](cli.md#search-order). Every other passing copy is `Shadowed`, with the text `Version {version} in {folder} is used instead.` Caliper App never launches a shadowed copy, and the status bar excludes it from the instrument count. A refused or failed copy keeps its own reason.
+A copy can also be **Shadowed**. For each id in the current list, the loader gives priority to active copies and copies that still own a child process. Other candidates must be `Ready`. Within a priority group, the loader compares the three version components as signed integers and prefers the higher version. Ties follow the [search order](cli.md#search-order), then the file path within a folder. Each other `Ready` copy becomes `Shadowed`, with the text `Version {version} in {folder} is used instead.` Caliper App never launches a shadowed copy, and the status bar excludes it from the instrument count. A refused or failed copy keeps its own reason.
 
 ### Failed Messages
 
@@ -52,7 +52,7 @@ A copy can also be **Shadowed**. Of the copies of one instrument id that pass ne
 | `manifest missing instrument.id` | `instrument.id` is absent or empty. | Set `instrument.id`. |
 | `instrument.id is not a valid instrument id (lowercase reverse-DNS, [a-z0-9.-]): {id}` | The `id` breaks the [id rules](../instruments/manifest.md#instrument-ids): a character outside `[a-z0-9.-]`, an empty segment, or more than 128 characters. | Rename the instrument to a lowercase reverse-DNS id, and use the same id in the descriptor. |
 | `manifest missing instrument.name` | `instrument.name` is absent or empty. | Set `instrument.name`. |
-| `manifest missing instrument.version` | `instrument.version` is absent or empty. | Set `instrument.version`. |
+| `manifest missing instrument.version` | `instrument.version` is absent or has a type other than string. | Set `instrument.version`. |
 | `instrument.version is not strict semver x.y.z: {version}` | `instrument.version` is not three numeric parts. | Use strict semver `x.y.z`. |
 | `manifest missing instrument.blueprint, the blueprint file of a kind = "blueprint" instrument` | `instrument.blueprint` is absent for `kind = "blueprint"`. | Set `instrument.blueprint` to the blueprint file name. |
 | `instrument.blueprint is not a plain file name in the instrument's folder: {file}` | `instrument.blueprint` contains a path separator or invalid characters. | Use a plain file name in the instrument's folder. |
@@ -103,7 +103,7 @@ These messages describe the instrument host on macOS. The app remains responsive
 | `The previous instrument process is still closing.` | The previous host for this instrument still needs cleanup. The Event Log records a refused launch from the Instruments list. The HTTP API can return this message with status `409`. | If the old host still runs, you can use Stop in the Inspector. Launch again after cleanup. |
 
 !!! note
-    An instrument that is not `Ready` or `Active` keeps its row in the Instruments section, with `REFUSED`, `FAILED`, `QUARANTINED` or `SHADOWED` in the Status column. When you select the row, the Inspector's Status field shows the exact `status_text` from the tables above, and **Launch** is disabled. On macOS, the Inspector offers **Restart** after process cleanup. An in-process host offers Restart after an exception or asks for a host restart after a signal. The Event Log shows `launch failed` with the reason, `quarantined`, `restart` and `restart failed`. The landing screen reads the statuses every frame, so a quarantine during a session shows at once.
+    The Instruments section omits shadowed copies with the `Demo` tag. Other rows can show `CLOSING`, `REFUSED`, `FAILED`, `QUARANTINED` or `SHADOWED` in the Status column. When you select the row, the Inspector's Status field shows the exact `status_text` from the tables above, and **Launch** is disabled. On macOS, the Inspector offers **Restart** after process cleanup. An in-process host offers Restart after an exception or asks for a host restart after a signal. The Event Log shows `launch failed` with the reason, `quarantined`, `restart` and `restart failed`. The landing screen reads the statuses every frame, so a quarantine during a session shows at once.
 
 ## Blueprint-Based Instruments
 
@@ -136,7 +136,7 @@ The loader makes only cheap checks when it lists a blueprint-based instrument, i
 
 `{blueprint}` is the blueprint file name. `{blueprint_version}` and `{host_version}` are blueprint format versions, and Caliper App reads version `4`. `{line}` and `{column}` count from 1.
 
-An instrument written as a blueprint that passes every check opens on the app blueprint page at launch ([Blueprint Page](../builder/workspace.md#blueprint-page)) and stays `ACTIVE` while the page shows it. `InstrumentLoader::launch()` loads C++ shared-library instruments only. A direct call to `InstrumentLoader::launch()` on a blueprint-based instrument refuses the launch and leaves the instrument `READY`.
+An instrument written as a blueprint that passes every check opens on the app blueprint page at launch ([Blueprint Page](../builder/workspace.md#blueprint-page)) and stays `ACTIVE` while the page shows it. `InstrumentLoader::launch()` loads C++ shared-library instruments only. For a blueprint, a direct call to `InstrumentLoader::launch()` checks the file only if the status is `READY`. The call returns false. A valid file keeps that status. If the file fails validation, the status changes to `FAILED`.
 
 ## Renderer Refusals
 

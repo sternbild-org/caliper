@@ -9,12 +9,12 @@ Caliper Py sends each view call to every open route. It also provides calls to o
 
 ## Routing
 
-A call is offered to every **route** that is open, in this order:
+Caliper Py offers a snapshot to the session route first, then to the in-process core and any additional routes, such as network streams. For a series, the network server can collect the value before this loop.
 
-1. The **live session** (attach to Caliper App or Caliper Viewer). The first view call of a script opens it when no route is open yet, unless `CALIPER_SESSION=0`. If the build has no session transport, that first call warns once. Then calls do nothing until `window()` or `offscreen()` opens a route.
+1. The **live session** (attach to Caliper App or Caliper Viewer). The first view call of a script opens it when no route is open yet, unless `CALIPER_SESSION=0`. If the build has no session transport, that first call warns once. Calls can still publish through `window()`, `offscreen()`, or a network route.
 2. The **in-process core**: the window of `caliper.window()` or the canvas of `caliper.offscreen()`.
 
-Each route that is **attached** takes its own snapshot of the call. The session is attached while the heartbeat of a viewer is younger than 1 s, and the in-process core is attached while it is open. The device-side preparation is built once and shared. With a viewer attached and a window open, both receive every snapshot. With nothing attached, the call returns `False` after the check.
+Routes can skip a snapshot because of a rate limit or a lack of space. Immediate program output can bypass the network rate limit. The session is attached while the heartbeat of a viewer is younger than 1 s, and the in-process core is attached while it is open. Routes share a preparation plan when possible. A local CUDA session uses a separate plan. An attached viewer and an open window can skip snapshots independently. With no viewer, a server can still accept a series value for later delivery.
 
 If `caliper.window()` opens before the first view call, no session opens. Call `caliper.session()` as well to have both.
 

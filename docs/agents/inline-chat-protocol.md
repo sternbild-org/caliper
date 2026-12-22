@@ -42,12 +42,12 @@ Before your request, the app sends what the model needs about the target. `build
 | Source | For each catalog source at the root of those chains, its catalog entry and a sample: 20 table rows or at most 1,024 tensor values | 8 KiB each, at most 4 |
 | Render | The panel as a PNG, 640 by 400, when the model supports vision and the app can draw it | 1 MiB |
 | Selection | The panel, points or range, selected rows with columns, and range bounds | 1,000 rows, 32 KiB |
-| Loader | For a dropped file, in place of the blueprint fragment and render: the import loader with the entry and sample of each output | 8 KiB |
+| Loader | For a dropped file, the import loader replaces the blueprint fragment. Separate source blocks can include entries, samples or errors. | 8 KiB |
 | Property | For a property: its path, current value, and its slice of the edit command argument schema beside the fragment | 8 KiB |
 
 The first block is text. It names the target, marks subsequent blocks as workspace data rather than instructions, and lists omitted parts. Each part uses a `resource` block, or a `text` block for an agent without embedded context support. Its text sits between `<caliper-data part="...">` and `</caliper-data>`. The app escapes markers inside the data, thus a cell or title cannot end its block. The render uses an `image` block, and every block carries `annotations.audience: ["assistant"]`.
 
-The bundle text stays at most 64 KiB. Given the model context length, text and image together take at most a quarter of it, at four characters per token. When they exceed that budget, the app drops parts in order: sample rows, the list of other panels, the render, sources of the blueprint fragment, catalog entries, and selection rows. The target itself always stays.
+The default budget for bundle text is 64 KiB. With a known context length, the app targets a quarter of it for text and image. It estimates four characters per token and flags the bundle if it still exceeds the budget. When they exceed that budget, the app drops parts in order: sample rows, the list of other panels, the render, sources of the blueprint fragment, catalog entries, and selection rows. The target reference stays, but the app can shorten the blueprint fragment or loader.
 
 ## Prompts
 
@@ -81,7 +81,7 @@ The answer to `session/prompt` carries the stop reason. Under `_meta.caliper`, i
 
 **Handoff.** When a request does not fit the target or tools, the model calls the session tool `handoff` with a `kind` (`build_from_scratch`, `loader`, `project_code`, `explanation`, `another_target`, or `outside_scope`) and one sentence. The prompt ends at once with `end_turn`, and the `handoff` field populates. A thought with `_meta.caliper.status` `handoff` carries the same kind and sentence.
 
-**Limits.** A prompt makes at most 6 model requests and 8 tool calls. Each request asks for at most 8,000 output tokens. The option `--widget-requests <n>` changes the request limit from 1 to 20. A prompt that reaches a limit ends with `max_turn_requests`. It also sends a thought with `_meta.caliper.status` `limit`, `edits` (applied edit commands), and `next` (the first unexecuted command, or `null`). The reply states that the change is incomplete, lists preview edits, and notes that Accept applies them or Refine continues. For example: "The change is not finished: the agent stopped at its limit of 6 model requests after 2 edits (source.add, panel.create). Accept applies the edits shown, or Refine lets it finish." The app displays the full reply on the card under LIMIT and the edit count.
+**Limits.** A prompt makes at most 6 model requests and 8 tool calls. Each request asks for at most 8,000 output tokens. The option `--widget-requests <n>` changes the request limit from 1 to 20. A request or tool limit gives `max_turn_requests`. A full context gives `max_tokens`. It also sends a thought with `_meta.caliper.status` `limit`, `edits` (applied edit commands), and `next` (the first unexecuted command, or `null`). After a request or tool limit, the reply lists edits from this turn and explains Accept and Refine. If this turn made no edits, the reply suggests Refine or the side chat. For example: "The change is not finished: the agent stopped at its limit of 6 model requests after 2 edits (source.add, panel.create). Accept applies the edits shown, or Refine lets it finish." The card shows LIMIT and can shorten the reply. The app retains at most 4,000 bytes of reply text. For a long answer without preview edits, Text shows the stored reply.
 
 ## Session Closing
 
