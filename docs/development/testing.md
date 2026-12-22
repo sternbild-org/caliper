@@ -589,7 +589,9 @@ The driver checks each part by state, events and panel data, not by eye:
 - A person's drag changes `lr` in the run, and `intervene_set` and `intervene_clear` ablate `fc1` and release it.
 - A source from `live:fc2.act` with a `surface` step runs as the program `operator.head_surface.0` in the script, draws as an entity and is removed again.
 
-The driver waits on events and published state, never for a fixed time. A terrain row comes with a step that the app keeps, at a pass of the shared cadence, thus the kept steps stand some steps apart. The driver takes that gap from the `x` values of the terrain where a check compares steps. It waits for 40 terrain rows before the checks that need a terrain. It prints the time from the first tool call to the first render of a terrain that has rows. It takes the SHA-256 of the app, of `caliper-mcp`, and of each file of Caliper Py before and after, and the lists must be equal. Last, no process that the driver started may be alive, by its pid.
+The driver reads the step of each terrain row from its `x` value. The shared cadence can change the gap between steps. The second render needs a new row and at least six distinct steps. The narrow window removes the first and last steps. The cursor hold and the step back each remove one more row. Two rows remain for the surface.
+
+The driver reports the time from the first tool call to the first render with terrain rows. It compares SHA-256 values for the app, `caliper-mcp`, and each file of Caliper Py before and after the test. It also checks that each child process exits.
 
 The entry has the labels `instrument_building` and `acceptance`. It needs PyTorch, torchvision, NumPy, the native sender `caliper._netio` and the producer module `caliper._producer`.
 
