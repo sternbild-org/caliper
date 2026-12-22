@@ -17,7 +17,7 @@ flowchart LR
 
 View elements draw snapshots or series samples from the producer. The browser runs no model code and no tensor reduction. In automatic mode, a supported single view can use WebAssembly when the browser supplies a WebGPU adapter and the module loads. Otherwise, `<caliper-view>` draws heatmaps, images, point clouds, series, and histograms with Canvas 2D in TypeScript.
 
-Both renderers use the element header, but only a WebAssembly view sends `caliper-wasm-ready`. Elements with the same `src` share a WebSocket on the page. Each live WebAssembly view also opens its own data connection. After a recoverable disconnect, the shared client retries with exponential backoff from 0.5 seconds up to 30 seconds.
+Both renderers use the element header, but only a WebAssembly view sends `caliper-wasm-ready`. Elements that connect through the same live `src` on a page share a WebSocket. A replay URL selects a replay source instead. Each live WebAssembly view also opens its own data connection. After a recoverable disconnect, the shared client retries with exponential backoff from 0.5 seconds up to 30 seconds.
 
 ## Quickstart and Concepts
 
