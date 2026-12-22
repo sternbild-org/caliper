@@ -59,9 +59,9 @@ reason = "Cause of denial or cancellation. Empty for consent."
 [meanings.job]
 state = "Phase of this job."
 command = "Name of the command for a command job."
-code = "Refusal code if the command failed or was cancelled."
+code = "Refusal code if the command failed or was cancelled. Only the submitter of the command and the person receive it."
 message = "Last progress message from the job."
-reason = "Cause of failure or cancellation. Empty on success."
+reason = "Cause of failure or cancellation. Empty on success. For a command job, only the submitter of the command and the person receive it."
 
 [meanings.app]
 instrument = "ID of the instrument on the page. Empty outside an instrument."
@@ -118,8 +118,8 @@ half = { type = "string", enum = ["derive", "draw"], description = "program of a
 pass = { type = ["integer", "null"], minimum = 0, description = "program of an instance of a piece: the index of the pass in its half, or null for the whole half." }
 host = { type = "string", enum = ["script", "viewer"], description = "program: where it compiled, warned, was refused or stopped." }
 code = { type = "string", description = "Stable code for a program diagnostic or command error." }
-where = { type = "string", description = "Location of the command error, if known." }
-result = { type = "object", additionalProperties = true, description = "Output of a successful command job. The command table defines its schema in job_result." }
+where = { type = "string", description = "Location of the command error, if known. Only the submitter of the command and the person receive it." }
+result = { type = "object", additionalProperties = true, description = "Output of a successful command job. Only the submitter of the command and the person receive it. The command table defines its schema in job_result." }
 message = { type = "string", description = "Last job message or program diagnostic." }
 line = { type = "integer", minimum = 0, description = "program with change refused: the line in the source, or 0." }
 column = { type = "integer", minimum = 0, description = "program with change refused: the column in the source, or 0." }

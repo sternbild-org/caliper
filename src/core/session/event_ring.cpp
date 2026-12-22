@@ -403,7 +403,9 @@ CommandOutput events_wait_command(const CommandContext& context, EventRing& ring
         return CommandOutput::fail(Error(caliper_codes::kCommandNotAllowed, "A viewer follows its instrument list by job ID.", "args.job"));
     EventRead r = w.snapshot ? ring.snapshot(w.filter) : ring.read(w.cursor, w.filter, w.limit);
     json events = json::array();
-    for (const Event& e : r.events) events.push_back(event_json(e));
+    // A late reader of the snapshot and a live reader of the cursor get the
+    // same answer, because both read the owner from the record of the job.
+    for (const Event& e : r.events) events.push_back(event_json(e, &context.invocation));
     return CommandOutput::ok(
         {{"events", std::move(events)}, {"cursor", r.cursor}, {"lost", r.lost}, {"more", r.more}});
 }
