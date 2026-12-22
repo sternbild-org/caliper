@@ -68,6 +68,8 @@ MACOS_ONLY = {
     "src/compute/device/host/segment_posix.cpp",
     "src/compute/live/live_client.cpp",
     "src/compute/live/live_run.cpp",
+    "src/compute/live/platform/publication_word_mac.cpp",
+    "src/app/platform/viewer_posix.cpp",
     "src/compute/live/tests/test_live_posix.cpp",
     "sdk/python/src/_live.cpp",
     "src/protocol/net/tests/test_net_ws.cpp",
