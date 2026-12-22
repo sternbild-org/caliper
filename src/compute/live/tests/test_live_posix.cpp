@@ -5,7 +5,7 @@
 #include "compute/device/device_adapter.h"
 #include "compute/live/live_shm.h"
 #include "compute/live/live_source.h"
-#include "compute/live/platform/publication.h"
+#include "compute/live/platform/publication_word.h"
 #ifdef __linux__
 #include "compute/live/stream_slot.h"
 #endif
@@ -254,11 +254,14 @@ struct Producer {
     pid_t pid = -1;
 };
 
-std::shared_ptr<void> reader_device() {
+// Only a Metal reader needs a device. Without one the reader has nothing to import into.
+bool reader_device(std::shared_ptr<void>& device) {
 #ifdef __APPLE__
-    if (!caliper_test::force_no_gpu()) return caliper::device::require_adapter(caliper::device::Export::NativeBuffer).native_device(nullptr, nullptr).handle;
+    if (!caliper_test::force_no_gpu()) device = caliper::device::require_adapter(caliper::device::Export::NativeBuffer).native_device(nullptr, nullptr).handle;
+    return static_cast<bool>(device);
+#else
+    return true;
 #endif
-    return {};
 }
 
 std::unique_ptr<Source> open_reader(const Session& test, void* device) {
@@ -472,10 +475,8 @@ int read_session(const char* token) {
 }  // namespace
 
 TEST_CASE("live/posix: discovery, snapshots and claims across processes") {
-    auto device = reader_device();
-#ifdef __APPLE__
-    if (!device) CALIPER_SKIP_NO_GPU("no Metal device for the live session reader");
-#endif
+    std::shared_ptr<void> device;
+    if (!reader_device(device)) CALIPER_SKIP_NO_GPU("no Metal device for the live session reader");
     Session test;
     Producer child(test);
     child.expect_reply();
@@ -584,10 +585,8 @@ TEST_CASE("live/posix: discovery, snapshots and claims across processes") {
 }
 
 TEST_CASE("live/posix: owner death unlinks names and keeps a reader's mapping") {
-    auto device = reader_device();
-#ifdef __APPLE__
-    if (!device) CALIPER_SKIP_NO_GPU("no Metal device for the live session reader");
-#endif
+    std::shared_ptr<void> device;
+    if (!reader_device(device)) CALIPER_SKIP_NO_GPU("no Metal device for the live session reader");
     Session test;
     Producer child(test);
     child.expect_reply();
@@ -729,10 +728,8 @@ TEST_CASE("live/posix: close removes only its own write-only record") {
 }
 
 TEST_CASE("live/posix: a publication before the reader waits cancels its wait") {
-    auto device = reader_device();
-#ifdef __APPLE__
-    if (!device) CALIPER_SKIP_NO_GPU("no Metal device for the live session reader");
-#endif
+    std::shared_ptr<void> device;
+    if (!reader_device(device)) CALIPER_SKIP_NO_GPU("no Metal device for the live session reader");
     Session test;
     auto client = open_client(test.root.c_str(), test.token.c_str());
     REQUIRE(client);
@@ -750,10 +747,8 @@ TEST_CASE("live/posix: a publication before the reader waits cancels its wait") 
 }
 
 TEST_CASE("live/posix: malformed ranges are rejected before a claim") {
-    auto device = reader_device();
-#ifdef __APPLE__
-    if (!device) CALIPER_SKIP_NO_GPU("no Metal device for the live session reader");
-#endif
+    std::shared_ptr<void> device;
+    if (!reader_device(device)) CALIPER_SKIP_NO_GPU("no Metal device for the live session reader");
     Session test;
     auto client = open_client(test.root.c_str(), test.token.c_str());
     REQUIRE(client);

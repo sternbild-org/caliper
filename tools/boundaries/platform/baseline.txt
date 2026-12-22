@@ -46,9 +46,7 @@ src/app/api/app_api.cpp
 src/app/api/tests/test_api.cpp
 src/app/application/application.cpp
 src/app/application/application.h
-src/app/application/demos.cpp
 src/app/application/frame_loop.cpp
-src/app/application/live.cpp
 src/app/application/workspace.cpp
 src/app/builder/agent_settings.cpp
 src/app/builder/agent_settings_shot_main.cpp

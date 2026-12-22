@@ -9,7 +9,7 @@
 #include "caliper/live.h"
 #include "caliper/live_net.h"
 #include "compute/device/device_adapter.h"
-#include "compute/live/platform/publication.h"
+#include "compute/live/platform/publication_word.h"
 #include "compute/live/live_shm.h"
 
 static_assert(sizeof(CaliperLiveSlotMeta) == 72, "CaliperLiveSlotMeta size must match protocol v2");
