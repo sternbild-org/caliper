@@ -10,6 +10,9 @@ endif()
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
+# No target has a C++ module. By default (policy CMP0155) CMake scans each C++20
+# source for modules, and with Clang that needs the separate tool clang-scan-deps.
+set(CMAKE_CXX_SCAN_FOR_MODULES OFF)
 
 # Suppress CLion compiler info warnings
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
