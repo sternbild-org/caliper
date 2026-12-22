@@ -227,24 +227,30 @@ def test_no_viewer_means_no_work(server):
     assert "idle" not in server.stats()["views"]         # never reached the ring
 
 
-def test_fatal_close_aborts_a_blocked_writer():
-    # A zero high watermark pauses asyncio on the first buffered byte.
-    aborted = threading.Event()
-    transport = types.SimpleNamespace(get_write_buffer_limits=lambda: (0, 0),
-                                      get_write_buffer_size=lambda: 1, abort=aborted.set)
-    ws = types.SimpleNamespace(transport=transport)
+def test_fatal_close_sends_the_error_before_the_close_frame():
+    sent = []
+
+    async def send(frame):
+        sent.append(w.decode(frame))
+
+    async def close(code, reason):
+        sent.append((code, reason))
 
     async def blocked(*args):
         await asyncio.Future()
 
     async def reject(*args):
-        raise _net._Fatal(w.CLOSE_PROTOCOL_ERROR, "unexpected message")
+        raise _net._Fatal(w.CLOSE_PROTOCOL_ERROR, "unexpected message", "bad request")
 
+    # A full write buffer does not give the listener permission to drop a frame.
+    transport = types.SimpleNamespace(get_write_buffer_limits=lambda: (0, 0),
+                                      get_write_buffer_size=lambda: 1, abort=lambda: sent.append("abort"))
+    ws = types.SimpleNamespace(transport=transport, send=send, close=close)
     listener = _net._Listener(None)
     listener._reader = reject
     listener._writer = listener._heartbeat = blocked
     run(listener.run(ws, None))
-    assert aborted.is_set()
+    assert sent == [w.Error(w.ERR_BAD_REQUEST, "bad request", True), (w.CLOSE_PROTOCOL_ERROR, "unexpected message")]
 
 
 def test_close_reason_keeps_whole_utf8_characters():
@@ -1345,7 +1351,7 @@ async def _write_blocked(server):
         conns = server._listener.conns
         assert conns, "viewer disconnected before shutdown"
         ws, = conns
-        return server._listener._blocked(ws)
+        return ws.paused
 
     return await asyncio.wrap_future(asyncio.run_coroutine_threadsafe(paused(), server._loop))
 

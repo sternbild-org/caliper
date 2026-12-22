@@ -117,6 +117,7 @@ Waits and silence watchdogs bound stalled peers, reconnect backoff, and frame ca
 | `py_flush_timeout_s` | `5.0` | None | Default maximum wait in seconds for `caliper.flush()` to deliver pending snapshots. | No reason. [Teardown and Stated Ends](#teardown-and-stated-ends) removes this value. |
 | `py_close_flush_timeout_s` | `1.0` | None | Maximum flush wait in seconds during route shutdown in Caliper Py. | No reason. [Teardown and Stated Ends](#teardown-and-stated-ends) removes this value. |
 | `py_net_close_final_s` | `0.5` | None | Maximum drain wait in seconds for final control frames during server shutdown. | No reason. [Teardown and Stated Ends](#teardown-and-stated-ends) removes this value. |
+| `py_net_shutdown_wait_s` | `2.0` | None | Wait for the close handshake or task cancellation when a peer stops its reads. | No reason. [Teardown and Stated Ends](#teardown-and-stated-ends) removes this value. |
 | `py_net_wait_connected_s` | `10.0` | None | Default wait timeout in seconds for viewer attachment and hub connection helpers. | No reason. [Teardown and Stated Ends](#teardown-and-stated-ends) removes this value. |
 | `py_managed_flush_s` | `2.0` | None | Maximum flush wait in seconds when a managed run stops. | No reason. [Teardown and Stated Ends](#teardown-and-stated-ends) removes this value. |
 | `py_programs_linger_s` | `5.0` | None | Seconds that installed GPU programs stay active after the last viewer disconnects. | No reason. [Teardown and Stated Ends](#teardown-and-stated-ends) removes this value. |
@@ -156,6 +157,7 @@ Waits and silence watchdogs bound stalled peers, reconnect backoff, and frame ca
 | `py_final_send_s` | `1.0` | None | Wait for an error or shutdown frame to leave the socket. | No reason. [Teardown and Stated Ends](#teardown-and-stated-ends) removes this value. |
 | `py_peer_close_s` | `3.0` | None | Wait for the server or a rejected connection to close. | No reason. [Teardown and Stated Ends](#teardown-and-stated-ends) removes this value. |
 | `py_net_stop_poll_s` | `0.005` | None | Inspect the outgoing queue during shutdown. | No reason. [Teardown and Stated Ends](#teardown-and-stated-ends) removes this value. |
+| `py_network_join_s` | `5` | None | Wait for the network thread to exit if a task still holds the loop. | No reason. [Teardown and Stated Ends](#teardown-and-stated-ends) removes this value. |
 | `py_native_drain_poll_s` | `0.002` | None | Inspect the native queue at shutdown. | No reason. [Teardown and Stated Ends](#teardown-and-stated-ends) removes this value. |
 | `py_native_ready_poll_s` | `0.01` | None | Check the native connection state. | No reason. [Teardown and Stated Ends](#teardown-and-stated-ends) removes this value. |
 | `py_net_copy_poll_s` | `0.001` | None | Inspect the network ring for a complete copy. | No reason. [Teardown and Stated Ends](#teardown-and-stated-ends) removes this value. |
@@ -257,6 +259,7 @@ Waits and silence watchdogs bound stalled peers, reconnect backoff, and frame ca
 | `app_probe_exit_s` | `2` | None | Wait for the interpreter to exit. | No reason. [Teardown and Stated Ends](#teardown-and-stated-ends) removes this value. |
 | `app_probe_poll_ms` | `25` | None | Check for a canceled interpreter probe. | No reason. [Teardown and Stated Ends](#teardown-and-stated-ends) removes this value. |
 | `app_probe_terminate_ms` | `1000` | None | Terminate the interpreter after a probe. | No reason. [Teardown and Stated Ends](#teardown-and-stated-ends) removes this value. |
+| `py_stop_wait_s` | `10` | None | Wait for listener shutdown when a socket write cannot drain. | No reason. [Teardown and Stated Ends](#teardown-and-stated-ends) removes this value. |
 | `probe_connect_max_ms` | `250` | None | Connect to the local model service. | No reason. [Slow Commands as Jobs](#slow-commands-as-jobs) removes this value. |
 | `probe_min_ms` | `50` | None | Minimum duration of a model probe. | No reason. [Slow Commands as Jobs](#slow-commands-as-jobs) removes this value. |
 | `probe_max_ms` | `5000` | None | Maximum duration of a local probe. | No reason. [Slow Commands as Jobs](#slow-commands-as-jobs) removes this value. |
@@ -1554,13 +1557,16 @@ Each list names the limits for one item of the [Plan](../roadmap/plan.md).
 - `py_net_copy_poll_s`
 - `py_net_pump_idle_ms`
 - `py_net_pump_poll_ms`
+- `py_net_shutdown_wait_s`
 - `py_net_stop_poll_s`
 - `py_net_wait_connected_s`
+- `py_network_join_s`
 - `py_peer_close_s`
 - `py_pressure_poll_s`
 - `py_programs_linger_s`
 - `py_ring_check_s`
 - `py_ring_copy_poll_s`
+- `py_stop_wait_s`
 - `py_training_join_s`
 - `reconnect_cap_ms`
 - `reconnect_initial_ms`

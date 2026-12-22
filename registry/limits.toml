@@ -6122,6 +6122,17 @@ bindings = [
     "sdk/python/caliper/_net.py",
 ]
 
+[limit.py_net_shutdown_wait_s]
+summary = "Wait for the close handshake or task cancellation when a peer stops its reads."
+reason = "none"
+removed_by = "Teardown and Stated Ends"
+status = "active"
+class = "wait"
+value = 2.0
+bindings = [
+    "sdk/python/caliper/_net.py",
+]
+
 [limit.py_netio_close_flush_ms]
 summary = "Former total close flush limit for the native producer hub link."
 source = "The sender drains local output without a queue-age limit. Only blocked socket writes and the peer close exchange have limits."
@@ -8258,6 +8269,17 @@ bindings = [
     "sdk/python/caliper/_net.py",
 ]
 
+[limit.py_network_join_s]
+summary = "Wait for the network thread to exit if a task still holds the loop."
+reason = "none"
+removed_by = "Teardown and Stated Ends"
+status = "active"
+class = "wait"
+value = 5
+bindings = [
+    "sdk/python/caliper/_net.py",
+]
+
 [limit.py_native_drain_poll_s]
 summary = "Inspect the native queue at shutdown."
 reason = "none"
@@ -9720,6 +9742,17 @@ value = 1000
 copies = [
     { file = "src/app/application/demos.cpp", pattern = 'else if \(timed_out\) \{\s*proc->terminate\((?P<value>1000)\)' },
     { file = "src/app/application/demos.cpp", pattern = 'if \(std::chrono::steady_clock::now\(\) >= wait_end\) \{\s*proc->terminate\((?P<value>1000)\)' },
+]
+
+[limit.py_stop_wait_s]
+summary = "Wait for listener shutdown when a socket write cannot drain."
+reason = "none"
+removed_by = "Teardown and Stated Ends"
+status = "active"
+class = "wait"
+value = 10
+bindings = [
+    "sdk/python/caliper/_net.py",
 ]
 
 [limit.duckdb_metrics_memory_ceiling_mb]
