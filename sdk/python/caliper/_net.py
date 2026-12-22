@@ -1812,7 +1812,7 @@ class NetServer:
         self.transport.server = self
         self._loop = asyncio.new_event_loop()
         self._pump_wake: _Wake | None = None
-        self._pump_idle = True
+        self._pump_idle = False
         self.ring = _DeliveryRing(engine, wake=self._wake)
         self.transport.ring = self.ring
         self.producer = _Producer(self.ring, self.identity, self.transport)
@@ -1884,6 +1884,13 @@ class NetServer:
 
     async def _pump(self) -> None:
         p = self.producer
+
+        def pending() -> bool:
+            sc = self.ring.__dict__.get("scenes")
+            return bool(self.ring.pending or self.ring.views_version != p.views_version
+                        or (sc is not None and sc.pending)
+                        or any(st.watched and st.q for st in list(self.ring.series.values())))
+
         while True:
             t0 = time.thread_time()
             try:
@@ -1896,18 +1903,23 @@ class NetServer:
             if busy or any(st.watched and st.q for st in list(self.ring.series.values())):
                 await asyncio.sleep(POLL_S)
                 continue
-            self._pump_idle = True
-            self._pump_wake.clear()
-            # A wake does nothing while the pump runs (_wake). Thus every change that a wake
-            # signals is checked again once the pump is idle, so that a change made during the
-            # pass above does not wait for the idle poll.
-            sc = self.ring.__dict__.get("scenes")
-            if (self.ring.pending or self.ring.views_version != p.views_version
-                    or (sc is not None and sc.pending)
-                    or any(st.watched and st.q for st in list(self.ring.series.values()))):
-                continue
-            await self._pump_wake.wait(IDLE_S)
-            self._pump_idle = False
+            if not pending():
+                # _wake ignores changes while the pump runs. Check again after we
+                # enable wakes to catch a change between the first check and the flag.
+                self._pump_wake.clear()
+                self._pump_idle = True
+                try:
+                    if not pending():
+                        await self._pump_wake.wait(IDLE_S)
+                        continue
+                finally:
+                    self._pump_idle = False
+
+            # Give ready readers and writers a turn even if every pass finds more work.
+            # The next pass also picks up changes during the turn without a wake.
+            turn = self._loop.create_future()
+            self._loop.call_soon(_resolve, turn)
+            await turn
 
     # -- events --------------------------------------------------------------------
     def on_event(self, fn: Callable[[dict], Any]) -> Callable[[dict], Any]:
