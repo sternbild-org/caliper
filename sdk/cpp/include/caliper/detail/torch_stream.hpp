@@ -262,4 +262,9 @@ inline StreamStage torch_stage(const at::Tensor& t, DType dtype) {
     }};
 }
 
+// The view keeps its host copy when LibTorch cannot report a graph capture.
+inline void stage_on_stream(TensorView& tv, const at::Tensor& t, DType dtype) {
+    if constexpr (CaptureCheck<c10::Stream>::available) tv.to_cpu = torch_stage(t, dtype);
+}
+
 }  // namespace caliper::detail

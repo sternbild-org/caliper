@@ -29,6 +29,11 @@ inline const DeviceDescriptor* torch_descriptor(const at::Tensor& tensor) {
 #endif
 #if defined(__linux__)
 #  include <caliper/detail/torch_stream.hpp>
+#else
+namespace caliper::detail {
+// Only the Linux sender writes slots on a stream, and only its package holds the header.
+inline void stage_on_stream(TensorView&, const at::Tensor&, DType) {}
+}  // namespace caliper::detail
 #endif
 
 #include <cmath>
@@ -114,10 +119,7 @@ inline TensorView from_torch(const torch::Tensor& input) {
         tv.byte_offset = static_cast<uint64_t>(owner->storage_offset()) * dtype_size(dt);
     } else {
         tv.native_handle = owner->data_ptr();
-#if defined(__linux__)
-        if constexpr (detail::CaptureCheck<c10::Stream>::available)
-            tv.to_cpu = detail::torch_stage(t, dt);
-#endif
+        detail::stage_on_stream(tv, t, dt);
     }
     return tv;
 }

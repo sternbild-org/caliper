@@ -4,10 +4,8 @@ examples/mnist/mnist_common.hpp
 examples/mnist/train.cpp
 sdk/cpp/include/caliper/caliper.hpp
 sdk/cpp/include/caliper/detail/torch_tensor.hpp
-sdk/cpp/include/caliper/torch.hpp
 sdk/cpp/src/local_shm.cpp
 sdk/cpp/src/local_shm.h
-sdk/cpp/src/program_runtime.cpp
 sdk/cpp/src/run_impl.cpp
 sdk/cpp/src/run_impl.h
 sdk/cpp/src/tensor_ops.cpp
@@ -21,8 +19,6 @@ sdk/instrument/include/caliper/abi.h
 sdk/instrument/include/caliper/adapters/exportable_pool.hpp
 sdk/instrument/include/caliper/adapters/torch.hpp
 sdk/instrument/tests/test_torch_adapter.cpp
-sdk/python/src/_live.cpp
-sdk/python/src/_netio.cpp
 sdk/python/src/dlpack.h
 src/agent/acp/jsonrpc.cpp
 src/agent/acp/tests/stub_agent.cpp
