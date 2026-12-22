@@ -4,6 +4,7 @@ Such a check counts its cases at the base commit and in the working tree. It
 stores no list, thus a branch that moves or splits a file edits nothing for it.
 """
 
+from collections import Counter
 from collections.abc import Callable, Iterator
 import os
 from pathlib import Path
@@ -82,3 +83,16 @@ def base_texts(root: Path, commit: str, reads: Callable[[str], bool]) -> Iterato
         start = header_end + 1
         yield path, data[start : start + size].decode("utf-8", errors="replace")
         pos = start + size + 1
+
+
+def growth(
+    now: dict[str, Counter[str]], then: dict[str, Counter[str]]
+) -> Iterator[tuple[str, int, int, list[str]]]:
+    """Yield each detail with more uses, both totals and the paths that gained a use."""
+    for detail, files in sorted(now.items()):
+        before = then.get(detail, Counter())
+        # A move or split preserves the total of one detail. A removal
+        # cannot offset an addition of a different detail.
+        current, base = files.total(), before.total()
+        if current > base:
+            yield detail, current, base, sorted(files - before)

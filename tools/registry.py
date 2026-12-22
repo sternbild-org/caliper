@@ -2302,12 +2302,13 @@ def check_retired_names(root: pathlib.Path, retired: dict[str, Any]) -> list[str
     return issues
 
 
-def _retired_totals(found: dict[str, _RetiredHit], allowed_paths: list[str]) -> Counter[str]:
-    totals: Counter[str] = Counter()
+def _retired_counts(found: dict[str, _RetiredHit], allowed_paths: list[str]) -> dict[str, Counter[str]]:
+    counts: dict[str, Counter[str]] = {}
     for rel_file, hit in found.items():
         if not _path_is_allowed(rel_file, allowed_paths):
-            totals.update(hit.counts)
-    return totals
+            for name, count in hit.counts.items():
+                counts.setdefault(name, Counter())[rel_file] = count
+    return counts
 
 
 def check_retired_against_base(root: pathlib.Path, retired: dict[str, Any], base_sha: str) -> list[str]:
@@ -2322,21 +2323,13 @@ def check_retired_against_base(root: pathlib.Path, retired: dict[str, Any], base
     issues: list[str] = []
     for entry_id, entry in renaming.items():
         allowed = entry.get("allowed_paths", [])
-        now_totals = _retired_totals(now[entry_id], allowed)
-        then_totals = _retired_totals(then[entry_id], allowed)
-        for key in sorted(now_totals):
-            if now_totals[key] <= then_totals[key]:
-                continue
-            grew = [
-                f"{rel_file} ({hit.detail})"
-                for rel_file, hit in sorted(now[entry_id].items())
-                if not _path_is_allowed(rel_file, allowed)
-                and hit.counts[key]
-                > (then[entry_id][rel_file].counts[key] if rel_file in then[entry_id] else 0)
-            ]
+        for key, current, base, paths in git_base.growth(
+            _retired_counts(now[entry_id], allowed), _retired_counts(then[entry_id], allowed)
+        ):
+            grew = [f"{path} ({now[entry_id][path].detail})" for path in paths]
             issues.append(
                 f"retired word {entry['term']!r} (-> {entry['replaced_by']!r}): {key!r} has "
-                f"{now_totals[key]} use(s), {then_totals[key]} at base {base_sha[:12]}. "
+                f"{current} use(s), {base} at base {base_sha[:12]}. "
                 f"More uses in: {'; '.join(grew)}"
             )
     return issues
@@ -2349,7 +2342,7 @@ def report_retired_uses(root: pathlib.Path, retired: dict[str, Any]) -> str:
     for entry_id, entry in retired.items():
         found = uses[entry_id]
         allowed = entry.get("allowed_paths", [])
-        total = sum(_retired_totals(found, allowed).values())
+        total = sum(files.total() for files in _retired_counts(found, allowed).values())
         rule = "no new use" if entry.get("renaming") else "no use"
         lines.append(
             f"[retired.{entry_id}] {entry['term']} -> {entry['replaced_by']} ({rule}): "

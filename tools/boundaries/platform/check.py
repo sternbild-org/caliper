@@ -73,17 +73,6 @@ def count(texts):
     return files
 
 
-def growth(now, then):
-    """Yield each condition that has more uses than at the base, with the files that gained a use."""
-    for condition, files in sorted(now.items()):
-        before = then.get(condition, Counter())
-        # The total ignores the path, thus a move, a split or an extraction
-        # passes. The total of one condition cannot pay for another one.
-        if files.total() > before.total():
-            gained = ", ".join(sorted(files - before))
-            yield f"#{condition}: {files.total()} uses, {before.total()} at the base. More uses in: {gained}"
-
-
 def uses(root):
     """Yield the files that still hold conditions, for the work that removes them."""
     files = sum(count(git_base.tree_texts(root, shared)).values(), Counter())
@@ -97,4 +86,7 @@ def check(root, base):
     then = count(git_base.base_texts(root, commit, shared))
     files = sum(now.values(), Counter())
     print(f"platform: {files.total()} conditions in {len(files)} files, compared with {commit[:12]}")
-    return list(growth(now, then))
+    return [
+        f"#{condition}: {current} uses, {base_count} at the base. More uses in: {', '.join(paths)}"
+        for condition, current, base_count, paths in git_base.growth(now, then)
+    ]
