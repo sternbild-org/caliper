@@ -55,6 +55,9 @@ struct FakeRun final : cb::RunControl {
     cb::Error set_param(const std::string& name, const json& value) override {
         sent.push_back({"set " + name, value});
         if (set_error) return set_error;
+        // The live link exposes a successful set until a producer event confirms it.
+        for (auto& param : run.params)
+            if (param.name == name) param.pending = value;
         producer_error.clear();
         return {};
     }
@@ -212,6 +215,10 @@ TEST_CASE("blueprint controls: a slider bound to param:lr sends the dragged valu
     CHECK(e.panel == "lr");
     CHECK(e.origin == "ui");
     CHECK(e.fields == json{{"control", "lr"}, {"bind", "param:lr"}, {"value", v}});
+    const auto journal = cb::read_journal(ui.session->workspace() + "/journal/commands.jsonl");
+    REQUIRE(journal.events.size() == 1);
+    CHECK(journal.events.front().name == "run.set_param");
+    CHECK(journal.events.front().args.at("value") == v);
 
     // The options narrow the range.
     lr.options.max = 0.02;
@@ -248,6 +255,7 @@ TEST_CASE("blueprint controls: a slider clamps the script's own range and value 
     p.min.reset();
     p.max.reset();
     p.value = std::numeric_limits<double>::quiet_NaN();
+    p.pending = nullptr; // The new producer value replaces the earlier integer edit.
     run.sent.clear();
     lr.id = "nan";
     ui.click(390, 15, draw);
