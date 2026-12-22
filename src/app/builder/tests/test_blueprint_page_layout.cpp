@@ -675,25 +675,26 @@ TEST_CASE("click driver: Home waits for the save dialog to release the page afte
         loader.scan((ws / "instruments").string());
         prompt.instruments.set_catalog(loader, nullptr);
         draw();
-        driver.feed(page);
     });
     app.frame();
     fixture.finish_jobs();
     app.session()->registry().set_history_observer({});
-    REQUIRE(driver.take_log() == std::vector<std::string>{"the tab run-42 opens"});
     REQUIRE_FALSE(app.has_command_jobs());
     REQUIRE(ImGui::GetTopMostPopupModal());
+    driver.feed(page);
+    REQUIRE(driver.take_log() == std::vector<std::string>{"the tab run-42 opens"});
+    draw();  // The dialog consumes the result after the page draws.
+    CHECK_FALSE(ImGui::GetTopMostPopupModal());
+    CHECK_FALSE(ui.ctx->IO.MouseDown[ImGuiMouseButton_Left]);
+    // The page was still behind the dialog in that draw.
     float rect[4];
     REQUIRE(page.item_rect("page:home", rect));
     const auto next = ui.ctx->InputEventsNextEventId;
     driver.feed(page);
     CHECK(ui.ctx->InputEventsNextEventId == next);
-    draw();  // The dialog consumes the result after the page draws.
-    CHECK_FALSE(ImGui::GetTopMostPopupModal());
-    CHECK_FALSE(ui.ctx->IO.MouseDown[ImGuiMouseButton_Left]);
     while (!driver.done() || !driver.released()) {
+        draw();
         driver.feed(page);
-        if (!driver.done() || !driver.released()) draw();
     }
     CHECK_MESSAGE(driver.error().empty(), driver.error());
     CHECK(home);
