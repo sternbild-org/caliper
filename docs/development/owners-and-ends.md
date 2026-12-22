@@ -167,7 +167,7 @@ A process that gets SIGKILL as the first step runs no release of its own. The ta
 | Viewer process that Caliper Py starts | None. `sdk/python/caliper/live.py` starts the viewer in its own session and never ends it. | The viewer turns SIGTERM and SIGINT into a close of its window. |
 | Caliper App | SIGTERM sets a stop flag, and the frame loop then runs the quit path (`src/app/main.cpp`, `src/app/application/frame_loop.cpp`). | A SIGTERM before the handler is installed gets the default action. |
 | Agent process | The close of its input, then SIGTERM, then SIGKILL | Outside this repository |
-| Settings probe at quit, login shell probe | SIGKILL to the process group | None. These processes hold no shared object. |
+| Settings, login shell and CLI probes, feature and demo installers | The worker sends SIGTERM to the process group and collects the exit status. | The owner uses the subprocess grace period before it forces a stop. |
 | Processes in acceptance tests | The driver sends SIGTERM to a child and waits for its exit. For a surviving descendant, it registers a kernel exit watch first. | The quarantine test sends SIGKILL to cause the crash that it checks. A hidden app still has a window and a layer. |
 
 ### Autorelease Pools

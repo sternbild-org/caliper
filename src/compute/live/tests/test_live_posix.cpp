@@ -222,7 +222,7 @@ struct Producer {
 
     ~Producer() {
         if (pid > 0) {
-            kill(pid, SIGKILL);
+            kill(pid, SIGTERM);
             finish();
         }
         close(fd);

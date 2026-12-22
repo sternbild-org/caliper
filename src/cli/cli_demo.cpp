@@ -30,6 +30,7 @@
 #include <vector>
 
 #ifndef _WIN32
+#include "core/platform/stop_group.h"
 #include <fcntl.h>
 #include <poll.h>
 #include <signal.h>
@@ -618,14 +619,6 @@ bool move_above_stdio(ScopedFd& fd) {
     return true;
 }
 
-void kill_and_reap(pid_t pid) {
-    if (pid <= 0) return;
-    ::kill(-pid, SIGKILL);
-    int status = 0;
-    while (::waitpid(pid, &status, 0) < 0 && errno == EINTR) {
-    }
-}
-
 bool add_chdir(posix_spawn_file_actions_t* actions, const std::string& dir) {
 #if defined(__APPLE__) || (defined(__GLIBC__) && (__GLIBC__ > 2 || (__GLIBC__ == 2 && __GLIBC_MINOR__ >= 29)))
 #if defined(__clang__)
@@ -785,7 +778,7 @@ bool run_capture_stdout(const std::vector<std::string>& args,
 
     read_fd.reset();
     if (failed) {
-        kill_and_reap(pid);
+        caliper::stop_group(pid);
         output->clear();
         return false;
     }
@@ -807,7 +800,7 @@ bool run_capture_stdout(const std::vector<std::string>& args,
         std::this_thread::sleep_for(std::chrono::milliseconds(2));
     }
     if (!reaped) {
-        kill_and_reap(pid);
+        caliper::stop_group(pid);
         output->clear();
         return false;
     }
@@ -1009,7 +1002,7 @@ int run_process_ex(const std::vector<std::string>& args,
 
     if (opts.on_child_pid) opts.on_child_pid(0);
     if (cancelled || is_cancelled(opts)) {
-        kill_and_reap(pid);
+        caliper::stop_group(pid);
         err << "caliper: cancelled\n";
         return 1;
     }
@@ -1024,7 +1017,7 @@ int run_process_ex(const std::vector<std::string>& args,
                 return 1;
             }
             if (is_cancelled(opts)) {
-                kill_and_reap(pid);
+                caliper::stop_group(pid);
                 err << "caliper: cancelled\n";
                 return 1;
             }

@@ -75,11 +75,7 @@ class App:
     def close(self):
         if self.p.poll() is None:
             self.p.terminate()
-            try:
-                self.p.wait(20)  # hang guard
-            except subprocess.TimeoutExpired:
-                self.p.kill()
-        return self.p.returncode
+        return self.p.wait()
 
 
 def test_picks_hovers_and_selections_in_the_apps_scene_view_reach_the_script(monkeypatch):

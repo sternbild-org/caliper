@@ -165,7 +165,7 @@ class Run:
 
     def close(self) -> None:
         if self.proc.poll() is None:
-            self.proc.kill()                      # by its own pid
+            self.proc.terminate()
         self.proc.wait()
         self.log.close()
 

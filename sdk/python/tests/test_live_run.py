@@ -492,7 +492,7 @@ def cpu_reader(cuda_session, posix_exe):
             assert proc.returncode == 0
         finally:
             if proc.poll() is None:
-                proc.kill()
+                proc.terminate()
                 proc.wait()
             proc.stdout.close()
 
@@ -518,7 +518,7 @@ def cuda_reader(exe, token, path, device):
         assert proc.wait() == 0
     finally:
         if proc.poll() is None:
-            proc.kill()
+            proc.terminate()
             proc.wait()
         proc.stdin.close()
         proc.stdout.close()
@@ -532,7 +532,7 @@ def _second_reader(exe, token):
         out, err = proc.communicate(b"\n")
     finally:
         if proc.poll() is None:
-            proc.kill()
+            proc.terminate()
             proc.wait()
     if proc.returncode == 0:
         assert out == b"ready\n"
@@ -720,7 +720,7 @@ def test_cuda_reader_survives_producer_death(root, cuda_device, posix_exe):
                 assert new.claims() == (-1, -1)
     finally:
         if producer.is_alive():
-            producer.kill()
+            producer.terminate()
         producer.join()
         parent.close()
         live.list_sessions()  # reclaim the private names also on an assertion failure
@@ -846,7 +846,7 @@ def test_cuda_close_in_a_fork_child_leaves_the_session(cuda_session, cuda_device
         )
     finally:
         if exited is None:
-            os.kill(pid, signal.SIGKILL)
+            os.kill(pid, signal.SIGTERM)
         _, status = os.waitpid(pid, 0)
     assert os.WIFEXITED(status) and os.WEXITSTATUS(status) == 0
     assert not cuda_session.closed
