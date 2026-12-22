@@ -1,6 +1,4 @@
 """Offline checks for real interpretation objects and deferred wire replies."""
-import threading
-from types import SimpleNamespace
 
 import pytest
 import torch
@@ -10,7 +8,7 @@ from caliper import _interpret_protocol as protocol
 from caliper.interp._backend import make_tiny_backend
 from caliper.interp._index import FeatureIndex, build_index
 from caliper.interp._memory import CleanStop
-from caliper.interp._service import InterpretationService, Refused, register_service, unregister_service
+from caliper.interp._service import InterpretationService, register_service, unregister_service
 
 
 class Transport:

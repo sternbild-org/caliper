@@ -9,12 +9,11 @@ import numpy as np
 import pytest
 import torch
 
-from caliper.interp import _index
 from caliper.interp._backend import make_tiny_backend
 from caliper.interp._feature_labels import label_graph_nodes
 from caliper.interp._graph import Graph, TOKEN_CAP
 from caliper.interp._index import FeatureIndex, LABEL_FEATURES, build_index
-from caliper.interp._memory import CleanStop, MemoryGuard
+from caliper.interp._memory import MemoryGuard
 from .test_token_labels import unpack_label
 
 

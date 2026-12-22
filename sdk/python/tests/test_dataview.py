@@ -6,7 +6,6 @@ watch's grouped views through a fake transport; and the no-readback rule,
 checked in the source and with a busy MPS queue. The timings of apply on MPS
 print as a table."""
 import ast
-import json
 import math
 import random
 import statistics
@@ -14,7 +13,6 @@ import subprocess
 import sys
 import threading
 import time
-import warnings
 from pathlib import Path
 
 import numpy as np

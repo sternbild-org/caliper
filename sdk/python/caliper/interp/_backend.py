@@ -23,13 +23,9 @@ from .._interpret_protocol import MAX_STRING, text as _valid_text
 from .._intervention_protocol import InterventionError, internal_forward
 from ._features import DictionaryView, _FeatureHook, _FeatureLayerGroup
 from ._graph import (
-    DEFAULT_EDGE_THRESHOLD,
-    DEFAULT_NODE_THRESHOLD,
     Graph,
     LARGE_EDGE_CAP,
     LARGE_NODE_CAP,
-    SHOW_MORE_EDGE_THRESHOLD,
-    SHOW_MORE_NODE_THRESHOLD,
     resolve_pruning_thresholds,
 )
 from ._labels import token_label

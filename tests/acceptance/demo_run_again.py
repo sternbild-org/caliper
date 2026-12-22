@@ -151,22 +151,6 @@ def check_ui_panel_ready(s: AgentSession, panel: str) -> dict:
     return data
 
 
-def wait_for_finished_event(s: AgentSession, run: str) -> dict:
-    cursor = s.cursor
-    while True:
-        reply = s.call("events_wait", {"cursor": cursor, "kinds": ["run"]})
-        cursor = reply["cursor"]
-        for event in reply["events"]:
-            if event.get("change") != "runner" or event.get("run") != run:
-                continue
-            if event.get("state") == "finished":
-                return event
-            if event.get("state") in ("failed", "exited", "stopped"):
-                raise Fail(f"Replacement run ended without finishing: {event}")
-        if reply.get("lost") and not reply.get("more") and s.runs().get(run, {}).get("state") == "finished":
-            raise Fail(f"The finished event for {run} left the event ring")
-
-
 def browser_outcome(handoffs, *, block=True):
     event = handoffs.get(block=block)
     if isinstance(event, Exception):

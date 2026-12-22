@@ -558,7 +558,6 @@ def drive(s: Session, data_dir: Path, ws: Path, pids: set[int]) -> dict:
         "bind": {"x": "acc_window.step", "y": "acc_window.value"},
         "options": {"x_label": "Step", "y_label": "Accuracy"},
     })
-    initial_point = f"conv1#{CANDIDATE_FILTERS[0]}"
     s.call("control_create", {
         "id": "ablate_filter",
         "kind": "button",

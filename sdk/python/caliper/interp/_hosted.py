@@ -21,9 +21,7 @@ from ._hosted_presets import _HostedPresetsMixin
 from ._hosted_progress import _HostedProgressMixin
 from ._hosted_resources import (
     ALL_PANELS,
-    CHECKPOINT_BYTES,
     CHECKPOINT_FORMAT,
-    CHECKPOINT_VALUES,
     DEFAULT_PROMPT,
     READ_ONLY_PARAMS,
     _FixtureDisplay,

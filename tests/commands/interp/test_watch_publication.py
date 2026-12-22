@@ -8,10 +8,9 @@ import torch
 from caliper import _programs as P
 from caliper.interp import Tracer, _publish, publish
 from caliper.interp._backend import make_tiny_backend
-from caliper.interp._graph import Graph
 from caliper.interp._index import FeatureIndex, build_index
 from caliper.interp._service import InterpretationService
-from .test_publication import registry
+from .test_publication import registry  # noqa: F401  (fixture)
 
 
 @pytest.mark.parametrize("transition", ["replace", "remove", "reattach", "first_attach"])

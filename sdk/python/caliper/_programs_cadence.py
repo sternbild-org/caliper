@@ -209,7 +209,6 @@ class _Cadence:
 
     def share(self):
         """The measured share ``D / (N * b)`` of the training time, or None."""
-        from . import _programs as _mod
 
         b, d = self.step_s(), self.cost_s()
         return None if b is None or d is None or b <= 0 else d / ((self.n or self.n_min()) * b)

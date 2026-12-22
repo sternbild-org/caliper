@@ -28,7 +28,6 @@ Exit status: 0 when the reference is complete, 1 when anything is missing.
 
 import argparse
 import ast
-import fnmatch
 import importlib.util
 import pathlib
 import re

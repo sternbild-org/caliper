@@ -117,15 +117,6 @@ def element_png(page: Page, selector: str | Locator, out_png: str | Path | None 
     return data
 
 
-def canvas_stats(page: Page, selector: str | Locator = "canvas", **kwargs) -> PixelStats:
-    """Pixel statistics of an element as it appears on screen.
-
-    Works for Canvas 2D, WebGL and WebGPU canvases alike, because it reads a
-    screenshot of the element rather than the canvas's own buffer.
-    """
-    return png_stats(element_png(page, selector), **kwargs)
-
-
 def _is_js(text: str) -> bool:
     t = text.lstrip()
     return t.startswith(("(", "function", "async")) or "=>" in t

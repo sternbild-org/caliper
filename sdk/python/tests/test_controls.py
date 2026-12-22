@@ -1435,7 +1435,6 @@ def test_structured_interventions_checkpoints_forks_and_replay(ctl):
         service.apply_overrides([patch_spec])
         donor = base = None
         with service.suspend():
-            clean_target = model(torch.tensor([[1, 2]]))
             donor = model(torch.tensor([[3, 4]]))
         patched = model(torch.tensor([[1, 2]]))
         assert torch.equal(patched[:, 0], donor[:, 1])

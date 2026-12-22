@@ -2,7 +2,6 @@
 from contextlib import ExitStack
 import json
 import os
-from pathlib import Path
 import selectors
 import subprocess
 import threading
@@ -12,7 +11,7 @@ import pytest
 import caliper
 from caliper import _controls
 from caliper.interp._service import register_service, unregister_service
-from .test_service import actual
+from .test_service import actual  # noqa: F401  (fixture)
 
 
 @pytest.mark.parametrize("actual", [8.0], indirect=True)

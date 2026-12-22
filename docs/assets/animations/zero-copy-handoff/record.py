@@ -28,7 +28,6 @@ import argparse
 import ctypes
 import itertools
 import json
-import math
 import os
 import platform
 import re

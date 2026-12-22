@@ -13,7 +13,8 @@ from caliper import _controls, _programs as P
 from caliper._watch import WatchHandle
 from caliper.interp import publish
 from caliper.interp._service import InterpretationService, register_service, unregister_service
-from .test_publication import install_piece, registry
+from .test_publication import install_piece
+from .test_publication import registry  # noqa: F401  (fixture)
 
 
 class Model:

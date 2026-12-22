@@ -559,7 +559,6 @@ def _timeline_invalid(valid: dict) -> dict:
     def lines(raw: bytes, offs, levels):
         return {"text": np.frombuffer(raw, np.uint8), "offsets": np.array(offs, np.int32),
                 "levels": np.array(levels, np.uint8)}
-    split = {"part": "points", "path": "p", "seq": 1, "stamp_ns": 1, "sub": 2, "view": "s"}
     pos = {"positions": CLOUD}
     return {
         "snapshot_stamp_static": (_meta_frame(S, dict(snap, static=True), {

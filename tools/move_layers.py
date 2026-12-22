@@ -14,7 +14,6 @@ import os
 from pathlib import Path
 import posixpath
 import re
-import stat
 import subprocess
 import sys
 import tempfile
@@ -409,6 +408,7 @@ class References:
         spans = []
         previous = None
         install_depth = 0
+        start = 0
         for match in CMAKE_TOKEN.finditer(text):
             token = match[0]
             if match.group("comment"):

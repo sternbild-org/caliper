@@ -182,10 +182,6 @@ class Run:
             raise Fail(f"the chart class_scores has {len(lines)} lines, not {len(SCORE_LINES)}")
         return lines
 
-    def series_lines(self, panel):
-        d = self.call("panel_data", {"panel": panel})["data"]["lines"][0]
-        return list(zip(f64s(d["x"]), f64s(d["y"])))
-
     def logs(self, run):
         out = []
         for line in self.call("run_logs", {"run": run, "lines": 200}).get("lines", []):

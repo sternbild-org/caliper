@@ -19,7 +19,6 @@ when caliper._netio is built) and on the CPU and, where there is one, MPS:
 * every refusal of the new calls raises, attached or not."""
 from __future__ import annotations
 
-import asyncio
 import math
 import struct
 import sys

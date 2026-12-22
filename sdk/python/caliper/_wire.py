@@ -17,7 +17,6 @@ at an offset that is a multiple of 8 from the start of the frame.
 """
 from __future__ import annotations
 
-import numpy as np
 
 if __package__:
     from . import (

@@ -1603,7 +1603,7 @@ class FakeHub:
     (the proposal plus "-hub" the first time, the proposal afterwards), then
     records what arrives; tests drive it through call()."""
 
-    def __init__(self, token="hubtoken-0123456789abcdefghij", *, hold_welcome=False):
+    def __init__(self, token="hubtoken-0123456789abcdefghij"):
         self.token = token
         self.hellos, self.msgs, self.closes = [], [], []
         self.msg_connections = []
@@ -1612,9 +1612,6 @@ class FakeHub:
         self.loop = asyncio.new_event_loop()
         self.ready = Future()
         self.changed = asyncio.Event()
-        self.welcome_allowed = asyncio.Event()
-        if not hold_welcome:
-            self.welcome_allowed.set()
         self.t = threading.Thread(target=self._run, daemon=True)
         self.t.start()
         self.ready.result()
@@ -1650,7 +1647,6 @@ class FakeHub:
                 sid = hello.session["id"]
                 if connection == 1:
                     sid += "-hub"
-                await self.welcome_allowed.wait()
                 await ws.send(w.encode(w.Welcome("hub", [], {"name": "fake-hub", "version": "0"},
                                                  dict(hello.session, id=sid))))
                 self.ws = ws
@@ -1685,17 +1681,6 @@ class FakeHub:
             await self.ws.close(code)
         self.call(go())
 
-    def wait_hello(self):
-        async def receive():
-            while not self.hellos:
-                self.changed.clear()
-                await self.changed.wait()
-
-        self.call(receive())
-
-    def release_welcome(self):
-        self.loop.call_soon_threadsafe(self.welcome_allowed.set)
-
     def wait_for(self, pred, pump=None, *, connection=None):
         async def receive():
             cursor = 0
@@ -1729,7 +1714,6 @@ class FakeHub:
 
     def close(self):
         async def go():
-            self.welcome_allowed.set()
             self.server.close()
             await self.server.wait_closed()
         try:

@@ -12,15 +12,13 @@ from __future__ import annotations
 
 import asyncio
 import base64
-import copy
 import json
-import threading
 import time
 
 import pytest
 from pydantic_ai.models._anthropic_schema_limits import exceeded_limit
 
-from conftest import (COMMAND_TABLE, message, message_text, parts, prompts, read_requests, statuses, text, tiny_png,
+from conftest import (COMMAND_TABLE, message, message_text, prompts, read_requests, statuses, text, tiny_png,
                       tool_results, tool_use, widget_meta)
 
 from caliper.agent.tools import NOT_FOR_THE_MODEL, load_command_table, parse_command_table, tool_name

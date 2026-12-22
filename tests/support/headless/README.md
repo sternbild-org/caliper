@@ -59,7 +59,7 @@ Both screenshot commands print pixel statistics as JSON. The notebook command al
 | `browser` | `static_server(folder)` | Serves a folder on 127.0.0.1 and yields its base URL. |
 | `screenshot` | `screenshot_page(url, out_png, wait_for=, nonblank=, timeout=, viewport=, device_scale_factor=)` | Saves a page screenshot and returns its `PixelStats`. |
 | `screenshot` | `screenshot_element(url, selector, out_png, ...)` | The same for one element. |
-| `screenshot` | `png_stats(png)`, `png_difference(a, b)`, `canvas_stats(page, selector)`, `wait_nonblank(page, selector)` | Pixel checks. `PixelStats.nonblank()` is true when at least 0.5 % of the pixels differ from the background colour and there are at least two colours. |
+| `screenshot` | `png_stats(png)`, `png_difference(a, b)`, `wait_nonblank(page, selector)` | Pixel checks. `PixelStats.nonblank()` is true when at least 0.5 % of the pixels differ from the background colour and there are at least two colours. |
 | `notebook` | `run_notebook(path, timeout=, kernel_name=, cwd=, env=)` | Executes with nbclient and returns the executed notebook. A failing cell raises `NotebookCellError` with its index, source and traceback. |
 | `notebook` | `screenshot_notebook(path, out_png, wait_for=, nonblank=, outputs=)` | One call: start JupyterLab, run all cells, wait, screenshot, shut down. |
 | `notebook` | `notebook_session(path, env=, mode=, frontend=)` | The same as a context manager that yields a `NotebookSession` for several screenshots, interaction and checks. |

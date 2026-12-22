@@ -156,7 +156,6 @@ import time                                                    # noqa: E402
 from caliper import _controls as C                             # noqa: E402
 from caliper import _scene                                     # noqa: E402
 from caliper import _watch_run as R                            # noqa: E402
-from caliper import _wire as w                                 # noqa: E402
 
 try:
     from caliper import _netio  # noqa: F401

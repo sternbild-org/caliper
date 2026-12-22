@@ -27,7 +27,7 @@ import pytest
 import torch
 
 import caliper
-from caliper import _net_scene, _scene_pieces, _wire as w
+from caliper import _scene_pieces, _wire as w
 
 from test_net_scene import NATIVE, Viewer, run
 from test_net_scene import _forget_scenes  # noqa: F401  (fixture)

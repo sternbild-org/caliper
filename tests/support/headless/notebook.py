@@ -41,7 +41,7 @@ import nbformat
 from playwright.sync_api import Page
 
 from .browser import DEFAULT_MODE, MODES, launch, new_page, playwright_ms, probe_page, work_dir
-from .screenshot import PixelStats, WaitFor, check, element_png, nonblank_now, png_stats
+from .screenshot import PixelStats, WaitFor, check, nonblank_now
 
 _ANSI = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
 
@@ -545,16 +545,6 @@ class NotebookSession:
         if state and state["kernel"] == "dead":
             raise RuntimeError(f"the kernel died; server log:\n{self.server.log_tail()}")
 
-    def kernel_busy(self) -> bool:
-        """True while a cell runs or waits to run.
-
-        This looks at each cell's execution state as well as the kernel
-        status, because with ipykernel 7 and a widget on the page JupyterLab
-        can show the kernel as idle while a cell is running.
-        """
-        state = self.state()
-        return bool(state) and (state["kernel"] == "busy" or any(c["running"] for c in state["cells"]))
-
     def finished(self) -> bool:
         """True when every non-empty code cell has run and the kernel is idle."""
         state = self.state()
@@ -656,10 +646,6 @@ class NotebookSession:
             ename, evalue, tb = r["error"]
             raise NotebookCellError(-1, code, ename, evalue, tb)
         return r["out"]
-
-    def element_stats(self, selector: str) -> PixelStats:
-        """Pixel statistics of the first element matching `selector` (shadow DOM included)."""
-        return png_stats(element_png(self.page, selector))
 
     def probe_webgpu(self) -> dict:
         """What WebGPU offers inside this JupyterLab page."""

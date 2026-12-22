@@ -1,5 +1,4 @@
 """Tests for Output paired comparison and 24-token greedy generation."""
-import torch
 
 from caliper import _controls
 from caliper.interp import _publish

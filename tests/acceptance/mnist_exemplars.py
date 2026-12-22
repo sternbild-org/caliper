@@ -91,7 +91,6 @@ def check_morph_scores(s: Session, ws: Path, paused_step: int) -> None:
         # The first and last rows have partial pixel coverage.
         fill[[0, -1]] = False
         np.testing.assert_allclose(fill.sum(axis=0), expected * len(bars), atol=2, rtol=0)
-        return fill
 
     alpha = state["morph_alpha"]
     _, scores = s.until("Decision Boundary initial scores", lambda: matching_scores(alpha), 30)
@@ -115,7 +114,7 @@ def check_morph_scores(s: Session, ws: Path, paused_step: int) -> None:
         reply_step, scores = s.until(f"Decision Boundary {name} scores", lambda: matching_scores(alpha), 30)
         assert reply_step == paused_step
         previous_bars = capture(f"decision-boundary-{name}-settled", alpha)
-        fill = check_bars(previous_bars, scores)
+        check_bars(previous_bars, scores)
 
     next_slot_b = (state["digit_b"] + 1) % 80
     new_right = atlas[next_slot_b // 8, :, next_slot_b % 8, :]
