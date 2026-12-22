@@ -721,6 +721,9 @@ public:
 
     void abort(uint16_t code, const std::string& reason, const SharedBytes& bye, std::vector<Event>& ev) {
         close(code, reason, false, ev, bye);
+        // HTTP has no BYE. Give its final response the same nonblocking
+        // write opportunity as a WebSocket close.
+        if (phase_ == Phase::Flush && http_output_) flush(ev);
         if (dead()) return;
         // RFC 6455 section 7.1.7 permits a disconnect. A BYE cannot replace
         // the tail of a frame or follow an unfinished fragmented message.
@@ -832,7 +835,7 @@ public:
         e.initiated_here = initiated_here_;
         if (initiated_here_) e.requested = CloseRequest{close_code_, close_reason_};
         e.unsent_bytes = discarded_ + out_bytes_;
-        if (close_written_ && !e.unsent_bytes) e.delivery = Delivery::Delivered;
+        if ((close_written_ || http_output_) && !e.unsent_bytes) e.delivery = Delivery::Delivered;
         ev.push_back(std::move(e));
     }
 

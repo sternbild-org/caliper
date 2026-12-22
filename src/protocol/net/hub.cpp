@@ -648,8 +648,10 @@ void Hub::Impl::run(const std::atomic<bool>& stop) {
     {
         std::lock_guard<std::mutex> g(replies_mu);
         running = false;
-        replies.clear();
     }
+    // No new replies can enter. Include the API's closing answers even
+    // when the stop arrived after the last poll.
+    write_replies();
     // Shut down: the controls of finished commands, BYE to every connection, then the close handshake.
     // A command that did not end finds its route closed.
     for (auto& kv : sessions) {
