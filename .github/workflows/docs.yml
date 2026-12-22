@@ -40,8 +40,10 @@ jobs:
       # or Python symbols across docs, AGENTS.md, CONTRIBUTING.md and README.md.
       - run: python tools/check_doc_references.py
       - run: python tools/check_api_reference.py
-      # Python unittest can exit successfully when discovery finds no cases.
+      # Boundaries installs the linters that test_boundaries.py imports, and runs that file on each pull request.
+      # Python unittest can exit successfully when it finds no cases.
       - run: |
           set -o pipefail
-          python -m unittest discover -s tests/commands/tools -v 2>&1 | tee "$RUNNER_TEMP/tools.log"
+          files=$(find tests/commands/tools -name 'test_*.py' ! -name test_boundaries.py | sort)
+          python -m unittest -v $files 2>&1 | tee "$RUNNER_TEMP/tools.log"
           grep -E '^Ran [1-9][0-9]* tests? in ' "$RUNNER_TEMP/tools.log"

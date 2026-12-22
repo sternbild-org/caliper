@@ -6,9 +6,11 @@ on:
     # None of these publishing inputs enter sanitizer binaries.
     paths-ignore: ['site/**', 'docs/**', 'mkdocs.yml', '**.md',
                    '.github/workflows/pages.yml']
-  # Required checks cover drafts and merge groups. A change of review state adds no code.
   merge_group:
   pull_request:
+    # A draft starts no Mac job, because all pull requests share the hosted runners. The change to
+    # ready starts them on the same revision.
+    types: [opened, synchronize, reopened, ready_for_review]
   workflow_dispatch:
     inputs:
       stress:
@@ -51,7 +53,7 @@ jobs:
   asan:
     needs: scope
     # Report failed scope, but leave superseded runs cancelled. Stress replaces the merge suites.
-    if: &shard-check ${{ !cancelled() && !inputs.stress && needs.scope.outputs.native != 'false' }}
+    if: &shard-check ${{ !cancelled() && !inputs.stress && github.event.pull_request.draft != true && needs.scope.outputs.native != 'false' }}
     runs-on: macos-15  # Apple Silicon LibTorch and the Metal device of run 50759850291.
     env:
       SANITIZER: asan
@@ -201,7 +203,8 @@ jobs:
   # reports its own stable name to branch protection, including on drafts.
   linux-asan:
     needs: scope
-    if: *shard-check
+    # Linux runners are a separate pool, so a draft runs both Linux jobs, as in Build.
+    if: &linux-check ${{ !cancelled() && !inputs.stress && needs.scope.outputs.native != 'false' }}
     runs-on: ubuntu-24.04-arm
     env:
       SANITIZER: asan
@@ -277,7 +280,7 @@ jobs:
 
   linux-tsan:
     needs: scope
-    if: *shard-check
+    if: *linux-check
     runs-on: ubuntu-24.04-arm
     env:
       SANITIZER: tsan
@@ -321,13 +324,23 @@ jobs:
   # Only TSan needs a separate result because both shards supply one required check.
   # Report failed or missing shards, but never turn a superseded run into a failure.
   tsan:
+    # Branch protection counts a skipped job as passed. A skipped job whose name is an expression keeps
+    # the text of the expression as its name. Thus a draft leaves the required check tsan without a
+    # result, and the pull request cannot merge before the native checks of the ready revision end.
+    name: ${{ github.event.pull_request.draft && 'tsan-draft' || 'tsan' }}
     needs: [scope, tsan-main, tsan-blueprint]
-    if: ${{ !cancelled() && !inputs.stress && needs.scope.outputs.native != 'false' }}
+    if: ${{ !cancelled() && !inputs.stress && github.event.pull_request.draft != true }}
     runs-on: ubuntu-latest  # This job compares statuses without a native toolchain.
     steps:
       - name: Require both TSan shards
         env:
           SCOPE: ${{ needs.scope.result }}
+          NATIVE: ${{ needs.scope.outputs.native }}
           MAIN: ${{ needs.tsan-main.result }}
           BLUEPRINT: ${{ needs.tsan-blueprint.result }}
-        run: test "$SCOPE/$MAIN/$BLUEPRINT" = success/success/success
+        # Only a positive docs-only result skips both shards.
+        run: |
+          case "$SCOPE/$NATIVE/$MAIN/$BLUEPRINT" in
+            success/true/success/success|success/false/skipped/skipped) ;;
+            *) exit 1 ;;
+          esac

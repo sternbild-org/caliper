@@ -6,9 +6,11 @@ on:
     # The native targets do not consume site or documentation inputs.
     paths-ignore: ['site/**', 'docs/**', 'mkdocs.yml', '**.md',
                    '.github/workflows/pages.yml']
-  # Required checks cover drafts and merge groups. A change of review state adds no code.
   merge_group:
   pull_request:
+    # A draft starts no Mac and no Windows job, because all pull requests share the hosted runners.
+    # The change to ready starts them on the same revision.
+    types: [opened, synchronize, reopened, ready_for_review]
   workflow_dispatch:
   workflow_call:
     inputs:
@@ -55,8 +57,8 @@ jobs:
       contents: read
       actions: read  # Download the PR views from the Browser views run.
     needs: scope
-    # Only a positive docs-only result can skip a required build. Never report a cancelled run.
-    if: ${{ !cancelled() && needs.scope.outputs.native != 'false' }}
+    # Only a draft or a positive docs-only result can skip a required build. Never report a cancelled run.
+    if: ${{ !cancelled() && github.event.pull_request.draft != true && needs.scope.outputs.native != 'false' }}
     runs-on: macos-15  # Run 50759850279 drew Metal fixtures on this Apple Silicon image.
     steps:
       - if: needs.scope.result != 'success'
@@ -695,8 +697,8 @@ jobs:
 
   windows:
     needs: scope
-    # Only a positive docs-only result can skip a required build. Never report a cancelled run.
-    if: ${{ !cancelled() && needs.scope.outputs.native != 'false' }}
+    # Only a draft or a positive docs-only result can skip a required build. Never report a cancelled run.
+    if: ${{ !cancelled() && github.event.pull_request.draft != true && needs.scope.outputs.native != 'false' }}
     runs-on: windows-latest  # MSVC and x64 LibTorch require a Windows host.
     defaults:
       run:
