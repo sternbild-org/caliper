@@ -180,7 +180,7 @@ panel = "conv_layers"
 [[program]]
 id = "pool_inspector_ui"
 title = "MaxPool & Channel Detail"
-piece = { from = "workspace", hash = "sha256:c85a538b5a09d406f4140d9f101832ff0af31afd089aadcc89a99091218b16fe", name = "pool_and_channel_detail", version = 4 }
+piece = { from = "workspace", hash = "sha256:954f6c7ac87d9392a2c0aa7a8b1d0cb77c760c9a864c4dde87cd7042852d1a54", name = "pool_and_channel_detail", version = 5 }
 panel = "pool_inspector"
 
 [[program]]

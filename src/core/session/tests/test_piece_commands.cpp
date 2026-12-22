@@ -1107,6 +1107,36 @@ TEST_CASE("pieces: program.create and program.patch target ui panels with at mos
                {"bind", {{"w", "live:w"}}}}) == programs::kProgramBadTarget);
 }
 
+TEST_CASE("pieces: the shipped pool piece passes check, update and workspace copy") {
+    std::string workspace;
+    auto s = piece_session("mnist_pool", &workspace);
+    const std::string name = "pool_and_channel_detail";
+    const auto folder = fs::path("pieces") / name;
+    fs::create_directories(fs::path(workspace) / "pieces");
+    fs::copy(fs::path(CALIPER_TEST_SOURCE_ROOT) / "examples/mnist" / folder,
+             fs::path(workspace) / folder, fs::copy_options::recursive);
+    auto show = [&](const std::string& id) {
+        return ok(*s, "piece.show", {{"from", "workspace"}, {"name", id}}).at("piece");
+    };
+    auto piece = show(name);
+    const auto checked = ok(*s, "piece.check", {{"piece", piece}});
+    CHECK_MESSAGE(checked["ok"] == true, checked["messages"].dump());
+    CHECK(checked["hash"] == piece["hash"]);
+    SUBCASE("update") {
+        const auto version = piece.at("version").get<unsigned>();
+        piece.erase("hash");
+        piece.erase("version");
+        const auto updated = ok(*s, "piece.update", {{"piece", piece}});
+        CHECK(updated["version"] == version + 1);
+        CHECK(show(name)["hash"] == updated["hash"]);
+    }
+    SUBCASE("copy") {
+        const auto copied = ok(*s, "piece.copy", {{"from", "workspace"}, {"name", name}, {"as", "pool_copy"}});
+        CHECK(show("pool_copy")["hash"] == copied["hash"]);
+        CHECK(show("pool_copy")["files"] == piece["files"]);
+    }
+}
+
 TEST_CASE("pieces: piece.check and blueprint.validate pass the MNIST pieces and instruments and flag mnist_dashboard") {
     const fs::path repo_root = fs::path(CALIPER_TEST_SOURCE_ROOT);
     const fs::path mnist_ws = repo_root / "examples" / "mnist";
@@ -1153,14 +1183,6 @@ TEST_CASE("pieces: piece.check and blueprint.validate pass the MNIST pieces and 
     for (const fs::path& dir : piece_dirs) {
         CAPTURE(dir.string());
         const json r = check_piece_json(load_piece_json(dir), false, nullptr);
-        // pool_and_channel_detail 4 declares a tensor input, but it has no derive or draw half to read one, and
-        // piece.check refuses that manifest. The test states the refusal, thus a corrected version fails it here.
-        if (dir.parent_path().filename() == "pool_and_channel_detail" && dir.filename() == "4") {
-            CHECK(r["ok"] == false);
-            REQUIRE(r["messages"].size() == 1);
-            CHECK(r["messages"][0]["where"] == "inputs[0].kind");
-            continue;
-        }
         CHECK_MESSAGE(r["ok"] == true, r["messages"].dump());
         CHECK_MESSAGE(r["messages"].empty(), r["messages"].dump());
     }
