@@ -576,7 +576,7 @@ The ctest entry `caliper_instrument_building_acceptance` (`tests/acceptance/inst
 
 The driver checks each part by state, events and panel data, not by eye:
 
-- A scene panel holds a terrain from the `surface` operator over `live:fc1.act`. Its row count in `panel_data` rises while the run trains, and the loss is a line entity in the same scene.
+- A scene panel holds a terrain from the `surface` operator over `live:fc1.act`. The row count in `panel_data` increases as the model trains. The command `panel_render` draws the terrain and the loss line offscreen with the native graphics backend.
 - The entry of `live:fc1.act` in `catalog_list` has the warning of the shared cadence, which says how many steps apart the view updates and why.
 - A pick on the terrain through `selection_set` gives a `pick` event with fields and writes the state `sample`. The version and the values of the heatmap that reads the state through a reference change.
 - A narrower `window` range state leaves terrain rows whose `x` values stay inside the window.
