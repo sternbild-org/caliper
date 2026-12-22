@@ -72,21 +72,18 @@ public:
 
     std::int64_t pid() const override { return pid_; }
 
-    bool poll(std::int64_t* exit_code) override { return collect(exit_code, WNOHANG); }
-
-    bool collect(std::int64_t* exit_code, int flags) {
+    bool poll(std::int64_t* exit_code) override {
         if (ended_) {
             *exit_code = code_;
             return true;
         }
         int status = 0;
-        pid_t r;
-        do {
-            r = ::waitpid(pid_, &status, flags);
-        } while (r < 0 && errno == EINTR);
+        const pid_t r = ::waitpid(pid_, &status, WNOHANG);
         if (r == 0) return false;
         if (r == pid_) {
             code_ = WIFEXITED(status) ? WEXITSTATUS(status) : WIFSIGNALED(status) ? -WTERMSIG(status) : -1;
+        } else if (r < 0 && errno == EINTR) {
+            return false;
         } else {
             code_ = -1;   // ECHILD: someone else reaped it; the code is lost
         }
@@ -99,7 +96,6 @@ public:
     void kill() override { signal(SIGKILL); }
 
     bool wait(int timeout_ms, std::int64_t* exit_code) override {
-        if (timeout_ms < 0) return collect(exit_code, 0);
         const auto until = std::chrono::steady_clock::now() + std::chrono::milliseconds(timeout_ms);
         for (;;) {
             if (poll(exit_code)) return true;

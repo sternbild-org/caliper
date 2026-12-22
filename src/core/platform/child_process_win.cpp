@@ -113,8 +113,7 @@ public:
             *exit_code = code_;
             return true;
         }
-        const DWORD interval = timeout_ms < 0 ? INFINITE : static_cast<DWORD>(timeout_ms);
-        if (WaitForSingleObject(process_, interval) != WAIT_OBJECT_0)
+        if (WaitForSingleObject(process_, static_cast<DWORD>(timeout_ms < 0 ? 0 : timeout_ms)) != WAIT_OBJECT_0)
             return false;
         DWORD code = 0;
         GetExitCodeProcess(process_, &code);

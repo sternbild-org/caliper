@@ -131,6 +131,7 @@ Waits and silence watchdogs bound stalled peers, reconnect backoff, and frame ca
 | `agent_provider_http_timeout_s` | `600.0` | None | HTTP stream timeout in seconds for Claude and OpenAI-compatible provider clients. | No reason. [Slow Commands as Jobs](#slow-commands-as-jobs) removes this value. |
 | `agent_capability_cache_ttl_s` | `2592000` | None | Expiry age for cached model capability probe results in Caliper AI. | No reason. [Teardown and Stated Ends](#teardown-and-stated-ends) removes this value. |
 | `agent_ollama_keep_alive` | `60s` | None | Default Ollama model keep-alive duration sent by Caliper AI. | No reason. [Teardown and Stated Ends](#teardown-and-stated-ends) removes this value. |
+| `web_docs_embed_ready_deadline_ms` | `30000` | None | Visible deadline in milliseconds before `caliper-replay` falls back to a static screenshot. | No reason. [Whole Publication](#whole-publication) removes this value. |
 | `demo_git_probe_timeout_ms` | `10000` | None | Maximum wait in milliseconds for local git revision probes in Demo Manager. | No reason. [Slow Commands as Jobs](#slow-commands-as-jobs) removes this value. |
 | `piece_pick_snapshot_wait_ms` | `10000` | None | Hang guard in milliseconds for a GPU selection snapshot during replay. | No reason. [Whole Publication](#whole-publication) removes this value. |
 | `instrument_service_call_timeout_ms` | `10000` | None | Maximum milliseconds to wait for one instrument service call. | No reason. [Slow Commands as Jobs](#slow-commands-as-jobs) removes this value. |
@@ -151,7 +152,9 @@ Waits and silence watchdogs bound stalled peers, reconnect backoff, and frame ca
 | `py_adapter_spin_s` | `0.0005` | None | Switch the adapter from a yield to a timed wait. | No reason. [Teardown and Stated Ends](#teardown-and-stated-ends) removes this value. |
 | `py_event_slice_s` | `0.1` | None | Check for a training thread exit. | No reason. [Teardown and Stated Ends](#teardown-and-stated-ends) removes this value. |
 | `py_event_return_s` | `0.25` | None | Return from the frame loop if the worker finished before entry. | No reason. [Teardown and Stated Ends](#teardown-and-stated-ends) removes this value. |
+| `py_training_join_s` | `0.1` | None | Check for a training thread exit after the window closes. | No reason. [Teardown and Stated Ends](#teardown-and-stated-ends) removes this value. |
 | `py_final_send_s` | `1.0` | None | Wait for an error or shutdown frame to leave the socket. | No reason. [Teardown and Stated Ends](#teardown-and-stated-ends) removes this value. |
+| `py_peer_close_s` | `3.0` | None | Wait for the server or a rejected connection to close. | No reason. [Teardown and Stated Ends](#teardown-and-stated-ends) removes this value. |
 | `py_net_stop_poll_s` | `0.005` | None | Inspect the outgoing queue during shutdown. | No reason. [Teardown and Stated Ends](#teardown-and-stated-ends) removes this value. |
 | `py_native_drain_poll_s` | `0.002` | None | Inspect the native queue at shutdown. | No reason. [Teardown and Stated Ends](#teardown-and-stated-ends) removes this value. |
 | `py_native_ready_poll_s` | `0.01` | None | Check the native connection state. | No reason. [Teardown and Stated Ends](#teardown-and-stated-ends) removes this value. |
@@ -198,6 +201,7 @@ Waits and silence watchdogs bound stalled peers, reconnect backoff, and frame ca
 | `process_poll_first_ms` | `1` | None | First wait before a child exit check. | No reason. [Teardown and Stated Ends](#teardown-and-stated-ends) removes this value. |
 | `process_poll_max_ms` | `20` | None | Last interval between child exit checks. | No reason. [Teardown and Stated Ends](#teardown-and-stated-ends) removes this value. |
 | `process_io_poll_ms` | `100` | None | Check the child status between pipe reads. | No reason. [Teardown and Stated Ends](#teardown-and-stated-ends) removes this value. |
+| `runner_reap_ms` | `2000` | None | Wait for the model process to exit after a kill. | No reason. [Teardown and Stated Ends](#teardown-and-stated-ends) removes this value. |
 | `runner_close_poll_ms` | `10` | None | Check for the final message from the run. | No reason. [Teardown and Stated Ends](#teardown-and-stated-ends) removes this value. |
 | `runner_wake_ms` | `20` | None | Check the runner for work or a closed connection. | No reason. [Teardown and Stated Ends](#teardown-and-stated-ends) removes this value. |
 | `reconnect_initial_ms` | `500` | None | Delay before a disconnected stream tries to reconnect. | No reason. [Teardown and Stated Ends](#teardown-and-stated-ends) removes this value. |
@@ -1550,10 +1554,12 @@ Each list names the limits for one item of the [Plan](../roadmap/plan.md).
 - `py_net_pump_poll_ms`
 - `py_net_stop_poll_s`
 - `py_net_wait_connected_s`
+- `py_peer_close_s`
 - `py_pressure_poll_s`
 - `py_programs_linger_s`
 - `py_ring_check_s`
 - `py_ring_copy_poll_s`
+- `py_training_join_s`
 - `reconnect_cap_ms`
 - `reconnect_initial_ms`
 - `resolve_cache_max_bytes`
@@ -1561,6 +1567,7 @@ Each list names the limits for one item of the [Plan](../roadmap/plan.md).
 - `runner_close_poll_ms`
 - `runner_drain_ms`
 - `runner_kill_grace_s`
+- `runner_reap_ms`
 - `runner_wake_ms`
 - `scene_drain_ms`
 - `session_wait_warning_ms`
@@ -1726,6 +1733,7 @@ Each list names the limits for one item of the [Plan](../roadmap/plan.md).
 - `web_audio_actions`
 - `web_audio_bytes`
 - `web_audio_clips`
+- `web_docs_embed_ready_deadline_ms`
 - `web_facts_ms`
 - `web_series_capacity`
 - `webgpu_spare_pool_bytes`

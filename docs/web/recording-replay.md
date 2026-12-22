@@ -11,7 +11,7 @@ flowchart LR
     rec["recording.calrec"] -->|fetch| replay["caliper-replay"]
     wasm["caliper-views.wasm"] -->|load| replay
     replay -->|WebGPU ready| grid["caliper-view Grid and Scrubber"]
-    replay -->|no WebGPU or renderer failure| fallback["Notice and Fallback Image"]
+    replay -->|failure or stalled load| fallback["Notice and Fallback Image"]
 ```
 
 ## Recording File Format
@@ -75,6 +75,9 @@ el.reset();
 ## Fallback Handling
 
 Before `<caliper-replay>` fetches the recording or WebAssembly bundle, it checks `navigator.gpu.requestAdapter()`. The element shows the loading state until all plates report a first frame. If WebGPU or a WebAssembly view reports a failure, the element switches to fallback mode.
+A browser can leave a device request or a download open without a failure event.
+The [replay limit](../reference/limits.md) covers visible time from the adapter request through the first frame.
+At the limit, the element cancels the download and shows the fallback.
 
 In fallback mode, `<caliper-replay>` displays a clear notice above the `fallback` image (or the notice alone when `fallback` is unset). Set `fallback-text` to replace the default notice text.
 

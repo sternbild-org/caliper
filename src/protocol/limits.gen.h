@@ -433,6 +433,7 @@ inline constexpr auto kRunnerMaxForkInterventions = 16;
 inline constexpr auto kRunnerMaxIdBytes = 40;
 inline constexpr auto kRunnerMaxParams = 64;
 inline constexpr auto kRunnerOutputLogBytes = 8388608;
+inline constexpr auto kRunnerReapMs = 2000;
 inline constexpr auto kRunnerSeriesRetainedRing = 262144;
 inline constexpr auto kRunnerSnapshotBytes = 67108864;
 inline constexpr auto kRunnerSnapshotCount = 64;

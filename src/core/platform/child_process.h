@@ -64,7 +64,8 @@ public:
     // TerminateJobObject on its job. Nothing on POSIX once it ended, because
     // its process group id may then name another group.
     virtual void kill() = 0;
-    // A negative timeout waits for process exit. Zero only checks the status.
+    // Waits at most `timeout_ms` for the end; true with the exit code when it
+    // ended.
     virtual bool wait(int timeout_ms, std::int64_t* exit_code) = 0;
 };
 

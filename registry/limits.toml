@@ -6292,6 +6292,17 @@ bindings = [
     "sdk/python/caliper/agent/ollama_native.py",
 ]
 
+[limit.web_docs_embed_ready_deadline_ms]
+summary = "Visible deadline in milliseconds before `caliper-replay` falls back to a static screenshot."
+reason = "none"
+removed_by = "Whole Publication"
+status = "active"
+class = "wait"
+value = 30000
+bindings = [
+    "web/src/docs-embed.ts",
+]
+
 [limit.py_net_max_connections]
 summary = "Maximum concurrent WebSocket client connections accepted by `caliper.serve()`."
 reason = "none"
@@ -8203,6 +8214,17 @@ bindings = [
     "sdk/python/caliper/_inproc.py",
 ]
 
+[limit.py_training_join_s]
+summary = "Check for a training thread exit after the window closes."
+reason = "none"
+removed_by = "Teardown and Stated Ends"
+status = "active"
+class = "wait"
+value = 0.1
+bindings = [
+    "sdk/python/caliper/_inproc.py",
+]
+
 [limit.py_final_send_s]
 summary = "Wait for an error or shutdown frame to leave the socket."
 reason = "none"
@@ -8210,6 +8232,17 @@ removed_by = "Teardown and Stated Ends"
 status = "active"
 class = "wait"
 value = 1.0
+bindings = [
+    "sdk/python/caliper/_net.py",
+]
+
+[limit.py_peer_close_s]
+summary = "Wait for the server or a rejected connection to close."
+reason = "none"
+removed_by = "Teardown and Stated Ends"
+status = "active"
+class = "wait"
+value = 3.0
 bindings = [
     "sdk/python/caliper/_net.py",
 ]
@@ -8720,6 +8753,17 @@ class = "wait"
 value = 100
 bindings = [
     "src/core/platform/subprocess.cpp",
+]
+
+[limit.runner_reap_ms]
+summary = "Wait for the model process to exit after a kill."
+reason = "none"
+removed_by = "Teardown and Stated Ends"
+status = "active"
+class = "wait"
+value = 2000
+bindings = [
+    "src/core/runner/model_runner.cpp",
 ]
 
 [limit.runner_close_poll_ms]
