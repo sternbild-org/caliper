@@ -18,7 +18,7 @@ if(APPLE)
     add_executable(caliper_shader_tests
         shaders/tests/shaders_metal.mm)
     target_include_directories(caliper_shader_tests PRIVATE ${CMAKE_SOURCE_DIR}/src)
-    target_link_libraries(caliper_shader_tests PRIVATE doctest::doctest caliper_colormaps
+    target_link_libraries(caliper_shader_tests PRIVATE caliper_test_support caliper_colormaps
         "-framework Metal" "-framework Foundation")
     set_source_files_properties(shaders/tests/shaders_metal.mm PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
     # The Metal fixture owns Objective-C objects with ARC and uses C++17
@@ -39,7 +39,7 @@ endif()
 if(TARGET caliper::wgsl)
     add_executable(caliper_wgsl_tests ../../tests/commands/wgsl_tests.cpp)
     target_include_directories(caliper_wgsl_tests PRIVATE ${CMAKE_SOURCE_DIR}/src ${PROJECT_SOURCE_DIR}/tests)
-    target_link_libraries(caliper_wgsl_tests PRIVATE doctest::doctest caliper::wgsl)
+    target_link_libraries(caliper_wgsl_tests PRIVATE caliper_test_support caliper::wgsl)
     set_target_properties(caliper_wgsl_tests PROPERTIES CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON)
     if(CALIPER_WGSL_HAS_TEST_HOOKS)
         target_compile_definitions(caliper_wgsl_tests PRIVATE CALIPER_WGSL_TEST_HOOKS)

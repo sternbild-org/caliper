@@ -58,7 +58,7 @@
 #include <sys/socket.h>
 #include <sys/stat.h>
 #include <unistd.h>
-#include "../../../../tests/support/test_proc.h"
+#include "../../../../tests/support/platform/test_proc_posix.h"
 #include "../../../../tests/support/test_wait.h"
 
 namespace cb = caliper_builder;

@@ -16,7 +16,7 @@
 #include "protocol/env_gen.h"
 #include "blueprint_test_workspace.h"
 #include "../../../../tests/support/gpu_skip.h"
-#include "../../../../tests/support/test_proc.h"
+#include "../../../../tests/support/platform/test_proc_posix.h"
 
 #include "runtime/embed/core_lifecycle.h"
 #include "core/stores/metrics_store.h"

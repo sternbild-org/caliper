@@ -75,7 +75,7 @@ if(BUILD_TESTS)
         add_executable(caliper_live_posix_tests src/compute/live/tests/test_live_posix.cpp
             src/compute/live/platform/test_live_${_live_os}.cpp)
         target_link_libraries(caliper_live_posix_tests PRIVATE
-            caliper_live_posix doctest::doctest)
+            caliper_live_posix caliper_test_support)
         set_target_properties(caliper_live_posix_tests PROPERTIES CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON)
         if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
             # The Python writer test loads this host function beside the POSIX reader.

@@ -52,7 +52,7 @@ if(BUILD_TESTS AND TARGET doctest::doctest)
     if(UNIX AND _alive_python)
         target_sources(caliper_alive_tests PRIVATE ${_alive_dir}/platform/tests/test_python_launch_posix.cpp)
     endif()
-    target_link_libraries(caliper_alive_tests PRIVATE caliper_alive caliper_builder_test_main doctest::doctest)
+    target_link_libraries(caliper_alive_tests PRIVATE caliper_alive caliper_builder_test_main caliper_test_support)
     target_compile_definitions(caliper_alive_tests PRIVATE
         CALIPER_ALIVE_TEST_PYTHON="${_alive_python}"
         CALIPER_ALIVE_PYTHONPATH="${CMAKE_SOURCE_DIR}/sdk/python"

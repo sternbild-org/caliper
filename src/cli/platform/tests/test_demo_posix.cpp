@@ -1,5 +1,5 @@
 #include "cli/tests/demo_support.h"
-#include "support/test_proc.h"
+#include "support/platform/test_proc_posix.h"
 #include <unistd.h>
 
 namespace {

@@ -15,7 +15,7 @@
 #include "protocol/env_gen.h"
 #include "mcp_child.h"
 #include "blueprint_test_workspace.h"
-#include "../../../../tests/support/test_proc.h"
+#include "../../../../tests/support/platform/test_proc_posix.h"
 
 #include <nlohmann/json.hpp>
 

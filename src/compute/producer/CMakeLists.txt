@@ -48,7 +48,7 @@ if(BUILD_TESTS AND TARGET doctest::doctest)
             target_sources(caliper_producer_tests PRIVATE platform/tests/test_producer_operators_mac.cpp)
         endif()
     endif()
-    target_link_libraries(caliper_producer_tests PRIVATE caliper_producer doctest::doctest)
+    target_link_libraries(caliper_producer_tests PRIVATE caliper_producer caliper_test_support)
     set_target_properties(caliper_producer_tests PROPERTIES CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON)
     if(APPLE)
         # The runtime's cases on the Metal device: imports, programs, passes, outputs and refusals.

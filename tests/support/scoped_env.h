@@ -10,8 +10,10 @@
 namespace caliper_test {
 class ScopedEnv {
 public:
-    ScopedEnv(const char* name, const char* value) : key_(name) {
+    explicit ScopedEnv(const char* name) : key_(name) {
         if (const char* previous = std::getenv(name)) old_ = previous;
+    }
+    ScopedEnv(const char* name, const char* value) : ScopedEnv(name) {
         set(value);
     }
     void set(const char* value) const { caliper::platform::set_environment(key_.c_str(), value); }

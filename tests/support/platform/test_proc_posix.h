@@ -1,9 +1,8 @@
 #pragma once
-// A child process for the process-level tests (../commands/test_cli.cpp, ../../src/app/api/platform/tests/test_api_posix.cpp):
+// A child process for the process-level tests (CLI and application API):
 // started with posix_spawn, its standard output and error read through one
 // pipe and optional standard input from a second pipe. The child is killed
 // if it is still running when the test ends. POSIX only.
-#ifndef _WIN32
 #include <cerrno>
 #include <optional>
 #include <string>
@@ -163,5 +162,3 @@ struct Proc {
         if (input_writer >= 0) ::close(input_writer);
     }
 };
-
-#endif

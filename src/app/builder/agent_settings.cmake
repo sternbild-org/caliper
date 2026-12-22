@@ -53,7 +53,7 @@ if(BUILD_TESTS AND TARGET doctest::doctest AND NOT WIN32)
         ${_settings_dir}/tests/test_main.cpp
         ${_settings_dir}/tests/test_agent_settings.cpp
         ${_settings_dir}/tests/test_agent_settings_app.cpp)
-    target_link_libraries(caliper_agent_settings_tests PRIVATE caliper_widget_surface doctest::doctest
+    target_link_libraries(caliper_agent_settings_tests PRIVATE caliper_widget_surface caliper_test_support
         caliper_builder_duckdb)
     target_include_directories(caliper_agent_settings_tests PRIVATE ${THIRD_PARTY_DIR}/stb
         ${CMAKE_SOURCE_DIR}/src/runtime/blueprint_runtime/tests)

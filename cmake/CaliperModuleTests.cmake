@@ -1,8 +1,9 @@
 # Each executable owns its doctest registry. The shared main installs the
 # long-test listener without a runtime clock or a graphics dependency.
 caliper_fetch_doctest()
+add_subdirectory(tests/support)
 add_library(caliper_builder_test_main STATIC tests/support/builder/test_main.cpp)
-target_link_libraries(caliper_builder_test_main PUBLIC doctest::doctest)
+target_link_libraries(caliper_builder_test_main PUBLIC caliper_test_support)
 
 function(caliper_module_tests module)
     cmake_parse_arguments(ARG "" "" "SOURCES;LIBS" ${ARGN})

@@ -66,7 +66,7 @@ if(BUILD_TESTS AND TARGET doctest::doctest)
             target_sources(caliper_widget_surface_tests PRIVATE ${_widget_dir}/platform/tests/reports_linux.cpp)
         endif()
     endif()
-    target_link_libraries(caliper_widget_surface_tests PRIVATE caliper_widget_surface doctest::doctest
+    target_link_libraries(caliper_widget_surface_tests PRIVATE caliper_widget_surface caliper_test_support
         caliper_builder_duckdb caliper_builder_session_host)
     target_include_directories(caliper_widget_surface_tests PRIVATE ${THIRD_PARTY_DIR}/stb
         ${CMAKE_SOURCE_DIR}/src/runtime/blueprint_runtime/tests)

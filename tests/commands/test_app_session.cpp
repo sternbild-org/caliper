@@ -28,7 +28,7 @@
 #include "../support/probe_metadata.h"
 #include "../support/intervention_metadata.h"
 #ifndef _WIN32
-#include "../support/test_proc.h"
+#include "../support/platform/test_proc_posix.h"
 #endif
 
 #include <core/commands/approval.h>

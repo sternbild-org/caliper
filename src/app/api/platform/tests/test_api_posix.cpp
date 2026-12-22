@@ -14,7 +14,7 @@
 #include "protocol/net/json.h"
 #include "protocol/net/wire.h"
 #include "protocol/net/ws.h"
-#include "../../../../../tests/support/test_proc.h"
+#include "../../../../../tests/support/platform/test_proc_posix.h"
 #include "../../../../../tests/support/test_temp.h"
 
 #define STB_IMAGE_STATIC

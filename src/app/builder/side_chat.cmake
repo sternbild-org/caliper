@@ -71,7 +71,7 @@ if(BUILD_TESTS AND TARGET doctest::doctest AND NOT WIN32)
         ${_chat_dir}/tests/test_chat_markdown.cpp
         ${_chat_dir}/tests/test_chat_display.cpp
         ${_chat_dir}/tests/test_chat_shot.cpp)
-    target_link_libraries(caliper_side_chat_tests PRIVATE caliper_side_chat caliper_api_session doctest::doctest
+    target_link_libraries(caliper_side_chat_tests PRIVATE caliper_side_chat caliper_api_session caliper_test_support
         caliper_builder_duckdb)
     target_include_directories(caliper_side_chat_tests PRIVATE ${THIRD_PARTY_DIR}/stb
         ${CMAKE_SOURCE_DIR}/src/runtime/blueprint_runtime/tests)
@@ -117,7 +117,7 @@ if(BUILD_TESTS AND TARGET doctest::doctest AND NOT WIN32 AND TARGET caliper)
         ${_chat_dir}/chat_pane.cpp
         ${_chat_dir}/app_session.cpp)
     target_link_libraries(caliper_chat_pane_tests PRIVATE caliper_side_chat caliper_api_session caliper_host_lib
-        doctest::doctest caliper_builder_duckdb)
+        caliper_test_support caliper_builder_duckdb)
     target_include_directories(caliper_chat_pane_tests PRIVATE ${CMAKE_SOURCE_DIR}/src ${THIRD_PARTY_DIR}/stb)
     target_compile_definitions(caliper_chat_pane_tests PRIVATE
         CALIPER_BLUEPRINT_TEST_TMP="${CMAKE_CURRENT_BINARY_DIR}/chat-pane-test-tmp"

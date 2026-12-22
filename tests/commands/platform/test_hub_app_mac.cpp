@@ -1,5 +1,5 @@
 #include "../hub_peers.h"
-#include "../../support/test_proc.h"
+#include "../../support/platform/test_proc_posix.h"
 #  include <mach/mach.h>
 
 size_t rss_bytes() {

@@ -45,7 +45,7 @@ if(BUILD_TESTS AND TARGET doctest::doctest AND NOT WIN32)
         target_sources(caliper_runs_panel_tests PRIVATE ${_runs_dir}/platform/tests/test_interpreter_posix.cpp)
     endif()
     target_link_libraries(caliper_runs_panel_tests PRIVATE caliper_runs_panel caliper_runner caliper_cli_setup caliper_demo_workspace
-        caliper_builder_test_main doctest::doctest)
+        caliper_builder_test_main caliper_test_support)
     target_compile_definitions(caliper_runs_panel_tests PRIVATE
         CALIPER_RUNS_PANEL_TEST_PYTHON="${_runs_python}"
         CALIPER_RUNS_PANEL_PYTHONPATH="${CMAKE_SOURCE_DIR}/sdk/python"

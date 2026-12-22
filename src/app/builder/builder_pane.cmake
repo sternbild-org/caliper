@@ -83,7 +83,7 @@ if(BUILD_TESTS AND TARGET doctest::doctest)
         ${_pane_dir}/tests/test_builder_shot.cpp)
     # caliper_catalog_providers (added later, with the same session library):
     # the metrics of a real MetricsStore in Sources, grouped by run.
-    target_link_libraries(caliper_builder_pane_tests PRIVATE caliper_demo_workspace caliper_builder_pane doctest::doctest caliper_builder_duckdb
+    target_link_libraries(caliper_builder_pane_tests PRIVATE caliper_demo_workspace caliper_builder_pane caliper_test_support caliper_builder_duckdb
         caliper_builder_acp caliper_widget_surface caliper_catalog_providers)
     if(TARGET caliper_blueprint_page_layout)
         target_sources(caliper_builder_pane_tests PRIVATE
@@ -144,7 +144,7 @@ if(BUILD_TESTS AND TARGET doctest::doctest)
         ${_pane_dir}/tests/test_main.cpp
         ${_pane_dir}/tests/test_node_editor.cpp
         ${_pane_dir}/tests/test_node_editor_live.cpp)
-    target_link_libraries(caliper_node_editor_tests PRIVATE caliper_builder_pane caliper_imnodes doctest::doctest
+    target_link_libraries(caliper_node_editor_tests PRIVATE caliper_builder_pane caliper_imnodes caliper_test_support
         caliper_builder_duckdb)
     target_include_directories(caliper_node_editor_tests PRIVATE ${THIRD_PARTY_DIR}/stb)
     target_compile_definitions(caliper_node_editor_tests PRIVATE

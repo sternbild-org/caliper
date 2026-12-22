@@ -27,7 +27,7 @@ if(BUILD_TESTS)
     add_executable(caliper_catalog_providers_tests tests/test_catalog_providers.cpp tests/test_live_catalog_steps.cpp
         tests/test_live_catalog_restart.cpp tests/test_live_catalog_audio.cpp)
     target_include_directories(caliper_catalog_providers_tests PRIVATE ${CMAKE_SOURCE_DIR}/tests)
-    target_link_libraries(caliper_catalog_providers_tests PRIVATE caliper_catalog_providers doctest::doctest
+    target_link_libraries(caliper_catalog_providers_tests PRIVATE caliper_catalog_providers caliper_test_support
         caliper_test_run_marker)
     set_target_properties(caliper_catalog_providers_tests PROPERTIES CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON)
     add_test(NAME caliper_catalog_providers_tests COMMAND caliper_catalog_providers_tests)

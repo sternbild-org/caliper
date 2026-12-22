@@ -5,7 +5,7 @@ file(MAKE_DIRECTORY "${_cpp_test_scratch}")
 
 # 1. Wire protocol golden fixtures + Caliper::Caliper emitted frame tests
 add_executable(caliper_cpp_wire_tests test_cpp_wire.cpp test_cpp_program_rate.cpp)
-target_link_libraries(caliper_cpp_wire_tests PRIVATE Caliper::Caliper caliper_net doctest::doctest)
+target_link_libraries(caliper_cpp_wire_tests PRIVATE Caliper::Caliper caliper_net caliper_test_support)
 target_include_directories(caliper_cpp_wire_tests PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}
     ${CMAKE_SOURCE_DIR}/src
@@ -32,7 +32,7 @@ endif()
 
 # 2. Core sending tests (otool isolation, local shm, serve, Hub connect, data views, scenes, controls)
 add_executable(caliper_cpp_sending_tests test_cpp_sending.cpp test_cpp_audio.cpp)
-target_link_libraries(caliper_cpp_sending_tests PRIVATE Caliper::Caliper caliper_net doctest::doctest)
+target_link_libraries(caliper_cpp_sending_tests PRIVATE Caliper::Caliper caliper_net caliper_test_support)
 get_target_property(_cpp_host caliper_cpp CALIPER_CPP_HOST)
 set(_host_tests "${CMAKE_CURRENT_SOURCE_DIR}/../src/platform/tests")
 target_link_libraries(caliper_cpp_sending_tests PRIVATE caliper_system)
@@ -80,7 +80,7 @@ endif()
 # 2b. Run control and selection publish order at the ControlsState transport hooks. ControlsState is internal to
 # caliper_cpp (hidden symbols), thus the test compiles it from source and links only caliper_net.
 add_executable(caliper_cpp_controls_tests test_cpp_controls.cpp ${CMAKE_SOURCE_DIR}/sdk/cpp/src/controls_state.cpp)
-target_link_libraries(caliper_cpp_controls_tests PRIVATE caliper_net doctest::doctest)
+target_link_libraries(caliper_cpp_controls_tests PRIVATE caliper_net caliper_test_support)
 target_include_directories(caliper_cpp_controls_tests PRIVATE
     ${CMAKE_SOURCE_DIR}/sdk/cpp/src
     ${CMAKE_SOURCE_DIR}/sdk/cpp/include
@@ -102,7 +102,7 @@ if(APPLE AND TARGET caliper_producer_shared)
     target_link_libraries(caliper_cpp_producer_tests PRIVATE
         Caliper::Caliper
         caliper_net caliper_sha256
-        doctest::doctest
+        caliper_test_support
         "-framework Metal"
         "-framework Foundation"
     )
@@ -160,7 +160,7 @@ if(CALIPER_WITH_TORCH)
     target_link_libraries(caliper_cpp_torch_tests PRIVATE
         Caliper::Caliper
         caliper_net caliper_sha256
-        doctest::doctest
+        caliper_test_support
         ${TORCH_LIBRARIES}
     )
     target_include_directories(caliper_cpp_torch_tests PRIVATE
@@ -236,7 +236,7 @@ if(TARGET caliper_cpp_embed)
     target_sources(caliper_cpp_embed_tests PRIVATE "${_host_tests}/test_embed_${_cpp_host}.cpp")
     target_link_libraries(caliper_cpp_embed_tests PRIVATE
         Caliper::Embed
-        doctest::doctest
+        caliper_test_support
     )
     if(APPLE)
         target_link_libraries(caliper_cpp_embed_tests PRIVATE

@@ -83,8 +83,9 @@ endif()
 # The standalone builder has no parent test framework.
 if(BUILD_TESTS AND NOT TARGET caliper_builder_test_main)
     caliper_fetch_doctest()
+    add_subdirectory(../../tests/support test_support)
     add_library(caliper_builder_test_main STATIC ../../tests/support/builder/test_main.cpp)
-    target_link_libraries(caliper_builder_test_main PUBLIC doctest::doctest)
+    target_link_libraries(caliper_builder_test_main PUBLIC caliper_test_support)
 endif()
 
 function(caliper_builder_add_tests module)
@@ -95,7 +96,7 @@ function(caliper_builder_add_tests module)
     add_executable(caliper_builder_${module}_tests ${ARG_SOURCES})
     target_include_directories(caliper_builder_${module}_tests PRIVATE "${_caliper_repo_root}/tests")
     target_link_libraries(caliper_builder_${module}_tests PRIVATE
-        caliper_builder_test_main doctest::doctest ${ARG_LIBS})
+        caliper_builder_test_main caliper_test_support ${ARG_LIBS})
     target_compile_definitions(caliper_builder_${module}_tests PRIVATE
         CALIPER_TEST_SOURCE_ROOT="${_caliper_repo_root}"
         CALIPER_BUILDER_TEST_TMP="${CMAKE_CURRENT_BINARY_DIR}/test-tmp-${module}")
@@ -232,6 +233,11 @@ target_include_directories(caliper_subprocess PUBLIC "${CALIPER_BUILDER_INCLUDE_
 target_link_libraries(caliper_subprocess PUBLIC Threads::Threads nlohmann_json::nlohmann_json)
 if(BUILD_TESTS)
     add_executable(caliper_acp_test_child ../../tests/support/builder/test_child.cpp)
+    if(WIN32)
+        target_sources(caliper_acp_test_child PRIVATE ../../tests/support/platform/child_win.cpp)
+    else()
+        target_sources(caliper_acp_test_child PRIVATE ../../tests/support/platform/child_posix.cpp)
+    endif()
     # The fixture uses POSIX signals and file descriptors.
     if(NOT WIN32)
         caliper_builder_add_tests(subprocess SOURCES platform/tests/test_subprocess.cpp LIBS caliper_subprocess)

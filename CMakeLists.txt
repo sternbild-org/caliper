@@ -661,7 +661,7 @@ if(CALIPER_WITH_BUILDER)
     target_link_libraries(libcaliper PUBLIC caliper_draw_host)
     if(BUILD_TESTS)
         add_executable(caliper_gfx_draw_tests src/runtime/draw/tests/test_draw_runtime.cpp)
-        target_link_libraries(caliper_gfx_draw_tests PRIVATE caliper_draw_host doctest::doctest)
+        target_link_libraries(caliper_gfx_draw_tests PRIVATE caliper_draw_host caliper_test_support)
         add_test(NAME caliper_gfx_draw_tests COMMAND caliper_gfx_draw_tests)
         set_tests_properties(caliper_gfx_draw_tests PROPERTIES LABELS "gfx" TIMEOUT 0)
     endif()
@@ -1144,7 +1144,7 @@ if(TARGET caliper_builder_session)
         caliper_catalog_providers)
     if(BUILD_TESTS)
         add_executable(caliper_app_session_tests tests/commands/test_app_session.cpp ${CALIPER_APP_SESSION_SOURCE})
-        target_link_libraries(caliper_app_session_tests PRIVATE caliper_builder_test_main doctest::doctest
+        target_link_libraries(caliper_app_session_tests PRIVATE caliper_builder_test_main caliper_test_support
             caliper_builder_session caliper_api_session caliper_host_lib caliper_builder_mcp caliper_sha256)
         target_include_directories(caliper_app_session_tests PRIVATE
             ${CMAKE_SOURCE_DIR}/src ${CMAKE_SOURCE_DIR}/tests ${CMAKE_SOURCE_DIR}/third_party/stb)
@@ -1159,7 +1159,7 @@ if(TARGET caliper_builder_session)
         # and caliper-mcp calls a command tool (tests/interface/test_app_route.cpp).
         if(NOT WIN32 AND TARGET caliper-mcp)
             add_executable(caliper_app_route_tests tests/interface/test_app_route.cpp)
-            target_link_libraries(caliper_app_route_tests PRIVATE caliper_builder_test_main doctest::doctest
+            target_link_libraries(caliper_app_route_tests PRIVATE caliper_builder_test_main caliper_test_support
                 caliper_builder_acp caliper_builder_duckdb)
             target_include_directories(caliper_app_route_tests PRIVATE ${CMAKE_SOURCE_DIR}/tests
                 ${CMAKE_SOURCE_DIR}/src/agent/mcp/tests ${CMAKE_SOURCE_DIR}/src/core/session/tests
@@ -1184,7 +1184,7 @@ if(TARGET caliper_builder_session)
             target_include_directories(caliper-attention-producer PRIVATE ${CMAKE_SOURCE_DIR}/src)
             set_target_properties(caliper-attention-producer PROPERTIES CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON)
             add_executable(caliper_app_live_tests tests/interface/test_app_live.cpp)
-            target_link_libraries(caliper_app_live_tests PRIVATE caliper_builder_test_main doctest::doctest
+            target_link_libraries(caliper_app_live_tests PRIVATE caliper_builder_test_main caliper_test_support
                 nlohmann_json::nlohmann_json caliper_workspace_files)
             target_include_directories(caliper_app_live_tests PRIVATE ${CMAKE_SOURCE_DIR}/tests
                 ${CMAKE_SOURCE_DIR}/third_party/stb)
