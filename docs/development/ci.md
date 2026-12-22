@@ -64,7 +64,7 @@ The nightly macOS job uploads parity metrics. On failure it also uploads the ava
 
 Open the summary of the Build workflow for a native pull request. The `reach` job publishes a table of presets and tests. Each row names the job, lane or [local gate](testing.md#local-test-selection) that selects the item. A lane in this table identifies a selection. The job log gives the result of a run.
 
-The three native jobs each run `tools/check_reach.py record` with their build folder. Each job saves the CTest registrations, compilation units and JUnit results for the same revision. The Mac job also reads the preset inheritance and the commands in the workflows. It asks pytest, unittest and Playwright to collect the tests. The browser check applies the project and tag filters of each lane.
+The three native jobs each run `tools/check_reach.py record` with their build folder. Each job saves the CTest registrations, compilation units and JUnit results for the same revision. CTest supplies the executable paths, including targets that a Python driver starts. The Mac job also reads the preset inheritance and the commands in the workflows. It asks pytest, unittest and Playwright to collect the tests. The browser check applies the project and tag filters of each lane.
 
 Download the three `inventory-*` artifacts into one folder to repeat the check. Run `python tools/check_reach.py report FOLDER` at the same revision. The report checks the inventory against tracked test sources and CMake registrations. It fails if a preset or test has no job or local gate. A missing software dependency fails the native job. A hardware skip gives a local GPU row and no hosted pass.
 
@@ -85,7 +85,7 @@ A person or an agent can cancel a run whose log shows no progress. A cancellatio
 
 On macOS, `tools/check_macos_min.py` fails unless `caliper`, `caliper-viewer`, `libcaliper_cpp.dylib`, `libcaliper_producer.dylib`, `libcaliper_embed.dylib`, and binaries built with Caliper SDK target macOS 14.0. The `Browser views` wheel job checks the wheel platform tag and bundled binaries in the same way. On Windows, `tests/CMakeLists.txt` copies LibTorch DLLs beside test binaries because Windows has no rpath.
 
-Both platforms in `.github/workflows/build.yml` use these core steps. The external SDK probes run only in the merge lane.
+The macOS and Windows jobs in `.github/workflows/build.yml` use these core steps. The external SDK probes run only in the merge lane.
 
 1. Check out the repository and run `./init-submodules.sh`, which clears `third_party/` and build directories before submodule setup.
 2. Restore the shared LibTorch cache at `~/.cache/caliper/libtorch` and initialize `sccache`.
@@ -190,7 +190,7 @@ Vulture assigns those categories a confidence of 90 or 100.
 Its 60 category also reports names that external code calls, such as test fixtures and callbacks.
 Use the full report with coverage data before you remove a function.
 
-Knip starts at the bundle and test entry points of Caliper JS.
+Knip starts at the bundle and test entry points of Caliper JS, including the Playwright reporter that the workflows load by name.
 The registry generates a complete set of constants for each language.
 Knip checks whether the web code reaches each generated module. Each client uses only part of the common vocabulary.
 The device table in `web/src/devices.gen.ts` has no web reader.
@@ -222,7 +222,7 @@ Docs and Deploy Pages run `python tools/check_site.py` after both builds. The ch
 - `python -m unittest discover -s tests/commands/tools -v` runs the tool tests. They include the site generators, reference coverage and shared colors.
 - `mkdocs build --strict`: Checks a strict build of the docs site, and generates [Packages and Dependencies](../reference/packages-and-dependencies.md) through `mkdocs-gen-files`.
 
-Each test command must run cases. The jobs check the result counts from CTest, doctest, Cargo, unittest, pytest and Playwright. An empty selection or a run that skips all cases fails the check.
+The jobs check result counts from CTest, doctest, Cargo, unittest, pytest and Playwright. The CTest summary rejects missing results, zero doctest cases and a set of results with no executed test. The acceptance action reports each permitted hardware skip separately.
 
 ## Caliper JS Tests
 

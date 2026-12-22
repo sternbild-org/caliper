@@ -110,7 +110,7 @@ def other_suites(sidecar):
                 for case in unit_cases(suite):
                     module, _, method = case.partition(".")
                     covered[f"{root}/{module}.py::{method}"].add(job)
-            elif line.strip().startswith("python3 tests/"):
+            elif line.strip().startswith(("python tests/", "python3 tests/")):
                 covered[shlex.split(line)[1]].add(job)
             elif line.strip().startswith("cargo test "):
                 args = shlex.split(line)
@@ -165,8 +165,9 @@ def record(build):
     job = os.environ["GITHUB_JOB"]
     temp = Path(os.environ["RUNNER_TEMP"])
     listing = subprocess.check_output(["ctest", "--test-dir", build, "--show-only=json-v1"])
+    build = build.resolve()
     registered = {}
-    scripts = {}
+    scripts = defaultdict(list)
     sidecar = {}
     executables = defaultdict(list)
     for test in json.loads(listing)["tests"]:
@@ -176,15 +177,18 @@ def record(build):
             raise SystemExit(f"Disabled test: {name}")
         registered[name] = props.get("LABELS", [])
         command = test.get("command", [])
-        if command:
-            executables[Path(command[0]).stem].append(name)
+        # A driver can receive the compiled target as an argument. CTest
+        # expands the target path in both direct and wrapped commands.
         for arg in command:
+            binary = Path(arg)
+            if binary.is_relative_to(build) and binary.suffix.lower() in ("", ".exe"):
+                executables[binary.stem].append(name)
             if not arg.endswith((".py", ".cmake", "/tests", "\\tests")):
                 continue
             path = Path(arg).resolve()
             if path.is_relative_to(Path.cwd()):
                 if path.is_file():
-                    scripts[path.relative_to(Path.cwd()).as_posix()] = name
+                    scripts[path.relative_to(Path.cwd()).as_posix()].append(name)
                 elif path.is_dir() and "pytest" in test["command"]:
                     sidecar[path.relative_to(Path.cwd()).as_posix()] = name
     results = read_results(temp / "ctest-junit")
@@ -192,13 +196,13 @@ def record(build):
         results.update(read_results(project))
     if not registered or not any(state == "passed" for state, _ in results.values()):
         raise SystemExit(f"No CTest inventory or results from {job}")
-    native = {}
+    native = defaultdict(list)
     for unit in json.loads((build / "compile_commands.json").read_text()):
         # Ninja names the CMake target in each object path.
         target = re.search(r"CMakeFiles/([^/]+)\.dir/", unit["command"].replace("\\", "/"))
         path = Path(unit["file"])
         if target and target[1] in executables and path.is_relative_to(Path.cwd()):
-            native[path.relative_to(Path.cwd()).as_posix()] = executables[target[1]]
+            native[path.relative_to(Path.cwd()).as_posix()].extend(executables[target[1]])
     for name, (state, reason) in results.items():
         if state == "not run" and not re.search(r"GPU|Metal|MPS|Vulkan|renderer", reason, re.I):
             raise SystemExit(f"{name} skipped without a hardware reason: {reason}")
@@ -212,17 +216,20 @@ def record(build):
 
 def report(folder):
     rows = defaultdict(set)
-    scripts = {}
+    scripts = defaultdict(set)
     sources = defaultdict(set)
     nightly = []
     for job in ("macos", "windows", "linux"):
         data = json.loads((folder / f"{job}.json").read_text())
         nightly.extend(data.get("nightly", []))
-        scripts.update(data["scripts"])
+        for script, names in data["scripts"].items():
+            scripts[script].update(names)
         for name, labels in data["tests"].items():
             checks = rows[name]
             if "acceptance" in labels and job == "macos":
                 checks.add("Local real model (Mac)")
+            if "device" in labels and job == "linux":
+                checks.add("DGX Spark")
             if "nightly" in labels and f"Build / {job}" in nightly:
                 checks.add(f"Build / {job} (nightly)")
         for name, status in data["results"].items():
@@ -239,10 +246,11 @@ def report(folder):
                         sources[path].add(gate)
         for name, checks in data.get("suites", {}).items():
             rows[name].update(checks)
-    for script, name in scripts.items():
-        rows[script].update(rows[name])
+    for script, names in scripts.items():
+        for name in names:
+            rows[script].update(rows[name])
 
-    # Device and package tests have no registration in a hosted build.
+    # Some device and package tests exist only in local configurations.
     # Their CMake labels are also the selectors of the local CTest commands.
     local = defaultdict(set)
     for path in tracked("*CMakeLists.txt", "*.cmake"):
@@ -258,7 +266,7 @@ def report(folder):
                         # An external SDK consumer runs from its directory's
                         # CTest driver, outside the native compilation database.
                         driver = (Path(path).parent / "run.cmake").as_posix()
-                        local[relative].add(scripts.get(driver, target))
+                        local[relative].update(scripts.get(driver, [target]))
         for name in re.findall(r"\badd_test\(\s*NAME\s+([\w.-]+)\s", source):
             rows[name]
         for name, labels in re.findall(r'set_tests_properties\((\w+)\s+PROPERTIES\s+LABELS\s+"([^"]+)"', source):
