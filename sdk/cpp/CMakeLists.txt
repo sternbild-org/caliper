@@ -32,12 +32,25 @@ target_include_directories(caliper_cpp
 
 target_compile_features(caliper_cpp PUBLIC cxx_std_17)
 target_compile_definitions(caliper_cpp PRIVATE CALIPER_CPP_EXPORTS)
-if(APPLE)
-    # Keep the sender independent of the optional device frameworks.
-    target_sources(caliper_cpp PRIVATE ${CMAKE_SOURCE_DIR}/src/compute/device/host/segment_posix.cpp)
-elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+if(TARGET caliper_live_posix)
     # Reuse the PIC client and reader without exporting their C API from the sender.
     add_library(caliper_cpp_posix STATIC $<TARGET_OBJECTS:caliper_live_posix>)
+    target_compile_definitions(caliper_cpp PRIVATE CALIPER_CPP_LOCAL_PRODUCER)
+endif()
+if(APPLE)
+    # The sender links no device framework, so its registry has only the host adapter.
+    set(device_root "${CMAKE_SOURCE_DIR}")
+    set(device_target caliper_cpp_device)
+    add_library(${device_target} STATIC)
+    target_include_directories(${device_target} PUBLIC "${device_root}/src" "${device_root}/sdk/instrument/include")
+    set_target_properties(${device_target} PROPERTIES POSITION_INDEPENDENT_CODE ON)
+    caliper_device_folder(host CALIPER_DEV_CPU)
+    caliper_device_registry()
+    add_dependencies(caliper_cpp caliper_cpp_posix)
+    set_property(TARGET caliper_cpp APPEND PROPERTY LINK_DEPENDS $<TARGET_FILE:caliper_cpp_posix>)
+    target_link_options(caliper_cpp PRIVATE "LINKER:-load_hidden,$<TARGET_FILE:caliper_cpp_posix>")
+    target_link_libraries(caliper_cpp PRIVATE ${device_target})
+elseif(TARGET caliper_live_posix)
     target_link_libraries(caliper_cpp PRIVATE caliper_cpp_posix caliper_device)
     target_link_options(caliper_cpp PRIVATE "LINKER:--exclude-libs,$<TARGET_FILE_NAME:caliper_cpp_posix>")
 endif()
@@ -58,10 +71,9 @@ set_target_properties(caliper_cpp PROPERTIES
     VISIBILITY_INLINES_HIDDEN ON
 )
 if(APPLE)
-    # The sender maps local pages itself on macOS and opens the producer
-    # dylib on demand. The system C library supplies arc4random_buf.
-    target_compile_definitions(caliper_cpp PRIVATE
-        CALIPER_CPP_LOCAL_MAPPING CALIPER_CPP_PRODUCER_DYLIB CALIPER_CPP_ARC4RANDOM)
+    # The sender opens the producer dylib on demand. The system C library
+    # supplies arc4random_buf.
+    target_compile_definitions(caliper_cpp PRIVATE CALIPER_CPP_PRODUCER_DYLIB CALIPER_CPP_ARC4RANDOM)
     set_target_properties(caliper_cpp PROPERTIES
         BUILD_RPATH "@loader_path"
         INSTALL_RPATH "@loader_path"
