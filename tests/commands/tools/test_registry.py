@@ -1171,7 +1171,7 @@ class RegistriesIndexTest(RegistryFixtureMixin, unittest.TestCase):
             self.assertNotIn(absent, index)
 
         # Existing generated reference pages are listed.
-        self.assertIn("| MCP Commands |", index)
+        self.assertIn("| Commands |", index)
         self.assertIn("[MCP Command Reference](mcp-commands.md)", index)
         self.assertIn("| Piece Format |", index)
         self.assertIn("[Piece Format Reference](piece-format.md)", index)
