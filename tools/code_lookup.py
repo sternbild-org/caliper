@@ -69,10 +69,17 @@ def position(source, line, col):
     return {"line": line - 1, "character": len(prefix.encode("utf-16-le")) // 2}
 
 
+def file_path(uri):
+    parsed = urlsplit(uri)
+    if parsed.scheme != "file" or parsed.netloc not in ("", "localhost"):
+        raise ValueError(f"Expected a local file URI: {uri}")
+    return Path(url2pathname(parsed.path))
+
+
 def locations(root, hits):
     sources = {}
     for uri, start, name in hits:
-        path = Path(url2pathname(urlsplit(uri).path))
+        path = file_path(uri)
         if path not in sources:
             sources[path] = path.read_text(encoding="utf-8", errors="replace").split("\n")
         line = start["line"]
@@ -146,7 +153,7 @@ class Server:
         info = self.request("initialize", {
             "processId": os.getpid(), "rootUri": folder["uri"], "workspaceFolders": [folder],
             "capabilities": {"workspace": workspace_caps, "window": {"workDoneProgress": True},
-                             "textDocument": {"diagnostic": {}}},
+                             "textDocument": {"diagnostic": {}, "rename": {"prepareSupport": True}}},
         })
         self.send(method="initialized", params={})
         for file in files:
@@ -184,7 +191,8 @@ def session(root, language, source, threads=None, *, diagnose=False):
         command = ["clangd", "--background-index=false" if diagnose else "--background-index",
                    "--background-index-priority=low", "--log=error",
                    f"-j={threads or LOOKUP_THREADS}", f"--compile-commands-dir={build}",
-                   "--limit-references=0", "--limit-results=0"]
+                   # Zero removes clangd's result and rename file limits for repository-wide operations.
+                   "--limit-references=0", "--limit-results=0", "--rename-file-limit=0"]
         files = [source or cpp_source(root, build)]
     elif language == "python":
         command = ["pyright-langserver", "--stdio"]
@@ -242,6 +250,10 @@ def diagnose(server, capabilities, root, source):
         yield dict(row, severity=levels[issue.get("severity", 1)], code=issue.get("code"), message=issue["message"])
 
 
+def symbol_position(args):
+    return {"textDocument": {"uri": args.file.as_uri()}, "position": position(args.file, args.line, args.col)}
+
+
 def lookup(server, capabilities, args):
     if args.command == "symbol":
         if capabilities.get("workspaceSymbolProvider") in (None, False):
@@ -251,7 +263,7 @@ def lookup(server, capabilities, args):
             yield loc["uri"], loc["range"]["start"], symbol["name"]
         return
 
-    place = {"textDocument": {"uri": args.file.as_uri()}, "position": position(args.file, args.line, args.col)}
+    place = symbol_position(args)
     if args.command == "callers":
         if capabilities.get("callHierarchyProvider") in (None, False):
             raise ValueError("This server does not support call hierarchy")
@@ -277,6 +289,80 @@ def lookup(server, capabilities, args):
         yield loc["uri"], loc["range"]["start"], None
 
 
+def identifier_span(span):
+    start, end = span["start"], span["end"]
+    if start["line"] != end["line"] or not 0 <= start["character"] < end["character"]:
+        raise ValueError("Expected a single identifier in the rename range")
+    # LSP columns count UTF-16 code units. Keep the line endings in the original bytes.
+    return start["line"], 2 * start["character"], 2 * end["character"]
+
+
+def rename_request(server, args):
+    place = symbol_position(args)
+    prepared = server.request("textDocument/prepareRename", place)
+    if not prepared or "defaultBehavior" in prepared:
+        raise ValueError("The server did not identify a name to rename")
+    line, start, end = identifier_span(prepared.get("range", prepared))
+    text = args.file.read_text(encoding="utf-8").split("\n")[line]
+    old = text.encode("utf-16-le")[start:end].decode("utf-16-le")
+    if old == args.new or not args.new:
+        raise ValueError("Supply a different, nonempty name")
+    return old, server.request("textDocument/rename", {**place, "newName": args.new})
+
+
+def apply_rename(root, old, workspace_edit):
+    if not workspace_edit:
+        raise ValueError("The server returned no edits")
+    documents = list(workspace_edit.get("changes", {}).items())
+    for change in workspace_edit.get("documentChanges", []):
+        if "textDocument" not in change:
+            raise ValueError("A symbol rename cannot move or delete files")
+        documents.append((change["textDocument"]["uri"], change["edits"]))
+    pending = {}
+    for uri, edits in documents:
+        path = file_path(uri).resolve(strict=True)
+        if not path.is_relative_to(root) or path.is_relative_to(root / ".git") or path in pending:
+            raise ValueError(f"Invalid rename destination: {path}")
+        original = path.read_bytes()
+        lines = original.decode("utf-8").split("\n")
+        # All ranges refer to the original file. Work backwards within each line.
+        boundary = (len(lines), 0)
+        for (line, start, end), replacement in sorted(
+                ((identifier_span(e["range"]), e["newText"]) for e in edits), reverse=True):
+            if line < 0 or (line, end) > boundary:
+                raise ValueError(f"Invalid or overlapping rename ranges in {path}")
+            data = lines[line].encode("utf-16-le")
+            if end > len(data) or data[start:end] != old.encode("utf-16-le"):
+                raise ValueError(f"Expected {old} at {path}:{line + 1}")
+            lines[line] = (data[:start] + replacement.encode("utf-16-le") + data[end:]).decode("utf-16-le")
+            boundary = line, start
+        if edits:
+            pending[path] = original, "\n".join(lines).encode("utf-8"), len(edits)
+    if not pending:
+        raise ValueError("The server returned no edits")
+    # Validate the whole edit before the first write.
+    for path, (original, content, _) in pending.items():
+        if path.read_bytes() != original:
+            raise ValueError(f"File changed during rename: {path}")
+        path.write_bytes(content)
+    return {path.relative_to(root).as_posix(): pending[path][2] for path in sorted(pending)}
+
+
+def report_rename(root, old, counts, as_json):
+    # Git excludes generated build trees and returns status one when no word remains.
+    search = subprocess.run(["git", "grep", "-nIwF", "-e", old, "--"], cwd=root, check=False,
+                            stdout=subprocess.PIPE, encoding="utf-8", errors="replace")
+    if search.returncode not in (0, 1):
+        raise RuntimeError("Rename applied but the search for the old name failed")
+    if as_json:
+        print(json.dumps({"changed": counts, "not_changed": search.stdout.splitlines()}))
+    else:
+        for path, count in counts.items():
+            print(f"{path}  {count} edits")
+        for match in search.stdout.splitlines():
+            print(f"not changed  {match}")
+
+
 def positive(value):
     number = int(value)
     if number < 1:
@@ -289,11 +375,12 @@ def main():
     commands = parser.add_subparsers(dest="command", required=True)
     check = commands.add_parser("diagnose", help="Show diagnostics for the file on disk")
     check.add_argument("file", type=Path)
-    for name in ("refs", "callers", "def", "unused"):
+    for name in ("refs", "callers", "def", "unused", "rename"):
         action = commands.add_parser(name, description="Line and column count from one.")
         action.add_argument("file", type=Path)
         action.add_argument("line", type=positive)
         action.add_argument("col", type=positive)
+    commands.choices["rename"].add_argument("new")
     symbols = commands.add_parser("symbol", help="Search the current checkout by name")
     symbols.add_argument("name")
     symbols.add_argument("--language", choices=LANGUAGES, required=True)
@@ -314,10 +401,15 @@ def main():
         args.language = language_of(args.file)
     root = checkout(args.file or Path.cwd())
     with session(root, args.language, args.file, diagnose=args.command == "diagnose") as (server, capabilities):
-        if args.command == "diagnose":
+        if args.command == "rename":
+            old, edits = rename_request(server, args)
+        elif args.command == "diagnose":
             rows = list(diagnose(server, capabilities, root, args.file))
         else:
             rows = list(locations(root, lookup(server, capabilities, args)))
+    if args.command == "rename":
+        report_rename(root, old, apply_rename(root, old, edits), args.json)
+        return
     rows.sort(key=lambda row: (row["path"], row["line"], row["col"]))
     if args.json:
         print(json.dumps(rows))

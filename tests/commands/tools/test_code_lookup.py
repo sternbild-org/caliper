@@ -80,6 +80,27 @@ class CodeLookupTest(unittest.TestCase):
         with patch.object(lookup.Server, "request", return_value=[]), self.assertRaisesRegex(ValueError, "No symbol"):
             list(lookup.lookup(lookup.Server(None), {}, args))
 
+    def test_rename_uses_original_utf16_positions_and_preserves_line_endings(self):
+        source = self.root / "a #1.ts"
+        source.write_bytes("// 😀\r\n'😀'; x(x)\r\n".encode())
+        edits = [{"range": {"start": {"line": 1, "character": col}, "end": {"line": 1, "character": col + 1}},
+                  "newText": "longer"} for col in (6, 8)]
+        change = {"textDocument": {"uri": source.as_uri()}, "edits": edits}
+        counts = lookup.apply_rename(self.root, "x", {"documentChanges": [change]})
+        self.assertEqual(counts, {source.name: 2})
+        self.assertEqual(source.read_bytes(), "// 😀\r\n'😀'; longer(longer)\r\n".encode())
+
+    def test_rename_checks_every_file_before_the_first_write(self):
+        first = self.root / "first.py"
+        second = self.root / "second.py"
+        first.write_text("old")
+        second.write_text("new")
+        edit = {"range": {"start": {"line": 0, "character": 0}, "end": {"line": 0, "character": 3}},
+                "newText": "changed"}
+        with self.assertRaisesRegex(ValueError, "Expected old"):
+            lookup.apply_rename(self.root, "old", {"changes": {p.as_uri(): [edit] for p in (first, second)}})
+        self.assertEqual(first.read_text(), "old")
+
     def test_index_stops_after_a_load_only_pass(self):
         with patch.object(lookup, "session") as session:
             session.return_value.__enter__.side_effect = [
