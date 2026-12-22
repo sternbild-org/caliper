@@ -102,11 +102,25 @@ struct CaliperApp::FrameTrace {
     std::uint64_t scene_frames = 0;
 };
 
+// A frame of the offscreen canvas: the display size, the scale and the frame
+// time that a window's platform backend would set, then the renderer's new
+// frame, as caliper shot draws its frames (shell/shot.cpp).
+void CaliperApp::begin_canvas_frame() {
+    ImGuiIO& io = ImGui::GetIO();
+    const double now = frame_clock();
+    const double dt = canvas_frame_t_ < 0.0 ? 1.0 / 60.0 : now - canvas_frame_t_;
+    canvas_frame_t_ = now;
+    io.DisplaySize = ImVec2(float(canvas_width_), float(canvas_height_));
+    io.DisplayFramebufferScale = ImVec2(1.0f, 1.0f);
+    io.DeltaTime = dt > 0.0 ? float(dt) : 1.0f / 60.0f;
+    renderer_->canvas_new_frame();
+}
+
 void CaliperApp::run(const volatile std::sig_atomic_t& stop_requested) {
     FrameTrace trace;
 #ifdef __APPLE__
     std::unique_ptr<caliper_host::DesktopMenu> menu;
-    if (!hidden_) {
+    if (!hidden_ && window_) {
         menu = std::make_unique<caliper_host::DesktopMenu>(window_,
             [this](auto action) { return desktop_menu_enabled(action); });
     }
@@ -136,11 +150,15 @@ void CaliperApp::run(const volatile std::sig_atomic_t& stop_requested) {
             trace.current = FrameTrace::FrameTimes{};
             trace.current.top = frame_log_.now_ms();
         }
-        if (page_ == AppPage::Live) {
+        // The live page draws at up to 60 frames a second (wait_for_live_frame).
+        // An offscreen canvas has no display whose present paces the loop, so
+        // a headless session waits for the same tick on every page. Chromium's
+        // headless mode also draws from a begin-frame source of 60 Hz.
+        if (page_ == AppPage::Live || !window_) {
             wait_for_live_frame();
             if (frame_log_.on()) {
                 trace.current.wait_ms = frame_log_.now_ms() - trace.current.top;
-                trace.current.wait = "live_page_tick";
+                trace.current.wait = window_ ? "live_page_tick" : "canvas_tick";
             }
         }
         // An attached session: claim and apply the newest completed
@@ -270,7 +288,7 @@ void CaliperApp::run(const volatile std::sig_atomic_t& stop_requested) {
             capture_error(t, status, why);
         });
 
-        renderer_->new_frame_with_input([&] {
+        const auto poll_input = [&] {
             // The drawable wait must finish before callbacks queue this frame's input.
             const double poll0 = frame_log_.on() ? frame_log_.now_ms() : 0.0;
             if (!hidden_) pointer_.before_poll(ImGui::GetIO());
@@ -294,7 +312,9 @@ void CaliperApp::run(const volatile std::sig_atomic_t& stop_requested) {
             if (blueprint_ui_ && (page_ == AppPage::Blueprint || page_ == AppPage::Live || page_ == AppPage::Landing ||
                              page_ == AppPage::Instrument))
                 feed_blueprint_ui();
-        });
+        };
+        if (window_) renderer_->new_frame_with_input(poll_input);
+        else begin_canvas_frame();
         auto zoom = desktop_settings_.zoom();
         zoom_shortcuts(zoom);
         if (!popup_open_prev_ && !save_prompt_.waiting() &&
@@ -481,15 +501,16 @@ void CaliperApp::run(const volatile std::sig_atomic_t& stop_requested) {
             };
             // Open Project and New Project's Browse: the platform's folder
             // chooser (NSOpenPanel on macOS; a hidden app's request waits
-            // for the driver), else the in-app dialog.
-            if (!folder_chooser_) folder_chooser_ = caliper_host::native_folder_chooser(window_, hidden_);
+            // for the driver), else the in-app dialog. A session with no
+            // window has no platform chooser and keeps the in-app dialog.
+            if (!folder_chooser_ && window_) folder_chooser_ = caliper_host::native_folder_chooser(window_, hidden_);
             ctx.choose_folder = folder_chooser_;
 #ifdef __APPLE__
             // Show in Finder in a row's menu; a hidden app opens no Finder
             // window and only says it in the Event Log.
             ctx.show_in_finder = [this](const std::string& folder) {
                 landing_.log("show in finder", home_relative(folder));
-                if (!hidden_) caliper_host::reveal_in_finder(folder);
+                if (!hidden_ && window_) caliper_host::reveal_in_finder(folder);
             };
 #endif
 #if CALIPER_WITH_BUILDER
@@ -652,13 +673,14 @@ void CaliperApp::run(const volatile std::sig_atomic_t& stop_requested) {
         popup_open_prev_ = ImGui::IsPopupOpen(
             nullptr, ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel);
 
-        renderer_->render(dw, dh);
+        if (window_) renderer_->render(dw, dh);
+        else renderer_->canvas_render();
 #if defined(__APPLE__) && CALIPER_WITH_BUILDER
         if (frame_log_.on() && !trace.current.phase.empty())
             trace.current.pen = pen_frame(trace, dw, dh, caliper_load::now());
 #endif
         // The live camera can consume deferred motion during the draw.
-        if (!hidden_) pointer_.after_frame(*ImGui::GetCurrentContext());
+        if (!hidden_ && window_) pointer_.after_frame(*ImGui::GetCurrentContext());
 
         // The captures: a read-back that has finished on the GPU answers
         // its calls; one still copying is picked up by a later frame.
@@ -848,7 +870,7 @@ void CaliperApp::log_frame(FrameTrace& trace) {
                   trace.number, trace.current.top,
                   trace.previous_top < 0 ? 0.0 : trace.current.top - trace.previous_top, end - trace.current.top,
                   trace.current.wait_ms, trace.current.wait, trace.current.poll_ms, w.drawable_ms,
-                  w.drawable ? 1 : 0, page, glfwGetWindowAttrib(window_, GLFW_FOCUSED), w.occluded, moves, buttons,
+                  w.drawable ? 1 : 0, page, window_ ? glfwGetWindowAttrib(window_, GLFW_FOCUSED) : 0, w.occluded, moves, buttons,
                   wheel, other, ImGui::IsMousePosValid() ? io.MousePos.x : -1.0f,
                   ImGui::IsMousePosValid() ? io.MousePos.y : -1.0f, down,
                   ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId) ? 1 : 0);

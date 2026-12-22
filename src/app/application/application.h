@@ -76,7 +76,10 @@ class CaliperApp {
 public:
     // `instrument_dirs`: the --instruments folders, searched first. `hidden`:
     // the window is never shown (--hidden, CALIPER_HIDDEN=1), a testing aid.
-    explicit CaliperApp(std::vector<std::string> instrument_dirs, bool hidden = false);
+    // `headless`: the app has no window and draws into the renderer's
+    // offscreen canvas (--headless), a session whose only client is
+    // Caliper API.
+    explicit CaliperApp(std::vector<std::string> instrument_dirs, bool hidden = false, bool headless = false);
 
     void choose_launch_workspace(const caliper_host::CommandLine& cl);
     bool initialize();
@@ -107,6 +110,8 @@ private:
     void take_back_from_browser();
 
     bool create_window_and_init(int ww, int wh);
+    bool start_canvas(int width, int height);
+    void begin_canvas_frame();
 #ifdef __APPLE__
     bool desktop_menu_enabled(caliper_host::DesktopMenu::Action action);
 #endif
@@ -247,6 +252,9 @@ private:
     const std::chrono::steady_clock::time_point started_ = std::chrono::steady_clock::now();
     std::vector<std::string> instrument_dirs_;  // --instruments, in order
     bool hidden_ = false;                       // --hidden: the window is never shown
+    bool headless_ = false;                     // --headless: no window, an offscreen canvas
+    int canvas_width_ = 0, canvas_height_ = 0;  // the offscreen canvas of a headless session
+    double canvas_frame_t_ = -1.0;                // frame_clock() at the last canvas frame
     caliper_host::DesktopSettings desktop_settings_;
 #if !CALIPER_WITH_BUILDER
     std::string desktop_settings_note_;

@@ -112,8 +112,8 @@ void WindowPointer::after_frame(ImGuiContext& ctx) {
     }
 }
 
-CaliperApp::CaliperApp(std::vector<std::string> instrument_dirs, bool hidden)
-    : instrument_dirs_(std::move(instrument_dirs)), hidden_(hidden) {}
+CaliperApp::CaliperApp(std::vector<std::string> instrument_dirs, bool hidden, bool headless)
+    : instrument_dirs_(std::move(instrument_dirs)), hidden_(hidden), headless_(headless) {}
 
 bool CaliperApp::initialize() {
     // The hidden window takes the mechanism of the test binaries that open
@@ -122,15 +122,22 @@ bool CaliperApp::initialize() {
     // process has no Dock icon, takes no menu bar and is never activated.
     // The window is created invisible and unfocused (create_window_and_init)
     // and nothing shows it later; run() hides it again should anything do.
-    if (hidden_) {
+    // A headless session starts no window library: it needs no display
+    // server, and it draws into the renderer's offscreen canvas, as
+    // caliper shot does (shell/shot.h).
+    if (headless_) {
         caliper_host::use_background_activation_policy();
-        glfwInitHint(GLFW_COCOA_MENUBAR, GLFW_FALSE);
+    } else {
+        if (hidden_) {
+            caliper_host::use_background_activation_policy();
+            glfwInitHint(GLFW_COCOA_MENUBAR, GLFW_FALSE);
+        }
+        if (!glfwInit()) {
+            caliper_host::StderrLine() << "GLFW init failed";
+            return false;
+        }
+        if (hidden_) caliper_host::use_background_activation_policy();
     }
-    if (!glfwInit()) {
-        caliper_host::StderrLine() << "GLFW init failed";
-        return false;
-    }
-    if (hidden_) caliper_host::use_background_activation_policy();
 
     // Renderer seam (docs/instruments/rendering.md): the choice of the
     // platform's renderer lives in libcaliper's core_lifecycle so every
@@ -141,16 +148,17 @@ bool CaliperApp::initialize() {
     renderer_ = caliper_host::core_select_renderer(&refusal);
     if (!renderer_) {
         caliper_host::StderrLine() << "caliper: " << refusal;
-        glfwTerminate();
+        if (!headless_) glfwTerminate();
         return false;
     }
 
     // Display asleep / headless-ish states can return NULL here — fall
     // back to a sane default window instead of crashing at startup.
-    GLFWmonitor* monitor = glfwGetPrimaryMonitor();
+    GLFWmonitor* monitor = headless_ ? nullptr : glfwGetPrimaryMonitor();
     int ww = 1440, wh = 900;
-    if (hidden_) {
-        // The same size on every display, for reproducible captures.
+    if (hidden_ || headless_) {
+        // The same size on every display, for reproducible captures. A
+        // headless session has no display and takes the hidden window's size.
         ww = 1280;
         wh = 800;
     } else if (monitor) {
@@ -188,8 +196,9 @@ bool CaliperApp::initialize() {
     // so the path string is static.
     static const std::string ini = caliper::app_data_path("imgui.ini");
     // The hidden window reads and writes no layout: every run is a first
-    // run's, and the user's saved layout is left alone.
-    ImGui::GetIO().IniFilename = hidden_ ? nullptr : ini.c_str();
+    // run's, and the user's saved layout is left alone. Nobody arranges the
+    // windows of a headless session, so it keeps no layout either.
+    ImGui::GetIO().IniFilename = hidden_ || headless_ ? nullptr : ini.c_str();
 
     // Sternbild house style. Faces first: apply_style() reads the UI font
     // size, and the first NewFrame() fixes style.FontSizeBase from the
@@ -209,16 +218,16 @@ bool CaliperApp::initialize() {
         auto& app = *static_cast<CaliperApp*>(hook->UserData);
         app.desktop_settings_.refresh();
         const ImVec2 units = app.desktop_settings_.zoom().apply(ctx->IO);
-        if (!app.hidden_) app.pointer_.before_frame(*ctx, units);
+        if (!app.hidden_ && app.window_) app.pointer_.before_frame(*ctx, units);
     };
     ImGui::AddContextHook(ImGui::GetCurrentContext(), &hook);
 
-    if (!create_window_and_init(ww, wh)) {
+    if (!(headless_ ? start_canvas(ww, wh) : create_window_and_init(ww, wh))) {
         caliper_host::StderrLine() << "caliper: "
                   << caliper_host::renderer_start_refusal(
-                         renderer_->name(), window_ ? renderer_->start_error()
-                                                    : std::string("GLFW could not create a window"));
-        glfwTerminate();
+                         renderer_->name(), window_ || headless_ ? renderer_->start_error()
+                                                                 : std::string("GLFW could not create a window"));
+        if (!headless_) glfwTerminate();
         return false;
     }
     caliper_host::StderrLine() << "[renderer] " << renderer_->name();
@@ -341,6 +350,14 @@ bool CaliperApp::create_window_and_init(int ww, int wh) {
     return true;
 }
 
+// Starts the renderer on its offscreen canvas of `width` by `height` pixels at
+// a scale of 1, with no window; false when the renderer cannot draw offscreen.
+bool CaliperApp::start_canvas(int width, int height) {
+    canvas_width_ = width;
+    canvas_height_ = height;
+    return renderer_->canvas_init(nullptr, caliper_host::HostRenderer::CANVAS_OFFSCREEN, width, height);
+}
+
 #ifdef __APPLE__
 bool CaliperApp::desktop_menu_enabled(caliper_host::DesktopMenu::Action action) {
     using Action = caliper_host::DesktopMenu::Action;
@@ -422,7 +439,12 @@ void CaliperApp::set_window_title(const std::string& title) {
 }
 
 void CaliperApp::framebuffer_size(int* width, int* height) const {
-    glfwGetFramebufferSize(window_, width, height);
+    if (window_) {
+        glfwGetFramebufferSize(window_, width, height);
+    } else {
+        *width = canvas_width_;
+        *height = canvas_height_;
+    }
 }
 
 // The window's close request (its close button, ⌘W, ⌘Q, the input driver's
@@ -488,14 +510,14 @@ void CaliperApp::cleanup() {
     // Close the DuckDB stores NOW — leaving them to static destructors
     // races DuckDB's globals and aborts in malloc at exit.
     caliper_host::services_shutdown();
-    caliper_host::mouse_latency_stop();
+    if (window_) caliper_host::mouse_latency_stop();
     renderer_->shutdown();
     // The blueprint page's textures were the renderer's to destroy; their
     // records go while the UI context still exists.
     blueprint_page_->shutdown();
     caliper_host::core_destroy_ui_context();
     if (window_) glfwDestroyWindow(window_);
-    glfwTerminate();
+    if (!headless_) glfwTerminate();
 }
 
 } // namespace caliper_app
