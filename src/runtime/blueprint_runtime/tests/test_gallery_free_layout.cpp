@@ -8,10 +8,6 @@
 #include "protocol/env_gen.h"
 #include "core/stores/export_service.h"
 
-#if defined(__APPLE__)
-#include "compute/gfx/metal_backend.h"
-#include "gpu/shaders/generated/programs_metal.h"
-#endif
 
 #include <core/blueprint/format.h>
 #include <compute/programs/pieces.h>

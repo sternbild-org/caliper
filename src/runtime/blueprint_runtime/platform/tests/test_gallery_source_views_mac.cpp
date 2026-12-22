@@ -1,3 +1,4 @@
+#include "runtime/blueprint_runtime/platform/tests/scene.h"
 // GPU gallery, picking, and 60 Hz benchmark tests for direct source-bound views (PR 2A, M15).
 #include "runtime/interface_engine/luau_checks.h"
 #include "runtime/blueprint_runtime/blueprint_offscreen.h"
@@ -8,12 +9,10 @@
 #include "core/stores/export_service.h"
 #include "runtime/live/ui_scene_host.h"
 
-#if defined(__APPLE__)
 #include "compute/gfx/metal_backend.h"
 #include "gpu/shaders/generated/programs_metal.h"
 extern "C" void* objc_autoreleasePoolPush(void);
 extern "C" void objc_autoreleasePoolPop(void* pool);
-#endif
 
 #include <core/blueprint/format.h>
 #include <core/blueprint/validate.h>
@@ -47,7 +46,6 @@ namespace blueprint = caliper_builder::blueprint;
 namespace pg = caliper_builder::programs;
 namespace fs = std::filesystem;
 
-#if defined(__APPLE__)
 namespace {
 
 struct ScopedAutoreleasePool {
@@ -119,22 +117,6 @@ double image_diff_ratio(const std::vector<uint8_t>& a, const std::vector<uint8_t
     return static_cast<double>(diff) / static_cast<double>(n_px);
 }
 
-void attach_metal(BlueprintRuntime& rt, BlueprintOffscreen* c) {
-    rt.set_scene_layer([dev = c->native_device(), q = c->native_queue()](
-                           std::unique_ptr<caliper_gfx::Backend>* owned,
-                           caliper_gfx::Backend** gfx,
-                           const caliper_gfx::ProgramDesc** programs,
-                           std::string* err) {
-        *owned = caliper_gfx::make_metal_backend(dev, q);
-        if (!*owned) {
-            if (err) *err = "no Metal backend";
-            return false;
-        }
-        *gfx = owned->get();
-        *programs = caliper_gfx::shaders::kMetalPrograms;
-        return true;
-    });
-}
 
 class FixedPanelSource final : public BlueprintPanelSource {
 public:
@@ -382,7 +364,7 @@ static void activation_gallery(bool benchmark) {
         rt->set_isolated(ws.string());
         rt->set_instrument_state(&values, &history);
         rt->set_source(&source);
-        attach_metal(*rt, c);
+        attach_scene(*rt, c);
         rt->set_blueprint(bp);
     });
 
@@ -503,7 +485,7 @@ static void points_gallery(bool benchmark) {
         rt->set_isolated(ws.string());
         rt->set_instrument_state(&values, &history);
         rt->set_source(&source);
-        attach_metal(*rt, c);
+        attach_scene(*rt, c);
         rt->set_blueprint(bp);
     });
 
@@ -720,7 +702,7 @@ return {
         rt = std::make_unique<BlueprintRuntime>(c->textures());
         rt->set_instrument_state(&values, &history);
         rt->set_source(&source);
-        attach_metal(*rt, c);
+        attach_scene(*rt, c);
         rt->set_blueprint(bp);
     });
 
@@ -973,7 +955,7 @@ return {
         rt = std::make_unique<BlueprintRuntime>(c->textures());
         rt->set_instrument_state(&values, &history);
         rt->set_source(&source);
-        attach_metal(*rt, c);
+        attach_scene(*rt, c);
         rt->set_blueprint(bp);
     });
 
@@ -1116,7 +1098,7 @@ return {
         rt = std::make_unique<BlueprintRuntime>(c->textures());
         rt->set_instrument_state(&values, &history);
         rt->set_source(&source);
-        attach_metal(*rt, c);
+        attach_scene(*rt, c);
         rt->set_blueprint(bp);
     });
 
@@ -1214,4 +1196,3 @@ TEST_CASE("gallery source views: saved-frame texture lease survives cache evicti
 }
 
 }  // TEST_SUITE("gpu")
-#endif

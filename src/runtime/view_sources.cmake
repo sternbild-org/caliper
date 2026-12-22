@@ -87,6 +87,11 @@ set(CALIPER_PAGE_SOURCES
     ${_page}/blueprint_transport.cpp
     ${_page}/component_kit.cpp
     ${_runtime_dir}/loading/workspace_loading_surfaces.cpp)
-unset(_page)
 unset(_engine)
 unset(_runtime_dir)
+if(EMSCRIPTEN)
+    list(APPEND CALIPER_PAGE_SOURCES ${_page}/platform/frame_binding_web.cpp)
+else()
+    list(APPEND CALIPER_PAGE_SOURCES ${_page}/platform/frame_binding_native.cpp)
+endif()
+unset(_page)

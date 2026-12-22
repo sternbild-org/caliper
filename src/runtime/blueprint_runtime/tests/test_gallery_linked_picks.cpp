@@ -7,10 +7,7 @@
 #include "runtime/blueprint_runtime/tests/blueprint_test_workspace.h"
 #include "protocol/env_gen.h"
 
-#if defined(__APPLE__)
-#include "compute/gfx/metal_backend.h"
-#include "gpu/shaders/generated/programs_metal.h"
-#endif
+#include "runtime/blueprint_runtime/platform/tests/scene.h"
 
 #include <core/blueprint/format.h>
 #include <compute/programs/pieces.h>
@@ -261,24 +258,6 @@ blueprint::Piece make_inline_ui_piece(std::string name, std::string luau_src) {
     return p;
 }
 
-#if defined(__APPLE__)
-void attach_metal(BlueprintRuntime& rt, BlueprintOffscreen* c) {
-    rt.set_scene_layer([dev = c->native_device(), q = c->native_queue()](
-                           std::unique_ptr<caliper_gfx::Backend>* owned,
-                           caliper_gfx::Backend** gfx,
-                           const caliper_gfx::ProgramDesc** programs,
-                           std::string* err) {
-        *owned = caliper_gfx::make_metal_backend(dev, q);
-        if (!*owned) {
-            if (err) *err = "no Metal backend";
-            return false;
-        }
-        *gfx = owned->get();
-        *programs = caliper_gfx::shaders::kMetalPrograms;
-        return true;
-    });
-}
-#endif
 
 }  // namespace
 
@@ -403,9 +382,7 @@ TEST_CASE("gallery: linked_picks same-frame hover on canvas tile updates 3-D sce
         rt->set_isolated(ws);
         rt->set_instrument_state(&s.values(), &s.history());
         rt->set_source(&src);
-#if defined(__APPLE__)
-        if (c->native_device()) attach_metal(*rt, c);
-#endif
+        if (c->native_device()) attach_scene(*rt, c);
         rt->set_blueprint(open_bp->blueprint);
     });
     std::string why;
@@ -605,9 +582,7 @@ return {
                 rt->set_isolated(ws);
                 rt->set_instrument_state(&s.values(), &s.history());
                 rt->set_source(&panel_src);
-#if defined(__APPLE__)
-                if (c->native_device()) attach_metal(*rt, c);
-#endif
+                if (c->native_device()) attach_scene(*rt, c);
                 rt->set_blueprint(open_bp->blueprint);
             });
             std::string why;
@@ -826,9 +801,7 @@ return {
         rt->set_isolated(ws);
         rt->set_instrument_state(&s.values(), &s.history());
         rt->set_source(&panel_src);
-#if defined(__APPLE__)
-        if (c->native_device()) attach_metal(*rt, c);
-#endif
+        if (c->native_device()) attach_scene(*rt, c);
         rt->set_blueprint(open_bp->blueprint);
     });
 
@@ -1099,9 +1072,7 @@ return {
         rt->set_isolated(ws);
         rt->set_instrument_state(&s.values(), &s.history());
         rt->set_source(&panel_src);
-#if defined(__APPLE__)
-        if (c->native_device()) attach_metal(*rt, c);
-#endif
+        if (c->native_device()) attach_scene(*rt, c);
         rt->set_blueprint(open_bp->blueprint);
     });
 
@@ -1421,9 +1392,7 @@ return {
         rt->set_instrument_state(&values, nullptr);
         rt->set_isolated(ws);
         rt->set_source(&panel_source);
-#if defined(__APPLE__)
-        attach_metal(*rt, c);
-#endif
+        attach_scene(*rt, c);
         rt->set_blueprint(bp);
         ImGui::GetIO().AddMousePosEvent(-100, -100);
         ImGui::GetIO().AddMouseButtonEvent(ImGuiMouseButton_Left, false);
@@ -1518,9 +1487,7 @@ end }
         rt = std::make_unique<BlueprintRuntime>(c->textures());
         rt->set_isolated(ws);
         rt->set_instrument_state(&values, nullptr);
-#if defined(__APPLE__)
-        attach_metal(*rt, c);
-#endif
+        attach_scene(*rt, c);
         rt->set_blueprint(bp);
         ImGui::GetIO().AddMousePosEvent(-100, -100);
         ImGui::GetIO().AddMouseButtonEvent(ImGuiMouseButton_Left, false);

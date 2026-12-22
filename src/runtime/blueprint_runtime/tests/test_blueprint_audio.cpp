@@ -1,3 +1,4 @@
+#include "protocol/platform/process.h"
 // test_blueprint_audio.cpp: Headless BlueprintRuntime and prepare_ui audio
 // integration tests (PCM Luau bypass, StepHistory pinning on play, tick_transport
 // suppression during playback, and step-change pause + clip reload).
@@ -47,12 +48,7 @@ struct EnvGuard {
     }
 
     void set(const char* v) {
-#if defined(_WIN32)
-        _putenv_s(key.c_str(), v ? v : "");
-#else
-        if (v) ::setenv(key.c_str(), v, 1);
-        else ::unsetenv(key.c_str());
-#endif
+        caliper::platform::set_environment(key.c_str(), v);
     }
 
     void unset() { set(nullptr); }

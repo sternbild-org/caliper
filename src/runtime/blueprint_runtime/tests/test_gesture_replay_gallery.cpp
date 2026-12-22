@@ -115,14 +115,13 @@ return {
     auto t = caliper_builder::TensorData::allocate(caliper_builder::DType::f32, {1}).tensor;
     for (int step = 10; step <= 40; step += 10) history.append("live:s", step, t);
 
+    bool scene_attached = false;
     std::unique_ptr<BlueprintRuntime> rt;
     c->with_context([&] {
         rt = std::make_unique<BlueprintRuntime>(c->textures());
         rt->set_isolated();
         rt->set_instrument_state(&values, &history);
-#if defined(__APPLE__)
-        attach_metal(*rt, c);
-#endif
+        scene_attached = blueprint_test::attach_scene(*rt, c);
         rt->set_blueprint(bp);
     });
 
@@ -185,37 +184,37 @@ return {
     }
     CHECK(state_num(values, "line_x") > line_before + 0.1);
 
-#if defined(__APPLE__)
-    // UiSceneHost 2D GPU click pick (delivers on +1 extra frame).
-    const float sc_cx = static_cast<float>(state_num(values, "sc_rx")) + 100.0f;
-    const float sc_cy = static_cast<float>(state_num(values, "sc_ry")) + 80.0f;
-    step_frame(1.0f / 60.0f, [&](ImGuiIO& io) { io.AddMousePosEvent(sc_cx, sc_cy); });
-    step_frame(1.0f / 60.0f, [](ImGuiIO& io) { io.AddMouseButtonEvent(0, true); });
-    step_frame(1.0f / 60.0f, [](ImGuiIO& io) { io.AddMouseButtonEvent(0, false); });
-    int extra_frames = 0;
-    while (state_num(values, "pick_count") < 1.0 && extra_frames < 5) {
-        ++extra_frames;
-        step_frame(1.0f / 60.0f, nullptr);
-    }
-    CHECK(state_num(values, "pick_count") == 1.0);
-    CHECK(extra_frames == 1);
+    if (scene_attached) {
+        // UiSceneHost 2D GPU click pick (delivers on +1 extra frame).
+        const float sc_cx = static_cast<float>(state_num(values, "sc_rx")) + 100.0f;
+        const float sc_cy = static_cast<float>(state_num(values, "sc_ry")) + 80.0f;
+        step_frame(1.0f / 60.0f, [&](ImGuiIO& io) { io.AddMousePosEvent(sc_cx, sc_cy); });
+        step_frame(1.0f / 60.0f, [](ImGuiIO& io) { io.AddMouseButtonEvent(0, true); });
+        step_frame(1.0f / 60.0f, [](ImGuiIO& io) { io.AddMouseButtonEvent(0, false); });
+        int extra_frames = 0;
+        while (state_num(values, "pick_count") < 1.0 && extra_frames < 5) {
+            ++extra_frames;
+            step_frame(1.0f / 60.0f, nullptr);
+        }
+        CHECK(state_num(values, "pick_count") == 1.0);
+        CHECK(extra_frames == 1);
 
-    // UiSceneHost 3D orbit drag.
-    const float sc3_cx = static_cast<float>(state_num(values, "sc3_rx")) + 100.0f;
-    const float sc3_cy = static_cast<float>(state_num(values, "sc3_ry")) + 80.0f;
-    caliper_live_views::SceneView* sv3 = rt->ui_viewport_scene("main", "sc3d");
-    REQUIRE(sv3 != nullptr);
-    const auto* orb_before = std::get_if<caliper_scene::Orbit>(&sv3->camera());
-    REQUIRE(orb_before != nullptr);
-    const double az0 = orb_before->azimuth;
-    step_frame(1.0f / 60.0f, [&](ImGuiIO& io) { io.AddMousePosEvent(sc3_cx, sc3_cy); });
-    step_frame(1.0f / 60.0f, [](ImGuiIO& io) { io.AddMouseButtonEvent(0, true); });
-    step_frame(1.0f / 60.0f, [&](ImGuiIO& io) { io.AddMousePosEvent(sc3_cx + 45.0f, sc3_cy - 20.0f); });
-    step_frame(1.0f / 60.0f, [](ImGuiIO& io) { io.AddMouseButtonEvent(0, false); });
-    const auto* orb_after = std::get_if<caliper_scene::Orbit>(&sv3->camera());
-    REQUIRE(orb_after != nullptr);
-    CHECK(std::fabs(orb_after->azimuth - az0) > 0.05);
-#endif
+        // UiSceneHost 3D orbit drag.
+        const float sc3_cx = static_cast<float>(state_num(values, "sc3_rx")) + 100.0f;
+        const float sc3_cy = static_cast<float>(state_num(values, "sc3_ry")) + 80.0f;
+        caliper_live_views::SceneView* sv3 = rt->ui_viewport_scene("main", "sc3d");
+        REQUIRE(sv3 != nullptr);
+        const auto* orb_before = std::get_if<caliper_scene::Orbit>(&sv3->camera());
+        REQUIRE(orb_before != nullptr);
+        const double az0 = orb_before->azimuth;
+        step_frame(1.0f / 60.0f, [&](ImGuiIO& io) { io.AddMousePosEvent(sc3_cx, sc3_cy); });
+        step_frame(1.0f / 60.0f, [](ImGuiIO& io) { io.AddMouseButtonEvent(0, true); });
+        step_frame(1.0f / 60.0f, [&](ImGuiIO& io) { io.AddMousePosEvent(sc3_cx + 45.0f, sc3_cy - 20.0f); });
+        step_frame(1.0f / 60.0f, [](ImGuiIO& io) { io.AddMouseButtonEvent(0, false); });
+        const auto* orb_after = std::get_if<caliper_scene::Orbit>(&sv3->camera());
+        REQUIRE(orb_after != nullptr);
+        CHECK(std::fabs(orb_after->azimuth - az0) > 0.05);
+    }
 
     // Keyboard LeftArrow steps cursor from 40 -> 30.
     CHECK(history.cursor().step == 40);

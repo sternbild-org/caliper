@@ -23,7 +23,6 @@
 #include <sstream>
 #include <thread>
 
-#if defined(__APPLE__)
 #include "compute/gfx/metal_backend.h"
 #include "gpu/shaders/generated/programs_metal.h"
 extern "C" void* objc_autoreleasePoolPush(void);
@@ -1684,4 +1683,3 @@ end }
         scene_host.reset();
     });
 }
-#endif

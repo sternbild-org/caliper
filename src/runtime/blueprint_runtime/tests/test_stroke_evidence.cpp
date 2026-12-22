@@ -2249,7 +2249,6 @@ end }
     while (!surface.frame(draw)) std::this_thread::yield();
 }
 
-#ifndef __EMSCRIPTEN__
 TEST_CASE("Stroke Evidence preserves Previous on a published redraw before replacement") {
     Surface surface;
     Pen p(true);
@@ -2378,7 +2377,6 @@ end }
     show(1, 1, replacement->command.evaluation_id, 10, false);
     CHECK(accepted->retired);
 }
-#endif
 
 TEST_CASE("Stroke Evidence follows the cursor while the pad retains its stopped body") {
     Surface surface;

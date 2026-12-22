@@ -14,7 +14,6 @@
 #include <fstream>
 #include <sstream>
 
-#if defined(__APPLE__)
 #include "compute/gfx/metal_backend.h"
 #include "gpu/shaders/generated/programs_metal.h"
 
@@ -257,4 +256,3 @@ TEST_CASE("gallery loading gate: complete frames through source arrival and live
     check_reference(dir / "empty.png", empty, update);
     c->with_context([&] { runtime.reset(); });
 }
-#endif

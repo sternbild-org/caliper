@@ -8,10 +8,8 @@
 #include "runtime/blueprint_runtime/tests/blueprint_test_canvas.h"
 #include "runtime/blueprint_runtime/tests/blueprint_test_data.h"
 
-#if defined(__APPLE__)
 #include "compute/gfx/metal_backend.h"
 #include "gpu/shaders/generated/programs_metal.h"
-#endif
 
 #include "runtime/live/live_scene.h"
 #include "runtime/live/ui_scene_host.h"
@@ -43,7 +41,6 @@ using namespace blueprint_test;
 namespace blueprint = caliper_builder::blueprint;
 namespace pg = caliper_builder::programs;
 
-#if defined(__APPLE__)
 namespace {
 
 void attach_metal_scene_layer(BlueprintRuntime& runtime, BlueprintOffscreen* c) {
@@ -1350,4 +1347,3 @@ return {
 }
 
 }  // TEST_SUITE("gpu")
-#endif  // defined(__APPLE__)

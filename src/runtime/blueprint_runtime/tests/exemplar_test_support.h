@@ -9,10 +9,7 @@
 #include "protocol/env_gen.h"
 #include "core/stores/export_service.h"
 
-#if defined(__APPLE__)
-#include "compute/gfx/metal_backend.h"
-#include "gpu/shaders/generated/programs_metal.h"
-#endif
+#include "runtime/blueprint_runtime/platform/tests/scene.h"
 
 #include "runtime/live/live_scene.h"
 #include "runtime/scene/camera.h"
@@ -575,24 +572,6 @@ inline bool lint_has_code(const json& lint, const std::string& code) {
     return false;
 }
 
-#if defined(__APPLE__)
-inline void attach_metal(BlueprintRuntime& rt, BlueprintOffscreen* c) {
-    rt.set_scene_layer([dev = c->native_device(), q = c->native_queue()](
-                           std::unique_ptr<caliper_gfx::Backend>* owned,
-                           caliper_gfx::Backend** gfx,
-                           const caliper_gfx::ProgramDesc** programs,
-                           std::string* err) {
-        *owned = caliper_gfx::make_metal_backend(dev, q);
-        if (!*owned) {
-            if (err) *err = "no Metal backend";
-            return false;
-        }
-        *gfx = owned->get();
-        *programs = caliper_gfx::shaders::kMetalPrograms;
-        return true;
-    });
-}
-#endif
 
 // Renders a full multi-panel blueprint into a 960x600 RGBA8 buffer via an isolated BlueprintRuntime.
 inline std::string render_blueprint_png(BlueprintOffscreen* c, caliper_builder::Session& s, const std::string& workspace,
@@ -607,9 +586,7 @@ inline std::string render_blueprint_png(BlueprintOffscreen* c, caliper_builder::
         rt->set_isolated(workspace, bool(evaluate));
         rt->set_instrument_state(&s.values(), &s.history());
         rt->set_source(&src);
-#if defined(__APPLE__)
-        if (c->native_device()) attach_metal(*rt, c);
-#endif
+        if (c->native_device()) attach_scene(*rt, c);
         rt->set_blueprint(bp);
     });
     std::vector<uint8_t> rgba;

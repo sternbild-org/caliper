@@ -312,10 +312,8 @@ BlueprintPanelFrame draw_blueprint_panel(BlueprintPanelView& view, const ImRect&
                                float band = 0.0f,
                                const std::function<float(const BlueprintPanelFrame&)>& header_right = {});
 
-#ifndef __EMSCRIPTEN__
 void draw_blueprint_held_title(ImDrawList* list, const ImRect& strip, const std::string& title,
                                const caliper_ui::UiPanelDrawOutput& output, const BlueprintLook& look);
-#endif
 
 // The event of a pick or a selection (`type` "pick" or "select") in the
 // scene panel `panel_id`, which draws the live scene `scene`, from the scene
@@ -418,7 +416,6 @@ public:
     // which the controls, the shortcuts, the transport and the annotations
     // read. Either may be null; neither is owned.
     void set_instrument_state(caliper_builder::ValueStore* values, caliper_builder::StepHistorySource* history);
-#ifdef __EMSCRIPTEN__
     // The browser owns one player. A piece sees only the clips of its panel.
     struct BrowserAudio {
         std::function<caliper_ui::UiAudioInfo(const std::string&)> read;
@@ -427,7 +424,6 @@ public:
                                                  const std::vector<caliper_ui::UiAudioAction>&)> submit;
     };
     void set_browser_audio(BrowserAudio audio) { browser_audio_ = std::move(audio); }
-#endif
     // What references and kept steps read now (resolve.h): the values, the
     // kept steps and the cursor of set_instrument_state(); the defaults and
     // the newest values without them.
@@ -541,7 +537,7 @@ public:
     bool page_covered() const;
     // The notice that the panel's title strip showed at its last draw, as drawn; empty when none.
     std::string panel_notice(const std::string& panel_id) const;
-#ifndef __EMSCRIPTEN__
+#if CALIPER_WITH_BUILDER
     // The page admits only the controller's current request. Frame probes
     // borrow the actual installed replay for this display frame.
     stroke::Controller* stroke_controller();
@@ -682,9 +678,7 @@ private:
     std::unique_ptr<SceneStates> scenes_;
     std::unique_ptr<UiPanelStates> ui_states_;
     caliper_audio::AudioEngine audio_engine_;
-#ifdef __EMSCRIPTEN__
     BrowserAudio browser_audio_;
-#endif
     std::optional<Scope> scope_;          // the scope of phases_; unset before the first draw
     std::uint64_t instrument_ = 0;        // raised by clear_blueprint
     std::map<std::string, BlueprintPanelPhase> phases_;   // by panel id; a panel not here is Loading

@@ -489,7 +489,6 @@ TEST_CASE("blueprint panel title text leaves room for Remove panel") {
     });
 }
 
-#ifndef __EMSCRIPTEN__
 TEST_CASE("native held titles preserve the complete shown step in a compact strip") {
     HeadlessDrawUi ui;
     BlueprintPanelView view;
@@ -544,7 +543,6 @@ TEST_CASE("native held titles preserve the complete shown step in a compact stri
     out.shown_step.reset();
     CHECK(draw(Width::title_competes).find("Step") == std::string::npos);
 }
-#endif
 
 TEST_CASE("load progress uses the last duration and keeps measured fill during an unknown wait") {
     using caliper::LoadStageId;
