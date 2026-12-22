@@ -165,7 +165,7 @@ def render_markdown(commands: list[dict]) -> str:
         "## Group Summary",
         "",
         "The command table defines %d commands across %d groups: %d MCP tools for agents and %d session-only commands."
-        % (len(commands), len(group_order), len(agent_cmds), len(session_only)),
+        % (len(commands), len({c["name"].split(".", 1)[0] for c in commands}), len(agent_cmds), len(session_only)),
         "",
         "| Group | Prefix | MCP Tools | Effects |",
         "|---|---|---:|---|",

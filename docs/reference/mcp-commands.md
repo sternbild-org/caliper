@@ -20,7 +20,7 @@ See [Caliper MCP](../agents/mcp-server.md) and [Caliper API](../agents/http-api.
 
 ## Group Summary
 
-The command table defines 110 commands across 28 groups: 101 MCP tools for agents and 9 session-only commands.
+The command table defines 110 commands across 32 groups: 101 MCP tools for agents and 9 session-only commands.
 
 | Group | Prefix | MCP Tools | Effects |
 |---|---|---:|---|
