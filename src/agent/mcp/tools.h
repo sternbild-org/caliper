@@ -8,10 +8,9 @@
 // - the input schema is the top-level relaxation of the command's `args`;
 // - the output schema is the command's `result`, without `png_base64` when the
 //   result carries a PNG, since the PNG travels as image content;
-// - the annotations follow the flags: readOnlyHint when the command does not
-//   mutate (except app.launch, which changes what the app shows),
-//   destructiveHint from `destructive`, and openWorldHint false, since every
-//   tool acts on the local app only.
+// - the annotations follow the table: readOnlyHint when the effect of the
+//   command is `read`, destructiveHint from `destructive`, and openWorldHint
+//   false, since every tool acts on the local app only.
 //
 // A table comes either from the app (GET /v0/commands) or from the descriptor
 // table compiled into caliper-mcp. build_tool_table() checks every descriptor
@@ -113,7 +112,7 @@ ToolTableBuild parse_app_command_table(const nlohmann::json& body);
 nlohmann::json tool_result_from_command(const CommandDescriptor& descriptor, const nlohmann::json& result);
 
 // The CallToolResult of a failed call: isError true, and one text block that
-// holds {"error": {"code", "message", "where"}} (with "approval" when given).
+// holds {"error": {"code", "message", "where"}} (with "approval" or "job" when given).
 nlohmann::json tool_error_result(const Error& error, const std::string& approval = {});
 
 // Enriches a command.invalid_args error for an MCP caller with allowed property

@@ -1689,6 +1689,7 @@ const Row kRows[] = {
                 "code": {"type": "string", "description": "Refusal code."},
                 "message": {"type": "string", "description": "Reason for the failure."},
                 "where": {"type": "string", "description": "Location of the fault."},
+                "job": {"type": "integer", "minimum": 1, "description": "ID of the job that holds the resource for a busy command."},
                 "approval": {"type": "string", "description": "Replacement ID if the content changed."}}}}}}})json",
      R"json({"approval": "ap-1"})json"},
 
@@ -2610,6 +2611,24 @@ const Row kRows[] = {
         "item": {"type": "integer", "minimum": 1, "description": "The serial of the item answered."},
         "answer": {"type": "string", "description": "The name of the option chosen, as the item's status now says."}}})json",
      R"json({"item": 12, "option": "allow"})json", false},
+    // The person's review of a program from outside the workspace. Only the review card of
+    // Caliper App sends it (origin ui, session_blueprint.cpp). Agents are not shown it.
+    {"provenance.approve", true, false, false,
+     "Approves a reviewed piece or program hash in a foreign blueprint.",
+     "Records the person's approval of one program of the open foreign blueprint, as the Approve piece button of its "
+     "review card does. The entry of provenance.reviewed for the target gets the hash, and the program runs only while "
+     "its source has that hash. The approval is one undo step. For a blueprint that is not foreign it changes nothing. "
+     "Only the person's own UI sends it.",
+     R"json({"type": "object", "additionalProperties": false, "required": ["target", "sha256"],
+      "properties": {
+        "target": {"type": "string", "pattern": "^program:[a-z][a-z0-9_-]{0,63}$", "description": "The reviewed program target as program:<id>."},
+        "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$", "description": "The 64-character lowercase hexadecimal SHA-256 hash of the reviewed piece or program."}}})json",
+     R"json({"type": "object", "additionalProperties": false, "required": ["approved", "target", "sha256"],
+      "properties": {
+        "approved": {"type": "boolean", "description": "Whether the target hash is approved."},
+        "target": {"type": "string", "description": "The approved program target."},
+        "sha256": {"type": "string", "description": "The approved SHA-256 hash."}}})json",
+     R"json({"target": "program:demo", "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"})json", false},
 };
 
 // Turns an object schema into the schema of its merge patch: nothing is
@@ -2814,6 +2833,7 @@ const Effect kEffects[] = {
     {"chat.send", E::change},    // the conversation and the agent's turn; no journal entry
     {"chat.cancel", E::change},
     {"chat.answer", E::change},  // the agent's own permission request
+    {"provenance.approve", E::edit},  // the review entries of the open blueprint
     {"page.snapshot", E::read},
 };
 

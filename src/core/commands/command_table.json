@@ -10286,6 +10286,11 @@
                     "description": "Refusal code.",
                     "type": "string"
                   },
+                  "job": {
+                    "description": "ID of the job that holds the resource for a busy command.",
+                    "minimum": 1,
+                    "type": "integer"
+                  },
                   "message": {
                     "description": "Reason for the failure.",
                     "type": "string"
@@ -14816,6 +14821,7 @@
                     "agent",
                     "mcp",
                     "api",
+                    "viewer",
                     "script"
                   ],
                   "type": "string"
@@ -22719,6 +22725,65 @@
         "type": "object"
       },
       "summary": "Answers one of the agent's own permission requests, the conversation's item whose serial is item, with the option whose id is option, as a click on that button of the request does. A request that is not open, because it was answered or withdrawn, is refused with acp.unknown_permission and its outcome in the message; an option it does not offer with acp.unknown_option."
+    },
+    {
+      "agents": false,
+      "args": {
+        "additionalProperties": false,
+        "properties": {
+          "sha256": {
+            "description": "The 64-character lowercase hexadecimal SHA-256 hash of the reviewed piece or program.",
+            "pattern": "^[0-9a-f]{64}$",
+            "type": "string"
+          },
+          "target": {
+            "description": "The reviewed program target as program:<id>.",
+            "pattern": "^program:[a-z][a-z0-9_-]{0,63}$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "target",
+          "sha256"
+        ],
+        "type": "object"
+      },
+      "brief": "Approves a reviewed piece or program hash in a foreign blueprint.",
+      "destructive": false,
+      "effect": "edit",
+      "examples": [
+        {
+          "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "target": "program:demo"
+        }
+      ],
+      "frame_thread": false,
+      "mutates": true,
+      "name": "provenance.approve",
+      "result": {
+        "additionalProperties": false,
+        "properties": {
+          "approved": {
+            "description": "Whether the target hash is approved.",
+            "type": "boolean"
+          },
+          "sha256": {
+            "description": "The approved SHA-256 hash.",
+            "type": "string"
+          },
+          "target": {
+            "description": "The approved program target.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "approved",
+          "target",
+          "sha256"
+        ],
+        "type": "object"
+      },
+      "summary": "Records the person's approval of one program of the open foreign blueprint, as the Approve piece button of its review card does. The entry of provenance.reviewed for the target gets the hash, and the program runs only while its source has that hash. The approval is one undo step. For a blueprint that is not foreign it changes nothing. Only the person's own UI sends it."
     },
     {
       "agents": false,

@@ -11,10 +11,10 @@
 
 namespace caliper_builder::exposure_test {
 
-inline constexpr std::array<std::string_view, 10> kAgentExcludedCommands{
+inline constexpr std::array<std::string_view, 11> kAgentExcludedCommands{
     "app.detach",
     "approval.decide", "chat.answer", "chat.cancel", "chat.get", "chat.send", "history.redo", "history.undo", "page.snapshot",
-    "session.close",
+    "provenance.approve", "session.close",
 };
 
 inline bool excluded_from_agents(std::string_view name) {

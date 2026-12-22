@@ -282,7 +282,8 @@ export class BlueprintPage {
           continue;
         }
         const events: JobEvent[] = page.result.events;
-        const end = events.find(e => e.state === 'done' || e.code);
+        // Only the owner receives the result or error. The state identifies the end for every reader.
+        const end = events.find(e => e.state === 'done' || e.state === 'failed' || e.state === 'cancelled');
         if (end?.result) {
           listing = end.result;
           break;

@@ -112,9 +112,9 @@ TEST_CASE("every command of the table that agents may run becomes one valid tool
                 CHECK(dp == json::object());
             }
         }
-        // Annotations follow the flags; app.launch changes what the app shows.
+        // Annotations follow the table.
         const json& ann = tool["annotations"];
-        CHECK(ann["readOnlyHint"] == (!d.mutates && d.name != "app.launch" && d.effect != caliper_builder::CommandEffect::run));
+        CHECK(ann["readOnlyHint"] == (d.effect == caliper_builder::CommandEffect::read));
         CHECK(ann["destructiveHint"] == d.destructive);
         CHECK(ann["openWorldHint"] == false);
         // The output schema is the result schema, without a PNG's bytes.
@@ -185,6 +185,29 @@ TEST_CASE("every command of the table that agents may run becomes one valid tool
     REQUIRE(reserved_build.error.ok());
     REQUIRE(reserved_build.dropped.size() == 1);
     CHECK(reserved_build.dropped[0].code == "mcp.bad_descriptor");
+}
+
+TEST_CASE("a command that changes the session without an undo step is not a read-only tool") {
+    json body = command_table_to_json();
+    ToolTableBuild app = parse_app_command_table(body);
+    REQUIRE(app.table);
+    const auto read_only = [](const ToolTable& t, const std::string& tool_name) {
+        for (const auto& tool : t.tools)
+            if (tool["name"] == tool_name) return tool["annotations"]["readOnlyHint"].get<bool>();
+        FAIL("no tool " << tool_name);
+        return false;
+    };
+    const CommandDescriptor* set = app.table->find_command("state.set");
+    REQUIRE(set);
+    REQUIRE_FALSE(set->mutates);
+    CHECK_FALSE(read_only(*app.table, "state_set"));
+    CHECK(read_only(*app.table, "state_get"));
+
+    // An app that sends no effect does not say that a command only reads.
+    for (auto& c : body["commands"]) c.erase("effect");
+    ToolTableBuild old_app = parse_app_command_table(body);
+    REQUIRE(old_app.table);
+    CHECK_FALSE(read_only(*old_app.table, "state_get"));
 }
 
 TEST_CASE("tool names follow MCP's rule") {
@@ -470,4 +493,7 @@ TEST_CASE("an error becomes a tool error that carries its code") {
     const json e = error_of(r);
     CHECK(e == json{{"code", "command.denied"}, {"message", "The person denied it."}, {"where", "args"}, {"approval", "a-7"}});
     CHECK_FALSE(error_of(tool_error_result({"x.y", "m", ""})).contains("approval"));
+    Error busy{"command.busy", "A job holds the resource."};
+    busy.job = 7;
+    CHECK(error_of(tool_error_result(busy)).at("job") == *busy.job);
 }
