@@ -35,6 +35,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <string_view>
 
 namespace caliper_test {
 
@@ -59,6 +60,31 @@ inline bool env_is_1(const char* name) {
 }
 inline bool require_gpu()  { return env_is_1(caliper_env::kRequireGpu); }
 inline bool force_no_gpu() { return env_is_1(caliper_env::kTestForceNoGpu); }
+
+enum class AppRendererStart { started, no_device, failed };
+
+// main.cpp prints the backend name only after window and renderer setup.
+// A refusal exits with 1. Only the device probes in metal_renderer.mm and
+// vulkan_device.cpp identify absence. A Vulkan error adds a VkResult to the reason.
+inline AppRendererStart app_renderer_start(std::string_view log, int code, std::string_view backend) {
+    constexpr std::string_view marker = "[renderer] ";
+    constexpr std::string_view metal = "caliper: the Metal renderer could not start (no Metal device)";
+    constexpr std::string_view vulkan = "caliper: the Vulkan renderer could not start (Vulkan found no physical device.)";
+    while (!log.empty()) {
+        const auto end = log.find('\n');
+        const auto line = log.substr(0, end);
+        if (line.substr(0, marker.size()) == marker)
+            return line.substr(marker.size()) == backend ? AppRendererStart::started : AppRendererStart::failed;
+
+        // Metal appends a fallback notice. Linux ends the line at the refusal.
+        if (code == 1 && ((backend == "metal" && line.substr(0, metal.size()) == metal) ||
+                          (backend == "vulkan" && line == vulkan)))
+            return AppRendererStart::no_device;
+        if (end == std::string_view::npos) break;
+        log.remove_prefix(end + 1);
+    }
+    return AppRendererStart::failed;
+}
 
 // Counts test cases as they start, so the summary can say "N of M".
 struct CaseCounter : doctest::IReporter {

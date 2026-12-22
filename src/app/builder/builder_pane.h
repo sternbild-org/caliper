@@ -98,6 +98,7 @@ struct BlueprintLook;
 struct GraphEdge;
 struct NodeAddRequest;
 struct NodeEditPlan;
+struct NodeEditorState;
 
 // ---- what the pane needs of the app -----------------------------------------------------
 
@@ -558,6 +559,8 @@ private:
     friend struct Draw;
     void draw_body(const ImRect& area, BlueprintRuntime& runtime, const BlueprintLook& look);
     void draw_graph(const BlueprintRect& rect);
+    NodeEditorState* graph_state();
+    std::string graph_run_state() const;
     bool run_graph_plan(NodeEditPlan plan, const std::string& merge = {});
     void draw_sources(const BlueprintRect& rect);
     void draw_piece_actions();

@@ -206,7 +206,7 @@ public:
     // Open in browser in the page bar: the saved dashboard the page shows,
     // in the person's default browser, at the blueprint page of Caliper API with
     // a viewer token (api_server.h, THE BLUEPRINT PAGE). The app does the opening
-    // (src/app/main.cpp): `open` gets the dashboard's workspace id and returns ""
+    // (src/app/application/api.cpp). `open` gets the dashboard's workspace id and returns ""
     // once the link has gone to the browser, or why not, which the page keeps
     // for the button's tooltip. Null leaves the button out. The button is
     // disabled, with the reason, for a dashboard that was never saved and for
@@ -229,9 +229,9 @@ public:
     // live view's (AppProviders::dim_names()); none without it.
     void set_dim_names(std::function<std::vector<std::string>(const std::string& catalog_id)> names);
     // Where the scene panels of blueprint version 1 find their live scenes: the
-    // core of the attached script (src/app/main.cpp gives its LiveAttachment's
-    // core), asked at each frame. Without it every scene panel shows that
-    // its source is offline.
+    // callback in src/app/application/workspace.cpp supplies the core of the
+    // attached script at each frame. Without it, each scene panel reports
+    // that its source is offline.
     void set_live_core(std::function<CaliperCore*()> core);
     // The statuses of the attached script's programs, asked at each frame: a panel whose program
     // runs at a lower rate by its own limits.time_ms shows the Slow badge.

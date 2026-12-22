@@ -40,7 +40,7 @@ In `caliper.offscreen()` mode, the same render loop waits for requests because t
 
 ## Shared-Memory Client
 
-`caliper._live` binds the client side of the local live-session protocol (`caliper/live.h`) and backs `sdk/python/caliper/live.py`. The Linux wheel builds this module from the POSIX client. The macOS module uses a Metal bridge in `sdk/python/src/_live.mm`. It exports `Client`, `Segment`, `list_sessions`, `data_root`, `now_ns`, `registry_id_of_buffer`, `shm_exists`, and `cuda_slots_supported`. The local session uses `cuda_slots_supported` to accept a CUDA device. Thus this route does not need `caliper._netio`.
+`caliper._live` binds the client side of the local live-session protocol (`caliper/live.h`) and backs `sdk/python/caliper/live.py`. The Linux wheel builds this module from the POSIX client. The macOS module gets the device of a framework buffer from the Metal adapter. It exports `Client`, `Segment`, `list_sessions`, `data_root`, `now_ns`, `registry_id_of_buffer`, `shm_exists`, and `cuda_slots_supported`. The local session uses `cuda_slots_supported` to accept a CUDA device. Thus this route does not need `caliper._netio`.
 
 `Client` creates the control shared-memory segment and writes a JSON record in `live/` with mode `0600`. Its `attached()` method reads the viewer heartbeat with one atomic load so unattached view calls return immediately. `Segment` maps one view's shared-memory segment (3 slots, or 1 for a series) and returns DLPack capsules over the segment's shared `MTLBuffer` or POSIX mapping (CPU and supported Linux CUDA devices).
 
@@ -56,7 +56,7 @@ When `caliper._netio` is not built or when `CALIPER_NETIO=0` is set, `caliper.se
 
 ## GPU Derive Runtime
 
-`sdk/python/caliper/_programs.py` loads `caliper._producer` on demand. Both platforms use `sdk/python/src/_producer_binding.inc` to call the runtime in `src/compute/producer/`. Scripts that only stream ordinary views do not need this module.
+`sdk/python/caliper/_programs.py` loads `caliper._producer` on demand. Both platforms use `sdk/python/src/_producer_binding.inc` to call the runtime in `src/compute/producer/`. The platform bindings retain DLPack capsules. The adapter checks each allocation and its byte range. The renderer imports the allocation only if the device and queue can share it. Scripts that only stream ordinary views do not need this module.
 
 On macOS, `Runtime` opens a Metal queue on the device of the first bound tensor. On Linux, the model thread opens a Vulkan queue on the device with the same UUID as the CUDA device. Both backends use `caliper-wgsl` to compile shaders. WGSL validation, the binder, and the graphics layer each enforce read-only access to input tensors.
 

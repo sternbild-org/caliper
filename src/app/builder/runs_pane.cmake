@@ -59,7 +59,7 @@ if(BUILD_TESTS AND TARGET doctest::doctest AND NOT WIN32)
         PASS_REGULAR_EXPRESSION "\"card\":\"Start scripts/train[.]py")
 endif()
 
-# The app shows the panel (src/app/main.cpp).
+# Link the panel in runs_pane.cpp to the Caliper App target.
 if(TARGET caliper)
     target_link_libraries(caliper PRIVATE caliper_runs_panel)
 endif()

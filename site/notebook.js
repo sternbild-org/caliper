@@ -318,7 +318,7 @@ function mountNotebook(section) {
       const w = wrap.clientWidth;
       const h = wrap.clientHeight;
       if (!(w > 0 && h > 0)) return false;
-      const nextDpr = Math.min(3, (window.devicePixelRatio || 1) * (canvas.currentCSSZoom || 1));
+      const nextDpr = Math.min(3, window.devicePixelRatio || 1);
       const pw = Math.max(1, Math.round(w * nextDpr));
       const ph = Math.max(1, Math.round(h * nextDpr));
       if (canvas.width !== pw || canvas.height !== ph || cssW !== w || cssH !== h || dpr !== nextDpr) {

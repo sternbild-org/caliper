@@ -2,7 +2,7 @@
 // the CPU staging bytes. Headless: a StubRenderer stands in for the Metal or
 // Vulkan backend so the acceptance-rule matrix and the LUT arithmetic are
 // exercised without a window; one named "staged" has no device path. The
-// windowed pixel-exact proof lives in tests/support/gfx/gfx_main.cpp (caliper_gfx_tests,
+// windowed pixel-exact proof lives in tests/interface/gfx/gfx_tensor_bridge.cpp (caliper_gfx_tests,
 // ctest label "gfx").
 #include <doctest/doctest.h>
 
@@ -38,6 +38,10 @@ public:
         if (std::strcmp(name_, "metal") == 0)  return CALIPER_DEV_METAL;
         if (std::strcmp(name_, "vulkan") == 0) return CALIPER_DEV_CUDA;
         return CALIPER_DEV_CPU;
+    }
+    unsigned tensor_imports() const override {
+        return interop_device() == CALIPER_DEV_METAL ? caliper::device::Export::NativeBuffer
+                                                    : caliper::device::Export::SharedHandle;
     }
     void window_hints() override {}
 
@@ -219,10 +223,13 @@ TEST_CASE("acceptance matrix: only the frozen v1 shapes/dtypes are accepted") {
         t.strides[0] = 3;   // row stride != w -> gap
         CHECK(b.texture_from_tensor_mapped(&t, 0, 0, 3, 0) == 0);
     }
-    SUBCASE("foreign device rejected on a renderer with no device path") {
+    SUBCASE("A renderer without an import refuses a device without a copy adapter") {
+        TensorBridge isolated(staged, [](CaliperDeviceKind) -> caliper::device::DeviceAdapter* { return nullptr; });
         CaliperTensor t = f32_2d(f, 2, 2);
-        t.device = CALIPER_DEV_METAL;   // not the active (CPU) device
-        CHECK(b.texture_from_tensor_mapped(&t, 0, 0, 3, 0) == 0);
+        t.device = CALIPER_DEV_METAL;
+        CHECK(isolated.texture_from_tensor_mapped(&t, 0, 0, 3, 0) == 0);
+        CHECK(staged.device_count == 0);
+        CHECK(staged.upload_count == 0);
     }
     SUBCASE("non-positive shape rejected by the extent guard") {
         // A dim of 0 is contiguous by construction but has no extent; the

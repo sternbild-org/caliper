@@ -1,9 +1,9 @@
 """Tests for HostedInference controls, service handlers, checkpoints, and readiness."""
 import caliper
 from caliper import _controls, _programs as P, _wire
+from caliper._inference_checkpoint import CHECKPOINT_FORMAT
 from caliper.interp import _publish
 from caliper.interp._hosted import (
-    CHECKPOINT_FORMAT,
     DEFAULT_PROMPT,
     READ_ONLY_PARAMS,
     HostedInference,
