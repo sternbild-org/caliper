@@ -230,7 +230,6 @@ bool skipped() {
 
 }  // namespace
 
-#ifndef _WIN32
 
 TEST_CASE("caliper-acp-harness opens a widget session with --meta, and both edits land on the preview") {
     if (skipped()) return;
@@ -395,5 +394,3 @@ TEST_CASE("a follow-up refines the same preview, and session/close ends the widg
     }
     w.check_preview_and_commit();
 }
-
-#endif

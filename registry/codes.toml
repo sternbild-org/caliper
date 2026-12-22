@@ -2568,10 +2568,10 @@ copies = [
 
 [entries."keystore.unsupported"]
 summary = "The system has no credential store that Caliper supports, or on Linux no libsecret or Secret Service answers."
-source = "src/agent/sidecar/key_store.cpp"
+source = "src/agent/sidecar/platform/store_unsupported.cpp"
 status = "active"
 copies = [
-    { file = "src/agent/sidecar/key_store.cpp", pattern = '\bcaliper_codes::kKeystoreUnsupported\b' },
+    { file = "src/agent/sidecar/platform/store_unsupported.cpp", pattern = '\bcaliper_codes::kKeystoreUnsupported\b' },
 ]
 
 # --- layout.* ---

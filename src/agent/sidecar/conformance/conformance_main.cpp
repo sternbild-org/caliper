@@ -76,9 +76,7 @@
 #include <thread>
 #include <vector>
 
-#ifdef __APPLE__
-#include <sys/sysctl.h>
-#endif
+#include "agent/sidecar/platform/hardware.h"
 
 namespace fs = std::filesystem;
 using nlohmann::json;
@@ -225,19 +223,6 @@ std::string url_host(const std::string& url) {
     return rest.substr(0, rest.find(':'));
 }
 
-std::string hardware() {
-#ifdef __APPLE__
-    char brand[256] = {0};
-    std::size_t n = sizeof brand;
-    std::uint64_t mem = 0;
-    std::size_t m = sizeof mem;
-    sysctlbyname("machdep.cpu.brand_string", brand, &n, nullptr, 0);
-    sysctlbyname("hw.memsize", &mem, &m, nullptr, 0);
-    return std::string(brand) + ", " + std::to_string(mem >> 30) + " GB";
-#else
-    return "unknown";
-#endif
-}
 
 // ---- the blueprint as JSON, by id ----------------------------------------------------------------------
 
@@ -1112,7 +1097,7 @@ int main(int argc, char** argv) {
                 {"server", o.server.empty() ? "unknown" : o.server},
                 {"quantization", o.quantization.empty() ? json(nullptr) : json(o.quantization)},
                 {"hardware", p.kind == "scripted" ? std::string("none")
-                             : is_loopback_url(p.base_url) ? hardware() : std::string("hosted")},
+                             : is_loopback_url(p.base_url) ? agent::hardware() : std::string("hosted")},
                 {"sidecar", sidecar_version(o)},
                 {"capabilities", caps.probe},
                 {"runs_per_task", o.runs},

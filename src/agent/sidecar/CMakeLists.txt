@@ -32,9 +32,18 @@ endif()
 
 set(_agent_sources key_store.cpp)
 if(APPLE)
-    list(APPEND _agent_sources keychain_store_macos.cpp)
+    list(APPEND _agent_sources platform/keychain_store_macos.cpp)
 elseif(_agent_secret_service)
-    list(APPEND _agent_sources secret_service_store_linux.cpp)
+    list(APPEND _agent_sources platform/secret_service_store_linux.cpp)
+else()
+    list(APPEND _agent_sources platform/store_unsupported.cpp)
+    if(WIN32)
+        list(APPEND _agent_sources platform/store_win.cpp)
+    elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+        list(APPEND _agent_sources platform/store_disabled_linux.cpp)
+    else()
+        list(APPEND _agent_sources platform/store_other.cpp)
+    endif()
 endif()
 
 add_library(caliper_builder_agent STATIC ${_agent_sources})
@@ -63,11 +72,14 @@ elseif(_agent_secret_service)
     target_include_directories(caliper_builder_agent SYSTEM PRIVATE ${CALIPER_LIBSECRET_INCLUDE_DIRS})
     target_compile_options(caliper_builder_agent PRIVATE ${CALIPER_LIBSECRET_CFLAGS_OTHER})
     target_link_libraries(caliper_builder_agent PRIVATE ${CMAKE_DL_LIBS})
-    # Without it, key_store.cpp builds the stub and test_key_store.cpp tests it.
     target_compile_definitions(caliper_builder_agent PUBLIC CALIPER_WITH_SECRET_SERVICE=1)
 endif()
 
 caliper_builder_add_tests(agent SOURCES tests/test_key_store.cpp LIBS caliper_builder_agent)
+if(TARGET caliper_builder_agent_tests AND NOT APPLE AND NOT _agent_secret_service)
+    # Only the unsupported implementation can accept probes without a system prompt.
+    target_sources(caliper_builder_agent_tests PRIVATE platform/tests/test_store_unsupported.cpp)
+endif()
 
 # The Linux store against a private Secret Service: gnome-keyring-daemon on a
 # private D-Bus session bus (GLib's GTestDBus), with private folders
@@ -137,6 +149,12 @@ if(BUILD_TESTS AND NOT WIN32 AND TARGET caliper_builder_session_host AND TARGET 
         "${CMAKE_CURRENT_BINARY_DIR}/generated/caliper_builder/conformance_tasks_json.h" @ONLY)
     set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${_tasks}")
     add_executable(caliper-agent-conformance conformance/conformance_main.cpp)
+    if(APPLE)
+        target_sources(caliper-agent-conformance PRIVATE platform/hardware_mac.cpp)
+    else()
+        target_sources(caliper-agent-conformance PRIVATE platform/hardware_linux.cpp)
+    endif()
+    target_link_libraries(caliper-agent-conformance PRIVATE caliper_system)
     target_include_directories(caliper-agent-conformance
         PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated"
         PRIVATE "${_caliper_repo_root}/src")
