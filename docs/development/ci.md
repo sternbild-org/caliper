@@ -6,7 +6,7 @@ Caliper builds and checks code on GitHub Actions. The table gives the scope of e
 
 | Workflow | File | Triggers | Scope |
 |---|---|---|---|
-| Boundaries | `.github/workflows/boundaries.yml` | Each pull request and merge group | Checks [source boundaries](#source-boundaries) on the merge tree. |
+| Boundaries | `.github/workflows/boundaries.yml` | Each pull request and merge group | Checks [source boundaries](#source-boundaries) and [test design](testing.md#design-checks) on the merge tree. |
 | Unused Code | `.github/workflows/unused.yml` | Pull requests, merge groups and pushes to `main` | Checks Python, Caliper JS and CMake target membership. |
 | Build | `.github/workflows/build.yml` | Every pull request, pushes to `main` outside docs-only paths, and manual runs | Builds and tests Caliper App, Caliper Py, builder, and Caliper SDK targets on macOS and Windows. |
 | Sanitizers | `.github/workflows/sanitizers.yml` | Every pull request, pushes to `main` outside docs-only paths, manual runs, and the nightly workflow | Runs `scope` on every pull request, runs no native job on draft or docs-only changes, and runs `asan` as one job and `tsan` as two shards on `macos-15` ([Sanitizer Workflow](#sanitizer-workflow)). |

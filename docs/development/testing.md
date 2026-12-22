@@ -63,7 +63,25 @@ The checks in the table hold the design in CI. The last column links to the Plan
 | Interface driver check | A test outside `interface/` under `tests/` uses the scripted interface drivers, `CALIPER_TEST_UI` and `CALIPER_TEST_BLUEPRINT_UI` | [One Command Path](../roadmap/plan.md#one-command-path) |
 | Skip check | A required suite reports a skip as a pass | [One Command Path](../roadmap/plan.md#one-command-path) |
 
-Parts of the skip check run in CI. The sanitizer jobs fail on a JUnit file in which every test skipped. The acceptance steps of the `macos` job fail on a skip for any reason except a missing Metal device.
+The `boundaries` job runs the four test scans on pull requests and merge groups.
+Use the [Python environment for documentation](setup-and-build.md#reference-generation-and-documentation-preview) for Ruff and install the [Caliper JS import tools](ci.md#source-boundaries).
+Run `python -m tools.check_test_design` from the repository root.
+The default base is the merge base with `origin/main`. Use `--base <commit>` to select a different commit.
+
+Each scan counts each detail in the base and in the current tree.
+For example, a new sleep call cannot replace a different timed wait.
+A file move or split keeps the counts because paths serve only to locate cases.
+An increase fails the check. The report gives the current totals and the files that gained uses of each such detail.
+
+The time scan uses Ruff rule `TID251` for Python sleep calls and Playwright rule `no-wait-for-timeout` for browser waits.
+The other checks cover numeric arguments, timer options, native waits and test setup.
+The retry scan checks test commands and configuration. The driver check excludes only `tests/interface/`.
+
+The skip scan checks source for a skip message and a successful return or a skip exception with a successful return.
+The [CTest summary](#skip-reports) also fails if a passing result carries a suite skip message or a missing GPU report.
+A platform exclusion alone is valid under [GPU Tests](#gpu-tests).
+The sanitizer jobs fail on a JUnit file in which every test skipped.
+The acceptance steps of the `macos` job fail on a skip for any reason except a missing Metal device.
 
 ### Old Tests
 
