@@ -272,8 +272,8 @@ def run(a):
     for exe in (a.app, a.mcp):
         if not exe or not Path(exe).exists():
             raise Skip(f"{exe or 'a program'} is not built")
-    if not shutil.which("node") or not (ROOT / "web" / "node_modules" / "@playwright" / "test").exists():
-        raise Skip("needs Node and the web package's dependencies (npm ci in web/) for headless Chromium")
+    if not shutil.which("node") or not (ROOT / "node_modules" / "@playwright" / "test").exists():
+        raise Skip("needs Node and the browser dependencies (npm ci at the root) for headless Chromium")
     views = ROOT / "sdk" / "python" / "caliper" / "_web"
     if not all((views / f).exists() for f in ("caliper-views-loader.js", "caliper-views.js", "caliper-views.wasm")):
         raise Skip(f"needs the WebAssembly views in {views} (tools/build_wasm.py or tools/fetch_wasm.py)")

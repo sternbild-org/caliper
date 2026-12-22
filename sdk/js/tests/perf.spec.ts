@@ -7,7 +7,7 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
-import { expect, SHOTS, test } from './util.js';
+import { expect, SHOTS, test } from '../../../tests/support/browser/util.js';
 
 async function measure(page: import('@playwright/test').Page, n: number) {
   return page.evaluate(async (n) => {

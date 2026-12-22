@@ -1,12 +1,13 @@
+import { CALIPER_WIRE_FIXTURES } from '../env.gen.js';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
-import { canonicalJson, decode, encode, encodeFrame, HEADER_BYTES, MessageError } from '../../sdk/js/protocol/codec.js';
-import { INTERVENTION_LIMITS, MAX_INTERVENTIONS, MAX_POINTS_LISTED, MSG, type InterventionSpec, type Message } from '../../sdk/js/protocol/messages.js';
+import { canonicalJson, decode, encode, encodeFrame, HEADER_BYTES, MessageError } from '../protocol/codec.js';
+import { INTERVENTION_LIMITS, MAX_INTERVENTIONS, MAX_POINTS_LISTED, MSG, type InterventionSpec, type Message } from '../protocol/messages.js';
 
-const fixtures = process.env.CALIPER_WIRE_FIXTURES ?? fileURLToPath(new URL('../../tests/support/fixtures/wire_v3/', import.meta.url));
+const fixtures = process.env[CALIPER_WIRE_FIXTURES] ?? fileURLToPath(new URL('../../../tests/support/fixtures/wire_v3/', import.meta.url));
 const plain = (value: unknown) => JSON.parse(JSON.stringify(value));
 const request = (intervene: unknown) => ({ request_id: 1, op: 'intervene', intervene });
 const controls = (active: unknown[], points: unknown[] = []) => ({ run: { state: 'none' }, params: [], actions: [], interventions: { points, active } });

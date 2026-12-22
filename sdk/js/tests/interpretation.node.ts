@@ -1,12 +1,13 @@
+import { CALIPER_WIRE_FIXTURES } from '../env.gen.js';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
-import { canonicalJson, decode, decodeFrame, encode, encodeFrame, HEADER_BYTES, MessageError } from '../../sdk/js/protocol/codec.js';
-import { CAP, INTERPRET_LIMITS, MSG, type InterpretationRequest, type Message } from '../../sdk/js/protocol/messages.js';
+import { canonicalJson, decode, decodeFrame, encode, encodeFrame, HEADER_BYTES, MessageError } from '../protocol/codec.js';
+import { CAP, INTERPRET_LIMITS, MSG, type InterpretationRequest, type Message } from '../protocol/messages.js';
 
-const fixtures = process.env.CALIPER_WIRE_FIXTURES ?? fileURLToPath(new URL('../../tests/support/fixtures/wire_v3/', import.meta.url));
+const fixtures = process.env[CALIPER_WIRE_FIXTURES] ?? fileURLToPath(new URL('../../../tests/support/fixtures/wire_v3/', import.meta.url));
 const plain = (value: unknown) => JSON.parse(JSON.stringify(value));
 const request = (method: string, params: unknown = {}, extra = {}) => ({
   request_id: 1, op: 'interpret', interpretation: { version: 1, method, params, ...extra },

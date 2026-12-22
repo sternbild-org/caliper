@@ -14,8 +14,8 @@ import { test, type Page } from '@playwright/test';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { colormapLut, lutIndex } from '../../sdk/js/colors/colormap.js';
-import { bodyPixels, decodePng, drawn, expect, shotPath, WEB, type Pixels } from './util.js';
+import { colormapLut, lutIndex } from '../colors/colormap.js';
+import { bodyPixels, decodePng, drawn, expect, shotPath, WEB, type Pixels } from '../../../tests/support/browser/util.js';
 import { HAVE_PYTHON, startProducer, WASM, type Producer } from './producer.js';
 
 test.skip(!HAVE_PYTHON, 'needs a Python with numpy and websockets (CALIPER_PYTHON)');

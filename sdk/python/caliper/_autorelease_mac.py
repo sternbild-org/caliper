@@ -6,7 +6,7 @@ from ._platform import host
 
 @contextmanager
 def autorelease_scope(device):
-    """Release temporary Objective-C objects after one MPS work unit."""
+    """Accept a ``torch.device`` and release temporary objects after MPS work."""
     # Tensor devices already identify the backend. Only MPS creates Metal
     # objects, and the Objective-C runtime is available only on macOS.
     if device.type != "mps":

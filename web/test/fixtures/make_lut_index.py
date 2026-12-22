@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Write web/test/fixtures/lut_index.json: colormap indices of float32 values,
 as the native reference map_f32_to_rgba8 gives them, for the browser views'
-lutIndex test (web/test/colormap.spec.ts).
+lutIndex test (sdk/js/tests/colormap.spec.ts).
 
     python web/test/fixtures/make_lut_index.py --build cmake-build-release
 

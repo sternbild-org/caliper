@@ -53,7 +53,7 @@ def allowed(path, expected, files):
             # A layer can be one module. Its platform files implement that same module.
             folders = {p.parts[2] for p in files if p.parts[:2] == ("src", layer) and len(p.parts) > 3}
             return layer in expected and folders <= {"tests", "platform"}
-        case ("sdk", "python" | "instrument" | "cpp", "tests", *_):
+        case ("sdk", "python" | "js" | "instrument" | "cpp", "tests", *_):
             return True
         case ("examples", module, "tests", *_):
             return Path("examples", module, "CMakeLists.txt") in files

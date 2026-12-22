@@ -7,9 +7,9 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
-import { canonicalJson, decode, decodeFrame, encode, WireError } from '../../sdk/js/protocol/codec.js';
-import { MSG } from '../../sdk/js/protocol/messages.js';
-import { expect, goldenFrames, test } from './util.js';
+import { canonicalJson, decode, decodeFrame, encode, WireError } from '../protocol/codec.js';
+import { MSG } from '../protocol/messages.js';
+import { expect, goldenFrames, test } from '../../../tests/support/browser/util.js';
 
 test.beforeEach(({}, info) => test.skip(info.project.name !== 'canvas2d', 'the codec runs in Node once'));
 

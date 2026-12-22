@@ -5,9 +5,9 @@
 // Canvas 2D in every project, WebGPU's included.
 
 import type { Page } from '@playwright/test';
-import { colormapLut, lutIndex, PALETTE } from '../../sdk/js/colors/colormap.js';
-import { TOKENS } from '../../sdk/js/colors/palette.gen.js';
-import { bodyPixels, expect, shotPath, test } from './util.js';
+import { colormapLut, lutIndex, PALETTE } from '../colors/colormap.js';
+import { TOKENS } from '../colors/palette.gen.js';
+import { bodyPixels, expect, shotPath, test } from '../../../tests/support/browser/util.js';
 
 type Dbg = Record<string, unknown> & {
   renderer: string; window: { x0: number; x1: number; y0: number; y1: number }; area: { x: number; y: number; w: number; h: number };

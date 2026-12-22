@@ -3,15 +3,15 @@ import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { decode, decodeFrame, encode, encodeFrame, MessageError } from '../../sdk/js/protocol/codec.js';
+import { decode, decodeFrame, encode, encodeFrame, MessageError } from '../protocol/codec.js';
 import {
   AUDIO_MAX_CHANNELS, AUDIO_MAX_FRAMES, AUDIO_MAX_RATE_HZ, AUDIO_MIN_RATE_HZ, CAP_AUDIO,
   DTYPE, KIND_AUDIO, KIND_IDS, kindName, MSG, PROTOCOL_MINOR_3_2, RESOURCE_MAX_BYTES,
   type SnapshotMsg, type ViewsMsg,
-} from '../../sdk/js/protocol/messages.js';
+} from '../protocol/messages.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-const fixtureDir = path.resolve(here, '..', '..', 'tests', 'support', 'fixtures', 'wire_v3', 'v3_2');
+const fixtureDir = path.resolve(here, '..', '..', '..', 'tests', 'support', 'fixtures', 'wire_v3', 'v3_2');
 
 test('Audio protocol constants match Wire 3.2 contract', () => {
   assert.equal(CAP_AUDIO, 'audio');

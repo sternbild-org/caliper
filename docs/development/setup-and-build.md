@@ -22,7 +22,7 @@ init-submodules.bat
 
 ## Toolchains and Dependencies
 
-Caliper builds native C++ and Objective-C++ binaries, Python extensions, Rust shader tools, TypeScript bundles, and WebAssembly views. Each build target reads pinned versions from `CMakeLists.txt`, `cmake/Dependencies.cmake`, `.gitmodules`, `pyproject.toml`, `web/package.json`, and `web/wasm/emscripten-version.txt`. See [Packages and Dependencies](../reference/packages-and-dependencies.md) for the complete generated pin table.
+Caliper builds native C++ and Objective-C++ binaries, Python extensions, Rust shader tools, TypeScript bundles, and WebAssembly views. Each build target reads pinned versions from `CMakeLists.txt`, `cmake/Dependencies.cmake`, `.gitmodules`, `pyproject.toml`, `sdk/js/package.json`, and `web/wasm/emscripten-version.txt`. See [Packages and Dependencies](../reference/packages-and-dependencies.md) for the complete generated pin table.
 
 ### Native Toolchains
 
@@ -38,7 +38,7 @@ On Linux aarch64, use the [Linux Training Build](#linux-training-build) for Cali
 
 Language, shader, and browser builds require extra toolchains beside the C++ compiler. Rust (`cargo` and `rustc`) builds `tools/shaders/caliper-wgsl/` when `CALIPER_WGSL_FROM_SOURCE=ON` and compiles `tools/shaders/naga-driver/` for shader generation. Both Rust crates pin Naga `30.0.2` (`tools/shaders/caliper-wgsl/prebuilt.cmake`). Pass `-DCALIPER_WGSL_FROM_SOURCE=OFF` to build Caliper App without Rust.
 
-Python 3.12 or later (`pyproject.toml`) and `uv` run Python tests, build scripts, reference generators, and documentation checks. Node.js (CI uses Node 26 in `.github/workflows/web.yml`) and `npm` build `web/` with `esbuild` 0.28.2, TypeScript 7.0.2, and Playwright 1.65.0 (`web/package.json`). Emscripten `6.0.13` (`web/wasm/emscripten-version.txt`) compiles the WebAssembly views under `web/wasm/`.
+Python 3.12 or later (`pyproject.toml`) and `uv` run Python tests, build scripts, reference generators, and documentation checks. Node.js (CI uses Node 26 in `.github/workflows/web.yml`) and `npm` build `sdk/js/` and `web/` with `esbuild` 0.28.2, TypeScript 7.0.2, and Playwright 1.65.0 (`sdk/js/package.json` and the root `package.json`). Emscripten `6.0.13` (`web/wasm/emscripten-version.txt`) compiles the WebAssembly views under `web/wasm/`.
 
 | Tool or Runtime | Minimum or Pin | Scope |
 |---|---|---|
@@ -255,17 +255,25 @@ Caliper JS assets and graphics-layer shaders use dedicated generator scripts so 
 
 ### Caliper JS Bundles
 
-The browser build combines the Caliper JS entry points in `sdk/js/` with the Caliper Web pages in `web/src/`.
+[Source Boundaries](ci.md#source-boundaries) lists the separate tools for import checks.
+After a dependency update in `tools/boundaries/web/`, run `node tools/boundaries/web/lock.mjs` from the repository root.
+This removes personal links from package metadata and keeps the integrity data for `npm ci`.
+
+The root npm workspace builds Caliper JS before Caliper Web because the viewer page needs the element bundle.
+Run `npm ci` at the repository root to install the shared tools from one lock file.
+Use `npm run build -w sdk/js` to build the elements, notebook widgets and replay bundle in `build/js/dist/`.
+Use `npm run build -w web` to assemble the pages with those bundles.
+Only `tools/shared_colors.py --write` updates the generated palette. Use `python3 tools/shared_colors.py --check` to detect drift.
 The WebAssembly module has a separate build in `web/wasm/`.
 
-`tools/build_web.py` runs `npm ci` and `npm run build` (`node build.mjs` with `esbuild`) inside `web/`. It then copies `caliper-view.js`, `caliper-widget.js`, `caliper-controls-widget.js`, `index.html`, and `blueprint.html` into `sdk/python/caliper/_web/`. Those five bundles stay committed so Python users need no Node.js, and CMake embeds `sdk/python/caliper/_web/blueprint.html` into `caliper_blueprint_page`.
+`tools/build_web.py` runs `npm ci` and `npm run build` at the repository root. It then copies `caliper-view.js`, `caliper-widget.js`, `caliper-controls-widget.js`, `index.html`, and `blueprint.html` into `sdk/python/caliper/_web/`. Those five bundles stay committed so Python users need no Node.js, and CMake embeds `sdk/python/caliper/_web/blueprint.html` into `caliper_blueprint_page`.
 
 ```sh
 python3 tools/build_web.py
 python3 tools/build_web.py --check --no-install
 ```
 
-Pass `--check` to exit with status 1 on drift without edits. Pass `--no-install` when `node_modules` under `web/` is already installed. The script leaves the three WebAssembly files in `sdk/python/caliper/_web/` untouched.
+Pass `--check` to exit with status 1 on drift without edits. Pass `--no-install` after `npm ci` at the repository root. The script leaves the three WebAssembly files in `sdk/python/caliper/_web/` untouched.
 
 ### WebAssembly Views
 
@@ -301,8 +309,8 @@ Use the Python environment of the checkout. Install the pinned tools and run the
 ```sh
 uv pip install --group unused
 python tools/check_unused_python.py
-npm --prefix web ci
-npm --prefix web run unused
+npm ci
+npm run unused
 ```
 
 For the full Vulture report, run `git ls-files -z '*.py' | xargs -0 python -m vulture`.
@@ -330,7 +338,7 @@ Two scripts generate committed reference pages from repository sources. [Generat
 | `python3 tools/generate_mcp_reference.py --write` | `docs/reference/mcp-commands.md` | `src/core/commands/command_table.json` |
 | `python3 tools/generate_piece_reference.py --write` | `docs/reference/piece-format.md` | `src/compute/programs/piece.h`, `src/compute/programs/pieces.h`, `src/compute/programs/piece_checks.cpp`, `src/core/blueprint/schema/caliper-blueprint-v4.schema.json` |
 
-The `mkdocs-gen-files` plugin builds [Packages and Dependencies](../reference/packages-and-dependencies.md) during `mkdocs build` through `docs-theme/gen_packages_reference.py` and `tools/generate_packages_reference.py`. It reads `pyproject.toml`, `.gitmodules`, `cmake/Dependencies.cmake`, `web/package.json`, and `web/wasm/emscripten-version.txt` without a committed Markdown file.
+The `mkdocs-gen-files` plugin builds [Packages and Dependencies](../reference/packages-and-dependencies.md) during `mkdocs build` through `docs-theme/gen_packages_reference.py` and `tools/generate_packages_reference.py`. It reads `pyproject.toml`, `.gitmodules`, `cmake/Dependencies.cmake`, `sdk/js/package.json`, and `web/wasm/emscripten-version.txt` without a committed Markdown file.
 
 Install the `[docs]` extra from `pyproject.toml` into `.docs-venv` and run the same documentation gates that `.github/workflows/docs.yml` executes:
 

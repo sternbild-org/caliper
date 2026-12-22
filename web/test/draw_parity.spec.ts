@@ -64,7 +64,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import readline from 'node:readline';
 import zlib from 'node:zlib';
-import { appSideMissing, recordParityMetrics, REPO, serve, shotPath, WEB } from './util.js';
+import { appSideMissing, recordParityMetrics, REPO, serve, shotPath, WEB } from '../../tests/support/browser/util.js';
 import { ColorStats, DELTA_E_JND, pixelDeltaE, sameColor } from './color.js';
 
 const WASM = process.env.CALIPER_WASM_DIR ?? path.join(REPO, 'sdk', 'python', 'caliper', '_web');

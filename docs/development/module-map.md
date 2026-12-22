@@ -130,9 +130,10 @@ The library in `src/compute/programs/library/` holds shared WGSL modules in `lib
 ## Caliper Py, Interpretability, and Tools
 
 The base modules of Caliper Py supply the contracts that the optional `caliper.interp` package uses.
-`_interpret_protocol.py` defines the refusal that the controls receive from either service.
+`_interpret_protocol.py` defines `Refused` for both services.
 `_inference_checkpoint.py` checks the metadata that managed runs and hosted inference exchange.
-`_machine_budget.py` defines `CleanStop` for resource limits and signals.
+It uses the interpretation limits, the parameter name limit and the intervention vector limit because a checkpoint restores these values.
+`_machine_budget.py` defines `CleanStop` for resource limits and signals. The controls propagate this exception even without an interpretation service.
 `_autorelease_mac.py` controls the lifetime of temporary objects for interventions and attribution on MPS.
 
 Caliper Py lives in `sdk/python/caliper/`. On Linux and macOS, `sdk/python/CMakeLists.txt` builds `_live.cpp` for shared memory and `_netio.cpp` for network streams. The Vulkan and Metal modules share `_producer_binding.inc` for GPU programs. On macOS, `_native.mm` supplies embedded views. The Metal adapter retains buffers for both modules. For a separate build of `_netio.cpp`, use `tools/build_netio.py`.
@@ -164,7 +165,8 @@ The elements share the run bar, views and WebAssembly interface.
 Caliper Web in `web/src/` uses these modules for the viewer and instrument pages.
 The socket and the audio player both read the audio option through `sdk/js/client/audio.ts`.
 
-`web/build.mjs` uses `esbuild` to bundle both source trees.
+`sdk/js/build.mjs` builds the element, notebook and replay bundles.
+`web/build.mjs` copies those bundles and builds the viewer and instrument pages.
 `tools/build_web.py` copies the [browser assets](../web/webgpu-and-renderers.md) into `sdk/python/caliper/_web/` for the Python server and the native executable.
 The native executable embeds `blueprint.html` for the instrument page at `/v0/blueprint`.
 
