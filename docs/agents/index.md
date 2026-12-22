@@ -10,7 +10,7 @@ The third way is an agent outside the app. It drives the app through Caliper MCP
 
 ## Command Layer
 
-The command layer is the single path for every change. A command that edits the open blueprint waits on an approval card until you approve it. This rule holds for the side chat, Caliper AI, and outside agents. Only your own session token runs commands without review, and the app writes that token to no file. [Caliper API](http-api.md) describes the tokens and the command origins.
+The command layer is the single path for every change. A command that edits the open blueprint waits on an approval card until you approve it. This rule holds for the side chat, Caliper AI, and outside agents. Only your own session token edits without review, and the app writes that token to no file. A command from any token that starts code on your computer, such as a run or the library of an instrument, waits for your card. [Caliper API](http-api.md) describes the tokens and the command origins.
 
 The file `agent-permissions.json` in the app-data folder stores approval modes and saved command rules. When an external edit changes permissions on disk, the app reloads the file. It then shows a `PERMISSIONS` banner with a change notice in [Side Chat](side-chat.md).
 
