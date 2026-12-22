@@ -286,7 +286,8 @@ private:
     std::string session_id_;
     std::string script_ = "caliper-cpp";
     uint64_t start_unix_ms_ = 0;
-    std::string token_;
+    std::string token_;                  // of a connection that can control the run
+    std::string watch_token_;            // of a connection that watches it
     bool allow_control_ = true;
     bool programs_enabled_ = true;
     bool interventions_enabled_ = false;

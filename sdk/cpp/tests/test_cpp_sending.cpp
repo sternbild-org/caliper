@@ -30,10 +30,12 @@
 #include <future>
 #include <limits>
 #include <map>
+#include <memory>
 #include <mutex>
 #include <optional>
 #include <string>
 #include <thread>
+#include <tuple>
 #include <vector>
 
 #if !defined(_WIN32)
@@ -624,7 +626,7 @@ TEST_CASE("run controls: sender separates earlier series delivery from later app
     identity.script = "series";
     identity.pid = 1;
     identity.start_unix_ms = 1;
-    caliper_net::NetSender sender(0, token, identity.to_json().dump(), "{}", {}, 1,
+    caliper_net::NetSender sender(0, token, "", identity.to_json().dump(), "{}", {}, 1,
                                  CALIPER_NET_SERIES_RETAIN_MIN, CALIPER_NET_HANDSHAKE_TIMEOUT_MS,
                                  CALIPER_NET_PING_INTERVAL_MS, CALIPER_NET_IDLE_TIMEOUT_MS);
     caliper_test::TestViewer viewer;
@@ -656,6 +658,49 @@ TEST_CASE("run controls: sender separates earlier series delivery from later app
     REQUIRE(viewer.wait_for<wire::Series>(&second));
     CHECK(second.start == 1);
     CHECK(second.total == 2);
+}
+
+TEST_CASE("run controls: the token of a connection decides whether it can control the run") {
+    const std::string watch = "watch-token", control = "control-token";
+    wire::Identity identity;
+    identity.id = "clp-two-tokens";
+    identity.script = "tokens";
+    identity.pid = 1;
+    identity.start_unix_ms = 1;
+    const auto make = [&](const std::string& control_token) {
+        auto sender = std::make_unique<caliper_net::NetSender>(
+            0, watch, control_token, identity.to_json().dump(), "{}",
+            std::vector<std::tuple<std::string, std::string, std::string>>{}, 2, CALIPER_NET_SERIES_RETAIN_MIN,
+            CALIPER_NET_HANDSHAKE_TIMEOUT_MS, CALIPER_NET_PING_INTERVAL_MS, CALIPER_NET_IDLE_TIMEOUT_MS);
+        sender->enable_controls(true);
+        return sender;
+    };
+    const auto url = [](const caliper_net::NetSender& sender, const std::string& token) {
+        return "ws://127.0.0.1:" + std::to_string(sender.port()) + CALIPER_NET_PATH + "?" + CALIPER_NET_TOKEN_PARAM +
+               "=" + token;
+    };
+    const auto attached = [](caliper_net::NetSender& sender) {
+        for (;;)
+            for (const auto& event : sender.wait_control(-1))
+                if (event.kind == "attached") return event.conn;
+    };
+    const auto sender = make(control);
+    caliper_test::TestViewer watcher, controller;
+    wire::Welcome welcome;
+    REQUIRE(watcher.connect(url(*sender, watch), &welcome));
+    CHECK(welcome.control == std::optional<bool>(false));
+    CHECK_FALSE(sender->peer_may_control(attached(*sender)));
+    REQUIRE(controller.connect(url(*sender, control), &welcome));
+    CHECK(welcome.control == std::optional<bool>(true));
+    CHECK(sender->peer_may_control(attached(*sender)));
+    CHECK(sender->controllers_count() == 1);
+
+    // A sender without a control token admits nobody with an empty one.
+    const auto read_only = make("");
+    for (const std::string& token : {std::string(), control, watch + control}) {
+        caliper_test::TestViewer refused;
+        CHECK_FALSE(refused.connect(url(*read_only, token)));
+    }
 }
 
 TEST_CASE("Scene packs all 3.2 piece primitives and clear removes state") {

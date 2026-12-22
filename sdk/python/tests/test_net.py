@@ -2991,9 +2991,9 @@ def test_native_close_from_two_threads_joins_once():
     at exit, say) joins the native threads once and returns in both."""
     from caliper import _netio
     for _ in range(20):
-        nio = _netio.Server(0, "t" * 32, json.dumps({"id": "clp-1-aaaaaa", "script": "x", "pid": 1,
-                                                       "start_unix_ms": 1}), "{}", [], 4, 4096,
-                            10_000, 10_000, 30_000)
+        nio = _netio.Server(0, "t" * 32, "c" * 32,
+                            json.dumps({"id": "clp-1-aaaaaa", "script": "x", "pid": 1, "start_unix_ms": 1}),
+                            "{}", [], 4, 4096, 10_000, 10_000, 30_000)
         barrier = threading.Barrier(3)
         done = []
 
@@ -3015,9 +3015,9 @@ def test_native_listen_after_close_fails_at_once():
     """listen() on a closed native server raises instead of waiting for a loop
     that has exited."""
     from caliper import _netio
-    nio = _netio.Server(-1, "t" * 32, json.dumps({"id": "clp-1-aaaaaa", "script": "x", "pid": 1,
-                                                   "start_unix_ms": 1}), "{}", [], 4, 4096,
-                        10_000, 10_000, 30_000)
+    nio = _netio.Server(-1, "t" * 32, "c" * 32,
+                        json.dumps({"id": "clp-1-aaaaaa", "script": "x", "pid": 1, "start_unix_ms": 1}),
+                        "{}", [], 4, 4096, 10_000, 10_000, 30_000)
     nio.close()
     out = []
 

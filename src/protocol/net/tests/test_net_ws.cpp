@@ -774,7 +774,7 @@ TEST_CASE("net/ws: sender shutdown completes after a synchronous upstream failur
     identity.pid = 1;
     identity.start_unix_ms = 1;
     const std::string identity_json = identity.to_json().dump();
-    NetSender sender(-1, "abcdefghijklmnopqrstuv", identity_json, "{}", {}, 1,
+    NetSender sender(-1, "abcdefghijklmnopqrstuv", "", identity_json, "{}", {}, 1,
                      CALIPER_NET_SERIES_RETAIN_MIN, CALIPER_NET_HANDSHAKE_TIMEOUT_MS,
                      CALIPER_NET_PING_INTERVAL_MS, CALIPER_NET_IDLE_TIMEOUT_MS);
     sender.connect_upstream("http://127.0.0.1:1/", identity_json);

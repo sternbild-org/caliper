@@ -24,6 +24,11 @@ import numpy as np
 from caliper import _wire as w
 
 
+def watch_url(server):
+    """The stream URL with the token that gives the right to watch and not to control."""
+    return f"ws://127.0.0.1:{server.port}{w.PATH}?{w.TOKEN_PARAM}={server._watch_token}"
+
+
 def wait_for_pending_value(ctl, stopped):
     """Each set wakes the training thread. The caller also signals stop under the same lock."""
     with ctl.cond:

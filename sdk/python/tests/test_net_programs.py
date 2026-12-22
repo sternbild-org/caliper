@@ -18,6 +18,7 @@ from caliper import _net_programs as NP
 from caliper import _wire as w
 
 pytest.importorskip("websockets")
+from net_helpers import watch_url  # noqa: E402
 from test_net_attach_order import Viewer  # noqa: E402
 from test_net_controls import ctl, make_server, mode, server  # noqa: E402,F401
 
@@ -85,8 +86,8 @@ def facade(monkeypatch):
 
 
 @asynccontextmanager
-async def program_viewer(server, caps=PROGRAM_CAPS):
-    async with Viewer(server, capabilities=caps) as viewer:
+async def program_viewer(server, caps=PROGRAM_CAPS, url=None):
+    async with Viewer(server, capabilities=caps, url=url) as viewer:
         viewer.welcome = await viewer.next(w.Welcome)
         await viewer.next(w.Views, lambda m: m.session is not None)
         yield viewer
@@ -176,6 +177,16 @@ def test_read_only_server_forbids_programs(flows, watching, facade, make_server)
 
     async def go():
         async with program_viewer(s) as v:
+            await v.send(_set(3))
+            assert (await v.next(w.Error)).code == w.ERR_FORBIDDEN
+    asyncio.run(go())
+    assert facade.calls == []
+
+
+def test_watch_connection_installs_no_program(flows, watching, facade, server):
+    async def go():
+        async with program_viewer(server, url=watch_url(server)) as v:
+            assert v.welcome.control is False
             await v.send(_set(3))
             assert (await v.next(w.Error)).code == w.ERR_FORBIDDEN
     asyncio.run(go())

@@ -1544,8 +1544,11 @@ class _Listener:
             if not origin_ok(request.headers.get("Origin")):
                 s.counters["refused_origin"] += 1
                 return _response(403, b"Forbidden: Origin\n")
-            token = parse_qs(query, keep_blank_values=True).get(_wire.TOKEN_PARAM, [""])[0]
-            if not hmac.compare_digest(token.encode("utf-8"), s.token.encode("utf-8")):
+            token = parse_qs(query, keep_blank_values=True).get(_wire.TOKEN_PARAM, [""])[0].encode("utf-8")
+            watch = hmac.compare_digest(token, s._watch_token.encode("utf-8"))
+            # The connection keeps this right until it closes. websockets passes the same object to handler().
+            connection.control_token = hmac.compare_digest(token, s._control_token.encode("utf-8"))
+            if not (watch or connection.control_token):
                 s.counters["refused_token"] += 1
                 return _response(403, b"Forbidden: token\n")
             if len(self.conns) >= MAX_CONNECTIONS:
@@ -1607,7 +1610,7 @@ class _Listener:
                 from ._net_controls import peer_caps
                 link.caps = peer_caps(hello.capabilities)
                 if _wire.CAP_CONTROLS in link.caps:
-                    control = link.may_control = ctl.allow
+                    control = link.may_control = ctl.allow and ws.control_token
                 # 3.2 draft: the resources of pieces and their draw halves go to a viewer that
                 # announced "resources" beside "programs", which watch() turns on.
                 if _wire.CAP_PROGRAMS in link.caps and _wire.CAP_RESOURCES in hello.capabilities:
@@ -1834,11 +1837,17 @@ class NetServer:
         self._ended = threading.Event()
         self._last_close = None
 
+    def _make_tokens(self) -> None:
+        """Two independent tokens: a connection with the first one watches the run, and a
+        connection with the second one can also control it."""
+        self._watch_token = secrets.token_urlsafe(24)
+        self._control_token = self.token = secrets.token_urlsafe(24)
+
     def __init__(self, port: int = 0, *, engine=None, control: bool = True):
         port = int(port)
         if not 0 <= port <= 65535:
             raise ValueError(f"port must be in 0..65535, got {port}")
-        self.token = secrets.token_urlsafe(24)
+        self._make_tokens()
         self.counters = collections.Counter()
         self._init_end()
         pid = os.getpid()

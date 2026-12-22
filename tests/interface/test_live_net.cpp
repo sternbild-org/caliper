@@ -6410,7 +6410,7 @@ TEST_CASE("live/net: compact CONTROLS retains session intervention points and cl
 TEST_CASE("live/net: NetSender coalescing compact CONTROLS onto unsent full CONTROLS preserves points") {
     const std::string token = "sender_coalesce_token-0123456789";
     caliper_net::NetSender sender(
-        0, token, R"({"id":"clp-sender-coalesce","script":"train.py","pid":123,"start_unix_ms":1763200000000})",
+        0, token, "", R"({"id":"clp-sender-coalesce","script":"train.py","pid":123,"start_unix_ms":1763200000000})",
         R"({"name":"caliper","version":"0"})", {}, 4, 1024, 5000, 30000, 60000);
     sender.enable_controls(true);
     sender.enable_interventions(true);
