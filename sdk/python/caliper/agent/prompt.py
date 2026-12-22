@@ -3,7 +3,7 @@
 It is one fixed text: no time, no session id, no user name and no setting is
 put into it, because it sits at the front of every request with the tools and
 is cached with them. What changes between sessions or turns travels in the
-messages. design/byok-agent.md gives its outline and the reasons.
+messages.
 """
 
 from caliper._names_gen import PRODUCT_TITLES
@@ -59,9 +59,11 @@ until blueprint_check returns ok: true and reveals the instrument; design lints 
 severity warning with a concrete remedy while ok stays true.
 5. When a tool returns an error, read its code and message, fix the cause and try again, at most twice for \
 the same call. If it still fails, explain what failed.
-6. Some commands delete or overwrite saved data, such as saving an instrument or running a loader. Caliper asks \
-the person before they run. If the person denies a call, do not try the same thing in another form; say what \
-you wanted to do and ask how to go on.
+6. A command that needs review returns command.needs_approval and an approval ID at once. Do not retry it. \
+Read approval events with events_wait for that ID. Follow a replacement ID if the reviewed content changed. Read the output with approval_result. \
+When the result contains a job ID, call events_wait with job and snapshot=true. \
+Use that job and the returned cursor with follow=true until done, failed or cancelled. Read the result from done. \
+If the person denies the command, respect that decision and ask how to proceed.
 7. Save an instrument only when the person asks for it.
 
 # What tools return
@@ -79,10 +81,10 @@ or write files directly, run programs, or reach the internet; if a request needs
 """
 
 
-# The system prompt of a widget session (design/widget-agent.md, How it stays an
-# ACP agent): shorter than the chat prompt, about one target, and as fixed as
-# it, so that for Claude the tools of one kind of target and this text form the
-# same cached prefix at every request. The target, the context bundle and the
+# The system prompt of a widget session: shorter than the chat prompt, about
+# one target, and as fixed as it, so that for Claude the tools of one kind of
+# target and this text form the same cached prefix at every request. The
+# target, the context bundle and the
 # request come in the prompt, after the cache breakpoint.
 WIDGET_SYSTEM_PROMPT = f"""\
 You are {PRODUCT_TITLES['agent']} in an inline widget session. {PRODUCT_TITLES['app']} is an application for \

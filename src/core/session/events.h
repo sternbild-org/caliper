@@ -4,8 +4,8 @@
 //
 // registry/events.toml defines the kinds and public fields. Each push adds
 // one to the sequence. Zero marks the cursor before the first event.
-// A snapshot retains the last complete state of the app and each job in
-// the tray, even after the ring drops the corresponding change.
+// A snapshot includes pending approvals, app state and every job in the
+// tray, even after the ring drops the corresponding changes.
 //
 // A cursor is the seq of the last event a reader looked at; 0 reads from the
 // oldest event kept. A read returns the events after the cursor that match a
@@ -51,6 +51,8 @@ namespace caliper_builder {
 struct EventFilter {
     std::vector<EventKind> kinds;
     std::vector<std::string> panels;
+    std::uint64_t job = 0;  // Zero is outside the ID space and selects all jobs.
+    bool viewer = false;   // A link can follow only its viewer commands.
 };
 
 struct EventRead {
@@ -73,6 +75,8 @@ public:
     std::unique_ptr<JobPublication> track_job() override;
     // Publish after the command drain and all deferred actions for this frame.
     void publish_frame(const AppEvent& app);
+    // The pending command owns its record until the decision or withdrawal.
+    ApprovalRecord request_approval(ApprovalEvent request, CommandOrigin origin);
     // State and cursor share one lock. Reads after this cursor cannot miss
     // an update that arrived while the client received its snapshot.
     EventRead snapshot(const EventFilter& filter = {}) const;
@@ -101,11 +105,17 @@ public:
     void close();
 
 private:
+    friend class CommandJobs;
+    std::size_t capacity() const;
     class JobRecord;
+    class CardRecord;
     std::uint64_t publish(Event event, Event* record, bool remove = false);
     struct State;
     std::unique_ptr<State> state_;
 };
+
+// Only a follow of future events waits without a transport deadline.
+bool is_event_follow(const nlohmann::json& args);
 
 // The handler of events.wait: reads the ring at once, never waits.
 CommandOutput events_wait_command(const CommandContext& context, EventRing& ring);

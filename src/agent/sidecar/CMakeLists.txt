@@ -43,6 +43,8 @@ target_include_directories(caliper_builder_agent
     PRIVATE "${_caliper_repo_root}/src")
 target_link_libraries(caliper_builder_agent PUBLIC caliper_builder_acp)
 target_compile_features(caliper_builder_agent PUBLIC cxx_std_17)
+# The layers above include only these headers (tools/boundaries/includes/deps.py).
+set_target_properties(caliper_builder_agent PROPERTIES PUBLIC_HEADER "key_store.h")
 # The provider presets, which caliper-agent reads at start, embedded in the key
 # store (key_store.cpp) so that both know the same ids and key variables; the
 # SHA-256 of a Custom entry's base URL comes from the commands library.

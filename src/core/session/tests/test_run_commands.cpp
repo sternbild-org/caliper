@@ -5,6 +5,8 @@
 // agent and runs for the person.
 #include "core/session/tests/helpers.h"
 
+#include "protocol/net/control_gate.h"
+
 #include <core/session/run_control.h>
 #include <core/session/session.h>
 
@@ -85,6 +87,130 @@ RunState training() {
 }
 
 }  // namespace
+
+TEST_CASE("run controls publish one event and one journal entry without a document edit") {
+    auto s = open_session(fresh_dir("control-journal") + "/workspace");
+    FakeRun fake;
+    fake.run = training();
+    s->set_run_control(&fake);
+    auto request = [&](const std::string& name, json args, CommandOrigin origin) {
+        CommandInvocation inv;
+        inv.origin = origin;
+        inv.name = name;
+        inv.args = std::move(args);
+        return s->queue().submit(std::move(inv));
+    };
+    auto edit = request("run.set_param", {{"name", "lr"}, {"value", 0.02}}, CommandOrigin::ui);
+    auto action = request("run.action", {{"name", "save_checkpoint"}}, CommandOrigin::api);
+    auto pause = request("run.pause", {{"op", "pause"}}, CommandOrigin::builder);
+    auto denied = request("run.pause", {{"op", "resume"}}, CommandOrigin::viewer);
+    CHECK(fake.sent.empty());
+    s->queue().drain();
+    REQUIRE(edit.get().ok);
+    REQUIRE(action.get().ok);
+    REQUIRE(pause.get().ok);
+    CHECK(denied.get().error.code == "command.not_allowed");
+    const auto journal = read_journal(s->workspace() + "/journal/commands.jsonl");
+    const auto controls = s->events().read(0, {{EventKind::control}, {}}, EventRing::kCapacity);
+    REQUIRE(journal.events.size() == 3); // Only the authorized requests reach the run.
+    REQUIRE(controls.events.size() == journal.events.size());
+    CHECK(fake.sent.size() == journal.events.size());
+    for (std::size_t i = 0; i < journal.events.size(); ++i)
+        CHECK(controls.events[i].origin == command_origin_name(journal.events[i].origin));
+    CHECK(journal.events[0].name == "run.set_param");
+    CHECK(journal.events[1].name == "run.action");
+    CHECK(journal.events[2].name == "run.pause");
+    CHECK_FALSE(s->registry().history_state().can_undo);
+}
+
+TEST_CASE("a queued run control cannot reach a replacement attachment") {
+    auto s = open_session(fresh_dir("control-attachment") + "/workspace");
+    FakeRun replacement;
+    replacement.run = training();
+    CommandInvocation inv;
+    inv.name = "run.pause";
+    inv.args = {{"op", "pause"}};
+    inv.control_attachment = "previous";
+    auto result = s->queue().submit(std::move(inv));
+    s->set_run_control(&replacement);
+    s->queue().drain();
+    CHECK(result.get().error.code == kRunNotAttached);
+    CHECK(replacement.sent.empty());
+    CHECK(s->events().read(0, {{EventKind::control}, {}}, EventRing::kCapacity).events.empty());
+}
+
+TEST_CASE("a viewer control succeeds only while its route waits, and the hub gets each end") {
+    auto s = open_session(fresh_dir("viewer-route") + "/workspace");
+    using Gate = caliper_net::ControlGate;
+    int wakes = 0;
+    auto submit = [&](const std::shared_ptr<Gate>& gate, json args) {
+        CommandInvocation inv;
+        inv.name = "run.pause";
+        inv.args = std::move(args);
+        inv.origin = CommandOrigin::viewer;
+        inv.stream_control = gate;
+        return s->queue().submit(std::move(inv));
+    };
+    auto gate = [&] { return std::make_shared<Gate>("running", [&] { ++wakes; }); };
+    const auto sent = gate(), left = gate(), wrong = gate(), late = gate();
+    auto ok = submit(sent, {{"op", "pause"}});
+    auto gone = submit(left, {{"op", "pause"}});
+    auto invalid = submit(wrong, {{"op", "leap"}});
+    REQUIRE(left->retire());   // The viewer disconnects before its command runs.
+    s->queue().drain();
+    CHECK(ok.get().ok);
+    CHECK(sent->state() == Gate::State::released);
+    CHECK_FALSE(sent->retire());   // Only the send ends a released route.
+    CHECK(gone.get().error.code == kRunNotAttached);
+    const auto refused = invalid.get();
+    CHECK(refused.error.code == "command.invalid_args");
+    CHECK(wrong->state() == Gate::State::refused);
+    CHECK(wrong->why() == refused.error.message);
+    CHECK(wakes == 2);   // A retired route has no hub to wake.
+
+    const auto journal = read_journal(s->workspace() + "/journal/commands.jsonl");
+    REQUIRE(journal.events.size() == 2);
+    CHECK(journal.events[0].ok);
+    CHECK_FALSE(journal.events[1].ok);
+
+    // A command that the shutdown drops ends its route too.
+    auto dropped = submit(late, {{"op", "pause"}});
+    s->queue().shutdown();
+    CHECK(dropped.get().error.code == "command.shutdown");
+    CHECK(late->state() == Gate::State::refused);
+}
+
+TEST_CASE("a slider preview is a command without a journal entry or an event") {
+    auto s = open_session(fresh_dir("control-preview") + "/workspace");
+    ok(*s, "blueprint.new");
+    ok(*s, "state.create", {{"id", "gain"}, {"type", "number"}, {"default", 2.0}, {"min", 0.0}, {"max", 10.0}});
+    ok(*s, "control.create", {{"id", "gain_pick"}, {"kind", "slider"}, {"bind", "state:gain"}});
+    const auto journal = [&] { return read_journal(s->workspace() + "/journal/commands.jsonl").events.size(); };
+    const auto entries = journal();
+    const auto cursor = s->events().read(0, {{EventKind::control, EventKind::state}, {}}, EventRing::kCapacity).events.size();
+    const auto set = [&](double value, bool preview) {
+        CommandInvocation inv;
+        inv.name = "control.set";
+        inv.args = {{"id", "gain_pick"}, {"value", value}};
+        inv.parameter_drag = preview;
+        const auto r = s->queue().invoke(std::move(inv));
+        REQUIRE_MESSAGE(r.ok, r.error.message);
+        CHECK(s->values().control_value("gain_pick") == value);
+    };
+    set(4.0, true);
+    set(6.0, true);
+    const auto events = [&] {
+        return s->events().read(0, {{EventKind::control, EventKind::state}, {}}, EventRing::kCapacity).events;
+    };
+    CHECK(events().size() == cursor);
+    set(6.0, false);
+    const auto all = events();
+    REQUIRE(all.size() == cursor + 2);
+    CHECK(all[cursor].kind == EventKind::control);
+    CHECK(all[cursor].fields.at("value") == 6.0);
+    CHECK(all[cursor + 1].fields.at("previous") == 2.0);
+    CHECK(journal() == entries);   // A value of the view changes no workspace data.
+}
 
 TEST_CASE("run commands: a session without a run control answers command.not_available") {
     auto s = open_session(fresh_dir("run_commands_none") + "/workspace");

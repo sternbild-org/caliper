@@ -91,6 +91,7 @@
 #include "caliper/live_net.h"
 #include "protocol/base/machine_budget.h"
 #include "protocol/base/memory_pressure.h"
+#include "protocol/net/control_gate.h"
 #include "protocol/net/ws.h"
 
 #include <algorithm>
@@ -100,11 +101,13 @@
 #include <functional>
 #include <limits>
 #include <memory>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
 
 namespace caliper_net {
+namespace wire { struct Control; }
 
 struct HubOptions {
     std::string host = "127.0.0.1";
@@ -158,6 +161,10 @@ struct HubOptions {
     std::function<void(ConnId, const HttpRequest&)> on_request;
     std::function<void(ConnId)> on_disconnect;
     std::function<void()> on_tick;
+    // An embedded app can hold a viewer packet until its command executes: it keeps the gate, and the
+    // end of the command wakes the hub (control_gate.h). False relays the packet at once, as a
+    // stand-alone hub without the callback does.
+    std::function<bool(const wire::Control&, const std::shared_ptr<ControlGate>&)> on_control;
     int tick_ms = 0;
     // For an embedded server whose stream takes more than one token (Caliper
     // API: its session token, and the tokens of the agents it serves). When

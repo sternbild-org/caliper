@@ -5,6 +5,7 @@
 #include <string>
 #if CALIPER_WITH_BUILDER
 #include "app/application/demo_feature_probe.h"
+#include "app/builder/demo_files.h"
 #include "app/builder/demo_open.h"
 #include "app/pages/landing_screen.h"
 #include "app/pages/workspace_restore.h"

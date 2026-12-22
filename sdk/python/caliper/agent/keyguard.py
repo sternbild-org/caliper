@@ -65,10 +65,10 @@ MAX_KEY_LENGTH = _limits.AGENT_KEY_MAX_LENGTH
 REDACTED = "[redacted]"
 
 # Anything shaped like a provider's key, even one that is not ours; each
-# shape was read in the provider's own documentation (design/widget-agent.md,
-# Presets): a Claude API key starts with sk-ant-; an OpenRouter key is sk-or-v1-
-# and 64 lowercase hexadecimal digits (its authentication page); a Google API
-# key, which the Gemini preset takes, is AIza and 35 more characters (the
+# shape was read in the provider's own documentation: a Claude API key starts
+# with sk-ant-; an OpenRouter key is sk-or-v1- and 64 lowercase hexadecimal
+# digits (its authentication page); a Google API key, which the Gemini preset
+# takes, is AIza and 35 more characters (the
 # example key of Google Cloud's API keys page). OpenAI's documentation that
 # could be read shows no key's shape, so only the exact key is replaced there.
 _KEY_SHAPES = (

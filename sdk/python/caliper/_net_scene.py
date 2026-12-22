@@ -352,9 +352,6 @@ class SceneRoute:
         self.ring._wake()
 
     # -- the network thread ----------------------------------------------------------
-    def busy(self) -> bool:
-        return bool(self.pending)
-
     def pump(self) -> bool:
         """Finish the items whose copies completed and offer them, in the order
         of the calls of each scene: an item waits for the earlier ones of its

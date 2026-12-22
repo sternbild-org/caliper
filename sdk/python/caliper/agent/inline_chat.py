@@ -1,7 +1,7 @@
 """The widget role: one target, a tool scope and a stacked preview for each session.
 
 A widget session is asked for in `session/new` with `_meta.caliper.widget`
-(design/widget-agent.md, How it stays an ACP agent):
+(docs/agents/inline-chat-protocol.md, Widget Session Startup):
 
     {"target": {"kind": "panel", "panel": "curves"},
      "scope": ["blueprint.get", "panel.patch"],
@@ -61,7 +61,7 @@ MAX_PROMPT_IMAGE_BYTES = _limits.AGENT_API_IMAGE_MAX_BYTES
 
 TARGET_KINDS = ("panel", "selection", "dropped_file", "property")
 
-# The turn budget of a widget prompt (design/widget-agent.md, The turn budget):
+# The turn budget of a widget prompt (docs/agents/inline-chat-setup.md, Caliper AI Usage):
 # six model requests, enough for a model that makes the edits of a selection's
 # table one call at a time (three edits, a check and the reply), a few tool
 # calls and a bounded reply. `caliper-agent --widget-requests` sets another.
@@ -179,10 +179,6 @@ class WidgetSpec:
     target: dict                 # the target, normalised: only the checked keys
     scope: tuple[str, ...]       # command names, in the table's order
     preview: str
-
-    @property
-    def kind(self) -> str:
-        return self.target["kind"]
 
     @property
     def scope_key(self) -> str:

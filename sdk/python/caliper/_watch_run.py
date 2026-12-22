@@ -45,11 +45,13 @@ reads and one clock read. The scene's colors (the mean absolute output of each m
 computed in one forward pass at most ``SCENE_RATE_HZ`` times a second, only while a viewer
 watches the scene, and, while the shared cadence of caliper._programs gates the views, only in a
 step that is a pass. Nothing here reads a value back from the device, and nothing copies from the
-host to the device after the first time: on MPS such a copy waits for torch's whole queue.
+host to the device after the first time: on a shared queue such a copy waits for torch's whole queue.
 """
 from __future__ import annotations
 
+from . import _device
 from . import _limits_gen as _limits
+
 import math
 import time
 import warnings
@@ -208,7 +210,7 @@ class RunHooks:
         v = torch.stack([zero if m is None else m.float().to(dev) for m in self.means])
         v = v / v.max().clamp_min(1e-30)
         lut = self._lut.get(dev)
-        if lut is None:      # made once: a copy from the host to MPS waits for torch's whole queue
+        if lut is None:      # made once: a copy to the device waits for torch's whole queue
             lut = self._lut[dev] = torch.tensor(_VIRIDIS, dtype=torch.float32, device=dev)
         pos = v.clamp(0, 1) * (len(_VIRIDIS) - 1)
         i = pos.floor().clamp(max=len(_VIRIDIS) - 2).long()
@@ -216,7 +218,7 @@ class RunHooks:
         return lut[i] * (1 - f) + lut[i + 1] * f, dev
 
     def _publish(self, colors, device=None) -> bool:
-        c, h = self._geometry(device if colors is not None else "cpu")
+        c, h = self._geometry(device if colors is not None else _device.HOST)
         return self.scene.boxes(ENTITY, c, h, colors=_GREY if colors is None else colors,
                                 labels=self._labels, fill=True, rate=0)
 

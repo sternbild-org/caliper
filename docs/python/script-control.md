@@ -56,11 +56,11 @@ def request_stop():
     return "stopping after checkpoint"
 ```
 
-Actions run on the training thread inside `caliper.step()` right after pending parameters apply. Check `if stop_requested: break` after `caliper.step()` to exit a custom loop cleanly. In managed runs started by Caliper App (`CALIPER_RUN_DIR` set), `caliper.watch()` registers `caliper.checkpoint` and `caliper.stop` automatically. Invoking `caliper.stop` exits cleanly with `SystemExit(0)` at the next checkpoint.
+At a checkpoint, the training thread applies pending parameters and updates interventions for that step before it runs queued actions. Evaluation can also precede those actions. Check `if stop_requested: break` after `caliper.step()` to exit a custom loop cleanly. In managed runs started by Caliper App (`CALIPER_RUN_DIR` set), `caliper.watch()` registers `caliper.checkpoint` and `caliper.stop` automatically. Invoking `caliper.stop` exits cleanly with `SystemExit(0)` at the next checkpoint.
 
 ## Checkpoints and Pausing
 
-Call `caliper.step(step_idx)` once per batch on the training thread. When a viewer clicks **Pause** or **Step**, `caliper.step()` flushes current-step snapshots and waits. A disconnect alone does not resume the run. The wait ends when a controller resumes or steps the run, or when the last control route closes.
+Call `caliper.step(step_idx)` once per batch on the training thread. A pause holds the run at a checkpoint. A step request sets the number of steps before the next pause. Another control request or the end of the run can interrupt that count. A disconnect alone does not resume the run. The wait ends when a controller resumes or steps the run, or when the last control route closes.
 
 `caliper.watch(model, optimizer)` calls `caliper.step()` before each optimizer step. If you use `caliper.watch(model, optimizer)`, omit the manual call to `caliper.step()`.
 
@@ -94,8 +94,8 @@ def on_viewer_event(event):
 server.on_event(on_viewer_event)
 ```
 
-Event callbacks run on the network pump thread and must not mutate model tensors in place. For notebook layouts, display `caliper.controls()` above view widgets inside `ipywidgets.VBox`.
+The server dispatches event callbacks on the `caliper.events` thread. Do not change model tensors in place from a callback. For notebook layouts, display `caliper.controls()` above view widgets inside `ipywidgets.VBox`.
 
 ## Control Permissions
 
-Every local viewer with the session token of `caliper.serve()` can control the script unless you start the server with `caliper.serve(control=False)`. When a script streams to a `caliper serve` hub with `caliper.connect()`, the hub forwards controls only when started with `--allow-control` ([Hub Setup](stream-links.md#controls-and-selections)). Viewers can only adjust registered parameters within bounds and invoke registered actions by name. Full call signatures live in [Run Control Calls](run-control-calls.md).
+Every local viewer with the session token of `caliper.serve()` can control the script unless you start the server with `caliper.serve(control=False)`. When a script streams to a `caliper serve` hub with `caliper.connect()`, the hub forwards controls only when started with `--allow-control` ([Hub Setup](stream-links.md#controls-and-selections)). Viewers can adjust registered parameters and invoke registered actions. They can also control the run and request supported interventions. Full call signatures live in [Run Control Calls](run-control-calls.md).

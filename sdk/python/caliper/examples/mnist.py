@@ -1,7 +1,7 @@
 """Train the standard PyTorch MNIST CNN and watch it live in Caliper.
 
     python -m caliper.examples.mnist [--mode window|app|attach|none]
-                                     [--steps N] [--device auto|mps|cpu]
+                                     [--steps N] [--device auto|DEVICE]
 
 Model, optimizer, learning-rate schedule, and normalization follow the official
 PyTorch MNIST example:
@@ -59,7 +59,7 @@ from torch.utils.data import DataLoader, Dataset
 import caliper
 # --8<-- [end:imports]
 
-from caliper import _env_gen, _load_stages, _managed
+from caliper import _device, _env_gen, _load_stages, _managed
 from caliper._dataview import LIMIT_MAX_EXTENT
 from caliper._intervention_protocol import internal_forward
 
@@ -223,11 +223,7 @@ def make_probe(
 
 def resolve_device(name: str) -> torch.device:
     if name == "auto":
-        if torch.backends.mps.is_available():
-            return torch.device("mps")
-        if torch.cuda.is_available():
-            return torch.device("cuda")
-        return torch.device("cpu")
+        return torch.device(_device.preferred())
     return torch.device(name)
 
 
@@ -340,7 +336,7 @@ def robustness(
     finally:
         if was_training:
             model.train()
-    loss, correct, natural = loss.cpu(), correct.cpu(), natural.cpu()
+    loss, correct, natural = loss.to(_device.HOST), correct.to(_device.HOST), natural.to(_device.HOST)
     kept = kept_transform(loss, correct)
     rows = torch.arange(digits)
     worst_correct = torch.where(kept >= 0, correct[rows, kept.clamp(min=0)], natural)
@@ -358,26 +354,26 @@ def stamp_robust_draws(draws: torch.Tensor, step: int) -> torch.Tensor:
     return torch.cat((draws, steps), dim=1)
 
 
-def _cuda_probe_copies(tensors: dict[str, torch.Tensor]) -> dict[str, torch.Tensor] | None:
+def _stream_probe_copies(tensors: dict[str, torch.Tensor]) -> dict[str, torch.Tensor] | None:
     """Give the desktop programs persistent, importable storage for their inputs."""
     from caliper import _programs
 
     buffers = {}
     try:
-        if not hasattr(_programs._producer_module(), "cuda_empty"):
-            print("Caliper's producer does not support CUDA probe storage.", file=sys.stderr, flush=True)
+        if not hasattr(_programs._producer_module(), "stream_empty"):
+            print("Caliper's producer does not support registered probe storage.", file=sys.stderr, flush=True)
             return None
         for name, value in tensors.items():
-            buffers[name] = _programs._cuda_empty(value.shape, dtype=value.dtype, device=value.device)
+            buffers[name] = _programs._stream_empty(value.shape, dtype=value.dtype, device=value.device)
             buffers[name].copy_(value)
     except BaseException as exc:
         buffers.clear()
-        _programs._collect_cuda()
+        _programs._collect_stream()
         if not isinstance(exc, _programs._Refused):
             raise
         if exc.error["code"] != _programs.PROGRAM_UNAVAILABLE:
-            raise RuntimeError(f"Caliper could not allocate CUDA probe storage. {exc}") from exc
-        print(f"Caliper CUDA probe storage is unavailable. {exc}", file=sys.stderr, flush=True)
+            raise RuntimeError(f"Caliper could not allocate registered probe storage. {exc}") from exc
+        print(f"Caliper registered probe storage is unavailable. {exc}", file=sys.stderr, flush=True)
         return None
     return buffers
 
@@ -557,10 +553,8 @@ def train(
         h_conv1.remove()
         h_fc1.remove()
 
-    if device.type == "mps":
-        torch.mps.synchronize()
-    elif device.type == "cuda":
-        torch.cuda.synchronize()
+    if not _device.of(device).host:
+        _device.backend(device).synchronize()
     elapsed = time.perf_counter() - t0
     test_loss, test_acc = evaluate(model, test_loader, device)
     return {
@@ -581,7 +575,7 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument("--mode", choices=("none", "app", "attach", "window"), default=default_mode)
     ap.add_argument("--steps", type=int, default=None,
                     help="stop after this many optimizer steps (default: full epochs)")
-    ap.add_argument("--device", default="auto", help="compute device: auto, mps, cuda, or cpu")
+    ap.add_argument("--device", default="auto", help="compute device name or auto")
     ap.add_argument("--epochs", type=int, default=14,
                     help="number of epochs when --steps is not set (PyTorch default: 14)")
     ap.add_argument("--batch-size", type=int, default=64)
@@ -659,10 +653,10 @@ def main(argv: list[str] | None = None) -> int:
     previous_server = caliper._server
     try:
         # The model runner starts a managed run in the default mode none, and the demo uses the mode app. Both
-        # modes train on this thread, which owns the CUDA storage that the app's programs import.
-        if sys.platform == "linux" and device.type == "cuda" and args.mode in ("none", "app") and managed is not None:
+        # modes train on this thread, which owns the registered storage that the app's programs import.
+        if _device.of(device).capabilities.registered_storage and args.mode in ("none", "app") and managed is not None:
             # The offered Class Separation logits keep their initial values until the first subscriber.
-            probe_buffers = _cuda_probe_copies(publications)
+            probe_buffers = _stream_probe_copies(publications)
         _publish_many(probe_buffers if probe_buffers is not None else publications, versions=startup_versions)
         # Limit the number of offered digits without pooling across their identities.
         pixels = probe_images[:LIMIT_MAX_EXTENT].flatten(1)
@@ -689,7 +683,7 @@ def main(argv: list[str] | None = None) -> int:
             from caliper import _programs
 
             probe_buffers.clear()
-            _programs._collect_cuda()
+            _programs._collect_stream()
         raise
     # --8<-- [end:setup]
     _load_stages.end_device_warmup(_warmup)

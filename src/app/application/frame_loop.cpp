@@ -10,6 +10,7 @@
 #include "app/pages/recent_workspaces.h"
 #include "app/platform/folder_picker.h"
 #include "app/shell/stderr_line.h"
+#include "app/shell/stop_request.h"
 #include "core/jobs/job_system.h"
 #include "protocol/base/load_log.h"
 #include "protocol/env_gen.h"
@@ -102,7 +103,7 @@ struct CaliperApp::FrameTrace {
     std::uint64_t scene_frames = 0;
 };
 
-void CaliperApp::run(const volatile std::sig_atomic_t& stop_requested) {
+void CaliperApp::run(const caliper_host::StopRequest& stop) {
     FrameTrace trace;
 #ifdef __APPLE__
     std::unique_ptr<caliper_host::DesktopMenu> menu;
@@ -123,7 +124,7 @@ void CaliperApp::run(const volatile std::sig_atomic_t& stop_requested) {
     while (!glfwWindowShouldClose(window_) || loader_->close_processes_for_quit() || recent_updates_pending()) {
         if (exit_after > 0.0 && glfwGetTime() - t0 >= exit_after)
             glfwSetWindowShouldClose(window_, GLFW_TRUE);
-        if (stop_requested) glfwSetWindowShouldClose(window_, GLFW_TRUE);
+        if (stop.requested()) glfwSetWindowShouldClose(window_, GLFW_TRUE);
         if (hidden_) {
             // A safety net: nothing in the app shows the window, but a
             // window that became visible is hidden again at once.
@@ -136,11 +137,12 @@ void CaliperApp::run(const volatile std::sig_atomic_t& stop_requested) {
             trace.current = FrameTrace::FrameTimes{};
             trace.current.top = frame_log_.now_ms();
         }
-        if (page_ == AppPage::Live) {
-            wait_for_live_frame();
+        // No display is certain to pace the frames of a hidden window.
+        if (page_ == AppPage::Live || hidden_) {
+            wait_for_frame_tick();
             if (frame_log_.on()) {
                 trace.current.wait_ms = frame_log_.now_ms() - trace.current.top;
-                trace.current.wait = "live_page_tick";
+                trace.current.wait = hidden_ ? "hidden_window_tick" : "live_page_tick";
             }
         }
         // An attached session: claim and apply the newest completed
@@ -162,7 +164,7 @@ void CaliperApp::run(const volatile std::sig_atomic_t& stop_requested) {
         session_->frame();
 #if CALIPER_WITH_BUILDER
         if (pending_stream_ && !pending_stream_->link.empty() &&
-            !session_->opening() && !session_->worker_busy()) {
+            !session_->opening() && !session_->has_command_jobs()) {
             auto request = std::move(*pending_stream_);
             pending_stream_.reset();
             attach_stream(std::move(request));
@@ -221,7 +223,7 @@ void CaliperApp::run(const volatile std::sig_atomic_t& stop_requested) {
         if (recorded_project_ != workspace_dir_ && session_->session()) remember_project(workspace_dir_);
         poll_recent_updates();
         save_prompt_.frame(*session_);   // "Save changes to <name>?" and what waits on it
-        approvals_->frame(session_->session(), session_->worker_busy(), glfwGetTime());
+        approvals_->frame(session_->session(), false, glfwGetTime());
 #if CALIPER_WITH_BUILDER
         // The same note in the instrument's status bar while the demo is open and no run is attached.
         blueprint_page_->set_status_note(
@@ -617,7 +619,7 @@ void CaliperApp::run(const volatile std::sig_atomic_t& stop_requested) {
                                                   caliper_host::house_blueprint_look());
             }
         }
-        if (active_demo_ && runner_ && session_->session() && !session_->worker_busy()) {
+        if (active_demo_ && runner_ && session_->session()) {
             session_->session()->history().retain_programs(demo_capture_.programs);
             // Reopening a project or using an external stream never starts a local trainer.
             if ((demo_without_run_ || stream_demo_) && !pending_demo_run_.empty()) {
@@ -797,11 +799,12 @@ std::string CaliperApp::pen_frame(const FrameTrace& trace, int width, int height
 void CaliperApp::start_frame_log() {
     // CALIPER_FRAME_LOG: the columns of each frame's line (kFrameLogHeader), after the frame is
     // rendered. Times are milliseconds of the monotonic clock; frame_ms is the time since the
-    // last frame began, work_ms the time this frame took after its start, wait_ms the live page's
-    // wait for its 60 Hz tick (wait names it), poll_ms the time in glfwPollEvents, drawable_ms the
-    // renderer's wait for the window's drawable and drawable 0 a frame that got none. moves,
-    // buttons, wheel and other count the input events that ImGui handled in this frame, and popup
-    // is 1 while a popup is open, which takes the press that would start a drag elsewhere. The
+    // last frame began, work_ms the time this frame took after its start, wait_ms the wait of the
+    // live page or of a hidden window for the 60 Hz tick (wait names it), poll_ms the time in
+    // glfwPollEvents, drawable_ms the renderer's wait for the window's drawable and drawable 0 a
+    // frame that got none. moves, buttons, wheel and other count the input events that ImGui
+    // handled in this frame, and popup is 1 while a popup is open, which takes the press that
+    // would start a drag elsewhere. The
     // panel columns describe the blueprint page's scene panel that holds a drag, else the one under
     // the pointer: whether it holds a drag, whether a pick waits for its readback, its scene
     // view's frame count, whether it redrew since the last line, its programs' frame count, the
@@ -1001,7 +1004,7 @@ void CaliperApp::sync_alive_host() {
     in.live_url = live_url_;
     if (live_.attached() && !live_url_.empty())
         in.read_network_attachment(live_.core());
-    in.session = (session_ && !session_->worker_busy()) ? session_->session() : nullptr;
+    in.session = session_ ? session_->session() : nullptr;
     if (loader_) {
         in.tabs.reserve(static_cast<std::size_t>(loader_->count()));
         for (int i = 0; i < loader_->count(); ++i) {

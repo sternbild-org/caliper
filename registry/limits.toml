@@ -270,7 +270,7 @@ class = "result_cap"
 derive = { rule = "cursor_paging" }
 copies = [
     { file = "src/core/loaders/query.h", pattern = 'std::optional<uint64_t> next_cursor;' },
-    { file = "src/core/loaders/db.cpp", pattern = 'QueryResult Db::query\(const std::string& sql, uint64_t row_limit, uint32_t timeout_ms, uint64_t cursor\)' },
+    { file = "src/core/loaders/db.cpp", pattern = 'QueryResult ReadDb::query\(const std::string& sql, uint64_t row_limit, uint32_t timeout_ms, uint64_t cursor,\s+JobControl\* control\)' },
     { file = "src/core/session/session_catalog.cpp", pattern = '\{"next_cursor", next_cursor_json\}' },
 ]
 
@@ -655,19 +655,6 @@ bindings = [
     "src/core/platform/subprocess.h",
 ]
 
-[limit.mcp_command_approval_timeout_ms]
-summary = "Maximum wait in milliseconds for a Caliper MCP command call that waits on approval."
-reason = "none"
-removed_by = "Approval Answers"
-status = "active"
-class = "wait"
-value = 130000
-unit = "ms"
-bindings = [
-    "src/agent/mcp/app_client.h",
-    "src/agent/mcp/server.h",
-]
-
 [limit.mcp_connect_timeout_ms]
 summary = "TCP connect timeout in milliseconds for loopback HTTP calls from Caliper MCP."
 reason = "none"
@@ -678,19 +665,6 @@ value = 2000
 unit = "ms"
 bindings = [
     "src/agent/mcp/loopback_http.h",
-]
-
-[limit.api_approval_wait_ms]
-summary = "Maximum hold in milliseconds while Caliper API waits for user approval of a command."
-reason = "none"
-removed_by = "Approval Answers"
-status = "active"
-class = "wait"
-value = 120000
-unit = "ms"
-bindings = [
-    "src/app/api/api_server.h",
-    "src/core/session/command_server.h",
 ]
 
 [limit.api_command_timeout_ms]
@@ -1114,18 +1088,6 @@ value = 1800000
 unit = "ms"
 bindings = [
     "src/core/session/session.h",
-]
-
-[limit.app_capture_timeout_s]
-summary = "Maximum wait in seconds for a frame readback before capture.frame fails."
-reason = "none"
-removed_by = "Registered Limits"
-status = "active"
-class = "wait"
-value = 5
-unit = "s"
-bindings = [
-    "src/app/builder/app_session.h",
 ]
 
 [limit.live_net_attach_wait_ms]
@@ -5672,18 +5634,6 @@ bindings = [
     "src/runtime/catalog_providers/metrics_catalog.h",
 ]
 
-[limit.approval_cards_read_interval_s]
-summary = "Minimum interval in seconds between reads of the pending approval queue."
-reason = "none"
-removed_by = "Registered Limits"
-status = "active"
-class = "tuning"
-value = 0.1
-unit = "s"
-bindings = [
-    "src/app/builder/approval_cards.h",
-]
-
 [limit.frame_log_max_lines]
 summary = "Maximum frame-timing CSV lines written by the diagnostic frame logger before stop."
 reason = "none"
@@ -6227,18 +6177,6 @@ bindings = [
     "sdk/python/caliper/agent/agent.py",
 ]
 
-[limit.agent_api_call_timeout_s]
-summary = "HTTP read timeout in seconds for Caliper AI calls to Caliper API."
-reason = "none"
-removed_by = "Approval Answers"
-status = "active"
-class = "wait"
-value = 130.0
-unit = "s"
-bindings = [
-    "sdk/python/caliper/agent/caliper_api.py",
-]
-
 [limit.agent_api_connect_timeout_s]
 summary = "Loopback TCP connect timeout in seconds for Caliper AI requests to Caliper API."
 reason = "none"
@@ -6570,40 +6508,7 @@ bindings = [
     "sdk/python/caliper/_programs.py",
 ]
 
-[limit.py_interp_safetensors_header_bytes]
-summary = "Maximum JSON header size accepted when inspecting a local safetensors shard."
-reason = "none"
-removed_by = "Registered Limits"
-status = "active"
-class = "input_safety"
-value = 4194304
-bindings = [
-    "sdk/python/caliper/interp/_admission.py",
-]
-
-[limit.py_interp_safetensors_max_shards]
-summary = "Maximum local safetensors shard files admitted for one interpretability model."
-reason = "none"
-removed_by = "Registered Limits"
-status = "active"
-class = "input_safety"
-value = 64
-bindings = [
-    "sdk/python/caliper/interp/_admission.py",
-]
-
-[limit.py_interp_safetensors_max_entries]
-summary = "Maximum tensor header entries accepted inside one safetensors shard."
-reason = "none"
-removed_by = "Registered Limits"
-status = "active"
-class = "input_safety"
-value = 4096
-bindings = [
-    "sdk/python/caliper/interp/_admission.py",
-]
-
-[limit.py_interp_checkpoint_bytes]
+[limit.py_inference_checkpoint_bytes]
 summary = "Maximum JSON metadata size for a hosted inference checkpoint in Caliper Py."
 reason = "none"
 removed_by = "Registered Limits"
@@ -6614,7 +6519,7 @@ bindings = [
     "sdk/python/caliper/_inference_checkpoint.py",
 ]
 
-[limit.py_interp_checkpoint_values]
+[limit.py_inference_checkpoint_values]
 summary = "Maximum JSON values visited in hosted inference checkpoint metadata."
 reason = "none"
 removed_by = "Registered Limits"
@@ -7634,17 +7539,6 @@ value = 15
 unit = "s"
 bindings = [
     "sdk/python/caliper/interp/_memory.py",
-]
-
-[limit.py_interp_admission_overhead_bytes]
-summary = "Reserve added to safetensors weight size during interpretability model admission."
-reason = "none"
-removed_by = "Slow Commands as Jobs"
-status = "active"
-class = "tuning"
-value = 512000000
-bindings = [
-    "sdk/python/caliper/interp/_admission.py",
 ]
 
 [limit.py_interp_trace_validation_thresholds]
@@ -8990,18 +8884,6 @@ bindings = [
     "src/protocol/net/net_sender.h",
 ]
 
-[limit.control_hold_s]
-summary = "Release a local control after a missing acknowledgement."
-reason = "none"
-removed_by = "Registered Limits"
-status = "active"
-class = "wait"
-value = 5
-unit = "s"
-bindings = [
-    "src/runtime/blueprint_runtime/blueprint_controls.cpp",
-]
-
 [limit.catalog_wanted_ns]
 summary = "Treat a recently read view as current."
 reason = "none"
@@ -9768,42 +9650,6 @@ bindings = [
     "src/agent/mcp/loopback_http.cpp",
 ]
 
-[limit.command_parse_s]
-summary = "Stop decimal accumulation before an overflow."
-reason = "none"
-removed_by = "Slow Commands as Jobs"
-status = "active"
-class = "wait"
-value = 100000
-unit = "s"
-bindings = [
-    "src/agent/mcp/main.cpp",
-]
-
-[limit.command_min_s]
-summary = "Minimum command wait in seconds."
-reason = "none"
-removed_by = "Slow Commands as Jobs"
-status = "active"
-class = "wait"
-value = 1
-unit = "s"
-bindings = [
-    "src/agent/mcp/main.cpp",
-]
-
-[limit.command_max_s]
-summary = "Maximum command wait in seconds."
-reason = "none"
-removed_by = "Slow Commands as Jobs"
-status = "active"
-class = "wait"
-value = 3600
-unit = "s"
-bindings = [
-    "src/agent/mcp/main.cpp",
-]
-
 [limit.mcp_stop_poll_ms]
 summary = "Check for calls to finish after shutdown."
 reason = "none"
@@ -9811,18 +9657,6 @@ removed_by = "Teardown and Stated Ends"
 status = "active"
 class = "wait"
 value = 10
-unit = "ms"
-bindings = [
-    "src/agent/mcp/server.cpp",
-]
-
-[limit.mcp_command_min_ms]
-summary = "Reject a shorter command wait."
-reason = "none"
-removed_by = "Slow Commands as Jobs"
-status = "active"
-class = "wait"
-value = 1000
 unit = "ms"
 bindings = [
     "src/agent/mcp/server.cpp",

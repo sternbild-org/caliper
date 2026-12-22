@@ -26,6 +26,7 @@ from agent_instrument import Fail, Mcp, ROOT, Session, Skip, build_parser
 from caliper._net import redact
 from class_separation_instrument import Fail as ClassHistoryFail, check_probe_history
 from mnist_exemplars import check_morph_frames, decode_values
+from process_end import end_processes
 
 SPATIAL_DIGITS = 512
 SPATIAL_SHIFTS = 13
@@ -893,12 +894,7 @@ def stock_session(args, work: Path, captures: Path):
                 raise Fail(f"stock app exited ({app.returncode})\n{redact(app_log.read_text())}")
         finally:
             # On failure the script may still wait for a marker that the driver cannot publish.
-            if app.poll() is None:
-                app.terminate()
-            if mcp is not None:
-                mcp.p.terminate()
-                mcp.p.wait()
-            app.wait()
+            end_processes(app, mcp.p if mcp is not None else None)
 
 
 def main(args) -> dict:

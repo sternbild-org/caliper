@@ -1,6 +1,6 @@
 """The provider presets, read from `presets.json` beside this module, and the checks of a provider choice.
 
-`presets.json` is the one table of the presets (design/widget-agent.md,
+`presets.json` is the one table of the presets (docs/agents/inline-chat-startup.md,
 Presets): Claude, OpenAI, Gemini, OpenRouter, Ollama, LM Studio and Custom,
 each with its base URL, whether it needs a key and the variable the key
 arrives in. The key store embeds the same file at build time, so the app and

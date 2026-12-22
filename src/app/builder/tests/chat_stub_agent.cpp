@@ -45,6 +45,8 @@
 // prompt capabilities.
 #include <core/platform/subprocess.h>
 
+#include "../../../../tests/support/test_wait.h"
+
 #include <nlohmann/json.hpp>
 
 #include <algorithm>
@@ -180,6 +182,27 @@ public:
         return res["structuredContent"];
     }
 
+    // The next edit depends on this command. Read the event even when
+    // the hidden app decides before the script receives the ID.
+    json answer(json reply) {
+        while (reply.contains("error") && reply["error"].contains("approval")) {
+            const auto id = reply.at("error").at("approval");
+            bool decided = false;
+            while (!decided) {
+                const auto page = call("events_wait", {{"cursor", cursor_}, {"kinds", {"approval"}}, {"follow", true}});
+                if (page.contains("error")) return page;
+                cursor_ = page.at("cursor");
+                for (const auto& event : page.at("events"))
+                    if (event.at("approval") == id && event.at("state") != "requested") decided = true;
+            }
+            const auto result = call("approval_result", {{"approval", id}});
+            if (result.contains("error")) return result;
+            reply = result.at("response");
+            if (reply.at("ok") == true) return reply.at("result");
+        }
+        return reply;
+    }
+
     ~Mcp() {
         if (proc_) proc_->terminate(1000);
     }
@@ -192,8 +215,7 @@ private:
     json request(const std::string& method, const json& params) {
         const int id = ++id_;
         write({{"jsonrpc", "2.0"}, {"id", id}, {"method", method}, {"params", params}});
-        const auto end = std::chrono::steady_clock::now() + std::chrono::seconds(200);
-        while (std::chrono::steady_clock::now() < end) {
+        for (;;) {
             const auto nl = buf_.find('\n');
             if (nl != std::string::npos) {
                 const json m = json::parse(buf_.substr(0, nl), nullptr, false);
@@ -210,6 +232,7 @@ private:
         return json::object();
     }
 
+    std::uint64_t cursor_ = 0;  // include decisions before the first read
     std::unique_ptr<acp::Process> proc_;
     std::string buf_;
     int id_ = 0;
@@ -354,7 +377,7 @@ void learning_rate(const json& id) {
         }
     }
     tool_status("t3", "in_progress");
-    const json made = mcp.call("panel_create", args);
+    const json made = mcp.answer(mcp.call("panel_create", args));
     if (made.contains("error")) {
         tool_status("t3", "failed");
         chunk("Caliper did not add the panel: " + made["error"].value("code", std::string("?")) + ".");
@@ -373,7 +396,14 @@ void learning_rate(const json& id) {
 // One Caliper command as a tool call row: in progress, then completed or failed.
 json caliper_call(Mcp& mcp, const std::string& row, const std::string& tool, const char* kind, const json& args) {
     update(tool_call(row, tool, kind, "in_progress", args));
-    const json r = mcp.call(tool, args);
+    json r = mcp.answer(mcp.call(tool, args));
+    // The next tool can depend on this job. In particular, the document
+    // still has unsaved changes until the drain applies the save reply.
+    if (r.contains("job")) {
+        json response{{"ok", true}, {"result", std::move(r)}};
+        caliper_test::follow_command_job(response, [&](const json& query) { return mcp.call("events_wait", query); });
+        r = response.at("ok") == true ? response.at("result") : json{{"error", response.at("error")}};
+    }
     tool_status(row, r.contains("error") ? "failed" : "completed");
     return r;
 }

@@ -1808,6 +1808,12 @@ BlueprintCheckResult OffscreenPanelRenderer::check_blueprint_once(
         // Drop disappeared areas each frame to bound retained metadata.
         std::map<std::string, std::vector<caliper_ui::UiAreaLinkRegion>> replay_areas;
         auto draw_replay = [&](const ImRect& area) {
+            // The replay is the host of this runtime, and its copy of the values is all that a control can change.
+            // It applies the commands of the last draw first, as the app does. Thus the frame that changes a
+            // value is the frame in which the panels that read the value must change.
+            for (const auto& command : rt->take_control_commands())
+                rt->note_command_result(command.source_panel, command.name,
+                                        apply_local_control(command, rv, &replay_events), rt->blueprint_generation());
             rt->draw(area, canvas_->look());
             for (const auto& panel : bp_replay.panels) {
                 const auto ui = rt->ui_panel_output(panel.id);

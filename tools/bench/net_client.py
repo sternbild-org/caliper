@@ -3,7 +3,7 @@ snapshot stream, subscribes to named views, decodes every frame and records
 when it arrived and how many bytes it carried. It never opens a window.
 
     .venv/bin/python tools/bench/net_client.py --url ws://127.0.0.1:PORT/v3/stream?token=T \\
-        --views W,loss [--codec wire|standin] [--out FILE] [--seconds 600] [--wire-py FILE]
+        --views W,loss [--codec wire|standin] [--out FILE] [--seconds N] [--wire-py FILE]
 
 It prints READY on stdout once every view is subscribed. On SIGTERM, SIGINT,
 the end of the stream or after --seconds it writes its records as JSON to --out
@@ -38,8 +38,11 @@ import time
 from typing import NamedTuple
 
 
+SUBSCRIPTION_REPLY = "view_reply"
+
+
 class Msg(NamedTuple):
-    type: str           # "snapshot", "series", "views", "view_reply", "ping", ...
+    type: str
     meta: dict          # the message's fields, without its payload sections
     sections: list      # payload sections (memoryviews, or caliper._wire Sections)
 
@@ -74,9 +77,11 @@ def wire_codec(name: str, wire_py: str | None = None):
 
 
 async def handshake(ws, codec_name, codec, views) -> dict:
-    """Subscribe to every view with its default data view. v3: HELLO, WELCOME,
-    then SUBSCRIBE each view once VIEWS lists it, until VIEW_REPLY confirms all.
-    Stand-in: hello, welcome, one subscribe per view. Returns the welcome."""
+    """Return the welcome after the server confirms each subscription.
+
+    Caliper Net lists available streams after the welcome. The stand-in
+    accepts subscriptions at once. Both use the same reply type.
+    """
     encode, decode = codec
     await ws.send(encode({"type": "hello", "role": "viewer",
                           "software": {"name": "bench_net", "version": "1"}}))
@@ -89,14 +94,13 @@ async def handshake(ws, codec_name, codec, views) -> dict:
             if codec_name == "standin":
                 for v in views:
                     await ws.send(encode({"type": "subscribe", "view": v}))
-                done = set(want)
         elif msg.type == "views":
             listed = {e["name"] for e in msg.meta["views"]}
             for v, i in want.items():
                 if v in listed and v not in asked:
                     asked.add(v)
                     await ws.send(encode({"type": "subscribe", "sub": i, "view": v, "request_id": i}))
-        elif msg.type == "view_reply":
+        elif msg.type == SUBSCRIPTION_REPLY:
             err = msg.meta.get("error")
             if err is None:
                 done.add(msg.meta["view"])
@@ -175,7 +179,7 @@ def payload_arrays(msg: Msg):
 # ---------------------------------------------------------------------------
 # the client
 # ---------------------------------------------------------------------------
-async def run(url: str, views: list, codec_name: str, seconds: float, wire_py=None) -> dict:
+async def run(url: str, views: list, codec_name: str, seconds: float | None, wire_py=None) -> dict:
     from websockets.asyncio.client import connect
     from websockets.exceptions import ConnectionClosed
     codec = wire_codec(codec_name, wire_py)
@@ -186,13 +190,15 @@ async def run(url: str, views: list, codec_name: str, seconds: float, wire_py=No
            "pings": 0}
     stop = asyncio.Event()
     loop = asyncio.get_running_loop()
-    for sig in (signal.SIGTERM, signal.SIGINT):
-        loop.add_signal_handler(sig, stop.set)
     mono = time.monotonic_ns
     # compression=None: v3 servers decline permessage-deflate, and the stand-in must not deflate
     async with connect(url, compression=None, max_size=None, ping_interval=None) as ws:
         res["welcome"] = {k: v for k, v in (await handshake(ws, codec_name, codec, views)).items()
                           if isinstance(v, (str, int, float, bool, list, dict, type(None)))}
+        # Until the handshake finishes the parent must be able to stop a
+        # viewer with no records. After READY, flush the sample before exit.
+        for sig in (signal.SIGTERM, signal.SIGINT):
+            loop.add_signal_handler(sig, stop.set)
         print("READY", flush=True)
 
         async def reader():
@@ -241,7 +247,9 @@ def main() -> int:
     ap.add_argument("--codec", choices=("wire", "standin"), default="wire")
     ap.add_argument("--wire-py", help="load the v3 codec from this copy of caliper/_wire.py")
     ap.add_argument("--out", help="write the JSON records here (default: stdout)")
-    ap.add_argument("--seconds", type=float, default=600.0, help="exit after this long at most")
+    # The parent ends its viewers after measurement. A standalone capture
+    # can request an explicit observation interval.
+    ap.add_argument("--seconds", type=float, help="record this many seconds of the stream")
     args = ap.parse_args()
     views = [v for v in args.views.split(",") if v]
     res = asyncio.run(run(args.url, views, args.codec, args.seconds, args.wire_py))

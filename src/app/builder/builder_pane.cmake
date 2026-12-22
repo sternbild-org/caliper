@@ -87,7 +87,7 @@ if(BUILD_TESTS AND TARGET doctest::doctest)
             ${_pane_dir}/chat_pane.cpp
             ${CMAKE_SOURCE_DIR}/src/runtime/loading/workspace_loading.cpp
             ${CMAKE_SOURCE_DIR}/src/app/pages/workspace_tabs.cpp
-            ${CMAKE_SOURCE_DIR}/src/app/pages/instrument_actions.cpp
+            ${_pane_dir}/instrument_actions.cpp
             ${CMAKE_SOURCE_DIR}/src/app/pages/instrument_page.cpp)
         target_link_libraries(caliper_builder_pane_tests PRIVATE caliper_blueprint_page_layout caliper_api_session)
         caliper_blueprint_runtime_fonts(caliper_builder_pane_tests)
@@ -96,8 +96,15 @@ if(BUILD_TESTS AND TARGET doctest::doctest)
         # Select the GPU main for this target only. Other builder tests share test_main.cpp.
         target_compile_definitions(caliper_builder_pane_tests PRIVATE CALIPER_TEST_APP_GPU)
         target_include_directories(caliper_builder_pane_tests PRIVATE ${CMAKE_SOURCE_DIR}/tests)
+        # The link of Open in browser, from the real AppApi to the opener. AppApi::start()
+        # answers /v0/info with info_json() of the command line (src/cli/cli.cpp).
         target_sources(caliper_builder_pane_tests PRIVATE ${_pane_dir}/tests/test_builder_app.cpp
-            ${CMAKE_SOURCE_DIR}/src/app/platform/open_url.cpp)
+            ${CMAKE_SOURCE_DIR}/src/app/api/app_api.cpp
+            ${CMAKE_SOURCE_DIR}/src/app/platform/open_url.cpp
+            ${CMAKE_SOURCE_DIR}/src/cli/cli.cpp
+            ${CMAKE_SOURCE_DIR}/src/cli/cli_build.cpp)
+        target_link_libraries(caliper_builder_pane_tests PRIVATE caliper_blueprint_page caliper_cli_setup
+            caliper_new_template)
         if(APPLE)
             target_link_libraries(caliper_builder_pane_tests PRIVATE "-framework CoreServices")
         endif()

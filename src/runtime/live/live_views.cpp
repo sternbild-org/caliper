@@ -691,7 +691,10 @@ void layout_views(CaliperCore* core) {
     const float x = core->hosted ? core->area_x : 0.0f, y = core->hosted ? core->area_y : 0.0f;
     const float w = (float)core->canvas_w / core->scale, h = (float)core->canvas_h / core->scale;
     const float sig[5] = {x, y, w, h, (float)n};
-    if (S->grid_gen && std::equal(sig, sig + 5, S->grid_sig)) return;
+    // A view that replaced another keeps the count, but it has no cell of this layout yet.
+    const bool placed = std::all_of(S->views.begin(), S->views.end(),
+                                    [S](const auto& v) { return v->cell_gen == S->grid_gen; });
+    if (S->grid_gen && placed && std::equal(sig, sig + 5, S->grid_sig)) return;
     std::copy(sig, sig + 5, S->grid_sig);
     ++S->grid_gen;
     const int cols = grid_columns(n, w, h);

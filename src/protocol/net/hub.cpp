@@ -148,7 +148,13 @@ bool Hub::Impl::can_queue(ConnId conn, size_t frame_bytes) const {
     if (opt.max_queued_bytes <= kWsFrameOverhead) return false;
     const size_t max_payload = opt.max_queued_bytes - kWsFrameOverhead;
     if (frame_bytes > max_payload) return false;
-    const size_t queued = server.queued_bytes(conn);
+    size_t queued = server.queued_bytes(conn);
+    // A held control keeps its place in the queue of its producer, so that the packet still fits when
+    // its command succeeds.
+    if (const auto p = peers.find(conn); p != peers.end() && p->second.role == Peer::Role::Producer)
+        if (const auto s = sessions.find(p->second.session); s != sessions.end() && s->second.producer == conn)
+            for (const auto& route : s->second.routes)
+                if (route.second.held) queued += route.second.held->packet->size() + kWsFrameOverhead;
     return queued <= max_payload - frame_bytes;
 }
 
@@ -388,10 +394,14 @@ void Hub::Impl::on_closed(ConnId conn) {
     Peer& p = pt->second;
     if (p.role == Peer::Role::Viewer) {
         detach_all(p);
-        // Its waiting controls get no answer: nobody would read it.
+        // Its waiting controls get no answer: nobody would read it. A control that its command
+        // claimed still goes to the producer.
         for (auto& kv : sessions)
-            for (auto it = kv.second.routes.begin(); it != kv.second.routes.end();)
-                it = it->second.viewer == conn ? kv.second.routes.erase(it) : std::next(it);
+            for (auto it = kv.second.routes.begin(); it != kv.second.routes.end();) {
+                const auto& route = it->second;
+                const bool ends = route.viewer == conn && (!route.held || route.held->gate->retire());
+                it = ends ? kv.second.routes.erase(it) : std::next(it);
+            }
         for (auto& kv : sessions)
             for (auto it = kv.second.program_routes.begin(); it != kv.second.program_routes.end();)
                 it = it->second.viewer == conn ? kv.second.program_routes.erase(it) : std::next(it);
@@ -466,15 +476,18 @@ void Hub::Impl::tick() {
         }
     }
     // CONTROL requests whose answer never came (3.1).
-    for (auto& kv : sessions)
+    for (auto& kv : sessions) {
+        forward_controls(kv.second);
         for (auto it = kv.second.routes.begin(); it != kv.second.routes.end();) {
-            if (it->second.deadline_ms > ms) {
+            // A control that its command claimed is about to go out, thus it cannot end here.
+            if (it->second.deadline_ms > ms || (it->second.held && !it->second.held->gate->retire())) {
                 ++it;
                 continue;
             }
             answer_route(it->second, CALIPER_NET_ERR_TIMEOUT, "the producer did not answer in time");
             it = kv.second.routes.erase(it);
         }
+    }
     for (auto& kv : sessions)   // 3.2 draft: PROGRAMs whose PROGRAM_STATE never came
         for (auto it = kv.second.program_routes.begin(); it != kv.second.program_routes.end();) {
             if (it->second.deadline_ms > ms) {
@@ -553,6 +566,37 @@ void Hub::Impl::publish(bool force) {
     published = st;
 }
 
+void Hub::Impl::forward_controls(Session& s) {
+    for (auto it = s.routes.begin(); it != s.routes.end();) {
+        ControlRoute& route = it->second;
+        if (!route.held) {
+            ++it;
+            continue;
+        }
+        const auto gate = route.held->gate;
+        const auto state = gate->state();
+        // The commands run in request order. A later packet cannot overtake one that still waits.
+        if (state == ControlGate::State::held || state == ControlGate::State::claimed) return;
+        if (state == ControlGate::State::refused) {
+            ++c.controls_refused;
+            answer_route(route, CALIPER_NET_ERR_FORBIDDEN, gate->why());
+            it = s.routes.erase(it);
+            continue;
+        }
+        const SharedBytes packet = route.held->packet;
+        route.held.reset();
+        if (server.send(s.producer, packet)) {
+            ++c.controls_forwarded;
+        } else {
+            // The place in the queue was kept, thus a full queue means that the producer floods the
+            // hub with pings that it does not read. That ends the connection, and its routes with it.
+            ++c.backpressured;
+            if (server.is_open(s.producer)) overflow(s.producer);
+        }
+        ++it;
+    }
+}
+
 void Hub::Impl::run(const std::atomic<bool>& stop) {
     {
         std::lock_guard<std::mutex> g(replies_mu);
@@ -592,7 +636,12 @@ void Hub::Impl::run(const std::atomic<bool>& stop) {
         running = false;
         replies.clear();
     }
-    // Shut down: BYE to every connection, then the close handshake.
+    // Shut down: the controls of finished commands, BYE to every connection, then the close handshake.
+    // A command that did not end finds its route closed.
+    for (auto& kv : sessions) {
+        forward_controls(kv.second);
+        for (auto& route : kv.second.routes) route.second.held.reset();
+    }
     for (auto& kv : peers)
         if (!kv.second.closing && server.is_open(kv.first)) {
             wire::Bye b;

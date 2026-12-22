@@ -19,6 +19,9 @@ def mps_available() -> bool:
 
 
 requires_mps = pytest.mark.skipif(not mps_available(), reason="no MPS device")
+# Keep the device in the collection on every host. Its mark selects the
+# local GPU gate even when the hosted Python cannot open an MPS device.
+DEVICES = ["cpu", pytest.param("mps", marks=(pytest.mark.gpu, requires_mps))]
 
 # Suites and cases that need hardware or services absent on a GPU-less hosted runner.
 # Applying these markers here keeps sdk/python/tests selectable as a whole in CI without
@@ -66,6 +69,13 @@ def pytest_collection_modifyitems(items):
             item.add_marker(pytest.mark.timing)
         if (filename, base_name) in _SERIAL_CASES:
             item.add_marker(pytest.mark.serial)
+
+
+@pytest.fixture
+def normal_pressure(monkeypatch):
+    # A warning can shed a frame even when the rate and slot both permit it.
+    from caliper import _ring
+    monkeypatch.setattr(_ring, "current_pressure", lambda: _ring.PressureLevel.NORMAL)
 
 
 @pytest.fixture(scope="module")

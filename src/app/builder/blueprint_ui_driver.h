@@ -643,7 +643,7 @@ public:
             // Only Live Detach must cancel the request during the locked scan.
             const bool busy = s.verb == "click" && page_ == "live" && name == "page:detach" && at_ &&
                               steps_[at_ - 1].verb == "worker" && steps_[at_ - 1].arg == "busy";
-            if (app.worker_busy() != busy) {
+            if (app.has_command_jobs() != busy) {
                 if (!waiting_for_worker_) log_.push_back(busy ? "waiting for a busy worker" : "waiting for an idle worker");
                 waiting_for_worker_ = true;
                 return;
@@ -1112,7 +1112,7 @@ public:
                          // The undo count reads the command registry, which a command on the
                          // session's worker holds: while it runs the fact says "busy", so the
                          // shot never waits on the worker and shows the frame a person sees.
-                         (app.worker_busy() ? std::string("busy") : std::to_string(undo_steps(app))) +
+                         (app.has_command_jobs() ? std::string("busy") : std::to_string(undo_steps(app))) +
                          (chat ? ", chat " + chat->state() : std::string());
 #if CALIPER_WITH_BUILDER
                 if (settings_) facts_ += std::string(", settings ") + (settings_->is_open() ? "open" : "closed");
@@ -1189,7 +1189,7 @@ public:
 #if CALIPER_WITH_BUILDER
                 if (chat->state() == "none") return patience("the chat is not made yet");
                 // The registry is the worker's while a long command runs on it.
-                if (app.worker_busy() || !app.session()) return patience("the session is busy or not open");
+                if (app.has_command_jobs() || !app.session()) return patience("the session is busy or not open");
                 chat_get(*app.session(), *chat, a);
 #else
                 error_ = "chat get: the builder is not in this build";
@@ -1242,7 +1242,7 @@ public:
             }
         } else if (s.verb == "worker") {
             if (s.arg != "busy" && s.arg != "idle") return void(error_ = "worker takes busy or idle");
-            if (app.worker_busy() != (s.arg == "busy")) return patience("the worker is not " + s.arg);
+            if (app.has_command_jobs() != (s.arg == "busy")) return patience("the worker is not " + s.arg);
             next("the worker is " + s.arg);
         } else if (s.verb == "close") {
             if (!close_) return void(error_ = "close: the app gave no close request");

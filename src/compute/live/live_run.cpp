@@ -856,7 +856,7 @@ bool reclaim_orphan_view(const std::string& session, const std::string& name) {
 // The Linux rule has two parts. The object must be a complete control of this
 // session, and its producer lock must be free. No PID takes part: a PID from
 // another namespace can be absent here while its process runs.
-bool reclaim_shm_session(const std::string& session, const SessionFile* stale) {
+bool reclaim_shm_session(const std::string& session, const SessionFile* stale, bool ended) {
     const std::string name = ctl_name(session);
     const LockFd control([&] { return shm_open(name.c_str(), O_RDWR, 0); });
     const int open_error = errno;
@@ -896,7 +896,8 @@ bool reclaim_shm_session(const std::string& session, const SessionFile* stale) {
     if (!identity.ok) return false;
     // The lock is the proof of life. It stays with this descriptor until the
     // name has gone, so the table below cannot change.
-    if (flock(fd, LOCK_EX | LOCK_NB) != 0) return false;
+    while (flock(fd, ended ? LOCK_EX : LOCK_EX | LOCK_NB) != 0)
+        if (errno != EINTR) return false;
     const CtlPeek ctl = peek();
     if (!ctl.ok || !control_is_current(session, st, ctl)) return false;
 
@@ -913,7 +914,7 @@ bool reclaim_shm_session(const std::string& session, const SessionFile* stale) {
 #else
 // Darwin has one PID namespace and no file locks on POSIX shared memory, so
 // the PID in the control is the proof of life there.
-bool reclaim_shm_session(const std::string& session, const SessionFile* stale) {
+bool reclaim_shm_session(const std::string& session, const SessionFile* stale, bool) {
     const std::string name = ctl_name(session);
     const int fd = shm_open(name.c_str(), kPeekFlags, 0);
     if (fd < 0) {
@@ -955,6 +956,18 @@ bool reclaim_shm_session(const std::string& session, const SessionFile* stale) {
     return complete;
 }
 #endif
+
+bool reclaim_ended_session(const std::string& session, int32_t pid) {
+    const CtlPeek ctl = peek_ctl(session);
+    if (ctl.any_version_pid != pid) return true;
+    // The control names its producer and its views, thus no session file is necessary.
+    SessionFile ended;
+    ended.session = session;
+    ended.pid = pid;
+    ended.protocol = (int32_t)ctl.version;
+    ended.start_unix_ms = ctl.start_ms;
+    return reclaim_shm_session(session, &ended, true);
+}
 
 static std::unique_ptr<ShmSource> open_mapping(const std::string& session, void* native_device,
                                         std::string* err, OpenFail* fail,

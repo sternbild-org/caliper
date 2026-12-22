@@ -7,7 +7,9 @@ and :func:`ablate`. ``caliper._controls`` validates and installs structured inte
 """
 from __future__ import annotations
 
+from . import _device
 from . import _limits_gen as _limits
+
 from collections import OrderedDict
 from contextlib import contextmanager
 from contextvars import ContextVar
@@ -546,7 +548,7 @@ def _tokenize_prompt(model, tokenizer, prompt: str):
 
 def _run_clean_forward(model, inputs: dict):
     device = next(model.parameters(), None)
-    dev = device.device if device is not None else "cpu"
+    dev = device.device if device is not None else _device.HOST
     moved = {k: v.to(dev) for k, v in inputs.items()}
     if hasattr(model, "hook_dict") and hasattr(model, "cfg"):
         return model(moved["input_ids"])
@@ -667,10 +669,6 @@ class InterventionExecutor:
 
     def rows(self, indices):
         return rows(self.model, indices)
-
-    @property
-    def suspended(self) -> bool:
-        return id(self.model) in _SUSPENDED.get()
 
     def configure(self, *, dictionary=None, tokenizer=None, dictionary_id=None,
                   resource_guard=None, backend=None) -> None:
@@ -872,7 +870,7 @@ class InterventionExecutor:
             module, _width, _semantic = self._target(point)
             captured = {}
             device = next(self.model.parameters(), None)
-            dev = device.device if device is not None else torch.device("cpu")
+            dev = device.device if device is not None else torch.device(_device.HOST)
 
             def save(_mod, _args, output):
                 if not isinstance(output, torch.Tensor):
@@ -972,14 +970,6 @@ class InterventionReplay:
         self.executor.resource_guard = executor.resource_guard
         self.executor.backend = executor.backend
         self._effects: list = []
-
-    @property
-    def dictionary(self):
-        return self.executor.dictionary
-
-    @property
-    def tokenizer(self):
-        return self.executor.tokenizer
 
     def specifications(self) -> list[dict]:
         effects = sorted(self._effects, key=lambda effect: self.executor.execution_order(effect[1]))

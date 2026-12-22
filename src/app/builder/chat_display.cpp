@@ -1209,11 +1209,11 @@ std::vector<ChatRow> chat_rows(const std::vector<ChatItem>& items, const std::ma
             // "approved" when every approval was given; otherwise each outcome with its count.
             std::string a;
             const int approved = outcomes.count("approved") ? outcomes["approved"] : 0;
-            for (const char* o : {"denied", "timed out", "failed", "decided"})
+            for (const char* o : {"denied", "cancelled", "failed", "decided"})
                 if (outcomes.count(o)) a += (a.empty() ? "" : " \xC2\xB7 ") + std::to_string(outcomes[o]) + " " + o;
             if (approved) a += a.empty() ? std::string("approved") : " \xC2\xB7 " + std::to_string(approved) + " approved";
             g.approvals = a;
-            const bool refused = outcomes.count("denied") || outcomes.count("timed out") || outcomes.count("failed");
+            const bool refused = outcomes.count("denied") || outcomes.count("cancelled") || outcomes.count("failed");
             g.mark = failed ? "failed" : stopped ? "cancelled" : running ? "in_progress" : pending ? "pending" : "completed";
             g.status = chat_tool_status_word(g.mark);
             g.alert = failed || refused;

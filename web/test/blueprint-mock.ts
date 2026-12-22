@@ -3,7 +3,7 @@
 import type { Page } from '@playwright/test';
 import fs from 'node:fs';
 import path from 'node:path';
-import { decodePng, REPO, WEB } from './util.js';
+import { decodePng, REPO, WEB } from '../../tests/support/browser/util.js';
 
 export const ORIGIN = 'http://127.0.0.1:7399';
 export const TOKEN = 'viewer_token-0123456789abcdefghij';
@@ -110,10 +110,14 @@ export async function mockApp(page: Page, app: MockApp, assets = WASM): Promise<
     const args = JSON.parse(req.postData() ?? '{}') as Json;
     app.requests.push({ name, args, headers });
     if (!viewer) return reply(401, { error: 'the session token is missing or wrong' });
-    if (name === 'instrument.list') {
+    // The first scan can finish before the page reads its receipt.
+    if (name === 'instrument.list') return reply(200, { id: 'api-1', ok: true, result: { job: 1 } });
+    if (name === 'events.wait' && args.job === 1 && args.snapshot) {
       const instruments = Object.entries(app.instruments ?? {}).map(([id, title]) =>
         ({ id, title, path: `instruments/${id}`, updated_at: null }));
-      return reply(200, { id: 'api-1', ok: true, result: { instruments } });
+      return reply(200, { id: 'api-2', ok: true, result: {
+        cursor: 1, lost: 0, events: [{ kind: 'job', job: args.job, state: 'done', result: { instruments } }],
+      } });
     }
     if (name === 'page.snapshot') {
       const failure = app.beforeSnapshot?.(args);

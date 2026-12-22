@@ -1,8 +1,8 @@
 #pragma once
 // A child process for the process-level tests (../commands/test_cli.cpp, ../../src/app/api/tests/test_api.cpp):
 // started with posix_spawn, its standard output and error read through one
-// pipe and optional standard input from a second pipe. The child is killed
-// if it is still running when the test ends. POSIX only.
+// pipe and optional standard input from a second pipe. A child that still
+// runs when the test ends gets a request to end (end_child). POSIX only.
 #ifndef _WIN32
 #include <cerrno>
 #include <optional>
@@ -24,6 +24,47 @@ inline bool wait_for_child_stop(pid_t pid) {
     return ::waitid(P_PID, pid, &info, WSTOPPED | WEXITED | WNOWAIT) == 0 &&
            info.si_code == CLD_STOPPED && info.si_status == SIGSTOP;
 }
+
+namespace caliper_test {
+
+// Ends a child of this process. It asks with SIGTERM and waits for the exit, thus the child
+// closes its windows and removes its shared memory. The wait has no limit: the long-test notice
+// (test_notice.h) names a test that waits long. The caller reaps the child. `output` is the read
+// end of the output of the child: the wait empties it, because a full pipe stops a child before
+// its exit.
+inline void end_child(pid_t pid, int output = -1) {
+    siginfo_t info{};
+    // Without this child, its id can belong to another process.
+    if (::waitid(P_PID, pid, &info, WEXITED | WNOHANG | WNOWAIT) != 0) return;
+    const pid_t target = ::getpgid(pid) == pid ? -pid : pid;   // a leader and its process group
+    ::kill(target, SIGTERM);
+    ::kill(target, SIGCONT);   // a stopped process handles SIGTERM only after it continues
+    pollfd event{output, POLLIN, 0};
+    while (event.fd >= 0) {
+        info = {};
+        // WNOWAIT leaves the exit status for the caller.
+        if (::waitid(P_PID, pid, &info, WEXITED | WNOHANG | WNOWAIT) != 0 || info.si_pid == pid) return;
+        char discard[4096];
+        if (::poll(&event, 1, 10) > 0 && ::read(output, discard, sizeof discard) == 0) event.fd = -1;
+    }
+    while (::waitid(P_PID, pid, &info, WEXITED | WNOWAIT) != 0 && errno == EINTR) {}
+}
+
+// The same for a process of src/core/platform/subprocess.h. Its terminate() sends SIGKILL after
+// a grace time, thus a test does not call it. The caller reads the output of a child that can
+// fill its pipe.
+template <class Process>
+auto end_process(Process& process) {
+    decltype(process.terminate(0)) status;
+    process.close_stdin();
+    if (!process.try_wait(&status)) {
+        end_child(static_cast<pid_t>(process.pid()));
+        process.wait_for(-1, &status);
+    }
+    return status;
+}
+
+}  // namespace caliper_test
 
 struct Proc {
     pid_t pid = -1;
@@ -155,7 +196,7 @@ struct Proc {
     }
     ~Proc() {
         if (pid > 0) {
-            ::kill(pid, SIGKILL);
+            caliper_test::end_child(pid, out);
             ::waitpid(pid, &status, 0);
         }
         if (out >= 0) ::close(out);

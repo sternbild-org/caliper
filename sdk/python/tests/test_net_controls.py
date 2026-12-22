@@ -846,12 +846,14 @@ def test_interpretation_ack_precedes_early_completion(mode, ctl, make_server, tm
 
     def send(port, link, frame):
         message = w.decode(frame)
-        original_send(port, link, frame)
-        if isinstance(message, w.ControlReply) and message.op == "interpret":
+        reply = isinstance(message, w.ControlReply) and message.op == "interpret"
+        if reply:
+            # The native sender can deliver a reply before it returns to Python.
             sent.append(message.status)
-            if message.status == "queued":
-                busy_at_ack.append(ctl.busy)
-                acknowledged.set()
+        original_send(port, link, frame)
+        if reply and message.status == "queued":
+            busy_at_ack.append(ctl.busy)
+            acknowledged.set()
 
     def factory():
         assert acknowledged.is_set(), "The run saw work before the queue acknowledgment."

@@ -8,6 +8,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <cerrno>
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
@@ -484,11 +485,13 @@ AgentPermissionsLock::AgentPermissionsLock(const std::string& path) {
                        lock);
         return;
     }
-    if (::flock(fd_, LOCK_EX) != 0) {
+    // Settings save on the frame thread. Another process can hold the lock indefinitely.
+    if (::flock(fd_, LOCK_EX | LOCK_NB) != 0) {
+        const bool busy = errno == EWOULDBLOCK;
         ::close(fd_);
         fd_ = -1;
-        error_ = Error(caliper_codes::kPermissionsLockFailed, "The agent permissions could not be saved: their lock cannot be taken.",
-                       lock);
+        error_ = busy ? Error(caliper_codes::kCommandBusy, "Another process holds the permissions file.", lock)
+                      : Error(caliper_codes::kPermissionsLockFailed, "The permissions lock cannot be taken.", lock);
     }
 #else
     (void)path;

@@ -186,7 +186,7 @@ JobSystem::Submission JobSystem::start(std::string label, std::function<void(con
     if (stopped_) return {0, "The job system is closed."};
     reap_finished_locked();
     auto job = std::make_unique<Job>();
-    job->id = next_id_++;
+    job->id = caliper_builder::next_job_id();
     job->label = std::move(label);
     job->block.ctl.struct_size = sizeof(CaliperJobControl);
     job->block.ctl.cancelled = &Job::cancelled;
@@ -204,8 +204,7 @@ JobSystem::Submission JobSystem::start(std::string label, std::function<void(con
                      raw->id, raw->label.c_str(), status);
         return Submission{raw->id, reason};
     };
-    if (critical_pressure_.load(std::memory_order_acquire) ||
-        current_memory_pressure_level() == MemoryPressureLevel::kCritical) {
+    if (critical_pressure()) {
         return refuse("refused: critical system memory pressure",
                       "The job was refused due to critical system memory pressure.");
     }
@@ -336,7 +335,7 @@ uint64_t JobSystem::add_remote_view(JobView view) {
         if (finished == remote_jobs_.end()) return 0;
         remote_jobs_.erase(finished);
     }
-    const uint64_t id = next_id_++;
+    const uint64_t id = caliper_builder::next_job_id();
     view.id = id;
     RemoteJob remote{std::move(view), false, false, track(events_)};
     // A short child job may already have ended at its first publication.
@@ -503,6 +502,11 @@ bool JobSystem::cancel_all_and_join(std::chrono::milliseconds deadline, bool kee
         jobs_.swap(taken);
     }
     return n == 0;
+}
+
+bool JobSystem::critical_pressure() const {
+    return critical_pressure_.load(std::memory_order_acquire) ||
+           current_memory_pressure_level() == MemoryPressureLevel::kCritical;
 }
 
 void JobSystem::on_memory_pressure(MemoryPressureLevel level) {

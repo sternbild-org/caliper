@@ -12,9 +12,8 @@ import torch
 import caliper
 from caliper import _ring
 from caliper._convert import SERIES_CAPACITY, plan_points, plan_show
-from conftest import mps_available
+from conftest import DEVICES, mps_available
 
-DEVICES = ["cpu"] + (["mps"] if mps_available() else [])
 
 
 class FakeEvent:
@@ -129,6 +128,7 @@ class _Clock:
         return getattr(time, name)
 
 
+@pytest.mark.usefixtures("normal_pressure")
 def test_rate_limit(fake, monkeypatch):
     x = torch.rand(8, 8)
     clock = _Clock()
@@ -149,6 +149,7 @@ def test_rate_limit(fake, monkeypatch):
 # ---------------------------------------------------------------------------
 # slot choice
 # ---------------------------------------------------------------------------
+@pytest.mark.usefixtures("normal_pressure")
 def test_slot_choice_skips_published_reading_and_pending():
     tr = FakeTransport()
     ring = _ring.SnapshotRing(tr, rate=0)
@@ -278,7 +279,7 @@ def test_numpy_points_reject_cuda_labels_with_cuda_default():
         plan_points(coords, labels)
 
 
-@pytest.mark.gpu
+@pytest.mark.gpu(devices=2)
 @pytest.mark.skipif(
     not torch.cuda.is_available() or torch.cuda.device_count() < 2,
     reason="requires two CUDA devices",
@@ -343,6 +344,7 @@ def test_series_appends_every_call_and_wraps(fake, device, monkeypatch):
     assert fake.allocs[0][4] == 1                      # one slot (ViewSpec.slots == 1)
 
 
+@pytest.mark.usefixtures("normal_pressure")
 def test_series_never_consults_reading_slot():
     tr = FakeTransport(reading={0})
     route = caliper._attach_transport(tr, rate=0)
@@ -355,6 +357,7 @@ def test_series_never_consults_reading_slot():
         caliper._detach_transport(route)
 
 
+@pytest.mark.gpu
 @pytest.mark.skipif(not mps_available(), reason="no MPS device")
 def test_series_cpu_then_device_values_keeps_history(fake):
     for i in range(10):

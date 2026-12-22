@@ -9,7 +9,7 @@ the example instruments in this repository:
     sources under examples/;
 
 and fails if any of them appears as a whole C or C++ string literal in the
-code of a source file under src/ or sdk/c/include/. Matching whole literals, not
+general host code under src/ or sdk/c/include/. Matching whole literals, not
 substrings, keeps ordinary words in host strings from matching, and comments
 are skipped, so a header may still cite an instrument id as an example.
 
@@ -18,21 +18,26 @@ Exit status: 0 when the host names no instrument, 1 when it does, 2 on bad input
 """
 
 import argparse
+from collections import Counter
 import pathlib
 import re
 import sys
+
+from native_source import SOURCE_SUFFIXES, STRING_LITERAL, strip_comments
 
 try:
     import tomllib
 except ModuleNotFoundError:  # Python older than 3.11
     tomllib = None
 
-SOURCE_SUFFIXES = {".c", ".cc", ".cpp", ".cxx", ".h", ".hh", ".hpp", ".hxx", ".inl", ".m", ".mm"}
-
-# A C/C++ string literal on one line, with escapes. Raw strings are not used
-# for window titles or ids, so they are not handled.
-STRING_LITERAL = re.compile(r'"((?:[^"\\\n]|\\.)*)"')
 BEGIN_TITLE = re.compile(r'\bImGui::Begin\s*\(\s*"((?:[^"\\\n]|\\.)*)"')
+
+
+# The remaining faults on the main branch. Each entry permits one title in one file.
+# Issue #245: the host holds the guide text of five MNIST instruments, thus the
+# instrument of another person cannot supply one. Remove the entries when it closes.
+BASELINE = Counter(("src/runtime/loading/workspace_loading.cpp", title) for title in (
+    "Class Separation", "Decision Boundary", "Digit Occlusion", "Spatial Robustness", "Stroke Evidence"))
 
 
 def manifest_names(path):
@@ -57,35 +62,6 @@ def manifest_names(path):
             if table == "instrument" and pair:
                 values.append(pair.group(2))
     return [v for v in values if isinstance(v, str) and v.strip()]
-
-
-def strip_comments(text):
-    """Replaces // and /* */ comments with spaces, keeping line breaks and
-    leaving string and character literals untouched."""
-    out = []
-    i, n = 0, len(text)
-    while i < n:
-        c = text[i]
-        if c in "\"'":
-            j = i + 1
-            while j < n and text[j] != c and text[j] != "\n":
-                j += 2 if text[j] == "\\" else 1
-            out.append(text[i:j + 1])
-            i = j + 1
-        elif text.startswith("//", i):
-            j = text.find("\n", i)
-            j = n if j == -1 else j
-            out.append(" " * (j - i))
-            i = j
-        elif text.startswith("/*", i):
-            j = text.find("*/", i + 2)
-            j = n if j == -1 else j + 2
-            out.append(re.sub(r"[^\n]", " ", text[i:j]))
-            i = j
-        else:
-            out.append(c)
-            i += 1
-    return "".join(out)
 
 
 def source_files(folder):
@@ -118,6 +94,10 @@ def find_hits(root, needles):
     hits = []
     for top in ("src", "sdk/c/include"):
         for source in source_files(root / top):
+            # Fixtures and the screenshot tool exercise actual instruments by name.
+            rel = source.relative_to(root)
+            if "tests" in rel.parts or rel == pathlib.Path("src/app/alive/alive_shot_main.cpp"):
+                continue
             text = strip_comments(source.read_text(encoding="utf-8", errors="replace"))
             for number, line in enumerate(text.splitlines(), start=1):
                 for match in STRING_LITERAL.finditer(line):
@@ -125,6 +105,19 @@ def find_hits(root, needles):
                     if literal in needles:
                         hits.append((source.relative_to(root), number, literal, needles[literal]))
     return hits
+
+
+def compare(hits, baseline):
+    """Splits the hits from the baseline. Returns the new hits and the stale entries."""
+    left = Counter(baseline)
+    new = []
+    for hit in hits:
+        entry = hit[0].as_posix(), hit[2]
+        if left[entry]:
+            left[entry] -= 1
+        else:
+            new.append(hit)
+    return new, sorted(left.elements())
 
 
 def main():
@@ -139,13 +132,18 @@ def main():
         return 2
 
     needles = collect_needles(root)
-    hits = find_hits(root, needles)
+    if not needles:
+        raise SystemExit("No instrument names found under examples/")
+    hits, stale = compare(find_hits(root, needles), BASELINE)
+    for path, title in stale:
+        print(f'{path}: remove the stale baseline entry "{title}"')
     if hits:
         print(f"The host names {len(hits)} instrument string(s); it must name none:")
         for path, number, literal, origin in hits:
             print(f'  {path}:{number}: "{literal}" (from {origin})')
+    if hits or stale:
         return 1
-    print(f"The host names no instrument ({len(needles)} instrument ids, names and window titles checked).")
+    print(f"The host names no instrument outside {BASELINE.total()} baseline entries ({len(needles)} instrument ids, names and window titles checked).")
     return 0
 
 

@@ -344,14 +344,20 @@ public:
         if (queue_ == nil) return start_failed("no Metal command queue");
 
         if (!create_font_sampler()) return start_failed("no Metal font sampler");
-        NSWindow* nswin = glfwGetCocoaWindow(window);
-        if (nswin == nil) return start_failed("the window has no Cocoa window");
-        layer_ = [CAMetalLayer layer];
-        layer_.device = device_;
-        layer_.pixelFormat = MTLPixelFormatBGRA8Unorm;
-        layer_.framebufferOnly = YES;
-        nswin.contentView.layer = layer_;
-        nswin.contentView.wantsLayer = YES;
+        // A window that its creator hides (a hidden run of the app, a test) shows no frame. Its
+        // frames go to a texture of this renderer, thus the window server gives it no surface.
+        // The start decides this, because a person can also hide the window of the app (Cmd+H).
+        offscreen_ = !glfwGetWindowAttrib(window, GLFW_VISIBLE);
+        if (!offscreen_) {
+            NSWindow* nswin = glfwGetCocoaWindow(window);
+            if (nswin == nil) return start_failed("the window has no Cocoa window");
+            layer_ = [CAMetalLayer layer];
+            layer_.device = device_;
+            layer_.pixelFormat = MTLPixelFormatBGRA8Unorm;
+            layer_.framebufferOnly = YES;
+            nswin.contentView.layer = layer_;
+            nswin.contentView.wantsLayer = YES;
+        }
 
         // ImGui core/ImPlot contexts are host-owned and already created; only
         // the GLFW + Metal *backends* belong to this renderer.
@@ -377,8 +383,8 @@ public:
 
     void new_frame_with_input(const std::function<void()>& input) override {
         @autoreleasepool {
-            // Hidden windows have no display swapchain vsync to pace nextDrawable();
-            // drain the previous submission so at most one frame is in flight while
+            // A hidden window has no display to pace its frames, and its frames share one
+            // texture: drain the previous submission so at most one frame is in flight while
             // CPU work between frames still overlaps GPU execution. Keep
             // last_submission_ intact so last_frame_submission() still reports it.
             if (window_ != nullptr && !glfwGetWindowAttrib(window_, GLFW_VISIBLE) && last_submission_ != nil) {
@@ -391,21 +397,25 @@ public:
 
             int w = 0, h = 0;
             glfwGetFramebufferSize(window_, &w, &h);
-            if (w > 0 && h > 0)
-                layer_.drawableSize = CGSizeMake((CGFloat)w, (CGFloat)h);
-
             const auto wait0 = std::chrono::steady_clock::now();
-            drawable_ = [layer_ nextDrawable];   // may be nil under load
+            if (offscreen_) {
+                frame_tex_ = offscreen_frame(w, h);
+            } else {
+                if (w > 0 && h > 0)
+                    layer_.drawableSize = CGSizeMake((CGFloat)w, (CGFloat)h);
+                drawable_ = [layer_ nextDrawable];   // may be nil under load
+                frame_tex_ = drawable_ ? drawable_.texture : nil;
+            }
             drawable_wait_ms_ = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - wait0).count();
-            had_drawable_ = drawable_ != nil;
+            had_drawable_ = frame_tex_ != nil;
 
-            pass_desc_.colorAttachments[0].texture = drawable_ ? drawable_.texture : nil;
+            pass_desc_.colorAttachments[0].texture = frame_tex_;
             pass_desc_.colorAttachments[0].loadAction = MTLLoadActionClear;
             pass_desc_.colorAttachments[0].storeAction = MTLStoreActionStore;
             pass_desc_.colorAttachments[0].clearColor =
                 MTLClearColorMake(0.05, 0.05, 0.08, 1.0);   // == GL glClearColor
 
-            if (drawable_ != nil) {
+            if (frame_tex_ != nil) {
                 // A one-shot readback requests encoder diagnostics. Keep the
                 // ordinary command buffer for continuous gesture recording.
                 const bool capture = cap_->state.load() == kCapArmed;
@@ -433,14 +443,14 @@ public:
     void render(int /*fb_w*/, int /*fb_h*/) override {
         @autoreleasepool {
             ImGui::Render();                       // consume the frame regardless
-            if (frame_enc_ != nil && drawable_ != nil && frame_cmd_ != nil) {
+            if (frame_enc_ != nil && frame_cmd_ != nil) {
                 draw_ui(frame_cmd_, frame_enc_);
                 [frame_enc_ endEncoding];
                 const bool captured = copy_for_capture();   // before present, in the same command buffer
                 if (!captured) {
                     log_frame_errors(frame_cmd_, "window frame", frame_error_logs_);
                 }
-                [frame_cmd_ presentDrawable:drawable_];
+                if (drawable_ != nil) [frame_cmd_ presentDrawable:drawable_];
                 stats_gpu_time(frame_cmd_, kGpuFrame);
                 [frame_cmd_ commit];
                 inflight_cmds_[inflight_slot_] = frame_cmd_;
@@ -452,17 +462,35 @@ public:
             frame_enc_ = nil;
             frame_cmd_ = nil;
             drawable_ = nil;
+            frame_tex_ = nil;
             stats_frame();
         }
     }
 
-    // ---- Window capture: the presented frame, copied in the frame's own
+    // The target of the frames of a hidden window, at the framebuffer's size and in the
+    // layer's format. The next frame waits for the last submission, thus one texture is enough.
+    id<MTLTexture> offscreen_frame(int w, int h) {
+        if (w <= 0 || h <= 0) return nil;
+        if (offscreen_tex_ == nil || offscreen_tex_.width != (NSUInteger)w || offscreen_tex_.height != (NSUInteger)h) {
+            MTLTextureDescriptor* d =
+                [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatBGRA8Unorm
+                                                                   width:(NSUInteger)w
+                                                                  height:(NSUInteger)h
+                                                               mipmapped:NO];
+            d.usage = MTLTextureUsageRenderTarget;
+            d.storageMode = MTLStorageModePrivate;
+            offscreen_tex_ = [device_ newTextureWithDescriptor:d];
+        }
+        return offscreen_tex_;
+    }
+
+    // ---- Window capture: the window's frame, copied in the frame's own
     // command buffer after the ImGui pass and before present, never waited
     // for on the frame thread. ----
-    bool window_capture_supported() const override { return layer_ != nil; }
+    bool window_capture_supported() const override { return window_ != nullptr; }
 
     bool window_capture_request() override {
-        if (layer_ == nil) return false;
+        if (window_ == nullptr) return false;
         const int s = cap_->state.load();
         if (s == kCapArmed || s == kCapCopying) return true;   // the next result serves it
         cap_buf_ = nil;
@@ -500,6 +528,7 @@ public:
         const std::string path = trace_path_;
         dispatch_group_t writes = trace_writes_;
         if (caliper_load::file) {
+            // Nothing presents the frame of a hidden window: the call on nil does nothing.
             [drawable_ addPresentedHandler:^(id<MTLDrawable> shown) {
                 const auto ns = static_cast<std::int64_t>(shown.presentedTime * 1e9);
                 if (ns > 0) caliper_load::record("pen.presented", frame, ns, ns);
@@ -573,9 +602,9 @@ public:
     // Returns true when this frame's command buffer received a capture completion handler.
     bool copy_for_capture() {
         const bool requested = cap_->state.load() == kCapArmed;
-        if ((!requested && trace_path_.empty()) || drawable_ == nil) return false;
-        id<MTLTexture> t = drawable_.texture;
-        if (t == nil || t.framebufferOnly || t.pixelFormat != MTLPixelFormatBGRA8Unorm) return false;
+        if ((!requested && trace_path_.empty()) || frame_tex_ == nil) return false;
+        id<MTLTexture> t = frame_tex_;
+        if (t.framebufferOnly || t.pixelFormat != MTLPixelFormatBGRA8Unorm) return false;
         const NSUInteger w = t.width, h = t.height, bpr = w * 4;
         id<MTLBuffer> buf = [device_ newBufferWithLength:bpr * h options:MTLResourceStorageModeShared];
         id<MTLBlitCommandEncoder> blit = buf ? [frame_cmd_ blitCommandEncoder] : nil;
@@ -640,7 +669,10 @@ public:
         pass_desc_ = nil;
         queue_ = nil;
         layer_ = nil;
+        frame_tex_ = nil;
+        offscreen_tex_ = nil;
         device_ = nil;
+        window_ = nullptr;
     }
 
     // ---- Texture ops. id table maps an opaque uint64 -> strong MTLTexture;
@@ -1196,7 +1228,10 @@ private:
     std::vector<ImVector<ImDrawCmd>> ui_commands_;
     id<MTLDevice>               device_ = nil;
     id<MTLCommandQueue>         queue_  = nil;
-    CAMetalLayer*               layer_  = nil;
+    CAMetalLayer*               layer_  = nil;   // of a window that is visible at the start
+    bool                        offscreen_ = false;     // the window is hidden at the start
+    id<MTLTexture>              offscreen_tex_ = nil;   // the frames of a hidden window
+    id<MTLTexture>              frame_tex_ = nil;       // the target of the current frame
     MTLRenderPassDescriptor*    pass_desc_ = nil;
     id<MTLComputePipelineState> cmap_pipeline_ = nil;
 

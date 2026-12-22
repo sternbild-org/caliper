@@ -38,7 +38,9 @@ and draw any frame due. Thus view readbacks are deterministic.
 """
 from __future__ import annotations
 
+from . import _device
 from . import _limits_gen as _limits
+
 import ctypes
 import math
 import os
@@ -89,7 +91,7 @@ class WindowTransport:
         dt = _dtype_name(dtype)
         nbytes = max(4, math.prod(shape) * (4 if dt == "float32" else 1))
         buf = _native().SharedBuffer(nbytes)
-        dev = "mps" if spec.device.type == "mps" else "cpu"
+        dev = _device.slot(spec.device)[0]
         t = torch.from_dlpack(buf.dlpack(dev, dt, list(shape)))
         self._bufs[(name, slot, role)] = buf
         return t

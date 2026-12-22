@@ -59,6 +59,12 @@ MAX_WARNING_CHARS = 1024
 MAX_TITLE_CHARS = 256
 # END generated limits
 
+# This file runs by path without the package. Keep the framework name of the host
+# in a generated block because the device module of the package is not importable.
+# BEGIN generated host device
+_HOST_DEVICE = "cpu"
+# END generated host device
+
 PICKLE_WARNING = "loaded weights-only from a pickle file"
 
 # (numpy kind, item size) to the catalog's dtype names.
@@ -185,7 +191,7 @@ class Writer:
     def torch_weights(self, file):
         """Loads a torch checkpoint weights-only and writes each of its tensors.
 
-        The only call is torch.load(file, map_location="cpu", weights_only=True),
+        The only call is torch.load(file, map_location=_HOST_DEVICE, weights_only=True),
         which refuses any pickled object that is not a tensor or a plain
         container. Nested dicts and lists are walked, and each tensor's key path
         ("layers.0.attn.weight") becomes its title, with the output name made
@@ -194,7 +200,9 @@ class Writer:
         written."""
         import torch
 
-        state = torch.load(file, map_location="cpu", weights_only=True)
+        # torch.load accepts a device name for every tensor it rebuilds. It refuses
+        # a callable for wrapper subclasses and for tensors stored as numpy arrays.
+        state = torch.load(file, map_location=_HOST_DEVICE, weights_only=True)
         written = []
         skipped = [0]
 
@@ -266,7 +274,7 @@ class Writer:
             t = t.float()
             warnings.append("converted from bf16 to f32")
         try:
-            array = t.cpu().numpy()
+            array = t.numpy()  # torch_weights loads every tensor on the host
             catalog_dtype(array.dtype)
         except (TypeError, RuntimeError) as e:
             self.warn("The tensor %s was skipped: %s." % (key or "(top level)", e))

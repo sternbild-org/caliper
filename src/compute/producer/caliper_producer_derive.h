@@ -32,7 +32,7 @@
  *   - Time and memory: one run of all passes is one submit, whose GPU time
  *     the caller compares with time_limit_ms to set the program's rate, and
  *     the resources, counters and bound tensors stay inside memory_limit_bytes.
- * On a platform without the Metal runtime, both functions answer
+ * In a build without a producer runtime, both functions answer
  * CALIPER_PRODUCER_UNSUPPORTED with the code "program.unavailable".
  */
 #ifndef CALIPER_PRODUCER_DERIVE_H

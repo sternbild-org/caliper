@@ -1,7 +1,9 @@
 """Library adapter over TransformerLens, circuit-tracer, and SAELens."""
 from __future__ import annotations
 
+from .. import _device
 from .. import _limits_gen as _limits
+
 from collections.abc import Sequence
 from contextlib import contextmanager
 import gc
@@ -35,9 +37,9 @@ from ._graph import (
 )
 from .._autorelease_mac import autorelease_scope
 from ._labels import token_label
-from ._memory import mps_batch_pool_scope
+from ._memory import buffer_batch_pool_scope
 
-os.environ.setdefault("TRANSFORMERLENS_ALLOW_MPS", "1")
+_device.enable_transformer_backend()
 
 WINDOW_TOKENS = _limits.PY_INTERP_WINDOW_TOKENS
 DEFAULT_CORPUS = (
@@ -55,22 +57,16 @@ _GEMMA_2B_CANONICAL_L0 = (
 
 
 def default_device() -> torch.device:
-    """Select CUDA, MPS, or CPU explicitly."""
-    if torch.cuda.is_available():
-        return torch.device("cuda")
-    if torch.backends.mps.is_available():
-        return torch.device("mps")
-    return torch.device("cpu")
+    return torch.device(_device.preferred())
 
 
-def mps_cleanup(device=None) -> None:
-    """Release Python garbage and flush the Metal allocator cache."""
+def _release_buffers(device=None) -> None:
+    """Drain queued work before the framework releases cached memory."""
     gc.collect()
-    dev = torch.device(device) if device is not None else None
-    if (dev is not None and dev.type == "mps") or (dev is None and torch.backends.mps.is_available()):
-        if torch.backends.mps.is_available():
-            torch.mps.synchronize()
-            torch.mps.empty_cache()
+    if (device is None or _device.working_set(device)) and _device.available(_device.BUFFER):
+        module = _device.backend(_device.BUFFER)
+        module.synchronize()
+        module.empty_cache()
 
 
 def _emit_progress(callback, stage: str, label: str, done: int | None = None,
@@ -694,7 +690,7 @@ class Backend:
             "corrupted_metric": corrupt_val,
             "normalizer": denom,
             "grid": grid,
-            "recovery": grid.cpu().tolist(),
+            "recovery": grid.to(_device.HOST).tolist(),
             "layers": n_layers,
             "positions": n_pos,
         }
@@ -762,7 +758,7 @@ class Backend:
                 except ValueError:
                     continue
                 _, acts = self.activations(ids, sparse=False)
-                feat_acts = acts[layer, :, feature].float().cpu()
+                feat_acts = acts[layer, :, feature].float().to(_device.HOST)
                 if feat_acts.numel() > 1 and bos_id is not None and int(ids[0, 0].item()) == int(bos_id):
                     feat_acts = feat_acts.clone()
                     feat_acts[0] = 0.0
@@ -770,7 +766,7 @@ class Backend:
                 val = float(feat_acts[pos].item())
                 if val <= 0.0:
                     continue
-                entry = (val, -doc_idx, pos, ids[0].cpu().tolist(), feat_acts.tolist(), f"prompt-{doc_idx}")
+                entry = (val, -doc_idx, pos, ids[0].to(_device.HOST).tolist(), feat_acts.tolist(), f"prompt-{doc_idx}")
                 if len(heap) < limit:
                     heapq.heappush(heap, entry)
                 elif (val, -doc_idx) > (heap[0][0], heap[0][1]):
@@ -896,7 +892,7 @@ class Backend:
         ids = self.tokenize(prompt)
         self.record_prompt(prompt)
         active_guard = guard if guard is not None else self.guard
-        eff_batch = int(batch_size) if batch_size is not None else (256 if self.device.type == "mps" else 512)
+        eff_batch = int(batch_size) if batch_size is not None else (256 if _device.working_set(self.device) else 512)
         settings = {
             "max_n_logits": max_n_logits,
             "desired_logit_prob": float(desired_logit_prob),
@@ -918,7 +914,7 @@ class Backend:
                 settings=settings, guard=active_guard,
             )
 
-        with internal_forward(), autorelease_scope(self.device), mps_batch_pool_scope(self.device):
+        with internal_forward(), autorelease_scope(self.device), buffer_batch_pool_scope(self.device):
             if active_guard is not None:
                 active_guard.check("attribute start")
             _emit_progress(cb, "attribution", "Tracing: starting attribution")
@@ -938,11 +934,11 @@ class Backend:
                 active_guard.check("attribute complete")
 
         _emit_progress(cb, "pruning", "Pruning attribution graph")
-        ct_graph.to("cpu")
-        ct_graph.input_tokens = ct_graph.input_tokens.cpu()
-        ct_graph.activation_values = ct_graph.activation_values.cpu()
-        ct_graph.selected_features = ct_graph.selected_features.cpu()
-        mps_cleanup(self.device)
+        ct_graph.to(_device.HOST)
+        ct_graph.input_tokens = ct_graph.input_tokens.to(_device.HOST)
+        ct_graph.activation_values = ct_graph.activation_values.to(_device.HOST)
+        ct_graph.selected_features = ct_graph.selected_features.to(_device.HOST)
+        _release_buffers(self.device)
 
         pruned = prune_graph(
             ct_graph,
@@ -953,7 +949,7 @@ class Backend:
         n_logits = len(ct_graph.logit_targets)
         logit_weights = torch.zeros(ct_graph.adjacency_matrix.shape[0], dtype=torch.float32)
         if n_logits > 0:
-            logit_weights[-n_logits:] = ct_graph.logit_probabilities.float().cpu()
+            logit_weights[-n_logits:] = ct_graph.logit_probabilities.float().to(_device.HOST)
         infl = compute_node_influence(ct_graph.adjacency_matrix, logit_weights)
 
         _emit_progress(cb, "publishing", "Publishing attribution graph")
@@ -991,13 +987,13 @@ class Backend:
     def _logit_only_graph(self, ids: torch.Tensor, *, max_n_logits: int, desired_logit_prob: float,
                           max_nodes: int, max_edges: int, trace_id: str, settings: dict | None = None,
                           guard=None) -> Graph:
-        logits = self.forward_logits(ids, guard=guard)[0, -1].float().cpu()
+        logits = self.forward_logits(ids, guard=guard)[0, -1].float().to(_device.HOST)
         probs = logits.softmax(-1)
         order = torch.argsort(probs, descending=True, stable=True)[:max_n_logits]
         cum = probs[order].cumsum(0)
         take = min(len(order), int((cum < desired_logit_prob).sum().item()) + 1)
         chosen = order[:max(1, take)].tolist()
-        input_ids = ids[0].cpu().tolist()
+        input_ids = ids[0].to(_device.HOST).tolist()
         n_layers = int(self.model.cfg.n_layers)
         tokens = [
             {"position": p, "token_id": int(t), "text": token_label(self.tokenizer, int(t))}
@@ -1080,7 +1076,7 @@ def _build_tiny_tokenizer(d_vocab: int = 128):
 
 def make_tiny_backend(
     *,
-    device: str | torch.device = "cpu",
+    device: str | torch.device = _device.HOST,
     dtype: torch.dtype = torch.float32,
     n_layers: int = 2,
     d_model: int = 16,
@@ -1145,7 +1141,7 @@ def make_tiny_backend(
 
 def make_tiny_sae_backend(
     *,
-    device: str | torch.device = "cpu",
+    device: str | torch.device = _device.HOST,
     dtype: torch.dtype = torch.float32,
     layer: int = 0,
     d_model: int = 16,
@@ -1184,7 +1180,7 @@ def make_tiny_sae_backend(
         d_in=d_model,
         d_sae=n_features,
         dtype=str_dtype,
-        device="cpu",
+        device=_device.HOST,
         metadata=SAEMetadata(
             model_name="tiny-sae-lm",
             hook_name=f"blocks.{layer}.hook_resid_pre",
@@ -1275,7 +1271,7 @@ def _load_local_transcoder_set(dict_dir: Path, n_layers: int, *, device: torch.d
         with autorelease_scope(device):
             tc_modules[layer] = load_gemma_scope_transcoder(str(npz_path), layer, device=device, dtype=dtype)
         _emit_progress(progress, "transcoders", f"Loading transcoders ({layer + 1}/{n_layers})", layer + 1, n_layers)
-    mps_cleanup(device)
+    _release_buffers(device)
     scan = "gemma" if "gemma-scope" in str(dict_dir) else dict_dir.name
     return TranscoderSet(
         tc_modules,
@@ -1313,7 +1309,7 @@ def load_backend(
     """Load a staged ``ReplacementModel`` or ``HookedTransformer`` (+ optional ``SAE``) backend."""
     if str(model_ref) == "tiny-lm":
         _emit_progress(progress, "weights", "Loading model weights (stage 1/3)")
-        dev = torch.device(device) if device is not None else torch.device("cpu")
+        dev = torch.device(device) if device is not None else torch.device(_device.HOST)
         dt = dtype if dtype is not None else torch.float32
         backend = make_tiny_backend(device=dev, dtype=dt, guard=guard)
         if dictionary_ref is not None:
@@ -1328,7 +1324,7 @@ def load_backend(
         return backend
 
     dev = torch.device(device) if device is not None else default_device()
-    dt = dtype if dtype is not None else (torch.bfloat16 if dev.type in ("mps", "cuda") else torch.float32)
+    dt = dtype if dtype is not None else (torch.bfloat16 if _device.indexed(dev) or _device.working_set(dev) else torch.float32)
     model_path = Path(str(model_ref))
     is_local_model = model_path.is_dir()
     official_name = _infer_official_tl_name(model_path) if is_local_model else str(model_ref)
@@ -1369,7 +1365,7 @@ def load_backend(
                     device=dev,
                     dtype=dt,
                 )
-            mps_cleanup(dev)
+            _release_buffers(dev)
             if guard is not None:
                 guard.check("backend model loaded")
 
@@ -1394,7 +1390,7 @@ def load_backend(
 
             model._configure_replacement_model(transcoders)
             model.eval()
-            mps_cleanup(dev)
+            _release_buffers(dev)
             if guard is not None:
                 guard.check("backend transcoders loaded")
 
@@ -1439,7 +1435,7 @@ def load_backend(
                 dtype=dt,
             )
         model.eval()
-        mps_cleanup(dev)
+        _release_buffers(dev)
         if guard is not None:
             guard.check("backend model loaded")
 
@@ -1453,17 +1449,17 @@ def load_backend(
                 sae = dictionary_ref.to(device=dev, dtype=dt)
                 dict_id = str(getattr(sae.cfg.metadata, "neuronpedia_id", None) or "sae")
             elif Path(str(dictionary_ref)).is_dir():
-                sae = SAE.load_from_disk(str(dictionary_ref), device="cpu").to(device=dev, dtype=dt)
+                sae = SAE.load_from_disk(str(dictionary_ref), device=_device.HOST).to(device=dev, dtype=dt)
                 dict_id = Path(str(dictionary_ref)).name
             else:
                 if not sae_id:
                     raise ValueError("sae_id is required when loading a SAELens release by name")
                 sae = SAE.from_pretrained(
-                    release=str(dictionary_ref), sae_id=sae_id, device="cpu", dtype=str_dtype
+                    release=str(dictionary_ref), sae_id=sae_id, device=_device.HOST, dtype=str_dtype
                 ).to(device=dev, dtype=dt)
                 dict_id = f"{dictionary_ref}:{sae_id}"
             sae.eval()
-            mps_cleanup(dev)
+            _release_buffers(dev)
             if guard is not None:
                 guard.check("backend sae loaded")
         view = DictionaryView(sae, kind="sae", n_model_layers=int(model.cfg.n_layers), dictionary_id=dict_id, device=dev)

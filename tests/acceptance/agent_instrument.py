@@ -43,9 +43,12 @@ import time
 import zlib
 from pathlib import Path
 
+from approval import command_answer
 from mnist_history import HISTORY_STEPS, check_kept_steps, history_ready
 
 ROOT = Path(__file__).resolve().parents[2]
+sys.path.append(str(ROOT / "tests" / "support"))
+from process_end import end_processes
 if str(ROOT / "sdk" / "python") not in sys.path:
     sys.path.insert(0, str(ROOT / "sdk" / "python"))
 
@@ -175,18 +178,7 @@ class Mcp:
         r = self.request("tools/call", {"name": tool, "arguments": arguments})
         if "result" not in r:
             raise Fail(f"{tool}: {r}")
-        return r["result"]
-
-
-def stop_proc(p: subprocess.Popen | None) -> None:
-    if p is None or p.poll() is not None:
-        return
-    p.send_signal(signal.SIGTERM)
-    try:
-        p.wait(20)
-    except subprocess.TimeoutExpired:
-        p.kill()
-        p.wait()
+        return command_answer(self.request, r["result"])
 
 
 def alive(pid: int) -> bool:
@@ -848,16 +840,14 @@ def run_all(a: argparse.Namespace, driver=drive, prepare_workspace=None) -> dict
                     p.stdin.close()
             except OSError:
                 pass
-            stop_proc(p)
-        alog.close()
-        left = [pid for pid in sorted(child_pids | own_pids) if alive(pid)]
-        for pid in left:
-            try:
-                os.kill(pid, signal.SIGKILL)
-            except OSError:
-                pass
-        if left and sys.exc_info()[0] is None:
-            raise Fail(f"child processes left alive: {left}")
+        try:
+            end_processes(*reversed(procs))
+        finally:
+            alog.close()
+            left = [pid for pid in sorted(child_pids | own_pids) if alive(pid)]
+            end_processes(*left)
+            if left and sys.exc_info()[0] is None:
+                raise Fail(f"child processes left alive: {left}")
 
 
 def build_parser() -> argparse.ArgumentParser:

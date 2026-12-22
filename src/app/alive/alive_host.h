@@ -104,7 +104,8 @@ struct AliveHostFrameInput {
     std::vector<AliveTabSpec> tabs;
     std::string active_tab_id;
     std::vector<caliper_builder::ProgramStatus> program_statuses;
-    const caliper_host::SideChat* side_chat = nullptr;
+    // The session can receive approvals before the first chat opens.
+    const caliper_host::ChatReadout* side_chat = nullptr;
 };
 
 class AliveHost {

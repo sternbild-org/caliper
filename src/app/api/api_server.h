@@ -31,10 +31,8 @@
 // TOKENS), never a header: X-Caliper-Origin is ignored, so no request can
 // claim an origin its token does not have. X-Caliper-Group gives its group,
 // and X-Caliper-Preview the id of a stacked preview that its edits apply to.
-// A command that needs approval is held for the origins mcp and agent while
-// the person decides, up to Options::command_approval_wait_ms, and answers
-// command.needs_approval at once for api, whose caller reads the outcome from
-// GET /v0/approvals/{id}.
+// All origins receive command.needs_approval and the ID at once. Read
+// the decision through events.wait and the response through approval.result.
 //
 // TOKENS. Each token has a fixed origin. Options::token is the person's own
 // (api): unreviewed scripting, printed on the app's start line and written to
@@ -86,9 +84,9 @@
 // which only the hidden app's test driver asks for until the app has a
 // control for it) and stop() (quit) revoke its tokens and any unused code,
 // and DELETE /v0/session ends it when the page unloads for good. Its commands
-// carry the client "browser" and the session's number (CommandSource::session),
-// by which approval.decide decides only that session's own run starts and
-// forks. A command of a session that ended while it waited for the frame
+// carry the client "browser" and the connection of the session
+// (CommandSource::connection), by which approval.decide decides only that
+// session's own run starts and forks. A command of a session that ended while it waited for the frame
 // thread is 401.
 //
 // THE STREAM. /v3/stream is wire protocol v3 with the app in the hub role: the
@@ -191,7 +189,7 @@ inline constexpr const char* kBlueprintAssets[] = {"caliper-views-loader.js", "c
 bool blueprint_asset(const std::string& name);
 // page.snapshot reads the open instrument or a saved instrument that is not open
 // (core/session/page_snapshot.h).
-inline constexpr const char* kViewerCommands[] = {"blueprint.get", "instrument.list", "panel.data", "page.snapshot"};
+inline constexpr const char* kViewerCommands[] = {"blueprint.get", "instrument.list", "panel.data", "page.snapshot", "events.wait"};
 bool viewer_command(const std::string& name);
 
 // The browser session's route (THE BROWSER SESSION): POST exchanges the launch
@@ -222,15 +220,15 @@ inline constexpr const char* kSessionCommands[] = {
     // that is not open has no open-session values or resources.
     "page.snapshot",
     // The person's browser session follows the same state as the app window.
-    "events.wait",
+    "events.wait", "job.cancel",
     // The Runs panel (runs_pane.cpp): the list, a start, a fork and a stop.
     // A start and a fork still wait for a review card.
     "run.list", "run.start", "run.fork", "run.stop",
     // The project tabs: the saved instruments and the switch to one
     // (instrument.open, as blueprint_page.cpp's request_open sends it).
     "instrument.list", "instrument.open",
-    // The review card's Approve and Deny (approval_cards.cpp's decide).
-    "approval.decide",
+    // The page can decide or withdraw its own request and read the response.
+    "approval.decide", "approval.cancel", "approval.result",
 };
 bool session_command(const std::string& name);
 
@@ -264,23 +262,27 @@ bool token_ok(const caliper_net::HttpRequest& r, const std::string& token, bool 
 // (the session token), "asset" (its asset token) and "used" (the code the
 // live session came from, which only revokes it). find() compares the
 // request's token with every entry in constant time and answers its origin,
-// or "" for a missing or unknown token, and gives the token's client and
-// current turn to the caller when requested, and whether it came in the query.
+// or "" for a missing or unknown token, and gives the token's client,
+// connection and current turn to the caller when requested, and whether it
+// came in the query.
 struct TokenTable {
     struct Entry {
         std::string token, origin, client, turn;
         std::shared_ptr<std::atomic<bool>> open;
+        // The identity of the connection that this token stands for
+        // (CommandInvocation::connection). It is random and made with the
+        // token. It is empty for the shared mcp token, because each outside
+        // client reads that token from the API file.
+        std::string connection;
     };
     std::vector<Entry> entries;
     // The server's own port, for the Origin rule of the browser session
     // (THE BROWSER SESSION); 0 refuses any Origin header with its tokens.
     uint16_t port = 0;
-    // The browser session these entries hold, counted up at each launch code,
-    // exchange and end, so that a command of an ended session is refused.
-    uint64_t session_generation = 0;
     std::string find(const caliper_net::HttpRequest& r, bool query_ok, std::string* client = nullptr,
                      std::string* turn = nullptr, std::shared_ptr<const std::atomic<bool>>* open = nullptr,
-                     bool* from_query = nullptr, std::string* presented = nullptr) const;
+                     bool* from_query = nullptr, std::string* presented = nullptr,
+                     std::string* connection = nullptr) const;
 };
 
 // The checks of a plain request after the door's Host check, in this order:
@@ -306,6 +308,7 @@ struct Verdict {
     Routed routed;
     std::string origin;    // Command: "api", "mcp", "agent" or "viewer"
     std::string client;    // the token's client ("chat", "widget"), "" for none
+    std::string connection;   // the token's connection, "" for the shared mcp token
     std::string agent_turn;
     std::shared_ptr<const std::atomic<bool>> turn_open;
     bool viewer = false;   // the request carries the viewer token
@@ -360,7 +363,6 @@ struct Options {
     int frame_timeout_ms = caliper_limits::kApiFrameTimeoutMs.count();       // a call waits this long for the frame thread (504)
     size_t max_pending = caliper_limits::kApiMaxPendingCalls;            // calls waiting for the frame thread at once (503)
     // The command layer (set_command_gateway()).
-    int command_approval_wait_ms = caliper_limits::kApiApprovalWaitMs.count();   // mcp, agent: a command held for approval waits this long
     int command_timeout_ms = caliper_limits::kApiCommandTimeoutMs.count();         // a command the frame thread took answers within this (504)
     size_t max_commands = caliper_limits::kApiMaxCommands;                // command requests held or waiting at once (503)
     // The viewer token (caliper_net::valid_token, not the session token), or
@@ -495,7 +497,8 @@ private:
     void end_session_of(const std::string& token, const std::string& why);
     // Ends the browser session when `code` is the used code it came from.
     void end_session_at_reuse(const std::string& code);
-    uint64_t session_generation() const;
+    // The connection of the live browser session, or "" for none.
+    std::string browser_connection() const;
     uint64_t now_ms() const;
     bool audio_active() const;
     // Under issued_mu_: a new random token that no other token equals.
@@ -513,8 +516,12 @@ private:
         std::string token, asset_token;
         std::string used_code;   // the code the live session came from, for the revocation at its reuse
         uint64_t used_code_made_ms = 0;   // when that code was made: the revocation holds within its life only
-        uint64_t generation = 0;
+        std::string connection;   // made at the exchange, thus each session has its own
     } browser_;
+    // The connections of the two tokens that the options give. The server
+    // object makes them, thus a restart of the API makes new ones.
+    const std::string api_connection_;
+    const std::string viewer_connection_;
     std::shared_ptr<CommandGateway> gateway_;
     AudioLookup audio_lookup_;
     std::unique_ptr<Impl> impl_;

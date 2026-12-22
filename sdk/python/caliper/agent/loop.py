@@ -101,12 +101,13 @@ from caliper._codes_gen import (
     AGENT_REQUEST_TOO_LARGE,
     AGENT_RETRIES_EXHAUSTED,
     AGENT_STREAM_INTERRUPTED,
+    COMMAND_NEEDS_APPROVAL,
 )
 from caliper._names_gen import PRODUCT_TITLES, PROGRAM_AGENT
 
 from .. import _limits_gen as _limits
 from .acp import Connection, PeerClosed, RpcError
-from .caliper_api import CaliperApi, ToolOutput
+from .caliper_api import CaliperApi, ToolOutput, follow_job
 from .keyguard import scrub
 from .openai_compat import refusal_kind
 from .provider import AgentError, Provider, Retry, Settings, TurnUsage
@@ -561,6 +562,9 @@ class TurnRunner:
         self._group = ""
         # What Caliper asks the person itself (review.status), read once per turn.
         self._app_review: tuple[bool, bool] | None = None
+        # ACP needs the original text to display an edit when the agent
+        # reads its result later in this turn. The session owns the decision.
+        self._edit_bases: dict[str, tuple[str, str]] = {}
         # A widget session's outcome: the edits that stacked on its preview this
         # turn, and the handoff the model asked for.
         self.widget_edits = 0
@@ -590,6 +594,7 @@ class TurnRunner:
         s.turns += 1
         self._group = f"{s.id}-t{s.turns}"
         self._app_review = None
+        self._edit_bases.clear()
         self._task = asyncio.current_task()
         model_id = s.settings.model
         caps = self._provider.capabilities(model_id)
@@ -920,8 +925,7 @@ class TurnRunner:
             return await self._run_widget_tool(spec, args, call_id)
 
         previewable = command.previewable and args.get(PREVIEW_ARG) is not True
-        # Caliper may hold the call for the person itself; what it asks, the
-        # sidecar does not ask again, so one change gets one card.
+        # When Caliper asks the person, the sidecar must not ask twice.
         app_edits, app_destructive = (await self._app_reviews()) if previewable or command.destructive \
             else (False, False)
         own_review = previewable and self.session.review == REVIEW_BLUEPRINT_CHANGES and not app_edits
@@ -954,6 +958,19 @@ class TurnRunner:
 
         sink.update({"sessionUpdate": "tool_call_update", "toolCallId": call_id, "status": "in_progress"})
         out = await self._api.call(command.name, args, group)
+        if out.error_code == COMMAND_NEEDS_APPROVAL:
+            request = json.loads(out.text)
+            approval = request["error"]["approval"]
+            if before is not None:
+                self._edit_bases[approval] = before
+            # The tool returned an ID. A failed call would invite a retry
+            # and create a second card for the same edit.
+            sink.finish(call_id, "completed", [text_content(_pane_text(out.text))], raw_output=request)
+            return scrub(out.text)
+        if command.name == "approval.result" and out.ok:
+            before = self._edit_bases.pop(args["approval"], None)
+            previewable = before is not None
+        out = await follow_job(self._api, out)
         await self._report(call_id, out, before, previewable)
         # Workspace data could hold a secret; the model never sees one.
         text = scrub(out.text)
@@ -996,6 +1013,7 @@ class TurnRunner:
         before = await self._api.blueprint_text(widget.preview) if edit else None
         sink.update({"sessionUpdate": "tool_call_update", "toolCallId": call_id, "status": "in_progress"})
         out = await self._api.call(command.name, args, self._group, widget.preview)
+        out = await follow_job(self._api, out)
         if out.ok and edit and isinstance(out.result, dict) and out.result.get("applied") is True \
                 and out.result.get("diff"):
             self.widget_edits += 1
@@ -1086,7 +1104,13 @@ class TurnRunner:
     async def _report(self, call_id: str, out: ToolOutput, before, previewable: bool) -> None:
         content: list[dict] = []
         if out.ok and previewable and before is not None:
-            diff = out.result.get("diff") if isinstance(out.result, dict) else None
+            result = out.result if isinstance(out.result, dict) else {}
+            if "response" in result:
+                # Only the approved edit can supply a diff. A denial must
+                # never show unrelated changes made during review.
+                diff = result["response"].get("result", {}).get("diff", "")
+            else:
+                diff = result.get("diff")
             shown = self._diff_content(before, diff) if isinstance(diff, str) else None
             if shown is None and not isinstance(diff, str):
                 # An app whose commands return no diff: compare the blueprint before and after.

@@ -68,9 +68,7 @@ Waits and silence watchdogs bound stalled peers, reconnect backoff, and frame ca
 | `login_shell_timeout_ms` | `2000 ms` | None | Maximum wait in milliseconds for the macOS login shell to print its environment at startup before Caliper App terminates the shell process group. | No reason. [Slow Commands as Jobs](#slow-commands-as-jobs) removes this value. |
 | `subprocess_kill_grace_ms` | `2000 ms` | None | Grace wait in milliseconds between SIGTERM and SIGKILL for builder child processes. | No reason. [Teardown and Stated Ends](#teardown-and-stated-ends) removes this value. |
 | `subprocess_run_timeout_ms` | `60000 ms` | None | Default hang guard in milliseconds for helper commands launched through run_process. | No reason. [Slow Commands as Jobs](#slow-commands-as-jobs) removes this value. |
-| `mcp_command_approval_timeout_ms` | `130000 ms` | None | Maximum wait in milliseconds for a Caliper MCP command call that waits on approval. | No reason. [Approval Answers](#approval-answers) removes this value. |
 | `mcp_connect_timeout_ms` | `2000 ms` | None | TCP connect timeout in milliseconds for loopback HTTP calls from Caliper MCP. | No reason. [Teardown and Stated Ends](#teardown-and-stated-ends) removes this value. |
-| `api_approval_wait_ms` | `120000 ms` | None | Maximum hold in milliseconds while Caliper API waits for user approval of a command. | No reason. [Approval Answers](#approval-answers) removes this value. |
 | `api_command_timeout_ms` | `600000 ms` | None | Maximum wait in milliseconds for a queued command in Caliper API before HTTP 504. | No reason. [Slow Commands as Jobs](#slow-commands-as-jobs) removes this value. |
 | `api_frame_timeout_ms` | `5000 ms` | None | Maximum wait in milliseconds for the frame thread to answer a Caliper API call. | No reason. [Slow Commands as Jobs](#slow-commands-as-jobs) removes this value. |
 | `api_launch_code_life_ms` | `60000 ms` | None | Maximum wait in milliseconds of the launch code of an Open in Browser link before its single exchange at /v0/session. | No reason. [Teardown and Stated Ends](#teardown-and-stated-ends) removes this value. |
@@ -106,7 +104,6 @@ Waits and silence watchdogs bound stalled peers, reconnect backoff, and frame ca
 | `python_loader_default_timeout_s` | `120 s` | None | Default execution time limit in seconds for a Python loader script. | No reason. [Slow Commands as Jobs](#slow-commands-as-jobs) removes this value. |
 | `python_loader_max_timeout_s` | `3600 s` | None | Maximum configurable execution time limit in seconds for a Python loader script. | No reason. [Slow Commands as Jobs](#slow-commands-as-jobs) removes this value. |
 | `preview_idle_timeout_ms` | `1800000 ms` | None | Idle lifetime in milliseconds before an unused stacked blueprint preview expires. | No reason. [Teardown and Stated Ends](#teardown-and-stated-ends) removes this value. |
-| `app_capture_timeout_s` | `5 s` | None | Maximum wait in seconds for a frame readback before capture.frame fails. | No reason. [Registered Limits](#registered-limits) removes this value. |
 | `live_net_attach_wait_ms` | `2000 ms` | None | Maximum wait in milliseconds for caliper_core_live_attach_url to contact a stream server. | No reason. [Teardown and Stated Ends](#teardown-and-stated-ends) removes this value. |
 | `live_net_stop_flush_ms` | `300 ms` | None | Flush wait in milliseconds when the native network viewer source stops. | No reason. [Teardown and Stated Ends](#teardown-and-stated-ends) removes this value. |
 | `live_net_backoff_first_ms` | `250 ms` | None | Initial reconnect delay in milliseconds for the native network viewer source. | No reason. [Teardown and Stated Ends](#teardown-and-stated-ends) removes this value. |
@@ -123,7 +120,6 @@ Waits and silence watchdogs bound stalled peers, reconnect backoff, and frame ca
 | `agent_probe_silence_watchdog` | silence_watchdog (default=30 s, heartbeat=10 s, missed_heartbeats=3) | `CALIPER_PROBE_SILENCE_S`, `CALIPER_PROBE_SILENCE_MS`, `CALIPER_WATCHDOG_SILENCE_MS` | Silence watchdog window for model capability probe streams in Caliper AI. | No reason. [Slow Commands as Jobs](#slow-commands-as-jobs) removes this value. |
 | `agent_acp_shutdown_grace_s` | `2.0 s` | None | Shutdown grace wait in seconds for in-flight ACP tasks in Caliper AI. | No reason. [Teardown and Stated Ends](#teardown-and-stated-ends) removes this value. |
 | `agent_close_wait_s` | `10.0 s` | None | Maximum wait in seconds for a cancelled turn to end during `session/close`. | No reason. [Teardown and Stated Ends](#teardown-and-stated-ends) removes this value. |
-| `agent_api_call_timeout_s` | `130.0 s` | None | HTTP read timeout in seconds for Caliper AI calls to Caliper API. | No reason. [Approval Answers](#approval-answers) removes this value. |
 | `agent_api_connect_timeout_s` | `5.0 s` | None | Loopback TCP connect timeout in seconds for Caliper AI requests to Caliper API. | No reason. [Teardown and Stated Ends](#teardown-and-stated-ends) removes this value. |
 | `agent_probe_list_timeout_s` | `10.0 s` | None | HTTP timeout in seconds when Caliper AI lists models from a provider endpoint. | No reason. [Slow Commands as Jobs](#slow-commands-as-jobs) removes this value. |
 | `agent_probe_connect_timeout_s` | `10.0 s` | None | TCP connect timeout in seconds for model capability probes in Caliper AI. | No reason. [Teardown and Stated Ends](#teardown-and-stated-ends) removes this value. |
@@ -211,7 +207,6 @@ Waits and silence watchdogs bound stalled peers, reconnect backoff, and frame ca
 | `hub_expire_ms` | `100 ms` | None | Inspect ended sessions for expiry. | No reason. [Teardown and Stated Ends](#teardown-and-stated-ends) removes this value. |
 | `hub_publish_ms` | `20 ms` | None | Publish a new session list. | No reason. [Registered Limits](#registered-limits) removes this value. |
 | `subscription_interval_ns` | `16666667 ns` | None | Initial frame interval in nanoseconds. | The default subscription rate in Caliper Net 3.1 is 60 Hz. A period of 1000000000 / 60 rounds to 16666667 ns. |
-| `control_hold_s` | `5 s` | None | Release a local control after a missing acknowledgement. | No reason. [Registered Limits](#registered-limits) removes this value. |
 | `catalog_wanted_ns` | `2000000000 ns` | None | Treat a recently read view as current. | No reason. [Registered Limits](#registered-limits) removes this value. |
 | `catalog_idle_copy_ns` | `1000000000 ns` | None | Copy an idle view to the catalog. | No reason. [Registered Limits](#registered-limits) removes this value. |
 | `catalog_rate_window_ns` | `5000000000 ns` | None | Compute the rate of new samples. | No reason. [Registered Limits](#registered-limits) removes this value. |
@@ -248,11 +243,7 @@ Waits and silence watchdogs bound stalled peers, reconnect backoff, and frame ca
 | `mnist_fine_two_count` | `11` | None | Rows in the last refinement before the final row. | No reason. [Registered Limits](#registered-limits) removes this value. |
 | `py_scene_ready_poll_s` | `0.004 s` | None | Check for a complete scene copy. | No reason. [Registered Limits](#registered-limits) removes this value. |
 | `http_poll_ms` | `100 ms` | None | Check for cancellation during HTTP transfer. | No reason. [Teardown and Stated Ends](#teardown-and-stated-ends) removes this value. |
-| `command_parse_s` | `100000 s` | None | Stop decimal accumulation before an overflow. | No reason. [Slow Commands as Jobs](#slow-commands-as-jobs) removes this value. |
-| `command_min_s` | `1 s` | None | Minimum command wait in seconds. | No reason. [Slow Commands as Jobs](#slow-commands-as-jobs) removes this value. |
-| `command_max_s` | `3600 s` | None | Maximum command wait in seconds. | No reason. [Slow Commands as Jobs](#slow-commands-as-jobs) removes this value. |
 | `mcp_stop_poll_ms` | `10 ms` | None | Check for calls to finish after shutdown. | No reason. [Teardown and Stated Ends](#teardown-and-stated-ends) removes this value. |
-| `mcp_command_min_ms` | `1000 ms` | None | Reject a shorter command wait. | No reason. [Slow Commands as Jobs](#slow-commands-as-jobs) removes this value. |
 | `api_tick_ms` | `50 ms` | None | Check for an API request. | No reason. [Slow Commands as Jobs](#slow-commands-as-jobs) removes this value. |
 | `session_wait_warning_ms` | `500 ms` | None | Show a warning before the session joins its last worker. | No reason. [Teardown and Stated Ends](#teardown-and-stated-ends) removes this value. |
 | `app_probe_s` | `8 s` | None | Probe the interpreter for available modules. | No reason. [Slow Commands as Jobs](#slow-commands-as-jobs) removes this value. |
@@ -629,11 +620,8 @@ Input safety bounds reject malformed files, oversized frames, and abusive reques
 | `wire_interpret_max_depth` | `8` | None | Maximum JSON nesting depth accepted inside an interpretation control payload. | No reason. [Registered Limits](#registered-limits) removes this value. |
 | `wire_interpret_max_values` | `16384` | None | Maximum total JSON values visited inside one interpretation control payload. | No reason. [Registered Limits](#registered-limits) removes this value. |
 | `py_programs_output_control_slots` | `16` | None | Maximum installed GPU programs and pending output removal callbacks in Caliper Py. | No reason. [Registered Limits](#registered-limits) removes this value. |
-| `py_interp_safetensors_header_bytes` | `4194304` | None | Maximum JSON header size accepted when inspecting a local safetensors shard. | No reason. [Registered Limits](#registered-limits) removes this value. |
-| `py_interp_safetensors_max_shards` | `64` | None | Maximum local safetensors shard files admitted for one interpretability model. | No reason. [Registered Limits](#registered-limits) removes this value. |
-| `py_interp_safetensors_max_entries` | `4096` | None | Maximum tensor header entries accepted inside one safetensors shard. | No reason. [Registered Limits](#registered-limits) removes this value. |
-| `py_interp_checkpoint_bytes` | `4194304` | None | Maximum JSON metadata size for a hosted inference checkpoint in Caliper Py. | No reason. [Registered Limits](#registered-limits) removes this value. |
-| `py_interp_checkpoint_values` | `262144` | None | Maximum JSON values visited in hosted inference checkpoint metadata. | No reason. [Registered Limits](#registered-limits) removes this value. |
+| `py_inference_checkpoint_bytes` | `4194304` | None | Maximum JSON metadata size for a hosted inference checkpoint in Caliper Py. | No reason. [Registered Limits](#registered-limits) removes this value. |
+| `py_inference_checkpoint_values` | `262144` | None | Maximum JSON values visited in hosted inference checkpoint metadata. | No reason. [Registered Limits](#registered-limits) removes this value. |
 | `py_interp_index_max_tokens` | `2000000` | None | Maximum corpus tokens accepted when building an interpretability feature index. | No reason. [Registered Limits](#registered-limits) removes this value. |
 | `py_loader_host_max_outputs` | `10000` | None | Maximum tensor and table outputs a Python loader script can emit. | No reason. [Registered Limits](#registered-limits) removes this value. |
 | `py_loader_host_max_columns` | `10000` | None | Maximum columns allowed in one table emitted by a Python loader script. | No reason. [Registered Limits](#registered-limits) removes this value. |
@@ -819,7 +807,6 @@ Tuning constants record measured thresholds and capacities for graphics, layout,
 | `ws_read_budget_bytes` | `4194304` | None | Maximum inbound bytes read per socket poll iteration on one WebSocket connection. | No reason. [Registered Limits](#registered-limits) removes this value. |
 | `acp_jsonrpc_poll_ms` | `25 ms` | None | Poll interval in milliseconds for ACP JSON-RPC reader and writer stop checks. | No reason. [Teardown and Stated Ends](#teardown-and-stated-ends) removes this value. |
 | `metrics_catalog_refresh_ms` | `250 ms` | None | Minimum interval in milliseconds between live metrics catalog summary refreshes. | No reason. [Registered Limits](#registered-limits) removes this value. |
-| `approval_cards_read_interval_s` | `0.1 s` | None | Minimum interval in seconds between reads of the pending approval queue. | No reason. [Registered Limits](#registered-limits) removes this value. |
 | `frame_log_max_lines` | `20000` | None | Maximum frame-timing CSV lines written by the diagnostic frame logger before stop. | No reason. [Registered Limits](#registered-limits) removes this value. |
 | `frame_log_flush_lines` | `60` | None | Number of frame-timing CSV lines buffered before one fflush call. | No reason. [Registered Limits](#registered-limits) removes this value. |
 | `undo_history_max_steps` | `200` | None | Maximum blueprint undo history steps kept in one session. | No reason. [Registered Limits](#registered-limits) removes this value. |
@@ -881,7 +868,6 @@ Tuning constants record measured thresholds and capacities for graphics, layout,
 | `py_interp_label_batch` | `512` | None | Maximum distinct features labeled per batch in an attribution graph or index. | No reason. [Slow Commands as Jobs](#slow-commands-as-jobs) removes this value. |
 | `py_interp_label_vocab_chunk` | `4096` | None | Vocabulary chunk size used when scoring promoted tokens for feature labels. | No reason. [Slow Commands as Jobs](#slow-commands-as-jobs) removes this value. |
 | `py_interp_memory_check_interval_s` | `15 s` | None | Default polling interval in seconds for non-forced `MemoryGuard` checks. | No reason. [Teardown and Stated Ends](#teardown-and-stated-ends) removes this value. |
-| `py_interp_admission_overhead_bytes` | `512000000` | None | Reserve added to safetensors weight size during interpretability model admission. | No reason. [Slow Commands as Jobs](#slow-commands-as-jobs) removes this value. |
 | `py_interp_trace_validation_thresholds` | derived (features=10, min_sign_matches=8, min_spearman=0.6) | None | Ablation count, rank correlation, and sign-match thresholds for attribution validation. | No reason. [Registered Limits](#registered-limits) removes this value. |
 | `agent_claude_max_tokens` | `64000` | None | Maximum output tokens requested per Anthropic Claude turn in Caliper AI. | No reason. [Registered Limits](#registered-limits) removes this value. |
 | `agent_openai_compat_max_tokens` | `16384` | None | Default maximum output tokens requested from OpenAI-compatible servers in Caliper AI. | No reason. [Registered Limits](#registered-limits) removes this value. |
@@ -938,12 +924,6 @@ Tuning constants record measured thresholds and capacities for graphics, layout,
 ## Limits Without a Reason
 
 Each list names the limits for one item of the [Plan](../roadmap/plan.md).
-
-### Approval Answers
-
-- `agent_api_call_timeout_s`
-- `api_approval_wait_ms`
-- `mcp_command_approval_timeout_ms`
 
 ### Registered Limits
 
@@ -1008,9 +988,7 @@ Each list names the limits for one item of the [Plan](../roadmap/plan.md).
 - `api_max_commands`
 - `api_max_json_depth`
 - `api_max_pending_calls`
-- `app_capture_timeout_s`
 - `app_command_frame_budget_ms`
-- `approval_cards_read_interval_s`
 - `audio_device_period_ms`
 - `blueprint_axes_fit_frames`
 - `blueprint_bound_text_max_chars`
@@ -1093,7 +1071,6 @@ Each list names the limits for one item of the [Plan](../roadmap/plan.md).
 - `context_bundle_max_selection_bytes`
 - `context_bundle_max_selection_rows`
 - `context_bundle_max_text_bytes`
-- `control_hold_s`
 - `control_queue_budget`
 - `cpp_default_histogram_bins`
 - `demo_manifest_bytes`
@@ -1324,8 +1301,8 @@ Each list names the limits for one item of the [Plan](../roadmap/plan.md).
 - `py_dataview_pending_limit`
 - `py_dataview_request_bytes`
 - `py_default_rate_hz`
-- `py_interp_checkpoint_bytes`
-- `py_interp_checkpoint_values`
+- `py_inference_checkpoint_bytes`
+- `py_inference_checkpoint_values`
 - `py_interp_edge_cap`
 - `py_interp_index_max_tokens`
 - `py_interp_large_edge_cap`
@@ -1334,9 +1311,6 @@ Each list names the limits for one item of the [Plan](../roadmap/plan.md).
 - `py_interp_memory_budget`
 - `py_interp_node_cap`
 - `py_interp_pruning_thresholds`
-- `py_interp_safetensors_header_bytes`
-- `py_interp_safetensors_max_entries`
-- `py_interp_safetensors_max_shards`
 - `py_interp_token_cap`
 - `py_interp_top_examples`
 - `py_interp_trace_validation_thresholds`
@@ -1553,9 +1527,6 @@ Each list names the limits for one item of the [Plan](../roadmap/plan.md).
 - `app_probe_s`
 - `chat_turn_poll_ms`
 - `child_pipe_ms`
-- `command_max_s`
-- `command_min_s`
-- `command_parse_s`
 - `demo_bundled_files_max_bytes`
 - `demo_git_probe_timeout_ms`
 - `demo_probe_output_cap_bytes`
@@ -1585,7 +1556,6 @@ Each list names the limits for one item of the [Plan](../roadmap/plan.md).
 - `instrument_service_string_bytes`
 - `local_offer_probe_ms`
 - `login_shell_timeout_ms`
-- `mcp_command_min_ms`
 - `mcp_silence_watchdog`
 - `probe_connect_max_ms`
 - `probe_max_ms`
@@ -1596,7 +1566,6 @@ Each list names the limits for one item of the [Plan](../roadmap/plan.md).
 - `program_runtime_share`
 - `progress_heartbeat_ms`
 - `progress_watchdog_default`
-- `py_interp_admission_overhead_bytes`
 - `py_interp_label_batch`
 - `py_interp_label_vocab_chunk`
 - `python_loader_default_timeout_s`

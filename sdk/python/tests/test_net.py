@@ -25,6 +25,7 @@ import torch
 import torch.nn.functional as F
 
 import caliper
+from conftest import DEVICES
 from caliper import _net, _wire as w
 from net_helpers import RawViewer, close_viewer, confirm_attachment
 
@@ -34,7 +35,6 @@ from websockets.asyncio.client import connect  # noqa: E402
 from websockets.exceptions import ConnectionClosed  # noqa: E402
 
 MPS = torch.backends.mps.is_available()
-DEVICES = ["cpu", pytest.param("mps", marks=pytest.mark.skipif(not MPS, reason="no MPS device"))]
 
 try:
     from caliper import _netio  # noqa: F401
@@ -1428,6 +1428,42 @@ def test_viewer_resets_in_the_middle_of_a_frame(server, monkeypatch):
         sn = viewer.expect(lambda m: isinstance(m, w.Snapshot) and m.view == "small" and m.sub == 1,
                            "the small snapshot")
         assert sn.data.array().shape == (64, 64)
+
+
+@pytest.mark.parametrize("mode", ["python"], indirect=True)
+def test_ready_writer_runs_when_another_snapshot_arrives_during_publication(server, monkeypatch):
+    """The writer and the pump share a loop. A busy producer must let the writer run."""
+    published = threading.Event()
+    queued = threading.Event()
+    deliver = server.producer.deliver
+
+    def publish(pending):
+        deliver(pending)
+        # Hold the pump after it wakes the writer until the next snapshot is ready.
+        if not published.is_set():
+            published.set()
+            queued.wait()
+
+    def show(data):
+        with server.ring.immediate_publish():
+            assert caliper.show(data, name="values", rate=0)
+
+    async def go():
+        async with Client(server) as viewer:
+            first = torch.zeros(2, 2)
+            caliper.show(first, name="values")  # Register the offer before the subscription.
+            await subscribe_and_join(server, viewer, monkeypatch, 1, "values")
+            monkeypatch.setattr(server.producer, "deliver", publish)
+            try:
+                show(first)
+                published.wait()
+                show(torch.ones_like(first))
+            finally:
+                queued.set()
+            snapshot = await viewer.expect(w.Snapshot)
+            assert np.array_equal(snapshot.data.array(), first.numpy())
+
+    run(go())
 
 
 def test_shutdown_with_frames_queued(server):

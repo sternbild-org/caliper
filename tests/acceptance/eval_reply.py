@@ -24,6 +24,7 @@ import time
 import numpy as np
 
 from agent_instrument import ROOT, Fail, Mcp, Session, Skip, build_parser
+from process_end import end_processes
 
 MEAN, STD = 0.1307, 0.3081
 EMPTY = (0.0 - MEAN) / STD                       # an empty pixel in model input space
@@ -301,18 +302,17 @@ def main(args) -> dict:
         (captures / "results.json").write_text(json.dumps(results, indent=2))
         return results
     finally:
-        if mcp is not None:
-            mcp.p.terminate()
-            mcp.p.wait(10)
-        (work / "end").touch()
-        if app is not None:
-            try:
-                app.wait(20)
-            except subprocess.TimeoutExpired:
-                app.terminate()
-                app.wait(10)
-        app_fh.close()
-        transcript.close()
+        try:
+            end_processes(mcp.p if mcp is not None else None)
+            (work / "end").touch()
+            if app is not None:
+                try:
+                    app.wait(20)
+                except subprocess.TimeoutExpired:
+                    end_processes(app)
+        finally:
+            app_fh.close()
+            transcript.close()
 
 
 def run_acceptance(arguments) -> int:

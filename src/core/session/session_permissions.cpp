@@ -72,7 +72,7 @@ Session::Impl::Content Session::Impl::content_of(const CommandInvocation& inv) {
     std::vector<blueprint::Diagnostic> diagnostics;
     if (inv.name == "instrument.save") {
         // The saved file against the open blueprint it would be overwritten with.
-        const std::string id = str_arg(inv.args, "id", default_save_id(*doc));
+        const std::string id = inv.args.contains("id") ? str_arg(inv.args, "id") : default_save_id(ws(), *doc);
         if (!valid_id(id)) return out;
         after = blueprint::to_toml(doc->blueprint);
         SaveTarget target;
@@ -132,7 +132,6 @@ json Session::Impl::bind_content(const CommandInvocation& inv) {
     Content c = content_of(inv);
     if (!c.applies) return nullptr;
     const std::string key = invocation_key(inv);
-    std::lock_guard<std::mutex> lock(review_mutex);
     last_review = {key, ApprovalContent(c.review, [this, inv, doc_id = c.doc, digest = c.digest] {
         const Content current = content_of(inv);
         return current.applies && current.doc == doc_id && current.digest == digest;
@@ -186,7 +185,6 @@ bool Session::Impl::python_approved(const CommandInvocation& inv) {
 // ---- agent permissions -----------------------------------------------------
 
 bool Session::Impl::is_bound(const std::string& key) {
-    std::lock_guard<std::mutex> lock(review_mutex);
     return last_review.first == key && static_cast<bool>(last_review.second.validate);
 }
 
@@ -395,10 +393,10 @@ Error Session::Impl::save_perms() {
 // The session's policy with the agent's mode and rules applied, and the
 // note the registry asks for next.
 ApprovalDecision Session::Impl::policy(const CommandDescriptor& d, const CommandInvocation& inv) {
-    {
-        std::lock_guard<std::mutex> lock(review_mutex);
-        last_review = {};
-    }
+    last_review = {};
+    // A caller can withdraw its own request even after a switch to Read only.
+    // The handler checks ownership. Withdrawal cannot run the parked command.
+    if (inv.name == "approval.cancel") return ApprovalDecision::allow;
     const ApprovalDecision base = base_policy(d, inv);
     const AgentPrincipal who = agent_principal(inv);
     if (who == AgentPrincipal::none) return base;
@@ -436,6 +434,9 @@ ApprovalNote Session::Impl::note_of(const CommandInvocation& inv) {
 }
 
 ApprovalDecision Session::Impl::base_policy(const CommandDescriptor& d, const CommandInvocation& inv) {
+    // Share the table's review classification with both tool catalogs.
+    // The mode check still applies to every command after this base decision.
+    if (!d.needs_approval) return default_approval_policy(d, inv);
     if (starts_run(inv.name)) {
         // A start or a fork of a managed run runs Python code: it waits for
         // a card from every origin, the person's own panel too
@@ -462,9 +463,9 @@ ApprovalDecision Session::Impl::base_policy(const CommandDescriptor& d, const Co
         std::string id = str_arg(inv.args, "id");
         if (id.empty()) {
             std::lock_guard<std::mutex> lock(doc_mutex);
-            if (doc) id = default_save_id(*doc);
+            if (doc) id = default_save_id(ws(), *doc);
         }
-        if (!instrument_saved(id)) return ApprovalDecision::allow;
+        if (!instrument_saved(ws(), id)) return ApprovalDecision::allow;
         bind_content(inv);  // the card shows the file as it would be written
         return ApprovalDecision::ask;
     }
@@ -500,6 +501,7 @@ AgentMode Session::agent_mode(AgentPrincipal who) const {
 }
 
 Error Session::set_agent_mode(AgentPrincipal who, AgentMode mode) {
+    impl_->queue->check_sequence();
     Impl& im = *impl_;
     std::lock_guard<std::mutex> lock(im.perm_mutex);
     if (who == AgentPrincipal::none)
@@ -535,6 +537,7 @@ std::string Session::permission_save_error() const {
 }
 
 void Session::set_chat_agent(const std::string& agent_id) {
+    impl_->queue->check_sequence();
     std::lock_guard<std::mutex> lock(impl_->perm_mutex);
     impl_->chat_agent = agent_id;
 }
@@ -545,6 +548,7 @@ std::string Session::chat_agent() const {
 }
 
 void Session::end_chat_session() {
+    impl_->queue->check_sequence();
     std::lock_guard<std::mutex> lock(impl_->perm_mutex);
     impl_->chat_session_rules.clear();
 }
@@ -562,6 +566,7 @@ bool Session::approval_offers_rules(const CommandInvocation& parked) const {
 }
 
 Error Session::allow_always(const CommandInvocation& parked, RuleScope scope) {
+    impl_->queue->check_sequence();
     if (!approval_offers_rules(parked))
         return Error(caliper_codes::kPermissionsNoRule,
                      "This approval cannot become a rule; it is decided on its card each time.", parked.name);
@@ -605,6 +610,7 @@ std::vector<AgentRule> Session::saved_agent_rules() const {
 }
 
 bool Session::revoke_agent_rule(const AgentRule& rule) {
+    impl_->queue->check_sequence();
     Impl& im = *impl_;
     std::lock_guard<std::mutex> lock(im.perm_mutex);
     const auto it = std::find(im.perms.rules.begin(), im.perms.rules.end(), rule);
@@ -631,6 +637,7 @@ PermissionErrors Session::permission_errors() const {
 }
 
 bool Session::refresh_permissions() {
+    impl_->queue->check_sequence();
     std::unique_lock<std::mutex> lock(impl_->perm_mutex, std::try_to_lock);
     if (!lock.owns_lock()) return false;
     impl_->reload_if_changed();
@@ -661,6 +668,7 @@ std::uint64_t Session::permission_change_serial() const {
 }
 
 void Session::dismiss_permission_change() {
+    impl_->queue->check_sequence();
     std::lock_guard<std::mutex> lock(impl_->perm_mutex);
     impl_->outside = {};
     impl_->outside_serial = next_notice_serial();

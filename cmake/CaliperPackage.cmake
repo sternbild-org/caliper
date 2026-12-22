@@ -62,8 +62,8 @@ install(FILES
 
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     install(FILES
-        "${CMAKE_SOURCE_DIR}/sdk/cpp/include/caliper/detail/local_cuda.hpp"
-        "${CMAKE_SOURCE_DIR}/sdk/cpp/include/caliper/detail/torch_cuda.hpp"
+        "${CMAKE_SOURCE_DIR}/sdk/cpp/include/caliper/detail/local_stream.hpp"
+        "${CMAKE_SOURCE_DIR}/sdk/cpp/include/caliper/detail/torch_stream.hpp"
         DESTINATION include/caliper-cpp/caliper/detail
         COMPONENT cpp
     )

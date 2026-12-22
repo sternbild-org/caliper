@@ -17,8 +17,8 @@ import { CALIPER_COLORMAP_CASES, CALIPER_VIEWS_COMPAT, CALIPER_VIEWS_REFERENCE }
 import { decode, encode } from '../../sdk/js/protocol/codec.js';
 import { CLOSE, LIMITS } from '../../sdk/js/protocol/messages.js';
 import { colormapLut, lutIndex } from '../../sdk/js/colors/colormap.js';
-import { readColormapCases } from './colormap_cases.js';
-import { decodePng, drawn, expect, REPO, roundTrip, serve, shotPath, WEB, wireModule } from './util.js';
+import { readColormapCases } from '../../tests/support/browser/colormap_cases.js';
+import { decodePng, drawn, expect, REPO, roundTrip, serve, shotPath, WEB, wireModule } from '../../tests/support/browser/util.js';
 
 const PYTHON = process.env.CALIPER_PYTHON ?? path.join(REPO, '.venv', 'bin', 'python');
 const WASM = process.env.CALIPER_WASM_DIR ?? path.join(REPO, 'sdk', 'python', 'caliper', '_web');
@@ -346,7 +346,7 @@ test('points draw as quads with their palette colours, and hover finds the point
   await page.locator('caliper-view[view="embedding"]').screenshot({ path: shotPath(info, 'wasm-points-hover') });
 });
 
-test('100,000 points orbit at an interactive rate on the GPU', async ({ page }, info) => {
+test('100,000 points orbit at an interactive rate on the GPU', { tag: '@nightly' }, async ({ page }, info) => {
   test.skip(info.project.name !== 'webgpu', 'measured on the machine\'s GPU only');
   const big = await producerWith(['--points', '100000']);
   try {

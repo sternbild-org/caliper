@@ -9,17 +9,47 @@ Protocol v2 ([`caliper/live.h`](../development/platform-and-memory.md#versions),
 
 ## Command Events
 
-Caliper App publishes job and app state through [`events.wait`](../agents/run-control-and-events.md#events) in Caliper API.
-The browser session and other command clients read the same sequence as the Jobs tray.
+Caliper App publishes jobs, approvals and app state through [`events.wait`](../agents/run-control-and-events.md#events) in Caliper API.
+The app window, Caliper Web, scripts and agents read the same sequence.
 These records stay in the workspace because a script producer has no access to host commands.
 The binary [viewer event](data-messages.md) carries input to a producer.
 
-Request `{"snapshot":true,"kinds":["job","app"]}` when you connect.
-The reply contains the last state of each job in the tray and the current app state.
+Request `{"snapshot":true,"kinds":["job","app","approval"]}` when you connect.
+The reply contains each job in the tray, the current app state and every pending approval.
 The ring reads the records from their owners and copies the cursor under one lock.
 Thus a change during transfer has a later sequence number.
 Pass that cursor with the same kinds and `"follow":true` to wait for changes.
 If `lost` is positive or the workspace changes, request a new snapshot.
+
+A command that needs review returns `command.needs_approval` and `error.approval` at once.
+The registry owns the request and publishes an `approval` event with that ID and `state` set to `requested`.
+The snapshot includes the request until the registry publishes one final event.
+The final state is `allowed`, `denied` or `cancelled`.
+A denial or cancellation includes a `reason`.
+The card has no time limit.
+
+Cancellation of the command or closure of its session cancels the request.
+If the content changes and needs a new review, the cancellation names the new ID in `replacement`.
+An allowed command can still fail.
+Read its response with `approval.result`. The [HTTP resource](../agents/http-api.md#get-v0approvalsid) supplies the review and state.
+The event omits the output because it can contain a large document.
+
+A [command with a `job_result` schema](mcp-commands.md) returns `{"job":id}` in its `result`.
+After approval, `approval.result` supplies this same response.
+Read the job snapshot and follow from its cursor because the job can finish before the response arrives.
+Set `job` to the ID in both requests. The event names the `command`.
+Only a `done` event has a `result`, with the `job_result` schema of that command.
+A failed or cancelled command reports its `code`, `reason` and `where`.
+These four fields go only to the [connection that submitted the command](../agents/run-control-and-events.md#answer-owner) and to the person in Caliper App.
+Another client reads the same job states without them, and its `label` is the name of the command alone.
+The same connection and the person can use `job.cancel` to request cancellation. If the job already committed its changes, the request cannot reverse them.
+
+A job holds the resources of its command from its admission to its end.
+A second job that needs the loader store or the workspace files of the first waits behind it as a job, with its own receipt.
+An immediate command that needs a resource of an open job returns `command.busy` at once, and `error.job` is the ID of the job that holds the resource.
+Follow the end event of that job, and then submit the command again.
+`history.undo` and `history.redo` return `{"job":id}` when a step holds a loader change or a saved instrument change. They return their result directly for other steps.
+No command waits for the history. During such a history job, each command that changes the workspace returns `command.busy`, also a job command. `history.undo` and `history.redo` return `command.busy` when an open job holds a resource that their steps need.
 
 Caliper App assigns a job ID before it starts a worker.
 A job reports `accepted`, then `started`, then `progress` when the worker reports it.
@@ -43,18 +73,28 @@ The workspace name excludes the local path because every command client can read
 <!-- BEGIN generated state events -->
 | Kind | Field | Meaning |
 |---|---|---|
+| `approval` | `approval` | approval: the approval's id. |
+| `approval` | `command` | Command that needs consent. |
+| `approval` | `state` | Decision on the request. Values are `requested`, `allowed`, `denied`, `cancelled`. |
+| `approval` | `target` | approval of a run command: the parameter or the action it names. |
+| `approval` | `reason` | Cause of denial or cancellation. Empty for consent. |
+| `approval` | `replacement` | New approval ID after a change to the reviewed content. Empty without a replacement. |
 | `job` | `job` | Job ID. Caliper App reserves zero for submissions without an ID. |
-| `job` | `label` | Job name in the tray. |
-| `job` | `state` | Job phase, approval status, state variable ID, run state or chat state, according to the event kind. |
+| `job` | `label` | Job name in the tray. For a command job, only the submitter of the command and the person receive the ID in it. Other readers receive the name of the command. |
+| `job` | `state` | Phase of this job. Values are `accepted`, `started`, `progress`, `done`, `failed`, `cancelled`, `removed`. |
 | `job` | `progress` | Fraction complete, as caliper.jobs.v1 specifies. Zero before the first report. |
-| `job` | `message` | Last job message or program diagnostic. |
-| `job` | `reason` | Cause of failure or cancellation. Empty for other states. |
-| `app` | `page` | Page on display. |
+| `job` | `message` | Last progress message from the job. |
+| `job` | `reason` | Cause of failure or cancellation. Empty on success. For a command job, only the submitter of the command and the person receive it. |
+| `job` | `command` | Name of the command for a command job. |
+| `job` | `result` | Output of a successful command job. Only the submitter of the command and the person receive it. The command table defines its schema in job_result. |
+| `job` | `code` | Refusal code if the command failed or was cancelled. Only the submitter of the command and the person receive it. |
+| `job` | `where` | Location of the command error, if known. Only the submitter of the command and the person receive it. |
+| `app` | `page` | Page on display. Values are `landing`, `instrument`, `live`, `blueprint`. |
 | `app` | `workspace` | Workspace name without the local path. |
 | `app` | `instrument` | Instrument ID of the open blueprint or app page. Empty outside an instrument. |
 | `app` | `attached` | True while a live source is attached, even before it sends its session ID. |
 | `app` | `attachment` | Attachment ID, or an empty string when absent. |
-| `app` | `run` | Managed run ID. Empty on an app page without a managed run. |
+| `app` | `run` | ID of the managed run of the attachment. Empty without a managed run. |
 <!-- END generated state events -->
 
 ## Roles and Terms

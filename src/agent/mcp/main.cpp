@@ -1,7 +1,6 @@
 // caliper-mcp: the stdio MCP server that an outside agent launches to drive
 // the running Caliper app (design/mcp-server.md). Standard output carries
 // MCP messages only; diagnostics go to standard error.
-#include "protocol/limits.gen.h"
 #include <agent/mcp/server.h>
 
 #include "core/names_gen.h"
@@ -15,7 +14,6 @@ namespace {
 const std::string& usage_text() {
     static const std::string text =
         "usage: caliper-mcp [--api-file <path>] [--docs <dir>] [--sdk <dir>] [--origin mcp|agent]\n"
-        "                   [--command-timeout <seconds>]\n"
         "       caliper-mcp --version | --help\n"
         "\n"
         "Serves MCP on standard input and output and drives running " +
@@ -24,8 +22,7 @@ const std::string& usage_text() {
         ". The API file is api.json in the app-data folder (CALIPER_DATA_DIR moves it)\n"
         "unless --api-file names another. --docs and --sdk expose the documentation pages and the\n" +
         std::string(caliper_names::kProductSdkTitle) +
-        " headers as resources. A command call waits up to --command-timeout seconds (130 by\n"
-        "default), since a command may wait for the person's approval in the app.\n";
+        " headers as resources. A command that needs review returns an approval ID at once.\n";
     return text;
 }
 
@@ -63,8 +60,7 @@ int main(int argc, char** argv) {
             std::printf("caliper-mcp %s\n", caliper_builder::mcp::server_version());
             return 0;
         }
-        if (arg == "--api-file" || arg == "--docs" || arg == "--sdk" || arg == "--origin" ||
-            arg == "--command-timeout") {
+        if (arg == "--api-file" || arg == "--docs" || arg == "--sdk" || arg == "--origin") {
             if (!take(arg.c_str()) || value.empty()) return usage_error(arg + " needs a value");
             if (arg == "--api-file") options.api_file = value;
             else if (arg == "--docs") options.docs_dir = value;
@@ -72,18 +68,6 @@ int main(int argc, char** argv) {
             else if (arg == "--origin") {
                 if (value != "mcp" && value != "agent") return usage_error("--origin is mcp or agent");
                 options.origin = value;
-            } else {
-                int seconds = 0;
-                for (char c : value) {
-                    if (c < '0' || c > '9' || seconds > caliper_limits::kCommandParseS.count())
-                        return usage_error("--command-timeout takes whole seconds");
-                    seconds = seconds * 10 + (c - '0');
-                }
-                const std::chrono::seconds timeout{seconds};
-                if (timeout < caliper_limits::kCommandMinS || timeout > caliper_limits::kCommandMaxS)
-                    return usage_error("--command-timeout is 1 to 3600 seconds");
-                options.command_timeout_ms = static_cast<int>(
-                    std::chrono::duration_cast<std::chrono::milliseconds>(timeout).count());
             }
             continue;
         }

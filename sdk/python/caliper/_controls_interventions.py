@@ -77,14 +77,6 @@ class Interventions:
         self._shapes_off = None
         self.executor = InterventionExecutor(model, adapter=adapter)
 
-    @property
-    def dictionary(self):
-        return self.executor.dictionary
-
-    @property
-    def suspended(self) -> bool:
-        return self.executor.suspended
-
     def suspend(self):
         return self.executor.suspend()
 
@@ -641,7 +633,7 @@ class _InterventionsMixin:
                             self._install_intervention(m, iv, iv.spec, owner=originals[key])
                             reinstall = True
                         except Exception as e:
-                            if isinstance(e, CleanStop) or self._resource_stop(e):
+                            if isinstance(e, CleanStop):
                                 raise
                             iv.error = self._stop_message(f"{type(e).__name__}: {e}")
                             iv.error_code = INTERVENE_HOOK_FAILED

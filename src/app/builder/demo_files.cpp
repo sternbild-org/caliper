@@ -328,10 +328,11 @@ void resolve_demo_removals(const fs::path& root, const fs::path& workspace, cons
     }
 }
 
-bool publish_demo_files(const fs::path& source, const fs::path& demos_root, const fs::path& workspace,
-                        const std::set<fs::path>& files, const std::set<fs::path>& folders, std::string* error,
-                        const std::function<void(const std::string&)>& on_skip, const DemoFileNote& on_note) {
+static bool publish_demo_files(const fs::path& source, const fs::path& demos_root, const fs::path& workspace,
+                               const DemoFiles& bundle, std::string* error,
+                               const std::function<void(const std::string&)>& on_skip, const DemoFileNote& on_note) {
     using namespace caliper_workspace;
+    const auto& [files, folders] = bundle;
     auto fail = [&](const fs::path& path, const std::error_code& ec) {
         if (error) *error = "cannot publish " + path.string() + " (symbolic links are refused): " + ec.message();
         return false;
@@ -516,6 +517,19 @@ bool publish_demo_files(const fs::path& source, const fs::path& demos_root, cons
     }
     ec = write_list(std::move(entries));
     return !ec || fail(kBundledFiles, ec);
+}
+
+bool materialize_demo_workspace(const BuiltInDemo& demo, const std::string& demos_root,
+                                std::string* workspace_out, std::string* err,
+                                const std::function<void(const std::string&)>& on_skip, const DemoFileNote& on_note) {
+    DemoFiles bundle;
+    if (!collect_demo_files(demo, demos_root, bundle, err)) return false;
+    // Each demo uses its own writable workspace, separate from the bundled originals.
+    const fs::path workspace = fs::path(demo.id) / "workspace";
+    if (!publish_demo_files(demo.source_dir, demos_root, workspace, bundle, err, on_skip, on_note))
+        return false;
+    if (workspace_out) *workspace_out = (fs::path(demos_root) / workspace).lexically_normal().string();
+    return true;
 }
 
 }  // namespace caliper_host
