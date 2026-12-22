@@ -332,6 +332,18 @@ set_target_properties(caliper_login_shell_tests PROPERTIES CXX_STANDARD 17 CXX_S
 add_test(NAME caliper_login_shell COMMAND caliper_login_shell_tests --test-suite-exclude=nightly)
 set_tests_properties(caliper_login_shell PROPERTIES LABELS "cli;packaging" TIMEOUT 0)
 
+# The Linux stack reporter of the long-test notice has its own process, because the reporter
+# takes the SIGURG handler one time for each process.
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    add_executable(caliper_thread_stacks_tests support/test_main.cpp commands/test_thread_stacks.cpp)
+    target_include_directories(caliper_thread_stacks_tests PRIVATE ${CMAKE_SOURCE_DIR}/src)
+    target_link_libraries(caliper_thread_stacks_tests PRIVATE doctest::doctest caliper_test_run_marker)
+    set_target_properties(caliper_thread_stacks_tests PROPERTIES CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON)
+    add_test(NAME caliper_thread_stacks COMMAND caliper_thread_stacks_tests)
+    set_tests_properties(caliper_thread_stacks PROPERTIES TIMEOUT 0)
+    caliper_headless_test(caliper_thread_stacks_tests TESTS caliper_thread_stacks)
+endif()
+
 if(APPLE)
     find_package(Python3 COMPONENTS Interpreter QUIET)
     if(Python3_Interpreter_FOUND)
