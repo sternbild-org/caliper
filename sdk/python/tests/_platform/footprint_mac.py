@@ -10,7 +10,6 @@ from __future__ import annotations
 
 import ctypes
 import os
-import sys
 
 
 class _RusageInfoV0(ctypes.Structure):
@@ -20,13 +19,11 @@ class _RusageInfoV0(ctypes.Structure):
         "resident_size", "phys_footprint", "proc_start_abstime", "proc_exit_abstime")]
 
 
-_LIBSYSTEM = ctypes.CDLL("/usr/lib/libSystem.B.dylib") if sys.platform == "darwin" else None
+_LIBSYSTEM = ctypes.CDLL("/usr/lib/libSystem.B.dylib")
 
 
 def footprint_mb(pid: int | None = None) -> float | None:
     """The physical footprint of ``pid`` (this process by default) in MB, or None off macOS."""
-    if _LIBSYSTEM is None:
-        return None
     info = _RusageInfoV0()
     if _LIBSYSTEM.proc_pid_rusage(os.getpid() if pid is None else pid, 0, ctypes.byref(info)) != 0:
         return None

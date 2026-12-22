@@ -16,6 +16,7 @@ import urllib.request
 from pathlib import Path
 
 import pytest
+from _platform import posix_processes
 
 import caliper
 from caliper import _assets
@@ -275,7 +276,7 @@ def changed(png1: bytes, png2: bytes) -> bool:
     return ImageChops.difference(a, b).getbbox() is not None
 
 
-@pytest.mark.skipif(sys.platform == "win32", reason="the harness manages POSIX process groups")
+@pytest.mark.skipif(not posix_processes, reason="the harness manages POSIX process groups")
 @needs_anywidget
 @pytest.mark.parametrize("mode", ["metal", "canvas2d"])
 def test_widget_draws_in_jupyterlab(tmp_path, mode):

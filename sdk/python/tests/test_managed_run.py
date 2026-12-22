@@ -24,6 +24,7 @@ import types
 import urllib.parse
 
 import pytest
+from _platform import permissions
 import torch
 
 import caliper
@@ -428,7 +429,7 @@ os._exit(0)                       # as in a crash of the app: nothing ends the c
 """
 
 
-@pytest.mark.skipif(os.name != "posix", reason="the job object of the runner covers Windows")
+@pytest.mark.skipif(not permissions.watch_parent, reason="the job object of the runner covers Windows")
 def test_a_run_ends_when_the_process_that_started_it_ends(tmp_path):
     """The parent of a serving managed run exits without ending it; the run sees its new parent
     and exits, and says why in its output."""
@@ -458,7 +459,7 @@ def test_a_run_ends_when_the_process_that_started_it_ends(tmp_path):
     assert "that started this managed run ended" in text
 
 
-@pytest.mark.skipif(os.name != "posix", reason="the job object of the runner covers Windows")
+@pytest.mark.skipif(not permissions.watch_parent, reason="the job object of the runner covers Windows")
 def test_a_run_ends_when_its_app_ended_before_the_import(tmp_path):
     """The app named by CALIPER_RUN_APP_PID ended before the script imported the managed-run code
     and before any watch(); the run exits at the import, with the reason in its output."""
@@ -481,7 +482,7 @@ def test_a_run_ends_when_its_app_ended_before_the_import(tmp_path):
     assert f"the process {gone.pid} that started this managed run ended" in text
 
 
-@pytest.mark.skipif(os.name != "posix", reason="the job object of the runner covers Windows")
+@pytest.mark.skipif(not permissions.watch_parent, reason="the job object of the runner covers Windows")
 def test_import_caliper_alone_ends_a_run_whose_app_ended(tmp_path):
     """A script that imports caliper and calls neither watch() nor param() still ends when the app
     named by CALIPER_RUN_APP_PID ended, with the reason in its output."""
@@ -530,7 +531,7 @@ def test_import_caliper_watches_the_app_only_when_the_app_is_named(tmp_path):
     assert probe(env) == {"managed": False, "torch": False, "watch": False}
     # This process is the app: it runs while the probe looks.
     named = probe(dict(env, CALIPER_RUN_APP_PID=str(os.getpid())))
-    assert named == {"managed": True, "torch": False, "watch": os.name == "posix"}
+    assert named == {"managed": True, "torch": False, "watch": permissions.watch_parent}
 
 
 def test_write_never_writes_through_a_link(tmp_path, monkeypatch):
@@ -548,6 +549,5 @@ def test_write_never_writes_through_a_link(tmp_path, monkeypatch):
     monkeypatch.undo()
     M._write(str(tmp_path / "link"), b"http://127.0.0.1:1/")
     assert (tmp_path / "link").read_bytes() == b"http://127.0.0.1:1/"
-    if os.name == "posix":
-        assert stat.S_IMODE((tmp_path / "link").stat().st_mode) == 0o600
+    permissions.check_mode(tmp_path / "link", 0o600)
     assert [p.name for p in tmp_path.iterdir() if p.name.endswith(".tmp")] == [trap.name]
