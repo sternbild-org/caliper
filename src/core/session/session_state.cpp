@@ -174,8 +174,8 @@ SessionStateWriter::~SessionStateWriter() { close(); }
 
 void SessionStateWriter::schedule(std::function<void()> snapshot) {
     std::lock_guard<std::mutex> lock(mutex_);
-    // The lock orders the writer's last read before the drain reuses a document,
-    // preview or history stack. At most the active and pending writes can finish
+    // The lock orders the writer's last read before the drain reuses a history
+    // stack. At most the active and pending writes can finish
     // between submissions.
     finished_.clear();
     failed_ = {};
@@ -212,11 +212,16 @@ void Session::Impl::report_state_problem(const std::function<void(const Error&)>
 }
 
 void Session::Impl::checkpoint() {
+    // The last drain on close must also remove previews whose expiry a reader observed.
+    if (!previews.empty()) {
+        std::lock_guard<std::mutex> lock(doc_mutex);
+        if (preview_sweep) sweep_previews(*preview_sweep);
+    }
     if (!checkpoint_dirty) return;
     // The drain owns the document, previews and history at this item boundary.
-    // Edits copy shared state before they change it. Only serialization needs a worker.
+    // The worker serializes these versions even if the drain publishes new ones.
     std::vector<std::shared_ptr<const Preview>> kept;
-    for (const auto& item : previews) kept.push_back(item.second);
+    for (const auto& item : previews) kept.push_back(item.second.version);
     state_writer->schedule([document = std::shared_ptr<const Document>(doc), kept = std::move(kept),
                             document_counter = next_doc, preview_counter = next_preview,
                             stacks = registry->history_snapshot(), path = ws() / "session",
@@ -280,9 +285,8 @@ void Session::Impl::restore_preview(const json& item) {
     p.shadow = std::move(shadow);
     if (auto e = refresh_preview(p)) throw std::runtime_error(e.message);
     // Resolve the shadow through the current providers when a panel requests its data.
-    p.used = preview_now();
     const auto id = p.id;
-    previews.emplace(id, std::make_shared<Preview>(std::move(p)));
+    previews.emplace(id, PreviewEntry{std::make_shared<const Preview>(std::move(p)), preview_now(), {}});
 }
 
 bool Session::Impl::restore_state() {

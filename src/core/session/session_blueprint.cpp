@@ -223,7 +223,7 @@ Error Session::Impl::view_blueprint(const std::string& instrument, const std::st
     std::lock_guard<std::mutex> lock(doc_mutex);
     if (!doc) return no_open_blueprint().error;
     *out = doc->blueprint;
-    Preview* p = nullptr;
+    const Preview* p = nullptr;
     if (!preview.empty()) {
         if (Error e = use_preview(preview, "preview", &p)) return e;
         *out = p->shadow;
@@ -266,7 +266,7 @@ CommandOutput Session::Impl::blueprint_get(const CommandContext& ctx) {
     if (!doc) return no_open_blueprint();
     const blueprint::Blueprint* s = &doc->blueprint;
     if (!ctx.invocation.preview.empty()) {
-        Preview* p = nullptr;
+        const Preview* p = nullptr;
         if (Error e = use_preview(ctx.invocation.preview, "preview", &p)) return CommandOutput::fail(e);
         s = &p->shadow;
     }
@@ -298,7 +298,7 @@ CommandOutput Session::Impl::blueprint_validate(const CommandContext& ctx) {
         if (!doc) return no_open_blueprint();
         const blueprint::Blueprint* s = &doc->blueprint;
         if (!ctx.invocation.preview.empty()) {
-            Preview* p = nullptr;
+            const Preview* p = nullptr;
             if (Error e = use_preview(ctx.invocation.preview, "preview", &p)) return CommandOutput::fail(e);
             s = &p->shadow;
         }
@@ -338,7 +338,7 @@ CommandOutput Session::Impl::blueprint_check(const CommandContext& ctx) {
         std::lock_guard<std::mutex> lock(doc_mutex);
         if (!doc) return no_open_blueprint();
         if (!ctx.invocation.preview.empty()) {
-            Preview* p = nullptr;
+            const Preview* p = nullptr;
             if (Error e = use_preview(ctx.invocation.preview, "preview", &p)) return CommandOutput::fail(e);
             s = p->shadow;
         } else {
@@ -938,6 +938,7 @@ CommandOutput Session::Impl::instrument_save(const CommandContext& ctx) {
                 doc->saved_file_changed = false;
                 owner.state_changed();
                 if (!doc->staged) doc->display_working();
+                owner.refresh_previews();
             }
             owner.history.retain_depths(std::move(depths));
             if (owner.options.on_instruments_changed) owner.options.on_instruments_changed();

@@ -1516,6 +1516,80 @@ TEST_CASE("each registered undo record preserves its fields through JSON text") 
     }
 }
 
+TEST_CASE("a checkpoint keeps one document, preview and history across edits") {
+    int publication = 0;
+    std::promise<void> first, second, third;
+    Fixture f("checkpoint-versions");
+    ok(*f.s, "blueprint.new");
+    f.s.reset();
+    std::promise<void> release_first, release_second, release_third;
+    SessionOptions options;
+    options.before_checkpoint_publish = [&, a = release_first.get_future().share(),
+                                         b = release_second.get_future().share(),
+                                         c = release_third.get_future().share()] {
+        if (++publication == 1) {
+            first.set_value();
+            a.wait();
+        } else if (publication == 2) {
+            second.set_value();
+            b.wait();
+        } else if (publication == 3) {
+            third.set_value();
+            c.wait();
+        }
+    };
+    f.s = open_session(f.ws, options);
+    f.s->registry().set_frame_thread(std::this_thread::get_id());
+    ok(*f.s, "preview.begin", {{"id", "draft"}});
+    first.get_future().wait();
+    const auto before = f.s->preview("draft");
+    CommandInvocation edit;
+    edit.preview = "draft";
+    edit.name = "source.add";
+    edit.args = {{"id", "preview_only"}, {"sql", "SELECT 2"}};
+    CHECK(f.s->invoke(edit).ok);
+    ok(*f.s, "source.add", {{"id", "shared"}, {"sql", "SELECT 1"}});
+    release_first.set_value();
+    second.get_future().wait();
+    const auto path = f.ws + "/session/state.json";
+    const auto saved = read_text(path);
+    // The writer returned the first version. The next submission releases its last reference.
+    ok(*f.s, "source.add", {{"id", "next"}, {"sql", "SELECT 3"}});
+    release_second.set_value();
+    third.get_future().wait();
+    const auto changed = read_text(path);
+    release_third.set_value();
+    ok(*f.s, "source.add", {{"id", "last"}, {"sql", "SELECT 4"}});
+    f.s.reset();
+
+    const auto original = json::parse(saved);
+    const auto updated = json::parse(changed);
+    REQUIRE(original.at("previews").size() == 1);
+    REQUIRE(updated.at("previews").size() == 1);
+    const auto& old_preview = original.at("previews").front();
+    const auto& new_preview = updated.at("previews").front();
+    CHECK(old_preview.at("edits").empty());
+    CHECK(old_preview.at("base") == original.at("document").at("blueprint"));
+    CHECK(old_preview.at("shadow") == old_preview.at("base"));
+    CHECK(new_preview.at("edits").size() == 1);
+    CHECK(new_preview.at("base") == updated.at("document").at("blueprint"));
+    CHECK(new_preview.at("shadow") != new_preview.at("base"));
+    CHECK(original.at("undo").size() + 1 == updated.at("undo").size());
+    REQUIRE(before.error.ok());
+    CHECK(before.edits == 0);
+    CHECK_FALSE(before.blueprint.blueprint.find_source("shared"));
+    CHECK_FALSE(before.blueprint.blueprint.find_source("preview_only"));
+
+    f.s = open_session(f.ws);
+    const auto after = f.s->preview("draft");
+    REQUIRE(after.error.ok());
+    CHECK(after.edits == 1);
+    CHECK(after.blueprint.blueprint.find_source("shared"));
+    CHECK(after.blueprint.blueprint.find_source("preview_only"));
+    CHECK(after.blueprint.blueprint.find_source("next"));
+    CHECK(after.blueprint.blueprint.find_source("last"));
+}
+
 TEST_CASE("session recovery reports damaged checkpoints and keeps valid work") {
     Fixture f("session-recovery");
     ok(*f.s, "blueprint.new", {{"title", "Original"}});
