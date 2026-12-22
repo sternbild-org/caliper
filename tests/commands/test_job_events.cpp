@@ -451,11 +451,13 @@ TEST_CASE("a reader that waits at the close of the session reads the end of its 
     CHECK(end.at("end") == "shutdown");
     CHECK(end.at("reason") == "The person closed the workspace.");
 
-    hold.reset();
+    // Keep the file lock until the scan returns. Cancellation must wake the
+    // worker even if the other owner never releases its lock.
     while (!queue.is_shut_down()) {
         queue.wait_for_work();
         queue.drain();
     }
+    hold.reset();
     const auto scanned = bench.ring->snapshot({{EventKind::job}, {}, scan.result.at("job").get<std::uint64_t>()});
     REQUIRE_FALSE(scanned.events.empty());
     CHECK(scanned.events.back().fields.at("end") == "shutdown");
