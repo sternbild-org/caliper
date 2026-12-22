@@ -1,0 +1,285 @@
+"""Find references, callers, definitions and symbols in the current checkout.
+
+Each invocation owns one language server and handles its messages on one
+thread. A server error ends the command with a diagnostic on stderr.
+"""
+
+import argparse
+import json
+import os
+import subprocess
+import sys
+from contextlib import contextmanager
+from pathlib import Path
+from urllib.parse import urlsplit
+from urllib.request import url2pathname
+
+# Six workers indexed the release database in about four minutes. Two loaded
+# the same index for a reference query in seven seconds on a shared machine.
+INDEX_THREADS = 6
+LOOKUP_THREADS = 2
+LANGUAGES = {
+    "cpp": {".c", ".cc", ".cpp", ".cxx", ".cu", ".cuh", ".h", ".hh", ".hpp", ".hxx", ".inc", ".inl", ".m", ".mm"},
+    "python": {".py", ".pyi"},
+    "typescript": {".ts", ".tsx", ".mts", ".cts"},
+}
+
+
+def checkout(path):
+    for folder in (path, *path.parents):
+        if (folder / ".git").exists():
+            return folder
+    raise ValueError(f"{path} is outside a checkout")
+
+
+def build_folder(root):
+    # The checkout declares one explicit compilation database in CompileFlags.
+    for line in (root / ".clangd").read_text(encoding="utf-8").splitlines():
+        key, _, value = line.partition(":")
+        if key.strip() == "CompilationDatabase":
+            return root / value.partition("#")[0].strip().strip("'\"")
+    raise ValueError("Missing CompilationDatabase in .clangd")
+
+
+def cpp_source(root, build):
+    for entry in json.loads((build / "compile_commands.json").read_text(encoding="utf-8")):
+        path = Path(entry["directory"], entry["file"])
+        if path.is_relative_to(root / "src") and path.suffix == ".cpp" and path.is_file():
+            return path
+    raise ValueError("The compilation database has no C++ source under src/")
+
+
+def language_of(path):
+    for language, suffixes in LANGUAGES.items():
+        if path.suffix.lower() in suffixes:
+            return language
+    raise ValueError(f"Unsupported source file {path}")
+
+
+def position(source, line, col):
+    lines = source.read_text(encoding="utf-8").split("\n")
+    if line > len(lines) or col > len(lines[line - 1]) + 1:
+        raise ValueError(f"Position outside {source}:{line}:{col}")
+    # LSP positions count UTF-16 code units from zero. The CLI counts characters from one.
+    prefix = lines[line - 1][:col - 1]
+    return {"line": line - 1, "character": len(prefix.encode("utf-16-le")) // 2}
+
+
+def locations(root, hits):
+    sources = {}
+    for uri, start, name in hits:
+        path = Path(url2pathname(urlsplit(uri).path))
+        if path not in sources:
+            sources[path] = path.read_text(encoding="utf-8", errors="replace").split("\n")
+        line = start["line"]
+        source = sources[path][line]
+        prefix = source.encode("utf-16-le")[:2 * start["character"]].decode("utf-16-le")
+        relative = path.relative_to(root) if path.is_relative_to(root) else path
+        row = {"path": relative.as_posix(), "line": line + 1, "col": len(prefix) + 1, "source": source}
+        if name is not None:
+            # TypeScript names a module-level caller with its absolute file name.
+            row["name"] = row["path"] if name == str(path) else name
+        yield row
+
+
+class Server:
+    def __init__(self, process):
+        self.process = process
+        self.serial = 0
+        self.diagnosed = set()
+        self.index_complete = False
+        self.index_total = 0
+
+    def send(self, **message):
+        data = json.dumps({"jsonrpc": "2.0", **message}).encode()
+        self.process.stdin.write(b"Content-Length: %d\r\n\r\n" % len(data) + data)
+        self.process.stdin.flush()
+
+    def read(self):
+        headers = {}
+        while (line := self.process.stdout.readline()) != b"\r\n":
+            if not line:
+                raise RuntimeError("Language server closed its output before the reply")
+            key, value = line.split(b":", 1)
+            headers[key.lower()] = value.strip()
+        message = json.loads(self.process.stdout.read(int(headers[b"content-length"])))
+        method = message.get("method")
+        params = message.get("params")
+        if method and "id" in message:
+            # A configuration request needs one answer per item. Use server defaults.
+            result = [None] * len(params["items"]) if method == "workspace/configuration" else None
+            self.send(id=message["id"], result=result)
+        elif method == "textDocument/publishDiagnostics":
+            self.diagnosed.add(params["uri"])
+        elif method == "$/progress" and params["token"] == "backgroundIndexProgress":
+            value = params["value"]
+            self.index_complete = value["kind"] == "end"
+            # clangd reports completed/total. Keep work from every round of the pass.
+            _, _, total = value.get("message", "").partition("/")
+            if total:
+                self.index_total = max(self.index_total, int(total))
+        return message
+
+    def request(self, method, params=None):
+        self.serial += 1
+        # TypeScript rejects a null params field on the parameterless shutdown request.
+        self.send(id=self.serial, method=method, **({} if params is None else {"params": params}))
+        while True:
+            reply = self.read()
+            if "method" not in reply and reply.get("id") == self.serial:
+                if "error" in reply:
+                    raise RuntimeError(f"{method} failed: {reply['error']['message']}")
+                return reply["result"]
+
+    def start(self, workspace, language, files):
+        folder = {"uri": workspace.as_uri(), "name": workspace.name}
+        workspace_caps = {"workspaceFolders": True}
+        if language == "typescript":
+            # A single query needs no subsequent file changes. Accept watch
+            # registrations here because TypeScript 7 can close its own watcher
+            # while it still registers files after the reply.
+            workspace_caps["didChangeWatchedFiles"] = {"dynamicRegistration": True}
+        info = self.request("initialize", {
+            "processId": os.getpid(), "rootUri": folder["uri"], "workspaceFolders": [folder],
+            "capabilities": {"workspace": workspace_caps, "window": {"workDoneProgress": True}},
+        })
+        self.send(method="initialized", params={})
+        for file in files:
+            self.send(method="textDocument/didOpen", params={"textDocument": {
+                "uri": file.as_uri(), "languageId": language, "version": 1,
+                "text": file.read_text(encoding="utf-8"),
+            }})
+        # TypeScript handles didOpen before the next request. Pyright and clangd
+        # publish diagnostics after the first parse. clangd also loads its index.
+        if language != "typescript":
+            while files[-1].as_uri() not in self.diagnosed or (language == "cpp" and not self.index_complete):
+                self.read()
+        return info["capabilities"]
+
+
+@contextmanager
+def session(root, language, source, threads=None):
+    workspace = root
+    if language == "cpp":
+        build = build_folder(root)
+        if threads is None and not any((build / ".cache/clangd/index").glob("*.idx")):
+            raise ValueError("Run python3 tools/code_lookup.py index to create the missing clangd index for this checkout.")
+        command = ["clangd", "--background-index", "--background-index-priority=low", "--log=error",
+                   f"-j={threads or LOOKUP_THREADS}", f"--compile-commands-dir={build}",
+                   "--limit-references=0", "--limit-results=0"]
+        files = [source or cpp_source(root, build)]
+    elif language == "python":
+        command = ["pyright-langserver", "--stdio"]
+        files = [source or root / "sdk/python/caliper/__init__.py"]
+    else:
+        workspace = root / "web"
+        command = [workspace / "node_modules/.bin/tsc", "--lsp", "--stdio"]
+        # An SDK file alone selects an inferred project without its web callers.
+        files = [workspace / "src/page/main.ts"]
+        if source and source != files[0]:
+            files.append(source)
+
+    with subprocess.Popen(command, cwd=root, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                          stderr=subprocess.DEVNULL) as process:
+        server = Server(process)
+        try:
+            capabilities = server.start(workspace, language, files)
+            yield server, capabilities
+            server.request("shutdown")
+            server.send(method="exit")
+        except BaseException:
+            process.terminate()
+            raise
+
+
+def index(root, threads):
+    passes = []
+    while True:
+        with session(root, "cpp", None, threads) as (server, _):
+            passes.append(server.index_total)
+        # clangd counts the load itself. Generated and third-party units can
+        # enter the queue after a round ends, hence the final load-only pass.
+        if server.index_total <= 1:
+            return passes
+
+
+def lookup(server, capabilities, args):
+    if args.command == "symbol":
+        if capabilities.get("workspaceSymbolProvider") in (None, False):
+            raise ValueError("This server does not support workspace symbols")
+        for symbol in server.request("workspace/symbol", {"query": args.name}) or []:
+            loc = symbol["location"]
+            yield loc["uri"], loc["range"]["start"], symbol["name"]
+        return
+
+    place = {"textDocument": {"uri": args.file.as_uri()}, "position": position(args.file, args.line, args.col)}
+    if args.command == "callers":
+        if capabilities.get("callHierarchyProvider") in (None, False):
+            raise ValueError("This server does not support call hierarchy")
+        for item in server.request("textDocument/prepareCallHierarchy", place) or []:
+            for call in server.request("callHierarchy/incomingCalls", {"item": item}) or []:
+                for span in call["fromRanges"]:
+                    yield call["from"]["uri"], span["start"], call["from"]["name"]
+        return
+
+    if args.command == "refs":
+        place["context"] = {"includeDeclaration": True}
+        result = server.request("textDocument/references", place)
+    else:
+        result = server.request("textDocument/definition", place)
+    # A definition can be a single Location or a list of Locations.
+    for loc in [result] if isinstance(result, dict) else result or []:
+        yield loc["uri"], loc["range"]["start"], None
+
+
+def positive(value):
+    number = int(value)
+    if number < 1:
+        raise argparse.ArgumentTypeError("expected a positive integer")
+    return number
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    commands = parser.add_subparsers(dest="command", required=True)
+    for name in ("refs", "callers", "def"):
+        action = commands.add_parser(name, description="Line and column count from one.")
+        action.add_argument("file", type=Path)
+        action.add_argument("line", type=positive)
+        action.add_argument("col", type=positive)
+    symbols = commands.add_parser("symbol", help="Search the current checkout by name")
+    symbols.add_argument("name")
+    symbols.add_argument("--language", choices=LANGUAGES, required=True)
+    refresh = commands.add_parser("index", help="Create or refresh the clangd index")
+    refresh.add_argument("--threads", type=positive, default=INDEX_THREADS)
+    for action in commands.choices.values():
+        action.add_argument("--json", action="store_true")
+    args = parser.parse_args()
+
+    if args.command == "index":
+        passes = index(checkout(Path.cwd()), args.threads)
+        print(json.dumps({"passes": passes}) if args.json else f"Index complete after {len(passes)} passes.")
+        return
+    if args.command == "symbol":
+        args.file = None
+    else:
+        args.file = args.file.resolve(strict=True)
+        args.language = language_of(args.file)
+    root = checkout(args.file or Path.cwd())
+    with session(root, args.language, args.file) as (server, capabilities):
+        rows = list(locations(root, lookup(server, capabilities, args)))
+    rows.sort(key=lambda row: (row["path"], row["line"], row["col"]))
+    if args.json:
+        print(json.dumps(rows))
+    else:
+        for row in rows:
+            name = f"{row['name']}  " if "name" in row else ""
+            print(f"{row['path']}:{row['line']}:{row['col']}  {name}{row['source'].strip()}")
+        print(f"{len(rows)} locations in {len({row['path'] for row in rows})} files")
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except (OSError, ValueError, RuntimeError) as error:
+        sys.exit(str(error))
