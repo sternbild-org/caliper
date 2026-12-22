@@ -1,0 +1,3 @@
+# Keep the release index when another preset configures a separate build.
+CompileFlags:
+  CompilationDatabase: cmake-build-release

@@ -9,10 +9,42 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  # Only a new revision of the same pull request supersedes a membership check.
+  group: unused-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
+  # A docs-only change cannot change which target holds a source file, thus it
+  # needs no native runner. The checker that Build also calls holds the path rule.
+  scope:
+    name: unused-scope
+    runs-on: ubuntu-latest
+    outputs:
+      native: ${{ steps.decide.outputs.native }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0  # The decision compares the checkout with the event base.
+      - id: decide
+        name: Decide native build scope
+        shell: bash
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
+        run: |
+          # The checker comes from the event base, thus a change cannot select its own jobs.
+          # An empty revision would read the checker of the change from the index.
+          result="$(git show "${BASE_SHA:?Missing event base}:tools/sanitizer_expectations.py" | python3 - --check-pr-paths "$BASE_SHA" HEAD)"
+          case "$result" in
+            native=true|native=false) echo "$result" >> "$GITHUB_OUTPUT" ;;
+            *) echo "::error::Invalid result from the path check."; exit 1 ;;
+          esac
+
   # The native platforms select different sources. The File API reports
   # target members after CMake resolves paths, variables and conditions.
   sources:
+    needs: scope
+    if: needs.scope.outputs.native == 'true'
     strategy:
       matrix:
         os: [macos-15, ubuntu-24.04-arm, windows-latest]
@@ -25,13 +57,9 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: '3.12'  # Minimum version of Caliper Py.
-      - uses: ./.github/actions/source-cache
+      - uses: ./.github/actions/native-sources
         with:
           mode: restore
-      - uses: ./.github/actions/submodule-cache
-        with:
-          mode: restore
-      - run: ./init-submodules.sh
       - if: runner.os == 'Windows'
         uses: ilammy/msvc-dev-cmd@v1
       # The presets use Ninja. GLFW needs the window system headers at configure time.
@@ -60,14 +88,18 @@ jobs:
           python tools/check_cmake_membership.py --build build/native > "$RUNNER_OS.txt"
       # The browser has a separate CMake project. Configure it once with
       # the compiler that produces the WebAssembly views.
+      - if: runner.os == 'macOS'
+        uses: ./.github/actions/main-cache
+        with:
+          path: ~/emsdk
+          key: emsdk-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('web/wasm/emscripten-version.txt') }}
+      - if: runner.os == 'macOS'
+        uses: ./.github/actions/emscripten
       - name: WebAssembly Targets
         if: runner.os == 'macOS'
         run: |
-          version=$(cat web/wasm/emscripten-version.txt)
-          git clone --depth 1 --branch "$version" https://github.com/emscripten-core/emsdk.git "$RUNNER_TEMP/emsdk"
-          "$RUNNER_TEMP/emsdk/emsdk" install "$version"
-          "$RUNNER_TEMP/emsdk/emsdk" activate "$version"
-          source "$RUNNER_TEMP/emsdk/emsdk_env.sh"
+          # emcmake needs the compiler environment in this shell.
+          source "$EMSDK/emsdk_env.sh"
           mkdir -p build/web/.cmake/api/v1/query
           touch build/web/.cmake/api/v1/query/codemodel-v2
           emcmake cmake -G Ninja -S web/wasm -B build/web
@@ -75,16 +107,15 @@ jobs:
       - uses: actions/upload-artifact@v7
         with:
           name: members-${{ runner.os }}
+          retention-days: 1  # Only the membership job of this run reads the lists.
           path: ${{ runner.os }}.txt
           if-no-files-found: error
-      - uses: ./.github/actions/source-cache
-        with:
-          mode: save
-      - uses: ./.github/actions/submodule-cache
+      - uses: ./.github/actions/native-sources
         with:
           mode: save
 
-  unused:
+  # GitHub skips this job when it skips the sources job.
+  membership:
     needs: sources
     runs-on: ubuntu-latest
     steps:
@@ -101,6 +132,15 @@ jobs:
         run: |
           python tests/commands/tools/test_cmake_membership.py
           python tools/check_cmake_membership.py --check members/{Linux,macOS,Windows}.txt
+
+  # This job runs for each change, because the documentation folders also hold Python files.
+  unused:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'  # Minimum version of Caliper Py.
       - name: Vulture
         run: |
           python -m pip install --group unused
@@ -109,7 +149,6 @@ jobs:
         with:
           node-version: '26'  # Match the compiler and test environment of Caliper JS.
       - name: Knip
-        working-directory: web
         run: |
           npm ci --ignore-scripts
           npm run unused

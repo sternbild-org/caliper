@@ -2,7 +2,7 @@
 // The built-in validator for the subset of JSON Schema that command
 // descriptors use (design/command-layer.md, The schema subset): type (a
 // name or a list), properties, required, additionalProperties (a boolean or a
-// schema), items, minItems, maxItems, enum, minimum, maximum, minLength and
+// schema), oneOf (exactly one alternative), items, minItems, maxItems, enum, minimum, maximum, minLength and
 // maxLength (in code points), pattern (ECMAScript, searched, on strings of at
 // most 4096 bytes), and the annotations description, title and default.
 //

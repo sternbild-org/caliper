@@ -284,10 +284,17 @@ TEST_CASE("component kit: state-bound slider updates ValueStore live during mult
     cb::ValueStore values;
     values.reset(bp);
     caliper_host::BlueprintLiveHost host{&rec, nullptr, &values, nullptr, &bp};
+    std::vector<cb::CommandInvocation> commands;
+    host.commands = &commands;
     const caliper_host::BlueprintLook look;
     const ImRect row(0, 0, 400, 30);
 
-    auto draw = [&] { return caliper_host::draw_blueprint_control(slider, row, look, host); };
+    auto draw = [&] {
+        const bool changed = caliper_host::draw_blueprint_control(slider, row, look, host);
+        for (const auto& command : std::exchange(commands, {}))
+            CHECK(caliper_host::apply_local_control(command, &values, &rec).ok);
+        return changed;
+    };
 
     // Settle one frame, then drag across multiple frames from mid-right to far-right.
     ui.frame([&] { CHECK_FALSE(draw()); });

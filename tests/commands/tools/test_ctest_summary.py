@@ -118,6 +118,20 @@ class CtestSummaryTest(unittest.TestCase):
             )
             self.assertIn(expected_notice, out)
 
+    def test_missing_or_all_skipped_results_fail(self):
+        with tempfile.TemporaryDirectory() as tmp, redirect_stdout(io.StringIO()):
+            self.assertNotEqual(ctest_summary.main(["summary", tmp]), 0)
+            Path(tmp, "test.xml").write_text('<testsuite><testcase name="a"><skipped/></testcase></testsuite>')
+            self.assertNotEqual(ctest_summary.main(["summary", tmp]), 0)
+
+    def test_empty_doctest_filter_is_not_a_pass(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            Path(tmp, "test.xml").write_text(
+                '<testsuite><testcase name="cpu"><system-out>[doctest] test cases: 0 | 0 passed'
+                '</system-out></testcase></testsuite>')
+            with self.assertRaisesRegex(ValueError, "cpu ran zero"):
+                ctest_summary.read_results(Path(tmp))
+
     def test_main_emits_zero_not_run_notice_when_all_pass(self):
         with tempfile.TemporaryDirectory() as tmp:
             junit_dir = Path(tmp) / "junit"

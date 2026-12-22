@@ -55,6 +55,7 @@ namespace caliper_live {
 // draft), for a script that announced the capability "interventions".
 inline constexpr const char* kOpIntervene = "intervene";
 
+struct ControlsLook;
 class RunControls {
 public:
     // Once per frame, before drawing: reads the source's CONTROLS, replies and
@@ -97,7 +98,9 @@ public:
     caliper_net::Json shown_value(const ControlParam& p) const;
     // Draw the text field within the caller's ImGui ID and disabled scopes.
     // Submit on Return or focus loss. Keep the draft until acceptance.
-    void draw_text_param(const ControlParam& p);
+    void draw_text_param(const ControlParam& p, const ControlsLook& look);
+    std::string send_control(const std::string& op, const std::string& name, const caliper_net::Json& value,
+                             uint32_t count);
     std::string param_error(const std::string& name) const;
     uint32_t text_epoch() const { return text_epoch_; }
     uint64_t control_connection() const { return interpretation_connection_; }
@@ -105,6 +108,8 @@ public:
     bool param_waiting(const ControlParam& p) const;
     // The script holds a pending value it reads at its next checkpoint.
     bool param_pending(const ControlParam& p) const { return !p.pending.is_null(); }
+    // RunLink::show_refusal(): the notice of the run bar, and the error of the parameter that a `set` names.
+    void show_refusal(const std::string& op, const std::string& name, const std::string& why, bool same_run);
     // An action waits for its reply, is queued or runs.
     bool action_busy(const ControlAction& a) const;
 
@@ -234,6 +239,8 @@ private:
 // How the bar and the details look in a host. Empty functions fall back to
 // ImGui's own widgets.
 struct ControlsLook {
+    // An app bar submits to the session. A stand-alone viewer sends the same request to its hub.
+    std::function<void(const std::string&, const std::string&, const caliper_net::Json&, uint32_t, bool)> submit;
     // A button holding `label`; disabled, it shows `reason` on hover. True when clicked.
     std::function<bool(const char* label, bool enabled, const char* reason)> button;
     // A small field label before a control ("lr").
@@ -335,6 +342,10 @@ public:
     ActionResult action_result(const std::string& name) const override;
     std::string param_error(const std::string& name) const override;
     std::string control_session() const override;
+    caliper_net::Json pending_value(const ControlParam& param) const override;
+    bool action_waiting(const ControlAction& action) const override;
+    bool stop_pending() const override;
+    void show_refusal(const std::string& op, const std::string& name, const std::string& why, bool same_run) override;
     caliper_net::Json interpret(const std::string& method, const caliper_net::Json& params, uint32_t request) override;
     caliper_net::Json interpret_with_section(
         const std::string& method,

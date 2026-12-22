@@ -7,6 +7,7 @@
 //
 // Two kinds of SQL reach it. Trusted SQL, which this library builds with
 // quoted identifiers and literals, goes through execute() and the helpers.
+// ReadDb is the type of every connection that is not the one writer.
 // Untrusted SQL (a loader's `sql`, a query) must pass check_select() first,
 // and query() runs it read-only inside a transaction that is rolled back,
 // with a row limit and a time limit. Not thread-safe: the caller serialises.
@@ -22,6 +23,7 @@
 #include <vector>
 
 namespace caliper_builder {
+class JobControl;
 namespace detail {
 
 struct DbOptions {
@@ -32,29 +34,52 @@ struct DbOptions {
     std::string memory_limit;  // empty derives from kWorkspaceDuckDBLimits (10% RAM, 1000 MB floor)
 };
 
-class Db {
+// One connection that only reads. Each function runs exactly one SELECT, and
+// the type has no function that changes the database. Every use of a store
+// outside its writer gets this type, so a second writer cannot exist.
+class ReadDb {
 public:
-    // Opens `path` (empty for an in-memory database) with the safety settings.
-    static Error open(const std::string& path, const DbOptions& options, std::unique_ptr<Db>* out);
-    ~Db();
+    virtual ~ReadDb();
+    ReadDb(const ReadDb&) = delete;
+    ReadDb& operator=(const ReadDb&) = delete;
 
-    // Runs trusted SQL from this library.
-    Error execute(const std::string& sql);
-    // Runs trusted SQL and returns its rows as JSON arrays.
-    Error rows(const std::string& sql, nlohmann::json* out);
-    // The first column of the first row of trusted SQL, as an integer.
-    Error scalar(const std::string& sql, int64_t* out);
+    // Runs one trusted SELECT from this library and returns its rows as JSON arrays.
+    Error rows(const std::string& select, nlohmann::json* out);
+    // The first column of the first row of one trusted SELECT, as an integer.
+    Error scalar(const std::string& select, int64_t* out);
     // The columns of a relation, read with `SELECT * FROM (<sql>) LIMIT 0`.
     Error describe(const std::string& relation_sql, std::vector<ColumnInfo>* out);
 
     // Exactly one SELECT statement, checked with DuckDB's parser.
     Error check_select(const std::string& sql);
-    // Exactly one CREATE statement.
-    Error check_create(const std::string& sql);
+    void interrupt();
+    // A second reader of the same database. Each reader needs its own
+    // connection for its transaction state and its interrupt.
+    std::unique_ptr<ReadDb> reader() const;
     // Read-only: one SELECT, rolled back, up to row_limit rows starting at cursor,
     // interrupted after timeout_ms of silence without progress.
-    QueryResult query(const std::string& sql, uint64_t row_limit, uint32_t timeout_ms, uint64_t cursor = 0);
+    QueryResult query(const std::string& sql, uint64_t row_limit, uint32_t timeout_ms, uint64_t cursor = 0,
+                      JobControl* control = nullptr);
 
+    struct Impl;
+
+protected:
+    ReadDb();
+    std::unique_ptr<Impl> impl_;
+};
+
+// The write connection of the database. A store has exactly one, and its
+// writer handle owns it (store.h).
+class Db : public ReadDb {
+public:
+    // Opens `path` (empty for an in-memory database) with the safety settings.
+    static Error open(const std::string& path, const DbOptions& options, std::unique_ptr<Db>* out);
+    ~Db() override;
+
+    // Runs trusted SQL from this library.
+    Error execute(const std::string& sql);
+    // Exactly one CREATE statement.
+    Error check_create(const std::string& sql);
     Error begin();
     Error commit();
     Error rollback();
@@ -68,10 +93,8 @@ public:
     // Whether a name is a DuckDB keyword that must be quoted to name a table.
     bool needs_quotes(const std::string& name);
 
-    struct Impl;
-
 private:
-    std::unique_ptr<Impl> impl_;
+    Db();
 };
 
 // A SQL string literal and a quoted identifier. Both refuse NUL; the literal

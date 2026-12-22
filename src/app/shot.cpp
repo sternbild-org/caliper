@@ -21,6 +21,7 @@
 #include "core/names_gen.h"
 #include "runtime/instrument_host/negotiation.h"
 #include "app/pages/instrument_page.h"
+#include "app/shell/stop_request.h"
 #include "runtime/renderer/host_renderer.h"
 #include "runtime/ui/dock_layout.h"
 #include "runtime/ui/sternbild_fonts.h"
@@ -38,6 +39,7 @@
 #include <filesystem>
 #include <iostream>
 #include <memory>
+#include <optional>
 #include <random>
 #include <regex>
 #include <string>
@@ -55,11 +57,6 @@ int fail(const std::string& message) {
     std::fprintf(stderr, "caliper: %s\n", message.c_str());
     return 1;
 }
-
-// With Caliper API on, SIGINT and SIGTERM end the frames after the one being
-// drawn, and the shot writes its image as usual.
-volatile std::sig_atomic_t g_stop = 0;
-extern "C" void shot_on_signal(int) { g_stop = 1; }
 
 // A new, empty folder under the system's temporary folder, or "" when none
 // could be made.
@@ -361,8 +358,9 @@ int run_shot(const CommandLine& cl) {
 
     // Caliper API (--api) while the frames are drawn. The canvas is offscreen,
     // so a capture is read back from it at the end of a frame, as the image is.
-    void (*old_int)(int) = SIG_DFL;
-    void (*old_term)(int) = SIG_DFL;
+    // SIGINT and SIGTERM then end the frames after the one being drawn, and
+    // the shot writes its image as usual.
+    std::optional<SignalStop> stop;
     if (serve_api) {
         s.api = std::make_unique<AppApi>();
         // Its command endpoints serve the session's command layer, from the
@@ -373,9 +371,7 @@ int run_shot(const CommandLine& cl) {
         // CALIPER_DATA_DIR never replaces the running app's api.json.
         if (!s.api->start(cl, "", data_root.string(), std::cout, &why))
             return fail("cannot start " + std::string(caliper_names::kProductHttpApiTitle) + ": " + why);
-        g_stop = 0;
-        old_int = std::signal(SIGINT, shot_on_signal);
-        old_term = std::signal(SIGTERM, shot_on_signal);
+        stop.emplace(std::vector<int>{SIGINT, SIGTERM});
     }
 
 
@@ -398,7 +394,7 @@ int run_shot(const CommandLine& cl) {
     // page until it has opened and settled.
     for (int f = 0; (f < cl.frames || s.session->script_running() || blueprint_waiting ||
                      (on_blueprint && blueprint_frames < kBlueprintSettle)) &&
-                    alive && !g_stop;
+                    alive && !(stop && stop->request().requested());
          ++f) {
         // The API's calls of this frame: the instruments and launches now,
         // before the frame is drawn, and captures once it is rendered.
@@ -522,10 +518,7 @@ int run_shot(const CommandLine& cl) {
             }
         }
     }
-    if (s.api) {
-        std::signal(SIGINT, old_int);
-        std::signal(SIGTERM, old_term);
-    }
+    stop.reset();
     const std::string shown = on_blueprint ? blueprint_page.title() : loader.at(current).manifest.id;
     if (!alive)
         return fail(shown + " was quarantined: " + loader.at(current).status_text);

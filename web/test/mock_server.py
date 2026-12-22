@@ -22,10 +22,10 @@ With --edges VMIN,VMAX it also serves two views of colormap edge cases over
 that fixed range (edge_values()): "edges", a (64, 64) heatmap, and
 "edge_points", 1,024 2-D points on a 32 x 32 grid coloured by those values. It
 prints the values once, as {"edges": {...}} with float32 bit patterns, for
-the colour checks of web/test/edges.spec.ts.
+the colour checks of sdk/js/tests/edges.spec.ts.
 
 With --fixed it serves instead the fixed data of the element's view tests
-(web/test/views.spec.ts), sent once per subscription: two 4 x 8 heatmaps, one
+(sdk/js/tests/views.spec.ts), sent once per subscription: two 4 x 8 heatmaps, one
 with the identity axes and one pooled from query and key dims, four 2-D
 points at the corners of the unit square sampled with stride 3, a series of
 the values 0 to 999, and a histogram of ten bins over [-5, 5].

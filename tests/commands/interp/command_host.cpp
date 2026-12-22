@@ -59,10 +59,10 @@ int main(int argc, char** argv) {
     session.set_run_control(&run);
     cb::CommandServerOptions server_options;
     server_options.token = cb::generate_session_token();
-    cb::CommandServer server(session.queue(),server_options);
+    cb::CommandServer server(session, server_options);
     if (auto error = server.start()) { std::cerr << error.message; return 1; }
     std::string api;
-    if (auto error = cb::write_api_file(argv[3],server.port(),server_options.token,&api)) {
+    if (auto error = cb::write_api_file(argv[3],server.port(),server_options.token,&api,true)) {
         std::cerr << error.message; return 1;
     }
     bool announced = false;

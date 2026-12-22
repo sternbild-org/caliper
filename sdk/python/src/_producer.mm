@@ -1,9 +1,9 @@
 // Object-buffer capsules for the producer. The adapter retains the allocation.
 #include "_producer_common.h"
+#include "binding_device.h"
 
 namespace {
-// A "dltensor" capsule over an output buffer: kDLMetal (data = the MTLBuffer) or kDLCPU (data =
-// its contents in shared storage). The capsule's tensor retains the buffer.
+// The capsule retains the output buffer even for an alias of its host bytes.
 struct OutputCtx {
     DLManagedTensor managed{};
     std::vector<int64_t> shape;
@@ -23,14 +23,14 @@ void output_capsule_destructor(PyObject* cap) {
     }
 }
 
-nb::object output_capsule(void* buffer, uint64_t byte_offset, bool metal, DLDataType dtype,
+nb::object output_capsule(void* buffer, uint64_t byte_offset, bool object, DLDataType dtype,
                           const std::vector<int64_t>& shape) {
     auto& adapter = caliper::device::require_adapter(caliper::device::Export::NativeBuffer);
     std::string error;
     // The runtime validates the output window. Retain its allocation base for DLPack.
     auto view = adapter.wrap_tensor({caliper::device::dlpack_type(adapter.kind()), 0, buffer,
                                      0, sizeof(uint8_t), {}}, error);
-    if (!view || (!metal && !view->host_pointer)) throw std::runtime_error(error);
+    if (!view || (!object && !view->host_pointer)) throw std::runtime_error(error);
     auto* ctx = new OutputCtx();
     ctx->retained = std::move(view);
     ctx->shape = shape;
@@ -41,8 +41,9 @@ nb::object output_capsule(void* buffer, uint64_t byte_offset, bool metal, DLData
         stride *= shape[i];
     }
     DLTensor& t = ctx->managed.dl_tensor;
-    t.data = metal ? ctx->retained->data : ctx->retained->host_pointer;
-    t.device = DLDevice{metal ? kDLMetal : kDLCPU, 0};
+    t.data = object ? ctx->retained->data : ctx->retained->host_pointer;
+    t.device = DLDevice{static_cast<DLDeviceType>(caliper::device::dlpack_type(
+        object ? adapter.kind() : caliper::device::host_kind)), 0};
     t.ndim = int(shape.size());
     t.dtype = dtype;
     t.shape = ctx->shape.empty() ? nullptr : ctx->shape.data();
@@ -86,7 +87,7 @@ struct BindingDevice {
         auto* adapter = caliper::device::from_dlpack(dl->device.device_type);
         if (!adapter || !caliper::device::description(adapter->kind())->supports(caliper::device::Export::NativeBuffer))
             raise(CALIPER_PRODUCER_IMPORT_REFUSED, caliper_codes::kProgramImportRefused,
-                  "The tensor " + name + " is not on the Metal device (DLPack device type " +
+                  "The tensor " + name + " is not on the buffer device (DLPack device type " +
                       std::to_string(int(dl->device.device_type)) + ").");
         uint32_t dtype = 0, item = 0;
         if (!dtype_of(dl->dtype, &dtype, &item))
@@ -130,18 +131,24 @@ struct BindingDevice {
     }
 
     Output read_output(uint32_t program, const std::string& name, const std::string& device) {
-        const bool metal = device == "mps" || device == "metal";
-        if (!metal && device != "cpu")
-            raise(CALIPER_PRODUCER_ARGUMENT, caliper_codes::kProgramOutputMismatch, "device is 'mps' or 'cpu'.");
+        bool object;
+        try {
+            object = caliper_py::buffer_output(device);
+        } catch (const std::invalid_argument& e) {
+            raise(CALIPER_PRODUCER_ARGUMENT, caliper_codes::kProgramOutputMismatch, e.what());
+        }
         caliper_producer_output o{};
         caliper_producer_error e{};
         const caliper_producer_status s = caliper_producer_read_output(rt_, program, name.c_str(), &o, &e);
         if (s != CALIPER_PRODUCER_OK) raise(s, e);
-        return {o, metal};
+        return {o, object};
     }
 };
 
-const char* define_device(nb::module_&) { return "mps"; }
+const char* define_device(nb::module_&) {
+    using namespace caliper::device;
+    return description(require_adapter(Export::NativeBuffer).kind())->torch;
+}
 }  // namespace
 
 #include "_producer_binding.inc"

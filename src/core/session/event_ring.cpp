@@ -35,6 +35,8 @@ constexpr std::size_t kDefaultLimit = 64;
 constexpr std::size_t kMaxLimit = 256;
 
 bool matches(const Event& e, const EventFilter& f) {
+    if (f.job && (e.kind != EventKind::job || e.fields.value("job", std::uint64_t{}) != f.job)) return false;
+    if (f.viewer && (e.origin != "viewer" || e.fields.value("command", "") != "instrument.list")) return false;
     if (!f.kinds.empty() && std::find(f.kinds.begin(), f.kinds.end(), e.kind) == f.kinds.end()) return false;
     if (!f.panels.empty() &&
         (e.panel.empty() || std::find(f.panels.begin(), f.panels.end(), e.panel) == f.panels.end()))
@@ -52,9 +54,11 @@ struct WaitArgs {
     std::size_t limit = kDefaultLimit;
 };
 
-WaitArgs wait_args(const json& args) {
+WaitArgs wait_args(const json& args, bool viewer = false) {
     WaitArgs w;
     if (!args.is_object()) return w;
+    w.filter.viewer = viewer;
+    if (args.contains("job") && args["job"].is_number_integer()) w.filter.job = args["job"].get<std::uint64_t>();
     w.snapshot = args.contains("snapshot") && args["snapshot"] == true;
     w.follow = args.contains("follow") && args["follow"] == true;
     const auto cursor = args.find("cursor");
@@ -133,9 +137,12 @@ struct EventRing::State {
     std::uint64_t start(std::uint64_t cursor) const { return cursor >= next ? 0 : cursor; }
     std::uint64_t gap(const EventFilter& filter) const {
         std::uint64_t last = 0;
-        for (const auto& [kind, seq] : evicted)
+        for (const auto& [kind, seq] : evicted) {
+            // No other kind can match a job ID, even without a kinds filter.
+            if (filter.job && kind != EventKind::job) continue;
             if (filter.kinds.empty() || std::find(filter.kinds.begin(), filter.kinds.end(), kind) != filter.kinds.end())
                 last = std::max(last, seq);
+        }
         return last;
     }
 };
@@ -143,6 +150,8 @@ struct EventRing::State {
 EventRing::EventRing(std::size_t capacity) : state_(std::make_unique<State>()) {
     state_->capacity = std::max<std::size_t>(1, capacity);
 }
+
+std::size_t EventRing::capacity() const { return state_->capacity; }
 
 EventRing::~EventRing() { close(); }
 
@@ -185,6 +194,51 @@ void EventRing::publish_frame(const AppEvent& app) {
     event.kind = EventKind::app;
     event.fields = app;
     publish(std::move(event), &state_->frame);
+}
+
+// Keep the record at a fixed address when the registry moves its cards.
+// A dropped card withdraws its own publication even on an exceptional exit.
+class EventRing::CardRecord final : public ApprovalPublication {
+public:
+    explicit CardRecord(std::weak_ptr<EventRing> ring) : ring_(std::move(ring)) {}
+
+    void request(Event event) {
+        if (auto ring = ring_.lock()) ring->publish(std::move(event), &record_);
+    }
+
+    void finish(ApprovalState state, const CommandResult& result) override {
+        if (!record_.seq) return;
+        if (auto ring = ring_.lock()) {
+            Event end = record_;
+            if (state != ApprovalState::Cancelled) end.origin = command_origin_name(CommandOrigin::ui);
+            end.fields["state"] = state;
+            end.fields["replacement"] = result.approval;
+            if (state != ApprovalState::Allowed)
+                end.fields["reason"] = result.approval.empty() ? result.error.message : "The reviewed content changed.";
+            ring->publish(std::move(end), &record_, true);
+        }
+        record_.seq = 0;
+    }
+
+    ~CardRecord() override {
+        if (record_.seq)
+            finish(ApprovalState::Cancelled, CommandResult::failure(
+                {}, Error(caliper_codes::kCommandCancelled, "The approval request was withdrawn.")));
+    }
+
+private:
+    std::weak_ptr<EventRing> ring_;
+    Event record_;
+};
+
+ApprovalRecord EventRing::request_approval(ApprovalEvent request, CommandOrigin origin) {
+    auto record = std::make_unique<CardRecord>(weak_from_this());
+    Event event;
+    event.kind = EventKind::approval;
+    event.origin = command_origin_name(origin);
+    event.fields = request;
+    record->request(std::move(event));
+    return record;
 }
 
 EventRead EventRing::snapshot(const EventFilter& filter) const {
@@ -338,11 +392,20 @@ void EventRing::end_session() {
     c.count.erase(this);
 }
 
+bool is_event_follow(const json& args) {
+    const auto wait = wait_args(args);
+    return wait.follow && !wait.snapshot;
+}
+
 CommandOutput events_wait_command(const CommandContext& context, EventRing& ring) {
-    const WaitArgs w = wait_args(context.invocation.args);
+    const WaitArgs w = wait_args(context.invocation.args, context.invocation.origin == CommandOrigin::viewer);
+    if (w.filter.viewer && !w.filter.job)
+        return CommandOutput::fail(Error(caliper_codes::kCommandNotAllowed, "A viewer follows its instrument list by job ID.", "args.job"));
     EventRead r = w.snapshot ? ring.snapshot(w.filter) : ring.read(w.cursor, w.filter, w.limit);
     json events = json::array();
-    for (const Event& e : r.events) events.push_back(event_json(e));
+    // A late reader of the snapshot and a live reader of the cursor get the
+    // same answer, because both read the owner from the record of the job.
+    for (const Event& e : r.events) events.push_back(event_json(e, &context.invocation));
     return CommandOutput::ok(
         {{"events", std::move(events)}, {"cursor", r.cursor}, {"lost", r.lost}, {"more", r.more}});
 }
@@ -365,7 +428,7 @@ CommandResult wait_for_events(CommandQueue& queue, EventRing& ring, CommandInvoc
                               const std::atomic<bool>* cancelled) {
     const EventWaitHold caller(ring);
 
-    const WaitArgs w = wait_args(invocation.args);
+    const WaitArgs w = wait_args(invocation.args, invocation.origin == CommandOrigin::viewer);
     std::optional<std::chrono::steady_clock::time_point> deadline;
     if (!w.follow) deadline = std::chrono::steady_clock::now() +
                           std::chrono::duration_cast<std::chrono::steady_clock::duration>(

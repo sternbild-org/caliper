@@ -21,6 +21,7 @@ agent = [
     "anthropic>=2.17.0,<3",
     "openai>=3.63.0,<4",
 ]
+site = ["playwright==1.65.2"]
 docs = [
     "mkdocs==1.6.1",
     "mkdocs-material==9.8.2",
@@ -39,6 +40,8 @@ test = [
     "pytest-xdist>=3.8.0",
     "jsonschema",
     "anywidget",
+    # The documentation reference tests use the same anchor generator as MkDocs.
+    "Markdown",
     "pyyaml",
     "pyarrow",
     "pydantic-ai-slim[anthropic]>=2.78.0,<3",
@@ -132,6 +135,14 @@ CALIPER_WITH_BUILDER = "ON"
 # The runtime WGSL compiler (tools/shaders/caliper-wgsl), built from source with cargo and
 # linked statically into caliper._producer, thus the build needs Rust (cmake/CaliperWgsl.cmake).
 CALIPER_WGSL_FROM_SOURCE = "ON"
+
+[tool.pyright]
+# Caliper Py lives under sdk/python. Its dependencies live in the checkout environment.
+extraPaths = ["sdk/python"]
+venvPath = "."
+venv = ".venv"
+# An explicit list replaces Pyright's defaults. Keep them and omit build output and external sources.
+exclude = ["**/node_modules", "**/__pycache__", "**/.*", "**/__editable__.*", "build", "cmake-build-*", "third_party"]
 
 [tool.pytest.ini_options]
 testpaths = ["sdk/python/tests", "tests/commands/interp"]

@@ -5,10 +5,9 @@ import pytest
 import torch
 
 import caliper
-from conftest import mps_available, reference_heatmap
+from conftest import DEVICES, reference_heatmap
 
 W, H = 64, 48
-DEVICES = ["cpu"] + (["mps"] if mps_available() else [])
 
 
 @pytest.fixture(scope="module", autouse=True)

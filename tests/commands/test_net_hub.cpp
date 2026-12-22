@@ -19,6 +19,8 @@
 #include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <mutex>
+#include <condition_variable>
 #include <cstring>
 #include <deque>
 #include <filesystem>
@@ -1655,6 +1657,169 @@ void watch_and_control(World& w, FakeProducer& p, Peer& watcher, Peer& full) {
     // The watcher still gets data after it was refused.
     CHECK(p.snapshot(3.5f, 4, 8) >= 1);
     REQUIRE(w.until([&] { return watcher.snapshots(7).size() == 2; }));
+}
+
+namespace {
+
+// A peer that waits only for messages.
+struct WaitingPeer {
+    caliper_net::Client client;
+    std::deque<Bytes> inbox;
+    void read(int timeout) {
+        for (auto& e : client.poll(timeout)) {
+            REQUIRE_MESSAGE(e.type != caliper_net::Event::Type::Closed, e.reason);
+            if (e.type == caliper_net::Event::Type::Open) open = true;
+            if (e.type == caliper_net::Event::Type::Message) inbox.push_back(std::move(e.data));
+        }
+    }
+    void send(const wire::Message& m) {
+        std::vector<uint8_t> b;
+        REQUIRE(wire::encode(m, &b));
+        REQUIRE(client.send(b.data(), b.size()));
+        read(0);
+        while (client.queued_bytes()) read(-1);
+    }
+    template <typename T>
+    T next() {
+        for (;;) {
+            while (inbox.empty()) read(-1);
+            const Bytes b = std::move(inbox.front());
+            inbox.pop_front();
+            wire::Message m;
+            REQUIRE(wire::decode(b.data(), b.size(), &m).ok());
+            if (auto* x = std::get_if<T>(&m)) return *x;
+        }
+    }
+    void connect(const std::string& url, wire::Hello hello) {
+        std::string err;
+        REQUIRE_MESSAGE(client.connect(url, &err), err);
+        while (!open) read(-1);
+        hello.capabilities = {CALIPER_NET_CAP_CONTROLS};
+        send(hello);
+        next<wire::Welcome>();
+    }
+    void control(uint32_t id, const std::string& op, const std::string& name = {}) {
+        wire::Control c;
+        c.request_id = id;
+        c.op = op;
+        if (!name.empty()) c.name = name;
+        send(c);
+    }
+    bool open = false;
+};
+
+// The gates that the hub gives to the app, in the order of the requests.
+struct Gates {
+    std::mutex m;
+    std::condition_variable changed;
+    std::deque<std::shared_ptr<caliper_net::ControlGate>> waiting;
+    std::deque<std::string> closed;   // the hub's log lines of closed connections
+    std::shared_ptr<caliper_net::ControlGate> next() {
+        std::unique_lock<std::mutex> lock(m);
+        changed.wait(lock, [&] { return !waiting.empty(); });
+        auto gate = std::move(waiting.front());
+        waiting.pop_front();
+        return gate;
+    }
+    void wait_closed() {
+        std::unique_lock<std::mutex> lock(m);
+        changed.wait(lock, [&] { return !closed.empty(); });
+        closed.pop_front();
+    }
+    HubOptions options() {
+        HubOptions o;
+        o.allow_control = true;
+        o.on_control = [this](const wire::Control&, const std::shared_ptr<caliper_net::ControlGate>& gate) {
+            std::lock_guard<std::mutex> lock(m);
+            waiting.push_back(gate);
+            changed.notify_all();
+            return true;
+        };
+        o.log = [this](const std::string& line) {
+            if (line.find(" closed: role=viewer") == std::string::npos) return;
+            std::lock_guard<std::mutex> lock(m);
+            closed.push_back(line);
+            changed.notify_all();
+        };
+        return o;
+    }
+};
+
+wire::Hello script_hello(const std::string& session) {
+    wire::Identity id;
+    id.id = session;
+    id.script = "train.py";
+    id.pid = 1;
+    id.start_unix_ms = 1;   // one identity for the lifetime of the test
+    wire::Hello h;
+    h.role = CALIPER_NET_ROLE_PRODUCER;
+    h.session = id.to_json();
+    return h;
+}
+
+wire::Hello viewer_hello() {
+    wire::Hello h;
+    h.role = CALIPER_NET_ROLE_VIEWER;
+    return h;
+}
+
+}  // namespace
+
+TEST_CASE("net/hub 3.1: an app's command decides whether a CONTROL goes out, in the order of the requests") {
+    Gates gates;
+    HubRunner h(gates.options());
+    WaitingPeer script, person;
+    script.connect(h.url(), script_hello("clp-gate"));
+    person.connect(h.url(), viewer_hello());
+    person.send(wire::Attach{std::string("clp-gate")});
+    person.control(1, CALIPER_NET_OP_PAUSE);
+    person.control(2, CALIPER_NET_OP_RUN, "save");
+    person.control(3, CALIPER_NET_OP_RESUME);
+    const auto pause = gates.next(), save = gates.next(), resume = gates.next();
+
+    // The second command ends first, and its packet waits for the first one.
+    REQUIRE(save->claim());
+    save->finish("");
+    REQUIRE(pause->claim());
+    pause->finish("");
+    CHECK(script.next<wire::Control>().op == CALIPER_NET_OP_PAUSE);
+    CHECK(script.next<wire::Control>().op == CALIPER_NET_OP_RUN);
+
+    // A refusal reaches the viewer with the reason of the command layer.
+    resume->finish("The person refused the control.");
+    const auto reply = person.next<wire::ControlReply>();
+    CHECK(reply.request_id == 3);
+    CHECK(reply.error.find("code")->as_string() == CALIPER_NET_ERR_FORBIDDEN);
+    CHECK(reply.error.find("message")->as_string() == "The person refused the control.");
+}
+
+TEST_CASE("net/hub 3.1: a CONTROL that its command claimed goes out although its viewer leaves") {
+    Gates gates;
+    HubRunner h(gates.options());
+    WaitingPeer script;
+    script.connect(h.url(), script_hello("clp-leave"));
+    std::shared_ptr<caliper_net::ControlGate> claimed, waiting;
+    {
+        WaitingPeer person;
+        person.connect(h.url(), viewer_hello());
+        person.send(wire::Attach{std::string("clp-leave")});
+        person.control(1, CALIPER_NET_OP_PAUSE);
+        person.control(2, CALIPER_NET_OP_RESUME);
+        claimed = gates.next();
+        waiting = gates.next();
+        REQUIRE(claimed->claim());
+    }
+    gates.wait_closed();
+    // The hub handles one event at a time, thus the answer to a new viewer comes after the end of the first.
+    WaitingPeer other;
+    other.connect(h.url(), viewer_hello());
+    CHECK_FALSE(waiting->claim());
+    claimed->finish("");
+    CHECK(script.next<wire::Control>().op == CALIPER_NET_OP_PAUSE);
+    h.stop();
+    // The gates outlive the hub, and a late end wakes nobody.
+    waiting->finish("late");
+    CHECK(waiting->state() == caliper_net::ControlGate::State::retired);
 }
 
 TEST_CASE("net/hub 3.1: with stream_access, a watching token sees the data and the controls but may not control") {

@@ -7,7 +7,7 @@ A test that ctest reports as skipped or disabled did not run. It is never counte
 The script writes a table of passed, failed and not run tests, lists each test that did not run
 with its reason, and prints one ::notice:: workflow command with the count and each skipped test.
 It always prints the table to standard output and appends it to GITHUB_STEP_SUMMARY when set. It
-always exits 0, because the pass or fail of the job belongs to the ctest steps.
+rejects missing evidence and empty doctest selections. CTest decides assertion failures.
 """
 import os
 import re
@@ -26,6 +26,8 @@ def read_results(folder: Path) -> dict[str, tuple[str, str]]:
             name = case.get("name", "")
             status = case.get("status", "")
             skipped = case.find("skipped")
+            if re.search(r"^\[doctest\] test cases:\s*0\s*\|", case.findtext("system-out", ""), re.M):
+                raise ValueError(f"{name} ran zero doctest cases")
             if status == "fail" or case.find("failure") is not None or case.find("error") is not None:
                 results[name] = ("failed", "")
             elif skipped is not None or status in ("notrun", "disabled"):
@@ -102,9 +104,9 @@ def main(argv: list[str]) -> int:
         return 2
     folder = Path(argv[1])
     results = read_results(folder) if folder.is_dir() else {}
-    if not results:
-        print("::notice title=CTest results::No CTest result file was written, so the job summary has no test table.")
-        return 0
+    if not results or all(state == "not run" for state, _ in results.values()):
+        print("::error title=CTest results::No test ran. Check the selection and JUnit files.")
+        return 1
     text = render(results)
     print(text)
     summary = os.environ.get("GITHUB_STEP_SUMMARY")
