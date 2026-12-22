@@ -1,6 +1,6 @@
 // Scripts that every Caliper page shares.
 //
-// site.css zooms the shared product header on screens wider than 1440 px. The header places an open menu panel
+// The catalog pages zoom the product header above 1440 px. The header places an open menu panel
 // at its button with screen pixels from getBoundingClientRect, but inside the zoomed header a pixel offset is
 // zoomed again. This converts the panel's offset and height limit back into the header's own pixels.
 customElements.whenDefined('sternbild-product-header').then(() => {

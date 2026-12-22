@@ -10,9 +10,11 @@
 #include <utility>
 #include <vector>
 struct GLFWwindow;
+namespace caliper_live { struct SlotSource; }
 
 namespace caliper_gfx {
 class Backend;
+struct ProgramDesc;
 }
 
 namespace caliper_host {
@@ -22,6 +24,8 @@ namespace caliper_host {
 class HostRenderer {
 public:
     virtual ~HostRenderer() = default;
+    // A renderer without direct slot import uses the ordinary tensor bridge.
+    virtual std::shared_ptr<caliper_live::SlotSource> slot_source() { return {}; }
     virtual bool init(GLFWwindow* window) = 0;      // after glfwCreateWindow
     virtual void new_frame() = 0;                   // frame CLEAR + backend NewFrame
     // Desktop renderers call input after their display wait, just before ImGui reads it.
@@ -57,9 +61,9 @@ public:
     virtual void tex_release(uint64_t tex) = 0;
     virtual uint64_t tex_imtexture_id(uint64_t tex) = 0;            // for ImGui::Image
 
-    // Device-resident update: src is a CaliperTensor whose data lives on this
-    // backend's device (METAL buffer for metal). Returns false -> caller
-    // falls back to CPU staging.
+    // The renderer declares the access mechanism it needs on its paired
+    // device. Zero means the renderer accepts only host uploads.
+    virtual unsigned tensor_imports() const { return 0; }
     virtual bool tex_update_from_device(uint64_t tex, const CaliperTensor& t,
                                         const uint32_t* lut256 /*nullable*/,
                                         float vmin, float vmax) = 0;
@@ -117,6 +121,10 @@ public:
     // render through it, while TensorBridge textures and embed/heatmap/image views use the
     // HostRenderer texture methods above.
     virtual caliper_gfx::Backend* gfx() { return nullptr; }
+    // A scene needs the shader table that matches the backend. Some renderers
+    // share their backend and others lend a device and queue to the scene.
+    virtual const caliper_gfx::ProgramDesc* scene_programs() const { return nullptr; }
+    virtual caliper_gfx::Backend* scene_backend(std::unique_ptr<caliper_gfx::Backend>*) { return gfx(); }
 
     // Which device kind this backend imports on its zero-copy path (spec §3.4).
     // The bridge maps this to active_device_ instead of matching on name(),

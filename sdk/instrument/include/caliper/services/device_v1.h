@@ -18,12 +18,14 @@ extern "C" {
  * the device of its own framework.
  */
 typedef enum CaliperDeviceKind {
+    // BEGIN generated device kinds
     /** The CPU, which is the fallback when the host finds no other device. */
-    CALIPER_DEV_CPU   = 0,
+    CALIPER_DEV_CPU = 0,
     /** An NVIDIA GPU that the CUDA driver reports. */
-    CALIPER_DEV_CUDA  = 1,
+    CALIPER_DEV_CUDA = 1,
     /** The Metal memory and API domain of Apple GPUs. */
     CALIPER_DEV_METAL = 2
+    // END generated device kinds
 } CaliperDeviceKind;
 
 /**

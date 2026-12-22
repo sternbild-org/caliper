@@ -8,22 +8,17 @@ Every product surface uses one canonical name in documentation: `Caliper <Surfac
 
 Acronyms appear only inside their canonical surface names. The acronyms `SDK`, `ABI`, `MCP`, and `CLI` appear only in **Caliper SDK**, **Instrument ABI**, **Caliper MCP**, and **Caliper CLI**. The acronym `API` appears only in **Caliper API**, and `LIB` never appears in prose, headings, titles, or diagrams. Code identifiers keep the convention of each language rather than the prose name.
 
-The repository defines canonical names once in `registry/names.toml`. [Naming](../reference/naming.md) is the generated reference for product surface names, code names, identifier separator rules, shared constants, and retired terms. `tools/registry.py` validates every entry, checks listed copies, and generates constant files and documentation tables from that registry.
+The repository defines canonical names once in `registry/names.toml`. [Naming](../reference/naming.md) is the generated reference for product surface names, code names, identifier separator rules, shared constants, and retired words. `tools/registry.py` validates every entry, checks listed copies, and generates constant files and documentation tables from that registry.
 
-One term names one concept in code, commands, formats, docs and the interface. `registry/names.toml` and the [Glossary](../reference/glossary.md) decide each term, and they win over every other page. A new term goes into the registry or the glossary before code uses it. The thing that a person opens in Caliper App is an instrument, and its kind is `library` or `blueprint`. `tools/registry.py --check` rejects each retired term, such as the old word for an instrument. An instrument id has the form `ai.caliperapp.<name>`, and Caliper Py keeps the import name `import caliper`.
+One term names one concept in code, commands, formats, docs and the interface. `registry/names.toml` decides each term, and `tools/registry.py` generates the Terms table of the [Glossary](../reference/glossary.md#terms) from it. A new term goes into the registry before code uses it. The thing that a person opens in Caliper App is an instrument, and its kind is `library` or `blueprint`. An instrument id has the form `ai.caliperapp.<name>`, and Caliper Py keeps the import name `import caliper`.
+
+Each retired word in the registry has the term that replaces it. The scan reads the text files that Git tracks, tests included. A word with the rule No Use has no use outside its allowed paths, which list the files that keep the word by design, such as a test that checks the refusal of an old key. `tools/registry.py --check` fails on any other use.
+
+A word with the rule No New Use still has uses that the rename items of the plan remove. `tools/registry.py --check-retired` counts the uses of each name at the base commit and in the tree, and it fails when a count rises. Thus a new use fails, and a move, a split or a removal passes with no registry edit. `tools/registry.py --retired-uses` lists the remaining uses and their files. When the uses of a word reach zero on main, the rename removes `renaming = true` from its entry, and the word gets the rule No Use.
 
 ## Domain Vocabulary
 
-Every header, command descriptor, schema, and documentation page uses one term per concept. Never mix these five core names in interfaces, identifiers, or prose.
-
-| Term | Exact Scope | Primary Definition |
-|---|---|---|
-| `piece` | Reusable programmable-graphics folder (`piece.toml` plus up to three WGSL files: `common.wgsl`, `derive.wgsl`, `draw.wgsl`) with typed inputs, parameters, and resources | `src/compute/programs/piece.h`, [Pieces](../agents/pieces.md) |
-| `program` | Blueprint instance of a piece (pinned by name, version, and hash with bound inputs and parameters) or a one-pass WGSL compute shader in a blueprint | `src/compute/programs/program.h` |
-| `entity` | Named 3D scene primitive (`points`, `lines`, or `surface`) declared under `panel.entity` or held in `SceneTree` with a slash-separated path and optional pose | `src/runtime/scene/scene.h`, [Scene Entities](../builder/scene-entities.md) |
-| `panel` | Tiled rectangular display region inside an instrument written as a blueprint (`[[panel]]`), backed by one `blueprint::Primitive` (`series`, `heatmap`, `points`, `histogram`, `table`, `image`, `text`, or `scene`) | `src/core/blueprint/blueprint.h`, `src/runtime/blueprint_runtime/` |
-| `view` | Live streaming display consumer (`heatmap`, `image`, `points`, `series`, `histogram`, or `scene`) fed from shared memory (`ShmSource`) or Caliper Net (`NetSource`) | `sdk/c/include/caliper/live_views.h`, `src/runtime/live/` |
-
+Every header, command descriptor, schema, and documentation page uses one term per concept. The [Glossary](../reference/glossary.md#terms) gives the one name and the meaning of each concept, such as piece, program, entity, panel, stream and camera. Its Terms table comes from `registry/names.toml`, thus this page holds no copy of it.
 
 ### `FeedStore` and `DrawFeed`
 
@@ -52,7 +47,7 @@ The top `CMakeLists.txt` defines four link tiers under `src/`:
 1. **Headless host core (`caliper_host_lib`):** Owns manifest checks, negotiation, crash guard, loader, jobs, DuckDB stores, and `FeedStore`. It links `caliper::sdk` and `sternbild::tokens`, never links any renderer or LibTorch, and hides DuckDB behind pimpl (`src/core/stores/metrics_store.h`).
 2. **Portable headless subsystems (`caliper_net`, `caliper_api`, `caliper_gfx`, `caliper_scene`):** Depend on no window chrome or ML runtime, so headless tests and `web/wasm/` compile them directly.
 3. **Platform core (`libcaliper`):** Joins `caliper_host_lib`, `caliper_tensor_bridge`, `caliper_net`, `caliper_scene`, `src/runtime/live/`, `src/runtime/embed/`, and the OS renderer backend (`caliper_metal_backend` or `caliper_vulkan_backend`). Only `libcaliper` exposes `sdk/c/include/` (`sdk/c/include/caliper/embed.h`) for the Caliper C++ view part, while `caliper::sdk` exposes only `sdk/instrument/include/`. The `caliper_sdk_install` test (`tests/install/sdk_install_probe/`) verifies that instrument code cannot include `caliper/embed.h`.
-4. **Caliper App (`caliper`):** `src/app/main.cpp` links `libcaliper`, `caliper_sternbild_ui`, UI chrome widgets, and optional builder host libraries (`caliper_builder_session`, `caliper_blueprint_runtime`, `caliper_api_session`, and `caliper_catalog_providers`).
+4. **Caliper App (`caliper`):** The target compiles `src/app/main.cpp` and the source files in `src/app/application/`. It links `libcaliper`, `caliper_sternbild_ui`, UI chrome widgets, and optional builder host libraries (`caliper_builder_session`, `caliper_blueprint_runtime`, `caliper_api_session`, and `caliper_catalog_providers`).
 
 Two repository scripts check host hygiene on request, and CI runs neither of them:
 
@@ -120,7 +115,7 @@ Protocol and interface code has no time threshold. A wait ends on the event that
 
 Only a person grants a lasting permission. No command, Caliper API route, agent tool or agent file write sets a permanent permission rule. A person sets one on an approval card, in the settings of the app, or in `agent-permissions.json`.
 
-A change does its task and nothing more. A defect outside the task is not part of the change. It gets its own pull request with a fix directly after the change, and it does not wait as an issue. Only a defect that needs a decision of the project owner becomes an issue. Before you build a capability, look for an established tool or library that provides it, and build only what is new.
+[Change Scope](development-practices.md#change-scope) in Development Practices gives the scope of a change and the place of a defect outside the task.
 
 ## Thread Safety Annotations
 
@@ -155,6 +150,7 @@ Never edit generated artifacts by hand. Update the canonical source file, run it
 | `pyproject.toml`, `.gitmodules`, `cmake/Dependencies.cmake`, `web/package.json`, `web/wasm/emscripten-version.txt` | Built during `mkdocs build` through `mkdocs-gen-files` (`docs-theme/gen_packages_reference.py` and `tools/generate_packages_reference.py`) | [Packages and Dependencies](../reference/packages-and-dependencies.md) (generated at build time, not committed) |
 | `web/src/`, `web/wasm/` | `python3 tools/build_web.py` (`--check`) and `python3 tools/build_wasm.py` (or `tools/fetch_wasm.py`) | `sdk/python/caliper/_web/` (five committed TypeScript bundles, plus git-ignored `caliper-views-loader.js`, `caliper-views.js`, `caliper-views.wasm`, with `sdk/python/caliper/_web/blueprint.html` embedded by CMake) |
 | `tests/support/fixtures/wire_v3/generate.py` | `python3 tests/support/fixtures/wire_v3/generate.py` and `--check` | Golden Caliper Net wire-protocol frames (`.bin` and `.json`) under `tests/support/fixtures/wire_v3/` |
+| `registry/devices.toml` | `python3 tools/registry.py --write` and `--check` | Device tables in `src/compute/devices_gen.h`, `src/compute/devices.gen.cmake`, `sdk/python/caliper/_devices_gen.py` and `web/src/devices.gen.ts`. Generated blocks retain the public values in `device_v1.h`, `caliper.hpp` and `embed.hpp`. |
 | `registry/versions.toml`, `registry/env.toml`, `registry/names.toml`, `registry/limits.toml`, `registry/codes.toml` | `python3 tools/registry.py --write` and `--check` (also run as CTest `caliper_registry`) | `src/protocol/env_gen.h`, `sdk/python/caliper/_env_gen.py`, `web/src/env.gen.ts`, `src/core/names_gen.h`, `sdk/python/caliper/_names_gen.py`, `web/src/names.gen.ts`, `src/protocol/caliper_codes.gen.h`, `sdk/python/caliper/_codes_gen.py`, `web/src/codes.gen.ts`, [Naming](../reference/naming.md), [Product Limits](../reference/limits.md), [Refusal Codes](../reference/refusal-codes.md) (`docs/reference/refusal-codes.md`), [Registries](../reference/registries.md), and generated blocks in [Compatibility and Epochs](compatibility-and-epochs.md), [Folders and Environment](../reference/folders-and-environment.md), and [Glossary](../reference/glossary.md) |
 
 Two cross-language subsystems remain manual mirrors and require synchronized edits plus parity tests whenever their contracts change:

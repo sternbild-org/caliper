@@ -716,11 +716,9 @@ endif()
 
 # On Windows the §16 matrix runs on the Vulkan backend (CPU-staged path),
 # plus hardware-gated CUDA device-path + alloc_shared byte-exact tests. Link the
-# Vulkan HostRenderer backend and compile cuda_driver.cpp in (the backend refs
-# it, and the CUDA tests build device tensors through it).
+# Vulkan backend and the adapter that supplies its device allocations.
 if(WIN32)
-    target_sources(caliper_gfx_tests PRIVATE ${CMAKE_SOURCE_DIR}/src/protocol/base/cuda_driver.cpp)
-    target_link_libraries(caliper_gfx_tests PRIVATE caliper_vulkan_backend)
+    target_link_libraries(caliper_gfx_tests PRIVATE caliper_vulkan_backend caliper_device)
 endif()
 
 add_test(NAME caliper_gfx_tests COMMAND caliper_gfx_tests --test-suite-exclude=nightly)
