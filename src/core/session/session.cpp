@@ -790,6 +790,7 @@ std::future<CommandResult> Session::submit_window_action(WindowAction action, st
             case WindowAction::set_mode: entry.name = "window.set_mode"; break;
             case WindowAction::add_rule: entry.name = "window.add_rule"; break;
             case WindowAction::remove_rule: entry.name = "window.remove_rule"; break;
+            case WindowAction::run_again: entry.name = "window.run_again"; break;
         }
         entry.ok = !error;
         entry.error = error.code;
@@ -797,7 +798,7 @@ std::future<CommandResult> Session::submit_window_action(WindowAction action, st
         // A permission notice reveals neither the principal nor the rule or mode.
         Event notice;
         notice.kind = EventKind::window;
-        notice.fields = {{"command", "window.permissions"}};
+        notice.fields = {{"command", action == WindowAction::run_again ? entry.name : "window.permissions"}};
         events().push(std::move(notice));
         return error;
     };

@@ -362,7 +362,7 @@ public:
 
     CommandRegistry& registry();
     CommandQueue& queue();
-    enum class WindowAction { set_mode, add_rule, remove_rule };
+    enum class WindowAction { set_mode, add_rule, remove_rule, run_again };
     // A local window supplies the work itself. A caller with a command name cannot invoke it.
     // An approval ID binds a rule to the card that offered it.
     std::future<CommandResult> submit_window_action(WindowAction action, std::function<Error()> apply,

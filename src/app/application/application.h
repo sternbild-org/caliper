@@ -284,6 +284,7 @@ private:
     caliper_builder::blueprint::Blueprint demo_capture_;
     std::set<std::string> demo_forks_attempted_;
     std::string pending_demo_run_;
+    std::future<caliper_builder::CommandResult> demo_run_request_;
     std::string demo_launch_run_id_;
     std::optional<std::string> demo_launch_without_child_;
     bool pending_mnist_script_run_ = false;

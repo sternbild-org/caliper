@@ -15,9 +15,17 @@ namespace caliper_host {
 bool prepare_demo_launch(BuiltInDemo& demo, const std::string& workspace,
                          caliper_builder::blueprint::Blueprint* capture, std::string* error);
 
+// An in-process request carries the shipped script digest and its arguments.
+// The drain compares them with the current demo before it starts a child.
+struct DemoRunProof {
+    std::string script, digest;
+    std::vector<std::string> args;
+};
+DemoRunProof demo_run_proof(const BuiltInDemo& demo, const std::string& workspace, bool by_person);
+
 // The run of a launch of the built-in demo. The app starts the demo's run itself, with no card and no
 // panel, only when all of these hold:
-//   - `by_person`: the launch is the person's own action, not an agent's or the API's;
+//   - the proof comes from the person's own launch;
 //   - the demo is built in (an installed demo starts no run here);
 //   - the workspace copy of the run script has the same bytes as the app's own copy (shipped_run_script_unchanged);
 //   - no run of the demo is live (starting, running or paused).
@@ -28,7 +36,7 @@ bool prepare_demo_launch(BuiltInDemo& demo, const std::string& workspace,
 // settled in the call. `started_id` names only a newly created child. `selected_id` names
 // the run this launch uses, including an existing compatible run.
 bool start_demo_run(const BuiltInDemo& demo, const std::string& workspace,
-                    caliper_builder::ModelRunner& runner, bool by_person, std::string* error = nullptr,
+                    caliper_builder::ModelRunner& runner, const DemoRunProof& proof, std::string* error = nullptr,
                     std::string* started_id = nullptr, std::string* selected_id = nullptr);
 
 // True when the built-in demo's run script in `workspace` is a regular file inside it with the same bytes

@@ -161,6 +161,10 @@ void CaliperApp::run(const volatile std::sig_atomic_t& stop_requested) {
         if (api_.running()) serve_api();
         session_->frame();
 #if CALIPER_WITH_BUILDER
+        if (demo_run_request_.valid() && demo_run_request_.wait_for(std::chrono::seconds::zero()) == std::future_status::ready) {
+            const auto result = demo_run_request_.get();
+            if (!result.ok && active_demo_) landing_.log("run failed", active_demo_->title, result.error.message);
+        }
         if (pending_stream_ && !pending_stream_->link.empty() &&
             !session_->opening() && !session_->has_command_jobs()) {
             auto request = std::move(*pending_stream_);
@@ -237,7 +241,7 @@ void CaliperApp::run(const volatile std::sig_atomic_t& stop_requested) {
         // live run, following the Launch restart path (#302).
         const bool show_run_again =
             active_demo_ && !stream_demo_ && runner_ && session_->session() &&
-            pending_demo_launch_id_.empty() && pending_demo_run_.empty() &&
+            pending_demo_launch_id_.empty() && pending_demo_run_.empty() && !demo_run_request_.valid() &&
             !demo_open_inflight_ && pending_blueprint_open_.empty() &&
             caliper_host::can_run_demo_again(*active_demo_, workspace_dir_, demo_runs_cache_, demo_script_check_);
         if (show_run_again) {
@@ -330,7 +334,7 @@ void CaliperApp::run(const volatile std::sig_atomic_t& stop_requested) {
                 const auto& id = *page_run_again_;
                 const auto entry = std::find_if(demo_runs_cache_.begin(), demo_runs_cache_.end(),
                     [&](const auto& run) { return run.id == id; });
-                if ((id.empty() && pending_demo_run_.empty()) ||
+                if ((id.empty() && pending_demo_run_.empty() && !demo_run_request_.valid()) ||
                     (entry != demo_runs_cache_.end() &&
                      (entry->state == "failed" || entry->state == "exited" || entry->state == "stopped"))) {
                     page_run_again_.reset();
@@ -625,29 +629,29 @@ void CaliperApp::run(const volatile std::sig_atomic_t& stop_requested) {
                 pending_mnist_script_run_ = false;
                 demo_without_run_ = false;
             }
-            if (!pending_demo_run_.empty() && !demo_open_inflight_ && pending_blueprint_open_.empty()) {
-                // The person's own launch of the unchanged shipped demo starts its run at once. No card
-                // and no panel come up, and a launch by an agent or the API starts nothing.
-                std::string run_error;
-                std::string started_id;
+            if (!pending_demo_run_.empty() && !demo_open_inflight_ && pending_blueprint_open_.empty() &&
+                !demo_run_request_.valid()) {
                 const bool mnist_script = std::exchange(pending_mnist_script_run_, false);
-                if (!page_run_again_) page_run_again_failed_ = false;
-                caliper_host::start_demo_run(*active_demo_, workspace_dir_, *runner_, demo_launch_by_person_,
-                                             &run_error, &started_id,
-                                             page_run_again_ ? &*page_run_again_ : nullptr);
-                if (!run_error.empty()) {
-                    landing_.log("run failed", active_demo_->title, run_error);
-                    if (mnist_script && blueprint_ui_) blueprint_ui_->mnist_launch_refused();
-                }
-                if (demo_launch_by_person_) {
-                    if (started_id.empty()) demo_launch_without_child_ = run_error;
-                    else demo_launch_run_id_ = std::move(started_id);
-                }
-                // Refresh the cached run list immediately so the next frame sees the starting run
-                // and hides Run Again without a one-frame flicker.
-                if (auto fresh = runner_->try_list()) demo_runs_cache_ = std::move(*fresh);
-                else demo_runs_cache_.clear();
                 pending_demo_run_.clear();
+                if (!page_run_again_) page_run_again_failed_ = false;
+                // An outside launch can show the demo but never supplies a local start.
+                if (demo_launch_by_person_) {
+                    const auto proof = caliper_host::demo_run_proof(*active_demo_, workspace_dir_, true);
+                    demo_run_request_ = session_->session()->submit_window_action(
+                        caliper_builder::Session::WindowAction::run_again, [this, proof, mnist_script] {
+                            std::string error, started;
+                            if (!active_demo_ || !runner_ || stream_demo_) return caliper_builder::Error{};
+                            caliper_host::start_demo_run(*active_demo_, workspace_dir_, *runner_, proof, &error, &started,
+                                                         page_run_again_ ? &*page_run_again_ : nullptr);
+                            if (started.empty()) demo_launch_without_child_ = error;
+                            else demo_launch_run_id_ = std::move(started);
+                            if (!error.empty()) {
+                                if (mnist_script && blueprint_ui_) blueprint_ui_->mnist_launch_refused();
+                                return caliper_builder::Error(caliper_builder::kRunStartFailed, error);
+                            }
+                            return caliper_builder::Error{};
+                        });
+                }
             }
             if (!stream_demo_) {
                 const auto error = caliper_host::advance_demo_forks(*active_demo_, *runner_, demo_forks_attempted_);
@@ -903,13 +907,13 @@ void CaliperApp::sync_alive_host() {
     const bool external_stream =
         stream_demo_ ||
         (live_.attached() && !live_url_.empty() && live_managed_run_.empty() &&
-         pending_demo_launch_id_.empty() && pending_demo_run_.empty() && !demo_open_inflight_);
+         pending_demo_launch_id_.empty() && pending_demo_run_.empty() && !demo_run_request_.valid() && !demo_open_inflight_);
     if (external_stream) {
         demo_launch_without_child_.reset();
     } else {
         in.app_launch_without_child.swap(demo_launch_without_child_);
         const bool run_launch_inflight = demo_launch_by_person_ && !demo_without_run_ &&
-            (!pending_demo_launch_id_.empty() || !pending_demo_run_.empty());
+            (!pending_demo_launch_id_.empty() || !pending_demo_run_.empty() || demo_run_request_.valid());
         in.app_launch_inflight = run_launch_inflight;
         const bool select_run = !run_launch_inflight && !in.app_launch_without_child;
 
