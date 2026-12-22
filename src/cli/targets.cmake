@@ -55,12 +55,12 @@ if(BUILD_TESTS)
     target_include_directories(caliper_cli_tests PRIVATE tests)
     if(UNIX)
         target_sources(caliper_cli_tests PRIVATE
-            src/cli/platform/tests/test_cli_posix.cpp
-            src/cli/platform/tests/test_demo_posix.cpp
-            src/cli/platform/tests/test_setup_posix.cpp
-            src/cli/platform/tests/test_url_${_cli_os}.cpp)
+            src/cli/tests/platform/test_cli_posix.cpp
+            src/cli/tests/platform/test_demo_posix.cpp
+            src/cli/tests/platform/test_setup_posix.cpp
+            src/cli/tests/platform/test_url_${_cli_os}.cpp)
         if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
-            target_sources(caliper_cli_tests PRIVATE src/cli/platform/tests/test_setup_linux.cpp)
+            target_sources(caliper_cli_tests PRIVATE src/cli/tests/platform/test_setup_linux.cpp)
         endif()
     endif()
     caliper_instrument_fixture(caliper_cli_tests hello_world)

@@ -96,16 +96,16 @@ if(BUILD_TESTS AND TARGET doctest::doctest)
     if(APPLE)
         # Scene and gesture checks borrow the Metal device and queue of the offscreen canvas.
         target_sources(caliper_blueprint_runtime_tests PRIVATE
-            platform/tests/scene_mac.cpp
-            platform/tests/test_blueprint_scene_mac.cpp
-            platform/tests/test_blueprint_shot_mac.cpp
-            platform/tests/test_panel_scene_mac.cpp
-            platform/tests/test_ui_scene_views_mac.cpp
-            platform/tests/test_gallery_loading_gate_mac.cpp
-            platform/tests/test_gallery_source_views_mac.cpp
-            platform/tests/test_gallery_gpu_marks_mac.cpp)
+            tests/platform/scene_mac.cpp
+            tests/platform/test_blueprint_scene_mac.cpp
+            tests/platform/test_blueprint_shot_mac.cpp
+            tests/platform/test_panel_scene_mac.cpp
+            tests/platform/test_ui_scene_views_mac.cpp
+            tests/platform/test_gallery_loading_gate_mac.cpp
+            tests/platform/test_gallery_source_views_mac.cpp
+            tests/platform/test_gallery_gpu_marks_mac.cpp)
     else()
-        target_sources(caliper_blueprint_runtime_tests PRIVATE platform/tests/scene_unsupported.cpp)
+        target_sources(caliper_blueprint_runtime_tests PRIVATE tests/platform/scene_unsupported.cpp)
     endif()
     target_link_libraries(caliper_blueprint_runtime_tests PRIVATE
         caliper_blueprint_runtime caliper_test_support caliper_builder_duckdb caliper_subprocess

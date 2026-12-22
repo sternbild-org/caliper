@@ -120,10 +120,6 @@ bool RunConnection::open(const std::string& link, std::string* error) {
     return true;
 }
 
-void RunConnection::wake() {
-    if (client_) client_->wake();
-}
-
 void RunConnection::close() {
     if (client_ && state_ != State::closed) client_->close();
     client_.reset();

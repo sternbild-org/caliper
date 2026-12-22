@@ -9,7 +9,7 @@
 #include "protocol/env_gen.h"
 #include "core/stores/export_service.h"
 
-#include "runtime/blueprint_runtime/platform/tests/scene.h"
+#include "runtime/blueprint_runtime/tests/platform/scene.h"
 
 #include <core/blueprint/format.h>
 #include <compute/programs/pieces.h>

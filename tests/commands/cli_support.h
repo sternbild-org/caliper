@@ -7,6 +7,8 @@
 #include <doctest/doctest.h>
 #include "cli/cli_build.h"
 #include "cli/cli.h"
+#include "protocol/caliper_versions.gen.h"
+#include "protocol/net/json.h"
 #include "protocol/net/wire.h"
 #include "protocol/net/ws.h"
 #include "../support/blueprint_instrument_fixture.h"

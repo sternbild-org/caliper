@@ -26,15 +26,15 @@ add_executable(caliper-acp-harness harness_main.cpp)
 target_link_libraries(caliper-acp-harness PRIVATE caliper_builder_acp)
 
 if(BUILD_TESTS)
-    add_executable(caliper_acp_stub_agent tests/stub_agent.cpp platform/tests/stop_${_channel}.cpp)
+    add_executable(caliper_acp_stub_agent tests/stub_agent.cpp tests/platform/stop_${_channel}.cpp)
     target_link_libraries(caliper_acp_stub_agent PRIVATE nlohmann_json::nlohmann_json Threads::Threads)
 
     set(_acp_test_sources tests/test_agents.cpp)
     if(WIN32)
         # Windows returns process.unsupported for both channels.
-        list(APPEND _acp_test_sources platform/tests/test_spawn_win.cpp)
+        list(APPEND _acp_test_sources tests/platform/test_spawn_win.cpp)
     else()
-        list(APPEND _acp_test_sources platform/tests/test_jsonrpc_posix.cpp tests/test_acp_client.cpp)
+        list(APPEND _acp_test_sources tests/platform/test_jsonrpc_posix.cpp tests/test_acp_client.cpp)
     endif()
     caliper_builder_add_tests(acp SOURCES ${_acp_test_sources} LIBS caliper_builder_acp)
     add_dependencies(caliper_builder_acp_tests caliper_acp_stub_agent caliper_acp_test_child)

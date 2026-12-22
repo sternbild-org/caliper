@@ -7,7 +7,7 @@
 #include "runtime/blueprint_runtime/tests/blueprint_test_workspace.h"
 #include "protocol/env_gen.h"
 
-#include "runtime/blueprint_runtime/platform/tests/scene.h"
+#include "runtime/blueprint_runtime/tests/platform/scene.h"
 
 #include <core/blueprint/format.h>
 #include <compute/programs/pieces.h>

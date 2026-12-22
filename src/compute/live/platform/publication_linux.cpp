@@ -103,7 +103,7 @@ std::string create_view(NewShm& shm, ViewName& name, uint64_t len, std::shared_p
     return {};
 }
 
-std::string publish_view(NewShm& shm, ViewName& name, CaliperLiveSegmentHeader& header, CaliperLiveViewEntry& row) {
+std::string publish_view(NewShm& shm, ViewName& name, CaliperLiveSegmentHeader& header, StreamEntry& row) {
     // Choose a name only when the initialized segment can become visible.
     int error;
     do {

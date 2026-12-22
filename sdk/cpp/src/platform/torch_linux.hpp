@@ -8,5 +8,5 @@ inline bool install_stream_stage(TensorView& view, const torch::Tensor& tensor, 
     view.to_cpu = torch_stage(tensor, dtype);
     return true;
 }
-inline void install_program_sync(SessionLease&) {}
+inline std::function<void()> program_sync() { return {}; }
 }

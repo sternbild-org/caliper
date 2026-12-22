@@ -112,10 +112,10 @@ public:
     // Most recent submitted window frame. Metal retains this buffer until the next submission.
     virtual void* last_frame_submission() const { return nullptr; }
     // The backend's command queue (id<MTLCommandQueue> on Metal) beside native_device, or
-    // NULL. The graphics layer's Metal backend (src/host/gfx) runs on both, so its work is
+    // NULL. The graphics layer's Metal backend (src/compute/gfx) runs on both, so its work is
     // ordered with the renderer's by commit order and no second device exists.
     virtual void* native_queue() const { return nullptr; }
-    // The graphics layer's backend (src/host/gfx) that this renderer owns, on its device and queue,
+    // The graphics layer's backend (src/compute/gfx) that this renderer owns, on its device and queue,
     // from the start of its window or canvas until shutdown; null where the layer has no backend
     // here (the Vulkan renderer until Windows parity). Scene, points, and programmable draw views
     // render through it, while TensorBridge textures and embed/heatmap/image views use the
@@ -278,7 +278,7 @@ public:
         std::vector<std::pair<std::string, uint64_t>> updates;   // updates by path, sorted by path
     };
     virtual bool frame_stats(FrameStats* /*out*/, bool /*reset_window*/) { return false; }
-    // The GPU time of view draws made through the graphics layer (src/host/gfx), whose command
+    // The GPU time of view draws made through the graphics layer (src/compute/gfx), whose command
     // buffers the renderer never sees: `ms` summed over `submits` completed submits, as the
     // layer's Stats reports them. Recorded in the view-draw series of the frame statistics while
     // they are on (each submit as ms / submits); a no-op otherwise.

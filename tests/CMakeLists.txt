@@ -82,11 +82,11 @@ if(NOT WIN32)
     else()
         target_sources(caliper_hub_tests PRIVATE commands/platform/hub_memory_linux.cpp)
     endif()
-    caliper_module_tests(api SOURCES ../src/app/api/platform/tests/test_api_posix.cpp LIBS caliper_api caliper::sdk)
+    caliper_module_tests(api SOURCES ../src/app/api/tests/platform/test_api_posix.cpp LIBS caliper_api caliper::sdk)
     if(APPLE)
-        target_sources(caliper_api_tests PRIVATE ../src/app/api/platform/tests/fixtures_mac.cpp)
+        target_sources(caliper_api_tests PRIVATE ../src/app/api/tests/platform/fixtures_mac.cpp)
     else()
-        target_sources(caliper_api_tests PRIVATE ../src/app/api/platform/tests/fixtures_linux.cpp)
+        target_sources(caliper_api_tests PRIVATE ../src/app/api/tests/platform/fixtures_linux.cpp)
     endif()
     target_include_directories(caliper_api_tests PRIVATE ${THIRD_PARTY_DIR}/stb)
     set_tests_properties(caliper_api_tests caliper_hub_tests PROPERTIES RUN_SERIAL TRUE)
@@ -134,6 +134,20 @@ endif()
 set_target_properties(caliper_loader_noblueprint_tests PROPERTIES CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON)
 add_test(NAME caliper_loader_noblueprint COMMAND caliper_loader_noblueprint_tests)
 set_tests_properties(caliper_loader_noblueprint PROPERTIES TIMEOUT 0)
+# Job publications cross the host and the command layer. A headless session
+# can prove them without an app, a network listener or a graphics backend.
+if(CALIPER_WITH_BUILDER)
+    add_executable(caliper_job_events_tests commands/test_job_events.cpp)
+    target_include_directories(caliper_job_events_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_link_libraries(caliper_job_events_tests PRIVATE caliper_builder_test_main caliper_jobs
+        caliper_builder_session caliper_net caliper_test_run_marker)
+    target_compile_definitions(caliper_job_events_tests PRIVATE CALIPER_TEST_SOURCE_ROOT="${CMAKE_SOURCE_DIR}"
+        CALIPER_BUILDER_TEST_TMP="${CMAKE_CURRENT_BINARY_DIR}/test-tmp-job-events")
+    add_test(NAME caliper_job_events COMMAND caliper_job_events_tests)
+    # A test waits for the publication itself. Its workspace and data stay private.
+    set_tests_properties(caliper_job_events PROPERTIES TIMEOUT 0 ENVIRONMENT
+        "CALIPER_DATA_DIR=${CMAKE_CURRENT_BINARY_DIR}/app-data/caliper_job_events")
+endif()
 # What instrument.save writes is what the loader accepts: a builder session saves
 # an instrument and the loader lists and validates it (commands/test_blueprint_instrument_session.cpp).
 if(CALIPER_WITH_BUILDER AND NOT WIN32)
@@ -177,7 +191,7 @@ add_executable(caliper_scene_tests
     ../src/runtime/scene/tests/test_scene_pick.cpp
     ../src/runtime/scene/tests/test_scene_scale_bar.cpp
     ../src/runtime/scene/tests/test_scene_surface.cpp
-    ../src/runtime/scene/tests/test_camera_press.cpp
+    ../src/runtime/live/tests/test_camera_press.cpp
 )
 target_link_libraries(caliper_scene_tests PRIVATE caliper_test_support caliper_scene)
 set_target_properties(caliper_scene_tests PROPERTIES CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON)
@@ -518,7 +532,7 @@ if(TARGET caliper)
             ENVIRONMENT "CALIPER_TEST_CALIPER_EXE=$<TARGET_FILE:caliper>;CALIPER_AGENT_OFFLINE=1")
     endif()
 
-    # Caliper API as a process (src/app/api/platform/tests/test_api_posix.cpp): `caliper shot --api` on the
+    # Caliper API as a process (src/app/api/tests/platform/test_api_posix.cpp): `caliper shot --api` on the
     # hello_world fixture, every endpoint, the capture as a PNG of the shot's size,
     # the stream's handshake on /v3/stream and /v0/stream, the native viewer
     # attached through /v3/stream, and a clean stop on SIGTERM. No window: shot
@@ -600,6 +614,7 @@ endif()
 # GPU.
 add_executable(caliper_gfx_tests
     support/gfx/gfx_main.cpp
+    interface/gfx/gfx_tensor_bridge.cpp
 )
 target_include_directories(caliper_gfx_tests PRIVATE ${CMAKE_SOURCE_DIR}/src ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(caliper_gfx_tests PRIVATE
@@ -613,10 +628,10 @@ set_target_properties(caliper_gfx_tests PROPERTIES
 # blit textures back for verification.
 target_link_libraries(caliper_gfx_tests PRIVATE caliper_background)
 if(APPLE)
-    target_link_libraries(caliper_gfx_tests PRIVATE caliper_metal_backend)
-    set_source_files_properties(support/gfx/gfx_main.cpp PROPERTIES
+    target_link_libraries(caliper_gfx_tests PRIVATE caliper_background caliper_metal_backend)
+    set_source_files_properties(interface/gfx/gfx_tensor_bridge.cpp PROPERTIES
         COMPILE_OPTIONS "-x;objective-c++;-fobjc-arc")
-    # The graphics layer's rows on Metal (src/host/gfx), on the same renderer's device.
+    # The graphics layer's rows on Metal (src/compute/gfx), on the same renderer's device.
     target_sources(caliper_gfx_tests PRIVATE interface/gfx/gfx_layer.cpp)
     target_link_libraries(caliper_gfx_tests PRIVATE caliper_gfx)
     target_include_directories(caliper_gfx_tests PRIVATE ${CMAKE_SOURCE_DIR}/third_party/stb)
@@ -644,7 +659,7 @@ endif()
 # Vulkan backend and the adapter that supplies its device allocations.
 if(WIN32)
     target_link_libraries(caliper_gfx_tests PRIVATE caliper_vulkan_backend caliper_device)
-    target_sources(caliper_gfx_tests PRIVATE support/platform/test_import_win.cpp)
+    target_sources(caliper_gfx_tests PRIVATE interface/gfx/platform/test_import_win.cpp)
 endif()
 
 add_test(NAME caliper_gfx_tests COMMAND caliper_gfx_tests --test-suite-exclude=nightly)
@@ -715,7 +730,7 @@ set_tests_properties(caliper_export_tests PROPERTIES LABELS "export" TIMEOUT 0
 if(CALIPER_WITH_TORCH)   # torch-linking test binaries; closed below
 add_executable(caliper_torch_tests ../sdk/instrument/tests/test_torch_adapter.cpp)
 if(NOT _adapter_device STREQUAL "cpu")
-    target_sources(caliper_torch_tests PRIVATE "${_adapters}/tests/test_adapter_${_adapter_device}.cpp")
+    target_sources(caliper_torch_tests PRIVATE "${CMAKE_SOURCE_DIR}/sdk/instrument/tests/platform/test_adapter_${_adapter_device}.cpp")
 endif()
 target_include_directories(caliper_torch_tests PRIVATE ${CMAKE_SOURCE_DIR}/src)
 caliper_test_needs_torch_dlls(caliper_torch_tests)
@@ -772,7 +787,7 @@ endif()
 # own link interface is self-sufficient.
 target_link_libraries(caliper_embed_tests PRIVATE
     caliper_test_support libcaliper caliper::sdk caliper_test_run_marker)
-# src/host on the include path for the §7 host-axis case: it reaches the process
+# The include path starts at src/ because the host case needs the process
 # bridge + renderer (white-box) to byte-compare the tensor->texture upload the
 # embed core wired against the shared CPU reference (host_services.h,
 # tensor_bridge.h, renderer/host_renderer.h).
@@ -1144,14 +1159,14 @@ add_executable(caliper_demo_workspace_tests
     support/test_main.cpp
     commands/test_demo_workspace.cpp
     ../src/app/pages/tests/test_recent_workspaces.cpp
-    ../src/app/pages/platform/tests/test_recent_${_recent_api}.cpp
+    ../src/app/pages/tests/platform/test_recent_${_recent_api}.cpp
     ../src/app/pages/tests/test_event_log.cpp
     ${CALIPER_LANDING_SOURCES}
 )
 target_include_directories(caliper_demo_workspace_tests PRIVATE ${CMAKE_SOURCE_DIR}/src ${THIRD_PARTY_DIR}/stb)
 if(UNIX)
     target_include_directories(caliper_demo_workspace_tests PRIVATE ${CMAKE_SOURCE_DIR}/tests)
-    target_sources(caliper_demo_workspace_tests PRIVATE ../src/app/shell/platform/tests/test_demo_posix.cpp)
+    target_sources(caliper_demo_workspace_tests PRIVATE ../src/app/shell/tests/platform/test_demo_posix.cpp)
 endif()
 target_link_libraries(caliper_demo_workspace_tests PRIVATE
     caliper_test_support caliper_shortcuts caliper_demo_workspace caliper_desktop_settings libcaliper caliper_test_run_marker)

@@ -3,10 +3,10 @@
 
 namespace caliper::detail {
 inline bool install_stream_stage(TensorView&, const torch::Tensor&, DType) { return false; }
-inline void install_program_sync(SessionLease& session) {
+inline std::function<void()> program_sync() {
     // Submit outstanding MPS work before the producer reads its buffers.
-    session.set_pre_program_sync([] {
+    return [] {
         if (torch::mps::is_available()) torch::mps::commit();
-    });
+    };
 }
 }

@@ -21,7 +21,9 @@ set_target_properties(caliper_net PROPERTIES POSITION_INDEPENDENT_CODE ON)
 
 # The poll descriptor and socket handle have different native types.
 # Keep the selected header private to the transport.
-configure_file(platform/sockets_${_net_api}.h caliper_net_sockets.h COPYONLY)
+set(_socket_header platform/sockets_${_net_api}.h)
+target_sources(caliper_sender PRIVATE ${_socket_header})
+configure_file(${_socket_header} caliper_net_sockets.h COPYONLY)
 target_include_directories(caliper_sender PRIVATE ${CMAKE_CURRENT_BINARY_DIR})
 target_sources(caliper_net PRIVATE platform/discovery_${_net_api}.cpp)
 if(WIN32)

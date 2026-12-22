@@ -55,7 +55,7 @@ if(NETIO_ASAN AND EXISTS ${REPO}/src/protocol/net/tests/test_net_wire.cpp)
         ${REPO}/src/protocol/net/tests/test_net_wire.cpp)
     if(NOT WIN32)
         # The loopback fixture uses POSIX socket descriptors.
-        target_sources(netio_net_tests PRIVATE ${REPO}/src/protocol/net/platform/test_net_ws_posix.cpp)
+        target_sources(netio_net_tests PRIVATE ${REPO}/src/protocol/net/tests/platform/test_net_ws_posix.cpp)
     endif()
     target_compile_definitions(netio_net_tests PRIVATE CALIPER_TEST_SOURCE_ROOT="${REPO}")
     target_link_libraries(netio_net_tests PRIVATE caliper_sender caliper_test_support)

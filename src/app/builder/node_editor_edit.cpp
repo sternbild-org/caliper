@@ -1480,10 +1480,6 @@ NodeEditPlan NodeEditPlanner::plan_disconnect_many(const std::vector<GraphEdge>&
     return total;
 }
 
-NodeEditPlan NodeEditPlanner::plan_delete_node(const std::string& node_key) const {
-    return plan_delete_nodes({node_key});
-}
-
 NodeEditPlan NodeEditPlanner::plan_delete_nodes(const std::vector<std::string>& node_keys) const {
     if (node_keys.empty()) return refuse(caliper_codes::kBuilderNothing, "No nodes selected.");
 

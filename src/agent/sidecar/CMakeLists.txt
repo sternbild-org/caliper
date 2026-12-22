@@ -13,11 +13,11 @@
 # agent-client-protocol; the loaders module's tests of the same variable also
 # need numpy and pyarrow), for example a local venv installed with the agent
 # and test packages from the root pyproject.toml:
-#   uv venv --python 3.12 src/builder/agent/.venv
-#   uv pip install --python src/builder/agent/.venv/bin/python \
+#   uv venv --python 3.12 src/agent/sidecar/.venv
+#   uv pip install --python src/agent/sidecar/.venv/bin/python \
 #     "pydantic-ai-slim[anthropic]>=2.68,<3" "anthropic>=2.8,<3" "openai>=3.51,<4" \
 #     "pytest>=8" "agent-client-protocol>=1.0,<2" numpy pyarrow
-#   cmake ... -DCALIPER_BUILDER_TEST_PYTHON=src/builder/agent/.venv/bin/python
+#   cmake ... -DCALIPER_BUILDER_TEST_PYTHON=src/agent/sidecar/.venv/bin/python
 # Without it the test reports that it was skipped.
 
 # The Linux Secret Service store needs the libsecret headers to build, and it
@@ -78,7 +78,7 @@ endif()
 caliper_builder_add_tests(agent SOURCES tests/test_key_store.cpp LIBS caliper_builder_agent)
 if(TARGET caliper_builder_agent_tests AND NOT APPLE AND NOT _agent_secret_service)
     # Only the unsupported implementation can accept probes without a system prompt.
-    target_sources(caliper_builder_agent_tests PRIVATE platform/tests/test_store_unsupported.cpp)
+    target_sources(caliper_builder_agent_tests PRIVATE tests/platform/test_store_unsupported.cpp)
 endif()
 
 # The Linux store against a private Secret Service: gnome-keyring-daemon on a
@@ -126,8 +126,8 @@ if(BUILD_TESTS AND NOT WIN32 AND TARGET caliper_builder_session_host AND TARGET 
     # A widget session end to end: the sidecar, driven by caliper-acp-harness
     # and by a small client, edits a panel on a stacked preview of a session
     # that runs in the test behind the stand-in's server, and the test commits
-    # it from the builder origin (tests/test_inline_chat_e2e.cpp).
-    caliper_builder_add_tests(agent_widget SOURCES tests/test_inline_chat_e2e.cpp
+    # it from the builder origin (tests/commands/test_inline_chat_e2e.cpp).
+    caliper_builder_add_tests(agent_widget SOURCES "${_caliper_repo_root}/tests/commands/test_inline_chat_e2e.cpp"
         LIBS caliper_builder_session_host caliper_ui_vm caliper_builder_acp caliper_builder_duckdb)
     add_dependencies(caliper_builder_agent_widget_tests caliper-acp-harness)
     target_compile_definitions(caliper_builder_agent_widget_tests PRIVATE
@@ -137,7 +137,7 @@ if(BUILD_TESTS AND NOT WIN32 AND TARGET caliper_builder_session_host AND TARGET 
         SKIP_REGULAR_EXPRESSION "builder_agent_widget skipped" ENVIRONMENT "CALIPER_AGENT_OFFLINE=1")
 endif()
 
-# The provider conformance suite (conformance/conformance_main.cpp): the widget
+# The provider conformance suite (tests/commands/conformance_main.cpp): the widget
 # agent's tasks on a fixture workspace, through the real session, context bundle
 # and ACP client. A tool for tests and for on-demand runs, so it is built with
 # the tests; POSIX only, like the stand-in's server. tests/test_conformance.py
@@ -148,17 +148,16 @@ if(BUILD_TESTS AND NOT WIN32 AND TARGET caliper_builder_session_host AND TARGET 
     configure_file(conformance/tasks_json.h.in
         "${CMAKE_CURRENT_BINARY_DIR}/generated/caliper_builder/conformance_tasks_json.h" @ONLY)
     set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${_tasks}")
-    add_executable(caliper-agent-conformance conformance/conformance_main.cpp)
+    add_executable(caliper-agent-conformance "${_caliper_repo_root}/tests/commands/conformance_main.cpp")
     if(APPLE)
         target_sources(caliper-agent-conformance PRIVATE platform/hardware_mac.cpp)
     else()
         target_sources(caliper-agent-conformance PRIVATE platform/hardware_linux.cpp)
     endif()
-    target_link_libraries(caliper-agent-conformance PRIVATE caliper_system)
     target_include_directories(caliper-agent-conformance
         PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated"
         PRIVATE "${_caliper_repo_root}/src")
-    target_link_libraries(caliper-agent-conformance PRIVATE caliper_builder_session_host caliper_ui_vm
+    target_link_libraries(caliper-agent-conformance PRIVATE caliper_system caliper_builder_session_host caliper_ui_vm
         caliper_builder_acp caliper_builder_agent caliper_builder_duckdb)
     target_compile_definitions(caliper-agent-conformance PRIVATE
         CALIPER_TEST_SOURCE_ROOT="${_caliper_repo_root}")

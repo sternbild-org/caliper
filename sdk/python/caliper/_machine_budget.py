@@ -81,6 +81,10 @@ _HOST_HEADROOM_SHARE = 0.80
 _FALLBACK_INTERP_FLOOR_BYTES = 1 << 30
 
 
+class CleanStop(RuntimeError):
+    """A resource limit or signal requests a checkpoint and exit."""
+
+
 @dataclass(frozen=True)
 class MachineInfo:
     """Detected memory capacities of the current machine and active GPUs."""

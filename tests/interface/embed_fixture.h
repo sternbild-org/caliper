@@ -33,6 +33,8 @@
 #include <string>
 #include <vector>
 
+using PanelDesc = CaliperViewDesc;
+
 namespace {
 
 CaliperCoreDesc base_desc() {
@@ -68,10 +70,10 @@ CaliperTensor make_tensor(void* data, CaliperDType dt, std::vector<int64_t> shap
     return t;
 }
 
-CaliperViewDesc make_view(const char* name, const CaliperTensor* t, uint32_t flags,
+PanelDesc make_view(const char* name, const CaliperTensor* t, uint32_t flags,
                           int32_t cm = 0, float vmin = 0.0f, float vmax = 1.0f,
                           uint64_t byte_offset = 0) {
-    CaliperViewDesc d{};
+    PanelDesc d{};
     d.struct_size = sizeof d;
     d.name = name;
     d.tensor = t;
@@ -127,4 +129,4 @@ std::vector<uint8_t> view_readback(CaliperCore* core, const char* name, int W, i
 
 }  // namespace
 
-void check_device_shutdown(CaliperCore*& core, CaliperViewDesc& view, CaliperTensor& cpu);
+void check_device_shutdown(CaliperCore*& core, PanelDesc& view, CaliperTensor& cpu);

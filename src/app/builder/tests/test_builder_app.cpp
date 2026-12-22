@@ -53,7 +53,7 @@ using namespace blueprint_test;
 using nlohmann::json;
 
 
-#include "app/builder/platform/tests/project.h"
+#include "app/builder/tests/platform/project.h"
 namespace {
 
 // The input script builds the dashboard with real clicks and keys.

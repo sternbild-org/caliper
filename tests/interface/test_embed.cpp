@@ -874,7 +874,7 @@ TEST_CASE("embed/views: RAW f32 ramp (CPU) — texture and canvas byte-exact vs 
 
     std::vector<float> ramp = ramp_f32(W, H);
     CaliperTensor t = make_tensor(ramp.data(), CALIPER_DT_F32, {H, W}, CALIPER_DEV_CPU);
-    CaliperViewDesc vd = make_view("ramp", &t, CALIPER_VIEW_FLAG_RAW, 0, 0.0f, 1.0f);
+    PanelDesc vd = make_view("ramp", &t, CALIPER_VIEW_FLAG_RAW, 0, 0.0f, 1.0f);
     REQUIRE_MESSAGE(caliper_core_view_tensor(core, &vd) == 1,
                     caliper_core_last_error(core));
     CHECK(caliper_core_view_count(core) == 1);
@@ -929,7 +929,7 @@ TEST_CASE("embed/views: windowed view draws (chrome + image) next to nothing els
     // A 16x16 ramp in a normal window (magnified, nearest): bright yellow end.
     std::vector<float> ramp = ramp_f32(16, 16);
     CaliperTensor t = make_tensor(ramp.data(), CALIPER_DT_F32, {16, 16}, CALIPER_DEV_CPU);
-    CaliperViewDesc vd = make_view("weights", &t, 0);
+    PanelDesc vd = make_view("weights", &t, 0);
     REQUIRE(caliper_core_view_tensor(core, &vd) == 1);
     for (int i = 0; i < 3; ++i) caliper_core_frame(core);
     std::vector<uint8_t> px((size_t)256 * 256 * 4, 0);
@@ -955,7 +955,7 @@ TEST_CASE("embed/views: gates refuse honestly; shutdown with live views is clean
 
     std::vector<float> f(8 * 8, 0.5f);
     CaliperTensor tf = make_tensor(f.data(), CALIPER_DT_F32, {8, 8}, CALIPER_DEV_CPU);
-    CaliperViewDesc vd = make_view("v", &tf, 0);
+    PanelDesc vd = make_view("v", &tf, 0);
 
     // Before a canvas: refused, reason names the canvas.
     CHECK(caliper_core_view_tensor(core, &vd) == 0);
@@ -983,11 +983,11 @@ TEST_CASE("embed/views: gates refuse honestly; shutdown with live views is clean
     }
 
     // Short struct_size.
-    CaliperViewDesc shortd = vd;
-    shortd.struct_size = sizeof(CaliperViewDesc) - 4;
+    PanelDesc shortd = vd;
+    shortd.struct_size = sizeof(PanelDesc) - 4;
     CHECK(caliper_core_view_tensor(core, &shortd) == 0);
     // Empty name.
-    CaliperViewDesc noname = vd;
+    PanelDesc noname = vd;
     noname.name = "";
     CHECK(caliper_core_view_tensor(core, &noname) == 0);
     // Wrong rank/dtype.

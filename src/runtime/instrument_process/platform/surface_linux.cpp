@@ -1,7 +1,7 @@
 // The Linux session of the instrument host process. It follows session.mm. The
 // child shares each slot as Vulkan memory with an opaque descriptor on the
 // frame socket (shared_surface_linux.h) instead of an IOSurface over Mach.
-#include "runtime/instrument_process/surface.h"
+#include "runtime/instrument_host/surface_session.h"
 #include "runtime/instrument_process/service_proxy.h"
 #include "runtime/instrument_process/input.h"
 #include "runtime/instrument_process/platform/shared_surface_linux.h"

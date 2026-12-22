@@ -86,6 +86,7 @@ set(CALIPER_PAGE_SOURCES
     ${_page}/blueprint_shortcuts.cpp
     ${_page}/blueprint_transport.cpp
     ${_page}/component_kit.cpp
+    ${_page}/instrument_draw.cpp
     ${_runtime_dir}/loading/workspace_loading_surfaces.cpp)
 unset(_engine)
 unset(_runtime_dir)

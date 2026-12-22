@@ -1,6 +1,6 @@
 // The resources: listing, reading, and the confinement of the docs and SDK
 // folders against path tricks and symbolic links.
-#include "agent/mcp/platform/tests/links.h"
+#include "agent/mcp/tests/platform/links.h"
 #include <agent/mcp/resources.h>
 
 #include <doctest/doctest.h>

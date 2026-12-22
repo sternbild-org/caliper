@@ -11,7 +11,7 @@
 #include <thread>
 #include <vector>
 #include "protocol/platform/process.h"
-#include "runtime/instrument_host/platform/tests/open_stamp.h"
+#include "runtime/instrument_host/tests/platform/open_stamp.h"
 namespace fs = std::filesystem;
 using namespace caliper_host;
 

@@ -6,7 +6,7 @@
 // link carries the viewer token instead, for which /v0/session answers the
 // viewer origin and the audio capability when available.
 
-import { HTTP_API_PREFIX } from '../versions.gen.js';
+import { HTTP_API_PREFIX } from '../../../sdk/js/versions.gen.js';
 import type { PageCredentials } from './page.js';
 
 

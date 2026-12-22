@@ -12,7 +12,7 @@
 // it is skipped.
 #include <stb_image.h>
 
-#include "app/builder/platform/tests/reports.h"
+#include "app/builder/tests/platform/reports.h"
 #include "blueprint_test_workspace.h"
 
 #include <core/platform/subprocess.h>

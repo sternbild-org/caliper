@@ -14,9 +14,9 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
-import { CALIPER_COLORMAP_CASES } from '../src/env.gen.js';
-import { colormapLut, lutIndex } from '../src/render/colormap.js';
-import { colormapInto } from '../src/render/heatmap-2d.js';
+import { CALIPER_COLORMAP_CASES } from '../../sdk/js/env.gen.js';
+import { colormapLut, lutIndex } from '../../sdk/js/colors/colormap.js';
+import { colormapInto } from '../../sdk/js/views/heatmap-2d.js';
 import { readColormapCases } from './colormap_cases.js';
 import { expect, test, WEB } from './util.js';
 

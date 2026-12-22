@@ -31,6 +31,7 @@ endif()
 add_library(caliper_builder_pane STATIC
     ${_pane_dir}/builder_pane.cpp
     ${_pane_dir}/builder_pane_draw.cpp
+    ${_pane_dir}/builder_graph.cpp
     ${_pane_dir}/builder_pane_pieces.cpp
     ${_pane_dir}/builder_pane_edits.cpp
     ${_pane_dir}/builder_pane_layout.cpp
@@ -105,11 +106,11 @@ if(BUILD_TESTS AND TARGET doctest::doctest)
         target_sources(caliper_builder_pane_tests PRIVATE ${_pane_dir}/tests/test_builder_app.cpp)
         target_link_libraries(caliper_builder_pane_tests PRIVATE caliper_browser)
         if(APPLE)
-            target_sources(caliper_builder_pane_tests PRIVATE ${_pane_dir}/platform/tests/test_opener_mac.cpp
-                ${_pane_dir}/platform/tests/project_mac.cpp)
+            target_sources(caliper_builder_pane_tests PRIVATE ${_pane_dir}/tests/platform/test_opener_mac.cpp
+                ${_pane_dir}/tests/platform/project_mac.cpp)
             target_link_libraries(caliper_builder_pane_tests PRIVATE "-framework CoreServices")
         else()
-            target_sources(caliper_builder_pane_tests PRIVATE ${_pane_dir}/platform/tests/project_linux.cpp)
+            target_sources(caliper_builder_pane_tests PRIVATE ${_pane_dir}/tests/platform/project_linux.cpp)
         endif()
         add_dependencies(caliper_builder_pane_tests caliper)
     endif()

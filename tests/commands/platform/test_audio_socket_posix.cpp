@@ -135,7 +135,7 @@ bool pump_until(std::vector<WsPeer*> peers, const std::function<bool()>& cond, i
     return cond();
 }
 
-// ---- Raw HTTP helpers (matching src/app/api/platform/tests/test_api_posix.cpp) -------------------------
+// ---- Raw HTTP helpers (matching src/app/api/tests/platform/test_api_posix.cpp) -------------------------
 
 struct HttpResp {
     int status = 0;

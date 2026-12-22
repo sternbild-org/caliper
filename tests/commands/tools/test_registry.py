@@ -1256,7 +1256,7 @@ copies = [{ file = "src/protocol/base/machine_budget.h", pattern = "CALIPER_HIST
         )
         self._write(
             self.root,
-            "web/src/element.ts",
+            "sdk/js/element.ts",
             "customElements.define('caliper-view', class extends HTMLElement {});\n",
         )
 
@@ -1571,7 +1571,7 @@ class EnvRegistryTest(RegistryFixtureMixin, unittest.TestCase):
         )
         self._write(
             root,
-            "web/src/index.ts",
+            "sdk/js/index.ts",
             'export const READY = true;\n',
         )
         self._write(
@@ -1677,6 +1677,7 @@ class EnvRegistryTest(RegistryFixtureMixin, unittest.TestCase):
 
         cases = (
             ("src/new_var.cpp", 'const char* v = std::getenv("CALIPER_NEW_VAR");\n'),
+            ("src/app/api/tests/test_api.cpp", 'const char* v = std::getenv("CALIPER_NEW_VAR");\n'),
             ("src/raw_var.cpp", 'const char* s = R"wgsl(use CALIPER_NEW_VAR here)wgsl";\n'),
             ("src/escaped_var.cpp", 'const char* s = "header\\nCALIPER_NEW_VAR=1";\n'),
             ("sdk/python/new_var.py", 'import os\nVAL = os.environ.get("CALIPER_NEW_VAR")\n'),
@@ -1774,7 +1775,7 @@ export function read(loader: { CALIPER_VIEWS_KINDS?: string[] }, s: string) {
         )
         self._write(
             self.root,
-            "web/src/names.gen.ts",
+            "sdk/js/names.gen.ts",
             'export const FIXED = { env_prefix: "CALIPER_UNREGISTERED_GEN" } as const;\n',
         )
 
@@ -1988,10 +1989,10 @@ copies = [
 category = "element"
 value = "caliper-view"
 summary = "Primary custom element for browser views."
-source = "Registered in web/src/element.ts."
+source = "Registered in sdk/js/element.ts."
 status = "active"
 copies = [
-    { file = "web/src/element.ts", pattern = "customElements\\\\.define\\\\('(?P<value>[^']+)'" },
+    { file = "sdk/js/element.ts", pattern = "customElements\\\\.define\\\\('(?P<value>[^']+)'" },
 ]
 
 [fixed.instrument_manifest_ext]
@@ -2003,6 +2004,27 @@ status = "active"
 copies = [
     { file = "src/manifest_id.h", pattern = 'kManifestExt = "(?P<value>[^"]+)"' },
 ]
+
+[terms.core]
+term = "core"
+summary = "Runtime code."
+source = "Defined by the app."
+status = "active"
+copies = []
+
+[terms.instrument_abi_epoch]
+term = "Instrument ABI epoch"
+summary = "The integer version of the ABI."
+source = "Defined by abi.h."
+status = "active"
+copies = []
+
+[terms.caliper_tensor]
+term = "`CaliperTensor`"
+summary = "The interchange type | with a separator."
+source = "Defined by tensor.h."
+status = "active"
+copies = []
 
 [retired.applet]
 term = "applet"
@@ -2019,7 +2041,6 @@ copies = []
 term = "spec"
 retired_on = "2026-11-28"
 case_sensitive = false
-allowed_paths = []
 summary = "Old name for a blueprint."
 source = "Renamed when blueprints replaced specs."
 status = "retired"
@@ -2030,7 +2051,6 @@ copies = []
 term = "Caliper LIB"
 retired_on = "2026-11-28"
 case_sensitive = true
-allowed_paths = []
 summary = "Old capitalization for Caliper Python."
 source = "Standardized product titles."
 status = "retired"
@@ -2039,6 +2059,7 @@ copies = []
 
 [retired.dev_prefix]
 term = "dev.caliper."
+names = ["dev.caliper."]
 retired_on = "2026-11-28"
 case_sensitive = true
 allowed_paths = ["src/compat_ids.cpp"]
@@ -2046,6 +2067,29 @@ summary = "Old reverse-DNS manifest prefix."
 source = "Moved to ai.caliperapp."
 status = "retired"
 replaced_by = "ai.caliperapp."
+copies = []
+
+[retired.live_view]
+term = "live view"
+retired_on = "2026-12-21"
+case_sensitive = false
+renaming = true
+summary = "Old name for a stream."
+source = "Renamed to stream."
+status = "retired"
+replaced_by = "stream"
+copies = []
+
+[retired.view_reply]
+term = "view reply"
+names = ["ViewReply", "view_reply"]
+retired_on = "2026-12-21"
+case_sensitive = true
+renaming = true
+summary = "Old name for a stream reply."
+source = "Renamed with the stream."
+status = "retired"
+replaced_by = "stream reply"
 copies = []
 """
 
@@ -2062,9 +2106,9 @@ stale glossary products
 
 ## Terms
 
-| Term | Meaning |
-|---|---|
-| Core | Runtime code. |
+<!-- BEGIN generated glossary terms -->
+stale glossary terms
+<!-- END generated glossary terms -->
 """
 
 
@@ -2099,7 +2143,7 @@ class NamesRegistryTest(RegistryFixtureMixin, unittest.TestCase):
         )
         self._write(
             root,
-            "web/src/element.ts",
+            "sdk/js/element.ts",
             "customElements.define('caliper-view', class extends HTMLElement {});\n",
         )
 
@@ -2291,11 +2335,26 @@ class NamesRegistryTest(RegistryFixtureMixin, unittest.TestCase):
         )
         self.assertIn("## Retired Names\n", naming_doc)
         self.assertIn(
-            "| `applet` | `instrument` | 2026-11-28 | `docs/legacy.md`, `docs/archive` | Old name for an instrument. |",
+            "| Retired Word | Replacement | Retired Date | Scanned As | Rule | Allowed Paths | Reason |",
             naming_doc,
         )
         self.assertIn(
-            "| `spec` | `blueprint` | 2026-11-28 | — | Old name for a blueprint. |",
+            "| applet | instrument | 2026-11-28 | Prose and interface text | No Use | "
+            "`docs/legacy.md`, `docs/archive` | Old name for an instrument. |",
+            naming_doc,
+        )
+        self.assertIn(
+            "| spec | blueprint | 2026-11-28 | Prose and interface text | No Use | — | Old name for a blueprint. |",
+            naming_doc,
+        )
+        self.assertIn(
+            "| dev.caliper. | ai.caliperapp. | 2026-11-28 | `dev.caliper.` | No Use | `src/compat_ids.cpp` | "
+            "Old reverse-DNS manifest prefix. |",
+            naming_doc,
+        )
+        self.assertIn(
+            "| view reply | stream reply | 2026-12-21 | `ViewReply`, `view_reply` | No New Use | — | "
+            "Old name for a stream reply. |",
             naming_doc,
         )
 
@@ -2314,7 +2373,21 @@ class NamesRegistryTest(RegistryFixtureMixin, unittest.TestCase):
         )
         self.assertIn("Introductory prose before product surfaces.", glossary_doc)
         self.assertIn(expected_glossary_block, glossary_doc)
-        self.assertIn("| Core | Runtime code. |", glossary_doc)
+
+        # 6. Managed Terms block in docs/reference/glossary.md, sorted without case and code marks,
+        # with the first letter of each term in capitals and the table separator escaped.
+        expected_terms_block = (
+            "<!-- BEGIN generated glossary terms -->\n"
+            "<!-- Generated by tools/registry.py from registry/names.toml; do not edit by hand. -->\n"
+            "| Term | Meaning |\n"
+            "|---|---|\n"
+            "| `CaliperTensor` | The interchange type \\| with a separator. |\n"
+            "| Core | Runtime code. |\n"
+            "| Instrument ABI epoch | The integer version of the ABI. |\n"
+            "<!-- END generated glossary terms -->"
+        )
+        self.assertIn(expected_terms_block, glossary_doc)
+        self.assertNotIn("stale glossary terms", glossary_doc)
 
     def test_drift_detection_on_all_targets_and_copies(self):
         code, _, stderr = self._run_main(["--root", str(self.root), "--write", "names"])
@@ -2382,6 +2455,7 @@ class NamesRegistryTest(RegistryFixtureMixin, unittest.TestCase):
             product_section: str | None = None,
             kind_section: str | None = None,
             fixed_section: str | None = None,
+            terms_section: str | None = None,
             retired_section: str | None = None,
         ) -> str:
             prod = (
@@ -2425,6 +2499,18 @@ status = "active"
 copies = [{ file = "src/manifest_id.h", pattern = 'kIdPrefix = "(?P<value>[^"]+)"' }]
 """
             )
+            terms = (
+                terms_section
+                if terms_section is not None
+                else """\
+[terms.core]
+term = "core"
+summary = "Runtime code."
+source = "Defined by the app."
+status = "active"
+copies = []
+"""
+            )
             retired = (
                 retired_section
                 if retired_section is not None
@@ -2433,7 +2519,6 @@ copies = [{ file = "src/manifest_id.h", pattern = 'kIdPrefix = "(?P<value>[^"]+)
 term = "applet"
 retired_on = "2026-11-28"
 case_sensitive = false
-allowed_paths = []
 summary = "Old term."
 source = "Renamed."
 status = "retired"
@@ -2441,7 +2526,7 @@ replaced_by = "instrument"
 copies = []
 """
             )
-            parts = [f"schema_version = {schema_version}\n", extra_top, prod, kind, fixed]
+            parts = [f"schema_version = {schema_version}\n", extra_top, prod, kind, fixed, terms]
             if include_retired:
                 parts.append(retired)
             return "\n".join(parts)
@@ -2628,7 +2713,6 @@ copies = [{ file = "src/manifest_id.h", pattern = 'ai\\.caliperapp\\.' }]
 term = "applet"
 retired_on = "2026-11-28"
 case_sensitive = false
-allowed_paths = []
 summary = "Old term."
 source = "Renamed."
 status = "active"
@@ -2641,7 +2725,6 @@ copies = []
 term = "applet"
 retired_on = "2026-11-28"
 case_sensitive = false
-allowed_paths = []
 summary = "Old term."
 source = "Renamed."
 status = "retired"
@@ -2654,7 +2737,6 @@ copies = []
 term = "applet"
 retired_on = "2026/11/28"
 case_sensitive = false
-allowed_paths = []
 summary = "Old term."
 source = "Renamed."
 status = "retired"
@@ -2668,7 +2750,6 @@ copies = []
 term = "applet"
 retired_on = "2026-02-30"
 case_sensitive = false
-allowed_paths = []
 summary = "Old term."
 source = "Renamed."
 status = "retired"
@@ -2682,7 +2763,6 @@ copies = []
 term = "applet"
 retired_on = "2026-11-28"
 case_sensitive = "false"
-allowed_paths = []
 summary = "Old term."
 source = "Renamed."
 status = "retired"
@@ -2697,6 +2777,111 @@ term = "applet"
 retired_on = "2026-11-28"
 case_sensitive = false
 allowed_paths = ["../outside.md"]
+summary = "Old term."
+source = "Renamed."
+status = "retired"
+replaced_by = "instrument"
+copies = []
+"""
+            ),
+            "missing_terms_section": _build_toml(terms_section=""),
+            "term_with_outer_space": _build_toml(
+                terms_section="""\
+[terms.core]
+term = " core"
+summary = "Runtime code."
+source = "Defined by the app."
+status = "active"
+copies = []
+"""
+            ),
+            "term_repeated_in_other_case": _build_toml(
+                terms_section="""\
+[terms.core]
+term = "core"
+summary = "Runtime code."
+source = "Defined by the app."
+status = "active"
+copies = []
+
+[terms.core_again]
+term = "Core"
+summary = "Runtime code again."
+source = "Defined by the app."
+status = "active"
+copies = []
+"""
+            ),
+            "term_retired_status": _build_toml(
+                terms_section="""\
+[terms.core]
+term = "core"
+summary = "Runtime code."
+source = "Defined by the app."
+status = "retired"
+copies = []
+"""
+            ),
+            "term_unknown_key": _build_toml(
+                terms_section="""\
+[terms.core]
+term = "core"
+meaning = "Runtime code."
+summary = "Runtime code."
+source = "Defined by the app."
+status = "active"
+copies = []
+"""
+            ),
+            "retired_empty_names": _build_toml(
+                retired_section="""\
+[retired.applet]
+term = "applet"
+names = []
+retired_on = "2026-11-28"
+case_sensitive = false
+summary = "Old term."
+source = "Renamed."
+status = "retired"
+replaced_by = "instrument"
+copies = []
+"""
+            ),
+            "retired_repeated_name": _build_toml(
+                retired_section="""\
+[retired.applet]
+term = "applet"
+names = ["AppletHost", "AppletHost"]
+retired_on = "2026-11-28"
+case_sensitive = true
+summary = "Old term."
+source = "Renamed."
+status = "retired"
+replaced_by = "instrument"
+copies = []
+"""
+            ),
+            "retired_name_with_outer_space": _build_toml(
+                retired_section="""\
+[retired.applet]
+term = "applet"
+names = ["AppletHost "]
+retired_on = "2026-11-28"
+case_sensitive = true
+summary = "Old term."
+source = "Renamed."
+status = "retired"
+replaced_by = "instrument"
+copies = []
+"""
+            ),
+            "retired_repeated_allowed_path": _build_toml(
+                retired_section="""\
+[retired.applet]
+term = "applet"
+retired_on = "2026-11-28"
+case_sensitive = false
+allowed_paths = ["docs/a.md", "docs/a.md"]
 summary = "Old term."
 source = "Renamed."
 status = "retired"
@@ -2725,6 +2910,19 @@ copies = []
                 self.assertIn("registry: ", stderr)
                 if case_name == "product_section_error_context":
                     self.assertIn("[products.app]", stderr)
+                expected = {
+                    "missing_terms_section": "terms",
+                    "term_with_outer_space": "[terms.core].term",
+                    "term_repeated_in_other_case": "repeats [terms.core]",
+                    "term_retired_status": "[terms.core]",
+                    "term_unknown_key": "meaning",
+                    "retired_empty_names": "[retired.applet].names",
+                    "retired_repeated_name": "[retired.applet].names repeats",
+                    "retired_name_with_outer_space": "[retired.applet].names[0]",
+                    "retired_repeated_allowed_path": "[retired.applet].allowed_paths repeats",
+                }.get(case_name)
+                if expected is not None:
+                    self.assertIn(expected, stderr)
 
     def test_retired_names_and_structured_separators_fail_check(self):
         code, _, stderr = self._run_main(["--root", str(self.root), "--write", "names"])
@@ -2777,7 +2975,8 @@ const char* old_id = "dev.caliper.fenced";
             'export const LABEL = "Open Caliper LIB docs";\n'
             'export const OK = "open caliper lib docs";\n',
         )
-        # Allowed path for dev.caliper. and test files must NOT be reported.
+        # Allowed path for dev.caliper. must NOT be reported. Test files are scanned like other
+        # files, because a test that keeps an old name keeps the old name alive in the next change.
         self._write(self.root, "src/compat_ids.cpp", 'const char* kCompat = "dev.caliper.compat";\n')
         self._write(self.root, "src/tests/test_ui.cpp", 'const char* kTest = "Test applet msg";\n')
         self._write(self.root, "sdk/python/test_helper.py", 'MSG = "Test applet msg"\n')
@@ -2881,27 +3080,39 @@ add_executable(alias_tool ALIAS caliper)
         self.assertEqual(stdout, "")
         self.assertNotIn("report mode", stderr)
 
-        # Retired-name violations expected
-        self.assertIn("retired name 'applet' (-> 'instrument') in README.md:3", stderr)
-        self.assertIn("retired name 'spec' (-> 'blueprint') in docs/guide.md:3", stderr)
-        self.assertIn("retired name 'dev.caliper.' (-> 'ai.caliperapp.') in docs/guide.md:4", stderr)
-        self.assertIn("retired name 'Caliper LIB' (-> 'Caliper Python') in docs/guide.md:5", stderr)
-        self.assertIn("retired name 'applet' (-> 'instrument') in src/msg.cpp (1 string literal(s))", stderr)
-        self.assertIn("retired name 'dev.caliper.' (-> 'ai.caliperapp.') in src/msg.cpp (1 string literal(s))", stderr)
-        self.assertIn("retired name 'spec' (-> 'blueprint') in sdk/python/mod.py (1 string literal(s))", stderr)
-        self.assertIn("retired name 'Caliper LIB' (-> 'Caliper Python') in web/src/ui.ts (1 string literal(s))", stderr)
+        # Retired-word violations expected. A word with no names list is found in Markdown prose
+        # and in interface text (a string with a space). A word with a names list is found
+        # everywhere, fenced code and inline code included, because a name is exact.
+        self.assertIn("retired word 'applet' (-> 'instrument') in README.md: line 3", stderr)
+        self.assertIn("retired word 'spec' (-> 'blueprint') in docs/guide.md: line 3", stderr)
+        self.assertIn(
+            "retired word 'dev.caliper.' (-> 'ai.caliperapp.') in docs/guide.md: 'dev.caliper.' at line 4,9",
+            stderr,
+        )
+        self.assertIn("retired word 'Caliper LIB' (-> 'Caliper Python') in docs/guide.md: line 5", stderr)
+        self.assertIn("retired word 'applet' (-> 'instrument') in src/msg.cpp: 1 interface string(s)", stderr)
+        self.assertIn(
+            "retired word 'dev.caliper.' (-> 'ai.caliperapp.') in src/msg.cpp: 'dev.caliper.' at line 3",
+            stderr,
+        )
+        self.assertIn("retired word 'spec' (-> 'blueprint') in sdk/python/mod.py: 1 interface string(s)", stderr)
+        self.assertIn(
+            "retired word 'Caliper LIB' (-> 'Caliper Python') in web/src/ui.ts: 1 interface string(s)", stderr
+        )
+        for test_file in ("src/tests/test_ui.cpp", "sdk/python/test_helper.py", "web/src/wasm.spec.ts"):
+            self.assertIn(
+                f"retired word 'applet' (-> 'instrument') in {test_file}: 1 interface string(s)", stderr
+            )
+        self.assertIn("goes in the allowed_paths of its entry", stderr)
 
-        # Allowed paths, comments, fenced blocks, test files, and inline code must NOT be reported
+        # Allowed paths, generated pages, comments and the prose of fenced blocks must NOT be reported.
         self.assertNotIn("docs/legacy.md", stderr)
         self.assertNotIn("docs/archive/old.md", stderr)
         self.assertNotIn("docs/reference/naming.md", stderr)
         self.assertNotIn("src/compat_ids.cpp", stderr)
-        self.assertNotIn("src/tests/test_ui.cpp", stderr)
-        self.assertNotIn("sdk/python/test_helper.py", stderr)
-        self.assertNotIn("web/src/wasm.spec.ts", stderr)
-        self.assertNotIn("docs/guide.md:6", stderr)
-        self.assertNotIn("docs/guide.md:8", stderr)
-        self.assertNotIn("docs/guide.md:9", stderr)
+        self.assertNotIn("docs/guide.md: line 3,", stderr)
+        self.assertNotIn("in docs/guide.md: line 6", stderr)
+        self.assertNotIn("in docs/guide.md: line 8", stderr)
 
         # Structured separator violations expected
         self.assertIn(
@@ -2986,6 +3197,166 @@ copies = [{ file = "src/env_use.cpp", pattern = "CALIPER_SINGLE" }]
             stderr,
         )
         self.assertNotIn("CALIPER_SINGLE", stderr)
+
+    def _git(self, root: Path, *args: str) -> str:
+        # A test repository with no global or system Git settings, thus no signing and no hooks.
+        env = {**os.environ, "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"}
+        return subprocess.run(
+            ["git", "-C", str(root), "-c", "user.name=Test", "-c", "user.email=test", *args],
+            capture_output=True,
+            check=True,
+            env=env,
+            text=True,
+        ).stdout.strip()
+
+    def _commit_base(self) -> str:
+        self._git(self.root, "init", "-q")
+        self._git(self.root, "add", "-A")
+        self._git(self.root, "commit", "-q", "-m", "Base")
+        return self._git(self.root, "rev-parse", "HEAD")
+
+    def test_check_retired_fails_on_a_new_use_and_passes_a_move_or_a_removal(self):
+        code, _, stderr = self._run_main(["--root", str(self.root), "--write", "names"])
+        self.assertEqual(code, 0, stderr)
+        self._write(self.root, "docs/streams.md", "A live view shows the data.\n")
+        self._write(self.root, "src/reply.cpp", "ViewReply a;\nViewReply b;\nview_reply(a);\n")
+        base = self._commit_base()
+
+        def check_retired() -> tuple[int, str, str]:
+            return self._run_main(["--root", str(self.root), "--check-retired", "--base", base])
+
+        code, stdout, stderr = check_retired()
+        self.assertEqual(code, 0, stderr)
+        self.assertIn(f"No retired word has more uses than at base {base[:12]} (2 word(s) in rename).", stdout)
+
+        # Negative proof: a new use on top of the base fails, in a new file and in a commit.
+        self._write(self.root, "docs/other.md", "Open the live view.\n")
+        self._git(self.root, "add", "-A")
+        self._git(self.root, "commit", "-q", "-m", "New use")
+        code, _, stderr = check_retired()
+        self.assertEqual(code, 1)
+        self.assertIn(
+            f"retired word 'live view' (-> 'stream'): 'live view' has 2 use(s), 1 at base {base[:12]}. "
+            "More uses in: docs/other.md (line 1)",
+            stderr,
+        )
+        self.assertIn("--retired-uses` lists the remaining uses", stderr)
+        self._git(self.root, "reset", "-q", "--hard", base)
+
+        # Each name counts alone: a use of view_reply in place of a ViewReply still fails.
+        self._write(self.root, "src/reply.cpp", "ViewReply a;\nview_reply(a);\nview_reply(b);\n")
+        code, _, stderr = check_retired()
+        self.assertEqual(code, 1)
+        self.assertIn("'view_reply' has 2 use(s), 1 at base", stderr)
+        self.assertIn("More uses in: src/reply.cpp ('ViewReply', 'view_reply' at line 1,2,3)", stderr)
+
+        # A moved file and a split file keep the counts, thus the check passes with no registry edit.
+        (self.root / "src/reply.cpp").unlink()
+        self._write(self.root, "src/net/reply_a.cpp", "ViewReply a;\nview_reply(a);\n")
+        self._write(self.root, "src/net/reply_b.cpp", "ViewReply b;\n")
+        (self.root / "docs/streams.md").rename(self.root / "docs/moved.md")
+        code, _, stderr = check_retired()
+        self.assertEqual(code, 0, stderr)
+
+        # A removed use lowers the count, and the check passes.
+        self._write(self.root, "docs/moved.md", "A stream shows the data.\n")
+        self._write(self.root, "src/net/reply_b.cpp", "StreamReply b;\n")
+        code, _, stderr = check_retired()
+        self.assertEqual(code, 0, stderr)
+
+        # A retired word in its final form is not part of this check, because --check forbids each use.
+        self._write(self.root, "docs/applet.md", "An applet.\n")
+        code, _, stderr = check_retired()
+        self.assertEqual(code, 0, stderr)
+        code, _, stderr = self._run_main(["--root", str(self.root), "--check", "names"])
+        self.assertEqual(code, 1)
+        self.assertIn("retired word 'applet' (-> 'instrument') in docs/applet.md: line 1", stderr)
+
+    def test_check_retired_fails_when_it_cannot_find_the_base(self):
+        code, _, stderr = self._run_main(["--root", str(self.root), "--write", "names"])
+        self.assertEqual(code, 0, stderr)
+        # Outside a Git checkout there is no base, and the check fails.
+        code, _, stderr = self._run_main(["--root", str(self.root), "--check-retired"])
+        self.assertEqual(code, 2)
+        self.assertIn("Run `git fetch origin main`, or pass --base <commit>.", stderr)
+
+        base = self._commit_base()
+        # A checkout with no origin/main fails in the same way.
+        code, _, stderr = self._run_main(["--root", str(self.root), "--check-retired"])
+        self.assertEqual(code, 2)
+        self.assertIn("HEAD has no merge base with origin/main", stderr)
+        # A base that the checkout does not hold fails and tells how to fetch it.
+        missing = "0123456789abcdef0123456789abcdef01234567"
+        code, _, stderr = self._run_main(["--root", str(self.root), "--check-retired", "--base", missing])
+        self.assertEqual(code, 2)
+        self.assertIn(f"Run `git fetch origin {missing}`", stderr)
+        # With origin/main, the merge base is the default.
+        self._git(self.root, "update-ref", "refs/remotes/origin/main", base)
+        code, stdout, stderr = self._run_main(["--root", str(self.root), "--check-retired"])
+        self.assertEqual(code, 0, stderr)
+        self.assertIn(f"at base {base[:12]}", stdout)
+
+        # --base belongs to --check-retired, and the retired modes belong to the names registry.
+        code, _, stderr = self._run_main(["--root", str(self.root), "--check", "--base", base])
+        self.assertEqual(code, 2)
+        self.assertIn("--base applies only to --check-retired", stderr)
+        code, _, stderr = self._run_main(["--root", str(self.root), "--retired-uses", "versions"])
+        self.assertEqual(code, 2)
+        self.assertIn("apply only to the names registry", stderr)
+
+    def test_retired_uses_lists_each_word_with_its_count_and_files(self):
+        self._write(self.root, "docs/legacy.md", "Historical applet migration note.\n")
+        self._write(self.root, "docs/streams.md", "A live view.\n\nAnother live view.\n")
+        self._write(self.root, "src/reply.cpp", "ViewReply a;\n")
+        code, stdout, stderr = self._run_main(["--root", str(self.root), "--retired-uses"])
+        self.assertEqual(code, 0, stderr)
+        self.assertIn("[retired.applet] applet -> instrument (no use): 0 use(s) outside allowed paths\n"
+                      "    docs/legacy.md: line 1 [allowed path]\n", stdout)
+        self.assertIn("[retired.live_view] live view -> stream (no new use): 2 use(s) outside allowed paths\n"
+                      "    docs/streams.md: line 1,3\n", stdout)
+        self.assertIn("[retired.view_reply] view reply -> stream reply (no new use): 1 use(s) outside allowed "
+                      "paths\n    src/reply.cpp: 'ViewReply' at line 1\n", stdout)
+        self.assertIn("[retired.spec] spec -> blueprint (no use): 0 use(s) outside allowed paths\n", stdout)
+
+    def test_retired_names_match_whole_tokens_only(self):
+        positions = registry._retired_name_positions
+        # A name that ends in a letter does not match where a letter, digit, underscore or dash continues it.
+        self.assertEqual(positions("<caliper-view>", "caliper-view", case_sensitive=True), [1])
+        self.assertEqual(positions("--caliper-view-height: 4px", "caliper-view", case_sensitive=True), [])
+        self.assertEqual(positions("caliper-views.js", "caliper-view", case_sensitive=True), [])
+        self.assertEqual(positions("x.view_ids[0]", "view_id", case_sensitive=True), [])
+        self.assertEqual(positions("msg.view_id = 3", "view_id", case_sensitive=True), [4])
+        # A name that starts or ends with a quote, a dash or a dot matches as written.
+        self.assertEqual(positions('{"widget": 1}', '"widget"', case_sensitive=True), [1])
+        self.assertEqual(positions("caliper.widget()", '"widget"', case_sensitive=True), [])
+        self.assertEqual(positions("caliper-viewer --session x", "--session", case_sensitive=True), [15])
+        self.assertEqual(positions('id = "dev.caliper.demo"', "dev.caliper.", case_sensitive=True), [6])
+        # Case follows case_sensitive.
+        self.assertEqual(positions("New PROJECT", "New Project", case_sensitive=True), [])
+        self.assertEqual(positions("New PROJECT", "New Project", case_sensitive=False), [0])
+
+    def test_retired_scan_reads_data_files_and_skips_generated_and_registry_files(self):
+        code, _, stderr = self._run_main(["--root", str(self.root), "--write", "names"])
+        self.assertEqual(code, 0, stderr)
+        # Interface text in JSON and TOML data files counts, but a key with no space does not.
+        self._write(self.root, "src/core/commands/table.json", '{"help": "Open an applet", "applet": 1}\n')
+        self._write(self.root, "examples/demo/demo.blueprint.toml", 'title = "Applet demo"\napplet = 1\n')
+        # Third-party sources and build trees are not Caliper text.
+        self._write(self.root, "third_party/lib/readme.md", "An applet.\n")
+        self._write(self.root, "build/gen.cpp", 'const char* k = "An applet here";\n')
+        code, _, stderr = self._run_main(["--root", str(self.root), "--check", "names"])
+        self.assertEqual(code, 1)
+        self.assertIn("in src/core/commands/table.json: 1 interface string(s)", stderr)
+        self.assertIn("in examples/demo/demo.blueprint.toml: 1 interface string(s)", stderr)
+        self.assertNotIn("third_party", stderr)
+        self.assertNotIn("build/gen.cpp", stderr)
+        # registry/names.toml and the generated naming page hold every retired word by design.
+        self.assertNotIn("in registry/names.toml:", stderr)
+        self.assertNotIn(registry.NAMES_DOC_REL, stderr)
+        scanned = {rel for _, rel in registry._iter_retired_scan_files(self.root)}
+        self.assertNotIn("registry/names.toml", scanned)
+        self.assertNotIn(registry.NAMES_DOC_REL, scanned)
+        self.assertIn("sdk/js/element.ts", scanned)
 
     def test_examples_add_executable_exempted_while_root_and_src_fail(self):
         code, _, stderr = self._run_main(["--root", str(self.root), "--write", "names"])

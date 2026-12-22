@@ -391,7 +391,9 @@ void services_init() {
     // (retires the C4 stderr placeholder inside ../tensor_bridge/tensor_bridge.cpp).
     set_bridge_log_sink(&log_impl);
 
-    // The host owns the store across embed sessions.
+    // Caliper App and the embed core share the store across sessions.
+    // Shutdown joins the sensor thread before teardown. Without a
+    // provider the store has no channels.
     feed_provider_start(g_feed);
 }
 
@@ -408,8 +410,6 @@ void services_shutdown() {
     g_artifacts.close();
     g_metrics.close();
 }
-
-ArtifactStore& host_artifact_store() { return g_artifacts; }
 
 DataStore& host_data_store() { return g_data; }
 

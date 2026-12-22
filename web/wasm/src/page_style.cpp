@@ -1,5 +1,5 @@
 // page_style.cpp: see page_style.h. The colours are the palette of Caliper's
-// site and of the element's TypeScript views (web/src/views/theme.ts).
+// site and of the element's TypeScript views (sdk/js/views/theme.ts).
 #include "page_style.h"
 
 #include <imgui.h>

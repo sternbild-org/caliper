@@ -69,7 +69,7 @@ TEST_CASE("embed/views: METAL f32 at a nonzero byte_offset is zero-copy "
     REQUIRE(buf1 != nullptr);
 
     CaliperTensor t1 = make_tensor(buf1, CALIPER_DT_F32, {H, W}, CALIPER_DEV_METAL);
-    CaliperViewDesc vd = make_view("act", &t1,
+    PanelDesc vd = make_view("act", &t1,
                                    CALIPER_VIEW_FLAG_RAW | CALIPER_VIEW_FLAG_WAIT_GPU,
                                    0, 0.0f, 1.0f, /*byte_offset=*/64);
     REQUIRE_MESSAGE(caliper_core_view_tensor(core, &vd) == 1,
@@ -182,7 +182,7 @@ TEST_CASE("embed/views: METAL (H,W,4) u8 image takes blit-imported; readback == 
     REQUIRE(buf != nullptr);
 
     CaliperTensor t = make_tensor(buf, CALIPER_DT_U8, {H, W, 4}, CALIPER_DEV_METAL);
-    CaliperViewDesc vd = make_view("image", &t, CALIPER_VIEW_FLAG_WAIT_GPU, 0, 0, 1, 256);
+    PanelDesc vd = make_view("image", &t, CALIPER_VIEW_FLAG_WAIT_GPU, 0, 0, 1, 256);
     REQUIRE_MESSAGE(caliper_core_view_tensor(core, &vd) == 1,
                     caliper_core_last_error(core));
     CaliperViewInfo vi = view_info(core, "image");
@@ -219,8 +219,8 @@ TEST_CASE("embed/views: measured cost at 1024x1024 f32 (CPU-staged vs METAL zero
     REQUIRE(buf != nullptr);
     CaliperTensor tc = make_tensor(v.data(), CALIPER_DT_F32, {N, N}, CALIPER_DEV_CPU);
     CaliperTensor tm = make_tensor(buf, CALIPER_DT_F32, {N, N}, CALIPER_DEV_METAL);
-    CaliperViewDesc dc = make_view("cpu", &tc, 0);
-    CaliperViewDesc dm = make_view("metal", &tm, CALIPER_VIEW_FLAG_WAIT_GPU);
+    PanelDesc dc = make_view("cpu", &tc, 0);
+    PanelDesc dm = make_view("metal", &tm, CALIPER_VIEW_FLAG_WAIT_GPU);
     REQUIRE(caliper_core_view_tensor(core, &dc) == 1);   // creates
     REQUIRE(caliper_core_view_tensor(core, &dm) == 1);
     double cpu_ms = 0, metal_ms = 0;
@@ -242,7 +242,7 @@ TEST_CASE("embed/views: measured cost at 1024x1024 f32 (CPU-staged vs METAL zero
     mt.release(buf);
 }
 
-void check_device_shutdown(CaliperCore*& core, CaliperViewDesc& vd, CaliperTensor& tf) {
+void check_device_shutdown(CaliperCore*& core, PanelDesc& vd, CaliperTensor& tf) {
     MetalRT mt;
     if (mt.ok()) {
         std::vector<uint8_t> rgb(8 * 8 * 3, 9);

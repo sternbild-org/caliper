@@ -132,7 +132,6 @@ class BlueprintColorKey {
 public:
     void reset(const caliper_builder::blueprint::Blueprint& blueprint);
     ImU32 color(const std::string& name);              // assigns a new name the next colour
-    bool find(const std::string& name, ImU32* out) const;
     size_t index(const std::string& name);             // assigns a new name the next 0-based index
     bool find_index(const std::string& name, size_t* out) const;
 
@@ -280,7 +279,7 @@ struct BlueprintPanelView {
     caliper_ui::UiPlot3DView points_view;
     int fit_frames = 2;          // frames that fit the axes to the data
     uint64_t version = 0;        // grows with each new data
-    // Scene provider for stock components; null uses component_scene_provider().
+    // Stock components use the provider of the ImGui context when this pointer is null.
     caliper_ui::UiSceneProvider* scene_provider = nullptr;
     const std::map<std::string, caliper_ui::UiKeySpaceSnapshot>* key_spaces = nullptr;
     std::string points_key_space;
@@ -722,7 +721,6 @@ public:
     double frame_ms_cap() const;
     bool has_program() const;
     std::size_t collect_garbage();
-    std::size_t current_memory_bytes() const;
     std::size_t peak_memory_bytes() const;
 
 private:

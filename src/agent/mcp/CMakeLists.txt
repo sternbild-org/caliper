@@ -65,7 +65,7 @@ target_link_libraries(caliper-mcp PRIVATE caliper_builder_mcp)
 
 if(BUILD_TESTS)
     set(_mcp_test_sources
-        platform/tests/links_${_mcp_io}.cpp
+        tests/platform/links_${_mcp_io}.cpp
         tests/test_codec.cpp
         tests/test_api_file.cpp
         tests/test_tools.cpp

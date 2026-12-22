@@ -10,7 +10,7 @@ function(caliper_instrument_fixture target instrument)
 endfunction()
 
 caliper_module_tests(instrument_host SOURCES
-    src/runtime/instrument_host/platform/tests/open_stamp_${_loader_os}.cpp
+    src/runtime/instrument_host/tests/platform/open_stamp_${_loader_os}.cpp
     src/runtime/instrument_host/tests/test_manifest.cpp
     src/runtime/instrument_host/tests/test_negotiation.cpp
     src/runtime/instrument_host/tests/test_watchdog.cpp

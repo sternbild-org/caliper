@@ -52,7 +52,7 @@
 
 #include <unistd.h>
 
-// The suite's Metal environment (support/gfx/gfx_main.cpp): its renderer, or nullptr without a device.
+// The Metal environment in tests/interface/gfx/gfx_tensor_bridge.cpp supplies the renderer, or nullptr without a device.
 caliper_host::HostRenderer* gfx_metal_renderer();
 
 using namespace caliper_gfx;

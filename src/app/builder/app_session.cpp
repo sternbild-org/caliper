@@ -790,6 +790,7 @@ struct AppSession::Impl {
                 previous.reset();
             }
             cb::SessionOptions so;
+            so.events = opt.events;
             so.scope_instrument_evaluations = true;
             so.on_instruments_changed = [this] {
                 instruments_saved.fetch_add(1, std::memory_order_acq_rel);

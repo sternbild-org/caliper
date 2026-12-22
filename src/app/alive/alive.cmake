@@ -50,7 +50,7 @@ if(BUILD_TESTS AND TARGET doctest::doctest)
     endif()
     add_executable(caliper_alive_tests ${_alive_dir}/tests/test_alive.cpp)
     if(UNIX AND _alive_python)
-        target_sources(caliper_alive_tests PRIVATE ${_alive_dir}/platform/tests/test_python_launch_posix.cpp)
+        target_sources(caliper_alive_tests PRIVATE ${_alive_dir}/tests/platform/test_python_launch_posix.cpp)
     endif()
     target_link_libraries(caliper_alive_tests PRIVATE caliper_alive caliper_builder_test_main caliper_test_support)
     target_compile_definitions(caliper_alive_tests PRIVATE

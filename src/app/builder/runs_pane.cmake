@@ -42,7 +42,7 @@ if(BUILD_TESTS AND TARGET doctest::doctest AND NOT WIN32)
     add_executable(caliper_runs_panel_tests ${_runs_dir}/tests/test_runs_pane.cpp)
     if(UNIX)
         target_include_directories(caliper_runs_panel_tests PRIVATE ${CMAKE_SOURCE_DIR}/tests)
-        target_sources(caliper_runs_panel_tests PRIVATE ${_runs_dir}/platform/tests/test_interpreter_posix.cpp)
+        target_sources(caliper_runs_panel_tests PRIVATE ${_runs_dir}/tests/platform/test_interpreter_posix.cpp)
     endif()
     target_link_libraries(caliper_runs_panel_tests PRIVATE caliper_runs_panel caliper_runner caliper_cli_setup caliper_demo_workspace
         caliper_builder_test_main caliper_test_support)
@@ -63,7 +63,7 @@ if(BUILD_TESTS AND TARGET doctest::doctest AND NOT WIN32)
         PASS_REGULAR_EXPRESSION "\"card\":\"Start scripts/train[.]py")
 endif()
 
-# The app shows the panel (src/app/main.cpp).
+# Link the panel in runs_pane.cpp to the Caliper App target.
 if(TARGET caliper)
     target_link_libraries(caliper PRIVATE caliper_runs_panel)
 endif()

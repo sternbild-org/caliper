@@ -1,4 +1,4 @@
-#include "runtime/instrument_process/surface.h"
+#include "runtime/instrument_host/surface_session.h"
 
 namespace caliper_surface {
 // Without a shared surface transport the loader keeps instruments in the host process.

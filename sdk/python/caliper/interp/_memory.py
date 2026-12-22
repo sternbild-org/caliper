@@ -13,6 +13,7 @@ import torch
 
 from .._platform import host
 from .._machine_budget import (
+    CleanStop,
     _cuda_device_capabilities,
     _linux_available_memory_bytes,
     interp_host_budget_bytes,
@@ -30,24 +31,6 @@ try:
     import resource
 except ImportError:
     resource = None
-
-
-class CleanStop(RuntimeError):
-    """A resource limit or signal requests a checkpoint and exit."""
-
-
-@contextmanager
-def autorelease_scope(device):
-    """Release temporary Objective-C objects after one MPS work unit."""
-    if torch.device(device).type != "mps":
-        yield
-        return
-    push, pop = host().autorelease_functions()
-    pool = push()
-    try:
-        yield
-    finally:
-        pop(pool)
 
 
 @contextmanager

@@ -1037,7 +1037,7 @@ bool InstrumentLoader::restart(int idx, CaliperHost host_proto) {
     // exception not stopped it — cleanup() only if initialize() had
     // succeeded (as launch() does for an initialize() that returns false),
     // then destroy(), both guarded. Its jobs were joined when the host went
-    // Home after the quarantine (main.cpp).
+    // Home after the quarantine.
     if (void* const old = a.stale_instance) {
         const bool initialized = a.stale_initialized;
         a.stale_instance = nullptr;

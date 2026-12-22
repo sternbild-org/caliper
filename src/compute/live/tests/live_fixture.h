@@ -23,6 +23,8 @@ using namespace caliper_live;
 #include <optional>
 
 namespace live_test {
+
+using StreamDesc = CaliperLiveViewDesc;
 inline const char* test_program = nullptr;
 using Client = std::unique_ptr<CaliperLiveClient, decltype(&caliper_live_client_close)>;
 
@@ -52,8 +54,8 @@ inline Client open_client(const char* root, const char* token) {
     return Client(caliper_live_client_open(&desc), caliper_live_client_close);
 }
 
-inline CaliperLiveViewDesc points(int64_t count) {
-    CaliperLiveViewDesc d{};
+inline StreamDesc points(int64_t count) {
+    StreamDesc d{};
     d.struct_size = sizeof d;
     d.name = "points";
     d.kind = CALIPER_LIVE_KIND_POINTS;
@@ -180,7 +182,7 @@ void check_record(const SessionFile& record);
 void check_reader(const Session& test, Producer& child);
 void sync_removed(Source& reader, std::vector<SourceView>* views, const Snapshot& next);
 void check_legacy_record(const std::string& path);
-void check_replacement(Client& replacement, CaliperLiveViewDesc& d, const std::string& replacement_path,
+void check_replacement(Client& replacement, StreamDesc& d, const std::string& replacement_path,
                        const SessionFile& reused);
 
 }  // namespace live_test
