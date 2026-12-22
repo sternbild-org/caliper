@@ -27,7 +27,7 @@ The table names the operation that needs a command in that case.
 | Open a demo | `demos.cpp`, `launch_builtin_demo_now` | Direct workspace selection, then `instrument.open` for a saved instrument | Window or an instrument launch |
 | Start the built-in demo or Run Again | `frame_loop.cpp` calls `start_demo_run` in `src/app/builder/demo_open.cpp` | `window.run_again` for the shipped script. Other starts use `run.start`. | Window for the demo, clients and agents for reviewed starts |
 | Drop files | `instruments.cpp`, `note_drops`, then `BuilderPane::drop_files` in `src/app/builder/builder_pane.cpp` | `data.import` | Window, Caliper API and agents |
-| Attach from a row, a link or a managed run | `live.cpp`, `make_room_for`, `attach_stream` and `frame_runner` | Direct attachment and replacement of the previous source | Window and model runner |
+| Attach from a row, a link or a managed run | `live.cpp`, `make_room_for`, `attach_stream` and `frame_runner` | `window.attach` for a first attachment with a session. Direct replacement of the previous source. | Window and model runner |
 | Show the attached run | `live.cpp`, `show_live_page` | Direct page selection | Window |
 | Home | `frame_loop.cpp` calls `leave_live_page`, `leave_blueprint_page` or `leave_instrument_page` after the draw | Direct return to the start screen and release of page resources | Window |
 | Detach | `live.cpp`, `detach_live` | Direct release of the attachment | Window |
@@ -53,6 +53,9 @@ The pane selects the new sources after the job ends.
 The journal records the import once. A second client can follow the job through
 [command events](../reference/wire-protocol.md#command-events). Only the owner can read the result of the job.
 The `app` event gives the page and attachment after the frame applies the changes.
+
+The `window.attach` event records the request. The `app` event reports the resulting attachment.
+The journal and the event omit the row token. For a stream link, both omit user information, the query and the fragment.
 
 A stream can replace the current workspace. The window waits for the end of each active command job before it connects.
 It reads the current jobs again after an end event or a gap in the event stream.

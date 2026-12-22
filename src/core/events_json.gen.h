@@ -20,7 +20,7 @@ inline const std::vector<const char*>& event_keys(EventKind kind) {
         {"state", "stamp"},
         {"job", "label", "state", "progress", "message", "reason", "command", "result", "code", "where"},
         {"page", "workspace", "instrument", "attached", "attachment", "run"},
-        {"command"},
+        {"command", "link"},
     };
     return keys[static_cast<unsigned>(kind)];
 }
@@ -416,6 +416,10 @@ inline constexpr char kEventSchema[] = R"json(
     "attachment": {
       "type": "string",
       "description": "Attachment ID, or an empty string when absent."
+    },
+    "link": {
+      "type": "string",
+      "description": "Stream link without user information, query or fragment. Only for a local stream request."
     },
     "entity": {
       "type": "string",

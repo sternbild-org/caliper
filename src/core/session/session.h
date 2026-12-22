@@ -362,11 +362,11 @@ public:
 
     CommandRegistry& registry();
     CommandQueue& queue();
-    enum class WindowAction { set_mode, add_rule, remove_rule, run_again };
+    enum class WindowAction { set_mode, add_rule, remove_rule, run_again, attach };
     // A local window supplies the work itself. A caller with a command name cannot invoke it.
-    // An approval ID binds a rule to the card that offered it.
+    // A rule carries its approval ID. A stream carries the link only in memory.
     std::future<CommandResult> submit_window_action(WindowAction action, std::function<Error()> apply,
-                                                     std::string approval = {});
+                                                     std::string detail = {});
     LoaderStore& store();
     Catalog& catalog();
 

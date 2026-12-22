@@ -206,8 +206,10 @@ private:
     bool make_room_for(const std::string& session, Previous* previous, bool keep_page = false);
     void restore_previous(const Previous& p);
     void attach_session(const std::string& token);
+    void attach_session_now(const std::string& token);
     void attach_stream(const std::string& link);
     void attach_stream(caliper_host::StreamAttachRequest request);
+    void start_stream_request(caliper_host::StreamAttachRequest request);
     void attach_stream_now(caliper_host::StreamAttachRequest request);
     void autoattach();
     void show_live_page();

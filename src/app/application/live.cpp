@@ -175,6 +175,20 @@ void CaliperApp::restore_previous(const Previous& p) {
 // session went, another viewer holds it, no Metal device) stays on the
 // landing and says why in Activity.
 void CaliperApp::attach_session(const std::string& token) {
+#if CALIPER_WITH_BUILDER
+    // Replacement owns a separate teardown. The row token stays in the local handler.
+    if (auto* s = session_->session(); s && !live_.attached()) {
+        s->submit_window_action(caliper_builder::Session::WindowAction::attach, [this, token] {
+            attach_session_now(token);
+            return caliper_builder::Error{};
+        });
+        return;
+    }
+#endif
+    attach_session_now(token);
+}
+
+void CaliperApp::attach_session_now(const std::string& token) {
     Previous previous;
     if (!make_room_for(token, &previous)) return;
     const int i = sessions_.find(token);
@@ -218,6 +232,21 @@ void CaliperApp::attach_stream(const std::string& link) {
 }
 
 void CaliperApp::attach_stream(caliper_host::StreamAttachRequest request) {
+#if CALIPER_WITH_BUILDER
+    if (auto* s = session_->session(); s && !live_.attached()) {
+        const auto link = request.link;
+        s->submit_window_action(caliper_builder::Session::WindowAction::attach,
+            [this, request = std::move(request)]() mutable {
+                start_stream_request(std::move(request));
+                return caliper_builder::Error{};
+            }, link);
+        return;
+    }
+#endif
+    start_stream_request(std::move(request));
+}
+
+void CaliperApp::start_stream_request(caliper_host::StreamAttachRequest request) {
 #if CALIPER_WITH_BUILDER
     // Set Retention before the network source subscribes to its views.
     // A pending stream can replace the workspace. Preserve the

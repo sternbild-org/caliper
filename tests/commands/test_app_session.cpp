@@ -647,6 +647,42 @@ void open_inline(AppSession& app, const TempDir& t, AppSession::Hooks hooks) {
 }
 }  // namespace
 
+TEST_CASE("app session: only the local attachment receives the complete link") {
+    TempDir t("stream-link");
+    std::ostringstream err;
+    AppSession app;
+    AppSession::Hooks hooks;
+    hooks.err = &err;
+    open_inline(app, t, hooks);
+    auto& session = *app.session();
+    const auto cursor = session.events().latest();
+    const std::string link = "wss://user:private@host.example:9000/live?token=key#fragment";
+    const std::string shown = "wss://host.example:9000/live";
+    std::string received;
+    auto attach = session.submit_window_action(cb::Session::WindowAction::attach, [&, link] {
+        received = link;
+        return cb::Error{};
+    }, link);
+    CHECK(received.empty());
+    auto watch = inv("events.wait", {{"cursor", cursor}, {"kinds", {"window"}}, {"follow", true}}, cb::CommandOrigin::api);
+    watch.connection = "observer";
+    auto read = session.queue().submit(watch);
+    session.queue().drain();
+    REQUIRE(attach.get().ok);
+    CHECK(received == link);
+    const auto result = read.get();
+    REQUIRE(result.ok);
+    const auto& events = result.result.at("events");
+    REQUIRE(events.size() == 1);
+    CHECK(events.front().at("command") == "window.attach");
+    CHECK(events.front().at("link") == shown);
+    const auto journal = cb::read_journal(session.workspace() + "/journal/commands.jsonl");
+    REQUIRE(journal.events.size() == 1);
+    CHECK(journal.events.front().name == "window.attach");
+    CHECK(journal.events.front().args == json{{"link", shown}});
+    CHECK_FALSE(session.invoke(inv("window.attach", {{"link", shown}}, cb::CommandOrigin::api)).ok);
+}
+
 TEST_CASE("app session: a pending stream waits for the command job end on the drain") {
     TempDir t("stream-wait");
     const auto path = t.str("input/temperatures.csv");

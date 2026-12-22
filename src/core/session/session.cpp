@@ -774,31 +774,46 @@ CommandRegistry& Session::registry() { return *impl_->registry; }
 CommandQueue& Session::queue() { return *impl_->queue; }
 
 std::future<CommandResult> Session::submit_window_action(WindowAction action, std::function<Error()> apply,
-                                                         std::string approval) {
+                                                         std::string detail) {
     CommandQueue::Item item;
     item.kind = QueuedItem::Kind::window;
-    item.approval = approval;
-    item.window = [this, action, apply = std::move(apply), approval = std::move(approval)] {
-        if (!approval.empty()) {
+    if (action == WindowAction::add_rule) item.approval = detail;
+    item.window = [this, action, apply = std::move(apply), detail = std::move(detail)] {
+        if (action == WindowAction::add_rule) {
             const auto pending = registry().pending_approvals();
-            if (std::none_of(pending.begin(), pending.end(), [&](const auto& p) { return p.approval == approval; }))
+            if (std::none_of(pending.begin(), pending.end(), [&](const auto& p) { return p.approval == detail; }))
                 return Error(caliper_codes::kCommandUnknownApproval, "The approval is no longer pending.");
         }
         const auto error = apply();
         JournalEvent entry;
+        Event notice;
+        notice.kind = EventKind::window;
         switch (action) {
             case WindowAction::set_mode: entry.name = "window.set_mode"; break;
             case WindowAction::add_rule: entry.name = "window.add_rule"; break;
             case WindowAction::remove_rule: entry.name = "window.remove_rule"; break;
             case WindowAction::run_again: entry.name = "window.run_again"; break;
+            case WindowAction::attach:
+                entry.name = "window.attach";
+                if (!detail.empty()) {
+                    // Only the in-process handler needs the credential. Both records use the same public link.
+                    auto link = detail.substr(0, detail.find_first_of("?#"));
+                    const auto scheme = link.find("://");
+                    const auto host = scheme == std::string::npos ? 0 : scheme + 3;
+                    const auto at = link.rfind('@', link.find('/', host));
+                    if (at != std::string::npos && at >= host) link.erase(host, at + 1 - host);
+                    entry.args["link"] = link;
+                    notice.fields["link"] = link;
+                }
+                break;
         }
         entry.ok = !error;
         entry.error = error.code;
         impl_->journal->append(entry);
         // A permission notice reveals neither the principal nor the rule or mode.
-        Event notice;
-        notice.kind = EventKind::window;
-        notice.fields = {{"command", action == WindowAction::run_again ? entry.name : "window.permissions"}};
+        const bool permission = action == WindowAction::set_mode || action == WindowAction::add_rule ||
+                                action == WindowAction::remove_rule;
+        notice.fields["command"] = permission ? "window.permissions" : entry.name;
         events().push(std::move(notice));
         return error;
     };

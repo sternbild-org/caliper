@@ -14734,6 +14734,10 @@
                   "minimum": 0,
                   "type": "integer"
                 },
+                "link": {
+                  "description": "Stream link without user information, query or fragment. Only for a local stream request.",
+                  "type": "string"
+                },
                 "message": {
                   "description": "Last job message or program diagnostic.",
                   "type": "string"

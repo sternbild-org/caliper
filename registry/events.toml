@@ -23,7 +23,7 @@ chat = ["state", "stamp"]
 
 job = ["job", "label", "state", "progress", "message", "reason", "command", "result", "code", "where"]
 app = ["page", "workspace", "instrument", "attached", "attachment", "run"]
-window = ["command"]
+window = ["command", "link"]
 
 [causes]
 pick = "A click on an item of a scene, or `selection.set`"
@@ -127,6 +127,7 @@ replacement = { type = "string", description = "New approval ID after a change t
 page = { type = "string", enum = ["landing", "instrument", "live", "blueprint"], description = "Page on display." }
 workspace = { type = "string", description = "Workspace name without the local path." }
 attachment = { type = "string", description = "Attachment ID, or an empty string when absent." }
+link = { type = "string", description = "Stream link without user information, query or fragment. Only for a local stream request." }
 
 # Picks and selections use the same wire names for the entity and its scene part.
 [fields.entity]
