@@ -293,6 +293,10 @@ python3 tools/shaders/generate.py --check
 
 Pass `--check` to verify byte-exact agreement with committed files, or `--driver <exe>` to reuse a prebuilt `caliper-naga-driver`. Because generated shader headers stay committed, standard C++ builds need no Rust for built-in shaders.
 
+## Language Servers
+
+Configure the `release` preset before you start clangd. The root `.clangd` file points clangd to the compilation database at `cmake-build-release/compile_commands.json`. The server stores its index in `cmake-build-release/.cache/clangd/index/`. To use another preset, pass `--compile-commands-dir=<build-folder>` to your local clangd.
+
 ## Unused Code Checks
 
 Use the Python environment of the checkout. Install the pinned tools and run the [CI checks](ci.md#unused-code) from the repository root.
