@@ -4,7 +4,7 @@ kind: concept
 
 # Run Control
 
-Run control lets viewers pause a training script, step it one batch at a time, update registered parameters, invoke registered actions, and apply live model interventions without breaking step atomicity. Every control request travels over the Caliper Net wire protocol version 3.1 or 3.2 and takes effect only at explicit checkpoints on the training thread.
+Run control lets viewers pause a training script, step it one batch at a time, update registered parameters, invoke registered actions, and apply live model interventions without breaking step atomicity. Remote controls use Caliper Net. The script applies pending changes at checkpoints, but initial parameter changes take effect immediately.
 
 ```mermaid
 flowchart LR
@@ -26,18 +26,18 @@ When no control request waits, `caliper.step()` increments its step counter, che
 2. Apply pending intervention changes (install, update, or remove forward hooks).
 3. Service pending interpretability requests if an `InterpretationService` is bound.
 4. Drain queued actions one at a time in FIFO order on the training thread.
-5. Enter the pause wait if the run state is pausing, after it runs the GPU programs of the held step and then flushes the snapshots of the current step.
+5. Enter the pause wait on a pause request. The script holds the paused announcement until it processes the data for that step.
 6. Run due GPU derive programs after step control work completes.
 
-While paused inside `caliper.step()`, the checkpoint continues to apply new parameter changes, interventions, and actions as they arrive. Before the first `caliper.step()` call of a script, parameters take effect immediately, while pause, single-step, and actions wait until the first checkpoint executes.
+While paused inside `caliper.step()`, the checkpoint continues to apply new parameter changes, interventions, and actions as they arrive. Before the first `caliper.step()`, parameter changes take effect immediately and actions enter the queue. The script refuses remote pause and step requests until the first checkpoint.
 
-A finished managed run holds the weights from its last update. Call `caliper.finish()` before explicit cleanup if your script removes its watch. The app can evaluate the model at that step. The call also writes `kept/checkpoint-<step>.pt` after the last update to record the finished state. The MNIST Stroke Evidence instrument binds stable `eval.single.*` sources and retains one evaluation per step for up to 64 steps. Batch evaluations from other instruments do not erase its history.
+A finished managed run holds the weights from its last update. Call `caliper.finish()` before explicit cleanup if your script removes its watch. The app can evaluate the model at that step. With an optimizer, the call also tries to save `kept/checkpoint-<step>.pt` after the last update. The MNIST Stroke Evidence instrument binds stable `eval.single.*` sources and retains one evaluation per step for up to 64 steps. Batch evaluations from other instruments do not erase its history.
 
 When a run finishes, a viewer gets the data of the final step before the finished state. When a run pauses, the programs of the held step run before the run announces the paused state, so a viewer that sees the paused state reads their output for that step. In a run without a pace, the last frame of a `show`, `points` or `histogram` view can be from a step before the last step, and the view shows the step of that frame.
 
 ## Parameters and Actions
 
-`caliper.param()` registers a typed live value: `bool` (`boolean`), `int` (`integer`), `float` (`number`), or `str` with `choices` (`choice`), up to 64 parameters per script. When a viewer sends a new value, the control layer validates its type, clamps numbers to `[min, max]`, and stores the value in `Param._pending`. Multiple viewer updates before the next checkpoint coalesce so the newest value wins. At `caliper.step()`, pending values move atomically into `Param.value`, and every viewer receives an updated `CONTROLS` snapshot.
+`caliper.param()` registers up to 64 parameters per script. It accepts Boolean, integer, and floating-point values. A string with choices defines a `choice` parameter. A string without choices defines a `text` parameter. The control layer validates each new value. It sets `Param.value` before the first checkpoint and uses `Param._pending` after that. Multiple viewer updates before the next checkpoint coalesce so the newest value wins. At `caliper.step()`, pending values move atomically into `Param.value`, and every viewer receives an updated `CONTROLS` snapshot.
 
 `caliper.action()` registers a zero-argument Python callable, up to 64 actions per script. Viewers trigger actions only by registered name and never send code or arguments. Duplicate requests for an action already waiting in the queue coalesce onto the same execution. Return values (truncated to 1,024 UTF-8 bytes) go back to every waiting viewer, while exceptions return an error reply and emit a `RuntimeWarning` without terminating the training loop. An unserviced action times out after 10 minutes.
 
@@ -50,7 +50,7 @@ stateDiagram-v2
     [*] --> no_checkpoint
     no_checkpoint --> running : first step()
     running --> pausing : Pause or pause()
-    pausing --> paused : held step's programs ran
+    pausing --> paused : checkpoint holds the run
     paused --> running : Resume or last route loss
     paused --> stepping : Step N
     stepping --> pausing : N reaches 0
@@ -62,7 +62,7 @@ stateDiagram-v2
 
 - **`no_checkpoint` (`RUN_NONE`):** Initial state before the first `caliper.step()`.
 - **`running` (`RUN_RUNNING`):** Normal execution where the producer publishes its current step number at most once per second while viewers connect.
-- **`pausing` (`RUN_PAUSING`):** A viewer or `caliper.pause()` requested a halt. The next checkpoint runs the GPU programs of the held step, flushes pending views, and then enters `paused`. The run reads `pausing` until then.
+- **`pausing` (`RUN_PAUSING`):** A viewer or `caliper.pause()` requested a halt. The next checkpoint enters `paused` and processes the programs and pending views before it announces the pause. The run reads `pausing` until then.
 - **`paused` (`RUN_PAUSED`):** The training thread waits on a condition variable while it still serves parameters, actions, and interventions.
 - **`stepping` (`RUN_STEPPING`):** A viewer requested `N` single steps, and each checkpoint decrements `steps_left` and returns to `pausing` at zero.
 - **`finished` (`RUN_FINISHED`)** keeps the final managed model available until the person stops the run or closes the app.
@@ -75,13 +75,13 @@ In managed runs launched by Caliper App (`CALIPER_RUN_DIR` set), `caliper.watch(
 
 ## Live Interventions
 
-Watched models expose live intervention points through `caliper._ablate.points(model)` and `InterventionExecutor`. Every leaf and composite module registers under its dotted name, such as `fc1`. Bounded convolutional layers also expose per-channel points (`conv1#3` up to 256 channels), and multi-head attention layers expose per-head points (`blocks.0.attn#2`). `HookedTransformer` models also expose semantic probe points (`layers.0.resid_pre`, `layers.0.attn_out`, `layers.0.mlp_out`, and `layers.0.mlp_in`).
+Watched models expose live intervention points through `caliper._ablate.points(model)` and `InterventionExecutor`. Each named module registers under its dotted name, such as `fc1`. The unnamed root has no entry. Bounded convolutional layers also expose per-channel points (`conv1#3` up to 256 channels), and multi-head attention layers expose per-head points (`blocks.0.attn#2`). `HookedTransformer` models also expose semantic probe points (`layers.0.resid_pre`, `layers.0.attn_out`, `layers.0.mlp_out`, and `layers.0.mlp_in`).
 
-Viewers and agents submit structured `intervene` controls supporting five operations: `ablate`, `add`, `scale`, `clamp`, and `patch`. Each intervention can include optional `from_step` and `until_step` bounds. At each step boundary, `Controls` activates due interventions, installs their PyTorch forward hooks, and retires expired interventions cleanly. `caliper._ablate.suspend(model)` and `caliper._ablate.rows(model, indices)` let code compare clean and intervened rows inside one forward pass without removing hooks.
+Viewers and agents submit structured `intervene` controls supporting five operations: `ablate`, `add`, `scale`, `clamp`, and `patch`. Each intervention can include optional `from_step` and `until_step` bounds. At each step boundary, `Controls` activates due interventions, installs their PyTorch forward hooks, and retires expired interventions cleanly. `caliper._ablate.suspend(model)` suspends interventions for the full scope. `caliper._ablate.rows(model, indices)` limits interventions to specified batch rows.
 
 ## Permission Rules
 
-Control permissions follow explicit opt-in rules enforced by the transport layer:
+Control permissions depend on the transport.
 
 | Route | Default Control Policy | How to Change |
 |---|---|---|

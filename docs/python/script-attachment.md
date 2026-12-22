@@ -107,7 +107,7 @@ Because Jupyter delivers widget traits between cell executions, `emb_w.selection
 
 ## Detachment
 
-Click **Detach** on the Caliper App live page or in Caliper Viewer. Detachment drops views, releases shared-memory slot claims, clears the heartbeat, or closes the stream socket. The training script stops snapshots at once and continues training.
+Click **Detach** on the Caliper App live page or in Caliper Viewer. Detachment drops views, releases shared-memory slot claims, clears the heartbeat, or closes the stream socket. The script continues to run. Other routes can still take snapshots, and the network route can retain series values.
 
 In Caliper App, click **Home** to leave the live page and keep the session attached. Click **Live Page** to return. Attaching another session detaches the current one. Series views keep prior values across detach and reattach, but values logged while no viewer attaches are not recorded on shared-memory sessions.
 
@@ -116,9 +116,9 @@ In Caliper App, click **Home** to leave the live page and keep the session attac
 | Symptom | Cause | Remedy |
 |---|---|---|
 | `attach failed` in the Event Log | Another viewer holds the session, the session closed, or Metal is inactive | Detach the active viewer or select another session |
-| `caliper-viewer` exits with status 2 | No session matches the token | Check the token and `CALIPER_DATA_DIR` in the session list |
+| `caliper-viewer` exits with status 2 | The session is unknown or the initial attachment failed | Check the session token, `CALIPER_DATA_DIR` and the reported connection error |
 | Session missing from list | Script and viewer use different `CALIPER_DATA_DIR` values | Start the viewer with the same data directory |
 | `Attach` button disabled | Row state is `viewed by <pid>`, `closing`, or `protocol vN` | Check state meanings in [Caliper Viewer](viewer.md#session-list) |
 | `widget.selection` stays empty during training | Jupyter syncs widget traits only between cells | Wait for cell completion or read `ItemSpace.selection` |
 
-Shared-memory attachment works only on macOS with Metal, on the local host, for the same user, with one viewer per session ([Live Sessions](live-streaming.md#limits)). Notebook widgets and Caliper JS connect to `127.0.0.1`, so the browser must run on the same host as the kernel.
+Shared-memory attachment works only on macOS with Metal, on the local host, for the same user, with one viewer per session ([Live Sessions](live-streaming.md#limits)). Notebook widgets and Caliper JS use loopback. For a remote kernel, forward the server port to the browser host.
