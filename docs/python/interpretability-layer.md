@@ -28,11 +28,11 @@ flowchart TB
     sweep -->|live:patch.grid| service
 ```
 
-Every component publishes fixed-layout tensors into the live catalog so Instruments and pieces update without copying model weights across processes.
+The service publishes example tensors from index records. Graphs and output comparisons publish their own tensors to the live catalog.
 
 ## Backends and Dictionaries
 
-`caliper.interp.load_backend(model_ref, dictionary_ref=None, *, sae_id=None, device=None, dtype=None)` builds a staged `Backend` over `transformer-lens`, `circuit-tracer`, and `sae-lens`. On Apple Silicon, `caliper.interp` sets `TRANSFORMERLENS_ALLOW_MPS=1` and selects `mps` automatically when available. `Backend` disables weight folding and centering so forward logits match reference model outputs.
+`caliper.interp.load_backend(model_ref, dictionary_ref=None, *, sae_id=None, device=None, dtype=None)` builds a staged `Backend` over `transformer-lens`, `circuit-tracer`, and `sae-lens`. The backend sets `TRANSFORMERLENS_ALLOW_MPS=1` only if the variable has no value in the environment. The default device for pretrained models is MPS when CUDA is unavailable and MPS is available. The small offline fixture defaults to CPU. `Backend` disables weight folding and centering so forward logits match reference model outputs.
 
 Two model paths share one uniform interface:
 
@@ -47,16 +47,16 @@ For offline tests without downloads, `load_backend("tiny-lm")`, `make_tiny_backe
 
 Caliper resolves feature summaries, promoted tokens, and ranked 33-token activation windows through two interchangeable index classes:
 
-- **`FeatureIndex`:** Memory-maps a prebuilt disk index (`index.json`, `table.npy`, `counts.npy`, `tokens.bin`, and `documents.bin`) in read-only mode. It validates dimensions against `dictionary.metadata` and serves `show()` and `examples()` with zero model forward passes. `FeatureIndex.resolve(path)` checks an explicit index directory, a nested `<dictionary>/index` folder, and a local sibling `<dictionary>/../index` folder in that order.
-- **`LiveFeatureIndex`:** Runs with zero disk index. When `allow_online=True` and `SAE.cfg.metadata` provides a `neuronpedia_id`, it fetches Neuronpedia feature summaries. Offline or on unindexed transcoders, it scans recorded prompts with a bounded min-heap, zeros BOS positions, and ranks up to 16 top 33-token windows in memory.
+- **`FeatureIndex`** reads `index.json` as text and maps `table.npy`, `counts.npy` and the nonempty binary files `tokens.bin` and `documents.bin` for read access. It validates dimensions against `dictionary.metadata` and serves `show()` and `examples()` with zero model forward passes. `FeatureIndex.resolve(path)` checks an explicit index directory, a nested `<dictionary>/index` folder, and a local sibling `<dictionary>/../index` folder in that order.
+- **`LiveFeatureIndex`:** Runs with zero disk index. With `allow_online=True` and a `neuronpedia_id`, it can fetch Neuronpedia examples unless `CALIPER_AGENT_OFFLINE=1`. Offline or on unindexed transcoders, it scans recorded prompts with a bounded min-heap, zeros BOS positions, and ranks up to 16 top 33-token windows in memory.
 
-Both classes publish up to 16 ranked windows into the five `live:examples.*` tensors bound by `token_strip@1` ([Example Panel Bindings](../agents/interpretation.md#example-panel-bindings)).
+The service uses either index to publish up to 16 ranked windows into the five `live:examples.*` tensors bound by `token_strip@1` ([Example Panel Bindings](../agents/interpretation.md#example-panel-bindings)).
 
 ## Attribution Graphs and Publication
 
 `Tracer(model, tokenizer, dictionary, backend=backend)` computes pruned attribution circuits for prompts up to 32 tokens (including BOS, with longer inputs refused rather than truncated). `Tracer.trace(prompt)` runs `circuit_tracer.attribute`, moves graph data to CPU, runs `prune_graph`, and wraps the result in a `Graph`. Default thresholds keep up to 10 logit targets (`desired_logit_prob=0.95`), up to 5,000 feature targets, `node_threshold=0.7`, and `edge_threshold=0.9`. Passing `show_more=True` relaxes pruning to `0.78` and `0.93`. `Tracer` maintains a 16-entry cache keyed by prompt, active interventions, thresholds, and label index identity.
 
-`Graph.publish()` writes fixed-capacity device tensors under `live:trace.*` via `caliper.interp.publish(name, tensor)`:
+`Graph.publish()` uses `_publish_many` to publish the fixed-capacity `live:trace.*` tensors as a group.
 
 | Source | Type | Shape | Contents |
 |---|---|---|---|
@@ -79,6 +79,6 @@ Graphs up to 512 nodes and 8,192 edges use `(512, 8192)` tensor capacities, and 
 
 ## Service and Hosted Inference
 
-`InterpretationService` exposes attribution traces, feature inspection, output comparison, and patch sweeps through `interpretation` controls over the Caliper Net wire protocol version 3.2. Network threads validate requests and push them onto a bounded 32-item queue without running PyTorch code. At each `caliper.step()` boundary, the run thread executes queued requests, updates status, and replies with structured JSON or refusal codes.
+`InterpretationService` exposes attribution traces, feature inspection, output comparison, and patch sweeps through `interpret` controls over the Caliper Net wire protocol version 3.2. Network threads validate requests and push them onto a bounded 32-item queue without running PyTorch code. At each `caliper.step()` boundary, the run thread executes queued requests, updates status, and replies with structured JSON or refusal codes.
 
-`HostedInference` (`sdk/python/caliper/interp/_hosted.py`, launched by `ModelRunner` via `sdk/python/caliper/interp/_entry.py`) wraps one `Backend`, `FeatureIndex` or `LiveFeatureIndex`, `Tracer`, `Output`, `InterpretationService`, live parameters, and `.json` run checkpoints into an interactive managed inference session. `MemoryGuard` derives its budget from the active device and host RAM, shrinks caches on warning memory pressure, and stops cleanly with `CleanStop` on critical pressure before out-of-memory kills occur. Tool schemas and paging rules are in [Interpretation Tools](../agents/interpretation.md).
+`HostedInference` (`sdk/python/caliper/interp/_hosted.py`, launched by `ModelRunner` via `sdk/python/caliper/interp/_entry.py`) wraps one `Backend`, `FeatureIndex` or `LiveFeatureIndex`, `Tracer`, `Output`, `InterpretationService`, live parameters, and `.json` run checkpoints into an interactive managed inference session. `MemoryGuard` derives its budget from the active device and host RAM, shrinks caches on warning memory pressure, and raises `CleanStop` when a check detects critical pressure. Tool schemas and paging rules are in [Interpretation Tools](../agents/interpretation.md).
