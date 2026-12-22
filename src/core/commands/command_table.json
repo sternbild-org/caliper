@@ -254,7 +254,7 @@
         ],
         "type": "object"
       },
-      "summary": "Detaches the live views. The script continues and its run stays in the history. Only the app window and the browser session can detach. The optional attachment ID protects a new attachment from a late request."
+      "summary": "Detaches the app from the script. The script continues and its run stays in the history. Only the app window and the browser session can detach. The optional attachment ID protects a new attachment from a late request."
     },
     {
       "agents": true,

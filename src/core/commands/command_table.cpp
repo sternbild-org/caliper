@@ -653,7 +653,7 @@ const Row kRows[] = {
 
     {"app.detach", false, false, true,
      "Ends the app's attachment to a script.",
-     "Detaches the live views. The script continues and its run stays in the history. Only the app window and "
+     "Detaches the app from the script. The script continues and its run stays in the history. Only the app window and "
      "the browser session can detach. The optional attachment ID protects a new attachment from a late request.",
      R"json({"type":"object","additionalProperties":false,"required":[],
       "properties":{"attachment":{"type":"string","minLength":1,"description":"The attachment ID from the app event."}}})json",
