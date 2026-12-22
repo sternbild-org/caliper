@@ -31,7 +31,7 @@ GitHub selects most workflows of a pull request from the changed files. Those wo
 
 Sanitizers runs its scope job on every pull request, and Build on every pull request that is not a draft. Neither runs a native job on draft, docs-only, or site-only pull requests.
 
-Build, Linux, Sanitizers and `Browser views` read `tools/sanitizer_expectations.py` from the event base. Thus a proposed checker cannot select its own jobs. The checker compares the base with the merge checkout through `--check-pr-paths "$BASE_SHA" HEAD`. A missing base, a missing script or a checker failure stops the scope job.
+Build, Linux, Sanitizers and the Caliper JS workflow read `tools/sanitizer_expectations.py` from the event base. Thus a proposed checker cannot select its own jobs. The checker compares the base with the merge checkout through `--check-pr-paths "$BASE_SHA" HEAD`. A missing base, a missing script or a checker failure stops the scope job.
 
 The read-only `identity` job uses full history to check each commit between the event base and head. It applies the [identity rule](code-conventions.md#commits-and-pull-requests) to the original author and committer addresses without mailmap aliases. It rejects addresses outside its allow list.
 
@@ -229,9 +229,10 @@ Run the commands from the repository root in a Python environment.
 | Platform conditions | Python standard library | `python -m tools.boundaries.check platform` |
 
 Chromium `checkdeps` checks each include against the `DEPS` rules.
-The check compares the rules with the layer tables, [Module Dependencies](system-architecture.md#module-dependencies) and [Public Interfaces](system-architecture.md#public-interfaces).
+The check compares the rules with the layer tables, [Module Dependencies](system-architecture.md#module-dependencies) and the public headers of the CMake targets.
 Each module inherits its layer rules. Its own file blocks includes of the modules that use it.
 Use `python -m tools.boundaries.includes.deps` to generate these files after a change to the source of the rules.
+A target of a layer names its public headers in the CMake property `PUBLIC_HEADER`. The other headers of the target are private to the layer.
 
 Import Linter checks [Caliper Py imports](code-conventions.md#file-placement-and-includes).
 Each violation fails the check because the base package must work without the optional dependencies.
@@ -244,15 +245,13 @@ The [platform check](system-architecture.md#architecture-properties) examines pr
 It counts each directive once, even when a condition spans lines or names more than one platform.
 An OS suffix on a file name gives no exemption because shared folders must stay independent of the OS.
 
-Every include and import must pass. Only the platform check reads `baseline.txt` beside its code.
-The file lists each path with a violation once, in sort order.
-Before the first list, Git identifies moved tests because their conditions can change paths with the tests.
-The check counts a move only when the original file retains no platform conditions.
-
-Remove a path when its last violation goes.
-The check fails on a stale path, an addition to the list or a new violation in a listed file.
-It compares the proposed tree with the event base in CI and with `HEAD` locally.
-Add `--base origin/main` to the platform command to check the full change.
+Every include and import must pass, and those checks have no exceptions.
+The platform check rejects a condition that the base does not have, because [Enforced Boundaries](../roadmap/plan.md#enforced-boundaries) still removes the present ones.
+It counts the uses of the text of each condition at the base commit and in the tree, and it fails when a count rises.
+The path is not part of the count, thus a move, a split or a removal passes with no other edit.
+The message names each new condition and the files that gained a use.
+The base is the event base in CI and the merge base with `origin/main` locally, and `--base <commit>` selects another one.
+`--list` shows the files that still hold conditions.
 Run `python -m unittest tests/commands/tools/test_boundaries.py` for the isolated cases.
 
 ## Documentation Checks

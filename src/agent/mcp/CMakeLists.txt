@@ -42,6 +42,8 @@ target_include_directories(caliper_builder_mcp
 target_link_libraries(caliper_builder_mcp PUBLIC caliper_builder_commands nlohmann_json::nlohmann_json Threads::Threads
                       PRIVATE caliper_builder_programs)
 target_compile_features(caliper_builder_mcp PUBLIC cxx_std_17)
+# The layers above include only these headers (tools/boundaries/includes/deps.py).
+set_target_properties(caliper_builder_mcp PROPERTIES PUBLIC_HEADER "loopback_http.h")
 target_compile_definitions(caliper_builder_mcp PRIVATE CALIPER_MCP_VERSION="0.1.0")
 
 add_executable(caliper-mcp main.cpp)

@@ -1,7 +1,9 @@
-"""Generate Chromium include rules from the tables of System Architecture."""
+"""Generate Chromium include rules from the layer tables and the public headers of the CMake targets."""
 
 import re
 from pathlib import Path
+
+PUBLIC_HEADER = re.compile(r"^\s*set_target_properties\(\w+ PROPERTIES PUBLIC_HEADER \"([^\"]*)\"\)", re.M)
 
 
 def table(header):
@@ -15,26 +17,27 @@ def rows(heading):
             re.findall(r"^\| `([\w/]+)` \| .* \| (.*) \|$", body, re.M)}
 
 
-def public_headers(layers):
-    # A header outside this table stays private to its layer. A missing file
-    # would leave a rule for nothing after a rename.
-    body = table("| Layer | Module | Public Headers |")
-    for row in body.splitlines()[1:]:
-        layer, module, names = (cell.strip() for cell in row.strip("|").split("|"))
-        folder = Path(layer.strip("`"), module.strip("`"))
-        headers = re.findall(r"`([\w.]+)`", names)
-        if folder.parts[0] not in layers or not headers:
-            raise ValueError(f"Invalid public interface: {row}")
-        for name in headers:
-            if not Path("src", folder, name).is_file():
-                raise ValueError(f"Missing public header: src/{folder / name}")
-            yield (folder / name).as_posix()
+def public_headers():
+    """Return the headers that the CMake targets of the layers declare in their PUBLIC_HEADER property.
+
+    The target owns its interface, thus a header changes its status or its
+    path in the build file that it already belongs to.
+    """
+    headers = []
+    for build in sorted(Path("src").rglob("CMakeLists.txt")):
+        for names in PUBLIC_HEADER.findall(build.read_text()):
+            for name in names.split(";"):
+                header = build.parent / name
+                if not header.is_file():
+                    raise ValueError(f"{build}: PUBLIC_HEADER names no file {name}")
+                headers.append(header.relative_to("src").as_posix())
+    return sorted(headers)
 
 
 def rules():
     layers = rows("Layer")
     folders = rows("Folder")
-    public = sorted(public_headers(layers))
+    public = public_headers()
     for layer, use in layers.items():
         yield Path("src", layer), layer, use, layers, public
     for folder in ("sdk", "web", "examples"):
@@ -83,7 +86,7 @@ def generate():
             entries.append(("+" if name in allowed - restricted else "-") + name)
             if name in restricted:
                 entries.extend("+" + path for path in public if path.startswith(name + "/"))
-        yield deps_file(folder, entries, "System Architecture")
+        yield deps_file(folder, entries, "Layers and the PUBLIC_HEADER properties")
 
     # Chromium inherits the layer policy. Only the reverse edge needs a rule.
     for folder, entries in module_rules().items():
