@@ -1072,7 +1072,10 @@ TEST_CASE("blueprint page: Home cancels a tab open queued by Don't Save") {
     cb::CommandInvocation edit;
     edit.name = "blueprint.set_text";
     edit.args = {{"text", "caliper_blueprint = 4\n[instrument]\ntitle = 'Meter Copy'\ndescription = 'Unsaved'\n"}};
-    REQUIRE(session.invoke(std::move(edit)).ok);
+    // The open can leave catalog requests ahead of this edit. Preserve their order.
+    auto edited = session.queue().submit(std::move(edit));
+    session.queue().drain();
+    REQUIRE(edited.get().ok);
     REQUIRE(SavePrompt::state(app) == SavePrompt::Unsaved::yes);
 
     bool home = false;

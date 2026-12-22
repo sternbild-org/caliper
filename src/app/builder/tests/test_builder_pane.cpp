@@ -329,6 +329,14 @@ TEST_CASE("builder pane: metrics grouped by run, newest first, the last few unti
     metrics->refresh_now();
     REQUIRE(r.s->catalog().add_provider("metrics", metrics).ok());
     BuilderPane& p = *r.pane;
+    // A reply can arrive between the frame drain and the first read of the new revision.
+    auto& queue = r.s->queue();
+    queue.bind_to_current_thread([] { return true; });
+    queue.post_reply([] {});
+    p.update();
+    CHECK(p.find_source("table:run42_metrics"));
+    CHECK(queue.drain() == 1);
+    queue.bind_to_current_thread(); // The fixture follows piece jobs on its headless drain.
     p.update();
 
     // Every metric is listed, and the tables and tensors are still there,
