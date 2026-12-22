@@ -10,14 +10,13 @@
 //   POST /v0/commands/{name}  an invocation with the server's id, the name,
 //                             the args, the origin, the group and the
 //                             preview, submitted
-//                             to session.queue(): with wait_for_approval and
-//                             approval_timeout for mcp and agent, and without
-//                             for api, which gets command.needs_approval at
-//                             once. The frame thread drains the queue, and
+//                             to session.queue(). All origins get the approval
+//                             ID as soon as the command requests a decision.
+//                             The frame thread drains the queue and
 //                             the PendingCommand completes with the result.
-//   GET  /v0/approvals/{id}   "decided" with the envelope when
-//                             queue().approval_outcome() has it (the last 64
-//                             decisions), "pending" while the registry lists
+//   GET  /v0/approvals/{id}   "decided" while the registry retains the answer.
+//                             Only approval.result returns the actual output.
+//                             "pending" while the registry lists
 //                             the id among its pending approvals, with the
 //                             command's name, its origin and its review (a
 //                             blueprint edit's diff and warnings, else null), else
@@ -56,11 +55,10 @@ namespace caliper_api {
 
 std::shared_ptr<CommandGateway> make_session_gateway(caliper_builder::Session& session);
 
-// The invocation and submit options of one command request, or, in
+// The invocation of one command request, or, in
 // `refused`, the envelope that refuses it (bad arguments or origin).
 struct RequestInvocation {
     caliper_builder::CommandInvocation invocation;
-    caliper_builder::SubmitOptions options;
     std::string refused;
 };
 RequestInvocation request_invocation(CommandRequest request);
@@ -79,14 +77,13 @@ std::unique_ptr<PendingCommand> queued_command(std::future<caliper_builder::Comm
 class SnapshotEncoder;
 std::unique_ptr<PendingCommand> session_command(caliper_builder::Session& session,
                                                 caliper_builder::CommandInvocation invocation,
-                                                caliper_builder::SubmitOptions options,
                                                 SnapshotEncoder* encoder = nullptr);
 
 // The body of GET /v0/approvals/{id}, from the queue's outcome of the
 // approval and the registry's pending approvals.
 std::string approval_state_json(const std::string& approval_id,
-                                const std::optional<caliper_builder::CommandResult>& outcome,
+                                bool decided,
                                 const std::vector<caliper_builder::PendingApproval>& pending,
-                                const std::string& browser_session);
+                                const std::string& browser);
 
 }  // namespace caliper_api

@@ -900,10 +900,8 @@ NodeEditorState* BuilderPane::graph_state() {
     return draw_ ? &draw_->graph : nullptr;
 }
 
-std::string BuilderPane::graph_run_state() const {
-    std::string state = port_->live_snapshot(draw_ ? &draw_->live_catalog_cache : nullptr).run_state;
-    if (state.empty() && draw_) state = draw_->live_snapshot.run_state;
-    return state;
+NodeEditorLiveSnapshot BuilderPane::graph_live_snapshot() const {
+    return port_->live_snapshot(draw_ ? &draw_->live_catalog_cache : nullptr);
 }
 
 // ---- Sources ------------------------------------------------------------------------------

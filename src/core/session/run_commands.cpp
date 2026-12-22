@@ -8,6 +8,7 @@
 // parameter's type, and a pause or a step comes after the first step. What
 // the script then does comes back as a run event, never as this result.
 #include "protocol/caliper_codes.gen.h"
+#include "protocol/net/control_gate.h"
 
 #include <core/session/run_control.h>
 
@@ -130,6 +131,19 @@ json normalized_value(const RunParam& param, const json& value) {
     return value;
 }
 
+// A receipt describes the accepted request. The producer reports its effect later.
+CommandOutput parameter_receipt(const std::string& name, const json& value) {
+    return CommandOutput::ok(json{{"name", name}, {"value", value}, {"pending", true}});
+}
+
+CommandOutput action_receipt(const std::string& name) {
+    return CommandOutput::ok(json{{"name", name}, {"queued", true}});
+}
+
+CommandOutput transition_receipt(const std::string& op, const std::string& state) {
+    return CommandOutput::ok(json{{"op", op}, {"state", state}});
+}
+
 CommandOutput set_param(const json& args, RunControl& control) {
     const RunState state = control.state();
     if (Error e = check_control(state)) return CommandOutput::fail(std::move(e));
@@ -144,7 +158,7 @@ CommandOutput set_param(const json& args, RunControl& control) {
     if (Error e = check_value(*param, value)) return CommandOutput::fail(std::move(e));
     const json sent = normalized_value(*param, value);
     if (Error e = control.set_param(name, sent)) return CommandOutput::fail(std::move(e));
-    return CommandOutput::ok(json{{"name", name}, {"value", sent}, {"pending", true}});
+    return parameter_receipt(name, sent);
 }
 
 CommandOutput run_action(const json& args, RunControl& control) {
@@ -157,7 +171,7 @@ CommandOutput run_action(const json& args, RunControl& control) {
                                             "; its actions are " + names_of_actions(state) + ".",
                                         "args.name"));
     if (Error e = control.run_action(name)) return CommandOutput::fail(std::move(e));
-    return CommandOutput::ok(json{{"name", name}, {"queued", true}});
+    return action_receipt(name);
 }
 
 CommandOutput pause(const json& args, RunControl& control) {
@@ -185,7 +199,7 @@ CommandOutput pause(const json& args, RunControl& control) {
                                             "after its first step.",
                                         "args.op"));
     if (Error e = control.pause(op, count)) return CommandOutput::fail(std::move(e));
-    return CommandOutput::ok(json{{"op", op_name}, {"state", state.state}});
+    return transition_receipt(op_name, state.state);
 }
 
 }  // namespace
@@ -208,6 +222,20 @@ json run_state_json(const RunState& state) {
 
 CommandOutput run_command(const CommandContext& context, RunControl* control) {
     const std::string& name = context.invocation.name;
+    // The hub holds the authorized packet on its original producer route.
+    // The end of this command releases that packet. Never send it to the local script.
+    const auto& inv = context.invocation;
+    if (inv.origin == CommandOrigin::viewer && inv.stream_control && is_run_control(name)) {
+        CommandOutput receipt = name == "run.pause"
+            ? transition_receipt(str_arg(inv.args, "op"), inv.stream_control->run_state())
+            : name == "run.action" ? action_receipt(str_arg(inv.args, "name"))
+                                   : parameter_receipt(str_arg(inv.args, "name"), inv.args.at("value"));
+        // The claim is last, because the packet of a claimed route always goes out.
+        if (!receipt.error && !inv.stream_control->claim())
+            return CommandOutput::fail(fail(kRunNotAttached,
+                                            "The viewer or its script disconnected before the control ran.", name));
+        return receipt;
+    }
     if (!control)
         return CommandOutput::fail(fail(caliper_codes::kCommandNotAvailable,
                                         "Run commands act on the script that " +

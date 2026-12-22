@@ -1,74 +1,57 @@
 {
-  "version": 6,
+  "version": 2,
   "configurePresets": [
     {
-      "name": "release",
-      "displayName": "Release",
-      "description": "Optimized build against release libtorch (Windows uses the cached release entry; macOS ships release-only libtorch, this de-O0s the host/instruments). Use this for training-speed measurements \u2014 debug torch/hosts are 10-50x slower.",
+      "name": "native",
+      "hidden": true,
+      "description": "Schema 2 supports build and test presets at the CMake 3.20 minimum. Ninja uses one build type per directory. Enable CTest and compile the WGSL source under test.",
       "generator": "Ninja",
-      "binaryDir": "${sourceDir}/cmake-build-release",
       "cacheVariables": {
-        "CMAKE_BUILD_TYPE": "Release",
         "BUILD_TESTS": "ON",
         "CALIPER_WGSL_FROM_SOURCE": "ON"
       }
+    },
+    {
+      "name": "release",
+      "inherits": "native",
+      "displayName": "Release",
+      "description": "Optimize Caliper App and instruments for training and link the release LibTorch archive available on macOS.",
+      "binaryDir": "${sourceDir}/cmake-build-release",
+      "cacheVariables": { "CMAKE_BUILD_TYPE": "Release" }
     },
     {
       "name": "debug",
+      "inherits": "native",
       "displayName": "Debug",
-      "description": "Debug host/instruments (Windows additionally links the separate cached debug libtorch entry \u2014 slow at runtime by design)",
-      "generator": "Ninja",
+      "description": "Keep symbols and debug checks separate from optimized objects and select the debug LibTorch archive on Windows.",
       "binaryDir": "${sourceDir}/cmake-build-debug",
-      "cacheVariables": {
-        "CMAKE_BUILD_TYPE": "Debug",
-        "BUILD_TESTS": "ON",
-        "CALIPER_WGSL_FROM_SOURCE": "ON"
-      }
+      "cacheVariables": { "CMAKE_BUILD_TYPE": "Debug" }
     },
     {
       "name": "release-notorch",
+      "inherits": "release",
       "displayName": "Release (torch-free libcaliper)",
-      "description": "Release build of libcaliper + Metal renderer + embed C ABI with NO libtorch (CALIPER_WITH_TORCH=OFF: no download, no torch instruments, no torch tests). The configuration the Python extension builds against, so it can share a process with Python's own torch.",
-      "generator": "Ninja",
+      "description": "Python supplies its own Torch. Exclude LibTorch and the CUDA toolkit for the CPU build and isolate the resulting libraries.",
       "binaryDir": "${sourceDir}/cmake-build-notorch",
       "cacheVariables": {
-        "CMAKE_BUILD_TYPE": "Release",
-        "BUILD_TESTS": "ON",
         "CALIPER_WITH_TORCH": "OFF",
-        "CALIPER_WGSL_FROM_SOURCE": "ON",
         "USE_CUDA": "OFF"
       }
     }
   ],
   "buildPresets": [
-    {
-      "name": "release",
-      "configurePreset": "release"
-    },
-    {
-      "name": "debug",
-      "configurePreset": "debug"
-    },
-    {
-      "name": "release-notorch",
-      "configurePreset": "release-notorch"
-    }
+    { "name": "release", "configurePreset": "release" },
+    { "name": "debug", "configurePreset": "debug" },
+    { "name": "release-notorch", "configurePreset": "release-notorch" }
   ],
   "testPresets": [
     {
-      "name": "release",
-      "configurePreset": "release",
+      "name": "diagnostics",
+      "hidden": true,
+      "description": "Print failure details because CTest otherwise lists only the failed test names.",
       "output": { "outputOnFailure": true }
     },
-    {
-      "name": "debug",
-      "configurePreset": "debug",
-      "output": { "outputOnFailure": true }
-    },
-    {
-      "name": "release-notorch",
-      "configurePreset": "release-notorch",
-      "output": { "outputOnFailure": true }
-    }
+    { "name": "release", "inherits": "diagnostics", "configurePreset": "release" },
+    { "name": "release-notorch", "inherits": "diagnostics", "configurePreset": "release-notorch" }
   ]
 }

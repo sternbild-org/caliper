@@ -339,7 +339,6 @@ TEST_CASE("chat pane: the agent's command that waits for approval is one row, an
     caliper_api::Options server_options;
     server_options.port = 0;
     server_options.token = caliper_net::random_token();
-    server_options.command_approval_wait_ms = 0;  // Return the card ID as soon as the edit parks.
     caliper_api::Server server(server_options);
     std::string error;
     REQUIRE_MESSAGE(server.start(&error), error);

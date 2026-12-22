@@ -3,24 +3,26 @@ name: Shaders
 on:
   push:
     branches: [main]
-    paths: ['src/gpu/shaders/**', 'src/compute/gfx/gfx.h', 'tools/shaders/**', 'tests/commands/tools/test_generate.py', '.github/workflows/shaders.yml']
+    # Translator inputs, the graphics types it targets and the generator tests.
+    paths: &shader-inputs ['src/gpu/shaders/**', 'src/compute/gfx/gfx.h', 'tools/shaders/**', 'tests/commands/tools/test_generate.py', '.github/workflows/shaders.yml']
   pull_request:
-    paths: ['src/gpu/shaders/**', 'src/compute/gfx/gfx.h', 'tools/shaders/**', 'tests/commands/tools/test_generate.py', '.github/workflows/shaders.yml']
+    paths: *shader-inputs
   workflow_dispatch:
 permissions:
   contents: read
 concurrency:
-  group: shaders-${{ github.ref }}
-  cancel-in-progress: true
+  # Supersede revisions of one pull request. Other runs have independent results.
+  group: shaders-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   # The shaders are written once in WGSL and translated by the pinned Naga at developer time;
   # the outputs under src/gpu/shaders/generated/ are committed, so the Build workflow
-  # needs no Rust and no shader tool. This job regenerates every output with the pinned Naga
+  # consumes the generated programs directly. This job regenerates every output with the pinned Naga
   # (tools/shaders/naga-driver, Cargo.lock) and fails when one differs from the committed
   # file or when a WGSL source does not compile, then validates the SPIR-V for Vulkan 1.1.
   regenerate:
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-latest  # The package manager supplies spirv-tools and the image includes GCC.
     steps:
       - uses: actions/checkout@v7
       # The driver and the crates it was built from, keyed on the lock file and its source.
@@ -42,7 +44,8 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y spirv-tools
           python3 tools/shaders/validate_spirv.py
+      # The portable renderer requires C++17. Syntax checks need no link or native device.
       - name: Compile the generated headers as C++17
         run: |
           printf '#include "gpu/shaders/generated/programs_metal.h"\n#include "gpu/shaders/generated/programs_vulkan.h"\n#include "gpu/shaders/generated/programs_webgpu.h"\nint main() { return 0; }\n' > "$RUNNER_TEMP/shaders.cpp"
-          g++ -std=c++17 -Wall -Wextra -fsyntax-only -Isrc -Isdk/instrument/include -Isdk/c/include "$RUNNER_TEMP/shaders.cpp"
+          g++ -std=c++17 -fsyntax-only -Isrc -Isdk/instrument/include -Isdk/c/include "$RUNNER_TEMP/shaders.cpp"

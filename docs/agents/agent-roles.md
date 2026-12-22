@@ -23,7 +23,15 @@ The app identifies each command sender from the request token, not from request 
 
 You review a pending change on its approval card. The card opens in a strip at the bottom of the window, above the jobs tray, on any page. It shows the command, its target, and the origin badge (`MCP agent`, `Side chat`, `Widget agent`, `API`, `App`, or `Caliper Web`). For example, a card can show "panel.patch · Loss and accuracy". For a blueprint edit, it shows each changed key with its old and new values, the validator warnings, and the full diff under Diff. For saved data, it shows what the command would overwrite or delete, such as "Instrument run42-dashboard overwritten".
 
-The card also shows the time limit, two minutes at most. On the blueprint page, the target panel carries a REVIEW mark. Approve applies the exact change that the card shows. It refuses the change if a newer blueprint edit alters the meaning of the change. Deny rejects the request, and the app withdraws a request that expires. Activity records each request when it starts and when it ends.
+The card has no time limit. On the blueprint page, the target panel carries a REVIEW mark.
+Approve applies the change that the card shows. Deny rejects the request.
+If the content changes, Caliper can ask for a new review.
+The card also closes if the command or session ends.
+Activity records the request and its answer.
+
+The agent gets an approval ID at once.
+The [approval events](run-control-and-events.md#approval-events) give each client the same request and decision.
+The agent reads the output with `approval_result`.
 
 Both roles share one journal and one undo history, and their commands run one at a time in one order. An agent produces data (blueprints and loaders), never code that runs in the app process. The [Trust Model](../instruments/trust-model.md) explains why that rule matters.
 

@@ -209,6 +209,7 @@ struct Host {
     std::string pending;
     int port = 0;
     std::string token;
+    HeldSocket connection;  // The host answers only the connection that sent a command.
 
     Host(const std::string& ws, const std::string& api_dir, const std::string& barrier = {}) {
         acp::SpawnOptions so;
@@ -228,13 +229,34 @@ struct Host {
         struct stat st;
         REQUIRE(::stat(api_file.c_str(), &st) == 0);
         CHECK((st.st_mode & 0777) == 0600);
+        const HttpReply reply = http(port, "GET", "/v0/mcp/connection", token, {}, {}, -1, false, &connection);
+        REQUIRE(reply.status == 200);
+        token = reply.body;
+    }
+
+    json follow(json env) {
+        if (!env.value("ok", false) || !env.at("result").contains("job")) return env;
+        const auto id = env.at("result").at("job");
+        json args{{"job", id}, {"snapshot", true}};
+        for (;;) {
+            const auto page = ok_call("events.wait", args);
+            REQUIRE_FALSE(page.at("events").empty());
+            const auto& end = page.at("events").back();
+            if (end.at("state") == "done") {
+                env["result"] = end.at("result");
+                return env;
+            }
+            if (end.contains("code"))
+                return {{"ok", false}, {"error", {{"code", end.at("code")}, {"message", end.at("reason")}}}};
+            args = {{"job", id}, {"cursor", page.at("cursor")}, {"follow", true}};
+        }
     }
 
     json call(const std::string& name, const json& args) {
-        const HttpReply r = http(port, "POST", "/v0/commands/" + name, token, args.dump(), {"X-Caliper-Origin: mcp"}, 150000);
+        const HttpReply r = http(port, "POST", "/v0/commands/" + name, token, args.dump(), {"X-Caliper-Origin: mcp"});
         INFO(name << " answered HTTP " << r.status << ": " << r.body);
         REQUIRE(r.status == 200);
-        return r.json_body();
+        return follow(r.json_body());
     }
 
     json ok_call(const std::string& name, const json& args) {
@@ -244,21 +266,20 @@ struct Host {
         return env["result"];
     }
 
-    // Sends a command that waits for approval, answers the approval with
-    // `decision` once the host announces it, and returns the envelope.
     json call_with_approval(const std::string& name, const json& args, const std::string& decision) {
-        json env;
-        std::thread caller([&] { env = call(name, args); });
-        const std::string line = read_line(*process, pending, 20000);
-        const json announced = json::parse(line, nullptr, false);
-        bool asked = announced.is_object() && announced.value("name", "") == name && announced.value("origin", "") == "mcp";
-        if (asked) {
-            const std::string text = decision + " " + announced["approval"].get<std::string>() + "\n";
-            CHECK(process->write_stdin_all(text.data(), text.size(), 5000) == acp::IoStatus::ok);
-        }
-        caller.join();
-        CHECK_MESSAGE(asked, "the host announced " << line);
-        return env;
+        const auto env = call(name, args);
+        REQUIRE(env["error"]["code"] == "command.needs_approval");
+        const auto announced = json::parse(read_line(*process, pending, 20000));
+        CHECK(announced["name"] == name);
+        CHECK(announced["origin"] == "mcp");
+        REQUIRE(announced["approval"] == env["error"]["approval"]);
+        const auto snapshot = ok_call("events.wait", {{"snapshot", true}, {"kinds", {"approval"}}});
+        const std::string text = decision + " " + announced["approval"].get<std::string>() + "\n";
+        CHECK(process->write_stdin_all(text.data(), text.size(), 5000) == acp::IoStatus::ok);
+        const auto page = ok_call("events.wait", {{"cursor", snapshot["cursor"]}, {"kinds", {"approval"}}, {"follow", true}});
+        REQUIRE(page["events"].size() == 1);
+        CHECK(page["events"][0]["approval"] == announced["approval"]);
+        return follow(ok_call("approval.result", {{"approval", announced["approval"]}}).at("response"));
     }
 };
 
@@ -326,10 +347,10 @@ TEST_CASE("acceptance over HTTP: the same dashboard through caliper-builder-host
         REQUIRE(imported["refused"].size() == 1);
         CHECK(imported["refused"][0]["code"] == "loader.path_refused");
 
-        // Running a loader is destructive: the call waits for the person.
+        // Each loader needs its own decision.
         for (const auto& l : imported["loaders"]) {
             const json ran = host.call_with_approval("loader.run", {{"id", l["id"]}}, "allow");
-            CHECK(ran["ok"] == true);
+            REQUIRE(ran["ok"] == true);
             CHECK(ran["result"]["outputs"].size() == 1);
         }
         const json denied = host.call_with_approval("loader.delete", {{"id", "attn"}}, "deny");

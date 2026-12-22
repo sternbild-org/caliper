@@ -7,6 +7,7 @@
 
 #include <core/catalog/catalog_entry.h>
 #include <core/commands/command_table.h>
+#include "core/session/command_jobs.h"
 #include <core/commands/schema.h>
 #include <core/commands/sha256.h>
 #include <core/loaders/inference.h>
@@ -181,7 +182,6 @@ struct Session::Impl {
     std::atomic<ProgramHost*> program_host{nullptr};
     std::atomic<DrawStatusHost*> draw_host{nullptr};
     // What the program host was last given (reconcile_hosts()).
-    std::mutex reconcile_mutex;
     std::optional<blueprint::Blueprint> reconciled;
     ProgramHost* reconciled_program_host = nullptr;
     std::atomic<bool> hosts_dirty{false};
@@ -199,14 +199,14 @@ struct Session::Impl {
     std::shared_ptr<SessionHost> host;
     std::unique_ptr<CommandRegistry> registry;
     std::unique_ptr<CommandQueue> queue;
+    std::unique_ptr<CommandJobs> jobs;
     // The session state of instruments (design/instrument-interface.md):
     // the values that references read, the readers of each input and the
     // kept steps. reconcile_hosts() resets them when the open blueprint changes.
     ValueStore values;
     StepHistory history;
     DependencyIndex deps;
-    std::mutex instrument_mutex;
-    std::optional<blueprint::Blueprint> instrumented;  // the blueprint they were last reset for, under instrument_mutex
+    std::optional<blueprint::Blueprint> instrumented;  // the blueprint they were last reset for
     std::uint64_t instrumented_doc_id = 0;
 
     mutable std::mutex doc_mutex;
@@ -222,12 +222,16 @@ struct Session::Impl {
     std::deque<std::string> expired;
     std::uint64_t next_preview = 1;
     std::unique_ptr<SessionStateWriter> state_writer;
-    void state_changed() { if (state_writer) state_writer->schedule(); }
-    void write_state();
+    bool checkpoint_dirty = false;
+    void state_changed() { checkpoint_dirty = true; }
+    void checkpoint();
     bool restore_state();
     void restore_preview(const nlohmann::json& item);
     bool check_saved_file(Document& document, bool refresh_bundled = false) const;
-    void state_problem(const char* code, const std::string& message) const;
+    static void report_state_problem(const std::function<void(const Error&)>& report, const char* code, const std::string& message);
+    void state_problem(const char* code, const std::string& message) const {
+        report_state_problem(options.on_state_problem, code, message);
+    }
     std::map<std::string, double> last_elapsed;  // by loader id; touched only by handlers
     // Invocations from agent, mcp and api that the policy asked about because
     // they run a Python loader, keyed by their id, name and arguments; a
@@ -245,7 +249,6 @@ struct Session::Impl {
         std::string change;
     };
     std::array<std::atomic<bool>, 6> review_on{};  // by CommandOrigin
-    std::mutex review_mutex;
     std::deque<Reviewed> reviewed;
     std::pair<std::string, ApprovalContent> last_review;
     // Agent permissions (permissions.h), under perm_mutex: the saved modes
@@ -316,15 +319,14 @@ struct Session::Impl {
     UndoRecord change_blueprint(blueprint::Blueprint after, bool merging, std::size_t bytes = 0,
                                 std::optional<bool> set_staged = std::nullopt,
                                 CommandOrigin stage_origin = CommandOrigin::ui);
-    bool instrument_saved(const std::string& id) const;
-    std::string default_save_id(const Document& d) const;
+    static bool instrument_saved(const std::filesystem::path& root, const std::string& id);
+    static std::string default_save_id(const std::filesystem::path& root, const Document& d);
     CommandOutput panel_render(const CommandContext& ctx);
     // page.snapshot (session_page_snapshot.cpp), with what it keeps between snapshots and the app's
     // panel notices (Session::set_page_notices).
     CommandOutput page_snapshot(const CommandContext& ctx);
     CommandOutput saved_page_snapshot(const CommandContext& ctx);
     std::shared_ptr<PageSnapshotCache> page_snapshots;
-    std::mutex page_notices_mutex;
     std::function<std::map<std::string, SnapshotNotice>()> page_notices;
     CommandOutput run_cmd(const CommandContext& ctx);
     CommandOutput runner_cmd(const CommandContext& ctx);
@@ -340,28 +342,26 @@ struct Session::Impl {
     void reset_instruments();
     // Rule G3: the raw rings keep the largest depth that a saved instrument of
     // the workspace requests. At open and after each change of the saved instruments.
-    void retain_saved_depths();
     blueprint::Blueprint evaluation_blueprint(blueprint::Blueprint bp, const std::optional<std::string>& instrument,
                                               std::uint64_t document_id) const;
     CommandOutput interpretation_cmd(const CommandContext& ctx);
     CommandOutput intervene_cmd(const CommandContext& ctx);
-    void approval_event(const PendingApproval& p, std::string_view state);
     std::string open_instrument_id() const;
     void reconcile_hosts();
     void reconcile_hosts_on_frame();
     void bind_all();
 
     // ---- catalog, data and loaders (session_catalog.cpp) ----
-    Error check_loader_input(const Loader& l, CommandOrigin origin);
     static Error loader_save_error(Error e);
-    nlohmann::json run_outputs(const RunResult& r) const;
+    struct LoaderWork;
+    CommandOutput loader_job(const CommandContext&, CommandOutput (LoaderWork::*)(const CommandInvocation&), bool);
+    static nlohmann::json run_outputs(const RunResult& r);
     std::map<std::string, std::vector<std::string>> outputs_by_loader();
-    RunResult run_loader(const std::string& id, bool allow_python, double* elapsed_ms = nullptr);
     CommandOutput catalog_list(const CommandContext& ctx);
     CommandOutput catalog_describe(const CommandContext& ctx);
     CommandOutput catalog_sample(const CommandContext& ctx);
     CommandOutput data_query(const CommandContext& ctx);
-    UndoRecord made_loaders_undo(std::vector<MadeLoader> made);
+    static UndoRecord made_loaders_undo(std::vector<MadeLoader> made);
     CommandOutput data_import(const CommandContext& ctx);
     nlohmann::json loader_summary(const LoaderRecord& r,
                                   const std::map<std::string, std::vector<std::string>>& outputs);
@@ -397,6 +397,8 @@ struct Session::Impl {
     ApprovalContent parked_review(const CommandInvocation& inv);
     std::optional<Reviewed> take_reviewed(const CommandInvocation& inv);
     CommandOutput review_status(const CommandContext& ctx);
+    CommandOutput approval_cancel(const CommandContext& ctx);
+    CommandOutput approval_result(const CommandContext& ctx);
     CommandOutput approval_decide(const CommandContext& ctx);
     std::chrono::steady_clock::time_point preview_now() const;
     // Take references to the document and preview and publish any expiry or rebase.

@@ -6,7 +6,7 @@ from inspect import Parameter, signature
 import threading
 import time
 
-from .. import _interpret_protocol as protocol
+from .. import _device, _interpret_protocol as protocol
 from .._codes_gen import (
     INTERPRET_BAD_REQUEST,
     INTERPRET_BASELINE_REQUIRED,
@@ -66,7 +66,6 @@ class InterpretationService:
         self.failure = None
         self.owner = None
         self.progress_callback = None
-        self.stop_exception = CleanStop
         self._bind_resources()
 
     def _emit_progress(self, stage: str, label: str, done: int | None = None, total: int | None = None, **extra) -> None:
@@ -420,7 +419,7 @@ class InterpretationService:
     def _publish_example_tensors(self, rows):
         import torch
         from ._publish import _publish_many
-        device = next(self.model.parameters()).device if self.model is not None else "cpu"
+        device = next(self.model.parameters()).device if self.model is not None else _device.HOST
         tokens = torch.zeros((16, 25), dtype=torch.int32)
         activations = torch.zeros((16, 25), dtype=torch.float32)
         ids = torch.full((16,), -1, dtype=torch.int32)

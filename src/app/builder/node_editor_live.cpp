@@ -187,7 +187,7 @@ std::size_t NodeEditorLiveSnapshot::active_stream_count() const {
 bool NodeEditorLiveSnapshot::has_live_activity() const {
     if (cursor.has_steps) return true;
     if (active_stream_count() > 0) return true;
-    if (run_attached && run_state != "none") return true;
+    if (run.attached && run.state != "none") return true;
     return false;
 }
 
@@ -307,9 +307,8 @@ NodeEditorLiveSnapshot capture_node_editor_live_snapshot(cb::Session& session,
 
     // Optional attached run state from public Session::run_control()
     if (cb::RunControl* rc = session.run_control()) {
-        const cb::RunState rs = rc->state();
-        snap.run_attached = rs.attached;
-        snap.run_state = rs.state;
+        snap.run = rc->state();
+        snap.attachment = rc->control_session();
     }
 
     return snap;

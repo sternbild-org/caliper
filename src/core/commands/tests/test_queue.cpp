@@ -1,5 +1,5 @@
 // Tests of CommandQueue: submit from many threads and drain on one, the
-// bounds, the wait for approval with and without a time limit, and shutdown,
+// bounds, immediate approval IDs, and shutdown,
 // which never leaves a future without a value.
 #include <core/commands/queue.h>
 
@@ -17,7 +17,6 @@ using caliper_builder::CommandOutput;
 using caliper_builder::CommandQueue;
 using caliper_builder::CommandRegistry;
 using caliper_builder::CommandResult;
-using caliper_builder::SubmitOptions;
 using nlohmann::json;
 using namespace std::chrono_literals;
 namespace cb = caliper_builder;
@@ -119,103 +118,49 @@ TEST_CASE("drain runs at most the given number, and the queue has a bound") {
     CHECK(c.get().ok);
 }
 
-TEST_CASE("a submit waits for the person's decision, which another thread gives") {
+TEST_CASE("an approval request returns its ID before a decision from another thread") {
     CommandRegistry registry;
     int deletes = 0;
     REQUIRE(registry.add(descriptor("toy.delete", true), [&](const CommandContext&) {
-                         ++deletes;
-                         return CommandOutput::ok({{"deleted", true}});
-                     }).ok());
+        ++deletes;
+        return CommandOutput::ok({{"deleted", true}});
+    }).ok());
     CommandQueue queue(registry);
-    auto f = queue.submit(inv("toy.delete", 1, CommandOrigin::mcp));
+    auto call = queue.submit(inv("toy.delete", 1, CommandOrigin::mcp));
     queue.drain();
-    CHECK_FALSE(ready(f));
-    const auto pending = registry.pending_approvals();
-    REQUIRE(pending.size() == 1);
-
-    std::future<CommandResult> approver;
-    std::thread ui([&] { approver = queue.approve(pending[0].approval); });
+    const auto asked = call.get();
+    REQUIRE(asked.error.code == "command.needs_approval");
+    REQUIRE_FALSE(asked.approval.empty());
+    CHECK_FALSE(queue.approval_outcome(asked.approval));
+    std::future<CommandResult> answer;
+    std::thread ui([&] { answer = queue.approve(asked.approval); });
     ui.join();
     CHECK(deletes == 0);
     queue.drain();
-    REQUIRE(ready(f));
-    const CommandResult r = f.get();
-    CHECK(r.ok);
-    CHECK(r.result["deleted"] == true);
-    CHECK(approver.get().ok);
+    CHECK(answer.get().result.at("deleted") == true);
     CHECK(deletes == 1);
-    REQUIRE(queue.approval_outcome(pending[0].approval));
-    CHECK(queue.approval_outcome(pending[0].approval)->ok);
-
-    // A denial completes the waiting future with command.denied.
-    auto g = queue.submit(inv("toy.delete", 2, CommandOrigin::agent));
+    CHECK(queue.approval_outcome(asked.approval)->ok);
+    auto late = queue.deny(asked.approval);
     queue.drain();
-    auto denier = queue.deny(registry.pending_approvals().at(0).approval);
-    queue.drain();
-    CHECK(g.get().error.code == "command.denied");
-    CHECK(denier.get().error.code == "command.denied");
-    CHECK(deletes == 1);
-
-    // An unknown approval id answers only the caller.
-    auto unknown = queue.approve("ap-99");
-    queue.drain();
-    CHECK(unknown.get().error.code == "command.unknown_approval");
-}
-
-TEST_CASE("a caller that must answer at once gets needs_approval and reads the outcome later") {
-    CommandRegistry registry;
-    REQUIRE(registry.add(descriptor("toy.delete", true), [](const CommandContext&) { return CommandOutput::ok({}); }).ok());
-    CommandQueue queue(registry);
-    SubmitOptions now;
-    now.wait_for_approval = false;
-    auto f = queue.submit(inv("toy.delete", 1, CommandOrigin::api), now);
-    queue.drain();
-    const CommandResult asked = f.get();
-    REQUIRE(asked.error.code == "command.needs_approval");
-    CHECK(!queue.approval_outcome(asked.approval));
-    // Nobody waits on it, so it has no time limit.
-    CHECK(!queue.approval_time_left(asked.approval));
-    queue.approve(asked.approval);
-    queue.drain();
-    REQUIRE(queue.approval_outcome(asked.approval));
+    CHECK(late.get().error.code == "command.unknown_approval");
     CHECK(queue.approval_outcome(asked.approval)->ok);
 }
 
-TEST_CASE("a wait with a time limit is withdrawn when nobody decides") {
+TEST_CASE("a second thread cannot drain or run past the owner") {
     CommandRegistry registry;
-    int deletes = 0;
-    REQUIRE(registry.add(descriptor("toy.delete", true), [&](const CommandContext&) {
-                         ++deletes;
-                         return CommandOutput::ok({});
-                     }).ok());
-    auto clock = std::chrono::steady_clock::time_point{};
-    CommandQueue::Options options;
-    options.now = [&clock] { return clock; };
-    CommandQueue queue(registry, options);
-    SubmitOptions limited;
-    limited.approval_timeout = 120s;
-    auto f = queue.submit(inv("toy.delete", 1, CommandOrigin::mcp), limited);
-    queue.drain();
-    const std::string approval = registry.pending_approvals().at(0).approval;
-    REQUIRE(queue.approval_time_left(approval));
-    CHECK(*queue.approval_time_left(approval) == 120s);
-    clock += 119s;
-    queue.drain();
-    CHECK_FALSE(ready(f));
-    CHECK(*queue.approval_time_left(approval) == 1s);
-    clock += 2s;
-    CHECK(*queue.approval_time_left(approval) == 0s);
-    queue.drain();
-    CHECK(!queue.approval_time_left(approval));
-    REQUIRE(ready(f));
-    CHECK(f.get().error.code == "command.approval_timeout");
-    CHECK(registry.pending_approvals().empty());
-    CHECK(queue.approval_outcome(approval)->error.code == "command.approval_timeout");
-    // A late approval finds nothing to approve.
-    auto late = queue.approve(approval);
-    queue.drain();
-    CHECK(late.get().error.code == "command.unknown_approval");
-    CHECK(deletes == 0);
+    REQUIRE(registry.add(descriptor("toy.noop"), [](const CommandContext&) { return CommandOutput::ok({}); }).ok());
+    CommandQueue queue(registry);
+    queue.bind_to_current_thread();
+    auto waiting = queue.submit(inv("toy.noop"));
+    std::thread second([&] {
+        CHECK_THROWS_WITH_AS(queue.drain(), "command.wrong_thread", std::logic_error);
+        CHECK(queue.invoke(inv("toy.noop")).error.code == "command.wrong_thread");
+    });
+    second.join();
+    CHECK(queue.waiting() == 1);
+    REQUIRE(queue.invoke(inv("toy.noop")).ok);
+    REQUIRE(ready(waiting));
+    CHECK(waiting.get().ok);
 }
 
 TEST_CASE("shutdown completes every future, and later submits complete at once") {
@@ -228,10 +173,9 @@ TEST_CASE("shutdown completes every future, and later submits complete at once")
     auto queued = queue.submit(inv("toy.noop"));
     CHECK(registry.pending_approvals().size() == 1);
 
-    std::thread other([&] { queue.shutdown(); });
-    other.join();
+    queue.shutdown();
     CHECK(queue.is_shut_down());
-    CHECK(parked.get().error.code == "command.shutdown");
+    CHECK(queue.approval_outcome(parked.get().approval)->error.code == "command.shutdown");
     CHECK(queued.get().error.code == "command.shutdown");
     CHECK(registry.pending_approvals().empty());
     auto after = queue.submit(inv("toy.noop"));
@@ -280,7 +224,7 @@ TEST_CASE("peek tells what drain runs next without running it") {
     CHECK(next->invocation.name.empty());
     CHECK(queue.drain(1) == 1);
     CHECK(decided.get().ok);
-    CHECK(b.get().ok);
+    CHECK(b.get().approval == id);
 
     queue.submit(inv("toy.noop"));
     queue.shutdown();

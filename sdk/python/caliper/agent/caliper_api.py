@@ -22,13 +22,20 @@ like one, and an address that is not loopback is refused, so the token is
 never sent off the machine. The token is registered with the scrubber and is
 never logged.
 
-A call may wait while the person decides in the app (up to 120 seconds), so the
-read timeout is 130 seconds. A PNG result (a capture, or `png_base64` in a
+The token of `api.json` is the same for every outside client. When the file sets
+`mcp_connection`, the sidecar opens `GET /v0/mcp/connection` with it and sends the
+private token of that connection from then on, because the app gives the answer of
+a command only to the connection that sent it. The connection stays open until the
+sidecar closes it, because its end revokes the private token.
+
+A review returns its ID at once. An events.wait call can follow that ID
+until a decision or session close. A PNG result (a capture, or `png_base64` in a
 command's result) comes back as an image for the model.
 """
 
 from __future__ import annotations
 
+import asyncio
 import base64
 import binascii
 import json
@@ -36,6 +43,7 @@ import os
 import re
 import struct
 import sys
+from collections.abc import AsyncIterator
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -76,7 +84,6 @@ MAX_RESPONSE_BYTES = 32 << 20
 # under 5 MB, the size limit of one image in a Claude API request.
 MAX_IMAGE_BYTES = (5 * 1000 * 1000 * 3) // 4
 MAX_RESULT_TEXT = 96 << 10
-CALL_TIMEOUT_S = 130.0
 CONNECT_TIMEOUT_S = 5.0
 
 _TOKEN = re.compile(r"^[A-Za-z0-9_\-]{16,256}$")
@@ -100,11 +107,22 @@ class Endpoint:
     host: str
     port: int
     token: str = field(repr=False)
+    mcp_connection: bool = False   # the token is shared, and a connection has its own
 
     @property
     def base_url(self) -> str:
         host = f"[{self.host}]" if ":" in self.host and not self.host.startswith("[") else self.host
         return f"http://{host}:{self.port}"
+
+
+@dataclass(frozen=True)
+class Connection:
+    """The open response of `GET /v0/mcp/connection` and its private token. The
+    iterator stays referenced, because its end closes the socket."""
+
+    response: httpx2.Response
+    chunks: AsyncIterator[bytes]
+    token: str = field(repr=False)
 
 
 @dataclass(frozen=True)
@@ -170,7 +188,7 @@ def parse_api_file(data: bytes) -> Endpoint:
                            "The API file names an address that is not on this machine; the sidecar refuses it.")
     if isinstance(port, bool) or not isinstance(port, int) or not (1 <= port <= 65535):
         raise ApiFileError(CALIPER_BAD_API_FILE, "The API file has no usable port.")
-    return Endpoint(host=host.strip("[]"), port=port, token=token)
+    return Endpoint(host=host.strip("[]"), port=port, token=token, mcp_connection=doc.get("mcp_connection") is True)
 
 
 def read_api_file(path: Path) -> Endpoint:
@@ -298,6 +316,37 @@ def output_from_envelope(envelope: Any) -> ToolOutput:
     return ToolOutput(ok=True, text=_truncate(text), result=result)
 
 
+async def follow_job(api: "CaliperApi", output: ToolOutput) -> ToolOutput:
+    """Subscribe to a command job before another tool needs its output."""
+    if not output.ok or not isinstance(output.result, dict):
+        return output
+    response = output.result.get("response")
+    receipt = response.get("result") if isinstance(response, dict) else output.result
+    if not isinstance(receipt, dict) or set(receipt) != {"job"}:
+        return output
+    job = receipt["job"]
+    query = {"job": job, "snapshot": True}
+    while True:
+        page = await api.call("events.wait", query)
+        if not page.ok:
+            return page
+        if page.result["lost"]:
+            query = {"job": job, "snapshot": True}
+            continue
+        events = page.result["events"]
+        for event in events:
+            if event["state"] == "done":
+                result = event["result"]
+                if response is not None:
+                    result = {**output.result, "response": {**response, "result": result}}
+                return output_from_envelope({"ok": True, "result": result})
+            if event["state"] in ("failed", "cancelled"):
+                return _error(event["code"], event["reason"], event["where"])
+        if not events or events[-1]["state"] == "removed":
+            return _error(COMMAND_FAILED, f"Job {job} left the tray before its result arrived.")
+        query = {"job": job, "cursor": page.result["cursor"], "follow": True}
+
+
 class CaliperApi:
     """Calls Caliper API on behalf of the model. One instance per sidecar, and one
     for each session that `session/new` hands an API file of its own."""
@@ -309,15 +358,65 @@ class CaliperApi:
         # The table's commands whose `agents` flag is false (tools.not_for_agents).
         self._not_for_agents = frozenset(not_for_agents)
         self._endpoint: Endpoint | None = None
+        self._connection: Connection | None = None
+        self._connecting = asyncio.Lock()   # parallel tool calls share one connection
         self._client = httpx2.AsyncClient(
             transport=transport,
             trust_env=False,   # loopback: never through a proxy
             follow_redirects=False,
-            timeout=httpx2.Timeout(CALL_TIMEOUT_S, connect=CONNECT_TIMEOUT_S),
+            # A follow request ends with an event or session close.
+            timeout=httpx2.Timeout(None, connect=CONNECT_TIMEOUT_S),
         )
 
     async def aclose(self) -> None:
+        async with self._connecting:
+            await self._disconnect()
         await self._client.aclose()
+
+    async def _disconnect(self) -> None:
+        held, self._connection = self._connection, None
+        if held is not None:
+            await held.chunks.aclose()
+            await held.response.aclose()
+
+    async def _token(self, endpoint: Endpoint) -> str:
+        """The token for a request: the private one of the connection when the
+        app offers one, else the token of the API file."""
+        if not endpoint.mcp_connection:
+            return endpoint.token
+        async with self._connecting:
+            if self._connection is None:
+                self._connection = await self._connect(endpoint)
+            return self._connection.token if self._connection is not None else endpoint.token
+
+    async def _connect(self, endpoint: Endpoint) -> Connection | None:
+        """Opens the connection, or gives None when the app refuses the token of
+        the file: the request then gets the same refusal and reports it."""
+        request = self._client.build_request("GET", f"{endpoint.base_url}{_API_PREFIX}/mcp/connection",
+                                             headers={"Authorization": f"Bearer {endpoint.token}"})
+        response = await self._client.send(request, stream=True)
+        chunks = response.aiter_raw()
+        try:
+            if response.status_code == 401:
+                await response.aclose()
+                return None
+            length = response.headers.get("Content-Length", "")
+            if response.status_code != 200 or not length.isdecimal() or int(length) > MAX_API_FILE_BYTES:
+                raise ApiFileError(CALIPER_BAD_RESPONSE, f"{PRODUCT_TITLES['http_api']} did not open an MCP connection.")
+            # The read stops at the last byte of the token. One more read would
+            # end the response, and the client would then close the socket.
+            body = b""
+            while len(body) < int(length):
+                body += await anext(chunks)
+            token = body.decode("ascii", "replace")
+            if not _TOKEN.match(token):
+                raise ApiFileError(CALIPER_BAD_RESPONSE,
+                                   f"{PRODUCT_TITLES['http_api']} gave no usable token for the MCP connection.")
+        except BaseException:
+            await response.aclose()
+            raise
+        SCRUBBER.register(token)
+        return Connection(response, chunks, token)
 
     def with_file(self, api_file: Path) -> "CaliperApi":
         """A client like this one that reads another API file: a session's own."""
@@ -336,7 +435,8 @@ class CaliperApi:
         """Sends one request, re-reading the API file once after a refused token."""
         for attempt in (0, 1):
             endpoint = self._load(reload=attempt == 1)
-            h = {"Authorization": f"Bearer {endpoint.token}", "Accept": "application/json, image/png"}
+            token = await self._token(endpoint)
+            h = {"Authorization": f"Bearer {token}", "Accept": "application/json, image/png"}
             if headers:
                 h.update(headers)
             if body is not None:
@@ -356,6 +456,10 @@ class CaliperApi:
                 await response.aclose()
             raw = RawResponse(response.status_code, b"".join(chunks))
             if raw.status_code == 401 and attempt == 0:
+                async with self._connecting:
+                    # Another call can have replaced the refused connection already.
+                    if self._connection is not None and self._connection.token == token:
+                        await self._disconnect()
                 continue
             return raw
         return raw  # pragma: no cover
@@ -370,7 +474,7 @@ class CaliperApi:
                           f"{PRODUCT_TITLES['http_api']} is not reachable. Is Caliper running with the API on?")
         except httpx2.TimeoutException:
             return _error(CALIPER_TIMEOUT,
-                          f"{PRODUCT_TITLES['http_api']} did not answer within {int(CALL_TIMEOUT_S)} seconds.")
+                          f"{PRODUCT_TITLES['http_api']} did not answer.")
         except httpx2.HTTPError as exc:
             return _error(CALIPER_TRANSPORT,
                           f"The call to {PRODUCT_TITLES['http_api']} failed: {describe_exception(exc)}")

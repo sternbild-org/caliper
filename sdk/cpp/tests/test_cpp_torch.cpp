@@ -656,11 +656,11 @@ struct Observation {
 
 // Observe the real adapter at its two boundaries. A CPU slot copier can
 // produce the same bytes, but cannot supply these CUDA destination tensors.
-struct ObservedWrite final : caliper::detail::CudaWrite {
-    std::unique_ptr<caliper::detail::CudaWrite> writer;
+struct ObservedWrite final : caliper::detail::StreamWrite {
+    std::unique_ptr<caliper::detail::StreamWrite> writer;
     std::shared_ptr<Observation> trace;
 
-    void enqueue(const caliper::detail::CudaSlot& dst, caliper::TensorView& input,
+    void enqueue(const caliper::detail::StreamSlot& dst, caliper::TensorView& input,
                  caliper::TensorView* aux) override {
         ++trace->writes;
         writer->enqueue(dst, input, aux);
@@ -675,7 +675,7 @@ struct ObservedWrite final : caliper::detail::CudaWrite {
             ++i;
         }
         auto track = [&](caliper::TensorView& view) {
-            auto* observation = view.to_cpu.target<caliper::detail::CudaObservation>();
+            auto* observation = view.to_cpu.target<caliper::detail::StreamObservation>();
             REQUIRE(observation);
             observation->host = [read = observation->host, log = trace] {
                 ++log->host_reads;
@@ -694,7 +694,7 @@ struct ObservedWrite final : caliper::detail::CudaWrite {
 
 caliper::TensorView observe(const torch::Tensor& x, const std::shared_ptr<Observation>& trace) {
     auto tv = caliper::from_torch(x);
-    auto* stage = tv.to_cpu.target<caliper::detail::CudaStage>();
+    auto* stage = tv.to_cpu.target<caliper::detail::StreamStage>();
     REQUIRE(stage);
     stage->host = [trace, read = stage->host] {
         ++trace->host_reads;
@@ -1024,12 +1024,12 @@ struct BlockedInput {
 
 // Launch a kernel on the writer stream and throw before an event records it.
 // Only the stream can then prove that the kernel ended.
-struct FailedLaunch final : caliper::detail::CudaWrite {
+struct FailedLaunch final : caliper::detail::StreamWrite {
     FailedLaunch(c10::Stream writer, torch::Tensor target) : stream(writer), scratch(std::move(target)) {}
     c10::Stream stream;
     torch::Tensor scratch;
 
-    void enqueue(const caliper::detail::CudaSlot&, caliper::TensorView&, caliper::TensorView*) override {
+    void enqueue(const caliper::detail::StreamSlot&, caliper::TensorView&, caliper::TensorView*) override {
         c10::StreamGuard guard(stream);
         scratch.fill_(1);
         throw std::runtime_error("injected failure after the first kernel");
@@ -1045,8 +1045,8 @@ struct FailedLaunch final : caliper::detail::CudaWrite {
 };
 
 // Let enqueue() succeed. Report failure only when the real write completes.
-struct FailedCompletion final : caliper::detail::CudaWrite {
-    FailedCompletion(std::unique_ptr<caliper::detail::CudaWrite> writer,
+struct FailedCompletion final : caliper::detail::StreamWrite {
+    FailedCompletion(std::unique_ptr<caliper::detail::StreamWrite> writer,
                      std::shared_ptr<std::promise<void>> retired)
         : writer(std::move(writer)), retired(std::move(retired)) {}
 
@@ -1055,7 +1055,7 @@ struct FailedCompletion final : caliper::detail::CudaWrite {
         retired->set_value();
     }
 
-    void enqueue(const caliper::detail::CudaSlot& slot, caliper::TensorView& source,
+    void enqueue(const caliper::detail::StreamSlot& slot, caliper::TensorView& source,
                  caliper::TensorView* aux) override {
         writer->enqueue(slot, source, aux);
     }
@@ -1065,7 +1065,7 @@ struct FailedCompletion final : caliper::detail::CudaWrite {
         return state == caliper::detail::Completion::Ready ? caliper::detail::Completion::Failed : state;
     }
 
-    std::unique_ptr<caliper::detail::CudaWrite> writer;
+    std::unique_ptr<caliper::detail::StreamWrite> writer;
     std::shared_ptr<std::promise<void>> retired;
 };
 
@@ -1460,7 +1460,7 @@ TEST_CASE("a CUDA slot write that fails before its event never blocks close_loca
     reader.finish(reader.hold("heat", 1, *warm, Floats(4, 1), {1, 1}));
 
     auto failing = caliper::from_torch(x);
-    auto* stage = failing.to_cpu.target<caliper::detail::CudaStage>();
+    auto* stage = failing.to_cpu.target<caliper::detail::StreamStage>();
     REQUIRE(stage);
     auto scratch = torch::zeros({2, 2}, device);
     stage->begin = [&](const caliper::TensorView&, const caliper::TensorView*) {
@@ -1515,7 +1515,7 @@ TEST_CASE("A failed CUDA completion leaves the slot unpublished and reusable") {
 
     const auto failed = std::make_shared<Observation>();
     auto input = observe(torch::full({2, 2}, 1.f, device), failed);
-    auto* stage = input.to_cpu.target<caliper::detail::CudaStage>();
+    auto* stage = input.to_cpu.target<caliper::detail::StreamStage>();
     REQUIRE(stage);
     auto retired = std::make_shared<std::promise<void>>();
     auto done = retired->get_future();

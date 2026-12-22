@@ -232,9 +232,13 @@ Caliper does not read `CALIPER_API_TOKEN`. The shell examples in [Caliper API](.
 | `CALIPER_TEST_THREADS` | `int` | `6` | Sets the CPU thread count for `caliper_colormap_exhaustive` and `caliper_colormap_gpu_exhaustive`, from 1 to 6. |
 | `CALIPER_EXHAUSTIVE_RANGES` | `int` | Unset | Limits `caliper_colormap_exhaustive` to its first N ranges for quick memory checks. A partial run always fails. |
 | `CALIPER_GPU_EXHAUSTIVE_CHUNKS` | `int` | `256` | Limits `caliper_colormap_gpu_exhaustive` to its first N of 256 chunks for quick memory checks. A partial run always fails. |
+| `CALIPER_PYTHON` | `path` | Unset | Selects the Python interpreter for the browser test producer. |
+| `CALIPER_WASM_DIR` | `path` | Unset | Selects the WebAssembly views for the browser tests. |
+| `CALIPER_WIRE_FIXTURES` | `path` | Unset | Selects the Caliper Net frames for the interpretation and intervention tests. |
+| `CALIPER_REPLAY_SHOTS` | `path` | Unset | Names a second output folder for replay screenshots. |
 | `CALIPER_VIEWS_REFERENCE` | `path` | Unset | Names a folder of reference PNG images that `web/test/wasm.spec.ts` in Caliper JS compares byte-for-byte against fixed views. |
 | `CALIPER_VIEWS_COMPAT` | `bool` | Unset | Requests a compatibility-mode WebGPU device on every WebAssembly view mount in `web/test/wasm.spec.ts` when equal to `1`. |
-| `CALIPER_COLORMAP_CASES` | `path` | Unset | Names the case file from `caliper_colormap_cases` for `web/test/colormap.spec.ts`, `web/test/shaders.spec.ts`, and `web/test/wasm.spec.ts`. When unset, colormap cases skip. |
+| `CALIPER_COLORMAP_CASES` | `path` | Unset | Names the case file from `caliper_colormap_cases` for `sdk/js/tests/colormap.spec.ts`, `web/test/shaders.spec.ts`, and `web/test/wasm.spec.ts`. When unset, colormap cases skip. |
 <!-- END generated env test -->
 
 `ctest` runs every test binary that opens the stores, and every command-line test, with `CALIPER_DATA_DIR` on a folder in the build tree. See [Testing](../development/testing.md) for how the GPU skip variables behave.

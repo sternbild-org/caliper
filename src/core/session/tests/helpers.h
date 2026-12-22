@@ -14,6 +14,7 @@
 #include <nlohmann/json.hpp>
 
 #include <cstdint>
+#include <cstdlib>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
@@ -99,7 +100,7 @@ inline caliper_builder::CommandResult invoke(caliper_builder::Session& s, const 
     inv.origin = origin;
     inv.group = group;
     inv.merge_key = merge_key;
-    return s.invoke(std::move(inv));
+    return s.follow_job(s.invoke(std::move(inv)));
 }
 
 // Runs a command that must succeed, and returns its result.
@@ -129,10 +130,32 @@ struct HttpReply {
     json json_body() const { return json::parse(body, nullptr, false); }
 };
 
+// The socket of a reply that keeps the connection open. Its end closes the connection.
+struct HeldSocket {
+    int fd = -1;
+    HeldSocket() = default;
+    HeldSocket(const HeldSocket&) = delete;
+    HeldSocket& operator=(const HeldSocket&) = delete;
+    ~HeldSocket() {
+        if (fd >= 0) ::close(fd);
+    }
+};
+
+// Whether `data` holds the head of a reply and all the bytes of its Content-Length.
+inline bool whole_reply(const std::string& data) {
+    const auto end = data.find("\r\n\r\n");
+    if (end == std::string::npos) return false;
+    static const std::string kLength = "\r\nContent-Length: ";
+    const auto at = data.find(kLength);
+    return at < end && data.size() - end - 4 >= std::strtoull(data.c_str() + at + kLength.size(), nullptr, 10);
+}
+
 // Sends raw bytes to 127.0.0.1:<port> and reads until the server closes.
 // The default poll waits for socket data or close without a test time limit.
 // With `close_write` false the client keeps its side open, as a slow client does.
-inline HttpReply http_raw(int port, const std::string& request, int timeout_ms = -1, bool close_write = true) {
+// With `hold` the read ends with the reply, and `hold` keeps the connection.
+inline HttpReply http_raw(int port, const std::string& request, int timeout_ms = -1, bool close_write = true,
+                          HeldSocket* hold = nullptr) {
     HttpReply reply;
     const int fd = ::socket(AF_INET, SOCK_STREAM, 0);
     if (fd < 0) return reply;
@@ -161,14 +184,15 @@ inline HttpReply http_raw(int port, const std::string& request, int timeout_ms =
     if (close_write) ::shutdown(fd, SHUT_WR);
     std::string data;
     char buf[65536];
-    for (;;) {
+    while (!hold || !whole_reply(data)) {
         pollfd p{fd, POLLIN, 0};
         if (::poll(&p, 1, timeout_ms) <= 0) break;
         const ssize_t n = ::recv(fd, buf, sizeof buf, 0);
         if (n <= 0) break;
         data.append(buf, static_cast<std::size_t>(n));
     }
-    ::close(fd);
+    if (hold) hold->fd = fd;
+    else ::close(fd);
     const auto end = data.find("\r\n\r\n");
     if (end == std::string::npos) return reply;
     reply.head = data.substr(0, end);
@@ -179,7 +203,7 @@ inline HttpReply http_raw(int port, const std::string& request, int timeout_ms =
 
 inline HttpReply http(int port, const std::string& method, const std::string& path, const std::string& token,
                       const std::string& body = {}, const std::vector<std::string>& extra = {},
-                      int timeout_ms = -1) {
+                      int timeout_ms = -1, bool close_write = false, HeldSocket* hold = nullptr) {
     std::string req = method + " " + path + " HTTP/1.1\r\nHost: 127.0.0.1:" + std::to_string(port) + "\r\n";
     if (!token.empty()) req += "Authorization: Bearer " + token + "\r\n";
     for (const auto& h : extra) req += h + "\r\n";
@@ -187,7 +211,9 @@ inline HttpReply http(int port, const std::string& method, const std::string& pa
         req += "Content-Type: application/json\r\nContent-Length: " + std::to_string(body.size()) + "\r\n";
     }
     req += "\r\n" + body;
-    return http_raw(port, req, timeout_ms);
+    // Content-Length ends the request. EOF would withdraw a follow before
+    // the worker can send its end.
+    return http_raw(port, req, timeout_ms, close_write, hold);
 }
 
 #endif

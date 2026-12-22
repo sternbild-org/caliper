@@ -28,6 +28,9 @@ import urllib.request
 from collections import Counter
 from pathlib import Path
 
+sys.path.append(str(Path(__file__).resolve().parents[4] / "tests" / "support"))
+from process_end import end_processes
+
 AGENT_DIR = Path(__file__).resolve().parent.parent
 PYTHON_DIR = AGENT_DIR.parents[2] / "sdk" / "python"
 COMMAND_TABLE = AGENT_DIR.parents[1] / "core" / "commands" / "command_table.json"
@@ -116,8 +119,7 @@ def main() -> int:
                               capture_output=True, text=True, env=env, timeout=args.timeout + 60)
         elapsed = time.monotonic() - started
     finally:
-        host.terminate()
-        host.wait(timeout=10)
+        end_processes(host)
 
     (root / "transcript.jsonl").write_text(proc.stdout)
     (root / "harness-stderr.txt").write_text(proc.stderr)

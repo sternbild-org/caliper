@@ -12,7 +12,7 @@ import path from 'node:path';
 import { f32, mockApp, ORIGIN, PAGE_CANVAS, panelData, snapshot, tensorSlot, TOKEN, VIEWS_FILES, WASM,
   type Json } from './blueprint-mock.js';
 import { attachUiPiece, stateDeclarations } from './ui-snapshot.js';
-import { appSideMissing, installAudioContextCounter } from './util.js';
+import { appSideMissing, installAudioContextCounter } from '../../tests/support/browser/util.js';
 
 const WAIT_MS = 90_000;
 const SESSION_URL = `${ORIGIN}/v0/session`;

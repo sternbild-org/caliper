@@ -32,8 +32,9 @@ import shutil
 import subprocess
 import sys
 import tempfile
-import time
 from pathlib import Path
+
+import wasm_views
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 AGENT_DIR = REPO_ROOT / "src" / "agent" / "sidecar"
@@ -46,12 +47,10 @@ CHECK_MACOS_MIN_SCRIPT = REPO_ROOT / "tools" / "check_macos_min.py"
 PACKAGE_WEB_DIR = REPO_ROOT / "sdk" / "python" / "caliper" / "_web"
 EXAMPLES_MNIST_SRC = REPO_ROOT / "examples" / "mnist"
 
-WASM_VIEW_FILES = (
-    "caliper-views-loader.js",
-    "caliper-views.js",
-    "caliper-views.wasm",
-)
+# The wheel and bundle must load on the same system as Caliper SDK
+# (cmake/CaliperMacOSTarget.cmake). The installer creates a CPython 3.12 environment.
 MACOS_MIN_VERSION = "14.0"
+INSTALL_PYTHON = "3.12"
 BUNDLE_IDENTIFIER = "ai.caliperapp.caliper"
 DMG_NAME = "Caliper-macos-arm64.dmg"
 DMG_VOLUME_NAME = "Caliper"
@@ -95,7 +94,7 @@ def _find_tool(name: str, fallback: str | None = None) -> str:
 
 def wasm_views_present(web_dir: Path = PACKAGE_WEB_DIR) -> bool:
     """Return True when all WebAssembly view assets exist and are non-empty."""
-    for name in WASM_VIEW_FILES:
+    for name in wasm_views.FILES:
         path = web_dir / name
         if not path.is_file() or path.stat().st_size == 0:
             return False
@@ -104,11 +103,8 @@ def wasm_views_present(web_dir: Path = PACKAGE_WEB_DIR) -> bool:
 
 def sha256_file(path: Path) -> str:
     """Compute the lowercase hexadecimal SHA-256 digest of a file."""
-    digest = hashlib.sha256()
     with path.open("rb") as fh:
-        for chunk in iter(lambda: fh.read(1 << 20), b""):
-            digest.update(chunk)
-    return digest.hexdigest()
+        return hashlib.file_digest(fh, "sha256").hexdigest()
 
 
 def write_sha256sums(out_dir: Path, filenames: list[str]) -> Path:
@@ -143,45 +139,14 @@ def _ensure_wasm_views(skip_wasm: bool) -> None:
         )
 
 
-def _run_with_retry(
-    cmd: list[str],
-    *,
-    cwd: Path | None = None,
-    env: dict[str, str] | None = None,
-    attempts: int = 3,
-    delay_seconds: float = 3.0,
-    cleanup_fc_tmp_roots: list[Path] | None = None,
-) -> None:
-    last_err: PackageError | None = None
-    for attempt in range(1, attempts + 1):
-        try:
-            _run(cmd, cwd=cwd, env=env)
-            return
-        except PackageError as exc:
-            last_err = exc
-            if attempt >= attempts:
-                break
-            if cleanup_fc_tmp_roots:
-                for root in cleanup_fc_tmp_roots:
-                    for fc_tmp in root.glob("**/CMakeFiles/fc-tmp"):
-                        shutil.rmtree(fc_tmp, ignore_errors=True)
-            print(
-                f"package_macos: attempt {attempt}/{attempts} failed ({exc}); "
-                f"retrying in {delay_seconds:.1f}s...",
-                file=sys.stderr,
-                flush=True,
-            )
-            time.sleep(delay_seconds)
-    assert last_err is not None
-    raise last_err
-
-
 def _build_cmake_targets(work_dir: Path, targets: list[str]) -> Path:
     cmake = _find_tool("cmake")
     build_dir = work_dir / "cmake-package"
     env = dict(os.environ)
     env["MACOSX_DEPLOYMENT_TARGET"] = MACOS_MIN_VERSION
 
+    # Ship optimized binaries and the WGSL compiler. Tests run outside the
+    # bundle and the Python runtime supplies Torch.
     configure_cmd = [
         cmake,
         "-S",
@@ -198,12 +163,7 @@ def _build_cmake_targets(work_dir: Path, targets: list[str]) -> Path:
     if not (build_dir / "CMakeCache.txt").is_file() and shutil.which("ninja"):
         configure_cmd.extend(["-G", "Ninja"])
 
-    _run_with_retry(
-        configure_cmd,
-        cwd=REPO_ROOT,
-        env=env,
-        cleanup_fc_tmp_roots=[build_dir],
-    )
+    _run(configure_cmd, cwd=REPO_ROOT, env=env)
     _run(
         [cmake, "--build", str(build_dir), "--target", *targets, "--parallel"],
         cwd=REPO_ROOT,
@@ -314,12 +274,7 @@ def _build_wheel(work_dir: Path, python_version: str) -> Path:
             )
     wheel_cmd.append(str(REPO_ROOT))
 
-    _run_with_retry(
-        wheel_cmd,
-        cwd=REPO_ROOT,
-        env=env,
-        cleanup_fc_tmp_roots=[REPO_ROOT / "build"],
-    )
+    _run(wheel_cmd, cwd=REPO_ROOT, env=env)
 
     wheels = sorted(wheels_dir.glob("caliper-*.whl"))
     if len(wheels) != 1:
@@ -577,7 +532,7 @@ def package_release(
     cpp_prefix: Path | None = None,
     skip_wasm: bool = False,
     work_dir: Path | None = None,
-    python_version: str = "3.12",
+    python_version: str = INSTALL_PYTHON,
 ) -> Path:
     """Package Caliper.app, C++ package, wheel, installer, and SHA256SUMS into out_dir."""
     _validate_inputs(app_bundle, wheel, cpp_prefix)
@@ -684,8 +639,8 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     )
     parser.add_argument(
         "--python",
-        default="3.12",
-        help="Python version passed to uv build --wheel when building the wheel (default: 3.12).",
+        default=INSTALL_PYTHON,
+        help="Python version for uv build --wheel (default: %(default)s).",
     )
     return parser.parse_args(argv)
 

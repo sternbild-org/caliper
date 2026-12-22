@@ -9,22 +9,24 @@ inputs:
   torch-version:
     description: The torch of the test Python (ACCEPTANCE_TORCH_VERSION of the workflow).
     required: true
-outputs:
-  save-key:
-    description: The primary key unless an exact archive already exists.
-    value: ${{ steps.restore.outputs.cache-hit != 'true' && steps.restore.outputs.cache-primary-key || '' }}
 runs:
   using: composite
   steps:
+    # The package requires Python 3.12 or later. Test the minimum on the native runner.
+    - uses: actions/setup-python@v7
+      with:
+        python-version: '3.12'
+    # The platform, Torch ABI and manifest determine which wheels uv can reuse.
     - id: restore
       uses: actions/cache/restore@v6
       with:
         path: ~/.cache/uv
-        key: uv-acceptance-macos-arm64-interp-agent-torch${{ inputs.torch-version }}-tv0.29.2-${{ hashFiles('pyproject.toml') }}
+        key: uv-acceptance-macos-arm64-interp-agent-torch${{ inputs.torch-version }}-${{ hashFiles('pyproject.toml') }}
         restore-keys: |
           uv-acceptance-macos-arm64-interp-agent-torch${{ inputs.torch-version }}-
           uv-acceptance-macos-arm64-interp-
-    # Installing with uv against the shared uv cache keeps environment creation fast.
+    # Read the dependency ranges directly. The test extra needs a native sender
+    # from this checkout, so install dependencies without a second Caliper wheel.
     - name: Make the test Python
       shell: bash
       env:
@@ -32,18 +34,7 @@ runs:
       run: |
         uv venv --seed --python "$(which python3)" "$RUNNER_TEMP/acceptance-py"
         uv pip install --python "$RUNNER_TEMP/acceptance-py/bin/python" \
-          "torch==$ACCEPTANCE_TORCH_VERSION" \
-          torchvision==0.29.2 \
-          transformers==5.24.0 \
-          transformer-lens==3.9.0 \
-          sae-lens==6.56.3 \
-          nnsight==0.8.4 \
-          "circuit-tracer @ git+https://github.com/decoderesearch/circuit-tracer.git@82996f144b3371ae858ea5713590d004c218f0c2" \
-          "pydantic-ai-slim[anthropic]>=2.74.0,<3" \
-          "anthropic>=2.14.0,<3" \
-          "openai>=3.59.0,<4" \
-          "agent-client-protocol>=1.0,<2" \
-          numpy pyarrow pyyaml anywidget Pillow websockets nanobind "pytest>=9.2.0" "pytest-xdist>=3.8.0" safetensors psutil datasets jsonschema
+          -r pyproject.toml --extra test --extra examples "torch==$ACCEPTANCE_TORCH_VERSION" nanobind
         "$RUNNER_TEMP/acceptance-py/bin/python" - <<'PY'
         import os, pathlib, sysconfig
         purelib = pathlib.Path(sysconfig.get_path("purelib"))
@@ -53,3 +44,11 @@ runs:
         )
         PY
         PYTHONPATH=sdk/python "$RUNNER_TEMP/acceptance-py/bin/python" -c "import torch, torchvision, circuit_tracer, transformer_lens, sae_lens, pydantic_ai, anthropic, openai, acp.schema, pyarrow.parquet, numpy, websockets, caliper, caliper.agent, caliper.interp._service; print('C++ test Python ready, torch', torch.__version__)"
+    # A populated download cache survives a later test failure. Exact keys are immutable.
+    - if: >-
+        ${{ steps.restore.outputs.cache-hit != 'true' && github.ref == 'refs/heads/main' &&
+            (github.event_name == 'push' || github.event_name == 'schedule') }}
+      uses: actions/cache/save@v6
+      with:
+        path: ~/.cache/uv
+        key: ${{ steps.restore.outputs.cache-primary-key }}

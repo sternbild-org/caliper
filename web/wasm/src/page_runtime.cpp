@@ -699,6 +699,12 @@ void page_runtime_draw() {
     ImGui::End();
     ImGui::PopStyleColor();
     ImGui::PopStyleVar(3);
+    // The page has no session and no queue. A value stays local to this page, as each other edit in the
+    // mirror does, and a refusal shows on the control.
+    for (const auto& command : p.runtime.take_control_commands())
+        p.runtime.note_command_result(command.source_panel, command.name,
+                                      caliper_host::apply_local_control(command, &p.mirror.values(), &p.mirror.events()),
+                                      p.runtime.blueprint_generation());
     for (const auto& [panel, actions] : p.audio.pending) emit_ui_audio(panel, actions);
     p.audio.pending.clear();
     if (!p.close_request.empty()) {
