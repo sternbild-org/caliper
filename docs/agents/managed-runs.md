@@ -10,21 +10,15 @@ The Runs panel is hidden. It has no button and no shortcut, and nothing in the a
 
 Each command maps to one Caliper MCP tool with the first dot of its name replaced by `_`, such as `run_start`. The commands run on the frame thread of the app. A command never waits for a child process. Thus `run.start` answers at once with the state `starting`, and the runner finishes startup in the background.
 
-| Command | Arguments | Function |
-|---|---|---|
-| `run.list` | None | Lists the managed runs and the script that you attached yourself |
-| `run.start` | `script`, `args`, `params`, `id`, or `kind: "inference"` with `model`, `dictionary`, `prompt` | Starts a script of the workspace, or local inference, as a managed run |
-| `run.fork` | `run`, `params`, `id`, `step`, `interventions` | Refuses with `run.fork_unavailable`, because Caliper cannot fork a run |
-| `run.stop` | `run`, `kill_after_s` | Stops a run at its next checkpoint, and ends its process after a limit |
-| `run.logs` | `run`, `lines` | Returns the last lines of the output of a run |
+[Run Control and Managed Run Commands](../reference/mcp-commands.md#run-control-and-managed-run-commands) lists the arguments, and [Tools](mcp-server.md#tools) says where to read the limits, the defaults and the result. `run.start` starts a script of the workspace, or local inference ([Inference Runs](interpretation.md#inference-runs)). `run.list` shows the managed runs and the script that you attached yourself, `run.logs` reads the output of a run, and `run.stop` stops a run.
 
-The `script` is a path relative to the workspace, without a `.` or `..` part and without a link. The command fails with `run.script_refused` for any other path, and the message for a file of the workspace gives the path to use. The `params` argument is a list of at most 64 pairs of `name` and `value`, because every schema of the command table is closed. Without `id`, the runner makes the id from the file name of the script and a number, such as `train-1`. An id must match `[a-z0-9-]{1,40}`.
+The path of the script is relative to the workspace, because the review card names the file that runs. Any other path fails with `run.script_refused`, and the message for a file of the workspace gives the path to use. When you give no id, the runner makes the id from the file name of the script and a number, such as `train-1`.
 
 ## Start and State
 
 A managed run can enter the `starting`, `running`, `paused`, `finished`, `exited`, and `failed` states. The runner sends a `run` event of change `runner` each time a run changes state. The agent waits for that event with `events.wait`, or it reads `run.list`. A run enters `running` after its script writes its stream link and the runner connects. A run that ends with exit code 0, or after a stop, enters `exited`. A run that ends with another code, or writes no link file within 120 seconds, enters `failed`.
 
-Each entry of `run.list` has `id`, `managed`, `state`, `script`, `args`, `params`, `parent`, `step`, `exit_code`, `attached`, `stopping` and `error`. The script that you attached yourself, with `--url` or from the landing screen, shows with the id `user` and `managed` false.
+The script that you attached yourself, with `--url` or from the landing screen, shows with the id `user` and `managed` false.
 
 ## Finished Runs
 
@@ -38,7 +32,7 @@ Caliper cannot fork a run. `run.fork` refuses with `run.fork_unavailable`, shows
 
 ## Stop
 
-`run.stop` asks the script to end at its next checkpoint, and the script ends with the exit code 0. When the process is still alive after `kill_after_s` seconds, the runner asks it to end by its process id. After 2 more seconds, the runner ends it by force. The default limit is 10 seconds. A run without a connection yet ends at once. No process outlives the app, because the runner ends every child by its process id when the app closes.
+`run.stop` asks the script to end at its next checkpoint, and the script ends with the exit code 0. When the process is still alive after `kill_after_s` seconds, the runner asks it to end by its process id. After 2 more seconds, the runner ends it by force. A run without a connection yet ends at once. No process outlives the app, because the runner ends every child by its process id when the app closes.
 
 ## Review Cards
 
@@ -46,11 +40,11 @@ A managed run executes Python code on your computer. As a result, `run.start` wa
 
 ## Logs and Files
 
-The runner writes the standard output and the standard error of each run into `output.log` of its folder, `runs/<id>/` in the workspace. The same folder holds the link file and the checkpoint files. `run.logs` returns the last lines of the log, from at most the last 256 KiB of the file. The default is 50 lines, and the most is 200.
+The runner writes the standard output and the standard error of each run into `output.log` of its folder, `runs/<id>/` in the workspace. The same folder holds the link file and the checkpoint files. `run.logs` returns the last lines of the log, from at most the last 256 KiB of the file.
 
 ## Two Runs in One Panel
 
-The app attaches to one run at a time. It attaches to a new run when that run becomes ready. The commands `run.state`, `run.set_param`, `run.action` and `run.pause` take an optional `run` argument. When it names a run that the app does not show, the app switches its attachment to that run at the next frame.
+The app attaches to one run at a time. It attaches to a new run when that run becomes ready. The commands `run.state`, `run.set_param`, `run.action` and `run.pause` can name the run that they act on. When a command names a run that the app does not show, the app switches its attachment to that run at the next frame.
 
 A panel can draw data from a run that the app does not show. The catalog source `run:<id>/<view>` names a series, heatmap, or image view of the managed run `<id>`, such as `run:train-1/loss` or `run:train-1/sample`. The runner reads each view through its own connection and keeps data until the app closes. Each series keeps at most 262,144 values, and each heatmap or image view keeps its latest snapshot. A panel draws these sources as it draws `live:<view>`.
 
@@ -58,15 +52,4 @@ When a heatmap or image view sends step stamps with one shape, the runner keeps 
 
 ## Errors
 
-| Code | Cause |
-|---|---|
-| `command.not_available` | The session has no model runner |
-| `history.conflict` | Caliper detects a change to the reviewed Python interpreter or cannot verify the review data |
-| `run.script_refused` | The script is outside the workspace, or it is not a file |
-| `run.bad_id` | The id does not match `[a-z0-9-]{1,40}` |
-| `run.exists` | A run of this id exists in the workspace |
-| `run.fork_unavailable` | Caliper cannot fork a run |
-| `run.not_found` | No run of this id |
-| `run.not_ready` | The run has no connection yet, or it ended |
-| `run.not_managed` | The command needs a managed run, and `user` is your own script |
-| `run.start_failed` | The interpreter or the process could not start |
+[Managed and Live Runs](../reference/refusal-codes.md#managed-and-live-runs) lists the codes of the run commands. A command also fails with `command.not_available` when the session has no model runner. `run.start` fails with `history.conflict` when Caliper detects a change of the reviewed Python interpreter.

@@ -427,20 +427,11 @@ Inside `ui.luau`, maintain any high-dimensional orthonormal projection basis dir
 
 Each command maps to one Caliper MCP tool, with the first dot of its name replaced by `_`. The commands `piece.check`, `piece.list`, `piece.show`, and `program.read` read. The commands `piece.save`, `piece.copy`, `piece.update`, and `piece.remove` change the workspace or the open blueprint.
 
-| Command | Arguments | Function |
-|---|---|---|
-| `piece.check` | `piece`, `headers` | Checks a piece without saving it. It returns `ok`, the messages with file, line and column, the hash, one item for each pass and the generated header of each half. |
-| `piece.list` | `from`, `match` | Lists pieces, their inputs, parameters, outputs, hashes, halves, and program pins. Workspace rows also list saved instrument IDs. |
-| `piece.show` | `name`, `version`, `from` | Returns one piece with its manifest, its files, its folder and its pins. The newest version of the first source that has the name is the default. |
-| `piece.save` | `name`, `version`, `dry_run` | Moves an inline piece into the workspace and pins its programs to it, in one undo step of the blueprint. |
-| `piece.copy` | `name`, `from`, `version`, `as` | Copies a library, workspace, or inline piece to version 1 under an unused workspace name. The default source is the library. |
-| `piece.update` | `piece`, `base_version` | Writes a new workspace version. Omit the version in `piece` to use the next version. Supply `base_version` to move matching workspace pins in the open blueprint. |
-| `piece.remove` | `name`, `version`, `from` | Removes one workspace version and its folder. |
-| `program.read` | `id`, `resource`, `step`, `first`, `count` | Reads elements of a published resource at a step from the step history. |
+[Piece Library Commands](../reference/mcp-commands.md#piece-library-commands) and [GPU Program Commands](../reference/mcp-commands.md#gpu-program-commands) list the arguments, and [Tools](mcp-server.md#tools) says where to read the results. An agent finds a piece with `piece.list`, reads it with `piece.show` and checks a draft with `piece.check`. `piece.copy` makes an own version of a library piece, `piece.save` moves an inline piece into the workspace, and `piece.update` writes a new version.
 
-`piece.check` composes each pass with the prelude and the generated header, and it compiles it as the script and the viewer compile it. The messages of the compiler name the file and the line in that file. `piece.update` and `piece.save` run the same checks first. `piece.update` returns `name`, `version`, `hash`, `path` and `messages`, and `piece.save` also returns the programs that now pin the piece.
+`piece.check` composes each pass with the prelude and the generated header, and it compiles it as the script and the viewer compile it. The messages of the compiler name the file and the line in that file. `piece.update` and `piece.save` run the same checks first.
 
-Each workspace row in `piece.list` has two usage fields. The `instruments` array lists each saved instrument ID once, in alphabetical order.
+Each workspace row in `piece.list` says which saved instruments and which programs of the open blueprint use the version.
 If Caliper cannot read an instrument, `piece.list` keeps the readable rows and returns a `usage_warning`.
 The `instruments` arrays then contain only the known pins. Remove refuses until Caliper can check all saved instruments.
 Undo and Redo also protect the workspace versions they can restore.
@@ -455,13 +446,13 @@ Undo restores their previous pins. The new version stays in the workspace.
 
 `piece.remove` is destructive and asks for the card of the person when an agent sends it. A pin in the open blueprint, a saved instrument, or undo history gives `piece.in_use`. The refusal names the saved instruments that pin the version. A library piece gives `piece.read_only`. `piece.save` and `piece.update` on a version that exists give `piece.exists`. A command that names a piece that the source lacks gives `piece.not_found`.
 
-`program.create` takes the keys of Program Instances. With `inline`, it adds a whole piece to the inline pieces of the blueprint in the same undo step. `program.patch` changes `piece`, `bind`, `params`, `panel` and `title`. `program.remove` removes an instance as it removes any program.
+`program.create`, `program.patch` and `program.remove` also work on the instance of a piece. `program.create` can add a whole piece to the inline pieces of the blueprint in the same undo step.
 
-`program.read` returns `step`, `count`, `elements` and `kept`. `count` is the number of valid elements of the version at or before `step`, and the cursor step is the default. Each element is the list of the numbers of its fields in order. A vector field gives one number for each component. `count` is at most 1,024 and 16 by default. `kept` holds `versions`, `first` and `last` of the versions that the history holds.
+`program.read` reads the elements of a published resource from the step history, at the cursor step unless the call names a step. It lets an agent check what a derive half wrote. Each element is the list of the numbers of its fields in order. A vector field gives one number for each component.
 
 ## Program Status and Events
 
-`program.status` gives an instance the kind `piece` and its pin. The derive half reports as for any program, with `host`, `state`, `every`, `memory_bytes` and `error`. An instance that draws also has a `draw` object with `state` (`waiting`, `review`, `compiled`, `running`, `refused` or `stopped`), `frame_ms`, `frame_limit_ms`, `memory_bytes`, `memory_limit_bytes`, `resource_step`, `draws`, `instances`, `error` and `warning`. `draws` is the number of draw records that the last encode call of the draw half gave. `instances` is the sum of their instance counts. Both are 0 when that call drew nothing. Both `error.where` and `warning.where` name the pass, such as `draw.passes[1]`.
+`program.status` gives an instance the kind `piece` and its pin. The derive half reports as for any program. An instance that draws also has a `draw` object with the state, the frame time, the memory and the last error of the draw half in the viewer. `draws` is the number of draw records that the last encode call of the draw half gave. `instances` is the sum of their instance counts. Both are 0 when that call drew nothing. Both `error.where` and `warning.where` name the pass, such as `draw.passes[1]`.
 
 The event `program` carries the keys `half` (`derive` or `draw`) and `pass`, the index of the pass or null. An agent waits for the event `compiled` of both halves of an instance before it reads. The changes `warned`, `stopped` and `refused` carry the codes of this page. The event `pick` carries the keys of the next section. [Run Control and Events](run-control-and-events.md) lists all events.
 
@@ -502,13 +493,9 @@ The item is the index of an element of the resource that the item map names. The
 
 A pick in a panel with the option `select` writes a state variable from a field. The field names of a piece are those of its item map. Every draw half of the blueprint also reads the pick through `caliper_selection`. Thus `pick::selected(item)` and `pick::selected_index(index)` let one program mark the head that a pick in another program chose.
 
-`selection.set` makes the same pick without a pointer. With `panel`, `program` and `item`, it picks the element `item` of the item map of that program at the cursor. The program must draw a piece with an item map in that panel. The result is `fields` with the keys of the table above, and the command makes the same event, state writes and linked selection as a click. `clear` removes the selection. The command changes the session and not the blueprint, thus it has no undo step.
+`selection.set` makes the same pick without a pointer. It picks one element of the item map of a program at the cursor. The program must draw a piece with an item map in that panel. The result gives the pick fields, and the command makes the same event, state writes and linked selection as a click. The command changes the session and not the blueprint, thus it has no undo step.
 
-| Code | Cause |
-|---|---|
-| `selection.bad_item` | The program draws no piece in the panel, `item` is not a whole number from 0 to 4,294,967,295, the program has no version at the cursor yet, or `item` lies beyond the valid count |
-| `program.not_found` | The open blueprint has no program of that id |
-| `program.bad_pick` | The piece has no item map, or the item map names no buffer |
+[Selection Commands](../reference/mcp-commands.md#selection-commands) lists the arguments. The command fails when the piece has no item map, when the program has no version at the cursor yet, or when the item lies beyond the valid count.
 
 ## Program Text
 
