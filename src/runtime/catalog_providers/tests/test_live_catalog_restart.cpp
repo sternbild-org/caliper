@@ -1,8 +1,4 @@
-// A run that restarts within one attachment, a correction and a series view that the sender
-// makes again: the kept steps of each sequence are those of the rule that decides a restart,
-// StepHistory's newest step of each series with new_epoch(). Each expected state is the state
-// that the tail append of stamped series left before the per-frame reconcile replaced it
-// (issue #370 lists the sequences whose state is not the wanted one).
+// A stamp identifies a sample of the selected run, independent of arrival order.
 #include <doctest/doctest.h>
 
 #include "runtime/catalog_providers/live_catalog.h"
@@ -109,66 +105,66 @@ struct Restart {
         CHECK_MESSAGE(actual == std::string(expected), "state: \"" << actual << "\""); \
     } while (0)
 
-TEST_CASE("restart: the first value of a second series after another series restarted the run") {
+TEST_CASE("late samples: a late sample in each of two series") {
     Restart r;
     r.frame({{"act", {0, 5}}, {"quiet", {0, 8}}});
     r.frame({{"act", {0, 5, 1, 2, 3, 4, 5, 6}}, {"quiet", {0, 8}}});
-    EXPECT_STATE(r, "act: 0=0 1=2 2=3 3=4 4=5 5=6 6=7 | quiet: 0=0 | latest 6");
+    EXPECT_STATE(r, "act: 0=0 1=2 2=3 3=4 4=5 5=6 6=7 | quiet: 0=0 8=1 | latest 8");
     r.frame({{"act", {0, 5, 1, 2, 3, 4, 5, 6}}, {"quiet", {0, 8, 3}}});
     r.frame({{"act", {0, 5, 1, 2, 3, 4, 5, 6}}, {"quiet", {0, 8, 3}}});
-    EXPECT_STATE(r, "act: 0=0 1=2 2=3 3=4 4=5 5=6 6=7 | quiet: 0=0 3=2 | latest 6");
+    EXPECT_STATE(r, "act: 0=0 1=2 2=3 3=4 4=5 5=6 6=7 | quiet: 0=0 3=2 8=1 | latest 8");
 }
 
-TEST_CASE("restart: two series restart in the same frame") {
+TEST_CASE("late samples: two series receive late samples in one frame") {
     Restart r;
     r.frame({{"act", {0, 5}}, {"quiet", {0, 8}}});
     r.frame({{"act", {0, 5, 1, 2, 3, 4}}, {"quiet", {0, 8, 1, 2}}});
     r.frame({{"act", {0, 5, 1, 2, 3, 4}}, {"quiet", {0, 8, 1, 2}}});
-    EXPECT_STATE(r, "act: 0=0 1=2 2=3 3=4 4=5 | quiet: 0=0 1=2 2=3 | latest 4");
+    EXPECT_STATE(r, "act: 0=0 1=2 2=3 3=4 4=5 5=1 | quiet: 0=0 1=2 2=3 8=1 | latest 8");
 }
 
-TEST_CASE("restart: a late value of the run before arrives after the restart") {
+TEST_CASE("late samples: a later step arrives between corrections") {
     Restart r;
     r.frame({{"act", {0, 5}}, {"quiet", {0, 8}}});
     r.frame({{"act", {0, 5, 1, 2}}, {"quiet", {0, 8, 9}}});
-    EXPECT_STATE(r, "act: 0=0 1=2 2=3 | quiet: 0=0 9=2 | latest 9");
+    EXPECT_STATE(r, "act: 0=0 1=2 2=3 5=1 | quiet: 0=0 8=1 9=2 | latest 9");
     r.frame({{"act", {0, 5, 1, 2, 3, 4, 5, 6}}, {"quiet", {0, 8, 9, 3}}});
     r.frame({{"act", {0, 5, 1, 2, 3, 4, 5, 6}}, {"quiet", {0, 8, 9, 3}}});
-    EXPECT_STATE(r, "act: 0=0 1=2 2=3 3=4 | quiet: 0=0 3=3 | latest 3");
+    EXPECT_STATE(r, "act: 0=0 1=2 2=3 3=4 4=5 5=6 6=7 | quiet: 0=0 3=3 8=1 9=2 | latest 9");
 }
 
-TEST_CASE("restart: the series that restarts is the second view of the frame") {
+TEST_CASE("late samples: the series with a late step is the second view of the frame") {
     Restart r;
     r.frame({{"quiet", {0}}, {"act", {0, 5}}});
     r.frame({{"quiet", {0, 2, 3}}, {"act", {0, 5, 1, 2, 3}}});
     r.frame({{"quiet", {0, 2, 3}}, {"act", {0, 5, 1, 2, 3}}});
-    EXPECT_STATE(r, "act: 0=0 1=2 2=3 3=4 | quiet: 0=0 | latest 3");
+    EXPECT_STATE(r, "act: 0=0 1=2 2=3 3=4 5=1 | quiet: 0=0 2=1 3=2 | latest 5");
 }
 
-TEST_CASE("restart: the series that restarts is the first view of the frame") {
+TEST_CASE("late samples: the series with a late step is the first view of the frame") {
     Restart r;
     r.frame({{"act", {0, 5}}, {"quiet", {0}}});
     r.frame({{"act", {0, 5, 1, 2, 3}}, {"quiet", {0, 2, 3}}});
     r.frame({{"act", {0, 5, 1, 2, 3}}, {"quiet", {0, 2, 3}}});
-    EXPECT_STATE(r, "act: 0=0 1=2 2=3 3=4 | quiet: 0=0 2=1 3=2 | latest 3");
+    EXPECT_STATE(r, "act: 0=0 1=2 2=3 3=4 5=1 | quiet: 0=0 2=1 3=2 | latest 5");
 }
 
-TEST_CASE("restart: a series whose next stamp is not below its last stamp of the run before") {
+TEST_CASE("late samples: a duplicate stamp and an independent series") {
     Restart r;
     r.frame({{"act", {0, 1, 2, 3, 4, 5}}, {"quiet", {2}}});
     r.frame({{"act", {0, 1, 2, 3, 4, 5, 3}}, {"quiet", {2, 6}}});
     r.frame({{"act", {0, 1, 2, 3, 4, 5, 3}}, {"quiet", {2, 6}}});
-    EXPECT_STATE(r, "act: 0=0 1=1 2=2 3=6 | quiet: 2=0 6=1 | latest 6");
+    EXPECT_STATE(r, "act: 0=0 1=1 2=2 3=6 4=4 5=5 | quiet: 2=0 6=1 | latest 6");
 }
 
-TEST_CASE("restart: a correction to a value of the run before the restart") {
+TEST_CASE("late samples: a correction after two late values") {
     Restart r;
     r.frame({{"act", {0, 1, 2, 3, 4, 5}}});
     r.frame({{"act", {0, 1, 2, 3, 4, 5, 3, 4}, {0, 1, 2, 3, 4, 5, 30, 40}}});
-    EXPECT_STATE(r, "act: 0=0 1=1 2=2 3=30 4=40 | quiet: | latest 4");
+    EXPECT_STATE(r, "act: 0=0 1=1 2=2 3=30 4=40 5=5 | quiet: | latest 5");
     r.frame({{"act", {0, 1, 2, 3, 4, 5, 3, 4}, {99, 1, 2, 3, 4, 5, 30, 40}}});
     r.frame({{"act", {0, 1, 2, 3, 4, 5, 3, 4}, {99, 1, 2, 3, 4, 5, 30, 40}}});
-    EXPECT_STATE(r, "act: 0=99 1=1 2=2 3=30 4=40 | quiet: | latest 4");
+    EXPECT_STATE(r, "act: 0=99 1=1 2=2 3=30 4=40 5=5 | quiet: | latest 5");
 }
 
 TEST_CASE("correction: the lowest step of the view loses its stamp") {
@@ -204,7 +200,7 @@ TEST_CASE("made again: a series view begins again with earlier stamps in the nex
     r.frame({{"act", {0, 1, 2, 3, 4}}, {"quiet", {0, 9}}});
     r.frame({{"act", {0, 1, 2}, {20, 21, 22}}, {"quiet", {0, 9}}});
     r.frame({{"act", {0, 1, 2}, {20, 21, 22}}, {"quiet", {0, 9}}});
-    EXPECT_STATE(r, "act: 0=20 1=21 2=22 | quiet: 0=0 | latest 2");
+    EXPECT_STATE(r, "act: 0=20 1=21 2=22 3=3 4=4 | quiet: 0=0 9=1 | latest 9");
 }
 
 TEST_CASE("made again: the view has no values for a frame before it begins again") {
@@ -213,7 +209,7 @@ TEST_CASE("made again: the view has no values for a frame before it begins again
     r.frame({{"act", {}}, {"quiet", {0, 9}}});
     r.frame({{"act", {0, 1, 2}, {20, 21, 22}}, {"quiet", {0, 9}}});
     r.frame({{"act", {0, 1, 2}, {20, 21, 22}}, {"quiet", {0, 9}}});
-    EXPECT_STATE(r, "act: 0=20 1=21 2=22 | quiet: 0=0 | latest 2");
+    EXPECT_STATE(r, "act: 0=20 1=21 2=22 3=3 4=4 | quiet: 0=0 9=1 | latest 9");
 }
 
 TEST_CASE("made again: the view leaves the listing for a frame before it begins again") {
@@ -222,17 +218,17 @@ TEST_CASE("made again: the view leaves the listing for a frame before it begins 
     r.frame({{"quiet", {0, 9}}});
     r.frame({{"act", {0, 1, 2}, {20, 21, 22}}, {"quiet", {0, 9}}});
     r.frame({{"act", {0, 1, 2}, {20, 21, 22}}, {"quiet", {0, 9}}});
-    EXPECT_STATE(r, "act: 0=20 1=21 2=22 | quiet: 0=0 | latest 2");
+    EXPECT_STATE(r, "act: 0=20 1=21 2=22 3=3 4=4 | quiet: 0=0 9=1 | latest 9");
 }
 
-TEST_CASE("first look: the view already holds a restart") {
+TEST_CASE("first look: the view already holds repeated stamps") {
     Restart r;
     r.frame({{"act", {0, 1, 2, 3, 4, 5, 2, 3}, {0, 1, 2, 3, 4, 5, 20, 30}}});
     r.frame({{"act", {0, 1, 2, 3, 4, 5, 2, 3}, {0, 1, 2, 3, 4, 5, 20, 30}}});
-    EXPECT_STATE(r, "act: 0=0 1=1 2=20 3=30 | quiet: | latest 3");
+    EXPECT_STATE(r, "act: 0=0 1=1 2=20 3=30 4=4 5=5 | quiet: | latest 5");
 }
 
-TEST_CASE("restart: the last values of the run before arrive in the frame of the restart") {
+TEST_CASE("late samples: two samples repeat in a single frame") {
     Restart r;
     r.frame({{"act", {0, 1, 2, 3}}});
     r.frame({{"act", {0, 1, 2, 3, 4, 5, 6, 5, 6}}});
@@ -240,21 +236,21 @@ TEST_CASE("restart: the last values of the run before arrive in the frame of the
     EXPECT_STATE(r, "act: 0=0 1=1 2=2 3=3 4=4 5=7 6=8 | quiet: | latest 6");
 }
 
-TEST_CASE("restart: a histogram view before the series in the frame goes back first") {
+TEST_CASE("late samples: a histogram view before the series in the frame goes back first") {
     Restart r;
     r.frame({Restart::histogram("hist", 100), {"act", {99, 100}}});
     r.frame({Restart::histogram("hist", 50), {"act", {99, 100, 51, 52}}});
     r.frame({Restart::histogram("hist", 50), {"act", {99, 100, 51, 52}}});
-    EXPECT_STATE(r, "act: 51=2 52=3 | quiet: | latest 52");
+    EXPECT_STATE(r, "act: 51=2 52=3 99=0 100=1 | quiet: | latest 100");
 }
 
-TEST_CASE("correction: a stamp of the new run moves below other kept steps") {
+TEST_CASE("correction: a duplicate stamp moves below other kept steps") {
     Restart r;
     r.frame({{"act", {0, 1, 2, 3, 4, 5}}});
     r.frame({{"act", {0, 1, 2, 3, 4, 5, 3, 4}, {0, 1, 2, 3, 4, 5, 30, 40}}});
     r.frame({{"act", {0, 1, 2, 3, 4, 5, 3, 1}, {0, 1, 2, 3, 4, 5, 30, 40}}});
     r.frame({{"act", {0, 1, 2, 3, 4, 5, 3, 1}, {0, 1, 2, 3, 4, 5, 30, 40}}});
-    EXPECT_STATE(r, "act: 0=0 1=40 2=2 3=30 4=4 | quiet: | latest 4");
+    EXPECT_STATE(r, "act: 0=0 1=40 2=2 3=30 4=4 5=5 | quiet: | latest 5");
 }
 
 TEST_CASE("correction: a stamp moves below a step that left the view") {
@@ -266,18 +262,15 @@ TEST_CASE("correction: a stamp moves below a step that left the view") {
     EXPECT_STATE(r, "act: 0=0 1=1 2=7 3=3 4=4 5=5 6=6 | quiet: | latest 7");
 }
 
-TEST_CASE("correction: only values without a stamp are rewritten before a restart") {
+TEST_CASE("correction: only values without a stamp are rewritten before a late sample") {
     Restart r;
     r.frame({{"act", {10, INT64_MIN, INT64_MIN, INT64_MIN}, {1, 2, 3, 4}, 4}});
     r.frame({{"act", {INT64_MIN, INT64_MIN, INT64_MIN, INT64_MIN}, {2, 9, 4, 5}, 5}});
     r.frame({{"act", {INT64_MIN, INT64_MIN, INT64_MIN, 5}, {9, 4, 5, 6}, 6}});
-    EXPECT_STATE(r, "act: 5=6 | quiet: | latest 5");
+    EXPECT_STATE(r, "act: 5=6 10=1 | quiet: | latest 10");
 }
 
-// Sources of depth 64. The expected states of the next two sequences are those of the first
-// version of the per-frame reconcile, which keeps more of the steps that the restarted run
-// shares with the run before than the tail append did.
-TEST_CASE("restart: the first look holds more values than the depth and then a restart") {
+TEST_CASE("depth applies to distinct steps after all corrections in the first frame") {
     Restart r;
     Restart::Series act{"act", {}, {}};
     for (int i = 0; i < 100; ++i) act.stamps.push_back(i);
@@ -285,13 +278,15 @@ TEST_CASE("restart: the first look holds more values than the depth and then a r
     act.stamps.push_back(51);
     r.frame({act});
     r.frame({act});
-    EXPECT_STATE(r, "act: 0=0 1=1 2=2 3=3 4=4 5=5 6=6 7=7 8=8 9=9 10=10 11=11 12=12 13=13 14=14 15=15 16=16 17=17 "
-                    "18=18 19=19 20=20 21=21 22=22 23=23 24=24 25=25 26=26 27=27 28=28 29=29 30=30 31=31 32=32 33=33 "
-                    "34=34 35=35 36=36 37=37 38=38 39=39 40=40 41=41 42=42 43=43 44=44 45=45 46=46 47=47 48=48 49=49 "
-                    "50=100 51=101 | quiet: | latest 51");
+    const auto kept = r.history.window("act", 0, 100);
+    REQUIRE(kept.size() == 64);
+    CHECK(kept.front().first == 36);
+    CHECK(kept.back().first == 99);
+    CHECK(r.history.at("act", 50)->second.element(0) == 100);
+    CHECK(r.history.at("act", 51)->second.element(0) == 101);
 }
 
-TEST_CASE("restart: a full source receives values and then a restart in one frame") {
+TEST_CASE("a full source receives new samples and a late correction in one frame") {
     Restart r;
     Restart::Series act{"act", {}, {}};
     for (int i = 0; i < 100; ++i) act.stamps.push_back(i);
@@ -299,8 +294,50 @@ TEST_CASE("restart: a full source receives values and then a restart in one fram
     act.stamps.insert(act.stamps.end(), {100, 101, 90});
     r.frame({act});
     r.frame({act});
-    EXPECT_STATE(r, "act: 36=36 37=37 38=38 39=39 40=40 41=41 42=42 43=43 44=44 45=45 46=46 47=47 48=48 49=49 50=50 "
-                    "51=51 52=52 53=53 54=54 55=55 56=56 57=57 58=58 59=59 60=60 61=61 62=62 63=63 64=64 65=65 66=66 "
-                    "67=67 68=68 69=69 70=70 71=71 72=72 73=73 74=74 75=75 76=76 77=77 78=78 79=79 80=80 81=81 82=82 "
-                    "83=83 84=84 85=85 86=86 87=87 88=88 89=89 90=102 | quiet: | latest 90");
+    const auto kept = r.history.window("act", 0, 101);
+    REQUIRE(kept.size() == 64);
+    CHECK(kept.front().first == 38);
+    CHECK(kept.back().first == 101);
+    CHECK(r.history.at("act", 90)->second.element(0) == 102);
+}
+
+TEST_CASE("series history: a gap in the received series") {
+    Restart r;
+    r.frame({{"act", {0, 10, 20, 30}}});
+    r.frame({{"act", {0, 10, 20, 30, INT64_MIN, INT64_MIN, 60, 70}}});
+    r.frame({{"act", {0, 10, 20, 30, INT64_MIN, INT64_MIN, 60, 70}}});
+    EXPECT_STATE(r, "act: 0=0 10=1 20=2 30=3 60=6 70=7 | quiet: | latest 70");
+    const auto entry = r.catalog.describe("live:act");
+    REQUIRE(entry.entry);
+    CHECK(entry.entry->warnings.empty());
+}
+
+TEST_CASE("series history: a late snapshot of another view on the receive thread") {
+    Restart r;
+    r.history.append_view("live:other", 25, TensorData::allocate(DType::f32, {1}).tensor);
+    r.frame({{"act", {0, 10, 20, 30, 40}}});
+    r.history.append_view("live:other", 45, TensorData::allocate(DType::f32, {1}).tensor);
+    r.history.append_view("live:other", 15, TensorData::allocate(DType::f32, {1}).tensor);
+    r.frame({{"act", {0, 10, 20, 30, 40, 50}}});
+    r.frame({{"act", {0, 10, 20, 30, 40, 50}}});
+    EXPECT_STATE(r, "act: 0=0 10=1 20=2 30=3 40=4 50=5 | quiet: | latest 50");
+    const auto entry = r.catalog.describe("live:act");
+    REQUIRE(entry.entry);
+    CHECK(entry.entry->warnings.empty());
+}
+
+TEST_CASE("series history: an evaluation reply at an older step") {
+    Restart r;
+    const auto parsed = blueprint::parse_toml(
+        "caliper_blueprint = 4\n[[source]]\nid = 'act'\ncatalog = 'live:act'\nhistory = 65536\n"
+        "[[source]]\nid = 'reply'\ncatalog = 'live:eval.reply.scan'\nhistory = 0\n");
+    REQUIRE(parsed.ok());
+    r.history.configure(parsed.blueprint);
+    r.frame({{"act", {1270, 1280, 1290, 1300, 1310}}});
+    r.history.append_view("live:eval.reply.scan", 1300, TensorData::allocate(DType::f32, {4}).tensor);
+    r.frame({{"act", {1270, 1280, 1290, 1300, 1310, 1320, 1330}}});
+    r.history.append_view("live:eval.reply.scan", 1295, TensorData::allocate(DType::f32, {4}).tensor);
+    r.frame({{"act", {1270, 1280, 1290, 1300, 1310, 1320, 1330, 1340}}});
+    r.frame({{"act", {1270, 1280, 1290, 1300, 1310, 1320, 1330, 1340}}});
+    EXPECT_STATE(r, "act: 1270=0 1280=1 1290=2 1300=3 1310=4 1320=5 1330=6 1340=7 | quiet: | latest 1340");
 }
