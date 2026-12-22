@@ -64,7 +64,8 @@ struct HistoryRecord {
     std::size_t cost = 0;                        // set by the history
 };
 
-// A checkpoint shares a step's records until a merge or a history move changes them.
+// Snapshots share immutable records. A merge or a move edits a new vector
+// because an earlier snapshot can outlive the registry lock.
 class HistoryRecords {
 public:
     const auto& front() const { return data_->front(); }
@@ -77,7 +78,7 @@ public:
     auto size() const { return data_->size(); }
     bool empty() const { return data_->empty(); }
     auto& edit() {
-        if (data_.use_count() != 1) data_ = std::make_shared<std::vector<HistoryRecord>>(*data_);
+        data_ = std::make_shared<std::vector<HistoryRecord>>(*data_);
         return *data_;
     }
     void push_back(HistoryRecord record) { edit().push_back(std::move(record)); }
