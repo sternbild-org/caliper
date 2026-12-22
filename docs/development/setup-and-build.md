@@ -309,6 +309,53 @@ The commands `refs`, `callers` and `def` take a file, a line and a column. Lines
 python3 tools/code_lookup.py refs src/protocol/base/app_paths.h 43 13
 ```
 
+### Code Operations
+
+`diagnose` shows errors and warnings for the file on disk without a build. It cannot detect link errors or check code that only another configuration compiles.
+
+```sh
+python3 tools/code_lookup.py diagnose src/core/blueprint/annotation.cpp
+```
+
+For C++, `diagnose` also reports missing and unused includes. Only the command uses strict clangd checks, and the editor keeps its own settings. `fix-includes` lists the proposed changes. It writes nothing because clangd can suggest private platform headers for types and macros that public headers supply.
+
+```sh
+python3 tools/code_lookup.py fix-includes src/protocol/net/http_door.cpp
+```
+
+`unused` lists uses outside declarations and definitions and returns status 1 if it finds a use. The server can miss uses through macros, names that strings construct and calls from another language.
+
+```sh
+python3 tools/code_lookup.py unused src/protocol/base/app_paths.h 43 13
+```
+
+`rename` applies the server edits and prints the edit count for each file. A word search of tracked files lists each match that remains as `not changed`. Check these matches because comments, strings, documentation and export aliases can retain the old name.
+
+```sh
+python3 tools/code_lookup.py rename src/compute/gfx/core.cpp 244 20 kHandleGenerationLimit
+```
+
+For syntax searches, `sgconfig.yml` maps `.h` and `.inc` to C++ in ast-grep, which cannot resolve names or expand macros.
+
+### File Moves
+
+`tools/move_files.py` reads a rules file with three tab-separated fields per line. The first `file` or `prefix` match sets the destination. A prefix ends with a slash on both sides. A `rename` rule uses a regular expression on the complete destination path. A path without a match stays in place.
+
+```text
+file	src/core/old.h	src/core/types/value.h
+prefix	tests/old/	tests/new/
+```
+
+Keep the rules file outside the checkout or commit it before the move. Preview the paths, then use `--apply` in a clean checkout. The command stages the moves and updates literal paths in includes, CMake files, documentation, test lists and TypeScript imports. Check the staged diff for paths that code constructs from parts.
+
+```sh
+python3 tools/move_files.py ../rules.tsv
+python3 tools/move_files.py ../rules.tsv --apply
+git diff --cached
+```
+
+### Module Lookup
+
 Use the [documentation environment](#reference-generation-and-documentation-preview) for `tools/module_map.py`. The command accepts a path or a unique module name. It lists the layer, targets, test commands and documentation pages that name paths in the module. The compilation database identifies targets that compile files in the module.
 
 The map lists CTest entries by registration site, test executable or script. A shared executable can include tests for other modules. The map also lists Python tests and Playwright specs by folder. Without a configured build, the layer, pages, Python tests and Playwright specs remain available.
@@ -317,7 +364,7 @@ The map lists CTest entries by registration site, test executable or script. A s
 .docs-venv/bin/python tools/module_map.py show src/core/session
 ```
 
-Add `--json` to either command for use in a script. Use `all --json` in place of `show PATH` for all modules. Without a compilation database, `targets` is `null` and the list of tests excludes CTest entries.
+Add `--json` to the lookup or module command for use in a script. Use `all --json` in place of `show PATH` for all modules. Without a compilation database, `targets` is `null` and the list of tests excludes CTest entries.
 
 ## Unused Code Checks
 

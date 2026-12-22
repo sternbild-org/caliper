@@ -266,7 +266,7 @@ Run `python -m unittest tests/commands/tools/test_boundaries.py` for the isolate
 - `python tools/registry.py --check`: Fails if generated registry files or listed literal copies drift from `registry/`.
 - `python tools/check_doc_references.py`: Fails on broken links or anchors, stale paths, unknown commands or Caliper CLI subcommands, or unknown Python symbols in `docs/`, `AGENTS.md`, `CONTRIBUTING.md`, and `README.md`.
 - `python -m unittest tests/commands/tools/test_doc_generators.py tests/commands/tools/test_check_doc_references.py tests/commands/tools/test_registry.py tests/commands/tools/test_registry_demos.py tests/commands/tools/test_ctest_summary.py tests/commands/tools/test_sanitizer_expectations.py tests/commands/tools/test_sanitize_summary.py -v`: Runs generator, registry, and checker unit tests. The site examples tests run in the Site workflow.
-- `python -m unittest tests/commands/tools/test_code_lookup.py tests/commands/tools/test_module_map.py -v` checks [Code Navigation](setup-and-build.md#code-navigation) without a language server or a configured build.
+- `python -m unittest tests/commands/tools/test_code_lookup.py tests/commands/tools/test_module_map.py tests/commands/tools/test_move_files.py -v` checks [Code Navigation](setup-and-build.md#code-navigation) without a language server or a configured build.
 - `mkdocs build --strict`: Checks a strict build of the docs site, and generates [Packages and Dependencies](../reference/packages-and-dependencies.md) through `mkdocs-gen-files`.
 
 ## Caliper JS Tests
