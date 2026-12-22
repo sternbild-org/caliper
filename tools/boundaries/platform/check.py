@@ -5,7 +5,7 @@ from pathlib import PurePosixPath
 import re
 
 from tools import git_base
-from tools.boundaries.check import NATIVE
+from tools.native_source import SOURCE_SUFFIXES
 from tools.registry_devices import adapter_folders
 
 FOLDERS = {"src", "sdk", "examples", "web", "tests", "tools", "cmake"}
@@ -40,7 +40,7 @@ CONDITION = re.compile(r"^[ \t]*#[ \t]*((?:if|elif)(?:n?def)?\b[^\n]*)", re.M)
 
 def shared(name):
     path = PurePosixPath(name)
-    if path.suffix not in NATIVE or path.parts[0] not in FOLDERS:
+    if path.suffix not in SOURCE_SUFFIXES or path.parts[0] not in FOLDERS:
         return False
     if any(folder in path.parents for folder in PLATFORMS + ADAPTERS):
         return False

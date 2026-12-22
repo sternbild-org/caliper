@@ -5,15 +5,13 @@ from importlib import import_module
 from pathlib import Path
 
 from tools.git_base import tree_files
-
-# The suffixes of C, C++, Objective-C and CUDA sources, headers and inline files.
-NATIVE = {".c", ".cc", ".cpp", ".cu", ".cuh", ".cxx", ".h", ".hh", ".hpp", ".hxx", ".inc", ".inl", ".m", ".mm"}
+from tools.native_source import SOURCE_SUFFIXES
 
 
 def sources(root, folders):
     for name in tree_files(root):
         path = Path(name)
-        if path.parts[0] in folders and path.suffix in NATIVE and (root / path).is_file():
+        if path.parts[0] in folders and path.suffix in SOURCE_SUFFIXES and (root / path).is_file():
             yield path
 
 
