@@ -101,6 +101,8 @@ A worker is a thread that an object starts for its own work. The table gives eac
 | Instrument service socket | `Server` in `service_server.cpp` | None | A failed read or a store call past 10,000 ms ends the lane. |
 | Web client connection | `SocketClient` (`sdk/js/client/socket.ts`) | BYE sets the ended state for each reason | Each other close starts a new connection. |
 
+The native sender reports the last connection close in `stats()["last_close"]`. The fields `code` and `reason` give the socket result. When the sender requested the close, `requested_code` and `requested_reason` preserve its first request. The socket can report loss before the peer receives that request. Neither result ends a run.
+
 ## Teardown Paths
 
 At a workspace change and at quit, the frame thread submits `session.close`. It draws frames and drains replies until the session ends. The table gives the subsequent calls.

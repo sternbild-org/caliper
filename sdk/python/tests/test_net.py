@@ -2531,6 +2531,47 @@ def test_control_queue_is_bounded_for_a_peer_that_never_reads(server, mode, monk
     assert caliper.show(W, name="w") is False         # still returns at once, nothing attached
 
 
+@pytest.mark.parametrize("mode", ["native"], indirect=True)
+def test_native_close_reports_the_cause_behind_blocked_output(server, monkeypatch):
+    """A last socket error must preserve the server's first close reason."""
+    closed = Future()
+    on_control = server._on_control
+
+    def record(kind, conn, frame):
+        on_control(kind, conn, frame)
+        if kind == "closed":
+            closed.set_result(frame)
+
+    monkeypatch.setattr(server, "_on_control", record)
+
+    class SilentViewer(RawViewer):
+        # Read the PING without the automatic PONG. Then leave the socket unread.
+        _decode = staticmethod(w.decode)
+
+    with SilentViewer(server) as viewer:
+        viewer.send(w.Hello("viewer"))
+        viewer.expect(lambda m: isinstance(m, w.Views) and m.session == server.session, "attached VIEWS")
+        viewer.expect(lambda m: type(m) is w.Ping, "PING")
+        conn, = server.stats()["connections"]
+        # Use the large heatmap from the shutdown case. Confirm backpressure on a later control.
+        data = np.zeros((2048, 2048), np.float32)
+        dv = {"source": "s", "index": {}, "reduce": {}, "budget": {}}
+        snapshot = w.encode(w.Snapshot(1, "w", 1, 1, w.Kind.HEATMAP, dv, data))
+        assert server.nio.send(conn["id"], snapshot)
+        assert server.nio.send(conn["id"], w.encode(w.Pong(0)))
+        assert server.nio.listen(server.port) == server.port
+        assert server.stats()["connections"][0]["control_frames"]
+        viewer.send(w.Attach("no-such-session"))
+        reason = closed.result()
+        assert server.stats()["producer"]["overflow_closed"] == 0
+        assert b"The peer did not answer the ping." in reason
+        result = json.loads(reason)
+        assert result["requested_code"] == 4004
+        assert result["code"] == 1006
+        assert result["reason"] == "the peer stopped reading the socket output"
+        assert server.stats()["last_close"] == {"id": conn["id"], **result}
+
+
 def test_producer_state_broadcasts_coalesce_without_overflow(server, mode):
     """Rapid producer-originated state broadcasts (CONTROLS, SELECTION per space,
     unrequested PROGRAM_STATE, and VIEWS) coalesce in place for a stalled viewer

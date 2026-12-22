@@ -355,6 +355,7 @@ class NativeServer(NetServer):
                 raise ValueError(f"port must be in 0..65535, got {port}")
         self.token = secrets.token_urlsafe(24)
         self.counters = collections.Counter()
+        self._last_close = None
         self.closed = False
         pid = os.getpid()
         self.identity = {"id": f"clp-{pid}-{secrets.token_hex(3)}", "script": _script_name(),
@@ -500,6 +501,7 @@ class NativeServer(NetServer):
                 link.attachment += 1
                 p.attached_changed(-1)
         elif kind == "closed":
+            self._last_close = {"id": conn, **json.loads(frame)} if frame else None
             p.by_conn.pop(conn, None)
             p.links.discard(link)
             link.close()
@@ -519,7 +521,7 @@ class NativeServer(NetServer):
                      for name, v in self.ring.views.items()}
         return {"url": self.url, "port": self.port, "session": self.session, "sender": "native",
                 "closed": self.closed, "attached": self.transport.n_attached,
-                "connections": n["connections"], "views": views, "ring": dict(self.ring.counters),
+                "connections": n["connections"], "last_close": self._last_close, "views": views, "ring": dict(self.ring.counters),
                 "server": {**dict(self.counters), "http_requests": n["http_requests"],
                            "refused": n["refused"]},
                 "producer": {**dict(self.producer.counters), "native_published": n["published"],
