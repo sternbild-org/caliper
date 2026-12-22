@@ -12,6 +12,16 @@ import check_reach  # noqa: E402
 
 
 class ReachTests(unittest.TestCase):
+    def test_unit_selection_keeps_excluded_files_in_their_own_job(self):
+        root = "tests/commands/tools"
+        boundary = f"{root}/test_boundaries.py"
+        selection = (f"git ls-files -z -- {root}/test_check_reach.py {boundary} ':!{boundary}' "
+                     "| xargs -0 -r python -m unittest -v")
+        cases = set(check_reach.unit_selection(selection))
+        self.assertIn(f"{root}/test_check_reach.py::ReachTests.{self.id().split('.')[-1]}", cases)
+        self.assertEqual({case.partition("::")[0] for case in cases}, {f"{root}/test_check_reach.py"})
+        self.assertEqual(list(check_reach.unit_selection(f"python -m unittest {boundary}")), [boundary])
+
     def test_only_the_selected_kind_and_its_parents_have_a_job(self):
         config = {
             "configurePresets": [{"name": "base", "hidden": True}, {"name": "app", "inherits": "base"}],

@@ -82,6 +82,35 @@ def unit_cases(suite):
             yield test.id()
 
 
+def unit_selection(line):
+    """Read the file selectors without a shell or imports of another job's linters."""
+    command, _, args = line.partition(" -m unittest ")
+    if command.strip() in ("python", "python3"):
+        for arg in shlex.split(args):
+            if arg.endswith(".py"):
+                yield arg
+        return
+
+    files, _, runner = command.partition("|")
+    selector = shlex.split(files)
+    if (selector[:4] != ["git", "ls-files", "-z", "--"]
+            or shlex.split(runner) != ["xargs", "-0", "-r", "python"]):
+        raise SystemExit(f"Unknown unittest selector: {line}")
+    # Match the import path of python -m unittest at the repository root.
+    sys.path.insert(0, str(Path.cwd()))
+    loader = unittest.TestLoader()
+    paths = tracked(*selector[4:])
+    modules = [path.removesuffix(".py").replace("/", ".") for path in paths]
+    suite = loader.loadTestsFromNames(modules)
+    if loader.errors or not suite.countTestCases():
+        raise SystemExit(loader.errors or f"No tests for {files}")
+    for case in unit_cases(suite):
+        # A suite can import cases from a sibling under its short module name.
+        module, cls, method = case.rsplit(".", 2)
+        path = Path(sys.modules[module].__file__).resolve().relative_to(Path.cwd())
+        yield f"{path.as_posix()}::{cls}.{method}"
+
+
 def other_suites(sidecar):
     """Collect in the Mac environment after the native Python modules and browser packages exist."""
     steps = list(workflows())
@@ -98,18 +127,9 @@ def other_suites(sidecar):
                 expr = ["-m", args[args.index("-m") + 1]] if "-m" in args else []
                 for case in python_cases(roots + expr):
                     covered[case].add(job)
-            elif " -m unittest discover " in line:
-                args = shlex.split(line)
-                root = Path(args[args.index("-s") + 1])
-                # Match the import path of python -m unittest at the repository root.
-                sys.path.insert(0, str(Path.cwd()))
-                loader = unittest.TestLoader()
-                suite = loader.discover(str(root))
-                if loader.errors or not suite.countTestCases():
-                    raise SystemExit(loader.errors or f"No tests in {root}")
-                for case in unit_cases(suite):
-                    module, _, method = case.partition(".")
-                    covered[f"{root}/{module}.py::{method}"].add(job)
+            elif " -m unittest " in line:
+                for case in unit_selection(line):
+                    covered[case].add(job)
             elif line.strip().startswith(("python tests/", "python3 tests/")):
                 covered[shlex.split(line)[1]].add(job)
             elif line.strip().startswith("cargo test "):
