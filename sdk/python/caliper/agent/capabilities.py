@@ -36,13 +36,12 @@ context length of 8,192 tokens for an OpenAI-compatible model.
 from __future__ import annotations
 
 import json
-import os
-import tempfile
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from .._whole_file import Durability, write_whole_file
 from .keyguard import SCRUBBER
 from .probe import MAX_ID_CHARS, Capability, ProbeResult
 
@@ -229,18 +228,9 @@ class ProbeCache:
             return False
         try:
             self.folder.mkdir(parents=True, exist_ok=True, mode=0o700)
-            fd, tmp = tempfile.mkstemp(prefix=".model-capabilities.", suffix=".tmp", dir=self.folder)
-            try:
-                with os.fdopen(fd, "w", encoding="utf-8") as f:
-                    f.write(text)
-                os.chmod(tmp, 0o600)
-                os.replace(tmp, self.path)
-            except BaseException:
-                try:
-                    os.unlink(tmp)
-                except OSError:
-                    pass
-                raise
+            # A lost cache costs one new probe, thus no sync to the disk. The cache names the
+            # models of the person, thus owner only.
+            write_whole_file(self.path, text.encode("utf-8"), Durability.PROCESS, owner_only=True)
         except OSError as exc:
             self.warnings.append(f"The capability cache cannot be written ({exc.strerror or 'error'}).")
             return False
