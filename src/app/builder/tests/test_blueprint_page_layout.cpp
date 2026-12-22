@@ -18,6 +18,7 @@
 #include "runtime/ui/sternbild_fonts.h"
 #include "runtime/ui/sternbild_theme.h"
 
+#include <core/commands/journal.h>
 #include <core/session/session.h>
 #include "core/workspace/workspace_files.h"
 
@@ -189,6 +190,36 @@ void write_instrument(const std::filesystem::path& ws, const std::string& id, co
 }
 
 }  // namespace
+
+TEST_CASE("blueprint page: a window open records the saved instrument and tells another client") {
+    namespace cb = caliper_builder;
+    const auto ws = blueprint_test::fresh_dir("window-open");
+    write_instrument(ws, "meter", "Meter");
+    HeadlessPageUi ui;
+    PageSession fixture(ws);
+    auto& session = *fixture.app.session();
+    cb::CommandInvocation watch;
+    watch.name = "events.wait";
+    watch.origin = cb::CommandOrigin::api;
+    watch.connection = "observer";
+    watch.args = {{"cursor", session.events().latest()}, {"kinds", {"blueprint"}}, {"follow", true}};
+    fixture.open("meter");
+    auto read = session.queue().submit(std::move(watch));
+    fixture.app.frame();
+    const auto result = read.get();
+    REQUIRE_MESSAGE(result.ok, result.error.message);
+    const auto& events = result.result.at("events");
+    REQUIRE(events.size() == 1);
+    CHECK(events.front().at("command") == "instrument.open");
+    CHECK(events.front().at("instrument") == "meter");
+    CHECK(events.front().at("origin") == "ui");
+    const auto journal = cb::read_journal(session.workspace() + "/journal/commands.jsonl");
+    REQUIRE(journal.events.size() == 1);
+    CHECK(journal.events.front().name == "instrument.open");
+    CHECK(journal.events.front().args.at("id") == "meter");
+    CHECK(journal.events.front().origin == cb::CommandOrigin::ui);
+    CHECK(journal.events.front().ok);
+}
 
 TEST_CASE("live click driver: Detach uses the verified position for the press") {
     HeadlessPageUi ui;

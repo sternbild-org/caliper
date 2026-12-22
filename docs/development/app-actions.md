@@ -19,7 +19,7 @@ The table names the operation that needs a command in that case.
 | Automatic launch at startup | `application.cpp`, `launch_instrument` before session startup | Direct launch by index | Window |
 | Launch through the instrument route | `api.cpp`, `api_launch` | `app.launch` in an open session. Direct launch before a session. | Caliper API and agents |
 | Restart a quarantined library | `instruments.cpp`, `restart_instrument` | Direct unload and restart | Window |
-| Open a saved instrument or select its tab | `instruments.cpp`, `note_blueprint_instruments`, and `frame_loop.cpp`, `finish_tab_input` | `instrument.open` | Window, Caliper API and agents |
+| Open a saved instrument or select its tab | `instruments.cpp`, `request_blueprint_open`, and `frame_loop.cpp`, `finish_tab_input` | `instrument.open` | Window, Caliper API and agents |
 | Show the open document again | `instruments.cpp`, `open_blueprint_page` | Direct page selection without a file read | Window |
 | Open a blueprint outside the workspace | `instruments.cpp`, `launch_blueprint_instrument` calls `enter_file` | Direct page selection through the launch handler | Same callers as `app.launch` |
 | New instrument | `instruments.cpp`, `new_blueprint` and `note_drops` | `blueprint.new` | Window, Caliper API and agents |
@@ -33,6 +33,11 @@ The table names the operation that needs a command in that case.
 | Detach | `live.cpp`, `detach_live` | Direct release of the attachment | Window |
 
 ## Session Results
+
+The window submits `instrument.open` with the saved instrument ID when the session is ready.
+At startup, the window keeps the request until the session opens.
+If the demo script expects an answer, the window reads that answer before it submits the next request.
+The journal records the open. A `blueprint` event gives the command and the saved instrument ID to other clients.
 
 A file drop uses one `data.import` job for the list of paths.
 The start screen uses the open blueprint. The live page keeps a blueprint with unsaved changes.

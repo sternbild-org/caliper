@@ -78,6 +78,16 @@ std::string CaliperApp::workspace_instrument_id(const caliper_host::InstrumentEn
     return loader_->saved_id(a);
 }
 
+void CaliperApp::request_blueprint_open(const std::string& id, const caliper_api::CommandSource& source) {
+    // Submit in input order. Only a session that has yet to open or a demo that owns
+    // the page's answer slot needs to defer the request.
+    if (!mnist_script_open_inflight_ && pending_blueprint_open_.empty() &&
+        blueprint_page_->request_open(*session_, id, source)) return;
+    pending_blueprint_open_ = id;
+    pending_blueprint_source_ = source;
+    pending_mnist_script_open_ = false;
+}
+
 // Once per frame, after the session's: a pending launch of a workspace
 // blueprint-based instrument goes out as instrument.open, its refusal goes to
 // Activity, and every instrument.open that succeeded shows the blueprint
@@ -362,9 +372,7 @@ bool CaliperApp::launch_blueprint_instrument(int idx, std::string* why, const ca
     session_->ensure_open();
     const std::string ws_id = workspace_instrument_id(loader_->at(idx));
     if (!ws_id.empty()) {
-        pending_blueprint_open_ = ws_id;
-        pending_blueprint_source_ = source;
-        pending_mnist_script_open_ = false;
+        request_blueprint_open(ws_id, source);
         return true;
     }
     if (page_ == AppPage::Instrument) leave_instrument_page(active_instrument_);

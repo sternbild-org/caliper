@@ -169,6 +169,7 @@ private:
     void enter_instrument(int idx);
     void request_new_instrument();
     bool launch_blueprint_instrument(int idx, std::string* why, const caliper_api::CommandSource& source = {"ui"});
+    void request_blueprint_open(const std::string& id, const caliper_api::CommandSource& source);
     void note_blueprint_open_answers();
     void new_blueprint(const std::string& title);
     void on_drop(std::vector<std::string> paths);

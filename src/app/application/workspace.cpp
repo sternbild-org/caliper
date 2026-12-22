@@ -472,9 +472,7 @@ void CaliperApp::open_first_instrument() {
         open_blueprint_page();
         return;
     }
-    pending_blueprint_open_ = first;
-    pending_blueprint_source_ = {"ui"};
-    pending_mnist_script_open_ = false;
+    request_blueprint_open(first, {"ui"});
 }
 
 // Switches the active workspace cleanly between frames (never while an
