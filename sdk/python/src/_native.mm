@@ -781,7 +781,7 @@ public:
         d["width"] = info.width;
         d["height"] = info.height;
         d["device"] = "other";
-        if (const auto* row = caliper::device::description(info.device))
+        if (const auto* row = caliper::device::description(static_cast<CaliperDeviceKind>(info.device)))
             d["device"] = row->kind == caliper::device::host_kind ? row->torch : row->adapter;
         d["updates"] = info.updates;
         d["last_update_ms"] = info.last_update_ms;
