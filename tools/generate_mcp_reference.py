@@ -212,7 +212,7 @@ def render_markdown(commands: list[dict]) -> str:
             [
                 "## Session-Only Commands",
                 "",
-                "Commands with `agents: false` belong to the person: the history moves of the desktop application, the decision on a review card, which the browser session of Caliper Web also sends, and the side chat's conversation, which only the desktop application sends.",
+                "Commands with `agents: false` belong to the person: the history moves of the desktop application, the decision on a review card, which the browser session of Caliper Web also sends, the side chat's conversation and the approval of a foreign piece, which only the desktop application sends, and the page snapshot that Caliper Web reads.",
                 "The `caliper-mcp` server omits them from `tools/list` and refuses them for `mcp` and `agent` origins.",
                 "",
                 "| Command | Effect | Flags | Arguments | Brief | Summary |",

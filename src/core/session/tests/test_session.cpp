@@ -95,13 +95,12 @@ TEST_CASE("opening a workspace makes its folders, binds every windowless command
     CHECK(second.error.code == caliper_codes::kSessionStateOwned);
     for (const char* dir : {"loaders", "instruments", "journal", "tensors"}) CHECK(fs::is_directory(f.ws + "/" + dir));
     CHECK(fs::exists(f.ws + "/workspace.duckdb"));
-    CHECK(f.s->registry().descriptors().size() == command_table().size() + 1);
-    CHECK(f.s->registry().is_bound("provenance.approve"));
-    CHECK(find_command_descriptor("provenance.approve") == nullptr);
-    const auto prov = f.s->registry().descriptor("provenance.approve");
-    REQUIRE(prov.has_value());
-    CHECK_FALSE(prov->agents);
-    CHECK(prov->brief.find("piece or program") != std::string::npos);
+    // The table states each command that a session takes, thus GET /v0/commands lists them all.
+    for (const auto& d : f.s->registry().descriptors()) {
+        CAPTURE(d.name);
+        CHECK(find_command_descriptor(d.name) != nullptr);
+    }
+    CHECK(f.s->registry().descriptors().size() == command_table().size());
     for (const auto& d : command_table()) {
         CAPTURE(d.name);
         const bool app = std::find(session_host_commands().begin(), session_host_commands().end(), d.name) !=
