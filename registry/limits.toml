@@ -1220,7 +1220,7 @@ bindings = [
     "src/core/blueprint/control.h",
     "src/runtime/scene/scene.h",
     "sdk/python/caliper/_controls_types.py",
-    "sdk/python/caliper/_dataview.py",
+    "sdk/python/caliper/_dataview_request.py",
     "sdk/cpp/include/caliper/caliper.hpp",
     "src/runtime/scene/path.h",
 ]
@@ -1279,7 +1279,7 @@ bindings = [
     { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_MAX_SOURCES", section = "frame", comment = "per view" },
     "sdk/python/caliper/_wire_frame.py",
     "sdk/cpp/include/caliper/torch.hpp",
-    "sdk/python/caliper/_dataview.py",
+    "sdk/python/caliper/_dataview_request.py",
 ]
 
 [limit.wire_max_dims]
@@ -1293,7 +1293,7 @@ bindings = [
     "sdk/python/caliper/_wire_frame.py",
     "src/core/loaders/tensor.h",
     "src/core/blueprint/blueprint.h",
-    "sdk/python/caliper/_dataview.py",
+    "sdk/python/caliper/_dataview_request.py",
     "web/src/protocol/controls.ts",
     "src/compute/programs/piece.h",
 ]
@@ -1330,7 +1330,7 @@ value = 512
 bindings = [
     { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_DEFAULT_MAX_EXTENT", section = "frame", comment = "heatmap/image rows and columns" },
     "sdk/python/caliper/_wire_frame.py",
-    "sdk/python/caliper/_dataview.py",
+    "sdk/python/caliper/_dataview_request.py",
 ]
 
 [limit.wire_limit_max_extent]
@@ -1342,7 +1342,7 @@ value = 4096
 bindings = [
     { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_LIMIT_MAX_EXTENT", section = "frame" },
     "sdk/python/caliper/_wire_frame.py",
-    "sdk/python/caliper/_dataview.py",
+    "sdk/python/caliper/_dataview_request.py",
 ]
 
 [limit.wire_default_max_points]
@@ -1354,7 +1354,7 @@ value = 100000
 bindings = [
     { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_DEFAULT_MAX_POINTS", section = "frame" },
     "sdk/python/caliper/_wire_frame.py",
-    "sdk/python/caliper/_dataview.py",
+    "sdk/python/caliper/_dataview_request.py",
 ]
 
 [limit.wire_limit_max_points]
@@ -1366,7 +1366,7 @@ value = 1000000
 bindings = [
     { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_LIMIT_MAX_POINTS", section = "frame" },
     "sdk/python/caliper/_wire_frame.py",
-    "sdk/python/caliper/_dataview.py",
+    "sdk/python/caliper/_dataview_request.py",
 ]
 
 [limit.wire_max_bins]
@@ -1388,6 +1388,7 @@ status = "active"
 class = "input_safety"
 value = 4096
 bindings = [
+    "sdk/python/caliper/_dataview_request.py",
     { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_SERIES_RETAIN_MIN", section = "frame", comment = "values a producer retains, at least" },
     "sdk/python/caliper/_wire_frame.py",
     "web/src/protocol/messages.ts",
@@ -6358,7 +6359,7 @@ status = "active"
 class = "input_safety"
 value = 65536
 bindings = [
-    "sdk/python/caliper/_dataview.py",
+    "sdk/python/caliper/_dataview_request.py",
 ]
 
 [limit.py_dataview_pending_limit]
@@ -6586,7 +6587,7 @@ status = "active"
 class = "input_safety"
 value = 2000000
 bindings = [
-    "sdk/python/caliper/interp/_index.py",
+    "sdk/python/caliper/interp/_index_build.py",
 ]
 
 [limit.py_loader_host_max_outputs]
@@ -7529,7 +7530,7 @@ status = "active"
 class = "tuning"
 value = 16
 bindings = [
-    "sdk/python/caliper/interp/_index.py",
+    "sdk/python/caliper/interp/_index_build.py",
 ]
 
 [limit.py_interp_window_tokens]
