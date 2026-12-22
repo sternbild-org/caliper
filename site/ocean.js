@@ -109,14 +109,17 @@ function start() {
   let winSum = 0, winCount = 0, skipFrames = 8, slowWindows = 0;
   const drift = U.uDrift.value;
 
-  renderer.setPixelRatio(pixelSteps[0]);
-
   // ---- Sizing and anchors ----
+  // The drawing buffer follows the canvas size here, just before each draw, and not in the resize callbacks.
+  // Each change of the canvas size allocates a new buffer, so a window resize then allocates one buffer per drawn
+  // frame, in the frame that draws into it.
+  let bufRatio = 0;
   function resize() {
     const w = canvas.clientWidth, h = canvas.clientHeight;
-    if (!w || !h) return;
-    cssW = w; cssH = h;
-    renderer.setSize(w, h, false);
+    const ratio = pixelSteps[pixelStep];
+    if (!w || !h || (w === cssW && h === cssH && ratio === bufRatio)) return;
+    cssW = w; cssH = h; bufRatio = ratio;
+    renderer.setDrawingBufferSize(w, h, ratio);
     const buf = renderer.getDrawingBufferSize(new THREE.Vector2());
     U.uRes.value.copy(buf);
     U.uCssH.value = h;
@@ -188,6 +191,7 @@ function start() {
   }
 
   function draw() {
+    resize();
     renderer.render(scene, camera);
     if (!live) { live = true; oceanEl.classList.add('is-live'); }
   }
@@ -206,11 +210,7 @@ function start() {
       slowWindows = 0;
       ceiling = Math.max(1000, U.uCount.value * 0.9);
       target = Math.max(1000, target * 0.8);
-      if (target <= 1500 && pixelStep < pixelSteps.length - 1) {
-        pixelStep++;
-        renderer.setPixelRatio(pixelSteps[pixelStep]);
-        resize();
-      }
+      if (target <= 1500 && pixelStep < pixelSteps.length - 1) pixelStep++;
     } else if (mean < refresh * 1.1) {
       ceiling = Math.min(desired, ceiling + (desired - ceiling) * 0.02);
       if (target < Math.min(desired, ceiling)) target = Math.min(desired, ceiling, target * 1.12);
@@ -309,7 +309,6 @@ function start() {
 
   // ---- Observers ----
   function onSize() {
-    resize();
     computeAnchors();
     if (reduced.matches) still(); else wake();
   }

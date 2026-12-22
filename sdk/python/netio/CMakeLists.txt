@@ -38,8 +38,10 @@ add_subdirectory("${REPO}/src/protocol/net" net EXCLUDE_FROM_ALL)
 
 nanobind_add_module(_netio NB_STATIC ${REPO}/sdk/python/src/_netio.cpp)
 target_link_libraries(_netio PRIVATE caliper_sender)
-if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CMAKE_DL_LIBS)
-    target_link_libraries(_netio PRIVATE ${CMAKE_DL_LIBS})
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    # The Linux binding exposes the shared slot capability to Caliper Py.
+    add_subdirectory("${REPO}/src/compute/device" device)
+    target_link_libraries(_netio PRIVATE caliper_device)
 endif()
 if(APPLE)
     target_link_options(_netio PRIVATE "LINKER:-exported_symbol,_PyInit__netio")

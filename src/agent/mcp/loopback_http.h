@@ -62,6 +62,7 @@ struct HttpLimits {
     std::size_t max_head_bytes = 16u << 10;
     std::size_t max_header_count = 100;
     std::size_t max_body_bytes = 64u << 20;
+    bool follow_events = false;  // Only an event subscription can stay silent until a state change.
 };
 
 struct HttpResponse {

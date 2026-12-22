@@ -52,7 +52,7 @@
 
 #include <unistd.h>
 
-// The suite's Metal environment (support/gfx/gfx_main.cpp): its renderer, or nullptr without a device.
+// The Metal environment in tests/interface/gfx/gfx_tensor_bridge.cpp supplies the renderer, or nullptr without a device.
 caliper_host::HostRenderer* gfx_metal_renderer();
 
 using namespace caliper_gfx;
@@ -156,8 +156,8 @@ id<MTLBuffer> producer_buffer(const std::vector<uint32_t>& values, uint64_t offs
 
 // Imports a producer's buffer in place, or fails the row.
 Buffer import_in_place(Backend& gfx, id<MTLBuffer> producer, uint32_t usage) {
-    ExternalBuffer ext;
-    ext.kind = ExternalKind::MetalBuffer;
+    ExternalMemory ext;
+    ext.kind = ExternalKind::NativeBuffer;
     ext.handle = (__bridge void*)producer;
     ext.size = producer.length;
     ext.usage = usage;

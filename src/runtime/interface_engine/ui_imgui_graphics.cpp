@@ -1,5 +1,5 @@
 #include "runtime/interface_engine/ui_imgui_internal.h"
-#include "runtime/live/camera_click.h"
+#include "runtime/scene/camera_defaults.h"
 #include <implot3d_internal.h>
 
 #include "runtime/scene/scene_palette.h"
@@ -800,7 +800,7 @@ void ImGuiUiBackend::plot_scatter3d_source(
                 press.max_d2 = std::max(press.max_d2, dx * dx + dy * dy);
             }
             if (ImGui::IsMouseReleased(ImGuiMouseButton_Right)) {
-                if (press.restorable && caliper_live_views::camera_press_is_click(press.max_d2))
+                if (press.restorable && caliper_scene::camera_press_is_click(press.max_d2))
                     box->Rotation = ImPlot3DQuat(press.start[0], press.start[1], press.start[2], press.start[3]);
                 press.down = false;
             }

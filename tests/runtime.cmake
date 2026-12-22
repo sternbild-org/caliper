@@ -30,6 +30,9 @@ caliper_instrument_fixture(caliper_layout_tests throwing_instrument)
 if(TARGET caliper_builder_session)
     add_executable(caliper_piece_commands_tests tests/commands/test_piece_commands.cpp
         tests/commands/test_luau_checks.cpp)
+    if(UNIX)
+        target_sources(caliper_piece_commands_tests PRIVATE tests/commands/platform/test_piece_links_posix.cpp)
+    endif()
     target_include_directories(caliper_piece_commands_tests PRIVATE tests)
     target_link_libraries(caliper_piece_commands_tests PRIVATE caliper_builder_test_main
         caliper_builder_session caliper_ui_vm)

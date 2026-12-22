@@ -444,7 +444,7 @@ inline bool run_derive(id<MTLDevice> device, const cs::Piece& piece, const std::
         p.id = r.id;
         p.count = o.count;
         if (o.byte_size) {
-            const auto* base = static_cast<const std::uint8_t*>([(__bridge id<MTLBuffer>)o.buffer contents]);
+            const auto* base = static_cast<const std::uint8_t*>(gfx::metal_buffer_contents(o.buffer));
             p.bytes.assign(base + o.byte_offset, base + o.byte_offset + o.byte_size);
         }
         out->push_back(std::move(p));

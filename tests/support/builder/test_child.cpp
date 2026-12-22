@@ -7,32 +7,30 @@
 //   pwd                   prints its working folder
 //   hang                  sleeps until it is killed
 //   ignore-term           ignores SIGTERM, prints "ready" and sleeps until killed
-//   close-stdin           closes its input, prints "closed" and sleeps for 2 s
+//   close-stdin           closes its input, prints "closed" and waits for termination
 //   grandchild <self>     starts `<self> hang` as a child of its own, prints its
 //                         pid and sleeps until killed
 //   raise-term            ends itself with SIGTERM
-#include <chrono>
+#include <condition_variable>
+#include <mutex>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
 #include <iostream>
 #include <string>
-#include <thread>
 
-#ifndef _WIN32
-#include <csignal>
-#include <spawn.h>
-#include <unistd.h>
-#endif
+#include "../platform/child.h"
 
-namespace {
 
-void sleep_forever() {
-    for (;;) std::this_thread::sleep_for(std::chrono::seconds(1));
+[[noreturn]] void wait_for_termination() {
+    // The parent terminates the child after it verifies pipe closure or signal handling.
+    std::mutex mutex;
+    std::unique_lock lock(mutex);
+    std::condition_variable event;
+    for (;;) event.wait(lock);
 }
 
-}  // namespace
 
 int main(int argc, char** argv) {
     if (argc < 2) return 64;
@@ -65,32 +63,6 @@ int main(int argc, char** argv) {
         std::cout << std::filesystem::current_path().string();
         return 0;
     }
-    if (mode == "hang") sleep_forever();
-#ifndef _WIN32
-    if (mode == "ignore-term") {
-        std::signal(SIGTERM, SIG_IGN);
-        std::cout << "ready" << std::endl;
-        sleep_forever();
-    }
-    if (mode == "close-stdin") {
-        close(0);
-        std::cout << "closed" << std::endl;
-        std::this_thread::sleep_for(std::chrono::seconds(2));
-        return 0;
-    }
-    if (mode == "grandchild" && argc > 2) {
-        pid_t pid = 0;
-        char hang[] = "hang";
-        char* child_argv[] = {argv[2], hang, nullptr};
-        extern char** environ;
-        if (posix_spawn(&pid, argv[2], nullptr, nullptr, child_argv, environ) != 0) return 70;
-        std::cout << pid << std::endl;
-        sleep_forever();
-    }
-    if (mode == "raise-term") {
-        std::raise(SIGTERM);
-        return 0;
-    }
-#endif
-    return 64;
+    if (mode == "hang") wait_for_termination();
+    return child_process_mode(mode, argc, argv);
 }

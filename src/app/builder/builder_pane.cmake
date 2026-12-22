@@ -31,6 +31,7 @@ endif()
 add_library(caliper_builder_pane STATIC
     ${_pane_dir}/builder_pane.cpp
     ${_pane_dir}/builder_pane_draw.cpp
+    ${_pane_dir}/builder_graph.cpp
     ${_pane_dir}/builder_pane_pieces.cpp
     ${_pane_dir}/builder_pane_edits.cpp
     ${_pane_dir}/builder_pane_layout.cpp
@@ -92,7 +93,8 @@ if(BUILD_TESTS AND TARGET doctest::doctest)
         caliper_blueprint_runtime_fonts(caliper_builder_pane_tests)
     endif()
     if(TARGET caliper AND NOT WIN32)
-        # The hidden app test uses the shared child process fixture.
+        # Select the GPU main for this target only. Other builder tests share test_main.cpp.
+        target_compile_definitions(caliper_builder_pane_tests PRIVATE CALIPER_TEST_APP_GPU)
         target_include_directories(caliper_builder_pane_tests PRIVATE ${CMAKE_SOURCE_DIR}/tests)
         target_sources(caliper_builder_pane_tests PRIVATE ${_pane_dir}/tests/test_builder_app.cpp
             ${CMAKE_SOURCE_DIR}/src/app/platform/open_url.cpp)
@@ -124,7 +126,8 @@ if(BUILD_TESTS AND TARGET doctest::doctest)
         add_test(NAME caliper_builder_app COMMAND caliper_builder_pane_tests --test-suite=app)
         set_tests_properties(caliper_builder_app PROPERTIES LABELS "builder;builder_pane;cli" TIMEOUT 0 COST 26
             RESOURCE_LOCK gpu ENVIRONMENT "CALIPER_AGENT_OFFLINE=1;CALIPER_TEST_CALIPER_EXE=$<TARGET_FILE:caliper>"
-            SKIP_REGULAR_EXPRESSION "caliper_builder_app skipped")
+            # gpu_skip.h reserves 77 for device skips without failures. A text match can hide a failure.
+            SKIP_RETURN_CODE 77)
     endif()
 
     add_executable(caliper_node_editor_tests

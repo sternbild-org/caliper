@@ -33,7 +33,7 @@ copies = []
 [prefixes.app]
 title = "Application Launch"
 summary = "Caliper App and Caliper API emit these codes when instrument lookup or launch fails."
-source = "src/app/main.cpp"
+source = "src/app/application/instruments.cpp"
 status = "active"
 copies = []
 
@@ -107,7 +107,7 @@ copies = []
 [prefixes.conformance]
 title = "Agent Conformance Harness"
 summary = "The conformance harness emits these codes when a tested agent exits early or misses a deadline."
-source = "src/agent/sidecar/conformance/conformance_main.cpp"
+source = "tests/commands/conformance_main.cpp"
 status = "active"
 copies = []
 
@@ -390,7 +390,7 @@ copies = [
 "caliper.controls" = "Python logger and thread name for run controls in sdk/python/caliper/_controls.py."
 "caliper.details" = "Python worker thread name for selection detail callbacks in sdk/python/caliper/_controls_selection.py."
 "caliper.events" = "Python worker thread name for live event callbacks in sdk/python/caliper/_net.py."
-"caliper.finish" = "Python API attribute checked by Examples feature probes in cli_setup.cpp and main.cpp."
+"caliper.finish" = "Python API attribute checked by Examples feature probes in cli_setup.cpp and demos.cpp."
 "caliper.inference" = "Hosted inference checkpoint format identifier in sdk/python/caliper/interp/_hosted_resources.py."
 "caliper.net" = "Python logger and pump thread name for the Caliper Net wire protocol in sdk/python/caliper/_net.py."
 "caliper.programs" = "Python worker thread name for GPU program execution in sdk/python/caliper/_net_programs.py."
@@ -767,29 +767,29 @@ copies = [
 
 [entries."app.instrument_not_found"]
 summary = "No instrument in the search folders of Caliper App matches the requested manifest ID."
-source = "src/app/main.cpp"
+source = "src/app/application/instruments.cpp"
 status = "active"
 copies = [
-    { file = "src/app/main.cpp", pattern = '\bcaliper_codes::kAppInstrumentNotFound\b' },
+    { file = "src/app/application/instruments.cpp", pattern = '\bcaliper_codes::kAppInstrumentNotFound\b' },
     { file = "src/agent/mcp/app_client.cpp", pattern = '\bcaliper_codes::kAppInstrumentNotFound\b' },
     { file = "sdk/python/caliper/agent/caliper_api.py", pattern = '\bAPP_INSTRUMENT_NOT_FOUND\b' },
 ]
 
 [entries."app.launch_failed"]
 summary = "Caliper App fails to validate or start the requested instrument at launch."
-source = "src/app/main.cpp"
+source = "src/app/application/instruments.cpp"
 status = "active"
 copies = [
-    { file = "src/app/main.cpp", pattern = '\bcaliper_codes::kAppLaunchFailed\b' },
+    { file = "src/app/application/instruments.cpp", pattern = '\bcaliper_codes::kAppLaunchFailed\b' },
 ]
 
 [entries."app.launch_refused"]
 summary = "The instrument status prevents launch, or the previous host for this instrument still needs cleanup."
-source = "src/app/main.cpp"
+source = "src/app/application/instruments.cpp"
 status = "active"
 copies = [
     { file = "src/app/api/process_start.cpp", pattern = '\bkAppLaunchRefused\b' },
-    { file = "src/app/main.cpp", pattern = '\bcaliper_codes::kAppLaunchRefused\b' },
+    { file = "src/app/application/instruments.cpp", pattern = '\bcaliper_codes::kAppLaunchRefused\b' },
     { file = "src/agent/mcp/app_client.cpp", pattern = '\bcaliper_codes::kAppLaunchRefused\b' },
     { file = "sdk/python/caliper/agent/caliper_api.py", pattern = '\bAPP_LAUNCH_REFUSED\b' },
 ]
@@ -1751,7 +1751,7 @@ source = "src/core/session/interactive_commands.cpp"
 status = "active"
 copies = [
     { file = "src/core/session/interactive_commands.cpp", pattern = '\bcaliper_codes::kCommandNotImplemented\b' },
-    { file = "src/compute/producer/producer_runtime.inc", pattern = '\bcaliper_codes::kCommandNotImplemented\b' },
+    { file = "src/compute/producer/producer_declarations.inc", pattern = '\bcaliper_codes::kCommandNotImplemented\b' },
 ]
 
 [entries."command.queue_full"]
@@ -1817,18 +1817,18 @@ copies = [
 
 [entries."conformance.agent_ended"]
 summary = "The tested agent exits or stops before the conformance task completes."
-source = "src/agent/sidecar/conformance/conformance_main.cpp"
+source = "tests/commands/conformance_main.cpp"
 status = "active"
 copies = [
-    { file = "src/agent/sidecar/conformance/conformance_main.cpp", pattern = '\bcaliper_codes::kConformanceAgentEnded\b' },
+    { file = "tests/commands/conformance_main.cpp", pattern = '\bcaliper_codes::kConformanceAgentEnded\b' },
 ]
 
 [entries."conformance.timeout"]
 summary = "The tested agent does not complete the conformance task within the configured timeout."
-source = "src/agent/sidecar/conformance/conformance_main.cpp"
+source = "tests/commands/conformance_main.cpp"
 status = "active"
 copies = [
-    { file = "src/agent/sidecar/conformance/conformance_main.cpp", pattern = '\bcaliper_codes::kConformanceTimeout\b' },
+    { file = "tests/commands/conformance_main.cpp", pattern = '\bcaliper_codes::kConformanceTimeout\b' },
 ]
 
 # --- control.* ---
@@ -3264,7 +3264,7 @@ status = "active"
 copies = [
     { file = "src/compute/programs/pieces.h", pattern = '\bcaliper_codes::kPieceHashMismatch\b' },
     { file = "src/core/session/piece_library.cpp", pattern = '\bcp::kPieceHashMismatch\b' },
-    { file = "src/compute/producer/producer_runtime.inc", pattern = '\bcaliper_codes::kPieceHashMismatch\b' },
+    { file = "src/compute/producer/producer_declarations.inc", pattern = '\bcaliper_codes::kPieceHashMismatch\b' },
 ]
 
 [entries."piece.in_use"]
@@ -3889,7 +3889,8 @@ copies = [
     { file = "src/compute/programs/sandbox.h", pattern = '\bcaliper_codes::kProgramOutputMismatch\b' },
     { file = "src/compute/producer/producer_runtime.inc", pattern = '\bcaliper_codes::kProgramOutputMismatch\b' },
     { file = "sdk/python/caliper/_programs.py", pattern = '\bPROGRAM_OUTPUT_MISMATCH\b' },
-    { file = "sdk/python/src/_producer_binding.inc", pattern = '\bcaliper_codes::kProgramOutputMismatch\b' },
+    { file = "sdk/python/src/_producer.mm", pattern = '\bcaliper_codes::kProgramOutputMismatch\b' },
+    { file = "sdk/python/src/_producer.cpp", pattern = '\bcaliper_codes::kProgramOutputMismatch\b' },
 ]
 
 [entries."program.over_budget"]

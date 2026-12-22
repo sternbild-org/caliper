@@ -8,7 +8,8 @@ import torch
 from caliper.interp import _admission
 from caliper.interp._backend import make_tiny_backend
 from caliper.interp._index import FeatureIndex, build_index
-from caliper.interp._memory import CleanStop, MemoryGuard
+from caliper._machine_budget import CleanStop
+from caliper.interp._memory import MemoryGuard
 
 
 def guard(limit_gb=12):

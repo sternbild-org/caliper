@@ -3,9 +3,8 @@
 #pragma once
 
 #include "compute/gfx/vulkan_device.h"
-#include "compute/live/live_cuda.h"
+#include "compute/live/stream_slot.h"
 
-namespace caliper_producer_linux { class CudaStorage; }
 
 namespace caliper_host {
 
@@ -17,7 +16,7 @@ class VulkanSlotRenderer {
 public:
     static std::unique_ptr<VulkanSlotRenderer> create(
         std::shared_ptr<caliper_gfx::VulkanDevice> device,
-        const caliper_producer_linux::CudaStorage& cuda, std::string& error);
+        const caliper::device::Context& context, std::string& error);
 
     // One outstanding request per view. The previous frame remains usable until
     // its replacement completes. No newer publication returns null with no error.
@@ -42,7 +41,7 @@ public:
 
     // Valid only after successful completion. The slot and its host payload
     // remain available for hover. Pixels are top-first RGBA8 when requested.
-    const caliper_live::CudaSlot& slot() const;
+    const caliper_live::StreamSlot& slot() const;
     VkImageView texture() const;
     const void* payload() const;
     const uint8_t* pixels() const;

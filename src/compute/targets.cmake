@@ -1,3 +1,5 @@
+add_subdirectory(src/compute/device)
+
 # The graphics layer of the renderer core (src/compute/gfx, gfx.h): its backend-neutral core
 # (validation, handles, the uniform arena, frames, serials, readback) and the recording
 # backend that the headless tests use. Portable C++17 with no graphics API and nothing
@@ -31,16 +33,10 @@ if(APPLE OR CMAKE_SYSTEM_NAME STREQUAL "Linux")
     add_library(caliper_live_posix OBJECT
         src/compute/live/live_client.cpp
         src/compute/live/live_run.cpp)
-    target_link_libraries(caliper_live_posix PUBLIC caliper::sdk caliper_app_paths caliper_net)
+    target_link_libraries(caliper_live_posix PUBLIC caliper::sdk caliper_app_paths caliper_net caliper_device)
     set_target_properties(caliper_live_posix PROPERTIES
         CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON POSITION_INDEPENDENT_CODE ON)
-    if(APPLE)
-        target_sources(caliper_live_posix PRIVATE src/compute/live/live_metal.mm)
-        set_source_files_properties(src/compute/live/live_metal.mm PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
-        set_target_properties(caliper_live_posix PROPERTIES
-            OBJCXX_STANDARD 17 OBJCXX_STANDARD_REQUIRED ON)
-        target_link_libraries(caliper_live_posix PUBLIC "-framework Foundation" "-framework Metal")
-    else()
+    if(NOT APPLE)
         target_link_libraries(caliper_live_posix PUBLIC ${CMAKE_DL_LIBS})
     endif()
 endif()

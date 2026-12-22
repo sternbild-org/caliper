@@ -205,6 +205,7 @@ set(package "${prefix}/lib/cmake/Caliper")
 set(required_files
     include/caliper-cpp/caliper/caliper.hpp
     include/caliper-cpp/caliper/torch.hpp
+    include/caliper-cpp/caliper/detail/torch_tensor.hpp
     include/caliper-cpp/caliper/live_net.h
     lib/cmake/Caliper/CaliperConfig.cmake
     lib/cmake/Caliper/CaliperConfigVersion.cmake

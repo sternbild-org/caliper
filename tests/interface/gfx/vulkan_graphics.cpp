@@ -4,7 +4,7 @@
 #include "runtime/draw/draw_runtime.h"
 #include "runtime/draw/library_pieces.h"
 #endif
-#include "compute/producer/cuda_storage.h"
+#include "compute/device/cuda/cuda_storage.h"
 
 #include <caliper/wgsl.h>
 

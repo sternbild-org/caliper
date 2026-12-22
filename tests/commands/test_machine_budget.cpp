@@ -197,11 +197,7 @@ TEST_CASE("machine_budget: CALIPER_MACHINE_RAM_BYTES and CALIPER_GPU_MEMORY_BYTE
         CHECK(physical_ram_bytes() == 128 * kGiB);
         const MachineMemory m = machine_memory();
         CHECK(m.ram_bytes == 128 * kGiB);
-#if defined(__APPLE__) && !defined(__EMSCRIPTEN__)
-        CHECK(m.metal_working_set_bytes == 24 * kGiB);
-#else
-        CHECK(m.cuda_total_bytes == 24 * kGiB);
-#endif
+        CHECK(m.device_bytes == 24 * kGiB);  // supplied by the GPU override above
         const MachineBudget b = MachineBudget::for_memory(m);
         CHECK(b.history_bytes >= 768 * kMiB);
         CHECK(b.hub_retained_bytes >= 1 * kGiB);
@@ -248,7 +244,7 @@ TEST_CASE("machine_budget: a shared CUDA pool has one limit from the RAM capacit
     // Host RAM above an 8 GiB cgroup cap, with 24 GiB of CUDA capacity.
     MachineMemory mem;
     mem.ram_bytes = linux_ram_capacity(64 * kGiB, read);
-    mem.cuda_total_bytes = 24 * kGiB;
+    mem.device_bytes = 24 * kGiB;
     REQUIRE(mem.ram_bytes == 8 * kGiB);
 
     // Separate device memory: the RAM rules alone, and no combined limit.
@@ -256,7 +252,7 @@ TEST_CASE("machine_budget: a shared CUDA pool has one limit from the RAM capacit
     CHECK_FALSE(separate.shared_limit_bytes.has_value());
     CHECK_FALSE(separate.shared_headroom_bytes(1 * kGiB, 1 * kGiB, read).has_value());
 
-    mem.cuda_shared_physical_memory = true;
+    mem.shared_physical_memory = true;
     const MachineBudget shared = MachineBudget::for_memory(mem);
     REQUIRE(shared.shared_limit_bytes.has_value());
     const uint64_t limit = *shared.shared_limit_bytes;

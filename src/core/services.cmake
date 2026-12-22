@@ -32,6 +32,8 @@ if(UNIX)
     target_sources(caliper_stores PRIVATE src/core/stores/service_channel.cpp)
 endif()
 
+add_library(caliper_platform STATIC src/core/platform/device_query.cpp)
+target_link_libraries(caliper_platform PRIVATE caliper_device)
 # The sensor provider writes to FeedStore. Linux only queries the device.
 if(APPLE)
     # The event tap measures input on the Mac and retains Cocoa objects with ARC.
@@ -39,18 +41,13 @@ if(APPLE)
     target_include_directories(caliper_mouse_latency PUBLIC ${PROJECT_SOURCE_DIR}/src)
     target_compile_options(caliper_mouse_latency PRIVATE -fobjc-arc)
     target_link_libraries(caliper_mouse_latency PRIVATE glfw imgui "-framework Cocoa")
-    add_library(caliper_platform STATIC src/core/platform/device_query_apple.mm
-        src/core/platform/feed_provider_mac.mm)
+    target_sources(caliper_platform PRIVATE src/core/platform/feed_provider_mac.mm)
     target_link_libraries(caliper_platform PRIVATE caliper_stores
         "-framework Metal" "-framework Foundation" "-framework IOKit")
-else()
-    add_library(caliper_platform STATIC src/core/platform/device_query_cuda.cpp)
-    target_link_libraries(caliper_platform PUBLIC caliper_cuda_driver)
-    if(WIN32)
-        # CallNtPowerInformation supplies the battery level.
-        target_sources(caliper_platform PRIVATE src/core/platform/feed_provider_win.cpp)
-        target_link_libraries(caliper_platform PRIVATE caliper_stores powrprof)
-    endif()
+elseif(WIN32)
+    # CallNtPowerInformation supplies the battery level.
+    target_sources(caliper_platform PRIVATE src/core/platform/feed_provider_win.cpp)
+    target_link_libraries(caliper_platform PRIVATE caliper_stores powrprof)
 endif()
 target_include_directories(caliper_platform PUBLIC ${PROJECT_SOURCE_DIR}/src)
 target_link_libraries(caliper_platform PUBLIC caliper::sdk)

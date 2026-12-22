@@ -15,7 +15,7 @@ REPO_BLOB_URL = "https://github.com/sternbild-org/caliper/blob/main"
 VERSIONS_CMAKE_REL = "cmake/caliper_versions.gen.cmake"
 VERSIONS_CPP_REL = "src/protocol/caliper_versions.gen.h"
 VERSIONS_PYTHON_REL = "sdk/python/caliper/_versions_gen.py"
-VERSIONS_TS_REL = "web/src/versions.gen.ts"
+VERSIONS_TS_REL = "sdk/js/versions.gen.ts"
 REGISTRIES_INDEX_REL = "docs/reference/registries.md"
 
 _CMAKE_CANONICAL_ALIASES: tuple[tuple[str, str], ...] = (
@@ -25,6 +25,10 @@ _CMAKE_CANONICAL_ALIASES: tuple[tuple[str, str], ...] = (
 )
 
 _REGISTRY_META: dict[str, tuple[str, str]] = {
+    "devices": (
+        "Device Kinds",
+        "Public device values, DLPack device types and adapter folders.",
+    ),
     "versions": (
         "Versions and Epochs",
         "Active contract epochs, package versions, protocol versions, and format versions.",
@@ -34,8 +38,8 @@ _REGISTRY_META: dict[str, tuple[str, str]] = {
         "Environment variables that configure host paths, sessions, renderers, tests, and agents.",
     ),
     "names": (
-        "Product and Surface Names",
-        "Canonical product, component, CLI, and protocol names across code and documentation.",
+        "Names and Terms",
+        "Product names, identifier rules, shared strings, glossary terms, and retired words with their replacements.",
     ),
     "limits": (
         "Product Limits",
@@ -53,6 +57,7 @@ _REGISTRY_META: dict[str, tuple[str, str]] = {
         "Demo Catalog",
         "Built-in and external demos, pinned commits, Python features, licenses, and asset downloads.",
     ),
+    "events": ("Command Events", "Event kinds, public fields and state records for jobs and the app."),
     "offerings": (
         "Offerings",
         "Caliper offerings, summaries, availability status, order, and documentation paths.",
@@ -271,7 +276,7 @@ def render_versions_python(data: Mapping[str, Any]) -> str:
 
 
 def render_versions_ts(data: Mapping[str, Any]) -> str:
-    """Render web/src/versions.gen.ts from registry/versions.toml."""
+    """Render sdk/js/versions.gen.ts from registry/versions.toml."""
     lines = [f"// {_gen_banner('versions')}"]
     active = _active_entries(data)
 
@@ -365,8 +370,11 @@ def _registry_doc_and_code_targets(handler: Any) -> tuple[list[str], list[str]]:
         rel = target.rel
         if rel == REGISTRIES_INDEX_REL:
             continue
-        if rel.startswith("docs/") and rel.endswith(".md") and rel not in doc_rels:
-            doc_rels.append(rel)
+        if rel.startswith("docs/") and rel.endswith(".md"):
+            if rel not in doc_rels:
+                doc_rels.append(rel)
+        elif rel not in code_rels:
+            code_rels.append(rel)
 
     return doc_rels, code_rels
 

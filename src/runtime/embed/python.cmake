@@ -17,6 +17,7 @@ if(APPLE)
 
     target_link_libraries(_native PRIVATE
         libcaliper
+        caliper_device
         caliper::sdk
         glfw
         "-framework Cocoa"

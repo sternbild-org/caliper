@@ -6,7 +6,7 @@
 Generates `docs/assets/animations/zero-copy-handoff/index.html` and copies the
 bundled docs fonts into `docs/assets/animations/zero-copy-handoff/assets/fonts/`.
 Every timestamp, byte count, span, arrow, and source-line citation comes directly
-from `trace.json` and `scripts/site_frame_traces.resolve`.
+from `trace.json` and `tools/site_frame_traces.py`.
 """
 from __future__ import annotations
 
@@ -85,7 +85,7 @@ def axis(bands: list[tuple[float, float, int]], total_ms: float):
 
 
 def resolve_refs(commit_ref: str) -> dict[str, dict]:
-    """Resolve all ref_keys using scripts/site_frame_traces.resolve."""
+    """Resolve all ref_keys using tools/site_frame_traces.py."""
     specs: dict[str, tuple[str, tuple[str, ...]]] = {
         "train_forward": ("HEAD", (REC_PATH, "output = model(data)")),
         "train_backward": ("HEAD", (REC_PATH, "loss.backward()")),

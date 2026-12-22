@@ -19,6 +19,7 @@ set(CALIPER_PAGE_STATE
     ${_core_dir}/session/evaluation_scope.cpp
     ${_core_dir}/session/event.cpp
     ${_core_dir}/session/history.cpp
+    ${_core_dir}/session/cursor.cpp
     ${_core_dir}/session/page_snapshot.cpp
     ${_core_dir}/session/panel_snapshot.cpp
     ${_core_dir}/session/piece_library.cpp

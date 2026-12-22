@@ -15,7 +15,7 @@ import re
 
 import torch
 
-from caliper.interp._memory import CleanStop
+from caliper._machine_budget import CleanStop
 
 
 DATASET_ID = "HuggingFaceFW/fineweb-edu"
