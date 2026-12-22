@@ -1,0 +1,22 @@
+{
+  "name": "caliper",
+  "private": true,
+  "type": "module",
+  "workspaces": [
+    "sdk/js",
+    "web"
+  ],
+  "devDependencies": {
+    "knip": "6.0.0",
+    "@playwright/test": "1.65.0",
+    "@webgpu/types": "0.1.74",
+    "playwright-core": "1.65.0"
+  },
+  "scripts": {
+    "unused": "knip",
+    "build": "npm run build --workspaces",
+    "typecheck": "npm run typecheck --workspaces",
+    "test": "npm test --workspaces",
+    "build:test": "npm run build -w sdk/js && npm run build -w web -- --test"
+  }
+}

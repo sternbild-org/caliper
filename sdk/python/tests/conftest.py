@@ -71,6 +71,13 @@ def pytest_collection_modifyitems(items):
             item.add_marker(pytest.mark.serial)
 
 
+@pytest.fixture
+def normal_pressure(monkeypatch):
+    # A warning can shed a frame even when the rate and slot both permit it.
+    from caliper import _ring
+    monkeypatch.setattr(_ring, "current_pressure", lambda: _ring.PressureLevel.NORMAL)
+
+
 @pytest.fixture(scope="module")
 def offscreen256():
     caliper.offscreen(256, 256)

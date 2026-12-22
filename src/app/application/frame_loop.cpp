@@ -10,6 +10,7 @@
 #include "app/pages/recent_workspaces.h"
 #include "app/platform/folder_picker.h"
 #include "app/shell/stderr_line.h"
+#include "app/shell/stop_request.h"
 #include "core/jobs/job_system.h"
 #include "protocol/base/load_log.h"
 #include "protocol/env_gen.h"
@@ -102,7 +103,7 @@ struct CaliperApp::FrameTrace {
     std::uint64_t scene_frames = 0;
 };
 
-void CaliperApp::run(const volatile std::sig_atomic_t& stop_requested) {
+void CaliperApp::run(const caliper_host::StopRequest& stop) {
     FrameTrace trace;
 #ifdef __APPLE__
     std::unique_ptr<caliper_host::DesktopMenu> menu;
@@ -123,7 +124,7 @@ void CaliperApp::run(const volatile std::sig_atomic_t& stop_requested) {
     while (!glfwWindowShouldClose(window_) || loader_->close_processes_for_quit() || recent_updates_pending()) {
         if (exit_after > 0.0 && glfwGetTime() - t0 >= exit_after)
             glfwSetWindowShouldClose(window_, GLFW_TRUE);
-        if (stop_requested) glfwSetWindowShouldClose(window_, GLFW_TRUE);
+        if (stop.requested()) glfwSetWindowShouldClose(window_, GLFW_TRUE);
         if (hidden_) {
             // A safety net: nothing in the app shows the window, but a
             // window that became visible is hidden again at once.

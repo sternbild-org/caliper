@@ -80,7 +80,7 @@ The nightly macOS job uploads parity metrics. On failure it also uploads the ava
 
 Open the summary of the Build workflow for a native pull request. The `reach` job publishes a table of presets and tests. Each row names the job, lane or [local gate](testing.md#local-test-selection) that selects the item. A lane in this table identifies a selection. The job log gives the result of a run.
 
-The three native jobs each run `tools/check_reach.py record` with their build folder. Each job saves the CTest registrations, compilation units and JUnit results for the same revision. CTest supplies the executable paths, including targets that a Python driver starts. The Mac job also reads the preset inheritance and the commands in the workflows. It asks pytest, unittest and Playwright to collect the tests. The browser check applies the project and tag filters of each lane.
+The three native jobs each run `tools/check_reach.py record` with their build folder. Each job saves the CTest registrations, compilation units and JUnit results for the same revision. CTest supplies the executable paths, including targets that a Python driver starts. The Mac job also reads the preset inheritance and the commands in the workflows. It asks pytest, unittest and Playwright to collect the tests. The browser check applies the workspace, project and tag filters of each lane.
 
 Download the three `inventory-*` artifacts into one folder to repeat the check. Run `python tools/check_reach.py report FOLDER` at the same revision. The report checks the inventory against tracked test sources and CMake registrations. It fails if a preset or test has no job or local gate. A missing software dependency fails the native job. A hardware skip gives a local GPU row and no hosted pass.
 
@@ -210,7 +210,10 @@ The check selects these two categories because a callback or a test fixture can 
 CI does not identify unused Python functions.
 Maintainers compare coverage reports from macOS and Linux, then check callers, public interfaces and callbacks by hand before they remove a function.
 
-Knip starts at the Caliper JS bundle entry points in `sdk/js/` and the page and test entry points in `web/`.
+Knip reads the root workspace and both packages.
+It starts at the Caliper JS bundles, the Caliper Web pages and the tests of both packages.
+The shell expands the Node test patterns for esbuild. Knip reads the same patterns as entry points because they are not module names.
+Caliper Web copies the bundles of `@caliper/view` in `web/build.mjs`. Knip cannot see this dependency in an import.
 The workflows also load the Playwright reporter by name.
 The registry generates a complete set of constants for each language.
 Knip checks whether the web code reaches each generated module. Each client uses only part of the common vocabulary.
@@ -243,6 +246,7 @@ Run the commands from the repository root in a Python environment.
 
 Chromium `checkdeps` checks each include against the `DEPS` rules.
 The check compares the rules with the layer tables, [Module Dependencies](system-architecture.md#module-dependencies) and the [public interface](system-architecture.md#layers) of each module.
+When a layer permits only that interface, the check rejects headers outside the CMake property `PUBLIC_HEADER`.
 Each module inherits its layer rules. Its own file blocks includes of the modules that use it.
 Use `python -m tools.boundaries.includes.deps` to generate these files after a change to the source of the rules.
 
@@ -287,13 +291,15 @@ The jobs check result counts from CTest, doctest, Cargo, unittest, pytest and Pl
 
 Outside the nightly lane, the module check requires a draw, a snapshot update and a pixel comparison for each texture and labeled points view. The browser jobs use the pinned Emscripten compiler. The optional handoff to Build lasts one day because only the concurrent native build needs it.
 
-These checks also cover independent mounts and access from another origin. The Caliper JS Playwright tests run in two steps on a hosted macOS runner.
+The browser job checks the types and runs the Node tests of Caliper JS and Caliper Web separately.
+
+These checks also cover independent mounts and access from another origin. The Playwright tests run in two steps on a hosted macOS runner without a GPU.
 
 The first step runs the `swiftshader` project on the SwiftShader WebGPU software adapter, one test at a time. It excludes the `codec`, `controls` and `e2e` specifications in CI. The other specifications cover WebAssembly views, renderer selection, fallback, 3-D points, colormap shaders, linked selection and pixel readback.
 
 The second step runs the `canvas2d` project with WebGPU off and two workers. It includes the protocol tests. Both projects apply the selected lane filter. The job also checks the committed bundles and runs the Python asset and WebAssembly script tests.
 
-`web/playwright.config.ts` applies this split when `CI` is set. Outside CI the SwiftShader exclusions do not apply. The `webgpu` project uses the local GPU. The nightly macOS job selects it for the WebAssembly memory test. The `audio` project selects only the audio specification. Failed runs upload Playwright HTML reports, screenshots, and traces in `browser-views-report`.
+`tests/support/browser/playwright.ts` applies this split when `CI` is set. Outside CI the SwiftShader exclusions do not apply. The `webgpu` project uses the local GPU. The nightly macOS job selects it for the WebAssembly memory test. The `audio` project selects only the audio specification. Failed runs upload Playwright HTML reports, screenshots, and traces in `browser-views-report`.
 
 ## Caches
 

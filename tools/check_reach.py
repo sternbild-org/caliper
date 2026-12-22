@@ -63,15 +63,54 @@ def python_cases(args):
     return cases
 
 
-def browser_cases(args):
+def browser_cases(workspace, args):
     # Playwright uses the file, source location and title to identify a case
     # across projects. Its list reporter includes the project before the first separator.
     cmd = ["npx", "--no-install", "playwright", "test", "--list", "--reporter=list", *args]
-    listing = subprocess.check_output(cmd, cwd="web", text=True, env=dict(os.environ, CI="true", FORCE_COLOR="0"))
+    listing = subprocess.check_output(cmd, cwd=workspace, text=True, env=dict(os.environ, CI="true", FORCE_COLOR="0"))
     cases = {line.split(" › ", 1)[1] for line in listing.splitlines() if " › " in line}
     if not cases:
         raise SystemExit(f"No Playwright cases for {args}")
     return cases
+
+
+def browser_suites(steps):
+    """Apply the workspace and lane selectors without running workflow commands."""
+    roots = {"web": "web/test/", "sdk/js": "sdk/js/tests/"}
+    covered = defaultdict(set)
+    for workspace, root in roots.items():
+        for case in browser_cases(workspace, []):
+            covered[root + case]
+
+    # The browser workflow selects both packages on a merge and only web at night.
+    # The native jobs run Playwright directly in web with their own fixtures.
+    choice = re.compile(r"\$\{\{ inputs\.nightly && '([^']+)' \|\| '([^']+)' \}\}")
+    for job, script in steps:
+        for line in script.splitlines():
+            if "npm run test:browser " not in line and "npx playwright test " not in line:
+                continue
+            for branch in (1, 2) if choice.search(line) else (1,):
+                command = choice.sub(lambda match: match[branch], line).split("|")[0]
+                if "npm run test:browser " in command:
+                    flags, args = command.split("npm run test:browser ", 1)[1].split(" -- ", 1)
+                    packages = list(roots) if flags == "--workspaces" else [flags.removeprefix("--workspace ")]
+                else:
+                    packages = ["web"]
+                    args = command.split("npx playwright test ", 1)[1]
+                selection = [arg for arg in shlex.split(args) if not arg.startswith(("--reporter=", "--output=", "--trace="))]
+                lane = "nightly" if "--grep" in selection else "merge"
+                for workspace in packages:
+                    for case in browser_cases(workspace, selection):
+                        covered[roots[workspace] + case].add(f"{job} ({lane})")
+
+    # A spec can import a suite from outside testDir. Its cases carry the
+    # locations of their definitions. Ask Playwright which ones the spec owns.
+    listed = {case.partition(":")[0] for case in covered}
+    for workspace, root in roots.items():
+        for path in set(tracked(root + "*.spec.ts")) - listed:
+            for case in browser_cases(workspace, [Path(path).name]):
+                covered[path].update(covered[root + case])
+    return covered
 
 
 def unit_cases(suite):
@@ -156,27 +195,7 @@ def other_suites(sidecar):
     for path in Path("tests/interface/headless").glob("test_*.py"):
         covered[path.as_posix()].add("Local notebook (Mac)")
 
-    for case in browser_cases([]):
-        covered["web/test/" + case]
-    for job, script in steps:
-        for line in script.splitlines():
-            if "npx playwright test " not in line:
-                continue
-            # Expand both literal branches of the lane filter. Do not evaluate
-            # shell code or run a command from the workflow during discovery.
-            filters = re.findall(r"'(--grep[^']+)'", line)
-            for choice in filters or [""]:
-                args = shlex.split(re.sub(r"\$\{\{.*?\}\}", choice, line.split("npx playwright test ", 1)[1]).split("|")[0])
-                selection = [arg for arg in args if not arg.startswith(("--reporter=", "--output=", "--trace="))]
-                lane = "nightly" if "--grep" in selection else "merge"
-                for case in browser_cases(selection):
-                    covered["web/test/" + case].add(f"{job} ({lane})")
-    # A spec can import a suite from outside testDir. Its cases carry the
-    # locations of their definitions. Ask Playwright which ones the spec owns.
-    listed = {case.partition(":")[0] for case in covered}
-    for path in set(tracked("web/test/*.spec.ts")) - listed:
-        for case in browser_cases([Path(path).name]):
-            covered[path].update(covered["web/test/" + case])
+    covered.update(browser_suites(steps))
     rows.update((case, sorted(jobs)) for case, jobs in covered.items())
     return rows
 

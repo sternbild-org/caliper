@@ -149,7 +149,6 @@ jobs:
         with:
           node-version: '26'  # Match the compiler and test environment of Caliper JS.
       - name: Knip
-        working-directory: web
         run: |
           npm ci --ignore-scripts
           npm run unused

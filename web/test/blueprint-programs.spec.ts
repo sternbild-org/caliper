@@ -9,7 +9,7 @@ import {
   type Json, type MockApp,
 } from './blueprint-mock.js';
 import { attachUiPiece } from './ui-snapshot.js';
-import { REPO } from './util.js';
+import { REPO } from '../../tests/support/browser/util.js';
 
 const FIXTURE = path.join(REPO, 'tests', 'interface', 'draw_parity', 'dashboard');
 const INSTRUMENT_ID = 'mnist_parity';

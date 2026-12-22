@@ -1,6 +1,8 @@
 """Validate traced direct feature effects against real feature ablations."""
 from __future__ import annotations
 
+from .. import _device
+
 import math
 
 import torch
@@ -47,7 +49,7 @@ def validate_trace(backend, interventions, graph, *, prompt: str, guard=None) ->
     if backend.dictionary is None:
         raise ValueError("validation requires a loaded dictionary")
     ids = backend.tokenize(prompt)
-    if ids[0].cpu().tolist() != [t["token_id"] for t in graph.tokens]:
+    if ids[0].to(_device.HOST).tolist() != [t["token_id"] for t in graph.tokens]:
         raise ValueError("validation prompt does not match the trace")
     targets = [n for n in graph.nodes if n["kind"] == "logit"]
     if not targets:
