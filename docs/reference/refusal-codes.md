@@ -403,18 +403,18 @@ Codes under `http.*` originate from `src/agent/mcp/loopback_http.cpp`.
 | Code | Source | Summary |
 |---|---|---|
 | `http.bad_request` | `src/agent/mcp/loopback_http.cpp` | The loopback HTTP client receives an invalid port, path, method, or header argument. |
-| `http.bad_response` | `src/agent/mcp/loopback_http.cpp` | The loopback HTTP server returns a malformed status line, transfer coding, or truncated body. |
-| `http.cancelled` | `src/agent/mcp/loopback_http.cpp` | The caller cancels the active loopback HTTP request before completion. |
-| `http.connect_failed` | `src/agent/mcp/loopback_http.cpp` | The loopback HTTP client fails to create or connect a TCP socket. |
-| `http.connect_refused` | `src/agent/mcp/loopback_http.cpp` | No server accepts TCP connections on the loopback HTTP port. |
-| `http.connect_timeout` | `src/agent/mcp/loopback_http.cpp` | The TCP connection attempt to the loopback HTTP server exceeds the timeout. |
-| `http.io_error` | `src/agent/mcp/loopback_http.cpp` | The loopback HTTP socket encounters a poll, read, write, or peer reset error. |
-| `http.read_timeout` | `src/agent/mcp/loopback_http.cpp` | The loopback HTTP response stalls past the read watchdog timeout. |
-| `http.redirect` | `src/agent/mcp/loopback_http.cpp` | The loopback HTTP server returns a 3xx redirect that the client refuses to follow. |
+| `http.bad_response` | `src/agent/mcp/platform/transport_posix.cpp` | The loopback HTTP server returns a malformed status line, transfer coding, or truncated body. |
+| `http.cancelled` | `src/agent/mcp/platform/transport_posix.cpp` | The caller cancels the active loopback HTTP request before completion. |
+| `http.connect_failed` | `src/agent/mcp/platform/transport_posix.cpp` | The loopback HTTP client fails to create or connect a TCP socket. |
+| `http.connect_refused` | `src/agent/mcp/platform/transport_posix.cpp` | No server accepts TCP connections on the loopback HTTP port. |
+| `http.connect_timeout` | `src/agent/mcp/platform/transport_posix.cpp` | The TCP connection attempt to the loopback HTTP server exceeds the timeout. |
+| `http.io_error` | `src/agent/mcp/platform/transport_posix.cpp` | The loopback HTTP socket encounters a poll, read, write, or peer reset error. |
+| `http.read_timeout` | `src/agent/mcp/platform/transport_posix.cpp` | The loopback HTTP response stalls past the read watchdog timeout. |
+| `http.redirect` | `src/agent/mcp/platform/transport_posix.cpp` | The loopback HTTP server returns a 3xx redirect that the client refuses to follow. |
 | `http.refused_host` | `src/agent/mcp/loopback_http.cpp` | The caller asks the loopback HTTP client to connect to a host outside `127.0.0.1`. |
-| `http.timeout` | `src/agent/mcp/loopback_http.cpp` | The total loopback HTTP request deadline elapses before the response finishes. |
-| `http.too_large` | `src/agent/mcp/loopback_http.cpp` | The loopback HTTP response headers or body exceed configured size limits. |
-| `http.unsupported` | `src/agent/mcp/loopback_http.cpp` | This platform build omits the loopback HTTP client implementation. |
+| `http.timeout` | `src/agent/mcp/platform/transport_posix.cpp` | The total loopback HTTP request deadline elapses before the response finishes. |
+| `http.too_large` | `src/agent/mcp/platform/transport_posix.cpp` | The loopback HTTP response headers or body exceed configured size limits. |
+| `http.unsupported` | `src/agent/mcp/platform/transport_win.cpp` | This platform build omits the loopback HTTP client implementation. |
 
 ### Workspace Instruments
 

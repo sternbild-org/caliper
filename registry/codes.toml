@@ -2057,67 +2057,67 @@ copies = [
 
 [entries."http.bad_response"]
 summary = "The loopback HTTP server returns a malformed status line, transfer coding, or truncated body."
-source = "src/agent/mcp/loopback_http.cpp"
+source = "src/agent/mcp/platform/transport_posix.cpp"
 status = "active"
 copies = [
-    { file = "src/agent/mcp/loopback_http.cpp", pattern = '\bcaliper_codes::kHttpBadResponse\b' },
+    { file = "src/agent/mcp/platform/transport_posix.cpp", pattern = '\bcaliper_codes::kHttpBadResponse\b' },
     { file = "src/app/builder/agent_settings.cpp", pattern = '\bcaliper_codes::kHttpBadResponse\b' },
 ]
 
 [entries."http.cancelled"]
 summary = "The caller cancels the active loopback HTTP request before completion."
-source = "src/agent/mcp/loopback_http.cpp"
+source = "src/agent/mcp/platform/transport_posix.cpp"
 status = "active"
 copies = [
-    { file = "src/agent/mcp/loopback_http.cpp", pattern = '\bcaliper_codes::kHttpCancelled\b' },
+    { file = "src/agent/mcp/platform/transport_posix.cpp", pattern = '\bcaliper_codes::kHttpCancelled\b' },
 ]
 
 [entries."http.connect_failed"]
 summary = "The loopback HTTP client fails to create or connect a TCP socket."
-source = "src/agent/mcp/loopback_http.cpp"
+source = "src/agent/mcp/platform/transport_posix.cpp"
 status = "active"
 copies = [
-    { file = "src/agent/mcp/loopback_http.cpp", pattern = '\bcaliper_codes::kHttpConnectFailed\b' },
+    { file = "src/agent/mcp/platform/transport_posix.cpp", pattern = '\bcaliper_codes::kHttpConnectFailed\b' },
 ]
 
 [entries."http.connect_refused"]
 summary = "No server accepts TCP connections on the loopback HTTP port."
-source = "src/agent/mcp/loopback_http.cpp"
+source = "src/agent/mcp/platform/transport_posix.cpp"
 status = "active"
 copies = [
-    { file = "src/agent/mcp/loopback_http.cpp", pattern = '\bcaliper_codes::kHttpConnectRefused\b' },
+    { file = "src/agent/mcp/platform/transport_posix.cpp", pattern = '\bcaliper_codes::kHttpConnectRefused\b' },
 ]
 
 [entries."http.connect_timeout"]
 summary = "The TCP connection attempt to the loopback HTTP server exceeds the timeout."
-source = "src/agent/mcp/loopback_http.cpp"
+source = "src/agent/mcp/platform/transport_posix.cpp"
 status = "active"
 copies = [
-    { file = "src/agent/mcp/loopback_http.cpp", pattern = '\bcaliper_codes::kHttpConnectTimeout\b' },
+    { file = "src/agent/mcp/platform/transport_posix.cpp", pattern = '\bcaliper_codes::kHttpConnectTimeout\b' },
 ]
 
 [entries."http.io_error"]
 summary = "The loopback HTTP socket encounters a poll, read, write, or peer reset error."
-source = "src/agent/mcp/loopback_http.cpp"
+source = "src/agent/mcp/platform/transport_posix.cpp"
 status = "active"
 copies = [
-    { file = "src/agent/mcp/loopback_http.cpp", pattern = '\bcaliper_codes::kHttpIoError\b' },
+    { file = "src/agent/mcp/platform/transport_posix.cpp", pattern = '\bcaliper_codes::kHttpIoError\b' },
 ]
 
 [entries."http.read_timeout"]
 summary = "The loopback HTTP response stalls past the read watchdog timeout."
-source = "src/agent/mcp/loopback_http.cpp"
+source = "src/agent/mcp/platform/transport_posix.cpp"
 status = "active"
 copies = [
-    { file = "src/agent/mcp/loopback_http.cpp", pattern = '\bcaliper_codes::kHttpReadTimeout\b' },
+    { file = "src/agent/mcp/platform/transport_posix.cpp", pattern = '\bcaliper_codes::kHttpReadTimeout\b' },
 ]
 
 [entries."http.redirect"]
 summary = "The loopback HTTP server returns a 3xx redirect that the client refuses to follow."
-source = "src/agent/mcp/loopback_http.cpp"
+source = "src/agent/mcp/platform/transport_posix.cpp"
 status = "active"
 copies = [
-    { file = "src/agent/mcp/loopback_http.cpp", pattern = '\bcaliper_codes::kHttpRedirect\b' },
+    { file = "src/agent/mcp/platform/transport_posix.cpp", pattern = '\bcaliper_codes::kHttpRedirect\b' },
 ]
 
 [entries."http.refused_host"]
@@ -2130,26 +2130,26 @@ copies = [
 
 [entries."http.timeout"]
 summary = "The total loopback HTTP request deadline elapses before the response finishes."
-source = "src/agent/mcp/loopback_http.cpp"
+source = "src/agent/mcp/platform/transport_posix.cpp"
 status = "active"
 copies = [
-    { file = "src/agent/mcp/loopback_http.cpp", pattern = '\bcaliper_codes::kHttpTimeout\b' },
+    { file = "src/agent/mcp/platform/transport_posix.cpp", pattern = '\bcaliper_codes::kHttpTimeout\b' },
 ]
 
 [entries."http.too_large"]
 summary = "The loopback HTTP response headers or body exceed configured size limits."
-source = "src/agent/mcp/loopback_http.cpp"
+source = "src/agent/mcp/platform/transport_posix.cpp"
 status = "active"
 copies = [
-    { file = "src/agent/mcp/loopback_http.cpp", pattern = '\bcaliper_codes::kHttpTooLarge\b' },
+    { file = "src/agent/mcp/platform/transport_posix.cpp", pattern = '\bcaliper_codes::kHttpTooLarge\b' },
 ]
 
 [entries."http.unsupported"]
 summary = "This platform build omits the loopback HTTP client implementation."
-source = "src/agent/mcp/loopback_http.cpp"
+source = "src/agent/mcp/platform/transport_win.cpp"
 status = "active"
 copies = [
-    { file = "src/agent/mcp/loopback_http.cpp", pattern = '\bcaliper_codes::kHttpUnsupported\b' },
+    { file = "src/agent/mcp/platform/transport_win.cpp", pattern = '\bcaliper_codes::kHttpUnsupported\b' },
 ]
 
 # --- instrument.* ---

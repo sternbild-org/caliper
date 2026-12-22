@@ -26,7 +26,22 @@ const char* const kBlueprintSchemaText = reinterpret_cast<const char*>(kBytes);
 }  // namespace caliper_builder::mcp::detail
 " @ONLY)
 
+if(WIN32)
+    set(_mcp_io win)
+    set(_mcp_profile win)
+else()
+    set(_mcp_io posix)
+    if(APPLE)
+        set(_mcp_profile mac)
+    else()
+        set(_mcp_profile linux)
+    endif()
+endif()
+
 add_library(caliper_builder_mcp STATIC
+    platform/endpoint_${_mcp_profile}.cpp
+    platform/stdio_${_mcp_io}.cpp
+    platform/transport_${_mcp_io}.cpp
     codec.cpp
     loopback_http.cpp
     api_file.cpp
@@ -40,7 +55,7 @@ target_include_directories(caliper_builder_mcp
     PRIVATE "${_caliper_repo_root}/src")
 # The built-in library of pieces is served as resources (caliper_builder_programs).
 target_link_libraries(caliper_builder_mcp PUBLIC caliper_builder_commands nlohmann_json::nlohmann_json Threads::Threads
-                      PRIVATE caliper_programs)
+                      PRIVATE caliper_programs caliper_app_paths)
 target_compile_features(caliper_builder_mcp PUBLIC cxx_std_17)
 target_compile_definitions(caliper_builder_mcp PRIVATE CALIPER_MCP_VERSION="0.1.0")
 
@@ -50,6 +65,7 @@ target_link_libraries(caliper-mcp PRIVATE caliper_builder_mcp)
 
 if(BUILD_TESTS)
     set(_mcp_test_sources
+        platform/tests/links_${_mcp_io}.cpp
         tests/test_codec.cpp
         tests/test_api_file.cpp
         tests/test_tools.cpp

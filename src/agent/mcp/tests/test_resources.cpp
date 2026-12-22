@@ -1,5 +1,6 @@
 // The resources: listing, reading, and the confinement of the docs and SDK
 // folders against path tricks and symbolic links.
+#include "agent/mcp/platform/tests/links.h"
 #include <agent/mcp/resources.h>
 
 #include <doctest/doctest.h>
@@ -24,6 +25,7 @@ struct Fixture {
     fs::path root;
     fs::path docs;
     fs::path sdk;
+    std::string alias;
     fs::path outside;
 
     Fixture() {
@@ -45,13 +47,7 @@ struct Fixture {
         write(sdk / "lib" / "cmake" / "caliper-sdk-config.cmake", "# not served\n");
         write(outside / "secret.md", "a secret outside the folder\n");
         write(outside / "secret.h", "a secret header\n");
-#ifndef _WIN32
-        fs::create_symlink(outside / "secret.md", docs / "escape.md");
-        fs::create_directory_symlink(outside, docs / "linked");
-        fs::create_symlink(docs / "index.md", docs / "alias.md");
-        fs::create_symlink(docs / "notes.txt", docs / "notes.md");
-        fs::create_symlink(outside / "secret.h", sdk / "include" / "escape.h");
-#endif
+        alias = make_resource_links(docs, sdk, outside);
     }
 };
 
@@ -93,9 +89,7 @@ TEST_CASE("the store lists the served files and nothing else") {
     std::set<std::string> want = {"caliper://docs/index.md", "caliper://docs/references/api.md",
                                   "caliper://docs/plans/deep/page.md", "caliper://sdk/include/caliper/sdk.h",
                                   "caliper://sdk/include/caliper/detail.hpp", kBlueprintSchemaUri};
-#ifndef _WIN32
-    want.insert("caliper://docs/alias.md");   // a link that stays inside
-#endif
+    if (!f.alias.empty()) want.insert(f.alias);
     CHECK(uris(entries) == want);
     for (std::size_t i = 1; i < entries.size(); ++i) CHECK(entries[i - 1].uri < entries[i].uri);
     for (const auto& e : entries) {
