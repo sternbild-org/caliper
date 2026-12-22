@@ -522,6 +522,13 @@ TEST_CASE("guard: concurrent guarded calls keep the guard armed for each other")
 #ifndef _WIN32
 static char* fault_page = nullptr;
 
+// The handler of doctest raises the signal again. A sanitizer then reports a deliberate
+// fault with the IDs of the sender as its address on Linux. The default action has no report.
+static void use_default_fault_action() {
+    std::signal(SIGSEGV, SIG_DFL);
+    std::signal(SIGBUS, SIG_DFL);
+}
+
 TEST_CASE("guard: the crash reporter of an embedder gets the address of a fault outside guarded regions") {
     if (skip_deliberate_fault()) return;
     const size_t bytes = size_t(sysconf(_SC_PAGESIZE));
@@ -551,12 +558,10 @@ TEST_CASE("guard: the crash reporter of an embedder gets the address of a fault 
 TEST_CASE("guard: a fault outside any guarded region still terminates") {
     if (skip_deliberate_fault()) return;
     // Install-once must not swallow unguarded faults. A forked child arms the
-    // guard with an ok call, then faults OUTSIDE guarded_call: whatever
-    // disposition is in effect (the guard chaining to the default, or — under
-    // doctest, whose own per-case handler is primary — that handler) must end
-    // the child BY THE SIGNAL: not an exit code (swallowed), not a timeout
-    // (looping). The child's stdio goes to /dev/null so the harness's own
-    // crash report from inside it does not masquerade as ours.
+    // guard with an ok call, then faults OUTSIDE guarded_call: the default
+    // action, direct or through the guard, must end the child BY THE SIGNAL:
+    // not an exit code (swallowed), not a timeout (looping). The child's stdio
+    // goes to /dev/null, because the guard prints there too.
     pid_t pid = fork();
     REQUIRE(pid >= 0);
     if (pid == 0) {
@@ -564,6 +569,7 @@ TEST_CASE("guard: a fault outside any guarded region still terminates") {
             dup2(fileno(sink), 1);
             dup2(fileno(sink), 2);
         }
+        use_default_fault_action();
         (void)guarded_call([] {});
         volatile int* p = nullptr;
         *p = 1;
@@ -590,6 +596,7 @@ TEST_CASE("guard: a host-internal job that faults still takes the process down")
             dup2(fileno(sink), 1);
             dup2(fileno(sink), 2);
         }
+        use_default_fault_action();
         (void)guarded_call([] {});
         JobSystem js;
         uint64_t id = js.submit("host-internal", [](void*, const CaliperJobControl*) {
