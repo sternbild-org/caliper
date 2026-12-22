@@ -34,6 +34,7 @@
 #include <thread>
 #include <tuple>
 #include "../../../../tests/support/test_wait.h"
+#include "../../../../tests/support/test_proc.h"
 
 #ifndef _WIN32
 #include <csignal>
@@ -1379,7 +1380,7 @@ TEST_CASE("agent settings: shutdown kills active feature install quickly") {
 
     const bool ended = wait_until([&] { return !alive(pid); }, std::chrono::seconds(5));
     CHECK(ended);
-    if (!ended) ::kill((pid_t)pid, SIGKILL);
+    if (!ended) caliper_test::end_child((pid_t)pid);
 }
 
 TEST_CASE("agent settings: First-Launch Setup offer, skip persistence, installer flow, and feature unlock") {
@@ -2252,7 +2253,7 @@ TEST_CASE("agent settings: shutdown kills active demo subprocess quickly") {
 
     const bool ended = wait_until([&] { return !alive(pid); }, std::chrono::seconds(5));
     CHECK(ended);
-    if (!ended) ::kill((pid_t)pid, SIGKILL);
+    if (!ended) caliper_test::end_child((pid_t)pid);
 }
 
 TEST_CASE("agent settings: ImGui clicks drive Python feature Remove and Demos inline license prompt") {
@@ -2630,7 +2631,7 @@ TEST_CASE("agent settings: the probe's child ends when the app shuts the setting
         if (!destroy) CHECK_FALSE(s->busy());
         const bool ended = wait_until([&] { return !alive(pid); }, std::chrono::seconds(30));
         CHECK(ended);
-        if (!ended) ::kill((pid_t)pid, SIGKILL);   // the test's own child, by its pid
+        if (!ended) caliper_test::end_child((pid_t)pid);   // the test's own child, by its pid
     }
 }
 #endif

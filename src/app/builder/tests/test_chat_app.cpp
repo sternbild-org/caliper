@@ -31,6 +31,7 @@
 #include <core/commands/journal.h>
 
 #include <doctest/doctest.h>
+#include "../../../../tests/support/test_proc.h"
 #include <nlohmann/json.hpp>
 
 #include <cctype>
@@ -351,7 +352,7 @@ TEST_CASE("chat app: plot attention entropy per layer while it trains, from the 
     acp::RunLimits lim;
     lim.timeout_ms = 200000;
     const auto run = acp::run_process(o, lim);
-    producer->terminate(2000);
+    caliper_test::end_process(*producer);
     INFO("stderr tail: " << run.err.substr(run.err.size() > 6000 ? run.err.size() - 6000 : 0));
     REQUIRE(run.error.ok());
     if (!metal(run.err)) {
@@ -442,7 +443,7 @@ TEST_CASE("chat app: the Shared GPU note while a live run is attached and the ag
     acp::RunLimits lim;
     lim.timeout_ms = 150000;
     const auto run = acp::run_process(o, lim);
-    producer->terminate(2000);
+    caliper_test::end_process(*producer);
     INFO("stderr tail: " << run.err.substr(run.err.size() > 6000 ? run.err.size() - 6000 : 0));
     REQUIRE(run.error.ok());
     if (!metal(run.err)) {

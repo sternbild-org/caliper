@@ -7,6 +7,7 @@
 #include "core/jobs/job_system.h"
 #include "protocol/net/json.h"
 #include "../support/test_temp.h"
+#include "../support/test_proc.h"
 #include <caliper/fixture_host.h>
 #include <caliper/services/jobs_v1.h>
 #include <atomic>
@@ -553,7 +554,7 @@ TEST_CASE("guard: a host-internal job that faults still takes the process down")
     // child arms the guard (so its handlers are in place and chaining), then
     // faults in an unguarded job; it must die BY THE SIGNAL. Exit code 3 would
     // mean the fault was swallowed into a failed job. Bounded wait: a hung
-    // child is killed and reported, never waited on forever.
+    // child is ended and reported, never waited on forever.
     pid_t pid = fork();
     REQUIRE(pid >= 0);
     if (pid == 0) {
@@ -576,7 +577,7 @@ TEST_CASE("guard: a host-internal job that faults still takes the process down")
         got = waitpid(pid, &status, WNOHANG);
         return got == pid;
     }, 20000);
-    if (!exited) { kill(pid, SIGKILL); waitpid(pid, &status, 0); }
+    if (!exited) { caliper_test::end_child(pid); waitpid(pid, &status, 0); }
     REQUIRE(exited);
     CHECK(WIFSIGNALED(status));
     CHECK(expected_termination_signal(status));

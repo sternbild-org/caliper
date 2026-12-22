@@ -1,10 +1,15 @@
 #pragma once
 // A child process for the process-level tests (../commands/test_cli.cpp, ../../src/app/api/tests/test_api.cpp):
 // started with posix_spawn, its standard output and error read through one
-// pipe and optional standard input from a second pipe. The child is killed
-// if it is still running when the test ends. POSIX only.
+// pipe and optional standard input from a second pipe. A child that still
+// runs when the test ends gets a request to end (end_child). POSIX only.
 #ifndef _WIN32
+#include "test_wait.h"
+
+#include <doctest/doctest.h>
+
 #include <cerrno>
+#include <chrono>
 #include <optional>
 #include <string>
 #include <vector>
@@ -14,6 +19,11 @@
 #include <signal.h>
 #include <spawn.h>
 #include <sys/wait.h>
+#ifdef __APPLE__
+#include <sys/event.h>
+#else
+#include <sys/syscall.h>
+#endif
 #include <unistd.h>
 extern char** environ;
 
@@ -24,6 +34,61 @@ inline bool wait_for_child_stop(pid_t pid) {
     return ::waitid(P_PID, pid, &info, WSTOPPED | WEXITED | WNOWAIT) == 0 &&
            info.si_code == CLD_STOPPED && info.si_status == SIGSTOP;
 }
+
+namespace caliper_test {
+
+// A descriptor that poll() reports as readable when the process ends, or -1 when it has ended.
+inline int exit_event(pid_t pid) {
+#ifdef __APPLE__
+    const int queue = ::kqueue();
+    struct kevent event;
+    EV_SET(&event, pid, EVFILT_PROC, EV_ADD, NOTE_EXIT, 0, nullptr);
+    if (::kevent(queue, &event, 1, nullptr, 0, nullptr) == 0) return queue;
+    ::close(queue);
+    return -1;
+#else
+    return static_cast<int>(::syscall(SYS_pidfd_open, pid, 0));
+#endif
+}
+
+// Ends a process that a test started. It asks with SIGTERM and waits for the exit, thus the
+// process closes its windows and removes its shared memory. A process that does not follow
+// fails the test and gets SIGKILL. The caller reaps its own child. `output` is the read end of
+// the output of the child: the wait empties it, because a full pipe stops a child before its exit.
+inline void end_child(pid_t pid, int output = -1) {
+    const int ended = exit_event(pid);
+    if (ended < 0) return;
+    ::kill(pid, SIGTERM);
+    ::kill(pid, SIGCONT);   // a stopped process handles SIGTERM only after it continues
+    const auto stuck = std::chrono::steady_clock::now() + kStuck;
+    pollfd events[] = {{ended, POLLIN, 0}, {output, POLLIN, 0}};
+    while (!events[0].revents) {
+        const auto left = std::chrono::ceil<std::chrono::milliseconds>(stuck - std::chrono::steady_clock::now());
+        if (left.count() <= 0) {
+            FAIL_CHECK("process " << pid << " did not end after SIGTERM, and SIGKILL ended it");
+            ::kill(pid, SIGKILL);
+            pollfd killed{ended, POLLIN, 0};
+            while (::poll(&killed, 1, -1) < 0 && errno == EINTR) {}
+            break;
+        }
+        if (::poll(events, 2, static_cast<int>(left.count())) <= 0) continue;
+        char discard[4096];
+        // No more output: poll() ignores a negative descriptor.
+        if (events[1].revents && ::read(output, discard, sizeof discard) == 0) events[1].fd = -1;
+    }
+    ::close(ended);
+}
+
+// The same for a process of src/core/platform/subprocess.h, which asks and waits itself.
+template <class Process>
+auto end_process(Process& process) {
+    const auto status =
+        process.terminate(static_cast<int>(std::chrono::milliseconds(kStuck).count()));
+    CHECK_MESSAGE(status.signal != SIGKILL, "the process did not end after SIGTERM, and SIGKILL ended it");
+    return status;
+}
+
+}  // namespace caliper_test
 
 struct Proc {
     pid_t pid = -1;
@@ -155,7 +220,7 @@ struct Proc {
     }
     ~Proc() {
         if (pid > 0) {
-            ::kill(pid, SIGKILL);
+            caliper_test::end_child(pid, out);
             ::waitpid(pid, &status, 0);
         }
         if (out >= 0) ::close(out);

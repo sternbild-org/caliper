@@ -33,6 +33,7 @@
 #include <core/blueprint/format.h>
 
 #include <doctest/doctest.h>
+#include "../../../../tests/support/test_proc.h"
 
 #include <algorithm>
 #include <atomic>
@@ -379,7 +380,7 @@ TEST_CASE("a follow-up refines the same preview, and session/close ends the widg
     peer.close();  // closes the sidecar's input, after which it exits with 0
     acp::ExitStatus agent_status;
     const bool exited = agent->wait_for(15000, &agent_status);
-    if (!exited) agent_status = agent->terminate(2000);
+    if (!exited) agent_status = caliper_test::end_process(*agent);
     err_reader.join();
     CHECK(agent_err.find(kFakeKey) == std::string::npos);
     CHECK(exited);
