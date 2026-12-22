@@ -20,7 +20,7 @@ The Save of "Save changes to <name>?" opens the same dialog for an instrument th
 
 The open blueprint stays open, with its unsaved changes, when you go Home. If the blueprint has unsaved changes, the app asks "Save changes to <name>?" before New Instrument, before you open another instrument or another project, and before you close the window or quit with ⌘Q. The name is the blueprint's title. Click **Save** or press Enter to save and continue. **Don't Save** continues without a save. Click **Cancel** or press Esc to keep the current instrument.
 
-The app checks the published blueprint for unsaved changes even while a command job runs. If the workspace still needs to open, the check waits for the session. Esc cancels the wait. A drop, the launches of Caliper API and `app.launch`, and the open blueprint's own instrument do not ask. An agent that replaces the open blueprint is reviewed on an approval card instead. After any replacement, ⌘Z brings the previous blueprint back with its unsaved changes.
+While a long command runs on the app's worker, such as an agent's query or import, the app cannot read the open blueprint. The action waits and shows "Waiting for the running command" with **Cancel**. Esc cancels the wait. Then the app asks if the blueprint has unsaved changes. A drop, the launches of Caliper API and `app.launch`, and the open blueprint's own instrument do not ask. An agent that replaces the open blueprint is reviewed on an approval card instead. After any replacement, ⌘Z brings the previous blueprint back with its unsaved changes.
 
 ## Session Recovery
 
@@ -28,7 +28,7 @@ Caliper App starts on the landing screen. When the builder opens a workspace, it
 
 Each stacked preview keeps its edits and scope. The preview can open before its run attaches. Its panels read live data when their providers attach. If the saved edits no longer apply, Activity identifies the discarded preview.
 
-An edit takes effect immediately. A background writer saves one version of the document, previews and history together. Later edits leave that version intact. A normal quit, workspace close, or `SIGTERM` lets the writer finish. After a sudden stop, the builder restores the last complete checkpoint. If a write fails, Activity reports the error. The edit stays in memory for the next write.
+An edit takes effect immediately. A background writer saves the current state. A normal quit, workspace close, or `SIGTERM` lets the writer finish. After a sudden stop, the builder restores the last complete checkpoint. If a write fails, Activity reports the error. The edit stays in memory for the next write.
 
 If another program changed the saved blueprint, the builder keeps the working copy and marks it unsaved. The next save uses the usual overwrite review. A restart ends open agent turns and clears live run values.
 

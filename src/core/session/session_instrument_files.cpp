@@ -80,7 +80,7 @@ Error write_change(const fs::path& root, const InstrumentChange& change, bool re
     return change_instrument_files(root, from ? &*from : nullptr, to ? &*to : nullptr, history, published);
 }
 
-void apply_change(std::shared_ptr<const Document>& doc, InstrumentChange& change, bool reverse, Error& e,
+void apply_change(std::shared_ptr<Document>& doc, InstrumentChange& change, bool reverse, Error& e,
                   const SessionOptions& options) {
     const auto& from = reverse ? change.after : change.before;
     const auto& to = reverse ? change.before : change.after;
@@ -91,10 +91,9 @@ void apply_change(std::shared_ptr<const Document>& doc, InstrumentChange& change
         if (options.on_instrument_warning) options.on_instrument_warning(e.message);
         else std::fprintf(stderr, "%s\n", e.message.c_str());
     } else if (doc) {
-        auto next = std::make_shared<Document>(*doc);
-        update_home(next->instrument_id, next->path, next->id, change.detached_doc, old_files, new_files);
-        update_home(next->displayed_instrument_id, next->displayed_path, next->id, change.detached_display, old_files, new_files);
-        doc = std::move(next);
+        if (doc.use_count() != 1) doc = std::make_shared<Document>(*doc);
+        update_home(doc->instrument_id, doc->path, doc->id, change.detached_doc, old_files, new_files);
+        update_home(doc->displayed_instrument_id, doc->displayed_path, doc->id, change.detached_display, old_files, new_files);
     }
 }
 

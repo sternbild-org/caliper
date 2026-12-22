@@ -68,8 +68,8 @@ public:
     // Whether the session's open blueprint has changes that are not saved: `no`
     // (nothing open, or saved; also without the builder and before the
     // session opens), `yes`, with its instrument id and its name (its title, else
-    // its id), or `unknown` until the session opens. A command job does not
-    // block a read of the published blueprint. A new blueprint that was never saved has
+    // its id), or `unknown` while the session's worker runs a command and
+    // the open blueprint cannot be read. A new blueprint that was never saved has
     // unsaved changes. `unknown` is never "nothing to save".
     enum class Unsaved { no, yes, unknown };
     static Unsaved state(AppSession& app, std::string* id = nullptr, std::string* name = nullptr,
@@ -92,8 +92,9 @@ public:
 
     // One of the person's actions that would replace or close the open blueprint:
     // `go` runs at the next frame() when the open blueprint has no unsaved
-    // changes, or after Save or Don't Save. Cancel drops it. The check
-    // waits for the session to open. When the open blueprint
+    // changes, or after Save or Don't Save; Cancel drops it. While the
+    // session's worker runs a command the check waits for it, and after a
+    // few frames the question says so, with Cancel. When the open blueprint
     // turns out to have unsaved changes and its instrument id is `keep_id`,
     // `keep` runs instead of the question (opening the open blueprint's own
     // dashboard shows it, changes and all). False, and `go` dropped, while
@@ -114,7 +115,8 @@ public:
 
     // The window's close request: true when the close must be held, because
     // a question is open already, or the open blueprint has unsaved changes or
-    // the session has yet to open. After the check, `quit` runs after Save
+    // cannot be read while the worker runs a command, in which case the
+    // question is asked (once the worker is done) and `quit` runs after Save
     // or Don't Save, or at once if nothing turned out to be unsaved.
     bool hold_close(AppSession& app, std::function<void()> quit) {
 #if CALIPER_WITH_BUILDER
@@ -138,7 +140,7 @@ public:
 #endif
 
     bool is_open() const { return state_ == State::asking || state_ == State::saving; }
-    // The check waits for the session to open and offers Cancel.
+    // Waiting for the session's worker before it can ask, shown with Cancel.
     bool waiting_for_worker() const { return state_ == State::checking && waited_ > kShowWaitFrames; }
     bool waiting() const { return state_ != State::idle; }
     const std::string& name() const { return name_; }
@@ -148,7 +150,7 @@ public:
     // The answer, as a click on its button: "save", "dont-save" or "cancel".
     // False when no question is open, a save runs, or the answer is unknown.
     bool answer(const std::string& a) {
-        if (state_ == State::checking && a == "cancel") {
+        if (state_ == State::checking && a == "cancel") {   // while it waits for the worker
             pending_ = Answer::cancel;
             return true;
         }
@@ -274,7 +276,8 @@ public:
         if (ImGui::BeginPopupModal(kId, nullptr, flags)) {
             if (sternbild::fonts().ui) ImGui::PushFont(sternbild::fonts().ui, sternbild::font_size::ui);
             if (waiting_for_worker()) {
-                // Cancel drops the action before the session opens.
+                // Before the question: the open blueprint cannot be read while the
+                // worker runs a command. Cancel drops the action.
                 const char* waiting = "Waiting for the running command";
                 ImGui::TextUnformatted(waiting);
                 ImGui::Dummy(ImVec2(std::max(360.0f, ImGui::CalcTextSize(waiting).x), sternbild::metric::pad));

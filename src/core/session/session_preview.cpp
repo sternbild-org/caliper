@@ -51,14 +51,14 @@ json Session::Impl::review_of(const CommandInvocation& inv) {
     Reviewed kept;
     json review;
     {
-        const auto doc = current_document();
+        std::lock_guard<std::mutex> lock(doc_mutex);
         if (!doc) return nullptr;
         json args = inv.args;
         BlueprintEdit e = edit_blueprint(doc->blueprint, inv.name, args);
         if (e.error || e.blueprint == doc->blueprint) return nullptr;
         const std::string before = blueprint::to_toml(doc->blueprint);
         const std::string after = blueprint::to_toml(e.blueprint);
-        const std::string label = doc->blueprint_label();
+        const std::string label = blueprint_label();
         std::vector<blueprint::Diagnostic> warnings = e.warnings;
         for (blueprint::Diagnostic& d : lint_blueprint_ui(PieceLibrary::builtin(), workspace, e.blueprint)) {
             if (d.code != caliper_codes::kPieceUiLintEmptyPanel && d.code != caliper_codes::kPieceUiLintBakedData &&
@@ -164,7 +164,7 @@ CommandOutput Session::Impl::approval_decide(const CommandContext& ctx) {
     return CommandOutput::ok({{"approval", approval}, {"decision", decision}});
 }
 
-// ---- stacked previews -----------------------------------------------------
+// ---- stacked previews (all under doc_mutex) --------------------------------
 
 std::chrono::steady_clock::time_point Session::Impl::preview_now() const {
     return options.preview.now ? options.preview.now() : std::chrono::steady_clock::now();
@@ -174,7 +174,7 @@ std::chrono::steady_clock::time_point Session::Impl::preview_now() const {
 void Session::Impl::sweep_previews() {
     const auto now = preview_now();
     for (auto it = previews.begin(); it != previews.end();) {
-        if (now - it->second.last_access > options.preview.idle) {
+        if (now - it->second->used > options.preview.idle) {
             expired.push_back(it->first);
             while (expired.size() > 64) expired.pop_front();
             it = previews.erase(it);
@@ -185,39 +185,25 @@ void Session::Impl::sweep_previews() {
     }
 }
 
-// Readers report their access time under doc_mutex. They can report an
-// idle preview as expired, but only the drain removes it from the session.
-Error Session::Impl::find_preview(const std::string& id, const std::string& where, const PreviewSlot*& slot) {
+// Finds a preview, after dropping the expired ones, and marks it used.
+Error Session::Impl::find_preview(const std::string& id, const std::string& where, Preview** out) {
+    sweep_previews();
     const auto it = previews.find(id);
-    if (it == previews.end() && std::find(expired.begin(), expired.end(), id) == expired.end())
+    if (it == previews.end()) {
+        if (std::find(expired.begin(), expired.end(), id) != expired.end()) {
+            const auto minutes = std::chrono::duration_cast<std::chrono::minutes>(options.preview.idle).count();
+            return Error(caliper_codes::kPreviewExpired,
+                         "The preview " + id + " was dropped after " + std::to_string(minutes) +
+                             " minutes without use; preview.begin starts a new one.",
+                         where);
+        }
         return Error(caliper_codes::kPreviewNotFound,
                      "No preview has the id " + id + "; preview.begin starts one.", where);
-    const auto now = preview_now();
-    if (it == previews.end() || now - it->second.last_access > options.preview.idle) {
-        const auto minutes = std::chrono::duration_cast<std::chrono::minutes>(options.preview.idle).count();
-        return Error(caliper_codes::kPreviewExpired,
-                     "The preview " + id + " was dropped after " + std::to_string(minutes) +
-                         " minutes without use; preview.begin starts a new one.",
-                     where);
     }
-    it->second.last_access = now;
-    slot = &it->second;
+    if (it->second.use_count() != 1) it->second = std::make_shared<Preview>(*it->second);
+    it->second->used = preview_now();
+    *out = it->second.get();
     return {};
-}
-
-// Publish the document and its refreshed previews in the same critical
-// section. Keep a conflicting stack intact because undo can make it valid.
-void Session::Impl::publish_document(std::shared_ptr<const Document> next) {
-    doc = std::move(next);
-    for (auto& [id, slot] : previews) {
-        if (doc && doc->id == slot.version->doc && doc->blueprint == slot.version->base) {
-            slot.conflict = {};
-            continue;
-        }
-        auto refreshed = std::make_shared<Preview>(*slot.version);
-        slot.conflict = refresh_preview(*refreshed);
-        if (!slot.conflict) slot.version = std::move(refreshed);
-    }
 }
 
 // Makes the preview's shadow the open blueprint with its stack applied again,
@@ -246,12 +232,9 @@ Error Session::Impl::refresh_preview(Preview& p) {
     return {};
 }
 
-Error Session::Impl::use_preview(const std::string& id, const std::string& where, std::shared_ptr<const Preview>& out) {
-    const PreviewSlot* slot;
-    if (Error e = find_preview(id, where, slot)) return e;
-    if (slot->conflict) return slot->conflict;
-    out = slot->version;
-    return {};
+Error Session::Impl::use_preview(const std::string& id, const std::string& where, Preview** out) {
+    if (Error e = find_preview(id, where, out)) return e;
+    return refresh_preview(**out);
 }
 
 // The rule of a scoped preview: it takes new sources and panels, and
@@ -303,15 +286,15 @@ CommandOutput Session::Impl::preview_edit(const CommandContext& ctx, bool dry) {
         return out;
     };
     if (!doc) return quiet(no_open_blueprint());
-    std::shared_ptr<const Preview> p;
-    if (Error e = use_preview(ctx.invocation.preview, "preview", p)) return quiet(CommandOutput::fail(e));
+    Preview* p = nullptr;
+    if (Error e = use_preview(ctx.invocation.preview, "preview", &p)) return quiet(CommandOutput::fail(e));
     const std::string& name = ctx.invocation.name;
     const json& args = ctx.invocation.args;
     if (Error e = check_scope(*p, name, args)) return quiet(CommandOutput::fail(e));
     json completed = args;
     BlueprintEdit e = edit_blueprint(p->shadow, name, completed);
     if (e.error) return quiet(CommandOutput::fail(e.error));
-    const std::string label = doc->blueprint_label();
+    const std::string label = blueprint_label();
     json result = std::move(e.result);
     result["warnings"] = warnings_json(e.warnings);
     result["diff"] = unified_line_diff(blueprint::to_toml(p->shadow), blueprint::to_toml(e.blueprint), "a/" + label, "b/" + label);
@@ -342,12 +325,14 @@ CommandOutput Session::Impl::preview_edit(const CommandContext& ctx, bool dry) {
                           "The preview's edits would hold more than " +
                               std::to_string(options.preview.max_bytes >> 10) + " KiB of arguments.",
                           "preview"));
-    auto next = std::make_shared<Preview>(*p);
-    if (merges) next->stack.back() = std::move(kept);
-    else next->stack.push_back(std::move(kept));
-    next->bytes = p->bytes - replaced + bytes;
-    next->shadow = std::move(e.blueprint);
-    previews.at(p->id).version = std::move(next);
+    if (merges) {
+        p->bytes -= replaced;
+        p->stack.back() = std::move(kept);
+    } else {
+        p->stack.push_back(std::move(kept));
+    }
+    p->bytes += bytes;
+    p->shadow = std::move(e.blueprint);
     state_changed();
     return CommandOutput::unchanged(std::move(result));
 }
@@ -387,21 +372,18 @@ CommandOutput Session::Impl::preview_begin(const CommandContext& ctx) {
     p.shadow = doc->blueprint;
     p.panel = panel;
     p.source = source;
-    previews.emplace(id, PreviewSlot{std::make_shared<const Preview>(std::move(p)), preview_now(), {}});
+    p.used = preview_now();
+    previews.emplace(id, std::make_shared<Preview>(std::move(p)));
     state_changed();
     return CommandOutput::ok({{"id", id}, {"panel", scope_json(panel)}, {"source", scope_json(source)}});
 }
 
 CommandOutput Session::Impl::preview_diff(const CommandContext& ctx) {
-    std::shared_ptr<const Preview> p;
-    std::shared_ptr<const Document> document;
-    {
-        std::lock_guard<std::mutex> lock(doc_mutex);
-        document = doc;
-        if (!document) return no_open_blueprint();
-        if (Error e = use_preview(str_arg(ctx.invocation.args, "id"), "args.id", p)) return CommandOutput::fail(e);
-    }
-    const std::string label = document->blueprint_label();
+    std::lock_guard<std::mutex> lock(doc_mutex);
+    if (!doc) return no_open_blueprint();
+    Preview* p = nullptr;
+    if (Error e = use_preview(str_arg(ctx.invocation.args, "id"), "args.id", &p)) return CommandOutput::fail(e);
+    const std::string label = blueprint_label();
     std::vector<blueprint::Diagnostic> diags = blueprint::validate(p->shadow, resolver()).diagnostics;
     for (blueprint::Diagnostic& d : lint_blueprint_ui(PieceLibrary::builtin(), workspace, p->shadow)) {
         if (d.code != caliper_codes::kPieceUiLintEmptyPanel && d.code != caliper_codes::kPieceUiLintBakedData &&
@@ -411,8 +393,7 @@ CommandOutput Session::Impl::preview_diff(const CommandContext& ctx) {
     return CommandOutput::ok(
         {{"id", p->id},
          {"edits", p->stack.size()},
-         {"diff", unified_line_diff(blueprint::to_toml(document->blueprint), blueprint::to_toml(p->shadow),
-                                    "a/" + label, "b/" + label)},
+         {"diff", unified_line_diff(blueprint::to_toml(doc->blueprint), blueprint::to_toml(p->shadow), "a/" + label, "b/" + label)},
          {"warnings", warnings_json(diags)},
          {"panel", scope_json(p->panel)},
          {"source", scope_json(p->source)}});
@@ -428,9 +409,9 @@ CommandOutput Session::Impl::preview_commit(const CommandContext& ctx) {
                     "or reject.");
     std::lock_guard<std::mutex> lock(doc_mutex);
     if (!doc) return no_open_blueprint();
-    std::shared_ptr<const Preview> p;
-    if (Error e = use_preview(str_arg(ctx.invocation.args, "id"), "args.id", p)) return CommandOutput::fail(e);
-    const std::string label = doc->blueprint_label();
+    Preview* p = nullptr;
+    if (Error e = use_preview(str_arg(ctx.invocation.args, "id"), "args.id", &p)) return CommandOutput::fail(e);
+    const std::string label = blueprint_label();
     std::vector<blueprint::Diagnostic> diags = blueprint::validate(p->shadow, resolver()).diagnostics;
     for (blueprint::Diagnostic& d : lint_blueprint_ui(PieceLibrary::builtin(), workspace, p->shadow)) {
         if (d.code != caliper_codes::kPieceUiLintEmptyPanel && d.code != caliper_codes::kPieceUiLintBakedData &&
@@ -442,7 +423,7 @@ CommandOutput Session::Impl::preview_commit(const CommandContext& ctx) {
         {"edits", p->stack.size()},
         {"diff", unified_line_diff(blueprint::to_toml(doc->blueprint), blueprint::to_toml(p->shadow), "a/" + label, "b/" + label)},
         {"warnings", warnings_json(diags)}};
-    std::vector<CommandInvocation> edits = p->stack;
+    std::vector<CommandInvocation> edits = std::move(p->stack);
     const std::string group = p->id;
     previews.erase(group);
     state_changed();
@@ -460,10 +441,10 @@ CommandOutput Session::Impl::preview_commit(const CommandContext& ctx) {
 
 CommandOutput Session::Impl::preview_discard(const CommandContext& ctx) {
     std::lock_guard<std::mutex> lock(doc_mutex);
-    const std::string id = str_arg(ctx.invocation.args, "id");
-    const PreviewSlot* slot;
-    if (Error e = find_preview(id, "args.id", slot)) return CommandOutput::fail(e);
-    json result{{"id", id}, {"edits", slot->version->stack.size()}};
+    Preview* p = nullptr;
+    if (Error e = find_preview(str_arg(ctx.invocation.args, "id"), "args.id", &p)) return CommandOutput::fail(e);
+    const std::string id = p->id;
+    json result{{"id", id}, {"edits", p->stack.size()}};
     previews.erase(id);
     state_changed();
     return CommandOutput::ok(std::move(result));

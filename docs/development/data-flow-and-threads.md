@@ -99,13 +99,8 @@ The drain gives handlers and reply functions a token that identifies its turn.
 The memory pressure monitor posts a request to the queue.
 After each change, the drain gives the state writer one snapshot of the document, previews and history.
 The writer can replace a pending snapshot with a newer one because each snapshot holds the full state.
+The writer returns completed snapshots to the drain. Only the drain can release one and reuse its data for an edit.
 When another thread requests shutdown, the owner ends all accepted jobs before it releases the session.
-
-The drain publishes a new version of each document, preview or history stack that it changes.
-A reader takes a shared pointer under the session or registry lock, then reads the version after it releases the lock.
-The last reader can release its pointer before the next edit, but the pointer count cannot order those operations.
-Thus each published version stays immutable, including the records in a history step.
-Only the drain refreshes a preview or removes an idle preview.
 
 The command table marks `capture.frame` as a barrier.
 The drain stops at the barrier because the renderer needs the state after all earlier commands.

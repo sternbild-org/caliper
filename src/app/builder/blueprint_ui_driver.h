@@ -1108,7 +1108,9 @@ public:
             if (!armed_) {
                 facts_ = "surface " + page.widget_state() + ", focus " +
                          (page.focused_panel().empty() ? std::string("none") : page.focused_panel()) + ", undo " +
-                         // A job can still add an undo step when the drain applies its reply.
+                         // The undo count reads the command registry, which a command on the
+                         // session's worker holds: while it runs the fact says "busy", so the
+                         // shot never waits on the worker and shows the frame a person sees.
                          (app.has_command_jobs() ? std::string("busy") : std::to_string(undo_steps(app))) +
                          (chat ? ", chat " + chat->state() : std::string());
 #if CALIPER_WITH_BUILDER

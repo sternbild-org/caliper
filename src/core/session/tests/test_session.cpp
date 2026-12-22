@@ -4,7 +4,6 @@
 // instrument files and the approval policy, the SessionHost binding, and the
 // failure paths of each.
 #include <core/session/session.h>
-#include <core/session/session_internal.h>
 #include <core/session/history.h>
 #include <core/workspace/workspace_files.h>
 
@@ -1515,67 +1514,6 @@ TEST_CASE("each registered undo record preserves its fields through JSON text") 
             ok(*f.s, "history.undo");
         }
     }
-}
-
-TEST_CASE("document edits replace the last published version and preserve a reader's version") {
-    Session::Impl state;
-    state.doc = std::make_shared<Document>();
-    std::weak_ptr<const Document> previous = state.doc;
-    state.change_blueprint({}, false, 0, true);
-    CHECK(previous.expired());
-
-    const auto reader = state.doc;
-    state.change_blueprint({}, false, 0, false);
-    CHECK(reader->staged);
-    CHECK_FALSE(state.doc->staged);
-}
-
-TEST_CASE("preview edits replace the last published version and preserve a reader through refresh and expiry") {
-    Session::Impl state;
-    auto now = std::chrono::steady_clock::now();
-    state.options.preview.now = [&] { return now; };
-    state.doc = std::make_shared<Document>();
-    CommandInvocation begin;
-    begin.args = {{"id", "draft"}};
-    REQUIRE(state.preview_begin({begin, {}}).error.ok());
-    std::shared_ptr<const Preview> view;
-    std::shared_ptr<const Document> document;
-    REQUIRE(state.read_preview("draft", view, document).ok());
-    std::weak_ptr<const Preview> previous = view;
-    view.reset();
-
-    CommandInvocation add;
-    add.name = "source.add";
-    add.preview = "draft";
-    add.args = {{"id", "first"}, {"sql", "SELECT 1 AS value"}};
-    REQUIRE(state.blueprint_edit({add, {}}).error.ok());
-    CHECK(previous.expired());
-    REQUIRE(state.read_preview("draft", view, document).ok());
-    REQUIRE(view);
-    const auto reader = view;
-    add.args["id"] = "second";
-    REQUIRE(state.blueprint_edit({add, {}}).error.ok());
-    add.preview.clear();
-    add.args["id"] = "live";
-    REQUIRE(state.blueprint_edit({add, {}}).error.ok());
-    // The document edit must refresh the shadow before a reader arrives.
-    state.checkpoint_dirty = false;
-    REQUIRE(state.read_preview("draft", view, document).ok());
-    CHECK_FALSE(state.checkpoint_dirty);
-    REQUIRE(view);
-    CHECK(view->shadow.find_source("second"));
-    CHECK(view->shadow.find_source("live"));
-
-    // One clock tick past the inclusive idle limit.
-    now += state.options.preview.idle + std::chrono::steady_clock::duration{1};
-    CHECK(state.read_preview("draft", view, document).code == "preview.expired");
-    CHECK_FALSE(state.previews.empty());
-    state.sweep_previews();
-    CHECK(state.previews.empty());
-    CHECK(reader->stack.size() == 1);
-    CHECK(reader->shadow.find_source("first"));
-    CHECK_FALSE(reader->shadow.find_source("second"));
-    CHECK_FALSE(reader->shadow.find_source("live"));
 }
 
 TEST_CASE("session recovery reports damaged checkpoints and keeps valid work") {
