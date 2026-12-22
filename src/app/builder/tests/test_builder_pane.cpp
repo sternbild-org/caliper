@@ -1103,8 +1103,8 @@ TEST_CASE("builder pane: an edit applies while a command of another client waits
     queue.bind_to_current_thread([] { return true; });
     // The server submits the edit of an agent on the frame thread, and a capture can hold it there.
     cb::CommandInvocation inv;
-    inv.name = "panel.create";
-    inv.args = {{"id", "note"}, {"primitive", "text"}, {"options", {{"text", "Note"}}}};
+    inv.name = "source.add";
+    inv.args = {{"id", "later"}, {"catalog", "table:run42_metrics"}};
     inv.origin = cb::CommandOrigin::mcp;
     auto agent = queue.submit(std::move(inv));
     const size_t steps = r.steps();
