@@ -11,7 +11,7 @@ import pytest
 
 sys.path.append(str(Path(__file__).parent / "tests" / "support"))   # for each suite below this folder
 
-from process_end import STUCK_S
+from process_end import NOTICE_S
 
 
 @pytest.hookimpl(wrapper=True)
@@ -30,12 +30,12 @@ def pytest_runtest_protocol(item):
                     output.write("".join(traceback.format_exception(exc)).encode())
 
         # Only the notice depends on the clock. The test still waits for its event.
-        notice = threading.Timer(STUCK_S, report)
+        notice = threading.Timer(NOTICE_S, report)
         notice.daemon = True
         notice.start()
         # The faulthandler watchdog is a C thread and needs no GIL, so it reports a test that
         # holds the GIL. It fires one second after the Python notice, which cancels it when the GIL is free.
-        faulthandler.dump_traceback_later(STUCK_S + 1, file=output)
+        faulthandler.dump_traceback_later(NOTICE_S + 1, file=output)
         try:
             return (yield)
         finally:

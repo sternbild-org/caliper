@@ -46,7 +46,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[4]
 sys.path.append(str(ROOT / "tests" / "support"))
-from process_end import StuckProcess, end_processes
+from process_end import end_processes
 if str(ROOT / "sdk" / "python") not in sys.path:
     sys.path.insert(0, str(ROOT / "sdk" / "python"))
 
@@ -707,7 +707,6 @@ def drive(args) -> dict:
             "distinct_colors": distinct,
         }
     finally:
-        primary_exc = sys.exc_info()[0]
         try:
             pids.update(pids_of(ws / "mnist.py"))
         except Exception:
@@ -717,11 +716,7 @@ def drive(args) -> dict:
                 mcp.p.stdin.close()
             except Exception:
                 pass
-        stuck = []
-        try:
-            end_processes(*reversed(procs))
-        except StuckProcess as exc:
-            stuck.append(str(exc))
+        end_processes(*reversed(procs))
         if mcp is not None:
             try:
                 mcp.close()
@@ -741,17 +736,12 @@ def drive(args) -> dict:
             pids.update(pids_of(ws / "mnist.py"))
         except Exception:
             pass
-        try:
-            end_processes(*filter(alive, pids))
-        except StuckProcess as exc:
-            stuck.append(str(exc))
+        end_processes(*filter(alive, pids))
         if work_created and not args.keep_work and work.exists():
             try:
                 shutil.rmtree(work)
             except Exception:
                 pass
-        if stuck and primary_exc is None:
-            raise Fail("; ".join(stuck))
 
 
 def main() -> int:

@@ -4,15 +4,9 @@
 // pipe and optional standard input from a second pipe. A child that still
 // runs when the test ends gets a request to end (end_child). POSIX only.
 #ifndef _WIN32
-#include "test_wait.h"
-
-#include <doctest/doctest.h>
-
 #include <cerrno>
-#include <chrono>
 #include <optional>
 #include <string>
-#include <thread>
 #include <vector>
 
 #include <fcntl.h>
@@ -34,54 +28,39 @@ inline bool wait_for_child_stop(pid_t pid) {
 namespace caliper_test {
 
 // Ends a child of this process. It asks with SIGTERM and waits for the exit, thus the child
-// closes its windows and removes its shared memory. A child that does not follow fails the
-// test and gets SIGKILL. The caller reaps it. `output` is the read end of the output of the
-// child: the wait empties it, because a full pipe stops a child before its exit.
+// closes its windows and removes its shared memory. The wait has no limit: the long-test notice
+// (test_notice.h) names a test that waits long. The caller reaps the child. `output` is the read
+// end of the output of the child: the wait empties it, because a full pipe stops a child before
+// its exit.
 inline void end_child(pid_t pid, int output = -1) {
     siginfo_t info{};
     // Without this child, its id can belong to another process.
     if (::waitid(P_PID, pid, &info, WEXITED | WNOHANG | WNOWAIT) != 0) return;
-    int done[2];
-    if (::pipe(done) != 0) {
-        FAIL_CHECK("no pipe for the end of process " << pid << ", and SIGKILL ended it");
-        ::kill(pid, SIGKILL);
-        return;
-    }
-    // poll() cannot wait for an exit, thus a thread waits and reports it on a pipe. A byte
-    // reports it and not the end of the pipe, because a process that another thread starts
-    // can inherit the write end. WNOWAIT leaves the exit status for the caller.
-    std::thread watch([pid, write_end = done[1]] {
-        siginfo_t exit{};
-        while (::waitid(P_PID, pid, &exit, WEXITED | WNOWAIT) != 0 && errno == EINTR) {}
-        while (::write(write_end, "", 1) < 0 && errno == EINTR) {}
-    });
-    ::kill(pid, SIGTERM);
-    ::kill(pid, SIGCONT);   // a stopped process handles SIGTERM only after it continues
-    const auto stuck = std::chrono::steady_clock::now() + kStuck;
-    pollfd events[] = {{done[0], POLLIN, 0}, {output, POLLIN, 0}};
-    while (!events[0].revents) {
-        const auto left = std::chrono::ceil<std::chrono::milliseconds>(stuck - std::chrono::steady_clock::now());
-        if (left.count() <= 0) {
-            FAIL_CHECK("process " << pid << " did not end after SIGTERM, and SIGKILL ended it");
-            ::kill(pid, SIGKILL);
-            break;
-        }
-        if (::poll(events, 2, static_cast<int>(left.count())) <= 0) continue;
+    const pid_t target = ::getpgid(pid) == pid ? -pid : pid;   // a leader and its process group
+    ::kill(target, SIGTERM);
+    ::kill(target, SIGCONT);   // a stopped process handles SIGTERM only after it continues
+    pollfd event{output, POLLIN, 0};
+    while (event.fd >= 0) {
+        info = {};
+        // WNOWAIT leaves the exit status for the caller.
+        if (::waitid(P_PID, pid, &info, WEXITED | WNOHANG | WNOWAIT) != 0 || info.si_pid == pid) return;
         char discard[4096];
-        // No more output: poll() ignores a negative descriptor.
-        if (events[1].revents && ::read(output, discard, sizeof discard) == 0) events[1].fd = -1;
+        if (::poll(&event, 1, 10) > 0 && ::read(output, discard, sizeof discard) == 0) event.fd = -1;
     }
-    watch.join();
-    ::close(done[0]);
-    ::close(done[1]);
+    while (::waitid(P_PID, pid, &info, WEXITED | WNOWAIT) != 0 && errno == EINTR) {}
 }
 
-// The same for a process of src/core/platform/subprocess.h, which asks and waits itself.
+// The same for a process of src/core/platform/subprocess.h. Its terminate() sends SIGKILL after
+// a grace time, thus a test does not call it. The caller reads the output of a child that can
+// fill its pipe.
 template <class Process>
 auto end_process(Process& process) {
-    const auto status =
-        process.terminate(static_cast<int>(std::chrono::milliseconds(kStuck).count()));
-    CHECK_MESSAGE(status.signal != SIGKILL, "the process did not end after SIGTERM, and SIGKILL ended it");
+    decltype(process.terminate(0)) status;
+    process.close_stdin();
+    if (!process.try_wait(&status)) {
+        end_child(static_cast<pid_t>(process.pid()));
+        process.wait_for(-1, &status);
+    }
     return status;
 }
 

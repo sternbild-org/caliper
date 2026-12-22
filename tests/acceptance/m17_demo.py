@@ -50,7 +50,7 @@ from pathlib import Path
 from mnist_history import HISTORY_STEPS, check_ui_data, kept_source
 
 sys.path.append(str(Path(__file__).resolve().parents[1] / "support"))
-from process_end import STUCK_S, StuckProcess, end_processes
+from process_end import end_processes
 
 # Named bounds and parameters from production limits, demo manifests, and existing tests.
 SKIP = 77                                 # tests/CMakeLists.txt SKIP_RETURN_CODE 77
@@ -305,7 +305,7 @@ class App:
                 found.append(int(pid))
         return found
 
-    def end_descendants(self, timeout: float) -> None:
+    def end_descendants(self, timeout: float | None = None) -> None:
         # The runner creates its own process groups. They stay in the app's private
         # session even if the app exits before it can stop them.
         out = subprocess.check_output(["ps", "-axo", "pid="], text=True, timeout=timeout)
@@ -1003,10 +1003,10 @@ def drive(a) -> dict:
                 end_processes(*children_to_reap)
             finally:
                 if app is not None:
-                    app.end_descendants(STUCK_S)
+                    app.end_descendants()
                 if mcp is not None:
                     mcp.close_pipes()
-        except (OSError, subprocess.SubprocessError, StuckProcess) as e:
+        except (OSError, subprocess.SubprocessError) as e:
             if pending_error is None:
                 raise Fail(f"child cleanup failed: {e}") from e
             print(f"Child cleanup failed: {e}", file=sys.stderr)

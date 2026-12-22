@@ -7,13 +7,9 @@ import signal
 import subprocess
 import sys
 
-# The time after which a test counts as stuck. Rust libtest, library/test/src/time.rs,
-# TEST_WARN_TIMEOUT_S. The long-test notice (conftest.py) uses the same time.
-STUCK_S = 60
-
-
-class StuckProcess(AssertionError):
-    """A process did not end after the request to end, thus SIGKILL ended it."""
+# The time after which a notice names what still runs. It stops and fails nothing.
+# Rust libtest, library/test/src/time.rs, TEST_WARN_TIMEOUT_S. conftest.py uses it also.
+NOTICE_S = 60
 
 
 def _exit_event(pid: int) -> int | None:
@@ -33,26 +29,25 @@ def _exit_event(pid: int) -> int | None:
         queue.close()
 
 
-def _follows_request(pid: int) -> bool:
-    """Ask the process to end and wait for its exit. False when only SIGKILL ended it."""
+def _end(pid: int) -> None:
+    """Ask the process to end and wait for its exit."""
     if sys.platform == "win32":
         os.kill(pid, signal.SIGTERM)   # Windows has no request: this call ends the process
-        return True
+        return
     ended = _exit_event(pid)
     if ended is None:
-        return True
+        return
     try:
         os.kill(pid, signal.SIGTERM)
         os.kill(pid, signal.SIGCONT)   # a stopped process handles SIGTERM only after it continues
         exit_event = select.poll()
         exit_event.register(ended, select.POLLIN)
-        if exit_event.poll(STUCK_S * 1000):
-            return True
-        os.kill(pid, signal.SIGKILL)
-        exit_event.poll()
-        return False
+        if not exit_event.poll(NOTICE_S * 1000):
+            print(f"process {pid} still runs {NOTICE_S} seconds after SIGTERM, and the wait continues",
+                  file=sys.stderr, flush=True)
+            exit_event.poll()
     except ProcessLookupError:
-        return True
+        pass
     finally:
         os.close(ended)
 
@@ -60,13 +55,12 @@ def _follows_request(pid: int) -> bool:
 def end_processes(*processes) -> None:
     """End each process in order: SIGTERM, then a wait for the exit.
 
-    A process that handles SIGTERM closes its windows and removes its shared memory. A process
-    that does not follow gets SIGKILL, and the call raises StuckProcess after it ended all of them.
+    A process that handles SIGTERM closes its windows and removes its shared memory. The wait has
+    no limit, and a notice names a process that still runs after NOTICE_S.
 
     An item is a subprocess.Popen, a multiprocessing.Process, the id of a process that this
     process did not start, or None. The caller reads the output of a child that can fill its pipe.
     """
-    stuck = []
     for process in processes:
         if process is None:
             continue
@@ -77,11 +71,8 @@ def end_processes(*processes) -> None:
             pid = process.pid
         else:
             continue
-        if not _follows_request(pid):
-            stuck.append(pid)
+        _end(pid)
         if child:
             process.wait()
         elif not isinstance(process, int):
             process.join()
-    if stuck:
-        raise StuckProcess(f"these processes did not end after SIGTERM, and SIGKILL ended them: {stuck}")

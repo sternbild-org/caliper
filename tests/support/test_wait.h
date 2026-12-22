@@ -6,7 +6,6 @@
 // CTest entries use TIMEOUT 0 to disable the CTest timeout.
 //
 // For new and changed tests, wait for the event that proves the behavior.
-#include <chrono>
 #include <fstream>
 #include <future>
 #include <string>
@@ -40,11 +39,6 @@ private:
     bool done_ = false;
     std::promise<std::string> result_;
 };
-
-// The time after which a test counts as stuck. Rust libtest,
-// library/test/src/time.rs, TEST_WARN_TIMEOUT_S. The long-test notice
-// (test_notice.h) and the end of a child process (test_proc.h) use it.
-constexpr std::chrono::seconds kStuck{60};
 
 constexpr int kWaitScale = CALIPER_TEST_TIMEOUT_SCALE;
 

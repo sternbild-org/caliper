@@ -7,7 +7,6 @@
 #include <doctest/doctest.h>
 
 #include "test_thread_stacks.h"
-#include "test_wait.h"
 
 #include <chrono>
 #include <condition_variable>
@@ -18,13 +17,16 @@
 
 namespace {
 
+// Rust libtest, library/test/src/time.rs, TEST_WARN_TIMEOUT_S.
+constexpr auto kNoticeInterval = std::chrono::seconds(60);
+
 class LongTestNotice final : public doctest::IReporter {
 public:
     explicit LongTestNotice(const doctest::ContextOptions&) {}
     ~LongTestNotice() override { disarm(); }
 
     void test_case_start(const doctest::TestCaseData& test) override {
-        const auto notice_at = std::chrono::steady_clock::now() + caliper_test::kStuck;
+        const auto notice_at = std::chrono::steady_clock::now() + kNoticeInterval;
         try {
             pending_ = true;
             observer_ = std::thread([this, notice_at, name = std::string(test.m_name)] {
