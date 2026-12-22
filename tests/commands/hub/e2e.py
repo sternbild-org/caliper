@@ -75,16 +75,13 @@ def rss_mib(pid: int) -> float:
 
 # Hang guard: timeout stops a stuck wait, not a speed bar.
 def wait_hub_file(path: str, timeout: float = 30.0) -> dict | None:
-    """The hub file's content, once the hub has written it whole."""
+    """The hub file's content. The hub publishes the file whole through a rename,
+    thus the first file that appears parses."""
     end = time.monotonic() + timeout
     while time.monotonic() < end:
-        try:
+        if os.path.exists(path):
             with open(path) as f:
-                h = json.load(f)
-            if h.get("stream_url") and h.get("token"):
-                return h
-        except (OSError, ValueError):
-            pass
+                return json.load(f)
         time.sleep(0.05)
     return None
 

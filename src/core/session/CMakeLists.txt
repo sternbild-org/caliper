@@ -99,6 +99,7 @@ target_include_directories(caliper_builder_session PRIVATE "${CMAKE_CURRENT_BINA
 
 add_library(caliper_builder_session_host STATIC command_server.cpp)
 target_link_libraries(caliper_builder_session_host PUBLIC caliper_builder_session Threads::Threads)
+target_link_libraries(caliper_builder_session_host PRIVATE caliper_whole_file)
 if(NOT MSVC)
     target_compile_options(caliper_builder_session_host PRIVATE -Wall -Wextra)
 endif()

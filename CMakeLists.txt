@@ -353,6 +353,7 @@ add_library(caliper_net STATIC
 target_include_directories(caliper_net PUBLIC
     ${CMAKE_SOURCE_DIR}/src
     ${CMAKE_SOURCE_DIR}/sdk/c/include)
+target_link_libraries(caliper_net PRIVATE caliper_whole_file)
 if(WIN32)
     target_link_libraries(caliper_net PUBLIC ws2_32)
 endif()

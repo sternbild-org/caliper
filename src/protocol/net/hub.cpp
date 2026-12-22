@@ -25,6 +25,7 @@
 #include "protocol/net/json.h"
 #include "protocol/net/wire.h"
 #include "protocol/net/ws.h"
+#include "protocol/platform/whole_file.h"
 
 #include <algorithm>
 #include <atomic>
@@ -44,12 +45,8 @@
 #include <variant>
 #include <vector>
 
-#ifdef _WIN32
-#  include <process.h>
-#else
-#  include <fcntl.h>
+#ifndef _WIN32
 #  include <sys/stat.h>
-#  include <unistd.h>
 #endif
 #ifdef __APPLE__
 #  include <stdlib.h>   // arc4random_buf
@@ -93,14 +90,6 @@ void secure_random(uint8_t* p, size_t n) {
         std::random_device rd;
         for (size_t i = 0; i < n; ++i) p[i] = (uint8_t)rd();
     }
-#endif
-}
-
-long this_pid() {
-#ifdef _WIN32
-    return (long)_getpid();
-#else
-    return (long)getpid();
 #endif
 }
 
@@ -750,40 +739,12 @@ bool write_hub_file(const std::string& path, const std::string& text, std::strin
     std::error_code ec;
     const fs::path p(path);
     if (p.has_parent_path()) fs::create_directories(p.parent_path(), ec);
-    const std::string tmp = path + ".tmp" + std::to_string(this_pid());
-#ifndef _WIN32
-    ::unlink(tmp.c_str());
-    const int fd = ::open(tmp.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_TRUNC, 0600);
-    if (fd < 0) {
-        *err = "cannot write " + tmp;
-        return false;
-    }
-    size_t off = 0;
-    while (off < text.size()) {
-        const ssize_t w = ::write(fd, text.data() + off, text.size() - off);
-        if (w <= 0) break;
-        off += (size_t)w;
-    }
-    ::close(fd);
-    if (off != text.size()) {
-        ::unlink(tmp.c_str());
-        *err = "cannot write " + tmp;
-        return false;
-    }
-#else
-    {
-        std::ofstream f(tmp, std::ios::binary | std::ios::trunc);
-        f << text;
-        if (!f) {
-            *err = "cannot write " + tmp;
-            return false;
-        }
-    }
-#endif
-    fs::rename(tmp, p, ec);
+    // The file names the port and the token of this process. A crash of the
+    // machine ends the process, thus the file needs no sync to the disk. The
+    // token is private to the person, thus mode 0600 from its creation.
+    ec = caliper::write_whole_file(p, text, caliper::FileDurability::process, caliper::FileAccess::owner);
     if (ec) {
-        fs::remove(tmp, ec);
-        *err = "cannot write " + path;
+        *err = "cannot write " + path + ": " + ec.message();
         return false;
     }
     return true;

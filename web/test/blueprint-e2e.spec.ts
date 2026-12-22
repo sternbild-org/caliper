@@ -96,11 +96,8 @@ async function startApp(root: string): Promise<App> {
   while (Date.now() < deadline) {
     if (proc.exitCode !== null) throw new Error(`the app exited with ${proc.exitCode}:\n${log.join('')}`);
     const done = fs.existsSync(results) && fs.readFileSync(results, 'utf8').includes('"done"');
-    if (!blueprintUrl && fs.existsSync(apiFile)) {
-      try {
-        blueprintUrl = JSON.parse(fs.readFileSync(apiFile, 'utf8')).blueprint_url ?? '';
-      } catch { /* written meanwhile */ }
-    }
+    // The app publishes the API file whole through a rename, thus the first file that appears parses.
+    if (!blueprintUrl && fs.existsSync(apiFile)) blueprintUrl = JSON.parse(fs.readFileSync(apiFile, 'utf8')).blueprint_url ?? '';
     if (done && blueprintUrl) break;
     await new Promise((ok) => setTimeout(ok, 100));
   }

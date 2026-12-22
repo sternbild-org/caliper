@@ -3,6 +3,7 @@
 #include <core/session/command_server.h>
 
 #include "protocol/caliper_versions.gen.h"
+#include "protocol/platform/whole_file.h"
 
 #include <core/commands/command.h>
 #include <core/commands/command_table.h>
@@ -757,11 +758,6 @@ Error write_api_file(const std::string& dir, std::uint16_t port, const std::stri
         return Error(caliper_codes::kServerIo, "The API folder is not a folder.", folder);
     }
     const std::string target = folder + "/api.json";
-    const std::string temp = folder + "/.api.json." + std::to_string(::getpid()) + ".tmp";
-    ::unlink(temp.c_str());
-    const int fd = ::open(temp.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0600);
-    if (fd < 0) return Error(caliper_codes::kServerIo, "The API file could not be written.", target);
-    ::fchmod(fd, 0600);
     const std::string text = json{{"version", 1}, {"mcp_connection", mcp_connection},
                                   {"pid", static_cast<std::int64_t>(::getpid())},
                                   {"port", port},
@@ -769,19 +765,11 @@ Error write_api_file(const std::string& dir, std::uint16_t port, const std::stri
                                   {"url", "http://127.0.0.1:" + std::to_string(port) + "/" CALIPER_VERSION_HTTP_API_PREFIX}}
                                  .dump() +
                              "\n";
-    std::size_t written = 0;
-    while (written < text.size()) {
-        const ssize_t n = ::write(fd, text.data() + written, text.size() - written);
-        if (n < 0 && errno == EINTR) continue;
-        if (n <= 0) break;
-        written += static_cast<std::size_t>(n);
-    }
-    ::fsync(fd);
-    ::close(fd);
-    if (written != text.size() || ::rename(temp.c_str(), target.c_str()) != 0) {
-        ::unlink(temp.c_str());
+    // The file names the port and the token of this process, as the API file of
+    // the app does (protocol/net/hub.cpp, write_hub_file): process durability
+    // and mode 0600.
+    if (caliper::write_whole_file(target, text, caliper::FileDurability::process, caliper::FileAccess::owner))
         return Error(caliper_codes::kServerIo, "The API file could not be written.", target);
-    }
     if (path) *path = target;
     return {};
 }
