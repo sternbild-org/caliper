@@ -9,7 +9,7 @@ Caliper Py sends each view call to every open route. It also provides calls to o
 
 ## Routing
 
-Caliper Py offers a snapshot to the live session first, then to the in-process core and any additional routes, such as network streams. For a series, the network server can collect the value before this loop.
+Caliper Py offers a snapshot to the session route first, then to the in-process core and any additional routes, such as network streams. For a series, the network server can collect the value before this loop.
 
 1. The **live session** (attach to Caliper App or Caliper Viewer). The first view call of a script opens it when no route is open yet, unless `CALIPER_SESSION=0`. If the build has no session transport, that first call warns once. Calls can still publish through `window()`, `offscreen()`, or a network route.
 2. The **in-process core**: the window of `caliper.window()` or the canvas of `caliper.offscreen()`.

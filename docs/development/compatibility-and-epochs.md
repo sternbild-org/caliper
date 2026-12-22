@@ -149,7 +149,7 @@ The author sets `[instrument].version` to three decimal components separated by 
 | Optional services | `[services].optional` | Always. The instrument probes these services at run time and falls back when one is missing. |
 | libtorch | `[compat].torch` | The value equals the LibTorch version that the app provides. Instruments that do not link LibTorch leave the key out. |
 
-Instruments that use LibTorch link it separately. The core has no LibTorch dependency. The loader compares the declared LibTorch version with the host version because the C++ interface differs between releases. A host that provides no LibTorch, such as one built with `CALIPER_WITH_TORCH=OFF`, refuses every instrument that sets `[compat].torch`. The call `caliper_add_instrument(... TORCH)` writes the key into the built manifest with the LibTorch version that Caliper SDK names.
+Instruments that use LibTorch link it separately. The core has no LibTorch dependency. The loader compares the declared LibTorch version with the version that Caliper App provides because the C++ interface differs between releases. A host that provides no LibTorch, such as one built with `CALIPER_WITH_TORCH=OFF`, refuses every instrument that sets `[compat].torch`. The call `caliper_add_instrument(... TORCH)` writes the key into the built manifest with the LibTorch version that Caliper SDK names.
 
 #### Several Copies of One Instrument
 

@@ -4,7 +4,7 @@ kind: procedure
 
 # Core Frame Loop
 
-An embedding program drives the Caliper C++ view part through five ordered C calls from its own event loop. The Caliper C++ view part leaves the event loop and OS events to the host. A Vulkan frame can wait for a swapchain image. This guide covers core setup, window attachment, input translation, callbacks, built-in tensor views, and live session updates. For the C++17 RAII wrapper (`caliper::embed::Core`), see [Window and Offscreen Views](embed-views.md) and [Embed Component Calls](embed-calls.md).
+An embedding program drives the Caliper C++ view part through five ordered C calls from its own event loop. The Caliper C++ view part leaves the event loop and OS events to the embedding program. A Vulkan frame can wait for a swapchain image. This guide covers core setup, window attachment, input translation, callbacks, built-in tensor views, and live session updates. For the C++17 RAII wrapper (`caliper::embed::Core`), see [Window and Offscreen Views](embed-views.md) and [Embed Component Calls](embed-calls.md).
 
 ```mermaid
 sequenceDiagram

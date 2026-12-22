@@ -54,7 +54,7 @@ the renderer reports says which path ran.
 The Windows ladder is described in [Platform and Memory](../../development/platform-and-memory.md#windows-vulkan-and-cuda-interoperability).
 
 !!! note "One tensor cannot be both"
-    A device update can read the input directly or copy it into a shared buffer. For a device without a direct path, a registered adapter can copy a tensor to the host synchronously if the tensor has no stream. An ML instrument can hand over the training-device tensor first. If the
+    A device update can read the input directly or copy it into a shared buffer. For a device without a direct path, a registered adapter can copy a tensor to CPU memory synchronously if the tensor has no stream. An ML instrument can hand over the training-device tensor first. If the
     create returns `0`, it relocates the tensor to CPU and the bridge stages it. The instrument does no pixel work on
     either path, because the bridge's accept or reject drives the choice.
 
