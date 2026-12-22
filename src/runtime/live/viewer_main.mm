@@ -65,6 +65,7 @@
 #include "protocol/env_gen.h"
 #include "runtime/live/live_activity.h"
 #include "core/names_gen.h"
+#include "protocol/platform/whole_file.h"
 
 #include <mach/mach.h>
 #include <signal.h>
@@ -249,13 +250,12 @@ static void print_stats(double t) {
 // --dump-dir: write each view whose seq changed since the last dump.
 static std::map<std::string, uint64_t> g_dumped;
 
+// A test reads a dump while the viewer runs, and the dump has no use after a
+// crash of the machine, thus process durability. The .json file comes last and
+// names the seq that the other file of the view holds.
 static bool write_atomic(const std::string& path, const void* data, size_t n) {
-    const std::string tmp = path + ".tmp";
-    FILE* f = std::fopen(tmp.c_str(), "wb");
-    if (!f) return false;
-    const bool ok = std::fwrite(data, 1, n, f) == n;
-    std::fclose(f);
-    return ok && std::rename(tmp.c_str(), path.c_str()) == 0;
+    return !caliper::write_whole_file(path, std::string_view(static_cast<const char*>(data), n),
+                                      caliper::FileDurability::process);
 }
 
 static void dump_views() {

@@ -45,7 +45,7 @@ The table lists each kind of file that one process writes and another process re
 | PNG exports | `export_write_png_atomic` (`src/core/stores/export_service.cpp`) | Tests, the person | Helper, disk durability |
 | Instrument data stamp | `raise_data_schema_stamp` (`src/runtime/instrument_host/instrument_loader.cpp`) under a lock file | The instrument loader | Helper, disk durability, under the lock file, with one read back |
 | Demo receipts `demo.json` and `env.sh`, `caliper new` files | `src/cli/cli_demo.cpp`, `src/cli/cli.cpp` | The app, the instrument loader | Helper, disk durability |
-| Viewer dumps | Caliper Viewer (`src/runtime/live/viewer_main.mm`) | Tests | Private new file and rename. The `.json` file comes last and marks the dump complete. |
+| Viewer dumps | Caliper Viewer (`src/runtime/live/viewer_main.mm`) | Tests | Helper, process durability. The `.json` file comes last and names the update that the other file holds. |
 | Model capability cache | `ProbeCache` (`sdk/python/caliper/agent/capabilities.py`) | The next agent sidecar | Private new file and rename |
 | Torch verification stamp | `mark_torch_verified` (`sdk/python/caliper/_load_stages.py`) | The next run | Private new file and rename |
 | Live session record | `src/compute/live/live_shm.h`, the producer | The live client, the session list | Private new file. The first write is a link that does not replace, and later writes rename. A file lock proves the owner. |

@@ -722,7 +722,7 @@ if(APPLE AND CALIPER_BUILD_VIEWER)
     add_executable(caliper-viewer src/runtime/live/viewer_main.mm)
     set_source_files_properties(src/runtime/live/viewer_main.mm
         PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
-    target_link_libraries(caliper-viewer PRIVATE libcaliper caliper::sdk
+    target_link_libraries(caliper-viewer PRIVATE libcaliper caliper::sdk caliper_whole_file
         "-framework Cocoa" "-framework QuartzCore" "-framework Metal")
     set_target_properties(caliper-viewer PROPERTIES
         CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON
