@@ -702,6 +702,9 @@ set_tests_properties(caliper_export_tests PROPERTIES LABELS "export" TIMEOUT 0
 # ---------------------------------------------------------------------------
 if(CALIPER_WITH_TORCH)   # torch-linking test binaries; closed below
 add_executable(caliper_torch_tests ../sdk/instrument/tests/test_torch_adapter.cpp)
+if(NOT _adapter_device STREQUAL "cpu")
+    target_sources(caliper_torch_tests PRIVATE "${_adapters}/tests/test_adapter_${_adapter_device}.cpp")
+endif()
 target_include_directories(caliper_torch_tests PRIVATE ${CMAKE_SOURCE_DIR}/src)
 caliper_test_needs_torch_dlls(caliper_torch_tests)
 target_link_libraries(caliper_torch_tests PRIVATE

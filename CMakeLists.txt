@@ -199,6 +199,7 @@ endif()
 
 add_library(caliper_sdk INTERFACE)
 add_library(caliper::sdk ALIAS caliper_sdk)
+include(sdk/instrument/adapters.cmake)
 target_include_directories(caliper_sdk INTERFACE
     $<BUILD_INTERFACE:${CMAKE_SOURCE_DIR}/sdk/instrument/include>
     $<INSTALL_INTERFACE:include>
