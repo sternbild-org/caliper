@@ -63,7 +63,7 @@ struct AcpWidgetAgentOptions {
     std::string provider = "anthropic";
     bool key_required = true;
     int request_timeout_ms = caliper_builder::acp::default_acp_silence_ms();
-    int cancel_timeout_ms = caliper_limits::kAcpCancelTimeoutMs;
+    int cancel_timeout_ms = caliper_limits::kAcpCancelTimeoutMs.count();
     // Shown in the prompt row instead of the session's model and effort:
     // "Scripted" when the sidecar plays a test script, so that no capture
     // credits a model that did not run.

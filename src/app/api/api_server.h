@@ -355,11 +355,11 @@ struct Options {
     // Not empty: the app cannot read its frame back, and GET /v0/capture.png
     // answers 501 with this reason without asking the frame thread.
     std::string capture_unavailable;
-    int frame_timeout_ms = caliper_limits::kApiFrameTimeoutMs;       // a call waits this long for the frame thread (504)
+    int frame_timeout_ms = caliper_limits::kApiFrameTimeoutMs.count();       // a call waits this long for the frame thread (504)
     size_t max_pending = caliper_limits::kApiMaxPendingCalls;            // calls waiting for the frame thread at once (503)
     // The command layer (set_command_gateway()).
-    int command_approval_wait_ms = caliper_limits::kApiApprovalWaitMs;   // mcp, agent: a command held for approval waits this long
-    int command_timeout_ms = caliper_limits::kApiCommandTimeoutMs;         // a command the frame thread took answers within this (504)
+    int command_approval_wait_ms = caliper_limits::kApiApprovalWaitMs.count();   // mcp, agent: a command held for approval waits this long
+    int command_timeout_ms = caliper_limits::kApiCommandTimeoutMs.count();         // a command the frame thread took answers within this (504)
     size_t max_commands = caliper_limits::kApiMaxCommands;                // command requests held or waiting at once (503)
     // The viewer token (caliper_net::valid_token, not the session token), or
     // "" for none; and the blueprint page that GET /v0/blueprint answers, "" for a 404.
@@ -373,7 +373,7 @@ struct Options {
     // recommends as the most for a single-use authorization code, which also
     // travels through a browser. A link that a history or a log keeps is then
     // dead within a minute even when its page never opened.
-    int launch_code_life_ms = caliper_limits::kApiLaunchCodeLifeMs;
+    int launch_code_life_ms = caliper_limits::kApiLaunchCodeLifeMs.count();
     // The clock of that life in milliseconds; empty for caliper_net::monotonic_ms().
     // A test sets it to move time without a wait.
     std::function<uint64_t()> now_ms;

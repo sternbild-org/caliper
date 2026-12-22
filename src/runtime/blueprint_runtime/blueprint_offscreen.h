@@ -125,7 +125,7 @@ struct PanelCheckResult {
     int height = 0;
     std::string png;  // encoded PNG bytes
     double frame_ms = 0.0;
-    double frame_ms_cap = caliper_limits::kPieceUiFrameMsMax;
+    double frame_ms_cap = caliper_limits::kPieceUiFrameMsMax.count();
     std::uint64_t peak_heap_bytes = 0;
     std::int64_t heap_growth_bytes = 0;
     std::map<std::string, caliper_ui::UiGuardEntry> guard_usage;
@@ -146,7 +146,7 @@ struct ControlCheckResult {
     int width = 0;
     int height = 0;
     double frame_ms = 0.0;
-    double frame_ms_cap = caliper_limits::kPieceUiFrameMsDefault;
+    double frame_ms_cap = caliper_limits::kPieceUiFrameMsDefault.count();
     std::string runtime_error;
     std::vector<std::string> clipped_text;
     std::vector<std::string> overlapping_text;

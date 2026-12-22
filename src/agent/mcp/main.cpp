@@ -75,11 +75,15 @@ int main(int argc, char** argv) {
             } else {
                 int seconds = 0;
                 for (char c : value) {
-                    if (c < '0' || c > '9' || seconds > caliper_limits::kCommandParseS) return usage_error("--command-timeout takes whole seconds");
+                    if (c < '0' || c > '9' || seconds > caliper_limits::kCommandParseS.count())
+                        return usage_error("--command-timeout takes whole seconds");
                     seconds = seconds * 10 + (c - '0');
                 }
-                if (seconds < caliper_limits::kCommandMinS || seconds > caliper_limits::kCommandMaxS) return usage_error("--command-timeout is 1 to 3600 seconds");
-                options.command_timeout_ms = seconds * 1000;
+                const std::chrono::seconds timeout{seconds};
+                if (timeout < caliper_limits::kCommandMinS || timeout > caliper_limits::kCommandMaxS)
+                    return usage_error("--command-timeout is 1 to 3600 seconds");
+                options.command_timeout_ms = static_cast<int>(
+                    std::chrono::duration_cast<std::chrono::milliseconds>(timeout).count());
             }
             continue;
         }

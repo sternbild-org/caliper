@@ -668,7 +668,7 @@ struct Server::Impl {
                 if (flights.empty()) break;
             }
             if (std::chrono::steady_clock::now() >= grace_end) break;
-            std::this_thread::sleep_for(std::chrono::milliseconds(caliper_limits::kMcpStopPollMs));
+            std::this_thread::sleep_for(caliper_limits::kMcpStopPollMs);
         }
         std::list<Worker> joining;
         std::vector<json> closing;
@@ -710,7 +710,7 @@ Server::~Server() { shutdown(); }
 Error Server::open() {
     if (impl_->opt.origin != "mcp" && impl_->opt.origin != "agent")
         return {caliper_codes::kMcpBadOption, "The origin is mcp or agent.", "--origin"};
-    if (impl_->opt.command_timeout_ms < caliper_limits::kMcpCommandMinMs)
+    if (impl_->opt.command_timeout_ms < caliper_limits::kMcpCommandMinMs.count())
         return {caliper_codes::kMcpBadOption, "The command time limit is at least one second.", "--command-timeout"};
     ResourceOptions ro;
     ro.docs_dir = impl_->opt.docs_dir;

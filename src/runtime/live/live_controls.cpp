@@ -22,8 +22,8 @@ using caliper_net::Json;
 namespace {
 
 constexpr uint64_t kSetIntervalNs = 1000000000ull / CALIPER_NET_CONTROL_RATE_HZ;
-constexpr uint64_t kResultShowNs = static_cast<uint64_t>(caliper_limits::kLiveControlsResultShowS) * 1000000000ull;   // an action's result stays in the bar
-constexpr uint64_t kNoticeShowNs = static_cast<uint64_t>(caliper_limits::kLiveControlsNoticeShowS) * 1000000000ull;   // and a refusal
+constexpr uint64_t kResultShowNs = std::chrono::duration_cast<std::chrono::nanoseconds>(caliper_limits::kLiveControlsResultShowS).count();   // an action's result stays in the bar
+constexpr uint64_t kNoticeShowNs = std::chrono::duration_cast<std::chrono::nanoseconds>(caliper_limits::kLiveControlsNoticeShowS).count();   // and a refusal
 constexpr size_t kMaxLog = caliper_limits::kLiveControlsMaxLog;
 
 std::map<std::string, WidgetRect> g_widgets;   // the bar's widgets, last frame
@@ -1213,7 +1213,7 @@ void draw_selection_details(const RunControls& rc, const ControlsLook& look) {
 namespace {
 
 constexpr int64_t kMaxIndexEntries = caliper_limits::kPickerIndexOptions;   // past this a dimension's index is a field
-constexpr uint64_t kPickWaitNs = caliper_limits::kLivePickWaitNs;
+constexpr uint64_t kPickWaitNs = caliper_limits::kLivePickWaitNs.count();
 const char* const kReductions[] = {CALIPER_NET_REDUCE_MEAN, CALIPER_NET_REDUCE_SUM, CALIPER_NET_REDUCE_MAX,
                                    CALIPER_NET_REDUCE_MIN, CALIPER_NET_REDUCE_NORM};
 

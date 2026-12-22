@@ -287,7 +287,7 @@ QueryResult Db::query(const std::string& sql, uint64_t row_limit, uint32_t timeo
     std::condition_variable cv;
     bool done = false, fired = false;
     caliper_host::ProgressWatchdog watchdog(static_cast<int64_t>(timeout_ms));
-    const auto poll_ms = std::clamp<uint32_t>(timeout_ms / 4, caliper_limits::kQueryPollMinMs, caliper_limits::kQueryPollMaxMs);
+    const auto poll_ms = std::clamp<uint32_t>(timeout_ms / 4, caliper_limits::kQueryPollMinMs.count(), caliper_limits::kQueryPollMaxMs.count());
     std::thread watchdog_thread([&] {
         uint64_t last_rows = 0;
         double last_pct = 0.0;

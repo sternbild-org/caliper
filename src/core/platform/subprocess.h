@@ -111,9 +111,9 @@ private:
 
 // What run_process() collects.
 struct RunLimits {
-    int timeout_ms = caliper_limits::kSubprocessRunTimeoutMs;                      // then the child is terminated
+    int timeout_ms = caliper_limits::kSubprocessRunTimeoutMs.count();                      // then the child is terminated
     std::size_t max_output_bytes = caliper_limits::kSubprocessMaxOutputBytes;    // per stream; the rest is read and dropped
-    int kill_grace_ms = caliper_limits::kSubprocessKillGraceMs;
+    int kill_grace_ms = caliper_limits::kSubprocessKillGraceMs.count();
     std::string stdin_data;                      // written to the child's input, which is then closed
 };
 

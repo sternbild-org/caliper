@@ -102,7 +102,7 @@ struct JsonRpcOptions {
     int max_depth = caliper_limits::kAcpMaxJsonDepth;                                    // nesting of arrays and objects
     std::size_t max_queued_bytes = default_acp_queue_bytes();  // outgoing bytes not yet written
     std::size_t max_pending_calls = caliper_limits::kAcpMaxPendingCalls;
-    int poll_ms = caliper_limits::kAcpJsonrpcPollMs;                                       // how often the threads check for a stop
+    int poll_ms = caliper_limits::kAcpJsonrpcPollMs.count();                                       // how often the threads check for a stop
 };
 
 class JsonRpcPeer {

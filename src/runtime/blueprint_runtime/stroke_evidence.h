@@ -183,7 +183,7 @@ private:
     std::int64_t scored_latest_ = -1;
     bool writable_ = false, missing_ = false, pad_stopped_ = false, evidence_stopped_ = false;
     bool need_full_ = false, has_ink_ = false, previous_ = false;
-    double full_retry_ = caliper_limits::kEvaluationRetryS, scores_retry_ = caliper_limits::kEvaluationRetryS;
+    double full_retry_ = caliper_limits::kEvaluationRetryS.count(), scores_retry_ = caliper_limits::kEvaluationRetryS.count();
 };
 
 }  // namespace caliper_host::stroke

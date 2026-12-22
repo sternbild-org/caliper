@@ -484,7 +484,7 @@ void Hub::Impl::tick() {
             answer_program_route(it->second, CALIPER_NET_ERR_TIMEOUT, "the producer did not answer in time");
             it = kv.second.program_routes.erase(it);
         }
-    if (ms - last_expire_ms >= caliper_limits::kHubExpireMs) {
+    if (ms - last_expire_ms >= caliper_limits::kHubExpireMs.count()) {
         last_expire_ms = ms;
         for (;;) {
             std::string old;
@@ -522,7 +522,7 @@ int Hub::Impl::timeout_ms(uint64_t now) {
 // Stats for other threads: every 20 ms while busy, and before each wait.
 void Hub::Impl::publish(bool force) {
     const uint64_t ms = monotonic_ms();
-    if (!force && ms - last_publish_ms < caliper_limits::kHubPublishMs) return;
+    if (!force && ms - last_publish_ms < caliper_limits::kHubPublishMs.count()) return;
     last_publish_ms = ms;
     HubStats st = c;
     st.connections = peers.size();

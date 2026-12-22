@@ -87,7 +87,9 @@ class OpenAICompatProvider:
             base_url=self.base_url,
             api_key=key.reveal() if key is not None else "not-needed",
             max_retries=0,
-            timeout=httpx2.Timeout(_limits.AGENT_PROVIDER_HTTP_TIMEOUT_S, connect=10.0),
+            timeout=httpx2.Timeout(
+                _limits.AGENT_PROVIDER_HTTP_TIMEOUT_S, connect=_limits.AGENT_PROVIDER_CONNECT_TIMEOUT_S,
+            ),
             # Offline, the client ignores the environment's proxy settings (offline.trust_env).
             http_client=(httpx2.AsyncClient(transport=transport, trust_env=trust_env())
                          if transport is not None or not trust_env() else None),

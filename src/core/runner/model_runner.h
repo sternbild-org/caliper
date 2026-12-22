@@ -56,8 +56,8 @@ public:
         std::string python_source;
         // Workspace-specific values, such as an installed demo's model caches.
         std::vector<std::pair<std::string, std::string>> environment;
-        double start_limit_s = caliper_limits::kRunnerStartLimitS;          // the wait for a link file, and for a fork's checkpoint
-        double kill_grace_s = caliper_limits::kRunnerKillGraceS;             // from the request to end to the forced end
+        double start_limit_s = caliper_limits::kRunnerStartLimitS.count();          // the wait for a link file, and for a fork's checkpoint
+        double kill_grace_s = caliper_limits::kRunnerKillGraceS.count();             // from the request to end to the forced end
         std::size_t max_series_values = caliper_limits::kRunnerSeriesRetainedRing;   // the newest values kept for each series
         // The size at which output.log moves to output.log.1 and starts again
         // (design/hosted-runs.md, Process Contract).

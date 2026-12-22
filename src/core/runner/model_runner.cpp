@@ -45,7 +45,7 @@ constexpr std::uint64_t kLogTailBytes = caliper_limits::kRunnerLogTailBytes;
 constexpr std::size_t kLogLineBytes = caliper_limits::kRunnerLogLineBytes;
 // How long the runner reads a connection after its process ended, for the
 // last values and replies that the process sent before its end.
-constexpr int kDrainMs = caliper_limits::kRunnerDrainMs;
+constexpr int kDrainMs = caliper_limits::kRunnerDrainMs.count();
 
 cb::Error fail(std::string code, std::string message, std::string where = {}) {
     return cb::Error(std::move(code), std::move(message), std::move(where));
@@ -1433,7 +1433,7 @@ void ModelRunner::shutdown() {
         const auto left = std::chrono::duration_cast<std::chrono::milliseconds>(until - Clock::now()).count();
         if (!r->proc->wait(static_cast<int>(std::max<std::int64_t>(0, left)), &code)) {
             r->proc->kill();
-            r->proc->wait(caliper_limits::kRunnerReapMs, &code);
+            r->proc->wait(caliper_limits::kRunnerReapMs.count(), &code);
         }
         append_output(*r->proc, r->output);
         r->entry.exit_code = code;
@@ -1595,7 +1595,7 @@ void ModelRunner::loop() {
                     // checkpoint reply that came in this pass still starts
                     // its fork.
                     const auto until = Clock::now() + std::chrono::milliseconds(kDrainMs);
-                    while (r.conn->state() != RunConnection::State::closed && Clock::now() < until) r.conn->poll(caliper_limits::kRunnerClosePollMs);
+                    while (r.conn->state() != RunConnection::State::closed && Clock::now() < until) r.conn->poll(caliper_limits::kRunnerClosePollMs.count());
                     take_checkpoints(r, id);
                     sync_sources(r);
                     r.conn->close();

@@ -522,7 +522,7 @@ void Controller::poll(std::optional<Flight>& lane, cb::DataSources* sources, flo
     }
     if (!accepted && flight.age < retry) return;
     if (!accepted && !child && has_ink_ && !waiting_) need_full_ = true;
-    retry = accepted ? caliper_limits::kEvaluationRetryS : std::min(caliper_limits::kEvaluationRetryCapS, 2 * retry);
+    retry = accepted ? caliper_limits::kEvaluationRetryS.count() : std::min(caliper_limits::kEvaluationRetryCapS.count(), 2 * retry);
     lane.reset();
 }
 

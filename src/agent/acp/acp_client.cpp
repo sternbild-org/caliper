@@ -312,7 +312,7 @@ struct AcpClient::State {
         std::vector<char> buf(4096);
         while (process) {
             std::size_t got = 0;
-            const IoStatus st = process->read_stderr(buf.data(), buf.size(), &got, caliper_limits::kChildPipeMs);
+            const IoStatus st = process->read_stderr(buf.data(), buf.size(), &got, caliper_limits::kChildPipeMs.count());
             if (st == IoStatus::ok) {
                 {
                     std::lock_guard<std::mutex> lock(log_mutex);
@@ -591,7 +591,7 @@ void AcpClient::State::on_closed(const Error& reason) {
     AcpEvent ev;
     ev.kind = AcpEventKind::agent_exited;
     ExitStatus st;
-    if (process && process->wait_for(caliper_limits::kAcpExitMs, &st)) {
+    if (process && process->wait_for(caliper_limits::kAcpExitMs.count(), &st)) {
         ev.has_exit_status = true;
         ev.exit_status = st;
         ev.error = {caliper_codes::kAcpAgentExited, "The agent exited with " + st.describe() + "."};
@@ -617,7 +617,7 @@ void AcpClient::State::check_watchdogs() {
     ev.kind = AcpEventKind::stalled;
     ev.session_id = session_id;
     std::string span;
-    if (options.stall_timeout_ms < caliper_limits::kAcpMinStallMs) {
+    if (options.stall_timeout_ms < caliper_limits::kAcpMinStallMs.count()) {
         span = std::to_string(options.stall_timeout_ms) + " ms";
     } else {
         const int secs = std::max(1, options.stall_timeout_ms / 1000);
@@ -631,11 +631,11 @@ void AcpClient::State::stop_agent() {
     if (!process) return;
     shutting_down = true;
     if (peer) {
-        peer->flush(caliper_limits::kAcpFlushMs);
+        peer->flush(caliper_limits::kAcpFlushMs.count());
         peer->close();
     }
     ExitStatus st;
-    if (!process->wait_for(std::min(options.kill_grace_ms, caliper_limits::kAcpExitMs), &st)) process->terminate(options.kill_grace_ms);
+    if (!process->wait_for(std::min(options.kill_grace_ms, caliper_limits::kAcpExitMs.count()), &st)) process->terminate(options.kill_grace_ms);
     if (stderr_thread.joinable()) stderr_thread.join();
     std::lock_guard<std::mutex> lock(mutex);
     agent_gone = true;

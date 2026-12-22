@@ -575,15 +575,18 @@ std::string tilde(const std::string& path) {
 // never needs a clock and never shows a time zone (VS Code Output, Datadog logs).
 std::string ago(double seconds) {
     char buf[32];
-    if (seconds < caliper_limits::kRecentLabelS) return "just now";
-    if (seconds < 60.0)
-        std::snprintf(buf, sizeof buf, "%d s ago", (int)seconds);
-    else if (seconds < 3600.0)
-        std::snprintf(buf, sizeof buf, "%d min ago", (int)(seconds / 60.0));
-    else if (seconds < 86400.0)
-        std::snprintf(buf, sizeof buf, "%d h ago", (int)(seconds / 3600.0));
+    using namespace std::chrono;
+    using Days = duration<int, std::ratio<86400>>;  // A day in elapsed time is 24 hours.
+    const duration<double> age{seconds};
+    if (age < caliper_limits::kRecentLabelS) return "just now";
+    if (const int days = duration_cast<Days>(age).count())
+        std::snprintf(buf, sizeof buf, "%d d ago", days);
+    else if (const auto h = duration_cast<hours>(age).count())
+        std::snprintf(buf, sizeof buf, "%d h ago", static_cast<int>(h));
+    else if (const auto m = duration_cast<minutes>(age).count())
+        std::snprintf(buf, sizeof buf, "%d min ago", static_cast<int>(m));
     else
-        std::snprintf(buf, sizeof buf, "%d d ago", (int)(seconds / 86400.0));
+        std::snprintf(buf, sizeof buf, "%d s ago", static_cast<int>(seconds));
     return buf;
 }
 

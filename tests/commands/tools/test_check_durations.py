@@ -25,6 +25,17 @@ class DurationCheck(unittest.TestCase):
 """
         self.assertEqual(sorted(check.literals("a.py", code)), [1, 2, 3])
 
+    def test_provider_connect_timeout(self):
+        code = "t = http.Timeout(total, connect=10.0)"
+        self.assertEqual(list(check.literals("a.py", code)), [1])
+
+    def test_unrelated_suffixes(self):
+        self.assertEqual(list(check.literals("a.py", "axis_s = 10")), [])
+        self.assertEqual(list(check.literals("a.cpp", "int side_s = 10;")), [])
+
+    def test_seconds_comparison(self):
+        self.assertEqual(list(check.literals("a.cpp", "if (seconds < 60) stop();")), [1])
+
     def test_clock_offsets(self):
         self.assertEqual(
             list(check.literals("a.py", "end = time.monotonic() + 1.0")), [1]

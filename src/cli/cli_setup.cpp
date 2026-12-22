@@ -41,7 +41,7 @@ namespace fs = std::filesystem;
 
 namespace {
 
-constexpr int kProbeTimeoutMs = caliper_limits::kDemoGitProbeTimeoutMs;
+constexpr int kProbeTimeoutMs = caliper_limits::kDemoGitProbeTimeoutMs.count();
 constexpr size_t kMaxProbeOutputBytes = caliper_limits::kDemoProbeOutputCapBytes;
 
 const SetupFeatureSpec* find_feature_by_id(const std::string& id) {
@@ -327,7 +327,7 @@ bool run_probe_python(const std::string& python_exe,
         }
         const auto remaining_ms =
             std::chrono::duration_cast<std::chrono::milliseconds>(deadline - now).count();
-        int wait_ms = caliper_limits::kProcessMinWaitMs;
+        int wait_ms = caliper_limits::kProcessMinWaitMs.count();
         if (remaining_ms >= static_cast<long long>(std::numeric_limits<int>::max())) {
             wait_ms = std::numeric_limits<int>::max();
         } else if (remaining_ms > 0) {
@@ -392,7 +392,7 @@ bool run_probe_python(const std::string& python_exe,
             return false;
         }
         if (Clock::now() >= deadline) break;
-        std::this_thread::sleep_for(std::chrono::milliseconds(caliper_limits::kProcessPipePollMs));
+        std::this_thread::sleep_for(caliper_limits::kProcessPipePollMs);
     }
     if (!reaped) {
         kill_and_reap(pid);

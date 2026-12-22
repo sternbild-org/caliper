@@ -539,7 +539,7 @@ struct Hub::Impl {
 
     static constexpr size_t kMaxControlsWaiting = caliper_limits::kHubMaxControlsWaiting;       // per viewer connection
     static constexpr size_t kMaxRoutes = caliper_limits::kHubMaxRoutes;              // per session
-    static constexpr uint64_t kReplyWaitMs = caliper_limits::kWireReplyWaitMs;         // a reply the producer owes
+    static constexpr uint64_t kReplyWaitMs = caliper_limits::kWireReplyWaitMs.count();         // a reply the producer owes
     static constexpr uint64_t kQueuedWaitMs = CALIPER_NET_ACTION_WAIT_MS + kReplyWaitMs;
 
     void viewer_subscribe(hub_detail::Peer& p, const wire::Subscribe& m);

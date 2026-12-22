@@ -10,9 +10,9 @@ namespace limits {
 inline constexpr std::size_t kSourceBytesMax = caliper_limits::kPieceUiSourceMax;
 inline constexpr std::size_t kMemoryBytesMax = caliper_limits::kPieceUiMemoryBytesMax;
 inline constexpr std::size_t kFrameHostBytesMax = caliper_limits::kPieceUiFrameHostBytesMax;
-inline constexpr double kFrameMsDefault = caliper_limits::kPieceUiFrameMsDefault;
-inline constexpr double kFrameMsMax = caliper_limits::kPieceUiFrameMsMax;
-inline constexpr double kQualityFrameMs = caliper_limits::kPieceUiFrameMsMax;
+inline constexpr double kFrameMsDefault = caliper_limits::kPieceUiFrameMsDefault.count();
+inline constexpr double kFrameMsMax = caliper_limits::kPieceUiFrameMsMax.count();
+inline constexpr double kQualityFrameMs = caliper_limits::kPieceUiFrameMsMax.count();
 inline constexpr std::size_t kPlotPointsMax = caliper_limits::kPieceUiPlotPointsMax;
 inline constexpr std::size_t kCanvasPrimitivesMax = caliper_limits::kPieceUiCanvasPrimitivesMax;
 inline constexpr std::size_t kCommandsPerFrameMax = caliper_limits::kPieceUiCommandsPerFrameMax;

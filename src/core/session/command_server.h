@@ -73,9 +73,9 @@ struct CommandServerOptions {
     std::size_t max_connections = caliper_limits::kApiMaxCommands;
     std::size_t max_head_bytes = caliper_limits::kWsMaxHeaderBytes;
     std::size_t max_body_bytes = caliper_limits::kApiMaxCommandBody;
-    int head_timeout_ms = caliper_limits::kCommandServerHeadTimeoutMs;   // the complete request head
-    int body_timeout_ms = caliper_limits::kCommandServerBodyTimeoutMs;   // between reads that transfer bytes
-    int write_timeout_ms = caliper_limits::kCommandServerWriteTimeoutMs;  // between writes that transfer bytes
+    int head_timeout_ms = caliper_limits::kCommandServerHeadTimeoutMs.count();   // the complete request head
+    int body_timeout_ms = caliper_limits::kCommandServerBodyTimeoutMs.count();   // between reads that transfer bytes
+    int write_timeout_ms = caliper_limits::kCommandServerWriteTimeoutMs.count();  // between writes that transfer bytes
     std::chrono::milliseconds approval_wait{caliper_limits::kApiApprovalWaitMs};
     // How long a request waits for its command once it is queued; then 504.
     std::chrono::milliseconds max_command_wait{caliper_limits::kApiCommandTimeoutMs};

@@ -21,6 +21,12 @@ SDK = "sdk/cpp/include/caliper/limits.gen.hpp"
 PYTHON = "sdk/python/caliper/_limits_gen.py"
 WEB = "web/src/limits.gen.ts"
 TABLES = (CPP, SDK, PYTHON, WEB)
+UNITS = {
+    "s": ("Seconds", ""),
+    "ms": ("Milliseconds", ", std::milli"),
+    "us": ("Microseconds", ", std::micro"),
+    "ns": ("Nanoseconds", ", std::nano"),
+}
 
 
 def table(file):
@@ -58,7 +64,7 @@ def markers(file, section=""):
 def entries(data):
     for key, row in data["limit"].items():
         for binding in row.get("bindings", []):
-            if isinstance(binding, dict) and binding.keys() == {"file", "field"}:
+            if isinstance(binding, dict) and binding.keys() in ({"file", "field"}, {"file", "field", "unit"}):
                 field = binding["field"]
                 if row.get("derive", {}).get("rule") in ("derived", "exponential_backoff"):
                     value = row["derive"].get(field)
@@ -82,18 +88,25 @@ def entries(data):
                     value = int(amount) * scale[unit]
                 else:
                     raise ValueError(f"{key}: unknown budget parameter {field}")
-                yield (
-                    key + "_" + field,
-                    {"status": row["status"], "value": value},
-                    binding["file"],
-                )
+                parameter = {"status": row["status"], "value": value}
+                if "unit" in binding:
+                    parameter["unit"] = binding["unit"]
+                yield key + "_" + field, parameter, binding["file"]
             else:
                 yield key, row, binding
+
+
+def validate_unit(key, row):
+    if "unit" in row and (
+        row["unit"] not in tuple(UNITS) or type(row.get("value")) not in (int, float)
+    ):
+        raise ValueError(f"{key}: expected a numeric duration with a known unit")
 
 
 def validate(data, validate_path):
     names = set()
     for key, row, binding in entries(data):
+        validate_unit(key, row)
         if row["status"] != "active" or "value" not in row:
             raise ValueError(f"{key}: only an active value can supply a binding")
         if isinstance(binding, str):
@@ -136,26 +149,50 @@ def validate(data, validate_path):
         names.add((file, ident))
 
 
+def cpp_definition(name, value, unit):
+    if not unit:
+        return f"constexpr auto {name} = {json.dumps(value)};"
+    # Preserve fractional counts and use a wide representation for long timers.
+    rep = "double" if isinstance(value, float) else "int"
+    if rep == "int" and not -(1 << 31) <= value < (1 << 31):
+        rep = "long long"
+    return f"constexpr std::chrono::duration<{rep}{UNITS[unit][1]}> {name}{{{value}}};"
+
+
 def render(data, target, banner):
     lines = [("# " if target == PYTHON else "// ") + banner]
     if target in (CPP, SDK):
         namespace = "caliper_sdk_limits" if target == SDK else "caliper_limits"
-        lines.extend(["#pragma once", "", f"namespace {namespace} {{"])
+        lines.extend(["#pragma once", "", "#include <chrono>", "", f"namespace {namespace} {{"])
     symbols = {}
     for key, row, file in entries(data):
         if not isinstance(file, str) or table(file) != target:
             continue
         name = reference(file, key).split(".")[-1].split("::")[-1]
-        item = (key, row["value"])
+        item = (key, row["value"], row.get("unit"))
         if symbols.setdefault(name, item) != item:
             raise ValueError(f"{target}: duplicate symbol {name}")
-    for name, (_, value) in sorted(symbols.items()):
+    units = sorted({unit for _, _, unit in symbols.values() if unit})
+    if target == PYTHON and units:
+        lines.extend(["from typing import NewType", ""])
+        for unit in units:
+            name = UNITS[unit][0]
+            lines.append(f'{name} = NewType("{name}", float)')
+        lines.append("")
+    if target == WEB and units:
+        for unit in units:
+            name = UNITS[unit][0]
+            lines.append(f"export type {name} = number & {{ readonly unit: '{unit}' }};")
+        lines.append("")
+    for name, (_, value, unit) in sorted(symbols.items()):
         if target == PYTHON:
-            lines.append(f"{name} = {value!r}")
+            expr = f"{UNITS[unit][0]}({value!r})" if unit else repr(value)
+            lines.append(f"{name} = {expr}")
         elif target == WEB:
-            lines.append(f"export const {name} = {json.dumps(value)};")
+            suffix = f" as {UNITS[unit][0]}" if unit else ""
+            lines.append(f"export const {name} = {json.dumps(value)}{suffix};")
         else:
-            lines.append(f"inline constexpr auto {name} = {json.dumps(value)};")
+            lines.append("inline " + cpp_definition(name, value, unit))
     if target in (CPP, SDK):
         lines.append(f"}}  // namespace {namespace}")
     return "\n".join(lines) + "\n"
@@ -174,7 +211,7 @@ def blocks(data):
             # Adjacent literals preserve the command schemas as constant strings.
             line = f'#define {name} "{json.dumps(value)}"'
         elif file.endswith((".cpp", ".mm")):
-            line = f"static constexpr auto {name} = {json.dumps(value)};"
+            line = "static " + cpp_definition(name, value, row.get("unit"))
         elif file.endswith(".h"):
             suffix = binding.get("suffix", "u" if isinstance(value, int) else "")
             line = f"#define {name:<32} {value}{suffix}"

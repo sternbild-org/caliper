@@ -50,7 +50,7 @@ from urllib.parse import urlsplit
 
 import httpx2
 
-DEFAULT_KEEP_ALIVE = _limits.AGENT_OLLAMA_KEEP_ALIVE
+DEFAULT_KEEP_ALIVE = f"{_limits.AGENT_OLLAMA_KEEP_ALIVE}s"
 MAX_ERROR_CHARS = _limits.AGENT_ERROR_MAX_CHARS
 
 

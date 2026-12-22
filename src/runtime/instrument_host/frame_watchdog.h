@@ -8,7 +8,7 @@ namespace caliper_host {
 // caliper.jobs". Latches until reset (instrument relaunch).
 class FrameWatchdog {
 public:
-    explicit FrameWatchdog(double budget_ms = caliper_limits::kFrameWatchdogBudgetMs, int threshold = caliper_limits::kFrameWatchdogThresholdFrames)
+    explicit FrameWatchdog(double budget_ms = caliper_limits::kFrameWatchdogBudgetMs.count(), int threshold = caliper_limits::kFrameWatchdogThresholdFrames)
         : budget_ms_(budget_ms), threshold_(threshold) {}
 
     void feed(double frame_ms) {

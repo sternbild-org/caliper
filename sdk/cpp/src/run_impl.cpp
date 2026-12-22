@@ -50,7 +50,7 @@ namespace wire = caliper_net::wire;
 
 namespace {
 
-constexpr int kWaitConnectedPollMs = caliper_limits::kConnectionMs;
+constexpr int kWaitConnectedPollMs = caliper_limits::kConnectionMs.count();
 
 static_assert(kAudioMinSampleRateHz == static_cast<int>(CALIPER_NET_AUDIO_MIN_RATE_HZ));
 static_assert(kAudioMaxSampleRateHz == static_cast<int>(CALIPER_NET_AUDIO_MAX_RATE_HZ));
@@ -119,7 +119,7 @@ void validate_audio_tensor_meta(const std::string& name, const TensorView& sampl
     *out_frames = frames;
     *out_channels = channels;
 }
-constexpr int kSceneDrainPollMs = caliper_limits::kSceneDrainMs;
+constexpr int kSceneDrainPollMs = caliper_limits::kSceneDrainMs.count();
 
 uint64_t process_pid() {
 #if defined(_WIN32)
@@ -208,7 +208,7 @@ void write_run_link_file_if_set(const std::string& serve_url) {
                     moved = true;
                     break;
                 }
-                std::this_thread::sleep_for(std::chrono::milliseconds(caliper_limits::kConnectionMs));
+                std::this_thread::sleep_for(caliper_limits::kConnectionMs);
             }
             if (!moved) {
                 fs::remove(tmp, ec);

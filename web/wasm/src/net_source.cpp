@@ -29,7 +29,7 @@ namespace {
 
 constexpr unsigned short kWebSocketConnecting = 0;   // WebSocket.CONNECTING
 constexpr unsigned short kWebSocketOpen = 1;         // WebSocket.OPEN
-constexpr int kWebSocketOpenTimeoutMs = caliper_limits::kWsConnectTimeoutMs;
+constexpr int kWebSocketOpenTimeoutMs = caliper_limits::kWsConnectTimeoutMs.count();
 
 double now_ms() { return emscripten_get_now(); }
 

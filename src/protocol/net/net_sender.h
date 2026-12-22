@@ -48,7 +48,7 @@ constexpr size_t kMaxControlFrames = caliper_limits::kPyNetMaxControlFrames;
 constexpr size_t kSceneBacklog = caliper_limits::kPyNetSceneBacklog;
 constexpr size_t kMaxSceneBytes = kSceneBacklog * size_t(CALIPER_NET_MAX_FRAME_BYTES);
 constexpr uint16_t kCloseOverflow = 1008;
-constexpr int kMaxPollMs = caliper_limits::kLiveNetPollMs;
+constexpr int kMaxPollMs = caliper_limits::kLiveNetPollMs.count();
 
 // Control-frame queue budget per connection: 0.1% of physical RAM with a
 // 16 MiB floor; override with CALIPER_CONTROL_QUEUE_BYTES.
@@ -228,7 +228,7 @@ private:
         int64_t kind = 0;
         int64_t group = -1;
         bool series = false;
-        uint64_t interval_ns = caliper_limits::kSubscriptionIntervalNs;
+        uint64_t interval_ns = caliper_limits::kSubscriptionIntervalNs.count();
         uint64_t last_sent_ns = 0;
         std::shared_ptr<const Snap> snap;
         uint64_t snapshots_sent = 0;

@@ -131,8 +131,8 @@ struct Options {
         caliper_host::ws_queue_budget_bytes(), std::numeric_limits<size_t>::max()));
     size_t send_fragment_bytes = 0;    // >0: split outgoing data messages into
                                        // fragments of this size (tests, interop)
-    int header_timeout_ms = caliper_limits::kWsHeaderTimeoutMs;     // nginx 1.28.0: complete HTTP request head
-    int close_timeout_ms = caliper_limits::kWsCloseTimeoutMs;      // websockets 15.0.1: peer close after local output
+    int header_timeout_ms = caliper_limits::kWsHeaderTimeoutMs.count();     // nginx 1.28.0: complete HTTP request head
+    int close_timeout_ms = caliper_limits::kWsCloseTimeoutMs.count();      // websockets 15.0.1: peer close after local output
     // The most bytes that one poll reads from one connection (fairness between
     // connections). After a write that fails because the peer reset the
     // connection, what the peer sent before is read up to this limit once more,
@@ -142,8 +142,8 @@ struct Options {
     // Server: the most body bytes to read for a request head (see REQUEST
     // BODIES above); null or 0 reads no body. Called on the polling thread.
     std::function<size_t(HttpRequest&)> body_limit;
-    int body_timeout_ms = caliper_limits::kWsBodyTimeoutMs;       // nginx 1.28.0: idle interval between body reads
-    int write_timeout_ms = caliper_limits::kWsWriteTimeoutMs;      // nginx 1.28.0: HTTP or blocked socket write interval
+    int body_timeout_ms = caliper_limits::kWsBodyTimeoutMs.count();       // nginx 1.28.0: idle interval between body reads
+    int write_timeout_ms = caliper_limits::kWsWriteTimeoutMs.count();      // nginx 1.28.0: HTTP or blocked socket write interval
 };
 
 // What the server parsed from a request head (Event::Request).
@@ -281,7 +281,7 @@ public:
     // Stops listening and drains queued output before each WebSocket close.
     // timeout_ms bounds only the peer close after local output drains.
     // Polls until every connection ends and returns the final events.
-    std::vector<Event> shutdown(uint16_t code = kCloseGoingAway, int timeout_ms = caliper_limits::kWsShutdownTimeoutMs);
+    std::vector<Event> shutdown(uint16_t code = kCloseGoingAway, int timeout_ms = caliper_limits::kWsShutdownTimeoutMs.count());
 
 private:
     Conn* find(ConnId c) const;
@@ -312,7 +312,7 @@ public:
     // complete opening exchange, including the TCP connect and HTTP upgrade.
     bool connect(const std::string& url, std::string* err, const std::string& origin = {},
                  const std::vector<std::pair<std::string, std::string>>& extra_headers = {},
-                 int connect_timeout_ms = caliper_limits::kWsConnectTimeoutMs);
+                 int connect_timeout_ms = caliper_limits::kWsConnectTimeoutMs.count());
     State state() const;
 
     std::vector<Event> poll(int timeout_ms);

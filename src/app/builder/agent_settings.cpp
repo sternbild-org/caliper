@@ -42,7 +42,7 @@ namespace acp = caliper_builder::acp;
 
 namespace {
 
-constexpr double kProbeTtlSeconds = caliper_limits::kAgentProbeCacheTtlS;   // as the sidecar's cache (capabilities.py)
+constexpr double kProbeTtlSeconds = caliper_limits::kAgentProbeCacheTtlS.count();   // as the sidecar's cache (capabilities.py)
 constexpr const char* kClaudeWidgetModel = "claude-haiku-5-5";   // the sidecar's widget default
 constexpr const char* kCacheFile = "model-capabilities.json";
 constexpr const char* kZoomLabel = "Interface Size";
@@ -398,8 +398,8 @@ LocalOllamaOffer probe_local_ollama(const std::string& address, int timeout_ms, 
     const std::string normalized_base = base + path;
 
     caliper_builder::mcp::HttpLimits lim;
-    const int total = std::clamp(timeout_ms, caliper_limits::kProbeMinMs, caliper_limits::kProbeMaxMs);
-    lim.connect_timeout_ms = std::min(total, caliper_limits::kProbeConnectMaxMs);
+    const int total = std::clamp(timeout_ms, caliper_limits::kProbeMinMs.count(), caliper_limits::kProbeMaxMs.count());
+    lim.connect_timeout_ms = std::min(total, caliper_limits::kProbeConnectMaxMs.count());
     lim.read_timeout_ms = total;
     lim.total_timeout_ms = total;
     lim.max_body_bytes = caliper_limits::kProbeResponseBytes;
@@ -1122,12 +1122,12 @@ void run_probe_child(const std::shared_ptr<ProbeShared>& shared, const acp::Spaw
             }
             std::size_t got = 0;
             if (out_open) {
-                const acp::IoStatus st = p->read_stdout(buf.data(), buf.size(), &got, caliper_limits::kChildPipeMs);
+                const acp::IoStatus st = p->read_stdout(buf.data(), buf.size(), &got, caliper_limits::kChildPipeMs.count());
                 take(st, got, &r.out, &r.out_truncated, &out_open);
             }
             if (err_open) {
                 got = 0;
-                const acp::IoStatus st = p->read_stderr(buf.data(), buf.size(), &got, out_open ? 0 : caliper_limits::kChildPipeMs);
+                const acp::IoStatus st = p->read_stderr(buf.data(), buf.size(), &got, out_open ? 0 : caliper_limits::kChildPipeMs.count());
                 take(st, got, &r.err, &r.err_truncated, &err_open);
             }
             std::lock_guard<std::mutex> lock(shared->m);
@@ -1139,13 +1139,13 @@ void run_probe_child(const std::shared_ptr<ProbeShared>& shared, const acp::Spaw
             cancelled = cancelled || shared->cancel;
         }
         if (cancelled || r.timed_out) {
-            r.status = p->terminate(caliper_limits::kSubprocessKillGraceMs);
+            r.status = p->terminate(caliper_limits::kSubprocessKillGraceMs.count());
         } else {
             // Both streams closed: the child is ending. Wait for it within a
             // bounded reaping window, and end it if the settings go meanwhile.
-            const std::int64_t reap_ms = timeout_ms > 0 ? std::min<std::int64_t>(timeout_ms, caliper_limits::kProbeReapMs) : caliper_limits::kProbeReapMs;
+            const std::int64_t reap_ms = timeout_ms > 0 ? std::min<std::int64_t>(timeout_ms, caliper_limits::kProbeReapMs.count()) : caliper_limits::kProbeReapMs.count();
             watchdog.reset(reap_ms);
-            while (!p->wait_for(caliper_limits::kFeatureChildPollMs, &r.status)) {
+            while (!p->wait_for(caliper_limits::kFeatureChildPollMs.count(), &r.status)) {
                 bool c = false;
                 {
                     std::lock_guard<std::mutex> lock(shared->m);
@@ -1153,7 +1153,7 @@ void run_probe_child(const std::shared_ptr<ProbeShared>& shared, const acp::Spaw
                 }
                 if (c || watchdog.expired()) {
                     r.timed_out = !c;
-                    r.status = p->terminate(caliper_limits::kSubprocessKillGraceMs);
+                    r.status = p->terminate(caliper_limits::kSubprocessKillGraceMs.count());
                     break;
                 }
             }
@@ -1165,7 +1165,7 @@ void run_probe_child(const std::shared_ptr<ProbeShared>& shared, const acp::Spaw
 }
 
 constexpr const char* kUvMissingNote = "uv was not found in the managed runtime or on PATH";
-constexpr int kFeatureInstallTimeoutMs = caliper_limits::kFeatureInstallMs;
+constexpr int kFeatureInstallTimeoutMs = caliper_limits::kFeatureInstallMs.count();
 
 std::string trim_ascii(const std::string& s) {
     size_t a = 0;
@@ -1382,7 +1382,7 @@ struct AgentSettings::FeatureInstallShared {
                     }
                     if (out_open) {
                         std::size_t got = 0;
-                        acp::IoStatus st = p->read_stdout(buf.data(), buf.size(), &got, caliper_limits::kChildPipeMs);
+                        acp::IoStatus st = p->read_stdout(buf.data(), buf.size(), &got, caliper_limits::kChildPipeMs.count());
                         take(st, got, &r.out, &r.out_truncated, &out_open);
                         while (out_open && st == acp::IoStatus::ok && !shared->cancel.load()) {
                             got = 0;
@@ -1392,7 +1392,7 @@ struct AgentSettings::FeatureInstallShared {
                     }
                     if (err_open && !shared->cancel.load()) {
                         std::size_t got = 0;
-                        acp::IoStatus st = p->read_stderr(buf.data(), buf.size(), &got, out_open ? 0 : caliper_limits::kChildPipeMs);
+                        acp::IoStatus st = p->read_stderr(buf.data(), buf.size(), &got, out_open ? 0 : caliper_limits::kChildPipeMs.count());
                         take(st, got, &r.err, &r.err_truncated, &err_open);
                         while (err_open && st == acp::IoStatus::ok && !shared->cancel.load()) {
                             got = 0;
@@ -1410,10 +1410,10 @@ struct AgentSettings::FeatureInstallShared {
                 if (cancelled) {
                     r.status = p->terminate(0);
                 } else if (r.timed_out) {
-                    r.status = p->terminate(caliper_limits::kSubprocessKillGraceMs);
+                    r.status = p->terminate(caliper_limits::kSubprocessKillGraceMs.count());
                 } else {
-                    const auto reap_deadline = std::chrono::steady_clock::now() + std::chrono::seconds(caliper_limits::kFeatureReapS);
-                    while (!p->wait_for(caliper_limits::kFeatureChildPollMs, &r.status)) {
+                    const auto reap_deadline = std::chrono::steady_clock::now() + caliper_limits::kFeatureReapS;
+                    while (!p->wait_for(caliper_limits::kFeatureChildPollMs.count(), &r.status)) {
                         if (shared->cancel.load()) {
                             cancelled = true;
                             r.status = p->terminate(0);
@@ -1421,7 +1421,7 @@ struct AgentSettings::FeatureInstallShared {
                         }
                         if (std::chrono::steady_clock::now() >= reap_deadline) {
                             r.timed_out = true;
-                            r.status = p->terminate(caliper_limits::kSubprocessKillGraceMs);
+                            r.status = p->terminate(caliper_limits::kSubprocessKillGraceMs.count());
                             break;
                         }
                     }

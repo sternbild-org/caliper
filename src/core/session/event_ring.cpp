@@ -29,8 +29,8 @@ namespace {
 
 using json = nlohmann::json;
 
-constexpr double kDefaultTimeoutS = caliper_limits::kEventsWaitDefaultS;
-constexpr double kMaxTimeoutS = caliper_limits::kEventsWaitMaxS;
+constexpr double kDefaultTimeoutS = caliper_limits::kEventsWaitDefaultS.count();
+constexpr double kMaxTimeoutS = caliper_limits::kEventsWaitMaxS.count();
 constexpr std::size_t kDefaultLimit = 64;
 constexpr std::size_t kMaxLimit = caliper_limits::kEventsReadMaxLimit;
 

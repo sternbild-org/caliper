@@ -16,8 +16,8 @@ namespace caliper_alive {
 // (pure-data/src/g_all_guis.h & src/g_bang.c:
 //  IEM_BNG_DEFAULTHOLDFLASHTIME = 250 ms,
 //  IEM_BNG_DEFAULTBREAKFLASHTIME = 50 ms).
-inline constexpr std::int64_t kStepPulseHoldNs = caliper_limits::kStepPulseHoldNs;
-inline constexpr std::int64_t kStepPulseBreakNs = caliper_limits::kStepPulseBreakNs;
+inline constexpr std::int64_t kStepPulseHoldNs = caliper_limits::kStepPulseHoldNs.count();
+inline constexpr std::int64_t kStepPulseBreakNs = caliper_limits::kStepPulseBreakNs.count();
 inline constexpr std::int64_t kStepPulseDecayNs = kStepPulseHoldNs;
 inline constexpr std::size_t kHeartbeatMaxArrivals = 32;
 

@@ -23,7 +23,7 @@ enum class AnimCurve {
 };
 
 struct AnimOptions {
-    static constexpr double kDefaultDuration = caliper_limits::kUiAnimationS;
+    static constexpr double kDefaultDuration = caliper_limits::kUiAnimationS.count();
     static constexpr double kDefaultEpsilon = 1e-4;
 
     double duration = kDefaultDuration;

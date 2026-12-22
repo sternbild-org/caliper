@@ -100,7 +100,7 @@ public:
         for (;;) {
             if (poll(exit_code)) return true;
             if (std::chrono::steady_clock::now() >= until) return false;
-            std::this_thread::sleep_for(std::chrono::milliseconds(caliper_limits::kChildExitPollMs));
+            std::this_thread::sleep_for(caliper_limits::kChildExitPollMs);
         }
     }
 

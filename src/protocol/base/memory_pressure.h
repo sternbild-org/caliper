@@ -319,11 +319,11 @@ namespace pressure_detail {
 // https://github.com/systemd/systemd/blob/v255/src/oom/oomd-util.c#L579
 // Keep the start time across delayed observations above the limit.
 inline constexpr double kLinuxPsiLimit = caliper_limits::kLinuxPsiFullPercent;
-inline constexpr double kLinuxPsiDuration = caliper_limits::kPsiPressureS;
+inline constexpr double kLinuxPsiDuration = caliper_limits::kPsiPressureS.count();
 // The kernel computes `avg10` as a moving average with a period of 10
 // seconds. Two readings that are further apart than this period do not show
 // the pressure between them.
-inline constexpr double kLinuxPsiAverageWindow = caliper_limits::kPsiAverageS;
+inline constexpr double kLinuxPsiAverageWindow = caliper_limits::kPsiAverageS.count();
 
 // GLib 2.86.0 uses a 2 s trigger window. The kernel limits reports to one per window.
 // https://raw.githubusercontent.com/GNOME/glib/2.86.0/gio/gmemorymonitorpsi.c

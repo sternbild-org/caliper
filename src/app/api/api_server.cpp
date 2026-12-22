@@ -1119,7 +1119,8 @@ struct Server::Impl {
         const std::string why = "the app did not answer within " +
                                 std::to_string(opt.frame_timeout_ms) + " ms";
         const std::string why_held = "the command did not finish within " +
-                                     std::to_string(opt.command_timeout_ms / 1000) +
+                                     std::to_string(std::chrono::duration_cast<std::chrono::seconds>(
+                                         std::chrono::milliseconds(opt.command_timeout_ms)).count()) +
                                      " s; it may still complete";
         for (const auto& l : late) answer_error(l.first, 504, l.second ? why_held : why);
     }
@@ -1412,7 +1413,7 @@ bool Server::start(std::string* err) {
         p->connections.erase(it);
     };
     h.on_tick = [p] { p->on_tick(); };
-    h.tick_ms = caliper_limits::kApiTickMs;
+    h.tick_ms = caliper_limits::kApiTickMs.count();
     h.body_limit = [p](HttpRequest& r) { return p->body_limit(r); };
     // The stream: the person's token may control a run (with allow_control);
     // the API file's token and the agents' watch it and may not. The viewer

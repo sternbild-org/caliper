@@ -118,7 +118,9 @@ class ClaudeProvider:
             api_key=key.reveal(),
             base_url=API_BASE_URL,
             max_retries=0,
-            timeout=anthropic.Timeout(_limits.AGENT_PROVIDER_HTTP_TIMEOUT_S, connect=10.0),
+            timeout=anthropic.Timeout(
+                _limits.AGENT_PROVIDER_HTTP_TIMEOUT_S, connect=_limits.AGENT_PROVIDER_CONNECT_TIMEOUT_S,
+            ),
             open_telemetry=False,
             http_client=http_client,
         )

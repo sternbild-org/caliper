@@ -3403,6 +3403,39 @@ bindings = ["src/protocol/frame.h", "sdk/codec.py", "web/frame.ts",
         self._write(self.root, "sdk/codec.py", "size = 4")
         self.assertIn("missing limit reference", registry.check_registries(self.root, ["limits"])[0])
 
+    def test_duration_units_reach_the_three_language_tables(self):
+        self._stage_limits_repo(self.root, SAMPLE_LIMITS_TOML + """
+[limit.frame_ms]
+summary = "Frame duration."
+source = "A 50 Hz clock has a 20 ms period."
+status = "active"
+class = "wait"
+value = 20
+unit = "ms"
+bindings = ["src/protocol/frame.h", "sdk/clock.py", "web/frame.ts"]
+""")
+        registry.write_registries(self.root, ["limits"])
+        for file, declaration in (
+            ("src/protocol/limits.gen.h", "std::chrono::duration<int, std::milli> kFrameMs{20}"),
+            ("sdk/python/caliper/_limits_gen.py", "FRAME_MS = Milliseconds(20)"),
+            ("web/src/limits.gen.ts", "FRAME_MS = 20 as Milliseconds"),
+        ):
+            self.assertIn(declaration, (self.root / file).read_text())
+
+    def test_unknown_duration_unit(self):
+        self._stage_limits_repo(self.root, SAMPLE_LIMITS_TOML + """
+[limit.frame_ms]
+summary = "Frame duration."
+source = "A 50 Hz clock has a 20 ms period."
+status = "active"
+class = "wait"
+value = 20
+unit = "frames"
+bindings = ["sdk/clock.py"]
+""")
+        with self.assertRaisesRegex(ValueError, "known unit"):
+            registry.load_registry(self.root, "limits")
+
     def test_removal_requires_a_plan_item_and_appears_in_its_list(self):
         self._stage_limits_repo(self.root, SAMPLE_LIMITS_TOML.replace(
             'source = "Measured against standard shader suites."',

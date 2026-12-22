@@ -1397,7 +1397,7 @@ std::vector<short> wait_round(Waker* waker, intptr_t listen_fd, bool listen_read
 
 int clamp_timeout(int timeout_ms, uint64_t now, uint64_t deadline) {
     if (deadline == 0) return timeout_ms;
-    const int until = deadline <= now ? 0 : (int)std::min<uint64_t>(deadline - now, caliper_limits::kSocketPollMaxMs);
+    const int until = deadline <= now ? 0 : (int)std::min<uint64_t>(deadline - now, caliper_limits::kSocketPollMaxMs.count());
     return timeout_ms < 0 ? until : std::min(timeout_ms, until);
 }
 

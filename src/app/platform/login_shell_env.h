@@ -10,7 +10,7 @@
 
 namespace caliper_host {
 
-inline constexpr int kLoginShellTimeoutMs = caliper_limits::kLoginShellTimeoutMs;
+inline constexpr int kLoginShellTimeoutMs = caliper_limits::kLoginShellTimeoutMs.count();
 
 struct LoginShellResult {
     bool ran = false;

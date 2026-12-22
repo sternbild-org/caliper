@@ -107,8 +107,8 @@ namespace {
 constexpr std::size_t kMaxHeaders = caliper_limits::kCommandServerMaxHeaders;
 constexpr int kMaxJsonDepth = caliper_limits::kApiMaxJsonDepth;
 constexpr std::size_t kMaxDrainBytes = caliper_limits::kCommandServerMaxDrainBytes;
-constexpr int kDrainIdleMs = caliper_limits::kCommandServerDrainIdleTimeoutMs;
-constexpr int kDrainMs = caliper_limits::kCommandServerDrainTimeoutMs;
+constexpr int kDrainIdleMs = caliper_limits::kCommandServerDrainIdleTimeoutMs.count();
+constexpr int kDrainMs = caliper_limits::kCommandServerDrainTimeoutMs.count();
 
 std::int64_t now_ms() {
     return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch())

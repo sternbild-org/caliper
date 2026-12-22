@@ -1544,7 +1544,7 @@ private:
         wi.semaphoreCount = 1;
         wi.pSemaphores = &sem;
         wi.pValues = &value;
-        return vkWaitSemaphoresKHR(device_, &wi, caliper_limits::kVulkanTimelineWaitNs) == VK_SUCCESS;
+        return vkWaitSemaphoresKHR(device_, &wi, caliper_limits::kVulkanTimelineWaitNs.count()) == VK_SUCCESS;
     }
 
     // Retire any in-flight pipelined chain on this texture. Needed before

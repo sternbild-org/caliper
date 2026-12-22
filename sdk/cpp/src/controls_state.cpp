@@ -22,9 +22,9 @@ namespace wire = caliper_net::wire;
 namespace {
 
 constexpr int64_t kInt53Max = int64_t(1) << 53;
-constexpr int kControlsOrderPollMs = caliper_limits::kControlOrderMs;
-constexpr int kControlsPausePollMs = caliper_limits::kControlPauseMs;
-constexpr int kControlsStepReportMs = caliper_limits::kControlStepReportMs;
+constexpr int kControlsOrderPollMs = caliper_limits::kControlOrderMs.count();
+constexpr int kControlsPausePollMs = caliper_limits::kControlPauseMs.count();
+constexpr int kControlsStepReportMs = caliper_limits::kControlStepReportMs.count();
 
 bool in_int53_range(int64_t v) { return v >= -kInt53Max && v <= kInt53Max; }
 

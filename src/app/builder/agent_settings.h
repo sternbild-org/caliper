@@ -184,7 +184,7 @@ struct LocalOllamaOffer {
 // Probes a local Ollama server at `address` (default http://localhost:11434/v1)
 // strictly over loopback (127.0.0.1) with a short timeout. Any non-loopback or
 // non-http address is refused immediately without opening a socket.
-LocalOllamaOffer probe_local_ollama(const std::string& address = "http://localhost:11434/v1", int timeout_ms = caliper_limits::kLocalOfferProbeMs,
+LocalOllamaOffer probe_local_ollama(const std::string& address = "http://localhost:11434/v1", int timeout_ms = caliper_limits::kLocalOfferProbeMs.count(),
                                     const std::atomic<bool>* cancel = nullptr);
 
 // ---- the probe's answer -----------------------------------------------------------------
@@ -394,7 +394,7 @@ public:
         // Loopback Ollama address to probe once on first run when no provider
         // is set up; empty disables automatic detection (hermetic unit tests).
         std::string ollama_detect_url;
-        int ollama_detect_timeout_ms = caliper_limits::kLocalOfferProbeMs;
+        int ollama_detect_timeout_ms = caliper_limits::kLocalOfferProbeMs.count();
         // Managed Python runtime directory; empty hides the Python Features
         // section and skips all environment probes unless installer_script is set.
         std::string setup_runtime_dir;

@@ -125,7 +125,7 @@ void ProjectLoading::cover(const ImRect& area, const LoadSurface& surface, const
         const float x = ImGui::GetCursorPosX() + std::max(0.0f, (space.x - width) * 0.5f);
         const char* title = guide ? guide->title : surface.title.c_str();
         std::string detail = surface.detail;
-        if (!surface.stopped && surface.activity && surface.elapsed >= caliper_limits::kElapsedLabelS)
+        if (!surface.stopped && surface.activity && surface.elapsed >= caliper_limits::kElapsedLabelS.count())
             detail += " (" + cb::format_elapsed_seconds(surface.elapsed) + ")";
 
         ImGui::PushFont(fonts().ui, metric::pane_header);

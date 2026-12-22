@@ -28,7 +28,7 @@
 namespace caliper_host {
 
 // Original Wire Protocol v3 heartbeat period.
-inline constexpr int64_t kProtocolHeartbeatMs = caliper_limits::kProgressHeartbeatMs;
+inline constexpr int64_t kProtocolHeartbeatMs = caliper_limits::kProgressHeartbeatMs.count();
 
 // Default progress silence window.
 inline constexpr int64_t kDefaultSilenceMs = caliper_limits::kSilenceHeartbeats * kProtocolHeartbeatMs;

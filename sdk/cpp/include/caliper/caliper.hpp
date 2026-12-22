@@ -37,7 +37,8 @@ constexpr size_t kSeriesNetworkRetain = caliper_sdk_limits::kPySeriesRetainedRin
 constexpr double kDefaultRateHz = caliper_sdk_limits::kPyDefaultRateHz;
 constexpr int kDefaultMaxConnections = caliper_sdk_limits::kPyNetMaxConnections;
 constexpr int kDefaultHistogramBins = caliper_sdk_limits::kCppDefaultHistogramBins;
-constexpr int kDefaultWaitConnectedMs = static_cast<int>(caliper_sdk_limits::kPyNetWaitConnectedS * 1000);
+constexpr int kDefaultWaitConnectedMs = static_cast<int>(
+    std::chrono::duration_cast<std::chrono::milliseconds>(caliper_sdk_limits::kPyNetWaitConnectedS).count());
 constexpr int kAudioMinSampleRateHz = caliper_sdk_limits::kWireAudioMinRateHz;
 constexpr int kAudioMaxSampleRateHz = caliper_sdk_limits::kWireAudioMaxRateHz;
 constexpr int kAudioMaxChannels = caliper_sdk_limits::kWireAudioMaxChannels;

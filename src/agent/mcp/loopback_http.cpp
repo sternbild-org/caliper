@@ -288,7 +288,7 @@ HttpResponse loopback_http_request(const std::string& host, int port, const Http
     bool send_broken = false;
     while (sent < wire.size()) {
         if (cancelled()) return fail(caliper_codes::kHttpCancelled, "The request was cancelled.");
-        int wait_ms = caliper_limits::kHttpPollMs;
+        int wait_ms = caliper_limits::kHttpPollMs.count();
         if (has_total_cap) {
             const int left_total = ms_left(deadline);
             if (left_total == 0) return fail(caliper_codes::kHttpTimeout, "The request to " + where + " was not sent in time.");
@@ -327,7 +327,7 @@ HttpResponse loopback_http_request(const std::string& host, int port, const Http
     char chunk[16384];
     while (!eof) {
         if (cancelled()) return fail(caliper_codes::kHttpCancelled, "The request was cancelled.");
-        int wait_ms = caliper_limits::kHttpPollMs;
+        int wait_ms = caliper_limits::kHttpPollMs.count();
         if (has_total_cap) {
             const int left_total = ms_left(deadline);
             if (left_total == 0) return fail(caliper_codes::kHttpTimeout, "No complete answer from " + where + " in time.");

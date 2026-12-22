@@ -44,8 +44,8 @@ constexpr std::uint32_t kWindowFrames = caliper_limits::kProgramDrawOverTimeWind
 // keeps running. Only a frame not done after the hang guard kHangGuardMs (draw_runtime.h) stops
 // such a piece: its pass may never end. A library piece has none of these rules. A late frame that
 // the driver ended stops any piece.
-constexpr double kTimeoutMs = caliper_limits::kProgramDrawLateMs;
-constexpr double kHeavyMs = caliper_limits::kProgramDrawHeavyMs;
+constexpr double kTimeoutMs = caliper_limits::kProgramDrawLateMs.count();
+constexpr double kHeavyMs = caliper_limits::kProgramDrawHeavyMs.count();
 // The frames in the medians of a draw half without frame_ms: the smallest odd median that one slow
 // frame cannot move (sdk/python/caliper/_programs.py, PACED_SAMPLES).
 constexpr std::size_t kPacedSamples = caliper_limits::kProgramPacedSamples;

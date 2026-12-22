@@ -31,6 +31,8 @@ The pieces, from the training loop outwards:
 """
 from __future__ import annotations
 
+from datetime import timedelta
+
 from . import _limits_gen as _limits
 import asyncio
 import collections
@@ -75,10 +77,10 @@ __all__ = ["serve", "current_server", "NetServer", "NetTransport", "Link"]
 SERIES_RETAIN = _limits.PY_SERIES_RETAINED_RING            # values of each series the producer keeps (>= SERIES_RETAIN_MIN)
 MAX_CONNECTIONS = _limits.PY_NET_MAX_CONNECTIONS
 WRITE_LIMIT = _limits.PRODUCER_WRITE_BUFFER_BYTES              # the socket buffer a send waits to drain below
-POLL_S = _limits.PY_NET_PUMP_POLL_MS / 1000                     # the pump's event poll while snapshots are in flight
+POLL_S = timedelta(milliseconds=_limits.PY_NET_PUMP_POLL_MS).total_seconds()                     # the pump's event poll while snapshots are in flight
                                    # (they spend ~15 ms in torch's queue; every wake of
                                    # this thread costs the training loop GIL time)
-IDLE_S = _limits.PY_NET_PUMP_IDLE_MS / 1000                      # the pump's poll while idle: values of unwatched
+IDLE_S = timedelta(milliseconds=_limits.PY_NET_PUMP_IDLE_MS).total_seconds()                      # the pump's poll while idle: values of unwatched
                                    # series reach the history this often
 SCRIPT_MAX = _limits.PY_NET_SCRIPT_NAME_MAX
 
@@ -1537,7 +1539,7 @@ class _Listener:
             self.handler, "127.0.0.1", port, process_request=self.process_request,
             compression=None, ping_interval=None, ping_timeout=None,
             max_size=_wire.MAX_FRAME_BYTES, max_queue=16, write_limit=WRITE_LIMIT,
-            server_header=None, open_timeout=_wire.HANDSHAKE_TIMEOUT_MS / 1000,
+            server_header=None, open_timeout=timedelta(milliseconds=_wire.HANDSHAKE_TIMEOUT_MS).total_seconds(),
             close_timeout=_limits.PY_NET_SHUTDOWN_WAIT_S, logger=_log)
         self.port = self.ws_server.sockets[0].getsockname()[1]
 
@@ -1578,7 +1580,7 @@ class _Listener:
                 await ws.close(_wire.CLOSE_SERVER_FULL, "server full")
                 return
             try:
-                first = await asyncio.wait_for(ws.recv(), _wire.HANDSHAKE_TIMEOUT_MS / 1000)
+                first = await asyncio.wait_for(ws.recv(), timedelta(milliseconds=_wire.HANDSHAKE_TIMEOUT_MS).total_seconds())
             except asyncio.TimeoutError:
                 await ws.close(_wire.CLOSE_HANDSHAKE_TIMEOUT, "The peer did not complete the handshake.")
                 return
@@ -1701,8 +1703,8 @@ class _Listener:
 
     async def _heartbeat(self, link: Link) -> None:
         loop = asyncio.get_running_loop()
-        interval = _wire.PING_INTERVAL_MS / 1000
-        timeout = _wire.PONG_TIMEOUT_MS / 1000
+        interval = timedelta(milliseconds=_wire.PING_INTERVAL_MS).total_seconds()
+        timeout = timedelta(milliseconds=_wire.PONG_TIMEOUT_MS).total_seconds()
         next_ping = loop.time() + interval
         for seq in itertools.count(1):
             await asyncio.sleep(max(0, next_ping - loop.time()))

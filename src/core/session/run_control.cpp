@@ -90,11 +90,14 @@ double progress_elapsed_seconds(const nlohmann::json& progress, double now_epoch
 std::string format_elapsed_seconds(double seconds) {
     if (!std::isfinite(seconds) || seconds < 0.0) return {};
     char buf[32];
-    if (seconds < 60.0) {
+    const std::chrono::duration<double> elapsed{seconds};
+    const auto minutes = std::chrono::duration_cast<std::chrono::minutes>(elapsed);
+    if (minutes.count() == 0) {
         std::snprintf(buf, sizeof buf, "%.1fs", seconds);
     } else {
-        const int total = static_cast<int>(std::floor(seconds));
-        std::snprintf(buf, sizeof buf, "%dm %02ds", total / 60, total % 60);
+        const auto part = std::chrono::duration_cast<std::chrono::seconds>(elapsed - minutes);
+        std::snprintf(buf, sizeof buf, "%dm %02ds", static_cast<int>(minutes.count()),
+                      static_cast<int>(part.count()));
     }
     return buf;
 }

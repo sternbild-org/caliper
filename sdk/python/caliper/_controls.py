@@ -21,6 +21,8 @@ action can be called from Python.
 """
 from __future__ import annotations
 
+from datetime import timedelta
+
 from . import _limits_gen as _limits
 import collections
 from contextlib import contextmanager
@@ -126,8 +128,8 @@ __all__ = [
     "intervention_key",
 ]
 
-ACTION_WAIT_S = _limits.WIRE_ACTION_WAIT_MS / 1000                  # CALIPER_NET_ACTION_WAIT_MS
-DETAILS_TIMEOUT_S = _limits.WIRE_DETAILS_TIMEOUT_MS / 1000                # CALIPER_NET_DETAILS_TIMEOUT_MS
+ACTION_WAIT_S = timedelta(milliseconds=_limits.WIRE_ACTION_WAIT_MS).total_seconds()                  # CALIPER_NET_ACTION_WAIT_MS
+DETAILS_TIMEOUT_S = timedelta(milliseconds=_limits.WIRE_DETAILS_TIMEOUT_MS).total_seconds()                # CALIPER_NET_DETAILS_TIMEOUT_MS
 WAIT_POLL_S = _limits.PY_CONTROL_WAIT_POLL_S
 STEPS_REPORT_S = _limits.PY_CONTROL_STEPS_REPORT_S
 RUN_REPORT_S = _limits.PY_CONTROL_RUN_REPORT_S

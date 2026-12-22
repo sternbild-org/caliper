@@ -43,7 +43,7 @@ namespace caliper_builder::mcp {
 struct AppClientOptions {
     std::string api_file;                    // the API file to read
     std::string origin = "mcp";              // the X-Caliper-Origin of command calls: "mcp" or "agent"
-    int command_timeout_ms = caliper_limits::kMcpCommandApprovalTimeoutMs;                  // POST /v0/commands/{name}, which may wait for approval
+    int command_timeout_ms = caliper_limits::kMcpCommandApprovalTimeoutMs.count();                  // POST /v0/commands/{name}, which may wait for approval
     int app_timeout_ms = default_mcp_silence_ms();    // silence limit for the API v0 endpoints
     int table_timeout_ms = default_mcp_silence_ms();  // silence limit for GET /v0/commands
     std::size_t max_response_bytes = caliper_limits::kMcpMaxResponseBytes;

@@ -39,8 +39,8 @@ constexpr float kJobsTrayHeight = 28.0f;
 // failure is kept; `now` is a monotonic clock in seconds.
 class JobsTrayPresence {
 public:
-    static constexpr double kOpenDelay = caliper_limits::kWorkAreaOpenS;
-    static constexpr double kCloseDelay = caliper_limits::kWorkAreaCloseS;
+    static constexpr double kOpenDelay = caliper_limits::kWorkAreaOpenS.count();
+    static constexpr double kCloseDelay = caliper_limits::kWorkAreaCloseS.count();
 
     bool update(double now, bool wanted) {
         if (wanted) {

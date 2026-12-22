@@ -264,9 +264,9 @@ public:
         std::string workspace;     // the folder, absolute (workspace_choice)
         bool chosen = false;       // chosen on the command line: opened after the first frame
         std::string from;          // "--workspace", "CALIPER_WORKSPACE" or "default", for the log
-        double budget_ms = caliper_limits::kAppCommandFrameBudgetMs;    // the queue's time per frame
+        double budget_ms = caliper_limits::kAppCommandFrameBudgetMs.count();    // the queue's time per frame
         std::size_t max_per_frame = caliper_limits::kAppCommandMaxPerFrame;
-        double capture_timeout_s = caliper_limits::kAppCaptureTimeoutS;   // a read-back that never arrives fails then
+        double capture_timeout_s = caliper_limits::kAppCaptureTimeoutS.count();   // a read-back that never arrives fails then
         std::string script;        // CALIPER_COMMAND_SCRIPT
         std::string results;       // CALIPER_COMMAND_RESULTS
         // The saved agent permissions (Session's SessionOptions::

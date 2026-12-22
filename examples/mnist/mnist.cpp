@@ -6,9 +6,11 @@
 //
 // Sections marked with `// --8<-- [start:<name>]` are embedded verbatim in the
 // documentation through pymdownx.snippets.
+#include <chrono>
+
 // BEGIN generated limits
-static constexpr auto MNIST_PAUSE_MS = 20;
-static constexpr auto MNIST_STOP_MS = 1;
+static constexpr std::chrono::duration<int, std::milli> MNIST_PAUSE_MS{20};
+static constexpr std::chrono::duration<int, std::milli> MNIST_STOP_MS{1};
 // END generated limits
 
 #include "mnist_common.hpp"
@@ -19,7 +21,6 @@ static constexpr auto MNIST_STOP_MS = 1;
 #include <algorithm>
 #include <array>
 #include <atomic>
-#include <chrono>
 #include <cstdio>
 #include <exception>
 #include <memory>
@@ -301,7 +302,7 @@ void train_job(void* user, const CaliperJobControl* ctl) {
             for (auto& batch : *bundle.train_loader) {
                 while (st->paused.load(std::memory_order_relaxed)) {
                     if (ctl->cancelled(ctl)) return;
-                    std::this_thread::sleep_for(std::chrono::milliseconds(MNIST_PAUSE_MS));
+                    std::this_thread::sleep_for(MNIST_PAUSE_MS);
                 }
                 if (ctl->cancelled(ctl)) return;
 
@@ -723,7 +724,7 @@ public:
             st->paused.store(false, std::memory_order_relaxed);
             st->jobs.request_cancel(st->job_id);
             for (int i = 0; i < 5000 && st->jobs.is_running(st->job_id); ++i)
-                std::this_thread::sleep_for(std::chrono::milliseconds(MNIST_STOP_MS));
+                std::this_thread::sleep_for(MNIST_STOP_MS);
             st->job_id = 0;
         }
         if (st->filter_tex) {

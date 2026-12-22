@@ -65,9 +65,9 @@ namespace {
 // SERIES / HISTOGRAM always use caliper_core_live_apply.
 constexpr bool kTextureKindsThroughLiveViews = true;
 
-constexpr uint64_t kPendingRetryNs = caliper_limits::kLivePendingRetryMs * 1000 * 1000;     // a starting session: retry every 50 ms
-constexpr uint64_t kPickerRefreshNs = caliper_limits::kLivePickerRefreshMs * 1000 * 1000;  // the picker relists once a second
-constexpr int kNetAttachWaitMs = caliper_limits::kLiveNetAttachWaitMs;                         // attach_url: wait this long for the server
+constexpr uint64_t kPendingRetryNs = std::chrono::duration_cast<std::chrono::nanoseconds>(caliper_limits::kLivePendingRetryMs).count();     // a starting session: retry every 50 ms
+constexpr uint64_t kPickerRefreshNs = std::chrono::duration_cast<std::chrono::nanoseconds>(caliper_limits::kLivePickerRefreshMs).count();  // the picker relists once a second
+constexpr int kNetAttachWaitMs = caliper_limits::kLiveNetAttachWaitMs.count();                         // attach_url: wait this long for the server
 
 }  // namespace
 

@@ -1576,7 +1576,7 @@ private:
                 return;
             }
             caliper_core_frame(core_);
-            std::this_thread::sleep_for(std::chrono::microseconds(caliper_limits::kPyNativePollUs));
+            std::this_thread::sleep_for(caliper_limits::kPyNativePollUs);
         }
         log_.push(2, ("publish_live('" + name + "'): previous payload read did not retire in 2 s").c_str());
         std::lock_guard<std::mutex> lk(mu_);
@@ -1939,7 +1939,7 @@ NB_MODULE(_native, m) {
         .def("open_offscreen", &Core::open_offscreen, "width"_a, "height"_a)
         .def("poll", &Core::poll)
         .def("wait_events", &Core::wait_events, "timeout"_a)
-        .def("run_event_loop", &Core::run_event_loop, "signal_check"_a = caliper_limits::kPyEventSliceS, "timeout"_a = -1.0)
+        .def("run_event_loop", &Core::run_event_loop, "signal_check"_a = caliper_limits::kPyEventSliceS.count(), "timeout"_a = -1.0)
         .def("stop_event_loop", &Core::stop_event_loop)
         .def("frame", &Core::frame, "Pump one frame; returns the wall time of the call in ms.")
         .def("should_close", &Core::should_close)

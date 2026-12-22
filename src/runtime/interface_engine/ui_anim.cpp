@@ -12,7 +12,7 @@
 namespace caliper_ui {
 namespace {
 
-constexpr double kSettleTimeTolerance = caliper_limits::kAnimationSettleS;
+constexpr double kSettleTimeTolerance = caliper_limits::kAnimationSettleS.count();
 
 double clamp01(double t) {
     if (!std::isfinite(t))

@@ -130,12 +130,17 @@ Set `removed_by` to the name of the pull request item in the [Plan](../roadmap/p
 The [Product Limits](../reference/limits.md) page lists these values by item.
 A fixed contract explains why a value must stay compatible. It gives no evidence for the original choice.
 
+Set `unit` to `s`, `ms`, `us` or `ns` for a duration. The generated C++ type uses `std::chrono::duration`.
+Python uses `NewType` and TypeScript uses a named number type for each unit.
+Keep the duration type until an interface requires a count. Use the language library to change units.
+
 List each source file in `bindings`. A file path selects the shared table for that language.
 Native code uses `src/protocol/limits.gen.h`. The C++ SDK uses `sdk/cpp/include/caliper/limits.gen.hpp`.
 The Python and browser tables are `sdk/python/caliper/_limits_gen.py` and `web/src/limits.gen.ts`.
 A standalone source uses a table with `file` and `name` for a local constant.
 Use `section` to select a named block in a file with more than one table.
-A C macro can include its documentation in `comment`.
+Use `comment` for a comment after a C macro or `doc` and `suffix` for a documented declaration.
+Use `file` and `field` for a numeric parameter of a formula. A duration parameter also needs `unit`.
 List literals in saved pieces in `copies`. A change to a saved piece invalidates its hash.
 For a memory budget, use `file` and `field` to select `share`, `floor_bytes` or `floor_mb`.
 Use `floor_mb` when the consumer takes decimal megabytes.

@@ -91,9 +91,9 @@ class LiveCatalog : public caliper_builder::CatalogProvider, public caliper_buil
 public:
     struct Options {
         std::uint64_t max_view_bytes = std::uint64_t(64) << 20;      // a larger payload is not copied
-        std::uint64_t wanted_ns = caliper_limits::kCatalogWantedNs;                     // a read keeps a view fresh this long
-        std::uint64_t idle_copy_ns = caliper_limits::kCatalogIdleCopyNs;                  // an unwanted view is copied this often
-        std::uint64_t rate_window_ns = caliper_limits::kCatalogRateWindowNs;                // rate_hz is measured over this window
+        std::uint64_t wanted_ns = caliper_limits::kCatalogWantedNs.count();                     // a read keeps a view fresh this long
+        std::uint64_t idle_copy_ns = caliper_limits::kCatalogIdleCopyNs.count();                  // an unwanted view is copied this often
+        std::uint64_t rate_window_ns = caliper_limits::kCatalogRateWindowNs.count();                // rate_hz is measured over this window
         std::function<std::uint64_t()> clock;                        // monotonic ns; empty: the steady clock
         // Every stamped snapshot of the attached run enters the bounded
         // history, including views that no blueprint has bound yet.

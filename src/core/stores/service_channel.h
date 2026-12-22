@@ -18,8 +18,8 @@ enum class Op : uint32_t {
 
 constexpr uint32_t kMessageBytes = caliper_limits::kInstrumentServiceMessageBytes;
 constexpr uint32_t kStringBytes = caliper_limits::kInstrumentServiceStringBytes;
-constexpr int kCallTimeoutMs = caliper_limits::kInstrumentServiceCallTimeoutMs;
-constexpr int kRefreshMs = caliper_limits::kInstrumentServiceRefreshMs;
+constexpr int kCallTimeoutMs = caliper_limits::kInstrumentServiceCallTimeoutMs.count();
+constexpr int kRefreshMs = caliper_limits::kInstrumentServiceRefreshMs.count();
 constexpr size_t kLogEntries = caliper_limits::kInstrumentServiceLogEntries;
 
 struct Message {

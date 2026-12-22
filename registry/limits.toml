@@ -454,6 +454,7 @@ removed_by = "Teardown and Stated Ends"
 status = "active"
 class = "wait"
 value = 10000
+unit = "ms"
 bindings = [
     { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_HANDSHAKE_TIMEOUT_MS", section = "frame" },
     "sdk/python/caliper/_wire_frame.py",
@@ -468,6 +469,7 @@ removed_by = "Teardown and Stated Ends"
 status = "active"
 class = "wait"
 value = 20000
+unit = "ms"
 bindings = [
     { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_PING_INTERVAL_MS", section = "frame" },
     "sdk/python/caliper/_wire_frame.py",
@@ -482,6 +484,7 @@ removed_by = "Teardown and Stated Ends"
 status = "active"
 class = "wait"
 value = 20000
+unit = "ms"
 bindings = [
     { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_PONG_TIMEOUT_MS", section = "frame" },
     "sdk/python/caliper/_wire_frame.py",
@@ -496,6 +499,7 @@ removed_by = "Teardown and Stated Ends"
 status = "active"
 class = "wait"
 value = 30000
+unit = "ms"
 bindings = [
     { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_IDLE_TIMEOUT_MS", section = "frame", comment = "legacy default for callers" },
     "sdk/python/caliper/_wire_frame.py",
@@ -508,6 +512,7 @@ source = "Fixed by wire protocol 3.1 for compatibility with existing peers."
 status = "active"
 class = "wait"
 value = 600000
+unit = "ms"
 bindings = [
     { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_ACTION_WAIT_MS", section = "controls", comment = "a queued action not started by then fails" },
     "sdk/python/caliper/_wire_controls.py",
@@ -520,6 +525,7 @@ source = "Fixed by wire protocol 3.1 for compatibility with existing peers."
 status = "active"
 class = "wait"
 value = 2000
+unit = "ms"
 bindings = [
     { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_DETAILS_TIMEOUT_MS", section = "controls", comment = "the script's details callback, at most" },
     "sdk/python/caliper/_wire_controls.py",
@@ -532,6 +538,7 @@ source = "Fixed by wire protocol 3.1 for compatibility with existing peers."
 status = "active"
 class = "wait"
 value = 60000
+unit = "ms"
 bindings = [
     { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_REPLY_WAIT_MS", section = "controls", comment = "a hub answers an unanswered CONTROL timeout" },
     "sdk/python/caliper/_wire_controls.py",
@@ -564,6 +571,7 @@ removed_by = "Registered Limits"
 status = "active"
 class = "wait"
 value = 600000
+unit = "ms"
 bindings = [
     { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_RECORDING_LINGER_MS", section = "timeline", comment = "an opened recording without viewers stays listed" },
     "sdk/python/caliper/_wire_recordings.py",
@@ -577,6 +585,7 @@ removed_by = "Teardown and Stated Ends"
 status = "active"
 class = "wait"
 value = 1000000000
+unit = "ns"
 bindings = [
     { file = "sdk/c/include/caliper/live.h", name = "CALIPER_LIVE_ATTACH_WINDOW_NS", section = "attachment", doc = "The age in nanoseconds below which a viewer heartbeat counts as attached. `caliper_live_client_attached` uses it.", suffix = "ull" },
 ]
@@ -588,6 +597,7 @@ removed_by = "Teardown and Stated Ends"
 status = "active"
 class = "wait"
 value = 10000
+unit = "ms"
 bindings = [
     "src/agent/acp/acp_client.h",
     "src/app/builder/inline_chat_acp.h",
@@ -600,6 +610,7 @@ removed_by = "Teardown and Stated Ends"
 status = "active"
 class = "wait"
 value = 3000
+unit = "ms"
 bindings = [
     "src/agent/acp/acp_client.h",
 ]
@@ -611,6 +622,7 @@ removed_by = "Slow Commands as Jobs"
 status = "active"
 class = "wait"
 value = 2000
+unit = "ms"
 bindings = [
     "src/app/platform/login_shell_env.h",
 ]
@@ -622,6 +634,7 @@ removed_by = "Teardown and Stated Ends"
 status = "active"
 class = "wait"
 value = 2000
+unit = "ms"
 bindings = [
     "src/core/platform/subprocess.h",
     "src/core/loaders/python_loader.h",
@@ -637,6 +650,7 @@ removed_by = "Slow Commands as Jobs"
 status = "active"
 class = "wait"
 value = 60000
+unit = "ms"
 bindings = [
     "src/core/platform/subprocess.h",
 ]
@@ -648,6 +662,7 @@ removed_by = "Approval Answers"
 status = "active"
 class = "wait"
 value = 130000
+unit = "ms"
 bindings = [
     "src/agent/mcp/app_client.h",
     "src/agent/mcp/server.h",
@@ -660,6 +675,7 @@ removed_by = "Teardown and Stated Ends"
 status = "active"
 class = "wait"
 value = 2000
+unit = "ms"
 bindings = [
     "src/agent/mcp/loopback_http.h",
 ]
@@ -671,6 +687,7 @@ removed_by = "Approval Answers"
 status = "active"
 class = "wait"
 value = 120000
+unit = "ms"
 bindings = [
     "src/app/api/api_server.h",
     "src/core/session/command_server.h",
@@ -683,6 +700,7 @@ removed_by = "Slow Commands as Jobs"
 status = "active"
 class = "wait"
 value = 600000
+unit = "ms"
 bindings = [
     "src/app/api/api_server.h",
     "src/core/session/command_server.h",
@@ -695,6 +713,7 @@ removed_by = "Slow Commands as Jobs"
 status = "active"
 class = "wait"
 value = 5000
+unit = "ms"
 bindings = [
     "src/app/api/api_server.h",
 ]
@@ -706,6 +725,7 @@ removed_by = "Teardown and Stated Ends"
 status = "active"
 class = "wait"
 value = 60000
+unit = "ms"
 bindings = [
     "src/app/api/api_server.h",
 ]
@@ -717,6 +737,7 @@ removed_by = "Teardown and Stated Ends"
 status = "active"
 class = "wait"
 value = 60000
+unit = "ms"
 bindings = [
     "src/core/session/command_server.h",
 ]
@@ -728,6 +749,7 @@ removed_by = "Teardown and Stated Ends"
 status = "active"
 class = "wait"
 value = 60000
+unit = "ms"
 bindings = [
     "src/core/session/command_server.h",
 ]
@@ -739,6 +761,7 @@ removed_by = "Teardown and Stated Ends"
 status = "active"
 class = "wait"
 value = 60000
+unit = "ms"
 bindings = [
     "src/core/session/command_server.h",
 ]
@@ -750,6 +773,7 @@ removed_by = "Teardown and Stated Ends"
 status = "active"
 class = "wait"
 value = 30000
+unit = "ms"
 bindings = [
     "src/core/session/command_server.cpp",
 ]
@@ -761,6 +785,7 @@ removed_by = "Teardown and Stated Ends"
 status = "active"
 class = "wait"
 value = 5000
+unit = "ms"
 bindings = [
     "src/core/session/command_server.cpp",
 ]
@@ -772,6 +797,7 @@ removed_by = "Slow Commands as Jobs"
 status = "active"
 class = "wait"
 value = 10
+unit = "s"
 bindings = [
     "src/core/session/event_ring.cpp",
 ]
@@ -783,6 +809,7 @@ removed_by = "Slow Commands as Jobs"
 status = "active"
 class = "wait"
 value = 60
+unit = "s"
 bindings = [
     "src/core/session/event_ring.cpp",
 ]
@@ -794,6 +821,7 @@ removed_by = "Teardown and Stated Ends"
 status = "active"
 class = "wait"
 value = 60000
+unit = "ms"
 bindings = [
     "src/protocol/net/ws.h",
 ]
@@ -805,6 +833,7 @@ removed_by = "Teardown and Stated Ends"
 status = "active"
 class = "wait"
 value = 60000
+unit = "ms"
 bindings = [
     "src/protocol/net/ws.h",
 ]
@@ -816,6 +845,7 @@ removed_by = "Teardown and Stated Ends"
 status = "active"
 class = "wait"
 value = 60000
+unit = "ms"
 bindings = [
     "src/protocol/net/ws.h",
 ]
@@ -827,6 +857,7 @@ removed_by = "Teardown and Stated Ends"
 status = "active"
 class = "wait"
 value = 10000
+unit = "ms"
 bindings = [
     "src/protocol/net/ws.h",
 ]
@@ -838,6 +869,7 @@ removed_by = "Teardown and Stated Ends"
 status = "active"
 class = "wait"
 value = 10000
+unit = "ms"
 bindings = [
     "src/protocol/net/ws.h",
 ]
@@ -849,6 +881,7 @@ removed_by = "Teardown and Stated Ends"
 status = "active"
 class = "wait"
 value = 10000
+unit = "ms"
 bindings = [
     "src/protocol/net/ws.h",
     "web/wasm/src/net_source.cpp",
@@ -861,6 +894,7 @@ removed_by = "Teardown and Stated Ends"
 status = "active"
 class = "wait"
 value = 10000
+unit = "ms"
 bindings = [
     "src/protocol/net/hub.h",
 ]
@@ -872,6 +906,7 @@ removed_by = "Teardown and Stated Ends"
 status = "active"
 class = "wait"
 value = 86400000
+unit = "ms"
 bindings = [
     "src/protocol/net/hub.h",
 ]
@@ -883,6 +918,7 @@ removed_by = "Teardown and Stated Ends"
 status = "active"
 class = "wait"
 value = 5000
+unit = "ms"
 bindings = [
     "src/core/jobs/job_system.h",
 ]
@@ -894,6 +930,7 @@ removed_by = "Frame Snapshot"
 status = "active"
 class = "wait"
 value = 250
+unit = "ms"
 bindings = [
     "src/runtime/instrument_host/frame_watchdog.h",
 ]
@@ -916,6 +953,7 @@ removed_by = "Registered Limits"
 status = "active"
 class = "wait"
 value = 30000
+unit = "ms"
 bindings = [
     "src/runtime/draw/draw_runtime.h",
 ]
@@ -927,6 +965,7 @@ removed_by = "Whole Publication"
 status = "active"
 class = "wait"
 value = 1000
+unit = "ms"
 bindings = [
     "src/runtime/draw/draw_runtime.cpp",
 ]
@@ -938,6 +977,7 @@ removed_by = "Frame Snapshot"
 status = "active"
 class = "wait"
 value = 250
+unit = "ms"
 bindings = [
     "src/runtime/draw/draw_runtime.cpp",
 ]
@@ -971,6 +1011,7 @@ removed_by = "Registered Limits"
 status = "active"
 class = "wait"
 value = 4
+unit = "ms"
 bindings = [
     "src/runtime/interface_engine/ui_limits.h",
     "src/compute/programs/piece.h",
@@ -985,6 +1026,7 @@ removed_by = "Registered Limits"
 status = "active"
 class = "wait"
 value = 16
+unit = "ms"
 bindings = [
     "src/runtime/interface_engine/ui_limits.h",
     "src/runtime/blueprint_runtime/blueprint_offscreen.h",
@@ -997,6 +1039,7 @@ removed_by = "Whole Publication"
 status = "active"
 class = "wait"
 value = 2000000000
+unit = "ns"
 bindings = [
     "src/runtime/renderer/vulkan_renderer.cpp",
 ]
@@ -1008,6 +1051,7 @@ removed_by = "Slow Commands as Jobs"
 status = "active"
 class = "wait"
 value = 120
+unit = "s"
 bindings = [
     "src/core/runner/model_runner.h",
 ]
@@ -1019,6 +1063,7 @@ removed_by = "Teardown and Stated Ends"
 status = "active"
 class = "wait"
 value = 2
+unit = "s"
 bindings = [
     "src/core/runner/model_runner.h",
 ]
@@ -1030,6 +1075,7 @@ removed_by = "Teardown and Stated Ends"
 status = "active"
 class = "wait"
 value = 250
+unit = "ms"
 bindings = [
     "src/core/runner/model_runner.cpp",
 ]
@@ -1041,6 +1087,7 @@ removed_by = "Slow Commands as Jobs"
 status = "active"
 class = "wait"
 value = 120
+unit = "s"
 bindings = [
     "src/core/loaders/python_loader.h",
 ]
@@ -1052,6 +1099,7 @@ removed_by = "Slow Commands as Jobs"
 status = "active"
 class = "wait"
 value = 3600
+unit = "s"
 bindings = [
     "src/core/loaders/python_loader.h",
 ]
@@ -1063,6 +1111,7 @@ removed_by = "Teardown and Stated Ends"
 status = "active"
 class = "wait"
 value = 1800000
+unit = "ms"
 bindings = [
     "src/core/session/session.h",
 ]
@@ -1074,6 +1123,7 @@ removed_by = "Whole Publication"
 status = "active"
 class = "wait"
 value = 5
+unit = "s"
 bindings = [
     "src/app/builder/app_session.h",
 ]
@@ -1085,6 +1135,7 @@ removed_by = "Teardown and Stated Ends"
 status = "active"
 class = "wait"
 value = 2000
+unit = "ms"
 bindings = [
     "src/runtime/live/live_core.cpp",
 ]
@@ -1096,6 +1147,7 @@ removed_by = "Teardown and Stated Ends"
 status = "active"
 class = "wait"
 value = 300
+unit = "ms"
 bindings = [
     "src/runtime/live/live_net_source.mm",
 ]
@@ -1107,6 +1159,7 @@ removed_by = "Teardown and Stated Ends"
 status = "active"
 class = "wait"
 value = 250
+unit = "ms"
 bindings = [
     "src/runtime/live/live_net_source.mm",
 ]
@@ -1118,6 +1171,7 @@ removed_by = "Teardown and Stated Ends"
 status = "active"
 class = "wait"
 value = 2000
+unit = "ms"
 bindings = [
     "src/runtime/live/live_net_source.mm",
 ]
@@ -1129,6 +1183,7 @@ removed_by = "Teardown and Stated Ends"
 status = "active"
 class = "wait"
 value = 2592000
+unit = "s"
 bindings = [
     "src/app/builder/agent_settings.cpp",
 ]
@@ -1140,6 +1195,7 @@ removed_by = "Whole Publication"
 status = "active"
 class = "wait"
 value = 1000
+unit = "ms"
 bindings = [
     "src/core/commands/history.h",
 ]
@@ -2183,6 +2239,7 @@ removed_by = "Registered Limits"
 status = "active"
 class = "input_safety"
 value = 0.01
+unit = "ms"
 bindings = [
     "src/compute/programs/sandbox.cpp",
     "sdk/python/caliper/_programs.py",
@@ -2210,6 +2267,7 @@ removed_by = "Registered Limits"
 status = "active"
 class = "input_safety"
 value = 50
+unit = "ms"
 bindings = [
     { file = "src/core/commands/command_table.cpp", name = "CALIPER_PROGRAM_TIME_MS_MAX_JSON", section = "json" },
     { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_PROGRAM_TIME_MS_MAX", section = "program_limits", comment = "\"limits\" \"time_ms\"" },
@@ -3529,6 +3587,7 @@ removed_by = "Registered Limits"
 status = "active"
 class = "input_safety"
 value = 16
+unit = "ms"
 bindings = [
     "src/compute/programs/piece.h",
 ]
@@ -5095,6 +5154,7 @@ removed_by = "Whole Publication"
 status = "active"
 class = "tuning"
 value = 4.0
+unit = "ms"
 bindings = [
     "src/app/builder/app_session.cpp",
     "src/app/builder/app_session.h",
@@ -5288,6 +5348,7 @@ removed_by = "Whole Publication"
 status = "active"
 class = "tuning"
 value = 100
+unit = "ms"
 bindings = [
     "src/core/platform/feed_provider_mac.mm",
     "src/core/platform/feed_provider_win.cpp",
@@ -5497,6 +5558,7 @@ removed_by = "Teardown and Stated Ends"
 status = "active"
 class = "tuning"
 value = 50
+unit = "ms"
 bindings = [
     "src/runtime/live/live_net_source.mm",
     "src/protocol/net/net_sender.h",
@@ -5542,6 +5604,7 @@ removed_by = "Whole Publication"
 status = "active"
 class = "tuning"
 value = 50
+unit = "ms"
 bindings = [
     "src/runtime/live/live_core.cpp",
 ]
@@ -5553,6 +5616,7 @@ removed_by = "Whole Publication"
 status = "active"
 class = "tuning"
 value = 1000
+unit = "ms"
 bindings = [
     "src/runtime/live/live_core.cpp",
 ]
@@ -5586,6 +5650,7 @@ removed_by = "Teardown and Stated Ends"
 status = "active"
 class = "tuning"
 value = 25
+unit = "ms"
 bindings = [
     "src/agent/acp/jsonrpc.h",
 ]
@@ -5597,6 +5662,7 @@ removed_by = "Whole Publication"
 status = "active"
 class = "tuning"
 value = 250
+unit = "ms"
 bindings = [
     "src/runtime/catalog_providers/metrics_catalog.h",
 ]
@@ -5608,6 +5674,7 @@ removed_by = "Whole Publication"
 status = "active"
 class = "tuning"
 value = 0.1
+unit = "s"
 bindings = [
     "src/app/builder/approval_cards.h",
 ]
@@ -5740,6 +5807,7 @@ removed_by = "Whole Publication"
 status = "active"
 class = "tuning"
 value = 15
+unit = "s"
 bindings = [
     "src/runtime/live/live_controls.cpp",
 ]
@@ -5751,6 +5819,7 @@ removed_by = "Whole Publication"
 status = "active"
 class = "tuning"
 value = 10
+unit = "s"
 bindings = [
     "src/runtime/live/live_controls.cpp",
 ]
@@ -6015,6 +6084,7 @@ removed_by = "Teardown and Stated Ends"
 status = "active"
 class = "wait"
 value = 5.0
+unit = "s"
 bindings = [
     "sdk/python/caliper/__init__.py",
     "sdk/python/caliper/_ring.py",
@@ -6028,6 +6098,7 @@ removed_by = "Teardown and Stated Ends"
 status = "active"
 class = "wait"
 value = 1.0
+unit = "s"
 bindings = [
     "sdk/python/caliper/__init__.py",
     "sdk/python/caliper/_inproc.py",
@@ -6050,6 +6121,7 @@ removed_by = "Teardown and Stated Ends"
 status = "active"
 class = "wait"
 value = 0.5
+unit = "s"
 bindings = [
     "sdk/python/caliper/_net.py",
 ]
@@ -6061,6 +6133,7 @@ removed_by = "Teardown and Stated Ends"
 status = "active"
 class = "wait"
 value = 2.0
+unit = "s"
 bindings = [
     "sdk/python/caliper/_net_native.py",
     "sdk/python/caliper/_net.py",
@@ -6082,6 +6155,7 @@ removed_by = "Teardown and Stated Ends"
 status = "active"
 class = "wait"
 value = 10.0
+unit = "s"
 bindings = [
     "sdk/python/caliper/_net_native.py",
     "sdk/python/caliper/live.py",
@@ -6095,6 +6169,7 @@ removed_by = "Teardown and Stated Ends"
 status = "active"
 class = "wait"
 value = 2.0
+unit = "s"
 bindings = [
     "sdk/python/caliper/_managed.py",
 ]
@@ -6106,6 +6181,7 @@ removed_by = "Teardown and Stated Ends"
 status = "active"
 class = "wait"
 value = 5.0
+unit = "s"
 bindings = [
     "sdk/python/caliper/_net_programs.py",
 ]
@@ -6117,6 +6193,7 @@ removed_by = "Teardown and Stated Ends"
 status = "active"
 class = "wait"
 value = 5.0
+unit = "s"
 bindings = [
     "sdk/python/caliper/_net_programs.py",
 ]
@@ -6141,6 +6218,7 @@ removed_by = "Teardown and Stated Ends"
 status = "active"
 class = "wait"
 value = 2.0
+unit = "s"
 bindings = [
     "sdk/python/caliper/agent/acp.py",
 ]
@@ -6152,6 +6230,7 @@ removed_by = "Teardown and Stated Ends"
 status = "active"
 class = "wait"
 value = 10.0
+unit = "s"
 bindings = [
     "sdk/python/caliper/agent/agent.py",
 ]
@@ -6163,6 +6242,7 @@ removed_by = "Approval Answers"
 status = "active"
 class = "wait"
 value = 130.0
+unit = "s"
 bindings = [
     "sdk/python/caliper/agent/caliper_api.py",
 ]
@@ -6174,6 +6254,7 @@ removed_by = "Teardown and Stated Ends"
 status = "active"
 class = "wait"
 value = 5.0
+unit = "s"
 bindings = [
     "sdk/python/caliper/agent/caliper_api.py",
 ]
@@ -6185,6 +6266,7 @@ removed_by = "Slow Commands as Jobs"
 status = "active"
 class = "wait"
 value = 10.0
+unit = "s"
 bindings = [
     "sdk/python/caliper/agent/probe.py",
 ]
@@ -6196,6 +6278,7 @@ removed_by = "Teardown and Stated Ends"
 status = "active"
 class = "wait"
 value = 10.0
+unit = "s"
 bindings = [
     "sdk/python/caliper/agent/probe.py",
 ]
@@ -6209,8 +6292,21 @@ class = "wait"
 derive = { rule = "exponential_backoff", backoff_s = 30.0, after_s = 60.0, max_attempts = 5 }
 bindings = [
     { file = "sdk/python/caliper/agent/loop.py", field = "max_attempts" },
-    { file = "sdk/python/caliper/agent/loop.py", field = "after_s" },
-    { file = "sdk/python/caliper/agent/loop.py", field = "backoff_s" },
+    { file = "sdk/python/caliper/agent/loop.py", field = "after_s", unit = "s" },
+    { file = "sdk/python/caliper/agent/loop.py", field = "backoff_s", unit = "s" },
+]
+
+[limit.agent_provider_connect_timeout_s]
+summary = "Maximum connection time for a model provider request."
+reason = "none"
+removed_by = "Slow Commands as Jobs"
+status = "active"
+class = "wait"
+value = 10.0
+unit = "s"
+bindings = [
+    "sdk/python/caliper/agent/claude.py",
+    "sdk/python/caliper/agent/openai_compat.py",
 ]
 
 [limit.agent_provider_http_timeout_s]
@@ -6220,6 +6316,7 @@ removed_by = "Slow Commands as Jobs"
 status = "active"
 class = "wait"
 value = 600.0
+unit = "s"
 bindings = [
     "sdk/python/caliper/agent/claude.py",
     "sdk/python/caliper/agent/openai_compat.py",
@@ -6232,6 +6329,7 @@ removed_by = "Teardown and Stated Ends"
 status = "active"
 class = "wait"
 value = 2592000
+unit = "s"
 bindings = [
     "sdk/python/caliper/agent/capabilities.py",
 ]
@@ -6242,7 +6340,8 @@ reason = "none"
 removed_by = "Teardown and Stated Ends"
 status = "active"
 class = "wait"
-value = "60s"
+value = 60
+unit = "s"
 bindings = [
     "sdk/python/caliper/agent/ollama_native.py",
 ]
@@ -6254,6 +6353,7 @@ removed_by = "Teardown and Stated Ends"
 status = "active"
 class = "wait"
 value = 2000
+unit = "ms"
 bindings = [
     "web/src/client/socket.ts",
 ]
@@ -6265,6 +6365,7 @@ removed_by = "Whole Publication"
 status = "active"
 class = "wait"
 value = 30000
+unit = "ms"
 bindings = [
     "web/src/docs-embed.ts",
 ]
@@ -6276,6 +6377,7 @@ removed_by = "Whole Publication"
 status = "active"
 class = "wait"
 value = 5000
+unit = "ms"
 bindings = [
     "web/src/element.ts",
 ]
@@ -7255,6 +7357,7 @@ removed_by = "Whole Publication"
 status = "active"
 class = "tuning"
 value = 0.5
+unit = "s"
 bindings = [
     "sdk/python/caliper/_programs.py",
 ]
@@ -7288,6 +7391,7 @@ removed_by = "Teardown and Stated Ends"
 status = "active"
 class = "tuning"
 value = 0.5
+unit = "s"
 bindings = [
     "sdk/python/caliper/_managed.py",
 ]
@@ -7299,6 +7403,7 @@ removed_by = "Teardown and Stated Ends"
 status = "active"
 class = "tuning"
 value = 4
+unit = "ms"
 bindings = [
     "sdk/python/caliper/_net_native.py",
     "sdk/python/caliper/_net.py",
@@ -7311,6 +7416,7 @@ removed_by = "Teardown and Stated Ends"
 status = "active"
 class = "tuning"
 value = 250
+unit = "ms"
 bindings = [
     "sdk/python/caliper/_net_native.py",
     "sdk/python/caliper/_net.py",
@@ -7367,6 +7473,7 @@ removed_by = "Whole Publication"
 status = "active"
 class = "tuning"
 value = 1.0
+unit = "s"
 bindings = [
     "sdk/python/caliper/_net_ring.py",
 ]
@@ -7560,6 +7667,7 @@ removed_by = "Teardown and Stated Ends"
 status = "active"
 class = "tuning"
 value = 15
+unit = "s"
 bindings = [
     "sdk/python/caliper/interp/_memory.py",
 ]
@@ -7731,6 +7839,7 @@ removed_by = "Teardown and Stated Ends"
 status = "active"
 class = "tuning"
 value = 0.25
+unit = "s"
 bindings = [
     "sdk/python/caliper/agent/probe.py",
 ]
@@ -7750,6 +7859,7 @@ removed_by = "Teardown and Stated Ends"
 status = "active"
 class = "tuning"
 value = 1000
+unit = "ms"
 bindings = [
     "web/src/client/socket.ts",
 ]
@@ -7772,6 +7882,7 @@ removed_by = "Whole Publication"
 status = "active"
 class = "tuning"
 value = 200
+unit = "ms"
 bindings = [
     "web/src/docs-embed.ts",
 ]
@@ -7783,6 +7894,7 @@ removed_by = "Slow Commands as Jobs"
 status = "active"
 class = "wait"
 value = 10000
+unit = "ms"
 bindings = [
     "src/cli/cli_demo.cpp",
     "src/cli/cli_setup.cpp",
@@ -7926,6 +8038,7 @@ removed_by = "Whole Publication"
 status = "active"
 class = "wait"
 value = 10000
+unit = "ms"
 bindings = [
     "src/runtime/draw/pick_mask.h",
 ]
@@ -7970,6 +8083,7 @@ removed_by = "Slow Commands as Jobs"
 status = "active"
 class = "wait"
 value = 10000
+unit = "ms"
 bindings = [
     "src/core/stores/service_channel.h",
 ]
@@ -7981,6 +8095,7 @@ removed_by = "Whole Publication"
 status = "active"
 class = "tuning"
 value = 100
+unit = "ms"
 bindings = [
     "src/core/stores/service_channel.h",
 ]
@@ -8014,6 +8129,7 @@ removed_by = "Teardown and Stated Ends"
 status = "active"
 class = "wait"
 value = 5
+unit = "ms"
 bindings = [
     "sdk/cpp/src/controls_state.cpp",
 ]
@@ -8025,6 +8141,7 @@ removed_by = "Teardown and Stated Ends"
 status = "active"
 class = "wait"
 value = 25
+unit = "ms"
 bindings = [
     "sdk/cpp/src/controls_state.cpp",
 ]
@@ -8036,6 +8153,7 @@ removed_by = "Teardown and Stated Ends"
 status = "active"
 class = "wait"
 value = 100
+unit = "ms"
 bindings = [
     "sdk/cpp/src/controls_state.cpp",
 ]
@@ -8047,6 +8165,7 @@ removed_by = "Teardown and Stated Ends"
 status = "active"
 class = "wait"
 value = 10
+unit = "ms"
 bindings = [
     "sdk/cpp/src/run_impl.cpp",
 ]
@@ -8058,6 +8177,7 @@ removed_by = "Teardown and Stated Ends"
 status = "active"
 class = "wait"
 value = 4
+unit = "ms"
 bindings = [
     "sdk/cpp/src/run_impl.cpp",
 ]
@@ -8069,6 +8189,7 @@ removed_by = "Teardown and Stated Ends"
 status = "active"
 class = "wait"
 value = 10
+unit = "ms"
 bindings = [
     "sdk/cpp/src/program_runtime.cpp",
 ]
@@ -8080,6 +8201,7 @@ removed_by = "Teardown and Stated Ends"
 status = "active"
 class = "wait"
 value = 2
+unit = "ms"
 bindings = [
     "sdk/cpp/src/local_shm.cpp",
 ]
@@ -8091,6 +8213,7 @@ removed_by = "Teardown and Stated Ends"
 status = "active"
 class = "wait"
 value = 500
+unit = "us"
 bindings = [
     "sdk/python/src/_native.mm",
 ]
@@ -8102,6 +8225,7 @@ removed_by = "Whole Publication"
 status = "active"
 class = "wait"
 value = 0.1
+unit = "s"
 bindings = [
     "sdk/python/caliper/_controls.py",
 ]
@@ -8113,6 +8237,7 @@ removed_by = "Whole Publication"
 status = "active"
 class = "wait"
 value = 0.1
+unit = "s"
 bindings = [
     "sdk/python/caliper/_controls.py",
 ]
@@ -8124,6 +8249,7 @@ removed_by = "Whole Publication"
 status = "active"
 class = "wait"
 value = 1.0
+unit = "s"
 bindings = [
     "sdk/python/caliper/_controls.py",
 ]
@@ -8135,6 +8261,7 @@ removed_by = "Whole Publication"
 status = "active"
 class = "wait"
 value = 0.25
+unit = "s"
 bindings = [
     "sdk/python/caliper/_controls.py",
 ]
@@ -8146,6 +8273,7 @@ removed_by = "Teardown and Stated Ends"
 status = "active"
 class = "wait"
 value = 0.002
+unit = "s"
 bindings = [
     "sdk/python/caliper/_net_controls.py",
 ]
@@ -8157,6 +8285,7 @@ removed_by = "Teardown and Stated Ends"
 status = "active"
 class = "wait"
 value = 2e-05
+unit = "s"
 bindings = [
     "sdk/python/caliper/_adapter.py",
 ]
@@ -8168,6 +8297,7 @@ removed_by = "Teardown and Stated Ends"
 status = "active"
 class = "wait"
 value = 0.0005
+unit = "s"
 bindings = [
     "sdk/python/caliper/_adapter.py",
 ]
@@ -8179,6 +8309,7 @@ removed_by = "Teardown and Stated Ends"
 status = "active"
 class = "wait"
 value = 0.1
+unit = "s"
 bindings = [
     "sdk/python/caliper/_inproc.py",
     "sdk/python/src/_native.mm",
@@ -8191,6 +8322,7 @@ removed_by = "Teardown and Stated Ends"
 status = "active"
 class = "wait"
 value = 0.25
+unit = "s"
 bindings = [
     "sdk/python/caliper/_inproc.py",
 ]
@@ -8202,6 +8334,7 @@ removed_by = "Teardown and Stated Ends"
 status = "active"
 class = "wait"
 value = 0.1
+unit = "s"
 bindings = [
     "sdk/python/caliper/_inproc.py",
 ]
@@ -8213,6 +8346,7 @@ removed_by = "Teardown and Stated Ends"
 status = "active"
 class = "wait"
 value = 1.0
+unit = "s"
 bindings = [
     "sdk/python/caliper/_net.py",
 ]
@@ -8224,6 +8358,7 @@ removed_by = "Teardown and Stated Ends"
 status = "active"
 class = "wait"
 value = 3.0
+unit = "s"
 bindings = [
     "sdk/python/caliper/_net.py",
 ]
@@ -8235,6 +8370,7 @@ removed_by = "Teardown and Stated Ends"
 status = "active"
 class = "wait"
 value = 0.005
+unit = "s"
 bindings = [
     "sdk/python/caliper/_net.py",
 ]
@@ -8246,6 +8382,7 @@ removed_by = "Teardown and Stated Ends"
 status = "active"
 class = "wait"
 value = 5
+unit = "s"
 bindings = [
     "sdk/python/caliper/_net.py",
     "sdk/python/caliper/_net_native.py",
@@ -8258,6 +8395,7 @@ removed_by = "Teardown and Stated Ends"
 status = "active"
 class = "wait"
 value = 0.002
+unit = "s"
 bindings = [
     "sdk/python/caliper/_net_native.py",
 ]
@@ -8269,6 +8407,7 @@ removed_by = "Teardown and Stated Ends"
 status = "active"
 class = "wait"
 value = 0.01
+unit = "s"
 bindings = [
     "sdk/python/caliper/_net_native.py",
 ]
@@ -8280,6 +8419,7 @@ removed_by = "Teardown and Stated Ends"
 status = "active"
 class = "wait"
 value = 0.001
+unit = "s"
 bindings = [
     "sdk/python/caliper/_net_ring.py",
 ]
@@ -8291,6 +8431,7 @@ removed_by = "Whole Publication"
 status = "active"
 class = "wait"
 value = 0.0001
+unit = "s"
 bindings = [
     "sdk/python/caliper/_net_ring.py",
 ]
@@ -8302,6 +8443,7 @@ removed_by = "Whole Publication"
 status = "active"
 class = "wait"
 value = 10.0
+unit = "s"
 bindings = [
     "sdk/python/caliper/_programs.py",
 ]
@@ -8313,6 +8455,7 @@ removed_by = "Whole Publication"
 status = "active"
 class = "wait"
 value = 0.0002
+unit = "s"
 bindings = [
     "sdk/python/caliper/_programs.py",
 ]
@@ -8324,6 +8467,7 @@ removed_by = "Teardown and Stated Ends"
 status = "active"
 class = "wait"
 value = 5e-05
+unit = "s"
 bindings = [
     "sdk/python/caliper/_ring.py",
 ]
@@ -8335,6 +8479,7 @@ removed_by = "Teardown and Stated Ends"
 status = "active"
 class = "wait"
 value = 0.002
+unit = "s"
 bindings = [
     "sdk/python/caliper/_ring.py",
 ]
@@ -8346,6 +8491,7 @@ removed_by = "Teardown and Stated Ends"
 status = "active"
 class = "wait"
 value = 3600
+unit = "s"
 bindings = [
     "sdk/python/caliper/agent/scripted.py",
     "sdk/python/caliper/agent/stub_transport.py",
@@ -8358,6 +8504,7 @@ removed_by = "Teardown and Stated Ends"
 status = "active"
 class = "wait"
 value = 0.05
+unit = "s"
 bindings = [
     "sdk/python/caliper/examples/mnist.py",
 ]
@@ -8369,6 +8516,7 @@ removed_by = "Teardown and Stated Ends"
 status = "active"
 class = "wait"
 value = 0.05
+unit = "s"
 bindings = [
     "sdk/python/caliper/interp/_hosted.py",
 ]
@@ -8380,6 +8528,7 @@ removed_by = "Teardown and Stated Ends"
 status = "active"
 class = "wait"
 value = 1.0
+unit = "s"
 bindings = [
     "sdk/python/caliper/interp/_hosted.py",
 ]
@@ -8391,6 +8540,7 @@ removed_by = "Teardown and Stated Ends"
 status = "active"
 class = "wait"
 value = 0.05
+unit = "s"
 bindings = [
     "sdk/python/caliper/live.py",
 ]
@@ -8402,6 +8552,7 @@ removed_by = "Teardown and Stated Ends"
 status = "active"
 class = "wait"
 value = 0.01
+unit = "s"
 bindings = [
     "sdk/python/caliper/live.py",
 ]
@@ -8413,6 +8564,7 @@ removed_by = "Whole Publication"
 status = "active"
 class = "wait"
 value = 1.0
+unit = "s"
 bindings = [
     "sdk/python/caliper/_memory_pressure.py",
 ]
@@ -8423,6 +8575,7 @@ source = "systemd-oomd 255, oomd.conf, DefaultMemoryPressureDurationSec."
 status = "active"
 class = "wait"
 value = 30.0
+unit = "s"
 bindings = [
     "src/protocol/base/memory_pressure.h",
     "sdk/python/caliper/_memory_pressure.py",
@@ -8434,6 +8587,7 @@ source = "Linux kernel Documentation/accounting/psi.rst, avg10."
 status = "active"
 class = "wait"
 value = 10.0
+unit = "s"
 bindings = [
     "src/protocol/base/memory_pressure.h",
     "sdk/python/caliper/_memory_pressure.py",
@@ -8446,6 +8600,7 @@ removed_by = "Teardown and Stated Ends"
 status = "active"
 class = "wait"
 value = 500
+unit = "ms"
 bindings = [
     "src/protocol/base/memory_pressure.h",
 ]
@@ -8457,6 +8612,7 @@ removed_by = "Teardown and Stated Ends"
 status = "active"
 class = "wait"
 value = 0.5
+unit = "s"
 bindings = [
     "sdk/python/caliper/_memory_pressure.py",
 ]
@@ -8467,6 +8623,7 @@ source = "Linux kernel Documentation/accounting/psi.rst requires a multiple of t
 status = "active"
 class = "wait"
 value = 2000000
+unit = "us"
 bindings = [
     "src/protocol/base/memory_pressure.h",
 ]
@@ -8478,6 +8635,7 @@ removed_by = "Slow Commands as Jobs"
 status = "active"
 class = "wait"
 value = 10000
+unit = "ms"
 bindings = [
     "sdk/python/caliper/_watchdog.py",
     "src/core/jobs/progress_watchdog.h",
@@ -8490,6 +8648,7 @@ removed_by = "Teardown and Stated Ends"
 status = "active"
 class = "wait"
 value = 1000
+unit = "ms"
 bindings = [
     "src/agent/acp/acp_client.cpp",
 ]
@@ -8501,6 +8660,7 @@ removed_by = "Slow Commands as Jobs"
 status = "active"
 class = "wait"
 value = 1000
+unit = "ms"
 bindings = [
     "src/agent/acp/acp_client.cpp",
 ]
@@ -8512,6 +8672,7 @@ removed_by = "Teardown and Stated Ends"
 status = "active"
 class = "wait"
 value = 100
+unit = "ms"
 bindings = [
     "src/agent/acp/acp_client.cpp",
 ]
@@ -8522,6 +8683,7 @@ source = "The wait function takes whole milliseconds. Zero requests an immediate
 status = "active"
 class = "wait"
 value = 1
+unit = "ms"
 bindings = [
     "src/agent/acp/acp_client.cpp",
 ]
@@ -8533,6 +8695,7 @@ removed_by = "Whole Publication"
 status = "active"
 class = "wait"
 value = 100
+unit = "ms"
 bindings = [
     "src/agent/mcp/api_file.cpp",
 ]
@@ -8544,6 +8707,7 @@ removed_by = "Whole Publication"
 status = "active"
 class = "wait"
 value = 1000000000
+unit = "ns"
 bindings = [
     "src/app/alive/alive_host.cpp",
 ]
@@ -8555,6 +8719,7 @@ removed_by = "Whole Publication"
 status = "active"
 class = "wait"
 value = 250000000
+unit = "ns"
 bindings = [
     "src/app/alive/heartbeat.h",
 ]
@@ -8566,6 +8731,7 @@ removed_by = "Whole Publication"
 status = "active"
 class = "wait"
 value = 50000000
+unit = "ns"
 bindings = [
     "src/app/alive/heartbeat.h",
 ]
@@ -8577,6 +8743,7 @@ removed_by = "Whole Publication"
 status = "active"
 class = "wait"
 value = 1000000000000.0
+unit = "s"
 bindings = [
     "src/app/alive/load_log.cpp",
 ]
@@ -8588,6 +8755,7 @@ removed_by = "Slow Commands as Jobs"
 status = "active"
 class = "wait"
 value = 50
+unit = "ms"
 bindings = [
     "src/app/builder/agent_settings.cpp",
 ]
@@ -8599,6 +8767,7 @@ removed_by = "Slow Commands as Jobs"
 status = "active"
 class = "wait"
 value = 1800000
+unit = "ms"
 bindings = [
     "src/app/builder/agent_settings.cpp",
 ]
@@ -8610,6 +8779,7 @@ removed_by = "Teardown and Stated Ends"
 status = "active"
 class = "wait"
 value = 5
+unit = "s"
 bindings = [
     "src/app/builder/agent_settings.cpp",
 ]
@@ -8621,6 +8791,7 @@ removed_by = "Slow Commands as Jobs"
 status = "active"
 class = "wait"
 value = 500
+unit = "ms"
 bindings = [
     "src/app/builder/agent_settings.h",
 ]
@@ -8632,6 +8803,7 @@ removed_by = "Slow Commands as Jobs"
 status = "active"
 class = "wait"
 value = 86400.0
+unit = "s"
 bindings = [
     "src/app/builder/blueprint_ui_driver.h",
 ]
@@ -8643,6 +8815,7 @@ removed_by = "Slow Commands as Jobs"
 status = "active"
 class = "wait"
 value = 20
+unit = "ms"
 bindings = [
     "src/app/builder/inline_chat_acp.cpp",
 ]
@@ -8654,6 +8827,7 @@ removed_by = "Whole Publication"
 status = "active"
 class = "wait"
 value = 5.0
+unit = "s"
 bindings = [
     "src/app/pages/landing_screen.cpp",
 ]
@@ -8664,6 +8838,7 @@ source = "The platform poll interface has whole millisecond units. Zero requests
 status = "active"
 class = "wait"
 value = 1
+unit = "ms"
 bindings = [
     "src/app/platform/login_shell_env.cpp",
     "src/cli/cli_setup.cpp",
@@ -8677,6 +8852,7 @@ removed_by = "Teardown and Stated Ends"
 status = "active"
 class = "wait"
 value = 2
+unit = "ms"
 bindings = [
     "src/app/platform/login_shell_env.cpp",
     "src/cli/cli_setup.cpp",
@@ -8690,6 +8866,7 @@ removed_by = "Teardown and Stated Ends"
 status = "active"
 class = "wait"
 value = 10
+unit = "ms"
 bindings = [
     "src/cli/cli_demo.cpp",
 ]
@@ -8713,6 +8890,7 @@ removed_by = "Teardown and Stated Ends"
 status = "active"
 class = "wait"
 value = 1
+unit = "ms"
 bindings = [
     "src/core/jobs/job_system.cpp",
 ]
@@ -8724,6 +8902,7 @@ removed_by = "Teardown and Stated Ends"
 status = "active"
 class = "wait"
 value = 5
+unit = "ms"
 bindings = [
     "src/core/platform/child_process_posix.cpp",
 ]
@@ -8735,6 +8914,7 @@ removed_by = "Teardown and Stated Ends"
 status = "active"
 class = "wait"
 value = 20
+unit = "ms"
 bindings = [
     "src/core/platform/feed_provider_mac.mm",
     "src/core/platform/feed_provider_win.cpp",
@@ -8747,6 +8927,7 @@ removed_by = "Teardown and Stated Ends"
 status = "active"
 class = "wait"
 value = 50
+unit = "ms"
 bindings = [
     "src/core/platform/feed_provider_win.cpp",
 ]
@@ -8758,6 +8939,7 @@ removed_by = "Teardown and Stated Ends"
 status = "active"
 class = "wait"
 value = 1
+unit = "ms"
 bindings = [
     "src/core/platform/subprocess.cpp",
 ]
@@ -8769,6 +8951,7 @@ removed_by = "Teardown and Stated Ends"
 status = "active"
 class = "wait"
 value = 20
+unit = "ms"
 bindings = [
     "src/core/platform/subprocess.cpp",
 ]
@@ -8780,6 +8963,7 @@ removed_by = "Teardown and Stated Ends"
 status = "active"
 class = "wait"
 value = 100
+unit = "ms"
 bindings = [
     "src/core/platform/subprocess.cpp",
 ]
@@ -8791,6 +8975,7 @@ removed_by = "Teardown and Stated Ends"
 status = "active"
 class = "wait"
 value = 2000
+unit = "ms"
 bindings = [
     "src/core/runner/model_runner.cpp",
 ]
@@ -8802,6 +8987,7 @@ removed_by = "Teardown and Stated Ends"
 status = "active"
 class = "wait"
 value = 10
+unit = "ms"
 bindings = [
     "src/core/runner/model_runner.cpp",
 ]
@@ -8813,6 +8999,7 @@ removed_by = "Teardown and Stated Ends"
 status = "active"
 class = "wait"
 value = 20
+unit = "ms"
 bindings = [
     "src/core/runner/model_runner.cpp",
 ]
@@ -8824,6 +9011,7 @@ removed_by = "Registered Limits"
 status = "active"
 class = "input_safety"
 value = 0.1
+unit = "ms"
 bindings = [
     "src/compute/programs/piece_checks.cpp",
 ]
@@ -8835,6 +9023,7 @@ removed_by = "Teardown and Stated Ends"
 status = "active"
 class = "wait"
 value = 500
+unit = "ms"
 bindings = [
     "src/protocol/net/net_sender.cpp",
     "web/src/client/socket.ts",
@@ -8847,6 +9036,7 @@ removed_by = "Teardown and Stated Ends"
 status = "active"
 class = "wait"
 value = 30000
+unit = "ms"
 bindings = [
     "src/protocol/net/net_sender.cpp",
     "web/src/client/socket.ts",
@@ -8859,6 +9049,7 @@ removed_by = "Teardown and Stated Ends"
 status = "active"
 class = "wait"
 value = 100
+unit = "ms"
 bindings = [
     "src/protocol/net/hub.cpp",
 ]
@@ -8870,6 +9061,7 @@ removed_by = "Whole Publication"
 status = "active"
 class = "wait"
 value = 20
+unit = "ms"
 bindings = [
     "src/protocol/net/hub.cpp",
 ]
@@ -8880,6 +9072,7 @@ source = "The default subscription rate in Caliper Net 3.1 is 60 Hz. A period of
 status = "active"
 class = "wait"
 value = 16666667
+unit = "ns"
 bindings = [
     "src/protocol/net/net_sender.h",
 ]
@@ -8891,6 +9084,7 @@ removed_by = "Whole Publication"
 status = "active"
 class = "wait"
 value = 5
+unit = "s"
 bindings = [
     "src/runtime/blueprint_runtime/blueprint_controls.cpp",
 ]
@@ -8902,6 +9096,7 @@ removed_by = "Whole Publication"
 status = "active"
 class = "wait"
 value = 2000000000
+unit = "ns"
 bindings = [
     "src/runtime/catalog_providers/live_catalog.h",
 ]
@@ -8913,6 +9108,7 @@ removed_by = "Whole Publication"
 status = "active"
 class = "wait"
 value = 1000000000
+unit = "ns"
 bindings = [
     "src/runtime/catalog_providers/live_catalog.h",
 ]
@@ -8924,6 +9120,7 @@ removed_by = "Whole Publication"
 status = "active"
 class = "wait"
 value = 5000000000
+unit = "ns"
 bindings = [
     "src/runtime/catalog_providers/live_catalog.h",
 ]
@@ -8935,6 +9132,7 @@ removed_by = "Whole Publication"
 status = "active"
 class = "wait"
 value = 500
+unit = "ms"
 bindings = [
     "src/runtime/instrument_process/surface.mm",
     "src/runtime/instrument_process/surface_linux.cpp",
@@ -8947,6 +9145,7 @@ removed_by = "Whole Publication"
 status = "active"
 class = "wait"
 value = 0.22
+unit = "s"
 bindings = [
     "src/runtime/interface_engine/ui_anim.h",
 ]
@@ -8958,6 +9157,7 @@ removed_by = "Slow Commands as Jobs"
 status = "active"
 class = "wait"
 value = 5
+unit = "s"
 bindings = [
     "src/runtime/interface_engine/ui_clock.h",
 ]
@@ -8969,6 +9169,7 @@ removed_by = "Whole Publication"
 status = "active"
 class = "wait"
 value = 1000000000
+unit = "ns"
 bindings = [
     "src/runtime/live/live_attach.cpp",
 ]
@@ -8979,6 +9180,7 @@ source = "The viewer reports a count per second. The clock unit is one nanosecon
 status = "active"
 class = "wait"
 value = 1000000000
+unit = "ns"
 bindings = [
     "src/runtime/live/live_attach.cpp",
 ]
@@ -8990,6 +9192,7 @@ removed_by = "Whole Publication"
 status = "active"
 class = "wait"
 value = 2000000000
+unit = "ns"
 bindings = [
     "src/runtime/live/live_controls.cpp",
 ]
@@ -9001,6 +9204,7 @@ removed_by = "Teardown and Stated Ends"
 status = "active"
 class = "wait"
 value = 20
+unit = "ms"
 bindings = [
     "src/runtime/live/live_net_source.mm",
 ]
@@ -9012,6 +9216,7 @@ removed_by = "Teardown and Stated Ends"
 status = "active"
 class = "wait"
 value = 100
+unit = "ms"
 bindings = [
     "src/runtime/live/live_net_source.mm",
 ]
@@ -9023,6 +9228,7 @@ removed_by = "Registered Limits"
 status = "active"
 class = "wait"
 value = 33.0
+unit = "ms"
 bindings = [
     "src/runtime/live/ui_scene_host.cpp",
 ]
@@ -9034,6 +9240,7 @@ removed_by = "Registered Limits"
 status = "active"
 class = "wait"
 value = 16000
+unit = "us"
 bindings = [
     "src/runtime/live/viewer_main.mm",
 ]
@@ -9045,6 +9252,7 @@ removed_by = "Whole Publication"
 status = "active"
 class = "wait"
 value = 0.5
+unit = "s"
 bindings = [
     "src/runtime/ui/work_area.h",
 ]
@@ -9056,6 +9264,7 @@ removed_by = "Whole Publication"
 status = "active"
 class = "wait"
 value = 2.0
+unit = "s"
 bindings = [
     "src/runtime/ui/work_area.h",
 ]
@@ -9067,6 +9276,7 @@ removed_by = "Whole Publication"
 status = "active"
 class = "wait"
 value = 100.0
+unit = "ms"
 bindings = [
     "web/wasm/src/main.cpp",
 ]
@@ -9078,6 +9288,7 @@ removed_by = "Teardown and Stated Ends"
 status = "active"
 class = "wait"
 value = 1.0
+unit = "s"
 bindings = [
     { file = "examples/embed_host/embed_host.h", name = "CALIPER_EXAMPLE_EXIT_SECONDS" },
 ]
@@ -9089,6 +9300,7 @@ removed_by = "Registered Limits"
 status = "active"
 class = "wait"
 value = 16
+unit = "ms"
 bindings = [
     { file = "examples/embed_host/embed_host.h", name = "CALIPER_EXAMPLE_FRAME_MS" },
     { file = "examples/mnist/train.cpp", name = "MNIST_FRAME_MS" },
@@ -9101,6 +9313,7 @@ removed_by = "Teardown and Stated Ends"
 status = "active"
 class = "wait"
 value = 20
+unit = "ms"
 bindings = [
     { file = "examples/mnist/mnist.cpp", name = "MNIST_PAUSE_MS" },
 ]
@@ -9112,6 +9325,7 @@ removed_by = "Teardown and Stated Ends"
 status = "active"
 class = "wait"
 value = 1
+unit = "ms"
 bindings = [
     { file = "examples/mnist/mnist.cpp", name = "MNIST_STOP_MS" },
 ]
@@ -9123,6 +9337,7 @@ removed_by = "Teardown and Stated Ends"
 status = "active"
 class = "wait"
 value = 10
+unit = "ms"
 bindings = [
     { file = "examples/mnist/train.cpp", name = "MNIST_TRAIN_MS" },
 ]
@@ -9134,6 +9349,7 @@ removed_by = "Teardown and Stated Ends"
 status = "active"
 class = "wait"
 value = 50
+unit = "ms"
 bindings = [
     { file = "examples/mnist/train.cpp", name = "MNIST_VIEWER_MS" },
 ]
@@ -9145,6 +9361,7 @@ removed_by = "Teardown and Stated Ends"
 status = "active"
 class = "wait"
 value = 100
+unit = "ms"
 bindings = [
     { file = "examples/mnist/train.cpp", name = "MNIST_LINGER_MS" },
 ]
@@ -9156,6 +9373,7 @@ removed_by = "Teardown and Stated Ends"
 status = "active"
 class = "wait"
 value = 15
+unit = "ms"
 bindings = [
     { file = "examples/mnist/train.cpp", name = "MNIST_ATTACH_MS" },
 ]
@@ -9167,6 +9385,7 @@ removed_by = "Teardown and Stated Ends"
 status = "active"
 class = "wait"
 value = 15.0
+unit = "s"
 bindings = [
     { file = "examples/mnist/train.cpp", name = "MNIST_ATTACH_SECONDS" },
     "sdk/python/caliper/examples/mnist.py",
@@ -9179,6 +9398,7 @@ removed_by = "Teardown and Stated Ends"
 status = "active"
 class = "wait"
 value = 120.0
+unit = "s"
 bindings = [
     { file = "examples/mnist/train.cpp", name = "MNIST_WAIT_SECONDS" },
     "sdk/python/caliper/examples/mnist.py",
@@ -9191,6 +9411,7 @@ removed_by = "Registered Limits"
 status = "active"
 class = "wait"
 value = 0.5
+unit = "s"
 copies = [
     { file = "examples/mnist/pieces/mnist_class_axes/3/ui.luau", pattern = '^local TRANSITION_SECONDS = (?P<value>[0-9.e]+)' },
     { file = "examples/mnist/pieces/mnist_class_axes/4/ui.luau", pattern = '^local TRANSITION_SECONDS = (?P<value>[0-9.e]+)' },
@@ -9207,6 +9428,7 @@ removed_by = "Whole Publication"
 status = "active"
 class = "wait"
 value = 1.0
+unit = "s"
 copies = [
     { file = "examples/mnist/pieces/stroke_evidence/1/ui.luau", pattern = '^local RETRY_START, RETRY_MAX = (?P<value>[0-9.e]+),' },
     { file = "examples/mnist/pieces/stroke_evidence/2/ui.luau", pattern = '^local RETRY_START, RETRY_MAX = (?P<value>[0-9.e]+),' },
@@ -9237,6 +9459,7 @@ removed_by = "Whole Publication"
 status = "active"
 class = "wait"
 value = 30.0
+unit = "s"
 copies = [
     { file = "examples/mnist/pieces/stroke_evidence/1/ui.luau", pattern = '^local RETRY_START, RETRY_MAX = [0-9.]+, (?P<value>[0-9.e]+)' },
     { file = "examples/mnist/pieces/stroke_evidence/2/ui.luau", pattern = '^local RETRY_START, RETRY_MAX = [0-9.]+, (?P<value>[0-9.e]+)' },
@@ -9634,6 +9857,7 @@ removed_by = "Whole Publication"
 status = "active"
 class = "wait"
 value = 0.004
+unit = "s"
 bindings = [
     "sdk/python/caliper/_net_scene.py",
 ]
@@ -9644,6 +9868,7 @@ source = "Fixed by wire protocol 3.1 for compatibility with existing peers."
 status = "active"
 class = "tuning"
 value = 10000
+unit = "ms"
 bindings = [
     { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_RELEASE_GRACE_MS", section = "controls", comment = "legacy value; pause release has no deadline" },
     "sdk/python/caliper/_wire_controls.py",
@@ -9655,6 +9880,7 @@ source = "Fixed by wire protocol 3.1 for compatibility with existing peers."
 status = "active"
 class = "tuning"
 value = 2000
+unit = "ms"
 bindings = [
     { file = "sdk/c/include/caliper/live_net.h", name = "CALIPER_NET_ORDER_WAIT_MS", section = "controls", comment = "legacy value; pause order has no deadline" },
     "sdk/python/caliper/_wire_controls.py",
@@ -9667,6 +9893,7 @@ removed_by = "Teardown and Stated Ends"
 status = "active"
 class = "wait"
 value = 100
+unit = "ms"
 bindings = [
     "src/agent/mcp/loopback_http.cpp",
 ]
@@ -9678,6 +9905,7 @@ removed_by = "Slow Commands as Jobs"
 status = "active"
 class = "wait"
 value = 100000
+unit = "s"
 bindings = [
     "src/agent/mcp/main.cpp",
 ]
@@ -9689,6 +9917,7 @@ removed_by = "Slow Commands as Jobs"
 status = "active"
 class = "wait"
 value = 1
+unit = "s"
 bindings = [
     "src/agent/mcp/main.cpp",
 ]
@@ -9700,6 +9929,7 @@ removed_by = "Slow Commands as Jobs"
 status = "active"
 class = "wait"
 value = 3600
+unit = "s"
 bindings = [
     "src/agent/mcp/main.cpp",
 ]
@@ -9711,6 +9941,7 @@ removed_by = "Teardown and Stated Ends"
 status = "active"
 class = "wait"
 value = 10
+unit = "ms"
 bindings = [
     "src/agent/mcp/server.cpp",
 ]
@@ -9722,6 +9953,7 @@ removed_by = "Slow Commands as Jobs"
 status = "active"
 class = "wait"
 value = 1000
+unit = "ms"
 bindings = [
     "src/agent/mcp/server.cpp",
 ]
@@ -9733,6 +9965,7 @@ removed_by = "Slow Commands as Jobs"
 status = "active"
 class = "wait"
 value = 50
+unit = "ms"
 bindings = [
     "src/app/api/api_server.cpp",
 ]
@@ -9744,6 +9977,7 @@ removed_by = "Teardown and Stated Ends"
 status = "active"
 class = "wait"
 value = 500
+unit = "ms"
 bindings = [
     "src/app/builder/app_session.cpp",
 ]
@@ -9755,6 +9989,7 @@ removed_by = "Slow Commands as Jobs"
 status = "active"
 class = "wait"
 value = 8
+unit = "s"
 bindings = [
     "src/app/application/demos.cpp",
 ]
@@ -9766,6 +10001,7 @@ removed_by = "Teardown and Stated Ends"
 status = "active"
 class = "wait"
 value = 2
+unit = "s"
 bindings = [
     "src/app/application/demos.cpp",
 ]
@@ -9777,6 +10013,7 @@ removed_by = "Teardown and Stated Ends"
 status = "active"
 class = "wait"
 value = 25
+unit = "ms"
 bindings = [
     "src/app/application/demos.cpp",
 ]
@@ -9788,6 +10025,7 @@ removed_by = "Teardown and Stated Ends"
 status = "active"
 class = "wait"
 value = 1000
+unit = "ms"
 bindings = [
     "src/app/application/demos.cpp",
 ]
@@ -9799,6 +10037,7 @@ removed_by = "Teardown and Stated Ends"
 status = "active"
 class = "wait"
 value = 15
+unit = "s"
 bindings = [
     "sdk/python/caliper/_net.py",
 ]
@@ -9810,6 +10049,7 @@ removed_by = "Teardown and Stated Ends"
 status = "active"
 class = "wait"
 value = 3
+unit = "s"
 bindings = [
     "sdk/python/caliper/_net.py",
 ]
@@ -9821,6 +10061,7 @@ removed_by = "Teardown and Stated Ends"
 status = "active"
 class = "wait"
 value = 10
+unit = "s"
 bindings = [
     "sdk/python/caliper/_net.py",
 ]
@@ -9876,6 +10117,7 @@ removed_by = "Slow Commands as Jobs"
 status = "active"
 class = "wait"
 value = 250
+unit = "ms"
 bindings = [
     "src/app/builder/agent_settings.cpp",
 ]
@@ -9887,6 +10129,7 @@ removed_by = "Slow Commands as Jobs"
 status = "active"
 class = "wait"
 value = 50
+unit = "ms"
 bindings = [
     "src/app/builder/agent_settings.cpp",
 ]
@@ -9898,6 +10141,7 @@ removed_by = "Slow Commands as Jobs"
 status = "active"
 class = "wait"
 value = 5000
+unit = "ms"
 bindings = [
     "src/app/builder/agent_settings.cpp",
 ]
@@ -9909,6 +10153,7 @@ removed_by = "Teardown and Stated Ends"
 status = "active"
 class = "wait"
 value = 5000
+unit = "ms"
 bindings = [
     "src/app/builder/agent_settings.cpp",
 ]
@@ -9931,6 +10176,7 @@ removed_by = "Slow Commands as Jobs"
 status = "active"
 class = "wait"
 value = 50
+unit = "ms"
 bindings = [
     "src/app/builder/agent_settings.cpp",
     "src/agent/acp/acp_client.cpp",
@@ -9943,6 +10189,7 @@ removed_by = "Teardown and Stated Ends"
 status = "active"
 class = "wait"
 value = 200
+unit = "ms"
 bindings = [
     "src/agent/acp/acp_client.cpp",
 ]
@@ -9954,6 +10201,7 @@ removed_by = "Whole Publication"
 status = "active"
 class = "wait"
 value = 1.6
+unit = "s"
 bindings = [
     "src/app/alive/alive_ui.cpp",
 ]
@@ -9965,6 +10213,7 @@ removed_by = "Teardown and Stated Ends"
 status = "active"
 class = "wait"
 value = 50
+unit = "ms"
 bindings = [
     "src/cli/cli_demo.cpp",
 ]
@@ -9976,6 +10225,7 @@ removed_by = "Slow Commands as Jobs"
 status = "active"
 class = "wait"
 value = 5
+unit = "ms"
 bindings = [
     "src/core/loaders/db.cpp",
 ]
@@ -9987,6 +10237,7 @@ removed_by = "Slow Commands as Jobs"
 status = "active"
 class = "wait"
 value = 50
+unit = "ms"
 bindings = [
     "src/core/loaders/db.cpp",
 ]
@@ -10009,6 +10260,7 @@ removed_by = "Teardown and Stated Ends"
 status = "active"
 class = "wait"
 value = 1073741824
+unit = "ms"
 bindings = [
     "src/protocol/net/ws.cpp",
 ]
@@ -10020,6 +10272,7 @@ removed_by = "Whole Publication"
 status = "active"
 class = "wait"
 value = 0.001
+unit = "s"
 bindings = [
     "src/core/session/session_blueprint.cpp",
 ]
@@ -10031,6 +10284,7 @@ removed_by = "Whole Publication"
 status = "active"
 class = "wait"
 value = 1.0
+unit = "s"
 bindings = [
     "src/core/session/session_blueprint.cpp",
 ]
@@ -10042,6 +10296,7 @@ removed_by = "Registered Limits"
 status = "active"
 class = "wait"
 value = 1e-09
+unit = "s"
 bindings = [
     "src/runtime/interface_engine/ui_anim.cpp",
 ]
@@ -10053,6 +10308,7 @@ removed_by = "Whole Publication"
 status = "active"
 class = "wait"
 value = 0.001
+unit = "s"
 bindings = [
     "sdk/python/caliper/_net_ring.py",
 ]
@@ -10075,6 +10331,7 @@ removed_by = "Whole Publication"
 status = "active"
 class = "wait"
 value = 3.0
+unit = "s"
 bindings = [
     { file = "examples/mnist/train.cpp", name = "MNIST_LINGER_SECONDS" },
     "sdk/python/caliper/examples/mnist.py",
@@ -10087,6 +10344,7 @@ removed_by = "Teardown and Stated Ends"
 status = "active"
 class = "wait"
 value = 5.0
+unit = "s"
 bindings = [
     { file = "examples/mnist/train.cpp", name = "MNIST_HUB_MIN_SECONDS" },
 ]
@@ -10121,6 +10379,7 @@ removed_by = "Whole Publication"
 status = "active"
 class = "wait"
 value = 0.25
+unit = "s"
 bindings = [
     "sdk/python/caliper/_memory_pressure.py",
 ]
@@ -10305,6 +10564,7 @@ removed_by = "Whole Publication"
 status = "active"
 class = "wait"
 value = 10
+unit = "ms"
 bindings = [
     "src/runtime/audio/audio_engine.h",
     "src/runtime/audio/audio_engine.cpp",
@@ -10317,6 +10577,7 @@ removed_by = "Whole Publication"
 status = "active"
 class = "wait"
 value = 2.0
+unit = "s"
 bindings = [
     "src/runtime/live/viewer_main.mm",
 ]
@@ -10327,6 +10588,7 @@ source = "The label reports completed whole seconds. Until one full second it wo
 status = "active"
 class = "wait"
 value = 1.0
+unit = "s"
 bindings = [
     "src/runtime/loading/workspace_loading_surfaces.cpp",
 ]
@@ -10624,6 +10886,7 @@ removed_by = "Slow Commands as Jobs"
 status = "active"
 class = "wait"
 value = 1800
+unit = "s"
 bindings = [
     "src/app/application/workspace.cpp",
 ]

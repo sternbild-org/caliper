@@ -30,7 +30,7 @@ namespace {
 // Spec §2: 4096 samples ≈ 6+ minutes at 10 Hz. This ring capacity is the
 // provider's (call-site) responsibility — made explicit here, once.
 constexpr uint32_t kRingCapacity = caliper_limits::kTelemetryFeedRing;
-constexpr int      kPeriodMs     = caliper_limits::kTelemetryFeedPeriodMs;    // 10 Hz (spec §4)
+constexpr int      kPeriodMs     = caliper_limits::kTelemetryFeedPeriodMs.count();    // 10 Hz (spec §4)
 
 // Host steady clock in ns (mach_absolute-derived), the same epoch across
 // channels so instruments can align series (spec §2). 128-bit intermediate so the
@@ -297,9 +297,9 @@ void sample_loop() {
             }
         }
         // Sleep the period in short slices so stop() joins within ~20 ms.
-        for (int i = 0; i < kPeriodMs / caliper_limits::kFeedStopPollMs &&
+        for (int i = 0; i < kPeriodMs / caliper_limits::kFeedStopPollMs.count() &&
                         !g_prov.stop.load(std::memory_order_relaxed); ++i)
-            std::this_thread::sleep_for(std::chrono::milliseconds(caliper_limits::kFeedStopPollMs));
+            std::this_thread::sleep_for(caliper_limits::kFeedStopPollMs);
     }
 }
 

@@ -96,9 +96,9 @@ struct AcpClientOptions {
     std::string client_title = "Caliper";
     std::string client_version = "0.0.0";
     int request_timeout_ms = default_acp_silence_ms();  // initialize, session/new silence limit
-    int cancel_timeout_ms = caliper_limits::kAcpCancelTimeoutMs;    // from session/cancel to the end of the turn
+    int cancel_timeout_ms = caliper_limits::kAcpCancelTimeoutMs.count();    // from session/cancel to the end of the turn
     int stall_timeout_ms = default_acp_silence_ms();    // silence in a turn before a stalled event; <= 0: never
-    int kill_grace_ms = caliper_limits::kAcpKillGraceMs;         // from SIGTERM to SIGKILL in shutdown()
+    int kill_grace_ms = caliper_limits::kAcpKillGraceMs.count();         // from SIGTERM to SIGKILL in shutdown()
     std::size_t max_message_bytes = caliper_limits::kAcpMaxMessageBytes;
     std::size_t max_events = caliper_limits::kAcpMaxEvents;   // queued events; past it the oldest chunks are dropped
     std::size_t stderr_log_bytes = caliper_limits::kAcpStderrLogBytes;

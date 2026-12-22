@@ -123,7 +123,7 @@ struct HubOptions {
     size_t max_viewers = caliper_limits::kHubMaxViewers;          // viewer connections
     size_t max_producers = caliper_limits::kHubMaxProducers;         // live sessions
     size_t max_ended_sessions = caliper_limits::kHubMaxEndedSessions;    // ended sessions kept, the oldest go first
-    uint64_t ended_ttl_ms = caliper_limits::kHubEndedSessionTtlMs;   // how long an ended session is kept
+    uint64_t ended_ttl_ms = caliper_limits::kHubEndedSessionTtlMs.count();   // how long an ended session is kept
     // Latest snapshots plus series values: 2% of physical RAM with a 1 GiB
     // floor; override with CALIPER_HUB_RETAINED_BYTES.
     size_t max_retained_bytes = static_cast<size_t>(std::min<uint64_t>(
@@ -137,10 +137,10 @@ struct HubOptions {
         caliper_host::hub_queue_budget_bytes(), std::numeric_limits<size_t>::max()));
     size_t max_tcp_connections = caliper_limits::kHubMaxTcpConnections;  // every TCP connection, plain HTTP included
 
-    int handshake_timeout_ms = caliper_limits::kWireHandshakeTimeoutMs;  // CALIPER_NET_HANDSHAKE_TIMEOUT_MS
-    int ping_interval_ms = caliper_limits::kWirePingIntervalMs;      // CALIPER_NET_PING_INTERVAL_MS
-    int idle_timeout_ms = caliper_limits::kWirePongTimeoutMs;       // matching PONG wait (CALIPER_NET_PONG_TIMEOUT_MS)
-    int shutdown_timeout_ms = caliper_limits::kHubShutdownTimeoutMs;   // peer close only, after queued output drains
+    int handshake_timeout_ms = caliper_limits::kWireHandshakeTimeoutMs.count();  // CALIPER_NET_HANDSHAKE_TIMEOUT_MS
+    int ping_interval_ms = caliper_limits::kWirePingIntervalMs.count();      // CALIPER_NET_PING_INTERVAL_MS
+    int idle_timeout_ms = caliper_limits::kWirePongTimeoutMs.count();       // matching PONG wait (CALIPER_NET_PONG_TIMEOUT_MS)
+    int shutdown_timeout_ms = caliper_limits::kHubShutdownTimeoutMs.count();   // peer close only, after queued output drains
 
     // Session changes and connection close codes (the CLI prints them).
     // Null for silence. Excludes tokens and peer close reasons. Runs on the hub thread.

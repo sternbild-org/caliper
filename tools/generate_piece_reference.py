@@ -285,7 +285,9 @@ def load_and_check(root: pathlib.Path) -> tuple[dict, list[str]]:
     if "caliper_limits::" in piece_h or "caliper_limits::" in pieces_h:
         table = (root / LIMITS_H_REL).read_text(encoding="utf-8")
         values = {m[1]: m[2] for line in table.splitlines() if (m := LIMIT_RE.match(line))}
-        symbol = re.compile(r"caliper_limits::(k\w+)")
+        durations = re.compile(r"inline constexpr std::chrono::duration<[^>]+> (k\w+)\{([^}]+)\};")
+        values.update(durations.findall(table))
+        symbol = re.compile(r"caliper_limits::(k\w+)(?:\.count\(\))?")
         piece_h = symbol.sub(lambda m: values[m[1]], piece_h)
         pieces_h = symbol.sub(lambda m: values[m[1]], pieces_h)
     limits, arrays, enums = parse_piece_h(piece_h)

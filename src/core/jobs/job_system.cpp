@@ -386,7 +386,7 @@ bool JobSystem::cancel_all_and_join(std::chrono::milliseconds deadline, bool kee
         }
         if (!any_running) break;
         if (shutdown_now_() >= until) break;
-        std::this_thread::sleep_for(std::chrono::milliseconds(caliper_limits::kJobShutdownPollMs));
+        std::this_thread::sleep_for(caliper_limits::kJobShutdownPollMs);
     }
     // Stragglers: say which, detach, and LEAK their Job on purpose. The
     // detached worker keeps reading its ControlBlock through ctl; destroying

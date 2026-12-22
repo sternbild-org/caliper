@@ -1641,7 +1641,7 @@ BlueprintCheckResult OffscreenPanelRenderer::check_blueprint_once(
         cr.id = control.id;
         cr.kind = blueprint::control_kind_name(control.kind);
         const LibraryUiComponent* comp = find_library_ui_component(control_component_name(control.kind));
-        cr.frame_ms_cap = comp ? comp->frame_ms : caliper_limits::kPieceUiFrameMsDefault;
+        cr.frame_ms_cap = comp ? comp->frame_ms : caliper_limits::kPieceUiFrameMsDefault.count();
 
         const float default_h = blueprint_control_height(control, canvas_->look());
         BlueprintRect rect{0.0f, 0.0f, static_cast<float>(target_w), default_h};

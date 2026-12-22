@@ -18,8 +18,8 @@
 namespace caliper_live {
 
 namespace {
-constexpr uint64_t kRelistNs = caliper_limits::kLiveRelistNs;   // the list refreshes once a second
-constexpr uint64_t kStatsNs = caliper_limits::kLiveStatsNs;    // fps / latency over the last second
+constexpr uint64_t kRelistNs = caliper_limits::kLiveRelistNs.count();   // the list refreshes once a second
+constexpr uint64_t kStatsNs = caliper_limits::kLiveStatsNs.count();    // fps / latency over the last second
 }  // namespace
 
 // ---- row text ------------------------------------------------------------------

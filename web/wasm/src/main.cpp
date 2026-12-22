@@ -710,7 +710,7 @@ void send_infos() {
         }
         std::string f = facts(*v);
         if (f.empty() || f == it->facts) continue;
-        if (t - it->sent_ms < caliper_limits::kWebFactsMs) continue;   // the next frame after the interval sends the newest
+        if (t - it->sent_ms < caliper_limits::kWebFactsMs.count()) continue;   // the next frame after the interval sends the newest
         it->facts = std::move(f);
         it->sent_ms = t;
         EM_ASM({

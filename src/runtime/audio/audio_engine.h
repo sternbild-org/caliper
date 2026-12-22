@@ -118,7 +118,7 @@ inline double compute_bounded_clock_raw(const ClockSnapshot& snap, std::int64_t 
     const double fs = static_cast<double>(snap.clip_sample_rate);
     const double duration_s = static_cast<double>(snap.clip_total_frames) / fs;
 
-    double period_s = caliper_limits::kAudioDevicePeriodMs / 1000.0;
+    double period_s = std::chrono::duration<double>(caliper_limits::kAudioDevicePeriodMs).count();
     if (snap.dev_sample_rate > 0 && snap.dev_period_frames > 0) {
         period_s = static_cast<double>(snap.dev_period_frames) /
                    static_cast<double>(snap.dev_sample_rate);

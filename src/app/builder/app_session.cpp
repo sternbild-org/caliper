@@ -999,8 +999,8 @@ struct AppSession::Impl {
             cap = Capture::failed;
             cap_why = "No frame was read back within the capture's time limit.";
         }
-        const auto deadline =
-            Clock::now() + std::chrono::microseconds((int64_t)(opt.budget_ms * 1000.0));
+        const std::chrono::duration<double, std::milli> budget{opt.budget_ms};
+        const auto deadline = Clock::now() + std::chrono::duration_cast<std::chrono::microseconds>(budget);
         std::size_t ran = 0;
         while (ran < opt.max_per_frame) {
             const std::optional<cb::QueuedItem> next = q.peek();
@@ -1433,7 +1433,7 @@ void AppSession::start(Options options, Hooks hooks) {
         im.hooks = std::move(hooks);
     }
     if (im.opt.from.empty()) im.opt.from = im.opt.chosen ? "--workspace" : "default";
-    if (im.opt.budget_ms <= 0.0) im.opt.budget_ms = caliper_limits::kAppCommandFrameBudgetMs;
+    if (im.opt.budget_ms <= 0.0) im.opt.budget_ms = caliper_limits::kAppCommandFrameBudgetMs.count();
     if (im.opt.max_per_frame == 0) im.opt.max_per_frame = 8;
     im.frame_thread = std::this_thread::get_id();
     // A command script counts as running from now until it is done, or until

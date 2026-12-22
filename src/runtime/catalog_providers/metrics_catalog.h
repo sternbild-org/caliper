@@ -71,7 +71,7 @@ struct MetricsRunSnapshot {
 class MetricsCatalog : public caliper_builder::CatalogProvider, public caliper_builder::CatalogDataSource {
 public:
     struct Options {
-        int refresh_ms = caliper_limits::kMetricsCatalogRefreshMs;   // the summary is refreshed at most this often
+        int refresh_ms = caliper_limits::kMetricsCatalogRefreshMs.count();   // the summary is refreshed at most this often
         bool thread = true;     // false: no thread; refresh_now() refreshes (tests)
     };
     explicit MetricsCatalog(MetricsStore& store);

@@ -52,10 +52,10 @@ using caliper_net::monotonic_ms;
 
 constexpr uint32_t kNone = CALIPER_LIVE_SLOT_NONE;
 constexpr size_t kStatsFloats = CALIPER_LIVE_STATS_BYTES / sizeof(float);   // 64
-constexpr int kPollMs = caliper_limits::kLiveNetPollMs;
-constexpr int kStopFlushMs = caliper_limits::kLiveNetStopFlushMs;
-constexpr int kBackoffFirstMs = caliper_limits::kLiveNetBackoffFirstMs;
-constexpr int kBackoffMaxMs = caliper_limits::kLiveNetBackoffMaxMs;
+constexpr int kPollMs = caliper_limits::kLiveNetPollMs.count();
+constexpr int kStopFlushMs = caliper_limits::kLiveNetStopFlushMs.count();
+constexpr int kBackoffFirstMs = caliper_limits::kLiveNetBackoffFirstMs.count();
+constexpr int kBackoffMaxMs = caliper_limits::kLiveNetBackoffMaxMs.count();
 
 uint64_t align_up(uint64_t v, uint64_t a) { return (v + a - 1) / a * a; }
 
@@ -1025,7 +1025,7 @@ private:
             if (attached_this_time) backoff = kBackoffFirstMs;
             // Wait before the next attempt; wake() (the destructor) ends the wait.
             const uint64_t until = monotonic_ms() + (uint64_t)backoff;
-            while (!stop_ && monotonic_ms() < until) client_->poll((int)std::min<uint64_t>(until - monotonic_ms(), caliper_limits::kLiveStopPollMs));
+            while (!stop_ && monotonic_ms() < until) client_->poll((int)std::min<uint64_t>(until - monotonic_ms(), caliper_limits::kLiveStopPollMs.count()));
             backoff = std::min(backoff * 2, kBackoffMaxMs);
         }
         std::lock_guard<std::mutex> g(mu_);
@@ -1128,7 +1128,7 @@ private:
             const uint64_t end = monotonic_ms() + kStopFlushMs;
             while (monotonic_ms() < end) {
                 bool closed = false;
-                for (auto& e : client_->poll(caliper_limits::kLiveClosePollMs)) closed |= e.type == caliper_net::Event::Type::Closed;
+                for (auto& e : client_->poll(caliper_limits::kLiveClosePollMs.count())) closed |= e.type == caliper_net::Event::Type::Closed;
                 if (closed) break;
             }
         }

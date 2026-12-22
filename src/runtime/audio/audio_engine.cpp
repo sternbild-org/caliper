@@ -257,7 +257,7 @@ struct AudioEngine::Impl {
         dev_cfg.playback.format = ma_format_f32;
         dev_cfg.playback.channels = kDeviceChannels;
         dev_cfg.sampleRate = sample_rate;
-        dev_cfg.periodSizeInMilliseconds = caliper_limits::kAudioDevicePeriodMs;
+        dev_cfg.periodSizeInMilliseconds = caliper_limits::kAudioDevicePeriodMs.count();
         dev_cfg.dataCallback = &Impl::data_callback;
         dev_cfg.pUserData = this;
 

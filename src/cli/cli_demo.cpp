@@ -50,7 +50,7 @@ namespace fs = std::filesystem;
 
 namespace {
 
-constexpr int kGitProbeTimeoutMs = caliper_limits::kDemoGitProbeTimeoutMs;
+constexpr int kGitProbeTimeoutMs = caliper_limits::kDemoGitProbeTimeoutMs.count();
 constexpr size_t kMaxProbeOutputBytes = caliper_limits::kDemoProbeOutputCapBytes;
 
 std::string safe_str(const char* s) { return s ? std::string(s) : std::string(); }
@@ -740,7 +740,7 @@ bool run_capture_stdout(const std::vector<std::string>& args,
         }
         const auto remaining_ms =
             std::chrono::duration_cast<std::chrono::milliseconds>(deadline - now).count();
-        int wait_ms = caliper_limits::kProcessMinWaitMs;
+        int wait_ms = caliper_limits::kProcessMinWaitMs.count();
         if (remaining_ms >= static_cast<long long>(std::numeric_limits<int>::max())) {
             wait_ms = std::numeric_limits<int>::max();
         } else if (remaining_ms > 0) {
@@ -805,7 +805,7 @@ bool run_capture_stdout(const std::vector<std::string>& args,
             return false;
         }
         if (Clock::now() >= deadline) break;
-        std::this_thread::sleep_for(std::chrono::milliseconds(caliper_limits::kProcessPipePollMs));
+        std::this_thread::sleep_for(caliper_limits::kProcessPipePollMs);
     }
     if (!reaped) {
         kill_and_reap(pid);
@@ -988,7 +988,7 @@ int run_process_ex(const std::vector<std::string>& args,
             pfds[count].events = POLLIN;
             ++count;
         }
-        const int prc = ::poll(pfds, count, opts.cancel ? caliper_limits::kDemoCancelPollMs : -1);
+        const int prc = ::poll(pfds, count, opts.cancel ? caliper_limits::kDemoCancelPollMs.count() : -1);
         if (prc < 0) {
             if (errno == EINTR) {
                 cancelled = is_cancelled(opts);
@@ -1029,7 +1029,7 @@ int run_process_ex(const std::vector<std::string>& args,
                 err << "caliper: cancelled\n";
                 return 1;
             }
-            std::this_thread::sleep_for(std::chrono::milliseconds(caliper_limits::kDemoProcessPollMs));
+            std::this_thread::sleep_for(caliper_limits::kDemoProcessPollMs);
         }
     } else {
         while (::waitpid(pid, &status, 0) < 0 && errno == EINTR) {

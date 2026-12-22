@@ -465,7 +465,7 @@ Verdict check_declaration(const blueprint::Program& p) {
     }
 
     const blueprint::ProgramLimits& l = p.limits;
-    if (l.time_ms && !(std::isfinite(*l.time_ms) && *l.time_ms >= caliper_limits::kProgramTimeMsMin && *l.time_ms <= lim::kTimeMsMax))
+    if (l.time_ms && !(std::isfinite(*l.time_ms) && *l.time_ms >= caliper_limits::kProgramTimeMsMin.count() && *l.time_ms <= lim::kTimeMsMax))
         return fail(kProgramOverLimits, "limits.time_ms must be from 0.01 to 50 milliseconds.", "limits.time_ms");
     if (l.memory_mb && (*l.memory_mb < 1 || *l.memory_mb > lim::kMemoryMbMax))
         return fail(kProgramOverLimits, "limits.memory_mb must be from 1 to 512.", "limits.memory_mb");

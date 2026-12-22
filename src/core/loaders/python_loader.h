@@ -57,8 +57,8 @@
 
 namespace caliper_builder {
 
-constexpr int kPythonDefaultTimeoutS = caliper_limits::kPythonLoaderDefaultTimeoutS;
-constexpr int kPythonMaxTimeoutS = caliper_limits::kPythonLoaderMaxTimeoutS;
+constexpr int kPythonDefaultTimeoutS = caliper_limits::kPythonLoaderDefaultTimeoutS.count();
+constexpr int kPythonMaxTimeoutS = caliper_limits::kPythonLoaderMaxTimeoutS.count();
 
 // The [reader] table of a Python loader.
 struct PythonReaderOptions {
@@ -154,7 +154,7 @@ TypedCsvHeader read_typed_csv_header(const std::string& path, const PythonOutput
 struct PythonProcessOptions {
     std::string host_script;                  // empty: write the embedded copy next to the run
     std::size_t max_output_bytes = caliper_limits::kPythonLoaderMaxOutputBytes;  // kept of each output stream
-    int kill_grace_ms = caliper_limits::kSubprocessKillGraceMs;
+    int kill_grace_ms = caliper_limits::kSubprocessKillGraceMs.count();
 };
 
 // One run of a script.

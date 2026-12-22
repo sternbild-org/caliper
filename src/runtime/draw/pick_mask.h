@@ -9,7 +9,7 @@ namespace caliper_pick {
 // The maximum row count of points@1 and lines@1.
 inline constexpr std::uint32_t kMaskKeysMax = caliper_limits::kPiecePickMaskKeysMax;
 // Hang guard for a replay snapshot, independent of the render frame rate.
-inline constexpr std::uint32_t kPickSnapshotWaitMs = caliper_limits::kPiecePickSnapshotWaitMs;
+inline constexpr std::uint32_t kPickSnapshotWaitMs = caliper_limits::kPiecePickSnapshotWaitMs.count();
 inline constexpr std::uint32_t kNoKey = 0xffffffffu;
 
 struct MaskSnapshot {

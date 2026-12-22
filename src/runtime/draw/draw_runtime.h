@@ -74,7 +74,7 @@ using caliper_builder::programs::Verdict;
 // as a late frame that the driver ended and stops any piece. On Metal the guard is only a backstop.
 // source: Chromium gpu/ipc/common/gpu_watchdog_timeout.h, kGpuWatchdogTimeout (Windows 30 s, macOS
 // 25 s, other platforms 15 s), chromium/src main at 0dc2ecbd5d0c.
-inline constexpr double kHangGuardMs = caliper_limits::kProgramDrawTimeoutMs;
+inline constexpr double kHangGuardMs = caliper_limits::kProgramDrawTimeoutMs.count();
 
 // The checks and the helpers of programs/pieces.h that the runtime runs
 // before it makes anything (Check Order 2, 4 and 5, and the layouts). The

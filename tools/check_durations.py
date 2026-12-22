@@ -1,7 +1,7 @@
 """Report literal durations in the product sources tracked by Git.
 
-The limits check validates whole tables and local generated blocks. During
-the event migration only an exact registry copy may supply a legacy wait.
+The type system cannot check a wait that bypasses a constant. Skip the exact
+generated definitions and the checked literals of immutable saved pieces.
 """
 
 from __future__ import annotations
@@ -39,14 +39,18 @@ SOURCE = {
     ".tsx",
     ".luau",
 }
-# These executables only drive test fixtures, conformance or screenshots.
-DRIVERS = {"api_stand_in_main.cpp", "harness_main.cpp", "conformance_main.cpp"}
 NUMBER = r"(?:\d[\d'_]*(?:\.\d*)?|\.\d+)(?:[eE][-+]?\d+)?"
 UNIT = r"(?:nano|micro|milli)?seconds|minutes|hours|days|weeks|months|years"
+# An arbitrary _s suffix can mean size. Intervals also count updates and
+# protocol error codes can end in TIMEOUT. Look for a unit or a time operation.
+SECOND_FIELD = (
+    r"(?i:(?:\w+_)?(?:timeout|delay|duration|interval|period|age|deadline|wait|"
+    r"linger|grace|poll|elapsed|silence|backoff|idle|retry|hold|time|budget)_s)"
+)
 FIELD = (
-    r"(?:\w*_(?:ms|us|ns|s|sec|seconds|timeout|delay|interval|duration)(?:_cap|_min|_max|_default)?|"
-    r"[A-Z_0-9]+_(?:S|MS|US|NS|SECONDS|TIMEOUT|DELAY|INTERVAL|DURATION)|"
-    r"\w+(?:Ms|Ns|Us|Seconds|Milliseconds|Microseconds|Nanoseconds|Timeout|Delay|Duration|Interval)|"
+    rf"(?:{SECOND_FIELD}|\w*_(?:ms|us|ns|sec|seconds|delay|duration)(?:_cap|_min|_max|_default)?|"
+    r"[A-Z_0-9]+_(?:MS|US|NS|SECONDS|DELAY|DURATION)|"
+    r"\w+(?:Ms|Ns|Us|Seconds|Milliseconds|Microseconds|Nanoseconds|Delay|Duration)|"
     r"timeout|delay|duration|seconds|interval|deadline)"
 )
 # A zero probes readiness or yields execution. Unit conversions use a named rate.
@@ -69,18 +73,10 @@ LUA_COMMENTS = re.compile(
     re.VERBOSE,
 )
 PYTHON_TIME = re.compile(
-    r"(?i)(?:.*_(?:ms|us|ns|s|sec|seconds|timeout|delay|duration|interval)(?:_cap|_min|_max|_default)?|max_age|timeout|delay|duration|seconds|interval|deadline|wait)"
+    rf"{SECOND_FIELD}|[a-z_]+_timeout|"
+    r"(?i:.*_(?:ms|us|ns|sec|seconds|delay|duration)(?:_cap|_min|_max|_default)?|"
+    r"max_age|timeout|delay|duration|seconds|interval|deadline|wait)"
 )
-# The close codes identify protocol errors. The other intervals count steps.
-NON_TIMES = {
-    "img_s",  # Side length of an MNIST thumbnail in pixels.
-    "CLOSE_HANDSHAKE_TIMEOUT",
-    "CLOSE_IDLE_TIMEOUT",
-    "handshakeTimeout",
-    "idleTimeout",
-    "update_interval",
-    "default_interval",
-}
 
 
 def python_literals(text):
@@ -104,9 +100,10 @@ def python_literals(text):
                 pairs.extend(("timeout", arg) for arg in node.args[1:2])
             for kw in node.keywords:
                 if kw.arg:
-                    pairs.append(
-                        ("duration" if func == "timedelta" else kw.arg, kw.value)
+                    is_duration = func == "timedelta" or (
+                        func == "Timeout" and kw.arg in {"connect", "read", "write", "pool"}
                     )
+                    pairs.append(("duration" if is_duration else kw.arg, kw.value))
         if (
             isinstance(node, ast.BinOp)
             and isinstance(node.op, (ast.Add, ast.Sub))
@@ -138,7 +135,7 @@ def python_literals(text):
                 for arg, value in zip(node.kwonlyargs, node.kw_defaults)
             )
         for name, value in pairs:
-            if name in NON_TIMES or not PYTHON_TIME.fullmatch(name):
+            if not PYTHON_TIME.fullmatch(name):
                 continue
             values = (
                 [value.body, value.orelse] if isinstance(value, ast.IfExp) else [value]
@@ -160,11 +157,8 @@ def literals(file, text):
     code = pattern.sub(lambda m: " " + "\n" * m[0].count("\n"), text)
     for match in LITERAL.finditer(code):
         value = float(match[match.lastgroup].replace("'", "").replace("_", ""))
-        name = (match["name"] or match["macro_name"] or "").removeprefix("CALIPER_NET_")
-        if name in NON_TIMES or name.endswith(("_per_sec", "PerMs")):
-            continue
-        if name == "seconds" and value in (60, 3600, 86400) and "<" in match[0]:
-            # The formatter changes units at a minute, an hour and a day.
+        name = match["name"] or match["macro_name"] or ""
+        if name.endswith(("_per_sec", "PerMs")):
             continue
         if (name or match["elapsed"]) and re.match(
             r"[uUlLfF]*\s*/\s*[a-zA-Z_]", code[match.end() :]
@@ -196,7 +190,9 @@ def product_files(root):
             continue
         if {"test", "tests", "testing", "_web"} & set(p.parts):
             continue
-        if p.name in DRIVERS or p.name.endswith("_shot_main.cpp"):
+        # The native test and screenshot drivers use *_main.cpp. Product
+        # executables use main.cpp and remain in the scan.
+        if p.parts[0] == "src" and p.name.endswith("_main.cpp"):
             continue
         yield file
 
@@ -209,15 +205,8 @@ def registered(data):
     for row in data["limit"].values():
         if row["status"] != "active":
             continue
-        if row["class"] != "wait" and row.get("reason") != "none":
-            continue
         for copy in row.get("copies", []):
-            # The pending retry schedule has exact component patterns instead of
-            # one numeric value. Do not mask unrelated derived expressions.
-            if (
-                "(?P<value>" not in copy["pattern"]
-                and row.get("derive", {}).get("rule") != "exponential_backoff"
-            ):
+            if not copy["file"].endswith(".luau") or "(?P<value>" not in copy["pattern"]:
                 continue
             copies[copy["file"]].append(
                 (re.compile(copy["pattern"], re.MULTILINE), row.get("value"))
@@ -231,9 +220,6 @@ def unregistered(text, sections, copies):
     for pattern, expected in copies:
 
         def clear(match, expected=expected):
-            if "value" not in match.groupdict():
-                # A derived retry schedule names each component in its exact pattern.
-                return re.sub(NUMBER, "0", match[0])
             if (
                 not isinstance(expected, (float, int))
                 or float(match["value"].replace("_", "")) != expected

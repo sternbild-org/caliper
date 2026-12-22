@@ -336,6 +336,7 @@ LIMITS_TOP_LEVEL_KEYS: frozenset[str] = frozenset({"schema_version", "limit"})
 LIMITS_ENTRY_KEYS: frozenset[str] = frozenset(
     {
         "bindings",
+        "unit",
         "reason",
         "removed_by",
         "summary",
@@ -2452,6 +2453,7 @@ def validate_limits(data: dict[str, Any]) -> None:
                 f"{ctx}.class must be one of {allowed_classes}, got {limit_class!r}"
             )
 
+        registry_limits.validate_unit(limit_id, entry)
         has_value = "value" in entry
         has_derive = "derive" in entry
 
@@ -2594,7 +2596,8 @@ def validate_limits(data: dict[str, Any]) -> None:
 
 def _format_limit_rule_or_value(entry: dict[str, Any]) -> str:
     if "value" in entry:
-        base = md_code(str(entry["value"]))
+        unit = " " + entry["unit"] if "unit" in entry else ""
+        base = md_code(str(entry["value"]) + unit)
         if "floor" in entry:
             return f"{base}, floor {md_cell(entry['floor'])}"
         return base
