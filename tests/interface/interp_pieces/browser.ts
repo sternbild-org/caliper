@@ -69,7 +69,7 @@ export function registerInterpPieceTests(test: typeof import('../../../web/node_
     const density = variant !== '' && variant !== 'exposure' && variant !== 'sparse_graph';
     // Derive each dense variant's expected node count and 1-px density-marker IDs from the fixture's
     // graph_dense.viewer.json `nodes` resource (exported by tests/interface/interp_pieces/test_gpu.mm and
-    // tests/support/interp_pieces/dense_cells.h): nodes.count is the total node count (512 for density and
+    // tests/interface/interp_pieces/dense_cells.h): nodes.count is the total node count (512 for density and
     // density_narrow, 16 for narrow_cells, 93 for connected_cells), and node_vs of
     // src/compute/programs/library/pieces/attribution_graph/1/draw.wgsl:186-199 switches a node to a
     // single-pixel density marker when its screen radius `nodes[i].position.w * (plan.size * 0.5) < 2.0`
@@ -95,7 +95,7 @@ export function registerInterpPieceTests(test: typeof import('../../../web/node_
         variant === 'sparse_graph' ? ['graph', 'graph_selected'] :
         ['examples_0', 'examples_1', 'graph', 'graph_selected', 'logits', 'recovery']);
     if (density) {
-      // Viewport sizes from tests/interface/interp_pieces/test_gpu.mm:305-307 (512, 256, 256) and ../../support/interp_pieces/dense_cells.h:226,251 (512).
+      // Viewport sizes from test_gpu.mm:305-307 (512, 256, 256) and dense_cells.h:226,251 (512).
       expect(plan.size).toBe(variant === 'density' || variant === 'connected_cells' ? 512 : 256);
       expect(picks.graph_dense).toHaveLength(rasterCount);
       expect(new Set(picks.graph_dense.map(([x, y]: number[]) => `${x},${y}`)).size).toBe(rasterCount);

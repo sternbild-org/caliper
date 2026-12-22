@@ -5,6 +5,7 @@
 #include "protocol/caliper_codes.gen.h"
 #include "core/session/session_internal.h"
 #include "core/session/piece_usage.h"
+#include "core/session/run_control.h"
 #include "core/workspace/workspace_files.h"
 
 #include <core/session/evaluation_scope.h>
@@ -265,7 +266,27 @@ CommandOutput Session::Impl::panel_render(const CommandContext& ctx) {
 }
 
 CommandOutput Session::Impl::run_cmd(const CommandContext& ctx) {
-    return run_command(ctx, run_control.load(), model_runner.load());
+    const auto& inv = ctx.invocation;
+    auto* control = run_control.load();
+    if (inv.control_attachment && (!control || control->control_session() != *inv.control_attachment))
+        return fail(kRunNotAttached, "The script changed before the control reached the session.");
+    auto out = run_command(ctx, control, model_runner.load());
+    if (out.error || inv.parameter_drag || !is_run_control(inv.name)) return out;
+
+    // Every client sees the same accepted request. The producer's events
+    // report the actual state change at its checkpoint.
+    const bool parameter = inv.name == "run.set_param";
+    const bool action = inv.name == "run.action";
+    const std::string bind = parameter ? "param:" + inv.args.at("name").get<std::string>()
+                           : action ? "action:" + inv.args.at("name").get<std::string>() : "run:pause";
+    Event e;
+    e.kind = EventKind::control;
+    e.origin = command_origin_name(inv.origin);
+    e.panel = inv.source_panel.empty() ? bind : inv.source_panel;
+    e.fields = json{{"control", e.panel}, {"bind", bind},
+                    {"value", parameter ? out.result.at("value") : action ? json(true) : inv.args.at("op")}};
+    events->push(std::move(e));
+    return out;
 }
 
 CommandOutput Session::Impl::runner_cmd(const CommandContext& ctx) {
@@ -622,6 +643,11 @@ Session::Open Session::open(const std::string& workspace, SessionOptions options
                                            const JournalEvent& e) {
             // The journal appends after the command's handler returned, so
             // the open blueprint is not locked here.
+            // A producer request has no document changes to reconcile.
+            if (is_run_control(e.name)) {
+                if (app) app(e);
+                return;
+            }
             note_journal_event(*ring, e, self->open_instrument_id());
             self->reset_instruments();
             // The drain owns the host and the journal, including job replies.
@@ -727,7 +753,11 @@ Session::Open Session::open(const std::string& workspace, SessionOptions options
                 return raw->jobs->prepare_history(raw->queue->token(), ctx, claims, std::move(plan));
             }});
         im.registry->bind("job.cancel", [raw](const CommandContext& ctx) {
-            return CommandOutput::ok({{"requested", raw->jobs->cancel(*ctx.drain, ctx.invocation.args.at("job").get<std::uint64_t>())}});
+            const auto job = ctx.invocation.args.at("job").get<std::uint64_t>();
+            if (!raw->jobs->allows(job, ctx.invocation))
+                return fail(caliper_codes::kCommandNotAllowed, "Only the caller or the person can cancel this job.",
+                            "args.job");
+            return CommandOutput::ok({{"requested", raw->jobs->cancel(*ctx.drain, job)}});
         });
         // Later file jobs supply the saved depths with their replies (rule G3).
         im.history.retain_depths(saved_history_depths(workspace, im.options.scope_instrument_evaluations));
@@ -744,7 +774,6 @@ CommandRegistry& Session::registry() { return *impl_->registry; }
 CommandQueue& Session::queue() { return *impl_->queue; }
 LoaderStore& Session::store() { return *impl_->store; }
 Catalog& Session::catalog() { return *impl_->catalog; }
-LoaderCatalogProvider& Session::loader_catalog() { return *impl_->provider; }
 
 CommandResult Session::invoke(CommandInvocation invocation) {
     return queue().invoke(std::move(invocation));
@@ -780,7 +809,6 @@ void Session::set_chat_control(ChatControl* control) {
     impl_->queue->check_sequence();
     impl_->chat_control.store(control);
 }
-ChatControl* Session::chat_control() const { return impl_->chat_control.load(); }
 void Session::set_program_host(ProgramHost* host) {
     impl_->queue->check_sequence();
     impl_->program_host.store(host);

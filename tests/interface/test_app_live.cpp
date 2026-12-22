@@ -28,6 +28,7 @@
 #include "protocol/env_gen.h"
 #include "../support/test_proc.h"
 #include "../support/test_temp.h"
+#include "../support/mcp_connection.h"
 #include "../support/test_wait.h"
 
 #define STB_IMAGE_IMPLEMENTATION
@@ -1397,7 +1398,9 @@ TEST_CASE("app launch: the answer to an outside agent's launch over unsaved work
         a.token = start_token(a.app);
         REQUIRE(a.token.size() >= 22);
     }
-    const std::string mcp = json::parse(std::ifstream(t.str("data") + "/api.json"), nullptr, false)["token"].get<std::string>();
+    const caliper_test::McpConnection connection(
+        a.port, json::parse(std::ifstream(t.str("data") + "/api.json"), nullptr, false)["token"].get<std::string>());
+    const std::string& mcp = connection.token();
     ok(a.port, a.token, "blueprint.new", {{"title", "One"}});
     ok(a.port, a.token, "instrument.save");
     ok(a.port, a.token, "blueprint.new", {{"title", "Two"}});

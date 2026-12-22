@@ -616,6 +616,9 @@ bool ApprovalCards::decide_rule(const std::string& id, bool saved) {
             std::ostringstream o;
             o << "[approval] " << c.name << ": no rule added: " << e.code;
             approval_line(hooks_.err, o.str());
+            // The card still waits for the person, thus it states why the click had no effect.
+            const std::string why = e.code + ": " + e.message;
+            if (std::find(c.warnings.begin(), c.warnings.end(), why) == c.warnings.end()) c.warnings.push_back(why);
             return false;
         }
         if (hooks_.log)

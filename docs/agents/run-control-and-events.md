@@ -24,7 +24,9 @@ The run commands act on the script attached to the app. The app sends each reque
 
 ## Approval Rules
 
-The mutating run commands (`run.set_param`, `run.action`, and `run.pause`) have the effect class `run`. Each changes the running script and nothing in the workspace. It has no undo, and the journal does not record it. The origins `agent` and `mcp` need your approval. The origins `ui`, `builder` and `api` run it at once. `run.state` and `run.eval` have the effect class `read` and run with no card.
+The commands `run.set_param`, `run.action` and `run.pause` have the effect class `run`. Each changes the script. The journal records the request, but a document undo cannot reverse a script action. The origins `agent` and `mcp` need your approval. The origins `ui`, `builder` and `api` run it at once. The commands `run.state` and `run.eval` have the effect class `read` and need no card.
+
+The app accepts a viewer control only through a stream that permits control. The hub checks access and reserves the request for the selected producer. The session records the command with origin `viewer`. If the viewer or its script disconnects before the command runs, the command fails with `run.not_attached`. The viewer receives the reason of a refusal as the message of the `forbidden` error. The blueprint viewer token still permits reads only.
 
 | Mode | A `run` command |
 |---|---|
@@ -127,7 +129,7 @@ Each event has the keys `seq`, `time`, `kind`, `panel`, `view` and `origin`. The
 |---|---|---|
 | `pick` | A click on an item of a scene, or `selection.set` | `entity`, `primitive`, `index`, `row_id`, `position`, `pixel`, `fields`, `program`, `item`, `annotation` |
 | `select` | A selection in a scene, made or cleared | `entities`, `truncated` |
-| `control` | The person finished an edit of a control, or `control.set` set one | `control`, `bind`, `value`, `key` |
+| `control` | The session accepted a run control, a person completed an edit or `control.set` set a value | `control`, `bind`, `value`, `key` |
 | `run` | The attached script changed | `change`, `state`, `step`, `name`, `value`, `status`, `text`, `attached`, `script`, `run`, `parent`, `exit_code`, `error`, `point`, `op` |
 | `blueprint` | A command changed the open blueprint | `command`, `event`, `instrument` |
 | `approval` | A command requests approval or its card closes | `approval`, `command`, `state`, `target`, `reason`, `replacement` |
@@ -143,7 +145,7 @@ A pick in a scene panel has the panel id in `panel` and the name of the scene in
 
 The key `fields` of a `pick` event holds the pick fields of the item, such as `row`, `column`, `x`, `y`, `z`, `value` and `step` for a surface ([Pick Fields](../builder/scene-entities.md#pick-fields)). The key `annotation` is set when the pick hit a label or a marker. The `writer` of a `state` event is a control id, a panel id or the command name. The `change` of a `cursor` event is `live`, `held`, `playing`, `moved` or `clamped`. A move by play or by a new live step adds no event.
 
-A `control` event is one event for each finished edit. A slider sends each value to the script while you drag it, but the ring gets only the last value, at the end of the drag or typed entry. A button gives one event for each click.
+A `control` event is one event for each finished edit. A slider sends each value to the script while you drag it, but the ring gets only the last value, at the end of the drag or typed entry. A button gives one event for each click. A run command of an agent, an MCP client or the HTTP API also gives one `control` event when the session accepts it.
 
 | Change of `run` | Keys | Cause |
 |---|---|---|
@@ -171,14 +173,40 @@ The request waits for the next event. If `lost` is positive, request a new snaps
 Read `result` from the `done` event.
 A `failed` or `cancelled` event gives the error code, reason and location.
 Each job has one end. Two clients can follow the same ID independently.
-Only the client that submitted the command and the person in Caliper App receive the result or the error.
+Only the [owner](#answer-owner) of the job and the person in Caliper App receive the result or the error.
 Another client receives the same states without them, because job IDs are sequential and a result can hold the data of the person.
-The token of the client and the browser session decide who submitted the command, by the rule of `approval.result`.
+Its `label` is the name of the command alone, because the full label names an argument.
 
 Use `job.cancel` with `{"job":12}` to request a stop.
+Only the owner and the person can stop a job. Another client gets `command.not_allowed`, because a stop ends the work of the owner.
 The reply says whether the job accepted the request.
 A query can stop during a scan. A file operation can stop before publication.
 After an irreversible change starts, the job must report its actual outcome.
+
+### Answer Owner
+
+The answer of a command belongs to the connection that submitted the command.
+One rule decides who reads the end of a job and the response of `approval.result`, and who uses `job.cancel` and `approval.cancel`.
+The server gives each connection a random identity when it issues the token of that connection.
+No request can name an identity, and no response shows one.
+Two connections with the same origin and client name are thus two owners.
+The identity is random because a restarted server must not repeat an earlier one.
+
+| Client | Connection |
+|---|---|
+| Local window of the person | None. The person reads each answer and can stop each job. |
+| Browser page | One for each browser session. A new launch code starts a new session. |
+| Side chat or inline chat | One for each agent token, thus one for each start of the agent. |
+| Outside agent (`mcp`) | One for each open [`GET /v0/mcp/connection`](http-api.md#post-v0commandsname). Caliper MCP and the Caliper Py agent open it themselves. |
+| Outside agent with the token of `api.json` alone | None, because every outside agent can read that token. It reads no answer of a job and no approval response. |
+| Script, Caliper Py or Caliper CLI with your access token | One for all, because the holder of that token is the person. It changes when the API server restarts. |
+| Viewer page | One for all, because all pages share the viewer token and read only the instrument list. |
+
+A side chat that starts again does not read the answers of the commands that its predecessor sent.
+The app revokes the earlier token at the end of the agent process.
+The new process can be another agent or another model, its conversation can be empty, and it did not submit those commands.
+The person still reads the answers in the app, and the new agent can submit a read again.
+An outside agent that loses its connection also becomes a new owner, for the same reason.
 
 ### Approval Events
 

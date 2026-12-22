@@ -49,7 +49,6 @@ void draw_tab_activity_marks_after_label(const ImRect& tab_rect,
                                          float label_end_x,
                                          const TabActivityState& state,
                                          float scale = 1.0f);
-void draw_tab_activity_marks(ImDrawList* dl, const ImRect& tab_rect, const TabMark& mark);
 ImRect draw_instrument_tab_item(const char* id,
                                 const char* label,
                                 const TabMark& mark,

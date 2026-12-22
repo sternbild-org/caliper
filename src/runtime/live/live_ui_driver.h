@@ -76,7 +76,7 @@ public:
     static constexpr int kPatience = 1200;   // frames a step waits for its target (20 s at 60 Hz)
     static constexpr int kLongPatience = 10 * kPatience;   // a blueprint page step waits for an agent
 
-    // What the steps on the blueprint page ask the app (src/app/main.cpp).
+    // What the steps on the blueprint page ask the app (src/app/application/frame_loop.cpp).
     struct BlueprintHooks {
         // Whether the open blueprint's scene panel `id` draws its live scene.
         std::function<bool(const std::string& id)> scene_ready;

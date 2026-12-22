@@ -839,19 +839,6 @@ void draw_tab_activity_marks_after_label(const ImRect& tab_rect,
     draw_tab_activity_marks_after_label(ImGui::GetWindowDrawList(), tab_rect, label_end_x, state, scale);
 }
 
-void draw_tab_activity_marks(ImDrawList* dl, const ImRect& tab_rect, const TabMark& mark) {
-    if (!dl || tab_rect.GetWidth() <= 0.0f || tab_rect.GetHeight() <= 0.0f) return;
-    const bool show_unread = !mark.is_active && mark.has_unread_data;
-    const bool show_loss = mark.has_snapshot_loss;
-    if (!show_unread && !show_loss) return;
-
-    const float scale = ui_scale();
-    const float pad_x = std::round(8.0f * scale);
-    const float marks_w = tab_activity_marks_width(mark, scale);
-    const float label_end_x = std::max(tab_rect.Min.x, tab_rect.Max.x - pad_x - marks_w);
-    draw_tab_activity_marks_after_label(dl, tab_rect, label_end_x, mark, scale);
-}
-
 ImRect draw_instrument_tab_item(const char* id,
                                 const char* label,
                                 const TabMark& mark,

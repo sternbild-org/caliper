@@ -626,7 +626,7 @@ TensorView ensure_cpu(const TensorView& tv, const std::function<const void*(void
             throw std::runtime_error("to_cpu callback did not return a valid CPU TensorView");
         return cpu;
     }
-    if (tv.device.is_metal() && tv.native_handle && mtl_contents_fn) {
+    if (tv.device.uses_buffer_object() && tv.native_handle && mtl_contents_fn) {
         const void* ptr = mtl_contents_fn(tv.native_handle);
         if (ptr) {
             TensorView cpu = tv;

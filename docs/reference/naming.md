@@ -16,7 +16,7 @@ Each Caliper surface uses one title in documentation and one or more tokens in c
 | Instrument ABI | — | Frozen C contract inside Caliper SDK that connects library instruments to Caliper App across compiler boundaries. |
 | Caliper C++ | `Caliper::Caliper`, `Caliper::Embed`, `caliper/embed.h` | C++ package (`Caliper` `0.1.0`, `--component cpp`, with `Caliper::Caliper` and `Caliper::Embed`) and C view library (`caliper-embed`, `caliper/embed.h`) for native programs. |
 | Caliper Web | — | Caliper in the browser: the viewer that `caliper serve` opens, with nothing installed. |
-| Caliper JS | `<caliper-view>` | Browser package (`web/`) with custom elements and WebAssembly views over WebGPU and Canvas 2D. |
+| Caliper JS | `<caliper-view>` | Browser package with custom elements in `sdk/js/` and views for WebGPU and Canvas 2D. |
 | Caliper MCP | `caliper-mcp` | Server (`caliper-mcp`) for the Model Context Protocol that exposes Caliper App commands to external agents. |
 | Caliper API | `/v0/…` | Loopback HTTP interface (`/v0/...`) to Caliper App for instrument launch, data streams, and view inspection. |
 | Caliper Net | — | WebSocket binary wire protocol (`version 3.2`, `/v3/stream`) that carries live views, selections, and run controls. |
@@ -69,21 +69,51 @@ Common prefixes, bundle identifiers, custom elements, program names, and file ex
 
 ## Retired Names
 
-`tools/registry.py --check` rejects a retired name in each file that is not on its allowed list. [Naming](../development/code-conventions.md#naming) in Code Conventions gives the rule.
+A retired word has a replacement, and new text uses the replacement. The scan reads the text files that Git tracks, tests included. It skips third-party code, generated files, `registry/names.toml` and the fixtures of the registry tests. For a word with the rule No Use, `tools/registry.py --check` fails on each use outside the allowed paths, which keep the word by design.
 
-| Retired Name | Replacement | Retired Date | Allowed Paths | Reason |
-|---|---|---|---|---|
-| `applet` | `instrument` | 2026-11-28 | `src/core/blueprint/tests/test_codec.cpp`, `src/core/blueprint/tests/test_schema.cpp` | Former name for an instrument before the unified library and blueprint contract. |
-| `spec` | `blueprint` | 2026-11-28 | `sdk/python/caliper/_controls_interventions.py`, `sdk/python/caliper/interp/_hosted_service.py`, `src/core/commands/command_table.cpp`, `src/core/commands/command_table.json` | Former name for a blueprint document. |
-| `Caliper LIB` | `Caliper Py` | 2026-11-28 | — | Former name for the Caliper Py package. |
-| `Browser View` | `Caliper JS` | 2026-11-28 | — | Former name for the Caliper JS browser package. |
-| `the host` | `Caliper App` | 2026-11-28 | — | Informal phrase that replaces `Caliper App` in prose. |
-| `dev.caliper.` | `ai.caliperapp.` | 2026-11-28 | `src/runtime/instrument_host/tests/test_loader.cpp`, `src/runtime/instrument_host/tests/test_manifest.cpp` | Former reverse-domain prefix for instrument identifiers before `ai.caliperapp.`. |
-| `Caliper Instrument SDK` | `Caliper SDK` | 2026-12-01 | — | Former name for the Caliper SDK. |
-| `Caliper HTTP API` | `Caliper API` | 2026-12-01 | — | Former name for the Caliper API. |
-| `Caliper Embed` | `Caliper C++` | 2026-12-01 | — | Former product title for the shared C library of Caliper C++. |
-| `Caliper Wire Protocol` | `Caliper Net` | 2026-12-01 | — | Former product title for the Caliper Net wire protocol. |
-| `Caliper Platform` | `Caliper Hub` | 2026-12-01 | — | Former title for Caliper Hub. |
-| `Caliper Agent` | `Caliper AI` | 2026-12-02 | — | Former title for Caliper AI, the agent executable (`caliper-agent`). |
-| `Caliper Python` | `Caliper Py` | 2026-12-02 | — | Former title for Caliper Py, the `caliper` Python package. |
-| `Caliper Protocol` | `Caliper Net` | 2026-12-02 | — | Former title for Caliper Net, the wire protocol for live views. |
+For a word with the rule No New Use, the rename items of the plan still remove uses. `tools/registry.py --check-retired` counts the uses of each name at the base commit and in the tree, and it fails when a count rises. Thus a move, a split or a removal passes. `tools/registry.py --retired-uses` lists the remaining uses. [Naming](../development/code-conventions.md#naming) in Code Conventions gives the rule.
+
+The Scanned As column tells how the scan finds a word. A word with no other meaning is found in documentation prose and in interface text, which is a string with a space in code and data files. A word that keeps another meaning, such as view or session, is found only through the exact names that carry the retired meaning. The scan finds each name in all the text of a file, code and comments included.
+
+| Retired Word | Replacement | Retired Date | Scanned As | Rule | Allowed Paths | Reason |
+|---|---|---|---|---|---|---|
+| applet | instrument | 2026-11-28 | Prose and interface text | No Use | `src/core/blueprint/tests/test_codec.cpp`, `src/core/blueprint/tests/test_schema.cpp` | Former name for an instrument before the unified library and blueprint contract. |
+| spec | blueprint | 2026-11-28 | `caliper_builder_spec`, `caliper-spec-v` | No Use | — | Former name for a blueprint document. |
+| Caliper LIB | Caliper Py | 2026-11-28 | Prose and interface text | No New Use | — | Former name for the Caliper Py package. |
+| Browser View | Caliper JS | 2026-11-28 | Prose and interface text | No New Use | — | Former name for the Caliper JS browser package. |
+| the host | Caliper App | 2026-11-28 | Prose and interface text | No New Use | — | Informal phrase that replaces `Caliper App` in prose. |
+| dev.caliper. | ai.caliperapp. | 2026-11-28 | `dev.caliper.` | No New Use | `src/runtime/instrument_host/tests/test_loader.cpp`, `src/runtime/instrument_host/tests/test_manifest.cpp` | Former reverse-domain prefix for instrument identifiers before `ai.caliperapp.`. |
+| Caliper Instrument SDK | Caliper SDK | 2026-12-01 | Prose and interface text | No Use | — | Former name for the Caliper SDK. |
+| Caliper HTTP API | Caliper API | 2026-12-01 | Prose and interface text | No Use | — | Former name for the Caliper API. |
+| Caliper Embed | Caliper C++ | 2026-12-01 | Prose and interface text | No Use | — | Former product title for the shared C library of Caliper C++. |
+| Caliper Wire Protocol | Caliper Net | 2026-12-01 | Prose and interface text | No Use | — | Former product title for the Caliper Net wire protocol. |
+| Caliper Platform | Caliper Hub | 2026-12-01 | Prose and interface text | No Use | — | Former title for Caliper Hub. |
+| Caliper Agent | Caliper AI | 2026-12-02 | Prose and interface text | No Use | — | Former title for Caliper AI, the agent executable (`caliper-agent`). |
+| Caliper Python | Caliper Py | 2026-12-02 | Prose and interface text | No Use | — | Former title for Caliper Py, the `caliper` Python package. |
+| Caliper Protocol | Caliper Net | 2026-12-02 | Prose and interface text | No Use | — | Former title for Caliper Net, the wire protocol for live views. |
+| live view | stream | 2026-12-21 | Prose and interface text | No New Use | — | Former name for the named data that a script publishes. |
+| view (named data from a script) | stream | 2026-12-21 | `VIEWS`, `VIEW_REQUEST`, `VIEW_REPLY`, `CALIPER_NET_MSG_VIEWS`, `CALIPER_NET_MSG_VIEW_REQUEST`, `CALIPER_NET_MSG_VIEW_REPLY`, `view_request`, `view_reply`, `"unknown_view"`, `CALIPER_NET_ERR_UNKNOWN_VIEW`, `CALIPER_NET_MAX_VIEWS`, `MAX_VIEWS`, `ViewEntry`, `ViewsMsg`, `ViewRequestMsg`, `ViewReplyMsg`, `CALIPER_LIVE_MAX_VIEWS`, `CaliperLiveViewEntry`, `CaliperLiveViewDesc`, `CaliperLiveViewStatus`, `CaliperLiveViewInfo`, `CALIPER_EMBED_HAVE_LIVE_VIEWS`, `caliper_live_client_add_view`, `caliper_live_client_remove_view`, `caliper_core_live_view_status`, `caliper_core_live_view_info`, `caliper_core_live_view_remove`, `caliper_core_live_view_count`, `caliper_core_live_view_read_done`, `caliper_core_live_view_readback`, `caliper_core_live_view_values`, `max_views`, `view_id`, `view_count`, `live_view_info`, `live_view_values`, `live_view_readback`, `live_view_read_done`, `live_view_remove`, `live_view_count`, `remove_live_view`, `HAVE_LIVE_VIEWS`, `kViewNameMaxBytes`, `ViewKind`, `view_name`, `view_names`, `wire_max_views`, `live_shm_max_views`, `py_cadence_views_share` | No New Use | — | Former name for a stream in the wire, the C headers, Caliper Py, Caliper C++ and Caliper JS. |
+| view (display region) | panel | 2026-12-21 | `caliper-view`, `--caliper-view-height`, `caliper-views`, `caliper-views-loader`, `ViewHost`, `LiveView`, `HeatmapView`, `HistogramView`, `PointsView`, `SeriesView`, `ViewFacts`, `element_view`, `ELEMENT_VIEW`, `CALIPER_EMBED_HAVE_VIEWS`, `CALIPER_VIEW_FLAG_RAW`, `CALIPER_VIEW_FLAG_WAIT_GPU`, `caliper_core_view_tensor`, `CaliperViewDesc`, `caliper_core_view_info`, `CaliperViewInfo`, `caliper_core_view_remove`, `caliper_core_view_count`, `caliper_core_view_readback`, `EmbedViewOptions`, `view_tensor`, `remove_view`, `view_info`, `view_readback`, `view_remove`, `HAVE_VIEWS`, `VIEW_FLAG_RAW`, `VIEW_FLAG_WAIT_GPU`, `CALIPER_VIEWS_DEBUG`, `CALIPER_VIEWS_REFERENCE`, `CALIPER_VIEWS_COMPAT`, `CALIPER_REQUIRE_WEB_VIEWS`, `CALIPER_GFX_SCENE_VIEW_BENCH`, `live_view_resize_hysteresis_px`, `live_view_max_target_px`, `live_view_hover_budget`, `live_view_click_slop_px`, `###caliper.view.`, `View Loading`, `View Stopped`, `View Frame Cache Unavailable`, `No view given`, `No view named`, `No views yet`, `"Views"`, `%d view`, `%d views` | No New Use | — | Former name for a panel in Caliper JS, the embed headers, the environment variables and the interface text. |
+| view (saved viewpoint of a scene) | camera | 2026-12-21 | `view_camera`, `view_camera_json`, `blueprint_max_saved_views`, `camera.unknown_view`, `CAMERA_UNKNOWN_VIEW`, `kCameraUnknownView` | No New Use | — | Former name for a camera in the blueprint, the commands and Caliper C++. |
+| saved view | camera | 2026-12-21 | Prose and interface text | No New Use | — | Former name for a camera of a scene panel. |
+| view type | panel kind | 2026-12-21 | `view_type` | No New Use | — | Former name for the panel kind in the catalog commands. |
+| primitive (panel and scene) | panel kind or part | 2026-12-21 | `"primitive"`, `'primitive'`, `primitive =`, `primitive: '`, `primitive: "`, `blueprint.unknown_primitive`, `BLUEPRINT_UNKNOWN_PRIMITIVE`, `kBlueprintUnknownPrimitive`, `"Primitives"`, `"Primitive"` | No New Use | — | Former name for the panel kind of a blueprint panel and for the part of a scene entity. |
+| Runs panel | Runs pane | 2026-12-21 | Prose and interface text | No New Use | — | Former name for the Runs pane of the app window. |
+| UI piece | piece | 2026-12-21 | Prose and interface text | No New Use | — | Former name for a piece with a Luau interface script. |
+| stock piece | piece | 2026-12-21 | Prose and interface text | No New Use | — | Former name for a piece of the built-in library. |
+| draw piece | piece | 2026-12-21 | Prose and interface text | No New Use | — | Former name for a piece that draws. |
+| piece instance | program | 2026-12-21 | Prose and interface text | No New Use | — | Former name for a program that binds the inputs of a piece. |
+| piece (chunk of a split wire message) | chunk | 2026-12-21 | `CALIPER_NET_MAX_PIECES`, `MAX_PIECES`, `wire_max_pieces`, `split.pieces`, `split.piece` | No New Use | — | Former name for a chunk of a split scene update on the wire. |
+| program (executable) | executable | 2026-12-21 | `PROGRAM_APP`, `PROGRAM_VIEWER`, `PROGRAM_MCP`, `PROGRAM_AGENT`, `kFixedProgramApp`, `kFixedProgramViewer`, `kFixedProgramMcp`, `kFixedProgramAgent` | No New Use | — | Former name for an executable in the generated name constants. |
+| scene primitive | entity | 2026-12-21 | Prose and interface text | No New Use | — | Former name for an entity. |
+| scene item | entity | 2026-12-21 | Prose and interface text | No Use | — | Former name for an entity. |
+| project | workspace | 2026-12-21 | `recent-projects.json`, `"projects"`, `"Projects"`, `New Project`, `Open Project`, `Recent Projects`, `Search Projects`, `Project instruments`, `No recent projects` | No New Use | — | Former name for a workspace in the user data and the interface text. |
+| live session | run | 2026-12-21 | Prose and interface text | No New Use | — | Former name for a run. |
+| session (script process that streams) | run | 2026-12-21 | `SESSIONS`, `CALIPER_NET_MSG_SESSIONS`, `"sessions"`, `"unknown_session"`, `CALIPER_NET_ERR_UNKNOWN_SESSION`, `CALIPER_NET_SESSION_LIVE`, `CALIPER_NET_SESSION_ENDED`, `CALIPER_NET_SESSION_ID_MAX`, `SessionsMsg`, `SessionIdentity`, `isSessionId`, `onSession`, `CaliperLiveSessionInfo`, `CaliperLiveSessionState`, `CALIPER_LIVE_SESSION_OPEN`, `CALIPER_LIVE_SESSION_CLOSED`, `CALIPER_LIVE_SESSION_MAX`, `CALIPER_LIVE_CLIENT_NO_SESSION_FILE`, `caliper_live_list_sessions`, `caliper_live_list_sessions_in`, `caliper_live_client_session`, `caliper_live_client_session_file`, `CALIPER_EMBED_HAVE_LIVE_SESSIONS`, `sessions_listed`, `caliper::Session`, `default_session`, `WeakSession`, `SessionLease`, `SessionImpl`, `local_session`, `local_session_file`, `write_session_file`, `attach_session`, `session_file`, `caliper.session`, `SessionTransport`, `list_sessions`, `CALIPER_SESSION`, `--session`, `hub_ended_session_ttl_ms`, `wire_session_id_max`, `live_shm_session_max`, `hub_max_ended_sessions`, `Attach Session`, `Previous Session`, `"Sessions"` | No New Use | — | Former name for a run in the wire, the C headers, Caliper Py, Caliper C++, Caliper JS and the interface text. |
+| session token | access token | 2026-12-21 | Prose and interface text | No New Use | — | Former name for an access token. |
+| session (server secret) | access token | 2026-12-21 | `/v0/session` | No New Use | — | Former name of the Caliper API path that exchanges a launch code for an access token. |
+| widget session | inline chat | 2026-12-21 | Prose and interface text | No New Use | — | Former name for an inline chat. |
+| widget agent | inline chat | 2026-12-21 | Prose and interface text | No New Use | — | Former name for the Caliper AI agent of an inline chat. |
+| inline widget | inline chat | 2026-12-21 | Prose and interface text | No New Use | — | Former name for an inline chat. |
+| widget (agent edit surface) | inline chat | 2026-12-21 | `"widget"`, `widget-agent.json`, `widget_scopes.json`, `agent.bad_widget`, `AGENT_BAD_WIDGET`, `kAgentBadWidget`, `WidgetError`, `WidgetSpec`, `parse_widget_meta`, `widget_tools`, `WIDGET_MAX_REQUESTS`, `WIDGET_MAX_TOOL_CALLS`, `WIDGET_MAX_TOKENS`, `WIDGET_SYSTEM_PROMPT`, `widget_limit_text`, `widget_outcome`, `widget_max_requests`, `widget_model`, `widget_effort`, `widget_requests`, `--widget-scopes`, `--widget-requests`, `caliper-widget-shot`, `CALIPER_WIDGET_SHOT_EXE`, `widget_surface_max_reply_chars`, `agent_widget_meta_max_bytes`, `agent_widget_meta_max_depth`, `agent_widget_max_scope`, `agent_widget_max_catalog_ids`, `agent_widget_max_prompt_images`, `agent_widget_max_handoff_reason`, `agent_widget_turn_requests`, `agent_widget_turn_tool_calls`, `agent_widget_turn_tokens` | No New Use | — | Former name for an inline chat in Caliper AI, its files, its flags and its limits. |
+| run (verb in a command name) | start | 2026-12-21 | `loader.run`, `trace.run`, `loader_run`, `trace_run` | No New Use | — | Former verb of the commands that start a loader and a trace. |

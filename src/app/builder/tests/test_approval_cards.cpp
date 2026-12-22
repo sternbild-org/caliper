@@ -62,6 +62,7 @@ struct Rig {
                       "0.1 + 0.8 * (1 - exp(-range / 40.0)) AS accuracy FROM range(100)");
         caliper_builder::SessionOptions o;
         o.registry.check_results = true;
+        o.permissions_file = root + "/agent-permissions.json";
         auto opened = caliper_builder::Session::open(ws, o);
         REQUIRE_MESSAGE(opened.error.ok(), opened.error.message);
         s = std::move(opened.session);
@@ -100,6 +101,7 @@ struct Rig {
         inv.name = name;
         inv.args = std::move(args);
         inv.origin = origin;
+        inv.connection = "client";   // one outside client, which owns each request that it sends
         inv.preview = std::move(preview);
         return s->queue().submit(std::move(inv));
     }
@@ -192,6 +194,17 @@ TEST_CASE("approval cards: a governed agent's card offers its rules; Always allo
     CHECK(r.only().rules);
     CHECK(std::string(approval_approve_label(true)) == "Allow once");
     CHECK(approval_always_label("panel.patch") == "Always allow panel.patch");
+    // A rule that the file does not take leaves the card, and the card states why.
+    const std::string file = r.root + "/agent-permissions.json";
+    std::ofstream(file) << "{";
+    const size_t warnings = r.only().warnings.size();
+    CHECK_FALSE(r.cards->allow_always(r.only().id, true));
+    CHECK_FALSE(r.cards->allow_always(r.only().id, true));
+    r.frame();
+    CHECK(r.only().state == ApprovalState::waiting);
+    REQUIRE(r.only().warnings.size() == warnings + 1);
+    CHECK(r.only().warnings.back().rfind("permissions.read_failed: ", 0) == 0);
+    std::filesystem::remove(file);
     CHECK(r.cards->allow_always(r.only().id, true));
     r.frame();
     REQUIRE(ready(f));

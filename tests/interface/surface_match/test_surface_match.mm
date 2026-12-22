@@ -773,7 +773,7 @@ TEST_CASE("surface_match: the derive half pools a tensor as the surface operator
                 REQUIRE(out.count == std::uint32_t(want.rows * want.cols));
                 REQUIRE(out.byte_size == std::uint64_t(out.count) * sizeof(Cell));
                 std::vector<Cell> got(out.count);
-                std::memcpy(got.data(), static_cast<const std::uint8_t*>([(__bridge id<MTLBuffer>)out.buffer contents]) +
+                std::memcpy(got.data(), static_cast<const std::uint8_t*>(gfx::metal_buffer_contents(out.buffer)) +
                                             out.byte_offset,
                             out.byte_size);
                 for (std::int64_t i = 0; i < want.rows; ++i)

@@ -41,6 +41,9 @@ nlohmann::json event_json(const Event& event, const CommandInvocation* reader) {
             const auto it = event.fields.find(key);
             if (it != event.fields.end()) out[key] = *it;
         }
+    // The label names an argument of the command, such as the ID of an
+    // instrument, thus every other reader gets the name of the command alone.
+    if (event.owner && !answered && out.contains("label")) out["label"] = event.fields.at("command");
     if (answered && event.end && event.end->ok) out["result"] = event.end->result;
     // A cleared selection names no entity.
     if (event.kind == EventKind::select && !out.contains("entities")) out["entities"] = json::array();

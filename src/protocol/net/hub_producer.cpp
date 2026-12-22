@@ -26,11 +26,6 @@ namespace caliper_net {
 using namespace hub_detail;
 
 // ---- producers ---------------------------------------------------------------------
-bool Hub::Impl::valid_id_char(char ch) {
-    return (ch >= 'A' && ch <= 'Z') || (ch >= 'a' && ch <= 'z') || (ch >= '0' && ch <= '9') || ch == '.' ||
-           ch == '_' || ch == '-';
-}
-
 void Hub::Impl::on_producer_hello(Peer& p, const wire::Hello& h) {
     // A connection whose token may only watch does not take the producer
     // role, as caliper.serve() refuses producers (HubOptions::stream_access).
@@ -155,6 +150,7 @@ void Hub::Impl::welcome_producer(Peer& p, Session& s) {
 // The producer connection is gone or replaced: no producer subscription
 // remains, and the CONTROL requests that waited for it are answered.
 void Hub::Impl::drop_upstream(Session& s) {
+    forward_controls(s);   // A connection that a resumed session replaces can still be open.
     for (auto& kv : s.channels) {
         kv.second.up_sub = 0;
         kv.second.up_request = 0;
@@ -269,8 +265,10 @@ void Hub::Impl::remove_session(const std::string& id, bool reattach) {
     for (uint64_t cid : ids) destroy_channel(s, cid);
     for (auto& kv : s.series) series_bytes -= kv.second.bytes();
     forget_meta(s);
+    forward_controls(s);
     for (auto& kv : s.routes) answer_route(kv.second, CALIPER_NET_ERR_UNSUPPORTED, "the session is gone");
     s.routes.clear();
+    s.run_state = CALIPER_NET_RUN_NONE; // A replacement producer supplies its own state.
     for (auto& kv : s.program_routes) answer_program_route(kv.second, CALIPER_NET_ERR_UNSUPPORTED, "the session is gone");
     s.program_routes.clear();
     if (s.producer) {
@@ -458,7 +456,8 @@ void Hub::Impl::producer_resource(Session& s, const wire::Resource& m, SharedByt
 // request_id; the route of a `queued` run stays until the final answer.
 void Hub::Impl::producer_control_reply(Session& s, const wire::ControlReply& m) {
     auto it = s.routes.find(m.request_id);
-    if (it == s.routes.end()) return;
+    // The producer cannot answer a control that it did not receive.
+    if (it == s.routes.end() || it->second.held) return;
     ControlRoute route = it->second;
     if (!route.evaluation_view.empty() && m.op != route.op) {
         s.routes.erase(it);
@@ -506,6 +505,7 @@ void Hub::Impl::producer_control_reply(Session& s, const wire::ControlReply& m) 
 // the hub received before it (deliver_controls).
 // 3.2 draft: a viewer without `interventions` gets the CONTROLS without that key.
 void Hub::Impl::producer_controls(Session& s, const wire::Controls& m, SharedBytes buf) {
+    s.run_state = m.run.find("state")->as_string();
     s.text_params.clear();
     for (const auto& param : m.params.items())
         if (param.find("type")->as_string() == CALIPER_NET_PARAM_TEXT)

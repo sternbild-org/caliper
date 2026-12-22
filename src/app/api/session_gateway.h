@@ -84,6 +84,6 @@ std::unique_ptr<PendingCommand> session_command(caliper_builder::Session& sessio
 std::string approval_state_json(const std::string& approval_id,
                                 bool decided,
                                 const std::vector<caliper_builder::PendingApproval>& pending,
-                                const std::string& browser_session);
+                                const std::string& browser);
 
 }  // namespace caliper_api
