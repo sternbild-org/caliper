@@ -100,6 +100,7 @@ struct Rig {
         inv.name = name;
         inv.args = std::move(args);
         inv.origin = origin;
+        inv.connection = "client";   // one outside client, which owns each request that it sends
         inv.preview = std::move(preview);
         return s->queue().submit(std::move(inv));
     }
