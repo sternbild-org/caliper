@@ -1167,12 +1167,13 @@ class RegistriesIndexTest(RegistryFixtureMixin, unittest.TestCase):
             self.assertIn(f"`{rel}`", index)
 
         # Non-existent TOML files must not appear in inline code paths.
-        for absent in ("registry/env.toml", "registry/names.toml", "registry/limits.toml", "registry/codes.toml"):
+        for absent in ("registry/env.toml", "registry/names.toml", "registry/limits.toml", "registry/codes.toml",
+                       "registry/commands.toml"):
             self.assertNotIn(absent, index)
 
         # Existing generated reference pages are listed.
-        self.assertIn("| Commands |", index)
-        self.assertIn("[MCP Command Reference](mcp-commands.md)", index)
+        # The command reference page belongs to registry/commands.toml, which this repo does not stage.
+        self.assertNotIn("mcp-commands.md", index)
         self.assertIn("| Piece Format |", index)
         self.assertIn("[Piece Format Reference](piece-format.md)", index)
         self.assertIn("| Packages and Dependencies |", index)
