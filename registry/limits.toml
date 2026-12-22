@@ -7054,7 +7054,6 @@ class = "tuning"
 value = "512 MB"
 copies = [
     { file = "sdk/python/caliper/interp/_admission.py", pattern = '512_000_000, "model load admission"' },
-    { file = "sdk/python/caliper/interp/_admission.py", pattern = '512_000_000, "model device admission"' },
 ]
 
 [limit.py_interp_trace_validation_thresholds]

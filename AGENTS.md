@@ -11,7 +11,7 @@ Read these pages in this order before a first change:
 1. [System Architecture](docs/development/system-architecture.md) gives the properties of a clean codebase, the layers, the command path, the place of new work and the migration state.
 2. [Code Conventions](docs/development/code-conventions.md) gives the rules for production code, documentation, commits and pull requests.
 3. [Testing](docs/development/testing.md) gives the test suite design, the test rules, the suites and the real-model gate.
-4. [Development Practices](docs/development/development-practices.md) gives the practices of the work, the scope of a change, the method for parallel work and the response to a returned fault.
+4. [Development Practices](docs/development/development-practices.md) gives the practices of the work, the scope of a change, the record of product faults as GitHub issues, the method for parallel work and the response to a returned fault.
 5. [Plan](docs/roadmap/plan.md) gives the current trajectory and the order of its entries.
 6. [Glossary](docs/reference/glossary.md) gives the one name of each concept.
 

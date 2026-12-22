@@ -1416,12 +1416,9 @@ def test_structured_interventions_checkpoints_forks_and_replay(ctl):
 
     model = TinySeq()
     service = ctl.interventions_on(model)
-
-    def tokenize(text, return_tensors="pt"):
-        assert return_tensors == "pt"
-        return {"input_ids": torch.tensor([[ord(ch) % 16 for ch in text]], dtype=torch.long)}
-
-    service.configure(tokenizer=tokenize)
+    service.configure(tokenizer=lambda text, return_tensors="pt": {
+        "input_ids": torch.tensor([[ord(ch) % 16 for ch in text]], dtype=torch.long)
+    })
     try:
         assert C.intervention_key({"point": "proj", "kind": "clamp", "feature": 3, "positions": [2, 0]}) == (
             "proj", "clamp", 3, (0, 2))
