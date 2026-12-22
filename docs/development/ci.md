@@ -180,10 +180,10 @@ Headers can belong to a target directly, through a compile definition or through
 An isolated group of headers fails the check even if the headers include each other.
 The device target names the CUDA source because the Windows build embeds its precompiled PTX.
 
-Vulture checks tracked Python files for unused imports, unused arguments and unreachable code.
-Vulture assigns those categories a confidence of 90 or 100.
-Its 60 category also reports names that external code calls, such as test fixtures and callbacks.
-Use the full report with coverage data before you remove a function.
+Vulture checks tracked Python files for unused imports and unreachable code.
+The check selects these two categories because a callback or a test fixture can require an argument that the function never reads.
+CI does not identify unused Python functions.
+Maintainers compare coverage reports from macOS and Linux, then check callers, public interfaces and callbacks by hand before they remove a function.
 
 Knip starts at the bundle and test entry points of Caliper JS.
 The registry generates a complete set of constants for each language.

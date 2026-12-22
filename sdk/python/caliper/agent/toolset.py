@@ -42,7 +42,7 @@ def invalid_json(raw: Any, problem: str) -> str:
 class JsonObjectArgs:
     """An args validator that accepts any JSON object and nothing else."""
 
-    def validate_json(self, input: str | bytes | bytearray, **kwargs: Any) -> Any:
+    def validate_json(self, input: str | bytes | bytearray, *, allow_partial: Any = False, **kwargs: Any) -> Any:
         text = input.decode("utf-8", "replace") if isinstance(input, (bytes, bytearray)) else input
         try:
             value = json.loads(text)
@@ -50,7 +50,7 @@ class JsonObjectArgs:
             raise ToolFailed(invalid_json(text, "the input is not valid JSON")) from None
         return self.validate_python(value)
 
-    def validate_python(self, input: Any, **kwargs: Any) -> Any:
+    def validate_python(self, input: Any, *, allow_partial: Any = False, **kwargs: Any) -> Any:
         if not isinstance(input, dict):
             raise ToolFailed(invalid_json(input, "the input is not a JSON object"))
         return input
