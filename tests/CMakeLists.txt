@@ -846,10 +846,11 @@ endif()
 target_sources(caliper_live_tests PRIVATE interface/test_live_net.cpp)
 # The app's program host over the builder session (AppProgramHost in
 # live_programs.h): the status items of program.status and the `program`
-# events. Only this file sees the builder half of the header.
+# events. Only this file sees the builder half of the header. The live catalog
+# is for the step history case of interface/test_live_net.cpp.
 if(CALIPER_WITH_BUILDER)
     target_sources(caliper_live_tests PRIVATE ../src/runtime/live/tests/test_live_programs_host.cpp)
-    target_link_libraries(caliper_live_tests PRIVATE caliper_builder_session)
+    target_link_libraries(caliper_live_tests PRIVATE caliper_builder_session caliper_catalog_providers)
 endif()
 # The 3.1 golden frames (tests/support/fixtures/wire_v3/v3_1) that the native source
 # must tolerate.
