@@ -239,13 +239,15 @@ TEST_CASE("annotations: a series panel draws a band, a threshold, a marker and l
     BlueprintPanelView view;
     view.data = prepare_panel(s, s.panels[0], data({f32("y", "w", {100}, y)}, caliper_builder::blueprint::Primitive::series));
     view.key = &key;
-    BlueprintLiveHost host;
+    caliper_builder::PageFrame page;
+    page.cursor.step = 70;
+    std::vector<caliper_builder::CommandInvocation> commands;
+    const BlueprintFrameInput published{s, page, commands};
     view.blueprint_panel = &s.panels[0];
-    view.instruments = &host;
+    view.published = &published;
     BlueprintPanelFrame frame;
     const Image img = render(640, 400, [&](const ImRect& area) {
         frame = draw_blueprint_panel(view, area, c->look(), c->textures());
-        draw_panel_overlays(s.panels[0], frame.content, c->look(), host);
     });
     c->with_context([&] { c->textures().release(view.texture); });
     dump(img, "annot-series");

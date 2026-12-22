@@ -25,7 +25,8 @@ namespace caliper_builder {
 // PageFrame::panels and decides its phase in its draw, until its own move (the design gives the order).
 inline constexpr bool shown_by_snapshot(blueprint::Primitive kind) {
     return kind == blueprint::Primitive::heatmap || kind == blueprint::Primitive::image ||
-           kind == blueprint::Primitive::table || kind == blueprint::Primitive::histogram;
+           kind == blueprint::Primitive::table || kind == blueprint::Primitive::histogram ||
+           kind == blueprint::Primitive::series;
 }
 
 // What a panel waits for, as the session knows it. The stages of the GPU of one client (upload, first

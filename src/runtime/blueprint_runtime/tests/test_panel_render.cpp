@@ -352,6 +352,21 @@ TEST_CASE("the runtime counts histogram samples from the published tensor") {
     CHECK(histogram.counts.back() == 8);
 }
 
+TEST_CASE("the runtime takes both series from the published dashboard") {
+    const std::string root = fresh_dir("frame-series");
+    auto session = dashboard_workspace(root + "/workspace", root);
+    BlueprintTextures textures;
+    BlueprintRuntime runtime(textures);
+    const auto& series = prepared_from_frame(runtime, *session, "curves").series;
+    REQUIRE(series.lines.size() == 2);
+    for (const auto& line : series.lines) {
+        REQUIRE(line.x.size() == 200);
+        CHECK(line.y.size() == line.x.size());
+        CHECK(line.x.front() == 0);
+        CHECK(line.x.back() == 199);
+    }
+}
+
 TEST_CASE("panel.render: base64 and the command's result form") {
     CHECK(blueprint_base64("") == "");
     CHECK(blueprint_base64("f") == "Zg==");

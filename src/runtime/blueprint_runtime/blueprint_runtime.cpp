@@ -1331,10 +1331,16 @@ void draw_panel_component(
                 input.series[slot] = caliper_ui::UiSeriesData{l.x, l.y};
             }
             props["lines"] = std::move(lines);
-            if (view.blueprint_panel && view.instruments) {
+            if (view.blueprint_panel && (view.published || view.instruments)) {
                 input.plot_overlay_hook = [&view]() {
-                    draw_cursor_line(*view.blueprint_panel, *view.instruments);
-                    draw_plot_annotations(*view.blueprint_panel, *view.instruments);
+                    if (view.published) {
+                        draw_cursor_line(*view.blueprint_panel, view.published->frame.cursor);
+                        draw_plot_annotations(*view.blueprint_panel, *view.published);
+                    } else {
+                        if (view.instruments->history)
+                            draw_cursor_line(*view.blueprint_panel, view.instruments->history->cursor());
+                        draw_plot_annotations(*view.blueprint_panel, *view.instruments);
+                    }
                 };
             }
             break;

@@ -937,6 +937,7 @@ bind = { activation = "activation" }
 TEST_CASE("the session publishes one frame snapshot, and page.snapshot returns it") {
     Fixture f("frame-snapshot");
     REQUIRE(f.s->data_sources().set(CatalogKind::live, f.live));
+    REQUIRE(f.s->data_sources().set(CatalogKind::feed, f.feed));
     CHECK_FALSE(f.s->frame_snapshot());
     const std::shared_ptr<const FrameSnapshot> first = f.s->publish_frame();
     REQUIRE(first);
@@ -953,7 +954,12 @@ TEST_CASE("the session publishes one frame snapshot, and page.snapshot returns i
     REQUIRE(heat->data());
     CHECK(heat->data()->error.ok());
     CHECK(heat->data() == first->page->panels.at(0));
-    CHECK(shown_panel(*first->page, "line") == nullptr);
+    const ShownPanel* line = shown_panel(*first->page, "line");
+    REQUIRE(line);
+    CHECK(line->phase() == ShownPanel::Phase::settled);
+    REQUIRE(line->data());
+    CHECK(line->data()->error.ok());
+    CHECK(line->data() == first->page->panels.at(1));
 
     // page.snapshot gives the published frame, not a second reading.
     const json answer = ok(*f.s, "page.snapshot");
@@ -964,6 +970,9 @@ TEST_CASE("the session publishes one frame snapshot, and page.snapshot returns i
     CHECK(answer.at("frame").at("shown").at(0).at("panel") == "heat");
     CHECK(answer.at("frame").at("shown").at(0).at("phase") == "settled");
     CHECK(answer.at("frame").at("shown").at(0).at("data") == 0);
+    CHECK(answer.at("frame").at("shown").at(1).at("panel") == "line");
+    CHECK(answer.at("frame").at("shown").at(1).at("phase") == "settled");
+    CHECK(answer.at("frame").at("shown").at(1).at("data") == 1);
 
     // New data of one source replaces the snapshot and the data of the panel that reads it. The panel
     // that does not read it keeps its data, the same object.
@@ -992,7 +1001,7 @@ TEST_CASE("the session publishes one frame snapshot, and page.snapshot returns i
     CHECK(third->blueprint != second->blueprint);
     REQUIRE(third->page);
     CHECK(shown_panel(*third->page, "heat2") != nullptr);
-    CHECK(after.at("frame").at("shown").size() == 2);
+    CHECK(after.at("frame").at("shown").size() == third->page->panels.size());
 }
 
 TEST_CASE("a resolver keeps its preview while the drain edits, refreshes and expires it") {

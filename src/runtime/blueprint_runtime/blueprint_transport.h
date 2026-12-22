@@ -23,7 +23,7 @@ bool handle_transport_keys(const caliper_builder::blueprint::Blueprint& blueprin
 
 // Draws the cursor's line inside the current ImPlot plot of a series panel,
 // between BeginPlot and EndPlot, when the cursor is not live.
-void draw_cursor_line(const caliper_builder::blueprint::Panel& panel, const BlueprintLiveHost& host);
+void draw_cursor_line(const caliper_builder::blueprint::Panel& panel, const caliper_builder::CursorState& cursor);
 
 // Advances a playing cursor by the frame's time; called once a frame.
 void tick_transport(BlueprintLiveHost& host, double seconds);

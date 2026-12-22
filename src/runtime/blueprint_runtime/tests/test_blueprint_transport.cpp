@@ -242,13 +242,15 @@ TEST_CASE("blueprint transport: a held transport beside a paused run, and a held
     blueprint::Panel loss;
     loss.id = "loss";
     loss.primitive = blueprint::Primitive::series;
+    cb::PageFrame frame;
+    frame.cursor = s.history.cursor();
     const int pw = 480, ph = 300;
     const blueprint_test::Image plot = blueprint_test::render(pw, ph, [&](const ImRect& area) {
         ImGui::SetCursorScreenPos(area.Min);
         if (ImPlot::BeginPlot("##loss", area.GetSize(), ImPlotFlags_NoLegend | ImPlotFlags_NoMenus)) {
             ImPlot::SetupAxesLimits(0, 50, 0, 1.1, ImPlotCond_Always);
             ImPlot::PlotLine("loss", xs.data(), ys.data(), (int)xs.size());
-            caliper_host::draw_cursor_line(loss, host);
+            caliper_host::draw_cursor_line(loss, frame.cursor);
             ImPlot::EndPlot();
         }
     });

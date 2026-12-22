@@ -186,10 +186,8 @@ bool handle_transport_keys(const blueprint::Blueprint& blueprint, BlueprintLiveH
     return changed;
 }
 
-void draw_cursor_line(const blueprint::Panel& panel, const BlueprintLiveHost& host) {
-    if (panel.primitive != blueprint::Primitive::series || !host.history) return;
-    const cb::CursorState c = host.history->cursor();
-    if (c.live) return;
+void draw_cursor_line(const blueprint::Panel& panel, const cb::CursorState& c) {
+    if (panel.primitive != blueprint::Primitive::series || c.live) return;
     const double x = static_cast<double>(c.step);
     const ImPlotRect limits = ImPlot::GetPlotLimits();
     if (x < limits.X.Min || x > limits.X.Max) return;
