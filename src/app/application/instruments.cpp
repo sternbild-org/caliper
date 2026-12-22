@@ -320,7 +320,7 @@ void CaliperApp::enter_instrument(int idx) {
     page_view_.enter();
     last_frame_time_ = frame_clock();
     page_ = AppPage::Instrument;
-    glfwSetWindowTitle(window_, app_window_title(loader_->at(idx).manifest.name).c_str());
+    set_window_title(app_window_title(loader_->at(idx).manifest.name));
 }
 
 // New Instrument on the workspace page (F3, the "+" at the end of the
@@ -372,7 +372,7 @@ bool CaliperApp::launch_blueprint_instrument(int idx, std::string* why, const ca
     }
     landing_.log_own("open", blueprint_page_->title(), "blueprint");
     page_ = AppPage::Blueprint;
-    glfwSetWindowTitle(window_, app_window_title(blueprint_page_->title()).c_str());
+    set_window_title(app_window_title(blueprint_page_->title()));
     mark_blueprint_entry(idx);
     return true;
 }
@@ -511,7 +511,7 @@ void CaliperApp::open_blueprint_page() {
     blueprint_page_->enter(*session_);   // reads the open blueprint
     if (page_ != AppPage::Blueprint) landing_.log_own("open", blueprint_page_->title(), "blueprint");
     page_ = AppPage::Blueprint;
-    glfwSetWindowTitle(window_, app_window_title(blueprint_page_->title()).c_str());
+    set_window_title(app_window_title(blueprint_page_->title()));
     // The workspace's blueprint-based instrument that the page shows is ACTIVE,
     // also when it already was (an agent's open of the instrument on screen).
     mark_blueprint_entry(workspace_blueprint_entry(blueprint_page_->instrument_id()));
@@ -578,7 +578,7 @@ void CaliperApp::leave_instrument_page(int idx) {
     active_instrument_ = -1;
     agent_blueprint_note_.clear();
     page_ = AppPage::Landing;
-    glfwSetWindowTitle(window_, app_window_title().c_str());
+    set_window_title(app_window_title());
     landing_.log_own("home", left);
 }
 
@@ -592,7 +592,7 @@ void CaliperApp::leave_blueprint_page() {
     blueprint_page_->leave();
     mark_blueprint_entry(-1);
     page_ = AppPage::Landing;
-    glfwSetWindowTitle(window_, app_window_title().c_str());
+    set_window_title(app_window_title());
     landing_.log_own("home", left);
 }
 

@@ -78,7 +78,7 @@ void CaliperApp::feed_blueprint_ui() {
     blueprint_ui_->clear_page_items();
     if (blueprint_ui_->take_shot_request()) captures_.add(caliper_host::BlueprintUiDriver::kShotTicket);
     for (const std::string& line : blueprint_ui_->take_log()) caliper_host::StderrLine() << "[ui] " << line;
-    if (blueprint_ui_->quit()) glfwSetWindowShouldClose(window_, GLFW_TRUE);
+    if (blueprint_ui_->quit()) set_close_requested(true);
     if (blueprint_ui_->done() && blueprint_ui_->released()) {   // a last click is released first
         caliper_host::StderrLine() << "[ui] " << (blueprint_ui_->error().empty() ? "done" : "stopped: " + blueprint_ui_->error());
         blueprint_ui_.reset();

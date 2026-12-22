@@ -657,7 +657,7 @@ void CaliperApp::poll_recent_updates() {
     {
         std::lock_guard<std::mutex> lock(recent_updates_->mutex);
         done.swap(recent_updates_->completed);
-        retry = !recent_updates_->ready && !glfwWindowShouldClose(window_);
+        retry = !recent_updates_->ready && !close_requested();
         if (retry) recent_updates_->ready = true;
     }
     if (retry) recent_updates_->wake.notify_one();

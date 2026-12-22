@@ -120,10 +120,10 @@ void CaliperApp::run(const volatile std::sig_atomic_t& stop_requested) {
         exit_after = std::atof(ea);
     const double t0 = frame_clock();
 
-    while (!glfwWindowShouldClose(window_) || loader_->close_processes_for_quit() || recent_updates_pending()) {
+    while (!close_requested() || loader_->close_processes_for_quit() || recent_updates_pending()) {
         if (exit_after > 0.0 && frame_clock() - t0 >= exit_after)
-            glfwSetWindowShouldClose(window_, GLFW_TRUE);
-        if (stop_requested) glfwSetWindowShouldClose(window_, GLFW_TRUE);
+            set_close_requested(true);
+        if (stop_requested) set_close_requested(true);
         if (hidden_) {
             // A safety net: nothing in the app shows the window, but a
             // window that became visible is hidden again at once.
@@ -308,7 +308,7 @@ void CaliperApp::run(const volatile std::sig_atomic_t& stop_requested) {
         }
 #endif
         int dw, dh;
-        glfwGetFramebufferSize(window_, &dw, &dh);
+        framebuffer_size(&dw, &dh);
 #if CALIPER_WITH_BUILDER
         agent_settings_.read_keys();
         const bool mnist_project = active_demo_ && active_demo_->id == "mnist" && active_demo_->demo_dir.empty();

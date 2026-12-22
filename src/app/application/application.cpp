@@ -344,7 +344,7 @@ bool CaliperApp::create_window_and_init(int ww, int wh) {
 #ifdef __APPLE__
 bool CaliperApp::desktop_menu_enabled(caliper_host::DesktopMenu::Action action) {
     using Action = caliper_host::DesktopMenu::Action;
-    if (glfwWindowShouldClose(window_)) return false;
+    if (close_requested()) return false;
     const auto zoom = desktop_settings_.zoom();
     if (action == Action::zoom_in) return zoom.half_steps < zoom.maximum;
     if (action == Action::zoom_out) return zoom.half_steps > zoom.minimum;
@@ -402,8 +402,27 @@ bool CaliperApp::desktop_menu_enabled(caliper_host::DesktopMenu::Action action) 
 #endif
 
 void CaliperApp::request_window_close() {
-    glfwSetWindowShouldClose(window_, GLFW_TRUE);
+    set_close_requested(true);
     on_close_request();
+}
+
+// The window keeps the close flag that its close button sets. Without a
+// window the app keeps the flag itself.
+bool CaliperApp::close_requested() const {
+    return window_ ? glfwWindowShouldClose(window_) != 0 : close_requested_;
+}
+
+void CaliperApp::set_close_requested(bool close) {
+    if (window_) glfwSetWindowShouldClose(window_, close ? GLFW_TRUE : GLFW_FALSE);
+    else close_requested_ = close;
+}
+
+void CaliperApp::set_window_title(const std::string& title) {
+    if (window_) glfwSetWindowTitle(window_, title.c_str());
+}
+
+void CaliperApp::framebuffer_size(int* width, int* height) const {
+    glfwGetFramebufferSize(window_, width, height);
 }
 
 // The window's close request (its close button, ⌘W, ⌘Q, the input driver's
@@ -418,9 +437,9 @@ void CaliperApp::on_close_request() {
     if (quit_confirmed_) return;
     if (save_prompt_.hold_close(*session_, [this] {
             quit_confirmed_ = true;
-            glfwSetWindowShouldClose(window_, GLFW_TRUE);
+            set_close_requested(true);
         }))
-        glfwSetWindowShouldClose(window_, GLFW_FALSE);
+        set_close_requested(false);
 }
 
 void CaliperApp::cleanup() {

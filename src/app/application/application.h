@@ -112,6 +112,12 @@ private:
 #endif
     void request_window_close();
     void on_close_request();
+    // The close flag, the title and the framebuffer size of the drawing
+    // target. The frame loop asks these and never the window library.
+    bool close_requested() const;
+    void set_close_requested(bool close);
+    void set_window_title(const std::string& title);
+    void framebuffer_size(int* width, int* height) const;
 
     void sync_alive_host();
     void note_failed_jobs(const std::vector<caliper_host::JobSystem::JobView>& views);
@@ -247,6 +253,7 @@ private:
 #endif
     WindowPointer pointer_;
     GLFWwindow* window_ = nullptr;
+    bool close_requested_ = false;   // the close flag of a session with no window
     std::unique_ptr<caliper_host::HostRenderer> renderer_;
     AppPage page_ = AppPage::Landing;
     LandingScreen landing_;

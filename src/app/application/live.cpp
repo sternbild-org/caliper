@@ -97,7 +97,7 @@ void CaliperApp::detach_live() {
     note_live_events();   // "detached"
     if (page_ == AppPage::Live) {
         page_ = AppPage::Landing;
-        glfwSetWindowTitle(window_, app_window_title().c_str());
+        set_window_title(app_window_title());
     }
 }
 
@@ -312,7 +312,7 @@ void CaliperApp::show_live_page() {
 // attaches another; Live Page (F5) on the landing comes back to it.
 void CaliperApp::leave_live_page() {
     page_ = AppPage::Landing;
-    glfwSetWindowTitle(window_, app_window_title().c_str());
+    set_window_title(app_window_title());
     landing_.log_own("home", live_script_);
 }
 
@@ -320,7 +320,7 @@ void CaliperApp::set_live_title() {
     std::string detail = live_script_ + " (pid " + std::to_string(live_pid_) + ")";
     if (live_.attached() && !live_.status().alive && !live_.status().pending)
         detail += " - session ended";
-    glfwSetWindowTitle(window_, app_window_title(detail).c_str());
+    set_window_title(app_window_title(detail));
 }
 
 // The live page draws at up to 60 fps, like caliper-viewer's 60 Hz timer:
