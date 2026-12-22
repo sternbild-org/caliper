@@ -91,7 +91,9 @@ The call makes `optimizer.step()` the checkpoint of the run with a step pre-hook
 
 `pace` slows a run for viewing. With `pace=seconds`, each checkpoint holds for that time before the weights change, in place of a `time.sleep` in the training loop. During the hold, the run serves model evaluations, actions and new parameter values as they arrive, as it does in a pause. The hold lets the script handle requests before the next step. A pause ends the hold, and so does the removal of the watch. `pace` needs an optimizer, and its default `0` holds nothing.
 
-The call registers the parameter `lr` on a log scale, from the start rate divided by 1,000 to the start rate multiplied by 10. It registers no parameter when parameter group 0 has no positive rate, and it warns instead. With a positive rate in group 0, a new `lr` scales the other groups by the same factor. Without a scheduler or a positive initial rate, the hook sets each group to the requested rate. It applies to the same optimizer step.
+The call registers the parameter `lr` on a log scale, from the start rate divided by 1,000 to the start rate multiplied by 10. If group 0 lacks a finite positive start rate, the call warns and skips registration.
+
+When group 0 has `initial_lr`, the hook scales the scheduled rates for the optimizer step. It divides the requested rate by the current rate of group 0, or by the start rate if the current rate is invalid. Without `initial_lr`, the hook scales all groups directly if the current rate of group 0 is finite and positive. Otherwise, it sets each group to the requested rate.
 
 The call also publishes these names:
 
@@ -111,7 +113,7 @@ On Linux CUDA, `caliper.watch(model, optimizer)` supports pause, step, parameter
 
 Under `caliper.watch(model, optimizer)`, the script announces the capabilities `programs` and `interventions` to a viewer. The app then sends the GPU programs of its open blueprint as PROGRAM messages ([GPU Programs](../agents/gpu-programs.md)). A script that does not call `caliper.watch(model, optimizer)` announces neither capability.
 
-`caliper._producer` runs programs on Metal on macOS and on Vulkan on Linux. It checks each program in the sandbox and reads each input tensor in place. At a checkpoint, `caliper.step()` runs the programs that are due. The optimizer hook calls it before the update. The panel shows a refusal or a stopped program, and the script can continue.
+`caliper._producer` runs programs on Metal on macOS and on Vulkan on Linux. It checks each program in the sandbox and reads each input tensor in place. At a checkpoint, `caliper.step()` skips due programs if the output queue holds earlier results or a transfer of those results is in progress. That output can still refer to the program buffers. The optimizer hook calls it before the update. The panel shows a refusal or a stopped program, and the script can continue.
 
 On Linux, the model thread processes a remote install at a model step or a paused pass. The program can stay in `waiting` until then. Check [Linux CUDA Inputs](../agents/gpu-programs.md#linux-cuda-inputs) before you bind a tensor. An ordinary PyTorch CUDA allocation can supply a network view but cannot supply an in-place program input.
 
