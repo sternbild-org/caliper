@@ -19,8 +19,8 @@
 // ws://127.0.0.1:<port>/v3/stream?token=<token>, or the
 // http://127.0.0.1:<port>/?token=<token> link that caliper.serve() prints
 // (caliper_core_live_attach_url). Detach (status window) returns to the list.
-// The title reads "caliper: <script> (<pid>)", plus "session ended" once the
-// training process is gone (its last frames stay). The token is never printed.
+// The title reads "caliper: <script> (<pid>)", plus "session ended" or
+// "session lost" once the training process is gone (its last frames stay). The token is never printed.
 //
 // The window is driven by a 60 Hz NSTimer in the common run-loop modes (so it
 // keeps ticking through live resize and window drags): each tick polls the
@@ -243,7 +243,7 @@ static void print_stats(double t) {
                  t, st.fps, (unsigned long long)st.window_frames, (unsigned long long)st.window_updates,
                  timing, (unsigned long long)st.skipped,
                  (unsigned long long)st.client_dropped, (unsigned long long)st.errors,
-                 st.client_alive ? "alive" : "exited", rss, fp, g_input_events, st.views, st.pending,
+                 st.client_alive ? "alive" : st.client_lost ? "lost" : "exited", rss, fp, g_input_events, st.views, st.pending,
                  render.c_str(), per.c_str());
 }
 
@@ -558,8 +558,8 @@ static void mouse_xy(NSView* v, NSEvent* e, float* x, float* y) {
     CaliperInputEvent ev{}; ev.type = CALIPER_EVENT_FOCUS; ev.focused = 0; send(ev);
 }
 
-// "Caliper Viewer: <script> (<pid>)" while attached (+ "session ended"), the list
-// title otherwise. Set only when it changes.
+// "Caliper Viewer: <script> (<pid>)" while attached (+ "session ended" or "session
+// lost"), the list title otherwise. Set only when it changes.
 - (void)updateTitle {
     const CaliperLiveStatus st = live_status(0);
     const std::string viewer_title(caliper_names::kProductViewerTitle);
@@ -567,7 +567,12 @@ static void mouse_xy(NSView* v, NSEvent* e, float* x, float* y) {
     if (st.attached) {
         std::snprintf(b, sizeof b, "%s: %s (%d)%s", viewer_title.c_str(),
                       st.script && st.script[0] ? st.script : st.session,
-                      st.client_pid, !st.client_alive ? " - session ended" : (st.pending ? " - starting" : ""));
+                      st.client_pid,
+                      st.client_lost      ? " - session lost"
+                      : !st.client_alive  ? " - session ended"
+                      : !st.pending       ? ""
+                      : g_opt.url.empty() ? " - waiting"
+                                          : " - starting");
     } else {
         std::snprintf(b, sizeof b, "%s: live sessions", viewer_title.c_str());
     }

@@ -1031,7 +1031,7 @@ void LandingScreen::draw_command_bar(int running_jobs) {
     const char* script_label = long_name ? "Live session" : script;
     const float session_w = has_live_ && !compact
                                 ? mark_w + 2.0f * metric::pad + ImGui::CalcTextSize(script_label).x +
-                                      (live_.ended ? metric::pad + ImGui::CalcTextSize("Session ended").x : 0.0f)
+                                      (live_.ended ? metric::pad + ImGui::CalcTextSize(live_.end_text()).x : 0.0f)
                                 : 0.0f;
     const int jobs = compact ? 0 : running_jobs;  // The compact bar has no space for the job count.
     char job_label[48] = {};
@@ -1155,7 +1155,7 @@ void LandingScreen::draw_command_bar(int running_jobs) {
             if (live_.ended) {
                 ImGui::SameLine(0.0f, metric::pad);
                 ImGui::AlignTextToFramePadding();
-                ImGui::TextUnformatted("Session ended");
+                ImGui::TextUnformatted(live_.end_text());
             }
             ImGui::SameLine(0.0f, metric::pad);
         }
@@ -1559,7 +1559,7 @@ void LandingScreen::draw_run_preview(const Context& ctx) {
     RunPreview fallback;
     if (!ctx.run_preview) {
         if (live_.script != live_.session) fallback.script = live_.script;
-        fallback.state = live_.ended ? "ended" : "attached";
+        fallback.state = live_.lost ? "lost" : live_.ended ? "ended" : "attached";
     }
     const RunPreview& run = ctx.run_preview ? *ctx.run_preview : fallback;
     const bool active = run.state == "starting" || run.state == "running" || run.state == "pausing" ||

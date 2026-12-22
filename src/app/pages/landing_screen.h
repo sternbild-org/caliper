@@ -71,7 +71,9 @@ public:
     struct LiveSession {
         std::string session;   // its session id, as the session list names its row
         std::string script;
-        bool ended = false;    // the script has exited; its last frames stay
+        bool ended = false;    // the script has gone; its last frames stay
+        bool lost = false;     // it went without a close
+        const char* end_text() const { return lost ? "Session lost" : "Session ended"; }
     };
 
     struct RunPreview {

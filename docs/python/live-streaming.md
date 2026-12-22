@@ -42,7 +42,7 @@ Viewers attach and detach freely while the script trains. Neither side waits for
 
 ### Session End
 
-When the script closes the session, it marks the session closed, ends the connection, and removes the files of the session. The script does not wait for an attached viewer. If the script ends without a close, for example from `SIGKILL`, the viewer keeps the last frames with a session-ended banner.
+When the script closes the session, it marks the session closed, ends the connection, and removes the files of the session. The script does not wait for an attached viewer. If the script ends without a close, for example from `SIGKILL`, the viewer keeps the last frames and says that the session was lost ([Session End](viewer.md#session-end)).
 
 The shared memory has no name, and the kernel frees it when the script and the viewer have let it go. Thus a crash or a kill of the script leaves no shared memory. The session file stays until the next session list of the data folder, which removes it.
 

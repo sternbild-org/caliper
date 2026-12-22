@@ -335,7 +335,7 @@ void CaliperApp::leave_live_page() {
 void CaliperApp::set_live_title() {
     std::string detail = live_script_ + " (pid " + std::to_string(live_pid_) + ")";
     if (live_.attached() && !live_.status().alive && !live_.status().pending)
-        detail += " - session ended";
+        detail += live_.status().lost ? " - session lost" : " - session ended";
     glfwSetWindowTitle(window_, app_window_title(detail).c_str());
 }
 
@@ -376,9 +376,9 @@ void CaliperApp::draw_live_page() {
 
     // Page bar: Home, Detach, the script, then its state. The live
     // diamond is filled and breathes while the script runs and is
-    // outlined once it has gone (SPEC §6.5); SESSION ENDED is in capitals,
-    // in parchment, as the jobs tray writes FAILED (bronze stays for focus
-    // and selection).
+    // outlined once it has gone (SPEC §6.5); SESSION ENDED and SESSION LOST
+    // are in capitals, in parchment, as the jobs tray writes FAILED (bronze
+    // stays for focus and selection).
     if (caliper_host::begin_page_bar()) {
         if (sternbild::key_button("", "Home")) go_back = true;
         if (blueprint_ui_) blueprint_ui_->remember_page_item("page:home");
@@ -394,10 +394,13 @@ void CaliperApp::draw_live_page() {
         const float gap = ImGui::GetStyle().ItemSpacing.x;
         const float chat_width = show_chat ? caliper_host::ChatPane::toggle_width() + gap : 0.0f;
         const float demo_width = show_demo ? sternbild::key_button_width("Open MNIST Demo") + gap : 0.0f;
-        const char* state = st.alive ? (st.pending ? "waiting for the session to start" : "live")
-                                     : "SESSION ENDED";
+        const char* waiting = live_url_.empty() ? "waiting for the script to answer" : "waiting for the session to start";
+        const char* state = st.alive ? (st.pending ? waiting : "live") : st.lost ? "SESSION LOST" : "SESSION ENDED";
+        const char* detail = st.alive  ? ""
+                             : st.lost ? "the script stopped unexpectedly; its last frames stay"
+                                       : "the script has exited; its last frames stay";
         const float status_width = ImGui::CalcTextSize(live_script_.c_str()).x + ImGui::CalcTextSize(state).x +
-            (st.alive ? 0.0f : ImGui::CalcTextSize("the script has exited; its last frames stay").x) + 8.0f + 6.0f * gap;
+            ImGui::CalcTextSize(detail).x + 8.0f + 6.0f * gap;
         const float end = ImGui::GetWindowContentRegionMax().x - sternbild::metric::pad;
         const bool compact = ImGui::GetCursorPosX() + chat_width + demo_width + status_width > end;
 
@@ -452,20 +455,12 @@ void CaliperApp::draw_live_page() {
                                                      (int)(255.0f * alpha)),
                                running);
         }
-        if (st.pending && st.alive) {
+        ImGui::PushStyleColor(ImGuiCol_Text, st.alive ? sternbild::col::secondary : sternbild::col::parchment);
+        ImGui::TextUnformatted(state);
+        ImGui::PopStyleColor();
+        if (!st.alive) {
             ImGui::PushStyleColor(ImGuiCol_Text, sternbild::col::secondary);
-            ImGui::TextUnformatted("waiting for the session to start");
-            ImGui::PopStyleColor();
-        } else if (!st.alive) {
-            ImGui::PushStyleColor(ImGuiCol_Text, sternbild::col::parchment);
-            ImGui::TextUnformatted("SESSION ENDED");
-            ImGui::PopStyleColor();
-            ImGui::PushStyleColor(ImGuiCol_Text, sternbild::col::secondary);
-            ImGui::TextUnformatted("the script has exited; its last frames stay");
-            ImGui::PopStyleColor();
-        } else {
-            ImGui::PushStyleColor(ImGuiCol_Text, sternbild::col::secondary);
-            ImGui::TextUnformatted("live");
+            ImGui::TextUnformatted(detail);
             ImGui::PopStyleColor();
         }
         if (!compact) draw_actions(false);
@@ -505,7 +500,7 @@ void CaliperApp::draw_live_page() {
             std::snprintf(text, sizeof text, "%.0f ms to screen", st.latency_ms);
             sternbild::status_item(text);
         }
-        if (!st.alive) sternbild::status_item("session ended");
+        if (!st.alive) sternbild::status_item(st.lost ? "session lost" : "session ended");
     }
     sternbild::status_bar_end();
     jobs_tray_.draw();   // above the status bar while it is open
@@ -584,8 +579,8 @@ void CaliperApp::tap_live_events() {
 }
 
 // The attachment's transitions as Activity rows (and one stderr line
-// each, like [autoattach], for headless runs): attached; session ended
-// (the script exited or died, and the page keeps its last frames);
+// each, like [autoattach], for headless runs): attached; session ended or
+// session lost (the page keeps its last frames);
 // detached (Detach, another session attached, or quitting).
 void CaliperApp::note_live_events() {
     using Event = caliper_live::Attachment::Event;
@@ -604,8 +599,9 @@ void CaliperApp::note_live_events() {
                 refused = true;
                 break;
             case Event::Ended:
-                what = "session ended";
-                landing_.log(what, live_script_, pid + " exited; last frames kept");
+                what = live_.status().lost ? "session lost" : "session ended";
+                landing_.log(what, live_script_,
+                             pid + (live_.status().lost ? " stopped unexpectedly" : " exited") + "; last frames kept");
                 if (page_ == AppPage::Live) set_live_title();
                 break;
             case Event::Detached:

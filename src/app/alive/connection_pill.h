@@ -27,6 +27,7 @@ struct ConnectionInput {
     bool producer_alive = false;
     bool pending = false;
     bool ended = false;
+    bool lost = false;   // ended without a close
     bool starting = false;
     std::string endpoint;
     std::string problem;

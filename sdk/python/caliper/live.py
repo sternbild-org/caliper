@@ -26,7 +26,7 @@ completed snapshot goes:
   while a viewer's heartbeat is younger than ~1 s. With no viewer the ring takes
   no snapshot at all.
 * If the viewer dies nothing blocks: ``attached()`` turns False and snapshots
-  stop. If the script dies the viewer shows "session ended" and keeps what it
+  stop. If the script dies the viewer shows "session lost" and keeps what it
   received; ``close()`` (also at interpreter exit) removes the files. When the
   script ends without a close, the system frees the memory as soon as the viewer
   lets go of it, and the next listing (``list_sessions``) removes the files.

@@ -394,6 +394,7 @@ void CaliperApp::run(const caliper_host::StopRequest& stop) {
                 live_row.session = live_.status().session;
                 live_row.script = live_script_;
                 live_row.ended = !live_.status().alive && !live_.status().pending;
+                live_row.lost = live_.status().lost;
                 ctx.live = &live_row;
                 ctx.show_live = [this] { show_live_page(); };
             }

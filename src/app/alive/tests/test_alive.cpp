@@ -2091,6 +2091,13 @@ TEST_CASE("alive connection pill: starting state, GB10 live/reconnecting with ho
     caliper_host::DeviceInfo dev;
     dev.kind = CALIPER_DEV_METAL;
     dev.name = "Apple M4 Max";
+    ConnectionInput local_lost = connection_from_host_device(dev, true, false, false, false, false, true);
+    local_lost.lost = true;
+    pill = evaluate_connection_pill(local_lost);
+    CHECK(pill.state == ConnectionRouteState::ended);
+    CHECK(pill.route_short == "lost");
+    CHECK(pill.tooltip.find("local process lost") != std::string::npos);
+
     ConnectionInput local_in = connection_from_host_device(dev, true, false, true, true, false, false);
     local_in.on_apple_host = true;
     pill = evaluate_connection_pill(local_in);

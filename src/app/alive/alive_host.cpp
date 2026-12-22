@@ -821,6 +821,7 @@ void AliveHost::sync(const AliveHostFrameInput& in) {
         ci.endpoint = in.live_url;
         ci.problem = in.net_problem;
     }
+    ci.lost = conn_ended && in.live && in.live->status().lost;
     connection_pill_ = evaluate_connection_pill(ci);
 
     // 4. Tab bindings, live view stamps, freshness, and #351 snapshot loss.

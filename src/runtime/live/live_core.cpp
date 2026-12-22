@@ -876,7 +876,7 @@ void draw_status(CaliperCore* core, CaliperLiveState* L, float lw, float lh) {
                                L->net ? "waiting for the session to start" : "waiting for the script to answer");
         } else if (L->client_lost) {
             ImGui::TextColored(sternbild::to_vec4(sternbild::col::status_failed),
-                               "SESSION LOST: the script went without a close; showing the last frames received");
+                               "SESSION LOST: the script stopped unexpectedly; showing the last frames received");
         } else if (!L->client_alive) {
             ImGui::TextColored(sternbild::to_vec4(sternbild::col::status_failed),
                                "SESSION ENDED: the script is gone; showing the last frames received");
