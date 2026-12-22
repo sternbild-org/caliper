@@ -13,12 +13,12 @@ Each command maps to one Caliper MCP tool with the first dot of its name replace
 | Command | Arguments | Function |
 |---|---|---|
 | `run.list` | None | Lists the managed runs and the script that you attached yourself |
-| `run.start` | `script`, `args`, `params`, `id` | Starts a script of the workspace as a managed run |
-| `run.fork` | `run`, `params`, `id` | Refuses with `run.fork_unavailable`, because Caliper cannot fork a run |
+| `run.start` | `script`, `args`, `params`, `id`, or `kind: "inference"` with `model`, `dictionary`, `prompt` | Starts a script of the workspace, or local inference, as a managed run |
+| `run.fork` | `run`, `params`, `id`, `step`, `interventions` | Refuses with `run.fork_unavailable`, because Caliper cannot fork a run |
 | `run.stop` | `run`, `kill_after_s` | Stops a run at its next checkpoint, and ends its process after a limit |
 | `run.logs` | `run`, `lines` | Returns the last lines of the output of a run |
 
-The `script` is a path in the workspace, relative or absolute. The command fails with `run.script_refused` when the real path of the file is outside the workspace. The `params` argument is a list of at most 64 pairs of `name` and `value`, because every schema of the command table is closed. Without `id`, the runner makes the id from the file name of the script and a number, such as `train-1`. An id must match `[a-z0-9-]{1,40}`.
+The `script` is a path relative to the workspace, without a `.` or `..` part and without a link. The command fails with `run.script_refused` for any other path, and the message for a file of the workspace gives the path to use. The `params` argument is a list of at most 64 pairs of `name` and `value`, because every schema of the command table is closed. Without `id`, the runner makes the id from the file name of the script and a number, such as `train-1`. An id must match `[a-z0-9-]{1,40}`.
 
 ## Start and State
 

@@ -10,13 +10,13 @@ The run commands act on the script attached to the app. The app sends each reque
 
 | Command | Arguments | Result |
 |---|---|---|
-| `run.state` | None | `attached`, `script`, `control`, `why_not`, `state`, `step`, `steps_left`, `params`, `actions` |
-| `run.set_param` | `name`, `value` | `name`, `value`, `pending` |
-| `run.action` | `name` | `name`, `queued` |
-| `run.pause` | `op` (`pause`, `resume` or `step`), `count` (1 to 1,000,000, for `step`) | `op`, `state` |
-| `run.eval` | `values`, `buffer`, or `source` (1 to 4,194,304 finite `float32` elements), optional `shape`, `expand`, `key`, `reply`, `tag`, or `request_id` | `request_id`, `pending`, `result` |
+| `run.state` | Optional `run` | `attached`, `script`, `control`, `why_not`, `state`, `step`, `steps_left`, `params`, `actions` |
+| `run.set_param` | `name`, `value`, optional `run` | `name`, `value`, `pending` |
+| `run.action` | `name`, optional `run` | `name`, `queued` |
+| `run.pause` | `op` (`pause`, `resume` or `step`), `count` (1 to 1,000,000, for `step`), optional `run` | `op`, `state` |
+| `run.eval` | `values` or `source` (1 to 4,194,304 finite `float32` elements), optional `shape`, `expand`, `key`, `reply`, `tag`, or `request_id` | `request_id`, `pending`, `result` |
 
-`run.state` changes nothing. Its `state` is `none` before the first step of the script, then `running`, `pausing`, `paused`, `stepping` or `finished`. The key `step` is the count of `caliper.step()` calls, or null before the first one. The key `steps_left` counts the steps that remain while the run steps, and it is null otherwise. Each entry of `params` has `name`, `type` (`number`, `integer`, `boolean` or `choice`), `value`, `pending`, and when the script gave them, `min`, `max`, `log`, `choices` and `help`. Each entry of `actions` has `name`, `help`, `running` and `queued`. The keys `script` and `why_not` are absent when they do not apply.
+`run.state` changes nothing. Its `state` is `none` before the first step of the script, then `running`, `pausing`, `paused`, `stepping` or `finished`. The key `step` is the count of `caliper.step()` calls, or null before the first one. The key `steps_left` counts the steps that remain while the run steps, and it is null otherwise. Each entry of `params` has `name`, `type` (`number`, `integer`, `boolean`, `choice` or `text`), `value`, `pending`, and when the script gave them, `min`, `max`, `log`, `choices` and `help`. Each entry of `actions` has `name`, `help`, `running` and `queued`. The keys `script` and `why_not` are absent when they do not apply.
 
 `run.set_param` answers `pending: true`, because the value applies at the next step of the script. The script clamps the value to the range of the parameter. The `run` event of change `param` then carries the value after the clamp. Under `caliper.watch(model, optimizer)`, the next step is the next `optimizer.step()`.
 
@@ -56,7 +56,7 @@ A script allows control when it starts its server with `caliper.serve(control=Tr
 
 ## Read-Only Model Evaluation
 
-The command `run.eval` (`run_eval` in Caliper MCP and `cmd.run("run.eval", ...)` in `ui.luau`) evaluates a custom input tensor on the watched model. It accepts `values`, a Luau `buffer`, or a `source` slot reference, up to `4,194,304` finite `float32` elements (`16 MiB`, `eval_input_elements_max` in `registry/limits.toml`). An optional `shape` holds 1 to `8` positive integers whose product matches the element count. When `shape` is absent, the shape defaults to `[count]` for arrays and buffers, or to the resolved source shape for `source`. Optional `reply`, `expand`, `key`, and `tag` arguments select `scores` output, on-device `occlude` or `affine` batches, a per-key reply view, and a reply tag. When you send `request_id` alone, the command polls a retained reply without another forward pass.
+The command `run.eval` (`run_eval` in Caliper MCP and `cmd.run("run.eval", ...)` in `ui.luau`) evaluates a custom input tensor on the watched model. It accepts `values` or a `source` slot reference, and `values` in `ui.luau` can be a Luau buffer. An input holds up to `4,194,304` finite `float32` elements (`16 MiB`, `eval_input_elements_max` in `registry/limits.toml`). An optional `shape` holds 1 to `8` positive integers whose product matches the element count. When `shape` is absent, the shape defaults to `[count]` for arrays and buffers, or to the resolved source shape for `source`. Optional `reply`, `expand`, `key`, and `tag` arguments select `scores` output, on-device `occlude` or `affine` batches, a per-key reply view, and a reply tag. When you send `request_id` alone, the command polls a retained reply without another forward pass.
 
 For payloads up to `16,384` elements, the builder encodes little-endian IEEE-754 `float32` bytes into base64 chunks of `4,096` bytes (`data_b64`). For larger payloads such as a `3x512x512` tensor (`3 MiB`), the builder sends raw little-endian `float32` bytes as a Caliper Net v3.2 binary `Section` named `"input"` on the `Control` frame. `CommandJournal` stores compact tensor metadata (`buffer_bytes` and `shape`, or `source` and `shape`) on both success and error paths rather than full float arrays. A `3x512x512` `run.eval` buffer call records a `213 B` journal entry in `0.285 ms`.
 
@@ -68,14 +68,14 @@ Every completed evaluation publishes live sources on the watched model: `live:ev
 
 ## Intervention Commands
 
-An intervention changes a point of the model at a step boundary during a training or hosted inference run. Legacy requests pass `op: "ablate"` to zero a module output or one attention head slice. Structured requests pass `kind` (`"ablate"`, `"add"`, `"scale"`, `"clamp"`, or `"patch"`): `add` adds a scaled `vector` at `positions`, `scale` multiplies a dictionary `feature` by `multiplier`, `clamp` sets a `feature` to `value`, and `patch` substitutes clean activations from `source_prompt` (with optional `source_position`). A script offers interventions under `caliper.watch(model, optimizer)` or under a hosted inference watch (`caliper.watch(model, activations=False)`).
+An intervention changes a point of the model at a step boundary during a training or hosted inference run. Legacy requests pass `op: "ablate"` to zero a module output or one attention head slice. Structured requests pass `kind` (`"ablate"`, `"add"`, `"scale"`, `"clamp"`, or `"patch"`): `add` adds a `vector` scaled by `coefficient` at `positions`, `scale` multiplies a dictionary `feature` by `multiplier`, `clamp` sets a `feature` to `value`, and `patch` substitutes clean activations from `source_prompt` (with optional `source_position`). A script offers interventions under `caliper.watch(model, optimizer)` or under a hosted inference watch (`caliper.watch(model, activations=False)`).
 
 | Command | Arguments | Result |
 |---|---|---|
-| `intervene.points` | `match`, a glob over the point names | `points`, each with `point`, `kind` (`module` or `head`), `module`, `head`, `type` and `shape`, plus optional `probe`, `layer` and `pattern` |
-| `intervene.set` | `point`, plus `op: "ablate"` or structured `kind` (`ablate`, `add`, `scale`, `clamp`, `patch`) and optional `feature`, `positions`, `multiplier`, `value`, `vector`, `source_prompt`, `source_position`, `dictionary`, `from_step`, `until_step` | `point`, `op`, `pending: true` |
-| `intervene.clear` | `point` (with optional `op` and `feature`), or `all: true` | `cleared` (the points) and `pending: true` |
-| `intervene.list` | None | `interventions`, each with `point`, `op`, `from_step`, `until_step`, `since_step`, `state` (`pending`, `active` or `ended`), plus optional `feature`, `positions` and `error` |
+| `intervene.points` | `match`, a glob over the point names | `points`, each with `point`, `kind` (`module` or `head`), `module`, `head`, `type` and `shape`, plus optional `probe`, `layer` and `pattern`, and the `step` of the script |
+| `intervene.set` | `point`, plus `op: "ablate"` or structured `kind` (`ablate`, `add`, `scale`, `clamp`, `patch`) and optional `feature`, `positions`, `coefficient`, `multiplier`, `value`, `vector`, `source_prompt`, `source_position`, `dictionary`, `from_step`, `until_step` | `point`, `op`, `pending: true` |
+| `intervene.clear` | `point`, or `all: true` | `cleared` (the points) and `pending: true` |
+| `intervene.list` | None | `interventions`, each with `point`, `op`, `from_step`, `until_step`, `since_step`, `state` (`pending`, `active` or `ended`), plus the optional arguments of `intervene.set`, `error` and `error_code` |
 
 Each module of `model.named_modules()` is a point, with its dotted name, such as `blocks.0.attn`. A module gives heads when it has an integer attribute `num_heads`, `n_heads` or `n_head`, and one child `nn.Linear` named `out_proj`, `o_proj`, `c_proj` or `proj` whose `in_features` divides by the head count. Each head is then a point `<module>#<h>`, such as `blocks.0.attn#3`. A module of the class `nn.MultiheadAttention` gives no heads, because it never calls its `out_proj`. Multiple `scale` and `clamp` interventions can share a layer on distinct features.
 
@@ -91,11 +91,11 @@ Each module of `model.named_modules()` is a point, with its dotted name, such as
 
 The run command errors above also apply, such as `run.not_attached`.
 
-Semantic probes keep `kind: "module"` and add `probe`, `layer`, and `pattern` metadata. The `probe` value is `resid_pre`, `attn_out`, `mlp_in`, `mlp_out`, or `attn_pattern`. The `layer` value is the decoder layer index, from zero. The read-only `attn_pattern` probe uses `softmax` for attention weights. Other semantic probes set `pattern` to null. Legacy module and head points omit these fields, and the Caliper MCP tool `intervene_points` preserves the same fields.
+Semantic probes keep `kind: "module"` and add `probe`, `layer`, and `pattern` metadata. The `probe` value names the semantic form of the probe. The `layer` value is the decoder layer index, from zero. The read-only `attn_pattern` probe uses `softmax` for attention weights. Other semantic probes set `pattern` to null. Legacy module and head points omit these fields, and the Caliper MCP tool `intervene_points` preserves the same fields.
 
-## Toggle Control
+## Intervention Toggle
 
-A control of the kind `toggle` bound to `intervene:<point>` sets the ablation of the point while it is on and clears it when it is off. A toggle bound to `param:<name>` of a boolean parameter sets that parameter. The click of the person has the origin `ui`, thus it runs at once and shows no card. A toggle is disabled, with the reason beside it, when no script is attached, when the script takes no interventions, or when the model has no such point. `control.create` takes the bind `intervene:<point>`, as [Blueprint Format](../builder/blueprint-format.md) describes.
+Blueprint format 4 has no control that binds an intervention, and `control.create` refuses such a target. A piece with a UI script can draw a toggle with `ui.toggle` and send `intervene.set` or `intervene.clear` through `cmd.run`. [Controls](../builder/controls.md#custom-widgets-in-ui-pieces) lists the UI widgets that replace the retired control kinds.
 
 ## Events
 
@@ -117,7 +117,7 @@ Each event has the keys `seq`, `time`, `kind`, `panel`, `view` and `origin`. The
 
 | Kind | Cause | Keys of the kind |
 |---|---|---|
-| `pick` | A click on an item of a scene, or `selection.set` | `entity`, `primitive`, `index`, `row_id`, `position`, `fields`, `annotation`, and `pixel` for an image |
+| `pick` | A click on an item of a scene, or `selection.set` | `entity`, `primitive`, `index`, `row_id`, `position`, `fields`, `annotation`, and `pixel` for an image. A pick of a piece item has `program`, `item`, `fields` and `index` |
 | `select` | A selection in a scene, made or cleared | `entities`, `truncated` |
 | `control` | The person finished an edit of a control, or `control.set` set one | `control`, `bind`, `value`, and `key` when a shortcut made the change |
 | `state` | A state variable changed | `state`, `value`, `previous`, `writer` |
@@ -140,6 +140,7 @@ A `control` event is one event for each finished edit. A slider sends each value
 | `param` | `name`, `value`, `step` | The script applied a parameter at a step |
 | `action` | `name`, `status`, `text` | An action ended with `ok` or `error` |
 | `attach` | `attached`, `script` | A script was attached or detached |
+| `runner` | `run`, `state`, `parent`, `exit_code`, `error` | A managed run changed its state |
 | `intervene` | `point`, `op`, `step` | The script applied or ended an intervention at a step |
 
 A `chat` event has the origin `ui` and holds no text of the conversation. Its `state` is the state of the chat, and its `stamp` is the stamp of the newest change. The app adds at most one in a frame, and a text that only grows adds none. Only the origin `ui` reads the items, with `chat.get`.

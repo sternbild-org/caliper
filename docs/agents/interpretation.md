@@ -12,14 +12,14 @@ Read commands use the `read` effect.
 
 | Command | Request Fields | Result Data |
 |---|---|---|
-| `feature.dictionary` | None | Registered dictionary metadata and index identity |
+| `feature.dictionary` | Only `request_id` | Registered dictionary metadata and index identity |
 | `feature.show` | `layer` and `feature`, or `node` | Label, count, maximum, promoted tokens, example tokens |
 | `feature.examples` | `layer` and `feature`, or `node`, plus optional `limit` | Ranked 33-token windows and `live:examples.*` bindings |
 | `trace.run` | `prompt`, plus optional `max_targets`, `max_nodes`, `max_edges`, `max_n_logits`, `desired_logit_prob`, `node_threshold`, `edge_threshold`, `batch_size`, `update_interval` | Trace state, step, duration, counts, completeness |
-| `trace.status` | None | Latest trace status, diagnostics, and hosted `inference` state |
+| `trace.status` | Only `request_id` | Latest trace status, diagnostics, and hosted `inference` state |
 | `trace.read` | Optional `node_offset`, `node_limit`, `edge_offset`, `edge_limit` | Paged node and edge records, counts, next offsets |
 | `patch.sweep` | `clean_prompt`, `corrupted_prompt`, `metric` (`positive_token`, `negative_token`) | Clean and corrupted metrics, `(layers, positions)` recovery grid, `live:patch.grid` |
-| `trace.validate` | None | Zero-ablation effects for up to ten top features, Spearman correlation, sign matches |
+| `trace.validate` | Only `request_id` | Zero-ablation effects for up to ten top features, Spearman correlation, sign matches |
 
 Every command returns `request_id`, `pending`, and `result`.
 When `pending` is true, `result` is null.

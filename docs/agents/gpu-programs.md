@@ -1,6 +1,6 @@
 # GPU Programs
 
-An agent that uses Caliper MCP (`caliper-mcp`) can write a WGSL program that runs on the GPU over a live tensor of a training script. The program draws new geometry in a scene panel or new pixels in an image panel. The script runs a program in its own process on the tensor in place, and the program never writes the tensor. A program runs only in a build of Caliper App that includes the WGSL compiler library, enabled from source with `CALIPER_WGSL_FROM_SOURCE=ON`. [Run Control and Events](run-control-and-events.md) describes the intervention tools and toggle control that pair with this feature.
+An agent that uses Caliper MCP (`caliper-mcp`) can write a WGSL program that runs on the GPU over a live tensor of a training script. The program draws new geometry in a scene panel or new pixels in an image panel. The script runs a program in its own process on the tensor in place, and the program never writes the tensor. A program runs only in a build of Caliper App that includes the WGSL compiler library, enabled from source with `CALIPER_WGSL_FROM_SOURCE=ON`. [Run Control and Events](run-control-and-events.md) describes the intervention tools that pair with this feature.
 
 ## Tools
 
@@ -10,7 +10,7 @@ Each command maps to one Caliper MCP tool with the first dot of its name replace
 |---|---|---|
 | `program.create` | The keys of a program declaration, `dry_run` | Adds a program to the open blueprint |
 | `program.patch` | `id`, a merge patch, `dry_run` | Changes a program and checks it again |
-| `program.remove` | `id` | Removes a program |
+| `program.remove` | `id`, `dry_run` | Removes a program |
 | `program.status` | `id` | Returns the state of each program |
 
 The app sends each program of the open blueprint to the script that it is attached to. It sends them again after each new attachment. Without an attached script, the state of a program is `waiting`. The person's own agent needs no review card for a program, because the sandbox is always on and the panel shows the source. The review settings of the other blueprint edits apply to these edits.
@@ -88,7 +88,7 @@ Without the compiler library, `program.create` applies the edit with the warning
 
 ## Program Status
 
-`program.status` returns `programs`, and each item has the same keys. The key `host` is `script` for a program, `viewer` for the draw half of a piece, and `none` for an item that no host runs.
+`program.status` returns `programs`, and each item has the keys of the table below. A failed pass adds `failed_passes` and `last_failure`, and an instance of a piece adds `piece` and `draw`. The key `host` is `script` for a program, `viewer` for the draw half of a piece, and `none` for an item that no host runs.
 
 | Key | Value |
 |---|---|

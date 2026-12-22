@@ -31,7 +31,7 @@ A tool is an edit, a change or a read. An edit changes the open blueprint. It ha
 
 ## State Commands
 
-`state_create` takes `id` and `type`, and optionally `title`, `default`, `min`, `max`, `choices`, `x` and `dry_run`. `state_patch` takes `id` and `set`, an object with the keys to change. `state_remove` takes `id`. The three answer with `id`, `diff`, `warnings` and `applied`.
+`state_create` takes `id` and `type`, and optionally `title`, `default`, `min`, `max`, `choices`, `x` and `dry_run`. `state_patch` takes `id`, `set`, an object with the keys to change, and `dry_run`. `state_remove` takes `id` and `dry_run`. The three answer with `id`, `diff`, `warnings` and `applied`.
 
 `state_set` takes `id` and `value` and answers with `value` and `previous`. It makes the same `state` event as a control does. `state_get` takes `ids` or none and answers with `states`: for each one the `id`, the `type`, the `value`, the `default`, the `writers` and the `readers`. A writer or a reader is the place in the blueprint, such as `panel[0].options.select`.
 
@@ -45,15 +45,15 @@ A tool is an edit, a change or a read. An edit changes the open blueprint. It ha
 
 ## Selection Commands
 
-`selection_set` takes `panel` and one of three forms: `entity` with `index`, `program` with `item`, or `clear`. The form with `program` picks the element `item` of the item map of a program that draws a piece in the panel, at the cursor. Its answer holds `program`, `item`, `step`, `fields` and `index`, as [Pieces](pieces.md#selection-and-picking) describes. It makes the same `pick` event, the same fields and the same state writes as a person's pick, with the origin of the caller. For a surface, `index` is `row * columns + column` in the grid of the entity. The answer holds `fields`, the [pick fields](../builder/scene-entities.md#pick-fields), or null. `selection_get` takes `panel` and answers with the fields of the last pick. A missing item fails with `selection.bad_item`. A `program` that the blueprint lacks fails with `program.not_found`, and a piece without an item map fails with `program.bad_pick`.
+`selection_set` takes `panel` and one of three forms: `entity` with `index`, `program` with `item`, or `clear`. The form with `program` picks the element `item` of the item map of a program that draws a piece in the panel, at the cursor. Its `fields` then hold `program`, `item`, `step`, `fields` and `index`, as [Pieces](pieces.md#selection-and-picking) describes. It makes the same `pick` event, the same fields and the same state writes as a person's pick, with the origin of the caller. For a surface, `index` is `row * columns + column` in the grid of the entity. The answer holds `fields`, the [pick fields](../builder/scene-entities.md#pick-fields), or null. `selection_get` takes `panel` and answers with the fields of the last pick. A missing item fails with `selection.bad_item`. A `program` that the blueprint lacks fails with `program.not_found`, and a piece without an item map fails with `program.bad_pick`.
 
 ## Control Set
 
-`control_set` takes `id` and `value`. The value fits the kind of the control: a number, a boolean, a text, `[lo, hi]` for a range, or a list for a group with `multiple`. The tool works on a control that is bound to `value` or to a state, and it makes the same `control` event as a person's edit. It answers with the value that the control holds now. A control that is bound to a parameter, an action, an intervention or the run fails with `control.not_settable`. Those targets have their own tools: `run_set_param`, `run_action`, `run_pause` and `intervene_set`.
+`control_set` takes `id` and `value`. The value is a number, because only a slider holds a value. The tool works on a slider that is bound to `value` or to a state, and it makes the same `control` event as a person's edit. It answers with the value that the control holds now. A control that is bound to a parameter, an action, the run or the cursor fails with `control.not_settable`. Those targets have their own tools: `run_set_param`, `run_action`, `run_pause` and `cursor_set`.
 
 ## Cursor Commands
 
-`cursor_get` answers with `cursor` and `sources`. The cursor has `step`, `first`, `latest`, `live`, `playing` and `speed`. Each source that keeps steps has an `id`, the `first` and `last` step it keeps, the number of `steps` it keeps, the number it `requested`, its `bytes` and a `note`, which is null unless the budget shortened the source. A blueprint that keeps no steps fails with `cursor.no_history`, and so does a move that holds the cursor.
+`cursor_get` answers with `cursor` and `sources`. The cursor has `step`, `first`, `latest`, `live`, `playing` and `speed`. Each source that keeps steps has an `id`, the `first` and `last` step it keeps, the number of `steps` it keeps, the number it `requested`, its `bytes` and a `note`, which is null unless the budget shortened the source. `cursor_get` also works while no source keeps a step, but a move that holds the cursor then fails with `cursor.no_history`.
 
 `cursor_set` takes any of `step`, `live`, `playing` and `speed`. A step outside the kept steps goes to the nearest kept step, and the answer gives the step that the cursor took. `cursor_step` takes `count`, from -1,000 to 1,000 and not 0, and moves the cursor over that many kept steps. Both answer with `cursor`. A held cursor changes `panel_data`: its `data.cursor` states the step or the window, and the `version` changes.
 

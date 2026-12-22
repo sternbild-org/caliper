@@ -18,7 +18,7 @@ One rule specifies the commands that a widget session can use. Caliper AI and Ca
 
 The agent applies this rule to the command table, not to a fixed list. A read must change nothing. An edit must accept a boolean `dry_run` and must not delete or overwrite saved data. The commands `blueprint.set_text`, `blueprint.new`, `blueprint.open`, `instrument.open`, `layout.set`, `layout.lock`, `data.import`, and all `history`, `instrument`, and `preview` commands never enter a scope. The command `panel.render` leaves the scope when the model lacks vision. The agent answers a call to any other command as an unknown tool, and the call never reaches the app.
 
-A command whose descriptor in the command table sets `"agents": false` belongs to the user. These seven commands are `history.undo`, `history.redo`, `approval.decide`, `chat.get`, `chat.send`, `chat.cancel`, and `chat.answer`. The agent offers none of these commands as a tool in any session, general or widget. If the model calls one anyway, the agent answers as for an unknown tool.
+A command whose descriptor in the command table sets `"agents": false` belongs to the user, and [Session-Only Commands](../reference/mcp-commands.md#session-only-commands) lists these commands. The agent offers none of these commands as a tool in any session, general or widget. If the model calls one anyway, the agent answers as for an unknown tool.
 
 The agent client for Caliper API also refuses the call with `command.not_allowed` before it sends anything. That code matches the refusal code of the command layer. A table without the `agents` field opens every command to agents. To revert a change, the agent makes an ordinary edit for you to review.
 
