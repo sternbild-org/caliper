@@ -1,0 +1,51 @@
+# App Actions
+
+Caliper App receives input from the window and from [Caliper API](../agents/http-api.md).
+The window uses the `ui` origin for a person's actions. A request from another client keeps its own origin.
+The [command table](command-addition.md) sets the approval requirements.
+An agent can request a command only if its row permits agents.
+The [browser session](../agents/http-api.md#browser-session) has a separate list of permitted commands.
+
+## Window Actions
+
+The files in this table are in `src/app/application/` unless the row gives another path.
+The last column names the callers of the command.
+A direct action has no command for clients to call.
+The table names the operation that needs a command in that case.
+
+| Action | Place of State Change | Command or Direct Operation | Callers |
+|---|---|---|---|
+| Launch from a row, Enter or the command line | `instruments.cpp`, `launch_from_landing` and `launch_instrument` | Direct launch by index. `app.launch` opens a manifest ID. | Window, Caliper API and agents |
+| Automatic launch at startup | `application.cpp`, `launch_instrument` before session startup | Direct launch by index | Window |
+| Launch through the instrument route | `api.cpp`, `api_launch` calls `launch_by_id` | Direct launch by ID. The command route uses `app.launch`. | Caliper API and agents |
+| Restart a quarantined library | `instruments.cpp`, `restart_instrument` | Direct unload and restart | Window |
+| Open a saved instrument or select its tab | `instruments.cpp`, `note_blueprint_instruments`, and `frame_loop.cpp`, `finish_tab_input` | `instrument.open` | Window, Caliper API and agents |
+| Show the open document again | `instruments.cpp`, `open_blueprint_page` | Direct page selection without a file read | Window |
+| Open a blueprint outside the workspace | `instruments.cpp`, `launch_blueprint_instrument` calls `enter_file` | Direct page selection through the launch handler | Same callers as `app.launch` |
+| New instrument | `instruments.cpp`, `new_blueprint` and `note_drops` | `blueprint.new` | Window, Caliper API and agents |
+| Create, open or restore a workspace | `frame_loop.cpp` and `workspace.cpp`, `open_project_now` and `switch_workspace` | Direct workspace selection and session replacement | Window |
+| Open a demo | `demos.cpp`, `launch_builtin_demo_now` | Direct workspace selection, then `instrument.open` for a saved instrument | Window or an instrument launch |
+| Start the built-in demo or Run Again | `frame_loop.cpp` calls `start_demo_run` in `src/app/builder/demo_open.cpp` | Direct start of the shipped script. Other starts use `run.start`. | Window for the demo, clients and agents for reviewed starts |
+| Drop files | `instruments.cpp`, `note_drops`, then `BuilderPane::drop_files` in `src/app/builder/builder_pane.cpp` | `data.import` | Window, Caliper API and agents |
+| Attach from a row, a link or a managed run | `live.cpp`, `attach_session`, `attach_stream` and `frame_runner` | Direct attachment and replacement of the previous source | Window and model runner |
+| Show the attached run | `live.cpp`, `show_live_page` | Direct page selection | Window |
+| Home | `frame_loop.cpp` calls `leave_live_page`, `leave_blueprint_page` or `leave_instrument_page` after the draw | Direct return to the start screen and release of page resources | Window |
+| Detach | `live.cpp`, `detach_live` | Direct release of the attachment | Window |
+
+## Session Results
+
+A file drop uses one `data.import` job for the list of paths.
+The start screen uses the open blueprint. The live page keeps a blueprint with unsaved changes.
+If the drop needs a new blueprint, the window first submits `blueprint.new`.
+A library page refuses the drop and keeps its windows.
+
+The pane selects the new sources after the job ends.
+The journal records the import once. A second client can follow the job through
+[command events](../reference/wire-protocol.md#command-events). Only the owner can read the result of the job.
+The `app` event gives the page and attachment after the frame applies the changes.
+
+## Permissions
+
+Only a person can set a [lasting permission](code-conventions.md#limits-behaviors-and-permissions).
+The settings in `workspace.cpp`, the chat pane and the approval cards call the session directly for mode and rule changes.
+A command to approve one request gives no lasting permission.
