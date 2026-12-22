@@ -11,7 +11,8 @@ import torch
 
 from .._env_gen import CALIPER_PRESET_MANIFEST
 from .._intervention_protocol import internal_forward
-from ._memory import CleanStop, autorelease_scope
+from .._autorelease_mac import autorelease_scope
+from .._machine_budget import CleanStop
 
 
 class _HostedPresetsMixin:

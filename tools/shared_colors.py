@@ -664,8 +664,8 @@ FULL_TARGETS = (
     ("src/core/blueprint/colormaps.cpp", render_blueprint_colormaps_cpp),
     ("src/runtime/ui/sternbild_theme_colors.inc", render_sternbild_theme_colors_inc),
     ("src/runtime/scene/scene_palette.h", render_scene_palette_h),
-    ("web/src/render/palette.gen.ts", render_palette_gen_ts),
-    ("web/src/render/colormaps.gen.ts", render_colormaps_gen_ts),
+    ("sdk/js/colors/palette.gen.ts", render_palette_gen_ts),
+    ("sdk/js/colors/colormaps.gen.ts", render_colormaps_gen_ts),
     ("sdk/python/caliper/_colors_gen.py", render_python_colors_gen),
 )
 

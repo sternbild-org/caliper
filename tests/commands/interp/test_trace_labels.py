@@ -6,7 +6,7 @@ import torch
 
 from caliper.interp import Tracer, _publish
 from caliper.interp._service import InterpretationService
-from caliper.interp._memory import CleanStop
+from caliper._machine_budget import CleanStop
 from .test_service import actual
 from .test_token_labels import unpack_label
 

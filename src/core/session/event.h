@@ -3,6 +3,7 @@
 // ring, design/instruments.md, Events). The kinds and their fields are described at the top
 // of events.h. A producer, such as the blueprint runtime, includes this header alone, so
 // that it needs neither the ring nor the command queue. event.cpp defines the functions.
+#include "core/events_gen.h"
 #include <nlohmann/json.hpp>
 
 #include <cstdint>
@@ -12,10 +13,6 @@
 
 namespace caliper_builder {
 
-enum class EventKind { pick, select, control, run, blueprint, approval, program, state, cursor, chat };
-
-// "pick", "select", "control", "run", "blueprint", "approval", "program",
-// "state", "cursor", "chat".
 const char* event_kind_name(EventKind kind);
 std::optional<EventKind> event_kind_from_name(std::string_view name);
 

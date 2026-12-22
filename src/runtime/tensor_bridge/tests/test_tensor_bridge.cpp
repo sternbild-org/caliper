@@ -2,7 +2,7 @@
 // the CPU staging bytes. Headless: a StubRenderer stands in for the Metal or
 // Vulkan backend so the acceptance-rule matrix and the LUT arithmetic are
 // exercised without a window; one named "staged" has no device path. The
-// windowed pixel-exact proof lives in tests/support/gfx/gfx_main.cpp (caliper_gfx_tests,
+// windowed pixel-exact proof lives in tests/interface/gfx/gfx_tensor_bridge.cpp (caliper_gfx_tests,
 // ctest label "gfx").
 #include <doctest/doctest.h>
 
