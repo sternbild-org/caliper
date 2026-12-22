@@ -75,7 +75,7 @@ When no on-disk index exists, `LiveFeatureIndex` backs `show()`, `examples()`, a
 
 `InterpretationService` (`sdk/python/caliper/interp/_service.py`) bridges the Caliper Net wire protocol (version 3.2) `CONTROL` op `interpret` messages to step-boundary model execution. `sdk/python/caliper/_interpret_protocol.py` enforces version `1`, 256 KiB payloads, 4,096-byte strings, and depth 8. Its methods are `run.eval` and the commands of the `feature`, `trace` and `patch` groups in the [MCP Command Reference](../reference/mcp-commands.md).
 
-The service answers `trace.status` synchronously and queues up to 32 deferred requests (`interpret.busy` when full or while a trace runs). `submit()` returns `queued` immediately on the network thread, and `step()` runs queued work on the model thread at the next checkpoint. Publication methods execute inside `_publication_scope()` watch leases so watch replacements abort stale writes with `interpret.watch_changed`. Any `CleanStop` latches failure across every queued reply.
+The service answers `trace.status` synchronously and queues up to 32 deferred requests. A full queue refuses a request with `interpret.busy`. While a trace waits or runs, the service refuses a second `trace.run` with the same code. `submit()` returns `queued` immediately on the network thread, and `step()` runs queued work on the model thread at the next checkpoint. Publication methods execute inside `_publication_scope()` watch leases so watch replacements abort stale writes with `interpret.watch_changed`. Any `CleanStop` latches failure across every queued reply.
 
 The entry point `sdk/python/caliper/interp/_entry.py` starts `HostedInference` from `_hosted.py`.
 `_hosted_resources.py` supplies `load_resources()` and `fixture_resources()`.

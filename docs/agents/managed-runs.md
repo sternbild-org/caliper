@@ -12,7 +12,7 @@ Each command maps to one Caliper MCP tool with the first dot of its name replace
 
 [Run Control and Managed Run Commands](../reference/mcp-commands.md#run-control-and-managed-run-commands) lists the arguments, and [Tools](mcp-server.md#tools) says where to read the limits, the defaults and the result. `run.start` starts a script of the workspace, or local inference ([Inference Runs](interpretation.md#inference-runs)). `run.list` shows the managed runs and the script that you attached yourself, `run.logs` reads the output of a run, and `run.stop` stops a run.
 
-The path of the script is relative to the workspace, because the review card names the file that runs. Any other path fails with `run.script_refused`, and the message for a file of the workspace gives the path to use. When you give no id, the runner makes the id from the file name of the script and a number, such as `train-1`.
+The path of the script is relative to the workspace, because the review card names the file that runs. Any other path fails with `run.script_refused`, and the message for a file of the workspace gives the path to use. When you give no id, the runner makes the id from the file name of the script and a number, such as `train-1`. A local inference run gets an ID such as `inference-1`.
 
 ## Start and State
 
@@ -48,7 +48,7 @@ The app attaches to one run at a time. It attaches to a new run when that run be
 
 A panel can draw data from a run that the app does not show. The catalog source `run:<id>/<view>` names a series, heatmap, or image view of the managed run `<id>`, such as `run:train-1/loss` or `run:train-1/sample`. The runner reads each view through its own connection and keeps data until the app closes. Each series keeps at most 262,144 values, and each heatmap or image view keeps its latest snapshot. A panel draws these sources as it draws `live:<view>`.
 
-When a heatmap or image view sends step stamps with one shape, the runner keeps up to 64 snapshots per view within 64 MiB. The catalog lists the kept step numbers as `run:<id>/<view>/steps` and the stacked snapshots as `run:<id>/<view>/history`. One panel with `run:train-1/loss` and `run:train-2/loss` shows two managed runs on one step axis. `catalog.list` with the kind `run` lists all of these sources.
+When a heatmap or image view sends step stamps with one shape, the runner keeps up to 64 snapshots per view and at most 64 MiB for all views of one run. The catalog lists the kept step numbers as `run:<id>/<view>/steps` and the stacked snapshots as `run:<id>/<view>/history`. One panel with `run:train-1/loss` and `run:train-2/loss` shows two managed runs on one step axis. `catalog.list` with the kind `run` lists all of these sources.
 
 ## Errors
 

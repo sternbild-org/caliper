@@ -127,4 +127,4 @@ The pause of the run and the cursor are two things. A pause stops the script at 
 
 ## Cursor Events
 
-A step or a change between live, play and hold adds a `cursor` event. A speed change alone sends no event. [Events](../agents/run-control-and-events.md#events) lists its keys. A move by a command, a step or a key adds the change `moved`. A move by play or by a new live step adds no event, because such moves would push the decisions out of the event history. [Scene and State Tools](../agents/scene-and-state-tools.md#cursor-commands) lists the commands.
+A step or a change between live, play and hold adds a `cursor` event. A speed change alone sends no event. [Events](../agents/run-control-and-events.md#events) lists its keys. A move by a command, a step or a key adds the change `moved`. When a held cursor leaves the kept steps of every source, it moves to the first kept step and adds the change `clamped`. A move by play or by a new live step adds no event, because such moves would push the decisions out of the event history. [Scene and State Tools](../agents/scene-and-state-tools.md#cursor-commands) lists the commands.
