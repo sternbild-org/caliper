@@ -526,12 +526,12 @@ def check_probe_history(s: AgentSession, data_dir: Path, frame_log: Path, *,
             else:
                 snapshots[target] = probe_step, logits, trajectory
             expected_frames = {"class_projection": frame_step, "digit_inspector": detail_frame_step}
-            # Read the bounded frame log without waiting for another agent event at each cursor.
-            deadline = time.monotonic() + 3.0
+            # The frame log flushes in batches. Both panels must draw this cursor
+            # before the driver can move it again.
             while not complete_native_frame(target, expected_frames):
-                if time.monotonic() >= deadline:
-                    raise Fail(f"both native panels failed to draw the probe at cursor {target}")
-                time.sleep(0.02)
+                cursor = s.call("cursor_get")["cursor"]
+                if cursor["step"] != target or cursor["live"] or cursor["playing"]:
+                    raise Fail(f"cursor moved before the native draw at {target}: {cursor}")
     return kept
 
 
