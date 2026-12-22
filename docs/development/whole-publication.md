@@ -23,7 +23,7 @@ On Windows, the rename follows `std::fs::rename` of the Rust standard library. I
 
 `write_whole_file` in `sdk/python/caliper/_whole_file.py` is the same helper in Caliper Py, with the same steps and the two durabilities. It is a module of the lowest layer of Caliper Py, thus each module, Caliper AI and the interpretability package can import it. It imports only the standard library, because a child process of the app imports it before PyTorch. On Windows its rename is `os.replace`, which a reader without delete sharing blocks in the same way.
 
-A crash between the creation and the rename leaves the hidden new file in the folder. The helper does not remove such a file later, because it cannot tell it from the new file of a writer that still runs.
+A crash between the creation and the rename leaves the hidden new file in the folder. The owner of an app folder can call `remove_old_stages` when it opens the folder. The function removes only regular files with the exact name format and a modification time before the process started.
 
 ### Deferred Publication
 

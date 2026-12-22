@@ -9,6 +9,27 @@
 namespace caliper {
 namespace fs = std::filesystem;
 
+const fs::file_time_type publication_start = fs::file_time_type::clock::now();
+
+void remove_old_stages(const fs::path& folder, fs::file_time_type start) {
+    std::error_code ec;
+    if (!fs::is_directory(fs::symlink_status(folder, ec))) return;
+    for (fs::directory_iterator it(folder, ec), end; !ec && it != end; it.increment(ec)) {
+        const auto name = it->path().filename().u8string();
+        // The writer appends a dot, 16 lowercase hexadecimal digits and ".tmp".
+        constexpr std::size_t digits = 16;
+        constexpr std::string_view suffix = ".tmp";
+        const auto dot = name.rfind('.');
+        if (dot == name.npos || dot <= digits + 2 || name.compare(dot, name.npos, suffix) != 0 ||
+            name.front() != '.' || name[dot - digits - 1] != '.' ||
+            name.find_first_not_of("0123456789abcdef", dot - digits) != dot) continue;
+        std::error_code error;
+        if (!fs::is_regular_file(it->symlink_status(error))) continue;
+        const auto modified = it->last_write_time(error);
+        if (!error && modified < start) fs::remove(it->path(), error);
+    }
+}
+
 fs::path settings_destination(const fs::path& path, std::error_code& ec) {
     // Let the file system check the full chain for cycles. For a dangling
     // link, follow its relative target before the first publication.

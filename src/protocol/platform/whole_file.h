@@ -68,6 +68,11 @@ private:
                                                 FileDurability, FileAccess);
 };
 
+// At folder open, the owner can remove abandoned stages that predate this
+// process. Never sweep an export folder or the target folder of a link.
+extern const std::filesystem::file_time_type publication_start;
+void remove_old_stages(const std::filesystem::path& folder, std::filesystem::file_time_type start);
+
 // Only a setting that a person edits follows a link at its final name.
 // Keep the lock beside the original name and publish beside the destination.
 std::filesystem::path settings_destination(const std::filesystem::path& path, std::error_code& error);

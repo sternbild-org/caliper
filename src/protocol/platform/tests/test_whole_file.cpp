@@ -6,6 +6,7 @@
 #include "protocol/platform/whole_file.h"
 #include "test_temp.h"
 
+#include <chrono>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
@@ -138,4 +139,22 @@ TEST_CASE("whole file: the bounded reader never returns a prefix") {
     CHECK(result.empty());
     REQUIRE_FALSE(caliper::read_whole_file(target, contents.size(), result));
     CHECK(result == contents);
+}
+
+TEST_CASE("whole file: only a regular stage older than the process is removed") {
+    Folder folder;
+    const auto old = folder.path / ".state.json.0123456789abcdef.tmp";
+    const auto live = folder.path / ".state.json.0123456789abcdee.tmp";
+    const auto other = folder.path / ".state.json.0123456789abcdeG.tmp";
+    const auto dir = folder.path / ".state.json.0123456789abcded.tmp";
+    const auto start = caliper::publication_start;
+    for (const auto& path : {old, live, other}) std::ofstream(path) << "content";
+    fs::create_directory(dir);
+    for (const auto& path : {old, other, dir}) fs::last_write_time(path, start - std::chrono::hours(1));
+    fs::last_write_time(live, start + std::chrono::hours(1));
+    caliper::remove_old_stages(folder.path, start);
+    CHECK_FALSE(fs::exists(old));
+    CHECK(fs::exists(live));
+    CHECK(fs::exists(other));
+    CHECK(fs::is_directory(dir));
 }
