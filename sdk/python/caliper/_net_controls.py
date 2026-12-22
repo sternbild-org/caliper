@@ -110,7 +110,21 @@ class _EvaluationCommand:
 class ControlsPort:
     """The transport of caliper._controls for one server (see the module
     docstring). ``allow``: whether viewers may control. ``native``: the
-    server is caliper._net_native.NativeServer."""
+    server is caliper._net_native.NativeServer.
+
+    ``ControlsPort.attached`` makes a port. The constructor gives each field a
+    value and enters no shared list. Then ``attached`` enters the port into the
+    routes of caliper._controls, its wait hooks and the ports of programs, thus
+    no other thread can reach a port that is not complete."""
+
+    @classmethod
+    def attached(cls, server, allow: bool, native: bool) -> "ControlsPort":
+        """A complete port, entered into each shared list that serves it."""
+        port = cls(server, allow, native)
+        port.route = _controls.attach(port)
+        _controls.CONTROLS.wait_hooks.append(port._before_wait)
+        _net_programs._register(port)
+        return port
 
     def __init__(self, server, allow: bool, native: bool):
         self.server = server
@@ -131,10 +145,8 @@ class ControlsPort:
         self._posts: list = []                    # (link or None, frame, capability) to send
         self._unsent: dict = {}                   # link -> the bytes of its posts not queued yet
         self._unsent_all: dict = {}               # capability -> the same, of posts to every peer
-        self.route = _controls.attach(self)
+        self.route = None                         # the route of caliper._controls, from attached()
         self.programs = _net_programs.ProgramsPort(self)
-        _controls.CONTROLS.wait_hooks.append(self._before_wait)
-        _net_programs._register(self)
 
     # -- what caliper._controls calls (any thread) ---------------------------------------
     def broadcast_controls(self, meta, after_data: bool = False, points_rev=None) -> None:

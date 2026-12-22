@@ -66,7 +66,7 @@ An object enters a shared list, a registry or a callback list after its construc
 |---|---|---|
 | Callbacks of `MemoryPressureMonitor` | `Hub::Impl` | Constructor of `Hub::Impl` (`src/protocol/net/hub.cpp`), before the assignment of its subscription |
 | Callbacks of `MemoryPressureMonitor` | `AppSession::Impl` | Both constructors of `AppSession::Impl` (`src/app/builder/app_session.cpp`), as the last statement |
-| Routes of `caliper._controls` | `ControlsPort` | Constructor of `ControlsPort` (`sdk/python/caliper/_net_controls.py`), before its programs port |
+| Routes of `caliper._controls`, its wait hooks, the ports of programs | `ControlsPort` | `ControlsPort.attached` (`sdk/python/caliper/_net_controls.py`), after the constructor |
 | Accept loop of the Python server | `NetServer` | Constructor of `NetServer` (`sdk/python/caliper/_net.py`), before its controls port |
 | Lock descriptors for a fork | `LockFd` | Default constructor of `LockFd` (`src/compute/live/live_shm.h`), under the registry mutex |
 

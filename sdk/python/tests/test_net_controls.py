@@ -1422,7 +1422,7 @@ def test_controls_port_held_frame_does_not_mark_points_sent():
         _loop=_DummyLoop(),
         closed=False,
     )
-    port = _net_controls.ControlsPort(server, allow=True, native=False)
+    port = _net_controls.ControlsPort.attached(server, allow=True, native=False)
     try:
         sub = types.SimpleNamespace(snap=object(), snapshots_sent=0, series=None, next=0)
         link.subs[1] = sub
@@ -1523,7 +1523,7 @@ def test_controls_port_coalesced_points_preserved_before_drain():
         _loop=_DummyLoop(),
         closed=False,
     )
-    port = _net_controls.ControlsPort(server, allow=True, native=False)
+    port = _net_controls.ControlsPort.attached(server, allow=True, native=False)
     try:
         controls_key = (int(w.MsgType.CONTROLS),)
         points = [{"point": "fc", "module": "fc", "kind": "module"}]
@@ -1603,7 +1603,7 @@ def test_pause_device_copy_wait_completes_or_cancels(ctl):
         producer = SimpleNamespace(links=[])
         loop = SimpleNamespace(call_soon_threadsafe=lambda fn: None)
         server = SimpleNamespace(closed=False, ring=ring, producer=producer, _loop=loop)
-        port = _net_controls.ControlsPort(server, allow=True, native=False)
+        port = _net_controls.ControlsPort.attached(server, allow=True, native=False)
         with ctl.lock:
             ctl.state = C.RUN_PAUSED
         errors = []
@@ -1661,7 +1661,7 @@ def test_step_during_device_copy_wait_retains_its_checkpoint_count(ctl):
         closed=False, ring=ring, producer=SimpleNamespace(links=[link]),
         _loop=SimpleNamespace(call_soon_threadsafe=lambda fn: None),
     )
-    port = _net_controls.ControlsPort(server, allow=True, native=False)
+    port = _net_controls.ControlsPort.attached(server, allow=True, native=False)
     ctl.step()
     assert ctl.pause()
 

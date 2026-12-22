@@ -381,7 +381,7 @@ class NativeServer(NetServer):
         with CONTROLS.interpretation_registration_lock:
             _SERVERS.add(self)
             self._refresh_interpretation()
-        self.producer.controls = ControlsPort(self, control, native=True)
+        self.producer.controls = ControlsPort.attached(self, control, native=True)
         self._events_thread = None
         self.port = 0
         self.url = self.stream_url = None

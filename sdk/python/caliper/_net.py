@@ -1845,7 +1845,7 @@ class NetServer:
         self.url = f"http://127.0.0.1:{self.port}/?token={self.token}"
         self.stream_url = f"ws://127.0.0.1:{self.port}{_wire.PATH}?{_wire.TOKEN_PARAM}={self.token}"
         from ._net_controls import ControlsPort
-        self.producer.controls = ControlsPort(self, control, native=False)
+        self.producer.controls = ControlsPort.attached(self, control, native=False)
 
     @property
     def control(self) -> bool:
