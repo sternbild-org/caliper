@@ -241,7 +241,6 @@ public:
 
     // Parts. static_item writes the static layer, which a non-static clear keeps.
     bool set_transform(EntityId e, const Mat4& m, bool static_item = false, std::string* error = nullptr);
-    bool set_transform(EntityId e, const double m[16], bool static_item = false, std::string* error = nullptr);
     bool set_transform(EntityId e, const float m[16], bool static_item = false, std::string* error = nullptr);
     bool set_camera(EntityId e, const Pinhole& c, bool static_item = false, std::string* error = nullptr);
     bool set_batch(EntityId e, const Batch& b, bool static_item = false, std::string* error = nullptr);

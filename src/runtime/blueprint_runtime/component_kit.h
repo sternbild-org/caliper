@@ -70,7 +70,6 @@ caliper_ui::UiPanelHost* acquire_component_host(
 // ImGui context when no per-view scene provider is attached (e.g., offscreen
 // standalone draws).
 void set_component_scene_provider(caliper_ui::UiSceneProvider* provider);
-caliper_ui::UiSceneProvider* component_scene_provider();
 
 using ComponentBackendOpener = std::function<bool(
     std::unique_ptr<caliper_gfx::Backend>* owned,
@@ -83,10 +82,6 @@ const ComponentBackendOpener& component_backend_opener();
 // offscreen checks (OffscreenPanelRenderer::check_blueprint) can inspect control
 // frame_ms, runtime errors, clipped text, and overlapping text.
 void record_component_draw_output(ImGuiID host_id, const caliper_ui::UiPanelDrawOutput& output);
-
-// Returns the latest recorded draw output for `host_id` on the current ImGui
-// context, or nullopt if none has been recorded.
-std::optional<caliper_ui::UiPanelDrawOutput> last_component_draw_output(ImGuiID host_id);
 
 // Clears / returns the most recently drawn component's draw output on the
 // current ImGui context, regardless of host_id.
