@@ -9,6 +9,7 @@
 #include "cli/cli.h"
 #include "runtime/instrument_host/host_version.h"
 #include "protocol/net/json.h"
+#include "protocol/platform/whole_file.h"
 
 #include <algorithm>
 #include <cctype>
@@ -226,25 +227,11 @@ bool read_file_text(const fs::path& path, std::string* out, std::string* error) 
 bool write_file_atomic(const fs::path& path, const std::string& text, std::string* error) {
     std::error_code ec;
     fs::create_directories(path.parent_path(), ec);
-    const fs::path tmp = path.string() + ".tmp";
-    {
-        std::ofstream f(tmp, std::ios::binary | std::ios::trunc);
-        if (!f) {
-            if (error) *error = "cannot open " + tmp.string();
-            return false;
-        }
-        f << text;
-        f.flush();
-        if (!f) {
-            if (error) *error = "failed writing " + tmp.string();
-            return false;
-        }
-    }
-    fs::rename(tmp, path, ec);
+    // The receipt of a demo and its shell file serve the person after a restart,
+    // thus disk durability.
+    ec = caliper::write_whole_file(path, text, caliper::FileDurability::disk);
     if (ec) {
-        std::error_code rm_ec;
-        fs::remove(tmp, rm_ec);
-        if (error) *error = "cannot rename " + tmp.string() + " to " + path.string() + ": " + ec.message();
+        if (error) *error = "cannot write " + path.string() + ": " + ec.message();
         return false;
     }
     return true;

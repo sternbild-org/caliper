@@ -2,6 +2,7 @@
 // The command owns its resources. The signal handler can stop the active hub.
 #include "cli/cli.h"
 #include "cli/new_template.h"
+#include "protocol/platform/whole_file.h"
 #include "protocol/caliper_versions.gen.h"
 #include "protocol/net/hub.h"
 #include "protocol/net/json.h"
@@ -138,20 +139,11 @@ inline int check_folder(const std::string& folder, InstrumentLoader& L,
     return failing;
 }
 
-// Writes `text` to `path` through a temporary file renamed over it.
+// Publishes `text` whole at `path` through the file helper. The files of
+// `caliper new` are the first files of an instrument of the person, thus disk
+// durability.
 inline bool write_file(const fs::path& path, const std::string& text) {
-    const fs::path tmp = path.string() + ".tmp";
-    {
-        std::ofstream f(tmp, std::ios::binary | std::ios::trunc);
-        if (!f) return false;
-        f << text;
-        f.flush();
-        if (!f) return false;
-    }
-    std::error_code ec;
-    fs::rename(tmp, path, ec);
-    if (ec) fs::remove(tmp, ec);
-    return !ec;
+    return !caliper::write_whole_file(path, text, caliper::FileDurability::disk);
 }
 
 bool install_all(const std::vector<InstallCopy>& copies, std::string& error,

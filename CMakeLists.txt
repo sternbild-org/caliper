@@ -369,6 +369,7 @@ add_library(caliper_cli_setup STATIC
     src/cli/cli_demo.cpp)
 target_include_directories(caliper_cli_setup PUBLIC ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(caliper_cli_setup PUBLIC caliper::sdk caliper_app_paths caliper_net)
+target_link_libraries(caliper_cli_setup PRIVATE caliper_whole_file)
 set_target_properties(caliper_cli_setup PROPERTIES
     CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON POSITION_INDEPENDENT_CODE ON)
 
