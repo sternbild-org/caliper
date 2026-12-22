@@ -142,9 +142,6 @@ void TabActivityTracker::set_active_tab(std::string_view tab_id) {
 
     TabState& tab = ensure_tab(tab_id);
     tab.has_unread_data = false;
-    if (tab.has_direct_revision) {
-        tab.seen_direct_revision = tab.current_direct_revision;
-    }
     for (const std::string& source_key : tab.bound_sources) {
         const auto rev_it = source_revisions_.find(source_key);
         if (rev_it != source_revisions_.end()) {
@@ -203,16 +200,14 @@ void TabActivityTracker::bind_tab_sources(std::string_view tab_id, std::vector<s
     if (tab_id == active_tab_) {
         tab.has_unread_data = false;
     } else {
-        bool unread = tab.has_direct_revision && tab.current_direct_revision > tab.seen_direct_revision;
-        if (!unread) {
-            for (const std::string& key : tab.bound_sources) {
-                const auto rev_it = source_revisions_.find(key);
-                if (rev_it == source_revisions_.end()) continue;
-                const auto seen_it = tab.seen_source_revisions.find(key);
-                if (seen_it == tab.seen_source_revisions.end() || rev_it->second > seen_it->second) {
-                    unread = true;
-                    break;
-                }
+        bool unread = false;
+        for (const std::string& key : tab.bound_sources) {
+            const auto rev_it = source_revisions_.find(key);
+            if (rev_it == source_revisions_.end()) continue;
+            const auto seen_it = tab.seen_source_revisions.find(key);
+            if (seen_it == tab.seen_source_revisions.end() || rev_it->second > seen_it->second) {
+                unread = true;
+                break;
             }
         }
         tab.has_unread_data = unread;
@@ -260,29 +255,6 @@ void TabActivityTracker::observe_source_revision(std::string_view source_key, st
     }
 }
 
-void TabActivityTracker::observe_tab_revision(std::string_view tab_id, std::uint64_t revision) {
-    if (tab_id.empty()) return;
-
-    TabState& tab = ensure_tab(tab_id);
-    if (!tab.has_direct_revision) {
-        tab.has_direct_revision = true;
-        tab.seen_direct_revision = revision;
-        tab.current_direct_revision = revision;
-        return;
-    }
-
-    if (revision <= tab.current_direct_revision) {
-        return;
-    }
-    tab.current_direct_revision = revision;
-    if (tab_id == active_tab_) {
-        tab.seen_direct_revision = revision;
-        tab.has_unread_data = false;
-    } else if (revision > tab.seen_direct_revision) {
-        tab.has_unread_data = true;
-    }
-}
-
 void TabActivityTracker::observe_source_loss(const SourceLossReport& report) {
     if (report.source_key.empty()) return;
 
@@ -299,25 +271,12 @@ void TabActivityTracker::observe_source_loss(const SourceLossReport& report) {
     }
 }
 
-void TabActivityTracker::observe_tab_loss(std::string_view tab_id, const SourceLossReport& report) {
-    if (tab_id.empty()) return;
-
-    TabState& tab = ensure_tab(tab_id);
-    LossState& tab_loss = tab.losses[report.source_key];
-    if (apply_loss_state(tab_loss, report, nullptr)) {
-        rebuild_loss_summary(tab);
-    }
-}
-
 void TabActivityTracker::reset_run_epoch() {
     source_revisions_.clear();
     source_losses_.clear();
     for (auto& entry : tabs_) {
         TabState& tab = entry.second;
         tab.seen_source_revisions.clear();
-        tab.has_direct_revision = false;
-        tab.seen_direct_revision = 0;
-        tab.current_direct_revision = 0;
         tab.has_unread_data = false;
         tab.losses.clear();
         tab.lost_events = 0;
@@ -339,16 +298,6 @@ TabMark TabActivityTracker::mark_for(std::string_view tab_id) const {
     mark.lost_events = tab.lost_events;
     mark.loss_tooltip = tab.loss_tooltip;
     return mark;
-}
-
-void TabActivityTracker::remove_tab(std::string_view tab_id) {
-    const auto it = tabs_.find(tab_id);
-    if (it != tabs_.end()) {
-        tabs_.erase(it);
-    }
-    if (active_tab_ == tab_id) {
-        active_tab_.clear();
-    }
 }
 
 void TabActivityTracker::clear() {

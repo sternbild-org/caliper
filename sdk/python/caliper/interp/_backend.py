@@ -34,8 +34,9 @@ from ._graph import (
     SHOW_MORE_NODE_THRESHOLD,
     resolve_pruning_thresholds,
 )
+from .._autorelease_mac import autorelease_scope
 from ._labels import token_label
-from ._memory import autorelease_scope, buffer_batch_pool_scope
+from ._memory import buffer_batch_pool_scope
 
 _device.enable_transformer_backend()
 

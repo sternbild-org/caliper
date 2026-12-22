@@ -1,0 +1,140 @@
+# Each kind lists only the public fields because producers also hold private data.
+schema_version = 1
+
+[envelope]
+seq = { type = "integer", minimum = 1, description = "Event number. Zero marks the cursor before the first event." }
+time = { type = "string", description = "UTC time in ISO 8601 format with milliseconds." }
+kind = { "$use" = "event_kind", description = "What happened." }
+panel = { type = ["string", "null"], description = "Panel or control ID, or null outside a panel." }
+view = { type = ["string", "null"], description = "Stream name for a pick or selection, or null." }
+origin = { type = "string", enum = ["ui", "builder", "agent", "mcp", "api", "script"], description = "Source of the event. The app reports host state as ui." }
+
+[kinds]
+pick = ["entity", "primitive", "index", "row_id", "position", "pixel", "fields", "program", "item", "annotation"]
+select = ["entities", "truncated"]
+control = ["control", "bind", "value", "key"]
+run = ["change", "state", "step", "name", "value", "status", "text", "attached", "script", "run", "parent", "exit_code", "error", "point", "op"]
+blueprint = ["command", "event", "instrument"]
+approval = ["approval", "command", "state", "target"]
+program = ["program", "change", "host", "half", "pass", "code", "message", "line", "column"]
+state = ["state", "value", "previous", "writer"]
+cursor = ["change", "step", "first", "latest", "playing", "speed"]
+chat = ["state", "stamp"]
+
+job = ["job", "label", "state", "progress", "message", "reason"]
+app = ["page", "workspace", "instrument", "attached", "attachment", "run"]
+
+[causes]
+pick = "A click on an item of a scene, or `selection.set`"
+select = "A selection in a scene, made or cleared"
+control = "The person finished an edit of a control, or `control.set` set one"
+state = "A state variable changed"
+cursor = "The time cursor changed"
+run = "The attached script changed"
+blueprint = "A command changed the open blueprint"
+approval = "A card asked or was decided"
+program = "A program changed its state or issued a warning ([GPU Programs](gpu-programs.md#program-events))"
+chat = "An item of the side chat conversation appeared or changed its status, or the header of the chat changed ([Conversation Commands](side-chat.md#conversation-commands))"
+job = "The job system reports a change"
+app = "The page, instrument, workspace or attachment changes"
+
+# Host modules consume these complete records without a JSON dependency.
+# Other kinds use the same public schema but can omit fields by operation.
+[records]
+job = { state = ["accepted", "started", "progress", "done", "failed", "cancelled", "removed"] }
+app = {}
+
+[fields]
+index = { type = ["integer", "array"], items = { type = "integer" }, description = "Batch index or tensor indices from the item map. A missing coordinate has the sentinel -1." }
+# Indices, stamps and source positions are unsigned. Zero also represents an absent source position.
+item = { type = "integer", minimum = 0, description = "pick of a piece's item: the element index in the item map's resource." }
+row_id = { type = ["integer", "null"], description = "pick: the item's row in the script's source tensor, or null when the scene does not say." }
+# The scene point has x, y and z coordinates. Image pixels have only x and y.
+position = { type = ["array", "null"], minItems = 3, maxItems = 3, items = { type = "number" }, description = "pick: the point hit, in scene coordinates, or null without depth." }
+pixel = { type = "array", minItems = 2, maxItems = 2, items = { type = "integer" }, description = "pick on an image: the pixel, x then y." }
+truncated = { type = "boolean", description = "True if the selection exceeded the item limit." }
+fields = { description = "Pick fields or item map values by name." }
+annotation = { type = "string", description = "pick: the id of the annotation that was picked." }
+key = { type = "string", description = "control: the shortcut key that made the change, when a key did." }
+control = { type = "string", description = "control: the control's id." }
+bind = { type = "string", description = "control: the control's target, such as param:lr." }
+change = { type = "string", enum = ["state", "param", "action", "attach", "runner", "intervene", "compiled", "warned", "failed", "refused", "stopped", "live", "held", "playing", "moved", "clamped"], description = "Change to the time cursor, run or program." }
+state = { type = "string", description = "Job phase, approval status, state variable ID, run state or chat state, according to the event kind." }
+stamp = { type = "integer", minimum = 0, description = "chat: the stamp of the conversation's newest change; chat.get with an older since reads what changed." }
+step = { type = ["integer", "null"], description = "Step of the script or cursor. Null before the first step." }
+first = { type = "integer", description = "cursor: the first kept step." }
+latest = { type = "integer", description = "cursor: the newest kept step." }
+playing = { type = "boolean", description = "cursor: whether the cursor plays." }
+speed = { type = "number", description = "cursor: the play speed in steps per second." }
+previous = { description = "state: the value before the change." }
+writer = { type = "string", description = "state: what wrote the value, such as a control id, a panel id or a command." }
+name = { type = "string", description = "run with change param or action: the parameter's or the action's name." }
+value = { description = "New control or state value, or the parameter value that the script applied." }
+status = { type = "string", enum = ["ok", "error"], description = "run with change action: how the action ended." }
+text = { type = "string", description = "run with change action: the text the action returned, or its error message." }
+attached = { type = "boolean", description = "True while a live source is attached, even before it sends its session ID." }
+script = { type = "string", description = "run with change attach: the attached script's name." }
+command = { type = "string", description = "blueprint and approval: the command, such as panel.create." }
+event = { type = "string", enum = ["do", "undo", "redo"], description = "blueprint: whether the command was done, undone or redone." }
+instrument = { type = "string", description = "Instrument ID of the open blueprint or app page. Empty outside an instrument." }
+approval = { type = "string", description = "approval: the approval's id." }
+target = { type = "string", description = "approval of a run command: the parameter or the action it names." }
+run = { type = "string", description = "Managed run ID. Empty on an app page without a managed run." }
+parent = { type = ["string", "null"], description = "run with change runner: the run a fork started from, or null." }
+exit_code = { type = ["integer", "null"], description = "run with change runner: the exit code once the process ended, else null." }
+error = { type = ["string", "null"], description = "run with change runner: why the run failed, else null." }
+point = { type = "string", description = "run with change intervene: the intervention point." }
+op = { type = ["string", "null"], description = "run with change intervene: the op applied, or null when the point's interventions were cleared." }
+program = { type = "string", description = "ID of the program that sent the event or drew the item." }
+half = { type = "string", enum = ["derive", "draw"], description = "program of an instance of a piece: the half that compiled, warned, was refused or stopped." }
+pass = { type = ["integer", "null"], minimum = 0, description = "program of an instance of a piece: the index of the pass in its half, or null for the whole half." }
+host = { type = "string", enum = ["script", "viewer"], description = "program: where it compiled, warned, was refused or stopped." }
+code = { type = "string", description = "program with change warned, refused or stopped: a stable code, such as program.writes_input." }
+message = { type = "string", description = "Last job message or program diagnostic." }
+line = { type = "integer", minimum = 0, description = "program with change refused: the line in the source, or 0." }
+column = { type = "integer", minimum = 0, description = "program with change refused: the column in the source, or 0." }
+job = { type = "integer", description = "Job ID. Caliper App reserves zero for submissions without an ID." }
+label = { type = "string", description = "Job name in the tray." }
+progress = { type = "number", minimum = 0, maximum = 1, description = "Fraction complete, as caliper.jobs.v1 specifies. Zero before the first report." }
+reason = { type = "string", description = "Cause of failure or cancellation. Empty for other states." }
+page = { type = "string", enum = ["landing", "instrument", "live", "blueprint"], description = "Page on display." }
+workspace = { type = "string", description = "Workspace name without the local path." }
+attachment = { type = "string", description = "Attachment ID, or an empty string when absent." }
+
+# Picks and selections use the same wire names for the entity and its scene part.
+[fields.entity]
+type = "string"
+description = "pick: the entity path of the item picked."
+
+[fields.primitive]
+type = "string"
+description = "pick: the scene part of the item, such as points or boxes."
+
+# The selection codec bounds the entity list. Each entry pairs item indices with source rows.
+[fields.entities]
+type = "array"
+maxItems = 256
+description = "select: the items selected by entity; empty when the selection was cleared."
+
+[fields.entities.items]
+type = "object"
+additionalProperties = false
+required = ["entity", "primitive", "indices", "row_ids"]
+
+[fields.entities.items.properties.entity]
+type = "string"
+description = "The entity path."
+
+[fields.entities.items.properties.primitive]
+type = "string"
+description = "The scene part."
+
+[fields.entities.items.properties.indices]
+type = "array"
+items = { type = "integer" }
+description = "The items' indices in the batch."
+
+[fields.entities.items.properties.row_ids]
+type = "array"
+items = { type = ["integer", "null"] }
+description = "The items' rows in the source tensor."

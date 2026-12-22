@@ -81,6 +81,10 @@ _HOST_HEADROOM_SHARE = 0.80
 _FALLBACK_INTERP_FLOOR_BYTES = 1 << 30
 
 
+class CleanStop(RuntimeError):
+    """A resource limit or signal requests a checkpoint and exit."""
+
+
 @dataclass(frozen=True)
 class BudgetShareRule:
     """RAM-derived budget rule: ``max(floor_bytes, int(ram_bytes * share))`` with no ceiling."""

@@ -391,6 +391,52 @@ int caliper_core_view_readback(CaliperCore* core, const char* name, void* buf, s
  */
 int caliper_core_colormap_lut(int32_t colormap, uint32_t out256[256]);
 
+/* --- Copy counters and frame statistics ---------------------------------- */
+
+/** Copies for one view name, across all updates and since its last update. */
+typedef struct CaliperViewCopies {
+    size_t struct_size;
+    uint64_t copies, copy_bytes;
+    uint64_t last_copies, last_copy_bytes;
+} CaliperViewCopies;
+
+/**
+ * Read counters for a tensor or live view on the frame thread. Set struct_size
+ * to sizeof(CaliperViewCopies). Return 1 on success, or 0 for an unknown
+ * name, a null argument or a short output buffer.
+ */
+int caliper_core_view_copies(const CaliperCore* core, const char* name, CaliperViewCopies* out);
+
+/**
+ * Copy counts cover completed frames. The window starts at canvas attachment
+ * or the last reset. Timing fields apply only when recorded is nonzero.
+ */
+typedef struct CaliperFrameStats {
+    size_t struct_size;
+    uint64_t frames, last_frame_copies, last_frame_copy_bytes;
+    uint64_t window_frames, copies, copy_bytes;
+    int recorded;
+    double frame_ms_p50, frame_ms_p99, frame_ms_max;
+    double update_gpu_ms_p50, update_gpu_ms_p99;
+    uint64_t update_gpu_n;
+    double draw_gpu_ms_p50, draw_gpu_ms_p99;
+    uint64_t draw_gpu_n;
+    double frame_gpu_ms_p50, frame_gpu_ms_p99;
+    uint64_t frame_gpu_n;
+} CaliperFrameStats;
+
+/** The path belongs to the renderer and stays valid only during the call. */
+typedef void (*CaliperUpdateCountFn)(void* userdata, const char* path, uint64_t count);
+
+/**
+ * Read the window on the frame thread. Set struct_size to sizeof(CaliperFrameStats).
+ * A nonzero reset starts a new window after this snapshot. If on_update is
+ * non-null, it receives each recorded path count before this function returns.
+ * Return 1 on success, or 0 if the canvas or output buffer is unavailable.
+ */
+int caliper_core_frame_stats(CaliperCore* core, CaliperFrameStats* out, int reset,
+                             CaliperUpdateCountFn on_update, void* userdata);
+
 /* --- Version -------------------------------------------------------------- */
 
 /**
@@ -407,7 +453,8 @@ int caliper_core_colormap_lut(int32_t colormap, uint32_t out256[256]);
 /**
  * The minor version of this header. It counts additive sections within the current major version.
  */
-#define CALIPER_EMBED_VERSION_MINOR 0
+/* Copy counters add calls without a change to any previous struct. */
+#define CALIPER_EMBED_VERSION_MINOR 1
 /** The patch version of this header. It counts library fixes that change no declaration. */
 #define CALIPER_EMBED_VERSION_PATCH 0
 /**

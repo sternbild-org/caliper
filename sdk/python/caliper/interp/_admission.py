@@ -6,9 +6,10 @@ from pathlib import Path
 
 from .. import _device
 
+from .._machine_budget import CleanStop
+
 
 def _admit_load(memory, required, stage):
-    from ._memory import CleanStop
     memory.check(stage)
     if memory.peak + required > memory.limit:
         raise CleanStop("model allocation exceeds the process memory limit")

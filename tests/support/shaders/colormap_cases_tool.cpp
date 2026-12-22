@@ -10,7 +10,7 @@
 // (u32 bits) and the expected (u32 packed RGBA).
 //
 // Plain C++17 with no GPU. Outside CMake (the web workflow) it builds with one command:
-//   c++ -std=c++17 -O2 -Isrc/host -Isdk/include -Itests tests/support/shaders/colormap_cases_tool.cpp \
+//   c++ -std=c++17 -O2 -Isrc -Isdk/instrument/include -Itests tests/support/shaders/colormap_cases_tool.cpp \
 //       src/runtime/tensor_bridge/tensor_bridge.cpp -o caliper_colormap_cases
 #include "colormap_cases.h"
 

@@ -1263,7 +1263,7 @@ copies = [{ file = "src/protocol/base/machine_budget.h", pattern = "CALIPER_HIST
         )
         self._write(
             self.root,
-            "web/src/element.ts",
+            "sdk/js/element.ts",
             "customElements.define('caliper-view', class extends HTMLElement {});\n",
         )
 
@@ -1578,7 +1578,7 @@ class EnvRegistryTest(RegistryFixtureMixin, unittest.TestCase):
         )
         self._write(
             root,
-            "web/src/index.ts",
+            "sdk/js/index.ts",
             'export const READY = true;\n',
         )
         self._write(
@@ -1684,6 +1684,7 @@ class EnvRegistryTest(RegistryFixtureMixin, unittest.TestCase):
 
         cases = (
             ("src/new_var.cpp", 'const char* v = std::getenv("CALIPER_NEW_VAR");\n'),
+            ("src/app/api/tests/test_api.cpp", 'const char* v = std::getenv("CALIPER_NEW_VAR");\n'),
             ("src/raw_var.cpp", 'const char* s = R"wgsl(use CALIPER_NEW_VAR here)wgsl";\n'),
             ("src/escaped_var.cpp", 'const char* s = "header\\nCALIPER_NEW_VAR=1";\n'),
             ("sdk/python/new_var.py", 'import os\nVAL = os.environ.get("CALIPER_NEW_VAR")\n'),
@@ -1781,7 +1782,7 @@ export function read(loader: { CALIPER_VIEWS_KINDS?: string[] }, s: string) {
         )
         self._write(
             self.root,
-            "web/src/names.gen.ts",
+            "sdk/js/names.gen.ts",
             'export const FIXED = { env_prefix: "CALIPER_UNREGISTERED_GEN" } as const;\n',
         )
 
@@ -1995,10 +1996,10 @@ copies = [
 category = "element"
 value = "caliper-view"
 summary = "Primary custom element for browser views."
-source = "Registered in web/src/element.ts."
+source = "Registered in sdk/js/element.ts."
 status = "active"
 copies = [
-    { file = "web/src/element.ts", pattern = "customElements\\\\.define\\\\('(?P<value>[^']+)'" },
+    { file = "sdk/js/element.ts", pattern = "customElements\\\\.define\\\\('(?P<value>[^']+)'" },
 ]
 
 [fixed.instrument_manifest_ext]
@@ -2149,7 +2150,7 @@ class NamesRegistryTest(RegistryFixtureMixin, unittest.TestCase):
         )
         self._write(
             root,
-            "web/src/element.ts",
+            "sdk/js/element.ts",
             "customElements.define('caliper-view', class extends HTMLElement {});\n",
         )
 
@@ -3362,7 +3363,7 @@ copies = [{ file = "src/env_use.cpp", pattern = "CALIPER_SINGLE" }]
         scanned = {rel for _, rel in registry._iter_retired_scan_files(self.root)}
         self.assertNotIn("registry/names.toml", scanned)
         self.assertNotIn(registry.NAMES_DOC_REL, scanned)
-        self.assertIn("web/src/element.ts", scanned)
+        self.assertIn("sdk/js/element.ts", scanned)
 
     def test_examples_add_executable_exempted_while_root_and_src_fail(self):
         code, _, stderr = self._run_main(["--root", str(self.root), "--write", "names"])

@@ -1,24 +1,20 @@
-"""Resource loading, fixture setup, and checkpoint validation for hosted inference."""
+"""Resource loading and fixture setup for hosted inference."""
 from __future__ import annotations
 
 from .. import _device
 
 from inspect import Parameter, signature
-import json
-import math
 import os
 from pathlib import Path
 
 import torch
 
+from .._autorelease_mac import autorelease_scope
 from .._env_gen import CALIPER_AGENT_OFFLINE, CALIPER_FEATURE_INDEX
 from ._backend import load_backend
 from ._index import FeatureIndex, LiveFeatureIndex, build_index
-from ._memory import MemoryGuard, autorelease_scope
+from ._memory import MemoryGuard
 
-CHECKPOINT_FORMAT = "caliper.inference"
-CHECKPOINT_BYTES = 4 * 1024 * 1024
-CHECKPOINT_VALUES = 262144
 DEFAULT_PROMPT = "He saw a carrot and had to grab it, his hunger was like a starving"
 READ_ONLY_PARAMS = frozenset({
     "output.baseline",
@@ -36,41 +32,6 @@ def _accepts_kwarg(fn, name: str) -> bool:
         name in parameters
         and parameters[name].kind in (Parameter.POSITIONAL_OR_KEYWORD, Parameter.KEYWORD_ONLY)
     )
-
-
-def checkpoint_metadata(value) -> bool:
-    """Validate bounded JSON checkpoint metadata."""
-    count = 0
-
-    def valid(item, depth=0):
-        nonlocal count
-        count += 1
-        if depth > 8 or count > CHECKPOINT_VALUES:
-            return False
-        if item is None or type(item) is bool:
-            return True
-        if type(item) is int:
-            return abs(item) < 2**53
-        if type(item) is float:
-            return math.isfinite(item)
-        if type(item) is str:
-            return len(item.encode("utf-8")) <= 4096
-        if type(item) is list:
-            return len(item) <= 16384 and all(valid(v, depth + 1) for v in item)
-        if type(item) is dict:
-            return len(item) <= 64 and all(
-                type(k) is str and len(k.encode("utf-8")) <= 63 and valid(v, depth + 1)
-                for k, v in item.items()
-            )
-        return False
-
-    try:
-        if type(value) is dict and valid(value):
-            raw = json.dumps(value, ensure_ascii=False, allow_nan=False).encode("utf-8")
-            return len(raw) <= CHECKPOINT_BYTES
-    except (ValueError, UnicodeError):
-        pass
-    return False
 
 
 class _FixtureDisplay:

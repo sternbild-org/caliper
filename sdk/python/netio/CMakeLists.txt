@@ -71,7 +71,7 @@ if(NETIO_ASAN AND EXISTS ${REPO}/src/protocol/net/tests/test_net_wire.cpp)
     endif()
     caliper_fetch_doctest()
     add_executable(netio_net_tests ${REPO}/tests/support/test_main.cpp ${REPO}/src/protocol/net/tests/test_net_wire.cpp
-                   ${REPO}/src/protocol/net/tests/test_net_ws.cpp ${REPO}/src/protocol/net/tests/test_net_wire_32.cpp)
+                   ${REPO}/src/protocol/net/tests/test_net_ws.cpp ${REPO}/tests/commands/test_net_wire_32.cpp)
     target_compile_definitions(netio_net_tests PRIVATE CALIPER_TEST_SOURCE_ROOT="${REPO}")
     target_link_libraries(netio_net_tests PRIVATE netio_net doctest::doctest)
 endif()

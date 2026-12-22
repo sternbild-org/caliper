@@ -45,7 +45,7 @@ Probe WebGPU in every mode, and run the self-tests:
 
 ```sh
 .venv/bin/python -m tests.support.headless.browser
-.venv/bin/python -m pytest tests/support/headless
+.venv/bin/python -m pytest tests/interface/headless
 ```
 
 Both screenshot commands print pixel statistics as JSON. The notebook command also prints what WebGPU offers inside the JupyterLab page and JupyterLab's Content-Security-Policy. Common options are `--wait-for` (a CSS selector or a JavaScript predicate such as `"() => window.ready === true"`), `--nonblank` (a selector whose elements must all be non-blank), `--mode`, `--viewport 1280x800`, `--scale 2`, `--settle` and `--timeout`. Without `--timeout`, a command waits for its conditions with no time limit. The notebook command adds `--frontend lab|notebook`, `--theme light|dark`, `--idle`, `--python` and `--env NAME=VALUE`.
