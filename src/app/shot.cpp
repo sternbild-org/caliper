@@ -1,6 +1,6 @@
 // Windowless app entry point for caliper shot. The frame thread owns the
 // session and offscreen canvas. A launch or capture error fails the command.
-#include "app/shell/shot.h"
+#include "app/shot.h"
 
 #include "protocol/caliper_codes.gen.h"
 #include "app/api/app_api.h"

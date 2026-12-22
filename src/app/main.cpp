@@ -3,7 +3,7 @@
 #include "app/application/application.h"
 #include "app/api/app_api.h"
 #include "app/platform/login_shell_env.h"
-#include "app/shell/shot.h"
+#include "app/shot.h"
 #include "cli/cli.h"
 #include "core/names_gen.h"
 #include "protocol/base/app_paths.h"
@@ -59,7 +59,7 @@ int main(int argc, char** argv) {
 #endif
     if (cl.command == Command::Shot) {
         // The instrument page drawn into an offscreen canvas and written as a
-        // PNG (shell/shot.h). No window, no GLFW, no Dock icon.
+        // PNG (shot.h). No window, no GLFW, no Dock icon.
         return caliper_host::run_shot(cl);
     }
     if (cl.command != Command::Run && cl.command != Command::Dev) {

@@ -30,7 +30,7 @@
 // The command layer's endpoints are served once set_command_gateway() gives
 // the server a gateway; take() then also hands their requests to it.
 //
-// The caller answers the calls of the frame thread itself (application/api.cpp, shell/shot.cpp):
+// The caller answers the calls of the frame thread itself (application/api.cpp, shot.cpp):
 // instruments with instruments_json() (cli.h), launch by its own navigation, and
 // capture by reading back a frame it drew: shot reads its offscreen canvas at
 // the end of a frame, and the app the frame its window presents
