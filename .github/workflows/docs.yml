@@ -14,6 +14,7 @@ on:
             'web/wasm/emscripten-version.txt', 'AGENTS.md', 'CLAUDE.md', 'CONTRIBUTING.md', 'README.md',
             'src/core/commands/command_table.json', 'src/core/commands/command_rows.gen.h',
             'tools/registry_commands.py', 'tools/registry_command_types.py', 'tools/registry_command_docs.py',
+            'tools/registry_command_bindings.py', 'sdk/python/caliper/agent/_commands_gen.py',
             'src/compute/programs/piece.h',
             'src/compute/programs/pieces.h',
             'src/compute/programs/piece_checks.cpp',
@@ -38,7 +39,7 @@ on:
             'src/cli/demos_gen.h', 'src/cli/demos.gen.json',
             'src/protocol/caliper_codes.gen.h',
             'web/src/versions.gen.ts', 'web/src/env.gen.ts', 'web/src/names.gen.ts',
-            'web/src/codes.gen.ts',
+            'web/src/codes.gen.ts', 'web/src/commands.gen.ts',
             '.github/pull_request_template.md', '.github/workflows/docs.yml']
   workflow_dispatch:
 permissions:
