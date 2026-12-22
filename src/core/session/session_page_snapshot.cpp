@@ -18,6 +18,7 @@
 
 #include <algorithm>
 #include <cstdio>
+#include <functional>
 #include <limits>
 #include <map>
 #include <set>
@@ -319,6 +320,9 @@ struct PageSnapshotCache {
     // The runner's last list: a frame never waits on the runner, thus while a start holds its lock the last
     // list stands, as on the app's page (ProjectLoading::run_status()).
     std::vector<RunEntry> run_entries;
+    // Only fields visible to the page contribute to the version. Keep the values for the next comparison.
+    nlohmann::json run_fields;
+    std::uint64_t run_version = 0;
     std::uint64_t identity = 0;
     std::shared_ptr<const PageFrame> frame;
     std::string frame_version;
@@ -532,8 +536,16 @@ PageRead Session::Impl::read_page(PageSnapshotCache& c, const ShownDocument& sho
             if (actions.count(ra.name)) kept_actions.push_back(std::move(ra));
         run_state->actions = std::move(kept_actions);
         progress = control->progress_state();
-        m.str(run_state_snapshot_json(*run_state).dump());
-        m.str(progress.dump());
+        json fields = run_state_snapshot_json(*run_state);
+        if (!c.frame || !c.frame->run_state || fields != c.run_fields || progress != c.frame->progress) {
+            // The version belongs to this workspace session. Hash the values without a text encoding.
+            Mix version;
+            version.u64(std::hash<json>{}(fields));
+            version.u64(std::hash<json>{}(progress));
+            c.run_fields = std::move(fields);
+            c.run_version = version.h;
+        }
+        m.u64(c.run_version);
     }
     if ((load_state.empty() || load_state == "none") && model_runner.load()) {
         if (auto fresh = model_runner.load()->try_list()) c.run_entries = std::move(*fresh);

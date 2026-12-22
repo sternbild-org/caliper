@@ -547,7 +547,9 @@ namespace {
 
 struct ScriptRun final : RunControl {
     RunState st;
+    json progress;
     RunState state() override { return st; }
+    json progress_state() override { return progress; }
     Error set_param(const std::string&, const json&) override { return {}; }
     Error run_action(const std::string&) override { return {}; }
     Error pause(RunPauseOp, std::int64_t) override { return {}; }
@@ -592,6 +594,33 @@ TEST_CASE("page.snapshot gives the state of the run that the page's loading surf
     f.s->set_run_control(nullptr);
     REQUIRE(snap.frame);
     CHECK(snap.frame->load_state == "finished");
+}
+
+TEST_CASE("the frame version follows the visible run state and progress independently") {
+    ScriptRun run;
+    Fixture f("page_snapshot_progress");
+    run.st.attached = true;
+    run.st.state = "running";
+    run.st.step = 1;
+    run.progress = {{"done", 0}};
+    f.s->set_run_control(&run);
+    const auto first = f.snapshot(json::object());
+    REQUIRE(first.frame);
+    run.st.script = "private.py";
+    CHECK_FALSE(f.snapshot({{"known_frame", first.frame_version}}).frame);
+
+    run.progress["done"] = 1;
+    const auto progress = f.snapshot({{"known_frame", first.frame_version}});
+    REQUIRE(progress.frame);
+    CHECK(progress.frame->progress == run.progress);
+    CHECK_FALSE(f.snapshot({{"known_frame", progress.frame_version}}).frame);
+
+    run.st.step = 2;
+    const auto step = f.snapshot({{"known_frame", progress.frame_version}});
+    REQUIRE(step.frame);
+    REQUIRE(step.frame->run_state);
+    CHECK(step.frame->run_state->step == 2);
+    f.s->set_run_control(nullptr);
 }
 
 TEST_CASE("page.snapshot carries only the run parameters and actions that the blueprint's controls bind") {

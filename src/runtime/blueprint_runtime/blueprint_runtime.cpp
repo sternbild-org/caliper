@@ -3764,8 +3764,7 @@ void BlueprintRuntime::show_from_snapshot(Entry& e, std::shared_ptr<const calipe
     caliper_builder::PanelData waiting;
     const caliper_builder::PanelData* data = s.data().get();
     if (!data) {
-        waiting.panel = e.panel.id;
-        waiting.primitive = e.panel.primitive;
+        // prepare_panel reads the ID and kind from the blueprint while the panel waits for data.
         if (wait->loader_busy) waiting.error = caliper_builder::Error(caliper_codes::kResolveBusy, "The loader is at work.");
         else waiting.sources = wait->sources;
         data = &waiting;

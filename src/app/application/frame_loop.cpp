@@ -266,6 +266,10 @@ void CaliperApp::run(const volatile std::sig_atomic_t& stop_requested) {
             trace.current.image = "pen-" + std::to_string(trace.number + 1) + ".bgra";
             renderer_->trace_window_frame(trace.number + 1, (pen_dir_ / trace.current.image).string());
         }
+#if CALIPER_WITH_BUILDER
+        // Publish after the live catalog and the programs update, or the draw sees the previous frame.
+        if (auto* s = session_->session()) s->publish_frame();
+#endif
         captures_.before_frame(*renderer_, [this](uint64_t t, int status, const std::string& why) {
             capture_error(t, status, why);
         });

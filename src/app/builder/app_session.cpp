@@ -1049,7 +1049,6 @@ struct AppSession::Impl {
         requested_stops.clear();
         pump(*s);
         note_run_controls();
-        s->publish_frame();
         flush_lines();
         // The API reads the cards of this frame.
         std::shared_ptr<GatewayCore> current_gateway;

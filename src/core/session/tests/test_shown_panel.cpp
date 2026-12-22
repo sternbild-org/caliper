@@ -21,7 +21,6 @@ using State = caliper::SourceState;
 std::shared_ptr<const PanelData> resolve_of(std::vector<State> states, Error error = {}, std::uint64_t generation = 1) {
     auto d = std::make_shared<PanelData>();
     d->panel = "map";
-    d->primitive = blueprint::Primitive::heatmap;
     d->generation = generation;
     d->error = std::move(error);
     for (std::size_t i = 0; i < states.size(); ++i) {
