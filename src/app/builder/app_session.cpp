@@ -1555,6 +1555,13 @@ void AppSession::submit_run_control(const std::string& op, const std::string& na
     impl_->refuse_run_control(control, why.empty() ? std::string("The workspace is not open.") : why);
 }
 
+std::function<void(const std::string&, const std::string&, const caliper_net::Json&, std::uint32_t, bool)>
+AppSession::run_bar_submit() {
+    return [this](const auto& op, const auto& name, const auto& value, std::uint32_t count, bool drag) {
+        submit_run_control(op, name, value, count, drag);
+    };
+}
+
 caliper_builder::RunControl* AppSession::run_control() { return &impl_->run_ctl; }
 
 void AppSession::set_model_runner(caliper_builder::ModelRunner* runner) {
@@ -1790,6 +1797,8 @@ bool AppSession::script_running() const { return false; }
 void AppSession::set_panel_renderer(std::shared_ptr<PanelRenderSeam>) {}
 void AppSession::set_run_link(caliper_live::RunLink*) {}
 void AppSession::submit_run_control(const std::string&, const std::string&, const caliper_net::Json&, std::uint32_t, bool) {}
+std::function<void(const std::string&, const std::string&, const caliper_net::Json&, std::uint32_t, bool)>
+AppSession::run_bar_submit() { return {}; }
 caliper_builder::RunControl* AppSession::run_control() { return nullptr; }
 void AppSession::set_model_runner(caliper_builder::ModelRunner*) {}
 void AppSession::set_program_host(caliper_builder::ProgramHost*) {}

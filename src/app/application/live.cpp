@@ -462,11 +462,7 @@ void CaliperApp::draw_live_page() {
     // actions, and why they are off when they are.
     caliper_live::RunControls* rc = live_.controls();
     caliper_live::ControlsLook look = house_controls_look();
-    if (session_->run_control()) {
-        look.submit = [this](const auto& op, const auto& name, const auto& value, uint32_t count, bool drag) {
-            session_->submit_run_control(op, name, value, count, drag);
-        };
-    }
+    look.submit = session_->run_bar_submit();
     if (rc) {
         sternbild::control_bar_begin();
         caliper_live::draw_run_bar(*rc, look, ImGui::GetContentRegionAvail().x);

@@ -12,6 +12,7 @@
 // It checks the final launch state through Caliper API, stops the app with
 // SIGTERM, and reads what the app left in the workspace.
 #include <doctest/doctest.h>
+#include <imgui.h>
 
 #include "protocol/caliper_versions.gen.h"
 
@@ -21,6 +22,7 @@
 #include "app/builder/panel_renderer.h"
 #include "app/builder/blueprint_page.h"
 #include "runtime/live/live_attach.h"
+#include "runtime/live/live_controls.h"
 #include "runtime/live/live_programs.h"
 #include "core/jobs/job_system.h"
 #include "core/workspace/workspace_files.h"
@@ -2430,6 +2432,99 @@ TEST_CASE("app session: the run bar shows why the command layer refused a click"
     app.submit_run_control("pause", "", {}, 0, false);
     CHECK(std::get<2>(link.next_refusal()) == app.open_error());
     app.close();
+}
+
+namespace {
+
+// The source of a run bar. It records each request that passes by the session.
+struct BarSource final : caliper_live::Source {
+    caliper_live::Controls ctl;
+    std::vector<std::string> direct;
+    std::string label() const override { return "first"; }
+    std::string script() const override { return "train.py"; }
+    std::uint64_t start_unix_ms() const override { return 0; }
+    std::int32_t producer_pid() const override { return 0; }
+    bool producer_alive() override { return true; }
+    bool sync(std::vector<caliper_live::SourceView>*) override { return false; }
+    bool take(std::uint64_t, std::uint64_t, caliper_live::Snapshot*) override { return false; }
+    void release_prev(std::uint64_t) override {}
+    void unclaim(std::uint64_t) override {}
+    void drew(std::uint64_t, std::uint64_t, std::uint64_t) override {}
+    std::uint64_t producer_dropped(std::uint64_t) override { return 0; }
+    void heartbeat() override {}
+    bool controls(caliper_live::Controls* out) override {
+        *out = ctl;
+        return true;
+    }
+    caliper_live::ControlAccess control_access() override { return {true, ""}; }
+    std::uint32_t send_control(const std::string& op, const std::string&, const caliper_net::Json&, std::uint32_t,
+                               std::string*) override {
+        direct.push_back(op);
+        return static_cast<std::uint32_t>(direct.size());
+    }
+};
+
+// Draws one frame of the run bar without a window or a renderer, and presses the button `pressed`.
+void draw_bar(caliper_live::RunControls& bar, caliper_live::ControlsLook look, const std::string& pressed) {
+    look.button = [&](const char* label, bool enabled, const char*) { return enabled && pressed == label; };
+    ImGui::NewFrame();
+    ImGui::Begin("bar");
+    caliper_live::draw_run_bar(bar, look, 1080);
+    ImGui::End();
+    ImGui::Render();
+}
+
+}  // namespace
+
+TEST_CASE("app session: each press on the run bar is one command of the session") {
+    TempDir t("run-bar-commands");
+    FakeLink link;
+    AppSession app;
+    std::ostringstream err;
+    caliper_host::JobSystem jobs;
+    AppSession::Hooks hooks;
+    hooks.err = &err;
+    hooks.run_job = [&jobs](const std::string& label, std::function<void()> fn) {
+        return jobs.submit(label, std::move(fn)).refusal;
+    };
+    app.set_run_link(&link);
+    app.start(options(t.str("ws")), hooks);
+
+    ImGuiContext* previous = ImGui::GetCurrentContext();
+    ImGuiContext* context = ImGui::CreateContext();
+    ImGui::SetCurrentContext(context);
+    auto& io = ImGui::GetIO();
+    io.IniFilename = nullptr;
+    io.BackendFlags |= ImGuiBackendFlags_RendererHasTextures;
+    io.DisplaySize = ImVec2(1100, 200);
+    BarSource source;
+    source.ctl = link.ctl;
+    caliper_live::RunControls bar;
+    bar.update(&source, 1);
+    caliper_live::ControlsLook look;
+    look.submit = app.run_bar_submit();
+    struct Press {
+        std::string button, op, name;
+    };
+    for (const auto& [button, op, name] :
+         std::vector<Press>{{"Pause", "pause", ""}, {"Step", "step", ""}, {"save", "run", "save"}}) {
+        CAPTURE(button);
+        draw_bar(bar, look, button);
+        CHECK(link.sent.empty());   // the frame submits, and only the drain sends
+        while (link.sent.empty()) app.frame();
+        REQUIRE(link.sent.size() == 1);
+        CHECK(link.sent[0].op == op);
+        CHECK(link.sent[0].name == name);
+        link.sent.clear();
+    }
+    CHECK(source.direct.empty());
+    ImGui::DestroyContext(context);
+    ImGui::SetCurrentContext(previous);
+    const std::string workspace = app.session()->workspace();
+    app.close();
+    std::vector<std::string> names;
+    for (const auto& e : cb::read_journal(workspace + "/journal/commands.jsonl").events) names.push_back(e.name);
+    CHECK(names == std::vector<std::string>{"run.pause", "run.pause", "run.action"});
 }
 
 TEST_CASE("app session: the run control reads the CONTROLS key interventions in the run control's form") {
