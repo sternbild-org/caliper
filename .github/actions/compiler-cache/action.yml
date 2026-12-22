@@ -20,8 +20,9 @@ runs:
     # that a later commit adds, first on the include path or behind __has_include, then returns the old
     # object. The merge queue decides on these builds, so the preprocessed source stays in each key.
     # At its limit, sccache removes the object with the oldest use, and a build can need that object
-    # later. Thus the limit must hold the restored objects and the new ones of one build. A debug build
-    # has 1019 MiB of objects, so two builds need 2 GiB, and 4 GiB leaves the same space for growth.
+    # later. In a test, one added file then cost all hits of the build. Thus the limit must hold the
+    # restored objects and the new ones of one build. A debug build has 1019 MiB of objects, so two
+    # builds need 2 GiB, and 4 GiB leaves the same space for growth.
     # The saved archive stays small, because save-compiler-cache removes the unused objects.
     # By default the server stops after ten minutes without a compile and loses its counts. The tests of
     # a job take longer, so the server stays active until the job ends and the summary shows the hit rate.

@@ -372,7 +372,7 @@ The action turns the direct mode of `sccache` off. That mode skips the preproces
 
 The action `.github/actions/save-compiler-cache` first removes each object that the build did not use. `sccache` sets the time of an object on each use, thus an object from before the restore is old. Without this step, an archive keeps the objects of old commits until it reaches the limit of `sccache`. The step prints the count and the size of the objects of one build.
 
-At its limit, `sccache` removes the object with the oldest use. If the restored archive almost fills the limit, a new object can remove one that the same build needs later. The compile of that object then removes another one. On December 22, 2026, an ASan build with a limit of 1 GiB restored 1015 MiB and compiled all of its 1472 objects again in 77 minutes. A TSan build of the same sources compiled only 315 objects. Thus the limit is 4 GiB, which holds the restored objects and a full set of new ones.
+At its limit, `sccache` removes the object with the oldest use. If the restored archive almost fills the limit, a new object can remove one that the same build needs later. The compile of that object then removes another one. A test of version 0.19.0 on December 22, 2026 added one file to a build of ten files. With a full limit, the build had no hit. With twice the limit, it had ten hits. Thus the limit is 4 GiB, which holds the restored objects and a full set of new ones.
 
 The [cache jobs](#runs-after-a-merge) request a save after the last compile step. The wheel job and the package action do the same for their own kinds. A job that runs tests saves no compiler archive. An exact hit needs no save because GitHub Actions cannot replace an archive. Release reads the archive from `macos-package`.
 
@@ -382,7 +382,28 @@ The release build and the debug build of macOS each have an archive, because the
 
 **Cache scope.** The `main-cache` action selects a read-only restore outside trusted runs. The `native-sources` action calls the archive and submodule actions before configure. The `cache-release` job calls it again after its builds to save both archives. The jobs `cache-windows` and `cache-linux` save the dependency archives of their systems. Other branches can read caches from the default branch. Thus only trusted pushes and scheduled runs on `main` can save a compiler archive. Pull requests, merge groups and manual runs can only restore it.
 
-**Size and eviction.** The cache inventory on December 21, 2026 used 10064 MiB of the 10 GiB allowance. At that time, the archives held the objects of many commits. The `old-caches` job keeps one archive of each kind. GitHub also removes an archive that no job read for seven days, and it evicts old entries when the repository needs space.
+**Size and eviction.** The repository can keep 20 GB of caches. GitHub evicts the entries with the oldest use when the caches exceed this limit, and it removes an archive that no job read for seven days. On December 22, 2026, the caches used 16802 MiB, because the store had the archives of up to three commits for each kind. The `old-caches` job keeps one archive of each kind.
+
+The table gives the size of one full generation. The sizes are measurements of the same day. The objects of the compiler archives are the objects that one build uses.
+
+| Archives | Size in MiB |
+|---|---|
+| Submodules | 1177 |
+| Compiled objects of the macOS debug build | 1019 |
+| Compiled objects of the ASan build | 869 |
+| Compiled objects of the TSan build | 389 |
+| Compiled objects of the Windows build | 145 |
+| Compiled objects of the macOS release build | 112 |
+| Compiled objects of the Linux build | 66 |
+| Compiled objects of the wheel | 33 |
+| Python packages of `pip` and `uv` | 1027 |
+| Emscripten | 490 |
+| LibTorch for macOS and Windows | 194 |
+| WGSL compiler, four build kinds | 168 |
+| Dependency archives, three systems | 87 |
+| Sum | 5776 |
+
+CodeQL manages its own archives, which used 958 MiB more. During a push to `main`, the new compiler archives are in the store together with the old ones. Thus the caches need about 9.8 GB at that time.
 
 **Cache invalidation causes:**
 
