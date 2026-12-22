@@ -896,15 +896,11 @@ static void focus_after_scan(HeadlessPageUi& ui, PageSession& fixture, Blueprint
         draw(0);
         draw(JobsTrayPresence::kOpenDelay);
         CHECK(tray.open());
-        if (prompt) {
-            feed();  // The side chat script first checks the selected tab.
-            CHECK(driver.take_log() == std::vector<std::string>{"selected project tab run42-dashboard"});
-            draw(JobsTrayPresence::kOpenDelay);
-        }
+        // The side chat script checks the selected tab here. Its click step first reads the worker after the scan.
         feed();
+        CHECK(driver.take_log() == std::vector<std::string>{prompt ? "selected project tab run42-dashboard" : "waiting for an idle worker"});
         draw(JobsTrayPresence::kOpenDelay);  // The worker ends after this draw.
     });
-    REQUIRE(driver.take_log() == std::vector<std::string>{"waiting for an idle worker"});
     REQUIRE(page.layout_settled(prompt));
     float rows[4];
     REQUIRE(page.item_rect("panel:rows", rows));
