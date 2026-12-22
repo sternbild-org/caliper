@@ -40,6 +40,11 @@ target_include_directories(caliper_cpp_sending_tests PRIVATE "${CMAKE_SOURCE_DIR
 target_sources(caliper_cpp_sending_tests PRIVATE "${_host_tests}/test_sending_${_cpp_host}.cpp")
 if(UNIX)
     target_include_directories(caliper_cpp_sending_tests PRIVATE "${CMAKE_SOURCE_DIR}/examples")
+    if(APPLE)
+        target_sources(caliper_cpp_sending_tests PRIVATE "${CMAKE_SOURCE_DIR}/examples/mnist/platform/attach_mac.cpp")
+    else()
+        target_sources(caliper_cpp_sending_tests PRIVATE "${CMAKE_SOURCE_DIR}/examples/mnist/platform/attach_other.cpp")
+    endif()
     target_sources(caliper_cpp_sending_tests PRIVATE "${_host_tests}/test_sending_posix.cpp"
         "${_host_tests}/test_audio_posix.cpp")
     target_sources(caliper_cpp_wire_tests PRIVATE "${_host_tests}/test_wire_posix.cpp")

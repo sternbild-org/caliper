@@ -12,9 +12,6 @@
 
 #if defined(CALIPER_MNIST_HAVE_EMBED)
 #  include <caliper/embed.hpp>
-#  if defined(__APPLE__)
-#    include "window_mac.h"
-#  endif
 #endif
 
 #include <algorithm>
@@ -38,39 +35,15 @@
 #include <thread>
 #include <vector>
 
-#if defined(_WIN32)
-#  ifndef WIN32_LEAN_AND_MEAN
-#    define WIN32_LEAN_AND_MEAN
-#  endif
-#  ifndef NOMINMAX
-#    define NOMINMAX
-#  endif
-#  include <windows.h>
-#  include <process.h>
-#else
-#  include <cerrno>
-#  include <fcntl.h>
-#  include <unistd.h>
-#endif
-
-#if defined(__APPLE__)
-#  include <spawn.h>
-#  include <stdlib.h>
-#  include <sys/wait.h>
-extern char** environ;
-#endif
+#include <caliper/detail/run_link.hpp>
+#include "mnist_viewer.hpp"
 
 namespace fs = std::filesystem;
 
 namespace {
 
-int current_pid() {
-#if defined(_WIN32)
-    return _getpid();
-#else
-    return static_cast<int>(getpid());
-#endif
-}
+using caliper::detail::sender_pid;
+bool window_available();
 
 bool env_no_window() {
     return mnist::read_env("CALIPER_TEST_NO_WINDOW") == "1" ||
@@ -81,193 +54,8 @@ std::string default_run_mode() {
     if (!mnist::read_env("CALIPER_RUN_DIR").empty()) {
         return "none";
     }
-#if defined(CALIPER_MNIST_HAVE_EMBED) && defined(__APPLE__)
-    return "window";
-#else
-    return "none";
-#endif
+    return window_available() ? "window" : "none";
 }
-
-std::string random_hex_8() {
-    uint8_t buf[8]{};
-#if defined(__APPLE__)
-    arc4random_buf(buf, sizeof(buf));
-#else
-    std::random_device rd;
-    for (uint8_t& b : buf) b = static_cast<uint8_t>(rd());
-#endif
-    static constexpr char kHex[] = "0123456789abcdef";
-    std::string out;
-    out.reserve(16);
-    for (uint8_t b : buf) {
-        out.push_back(kHex[(b >> 4) & 0x0Fu]);
-        out.push_back(kHex[b & 0x0Fu]);
-    }
-    return out;
-}
-
-std::string utf8_path_bytes(const fs::path& path) {
-    const auto utf8 = path.u8string();
-    return std::string(reinterpret_cast<const char*>(utf8.data()), utf8.size());
-}
-
-bool write_text_atomic(const std::string& path_str, const std::string& content, std::string* err) {
-    try {
-        const fs::path target = fs::u8path(path_str);
-        if (target.has_parent_path()) {
-            std::error_code ec;
-            fs::create_directories(target.parent_path(), ec);
-        }
-        const std::string base = utf8_path_bytes(target.filename());
-#if defined(_WIN32)
-        for (int attempt = 0; attempt < 8; ++attempt) {
-            const std::string tmp_name =
-                "." + base + ".tmp." + std::to_string(current_pid()) + "." + random_hex_8();
-            const fs::path tmp = target.has_parent_path()
-                                     ? (target.parent_path() / fs::u8path(tmp_name))
-                                     : fs::u8path(tmp_name);
-            std::error_code ec;
-            if (fs::exists(tmp, ec)) continue;
-            {
-                std::ofstream out(tmp, std::ios::binary | std::ios::trunc);
-                if (!out) {
-                    if (err) *err = "could not open temporary file " + utf8_path_bytes(tmp);
-                    return false;
-                }
-                out.write(content.data(), static_cast<std::streamsize>(content.size()));
-                out.flush();
-                if (!out.good()) {
-                    out.close();
-                    fs::remove(tmp, ec);
-                    if (err) *err = "failed writing temporary file " + utf8_path_bytes(tmp);
-                    return false;
-                }
-            }
-            const std::wstring tmp_w = tmp.wstring();
-            const std::wstring target_w = target.wstring();
-            bool moved = false;
-            for (int retry = 0; retry < 5; ++retry) {
-                if (MoveFileExW(tmp_w.c_str(), target_w.c_str(), MOVEFILE_REPLACE_EXISTING) != 0) {
-                    moved = true;
-                    break;
-                }
-                std::this_thread::sleep_for(std::chrono::milliseconds(10));
-            }
-            if (!moved) {
-                fs::remove(tmp, ec);
-                if (err) *err = "failed replacing " + utf8_path_bytes(target);
-                return false;
-            }
-            return true;
-        }
-        if (err) *err = "could not allocate unique temporary file beside " + utf8_path_bytes(target);
-        return false;
-#else
-        int fd = -1;
-        std::string tmp_str;
-        int flags = O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW;
-#  ifdef O_CLOEXEC
-        flags |= O_CLOEXEC;
-#  endif
-        for (int attempt = 0; attempt < 8; ++attempt) {
-            const std::string tmp_name =
-                "." + base + ".tmp." + std::to_string(current_pid()) + "." + random_hex_8();
-            const fs::path tmp = target.has_parent_path()
-                                     ? (target.parent_path() / fs::u8path(tmp_name))
-                                     : fs::u8path(tmp_name);
-            tmp_str = tmp.string();
-            fd = ::open(tmp_str.c_str(), flags, 0600);
-            if (fd >= 0) break;
-            if (errno != EEXIST) {
-                if (err) *err = "could not open temporary file " + tmp_str + ": " + std::strerror(errno);
-                return false;
-            }
-        }
-        if (fd < 0) {
-            if (err) *err = "could not allocate unique temporary file beside " + target.string();
-            return false;
-        }
-
-        size_t written = 0;
-        bool ok = true;
-        int write_err = 0;
-        while (written < content.size()) {
-            const ssize_t n = ::write(fd, content.data() + written, content.size() - written);
-            if (n < 0) {
-                if (errno == EINTR) continue;
-                write_err = errno;
-                ok = false;
-                break;
-            }
-            written += static_cast<size_t>(n);
-        }
-        const int close_rc = ::close(fd);
-        if (!ok || close_rc != 0) {
-            const int e = write_err != 0 ? write_err : errno;
-            ::unlink(tmp_str.c_str());
-            if (err) *err = "failed writing temporary file " + tmp_str + ": " + std::strerror(e);
-            return false;
-        }
-        const std::string target_str = target.string();
-        if (::rename(tmp_str.c_str(), target_str.c_str()) != 0) {
-            const int e = errno;
-            ::unlink(tmp_str.c_str());
-            if (err) *err = "failed renaming temporary file to " + target_str + ": " + std::strerror(e);
-            return false;
-        }
-        return true;
-#endif
-    } catch (const std::exception& e) {
-        if (err) *err = e.what();
-        return false;
-    }
-}
-
-#if defined(__APPLE__)
-struct ViewerChildReaper {
-    pid_t pid = -1;
-
-    void poll() noexcept {
-        if (pid <= 0) return;
-        int status = 0;
-        const pid_t r = ::waitpid(pid, &status, WNOHANG);
-        if (r == pid || (r < 0 && errno == ECHILD)) {
-            pid = -1;
-        }
-    }
-
-    ~ViewerChildReaper() { poll(); }
-};
-
-pid_t maybe_launch_viewer(const std::string& session_name, const char* argv0) {
-    if (session_name.empty()) return -1;
-    std::vector<fs::path> candidates;
-    if (std::string env_viewer = mnist::read_env("CALIPER_VIEWER"); !env_viewer.empty()) {
-        candidates.emplace_back(env_viewer);
-    }
-    if (argv0 != nullptr && *argv0 != '\0') {
-        std::error_code ec;
-        const fs::path exe = fs::weakly_canonical(fs::path(argv0), ec);
-        if (!ec) {
-            const fs::path dir = exe.parent_path();
-            candidates.push_back(dir / "caliper-viewer");
-            candidates.push_back(dir.parent_path().parent_path() / "caliper-viewer");
-        }
-    }
-    for (const fs::path& cand : candidates) {
-        if (::access(cand.c_str(), X_OK) != 0) continue;
-        std::string prog = cand.string();
-        std::string flag = "--session";
-        std::string sess = session_name;
-        char* spawn_argv[] = {prog.data(), flag.data(), sess.data(), nullptr};
-        pid_t child = 0;
-        if (posix_spawn(&child, prog.c_str(), nullptr, nullptr, spawn_argv, environ) == 0) {
-            return child;
-        }
-    }
-    return -1;
-}
-#endif
 
 // ---- CLI arguments ----------------------------------------------------------
 
@@ -562,12 +350,10 @@ torch::Device resolve_device(const std::string& name, std::string* label_out) {
     if (name == "auto") {
         torch::Device candidate(torch::kCPU);
         std::string label = "cpu";
-#if defined(__APPLE__)
-        if (torch::mps::is_available()) {
+        if (mnist::mps_available()) {
             candidate = torch::Device(torch::kMPS);
             label = "mps";
         }
-#endif
         if (candidate.is_cpu() && torch::cuda::is_available()) {
             candidate = torch::Device(torch::kCUDA);
             label = "cuda";
@@ -585,15 +371,9 @@ torch::Device resolve_device(const std::string& name, std::string* label_out) {
         return candidate;
     }
     if (name == "mps") {
-#if defined(__APPLE__)
-        if (!torch::mps::is_available()) {
-            throw std::runtime_error("--device mps requested, but MPS is unavailable");
-        }
+        mnist::require_mps();
         *label_out = "mps";
         return torch::Device(torch::kMPS);
-#else
-        throw std::runtime_error("--device mps is only available on Apple Silicon macOS");
-#endif
     }
     if (name == "cuda") {
         if (!torch::cuda::is_available()) {
@@ -804,6 +584,20 @@ void linger_session(double linger_s, int64_t final_step) {
     }
 }
 
+struct Presentation {
+    const Args& args;
+    caliper::Session& sess;
+    bool is_hidden;
+    double effective_linger;
+    const std::string& probe_act_view;
+    double core_wait_s;
+    std::function<void(const std::function<void(const StepHookData&)>&, const std::function<bool()>&)> train;
+
+    int run_window();
+#if defined(CALIPER_MNIST_HAVE_EMBED)
+    bool run_attached(caliper::embed::Core&, int& rc);
+#endif
+};
 #if defined(CALIPER_MNIST_HAVE_EMBED)
 
 bool is_no_gpu_error(const std::string& err) {
@@ -822,7 +616,7 @@ caliper::embed::CoreOptions make_core_options(std::optional<fs::path>* temp_data
         std::error_code ec;
         const fs::path base = fs::temp_directory_path(ec);
         if (!ec && !base.empty()) {
-            const fs::path tmp = base / ("caliper-mnist-train-" + std::to_string(current_pid()));
+            const fs::path tmp = base / ("caliper-mnist-train-" + std::to_string(sender_pid()));
             fs::create_directories(tmp, ec);
             if (!ec) {
                 opts.data_dir = tmp.string();
@@ -841,6 +635,8 @@ struct TempDirGuard {
         fs::remove_all(*dir, ec);
     }
 };
+
+void show_embedding(caliper::embed::Core&, const StepHookData&, const torch::Tensor&, const torch::Tensor&);
 
 // Direct cross-platform live-view feeder for Caliper::Embed when live network/shm
 // attachment is unavailable (for example on Windows).
@@ -921,183 +717,17 @@ struct DirectEmbedFeeder {
                                                             {act_mosaic.size(0), act_mosaic.size(1)}),
                               aopts);
 
-#if defined(__APPLE__)
-            auto emb_cpu = hook.probe->hidden.matmul(proj).to(torch::kCPU).to(torch::kFloat32).contiguous();
-            auto lbl_f32 = probe_y_cpu.to(torch::kFloat32).contiguous();
-            caliper::embed::LivePointsOptions popts;
-            popts.points_dims = 3;
-            popts.label_count = 10;
-            popts.step = hook.step;
-            core.show_points(
-                "embedding",
-                caliper::TensorView::from_cpu(emb_cpu.data_ptr<float>(), caliper::DType::F32,
-                                              {emb_cpu.size(0), emb_cpu.size(1)}),
-                caliper::TensorView::from_cpu(lbl_f32.data_ptr<float>(), caliper::DType::F32,
-                                              {lbl_f32.size(0)}),
-                popts);
-#endif
+            show_embedding(core, hook, proj, probe_y_cpu);
         }
         core.frame();
     }
 };
 
-#if defined(__APPLE__)
-bool wait_core_attached(caliper::embed::Core& core, const std::function<void()>& pump_ui,
-                        const std::function<bool()>& should_stop = nullptr, double timeout_s = 15.0) {
-    const auto deadline = std::chrono::steady_clock::now() +
-                          std::chrono::duration_cast<std::chrono::steady_clock::duration>(
-                              std::chrono::duration<double>((std::max)(0.0, timeout_s)));
-    while (std::chrono::steady_clock::now() < deadline) {
-        if (should_stop && should_stop()) return false;
-        if (pump_ui) pump_ui();
-        core.frame();
-        const CaliperLiveStatus st = core.live_status();
-        if (st.attached == 1 && caliper::default_session().attached() > 0) {
-            return true;
-        }
-        std::this_thread::sleep_for(std::chrono::milliseconds(10));
-    }
-    return false;
-}
-
-bool wait_core_views(caliper::embed::Core& core, const std::function<void()>& pump_ui,
-                     const std::string& required_view, const std::string& act_view,
-                     std::string* err_out = nullptr,
-                     const std::function<bool()>& should_stop = nullptr,
-                     double timeout_s = 15.0) {
-    const auto deadline = std::chrono::steady_clock::now() +
-                          std::chrono::duration_cast<std::chrono::steady_clock::duration>(
-                              std::chrono::duration<double>((std::max)(0.0, timeout_s)));
-    while (std::chrono::steady_clock::now() < deadline) {
-        if (should_stop && should_stop()) return false;
-        if (pump_ui) pump_ui();
-        core.frame();
-        const bool is_contact =
-            required_view.empty() || required_view == "contact" || required_view == "sheet";
-        bool have_req = false;
-        if (is_contact) {
-            const auto filt = core.live_view_info("conv1.filters");
-            const auto act = core.live_view_info(act_view);
-            const auto emb = core.live_view_info("embedding");
-            have_req = filt.has_value() && filt->width > 0 && act.has_value() && act->width > 0 &&
-                       emb.has_value() && emb->width > 0;
-        } else {
-            const auto rv = core.live_view_info(required_view);
-            if (rv.has_value()) {
-                if (rv->kind == CALIPER_LIVE_KIND_SERIES || rv->kind == CALIPER_LIVE_KIND_HISTOGRAM) {
-                    if (err_out != nullptr) {
-                        *err_out = "view '" + required_view + "' is not a texture-backed view";
-                    }
-                    return false;
-                }
-                have_req = rv->width > 0 && rv->height > 0;
-            }
-        }
-        if (have_req && core.live_view_count() >= 5) {
-            return true;
-        }
-        std::this_thread::sleep_for(std::chrono::milliseconds(15));
-    }
-    if (err_out != nullptr && err_out->empty()) {
-        *err_out = "timed out waiting " + std::to_string(static_cast<int>(timeout_s)) +
-                   " s for live views to render";
-    }
-    return false;
-}
-
-caliper::embed::RgbaImage scale_nearest(const caliper::embed::RgbaImage& src, int target_h) {
-    if (src.empty() || target_h <= 0) return {};
-    const int scale = (std::max)(1, target_h / (std::max)(1, src.height));
-    const int dst_w = src.width * scale;
-    const int dst_h = src.height * scale;
-    caliper::embed::RgbaImage out;
-    out.width = dst_w;
-    out.height = dst_h;
-    out.pixels.resize(static_cast<size_t>(dst_w) * static_cast<size_t>(dst_h) * 4u, 0u);
-    for (int y = 0; y < dst_h; ++y) {
-        const int sy = (std::min)(src.height - 1, y / scale);
-        for (int x = 0; x < dst_w; ++x) {
-            const int sx = (std::min)(src.width - 1, x / scale);
-            const size_t si = (static_cast<size_t>(sy) * static_cast<size_t>(src.width) +
-                               static_cast<size_t>(sx)) *
-                              4u;
-            const size_t di = (static_cast<size_t>(y) * static_cast<size_t>(dst_w) +
-                               static_cast<size_t>(x)) *
-                              4u;
-            std::memcpy(&out.pixels[di], &src.pixels[si], 4u);
-        }
-    }
-    return out;
-}
-
-caliper::embed::RgbaImage build_contact_sheet(const caliper::embed::Core& core,
-                                              const std::string& act_view) {
-    std::vector<caliper::embed::RgbaImage> panels;
-    const auto filt = core.live_view_readback("conv1.filters");
-    const auto act = core.live_view_readback(act_view);
-    const auto emb = core.live_view_readback("embedding");
-
-    int target_h = 156;
-    if (!act.empty()) target_h = (std::max)(target_h, act.height);
-    if (!emb.empty()) target_h = (std::max)(target_h, emb.height);
-
-    if (!filt.empty()) panels.push_back(scale_nearest(filt, target_h));
-    if (!act.empty()) panels.push_back(act.height < target_h ? scale_nearest(act, target_h) : act);
-    if (!emb.empty()) panels.push_back(emb);
-    if (panels.empty()) return {};
-
-    constexpr int kPad = 12;
-    int total_w = kPad;
-    int max_h = 0;
-    for (const auto& p : panels) {
-        total_w += p.width + kPad;
-        max_h = (std::max)(max_h, p.height);
-    }
-    const int total_h = max_h + 2 * kPad;
-
-    caliper::embed::RgbaImage sheet;
-    sheet.width = total_w;
-    sheet.height = total_h;
-    sheet.pixels.resize(static_cast<size_t>(total_w) * static_cast<size_t>(total_h) * 4u, 0u);
-    for (size_t i = 0; i < sheet.pixels.size(); i += 4u) {
-        sheet.pixels[i + 0u] = 18u;
-        sheet.pixels[i + 1u] = 20u;
-        sheet.pixels[i + 2u] = 24u;
-        sheet.pixels[i + 3u] = 255u;
-    }
-
-    int cursor_x = kPad;
-    for (const auto& p : panels) {
-        const int y0 = kPad + (max_h - p.height) / 2;
-        for (int y = 0; y < p.height; ++y) {
-            const uint8_t* src_row = p.data() + static_cast<size_t>(y) * static_cast<size_t>(p.width) * 4u;
-            uint8_t* dst_row =
-                sheet.data() + (static_cast<size_t>(y0 + y) * static_cast<size_t>(total_w) +
-                                static_cast<size_t>(cursor_x)) *
-                                   4u;
-            for (int x = 0; x < p.width; ++x) {
-                const uint8_t* sp = src_row + static_cast<size_t>(x) * 4u;
-                uint8_t* dp = dst_row + static_cast<size_t>(x) * 4u;
-                const uint32_t a = sp[3];
-                const uint32_t inv_a = 255u - a;
-                dp[0] = static_cast<uint8_t>(
-                    (static_cast<uint32_t>(sp[0]) * a + static_cast<uint32_t>(dp[0]) * inv_a) / 255u);
-                dp[1] = static_cast<uint8_t>(
-                    (static_cast<uint32_t>(sp[1]) * a + static_cast<uint32_t>(dp[1]) * inv_a) / 255u);
-                dp[2] = static_cast<uint8_t>(
-                    (static_cast<uint32_t>(sp[2]) * a + static_cast<uint32_t>(dp[2]) * inv_a) / 255u);
-                dp[3] = 255u;
-            }
-        }
-        cursor_x += p.width + kPad;
-    }
-    return sheet;
-}
-#endif  // __APPLE__
-
 #endif  // CALIPER_MNIST_HAVE_EMBED
 
 }  // namespace
+
+#include "mnist_presentation.hpp"
 
 int main(int argc, char** argv) {
     Args args;
@@ -1159,14 +789,7 @@ int main(int argc, char** argv) {
                 return 3;
             }
         } else if (args.mode == "attach") {
-#if defined(__APPLE__) || defined(__linux__)
-            caliper::LocalOptions lopts;
-            lopts.script = "mnist_train";
-            caliper::open_local(lopts);
-#else
-            std::cerr << "error: --mode attach (local shared memory) is supported on macOS and Linux\n";
-            return 2;
-#endif
+            if (!mnist::open_local()) return 2;
         }
 
         mnist::Net model;
@@ -1194,7 +817,7 @@ int main(int argc, char** argv) {
         auto& sess = caliper::default_session();
         if (sess.serving() && !args.url_file.empty()) {
             std::string werr;
-            if (!write_text_atomic(args.url_file, sess.url() + "\n", &werr)) {
+            if (!caliper::detail::write_run_link(args.url_file, sess.url() + "\n", &werr)) {
                 std::cerr << "error: failed to write --url-file '" << args.url_file
                           << "': " << werr << "\n";
                 watch.remove();
@@ -1213,9 +836,13 @@ int main(int argc, char** argv) {
 
         TrainResult result;
         int rc = 0;
+        Presentation presentation{args, sess, is_hidden, effective_linger, probe_act_view, core_wait_s,
+            [&](const auto& on_step, const auto& stop) {
+                result = run_training(model, optimizer, bundle, proj, device, args, on_step, stop);
+            }};
 
         if (args.mode == "app") {
-            std::cout << "stream " << sess.session_id() << " (pid " << current_pid()
+            std::cout << "stream " << sess.session_id() << " (pid " << sender_pid()
                       << "): in Caliper, press F4 (Attach to process) and open this script's row, "
                          "or open "
                       << sess.url() << std::endl;
@@ -1228,41 +855,20 @@ int main(int argc, char** argv) {
                 linger_session(effective_linger, result.steps);
             }
         } else if (args.mode == "attach") {
-#if defined(__APPLE__) || defined(__linux__)
-            std::function<void()> poll;
-#if defined(__APPLE__)
-            std::cout << "session " << sess.local_session() << " (pid " << current_pid()
-                      << "): waiting for caliper-viewer to attach (file " << sess.local_session_file()
-                      << ")" << std::endl;
-            ViewerChildReaper viewer_reaper;
-            poll = [&]() { viewer_reaper.poll(); };
-            if (!is_hidden) {
-                viewer_reaper.pid =
-                    maybe_launch_viewer(sess.local_session(), argc > 0 ? argv[0] : nullptr);
-            }
-#else
-            std::cout << "Waiting for a local reader (pid " << current_pid() << ")" << std::endl;
-#endif
+            mnist::LocalViewer viewer(sess, is_hidden, argc > 0 ? argv[0] : nullptr);
+            auto poll = [&] { viewer.poll(); };
             const double attach_wait = args.wait > 0.0 ? args.wait : 15.0;
             if (!wait_for_viewer(attach_wait, poll, true)) {
-#if defined(__APPLE__)
-                std::cerr << "caliper-viewer did not attach within ";
-#else
-                std::cerr << "Local reader did not attach within ";
-#endif
+                std::cerr << viewer.timeout_notice();
                 std::cerr << std::fixed << std::setprecision(0) << attach_wait << " s\n";
                 rc = 3;
             } else {
                 result = run_training(model, optimizer, bundle, proj, device, args, nullptr, nullptr);
                 linger_session(effective_linger, result.steps);
-                if (poll) poll();
+                poll();
             }
-#else
-            std::cerr << "error: --mode attach is supported on macOS and Linux\n";
-            rc = 2;
-#endif
         } else if (args.mode == "connect") {
-            std::cout << "stream " << sess.session_id() << " (pid " << current_pid()
+            std::cout << "stream " << sess.session_id() << " (pid " << sender_pid()
                       << "): connected to hub " << args.url << std::endl;
             result = run_training(model, optimizer, bundle, proj, device, args, nullptr, nullptr);
             linger_session(effective_linger, result.steps);
@@ -1275,31 +881,8 @@ int main(int argc, char** argv) {
                 std::cerr << "offscreen attach failed: " << err << "\n";
                 rc = is_no_gpu_error(err) ? 77 : 1;
             } else {
-#if defined(__APPLE__)
-                const bool attached_stream = core.attach(sess);
-#else
-                const bool attached_stream = false;
-#endif
-                if (attached_stream) {
-#if defined(__APPLE__)
-                    if (!wait_core_attached(core, nullptr, nullptr, core_wait_s)) {
-                        std::cerr << "error: timed out waiting " << std::fixed << std::setprecision(0)
-                                  << core_wait_s
-                                  << " s for offscreen core to attach to live session\n";
-                        rc = 1;
-                    } else {
-                        result = run_training(
-                            model, optimizer, bundle, proj, device, args,
-                            [&](const StepHookData&) { core.frame(); }, nullptr);
-                        std::string views_err;
-                        if (!wait_core_views(core, nullptr, "", probe_act_view, &views_err, nullptr,
-                                             core_wait_s)) {
-                            std::cerr << "error: offscreen live views not ready: " << views_err << "\n";
-                            rc = 1;
-                        }
-                    }
-#endif
-                } else {
+                const bool attached_stream = presentation.run_attached(core, rc);
+                if (!attached_stream) {
                     DirectEmbedFeeder feeder{core, model, bundle.probe_y_cpu, proj, probe_act_view, {}, {}};
                     result = run_training(
                         model, optimizer, bundle, proj, device, args,
@@ -1329,150 +912,7 @@ int main(int argc, char** argv) {
             rc = 2;
 #endif
         } else if (args.mode == "window") {
-#if defined(CALIPER_MNIST_HAVE_EMBED) && defined(__APPLE__)
-            TempDirGuard temp_guard;
-            // Declare window BEFORE Core so Core shuts down before NSView is destroyed.
-            mnist::EmbedWindowMac window(args.width, args.height, is_hidden, "caliper: mnist");
-            if (is_hidden && !window.is_prohibited_and_invisible()) {
-                std::cerr << "error: hidden window failed prohibited/invisible check\n";
-                rc = 1;
-            } else {
-                caliper::embed::Core core(make_core_options(&temp_guard.dir));
-                struct WindowCoreReset {
-                    mnist::EmbedWindowMac* win = nullptr;
-                    ~WindowCoreReset() {
-                        if (win != nullptr) win->set_core(nullptr);
-                    }
-                } win_reset{&window};
-                if (!core.attach_window(window.native_view(), window.physical_width(),
-                                        window.physical_height(), window.content_scale())) {
-                    const std::string err = core.last_error();
-                    std::cerr << "window attach failed: " << err << "\n";
-                    rc = is_no_gpu_error(err) ? 77 : 1;
-                } else if (!core.attach(sess)) {
-                    std::cerr << "error: core.attach failed: " << core.last_error() << "\n";
-                    rc = 1;
-                } else {
-                    window.set_core(&core);
-                    auto pump_ui = [&]() { window.pump_events(); };
-                    std::atomic<bool> stop_worker{false};
-                    auto check_stop = [&]() {
-                        return stop_worker.load(std::memory_order_acquire) || window.should_close();
-                    };
-                    if (!wait_core_attached(core, pump_ui, check_stop, core_wait_s)) {
-                        if (!window.should_close()) {
-                            std::cerr << "error: timed out waiting " << std::fixed
-                                      << std::setprecision(0) << core_wait_s
-                                      << " s for window core to attach to live session\n";
-                            rc = 1;
-                        }
-                    } else {
-                        // Run training on a worker thread so pausing never blocks AppKit event pumping.
-                        struct WorkerJoinGuard {
-                            std::atomic<bool>* stop = nullptr;
-                            std::thread* thread = nullptr;
-                            ~WorkerJoinGuard() {
-                                if (thread != nullptr && thread->joinable()) {
-                                    if (stop != nullptr) stop->store(true, std::memory_order_release);
-                                    caliper::resume();
-                                    thread->join();
-                                }
-                            }
-                        };
-                        std::atomic<bool> train_done{false};
-                        std::exception_ptr train_exc;
-                        std::thread worker;
-                        WorkerJoinGuard worker_guard{&stop_worker, &worker};
-                        worker = std::thread([&]() {
-                            try {
-                                result = run_training(model, optimizer, bundle, proj, device, args,
-                                                      nullptr, check_stop);
-                            } catch (...) {
-                                train_exc = std::current_exception();
-                            }
-                            train_done.store(true, std::memory_order_release);
-                        });
-                        while (!train_done.load(std::memory_order_acquire)) {
-                            window.pump_events();
-                            if (window.should_close()) {
-                                stop_worker.store(true, std::memory_order_release);
-                                caliper::resume();
-                            }
-                            core.frame();
-                            std::this_thread::sleep_for(std::chrono::milliseconds(16));
-                        }
-                        worker.join();
-                        if (train_exc) {
-                            std::rethrow_exception(train_exc);
-                        }
-
-                        if (!window.should_close()) {
-                            std::string views_err;
-                            if (!wait_core_views(core, pump_ui, args.view, probe_act_view, &views_err,
-                                                 check_stop, core_wait_s)) {
-                                if (!window.should_close()) {
-                                    std::cerr << "error: window live views not ready: " << views_err
-                                              << "\n";
-                                    rc = 1;
-                                }
-                            }
-                        }
-                        if (rc == 0 && !window.should_close()) {
-                            for (int i = 0; i < 5; ++i) {
-                                window.pump_events();
-                                core.frame();
-                            }
-                        }
-                        if (rc == 0 && !args.png.empty()) {
-                            if (window.should_close()) {
-                                std::cerr << "error: window closed before PNG capture\n";
-                                rc = 1;
-                            } else {
-                                const fs::path png_path = fs::u8path(args.png);
-                                if (png_path.has_parent_path()) {
-                                    std::error_code ec;
-                                    fs::create_directories(png_path.parent_path(), ec);
-                                }
-                                caliper::embed::RgbaImage img;
-                                if (args.view == "contact" || args.view == "sheet") {
-                                    img = build_contact_sheet(core, probe_act_view);
-                                } else {
-                                    img = core.live_view_readback(args.view);
-                                }
-                                if (img.empty()) {
-                                    std::cerr << "error: live_view_readback('" << args.view
-                                              << "') returned empty image (" << core.last_error()
-                                              << ")\n";
-                                    rc = 1;
-                                } else if (!img.save_png(args.png)) {
-                                    std::cerr << "error: failed to save PNG '" << args.png << "'\n";
-                                    rc = 1;
-                                }
-                            }
-                        }
-                        if (rc == 0 && effective_linger > 0.0 && !window.should_close()) {
-                            const auto deadline =
-                                std::chrono::steady_clock::now() +
-                                std::chrono::duration_cast<std::chrono::steady_clock::duration>(
-                                    std::chrono::duration<double>(effective_linger));
-                            while (std::chrono::steady_clock::now() < deadline &&
-                                   !window.should_close()) {
-                                window.pump_events();
-                                core.frame();
-                                std::this_thread::sleep_for(std::chrono::milliseconds(16));
-                            }
-                        }
-                    }
-                    win_reset.win = nullptr;
-                    window.set_core(nullptr);
-                    core.detach();
-                }
-                core.shutdown();
-            }
-#else
-            std::cerr << "error: --mode window requires Caliper::Embed on macOS\n";
-            rc = 2;
-#endif
+            rc = presentation.run_window();
         } else {
             result = run_training(model, optimizer, bundle, proj, device, args, nullptr, nullptr);
             linger_session(effective_linger, result.steps);
