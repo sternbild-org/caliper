@@ -72,6 +72,7 @@ namespace caliper_builder {
 class Session;
 class EventSink;
 class RunControl;
+class CommandQueue;
 struct Event;
 class ValueStore;
 class StepHistorySource;
@@ -413,7 +414,8 @@ public:
     // the picks and selections of its scene panels to `events` with the
     // panel's id, and hands both to the control leaves (blueprint_live_host.h).
     // Either may be null; neither is owned.
-    void set_instruments(caliper_builder::EventSink* events, caliper_builder::RunControl* run);
+    void set_instruments(caliper_builder::EventSink* events, caliper_builder::RunControl* run,
+                         caliper_builder::CommandQueue* commands = nullptr);
     // The session's values and kept steps (design/instrument-interface.md),
     // which the controls, the shortcuts, the transport and the annotations
     // read. Either may be null; neither is owned.
@@ -667,6 +669,7 @@ private:
     std::function<float(const BlueprintPanelFrame&)> header_right_;
     caliper_builder::EventSink* events_ = nullptr;
     caliper_builder::RunControl* run_ = nullptr;
+    caliper_builder::CommandQueue* commands_ = nullptr; // A replay has state but no writable session.
     caliper_builder::ValueStore* values_ = nullptr;
     caliper_builder::StepHistorySource* history_ = nullptr;
     mutable BoundEvaluationFields bound_evaluations_;

@@ -5,7 +5,7 @@
 //
 // The runtime lays a control out as a leaf of the layout, like a panel, and
 // calls draw_blueprint_control() for it inside the leaf's rectangle. A control
-// bound to param:, action: or run:pause acts through the app's RunControl.
+// bound to param:, action: or run:pause reads RunControl and submits a command.
 // It pushes one `control` event when the person finishes an edit: at the end
 // of a slider's drag or typed entry, and at a button's click. A scene panel
 // pushes its picks and selections as `pick` and `select` events with its
@@ -47,6 +47,7 @@ struct BlueprintLiveHost {
     // The newest evaluation fields already drawn for this instrument and cursor.
     BoundEvaluationFields* bound_evaluations = nullptr;
     bool hold_evaluations = false;
+    caliper_builder::CommandQueue* commands = nullptr; // A mirror has no session command queue.
 };
 
 // Records a pick of a scene panel in the session's values (the panel's last
@@ -67,6 +68,8 @@ float blueprint_control_height(const caliper_builder::blueprint::Control& contro
 // tests; the draw uses the same function.
 std::string blueprint_run_control_disabled_reason(const BlueprintLiveHost& host, const caliper_builder::RunState& state);
 
+std::string blueprint_button_disabled_reason(const caliper_builder::blueprint::ControlTarget& target,
+                                             const caliper_builder::RunState& state);
 std::string blueprint_button_label(const caliper_builder::blueprint::Control& control, const caliper_builder::RunState& state);
 
 // Draws one control into `rect` of the current window: its title and its

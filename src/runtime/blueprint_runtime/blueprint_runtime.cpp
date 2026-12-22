@@ -3232,9 +3232,11 @@ bool BlueprintRuntime::points_turn(const std::string& panel_id, double q[4]) con
     return true;
 }
 
-void BlueprintRuntime::set_instruments(caliper_builder::EventSink* events, caliper_builder::RunControl* run) {
+void BlueprintRuntime::set_instruments(caliper_builder::EventSink* events, caliper_builder::RunControl* run,
+                                       caliper_builder::CommandQueue* commands) {
     events_ = events;
     run_ = run;
+    commands_ = commands;
     ProgramHost& ph = ui_states_->active_program_host();
     if (events) ph.host.set_events(events);       // the programs' draw events
     if (events && !ui_states_->isolated_host) ph.events_owner = this;
@@ -3301,6 +3303,7 @@ BlueprintLiveHost BlueprintRuntime::instrument_host(const blueprint::Blueprint* 
     BlueprintLiveHost h;
     h.events = events_;
     h.run = run_;
+    h.commands = commands_;
     h.values = values_;
     h.history = history_;
     h.blueprint = shown;

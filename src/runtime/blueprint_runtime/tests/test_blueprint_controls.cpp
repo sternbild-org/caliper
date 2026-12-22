@@ -20,6 +20,7 @@
 #include "core/stores/export_service.h"
 
 #include "runtime/blueprint_runtime/tests/blueprint_test_canvas.h"
+#include "runtime/blueprint_runtime/tests/blueprint_test_workspace.h"
 
 #include <doctest/doctest.h>
 
@@ -108,6 +109,18 @@ blueprint::Control make(const std::string& id, blueprint::ControlKind kind, cons
 
 struct Ui {
     ImGuiContext* ctx;
+    std::unique_ptr<cb::Session> session;
+    void attach(BlueprintLiveHost& host) {
+        auto opened = cb::Session::open(blueprint_test::fresh_dir("run-controls"));
+        REQUIRE_MESSAGE(opened.error.ok(), opened.error.message);
+        session = std::move(opened.session);
+        session->set_run_control(host.run);
+        host.commands = &session->queue();
+        host.events = &session->events();
+    }
+    std::vector<cb::Event> controls() {
+        return session->events().read(0, {{cb::EventKind::control}, {}}, cb::EventRing::kCapacity).events;
+    }
     Ui() {
         ctx = ImGui::CreateContext();
         ImGui::SetCurrentContext(ctx);
@@ -121,6 +134,7 @@ struct Ui {
     }
     ~Ui() { ImGui::DestroyContext(ctx); }
     void frame(const std::function<void()>& inside) {
+        if (session) session->queue().drain(); // The app drains before it draws the next frame.
         ImGui::SetCurrentContext(ctx);
         ImGui::NewFrame();
         ImGui::SetNextWindowPos(ImVec2(0, 0));
@@ -175,8 +189,8 @@ TEST_CASE("blueprint controls: a slider bound to param:lr sends the dragged valu
     Ui ui;
     FakeRun run;
     run.run = training();
-    Recorder rec;
-    BlueprintLiveHost host{&rec, &run};
+    BlueprintLiveHost host{nullptr, &run};
+    ui.attach(host);
     const BlueprintLook look;
     blueprint::Control lr = make("lr", blueprint::ControlKind::slider, "param:lr");
     lr.title = "Learning rate";
@@ -191,8 +205,9 @@ TEST_CASE("blueprint controls: a slider bound to param:lr sends the dragged valu
     const double v = run.sent.back().second.get<double>();
     CHECK(v > 0.05);
     CHECK(v <= 0.1);
-    REQUIRE(rec.events.size() == 1);
-    const cb::Event& e = rec.events[0];
+    const auto events = ui.controls();
+    REQUIRE(events.size() == 1);
+    const cb::Event& e = events.front();
     CHECK(e.kind == cb::EventKind::control);
     CHECK(e.panel == "lr");
     CHECK(e.origin == "ui");
@@ -200,11 +215,10 @@ TEST_CASE("blueprint controls: a slider bound to param:lr sends the dragged valu
 
     // The options narrow the range.
     lr.options.max = 0.02;
-    rec.events.clear();
     ui.click(390, 15, draw);
     REQUIRE_FALSE(run.sent.empty());
     CHECK(run.sent.back().second.get<double>() <= 0.02);
-    CHECK(rec.events.size() == 1);
+    CHECK(ui.controls().size() == 2); // One request for each click.
 }
 
 TEST_CASE("blueprint controls: a slider clamps the script's own range and value to finite numbers it can send") {
@@ -218,6 +232,7 @@ TEST_CASE("blueprint controls: a slider clamps the script's own range and value 
     p.log = false;
     p.value = 5;
     BlueprintLiveHost host{nullptr, &run};
+    ui.attach(host);
     const BlueprintLook look;
     blueprint::Control lr = make("huge", blueprint::ControlKind::slider, "param:lr");
     auto draw = [&] { return caliper_host::draw_blueprint_control(lr, kRow, look, host); };
@@ -249,6 +264,7 @@ TEST_CASE("blueprint controls: a slider without a script, without control or wit
     BlueprintLiveHost none{&rec, nullptr};
     ui.click(390, 15, [&] { return caliper_host::draw_blueprint_control(lr, kRow, look, none); });
     BlueprintLiveHost host{&rec, &run};
+    ui.attach(host);
     ui.click(390, 15, [&] { return caliper_host::draw_blueprint_control(lr, kRow, look, host); });
     run.run = training();
     run.run.control = false;
@@ -258,6 +274,7 @@ TEST_CASE("blueprint controls: a slider without a script, without control or wit
     ui.click(390, 15, [&] { return caliper_host::draw_blueprint_control(momentum, kRow, look, host); });
     CHECK(run.sent.empty());
     CHECK(rec.events.empty());
+    CHECK(ui.controls().empty());
 }
 
 TEST_CASE("blueprint controls: a slider bound to value holds its value and pushes it") {
@@ -282,16 +299,22 @@ TEST_CASE("blueprint controls: a button queues its action, and run:pause pauses 
     Ui ui;
     FakeRun run;
     run.run = training();
-    Recorder rec;
-    BlueprintLiveHost host{&rec, &run};
+    BlueprintLiveHost host{nullptr, &run};
+    ui.attach(host);
     const BlueprintLook look;
     blueprint::Control save = make("save", blueprint::ControlKind::button, "action:save");
     save.title = "Save Snapshot";
     CHECK(ui.click(200, 15, [&] { return caliper_host::draw_blueprint_control(save, kRow, look, host); }) == 1);
     REQUIRE(run.sent.size() == 1);
     CHECK(run.sent[0].first == "run save");
-    REQUIRE(rec.events.size() == 1);
-    CHECK(rec.events[0].fields == json{{"control", "save"}, {"bind", "action:save"}, {"value", true}});
+    const auto events = ui.controls();
+    REQUIRE(events.size() == 1);
+    CHECK(events.front().fields == json{{"control", "save"}, {"bind", "action:save"}, {"value", true}});
+    const auto journal = cb::read_journal(ui.session->workspace() + "/journal/commands.jsonl");
+    REQUIRE(journal.events.size() == 1);
+    CHECK(journal.events.front().name == "run.action");
+    CHECK(journal.events.front().origin == cb::CommandOrigin::ui);
+    CHECK(journal.events.front().args == json{{"name", "save"}});
 
     blueprint::Control pause = make("pause", blueprint::ControlKind::button, "run:pause");
     auto draw = [&] { return caliper_host::draw_blueprint_control(pause, kRow, look, host); };
@@ -301,7 +324,17 @@ TEST_CASE("blueprint controls: a button queues its action, and run:pause pauses 
     REQUIRE(run.sent.size() == 3);
     CHECK(run.sent[1].first == "pause");
     CHECK(run.sent[2].first == "resume");
-    CHECK(rec.events.back().fields["value"] == "resume");
+    REQUIRE(ui.controls().size() == 3);
+    CHECK(ui.controls().back().fields["value"] == "resume");
+
+    // Both controls use the pending requests of the same attachment.
+    run.run.actions.front().queued = true;
+    run.run.state = "pausing";
+    run.run.stop_pending = true;
+    ui.click(200, 15, [&] { return caliper_host::draw_blueprint_control(save, kRow, look, host); });
+    ui.click(200, 15, draw);
+    CHECK(run.sent.size() == 3);
+    run.run.stop_pending = false;
 
     // Before the first step there is nothing to pause; an unknown action is disabled.
     run.run.state = "none";

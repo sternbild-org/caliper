@@ -95,6 +95,10 @@ public:
     virtual ActionResult action_result(const std::string& name) const = 0;
     virtual std::string param_error(const std::string&) const { return {}; }
     virtual std::string control_session() const { return {}; }
+    // A link without local requests shows the last producer event.
+    virtual caliper_net::Json pending_value(const ControlParam& param) const { return param.pending; }
+    virtual bool action_waiting(const ControlAction& action) const { return action.queued; }
+    virtual bool stop_pending() const { return false; }
 };
 
 // The state column of a session row: "running", "starting", "closing",

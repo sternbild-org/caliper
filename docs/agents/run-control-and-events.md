@@ -24,7 +24,9 @@ The run commands act on the script attached to the app. The app sends each reque
 
 ## Approval Rules
 
-The mutating run commands (`run.set_param`, `run.action`, and `run.pause`) have the effect class `run`. Each changes the running script and nothing in the workspace. It has no undo, and the journal does not record it. The origins `agent` and `mcp` need your approval. The origins `ui`, `builder` and `api` run it at once. `run.state` and `run.eval` have the effect class `read` and run with no card.
+The commands `run.set_param`, `run.action` and `run.pause` have the effect class `run`. Each changes the script. The journal records the request, but a document undo cannot reverse a script action. The origins `agent` and `mcp` need your approval. The origins `ui`, `builder` and `api` run it at once. The commands `run.state` and `run.eval` have the effect class `read` and need no card.
+
+The app accepts a viewer control only through a stream that permits control. The hub checks access and reserves the request for the selected producer. The session records the command with origin `viewer`. The blueprint viewer token still permits reads only.
 
 | Mode | A `run` command |
 |---|---|
@@ -127,7 +129,7 @@ Each event has the keys `seq`, `time`, `kind`, `panel`, `view` and `origin`. The
 |---|---|---|
 | `pick` | A click on an item of a scene, or `selection.set` | `entity`, `primitive`, `index`, `row_id`, `position`, `pixel`, `fields`, `program`, `item`, `annotation` |
 | `select` | A selection in a scene, made or cleared | `entities`, `truncated` |
-| `control` | The person finished an edit of a control, or `control.set` set one | `control`, `bind`, `value`, `key` |
+| `control` | The session accepted a run control, a person completed an edit or `control.set` set a value | `control`, `bind`, `value`, `key` |
 | `run` | The attached script changed | `change`, `state`, `step`, `name`, `value`, `status`, `text`, `attached`, `script`, `run`, `parent`, `exit_code`, `error`, `point`, `op` |
 | `blueprint` | A command changed the open blueprint | `command`, `event`, `instrument` |
 | `approval` | A command requests approval or its card closes | `approval`, `command`, `state`, `target`, `reason`, `replacement` |

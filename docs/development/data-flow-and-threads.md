@@ -104,6 +104,18 @@ Then the drain answers the capture and resumes with the next item.
 For a job, the start and the reply occupy separate positions in the queue.
 A capture includes the result only if the reply precedes the barrier.
 
+The Luau controls and the run bar submit `run.set_param`, `run.action` or `run.pause`.
+The session records each completed edit and publishes a `control` event.
+The run bar and the blueprint read the same pending requests and producer replies.
+The slider can send intermediate values because a script can use them at each checkpoint.
+Only the release commits the edit.
+
+The app hub checks the viewer, the stream and the producer before it submits a run control.
+The command result releases the packet on the original route.
+The hub thread owns the socket and returns the reply with the viewer's request ID.
+If the connection ends, the hub discards the route.
+A stand-alone relay has no workspace or journal.
+
 A [command job](../reference/wire-protocol.md#command-events) returns its ID on the first drain after approval.
 The workspace owns one command worker because a loader run or file change can depend on the previous write.
 The worker receives values, immutable snapshots and store handles.

@@ -1061,9 +1061,11 @@ bool BuilderPane::graph_trigger_live_control(const std::string& control_id) {
     }
     cb::CommandInvocation inv;
     inv.origin = cb::CommandOrigin::ui;
+    const auto live = port_->live_snapshot(draw_ ? &draw_->live_catalog_cache : nullptr);
+    inv.source_panel = control_id;
+    inv.control_attachment = live.attachment;
     if (ctl->bind == "run:pause") {
-        std::string state = port_->live_snapshot(draw_ ? &draw_->live_catalog_cache : nullptr).run_state;
-        if (state.empty() && draw_) state = draw_->live_snapshot.run_state;
+        const auto& state = live.run.state;
         inv.name = "run.pause";
         inv.args = {{"op", state == "paused" || state == "pausing" ? "resume" : "pause"}};
     } else if (ctl->bind.rfind("action:", 0) == 0) {

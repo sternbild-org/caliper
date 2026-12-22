@@ -716,7 +716,7 @@ struct BlueprintPage::Impl {
         // The instruments of blueprint version 1 (blueprint_live_host.h): the
         // session's event ring and the app's run control, which acts on the
         // attached script.
-        runtime->set_instruments(s ? &s->events() : nullptr, app.run_control());
+        runtime->set_instruments(s ? &s->events() : nullptr, app.run_control(), s ? &s->queue() : nullptr);
         // The values that references read and the kept steps (design/instrument-interface.md).
         runtime->set_instrument_state(s ? &s->values() : nullptr, s ? &s->history() : nullptr);
         if (s == bound) return;
@@ -1131,7 +1131,7 @@ struct BlueprintPage::Impl {
                 notices_session = ses;
             }
             if (ses) {
-                runtime->set_instruments(&ses->events(), ses->run_control());
+                runtime->set_instruments(&ses->events(), ses->run_control(), &ses->queue());
                 runtime->set_instrument_state(&ses->values(), &ses->history());
             } else {
                 runtime->set_instruments(nullptr, nullptr);

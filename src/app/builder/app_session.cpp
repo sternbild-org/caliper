@@ -220,6 +220,7 @@ cb::RunState AppRunControl::state() {
         st.why_not = "The script has sent no controls yet.";
     if (!c) return st;
     st.state = c->run_state;
+    st.stop_pending = link_->stop_pending();
     if (c->has_step) st.step = static_cast<std::int64_t>(c->step);
     if (c->run_state == CALIPER_NET_RUN_STEPPING) st.steps_left = static_cast<std::int64_t>(c->steps_left);
     for (const caliper_live::ControlParam& p : c->params) {
@@ -227,7 +228,7 @@ cb::RunState AppRunControl::state() {
         r.name = p.name;
         r.type = p.type;
         r.value = from_net(p.value);
-        r.pending = from_net(p.pending);
+        r.pending = from_net(link_->pending_value(p));
         if (p.has_min) r.min = p.min;
         if (p.has_max) r.max = p.max;
         r.log = p.log;
@@ -240,7 +241,7 @@ cb::RunState AppRunControl::state() {
         r.name = a.name;
         r.help = a.help;
         r.running = a.running;
-        r.queued = a.queued;
+        r.queued = link_->action_waiting(a);
         st.actions.push_back(std::move(r));
     }
     return st;
@@ -972,6 +973,8 @@ struct AppSession::Impl {
     }
 
     std::set<std::string> requested_stops;
+    // The first click can open a lazy workspace. Keep it until adoption creates the queue.
+    std::vector<cb::CommandInvocation> opening_controls;
 
     void frame() {
         caliper_workspace::WorkspaceLock::NoWait no_wait;
@@ -999,6 +1002,8 @@ struct AppSession::Impl {
         // chat header, the banner and the status bar from this frame on.
         if (s && s->refresh_permissions()) say_permissions_reloaded(*s);
         if (!s) return;
+        for (auto& control : opening_controls) s->queue().submit(std::move(control));
+        opening_controls.clear();
         s->reconcile_hosts();
         for (const auto& id : requested_stops) {
             cb::CommandInvocation invocation;
@@ -1487,6 +1492,21 @@ void AppSession::set_camera_seam(CameraSeam seam) {
 
 void AppSession::set_run_link(caliper_live::RunLink* link) { impl_->run_ctl.set_link(link); }
 
+void AppSession::submit_run_control(const std::string& op, const std::string& name, const caliper_net::Json& value,
+                                    std::uint32_t count, bool drag) {
+    auto request = caliper_api::run_control_request(op, name, value, count);
+    request.origin = "ui";
+    auto call = caliper_api::request_invocation(std::move(request));
+    if (!call.refused.empty()) return;
+    call.invocation.parameter_drag = drag;
+    call.invocation.control_attachment = impl_->run_ctl.control_session();
+    if (auto* s = session()) s->queue().submit(std::move(call.invocation));
+    else {
+        ensure_open();
+        if (opening()) impl_->opening_controls.push_back(std::move(call.invocation));
+    }
+}
+
 caliper_builder::RunControl* AppSession::run_control() { return &impl_->run_ctl; }
 
 void AppSession::set_model_runner(caliper_builder::ModelRunner* runner) {
@@ -1723,6 +1743,7 @@ bool AppSession::has_command_jobs() const { return false; }
 bool AppSession::script_running() const { return false; }
 void AppSession::set_panel_renderer(std::shared_ptr<PanelRenderSeam>) {}
 void AppSession::set_run_link(caliper_live::RunLink*) {}
+void AppSession::submit_run_control(const std::string&, const std::string&, const caliper_net::Json&, std::uint32_t, bool) {}
 caliper_builder::RunControl* AppSession::run_control() { return nullptr; }
 void AppSession::set_model_runner(caliper_builder::ModelRunner*) {}
 void AppSession::set_program_host(caliper_builder::ProgramHost*) {}

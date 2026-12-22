@@ -27,7 +27,7 @@ app = ["page", "workspace", "instrument", "attached", "attachment", "run"]
 [causes]
 pick = "A click on an item of a scene, or `selection.set`"
 select = "A selection in a scene, made or cleared"
-control = "The person finished an edit of a control, or `control.set` set one"
+control = "The session accepted a run control, a person completed an edit or `control.set` set a value"
 state = "A state variable changed"
 cursor = "The time cursor changed"
 run = "The attached script changed"
