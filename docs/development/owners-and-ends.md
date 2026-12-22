@@ -25,7 +25,7 @@ The session sequence is the thread that drains the command queue: the frame thre
 | Command job | The session sequence, through `CommandJobs` (`src/core/session/command_jobs.cpp`) | The job event with the state `done`, `failed` or `cancelled`, a code and a reason text | A job that the close of the session cancels has the same code and text as a job that a person cancelled. A job past its commit point runs its remaining file work on the session sequence during the close, and that work does not wait for the workspace lock. |
 | Approval | The session sequence, through `CommandRegistry` | The approval event with the state `allowed`, `denied` or `cancelled` and a reason text | None |
 | Host job | `JobSystem` (`src/core/jobs/job_system.cpp`) | The job event at the return of the worker function | `cancel_all_and_join` ends a worker that did not return in 5,000 ms. It polls each 1 ms, detaches the thread, keeps its record for the life of the process and publishes the end as failed. Thirteen call sites use it, and eleven of them ignore its result. |
-| Workspace open job | `AppSession`, as a host job | The state `ready` or `failed` of `AppSession` under its mutex | `detach` writes a line after 500 ms and then waits with no bound on the frame thread. The cancel of the host jobs does not reach this job, because its function does not read the cancel flag. |
+| Workspace open job | `AppSession`, as a host job | The state `ready` or `failed` of `AppSession` under its mutex | `detach` writes a line after 500 ms and then waits with no bound on the frame thread. A cancel of each host job does not reach this job, because its function does not read the cancel flag. |
 | Command script | `AppSession` | The line `done` of the results file | None. The thread ends when the queue answers `command.shutdown`. |
 
 ## Workers
@@ -107,9 +107,9 @@ Each path below runs as direct calls on the frame thread. The order differs betw
 
 | Path | Order Today | Waits on the Frame Thread |
 |---|---|---|
-| Quit (`cleanup` in `src/app/main.cpp`) | Chat, probes, Caliper API, providers, model runner, session, host jobs, instruments, live sources, services, renderer, blueprint page, window | The agent stop, the join of each probe, the joins of Caliper API, 2 s and 2,000 ms for each managed run, the join of the command worker, the workspace open job, 5,000 ms for the host jobs, the join of each network source |
+| Quit (`cleanup` in `src/app/main.cpp`) | Chat, probes, Caliper API, providers, model runner, session, host jobs, instruments, live sources, services, renderer, blueprint page, window | The agent stop, the join of each probe, the joins of Caliper API, 2 s and 2,000 ms for each managed run, the join of the command worker, the workspace open job, 5,000 ms for each host job that does not return, the join of each network source |
 | Workspace change (`switch_workspace`) | Host jobs, instrument, chat, gateway, providers, model runner, blueprint page, live sources, session, host jobs, instruments, new session | The same waits without Caliper API, services and renderer. The previous session closes its files later, in the job that opens the next workspace. |
-| Home from an instrument page (`leave_instrument_page`) | Host jobs, instrument | 5,000 ms for the host jobs. The cleanup of a library instrument runs with no bound. |
+| Home from an instrument page (`leave_instrument_page`) | Host jobs, instrument | 5,000 ms for each host job that does not return. The cleanup of a library instrument runs with no bound. |
 | Stand-in host at a signal | Queue, server, session | The main thread waits for the drain thread. |
 | Shot mode | Caliper API, session, host jobs, instruments, services, renderer | The same joins as the quit |
 
