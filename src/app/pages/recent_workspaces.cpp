@@ -5,8 +5,6 @@
 #include <algorithm>
 #include <cstdio>
 #include <filesystem>
-#include <fstream>
-#include <sstream>
 #include <system_error>
 #ifdef _WIN32
 #include <windows.h>
@@ -311,15 +309,13 @@ bool RecentProjects::load(std::string* why) {
     if (file_.empty()) return true;
     std::error_code ec;
     if (!fs::exists(file_, ec)) return true;
-    std::ifstream in(file_, std::ios::binary);
-    if (!in) {
+    std::string text;
+    if (caliper::read_whole_file(file_, text.max_size(), text)) {
         if (why) *why = "cannot read " + fs::path(file_).filename().string();
         return false;
     }
-    std::stringstream text;
-    text << in.rdbuf();
     std::vector<RecentProject> read;
-    if (!Reader(text.str()).parse(&read)) {
+    if (!Reader(text).parse(&read)) {
         if (why) *why = fs::path(file_).filename().string() + " is not a recent-projects list";
         return false;
     }

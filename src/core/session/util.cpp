@@ -7,8 +7,6 @@
 #include <cstdio>
 #include <ctime>
 #include <filesystem>
-#include <fstream>
-#include <sstream>
 #include "core/platform/file_time.h"
 #include "protocol/platform/whole_file.h"
 
@@ -54,15 +52,13 @@ Error read_file_bounded(const std::string& path, std::size_t max, std::string* o
     if (ec) return Error(caliper_codes::kSessionIo, "The file could not be read.", path);
     if (size > max)
         return Error(too_large_code, "The file is larger than its limit of " + std::to_string(max) + " bytes.", path);
-    std::ifstream in(p, std::ios::binary);
-    if (!in) return Error(caliper_codes::kSessionIo, "The file could not be opened.", path);
-    std::string text(static_cast<std::size_t>(size), '\0');
-    in.read(text.data(), static_cast<std::streamsize>(text.size()));
-    if (static_cast<std::size_t>(in.gcount()) != text.size())
-        return Error(caliper_codes::kSessionIo, "The file could not be read.", path);
-    // A file that grew since its size was taken is refused rather than read in part.
-    if (in.peek() != std::ifstream::traits_type::eof())
+    // A rename between the size check and the open can change the size.
+    std::string text;
+    ec = caliper::read_whole_file(p, static_cast<std::size_t>(size), text);
+    if (ec == std::errc::file_too_large)
         return Error(too_large_code, "The file changed while it was read.", path);
+    if (ec) return Error(caliper_codes::kSessionIo, "The file could not be opened.", path);
+    if (text.size() != size) return Error(caliper_codes::kSessionIo, "The file could not be read.", path);
     *out = std::move(text);
     return {};
 }

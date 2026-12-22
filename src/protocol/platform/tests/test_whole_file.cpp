@@ -1,5 +1,6 @@
 // The whole-file helper (protocol/platform/whole_file.h): a reader finds the old
 // file or the new file, and a failed write leaves the old file and no new file.
+#include "protocol/platform/whole_file_state.h"
 #include <doctest/doctest.h>
 
 #include "protocol/platform/whole_file.h"
@@ -110,6 +111,21 @@ TEST_CASE("whole file: a staged directory cannot replace an existing directory")
     REQUIRE_FALSE(caliper::publish_new_entry(stage, target));
     CHECK(fs::is_directory(target));
     CHECK_FALSE(fs::exists(stage));
+}
+
+TEST_CASE("whole file: replacement during a read leaves the open handle on the old file") {
+    Folder folder;
+    const auto target = folder.path / "link.txt";
+    REQUIRE_FALSE(caliper::write_whole_file(target, "old", caliper::FileDurability::process));
+    std::unique_ptr<std::FILE, decltype(&std::fclose)> reader(caliper::open_shared_reader(target), &std::fclose);
+    REQUIRE(reader);
+    CHECK(std::fgetc(reader.get()) == 'o');
+    REQUIRE_FALSE(caliper::write_whole_file(target, "new", caliper::FileDurability::process));
+    CHECK(std::fgetc(reader.get()) == 'l');
+    CHECK(std::fgetc(reader.get()) == 'd');
+    std::string text;
+    REQUIRE_FALSE(caliper::read_whole_file(target, 3, text));
+    CHECK(text == "new");
 }
 
 TEST_CASE("whole file: the bounded reader never returns a prefix") {

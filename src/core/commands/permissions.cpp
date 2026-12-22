@@ -8,9 +8,7 @@
 #include <algorithm>
 #include <cstdio>
 #include <filesystem>
-#include <fstream>
 #include <iterator>
-#include <sstream>
 #include <system_error>
 #include <unordered_set>
 
@@ -233,18 +231,16 @@ AgentPermissionsRead read_agent_permissions(const std::string& path, long owner)
         return give_up("The agent permissions file belongs to another user, so it grants nothing.");
     case command_files::Access::allowed: break;
     }
-    const auto size = fs::file_size(p, ec);
+    std::string text;
+    ec = caliper::read_whole_file(p, kMaxFileBytes, text);
+    if (ec == std::errc::file_too_large)
+        return give_up("The agent permissions file is too large, so it grants nothing.");
     if (ec) return unreadable();
-    if (size > kMaxFileBytes) return give_up("The agent permissions file is too large, so it grants nothing.");
-    std::ifstream f(p, std::ios::binary);
-    if (!f) return unreadable();
-    std::stringstream ss;
-    ss << f.rdbuf();
     // A plain parse, with no callback and no ordered_json: it stays linear in
     // the size of the file, which matters because the session reads the file
     // under its permission lock, also from the frame thread. Object keys thus
     // come sorted, and the errors of object keys in that order.
-    const json j = json::parse(ss.str(), nullptr, false);
+    const json j = json::parse(text, nullptr, false);
     if (j.is_discarded() || !j.is_object()) return give_up("The agent permissions file is not a JSON object, so it grants nothing.");
     const auto version = j.find("version");
     if (version == j.end() || !version->is_number_integer() || version->get<long long>() != 1)

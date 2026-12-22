@@ -25,7 +25,7 @@ bool json_depth_ok(std::string_view text, int max_depth);
 
 // Reads a whole file of at most `max_bytes`. False with `why` when it cannot
 // be opened, is not a regular file or is larger.
-bool read_small_file(const std::string& path, std::size_t max_bytes, std::string* out, std::string* why);
+bool read_mcp_document(const std::string& path, std::size_t max_bytes, std::string* out, std::string* why);
 
 // Replaces each occurrence of `secret` in `text` by "<redacted>". A secret
 // shorter than 8 characters is left alone, as it cannot be told from text.

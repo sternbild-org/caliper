@@ -36,7 +36,6 @@
 #include <memory>
 #include <mutex>
 #include <optional>
-#include <sstream>
 #include <string>
 #include <system_error>
 #include <utility>
@@ -722,12 +721,8 @@ bool write_hub_file(const std::string& path, const std::string& text, std::strin
 }
 
 void remove_hub_file(const std::string& path, const std::string& text) {
-    std::ifstream f(path, std::ios::binary);
-    if (!f) return;
-    std::stringstream ss;
-    ss << f.rdbuf();
-    f.close();
-    if (ss.str() != text) return;
+    std::string current;
+    if (caliper::read_whole_file(path, text.size(), current) || current != text) return;
     std::error_code ec;
     fs::remove(path, ec);
 }

@@ -1,3 +1,5 @@
+#include <sstream>
+#include "protocol/platform/whole_file.h"
 #include "app/shell/demo_workspace.h"
 
 #include <toml++/toml.hpp>
@@ -357,10 +359,10 @@ std::vector<BuiltInDemo> discover_external_demos(const std::string& demos_root,
             continue;
         }
         caliper_net::Json receipt;
-        std::ifstream input(receipt_path);
-        const std::string text((std::istreambuf_iterator<char>(input)), {});
+        std::string text;
         std::error_code ec;
-        if (text.size() <= kMaxManifestBytes && caliper_net::Json::parse(text.data(), text.size(), &receipt, nullptr) &&
+        if (!caliper::read_whole_file(receipt_path, kMaxManifestBytes, text) &&
+            caliper_net::Json::parse(text.data(), text.size(), &receipt, nullptr) &&
             receipt.is_object() && receipt.find("id") && receipt.find("id")->as_string() == spec.id) {
             if (!fs::is_directory(demo.source_dir, ec) || !fs::is_regular_file(demo.python, ec)) {
                 demo.status = "Update required";
@@ -385,7 +387,9 @@ std::vector<BuiltInDemo> discover_external_demos(const std::string& demos_root,
             }
             // env.sh contains literal paths from Demo Manager. Read only its
             // cache variables. Never execute the file or expand shell code.
-            std::ifstream env(fs::path(demo.demo_dir) / "env.sh");
+            std::string script;
+            caliper::read_whole_file(fs::path(demo.demo_dir) / "env.sh", script.max_size(), script);
+            std::istringstream env(script);
             std::string line;
             while (std::getline(env, line)) {
                 for (const char* key : {"HF_HOME", "TORCH_HOME"}) {

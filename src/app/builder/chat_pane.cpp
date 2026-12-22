@@ -24,9 +24,7 @@
 #include <cstdint>
 #include <cstdlib>
 #include <filesystem>
-#include <fstream>
 #include <optional>
-#include <sstream>
 #include <string>
 #endif
 
@@ -45,10 +43,9 @@ bool read_chat_settings(const std::string& path, ChatPaneSettings* out, std::str
     *out = ChatPaneSettings{};
     std::error_code ec;
     if (path.empty() || !fs::is_regular_file(path, ec)) return true;
-    std::ifstream in(path, std::ios::binary);
-    std::stringstream ss;
-    ss << in.rdbuf();
-    const json j = json::parse(ss.str(), nullptr, false);
+    std::string text;
+    caliper::read_whole_file(path, text.max_size(), text);
+    const json j = json::parse(text, nullptr, false);
     if (!j.is_object()) {
         if (why) *why = "the file is not a JSON object";
         return false;

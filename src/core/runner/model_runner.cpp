@@ -1626,9 +1626,9 @@ void ModelRunner::loop() {
             if (r.proc && !r.conn) {
                 std::error_code ec;
                 if (fs::exists(fs::u8path(r.link_file), ec)) {
-                    std::ifstream f(fs::u8path(r.link_file));
                     std::string link;
-                    std::getline(f, link);
+                    caliper::read_whole_file(fs::u8path(r.link_file), link.max_size(), link);
+                    if (auto end = link.find('\n'); end != std::string::npos) link.resize(end);
                     while (!link.empty() && (link.back() == '\r' || link.back() == ' ')) link.pop_back();
                     r.link = link;
                     r.conn = std::make_unique<RunConnection>(s.options.max_series_values);

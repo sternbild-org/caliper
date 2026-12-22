@@ -31,7 +31,7 @@ In C++, a writer can use `WholeFile` to separate the write from the rename. The 
 
 In Caliper Py, the context of `WholeFile` removes an unpublished file. The writer can keep a lock on its file descriptor across publication. On POSIX, `publish_new` links the new file to an unused name. Windows uses a rename that refuses an existing name.
 
-The C++ function `read_whole_file` reads through one handle and refuses data above the limit of the caller. On Windows, the handle permits a rename while the reader has the old file open.
+The C++ function `read_whole_file` reads through one handle and refuses data above the limit of the caller. It serves the API and run files, settings, permissions, recent workspaces, demo receipts, workspace documents and loader files. The workspace reader also checks the size before it opens the file. It refuses a replacement with a different size. On Windows, the handle permits a rename while the reader has the old file open.
 
 ### File Kinds
 

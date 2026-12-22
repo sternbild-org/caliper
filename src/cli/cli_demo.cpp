@@ -20,7 +20,6 @@
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
-#include <fstream>
 #include <limits>
 #include <set>
 #include <sstream>
@@ -209,18 +208,11 @@ std::vector<std::string> compute_combined_licenses(const DemoSpec& spec) {
 }
 
 bool read_file_text(const fs::path& path, std::string* out, std::string* error) {
-    std::ifstream f(path, std::ios::binary);
-    if (!f) {
-        if (error) *error = "cannot read " + path.string();
+    const auto ec = caliper::read_whole_file(path, out->max_size(), *out);
+    if (ec) {
+        if (error) *error = (ec == std::errc::io_error ? "failed reading " : "cannot read ") + path.string();
         return false;
     }
-    std::ostringstream ss;
-    ss << f.rdbuf();
-    if (f.bad()) {
-        if (error) *error = "failed reading " + path.string();
-        return false;
-    }
-    *out = ss.str();
     return true;
 }
 

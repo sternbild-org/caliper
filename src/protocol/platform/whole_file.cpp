@@ -2,13 +2,12 @@
 // handle that it opened. Failures report an error and expose no prefix.
 #include "protocol/platform/whole_file_state.h"
 
+#include <algorithm>
 #include <cerrno>
 #include <utility>
-#include <algorithm>
 
 namespace caliper {
 namespace fs = std::filesystem;
-
 
 WholeFile::WholeFile() = default;
 WholeFile::~WholeFile() = default;
@@ -27,8 +26,6 @@ std::error_code WholeFile::finish() {
     s.out = nullptr;
     return s.error;
 }
-
-std::FILE* open_shared_reader(const fs::path& path);
 
 std::error_code read_whole_file(const fs::path& path, std::size_t max_bytes, std::string& out) {
     std::unique_ptr<std::FILE, decltype(&std::fclose)> file(open_shared_reader(path), &std::fclose);

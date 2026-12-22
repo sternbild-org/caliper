@@ -240,7 +240,7 @@ ResourceContent ResourceStore::read_file(const std::string& root, const std::str
     if (!fs::is_regular_file(real, ec)) return not_found("it is not a regular file");
     if (!has_extension(real.filename().string(), extensions)) return not_found("the file it links to has another extension");
     std::string why;
-    if (!detail::read_small_file(real.string(), options_.max_file_bytes, &out.text, &why)) {
+    if (!detail::read_mcp_document(real.string(), options_.max_file_bytes, &out.text, &why)) {
         out.error = {caliper_codes::kMcpResourceUnreadable, "The resource cannot be read: " + why + ".", uri};
         return out;
     }

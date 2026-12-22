@@ -23,7 +23,6 @@
 #include <cstdint>
 #include <cstdio>
 #include <filesystem>
-#include <fstream>
 #include <mutex>
 #include <sstream>
 #include <string>
@@ -118,15 +117,6 @@ bool loopback_host(const std::string& host) {
     return dots == 3;
 }
 
-std::string read_file(const std::string& path, size_t limit) {
-    std::ifstream in(path, std::ios::binary);
-    if (!in) return {};
-    std::string s(limit + 1, '\0');
-    in.read(&s[0], (std::streamsize)s.size());
-    s.resize((size_t)in.gcount());
-    return s;
-}
-
 bool write_settings_file(const std::string& path, const std::string& text, std::string* why) {
     namespace fs = std::filesystem;
     std::error_code ec;
@@ -193,8 +183,9 @@ json agent_settings_to_json(const AgentSettingsData& d) {
 
 bool read_agent_settings(const std::string& path, AgentSettingsData* out, std::string* why) {
     *out = AgentSettingsData{};
-    const std::string text = read_file(path, 64 << 10);
-    if (text.empty()) return true;
+    std::string text;
+    const auto ec = caliper::read_whole_file(path, 64 << 10, text);
+    if (ec != std::errc::file_too_large && text.empty()) return true;
     const json j = json::parse(text, nullptr, false);
     if (!j.is_object() || j.value("version", 0) != 1) {
         if (why) *why = "widget-agent.json does not parse";
@@ -294,7 +285,8 @@ AgentCapabilities read_cached_capabilities(const std::string& cache_dir, const s
                                            const std::string& model, double now) {
     AgentCapabilities caps;
     if (cache_dir.empty() || model.empty()) return caps;
-    const std::string text = read_file((std::filesystem::path(cache_dir) / kCacheFile).string(), 1 << 20);
+    std::string text;
+    if (caliper::read_whole_file(std::filesystem::path(cache_dir) / kCacheFile, 1 << 20, text)) return caps;
     const json j = json::parse(text, nullptr, false);
     if (!j.is_object() || j.value("version", 0) != 1 || !j.contains("entries") || !j["entries"].is_array()) return caps;
     for (const json& e : j["entries"]) {
@@ -1271,8 +1263,9 @@ bool read_first_launch_state(const std::string& path, bool* cli_skipped, bool* p
     *cli_skipped = false;
     *python_skipped = false;
     if (path.empty()) return true;
-    const std::string text = read_file(path, 64 << 10);
-    if (text.empty()) return true;
+    std::string text;
+    const auto ec = caliper::read_whole_file(path, 64 << 10, text);
+    if (ec != std::errc::file_too_large && text.empty()) return true;
     const json j = json::parse(text, nullptr, false);
     if (!j.is_object()) return false;
     if (j.contains("cli_skipped") && j["cli_skipped"].is_boolean()) {

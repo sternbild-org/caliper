@@ -18,7 +18,6 @@
 #include <algorithm>
 #include <ctime>
 #include <filesystem>
-#include <fstream>
 #include <functional>
 #include <map>
 #include <mutex>
@@ -51,11 +50,10 @@ Error read_text(const fs::path& p, std::size_t max, std::string* out) {
     const uintmax_t size = fs::file_size(p, ec);
     if (ec) return Error(caliper_codes::kLoaderIo, "The file could not be read.", p.u8string());
     if (size > max) return Error(caliper_codes::kLoaderTooLarge, "The file is larger than its limit.", p.u8string());
-    std::ifstream in(p, std::ios::binary);
-    if (!in) return Error(caliper_codes::kLoaderIo, "The file could not be opened.", p.u8string());
-    std::ostringstream s;
-    s << in.rdbuf();
-    *out = s.str();
+    ec = caliper::read_whole_file(p, max, *out);
+    if (ec == std::errc::file_too_large)
+        return Error(caliper_codes::kLoaderTooLarge, "The file is larger than its limit.", p.u8string());
+    if (ec) return Error(caliper_codes::kLoaderIo, "The file could not be opened.", p.u8string());
     return {};
 }
 

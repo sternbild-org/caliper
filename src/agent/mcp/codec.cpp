@@ -1,8 +1,8 @@
 // Small codecs of the mcp module (codec.h).
+#include "protocol/platform/whole_file.h"
 #include "agent/mcp/codec.h"
 
 #include <filesystem>
-#include <fstream>
 #include <system_error>
 
 namespace caliper_builder::mcp::detail {
@@ -113,7 +113,7 @@ bool json_depth_ok(std::string_view text, int max_depth) {
     return true;
 }
 
-bool read_small_file(const std::string& path, std::size_t max_bytes, std::string* out, std::string* why) {
+bool read_mcp_document(const std::string& path, std::size_t max_bytes, std::string* out, std::string* why) {
     std::error_code ec;
     const auto status = std::filesystem::status(path, ec);
     if (ec || !std::filesystem::exists(status)) {
@@ -133,19 +133,11 @@ bool read_small_file(const std::string& path, std::size_t max_bytes, std::string
         *why = "it is larger than " + std::to_string(max_bytes) + " bytes";
         return false;
     }
-    std::ifstream in(path, std::ios::binary);
-    if (!in) {
-        *why = "it cannot be opened";
-        return false;
-    }
-    out->assign(std::size_t(size), '\0');
-    in.read(out->data(), std::streamsize(size));
-    out->resize(std::size_t(in.gcount()));
-    // The file may have grown since its size was read; anything past the
-    // bound is not read.
-    if (in.peek() != std::char_traits<char>::eof()) {
-        *why = "it grew past " + std::to_string(max_bytes) + " bytes while it was read";
-        out->clear();
+    ec = caliper::read_whole_file(path, max_bytes, *out);
+    if (ec) {
+        *why = ec == std::errc::file_too_large
+                   ? "it grew past " + std::to_string(max_bytes) + " bytes while it was read"
+                   : "it cannot be opened";
         return false;
     }
     return true;

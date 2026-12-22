@@ -1,5 +1,6 @@
 // The Python loader: its options, the interpreter and its environment, the run
 // of loader_host.py through acp::run_process, and the checks on what it writes.
+#include "protocol/platform/whole_file.h"
 #include <core/loaders/python_loader.h>
 
 #include <core/platform/subprocess.h>
@@ -12,7 +13,6 @@
 #include <algorithm>
 #include <cstdlib>
 #include <filesystem>
-#include <fstream>
 #include <set>
 
 namespace caliper_builder {
@@ -88,7 +88,7 @@ std::string last_line(const std::string& text) {
 }
 
 // Reads a small regular file that is not a symbolic link, within `max` bytes.
-Error read_small_file(const fs::path& p, uint64_t max, std::string* out, const std::string& where) {
+Error read_loader_output(const fs::path& p, uint64_t max, std::string* out, const std::string& where) {
     std::error_code ec;
     const fs::file_status st = fs::symlink_status(p, ec);
     if (ec || !fs::exists(st)) return Error(caliper_codes::kLoaderMalformed, "The Python loader wrote no " + where + ".", where);
@@ -98,12 +98,10 @@ Error read_small_file(const fs::path& p, uint64_t max, std::string* out, const s
     const uintmax_t size = fs::file_size(p, ec);
     if (ec) return Error(caliper_codes::kLoaderIo, "The size of " + where + " could not be read.", where);
     if (size > max) return Error(caliper_codes::kLoaderTooLarge, where + " is larger than its limit.", where);
-    std::ifstream in(p, std::ios::binary);
-    if (!in) return Error(caliper_codes::kLoaderIo, where + " could not be opened.", where);
-    // At most the size checked above, even if the file grows meanwhile.
-    out->assign(static_cast<std::size_t>(size), '\0');
-    in.read(&(*out)[0], static_cast<std::streamsize>(size));
-    out->resize(static_cast<std::size_t>(in.gcount()));
+    ec = caliper::read_whole_file(p, max, *out);
+    if (ec == std::errc::file_too_large)
+        return Error(caliper_codes::kLoaderTooLarge, where + " is larger than its limit.", where);
+    if (ec) return Error(caliper_codes::kLoaderIo, where + " could not be opened.", where);
     return {};
 }
 
@@ -252,7 +250,7 @@ struct ManifestContext {
 Error error_from_record(const fs::path& folder, const PythonOutputLimits& limits, std::string* message,
                         std::string* type) {
     std::string text;
-    if (Error e = read_small_file(folder / "error.json", limits.max_error_bytes, &text, "error.json")) return e;
+    if (Error e = read_loader_output(folder / "error.json", limits.max_error_bytes, &text, "error.json")) return e;
     json j;
     if (Error e = parse_small_json(text, limits.max_json_depth, &j, "error.json")) return e;
     if (!j.is_object() || !j.contains("error") || !j["error"].is_object()) {
@@ -393,7 +391,7 @@ PythonManifestRead read_python_manifest(const std::string& folder, const PythonO
         return r;
     }
     std::string text;
-    if ((r.error = read_small_file(dir / "manifest.json", limits.max_manifest_bytes, &text, "manifest.json"))) return r;
+    if ((r.error = read_loader_output(dir / "manifest.json", limits.max_manifest_bytes, &text, "manifest.json"))) return r;
     json j;
     if ((r.error = parse_small_json(text, limits.max_json_depth, &j, "manifest.json"))) return r;
     const ManifestContext ctx{limits};
