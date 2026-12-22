@@ -200,21 +200,55 @@ TEST_CASE("an undo of an import is a job that holds the history until its reply"
     }
 }
 
-TEST_CASE("an undo job that waits behind a job refuses to move a different step") {
-    Bench bench("claims-undo-pinned");
+TEST_CASE("an undo during a loader job gets command.busy and does not wait") {
+    Bench bench("claims-undo-busy");
     const auto import = bench.job("data.import", {{"paths", {"points.csv"}}, {"run", false}});
     bench.run_leg();
     REQUIRE(bench.end(import).ok);
-    // The deletion holds the writer. The undo waits behind it as a job.
+    const json before = bench.history();
+    // The deletion holds the writer, and its reply files a step.
     const auto removal = bench.job("loader.delete", {{"id", "points"}});
-    const auto undo = bench.job("history.undo");
-    REQUIRE(bench.legs.size() == 1);
+    const auto undo = bench.submit("history.undo");
+    CHECK(undo.error.code == "command.busy");
+    CHECK(undo.error.job == removal);
+    CHECK(bench.history() == before);
     bench.run_leg();
     REQUIRE(bench.end(removal).ok);
-    // The deletion filed a new step above the step that the undo was asked for.
-    CHECK(bench.end(undo).error.code == "history.changed");
-    CHECK(bench.history().at("undo").size() == 2);
-    CHECK(bench.legs.empty());
+    // After the end of the holder the undo moves the step of the deletion.
+    const auto again = bench.job("history.undo");
+    bench.run_leg();
+    REQUIRE(bench.end(again).ok);
+    CHECK(bench.session->store().list().size() == 1);
+    CHECK(bench.history().at("undo") == before.at("undo"));
+}
+
+TEST_CASE("a job command during a history job gets command.busy and does not save an old document") {
+    Bench bench("claims-save-busy");
+    session_test::ok(*bench.session, "blueprint.new");
+    const auto import = bench.job("data.import", {{"paths", {"points.csv"}}});
+    bench.run_leg();
+    REQUIRE(bench.end(import).ok);
+    const auto undo = bench.job("history.undo");
+    bench.run_leg();
+    REQUIRE(bench.end(undo).ok);
+
+    const auto redo = bench.job("history.redo");
+    REQUIRE(bench.legs.size() == 1);
+    // A save gathers the document at admission. It must not wait behind the
+    // redo and then write the document from before the redo.
+    const auto save = bench.submit("instrument.save", {{"id", "draft"}});
+    CHECK(save.error.code == "command.busy");
+    CHECK(save.error.job == redo);
+    // A job that reads claims no history, and it starts beside the redo.
+    const auto query = bench.job("data.query", {{"sql", "SELECT 1"}});
+    CHECK(bench.legs.size() == 2);
+    while (!bench.legs.empty()) bench.run_leg();
+    REQUIRE(bench.end(redo).ok);
+    CHECK(bench.end(query).ok);
+    // After the end of the redo the save runs with the present document.
+    const auto saved = bench.job("instrument.save", {{"id", "draft"}});
+    bench.run_leg();
+    CHECK_MESSAGE(bench.end(saved).ok, bench.end(saved).error.message);
 }
 
 TEST_CASE("an undo of a step with a document record and a loader record moves both, in order") {

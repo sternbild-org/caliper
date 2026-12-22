@@ -161,7 +161,8 @@ struct ChatPane::Impl final : caliper_builder::ChatControl {
     }
 
     caliper_builder::HistoryStepSummary top_step() const {
-        if (!session) return {};
+        // The history does not move for the chat while a history job is open.
+        if (!session || session->history_job_open()) return {};
         const auto state = session->registry().history_state(1);
         return state.undo.empty() ? caliper_builder::HistoryStepSummary{} : state.undo.front();
     }
@@ -256,13 +257,20 @@ struct ChatPane::Impl final : caliper_builder::ChatControl {
             return hooks.set_chat_turn ? hooks.set_chat_turn(agent_file, open) : std::string{};
         };
         h.top_step = [this] { return top_step(); };
-        h.undo_step = [this](std::uint64_t id) {
+        h.undo_end = [this](std::uint64_t job) -> std::optional<caliper_builder::Error> {
+            const auto end = session->job_end(job);
+            if (!end) return std::nullopt;
+            if (!end->ok) log("undo failed", "history.undo", end->error.code);
+            return end->error;
+        };
+        h.undo_step = [this](std::uint64_t id, std::uint64_t* job) {
             if (!id || top_step().id != id) return false;
             caliper_builder::CommandInvocation inv;
             inv.name = "history.undo";
             inv.origin = caliper_builder::CommandOrigin::ui;
             const auto r = session->invoke(std::move(inv));
             if (!r.ok) log("undo failed", "history.undo", r.error.code);
+            if (r.ok && r.result.contains("job")) *job = r.result.at("job").get<std::uint64_t>();
             return r.ok;
         };
         h.before_start = [this](ChatEnvironment* env) -> caliper_builder::Error {

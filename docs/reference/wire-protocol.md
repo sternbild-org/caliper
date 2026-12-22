@@ -43,10 +43,11 @@ A failed or cancelled command reports its `code`, `reason` and `where`.
 Use `job.cancel` to request cancellation. If the job already committed its changes, the request cannot reverse them.
 
 A job holds the resources of its command from its admission to its end.
-A second job that needs one of them waits behind the first as a job, with its own receipt.
-An immediate command that needs one of them returns `command.busy` at once, and `error.job` is the ID of the job that holds the resource.
+A second job that needs the loader store or the workspace files of the first waits behind it as a job, with its own receipt.
+An immediate command that needs a resource of an open job returns `command.busy` at once, and `error.job` is the ID of the job that holds the resource.
 Follow the end event of that job, and then submit the command again.
 `history.undo` and `history.redo` return `{"job":id}` when a step holds a loader change or a saved instrument change. They return their result directly for other steps.
+No command waits for the history. During such a history job, each command that changes the workspace returns `command.busy`, also a job command. `history.undo` and `history.redo` return `command.busy` when an open job holds a resource that their steps need.
 
 Caliper App assigns a job ID before it starts a worker.
 A job reports `accepted`, then `started`, then `progress` when the worker reports it.

@@ -50,9 +50,16 @@ uint64_t SessionBuilderPort::catalog_revision() const { return session_.catalog(
 
 uint64_t SessionBuilderPort::version() const { return version_ ? version_() : BuilderPort::version(); }
 
-bool SessionBuilderPort::can_undo() const { return session_.registry().history_state(1).can_undo; }
+std::optional<CommandResult> SessionBuilderPort::job_end(std::uint64_t job) { return session_.job_end(job); }
 
-bool SessionBuilderPort::can_redo() const { return session_.registry().history_state(1).can_redo; }
+// The history does not move for a second caller while a history job is open.
+bool SessionBuilderPort::can_undo() const {
+    return !session_.history_job_open() && session_.registry().history_state(1).can_undo;
+}
+
+bool SessionBuilderPort::can_redo() const {
+    return !session_.history_job_open() && session_.registry().history_state(1).can_redo;
+}
 
 std::vector<std::string> SessionBuilderPort::dim_names(const std::string& catalog_id) const {
     return names_ ? names_(catalog_id) : std::vector<std::string>();
@@ -231,6 +238,15 @@ void BuilderPane::invalidate_caches() {
 
 void BuilderPane::update() {
     if (!port_->ready()) return;
+    // The end of an undo or a redo that ran as a job: the same outcome as
+    // for an immediate move, in the same place.
+    if (history_job_)
+        if (const auto end = port_->job_end(*history_job_)) {
+            history_job_.reset();
+            error_ = end->ok ? Error{} : end->error;
+            reread();
+            if (editing_) draft_ = open_ ? open_->text : std::string();
+        }
     if (save_ && save_->wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
         const CommandResult result = save_->get();
         save_.reset();
@@ -645,7 +661,7 @@ bool BuilderPane::run_plan(PanePlan plan, const std::string& merge) {
         const CommandResult r = send(c, group, plan.commands.size() == 1 ? key : std::string());
         if (!r.ok) {
             // Take back what ran of the group, so a gesture is all or nothing.
-            if (ran > 0) send(invocation("history.undo", json::object()), std::string(), std::string());
+            if (ran > 0) follow_history(send(invocation("history.undo", json::object()), std::string(), std::string()));
             error_ = r.error;
             reread();
             return false;
@@ -1467,13 +1483,22 @@ bool BuilderPane::set_draft(std::string text) {
 
 // ---- history and saving -----------------------------------------------------------------
 
+// A move that runs as a job has only a receipt now. update() shows its end.
+bool BuilderPane::follow_history(const CommandResult& receipt) {
+    if (!receipt.ok || !receipt.result.contains("job")) return false;
+    history_job_ = receipt.result.at("job").get<std::uint64_t>();
+    return true;
+}
+
 bool BuilderPane::undo() {
     if (!port_->ready()) return refuse(Error(caliper_codes::kBuilderBusy, "A loader is running.", ""));
+    if (history_job_) return refuse(Error(caliper_codes::kBuilderBusy, "An undo or a redo is running.", ""));
     end_gesture();
     if (editing_ && draft_pending_) set_editing(false);
     const CommandResult r = send(invocation("history.undo", json::object()), {}, {});
     if (!r.ok) return refuse(r.error);
     error_ = {};
+    if (follow_history(r)) return true;
     reread();
     if (editing_) draft_ = open_ ? open_->text : std::string();
     return true;
@@ -1481,19 +1506,21 @@ bool BuilderPane::undo() {
 
 bool BuilderPane::redo() {
     if (!port_->ready()) return refuse(Error(caliper_codes::kBuilderBusy, "A loader is running.", ""));
+    if (history_job_) return refuse(Error(caliper_codes::kBuilderBusy, "An undo or a redo is running.", ""));
     end_gesture();
     if (editing_ && draft_pending_) set_editing(false);
     const CommandResult r = send(invocation("history.redo", json::object()), {}, {});
     if (!r.ok) return refuse(r.error);
     error_ = {};
+    if (follow_history(r)) return true;
     reread();
     if (editing_) draft_ = open_ ? open_->text : std::string();
     return true;
 }
 
-bool BuilderPane::can_undo() const { return port_->ready() && port_->can_undo(); }
+bool BuilderPane::can_undo() const { return !history_job_ && port_->ready() && port_->can_undo(); }
 
-bool BuilderPane::can_redo() const { return port_->ready() && port_->can_redo(); }
+bool BuilderPane::can_redo() const { return !history_job_ && port_->ready() && port_->can_redo(); }
 
 bool BuilderPane::save() {
     if (blocked()) return false;

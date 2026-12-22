@@ -38,6 +38,12 @@
 // exclusive mode and the resources of its records, each such record runs on a
 // worker, and the history moves only in the reply turns on the drain.
 //
+// Nothing waits for the history. A history move that conflicts with an open
+// job ends with command.busy, and so does each command, job or immediate,
+// that changes the workspace while a history job is open. The reason is that
+// a command gathers its inputs at admission. A command that waited behind a
+// history job would run with the document from before the move.
+//
 // The registry runs one invocation at a time under one lock that also covers
 // the history, the journal and the approvals. It is safe to call from any
 // thread, and invoke() runs the command on the calling thread; the queue
@@ -56,6 +62,7 @@
 
 #include <chrono>
 #include <cstdint>
+#include <any>
 #include <functional>
 #include <map>
 #include <mutex>
@@ -143,17 +150,26 @@ struct ClaimGate {
     std::function<CommandOutput(const CommandContext&, const ResourceClaims&, JobPlan)> job;
 };
 
-// The worker part of a history record. It runs on a worker with the granted
-// claims of its kind. It first checks the record against the present state,
-// and it calls commit() on the job control before its first write. When the
-// commit fails, it returns command.cancelled and changes nothing. `apply` is
-// the drain part: the small state change of the record, with no file access
+// A history record whose replay needs file access or SQL has two parts.
+//
+// The worker part runs on a worker with the granted claims of its kind. It
+// gets its inputs as values, and the handles of its claims through the job
+// tools. It holds no pointer to the session, the registry or the store. It
+// first checks the record against the present state, and it calls commit() on
+// the job control before its first write. When the commit fails, it returns
+// command.cancelled and changes nothing. It returns its fault and the data
+// that the drain part needs. Empty data means that nothing changed.
+//
+// The drain part runs on the drain when the worker part returned data, also
+// beside a fault, because a change that is half made still needs its state
+// change. It makes the small state change of the record, with no file access
 // and no SQL. It can update the fields that the opposite move reads.
 struct UndoWorked {
     Error error;
-    std::function<Error(nlohmann::json& fields)> apply;
+    std::any data;
 };
 using UndoWork = std::function<UndoWorked(const nlohmann::json& fields, bool undo, JobTools& tools)>;
+using UndoApply = std::function<Error(nlohmann::json& fields, bool undo, std::any& data)>;
 
 struct RegistryOptions {
     bool check_results = false;  // validate every result against its schema (the tests do)
@@ -196,7 +212,8 @@ public:
     void bind_undo(std::string kind, UndoValidator validate, UndoHandler apply);
     // A kind whose replay needs file access or SQL. A move over such a
     // record is a job with these claims.
-    void bind_undo(std::string kind, UndoValidator validate, const ResourceClaims& claims, UndoWork work);
+    void bind_undo(std::string kind, UndoValidator validate, const ResourceClaims& claims, UndoWork work,
+                   UndoApply apply);
     // Refuse an unknown kind, version or invalid payload before a record enters history.
     // Return nullopt on refusal. When requested, report the reason to the caller.
     std::optional<UndoRecord> decode_undo_record(const nlohmann::json& value, std::string* refusal = nullptr) const;
@@ -304,6 +321,7 @@ private:
         UndoHandler apply;
         ResourceClaims claims;
         UndoWork work;  // Set in place of `apply` for a kind that needs a worker.
+        UndoApply drain;
     };
     std::map<std::string, UndoBinding, std::less<>> undo_handlers_;
     std::vector<std::string> order_;

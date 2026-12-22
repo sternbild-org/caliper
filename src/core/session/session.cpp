@@ -751,6 +751,19 @@ CommandResult Session::invoke(CommandInvocation invocation) {
 
 CommandResult Session::follow_job(CommandResult receipt) { return impl_->jobs->follow(std::move(receipt)); }
 bool Session::has_command_jobs() const { return impl_->jobs->active(); }
+bool Session::history_job_open() const {
+    // A shared claim conflicts only with the exclusive claim of a history job.
+    return impl_->jobs->holder(ResourceClaims{}.with(Resource::history, ClaimMode::shared)).has_value();
+}
+std::optional<CommandResult> Session::job_end(std::uint64_t job) {
+    const auto records = impl_->events->snapshot({{EventKind::job}, {}, job}).events;
+    // The tray drops the record of a finished job when a client clears it.
+    if (records.empty())
+        return CommandResult::failure({}, Error(caliper_codes::kCommandFailed, "The record of the job is gone.",
+                                                "job " + std::to_string(job)));
+    if (!records.back().end) return std::nullopt;
+    return *records.back().end;
+}
 void Session::clear_finished_jobs() { impl_->jobs->clear_finished(); }
 
 void Session::set_run_control(RunControl* control) { impl_->run_control.store(control); }

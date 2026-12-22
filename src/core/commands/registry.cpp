@@ -69,10 +69,22 @@ CommandDescriptor make_history(const char* name, const char* brief, const char* 
         // A step with a loader record or a saved instrument record replays
         // with SQL or file access, which the session sequence does not do.
         d.job = JobUse::by_step;
+        // The result has one of two forms. The immediate form has the three
+        // fields of the move. The receipt has only the job ID, and the end
+        // event of that job carries the move in the job_result schema.
         d.job_result = d.result;
-        d.summary += " When a step holds a loader change or a saved instrument change, the command returns a job "
-                     "ID in place of this result. Follow the job events with events.wait, and the end event "
-                     "carries the result. Until that end, a command that changes the workspace gets command.busy.";
+        d.result["required"] = json::array();  // Each form has its own fields.
+        for (auto& [key, value] : d.result["properties"].items())
+            value["description"] = value["description"].get<std::string>() + " Absent when the command returns a job ID.";
+        d.result["properties"]["job"] = json{
+            {"type", "integer"}, {"minimum", 1},
+            {"description", "Positive ID of the accepted job. Present, as the only field, when a step holds a loader "
+                            "change or a saved instrument change. Use this ID to follow its events."}};
+        d.summary += " When a step holds a loader change or a saved instrument change, the command returns only a "
+                     "job ID. Follow the job events with events.wait, and the end event carries the result. Until "
+                     "that end, each command that changes the workspace gets command.busy. The command does not "
+                     "wait for an open job: when a job holds the history, the loader store or the workspace files "
+                     "that the steps need, it gets command.busy.";
     }
     return d;
 }
@@ -194,12 +206,14 @@ Error CommandRegistry::add_all(const std::vector<CommandDescriptor>& descriptors
 
 void CommandRegistry::bind_undo(std::string kind, UndoValidator validate, UndoHandler apply) {
     std::lock_guard<std::recursive_mutex> lock(mutex_);
-    undo_handlers_.insert_or_assign(std::move(kind), UndoBinding{std::move(validate), std::move(apply), {}, {}});
+    undo_handlers_.insert_or_assign(std::move(kind), UndoBinding{std::move(validate), std::move(apply), {}, {}, {}});
 }
 
-void CommandRegistry::bind_undo(std::string kind, UndoValidator validate, const ResourceClaims& claims, UndoWork work) {
+void CommandRegistry::bind_undo(std::string kind, UndoValidator validate, const ResourceClaims& claims, UndoWork work,
+                                UndoApply apply) {
     std::lock_guard<std::recursive_mutex> lock(mutex_);
-    undo_handlers_.insert_or_assign(std::move(kind), UndoBinding{std::move(validate), {}, claims, std::move(work)});
+    undo_handlers_.insert_or_assign(std::move(kind),
+                                    UndoBinding{std::move(validate), {}, claims, std::move(work), std::move(apply)});
 }
 
 std::optional<UndoRecord> CommandRegistry::decode_undo_record(const json& value, std::string* refusal) const {
@@ -756,9 +770,15 @@ CommandResult CommandRegistry::run(CommandInvocation& inv, const Entry& entry,
     } else {
         // An immediate command promises its result in this turn, thus it
         // cannot wait for a resource of an open job.
-        if (entry.descriptor.job == JobUse::never && gate_.holder)
-            if (const auto held = gate_.holder(entry.descriptor.claims))
-                return CommandResult::busy(inv.id, held->job, held->resource);
+        if (gate_.holder) {
+            // A job command waits as a job for the store writer and for the
+            // workspace files. It does not wait for the history: it gathers
+            // its inputs now, and a history job changes them before the grant.
+            const ResourceClaims& all = entry.descriptor.claims;
+            const ResourceClaims needs = entry.descriptor.job == JobUse::never
+                ? all : ResourceClaims{}.with(Resource::history, all.mode(Resource::history));
+            if (const auto held = gate_.holder(needs)) return CommandResult::busy(inv.id, held->job, held->resource);
+        }
         CommandOutput out = call(entry, inv, false, approved, allowed_by);
         if (out.start) {
             // The card and its arguments can leave the registry before the reply.
@@ -988,10 +1008,6 @@ struct CommandRegistry::Move {
     CommandInvocation inv;
     bool undo = false;
     std::size_t want = 1;
-    // The steps of a job as they stood at admission. A job can wait behind
-    // another job, and it must not move a step that it was not asked for.
-    std::vector<std::uint64_t> pinned;
-    bool began = false;
     bool ended = false;
     std::size_t done = 0;
     json summaries = json::array();
@@ -1069,11 +1085,15 @@ JobLeg CommandRegistry::advance_move(Move& m, JobControl* control, const Error& 
         HistoryRecord& record = record_at(*step, reverse ? m.at - 1 : m.at);
         const bool record_undo = undo != reverse;
         Error err = worker_fault ? worker_fault : m.leg->error;
-        if (!err && m.leg->apply) {
+        const auto binding = undo_handlers_.find(record.undo.kind);
+        // Data beside a fault means a change that is half made. Its state
+        // change still runs, and the fault of the worker part stays.
+        if (!worker_fault && m.leg->data.has_value() && binding != undo_handlers_.end() && binding->second.drain) {
             HandlerScope scope;
             json& fields = !record_undo && !record.undo.merged_redo.is_null() ? record.undo.merged_redo : record.undo.fields;
             try {
-                err = m.leg->apply(fields);
+                Error applied = binding->second.drain(fields, record_undo, m.leg->data);
+                if (!err) err = std::move(applied);
             } catch (const std::exception& e) {
                 err = Error(caliper_codes::kCommandHandlerFailed, e.what(), record.invocation.name);
             } catch (...) {
@@ -1083,16 +1103,7 @@ JobLeg CommandRegistry::advance_move(Move& m, JobControl* control, const Error& 
         }
         m.leg.reset();
         if (!settle(*step, record, std::move(err))) return {};
-    } else if (!m.began && !m.pinned.empty()) {
-        const auto& stack = undo ? history_.undo_stack() : history_.redo_stack();
-        for (std::size_t i = 0; i < m.pinned.size(); ++i)
-            if (i >= stack.size() || stack[stack.size() - 1 - i].id != m.pinned[i]) {
-                journal_history(m.inv, undo, m.inv.group, {}, false, caliper_codes::kHistoryChanged);
-                return end(CommandResult::failure(m.inv.id, Error(caliper_codes::kHistoryChanged,
-                    "The history changed while the request waited for its turn; list it and ask again.", "")), false);
-            }
     }
-    m.began = true;
 
     for (;;) {
         HistoryStep* step = undo ? history_.top_undo() : history_.top_redo();
@@ -1187,10 +1198,8 @@ CommandResult CommandRegistry::run_history_move(const CommandInvocation& inv, co
     // conflict can stop the move after half a group.
     ResourceClaims claims = entry.descriptor.claims;
     bool worker = false;
-    std::vector<std::uint64_t> pinned;
     for (std::size_t i = 0; i < std::min(move->want, stack.size()); ++i) {
         const HistoryStep& step = stack[stack.size() - 1 - i];
-        pinned.push_back(step.id);
         for (const auto& record : step.records) {
             const auto binding = undo_handlers_.find(record.undo.kind);
             if (binding == undo_handlers_.end() || !binding->second.work) continue;
@@ -1214,9 +1223,12 @@ CommandResult CommandRegistry::run_history_move(const CommandInvocation& inv, co
         return checked(std::move(result));
     }
     // The job holds the history across its turns, thus no other command
-    // can file a step or move the history until its reply.
+    // can file a step or move the history until its reply. The move does not
+    // wait behind an open job, because the reply of that job can file a step
+    // above the steps that the caller asked for.
     claims = claims.with(Resource::history, ClaimMode::exclusive);
-    move->pinned = std::move(pinned);
+    if (gate_.holder)
+        if (const auto held = gate_.holder(claims)) return CommandResult::busy(inv.id, held->job, held->resource);
     CommandOutput out = gate_.job(CommandContext{inv, entry.descriptor}, claims,
         [this, move](JobControl& control, const Error& fault) -> JobStep {
             std::lock_guard<std::recursive_mutex> lock(mutex_);

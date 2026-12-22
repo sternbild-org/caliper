@@ -177,7 +177,7 @@ TEST_CASE("each job descriptor starts a job for its example") {
     }
 }
 
-TEST_CASE("an immediate write gets command.busy and a job waits, without a loss of history") {
+TEST_CASE("an immediate write and a history move get command.busy and a job waits, without a loss of history") {
     Bench bench("job-reservations");
     Session& session = *bench.session;
     auto submit = [&](std::string name, json args = json::object()) {
@@ -212,19 +212,17 @@ TEST_CASE("an immediate write gets command.busy and a job waits, without a loss 
     const auto copy = submit("piece.copy", {{"as", "glow_points"}, {"name", "points"}});
     CHECK(copy.error.code == "command.busy");
     CHECK(copy.error.job == id);
-    // The undo of the file copy and the deletion are jobs. Each waits behind its holder.
+    // The undo of the file copy needs the workspace files. A history move
+    // does not wait behind a job.
     const auto undo = submit("history.undo");
-    REQUIRE(undo.ok);
-    REQUIRE(undo.result.contains("job"));
+    CHECK(undo.error.code == "command.busy");
+    CHECK(undo.error.job == id);
+    // The deletion is a job, and it waits behind the import for the store writer.
     const auto removal = submit("loader.delete", {{"id", loader}});
     REQUIRE(removal.ok);
     REQUIRE(removal.result.contains("job"));
-    // The undo job holds the history until its end, also while it waits.
-    const auto edit = submit("blueprint.new");
-    CHECK(edit.error.code == "command.busy");
-    CHECK(edit.error.job == undo.result.at("job").get<std::uint64_t>());
     // A job that waits for its claims ends in the turn of its cancellation.
-    for (const auto* waiting : {&removal, &undo, &writer}) {
+    for (const auto* waiting : {&removal, &writer}) {
         REQUIRE(submit("job.cancel", waiting->result).ok);
         CHECK(session.follow_job(*waiting).error.code == "command.cancelled");
     }

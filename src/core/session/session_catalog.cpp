@@ -534,20 +534,26 @@ void Session::Impl::bind_loader_undo() {
     // The replay of a loader record saves, removes or runs a loader. Thus
     // it runs on a worker and holds the one writer of the loader store.
     const auto claims = ResourceClaims{}.with(Resource::store_writer, ClaimMode::exclusive);
+    // The worker part owns its inputs: the workspace path and the operation
+    // are values, and the writer is the handle of the claim. The drain part
+    // is the only one that touches the session.
+    const UndoApply apply = [this](json&, bool, std::any& data) -> Error {
+        for (const auto& [id, ms] : std::any_cast<const std::map<std::string, double>&>(data)) last_elapsed[id] = ms;
+        provider->touch();
+        return {};
+    };
     const auto bind = [&](const char* kind, CommandRegistry::UndoValidator valid,
                           Error (LoaderWork::*part)(const json&, bool)) {
         registry->bind_undo(kind, std::move(valid), claims,
-            [this, root = workspace, part](const json& fields, bool undo, JobTools& tools) {
+            [root = workspace, part](const json& fields, bool undo, JobTools& tools) {
                 LoaderWork work{&tools.store(), root, false, &tools.control, {}};
                 UndoWorked worked;
                 worked.error = (work.*part)(fields, undo);
-                worked.apply = [this, elapsed = std::move(work.elapsed)](json&) -> Error {
-                    for (const auto& [id, ms] : elapsed) last_elapsed[id] = ms;
-                    provider->touch();
-                    return {};
-                };
+                // A part that failed can have changed the store before its
+                // fault. A cancellation before the commit point changed nothing.
+                if (worked.error.code != caliper_codes::kCommandCancelled) worked.data = std::move(work.elapsed);
                 return worked;
-            });
+            }, apply);
     };
     bind(kLoaderCreate, valid_loader_create, &LoaderWork::replay_create);
     bind(kLoaderUpdate, valid_loader_update, &LoaderWork::replay_update);

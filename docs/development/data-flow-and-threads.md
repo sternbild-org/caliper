@@ -88,7 +88,8 @@ The workspace owns one command worker because a loader run or file change can de
 The loader store has one write connection, behind one handle that cannot be copied (`StoreWriter` in `src/core/loaders/store.h`).
 The command jobs lend that handle to the job that holds the store writer claim, from the grant to the reply.
 Each other use of the store gets a read connection, and the type of that connection has no write function.
-Thus the compiler refuses a store write outside a job that holds the claim.
+Thus the compiler refuses a store write through any object other than the handle.
+The link from the claim to the handle is a rule of `CommandJobs` at run time: only a job whose claims hold the store writer gets the handle, and a worker leg of another job that asks for it fails.
 A query uses its own read connection.
 It posts a reply to the queue, then the drain applies the change and publishes the end.
 The app can accept other commands and draw the open document during the job.
@@ -103,11 +104,16 @@ The claim table (`src/core/session/claims.h`) belongs to the drain, thus it has 
 The drain decides each conflict at admission and never waits, because the frame thread must draw the next frame.
 
 A job holds its claims from admission to its reply.
-A job that needs a resource of an earlier job waits as a job: its receipt returns at once, and it starts in the reply turn of the holder.
+A job that needs the store writer or the workspace files of an earlier job waits as a job: its receipt returns at once, and it starts in the reply turn of the holder.
 Thus jobs that need the same exclusive resource run in the order of their admission, and the worker count is only a capacity.
 An immediate command promises its result in its own drain turn, thus it cannot wait.
 It ends at once with `command.busy`, and `error.job` carries the ID of the job that holds the resource.
 The caller follows the end event of that job and submits the command again.
+
+Nothing waits for the history.
+A command gathers its inputs on the drain at admission, and the open document is one of them.
+A job that waited behind a history job would thus run with the document from before the move, and a history move that waited behind a job would find a new step above the steps of its caller.
+For this reason the history has only the refusal, for immediate commands and for job commands.
 
 Each command that changes the workspace shares the history, because it files its undo step in one drain turn.
 `history.undo` and `history.redo` are immediate when each step holds only document records.
@@ -115,8 +121,9 @@ When a step holds a loader record or a saved instrument record, the replay needs
 Such a move is a job. It takes the history in exclusive mode, and the resources of its records.
 The drain reads the complete move before the first write, so that no conflict stops the move after half a group.
 Each such record runs on the worker, and the drain moves the history only in a reply turn.
-Until the end of the job, each command that changes the workspace gets `command.busy`.
-A history job that waited behind another job checks that its steps are still on top, and it ends with `history.changed` if they are not.
+Until the end of the job, each command that changes the workspace gets `command.busy`, also a job command.
+A command that only reads does not claim the history. A read job that needs the workspace files of the history job waits as a job.
+A history move never waits. It gets `command.busy` when an open job holds the history, the store writer or the workspace files that its steps need.
 
 A job has one commit point, before its first change that a second party can see.
 `job.cancel` before that point ends the job as cancelled with no change. For a history job, the history stays whole.

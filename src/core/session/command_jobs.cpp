@@ -221,6 +221,18 @@ void CommandJobs::finish(Job& job, CommandOutput out) {
     // The handle returns with the reply, before the next holder starts.
     if (job.writer) writer_ = std::exchange(job.writer, std::nullopt);
     const auto id = job.event.job;
+    // The claims end with the reply on each path out of this function, also
+    // when the completion of the command throws. Each job that waited only
+    // for them starts then, in admission order. After the stop, stop() ends
+    // the jobs that did not start.
+    struct Release {
+        CommandJobs& jobs;
+        std::uint64_t id;
+        ~Release() {
+            for (auto next : jobs.claims_.release(id))
+                if (!jobs.stopped_) jobs.advance(*jobs.jobs_.at(next), {}, false);
+        }
+    } release{*this, id};
     auto complete = std::move(job.complete);
     auto result = complete(std::move(out));
     const auto state = result.ok ? JobState::Done :
@@ -235,11 +247,6 @@ void CommandJobs::finish(Job& job, CommandOutput out) {
         remove(*jobs_.at(finished_.front()));
         finished_.pop_front();
     }
-    // The claims end with the reply. Each job that waited only for them
-    // starts in this turn, in admission order. After the stop, stop() ends
-    // the jobs that did not start.
-    for (auto next : claims_.release(id))
-        if (!stopped_) advance(*jobs_.at(next), {}, false);
 }
 
 void CommandJobs::remove(Job& job) {

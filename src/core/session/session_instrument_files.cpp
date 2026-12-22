@@ -99,13 +99,24 @@ void apply_change(std::shared_ptr<Document>& doc, InstrumentChange& change, bool
 
 }  // namespace
 
+namespace {
+// What the worker part of a file record gives to its drain part.
+struct ReplayedFiles {
+    InstrumentChange change;
+    Error error;  // A rename that is half published still changes the document.
+    std::map<std::string, std::int64_t> depths;
+};
+}  // namespace
+
 void Session::Impl::bind_instrument_undo() {
     // The replay writes files under the workspace file lock, thus it runs
-    // on a worker and excludes each other use of the workspace files.
+    // on a worker and excludes each other use of the workspace files. The
+    // worker part owns its inputs: the workspace path and the scope flag are
+    // values. The drain part is the only one that touches the session.
     const auto claims = ResourceClaims{}.with(Resource::workspace_files, ClaimMode::exclusive);
     registry->bind_undo(kInstrumentFiles, valid_instrument_files, claims,
-        [this, root = ws(), scope = options.scope_instrument_evaluations](const json& fields, bool undo,
-                                                                          JobTools& tools) -> UndoWorked {
+        [root = ws(), scope = options.scope_instrument_evaluations](const json& fields, bool undo,
+                                                                    JobTools& tools) -> UndoWorked {
             std::error_code ec;
             caliper_workspace::WorkspaceLock workspace_lock(root, ec);
             if (ec) return {Error(caliper_codes::kSessionIo, "The workspace could not be locked: " + ec.message()), {}};
@@ -117,18 +128,18 @@ void Session::Impl::bind_instrument_undo() {
             bool published = false;
             Error error = write_change(root, change, undo, true, published);
             if (error && !published) return {error, {}};
-            // A partially published rename still changes the document on the drain.
-            return {{}, [this, change = std::move(change), undo, error,
-                         depths = saved_history_depths(root.u8string(), scope)](json& kept) mutable -> Error {
-                std::lock_guard<std::mutex> lock(doc_mutex);
-                apply_change(doc, change, undo, error, options);
-                history.retain_depths(std::move(depths));
-                if (options.on_instruments_changed) options.on_instruments_changed();
-                if (error) return error;
-                kept["detached_doc"] = change.detached_doc;
-                kept["detached_display"] = change.detached_display;
-                return {};
-            }};
+            return {error, ReplayedFiles{std::move(change), error, saved_history_depths(root.u8string(), scope)}};
+        },
+        [this](json& kept, bool undo, std::any& data) -> Error {
+            auto& replayed = std::any_cast<ReplayedFiles&>(data);
+            std::lock_guard<std::mutex> lock(doc_mutex);
+            apply_change(doc, replayed.change, undo, replayed.error, options);
+            history.retain_depths(std::move(replayed.depths));
+            if (options.on_instruments_changed) options.on_instruments_changed();
+            if (replayed.error) return replayed.error;
+            kept["detached_doc"] = replayed.change.detached_doc;
+            kept["detached_display"] = replayed.change.detached_display;
+            return {};
         });
 }
 
