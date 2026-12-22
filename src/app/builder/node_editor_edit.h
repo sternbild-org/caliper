@@ -108,10 +108,6 @@ public:
     // Plans disconnecting one or more existing graph edges in one atomic plan.
     NodeEditPlan plan_disconnect_many(const std::vector<GraphEdge>& edges) const;
 
-    // Plans deleting a single blueprint node (panel, control, source, state,
-    // program, or scene entity). Virtual nodes (catalog, state:cursor) are refused.
-    NodeEditPlan plan_delete_node(const std::string& node_key) const;
-
     // Plans deleting one or more selected nodes in dependency-safe order
     // (entities -> programs -> panels -> controls -> sources -> states).
     NodeEditPlan plan_delete_nodes(const std::vector<std::string>& node_keys) const;

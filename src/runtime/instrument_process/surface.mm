@@ -1,4 +1,4 @@
-#include "runtime/instrument_process/surface.h"
+#include "runtime/instrument_host/surface_session.h"
 #include "runtime/instrument_process/service_proxy.h"
 #include "runtime/instrument_process/input.h"
 #include "runtime/instrument_process/shared_surface.h"

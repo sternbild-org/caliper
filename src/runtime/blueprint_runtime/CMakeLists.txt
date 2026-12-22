@@ -32,6 +32,7 @@ add_library(caliper_blueprint_runtime STATIC
     blueprint_transport.cpp
     blueprint_annotations.cpp
     component_kit.cpp
+    instrument_draw.cpp
     # The loading surfaces of an instrument page (src/runtime/loading/workspace_loading.h) that the app's
     # blueprint page, Caliper Web's page and the parity tools draw with.
     ${CMAKE_SOURCE_DIR}/src/runtime/loading/workspace_loading_surfaces.cpp

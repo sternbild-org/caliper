@@ -100,6 +100,7 @@ foreach(_luau_target Luau.Common Luau.Ast Luau.Bytecode Luau.Compiler Luau.VM Lu
 endforeach()
 target_link_libraries(caliper_view_layer PUBLIC nlohmann_json::nlohmann_json PRIVATE caliper_device Luau.VM Luau.Compiler Luau.Analysis)
 target_sources(caliper_view_layer PRIVATE
+    ${CALIPER_ROOT}/src/runtime/interface_engine/luau_checks.cpp
     ${CALIPER_ROOT}/src/runtime/interface_engine/ui_anim.cpp
     ${CALIPER_ROOT}/src/runtime/interface_engine/ui_gestures.cpp
     ${CALIPER_ROOT}/src/runtime/interface_engine/ui_host_modules.cpp
@@ -165,7 +166,7 @@ target_sources(caliper_view_layer PRIVATE ${CALIPER_ROOT}/src/runtime/draw/scene
 set_property(SOURCE ${CALIPER_ROOT}/src/runtime/live/live_scene.cpp ${CALIPER_ROOT}/src/runtime/live/scene_legacy.cpp ${CALIPER_ROOT}/src/runtime/draw/scene_pieces.cpp
     APPEND PROPERTY COMPILE_DEFINITIONS CALIPER_HAVE_SCENE_PIECES=1)
 target_link_libraries(caliper_view_layer PUBLIC caliper_blueprint_reader)
-target_compile_definitions(caliper_view_layer PUBLIC IMGUI_IMPL_WEBGPU_BACKEND_DAWN CALIPER_HAVE_UI_VM=1)
+target_compile_definitions(caliper_view_layer PUBLIC IMGUI_IMPL_WEBGPU_BACKEND_DAWN)
 # The scene core's arithmetic without contraction, as natively (the root CMakeLists.txt's caliper_scene),
 # so that both compute the same uniform bytes; WebAssembly has no fused multiply-add, so this only
 # states it.
@@ -235,6 +236,7 @@ add_library(caliper_page_runtime STATIC
     ${_builder}/session/values.cpp
     ${_builder}/text/bound_text.cpp
     ${CALIPER_ROOT}/src/runtime/draw/draw_host.cpp
+    ${CALIPER_ROOT}/src/runtime/blueprint_runtime/instrument_draw.cpp
     ${CALIPER_ROOT}/src/runtime/loading/workspace_loading_surfaces.cpp)
 target_include_directories(caliper_page_runtime PRIVATE ${_builder}/session ${CALIPER_ROOT}/src)
 target_compile_definitions(caliper_page_runtime PRIVATE

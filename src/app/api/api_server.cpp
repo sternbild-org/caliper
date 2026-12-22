@@ -690,6 +690,8 @@ struct Server::Impl {
         Call::Kind kind = Call::Kind::Instruments;
         uint64_t deadline_ms = 0;
         bool layer = false;              // a command request or an approval lookup
+        bool event_wait = false;  // A disconnect must release even a bounded poll.
+        bool follow = false;      // Only an explicit follow has no transport deadline.
         bool held = false;               // a command the frame thread handed to the command layer
         std::unique_ptr<PendingCommand> result;   // its answer, once submit() returned
     };
@@ -1052,6 +1054,18 @@ struct Server::Impl {
                 p.kind = call.kind;
                 p.deadline_ms = caliper_net::monotonic_ms() + (uint64_t)opt.frame_timeout_ms;
                 p.layer = to_layer;
+                p.event_wait = to_layer && layer.request.name == "events.wait";
+                if (p.event_wait) {
+                    caliper_net::Json args;
+                    const auto& body = layer.request.args;
+                    if (caliper_net::Json::parse(body.data(), body.size(), &args, nullptr, kMaxJsonDepth)) {
+                        const auto* follow = args.find("follow");
+                        const auto* snapshot = args.find("snapshot");
+                        // A snapshot is an immediate read even when follow is present.
+                        p.follow = follow && follow->is_bool() && follow->as_bool() &&
+                                   !(snapshot && snapshot->is_bool() && snapshot->as_bool());
+                    }
+                }
                 if (to_layer) {
                     layer.ticket = ticket;
                     layer_queue.push_back(std::move(layer));
@@ -1098,7 +1112,9 @@ struct Server::Impl {
         {
             std::lock_guard<std::mutex> g(mu);
             for (auto it = pending.begin(); it != pending.end();) {
-                if (it->second.deadline_ms > now) {
+                // The ring owns the wait. A transport deadline cannot decide
+                // that a job ended or release its reader before the event.
+                if (it->second.follow || it->second.deadline_ms > now) {
                     ++it;
                     continue;
                 }
@@ -1405,6 +1421,23 @@ bool Server::start(std::string* err) {
     h.stream_alias = kStreamAlias;
     h.on_request = [p](ConnId c, const HttpRequest& r) { p->on_request(c, r); };
     h.on_disconnect = [this, p](ConnId c) {
+        // Releasing a pending event request wakes its waiter even if this
+        // workspace never produces another matching event.
+        {
+            std::lock_guard<std::mutex> lock(p->mu);
+            for (auto it = p->pending.begin(); it != p->pending.end();) {
+                if (it->second.conn != c || !it->second.event_wait) {
+                    ++it;
+                    continue;
+                }
+                if (it->second.held) --p->held;
+                const auto ticket = it->first;
+                p->layer_queue.erase(std::remove_if(p->layer_queue.begin(), p->layer_queue.end(),
+                    [ticket](const Impl::LayerCall& call) { return call.ticket == ticket; }), p->layer_queue.end());
+                it = p->pending.erase(it);
+            }
+            p->publish_counts();
+        }
         const auto it = p->connections.find(c);
         if (it == p->connections.end()) return;
         revoke_token(it->second);

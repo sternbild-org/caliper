@@ -238,6 +238,7 @@ bool CaliperApp::initialize() {
                   << "x" << fh << ")";
     }
     caliper_host::services_init();
+    workspace_events_.start();
     // caliper.ui.v1_1 dock hints go to the instrument page's layout.
     caliper_host::set_dock_hint_sink(
         [](void* layout, const char* title, uint32_t role) {

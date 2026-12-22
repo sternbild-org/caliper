@@ -28,6 +28,7 @@ caliper_fetch_luau()
 caliper_fetch_nlohmann_json()
 
 add_library(caliper_ui_vm STATIC
+    luau_checks.cpp
     ui_anim.cpp
     ui_audio_vm.cpp
     ui_gestures.cpp
@@ -55,6 +56,13 @@ set_target_properties(caliper_ui_vm PROPERTIES
     CXX_STANDARD_REQUIRED ON
     POSITION_INDEPENDENT_CODE ON
 )
+
+if(CALIPER_WITH_BUILDER)
+    # Only session hosts register the checks. An archive can discard a
+    # constructor with no other references, so link its object directly.
+    add_library(caliper_session_checks OBJECT session_checks.cpp)
+    target_link_libraries(caliper_session_checks PUBLIC caliper_ui_vm caliper_builder_blueprint)
+endif()
 
 if(TARGET caliper::ui_stack)
     add_library(caliper_ui_vector STATIC

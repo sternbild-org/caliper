@@ -12,9 +12,11 @@ import weakref
 import numpy as np
 import torch
 
+from .._autorelease_mac import autorelease_scope as _device_scope
+from .._machine_budget import CleanStop
 from .._memory_pressure import register_warning_handler
 from ._labels import token_label
-from ._memory import CleanStop, MemoryGuard, autorelease_scope as _device_scope
+from ._memory import MemoryGuard
 
 from ._index_build import (
     INDEX_VERSION, TOP_EXAMPLES, _DOCUMENT, _encode_batch_layers, _output_embedding_weight,

@@ -531,10 +531,6 @@ bool SceneTree::set_transform(EntityId e, const Mat4& m, bool static_item, std::
     return true;
 }
 
-bool SceneTree::set_transform(EntityId e, const double m[16], bool static_item, std::string* error) {
-    return set_transform(e, Mat4::from(m), static_item, error);
-}
-
 bool SceneTree::set_transform(EntityId e, const float m[16], bool static_item, std::string* error) {
     return set_transform(e, Mat4::from(m), static_item, error);
 }

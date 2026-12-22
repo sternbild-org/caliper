@@ -10,7 +10,8 @@ from caliper.interp import _memory
 from caliper._memory_pressure import PressureLevel, register_warning_handler
 from caliper.interp._backend import make_tiny_backend
 from caliper.interp._index import FeatureIndex, build_index
-from caliper.interp._memory import BudgetMemory, CleanStop, MemoryGuard
+from caliper._machine_budget import CleanStop
+from caliper.interp._memory import BudgetMemory, MemoryGuard
 
 
 def test_forced_checks_cache_normal_pressure_but_refresh_allocation():
