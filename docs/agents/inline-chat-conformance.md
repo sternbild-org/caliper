@@ -55,7 +55,7 @@ caliper-agent-conformance --python <python> --preset ollama --model <model> \
     --server "Ollama <version>" --quantization <quantization> --out <folder>
 ```
 
-A hosted provider costs money, and a remote server receives the fixture data. Thus the suite refuses either target without `--real`, and it refuses `--real` without `CALIPER_CONFORMANCE_REAL=1` in the environment. The suite refuses `--real` under CTest or pytest. It also refuses `--real` when `CALIPER_AGENT_OFFLINE` has a nonempty value other than `0`. Every build test sets `CALIPER_AGENT_OFFLINE`.
+A hosted provider costs money, and a remote server receives the fixture data. Thus the suite refuses either target without `--real`, and it refuses `--real` without `CALIPER_CONFORMANCE_REAL=1` in the environment. The suite refuses `--real` if `CTEST_INTERACTIVE_DEBUG_MODE` or `PYTEST_CURRENT_TEST` has a nonempty value. It also refuses `--real` when `CALIPER_AGENT_OFFLINE` has a nonempty value other than `0`.
 
 The key comes from the environment, as for the agent: `ANTHROPIC_API_KEY` for Claude and `CALIPER_MODEL_API_KEY` for other providers. Read it without echo:
 
