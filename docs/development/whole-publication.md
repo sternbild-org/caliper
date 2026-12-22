@@ -56,7 +56,8 @@ The table lists each kind of file that one process writes and another process re
 | Artifact blobs | `ArtifactStore::put` (`src/core/stores/artifact_store.cpp`) | Instruments through host services | Helper, process durability, before the index row that names the blob |
 | PNG exports | `export_write_png_atomic` (`src/core/stores/export_service.cpp`) | Tests, the person | Helper, disk durability |
 | Instrument data stamp | `raise_data_schema_stamp` (`src/runtime/instrument_host/instrument_loader.cpp`) under a lock file | The instrument loader | Helper, process durability, under the lock file, with one read back |
-| Demo receipts `demo.json` and `env.sh`, `caliper new` files | `src/cli/cli_demo.cpp`, `src/cli/cli.cpp` | The app, the instrument loader | Helper, disk durability |
+| Initial instrument files | `caliper new` in `src/cli/cli.cpp` | The instrument loader | Helper, process durability |
+| Demo receipts `demo.json` and `env.sh` | `src/cli/cli_demo.cpp` | The app | Helper, disk durability |
 | Viewer dumps | Caliper Viewer (`src/runtime/live/viewer_main.mm`) | Tests | Helper, process durability. The `.json` file comes last and names the update that the other file holds. |
 | Model capability cache | `ProbeCache` (`sdk/python/caliper/agent/capabilities.py`) | The next agent sidecar | Helper, process durability, owner access |
 | Torch verification stamp | `mark_torch_verified` (`sdk/python/caliper/_load_stages.py`) | The next run | Helper, process durability. A lost stamp costs a new probe. |

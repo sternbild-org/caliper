@@ -12,7 +12,6 @@
 #include <chrono>
 #include <csignal>
 #include <cstdint>
-#include <fstream>
 #include <map>
 #include <set>
 #include <string_view>
@@ -139,11 +138,9 @@ inline int check_folder(const std::string& folder, InstrumentLoader& L,
     return failing;
 }
 
-// Publishes `text` whole at `path` through the file helper. The files of
-// `caliper new` are the first files of an instrument of the person, thus disk
-// durability.
+// The command can create the initial instrument files again after a power loss.
 inline bool write_file(const fs::path& path, const std::string& text) {
-    return !caliper::write_whole_file(path, text, caliper::FileDurability::disk);
+    return !caliper::write_whole_file(path, text, caliper::FileDurability::process);
 }
 
 bool install_all(const std::vector<InstallCopy>& copies, std::string& error,
