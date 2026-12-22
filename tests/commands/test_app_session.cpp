@@ -1960,7 +1960,8 @@ TEST_CASE("app session: the hidden app runs a command script on its workspace an
                      "CALIPER_WINDOW_SIZE=640x400", "CALIPER_COMMAND_SCRIPT=" + t.str("script.jsonl"),
                      "CALIPER_COMMAND_RESULTS=" + t.str("results.jsonl")}));
     REQUIRE_MESSAGE(p.read_until("[session] script done:"), p.text);
-    const bool metal = p.text.find("[renderer] metal") != std::string::npos;
+    const bool capture_supported = p.text.find("[renderer] metal") != std::string::npos ||
+                                   p.text.find("[renderer] vulkan") != std::string::npos;
 
     std::vector<json> results;
     std::istringstream in(read_text(t.str("results.jsonl")));
@@ -1979,7 +1980,7 @@ TEST_CASE("app session: the hidden app runs a command script on its workspace an
     REQUIRE_MESSAGE(results[9]["ok"] == true, results[9].dump());
     CHECK(results[9]["result"]["id"] == "ai.caliperapp.hello-world");
     CHECK((results[9]["result"]["status"] == "ACTIVE" || results[9]["result"]["status"] == "PENDING"));
-    if (metal) {
+    if (capture_supported) {
         REQUIRE_MESSAGE(results[10]["ok"] == true, results[10].dump());
         const std::string png = unb64(results[10]["result"]["png_base64"].get<std::string>());
         int w = 0, h = 0, n = 0;
@@ -1993,14 +1994,14 @@ TEST_CASE("app session: the hidden app runs a command script on its workspace an
     }
     // panel.render draws the panel with the blueprint runtime on a canvas that
     // shares the app's font atlas.
-    if (metal) {
+    if (capture_supported) {
         REQUIRE_MESSAGE(results[11]["ok"] == true, results[11].dump());
         CHECK(results[11]["result"]["width"] == 800);
         CHECK(results[11]["result"]["height"] == 500);
     } else {
         CHECK(results[11]["error"]["code"] == "panel.render_failed");
     }
-    CHECK(results.back() == json{{"done", true}, {"commands", (int)script.size()}, {"failed", metal ? 0 : 2}});
+    CHECK(results.back() == json{{"done", true}, {"commands", (int)script.size()}, {"failed", capture_supported ? 0 : 2}});
 
     const json api = json::parse(read_text(t.str("data") + "/api.json"));
     const int port = api["port"].get<int>();
