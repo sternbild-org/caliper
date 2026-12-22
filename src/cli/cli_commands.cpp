@@ -189,7 +189,7 @@ int run_command(const CommandLine& cl, const CliContext& ctx, std::ostream& out,
         else if (!caliper_net::read_token_file(request.token_file, &api.endpoint.token, &why))
             return fail({caliper_codes::kCaliperBadApiFile, why});
         if (!cb::mcp::valid_api_token(api.endpoint.token))
-            return fail({caliper_codes::kCaliperBadApiFile, "Invalid session token."});
+            return fail({caliper_codes::kCaliperBadApiFile, "Invalid access token."});
         options.origin = "api";
     }
     options.endpoint = std::move(api.endpoint);

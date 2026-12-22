@@ -199,9 +199,9 @@ Use JSON for lists and objects.
 To supply all arguments together, use `--input-json` with one JSON object.
 
 Caliper CLI finds the app through `api.json`.
-The session token comes from `--api-token-file` first, then from `CALIPER_API_TOKEN`.
+The access token comes from `--api-token-file` first, then from `CALIPER_API_TOKEN`.
 Without either, the CLI uses the agent token in the file and opens a private connection for review.
-Commands for the person require the session token.
+Commands for the person require the access token.
 
 The verb waits for the decision in Caliper App and for the job result.
 Use `--async` for the initial reply, which includes the job number for a job.
