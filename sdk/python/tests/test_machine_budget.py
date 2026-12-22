@@ -1,4 +1,4 @@
-"""Unit tests for machine-derived memory budgets and OS memory pressure."""
+"""Unit tests for machine-derived memory budgets."""
 import subprocess
 import sys
 from pathlib import Path
@@ -8,7 +8,6 @@ import pytest
 import torch
 
 import caliper._machine_budget as budget
-import caliper._memory_pressure as pressure
 
 
 def test_cuda_capabilities_use_selected_ordinal_and_keep_decisions_separate(monkeypatch):
@@ -250,188 +249,6 @@ def test_machine_ram_and_gpu_env_overrides(monkeypatch, capsys):
     assert budget.gpu_memory_bytes("cuda") == 48 << 30
 
 
-def test_linux_cgroup_counters_and_some_stall_keep_independent_baselines():
-    normal, warning, critical = pressure.PressureLevel
-    tracker = pressure.LinuxPressureTracker(clock=lambda: 0.0)
-    assert tracker.sample("some total=100", "high 10\nmax 40") is normal
-    assert tracker.sample("some total=101\nfull total=90", "high 10\nmax 40") is warning
-    assert tracker.sample("some total=101\nfull total=91", "high 10\nmax 40") is normal
-    assert tracker.sample("", "high 11\nmax 40") is warning
-    assert tracker.sample("", "high 11\nmax 40\noom 4") is normal
-    assert tracker.sample("", "max 41\noom 4") is critical
-    assert tracker.sample("", "max 41\noom 5\noom_kill 2") is critical
-    assert tracker.sample("", "high 12\noom_kill 3") is critical
-    assert tracker.sample("", "high -1\nmax bad") is normal
-    assert tracker.sample("", "high 12\nmax 41") is normal
-    assert tracker.sample("", "max 2") is normal
-    assert tracker.sample("", "max 3") is critical
-
-    event = [("first", "max 50")]
-    tracker = pressure.LinuxPressureTracker(psi_reader=lambda: None, events_reader=lambda: event[0])
-    assert tracker.sample() is normal
-    event[0] = ("second", "max 100")
-    assert tracker.sample() is normal
-    event[0] = ("second", "max 101")
-    assert tracker.sample() is critical
-
-
-def test_linux_psi_read_and_sample_require_continuous_monotonic_pressure(monkeypatch):
-    normal, warning, critical = pressure.PressureLevel
-    now = [0.0]
-    high = "some avg10=61.0\nfull avg10=60.01 total=1000000000"
-    psi = ["some avg10=5.0\nfull avg10=2.11 total=1000000000"]
-    tracker = pressure.LinuxPressureTracker(
-        psi_reader=lambda: psi[0], events_reader=lambda: None, clock=lambda: now[0],
-    )
-    monkeypatch.setattr(pressure.sys, "platform", "linux")
-    monkeypatch.setattr(pressure, "_DEFAULT_LINUX_TRACKER", tracker)
-    monkeypatch.setattr(pressure, "_LAST_OS_TIME", -float("inf"))
-    monkeypatch.setattr(pressure, "_LAST_OS_LEVEL", normal)
-    monkeypatch.setattr(pressure, "_LAST_SHRINK_TIME", -float("inf"))
-    monkeypatch.setattr(pressure, "shrink_caches_for_pressure", lambda: None)
-    monkeypatch.delenv("CALIPER_MEMORY_PRESSURE_OVERRIDE", raising=False)
-
-    assert pressure.parse_linux_psi_memory(psi[0]) is warning
-    assert pressure.parse_linux_psi_memory(high) is warning
-    assert pressure.read_pressure() is warning
-    psi[0] = high
-    for tick in range(60):
-        now[0] = tick / 2
-        assert pressure.read_pressure() is warning
-    now[0] = 30.0
-    assert pressure.sample_pressure() is critical
-    assert pressure.current_pressure(max_age=float("inf")) is critical
-    with monkeypatch.context() as patch:
-        patch.setenv("CALIPER_MEMORY_PRESSURE_OVERRIDE", "normal")
-        assert pressure.read_pressure() is normal
-        assert pressure.current_pressure() is normal
-
-    psi[0] = "some avg10=60.0\nfull avg10=60.0"
-    assert pressure.sample_pressure() is warning
-    psi[0] = high
-    now[0] = 60.0
-    assert pressure.read_pressure() is warning
-    for tick in range(62, 90):
-        now[0] = float(tick)
-        assert pressure.read_pressure() is warning
-    now[0] = 90.0
-    assert pressure.read_pressure() is critical
-
-    for invalid in (None, "", "full total=1000000000", "full avg10=nan",
-                    "full avg10=inf", "full avg10=101", "full avg10=-1"):
-        psi[0] = invalid
-        assert pressure.read_pressure() is normal
-        psi[0] = high
-        start = now[0]
-        for tick in range(30):
-            now[0] = start + tick
-            assert pressure.read_pressure() is warning
-        now[0] = start + 30
-        assert pressure.read_pressure() is critical
-
-    for bad_time in (now[0] - 1.0, float("nan"), -1.0):
-        now[0] = bad_time
-        assert pressure.read_pressure() is warning
-    now[0] = 20000.0
-    assert pressure.read_pressure() is warning
-
-
-@pytest.mark.parametrize(("first_total", "last_total", "expected"), [
-    (100_000_000, 117_200_000, pressure.PressureLevel.WARNING),
-    (100_000_000, 118_000_000, pressure.PressureLevel.WARNING),
-    (100_000_000, 99_000_000, pressure.PressureLevel.WARNING),
-    (100_000_000, None, pressure.PressureLevel.WARNING),
-    (None, 118_300_000, pressure.PressureLevel.WARNING),
-    (0, 18_300_000, pressure.PressureLevel.CRITICAL),
-])
-def test_linux_psi_sparse_samples_require_stall_time(first_total, last_total, expected):
-    now = [0.0]
-    tracker = pressure.LinuxPressureTracker(clock=lambda: now[0])
-    high = "some avg10=70.00\nfull avg10=61.00"
-    first = high if first_total is None else f"{high} total={first_total}"
-    last = high if last_total is None else f"{high} total={last_total}"
-
-    assert tracker.sample(first, "") is pressure.PressureLevel.WARNING
-    now[0] = 30.0
-    assert tracker.sample(last, "") is expected
-
-
-@pytest.mark.parametrize(("first_poll", "expected"), [
-    (2.0, pressure.PressureLevel.CRITICAL),
-    (15.0, pressure.PressureLevel.WARNING),
-])
-def test_linux_psi_background_samples_bridge_sparse_foreground_checks(monkeypatch, first_poll, expected):
-    normal, warning, critical = pressure.PressureLevel
-    now = [0.0]
-    tracks = []
-    high = "some avg10=61.0\nfull avg10=60.01"
-    events = ["max 3"]
-
-    def read_psi():
-        return high if now[0] <= 30.0 else "full avg10=60.0"
-
-    tracker = pressure.LinuxPressureTracker(
-        psi_reader=read_psi, events_reader=lambda: events[0],
-        clock=lambda: now[0], _poll_live=True,
-    )
-    monkeypatch.setattr(
-        pressure.threading, "Thread",
-        lambda *, target, daemon: SimpleNamespace(start=lambda: tracks.append(target)),
-    )
-
-    def advance(interval):
-        # Resume normal polling after a delay. A gap beyond avg10 needs total.
-        now[0] += first_poll if now[0] == 0.0 else interval
-        if now[0] == 30.0:
-            assert tracker.sample(high, "max 3") is expected
-
-    monkeypatch.setattr(pressure.time, "sleep", advance)
-    assert tracker.sample(high) is warning
-    assert len(tracks) == 1
-    tracks[0]()
-    assert now[0] == 30.5
-    events[0] = "max 4"
-    assert tracker.sample("full avg10=0.0") is critical
-    assert tracker.sample("full avg10=0.0") is normal
-    assert not tracker._polling
-
-
-def test_windows_pressure_tracker_sequence():
-    seq = iter([False, True, True, True, False, True])
-    tracker = pressure.WindowsPressureTracker(query_fn=lambda: next(seq))
-    levels = [tracker.sample() for _ in range(6)]
-    assert levels == [
-        pressure.PressureLevel.NORMAL,
-        pressure.PressureLevel.WARNING,
-        pressure.PressureLevel.CRITICAL,
-        pressure.PressureLevel.CRITICAL,
-        pressure.PressureLevel.NORMAL,
-        pressure.PressureLevel.WARNING,
-    ]
-
-
-def test_macos_vm_pressure_level_and_override(monkeypatch, capsys):
-    assert pressure.parse_macos_vm_pressure_level(1) is pressure.PressureLevel.NORMAL
-    assert pressure.parse_macos_vm_pressure_level(2) is pressure.PressureLevel.WARNING
-    assert pressure.parse_macos_vm_pressure_level(4) is pressure.PressureLevel.CRITICAL
-
-    live = pressure.macos_vm_pressure_level()
-    assert isinstance(live, pressure.PressureLevel)
-    assert live.label in ("normal", "warning", "critical")
-
-    for name, expected in (
-        ("normal", pressure.PressureLevel.NORMAL),
-        ("warning", pressure.PressureLevel.WARNING),
-        ("CRITICAL", pressure.PressureLevel.CRITICAL),
-    ):
-        monkeypatch.setenv("CALIPER_MEMORY_PRESSURE_OVERRIDE", name)
-        assert pressure.sample_pressure() is expected
-
-    monkeypatch.setenv("CALIPER_MEMORY_PRESSURE_OVERRIDE", "not-valid")
-    assert isinstance(pressure.read_pressure(), pressure.PressureLevel)
-    assert "[pressure] ignoring invalid" in capsys.readouterr().err
-
-
 def test_net_and_managed_use_machine_derived_budgets():
     import caliper._managed as managed
     import caliper._net as net
@@ -442,14 +259,13 @@ def test_net_and_managed_use_machine_derived_budgets():
     assert managed.KEEP_BYTES == budget.keep_bytes()
 
 
-def test_budget_and_pressure_imports_stay_torch_free():
+def test_budget_import_stays_torch_free():
     code = (
-        "import sys, caliper, caliper._machine_budget as b, caliper._memory_pressure as p; "
+        "import sys, caliper, caliper._machine_budget as b; "
         "assert b.physical_ram_bytes() > 0; "
         "assert b.gpu_memory_bytes() >= 0; "
         "assert 'caliper._netio' not in sys.modules; "
         "assert len(b._cuda_device_capabilities('cuda:0')) == 2; "
-        "assert isinstance(p.macos_vm_pressure_level(), p.PressureLevel); "
         "print('torch' in sys.modules, 'caliper._native' in sys.modules)"
     )
     out = subprocess.run(

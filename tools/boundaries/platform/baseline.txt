@@ -126,7 +126,6 @@ src/core/workspace/workspace_files.h
 src/protocol/base/app_paths.cpp
 src/protocol/base/load_log.h
 src/protocol/base/machine_budget.h
-src/protocol/base/memory_pressure.h
 src/protocol/net/hub.cpp
 src/protocol/net/json.cpp
 src/protocol/net/net_sender.cpp
