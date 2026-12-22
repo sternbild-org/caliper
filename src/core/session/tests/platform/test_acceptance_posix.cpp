@@ -1,5 +1,5 @@
 #include "core/session/tests/acceptance_fixture.h"
-#include "core/session/platform/tests/http_fixture_posix.h"
+#include "core/session/tests/platform/http_fixture_posix.h"
 #include <csignal>
 #include <future>
 #include <set>
@@ -81,7 +81,7 @@ struct Host {
             CHECK(process->write_stdin_all(text.data(), text.size(), 5000) == acp::IoStatus::ok);
         }
         caller.join();
-        CHECK_MESSAGE(asked, "the host announced " << line);
+        CHECK_MESSAGE(asked, "the stand-in announced " << line);
         return env;
     }
 };

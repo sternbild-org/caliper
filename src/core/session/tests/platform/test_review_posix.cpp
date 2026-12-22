@@ -1,5 +1,5 @@
 #include "core/session/tests/review_fixture.h"
-#include "core/session/platform/tests/http_fixture_posix.h"
+#include "core/session/tests/platform/http_fixture_posix.h"
 namespace {
 // Reads one line of a child's standard output.
 std::string read_line(acp::Process& p, std::string& pending, int timeout_ms) {

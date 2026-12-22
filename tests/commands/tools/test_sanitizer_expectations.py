@@ -53,10 +53,10 @@ TEST CASE:  api: hidden app restart
     <system-out>[doctest] doctest version is "2.4.11"
 [doctest] run with "--help" for options
 ===============================================================================
-../../../src/protocol/net/platform/test_net_ws_posix.cpp:1091:
+../../../src/protocol/net/tests/platform/test_net_ws_posix.cpp:1091:
 TEST CASE:  net/ws: read budget
 
-../../../src/protocol/net/platform/test_net_ws_posix.cpp:1049: FATAL ERROR: REQUIRE( reset ) is NOT correct!
+../../../src/protocol/net/tests/platform/test_net_ws_posix.cpp:1049: FATAL ERROR: REQUIRE( reset ) is NOT correct!
   values: REQUIRE( false )
 ../tests/commands/platform/test_hub_app_mac.cpp:77: ERROR: CHECK( x ) is NOT correct!
   values: CHECK( false )

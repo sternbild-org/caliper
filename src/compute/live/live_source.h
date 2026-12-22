@@ -508,7 +508,7 @@ struct SessionEntry {
     std::string stream_url;
     bool        control = false;    // a stream: its viewers may control the script
 };
-bool list_sessions(const std::string& root, std::vector<SessionEntry>* out, std::string* err);
+bool list_runs(const std::string& root, std::vector<SessionEntry>* out, std::string* err);
 
 // StreamFile in _net.py publishes private JSON records in <root>/streams/.
 // Only local records with a loopback URL at the specified port qualify.

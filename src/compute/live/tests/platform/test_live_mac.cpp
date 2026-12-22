@@ -18,7 +18,7 @@ int producer_command(char, char&, Client&, const char*) { return 0; }
 std::optional<int> extra_command(int, char**) { return std::nullopt; }
 void check_record(const SessionFile&) {}
 void check_reader(const Session&, Producer&) {}
-void check_replacement(Client&, CaliperLiveViewDesc&, const std::string&, const SessionFile&) {}
+void check_replacement(Client&, StreamDesc&, const std::string&, const SessionFile&) {}
 
 void sync_removed(Source& reader, std::vector<SourceView>* views, const Snapshot& next) {
     CHECK(next.device == CALIPER_DEV_METAL);

@@ -296,12 +296,12 @@ CaliperLiveSegment* caliper_live_client_add_view(CaliperLiveClient* c,
     // A name collision gives no right to the object under that name. When the
     // client cannot prove that the object is a dead view of this session, the
     // object stays and the view takes the next id. The table carries the name.
-    ViewName view_name{c->session, c->next_view_id, 0, {}};
+    ViewName segment_name{c->session, c->next_view_id, 0, {}};
 
     auto s = std::make_unique<CaliperLiveSegment>();
     s->view_name = name;
     NewShm view(*c->adapter, c->device.get(), s->buffer);
-    std::string error = create_view(view, view_name, L.segment_bytes, s->mapping, s->identity);
+    std::string error = create_view(view, segment_name, L.segment_bytes, s->mapping, s->identity);
     if (!error.empty()) return vfail(error);
 
     s->layout = L;
@@ -315,7 +315,7 @@ CaliperLiveSegment* caliper_live_client_add_view(CaliperLiveClient* c,
     h->writer_pid = (int32_t)getpid();
     h->slot_count = slots;
     h->kind = d->kind;
-    h->view_id = view_name.id;
+    h->view_id = segment_name.id;
     h->payload_bytes = L.payload_bytes;
     h->aux_bytes = L.aux_bytes;
     h->stats_bytes = L.stats_bytes;
@@ -330,9 +330,9 @@ CaliperLiveSegment* caliper_live_client_add_view(CaliperLiveClient* c,
     store_release(&h->viewer_reading_slot, CALIPER_LIVE_SLOT_NONE);
 
     c->table_begin();
-    CaliperLiveViewEntry& e = c->ctl->views[row];
+    StreamEntry& e = c->ctl->views[row];
     std::memset(&e, 0, sizeof e);
-    e.struct_size = sizeof(CaliperLiveViewEntry);
+    e.struct_size = sizeof(e);
     e.kind = d->kind;
     e.dtype = d->dtype;
     e.ndim = (uint32_t)d->ndim;
@@ -344,7 +344,7 @@ CaliperLiveSegment* caliper_live_client_add_view(CaliperLiveClient* c,
     e.aux_bytes = L.aux_bytes;
     e.aux_count = aux_count;
     std::snprintf(e.name, sizeof e.name, "%s", d->name);
-    error = publish_view(view, view_name, *h, e);
+    error = publish_view(view, segment_name, *h, e);
     if (!error.empty()) {
         e = {};
         c->table_end();
@@ -353,7 +353,7 @@ CaliperLiveSegment* caliper_live_client_add_view(CaliperLiveClient* c,
     e.state = CALIPER_LIVE_ENTRY_ACTIVE;
     c->table_end();
 
-    s->name = view_name.name;
+    s->name = segment_name.name;
     s->table_index = row;
     c->rows[row] = s.release();
     c->write_file();

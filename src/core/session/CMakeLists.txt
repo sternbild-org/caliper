@@ -146,21 +146,21 @@ caliper_builder_add_tests(session
         tests/test_annotation_commands.cpp
     LIBS caliper_builder_session_host caliper_subprocess caliper_builder_duckdb)
 if(TARGET caliper_builder_session_tests)
-    target_sources(caliper_builder_session_tests PRIVATE platform/tests/permissions_${_session_api}.cpp)
+    target_sources(caliper_builder_session_tests PRIVATE tests/platform/permissions_${_session_api}.cpp)
     # Only the Mac can interrupt the actual move with the immutable flag.
     if(APPLE)
-        target_sources(caliper_builder_session_tests PRIVATE platform/tests/rename_mac.cpp)
+        target_sources(caliper_builder_session_tests PRIVATE tests/platform/rename_mac.cpp)
     else()
-        target_sources(caliper_builder_session_tests PRIVATE platform/tests/rename_portable.cpp)
+        target_sources(caliper_builder_session_tests PRIVATE tests/platform/rename_portable.cpp)
     endif()
     if(UNIX)
         # These cases require loopback sockets, POSIX file modes or symbolic links.
         target_sources(caliper_builder_session_tests PRIVATE
-            platform/tests/test_acceptance_posix.cpp platform/tests/test_agent_modes_posix.cpp
-            platform/tests/test_context_bundle_posix.cpp platform/tests/test_history_refusal_posix.cpp
-            platform/tests/test_intervene_commands_posix.cpp platform/tests/test_preview_posix.cpp
-            platform/tests/test_review_posix.cpp platform/tests/test_runner_commands_posix.cpp
-            platform/tests/test_session_posix.cpp)
+            tests/platform/test_acceptance_posix.cpp tests/platform/test_agent_modes_posix.cpp
+            tests/platform/test_context_bundle_posix.cpp tests/platform/test_history_refusal_posix.cpp
+            tests/platform/test_intervene_commands_posix.cpp tests/platform/test_preview_posix.cpp
+            tests/platform/test_review_posix.cpp tests/platform/test_runner_commands_posix.cpp
+            tests/platform/test_session_posix.cpp)
     endif()
     target_compile_definitions(caliper-builder-host PRIVATE CALIPER_TEST_CHECKPOINT)
     set_tests_properties(builder_session PROPERTIES COST 25)

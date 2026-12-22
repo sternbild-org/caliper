@@ -13,7 +13,7 @@
 #include <atomic>
 #include <thread>
 
-#include "core/session/platform/tests/http_fixture_posix.h"
+#include "core/session/tests/platform/http_fixture_posix.h"
 #include "runtime/interface_engine/luau_checks.h"
 
 #include <sys/stat.h>

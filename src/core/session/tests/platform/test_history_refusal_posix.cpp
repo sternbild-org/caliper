@@ -1,5 +1,5 @@
 #include "core/session/tests/history_refusal_fixture.h"
-#include "core/session/platform/tests/http_fixture_posix.h"
+#include "core/session/tests/platform/http_fixture_posix.h"
 TEST_CASE("over the stand-in's server an agent's token neither sees nor runs history.undo and history.redo") {
     auto s = open_session(fresh_dir("history-refusal-http") + "/workspace");
     ok(*s, "blueprint.new");

@@ -202,7 +202,7 @@ int cuda_session(const char* token, const char* file, int ordinal) {
 }
 SessionState listed_state(const Session& test) {
     std::vector<SessionEntry> entries;
-    REQUIRE(list_sessions(test.root, &entries, nullptr));
+    REQUIRE(list_runs(test.root, &entries, nullptr));
     REQUIRE(entries.size() == 1);
     return session_state(entries[0]);
 }

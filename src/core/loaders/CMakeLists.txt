@@ -88,7 +88,7 @@ caliper_builder_add_tests(loaders
     LIBS ${_loaders_test_libs})
 if(TARGET caliper_builder_loaders_tests)
     if(UNIX)
-        target_sources(caliper_builder_loaders_tests PRIVATE platform/tests/test_links_posix.cpp)
+        target_sources(caliper_builder_loaders_tests PRIVATE tests/platform/test_links_posix.cpp)
     endif()
     target_include_directories(caliper_builder_loaders_tests SYSTEM PRIVATE
         "${CMAKE_CURRENT_SOURCE_DIR}/../../../third_party/stb")

@@ -146,7 +146,7 @@ bool control_is_current(const std::string& session, const struct stat& identity,
     return matches;
 }
 
-bool list_sessions(const std::string& root, std::vector<SessionEntry>* out, std::string* err) {
+bool list_runs(const std::string& root, std::vector<SessionEntry>* out, std::string* err) {
     out->clear();
     const std::string dir = sessions_dir(root);
     DIR* d = opendir(dir.c_str());
@@ -317,7 +317,7 @@ extern "C" int caliper_live_list_sessions_in(const char* root, CaliperLiveSessio
         }
     std::vector<SessionEntry> v;
     std::string err;
-    if (!list_sessions(caliper_live::data_root(root), &v, &err)) {
+    if (!list_runs(caliper_live::data_root(root), &v, &err)) {
         live_err() = "live_list_sessions: " + err;
         return -1;
     }

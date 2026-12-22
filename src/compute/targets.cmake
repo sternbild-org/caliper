@@ -73,7 +73,7 @@ add_subdirectory(src/compute/producer)
 if(BUILD_TESTS)
     if(TARGET caliper_live_posix)
         add_executable(caliper_live_posix_tests src/compute/live/tests/test_live_posix.cpp
-            src/compute/live/platform/test_live_${_live_os}.cpp)
+            src/compute/live/tests/platform/test_live_${_live_os}.cpp)
         target_link_libraries(caliper_live_posix_tests PRIVATE
             caliper_live_posix doctest::doctest)
         set_target_properties(caliper_live_posix_tests PROPERTIES CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON)

@@ -1,5 +1,5 @@
 #include "core/session/tests/preview_fixture.h"
-#include "core/session/platform/tests/http_fixture_posix.h"
+#include "core/session/tests/platform/http_fixture_posix.h"
 TEST_CASE("the stand-in's server sends a call's edits to the preview its X-Caliper-Preview header names") {
     const std::string ws = fresh_dir("preview-http") + "/workspace";
     auto s = open_session(ws);

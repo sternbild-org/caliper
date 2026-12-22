@@ -8,6 +8,8 @@
 
 namespace caliper_live {
 
+using StreamEntry = CaliperLiveViewEntry;
+
 struct NewShm {
     int fd = -1;
     caliper::device::DeviceAdapter* adapter;
@@ -36,7 +38,7 @@ struct ViewName {
         return true;
     }
 
-    void assign(CaliperLiveSegmentHeader& header, CaliperLiveViewEntry& row) const {
+    void assign(CaliperLiveSegmentHeader& header, StreamEntry& row) const {
         header.view_id = row.view_id = id;
         std::snprintf(row.segment, sizeof row.segment, "%s", name.c_str());
     }
@@ -59,7 +61,7 @@ struct Publication {
 };
 
 std::string create_view(NewShm& shm, ViewName& name, uint64_t len, std::shared_ptr<void>& mapping, struct stat& identity);
-std::string publish_view(NewShm& shm, ViewName& name, CaliperLiveSegmentHeader& header, CaliperLiveViewEntry& row);
+std::string publish_view(NewShm& shm, ViewName& name, CaliperLiveSegmentHeader& header, StreamEntry& row);
 bool unlink_view_mapping(const std::string& name, const struct stat& identity);
 bool token_suffix(uint32_t& suffix);
 const char* program_name();

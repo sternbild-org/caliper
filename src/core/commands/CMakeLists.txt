@@ -41,8 +41,8 @@ caliper_builder_add_tests(commands
 
 if(TARGET caliper_builder_commands_tests)
     if(WIN32)
-        target_sources(caliper_builder_commands_tests PRIVATE platform/tests/test_permissions_win.cpp)
+        target_sources(caliper_builder_commands_tests PRIVATE tests/platform/test_permissions_win.cpp)
     else()
-        target_sources(caliper_builder_commands_tests PRIVATE platform/tests/test_permissions_posix.cpp)
+        target_sources(caliper_builder_commands_tests PRIVATE tests/platform/test_permissions_posix.cpp)
     endif()
 endif()

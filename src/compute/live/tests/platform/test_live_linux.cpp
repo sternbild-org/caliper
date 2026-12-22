@@ -54,7 +54,7 @@ void check_reader(const Session& test, Producer& child) {
     child.send('v');
     child.expect_reply();
     std::vector<SessionEntry> listed;
-    REQUIRE(list_sessions(test.root, &listed, nullptr));
+    REQUIRE(list_runs(test.root, &listed, nullptr));
     REQUIRE(listed.size() == 1);
     CHECK(session_state(listed[0]) == SessionState::Viewed);
     CHECK_FALSE(can_attach(listed[0]));
@@ -71,7 +71,7 @@ void check_legacy_record(const std::string& path) {
     CHECK(std::filesystem::exists(path));  // No control proves ownership of the legacy record.
 }
 
-void check_replacement(Client& replacement, CaliperLiveViewDesc& d, const std::string& replacement_path,
+void check_replacement(Client& replacement, StreamDesc& d, const std::string& replacement_path,
                        const SessionFile& reused) {
     d.name = "another view";
     REQUIRE(caliper_live_client_add_view(replacement.get(), &d));
@@ -131,7 +131,7 @@ std::optional<int> extra_command(int argc, char** argv) {
     }
     if (argc == 3 && std::strcmp(argv[1], "--list-sessions") == 0) {
         std::vector<SessionEntry> entries;
-        if (!list_sessions(argv[2], &entries, nullptr)) return 1;
+        if (!list_runs(argv[2], &entries, nullptr)) return 1;
         for (const auto& item : entries)
             std::printf("%s %d %d %d %d\n", item.session.c_str(), item.pid, (int)item.alive,
                         item.viewer_pid, (int)item.viewed);
@@ -274,7 +274,7 @@ TEST_CASE("live/posix: Linux discovery uses the record lock only in its shared m
     REQUIRE(write_session_file(foreign_path, foreign, nullptr));
     REQUIRE(shm_unlink(ctl_name(test.token).c_str()) == 0);
     std::vector<SessionEntry> listed;
-    REQUIRE(list_sessions(test.root, &listed, nullptr));
+    REQUIRE(list_runs(test.root, &listed, nullptr));
     REQUIRE(listed.size() == 1);
     CHECK(listed[0].path == path);
     CHECK(listed[0].starting);
@@ -462,7 +462,7 @@ namespace {
 
 SessionState listed_state(const Session& test) {
     std::vector<SessionEntry> entries;
-    REQUIRE(list_sessions(test.root, &entries, nullptr));
+    REQUIRE(list_runs(test.root, &entries, nullptr));
     REQUIRE(entries.size() == 1);
     return session_state(entries[0]);
 }

@@ -90,7 +90,7 @@ std::string create_view(NewShm& shm, ViewName& name, uint64_t len, std::shared_p
     return {};
 }
 
-std::string publish_view(NewShm&, ViewName& name, CaliperLiveSegmentHeader& header, CaliperLiveViewEntry& row) {
+std::string publish_view(NewShm&, ViewName& name, CaliperLiveSegmentHeader& header, StreamEntry& row) {
     name.assign(header, row);
     return {};
 }
