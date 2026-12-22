@@ -57,10 +57,18 @@ endif()
 
 caliper_module_tests(audio_wire SOURCES commands/test_audio_wire.cpp
     LIBS caliper_api caliper::sdk)
+if(UNIX)
+    target_sources(caliper_audio_wire_tests PRIVATE commands/platform/test_audio_socket_posix.cpp)
+endif()
 # The shared memory cases use POSIX file descriptors and the live client.
 if(TARGET caliper_live_posix)
     target_link_libraries(caliper_audio_wire_tests PRIVATE caliper_live_posix)
-    target_compile_definitions(caliper_audio_wire_tests PRIVATE CALIPER_TESTS_HAVE_LIVE_POSIX=1)
+    target_sources(caliper_audio_wire_tests PRIVATE commands/platform/test_audio_shm_posix.cpp)
+    if(APPLE)
+        target_sources(caliper_audio_wire_tests PRIVATE commands/platform/audio_shm_mac.cpp)
+    else()
+        target_sources(caliper_audio_wire_tests PRIVATE commands/platform/audio_shm_linux.cpp)
+    endif()
 endif()
 
 # The socket fixtures use POSIX signals and local server ports. Run one

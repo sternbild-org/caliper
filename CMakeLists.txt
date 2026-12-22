@@ -1144,6 +1144,9 @@ if(TARGET caliper_builder_session)
         caliper_catalog_providers)
     if(BUILD_TESTS)
         add_executable(caliper_app_session_tests tests/commands/test_app_session.cpp ${CALIPER_APP_SESSION_SOURCE})
+        if(NOT WIN32)
+            target_sources(caliper_app_session_tests PRIVATE tests/commands/platform/test_session_hidden_posix.cpp)
+        endif()
         target_link_libraries(caliper_app_session_tests PRIVATE caliper_builder_test_main caliper_test_support
             caliper_builder_session caliper_api_session caliper_host_lib caliper_builder_mcp caliper_sha256)
         target_include_directories(caliper_app_session_tests PRIVATE

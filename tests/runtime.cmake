@@ -17,6 +17,11 @@ caliper_module_tests(instrument_host SOURCES
     src/runtime/instrument_host/tests/test_loader.cpp
     tests/commands/test_blueprint_instrument.cpp tests/commands/test_instrument_acceptance.cpp
     LIBS caliper_host_lib caliper::sdk_testing caliper_test_run_marker)
+if(WIN32)
+    target_sources(caliper_instrument_host_tests PRIVATE tests/commands/platform/blueprint_links_win.cpp)
+else()
+    target_sources(caliper_instrument_host_tests PRIVATE tests/commands/platform/blueprint_links_posix.cpp)
+endif()
 caliper_instrument_fixture(caliper_instrument_host_tests hello_world)
 
 caliper_module_tests(tensor_bridge SOURCES src/runtime/tensor_bridge/tests/test_tensor_bridge.cpp
