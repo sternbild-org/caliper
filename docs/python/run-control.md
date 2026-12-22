@@ -4,7 +4,7 @@ kind: concept
 
 # Run Control
 
-Run control lets viewers pause a training script, step it one batch at a time, update registered parameters, invoke registered actions, and apply live model interventions without breaking step atomicity. Remote controls use Caliper Net. The script applies pending changes at checkpoints, but initial parameter changes take effect immediately.
+Run control lets viewers pause a training script, step it one batch at a time, update registered parameters, invoke registered actions, and apply live model interventions without breaking step atomicity. Remote controls use Caliper Net. Parameter changes take effect at once in the initial state. The script applies pending changes at checkpoints and during holds.
 
 ```mermaid
 flowchart LR
@@ -29,7 +29,7 @@ When no control request waits, `caliper.step()` increments its step counter, che
 5. Enter the pause wait on a pause request. The script holds the paused announcement until it processes the data for that step.
 6. Run due GPU derive programs after step control work completes.
 
-While paused inside `caliper.step()`, the checkpoint continues to apply new parameter changes, interventions, and actions as they arrive. Before the first `caliper.step()`, parameter changes take effect immediately and actions enter the queue. The script refuses remote pause and step requests until the first checkpoint.
+While paused inside `caliper.step()`, the checkpoint continues to apply new parameter changes, interventions, and actions as they arrive. In the initial state (`RUN_NONE`), parameter changes take effect immediately and actions enter the queue. The script refuses remote pause and step requests in that state. A local pause can change the state before the first checkpoint.
 
 A finished managed run holds the weights from its last update. Call `caliper.finish()` before explicit cleanup if your script removes its watch. The app can evaluate the model at that step. With an optimizer, the call also tries to save `kept/checkpoint-<step>.pt` after the last update. The MNIST Stroke Evidence instrument binds stable `eval.single.*` sources and retains one evaluation per step for up to 64 steps. Batch evaluations from other instruments do not erase its history.
 
@@ -37,7 +37,7 @@ When a run finishes, a viewer gets the data of the final step before the finishe
 
 ## Parameters and Actions
 
-`caliper.param()` registers up to 64 parameters per script. It accepts Boolean, integer, and floating-point values. A string with choices defines a `choice` parameter. A string without choices defines a `text` parameter. The control layer validates each new value. It sets `Param.value` before the first checkpoint and uses `Param._pending` after that. Multiple viewer updates before the next checkpoint coalesce so the newest value wins. At `caliper.step()`, pending values move atomically into `Param.value`, and every viewer receives an updated `CONTROLS` snapshot.
+`caliper.param()` registers up to 64 parameters per script. It accepts Boolean, integer, and floating-point values. A string with choices defines a `choice` parameter. A string without choices defines a `text` parameter. The control layer validates each new value. It sets `Param.value` in `RUN_NONE` and uses `Param._pending` in other states. If several updates arrive before the script applies them, the newest value wins. When the script services controls, it applies pending values to `Param.value` and can publish a new `CONTROLS` snapshot.
 
 `caliper.action()` registers a zero-argument Python callable, up to 64 actions per script. Viewers trigger actions only by registered name and never send code or arguments. Duplicate requests for an action already waiting in the queue coalesce onto the same execution. Return values (truncated to 1,024 UTF-8 bytes) go back to every waiting viewer, while exceptions return an error reply and emit a `RuntimeWarning` without terminating the training loop. An unserviced action times out after 10 minutes.
 
@@ -62,7 +62,7 @@ stateDiagram-v2
 
 - **`no_checkpoint` (`RUN_NONE`):** Initial state before the first `caliper.step()`.
 - **`running` (`RUN_RUNNING`):** Normal execution where the producer publishes its current step number at most once per second while viewers connect.
-- **`pausing` (`RUN_PAUSING`):** A viewer or `caliper.pause()` requested a halt. The next checkpoint enters `paused` and processes the programs and pending views before it announces the pause. The run reads `pausing` until then.
+- **`pausing` (`RUN_PAUSING`):** A viewer or `caliper.pause()` requested a halt. The run can enter `paused` at a checkpoint or during a paced hold. It processes the programs and pending views before it announces the pause.
 - **`paused` (`RUN_PAUSED`):** The training thread waits on a condition variable while it still serves parameters, actions, and interventions.
 - **`stepping` (`RUN_STEPPING`):** A viewer requested `N` single steps, and each checkpoint decrements `steps_left` and returns to `pausing` at zero.
 - **`finished` (`RUN_FINISHED`)** keeps the final managed model available until the person stops the run or closes the app.
