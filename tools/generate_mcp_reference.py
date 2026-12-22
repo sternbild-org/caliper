@@ -93,10 +93,8 @@ def format_args(args_schema: dict) -> str:
 
 
 def format_flags(cmd: dict) -> str:
-    name = cmd["name"]
-    effect = cmd.get("effect", "change")
     mutates = bool(cmd.get("mutates"))
-    read_only = (not mutates) and (name != "app.launch") and (effect != "run")
+    read_only = cmd.get("effect", "change") == "read"
     flags = []
     if read_only:
         flags.append("read-only")
@@ -159,7 +157,7 @@ def render_markdown(commands: list[dict]) -> str:
         "The local read-only `tool_schema` tool returns the full `summary`, flags, example, and nested `args` schema on demand.",
         "The server still validates every tool call against the full command `args` schema before dispatch.",
         "Commands that return `png_base64` (`capture_frame` and `panel_render`) return MCP `image/png` content alongside the JSON metadata.",
-        "The server marks a tool with `readOnlyHint: true` only when `mutates` is false, `effect` is not `run`, and the command is not `app.launch`.",
+        "The server marks a tool with `readOnlyHint: true` only when its `effect` is `read`.",
         "See [Caliper MCP](../agents/mcp-server.md) and [Caliper API](../agents/http-api.md) for transport, token, and approval rules.",
         "",
         "## Group Summary",
