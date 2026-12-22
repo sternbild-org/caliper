@@ -2337,16 +2337,14 @@ TEST_CASE("alive launch log: M27 TSV parsing, incremental file polling, Details 
             "import os, sys, time\n"
             "sys.path.insert(0, os.environ['ALIVE_TEST_FAKE_SITE'])\n"
             "import caliper._load_stages as ls\n"
-            "rec = ls.LaunchStageRecorder(platform_override='darwin')\n"
-            "rec.record_python_ready()\n"
-            "rec.install_torch_import_hook()\n"
+            "ls.record_python_ready()\n"
+            "ls.install_torch_import_hook(platform_override='darwin')\n"
             "import torch\n"
             "assert getattr(torch, 'FAKE_TORCH', False)\n"
-            "with rec.device_warmup('mps'):\n"
-            "    pass\n"
+            "ls.end_device_warmup(ls.begin_device_warmup('mps'))\n"
             "t_gpu = time.monotonic_ns()\n"
-            "rec.record_gpu_programs_installed(3, t_gpu)\n"
-            "rec.record_first_step(1, t_gpu)\n";
+            "ls.record_stage('launch.gpu_programs', 'count=3', t_gpu)\n"
+            "ls.record_first_step(1, t_gpu)\n";
 
         // Launch 1: fresh CALIPER_DATA_DIR -> first_launch=1 and stamp created.
         const int rc1 = run_python_script(

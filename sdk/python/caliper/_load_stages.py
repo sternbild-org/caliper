@@ -8,7 +8,6 @@ without pulling in heavy packages.
 from __future__ import annotations
 
 import builtins
-import contextlib
 import importlib.util
 import json
 import os
@@ -279,13 +278,6 @@ def _restore_import_hook_locked(state: _TorchImportHookState) -> None:
         _ACTIVE_HOOK = None
 
 
-def uninstall_torch_import_hook() -> None:
-    """Restore ``builtins.__import__`` if the torch launch hook is still installed."""
-    with _HOOK_LOCK:
-        if _ACTIVE_HOOK is not None:
-            _restore_import_hook_locked(_ACTIVE_HOOK)
-
-
 def install_torch_import_hook(
     log_path: str | os.PathLike[str] | None = None,
     stamp_path: str | os.PathLike[str] | None = None,
@@ -440,52 +432,6 @@ def end_device_warmup(handle: _DeviceWarmupHandle | None) -> None:
         handle.finish()
 
 
-@contextlib.contextmanager
-def device_warmup(
-    device: str = "mps",
-    log_path: str | os.PathLike[str] | None = None,
-):
-    """Context manager emitting ``launch.device_warmup.begin`` and ``launch.device_warmup``."""
-    t0 = time.monotonic_ns()
-    record_stage("launch.device_warmup.begin", device, t0, t0, -1, log_path=log_path)
-    try:
-        yield t0
-    except BaseException as exc:
-        t1 = time.monotonic_ns()
-        record_stage(
-            "launch.device_warmup.failed",
-            f"{device}:{exc.__class__.__name__}",
-            t0,
-            t1,
-            -1,
-            log_path=log_path,
-        )
-        raise
-    else:
-        t1 = time.monotonic_ns()
-        record_stage("launch.device_warmup", device, t0, t1, -1, log_path=log_path)
-
-
-def record_gpu_programs_installed(
-    count: int,
-    start_ns: int,
-    log_path: str | os.PathLike[str] | None = None,
-) -> int:
-    """Emit the ``launch.gpu_programs`` installed stage."""
-    now = time.monotonic_ns()
-    start = int(start_ns) if (start_ns and start_ns > 0 and start_ns <= now) else now
-    clean_count = max(0, int(count))
-    record_stage(
-        "launch.gpu_programs",
-        f"count={clean_count}",
-        start,
-        now,
-        -1,
-        log_path=log_path,
-    )
-    return now
-
-
 def record_first_step(
     step: int = 1,
     start_ns: int | None = None,
@@ -509,55 +455,3 @@ def record_first_step(
         ):
             _FIRST_STEP_NS = now
         return now
-
-
-class LaunchStageRecorder:
-    """Stateful helper that binds one load-log path and verification stamp for a run."""
-
-    def __init__(
-        self,
-        log_path: str | os.PathLike[str] | None = None,
-        stamp_path: str | os.PathLike[str] | None = None,
-        platform_override: str | None = None,
-        spawn_ns: int | None = None,
-    ) -> None:
-        self.log_path = log_path
-        self.stamp_path = stamp_path
-        self.platform_override = platform_override
-        self.spawn_ns = spawn_ns if (spawn_ns is not None and spawn_ns > 0) else time.monotonic_ns()
-        self._first_step_recorded = False
-        self._first_step_ns = 0
-
-    def record_python_ready(self, spawn_ns: int | None = None) -> int:
-        return record_python_ready(
-            spawn_ns=self.spawn_ns if spawn_ns is None else spawn_ns,
-            log_path=self.log_path,
-        )
-
-    def install_torch_import_hook(self) -> bool:
-        return install_torch_import_hook(
-            log_path=self.log_path,
-            stamp_path=self.stamp_path,
-            platform_override=self.platform_override,
-        )
-
-    def device_warmup(self, device: str = "mps"):
-        return device_warmup(device=device, log_path=self.log_path)
-
-    def record_gpu_programs_installed(self, count: int, start_ns: int) -> int:
-        return record_gpu_programs_installed(
-            count=count,
-            start_ns=start_ns,
-            log_path=self.log_path,
-        )
-
-    def record_first_step(self, step: int = 1, start_ns: int | None = None) -> int:
-        if self._first_step_recorded:
-            return self._first_step_ns
-        self._first_step_ns = record_first_step(
-            step=step,
-            start_ns=start_ns,
-            log_path=self.log_path,
-        )
-        self._first_step_recorded = True
-        return self._first_step_ns

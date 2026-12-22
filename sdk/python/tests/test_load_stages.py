@@ -221,26 +221,19 @@ def test_all_stage_emitters_and_m27_tsv_format(tmp_path: Path):
         "spec.loader.exec_module(ls)\n"
         "orig_import = builtins.__import__\n"
         "spawn_ns = time.monotonic_ns()\n"
-        "recorder = ls.LaunchStageRecorder(\n"
-        "    log_path=Path(os.environ['CALIPER_LOAD_LOG']),\n"
-        "    stamp_path=Path(os.environ['CALIPER_DATA_DIR']) / 'torch-verified.json',\n"
-        "    platform_override='darwin',\n"
-        "    spawn_ns=spawn_ns,\n"
-        ")\n"
-        "py_ready_ns = recorder.record_python_ready()\n"
+        "py_ready_ns = ls.record_python_ready(spawn_ns)\n"
         "assert py_ready_ns >= spawn_ns\n"
-        "assert recorder.install_torch_import_hook() is True\n"
-        "assert recorder.install_torch_import_hook() is False\n"
+        "assert ls.install_torch_import_hook(platform_override='darwin') is True\n"
+        "assert ls.install_torch_import_hook(platform_override='darwin') is False\n"
         "import torch\n"
         "assert getattr(torch, 'FAKE_TORCH', False) is True\n"
         "assert builtins.__import__ is orig_import\n"
-        "with recorder.device_warmup('mps'):\n"
-        "    pass\n"
+        "ls.end_device_warmup(ls.begin_device_warmup('mps'))\n"
         "prog_start = time.monotonic_ns()\n"
-        "recorder.record_gpu_programs_installed(count=4, start_ns=prog_start)\n"
+        "ls.record_stage('launch.gpu_programs', 'count=4', prog_start)\n"
         "step_start = time.monotonic_ns()\n"
-        "recorder.record_first_step(step=1, start_ns=step_start)\n"
-        "recorder.record_first_step(step=2, start_ns=step_start)\n"
+        "ls.record_first_step(step=1, start_ns=step_start)\n"
+        "ls.record_first_step(step=2, start_ns=step_start)\n"
     )
     env = os.environ.copy()
     env["CALIPER_DATA_DIR"] = str(data_dir)
@@ -572,16 +565,14 @@ def test_package_import_exposes_public_api():
     import caliper._load_stages as ls
 
     for name in (
-        "LaunchStageRecorder",
         "check_torch_first_launch",
         "is_torch_first_launch",
         "mark_torch_verified",
         "probe_torch_binary_identity",
         "record_python_ready",
         "install_torch_import_hook",
-        "uninstall_torch_import_hook",
-        "device_warmup",
-        "record_gpu_programs_installed",
+        "begin_device_warmup",
+        "end_device_warmup",
         "record_first_step",
     ):
         assert hasattr(ls, name), f"Missing public symbol: {name}"
