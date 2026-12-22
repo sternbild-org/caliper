@@ -6,7 +6,7 @@ Caliper uses GitHub Actions to check code, documentation and packages. The table
 
 | Workflow | File | Triggers | Scope |
 |---|---|---|---|
-| Build | `.github/workflows/build.yml` | Pull requests, merge groups, pushes to `main` outside docs-only paths, and manual runs | Builds and tests Caliper App, Caliper Py, builder, and Caliper SDK targets on macOS and Windows. The [Linux job](#linux-job) checks the CPU build. The [reach job](#reach-of-checks) joins the three test inventories. Nightly Tests calls the macOS and Windows jobs. |
+| Build | `.github/workflows/build.yml` | Pull requests, merge groups, pushes to `main` outside docs-only paths, and manual runs | Builds and tests Caliper App, Caliper Py, builder, and Caliper SDK targets on macOS and Windows. The Mac work runs in [three jobs](#mac-jobs). The [Linux job](#linux-job) checks the CPU build. The [reach job](#reach-of-checks) joins the test inventories. Nightly Tests calls the macOS and Windows jobs. |
 | Sanitizers | `.github/workflows/sanitizers.yml` | Pull requests, merge groups, pushes to `main` outside docs-only paths, manual runs, and the nightly workflow | Runs `scope` on every pull request, skips native jobs for docs-only changes, and runs `asan` as one job and `tsan` as two shards on `macos-15` ([Sanitizer Workflow](#sanitizer-workflow)). |
 | Unused Code | `.github/workflows/unused.yml` | Pull requests, merge groups and pushes to `main` | Checks Python, Caliper JS and CMake target membership. |
 | Identity | `.github/workflows/identity.yml` | Pull requests, merge groups and pushes to `main` | Checks commit identities, public output for contributor data and the use of retired words. |
@@ -28,7 +28,7 @@ A new revision cancels earlier checks of the same pull request. Independent manu
 
 GitHub checks identity, layout, boundaries, unused code and native scope on every pull request. A reference page can change a boundary rule. Path filters select other workflows. A change to `site/` selects Site and Docs because links cross both sites.
 
-All pull requests share the hosted runners. On a draft, Build, Sanitizers, Caliper JS, WGSL Library and Interpretability skip native jobs on macOS and Windows. The `linux` job of Build and Unused Code check each draft revision. When a draft becomes ready, the event `ready_for_review` starts the workflows on the same revision. The `linux` job then runs again, because the `reach` job compares three results of one run. A merge group checks the combined revision.
+All pull requests share the hosted runners. On a draft, Build, Sanitizers, Caliper JS, WGSL Library and Interpretability skip native jobs on macOS and Windows. The `linux` job of Build and Unused Code check each draft revision. When a draft becomes ready, the event `ready_for_review` starts the workflows on the same revision. The `linux` job then runs again, because the `reach` job compares the results of one run. A merge group checks the combined revision.
 
 Build, Sanitizers and the Caliper JS workflow use the `native-scope` action for pull requests and merge groups. Their push events use the path filters in the workflow files. Unused Code calls the same checker directly and also checks pushes to `main`.
 
@@ -66,7 +66,7 @@ The first layout check reports each missing or extra layer folder under `src/`. 
 
 [Time Limits](#time-limits) gives the rule for the time limits of jobs and steps.
 
-Hosted macOS runners can expose Metal without PyTorch MPS. An acceptance suite can skip if the required device is unavailable. The three native builds and the sanitizer jobs collect JUnit files for `tools/ctest_summary.py`. The script writes the passed, failed, and `NOT RUN ON THIS RUNNER` table to the CI log and the job summary. It lists each skipped test with its reason and emits one `notice` annotation with those names and reasons. A skipped test never counts as passed there, because the `ctest` line counts skipped tests as passed.
+Hosted macOS runners can expose Metal without PyTorch MPS. An acceptance suite can skip if the required device is unavailable. The native test jobs and the sanitizer jobs collect JUnit files for `tools/ctest_summary.py`. The script writes the passed, failed, and `NOT RUN ON THIS RUNNER` table to the CI log and the job summary. It lists each skipped test with its reason and emits one `notice` annotation with those names and reasons. A skipped test never counts as passed there, because the `ctest` line counts skipped tests as passed.
 
 The [local real-model gate](testing.md#local-real-model-gate) of Testing runs outside hosted CI, and Testing gives its rules.
 
@@ -74,15 +74,15 @@ The [local real-model gate](testing.md#local-real-model-gate) of Testing runs ou
 
 A scheduled run skips the three lanes only when its revision and the default branch match the last successful scheduled revision. A manual request always selects the tests. The report uses the last result of each job across attempts.
 
-The nightly macOS job uploads parity metrics. On failure it also uploads the available captures. On the default branch, the report job creates or updates a nightly issue for the run date. An owner must inspect each nightly failure before the next merge.
+The nightly `macos-python` job uploads parity metrics. On failure it also uploads the available captures. On the default branch, the report job creates or updates a nightly issue for the run date. An owner must inspect each nightly failure before the next merge.
 
 ## Reach of Checks
 
 Open the summary of the Build workflow for a native pull request. The `reach` job publishes a table of presets and tests. Each row names the job, lane or [local gate](testing.md#local-test-selection) that selects the item. A lane in this table identifies a selection. The job log gives the result of a run.
 
-The three native jobs each run `tools/check_reach.py record` with their build folder. Each job saves the CTest registrations, compilation units and JUnit results for the same revision. CTest supplies the executable paths, including targets that a Python driver starts. The Mac job also reads the preset inheritance and the commands in the workflows. It asks pytest, unittest and Playwright to collect the tests. The browser check applies the workspace, project and tag filters of each lane.
+The jobs `macos-native`, `macos-python`, `windows` and `linux` each run `tools/check_reach.py record` with their build folder. Each job saves the CTest registrations, compilation units and JUnit results for the same revision. CTest supplies the executable paths, including targets that a Python driver starts. The two Mac jobs register the same tests, and the report joins their results. The `macos-python` job also reads the preset inheritance and the commands in the workflows. It asks pytest, unittest and Playwright to collect the tests. The browser check applies the workspace, project and tag filters of each lane.
 
-Download the three `inventory-*` artifacts into one folder to repeat the check. Run `python tools/check_reach.py report FOLDER` at the same revision. The report checks the inventory against tracked test sources and CMake registrations. It fails if a preset or test has no job or local gate. A missing software dependency fails the native job. A hardware skip gives a local GPU row and no hosted pass.
+Download the four `inventory-*` artifacts into one folder to repeat the check. Run `python tools/check_reach.py report FOLDER` at the same revision. The report checks the inventory against tracked test sources and CMake registrations. It fails if a preset or test has no job or local gate. A missing software dependency fails the native job. A hardware skip gives a local GPU row and no hosted pass.
 
 ## Time Limits
 
@@ -101,7 +101,7 @@ A person or an agent can cancel a run whose log shows no progress. A cancellatio
 
 On macOS, `tools/check_macos_min.py` fails unless `caliper`, `caliper-viewer`, `libcaliper_cpp.dylib`, `libcaliper_producer.dylib`, `libcaliper_embed.dylib`, and binaries built with Caliper SDK target macOS 14.0. The `Browser views` wheel job checks the wheel platform tag and bundled binaries in the same way. On Windows, `tests/CMakeLists.txt` copies LibTorch DLLs beside test binaries because Windows has no rpath.
 
-The macOS and Windows jobs in `.github/workflows/build.yml` use these core steps. The external SDK probes run only in the merge lane.
+The jobs `macos-native` and `windows` in `.github/workflows/build.yml` use these core steps. The external SDK probes run only in the merge lane.
 
 1. Check out the repository and run `./init-submodules.sh`, which clears `third_party/` and build directories before submodule setup.
 2. Restore the shared LibTorch cache at `~/.cache/caliper/libtorch` and initialize `sccache`.
@@ -111,9 +111,27 @@ The macOS and Windows jobs in `.github/workflows/build.yml` use these core steps
 6. Upload `Testing/Temporary/LastTest.log` on failure.
 7. In the merge lane, run the `sdk-instruments` action. It installs Caliper SDK and builds `examples/hello_world`. If the SDK includes LibTorch and the MNIST project exists, it also builds `examples/mnist`. The same script uses `caliper new demo-starter` and checks the new instrument against the installed SDK. The job requires its fixture test.
 
-The macOS job also builds the full `debug` preset because the default Arrow configuration treats warnings as errors in Debug. Caliper sets `BUILD_WARNING_LEVEL=PRODUCTION` only when CMake configures Arrow. The tests use the release build and can run if the debug build fails. Windows and macOS test the same merge commit.
+Windows and macOS test the same merge commit.
 
-The macOS merge lane adds Python, builder, and interpretability checks:
+Hosted runners do not guarantee a GPU. GPU suites (`gfx`, `embed`, `torch`, `live`) exit with code 77 and report as skipped without a Metal or Vulkan device. On Windows, Caliper has no fallback renderer, so `caliper_gfx_tests`, drawing cases of `caliper_embed_tests`, `caliper_cli_shot_temp`, `caliper_cli_shot_data_dir`, and the offscreen run of `caliper_embed_install` skip with explicit reasons. The refusal suites (`caliper_cli_app_no_renderer`, `caliper_cli_shot_no_renderer`, `caliper_cli_app_renderer_gl`, `caliper_cli_shot_renderer_gl`, and `embed/refusal`) need no GPU and pass on both lanes. Set `CALIPER_REQUIRE_GPU=1` on a dedicated GPU lane to make skips fail.
+
+To reproduce a lane locally, run the same configure, build, and test commands. [Setup and Build](setup-and-build.md) covers prerequisites and toolchains.
+
+## Mac Jobs
+
+Three jobs divide the Mac work of Build. Each job restores the archives and builds what it tests, because no job reads a result of another one. Thus the slowest job sets the time of the Mac work.
+
+| Job | Work |
+|---|---|
+| `macos-native` | The release build, the CTest run, the minimum macOS version of the binaries, and the external projects against the installed Caliper SDK |
+| `macos-python` | The release build, the agent suites, the Python modules and their suites, the acceptance suites, and the browser comparisons with Caliper App |
+| `macos-debug` | The build of the `debug` preset, without a test |
+
+The required check `macos` reports the three results. It fails when a job fails or gives no result, unless the scope check skipped all three.
+
+The `macos-debug` job exists because the default Arrow configuration treats warnings as errors in Debug. Caliper sets `BUILD_WARNING_LEVEL=PRODUCTION` only when CMake configures Arrow.
+
+The `macos-python` job does this work in the merge lane:
 
 - Creates a Python 3.12 environment with `torch==2.15.0`, `torchvision`, interpretability packages (`transformers`, `transformer-lens`, `sae-lens`, `nnsight`, `circuit-tracer`), the `test` and `examples` extras in `pyproject.toml`, and `caliper._netio` (`tools/build_netio.py`). Configure passes this interpreter as `CALIPER_ACCEPTANCE_PYTHON` and `CALIPER_BUILDER_TEST_PYTHON`.
 - Uses the preset setting `CALIPER_WGSL_FROM_SOURCE=ON` to compile the runtime WGSL library with Cargo.
@@ -126,13 +144,9 @@ The macOS merge lane adds Python, builder, and interpretability checks:
 
 On a pull request, `Browser Fixtures and Module` can use the three Release WebAssembly files from `Browser views`. Build selects the artifact for the exact merge commit, runner OS, architecture and Emscripten version. It verifies the files and their checksums. If the files are unavailable or invalid, Build uses the pinned Emscripten version to build them. The `acceptance` action runs `caliper_dashboard_viewer_acceptance`, `caliper_browser_session_acceptance` and `caliper_browser_run_again_acceptance` by name. It runs after the build, Python modules and browser fixtures succeed. The same action checks the other native suites after the Python modules build. It reuses the test Python, MNIST cache, web packages, and headless Chromium. The preceding staging step copies the WebAssembly files from the fixture output folder into `sdk/python/caliper/_web/`.
 
-The [Viewer test](testing.md#dashboard-viewer-acceptance) and [Browser Session Acceptance](testing.md#browser-session-acceptance) run the MNIST example on PyTorch MPS. Both entries are excluded from the general CTest selection. The step emits a `notice` when the runner lacks Metal or PyTorch MPS. `CTest summary` lists each skipped test and its reason in the CI log and job summary. For either test, a non-GPU prerequisite skip, absent test, or nonzero CTest exit fails the step. Set `CALIPER_REQUIRE_GPU=1` on a GPU machine to fail a skip.
+The [Viewer test](testing.md#dashboard-viewer-acceptance) and [Browser Session Acceptance](testing.md#browser-session-acceptance) run the MNIST example on PyTorch MPS. The CTest run of `macos-native` excludes both entries. The step emits a `notice` when the runner lacks Metal or PyTorch MPS. `CTest summary` lists each skipped test and its reason in the CI log and job summary. For either test, a non-GPU prerequisite skip, absent test, or nonzero CTest exit fails the step. Set `CALIPER_REQUIRE_GPU=1` on a GPU machine to fail a skip.
 
 The nightly `macos-package` job and Release use the same Apple Silicon runner and installer check. The read-only build supplies the tested assets to a separate upload job. Only that job can update a draft. It refuses to change a published release. The `package-macos` action packages `Caliper.app`, `Caliper-cpp-macos-arm64.tar.gz`, the wheel, and `install.sh` with `tools/package_macos.py`, then runs the clean-prefix packaged acceptance check (`tests/install/acceptance_packaged_install.py`).
-
-Hosted runners do not guarantee a GPU. GPU suites (`gfx`, `embed`, `torch`, `live`) exit with code 77 and report as skipped without a Metal or Vulkan device. On Windows, Caliper has no fallback renderer, so `caliper_gfx_tests`, drawing cases of `caliper_embed_tests`, `caliper_cli_shot_temp`, `caliper_cli_shot_data_dir`, and the offscreen run of `caliper_embed_install` skip with explicit reasons. The refusal suites (`caliper_cli_app_no_renderer`, `caliper_cli_shot_no_renderer`, `caliper_cli_app_renderer_gl`, `caliper_cli_shot_renderer_gl`, and `embed/refusal`) need no GPU and pass on both lanes. Set `CALIPER_REQUIRE_GPU=1` on a dedicated GPU lane to make skips fail.
-
-To reproduce a lane locally, run the same configure, build, and test commands. [Setup and Build](setup-and-build.md) covers prerequisites and toolchains.
 
 ## Linux Job
 
@@ -304,7 +318,7 @@ The first step runs the `swiftshader` project on the SwiftShader WebGPU software
 
 The second step runs the `canvas2d` project with WebGPU off and two workers. It includes the protocol tests. Both projects apply the selected lane filter. The job also checks the committed bundles and runs the Python asset and WebAssembly script tests.
 
-`tests/support/browser/playwright.ts` applies this split when `CI` is set. Outside CI the SwiftShader exclusions do not apply. The `webgpu` project uses the local GPU. The nightly macOS job selects it for the WebAssembly memory test. The `audio` project selects only the audio specification. Failed runs upload Playwright HTML reports, screenshots, and traces in `browser-views-report`.
+`tests/support/browser/playwright.ts` applies this split when `CI` is set. Outside CI the SwiftShader exclusions do not apply. The `webgpu` project uses the local GPU. The nightly `macos-python` job selects it for the WebAssembly memory test. The `audio` project selects only the audio specification. Failed runs upload Playwright HTML reports, screenshots, and traces in `browser-views-report`.
 
 ## Caches
 
@@ -318,7 +332,7 @@ The second step runs the `canvas2d` project with WebGPU off and two workers. It 
 
 Build, Sanitizers and the wheel job request a save after the last successful compile step. The package action also requests a save before the installer check. A later test failure does not invalidate compiler outputs. An exact hit needs no save because GitHub Actions cannot replace an archive. Release reads the archive from `macos-package`.
 
-The `macos` job saves the cache only if both presets succeed because they share one compiler archive.
+The release build and the debug build of macOS each have an archive, because their compile flags differ and they share no object. The jobs `macos-native` and `macos-python` restore the release archive. The `macos-python` job saves it, because the Python modules add the last objects.
 
 The merge lane checks the Python module build on macOS and the SDK instrument build on Windows before a save. The Windows step also runs the fixture test. The nightly lane skips these steps. In the nightly lane, the save checks the parity build on macOS and the release build on Windows.
 

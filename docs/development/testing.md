@@ -63,7 +63,7 @@ The checks in the table hold the design in CI. The last column links to the Plan
 | Interface driver check | A test outside `interface/` under `tests/` uses the scripted interface drivers, `CALIPER_TEST_UI` and `CALIPER_TEST_BLUEPRINT_UI` | [One Command Path](../roadmap/plan.md#one-command-path) |
 | Skip check | A required suite reports a skip as a pass | [One Command Path](../roadmap/plan.md#one-command-path) |
 
-Parts of the skip check run in CI. The sanitizer jobs fail on a JUnit file in which every test skipped. The acceptance steps of the `macos` job fail on a skip for any reason except a missing Metal device.
+Parts of the skip check run in CI. The sanitizer jobs fail on a JUnit file in which every test skipped. The acceptance steps of the `macos-python` job fail on a skip for any reason except a missing Metal device.
 
 ### Old Tests
 
@@ -125,7 +125,7 @@ Playwright uses the `@nightly` tag for the same separation. Add `--grep-invert @
 
 In both lanes, the macOS build job supplies native interpretation fixtures and WebAssembly views. Layout, hover, and selection checks run in the merge lane. The web workflow runs `session_page_startup.spec.ts` on SwiftShader in that lane. This test starts the page 40 times at device scale 2.
 
-The nightly macOS job compares native captures with browser output on SwiftShader. Two CTest entries draw the dashboard and UI fixtures on Metal and write the `page.snapshot` answers beside the captures. The browser draws those answers with the app's runtime in the module. The app uses Metal for these comparisons, and an exit code of 77 fails them. The job sets `CALIPER_REQUIRE_PARITY_APP=1`, and missing fixtures or Metal fail the comparison.
+The nightly `macos-python` job compares native captures with browser output on SwiftShader. Two CTest entries draw the dashboard and UI fixtures on Metal and write the `page.snapshot` answers beside the captures. The browser draws those answers with the app's runtime in the module. The app uses Metal for these comparisons, and an exit code of 77 fails them. The job sets `CALIPER_REQUIRE_PARITY_APP=1`, and missing fixtures or Metal fail the comparison.
 
 The nightly lane also runs the browser memory soak on the machine's GPU. The other nightly browser job uses SwiftShader and Canvas 2D.
 
@@ -451,7 +451,7 @@ The hidden app takes the input of the test through `CALIPER_TEST_UI` and the dec
 | `held [<kind>]` | Waits until a call of `events.wait` waits on the event ring, for that kind when it is given |
 | `pick_panel <id> <fx> <fy>` | Clicks the panel at the fractions of its width and height, such as `0.5 0.5` |
 
-In CI, the `macos` job builds a Python with torch, torchvision and the native sender, passes it as `CALIPER_ACCEPTANCE_PYTHON`, and runs `caliper_instrument_acceptance` as its own step. That step fails when the test skips because torch or the sender is missing, and it accepts a skip because the runner has no Metal device. The same job builds the WGSL compiler library from source with Rust, builds `caliper._producer`, and runs `caliper_gpu_programs_acceptance` as its own step. That step fails for any skip except a missing Metal device.
+In CI, the `macos-python` job builds a Python with torch, torchvision and the native sender, passes it as `CALIPER_ACCEPTANCE_PYTHON`, and runs `caliper_instrument_acceptance` as its own step. That step fails when the test skips because torch or the sender is missing, and it accepts a skip because the runner has no Metal device. The same job builds the WGSL compiler library from source with Rust, builds `caliper._producer`, and runs `caliper_gpu_programs_acceptance` as its own step. That step fails for any skip except a missing Metal device.
 
 ## Hosted Runs Acceptance
 
@@ -599,7 +599,7 @@ The driver checks each part by state, events and panel data, not by eye:
 
 The driver waits on events and published state, never for a fixed time. A terrain row comes with a step that the app keeps, at a pass of the shared cadence, thus the kept steps stand some steps apart. The driver takes that gap from the `x` values of the terrain where a check compares steps. It waits for 40 terrain rows before the checks that need a terrain. It prints the time from the first tool call to the first render of a terrain that has rows. It takes the SHA-256 of the app, of `caliper-mcp`, and of each file of Caliper Py before and after, and the lists must be equal. Last, no process that the driver started may be alive, by its pid.
 
-`tests/CMakeLists.txt` defines the entry only when the platform is not Windows, `CALIPER_WITH_BUILDER` is on and the Python of the instrument test is set. It has the labels `instrument_building` and `acceptance`. The default driver limit (`--limit-s`) is 540 seconds. It exits with code 77, which ctest reports as skipped, when the app, Metal, torch, torchvision, numpy, the native network sender `caliper._netio` or the producer module `caliper._producer` is missing. The macOS job of the workflow runs it in its own step.
+`tests/CMakeLists.txt` defines the entry only when the platform is not Windows, `CALIPER_WITH_BUILDER` is on and the Python of the instrument test is set. It has the labels `instrument_building` and `acceptance`. The default driver limit (`--limit-s`) is 540 seconds. It exits with code 77, which ctest reports as skipped, when the app, Metal, torch, torchvision, numpy, the native network sender `caliper._netio` or the producer module `caliper._producer` is missing. The `macos-python` job of Build runs it in its own step.
 
 ## Interpretability Suites
 

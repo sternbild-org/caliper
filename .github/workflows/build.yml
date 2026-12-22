@@ -28,7 +28,7 @@ concurrency:
 # LIBTORCH_VERSION matches registry/versions.toml (checked by tools/registry.py)
 # so a version bump misses stale archives instead of reusing them.
 #
-# Each build restores one local sccache archive from main. The compiler, flags and
+# Each job restores the sccache archive of its build kind from main. The compiler, flags and
 # preprocessed source determine whether sccache can reuse each object.
 env:
   LIBTORCH_VERSION: 2.5.1
@@ -52,57 +52,43 @@ jobs:
       - id: decide
         uses: ./.github/actions/native-scope
 
-  macos:
-    permissions:
-      contents: read
-      actions: read  # Download the PR views from the Browser views run.
+  # One Mac job for all of this work took 75 to 128 minutes in four merge groups of 22 December 2026.
+  # The three jobs below read no result of each other, thus each one restores the archives and builds
+  # what it tests. The release build, CTest and the external projects run in macos-native.
+  macos-native:
     needs: scope
     # Only a draft or a positive docs-only result can skip a required build. Never report a cancelled run.
-    if: ${{ !cancelled() && github.event.pull_request.draft != true && needs.scope.outputs.native != 'false' }}
+    if: &native-check ${{ !cancelled() && github.event.pull_request.draft != true && needs.scope.outputs.native != 'false' }}
     runs-on: macos-15  # Run 50759850279 drew Metal fixtures on this Apple Silicon image.
     steps:
-      - if: needs.scope.result != 'success'
+      - &scope-guard
+        if: needs.scope.result != 'success'
         run: exit 1
-      - uses: actions/checkout@v7
-      - uses: ./.github/actions/native-sources
+      - &checkout
+        uses: actions/checkout@v7
+      - &sources
+        uses: ./.github/actions/native-sources
         with:
           mode: restore
-      - run: brew install ninja uv
-      - uses: ./.github/actions/main-cache
+      - &brew
+        run: brew install ninja uv
+      - &mac-libtorch
+        uses: ./.github/actions/main-cache
         with:
           path: ~/.cache/caliper/libtorch
           key: libtorch-cache-macos-arm64-cpu-${{ env.LIBTORCH_VERSION }}
-      - id: sccache
+      - &release-objects
+        id: sccache
         uses: ./.github/actions/compiler-cache
-      - uses: ./.github/actions/test-python
+        with:
+          configuration: macos-build
+      - &test-python
+        uses: ./.github/actions/test-python
         with:
           torch-version: ${{ env.ACCEPTANCE_TORCH_VERSION }}
-      # The sidecar and parity drivers must work without Torch or the interpretation stack.
-      - name: Make the agent and parity Python
-        run: |
-          uv venv --seed --python "$(which python3)" "$RUNNER_TEMP/agent-py"
-          # Select only the sidecar and parity tools from the test extra.
-          python3 - <<'PY' > "$RUNNER_TEMP/agent-tools.txt"
-          import re, tomllib
-          with open("pyproject.toml", "rb") as source:
-              tools = tomllib.load(source)["project"]["optional-dependencies"]["test"]
-          for requirement in tools:
-              if re.match(r"^(agent-client-protocol|pyarrow|pytest|pytest-xdist)(?![\w.-])", requirement):
-                  print(requirement)
-          PY
-          uv pip install --python "$RUNNER_TEMP/agent-py/bin/python" \
-            -r pyproject.toml --extra agent -r "$RUNNER_TEMP/agent-tools.txt"
-          "$RUNNER_TEMP/agent-py/bin/python" - <<'PY'
-          import os, pathlib, sysconfig
-          purelib = pathlib.Path(sysconfig.get_path("purelib"))
-          (purelib / "caliper_repo.pth").write_text(
-              f"{os.getcwd()}/sdk/python\n",
-              encoding="utf-8",
-          )
-          PY
-          PYTHONPATH=sdk/python "$RUNNER_TEMP/agent-py/bin/python" -c "import pydantic_ai, anthropic, openai, acp.schema, pyarrow.parquet, numpy, websockets, xdist, caliper.agent; print('Agent and parity Python ready')"
       # The source WGSL build uses the Cargo graph in the release build folder.
-      - uses: ./.github/actions/main-cache
+      - &release-wgsl
+        uses: ./.github/actions/main-cache
         with:
           path: |
             ~/.cargo/registry/index
@@ -116,7 +102,8 @@ jobs:
       # package and builds a copy of examples/embed_host against it in
       # CALIPER_EMBED_PROBE_DIR, outside the checkout, then runs the copy in its
       # offscreen mode (Skipped when the runner has no usable GPU).
-      - env:
+      - &configure-release
+        env:
           AGENT_TEST_PYTHON: ${{ !inputs.nightly && format('{0}/agent-py/bin/python', runner.temp) || '' }}
         run: >-
           cmake --preset release
@@ -129,18 +116,10 @@ jobs:
           -DCALIPER_BUILDER_TEST_PYTHON="$RUNNER_TEMP/acceptance-py/bin/python"
           -DCALIPER_BUILDER_TEST_APP="$GITHUB_WORKSPACE/cmake-build-release/caliper"
           -D_CALIPER_CI_AGENT_TEST_PYTHON:INTERNAL="$AGENT_TEST_PYTHON"
-      # The checks use the release binaries. Keep them available if Debug or another check fails.
-      - id: build
+      # The checks use the release binaries. Keep them available if another check fails.
+      - &build-release
+        id: build
         run: cmake --build --preset release --parallel
-      # Arrow adds -Werror by default only in Debug. CMake needs a separate
-      # cache launcher for each language, including Objective-C++ for Metal.
-      - name: Build Debug Preset
-        id: debug
-        run: |
-          cmake --preset debug \
-            -DCMAKE_C_COMPILER_LAUNCHER=sccache -DCMAKE_CXX_COMPILER_LAUNCHER=sccache \
-            -DCMAKE_OBJC_COMPILER_LAUNCHER=sccache -DCMAKE_OBJCXX_COMPILER_LAUNCHER=sccache
-          cmake --build --preset debug
       # Every binary must say macOS 14.0 as its minimum (cmake/CaliperMacOSTarget.cmake).
       - if: ${{ !cancelled() && steps.build.outcome == 'success' && (!inputs.nightly) }}
         run: >-
@@ -154,7 +133,7 @@ jobs:
       # availability is not guaranteed, so skips are accepted here, and the CTest summary step at the end of the
       # job lists them as not run, never as passed; a lane
       # that must have a GPU sets CALIPER_REQUIRE_GPU=1 to turn them into
-      # failures. builder_agent_py and the acceptance tests below run in their own steps.
+      # failures. builder_agent_py and the acceptance tests run in macos-python.
       - if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         name: Run CTest in parallel
         env: &lane-env
@@ -190,7 +169,75 @@ jobs:
           "$RUNNER_TEMP/embed-probe/embed_host-build/embed_host"
           "$RUNNER_TEMP/cpp-probe/sending_only-build/sending_only"
           "$RUNNER_TEMP/cpp-probe/with_embed-build/with_embed"
-      # The agent and parity group. Its ctest run comes before the Python modules go into sdk/python/caliper.
+      # Every ctest step above wrote a JUnit file. A test that skipped did not run, and it is listed here as not run,
+      # never as passed. The job's result does not change.
+      - &mac-ctest-summary
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        name: CTest summary
+        run: python3 tools/ctest_summary.py "$RUNNER_TEMP/ctest-junit"
+      # Only merge runs supply the joint inventory. Keep the native job
+      # name in the file so all platforms can share one artifact directory.
+      - if: ${{ !inputs.nightly }}
+        run: python3 tools/check_reach.py record cmake-build-release
+      - &inventory
+        if: ${{ !inputs.nightly }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: inventory-${{ github.job }}
+          path: ${{ runner.temp }}/${{ github.job }}.json
+          if-no-files-found: error
+          retention-days: 1  # Consumed within this run.
+      - &save-sources
+        uses: ./.github/actions/native-sources
+        with:
+          mode: save
+
+
+  # The agent suites, the Python modules and their suites, the acceptance suites, and the browser
+  # comparisons with the app.
+  macos-python:
+    permissions:
+      contents: read
+      actions: read  # Download the PR views from the Browser views run.
+    needs: scope
+    if: *native-check
+    runs-on: macos-15
+    steps:
+      - *scope-guard
+      - *checkout
+      - *sources
+      - *brew
+      - *mac-libtorch
+      - *release-objects
+      - *test-python
+      # The sidecar and parity drivers must work without Torch or the interpretation stack.
+      - name: Make the agent and parity Python
+        run: |
+          uv venv --seed --python "$(which python3)" "$RUNNER_TEMP/agent-py"
+          # Select only the sidecar and parity tools from the test extra.
+          python3 - <<'PY' > "$RUNNER_TEMP/agent-tools.txt"
+          import re, tomllib
+          with open("pyproject.toml", "rb") as source:
+              tools = tomllib.load(source)["project"]["optional-dependencies"]["test"]
+          for requirement in tools:
+              if re.match(r"^(agent-client-protocol|pyarrow|pytest|pytest-xdist)(?![\w.-])", requirement):
+                  print(requirement)
+          PY
+          uv pip install --python "$RUNNER_TEMP/agent-py/bin/python" \
+            -r pyproject.toml --extra agent -r "$RUNNER_TEMP/agent-tools.txt"
+          "$RUNNER_TEMP/agent-py/bin/python" - <<'PY'
+          import os, pathlib, sysconfig
+          purelib = pathlib.Path(sysconfig.get_path("purelib"))
+          (purelib / "caliper_repo.pth").write_text(
+              f"{os.getcwd()}/sdk/python\n",
+              encoding="utf-8",
+          )
+          PY
+          PYTHONPATH=sdk/python "$RUNNER_TEMP/agent-py/bin/python" -c "import pydantic_ai, anthropic, openai, acp.schema, pyarrow.parquet, numpy, websockets, xdist, caliper.agent; print('Agent and parity Python ready')"
+      - *release-wgsl
+      - *configure-release
+      - *build-release
+      # The agent and parity group. Its CTest run comes before the Python modules go into sdk/python/caliper.
       # Both lanes need native interpretation fixtures for their browser cases.
       - if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         name: Build Agent or Parity Targets
@@ -228,7 +275,7 @@ jobs:
           path: cmake-build-release/Testing/Temporary/LastTest.log
           if-no-files-found: ignore
       # The Python group. The native sender and the three extension modules go into sdk/python/caliper here,
-      # after the C++ tests and builder_agent_py ran without them, as they did in separate jobs.
+      # after builder_agent_py ran without them.
       - if: ${{ !cancelled() && steps.build.outcome == 'success' && !inputs.nightly }}
         name: Build the native sender
         id: netio
@@ -264,12 +311,11 @@ jobs:
             cp "$built" sdk/python/caliper/
           done
           PYTHONPATH=sdk/python "$RUNNER_TEMP/acceptance-py/bin/python" -c "import caliper._producer, caliper._native, caliper._live; print('Python modules ready')"
-      # Both presets write to this archive, so a failed build of either leaves it incomplete.
-      # The Python modules add the last objects. The nightly lane ends compilation with the parity targets.
+      # The Python modules add the last objects of the release kind. The nightly lane ends compilation with the parity targets.
       # Test failures do not invalidate objects. Check cancellation to avoid the implicit success() check.
       - uses: ./.github/actions/save-compiler-cache
         if: >-
-          ${{ !cancelled() && steps.debug.outcome == 'success' &&
+          ${{ !cancelled() &&
               ((inputs.nightly && steps.agent-parity.outcome == 'success') || steps.pymods.outcome == 'success') }}
         with:
           key: ${{ steps.sccache.outputs.save-key }}
@@ -469,7 +515,7 @@ jobs:
           PR_VIEWS_OUTCOME: ${{ steps.validate-pr-views.outcome }}
         run: |
           set -o pipefail
-          # The C++ CTest run wrote this folder, so a stale file must not satisfy the test -s check below.
+          # A stale file must not satisfy the test -s check below.
           rm -rf cmake-build-release/tests/interp_pieces/out
           set +e
           CALIPER_TEST_RUN=1 CALIPER_DATA_DIR="$RUNNER_TEMP/interp-piece-gpu-data" \
@@ -669,11 +715,7 @@ jobs:
             ${{ runner.temp }}/dashboard-parity-browser.log
             ${{ runner.temp }}/ui-parity-browser.log
           if-no-files-found: ignore
-      # Every ctest step above wrote a JUnit file. A test that skipped did not run, and it is listed here as not run,
-      # never as passed. The job's result does not change.
-      - if: ${{ !cancelled() && steps.build.outcome == 'success' }}
-        name: CTest summary
-        run: python3 tools/ctest_summary.py "$RUNNER_TEMP/ctest-junit"
+      - *mac-ctest-summary
       # Only merge runs supply the joint inventory. Keep the native job
       # name in the file so all platforms can share one artifact directory.
       - if: ${{ !inputs.nightly }}
@@ -684,16 +726,64 @@ jobs:
           HF_HUB_OFFLINE: '1'
           CALIPER_TEST_NO_WINDOW: '1'
         run: '"$RUNNER_TEMP/acceptance-py/bin/python" tools/check_reach.py record cmake-build-release'
-      - if: ${{ !inputs.nightly }}
-        uses: actions/upload-artifact@v7
+      - *inventory
+      - *save-sources
+
+  # Arrow adds -Werror by default only in Debug, thus a debug build finds warnings that no release build
+  # reports. No test runs these binaries.
+  macos-debug:
+    needs: scope
+    if: *native-check
+    runs-on: macos-15
+    steps:
+      - *scope-guard
+      - *checkout
+      - *sources
+      - *brew
+      - *mac-libtorch
+      - id: sccache
+        uses: ./.github/actions/compiler-cache
         with:
-          name: inventory-${{ github.job }}
-          path: ${{ runner.temp }}/${{ github.job }}.json
-          if-no-files-found: error
-          retention-days: 1  # Consumed within this run.
-      - uses: ./.github/actions/native-sources
+          configuration: macos-debug
+      # Each build directory has its own Cargo target. The lock file fixes the crate set.
+      - uses: ./.github/actions/main-cache
         with:
-          mode: save
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            cmake-build-debug/caliper-wgsl/source/cargo-target
+          key: caliper-wgsl-source-macos-arm64-debug-${{ hashFiles('tools/shaders/caliper-wgsl/Cargo.lock') }}
+      # CMake needs a separate cache launcher for each language, including Objective-C++ for Metal.
+      - name: Build Debug Preset
+        run: |
+          cmake --preset debug \
+            -DCMAKE_C_COMPILER_LAUNCHER=sccache -DCMAKE_CXX_COMPILER_LAUNCHER=sccache \
+            -DCMAKE_OBJC_COMPILER_LAUNCHER=sccache -DCMAKE_OBJCXX_COMPILER_LAUNCHER=sccache
+          cmake --build --preset debug
+      - uses: ./.github/actions/save-compiler-cache
+        with:
+          key: ${{ steps.sccache.outputs.save-key }}
+      - *save-sources
+
+  # The required check macos reports the three Mac jobs. A docs-only change skips them.
+  # Report failed or missing jobs, but never turn a superseded run into a failure.
+  macos:
+    needs: [scope, macos-native, macos-python, macos-debug]
+    if: ${{ !cancelled() && github.event.pull_request.draft != true }}
+    runs-on: ubuntu-latest  # This job compares statuses without a native toolchain.
+    steps:
+      - name: Require the Mac jobs
+        env:
+          SCOPE: ${{ needs.scope.result }}
+          NATIVE: ${{ needs.scope.outputs.native }}
+          TESTS: ${{ needs.macos-native.result }}
+          PYTHON: ${{ needs.macos-python.result }}
+          DEBUG: ${{ needs.macos-debug.result }}
+        run: |
+          case "$SCOPE/$NATIVE/$TESTS/$PYTHON/$DEBUG" in
+            success/true/success/success/success|success/false/skipped/skipped/skipped) ;;
+            *) exit 1 ;;
+          esac
 
   # Clean-prefix installation needs a separate machine from the developer build.
   macos-package:
@@ -719,8 +809,7 @@ jobs:
 
   windows:
     needs: scope
-    # Only a draft or a positive docs-only result can skip a required build. Never report a cancelled run.
-    if: ${{ !cancelled() && github.event.pull_request.draft != true && needs.scope.outputs.native != 'false' }}
+    if: *native-check
     runs-on: windows-latest  # MSVC and x64 LibTorch require a Windows host.
     defaults:
       run:

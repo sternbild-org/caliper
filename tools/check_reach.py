@@ -18,6 +18,10 @@ from pathlib import Path
 
 from ctest_summary import read_results
 
+# The jobs of Build that record an inventory, with the platform of each job. The CTest run and the
+# Python suites of the Mac have a job each, and both register the tests of one release build.
+JOBS = {"macos-native": "macos", "macos-python": "macos", "windows": "windows", "linux": "linux"}
+
 
 def tracked(*patterns):
     return subprocess.check_output(["git", "ls-files", "--", *patterns], text=True).splitlines()
@@ -176,7 +180,7 @@ def other_suites(sidecar):
                 covered[args[args.index("--manifest-path") + 1]].add(job)
     for root, name in sidecar.items():
         for case in python_cases([root]):
-            covered[case].add(f"Build / macos ({name})")
+            covered[case].add(f"Build / macos-python ({name})")
     # Collect the full suite independently of workflow filters. Only marked
     # device, notebook, timing and display cases have a local Python gate.
     for root in sorted(roots_seen):
@@ -246,7 +250,8 @@ def record(build):
         if state == "not run" and not re.search(r"GPU|Metal|MPS|Vulkan|renderer", reason, re.I):
             raise SystemExit(f"{name} skipped without a hardware reason: {reason}")
     data = dict(tests=registered, scripts=scripts, native=native, results={n: r[0] for n, r in results.items()})
-    if job == "macos":
+    # Only this job holds the Python modules and browser packages that the collection imports.
+    if job == "macos-python":
         data["suites"] = other_suites(sidecar)
         data["nightly"] = [job for job, script in workflows()
                            if re.search(r"(?m)^\s*ctest .* -L '\^nightly\$'", script)]
@@ -257,31 +262,32 @@ def report(folder):
     rows = defaultdict(set)
     scripts = defaultdict(set)
     sources = defaultdict(set)
-    nightly = []
-    for job in ("macos", "windows", "linux"):
-        data = json.loads((folder / f"{job}.json").read_text())
-        nightly.extend(data.get("nightly", []))
+    inventories = {job: json.loads((folder / f"{job}.json").read_text()) for job in JOBS}
+    # At night the jobs of one platform divide its nightly tests by name, thus the platform is the lane.
+    nightly = {JOBS.get(name.removeprefix("Build / ")) for data in inventories.values() for name in data.get("nightly", [])}
+    for job, platform in JOBS.items():
+        data = inventories[job]
         for script, names in data["scripts"].items():
             scripts[script].update(names)
         for name, labels in data["tests"].items():
             checks = rows[name]
-            if "acceptance" in labels and job == "macos":
+            if "acceptance" in labels and platform == "macos":
                 checks.add("Local real model (Mac)")
-            if "device" in labels and job == "linux":
+            if "device" in labels and platform == "linux":
                 checks.add("DGX Spark")
-            if "nightly" in labels and f"Build / {job}" in nightly:
-                checks.add(f"Build / {job} (nightly)")
+            if "nightly" in labels and platform in nightly:
+                checks.add(f"Build / {platform} (nightly)")
         for name, status in data["results"].items():
             if status == "passed":
                 rows[name].add(f"Build / {job}")
             elif status == "not run":
-                rows[name].add(f"Local GPU ({job})")
+                rows[name].add(f"Local GPU ({platform})")
         for path, names in data["native"].items():
             # A suite can compile different sources on each platform. A Mac
             # pass for a mixed suite cannot cover its Windows source files.
             for test in names:
                 for gate in rows[test]:
-                    if f" / {job}" in gate or f"({job})" in gate:
+                    if f" / {platform}" in gate or f"({platform})" in gate:
                         sources[path].add(gate)
         for name, checks in data.get("suites", {}).items():
             rows[name].update(checks)
