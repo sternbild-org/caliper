@@ -179,7 +179,8 @@ private:
     void note_agent_blueprint();
     bool agent_settings_open() const;
     bool blueprint_escape_pressed() const;
-    void leave_instrument_page(int idx);
+    bool leave_instrument_page();
+    void launch_after_home(std::string id, caliper_api::CommandSource source);
     void leave_blueprint_page();
 
 #if CALIPER_WITH_BUILDER
@@ -245,7 +246,8 @@ private:
         std::make_unique<caliper_host::InstrumentLoader>(caliper_host::host_caps(),
                                                          caliper::app_data_path("data"));
     int active_instrument_ = -1;
-    int pending_home_ = -1;   // instrument idx awaiting post-render teardown (Home)
+    bool pending_home_ = false;
+    std::function<void()> after_home_;  // An open that needs the previous callbacks to return.
     double last_frame_time_ = 0.0;
     caliper_host::WorkspaceEvents workspace_events_;
     caliper_host::JobsTray jobs_tray_;      // every page; failures kept until cleared

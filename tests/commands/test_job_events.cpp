@@ -920,6 +920,43 @@ TEST_CASE("follow through the command queue returns the frame or releases a disc
     CHECK(bench.ring->waiting() == 0);
 }
 
+TEST_CASE("Home stops only the workers of the instrument that owns the page") {
+    caliper_host::JobSystem jobs;
+    auto page = std::make_shared<caliper_host::JobOwner>();
+    struct Worker {
+        std::promise<void> started, release, returned;
+        bool cancelled = false;
+    } instrument, unrelated;
+    auto fn = [](void* data, const CaliperJobControl* ctl) {
+        auto& worker = *static_cast<Worker*>(data);
+        worker.returned.set_value_at_thread_exit();
+        worker.started.set_value();
+        worker.release.get_future().get();
+        worker.cancelled = ctl->cancelled(ctl);
+    };
+    {
+        caliper_host::JobOwnerScope scope(page);
+        REQUIRE(jobs.submit_guarded("page", fn, &instrument));
+    }
+    instrument.started.get_future().get();
+    CHECK_FALSE(jobs.close_owner(page));
+    {
+        caliper_host::JobOwnerScope scope(page);
+        CHECK_FALSE(jobs.submit_guarded("late", [](void*, const CaliperJobControl*) {}, nullptr));
+    }
+    const auto host = jobs.submit("workspace", fn, &unrelated);
+    instrument.release.set_value();
+    instrument.returned.get_future().get();
+    CHECK(instrument.cancelled);
+    CHECK(jobs.close_owner(page));
+    REQUIRE(host);
+    unrelated.started.get_future().get();
+    CHECK(jobs.is_running(host));
+    unrelated.release.set_value();
+    unrelated.returned.get_future().get();
+    CHECK_FALSE(unrelated.cancelled);
+}
+
 TEST_CASE("a shutdown request cannot publish a worker end before its return") {
     Bench bench("held");
     caliper_host::JobSystem jobs;

@@ -519,7 +519,14 @@ void CaliperApp::switch_workspace(const std::string& new_workspace, const std::s
         program_host_.set_capture_blueprint({});
     }
 #endif
-    if (page_ == AppPage::Instrument && active_instrument_ >= 0) leave_instrument_page(active_instrument_);
+    after_home_ = {};
+    pending_home_ = false;
+    if (page_ == AppPage::Instrument && active_instrument_ >= 0 && !leave_instrument_page()) {
+        // Without a command queue the close has no worker step. Keep the
+        // old instance until its last callback returns on this path too.
+        caliper_host::host_job_system().cancel_all_and_join();
+        leave_instrument_page();
+    }
     if (page_ == AppPage::Blueprint) leave_blueprint_page();
 #if CALIPER_WITH_BUILDER
     home_instrument_title_.clear();

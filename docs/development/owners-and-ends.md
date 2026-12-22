@@ -111,7 +111,7 @@ At a workspace change and at quit, the frame thread submits `session.close`. It 
 |---|---|---|
 | Quit (`cleanup` in `src/app/application/application.cpp`) | Chat, probes, Caliper API, providers, model runner, session, host jobs, instruments, live sources, blueprint page, services, renderer, window | The agent stop, the join of each probe, the joins of Caliper API, the join of each network source |
 | Workspace change (`switch_workspace`) | Host jobs, instrument, chat, gateway, providers, model runner, blueprint page, live sources, session, host jobs, instruments, new session | The same waits without Caliper API, services and renderer. The previous session closes its files later, in the job that opens the next workspace. |
-| Home from an instrument page (`leave_instrument_page`) | Host jobs, instrument | The app draws frames until each host job returns. The cleanup of a library instrument runs with no bound. |
+| Home or replacement of a library instrument (`leave_instrument_page`) | The jobs of this instance, then the instance | The app draws frames until the last callback returns. Other owners can still start jobs. An open that waits for cleanup reports `PENDING`. |
 | Stand-in host at a signal | Queue, server, session | None. The main thread submits the close as a queue item and waits for the drain thread, which draws no frame. |
 | Shot mode | Caliper API, session, host jobs, instruments, blueprint page, services, renderer | The same joins as the quit |
 

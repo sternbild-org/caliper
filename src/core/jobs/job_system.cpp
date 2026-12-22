@@ -99,6 +99,7 @@ struct JobSystem::Job {
     static_assert(offsetof(ControlBlock, ctl) == 0);
 
     uint64_t id = 0;
+    std::shared_ptr<JobOwner> owner;
     std::string label;
     std::atomic<bool> running{true};
     std::atomic<bool> failed{false};
@@ -191,9 +192,11 @@ JobSystem::Submission JobSystem::start(std::string label, std::function<void(con
                                       bool guarded, std::shared_ptr<JobOwner> owner) {
     std::lock_guard<std::mutex> lk(mutex_);
     if (stopped_) return {0, "The job system is closed."};
+    if (owner && owner->closing_) return {0, "The instrument is closing."};
     reap_finished_locked();
     auto job = std::make_unique<Job>();
     job->id = caliper_builder::next_job_id();
+    job->owner = std::move(owner);
     job->label = std::move(label);
     job->block.ctl.struct_size = sizeof(CaliperJobControl);
     job->block.ctl.cancelled = &Job::cancelled;
@@ -216,7 +219,8 @@ JobSystem::Submission JobSystem::start(std::string label, std::function<void(con
                       "The job was refused due to critical system memory pressure.");
     }
     raw->fn = std::move(fn);
-    auto perform = [raw, guarded, owner = std::move(owner)] {
+    auto perform = [raw, guarded] {
+        const auto& owner = raw->owner;
         {
             std::lock_guard<std::mutex> lock(raw->mutex);
             if (!raw->ended) raw->emit(JobState::Started);
@@ -447,6 +451,29 @@ void JobSystem::clear_finished() {
     // before ~Job.
     for (auto& j : done)
         if (j->thread.joinable()) j->thread.join();
+}
+
+bool JobSystem::close_owner(const std::shared_ptr<JobOwner>& owner) {
+    if (!owner) return true;  // A child process owns its own workers.
+    std::vector<std::unique_ptr<Job>> done;
+    std::lock_guard<std::mutex> lock(mutex_);
+    owner->closing_ = true;
+    bool pending = false;
+    for (auto& job : jobs_) {
+        if (job->owner != owner) continue;
+        job->cancel();
+        if (job->running.load()) pending = true;
+    }
+    if (pending) return false;
+    // The callbacks have returned. Join before the loader releases the
+    // instance, then remove only this owner's rows from the tray.
+    for (auto& job : jobs_) {
+        if (job->owner != owner) continue;
+        if (job->thread.joinable()) job->thread.join();
+        done.push_back(std::move(job));
+    }
+    jobs_.erase(std::remove(jobs_.begin(), jobs_.end(), nullptr), jobs_.end());
+    return true;
 }
 
 void JobSystem::cancel_all() {

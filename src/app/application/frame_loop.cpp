@@ -594,7 +594,7 @@ void CaliperApp::run(const volatile std::sig_atomic_t& stop_requested) {
             // (objc_retain on a freed MTLTexture). We only flag it here;
             // the instrument keeps drawing valid textures through this
             // frame's render.
-            if (go_back) pending_home_ = active_instrument_;
+            if (go_back) pending_home_ = true;
         }
 
         bool opening_project = !pending_demo_launch_id_.empty();
@@ -712,13 +712,9 @@ void CaliperApp::run(const volatile std::sig_atomic_t& stop_requested) {
         // list has been rendered, so no just-released bridge texture is
         // still referenced by the Metal pass (leave_instrument_page gives
         // the order).
-        if (pending_home_ >= 0) {
-            auto& jobs = caliper_host::host_job_system();
-            jobs.cancel_all();
-            if (!jobs.workers_pending()) {
-                const int idx = std::exchange(pending_home_, -1);
-                leave_instrument_page(idx);
-            }
+        if (pending_home_ && leave_instrument_page()) {
+            auto next = std::exchange(after_home_, {});
+            if (next && !next_workspace_ && !glfwWindowShouldClose(window_)) next();
         }
         log_frame(trace);
     }

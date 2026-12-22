@@ -38,6 +38,8 @@ private:
     mutable std::mutex mu_;
     std::string fault_;
     std::atomic<bool> faulted_{false};
+    friend class JobSystem;
+    bool closing_ = false;  // Under the mutex of the host job system.
 };
 
 // Puts `owner` in scope on this thread for jobs.v1 submissions; restores the
@@ -130,6 +132,9 @@ public:
     // until someone presses "clear". Returns how many were joined.
     int reap_finished();
 
+    // Close admission for one instrument. The frame can release its
+    // instance when this returns true. Other owners remain open.
+    bool close_owner(const std::shared_ptr<JobOwner>& owner);
     // Stop admission and request cancellation. The frame thread can
     // continue to draw until all local callbacks return and publish.
     void cancel_all();
