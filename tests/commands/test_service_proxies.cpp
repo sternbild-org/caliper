@@ -13,6 +13,7 @@
 
 #include "core/stores/feed_store.h"
 #include "runtime/instrument_host/host_services.h"
+#include "core/jobs/job_events.h"
 #include "core/jobs/job_system.h"
 #include "runtime/instrument_process/service_proxy.h"
 #include "runtime/instrument_process/arrow_stream.h"
@@ -21,6 +22,7 @@
 
 #include <array>
 #include <chrono>
+#include <condition_variable>
 #include <filesystem>
 #include <fstream>
 #include <future>
@@ -29,7 +31,6 @@
 #include <mutex>
 #include <string>
 #include <string_view>
-#include <thread>
 #include <utility>
 #include <vector>
 #include <fcntl.h>
@@ -215,6 +216,71 @@ struct LogCapture {
     }
 };
 
+using caliper_builder::JobEvent;
+using caliper_builder::JobState;
+
+bool ended(const JobEvent& event) {
+    return event.state == JobState::Done || event.state == JobState::Failed || event.state == JobState::Cancelled;
+}
+
+// The events of the app's view of one instrument job. The instrument and the app share one job system in this file,
+// so the first event with the label is of the job itself. The app's view of it has the same label and another ID.
+class AppJobEvents final : public caliper_builder::JobEventSink {
+public:
+    explicit AppJobEvents(std::string label) : label_(std::move(label)) {}
+
+    std::unique_ptr<caliper_builder::JobPublication> track_job() override {
+        return std::make_unique<Publication>(record_);
+    }
+
+    // The first event that matches, or the end of the job. An instrument process that disconnects ends the job too.
+    template<class Match>
+    JobEvent wait(Match match) const {
+        std::unique_lock lock(record_->mutex);
+        JobEvent found{};
+        record_->changed.wait(lock, [&] {
+            const JobEvent* job = nullptr;
+            for (const auto& event : record_->events) {
+                if (event.label != label_) continue;
+                if (!job) job = &event;
+                if (event.job == job->job || !(match(event) || ended(event))) continue;
+                found = event;
+                return true;
+            }
+            return false;
+        });
+        return found;
+    }
+
+    JobEvent wait_message(std::string_view message) const {
+        return wait([&](const JobEvent& event) { return event.message == message; });
+    }
+
+private:
+    struct Record {
+        std::mutex mutex;
+        std::condition_variable changed;
+        std::vector<JobEvent> events;
+    };
+
+    struct Publication final : caliper_builder::JobPublication {
+        explicit Publication(std::shared_ptr<Record> record) : record(std::move(record)) {}
+
+        void report(const JobEvent& event) override {
+            {
+                std::lock_guard lock(record->mutex);
+                record->events.push_back(event);
+            }
+            record->changed.notify_all();
+        }
+
+        std::shared_ptr<Record> record;
+    };
+
+    const std::string label_;
+    const std::shared_ptr<Record> record_ = std::make_shared<Record>();
+};
+
 CaliperFeedChannelInfo channel_info(const CaliperFeedV1& feed, const std::string& id) {
     for (uint32_t index = 0; index < feed.channel_count(); ++index) {
         CaliperFeedChannelInfo info{};
@@ -395,6 +461,7 @@ TEST_CASE("service proxies: a child exit releases a pending data query") {
 
         ipc::Message query{ipc::Op::data_query};
         query.name = "SELECT 1";
+        // The deadline of a client call. The query fits into the empty socket buffer, so the send does not wait.
         const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(ipc::kCallTimeoutMs);
         REQUIRE(ipc::send_message(input[0], query, deadline));
         shutdown(input[0], SHUT_WR);
@@ -417,9 +484,8 @@ TEST_CASE("service proxies: a child exit releases a pending data query") {
         REQUIRE(waitpid(child, &result, 0) == child);
         REQUIRE(WIFEXITED(result));
         REQUIRE(WEXITSTATUS(result) == 0);
-        while (!server->finish() && std::chrono::steady_clock::now() < deadline)
-            std::this_thread::sleep_for(std::chrono::milliseconds(ipc::kRefreshMs));
-        CHECK(server->finish());
+        // The destructor cancels the query and joins the workers of both lanes, while the app store stays locked.
+        server.reset();
         return true;
     }));
 }
@@ -577,52 +643,81 @@ TEST_CASE("service proxies: a feed tail and an overrun preserve the reader curso
 
     for (int64_t i = 2; i <= 6; ++i) REQUIRE(store.push(id, i * 100, i + 0.5f) == i);
 
-    // Wait for the published sequence. The service call timeout bounds the
-    // hang guard, and the refresh interval sets the poll cadence.
-    using Clock = std::chrono::steady_clock;
-    const auto deadline = Clock::now() + std::chrono::milliseconds(ipc::kCallTimeoutMs);
-    uint64_t newest = 0;
-    do {
-        CaliperFeedSample sample{};
-        newest = 0;
-        feed.proxy->read(id.c_str(), &sample, 1, &newest);
-        if (newest == 6) break;
-        std::this_thread::sleep_for(std::chrono::milliseconds(ipc::kRefreshMs));
-    } while (Clock::now() < deadline);
-    REQUIRE(newest == 6);
+    // Each pass of the instrument's status worker publishes the jobs and then refreshes the feed. The app sees the
+    // start and the end of this job in two passes, so one whole refresh after the last sample lies between them.
+    auto& jobs = caliper_host::host_job_system();
+    const auto events = std::make_shared<AppJobEvents>(id);
+    jobs.set_events(events);
+    std::promise<void> release;
+    const auto job = jobs.submit(id, [released = release.get_future().share()] { released.wait(); });
+    REQUIRE(job.refusal.empty());
+    CHECK(events->wait([](const JobEvent& event) { return event.state == JobState::Started; }).state ==
+          JobState::Started);
+    release.set_value();
+    CHECK(events->wait(ended).state == JobState::Done);
 
     check_feed_read<2>(feed, id.c_str(), 0, 5, 6);
     check_feed_read<3>(feed, id.c_str(), 1, 4, 6);
 }
 
 TEST_CASE("service proxies: the Jobs tray shows progress and cancels the instrument job") {
+    struct InstrumentJob {
+        std::shared_ptr<AppJobEvents> app;
+        std::shared_future<void> requested;
+        bool cancelled = false;
+
+        static void run(void* user, const CaliperJobControl* control) {
+            auto& job = *static_cast<InstrumentJob*>(user);
+            control->progress(control, 0.5f, "working");
+            job.requested.wait();
+            // The reply to one job update carries the cancel request. The instrument applies it before it sends the
+            // next update, so the request is in place once the app has the second one.
+            for (const char* update : {"stopping", "stopped"}) {
+                control->progress(control, 0.5f, update);
+                job.app->wait_message(update);
+            }
+            job.cancelled = control->cancelled(control);
+        }
+    };
+    const auto label = caliper_test::unique_temp_path("proxy-job").filename().string();
+    InstrumentJob job{std::make_shared<AppJobEvents>(label)};
     AppStores stores;
+    std::promise<void> requested;
+    job.requested = requested.get_future().share();
     ServiceSession session;
     auto& jobs = caliper_host::host_job_system();
-    const auto label = caliper_test::unique_temp_path("proxy-job").filename().string();
-    const auto id = jobs.submit(label, [](void*, const CaliperJobControl* control) {
-        control->progress(control, 0.5f, "working");
-        while (!control->cancelled(control))
-            std::this_thread::sleep_for(std::chrono::milliseconds(ipc::kRefreshMs));
-        control->progress(control, 0.5f, "cancelled");
-    }, nullptr);
+    jobs.set_events(job.app);
+    const auto id = jobs.submit(label, InstrumentJob::run, &job);
     REQUIRE(id != 0);
 
-    // Use the service deadline as a hang guard for publication of each state.
-    const auto published = [&](bool running, const char* message) -> uint64_t {
-        const auto until = std::chrono::steady_clock::now() + std::chrono::milliseconds(ipc::kCallTimeoutMs);
-        do {
-            for (const auto& row : jobs.views()) {
-                if (row.id != id && row.label == label && row.running == running &&
-                    row.progress == 0.5f && row.message == message && !row.failed) return row.id;
-            }
-            std::this_thread::sleep_for(std::chrono::milliseconds(ipc::kRefreshMs));
-        } while (std::chrono::steady_clock::now() < until);
-        return 0;
+    const auto working = job.app->wait_message("working");
+    REQUIRE(working.state == JobState::Progress);
+    CHECK(working.job != id);
+    CHECK(working.label == label);
+    CHECK(working.progress == 0.5f);
+    const auto tray_row = [&] {
+        for (const auto& row : jobs.views())
+            if (row.id == working.job) return row;
+        return caliper_host::JobSystem::JobView{};
     };
-    const auto tray_id = published(true, "working");
-    REQUIRE(tray_id != 0);
-    jobs.request_cancel(tray_id);
-    CHECK(published(false, "cancelled") == tray_id);
+    auto row = tray_row();
+    CHECK(row.label == label);
+    CHECK(row.running);
+    CHECK_FALSE(row.failed);
+    CHECK(row.progress == 0.5f);
+    CHECK(row.message == "working");
+
+    jobs.request_cancel(working.job);
+    requested.set_value();
+    const auto end = job.app->wait(ended);
+    CHECK(end.state == JobState::Cancelled);
+    CHECK(end.job == working.job);
+    CHECK(job.cancelled);
+    row = tray_row();
+    CHECK_FALSE(row.running);
+    CHECK_FALSE(row.failed);
+    CHECK(row.cancelled);
+    CHECK(row.progress == 0.5f);
+    CHECK(row.message == "stopped");
     CHECK_FALSE(jobs.is_running(id));
 }
