@@ -141,6 +141,18 @@ public:
         add_view(4, "loss", CALIPER_NET_KIND_SERIES, {});
         add_view(5, "hist", CALIPER_NET_KIND_HISTOGRAM, {{"x", 100}});
     }
+    // The timelines of protocol 3.2: the step first, then the time.
+    void list_timelines() {
+        timelines = Json::array();
+        for (auto [name, kind] : {std::pair<const char*, const char*>{"step", CALIPER_NET_TIMELINE_SEQUENCE},
+                                  {"time", CALIPER_NET_TIMELINE_TIME}}) {
+            Json t = Json::object();
+            t.set("name", name);
+            t.set("kind", kind);
+            timelines.push(t);
+        }
+        minor = CALIPER_NET_MINOR_3_2;
+    }
     void start() { thread_ = std::thread([this] { loop(); }); }
     ~FakeProducer() { stop(); }
     void stop() {
@@ -1906,15 +1918,7 @@ TEST_CASE("live/net: a snapshot's step stamp reaches the view info when VIEWS li
     if (!core) CALIPER_SKIP_NO_GPU("no embeddable GPU: " << no_gpu);
     CoreGuard guard{core};
     FakeProducer p;
-    Json step = Json::object(), time = Json::object();
-    step.set("name", "step");
-    step.set("kind", CALIPER_NET_TIMELINE_SEQUENCE);
-    time.set("name", "time");
-    time.set("kind", CALIPER_NET_TIMELINE_TIME);
-    p.timelines = Json::array();
-    p.timelines.push(step);
-    p.timelines.push(time);
-    p.minor = CALIPER_NET_MINOR_3_2;
+    p.list_timelines();
     p.start();
     REQUIRE_MESSAGE(caliper_core_live_attach_url(core, p.url().c_str()) == 1, caliper_core_last_error(core));
     {
@@ -2012,17 +2016,7 @@ TEST_CASE("live/net: only the selected probe history offer is hidden from Live v
         probe_columns.push_back(prefix + (other_rows ? "64." : "128.") + std::to_string(col));
         add_series(probe_columns.back());
     }
-    if (step_listed) {
-        Json step = Json::object();
-        step.set("name", "step");
-        step.set("kind", CALIPER_NET_TIMELINE_SEQUENCE);
-        Json time = Json::object();
-        time.set("name", "time");
-        time.set("kind", CALIPER_NET_TIMELINE_TIME);
-        p.timelines = Json::array();
-        p.timelines.push(std::move(step));
-        p.timelines.push(std::move(time));
-    }
+    if (step_listed) p.list_timelines();
     const auto view_count = p.views.size();
     p.minor = CALIPER_NET_MINOR_3_2;
     p.welcome_caps = {CALIPER_NET_CAP_TIMELINES};
@@ -2134,15 +2128,7 @@ TEST_CASE("live/net: stamped arrivals reach retention before a frame consumes th
     };
     core->live_retention = retention;
     FakeProducer p;
-    Json step = Json::object(), time = Json::object();
-    step.set("name", "step");
-    step.set("kind", CALIPER_NET_TIMELINE_SEQUENCE);
-    p.timelines = Json::array();
-    p.timelines.push(step);
-    time.set("name", "time");
-    time.set("kind", CALIPER_NET_TIMELINE_TIME);
-    p.timelines.push(time);
-    p.minor = CALIPER_NET_MINOR_3_2;
+    p.list_timelines();
     p.welcome_caps = {CALIPER_NET_CAP_RESOURCES, CALIPER_NET_CAP_TIMELINES};
     p.start();
     REQUIRE(caliper_core_live_attach_url(core, p.url().c_str()) == 1);
@@ -6038,15 +6024,7 @@ TEST_CASE("live/net: stamped series deltas fill per-value steps and view step wh
     }
 
     FakeProducer p;
-    Json step = Json::object(), time_tl = Json::object();
-    step.set("name", "step");
-    step.set("kind", CALIPER_NET_TIMELINE_SEQUENCE);
-    time_tl.set("name", "time");
-    time_tl.set("kind", CALIPER_NET_TIMELINE_TIME);
-    p.timelines = Json::array();
-    p.timelines.push(step);
-    p.timelines.push(time_tl);
-    p.minor = CALIPER_NET_MINOR_3_2;
+    p.list_timelines();
     p.welcome_caps = {CALIPER_NET_CAP_TIMELINES};
     p.start();
     REQUIRE(caliper_core_live_attach_url(core, p.url().c_str()) == 1);
