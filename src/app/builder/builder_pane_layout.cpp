@@ -149,18 +149,6 @@ BuilderPaneLayout compute_builder_pane_layout(const BuilderPaneLayoutInput& in, 
 
 // ---- drop targets -----------------------------------------------------------------------
 
-const char* drop_zone_name(DropZone z) {
-    switch (z) {
-        case DropZone::none: return "none";
-        case DropZone::empty: return "empty";
-        case DropZone::root: return "root";
-        case DropZone::edge: return "edge";
-        case DropZone::centre: return "centre";
-        case DropZone::slot: return "slot";
-    }
-    return "none";
-}
-
 bool blueprint_rect_contains(const BlueprintRect& r, float x, float y) {
     return x >= r.x && y >= r.y && x < r.right() && y < r.bottom();
 }

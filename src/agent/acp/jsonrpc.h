@@ -209,9 +209,6 @@ private:
     bool finished_ = false;
 };
 
-// Text of an IoStatus, for messages.
-const char* io_status_name(IoStatus status);
-
 // The deepest nesting of arrays and objects in `text`, outside strings. Stops
 // counting once `limit` is passed.
 int json_nesting_depth(const std::string& text, int limit);
