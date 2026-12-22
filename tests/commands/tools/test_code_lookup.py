@@ -59,6 +59,20 @@ class CodeLookupTest(unittest.TestCase):
         self.assertTrue(server.index_complete)
         self.assertEqual(server.index_total, 5)
 
+    def test_diagnostics_keep_include_advice_and_skip_other_hints(self):
+        source = self.root / "test.cpp"
+        source.write_text("int x;\n")
+        issue = {"range": {"start": {"line": 0, "character": 4}}, "message": "message"}
+        server = lookup.Server(None)
+        server.diagnostics[source.as_uri()] = [
+            dict(issue, severity=2), dict(issue, severity=4),
+            dict(issue, severity=3, code="missing-includes"), dict(issue, severity=4, code="unused-includes"),
+        ]
+        rows = lookup.diagnose(server, {}, self.root, source)
+        self.assertEqual([(r["severity"], r["code"], r["col"]) for r in rows], [
+            ("warning", None, 5), ("information", "missing-includes", 5), ("hint", "unused-includes", 5),
+        ])
+
     def test_index_stops_after_a_load_only_pass(self):
         with patch.object(lookup, "session") as session:
             session.return_value.__enter__.side_effect = [

@@ -1,4 +1,4 @@
-"""Find references, callers, definitions and symbols in the current checkout.
+"""Query language servers in the current checkout.
 
 Each invocation owns one language server and handles its messages on one
 thread. A server error ends the command with a diagnostic on stderr.
@@ -9,7 +9,8 @@ import json
 import os
 import subprocess
 import sys
-from contextlib import contextmanager
+import tempfile
+from contextlib import ExitStack, contextmanager
 from pathlib import Path
 from urllib.parse import urlsplit
 from urllib.request import url2pathname
@@ -89,7 +90,7 @@ class Server:
     def __init__(self, process):
         self.process = process
         self.serial = 0
-        self.diagnosed = set()
+        self.diagnostics = {}
         self.index_complete = False
         self.index_total = 0
 
@@ -113,7 +114,7 @@ class Server:
             result = [None] * len(params["items"]) if method == "workspace/configuration" else None
             self.send(id=message["id"], result=result)
         elif method == "textDocument/publishDiagnostics":
-            self.diagnosed.add(params["uri"])
+            self.diagnostics[params["uri"]] = params["diagnostics"]
         elif method == "$/progress" and params["token"] == "backgroundIndexProgress":
             value = params["value"]
             self.index_complete = value["kind"] == "end"
@@ -134,7 +135,7 @@ class Server:
                     raise RuntimeError(f"{method} failed: {reply['error']['message']}")
                 return reply["result"]
 
-    def start(self, workspace, language, files):
+    def start(self, workspace, language, files, wait_for_index):
         folder = {"uri": workspace.as_uri(), "name": workspace.name}
         workspace_caps = {"workspaceFolders": True}
         if language == "typescript":
@@ -144,7 +145,8 @@ class Server:
             workspace_caps["didChangeWatchedFiles"] = {"dynamicRegistration": True}
         info = self.request("initialize", {
             "processId": os.getpid(), "rootUri": folder["uri"], "workspaceFolders": [folder],
-            "capabilities": {"workspace": workspace_caps, "window": {"workDoneProgress": True}},
+            "capabilities": {"workspace": workspace_caps, "window": {"workDoneProgress": True},
+                             "textDocument": {"diagnostic": {}}},
         })
         self.send(method="initialized", params={})
         for file in files:
@@ -155,19 +157,32 @@ class Server:
         # TypeScript handles didOpen before the next request. Pyright and clangd
         # publish diagnostics after the first parse. clangd also loads its index.
         if language != "typescript":
-            while files[-1].as_uri() not in self.diagnosed or (language == "cpp" and not self.index_complete):
+            while files[-1].as_uri() not in self.diagnostics or (wait_for_index and not self.index_complete):
                 self.read()
         return info["capabilities"]
 
 
+def clangd_environment(folder):
+    # clangd reads its user configuration from a different location on each OS.
+    # Give this process its own directory to leave editor settings intact.
+    home = Path(folder)
+    config = home / "Library/Preferences" if sys.platform == "darwin" else home
+    (config / "clangd").mkdir(parents=True)
+    (config / "clangd/config.yaml").write_text(
+        "Diagnostics:\n  UnusedIncludes: Strict\n  MissingIncludes: Strict\n", encoding="utf-8")
+    return dict(os.environ, HOME=folder, XDG_CONFIG_HOME=folder, LOCALAPPDATA=folder)
+
+
 @contextmanager
-def session(root, language, source, threads=None):
+def session(root, language, source, threads=None, *, diagnose=False):
     workspace = root
+    wait_for_index = language == "cpp" and not diagnose
     if language == "cpp":
         build = build_folder(root)
-        if threads is None and not any((build / ".cache/clangd/index").glob("*.idx")):
+        if wait_for_index and threads is None and not any((build / ".cache/clangd/index").glob("*.idx")):
             raise ValueError("Run python3 tools/code_lookup.py index to create the missing clangd index for this checkout.")
-        command = ["clangd", "--background-index", "--background-index-priority=low", "--log=error",
+        command = ["clangd", "--background-index=false" if diagnose else "--background-index",
+                   "--background-index-priority=low", "--log=error",
                    f"-j={threads or LOOKUP_THREADS}", f"--compile-commands-dir={build}",
                    "--limit-references=0", "--limit-results=0"]
         files = [source or cpp_source(root, build)]
@@ -182,11 +197,15 @@ def session(root, language, source, threads=None):
         if source and source != files[0]:
             files.append(source)
 
-    with subprocess.Popen(command, cwd=root, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                          stderr=subprocess.DEVNULL) as process:
+    with ExitStack() as stack:
+        env = None
+        if language == "cpp" and diagnose:
+            env = clangd_environment(stack.enter_context(tempfile.TemporaryDirectory()))
+        process = stack.enter_context(subprocess.Popen(command, cwd=root, env=env, stdin=subprocess.PIPE,
+                                                       stdout=subprocess.PIPE, stderr=subprocess.DEVNULL))
         server = Server(process)
         try:
-            capabilities = server.start(workspace, language, files)
+            capabilities = server.start(workspace, language, files, wait_for_index)
             yield server, capabilities
             server.request("shutdown")
             server.send(method="exit")
@@ -204,6 +223,23 @@ def index(root, threads):
         # enter the queue after a round ends, hence the final load-only pass.
         if server.index_total <= 1:
             return passes
+
+
+def diagnose(server, capabilities, root, source):
+    uri = source.as_uri()
+    if "diagnosticProvider" in capabilities:
+        # TypeScript 7 serves pull diagnostics. No previous result ID requests a full report.
+        report = server.request("textDocument/diagnostic", {"textDocument": {"uri": uri}})
+        issues = report["items"]
+    else:
+        issues = server.diagnostics[uri]
+    # LSP DiagnosticSeverity starts at one. clangd includes header advice at lower severities.
+    levels = {1: "error", 2: "warning", 3: "information", 4: "hint"}
+    issues = [d for d in issues if d.get("severity", 1) <= 2 or d.get("code") in
+              ("missing-includes", "unused-includes")]
+    hits = ((uri, d["range"]["start"], None) for d in issues)
+    for row, issue in zip(locations(root, hits), issues):
+        yield dict(row, severity=levels[issue.get("severity", 1)], code=issue.get("code"), message=issue["message"])
 
 
 def lookup(server, capabilities, args):
@@ -245,6 +281,8 @@ def positive(value):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
+    check = commands.add_parser("diagnose", help="Show diagnostics for the file on disk")
+    check.add_argument("file", type=Path)
     for name in ("refs", "callers", "def"):
         action = commands.add_parser(name, description="Line and column count from one.")
         action.add_argument("file", type=Path)
@@ -269,13 +307,20 @@ def main():
         args.file = args.file.resolve(strict=True)
         args.language = language_of(args.file)
     root = checkout(args.file or Path.cwd())
-    with session(root, args.language, args.file) as (server, capabilities):
-        rows = list(locations(root, lookup(server, capabilities, args)))
+    with session(root, args.language, args.file, diagnose=args.command == "diagnose") as (server, capabilities):
+        if args.command == "diagnose":
+            rows = list(diagnose(server, capabilities, root, args.file))
+        else:
+            rows = list(locations(root, lookup(server, capabilities, args)))
     rows.sort(key=lambda row: (row["path"], row["line"], row["col"]))
     if args.json:
         print(json.dumps(rows))
     else:
         for row in rows:
+            if "severity" in row:
+                code = f" [{row['code']}]" if row["code"] is not None else ""
+                print(f"{row['path']}:{row['line']}:{row['col']}  {row['severity']}{code}  {row['message']}")
+                continue
             name = f"{row['name']}  " if "name" in row else ""
             print(f"{row['path']}:{row['line']}:{row['col']}  {name}{row['source'].strip()}")
         print(f"{len(rows)} locations in {len({row['path'] for row in rows})} files")
