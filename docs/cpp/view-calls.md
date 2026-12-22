@@ -60,7 +60,7 @@ Appends one scalar or a batch of float values to a named curve. With a network s
 bool histogram(const TensorView& values, const std::string& name, const HistogramOptions& opts = {});
 ```
 
-Bins finite values within the histogram range into equal-width buckets. `HistogramOptions` holds `bins` (default `kDefaultHistogramBins`, `64`), `min` (`std::optional<double>`), `max` (`std::optional<double>`), and `rate_hz` (`std::optional<double>`).
+The histogram uses equal-width buckets. The CPU path converts inputs to `float` before it counts finite values in the effective range. `HistogramOptions` holds `bins` (default `kDefaultHistogramBins`, `64`), `min` (`std::optional<double>`), `max` (`std::optional<double>`), and `rate_hz` (`std::optional<double>`).
 
 ## `audio`
 
