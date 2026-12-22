@@ -173,12 +173,13 @@ TEST_CASE("restart: a correction to a value of the run before the restart") {
 
 TEST_CASE("series history warns only while values lack step stamps") {
     Restart r;
-    const Restart::Series quiet{"quiet", {0, 70}};
+    // The same six stamped values without the omissions form a valid sparse series.
+    const Restart::Series quiet{"quiet", {0, 10, 20, 30, 60, 70}, {0, 1, 2, 3, 6, 7}};
     r.frame({{"act", {0, 10, 20, 30}}, quiet});
     const Restart::Series gaps{"act", {0, 10, 20, 30, INT64_MIN, INT64_MIN, 60, 70}};
     r.frame({gaps, quiet});
     auto check_gaps = [&] {
-        EXPECT_STATE(r, "act: 0=0 10=1 20=2 30=3 60=6 70=7 | quiet: 0=0 70=1 | latest 70");
+        EXPECT_STATE(r, "act: 0=0 10=1 20=2 30=3 60=6 70=7 | quiet: 0=0 10=1 20=2 30=3 60=6 70=7 | latest 70");
         const auto act = r.catalog.describe("live:act");
         REQUIRE(act.entry);
         REQUIRE(act.entry->warnings.size() == 1);
@@ -192,11 +193,14 @@ TEST_CASE("series history warns only while values lack step stamps") {
     --r.updates;
     r.frame({gaps, quiet});
     check_gaps();
-    r.frame({{"act", {0, 10, 20, 30, 60, 70}, {0, 1, 2, 3, 6, 7}}, quiet});
-    const auto sparse = r.catalog.describe("live:act");
-    REQUIRE(sparse.entry);
-    CHECK(sparse.entry->warnings.empty());
-    EXPECT_STATE(r, "act: 0=0 10=1 20=2 30=3 60=6 70=7 | quiet: 0=0 70=1 | latest 70");
+    // Correct both stamps in place. A smaller series total would signal a restart.
+    const auto epoch = r.history.epoch();
+    r.frame({{"act", {0, 10, 20, 30, 40, 50, 60, 70}}, quiet});
+    CHECK(r.history.epoch() == epoch);
+    const auto complete = r.catalog.describe("live:act");
+    REQUIRE(complete.entry);
+    CHECK(complete.entry->warnings.empty());
+    EXPECT_STATE(r, "act: 0=0 10=1 20=2 30=3 40=4 50=5 60=6 70=7 | quiet: 0=0 10=1 20=2 30=3 60=6 70=7 | latest 70");
 }
 
 TEST_CASE("correction: the lowest step of the view loses its stamp") {
