@@ -43,7 +43,7 @@ On Windows the dynamic CRT is the default, thus the CRT state of Caliper App and
 
 Every type that crosses the boundary follows the same rules:
 
-- C types only. The C++ wrappers log exceptions from initialization, frames and cleanup. Creation can return a null pointer without a log entry. Destruction can catch an exception without a log entry.
+- C types only. When the log service is available, the C++ wrappers report exceptions from `on_init`, `on_frame` and `on_cleanup`. Creation can return a null pointer without a log entry. Destruction can catch an exception without a log entry.
 - The UI service exposes opaque context pointers for ImGui, ImPlot and ImPlot3D. Instruments draw through ImGui, ImPlot, and textures from `caliper.tensor_bridge`, thus the renderer stays swappable.
 - The side that allocated memory frees it. Caliper App owns each string or buffer that it returns, and the service header documents how long it stays valid.
 - Most strings use UTF-8 `const char*`. Some records use fixed character arrays. Caliper service tables start with `struct_size`. Arrow structs follow the Arrow C interface.
@@ -153,7 +153,9 @@ Instruments that use LibTorch link it separately. The core has no LibTorch depen
 
 #### Several Copies of One Instrument
 
-Several copies of one instrument id can be installed at once, such as a shipped copy, a user copy and a development build. Caliper App loads one copy per ID. An active copy or a copy with a host process takes precedence. Otherwise the app selects the highest version that passes the checks at discovery. These checks are the requirements above, the [UI-stack hash](#caliper-sdk-version), and the [data schema](#stored-data-versions). If the app refuses the newest copy, it falls back to the next highest, and so on. The choice never runs instrument code. The landing screen lists every copy: a refused copy with its reason, and each other passing copy as `SHADOWED`, with the name of the chosen copy.
+Several copies of one instrument id can be installed at once, such as a shipped copy, a user copy and a development build. Caliper App loads one copy per ID. An active copy or a copy with a host process takes precedence. Otherwise the app compares copies with status `Ready`. For a library, discovery checks for the binary, the requirements above, the [UI-stack hash](#caliper-sdk-version) and the [data schema](#stored-data-versions).
+
+The choice never runs instrument code. The loader marks other `Ready` copies as `SHADOWED` and gives the version and folder of the chosen copy. A refused copy keeps its reason. The landing screen omits shadowed copies with the `Demo` tag.
 
 The app searches in this order:
 
@@ -164,7 +166,7 @@ The app searches in this order:
 
 Instruments written as blueprints and instruments with libraries share one set of ids, and the same rule compares their copies. An instrument written as a blueprint has no library. It passes when its blueprint file is in place and the app meets its `min_host` and blueprint format version (`4`).
 
-Among idle candidates, version takes precedence, then search order, then the library or blueprint path. Thus a development build replaces an installed copy only when its version is at least as high.
+The loader compares the three version fields as signed C++ integers, from major to patch. The higher value at the first difference wins. For equal versions, the loader uses search order, then the library or blueprint path.
 
 ### Stored Data Versions
 
@@ -186,7 +188,7 @@ A promoted feature arrives as a new service id or as a new revision of an existi
 - An instrument that needs the feature declares the new service id. A host that lacks the service refuses the instrument when the id is in `[services].required`. The instrument falls back when the id is in `[services].optional`.
 - An instrument that bundles its own copy of the feature keeps working unchanged, because nothing it depends on changed. It can move to the service in a later release of its own.
 
-The inline C++ helpers compile into the instrument and can use host services at run time. It arrives in a minor version of Caliper SDK, changes no table, and reaches an instrument after a rebuild.
+The inline C++ helpers compile into the instrument and can use host services at run time. A new helper can arrive in a minor version of Caliper SDK without a table change. Rebuild the instrument to use it.
 
 ## Load Negotiation
 
@@ -200,7 +202,7 @@ The checks run in order, and the first nine happen **before `dlopen`**. The firs
 6. `[compat].torch` equals the LibTorch version of the app, when the key is present.
 7. The required services are available (the list in the manifest).
 8. `[data].schema` is not lower than the recorded schema, when the key is present.
-9. The app keeps an active copy or one with a host process. Otherwise it selects the highest eligible version.
+9. The app keeps an active copy or one with a host process. Otherwise it compares [ready copies](#several-copies-of-one-instrument) by version, search order and path.
 10. The data-schema check runs again, then `dlopen`.
 11. The descriptor id, version and epoch agree with the manifest.
 12. The required services are available (the list in the binary).
