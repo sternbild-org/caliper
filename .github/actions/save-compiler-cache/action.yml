@@ -7,6 +7,15 @@ inputs:
 runs:
   using: composite
   steps:
+    # Without this step, the archive keeps the objects of old commits until it reaches the limit
+    # of sccache. The count and the size show what one build of this kind needs.
+    - if: ${{ !cancelled() }}
+      shell: bash
+      run: |
+        find "$RUNNER_TEMP/sccache" -type f ! -newer "$RUNNER_TEMP/compiler-cache-restored" -delete
+        count=$(find "$RUNNER_TEMP/sccache" -type f | wc -l)
+        size=$(du -sk "$RUNNER_TEMP/sccache" | cut -f1)
+        echo "This build uses $((count)) objects with $((size / 1024)) MiB."
     # Other refs can read main. Only a push or schedule there may supply objects.
     # Match the restore action's v6 archive format. A test failure does not invalidate compilation.
     - if: >-

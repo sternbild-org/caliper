@@ -10,7 +10,9 @@ runs:
   using: composite
   steps:
     # The key is the hash of the pinned commits (the gitlinks), so a changed pin makes a new key and that run
-    # starts from the last cache and fetches only the new commits.
+    # starts from the last cache and fetches only the new commits. All systems share one archive, because Git
+    # stores the same objects on each of them. One archive has 1.2 GB, thus one for each of three systems
+    # would take more than a third of the 10 GB that GitHub gives a repository.
     - id: pins
       shell: bash
       run: echo "hash=$(git ls-files -s | grep '^160000' | git hash-object --stdin)" >> "$GITHUB_OUTPUT"
@@ -22,17 +24,20 @@ runs:
       uses: actions/cache/restore@v6
       with:
         path: .git/modules
-        key: submodules-${{ runner.os }}-${{ runner.arch }}-${{ steps.pins.outputs.hash }}
-        restore-keys: submodules-${{ runner.os }}-${{ runner.arch }}-
+        key: submodules-${{ steps.pins.outputs.hash }}
+        restore-keys: submodules-
+        enableCrossOsArchive: true  # A Windows runner rejects the archive of another system without it.
     # Cache entries are immutable. Pass the hit through the job environment
     # because restore and save are separate calls. Other refs can only read main.
     - if: inputs.mode == 'restore'
       shell: bash
       run: echo "SUBMODULE_CACHE_HIT=${{ steps.restore.outputs.cache-hit }}" >> "$GITHUB_ENV"
+    # Git on Windows records in each repository that the system has no symbolic links. A checkout on
+    # another system from that archive would write a link as a text file.
     - if: >-
-        ${{ inputs.mode == 'save' && env.SUBMODULE_CACHE_HIT != 'true' &&
+        ${{ inputs.mode == 'save' && runner.os != 'Windows' && env.SUBMODULE_CACHE_HIT != 'true' &&
             github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'schedule') }}
       uses: actions/cache/save@v6
       with:
         path: .git/modules
-        key: submodules-${{ runner.os }}-${{ runner.arch }}-${{ steps.pins.outputs.hash }}
+        key: submodules-${{ steps.pins.outputs.hash }}

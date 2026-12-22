@@ -830,6 +830,8 @@ jobs:
           key: libtorch-cache-win-x64-cpu-release-${{ env.LIBTORCH_VERSION }}
       - id: sccache
         uses: ./.github/actions/compiler-cache
+        with:
+          configuration: windows
       # sccache cannot cache MSVC compiles that write a PDB (/Zi). Release builds have no /Zi
       # (CMP0141 is NEW, so debug info is only requested for Debug and RelWithDebInfo).
       # It cannot cache precompiled-header compiles (/Yc, /Yu /Fp) either; glslang's
@@ -915,6 +917,8 @@ jobs:
         run: cargo fetch --locked --manifest-path tools/shaders/caliper-wgsl/Cargo.toml
       - id: sccache
         uses: ./.github/actions/compiler-cache
+        with:
+          configuration: linux-build  # The archives of main have this name.
       # The CPU gate needs the builder and no GPU toolkit or Torch archive.
       - name: Configure
         env: &offline

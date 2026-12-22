@@ -1,6 +1,6 @@
 name: Source Cache
 description: >-
-  Keeps the downloaded dependency archives of one job in one folder, restored at the start of the job and saved at
+  Keeps the downloaded dependency archives of one system in one folder, restored at the start of a job and saved at
   the end. cmake/Dependencies.cmake reads the folder from CALIPER_SOURCE_CACHE_DIR, so every configure of the job
   unpacks the same archives and, after one run has saved the cache, downloads nothing.
 inputs:
@@ -10,16 +10,15 @@ inputs:
 runs:
   using: composite
   steps:
-    # One cache per workflow and job. Jobs fetch different sets of archives, and a key is written once, so a key
-    # shared by several jobs would keep the archives of whichever job saved first.
+    # The jobs of one system share a cache, because a configure of the release preset fetches each archive that
+    # another configure on that system needs. The run in the key lets a larger set replace a smaller one.
     - id: scope
       if: inputs.mode == 'restore'
       shell: bash
       env:
         PINS: ${{ hashFiles('cmake/Dependencies.cmake', 'cmake/SternbildTokens.cmake', 'src/runtime/instrument_process/arrow.cmake') }}
       run: |
-        scope=$(printf '%s-%s' "$GITHUB_WORKFLOW" "$GITHUB_JOB" | tr -c 'A-Za-z0-9_\n-' '-')
-        prefix="sources-$scope-$RUNNER_OS-$RUNNER_ARCH-"
+        prefix="sources-$RUNNER_OS-$RUNNER_ARCH-"
         echo "prefix=$prefix" >> "$GITHUB_OUTPUT"
         echo "pinned=$prefix$PINS-" >> "$GITHUB_OUTPUT"
         # Restore and save are separate calls. Carry the exact key across them.
@@ -27,8 +26,8 @@ runs:
         dir="${RUNNER_TEMP//\\//}/caliper-sources"
         mkdir -p "$dir"
         echo "CALIPER_SOURCE_CACHE_DIR=$dir" >> "$GITHUB_ENV"
-    # The primary key holds the run, so it never matches and the restore takes the newest cache of the job whose
-    # pins are the same, else the newest cache of the job. A changed pin thus downloads only what changed.
+    # The primary key holds the run, so it never matches and the restore takes the newest cache whose
+    # pins are the same, else the newest cache of the system. A changed pin thus downloads only what changed.
     - if: ${{ inputs.mode == 'restore' }}
       uses: actions/cache/restore@v6
       with:

@@ -241,6 +241,8 @@ jobs:
           mode: restore
       - id: sccache
         uses: ./.github/actions/compiler-cache
+        with:
+          configuration: wheel
       - uses: actions/setup-python@v7
         with:
           python-version: '3.12'
