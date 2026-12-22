@@ -59,54 +59,17 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 # macOS-only translation units of the macOS build (if(APPLE), if(NOT WIN32) and the
 # live-session filter of CMakeLists.txt; the live and socket tests of tests/CMakeLists.txt).
 MACOS_ONLY = {
-    "src/runtime/ui/platform/symbol_face_mac.cpp",
-    "tests/commands/platform/test_command_server_posix.cpp",
-    "tests/commands/platform/test_piece_links_posix.cpp",
-    "src/protocol/platform/environment_mac.cpp",
-    "src/core/platform/crash_guard_posix.cpp",
-    "src/core/platform/tests/test_device_mac.cpp",
-    "tests/commands/platform/test_guard_posix.cpp",
-    "src/core/workspace/platform/files_posix.cpp",
-    "src/core/workspace/platform/rename_mac.cpp",
-    "src/compute/producer/platform/tests/test_producer_operators_mac.cpp",
-    "src/protocol/net/platform/decimal_posix.cpp",
-    "src/protocol/net/platform/discovery_posix.cpp",
-    "src/protocol/platform/random_mac.cpp",
-    "tests/commands/platform/test_hub_app_mac.cpp",
-    "tests/commands/platform/test_live_wire_posix.cpp",
-    # CMake selects the Windows counterparts in caliper_system and the budget suite.
-    "src/protocol/platform/clock_mac.cpp",
-    "src/protocol/platform/memory_mac.cpp",
-    "src/protocol/platform/paths_mac.cpp",
-    "src/protocol/platform/pressure_mac.cpp",
-    "src/protocol/platform/process_posix.cpp",
-    "tests/commands/platform/budget_mac.cpp",
-    "tests/commands/platform/test_pressure_posix.cpp",
     # The Mac instrument session transfers a private socket over its inherited descriptor.
-    "src/core/stores/platform/service_channel_posix.cpp",
-    "src/core/stores/platform/query_files_posix.cpp",
-    "src/core/stores/platform/descriptor_mac.cpp",
     "tests/commands/test_service_proxies.cpp",
     # The POSIX client maps shared memory. Windows builds live_unsupported.cpp.
     "src/compute/live/live_client.cpp",
     "src/compute/live/discovery.cpp",
-    "src/compute/live/platform/publication_posix.cpp",
-    "src/compute/live/platform/publication_mac.cpp",
-    "src/compute/live/platform/reader_mac.cpp",
-    "src/compute/live/platform/ownership_mac.cpp",
-    "src/compute/live/platform/discovery_mac.cpp",
-    "src/compute/live/platform/test_live_mac.cpp",
     "src/compute/live/live_run.cpp",
     "src/compute/live/tests/test_live_posix.cpp",
     "src/runtime/live/live_core.cpp",
     "src/runtime/live/live_attach.cpp",
-    "src/protocol/net/platform/test_net_ws_posix.cpp",
-    "tests/commands/platform/test_hub_posix.cpp",
     # Windows maps named sections and excludes the POSIX session targets.
-    "src/compute/device/host/platform/segment_posix.cpp",
-    "src/compute/device/host/platform/backing_mac.cpp",
     "sdk/python/src/_live.cpp",
-    "src/app/api/platform/tests/test_api_posix.cpp",
     "tests/interface/test_live.cpp",
     "tests/interface/test_live_net.cpp",
     "tests/interface/test_live_views.cpp",
@@ -163,6 +126,37 @@ def off_on_windows(rel: str) -> bool:
 # Windows-only translation units, each with the macOS translation unit whose
 # include paths and definitions it shares (its target's).
 WINDOWS_ONLY = {
+    "src/runtime/renderer/platform/backend_win.cpp": "src/runtime/renderer/platform/backend_mac.cpp",
+    "src/runtime/instrument_process/platform/surface_unsupported.cpp": "src/app/main.cpp",
+    "src/cli/platform/tools_win.cpp": "src/cli/platform/tools_posix.cpp",
+    "src/app/alive/platform/device_names_desktop.cpp": "src/app/alive/platform/device_names_mac.cpp",
+    "src/app/api/platform/startup_win.cpp": "src/app/api/platform/startup_posix.cpp",
+    "src/app/pages/platform/recent_lock_win.cpp": "src/app/pages/platform/recent_lock_posix.cpp",
+    "src/app/pages/platform/tests/test_recent_win.cpp": "src/app/pages/platform/tests/test_recent_posix.cpp",
+    "src/app/platform/stream_win.cpp": "src/app/main.cpp",
+    "src/app/platform/background_process_other.cpp": "src/app/platform/background_process_mac.mm",
+    "src/app/platform/browser_other.cpp": "src/app/platform/browser_mac.cpp",
+    "src/app/platform/desktop_other.cpp": "src/app/platform/desktop_mac.cpp",
+    "src/app/platform/login_shell_env_other.cpp": "src/app/platform/login_shell_env_mac.cpp",
+    "src/app/platform/shortcuts_desktop.cpp": "src/app/platform/shortcuts_mac.cpp",
+    "src/app/platform/tests/test_login_shell_env_other.cpp": "src/app/platform/tests/test_login_shell_env_mac.cpp",
+    "sdk/cpp/src/platform/local_shm_win.cpp": "sdk/cpp/src/platform/local_shm_mac.cpp",
+    "sdk/cpp/src/platform/producer_unsupported.cpp": "sdk/cpp/src/platform/producer_mac.cpp",
+    "sdk/cpp/src/platform/run_link_win.cpp": "sdk/cpp/src/platform/run_link_posix.cpp",
+    "sdk/cpp/src/platform/tests/test_embed_win.cpp": "sdk/cpp/src/platform/tests/test_embed_mac.cpp",
+    "sdk/cpp/src/platform/tests/test_sending_win.cpp": "sdk/cpp/src/platform/tests/test_sending_mac.cpp",
+    "sdk/cpp/src/platform/tests/torch_audio_win.cpp": "sdk/cpp/src/platform/tests/torch_audio_mac.cpp",
+    "examples/mnist/platform/attach_other.cpp": "examples/mnist/platform/attach_mac.cpp",
+    "examples/mnist/platform/local_win.cpp": "examples/mnist/platform/local_posix.cpp",
+    "tests/commands/platform/blueprint_links_win.cpp": "tests/commands/platform/blueprint_links_posix.cpp",
+    "tests/interface/platform/load_win.cpp": "tests/interface/platform/load_posix.cpp",
+    "tests/interface/platform/test_embed_other.cpp": "tests/interface/platform/test_embed_mac.cpp",
+    "tests/interface/platform/stderr_win.cpp": "tests/interface/platform/stderr_posix.cpp",
+    "tests/interface/platform/test_export_win.cpp": "tests/interface/test_export.cpp",
+    "tests/support/platform/child_win.cpp": "tests/support/platform/child_posix.cpp",
+    "tests/support/platform/stacks_win.cpp": "tests/support/platform/stacks_mac.cpp",
+    "tests/support/platform/reference_other.cpp": "tests/support/platform/reference_mac.cpp",
+    "tests/support/platform/test_import_win.cpp": "tests/support/gfx/gfx_main.cpp",
     "src/runtime/ui/platform/symbol_face_none.cpp": "src/runtime/ui/platform/symbol_face_mac.cpp",
     "src/core/platform/crash_guard_win.cpp": "src/core/platform/crash_guard_posix.cpp",
     "src/core/platform/mouse_latency_unsupported.cpp": "src/runtime/instrument_host/instrument_loader.cpp",
@@ -363,6 +357,21 @@ def write_standins(base: str) -> list[str]:
         header.write('#include "core/workspace/platform/handles_win.h"\n')
     with open(os.path.join(base, "caliper_net_sockets.h"), "w") as header:
         header.write('#include "protocol/net/platform/sockets_win.h"\n')
+    # CMake copies these headers into the build tree. The Windows lane uses
+    # Windows handles, direct views and the CPU LibTorch package.
+    for name, source in {
+        "settings_file.h": "src/app/shell/platform/settings_win.h",
+        "caliper/detail/torch_device.hpp": "sdk/cpp/src/platform/torch_win.hpp",
+        "caliper/adapters/detail/pool.hpp": "sdk/instrument/platform/pool_cpu.hpp",
+        "caliper/adapters/detail/queue.hpp": "sdk/instrument/platform/queue_cpu.hpp",
+        "mnist_environment.hpp": "examples/mnist/platform/environment_win.hpp",
+        "mnist_device.hpp": "examples/mnist/platform/device_other.hpp",
+        "mnist_presentation.hpp": "examples/mnist/platform/presentation_other.hpp",
+        "mnist_viewer.hpp": "examples/mnist/platform/viewer_other.hpp",
+    }.items():
+        target = os.path.join(base, name)
+        os.makedirs(os.path.dirname(target), exist_ok=True)
+        shutil.copyfile(os.path.join(ROOT, source), target)
     return dirs
 
 
@@ -406,6 +415,9 @@ def translation_units(build: str) -> list[tuple[str, list[str], str]]:
         by_rel[os.path.relpath(f, ROOT)] = e
     units = []
     for rel, e in sorted(by_rel.items()):
+        # CMake excludes these units on Windows. Keep them as flag donors.
+        if "/platform/" in rel and rel.endswith(("_mac.cpp", "_posix.cpp")):
+            continue
         if not first_party(os.path.join(ROOT, rel)) or rel in MACOS_ONLY or off_on_windows(rel):
             continue
         if not rel.endswith((".cpp", ".cc", ".c")):
@@ -505,7 +517,7 @@ def check(unit, standins, keep):
     cmd = (["clang", "-E", "-target", "x86_64-pc-windows-msvc", "-fms-extensions", "-fms-compatibility",
             "-fms-compatibility-version=19.40", "-nostdinc", "-nostdinc++", "-U__clang__",
             "-Wno-builtin-macro-redefined", "-Wno-pragma-system-header-outside-header"]
-           + lang + ["-iquote", os.path.dirname(standins[0]), "-std=" + std] + ["-D" + d for d in EXTRA_DEFINES] + fl
+           + lang + ["-I", os.path.dirname(standins[0]), "-std=" + std] + ["-D" + d for d in EXTRA_DEFINES] + fl
            + sum((["-isystem", d] for d in standins), []) + [os.path.join(ROOT, rel)])
     r = subprocess.run(cmd, capture_output=True, text=True, cwd=ROOT)
     findings = []

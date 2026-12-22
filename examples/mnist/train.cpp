@@ -856,16 +856,16 @@ int main(int argc, char** argv) {
             }
         } else if (args.mode == "attach") {
             mnist::LocalViewer viewer(sess, is_hidden, argc > 0 ? argv[0] : nullptr);
-            auto poll = [&] { viewer.poll(); };
+            auto reap_viewer = [&] { viewer.poll(); };
             const double attach_wait = args.wait > 0.0 ? args.wait : 15.0;
-            if (!wait_for_viewer(attach_wait, poll, true)) {
+            if (!wait_for_viewer(attach_wait, reap_viewer, true)) {
                 std::cerr << viewer.timeout_notice();
                 std::cerr << std::fixed << std::setprecision(0) << attach_wait << " s\n";
                 rc = 3;
             } else {
                 result = run_training(model, optimizer, bundle, proj, device, args, nullptr, nullptr);
                 linger_session(effective_linger, result.steps);
-                poll();
+                reap_viewer();
             }
         } else if (args.mode == "connect") {
             std::cout << "stream " << sess.session_id() << " (pid " << sender_pid()
