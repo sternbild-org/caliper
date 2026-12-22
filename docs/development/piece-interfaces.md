@@ -942,6 +942,8 @@ The built-in MNIST workspace (`examples/mnist/`) ships five blueprint instrument
 4. **Digit Occlusion** ([MNIST](../examples/mnist.md#digit-occlusion)): Moves an occlusion square over a probe digit and shows the linked class scores through `run.eval`.
 5. **Spatial Robustness** ([MNIST](../examples/mnist.md#spatial-robustness)): Moves a translation handle over a probe digit and shows the prediction across nine shifts. It also shows the loss landscape over rotation and shift through `run.eval`.
 
+The build reads the current Stroke Evidence pins from the shipped blueprint. The controller also accepts the original combined set and the earlier two-lane set in saved workspaces. The five programs must use one complete set. If a pin does not match, the panel names the program and the incompatible piece version.
+
 Additional fixtures under `tests/support/fixtures/` (`tests/support/fixtures/signal_gain_explorer/` and `tests/support/fixtures/mnist_dashboard/`) verify offscreen capture, layout, and runtime checks across Caliper App and Caliper Web. [Instrument Design](../agents/instrument-design.md) explains the design method, reference breakdowns, readability budgets, and UI lint rules for UI pieces.
 
 ## Sandbox and Resource Limits

@@ -2891,6 +2891,7 @@ struct BlueprintRuntime::UiPanelStates {
     std::string stroke_attachment;
 #endif
     std::vector<ForeignPieceApproval> pending_foreign_approvals;
+    std::pair<std::string, PanelState> pin_notice;
     using CommandRefusal = std::pair<std::string, caliper_builder::Error>;
     std::map<std::string, CommandRefusal> command_refusals;  // by panel id (note_command_result)
     std::map<std::string, std::string> drawn_notices;    // by panel id, as the last draw showed them
@@ -3013,6 +3014,7 @@ struct BlueprintRuntime::UiPanelStates {
             command_refusals.erase(stroke->bindings.evidence);
         }
         stroke.reset();
+        pin_notice = {};
         checked_stroke = false;
 #endif
         // Revoke renderer loans before any source, evaluator or view goes away.
@@ -4413,7 +4415,8 @@ void BlueprintRuntime::draw(const ImRect& area, const BlueprintLook& L) {
         ui_states_->stroke_attachment != (run_ ? run_->control_session() : std::string{})))
         ui_states_->retire_live();
     if (ui_states_->live && history_ && !blueprint_preview_ && previews_.empty() && !ui_states_->checked_stroke) {
-        if (auto group = stroke::Bindings::from(shown)) {
+        stroke::PinMismatch mismatch;
+        if (auto group = stroke::Bindings::from(shown, &mismatch)) {
             // An individual preview can leave an ordinary draw in flight. It
             // must not supply the first inputs or pixels of a new group.
             for (const auto& [id, program] : group->programs) {
@@ -4423,6 +4426,9 @@ void BlueprintRuntime::draw(const ImRect& area, const BlueprintLook& L) {
             }
             ui_states_->stroke.emplace(std::move(*group), *history_);
             ui_states_->stroke_attachment = run_ ? run_->control_session() : std::string{};
+        } else if (!mismatch.pin.empty()) {
+            ui_states_->pin_notice = {mismatch.panel, {PanelStateKind::error, "Incompatible Piece",
+                                                      mismatch.pin + " in " + mismatch.program}};
         }
         ui_states_->checked_stroke = true;
     }
@@ -5107,6 +5113,7 @@ void BlueprintRuntime::draw(const ImRect& area, const BlueprintLook& L) {
                 e.view.command_notice = {PanelStateKind::error, command + " was refused",
                                          error.message.empty() ? error.code : error.message};
             }
+            if (ui_states_->pin_notice.first == lp.id) e.view.command_notice = ui_states_->pin_notice.second;
             BlueprintPanelFrame f = draw_blueprint_panel(e.view, r, L, textures_, band, header_right_);
             ui_states_->drawn_notices[lp.id] = f.notice;
 #ifndef __EMSCRIPTEN__

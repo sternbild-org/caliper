@@ -1,4 +1,5 @@
 #include "runtime/blueprint_runtime/stroke_evidence.h"
+#include "stroke_pins.gen.h"
 #include "runtime/blueprint_runtime/blueprint_runtime.h"
 #include "protocol/caliper_codes.gen.h"
 #include "protocol/base/load_log.h"
@@ -43,28 +44,35 @@ bool finite(const cb::TensorData& t) {
 
 }  // namespace
 
-std::optional<Bindings> Bindings::from(const cb::blueprint::Blueprint& bp) {
+std::optional<Bindings> Bindings::from(const cb::blueprint::Blueprint& bp, PinMismatch* mismatch) {
+    if (mismatch) *mismatch = {};
     if (bp.evaluation_owner.empty()) return {};
     struct Piece {
-        std::uint32_t version;
+        std::uint32_t legacy, combined, shipped;
         std::vector<std::string> slots;
         bool found = false;
     };
+    // Saved workspaces retain the two-lane release and the first combined release.
     std::map<std::string, Piece> pieces{
-        {"digit_draw_pad", {5, {"eval_input", "eval_probs"}}},
-        {"stroke_evidence", {2, {"eval_reply"}}},
-        {"conv_layer_maps", {3, {"eval_conv1", "eval_conv2", "eval_probs"}}},
-        {"pool_and_channel_detail", {3, {"eval_conv1", "eval_conv2", "eval_pool1", "eval_probs"}}},
-        {"dense_layer_response", {3, {"eval_conv1", "eval_conv2", "eval_pool1", "eval_probs",
-                                      "eval_fc1_pre", "eval_fc1", "eval_fc2"}}},
+        {"digit_draw_pad", {5, 6, current::digit_draw_pad, {"eval_input", "eval_probs"}}},
+        {"stroke_evidence", {2, 3, current::stroke_evidence, {"eval_reply"}}},
+        {"conv_layer_maps", {3, 4, current::conv_layer_maps, {"eval_conv1", "eval_conv2", "eval_probs"}}},
+        {"pool_and_channel_detail", {3, 4, current::pool_and_channel_detail,
+                                     {"eval_conv1", "eval_conv2", "eval_pool1", "eval_probs"}}},
+        {"dense_layer_response", {3, 4, current::dense_layer_response,
+                                  {"eval_conv1", "eval_conv2", "eval_pool1", "eval_probs",
+                                   "eval_fc1_pre", "eval_fc1", "eval_fc2"}}},
     };
     Bindings result;
-    result.combined = std::any_of(bp.programs.begin(), bp.programs.end(), [](const auto& program) {
-        return program.piece && program.piece->name == "digit_draw_pad" && program.piece->version == 6;
-    });
-    if (result.combined) {
-        for (auto& item : pieces) ++item.second.version;
-        pieces.at("stroke_evidence").slots.push_back("eval_reply_legacy");
+    bool shipped = true, saved = true;
+    PinMismatch problem;
+    for (const auto& program : bp.programs) {
+        if (!program.piece || program.piece->name != "stroke_evidence" || !program.panel) continue;
+        const auto* panel = bp.find_panel(*program.panel);
+        // The extra reply slot distinguishes the combined format even when the pad pin changes.
+        result.combined = panel && panel->bind.count("eval_reply_legacy");
+        if (result.combined) pieces.at("stroke_evidence").slots.push_back("eval_reply_legacy");
+        break;
     }
     for (const auto& program : bp.programs) {
         if (!program.piece || !program.panel) continue;
@@ -73,8 +81,13 @@ std::optional<Bindings> Bindings::from(const cb::blueprint::Blueprint& bp) {
         if (piece == pieces.end()) continue;
         const auto* panel = bp.find_panel(*program.panel);
         if (piece->second.found || !panel || panel->primitive != cb::blueprint::Primitive::ui ||
-            ref.from != cb::blueprint::PieceFrom::workspace || ref.version != piece->second.version ||
+            ref.from != cb::blueprint::PieceFrom::workspace ||
             !result.programs.emplace(panel->id, program.id).second) return {};
+        const auto& versions = piece->second;
+        shipped &= result.combined && ref.version == versions.shipped;
+        saved &= ref.version == (result.combined ? versions.combined : versions.legacy);
+        if (!shipped && !saved && problem.pin.empty())
+            problem = {panel->id, program.id, ref.name + "@" + std::to_string(ref.version)};
         if (ref.name == "digit_draw_pad") result.pad = panel->id;
         if (ref.name == "stroke_evidence") result.evidence = panel->id;
         piece->second.slots.push_back("eval_result");
@@ -98,6 +111,11 @@ std::optional<Bindings> Bindings::from(const cb::blueprint::Blueprint& bp) {
         piece->second.found = true;
     }
     if (result.programs.size() != pieces.size()) return {};
+    // A different instrument can reuse individual pieces. Diagnose pins only after all roles match.
+    if (!problem.pin.empty()) {
+        if (mismatch) *mismatch = std::move(problem);
+        return {};
+    }
     return result;
 }
 

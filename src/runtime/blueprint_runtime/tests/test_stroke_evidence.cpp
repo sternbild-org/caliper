@@ -129,6 +129,10 @@ TEST_CASE("Stroke Evidence requires the versioned group and all its activation b
     auto prior = bp;
     --prior.programs.front().piece->version;
     CHECK_FALSE(Bindings::from(prior));
+    prior.programs.pop_back();
+    PinMismatch mismatch;
+    CHECK_FALSE(Bindings::from(prior, &mismatch));
+    CHECK(mismatch.pin.empty());
     for (auto& p : bp.panels) p.bind.erase("eval_conv1");
     CHECK_FALSE(Bindings::from(bp));
     CHECK_FALSE(read_full(full('a', 0, true)));
@@ -140,6 +144,14 @@ TEST_CASE("Live Stroke Evidence selects one complete publication or an older leg
     const auto group = Bindings::from(bp).value();
     REQUIRE(group.combined);
     CHECK_FALSE(Bindings::from(instrument())->combined);
+    auto first_combined = bp;
+    for (auto& program : first_combined.programs) {
+        if (program.piece->name != "pool_and_channel_detail") continue;
+        program.piece->version = 4;
+        program.piece->hash = "sha256:c85a538b5a09d406f4140d9f101832ff0af31afd089aadcc89a99091218b16fe";
+    }
+    REQUIRE(Bindings::from(first_combined));
+    CHECK(Bindings::from(first_combined)->combined);
     auto mixed = bp;
     --mixed.programs.back().piece->version;
     CHECK_FALSE(Bindings::from(mixed));
@@ -1447,6 +1459,47 @@ struct Surface {
         return false;
     }
 };
+
+TEST_CASE("Live Stroke Evidence names an incompatible pin after a workspace piece update") {
+    const auto workspace = blueprint_test::fresh_dir("stroke-piece-update");
+    auto session = exemplar_test::open_test_session(workspace, true);
+    exemplar_test::copy_pieces_dir(CALIPER_EXAMPLES_DIR "/mnist", workspace);
+    exemplar_test::invoke_ok(*session, "blueprint.new");
+    exemplar_test::invoke_ok(*session, "blueprint.set_text", {{"text", instrument_text()}});
+    session->history().select_run("run");
+    Surface surface;
+    ImGui::GetIO().DisplaySize = {2400, 1300};
+    caliper_host::SessionPanelSource source(*session);
+    caliper_host::BlueprintTextures textures;
+    caliper_host::BlueprintRuntime runtime(textures, true);
+    runtime.set_isolated(workspace, true);
+    runtime.set_instrument_state(&session->values(), &session->history());
+    runtime.set_source(&source);
+    auto draw = [&] {
+        runtime.set_blueprint(session->displayed_open_blueprint()->blueprint);
+        surface.frame([&] {
+            runtime.draw(ImRect({0, 0}, ImGui::GetIO().DisplaySize), {});
+            return true;
+        });
+    };
+    draw();
+    REQUIRE(runtime.stroke_controller());
+    auto piece = exemplar_test::invoke_ok(*session, "piece.show",
+        {{"from", "workspace"}, {"name", "dense_layer_response"}}).at("piece");
+    const auto version = piece.at("version");
+    piece.erase("version");
+    piece.erase("hash");
+    const auto update = exemplar_test::invoke_ok(*session, "piece.update", {{"piece", piece}, {"base_version", version}});
+    draw();
+    CHECK_FALSE(runtime.stroke_controller());
+    const auto message = runtime.panel_notice("dense_layers");
+    CHECK(message.find("dense_layers_ui") != std::string::npos);
+    CHECK(message.find("dense_layer_response@" + update.at("version").dump()) != std::string::npos);
+    exemplar_test::invoke_ok(*session, "blueprint.set_text", {{"text", instrument_text()}});
+    draw();
+    CHECK(runtime.stroke_controller());
+    CHECK(runtime.panel_notice("dense_layers").empty());
+}
 
 TEST_CASE("Live Stroke Evidence shares the watch refusal and recovery with the viewer snapshot") {
     auto opened = exemplar_test::open_test_session(blueprint_test::fresh_dir("stroke-watch-notice"), true);

@@ -15,6 +15,15 @@ if(NOT TARGET caliper_builder_session)
     return()
 endif()
 
+# Read the shipped pins at build time. A saved workspace can still use an older set.
+find_package(Python3 REQUIRED COMPONENTS Interpreter)
+set(stroke_blueprint "${CMAKE_SOURCE_DIR}/examples/mnist/instruments/stroke_evidence/stroke_evidence.blueprint.toml")
+set(stroke_pins "${CMAKE_CURRENT_BINARY_DIR}/stroke_pins.gen.h")
+add_custom_command(OUTPUT "${stroke_pins}"
+    COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/stroke_pins.py" "${stroke_blueprint}" "${stroke_pins}"
+    DEPENDS "${stroke_blueprint}" "${CMAKE_CURRENT_SOURCE_DIR}/stroke_pins.py"
+    VERBATIM)
+
 # caliper_sternbild_ui, the house style and fonts (src/runtime/ui) that the
 # runtime draws with, is defined in the root CMakeLists.txt beside the caliper
 # executable, which links the same library.
@@ -25,6 +34,7 @@ add_library(caliper_blueprint_runtime STATIC
     blueprint_prepare.cpp
     blueprint_runtime.cpp
     stroke_evidence.cpp
+    "${stroke_pins}"
     blueprint_session_source.cpp
     blueprint_offscreen.cpp
     blueprint_entities.cpp
@@ -37,7 +47,7 @@ add_library(caliper_blueprint_runtime STATIC
     # blueprint page, Caliper Web's page and the parity tools draw with.
     ${CMAKE_SOURCE_DIR}/src/runtime/loading/workspace_loading_surfaces.cpp
     ${CMAKE_SOURCE_DIR}/src/runtime/live/ui_scene_host.cpp)
-target_include_directories(caliper_blueprint_runtime PUBLIC ${CMAKE_SOURCE_DIR}/src)
+target_include_directories(caliper_blueprint_runtime PUBLIC ${CMAKE_SOURCE_DIR}/src PRIVATE ${CMAKE_CURRENT_BINARY_DIR})
 target_link_libraries(caliper_blueprint_runtime
     PUBLIC libcaliper caliper_builder_session caliper_sternbild_ui caliper_ui_imgui
     PRIVATE caliper_audio_engine)
