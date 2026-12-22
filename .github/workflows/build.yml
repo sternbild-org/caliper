@@ -963,7 +963,7 @@ jobs:
         id: sccache
         uses: ./.github/actions/compiler-cache
         with:
-          configuration: linux-build  # The archives of main have this name.
+          configuration: linux
       # The CPU gate needs the builder and no GPU toolkit or Torch archive.
       - &configure-linux
         name: Configure

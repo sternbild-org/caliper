@@ -66,7 +66,7 @@ jobs:
     runs-on: macos-15  # Apple Silicon LibTorch and the Metal device of run 50759850291.
     env:
       SANITIZER: asan
-      OBJECTS: asan-all  # The archives of main have this name.
+      OBJECTS: asan
       SUITES: ${{ matrix.suites }}
     steps: &sanitizer-steps
       - if: needs.scope.result != 'success'
@@ -222,7 +222,7 @@ jobs:
       matrix:
         include:
           - sanitizer: asan
-            objects: asan-all
+            objects: asan
           - sanitizer: tsan
             objects: tsan-main
     runs-on: macos-15
