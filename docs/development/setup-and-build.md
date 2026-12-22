@@ -254,6 +254,10 @@ Caliper JS assets and graphics-layer shaders use dedicated generator scripts so 
 
 ### Caliper JS Bundles
 
+[Source Boundaries](ci.md#source-boundaries) lists the separate tools for import checks.
+After a dependency update in `tools/boundaries/web/`, run `node tools/boundaries/web/lock.mjs` from the repository root.
+This removes personal links from package metadata and keeps the integrity data for `npm ci`.
+
 The browser build combines the Caliper JS entry points in `sdk/js/` with the Caliper Web pages in `web/src/`.
 The WebAssembly module has a separate build in `web/wasm/`.
 
