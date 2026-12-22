@@ -3353,7 +3353,7 @@ copies = [{ file = "src/env_use.cpp", pattern = "CALIPER_SINGLE" }]
         # registry/names.toml and the generated naming page hold every retired word by design.
         self.assertNotIn("in registry/names.toml:", stderr)
         self.assertNotIn(registry.NAMES_DOC_REL, stderr)
-        scanned = {rel for _, rel in registry._iter_retired_scan_files(self.root)}
+        scanned = {rel for rel, _ in registry._retired_tree_texts(self.root)}
         self.assertNotIn("registry/names.toml", scanned)
         self.assertNotIn(registry.NAMES_DOC_REL, scanned)
         self.assertIn("sdk/js/element.ts", scanned)

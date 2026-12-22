@@ -1,18 +1,20 @@
 """Check OS and GPU branches in shared C, C++, Objective-C and CUDA sources."""
 
-from pathlib import Path
+from collections import Counter, defaultdict
+from pathlib import PurePosixPath
 import re
 
-from tools.boundaries.check import sources
+from tools import git_base
+from tools.boundaries.check import NATIVE
 from tools.registry_devices import adapter_folders
 
-FOLDERS = ("src", "sdk", "examples", "web", "tests", "tools", "cmake")
+FOLDERS = {"src", "sdk", "examples", "web", "tests", "tools", "cmake"}
 
 # System Architecture, Extension Rules and Device Adapters. The registry
 # and adapter interface live one level above the implementations and are
 # shared. The recording backend implements no graphics interface.
-PLATFORMS = (Path("src/core/platform"), Path("src/app/platform"))
-ADAPTERS = adapter_folders()
+PLATFORMS = (PurePosixPath("src/core/platform"), PurePosixPath("src/app/platform"))
+ADAPTERS = tuple(PurePosixPath(folder) for folder in adapter_folders())
 BACKENDS = {"metal_backend", "vulkan_backend", "webgpu_backend"}
 
 # Match components of compiler and build macros, including vendor header
@@ -36,10 +38,13 @@ COMMENTS = re.compile(
 CONDITION = re.compile(r"^[ \t]*#[ \t]*((?:if|elif)(?:n?def)?\b[^\n]*)", re.M)
 
 
-def shared(path):
+def shared(name):
+    path = PurePosixPath(name)
+    if path.suffix not in NATIVE or path.parts[0] not in FOLDERS:
+        return False
     if any(folder in path.parents for folder in PLATFORMS + ADAPTERS):
         return False
-    return not (path.parent == Path("src/compute/gfx") and path.stem in BACKENDS)
+    return not (path.parent == PurePosixPath("src/compute/gfx") and path.stem in BACKENDS)
 
 
 def conditions(source):
@@ -55,12 +60,41 @@ def conditions(source):
             yield " ".join(directive.split())
 
 
-def scan(root):
+def count(texts):
+    """Count each condition in each file. The condition is the detail, thus it does not name a path."""
     checked = False
-    for path in sources(root, FOLDERS):
-        if shared(path):
-            checked = True
-            for condition in conditions((root / path).read_text()):
-                yield path.as_posix(), condition
+    files = defaultdict(Counter)
+    for path, text in texts:
+        checked = True
+        for condition in conditions(text):
+            files[condition][path] += 1
     if not checked:
         raise ValueError("No shared sources for platform conditions")
+    return files
+
+
+def growth(now, then):
+    """Yield each condition that has more uses than at the base, with the files that gained a use."""
+    for condition, files in sorted(now.items()):
+        before = then.get(condition, Counter())
+        # The total ignores the path, thus a move, a split or an extraction
+        # passes. The total of one condition cannot pay for another one.
+        if files.total() > before.total():
+            gained = ", ".join(sorted(files - before))
+            yield f"#{condition}: {files.total()} uses, {before.total()} at the base. More uses in: {gained}"
+
+
+def uses(root):
+    """Yield the files that still hold conditions, for the work that removes them."""
+    files = sum(count(git_base.tree_texts(root, shared)).values(), Counter())
+    for path, total in sorted(files.items()):
+        yield f"{path}: {total}"
+
+
+def check(root, base):
+    commit = git_base.resolve(root, base, "The platform condition check")
+    now = count(git_base.tree_texts(root, shared))
+    then = count(git_base.base_texts(root, commit, shared))
+    files = sum(now.values(), Counter())
+    print(f"platform: {files.total()} conditions in {len(files)} files, compared with {commit[:12]}")
+    return list(growth(now, then))
