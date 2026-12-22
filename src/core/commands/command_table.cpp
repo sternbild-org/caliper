@@ -1,6 +1,7 @@
 #include <core/commands/command_table.h>
 
 #include "core/commands/command_rows.gen.h"
+#include "core/commands/former_names.gen.h"
 
 #include <exception>
 #include <utility>

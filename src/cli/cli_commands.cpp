@@ -3,6 +3,7 @@
 #include "cli/cli.h"
 #include "agent/mcp/app_client.h"
 #include "core/commands/command_table.h"
+#include "core/commands/former_names.gen.h"
 #include "core/commands/schema.h"
 #include "core/end.h"
 #include "core/events_json.gen.h"
@@ -14,9 +15,11 @@ namespace cb = caliper_builder;
 using nlohmann::json;
 
 bool command_group(const std::string& group) {
-    for (const auto& d : cb::command_table())
-        if (d.name.substr(0, d.name.find('.')) == group) return true;
-    return false;
+    const auto holds = [&](std::string_view name) { return name.substr(0, name.find('.')) == group; };
+    // A rename can take the last command out of a group.
+    return std::any_of(cb::command_table().begin(), cb::command_table().end(), [&](const auto& d) { return holds(d.name); }) ||
+           std::any_of(cb::generated::kFormerNames.begin(), cb::generated::kFormerNames.end(),
+                       [&](const auto& f) { return holds(f.former); });
 }
 
 namespace {
@@ -166,7 +169,7 @@ int run_command(const CommandLine& cl, const CliContext& ctx, std::ostream& out,
             if (d.name.rfind(prefix, 0) == 0) out << d.name.substr(prefix.size()) << "  " << d.brief << '\n';
         return 0;
     }
-    const auto* d = cb::find_command_descriptor(prefix + words[1]);
+    const auto* d = cb::find_command_descriptor(cb::current_command_name(prefix + words[1]));
     if (!d) {
         err << "Unknown command " << prefix << words[1] << '\n';
         return 2;

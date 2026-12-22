@@ -446,10 +446,10 @@ CommandOutput CommandRegistry::call(const Entry& entry, const CommandInvocation&
 }
 
 CommandResult CommandRegistry::invoke(CommandInvocation inv) {
-    // A former name becomes the name of the command now before the queue, the
-    // policy, the journal and the handler see the invocation.
-    if (const std::string_view now = current_command_name(inv.name); now != inv.name) inv.name = std::string(now);
-    return queue_ ? queue_->invoke(std::move(inv)) : dispatch(std::move(inv));
+    if (queue_) return queue_->invoke(std::move(inv));
+    // Without a queue, nothing has read a former name yet.
+    inv.name = std::string(current_command_name(inv.name));
+    return dispatch(std::move(inv));
 }
 
 CommandResult CommandRegistry::dispatch(CommandInvocation inv) {

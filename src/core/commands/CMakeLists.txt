@@ -27,3 +27,13 @@ caliper_builder_add_tests(commands
         tests/test_worked.cpp
         tests/test_permissions.cpp
     LIBS caliper_builder_commands caliper_builder_catalog)
+
+# No command has a former name, thus this program compiles the table with the
+# synthetic names of tests/former_names. The table here replaces the member of
+# the library.
+if(BUILD_TESTS)
+    caliper_builder_add_tests(former_names
+        SOURCES tests/test_former_names.cpp command_table.cpp
+        LIBS caliper_builder_commands)
+    target_include_directories(caliper_builder_former_names_tests BEFORE PRIVATE tests/former_names)
+endif()

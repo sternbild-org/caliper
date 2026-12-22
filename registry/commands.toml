@@ -30,7 +30,7 @@
 #   claims        The resources that the command needs besides the history. A read-only query claims none.
 #   errors        The refusal codes of registry/codes.toml that the summary of the command names as its own.
 #                 The list is not complete: a handler can return a code that its row does not state yet.
-#   former_names  Earlier names that the command layer still reads, each with the wire version of the rename.
+#   former_names  Earlier names that the command layer still reads. since gives the Caliper release of the rename.
 #
 # Add a new row at the end. Agents get their strict tools by row order, and
 # an insertion changes the tools of each agent that runs.

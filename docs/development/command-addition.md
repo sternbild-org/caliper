@@ -39,6 +39,10 @@ The deferred interpretation commands are the `feature`, `trace` and `patch` grou
 
 ## Command Rules and Tool Order
 
+For a rename, change `name` and add the old name to `former_names` of the same row. The key `since` gives the Caliper release of the rename.
+A request, a saved permission rule, a journal event and a verb of Caliper CLI can then use the old name.
+The command table on the wire and the MCP tools have only the new name.
+
 The `callers` key of a row lists the limited callers of Caliper API that can send the command.
 Add `viewer` for the viewer token or `session` for the browser session only when that caller needs the command.
 Without the key, neither caller can send it. The `agents` key controls the right of an agent.

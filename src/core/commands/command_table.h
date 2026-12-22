@@ -31,9 +31,9 @@ const std::vector<CommandDescriptor>& command_table();
 const CommandDescriptor* find_command_descriptor(std::string_view name);
 
 // The name of a command now. A row of the table states the names that a
-// command had before a rename, and the command layer reads such a name for
-// one wire version. Each place where a name enters calls this function: an
-// invocation, a journal event and a saved permission rule. Thus all other
+// command had before a rename (former_names.gen.h). Each place where a name
+// enters reads it: a request, a direct submission to the queue, a journal
+// event, a saved permission rule and a verb of Caliper CLI. Thus all other
 // code knows one name per command. Returns `name` itself when it is not a former name.
 std::string_view current_command_name(std::string_view name);
 

@@ -91,6 +91,23 @@ class McpGeneratorTest(unittest.TestCase):
         rendered = registry_command_docs.render_reference(data)
         self.assertIn("defines 2 commands across 2 groups: 1 MCP tools for agents and 1 session-only commands.", rendered)
 
+    def test_former_name_stays_with_its_row(self):
+        data = registry.load_registry(self.root, "commands")
+        row = next(row for row in data["commands"] if row["name"] == "panel.data")
+        release = data["_versions"]["entries"]["product"]["value"]
+        row["former_names"] = [{"name": "plot.data", "since": release}]
+        registry_commands.validate(data)
+        self.assertIn('{"plot.data", "panel.data"},', registry_commands.render_former_names_header(data))
+        self.assertNotIn("plot.data", registry_commands.render_table_json(data))
+        self.assertIn("Former names include `plot.data`.", registry_command_docs.render_reference(data))
+        later = f"{int(release.split('.')[0]) + 1}.0.0"
+        for bad, why in ((("panel.create", release), "twice"), (("no dot", release), "former name"),
+                         (("plot.data", later), "release"), (("plot.data", "3.2"), "release")):
+            row["former_names"] = [{"name": bad[0], "since": bad[1]}]
+            with self.assertRaisesRegex(ValueError, why):
+                registry_commands.validate(data)
+                registry_commands.build(data)
+
     def test_limited_callers_reach_the_api_header_and_the_reference(self):
         data = registry.load_registry(self.root, "commands")
         row = next(row for row in data["commands"] if row["name"] == "panel.data")

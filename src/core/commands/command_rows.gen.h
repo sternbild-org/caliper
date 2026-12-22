@@ -1720,13 +1720,4 @@ inline constexpr CommandRow kCommandRows[] = {
      false, false, false, false, false, false, CommandEffect::change, JobUse::never, ResourceClaims{}},
 };
 
-// A name that a command had before its rename, with its name now.
-struct FormerName {
-    const char* former;
-    const char* name;
-};
-
-inline constexpr std::array<FormerName, 0> kFormerNames{{
-}};
-
 }  // namespace caliper_builder::generated

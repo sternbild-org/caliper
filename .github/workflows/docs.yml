@@ -13,7 +13,7 @@ on:
             'cmake/Dependencies.cmake', 'web/package.json', 'web/docs-embed/**',
             'web/wasm/emscripten-version.txt', 'AGENTS.md', 'CLAUDE.md', 'CONTRIBUTING.md', 'README.md',
             'src/core/commands/command_table.json', 'src/core/commands/command_rows.gen.h',
-            'src/app/api/command_callers.gen.h',
+            'src/core/commands/former_names.gen.h', 'src/app/api/command_callers.gen.h',
             'tools/registry_commands.py', 'tools/registry_command_types.py', 'tools/registry_command_docs.py',
             'tools/registry_command_bindings.py', 'sdk/python/caliper/agent/_commands_gen.py',
             'src/compute/programs/piece.h',
