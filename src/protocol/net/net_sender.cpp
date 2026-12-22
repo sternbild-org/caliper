@@ -1269,7 +1269,7 @@ void NetSender::closed_link(ConnId id, const Event& result) {
             info.set("requested_code", result.requested->code);
             info.set("requested_reason", result.requested->reason);
         }
-        info.set("delivery", result.delivery == Delivery::Delivered ? "delivered" : "lost");
+        info.set("delivery", result.delivery == Delivery::Sent ? "sent" : "lost");
         info.set("unsent_bytes", static_cast<int64_t>(result.unsent_bytes));
         info.set("code", result.code);
         info.set("reason", result.reason);

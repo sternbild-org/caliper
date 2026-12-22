@@ -1526,7 +1526,7 @@ def test_shutdown_with_frames_queued(server, mode, end_request):
     run(go())
     end = server.stats()["last_close"]
     assert end["requested_reason"] == (w.BYE_CANCELLED if end_request == "second-stop" else w.BYE_NORMAL)
-    assert end["delivery"] == ("lost" if abort else "delivered")
+    assert end["delivery"] == ("lost" if abort else "sent")
     assert (end["unsent_bytes"] > 0) == abort
     assert server.closed and caliper._server is None
     with pytest.raises(OSError):
@@ -2715,7 +2715,7 @@ def test_close_interval_ends_a_peer_that_never_answers(server, monkeypatch):
         server.close()
         end = server.stats()["last_close"]
         assert end["requested_reason"] == w.BYE_NORMAL
-        assert end["delivery"] == "delivered" and end["unsent_bytes"] == 0
+        assert end["delivery"] == "sent" and end["unsent_bytes"] == 0
         assert viewer.expect(lambda m: isinstance(m, w.Bye), "BYE").reason == w.BYE_NORMAL
         assert viewer.next() is None and viewer.close_code == w.CLOSE_NORMAL
         assert viewer.s.recv(1) == b""       # the end of the stream and no reset
@@ -2757,7 +2757,7 @@ def test_native_close_drains_two_frames_through_one_socket_slot(mode, monkeypatc
     try:
         run(go())
         result = server.stats()["last_close"]
-        assert result["delivery"] == "delivered" and result["unsent_bytes"] == 0
+        assert result["delivery"] == "sent" and result["unsent_bytes"] == 0
     finally:
         server.close()
 

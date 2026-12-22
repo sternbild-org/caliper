@@ -192,7 +192,7 @@ struct CloseRequest {
     std::string reason;
 };
 
-enum class Delivery { Lost, Delivered };
+enum class Delivery { Lost, Sent };
 
 struct Event {
     enum class Type {
@@ -219,7 +219,7 @@ struct Event {
                                 // (403, ...), 0 when the upgrade was not refused
     bool initiated_here = false;   // Closed: this side started the close
     std::optional<CloseRequest> requested;  // First local decision, even after a socket error.
-    Delivery delivery = Delivery::Lost;     // Local write result, without a peer acknowledgment.
+    Delivery delivery = Delivery::Lost;     // Sent: the socket took all output. No peer receipt.
     size_t unsent_bytes = 0;
 };
 

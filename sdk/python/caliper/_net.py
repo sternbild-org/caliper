@@ -1833,7 +1833,7 @@ class _Listener:
         link.recorded = True
         self.s._last_close = {
             "id": link.id, "requested_reason": self.s._end_reason,
-            "delivery": "delivered" if sent and not unsent else "lost", "unsent_bytes": unsent,
+            "delivery": "sent" if sent and not unsent else "lost", "unsent_bytes": unsent,
         }
 
     async def goodbye(self, ws, link):

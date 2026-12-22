@@ -555,7 +555,7 @@ private:
 struct ConnectionEnd {
     uint64_t connection = 0;
     std::string reason;
-    bool delivered = false;
+    bool sent = false;   // The socket took all output through the close frame.
     size_t unsent_bytes = 0;
 };
 

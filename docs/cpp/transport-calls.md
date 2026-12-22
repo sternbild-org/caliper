@@ -30,7 +30,7 @@ void abort();
 
 Call `close()` to send queued data, BYE and the close frame in order. Call `abort()` from another thread to interrupt the wait. The destructor requests an abort with reason `shutdown` if the owner did not close the session.
 
-After a connection ends, `last_close()` returns its `connection` number, first `reason`, `delivered` flag and `unsent_bytes`. Before the first end it returns no value. The flag describes [socket output](../reference/wire-protocol.md#close-codes). A peer sends no receipt.
+After a connection ends, `last_close()` returns its `connection` number, first `reason`, `sent` flag and `unsent_bytes`. Before the first end it returns no value. The flag is true when the socket took all output through the [close frame](../reference/wire-protocol.md#close-codes). A peer sends no receipt.
 
 ## Local Shared Memory Calls
 

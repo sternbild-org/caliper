@@ -34,7 +34,7 @@ The server binds to `127.0.0.1` on an available port (or a specific `port=`), ge
 
 An orderly close waits for socket output and the peer close or a link failure. Blocked output with no progress for 60 seconds, or a close frame with no answer for 10 seconds, is a link failure. To interrupt a close, call `server.abort()` from another thread. Abort discards queued output and never waits for the viewer. The first request sets the reason. A second stop interrupts the wait.
 
-After a close, `server.stats()["last_close"]` gives the result of the last connection. The field `requested_reason` identifies the first local request. The field `delivery` gives `delivered` or `lost`, and `unsent_bytes` counts bytes left in the queue. See [Close Codes](../reference/wire-protocol.md#close-codes) for the peer response.
+After a close, `server.stats()["last_close"]` gives the result of the last connection. The field `requested_reason` identifies the first local request. The field `delivery` gives `sent` when the socket took all output through the close frame, and otherwise `lost`. The field `unsent_bytes` counts bytes left in the queue. See [Close Codes](../reference/wire-protocol.md#close-codes) for the peer response.
 
 ### Stream Listing
 
