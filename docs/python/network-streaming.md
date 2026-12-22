@@ -33,13 +33,13 @@ Multiple producers can stream to one hub, and multiple viewers can watch that hu
 
 ## Calls and Transports
 
-A script calls `show()`, `points()`, `series()`, `histogram()`, `scene()`, and `watch()` once, regardless of which viewers attach. Each route checks attachment, rate limits and available space before it accepts a snapshot. Local sessions write to shared memory and in-process windows use a local render thread ([Live Sessions](live-streaming.md)). The network route sends copies over a loopback WebSocket.
+A script calls `show()`, `points()`, `series()`, `histogram()`, `scene()`, and `watch()` once, regardless of which viewers attach. Routes can skip snapshots when no viewer watches, the interval has not elapsed or space is short. The server can still collect series values, and a scene can retain static data for later viewers. Local sessions write to shared memory and in-process windows use a local render thread ([Live Sessions](live-streaming.md)). The network route sends copies over a loopback WebSocket.
 
 The view calls use the same names and arguments. A network subscription can further limit the update rate. On a system with all three viewers, the same training script can display in Caliper App, a notebook widget, and Caliper JS at the same time.
 
 Local transports share physical tensor pages with zero copies ([Zero-Copy Tensors](zero-copy-tensors.md)). The network route uses host memory to encode each snapshot as a binary wire frame.
 
-In a browser, each `<caliper-view>` element selects its renderer per view ([Renderer Selection](../web/browser-elements.md#renderer-selection)). When WebGPU provides an adapter and the WebAssembly views are installed, Caliper's compiled views draw heatmaps, images, points, series, histograms, and scenes on the GPU. Otherwise, supported views use Canvas 2D and scenes show a notice. Both paths share selection, picking, and hover gestures in source coordinates, so `widget.selection` and `server.events()` never depend on the browser renderer.
+In a browser, each `<caliper-view>` element selects its renderer per view ([Renderer Selection](../web/browser-elements.md#renderer-selection)). In automatic mode, a single supported view from a URL or replay can use WebAssembly when WebGPU supplies an adapter. The element must also find the assets and mount the view. Without a WebAssembly handle, the element uses Canvas 2D for supported views and shows a notice for scenes. Both paths share selection, picking, and hover gestures in source coordinates, so `widget.selection` and `server.events()` never depend on the browser renderer.
 
 ## Device-Side Reduction
 
@@ -53,7 +53,7 @@ Each snapshot carries the newest state of one view together with a sequence numb
 
 Producer state updates for controls, selections, view lists, program states, and session lists also coalesce in place while a slow socket drains. Slow viewers thus stay connected instead of a disconnect with close code 1008.
 
-Series use deltas. Scene resources also have their own delivery order. Each series message carries an absolute start index and a bounded chunk of new values. The sender combines pending values, but a slow subscriber can miss values that expire from the ring.
+Series use deltas. Scene resources also have their own delivery order. Each series message carries an absolute start index and a bounded chunk of values. A hub can send part of a series again after a change to a value with a step stamp. The sender combines pending values, but a slow subscriber can miss values that expire from the ring.
 
 The producer retains the newest 1,048,576 values per series whether or not a viewer subscribes, exceeding the protocol minimum of 4,096. A viewer that joins late receives that retained history first and then continues with live deltas. Because every delta carries an absolute index, a late viewer draws the exact same curve.
 
@@ -65,7 +65,7 @@ An MPS view call queues device-side reduction and a non-blocking copy into pinne
 
 To minimize GIL contention, `caliper._netio` moves HTTP serving, framing, coalescing, and socket sends onto a C++ thread ([Native Modules](native-modules.md)). Due views snapshot together on a shared tick. When a watched script calls `caliper.step()` with GPU programs active, the adaptive cadence controller sets those ticks. Fast loops typically tick a few times per second while every series value arrives in batches ([Views in the Cadence](../agents/gpu-programs.md#views-in-the-cadence)). Scripts without `caliper.step()` tick on the clock at up to 60 Hz.
 
-Individual view rates and viewer `max_rate` settings throttle subscriptions down without raising the tick rate. With no `caliper._netio`, the server announces the fallback to the Python sender. Set `CALIPER_NETIO=0` to select that sender without the notice. Measured overhead for both senders appears in [Platform and Memory](../development/platform-and-memory.md#live-streaming).
+Individual view rates and viewer `max_rate` settings throttle subscriptions down without raising the tick rate. When a new server falls back to Python because `caliper._netio` is absent, it announces the fallback once per process. Set `CALIPER_NETIO=0` before server creation to select Python without the notice. An existing sender stays in use. Measured overhead for both senders appears in [Platform and Memory](../development/platform-and-memory.md#live-streaming).
 
 ## Remote CUDA Streams
 
