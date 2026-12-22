@@ -3253,6 +3253,7 @@ HANDLERS: dict[str, RegistryHandler] = {
         full_targets=(
             FullTarget(rel=registry_commands.TABLE_JSON_REL, render=registry_commands.render_table_json),
             FullTarget(rel=registry_commands.ROWS_HEADER_REL, render=registry_commands.render_rows_header),
+            FullTarget(rel=registry_commands.CALLERS_HEADER_REL, render=registry_commands.render_callers_header),
             FullTarget(rel=registry_command_docs.REFERENCE_REL, render=registry_command_docs.render_reference),
             FullTarget(rel=registry_command_bindings.PYTHON_REL, render=registry_command_bindings.render_python),
             FullTarget(rel=registry_command_bindings.PROBES_REL, render=registry_command_bindings.render_probes),

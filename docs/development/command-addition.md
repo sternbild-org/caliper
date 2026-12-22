@@ -39,6 +39,10 @@ The deferred interpretation commands are the `feature`, `trace` and `patch` grou
 
 ## Command Rules and Tool Order
 
+The `callers` key of a row lists the limited callers of Caliper API that can send the command.
+Add `viewer` for the viewer token or `session` for the browser session only when that caller needs the command.
+Without the key, neither caller can send it. The `agents` key controls the right of an agent.
+
 The internal Caliper Py binding in `sdk/python/caliper/agent/_commands_gen.py` supplies a request function for each row.
 Its return type identifies the reply. A `Job[T]` receipt gives the job ID for a result of type `T`.
 

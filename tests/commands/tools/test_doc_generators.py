@@ -91,6 +91,21 @@ class McpGeneratorTest(unittest.TestCase):
         rendered = registry_command_docs.render_reference(data)
         self.assertIn("defines 2 commands across 2 groups: 1 MCP tools for agents and 1 session-only commands.", rendered)
 
+    def test_limited_callers_reach_the_api_header_and_the_reference(self):
+        data = registry.load_registry(self.root, "commands")
+        row = next(row for row in data["commands"] if row["name"] == "panel.data")
+        row["callers"] = ["session"]
+        viewer, session = registry_commands.render_callers_header(data).split("kSessionCommands")
+        self.assertNotIn('"panel.data"', viewer)
+        self.assertIn('"panel.data"', session)
+        page = registry_command_docs.render_reference(data)
+        section = page.split("### `panel.data`\n")[1].split("\n### ")[0]
+        self.assertIn("**Callers** Person, Agent, Browser session\n", section)
+        for bad in (["unknown"], ["session", "viewer"], ["viewer", "viewer"], "viewer"):
+            row["callers"] = bad
+            with self.assertRaisesRegex(ValueError, "panel.data.*callers"):
+                registry_commands.validate(data)
+
     def test_drift_fails(self):
         self.out.write_text("changed\n", encoding="utf-8")
         problems = registry.check_registries(self.root, ["commands"])

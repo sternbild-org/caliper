@@ -29,6 +29,17 @@ The flag `destructive` indicates deletion, replacement or a Python loader.
 A command with `frame-thread` runs on the frame thread. A `barrier` requires a frame before the next command.
 The flag `png-image` indicates a PNG result.
 
+## Command Callers
+
+Each section names the callers that can send the command. The person sends each command with the session token.
+An agent sends each command that has an MCP tool. Two callers of [Caliper API](../agents/http-api.md) have only the commands of this table.
+Each other command from them gets the HTTP status 403.
+
+| Caller | Commands |
+|---|---|
+| Viewer token | [`blueprint.get`](#blueprintget), [`panel.data`](#paneldata), [`instrument.list`](#instrumentlist), [`events.wait`](#eventswait), [`page.snapshot`](#pagesnapshot) |
+| Browser session | [`app.detach`](#appdetach), [`blueprint.get`](#blueprintget), [`panel.data`](#paneldata), [`instrument.open`](#instrumentopen), [`instrument.list`](#instrumentlist), [`approval.cancel`](#approvalcancel), [`approval.result`](#approvalresult), [`state.set`](#stateset), [`state.get`](#stateget), [`control.set`](#controlset), [`selection.set`](#selectionset), [`selection.get`](#selectionget), [`cursor.get`](#cursorget), [`cursor.set`](#cursorset), [`cursor.step`](#cursorstep), [`run.state`](#runstate), [`run.set_param`](#runset_param), [`run.action`](#runaction), [`run.pause`](#runpause), [`run.list`](#runlist), [`run.start`](#runstart), [`run.fork`](#runfork), [`run.stop`](#runstop), [`run.eval`](#runeval), [`job.cancel`](#jobcancel), [`events.wait`](#eventswait), [`approval.decide`](#approvaldecide), [`page.snapshot`](#pagesnapshot) |
+
 ## Common Refusal Codes
 
 The command layer can return `command.unknown`, `command.invalid_args` and `command.invalid_invocation`.
@@ -88,6 +99,8 @@ Returns the Caliper App version, ABI epoch, SDK version, and active services. Th
 
 **Flags** `read-only`
 
+**Callers** Person, Agent
+
 **Summary**
 
 Describes the running Caliper App: its version, the Instrument ABI epoch its instrument libraries must be built for, the services it offers, and the versions of Caliper SDK, libtorch and its interface libraries. It changes nothing.
@@ -117,6 +130,8 @@ Lists discovered instruments with their manifest IDs, versions, kinds, and statu
 **Effect** `read`
 
 **Flags** `read-only`, `frame-thread`
+
+**Callers** Person, Agent
 
 **Summary**
 
@@ -148,6 +163,8 @@ Opens an instrument page or reports PENDING_APPROVAL for a blueprint review. The
 
 **Flags** `frame-thread`
 
+**Callers** Person, Agent
+
 **Summary**
 
 Opens an instrument by its manifest id. An attached live session stays attached. A separate process reports PENDING until its first frame. After a process fault, this command starts a new process and loads the library again. A workspace blueprint opens with instrument.open from the caller's origin. If the open requires approval to replace unsaved changes, the status is PENDING_APPROVAL. The note explains how to check the result. If the person denies the open, the app keeps the current page.
@@ -177,6 +194,8 @@ Stops a named instrument process without undo or returns an approval ID at once.
 **Effect** `run`
 
 **Flags** `frame-thread`, `approval`
+
+**Callers** Person, Agent
 
 **Summary**
 
@@ -209,6 +228,8 @@ Lists catalog tables, tensors, live feeds, metrics, and runs available to bind. 
 **Effect** `read`
 
 **Flags** `read-only`
+
+**Callers** Person, Agent
 
 **Summary**
 
@@ -274,6 +295,8 @@ Returns the schema, shape, dtype, row count, and origin of one catalog source. T
 
 **Flags** `read-only`
 
+**Callers** Person, Agent
+
 **Summary**
 
 Gives one catalog source in full: its kind, where it comes from, its columns and row count for a table, feed or metric, its dtype and shape for a tensor or live view, its rate, its size, whether it can run in Caliper Web, and any warnings. The id comes from catalog.list.
@@ -333,6 +356,8 @@ Reads sample rows or tensor slice values and summary statistics from a catalog s
 **Effect** `read`
 
 **Flags** `read-only`
+
+**Callers** Person, Agent
 
 **Summary**
 
@@ -395,6 +420,8 @@ Runs a read-only DuckDB SQL SELECT query with cursor pagination over workspace t
 
 **Flags** `read-only`, `job`
 
+**Callers** Person, Agent
+
 **Summary**
 
 Returns a job ID. Follow job events with events.wait for the result or failure. Runs one read-only SQL SELECT, in DuckDB's dialect, over the workspace's tables, which are the table: sources of the catalog named without the table: prefix. It returns a page of up to limit rows (1000 by default) starting at cursor (0 by default), along with total_rows and next_cursor for paging through larger results, and stops only after timeout_ms of silence without progress (30000 by default). Use it to explore data or to try the SQL of a blueprint source. It changes nothing.
@@ -432,6 +459,8 @@ Imports workspace tabular, tensor, image, or audio files into the data catalog. 
 **Effect** `change`
 
 **Flags** `mutates`, `job`
+
+**Callers** Person, Agent
 
 **Summary**
 
@@ -474,6 +503,8 @@ Lists saved workspace data loaders with their readers, input paths, and run stat
 
 **Flags** `read-only`
 
+**Callers** Person, Agent
+
 **Summary**
 
 Lists the workspace's saved loaders. A loader is a saved recipe that turns files into catalog sources: a file or glob, a reader, and optional SQL or tensor transforms. Each has an id, which the other loader commands take. It changes nothing.
@@ -504,6 +535,8 @@ Returns the TOML recipe, last run outcome, and catalog outputs of one saved load
 **Effect** `read`
 
 **Flags** `read-only`
+
+**Callers** Person, Agent
 
 **Summary**
 
@@ -542,6 +575,8 @@ Saves a TOML data loader that can run Python or returns an approval ID at once. 
 
 **Flags** `mutates`, `job`, `approval`
 
+**Callers** Person, Agent
+
 **Summary**
 
 If review is necessary, command.needs_approval returns the approval ID at once. Read the decision with events.wait and the output with approval.result. Returns a job ID. Follow job events with events.wait for the result or failure. Saves a new loader from its TOML recipe, as loaders/&lt;id&gt;.loader.toml in the workspace, and runs it when run is true. The recipe holds caliper_loader = 0; a [loader] table with id and title; an [input] table with path (a file or glob relative to the workspace) and an optional reader; optional [reader] options; and one or more [[output]] tables, each with a name and an optional SQL SELECT over the relation input, or a tensor to select. It fails when a loader with that id exists. Undo deletes it.
@@ -571,6 +606,8 @@ Replaces a saved loader recipe that can run Python or returns an approval ID at 
 **Effect** `change`
 
 **Flags** `mutates`, `destructive`, `job`, `approval`
+
+**Callers** Person, Agent
 
 **Summary**
 
@@ -602,6 +639,8 @@ Runs a saved or Python loader process without undo or returns an approval ID at 
 **Effect** `change`
 
 **Flags** `mutates`, `destructive`, `job`, `approval`
+
+**Callers** Person, Agent
 
 **Summary**
 
@@ -635,6 +674,8 @@ Deletes a saved data loader and optional outputs or returns an approval ID at on
 **Effect** `change`
 
 **Flags** `mutates`, `destructive`, `job`, `approval`
+
+**Callers** Person, Agent
 
 **Summary**
 
@@ -670,6 +711,8 @@ Creates a new empty or staged blueprint or returns an approval ID at once. The M
 
 **Flags** `mutates`, `frame-thread`, `approval`
 
+**Callers** Person, Agent
+
 **Summary**
 
 If review is necessary, command.needs_approval returns the approval ID at once. Read the decision with events.wait and the output with approval.result. Starts a new, empty blueprint and makes it the open blueprint: the one the builder shows and that the source, panel and layout commands edit. Pass staged true to hold the blueprint offscreen while adding sources, pieces, and panels, then validate pieces with piece.check and run blueprint.check to inspect and reveal it on first display (docs/agents/instrument-design.md). Undo returns to the blueprint that was open before.
@@ -700,6 +743,8 @@ Opens a workspace blueprint TOML file by path or returns an approval ID at once.
 **Effect** `change`
 
 **Flags** `mutates`, `frame-thread`, `approval`
+
+**Callers** Person, Agent
 
 **Summary**
 
@@ -733,6 +778,8 @@ Returns the active or saved blueprint as TOML text and canonical JSON. The MCP t
 
 **Flags** `read-only`, `frame-thread`
 
+**Callers** Person, Agent, Viewer token, Browser session
+
 **Summary**
 
 Returns the open blueprint as its TOML text and as its canonical JSON form, with its saved instrument id (or null when unsaved), the file it was saved to or opened from, and whether it has unsaved changes. With instrument, it returns that saved instrument's blueprint instead, read from its files without opening it. When no blueprint is open and no instrument is named, it answers open false and nothing else, which is not an error: make one with blueprint.new or open one with blueprint.open or instrument.open. It changes nothing.
@@ -764,6 +811,8 @@ Replaces or stages the active blueprint TOML or returns an approval ID at once. 
 **Effect** `edit`
 
 **Flags** `mutates`, `frame-thread`, `approval`
+
+**Callers** Person, Agent
 
 **Summary**
 
@@ -800,6 +849,8 @@ Checks blueprint TOML text for schema errors, camera conflicts, and UI lint warn
 
 **Flags** `read-only`, `frame-thread`
 
+**Callers** Person, Agent
+
 **Summary**
 
 Checks a blueprint and lists its schema errors, camera conflicts, and UI design lint warnings, each with a code, a message and where it is (docs/agents/instrument-design.md). Follow static validation with blueprint.check to render every panel offscreen before first display. It checks the given text, or the open blueprint when no text is given. An invalid blueprint is reported in the result, not as an error. It changes nothing.
@@ -833,6 +884,8 @@ Renders a blueprint offscreen to check layout, gestures, sizes, bad data, and li
 **Effect** `read`
 
 **Flags** `read-only`, `frame-thread`
+
+**Callers** Person, Agent
 
 **Summary**
 
@@ -1100,6 +1153,8 @@ Adds a catalog, SQL, or transform data source or returns an approval ID at once.
 
 **Flags** `mutates`, `frame-thread`, `approval`
 
+**Callers** Person, Agent
+
 **Summary**
 
 If review is necessary, command.needs_approval returns the approval ID at once. Read the decision with events.wait and the output with approval.result. Adds a source to the open blueprint. A blueprint source gives data a name that panels bind. It has exactly one of catalog (a catalog source id from catalog.list, such as live:attn.weights), sql (one read-only SELECT over the workspace's tables) or from (the id of another source of this blueprint), and an optional list of tensor transforms (slice, reduce, normalise) for tensor-shaped data. Undo removes it. The result holds the change as a diff; with dry_run true the change is only checked and not applied.
@@ -1179,6 +1234,8 @@ Patches a source query, catalog, or transform or returns an approval ID at once.
 **Effect** `edit`
 
 **Flags** `mutates`, `frame-thread`, `approval`
+
+**Callers** Person, Agent
 
 **Summary**
 
@@ -1307,6 +1364,8 @@ Removes an unused data source from the blueprint or returns an approval ID at on
 
 **Flags** `mutates`, `frame-thread`, `approval`
 
+**Callers** Person, Agent
+
 **Summary**
 
 If review is necessary, command.needs_approval returns the approval ID at once. Read the decision with events.wait and the output with approval.result. Removes a source from the open blueprint. A source that a panel binds, or that another source derives from, cannot be removed until they change. The id comes from blueprint.get. Undo restores it. The result holds the change as a diff; with dry_run true the change is only checked and not applied.
@@ -1345,6 +1404,8 @@ Adds a plot, table, image, text, scene, or UI panel or returns an approval ID at
 **Effect** `edit`
 
 **Flags** `mutates`, `frame-thread`, `approval`
+
+**Callers** Person, Agent
 
 **Summary**
 
@@ -1530,6 +1591,8 @@ Patches a panel title, primitive, data, or legend or returns an approval ID at o
 **Effect** `edit`
 
 **Flags** `mutates`, `frame-thread`, `approval`
+
+**Callers** Person, Agent
 
 **Summary**
 
@@ -1856,6 +1919,8 @@ Removes a closable panel from the blueprint or returns an approval ID at once. T
 
 **Flags** `mutates`, `frame-thread`, `approval`
 
+**Callers** Person, Agent
+
 **Summary**
 
 If review is necessary, command.needs_approval returns the approval ID at once. Read the decision with events.wait and the output with approval.result. Removes a panel from the open blueprint and from its layout. Refuses with panel.not_closable when the panel sets closable to false, and with layout.locked when the layout is locked. The id comes from blueprint.get. Undo restores it in its place. The result holds the change as a diff; with dry_run true the change is only checked and not applied.
@@ -1895,6 +1960,8 @@ Renders one panel of the active blueprint offscreen and returns a PNG image. The
 
 **Flags** `read-only`, `frame-thread`, `png-image`
 
+**Callers** Person, Agent
+
 **Summary**
 
 Draws one panel of the open blueprint off screen and returns it as a PNG image, so that you can check what it looks like. width and height are in pixels, 800 by 500 by default. The id comes from blueprint.get. It changes nothing.
@@ -1924,6 +1991,8 @@ Reads the resolved plot, table, scene, or UI data of one blueprint panel. The MC
 **Effect** `read`
 
 **Flags** `read-only`, `frame-thread`
+
+**Callers** Person, Agent, Viewer token, Browser session
 
 **Summary**
 
@@ -1978,6 +2047,8 @@ Places a panel or control beside or in tabs or returns an approval ID at once. T
 
 **Flags** `mutates`, `frame-thread`, `approval`
 
+**Callers** Person, Agent
+
 **Summary**
 
 If review is necessary, command.needs_approval returns the approval ID at once. Read the decision with events.wait and the output with approval.result. Places a panel of the open blueprint next to another one, the target: beside puts it to the right, above and below above or below, tabbed in tabs with the target. ratio is the share of the space the placed panel gets, from 0.05 to 0.95, half by default. A panel already in the layout is moved. Undo restores the previous layout. The result holds the change as a diff; with dry_run true the change is only checked and not applied.
@@ -2026,6 +2097,8 @@ Replaces the blueprint split and tab layout tree or returns an approval ID at on
 **Effect** `edit`
 
 **Flags** `mutates`, `frame-thread`, `approval`
+
+**Callers** Person, Agent
 
 **Summary**
 
@@ -2084,6 +2157,8 @@ Locks or unlocks the blueprint layout for edits or returns an approval ID at onc
 
 **Flags** `mutates`, `frame-thread`, `approval`
 
+**Callers** Person, Agent
+
 **Summary**
 
 If review is necessary, command.needs_approval returns the approval ID at once. Read the decision with events.wait and the output with approval.result. Locks or unlocks the open blueprint's whole layout. While locked, every panel and control is non-closable and layout edits (adding, removing, moving or replacing components) are refused with layout.locked until unlocked. Undo restores the previous lock state. The result holds the change as a diff; with dry_run true the change is only checked and not applied.
@@ -2123,6 +2198,8 @@ Starts an isolated preview copy of the active blueprint for stacked draft edits.
 
 **Flags** `read-only`, `frame-thread`
 
+**Callers** Person, Agent
+
 **Summary**
 
 Starts a preview of the open blueprint: a scratch copy on which edits of the open blueprint stack, each checked like a real edit, while the open blueprint, the undo history and the journal stay as they are. An edit reaches the preview when its call names the preview's id, which Caliper API takes in the X-Caliper-Preview header; blueprint.get, blueprint.validate and panel.render read the preview the same way. With panel or source the preview is scoped to that target: its edits may change only the target, the sources a target panel binds and the items the preview adds. preview.diff shows the stacked change, and only the person commits it, with Accept in Caliper. A preview ends when it is committed or discarded, or after 30 minutes without use.
@@ -2152,6 +2229,8 @@ Returns the unified TOML diff and validation warnings of a blueprint preview. Th
 **Effect** `read`
 
 **Flags** `read-only`, `frame-thread`
+
+**Callers** Person, Agent
 
 **Summary**
 
@@ -2191,6 +2270,8 @@ Applies all stacked edits of a blueprint preview as one undoable step. The MCP t
 
 **Flags** `mutates`, `frame-thread`
 
+**Callers** Person, Agent
+
 **Summary**
 
 Applies every edit of a preview to the open blueprint, in order, as one step that one undo reverts, and ends the preview. Only the person commits a preview, with Accept in Caliper: a call from an agent, from caliper-mcp or from a program is refused with preview.not_allowed. When the open blueprint changed since the edits were made, they are applied to it again, and when one no longer applies the commit is refused with history.conflict and nothing changes.
@@ -2227,6 +2308,8 @@ Discards a blueprint preview and drops its stacked edits without workspace chang
 
 **Flags** `read-only`, `frame-thread`
 
+**Callers** Person, Agent
+
 **Summary**
 
 Ends a preview and drops its edits. The open blueprint, the undo history and the journal stay as they were, as if the preview had never been made.
@@ -2257,6 +2340,8 @@ Writes or overwrites instrument files without undo or returns an approval ID at 
 **Effect** `change`
 
 **Flags** `mutates`, `destructive`, `job`, `approval`
+
+**Callers** Person, Agent
 
 **Summary**
 
@@ -2291,6 +2376,8 @@ Copies a saved or bundled instrument to a new ID or returns an approval ID at on
 
 **Flags** `mutates`, `destructive`, `job`, `approval`
 
+**Callers** Person, Agent
+
 **Summary**
 
 If review is necessary, command.needs_approval returns the approval ID at once. Read the decision with events.wait and the output with approval.result. Returns a job ID. Follow job events with events.wait for the result or failure. Copies a saved blueprint instrument to a new workspace id. An optional title names the copy in its blueprint and manifest. The copy shares the workspace pieces. The source can be a bundled original. An agent needs approval. Undo removes the copy.
@@ -2321,6 +2408,8 @@ Renames the workspace ID of a saved instrument or returns an approval ID at once
 
 **Flags** `mutates`, `destructive`, `job`, `approval`
 
+**Callers** Person, Agent
+
 **Summary**
 
 If review is necessary, command.needs_approval returns the approval ID at once. Read the decision with events.wait and the output with approval.result. Returns a job ID. Follow job events with events.wait for the result or failure. Moves a saved blueprint instrument to an unused workspace id. Its manifest id stays the same. An agent needs approval. Undo restores the old folder and files.
@@ -2350,6 +2439,8 @@ Deletes a saved workspace blueprint instrument or returns an approval ID at once
 
 **Flags** `mutates`, `destructive`, `job`, `approval`
 
+**Callers** Person, Agent
+
 **Summary**
 
 If review is necessary, command.needs_approval returns the approval ID at once. Read the decision with events.wait and the output with approval.result. Returns a job ID. Follow job events with events.wait for the result or failure. Removes a saved blueprint instrument from the workspace. An agent needs approval. Undo restores both files.
@@ -2377,6 +2468,8 @@ Opens a saved workspace instrument by ID or returns an approval ID at once. The 
 **Effect** `change`
 
 **Flags** `mutates`, `frame-thread`, `approval`
+
+**Callers** Person, Agent, Browser session
 
 **Summary**
 
@@ -2410,6 +2503,8 @@ Lists saved blueprint instruments in the workspace with dirty and read-only flag
 **Effect** `read`
 
 **Flags** `read-only`, `job`
+
+**Callers** Person, Agent, Viewer token, Browser session
 
 **Summary**
 
@@ -2450,6 +2545,8 @@ Withdraws a pending command before the person decides. The MCP tool is `approval
 
 **Flags** None
 
+**Callers** Person, Agent, Browser session
+
 **Summary**
 
 Cancel a request that came in on the same connection. The app window can cancel each request. The approval event reports cancelled. This operation grants no permission.
@@ -2475,6 +2572,8 @@ Reads the command result for an approval ID after the decision. The MCP tool is 
 **Effect** `read`
 
 **Flags** `read-only`
+
+**Callers** Person, Agent, Browser session
 
 **Summary**
 
@@ -2515,6 +2614,8 @@ Reports whether blueprint edits and destructive commands wait for user approval.
 
 **Flags** `read-only`
 
+**Callers** Person, Agent
+
 **Summary**
 
 Says which of your commands wait for the person's approval in Caliper before they run: destructive commands, and edits of the open blueprint when the person reviews blueprint changes from your origin (for agents, on by default). A command that needs review returns command.needs_approval and an ID at once. Read approval events with events.wait for the decision. A dry run, a preview edit and an edit without changes need no review. An agent that asks the person itself before a change can leave out what Caliper already asks. It changes nothing.
@@ -2545,6 +2646,8 @@ Captures the current Caliper App window frame and returns it as a PNG image. The
 
 **Flags** `read-only`, `frame-thread`, `barrier`, `png-image`
 
+**Callers** Person, Agent
+
 **Summary**
 
 Returns the whole window as a PNG image. The queue waits for the frame after all earlier commands and before any later command. It changes nothing.
@@ -2574,6 +2677,8 @@ Adds a slider, button, or transport control or returns an approval ID at once. T
 **Effect** `edit`
 
 **Flags** `mutates`, `frame-thread`, `approval`
+
+**Callers** Person, Agent
 
 **Summary**
 
@@ -2637,6 +2742,8 @@ Patches a control kind, title, target, or range or returns an approval ID at onc
 **Effect** `edit`
 
 **Flags** `mutates`, `frame-thread`, `approval`
+
+**Callers** Person, Agent
 
 **Summary**
 
@@ -2723,6 +2830,8 @@ Removes a closable control from the blueprint or returns an approval ID at once.
 
 **Flags** `mutates`, `frame-thread`, `approval`
 
+**Callers** Person, Agent
+
 **Summary**
 
 If review is necessary, command.needs_approval returns the approval ID at once. Read the decision with events.wait and the output with approval.result. Removes a control from the open blueprint and from its layout. Refuses with control.not_closable when the control sets closable to false, and with layout.locked when the layout is locked. The id comes from blueprint.get. Undo restores it in its place. The result holds the change as a diff; with dry_run true the change is only checked and not applied.
@@ -2762,6 +2871,8 @@ Sets the current session value of a slider control bound to a value or state. Th
 
 **Flags** `frame-thread`
 
+**Callers** Person, Agent, Browser session
+
 **Summary**
 
 Sets the value of a control that binds value or a state, as a person's edit does, and returns the value. It adds a control event with the origin of the caller. A control that binds a parameter takes run.set_param, and this command refuses it with control.not_settable. It changes the session and not the workspace, so it has no undo step.
@@ -2796,6 +2907,8 @@ Adds a typed shared blueprint state variable or returns an approval ID at once. 
 **Effect** `edit`
 
 **Flags** `mutates`, `frame-thread`, `approval`
+
+**Callers** Person, Agent
 
 **Summary**
 
@@ -2840,6 +2953,8 @@ Patches a blueprint state variable or its bounds or returns an approval ID at on
 
 **Flags** `mutates`, `frame-thread`, `approval`
 
+**Callers** Person, Agent
+
 **Summary**
 
 If review is necessary, command.needs_approval returns the approval ID at once. Read the decision with events.wait and the output with approval.result. Changes a state variable of the open blueprint with the keys of set: the keys given replace the variable's own. The id cannot change. state.get lists the ids. Undo restores the variable. The result holds the change as a diff; with dry_run true the change is only checked and not applied.
@@ -2875,6 +2990,8 @@ Removes an unused blueprint state variable or returns an approval ID at once. Th
 **Effect** `edit`
 
 **Flags** `mutates`, `frame-thread`, `approval`
+
+**Callers** Person, Agent
 
 **Summary**
 
@@ -2915,6 +3032,8 @@ Sets the current session value of a shared state variable in the active blueprin
 
 **Flags** `frame-thread`
 
+**Callers** Person, Agent, Browser session
+
 **Summary**
 
 Sets the current value of a state variable, as a person's edit of a control does, and returns the value and the one before it. The value must fit the type, the bounds and the choices, or the command fails with state.bad_value. It adds a state event with the origin of the caller. It changes the session and not the workspace, so it has no undo step.
@@ -2946,6 +3065,8 @@ Reads the current values, defaults, writers, and readers of blueprint state vari
 **Effect** `read`
 
 **Flags** `read-only`, `frame-thread`
+
+**Callers** Person, Agent, Browser session
 
 **Summary**
 
@@ -2984,6 +3105,8 @@ Selects or clears an entity item or piece item in a blueprint panel. The MCP too
 
 **Flags** `frame-thread`
 
+**Callers** Person, Agent, Browser session
+
 **Summary**
 
 Makes a pick in a panel: the entity and the item at index, a program that draws in the panel and the item of its item map, or clear to remove the selection. It makes the same pick event, field values and state writes as a person's pick, with the origin of the caller. It returns the pick fields. It changes the session and not the workspace, so it has no undo step.
@@ -3015,6 +3138,8 @@ Returns the picked item fields of the current selection in a blueprint panel. Th
 
 **Flags** `read-only`, `frame-thread`
 
+**Callers** Person, Agent, Browser session
+
 **Summary**
 
 Returns the pick fields of the last pick in a panel, or null when the panel has no selection. It changes nothing.
@@ -3044,6 +3169,8 @@ Adds or replaces a 3D scene panel entity or returns an approval ID at once. The 
 **Effect** `edit`
 
 **Flags** `mutates`, `frame-thread`, `approval`
+
+**Callers** Person, Agent
 
 **Summary**
 
@@ -3080,6 +3207,8 @@ Removes a 3D scene entity by path from a panel or returns an approval ID at once
 **Effect** `edit`
 
 **Flags** `mutates`, `frame-thread`, `approval`
+
+**Callers** Person, Agent
 
 **Summary**
 
@@ -3121,6 +3250,8 @@ Adds or replaces a panel annotation or marker or returns an approval ID at once.
 
 **Flags** `mutates`, `frame-thread`, `approval`
 
+**Callers** Person, Agent
+
 **Summary**
 
 If review is necessary, command.needs_approval returns the approval ID at once. Read the decision with events.wait and the output with approval.result. Adds an annotation to a panel, or replaces the annotation with the same id. The annotation is a JSON object with an id, a kind (label, threshold, band or marker) and the keys of its kind. Undo restores the panel. The result holds the change as a diff; with dry_run true the change is only checked and not applied.
@@ -3156,6 +3287,8 @@ Removes an annotation by ID from a panel or returns an approval ID at once. The 
 **Effect** `edit`
 
 **Flags** `mutates`, `frame-thread`, `approval`
+
+**Callers** Person, Agent
 
 **Summary**
 
@@ -3201,6 +3334,8 @@ Returns the step history cursor position, playback state, and retained source ra
 
 **Flags** `read-only`, `frame-thread`
 
+**Callers** Person, Agent, Browser session
+
 **Summary**
 
 Returns the cursor, which chooses the step that the panels show, and each source's first and last kept step, the number of kept steps, the number of requested steps and the bytes. It changes nothing.
@@ -3238,6 +3373,8 @@ Moves the step history cursor or updates live follow, playback, and speed. The M
 **Effect** `change`
 
 **Flags** `frame-thread`
+
+**Callers** Person, Agent, Browser session
 
 **Summary**
 
@@ -3278,6 +3415,8 @@ Advances or rewinds the step history cursor by a signed step count. The MCP tool
 
 **Flags** `frame-thread`
 
+**Callers** Person, Agent, Browser session
+
 **Summary**
 
 Moves the cursor by count kept steps, forward when count is above 0 and back when it is below 0. A count of 0 is refused. The cursor stops at the nearest kept step, and the result gives the cursor as it is. It changes the session and not the workspace, so it has no undo step.
@@ -3314,6 +3453,8 @@ Returns the current 3D orbit camera pose and saved presets of a scene panel. The
 
 **Flags** `read-only`, `frame-thread`
 
+**Callers** Person, Agent
+
 **Summary**
 
 Returns the orbit camera of a scene panel and the views that the panel saved. The panel must be a scene panel. It changes nothing.
@@ -3349,6 +3490,8 @@ Moves the 3D orbit camera of a scene panel to a pose or named preset. The MCP to
 **Effect** `change`
 
 **Flags** `frame-thread`
+
+**Callers** Person, Agent
 
 **Summary**
 
@@ -3390,6 +3533,8 @@ Saves a 3D scene panel camera pose as a preset or returns an approval ID at once
 
 **Flags** `mutates`, `frame-thread`, `approval`
 
+**Callers** Person, Agent
+
 **Summary**
 
 If review is necessary, command.needs_approval returns the approval ID at once. Read the decision with events.wait and the output with approval.result. Saves the current camera of a scene panel as a view with a name, in the option views of the panel, and replaces the view with the same name. A panel holds at most 16 views. Undo restores the views. The result holds the change as a diff; with dry_run true the change is only checked and not applied.
@@ -3429,6 +3574,8 @@ Returns the attachment status, step, parameters, and actions of a script run. Th
 **Effect** `read`
 
 **Flags** `read-only`, `frame-thread`
+
+**Callers** Person, Agent, Browser session
 
 **Summary**
 
@@ -3477,6 +3624,8 @@ Queues a script parameter update for the next step or returns an approval ID at 
 
 **Flags** `frame-thread`, `approval`
 
+**Callers** Person, Agent, Browser session
+
 **Summary**
 
 If review is necessary, command.needs_approval returns the approval ID at once. Read the decision with events.wait and the output with approval.result. Sets one parameter of the running script, such as its learning rate. The value applies at the script's next step (caliper.step(), or each optimizer step under caliper.watch(model, optimizer)), and the script clamps it to the parameter's range. The result says the value is pending; a run event of change param reports the value the script applied, through events.wait. run.state lists the parameters.
@@ -3509,6 +3658,8 @@ Triggers a script action on the next run step or returns an approval ID at once.
 
 **Flags** `frame-thread`, `approval`
 
+**Callers** Person, Agent, Browser session
+
 **Summary**
 
 If review is necessary, command.needs_approval returns the approval ID at once. Read the decision with events.wait and the output with approval.result. Runs one action that the running script registered with caliper.action, such as saving a checkpoint. The script runs it at its next step; the result says it is queued, and a run event of change action brings the text it returned, or its error, through events.wait. run.state lists the actions.
@@ -3538,6 +3689,8 @@ Pauses, resumes, or steps an attached script run or returns an approval ID at on
 **Effect** `run`
 
 **Flags** `frame-thread`, `approval`
+
+**Callers** Person, Agent, Browser session
 
 **Summary**
 
@@ -3569,6 +3722,8 @@ Lists managed workspace runs and any attached user script with their states and 
 **Effect** `read`
 
 **Flags** `read-only`, `frame-thread`
+
+**Callers** Person, Agent, Browser session
 
 **Summary**
 
@@ -3607,6 +3762,8 @@ Starts a managed Python script or model run or returns an approval ID at once. T
 **Effect** `run`
 
 **Flags** `frame-thread`, `approval`
+
+**Callers** Person, Agent, Browser session
 
 **Summary**
 
@@ -3659,6 +3816,8 @@ Refuses with run.fork_unavailable. The MCP tool is `run_fork`.
 **Effect** `run`
 
 **Flags** `frame-thread`
+
+**Callers** Person, Agent, Browser session
 
 **Summary**
 
@@ -3726,6 +3885,8 @@ Stops or terminates a managed workspace run or returns an approval ID at once. T
 
 **Flags** `frame-thread`, `approval`
 
+**Callers** Person, Agent, Browser session
+
 **Summary**
 
 If review is necessary, command.needs_approval returns the approval ID at once. Read the decision with events.wait and the output with approval.result. Stops a managed run at its next checkpoint through its caliper.stop action, and ends its process by its id when it has not ended after kill_after_s seconds. The result comes at once, with stopping true; run.list or a run event of change runner says when the run exited.
@@ -3769,6 +3930,8 @@ Reads the most recent stdout and stderr log lines of a managed workspace run. Th
 
 **Flags** `read-only`, `frame-thread`
 
+**Callers** Person, Agent
+
 **Summary**
 
 Returns the last lines that a managed run wrote to its standard output and standard error, which the runner keeps in the run's output.log. It changes nothing.
@@ -3796,6 +3959,8 @@ Evaluates a tensor in model input space or an occlusion or affine batch on the m
 **Effect** `read`
 
 **Flags** `read-only`, `frame-thread`
+
+**Callers** Person, Agent, Browser session
 
 **Summary**
 
@@ -3847,6 +4012,8 @@ Requests cancellation of a command job. The MCP tool is `job_cancel`.
 
 **Flags** None
 
+**Callers** Person, Agent, Browser session
+
 **Summary**
 
 Request a stop before the job commits its changes. Read the final state with events.wait. The request returns false if the job is unknown or past its last cancellation point. Only the connection that sent the command and the app window can cancel its job.
@@ -3876,6 +4043,8 @@ Reads session events, pending approvals, job states and app changes. The MCP too
 **Effect** `read`
 
 **Flags** `read-only`
+
+**Callers** Person, Agent, Viewer token, Browser session
 
 **Summary**
 
@@ -3989,6 +4158,8 @@ Adds a WGSL compute program or piece instance or returns an approval ID at once.
 **Effect** `edit`
 
 **Flags** `mutates`, `frame-thread`, `approval`
+
+**Callers** Person, Agent
 
 **Summary**
 
@@ -4198,6 +4369,8 @@ Patches a GPU program source, bindings, or params or returns an approval ID at o
 
 **Flags** `mutates`, `frame-thread`, `approval`
 
+**Callers** Person, Agent
+
 **Summary**
 
 If review is necessary, command.needs_approval returns the approval ID at once. Read the decision with events.wait and the output with approval.result. Changes a GPU program of the open blueprint with a JSON merge patch (RFC 7386) of its title, wgsl, entry, inputs, output, limits and workgroups: the keys given replace the program's own, a key set to null is removed, and output and limits merge key by key. The id cannot change. The sandbox checks the program again, and the script runs the new version from its next pass. Undo restores the program. With dry_run true the change is only checked and not applied.
@@ -4317,6 +4490,8 @@ Stops and removes a GPU program or piece instance or returns an approval ID at o
 
 **Flags** `mutates`, `frame-thread`, `approval`
 
+**Callers** Person, Agent
+
 **Summary**
 
 If review is necessary, command.needs_approval returns the approval ID at once. Read the decision with events.wait and the output with approval.result. Removes a GPU program from the open blueprint; the script stops it and frees its buffers, and its output leaves the scene or the live view. The id comes from blueprint.get or program.status. Undo restores it. The result holds the change as a diff; with dry_run true the change is only checked and not applied.
@@ -4351,6 +4526,8 @@ Returns compile state, cadence, GPU pass time, memory use, and errors of GPU pro
 **Effect** `read`
 
 **Flags** `read-only`, `frame-thread`
+
+**Callers** Person, Agent
 
 **Summary**
 
@@ -4434,6 +4611,8 @@ Reads elements of a published GPU program buffer or texture resource at a step. 
 
 **Flags** `read-only`, `frame-thread`
 
+**Callers** Person, Agent
+
 **Summary**
 
 Reads elements of a published resource of a program at a step, as the app's step history keeps it: the step of the version, its valid count, and each element's fields as numbers. It lets an agent check what its derive half wrote. It changes nothing.
@@ -4476,6 +4655,8 @@ Validates a WGSL or UI piece manifest, shaders, Luau script, and static design l
 **Effect** `read`
 
 **Flags** `read-only`
+
+**Callers** Person, Agent
 
 **Summary**
 
@@ -4643,6 +4824,8 @@ Lists built-in library, workspace, and inline pieces with their inputs and hashe
 
 **Flags** `read-only`, `job`
 
+**Callers** Person, Agent
+
 **Summary**
 
 Returns a job ID. Follow job events with events.wait for the result or failure. Lists the pieces that an instrument can use: the built-in library, the workspace's pieces/ folder and the inline pieces of the open blueprint, each version with its inputs, parameters, outputs, hash and the programs of the open blueprint that pin it. Workspace rows list readable saved instruments. An incomplete scan returns usage_warning.
@@ -4683,6 +4866,8 @@ Returns the manifest, shader and script files, hash, and pins of one piece. The 
 **Effect** `read`
 
 **Flags** `read-only`, `frame-thread`
+
+**Callers** Person, Agent
 
 **Summary**
 
@@ -4838,6 +5023,8 @@ Extracts an inline piece from the active blueprint into a versioned workspace pi
 
 **Flags** `mutates`, `frame-thread`
 
+**Callers** Person, Agent
+
 **Summary**
 
 Extracts an inline piece of the open blueprint into the workspace as pieces/&lt;name&gt;/&lt;version&gt;/ and pins the programs that used it to the workspace piece, in one undo step of the blueprint. A version that exists is piece.exists. It checks the piece first.
@@ -4883,6 +5070,8 @@ Copies a library, workspace, or inline piece to version 1 under a workspace name
 
 **Flags** `mutates`
 
+**Callers** Person, Agent
+
 **Summary**
 
 Copies a library, workspace or inline piece to version 1 under an unused workspace name.
@@ -4914,6 +5103,8 @@ Writes a new checked version of a workspace piece and optionally updates bluepri
 **Effect** `change`
 
 **Flags** `mutates`
+
+**Callers** Person, Agent
 
 **Summary**
 
@@ -5076,6 +5267,8 @@ Deletes an unused workspace piece version or returns an approval ID at once. The
 
 **Flags** `mutates`, `destructive`, `job`, `approval`
 
+**Callers** Person, Agent
+
 **Summary**
 
 If review is necessary, command.needs_approval returns the approval ID at once. Read the decision with events.wait and the output with approval.result. Returns a job ID. Follow job events with events.wait for the result or failure. Removes one version of a workspace piece and its folder. A version needed by the open blueprint, a saved instrument, or undo history is piece.in_use, and a library piece is piece.read_only.
@@ -5116,6 +5309,8 @@ Reads sparse feature dictionary metadata from the attached model at a run bounda
 
 **Flags** `read-only`, `frame-thread`
 
+**Callers** Person, Agent
+
 **Summary**
 
 Reads the registered dictionary metadata at a run boundary.
@@ -5143,6 +5338,8 @@ Reads the label, activation count, maximum, and top tokens of one dictionary fea
 **Effect** `read`
 
 **Flags** `read-only`, `frame-thread`
+
+**Callers** Person, Agent
 
 **Summary**
 
@@ -5174,6 +5371,8 @@ Reads top corpus token windows for a dictionary feature and publishes strip data
 **Effect** `read`
 
 **Flags** `read-only`, `frame-thread`
+
+**Callers** Person, Agent
 
 **Summary**
 
@@ -5210,6 +5409,8 @@ Queues a circuit attribution trace on the model or returns an approval ID at onc
 **Effect** `run`
 
 **Flags** `frame-thread`, `approval`
+
+**Callers** Person, Agent
 
 **Summary**
 
@@ -5251,6 +5452,8 @@ Reads progress and state of the latest circuit attribution trace without a model
 
 **Flags** `read-only`, `frame-thread`
 
+**Callers** Person, Agent
+
 **Summary**
 
 Reads the last trace state without a model forward or a wait on the model.
@@ -5278,6 +5481,8 @@ Reads a page of nodes and edges from the completed circuit attribution graph. Th
 **Effect** `read`
 
 **Flags** `read-only`, `frame-thread`
+
+**Callers** Person, Agent
 
 **Summary**
 
@@ -5310,6 +5515,8 @@ Queues faithfulness validation of the latest trace or returns an approval ID at 
 **Effect** `run`
 
 **Flags** `frame-thread`, `approval`
+
+**Callers** Person, Agent
 
 **Summary**
 
@@ -5344,6 +5551,8 @@ Queues an activation patch sweep on the model or returns an approval ID at once.
 **Effect** `run`
 
 **Flags** `frame-thread`, `approval`
+
+**Callers** Person, Agent
 
 **Summary**
 
@@ -5384,6 +5593,8 @@ Lists model modules, attention heads, and semantic probes available for interven
 
 **Flags** `read-only`, `frame-thread`
 
+**Callers** Person, Agent
+
 **Summary**
 
 Lists the intervention points of the model that the attached script watches: each module's output by its dotted name, and each head of an attention module as &lt;module&gt;#&lt;h&gt;, with the module's class and the shape of its last output. Semantic probes retain kind module and add probe, layer and pattern metadata. It changes nothing.
@@ -5419,6 +5630,8 @@ Schedules an intervention on a model probe point or returns an approval ID at on
 **Effect** `run`
 
 **Flags** `frame-thread`, `approval`
+
+**Callers** Person, Agent
 
 **Summary**
 
@@ -5465,6 +5678,8 @@ Clears active interventions on one or all points or returns an approval ID at on
 
 **Flags** `frame-thread`, `approval`
 
+**Callers** Person, Agent
+
 **Summary**
 
 If review is necessary, command.needs_approval returns the approval ID at once. Read the decision with events.wait and the output with approval.result. Clears the interventions on one point of the attached model, or every intervention with all true, at the script's next step. The result names the points cleared and says the change is pending; a run event of change intervene reports the step the script applied it at.
@@ -5494,6 +5709,8 @@ Lists queued, active, and finished interventions on the attached model. The MCP 
 **Effect** `read`
 
 **Flags** `read-only`, `frame-thread`
+
+**Callers** Person, Agent
 
 **Summary**
 
@@ -5551,6 +5768,8 @@ Lists recent undo and redo steps with their commands, groups, origins, and times
 
 **Flags** `read-only`, `frame-thread`
 
+**Callers** Person, Agent
+
 **Summary**
 
 Lists the steps that can be undone and redone, newest first, with the command that began each step, how many commands it holds, its group, who sent it and when. It changes nothing.
@@ -5605,6 +5824,8 @@ Ends the app's attachment to a script. The MCP server omits this command.
 
 **Flags** `frame-thread`
 
+**Callers** Person, Browser session
+
 **Summary**
 
 Detaches the app from the script. The script continues and its run stays in the history. Only the app window and the browser session can detach. The optional attachment ID protects a new attachment from a late request.
@@ -5631,6 +5852,8 @@ Returns the side chat's header and the conversation items changed after a stamp.
 **Effect** `read`
 
 **Flags** `read-only`, `frame-thread`
+
+**Callers** Person
 
 **Summary**
 
@@ -5699,6 +5922,8 @@ Sends a message to the side chat's agent, as the chat's input does. The MCP serv
 
 **Flags** `frame-thread`
 
+**Callers** Person
+
 **Summary**
 
 Sends the person's message to the agent of the side chat, as Enter in the chat's input does, and makes the chat when the app has not made it yet. The agent starts first when it does not run, and the message waits for its session. One turn runs at a time: during a turn, or while a message waits for the agent's start, it is refused with acp.turn_active, and with no agent with chat.no_agent. A fault of the agent's start shows in the conversation as a FAILED row, and state is failed. The input's own text and draft stay as they are.
@@ -5729,6 +5954,8 @@ Cancels the side chat's running turn, as the chat's Cancel button does. The MCP 
 
 **Flags** `frame-thread`
 
+**Callers** Person
+
 **Summary**
 
 Asks the side chat's agent to end its running turn, as the chat's Cancel button does: state is cancelling until the agent ends the turn, which then ends with STOPPED. Without a running turn it changes nothing and returns the state.
@@ -5752,6 +5979,8 @@ Answers the side chat agent's own permission request with one of its options. Th
 **Effect** `change`
 
 **Flags** `frame-thread`
+
+**Callers** Person
 
 **Summary**
 
@@ -5785,6 +6014,8 @@ Approves a reviewed piece or program hash in a foreign blueprint. The MCP server
 
 **Flags** `mutates`, `approval`
 
+**Callers** Person
+
 **Summary**
 
 Records the person's approval of one program of the open foreign blueprint, as the Approve piece button of its review card does. The entry of provenance.reviewed for the target gets the hash, and the program runs only while its source has that hash. The approval is one undo step. For a blueprint that is not foreign it changes nothing. Only the person's own UI sends it.
@@ -5816,6 +6047,8 @@ Approves or denies a command held on a user review card in Caliper App. The MCP 
 
 **Flags** None
 
+**Callers** Person, Browser session
+
 **Summary**
 
 Approves or denies one command that waits for the person's approval on a review card, as the card's Approve and Deny buttons do. It answers at once; the command the card holds runs or is refused at the app's next frame, and approval.result reads its outcome. Only the person's own UI sends it.
@@ -5843,6 +6076,8 @@ Reverts one or more recent workspace steps from the session undo stack. The MCP 
 **Effect** `change`
 
 **Flags** `mutates`, `frame-thread`, `job-by-step`
+
+**Callers** Person
 
 **Summary**
 
@@ -5878,6 +6113,8 @@ Reapplies one or more recently undone workspace steps from the redo stack. The M
 
 **Flags** `mutates`, `frame-thread`, `job-by-step`
 
+**Callers** Person
+
 **Summary**
 
 Redoes the step that was undone most recently, or the given number of steps. Any new change to the workspace clears what can be redone. Redo is the person's tool, as undo is: an agent may not redo. When a step holds a loader change or a saved instrument change, the command returns only a job ID. Follow the job events with events.wait, and the end event carries the result. Until that end, each command that changes the workspace gets command.busy. The command does not wait for an open job: when a job holds the history, the loader store or the workspace files that the steps need, it gets command.busy.
@@ -5911,6 +6148,8 @@ Reads the instrument snapshot used by Caliper Web. The MCP server omits this com
 **Effect** `read`
 
 **Flags** `read-only`, `frame-thread`
+
+**Callers** Person, Viewer token, Browser session
 
 **Summary**
 
@@ -5967,6 +6206,8 @@ Closes the session of the open workspace. The MCP server omits this command.
 **Effect** `change`
 
 **Flags** None
+
+**Callers** Person
 
 **Summary**
 

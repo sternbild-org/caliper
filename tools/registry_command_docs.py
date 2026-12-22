@@ -95,12 +95,21 @@ def flags(command: Command) -> str:
     return ", ".join(f"`{flag}`" for flag in out) if out else "None"
 
 
+CALLER_NAMES = {"viewer": "Viewer token", "session": "Browser session"}
+
+
+def callers(command: Command) -> str:
+    """The person sends each command. The row states each other caller."""
+    return ", ".join(["Person", *(["Agent"] if command.agents else []), *(CALLER_NAMES[c] for c in command.callers)])
+
+
 def _section(command: Command) -> list[str]:
     tool = f" The MCP tool is `{command.tool_name}`." if command.agents else " The MCP server omits this command."
     lines = [
         f"### `{command.name}`", "", md_cell(command.brief) + tool, "",
         f"**Effect** `{command.effect}`", "",
         f"**Flags** {flags(command)}", "",
+        f"**Callers** {callers(command)}", "",
         "**Summary**", "", md_cell(command.summary), "",
     ]
     if command.former_names:
@@ -157,6 +166,17 @@ def render_reference(data: dict[str, Any]) -> str:
         "The flag `destructive` indicates deletion, replacement or a Python loader.",
         "A command with `frame-thread` runs on the frame thread. A `barrier` requires a frame before the next command.",
         "The flag `png-image` indicates a PNG result.",
+        "",
+        "## Command Callers",
+        "",
+        "Each section names the callers that can send the command. The person sends each command with the session token.",
+        "An agent sends each command that has an MCP tool. Two callers of [Caliper API](../agents/http-api.md) have only the commands of this table.",
+        "Each other command from them gets the HTTP status 403.",
+        "",
+        "| Caller | Commands |",
+        "|---|---|",
+        *(f"| {CALLER_NAMES[caller]} | " + ", ".join(f"[`{c.name}`](#{c.name.replace('.', '')})" for c in commands
+                                                 if caller in c.callers) + " |" for caller in registry_commands.CALLERS),
         "",
         "## Common Refusal Codes",
         "",

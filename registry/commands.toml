@@ -18,6 +18,11 @@
 #   frame_thread  The command must run on the frame thread of Caliper App.
 #   args          Absent for a command without parameters.
 #   agents        Absent means true. False marks a command of the person, which no agent runs or sees.
+#   callers       The limited callers of Caliper API that can send the command. viewer: the viewer token, which
+#                 reads the instrument page. session: the browser session, in which the person controls the page,
+#                 the runs and the project tabs, and decides a review card. Absent means that neither sends it.
+#                 The browser session gets no command that edits a blueprint or a saved instrument, no command
+#                 for a file, a loader or a data import, and no command that only an agent or a piece sends.
 #   barrier       Absent means false, because a regular command needs no rendered frame.
 #   review        Absent means that destructive commands, edits and run commands ask for approval.
 #   job           Absent means never: the response carries the result. always: the response carries a job
@@ -749,6 +754,7 @@ examples = ['''{"id": "com.example.my-viewer"}''']
 name = "app.detach"
 # Only the person releases the attachment, thus no agent has this command.
 effect = "change"
+callers = ["session"]
 mutates = false
 destructive = false
 frame_thread = true
@@ -1152,6 +1158,7 @@ examples = ['''{"path": "instruments/attention-entropy/attention-entropy.bluepri
 [[commands]]
 name = "blueprint.get"
 effect = "read"
+callers = ["viewer", "session"]
 mutates = false
 destructive = false
 frame_thread = true
@@ -1770,6 +1777,7 @@ examples = ['''{"id": "heat", "width": 640, "height": 400}''']
 [[commands]]
 name = "panel.data"
 effect = "read"
+callers = ["viewer", "session"]
 mutates = false
 destructive = false
 frame_thread = true
@@ -2106,6 +2114,7 @@ examples = ['''{"id":"digit_view"}''']
 [[commands]]
 name = "instrument.open"
 effect = "change"
+callers = ["session"]
 mutates = true
 destructive = false
 frame_thread = true
@@ -2129,6 +2138,7 @@ examples = ['''{"id": "attention-entropy"}''']
 [[commands]]
 name = "instrument.list"
 effect = "read"
+callers = ["viewer", "session"]
 mutates = false
 destructive = false
 frame_thread = false
@@ -2159,6 +2169,7 @@ examples = ['''{}''']
 [[commands]]
 name = "approval.cancel"
 effect = "change"
+callers = ["session"]
 mutates = false
 destructive = false
 frame_thread = false
@@ -2175,6 +2186,7 @@ examples = ['''{"approval": "ap-1"}''']
 [[commands]]
 name = "approval.result"
 effect = "read"
+callers = ["session"]
 mutates = false
 destructive = false
 frame_thread = false
@@ -2430,6 +2442,7 @@ examples = ['''{"id": "token"}''']
 name = "state.set"
 # Session state: no undo step and no journal entry.
 effect = "change"
+callers = ["session"]
 mutates = false
 destructive = false
 frame_thread = true
@@ -2455,6 +2468,7 @@ examples = ['''{"id": "token", "value": 5}''']
 [[commands]]
 name = "state.get"
 effect = "read"
+callers = ["session"]
 mutates = false
 destructive = false
 frame_thread = true
@@ -2483,6 +2497,7 @@ examples = ['''{"ids": ["token"]}''']
 [[commands]]
 name = "control.set"
 effect = "change"
+callers = ["session"]
 mutates = false
 destructive = false
 frame_thread = true
@@ -2507,6 +2522,7 @@ examples = ['''{"id": "gain", "value": 1.5}''']
 [[commands]]
 name = "selection.set"
 effect = "change"
+callers = ["session"]
 mutates = false
 destructive = false
 frame_thread = true
@@ -2534,6 +2550,7 @@ examples = ['''{"panel": "world", "entity": "terrain", "index": 3}''']
 [[commands]]
 name = "selection.get"
 effect = "read"
+callers = ["session"]
 mutates = false
 destructive = false
 frame_thread = true
@@ -2659,6 +2676,7 @@ examples = ['''{"panel": "loss", "id": "floor"}''']
 [[commands]]
 name = "cursor.get"
 effect = "read"
+callers = ["session"]
 mutates = false
 destructive = false
 frame_thread = true
@@ -2676,6 +2694,7 @@ examples = ['''{}''']
 [[commands]]
 name = "cursor.set"
 effect = "change"
+callers = ["session"]
 mutates = false
 destructive = false
 frame_thread = true
@@ -2702,6 +2721,7 @@ examples = ['''{"step": 120, "live": false}''']
 [[commands]]
 name = "cursor.step"
 effect = "change"
+callers = ["session"]
 mutates = false
 destructive = false
 frame_thread = true
@@ -2795,6 +2815,7 @@ examples = ['''{"panel": "world", "name": "overview"}''']
 [[commands]]
 name = "run.state"
 effect = "read"
+callers = ["session"]
 mutates = false
 destructive = false
 frame_thread = true
@@ -2824,6 +2845,7 @@ examples = ['''{}''']
 [[commands]]
 name = "run.set_param"
 effect = "run"
+callers = ["session"]
 mutates = false
 destructive = false
 frame_thread = true
@@ -2851,6 +2873,7 @@ examples = ['''{"name": "lr", "value": 0.001}''']
 [[commands]]
 name = "run.action"
 effect = "run"
+callers = ["session"]
 mutates = false
 destructive = false
 frame_thread = true
@@ -2874,6 +2897,7 @@ examples = ['''{"name": "save_checkpoint"}''']
 [[commands]]
 name = "run.pause"
 effect = "run"
+callers = ["session"]
 mutates = false
 destructive = false
 frame_thread = true
@@ -2899,6 +2923,7 @@ examples = ['''{"op": "pause"}''']
 [[commands]]
 name = "run.list"
 effect = "read"
+callers = ["session"]
 mutates = false
 destructive = false
 frame_thread = true
@@ -2916,6 +2941,7 @@ examples = ['''{}''']
 [[commands]]
 name = "run.start"
 effect = "run"
+callers = ["session"]
 mutates = false
 destructive = false
 frame_thread = true
@@ -2936,6 +2962,7 @@ examples = ['''{"script": "train.py", "args": ["--epochs", "5"], "params": [{"na
 [[commands]]
 name = "run.fork"
 effect = "run"
+callers = ["session"]
 mutates = false
 destructive = false
 frame_thread = true
@@ -2954,6 +2981,7 @@ examples = ['''{"run": "train-1", "params": [{"name": "lr", "value": 0.001}]}'''
 [[commands]]
 name = "run.stop"
 effect = "run"
+callers = ["session"]
 mutates = false
 destructive = false
 frame_thread = true
@@ -2998,6 +3026,7 @@ examples = ['''{"run": "train-1", "lines": 20}''']
 [[commands]]
 name = "run.eval"
 effect = "read"
+callers = ["session"]
 mutates = false
 destructive = false
 frame_thread = true
@@ -3020,6 +3049,7 @@ examples = ['''{"shape": [1, 1, 2, 2], "values": [0.0, 0.5, 0.5, 1.0]}''']
 [[commands]]
 name = "job.cancel"
 effect = "change"
+callers = ["session"]
 mutates = false
 destructive = false
 frame_thread = false
@@ -3036,6 +3066,7 @@ examples = ['''{"job":1}''']
 [[commands]]
 name = "events.wait"
 effect = "read"
+callers = ["viewer", "session"]
 mutates = false
 destructive = false
 frame_thread = false
@@ -3723,6 +3754,7 @@ examples = ['''{
 name = "approval.decide"
 # Runs or refuses the command a card holds.
 effect = "change"
+callers = ["session"]
 mutates = false
 destructive = false
 frame_thread = false
@@ -3828,6 +3860,7 @@ examples = ['''{"limit": 20}''']
 [[commands]]
 name = "page.snapshot"
 effect = "read"
+callers = ["viewer", "session"]
 mutates = false
 destructive = false
 frame_thread = true

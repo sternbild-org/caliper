@@ -113,14 +113,14 @@ The HTTP interface serves no arbitrary file named by a request. It serves the bu
 
 Only `POST /v0/commands/{name}` accepts a body, and the HTTP interface refuses any other request with a body with 413. Launch accepts only an instrument id listed by the app loader. A command request takes only its path, body, token origin, and the `X-Caliper-Group`, `X-Caliper-Turn`, and `X-Caliper-Preview` headers. No other header reaches the command layer or journal. The server logs no token, and the start line shows your session token only when the app made it ([Token File](#token-file)). Every response sends `Cache-Control: no-store` and `X-Content-Type-Options: nosniff`. Only the MCP connection stays open after its response.
 
-**Viewer token.** A request with the viewer token may only call `GET /v0/blueprint`, `GET` the three view files, and `POST /v0/commands/{name}` for `blueprint.get`, `instrument.list`, `panel.data`, `page.snapshot` and `events.wait`. The viewer must specify a job ID for `events.wait`. It can read only the events of an `instrument.list` job from the viewer origin. The HTTP interface refuses every other route with 403, stream routes included. Its commands run from origin `viewer`, and the server refuses any `X-Caliper-Origin` other than `viewer` with 400. The command layer runs only read-only commands from that origin and refuses others with `command.not_allowed`.
+**Viewer token.** A request with the viewer token may only call `GET /v0/blueprint`, `GET` the three view files, and `POST /v0/commands/{name}` for the commands that [Command Callers](../reference/mcp-commands.md#command-callers) lists. The viewer must specify a job ID for `events.wait`. It can read only the events of an `instrument.list` job from the viewer origin. The HTTP interface refuses every other route with 403, stream routes included. Its commands run from origin `viewer`, and the server refuses any `X-Caliper-Origin` other than `viewer` with 400. The command layer runs only read-only commands from that origin and refuses others with `command.not_allowed`.
 
 ### Browser Session
 
 The browser session has three tokens, and the app holds one browser session at most:
 
 - The launch code of the Open in browser link opens `GET /v0/blueprint`, which does not use it up, and `POST /v0/session`, which uses it up.
-- The browser session token runs from origin `ui`, as the app's own UI does. It comes only in the `Authorization` header. Thus the page keeps it in its memory and never puts it in an address. It runs only the commands of the app's own instrument page, project tabs and review cards, and the run commands, listed below. It also reads `GET /v0/approvals/{id}` and the page, and it ends its session with `DELETE /v0/session`.
+- The browser session token runs from origin `ui`, as the app's own UI does. It comes only in the `Authorization` header. Thus the page keeps it in its memory and never puts it in an address. It runs only the commands of the app's own instrument page, project tabs and review cards, and the run commands. It also reads `GET /v0/approvals/{id}` and the page, and it ends its session with `DELETE /v0/session`.
 - The asset token opens only the three view files, in the query of their addresses.
 
 Every other route and command is refused with 403, and the stream refuses all three tokens. When a request with one of them carries an `Origin` header, it must be the server itself (`http://127.0.0.1:<port>` or `http://localhost:<port>`), not another loopback page. The session ends, and its tokens answer 401 on every route at once, in these cases:
@@ -132,19 +132,7 @@ Every other route and command is refused with 403, and the stream refuses all th
 
 A command that waited for the frame thread when the session ended is refused with 401. A page that vanishes without an unload keeps the session until one of the other cases, but its token was in that page's memory only. A reloaded page shows Access refused, and it says to open the page again with Open in browser. The app has no control that takes the page back from the browser.
 
-The browser session token runs these commands, which match what the app's own UI writes or reads:
-
-| Family | Commands |
-|---|---|
-| Transport and cursor | `cursor.get`, `cursor.set`, `cursor.step` |
-| Session events | [`events.wait`](run-control-and-events.md#events), `job.cancel` |
-| Attachment | `app.detach` |
-| Run controls | `run.state`, `run.pause`, `run.set_param`, `run.action` |
-| State, controls and picks | `state.get`, `state.set`, `control.set`, `selection.get`, `selection.set` |
-| Page data and piece evaluations | `blueprint.get`, `panel.data`, `page.snapshot`, `run.eval` |
-| Run commands | `run.list`, `run.start`, `run.fork`, `run.stop` |
-| Project tabs | `instrument.list`, `instrument.open` |
-| Review cards | `approval.decide`, `approval.cancel`, `approval.result` |
+The browser session token runs the commands that match what the app's own UI writes or reads. [Command Callers](../reference/mcp-commands.md#command-callers) lists them from the command table.
 
 The app window and the browser session submit `app.detach` to release the live attachment.
 The optional `attachment` argument is the ID from the `app` event.
