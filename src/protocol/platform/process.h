@@ -3,6 +3,7 @@
 #pragma once
 
 namespace caliper::platform {
+char path_list_separator();
 int process_id();
 // Pass null to remove the variable. Change the environment before threads
 // start. The C runtime returns zero for success.

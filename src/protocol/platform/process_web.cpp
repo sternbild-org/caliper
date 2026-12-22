@@ -4,4 +4,5 @@
 #include <unistd.h>
 
 std::FILE* const caliper_load::file = nullptr;
+char caliper::platform::path_list_separator() { return ':'; }
 int caliper::platform::process_id() { return getpid(); }

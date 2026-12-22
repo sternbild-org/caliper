@@ -1,4 +1,6 @@
 #include "runtime/instrument_host/instrument_loader.h"
+#include "runtime/instrument_host/platform/loader.h"
+#include "protocol/platform/process.h"
 #include "core/workspace/workspace_files.h"
 #include "core/platform/crash_guard.h"
 #include "protocol/caliper_codes.gen.h"
@@ -24,88 +26,24 @@
 #include "runtime/instrument_host/instrument_blueprint.h"
 #endif
 
-#ifdef _WIN32
-  #ifndef WIN32_LEAN_AND_MEAN
-    #define WIN32_LEAN_AND_MEAN
-  #endif
-  #ifndef NOMINMAX
-    #define NOMINMAX   // windows.h's min and max macros break std::min and std::max
-  #endif
-  #include <windows.h>
-#else
-  #include <dlfcn.h>
-  #include <cerrno>
-  #include <fcntl.h>
-  #include <sys/file.h>
-  #include <unistd.h>
-#endif
-
 namespace fs = std::filesystem;
 
 namespace caliper_host {
+// Match the native library names from the toolchain that builds the instruments.
+std::string instrument_library_name(const std::string& stem) {
+    return CALIPER_LIBRARY_PREFIX + stem + CALIPER_LIBRARY_SUFFIX;
+}
+
 namespace {
-
-void* lib_open(const char* path) {
-#ifdef _WIN32
-    return (void*)LoadLibraryA(path);
-#else
-    return dlopen(path, RTLD_NOW | RTLD_LOCAL);
-#endif
-}
-void lib_close(void* h) {
-#ifdef _WIN32
-    FreeLibrary((HMODULE)h);
-#else
-    dlclose(h);
-#endif
-}
-void* lib_sym(void* h, const char* name) {
-#ifdef _WIN32
-    return (void*)GetProcAddress((HMODULE)h, name);
-#else
-    return dlsym(h, name);
-#endif
-}
-std::string lib_error() {
-#ifdef _WIN32
-    char buf[256] = {};
-    FormatMessageA(FORMAT_MESSAGE_FROM_SYSTEM, nullptr, GetLastError(),
-                   0, buf, sizeof(buf), nullptr);
-    return buf;
-#else
-    const char* e = dlerror();
-    return e ? e : "unknown dlopen error";
-#endif
-}
-
-#ifdef _WIN32
-  constexpr const char* kExt = ".dll";
-  constexpr const char* kPrefix = "";
-#elif __APPLE__
-  constexpr const char* kExt = ".dylib";
-  constexpr const char* kPrefix = "lib";
-#else
-  constexpr const char* kExt = ".so";
-  constexpr const char* kPrefix = "lib";
-#endif
-
 constexpr const char* kManifestSuffix = ".caliper.toml";
 
 // <stem>.caliper.toml -> sibling (lib)?<stem>.<ext>, or "".
 std::string find_binary(const fs::path& dir, const std::string& stem) {
-    for (const std::string& name : {stem + kExt, kPrefix + stem + kExt}) {
+    for (const std::string& name : {stem + CALIPER_LIBRARY_SUFFIX, instrument_library_name(stem)}) {
         std::error_code ec;
         if (fs::is_regular_file(dir / name, ec)) return (dir / name).string();
     }
     return {};
-}
-
-long process_id() {
-#ifdef _WIN32
-    return (long)GetCurrentProcessId();
-#else
-    return (long)getpid();
-#endif
 }
 
 // Serializes every stamp reader and writer in this process before taking the
@@ -115,76 +53,6 @@ std::mutex& stamp_mutex() {
     return m;
 }
 
-// A shared or exclusive lock on <data_dir>/.caliper-data.lock, held until
-// destruction. The OS drops it when the process ends, so a crash never leaves
-// the folder locked. The lock file stays in the folder: removing it while
-// another process waits on it would let a third one take a second lock.
-class StampLock {
-public:
-    enum class Mode { Shared, Exclusive };
-
-    StampLock(const fs::path& dir, Mode mode) {
-        const fs::path lock_path = dir / ".caliper-data.lock";
-#ifdef _WIN32
-        const std::wstring wpath = lock_path.wstring();
-        constexpr DWORD kShare =
-            FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE;
-        h_ = CreateFileW(wpath.c_str(), GENERIC_READ | GENERIC_WRITE, kShare,
-                         nullptr, OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
-        if (h_ == INVALID_HANDLE_VALUE && mode == Mode::Shared) {
-            // Read-only folder: open an existing lock file read-only so a
-            // shared LockFileEx lock can still synchronize with writers.
-            h_ = CreateFileW(wpath.c_str(), GENERIC_READ, kShare,
-                             nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
-        }
-        if (h_ != INVALID_HANDLE_VALUE) {
-            OVERLAPPED ov{};
-            const DWORD flags = mode == Mode::Exclusive ? LOCKFILE_EXCLUSIVE_LOCK : 0;
-            locked_ = LockFileEx(h_, flags, 0, 1, 0, &ov) != 0;
-        }
-#else
-        const std::string path = lock_path.string();
-        fd_ = ::open(path.c_str(), O_RDWR | O_CREAT | O_CLOEXEC, 0644);
-        if (fd_ < 0 && mode == Mode::Shared && (errno == EACCES || errno == EROFS)) {
-            fd_ = ::open(path.c_str(), O_RDONLY | O_CLOEXEC);
-        }
-        if (fd_ >= 0) {
-            const int op = mode == Mode::Exclusive ? LOCK_EX : LOCK_SH;
-            int rc;
-            do rc = ::flock(fd_, op); while (rc != 0 && errno == EINTR);
-            locked_ = rc == 0;
-        }
-#endif
-    }
-    ~StampLock() {
-#ifdef _WIN32
-        if (h_ != INVALID_HANDLE_VALUE) {
-            if (locked_) {
-                OVERLAPPED ov{};
-                UnlockFileEx(h_, 0, 1, 0, &ov);
-            }
-            CloseHandle(h_);
-        }
-#else
-        if (fd_ >= 0) {
-            if (locked_) ::flock(fd_, LOCK_UN);
-            ::close(fd_);
-        }
-#endif
-    }
-    StampLock(const StampLock&) = delete;
-    StampLock& operator=(const StampLock&) = delete;
-    bool locked() const { return locked_; }
-
-private:
-#ifdef _WIN32
-    HANDLE h_ = INVALID_HANDLE_VALUE;
-#else
-    int fd_ = -1;
-#endif
-    bool locked_ = false;
-};
-
 uint32_t parse_stamp_table(const toml::table& t) {
     const auto* n = t["schema"].as_integer();
     if (!n || n->get() < 1 || n->get() > INT32_MAX) return 0;
@@ -192,157 +60,15 @@ uint32_t parse_stamp_table(const toml::table& t) {
 }
 
 // Reads and parses the stamp file. Callers must hold stamp_mutex() and
-// StampLock. On Windows, opens the file with FILE_SHARE_DELETE and closes the
-// handle before parsing so a concurrent writer on a non-locking filesystem is
-// never blocked by std::ifstream's default share mode.
+// StampLock.
 uint32_t read_data_schema_stamp_locked(const fs::path& stamp) {
     std::error_code ec;
     if (!fs::is_regular_file(stamp, ec)) return 0;
-#ifdef _WIN32
-    const std::wstring wpath = stamp.wstring();
-    HANDLE h = CreateFileW(
-        wpath.c_str(), GENERIC_READ,
-        FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
-        nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
-    if (h == INVALID_HANDLE_VALUE) return 0;
-    std::string text;
-    constexpr size_t kMaxStampBytes = 64 * 1024;
-    char buf[1024];
-    bool ok = false;
-    for (;;) {
-        DWORD got = 0;
-        if (ReadFile(h, buf, (DWORD)sizeof(buf), &got, nullptr) == 0) break;
-        if (got == 0) {
-            ok = true;
-            break;
-        }
-        if (text.size() + got > kMaxStampBytes) break;
-        text.append(buf, got);
-    }
-    CloseHandle(h);
-    if (!ok) return 0;
     try {
-        return parse_stamp_table(toml::parse(text));
+        return parse_stamp_table(read_stamp(stamp));
     } catch (...) {
         return 0;
     }
-#else
-    try {
-        return parse_stamp_table(toml::parse_file(stamp.string()));
-    } catch (...) {
-        return 0;
-    }
-#endif
-}
-
-#ifdef _WIN32
-std::wstring full_win_path(const fs::path& p) {
-    const std::wstring raw = p.wstring();
-    const DWORD needed = GetFullPathNameW(raw.c_str(), 0, nullptr, nullptr);
-    if (needed == 0) return raw;
-    std::wstring out(needed, L'\0');
-    const DWORD written = GetFullPathNameW(raw.c_str(), needed, out.data(), nullptr);
-    if (written == 0 || written >= needed) return raw;
-    out.resize(written);
-    return out;
-}
-#endif
-
-// Writes `body` to `tmp`, flushes it, and atomically replaces `stamp` with it.
-// Removes `tmp` on failure.
-bool write_and_replace_stamp(const fs::path& tmp, const fs::path& stamp,
-                             const std::string& body) {
-#ifdef _WIN32
-    const std::wstring tmp_w = tmp.wstring();
-    const std::wstring stamp_w = stamp.wstring();
-    // Open with DELETE so the handle can rename itself in place without a
-    // close-then-reopen window, and share all modes including DELETE.
-    HANDLE h = CreateFileW(
-        tmp_w.c_str(),
-        GENERIC_WRITE | DELETE,
-        FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
-        nullptr,
-        CREATE_ALWAYS,
-        FILE_ATTRIBUTE_NORMAL,
-        nullptr);
-    if (h == INVALID_HANDLE_VALUE) return false;
-
-    const char* p = body.data();
-    size_t remaining = body.size();
-    while (remaining > 0) {
-        DWORD written = 0;
-        if (WriteFile(h, p, (DWORD)remaining, &written, nullptr) == 0 || written == 0) {
-            CloseHandle(h);
-            DeleteFileW(tmp_w.c_str());
-            return false;
-        }
-        p += written;
-        remaining -= written;
-    }
-    if (FlushFileBuffers(h) == 0) {
-        CloseHandle(h);
-        DeleteFileW(tmp_w.c_str());
-        return false;
-    }
-
-    // Prefer FileRenameInfoEx with POSIX semantics (Windows 10 1607+ NTFS).
-    // It replaces an existing target atomically even when another handle holds
-    // the target open with FILE_SHARE_DELETE, leaving no temporary files behind.
-    bool fallback_move = true;
-#if defined(FILE_RENAME_FLAG_POSIX_SEMANTICS) && defined(FILE_RENAME_FLAG_REPLACE_IF_EXISTS)
-    {
-        const std::wstring dst_full = full_win_path(stamp);
-        const size_t name_bytes = dst_full.size() * sizeof(wchar_t);
-        const size_t buf_bytes =
-            offsetof(FILE_RENAME_INFO, FileName) + name_bytes + sizeof(wchar_t);
-        std::unique_ptr<unsigned char[]> buf(new unsigned char[buf_bytes]());
-        auto* info = reinterpret_cast<FILE_RENAME_INFO*>(buf.get());
-        info->Flags = FILE_RENAME_FLAG_REPLACE_IF_EXISTS | FILE_RENAME_FLAG_POSIX_SEMANTICS;
-        info->RootDirectory = nullptr;
-        info->FileNameLength = (DWORD)name_bytes;
-        std::memcpy(info->FileName, dst_full.data(), name_bytes);
-
-        if (SetFileInformationByHandle(h, FileRenameInfoEx, info, (DWORD)buf_bytes) != 0) {
-            CloseHandle(h);
-            return true;
-        }
-        const DWORD err = GetLastError();
-        // Fall back to MoveFileExW only when the volume or OS does not support
-        // FileRenameInfoEx. Other errors are real failures.
-        fallback_move = (err == ERROR_INVALID_PARAMETER ||
-                         err == ERROR_NOT_SUPPORTED ||
-                         err == ERROR_INVALID_FUNCTION);
-    }
-#endif
-    CloseHandle(h);
-    if (fallback_move) {
-        if (MoveFileExW(tmp_w.c_str(), stamp_w.c_str(),
-                        MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH) != 0) {
-            return true;
-        }
-    }
-    DeleteFileW(tmp_w.c_str());
-    return false;
-#else
-    std::error_code ec;
-    {
-        std::ofstream out(tmp, std::ios::binary | std::ios::trunc);
-        if (!out) return false;
-        out.write(body.data(), (std::streamsize)body.size());
-        out.flush();
-        if (!out) {
-            out.close();
-            fs::remove(tmp, ec);
-            return false;
-        }
-    }
-    fs::rename(tmp, stamp, ec);   // replaces the old stamp in one step
-    if (ec) {
-        fs::remove(tmp, ec);
-        return false;
-    }
-    return true;
-#endif
 }
 
 } // namespace
@@ -380,7 +106,7 @@ bool raise_data_schema_stamp(const std::string& data_dir, uint32_t schema) {
         if (read_data_schema_stamp_locked(stamp) >= schema) return true;
         const fs::path tmp =
             dir / (std::string(kDataStampName) + "." +
-                   std::to_string(process_id()) + "." +
+                   std::to_string(caliper::platform::process_id()) + "." +
                    std::to_string(counter.fetch_add(1)) + ".tmp");
         if (!write_and_replace_stamp(tmp, stamp, body)) return false;
     }
@@ -391,7 +117,7 @@ std::vector<std::string> split_instrument_path(const std::string& value) {
     std::vector<std::string> out;
     size_t start = 0;
     while (start <= value.size()) {
-        size_t end = value.find(kInstrumentPathSeparator, start);
+        size_t end = value.find(caliper::platform::path_list_separator(), start);
         if (end == std::string::npos) end = value.size();
         if (end > start) out.push_back(value.substr(start, end - start));
         start = end + 1;

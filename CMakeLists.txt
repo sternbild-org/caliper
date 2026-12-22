@@ -333,11 +333,39 @@ if(NOT CALIPER_BUILD_runtime)
 endif()
 
 # The refusal fixture compiles this loader without blueprint support.
+if(WIN32)
+    set(_loader_os win)
+else()
+    set(_loader_os posix)
+endif()
+if(WIN32)
+    # Older SDKs expose only MoveFileEx. Probe the two rename flags together.
+    include(CheckCXXSourceCompiles)
+    check_cxx_source_compiles("
+        #include <windows.h>
+        int main() { return FILE_RENAME_FLAG_POSIX_SEMANTICS | FILE_RENAME_FLAG_REPLACE_IF_EXISTS; }"
+        CALIPER_HAVE_FILE_RENAME_INFO_EX)
+endif()
+function(caliper_loader_settings target)
+    # Use the same names as the instrument build, including the optional lib prefix.
+    target_compile_definitions(${target} PRIVATE
+        CALIPER_LIBRARY_PREFIX="${CMAKE_SHARED_LIBRARY_PREFIX}"
+        CALIPER_LIBRARY_SUFFIX="${CMAKE_SHARED_LIBRARY_SUFFIX}")
+    if(WIN32)
+        # The Windows header macros for min and max conflict with the standard library.
+        target_compile_definitions(${target} PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
+        if(CALIPER_HAVE_FILE_RENAME_INFO_EX)
+            target_compile_definitions(${target} PRIVATE CALIPER_HAVE_FILE_RENAME_INFO_EX)
+        endif()
+    endif()
+endfunction()
 set(CALIPER_LOADER_SOURCES
+    ${PROJECT_SOURCE_DIR}/src/runtime/instrument_host/platform/loader_${_loader_os}.cpp
     ${PROJECT_SOURCE_DIR}/src/runtime/instrument_host/instrument_manifest.cpp
     ${PROJECT_SOURCE_DIR}/src/runtime/instrument_host/negotiation.cpp
     ${PROJECT_SOURCE_DIR}/src/runtime/instrument_host/instrument_loader.cpp)
 add_library(caliper_host_lib STATIC ${CALIPER_LOADER_SOURCES})
+caliper_loader_settings(caliper_host_lib)
 target_include_directories(caliper_host_lib PUBLIC ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(caliper_host_lib
     PRIVATE caliper_workspace_files tomlplusplus::tomlplusplus ${CMAKE_DL_LIBS}
@@ -547,7 +575,7 @@ target_include_directories(libcaliper PUBLIC
 target_link_libraries(libcaliper
     PUBLIC caliper_host_lib caliper_tensor_bridge caliper::sdk caliper::ui_stack caliper_app_paths caliper_net caliper_scene
     PUBLIC caliper_sternbild_ui
-    PRIVATE caliper_stores caliper_platform ${CALIPER_WINDOW_LIBS})
+    PRIVATE caliper_time caliper_stores caliper_platform ${CALIPER_WINDOW_LIBS})
 if(TARGET caliper_live_posix)
     target_link_libraries(libcaliper PRIVATE caliper_live_posix)
 endif()

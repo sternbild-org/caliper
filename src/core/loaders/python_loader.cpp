@@ -1,3 +1,4 @@
+#include "protocol/platform/process.h"
 // The Python loader: its options, the interpreter and its environment, the run
 // of loader_host.py through acp::run_process, and the checks on what it writes.
 #include <core/loaders/python_loader.h>
@@ -47,10 +48,10 @@ std::string absolute_entries(const std::string& list) {
     std::string out;
     std::size_t start = 0;
     while (start <= list.size()) {
-        const std::size_t end = list.find(path_list_separator(), start);
+        const std::size_t end = list.find(caliper::platform::path_list_separator(), start);
         const std::string entry = list.substr(start, end == std::string::npos ? std::string::npos : end - start);
         if (!entry.empty() && fs::u8path(entry).is_absolute()) {
-            if (!out.empty()) out += path_list_separator();
+            if (!out.empty()) out += caliper::platform::path_list_separator();
             out += entry;
         }
         if (end == std::string::npos) break;
@@ -354,7 +355,7 @@ std::vector<std::pair<std::string, std::string>> python_environment(const Python
     std::string path = absolute_entries(env_or_empty("PATH"));
     if (path.empty()) path = "/usr/bin:/bin";
     if (!python.venv.empty()) {
-        path = (fs::u8path(python.venv) / "bin").u8string() + path_list_separator() + path;
+        path = (fs::u8path(python.venv) / "bin").u8string() + caliper::platform::path_list_separator() + path;
         env.emplace_back("VIRTUAL_ENV", python.venv);
     }
     env.emplace_back("PATH", path);

@@ -182,6 +182,8 @@ WINDOWS_ONLY = {
     "src/protocol/platform/process_win.cpp": "src/protocol/platform/process_posix.cpp",
     "src/protocol/platform/random_win.cpp": "src/protocol/platform/random_mac.cpp",
     "src/core/platform/feed_provider_win.cpp": "src/runtime/instrument_host/instrument_loader.cpp",
+    "src/runtime/instrument_host/platform/loader_win.cpp": "src/runtime/instrument_host/platform/loader_posix.cpp",
+    "src/runtime/instrument_host/platform/tests/open_stamp_win.cpp": "src/runtime/instrument_host/platform/tests/open_stamp_posix.cpp",
     "src/compute/device/host/platform/segment_win.cpp": "src/compute/device/host/host.cpp",
     "src/compute/device/cuda/cuda.cpp": "src/compute/device/host/host.cpp",
     "src/compute/device/cuda/cuda_driver.cpp": "src/compute/device/host/host.cpp",

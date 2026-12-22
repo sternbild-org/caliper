@@ -5,6 +5,5 @@
 #include <string_view>
 
 namespace caliper_builder {
-char path_list_separator();
 bool has_directory_separator(std::string_view name);
 }

@@ -1,4 +1,4 @@
-#include "core/platform/feed_provider_win.h"
+#include "core/platform/feed_provider.h"
 #include "core/stores/feed_store.h"
 
 #include <windows.h>

@@ -1,5 +1,5 @@
 #pragma once
-#include "core/platform/feed_provider_mac.h"
+#include "core/platform/feed_provider.h"
 namespace {
 // The channel ids the guaranteed tier must always vend on a Mac.
 const char* const kGuaranteed[] = {

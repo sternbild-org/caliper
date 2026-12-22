@@ -7,6 +7,7 @@
 #include <cstdlib>
 
 namespace caliper::platform {
+char path_list_separator() { return ':'; }
 int process_id() { return getpid(); }
 int set_environment(const char* key, const char* value) {
     return value ? setenv(key, value, 1) : unsetenv(key);
