@@ -50,8 +50,8 @@ The guard does not contain a fault outside a guarded region or on a thread that 
 
 What brings the instrument back depends on the fault:
 
-- **A C++ exception.** The stack unwound normally and every destructor ran, so the process is unharmed. The loader keeps the instance, uncalled, and offers Restart where the instrument host has that control. Restart releases the old instance and starts a fresh one in the same process.
-- **A signal.** The jump skipped every destructor, and the instrument may have corrupted process memory. The instrument host abandons the instance with no `cleanup` or `destroy`. Nothing of that instrument runs again until the instrument host restarts.
+- **A C++ exception.** The stack unwound normally and every destructor ran, so the process is unharmed. The loader keeps the instance, uncalled, and offers Restart where the instrument host has that control. Restart releases the old instance and starts a fresh one in the same process. If no restart comes, the loader releases the instance when it closes. Both releases call `cleanup` (if `initialize` succeeded) and `destroy` under the crash guard.
+- **A signal.** The jump skipped every destructor, and the instrument may have corrupted process memory. The instrument host abandons the instance with no `cleanup` or `destroy`. Nothing of that instrument runs again until the instrument host restarts. The instance and its memory stay until the process ends, also after the loader closes.
 
 These in-process restart rules do not apply to the macOS app. Its Restart action always starts a new process.
 

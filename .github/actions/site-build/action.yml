@@ -1,0 +1,10 @@
+name: Site pages
+description: Generate the interfaces, offerings and examples that the site serves.
+runs:
+  using: composite
+  steps:
+    # Reject drift in the committed index before any consumer reads the generated pages.
+    - shell: bash
+      run: python site/build_lists.py --check-index
+    - shell: bash
+      run: python site/build_examples.py

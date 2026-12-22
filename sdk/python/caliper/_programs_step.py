@@ -1,6 +1,8 @@
 """Per-step execution, inference readiness, and storage rebinding for GPU programs."""
 from __future__ import annotations
 
+from . import _device
+
 from contextlib import ExitStack
 from time import perf_counter
 
@@ -299,13 +301,13 @@ def _run_programs(due, step, now, immediate, changed, *, can_run=None):
                 _mod._load_log.record("run.warmup", p.id, p.trace_warm_ns, step)
             every = 1 if immediate else _mod._CAD.period(_mod._program_every(p))
             try:
-                guard = _synchronize_cuda_inputs(tensors)
+                guard = _synchronize_stream_inputs(tensors)
                 if can_run is not None and not can_run():
                     break
                 p.last_attempt = int(step)
                 p.output_valid = False
                 res = _mod._STATE["rt"].run([p.handle], int(step), _mod._clock() - p.t0, every)
-                _check_cuda_inputs(guard)
+                _check_stream_inputs(guard)
             except _Refused as r:
                 p.output_valid = False
                 p.state, p.error, p.warning = "refused", r.error, None
@@ -502,28 +504,26 @@ def _tensor_version(tensor):
         return None
 
 
-def _check_cuda_inputs(guard):
-    """Refuse a CUDA writer that changes an input during the excluded read interval."""
+def _check_stream_inputs(guard):
+    """Refuse a stream writer that changes an input during the excluded read interval."""
     from . import _programs as _mod
 
     for tensor, key, version in guard:
         if _mod._storage_key(tensor) != key or (version is not None and _tensor_version(tensor) != version):
             raise _Refused(PROGRAM_IMPORT_REFUSED,
-                           "A CUDA input changed during the producer read. Its writer must wait for the checkpoint.")
+                           "A stream input changed during the producer read. Its writer must wait for the checkpoint.")
 
 
-def _synchronize_cuda_inputs(tensors):
+def _synchronize_stream_inputs(tensors):
     """Complete every writer stream after resolution and retain those exact input views."""
     from . import _programs as _mod
 
     device = _mod._input_device(tensors)
     if device is None:
         return ()
-    import torch
-
     guard = [(tensor, _mod._storage_key(tensor), _tensor_version(tensor)) for tensor in tensors.values()]
-    torch.cuda.synchronize(device)
-    _check_cuda_inputs(guard)
+    _device.backend(device).synchronize(device)
+    _check_stream_inputs(guard)
     return guard
 
 

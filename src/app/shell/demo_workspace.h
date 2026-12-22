@@ -1,9 +1,10 @@
 #pragma once
 // ============================================================================
-// demo_workspace.h: data-driven discovery and writable workspace
-// materialization for built-in demos shipped under examples/<id>/demo.toml.
+// Demo discovery and file selection. The caller owns the result. The scan
+// runs on the caller's thread and reports invalid paths through err.
 // ============================================================================
-#include <functional>
+#include <filesystem>
+#include <set>
 #include <string>
 #include <utility>
 #include <vector>
@@ -56,21 +57,14 @@ std::vector<BuiltInDemo> discover_external_demos(const std::string& demos_root,
                                                 const std::vector<DemoSpec>& catalog);
 std::vector<std::string> installed_demo_instrument_dirs(const std::vector<BuiltInDemo>& demos);
 
-// Materializes `demo` into <demos_root>/<demo.id>/workspace by copying bundled
-// regular files (demo.toml, demo.run_script, sibling .py and .ipynb files,
-// instruments/, pieces/) while skipping source symlinks, refusing symlinked
-// destinations or traversal, and ignoring build/cache artifacts.
-// Without a previous list, installs all bundled files and records their digests.
-// Later updates replace an existing file only if its digest matches the list or it
-// holds the new bundled bytes already (left by an update that stopped early).
-// Reports the relative path of each skipped file, piece version or instrument.
-// An unchanged instrument that left the bundle is deleted, and `on_note` reports it, as it
-// reports a changed one that stays in place.
-bool materialize_demo_workspace(const BuiltInDemo& demo,
-                                const std::string& demos_root,
-                                std::string* workspace_out,
-                                std::string* err = nullptr,
-                                const std::function<void(const std::string&)>& on_skip = {},
-                                const std::function<void(const std::string&, const std::string&)>& on_note = {});
+// Relative paths keep a demo inside its source folder. Empty folders matter
+// because a workspace can contain an instrument or piece folder without files.
+struct DemoFiles {
+    std::set<std::filesystem::path> files, folders;
+};
+
+// Check both paths and create the demos root if this is the first install.
+// Leave the caller's selection intact if any source check fails.
+bool collect_demo_files(const BuiltInDemo& demo, const std::string& demos_root, DemoFiles& bundle, std::string* err);
 
 }  // namespace caliper_host

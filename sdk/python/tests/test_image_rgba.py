@@ -3,11 +3,10 @@ import pytest
 import torch
 
 import caliper
-from conftest import mps_available
+from conftest import DEVICES
 
 pytestmark = pytest.mark.usefixtures("offscreen256")
 H, W = 32, 48
-DEVICES = ["cpu"] + (["mps"] if mps_available() else [])
 
 
 @pytest.mark.parametrize("device", DEVICES)

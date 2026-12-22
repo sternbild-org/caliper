@@ -41,7 +41,7 @@ struct Harness {
     std::unique_ptr<caliper_host::HostRenderer> renderer;
 
     explicit Harness(bool desktop = false) {
-        require(caliper_test::glfw_init_in_background(), "GLFW initialization failed");
+        require(caliper_test::glfw_init_in_background(caliper_test::TestWindow::Native), "GLFW initialization failed");
         glfwWindowHint(GLFW_CLIENT_API, GLFW_NO_API);
         glfwWindowHint(GLFW_VISIBLE, GLFW_FALSE);
         glfwWindowHint(GLFW_FOCUSED, GLFW_FALSE);

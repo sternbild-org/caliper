@@ -4,7 +4,7 @@
 
 #include <stdexcept>
 
-#if defined(__APPLE__)
+#if defined(CALIPER_CPP_LOCAL_MAPPING)
 #include "caliper/live.h"
 #include "compute/live/live_shm.h"
 #include "compute/device/host/host.h"
@@ -603,11 +603,11 @@ namespace {
 // sdk/python/caliper/_ring.py (0.002 s).
 constexpr std::chrono::milliseconds kCompletionPoll{2};
 
-// One segment generation of a CUDA view and its pending writes, oldest first.
+// One segment generation of a stream view and its pending writes, oldest first.
 // Each entry holds one acquired slot, so the slot count bounds the list.
 struct Ring {
     std::shared_ptr<CaliperLiveSegment> segment;
-    std::deque<std::shared_ptr<CudaReservation>> pending;
+    std::deque<std::shared_ptr<StreamReservation>> pending;
     uint64_t epoch = 0;    // The current view epoch of the session.
     bool current = true;   // False after removal, replacement or close.
     bool listed = false;   // In Impl::busy.
@@ -619,7 +619,7 @@ struct View {
     int ordinal = -1;
     std::vector<int64_t> shape;
     uint64_t total = 0;
-    std::shared_ptr<Ring> ring;  // Only for a CUDA view.
+    std::shared_ptr<Ring> ring;  // Only for a stream view.
 };
 
 CaliperLivePublish metadata(const PreparedSnapshot& snap, uint64_t stamp_ns) {
@@ -640,10 +640,10 @@ CaliperLivePublish metadata(const PreparedSnapshot& snap, uint64_t stamp_ns) {
 
 // The reservation exists before the first kernel. The work keeps the inputs,
 // the frozen observations and the slot aliases until the device completes.
-struct CudaReservation {
+struct StreamReservation {
     std::weak_ptr<Ring> ring;
-    std::unique_ptr<CudaWrite> work;
-    CudaSlot dst;
+    std::unique_ptr<StreamWrite> work;
+    StreamSlot dst;
     CaliperLivePublish meta{};
     int slot = -1;
     uint64_t generation = 0;
@@ -684,7 +684,7 @@ struct LocalShmClient::Impl {
     // ring in order. The newest of them is published when it did not fail and
     // its generation and epoch are current. The others give their slots back.
     // An entry of one ring never delays another ring.
-    void poll(std::vector<std::shared_ptr<CudaReservation>>& retired, std::vector<std::unique_ptr<CudaWrite>>& done) {
+    void poll(std::vector<std::shared_ptr<StreamReservation>>& retired, std::vector<std::unique_ptr<StreamWrite>>& done) {
         for (size_t r = 0; r < busy.size();) {
             auto& ring = *busy[r];
             auto* segment = ring.segment.get();
@@ -701,7 +701,7 @@ struct LocalShmClient::Impl {
                     done.push_back(std::move(p->work));
                 }
             }
-            std::shared_ptr<CudaReservation> newest;
+            std::shared_ptr<StreamReservation> newest;
             while (!ring.pending.empty() && ring.pending.front()->status != Completion::Pending) {
                 auto p = std::move(ring.pending.front());
                 ring.pending.pop_front();
@@ -738,8 +738,8 @@ struct LocalShmClient::Impl {
                 wake.wait(lock);
                 continue;
             }
-            std::vector<std::shared_ptr<CudaReservation>> retired;
-            std::vector<std::unique_ptr<CudaWrite>> done;
+            std::vector<std::shared_ptr<StreamReservation>> retired;
+            std::vector<std::unique_ptr<StreamWrite>> done;
             poll(retired, done);
             lock.unlock();
             done.clear();
@@ -810,7 +810,7 @@ struct LocalShmClient::Impl {
         v.ordinal = ordinal;
         if (ordinal >= 0) {
             // A2 reserves the complete backing before mmap. Fault in only the
-            // data pages, once per generation, before the first CUDA write.
+            // data pages, once per generation, before the first stream write.
             auto* base = static_cast<volatile uint8_t*>(v.info.host_ptr);
             for (auto off = v.info.slot_offset[0]; off < v.info.segment_bytes; off += caliper_live::page_size())
                 base[off] = 0;
@@ -829,10 +829,10 @@ bool LocalShmClient::stream_ready(Device device) const {
     return impl_->stream_ready(device);
 }
 
-CudaTicket LocalShmClient::reserve(const std::string& name, const CudaPlan& plan, Device device,
+StreamTicket LocalShmClient::reserve(const std::string& name, const StreamPlan& plan, Device device,
                                    uint64_t stamp_ns, uint64_t epoch) {
-    CudaTicket ticket;
-    auto p = std::make_shared<CudaReservation>();
+    StreamTicket ticket;
+    auto p = std::make_shared<StreamReservation>();
     std::lock_guard<std::mutex> lock(impl_->mu);
     if (!impl_->stream_ready(device)) return ticket;
     auto* v = impl_->view(name, plan.meta, device.index);
@@ -841,7 +841,7 @@ CudaTicket LocalShmClient::reserve(const std::string& name, const CudaPlan& plan
     // SegmentInfo comes from the checked, private A2 layout. Only the
     // meaningful stats prefix becomes an alias.
     if (plan.meta.stats.size() > i.stats_bytes / sizeof(float))
-        throw std::runtime_error("CUDA stats exceed the live slot");
+        throw std::runtime_error("stream stats exceed the live slot");
     auto& ring = *v->ring;
     ring.epoch = epoch;
     // Allocate the list entry and the worker before the slot is acquired.
@@ -888,17 +888,17 @@ void LocalShmClient::set_view_epoch(const std::string& name, uint64_t epoch) {
     if (it != impl_->views.end() && it->second.ring) it->second.ring->epoch = epoch;
 }
 
-CudaTicket::CudaTicket(CudaTicket&& other) noexcept
+StreamTicket::StreamTicket(StreamTicket&& other) noexcept
     : client_(other.client_), reservation_(std::move(other.reservation_)) {}
 
-CudaTicket& CudaTicket::operator=(CudaTicket&& other) noexcept {
+StreamTicket& StreamTicket::operator=(StreamTicket&& other) noexcept {
     std::swap(client_, other.client_);
     std::swap(reservation_, other.reservation_);
     return *this;
 }
 
 // No device work started, so the slot returns at once.
-CudaTicket::~CudaTicket() {
+StreamTicket::~StreamTicket() {
     if (!reservation_) return;
     auto& impl = *client_->impl_;
     std::lock_guard<std::mutex> lock(impl.mu);
@@ -909,7 +909,7 @@ CudaTicket::~CudaTicket() {
     // The worker removes an empty ring from its list at the next poll.
 }
 
-void CudaTicket::write(std::unique_ptr<CudaWrite> work, TensorView& cached, TensorView* aux) {
+void StreamTicket::write(std::unique_ptr<StreamWrite> work, TensorView& cached, TensorView* aux) {
     auto p = std::move(reservation_);
     auto& impl = *client_->impl_;
     // The worker does not query or destroy the work before enqueue() ends.

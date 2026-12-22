@@ -1,15 +1,18 @@
-name: Pip Cache
-description: Share the pip downloads for pyproject.toml with runs on main.
-outputs:
-  save-key:
-    description: The primary key unless an exact archive already exists.
-    value: ${{ steps.restore.outputs.cache-hit != 'true' && steps.restore.outputs.cache-primary-key || '' }}
-  path:
-    description: The pip directory used for the restore.
-    value: ${{ steps.pip.outputs.path }}
+name: Python dependencies
+description: Install a project extra without a native wheel and cache its downloads.
+inputs:
+  extra:
+    description: The test extra needs runtime dependencies. The docs tools stand alone.
+    default: docs
+# Python wheels depend on the OS, machine and Python ABI. A manifest change can
+# reuse downloads but must populate a new immutable cache.
 runs:
   using: composite
   steps:
+    # Python 3.12 is the project minimum and provides tomllib for the manifest.
+    - uses: actions/setup-python@v7
+      with:
+        python-version: '3.12'
     - id: pip
       shell: bash
       run: |
@@ -19,5 +22,28 @@ runs:
       uses: actions/cache/restore@v6
       with:
         path: ${{ steps.pip.outputs.path }}
-        key: pip-${{ runner.os }}-${{ runner.arch }}-${{ steps.pip.outputs.version }}-${{ hashFiles('pyproject.toml') }}
-        restore-keys: pip-${{ runner.os }}-${{ runner.arch }}-${{ steps.pip.outputs.version }}-
+        key: pip-${{ inputs.extra }}-${{ runner.os }}-${{ runner.arch }}-${{ steps.pip.outputs.version }}-${{ hashFiles('pyproject.toml') }}
+        restore-keys: pip-${{ inputs.extra }}-${{ runner.os }}-${{ runner.arch }}-${{ steps.pip.outputs.version }}-
+    - shell: bash
+      env:
+        EXTRA: ${{ inputs.extra }}
+      run: |
+        python - <<'PY'
+        import os, subprocess, sys, tomllib
+        with open("pyproject.toml", "rb") as source:
+            project = tomllib.load(source)["project"]
+        extra = os.environ["EXTRA"]
+        deps = project["optional-dependencies"][extra]
+        if extra == "test":
+            deps += project["dependencies"]
+        subprocess.check_call([sys.executable, "-m", "pip", "install", *deps])
+        PY
+    # Only trusted builds can supply shared downloads. The v6 restore returns
+    # its primary key even on a miss. An exact hit needs no second upload.
+    - if: >-
+        ${{ steps.restore.outputs.cache-hit != 'true' && github.ref == 'refs/heads/main' &&
+            (github.event_name == 'push' || github.event_name == 'schedule') }}
+      uses: actions/cache/save@v6
+      with:
+        path: ${{ steps.pip.outputs.path }}
+        key: ${{ steps.restore.outputs.cache-primary-key }}

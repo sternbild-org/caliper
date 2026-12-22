@@ -7,7 +7,7 @@ time = { type = "string", description = "UTC time in ISO 8601 format with millis
 kind = { "$use" = "event_kind", description = "What happened." }
 panel = { type = ["string", "null"], description = "Panel or control ID, or null outside a panel." }
 view = { type = ["string", "null"], description = "Stream name for a pick or selection, or null." }
-origin = { type = "string", enum = ["ui", "builder", "agent", "mcp", "api", "script"], description = "Source of the event. The app reports host state as ui." }
+origin = { type = "string", enum = ["ui", "builder", "agent", "mcp", "api", "viewer", "script"], description = "Source of the event. The app reports host state as ui." }
 
 [kinds]
 pick = ["entity", "primitive", "index", "row_id", "position", "pixel", "fields", "program", "item", "annotation"]

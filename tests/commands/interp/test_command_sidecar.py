@@ -12,6 +12,7 @@ import pytest
 import caliper
 from caliper import _controls
 from caliper.interp._service import register_service, unregister_service
+from process_end import end_processes
 from .test_service import actual
 
 
@@ -52,9 +53,7 @@ def test_offline_command_sidecar(actual, tmp_path, monkeypatch):
             assert not worker.is_alive(), "The fixture boundary thread did not stop."
 
     def stop_process(process):
-        if process.poll() is None:
-            process.terminate()
-        process.wait()
+        end_processes(process)
 
     from caliper._net import current_server
     assert current_server() is None, "The fixture requires an isolated server."

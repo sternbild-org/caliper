@@ -1,6 +1,7 @@
 // The frame thread owns the instrument catalog and page resources.
 // Launch failures return to the caller or appear on the start screen.
 #include "app/application/application.h"
+#include "app/application/instrument_start.h"
 #include "app/api/app_api.h"
 #include "app/api/command_gateway.h"
 #include "app/api/process_start.h"
@@ -17,7 +18,6 @@
 #include "runtime/instrument_host/instrument_loader.h"
 #include "runtime/instrument_host/instrument_manifest.h"
 #include "runtime/instrument_host/surface_session.h"
-#include "runtime/ui/ui_recovery.h"
 #include <GLFW/glfw3.h>
 #include <cstdint>
 #include <cstdlib>
@@ -303,13 +303,11 @@ void CaliperApp::launch_instrument(int idx) {
     // Home returns to this row, however the launch came (a row, Enter,
     // CALIPER_AUTOLAUNCH), so a quarantine lands on its reason.
     landing_.select(idx);
-    // initialize() runs inside the landing's frame, after its windows
-    // have ended: checkpointed like frame(), in case it throws mid-UI.
-    const auto ui_checkpoint = caliper_host::UiCheckpoint::store();
-    if (loader_->launch(idx, caliper_host::instrument_host_proto())) {
+    if (caliper_host::start_instrument(
+            *loader_, idx, [&] { return loader_->launch(idx, caliper_host::instrument_host_proto()); },
+            [&] { end_jobs(idx); })) {
         enter_instrument(idx);
     } else {
-        ui_checkpoint.recover();
         // The loader marked the entry Failed with the reason; say it in
         // Activity too, so the attempt is not silent.
         landing_.log("launch failed", name, loader_->at(idx).status_text);
@@ -323,11 +321,11 @@ void CaliperApp::restart_instrument(int idx) {
     const std::string name = loader_->at(idx).manifest.name;
     landing_.log("restart", name);
     landing_.select(idx);
-    const auto ui_checkpoint = caliper_host::UiCheckpoint::store();
-    if (loader_->restart(idx, caliper_host::instrument_host_proto())) {
+    if (caliper_host::start_instrument(
+            *loader_, idx, [&] { return loader_->restart(idx, caliper_host::instrument_host_proto()); },
+            [&] { end_jobs(idx); })) {
         enter_instrument(idx);
     } else {
-        ui_checkpoint.recover();
         landing_.log("restart failed", name, loader_->at(idx).status_text);
     }
 }
@@ -590,18 +588,24 @@ bool CaliperApp::blueprint_escape_pressed() const {
     return ImGui::IsKeyPressed(ImGuiKey_Escape, false) && esc_free;
 }
 
+// Closes admission for the instance and requests the end of its jobs. False
+// while one of them still runs. The end drops the job entries, failed ones
+// included, so a failure since the tray last looked is recorded first.
+bool CaliperApp::end_jobs(int idx) {
+    note_failed_jobs(workspace_events_.jobs());
+    return caliper_host::host_job_system().close_owner(loader_->at(idx).jobs);
+}
+
 // After the previous draw, close admission for this instance. Keep the
 // instance alive across frames until all of its callbacks return.
 bool CaliperApp::leave_instrument_page() {
     const int idx = active_instrument_;
-    const auto& entry = loader_->at(idx);
-    note_failed_jobs(workspace_events_.jobs());
-    if (!caliper_host::host_job_system().close_owner(entry.jobs)) {
+    if (!end_jobs(idx)) {
         pending_home_ = true;
         return false;
     }
     pending_home_ = false;
-    const std::string left = entry.manifest.name;
+    const std::string left = loader_->at(idx).manifest.name;
     loader_->teardown(idx);
     active_instrument_ = -1;
     agent_blueprint_note_.clear();

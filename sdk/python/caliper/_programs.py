@@ -55,7 +55,7 @@ thread. One lock orders them with :func:`at_step` on the training thread, thus t
 never used from two threads at once. :data:`listeners` are called after the lock is released.
 :func:`install` compiles the program for the device before it takes the lock
 (``caliper._producer.prepare``, which uses no runtime and lets the GIL go), thus the compile under
-the lock takes the checks and the binder only, and the training thread never waits for the Metal
+the lock takes the checks and the binder only, and the training thread never waits for the device
 compiler.
 
 INPUTS. An input's source is ``live:<name>``. It can name a tensor from ``caliper.interp.publish``.
@@ -68,6 +68,8 @@ count and type it binds the new import in the program (``Runtime.rebind``) witho
 otherwise it compiles the program again.
 """
 from __future__ import annotations
+
+from . import _device
 
 from collections import deque
 from contextlib import contextmanager
@@ -297,7 +299,7 @@ def _detach_locked():
     _STATE["model"] = None
     _STATE["model_thread"] = None
     _STATE["optimizer"] = None
-    _collect_cuda()
+    _collect_stream()
 
 
 def _drop_act_hooks() -> None:
@@ -374,15 +376,15 @@ def _keep_act(mname, out, epoch) -> None:
 
 
 def _storage_key(t):
-    """Identify the complete view, and validate a CUDA owner before cache reuse."""
+    """Identify the complete view, and validate a registered owner before cache reuse."""
     device = str(t.device)
-    kind = device.split(":")[0]
-    if kind in ("mps", "cuda") and not t.is_contiguous():
+    caps = _device.tensor(t).capabilities
+    if (caps.object_buffer or caps.registered_storage) and not t.is_contiguous():
         raise _Refused(PROGRAM_IMPORT_REFUSED, "The tensor is not contiguous, and the producer never copies an input.")
     generation = 0
-    if kind == "cuda":
+    if caps.registered_storage:
         try:
-            generation = _producer_module().cuda_generation(t)
+            generation = _producer_module().stream_generation(t)
         except RuntimeError as e:
             raise _refusal(e) from e
     return (t.untyped_storage().data_ptr(), t.storage_offset(), t.numel(), t.dtype, device,
@@ -416,74 +418,68 @@ def _runtime():
     return _STATE["rt"]
 
 
-def _cuda_empty(shape, *, dtype, device):
-    """Allocate a CUDA tensor with storage that the Linux producer can import in place."""
+def _stream_empty(shape, *, dtype, device):
+    """Allocate a tensor with storage that the Linux producer can import in place."""
     import torch
 
-    device = torch.device(device)
-    if device.type != "cuda":
-        raise ValueError("the producer CUDA allocator needs a CUDA device")
-    index = torch.cuda.current_device() if device.index is None else device.index
+    index = _torch_adapter().storage_device(device).index
     try:
-        capsule = _producer_module().cuda_empty(list(shape), str(dtype).removeprefix("torch."), index)
+        capsule = _producer_module().stream_empty(list(shape), str(dtype).removeprefix("torch."), index)
         return torch.utils.dlpack.from_dlpack(capsule)
     except RuntimeError as e:
         raise _refusal(e) from e
 
 
 @contextmanager
-def _cuda_pool(device):
-    """Use importable Vulkan storage for CUDA allocations in this thread and scope."""
-    import torch
-
-    device = torch.device("cuda", device) if isinstance(device, int) else torch.device(device)
-    if device.type != "cuda":
-        raise ValueError("the producer CUDA pool needs a CUDA device")
-    index = torch.cuda.current_device() if device.index is None else device.index
+def _stream_pool(device):
+    """Use importable Vulkan storage for registered allocations in this thread and scope."""
+    adapter = _torch_adapter()
+    device = adapter.storage_device(device)
+    index = device.index
     module = _producer_module()
-    native = module._CudaPool(index)
+    native = module._StreamPool(index)
     alloc, free = native.functions()
-    allocator = torch._C._cuda_customAllocator(alloc, free)
-    pool = torch.cuda.MemPool(allocator)
+    pool = adapter.allocator_pool(device, alloc, free)
     native.begin()
     try:
-        with torch.cuda.use_mem_pool(pool, device=torch.device("cuda", index)):
+        with _device.backend(device).use_mem_pool(pool, device=device):
             yield pool
     finally:
         try:
             native.end()
         finally:
             pool = None
-            allocator = None
-            module.collect_cuda()
+            module.collect_stream()
     native.check()
 
 
-def _collect_cuda():
-    """Drain retired CUDA owners on the thread that made them."""
+def _collect_stream():
+    """Drain retired registered owners on the thread that made them."""
     module = _STATE["mod"]
-    collect = getattr(module, "collect_cuda", None)
+    collect = getattr(module, "collect_stream", None)
     if collect is not None:
         try:
             collect()
         except RuntimeError as e:
-            # The native owner retains pages when CUDA cannot confirm completion.
-            _warn_once(("cuda.cleanup",), f"caliper: CUDA storage cleanup failed: {e}")
+            # The native owner retains pages when the driver cannot confirm completion.
+            _warn_once(("stream.cleanup",), f"caliper: registered storage cleanup failed: {e}")
 
 
 def _input_device(tensors):
-    """Require one device for all CUDA inputs of one native pass."""
+    """Require one device for all registered inputs of one native pass."""
     devices = {str(t.device) for t in tensors.values()}
-    cuda = [device for device in devices if device.split(":")[0] == "cuda"]
-    if cuda and len(devices) != 1:
-        raise _Refused(PROGRAM_IMPORT_REFUSED, "The producer needs every input on the same CUDA device.")
+    owner = next((str(t.device) for t in tensors.values()
+                  if _device.tensor(t).capabilities.registered_storage), None)
+    if owner and len(devices) != 1:
+        raise _Refused(PROGRAM_IMPORT_REFUSED, "The producer needs every input on the same registered device.")
     # Network installs run on the program thread. Only the model thread can resolve
-    # its CUDA allocation owners. Its next step or paused pass completes the install.
-    # A derive without bound inputs also creates the Linux runtime on first use.
-    if (cuda or (not devices and sys.platform == "linux")) and _STATE["model_thread"] is not None and \
-            _STATE["model_thread"] is not threading.current_thread():
-        raise _Waiting(cuda[0] if cuda else "cuda")
-    return cuda[0] if cuda else None
+    # its registered allocation owners. Its next step or paused pass completes the install.
+    # A derive without bound inputs can also create a thread-owned storage pool.
+    model_thread = _STATE["model_thread"]
+    if model_thread is not None and model_thread is not threading.current_thread():
+        if owner or (not devices and hasattr(_producer_module(), "stream_generation")):
+            raise _Waiting(owner or "device")
+    return owner
 
 
 def _refusal(e) -> _Refused:
@@ -495,9 +491,10 @@ def _refusal(e) -> _Refused:
 
 def _import(name: str, t) -> _Import:
     """The import of tensor ``t`` under ``name``, made again when its storage changed."""
-    if str(t.device).split(":")[0] not in ("mps", "cuda"):
+    caps = _device.tensor(t).capabilities
+    if not (caps.object_buffer or caps.registered_storage):
         raise _Refused(PROGRAM_IMPORT_REFUSED,
-                       f"The tensor {name} is on {t.device}. The producer needs MPS or compatible CUDA storage.")
+                       f"The tensor {name} is on {t.device}. The producer needs importable device storage.")
     key = _storage_key(t)
     im = _IMPORTS.get(name)
     if im is not None and im.key == key:
@@ -840,7 +837,7 @@ def _stop_all(code: str, message: str) -> list:
     _STATE["rt"] = None
     if rt is not None:
         rt.close()
-    _collect_cuda()
+    _collect_stream()
     return changed
 
 
@@ -858,7 +855,7 @@ def _recover_lost(message: str) -> list:
     _LIVE.clear()
     if rt is not None:
         rt.close()
-    _collect_cuda()
+    _collect_stream()
     for p in live:
         p.output_valid = False
         p.params_dirty = True

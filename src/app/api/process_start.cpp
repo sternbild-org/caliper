@@ -1,6 +1,5 @@
 #include "app/api/process_start.h"
 #include "app/api/app_api.h"
-#include "app/builder/app_session.h"
 #include "protocol/caliper_codes.gen.h"
 #include "runtime/instrument_host/instrument_loader.h"
 #include "protocol/net/json.h"

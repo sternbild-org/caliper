@@ -51,6 +51,7 @@ const char* const kV0[] = {
     "intervene.clear", "intervene.list",
     // The side chat's conversation, the person's own (docs/agents/side-chat.md).
     "chat.get",        "chat.send",       "chat.cancel",    "chat.answer",
+    "provenance.approve",
     "approval.decide", "history.undo",   "history.redo",  "history.list",
     "page.snapshot",
     // The close of the session, which the person or the owner of the session decides.
@@ -172,7 +173,7 @@ TEST_CASE("the flags follow the design page") {
                                 "program.patch", "program.remove", "history.undo", "history.redo", "state.create",
                                 "state.patch", "state.remove", "entity.set", "entity.remove", "annotation.set",
                                 "annotation.remove", "camera.save", "piece.save", "piece.copy", "piece.update",
-                                "piece.remove"});
+                                "piece.remove", "provenance.approve"});
     CHECK(names_where([](const CommandDescriptor& d) { return d.frame_thread; }) ==
           std::set<std::string>{"app.instruments", "app.launch", "app.detach", "app.stop_instrument", "blueprint.new", "blueprint.open", "blueprint.get", "blueprint.set_text",
                                 "blueprint.validate", "blueprint.check", "source.add", "source.patch", "source.remove", "panel.create",

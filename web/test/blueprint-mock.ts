@@ -3,7 +3,8 @@
 import type { Page } from '@playwright/test';
 import fs from 'node:fs';
 import path from 'node:path';
-import { decodePng, REPO, WEB } from './util.js';
+import { instrumentList, type Json } from './command-results.js';
+import { decodePng, REPO, WEB } from '../../tests/support/browser/util.js';
 
 export const ORIGIN = 'http://127.0.0.1:7399';
 export const TOKEN = 'viewer_token-0123456789abcdefghij';
@@ -11,7 +12,8 @@ export const WASM = process.env.CALIPER_WASM_DIR ?? path.join(REPO, 'sdk', 'pyth
 export const VIEWS_FILES = ['caliper-views-loader.js', 'caliper-views.js', 'caliper-views.wasm'];
 export const PAGE_CANVAS = 'canvas';
 
-export type Json = Record<string, any>;
+export { snapshot } from './command-results.js';
+export type { Json };
 export type Rect = { x: number; y: number; w: number; h: number };
 type Envelope = Json | string;
 
@@ -21,25 +23,6 @@ export interface MockApp {
   instruments?: Record<string, string>;
   session?: boolean;
   beforeSnapshot?: (args: Json) => number | 'abort' | undefined;
-}
-
-export function snapshot(instrument: string, blueprint: Json | string, overrides: Json = {}): Json {
-  const { frame, ...result } = overrides;
-  return { id: 'api-1', ok: true, result: {
-    instrument,
-    open_in_app: true,
-    blueprint_version: 'b1',
-    frame_version: 'f1',
-    blueprint: { text: typeof blueprint === 'string' ? blueprint : JSON.stringify(blueprint), pieces: [] },
-    ...result,
-    frame: frame === undefined && 'frame' in overrides ? undefined : {
-      catalog_revision: 1, panels: [], states: {}, controls: {}, picks: {}, run: '',
-      cursor: { step: 0, first: 0, latest: 0, live: true, playing: false, speed: 1 },
-      kept_steps: [], resources: [], kept_values: [], run_state: null, progress: null,
-      load: { state: 'ready', shaders: null }, notices: {},
-      ...frame,
-    },
-  } };
 }
 
 export function f64(values: ArrayLike<number>, shape?: number[]): Json {
@@ -110,14 +93,10 @@ export async function mockApp(page: Page, app: MockApp, assets = WASM): Promise<
     const args = JSON.parse(req.postData() ?? '{}') as Json;
     app.requests.push({ name, args, headers });
     if (!viewer) return reply(401, { error: 'the session token is missing or wrong' });
-    // The first scan can finish before the page reads its receipt.
-    if (name === 'instrument.list') return reply(200, { id: 'api-1', ok: true, result: { job: 1 } });
-    if (name === 'events.wait' && args.job === 1 && args.snapshot) {
-      const instruments = Object.entries(app.instruments ?? {}).map(([id, title]) =>
-        ({ id, title, path: `instruments/${id}`, updated_at: null }));
-      return reply(200, { id: 'api-2', ok: true, result: {
-        cursor: 1, lost: 0, events: [{ kind: 'job', job: args.job, state: 'done', result: { instruments } }],
-      } });
+    if (name === 'instrument.list' || name === 'events.wait') {
+      const scan = instrumentList(app.instruments ?? {}, app.session ? 'ui' : 'viewer');
+      if (name === 'instrument.list') return reply(200, scan.receipt);
+      if (args.job === scan.receipt.result.job && args.snapshot) return reply(200, scan.events);
     }
     if (name === 'page.snapshot') {
       const failure = app.beforeSnapshot?.(args);

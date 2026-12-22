@@ -30,9 +30,10 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[2]
 sys.path.insert(0, str(HERE.parent))
-from process_exit import stop_descendant, stop_process as stop
 from approval import command_answer
 
+sys.path.append(str(ROOT / "tests" / "support"))
+from process_end import end_processes
 SKIP = 77
 # Shared overhead target helpers. Each call prints the measured share with its target, prints a
 # warning on a miss, and fails only when the share is missing or invalid.
@@ -647,14 +648,16 @@ def run(a):
                     p.stdin.close()
             except OSError:
                 pass
-            stop(p)
-        if check is not None:   # the app is gone: no child it started may remain
-            left = [pid for pid in sorted(check.pids | own) if alive(pid)]
-            for pid in left:
-                print(f"a child process is left after the app ended: {pid}", file=sys.stderr)
-                stop_descendant(pid)
-            if left and sys.exc_info()[0] is None:
-                raise Fail(f"child processes are left: {left}")
+        try:
+            end_processes(*reversed(procs))
+        finally:
+            if check is not None:   # the app is gone: no child it started may remain
+                left = [pid for pid in sorted(check.pids | own) if alive(pid)]
+                for pid in left:
+                    print(f"a child process is left after the app ended: {pid}", file=sys.stderr)
+                end_processes(*left)
+                if left and sys.exc_info()[0] is None:
+                    raise Fail(f"child processes are left: {left}")
 
 
 def main():
