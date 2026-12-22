@@ -87,13 +87,37 @@ A [command job](../reference/wire-protocol.md#command-events) returns its ID on 
 The workspace owns one command worker because a loader run or file change can depend on the previous write.
 The worker uses a separate DuckDB connection for each query or run.
 It posts a reply to the queue, then the drain applies the change and publishes the end.
-From admission to that end, a file job reserves the workspace files and a loader job reserves the loader store.
-The worker runs later jobs in order.
-The frame thread cannot wait for those resources because it must draw the next frame.
-A conflicting write, undo or redo returns `command.failed` with the job ID in `where`.
-The caller can wait for the job event and submit the command again.
-Cancellation of a job still in the worker queue ends that job immediately.
 The app can accept other commands and draw the open document during the job.
+
+### Resource Claims
+
+A resource is a thing that two pieces of work cannot use together.
+The command path has three: the writer of the loader store, the workspace files and the history.
+Each row of the command table declares the resources that its command needs, with the mode shared or exclusive.
+Two shared claims on one resource can exist together, and an exclusive claim excludes each other claim.
+The claim table (`src/core/session/claims.h`) belongs to the drain, thus it has no lock.
+The drain decides each conflict at admission and never waits, because the frame thread must draw the next frame.
+
+A job holds its claims from admission to its reply.
+A job that needs a resource of an earlier job waits as a job: its receipt returns at once, and it starts in the reply turn of the holder.
+Thus jobs that need the same exclusive resource run in the order of their admission, and the worker count is only a capacity.
+An immediate command promises its result in its own drain turn, thus it cannot wait.
+It ends at once with `command.busy`, and `error.job` carries the ID of the job that holds the resource.
+The caller follows the end event of that job and submits the command again.
+
+Each command that changes the workspace shares the history, because it files its undo step in one drain turn.
+`history.undo` and `history.redo` are immediate when each step holds only document records.
+When a step holds a loader record or a saved instrument record, the replay needs SQL or file access, which the frame thread does not do.
+Such a move is a job. It takes the history in exclusive mode, and the resources of its records.
+The drain reads the complete move before the first write, so that no conflict stops the move after half a group.
+Each such record runs on the worker, and the drain moves the history only in a reply turn.
+Until the end of the job, each command that changes the workspace gets `command.busy`.
+A history job that waited behind another job checks that its steps are still on top, and it ends with `history.changed` if they are not.
+
+A job has one commit point, before its first change that a second party can see.
+`job.cancel` before that point ends the job as cancelled with no change. For a history job, the history stays whole.
+After that point the request answers `requested: false`, and the job reports its real outcome.
+A job that no worker took ends on the drain in the turn of the cancellation: a job that waits for its claims, and a granted job whose leg still waits for the worker.
 
 Rendered instruments read resolved data from `Session` on two display paths. In the app, `BlueprintRuntime` checks panel generations and resolves changed panels on the frame thread. It draws the instrument with ImGui, ImPlot, and `caliper_gfx`. The browser instrument page reads `page.snapshot` with a viewer token or a browser session token. A separate encoder thread writes the snapshot as JSON. The WebAssembly blueprint runtime reads it into a local mirror and draws on one WebGPU canvas.
 
@@ -155,7 +179,7 @@ Additional daemon threads handle shared-memory publication (`caliper.publish`), 
 | Native UI piece thread | `UiLivePanel` (`src/runtime/interface_engine/ui_live.cpp`) | Luau VM, private UI context, module load, and draw | Receives input and source snapshots, returns complete frame results |
 | Browser page thread | Caliper Web | Browser events, Luau slices, and WebGPU replay | Keeps each private context across slices |
 | Host job workers | `JobSystem` (`src/core/jobs/job_system.h`) | Instrument `caliper.jobs.v1` tasks | Job events |
-| Command worker | `CommandJobs` (`src/core/session/command_jobs.h`) | Queries, imports, loaders, instrument files and piece scans or removal | Queue reply and job end |
+| Command worker | `CommandJobs` (`src/core/session/command_jobs.h`) | The worker legs of granted jobs: queries, imports, loaders, instrument files, piece scans or removal, and history records with SQL or file access | Claims on the drain, queue reply and job end |
 | Wire hub thread | `Hub` (`src/protocol/net/hub.cpp`) | Asynchronous `poll(2)` over WebSocket streams and HTTP endpoints | Single-thread socket owner, thread-safe `respond()` and `stop()` |
 | Capture encoder thread | `ApiServer` (`src/app/api/api_server.cpp`) | Off-frame RGBA8 to PNG conversion for `/v0/capture.png` and `capture.frame` | Mutex-guarded capture queue, answers through `Hub::respond()` |
 | Model runner thread | `ModelRunner` (`src/core/runner/model_runner.cpp`) | Child process monitor, `RunConnection` I/O, log rotation, series retention | One mutex over run table, `RunConnection` on runner thread |

@@ -147,6 +147,7 @@ CODES: dict[str, str] = {
     "chat.no_api": "chat.no_api",
     "chat.no_mcp": "chat.no_mcp",
     "chat.no_workspace": "chat.no_workspace",
+    "command.busy": "command.busy",
     "command.cancelled": "command.cancelled",
     "command.bad_descriptor": "command.bad_descriptor",
     "command.bad_schema": "command.bad_schema",
@@ -714,6 +715,7 @@ CHAT_NO_AGENT = "chat.no_agent"
 CHAT_NO_API = "chat.no_api"
 CHAT_NO_MCP = "chat.no_mcp"
 CHAT_NO_WORKSPACE = "chat.no_workspace"
+COMMAND_BUSY = "command.busy"
 COMMAND_CANCELLED = "command.cancelled"
 COMMAND_BAD_DESCRIPTOR = "command.bad_descriptor"
 COMMAND_BAD_SCHEMA = "command.bad_schema"

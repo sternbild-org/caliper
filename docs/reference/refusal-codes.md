@@ -299,6 +299,7 @@ Codes under `command.*` originate from `src/core/commands/registry.cpp`.
 
 | Code | Source | Summary |
 |---|---|---|
+| `command.busy` | `src/core/commands/command.cpp` | An immediate command needs a resource that another job or process holds. |
 | `command.cancelled` | `src/core/commands/registry.cpp` | The caller cancels a command before the person answers its approval. |
 | `command.bad_descriptor` | `src/core/commands/registry.cpp` | A command descriptor declares an invalid name, bad schema, or duplicate registration. |
 | `command.bad_schema` | `src/core/commands/schema.cpp` | A command JSON Schema definition is malformed or uses unsupported schema keywords. |

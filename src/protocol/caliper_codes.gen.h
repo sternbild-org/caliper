@@ -198,6 +198,7 @@ inline constexpr char kChatNoAgent[] = "chat.no_agent";
 inline constexpr char kChatNoApi[] = "chat.no_api";
 inline constexpr char kChatNoMcp[] = "chat.no_mcp";
 inline constexpr char kChatNoWorkspace[] = "chat.no_workspace";
+inline constexpr char kCommandBusy[] = "command.busy";
 inline constexpr char kCommandCancelled[] = "command.cancelled";
 inline constexpr char kCommandBadDescriptor[] = "command.bad_descriptor";
 inline constexpr char kCommandBadSchema[] = "command.bad_schema";

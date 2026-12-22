@@ -28,6 +28,16 @@
 // steps that depend on it and answers history.undo_failed or
 // history.redo_failed (history.inconsistent if the rollback fails too).
 //
+// Resources. Each command row declares the resources that it needs
+// (command.h, ResourceClaims), and the claim gate of the session decides each
+// conflict at admission with no wait. An immediate command that needs a
+// resource of an open job ends with command.busy and the ID of that job. A
+// job waits as a job behind the holder. A history move takes the history in
+// shared mode for its own drain turn. When a step holds a record whose replay
+// needs file access or SQL, the move is a job: it takes the history in
+// exclusive mode and the resources of its records, each such record runs on a
+// worker, and the history moves only in the reply turns on the drain.
+//
 // The registry runs one invocation at a time under one lock that also covers
 // the history, the journal and the approvals. It is safe to call from any
 // thread, and invoke() runs the command on the calling thread; the queue
@@ -38,6 +48,7 @@
 #include <core/commands/journal.h>
 #include <core/error.h>
 #include "core/events_gen.h"
+#include "core/jobs/job_control.h"
 #include <deque>
 #include <memory>
 
@@ -111,6 +122,39 @@ struct CommandOutput {
 
 using CommandHandler = std::function<CommandOutput(const CommandContext&)>;
 
+// A job runs as a plan. The drain calls the plan when the claims of the job
+// are granted, and again after each worker leg with the fault of that leg, if
+// it had one. The plan gives the next leg, or no leg and the end of the job.
+// Only the plan touches session state, and only a leg runs on a worker. The
+// session defines JobTools, the things that a leg can use besides its inputs
+// (core/session/command_jobs.h).
+struct JobTools;
+using JobLeg = std::function<void(JobTools&)>;
+struct JobStep {
+    JobLeg leg;
+    CommandOutput end;
+};
+using JobPlan = std::function<JobStep(JobControl& control, const Error& fault)>;
+
+// The claim table and the job start of the session, as the registry uses
+// them. A registry with no gate grants each claim and has no jobs.
+struct ClaimGate {
+    std::function<std::optional<ClaimHolder>(const ResourceClaims&)> holder;
+    std::function<CommandOutput(const CommandContext&, const ResourceClaims&, JobPlan)> job;
+};
+
+// The worker part of a history record. It runs on a worker with the granted
+// claims of its kind. It first checks the record against the present state,
+// and it calls commit() on the job control before its first write. When the
+// commit fails, it returns command.cancelled and changes nothing. `apply` is
+// the drain part: the small state change of the record, with no file access
+// and no SQL. It can update the fields that the opposite move reads.
+struct UndoWorked {
+    Error error;
+    std::function<Error(nlohmann::json& fields)> apply;
+};
+using UndoWork = std::function<UndoWorked(const nlohmann::json& fields, bool undo, JobTools& tools)>;
+
 struct RegistryOptions {
     bool check_results = false;  // validate every result against its schema (the tests do)
     HistoryLimits history;
@@ -150,6 +194,9 @@ public:
     using UndoHandler = std::function<Error(nlohmann::json& fields, bool undo)>;
     using UndoValidator = std::function<bool(const nlohmann::json& fields)>;
     void bind_undo(std::string kind, UndoValidator validate, UndoHandler apply);
+    // A kind whose replay needs file access or SQL. A move over such a
+    // record is a job with these claims.
+    void bind_undo(std::string kind, UndoValidator validate, const ResourceClaims& claims, UndoWork work);
     // Refuse an unknown kind, version or invalid payload before a record enters history.
     // Return nullopt on refusal. When requested, report the reason to the caller.
     std::optional<UndoRecord> decode_undo_record(const nlohmann::json& value, std::string* refusal = nullptr) const;
@@ -203,7 +250,7 @@ public:
     void restore_history(std::vector<HistoryStep> undo, std::vector<HistoryStep> redo);
     // A successful mutation without a history change can retry a failed checkpoint.
     void set_history_observer(std::function<void(bool changed)> observer);
-    void set_history_guard(std::function<Error(const CommandDescriptor&)> guard);
+    void set_claim_gate(ClaimGate gate);
     void stop_commands();
 
 private:
@@ -226,15 +273,16 @@ private:
     CommandResult complete(CommandInvocation& inv, const Entry& entry, const std::string& allowed_by,
                            CommandOutput out);
     CommandResult run_follow_ups(const CommandInvocation& inv, const Entry& entry, CommandOutput& out);
-    CommandResult run_history_move(const CommandInvocation& inv, bool undo, const std::vector<std::uint64_t>& steps);
+    struct Move;
+    CommandResult run_history_move(const CommandInvocation& inv, const Entry& entry, bool undo,
+                                   const std::vector<std::uint64_t>& steps);
+    JobLeg advance_move(Move& move, JobControl* control, const Error& fault, CommandResult& result);
     CommandResult run_history_list(const CommandInvocation& inv);
     std::pair<ApprovalDecision, std::vector<std::uint64_t>> history_decision(const CommandInvocation& inv, bool undo);
     ApprovalDecision ask_policy(const CommandDescriptor& d, const CommandInvocation& inv);
     CommandOutput call(const Entry& entry, const CommandInvocation& inv, bool redo,
                        const ApprovalContent* approved = nullptr, std::string_view allowed_by = {});
     Error apply_record(HistoryRecord& record, bool undo);
-    Error undo_step(HistoryStep& step);
-    Error redo_step(HistoryStep& step);
     std::uint64_t journal_do(const CommandInvocation& inv, bool ok, const std::string& error,
                              const std::string& allowed_by = {});
     void journal_history(const CommandInvocation& inv, bool undo, const std::string& group,
@@ -254,6 +302,8 @@ private:
     struct UndoBinding {
         UndoValidator validate;
         UndoHandler apply;
+        ResourceClaims claims;
+        UndoWork work;  // Set in place of `apply` for a kind that needs a worker.
     };
     std::map<std::string, UndoBinding, std::less<>> undo_handlers_;
     std::vector<std::string> order_;
@@ -268,7 +318,7 @@ private:
     std::deque<Answer> answers_;
     CommandHistory history_;
     std::function<void(bool)> history_observer_;
-    std::function<Error(const CommandDescriptor&)> history_guard_;
+    ClaimGate gate_;
     bool stopped_ = false;
     CommandJournal* journal_ = nullptr;
     ApprovalPolicy policy_;

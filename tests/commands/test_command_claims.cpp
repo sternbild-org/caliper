@@ -1,0 +1,240 @@
+// Resource claims of the command path, on a headless session. The test thread
+// is the drain. A manual worker holds each worker leg until the test runs it,
+// so each test fixes its interleaving and waits for no time. A drain that
+// returns while a leg is still held proves that the drain did not wait for
+// the worker.
+#include "core/session/tests/helpers.h"
+
+#include <deque>
+#include <functional>
+
+using namespace caliper_builder;
+using nlohmann::json;
+
+namespace {
+
+const std::string points_recipe =
+    R"(caliper_loader = 0
+[loader]
+id = "points"
+[input]
+path = "points.csv"
+[[output]]
+name = "points"
+)";
+
+struct Bench {
+    std::deque<std::function<void()>> legs;
+    std::shared_ptr<EventRing> ring = std::make_shared<EventRing>();
+    std::unique_ptr<Session> session;
+
+    explicit Bench(const std::string& name) {
+        SessionOptions options;
+        options.events = ring;
+        options.job_worker = [this](std::function<void()> leg) { legs.push_back(std::move(leg)); };
+        session = session_test::open_session(session_test::fresh_dir(name), std::move(options));
+        session_test::write_text(session->workspace() + "/points.csv", "x\n1\n");
+    }
+
+    // One command through the queue. The drain runs on this thread and
+    // returns the immediate result or the receipt of a job.
+    CommandResult submit(const std::string& name, json args = json::object(), const std::string& group = {}) {
+        CommandInvocation call;
+        call.name = name;
+        call.args = std::move(args);
+        call.origin = CommandOrigin::ui;
+        call.group = group;
+        auto answer = session->queue().submit(std::move(call));
+        session->queue().drain();
+        return answer.get();
+    }
+
+    std::uint64_t job(const std::string& name, json args = json::object(), const std::string& group = {}) {
+        const auto receipt = submit(name, std::move(args), group);
+        REQUIRE_MESSAGE(receipt.ok, receipt.error.message);
+        REQUIRE(receipt.result.contains("job"));
+        return receipt.result.at("job").get<std::uint64_t>();
+    }
+
+    // The states of one job that the ring published, oldest first.
+    std::vector<std::string> states(std::uint64_t id) {
+        std::vector<std::string> out;
+        for (const auto& event : ring->read(0, {{EventKind::job}, {}, id}, 1000).events)
+            out.push_back(event.fields.at("state").get<std::string>());
+        return out;
+    }
+
+    // Runs the oldest held leg as the worker would, then applies its reply.
+    void run_leg() {
+        REQUIRE_FALSE(legs.empty());
+        auto leg = std::move(legs.front());
+        legs.pop_front();
+        leg();
+        session->queue().drain();
+    }
+
+    // The end of a job whose last reply the drain applied.
+    CommandResult end(std::uint64_t id) {
+        const auto snapshot = ring->snapshot({{EventKind::job}, {}, id});
+        REQUIRE_FALSE(snapshot.events.empty());
+        REQUIRE(snapshot.events.back().end);
+        return *snapshot.events.back().end;
+    }
+
+    json history() { return session_test::ok(*session, "history.list"); }
+};
+
+}  // namespace
+
+TEST_CASE("an immediate command that needs a resource of an open job gets command.busy with the job ID") {
+    Bench bench("claims-busy");
+    const auto scan = bench.job("instrument.list");
+    REQUIRE(bench.legs.size() == 1);
+    // The scan holds the workspace files. The drain answers the write in its
+    // own turn, while the leg of the scan is still held.
+    const json copy{{"name", "points"}, {"as", "glow_points"}};
+    const auto refused = bench.submit("piece.copy", copy);
+    REQUIRE_FALSE(refused.ok);
+    CHECK(refused.error.code == "command.busy");
+    CHECK(refused.error.job == scan);
+    CHECK(command_result_to_json(refused).at("error").at("job") == scan);
+    CHECK(bench.legs.size() == 1);
+    // A read that claims nothing runs beside the job.
+    CHECK(bench.submit("history.list").ok);
+    bench.run_leg();
+    CHECK(bench.end(scan).ok);
+    // After the end of the holder, the same command passes the claim table.
+    const auto copied = bench.submit("piece.copy", copy);
+    CHECK_MESSAGE(copied.ok, copied.error.message);
+}
+
+TEST_CASE("two write jobs on the loader store run in the order of their admission") {
+    Bench bench("claims-order");
+    const auto first = bench.job("loader.create", {{"text", points_recipe}});
+    const auto second = bench.job("loader.run", {{"id", "points"}});
+    // Only the first job has a leg. The second waits on the drain for the writer.
+    REQUIRE(bench.legs.size() == 1);
+    CHECK(bench.states(second) == std::vector<std::string>{"accepted"});
+    bench.run_leg();
+    CHECK(bench.end(first).ok);
+    // The reply of the first job granted the writer to the second.
+    REQUIRE(bench.legs.size() == 1);
+    bench.run_leg();
+    const auto ran = bench.end(second);
+    REQUIRE_MESSAGE(ran.ok, ran.error.message);
+    // The run saw the loader that the first job committed.
+    CHECK(ran.result.at("outputs").front().at("id") == "table:points");
+    CHECK(bench.states(second) == std::vector<std::string>{"accepted", "started", "done"});
+}
+
+TEST_CASE("a job that is cancelled before its start ends on the drain at once") {
+    Bench bench("claims-cancel");
+    const auto first = bench.job("loader.create", {{"text", points_recipe}});
+    const auto second = bench.job("loader.run", {{"id", "points"}});
+    SUBCASE("while it waits for its claims") {
+        CHECK(bench.submit("job.cancel", {{"job", second}}).result.at("requested") == true);
+        CHECK(bench.states(second) == std::vector<std::string>{"accepted", "cancelled"});
+        CHECK(bench.end(second).error.code == "command.cancelled");
+        // The holder did not run, and it still completes.
+        REQUIRE(bench.legs.size() == 1);
+        bench.run_leg();
+        CHECK(bench.end(first).ok);
+        CHECK(bench.legs.empty());
+    }
+    SUBCASE("while its leg waits for a worker") {
+        CHECK(bench.submit("job.cancel", {{"job", first}}).result.at("requested") == true);
+        CHECK(bench.states(first) == std::vector<std::string>{"accepted", "cancelled"});
+        CHECK(bench.session->store().list().empty());
+        // The end of the first job released the writer to the second. The
+        // withdrawn leg has no effect when the worker reaches it.
+        REQUIRE(bench.legs.size() == 2);
+        bench.run_leg();
+        CHECK(bench.session->store().list().empty());
+        bench.run_leg();
+        CHECK(bench.end(second).error.code == "loader.not_found");
+    }
+}
+
+TEST_CASE("an undo of an import is a job that holds the history until its reply") {
+    Bench bench("claims-undo");
+    const auto import = bench.job("data.import", {{"paths", {"points.csv"}}});
+    bench.run_leg();
+    REQUIRE(bench.end(import).ok);
+    REQUIRE(bench.session->store().list().size() == 1);
+    const json before = bench.history();
+    REQUIRE(before.at("undo").size() == 1);
+
+    const auto undo = bench.job("history.undo");
+    REQUIRE(bench.legs.size() == 1);
+    // The window thread has its receipt, and the store is as it was.
+    CHECK(bench.session->store().list().size() == 1);
+    CHECK(bench.history() == before);
+    // An edit during the undo is refused with the job that holds the history.
+    const auto edit = bench.submit("blueprint.new");
+    CHECK(edit.error.code == "command.busy");
+    CHECK(edit.error.job == undo);
+    CHECK_FALSE(bench.session->open_blueprint());
+
+    SUBCASE("a cancellation before the commit point leaves the history whole") {
+        CHECK(bench.submit("job.cancel", {{"job", undo}}).result.at("requested") == true);
+        CHECK(bench.end(undo).error.code == "command.cancelled");
+        CHECK(bench.history() == before);
+        CHECK(bench.session->store().list().size() == 1);
+        // The history is free again.
+        CHECK(bench.submit("blueprint.new").ok);
+    }
+    SUBCASE("the history moves at the reply") {
+        bench.run_leg();
+        const auto done = bench.end(undo);
+        REQUIRE_MESSAGE(done.ok, done.error.message);
+        CHECK(done.result.at("steps").size() == 1);
+        CHECK(done.result.at("can_redo") == true);
+        CHECK(bench.session->store().list().empty());
+        CHECK(bench.history().at("undo").empty());
+        // The redo is a job for the same reason, and it runs the import again.
+        const auto redo = bench.job("history.redo");
+        bench.run_leg();
+        REQUIRE(bench.end(redo).ok);
+        CHECK(bench.session->store().sources().size() == 1);
+        CHECK(bench.history().at("undo").size() == 1);
+    }
+}
+
+TEST_CASE("an undo job that waits behind a job refuses to move a different step") {
+    Bench bench("claims-undo-pinned");
+    const auto import = bench.job("data.import", {{"paths", {"points.csv"}}, {"run", false}});
+    bench.run_leg();
+    REQUIRE(bench.end(import).ok);
+    // The deletion holds the writer. The undo waits behind it as a job.
+    const auto removal = bench.job("loader.delete", {{"id", "points"}});
+    const auto undo = bench.job("history.undo");
+    REQUIRE(bench.legs.size() == 1);
+    bench.run_leg();
+    REQUIRE(bench.end(removal).ok);
+    // The deletion filed a new step above the step that the undo was asked for.
+    CHECK(bench.end(undo).error.code == "history.changed");
+    CHECK(bench.history().at("undo").size() == 2);
+    CHECK(bench.legs.empty());
+}
+
+TEST_CASE("an undo of a step with a document record and a loader record moves both, in order") {
+    Bench bench("claims-undo-mixed");
+    const auto import = bench.job("data.import", {{"paths", {"points.csv"}}}, "drop");
+    bench.run_leg();
+    REQUIRE(bench.end(import).ok);
+    REQUIRE(bench.submit("blueprint.new", json::object(), "drop").ok);
+    REQUIRE(bench.history().at("undo").size() == 1);
+    REQUIRE(bench.session->open_blueprint());
+
+    const auto undo = bench.job("history.undo");
+    // The document record is the first of the move, and the drain applied it
+    // at the commit point. The loader record waits for the worker.
+    CHECK_FALSE(bench.session->open_blueprint());
+    CHECK(bench.submit("job.cancel", {{"job", undo}}).result.at("requested") == false);
+    CHECK(bench.history().at("undo").size() == 1);
+    while (!bench.legs.empty()) bench.run_leg();
+    REQUIRE(bench.end(undo).ok);
+    CHECK(bench.session->store().list().empty());
+    CHECK(bench.history().at("undo").empty());
+    CHECK(bench.history().at("redo").front().at("count") == 2);
+}

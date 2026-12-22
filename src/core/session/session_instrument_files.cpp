@@ -100,24 +100,36 @@ void apply_change(std::shared_ptr<Document>& doc, InstrumentChange& change, bool
 }  // namespace
 
 void Session::Impl::bind_instrument_undo() {
-    registry->bind_undo(kInstrumentFiles, valid_instrument_files, [this](json& fields, bool undo) -> Error {
-        std::lock_guard<std::mutex> lock(doc_mutex);
-        std::error_code ec;
-        caliper_workspace::WorkspaceLock workspace_lock(ws(), ec);
-        if (ec) return Error(caliper_codes::kSessionIo, "The workspace could not be locked: " + ec.message());
-        InstrumentChange change{read_saved(fields.at("before")), read_saved(fields.at("after")),
-                                fields.at("detached_doc").get<std::uint64_t>(), fields.at("detached_display").get<std::uint64_t>()};
-        bool published = false;
-        Error error = write_change(ws(), change, undo, true, published);
-        if (error && !published) return error;
-        apply_change(doc, change, undo, error, options);
-        history.retain_depths(saved_history_depths(workspace, options.scope_instrument_evaluations));
-        if (options.on_instruments_changed) options.on_instruments_changed();
-        if (error) return error;
-        fields["detached_doc"] = change.detached_doc;
-        fields["detached_display"] = change.detached_display;
-        return {};
-    });
+    // The replay writes files under the workspace file lock, thus it runs
+    // on a worker and excludes each other use of the workspace files.
+    const auto claims = ResourceClaims{}.with(Resource::workspace_files, ClaimMode::exclusive);
+    registry->bind_undo(kInstrumentFiles, valid_instrument_files, claims,
+        [this, root = ws(), scope = options.scope_instrument_evaluations](const json& fields, bool undo,
+                                                                          JobTools& tools) -> UndoWorked {
+            std::error_code ec;
+            caliper_workspace::WorkspaceLock workspace_lock(root, ec);
+            if (ec) return {Error(caliper_codes::kSessionIo, "The workspace could not be locked: " + ec.message()), {}};
+            InstrumentChange change{read_saved(fields.at("before")), read_saved(fields.at("after")),
+                                    fields.at("detached_doc").get<std::uint64_t>(),
+                                    fields.at("detached_display").get<std::uint64_t>()};
+            // File publication is the first change that a second party can see.
+            if (!tools.control.commit()) return {Error(caliper_codes::kCommandCancelled, "The job was cancelled."), {}};
+            bool published = false;
+            Error error = write_change(root, change, undo, true, published);
+            if (error && !published) return {error, {}};
+            // A partially published rename still changes the document on the drain.
+            return {{}, [this, change = std::move(change), undo, error,
+                         depths = saved_history_depths(root.u8string(), scope)](json& kept) mutable -> Error {
+                std::lock_guard<std::mutex> lock(doc_mutex);
+                apply_change(doc, change, undo, error, options);
+                history.retain_depths(std::move(depths));
+                if (options.on_instruments_changed) options.on_instruments_changed();
+                if (error) return error;
+                kept["detached_doc"] = change.detached_doc;
+                kept["detached_display"] = change.detached_display;
+                return {};
+            }};
+        });
 }
 
 CommandOutput Session::Impl::instrument_file_command(const CommandContext& ctx) {
