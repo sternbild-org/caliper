@@ -734,11 +734,6 @@ bool Server::output_closed() const {
     return impl_->out_closed;
 }
 
-std::size_t Server::in_flight() const {
-    std::lock_guard<std::mutex> g(impl_->mu);
-    return impl_->flights.size();
-}
-
 // ---- the stdio loop -------------------------------------------------------------------------
 
 namespace {

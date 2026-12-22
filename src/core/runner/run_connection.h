@@ -14,8 +14,7 @@
 // server answers WELCOME, SESSIONS and VIEWS, attaches the connection to its
 // one session and sends CONTROLS. The connection answers each PING.
 //
-// Threads: one RunConnection belongs to the runner's thread; only wake() may
-// be called from another thread. Nothing here throws.
+// The runner thread owns each RunConnection. Nothing here throws.
 #include "protocol/limits.gen.h"
 #include <nlohmann/json.hpp>
 
@@ -108,8 +107,6 @@ public:
     // new series views and sends nothing else. True when the run state, a
     // series, a reply or the connection's state changed.
     bool poll(int timeout_ms);
-    // Ends a poll() that waits. Any thread.
-    void wake();
     // Closes the connection.
     void close();
 
