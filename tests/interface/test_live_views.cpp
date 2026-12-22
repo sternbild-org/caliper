@@ -1064,6 +1064,35 @@ TEST_CASE("live_views/windows: every kind draws windowed with hover and drag inp
 }
 
 // ---------------------------------------------------------------------------
+TEST_CASE("live_views/windows: a view that replaces another takes its cell and draws in its first frame") {
+    Core c(320, 240);
+    if (!c.gpu) CALIPER_SKIP_NO_GPU("no embeddable Metal GPU: " << c.err());
+    // The layout that an earlier start with the same data folder saved. ImGui hides the first frame of
+    // a window whose size comes from the saved layout.
+    ImGui::LoadIniSettingsFromMemory("[Window][caliper.view.second]\nPos=100,90\nSize=120,100\n");
+    std::vector<float> values = ramp(8, 8);
+    CaliperTensor t = tensor(values.data(), CALIPER_DT_F32, {8, 8}, CALIPER_DEV_CPU);
+
+    CaliperLiveSnapshot first = snap("first", CALIPER_LIVE_KIND_HEATMAP, &t);
+    REQUIRE(caliper_core_live_apply(c.core, &first) == 1);
+    c.frames(1);
+    const ImGuiWindow* w = ImGui::FindWindowByName("first###caliper.view.first");
+    REQUIRE(w);
+    const ImVec2 pos = w->Pos, size = w->Size;
+
+    REQUIRE(caliper_core_live_view_remove(c.core, "first") == 1);
+    CaliperLiveSnapshot second = snap("second", CALIPER_LIVE_KIND_HEATMAP, &t);
+    REQUIRE(caliper_core_live_apply(c.core, &second) == 1);
+    c.frames(1);
+    w = ImGui::FindWindowByName("second###caliper.view.second");
+    REQUIRE(w);
+    CHECK_FALSE(w->Hidden);
+    CHECK(w->Pos.x == pos.x);
+    CHECK(w->Pos.y == pos.y);
+    CHECK(w->Size.x == size.x);
+    CHECK(w->Size.y == size.y);
+}
+
 TEST_CASE("live_views/interaction: a drag in the plot pans the view and leaves its window; "
           "the title bar moves the window; the wheel zooms; a double click fits and follows") {
     Core c(960, 720);

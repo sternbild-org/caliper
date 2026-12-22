@@ -358,7 +358,7 @@ bool views_debug(const CaliperCore* core);
 // The grid of the view windows, before the frame draws them: every view of
 // this core gets a cell of the area (the host's work area for a hosted core,
 // else the canvas), at least kMinCell large when the area allows, in creation
-// order, laid out again whenever the area or the number of views changes.
+// order, laid out again whenever the area or the views change.
 // A window the person moved, resized or docked keeps its own place.
 void layout_views(CaliperCore* core);
 // Around ImGui::Begin of view `name`'s window (the typed views' own windows
