@@ -5,7 +5,9 @@
 // is what the pane's header shows, and ChatSnapshot holds both as plain
 // values that a second window can keep. The JSON forms here are those of the
 // command chat.get (src/core/commands/command_table.cpp), and chat_page()
-// cuts one page of chat.get from a conversation.
+// cuts one page of chat.get from a conversation. WidgetDiffLine is one line
+// of the compact diff that a permission item keeps. The builder makes and
+// draws these lines (app/builder/diff_card.h).
 //
 // Change stamps. Each change of the conversation takes the next number of one
 // counter, and the item that changed keeps that number (ChatItem::stamp). A
@@ -23,12 +25,10 @@
 // id).
 //
 // Plain values and functions, with no thread of their own. This file uses the
-// value types of acp_client.h and WidgetDiffLine, and calls no AcpClient and
-// no ImGui code, so that the browser module can compile it. Nothing throws:
-// the readers return false with the reason for a value of the wrong form.
+// value types of acp_client.h, and calls no AcpClient and no ImGui code, so
+// that the browser module can compile it. Nothing throws: the readers return
+// false with the reason for a value of the wrong form.
 // ============================================================================
-#include "app/chat/diff_card.h"
-
 #include <agent/acp/acp_client.h>
 
 #include <nlohmann/json.hpp>
@@ -39,6 +39,18 @@
 #include <vector>
 
 namespace caliper_host {
+
+// One changed key between two versions of a blueprint: a key of the target panel
+// relative to it (options without their "options." prefix: y_log, title,
+// bind.y), or of another item ("panel rows", "source metrics.catalog",
+// "layout").
+struct WidgetDiffLine {
+    enum class Kind { changed, added, removed };
+    Kind kind = Kind::changed;
+    std::string key;
+    std::string before;   // the old value, compact; empty when added
+    std::string after;    // the new value, compact; empty when removed
+};
 
 struct ChatItem {
     enum class Kind { person, agent, thought, tool, plan, permission, approval, stop, notice, applied };

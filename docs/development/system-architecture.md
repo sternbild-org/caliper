@@ -81,8 +81,10 @@ The module that owns a concept sits below its users. A mutual include makes each
 | `runtime` | `interface_engine` | `loading` | A panel reports its load stage to the page. |
 | `runtime` | `live` | `scene` | A live view applies pointer motion to the scene camera. |
 | `app` | `builder` | `alive` | The builder draws the activity indicators that `alive` maintains. |
+| `app` | `alive` | `chat` | The indicators read the header and items of the conversation. |
 | `app` | `builder` | `api` | The session uses the response format of the launch command. |
 | `app` | `api` | `shell` | The server sends diagnostics through the shared output stream. |
+| `app` | `builder` | `chat` | The side chat stores its conversation, and the diff cards draw its compact diff lines. |
 | `app` | `builder` | `pages` | The builder binds document actions to the landing screen and workspace tabs. |
 | `app` | `builder` | `shell` | The builder publishes the files that the shell selects for a demo. |
 | `app` | `pages` | `shell` | The landing screen reads the demo catalog and workspace choice. |

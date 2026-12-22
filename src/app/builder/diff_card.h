@@ -1,6 +1,6 @@
 #pragma once
 // ============================================================================
-// The compact diff of a change to a blueprint and its drawing in the
+// diff_card.h: the compact diff of a change to a blueprint and its drawing in the
 // house style, shared by the widget agent's inline surface (inline_chat_surface.h,
 // design/widget-agent.md, The inline prompt and the preview) and the approval
 // cards (approval_cards.h, design/acp-integration.md, Approvals and diffs for
@@ -14,9 +14,14 @@
 // by line with added lines in parchment and removed lines faint and struck
 // through.
 //
+// The lines are WidgetDiffLine values, which the conversation keeps as data
+// (chat_conversation.h).
+//
 // Built only with CALIPER_WITH_BUILDER. The drawing runs on the frame thread
 // inside an ImGui frame; widget_compact_diff() needs no window.
 // ============================================================================
+#include "app/chat/chat_conversation.h"
+
 #include <core/blueprint/blueprint.h>
 
 #include <nlohmann/json.hpp>
@@ -31,18 +36,6 @@
 namespace caliper_host {
 
 struct BlueprintLook;   // blueprint_runtime/blueprint_runtime.h
-
-// One changed key between two versions of a blueprint: a key of the target panel
-// relative to it (options without their "options." prefix: y_log, title,
-// bind.y), or of another item ("panel rows", "source metrics.catalog",
-// "layout").
-struct WidgetDiffLine {
-    enum class Kind { changed, added, removed };
-    Kind kind = Kind::changed;
-    std::string key;
-    std::string before;   // the old value, compact; empty when added
-    std::string after;    // the new value, compact; empty when removed
-};
 
 // The changed keys of `panel` and of the rest of the blueprint, the panel's first.
 // Values are compact JSON, cut at `max_value` characters. With `panel` empty
