@@ -38,12 +38,15 @@ elseif(_agent_secret_service)
 else()
     list(APPEND _agent_sources platform/store_unsupported.cpp)
     if(WIN32)
-        list(APPEND _agent_sources platform/store_win.cpp)
+        set(_store_reason "Keeping a key in the Windows Credential Manager is planned but not built yet.")
     elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
-        list(APPEND _agent_sources platform/store_disabled_linux.cpp)
+        set(_store_reason "This build of Caliper disables the Secret Service key store.")
     else()
-        list(APPEND _agent_sources platform/store_other.cpp)
+        set(_store_reason "This system has no credential store that Caliper supports yet.")
     endif()
+    # Only the explanation differs between builds without a system store.
+    set_source_files_properties(platform/store_unsupported.cpp PROPERTIES
+        COMPILE_DEFINITIONS "CALIPER_STORE_REASON=\"${_store_reason}\"")
 endif()
 
 add_library(caliper_builder_agent STATIC ${_agent_sources})

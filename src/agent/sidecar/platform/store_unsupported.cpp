@@ -3,13 +3,11 @@
 
 namespace caliper_builder::agent {
 
-const char* unsupported_store_reason();
-
 namespace {
 class UnsupportedKeyStore final : public KeyStore {
 protected:
     static Error unsupported() {
-        return {caliper_codes::kKeystoreUnsupported, unsupported_store_reason()};
+        return {caliper_codes::kKeystoreUnsupported, CALIPER_STORE_REASON};
     }
     Error do_set(const std::string&, const std::string&) override { return unsupported(); }
     KeyPresence do_has(const std::string&) override { return {unsupported(), false}; }

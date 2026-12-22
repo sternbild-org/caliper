@@ -190,7 +190,8 @@ python -m pytest -q tests/commands/interp -m "not local_model and not gpu" --str
 
 The [unused code rule](code-conventions.md#file-shape-unused-code-and-repeated-code) applies to source files and tests.
 The workflow reads the CMake File API after configuration on macOS, Windows and Linux.
-It also reads the separate WebAssembly project on macOS.
+Linux also supplies the targets for a build without Vulkan and Secret Service.
+The macOS job also reads the separate WebAssembly project.
 The `unused` job combines the four lists because each build selects different platform files.
 
 Each native translation unit under `src/` must belong to a target.
