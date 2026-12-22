@@ -4,7 +4,22 @@
 #include "compute/device/cuda/cuda_driver.h"
 
 #include <dlfcn.h>
-#include <nvml.h>
+
+// The build needs no toolkit header. Only these NVML driver ABI types cross
+// the library boundary. The entry points use the C calling convention.
+struct nvmlDevice_st;
+using nvmlDevice_t = nvmlDevice_st*;
+struct nvmlUtilization_t { unsigned gpu, memory; };
+constexpr int NVML_SUCCESS = 0;  // NVML return code for a successful query.
+constexpr int NVML_TEMPERATURE_GPU = 0;  // NVML sensor selector for the GPU die.
+extern "C" {
+int nvmlInit_v2();
+int nvmlShutdown();
+int nvmlDeviceGetHandleByUUID(const char*, nvmlDevice_t*);
+int nvmlDeviceGetUtilizationRates(nvmlDevice_t, nvmlUtilization_t*);
+int nvmlDeviceGetPowerUsage(nvmlDevice_t, unsigned*);
+int nvmlDeviceGetTemperature(nvmlDevice_t, int, unsigned*);
+}
 
 namespace caliper::device {
 namespace {
