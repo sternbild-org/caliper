@@ -7,6 +7,7 @@ add_library(caliper_builder_blueprint STATIC
     common.cpp
     control.cpp
     entity.cpp
+    format_4.cpp
     json_form.cpp
     layout.cpp
     patch.cpp
@@ -42,6 +43,7 @@ caliper_builder_add_tests(blueprint
         tests/test_codec.cpp
         tests/test_codec_interactive.cpp
         tests/test_entities_blueprint.cpp
+        tests/test_format_4.cpp
         tests/test_operators_blueprint.cpp
         tests/test_references_blueprint.cpp
         tests/test_history_blueprint.cpp
