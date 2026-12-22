@@ -13,7 +13,7 @@ const norm = (a: V3): V3 => {
 };
 
 /** Column-major product a * b. */
-export function mul(a: Mat4, b: Mat4): Mat4 {
+function mul(a: Mat4, b: Mat4): Mat4 {
   const o = new Float32Array(16);
   for (let c = 0; c < 4; c++) for (let r = 0; r < 4; r++) {
     let s = 0;
@@ -23,12 +23,12 @@ export function mul(a: Mat4, b: Mat4): Mat4 {
   return o;
 }
 
-export function lookAt(eye: V3, at: V3, up: V3): Mat4 {
+function lookAt(eye: V3, at: V3, up: V3): Mat4 {
   const f = norm(sub(at, eye)), s = norm(cross(f, up)), u = cross(s, f);
   return new Float32Array([s[0], u[0], -f[0], 0, s[1], u[1], -f[1], 0, s[2], u[2], -f[2], 0, -dot(s, eye), -dot(u, eye), dot(f, eye), 1]);
 }
 
-export function perspective(fovy: number, aspect: number, zn: number, zf: number): Mat4 {
+function perspective(fovy: number, aspect: number, zn: number, zf: number): Mat4 {
   const f = 1 / Math.tan(fovy / 2);
   const m = new Float32Array(16);
   m[0] = f / aspect;
@@ -52,7 +52,7 @@ export function ortho(x0: number, x1: number, y0: number, y1: number): Mat4 {
   return m;
 }
 
-export const FOV = (45 * Math.PI) / 180;
+const FOV = (45 * Math.PI) / 180;
 
 /**
  * The default camera, the same in every renderer (the native points view's

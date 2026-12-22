@@ -16,12 +16,12 @@ import { C, FONT_MONO } from './theme.js';
 
 type V3 = [number, number, number];
 interface Clip { x: number; y: number; z: number; w: number }
-export interface Area { x: number; y: number; w: number; h: number }
+interface Area { x: number; y: number; w: number; h: number }
 
 const RULE_RGB = TOKENS.rule.join(', ');
 
 /** The inks of the frame: the rule for edges and ticks, fainter for the back edges and the grid. */
-export const BOX_INK = {
+const BOX_INK = {
   edge: C.rule,
   back: `rgba(${RULE_RGB}, 0.59)`,
   grid: `rgba(${RULE_RGB}, 0.27)`,

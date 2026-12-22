@@ -1,6 +1,6 @@
 # Only native Apple targets have Metal and the Objective-C runtime.
 if(APPLE AND NOT EMSCRIPTEN)
-    caliper_register_adapter(metal.mm)
+    caliper_register_adapter(metal.mm torch_submit.hpp)
     # Only the LibTorch consumer links framework symbols. Supply its queue
     # hook as an installed header and keep the sender independent of LibTorch.
     set(submit_header "${CMAKE_CURRENT_BINARY_DIR}/include/caliper/detail/torch_submit.hpp")
