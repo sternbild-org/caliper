@@ -97,6 +97,12 @@ TEST_CASE("the table builds without faults and holds every command of v0 once") 
     CHECK(cb::find_command_descriptor("panel.explode") == nullptr);
 }
 
+TEST_CASE("a name that is not a former name stays as it is") {
+    CHECK(current_command_name("panel.create") == "panel.create");
+    CHECK(current_command_name("no.such_command") == "no.such_command");
+    CHECK(current_command_name("") == "");
+}
+
 TEST_CASE("every descriptor is sound and its example passes its schema") {
     for (const auto& d : cb::command_table()) {
         CAPTURE(d.name);

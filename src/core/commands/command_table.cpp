@@ -74,6 +74,12 @@ const CommandDescriptor* find_command_descriptor(std::string_view name) {
     return nullptr;
 }
 
+std::string_view current_command_name(std::string_view name) {
+    for (const generated::FormerName& f : generated::kFormerNames)
+        if (name == f.former) return f.name;
+    return name;
+}
+
 json command_table_to_json() {
     json commands = json::array();
     for (const auto& d : command_table()) commands.push_back(command_descriptor_to_json(d));

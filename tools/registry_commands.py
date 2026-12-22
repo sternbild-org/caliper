@@ -503,6 +503,7 @@ def render_rows_header(data: dict[str, Any]) -> str:
         "// file that includes this header.",
         "#include <core/commands/command.h>",
         "",
+        "#include <array>",
         "#include <cstddef>",
         "",
         "namespace caliper_builder::generated {",
@@ -562,5 +563,21 @@ def render_rows_header(data: dict[str, Any]) -> str:
     lines.append("")
     lines.append("inline constexpr CommandRow kCommandRows[] = {")
     lines.extend(rows)
-    lines.extend(["};", "", "}  // namespace caliper_builder::generated", ""])
+    former = [(f.name, command.name) for command in commands for f in command.former_names]
+    lines += [
+        "};",
+        "",
+        "// A name that a command had before its rename, with its name now.",
+        "struct FormerName {",
+        "    const char* former;",
+        "    const char* name;",
+        "};",
+        "",
+        f"inline constexpr std::array<FormerName, {len(former)}> kFormerNames{{{{",
+        *(f"    {{{_cpp_string(old)}, {_cpp_string(new)}}}," for old, new in former),
+        "}};",
+        "",
+        "}  // namespace caliper_builder::generated",
+        "",
+    ]
     return "\n".join(lines)

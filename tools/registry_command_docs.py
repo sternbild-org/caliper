@@ -67,7 +67,7 @@ def flags(command: Command) -> str:
 def _row(command: Command, *, tool: bool) -> str:
     cells = [f"`{command.tool_name}`"] if tool else []
     cells += [
-        f"`{command.name}`",
+        f"`{command.name}`" + "".join(f"<br>Former name: `{f.name}`" for f in command.former_names),
         f"`{command.effect}`",
         flags(command),
         _fields(command.args, with_default=True),

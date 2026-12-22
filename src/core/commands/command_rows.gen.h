@@ -4,6 +4,7 @@
 // file that includes this header.
 #include <core/commands/command.h>
 
+#include <array>
 #include <cstddef>
 
 namespace caliper_builder::generated {
@@ -2008,5 +2009,14 @@ inline constexpr CommandRow kCommandRows[] = {
      {k111_args, 1}, {k111_result, 1}, {}, {k111_tool_args, 1}, {k111_examples, 1},
      false, false, true, false, false, false, CommandEffect::read, JobUse::never, ResourceClaims{}},
 };
+
+// A name that a command had before its rename, with its name now.
+struct FormerName {
+    const char* former;
+    const char* name;
+};
+
+inline constexpr std::array<FormerName, 0> kFormerNames{{
+}};
 
 }  // namespace caliper_builder::generated
