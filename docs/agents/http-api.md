@@ -105,7 +105,7 @@ Every request passes the same checks as the stream ([Upgrade Request](../referen
 - The server listens on `127.0.0.1` only.
 - The `Host` header must be `127.0.0.1:<port>` or `localhost:<port>` with the server port. The HTTP interface refuses anything else with 403 to block DNS rebinding.
 - An `Origin` header, when present, must match an origin the protocol accepts: `null`, an `http` or `https` origin on `127.0.0.1`, `localhost`, or `[::1]`, or `vscode-webview://`. The HTTP interface refuses any other origin with 403.
-- Every request must carry a valid token: your session token, the token from `api.json`, an agent token, or (for the blueprint page) the viewer token or a token of the [browser session](#browser-session).
+- Each request needs a valid token except for the static HTML on a reload during a live [browser session](#browser-session). The page reads the token from the session storage of its tab. The view files and each request for data still need a token.
 
 A request sends its token in an `Authorization: Bearer <token>` header. A `GET` request may pass it as the query parameter `token` instead, which WebSocket clients and browser links use. A `POST` request accepts only the header, thus state-changing requests never place a token in the URL. The server compares the token in constant time against every active token. It refuses a missing, wrong, or revoked token with 401 and `WWW-Authenticate: Bearer`. On the stream it answers 403 as the wire protocol specifies, and the viewer token never opens the stream.
 

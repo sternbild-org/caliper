@@ -1087,6 +1087,27 @@ TEST_CASE("api: the browser session's tokens are refused with the Origin of any 
     CHECK(check(req("POST", "/v0/session", {as_code, {"origin", "http://127.0.0.1:7341"}}), browser_tokens(0)).status == 403);
 }
 
+TEST_CASE("api: a reload gets the static page without a launch code but no session data") {
+    FakeApp app(page_options());
+    const uint16_t port = app.port();
+    const Exchanged session = exchange_code(port, app.server->issue_launch_code());
+    REQUIRE(session.status == 200);
+    // A navigation cannot set Authorization. Only the script of the page can read session storage.
+    const auto page = http(port, "GET", "/v0/blueprint?instrument=buttons");
+    CHECK(page.status == 200);
+    CHECK(page.body == page_options().blueprint_page_html);
+    CHECK(page.headers.at("content-security-policy").find("frame-ancestors 'none'") != std::string::npos);
+    CHECK(page.headers.at("referrer-policy") == "no-referrer");
+    CHECK(http(port, "GET", "/v0/blueprint", "Origin: http://localhost:1\r\n").status == 403);
+    CHECK(http(port, "DELETE", "/v0/session", "Cookie: token=" + session.token + "\r\n").status == 401);
+    CHECK(http(port, "GET", "/v0/blueprint/caliper-views.js").status == 401);
+    CHECK(http(port, "GET", "/v0/blueprint?token=wrong").status == 401);
+    CHECK(http(port, "GET", "/v0/blueprint", "Authorization: Bearer wrong\r\n").status == 401);
+    CHECK(page_with(port, session.token) == 200);
+    app.server->end_session("the page returned to the app");
+    CHECK(http(port, "GET", "/v0/blueprint?instrument=buttons").status == 401);
+}
+
 TEST_CASE("api: the page exchanges its launch code once, and a second exchange ends the session it opened") {
     FakeApp app(page_options());
     const uint16_t port = app.port();

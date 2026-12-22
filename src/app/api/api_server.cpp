@@ -548,9 +548,20 @@ Verdict check(const HttpRequest& r, const TokenTable& tokens, bool command_layer
     const std::string token_origin = tokens.find(r, query_ok, &token_client,
                                                  &v.agent_turn, &v.turn_open, &from_query, &presented,
                                                  &v.connection);
+    // A reload needs the static HTML before the page can read its tab's session storage.
+    // No credential travels with that navigation. The page must still authenticate each read.
+    const bool reload = rt == Route::BlueprintPage && !from_query && !header_count(r, "authorization") &&
+                        std::any_of(tokens.entries.begin(), tokens.entries.end(), [](const TokenTable::Entry& e) {
+                            return e.origin == "ui" && e.client == "browser";
+                        });
+    if (reload && r.has_origin && !own_origin(r.origin, tokens.port)) {
+        v.status = 403;
+        v.message = "only the page this server serves can reload the browser session";
+        return v;
+    }
     // The browser session token never travels in an address, and a used code
     // reaches only the exchange, which revokes its session (THE BROWSER SESSION).
-    if (token_origin.empty() || (token_origin == "ui" && from_query) ||
+    if ((token_origin.empty() && !reload) || (token_origin == "ui" && from_query) ||
         (token_origin == "used" && !(rt == Route::Session && r.method == "POST"))) {
         v.status = 401;
         v.message = (r.method == "GET" && rt != Route::Audio)

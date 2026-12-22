@@ -114,7 +114,9 @@
 // come with it, compared in constant time. A plain request carries the token
 // in an "Authorization: Bearer <token>" header, and a GET may carry it as the
 // query parameter `token` instead, as the WebSocket does; a POST takes the
-// header only. A missing or wrong token answers 401 (403 on the stream, as the
+// header only. During a live browser session, a reload without a token can
+// get only the static blueprint HTML. Its script reads the tab's credential.
+// Otherwise a missing or wrong token answers 401 (403 on the stream, as the
 // protocol says). Nothing else is served: no files and no way to run code but
 // the commands of the command layer, which build data. A request with a body
 // is refused (413), except a command's arguments, and launch takes only an
