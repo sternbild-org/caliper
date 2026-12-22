@@ -7,9 +7,12 @@
 // http://127.0.0.1:<port>/v0/blueprint?..., of the characters a link of the
 // viewer holds, so nothing else can reach the browser through it. The link
 // carries a single-use launch code, thus it never goes on a command line,
-// where every local user can read it: macOS opens it in this process through
-// Launch Services (LSOpenCFURLRef), with no child process, and the other
-// platforms refuse in this beta. The call does not wait for the browser.
+// where every local user can read it. macOS opens it in this process through
+// Launch Services (LSOpenCFURLRef), with no child process. Linux opens a link
+// from a command line (xdg-open), thus the link goes into a redirect page that
+// only the person can read, and the command line holds only the page's path,
+// as Jupyter Server does (ServerApp.use_redirect_file, its default). Windows
+// refuses in this beta. The call does not wait for the browser.
 // ============================================================================
 #include <string>
 #include <vector>
@@ -35,13 +38,25 @@ bool viewer_instrument_id(const std::string& id);
 bool spawn_detached(const std::vector<std::string>& argv, std::string* why);
 
 // Opens `url` in the default browser; false, with the reason, when the link
-// is not one viewer_link_openable() takes, the browser cannot be started, or
-// the platform is not macOS.
-bool open_in_default_browser(const std::string& url, std::string* why);
+// is not one viewer_link_openable() takes, the redirect page cannot be
+// written, the browser cannot be started, or the platform is Windows. On
+// Linux the link goes into the redirect page at `redirect`, an absolute path
+// in a folder of the person, and the browser gets the page's file URL. Each
+// link replaces the page, and the app removes it as it quits. Other platforms
+// write no page.
+bool open_in_default_browser(const std::string& url, const std::string& redirect, std::string* why);
 
-// What open_in_default_browser() hands a checked link to. A test sets its own,
-// since the system's would open the person's browser; nullptr goes back to
-// the system's.
+// The redirect page of `url`, a link that viewer_link_openable() takes: it
+// goes to the link at once, and shows the link when the browser does not.
+std::string redirect_page_text(const std::string& url);
+
+// The file URL of the absolute path `path`, with each byte but
+// [A-Za-z0-9._~/-] percent-encoded.
+std::string file_url(const std::string& path);
+
+// What open_in_default_browser() hands a checked link to, on Linux the file
+// URL of its redirect page. A test sets its own, since the system's would
+// open the person's browser; nullptr goes back to the system's.
 using UrlOpener = bool (*)(const std::string& url, std::string* why);
 void set_url_opener(UrlOpener opener);
 

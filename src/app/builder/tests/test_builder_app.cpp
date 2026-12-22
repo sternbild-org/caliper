@@ -50,6 +50,7 @@
 #endif
 #include <netinet/in.h>
 #include <sys/socket.h>
+#include <sys/stat.h>
 #include <unistd.h>
 #endif
 
@@ -674,7 +675,7 @@ TEST_CASE("builder app: Open in browser's link reaches the browser with no proce
     std::vector<pid_t> children(256);
     const int before = proc_listchildpids(getpid(), children.data(), (int)(children.size() * sizeof(pid_t)));
     std::string why;
-    const bool opened = caliper_host::open_in_default_browser(url, &why);
+    const bool opened = caliper_host::open_in_default_browser(url, "", &why);
     const int after = proc_listchildpids(getpid(), children.data(), (int)(children.size() * sizeof(pid_t)));
     const std::string lines = all_command_lines();
     caliper_host::set_url_opener(nullptr);
@@ -702,7 +703,7 @@ TEST_CASE("builder app: only a link of the browser viewer on loopback goes to th
     CHECK_FALSE(viewer_link_openable("http://127.0.0.1:7341/v0/blueprint?token=abc&instrument=x;rm"));
     CHECK_FALSE(viewer_link_openable("http://127.0.0.1:7341/v0/blueprint?token=a b"));
     std::string why;
-    CHECK_FALSE(caliper_host::open_in_default_browser("file:///etc/hosts", &why));
+    CHECK_FALSE(caliper_host::open_in_default_browser("file:///etc/hosts", "", &why));
     CHECK(why == "not a link of Caliper Web");
     // The instrument a link names is a workspace's instrument id: a lower-case letter,
     // then lower-case letters, digits, _ or -, 64 at most; never . or ..
@@ -718,6 +719,57 @@ TEST_CASE("builder app: only a link of the browser viewer on loopback goes to th
     }
     CHECK_FALSE(viewer_link_openable("http://127.0.0.1:7341/v0/blueprint?token=abc&instrument=run&instrument=.."));
 }
+
+// On Linux the link of Open in browser goes into a redirect page (open_url.h), as Jupyter Server's
+// does: the page goes to the link at once, and the browser gets only the file URL of the page.
+TEST_CASE("builder app: the redirect page goes to the link, and its file URL escapes the path") {
+    const std::string link = "http://127.0.0.1:7341/v0/blueprint?token=abc&amp;instrument=run&amp;audio=1";
+    const std::string page =
+        caliper_host::redirect_page_text("http://127.0.0.1:7341/v0/blueprint?token=abc&instrument=run&audio=1");
+    CHECK(page.find("<meta http-equiv=\"refresh\" content=\"0;url=" + link + "\">") != std::string::npos);
+    CHECK(page.find("<a href=\"" + link + "\">") != std::string::npos);
+    CHECK(page.find("&instrument") == std::string::npos);
+    CHECK(caliper_host::file_url("/home/a b/.local/share/caliper/browser-open-42.html") ==
+          "file:///home/a%20b/.local/share/caliper/browser-open-42.html");
+    CHECK(caliper_host::file_url("/x/%#?\"'<>") == "file:///x/%25%23%3F%22%27%3C%3E");
+}
+
+#ifdef __linux__
+static std::string g_redirected;   // what the Linux test's opener was handed
+
+// Linux opens a link from a command line, which every local user can read. Thus the launch code
+// goes into a redirect page of mode 0600, and the browser gets only the page's file URL. The
+// system's opener would open the person's browser, thus the test hands the URL to its own.
+TEST_CASE("builder app: on Linux the link goes to the browser in a redirect page that only the person reads") {
+    const std::string root = fresh_dir("builder-app-redirect");
+    const std::string page = root + "/browser-open-1.html";
+    const std::string first = "http://127.0.0.1:7341/v0/blueprint?token=first_code&instrument=training-run";
+    const std::string second = "http://127.0.0.1:7341/v0/blueprint?token=second_code";
+    caliper_host::set_url_opener([](const std::string& link, std::string*) {
+        g_redirected = link;
+        return true;
+    });
+    std::string why;
+    const bool opened = caliper_host::open_in_default_browser(first, page, &why);
+    CHECK(g_redirected == caliper_host::file_url(page));
+    struct stat st {};
+    REQUIRE(::stat(page.c_str(), &st) == 0);
+    CHECK((st.st_mode & 0777) == 0600);
+    CHECK(read_text(page) == caliper_host::redirect_page_text(first));
+    // The next link replaces the page.
+    const bool replaced = caliper_host::open_in_default_browser(second, page, &why);
+    CHECK(read_text(page) == caliper_host::redirect_page_text(second));
+    // A relative path names no folder of the person.
+    g_redirected.clear();
+    const bool relative = caliper_host::open_in_default_browser(first, "browser-open-1.html", &why);
+    caliper_host::set_url_opener(nullptr);
+    CHECK(opened);
+    CHECK(replaced);
+    CHECK_FALSE(relative);
+    CHECK(why == "the redirect page has no folder");
+    CHECK(g_redirected.empty());
+}
+#endif
 
 // The browser's opener is started with the standard descriptors only: a
 // descriptor of the app that is not marked close-on-exec, such as a listening

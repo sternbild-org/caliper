@@ -2,6 +2,7 @@
 #include "app/platform/open_url.h"
 
 #include "protocol/caliper_versions.gen.h"
+#include "protocol/net/hub.h"
 #include "core/names_gen.h"
 
 #include <cctype>
@@ -131,9 +132,10 @@ namespace {
 // The link of Open in browser carries a single-use launch code (../api/api_server.h,
 // THE BROWSER SESSION), so it never goes on a command line, where every local
 // user can read it (ps). macOS opens it in this process through Launch Services,
-// which hands it to the browser in an Apple event. Elsewhere the system's way
-// to open a link is a command line (xdg-open, a browser's own arguments), thus
-// the beta refuses there.
+// which hands it to the browser in an Apple event. Linux opens a link from a
+// command line (xdg-open, then the browser's own arguments), thus it gets only
+// the file URL of the redirect page (open_in_default_browser()). Windows refuses
+// in this beta.
 bool open_in_process(const std::string& url, std::string* why) {
 #ifdef __APPLE__
     CFURLRef ref = CFURLCreateWithBytes(kCFAllocatorDefault, reinterpret_cast<const UInt8*>(url.data()),
@@ -149,11 +151,14 @@ bool open_in_process(const std::string& url, std::string* why) {
         return false;
     }
     return true;
+#elif !defined(_WIN32)
+    // The desktop's opener of a file: the default browser for an HTML page.
+    return spawn_detached({"xdg-open", url}, why);
 #else
     (void)url;
     if (why)
-        *why = "Open in browser runs on macOS only: here the link would reach the browser on a command line, which "
-               "other programs can read";
+        *why = "Open in browser does not run on Windows: here the link would reach the browser on a command line, "
+               "which other programs can read";
     return false;
 #endif
 }
@@ -164,12 +169,57 @@ UrlOpener g_opener = nullptr;   // set_url_opener(): a test's
 
 void set_url_opener(UrlOpener opener) { g_opener = opener; }
 
-bool open_in_default_browser(const std::string& url, std::string* why) {
+std::string redirect_page_text(const std::string& url) {
+    // The link holds no character to escape in HTML but & (viewer_link_openable()).
+    std::string href;
+    for (const char c : url) href += c == '&' ? std::string("&amp;") : std::string(1, c);
+    const std::string title(caliper_names::kProductWebTitle);
+    // A refresh of 0 seconds goes to the link at once. The anchor is for a
+    // browser that does not follow a refresh.
+    return "<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n"
+           "<meta http-equiv=\"refresh\" content=\"0;url=" + href + "\">\n<title>" + title +
+           "</title>\n</head>\n<body>\n<p><a href=\"" + href + "\">" + title + "</a></p>\n</body>\n</html>\n";
+}
+
+std::string file_url(const std::string& path) {
+    static const char kHex[] = "0123456789ABCDEF";
+    std::string out = "file://";
+    for (const char c : path) {
+        const unsigned char b = static_cast<unsigned char>(c);
+        if (std::isalnum(b) || c == '.' || c == '_' || c == '~' || c == '-' || c == '/') {
+            out += c;
+        } else {
+            out += '%';
+            out += kHex[b >> 4];
+            out += kHex[b & 15];
+        }
+    }
+    return out;
+}
+
+bool open_in_default_browser(const std::string& url, const std::string& redirect, std::string* why) {
     if (!viewer_link_openable(url)) {
         if (why) *why = std::string("not a link of ") + std::string(caliper_names::kProductWebTitle);
         return false;
     }
-    return g_opener ? g_opener(url, why) : open_in_process(url, why);
+#if defined(__APPLE__) || defined(_WIN32)
+    (void)redirect;
+    const std::string& target = url;
+#else
+    // Mode 0600, through a temporary file renamed over the last link's page:
+    // only the person reads the launch code in it.
+    if (redirect.empty() || redirect.front() != '/') {
+        if (why) *why = "the redirect page has no folder";
+        return false;
+    }
+    std::string err;
+    if (!caliper_net::write_hub_file(redirect, redirect_page_text(url), &err)) {
+        if (why) *why = err;
+        return false;
+    }
+    const std::string target = file_url(redirect);
+#endif
+    return g_opener ? g_opener(target, why) : open_in_process(target, why);
 }
 
 }  // namespace caliper_host

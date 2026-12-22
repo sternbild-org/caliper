@@ -108,6 +108,8 @@
 #include <utility>
 #ifdef _WIN32
 #include <io.h>
+#else
+#include <unistd.h>
 #endif
 #include "app/alive/alive_host.h"
 
@@ -1906,7 +1908,7 @@ public:
             if (!out) return refuse("the test hook's file cannot be written");
             caliper_host::StderrLine() << "[browser] the link of " << instrument << " on " << api_address() << " went to "
                       << caliper_env::kTestOpenUrl;
-        } else if (!caliper_host::open_in_default_browser(url, &why)) {
+        } else if (!caliper_host::open_in_default_browser(url, redirect_page(), &why)) {
             return refuse(why);
         } else {
             caliper_host::StderrLine() << "[browser] opened " << instrument << " on " << api_address();
@@ -1915,6 +1917,18 @@ public:
         if (api_started_here_) api_for_browser_ = true;
         landing_.log("browser", instrument, api_address() + (hook ? " (test hook)" : ""));
         return {};
+    }
+
+    // The redirect page of Open in browser, which only Linux writes
+    // (open_url.h), in the app's data folder beside api.json. The process id
+    // in its name gives each app that shares the folder its own page, as
+    // Jupyter Server names its own (jpserver-<pid>-open.html).
+    const std::string& redirect_page() {
+#if !defined(__APPLE__) && !defined(_WIN32)
+        if (redirect_page_.empty())
+            redirect_page_ = caliper::app_data_path("browser-open-" + std::to_string((long)::getpid()) + ".html");
+#endif
+        return redirect_page_;
     }
 
     // The page comes back from the browser to the app: the browser session
@@ -1941,6 +1955,11 @@ public:
 #endif
         api_.stop();
         api_.set_command_gateway(nullptr);
+        // The last link's redirect page: its launch code opens nothing now.
+        if (!redirect_page_.empty()) {
+            std::error_code ec;
+            std::filesystem::remove(redirect_page_, ec);
+        }
         session_->set_panel_renderer(nullptr);
         providers_.close(*session_);   // before the session and the host's stores
 #if CALIPER_WITH_BUILDER
@@ -4264,6 +4283,7 @@ private:
     bool api_started_here_ = false;         // the app started the API without --api (api_for())
     bool api_for_chat_ = false;             // ... and the side chat's agent uses it
     bool api_for_browser_ = false;          // ... and Open in browser gave its link out
+    std::string redirect_page_;             // redirect_page(), "" until Open in browser asks for it
     // The instrument an agent opened while a library instrument's page showed,
     // which that page's status bar names (note_agent_blueprint()); "" for none.
     std::string agent_blueprint_note_;
