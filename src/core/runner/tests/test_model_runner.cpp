@@ -674,6 +674,53 @@ TEST_CASE("runner: a managed run starts, forks from a checkpoint with a lower lr
     runner.set_event_sink(nullptr);
 }
 
+// Agents read the output of a run with run.logs, so the link of the run stays
+// in its private link file.
+TEST_CASE("runner: run.logs returns the output of a run, and that output holds no token of its stream") {
+    Workspace w("runner_private_link");
+    if (w.python.empty()) {
+        MESSAGE("skipped: the build names no Python that imports Caliper Py");
+        return;
+    }
+    cr::ModelRunner::Options o;
+    o.workspace = w.ws;
+    o.python = w.python;
+    o.start_limit_s = 60.0;
+    cr::ModelRunner runner(o);
+    auto opened = cb::Session::open(w.ws);
+    REQUIRE(opened.session);
+    struct Guard {   // the session lets go of the runner before it ends
+        cr::ModelRunner& runner;
+        cb::Session& session;
+        ~Guard() {
+            session.set_model_runner(nullptr);
+            runner.shutdown();
+        }
+    } guard{runner, *opened.session};
+    opened.session->set_model_runner(&runner);
+
+    // Three steps and the end of the script: every line that it prints is in the log then.
+    cb::RunEntry entry;
+    REQUIRE(!runner.start(w.start({"3", "0"}, json::object(), "private-link"), &entry));
+    REQUIRE(runner.wait_for(state_is(entry.id, "exited"), 60000));   // hang guard, not a speed bar
+    const std::string link = read_file(w.ws + "/runs/private-link/link.txt");
+    const std::string key = CALIPER_NET_TOKEN_PARAM "=";
+    REQUIRE(link.find(key) != std::string::npos);
+    const std::string token = link.substr(link.find(key) + key.size());
+    REQUIRE_FALSE(token.empty());
+
+    cb::CommandInvocation logs;
+    logs.name = "run.logs";
+    logs.args = {{"run", entry.id}, {"lines", 200}};
+    logs.origin = cb::CommandOrigin::mcp;
+    const auto reply = opened.session->invoke(logs);
+    REQUIRE_MESSAGE(reply.ok, reply.error.message);
+    const std::string text = reply.result.at("lines").dump();
+    CHECK(text.find("serving private-link") != std::string::npos);
+    CHECK(text.find("step 3 loss") != std::string::npos);
+    CHECK(text.find(token) == std::string::npos);
+}
+
 TEST_CASE("runner: run.list adds the person's own attached script as user") {
     const std::string ws = fresh_dir("runner_user");
     cr::ModelRunner::Options o;

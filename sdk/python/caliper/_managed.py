@@ -33,7 +33,8 @@ things, in this order:
    for a fork from a past step (``KeptCheckpoints``), and a fork with
    ``CALIPER_RUN_INTERVENTIONS`` applies them at the first forward pass of the model, thus before
    its first step. Last, write the link file, so that the app that attaches finds the parameters
-   and the actions there.
+   and the actions there. The link goes nowhere else: ``caliper.serve()`` prints none in a managed
+   run, because the output of the run is a log that agents read (``run.logs``).
 
 ``caliper.checkpoint`` writes ``<run dir>/checkpoint-<step>.pt`` at the checkpoint where it runs,
 before the weights change, and returns the path. The file is a ``torch.save`` dict with the keys

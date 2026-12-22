@@ -1,7 +1,7 @@
 """A managed run without the app: each test starts a script as the model runner of the Caliper app
 does (the CALIPER_RUN_* variables, output into output.log) and acts as the runner over the stream
-link that the script writes into its link file. The link file is written, the parameter values
-apply, the action caliper.checkpoint writes a loadable file, a fork resumes from it at the
+link that the script writes into its link file. The link file is written and the output of the run
+holds no link, the parameter values apply, the action caliper.checkpoint writes a loadable file, a fork resumes from it at the
 checkpoint's step with a changed parameter and its first loss continues the parent's,
 caliper.stop ends the process with exit code 0, a checkpoint and a stop at once send both final
 replies before BYE also when the server's thread hands them over late, watch(model) alone serves
@@ -178,10 +178,14 @@ def runs():
         r.close()
 
 
+def _token(link: str) -> str:
+    return urllib.parse.parse_qs(urllib.parse.urlsplit(link).query)[w.TOKEN_PARAM][0]
+
+
 def _stream(link: str) -> types.SimpleNamespace:
     u = urllib.parse.urlsplit(link)
-    token = urllib.parse.parse_qs(u.query)["token"][0]
-    return types.SimpleNamespace(stream_url=f"ws://{u.netloc}{w.PATH}?{w.TOKEN_PARAM}={token}")
+    return types.SimpleNamespace(
+        stream_url=f"ws://{u.netloc}{w.PATH}?{w.TOKEN_PARAM}={_token(link)}")
 
 
 async def _close(v):
@@ -220,7 +224,7 @@ def test_fork_resumes_with_a_changed_parameter(tmp_path, runs, mode):
     link = parent.link()
     assert link.startswith("http://127.0.0.1:") and "token=" in link and "\n" not in link
     assert stat.S_IMODE(parent.link_file.stat().st_mode) == 0o600
-    assert link in parent.output()                            # the link that serve() printed
+    assert _token(link) not in parent.output()                # the link file alone holds the link
 
     first = parent.line_at(1)
     assert first["lr"] == 0.02 and first["noise"] == 0.5 and first["depth"] == 3
@@ -260,6 +264,20 @@ def test_fork_resumes_with_a_changed_parameter(tmp_path, runs, mode):
         assert done.status == "ok" and done.message.startswith("stopping at step"), done
         assert r.proc.wait() == 0, r.output()
         assert "stops at step" in r.output()
+
+
+@pytest.mark.parametrize("mode", MODES)
+@pytest.mark.parametrize("managed", [False, True])
+def test_serve_prints_its_link_only_outside_a_managed_run(tmp_path, monkeypatch, capsys, mode, managed):
+    monkeypatch.setenv("CALIPER_NETIO", "1" if mode == "native" else "0")
+    for name in M._VARS:
+        monkeypatch.delenv(name, raising=False)
+    if managed:
+        monkeypatch.setenv(M.ENV_DIR, str(tmp_path))
+    with caliper.serve() as server:
+        out, err = capsys.readouterr()
+        assert out == ("" if managed else server.url + "\n")
+        assert server.token not in err
 
 
 def test_mnist_waits_for_a_processed_app_attachment(monkeypatch):
