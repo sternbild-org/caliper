@@ -20,6 +20,11 @@ interface Waiting {
   answer(envelope: string): void;
 }
 
+export interface SessionEvent {
+  kind: string;
+  [field: string]: unknown;
+}
+
 /** The answer of a request that the server refused before the command layer, in the form of a command's envelope. */
 export function refusalEnvelope(status: number, body: string): string {
   let message = '';
@@ -39,6 +44,30 @@ export class SessionConnection {
 
   constructor(private readonly base: URL, private readonly credentials: PageCredentials,
               private readonly signal: () => AbortSignal, private readonly send: typeof fetch = fetch.bind(globalThis)) {}
+
+  /** The ring publishes the snapshot and its cursor together. A gap invalidates the whole batch.
+   * This read can wait without a deadline. It never takes a place in the command queue below. */
+  async follow(accept: (events: SessionEvent[], snapshot: boolean) => void | Promise<void>): Promise<string> {
+    const signal = this.signal();
+    let cursor: number | undefined;
+    while (this.credentials.origin === 'ui' && !signal.aborted) {
+      const snapshot = cursor === undefined;
+      const request = snapshot ? { snapshot: true } : { cursor, follow: true };
+      const response = await this.post('events.wait', JSON.stringify(request));
+      if (!response.ok) return `http.${response.status}`;
+      const envelope = await response.json();
+      if (signal.aborted) break;
+      if (!envelope.ok) return envelope.error.code;
+      const batch = envelope.result;
+      if (batch.lost > 0) {
+        cursor = undefined;
+        continue;
+      }
+      await accept(batch.events, snapshot);
+      cursor = batch.cursor;
+    }
+    return '';
+  }
 
   /** One command, as the page reads with it. The caller reads the response. */
   post(name: string, body: string, context: ControlContext = {}): Promise<Response> {

@@ -114,7 +114,10 @@ A Luau slider that is bound to a value or to a state submits `control.set`.
 The runtime of a blueprint does not know a command queue, because the same runtime draws in the app and in a browser page.
 It collects the commands of one draw, and its host takes them after the draw.
 The app submits them to the session queue.
-A browser page has no session, thus it applies `control.set` to its own copy of the values and refuses each other command.
+The browser window of the person sends commands to the same session in input order.
+A viewer applies `control.set` to its local values and sends no control command.
+The browser connection can read a snapshot from `events.wait` and follow its cursor while commands pass on a separate request.
+If the event ring reports a gap, the connection discards that batch and requests a new snapshot.
 The session records each completed edit of the run and publishes a `control` event.
 The run bar and the blueprint read the same pending requests and producer replies.
 

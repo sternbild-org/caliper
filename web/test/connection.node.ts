@@ -102,3 +102,50 @@ test('A command without an answer gives an empty answer, and a stopped page send
   assert.equal(await after, '');
   assert.equal(server.requests.length, 1);
 });
+
+test('The event cursor follows a snapshot, discards a gap and leaves the command path free', async () => {
+  const server = new HeldServer();
+  const reads = new AbortController();
+  const connection = new SessionConnection(base, credentials, () => reads.signal, server.fetch);
+  const updates: unknown[] = [];
+  const watch = connection.follow((events, snapshot) => { updates.push([events, snapshot]); });
+  const answer = (index: number, cursor: number, lost = 0) => server.requests[index].answer(200,
+    JSON.stringify({ ok: true, result: { cursor, lost, events: [{ kind: 'chat', stamp: cursor }] } }));
+  assert.equal(server.requests[0].name, 'events.wait');
+  assert.deepEqual(JSON.parse(server.requests[0].body), { snapshot: true });
+  answer(0, 7);
+  await server.arrived(2);
+  assert.deepEqual(JSON.parse(server.requests[1].body), { cursor: 7, follow: true });
+  const pause = connection.submit('run.pause', '{"op":"pause"}', {});
+  await server.arrived(3);
+  assert.equal(server.requests[2].name, 'run.pause');
+  server.requests[2].answer(200, '{"ok":true}');
+  assert.equal(await pause, '{"ok":true}');
+  answer(1, 8);
+  await server.arrived(4);
+  assert.deepEqual(JSON.parse(server.requests[3].body), { cursor: 8, follow: true });
+  answer(3, 12, 3);
+  await server.arrived(5);
+  assert.deepEqual(JSON.parse(server.requests[4].body), { snapshot: true });
+  answer(4, 15);
+  await server.arrived(6);
+  assert.deepEqual(JSON.parse(server.requests[5].body), { cursor: 15, follow: true });
+  assert.deepEqual(updates, [
+    [[{ kind: 'chat', stamp: 7 }], true], [[{ kind: 'chat', stamp: 8 }], false], [[{ kind: 'chat', stamp: 15 }], true],
+  ]);
+  reads.abort();
+  await assert.rejects(watch, { name: 'AbortError' });
+  assert.equal(server.requests.length, 6);
+});
+
+test('Only the person follows the session and a refused credential ends the watch', async () => {
+  const server = new HeldServer();
+  const reads = new AbortController();
+  const viewer = new SessionConnection(base, { ...credentials, origin: 'viewer' }, () => reads.signal, server.fetch);
+  await viewer.follow(() => assert.fail());
+  assert.equal(server.requests.length, 0);
+  const watch = new SessionConnection(base, credentials, () => reads.signal, server.fetch).follow(() => assert.fail());
+  server.requests[0].answer(401, '{}');
+  assert.equal(await watch, 'http.401');
+  assert.equal(server.requests.length, 1);
+});
