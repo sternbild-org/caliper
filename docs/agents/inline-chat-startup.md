@@ -109,14 +109,14 @@ The command exits with 0 when it prints its answer and with 2 for bad usage. The
 
 For each capability, the agent uses the first available source at startup: a command-line option, a user override in the cache, a fresh probe answer, or the default. The default assumes tool support and vision until the server refuses them. For an OpenAI-compatible model, the default assumes a context length of 8,192 tokens. For Claude, the default context length stays unknown.
 
-A model without tool support cannot drive Caliper App. For such a model, `session/new` fails with error -32602 and `data.code` `agent.no_tools`. The error names the model and answer source, with a message that the pane can display. A successful `session/new` reports model capabilities. For the first prompt, the app builds the context bundle from its settings before it starts the session.
+A model without tool support cannot drive Caliper App. For such a model, `session/new` fails with error -32602 and `data.code` `agent.no_tools`. The error names the model and answer source, with a message that the pane can display. With a provider, a successful `session/new` reports model capabilities. For the first prompt, the app builds the context bundle from its settings before it starts the session.
 
 ```json
 {"_meta": {"caliper": {"model": {"id": "qwen3.8:27b", "tools": true, "vision": false, "context_length": 32768,
                                   "sources": {"tools": "probe", "vision": "probe", "context_length": "override"}}}}}
 ```
 
-A model without vision receives no image and no `panel.render`. For a known context length, the compatible provider limits output to half the context or its output cap, with a minimum of 256 tokens. The native Anthropic API uses a separate output cap.
+A model without vision receives no image and no `panel.render`. For a chosen or confirmed context length, the compatible provider starts with the smaller of half that length and its output cap. The minimum initial budget is 256 tokens. The context check can reduce it further. The native Anthropic API uses a separate output cap.
 
 ## Ollama Chat Endpoint
 
@@ -129,6 +129,6 @@ The OpenAI-compatible endpoint of Ollama accepts no context length. It ignores `
 
 These defaults fit the first request of each role. The general role exposes the commands that pass the tool filter. Each tool result adds context.
 
-When the agent chooses context length, it prevents silent server truncation. Each request instructs Ollama to refuse an oversized prompt (`truncate: false`) and to keep the front of the context during a reply (`shift: false`). When a previous server count is available, the agent estimates prompt tokens from that count and subsequent changes. The estimate can differ from the actual count. If the request would leave less than an eighth of the context (at most 4,096 tokens) for output, the agent sends nothing. Otherwise, it caps output tokens to the space left.
+When the agent chooses context length, it prevents silent server truncation. Each request instructs Ollama to refuse an oversized prompt (`truncate: false`) and to keep the front of the context during a reply (`shift: false`). The agent uses the previous server count plus subsequent changes if no part of the request shrank. Without that count or after a decrease, it estimates the entire request. The estimate can differ from the actual count. If the request would leave less than an eighth of the context (at most 4,096 tokens) for output, the agent sends nothing. Otherwise, it caps output tokens to the space left.
 
 A request that exceeds context, by estimate or by server refusal, ends the turn with stop reason `max_tokens`, which the app displays as LIMIT. The turn also sends a message with status `context_full`. The message explains that the conversation no longer fits the model context and suggests a fresh start or a larger context length. A reply that hits the context limit also ends with `max_tokens`, and none of its tool calls run. For servers whose context length the agent did not choose, the agent skips this pre-check.
