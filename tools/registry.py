@@ -3128,6 +3128,12 @@ HANDLERS: dict[str, RegistryHandler] = {
                 registry_devices.warmup_device,
             ),
             BlockTarget(
+                "sdk/python/caliper/loader_host.py",
+                "# BEGIN generated host device",
+                "# END generated host device",
+                registry_devices.host_device,
+            ),
+            BlockTarget(
                 "sdk/cpp/include/caliper/caliper.hpp",
                 "    // BEGIN generated device descriptors",
                 "    // END generated device descriptors",

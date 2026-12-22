@@ -107,6 +107,11 @@ def warmup_device(data):
     return f'_WARMUP_DEVICE = "{data["devices"]["METAL"]["torch"]}"\n'
 
 
+def host_device(data):
+    # The loader host names its load target in torch.load without the package.
+    return f'_HOST_DEVICE = "{data["devices"]["CPU"]["torch"]}"\n'
+
+
 def cpp_devices(data):
     return "".join(
         f'    {{DeviceType::{d["cpp"]}, "{d["torch"]}", {d["dlpack"]}, {str("NativeBuffer" in d["exports"]).lower()}}},\n'
