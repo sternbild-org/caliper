@@ -111,6 +111,7 @@
 #include <core/session/chat_control.h>
 #include <core/session/events.h>
 #include <core/session/history.h>
+#include <core/session/frame_snapshot.h>
 #include <core/session/page_snapshot.h>
 #include <core/session/loader_catalog.h>
 #include <core/session/program_host.h>
@@ -421,6 +422,14 @@ public:
     // The refusals that the app's panels show for the last command that a piece of each panel sent,
     // which page.snapshot carries to the browser's instrument page (page_snapshot.h). The app's
     // instrument page gives them; null gives none. The frame thread sets and reads it.
+    // The frame snapshot (frame_snapshot.h, design: Frame Snapshot). publish_frame() makes the snapshot
+    // of the state after the commands that the session applied so far, and gives the last object again
+    // when nothing changed. The app calls it one time in each frame, after the drain and before the
+    // draw. page.snapshot calls it too, thus a host without frames publishes when a client reads.
+    // frame_snapshot() gives the last published object, or null before the first one. Both run on the
+    // session sequence. The object is immutable, and a holder on any thread can read it.
+    std::shared_ptr<const FrameSnapshot> publish_frame();
+    std::shared_ptr<const FrameSnapshot> frame_snapshot() const;
     enum class PageRunTransition { none, starting, failed };
     void set_page_run_transition(PageRunTransition transition);
     void set_page_notices(std::function<std::map<std::string, SnapshotNotice>()> notices);

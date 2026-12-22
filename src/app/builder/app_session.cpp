@@ -1009,6 +1009,8 @@ struct AppSession::Impl {
         }
         requested_stops.clear();
         pump(*s);
+        // The snapshot of this frame, after the drain and before the first draw (design: Frame Snapshot).
+        s->publish_frame();
         flush_lines();
         // The API reads the cards of this frame.
         std::shared_ptr<GatewayCore> current_gateway;

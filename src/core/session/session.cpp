@@ -791,6 +791,16 @@ void Session::set_draw_host(DrawStatusHost* host) {
     impl_->queue->check_sequence();
     impl_->draw_host.store(host);
 }
+std::shared_ptr<const FrameSnapshot> Session::publish_frame() {
+    impl_->queue->check_sequence();
+    return impl_->publish_frame();
+}
+
+std::shared_ptr<const FrameSnapshot> Session::frame_snapshot() const {
+    impl_->queue->check_sequence();
+    return impl_->published;
+}
+
 void Session::set_page_run_transition(PageRunTransition transition) {
     impl_->queue->check_sequence();
     impl_->page_run_transition.store(transition);

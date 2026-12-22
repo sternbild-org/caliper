@@ -931,3 +931,64 @@ bind = { activation = "activation" }
     CHECK_FALSE(other.open_in_app);
     check_reply(other, 'b', 1, 2);
 }
+
+TEST_CASE("the session publishes one frame snapshot, and page.snapshot returns it") {
+    Fixture f("frame-snapshot");
+    REQUIRE(f.s->data_sources().set(CatalogKind::live, f.live));
+    CHECK_FALSE(f.s->frame_snapshot());
+    const std::shared_ptr<const FrameSnapshot> first = f.s->publish_frame();
+    REQUIRE(first);
+    REQUIRE(first->blueprint);
+    REQUIRE(first->page);
+    // A frame in which nothing changed is the same object.
+    CHECK(f.s->publish_frame() == first);
+    CHECK(f.s->frame_snapshot() == first);
+
+    // The heatmap is a moved panel kind: the snapshot gives its form, and the whole data at once.
+    const ShownPanel* heat = shown_panel(*first->page, "heat");
+    REQUIRE(heat);
+    CHECK(heat->phase() == ShownPanel::Phase::settled);
+    REQUIRE(heat->data());
+    CHECK(heat->data()->error.ok());
+    CHECK(heat->data() == first->page->panels.at(0));
+    CHECK(shown_panel(*first->page, "line") == nullptr);
+
+    // page.snapshot gives the published frame, not a second reading.
+    const json answer = ok(*f.s, "page.snapshot");
+    REQUIRE(f.s->frame_snapshot());
+    CHECK(f.s->frame_snapshot()->page == first->page);
+    CHECK(answer.at("frame_version") == first->frame_version);
+    REQUIRE(answer.at("frame").contains("shown"));
+    CHECK(answer.at("frame").at("shown").at(0).at("panel") == "heat");
+    CHECK(answer.at("frame").at("shown").at(0).at("phase") == "settled");
+    CHECK(answer.at("frame").at("shown").at(0).at("data") == 0);
+
+    // New data of one source replaces the snapshot and the data of the panel that reads it. The panel
+    // that does not read it keeps its data, the same object.
+    std::vector<float> next = kAttention;
+    next[0] = 9;
+    f.live->put_tensor("live:attn.weights", {2, 2, 2, 3}, next);
+    const std::shared_ptr<const FrameSnapshot> second = f.s->publish_frame();
+    REQUIRE(second);
+    CHECK(second != first);
+    CHECK(second->sequence > first->sequence);
+    CHECK(second->blueprint == first->blueprint);
+    REQUIRE(second->page);
+    CHECK(second->page->panels.at(0) != first->page->panels.at(0));
+    CHECK(second->page->panels.at(1) == first->page->panels.at(1));
+    const ShownPanel* heat_now = shown_panel(*second->page, "heat");
+    REQUIRE(heat_now);
+    CHECK(heat_now->phase() == ShownPanel::Phase::settled);
+    CHECK(heat_now->data() == second->page->panels.at(0));
+
+    // A command that changes the page is in the snapshot that the next read returns.
+    ok(*f.s, "panel.create", {{"id", "heat2"}, {"primitive", "heatmap"}, {"bind", {{"values", "entropy"}}}});
+    const json after = ok(*f.s, "page.snapshot", {{"known_frame", second->frame_version}});
+    const std::shared_ptr<const FrameSnapshot> third = f.s->frame_snapshot();
+    REQUIRE(third);
+    CHECK(third->journal_seq >= second->journal_seq);
+    CHECK(third->blueprint != second->blueprint);
+    REQUIRE(third->page);
+    CHECK(shown_panel(*third->page, "heat2") != nullptr);
+    CHECK(after.at("frame").at("shown").size() == 2);
+}
