@@ -24,7 +24,11 @@ caliper.watch(model, ..., groups=True)       # the grouped views of watch
 | `dims` | sequence of `str` or `None` | `None` | One name for each dimension of the tensor, 1 to 63 bytes each, at most 8. An image names every dimension but the color one (the rule of [`show`][caliper.show] says which one it is). Points name every dimension but the last, which holds the 2 or 3 coordinates, and end with the point dimension. With `data_view` and no `dims`, the names are `dim0`, `dim1`, ... |
 | `data_view` | `dict` or `None` | `None` | The default data view of the view, in the form below |
 
-A call with neither argument keeps the layouts of `show`, `points` and `histogram`. With either argument, the view has one source, the tensor of the call, named after the view. A `data_view` that does not fit the tensor raises `DataViewError` when the producer prepares the snapshot. The leading dimensions that it does not reduce or tile are indexed at 0 until the remaining dimensions fit the live view. Thus a batch shows item 0 as `show` does. A `data_view` that does not fit the tensor raises `DataViewError` at the call.
+A call with neither argument keeps the layouts of `show`, `points` and `histogram`. With either argument, the view has one source, the tensor of the call, named after the view.
+
+For heatmaps, images and points without an explicit index, the producer selects index 0 on excess leading dimensions. It skips dimensions that the data view reduces or tiles. Histograms need no automatic index.
+
+An invalid default for a known source can raise `DataViewError` at registration. If a data view no longer fits, the producer tries the registered default and then an automatic one. It can issue a warning when it uses a default.
 
 A data view is a dict in which every field is optional:
 
