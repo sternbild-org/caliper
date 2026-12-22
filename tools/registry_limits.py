@@ -98,7 +98,8 @@ def entries(data):
 
 def validate_unit(key, row):
     if "unit" in row and (
-        row["unit"] not in tuple(UNITS) or type(row.get("value")) not in (int, float)
+        not isinstance(row["unit"], str) or row["unit"] not in UNITS
+        or type(row.get("value")) not in (int, float)
     ):
         raise ValueError(f"{key}: expected a numeric duration with a known unit")
 
@@ -152,7 +153,8 @@ def validate(data, validate_path):
 def cpp_definition(name, value, unit):
     if not unit:
         return f"constexpr auto {name} = {json.dumps(value)};"
-    # Preserve fractional counts and use a wide representation for long timers.
+    # The supported targets use a signed 32-bit int. A nanosecond count
+    # can exceed INT_MAX. Fractional seconds must keep their precision.
     rep = "double" if isinstance(value, float) else "int"
     if rep == "int" and not -(1 << 31) <= value < (1 << 31):
         rep = "long long"
@@ -174,11 +176,21 @@ def render(data, target, banner):
             raise ValueError(f"{target}: duplicate symbol {name}")
     units = sorted({unit for _, _, unit in symbols.values() if unit})
     if target == PYTHON and units:
+        if "ms" in units and "s" in units:
+            lines.append("from datetime import timedelta")
         lines.extend(["from typing import NewType", ""])
         for unit in units:
             name = UNITS[unit][0]
             lines.append(f'{name} = NewType("{name}", float)')
         lines.append("")
+        if "ms" in units and "s" in units:
+            lines.extend([
+                "",
+                "def seconds(value: Milliseconds) -> Seconds:",
+                "    return Seconds(timedelta(milliseconds=value).total_seconds())",
+                "",
+                "",
+            ])
     if target == WEB and units:
         for unit in units:
             name = UNITS[unit][0]

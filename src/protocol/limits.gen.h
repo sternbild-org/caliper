@@ -424,6 +424,7 @@ inline constexpr std::chrono::duration<int, std::milli> kProgramTimeMsMax{50};
 inline constexpr std::chrono::duration<double, std::milli> kProgramTimeMsMin{0.01};
 inline constexpr auto kProgramWorkgroupsMax = 65535;
 inline constexpr std::chrono::duration<int, std::milli> kProgressHeartbeatMs{10000};
+inline constexpr std::chrono::duration<double> kProgressWallLimitS{86400.0};
 inline constexpr std::chrono::duration<double> kPsiAverageS{10.0};
 inline constexpr std::chrono::duration<double> kPsiPressureS{30.0};
 inline constexpr std::chrono::duration<int, std::micro> kPsiTriggerUs{2000000};

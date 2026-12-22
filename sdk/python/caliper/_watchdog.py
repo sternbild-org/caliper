@@ -10,8 +10,6 @@ native extension.
 """
 from __future__ import annotations
 
-from datetime import timedelta
-
 from . import _limits_gen as _limits
 import math
 import os
@@ -32,7 +30,7 @@ __all__ = [
 ]
 
 # Original Wire Protocol v3 heartbeat period.
-PROTOCOL_HEARTBEAT_S: float = timedelta(milliseconds=_limits.PROGRESS_HEARTBEAT_MS).total_seconds()
+PROTOCOL_HEARTBEAT_S: float = _limits.seconds(_limits.PROGRESS_HEARTBEAT_MS)
 # Default progress silence window.
 DEFAULT_SILENCE_S: float = _limits.SILENCE_HEARTBEATS * PROTOCOL_HEARTBEAT_S
 

@@ -932,6 +932,7 @@ Tuning constants record measured thresholds and capacities for graphics, layout,
 | `resource_backlog_overhead` | `65536` | None | Bytes for other messages beside a queued resource part. | No reason. [Whole Publication](#whole-publication) removes this value. |
 | `ui_sync_instructions` | `16000000` | None | Instruction count before a synchronous script stops. | No reason. [Slow Commands as Jobs](#slow-commands-as-jobs) removes this value. |
 | `linux_psi_full_percent` | `60.0` | None | Linux full memory pressure threshold as a percentage of the sample interval. | No reason. [Registered Limits](#registered-limits) removes this value. |
+| `progress_wall_limit_s` | `86400.0 s` | None | Upper bound on wall time when the run estimates elapsed time from the start timestamp. | No reason. [Registered Limits](#registered-limits) removes this value. |
 
 ## Limits Without a Reason
 
@@ -1214,6 +1215,7 @@ Each list names the limits for one item of the [Plan](../roadmap/plan.md).
 - `program_tensor_elements_max`
 - `program_time_ms_max`
 - `program_time_ms_min`
+- `progress_wall_limit_s`
 - `py_ablate_max_channels`
 - `py_ablate_max_positions`
 - `py_ablate_max_prompt_bytes`

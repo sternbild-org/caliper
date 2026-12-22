@@ -1,6 +1,7 @@
 // run_control.cpp: the defaults of RunControl (run_control.h) and the helpers that read and
 // format a run's progress. run_commands.cpp holds the run.* command handlers.
 #include "protocol/caliper_codes.gen.h"
+#include "protocol/limits.gen.h"
 
 #include <core/session/run_control.h>
 
@@ -81,7 +82,8 @@ double progress_elapsed_seconds(const nlohmann::json& progress, double now_epoch
         const double now = now_epoch_s >= 0.0 ? now_epoch_s : current_epoch_seconds();
         if (std::isfinite(started) && std::isfinite(now) && now >= started) {
             const double wall = now - started;
-            if (wall < 86400.0) elapsed = std::max(elapsed, wall);
+            if (std::chrono::duration<double>(wall) < caliper_limits::kProgressWallLimitS)
+                elapsed = std::max(elapsed, wall);
         }
     }
     return elapsed;

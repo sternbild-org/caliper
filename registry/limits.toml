@@ -10914,3 +10914,15 @@ bindings = [
     "sdk/python/caliper/_net.py",
     "src/protocol/net/net_sender.h",
 ]
+
+[limit.progress_wall_limit_s]
+summary = "Upper bound on wall time when the run estimates elapsed time from the start timestamp."
+reason = "none"
+removed_by = "Registered Limits"
+status = "active"
+class = "tuning"
+value = 86400.0
+unit = "s"
+bindings = [
+    "src/core/session/run_control.cpp",
+]
