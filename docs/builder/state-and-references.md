@@ -76,7 +76,7 @@ Exactly one of the keys `control`, `selection` and `state` names the input.
 
 | Form | Reads |
 |---|---|
-| `control` | The current value of a control. A parameter control supplies the pending value if one exists, then the value from the script. |
+| `control` | The current value of a control. For a parameter control, the session reads the last value from the script. A blueprint annotation uses the pending value first if one exists. |
 | `selection` | One field of the last pick in the panel, as [Pick Fields](scene-entities.md#pick-fields) lists them. With `entity`, only a pick on that entity counts. |
 | `state` | The current value of a state variable. A range state takes `field` with `lo` or `hi`. The built-in state `cursor` takes the fields of the [time cursor](time-cursor.md#cursor). |
 
