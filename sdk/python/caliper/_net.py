@@ -62,6 +62,7 @@ from ._env_gen import (
     CALIPER_NETIO,
 )
 from ._machine_budget import control_queue_bytes
+from ._whole_file import Durability, WholeFile, write_whole_file
 from ._names_gen import PRODUCT_TITLES
 from ._net_ring import Group, NetRing, Pending, Retained, STAGE_SETS, ViewState, canonical
 from ._ring import KIND_HEATMAP, KIND_POINTS, KIND_SERIES, SnapshotMeta, Slot
@@ -2376,22 +2377,8 @@ class StreamFile:
             return True
 
     def _write_legacy(self, body: bytes) -> None:
-        tmp = f"{self.path}.tmp.{self._pid}"
-        try:
-            os.unlink(tmp)
-        except FileNotFoundError:
-            pass
-        flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_CLOEXEC", 0)
-        fd = os.open(tmp, flags, 0o600)
-        try:
-            with os.fdopen(fd, "wb") as output:
-                output.write(body)
-            os.replace(tmp, self.path)
-        finally:
-            try:
-                os.unlink(tmp)
-            except OSError:
-                pass
+        # The token belongs to this process and must be private at creation.
+        write_whole_file(self.path, body, Durability.PROCESS, owner_only=True)
 
     @staticmethod
     def _matches_record(directory: int, name: str, fd: int) -> bool:
@@ -2410,40 +2397,31 @@ class StreamFile:
                 return False
             name = os.path.basename(self.path)
             stem = os.path.splitext(name)[0]
-            # Version 1 readers remove names that contain .json.tmp. by PID.
-            tmp = f"{stem}.tmp.v2.{secrets.token_hex(8)}"
-            fd = _open_stream_fd(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600, dir_fd=directory)
-            try:
-                # Discovery tests only complete records. Take the lock before
-                # writing any bytes, and hold both locks during replacement.
-                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-                with os.fdopen(fd, "wb", closefd=False) as output:
-                    output.write(body)
+            # The directory stays pinned across both the ownership check and
+            # publication. The fork registry owns each open descriptor.
+            with WholeFile(name, Durability.PROCESS, owner_only=True, dir_fd=directory,
+                           open_fd=_open_stream_fd, close_fd=_close_stream_fd) as stage:
+                # Hold both locks through replacement. Discovery ignores a
+                # stream as soon as it can acquire the lock on its record.
+                fcntl.flock(stage.stream.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+                stage.stream.write(body)
                 previous = self._fd
                 if previous is None:
-                    # Link without replacement. A different producer can have
-                    # the same PID and a colliding session ID.
                     try:
-                        os.link(tmp, name, src_dir_fd=directory, dst_dir_fd=directory)
+                        stage.publish_new()
                     except FileExistsError:
+                        # Another producer can share the PID and session ID.
                         name = f"{stem}-{secrets.token_hex(8)}.json"
-                        os.link(tmp, name, src_dir_fd=directory, dst_dir_fd=directory)
+                        stage.publish_new(name)
                         self.path = os.path.join(folder, name)
                 else:
                     if not self._matches_record(directory, name, previous):
                         return False
-                    os.replace(tmp, name, src_dir_fd=directory, dst_dir_fd=directory)
-                self._fd = fd
+                    stage.publish()
+                self._fd = stage.take_fd()
                 if previous is not None:
                     _close_stream_fd(previous)
                 return True
-            finally:
-                try:
-                    os.unlink(tmp, dir_fd=directory)
-                except OSError:
-                    pass
-                if self._fd != fd:
-                    _close_stream_fd(fd)
         finally:
             _close_stream_fd(directory)
 

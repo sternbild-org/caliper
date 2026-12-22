@@ -59,7 +59,7 @@ The table lists each kind of file that one process writes and another process re
 | Model capability cache | `ProbeCache` (`sdk/python/caliper/agent/capabilities.py`) | The next agent sidecar | Helper, process durability, owner access |
 | Torch verification stamp | `mark_torch_verified` (`sdk/python/caliper/_load_stages.py`) | The next run | Private new file and rename |
 | Run record | `src/compute/live/live_shm.h`, the producer | The live client, the session list | Private new file. The first write is a link that does not replace, and later writes rename. A file lock proves the owner. |
-| Stream record | `StreamFile` (`sdk/python/caliper/_net.py`) | The session list | The same form as the run record, in Python |
+| Stream record | `StreamFile` (`sdk/python/caliper/_net.py`) | The session list | Helper, process durability, owner access. On Linux the writer holds both locks until publication. |
 | Feature index | `sdk/python/caliper/interp/_index_build.py` | `sdk/python/caliper/interp/_index.py` | The helper publishes a private folder and refuses an existing index. |
 
 Some files need no rename, because their reader starts after the writer ends or reads only whole lines:
