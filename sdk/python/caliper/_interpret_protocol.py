@@ -51,6 +51,14 @@ READ_METHODS = frozenset((
 METHODS = READ_METHODS | {"trace.run", "patch.sweep", "trace.validate"}
 
 
+class Refused(ValueError):
+    """An interpretation or evaluation request failed with a wire code."""
+
+    def __init__(self, code: str, message: str):
+        super().__init__(message)
+        self.code = code
+
+
 def text(value, limit=MAX_STRING, empty=True):
     if not isinstance(value, str) or (not empty and not value):
         return False

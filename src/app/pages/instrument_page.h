@@ -64,7 +64,7 @@ public:
     DockLayout& dock_layout() { return dock_layout_; }
 
 private:
-    void draw_bars(const InstrumentLoader& loader, int instrument, const char* renderer_name, Result& result);
+    void draw_bars(const InstrumentLoader& loader, int instrument, const char* renderer_name, int running, Result& result);
 
     DockLayout dock_layout_;
     FrameWatchdog watchdog_;
@@ -97,6 +97,7 @@ public:
     // note_failures(), and a monotonic time in seconds, which decide whether
     // the strip is open in this frame.
     void begin_frame(std::vector<JobSystem::JobView> views, double now);
+    int running_count() const;
     bool open() const { return presence_.open(); }
     bool layout_pending() const { return presence_.layout_pending(); }
 

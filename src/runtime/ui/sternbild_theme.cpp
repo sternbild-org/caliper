@@ -426,6 +426,15 @@ void rule_v(ImDrawList* dl, float x, float y0, float y1, ImU32 c) {
     dl->AddRectFilled(ImVec2(x, y0), ImVec2(x + std::round(density) / density, y1), c);
 }
 
+void activity_mark(ImDrawList* dl, ImVec2 start, ImVec2 end, ImU32 color, float scale) {
+    const float width = end.x - start.x;
+    // Map the cosine to the unit interval. The mark must fit even on a narrow track.
+    const float phase = static_cast<float>(0.5 - 0.5 * std::cos(ImGui::GetTime() * 2.4));
+    const float segment = std::min(width, std::max(28.0f * scale, std::round(width * 0.30f)));
+    const float x = start.x + phase * (width - segment);
+    dl->AddRectFilled(ImVec2(x, start.y), ImVec2(x + segment, end.y), color);
+}
+
 void open_star(ImDrawList* dl, ImVec2 centre, float tip_radius, ImU32 fill, ImU32 halo) {
     // SPEC §6.13 at R = 12, scaled: tip at R, base on the inner vertices
     // (±3.31 across, 4.27 from the centre). Each arm is its own triangle so
