@@ -53,6 +53,15 @@ std::optional<CommandOrigin> command_origin_from_name(std::string_view name) {
     return std::nullopt;
 }
 
+const char* resource_name(Resource resource) {
+    switch (resource) {
+        case Resource::store_writer: return "the loader store";
+        case Resource::workspace_files: return "the workspace files";
+        case Resource::history: return "the history";
+    }
+    return "a resource";
+}
+
 const char* command_effect_name(CommandEffect effect) {
     switch (effect) {
         case CommandEffect::read: return "read";
@@ -108,6 +117,8 @@ Error check_command_descriptor(const CommandDescriptor& d) {
     if (!d.args.contains("type") || d.args["type"] != json("object"))
         return bad("The arguments' schema is an object schema.", "args");
     if (Error err = check_command_schema(d.result)) return bad(err.message, "result" + err.where.substr(6));
+    if (!d.job_result.is_null())
+        if (Error err = check_command_schema(d.job_result)) return bad(err.message, "job_result");
     for (std::size_t i = 0; i < d.examples.size(); ++i)
         if (Error err = validate_command_value(d.args, d.examples[i], "args"))
             return bad("Example " + std::to_string(i) + " fails the schema: " + err.message,
@@ -115,8 +126,14 @@ Error check_command_descriptor(const CommandDescriptor& d) {
     return {};
 }
 
+json job_receipt_schema() {
+    // IDs start above zero because zero means there is no job to follow.
+    return json::parse(R"json({"type":"object","additionalProperties":false,"required":["job"],
+        "properties":{"job":{"type":"integer","minimum":1,"description":"Positive ID of the accepted job. Use this ID to follow its events."}}})json");
+}
+
 json command_descriptor_to_json(const CommandDescriptor& d) {
-    return json{{"name", d.name},
+    json out{{"name", d.name},
                 {"brief", d.brief},
                 {"summary", d.summary},
                 {"args", d.args},
@@ -127,6 +144,9 @@ json command_descriptor_to_json(const CommandDescriptor& d) {
                 {"frame_thread", d.frame_thread},
                 {"agents", d.agents},
                 {"effect", command_effect_name(d.effect)}};
+    if (!d.job_result.is_null()) out["job_result"] = d.job_result;
+    if (d.barrier) out["barrier"] = true;  // Only barriers need a client to wait for a frame.
+    return out;
 }
 
 std::string command_tool_name(std::string_view command_name) {
@@ -250,6 +270,16 @@ CommandResult CommandResult::success(std::string id, json result) {
     return r;
 }
 
+CommandResult CommandResult::busy(std::string id, std::uint64_t holder, Resource resource) {
+    // The job ID has its own field. A client must not read a location or a
+    // message to decide what it waits for.
+    CommandResult r = failure(std::move(id), Error(caliper_codes::kCommandBusy,
+        "Job " + std::to_string(holder) + " holds " + resource_name(resource) +
+            " until its end. Follow the end event of that job, and then submit the command again."));
+    r.error.job = holder;
+    return r;
+}
+
 CommandResult CommandResult::failure(std::string id, Error error) {
     CommandResult r;
     r.id = std::move(id);
@@ -278,6 +308,7 @@ json command_result_to_json(const CommandResult& r) {
         json error = {{"code", safe_string(r.error.code)},
                       {"message", safe_string(r.error.message)},
                       {"where", safe_string(r.error.where)}};
+        if (r.error.job) error["job"] = *r.error.job;
         if (!r.approval.empty()) error["approval"] = safe_string(r.approval);
         out["error"] = std::move(error);
     }
@@ -308,6 +339,11 @@ CommandResultParse command_result_from_json(const json& v) {
     const json& e = v["error"];
     for (const auto& item : e.items()) {
         const std::string& k = item.key();
+        if (k == "job") {
+            if (!item.value().is_number_unsigned()) return fail("A job ID is an unsigned integer.", "error.job");
+            r.error.job = item.value().get<std::uint64_t>();
+            continue;
+        }
         if (k != "code" && k != "message" && k != "where" && k != "approval")
             return fail("An error has no field of this name.", "error." + k);
         if (!item.value().is_string()) return fail("The fields of an error are strings.", "error." + k);

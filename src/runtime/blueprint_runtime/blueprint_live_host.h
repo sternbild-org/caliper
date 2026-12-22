@@ -5,11 +5,12 @@
 //
 // The runtime lays a control out as a leaf of the layout, like a panel, and
 // calls draw_blueprint_control() for it inside the leaf's rectangle. A control
-// bound to param:, action: or run:pause acts through the app's RunControl.
-// It pushes one `control` event when the person finishes an edit: at the end
-// of a slider's drag or typed entry, and at a button's click. A scene panel
-// pushes its picks and selections as `pick` and `select` events with its
-// panel id. Both reach the session's EventRing through BlueprintLiveHost.
+// never changes the run or the session itself: each edit becomes a command in
+// the outbox of BlueprintLiveHost, and the host of the runtime carries it to
+// its own command path. The session pushes one `control` event when the person
+// finishes an edit: at the end of a slider's drag or typed entry, and at a
+// button's click. A scene panel pushes its picks and selections as `pick` and
+// `select` events with its panel id through BlueprintLiveHost.
 //
 // Threads: everything here runs on the frame thread, as the runtime does.
 //
@@ -17,6 +18,7 @@
 // defines them.
 #include "runtime/blueprint_runtime/blueprint_runtime.h"
 
+#include <core/commands/command.h>
 #include <core/session/event.h>
 #include <core/session/history.h>
 #include <core/session/resolve.h>
@@ -28,6 +30,7 @@
 #include <imgui_internal.h>   // ImRect
 
 #include <string>
+#include <vector>
 
 namespace caliper_host {
 
@@ -47,7 +50,19 @@ struct BlueprintLiveHost {
     // The newest evaluation fields already drawn for this instrument and cursor.
     BoundEvaluationFields* bound_evaluations = nullptr;
     bool hold_evaluations = false;
+    // The commands that the controls of this draw made, in the order of the clicks. The runtime owns
+    // the list and its host takes it after the draw (take_control_commands), because only the host
+    // knows where its command path is: a queue in the app, and no queue at all in a browser page.
+    // Null draws controls that send nothing.
+    std::vector<caliper_builder::CommandInvocation>* commands = nullptr;
 };
+
+// Applies a control's command where no session is present: the browser page and the gesture replay
+// each own a copy of the values, thus `control.set` changes that copy. Each other command acts on
+// the run of the app, which these hosts only show, and answers command.not_available.
+caliper_builder::CommandResult apply_local_control(const caliper_builder::CommandInvocation& command,
+                                                   caliper_builder::ValueStore* values,
+                                                   caliper_builder::EventSink* events);
 
 // Records a pick of a scene panel in the session's values (the panel's last
 // pick and its `select` write), after the runtime pushed its `pick` event.
@@ -67,6 +82,8 @@ float blueprint_control_height(const caliper_builder::blueprint::Control& contro
 // tests; the draw uses the same function.
 std::string blueprint_run_control_disabled_reason(const BlueprintLiveHost& host, const caliper_builder::RunState& state);
 
+std::string blueprint_button_disabled_reason(const caliper_builder::blueprint::ControlTarget& target,
+                                             const caliper_builder::RunState& state);
 std::string blueprint_button_label(const caliper_builder::blueprint::Control& control, const caliper_builder::RunState& state);
 
 // Draws one control into `rect` of the current window: its title and its

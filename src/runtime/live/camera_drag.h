@@ -19,11 +19,11 @@
 // notices as a turn (0.02 radians). Drags that move no camera keep their own thresholds: ImGui's
 // drag threshold (io.MouseDragThreshold) for a blueprint panel's box selection, a drag from the builder
 // pane or a slider, and kClickSlop for the selections of the live views. The browser element
-// (web/src/views/interact.ts) follows the same rule with the same tolerance in CSS pixels.
+// (sdk/js/views/interact.ts) follows the same rule with the same tolerance in CSS pixels.
 #pragma once
 
 #include "runtime/scene/camera.h"
-#include "runtime/live/camera_click.h"
+#include "runtime/scene/camera_defaults.h"
 
 #include <algorithm>
 
@@ -59,7 +59,7 @@ struct CameraPress {
     float max_d2 = 0;           // the largest squared distance of the pointer from the press
     State base{};               // what a click puts back
     State left{};               // what the last frame left
-    bool click() const { return camera_press_is_click(max_d2); }
+    bool click() const { return caliper_scene::camera_press_is_click(max_d2); }
 
     // A change of logical coordinates moves all three points together.
     // Keep the motion since the press and since the last camera change.

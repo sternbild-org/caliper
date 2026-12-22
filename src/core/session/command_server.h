@@ -37,9 +37,7 @@
 // server.bad_origin). A request cannot change it: X-Caliper-Origin, when
 // present, must name the server's origin, and any other value is refused with
 // 400. X-Caliper-Group gives the group, and X-Caliper-Preview the id of a
-// stacked preview that the call's edits apply to. A call from mcp or agent
-// that needs approval is held while the person decides, up to
-// `approval_wait` (120 s); a call from api gets command.needs_approval with
+// stacked preview that the call's edits apply to. Every origin gets command.needs_approval with
 // the approval id at once.
 //
 // One request per connection: the response carries Connection: close,
@@ -65,6 +63,8 @@
 
 namespace caliper_builder {
 
+class Session;
+
 struct CommandServerOptions {
     std::uint16_t port = 0;  // 0 takes any free port
     std::string token;       // the session token; start() refuses an empty one
@@ -75,14 +75,13 @@ struct CommandServerOptions {
     int head_timeout_ms = 60000;   // the complete request head
     int body_timeout_ms = 60000;   // between reads that transfer bytes
     int write_timeout_ms = 60000;  // between writes that transfer bytes
-    std::chrono::milliseconds approval_wait{120000};
     // How long a request waits for its command once it is queued; then 504.
     std::chrono::milliseconds max_command_wait{600000};
 };
 
 class CommandServer {
 public:
-    CommandServer(CommandQueue& queue, CommandServerOptions options);
+    CommandServer(Session& session, CommandServerOptions options);
     ~CommandServer();
     CommandServer(const CommandServer&) = delete;
     CommandServer& operator=(const CommandServer&) = delete;

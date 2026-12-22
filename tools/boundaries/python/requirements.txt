@@ -1,0 +1,2 @@
+# The check reads the structured contract reports of this version.
+import-linter==2.7

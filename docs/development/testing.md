@@ -1,6 +1,6 @@
 # Testing
 
-Caliper tests use doctest, pytest, and Playwright across native C++, Caliper Py, Caliper JS, and shader targets. The native test sources live in `tests/` and module `tests/` directories under `src/`.
+Caliper tests use doctest, pytest, and Playwright across native C++, Caliper Py, Caliper JS, and shader targets. [Module Map](module-map.md#test-locations) lists the test folders and shared fixtures.
 
 ## Test Suite Design
 
@@ -8,7 +8,11 @@ This section states the target design of the test suite, and the suite does not 
 
 ### Test Structure
 
-Tests follow the layers of [System Architecture](system-architecture.md#layers). A module keeps its unit tests in `src/<layer>/<module>/tests/`, and each module has one test target. Tests that span modules sit in one folder for each kind under `tests/`: `commands/`, `interface/`, `acceptance/` and `install/`. Shared fixtures sit only in `support/` under `tests/`, and no test file sits loose at the top of `tests/`. Caliper Py and Caliper JS keep their tests, of the same kinds, in a tests folder beside their sources. The design has no shared test executable, and each case of `caliper_tests` belongs to the test target of its module.
+Tests follow the layers of [System Architecture](system-architecture.md#layers). A module keeps its unit tests in `src/<layer>/<module>/tests/`, and each module has one test target. Each registered device adapter is a module with tests in `src/compute/device/<name>/tests/`. Caliper CLI uses `src/cli/tests/` because the layer itself is the module. Packages and examples with their own build keep tests beside their sources. Rust also permits an inline `#[cfg(test)]` module because the compiler includes it only in the test build.
+
+Tests that span modules use `tests/commands/`, `tests/interface/`, `tests/acceptance/` or `tests/install/`. No test file sits loose at the top of `tests/`. A header that declares cases belongs with the tests of its kind because each program that includes it registers those cases. Shared fixtures, helpers and runners without cases go in `tests/support/`. A script that checks the CTest inventory is a build tool and stays with the CMake files of its module.
+
+The design has no shared test executable. Each case of `caliper_tests` belongs to the test target of its module.
 
 ### Test Kinds
 
@@ -17,7 +21,7 @@ Each test has one of four kinds, and its kind sets what the test can do:
 - **Unit test.** It tests one module and uses only that module and the layers below it. It starts no process, opens no window and uses no network. It writes only to a temporary folder.
 - **Command-level test.** It submits commands to a headless session and waits for the event that proves the result. It includes no app code, opens no window and reads no log text.
 - **Interface test.** It covers only focus, input or pixels, and it states which of the three it covers. It can start the hidden app and use the GPU. It does not test a behavior that a command-level test can prove.
-- **Real-model acceptance.** It follows the path that a person uses on a real model: the app, the real demo model and the real interface. Synthetic fixtures do not replace it. It has two uses, and both stay. The [real-model gate](#local-real-model-gate) runs it before each merge. The [Plan Rules](../roadmap/plan.md#plan-rules) give its second use, the demo at the end of each plan entry.
+- **Real-model acceptance.** It follows the path that a person uses on a real model: the app, the real demo model and the real interface. Synthetic fixtures do not replace it. It has two uses, and both stay. The [real-model gate](#local-real-model-gate) runs it on `main` after each large merge, and before the merge of a pull request that touches it. The [Plan Rules](../roadmap/plan.md#plan-rules) give its second use, the demo at the end of each plan entry.
 
 The package and install checks, such as `caliper_sdk_install`, sit in `install/` under `tests/`.
 
@@ -45,10 +49,13 @@ In the design, the unit and command-level suites run under ASan, UBSan and TSan 
 
 ### Design Checks
 
-The checks in the table hold the design in CI. None of them runs in CI, and the last column links to the Plan entry of each check:
+[Layout Checks](ci.md#layout-checks) gives the CI commands for layer folders and test locations. The location check reads case declarations, suite file names and CTest registrations.
+
+The checks in the table hold the design in CI. The last column links to the Plan entry of each check. [Source Boundaries](ci.md#source-boundaries) lists the checks that run on module tests.
 
 | Check | Fails When | Plan Entry |
 |---|---|---|
+| Test locations | A test file sits outside the folders in [Test Structure](#test-structure) | [Ordered Layers](../roadmap/plan.md#ordered-layers) |
 | Time scan | Test code calls a sleep or sets a numeric time limit. Ruff's banned-API rule checks Python, the Playwright lint rule `no-wait-for-timeout` checks web tests, and a repository check script checks C++. | [One Command Path](../roadmap/plan.md#one-command-path) |
 | Boundary checks | A test target includes, imports or links code against the layer order | [Enforced Boundaries](../roadmap/plan.md#enforced-boundaries) |
 | Repeated-code scan | It does not fail. jscpd lists each new repeated block of a pull request for its reviewer. | [One Name per Concept](../roadmap/plan.md#one-name-per-concept) |
@@ -81,15 +88,15 @@ These rules apply to every new and changed test, together with the [Design Rules
 
 | Suite | Location | Command | Notes |
 |---|---|---|---|
-| Native CTest suites | `tests/`, `src/**/tests/` | `ctest --preset release` | Runs doctest binaries and Caliper CLI checks across CTest labels. |
-| Builder C++ suites | `src/core/*/tests/`, `src/app/builder/tests/` | `ctest --test-dir cmake-build-release -R '^builder_'` | Runs when `CALIPER_WITH_BUILDER=ON`. |
+| Native CTest suites | `tests/`, `src/**/tests/`, `sdk/cpp/tests/`, `sdk/instrument/tests/` | `ctest --preset release` | Runs doctest binaries and Caliper CLI checks across CTest labels. |
+| Builder suites | `src/core/*/tests/`, `src/compute/programs/tests/`, `src/agent/*/tests/` | `ctest --test-dir cmake-build-release -R '^builder_'` | Runs when `CALIPER_WITH_BUILDER=ON`. |
 | Caliper AI Python | `src/agent/sidecar/tests/` | `ctest --test-dir cmake-build-release -R '^builder_agent_py$'` | Uses `CALIPER_BUILDER_TEST_PYTHON` with agent test extras. |
-| Caliper Py | `sdk/python/tests/` | `PYTHONPATH=sdk/python pytest -q sdk/python/tests -m "not gpu and not window and not notebook and not timing" --strict-markers` | 46 `test_*.py` suites. Omit `-m` on a local macOS Metal host. |
+| Caliper Py | `sdk/python/tests/` | `PYTHONPATH=sdk/python pytest -q sdk/python/tests -m "not gpu and not window and not notebook and not timing" --strict-markers` | Omit `-m` on a local macOS Metal host. |
 | Interpretability fixtures | `tests/commands/interp/` | `PYTHONPATH=sdk/python pytest -q tests/commands/interp -m "not local_model and not gpu" --strict-markers` | 19 `test_*.py` suites for probes, leases, service, and sidecar RPC. |
 | Interpretability pieces | `tests/interface/interp_pieces/` | `ctest --test-dir cmake-build-release -L interp` | Runs `caliper_interp_piece_contracts`, `caliper_interp_layout_tests`, `caliper_interp_hover_tests`, and `caliper_interp_piece_gpu`. |
 | Inference entry contract | `src/core/runner/tests/test_inference_entry.py` | `pytest -q src/core/runner/tests/test_inference_entry.py` | CPU subprocess checks for `caliper.interp._entry` prompt isolation. |
-| Headless browser harness | `tests/support/headless/` | `pytest tests/interface/headless` | Headless Chromium and JupyterLab screenshot harness (`tests/support/headless/README.md`). |
-| Caliper JS Playwright | `web/test/` | `cd web && npx playwright test` | 25 `.spec.ts` files across `webgpu`, `swiftshader`, and `canvas2d` projects. |
+| Headless browser harness | `tests/interface/headless/` | `python -m pytest tests/interface/headless` | Headless Chromium and JupyterLab screenshot harness (`tests/support/headless/README.md`). |
+| Caliper JS Playwright | `web/test/` | `cd web && npx playwright test` | Runs `.spec.ts` files across `webgpu`, `swiftshader`, and `canvas2d` projects. |
 | Shader and WGSL checks | `tools/shaders/`, `src/gpu/shaders/tests/`, `src/compute/programs/tests/` | `python3 tools/shaders/generate.py --check && python3 tools/shaders/validate_spirv.py` | Verifies generated MSL, SPIR-V, WGSL, and `caliper_wgsl_tests` (`-L wgsl`). |
 
 To run standalone pytest suites without `sdk/python/tests/conftest.py`, pass `--noconftest`. For example, run `pytest --noconftest -q sdk/python/tests/test_assets.py sdk/python/tests/test_wasm_scripts.py`.
@@ -137,7 +144,15 @@ Static lock checks complement dynamic ThreadSanitizer runs on macOS. Targets in 
 
 ## Local Real-Model Gate
 
-The MNIST drivers check the accelerator in the Python interpreter of the run. On macOS, the pair is MPS and Metal. On Linux, the pair is CUDA and Vulkan. The Linux desktop tests need a display session for the hidden GLFW surface. Use the display and authorization file of that session. The slot test uses an offscreen image and needs no display.
+The real-model suites are the CTest entries with the label `acceptance`. They run on `main` after each large merge, on a Mac with Metal and on a Linux machine with CUDA. When a suite fails on `main`, contributors fix the cause at once, before other work merges on top.
+
+A pull request runs the suites that it touches before it merges, on at least one of the two platforms. It touches a suite when it changes what the suite covers: the producer, the live protocol, the renderer, the instruments of the MNIST demo or the app session. When it is not clear that a change leaves a suite alone, the pull request runs that suite. The text of the pull request says which suites ran, on which platform, and which suites did not run. A pull request that touches no suite, such as a documentation change, runs none.
+
+The hosted checks run on each pull request and in the merge queue, and a merge requires them. [Workflow Selection and Merging](ci.md#workflow-selection-and-merging) in CI lists them. For a change to native code, the hosted macOS job starts the real-model suites. The hosted Mac has no GPU for PyTorch MPS, thus each suite that needs MPS reports a skip there. Only `caliper_instrument_acceptance` and `caliper_hosted_runs_acceptance` can pass there, because they need Metal for the app and no MPS for the model. The hosted Windows, Linux and sanitizer jobs run no real-model suite. Thus a pass of the hosted checks does not show that the real-model suites pass.
+
+The real-model suites need a machine with a GPU and a desktop session, although the app window stays hidden. On a Mac, the app does not start when nobody is logged in at the desktop. On Linux, the app needs a desktop session with a display. Some suites accept only Metal and report a skip on Linux, and these suites run on the Mac. The suite `caliper_vulkan_slot_acceptance` needs CUDA and runs on Linux.
+
+The MNIST drivers check the accelerator in the Python interpreter of the run. On macOS, the pair is MPS and Metal. On Linux, the pair is CUDA and Vulkan. On Linux, set the display and the authorization file of the desktop session for the hidden GLFW surface. The slot test uses an offscreen image and needs no display.
 
 The stock tests launch the built-in demo. On Linux the build uses the configured Python interpreter. An installed package uses its own interpreter.
 The Mac tests install the bundled wheel through First Launch.
@@ -145,19 +160,30 @@ The `caliper_session_viewer_acceptance` test sends a real MNIST batch and the sa
 It checks every row after replacement, the final copy counters and the release of both claims.
 The counters cover imports and updates. They exclude the test readback and do not measure network traffic.
 
-Each pull request passes the real-model gate before it merges. The real-model suites are the CTest entries with the label `acceptance`. A pull request runs `caliper_dashboard_viewer_acceptance` and each real-model suite that its changed files touch. When it is not clear that a change leaves a suite alone, the pull request runs that suite. A pull request that changes only documentation touches no suite and runs none. Metal and MPS suites run on a Mac with Metal, and a feature that draws passes its acceptance there. CUDA and Linux suites, such as `caliper_vulkan_slot_acceptance`, run on a DGX Spark.
-
-On the Mac, configure `CALIPER_ACCEPTANCE_PYTHON` with an interpreter that has the test dependencies and native Python modules. Build the WebAssembly views for the browser suites. [Setup and Build](setup-and-build.md) gives these steps. Then put the touched suites in the pattern of the last command:
+Configure `CALIPER_ACCEPTANCE_PYTHON` with an interpreter that has the test dependencies and native Python modules. Build the WebAssembly views for the browser suites. [Setup and Build](setup-and-build.md) gives these steps. On the Mac, configure the release preset with this command:
 
 ```sh
 cmake --preset release -DCALIPER_ACCEPTANCE_PYTHON="$PWD/.venv/bin/python"
+```
+
+On Linux, also pass the CUDA options and the CMake prefix of the installed Torch wheel, as [Linux Training Build](setup-and-build.md#linux-training-build) describes. The option `CALIPER_TEST_VULKAN_CUDA` adds `caliper_vulkan_slot_acceptance`:
+
+```sh
+torch_prefix=$(.venv/bin/python -c 'import torch; print(torch.utils.cmake_prefix_path)')
+cmake --preset release -DUSE_CUDA=ON -DCALIPER_TORCH_DIR="$torch_prefix" \
+  -DCALIPER_TEST_VULKAN_CUDA=ON -DCALIPER_ACCEPTANCE_PYTHON="$PWD/.venv/bin/python"
+```
+
+Then build and run the suites on either platform. Put the names of the suites in the pattern of the last command:
+
+```sh
 cmake --build cmake-build-release --parallel 6
 CALIPER_REQUIRE_GPU=1 CALIPER_HIDDEN=1 CALIPER_TEST_NO_WINDOW=1 CALIPER_AGENT_OFFLINE=1 \
   ctest --test-dir cmake-build-release --output-on-failure -V --no-tests=error \
-  -R '^caliper_(dashboard_viewer|<suite>|<suite>)_acceptance$'
+  -R '^caliper_(<suite>|<suite>)_acceptance$'
 ```
 
-Record a pass for each suite in the pull request. A skip fails this local gate, including a skip for a missing runtime module. Hosted CI can skip without Metal, thus its result does not replace this gate.
+For the full run on the Mac, replace the `-R` option with `-L '^acceptance$'`. A skip is not a pass in this gate, and this includes a skip for a missing runtime module.
 
 The MNIST instrument suites `caliper_mnist_agent_acceptance`, `caliper_mnist_ui_piece_acceptance` and `caliper_class_separation_acceptance` check real data in their panels and retained sources. Each fixture sets a history capacity of eight steps and fills it before the run pauses. The expected kept count comes from that capacity, and test comments identify the source. This check permits the live path to coalesce updates through its adaptive cadence.
 
@@ -204,7 +230,7 @@ The build makes the `hello_world` instrument and `throwing_instrument` first, be
 
 ## Pixel-Exact Graphics Suite
 
-`caliper_gfx_tests` (`tests/support/gfx/gfx_main.cpp`) checks the path from a tensor to a texture and the scene core. It opens a hidden window, so it needs a graphical session. Every case reads the texture back from the GPU and compares it byte for byte with a CPU reference.
+`caliper_gfx_tests` checks the path from a tensor to a texture and the scene core. It needs a graphical session because it opens a hidden window. The cases in `tests/interface/gfx/gfx_tensor_bridge.cpp` compare GPU pixels with a CPU reference.
 
 The suite runs on the backend that the platform offers:
 
@@ -377,7 +403,7 @@ The app-data guard backs this up ([Folders and Environment](../reference/folders
 
 ## Builder Suites
 
-With `CALIPER_WITH_BUILDER` on, the default except on Windows, the build also compiles the builder under `src/core/`. CTest then runs those tests beside the tests of Caliper App. Each module has a doctest executable registered as `builder_<module>`, such as `builder_blueprint`, `builder_loaders` and `builder_session`. Other entries run Caliper MCP (`caliper-mcp`), `caliper-acp-harness`, and `caliper-builder-host` as child processes against a stub agent. `builder_agent_py` runs the pytest suite of Caliper AI (`caliper-agent`). The command `ctest --test-dir cmake-build-release -R '^builder_'` runs only these suites.
+With `CALIPER_WITH_BUILDER` on, the default except on Windows, the build also compiles the [headless builder modules](module-map.md#headless-builder-modules). CTest then runs those tests beside the tests of Caliper App. CTest names the module entries `builder_<module>`, such as `builder_blueprint`, `builder_loaders` and `builder_session`. Other entries run Caliper MCP (`caliper-mcp`), `caliper-acp-harness`, and `caliper-builder-host` as child processes against a stub agent. `builder_agent_py` runs the pytest suite of Caliper AI (`caliper-agent`). The command `ctest --test-dir cmake-build-release -R '^builder_'` runs only these suites.
 
 Two environment variables control the entries that need outside tools:
 
@@ -396,7 +422,7 @@ The builder session in the app has its own entries. The entries that start the h
 | `caliper_app_save_new`, `caliper_app_save_open`, `caliper_app_save_close` | The "Save changes to <name>?" question, through the `save` and `close` steps of the input driver. `app.launch` never asks. |
 | `caliper_app_launch_mcp`, `caliper_app_launch_agent`, `caliper_app_launch_reply` | A launch from the origin `mcp` or `agent`, through `POST /v0/instruments/{id}/launch` and `app.launch`. Over unsaved changes it waits on an approval card and answers `PENDING_APPROVAL` until the person decides. |
 | `caliper_widget_surface`, `caliper_widget_surface_gpu`, `caliper_widget_surface_agent`, `caliper_widget_app` | The inline surface of Caliper AI (`src/app/builder/inline_chat_surface.h`), headless, offscreen, with the real `caliper-agent` on a scripted model, and in the hidden app. The agent entry skips without `CALIPER_BUILDER_TEST_PYTHON`. |
-| `caliper_approval_cards`, `caliper_approval_cards_app` | The approval cards (`src/app/builder/approval_cards.h`): Approve, Deny (`command.denied`), timeout, conflict and destructive commands, then the same through the real `caliper-mcp` and `CALIPER_TEST_APPROVALS`. |
+| `caliper_approval_cards`, `caliper_approval_cards_app` | The approval cards (`src/app/builder/approval_cards.h`): Approve, Deny (`command.denied`), cancellation, conflict and destructive commands, then the same through the real `caliper-mcp` and `CALIPER_TEST_APPROVALS`. |
 | `caliper_builder_pane`, `caliper_builder_pane_gpu`, `caliper_builder_app` | The builder pane (`src/app/builder/builder_pane.h`), headless, offscreen with `caliper-builder-shot`, and as a whole build in the hidden app. |
 
 ## Overhead Targets

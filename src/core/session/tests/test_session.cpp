@@ -5,6 +5,7 @@
 // failure paths of each.
 #include <core/session/session.h>
 #include <core/session/history.h>
+#include <core/workspace/workspace_files.h>
 
 #include <core/commands/command_table.h>
 #include <core/commands/sha256.h>
@@ -13,7 +14,11 @@
 
 #include <doctest/doctest.h>
 
+#include <algorithm>
 #include <chrono>
+#include <deque>
+#include <functional>
+#include <future>
 #include <set>
 #include <thread>
 
@@ -407,7 +412,7 @@ TEST_CASE("the destructive loader commands ask an agent for approval") {
     const auto asked = invoke(*f.s, "loader.run", {{"id", "metrics"}}, kMcp);
     CHECK(asked.error.code == "command.needs_approval");
     REQUIRE(!asked.approval.empty());
-    const auto approved = f.s->registry().approve(asked.approval);
+    const auto approved = f.s->follow_job(f.s->registry().approve(asked.approval));
     CHECK(approved.ok);
     const auto denied = invoke(*f.s, "loader.delete", {{"id", "metrics"}}, kAgent);
     CHECK(denied.error.code == "command.needs_approval");
@@ -602,7 +607,7 @@ TEST_CASE("instruments are saved atomically, listed, opened, and overwritten onl
     CHECK(f.s->open_blueprint()->dirty == true);
     const auto asked = invoke(*f.s, "instrument.save", {{"overwrite", true}}, kMcp);
     CHECK(asked.error.code == "command.needs_approval");
-    CHECK(f.s->registry().approve(asked.approval).ok);
+    CHECK(f.s->follow_job(f.s->registry().approve(asked.approval)).ok);
     CHECK(f.s->open_blueprint()->dirty == false);
     ok(*f.s, "instrument.save", {{"overwrite", true}}, kUi);
 
@@ -663,11 +668,11 @@ TEST_CASE("a named first save changes the draft only after its files are written
     save.args = {{"id", "named"}, {"document_id", f.s->open_blueprint()->document_id}};
     save.origin = kUi;
     save.instrument_save_title = "Named";
-    CHECK(f.s->invoke(save).error.code == "instrument.write_failed");
+    CHECK(f.s->follow_job(f.s->invoke(save)).error.code == "instrument.write_failed");
     CHECK(f.s->open_blueprint()->text == before);
     CHECK_FALSE(fs::exists(fs::path(f.ws) / "instruments/named"));
     fs::remove(staging);
-    REQUIRE(f.s->invoke(save).ok);
+    REQUIRE(f.s->follow_job(f.s->invoke(save)).ok);
     CHECK(f.s->open_blueprint()->blueprint.instrument.title == "Named");
     CHECK(read_text(f.ws + "/instruments/named/named.blueprint.toml") == f.s->open_blueprint()->text);
 }
@@ -736,7 +741,7 @@ TEST_CASE("a bundled instrument stays read-only and its saved files can be copie
     REQUIRE(f.s->set_agent_mode(AgentPrincipal::mcp, AgentMode::allow_all).ok());
     const auto asked = invoke(*f.s, "instrument.copy", {{"from", "tour"}, {"id", "copy"}, {"title", "Tour Copy"}}, kMcp);
     REQUIRE(asked.error.code == "command.needs_approval");
-    REQUIRE(f.s->registry().approve(asked.approval).ok);
+    REQUIRE(f.s->follow_job(f.s->registry().approve(asked.approval)).ok);
     const auto copied = read_text(f.ws + "/instruments/copy/copy.blueprint.toml");
     CHECK(blueprint::parse_toml(copied).blueprint.instrument.title == "Tour Copy");
     CHECK(read_text(f.ws + "/instruments/copy/copy.caliper.toml").find("Tour Copy") != std::string::npos);
@@ -763,6 +768,64 @@ TEST_CASE("a bundled instrument stays read-only and its saved files can be copie
     CHECK(read_text(f.ws + "/" + path) == saved);
 }
 
+TEST_CASE("shutdown ends a command before its manual worker starts") {
+    Fixture f("job-before-start");
+    std::function<void()> task;
+    SessionOptions options;
+    options.job_worker = [&](auto run) { task = std::move(run); };
+    f.reopen(std::move(options));
+    CommandInvocation list;
+    list.name = "instrument.list";
+    auto result = f.s->queue().submit_following(std::move(list));
+    f.s->queue().drain();
+    REQUIRE(task);
+    f.s.reset();
+    CHECK(result.get().error.code == "command.cancelled");
+    task(); // A late executor no longer owns the cancelled work.
+}
+
+TEST_CASE("a file job reads the document after the preceding rename has its reply") {
+    Fixture f("file-job-grant");
+    ok(*f.s, "blueprint.new", {{"title", "Before"}});
+    ok(*f.s, "instrument.save", {{"id", "first"}});
+    std::deque<std::function<void()>> work;
+    SessionOptions options;
+    options.job_worker = [&](auto run) { work.push_back(std::move(run)); };
+    f.reopen(std::move(options));
+    ok(*f.s, "blueprint.set_text", {{"text", "caliper_blueprint = 4\n[instrument]\ntitle = 'Draft'\n"}});
+    auto& queue = f.s->queue();
+    auto submit = [&](const std::string& name, json args) {
+        CommandInvocation inv;
+        inv.name = name;
+        inv.args = std::move(args);
+        return queue.submit_following(std::move(inv));
+    };
+    auto rename = submit("instrument.rename", {{"id", "first"}, {"to", "second"}});
+    auto list = submit("instrument.list", json::object());
+    auto save = submit("instrument.save", {{"overwrite", true}});
+    queue.drain();
+    auto turn = [&](std::future<CommandResult>& reply) {
+        REQUIRE(work.size() == 1); // Only the holder has inputs for a worker.
+        auto run = std::move(work.front());
+        work.pop_front();
+        run();
+        CHECK(work.empty()); // Only the drain can grant the next job.
+        queue.drain();
+        auto result = reply.get();
+        REQUIRE_MESSAGE(result.ok, result.error.message);
+        return result.result;
+    };
+    turn(rename);
+    const auto rows = turn(list).at("instruments");
+    const auto row = std::find_if(rows.begin(), rows.end(), [](const json& item) { return item.at("id") == "second"; });
+    REQUIRE(row != rows.end());
+    CHECK(row->at("dirty") == true);
+    CHECK(turn(save).at("id") == "second");
+    CHECK_FALSE(fs::exists(f.ws + "/instruments/first"));
+    CHECK(read_text(f.ws + "/instruments/second/second.blueprint.toml").find("Draft") != std::string::npos);
+    CHECK_FALSE(f.s->open_blueprint()->dirty);
+}
+
 TEST_CASE("rename and remove restore both saved files and preserve the open draft across undo and redo") {
     Fixture f("instrument-file-history");
     ok(*f.s, "blueprint.new", {{"title", "First"}});
@@ -775,7 +838,7 @@ TEST_CASE("rename and remove restore both saved files and preserve the open draf
     const auto draft = f.s->open_blueprint()->text;
     const auto rename = invoke(*f.s, "instrument.rename", {{"id", "first"}, {"to", "second"}}, kMcp);
     REQUIRE(rename.error.code == "command.needs_approval");
-    REQUIRE(f.s->registry().approve(rename.approval).ok);
+    REQUIRE(f.s->follow_job(f.s->registry().approve(rename.approval)).ok);
     CHECK(f.s->open_blueprint()->id == "second");
     CHECK_FALSE(fs::exists(root + "first"));
     const auto renamed = read_text(root + "second/second.caliper.toml");
@@ -783,7 +846,7 @@ TEST_CASE("rename and remove restore both saved files and preserve the open draf
     CHECK(err(*f.s, "instrument.rename", {{"id", "second"}, {"to", "second"}}) == "instrument.exists");
     const auto remove = invoke(*f.s, "instrument.remove", {{"id", "second"}}, kMcp);
     REQUIRE(remove.error.code == "command.needs_approval");
-    REQUIRE(f.s->registry().approve(remove.approval).ok);
+    REQUIRE(f.s->follow_job(f.s->registry().approve(remove.approval)).ok);
     CHECK_FALSE(fs::exists(root + "second"));
     CHECK_FALSE(f.s->open_blueprint()->id);
     CHECK(f.s->open_blueprint()->text == draft);
@@ -1090,7 +1153,7 @@ TEST_CASE("running a Python loader asks every origin but the person's own, per i
     // Approved, the script runs once.
     const auto again = invoke(*f.s, "loader.run", {{"id", "py"}}, kMcp);
     REQUIRE(again.error.code == "command.needs_approval");
-    const auto approved = f.s->registry().approve(again.approval);
+    const auto approved = f.s->follow_job(f.s->registry().approve(again.approval));
     INFO(approved.error.code << ": " << approved.error.message);
     REQUIRE(approved.ok);
     CHECK(approved.result["outputs"][0]["id"] == "tensor:py_w");
@@ -1101,7 +1164,7 @@ TEST_CASE("running a Python loader asks every origin but the person's own, per i
     CHECK(ok(*f.s, "loader.run", {{"id", "py"}}, kUi)["outputs"][0]["id"] == "tensor:py_w");
     const auto created = invoke(*f.s, "loader.create", {{"text", recipe("py3")}, {"run", true}}, kAgent);
     REQUIRE(created.error.code == "command.needs_approval");
-    REQUIRE(f.s->registry().approve(created.approval).ok);
+    REQUIRE(f.s->follow_job(f.s->registry().approve(created.approval)).ok);
     CHECK(ok(*f.s, "loader.describe", {{"id", "py3"}})["status"] == "ok");
     // A redo puts the recipe back but never runs the script.
     ok(*f.s, "history.undo");
@@ -1206,22 +1269,108 @@ TEST_CASE("session: the program host reconciles after each change of the open bl
     CHECK(programs.programs.back() == 1);   // no host, no call
 }
 
-TEST_CASE("session: a worker journal leaves program host reconciliation to the frame thread") {
+TEST_CASE("session: the frame applies the worker reply before it reconciles the program host") {
     Fixture f("session_worker_reconcile");
     RecordingProgramHost programs;
     f.s->set_program_host(&programs);
-    f.s->registry().set_frame_thread(std::this_thread::get_id());
-
-    CommandResult imported;
+    auto& queue = f.s->queue();
+    queue.bind_to_current_thread();
+    std::future<CommandResult> imported;
     std::thread worker([&] {
-        imported = invoke(*f.s, "data.import", {{"paths", {"data/metrics.csv"}}, {"run", false}});
+        CommandInvocation call;
+        call.name = "data.import";
+        call.args = {{"paths", {"data/metrics.csv"}}, {"run", false}};
+        call.origin = CommandOrigin::ui;
+        imported = queue.submit(std::move(call));
     });
     worker.join();
-    REQUIRE(imported.ok);
+    REQUIRE(queue.drain(1) == 1); // Only the receipt, before the worker reply.
     CHECK(programs.programs.empty());
 
-    f.s->reconcile_hosts();
+    REQUIRE(f.s->follow_job(imported.get()).ok);
     CHECK(programs.programs == std::vector<std::size_t>{0});
+}
+
+TEST_CASE("capture.frame holds the ordered session prefix across submitting threads") {
+    Fixture f("capture-order");
+    struct CaptureHost : FakeHost {
+        CommandOutput capture_frame() override {
+            return CommandOutput::ok({{"png_base64", "iVBORw0KGgo="}, {"width", 1}, {"height", 1}});
+        }
+    };
+    f.s->set_host(std::make_shared<CaptureHost>());
+    auto& q = f.s->queue();
+    bool ready = false;
+    std::vector<std::string> snapshot;
+    q.bind_to_current_thread([&] {
+        if (snapshot.empty()) {
+            const auto open = f.s->open_blueprint();
+            for (const auto& source : open->blueprint.sources)
+                snapshot.push_back(source.id);
+        }
+        return ready;
+    });
+    auto submit = [&](std::string name, json args = json::object()) {
+        CommandInvocation call;
+        call.name = std::move(name);
+        call.args = std::move(args);
+        call.origin = CommandOrigin::ui;
+        return q.submit(std::move(call));
+    };
+    auto add = [&](const char* id) { return submit("source.add", {{"id", id}, {"sql", "SELECT 1"}}); };
+    // Hold the worker on a real file lock. The next job stays cancellable until the barrier.
+    std::error_code error;
+    auto hold = std::make_unique<caliper_workspace::WorkspaceLock>(f.ws, error);
+    REQUIRE_FALSE(error);
+    auto scan = submit("instrument.list");
+    auto query = submit("data.query", {{"sql", "SELECT 1"}});
+    REQUIRE(q.drain() == 2);
+    REQUIRE(scan.get().ok);
+    const auto waiting = query.get();
+    REQUIRE(waiting.ok);
+    // The handoff fixes the order independently of the thread scheduler.
+    std::promise<void> first;
+    auto turn = first.get_future();
+    std::future<CommandResult> create, a, b, cancel, capture, later;
+    std::thread left([&] {
+        create = submit("blueprint.new");
+        a = add("left");
+        first.set_value();
+    });
+    std::thread right([&] {
+        turn.wait();
+        b = add("right");
+        cancel = submit("job.cancel", waiting.result);
+        capture = submit("capture.frame");
+        later = add("later");
+    });
+    left.join();
+    right.join();
+    CommandInvocation read;
+    read.name = "blueprint.get";
+    CHECK(q.invoke(read).error.code == "command.busy"); // A frame cannot pump the backlog.
+    CHECK(q.drain() == 4); // The blueprint, both earlier edits and the cancellation.
+    REQUIRE(cancel.get().result.at("requested") == true);
+    REQUIRE(create.get().ok);
+    REQUIRE(a.get().ok);
+    REQUIRE(b.get().ok);
+    const auto id = waiting.result.at("job").get<std::uint64_t>();
+    const auto jobs = f.s->events().snapshot({{EventKind::job}, {}, id});
+    REQUIRE_FALSE(jobs.events.empty());
+    CHECK(jobs.events.back().fields.at("state") == "cancelled");
+    CHECK(snapshot == std::vector<std::string>{"left", "right"});
+    CHECK(q.drain() == 0);
+    CHECK_FALSE(f.s->open_blueprint()->blueprint.find_source("later"));
+    CHECK(read_journal(f.ws + "/journal/commands.jsonl").events.size() == 3);
+    ready = true;
+    CHECK(q.drain() == 2); // The capture and the later edit.
+    CHECK(capture.get().ok);
+    CHECK(later.get().ok);
+    CHECK(f.s->open_blueprint()->blueprint.find_source("later"));
+    CHECK(read_journal(f.ws + "/journal/commands.jsonl").events.size() == 4);
+    hold.reset();
+    q.wait_for_work();
+    CHECK(q.drain() == 1); // Only the scan still owes a reply.
 }
 
 TEST_CASE("each registered undo record preserves its fields through JSON text") {

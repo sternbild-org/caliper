@@ -15,7 +15,7 @@ namespace caliper_host::test {
 
 class FakeModelServer {
 public:
-    // `agent_dir`: src/builder/agent. Null, with the reason, when it does not start.
+    // `agent_dir`: src/agent/sidecar. Null, with the reason, when it does not start.
     static std::unique_ptr<FakeModelServer> start(const std::string& python, const std::string& agent_dir,
                                                   const std::vector<std::string>& args, std::string* why) {
         namespace acp = caliper_builder::acp;

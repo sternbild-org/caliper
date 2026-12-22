@@ -3,9 +3,7 @@
 // parked with its diff and the validator's warnings, then approved or denied,
 // while a dry run, an edit of a preview, an edit that changes nothing and one
 // that fails run at once; an approval after the open blueprint changed applies only
-// the change that was shown; the queue and the stand-in's server hold a
-// reviewed call until it is approved, denied or timed out; and the stand-in
-// host reviews the origins its --review option names and prints each pending
+// the change that was shown. The stand-in host returns the ID and prints each
 // approval with its diff. The journal and the history are checked after each
 // outcome.
 #include <core/platform/subprocess.h>
@@ -101,7 +99,7 @@ TEST_CASE("an agent's blueprint edit waits for the person's review with its diff
     const std::size_t steps = f.steps();
     const CommandResult parked = invoke(*f.s, "panel.patch", f.title_patch("From the agent"), kAgent, "turn-1");
     REQUIRE(parked.error.code == "command.needs_approval");
-    CHECK(parked.error.message.find("reviews") != std::string::npos);
+    CHECK_FALSE(parked.approval.empty());
     const auto pending = f.s->registry().pending_approvals();
     REQUIRE(pending.size() == 1);
     CHECK(pending[0].approval == parked.approval);
@@ -274,100 +272,6 @@ TEST_CASE("an approval after the open blueprint changed applies only the change 
 }
 
 #ifndef _WIN32
-TEST_CASE("the stand-in's server holds a reviewed call until it is approved, denied or timed out") {
-    const std::string ws = fresh_dir("review-http") + "/workspace";
-    auto s = open_session(ws);
-    ok(*s, "blueprint.new");
-    // One session behind a server for each origin a token can have; the
-    // decisions are made when the call is parked, and only the "late" server
-    // has a short wait, for the call that nobody decides.
-    std::map<std::string, std::unique_ptr<CommandServer>> servers;
-    std::map<std::string, std::string> tokens;
-    auto serve = [&](const std::string& key, CommandOrigin origin, std::chrono::milliseconds wait) {
-        CommandServerOptions options;
-        options.token = generate_session_token();
-        options.origin = origin;
-        options.approval_wait = wait;
-        tokens[key] = options.token;
-        servers[key] = std::make_unique<CommandServer>(s->queue(), options);
-        REQUIRE(servers[key]->start().ok());
-    };
-    serve("agent", CommandOrigin::agent, std::chrono::milliseconds(120000));
-    serve("mcp", CommandOrigin::mcp, std::chrono::milliseconds(120000));
-    serve("late", CommandOrigin::agent, std::chrono::milliseconds(1500));
-    serve("api", CommandOrigin::api, std::chrono::milliseconds(120000));
-    std::atomic<bool> stop{false};
-    std::thread drainer([&] {
-        while (!stop.load()) {
-            s->queue().drain();
-            std::this_thread::sleep_for(std::chrono::milliseconds(2));
-        }
-    });
-    auto post = [&](const std::string& key, const std::string& name, const json& args) {
-        return http(servers[key]->port(), "POST", "/v0/commands/" + name, tokens[key], args.dump(),
-                    {"X-Caliper-Group: turn-9"})
-            .json_body();
-    };
-    // Waits for the call to be parked and decides it as the app's UI does.
-    auto decide_when_pending = [&](bool allow) {
-        for (int i = 0; i < 4000; ++i) {
-            const auto pending = s->registry().pending_approvals();
-            if (!pending.empty()) {
-                CHECK(pending[0].review.is_object());
-                if (allow) s->queue().approve(pending[0].approval);
-                else s->queue().deny(pending[0].approval);
-                return;
-            }
-            std::this_thread::sleep_for(std::chrono::milliseconds(5));
-        }
-        FAIL("no call was parked");
-    };
-    const std::size_t lines = read_journal(ws + "/journal/commands.jsonl").events.size();
-
-    json reply;
-    std::thread approver([&] { decide_when_pending(true); });
-    reply = post("agent", "source.add", {{"id", "one"}, {"sql", "SELECT 1 AS one"}});
-    approver.join();
-    CHECK(reply["ok"] == true);
-    CHECK(reply["result"]["applied"] == true);
-    CHECK(s->open_blueprint()->blueprint.sources.size() == 1);
-
-    std::thread denier([&] { decide_when_pending(false); });
-    reply = post("mcp", "source.add", {{"id", "two"}, {"sql", "SELECT 2 AS two"}});
-    denier.join();
-    CHECK(reply["error"]["code"] == "command.denied");
-
-    // Nobody decides: withdrawn after the wait, and journaled like a denial.
-    reply = post("late", "source.add", {{"id", "three"}, {"sql", "SELECT 3 AS three"}});
-    CHECK(reply["error"]["code"] == "command.approval_timeout");
-    CHECK(s->registry().pending_approvals().empty());
-    CHECK(s->open_blueprint()->blueprint.sources.size() == 1);
-
-    // A program gets the approval id at once; a dry run is answered at once.
-    reply = post("api", "source.add", {{"id", "four"}, {"sql", "SELECT 4 AS four"}});
-    CHECK(reply["ok"] == true);  // review is off for api by default
-    s->set_review(CommandOrigin::api, true);
-    reply = post("api", "source.add", {{"id", "five"}, {"sql", "SELECT 5 AS five"}});
-    CHECK(reply["error"]["code"] == "command.needs_approval");
-    CHECK(reply["error"]["approval"].is_string());
-    reply = post("agent", "source.add", {{"id", "six"}, {"sql", "SELECT 6 AS six"}, {"dry_run", true}});
-    CHECK(reply["result"]["applied"] == false);
-
-    const JournalRead read = read_journal(ws + "/journal/commands.jsonl");
-    REQUIRE(read.events.size() == lines + 4);  // approved, denied, timed out, the api's add
-    CHECK(read.events[lines].ok);
-    CHECK(read.events[lines].origin == CommandOrigin::agent);
-    CHECK(read.events[lines + 1].error == "command.denied");
-    CHECK(read.events[lines + 1].origin == CommandOrigin::mcp);
-    CHECK(read.events[lines + 2].error == "command.approval_timeout");
-    CHECK(read.events[lines + 2].group == "turn-9");
-    CHECK(read.events[lines + 3].origin == CommandOrigin::api);
-    s->queue().shutdown();
-    for (auto& server : servers) server.second->stop();
-    stop.store(true);
-    drainer.join();
-}
-
 TEST_CASE("the stand-in host reviews the origins --review names and prints each approval with its diff") {
     const std::string root = fresh_dir("review-host");
     const std::string ws = root + "/workspace";
@@ -389,8 +293,8 @@ TEST_CASE("the stand-in host reviews the origins --review names and prints each 
     };
     std::string pending;
     auto call_and_decide = [&](const std::string& name, const json& args, const std::string& decision) {
-        json reply;
-        std::thread caller([&] { reply = post(name, args, "mcp"); });
+        const json reply = post(name, args, "mcp");
+        REQUIRE(reply["error"]["code"] == "command.needs_approval");
         const json line = json::parse(read_line(*host, pending, 20000), nullptr, false);
         REQUIRE(line.is_object());
         CHECK(line["name"] == name);
@@ -399,15 +303,20 @@ TEST_CASE("the stand-in host reviews the origins --review names and prints each 
         REQUIRE(line["review"].is_object());
         CHECK(line["review"]["diff"].get<std::string>().find("+id = \"" + args["id"].get<std::string>() + "\"") !=
               std::string::npos);
+        const auto line_cursor = post("events.wait", {{"snapshot", true}, {"kinds", {"approval"}}}, "mcp")
+                                     .at("result").at("cursor");
         const std::string answer = decision + " " + line["approval"].get<std::string>() + "\n";
         CHECK(host->write_stdin_all(answer.data(), answer.size(), 5000) == acp::IoStatus::ok);
-        caller.join();
-        return reply;
+        CHECK(reply["error"]["approval"] == line["approval"]);
+        const json page = post("events.wait", {{"cursor", line_cursor}, {"kinds", {"approval"}}, {"follow", true}}, "mcp");
+        const auto& events = page.at("result").at("events");
+        REQUIRE(events.size() == 1);
+        CHECK(events.front()["approval"] == line["approval"]);
+        CHECK(events.front()["state"] == (decision == "allow" ? "allowed" : "denied"));
     };
     CHECK(post("blueprint.new", json::object(), "mcp")["ok"] == true);  // replaces the document; no diff to review
-    CHECK(call_and_decide("source.add", {{"id", "one"}, {"sql", "SELECT 1 AS one"}}, "allow")["ok"] == true);
-    CHECK(call_and_decide("source.add", {{"id", "two"}, {"sql", "SELECT 2 AS two"}}, "deny")["error"]["code"] ==
-          "command.denied");
+    call_and_decide("source.add", {{"id", "one"}, {"sql", "SELECT 1 AS one"}}, "allow");
+    call_and_decide("source.add", {{"id", "two"}, {"sql", "SELECT 2 AS two"}}, "deny");
     CHECK(post("review.status", json::object(), "mcp")["result"]["blueprint_edits"] == true);
     // The token is for mcp: a request cannot become agent or api.
     CHECK(http(port, "POST", "/v0/commands/blueprint.get", token, "{}", {"X-Caliper-Origin: agent"}).status == 400);

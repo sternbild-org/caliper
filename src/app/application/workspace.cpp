@@ -122,6 +122,18 @@ void CaliperApp::start_session(const caliper_host::CommandLine& cl) {
 #endif
     jobs_tray_.set_next_strip([this] { approvals_->draw_strip(); });
 #if CALIPER_WITH_BUILDER
+    jobs_tray_.cancel_command = [this](std::uint64_t id) {
+        if (auto* s = session_->session()) {
+            caliper_builder::CommandInvocation stop;
+            stop.name = "job.cancel";
+            stop.origin = caliper_builder::CommandOrigin::ui;
+            stop.args = {{"job", id}};
+            s->queue().submit(std::move(stop));
+        }
+    };
+    jobs_tray_.clear_commands = [this] {
+        if (auto* s = session_->session()) s->clear_finished_jobs();
+    };
     // The library's and the workspace's pieces that the programs pin. The
     // host checks the hash against the pin itself, thus the lookup takes
     // the pinned version as its source holds it.
@@ -238,6 +250,9 @@ void CaliperApp::configure_workspace_session(caliper_host::AppSession::Options s
     h.request_capture = [this] { captures_.add(caliper_host::AppSession::kCaptureTicket); };
     h.log = [this](const std::string& e, const std::string& o, const std::string& d) { landing_.log(e, o, d); };
     h.log_own = [this](const std::string& e, const std::string& o, const std::string& d) { landing_.log_own(e, o, d); };
+#if CALIPER_WITH_BUILDER
+    so.events = workspace_events_.ring;
+#endif
     session_->start(std::move(so), std::move(h));
     blueprint_page_->set_hidden(hidden_);
     // The attached script's run (design/instruments.md, Run Control in
@@ -428,14 +443,11 @@ void CaliperApp::show_project_workspace() {
 
 // The open project's workspace again, from the start screen: the open
 // instrument's page, else as show_project_workspace(). It never asks to
-// save (JetBrains brings an open project's window forward). While a long
-// command or another process holds the workspace, the session cannot say
-// what is open, and the page keeps its last complete frame, so the page
-// shows.
+// save. A command job leaves the open document available to the page.
 void CaliperApp::show_open_workspace() {
     session_->ensure_open();
     if (session_->session() &&
-        (session_->worker_busy() || caliper_host::BlueprintPage::has_open_blueprint(*session_)))
+        caliper_host::BlueprintPage::has_open_blueprint(*session_))
         open_blueprint_page();
     else show_project_workspace();
 }
@@ -532,10 +544,11 @@ void CaliperApp::switch_workspace(const std::string& new_workspace, const std::s
 
     // Join all host jobs before closing instruments so no worker thread can
     // touch freed instrument state (matching cleanup()).
-    note_failed_jobs(caliper_host::host_job_system().views());
+    note_failed_jobs(workspace_events_.jobs());
     caliper_host::host_job_system().cancel_all_and_join();
 
     workspace_dir_ = new_workspace;
+    workspace_events_.start();
     loader_->close_all();
     scan_instruments();
 

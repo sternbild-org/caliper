@@ -2,10 +2,10 @@
 import { MAX_ACTIONS_PER_FRAME, WebAudioPlayer, isBrowserAudioEnabled,
   type AudioAction, type AudioSourceMeta, type UiAudioInfo } from '../audio/player.js';
 import { COMMAND_HANDLER_FAILED, COMMAND_QUEUE_FULL, COMMAND_SHUTDOWN,
-  CONTROL_NOT_FOUND, INSTRUMENT_NOT_FOUND, PANEL_NOT_FOUND } from '../codes.gen.js';
-import { PRODUCTS } from '../names.gen.js';
-import { HTTP_API_PREFIX } from '../versions.gen.js';
-import { hasAdapter, LOADER_FILE } from '../wasm.js';
+  CONTROL_NOT_FOUND, INSTRUMENT_NOT_FOUND, PANEL_NOT_FOUND } from '../../../sdk/js/codes.gen.js';
+import { PRODUCTS } from '../../../sdk/js/names.gen.js';
+import { HTTP_API_PREFIX } from '../../../sdk/js/versions.gen.js';
+import { hasAdapter, LOADER_FILE } from '../../../sdk/js/wasm.js';
 
 export interface PageCredentials { token: string; assetToken: string; origin: 'viewer' | 'ui'; audio: boolean }
 
@@ -199,7 +199,9 @@ export class BlueprintPage {
   private async listInstruments(): Promise<void> {
     const { list } = this.parts;
     this.showNotice('Instruments');
-    let answer: { ok: boolean; result?: { instruments: { id: string; title: string }[] }; error?: PageError };
+    type Listing = { instruments: { id: string; title: string }[] };
+    type JobEvent = { state: string; result?: Listing; code?: string };
+    let listing: Listing;
     try {
       const response = await this.command('instrument.list', '{}');
       if (this.reads.signal.aborted) return;
@@ -207,18 +209,49 @@ export class BlueprintPage {
         this.showCommandError(`http.${response.status}`);
         return;
       }
-      answer = await response.json() as typeof answer;
+      const receipt = await response.json();
+      if (!receipt.ok) {
+        this.showCommandError(receipt.error?.code ?? 'error');
+        return;
+      }
+      // A fast scan can finish before the browser receives the ID.
+      const job = receipt.result.job;
+      let query = { job, snapshot: true } as { job: number; snapshot?: boolean; cursor?: number; follow?: boolean };
+      for (;;) {
+        const read = await this.command('events.wait', JSON.stringify(query));
+        if (this.reads.signal.aborted) return;
+        if (!read.ok) {
+          this.showCommandError(`http.${read.status}`);
+          return;
+        }
+        const page = await read.json();
+        if (!page.ok) {
+          this.showCommandError(page.error?.code ?? 'error');
+          return;
+        }
+        if (page.result.lost) {
+          query = { job, snapshot: true };
+          continue;
+        }
+        const events: JobEvent[] = page.result.events;
+        const end = events.find(e => e.state === 'done' || e.code);
+        if (end?.result) {
+          listing = end.result;
+          break;
+        }
+        if (end || !events.length || events.some(e => e.state === 'removed')) {
+          this.showCommandError(end?.code ?? 'error');
+          return;
+        }
+        query = { job, cursor: page.result.cursor, follow: true };
+      }
     } catch {
       if (!this.reads.signal.aborted) this.showOffline();
       return;
     }
     if (this.reads.signal.aborted) return;
     this.setStatus('connected');
-    if (!answer.ok) {
-      this.showCommandError(answer.error?.code ?? 'error');
-      return;
-    }
-    for (const instrument of answer.result?.instruments ?? []) {
+    for (const instrument of listing.instruments) {
       const item = document.createElement('li');
       const link = document.createElement('a');
       const url = new URL(location.href);

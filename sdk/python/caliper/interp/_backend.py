@@ -32,8 +32,9 @@ from ._graph import (
     SHOW_MORE_NODE_THRESHOLD,
     resolve_pruning_thresholds,
 )
+from .._autorelease_mac import autorelease_scope
 from ._labels import token_label
-from ._memory import autorelease_scope, mps_batch_pool_scope
+from ._memory import mps_batch_pool_scope
 
 os.environ.setdefault("TRANSFORMERLENS_ALLOW_MPS", "1")
 

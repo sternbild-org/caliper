@@ -49,6 +49,7 @@ import zlib
 from pathlib import Path
 from platforms.desktop import check_gpu
 
+from approval import command_answer
 from mnist_history import HISTORY_STEPS, check_kept_steps, check_ui_data, history_ready
 
 HERE = Path(__file__).resolve().parent
@@ -1253,7 +1254,7 @@ class McpClient:
         r = self.request("tools/call", {"name": tool, "arguments": arguments})
         if "result" not in r:
             raise Fail(f"{tool}: {r}")
-        return r["result"]
+        return command_answer(self.request, r["result"])
 
 
 class AgentSession:

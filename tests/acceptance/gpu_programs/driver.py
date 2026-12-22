@@ -29,6 +29,9 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[2]
+sys.path.insert(0, str(HERE.parent))
+from approval import command_answer
+
 SKIP = 77
 # Shared overhead target helpers. Each call prints the measured share with its target, prints a
 # warning on a miss, and fails only when the share is missing or invalid.
@@ -79,7 +82,7 @@ class Mcp:
         r = self.request("tools/call", {"name": tool, "arguments": arguments})
         if "result" not in r:
             raise Fail(f"{tool}: {r}")
-        return r["result"]
+        return command_answer(self.request, r["result"])
 
     def body(self, tool, arguments):
         r = self.call(tool, arguments)

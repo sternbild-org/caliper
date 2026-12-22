@@ -14,6 +14,7 @@
 #include "app/builder/blueprint_ui_driver.h"
 #include "app/builder/chat_pane.h"
 #include "app/builder/save_prompt.h"
+#include "app/builder/workspace_events.h"
 #include "app/pages/instrument_page.h"
 #include "app/pages/landing_screen.h"
 #include "app/pages/recent_workspaces.h"
@@ -64,12 +65,7 @@ namespace caliper_app {
 // An empty detail gives the product name. The caller owns the title.
 std::string app_window_title(const std::string& detail = {});
 
-enum class AppPage {
-    Landing,
-    Instrument,
-    Live,     // an attached training script's views (F4 Attach to process)
-    Blueprint,     // the builder session's open blueprint (builder/blueprint_page.h)
-};
+using caliper_builder::AppPage;
 
 class CaliperApp {
 public:
@@ -258,6 +254,7 @@ private:
     int active_instrument_ = -1;
     int pending_home_ = -1;   // instrument idx awaiting post-render teardown (Home)
     double last_frame_time_ = 0.0;
+    caliper_host::WorkspaceEvents workspace_events_;
     caliper_host::JobsTray jobs_tray_;      // every page; failures kept until cleared
     caliper_host::InstrumentPage page_view_;  // the instrument page: bars, dock space, instrument
     bool popup_open_prev_ = false;    // a popup was open at the end of last frame

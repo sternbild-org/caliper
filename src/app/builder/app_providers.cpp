@@ -41,7 +41,7 @@ void AppProviders::frame(AppSession& session, const caliper_live::Attachment& li
     Impl& im = *impl_;
     if (!im.session) {
         caliper_builder::Session* s = session.session();
-        if (!s || session.worker_busy()) return;
+        if (!s) return;
         im.providers = register_catalog_providers(*s, &host_metrics_store(), &host_feed_store());
         im.session = s;
         if (!im.providers.error.ok())

@@ -332,8 +332,12 @@ HttpResponse loopback_http_request(const std::string& host, int port, const Http
             if (left_total == 0) return fail(caliper_codes::kHttpTimeout, "No complete answer from " + where + " in time.");
             wait_ms = std::min(wait_ms, left_total);
         }
-        if (watchdog.expired()) return fail(caliper_codes::kHttpReadTimeout, "The answer from " + where + " stalled.");
-        wait_ms = std::min(wait_ms, static_cast<int>(std::clamp<int64_t>(watchdog.remaining_ms(), 1, 100)));
+        // Silence is normal until the first event. Once the response starts,
+        // the transport must still complete that response.
+        if (!limits.follow_events || !buf.empty()) {
+            if (watchdog.expired()) return fail(caliper_codes::kHttpReadTimeout, "The answer from " + where + " stalled.");
+            wait_ms = std::min<int64_t>(wait_ms, watchdog.remaining_ms());
+        }
         pollfd p{sock.fd, POLLIN, 0};
         const int r = ::poll(&p, 1, wait_ms);
         if (r < 0) {

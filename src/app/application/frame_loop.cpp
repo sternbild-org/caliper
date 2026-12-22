@@ -164,7 +164,7 @@ void CaliperApp::run(const volatile std::sig_atomic_t& stop_requested) {
         session_->frame();
 #if CALIPER_WITH_BUILDER
         if (pending_stream_ && !pending_stream_->link.empty() &&
-            !session_->opening() && !session_->worker_busy()) {
+            !session_->opening() && !session_->has_command_jobs()) {
             auto request = std::move(*pending_stream_);
             pending_stream_.reset();
             attach_stream(std::move(request));
@@ -223,7 +223,7 @@ void CaliperApp::run(const volatile std::sig_atomic_t& stop_requested) {
         if (recorded_project_ != workspace_dir_ && session_->session()) remember_project(workspace_dir_);
         poll_recent_updates();
         save_prompt_.frame(*session_);   // "Save changes to <name>?" and what waits on it
-        approvals_->frame(session_->session(), session_->worker_busy(), glfwGetTime());
+        approvals_->frame(session_->session(), false, glfwGetTime());
 #if CALIPER_WITH_BUILDER
         // The same note in the instrument's status bar while the demo is open and no run is attached.
         blueprint_page_->set_status_note(
@@ -348,6 +348,17 @@ void CaliperApp::run(const volatile std::sig_atomic_t& stop_requested) {
                 : starting_demo ? Transition::starting : Transition::none);
         }
         caliper_host::LoadingRun run_frame(session_->run_control(), live_, mnist_project, mnist_attachment, starting_demo);
+
+        // Publish the complete navigation state after the drain and
+        // deferred actions, at the same boundary as the visible frame.
+        std::string instrument;
+        if (page_ == AppPage::Instrument && active_instrument_ >= 0)
+            instrument = loader_->at(active_instrument_).manifest.id;
+        else if (page_ == AppPage::Blueprint)
+            instrument = blueprint_page_->instrument_id();
+        const bool attached = live_.attached();
+        workspace_events_.ring->publish_frame(caliper_builder::AppEvent{page_, project_name(), std::move(instrument), attached,
+            attached ? live_.status().session : std::string(), attached ? live_managed_run_ : std::string()});
 #endif
 
         // Jobs tray (§7.5), on every page while a job runs or a failure
@@ -356,7 +367,7 @@ void CaliperApp::run(const volatile std::sig_atomic_t& stop_requested) {
         // bar and its dock space, so the dock space ends above it.
         // Failures are kept until cleared, see note_failed_jobs.
         {
-            auto views = caliper_host::host_job_system().views();
+            auto views = workspace_events_.jobs();
             note_failed_jobs(views);
             jobs_tray_.begin_frame(std::move(views), glfwGetTime());
         }
@@ -373,6 +384,7 @@ void CaliperApp::run(const volatile std::sig_atomic_t& stop_requested) {
             ctx.restart = [this](int i) { restart_instrument(i); };
             ctx.sessions = &sessions_;
             ctx.attach = [this](const std::string& s) { attach_session(s); };
+            ctx.running_jobs = jobs_tray_.running_count();
             ctx.after_bars = [this] { jobs_tray_.draw(); };
             ctx.attach_url = [this](const std::string& u) { attach_stream(u); };
             // The attached session, which the command bar shows with F5
@@ -565,7 +577,7 @@ void CaliperApp::run(const volatile std::sig_atomic_t& stop_requested) {
             if (!page.alive) {            // quarantined mid-frame
                 go_back = true;
                 // A failed job that caused it goes in Activity first.
-                note_failed_jobs(caliper_host::host_job_system().views());
+                note_failed_jobs(workspace_events_.jobs());
                 const auto& a = loader_->at(active_instrument_);
                 landing_.log(caliper_host::instrument_status_word(a.status), a.manifest.name, a.status_text);
             }
@@ -607,7 +619,7 @@ void CaliperApp::run(const volatile std::sig_atomic_t& stop_requested) {
                                                   caliper_host::house_blueprint_look());
             }
         }
-        if (active_demo_ && runner_ && session_->session() && !session_->worker_busy()) {
+        if (active_demo_ && runner_ && session_->session()) {
             session_->session()->history().retain_programs(demo_capture_.programs);
             // Reopening a project or using an external stream never starts a local trainer.
             if ((demo_without_run_ || stream_demo_) && !pending_demo_run_.empty()) {
@@ -991,7 +1003,7 @@ void CaliperApp::sync_alive_host() {
     in.live_url = live_url_;
     if (live_.attached() && !live_url_.empty())
         in.read_network_attachment(live_.core());
-    in.session = (session_ && !session_->worker_busy()) ? session_->session() : nullptr;
+    in.session = session_ ? session_->session() : nullptr;
     if (loader_) {
         in.tabs.reserve(static_cast<std::size_t>(loader_->count()));
         for (int i = 0; i < loader_->count(); ++i) {
