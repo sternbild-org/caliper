@@ -303,7 +303,8 @@ TEST_CASE("a disconnected client releases its event follow without a server stop
     Served sv("follow-close");
     // The helper closes its write half after the body. The server can still
     // return the initial empty page to prove that the wait ended on EOF.
-    const auto page = sv.post("events.wait", {{"kinds", {"approval"}}, {"follow", true}}).json_body();
+    const json request{{"kinds", {"approval"}}, {"follow", true}};
+    const auto page = http(sv.port, "POST", "/v0/commands/events.wait", sv.token, request.dump(), {}, -1, true).json_body();
     REQUIRE(page.at("ok") == true);
     CHECK(page.at("result").at("events").empty());
     CHECK(sv.s->events().waiting() == 0);
