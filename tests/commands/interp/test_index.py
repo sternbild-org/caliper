@@ -9,7 +9,7 @@ import torch
 
 from caliper.interp._backend import make_tiny_backend
 from caliper.interp._index import FeatureIndex, LiveFeatureIndex, _TopTable, build_index, resolve_index_dir
-from caliper.interp._memory import CleanStop
+from caliper._machine_budget import CleanStop
 from tools.interp import build_index as cli_build_index
 
 

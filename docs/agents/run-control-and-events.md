@@ -196,10 +196,10 @@ The identity is random because a restarted server must not repeat an earlier one
 |---|---|
 | Local window of the person | None. The person reads each answer and can stop each job. |
 | Browser page | One for each browser session. A new launch code starts a new session. |
-| Side chat or widget agent | One for each agent token, thus one for each start of the agent. |
+| Side chat or inline chat | One for each agent token, thus one for each start of the agent. |
 | Outside agent (`mcp`) | One for each open [`GET /v0/mcp/connection`](http-api.md#post-v0commandsname). Caliper MCP and the Caliper Py agent open it themselves. |
 | Outside agent with the token of `api.json` alone | None, because every outside agent can read that token. It reads no answer of a job and no approval response. |
-| Script, Caliper Py or Caliper CLI with your session token | One for all, because the holder of that token is the person. It changes when the API server restarts. |
+| Script, Caliper Py or Caliper CLI with your access token | One for all, because the holder of that token is the person. It changes when the API server restarts. |
 | Viewer page | One for all, because all pages share the viewer token and read only the instrument list. |
 
 A side chat that starts again does not read the answers of the commands that its predecessor sent.

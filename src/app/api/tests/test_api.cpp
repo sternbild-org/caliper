@@ -11,6 +11,7 @@
 #include "app/api/window_captures.h"
 #include "caliper/abi.h"
 #include "caliper/live_net.h"
+#include "protocol/env_gen.h"
 #include "protocol/net/json.h"
 #include "protocol/net/wire.h"
 #include "protocol/net/ws.h"
@@ -1295,9 +1296,7 @@ TEST_CASE("api: each token stands for a connection of its own, which no request 
             tokens.push_back(app.server->issue_token("agent", "chat"));
             // The exchange of a launch code gives the token of a browser page,
             // and the next code ends that session.
-            const Response page = http(port, "POST", "/v0/session",
-                                       bearer(app.server->issue_launch_code()) + "Content-Length: 0\r\n");
-            const std::string token = parse_json(page.body).find("token")->as_string();
+            const std::string token = exchange_code(port, app.server->issue_launch_code()).token;
             seen.push_back(connection_of(token));
             CHECK(connection_of(token) == seen.back());
         }
@@ -1749,7 +1748,7 @@ TEST_CASE("api: caliper shot --api serves every endpoint as a process and stops 
     // The native viewer (caliper-viewer --headless, the app's NetSource)
     // attaches through /v3/stream on the API port, unchanged, to a session that
     // a fake producer streams into the app.
-    if (const char* viewer = std::getenv("CALIPER_TEST_VIEWER_EXE"); viewer && *viewer) {
+    if (const char* viewer = std::getenv(caliper_env::kTestViewerExe); viewer && *viewer) {
         TinyProducer prod;
         REQUIRE(prod.connect("ws://127.0.0.1:" + std::to_string(port) + "/v3/stream?token=" + person));
         while (!prod.welcomed && !prod.closed) prod.pump(10);
@@ -1866,7 +1865,7 @@ TEST_CASE("api: the hidden app serves every endpoint through its window and stop
     REQUIRE(p.start(exe, {"--hidden", "--instruments", instruments, "--instruments", fixtures,
                           "--api", "--api-port", "0"},
                     {"CALIPER_DATA_DIR=" + data, "CALIPER_USER_INSTRUMENTS_DIR=" + t.str("user-instruments"),
-                     "CALIPER_WINDOW_SIZE=640x400", "CALIPER_THROWING_WHERE=frame"}));
+                     "CALIPER_WINDOW_SIZE=640x400", std::string(caliper_env::kThrowingWhere) + "=frame"}));
     while (p.text.find("[api] Caliper API on ") == std::string::npos && !p.eof && !p.exited()) {
         p.read_some(20);
     }

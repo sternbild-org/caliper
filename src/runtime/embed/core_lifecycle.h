@@ -3,14 +3,11 @@
 #include <string>
 
 #include "runtime/renderer/host_renderer.h"
+#include <caliper/embed.h>
 
-// Core lifecycle (libcaliper / Compass R4, L1). The ordered init/teardown that
-// used to sit inline in CaliperApp::initialize()/cleanup() (src/app/main.cpp) —
-// renderer backend selection and the instrument-canvas ImGui/ImPlot/ImPlot3D
-// context lifecycle — lives here so every embedder of libcaliper gets the same
-// policy in the same order. The host still owns the GLFWwindow, the event loop,
-// and its chrome (intro screen, docking shell, jobs tray, styling); it calls
-// these at the exact points it used to run the inline code.
+// CaliperApp::initialize() and cleanup() in src/app/application/application.cpp
+// use the same renderer and context lifecycle as each embedder of libcaliper.
+// The host owns the GLFWwindow, the event loop and its chrome.
 //
 // ORDERING IS LOAD-BEARING (docs/instruments/rendering.md): the ImGui contexts
 // must exist before HostRenderer::init() wires the ImGui backend; the contexts
@@ -26,7 +23,8 @@ namespace caliper_host {
 // leaves the platform's renderer. The caller starts it (init() after creating
 // the window, or canvas_init()) and refuses with renderer_start_refusal() if
 // that fails.
-std::unique_ptr<HostRenderer> core_select_renderer(std::string* why);
+std::unique_ptr<HostRenderer> core_select_renderer(std::string* why,
+                                                    CaliperRenderer requested = CALIPER_RENDERER_DEFAULT);
 
 // The refusal when the renderer `name` could not start for the reason `why`
 // (HostRenderer::start_error()): it names the renderer and the reason, and

@@ -1,0 +1,645 @@
+// The frame thread owns the live attachment, views and model runner.
+// If a replacement fails, the app tries to restore the previous attachment.
+#include "app/application/application.h"
+#include "app/alive/alive_host.h"
+#include "app/builder/chat_pane.h"
+#include "app/pages/instrument_page.h"
+#include "app/pages/landing_screen.h"
+#include "app/shell/stderr_line.h"
+#include "app/shell/stream_attach.h"
+#include "compute/live/live_source.h"
+#include "protocol/env_gen.h"
+#include "runtime/embed/embed_core.h"
+#include "runtime/live/live_attach.h"
+#include "runtime/live/live_controls.h"
+#include "runtime/live/live_views_state.h"
+#include "runtime/ui/sternbild_fonts.h"
+#include "runtime/ui/sternbild_theme.h"
+#include "runtime/ui/work_area.h"
+#include <GLFW/glfw3.h>
+#include <algorithm>
+#include <chrono>
+#include <cmath>
+#include <cstdint>
+#include <cstdio>
+#include <cstdlib>
+#include <imgui.h>
+#include <imgui_internal.h>
+#include <string>
+#include <thread>
+#include <utility>
+#if CALIPER_WITH_BUILDER
+#include "core/catalog/catalog_entry.h"
+#include "core/error.h"
+#include "core/runner/model_runner.h"
+#include "core/session/event.h"
+#include "core/session/session.h"
+#include <cstring>
+#include <nlohmann/json.hpp>
+#endif
+#if defined(__APPLE__)
+#include "runtime/live/live_net_source.h"
+#endif
+
+namespace caliper_app {
+
+// The live page's run bar and selection details in the house style: key
+// buttons, secondary labels, the dense booktabs table, and bronze for the
+// shared selection's highlight.
+static caliper_live::ControlsLook house_controls_look() {
+    caliper_live::ControlsLook l;
+    l.button = [](const char* label, bool enabled, const char* reason) {
+        return sternbild::key_button("", label, enabled, reason);
+    };
+    l.label = [](const char* text) {
+        ImGui::PushStyleColor(ImGuiCol_Text, sternbild::col::secondary);
+        ImGui::TextUnformatted(text);
+        ImGui::PopStyleColor();
+    };
+    l.begin_table = [](const char* id, int columns) { return sternbild::begin_table(id, columns); };
+    l.end_table = [] { sternbild::end_table(); };
+    l.header_row = [] { sternbild::table_header_row(); };
+    l.text = sternbild::col::parchment;
+    l.secondary = sternbild::col::secondary;
+    l.faint = sternbild::col::faint;
+    return l;
+}
+
+// The live views' headers in the house style: the info string in mono at the
+// small size, the tools in the UI face at the small size, bronze for a
+// pressed tool and the live dot.
+static caliper_live_views::Look house_view_look() {
+    caliper_live_views::Look l;
+    l.mono = sternbild::fonts().mono;
+    l.mono_size = sternbild::font_size::ui_small;
+    l.small_size = sternbild::font_size::ui_small;
+    l.text = sternbild::col::parchment;
+    l.faint = sternbild::col::faint;
+    l.rule = sternbild::col::rule;
+    l.accent = sternbild::col::bronze;
+    l.plot = sternbild::col::parchment;
+    return l;
+}
+
+// Detach on the live page, after the frame that drew its views: the
+// only way the person ends an attachment, apart from attaching another
+// session. The live page goes Home; the blueprint's live sources go offline.
+void CaliperApp::detach_live() {
+#if CALIPER_WITH_BUILDER
+    pending_stream_.reset();
+    stream_demo_ = false;
+#endif
+    live_.detach();
+    providers_.detach(live_);
+#if CALIPER_WITH_BUILDER
+    live_managed_run_.clear();
+#endif
+    note_live_events();   // "detached"
+    if (page_ == AppPage::Live) {
+        page_ = AppPage::Landing;
+        glfwSetWindowTitle(window_, app_window_title().c_str());
+    }
+}
+
+// ---- Live page (F4 Attach to process) ---------------------------------
+
+// An attach while a session is attached: the attached one again shows
+// its live page; another replaces it, the attached one detached first
+// (one attachment at a time). True when the attach should go on.
+// One hosted core per process, so the attached session is detached
+// before another is tried; what it was is kept in `previous`, so that a
+// failed attach (a stale row, a refusal) can attach it again
+// (restore_previous), and nothing is lost.
+struct CaliperApp::Previous {
+    bool attached = false;
+    bool stream_demo = false;
+    std::string session, url, script, run;
+#if CALIPER_WITH_BUILDER
+    std::string managed_run;
+#endif
+    int32_t pid = 0;
+};
+
+bool CaliperApp::make_room_for(const std::string& session, Previous* previous, bool keep_page) {
+    if (!live_.attached()) return true;
+    if (!session.empty() && session == live_.status().session) {
+        if (!keep_page) show_live_page();
+        return false;
+    }
+    previous->attached = true;
+    previous->session = live_.status().session;
+    previous->url = live_url_;
+    previous->script = live_script_;
+    previous->pid = live_pid_;
+#if CALIPER_WITH_BUILDER
+    previous->stream_demo = stream_demo_;
+    stream_demo_ = false;
+    if (session_->session()) previous->run = session_->session()->history().run();
+    previous->managed_run.swap(live_managed_run_);
+#endif
+    live_.detach();
+    note_live_events();   // "detached"
+    return true;
+}
+
+// After a failed attach: the session that was attached before, attached
+// again, on the page shown now.
+void CaliperApp::restore_previous(const Previous& p) {
+    if (!p.attached) return;
+    std::string err;
+#if CALIPER_WITH_BUILDER
+    providers_.connect(*session_, live_, program_host_, p.run);
+#endif
+    const bool ok = p.url.empty() ? live_.attach(renderer_.get(), p.session, &err)
+                                  : live_.attach_url(renderer_.get(), p.url, &err);
+    if (!ok) {
+        landing_.log("attach failed", p.script, err);
+        return;
+    }
+#if CALIPER_WITH_BUILDER
+    live_managed_run_ = p.managed_run;
+#endif
+    caliper_live_views::set_look(live_.core(), house_view_look());
+    const auto& st = live_.status();
+    live_script_ = live_display_text(st.script, p.script);
+    live_pid_ = st.pid ? st.pid : p.pid;
+    live_url_ = p.url;
+#if CALIPER_WITH_BUILDER
+    stream_demo_ = p.stream_demo;
+#endif
+    note_live_events();   // "attached"
+}
+
+// The landing's Attach (and CALIPER_AUTOATTACH): attach through a hosted
+// core over this window's renderer and open the live page. A refusal (the
+// session went, another viewer holds it, no Metal device) stays on the
+// landing and says why in Activity.
+void CaliperApp::attach_session(const std::string& token) {
+    Previous previous;
+    if (!make_room_for(token, &previous)) return;
+    const int i = sessions_.find(token);
+    const caliper_live::SessionEntry* e = i >= 0 ? &sessions_.sessions()[(size_t)i] : nullptr;
+    std::string script = e && !e->script.empty() ? e->script : token;
+    std::string err;
+#if CALIPER_WITH_BUILDER
+    providers_.connect(*session_, live_, program_host_, token);
+#endif
+    if (!live_.attach(renderer_.get(), token, &err)) {
+        landing_.log("attach failed", script, err);
+        caliper_host::StderrLine() << "[live] attach failed: " << script << ": " << err;
+        restore_previous(previous);
+        return;
+    }
+#if CALIPER_WITH_BUILDER
+    page_run_again_failed_ = false;
+#endif
+    caliper_live_views::set_look(live_.core(), house_view_look());
+    const auto& st = live_.status();
+    live_script_ = st.script.empty() ? script : st.script;
+    live_pid_ = st.pid ? st.pid : (e ? e->pid : 0);
+    live_frame_t_ = 0.0;
+    page_ = AppPage::Live;
+    set_live_title();
+    note_live_events();   // "attached"
+}
+
+// --url: the stream to attach to once the app has started.
+void CaliperApp::attach_at_start(const std::string& link) {
+    caliper_host::StderrLine() << "[live] attaching to " << link.substr(0, link.find('?'));
+    attach_stream(link);
+}
+
+// The attach pane's stream link (wire protocol v3, live_net_source.h):
+// attach through a hosted core as for a session; a refusal (nothing
+// listens, a wrong token) stays on the landing and says why in Activity.
+// The link holds the session token, so only the part before '?' is shown.
+void CaliperApp::attach_stream(const std::string& link) {
+    attach_stream(caliper_host::StreamAttachRequest{link});
+}
+
+void CaliperApp::attach_stream(caliper_host::StreamAttachRequest request) {
+#if CALIPER_WITH_BUILDER
+    // Set Retention before the network source subscribes to its views.
+    // A pending stream can replace the workspace. Preserve the
+    // current attachment until outstanding commands have an end.
+    if (session_->opening() || session_->has_command_jobs() ||
+        (!session_->session() && session_->open_error().empty())) {
+        pending_stream_ = std::move(request);
+        caliper_host::StderrLine() << "[live] stream request deferred";
+        session_->ensure_open();
+        return;
+    }
+#endif
+    // Managed runs supply the blueprint panels without taking over their page.
+    const bool keep_page = request.keeps_page(page_ == AppPage::Blueprint,
+                                               !pending_blueprint_open_.empty() || demo_open_inflight_);
+    const auto& link = request.link;
+    const std::string shown = link.substr(0, link.find('?'));
+    // A listed stream's row is matched by its session id; a pasted link
+    // to the attached stream itself shows its page too.
+    const int i = [&] {
+        for (size_t k = 0; k < sessions_.sessions().size(); ++k)
+            if (sessions_.sessions()[k].stream_url == link) return (int)k;
+        return -1;
+    }();
+    if (live_.attached() && link == live_url_) {
+        if (!keep_page) show_live_page();
+        return;
+    }
+    Previous previous;
+    if (!make_room_for(i >= 0 ? sessions_.sessions()[(size_t)i].session : std::string(), &previous, keep_page))
+        return;
+    std::string err;
+#if CALIPER_WITH_BUILDER
+    const auto managed = runner_ ? runner_->run_for_stream(link) : std::string();
+    providers_.connect(*session_, live_, program_host_, managed.empty() ? shown : managed);
+#endif
+    if (!live_.attach_url(renderer_.get(), link, &err)) {
+#if CALIPER_WITH_BUILDER
+        if (request.intent == caliper_host::StreamAttachIntent::Demo) stream_demo_ = false;
+        if (!managed.empty() && page_run_again_ && *page_run_again_ == managed) {
+            page_run_again_.reset();
+            page_run_again_failed_ = true;
+        }
+#endif
+        landing_.log("attach failed", shown, err);
+        caliper_host::StderrLine() << "[live] attach failed: " << shown << ": " << err;
+        restore_previous(previous);
+        return;
+    }
+#if CALIPER_WITH_BUILDER
+    live_managed_run_ = managed;
+    page_run_again_failed_ = false;
+#endif
+    caliper_live_views::set_look(live_.core(), house_view_look());
+    const auto& st = live_.status();
+    live_script_ = live_display_text(st.script, st.session.empty() ? shown : st.session);
+    live_pid_ = st.pid;
+    live_url_ = link;
+#if CALIPER_WITH_BUILDER
+    stream_demo_ = request.intent == caliper_host::StreamAttachIntent::Demo;
+#endif
+    live_frame_t_ = 0.0;
+    if (!keep_page) page_ = AppPage::Live;
+    if (page_ == AppPage::Live) set_live_title();
+    note_live_events();   // "attached"
+}
+
+void CaliperApp::autoattach() {
+    sessions_.refresh();
+    const int i = sessions_.find_pid(autoattach_pid_);
+    if (i < 0) return;
+    const caliper_live::SessionEntry& e = sessions_.sessions()[(size_t)i];
+    if (!caliper_live::can_attach(e)) return;
+    autoattach_pid_ = 0;
+    const std::string token = e.session;
+    caliper_host::StderrLine() << "[autoattach] " << token;
+    landing_.log("autoattach", token);
+    if (!e.stream_url.empty()) attach_stream(e.stream_url);   // a caliper.serve() stream
+    else attach_session(token);
+}
+
+// Live Page (F5) on the landing (or Enter on the attached session's row of
+// F4): the live page of the attached session, which never detached.
+void CaliperApp::show_live_page() {
+    if (!live_.attached() || page_ != AppPage::Landing) return;
+    live_frame_t_ = 0.0;
+    page_ = AppPage::Live;
+    set_live_title();
+}
+
+// Home from the live page, after the frame that drew its views. The
+// session stays attached, its views polled for the catalog's live
+// sources, until the person detaches it (Detach on the live page) or
+// attaches another; Live Page (F5) on the landing comes back to it.
+void CaliperApp::leave_live_page() {
+    page_ = AppPage::Landing;
+    glfwSetWindowTitle(window_, app_window_title().c_str());
+    landing_.log_own("home", live_script_);
+}
+
+void CaliperApp::set_live_title() {
+    std::string detail = live_script_ + " (pid " + std::to_string(live_pid_) + ")";
+    if (live_.attached() && !live_.status().alive && !live_.status().pending)
+        detail += " - session ended";
+    glfwSetWindowTitle(window_, app_window_title(detail).c_str());
+}
+
+// The live page draws at up to 60 fps, like caliper-viewer's 60 Hz timer:
+// instead of drawing at the display's rate (120 Hz on ProMotion), the loop
+// waits out the rest of each 1/60 s for events, so attaching costs the
+// training script's GPU no more than the standalone viewer does.
+void CaliperApp::wait_for_live_frame() {
+    constexpr double kFrame = 1.0 / 60.0;
+    const double next = live_frame_t_ + kFrame;
+    // glfwWaitEventsTimeout dispatches callbacks during the wait. Leave events queued
+    // until the renderer finishes its display wait and can consume them immediately.
+    for (double t = glfwGetTime(); t < next; t = glfwGetTime())
+        std::this_thread::sleep_for(std::chrono::duration<double>(next - t));
+    live_frame_t_ = glfwGetTime();
+}
+
+// The live page: the session's views as windows on a docked desktop like
+// the instrument page's (they tile into the work area on first appearance
+// and can be moved, resized or docked; the layout persists in imgui.ini),
+// under the same page bar and status bar. Home goes to the landing with
+// the session still attached; Detach ends the attachment. Both act after
+// the frame.
+void CaliperApp::draw_live_page() {
+    const auto& st = live_.status();
+    bool go_back = false;
+    bool detach = false;
+    // Dev hook: CALIPER_HOME_AFTER=<sec>, as on the instrument page: Home
+    // once, N sec after the live page first opened; the session stays
+    // attached, and the live page opened again (F5) stays.
+    if (const char* ha = std::getenv(caliper_env::kHomeAfter)) {
+        static double page_t0 = -1.0;
+        static bool fired = false;
+        if (page_t0 < 0) page_t0 = glfwGetTime();
+        if (!fired && glfwGetTime() - page_t0 >= std::atof(ha)) go_back = fired = true;
+    }
+
+    // Page bar: Home, Detach, the script, then its state. The live
+    // diamond is filled and breathes while the script runs and is
+    // outlined once it has gone (SPEC §6.5); SESSION ENDED is in capitals,
+    // in parchment, as the jobs tray writes FAILED (bronze stays for focus
+    // and selection).
+    if (caliper_host::begin_page_bar()) {
+        if (sternbild::key_button("", "Home")) go_back = true;
+        if (blueprint_ui_) blueprint_ui_->remember_page_item("page:home");
+        if (sternbild::key_button("", "Detach")) detach = true;
+        if (blueprint_ui_) blueprint_ui_->remember_page_item("page:detach");
+
+        const bool show_chat = caliper_host::ChatPane::built();
+#if CALIPER_WITH_BUILDER && defined(__APPLE__)
+        const bool show_demo = can_open_live_mnist();
+#else
+        const bool show_demo = false;
+#endif
+        const float gap = ImGui::GetStyle().ItemSpacing.x;
+        const float chat_width = show_chat ? caliper_host::ChatPane::toggle_width() + gap : 0.0f;
+        const float demo_width = show_demo ? sternbild::key_button_width("Open MNIST Demo") + gap : 0.0f;
+        const char* state = st.alive ? (st.pending ? "waiting for the session to start" : "live")
+                                     : "SESSION ENDED";
+        const float status_width = ImGui::CalcTextSize(live_script_.c_str()).x + ImGui::CalcTextSize(state).x +
+            (st.alive ? 0.0f : ImGui::CalcTextSize("the script has exited; its last frames stay").x) + 8.0f + 6.0f * gap;
+        const float end = ImGui::GetWindowContentRegionMax().x - sternbild::metric::pad;
+        const bool compact = ImGui::GetCursorPosX() + chat_width + demo_width + status_width > end;
+
+        const auto draw_actions = [&](bool in_popup) {
+#if CALIPER_WITH_BUILDER && defined(__APPLE__)
+            if (show_demo) {
+                if (!compact) ImGui::Separator();
+                if (sternbild::word_button("Open MNIST Demo")) {
+                    if (in_popup) ImGui::CloseCurrentPopup();
+                    save_prompt_.ask("open MNIST", [this, session = st.session] {
+                        pending_mnist_session_ = session;
+                    });
+                }
+                if (blueprint_ui_) blueprint_ui_->remember_page_item("live:mnist");
+            }
+#endif
+            if (show_chat) {
+                if (!compact && end - chat_width > ImGui::GetCursorPosX())
+                    ImGui::SetCursorPosX(end - chat_width);
+                if (chat_->draw_toggle() && in_popup) ImGui::CloseCurrentPopup();
+                if (blueprint_ui_) blueprint_ui_->remember_page_item("page:chat");
+            }
+        };
+        if (compact && ImGui::GetCursorPosX() + chat_width + demo_width > end) {
+            if (sternbild::key_button("", "Actions")) ImGui::OpenPopup("Live actions");
+            if (blueprint_ui_) blueprint_ui_->remember_page_item("page:actions");
+            if (ImGui::BeginPopup("Live actions")) {
+                draw_actions(true);
+                ImGui::EndPopup();
+            }
+        } else if (compact) {
+            draw_actions(false);
+        }
+        ImGui::Separator();
+        ImGui::PushStyleColor(ImGuiCol_Text, sternbild::col::secondary);
+        ImGui::TextUnformatted(live_script_.c_str());
+        ImGui::PopStyleColor();
+        ImGui::Separator();
+        const bool running = st.alive && !st.pending;
+        ImGui::Dummy(ImVec2(8.0f, ImGui::GetFrameHeight()));
+        {
+            const ImVec2 mn = ImGui::GetItemRectMin();
+            const ImVec2 mx = ImGui::GetItemRectMax();
+            const float phase = (float)std::fmod(ImGui::GetTime(), 2.4) / 2.4f;
+            const float alpha = running ? 0.725f + 0.275f * std::cos(phase * 6.2831853f)
+                                        : 1.0f;
+            sternbild::diamond(ImGui::GetWindowDrawList(),
+                               ImVec2(std::floor((mn.x + mx.x) * 0.5f),
+                                      std::floor((mn.y + mx.y) * 0.5f)),
+                               4.0f,
+                               sternbild::with_alpha(sternbild::col::parchment,
+                                                     (int)(255.0f * alpha)),
+                               running);
+        }
+        if (st.pending && st.alive) {
+            ImGui::PushStyleColor(ImGuiCol_Text, sternbild::col::secondary);
+            ImGui::TextUnformatted("waiting for the session to start");
+            ImGui::PopStyleColor();
+        } else if (!st.alive) {
+            ImGui::PushStyleColor(ImGuiCol_Text, sternbild::col::parchment);
+            ImGui::TextUnformatted("SESSION ENDED");
+            ImGui::PopStyleColor();
+            ImGui::PushStyleColor(ImGuiCol_Text, sternbild::col::secondary);
+            ImGui::TextUnformatted("the script has exited; its last frames stay");
+            ImGui::PopStyleColor();
+        } else {
+            ImGui::PushStyleColor(ImGuiCol_Text, sternbild::col::secondary);
+            ImGui::TextUnformatted("live");
+            ImGui::PopStyleColor();
+        }
+        if (!compact) draw_actions(false);
+        ImGui::EndMainMenuBar();
+    }
+
+    // The run bar (wire protocol 3.1) under the page bar, for a stream:
+    // the run state, pause, resume and step, the script's parameters and
+    // actions, and why they are off when they are.
+    caliper_live::RunControls* rc = live_.controls();
+    caliper_live::ControlsLook look = house_controls_look();
+    if (session_->run_control()) {
+        look.submit = [this](const auto& op, const auto& name, const auto& value, uint32_t count, bool drag) {
+            session_->submit_run_control(op, name, value, count, drag);
+        };
+    }
+    if (rc) {
+        sternbild::control_bar_begin();
+        caliper_live::draw_run_bar(*rc, look, ImGui::GetContentRegionAvail().x);
+        sternbild::control_bar_end();
+    }
+
+    // Status bar: the machine, then the session's facts.
+    sternbild::status_bar_begin();
+    draw_host_status_items(renderer_->name());
+    caliper_alive::draw_host_alive_status_items();
+    {
+        char text[64];
+        std::snprintf(text, sizeof text, "pid %d", live_pid_);
+        sternbild::status_item(text);
+        std::snprintf(text, sizeof text, st.views == 1 ? "%d view" : "%d views", st.views);
+        sternbild::status_item(text);
+        if (st.fps > 0.0) {
+            std::snprintf(text, sizeof text, "%.0f fps", st.fps);
+            sternbild::status_item(text);
+        }
+        if (st.rtt_ms) {
+            std::snprintf(text, sizeof text, "%.2f ms RTT", *st.rtt_ms);
+            sternbild::status_item(text);
+        } else if (st.latency_ms > 0.0) {
+            std::snprintf(text, sizeof text, "%.0f ms to screen", st.latency_ms);
+            sternbild::status_item(text);
+        }
+        if (!st.alive) sternbild::status_item("session ended");
+    }
+    sternbild::status_bar_end();
+    jobs_tray_.draw();   // above the status bar while it is open
+    chat_->draw_column();   // the side chat's column at the right, while open
+
+    // Its own dock space id, so the instrument page's docked layout never
+    // shows through on this page (and the reverse). The views tile the
+    // work area the bars leave this frame.
+    const ImRect area = caliper_host::work_area();
+    caliper_host::dock_space_over_work_area(ImGui::GetID("caliper_live_dockspace"),
+                                            ImGuiDockNodeFlags_PassthruCentralNode);
+    // The selection's details take a pane at the right edge while a
+    // selection has them; the views tile what is left.
+    float views_w = area.GetWidth();
+    if (rc && rc->details()) {
+        const float pane_w = std::floor(std::min(380.0f, area.GetWidth() * 0.4f));
+        views_w -= pane_w;
+        ImGui::SetNextWindowPos(ImVec2(area.Min.x + views_w, area.Min.y));
+        ImGui::SetNextWindowSize(ImVec2(pane_w, area.GetHeight()));
+        const ImGuiWindowFlags flags = ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize |
+                                       ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoCollapse |
+                                       ImGuiWindowFlags_NoDocking | ImGuiWindowFlags_NoSavedSettings;
+        if (ImGui::Begin("##caliper_live_selection", nullptr, flags)) {
+            const caliper_live::LinkedSelection* sel = rc->details();
+            sternbild::pane_header("Selection", sel->space.c_str(), nullptr, false);
+            caliper_live::draw_selection_details(*rc, look);
+        }
+        ImGui::End();
+    }
+    live_.draw(area.Min.x, area.Min.y, views_w, area.GetHeight(),
+               ImGui::GetIO().DisplayFramebufferScale.x);
+    caliper_alive::draw_host_launch_log_overlay(area);
+
+    if (detach) pending_detach_ = true;
+    else if (go_back) pending_live_home_ = true;
+}
+
+// The App keeps the display name for the Event Log and stderr through Detach.
+std::string CaliperApp::live_display_text(const std::string& text, const std::string& fallback) const {
+#ifdef __APPLE__
+    if (auto* net = dynamic_cast<caliper_live::NetSource*>(caliper_live_stream(live_.core())))
+        return net->display_text(text, fallback);
+#endif
+    return text.empty() ? fallback : text;
+}
+
+// What the live page's controls did (live_controls.h), one stderr line
+// each like [live] attached, for headless runs and tests.
+void CaliperApp::note_control_lines() {
+    caliper_live::RunControls* rc = live_.controls();
+    if (!rc) return;
+    // A completed line can include a current, pending or accepted text value.
+    for (const std::string& line : rc->take_log())
+        caliper_host::StderrLine() << "[live] " << live_display_text(line, "control update (private)");
+}
+
+// The picks and selections a person makes in the live views outside a
+// blueprint go to the agent's events.wait as events without a panel
+// (design/instruments.md, Event Feeds). Each attachment has a core of its
+// own, so the tap is set at each attach.
+void CaliperApp::tap_live_events() {
+#if CALIPER_WITH_BUILDER
+    caliper_live_set_event_tap(live_.core(), [this](const caliper_live_views::LiveEvent& e) {
+        caliper_builder::Session* s = session_->session();
+        if (!s) return;
+        caliper_builder::Event ev;
+        ev.kind = std::strcmp(e.type, "pick") == 0 ? caliper_builder::EventKind::pick
+                                                   : caliper_builder::EventKind::select;
+        ev.view = e.view;
+        ev.origin = "ui";
+        ev.fields = nlohmann::json::parse(e.detail, nullptr, false);
+        if (!ev.fields.is_object()) ev.fields = nlohmann::json::object();
+        s->events().push(std::move(ev));
+    });
+#endif
+}
+
+// The attachment's transitions as Activity rows (and one stderr line
+// each, like [autoattach], for headless runs): attached; session ended
+// (the script exited or died, and the page keeps its last frames);
+// detached (Detach, another session attached, or quitting).
+void CaliperApp::note_live_events() {
+    using Event = caliper_live::Attachment::Event;
+    for (const Event ev : live_.take_events()) {
+        const std::string pid = "pid " + std::to_string(live_pid_);
+        const char* what = "";
+        switch (ev) {
+            case Event::Attached:
+                what = "attached";
+                landing_.log(what, live_script_, pid);
+                tap_live_events();
+                break;
+            case Event::Ended:
+                what = "session ended";
+                landing_.log(what, live_script_, pid + " exited; last frames kept");
+                if (page_ == AppPage::Live) set_live_title();
+                break;
+            case Event::Detached:
+                what = "detached";
+                landing_.log(what, live_script_, pid);
+                live_url_.clear();
+                break;
+        }
+        caliper_host::StderrLine() << "[live] " << what << ": " << live_script_ << " (" << pid << ")";
+    }
+}
+
+#if CALIPER_WITH_BUILDER
+// The model runner between two frames (design/hosted-runs.md): once the
+// session is adopted, its run sources join the catalog and the data
+// sources and its runner events go to the session's ring; then a managed
+// run that became ready, or that a run command named, is attached.
+void CaliperApp::frame_runner() {
+    if (!runner_) return;
+    if (!runner_session_) {
+        caliper_builder::Session* s = session_->session();
+        if (s) {
+            const caliper_builder::Error e = s->catalog().add_provider("runs", runner_->catalog_provider());
+            if (!e.ok()) caliper_host::StderrLine() << "[session] run sources: " << e.message;
+            s->data_sources().set(caliper_builder::CatalogKind::run, runner_->data_source());
+            runner_->set_event_sink(&s->events());
+            runner_session_ = s;
+        }
+    }
+    const std::string next = providers_.next_run(*runner_, live_, live_url_);
+    if (next.empty()) return;
+    attach_stream(caliper_host::StreamAttachRequest{next, caliper_host::StreamAttachIntent::Managed});
+}
+
+// Before the session closes: the session lets go of the runner, and the
+// runner ends every child by its process id, so that none outlives the app.
+void CaliperApp::close_runner() {
+    demo_runs_cache_.clear();
+    if (!runner_) return;
+    if (runner_session_ && runner_session_ == session_->session()) {
+        runner_session_->catalog().remove_provider("runs");
+        runner_session_->data_sources().set(caliper_builder::CatalogKind::run, nullptr);
+    }
+    runner_->set_event_sink(nullptr);
+    runner_session_ = nullptr;
+    session_->set_model_runner(nullptr);
+    runner_->set_app_control(nullptr);
+    runner_->shutdown();
+    runner_.reset();
+}
+#endif
+
+} // namespace caliper_app

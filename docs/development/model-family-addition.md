@@ -73,7 +73,15 @@ When no on-disk index exists, `LiveFeatureIndex` backs `show()`, `examples()`, a
 
 The service answers `trace.status` synchronously and queues up to 32 deferred requests (`interpret.busy` when full or while a trace runs). `submit()` returns `queued` immediately on the network thread, and `step()` runs queued work on the model thread at the next checkpoint. Publication methods execute inside `_publication_scope()` watch leases so watch replacements abort stale writes with `interpret.watch_changed`. Any `CleanStop` latches failure across every queued reply.
 
-Hosted local inference runs span `sdk/python/caliper/interp/_hosted.py` (`HostedInference`), `_hosted_resources.py` (`load_resources()`, `fixture_resources()`, `checkpoint_metadata()`), `_hosted_service.py` (`HostedService`), and `_entry.py`. `HostedInference.start()` registers `HostedService` and enables early program capabilities before deferred weight setup so viewers receive progress via `output.status` and `output.progress`. It registers interactive parameters (`prompt`, `selected_node`, `clamp`, `retrace`, `show_more`) and actions (`run`, `generate`, `reset`, `apply_clamp`). It persists `.json` checkpoints (`CHECKPOINT_FORMAT = "caliper.inference"`, max 4 MiB) and refreshes traces, output bars, examples, and 24-token generations at each step boundary.
+The entry point `sdk/python/caliper/interp/_entry.py` starts `HostedInference` from `_hosted.py`.
+`_hosted_resources.py` supplies `load_resources()` and `fixture_resources()`.
+`HostedInference.start()` registers `HostedService` from `_hosted_service.py` before the weights load.
+Thus viewers receive progress through `output.status` and `output.progress`.
+The service exposes parameters (`prompt`, `selected_node`, `clamp`, `retrace`, `show_more`) and actions (`run`, `generate`, `reset`, `apply_clamp`).
+
+Managed runs and hosted inference use `checkpoint_metadata()` in `sdk/python/caliper/_inference_checkpoint.py` to check the same JSON format.
+The [product limits](../reference/limits.md) bound the size of the checkpoint and the number of values that the check visits.
+At each step boundary, the run updates traces, output bars, examples and generated text.
 
 The deterministic CPU fixture suite in `tests/commands/interp/` (19 test files, zero network downloads) covers model families and interpretability. This command runs it:
 

@@ -112,9 +112,12 @@ if(TARGET caliper-mcp)
 endif()
 
 if(IS_DIRECTORY "${CMAKE_SOURCE_DIR}/docs")
+    # Relative links and navigation use the names in docs/. Track both file
+    # membership and content because either change invalidates the signed copy.
+    file(GLOB_RECURSE _bundle_doc_files CONFIGURE_DEPENDS "${CMAKE_SOURCE_DIR}/docs/*")
     list(APPEND _bundle_commands
-        COMMAND "${CMAKE_COMMAND}" "-DOUTPUT=${_bundle_contents}/Resources/docs"
-            -P "${CMAKE_SOURCE_DIR}/cmake/CaliperBundleDocs.cmake"
+        COMMAND "${CMAKE_COMMAND}" -E copy_directory
+            "${CMAKE_SOURCE_DIR}/docs" "${_bundle_contents}/Resources/docs"
     )
 endif()
 
@@ -238,6 +241,7 @@ set(_bundle_deps
     "${_bundle_icns}"
     "${_bundle_install_script}"
     "${_bundle_demos_json}"
+    ${_bundle_doc_files}
     ${_bundle_font_files}
     # CONFIGURE_DEPENDS detects changes to the file list only. The stamp
     # also needs each web file because a rebuild can keep the same name.

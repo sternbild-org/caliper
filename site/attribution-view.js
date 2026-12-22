@@ -447,7 +447,8 @@ export function createAttributionView(host, data, { interactive = true, onReques
     }
   }
 
-  let DPR = Math.min(window.devicePixelRatio || 1, 2);
+  const pixelRatio = () => Math.min(window.devicePixelRatio || 1, 2);
+  let DPR = pixelRatio();
   const renderer = new THREE.WebGLRenderer({
     canvas,
     antialias: true,
@@ -1144,9 +1145,6 @@ export function createAttributionView(host, data, { interactive = true, onReques
     resizeMirrorCanvas();
     lastKey = '';
   }
-
-  // On a wide screen the stage column is zoomed (site.css), so the canvas shows larger than its CSS size.
-  const pixelRatio = () => Math.min(3, Math.min(window.devicePixelRatio || 1, 2) * (host.currentCSSZoom || 1));
 
   function resize() {
     if (disposed) return false;

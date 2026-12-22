@@ -187,22 +187,8 @@ CaliperCore* caliper_core_create(const CaliperCoreDesc* desc) {
     // renderer (Metal/Vulkan), refused for CALIPER_RENDERER=gl; there is no
     // fallback renderer. An explicit backend that this OS can't build refuses
     // cleanly. A renderer that cannot start refuses at attach_canvas.
-    std::string refusal = "requested renderer not available on this platform";
-    switch (desc->renderer) {
-        case CALIPER_RENDERER_DEFAULT:
-            core->renderer = core_select_renderer(&refusal);
-            break;
-        case CALIPER_RENDERER_METAL:
-#ifdef __APPLE__
-            core->renderer = make_metal_renderer();
-#endif
-            break;
-        case CALIPER_RENDERER_VULKAN:
-#if defined(_WIN32) || (defined(__linux__) && defined(CALIPER_HAVE_VULKAN))
-            core->renderer = make_vulkan_renderer();
-#endif
-            break;
-    }
+    std::string refusal;
+    core->renderer = core_select_renderer(&refusal, desc->renderer);
     if (core->renderer) {
         // Core-owned diagnostic through log_fn (NOT the instrument log service): the
         // resolved backend. The exe prints its own "[renderer] metal"; the embed

@@ -203,7 +203,7 @@ private:
 #ifdef __linux__
     // Whether a call writes the CUDA slot of a local session. Every other call
     // prepares its host data on the caller thread.
-    bool local_cuda(const TensorView& input) const;
+    bool local_stream(const TensorView& input) const;
 #endif
 
     // A call can publish only while the local session generation and the view

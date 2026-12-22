@@ -5,10 +5,10 @@
 #include "compute/gfx/vulkan_device.h"
 #include "compute/producer/caliper_producer.h"
 #include "compute/producer/caliper_producer_derive.h"
-#include "compute/producer/cuda_pool.h"
-#include "compute/producer/cuda_storage.h"
+#include "compute/gfx/vulkan_pool.h"
+#include "compute/device/cuda/cuda_storage.h"
 #include "compute/producer/producer_linux.h"
-#include "protocol/base/cuda_driver.h"
+#include "compute/device/cuda/cuda_driver.h"
 
 #include <algorithm>
 #include <array>
@@ -101,7 +101,7 @@ struct Fixture {
         runtime = nullptr;
     }
     template <typename T>
-    std::shared_ptr<linux_producer::CudaAllocation> allocate(const std::vector<T>& values, uint64_t offset = 0) {
+    std::shared_ptr<caliper::device::Allocation> allocate(const std::vector<T>& values, uint64_t offset = 0) {
         std::string error;
         auto allocation = storage->allocate(offset + values.size() * sizeof(T), device->host_alignment, &error);
         REQUIRE_MESSAGE(allocation, error);
@@ -109,10 +109,10 @@ struct Fixture {
         REQUIRE_MESSAGE(storage->synchronize(&error), error);
         return allocation;
     }
-    uint32_t import(const std::shared_ptr<linux_producer::CudaAllocation>& allocation,
+    uint32_t import(const std::shared_ptr<caliper::device::Allocation>& allocation,
                     std::vector<int64_t> shape, uint64_t offset = 0, const char* name = "weight") {
-        linux_producer::CudaTensorView view;
-        view.cuda_data = allocation->info().cuda_base;
+        caliper::device::PoolView view;
+        view.data = allocation->info().device_base;
         view.byte_offset = offset;
         view.device_ordinal = storage->device_ordinal();
         view.dtype = CALIPER_PRODUCER_F32;
@@ -143,7 +143,7 @@ struct Fixture {
     std::vector<T> read(const linux_producer::Output& output) {
         REQUIRE(output.owner);
         REQUIRE(output.metadata.byte_size % sizeof(T) == 0);
-        CHECK(output.cuda_address == output.owner->info().cuda_base + output.metadata.byte_offset);
+        CHECK(output.device_address == output.owner->info().device_base + output.metadata.byte_offset);
         std::vector<T> values(output.metadata.byte_size / sizeof(T));
         std::string error;
         if (!values.empty())
@@ -339,11 +339,11 @@ TEST_CASE("a Vulkan pool segment returns to CUDA between weight updates") {
     REQUIRE(context.push(context.context) == 0);
     std::string error;
     const uint64_t bytes = 2u << 20;
-    auto segment = linux_producer::CudaPoolSegment::create(fixture.device, context.ordinal, bytes, &error);
+    auto segment = linux_producer::VulkanPoolSegment::create(fixture.device, storage, bytes, &error);
     void* previous = nullptr;
     REQUIRE(context.pop(&previous) == 0);
     REQUIRE_MESSAGE(segment, error);
-    const auto address = segment->cuda_base();
+    const auto address = segment->address();
     auto owner = storage.register_segment(address, bytes, segment, &error);
     REQUIRE_MESSAGE(owner, error);
     CHECK_FALSE(storage.register_segment(address + 256, bytes - 256, segment, &error));
@@ -383,7 +383,7 @@ TEST_CASE("the Linux producer retains each CUDA tensor output across another pas
     fixture.run(program, 2);
     auto second = output(fixture, program);
     CHECK(second.owner->info().generation != first_generation);
-    CHECK(second.cuda_address != first.cuda_address);
+    CHECK(second.device_address != first.device_address);
     CHECK(fixture.read<float>(first) == std::vector<float>{3, 5, 7, 9});
     CHECK(fixture.read<float>(second) == std::vector<float>{11, 13, 15, 17});
     caliper_producer_remove(fixture.runtime, program);
@@ -571,8 +571,8 @@ fn run(@builtin(global_invocation_id) id: vec3<u32>) {
 TEST_CASE("the Linux producer refuses invalid views and write bindings before a dispatch") {
     Fixture fixture;
     auto allocation = fixture.allocate<float>({1, 2, 3, 4});
-    linux_producer::CudaTensorView view;
-    view.cuda_data = allocation->info().cuda_base;
+    caliper::device::PoolView view;
+    view.data = allocation->info().device_base;
     view.byte_size = 16;
     view.device_ordinal = fixture.storage->device_ordinal();
     view.dtype = CALIPER_PRODUCER_F32;
@@ -640,8 +640,8 @@ TEST_CASE("the Linux producer refuses an ordinary CUDA allocation without an all
     Fixture fixture;
     OrdinaryCudaAllocation allocation(fixture.storage->device_ordinal());
     REQUIRE(allocation.address != 0);
-    linux_producer::CudaTensorView view;
-    view.cuda_data = allocation.address;
+    caliper::device::PoolView view;
+    view.data = allocation.address;
     view.byte_size = 16;
     view.device_ordinal = fixture.storage->device_ordinal();
     view.dtype = CALIPER_PRODUCER_F32;

@@ -4,9 +4,7 @@
 #include "protocol/caliper_codes.gen.h"
 #include "protocol/env_gen.h"
 
-#if defined(__APPLE__) && defined(CALIPER_HAVE_METAL)
-#include "compute/gfx/metal_backend.h"
-#endif
+#include "compute/gfx/backend_caches.h"
 
 #if CALIPER_WITH_BUILDER
 #include "app/api/session_gateway.h"
@@ -698,9 +696,7 @@ struct AppSession::Impl {
             return;
         }
         s.history().shrink_for_pressure();
-#if defined(__APPLE__) && defined(CALIPER_HAVE_METAL)
-        caliper_gfx::metal_shrink_caches();
-#endif
+        caliper_gfx::shrink_backend_caches();
         if (level == MemoryPressureLevel::kWarning) {
             say("system memory pressure warning: shrank step history and shader caches");
             queue_activity_log("memory pressure", "caches", "warning: shrank caches");
@@ -1747,9 +1743,7 @@ struct AppSession::Impl {
 
     void on_memory_pressure(MemoryPressureLevel level) {
         if (level == MemoryPressureLevel::kNormal) return;
-#if defined(__APPLE__) && defined(CALIPER_HAVE_METAL)
-        caliper_gfx::metal_shrink_caches();
-#endif
+        caliper_gfx::shrink_backend_caches();
         if (level == MemoryPressureLevel::kCritical) {
             caliper_host::StderrLine() << "[session] critical system memory pressure: shrank caches";
         }

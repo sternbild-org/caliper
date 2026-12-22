@@ -1627,14 +1627,6 @@ UiLookColors sternbild_ui_look() {
     return l;
 }
 
-void draw_activity_mark(ImDrawList* dl, ImVec2 start, ImVec2 end, ImU32 color, float scale) {
-    const float width = end.x - start.x;
-    const float phase = static_cast<float>(0.5 - 0.5 * std::cos(ImGui::GetTime() * 2.4));
-    const float segment = std::min(width, std::max(28.0f * scale, std::round(width * 0.30f)));
-    const float x = start.x + phase * (width - segment);
-    dl->AddRectFilled(ImVec2(x, start.y), ImVec2(x + segment, end.y), color);
-}
-
 void draw_ui_loading_state(ImVec2 rect_min, ImVec2 rect_max,
                            const caliper::SourceGate& gate, const UiLookColors& look,
                            const caliper::LoadStage* work, bool held) {
@@ -1734,7 +1726,7 @@ void draw_load_surface(ImVec2 rect_min, ImVec2 rect_max,
         if (surface.activity) {
             // Keep the measured fill visible while the activity mark travels on its own track.
             const float offset = filled > x ? end.y - start.y : 0.0f;
-            draw_activity_mark(dl, ImVec2(x, start.y + offset), ImVec2(end.x, end.y + offset),
+            sternbild::activity_mark(dl, ImVec2(x, start.y + offset), ImVec2(end.x, end.y + offset),
                                accent, look.text_scale);
             if (surface.show_elapsed) {
                 char elapsed[48];
@@ -1790,7 +1782,7 @@ void draw_ui_recompute_bar(ImVec2 rect_min, ImVec2 rect_max,
         const float filled = start.x + (end.x - start.x) * static_cast<float>(std::clamp(*frac, 0.0, 1.0));
         if (filled > start.x) dl->AddRectFilled(start, ImVec2(filled, end.y), sternbild::col::status_wait);
     } else {
-        draw_activity_mark(dl, start, end, sternbild::col::status_wait, s);
+        sternbild::activity_mark(dl, start, end, sternbild::col::status_wait, s);
     }
     dl->PopClipRect();
 }

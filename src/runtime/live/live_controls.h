@@ -274,7 +274,7 @@ void draw_selection_details(const RunControls& rc, const ControlsLook& look);
 
 // ---- the data view picker ------------------------------------------------------------------
 // The data view picker of a stream's views, as the browser element's
-// (web/src/views/picker.ts), built from what each view offers in VIEWS: a
+// (sdk/js/views/picker.ts), built from what each view offers in VIEWS: a
 // source menu when there are several sources, and one menu per dimension that
 // chooses "all" (the dimension is kept), a reduction over it (mean, sum, max,
 // min, norm) or an index (a field past 256 positions). A source with no more

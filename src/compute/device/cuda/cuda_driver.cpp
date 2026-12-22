@@ -1,0 +1,237 @@
+// Runtime loader for the CUDA driver API (see cuda_driver.h for why the host
+// loads nvcuda.dll / libcuda.so.1 instead of linking the CUDA toolkit).
+#include "compute/device/cuda/cuda_driver.h"
+
+#ifdef _WIN32
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#ifndef LOAD_LIBRARY_SEARCH_SYSTEM32
+#define LOAD_LIBRARY_SEARCH_SYSTEM32 0x00000800
+#endif
+#elif defined(__linux__)
+#include <dlfcn.h>
+#endif
+
+namespace caliper_host {
+namespace cudadrv {
+namespace {
+
+void* lib_open() {
+#ifdef _WIN32
+    return reinterpret_cast<void*>(
+        LoadLibraryExW(L"nvcuda.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32));
+#elif defined(__linux__)
+    return dlopen("libcuda.so.1", RTLD_NOW | RTLD_LOCAL);
+#else
+    return nullptr;
+#endif
+}
+
+// Opened once and kept resident for the process lifetime so every table reuses
+// the same module handle and cached pointers stay valid through late capsule teardown.
+void* shared_lib() {
+    static void* const lib = lib_open();
+    return lib;
+}
+
+void* lib_sym(void* lib, const char* name) {
+#ifdef _WIN32
+    return reinterpret_cast<void*>(GetProcAddress(static_cast<HMODULE>(lib), name));
+#elif defined(__linux__)
+    return dlsym(lib, name);
+#else
+    (void)lib;
+    (void)name;
+    return nullptr;
+#endif
+}
+
+template <typename Fn>
+bool resolve(void* lib, Fn& slot, const char* primary, const char* fallback = nullptr) {
+    void* sym = lib_sym(lib, primary);
+    if (!sym && fallback) sym = lib_sym(lib, fallback);
+    if (!sym) return false;
+    slot = reinterpret_cast<Fn>(sym);
+    return true;
+}
+
+// Resolves the core renderer table once. Any missing required symbol fails the
+// whole load; cuDeviceGetLuid is optional so Linux drivers without WDDM succeed.
+const Api* load() {
+    void* lib = shared_lib();
+    if (!lib) return nullptr;
+
+    static Api a{};
+    if (!resolve(lib, a.cuInit,                          "cuInit") ||
+        !resolve(lib, a.cuDeviceGetCount,                "cuDeviceGetCount") ||
+        !resolve(lib, a.cuDeviceGetName,                 "cuDeviceGetName") ||
+        !resolve(lib, a.cuDeviceGetUuid,                 "cuDeviceGetUuid_v2", "cuDeviceGetUuid") ||
+        !resolve(lib, a.cuDeviceTotalMem,                "cuDeviceTotalMem_v2") ||
+        !resolve(lib, a.cuMemGetInfo,                    "cuMemGetInfo_v2") ||
+        !resolve(lib, a.cuDevicePrimaryCtxRetain,        "cuDevicePrimaryCtxRetain") ||
+        !resolve(lib, a.cuDevicePrimaryCtxRelease,       "cuDevicePrimaryCtxRelease_v2") ||
+        !resolve(lib, a.cuCtxSetCurrent,                 "cuCtxSetCurrent") ||
+        !resolve(lib, a.cuCtxSynchronize,                "cuCtxSynchronize") ||
+        !resolve(lib, a.cuMemcpyDtoD,                    "cuMemcpyDtoD_v2") ||
+        !resolve(lib, a.cuMemGetAddressRange,            "cuMemGetAddressRange_v2") ||
+        !resolve(lib, a.cuMemAlloc,                      "cuMemAlloc_v2") ||
+        !resolve(lib, a.cuMemcpyHtoD,                    "cuMemcpyHtoD_v2") ||
+        !resolve(lib, a.cuMemFree,                       "cuMemFree_v2") ||
+        !resolve(lib, a.cuImportExternalMemory,          "cuImportExternalMemory") ||
+        !resolve(lib, a.cuExternalMemoryGetMappedBuffer, "cuExternalMemoryGetMappedBuffer") ||
+        !resolve(lib, a.cuDestroyExternalMemory,         "cuDestroyExternalMemory") ||
+        !resolve(lib, a.cuMemcpyDtoDAsync,               "cuMemcpyDtoDAsync_v2") ||
+        !resolve(lib, a.cuImportExternalSemaphore,       "cuImportExternalSemaphore") ||
+        !resolve(lib, a.cuSignalExternalSemaphoresAsync, "cuSignalExternalSemaphoresAsync") ||
+        !resolve(lib, a.cuDestroyExternalSemaphore,      "cuDestroyExternalSemaphore") ||
+        !resolve(lib, a.cuGetErrorName,                  "cuGetErrorName")) {
+        return nullptr;
+    }
+    resolve(lib, a.cuDeviceGetLuid, "cuDeviceGetLuid");
+    if (a.cuInit(0) != CUDA_SUCCESS) return nullptr;
+    a.ok = true;
+    return &a;
+}
+
+// Optional VMM table (bridge v1.2). Separate from load() so a driver without
+// these nine symbols still yields a full core Api; a hole here nulls ONLY the
+// VMM surface. Requires api() to have succeeded (cuInit done) so callers can
+// use the table immediately.
+const VmmApi* load_vmm() {
+    if (api() == nullptr) return nullptr;
+    void* lib = shared_lib();
+    if (!lib) return nullptr;
+
+    static VmmApi v{};
+    if (!resolve(lib, v.cuMemGetAllocationGranularity, "cuMemGetAllocationGranularity") ||
+        !resolve(lib, v.cuMemCreate,                   "cuMemCreate") ||
+        !resolve(lib, v.cuMemAddressReserve,           "cuMemAddressReserve") ||
+        !resolve(lib, v.cuMemMap,                      "cuMemMap") ||
+        !resolve(lib, v.cuMemSetAccess,                "cuMemSetAccess") ||
+        !resolve(lib, v.cuMemExportToShareableHandle,  "cuMemExportToShareableHandle") ||
+        !resolve(lib, v.cuMemUnmap,                    "cuMemUnmap") ||
+        !resolve(lib, v.cuMemRelease,                  "cuMemRelease") ||
+        !resolve(lib, v.cuMemAddressFree,              "cuMemAddressFree")) {
+        return nullptr;
+    }
+    return &v;
+}
+
+// Optional direct-image table. Same shape as load_vmm().
+const DirectApi* load_direct() {
+    if (api() == nullptr) return nullptr;
+    void* lib = shared_lib();
+    if (!lib) return nullptr;
+
+    static DirectApi d{};
+    if (!resolve(lib, d.cuModuleLoadData,                        "cuModuleLoadData") ||
+        !resolve(lib, d.cuModuleUnload,                          "cuModuleUnload") ||
+        !resolve(lib, d.cuModuleGetFunction,                     "cuModuleGetFunction") ||
+        !resolve(lib, d.cuLaunchKernel,                          "cuLaunchKernel") ||
+        !resolve(lib, d.cuExternalMemoryGetMappedMipmappedArray, "cuExternalMemoryGetMappedMipmappedArray") ||
+        !resolve(lib, d.cuMipmappedArrayGetLevel,                "cuMipmappedArrayGetLevel") ||
+        !resolve(lib, d.cuMipmappedArrayDestroy,                 "cuMipmappedArrayDestroy") ||
+        !resolve(lib, d.cuSurfObjectCreate,                      "cuSurfObjectCreate") ||
+        !resolve(lib, d.cuSurfObjectDestroy,                     "cuSurfObjectDestroy") ||
+        !resolve(lib, d.cuWaitExternalSemaphoresAsync,           "cuWaitExternalSemaphoresAsync")) {
+        return nullptr;
+    }
+    return &d;
+}
+
+HostApi load_host() {
+    void* lib = shared_lib();
+    if (!lib) return {};
+
+    HostApi h{};
+    if (!resolve(lib, h.cuInit,                          "cuInit") ||
+        !resolve(lib, h.cuDeviceGet,                     "cuDeviceGet") ||
+        !resolve(lib, h.cuDeviceGetCount,                "cuDeviceGetCount") ||
+        !resolve(lib, h.cuDeviceGetAttribute,            "cuDeviceGetAttribute") ||
+        !resolve(lib, h.cuDeviceGetUuid,                 "cuDeviceGetUuid_v2", "cuDeviceGetUuid") ||
+        !resolve(lib, h.cuDevicePrimaryCtxRetain,        "cuDevicePrimaryCtxRetain") ||
+        !resolve(lib, h.cuDevicePrimaryCtxRelease,       "cuDevicePrimaryCtxRelease_v2") ||
+        !resolve(lib, h.cuCtxGetCurrent,                 "cuCtxGetCurrent") ||
+        !resolve(lib, h.cuCtxSetCurrent,                 "cuCtxSetCurrent") ||
+        !resolve(lib, h.cuCtxPushCurrent,                "cuCtxPushCurrent_v2") ||
+        !resolve(lib, h.cuCtxPopCurrent,                 "cuCtxPopCurrent_v2") ||
+        !resolve(lib, h.cuCtxSynchronize,                "cuCtxSynchronize") ||
+        !resolve(lib, h.cuMemHostRegister,               "cuMemHostRegister_v2") ||
+        !resolve(lib, h.cuMemHostUnregister,             "cuMemHostUnregister") ||
+        !resolve(lib, h.cuMemHostGetDevicePointer,       "cuMemHostGetDevicePointer_v2") ||
+        !resolve(lib, h.cuMemGetAddressRange,            "cuMemGetAddressRange_v2") ||
+        !resolve(lib, h.cuMemAlloc,                      "cuMemAlloc_v2") ||
+        !resolve(lib, h.cuMemFree,                       "cuMemFree_v2") ||
+        !resolve(lib, h.cuMemcpyHtoD,                    "cuMemcpyHtoD_v2") ||
+        !resolve(lib, h.cuMemcpyDtoH,                    "cuMemcpyDtoH_v2") ||
+        !resolve(lib, h.cuMemcpyDtoD,                    "cuMemcpyDtoD_v2") ||
+        !resolve(lib, h.cuMemcpyDtoDAsync,               "cuMemcpyDtoDAsync_v2") ||
+        !resolve(lib, h.cuImportExternalMemory,          "cuImportExternalMemory") ||
+        !resolve(lib, h.cuExternalMemoryGetMappedBuffer, "cuExternalMemoryGetMappedBuffer") ||
+        !resolve(lib, h.cuDestroyExternalMemory,         "cuDestroyExternalMemory") ||
+        !resolve(lib, h.cuImportExternalSemaphore,       "cuImportExternalSemaphore") ||
+        !resolve(lib, h.cuSignalExternalSemaphoresAsync, "cuSignalExternalSemaphoresAsync") ||
+        !resolve(lib, h.cuWaitExternalSemaphoresAsync,   "cuWaitExternalSemaphoresAsync") ||
+        !resolve(lib, h.cuDestroyExternalSemaphore,      "cuDestroyExternalSemaphore") ||
+        !resolve(lib, h.cuGetErrorName,                  "cuGetErrorName")) {
+        return {};
+    }
+    // Optional reader symbols do not determine graphics interop availability.
+    resolve(lib, h.cuCtxGetDevice, "cuCtxGetDevice");
+    resolve(lib, h.cuDeviceTotalMem, "cuDeviceTotalMem_v2");
+    resolve(lib, h.cuDeviceGetName, "cuDeviceGetName");
+    resolve(lib, h.cuStreamGetCtx, "cuStreamGetCtx");
+    resolve(lib, h.cuStreamIsCapturing, "cuStreamIsCapturing");
+    resolve(lib, h.cuStreamSynchronize, "cuStreamSynchronize");
+    resolve(lib, h.cuEventCreate, "cuEventCreate");
+    resolve(lib, h.cuEventRecord, "cuEventRecord");
+    resolve(lib, h.cuEventQuery, "cuEventQuery");
+    resolve(lib, h.cuEventSynchronize, "cuEventSynchronize");
+    resolve(lib, h.cuEventDestroy, "cuEventDestroy_v2");
+    resolve(lib, h.cuDeviceGetLuid, "cuDeviceGetLuid");
+    resolve(lib, h.cuStreamCreate, "cuStreamCreate");
+    resolve(lib, h.cuStreamDestroy, "cuStreamDestroy_v2");
+    if (h.cuInit(0) != CUDA_SUCCESS) return {};
+    h.ok = true;
+    return h;
+}
+
+}  // namespace
+
+const Api* api() {
+    static const Api* a = load();   // magic-static: thread-safe, once
+    return a;
+}
+
+const VmmApi* vmm_api() {
+    static const VmmApi* v = load_vmm();
+    return v;
+}
+
+const DirectApi* direct_api() {
+    static const DirectApi* d = load_direct();
+    return d;
+}
+
+const HostApi& host_api() {
+    static const HostApi h = load_host();
+    return h;
+}
+
+DeviceProbe query_device(int ordinal) {
+    const auto& driver = host_api();
+    if (!driver.ok) return {};
+    const DeviceQueryApi api{driver.cuDeviceGet, driver.cuDeviceGetAttribute,
+                             driver.cuDeviceTotalMem, driver.cuDeviceGetName};
+    // The process default is immutable. Session lookups need no repeated driver calls.
+    static const auto first = query_device(0, api);
+    return ordinal == 0 ? first : query_device(ordinal, api);
+}
+
+}  // namespace cudadrv
+}  // namespace caliper_host
