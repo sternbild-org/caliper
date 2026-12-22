@@ -238,6 +238,17 @@ t = live.SessionTransport.open(script_name="doomed.py")
 """
 
 
+def check_signal_exit(p, sig):
+    # Both the script and the name owner hold this pipe. EOF means both closed it.
+    stderr = p.stderr.read()
+    sys.stderr.write(stderr)
+    assert p.wait() == -sig
+    # Libraries can warn on stderr. The owner reports a cleanup failure with
+    # "caliper:" or a Python traceback, and its exit status is not ours to read.
+    assert not any(line.startswith(("caliper:", "Traceback (most recent call last):"))
+                   for line in stderr.splitlines())
+
+
 @pytest.mark.parametrize("sig", [signal.SIGKILL, signal.SIGTERM])
 @pytest.mark.parametrize("record", [True, False], ids=["record", "no-record"])
 def test_a_script_that_a_signal_ends_leaves_no_shared_memory_name(root, sig, record):
@@ -251,16 +262,16 @@ def test_a_script_that_a_signal_ends_leaves_no_shared_memory_name(root, sig, rec
     """)
     with subprocess.Popen([sys.executable, "-c", code], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                           stderr=subprocess.PIPE, text=True) as p:
-        token, *segments = p.stdout.readline().split()
+        report = p.stdout.readline()
+        assert report, p.stderr.read()
+        token, *segments = report.split()
         names = [f"/{token}-ctl", *segments]
         assert len(names) == 3 and all(live._ext().shm_exists(n) for n in names)
         if not record:   # as when a test deletes its data folder
             for path in (root / "live").glob("*.json"):
                 path.unlink()
         p.send_signal(sig)
-        # The script and the owner of its names hold this pipe. Its end is the exit of both.
-        assert p.stderr.read() == ""
-    assert p.returncode == -sig
+        check_signal_exit(p, sig)
     assert not any(live._ext().shm_exists(n) for n in names)
     # Nobody listed the sessions yet. A listing now finds only the file, and removes it.
     assert live.list_sessions() == []
@@ -284,7 +295,7 @@ def test_the_names_go_when_the_last_holder_of_the_producer_lock_ends(root):
         p.wait()
         assert live._ext().shm_exists(name)
         p.stdin.close()   # the child ends, and then the owner of the names
-        assert p.stderr.read() == ""
+        check_signal_exit(p, signal.SIGKILL)
     assert not live._ext().shm_exists(name)
 
 
