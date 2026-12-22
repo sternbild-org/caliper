@@ -205,7 +205,7 @@ The hash identifies what runs. It is the SHA-256 of these bytes, in lowercase he
 
 1. The line `caliper-piece/1`.
 2. The manifest as RFC 8785 canonical JSON, without `hash` and without the files.
-3. For each imported module in the order of `imports`, and then for each of `common.wgsl`, `derive.wgsl` and `draw.wgsl` that the piece has, a line `--- <part> <bytes>` and the text with LF line ends.
+3. For each imported module in the order of `imports`, and then for each of `common.wgsl`, `derive.wgsl`, `draw.wgsl` and `ui.luau` that the piece has, a line `--- <part> <bytes>` and the text with LF line ends.
 
 The hash covers the text of the imported modules, because they run. It does not cover the samples. The canonical JSON and the LF line ends make the hash the same on every platform and in every language that computes it. The editor, the app, and Caliper Web compute it.
 
@@ -225,7 +225,7 @@ No agent, MCP tool, or API caller can approve a foreign piece. Any agent or MCP 
 
 A program names the source of its piece with `from`.
 
-- `library` is the default. It is the read-only built-in library under `src/compute/programs/library/`. It holds four shader modules (`camera@1`, `colormap@1`, `easing@1`, `pick@1`) and 15 library pieces in `src/compute/programs/library/pieces/<name>/<version>/`: 11 scene pieces (`arrows@1`, `boxes@1`, `depth@1`, `frustum@1`, `image@1`, `lines@1`, `mesh@1`, `path@1`, `points@1`, `segmentation@1`, `surface@1`) and four interpretability pieces (`attribution_graph@1`, `heat_grid@1`, `logit_bars@1`, `token_strip@1`). See [Piece Format Reference](../reference/piece-format.md) for the generated schema and limits.
+- `library` is the default. It is the read-only built-in library under `src/compute/programs/library/`. It holds five shader module versions (`camera@1`, `colormap@1`, `easing@1`, `pick@1`, `pick@2`) and 27 library pieces in `src/compute/programs/library/pieces/<name>/<version>/`: 11 scene pieces (`arrows@1`, `boxes@1`, `depth@1`, `frustum@1`, `image@1`, `lines@1`, `mesh@1`, `path@1`, `points@1`, `segmentation@1`, `surface@1`) four interpretability pieces (`attribution_graph@1`, `heat_grid@1`, `logit_bars@1`, `token_strip@1`), `image_grid@1`, eight `panel_*` pieces and three `control_*` pieces. See [Piece Format Reference](../reference/piece-format.md) for the generated schema and limits.
 - `workspace` is the folder `<workspace>/pieces/`, which the piece commands write.
 - `inline` is the array `piece` of the open blueprint.
 
@@ -295,7 +295,7 @@ A program of a blueprint is an instance of a piece. It holds no WGSL, and none o
 | `id` | The id of the program |
 | `title` | An optional label |
 | `piece` | The pin, with `name`, `version`, `hash` and `from` |
-| `bind` | One entry for each input: `live:<tensor>` for a tensor input, and `program:<id>/<resource>` for a buffer input |
+| `bind` | One entry for each required input. Use `live:<tensor>` for a tensor input, and `program:<id>/<resource>` for a buffer input |
 | `params` | A number, or a binding reference to a control, a selection or a state, for each parameter |
 | `panel` | The `scene` or `ui` panel that the piece targets. Necessary when the piece declares `[draw]` or `[ui]`. |
 
@@ -419,7 +419,7 @@ By default, a viewport uses a 2-D `pan_zoom` camera with Cartesian `y_down = fal
 
 When a script holds raw tensors (`live:<name>`), prefer small one-pass `tensor` programs ([GPU Programs](gpu-programs.md)) plus `StepHistory` and `ui.luau` over multi-pass custom shaders. One `[[program]]` with `output = { kind = "tensor", shape = [...] }` publishes `live:program.<id>` into the catalog, and a `[[source]]` with `history` stores step snapshots once. Do not duplicate step history inside custom WGSL ring buffers, and do not pack large projection matrices into the 16 scalar `params` slots.
 
-Keep `sources.tensor(slot)` inputs below `65,536` values (`kTensorValuesMax`). For a multi-item image bank `[N, H, W]`, publish `live:program.<id>` and slice one item in a `[[source]]` with `op = "slice"`, `axis = 0`, and `index = { state = "<id>" }`. When `inp.pick` resolves on click, call `state.set("<id>", inp.pick.index)` to select the image. The next eligible image draw can use the new index, even while the run is paused. To read one item's trajectory across kept training steps without extra GPU memory, chain `op = "window"` (`steps = ...`) before `op = "slice"` (`axis = 1`, `index = { state = "<id>" }`) on the `history` source (`window` must precede reference-bound `slice` steps).
+Limit `sources.tensor(slot)` inputs to `1,048,576` values (`kTensorValuesMax`). For a multi-item image bank `[N, H, W]`, publish `live:program.<id>` and slice one item in a `[[source]]` with `op = "slice"`, `axis = 0`, and `index = { state = "<id>" }`. When `inp.pick` resolves on click, call `state.set("<id>", inp.pick.index)` to select the image. The next eligible image draw can use the new index, even while the run is paused. To read one item's trajectory across kept training steps without extra GPU memory, chain `op = "window"` (`steps = ...`) before `op = "slice"` (`axis = 1`, `index = { state = "<id>" }`) on the `history` source (`window` must precede reference-bound `slice` steps).
 
 Inside `ui.luau`, maintain any high-dimensional orthonormal projection basis directly in Luau tables. When the user drags an axis handle, offset that axis row in 2-D, place the dragged row first, orthonormalize all rows with Gram-Schmidt, and restore row order. Project the current step into `scene.points` (`points@1`), project the selected item's path into `scene.lines` (`lines@1`), and draw axis handles with `scene.world_to_pixels` and `scene.draw_*` (`interactive = false` during drags). Scrub steps with `cursor.set(target)`, `cursor.step(delta)`, and `cursor.follow()`, then check `panel_data` and `capture_frame` to confirm zero errors.
 
@@ -514,11 +514,11 @@ A pick in a panel with the option `select` writes a state variable from a field.
 
 The viewer owns text. A piece publishes the anchors of its labels in a buffer resource, and its text table names them. The table has `anchors`, the resource, and `position`, a `vec4<f32>` field whose xyz is the world position of the label. It has `string`, a `u32` field that indexes `strings`, and an optional `priority`, an `f32` field. The list `strings` holds at most 4,096 strings of at most 64 bytes each.
 
-The strings can also come from the run. With `strings_from`, the table names a published buffer resource or buffer input in place of `strings`, and each of its valid elements is one string. The layout of that buffer holds only `u32`, `vec2<u32>` and `vec4<u32>` fields, at most 64 bytes, and a resource of it holds at most 4,096 elements. The bytes of an element are UTF-8 text, and the first zero byte ends the string before the end of the element. The viewer reads the version of that buffer that the frame shows, and it checks each string again. A string that is not valid UTF-8 leaves its labels out. Thus the strings of a table are at most 4,096, each of at most 64 bytes and 256 KiB together, whichever source they come from. A derive half writes the strings of a run, such as the label of each box, from a tensor of packed bytes.
+The strings can also come from the run. With `strings_from`, the table names a published buffer resource or buffer input in place of `strings`, and each of its valid elements is one string. The layout of that buffer holds only `u32`, `vec2<u32>` and `vec4<u32>` fields, at most 64 bytes, and a resource of it holds at most 8,224 elements. The bytes of an element are UTF-8 text, and the first zero byte ends the string before the end of the element. The viewer reads the version of that buffer that the frame shows, and it checks each string again. A string that is not valid UTF-8 leaves its labels out. A literal table holds up to 4,096 strings of at most 64 bytes each. A buffer table can exceed 256 KiB. A derive half writes the strings of a run, such as the label of each box, from a tensor of packed bytes.
 
 The key `align` says where the viewer puts each label. With `placed`, the default, the placer chooses one of eight places around the anchor, as for the other labels of the panel. With `left`, `right`, or `center`, the viewer pins each label at its anchor. The start, end, or middle of the text sits on the anchor, and the text centers vertically. A pinned label does not move away from a label that it overlaps, and the labels that the placer places after it keep clear of it. Axis labels use it.
 
-The scene view reads the anchors of the version that the frame shows and projects them with the camera. It places at most 512 labels with the overlap rule and the leader lines of the other labels of the panel. A label of a higher priority wins an overlap. When more than 512 anchors are valid, the anchors of the highest priority stay. A position or a priority that is not a finite number leaves the anchor out. A string index outside the table leaves it out too. The anchors come from a derive half only, because only the derive half output reaches the CPU. A table that breaks its limits gives `program.bad_text`.
+The scene view reads the anchors of the version that the frame shows and projects them with the camera. It places at most 512 labels with the overlap rule and the leader lines of the other labels of the panel. A label of a higher priority wins an overlap. When more than 512 anchors are valid, the anchors of the highest priority stay. The viewer skips an anchor with a nonfinite position and replaces a nonfinite priority with zero. A string index outside the table leaves it out too. The anchors come from a derive half only, because only the derive half output reaches the CPU. A table that breaks its limits gives `program.bad_text`.
 
 ### Hover Labels
 
@@ -617,7 +617,7 @@ The editor, the script and the viewer refuse a piece with a stable code before a
 | `program.bad_pass` | The kind, entry, target or values of a pass |
 | `program.target_cycle` | A pass reads its own target, or a target before a pass writes it |
 | `program.bad_pick` | The item map names no field, or the piece has no pass with `pick` |
-| `program.bad_text` | The anchors lack their fields, the strings break their limits, both `strings` and `strings_from` are given, or the buffer of `strings_from` has another layout or more than 4,096 elements |
+| `program.bad_text` | The anchors lack their fields, the strings break their limits, both `strings` and `strings_from` are given, or the buffer of `strings_from` has another layout or more than 8,224 elements |
 | `program.camera_conflict` | Two programs of a panel select two cameras. The editor, `blueprint.validate` and the viewer give it. |
 | `program.binding_not_allowed` | A file declares a binding, or a pass writes a tensor input |
 | `program.reserved_name` | A file declares a reserved Caliper name or a name with a double underscore |
@@ -628,7 +628,7 @@ The editor, the script and the viewer refuse a piece with a stable code before a
 | `program.resources_unavailable` | The attached script takes no pieces |
 | `program.browser_refused` | WebGPU refused a module or pipeline in Caliper Web |
 
-The manifest check holds every pass to the default limits of WebGPU, thus a piece that runs in the app also runs in Caliper Web. One stage binds at most 8 storage buffers. As a result, the published resources, buffer inputs, and draw buffers of a piece number at most 7 beside the selection. The derive half counts the storage buffers of each pass after compilation, because a pass binds only what its entry point uses.
+The manifest check applies default WebGPU limits. Browser support also depends on the available device and the draw implementation. One stage binds at most 8 storage buffers. Published buffers, buffer inputs and draw buffers share seven slots beside the selection. The check counts published textures separately. The derive half counts the storage buffers of each pass after compilation, because a pass binds only what its entry point uses.
 
 ## Caliper Web
 
@@ -637,11 +637,11 @@ On a WebGPU device in compatibility mode without vertex storage, Caliper Web rep
 
 Caliper Web runs the same draw half from the same WGSL and the same declaration. It receives each draw half as `PROGRAM` from the script and the resources as `RESOURCE`. It checks names, files, imports, and the hash with the same code that the app compiles. A hash that differs from the pin refuses the program. It then gives each composed module to WebGPU. A compilation message or a refused pipeline refuses the program with `program.browser_refused`, and the line maps back to its file.
 
-Caliper JS has no compiler of its own, because WebGPU keeps each draw inside its bindings. The instrument page reads its blueprint and resources through `page.snapshot`. The WebAssembly blueprint runtime draws its pieces. A program of a foreign blueprint stays in review there until the app reviews it. Caliper JS keeps no step history and draws the newest version of each resource. It keeps a version only of a resource that the piece publishes, with at most the declared count and bytes, and it holds at most 16 programs of a script within a 512 MiB total budget. Without timestamps, the frame time stays unknown, and only 30 frames in a row over 250 ms record a `program.draw_over_time` warning. The rules of late frames apply as in the app. Three late frames in a row give a workspace or inline piece the same warning, and a frame that is not done after 30 s stops it with `program.draw_timeout`.
+Caliper JS has no compiler of its own, because WebGPU keeps each draw inside its bindings. The instrument page reads its blueprint and resources through `page.snapshot`. The WebAssembly blueprint runtime draws its pieces. A program of a foreign blueprint stays in review there until the app reviews it. Caliper Web retains versions of published resources and selects a version for the cursor step. It keeps a version only of a resource that the piece publishes, with at most the declared count and bytes, and it holds at most 16 programs of a script within a 512 MiB total budget. Without timestamps, the frame time stays unknown, and only 30 frames in a row over 250 ms record a `program.draw_over_time` warning. The rules of late frames apply as in the app. Three late frames in a row give a workspace or inline piece the same warning, and a frame that is not done after 30 s stops it with `program.draw_timeout`.
 
 ## Builder Pane
 
-The palette of the builder pane has a group Pieces. It lists one row for each entry of `piece.list`, named `<name>@<version>`, with the source of the piece and its description. The pane refreshes the list when a piece command changes the workspace.
+The palette of the builder pane has a group Pieces. The palette lists pieces by `<name>@<version>` with their source and description. It omits built-in `panel_*` and `control_*` pieces. The pane refreshes the list when a piece command changes the workspace.
 
 The row menu has Show Source and Fork. A workspace row also permits New Version and Remove.
 Show Source displays each file as read-only text. Fork asks for the new workspace name.
@@ -663,9 +663,9 @@ These parts are not built, and the pieces do not depend on them.
 
 - Custom blend factors, targets wider than eight bits, indirect draws, storage textures, multisampling and node materials.
 - A derive half that reads the output of another derive half.
-- Kept versions in Caliper Web, which draws the newest version of each resource.
+
 - Resources as catalog sources, and recordings of resources.
-- The derive half on a platform other than Metal.
+
 - A preview of a piece from its sample.
 
 Two points need care when a piece is written. Without multisampling, geometry thinner than one pixel aliases, thus a width of at least one pixel times the pixel ratio keeps it visible. The timestamp query is optional in WebGPU, thus a browser without it does not know the frame time, and it warns on a draw only when frames exceed 250 ms.
