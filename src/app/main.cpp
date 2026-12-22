@@ -146,8 +146,9 @@ int main(int argc, char** argv) {
     // --hidden or CALIPER_HIDDEN=1: the real app with its window never shown,
     // a testing aid, which never uses your own app-data folder: without
     // CALIPER_DATA_DIR it stops at the first lookup (../protocol/base/app_paths.h, THE GUARD).
+    // A headless session has no window to hide, so it ignores CALIPER_HIDDEN.
     const char* hidden_env = std::getenv(caliper_env::kHidden);
-    const bool hidden = cl.hidden || (hidden_env && std::strcmp(hidden_env, "1") == 0);
+    const bool hidden = cl.hidden || (!cl.headless && hidden_env && std::strcmp(hidden_env, "1") == 0);
     if (hidden) {
         static const std::string hidden_env_guard =
             std::string("the hidden app (") + caliper_env::kHidden + "=1)";
@@ -157,16 +158,18 @@ int main(int argc, char** argv) {
     if (shell_env.ran && !shell_env.ok) {
         std::fprintf(stderr, "caliper: login shell environment skipped (%s)\n", shell_env.error.c_str());
     }
-    CaliperApp app(cl.instrument_dirs, hidden);
+    CaliperApp app(cl.instrument_dirs, hidden, cl.headless);
     app.choose_launch_workspace(cl);
     // initialize() prints its own refusal, such as the renderer's.
     if (!app.initialize()) return 1;
     // A signal handler can set sig_atomic_t. The frame thread must close
-    // the window and flush checkpoints. Only the hidden app takes Ctrl+C.
+    // the window and flush checkpoints. Only the hidden app and a headless
+    // session take Ctrl+C: neither has a window that a person can close.
     static volatile std::sig_atomic_t stop_requested = 0;
     const auto request_stop = [](int) { stop_requested = 1; };
     void (*old_int)(int) = SIG_DFL;
-    if (hidden) old_int = std::signal(SIGINT, request_stop);
+    const bool takes_interrupt = hidden || cl.headless;
+    if (takes_interrupt) old_int = std::signal(SIGINT, request_stop);
     const auto old_term = std::signal(SIGTERM, request_stop);
     app.start_session(cl);
     if (caliper_host::api_wanted(cl)) app.start_api(cl);
@@ -175,6 +178,6 @@ int main(int argc, char** argv) {
     app.run(stop_requested);
     app.cleanup();
     std::signal(SIGTERM, old_term);
-    if (hidden) std::signal(SIGINT, old_int);
+    if (takes_interrupt) std::signal(SIGINT, old_int);
     return 0;
 }

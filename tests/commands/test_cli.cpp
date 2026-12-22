@@ -135,6 +135,23 @@ TEST_CASE("cli: --hidden starts the app or dev with the window never shown") {
     CHECK(parse({"--hidden=1"}).error == "--hidden takes no value");
 }
 
+TEST_CASE("cli: --headless starts the app or dev with no window and needs --api") {
+    auto app = parse({"--headless", "--api"});
+    CHECK(app.error.empty());
+    CHECK(app.headless);
+    CHECK(app.command == Command::Run);
+    CHECK_FALSE(app.hidden);
+    CHECK_FALSE(parse({"--api"}).headless);
+    auto dev = parse({"dev", "/a", "--headless", "--api", "--api-port", "8765"});
+    CHECK(dev.error.empty());
+    CHECK(dev.headless);
+    CHECK(parse({"--headless"}).error == "--headless needs --api");
+    CHECK(parse({"--headless", "--hidden", "--api"}).error == "--hidden needs a window and --headless has none");
+    CHECK(parse({"shot", "--headless", "--launch", "x", "--out", "x.png", "--api"}).error ==
+          "--headless applies only to starting the app and dev");
+    CHECK(parse({"--headless=1", "--api"}).error == "--headless takes no value");
+}
+
 TEST_CASE("cli: subcommands and their operands parse") {
     CHECK(parse({}).command == Command::Run);
     CHECK(parse({"--help"}).command == Command::Help);
@@ -485,8 +502,8 @@ TEST_CASE("cli: the usage names --url, --api, --allow-control and --hidden") {
           std::string::npos);
     CHECK(u.find("caliper serve [--port <n>] [--token-file <file>] [--assets <dir>] [--allow-control]") !=
           std::string::npos);
-    CHECK(u.find("[--hidden]\n               [--workspace <dir>]\n") != std::string::npos);
-    CHECK(u.find("[--hidden] [--workspace <dir>]\n") != std::string::npos);
+    CHECK(u.find("[--hidden]\n               [--headless] [--workspace <dir>]\n") != std::string::npos);
+    CHECK(u.find("[--hidden] [--headless] [--workspace <dir>]\n") != std::string::npos);
     CHECK(u.find("[--allow-control]]\n                    [--workspace <dir>]\n") != std::string::npos);
 }
 

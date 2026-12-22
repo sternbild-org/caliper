@@ -4,9 +4,9 @@ The `caliper` executable starts Caliper App and also takes subcommands, which ma
 
 ```text
 usage: caliper [--instruments <dir>]... [--url <link|->] [--api [--api-port <n>] [--api-token-file <file>] [--allow-control]] [--hidden]
-               [--workspace <dir>]
+               [--headless] [--workspace <dir>]
        caliper dev <folder> [--instruments <dir>]... [--url <link|->] [--api [--api-port <n>] [--api-token-file <file>] [--allow-control]]
-                   [--hidden] [--workspace <dir>]
+                   [--hidden] [--headless] [--workspace <dir>]
        caliper list [--instruments <dir>]... [--workspace <dir>]
        caliper check <folder>
        caliper install <folder>
@@ -116,6 +116,21 @@ Both test variables work only in this mode. At start-up the app prints one line 
 [hidden] the window is not shown (visible 0, focused 0, background policy 1, framebuffer 2560x1600)
 ```
 
+### Headless Session
+
+`--headless` starts a headless session. This is the app with no window: it draws each frame into the offscreen canvas of its renderer, and it needs no display server. The session has the same frame loop, command queue, model runner and builder session as the app. [Caliper API](../agents/http-api.md) is its only client, thus `--headless` needs `--api`. The option is accepted when starting the app and with `dev`, and it takes no value. It is a usage error with `--hidden`, which asks for a window, and with any other subcommand.
+
+The session differs from the app in these points:
+
+- The app does not start GLFW. Thus it needs no X11 or Wayland server, and it shows no menu bar, no Dock icon and no native file chooser.
+- The canvas is 1280 by 800 pixels at a scale of 1, unless `CALIPER_WINDOW_SIZE` sets another size. `capture.frame` and `GET /v0/capture.png` return the frame that the session draws after the call.
+- The frame loop draws at most 60 frames a second, as the live page does, because no display paces it.
+- The app reads and writes no `imgui.ini`.
+- SIGINT and SIGTERM end the session in its normal order: Caliper API stops, the managed runs end, the session saves its checkpoint, and the app removes `api.json`.
+- The session ignores `CALIPER_HIDDEN`, and the test variables of the hidden window do not apply.
+
+On Linux the renderer is Vulkan, and it selects the Vulkan device that matches the CUDA device. If the renderer cannot start, the app exits with 1, as it does with a window ([No Fallback Renderer](../instruments/rendering.md#no-fallback-renderer)).
+
 ## Search Order
 
 The app, `caliper dev`, `caliper list` and `caliper shot` search these folders, in this order:
@@ -192,7 +207,7 @@ Prints the usage to standard output and exits with 0. `-h` and `help` do the sam
 |---|---|
 | 0 | Success. |
 | 1 | A check failed, nothing was found, or a file operation failed. The app and `dev` also exit with 1 when the renderer cannot start or `CALIPER_RENDERER=gl` is set. `build` also exits with 1 when CMake, a compiler, or Caliper SDK is absent or the build fails. `dev` exits with 1 when its folder is not a folder. `shot` exits with 1 when its instrument cannot launch, enters quarantine, cannot draw offscreen, or when Caliper API cannot listen or cannot use its token file. `serve` exits with 1 when it cannot listen or cannot use its token file or assets folder. `setup` exits with 1 when no private Python environment or `uv` binary exists or when installation or removal fails. `demo` exits with 1 when a demo action fails, when a required tool is absent, or when you decline a license prompt. On Windows, `serve`, `build`, `setup`, `demo`, `--api` and `--url` exit with 1 before anything starts ([Windows Limits](#windows-limits)). A test or hidden run that would use your own app-data folder exits with 1 too: the hidden app, and `shot` in a test run, without `CALIPER_DATA_DIR` ([App-Data Folder](folders-and-environment.md#app-data-folder)). |
-| 2 | The command line is wrong. Causes are an unknown command or option, a missing or extra operand, and `--instruments`, `--url`, `--api`, `--api-port`, `--api-token-file`, `--hidden` or `--workspace` with a subcommand that does not take it. More causes are `--url` without a link or given twice, `--workspace` without a folder or given twice, `--api-token-file` without a file or given twice, and `--api-port`, `--api-token-file` or `--allow-control` without `--api` when starting the app, `dev` or `shot`. Others are an option of `shot`, `serve`, `setup` or `demo` with another subcommand, `setup --remove` without a feature name, an unknown `setup` feature name, `--python` with `--list`, `--json` or `--remove`, operands with `setup --list`, `setup --python` or `setup --json`, an invalid `demo` action or option combination, a missing or unusable value of `--launch`, `--out`, `--size` or `--frames`, a port out of range, a URL given to `install`, and a name that `new` cannot use. For an unknown command or option and for wrong operands, the usage follows the error on standard error. |
+| 2 | The command line is wrong. Causes are an unknown command or option, a missing or extra operand, and `--instruments`, `--url`, `--api`, `--api-port`, `--api-token-file`, `--hidden`, `--headless` or `--workspace` with a subcommand that does not take it. More causes are `--url` without a link or given twice, `--workspace` without a folder or given twice, `--api-token-file` without a file or given twice, and `--api-port`, `--api-token-file` or `--allow-control` without `--api` when starting the app, `dev` or `shot`. `--headless` without `--api`, and `--headless` with `--hidden`, are usage errors too. Others are an option of `shot`, `serve`, `setup` or `demo` with another subcommand, `setup --remove` without a feature name, an unknown `setup` feature name, `--python` with `--list`, `--json` or `--remove`, operands with `setup --list`, `setup --python` or `setup --json`, an invalid `demo` action or option combination, a missing or unusable value of `--launch`, `--out`, `--size` or `--frames`, a port out of range, a URL given to `install`, and a name that `new` cannot use. For an unknown command or option and for wrong operands, the usage follows the error on standard error. |
 
 ## Windows Limits
 
