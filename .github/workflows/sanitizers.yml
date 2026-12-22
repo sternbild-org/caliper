@@ -225,13 +225,13 @@ jobs:
           version=$(sed -n 's/^UV_VERSION="\([^"]*\)"$/\1/p' tools/install.sh)
           python3 -m pip install "uv==${version:?}"
       - uses: ./.github/actions/agent-python
-      # The runner starts CPU model and interpretation scripts. Both import
-      # torch in the child, even though the native build needs no LibTorch.
+      # The runner imports caliper.interp, which checks its full extra
+      # before it starts the service. The native build needs no LibTorch.
       - name: Model Runner Python
         run: |
           python="$RUNNER_TEMP/agent-py/bin/python"
-          "$python" -m pip install "torch==$ACCEPTANCE_TORCH_VERSION"
-          "$python" -c "import torch, caliper.interp._memory"
+          uv pip install --python "$python" -r pyproject.toml --extra interp "torch==$ACCEPTANCE_TORCH_VERSION"
+          "$python" -c "import torch; from caliper.interp._service import register_service; register_service()"
       - id: sccache
         uses: ./.github/actions/compiler-cache
       # The sanitizer runtime must observe allocations and frees. DuckDB's
@@ -262,7 +262,7 @@ jobs:
           python3 tools/sanitizer_expectations.py "$SANITIZER" tools/sanitizer-expectations.txt \
             "$build/sanitize-junit-test-cpu.xml" --require-doctest \
             --reports-dir "$build/sanitizer-reports-test-cpu" --ctest-exit-code "$rc"
-      - if: ${{ !cancelled() }}
+      - if: ${{ !cancelled() && steps.build.outcome != 'skipped' }}
         uses: actions/upload-artifact@v7
         with:
           name: sanitizer-${{ github.job }}
