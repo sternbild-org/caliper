@@ -33,7 +33,7 @@ N-pairs-<sender>-mps-1024<tag>.json, where <sender> is native or python.
 from __future__ import annotations
 
 import argparse
-import ctypes
+from bench_platform import foreground
 import json
 import os
 import sys
@@ -62,8 +62,7 @@ def main() -> int:
     ap.add_argument("--max-load", type=float, default=8.0, help="highest 1-minute load average of a pair")
     ap.add_argument("--max-wait", type=float, default=600.0, help="seconds to wait for it before a pair")
     a = ap.parse_args()
-    if sys.platform == "darwin":                     # as a training script at the front would run
-        ctypes.CDLL("/usr/lib/libSystem.dylib").pthread_set_qos_class_self_np(0x21, 0)
+    foreground()
     import numpy as np
     import torch
     import bench_net as B
