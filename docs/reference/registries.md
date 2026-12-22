@@ -27,6 +27,8 @@ The generator writes these bound code files:
 - From `registry/names.toml`, `tools/registry.py` generates `src/core/names_gen.h`, `sdk/python/caliper/_names_gen.py`, and `sdk/js/names.gen.ts`.
 - From `registry/codes.toml`, `tools/registry.py` generates `src/protocol/caliper_codes.gen.h`, `sdk/python/caliper/_codes_gen.py`, and `sdk/js/codes.gen.ts`.
 - From `registry/demos.toml`, `tools/registry.py` generates `src/cli/demos_gen.h`, `src/cli/demos.gen.json`, and `sdk/python/caliper/_demos_gen.py`.
+- From `registry/devices.toml`, `tools/registry.py` generates `src/compute/devices_gen.h`, `src/compute/devices.gen.cmake`, `sdk/python/caliper/_devices_gen.py`, `sdk/js/devices.gen.ts`, `sdk/instrument/include/caliper/services/device_v1.h`, `sdk/cpp/include/caliper/caliper.hpp`, and `sdk/cpp/include/caliper/embed.hpp`.
+- From `registry/events.toml`, `tools/registry.py` generates `src/core/events_gen.h` and `src/core/events_json.gen.h`.
 
 Drift verification protects both generated files and standalone literal copies during local work and continuous integration.
 In check mode, `tools/registry.py` renders every full generated file, every marked Markdown block, and this index page in memory.
@@ -44,12 +46,14 @@ Each row below links to the canonical source file on GitHub and lists its genera
 |---|---|---|---|
 | Versions and Epochs | [`registry/versions.toml`](https://github.com/sternbild-org/caliper/blob/main/registry/versions.toml) | Active contract epochs, package versions, protocol versions, and format versions. | [Compatibility and Epochs](../development/compatibility-and-epochs.md) |
 | Environment Variables | [`registry/env.toml`](https://github.com/sternbild-org/caliper/blob/main/registry/env.toml) | Environment variables that configure host paths, sessions, renderers, tests, and agents. | [Folders and Environment](folders-and-environment.md) |
-| Product and Surface Names | [`registry/names.toml`](https://github.com/sternbild-org/caliper/blob/main/registry/names.toml) | Canonical product, component, CLI, and protocol names across code and documentation. | [Naming](naming.md), [Glossary](glossary.md) |
+| Names and Terms | [`registry/names.toml`](https://github.com/sternbild-org/caliper/blob/main/registry/names.toml) | Product names, identifier rules, shared strings, glossary terms, and retired words with their replacements. | [Naming](naming.md), [Glossary](glossary.md) |
 | Product Limits | [`registry/limits.toml`](https://github.com/sternbild-org/caliper/blob/main/registry/limits.toml) | Runtime memory budgets, progress watchdogs, streaming rules, input bounds, and tuning constants. | [Product Limits](limits.md) |
 | Examples | [`registry/examples.toml`](https://github.com/sternbild-org/caliper/blob/main/registry/examples.toml) | External example repositories, pinned commits, system requirements, run steps, and media paths. | [Examples](../examples/index.md), the site Examples page (Pages build) |
 | Diagnostic and Refusal Codes | [`registry/codes.toml`](https://github.com/sternbild-org/caliper/blob/main/registry/codes.toml) | Stable error, refusal, and diagnostic codes across commands, loaders, and pieces. | [Refusal Codes](refusal-codes.md) |
 | Demo Catalog | [`registry/demos.toml`](https://github.com/sternbild-org/caliper/blob/main/registry/demos.toml) | Built-in and external demos, pinned commits, Python features, licenses, and asset downloads. | None (verified in place) |
 | Offerings | [`registry/offerings.toml`](https://github.com/sternbild-org/caliper/blob/main/registry/offerings.toml) | Caliper offerings, summaries, availability status, order, and documentation paths. | The site Offerings page and header menu (Site and Pages builds) |
+| Device Kinds | [`registry/devices.toml`](https://github.com/sternbild-org/caliper/blob/main/registry/devices.toml) | Public device values, DLPack device types and adapter folders. | None (verified in place) |
+| Command Events | [`registry/events.toml`](https://github.com/sternbild-org/caliper/blob/main/registry/events.toml) | Event kinds, public fields and state records for jobs and the app. | [Run Control and Events](../agents/run-control-and-events.md), [Caliper Net](wire-protocol.md) |
 
 ## Generated Reference Pages
 

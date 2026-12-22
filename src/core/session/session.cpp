@@ -592,6 +592,7 @@ Session::Open Session::open(const std::string& workspace, SessionOptions options
     try {
         std::unique_ptr<Session> s(new Session());
         Impl& im = *s->impl_;
+        im.events = options.events ? options.events : std::make_shared<EventRing>();
         im.options = std::move(options);
         // The person's settings that set what an agent may do: no command
         // writes, replaces or removes them (loaders/paths.h).
@@ -939,7 +940,10 @@ void Session::close() {
     if (impl_->queue) impl_->queue->shutdown();
     if (impl_->registry) impl_->registry->stop_commands();
     if (impl_->state_writer) impl_->state_writer->close();
-    impl_->events->close();  // wakes a caller held in wait_for_events()
+    // Only the creator closes the ring. A failed open may share it with
+    // the host job that must still publish the failure.
+    if (impl_->events && !impl_->options.events) impl_->events->close();
+    else if (impl_->queue) impl_->events->end_session();
     if (impl_->registry) impl_->registry->set_journal(nullptr);
     if (impl_->journal) impl_->journal->close();
     impl_->checkpoint_owner.reset();

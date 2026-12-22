@@ -7,11 +7,10 @@
 
 import { hasAudioQueryFlag } from '../../../sdk/js/client/audio.js';
 
-export const AUDIO_MIN_SAMPLE_RATE = 8000;
-export const AUDIO_MAX_SAMPLE_RATE = 192000;
-export const AUDIO_MAX_CHANNELS = 2;
-export const AUDIO_MAX_FRAMES = 16_760_832;
-export const AUDIO_MAX_PAYLOAD_BYTES = 67_043_328;
+// Caliper Net audio limits match the native wire decoder.
+const AUDIO_MIN_SAMPLE_RATE = 8000;
+const AUDIO_MAX_SAMPLE_RATE = 192000;
+const AUDIO_MAX_PAYLOAD_BYTES = 67_043_328;
 export const DEFAULT_MAX_CLIPS = 16;
 export const DEFAULT_MAX_BYTES = 64 * 1024 * 1024;
 export const MAX_ACTIONS_PER_FRAME = 16;
@@ -55,7 +54,7 @@ export interface UiAudioInfo {
 }
 
 /** Diagnostic snapshot of the bounded AudioBuffer LRU cache. */
-export interface AudioCacheStats {
+interface AudioCacheStats {
   clips: number;
   bytes: number;
   maxClips: number;
@@ -73,7 +72,7 @@ export interface CachedAudioBuffer {
   readonly sanitizedSamples: number;
 }
 
-export interface WebAudioPlayerOptions {
+interface WebAudioPlayerOptions {
   /** Base URL used to resolve /<apiPrefix>/audio requests. */
   base: URL | string;
   /** Bearer token string or getter returning the current session/viewer token. */

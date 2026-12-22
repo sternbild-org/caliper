@@ -259,7 +259,10 @@ Composed compose_draw(const blueprint::Piece& piece, const Resolved& resolved, s
 //    the text table, the params' ranges, the samples, and check_web_limits().
 //    The first failure is the verdict, with `where` its key path, such as
 //    draw.passes[1].target.
-Verdict check_piece_manifest(const blueprint::Piece& piece);
+//    A host with a Luau compiler supplies the source check. A format-only
+//    caller still checks the UI table, the file and its size.
+using LuauSourceCheck = Verdict(std::string_view source, std::string_view piece);
+Verdict check_piece_manifest(const blueprint::Piece& piece, LuauSourceCheck* check_source = nullptr);
 // 4. One file: its size limit (piece.bad_path above it, as Piece Files
 //    says), no directive, no @group or @binding, and no declaration of
 //    caliper or a caliper_, Caliper or CALIPER_ name or of a name with "__".

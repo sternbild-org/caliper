@@ -10,6 +10,7 @@
 // on the HostRenderer interface only (header), so unit tests drive it with a
 // stub renderer and no window.
 #include "gpu/colormaps/colormap_ref.h"
+#include "compute/device/device_adapter.h"
 #include <caliper/tensor.h>
 #include <caliper/services/tensor_bridge_v1.h>
 #include <caliper/services/tensor_bridge_v1_1.h>
@@ -24,6 +25,9 @@ namespace caliper_host {
 
 class HostRenderer;
 
+// A zero extent rejects an invalid shape, stride or element type.
+uint64_t tensor_extent_bytes(const CaliperTensor& t);
+
 // ---- Built-in 256-entry RGBA8 colormap LUTs & CPU reference conversions ----
 // Declared in ../../gpu/colormaps/colormap_ref.h (included above) so gfx headers depend
 // downward on gfx/ rather than pulling tensor_bridge.h back up.
@@ -37,7 +41,10 @@ void        bridge_clear_last_reject();
 
 class TensorBridge {
 public:
-    explicit TensorBridge(HostRenderer& renderer);
+    // Resolve at construction. Standalone colormap tools link the conversions
+    // without a device registry or a renderer.
+    using Lookup = caliper::device::DeviceAdapter* (*)(CaliperDeviceKind);
+    explicit TensorBridge(HostRenderer& renderer, Lookup lookup = caliper::device::find);
 
     // caliper.tensor_bridge.v1 ops. Returns 0/false on an acceptance-rule
     // violation (reason emitted via log; never a misinterpreted texture).
@@ -128,6 +135,7 @@ private:
     };
 
     HostRenderer&                          renderer_;
+    Lookup                                 lookup_;
     CaliperDeviceKind                      active_device_;  // backend's device
     std::unordered_map<uint64_t, Entry>    entries_;
     std::unordered_map<uint64_t, ImportedAlloc> imported_;   // alloc id -> entry

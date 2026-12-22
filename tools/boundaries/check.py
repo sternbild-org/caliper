@@ -1,4 +1,4 @@
-"""Reject boundary violations and compare the remaining migration lists."""
+"""Reject boundary violations and compare the remaining platform conditions."""
 
 import argparse
 from collections import Counter
@@ -50,6 +50,17 @@ def git(*args):
     return subprocess.check_output(["git", *args])
 
 
+def moved_conditions(previous, findings, moves):
+    # Git reports a copy when a test runner stays behind after its cases move.
+    # Transfer a file's counts at most once, and only if none remain there.
+    current = {path for path, _ in findings}
+    destinations = {}
+    for old, new in moves:
+        if old not in current and new in current:
+            destinations.setdefault(old, new)
+    return Counter((destinations.get(path, path), detail) for path, detail in previous.elements())
+
+
 def check(tool, baseline, base):
     findings = Counter(tool.scan(Path(".")))
     previous = original = None
@@ -66,6 +77,12 @@ def check(tool, baseline, base):
                 if archive.wait():
                     raise RuntimeError(f"Cannot read sources at {base}")
             previous = Counter(tool.scan(Path(folder)))
+        if original is None:
+            # Before the first list, compare moved tests with their source.
+            # Once the list exists, compare exact paths without remapping.
+            changes = git("diff", "-B", "-M", "--diff-filter=RC", "--name-status", "-z",
+                          base, "--", *tool.FOLDERS).decode().split("\0")
+            previous = moved_conditions(previous, findings, zip(changes[1::3], changes[2::3]))
     lines = baseline.read_text().splitlines()
     errors = list(compare(findings, lines, previous, original))
     print(f"{baseline}: {findings.total()} violations in {len(lines)} listed files")
@@ -81,9 +98,8 @@ def main():
     options.add_argument("--write", action="store_true", help="record current paths for migration")
     args = parser.parse_args()
     tool = import_module(f"tools.boundaries.{args.name}.check")
-    # Both packages must work in isolation. Check every import in the
-    # proposed tree without reference to earlier violations.
-    if args.name in ("python", "web"):
+    # Includes and imports must pass without migration exceptions.
+    if args.name != "platform":
         if args.base or args.write:
             parser.error(f"{args.name} has no baseline")
         findings = list(tool.scan(Path(".")))

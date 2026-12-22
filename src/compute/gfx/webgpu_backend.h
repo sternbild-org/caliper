@@ -122,7 +122,7 @@ protected:
     bool on_write_texture(uint32_t slot, const void* data, uint32_t row_pitch, bool in_use,
                           std::string* error) override;
     void* on_mapped(uint32_t slot) override;
-    bool on_import_buffer(uint32_t slot, const ExternalBuffer& ext, ImportResult* r) override;
+    bool on_import_buffer(uint32_t slot, const ExternalMemory& ext, ImportResult* r) override;
     bool on_import_texture(uint32_t slot, const ExternalTexture& ext, ImportResult* r) override;
     bool on_submit(Serial s, const Frame& frame, Stats* stats, std::string* error) override;
     bool on_wait(Serial s) override;

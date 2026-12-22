@@ -1,0 +1,115 @@
+name: Unused Code
+
+on:
+  pull_request:
+  merge_group:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  # The native platforms select different sources. The File API reports
+  # target members after CMake resolves paths, variables and conditions.
+  sources:
+    strategy:
+      matrix:
+        os: [macos-15, ubuntu-24.04-arm, windows-latest]
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'  # Minimum version of Caliper Py.
+      - uses: ./.github/actions/source-cache
+        with:
+          mode: restore
+      - uses: ./.github/actions/submodule-cache
+        with:
+          mode: restore
+      - run: ./init-submodules.sh
+      - if: runner.os == 'Windows'
+        uses: ilammy/msvc-dev-cmd@v1
+      # The presets use Ninja. GLFW needs the window system headers at configure time.
+      - if: runner.os == 'Windows'
+        run: choco install ninja -y --no-progress
+      - if: runner.os == 'macOS'
+        run: brew install ninja
+      - if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ninja-build libcurl4-openssl-dev libssl-dev libgl-dev \
+            libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev \
+            libwayland-dev wayland-protocols libxkbcommon-dev libsecret-1-dev \
+            dbus-daemon gnome-keyring  # CMake registers the Secret Service test with both programs.
+      - name: Native Targets
+        run: |
+          mkdir -p build/native/.cmake/api/v1/query
+          touch build/native/.cmake/api/v1/query/codemodel-v2
+          # No src/ target requires LibTorch. Include the device tests even
+          # on a host without a GPU because this step only configures targets.
+          # Windows leaves the builder off by default. Its model runner
+          # owns the Windows child process source.
+          opts=(-DCALIPER_WITH_BUILDER=ON)
+          if [[ "$RUNNER_OS" == Linux ]]; then opts+=(-DCALIPER_TEST_VULKAN_CUDA=ON); fi
+          cmake --preset release-notorch -B build/native "${opts[@]}"
+          python tools/check_cmake_membership.py --build build/native > "$RUNNER_OS.txt"
+      # The browser has a separate CMake project. Configure it once with
+      # the compiler that produces the WebAssembly views.
+      - name: WebAssembly Targets
+        if: runner.os == 'macOS'
+        run: |
+          version=$(cat web/wasm/emscripten-version.txt)
+          git clone --depth 1 --branch "$version" https://github.com/emscripten-core/emsdk.git "$RUNNER_TEMP/emsdk"
+          "$RUNNER_TEMP/emsdk/emsdk" install "$version"
+          "$RUNNER_TEMP/emsdk/emsdk" activate "$version"
+          source "$RUNNER_TEMP/emsdk/emsdk_env.sh"
+          mkdir -p build/web/.cmake/api/v1/query
+          touch build/web/.cmake/api/v1/query/codemodel-v2
+          emcmake cmake -G Ninja -S web/wasm -B build/web
+          python tools/check_cmake_membership.py --build build/web >> "$RUNNER_OS.txt"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: members-${{ runner.os }}
+          path: ${{ runner.os }}.txt
+          if-no-files-found: error
+      - uses: ./.github/actions/source-cache
+        with:
+          mode: save
+      - uses: ./.github/actions/submodule-cache
+        with:
+          mode: save
+
+  unused:
+    needs: sources
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'  # Minimum version of Caliper Py.
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: members-*
+          path: members
+          merge-multiple: true
+      - name: CMake Membership
+        run: |
+          python tests/commands/tools/test_cmake_membership.py
+          python tools/check_cmake_membership.py --check members/{Linux,macOS,Windows}.txt
+      - name: Vulture
+        run: |
+          python -m pip install --group unused
+          git ls-files -z '*.py' | xargs -0 python -m vulture
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '26'  # Match the compiler and test environment of Caliper JS.
+      - name: Knip
+        working-directory: web
+        run: |
+          npm ci --ignore-scripts
+          npm run unused

@@ -12,8 +12,19 @@
 #include <set>
 
 #include "core/blueprint/internal.h"
+#include "core/blueprint/luau_checks.h"
 #include "core/blueprint/validate_additions.h"
 #include "protocol/caliper_codes.gen.h"
+
+namespace caliper_builder {
+namespace {
+const LuauChecks* provider = nullptr;
+}
+
+void register_luau_checks(const LuauChecks& checks) { provider = &checks; }
+const LuauChecks* luau_checks() { return provider; }
+
+}  // namespace caliper_builder
 
 namespace caliper_builder::blueprint {
 
@@ -504,7 +515,7 @@ private:
                             path + ".name");
             if (piece.description.size()) text(piece.description, path + ".description", limits::kTitleChars,
                                                TextKind::line, false);
-            programs::Verdict manifest = programs::check_piece_manifest(piece);
+            programs::Verdict manifest = check_manifest(piece);
             if (!manifest.ok()) {
                 if (manifest.where == "ui.luau") {
                     if (manifest.line)
