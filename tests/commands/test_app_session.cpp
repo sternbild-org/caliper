@@ -632,15 +632,21 @@ TEST_CASE("app session: the session ends after the job worker returns") {
     AppSession app;
     AppSession::Hooks hooks;
     bool requested = false, open = true;
+    cb::CommandQueue* queue = nullptr;
     hooks.run_job = [](const auto&, auto work) { work(); return std::string(); };
-    hooks.stop_workers = [&] { requested = true; };
+    hooks.stop_workers = [&] {
+        CHECK(queue->is_closing());
+        requested = true;
+    };
     hooks.workers_pending = [&] { return open; };
     app.start(options(temp.str("ws")), std::move(hooks));
     app.ensure_open();
     app.frame();
     REQUIRE(app.session());
     auto& events = app.session()->events();
+    queue = &app.session()->queue();
     app.begin_close({cb::EndReason::shutdown, "Caliper App closed."});
+    CHECK_FALSE(requested);
     app.frame();
     CHECK(requested);
     CHECK_FALSE(app.closed());

@@ -1,6 +1,7 @@
 #pragma once
 // The host owns the worker list. Worker faults become job failures. Each job
 // serializes its progress and end before it releases its last worker reference.
+#include "core/end.h"
 #include "core/jobs/job_events.h"
 #include "protocol/base/memory_pressure.h"
 #include <caliper/services/jobs_v1.h>
@@ -152,6 +153,7 @@ private:
         bool cancel_requested = false;
         bool pressure_stopped = false;
         std::unique_ptr<caliper_builder::JobPublication> events;
+        caliper_builder::EndReason cancel_reason = caliper_builder::EndReason::cancelled;
     };
     static JobView view_of(const Job& job, std::size_t text_bytes = std::string::npos);
     Submission start(std::string label, std::function<void(const CaliperJobControl*)> fn,

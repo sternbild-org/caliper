@@ -13,6 +13,7 @@
 
 namespace caliper_host {
 using caliper_builder::JobState;
+using caliper_builder::EndReason;
 using caliper_builder::JobEventSink;
 using caliper_builder::JobPublication;
 
@@ -38,7 +39,8 @@ std::unique_ptr<JobPublication> track(const std::weak_ptr<JobEventSink>& events)
     return {};
 }
 
-void report(const std::unique_ptr<JobPublication>& events, const JobSystem::JobView& view, JobState state) {
+void report(const std::unique_ptr<JobPublication>& events, const JobSystem::JobView& view, JobState state,
+            EndReason cancellation = EndReason::cancelled) {
     if (!events) return;
     std::string reason;
     if (state == JobState::Failed) reason = view.message.empty() ? "The job failed." : view.message;
@@ -47,7 +49,7 @@ void report(const std::unique_ptr<JobPublication>& events, const JobSystem::JobV
     std::string end;
     if (state == JobState::Done) end = caliper_builder::end_reason_name(caliper_builder::EndReason::normal);
     if (state == JobState::Failed) end = caliper_builder::end_reason_name(caliper_builder::EndReason::error);
-    if (state == JobState::Cancelled) end = caliper_builder::end_reason_name(caliper_builder::EndReason::cancelled);
+    if (state == JobState::Cancelled) end = caliper_builder::end_reason_name(cancellation);
     events->report({view.id, view.label, state, view.progress, view.message, std::move(reason), std::move(end)});
 }
 
@@ -58,7 +60,7 @@ JobState end_state(const JobSystem::JobView& view) {
 }
 
 void report_child_update(const std::unique_ptr<JobPublication>& events, const JobSystem::JobView& before,
-                         const JobSystem::JobView& view) {
+                         const JobSystem::JobView& view, EndReason cancellation = EndReason::cancelled) {
     // The child can return between two publications. Report the last change
     // before the end, but never mistake a failure reason for progress text.
     if (view.failed && !view.running) {
@@ -70,7 +72,7 @@ void report_child_update(const std::unique_ptr<JobPublication>& events, const Jo
     } else if (view.progress != before.progress || view.message != before.message || view.label != before.label) {
         report(events, view, JobState::Progress);
     }
-    if (!view.running) report(events, view, end_state(view));
+    if (!view.running) report(events, view, end_state(view), cancellation);
 }
 
 } // namespace
@@ -104,6 +106,7 @@ struct JobSystem::Job {
     mutable std::mutex mutex;
     bool pressure_stopped = false;
     std::atomic<bool> observed_cancel{false};
+    EndReason cancel_reason = EndReason::cancelled;
     bool ended = false;
     std::string message;
     std::unique_ptr<JobPublication> events;
@@ -132,12 +135,14 @@ struct JobSystem::Job {
     }
 
     void emit(JobState state) const {
-        if (events) report(events, {id, label, progress.load(), message}, state);
+        if (events) report(events, {id, label, progress.load(), message}, state, cancel_reason);
     }
 
-    void cancel() {
+    void cancel(EndReason reason = EndReason::cancelled) {
         std::lock_guard<std::mutex> lock(mutex);
-        if (!ended) block.cancelled.store(true);
+        if (ended || block.cancelled.load()) return;
+        cancel_reason = reason;
+        block.cancelled.store(true);
     }
 
     void finish(std::string failure = {}) {
@@ -366,7 +371,7 @@ bool JobSystem::update_remote_view(uint64_t id, JobView view) {
         view.message = kPressureStopped;
     }
     // The child refreshes an unchanged view to receive cancellation requests.
-    report_child_update(remote.events, remote.view, view);
+    report_child_update(remote.events, remote.view, view, remote.cancel_reason);
     remote.view = std::move(view);
     return remote.view.running && remote.cancel_requested;
 }
@@ -447,9 +452,12 @@ void JobSystem::clear_finished() {
 void JobSystem::cancel_all() {
     std::lock_guard<std::mutex> lock(mutex_);
     stopped_ = true;
-    for (auto& job : jobs_) job->cancel();
-    for (auto& [id, job] : remote_jobs_)
-        if (job.view.running) job.cancel_requested = true;
+    for (auto& job : jobs_) job->cancel(EndReason::shutdown);
+    for (auto& [id, job] : remote_jobs_) {
+        if (!job.view.running || job.cancel_requested) continue;
+        job.cancel_reason = EndReason::shutdown;
+        job.cancel_requested = true;
+    }
 }
 
 bool JobSystem::workers_pending() {

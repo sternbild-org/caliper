@@ -832,6 +832,7 @@ struct AppSession::Impl {
             }
         }
         if (!why.empty()) {
+            if (close_request && hooks.stop_workers) std::exchange(hooks.stop_workers, {})();
             say("workspace not opened: " + opt.workspace + ": " + why);
             log("workspace not opened", shown_path(opt.workspace), why);
             if (!opt.script.empty()) {
@@ -1249,8 +1250,14 @@ struct AppSession::Impl {
 
     // Called with m held at the request or at adoption, whichever comes last.
     void submit_close() {
-        auto& open = session->queue().close_steps().open;
-        open = [commands = std::move(open), pending = hooks.workers_pending] {
+        auto& steps = session->queue().close_steps();
+        // The queue closes admission before either set of workers can stop.
+        steps.cancel = [commands = std::move(steps.cancel), stop = hooks.stop_workers](
+                           const cb::DrainToken& token, const cb::End& end) {
+            if (commands) commands(token, end);
+            if (stop) stop();
+        };
+        steps.open = [commands = std::move(steps.open), pending = hooks.workers_pending] {
             return (commands && commands()) || (pending && pending());
         };
         cb::CommandInvocation command;
@@ -1469,11 +1476,17 @@ void AppSession::capture_failed(const std::string& why) {
 
 void AppSession::begin_close(cb::End end) {
     auto& im = *impl_;
-    std::lock_guard<std::mutex> lock(im.m);
+    std::unique_lock<std::mutex> lock(im.m);
     if (im.close_request || im.state == Impl::State::closed) return;
     im.close_request = std::move(end);
-    if (im.hooks.stop_workers) im.hooks.stop_workers();
-    if (im.state == Impl::State::ready) im.submit_close();
+    if (im.state == Impl::State::ready) {
+        im.submit_close();
+    } else if (im.state == Impl::State::idle || im.state == Impl::State::failed) {
+        // No queue exists. An open in progress takes this step at adoption.
+        auto stop = std::move(im.hooks.stop_workers);
+        lock.unlock();
+        if (stop) stop();
+    }
 }
 
 bool AppSession::closed() const {
@@ -1481,7 +1494,10 @@ bool AppSession::closed() const {
     std::lock_guard<std::mutex> lock(im.m);
     if (im.state == Impl::State::closed) return true;
     if (!im.close_request || im.in_flight || im.state == Impl::State::opened) return false;
-    if (!im.session) return !im.hooks.workers_pending || !im.hooks.workers_pending();
+    if (!im.session) {
+        if (im.state == Impl::State::failed && im.hooks.stop_workers) return false;
+        return !im.hooks.workers_pending || !im.hooks.workers_pending();
+    }
     return im.session->queue().is_shut_down();
 }
 

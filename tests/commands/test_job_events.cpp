@@ -744,6 +744,29 @@ TEST_CASE("events.wait reports cancellation only after the callback returns") {
     CHECK_FALSE(states.back().reason.empty());
 }
 
+TEST_CASE("a host job reports the first request that cancelled it") {
+    Bench bench("host-job-end");
+    std::promise<void> release;
+    auto resume = release.get_future();
+    const auto id = bench.jobs.submit("worker", [](void* data, const CaliperJobControl* ctl) {
+        static_cast<std::future<void>*>(data)->wait();
+        ctl->cancelled(ctl);
+    }, &resume);
+    REQUIRE(id);
+    std::string expected = "shutdown";
+    SUBCASE("the session closes first") { bench.jobs.cancel_all(); }
+    SUBCASE("a client cancels first") {
+        bench.jobs.request_cancel(id);
+        expected = "cancelled";
+    }
+    bench.jobs.cancel_all();
+    release.set_value();
+    const auto states = bench.through_end(id);
+    REQUIRE(states.back().state == JobState::Cancelled);
+    const auto events = bench.read(json::object()).at("events");
+    CHECK(events.back().at("end") == expected);
+}
+
 TEST_CASE("events.wait carries the worker failure reason") {
     Bench bench("job-failed");
     auto submitted = bench.jobs.submit("read", [] { throw std::runtime_error("Missing input"); });
