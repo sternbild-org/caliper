@@ -203,6 +203,12 @@ void CaliperApp::attach_session(const std::string& token) {
     note_live_events();   // "attached"
 }
 
+// --url: the stream to attach to once the app has started.
+void CaliperApp::attach_at_start(const std::string& link) {
+    caliper_host::StderrLine() << "[live] attaching to " << link.substr(0, link.find('?'));
+    attach_stream(link);
+}
+
 // The attach pane's stream link (wire protocol v3, live_net_source.h):
 // attach through a hosted core as for a session; a refusal (nothing
 // listens, a wrong token) stays on the landing and says why in Activity.

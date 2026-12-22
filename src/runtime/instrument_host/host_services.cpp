@@ -404,8 +404,8 @@ void services_init() {
     // on Windows): it probes the privilege-free sensors and registers the
     // readable ones into g_feed, then samples at 10 Hz. g_feed is a
     // process-lifetime static, so it exists here; the provider is JOINED in
-    // services_shutdown BEFORE any teardown (below). Both the exe (main.cpp)
-    // and the embed core (embed_core.cpp) reach this, and the start/stop pair
+    // services_shutdown BEFORE any teardown (below). Both Caliper App
+    // and the embed core reach this code, and the start/stop pair
     // survives the embed create/shutdown/create cycling. Hosts with no
     // provider (Linux/other) — g_feed keeps zero channels (honest degradation,
     // the T1 default).

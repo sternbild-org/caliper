@@ -538,8 +538,9 @@ if(WIN32)
     endfunction()
 
     caliper_compile_shader(colormap_spv.h    colormap.comp kColormapSpv)
-    add_custom_target(caliper_shaders DEPENDS
-        "${CALIPER_SPV_DIR}/colormap_spv.h")
+    add_custom_target(caliper_shaders
+        DEPENDS "${CALIPER_SPV_DIR}/colormap_spv.h"
+        SOURCES src/runtime/renderer/shaders/colormap.comp)
 
     add_library(caliper_vulkan_backend STATIC
         src/runtime/renderer/vulkan_renderer.cpp
@@ -755,6 +756,7 @@ add_executable(caliper
     src/app/application/frame_loop.cpp
     src/app/application/instruments.cpp
     src/app/application/live.cpp
+    src/app/application/ui_drivers.cpp
     src/app/application/window_input.h
     src/app/application/workspace.cpp
     src/app/api/process_start.cpp

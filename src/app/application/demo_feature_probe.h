@@ -49,5 +49,13 @@ struct DemoFeatureProbe {
     void frame();
 };
 
+// Each demo selects one interpreter. Demos that use the same interpreter
+// share its probe. A negative revision marks the initial unchecked state.
+struct DemoPythonState {
+    std::map<std::string, DemoFeatureProbe> probes;
+    std::map<std::string, std::string> interpreters;
+    int revision = -1;
+};
+
 } // namespace caliper_app
 #endif

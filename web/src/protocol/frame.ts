@@ -4,16 +4,15 @@
 import * as limits from '../limits.gen';
 import {
   CLOSE, DTYPE, DTYPE_SIZE, LIMITS, LIMITS_31, LIMITS_32, MAX_TIMELINES, MSG, PROTOCOL_MAJOR, PROTOCOL_MINOR,
-  type SessionIdentity,
 } from './messages.js';
 
 export const MAGIC = 0x574c4143; // "CALW" read as a little-endian uint32
 export const HEADER_BYTES = limits.WIRE_HEADER_BYTES;
-export const SECTION_ALIGN = limits.WIRE_SECTION_ALIGN;
+const SECTION_ALIGN = limits.WIRE_SECTION_ALIGN;
 
 export const NAME_MAX = limits.WIRE_NAME_MAX;
 export const MAX_STATS = limits.WIRE_MAX_STATS;
-export const DTYPE_NAME: Record<number, string> = { 0: 'f32', 1: 'f16', 2: 'bf16', 3: 'i64', 4: 'i32', 5: 'u8', 6: 'u16' };
+const DTYPE_NAME: Record<number, string> = { 0: 'f32', 1: 'f16', 2: 'bf16', 3: 'i64', 4: 'i32', 5: 'u8', 6: 'u16' };
 
 const LITTLE = new Uint8Array(new Uint16Array([1]).buffer)[0] === 1;
 const PATH_SEGMENT = /^[A-Za-z0-9_.-]{1,63}$/;
@@ -385,5 +384,3 @@ export function stampSections(f: Frame, isStatic: boolean, rows?: number): { sta
     bad(f.type, `'stamps' must be i64 (${rows}, T) with T from 1 to ${MAX_TIMELINES}, got dtype ${ss.dtype} shape [${ss.shape}]`);
   return { stamp: s, stamps: ss };
 }
-
-export type { SessionIdentity };

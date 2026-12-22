@@ -9239,7 +9239,6 @@ bindings = [
     "sdk/cpp/include/caliper/caliper.hpp",
     "sdk/python/caliper/_wire_frame.py",
     "web/src/protocol/messages.ts",
-    "web/src/audio/player.ts",
 ]
 
 [limit.wire_audio_max_frames]
@@ -9254,7 +9253,6 @@ bindings = [
     "sdk/cpp/include/caliper/caliper.hpp",
     "sdk/python/caliper/_wire_frame.py",
     "web/src/protocol/messages.ts",
-    "web/src/audio/player.ts",
 ]
 
 [limit.web_audio_clips]
