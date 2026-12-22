@@ -17,7 +17,7 @@ Each test has one of four kinds, and its kind sets what the test can do:
 - **Unit test.** It tests one module and uses only that module and the layers below it. It starts no process, opens no window and uses no network. It writes only to a temporary folder.
 - **Command-level test.** It submits commands to a headless session and waits for the event that proves the result. It includes no app code, opens no window and reads no log text.
 - **Interface test.** It covers only focus, input or pixels, and it states which of the three it covers. It can start the hidden app and use the GPU. It does not test a behavior that a command-level test can prove.
-- **Real-model acceptance.** It follows the path that a person uses on a real model: the app, the real demo model and the real interface. Synthetic fixtures do not replace it. It has two uses, and both stay. The [real-model gate](#local-real-model-gate) runs it before each merge. The [Plan Rules](../roadmap/plan.md#plan-rules) give its second use, the demo at the end of each plan entry.
+- **Real-model acceptance.** It follows the path that a person uses on a real model: the app, the real demo model and the real interface. Synthetic fixtures do not replace it. It has two uses, and both stay. The [real-model gate](#local-real-model-gate) runs it on `main` after each large merge, and before the merge of a pull request that touches it. The [Plan Rules](../roadmap/plan.md#plan-rules) give its second use, the demo at the end of each plan entry.
 
 The package and install checks, such as `caliper_sdk_install`, sit in `install/` under `tests/`.
 
@@ -156,19 +156,38 @@ Run `python -m pytest sdk/python/tests tests/acceptance tests/commands/interp -m
 
 ## Local Real-Model Gate
 
-Each pull request passes the real-model gate before it merges. The real-model suites are the CTest entries with the label `acceptance`. A pull request runs `caliper_dashboard_viewer_acceptance` and each real-model suite that its changed files touch. When it is not clear that a change leaves a suite alone, the pull request runs that suite. A pull request that changes only documentation touches no suite and runs none. Metal and MPS suites run on a Mac with Metal, and a feature that draws passes its acceptance there. CUDA and Linux suites, such as `caliper_vulkan_slot_acceptance`, run on a DGX Spark.
+The real-model suites are the CTest entries with the label `acceptance`. They run on `main` after each large merge, on a Mac with Metal and on a Linux machine with CUDA. When a suite fails on `main`, contributors fix the cause at once, before other work merges on top.
 
-On the Mac, configure `CALIPER_ACCEPTANCE_PYTHON` with an interpreter that has the test dependencies and native Python modules. Build the WebAssembly views for the browser suites. [Setup and Build](setup-and-build.md) gives these steps. Then put the touched suites in the pattern of the last command:
+A pull request runs the suites that it touches before it merges, on at least one of the two platforms. It touches a suite when it changes what the suite covers: the producer, the live protocol, the renderer, the instruments of the MNIST demo or the app session. When it is not clear that a change leaves a suite alone, the pull request runs that suite. The text of the pull request says which suites ran, on which platform, and which suites did not run. A pull request that touches no suite, such as a documentation change, runs none.
+
+The hosted checks run on each pull request and in the merge queue, and a merge requires them. [Workflow Selection and Merging](ci.md#workflow-selection-and-merging) in CI lists them. For a change to native code, the hosted macOS job starts the real-model suites. The hosted Mac has no GPU for PyTorch MPS, thus each suite that needs MPS reports a skip there. Only `caliper_instrument_acceptance` and `caliper_hosted_runs_acceptance` can pass there, because they need Metal for the app and no MPS for the model. The hosted Windows, Linux and sanitizer jobs run no real-model suite. Thus a pass of the hosted checks does not show that the real-model suites pass.
+
+The real-model suites need a machine with a GPU and a desktop session, although the app window stays hidden. On a Mac, the app does not start when nobody is logged in at the desktop. On Linux, the app needs a desktop session with a display. Some suites accept only Metal and report a skip on Linux, and these suites run on the Mac. The suite `caliper_vulkan_slot_acceptance` needs CUDA and runs on Linux.
+
+Configure `CALIPER_ACCEPTANCE_PYTHON` with an interpreter that has the test dependencies and native Python modules. Build the WebAssembly views for the browser suites. [Setup and Build](setup-and-build.md) gives these steps. On the Mac, configure the release preset with this command:
 
 ```sh
 cmake --preset release -DCALIPER_ACCEPTANCE_PYTHON="$PWD/.venv/bin/python"
+```
+
+On Linux, also pass the CUDA options and the CMake prefix of the installed Torch wheel, as [Linux Training Build](setup-and-build.md#linux-training-build) describes. The option `CALIPER_TEST_VULKAN_CUDA` adds `caliper_vulkan_slot_acceptance`:
+
+```sh
+torch_prefix=$(.venv/bin/python -c 'import torch; print(torch.utils.cmake_prefix_path)')
+cmake --preset release -DUSE_CUDA=ON -DCALIPER_TORCH_DIR="$torch_prefix" \
+  -DCALIPER_TEST_VULKAN_CUDA=ON -DCALIPER_ACCEPTANCE_PYTHON="$PWD/.venv/bin/python"
+```
+
+Then build and run the suites on either platform. Put the names of the suites in the pattern of the last command:
+
+```sh
 cmake --build cmake-build-release --parallel 6
 CALIPER_REQUIRE_GPU=1 CALIPER_HIDDEN=1 CALIPER_TEST_NO_WINDOW=1 CALIPER_AGENT_OFFLINE=1 \
   ctest --test-dir cmake-build-release --output-on-failure -V --no-tests=error \
-  -R '^caliper_(dashboard_viewer|<suite>|<suite>)_acceptance$'
+  -R '^caliper_(<suite>|<suite>)_acceptance$'
 ```
 
-Record a pass for each suite in the pull request. A skip fails this local gate, including a skip for a missing runtime module. Hosted CI can skip without Metal, thus its result does not replace this gate.
+For the full run on the Mac, replace the `-R` option with `-L '^acceptance$'`. A skip is not a pass in this gate, and this includes a skip for a missing runtime module.
 
 The MNIST instrument suites `caliper_mnist_agent_acceptance`, `caliper_mnist_ui_piece_acceptance` and `caliper_class_separation_acceptance` check real data in their panels and retained sources. Each fixture sets a history capacity of eight steps and fills it before the run pauses. The expected kept count comes from that capacity, and test comments identify the source. This check permits the live path to coalesce updates through its adaptive cadence.
 
