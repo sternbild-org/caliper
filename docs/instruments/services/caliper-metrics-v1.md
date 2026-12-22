@@ -14,7 +14,7 @@ Service id `caliper.metrics.v1` is a write-only metrics log that uses the Tensor
 
 The vocabulary is **experiment / run / tag / step**, as in TensorBoard. A `0` run id means error and is never valid, so check for it and skip streaming. The **step** is the x-axis, and you choose the axis when you choose the step.
 
-Use a global batch index as the step for per-batch loss. Use the same global step for accuracy that you sample every N batches, so loss and accuracy line up. A per-epoch step hides the learning transient on fast-converging datasets. The store keeps points ordered by step and returns them in that order.
+Use a global batch index as the step for per-batch loss. Use the same global step for accuracy that you sample every N batches, so loss and accuracy line up. A per-epoch step hides the learning transient on fast-converging datasets. Use `ORDER BY step` in a query that requires points in step order.
 
 ### Thread Callability
 
@@ -34,7 +34,7 @@ Metrics is an optional service, thus probe for it and stream only when it is pre
 
 ## `caliper.metrics.v1_1`
 
-`caliper.metrics.v1` is write-only across Instrument ABI and immutable. A consumer such as a Caliper C++ view part host ([Caliper C++ View Part Reference](../../cpp/embedding-api.md#host-service-access)) cannot list runs or read scalars through it. `caliper.metrics.v1_1` is the additive read revision. Its table starts with the byte-identical v1 writer prefix and appends two entries: `query` and `last_error`.
+`caliper.metrics.v1` is write-only across Instrument ABI and immutable. A consumer such as a Caliper C++ view part host ([Caliper C++ View Part Reference](../../cpp/embedding-api.md#host-service-access)) cannot list runs or read scalars through it. `caliper.metrics.v1_1` is the additive read revision. Its table preserves the v1 writer layout and appends `query` and `last_error`. The `struct_size` field gives the size of the larger table.
 
 ### Calls
 

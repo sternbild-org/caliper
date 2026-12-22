@@ -1032,10 +1032,3 @@ class NetRing:
             self.registered = False
             from . import _programs
             _programs.views_closed(self)
-
-    def views_list(self) -> list:
-        return list(self.views)
-
-    def view_kind(self, name: str) -> int:
-        v = self.views.get(name)
-        return v.kind if v is not None else 0

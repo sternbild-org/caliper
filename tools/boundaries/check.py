@@ -8,10 +8,7 @@ import subprocess
 import tarfile
 from tempfile import TemporaryDirectory
 
-from tools.move_layers import SOURCE_SUFFIXES
-
-# Include inline and CUDA headers as well as the Move's translation units.
-NATIVE = SOURCE_SUFFIXES | {".cuh", ".hxx", ".inl"}
+from tools.native_source import SOURCE_SUFFIXES
 
 
 def sources(root, folders):
@@ -21,12 +18,12 @@ def sources(root, folders):
         names = git("ls-files", "-co", "--exclude-standard", "-z", "--", *folders)
         for name in names.decode().split("\0"):
             path = Path(name)
-            if path.suffix in NATIVE and path.is_file():
+            if path.suffix in SOURCE_SUFFIXES and path.is_file():
                 yield path
         return
     for folder in folders:
         for path in (root / folder).rglob("*"):
-            if path.suffix in NATIVE and path.is_file():
+            if path.suffix in SOURCE_SUFFIXES and path.is_file():
                 yield path.relative_to(root)
 
 

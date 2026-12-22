@@ -785,8 +785,7 @@ void LiveCatalog::update(CaliperCore* core, const std::string& session, LivePubl
     if (caliper_live::Source* src = caliper_live_stream(core)) {   // 3.2 draft: the views' cadence
         if (src->retains_history())
             for (auto& f : frames)
-                f.retained = f.step.has_value() && f.kind != CALIPER_LIVE_KIND_SERIES &&
-                             f.kind != CALIPER_LIVE_KIND_HISTOGRAM;
+                f.retained = f.step.has_value() && f.kind != CALIPER_LIVE_KIND_SERIES;
         for (auto& f : frames)
             if (f.kind == CALIPER_LIVE_KIND_SERIES && f.has_payload && !f.shape.empty() && f.shape[0] > 0) {
                 const std::size_t count = static_cast<std::size_t>(f.shape[0]);

@@ -58,7 +58,7 @@ The header-only adapter `<caliper/torch.hpp>` provides `caliper::from_torch(cons
 | Input Device | Copy at Conversion | Ownership and Host Copy |
 |---|---|---|
 | CPU | Zero bytes | Wraps `data_ptr()` and retains a `std::shared_ptr<torch::Tensor>` owner |
-| MPS (Apple Metal) | Zero bytes when contiguous | Wraps `storage().data()` as `MTLBuffer` with `storage_offset()` byte offset and attaches lazy `to_cpu` |
+| MPS (Apple Metal) | Zero bytes for a contiguous tensor with a directly supported dtype | Wraps `storage().data()` as `MTLBuffer` with byte offset `storage_offset() * dtype_size(dt)` and attaches lazy `to_cpu` |
 | CUDA | Zero host bytes | Retains the device tensor for direct Linux snapshots and provides lazy host access |
 
 For non-contiguous MPS tensors, `from_torch()` calls `.contiguous()` once on the GPU before it reads `storage().data()`. It never calls `.cpu()` or `.item()` during conversion.

@@ -44,7 +44,7 @@ The **Sessions** list in Caliper App reads `streams/` and displays each active s
 
 - The file belongs to the same user with no group or world read bits.
 - The hostname matches the name of this computer. On Linux, the boot ID and the network namespace must also match.
-- On Linux, the server holds the file lock. On macOS, the process ID and start time identify a live process.
+- On Linux, the server holds the file lock. On macOS the process ID must be live. The reader also compares start times when both are available.
 - The link targets `127.0.0.1` on the recorded port.
 
 The app removes stale files when it lists streams. Linux readers skip version 1 records because these records have no lock. To attach to an older server, use its stream link.
@@ -142,7 +142,7 @@ Start the hub on loopback port `7340` (or pass `--port <n>`, with `--port 0` for
 caliper serve
 ```
 
-To keep one viewer URL across hub restarts, store the token in a mode `0600` file. Pass that file with `--token-file` instead of putting the secret in process arguments:
+To keep the same viewer URL, reuse the port and store the token in a mode `0600` file. Pass that file with `--token-file` instead of putting the secret in process arguments:
 
 ```sh
 python3 -c "import secrets; print(secrets.token_urlsafe(24))" > ~/.caliper-hub-token
@@ -180,7 +180,7 @@ All retained hub state shares a default budget of 2 percent of physical RAM with
 
 ### Controls and Selections
 
-Hub control forwarding is disabled by default. Without `--allow-control`, the hub advertises read-only controls in `WELCOME` and answers every `CONTROL` message with `forbidden`. Start the hub with `--allow-control` to enable pause, step, parameters, actions, and interventions through the hub:
+Hub control forwarding is disabled by default. Without `--allow-control` the hub advertises read-only access. It permits supported read-only interpretation requests and refuses attempts to change the run. Start the hub with `--allow-control` to enable pause, step, parameters, actions, and interventions through the hub:
 
 ```sh
 caliper serve --allow-control
@@ -217,7 +217,7 @@ Caliper Net wire protocol 3.2 handles backpressure locally through socket drain 
 | Symptom | Cause | Remedy |
 |---|---|---|
 | The Event Log says refused, nothing listens | No server binds that port | Verify the port in the printed link |
-| The Event Log says refused, HTTP 403 | Token mismatch | Copy the current link from the script or hub |
+| The Event Log says refused, HTTP 403 | The token, host or origin failed a check | Check the current link and the allowed host and origin |
 | `caliper-viewer` exits with status 2 | Connection or session attach failed | Verify URL, token, and `&session=` value |
 | Link rejected | Host is not `127.0.0.1` or `localhost` | Use a loopback address |
 | `caliper.connect()` raises `RuntimeError` | Missing hub file or missing `caliper._netio` | Start `caliper serve` and check [Setup and Build](../development/setup-and-build.md) |

@@ -293,18 +293,26 @@ python3 tools/shaders/generate.py --check
 
 Pass `--check` to verify byte-exact agreement with committed files, or `--driver <exe>` to reuse a prebuilt `caliper-naga-driver`. Because generated shader headers stay committed, standard C++ builds need no Rust for built-in shaders.
 
+## Language Servers
+
+Configure the `release` preset before you start clangd. The root `.clangd` file points clangd to the compilation database at `cmake-build-release/compile_commands.json`. The server stores its index in `cmake-build-release/.cache/clangd/index/`. To use another preset, pass `--compile-commands-dir=<build-folder>` to your local clangd.
+
+Use the repository root as the workspace root for `pyright-langserver --stdio`. Pyright reads `[tool.pyright]` in `pyproject.toml` there. It finds Caliper Py in `sdk/python/` and its dependencies in `.venv/`.
+
+From the repository root, start the TypeScript 7 server with `web/node_modules/.bin/tsc --lsp --stdio`. Set the workspace root to `web/`. Open a TypeScript file under `web/src/` first to load `web/tsconfig.json`. This project includes `sdk/js/` and `web/test/`.
+
 ## Unused Code Checks
 
 Use the Python environment of the checkout. Install the pinned tools and run the [CI checks](ci.md#unused-code) from the repository root.
 
 ```sh
 uv pip install --group unused
-git ls-files -z '*.py' | xargs -0 python -m vulture
+python tools/check_unused_python.py
 npm --prefix web ci
 npm --prefix web run unused
 ```
 
-For the full Vulture report, add `--min-confidence 60` to the Vulture command.
+For the full Vulture report, run `git ls-files -z '*.py' | xargs -0 python -m vulture`.
 The `coverage` dependency group supplies coverage.py for Python runs.
 
 To export a target list, request the CMake codemodel before you configure the build.

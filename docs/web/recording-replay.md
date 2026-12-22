@@ -4,7 +4,7 @@ kind: procedure
 
 # Recording Replay
 
-`<caliper-replay>` replays a recorded Caliper run (`.calrec`) in a browser with no Python process and no server. It fetches the recording and WebAssembly views relative to the page and renders each view through WebGPU. When WebGPU or the module is unavailable, it shows a static screenshot instead. [First Look](../introduction/first-look.md) shows a live instance on the MNIST recording.
+`<caliper-replay>` replays a recorded Caliper run (`.calrec`) in a browser with no Python process and no server. It resolves the recording URL relative to the page and loads WebAssembly views from the module folder by default. WebGPU draws each view. When WebGPU or the module is unavailable, it shows a static screenshot instead. [First Look](../introduction/first-look.md) shows a live instance on the MNIST recording.
 
 ```mermaid
 flowchart LR
@@ -70,7 +70,7 @@ el.seekIndex(0);
 el.reset();
 ```
 
-`el.source` returns the active `ReplaySource` instance once live mode starts, or `null` otherwise. `el.debugState()` returns read-only diagnostics: `mode` (`loading`, `live`, or `fallback`), `reason`, `steps`, `stepIndex`, `currentStep`, `playing`, `readyMs`, and plate states.
+`el.source` returns the `ReplaySource` instance as soon as the element creates it, even before playback starts. Otherwise it returns `null`. `el.debugState()` returns read-only diagnostics: `mode` (`loading`, `live`, or `fallback`), `reason`, `steps`, `stepIndex`, `currentStep`, `playing`, `readyMs`, and plate states.
 
 ## Fallback Handling
 
@@ -80,13 +80,13 @@ In fallback mode, `<caliper-replay>` displays a clear notice above the `fallback
 
 | Fallback Reason | Cause |
 |---|---|
-| `insecure-context` | Page is not served over HTTPS or localhost. |
+| `insecure-context` | The adapter check failed and the browser reports an insecure context. |
 | `no-webgpu` | Browser exposes no `navigator.gpu`. |
-| `no-adapter` | Browser exposes `navigator.gpu` but returns no adapter. |
+| `no-adapter` | The browser exposes `navigator.gpu`, but the adapter request fails or returns no adapter. |
 | `wasm-unavailable` | Loader or `.wasm` bundle failed to load from `wasm-base`. |
 | `wasm-ready-timeout` | One or more plates did not finish first-frame startup within 30 seconds of visible time. |
 | `wasm-mount-failed` | A plate fell off the WebAssembly renderer. |
-| `empty-recording` | Recording parsed with zero declared views. |
+| `empty-recording` | The parser found no views after it processed the recording. |
 | `no-supported-views` | No requested view matched a kind supported by `CALIPER_VIEWS_KINDS`. |
 
 ## Single-View Replay
@@ -102,4 +102,4 @@ When `<caliper-view>` loads a multi-step recording without `no-scrubber`, it add
 
 ## MkDocs Documentation Hook
 
-This documentation site serves `<caliper-replay>` assets through `docs-theme/hooks/replay_assets.py`. That hook registers `web/docs-embed/caliper-replay.js`, `examples/mnist/recording/recording.calrec`, `web/docs-embed/mnist-fallback.png`, and any WebAssembly views found in `CALIPER_WASM_DIR` or `sdk/python/caliper/_web/` under `assets/caliper-replay/`.
+This documentation site serves `<caliper-replay>` assets through `docs-theme/hooks/replay_assets.py`. The hook registers the replay script, MNIST recording, and fallback image under `assets/caliper-replay/`. It adds the WebAssembly files only when the complete set exists in `CALIPER_WASM_DIR` or, by default, `sdk/python/caliper/_web/`.

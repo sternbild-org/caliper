@@ -1,4 +1,6 @@
-#pragma once
+#include "../../support/interp_pieces/gpu_rig.h"
+
+using namespace interp_gpu;
 
 namespace dense_cells {
 struct RectTarget {

@@ -7,7 +7,7 @@ An operator is a step of a source, like the steps `slice`, `reduce` and `normali
 id = "terrain"
 from = "act"
 transform = [
-  { op = "window", start = { control = "window", field = "lo" }, stop = { control = "window", field = "hi" } },
+  { op = "window", start = { state = "window", field = "lo" }, stop = { state = "window", field = "hi" } },
   { op = "surface", max_cells = 32768, pool = "mean" },
 ]
 ```
@@ -26,7 +26,7 @@ When the catalog gives the shape, a tensor of another rank is `blueprint.operato
 
 ## Path Operator
 
-`path` makes a polyline through the rows of a tensor with shape (R, D) and D at least 2. Its parameters are `columns`, two or three column indices with the first three as default, and `max_points`, from 2 to 1,048,576 with a default of 65,536. A column past D is `blueprint.operator_shape`.
+`path` makes a polyline through the rows of a tensor with shape (R, D) and D at least 2. Its parameters are `columns`, two or three column indices with the first three as default or both columns when D is 2, and `max_points`, from 2 to 1,048,576 with a default of 65,536. A column past D is `blueprint.operator_shape`.
 
 When R is above `max_points`, the operator keeps every s-th row, with the smallest s that fits. The output arrays are `positions` (P, 3) and `values` (P). Two columns give a `z` of 0. The value of a row is its step after a `window`, else its row index. A `lines` entity with `mode = "strip"` draws the path, and a `points` entity draws its vertices.
 
