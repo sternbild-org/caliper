@@ -10,7 +10,7 @@ This page describes two Caliper CLI subcommands. `caliper shot` writes a PNG of 
 
 Draws the Caliper App instrument page for one instrument without a window, and writes the last frame as a PNG. It draws the same page that the app draws for the instrument. The page has the page bar and the status bar. While a job runs or a failure is kept, it also has the jobs tray's strip above the status bar. All three are absent when `CALIPER_CHROMELESS=1`. The dock space fills the area they leave, with docking by role and the instrument's own frame. The tray's strip appears once a job has run for half a second. Thus a shot of an instrument that starts a job when it launches needs more than 30 frames to show it.
 
-`shot` finds the instrument in [the search order](cli.md#search-order), with the `--instruments` folders first. It launches the instrument as the app does, draws the frames at about 60 a second, and writes the last one:
+`shot` finds the instrument in [the search order](cli.md#search-order), with the `--instruments` folders first. It launches a library instrument in process, draws the frames at about 60 a second, and writes the last one:
 
 ```text
 caliper shot --instruments build --launch com.example.my-viewer --out page.png
@@ -28,7 +28,7 @@ Each option takes its value as the next argument or after `=`, as in `--size=800
 
 The page is drawn at a scale of 1, so a 1600x1000 image shows what a window of 1600 by 1000 points shows on a display without scaling. The image is opaque. As in the app, an instrument's windows do not appear in the first frame and are docked in place from the second. Give enough frames for the instrument to load what it shows.
 
-Nothing appears on screen. `shot` draws into the renderer's offscreen canvas, the canvas that the Caliper C++ view part uses in `CALIPER_CANVAS_OFFSCREEN` mode, and reads the frame back from it. It creates no window. On macOS the process has no Dock icon and no menu bar. The offscreen canvas needs Metal on macOS or Vulkan on Windows, and there is no fallback renderer. When that renderer cannot start, with `CALIPER_RENDERER=gl`, or on Linux, `shot` prints `caliper: shot cannot draw offscreen: ` followed by the renderer reason (for example `caliper: shot cannot draw offscreen: the Metal renderer could not start (no Metal device)` with a no-fallback notice, as [Renderer Refusals](refusal-messages.md#renderer-refusals) describes) and exits with 1.
+Nothing appears on screen. `shot` draws into the renderer's offscreen canvas, the canvas that the Caliper C++ view part uses in `CALIPER_CANVAS_OFFSCREEN` mode, and reads the frame back from it. It creates no window. On macOS the process has no Dock icon and no menu bar. The offscreen canvas needs Metal on macOS or Vulkan on Windows or Linux, and there is no fallback renderer. When that renderer cannot start, or with `CALIPER_RENDERER=gl`, `shot` prints `caliper: shot cannot draw offscreen: ` followed by the renderer reason (for example `caliper: shot cannot draw offscreen: the Metal renderer could not start (no Metal device)` with a no-fallback notice, as [Renderer Refusals](refusal-messages.md#renderer-refusals) describes) and exits with 1.
 
 `shot` never reads or writes the saved window layout, `imgui.ini`. Every image thus shows the layout of a first run, with each window where its dock role puts it. `CALIPER_DATA_DIR` decides where the stores and the instrument's data folder go:
 
@@ -49,7 +49,7 @@ CALIPER_COMMAND_SCRIPT=build.jsonl caliper shot --workspace ws --launch run42-da
 wrote /home/me/board.png: Run 42 at 2560x1440 after 60 frames
 ```
 
-A library instrument runs as it runs in the app: its `on_init`, its frames and any jobs it starts. Its own environment variables apply as usual. Leave them unset for an image of the instrument's first state.
+For a library instrument, the `shot` process calls `initialize` and `frame` and runs the jobs that the instrument starts. The app can run it in a child process. Its own environment variables apply as usual. Leave them unset for an image of the instrument's first state.
 
 `shot` exits with 0 when it has written the image, and with 2 for a wrong command line. It exits with 1 in these cases:
 
@@ -71,7 +71,7 @@ Runs the [Caliper Net](wire-protocol.md) hub. Producers, such as training script
 | `--port <n>` | The port to listen on, 0 to 65535. The default is 7340. 0 takes any free port. |
 | `--token-file <file>` | Read the session token from the first line of `<file>` instead of making a random one. The token must be 22 to 128 characters of `A-Z`, `a-z`, `0-9`, `_` and `-`. On macOS and Linux, the file must not be readable or writable by other users (`chmod 600`). |
 | `--assets <dir>` | Serve the browser page and its files from `<dir>`, such as `caliper/_web/` in Caliper Py. Without it, `/` answers with a short note on the page location. |
-| `--allow-control` | Forward viewer controls from [the wire protocol](run-control-messages.md#hub-forwarding) version 3.1 to the session script: pause, resume, step, parameter updates, and registered actions. This option is off by default. Without it, the hub answers every control with `forbidden`, and viewers display controls as read-only. |
+| `--allow-control` | Forward viewer controls from [the wire protocol](run-control-messages.md#hub-forwarding) version 3.1 to the session script: pause, resume, step, parameter updates, and registered actions. This option is off by default. Without it, the hub still allows `feature.*`, `trace.read`, `trace.status` and `run.eval` interpretation requests. It refuses other controls with `forbidden`. |
 
 The options with a value also take the form `--port=<n>`. They apply only to `serve`, except `--allow-control`, which takes no value and also applies with `--api` (see [Caliper API](cli.md#caliper-api)). The token is never given on the command line, where other users could read it from the process list. Without `--token-file`, the hub makes a random token of 32 characters (24 random bytes) for this run.
 
@@ -85,7 +85,7 @@ stop with Ctrl-C
 session clp-41222-9f03ab started (train.py, pid 41222)
 ```
 
-The **hub file** tells producers on the same machine where the hub is. It is `hub.json` in the app-data folder, or the path in `CALIPER_HUB_FILE` when that is set and not empty. The hub writes it when it starts, readable and writable by its owner only (mode 0600), and removes it when it stops. It holds one JSON object:
+The **hub file** tells producers on the same machine where the hub is. It is `hub.json` in the app-data folder, or the path in `CALIPER_HUB_FILE` when that is set and not empty. The hub tries to write the file at startup. On macOS and Linux, it requests mode `0600` to restrict access to the owner. On Windows, it uses the default file permissions. If the write fails, the hub prints a warning and continues. At shutdown, it tries to remove the file only if the contents still match. It holds one JSON object:
 
 | Key | Value |
 |---|---|

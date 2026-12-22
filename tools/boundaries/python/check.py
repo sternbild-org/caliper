@@ -48,11 +48,15 @@ def scan(root):
     configuration.configure()
     package = Path("sdk/python")
     sys.path.insert(0, str((root / package).resolve()))
+    # The import system answers from a loaded package before it reads the path.
+    loaded = sys.modules.pop("caliper", None)
     try:
         # CI must see edits even when a previous run left a cache.
         graph = configuration.settings.GRAPH_BUILDER.build(["caliper"], cache_dir=None)
     finally:
         sys.path.pop(0)
+        if loaded is not None:
+            sys.modules["caliper"] = loaded
     for link in violations(graph):
         path = package.joinpath(*link["importer"].split("."))
         path = path / "__init__.py" if (root / path).is_dir() else path.with_suffix(".py")

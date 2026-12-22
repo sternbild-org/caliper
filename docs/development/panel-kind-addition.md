@@ -11,7 +11,7 @@ Caliper separates five visual taxonomies across its headers and runtimes. Mixed 
 | `blueprint::Primitive` | `src/core/blueprint/blueprint.h` | Frozen at eight declarative panel kinds (`series`, `heatmap`, `points`, `histogram`, `table`, `image`, `text`, `scene`) plus `ui` |
 | `blueprint::DrawKind` | `src/core/blueprint/entity.h` | Three declarative geometry kinds inside a `scene` panel: `points`, `lines`, `surface` |
 | `blueprint::ControlKind` | `src/core/blueprint/control.h` | Frozen at three layout control widgets: `slider`, `button`, and `transport` |
-| `CaliperLiveKind` | `sdk/c/include/caliper/live.h` | Five live view payloads: `HEATMAP`, `IMAGE`, `POINTS`, `SERIES`, `HISTOGRAM` |
+| `CaliperLiveKind` | `sdk/c/include/caliper/live.h` | Six live payloads including `HEATMAP`, `IMAGE`, `POINTS`, `SERIES`, `HISTOGRAM` and `AUDIO` |
 | `PanelRenderer` | `src/runtime/blueprint_runtime/blueprint_offscreen.h` | Abstract offscreen callback interface that renders one panel to PNG for `panel.render` |
 
 ## Frozen Primitive Lowering

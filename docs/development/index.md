@@ -1,6 +1,6 @@
 # Development
 
-This section serves contributors who build, change, and test Caliper from source. Users who want to install and run Caliper start at [Installation](../introduction/installation.md). External C++ instrument authors build shared libraries against the installed `caliper-sdk` package instead of this source tree, and they start at [Instruments](../instruments/index.md). `AGENTS.md` at the repository root is the short entry file for contributors and AI agents, and it points to the pages below.
+This section serves contributors who build, change, and test Caliper from source. Users who want to install and run Caliper start at [Installation](../introduction/installation.md). External C++ instrument authors build shared libraries against the installed `caliper-sdk` package instead of this source tree, and they start at [Instruments](../instruments/index.md). The root `AGENTS.md` gives the initial read order for contributors.
 
 ```mermaid
 flowchart LR
@@ -12,7 +12,7 @@ flowchart LR
 
 ## Read Order
 
-Five pages form the reference for production work, and every other page in this section adds detail to them. Read them in this order before a first change:
+Before a first change, read the first four pages below, then the Plan and the Glossary. For interface work, also read UI Principles.
 
 1. [System Architecture](system-architecture.md) states the properties of a clean codebase, the layers, the command path, the rules for new work and the migration state.
 2. [Code Conventions](code-conventions.md) states naming, file placement, threads, errors, limits, generated files, documentation, commits and pull requests.
@@ -24,7 +24,7 @@ The [Glossary](../reference/glossary.md) gives the one name of each concept. The
 
 ## Setup
 
-[Setup and Build](setup-and-build.md) covers submodules, toolchains, CMake presets, Caliper Py extensions, Caliper JS bundles, WebAssembly views, shader generation, and documentation checks. It also holds the commands for each build and test target.
+[Setup and Build](setup-and-build.md) covers submodules, toolchains, CMake presets, Caliper Py extensions, Caliper JS bundles, WebAssembly views, shader generation, and documentation checks. [Testing](testing.md) gives the commands for individual suites.
 
 ## Subsystems
 

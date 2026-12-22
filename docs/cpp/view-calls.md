@@ -52,7 +52,7 @@ bool series(const float* values, size_t count, const std::string& name, const Se
 bool series(const TensorView& values, const std::string& name, const SeriesOptions& opts = {});
 ```
 
-Appends one scalar or a batch of float values to a named curve. Every call records all values in the network retain buffer (`kSeriesNetworkRetain` floats by default). `SeriesOptions` accepts `rate_hz` (paces local shared-memory publication) and `items` (item space name for series steps).
+Appends one scalar or a batch of float values to a named curve. With a network sender active, the call appends values to its ring buffer. The buffer retains up to `kSeriesNetworkRetain` floats by default. `SeriesOptions` accepts `rate_hz` (paces local shared-memory publication) and `items` (item space name for series steps).
 
 ## `histogram`
 
@@ -60,7 +60,7 @@ Appends one scalar or a batch of float values to a named curve. Every call recor
 bool histogram(const TensorView& values, const std::string& name, const HistogramOptions& opts = {});
 ```
 
-Bins all finite values of `values` into equal-width buckets. `HistogramOptions` holds `bins` (default `kDefaultHistogramBins`, `64`), `min` (`std::optional<double>`), `max` (`std::optional<double>`), and `rate_hz` (`std::optional<double>`).
+The histogram uses equal-width buckets. The CPU path converts inputs to `float` before it counts finite values in the effective range. `HistogramOptions` holds `bins` (default `kDefaultHistogramBins`, `64`), `min` (`std::optional<double>`), `max` (`std::optional<double>`), and `rate_hz` (`std::optional<double>`).
 
 ## `audio`
 

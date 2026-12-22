@@ -6,7 +6,7 @@ Caliper builds and checks code on GitHub Actions. The table gives the scope of e
 
 | Workflow | File | Triggers | Scope |
 |---|---|---|---|
-| Boundaries | `.github/workflows/boundaries.yml` | Each pull request and merge group | Checks [source boundaries](#source-boundaries) on the merge tree. |
+| Boundaries | `.github/workflows/boundaries.yml` | Pull requests, merge groups and pushes to `main` | Checks [source boundaries](#source-boundaries) in the checkout. |
 | Unused Code | `.github/workflows/unused.yml` | Pull requests, merge groups and pushes to `main` | Checks Python, Caliper JS and CMake target membership. |
 | Build | `.github/workflows/build.yml` | Every pull request, pushes to `main` outside docs-only paths, and manual runs | Builds and tests Caliper App, Caliper Py, builder, and Caliper SDK targets on macOS and Windows. |
 | Sanitizers | `.github/workflows/sanitizers.yml` | Every pull request, pushes to `main` outside docs-only paths, manual runs, and the nightly workflow | Runs `scope` on every pull request, runs no native job on draft or docs-only changes, and runs `asan` as one job and `tsan` as two shards on `macos-15` ([Sanitizer Workflow](#sanitizer-workflow)). |
@@ -31,7 +31,7 @@ GitHub selects most workflows of a pull request from the changed files. Those wo
 
 Sanitizers runs its scope job on every pull request, and Build on every pull request that is not a draft. Neither runs a native job on draft, docs-only, or site-only pull requests.
 
-Build, Linux, Sanitizers and the Caliper JS workflow read `tools/sanitizer_expectations.py` from the event base. Thus a proposed checker cannot select its own jobs. The checker compares the base with the merge checkout through `--check-pr-paths "$BASE_SHA" HEAD`. A missing base, a missing script or a checker failure stops the scope job.
+Build, Linux, Sanitizers, Unused Code and the Caliper JS workflow read `tools/sanitizer_expectations.py` from the event base. Thus a proposed checker cannot select its own jobs. The checker compares the base with the merge checkout through `--check-pr-paths "$BASE_SHA" HEAD`. A missing base, a missing script or a checker failure stops the scope job.
 
 The read-only `identity` job uses full history to check each commit between the event base and head. It applies the [identity rule](code-conventions.md#commits-and-pull-requests) to the original author and committer addresses without mailmap aliases. It rejects addresses outside its allow list.
 
@@ -187,17 +187,21 @@ python -m pytest -q tests/commands/interp -m "not local_model and not gpu" --str
 The [unused code rule](code-conventions.md#file-shape-unused-code-and-repeated-code) applies to source files and tests.
 The workflow reads the CMake File API after configuration on macOS, Windows and Linux.
 It also reads the separate WebAssembly project on macOS.
-The `unused` job combines the four lists because each build selects different platform files.
+The `membership` job combines the four lists because each build selects different platform files.
+
+The `unused-scope` job uses the scope checker of [Workflow Selection and Merging](#workflow-selection-and-merging) for pull requests, merge groups and pushes to `main`.
+A docs-only change skips the `sources` and `membership` jobs, and thus it uses no macOS or Windows runner.
+The `unused` job runs Vulture and Knip for every change because the documentation folders also contain Python files.
 
 Each native translation unit under `src/` must belong to a target.
 Headers can belong to a target directly, through a compile definition or through includes from a target source.
 An isolated group of headers fails the check even if the headers include each other.
 The device target names the CUDA source because the Windows build embeds its precompiled PTX.
 
-Vulture checks tracked Python files for unused imports, unused arguments and unreachable code.
-Vulture assigns those categories a confidence of 90 or 100.
-Its 60 category also reports names that external code calls, such as test fixtures and callbacks.
-Use the full report with coverage data before you remove a function.
+Vulture checks tracked Python files for unused imports and unreachable code.
+The check selects these two categories because a callback or a test fixture can require an argument that the function never reads.
+CI does not identify unused Python functions.
+Maintainers compare coverage reports from macOS and Linux, then check callers, public interfaces and callbacks by hand before they remove a function.
 
 Knip starts at the Caliper JS bundle entry points in `sdk/js/` and the page and test entry points in `web/`.
 The registry generates a complete set of constants for each language.
@@ -217,7 +221,7 @@ Remove the file exception when the device work removes the TypeScript output or 
 
 ## Source Boundaries
 
-The `boundaries` job checks the [layer rules](system-architecture.md#layers) on each pull request and merge group.
+The `boundaries` job checks the [layer rules](system-architecture.md#layers) on each pull request, merge group and push to `main`.
 It checks the proposed tree because two changes can introduce a violation together.
 Run the commands from the repository root in a Python environment.
 
@@ -228,11 +232,15 @@ Run the commands from the repository root in a Python environment.
 | Caliper JS imports | `npm ci --prefix tools/boundaries/web --ignore-scripts` | `python -m tools.boundaries.check web` |
 | Platform conditions | Python standard library | `python -m tools.boundaries.check platform` |
 
+The installer downloads `buildtools/checkdeps` from `chromium.googlesource.com` only when it has no local copy.
+The cache key uses the hash of `install.sh` because the script specifies the Chromium tag and checksum.
+After a push to `main`, the job saves the unpacked Python files in the cache for pull requests and merge groups.
+The installer verifies the checksum on every run, even when the cache supplies the files.
+
 Chromium `checkdeps` checks each include against the `DEPS` rules.
-The check compares the rules with the layer tables, [Module Dependencies](system-architecture.md#module-dependencies) and the path map of the move.
+The check compares the rules with the layer tables, [Module Dependencies](system-architecture.md#module-dependencies) and the [public interface](system-architecture.md#layers) of each module.
 Each module inherits its layer rules. Its own file blocks includes of the modules that use it.
 Use `python -m tools.boundaries.includes.deps` to generate these files after a change to the source of the rules.
-The path map identifies the public headers that left an `include/` folder.
 
 Import Linter checks [Caliper Py imports](code-conventions.md#file-placement-and-includes).
 Each violation fails the check because the base package must work without the optional dependencies.
@@ -245,15 +253,13 @@ The [platform check](system-architecture.md#architecture-properties) examines pr
 It counts each directive once, even when a condition spans lines or names more than one platform.
 An OS suffix on a file name gives no exemption because shared folders must stay independent of the OS.
 
-Every include and import must pass. Only the platform check reads `baseline.txt` beside its code.
-The file lists each path with a violation once, in sort order.
-Before the first list, Git identifies moved tests because their conditions can change paths with the tests.
-The check counts a move only when the original file retains no platform conditions.
-
-Remove a path when its last violation goes.
-The check fails on a stale path, an addition to the list or a new violation in a listed file.
-It compares the proposed tree with the event base in CI and with `HEAD` locally.
-Add `--base origin/main` to the platform command to check the full change.
+Every include and import must pass, and those checks have no exceptions.
+The platform check rejects a condition that the base does not have, because [Enforced Boundaries](../roadmap/plan.md#enforced-boundaries) still removes the present ones.
+It counts the uses of the text of each condition at the base commit and in the tree, and it fails when a count rises.
+The path is not part of the count, thus a move, a split or a removal passes with no other edit.
+The message names each new condition and the files that gained a use.
+The base is the event base in CI and the merge base with `origin/main` locally, and `--base <commit>` selects another one.
+`--list` shows the files that still hold conditions.
 Run `python -m unittest tests/commands/tools/test_boundaries.py` for the isolated cases.
 
 ## Documentation Checks

@@ -16,6 +16,7 @@
 #include <cstdlib>
 #include <fstream>
 #include <iostream>
+#include <optional>
 #include <string>
 #if CALIPER_WITH_BUILDER
 #include "core/loaders/tensor.h"
@@ -212,16 +213,16 @@ std::string CaliperApp::open_in_browser(const std::string& instrument) {
         return reason;
     };
     // A new link ends the browser session that an earlier link opened.
-    const std::string url = api_.browser_link(instrument, &why);
-    if (url.empty()) return refuse(why);
+    const std::optional<caliper_host::BrowserLink> link = api_.browser_link(instrument, &why);
+    if (!link) return refuse(why);
     if (hook) {
         std::ofstream out(hook, std::ios::app);
-        if (out) out << url << "\n";
+        if (out) out << link->url() << "\n";
         out.close();
         if (!out) return refuse("the test hook's file cannot be written");
         caliper_host::StderrLine() << "[browser] the link of " << instrument << " on " << api_address() << " went to "
                   << caliper_env::kTestOpenUrl;
-    } else if (!caliper_host::open_in_default_browser(url, &why)) {
+    } else if (!caliper_host::open_in_default_browser(*link, &why)) {
         return refuse(why);
     } else {
         caliper_host::StderrLine() << "[browser] opened " << instrument << " on " << api_address();

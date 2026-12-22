@@ -1,7 +1,14 @@
 import subprocess
 import sys
 
+import pytest
 
+
+# CMake builds the Objective-C++ embed module only on macOS.
+requires_embed = pytest.mark.skipif(sys.platform != "darwin", reason="the embed module requires macOS")
+
+
+@requires_embed
 def test_import_and_views():
     import caliper
     from caliper._versions_gen import EMBED_API
@@ -17,6 +24,7 @@ def test_import_is_lazy():
     assert out.stdout.strip() == "False"
 
 
+@requires_embed
 def test_torch_coexists():
     # The point of the torch-free libcaliper: Python's torch and the module share a process.
     import torch

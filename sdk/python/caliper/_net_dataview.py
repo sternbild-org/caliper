@@ -73,10 +73,6 @@ class Call:
                                 #   histogram  (t, bins, None, None, None)
     cache: dict = field(default_factory=dict)   # per-call scratch an engine may use
 
-    @property
-    def device(self):
-        return self.plan.device
-
 
 @dataclass(eq=False)
 class Reduced:
@@ -310,7 +306,7 @@ class DataViewEngine:
                     r = self._stats[key] = (stats, (stats[0], stats[1]))
                 stats = r[0]
                 torch.aminmax(src, out=r[1])
-            if not y.is_contiguous():            # a strided zoom: MPS copies to the host need it
+            if not y.is_contiguous():            # a strided zoom: buffer copies to the host need it
                 y = y.contiguous()
             return Reduced(y, stats=stats, stats_count=2, **common)
         if call.kind == KIND_POINTS:

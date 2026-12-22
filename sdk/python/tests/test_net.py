@@ -1397,6 +1397,42 @@ def test_viewer_resets_in_the_middle_of_a_frame(server, monkeypatch):
         assert sn.data.array().shape == (64, 64)
 
 
+@pytest.mark.parametrize("mode", ["python"], indirect=True)
+def test_ready_writer_runs_when_another_snapshot_arrives_during_publication(server, monkeypatch):
+    """The writer and the pump share a loop. A busy producer must let the writer run."""
+    published = threading.Event()
+    queued = threading.Event()
+    deliver = server.producer.deliver
+
+    def publish(pending):
+        deliver(pending)
+        # Hold the pump after it wakes the writer until the next snapshot is ready.
+        if not published.is_set():
+            published.set()
+            queued.wait()
+
+    def show(data):
+        with server.ring.immediate_publish():
+            assert caliper.show(data, name="values", rate=0)
+
+    async def go():
+        async with Client(server) as viewer:
+            first = torch.zeros(2, 2)
+            caliper.show(first, name="values")  # Register the offer before the subscription.
+            await subscribe_and_join(server, viewer, monkeypatch, 1, "values")
+            monkeypatch.setattr(server.producer, "deliver", publish)
+            try:
+                show(first)
+                published.wait()
+                show(torch.ones_like(first))
+            finally:
+                queued.set()
+            snapshot = await viewer.expect(w.Snapshot)
+            assert np.array_equal(snapshot.data.array(), first.numpy())
+
+    run(go())
+
+
 def test_shutdown_with_frames_queued(server):
     port = server.port
     W = torch.randn(2048, 2048, device=DEV)

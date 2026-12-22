@@ -4,7 +4,7 @@ import json
 import math
 from pathlib import Path
 
-import torch
+from .. import _device
 
 from .._machine_budget import CleanStop
 
@@ -57,13 +57,7 @@ def _admit_model_load(snapshot, memory, device):
         del entries
     if loaded == 0:
         raise ValueError("model admission requires nonempty weights")
-    copies = 1 if torch.device(device).type == "cpu" else 2
+    copies = 1 if _device.of(device).host else 2
     # The reserve covers loader metadata, tokenizer data, and allocator overhead.
     _admit_load(memory, copies * loaded + stored + largest + 512_000_000, "model load admission")
     return loaded, largest
-
-
-def _admit_model_transfer(memory, estimate, device):
-    loaded, largest = estimate
-    required = 0 if torch.device(device).type == "cpu" else loaded + largest
-    _admit_load(memory, required + 512_000_000, "model device admission")

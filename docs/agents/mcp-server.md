@@ -1,6 +1,6 @@
 # Caliper MCP
 
-Caliper MCP (`caliper-mcp`) is the Model Context Protocol server that lets an outside agent drive Caliper App. The agent can be Claude Code, Codex, or a program of your own. The agent starts `caliper-mcp` as a stdio server. The server exposes one tool per command of the command layer plus read-only resources. It executes each tool call through [Caliper API](http-api.md) on the loopback address. The [Side Chat](side-chat.md) hands the same executable to its chat agent.
+Caliper MCP (`caliper-mcp`) is the Model Context Protocol server that lets an outside agent drive Caliper App. The agent can be Claude Code, Codex, or a program of your own. The agent starts `caliper-mcp` as a stdio server. The server exposes tools for commands available to agents, a local `tool_schema` tool and read-only resources. App commands use [Caliper API](http-api.md) on loopback. The server answers `tool_schema` locally. The [Side Chat](side-chat.md) hands the same executable to its chat agent.
 
 ## Requirements
 
@@ -9,9 +9,9 @@ Caliper MCP (`caliper-mcp`) is the Model Context Protocol server that lets an ou
 
 While the HTTP interface runs, the app writes the **connection file** (`api.json`) in the app-data folder ([Folders and Environment](../reference/folders-and-environment.md#app-data-folder)) with mode 0600. An example path is `~/Library/Application Support/Caliper/api.json` on macOS. The app removes the file when it exits.
 
-The file holds the address and token for outside agents. That token runs commands as origin `mcp`. Each edit an outside agent makes to the open blueprint waits on an approval card in the app until you approve or deny it. The same rule holds for each command that deletes or overwrites saved data, runs a script, or starts the library of an instrument ([Command Origin](http-api.md#command-origin)). Your session token runs blueprint edits without review. The app prints it on the start line or reads it from your token file (`--api-token-file`). The app writes it to no file, and `caliper-mcp` never needs it.
+The file holds the address and token for outside agents. That token runs commands as origin `mcp`. In Ask mode, edits to the open blueprint wait for approval unless a session rule or a saved rule permits them. Accept edits and Allow all permit ordinary edits without a card. A command that runs a script or starts the library of an instrument waits for a card that no rule removes, and only Allow all runs it without one. Deletion depends on the permission mode. Overwriting a saved instrument still requires approval in Allow all ([Command Origin](http-api.md#command-origin)). Your session token runs blueprint edits without review. The app prints it on the start line or reads it from your token file (`--api-token-file`). The app writes it to no file, and `caliper-mcp` never needs it.
 
-`caliper-mcp` reads `api.json` on every call, thus its configuration needs no token or key. It also follows an app that restarts on another port. It locates the file as the app does: `--api-file` if given, otherwise `$CALIPER_DATA_DIR/api.json`, otherwise `api.json` in the OS app-data folder. Thus an agent configured once works with every run of the app that uses the same app-data folder.
+For app calls, `caliper-mcp` reads the connection file. The client configuration needs no token or key. It also follows an app that restarts on another port. It locates the file as the app does: `--api-file` if given, otherwise `$CALIPER_DATA_DIR/api.json`, otherwise `api.json` in the OS app-data folder. Thus an agent configured once works with every run of the app that uses the same app-data folder.
 
 ## Command Line
 
@@ -31,7 +31,7 @@ Standard output carries Model Context Protocol messages only. Diagnostics go to 
 
 ## Agent Configuration
 
-Every Model Context Protocol client needs the same inputs for a stdio server: the absolute path of `caliper-mcp` and its arguments. When the app uses a custom app-data folder, the client also needs `CALIPER_DATA_DIR` in its environment.
+Configure the stdio client to start `caliper-mcp`. Command-line arguments are optional. For a custom app-data folder, set `CALIPER_DATA_DIR` or specify the connection file with `--api-file`.
 
 **Claude Code** keeps project servers in `.mcp.json` at the project root:
 
