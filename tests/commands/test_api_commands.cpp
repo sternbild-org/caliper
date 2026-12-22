@@ -676,6 +676,77 @@ TEST_CASE("api commands: the browser session runs the person's instrument page, 
     CHECK(app.session->open_blueprint()->blueprint.panels.size() == 1);
 }
 
+namespace {
+
+// A run that a browser control acts on: its attachment and the values it receives.
+struct AttachedRun final : caliper_builder::RunControl {
+    std::mutex lock;
+    std::vector<std::pair<std::string, json>> sent;
+    caliper_builder::RunState state() override {
+        caliper_builder::RunState s;
+        s.attached = true;
+        s.control = true;
+        s.state = "running";
+        return s;
+    }
+    caliper_builder::Error set_param(const std::string& name, const json& value) override {
+        std::lock_guard<std::mutex> g(lock);
+        sent.push_back({name, value});
+        return {};
+    }
+    std::string control_session() const override { return "train.py/17/42/1/2"; }
+    caliper_builder::Error run_action(const std::string&) override { return {}; }
+    caliper_builder::Error pause(caliper_builder::RunPauseOp, std::int64_t) override { return {}; }
+};
+
+json control_command(uint16_t port, const std::string& name, const json& args, const std::string& context) {
+    const std::string body = args.dump();
+    const std::string extra = bearer("ui") + "Content-Type: application/json\r\nContent-Length: " +
+                              std::to_string(body.size()) + "\r\n" + context;
+    const Response r = read_response(send_request(port, "POST", "/v0/commands/" + name, extra, body));
+    INFO(r.status << " " << r.body);
+    REQUIRE(r.status == 200);
+    return r.value();
+}
+
+}  // namespace
+
+// A control in the browser window gives its command the context that the app
+// window gives (api_server.h, THE COMMAND LAYER): the command layer refuses a
+// value for a run that the control did not show, keeps a drag value out of the
+// journal and records the release with the control's id.
+TEST_CASE("api commands: a browser control acts on the run that it showed, as a control of the app window") {
+    SessionApp app;
+    const uint16_t port = app.port();
+    AttachedRun run;
+    app.session->set_run_control(&run);
+    open_browser_session(app);
+    const std::string panel = "X-Caliper-Source-Panel: lr%20slider\r\n";
+    const json lr{{"name", "lr"}, {"value", 0.02}};
+
+    const json stale = control_command(port, "run.set_param", lr, panel + "X-Caliper-Control-Attachment: train.py%2F17%2F41%2F1%2F2\r\n");
+    CHECK(error_code(stale) == caliper_builder::kRunNotAttached);
+    const std::string shown = "X-Caliper-Control-Attachment: train.py%2F17%2F42%2F1%2F2\r\n";
+    CHECK(control_command(port, "run.set_param", lr, panel + shown + "X-Caliper-Parameter-Drag: 1\r\n")["ok"] == true);
+    CHECK(control_command(port, "run.set_param", lr, panel + shown)["ok"] == true);
+    {
+        std::lock_guard<std::mutex> g(run.lock);
+        CHECK(run.sent.size() == 2);
+    }
+    // The refusal and the release have a journal entry, and the drag value has none.
+    const auto journal = caliper_builder::read_journal(app.session->workspace() + "/journal/commands.jsonl");
+    std::vector<caliper_builder::JournalEvent> set;
+    for (const auto& e : journal.events)
+        if (e.name == "run.set_param") set.push_back(e);
+    REQUIRE(set.size() == 2);
+    CHECK_FALSE(set[0].ok);
+    CHECK(set[0].error == caliper_builder::kRunNotAttached);
+    CHECK(set[1].ok);
+    CHECK(set[1].origin == caliper_builder::CommandOrigin::ui);
+    CHECK(set[1].client == "browser");
+    app.session->set_run_control(nullptr);
+}
+
 // page.snapshot (core/session/page_snapshot.h): the browser session and the viewer token read
 // the snapshot of the open instrument, written on the encoder's thread, and a name that is not saved is
 // refused as panel.data refuses it.

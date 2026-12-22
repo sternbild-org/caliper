@@ -31,6 +31,15 @@
 // TOKENS), never a header: X-Caliper-Origin is ignored, so no request can
 // claim an origin its token does not have. X-Caliper-Group gives its group,
 // and X-Caliper-Preview the id of a stacked preview that its edits apply to.
+// Three headers give the interface context of a control that the person
+// changed in the browser window (THE BROWSER SESSION), as the app window
+// gives it to its own commands: X-Caliper-Source-Panel names the control,
+// X-Caliper-Parameter-Drag: 1 marks a value of a drag before its release, and
+// X-Caliper-Control-Attachment names the attachment of the run that the
+// control showed. The first and the last are percent-encoded (RFC 3986). Only
+// the browser session token takes them, and every other token gets 400,
+// because a drag value has no journal entry until its release, and an agent
+// or a program must not get that exception.
 // All origins receive command.needs_approval and the ID at once. Read
 // the decision through events.wait and the response through approval.result.
 //
@@ -191,6 +200,12 @@ bool blueprint_asset(const std::string& name);
 inline constexpr const char* kViewerCommands[] = {"blueprint.get", "instrument.list", "panel.data", "page.snapshot", "events.wait"};
 bool viewer_command(const std::string& name);
 
+// The headers of the interface context of the person's control (THE COMMAND
+// LAYER), in the lower case that HttpRequest::header() takes.
+inline constexpr char kSourcePanelHeader[] = "x-caliper-source-panel";
+inline constexpr char kParameterDragHeader[] = "x-caliper-parameter-drag";
+inline constexpr char kControlAttachmentHeader[] = "x-caliper-control-attachment";
+
 // The browser session's route (THE BROWSER SESSION): POST exchanges the launch
 // code, DELETE ends the session.
 inline constexpr char kSessionPath[] = "/" CALIPER_VERSION_HTTP_API_PREFIX "/session";
@@ -285,7 +300,9 @@ struct TokenTable {
 // repeated header that the checks read or the command takes (400), Transfer-Encoding (501), no
 // Content-Length (411), one that is not a number (400) or over
 // kMaxCommandBody (413), a Content-Type other than application/json (415),
-// and with the viewer token an X-Caliper-Origin other than viewer (400); for
+// with the viewer token an X-Caliper-Origin other than viewer (400), and a
+// header of the person's interface context with any token but the browser
+// session's, repeated, or with a value that does not decode (400); for
 // every other endpoint: a body (413), the instrument id of a launch and the
 // approval id of an approval (400). The command layer's three endpoints are
 // 404 unless command_layer is true. The command's origin is the token's
@@ -316,6 +333,11 @@ struct Verdict {
     // origin's 400) refuses it, and the refusal reaches the client before the
     // connection closes.
     bool body_ok = false;
+    // Command from the browser session: the interface context of the
+    // person's control (THE COMMAND LAYER), decoded.
+    std::string source_panel;
+    bool parameter_drag = false;
+    std::optional<std::string> control_attachment;
 };
 Verdict check(const caliper_net::HttpRequest& r, const TokenTable& tokens, bool command_layer, bool audio_enabled);
 Verdict check(const caliper_net::HttpRequest& r, const TokenTable& tokens, bool command_layer = false);
