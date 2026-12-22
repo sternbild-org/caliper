@@ -30,7 +30,7 @@ The caller repairs the tensor in instrument code, for example with an explicit `
 
 An MPS tensor must also have `storage_offset() == 0`. The frozen `CaliperTensor` has no storage-offset channel, and the bridge casts `storage().mutable_data()` straight to an `id<MTLBuffer>`. A view with a nonzero offset would start the buffer at the wrong address and silently address the wrong texels. The adapter rejects such a view. The caller then clones it with `.clone()`, or with `.contiguous()` of a materialized tensor, so the buffer starts at offset 0.
 
-A per-kernel `select()` slice of an `(8,1,3,3)` weight has this problem. In the MNIST instrument the worker detaches the whole filter tensor and prepares a contiguous CPU copy for the mosaic.
+A per-kernel `select()` slice of an `(8,1,3,3)` weight has this problem. In the MNIST instrument the worker detaches the whole filter tensor and uses contiguous CPU data for the mosaic.
 
 ### Windows CUDA Tensors
 
@@ -103,7 +103,7 @@ The returned `BridgeRef` goes to the `*_from_alloc` calls of [`caliper.tensor_br
 
 `caliper::obj` is a small Wavefront OBJ loader, with no dependency beyond the standard library.
 
-- `load(std::istream&, Mesh&, std::string* error)` and `load_file(path, Mesh&, std::string* error)` return `true` on success. On failure the loaders return `false` and clear the output. If you supply an error string, parse errors include the line number. An open failure identifies the file. They reject malformed positions, texture coordinates, normals and face indices, out-of-range indices, faces with fewer than three vertices and a file with no faces.
+- `load(std::istream&, Mesh&, std::string* error)` and `load_file(path, Mesh&, std::string* error)` return `true` on success. On failure the loaders return `false` and clear the output. If you supply an error string, parse errors include the line number. An open failure identifies the file. The loaders require three finite coordinates for each position and normal and two for each texture coordinate. They ignore extra fields on these lines. They reject invalid face indices, faces with fewer than three vertices and files without faces.
 - `Mesh` holds `positions` (vertex count by 3), `normals` (by 3), `uvs` (by 2) and triangulated `indices`, plus `has_normals` and `has_uvs`. The loader deduplicates vertices on their position, texture and normal index triple, so a mesh with hard edges or seams has more vertices than the file has positions. A missing normal or UV reads as zero, and the flags say whether the whole mesh had them. The loader fan-triangulates polygons.
 
 The loader does only OBJ. glTF and other asset formats are not supported.
