@@ -428,8 +428,11 @@ def cuda_device():
 
 
 @pytest.fixture
-def cuda_session(root, cuda_device):
+def cuda_session(root, cuda_device, monkeypatch):
     import caliper
+    # Slot tests require consecutive publications. At warning pressure the ring
+    # drops alternate frames. The machine budget suite checks that policy.
+    monkeypatch.setenv("CALIPER_MEMORY_PRESSURE_OVERRIDE", "normal")
     t = caliper.session()
     try:
         yield t
