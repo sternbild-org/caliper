@@ -291,6 +291,10 @@ set(GLM_INCLUDE_DIR "${THIRD_PARTY_DIR}/glm")
 include_directories(SYSTEM ${GLM_INCLUDE_DIR})
 message(STATUS "  ✓ GLM configured")
 
+# stb compiles into each file that defines its implementation. A static copy has functions that the
+# file does not call, and a system include directory gives no warning for them.
+include_directories(SYSTEM "${THIRD_PARTY_DIR}/stb")
+
 # ============================================================================
 # Category 3: CMake-Based Libraries (build from submodules)
 # ============================================================================

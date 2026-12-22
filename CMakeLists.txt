@@ -132,6 +132,11 @@ include(cmake/Dependencies.cmake)
 if(NOT CALIPER_TEST_TIMEOUT_SCALE EQUAL 1)
     add_compile_definitions(CALIPER_TEST_TIMEOUT_SCALE=${CALIPER_TEST_TIMEOUT_SCALE})
 endif()
+# A function with internal linkage that nothing calls stops the build. The dependencies above do not
+# get the option. MSVC has no such option, thus the sources that only Windows compiles are not checked.
+if(NOT MSVC)
+    add_compile_options("$<$<COMPILE_LANGUAGE:C,CXX,OBJC,OBJCXX>:-Werror=unused-function>")
+endif()
 
 # The runtime WGSL compiler, the imported target caliper::wgsl when its library is present.
 include(cmake/CaliperWgsl.cmake)
