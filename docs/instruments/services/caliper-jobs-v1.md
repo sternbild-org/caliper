@@ -44,7 +44,7 @@ A `frame()` that already runs when its job faults finishes before the quarantine
 
 **`user` must outlive the job.** `submit` takes a raw `void* user`, and the worker dereferences it for the whole life of the job. If you pass `this` or a state pointer, that object must stay alive while the job runs. The app destroys your instrument object right after `on_cleanup()` returns. Thus an instrument with a live job must, in `on_cleanup`, request cancel and then wait on `is_running(job)` before it returns. The wait ends before `destroy()` frees the object. The 100 ms cancel guarantee keeps the wait bounded, and a short poll loop of up to 300 ms cannot hang teardown.
 
-**Shutdown.** Home and quit request cancellation. The frame loop keeps the job in the tray until the callback returns. The host joins the worker before it releases the instrument. A callback that ignores cancellation can prevent the page or the app from closing.
+**Shutdown.** Home and quit request cancellation. The frame loop keeps the job in the tray until the callback returns. Caliper App joins the worker before it releases the instrument. A callback that ignores cancellation can prevent the page or the app from closing.
 
 **Finished workers.** The app joins the thread of a finished job on the next `submit` or the next frame. Thus a long session of short jobs does not accumulate threads. The job stays in the full list of the jobs tray (`+N more`) until you clear it. The strip of the tray counts the job as finished while the strip is open.
 

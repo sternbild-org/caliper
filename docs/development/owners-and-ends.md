@@ -24,7 +24,7 @@ The session sequence is the thread that drains the command queue: the frame thre
 | Command queue | `Session` (`src/core/commands/queue.cpp`) | The close steps of the queue: admission closes, each job gets its end request, the drain applies the replies, and each item that waited gets `command.shutdown`. No step waits on the session sequence. | The form `shutdown` runs the same steps and waits between replies. It is for an owner with no frame to draw. |
 | Command job | The session sequence, through `CommandJobs` (`src/core/session/command_jobs.cpp`) | The job event with the state `done`, `failed` or `cancelled` and the field `end`: `normal`, `error`, `cancelled` for a request of a client, or `shutdown` for the close of the session | None |
 | Approval | The session sequence, through `CommandRegistry` | The approval event with the state `allowed`, `denied` or `cancelled` and a reason text | None |
-| Host job | `JobSystem` (`src/core/jobs/job_system.cpp`) | The job event at the return of the worker function, with the field `end` | None. The host waits for each worker to return and joins it before it releases the instrument. |
+| Host job | `JobSystem` (`src/core/jobs/job_system.cpp`) | The job event at the return of the worker function, with the field `end` | None. Caliper App waits for each worker to return and joins it before it releases the instrument. |
 | Workspace open job | `AppSession`, as a host job | The state `ready` or `failed` of `AppSession` under its mutex | A close during an open waits for adoption or failure. The worker does not read the cancel flag. |
 | Command script | `AppSession` | The line `done` of the results file | None. The thread ends when the queue answers `command.shutdown`. |
 
@@ -52,7 +52,7 @@ A worker is a thread that an object starts for its own work. The table gives eac
 | Settings probe threads | `AgentSettings` | The owner cancels the probes and joins the workers after they collect the child exit status. | A probe ends after 30 s of silence, and an install after 30 minutes. |
 | Demo probe threads | `DemoFeatureProbe` in `src/app/application/demos.cpp` | A cancel flag, then a join on the frame thread | A probe ends after 8 s. |
 | Recent workspaces worker | `RecentUpdates` in `src/app/application/workspace.cpp` | A stop flag, then a join in the destructor | None |
-| UI piece thread | `UiLivePanel` (`src/runtime/interface_engine/ui_live.cpp`) | A cancel of its service channel | A thread that ended is collected only when the next panel retires. The others are joined in a static destructor at process exit. |
+| Piece thread | `UiLivePanel` (`src/runtime/interface_engine/ui_live.cpp`) | A cancel of its service channel | A thread that ended is collected only when the next panel retires. The others are joined in a static destructor at process exit. |
 | Instrument service lanes | `Server` (`src/runtime/instrument_process/service_server.cpp`) | A cancel and a disconnect of each lane, then a join in the destructor | A failed read ends a lane. A store call ends after 10,000 ms. |
 | Query watchdog | The caller of the query (`src/core/loaders/db.cpp`) | A done flag, then a join | The watchdog interrupts a query after a time with no progress. |
 | Memory pressure monitor | `MemoryPressureMonitor` (`src/protocol/base/memory_pressure.h`) | A cancel of the dispatch source, or a stop flag and a join | The poll thread of Linux and Windows wakes each 500 ms. |
@@ -64,13 +64,13 @@ A worker is a thread that an object starts for its own work. The table gives eac
 
 | Thing | Owner | End Statement Today | End From a Loss or From Time |
 |---|---|---|---|
-| Managed run | `ModelRunner` | The run event with the state `exited` or `failed`, the exit code and an error text. The exit status of the child process is the only evidence, and it comes from the kernel. | The event has no reason: a clean stop, a stop that needed a signal and a close of the app all give `exited`. A start fails after 120 s with no link file. |
+| Managed run | `ModelRunner` | The kernel supplies the exit status. The final run event states `exited` or `failed` and gives the reason in `end`. | A start fails after 120 s without a link file. |
 | Stop of a managed run | `ModelRunner` | The stop action to the script at its checkpoint | After `kill_after_s` (10 s for `run.stop`) the runner sends SIGTERM, and after 2 s SIGKILL. The event gives the exit status and the end reason. |
 | Managed runs at the close of the app | The runner thread | The stop action, then the `run` event with `end` set to `shutdown` after exit | The same escalation as `run.stop`. The app draws frames until the runner publishes the last event. |
 | Parent watch in a managed run | The script process (`sdk/python/caliper/_managed.py`) | None | The script polls the parent process each 0.5 s and then exits with no BYE. Each viewer sees a loss. |
 | Attached run on a direct stream | The script, through `caliper.finish()` and the native sender | BYE `normal` with close code 1000 after a complete delivery, or else BYE `shutdown` with 1001 | A killed script sends nothing, and the viewer sees a close with no frame. The default SIGTERM handler of Caliper Py requests shutdown. |
-| Attached run through a hub | The script | BYE `shutdown` with 1001. The native sender never sends `normal` to a hub. | The hub ends the run on each close of the producer connection and does not read the reason (`src/protocol/net/hub.cpp`). The `ended` state in SESSIONS has no reason, thus a finished run and a killed run look the same. |
-| Attached run through shared memory | The script, through `caliper_live_client_close` (`src/compute/live/live_client.cpp`) | The state `CALIPER_LIVE_SESSION_CLOSED` in the control segment, with no reason | On macOS the viewer polls the process ID of the script (`src/compute/live/live_run.cpp`). On Linux the kernel releases the producer lock, which is a statement of the kernel. |
+| Attached run through a hub | The producer | The hub records the BYE reason. A viewer with `session_ends` receives that reason or `lost` for a disconnect without BYE. | A viewer without this capability can read only `live` and `ended`. |
+| Attached run through shared memory | The script, through `caliper_live_client_close` (`src/compute/live/live_client.cpp`) | The closed state in the control segment, without a reason | On macOS the viewer polls the process ID of the script (`src/compute/live/live_run.cpp`). On Linux the kernel releases the producer lock, which is a statement of the kernel. |
 | Loader process | The loader call (`src/core/loaders/python_loader.cpp`) | The exit status, or a result that names the time limit | The call sends SIGTERM at the time limit of the reader and SIGKILL after 2,000 ms. |
 | Agent process | `AcpClient` | The event `exited` with the exit code or the signal | A turn with no message for 30 s gets the state `stalled`. The stop waits at most 1,000 ms, sends SIGTERM, and sends SIGKILL after 3,000 ms. |
 | Instrument process | `InstrumentLoader`, through `MetalSession` or `VulkanSession` (`src/runtime/instrument_process/`) | The half close of the frame socket asks for the cleanup. The status `Quarantined` with a text gives the exit status. | The frame polls the exit status. The child ends at the exit event of its parent, which is a statement of the kernel. The app waits for the cleanup of the child with no bound at quit. |
@@ -80,7 +80,7 @@ A worker is a thread that an object starts for its own work. The table gives eac
 
 | Thing | Owner | End Statement Today | End From a Loss or From Time |
 |---|---|---|---|
-| Stream of a run on Caliper Net | The run | VIEWS without the stream, or the end of the run | The end of the run, as the table Runs gives it |
+| Stream of a run on Caliper Net | The run | A stream list without that stream, or the end of the run | The end of the run, as the table Runs gives it |
 | Stream in shared memory | The script | The removal of its row from the control table and of its segment name | A killed script removes nothing. The next session list removes the names when the owner is proved dead. |
 | Stream discovery record | The script (`StreamFile` in `sdk/python/caliper/_net.py`) | The removal of the file | A reader lists a record only while its owner lives: by the owner lock on Linux, by the process ID and the start time on macOS. |
 | Viewer attachment to a run | The app window, through `live_.detach()` in `src/app/application/live.cpp` | BYE `normal` with 1000 from the network source | A direct call on the frame thread, outside the command path. The destructor of the source joins its thread. |

@@ -803,7 +803,7 @@ copies = [
 
 [limit.job_shutdown_deadline_ms]
 summary = "Former deadline for a host worker to return after cancellation."
-source = "A job can still use instrument state until its callback returns. The host joins the worker before it releases that state."
+source = "A job can still use instrument state until its callback returns. Caliper App joins the worker before it releases that state."
 status = "retired"
 replaced_by = "job_worker_return"
 class = "wait"

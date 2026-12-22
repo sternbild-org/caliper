@@ -42,6 +42,17 @@ export { resolveSceneDataView, sceneViewInfo, SplitUpdates } from './scenes.js';
 export { stampTextOk, textFromLines, textLines } from './timelines.js';
 export { SplitResources } from './programs.js';
 
+const isRunEntry = (v: unknown) => {
+  if (!isIdentity(v)) return false;
+  const run = v as SessionIdentity;
+  const validState = (run.state === 'live' && !('end' in run))
+    || (run.state === 'ended' && (!('end' in run) || typeof run.end === 'string'))
+    || (run.state === 'lost' && run.end === 'lost');
+  return validState && isUint(run.views)
+    && (run.recording == null || isRecordingRef(run.recording))
+    && (run.capabilities == null || isStrs(run.capabilities));
+};
+
 const isViewEntry = (v: unknown) => {
   if (!isObj(v)) return false;
   const o = v as Record<string, unknown>;
@@ -218,13 +229,7 @@ function decodeMessage(f: Frame): Message | UnknownMsg {
     case MSG.sessions:
       return {
         type: 'sessions',
-        sessions: req(f, 'sessions', (v) => Array.isArray(v) && v.every((s) => isIdentity(s)
-          && (((s as SessionIdentity).state === 'live' && !('end' in s))
-            || ((s as SessionIdentity).state === 'ended' && (!('end' in s) || typeof s.end === 'string'))
-            || ((s as SessionIdentity).state === 'lost' && (s as SessionIdentity).end === 'lost'))
-          && isUint((s as SessionIdentity).views)
-          && ((s as SessionIdentity).recording == null || isRecordingRef((s as SessionIdentity).recording))
-          && ((s as SessionIdentity).capabilities == null || isStrs((s as SessionIdentity).capabilities))), 'a list of sessions'),
+        sessions: req(f, 'sessions', (v) => Array.isArray(v) && v.every(isRunEntry), 'a list of sessions'),
       };
     case MSG.attach:
       if (!('session' in f.meta)) bad(t, "missing 'session'");

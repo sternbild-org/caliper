@@ -702,7 +702,7 @@ TEST_CASE("net/hub: sessions are listed, a viewer follows the one live session, 
     REQUIRE(w.until([&] { return v1->views() && v1->views()->session && v1->views()->list.size() == 2; }));
     CHECK(*v1->views()->session == "clp-a");
     REQUIRE(find_session(*v1, "clp-a"));
-    CHECK(find_session(*v1, "clp-a")->state == CALIPER_NET_SESSION_LIVE);
+    CHECK(find_session(*v1, "clp-a")->state == CALIPER_NET_RUN_LIVE);
     CHECK(find_session(*v1, "clp-a")->views == 2);
 
     // A second producer: the list grows, the attached viewer stays.
@@ -945,24 +945,24 @@ TEST_CASE("net/hub: only a producer BYE states the end of a session") {
     CHECK_FALSE(live->end);
     SUBCASE("a socket close without BYE is a loss even with code 1000") {
         p->close(1000);
-        REQUIRE(w.until([&] { return find_session(*v, "owned")->state != CALIPER_NET_SESSION_LIVE; }));
-        CHECK(find_session(*v, "owned")->state == CALIPER_NET_SESSION_LOST);
+        REQUIRE(w.until([&] { return find_session(*v, "owned")->state != CALIPER_NET_RUN_LIVE; }));
+        CHECK(find_session(*v, "owned")->state == CALIPER_NET_RUN_LOST);
         CHECK(find_session(*v, "owned")->end == "lost");
     }
     SUBCASE("the sender reports shutdown") {
         p->send(wire::Bye{CALIPER_NET_BYE_SHUTDOWN, "shutdown"});
         p->close(1001);
-        REQUIRE(w.until([&] { return find_session(*v, "owned")->state != CALIPER_NET_SESSION_LIVE; }));
-        CHECK(find_session(*v, "owned")->state == CALIPER_NET_SESSION_ENDED);
+        REQUIRE(w.until([&] { return find_session(*v, "owned")->state != CALIPER_NET_RUN_LIVE; }));
+        CHECK(find_session(*v, "owned")->state == CALIPER_NET_RUN_ENDED);
         CHECK(find_session(*v, "owned")->end == "shutdown");
     }
-    REQUIRE(w.until([&] { return find_session(*legacy, "owned")->state == CALIPER_NET_SESSION_ENDED; }));
+    REQUIRE(w.until([&] { return find_session(*legacy, "owned")->state == CALIPER_NET_RUN_ENDED; }));
     CHECK_FALSE(find_session(*legacy, "owned")->end);
     auto late = viewer(w, h, {CALIPER_NET_CAP_SESSION_ENDS});
     REQUIRE(find_session(*late, "owned"));
     CHECK(find_session(*late, "owned")->end == find_session(*v, "owned")->end);
     auto resumed = producer(w, h, "owned", 20, 555);
-    REQUIRE(w.until([&] { return find_session(*v, "owned")->state == CALIPER_NET_SESSION_LIVE; }));
+    REQUIRE(w.until([&] { return find_session(*v, "owned")->state == CALIPER_NET_RUN_LIVE; }));
     CHECK_FALSE(find_session(*v, "owned")->end);
 }
 
@@ -986,7 +986,7 @@ TEST_CASE("net/hub: a producer that leaves keeps its session viewable; a resumed
     p->close(1000);
     REQUIRE(w.until([&] {
         const auto* s = find_session(*v, "clp-leave");
-        return s && s->state == CALIPER_NET_SESSION_ENDED;
+        return s && s->state == CALIPER_NET_RUN_ENDED;
     }));
     CHECK(*v->views()->session == "clp-leave");   // still attached
 
@@ -1014,7 +1014,7 @@ TEST_CASE("net/hub: a producer that leaves keeps its session viewable; a resumed
     CHECK(p2->chosen == "clp-leave");
     REQUIRE(w.until([&] {
         const auto* s = find_session(*v, "clp-leave");
-        return s && s->state == CALIPER_NET_SESSION_LIVE;
+        return s && s->state == CALIPER_NET_RUN_LIVE;
     }));
     p2->snapshot(6.0f);
     REQUIRE(w.until([&] { return v->snapshots(1).size() >= 2 && late->snapshots(3).size() >= 2; }));
@@ -3469,7 +3469,7 @@ TEST_CASE("net/hub: a slow viewer under a tight send queue backpressures and coa
         }
         return ctl && step_of(*ctl) == 140 && !snaps.empty() && snaps.back()->seq == final_seq &&
                slow->series(2).size() == vals.size() && got_samples && got_step && sess &&
-               sess->state == CALIPER_NET_SESSION_ENDED;
+               sess->state == CALIPER_NET_RUN_ENDED;
     }));
     CHECK_FALSE(slow->closed);
     CHECK(slow->snapshots(1).back()->stats[0] == 999.0);

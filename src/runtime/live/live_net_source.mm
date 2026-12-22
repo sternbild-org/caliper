@@ -1804,7 +1804,7 @@ private:
             }
         } else if (session_id_.empty()) {
             int live = 0;
-            for (const auto& x : sessions_) live += x.state == CALIPER_NET_SESSION_LIVE;
+            for (const auto& x : sessions_) live += x.state == CALIPER_NET_RUN_LIVE;
             if (live == 0) set_problem("the server holds no live session yet");
             else if (live > 1)
                 set_problem("the server holds " + std::to_string(live) +
@@ -1815,8 +1815,8 @@ private:
             if (x.identity.id != session_id_ || session_id_.empty()) continue;
             remember_identity(x.identity);
             std::lock_guard<std::mutex> g(mu_);
-            lost_ = x.state == CALIPER_NET_SESSION_LOST;
-            ended_ = x.state != CALIPER_NET_SESSION_LIVE;
+            lost_ = x.state == CALIPER_NET_RUN_LOST;
+            ended_ = x.state != CALIPER_NET_RUN_LIVE;
         }
         note_session_caps();
         if (control_connection() && !producer_alive()) end_controls();
@@ -1875,8 +1875,8 @@ private:
         for (const auto& x : sessions_)
             if (x.identity.id == session_id_) {
                 remember_identity(x.identity);
-                live = x.state == CALIPER_NET_SESSION_LIVE;
-                lost = x.state == CALIPER_NET_SESSION_LOST;
+                live = x.state == CALIPER_NET_RUN_LIVE;
+                lost = x.state == CALIPER_NET_RUN_LOST;
             }
         std::vector<std::shared_ptr<NetView>> old = views_snapshot();
         const bool same_session = views_session_ == session_id_;

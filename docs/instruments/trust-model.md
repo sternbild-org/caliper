@@ -86,7 +86,7 @@ The limits of best-effort containment apply with more force on an in-process wor
 Follow these rules in every host:
 
 - Keep job code as careful as any code that runs without protection.
-- Poll `cancelled()`, thus the instrument host can stop the job within the ≤ 100 ms contract. The host must join each worker before it releases the instrument. A job that ignores cancellation can prevent cleanup.
+- Poll `cancelled()`, thus the instrument host can stop the job within the ≤ 100 ms contract. Caliper App must join each worker before it releases the instrument. A job that ignores cancellation can prevent cleanup.
 - Make the object that you pass as `user` outlive the job. Cancel it and wait for it, with a bound, in `on_cleanup`.
 
 ## Blueprint-Based Instruments

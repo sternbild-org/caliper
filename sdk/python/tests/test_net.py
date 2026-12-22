@@ -2550,7 +2550,7 @@ def test_native_close_reports_the_cause_behind_blocked_output(server, monkeypatc
 
     with SilentViewer(server) as viewer:
         viewer.send(w.Hello("viewer"))
-        viewer.expect(lambda m: isinstance(m, w.Views) and m.session == server.session, "attached VIEWS")
+        viewer.expect(lambda m: isinstance(m, w.Views) and m.session == server.session, "attached stream list")
         viewer.expect(lambda m: type(m) is w.Ping, "PING")
         conn, = server.stats()["connections"]
         # Use the large heatmap from the shutdown case. Confirm backpressure on a later control.

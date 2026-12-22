@@ -178,10 +178,10 @@ Sessions sessions(const Frame& f) {
             const Json* end = x.find("end");
             const Json* rec = x.find("recording");   // 3.2 draft
             if (!(is_identity(x) && st && st->is_string() &&
-                  ((st->as_string() == CALIPER_NET_SESSION_LIVE && !end) ||
-                   (st->as_string() == CALIPER_NET_SESSION_ENDED && (!end || end->is_string())) ||
-                   (st->as_string() == CALIPER_NET_SESSION_LOST && end && end->is_string() &&
-                    end->as_string() == CALIPER_NET_SESSION_LOST)) &&
+                  ((st->as_string() == CALIPER_NET_RUN_LIVE && !end) ||
+                   (st->as_string() == CALIPER_NET_RUN_ENDED && (!end || end->is_string())) ||
+                   (st->as_string() == CALIPER_NET_RUN_LOST && end && end->is_string() &&
+                    end->as_string() == CALIPER_NET_RUN_LOST)) &&
                   views && is_uint(*views) && (!rec || rec->is_null() || is_recording_ref(*rec))))
                 return false;
         }

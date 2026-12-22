@@ -627,7 +627,7 @@ TEST_CASE("app session: a workspace change waits for the earlier capture and sea
     CHECK(session.events().latest() == end.events.front().seq);
 }
 
-TEST_CASE("app session: the session end follows the host worker end") {
+TEST_CASE("app session: the session ends after the job worker returns") {
     TempDir temp("host-close");
     AppSession app;
     AppSession::Hooks hooks;

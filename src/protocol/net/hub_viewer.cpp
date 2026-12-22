@@ -40,8 +40,8 @@ wire::Sessions Hub::Impl::sessions_msg(bool with_ends) {
         // Older codecs accept only live and ended. Never give them the
         // new state, even on the first directory after a viewer connects.
         const bool lost = with_ends && !s->live && !s->bye_reason;
-        e.set("state", s->live ? CALIPER_NET_SESSION_LIVE : lost ? CALIPER_NET_SESSION_LOST : CALIPER_NET_SESSION_ENDED);
-        if (with_ends && !s->live) e.set("end", s->bye_reason.value_or(CALIPER_NET_SESSION_LOST));
+        e.set("state", s->live ? CALIPER_NET_RUN_LIVE : lost ? CALIPER_NET_RUN_LOST : CALIPER_NET_RUN_ENDED);
+        if (with_ends && !s->live) e.set("end", s->bye_reason.value_or(CALIPER_NET_RUN_LOST));
         e.set("views", (uint64_t)s->views.size());
         Json caps = Json::array();
         for (const auto& x : s->capabilities) {

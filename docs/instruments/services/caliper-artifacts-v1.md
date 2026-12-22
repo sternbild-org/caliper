@@ -26,7 +26,7 @@ The digest is a pure function of the bytes, so identical bytes always land at th
 
 ### Threading and String Lifetime
 
-Caliper App serializes every method internally, in the same way as [MetricsStore](caliper-metrics-v1.md#thread-callability). Job threads can thus call `put` concurrently. The app destroys the store after it joins its job threads. As a result, a `put` right before a cancel cannot fault. The host waits for each callback to return (see [`caliper.jobs.v1`](caliper-jobs-v1.md)).
+Caliper App serializes every method internally, in the same way as [MetricsStore](caliper-metrics-v1.md#thread-callability). Job threads can thus call `put` concurrently. The app destroys the store after it joins its job threads. As a result, a `put` right before a cancel cannot fault. Caliper App waits for each callback to return (see [`caliper.jobs.v1`](caliper-jobs-v1.md)).
 
 The artifacts index opens with its own DuckDB thread count and memory limit. Set them with `CALIPER_DUCKDB_ARTIFACTS_THREADS` and `CALIPER_DUCKDB_ARTIFACTS_MEMORY_LIMIT`, or set both for all stores with `CALIPER_DUCKDB_THREADS` and `CALIPER_DUCKDB_MEMORY_LIMIT`. The defaults and the precedence are in [`caliper.data.v1`: Resource limits](caliper-data-v1.md#resource-limits).
 
