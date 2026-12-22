@@ -440,8 +440,7 @@ TEST_CASE("a reader that waits at the close of the session reads the end of its 
     REQUIRE(queue.drain() == 1);
 
     REQUIRE(submit("session.close").result.at("closing") == true);
-    // The scan still runs, thus the close is not complete, and the drain returned.
-    CHECK(queue.is_closing());
+    // The scan can already be done. Admission stays closed in either state.
     CHECK(submit("history.list").error.code == "command.shutdown");
     const auto read = held.get();
     REQUIRE_MESSAGE(read.ok, read.error.message);
