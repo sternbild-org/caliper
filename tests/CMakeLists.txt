@@ -275,7 +275,7 @@ find_package(Threads REQUIRED)
 add_executable(caliper_colormap_exhaustive
     interface/test_colormap_exhaustive.cpp)
 target_include_directories(caliper_colormap_exhaustive PRIVATE ${CMAKE_SOURCE_DIR}/src)
-target_link_libraries(caliper_colormap_exhaustive PRIVATE caliper_colormaps Threads::Threads)
+target_link_libraries(caliper_colormap_exhaustive PRIVATE caliper_colormaps caliper_test_load Threads::Threads)
 set_target_properties(caliper_colormap_exhaustive PROPERTIES CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON)
     add_test(NAME caliper_colormap_exhaustive COMMAND caliper_colormap_exhaustive)
     set_tests_properties(caliper_colormap_exhaustive PROPERTIES LABELS "slow" SKIP_RETURN_CODE 77 TIMEOUT 0
@@ -644,6 +644,7 @@ endif()
 # Vulkan backend and the adapter that supplies its device allocations.
 if(WIN32)
     target_link_libraries(caliper_gfx_tests PRIVATE caliper_vulkan_backend caliper_device)
+    target_sources(caliper_gfx_tests PRIVATE support/platform/test_import_win.cpp)
 endif()
 
 add_test(NAME caliper_gfx_tests COMMAND caliper_gfx_tests --test-suite-exclude=nightly)
@@ -676,6 +677,9 @@ endif()
 # so `ctest -L gfx` is untouched.
 # ---------------------------------------------------------------------------
 add_executable(caliper_export_tests interface/test_export.cpp)
+if(WIN32)
+    target_sources(caliper_export_tests PRIVATE interface/platform/test_export_win.cpp)
+endif()
 target_include_directories(caliper_export_tests PRIVATE
     ${CMAKE_SOURCE_DIR}/src
     ${CMAKE_SOURCE_DIR}/third_party/stb)
@@ -748,6 +752,21 @@ endif()  # CALIPER_WITH_TORCH (caliper_torch_tests)
 # ---------------------------------------------------------------------------
 # install/embed_c_check.c compiles the embed headers as C and checks the version macros.
 add_executable(caliper_embed_tests interface/test_embed.cpp install/embed_c_check.c)
+if(APPLE)
+    target_sources(caliper_embed_tests PRIVATE interface/platform/test_embed_mac.cpp)
+else()
+    target_sources(caliper_embed_tests PRIVATE interface/platform/test_embed_other.cpp)
+endif()
+if(WIN32)
+    target_sources(caliper_embed_tests PRIVATE interface/platform/stderr_win.cpp)
+else()
+    target_sources(caliper_embed_tests PRIVATE interface/platform/stderr_posix.cpp)
+endif()
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CALIPER_WITH_VULKAN)
+    target_sources(caliper_embed_tests PRIVATE interface/platform/advice_linux.cpp)
+else()
+    target_sources(caliper_embed_tests PRIVATE interface/platform/advice_desktop.cpp)
+endif()
 # libcaliper only. Thus this binary links exactly as a
 # third-party embedder (the Python extension) would, so it proves libcaliper's
 # own link interface is self-sufficient.

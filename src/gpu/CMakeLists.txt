@@ -9,6 +9,12 @@ caliper_module_tests(recording SOURCES ../../tests/interface/test_gfx_layer.cpp
     LIBS caliper_gfx caliper_colormaps)
 caliper_module_tests(colormaps SOURCES ../../tests/interface/test_colormap_keys.cpp
     LIBS caliper_colormaps caliper_wire)
+if(WIN32)
+    add_library(caliper_test_load STATIC ../../tests/interface/platform/load_win.cpp)
+else()
+    add_library(caliper_test_load STATIC ../../tests/interface/platform/load_posix.cpp)
+endif()
+target_link_libraries(caliper_colormaps_tests PRIVATE caliper_test_load)
 
 # caliper_shader_tests: the generated shader programs (src/gpu/shaders/generated) on
 # Metal, headless. Every MSL program compiles and every entry and checked pair becomes a
