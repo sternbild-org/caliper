@@ -1174,7 +1174,7 @@ Saved blueprints keep their eight frozen declarative `[[panel]]` primitives ([Pa
 | `blueprint::Primitive` | Built-In Stock Piece | Primary v1 Interface Surface |
 |---|---|---|
 | `series` | `panel_series@1` (`piece.toml`, `ui.luau`) | `plot.begin`, `plot.line`, `plot.plot_to_pixels`, `plot.draw_*`, `cmd.run` |
-| `heatmap` | `panel_heatmap@1` (`piece.toml`, `ui.luau`) | `canvas.begin`, `canvas.image`, `canvas.rect`, `canvas.text`, `ui.tooltip` |
+| `heatmap` | `panel_heatmap@1` (`piece.toml`, `ui.luau`) | `canvas.begin`, `canvas.image`, `canvas.rect`, `canvas.text`, `ui.tooltip`, `theme.colormap` |
 | `points` | `panel_points@1` (`piece.toml`, `ui.luau`) | `plot.begin`, `plot.scatter`, `plot.scatter3d`, `canvas.begin`, `cmd.run` |
 | `histogram` | `panel_histogram@1` (`piece.toml`, `ui.luau`) | `plot.begin`, `plot.bars`, `ui.tooltip` |
 | `table` | `panel_table@1` (`piece.toml`, `ui.luau`) | `ui.begin_table`, `ui.table_setup_column`, `ui.table_headers_row`, `ui.table_source_rows` |
