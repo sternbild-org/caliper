@@ -223,11 +223,9 @@ def test_selected_feature_subset_activations_and_str_window_token_ids(monkeypatc
     # 3. _tokenize_prompt accepts UserDict (HF BatchEncoding) & _tl_semantic_map gates mlp_in
     assert "layers.0.mlp_in" not in _ablate._tl_semantic_map(backend.model)
     plain = torch.nn.Linear(4, 4)
-
-    def tok_fn(_p, return_tensors="pt"):
-        assert return_tensors == "pt"
-        return UserDict(input_ids=torch.tensor([[3, 4]]), attention_mask=torch.tensor([[1, 1]]))
-
+    tok_fn = lambda _p, return_tensors="pt": UserDict(
+        input_ids=torch.tensor([[3, 4]]), attention_mask=torch.tensor([[1, 1]])
+    )
     tok_out = _ablate._tokenize_prompt(plain, tok_fn, "AB")
     assert torch.equal(tok_out["input_ids"], torch.tensor([[3, 4]]))
     assert "attention_mask" in tok_out

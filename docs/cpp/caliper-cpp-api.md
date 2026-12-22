@@ -14,7 +14,7 @@ The reference pages cover every public call and option struct:
 
 ## Package Constants
 
-`<caliper/caliper.hpp>` defines six compile-time constants in `namespace caliper`:
+The table lists the series and default constants from `namespace caliper` in `<caliper/caliper.hpp>`.
 
 | Constant | Value | Purpose |
 |---|---|---|
@@ -79,10 +79,10 @@ TensorView::from_vector(vec, shape = {});  // float, int32_t, or uint8_t
 
 `Colormap` enumerates 16 palettes (`0` to `15`). The first eight are `Viridis`, `Magma`, `RdBu`, `Greys`, `Cividis`, `Inferno`, `Plasma`, and `Turbo`. The next eight are `Twilight`, `Coolwarm`, `Batlow`, `Vik`, `Roma`, `Oslo`, `Lajolla`, and `Berlin`. `colormap_index(const std::string& name)` maps case-insensitive palette names to their integer index and throws `std::invalid_argument` on unknown names.
 
-`ViewKind` tags offered views: `Heatmap` (`1`), `Image` (`2`), `Points` (`3`), `Series` (`4`), `Histogram` (`5`), and `Scene` (`6`). View names hold 1 to 63 bytes, and a local shared-memory session holds at most 64 views.
+`ViewKind` tags offered views as `Heatmap` (`1`), `Image` (`2`), `Points` (`3`), `Series` (`4`), `Histogram` (`5`), `Scene` (`6`), or `Audio` (`9`).
 
 ## Thread Rules
 
-All methods on `caliper::Session`, `Scene`, `ParamHandle<T>`, `ActionHandle`, and `ItemSpace` protect internal state with mutex locks and accept calls from any thread. Call `Session::step()` from your worker thread. Actions and pause waits then stay aligned with loop iterations. `ItemSpaceOptions::on_select` executes on the network pump thread, and `details_json` runs on a helper thread.
+The session and its handles use locks for shared state. Finish calls on an object before you move or destroy it. Call `Session::step()` from your worker thread. Actions and pause waits then stay aligned with loop iterations. Viewer selections call `ItemSpaceOptions::on_select` on the network pump thread. The `select()` and `clear()` methods call it on the caller's thread. A helper thread runs `details_json`.
 
 `caliper::embed::Core` follows the Caliper C++ view part C thread contract ([Threading](embedding-api.md#threading)): call every member on one frame thread except `api_version()`, `colormap_lut()`, and any-thread service tables returned by `get_service()`.

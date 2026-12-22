@@ -10,7 +10,7 @@ Install the `Caliper` CMake package (`0.1.0`) with `cmake --install <build> --pr
 
 ## Architecture
 
-Every call on `caliper::Session` accepts a `caliper::TensorView` and delivers snapshots across all active transports. A local live session writes into POSIX shared memory on macOS. A network transport speaks Caliper Net wire protocol 3.2 over loopback WebSocket. A native program can also attach `caliper::embed::Core` (or `CaliperCore*` in C) to a live session or push tensors into an in-process canvas.
+Tensor view calls on `caliper::Session` accept a `caliper::TensorView`. The active transports can publish the resulting snapshots. A local live session writes into POSIX shared memory on macOS. The direct server uses Caliper Net wire protocol 3.2 over a loopback WebSocket. A session can also connect to a hub. A native program can also attach `caliper::embed::Core` (or `CaliperCore*` in C) to a live session or push tensors into an in-process canvas.
 
 ```mermaid
 flowchart LR

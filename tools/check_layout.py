@@ -8,16 +8,11 @@ import subprocess
 import sys
 from pathlib import Path
 
+from native_source import SOURCE_SUFFIXES, STRING_LITERAL, strip_comments
 from registry_devices import adapter_folders
-from check_app_names_no_instrument import (
-    SOURCE_SUFFIXES,
-    STRING_LITERAL,
-    strip_comments,
-)
 
-NATIVE = SOURCE_SUFFIXES | {".cu", ".inc"}
 WEB = {".ts", ".js", ".mjs", ".cjs", ".tsx"}
-SOURCES = NATIVE | WEB | {".py", ".rs", ".sh", ".cmake"}
+SOURCES = SOURCE_SUFFIXES | WEB | {".py", ".rs", ".sh", ".cmake"}
 ARCHITECTURE = Path("docs/development/system-architecture.md")
 ADAPTERS = adapter_folders()
 
@@ -54,9 +49,10 @@ def allowed(path, expected, files):
             return layer in expected
         case ("src", "compute", "device", adapter, "tests", *_):
             return "compute" in expected and Path("src/compute/device", adapter) in ADAPTERS
-        case ("src", "cli", "tests", *_):
-            # Caliper CLI is one module at the root of its layer.
-            return "cli" in expected
+        case ("src", layer, "tests", *_):
+            # A layer without module folders is itself one module, such as Caliper CLI.
+            folders = {p.parts[2] for p in files if p.parts[:2] == ("src", layer) and len(p.parts) > 3}
+            return layer in expected and folders == {"tests"}
         case ("sdk", "python" | "instrument" | "cpp", "tests", *_):
             return True
         case ("examples", module, "tests", *_):
@@ -87,9 +83,6 @@ def registered_drivers(path, text):
             name = executables[target[1]]
         if name.startswith(("${CMAKE_SOURCE_DIR}/", "${PROJECT_SOURCE_DIR}/")):
             name = name.split("/", 1)[1]
-            # A repository tool run on --root checks the tree. Its own tests are separate.
-            if name.startswith("tools/") and "--root" in command.split():
-                continue
         else:
             name = path.parent / re.sub(r"^\$\{\w+\}/", "", name)
         yield Path(os.path.normpath(name))
@@ -127,7 +120,7 @@ def case_kind(path, text, registered):
         for node in ast.walk(ast.parse(text, filename=str(path))):
             if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.name.startswith("test"):
                 return "Python test case"
-    if suffix in NATIVE:
+    if suffix in SOURCE_SUFFIXES:
         # A doctest main or a fixture header alone registers no case.
         text = STRING_LITERAL.sub("", strip_comments(text))
         if re.search(r"\b(?:DOCTEST_)?(?:TEST_CASE\w*|SCENARIO\w*)\s*\(", text):
@@ -142,11 +135,9 @@ def case_kind(path, text, registered):
     elif suffix in {".sh", ".cmake"} and path.stem.startswith("test_"):
         return "test script"
     elif registered:
-        # CTest --show-only reads the test inventory without running the tests.
-        if suffix == ".cmake" and re.search(
-            r'\bexecute_process\s*\(\s*COMMAND\s+"?(?:\$\{\w*CTEST\w*\}|ctest)"?\s+--show-only\b',
-            re.sub(r"(?m)#.*", "", text), re.IGNORECASE,
-        ):
+        # A script that takes the tree to check as an option is a check tool.
+        # CTest can run it on this tree, and its own tests are separate.
+        if suffix == ".py" and re.search(r"""\badd_argument\(\s*["']--root["']""", text):
             return None
         return "CTest driver"
     if suffix == ".rs" and standalone_rust_case(text):

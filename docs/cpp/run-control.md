@@ -74,7 +74,7 @@ Viewer edits clamp numbers to `[min, max]`, reject invalid types or out-of-set c
 
 `session.items(name, opts)` registers up to 16 named item spaces that synchronize selection across views. Bind views to a space through `ShowOptions::items`, `ShowOptions::dim_items`, `PointsOptions::items`, `SeriesOptions::items`, or `OfferOptions::dim_items`.
 
-Read the current sorted, deduplicated indices with `space.selection()`, update them from C++ with `space.select(ids)`, or clear them with `space.clear()`. Provide `ItemSpaceOptions::on_select` to react on the pump thread and `ItemSpaceOptions::details_json` to return a JSON details table for up to 32 selected items.
+Read the current sorted, deduplicated indices with `space.selection()`, update them from C++ with `space.select(ids)`, or clear them with `space.clear()`. Viewer selections call `ItemSpaceOptions::on_select` on the pump thread. Local selections call it on the caller's thread. Use `ItemSpaceOptions::details_json` for a JSON table of up to 32 selected items.
 
 ## Control Permissions
 

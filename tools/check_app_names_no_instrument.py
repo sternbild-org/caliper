@@ -23,16 +23,13 @@ import pathlib
 import re
 import sys
 
+from native_source import SOURCE_SUFFIXES, STRING_LITERAL, strip_comments
+
 try:
     import tomllib
 except ModuleNotFoundError:  # Python older than 3.11
     tomllib = None
 
-SOURCE_SUFFIXES = {".c", ".cc", ".cpp", ".cxx", ".h", ".hh", ".hpp", ".hxx", ".inl", ".m", ".mm"}
-
-# A C/C++ string literal on one line, with escapes. Raw strings are not used
-# for window titles or ids, so they are not handled.
-STRING_LITERAL = re.compile(r'"((?:[^"\\\n]|\\.)*)"')
 BEGIN_TITLE = re.compile(r'\bImGui::Begin\s*\(\s*"((?:[^"\\\n]|\\.)*)"')
 
 
@@ -65,35 +62,6 @@ def manifest_names(path):
             if table == "instrument" and pair:
                 values.append(pair.group(2))
     return [v for v in values if isinstance(v, str) and v.strip()]
-
-
-def strip_comments(text):
-    """Replaces // and /* */ comments with spaces, keeping line breaks and
-    leaving string and character literals untouched."""
-    out = []
-    i, n = 0, len(text)
-    while i < n:
-        c = text[i]
-        if c in "\"'":
-            j = i + 1
-            while j < n and text[j] != c and text[j] != "\n":
-                j += 2 if text[j] == "\\" else 1
-            out.append(text[i:j + 1])
-            i = j + 1
-        elif text.startswith("//", i):
-            j = text.find("\n", i)
-            j = n if j == -1 else j
-            out.append(" " * (j - i))
-            i = j
-        elif text.startswith("/*", i):
-            j = text.find("*/", i + 2)
-            j = n if j == -1 else j + 2
-            out.append(re.sub(r"[^\n]", " ", text[i:j]))
-            i = j
-        else:
-            out.append(c)
-            i += 1
-    return "".join(out)
 
 
 def source_files(folder):

@@ -117,11 +117,11 @@ Beside the model, **Capabilities** shows three entries, each with its source:
 | Vision | Whether the model reads images. Without vision, Caliper AI works without a panel image |
 | Context length | How many tokens the model accepts. The app budgets its context bundle to a quarter of this limit |
 
-**Probe** tests the model with two short requests. One asks the model to call a tool, and one asks it to name the color of a small image. For Claude, Probe queries the Anthropic models endpoint and spends no tokens. Context length comes from the server when it reports one. Otherwise, the app assumes 8,192 tokens. For Ollama, the preset sets 32,768 tokens (see [Local Models](#local-models)). The app caches probe results for 30 days.
+**Probe** tests the model with two short requests. One asks the model to call a tool, and one asks it to name the color of a small image. For Claude, Probe queries the Anthropic models endpoint and spends no tokens. Context length comes from the server when it reports one. The default is 8,192 tokens for compatible providers without a preset value. For the native Anthropic API, the length can stay unknown. For Ollama, the preset sets 32,768 tokens (see [Local Models](#local-models)). The app caches probe results for 30 days.
 
-Each row offers **Yes**, **No**, and **Auto**, and context length provides a text field. A manual override takes precedence over the probe until you choose Auto again. A short tag reports probe errors, such as **Server unreachable**, **Timeout**, or **Key rejected**. Each probe request uses a 30-second silence watchdog (`CALIPER_PROBE_SILENCE_S` or `CALIPER_PROBE_SILENCE_MS`) instead of a fixed total cap. The watchdog resets when tokens arrive, thus slow local models complete while they produce output.
+Tools and Vision offer **Yes**, **No**, and **Auto**. Context length has a text field. A manual override takes precedence over the probe until you choose Auto again. A short tag reports probe errors, such as **Server unreachable**, **Timeout**, or **Key rejected**. Each probe request uses a 30-second silence watchdog (`CALIPER_PROBE_SILENCE_S` or `CALIPER_PROBE_SILENCE_MS`) instead of a fixed total cap. The watchdog resets when tokens arrive, thus slow local models complete while they produce output.
 
-When the model lacks tool support, settings show **`No tool calling`**, and ⌘K offers only Ask in chat. Other tags report missing items: **No provider**, **No key**, **No model**, or **Invalid address**. For a local server, **Context cache about N GB** warns that the context cache allocates that much memory on top of the model.
+After the address, model and key checks pass, settings show **`No tool calling`** if the capability check reports no tool support. The unavailable prompt offers Setup and Ask in chat. Other tags report missing items: **No provider**, **No key**, **No model**, or **Invalid address**. For a local server, **Context cache about N GB** warns that the context cache allocates that much memory on top of the model.
 
 ## Caliper AI Usage
 
@@ -157,7 +157,7 @@ When no provider is set up and Ollama answers on `http://localhost:11434`, Calip
 
 Ollama loads a model with room for its full context length unless you ask for less. That context cache takes memory on top of the model. The app thus asks Ollama for 32,768 tokens for ⌘K and 81,920 tokens for Caliper AI (`caliper-agent`) in the side chat. Ollama unloads the model one minute after its last request.
 
-To change the length, type another value into the Context length field (for ⌘K) or pass `--context-length` to `caliper-agent` (for the side chat). The tag **Context cache about N GB** shows the memory cost of a large context. If a conversation does not fit, the agent refuses to send it and explains why.
+To change the length, type another value into the Context length field (for ⌘K) or pass `--context-length` to `caliper-agent` (for the side chat). The tag **Context cache about N GB** shows the memory cost of a large context. When the provider sets a native context length, the agent checks the estimated space for a reply. It refuses the request if that space is too small.
 
 If you reach Ollama through the Custom preset, the app cannot set the length, thus you set it yourself. Use one of these methods:
 
@@ -168,11 +168,11 @@ If you reach Ollama through the Custom preset, the app cannot set the length, th
 
 ## GPU Sharing
 
-On a Mac, a local model shares the GPU and memory with a training run that streams into Caliper App. Both slow down. If the model and the run exceed memory together, the whole machine slows as it swaps. While a live run attaches and the provider runs on this machine, the app shows **Shared GPU**. It appears under the presets in settings and after the model name in the ⌘K prompt row. The tag indicates that the model and the run share the same GPU and memory. To reduce load:
+On a Mac, a local model shares the GPU and memory with a training run that streams into Caliper App. Both slow down. If the model and the run exceed memory together, the whole machine slows as it swaps. While a live run attaches and the provider runs on this machine, the app shows **Shared GPU**. It appears under the presets in settings and after the model name in the ⌘K prompt row. The tag indicates a loopback address and a live attachment. It does not verify which GPU each process uses. To reduce load:
 
 - Use a smaller or quantized model while a run trains.
 - Keep context length modest, because context cache consumes memory too.
-- Unload the model after use. With Ollama, `ollama stop <model>` unloads it at once. Otherwise a model stays loaded for five minutes after its last request.
+- Unload the model after use. With Ollama, `ollama stop <model>` unloads it at once. Caliper requests a 60-second keep-alive for native Ollama chat requests.
 - Check where the model runs. With Ollama, `ollama ps` shows whether a model runs on GPU or CPU, and its active context length.
 - Watch memory pressure in Activity Monitor. If pressure stays high, switch to a hosted preset during a long run.
 
@@ -188,7 +188,7 @@ The app cannot detect where an external chat agent runs its model. When your cha
 
 In settings, choose the preset and then **Remove**. The Key row changes to Not set, the agent started with that key stops at once, and ⌘K offers only Setup and Ask in chat until you enter a key again.
 
-The key also appears in the Keychain Access app as an item under the service `caliper.agent-keys`. Deleting it there has the same effect. If you think someone else saw the key, also revoke it on the keys page of the service. Then it stops working everywhere.
+The key also appears in the Keychain Access app as an item under the service `caliper.agent-keys`. If you delete the item there, an active process can retain its copy of the key. Use settings to stop the process when you remove the key. If you think someone else saw the key, also revoke it on the keys page of the service. Then it stops working everywhere.
 
 ## Python Features
 
