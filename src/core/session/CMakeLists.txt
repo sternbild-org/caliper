@@ -18,6 +18,7 @@ find_package(Threads REQUIRED)
 
 if(NOT TARGET caliper_workspace_files)
     add_library(caliper_workspace_files STATIC ../workspace/workspace_files.cpp)
+    target_link_libraries(caliper_workspace_files PRIVATE caliper_whole_file)
 endif()
 
 add_library(caliper_builder_session STATIC

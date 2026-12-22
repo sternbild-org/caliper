@@ -1,5 +1,10 @@
 #include "core/workspace/workspace_files.h"
 
+#include "protocol/platform/whole_file.h"
+#ifndef _WIN32
+#include "protocol/platform/whole_file_posix.h"
+#endif
+
 #include <algorithm>
 #include <array>
 #include <cerrno>
@@ -223,8 +228,8 @@ std::error_code read_regular(const fs::path& root, const fs::path& relative, std
     return {};
 }
 
-// The caller holds the workspace lock. Create the temporary file exclusively,
-// then publish it relative to the same pinned parent as the destination.
+// The caller holds the workspace lock. The file helper creates the new file
+// exclusively and publishes it relative to the same pinned parent as the target.
 namespace {
 #ifdef _WIN32
 std::error_code make_writable(const fs::path& path) {
@@ -251,45 +256,34 @@ std::error_code write_atomic(const fs::path& root, const fs::path& relative, con
     ParentDirectory parent;
     if (auto ec = parent.open(root, relative, true)) return ec;
     const auto name = relative.filename();
-    const fs::path temp = ".caliper-file-" + std::to_string(std::random_device{}());
-    FileHandle file;
+    // The workspace holds the work of the person, thus each file goes to the disk.
+    // The access of the file is that of the workspace or that of its owner.
+    const auto access_of_file = access == FileAccess::owner ? caliper::FileAccess::owner : caliper::FileAccess::everyone;
 #ifdef _WIN32
     const auto target = parent.path / name;
-    const auto tmp = parent.path / temp;
     DWORD attr = GetFileAttributesW(target.c_str());
     if (attr != INVALID_FILE_ATTRIBUTES && (attr & (FILE_ATTRIBUTE_REPARSE_POINT | FILE_ATTRIBUTE_DIRECTORY)))
         return std::make_error_code(std::errc::invalid_argument);
-    file.value = CreateFileW(tmp.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, nullptr);
-    if (file.value == INVALID_HANDLE_VALUE) return last_error();
+    auto fill = [&](FILE* out) {
+        if (!write(out)) return false;
+        // Only workspace updates can clear the read-only flag of an old document,
+        // and only after the new content is complete. A read-only target refuses
+        // the rename.
+        if (access == FileAccess::workspace && attr != INVALID_FILE_ATTRIBUTES && (attr & FILE_ATTRIBUTE_READONLY))
+            return !make_writable(target);
+        return true;
+    };
+    return caliper::write_whole_file(target, fill, caliper::FileDurability::disk, access_of_file);
 #else
     const int dir = parent.dir.value;
     struct stat status{};
     if (::fstatat(dir, name.c_str(), &status, AT_SYMLINK_NOFOLLOW) == 0) {
         if (!S_ISREG(status.st_mode)) return std::make_error_code(std::errc::invalid_argument);
     } else if (errno != ENOENT) return last_error();
-    // POSIX applies the mask at creation. A later chmod would expose private data.
-    const auto mode = access == FileAccess::owner ? S_IRUSR | S_IWUSR : 0666;
-    file.value = ::openat(dir, temp.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, mode);
-    if (file.value < 0) return last_error();
+    // The new file and the rename stay relative to the pinned parent folder, thus a
+    // folder that changes in the path cannot redirect them.
+    return caliper::write_whole_file_at(dir, name, write, caliper::FileDurability::disk, access_of_file);
 #endif
-    std::error_code ec;
-    FILE* out = file_stream(file, "wb");
-    if (!out) ec = std::make_error_code(std::errc::io_error);
-    else {
-        const bool ok = write(out);
-        if (std::fclose(out) || !ok) ec = std::make_error_code(std::errc::io_error);
-    }
-#ifdef _WIN32
-    // Only workspace updates can clear the read-only flag of an old document.
-    if (!ec && access == FileAccess::workspace && attr != INVALID_FILE_ATTRIBUTES && (attr & FILE_ATTRIBUTE_READONLY))
-        ec = make_writable(target);
-    if (!ec && !MoveFileExW(tmp.c_str(), target.c_str(), MOVEFILE_REPLACE_EXISTING)) ec = last_error();
-    if (ec) DeleteFileW(tmp.c_str());
-#else
-    if (!ec && ::renameat(dir, temp.c_str(), dir, name.c_str())) ec = last_error();
-    if (ec) ::unlinkat(dir, temp.c_str(), 0);
-#endif
-    return ec;
 }
 } // namespace
 

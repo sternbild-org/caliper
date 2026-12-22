@@ -267,6 +267,7 @@ caliper_fetch_tomlplusplus()
 
 add_library(caliper_workspace_files STATIC src/core/workspace/workspace_files.cpp)
 target_include_directories(caliper_workspace_files PUBLIC ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(caliper_workspace_files PRIVATE caliper_whole_file)
 
 add_library(caliper_host_lib STATIC
     src/core/platform/device_query.cpp

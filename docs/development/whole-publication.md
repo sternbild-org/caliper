@@ -38,7 +38,7 @@ The table lists each kind of file that one process writes and another process re
 | Agent permissions | `write_agent_permissions` (`src/core/commands/permissions.cpp`) under a lock file | Each session that opens a workspace | Helper, disk durability, owner access, under the lock file. Readers compare a stamp of the file. |
 | Desktop settings | `DesktopSettings` (`src/app/shell/desktop_settings.cpp`) | A second app, an editor of the person | A rename that does not replace for a new file, and a write in place through the handle of the read for an existing file. Readers compare a revision before and after each read. |
 | Session checkpoint and its blobs | `write_file_atomic` (`src/core/session/util.cpp`) | The next session of the workspace | Helper, disk durability. The next publication removes a new file that a crash left. |
-| Workspace documents | `write_regular` and `copy_regular` (`src/core/workspace/workspace_files.cpp`) | The session, the instrument host, the blueprint page | Private new file in a pinned folder and rename |
+| Workspace documents | `write_regular` and `copy_regular` (`src/core/workspace/workspace_files.cpp`) | The session, the instrument host, the blueprint page | Folder form of the helper relative to the pinned parent folder, disk durability |
 | Loader files and run manifests | `write_text_atomic` (`src/core/loaders/store.cpp`) | The loader store, the Python loader | Private new file and rename. A failed rename removes the target and renames again. |
 | Derived tensors | `LoaderStore` (`src/core/loaders/store.cpp`) | The data store | New file, and a rename after the store commit |
 | Artifact blobs | `ArtifactStore::put` (`src/core/stores/artifact_store.cpp`) | Instruments through host services | Private new file and rename |
