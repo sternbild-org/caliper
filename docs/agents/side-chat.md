@@ -74,7 +74,7 @@ The conversation holds your messages, the agent text, its thoughts as one line, 
 
 An edit you approve after the turn ends gets its own step. An automatic turn can take more than one step when another edit would exceed the history byte limit. One Undo reverses an accepted preview. The history discards older steps when it needs space.
 
-**Groups.** Consecutive calls of the same command fold into one row with the count, the approval outcome, and the status, such as "source.add ×9 · approved · done". A click opens the row. A group with a failed call, or with an approval that was denied, timed out, or failed, uses bronze text and starts open. A single call without an approval stays a plain row.
+**Groups.** Consecutive calls of the same command fold into one row with the count, the approval outcome, and the status, such as "source.add ×9 · approved · done". A click opens the row. A group with a failed call, or with an approval that was denied, cancelled, or failed, uses bronze text and starts open. A single call without an approval stays a plain row.
 
 **Input.** The input is one line that grows to six lines with Shift+Enter or Command+Enter. Click **Send** or press Enter to send a message. Shift+Tab changes the app mode. The agent picker beside it lists the agents by name, with NOT FOUND for those absent from `PATH`, plus Custom command and Local model.
 

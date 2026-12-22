@@ -21,16 +21,9 @@
 // The frame loop. frame() runs once per frame, where the app takes the calls
 // of Caliper API. It drains the queue within a time budget (4 ms by default,
 // at least one command per frame), so a long queue cannot stall drawing. It
-// looks at the next command before running it (CommandQueue::peek()):
-// - data.import, data.query, instrument.list, piece.list, piece.remove, loader.run,
-//   and loader.create or loader.update with `run`, and their approvals, run on a worker (the host's
-//   job system in the app), whose result reaches its caller through the
-//   queue's future. While that worker runs, the frame thread does not call
-//   the queue, the registry, the store or the catalog at all: the registry
-//   runs every command under one lock and the store under another, so this is
-//   what keeps a frame from waiting on a loader. Later commands wait in the
-//   queue, in order, until the worker is done. worker_busy() says so to other
-//   code of the frame thread, such as the blueprint runtime.
+// uses the queue's frame barrier for readback.
+// - A worker command returns a job ID. Only the drain applies its reply.
+//   The frame can draw the session and accept more calls during the work.
 // - capture.frame arms a read-back of the frame drawn next and waits, without
 //   draining further, until the app hands the pixels over (capture_ready()) or
 //   says it could not (capture_failed()); then it runs and answers with the
@@ -236,6 +229,7 @@ public:
         // Starts fn once on a worker thread, under a label for the jobs tray.
         // An empty string means accepted. A refusal gives the reason and never calls fn.
         // Without this hook, fn runs on a thread of its own.
+        std::function<bool()> critical_pressure;
         std::function<std::string(const std::string& label, std::function<void()> fn)> run_job;
         std::function<std::string()> info_json;      // the body of GET /v0/info
         std::function<std::string()> instruments_json;   // the body of GET /v0/instruments
@@ -265,7 +259,6 @@ public:
         std::string from;          // "--workspace", "CALIPER_WORKSPACE" or "default", for the log
         double budget_ms = 4.0;    // the queue's time per frame
         std::size_t max_per_frame = 256;
-        double capture_timeout_s = 5.0;   // a read-back that never arrives fails then
         std::string script;        // CALIPER_COMMAND_SCRIPT
         std::string results;       // CALIPER_COMMAND_RESULTS
         // The saved agent permissions (Session's SessionOptions::
@@ -326,12 +319,8 @@ public:
 #endif
     const std::string& workspace() const;
 
-    // A long command runs on the worker: the frame thread must leave the
-    // session's queue, registry, store and catalog alone this frame.
-    bool worker_busy() const;
-    // instrument.list and piece.list release the document lock before they
-    // scan files. Launch review can read the blueprint during either scan.
-    bool worker_blocks_open_review() const;
+    // Frame thread only. A script can observe jobs without preventing a draw.
+    bool has_command_jobs() const;
     bool script_running() const;
 
     // The blueprint runtime's seam for panel.render; null unbinds it.
@@ -350,9 +339,15 @@ public:
     // the run events of what changed into the session's event ring. Frame
     // thread.
     void set_run_link(caliper_live::RunLink* link);
+    void submit_run_control(const std::string& op, const std::string& name, const caliper_net::Json& value,
+                            std::uint32_t count, bool drag);
+    // The route of the run bar to submit_run_control(), for ControlsLook::submit. Empty without the
+    // builder, and the bar then sends to its source.
+    std::function<void(const std::string& op, const std::string& name, const caliper_net::Json& value,
+                       std::uint32_t count, bool drag)>
+    run_bar_submit();
     // The app's run control, which the session holds from its adoption until
-    // close(): what the blueprint runtime's controls act through
-    // (BlueprintLiveHost::run). Null without the builder.
+    // close(). The blueprint reads its state. Null without the builder.
     caliper_builder::RunControl* run_control();
     // The app's model runner (src/core/runner/model_runner.h,
     // design/hosted-runs.md), which the session holds from its adoption
@@ -416,8 +411,7 @@ public:
     // first use as wait_open() does, and goes to the queue once the frame
     // thread has adopted the session; when the workspace cannot be opened it
     // answers command.not_available with the reason. GET /v0/approvals/{id}
-    // reads the pending approvals as the last frame without a worker left
-    // them, so a lookup never waits for a loader that holds the registry.
+    // reads the last frame's cards and the registry's decisions.
     // After close() its commands answer command.shutdown. The app clears it
     // from the API before the session closes. Null without the builder.
     std::shared_ptr<caliper_api::CommandGateway> command_gateway();

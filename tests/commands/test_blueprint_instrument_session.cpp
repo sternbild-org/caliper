@@ -40,7 +40,7 @@ json run(caliper_builder::Session& s, const std::string& name, json args = json:
     inv.args = std::move(args);
     inv.origin = caliper_builder::CommandOrigin::ui;
     inv.preview = preview;
-    auto r = s.invoke(std::move(inv));
+    auto r = s.follow_job(s.invoke(std::move(inv)));
     INFO(name << ": " << r.error.code << " at " << r.error.where << ": " << r.error.message);
     REQUIRE(r.ok);
     return r.result;

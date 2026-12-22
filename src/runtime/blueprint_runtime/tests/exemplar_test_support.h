@@ -129,6 +129,13 @@ inline blueprint::Piece make_inline_ui_piece(std::string name, std::string luau_
     return p;
 }
 
+inline blueprint::Panel make_ui_panel(std::string id) {
+    blueprint::Panel panel;
+    panel.id = std::move(id);
+    panel.primitive = blueprint::Primitive::ui;
+    return panel;
+}
+
 inline blueprint::StateVar make_num_state(std::string id, double init = 0.0) {
     blueprint::StateVar s;
     s.id = std::move(id);

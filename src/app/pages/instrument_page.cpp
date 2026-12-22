@@ -153,7 +153,14 @@ int JobsTray::running_count() const {
     return static_cast<int>(std::count_if(views_.begin(), views_.end(), [](const auto& v) { return v.running; }));
 }
 
+void JobsTray::cancel(std::uint64_t id) {
+    // IDs are unique across both owners. Only the owner can accept the stop.
+    host_job_system().request_cancel(id);
+    if (cancel_command) cancel_command(id);
+}
+
 void JobsTray::clear_finished() {
+    if (clear_commands) clear_commands();
     host_job_system().clear_finished();
     failed_.clear();
     // The user asked for the space back: with nothing running, the strip
@@ -246,7 +253,7 @@ void JobsTray::draw_tray() {
             ImGui::ProgressBar(v->progress, {kTrayBarW, 0.0f},
                                v->message.empty() ? nullptr : v->message.c_str());
             ImGui::SameLine(0.0f, pad);
-            if (sternbild::word_button("cancel")) host_job_system().request_cancel(v->id);
+            if (sternbild::word_button("cancel")) cancel(v->id);
         } else {
             // The status word in capitals, as the Instruments STATUS column
             // writes it, in parchment, the strongest ink after bronze (which
@@ -297,7 +304,7 @@ void JobsTray::draw_list() {
                            v.message.empty() ? nullptr : v.message.c_str());
         if (v.running) {
             ImGui::SameLine(0.0f, sternbild::metric::gap);
-            if (sternbild::word_button("cancel")) host_job_system().request_cancel(v.id);
+            if (sternbild::word_button("cancel")) cancel(v.id);
         }
         ImGui::PopID();
     };

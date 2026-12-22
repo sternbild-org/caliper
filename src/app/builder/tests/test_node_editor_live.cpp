@@ -367,7 +367,7 @@ cb::CommandResult invoke_ok(cb::Session& session, const std::string& name, json 
     inv.name = name;
     inv.args = std::move(args);
     inv.origin = origin;
-    cb::CommandResult r = session.invoke(std::move(inv));
+    cb::CommandResult r = session.follow_job(session.invoke(std::move(inv)));
     INFO("command: " << name << " error: " << r.error.code << " " << r.error.message);
     REQUIRE(r.ok);
     return r;
@@ -588,8 +588,8 @@ panel = "loss_chart"
     SessionBuilderPort port(session);
     const NodeEditorLiveSnapshot snap = port.live_snapshot();
     CHECK(snap.attached);
-    CHECK(snap.run_attached);
-    CHECK(snap.run_state == "running");
+    CHECK(snap.run.attached);
+    CHECK(snap.run.state == "running");
     CHECK(snap.has_live_activity());
 
     // 1. Live catalog metadata
@@ -1413,7 +1413,7 @@ panel = "info"
     CHECK(run_ctl.pause_calls == 1);
     CHECK(run_ctl.current.state == "running");
 
-    // 2. Draw a Graph frame while running (draw_->live_snapshot.run_state == "running"), then
+    // 2. Draw a Graph frame while running (draw_->live_snapshot.run.state == "running"), then
     //    transition the script to "pausing" externally WITHOUT another draw_body frame.
     pane.set_graph_mode(true);
     ui.draw_frame(pane);

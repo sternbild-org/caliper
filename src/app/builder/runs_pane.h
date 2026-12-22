@@ -205,7 +205,7 @@ public:
     const std::string& fork_of() const { return fork_of_; }   // "" for a start
     const std::string& card() const { return card_; }         // "" while no card waits
     const std::string& problem() const { return problem_; }
-    bool busy() const { return pending_.valid(); }            // a command in flight
+    bool busy() const { return pending_.valid() || !approval_.empty(); }            // a command in flight
     // The id of the last run the panel started or forked, once its command
     // answered.
     const std::string& last_run() const { return last_run_; }
@@ -234,10 +234,10 @@ private:
     std::string script_, args_, params_, id_;
     std::string fork_of_;
     std::string card_;                 // the text of the session's card of the call in flight
-    std::string card_approval_;        // its approval id
-    std::string decided_approval_;     // approved or denied, waiting for the queue's drain
-    std::string card_script_;          // the parent's script of a fork, for its card
-    std::string sent_id_;              // the invocation id of the call in flight
+    std::string approval_;            // until the decision or a new review
+    std::optional<std::uint64_t> approval_cursor_;
+    bool decided_ = false;             // the queue already has the decision
+    std::string card_script_;          // the parent script of a fork
     unsigned long sent_count_ = 0;
     std::string problem_;
     std::string last_run_;
