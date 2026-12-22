@@ -17,10 +17,10 @@ Memory budgets derive their byte targets from physical RAM, GPU memory, or OS me
 | `hub_client_queue_budget` | ram_share (share=0.005), floor 160 MiB | `CALIPER_HUB_QUEUE_BYTES` | Outbound send queue byte budget for one peer connection on the hub. | No reason. [Registered Limits](#registered-limits) removes this value. |
 | `acp_queue_budget` | ram_share (share=0.002), floor 64 MiB | `CALIPER_ACP_QUEUE_BYTES` | Outbound JSON-RPC queue byte budget for an ACP agent connection. | No reason. [Registered Limits](#registered-limits) removes this value. |
 | `control_queue_budget` | ram_share (share=0.001), floor 16 MiB | `CALIPER_CONTROL_QUEUE_BYTES` | Per-connection control frame queue byte budget in the native network sender. | No reason. [Registered Limits](#registered-limits) removes this value. |
-| `duckdb_metrics_memory` | ram_share (share=0.02), floor 512 MB | `CALIPER_DUCKDB_METRICS_MEMORY_LIMIT`, `CALIPER_DUCKDB_MEMORY_LIMIT` | Memory budget for the DuckDB metrics store inside Caliper App. | No reason. [Slow Commands as Jobs](#slow-commands-as-jobs) removes this value. |
-| `duckdb_artifacts_memory` | ram_share (share=0.01), floor 256 MB | `CALIPER_DUCKDB_ARTIFACTS_MEMORY_LIMIT`, `CALIPER_DUCKDB_MEMORY_LIMIT` | Memory budget for the DuckDB artifacts store inside Caliper App. | No reason. [Slow Commands as Jobs](#slow-commands-as-jobs) removes this value. |
-| `duckdb_data_memory` | ram_share (share=0.25), floor 2000 MB | `CALIPER_DUCKDB_DATA_MEMORY_LIMIT`, `CALIPER_DUCKDB_MEMORY_LIMIT` | Memory budget for the DuckDB data store inside Caliper App. | No reason. [Slow Commands as Jobs](#slow-commands-as-jobs) removes this value. |
-| `duckdb_workspace_memory` | ram_share (share=0.1), floor 1000 MB | `CALIPER_DUCKDB_DATA_MEMORY_LIMIT`, `CALIPER_DUCKDB_MEMORY_LIMIT` | Default DuckDB memory budget for a builder workspace database. | No reason. [Slow Commands as Jobs](#slow-commands-as-jobs) removes this value. |
+| `duckdb_metrics_memory` | ram_share (share=0.02), floor 512 MB | `CALIPER_DUCKDB_METRICS_MEMORY_LIMIT`, `CALIPER_DUCKDB_MEMORY_LIMIT` | Memory budget for the DuckDB metrics store inside Caliper App. | No reason. [Registered Limits](#registered-limits) removes this value. |
+| `duckdb_artifacts_memory` | ram_share (share=0.01), floor 256 MB | `CALIPER_DUCKDB_ARTIFACTS_MEMORY_LIMIT`, `CALIPER_DUCKDB_MEMORY_LIMIT` | Memory budget for the DuckDB artifacts store inside Caliper App. | No reason. [Registered Limits](#registered-limits) removes this value. |
+| `duckdb_data_memory` | ram_share (share=0.25), floor 2000 MB | `CALIPER_DUCKDB_DATA_MEMORY_LIMIT`, `CALIPER_DUCKDB_MEMORY_LIMIT` | Memory budget for the DuckDB data store inside Caliper App. | No reason. [Registered Limits](#registered-limits) removes this value. |
+| `duckdb_workspace_memory` | ram_share (share=0.1), floor 1000 MB | `CALIPER_DUCKDB_DATA_MEMORY_LIMIT`, `CALIPER_DUCKDB_MEMORY_LIMIT` | Default DuckDB memory budget for a builder workspace database. | No reason. [Registered Limits](#registered-limits) removes this value. |
 | `webgpu_adapter_buffer_limits` | adapter_limit, floor 128 MiB | None | WebGPU buffer, storage binding, and compute limits queried from the active GPU adapter. | WebGpuBackend reads real adapter limits through wgpuAdapterGetLimits instead of hardcoded WebGPU defaults. |
 | `webgpu_spare_pool_bytes` | adapter_limit (fraction=0.25), floor 64 MiB | None | Byte budget of released WebGPU buffers held in the spare reuse pool. | No reason. [Registered Limits](#registered-limits) removes this value. |
 | `os_memory_pressure_monitor` | memory_pressure | `CALIPER_MEMORY_PRESSURE_OVERRIDE` | Operating system memory-pressure monitor that drives cache shrink and critical job refusal. | macOS dispatch pressure events, Linux PSI and cgroup events, and Windows low-memory notifications supply the platform signals. |
@@ -49,11 +49,11 @@ Waits and silence watchdogs bound stalled peers, reconnect backoff, and frame ca
 
 | Limit | Rule or Value | Override | Summary | Source |
 |---|---|---|---|---|
-| `progress_watchdog_default` | silence_watchdog (default_ms=30000, heartbeat_ms=10000, heartbeats=3) | `CALIPER_WATCHDOG_SILENCE_MS` | Default silence window shared by progress watchdogs across C++ and Caliper Py. | No reason. [Slow Commands as Jobs](#slow-commands-as-jobs) removes this value. |
-| `acp_silence_watchdog` | silence_watchdog (default_ms=30000, heartbeat_ms=10000, heartbeats=3) | `CALIPER_ACP_SILENCE_MS` | Silence watchdog for ACP initialization, session setup, and active agent turns. | No reason. [Slow Commands as Jobs](#slow-commands-as-jobs) removes this value. |
-| `mcp_silence_watchdog` | silence_watchdog (default_ms=30000, heartbeat_ms=10000, heartbeats=3) | `CALIPER_MCP_SILENCE_MS` | Silence watchdog for Caliper MCP loopback HTTP exchanges while bytes flow. | No reason. [Slow Commands as Jobs](#slow-commands-as-jobs) removes this value. |
-| `query_silence_watchdog` | silence_watchdog (default_ms=30000, heartbeat_ms=10000, heartbeats=3) | `CALIPER_QUERY_SILENCE_MS` | Silence watchdog for workspace DuckDB queries while progress or chunks advance. | No reason. [Slow Commands as Jobs](#slow-commands-as-jobs) removes this value. |
-| `probe_silence_watchdog` | silence_watchdog (default_ms=30000, heartbeat_ms=10000, heartbeats=3) | `CALIPER_PROBE_SILENCE_MS` | Silence watchdog for model capability probe subprocesses launched by Caliper App. | No reason. [Slow Commands as Jobs](#slow-commands-as-jobs) removes this value. |
+| `progress_watchdog_default` | silence_watchdog (default_ms=30000, heartbeat_ms=10000, heartbeats=3) | `CALIPER_WATCHDOG_SILENCE_MS` | Default silence window shared by progress watchdogs across C++ and Caliper Py. | No reason. [Registered Limits](#registered-limits) removes this value. |
+| `acp_silence_watchdog` | silence_watchdog (default_ms=30000, heartbeat_ms=10000, heartbeats=3) | `CALIPER_ACP_SILENCE_MS` | Silence watchdog for ACP initialization, session setup, and active agent turns. | No reason. [Registered Limits](#registered-limits) removes this value. |
+| `mcp_silence_watchdog` | silence_watchdog (default_ms=30000, heartbeat_ms=10000, heartbeats=3) | `CALIPER_MCP_SILENCE_MS` | Silence watchdog for Caliper MCP loopback HTTP exchanges while bytes flow. | No reason. [Registered Limits](#registered-limits) removes this value. |
+| `query_silence_watchdog` | silence_watchdog (default_ms=30000, heartbeat_ms=10000, heartbeats=3) | `CALIPER_QUERY_SILENCE_MS` | Silence watchdog for workspace DuckDB queries while progress or chunks advance. | No reason. [Registered Limits](#registered-limits) removes this value. |
+| `probe_silence_watchdog` | silence_watchdog (default_ms=30000, heartbeat_ms=10000, heartbeats=3) | `CALIPER_PROBE_SILENCE_MS` | Silence watchdog for model capability probe subprocesses launched by Caliper App. | No reason. [Registered Limits](#registered-limits) removes this value. |
 | `wire_handshake_timeout_ms` | `10000 ms` | None | Maximum wait in milliseconds for HELLO or WELCOME. | No reason. [Teardown and Stated Ends](#teardown-and-stated-ends) removes this value. |
 | `wire_ping_interval_ms` | `20000 ms` | None | Interval in milliseconds between PING messages on an open Caliper Net link. | No reason. [Teardown and Stated Ends](#teardown-and-stated-ends) removes this value. |
 | `wire_pong_timeout_ms` | `20000 ms` | None | Maximum wait in milliseconds for the matching PONG after PING leaves the output queue. | No reason. [Teardown and Stated Ends](#teardown-and-stated-ends) removes this value. |
@@ -65,20 +65,20 @@ Waits and silence watchdogs bound stalled peers, reconnect backoff, and frame ca
 | `live_attach_window_ns` | `1000000000 ns` | None | Heartbeat age threshold in nanoseconds for shared-memory live viewer attachment. | No reason. [Teardown and Stated Ends](#teardown-and-stated-ends) removes this value. |
 | `acp_cancel_timeout_ms` | `10000 ms` | None | Wait in milliseconds after session/cancel before AcpClient synthesizes turn end. | No reason. [Teardown and Stated Ends](#teardown-and-stated-ends) removes this value. |
 | `acp_kill_grace_ms` | `3000 ms` | None | Grace wait in milliseconds between SIGTERM and SIGKILL when Caliper App stops an ACP agent process. | No reason. [Teardown and Stated Ends](#teardown-and-stated-ends) removes this value. |
-| `login_shell_timeout_ms` | `2000 ms` | None | Maximum wait in milliseconds for the macOS login shell to print its environment at startup before Caliper App terminates the shell process group. | No reason. [Slow Commands as Jobs](#slow-commands-as-jobs) removes this value. |
+| `login_shell_timeout_ms` | `2000 ms` | None | Maximum wait in milliseconds for the macOS login shell to print its environment at startup before Caliper App terminates the shell process group. | No reason. [Registered Limits](#registered-limits) removes this value. |
 | `subprocess_kill_grace_ms` | `2000 ms` | None | Grace wait in milliseconds between SIGTERM and SIGKILL for builder child processes. | No reason. [Teardown and Stated Ends](#teardown-and-stated-ends) removes this value. |
-| `subprocess_run_timeout_ms` | `60000 ms` | None | Default hang guard in milliseconds for helper commands launched through run_process. | No reason. [Slow Commands as Jobs](#slow-commands-as-jobs) removes this value. |
+| `subprocess_run_timeout_ms` | `60000 ms` | None | Default hang guard in milliseconds for helper commands launched through run_process. | No reason. [Registered Limits](#registered-limits) removes this value. |
 | `mcp_connect_timeout_ms` | `2000 ms` | None | TCP connect timeout in milliseconds for loopback HTTP calls from Caliper MCP. | No reason. [Teardown and Stated Ends](#teardown-and-stated-ends) removes this value. |
-| `api_command_timeout_ms` | `600000 ms` | None | Maximum wait in milliseconds for a queued command in Caliper API before HTTP 504. | No reason. [Slow Commands as Jobs](#slow-commands-as-jobs) removes this value. |
-| `api_frame_timeout_ms` | `5000 ms` | None | Maximum wait in milliseconds for the frame thread to answer a Caliper API call. | No reason. [Slow Commands as Jobs](#slow-commands-as-jobs) removes this value. |
+| `api_command_timeout_ms` | `600000 ms` | None | Maximum wait in milliseconds for a queued command in Caliper API before HTTP 504. | No reason. [Registered Limits](#registered-limits) removes this value. |
+| `api_frame_timeout_ms` | `5000 ms` | None | Maximum wait in milliseconds for the frame thread to answer a Caliper API call. | No reason. [Registered Limits](#registered-limits) removes this value. |
 | `api_launch_code_life_ms` | `60000 ms` | None | Maximum wait in milliseconds of the launch code of an Open in Browser link before its single exchange at /v0/session. | No reason. [Teardown and Stated Ends](#teardown-and-stated-ends) removes this value. |
 | `command_server_head_timeout_ms` | `60000 ms` | None | Maximum wait in milliseconds for CommandServer to read an HTTP request head. | No reason. [Teardown and Stated Ends](#teardown-and-stated-ends) removes this value. |
 | `command_server_body_timeout_ms` | `60000 ms` | None | Maximum interval in milliseconds between HTTP body reads that transfer bytes in CommandServer. | No reason. [Teardown and Stated Ends](#teardown-and-stated-ends) removes this value. |
 | `command_server_write_timeout_ms` | `60000 ms` | None | Maximum interval in milliseconds between HTTP response writes that transfer bytes in CommandServer. | No reason. [Teardown and Stated Ends](#teardown-and-stated-ends) removes this value. |
 | `command_server_drain_timeout_ms` | `30000 ms` | None | Maximum wait in milliseconds to drain unread request bytes before CommandServer closes. | No reason. [Teardown and Stated Ends](#teardown-and-stated-ends) removes this value. |
 | `command_server_drain_idle_timeout_ms` | `5000 ms` | None | Maximum interval in milliseconds between reads of unread request bytes before CommandServer closes. | No reason. [Teardown and Stated Ends](#teardown-and-stated-ends) removes this value. |
-| `events_wait_default_s` | `10 s` | None | Default long-poll wait in seconds for the events.wait command. | No reason. [Slow Commands as Jobs](#slow-commands-as-jobs) removes this value. |
-| `events_wait_max_s` | `60 s` | None | Maximum long-poll wait in seconds for the events.wait command. | No reason. [Slow Commands as Jobs](#slow-commands-as-jobs) removes this value. |
+| `events_wait_default_s` | `10 s` | None | Default long-poll wait in seconds for the events.wait command. | No reason. [Registered Limits](#registered-limits) removes this value. |
+| `events_wait_max_s` | `60 s` | None | Maximum long-poll wait in seconds for the events.wait command. | No reason. [Registered Limits](#registered-limits) removes this value. |
 | `ws_header_timeout_ms` | `60000 ms` | None | Maximum wait in milliseconds for a complete HTTP head on the shared HTTP and WebSocket listener. | No reason. [Teardown and Stated Ends](#teardown-and-stated-ends) removes this value. |
 | `ws_body_timeout_ms` | `60000 ms` | None | Idle interval in milliseconds between HTTP body reads on the shared listener. | No reason. [Teardown and Stated Ends](#teardown-and-stated-ends) removes this value. |
 | `ws_write_timeout_ms` | `60000 ms` | None | Idle interval in milliseconds for HTTP response writes and blocked WebSocket writes. | No reason. [Teardown and Stated Ends](#teardown-and-stated-ends) removes this value. |
@@ -98,11 +98,11 @@ Waits and silence watchdogs bound stalled peers, reconnect backoff, and frame ca
 | `piece_ui_frame_ms_default` | `4 ms` | None | Default per-panel quality frame budget in milliseconds when a UI piece omits frame_ms. | No reason. [Registered Limits](#registered-limits) removes this value. |
 | `piece_ui_frame_ms_max` | `16 ms` | None | Quality frame budget ceiling in milliseconds for a UI piece panel in blueprint.check. | No reason. [Registered Limits](#registered-limits) removes this value. |
 | `vulkan_timeline_wait_ns` | `2000000000 ns` | None | Wait timeout in nanoseconds on a Vulkan timeline semaphore before fallback to a staged frame. | No reason. [Registered Limits](#registered-limits) removes this value. |
-| `runner_start_limit_s` | `120 s` | None | Maximum wait in seconds for a managed run to publish its link file or fork checkpoint. | No reason. [Slow Commands as Jobs](#slow-commands-as-jobs) removes this value. |
+| `runner_start_limit_s` | `120 s` | None | Maximum wait in seconds for a managed run to publish its link file or fork checkpoint. | No reason. [Registered Limits](#registered-limits) removes this value. |
 | `runner_kill_grace_s` | `2 s` | None | Grace wait in seconds between a managed run stop request and forced termination. | No reason. [Teardown and Stated Ends](#teardown-and-stated-ends) removes this value. |
 | `runner_drain_ms` | `250 ms` | None | Drain window in milliseconds after a managed run exits to read final stream replies. | No reason. [Teardown and Stated Ends](#teardown-and-stated-ends) removes this value. |
-| `python_loader_default_timeout_s` | `120 s` | None | Default execution time limit in seconds for a Python loader script. | No reason. [Slow Commands as Jobs](#slow-commands-as-jobs) removes this value. |
-| `python_loader_max_timeout_s` | `3600 s` | None | Maximum configurable execution time limit in seconds for a Python loader script. | No reason. [Slow Commands as Jobs](#slow-commands-as-jobs) removes this value. |
+| `python_loader_default_timeout_s` | `120 s` | None | Default execution time limit in seconds for a Python loader script. | No reason. [Registered Limits](#registered-limits) removes this value. |
+| `python_loader_max_timeout_s` | `3600 s` | None | Maximum configurable execution time limit in seconds for a Python loader script. | No reason. [Registered Limits](#registered-limits) removes this value. |
 | `preview_idle_timeout_ms` | `1800000 ms` | None | Idle lifetime in milliseconds before an unused stacked blueprint preview expires. | No reason. [Teardown and Stated Ends](#teardown-and-stated-ends) removes this value. |
 | `live_net_attach_wait_ms` | `2000 ms` | None | Maximum wait in milliseconds for caliper_core_live_attach_url to contact a stream server. | No reason. [Teardown and Stated Ends](#teardown-and-stated-ends) removes this value. |
 | `live_net_stop_flush_ms` | `300 ms` | None | Flush wait in milliseconds when the native network viewer source stops. | No reason. [Teardown and Stated Ends](#teardown-and-stated-ends) removes this value. |
@@ -117,21 +117,21 @@ Waits and silence watchdogs bound stalled peers, reconnect backoff, and frame ca
 | `py_net_wait_connected_s` | `10.0 s` | None | Default wait timeout in seconds for viewer attachment and hub connection helpers. | No reason. [Teardown and Stated Ends](#teardown-and-stated-ends) removes this value. |
 | `py_managed_flush_s` | `2.0 s` | None | Maximum flush wait in seconds when a managed run stops. | No reason. [Teardown and Stated Ends](#teardown-and-stated-ends) removes this value. |
 | `py_programs_linger_s` | `5.0 s` | None | Seconds that installed GPU programs stay active after the last viewer disconnects. | No reason. [Teardown and Stated Ends](#teardown-and-stated-ends) removes this value. |
-| `agent_probe_silence_watchdog` | silence_watchdog (default=30 s, heartbeat=10 s, missed_heartbeats=3) | `CALIPER_PROBE_SILENCE_S`, `CALIPER_PROBE_SILENCE_MS`, `CALIPER_WATCHDOG_SILENCE_MS` | Silence watchdog window for model capability probe streams in Caliper AI. | No reason. [Slow Commands as Jobs](#slow-commands-as-jobs) removes this value. |
+| `agent_probe_silence_watchdog` | silence_watchdog (default=30 s, heartbeat=10 s, missed_heartbeats=3) | `CALIPER_PROBE_SILENCE_S`, `CALIPER_PROBE_SILENCE_MS`, `CALIPER_WATCHDOG_SILENCE_MS` | Silence watchdog window for model capability probe streams in Caliper AI. | No reason. [Registered Limits](#registered-limits) removes this value. |
 | `agent_acp_shutdown_grace_s` | `2.0 s` | None | Shutdown grace wait in seconds for in-flight ACP tasks in Caliper AI. | No reason. [Teardown and Stated Ends](#teardown-and-stated-ends) removes this value. |
 | `agent_close_wait_s` | `10.0 s` | None | Maximum wait in seconds for a cancelled turn to end during `session/close`. | No reason. [Teardown and Stated Ends](#teardown-and-stated-ends) removes this value. |
 | `agent_api_connect_timeout_s` | `5.0 s` | None | Loopback TCP connect timeout in seconds for Caliper AI requests to Caliper API. | No reason. [Teardown and Stated Ends](#teardown-and-stated-ends) removes this value. |
-| `agent_probe_list_timeout_s` | `10.0 s` | None | HTTP timeout in seconds when Caliper AI lists models from a provider endpoint. | No reason. [Slow Commands as Jobs](#slow-commands-as-jobs) removes this value. |
+| `agent_probe_list_timeout_s` | `10.0 s` | None | HTTP timeout in seconds when Caliper AI lists models from a provider endpoint. | No reason. [Registered Limits](#registered-limits) removes this value. |
 | `agent_probe_connect_timeout_s` | `10.0 s` | None | TCP connect timeout in seconds for model capability probes in Caliper AI. | No reason. [Teardown and Stated Ends](#teardown-and-stated-ends) removes this value. |
-| `agent_retry` | exponential_backoff (after_s=60.0, backoff_s=30.0, max_attempts=5) | None | Retry attempt count and backoff caps for transient model provider errors in Caliper AI. | No reason. [Slow Commands as Jobs](#slow-commands-as-jobs) removes this value. |
-| `agent_provider_connect_timeout_s` | `10.0 s` | None | Maximum connection time for a model provider request. | No reason. [Slow Commands as Jobs](#slow-commands-as-jobs) removes this value. |
-| `agent_provider_http_timeout_s` | `600.0 s` | None | HTTP stream timeout in seconds for Claude and OpenAI-compatible provider clients. | No reason. [Slow Commands as Jobs](#slow-commands-as-jobs) removes this value. |
+| `agent_retry` | exponential_backoff (after_s=60.0, backoff_s=30.0, max_attempts=5) | None | Retry attempt count and backoff caps for transient model provider errors in Caliper AI. | No reason. [Registered Limits](#registered-limits) removes this value. |
+| `agent_provider_connect_timeout_s` | `10.0 s` | None | Maximum connection time for a model provider request. | No reason. [Registered Limits](#registered-limits) removes this value. |
+| `agent_provider_http_timeout_s` | `600.0 s` | None | HTTP stream timeout in seconds for Claude and OpenAI-compatible provider clients. | No reason. [Registered Limits](#registered-limits) removes this value. |
 | `agent_capability_cache_ttl_s` | `2592000 s` | None | Expiry age for cached model capability probe results in Caliper AI. | No reason. [Teardown and Stated Ends](#teardown-and-stated-ends) removes this value. |
 | `agent_ollama_keep_alive` | `60 s` | None | Default Ollama model keep-alive duration sent by Caliper AI. | No reason. [Teardown and Stated Ends](#teardown-and-stated-ends) removes this value. |
 | `web_docs_embed_ready_deadline_ms` | `30000 ms` | None | Visible deadline in milliseconds before `caliper-replay` falls back to a static screenshot. | No reason. [Whole Publication](#whole-publication) removes this value. |
-| `demo_git_probe_timeout_ms` | `10000 ms` | None | Maximum wait in milliseconds for local git revision probes in Demo Manager. | No reason. [Slow Commands as Jobs](#slow-commands-as-jobs) removes this value. |
+| `demo_git_probe_timeout_ms` | `10000 ms` | None | Maximum wait in milliseconds for local git revision probes in Demo Manager. | No reason. [Registered Limits](#registered-limits) removes this value. |
 | `piece_pick_snapshot_wait_ms` | `10000 ms` | None | Hang guard in milliseconds for a GPU selection snapshot during replay. | No reason. [Registered Limits](#registered-limits) removes this value. |
-| `instrument_service_call_timeout_ms` | `10000 ms` | None | Maximum milliseconds to wait for one instrument service call. | No reason. [Slow Commands as Jobs](#slow-commands-as-jobs) removes this value. |
+| `instrument_service_call_timeout_ms` | `10000 ms` | None | Maximum milliseconds to wait for one instrument service call. | No reason. [Registered Limits](#registered-limits) removes this value. |
 | `control_order_ms` | `5 ms` | None | Check for earlier control messages. | No reason. [Teardown and Stated Ends](#teardown-and-stated-ends) removes this value. |
 | `control_pause_ms` | `25 ms` | None | Check for a change to the pause state. | No reason. [Teardown and Stated Ends](#teardown-and-stated-ends) removes this value. |
 | `control_step_report_ms` | `100 ms` | None | Publish a step count to control clients. | No reason. [Teardown and Stated Ends](#teardown-and-stated-ends) removes this value. |
@@ -173,26 +173,26 @@ Waits and silence watchdogs bound stalled peers, reconnect backoff, and frame ca
 | `pressure_poll_ms` | `500 ms` | None | Check for pressure while the monitor has no signal. | No reason. [Teardown and Stated Ends](#teardown-and-stated-ends) removes this value. |
 | `py_pressure_poll_s` | `0.5 s` | None | Check for pressure while the monitor has no signal. | No reason. [Teardown and Stated Ends](#teardown-and-stated-ends) removes this value. |
 | `psi_trigger_us` | `2000000 us` | None | Window for a full stall trigger in microseconds. | Linux kernel Documentation/accounting/psi.rst requires a multiple of two seconds for unprivileged triggers. Two seconds is the shortest window. |
-| `progress_heartbeat_ms` | `10000 ms` | None | Time between progress reports. | No reason. [Slow Commands as Jobs](#slow-commands-as-jobs) removes this value. |
+| `progress_heartbeat_ms` | `10000 ms` | None | Time between progress reports. | No reason. [Registered Limits](#registered-limits) removes this value. |
 | `acp_exit_ms` | `1000 ms` | None | Wait for an agent process to exit. | No reason. [Teardown and Stated Ends](#teardown-and-stated-ends) removes this value. |
-| `acp_min_stall_ms` | `1000 ms` | None | Reject a stall window below this bound. | No reason. [Slow Commands as Jobs](#slow-commands-as-jobs) removes this value. |
+| `acp_min_stall_ms` | `1000 ms` | None | Reject a stall window below this bound. | No reason. [Registered Limits](#registered-limits) removes this value. |
 | `acp_wait_slice_ms` | `100 ms` | None | Check cancellation during an agent turn. | No reason. [Teardown and Stated Ends](#teardown-and-stated-ends) removes this value. |
 | `acp_min_slice_ms` | `1 ms` | None | Wait for at least one clock unit on a positive remainder. | The wait function takes whole milliseconds. Zero requests an immediate probe. |
 | `store_poll_ns` | `1000000000 ns` | None | Check for new store samples. | No reason. [Registered Limits](#registered-limits) removes this value. |
 | `step_pulse_hold_ns` | `250000000 ns` | None | Keep the step indicator visible after a step. | No reason. [Registered Limits](#registered-limits) removes this value. |
 | `step_pulse_break_ns` | `50000000 ns` | None | Separate consecutive step pulses. | No reason. [Registered Limits](#registered-limits) removes this value. |
 | `load_elapsed_display_s` | `1000000000000.0 s` | None | Upper bound of the elapsed time display. | No reason. [Registered Limits](#registered-limits) removes this value. |
-| `feature_child_poll_ms` | `50 ms` | None | Check a feature installation for cancellation. | No reason. [Slow Commands as Jobs](#slow-commands-as-jobs) removes this value. |
-| `feature_install_ms` | `1800000 ms` | None | End an installation without a completion event. | No reason. [Slow Commands as Jobs](#slow-commands-as-jobs) removes this value. |
+| `feature_child_poll_ms` | `50 ms` | None | Check a feature installation for cancellation. | No reason. [Registered Limits](#registered-limits) removes this value. |
+| `feature_install_ms` | `1800000 ms` | None | End an installation without a completion event. | No reason. [Registered Limits](#registered-limits) removes this value. |
 | `feature_reap_s` | `5 s` | None | Wait for the child after a stop request. | No reason. [Teardown and Stated Ends](#teardown-and-stated-ends) removes this value. |
-| `local_offer_probe_ms` | `500 ms` | None | Wait for the local endpoint to report available models. | No reason. [Slow Commands as Jobs](#slow-commands-as-jobs) removes this value. |
-| `gesture_wait_s` | `86400.0 s` | None | Reject a longer gesture wait. | No reason. [Slow Commands as Jobs](#slow-commands-as-jobs) removes this value. |
-| `chat_turn_poll_ms` | `20 ms` | None | Check the active chat turn. | No reason. [Slow Commands as Jobs](#slow-commands-as-jobs) removes this value. |
+| `local_offer_probe_ms` | `500 ms` | None | Wait for the local endpoint to report available models. | No reason. [Registered Limits](#registered-limits) removes this value. |
+| `gesture_wait_s` | `86400.0 s` | None | Reject a longer gesture wait. | No reason. [Registered Limits](#registered-limits) removes this value. |
+| `chat_turn_poll_ms` | `20 ms` | None | Check the active chat turn. | No reason. [Registered Limits](#registered-limits) removes this value. |
 | `recent_label_s` | `5.0 s` | None | Show the most recent time as just now. | No reason. [Registered Limits](#registered-limits) removes this value. |
 | `process_min_wait_ms` | `1 ms` | None | Round up a positive wait to the next millisecond. | The platform poll interface has whole millisecond units. Zero requests an immediate probe. |
 | `process_pipe_poll_ms` | `2 ms` | None | Inspect the child pipes for data and termination. | No reason. [Teardown and Stated Ends](#teardown-and-stated-ends) removes this value. |
 | `demo_process_poll_ms` | `10 ms` | None | Check for the end of the demo. | No reason. [Teardown and Stated Ends](#teardown-and-stated-ends) removes this value. |
-| `silence_heartbeats` | `3` | None | Count consecutive missed heartbeat intervals. | No reason. [Slow Commands as Jobs](#slow-commands-as-jobs) removes this value. |
+| `silence_heartbeats` | `3` | None | Count consecutive missed heartbeat intervals. | No reason. [Registered Limits](#registered-limits) removes this value. |
 | `job_shutdown_poll_ms` | `1 ms` | None | Check for a job to finish after shutdown. | No reason. [Teardown and Stated Ends](#teardown-and-stated-ends) removes this value. |
 | `child_exit_poll_ms` | `5 ms` | None | Check whether a child process exited. | No reason. [Teardown and Stated Ends](#teardown-and-stated-ends) removes this value. |
 | `feed_windows_poll_ms` | `50 ms` | None | Check the Windows feed during startup. | No reason. [Teardown and Stated Ends](#teardown-and-stated-ends) removes this value. |
@@ -212,7 +212,7 @@ Waits and silence watchdogs bound stalled peers, reconnect backoff, and frame ca
 | `catalog_rate_window_ns` | `5000000000 ns` | None | Compute the rate of new samples. | No reason. [Registered Limits](#registered-limits) removes this value. |
 | `surface_stop_delay_ms` | `500 ms` | None | Reveal the Stop button during a frame wait. | No reason. [Registered Limits](#registered-limits) removes this value. |
 | `ui_animation_s` | `0.22 s` | None | Default time for a UI transition. | No reason. [Registered Limits](#registered-limits) removes this value. |
-| `ui_await_grace_s` | `5 s` | None | Allow a pending UI task to finish. | No reason. [Slow Commands as Jobs](#slow-commands-as-jobs) removes this value. |
+| `ui_await_grace_s` | `5 s` | None | Allow a pending UI task to finish. | No reason. [Registered Limits](#registered-limits) removes this value. |
 | `live_relist_ns` | `1000000000 ns` | None | Refresh the list of local sessions. | No reason. [Registered Limits](#registered-limits) removes this value. |
 | `live_stats_ns` | `1000000000 ns` | None | Report latency and frame count per second. | The viewer reports a count per second. The clock unit is one nanosecond. |
 | `live_pick_wait_ns` | `2000000000 ns` | None | Wait for the requested selection details. | No reason. [Registered Limits](#registered-limits) removes this value. |
@@ -244,23 +244,23 @@ Waits and silence watchdogs bound stalled peers, reconnect backoff, and frame ca
 | `py_scene_ready_poll_s` | `0.004 s` | None | Check for a complete scene copy. | No reason. [Registered Limits](#registered-limits) removes this value. |
 | `http_poll_ms` | `100 ms` | None | Check for cancellation during HTTP transfer. | No reason. [Teardown and Stated Ends](#teardown-and-stated-ends) removes this value. |
 | `mcp_stop_poll_ms` | `10 ms` | None | Check for calls to finish after shutdown. | No reason. [Teardown and Stated Ends](#teardown-and-stated-ends) removes this value. |
-| `api_tick_ms` | `50 ms` | None | Check for an API request. | No reason. [Slow Commands as Jobs](#slow-commands-as-jobs) removes this value. |
+| `api_tick_ms` | `50 ms` | None | Check for an API request. | No reason. [Registered Limits](#registered-limits) removes this value. |
 | `session_wait_warning_ms` | `500 ms` | None | Show a warning before the session joins its last worker. | No reason. [Teardown and Stated Ends](#teardown-and-stated-ends) removes this value. |
-| `app_probe_s` | `8 s` | None | Probe the interpreter for available modules. | No reason. [Slow Commands as Jobs](#slow-commands-as-jobs) removes this value. |
+| `app_probe_s` | `8 s` | None | Probe the interpreter for available modules. | No reason. [Registered Limits](#registered-limits) removes this value. |
 | `app_probe_exit_s` | `2 s` | None | Wait for the interpreter to exit. | No reason. [Teardown and Stated Ends](#teardown-and-stated-ends) removes this value. |
 | `app_probe_poll_ms` | `25 ms` | None | Check for a canceled interpreter probe. | No reason. [Teardown and Stated Ends](#teardown-and-stated-ends) removes this value. |
 | `app_probe_terminate_ms` | `1000 ms` | None | Terminate the interpreter after a probe. | No reason. [Teardown and Stated Ends](#teardown-and-stated-ends) removes this value. |
 | `py_stop_wait_s` | `10 s` | None | Wait for listener shutdown when a socket write cannot drain. | No reason. [Teardown and Stated Ends](#teardown-and-stated-ends) removes this value. |
-| `probe_connect_max_ms` | `250 ms` | None | Connect to the local model service. | No reason. [Slow Commands as Jobs](#slow-commands-as-jobs) removes this value. |
-| `probe_min_ms` | `50 ms` | None | Minimum duration of a model probe. | No reason. [Slow Commands as Jobs](#slow-commands-as-jobs) removes this value. |
-| `probe_max_ms` | `5000 ms` | None | Maximum duration of a local probe. | No reason. [Slow Commands as Jobs](#slow-commands-as-jobs) removes this value. |
+| `probe_connect_max_ms` | `250 ms` | None | Connect to the local model service. | No reason. [Registered Limits](#registered-limits) removes this value. |
+| `probe_min_ms` | `50 ms` | None | Minimum duration of a model probe. | No reason. [Registered Limits](#registered-limits) removes this value. |
+| `probe_max_ms` | `5000 ms` | None | Maximum duration of a local probe. | No reason. [Registered Limits](#registered-limits) removes this value. |
 | `probe_reap_ms` | `5000 ms` | None | Wait for a probe child to exit. | No reason. [Teardown and Stated Ends](#teardown-and-stated-ends) removes this value. |
-| `child_pipe_ms` | `50 ms` | None | Inspect a child pipe for data and cancellation. | No reason. [Slow Commands as Jobs](#slow-commands-as-jobs) removes this value. |
+| `child_pipe_ms` | `50 ms` | None | Inspect a child pipe for data and cancellation. | No reason. [Registered Limits](#registered-limits) removes this value. |
 | `acp_flush_ms` | `200 ms` | None | Wait for the last RPC message to leave the process. | No reason. [Teardown and Stated Ends](#teardown-and-stated-ends) removes this value. |
 | `alive_progress_s` | `1.6 s` | None | Duration of a progress sweep. | No reason. [Registered Limits](#registered-limits) removes this value. |
 | `demo_cancel_poll_ms` | `50 ms` | None | Check for a canceled demo while the child pipes are quiet. | No reason. [Teardown and Stated Ends](#teardown-and-stated-ends) removes this value. |
-| `query_poll_min_ms` | `5 ms` | None | Minimum wait before a query progress check. | No reason. [Slow Commands as Jobs](#slow-commands-as-jobs) removes this value. |
-| `query_poll_max_ms` | `50 ms` | None | Maximum wait before a query progress check. | No reason. [Slow Commands as Jobs](#slow-commands-as-jobs) removes this value. |
+| `query_poll_min_ms` | `5 ms` | None | Minimum wait before a query progress check. | No reason. [Registered Limits](#registered-limits) removes this value. |
+| `query_poll_max_ms` | `50 ms` | None | Maximum wait before a query progress check. | No reason. [Registered Limits](#registered-limits) removes this value. |
 | `socket_poll_max_ms` | `1073741824 ms` | None | Maximum finite interval passed to poll. | No reason. [Teardown and Stated Ends](#teardown-and-stated-ends) removes this value. |
 | `gesture_step_min_s` | `0.001 s` | None | Minimum gesture replay time step. | No reason. [Registered Limits](#registered-limits) removes this value. |
 | `gesture_step_max_s` | `1.0 s` | None | Maximum gesture replay time step. | No reason. [Registered Limits](#registered-limits) removes this value. |
@@ -272,7 +272,7 @@ Waits and silence watchdogs bound stalled peers, reconnect backoff, and frame ca
 | `audio_device_period_ms` | `10 ms` | None | Requested device period and fallback until the first audio snapshot. | No reason. [Registered Limits](#registered-limits) removes this value. |
 | `viewer_stats_period_s` | `2.0 s` | None | Reporting interval for the optional viewer statistics. | No reason. [Registered Limits](#registered-limits) removes this value. |
 | `elapsed_label_s` | `1.0 s` | None | First complete second in the elapsed time label. | The label reports completed whole seconds. Until one full second it would display zero. |
-| `demo_start_limit_s` | `1800 s` | None | Wait for the first demo run to publish its link after the download. | No reason. [Slow Commands as Jobs](#slow-commands-as-jobs) removes this value. |
+| `demo_start_limit_s` | `1800 s` | None | Wait for the first demo run to publish its link after the download. | No reason. [Registered Limits](#registered-limits) removes this value. |
 | `mnist_replace_initial_ms` | `1 ms` | None | First delay after a transient Windows file replacement error. | Go 1.27.3 cmd/internal/robustio, retry in robustio_flaky.go. The first delay is one millisecond. Each retry adds uniform jitter below the current delay. |
 | `mnist_replace_budget_ms` | `2000 ms` | None | Maximum retry interval for replacement of the viewer URL file on Windows. | Go 1.27.3 cmd/internal/robustio, retry in robustio_flaky.go. The rename loop stops before a delay would reach the two-second budget. |
 
@@ -388,8 +388,8 @@ Input safety bounds reject malformed files, oversized frames, and abusive reques
 | `eval_b64_chunks_max` | `22` | None | Maximum 4,096-byte base64 chunks carrying float32 tensor bytes in one run.eval request. | An inline input holds 16384 float32 values. Each 4096-character base64 chunk carries 3072 bytes. The ceiling of 65536 / 3072 is 22. |
 | `eval_reply_tag_max` | `16777215` | None | Largest tag of a run.eval scores request, which each row of the view eval.reply carries in column 0. | No reason. [Registered Limits](#registered-limits) removes this value. |
 | `eval_reply_rows_max` | `4096` | None | Largest number of rows of a run.eval scores reply, the row count of the view eval.reply. | No reason. [Registered Limits](#registered-limits) removes this value. |
-| `eval_modules_max` | `60` | None | Maximum leaf module activation sources published per run.eval pass. | No reason. [Slow Commands as Jobs](#slow-commands-as-jobs) removes this value. |
-| `eval_waiters_max` | `256` | None | Maximum coalesced run.eval reply callbacks awaiting one model step. | No reason. [Slow Commands as Jobs](#slow-commands-as-jobs) removes this value. |
+| `eval_modules_max` | `60` | None | Maximum leaf module activation sources published per run.eval pass. | No reason. [Registered Limits](#registered-limits) removes this value. |
+| `eval_waiters_max` | `256` | None | Maximum coalesced run.eval reply callbacks awaiting one model step. | No reason. [Registered Limits](#registered-limits) removes this value. |
 | `live_interpretations_max` | `64` | None | Maximum interpretation requests, run.eval included, whose replies RunControls retains; thus the most run.eval keys in flight, and the most keys that wait in the run. | No reason. [Registered Limits](#registered-limits) removes this value. |
 | `eval_key_max` | `52` | None | Maximum byte length of the key of a run.eval scores request, whose reply is the view eval.reply.&lt;key&gt;. | The 63-byte wire name includes the 11 bytes of the eval.reply. prefix. This leaves 52 bytes for the key. |
 | `live_eval_aliases_max` | `64` | None | Maximum coalesced run.eval request ID aliases retained in RunControls. | No reason. [Registered Limits](#registered-limits) removes this value. |
@@ -482,7 +482,7 @@ Input safety bounds reject malformed files, oversized frames, and abusive reques
 | `wgsl_inter_stage_variables_max` | `16` | None | Maximum inter-stage shader variables passed between vertex and fragment entries. | Matches WebGPU standard default maxInterStageShaderVariables of 16. |
 | `wgsl_stage_storage_buffers_max` | `8` | None | Maximum storage buffers bound in a single WGSL shader stage. | Matches WebGPU standard default maxStorageBuffersPerShaderStage of 8. |
 | `instrument_manifest_max_bytes` | `65536` | None | Maximum byte size of an instrument .caliper.toml manifest file. | No reason. [Registered Limits](#registered-limits) removes this value. |
-| `demo_bundled_files_max_bytes` | `2097152` | None | Maximum size of the bundled file list in a demo workspace. | No reason. [Slow Commands as Jobs](#slow-commands-as-jobs) removes this value. |
+| `demo_bundled_files_max_bytes` | `2097152` | None | Maximum size of the bundled file list in a demo workspace. | No reason. [Registered Limits](#registered-limits) removes this value. |
 | `instrument_subfolders_max` | `4096` | None | Maximum workspace or search subfolders scanned for blueprint instruments. | No reason. [Registered Limits](#registered-limits) removes this value. |
 | `piece_manifest_max_bytes` | `262144` | None | Maximum byte size of one piece.toml manifest file in a workspace. | No reason. [Registered Limits](#registered-limits) removes this value. |
 | `piece_ui_source_max` | `262144` | None | Maximum UTF-8 byte length of one ui.luau UI piece script source file. | No reason. [Registered Limits](#registered-limits) removes this value. |
@@ -672,13 +672,13 @@ Input safety bounds reject malformed files, oversized frames, and abusive reques
 | `agent_widget_max_handoff_reason` | `500` | None | Maximum character length of a widget handoff reason in Caliper AI. | No reason. [Registered Limits](#registered-limits) removes this value. |
 | `agent_error_max_chars` | `500` | None | Maximum characters retained in model error summaries by Caliper AI. | No reason. [Registered Limits](#registered-limits) removes this value. |
 | `agent_pane_max_text` | `4096` | None | Maximum text characters shown per tool summary in the chat pane by Caliper AI. | No reason. [Registered Limits](#registered-limits) removes this value. |
-| `demo_probe_output_cap_bytes` | `262144` | None | Maximum captured stdout byte count for local git revision probes in Demo Manager. | No reason. [Slow Commands as Jobs](#slow-commands-as-jobs) removes this value. |
+| `demo_probe_output_cap_bytes` | `262144` | None | Maximum captured stdout byte count for local git revision probes in Demo Manager. | No reason. [Registered Limits](#registered-limits) removes this value. |
 | `piece_pick_mask_keys_max` | `4194304` | None | Maximum numeric keys in one GPU selection mask. | No reason. [Registered Limits](#registered-limits) removes this value. |
 | `instrument_process_frame_input` | `256` | None | Maximum input events collected or sent per instrument frame. | No reason. [Registered Limits](#registered-limits) removes this value. |
-| `instrument_service_message_bytes` | `67108864` | None | Maximum combined bytes of text and data in a service message. | No reason. [Slow Commands as Jobs](#slow-commands-as-jobs) removes this value. |
-| `instrument_service_string_bytes` | `65536` | None | Maximum bytes in a service name, SQL statement, or log line. | No reason. [Slow Commands as Jobs](#slow-commands-as-jobs) removes this value. |
+| `instrument_service_message_bytes` | `67108864` | None | Maximum combined bytes of text and data in a service message. | No reason. [Registered Limits](#registered-limits) removes this value. |
+| `instrument_service_string_bytes` | `65536` | None | Maximum bytes in a service name, SQL statement, or log line. | No reason. [Registered Limits](#registered-limits) removes this value. |
 | `instrument_service_log_entries` | `256` | None | Maximum log lines in the instrument host queue. | No reason. [Registered Limits](#registered-limits) removes this value. |
-| `instrument_remote_job_entries` | `256` | None | Maximum number of remote job entries in the app tray across all instruments. | No reason. [Slow Commands as Jobs](#slow-commands-as-jobs) removes this value. |
+| `instrument_remote_job_entries` | `256` | None | Maximum number of remote job entries in the app tray across all instruments. | No reason. [Registered Limits](#registered-limits) removes this value. |
 | `piece_draw_frame_ms_min` | `0.1 ms` | None | Minimum draw pass duration in milliseconds. | No reason. [Registered Limits](#registered-limits) removes this value. |
 | `wire_audio_min_rate_hz` | `8000` | None | Minimum audio sample rate in hertz. | No reason. [Registered Limits](#registered-limits) removes this value. |
 | `wire_audio_max_rate_hz` | `192000` | None | Maximum audio sample rate in hertz. | No reason. [Registered Limits](#registered-limits) removes this value. |
@@ -689,7 +689,7 @@ Input safety bounds reject malformed files, oversized frames, and abusive reques
 | `wasm_statejson_bytes` | `4194304` | None | Maximum byte count in a browser StateJson input. | No reason. [Registered Limits](#registered-limits) removes this value. |
 | `wasm_audiojson_bytes` | `1048576` | None | Maximum byte count in a browser AudioJson input. | No reason. [Registered Limits](#registered-limits) removes this value. |
 | `wasm_base64_bytes` | `33554432` | None | Maximum byte count in a browser Base64 input. | No reason. [Registered Limits](#registered-limits) removes this value. |
-| `probe_response_bytes` | `1048576` | None | Maximum response size of a local model probe. | No reason. [Slow Commands as Jobs](#slow-commands-as-jobs) removes this value. |
+| `probe_response_bytes` | `1048576` | None | Maximum response size of a local model probe. | No reason. [Registered Limits](#registered-limits) removes this value. |
 | `resource_part_bytes` | `8388608` | None | Bytes in one part of a published piece resource. | No reason. [Registered Limits](#registered-limits) removes this value. |
 | `webgpu_max_texture_dimension_2d` | `8192` | None | Adapter default for maxTextureDimension2D. | W3C WebGPU, Limits, default value of maxTextureDimension2D. |
 | `webgpu_max_dynamic_uniform_buffers` | `8` | None | Adapter default for maxDynamicUniformBuffersPerPipelineLayout. | W3C WebGPU, Limits, default value of maxDynamicUniformBuffersPerPipelineLayout. |
@@ -716,9 +716,9 @@ Input safety bounds reject malformed files, oversized frames, and abusive reques
 | `catalog_default_rows` | `20` | None | Rows per catalog preview. | No reason. [Registered Limits](#registered-limits) removes this value. |
 | `catalog_slice_axis` | `64` | None | Elements along a preview axis. | No reason. [Registered Limits](#registered-limits) removes this value. |
 | `catalog_warning_count` | `32` | None | Warnings on the complete catalog. | No reason. [Registered Limits](#registered-limits) removes this value. |
-| `acp_id_bytes` | `1024` | None | Bytes in an ACP identifier. | No reason. [Slow Commands as Jobs](#slow-commands-as-jobs) removes this value. |
-| `acp_options` | `64` | None | Options in one ACP request. | No reason. [Slow Commands as Jobs](#slow-commands-as-jobs) removes this value. |
-| `shell_output_bytes` | `1048576` | None | Bytes in the reply from the login shell. | No reason. [Slow Commands as Jobs](#slow-commands-as-jobs) removes this value. |
+| `acp_id_bytes` | `1024` | None | Bytes in an ACP identifier. | No reason. [Registered Limits](#registered-limits) removes this value. |
+| `acp_options` | `64` | None | Options in one ACP request. | No reason. [Registered Limits](#registered-limits) removes this value. |
+| `shell_output_bytes` | `1048576` | None | Bytes in the reply from the login shell. | No reason. [Registered Limits](#registered-limits) removes this value. |
 | `desktop_settings_bytes` | `65536` | None | Bytes in the desktop settings file. | No reason. [Registered Limits](#registered-limits) removes this value. |
 | `ui_json_nesting` | `32` | None | Depth of a JSON value in the UI VM. | No reason. [Registered Limits](#registered-limits) removes this value. |
 | `ui_command_depth` | `8` | None | Depth of UI command arguments. | No reason. [Registered Limits](#registered-limits) removes this value. |
@@ -758,14 +758,14 @@ Tuning constants record measured thresholds and capacities for graphics, layout,
 | `mcp_tool_declarations_bytes` | `27000` | None | Maximum byte size of all Caliper MCP tool descriptions and input schemas in tools/list. | No reason. [Registered Limits](#registered-limits) removes this value. |
 | `mcp_server_instructions_chars` | `4096` | None | Maximum character length of Caliper MCP server instructions and up-front tool descriptions. | No reason. [Registered Limits](#registered-limits) removes this value. |
 | `wire_min_speed` | `0.0625` | None | Minimum playback speed multiplier accepted for recording cursor playback. | No reason. [Registered Limits](#registered-limits) removes this value. |
-| `duckdb_metrics_threads` | `4` | `CALIPER_DUCKDB_METRICS_THREADS`, `CALIPER_DUCKDB_THREADS` | Maximum automatic worker threads assigned to the Caliper App metrics DuckDB store. | No reason. [Slow Commands as Jobs](#slow-commands-as-jobs) removes this value. |
-| `duckdb_artifacts_threads` | `2` | `CALIPER_DUCKDB_ARTIFACTS_THREADS`, `CALIPER_DUCKDB_THREADS` | Maximum automatic worker threads assigned to the Caliper App artifacts DuckDB store. | No reason. [Slow Commands as Jobs](#slow-commands-as-jobs) removes this value. |
-| `duckdb_data_threads` | `16` | `CALIPER_DUCKDB_DATA_THREADS`, `CALIPER_DUCKDB_THREADS` | Maximum automatic worker threads assigned to the Caliper CLI data DuckDB store. | No reason. [Slow Commands as Jobs](#slow-commands-as-jobs) removes this value. |
-| `duckdb_workspace_threads` | `2` | None | Default DuckDB worker thread count for the workspace SQL query database. | No reason. [Slow Commands as Jobs](#slow-commands-as-jobs) removes this value. |
+| `duckdb_metrics_threads` | `4` | `CALIPER_DUCKDB_METRICS_THREADS`, `CALIPER_DUCKDB_THREADS` | Maximum automatic worker threads assigned to the Caliper App metrics DuckDB store. | No reason. [Registered Limits](#registered-limits) removes this value. |
+| `duckdb_artifacts_threads` | `2` | `CALIPER_DUCKDB_ARTIFACTS_THREADS`, `CALIPER_DUCKDB_THREADS` | Maximum automatic worker threads assigned to the Caliper App artifacts DuckDB store. | No reason. [Registered Limits](#registered-limits) removes this value. |
+| `duckdb_data_threads` | `16` | `CALIPER_DUCKDB_DATA_THREADS`, `CALIPER_DUCKDB_THREADS` | Maximum automatic worker threads assigned to the Caliper CLI data DuckDB store. | No reason. [Registered Limits](#registered-limits) removes this value. |
+| `duckdb_workspace_threads` | `2` | None | Default DuckDB worker thread count for the workspace SQL query database. | No reason. [Registered Limits](#registered-limits) removes this value. |
 | `app_command_frame_budget_ms` | `4.0 ms` | None | Wall-clock millisecond budget spent per UI frame on queued session commands. | No reason. [Registered Limits](#registered-limits) removes this value. |
-| `app_command_max_per_frame` | `256` | None | Maximum queued session commands drained in one Caliper App UI frame. | No reason. [Slow Commands as Jobs](#slow-commands-as-jobs) removes this value. |
-| `program_runtime_share` | `0.04` | None | Target fraction of training step wall time budgeted for GPU derive programs. | No reason. [Slow Commands as Jobs](#slow-commands-as-jobs) removes this value. |
-| `program_default_memory_mb` | `64` | None | Default GPU memory limit in megabytes for one derive program or draw half. | No reason. [Slow Commands as Jobs](#slow-commands-as-jobs) removes this value. |
+| `app_command_max_per_frame` | `256` | None | Maximum queued session commands drained in one Caliper App UI frame. | No reason. [Registered Limits](#registered-limits) removes this value. |
+| `program_runtime_share` | `0.04` | None | Target fraction of training step wall time budgeted for GPU derive programs. | No reason. [Registered Limits](#registered-limits) removes this value. |
+| `program_default_memory_mb` | `64` | None | Default GPU memory limit in megabytes for one derive program or draw half. | No reason. [Registered Limits](#registered-limits) removes this value. |
 | `webgpu_spare_pool_count` | `16` | None | Maximum retired WebGPU buffers kept in the spare pool for reuse. | No reason. [Registered Limits](#registered-limits) removes this value. |
 | `webgpu_min_buffer_capacity` | `4096` | None | Minimum rounded allocation size in bytes for pooled WebGPU buffers. | No reason. [Registered Limits](#registered-limits) removes this value. |
 | `camera_click_tolerance_pt` | `2.0` | None | Maximum pointer travel in points during a press classified as a camera click. | No reason. [Registered Limits](#registered-limits) removes this value. |
@@ -865,22 +865,22 @@ Tuning constants record measured thresholds and capacities for graphics, layout,
 | `py_interp_top_examples` | `16` | None | Top activating examples stored per feature in an interpretability index. | No reason. [Registered Limits](#registered-limits) removes this value. |
 | `py_interp_window_tokens` | `33` | None | Token context window length centered on each activating feature example. | No reason. [Registered Limits](#registered-limits) removes this value. |
 | `py_interp_index_cache_features` | `256` | None | Maximum feature example records kept in the in-memory LRU index cache. | No reason. [Teardown and Stated Ends](#teardown-and-stated-ends) removes this value. |
-| `py_interp_label_batch` | `512` | None | Maximum distinct features labeled per batch in an attribution graph or index. | No reason. [Slow Commands as Jobs](#slow-commands-as-jobs) removes this value. |
-| `py_interp_label_vocab_chunk` | `4096` | None | Vocabulary chunk size used when scoring promoted tokens for feature labels. | No reason. [Slow Commands as Jobs](#slow-commands-as-jobs) removes this value. |
+| `py_interp_label_batch` | `512` | None | Maximum distinct features labeled per batch in an attribution graph or index. | No reason. [Registered Limits](#registered-limits) removes this value. |
+| `py_interp_label_vocab_chunk` | `4096` | None | Vocabulary chunk size used when scoring promoted tokens for feature labels. | No reason. [Registered Limits](#registered-limits) removes this value. |
 | `py_interp_memory_check_interval_s` | `15 s` | None | Default polling interval in seconds for non-forced `MemoryGuard` checks. | No reason. [Teardown and Stated Ends](#teardown-and-stated-ends) removes this value. |
 | `py_interp_trace_validation_thresholds` | derived (features=10, min_sign_matches=8, min_spearman=0.6) | None | Ablation count, rank correlation, and sign-match thresholds for attribution validation. | No reason. [Registered Limits](#registered-limits) removes this value. |
 | `agent_claude_max_tokens` | `64000` | None | Maximum output tokens requested per Anthropic Claude turn in Caliper AI. | No reason. [Registered Limits](#registered-limits) removes this value. |
 | `agent_openai_compat_max_tokens` | `16384` | None | Default maximum output tokens requested from OpenAI-compatible servers in Caliper AI. | No reason. [Registered Limits](#registered-limits) removes this value. |
 | `agent_openai_compat_output_floor` | `256` | None | Minimum output token budget reserved when scaling against half of model context. | No reason. [Registered Limits](#registered-limits) removes this value. |
 | `agent_default_context_length` | `8192` | None | Fallback context length in tokens assumed for unprobed OpenAI-compatible models. | No reason. [Registered Limits](#registered-limits) removes this value. |
-| `agent_turn_max_requests` | `50` | None | Maximum model requests allowed in one general chat turn in Caliper AI. | No reason. [Slow Commands as Jobs](#slow-commands-as-jobs) removes this value. |
-| `agent_tool_retries` | `50` | None | Maximum unknown-tool retries permitted inside one Pydantic AI run in Caliper AI. | No reason. [Slow Commands as Jobs](#slow-commands-as-jobs) removes this value. |
-| `agent_output_retries` | `2` | None | Maximum output validation retries permitted inside one Pydantic AI run in Caliper AI. | No reason. [Slow Commands as Jobs](#slow-commands-as-jobs) removes this value. |
+| `agent_turn_max_requests` | `50` | None | Maximum model requests allowed in one general chat turn in Caliper AI. | No reason. [Registered Limits](#registered-limits) removes this value. |
+| `agent_tool_retries` | `50` | None | Maximum unknown-tool retries permitted inside one Pydantic AI run in Caliper AI. | No reason. [Registered Limits](#registered-limits) removes this value. |
+| `agent_output_retries` | `2` | None | Maximum output validation retries permitted inside one Pydantic AI run in Caliper AI. | No reason. [Registered Limits](#registered-limits) removes this value. |
 | `agent_context_reserve_tokens` | `4096` | None | Maximum reply token reserve held back by the context estimator in Caliper AI. | No reason. [Registered Limits](#registered-limits) removes this value. |
 | `agent_context_chars_per_token` | derived (image_tokens=350, instructions=3.5, template_tokens=200, text=1.6, tools=3.4) | None | Measured character-per-token and overhead constants for context estimation in Caliper AI. | The prompt_eval_count samples in test_context_estimate.py record input lengths and token counts for each request type. |
-| `agent_widget_turn_requests` | `6` | None | Default maximum model requests per inline widget prompt in Caliper AI. | No reason. [Slow Commands as Jobs](#slow-commands-as-jobs) removes this value. |
-| `agent_widget_turn_tool_calls` | `8` | None | Default maximum tool calls per inline widget prompt in Caliper AI. | No reason. [Slow Commands as Jobs](#slow-commands-as-jobs) removes this value. |
-| `agent_widget_turn_tokens` | `8000` | None | Default maximum output tokens per inline widget prompt in Caliper AI. | No reason. [Slow Commands as Jobs](#slow-commands-as-jobs) removes this value. |
+| `agent_widget_turn_requests` | `6` | None | Default maximum model requests per inline widget prompt in Caliper AI. | No reason. [Registered Limits](#registered-limits) removes this value. |
+| `agent_widget_turn_tool_calls` | `8` | None | Default maximum tool calls per inline widget prompt in Caliper AI. | No reason. [Registered Limits](#registered-limits) removes this value. |
+| `agent_widget_turn_tokens` | `8000` | None | Default maximum output tokens per inline widget prompt in Caliper AI. | No reason. [Registered Limits](#registered-limits) removes this value. |
 | `agent_probe_heartbeat_interval_s` | `0.25 s` | None | Minimum interval in seconds between stderr token heartbeats during capability probes. | No reason. [Teardown and Stated Ends](#teardown-and-stated-ends) removes this value. |
 | `web_socket_watchdog_poll_ms` | `1000 ms` | None | Timer period in milliseconds for checking the HELLO and WELCOME exchange and the heartbeat in Caliper JS. | No reason. [Teardown and Stated Ends](#teardown-and-stated-ends) removes this value. |
 | `web_controls_slider_steps` | `10000` | None | Maximum discrete integer range rendered as a range slider in `caliper-controls`. | No reason. [Registered Limits](#registered-limits) removes this value. |
@@ -907,19 +907,19 @@ Tuning constants record measured thresholds and capacities for graphics, layout,
 | `frame_error_reports` | `8` | None | Maximum number of frame error reports. | No reason. [Registered Limits](#registered-limits) removes this value. |
 | `legacy_release_grace_ms` | `10000 ms` | None | Compatibility constant for pause release. No wait uses this value. | Fixed by wire protocol 3.1 for compatibility with existing peers. |
 | `legacy_order_wait_ms` | `2000 ms` | None | Compatibility constant for pause order. No wait uses this value. | Fixed by wire protocol 3.1 for compatibility with existing peers. |
-| `duckdb_metrics_memory_ceiling_mb` | `4000` | None | Maximum DuckDB memory in decimal megabytes for the metrics store. | No reason. [Slow Commands as Jobs](#slow-commands-as-jobs) removes this value. |
-| `duckdb_artifacts_memory_ceiling_mb` | `2000` | None | Maximum DuckDB memory in decimal megabytes for the artifacts store. | No reason. [Slow Commands as Jobs](#slow-commands-as-jobs) removes this value. |
-| `duckdb_data_memory_ceiling_mb` | `32000` | None | Maximum DuckDB memory in decimal megabytes for the data store. | No reason. [Slow Commands as Jobs](#slow-commands-as-jobs) removes this value. |
-| `duckdb_workspace_memory_ceiling_mb` | `16000` | None | Maximum DuckDB memory in decimal megabytes for the workspace store. | No reason. [Slow Commands as Jobs](#slow-commands-as-jobs) removes this value. |
+| `duckdb_metrics_memory_ceiling_mb` | `4000` | None | Maximum DuckDB memory in decimal megabytes for the metrics store. | No reason. [Registered Limits](#registered-limits) removes this value. |
+| `duckdb_artifacts_memory_ceiling_mb` | `2000` | None | Maximum DuckDB memory in decimal megabytes for the artifacts store. | No reason. [Registered Limits](#registered-limits) removes this value. |
+| `duckdb_data_memory_ceiling_mb` | `32000` | None | Maximum DuckDB memory in decimal megabytes for the data store. | No reason. [Registered Limits](#registered-limits) removes this value. |
+| `duckdb_workspace_memory_ceiling_mb` | `16000` | None | Maximum DuckDB memory in decimal megabytes for the workspace store. | No reason. [Registered Limits](#registered-limits) removes this value. |
 | `subscription_min_hz` | `0.001` | None | Lower bound of a subscription rate. | No reason. [Registered Limits](#registered-limits) removes this value. |
 | `py_retire_probes` | `2000` | None | Probes before the native bridge abandons a previous payload. | No reason. [Registered Limits](#registered-limits) removes this value. |
 | `resource_backlog_overhead` | `65536` | None | Bytes for other messages beside a queued resource part. | No reason. [Registered Limits](#registered-limits) removes this value. |
-| `ui_sync_instructions` | `16000000` | None | Instruction count before a synchronous script stops. | No reason. [Slow Commands as Jobs](#slow-commands-as-jobs) removes this value. |
+| `ui_sync_instructions` | `16000000` | None | Instruction count before a synchronous script stops. | No reason. [Registered Limits](#registered-limits) removes this value. |
 | `linux_psi_full_percent` | `60.0` | None | Linux full memory pressure threshold as a percentage of the sample interval. | No reason. [Registered Limits](#registered-limits) removes this value. |
 | `progress_wall_limit_s` | `86400.0 s` | None | Upper bound on wall time when the run estimates elapsed time from the start timestamp. | No reason. [Registered Limits](#registered-limits) removes this value. |
 | `catalog_default_list` | `100` | None | Default entries per catalog list page. | No reason. [Registered Limits](#registered-limits) removes this value. |
 | `catalog_stats_elements` | `67108864` | None | Elements per tensor statistics sample. | No reason. [Registered Limits](#registered-limits) removes this value. |
-| `query_page_rows` | `1000` | None | Rows in a data query page when the caller omits its limit. | No reason. [Slow Commands as Jobs](#slow-commands-as-jobs) removes this value. |
+| `query_page_rows` | `1000` | None | Rows in a data query page when the caller omits its limit. | No reason. [Registered Limits](#registered-limits) removes this value. |
 
 ## Limits Without a Reason
 
@@ -927,6 +927,7 @@ Each list names the limits for one item of the [Plan](../roadmap/plan.md).
 
 ### Registered Limits
 
+- `acp_id_bytes`
 - `acp_max_events`
 - `acp_max_json_depth`
 - `acp_max_message_bytes`
@@ -934,7 +935,10 @@ Each list names the limits for one item of the [Plan](../roadmap/plan.md).
 - `acp_max_session_meta_bytes`
 - `acp_max_session_meta_depth`
 - `acp_max_session_meta_values`
+- `acp_min_stall_ms`
+- `acp_options`
 - `acp_queue_budget`
+- `acp_silence_watchdog`
 - `acp_stderr_log_bytes`
 - `agent_acp_max_line_bytes`
 - `agent_api_args_max_bytes`
@@ -955,13 +959,19 @@ Each list names the limits for one item of the [Plan](../roadmap/plan.md).
 - `agent_max_sessions`
 - `agent_openai_compat_max_tokens`
 - `agent_openai_compat_output_floor`
+- `agent_output_retries`
 - `agent_pane_max_text`
 - `agent_presets_max_bytes`
+- `agent_probe_list_timeout_s`
 - `agent_probe_max_error_chars`
 - `agent_probe_max_id_chars`
 - `agent_probe_max_listed_models`
 - `agent_probe_max_stream_chars`
 - `agent_probe_max_tokens`
+- `agent_probe_silence_watchdog`
+- `agent_provider_connect_timeout_s`
+- `agent_provider_http_timeout_s`
+- `agent_retry`
 - `agent_schema_max_depth`
 - `agent_schema_max_schema_depth`
 - `agent_schema_max_values`
@@ -969,26 +979,36 @@ Each list names the limits for one item of the [Plan](../roadmap/plan.md).
 - `agent_script_max_bytes`
 - `agent_settings_large_cache_bytes`
 - `agent_settings_max_rules_shown`
+- `agent_tool_retries`
 - `agent_tools_max_commands`
 - `agent_tools_max_strict_optional`
 - `agent_tools_max_strict_tools`
 - `agent_tools_max_strict_union`
 - `agent_tools_max_summary_chars`
 - `agent_tools_table_max_bytes`
+- `agent_turn_max_requests`
 - `agent_widget_max_catalog_ids`
 - `agent_widget_max_handoff_reason`
 - `agent_widget_max_prompt_images`
 - `agent_widget_max_scope`
 - `agent_widget_meta_max_bytes`
 - `agent_widget_meta_max_depth`
+- `agent_widget_turn_requests`
+- `agent_widget_turn_tokens`
+- `agent_widget_turn_tool_calls`
 - `alive_progress_s`
 - `animation_settle_s`
 - `api_blueprint_asset_max_bytes`
+- `api_command_timeout_ms`
+- `api_frame_timeout_ms`
 - `api_max_command_body`
 - `api_max_commands`
 - `api_max_json_depth`
 - `api_max_pending_calls`
+- `api_tick_ms`
 - `app_command_frame_budget_ms`
+- `app_command_max_per_frame`
+- `app_probe_s`
 - `audio_device_period_ms`
 - `blueprint_axes_fit_frames`
 - `blueprint_bound_text_max_chars`
@@ -1061,6 +1081,8 @@ Each list names the limits for one item of the [Plan](../roadmap/plan.md).
 - `chat_markdown_max_link_target`
 - `chat_markdown_max_search`
 - `chat_markdown_max_text`
+- `chat_turn_poll_ms`
+- `child_pipe_ms`
 - `command_brief_chars`
 - `command_journal_max_bytes`
 - `command_journal_redact_over_bytes`
@@ -1073,20 +1095,42 @@ Each list names the limits for one item of the [Plan](../roadmap/plan.md).
 - `context_bundle_max_text_bytes`
 - `control_queue_budget`
 - `cpp_default_histogram_bins`
+- `demo_bundled_files_max_bytes`
+- `demo_git_probe_timeout_ms`
 - `demo_manifest_bytes`
+- `demo_probe_output_cap_bytes`
+- `demo_start_limit_s`
 - `demo_subdirs`
 - `demo_walk_entries`
 - `desktop_settings_bytes`
+- `duckdb_artifacts_memory`
+- `duckdb_artifacts_memory_ceiling_mb`
+- `duckdb_artifacts_threads`
+- `duckdb_data_memory`
+- `duckdb_data_memory_ceiling_mb`
+- `duckdb_data_threads`
+- `duckdb_metrics_memory`
+- `duckdb_metrics_memory_ceiling_mb`
+- `duckdb_metrics_threads`
 - `duckdb_threads_override_max`
+- `duckdb_workspace_memory`
+- `duckdb_workspace_memory_ceiling_mb`
+- `duckdb_workspace_threads`
 - `eval_input_elements_max`
 - `eval_input_rank_max`
+- `eval_modules_max`
 - `eval_reply_rows_max`
 - `eval_reply_tag_max`
+- `eval_waiters_max`
 - `evaluation_retry_cap_s`
 - `evaluation_retry_s`
 - `events_max_waits`
 - `events_read_max_limit`
+- `events_wait_default_s`
+- `events_wait_max_s`
 - `example_frame_ms`
+- `feature_child_poll_ms`
+- `feature_install_ms`
 - `frame_error_reports`
 - `frame_log_flush_lines`
 - `frame_log_max_lines`
@@ -1094,6 +1138,7 @@ Each list names the limits for one item of the [Plan](../roadmap/plan.md).
 - `frame_watchdog_threshold_frames`
 - `gesture_step_max_s`
 - `gesture_step_min_s`
+- `gesture_wait_s`
 - `gfx_attributes_per_buffer`
 - `gfx_bindings_per_group`
 - `gfx_dynamic_offsets`
@@ -1122,8 +1167,12 @@ Each list names the limits for one item of the [Plan](../roadmap/plan.md).
 - `immediate_pick_count`
 - `instrument_manifest_max_bytes`
 - `instrument_process_frame_input`
+- `instrument_remote_job_entries`
+- `instrument_service_call_timeout_ms`
 - `instrument_service_log_entries`
+- `instrument_service_message_bytes`
 - `instrument_service_refresh_ms`
+- `instrument_service_string_bytes`
 - `instrument_subfolders_max`
 - `keystore_max_key_bytes`
 - `landing_activity_log_ring`
@@ -1157,6 +1206,8 @@ Each list names the limits for one item of the [Plan](../roadmap/plan.md).
 - `loader_max_text_bytes`
 - `loader_max_toml_depth`
 - `loader_max_transforms`
+- `local_offer_probe_ms`
+- `login_shell_timeout_ms`
 - `mcp_max_in_flight`
 - `mcp_max_message_bytes`
 - `mcp_max_resource_depth`
@@ -1165,6 +1216,7 @@ Each list names the limits for one item of the [Plan](../roadmap/plan.md).
 - `mcp_max_response_bytes`
 - `mcp_max_subscriptions`
 - `mcp_server_instructions_chars`
+- `mcp_silence_watchdog`
 - `mcp_tool_declarations_bytes`
 - `metal_stats_run_ring`
 - `metrics_catalog_refresh_ms`
@@ -1249,9 +1301,15 @@ Each list names the limits for one item of the [Plan](../roadmap/plan.md).
 - `preview_max_bytes`
 - `preview_max_count`
 - `preview_max_edits`
+- `probe_connect_max_ms`
+- `probe_max_ms`
 - `probe_max_output_bytes`
+- `probe_min_ms`
+- `probe_response_bytes`
+- `probe_silence_watchdog`
 - `producer_write_buffer_bytes`
 - `program_builtin_max`
+- `program_default_memory_mb`
 - `program_draw_heavy_ms`
 - `program_draw_late_frames`
 - `program_draw_late_ms`
@@ -1266,6 +1324,7 @@ Each list names the limits for one item of the [Plan](../roadmap/plan.md).
 - `program_paced_samples`
 - `program_params_max`
 - `program_point_max`
+- `program_runtime_share`
 - `program_side_max`
 - `program_source_max`
 - `program_state_rate_hz`
@@ -1273,7 +1332,9 @@ Each list names the limits for one item of the [Plan](../roadmap/plan.md).
 - `program_tensor_elements_max`
 - `program_time_ms_max`
 - `program_time_ms_min`
+- `progress_heartbeat_ms`
 - `progress_wall_limit_s`
+- `progress_watchdog_default`
 - `py_ablate_max_channels`
 - `py_ablate_max_positions`
 - `py_ablate_max_prompt_bytes`
@@ -1305,6 +1366,8 @@ Each list names the limits for one item of the [Plan](../roadmap/plan.md).
 - `py_inference_checkpoint_values`
 - `py_interp_edge_cap`
 - `py_interp_index_max_tokens`
+- `py_interp_label_batch`
+- `py_interp_label_vocab_chunk`
 - `py_interp_large_edge_cap`
 - `py_interp_large_node_cap`
 - `py_interp_layout_pair_budget`
@@ -1349,13 +1412,19 @@ Each list names the limits for one item of the [Plan](../roadmap/plan.md).
 - `py_tick_min_s`
 - `py_tick_slack_s`
 - `py_watch_scene_rate_hz`
+- `python_loader_default_timeout_s`
 - `python_loader_max_csv_columns`
 - `python_loader_max_file_bytes`
 - `python_loader_max_manifest_bytes`
 - `python_loader_max_output_bytes`
+- `python_loader_max_timeout_s`
 - `python_loader_max_total_bytes`
 - `python_loader_max_warnings`
 - `query_max_json_bytes`
+- `query_page_rows`
+- `query_poll_max_ms`
+- `query_poll_min_ms`
+- `query_silence_watchdog`
 - `reader_max_derived_bytes`
 - `reader_max_image_file_bytes`
 - `reader_max_image_pixels`
@@ -1387,6 +1456,7 @@ Each list names the limits for one item of the [Plan](../roadmap/plan.md).
 - `runner_series_retained_ring`
 - `runner_snapshot_bytes`
 - `runner_snapshot_count`
+- `runner_start_limit_s`
 - `scene_default_max_extent`
 - `scene_default_max_items`
 - `scene_default_max_vertices`
@@ -1407,21 +1477,25 @@ Each list names the limits for one item of the [Plan](../roadmap/plan.md).
 - `session_event_ring`
 - `session_state_max_bytes`
 - `session_state_max_nodes`
+- `shell_output_bytes`
 - `side_chat_items_ring`
 - `side_chat_max_faults`
 - `side_chat_max_item_text_bytes`
+- `silence_heartbeats`
 - `source_preview_bytes`
 - `stamp_bytes`
 - `step_pulse_break_ns`
 - `step_pulse_hold_ns`
 - `store_poll_ns`
 - `subprocess_max_output_bytes`
+- `subprocess_run_timeout_ms`
 - `subscription_min_hz`
 - `surface_stop_delay_ms`
 - `telemetry_feed_period_ms`
 - `telemetry_feed_ring`
 - `ui_animation_s`
 - `ui_annotation_bytes`
+- `ui_await_grace_s`
 - `ui_command_depth`
 - `ui_command_entries`
 - `ui_command_name_bytes`
@@ -1434,6 +1508,7 @@ Each list names the limits for one item of the [Plan](../roadmap/plan.md).
 - `ui_source_texture_cache_bytes`
 - `ui_source_texture_cache_entries`
 - `ui_source_texture_transient_entries`
+- `ui_sync_instructions`
 - `ui_tab_depth`
 - `ui_table_depth`
 - `undo_history_max_bytes`
@@ -1502,84 +1577,6 @@ Each list names the limits for one item of the [Plan](../roadmap/plan.md).
 - `ws_max_header_bytes`
 - `ws_read_budget_bytes`
 - `ws_send_queue_budget`
-
-### Slow Commands as Jobs
-
-- `acp_id_bytes`
-- `acp_min_stall_ms`
-- `acp_options`
-- `acp_silence_watchdog`
-- `agent_output_retries`
-- `agent_probe_list_timeout_s`
-- `agent_probe_silence_watchdog`
-- `agent_provider_connect_timeout_s`
-- `agent_provider_http_timeout_s`
-- `agent_retry`
-- `agent_tool_retries`
-- `agent_turn_max_requests`
-- `agent_widget_turn_requests`
-- `agent_widget_turn_tokens`
-- `agent_widget_turn_tool_calls`
-- `api_command_timeout_ms`
-- `api_frame_timeout_ms`
-- `api_tick_ms`
-- `app_command_max_per_frame`
-- `app_probe_s`
-- `chat_turn_poll_ms`
-- `child_pipe_ms`
-- `demo_bundled_files_max_bytes`
-- `demo_git_probe_timeout_ms`
-- `demo_probe_output_cap_bytes`
-- `demo_start_limit_s`
-- `duckdb_artifacts_memory`
-- `duckdb_artifacts_memory_ceiling_mb`
-- `duckdb_artifacts_threads`
-- `duckdb_data_memory`
-- `duckdb_data_memory_ceiling_mb`
-- `duckdb_data_threads`
-- `duckdb_metrics_memory`
-- `duckdb_metrics_memory_ceiling_mb`
-- `duckdb_metrics_threads`
-- `duckdb_workspace_memory`
-- `duckdb_workspace_memory_ceiling_mb`
-- `duckdb_workspace_threads`
-- `eval_modules_max`
-- `eval_waiters_max`
-- `events_wait_default_s`
-- `events_wait_max_s`
-- `feature_child_poll_ms`
-- `feature_install_ms`
-- `gesture_wait_s`
-- `instrument_remote_job_entries`
-- `instrument_service_call_timeout_ms`
-- `instrument_service_message_bytes`
-- `instrument_service_string_bytes`
-- `local_offer_probe_ms`
-- `login_shell_timeout_ms`
-- `mcp_silence_watchdog`
-- `probe_connect_max_ms`
-- `probe_max_ms`
-- `probe_min_ms`
-- `probe_response_bytes`
-- `probe_silence_watchdog`
-- `program_default_memory_mb`
-- `program_runtime_share`
-- `progress_heartbeat_ms`
-- `progress_watchdog_default`
-- `py_interp_label_batch`
-- `py_interp_label_vocab_chunk`
-- `python_loader_default_timeout_s`
-- `python_loader_max_timeout_s`
-- `query_page_rows`
-- `query_poll_max_ms`
-- `query_poll_min_ms`
-- `query_silence_watchdog`
-- `runner_start_limit_s`
-- `shell_output_bytes`
-- `silence_heartbeats`
-- `subprocess_run_timeout_ms`
-- `ui_await_grace_s`
-- `ui_sync_instructions`
 
 ### Teardown and Stated Ends
 

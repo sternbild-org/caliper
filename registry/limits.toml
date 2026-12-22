@@ -153,7 +153,7 @@ bindings = [
 [limit.duckdb_metrics_memory]
 summary = "Memory budget for the DuckDB metrics store inside Caliper App."
 reason = "none"
-removed_by = "Slow Commands as Jobs"
+removed_by = "Registered Limits"
 status = "active"
 class = "memory_budget"
 floor = "512 MB"
@@ -170,7 +170,7 @@ bindings = [
 [limit.duckdb_artifacts_memory]
 summary = "Memory budget for the DuckDB artifacts store inside Caliper App."
 reason = "none"
-removed_by = "Slow Commands as Jobs"
+removed_by = "Registered Limits"
 status = "active"
 class = "memory_budget"
 floor = "256 MB"
@@ -187,7 +187,7 @@ bindings = [
 [limit.duckdb_data_memory]
 summary = "Memory budget for the DuckDB data store inside Caliper App."
 reason = "none"
-removed_by = "Slow Commands as Jobs"
+removed_by = "Registered Limits"
 status = "active"
 class = "memory_budget"
 floor = "2000 MB"
@@ -204,7 +204,7 @@ bindings = [
 [limit.duckdb_workspace_memory]
 summary = "Default DuckDB memory budget for a builder workspace database."
 reason = "none"
-removed_by = "Slow Commands as Jobs"
+removed_by = "Registered Limits"
 status = "active"
 class = "memory_budget"
 floor = "1000 MB"
@@ -383,7 +383,7 @@ bindings = [
 [limit.progress_watchdog_default]
 summary = "Default silence window shared by progress watchdogs across C++ and Caliper Py."
 reason = "none"
-removed_by = "Slow Commands as Jobs"
+removed_by = "Registered Limits"
 status = "active"
 class = "wait"
 derive = { rule = "silence_watchdog", default_ms = 30000, heartbeats = 3, heartbeat_ms = 10000 }
@@ -395,7 +395,7 @@ copies = [
 [limit.acp_silence_watchdog]
 summary = "Silence watchdog for ACP initialization, session setup, and active agent turns."
 reason = "none"
-removed_by = "Slow Commands as Jobs"
+removed_by = "Registered Limits"
 status = "active"
 class = "wait"
 derive = { rule = "silence_watchdog", default_ms = 30000, heartbeats = 3, heartbeat_ms = 10000 }
@@ -409,7 +409,7 @@ copies = [
 [limit.mcp_silence_watchdog]
 summary = "Silence watchdog for Caliper MCP loopback HTTP exchanges while bytes flow."
 reason = "none"
-removed_by = "Slow Commands as Jobs"
+removed_by = "Registered Limits"
 status = "active"
 class = "wait"
 derive = { rule = "silence_watchdog", default_ms = 30000, heartbeats = 3, heartbeat_ms = 10000 }
@@ -423,7 +423,7 @@ copies = [
 [limit.query_silence_watchdog]
 summary = "Silence watchdog for workspace DuckDB queries while progress or chunks advance."
 reason = "none"
-removed_by = "Slow Commands as Jobs"
+removed_by = "Registered Limits"
 status = "active"
 class = "wait"
 derive = { rule = "silence_watchdog", default_ms = 30000, heartbeats = 3, heartbeat_ms = 10000 }
@@ -437,7 +437,7 @@ copies = [
 [limit.probe_silence_watchdog]
 summary = "Silence watchdog for model capability probe subprocesses launched by Caliper App."
 reason = "none"
-removed_by = "Slow Commands as Jobs"
+removed_by = "Registered Limits"
 status = "active"
 class = "wait"
 derive = { rule = "silence_watchdog", default_ms = 30000, heartbeats = 3, heartbeat_ms = 10000 }
@@ -618,7 +618,7 @@ bindings = [
 [limit.login_shell_timeout_ms]
 summary = "Maximum wait in milliseconds for the macOS login shell to print its environment at startup before Caliper App terminates the shell process group."
 reason = "none"
-removed_by = "Slow Commands as Jobs"
+removed_by = "Registered Limits"
 status = "active"
 class = "wait"
 value = 2000
@@ -646,7 +646,7 @@ bindings = [
 [limit.subprocess_run_timeout_ms]
 summary = "Default hang guard in milliseconds for helper commands launched through run_process."
 reason = "none"
-removed_by = "Slow Commands as Jobs"
+removed_by = "Registered Limits"
 status = "active"
 class = "wait"
 value = 60000
@@ -670,7 +670,7 @@ bindings = [
 [limit.api_command_timeout_ms]
 summary = "Maximum wait in milliseconds for a queued command in Caliper API before HTTP 504."
 reason = "none"
-removed_by = "Slow Commands as Jobs"
+removed_by = "Registered Limits"
 status = "active"
 class = "wait"
 value = 600000
@@ -683,7 +683,7 @@ bindings = [
 [limit.api_frame_timeout_ms]
 summary = "Maximum wait in milliseconds for the frame thread to answer a Caliper API call."
 reason = "none"
-removed_by = "Slow Commands as Jobs"
+removed_by = "Registered Limits"
 status = "active"
 class = "wait"
 value = 5000
@@ -767,7 +767,7 @@ bindings = [
 [limit.events_wait_default_s]
 summary = "Default long-poll wait in seconds for the events.wait command."
 reason = "none"
-removed_by = "Slow Commands as Jobs"
+removed_by = "Registered Limits"
 status = "active"
 class = "wait"
 value = 10
@@ -779,7 +779,7 @@ bindings = [
 [limit.events_wait_max_s]
 summary = "Maximum long-poll wait in seconds for the events.wait command."
 reason = "none"
-removed_by = "Slow Commands as Jobs"
+removed_by = "Registered Limits"
 status = "active"
 class = "wait"
 value = 60
@@ -1021,7 +1021,7 @@ bindings = [
 [limit.runner_start_limit_s]
 summary = "Maximum wait in seconds for a managed run to publish its link file or fork checkpoint."
 reason = "none"
-removed_by = "Slow Commands as Jobs"
+removed_by = "Registered Limits"
 status = "active"
 class = "wait"
 value = 120
@@ -1057,7 +1057,7 @@ bindings = [
 [limit.python_loader_default_timeout_s]
 summary = "Default execution time limit in seconds for a Python loader script."
 reason = "none"
-removed_by = "Slow Commands as Jobs"
+removed_by = "Registered Limits"
 status = "active"
 class = "wait"
 value = 120
@@ -1069,7 +1069,7 @@ bindings = [
 [limit.python_loader_max_timeout_s]
 summary = "Maximum configurable execution time limit in seconds for a Python loader script."
 reason = "none"
-removed_by = "Slow Commands as Jobs"
+removed_by = "Registered Limits"
 status = "active"
 class = "wait"
 value = 3600
@@ -2620,7 +2620,7 @@ bindings = [
 [limit.eval_modules_max]
 summary = "Maximum leaf module activation sources published per run.eval pass."
 reason = "none"
-removed_by = "Slow Commands as Jobs"
+removed_by = "Registered Limits"
 status = "active"
 class = "input_safety"
 value = 60
@@ -2631,7 +2631,7 @@ bindings = [
 [limit.eval_waiters_max]
 summary = "Maximum coalesced run.eval reply callbacks awaiting one model step."
 reason = "none"
-removed_by = "Slow Commands as Jobs"
+removed_by = "Registered Limits"
 status = "active"
 class = "input_safety"
 value = 256
@@ -3688,7 +3688,7 @@ bindings = [
 [limit.demo_bundled_files_max_bytes]
 summary = "Maximum size of the bundled file list in a demo workspace."
 reason = "none"
-removed_by = "Slow Commands as Jobs"
+removed_by = "Registered Limits"
 status = "active"
 class = "input_safety"
 value = 2097152
@@ -5068,7 +5068,7 @@ bindings = [
 [limit.duckdb_metrics_threads]
 summary = "Maximum automatic worker threads assigned to the Caliper App metrics DuckDB store."
 reason = "none"
-removed_by = "Slow Commands as Jobs"
+removed_by = "Registered Limits"
 status = "active"
 class = "tuning"
 value = 4
@@ -5080,7 +5080,7 @@ bindings = [
 [limit.duckdb_artifacts_threads]
 summary = "Maximum automatic worker threads assigned to the Caliper App artifacts DuckDB store."
 reason = "none"
-removed_by = "Slow Commands as Jobs"
+removed_by = "Registered Limits"
 status = "active"
 class = "tuning"
 value = 2
@@ -5092,7 +5092,7 @@ bindings = [
 [limit.duckdb_data_threads]
 summary = "Maximum automatic worker threads assigned to the Caliper CLI data DuckDB store."
 reason = "none"
-removed_by = "Slow Commands as Jobs"
+removed_by = "Registered Limits"
 status = "active"
 class = "tuning"
 value = 16
@@ -5104,7 +5104,7 @@ bindings = [
 [limit.duckdb_workspace_threads]
 summary = "Default DuckDB worker thread count for the workspace SQL query database."
 reason = "none"
-removed_by = "Slow Commands as Jobs"
+removed_by = "Registered Limits"
 status = "active"
 class = "tuning"
 value = 2
@@ -5129,7 +5129,7 @@ bindings = [
 [limit.app_command_max_per_frame]
 summary = "Maximum queued session commands drained in one Caliper App UI frame."
 reason = "none"
-removed_by = "Slow Commands as Jobs"
+removed_by = "Registered Limits"
 status = "active"
 class = "tuning"
 value = 256
@@ -5140,7 +5140,7 @@ bindings = [
 [limit.program_runtime_share]
 summary = "Target fraction of training step wall time budgeted for GPU derive programs."
 reason = "none"
-removed_by = "Slow Commands as Jobs"
+removed_by = "Registered Limits"
 status = "active"
 class = "tuning"
 value = 0.04
@@ -5151,7 +5151,7 @@ bindings = [
 [limit.program_default_memory_mb]
 summary = "Default GPU memory limit in megabytes for one derive program or draw half."
 reason = "none"
-removed_by = "Slow Commands as Jobs"
+removed_by = "Registered Limits"
 status = "active"
 class = "tuning"
 value = 64
@@ -6143,7 +6143,7 @@ bindings = [
 [limit.agent_probe_silence_watchdog]
 summary = "Silence watchdog window for model capability probe streams in Caliper AI."
 reason = "none"
-removed_by = "Slow Commands as Jobs"
+removed_by = "Registered Limits"
 status = "active"
 class = "wait"
 derive = { rule = "silence_watchdog", default = "30 s", heartbeat = "10 s", missed_heartbeats = 3 }
@@ -6192,7 +6192,7 @@ bindings = [
 [limit.agent_probe_list_timeout_s]
 summary = "HTTP timeout in seconds when Caliper AI lists models from a provider endpoint."
 reason = "none"
-removed_by = "Slow Commands as Jobs"
+removed_by = "Registered Limits"
 status = "active"
 class = "wait"
 value = 10.0
@@ -6216,7 +6216,7 @@ bindings = [
 [limit.agent_retry]
 summary = "Retry attempt count and backoff caps for transient model provider errors in Caliper AI."
 reason = "none"
-removed_by = "Slow Commands as Jobs"
+removed_by = "Registered Limits"
 status = "active"
 class = "wait"
 derive = { rule = "exponential_backoff", backoff_s = 30.0, after_s = 60.0, max_attempts = 5 }
@@ -6229,7 +6229,7 @@ bindings = [
 [limit.agent_provider_connect_timeout_s]
 summary = "Maximum connection time for a model provider request."
 reason = "none"
-removed_by = "Slow Commands as Jobs"
+removed_by = "Registered Limits"
 status = "active"
 class = "wait"
 value = 10.0
@@ -6242,7 +6242,7 @@ bindings = [
 [limit.agent_provider_http_timeout_s]
 summary = "HTTP stream timeout in seconds for Claude and OpenAI-compatible provider clients."
 reason = "none"
-removed_by = "Slow Commands as Jobs"
+removed_by = "Registered Limits"
 status = "active"
 class = "wait"
 value = 600.0
@@ -7509,7 +7509,7 @@ bindings = [
 [limit.py_interp_label_batch]
 summary = "Maximum distinct features labeled per batch in an attribution graph or index."
 reason = "none"
-removed_by = "Slow Commands as Jobs"
+removed_by = "Registered Limits"
 status = "active"
 class = "tuning"
 value = 512
@@ -7521,7 +7521,7 @@ bindings = [
 [limit.py_interp_label_vocab_chunk]
 summary = "Vocabulary chunk size used when scoring promoted tokens for feature labels."
 reason = "none"
-removed_by = "Slow Commands as Jobs"
+removed_by = "Registered Limits"
 status = "active"
 class = "tuning"
 value = 4096
@@ -7601,7 +7601,7 @@ bindings = [
 [limit.agent_turn_max_requests]
 summary = "Maximum model requests allowed in one general chat turn in Caliper AI."
 reason = "none"
-removed_by = "Slow Commands as Jobs"
+removed_by = "Registered Limits"
 status = "active"
 class = "tuning"
 value = 50
@@ -7612,7 +7612,7 @@ bindings = [
 [limit.agent_tool_retries]
 summary = "Maximum unknown-tool retries permitted inside one Pydantic AI run in Caliper AI."
 reason = "none"
-removed_by = "Slow Commands as Jobs"
+removed_by = "Registered Limits"
 status = "active"
 class = "tuning"
 value = 50
@@ -7624,7 +7624,7 @@ bindings = [
 [limit.agent_output_retries]
 summary = "Maximum output validation retries permitted inside one Pydantic AI run in Caliper AI."
 reason = "none"
-removed_by = "Slow Commands as Jobs"
+removed_by = "Registered Limits"
 status = "active"
 class = "tuning"
 value = 2
@@ -7660,7 +7660,7 @@ bindings = [
 [limit.agent_widget_turn_requests]
 summary = "Default maximum model requests per inline widget prompt in Caliper AI."
 reason = "none"
-removed_by = "Slow Commands as Jobs"
+removed_by = "Registered Limits"
 status = "active"
 class = "tuning"
 value = 6
@@ -7671,7 +7671,7 @@ bindings = [
 [limit.agent_widget_turn_tool_calls]
 summary = "Default maximum tool calls per inline widget prompt in Caliper AI."
 reason = "none"
-removed_by = "Slow Commands as Jobs"
+removed_by = "Registered Limits"
 status = "active"
 class = "tuning"
 value = 8
@@ -7682,7 +7682,7 @@ bindings = [
 [limit.agent_widget_turn_tokens]
 summary = "Default maximum output tokens per inline widget prompt in Caliper AI."
 reason = "none"
-removed_by = "Slow Commands as Jobs"
+removed_by = "Registered Limits"
 status = "active"
 class = "tuning"
 value = 8000
@@ -7736,7 +7736,7 @@ bindings = [
 [limit.demo_git_probe_timeout_ms]
 summary = "Maximum wait in milliseconds for local git revision probes in Demo Manager."
 reason = "none"
-removed_by = "Slow Commands as Jobs"
+removed_by = "Registered Limits"
 status = "active"
 class = "wait"
 value = 10000
@@ -7749,7 +7749,7 @@ bindings = [
 [limit.demo_probe_output_cap_bytes]
 summary = "Maximum captured stdout byte count for local git revision probes in Demo Manager."
 reason = "none"
-removed_by = "Slow Commands as Jobs"
+removed_by = "Registered Limits"
 status = "active"
 class = "input_safety"
 value = 262144
@@ -7903,7 +7903,7 @@ bindings = [
 [limit.instrument_service_message_bytes]
 summary = "Maximum combined bytes of text and data in a service message."
 reason = "none"
-removed_by = "Slow Commands as Jobs"
+removed_by = "Registered Limits"
 status = "active"
 class = "input_safety"
 value = 67108864
@@ -7914,7 +7914,7 @@ bindings = [
 [limit.instrument_service_string_bytes]
 summary = "Maximum bytes in a service name, SQL statement, or log line."
 reason = "none"
-removed_by = "Slow Commands as Jobs"
+removed_by = "Registered Limits"
 status = "active"
 class = "input_safety"
 value = 65536
@@ -7925,7 +7925,7 @@ bindings = [
 [limit.instrument_service_call_timeout_ms]
 summary = "Maximum milliseconds to wait for one instrument service call."
 reason = "none"
-removed_by = "Slow Commands as Jobs"
+removed_by = "Registered Limits"
 status = "active"
 class = "wait"
 value = 10000
@@ -7960,7 +7960,7 @@ bindings = [
 [limit.instrument_remote_job_entries]
 summary = "Maximum number of remote job entries in the app tray across all instruments."
 reason = "none"
-removed_by = "Slow Commands as Jobs"
+removed_by = "Registered Limits"
 status = "active"
 class = "input_safety"
 value = 256
@@ -8463,7 +8463,7 @@ bindings = [
 [limit.progress_heartbeat_ms]
 summary = "Time between progress reports."
 reason = "none"
-removed_by = "Slow Commands as Jobs"
+removed_by = "Registered Limits"
 status = "active"
 class = "wait"
 value = 10000
@@ -8488,7 +8488,7 @@ bindings = [
 [limit.acp_min_stall_ms]
 summary = "Reject a stall window below this bound."
 reason = "none"
-removed_by = "Slow Commands as Jobs"
+removed_by = "Registered Limits"
 status = "active"
 class = "wait"
 value = 1000
@@ -8571,7 +8571,7 @@ bindings = [
 [limit.feature_child_poll_ms]
 summary = "Check a feature installation for cancellation."
 reason = "none"
-removed_by = "Slow Commands as Jobs"
+removed_by = "Registered Limits"
 status = "active"
 class = "wait"
 value = 50
@@ -8583,7 +8583,7 @@ bindings = [
 [limit.feature_install_ms]
 summary = "End an installation without a completion event."
 reason = "none"
-removed_by = "Slow Commands as Jobs"
+removed_by = "Registered Limits"
 status = "active"
 class = "wait"
 value = 1800000
@@ -8607,7 +8607,7 @@ bindings = [
 [limit.local_offer_probe_ms]
 summary = "Wait for the local endpoint to report available models."
 reason = "none"
-removed_by = "Slow Commands as Jobs"
+removed_by = "Registered Limits"
 status = "active"
 class = "wait"
 value = 500
@@ -8619,7 +8619,7 @@ bindings = [
 [limit.gesture_wait_s]
 summary = "Reject a longer gesture wait."
 reason = "none"
-removed_by = "Slow Commands as Jobs"
+removed_by = "Registered Limits"
 status = "active"
 class = "wait"
 value = 86400.0
@@ -8631,7 +8631,7 @@ bindings = [
 [limit.chat_turn_poll_ms]
 summary = "Check the active chat turn."
 reason = "none"
-removed_by = "Slow Commands as Jobs"
+removed_by = "Registered Limits"
 status = "active"
 class = "wait"
 value = 20
@@ -8694,7 +8694,7 @@ bindings = [
 [limit.silence_heartbeats]
 summary = "Count consecutive missed heartbeat intervals."
 reason = "none"
-removed_by = "Slow Commands as Jobs"
+removed_by = "Registered Limits"
 status = "active"
 class = "wait"
 value = 3
@@ -8948,7 +8948,7 @@ bindings = [
 [limit.ui_await_grace_s]
 summary = "Allow a pending UI task to finish."
 reason = "none"
-removed_by = "Slow Commands as Jobs"
+removed_by = "Registered Limits"
 status = "active"
 class = "wait"
 value = 5
@@ -9665,7 +9665,7 @@ bindings = [
 [limit.api_tick_ms]
 summary = "Check for an API request."
 reason = "none"
-removed_by = "Slow Commands as Jobs"
+removed_by = "Registered Limits"
 status = "active"
 class = "wait"
 value = 50
@@ -9689,7 +9689,7 @@ bindings = [
 [limit.app_probe_s]
 summary = "Probe the interpreter for available modules."
 reason = "none"
-removed_by = "Slow Commands as Jobs"
+removed_by = "Registered Limits"
 status = "active"
 class = "wait"
 value = 8
@@ -9749,7 +9749,7 @@ bindings = [
 [limit.duckdb_metrics_memory_ceiling_mb]
 summary = "Maximum DuckDB memory in decimal megabytes for the metrics store."
 reason = "none"
-removed_by = "Slow Commands as Jobs"
+removed_by = "Registered Limits"
 status = "active"
 class = "tuning"
 value = 4000
@@ -9760,7 +9760,7 @@ bindings = [
 [limit.duckdb_artifacts_memory_ceiling_mb]
 summary = "Maximum DuckDB memory in decimal megabytes for the artifacts store."
 reason = "none"
-removed_by = "Slow Commands as Jobs"
+removed_by = "Registered Limits"
 status = "active"
 class = "tuning"
 value = 2000
@@ -9771,7 +9771,7 @@ bindings = [
 [limit.duckdb_data_memory_ceiling_mb]
 summary = "Maximum DuckDB memory in decimal megabytes for the data store."
 reason = "none"
-removed_by = "Slow Commands as Jobs"
+removed_by = "Registered Limits"
 status = "active"
 class = "tuning"
 value = 32000
@@ -9782,7 +9782,7 @@ bindings = [
 [limit.duckdb_workspace_memory_ceiling_mb]
 summary = "Maximum DuckDB memory in decimal megabytes for the workspace store."
 reason = "none"
-removed_by = "Slow Commands as Jobs"
+removed_by = "Registered Limits"
 status = "active"
 class = "tuning"
 value = 16000
@@ -9793,7 +9793,7 @@ bindings = [
 [limit.probe_connect_max_ms]
 summary = "Connect to the local model service."
 reason = "none"
-removed_by = "Slow Commands as Jobs"
+removed_by = "Registered Limits"
 status = "active"
 class = "wait"
 value = 250
@@ -9805,7 +9805,7 @@ bindings = [
 [limit.probe_min_ms]
 summary = "Minimum duration of a model probe."
 reason = "none"
-removed_by = "Slow Commands as Jobs"
+removed_by = "Registered Limits"
 status = "active"
 class = "wait"
 value = 50
@@ -9817,7 +9817,7 @@ bindings = [
 [limit.probe_max_ms]
 summary = "Maximum duration of a local probe."
 reason = "none"
-removed_by = "Slow Commands as Jobs"
+removed_by = "Registered Limits"
 status = "active"
 class = "wait"
 value = 5000
@@ -9841,7 +9841,7 @@ bindings = [
 [limit.probe_response_bytes]
 summary = "Maximum response size of a local model probe."
 reason = "none"
-removed_by = "Slow Commands as Jobs"
+removed_by = "Registered Limits"
 status = "active"
 class = "input_safety"
 value = 1048576
@@ -9852,7 +9852,7 @@ bindings = [
 [limit.child_pipe_ms]
 summary = "Inspect a child pipe for data and cancellation."
 reason = "none"
-removed_by = "Slow Commands as Jobs"
+removed_by = "Registered Limits"
 status = "active"
 class = "wait"
 value = 50
@@ -9901,7 +9901,7 @@ bindings = [
 [limit.query_poll_min_ms]
 summary = "Minimum wait before a query progress check."
 reason = "none"
-removed_by = "Slow Commands as Jobs"
+removed_by = "Registered Limits"
 status = "active"
 class = "wait"
 value = 5
@@ -9913,7 +9913,7 @@ bindings = [
 [limit.query_poll_max_ms]
 summary = "Maximum wait before a query progress check."
 reason = "none"
-removed_by = "Slow Commands as Jobs"
+removed_by = "Registered Limits"
 status = "active"
 class = "wait"
 value = 50
@@ -10375,7 +10375,7 @@ bindings = [
 [limit.acp_id_bytes]
 summary = "Bytes in an ACP identifier."
 reason = "none"
-removed_by = "Slow Commands as Jobs"
+removed_by = "Registered Limits"
 status = "active"
 class = "input_safety"
 value = 1024
@@ -10386,7 +10386,7 @@ bindings = [
 [limit.acp_options]
 summary = "Options in one ACP request."
 reason = "none"
-removed_by = "Slow Commands as Jobs"
+removed_by = "Registered Limits"
 status = "active"
 class = "input_safety"
 value = 64
@@ -10397,7 +10397,7 @@ bindings = [
 [limit.shell_output_bytes]
 summary = "Bytes in the reply from the login shell."
 reason = "none"
-removed_by = "Slow Commands as Jobs"
+removed_by = "Registered Limits"
 status = "active"
 class = "input_safety"
 value = 1048576
@@ -10507,7 +10507,7 @@ bindings = [
 [limit.ui_sync_instructions]
 summary = "Instruction count before a synchronous script stops."
 reason = "none"
-removed_by = "Slow Commands as Jobs"
+removed_by = "Registered Limits"
 status = "active"
 class = "tuning"
 value = 16000000
@@ -10562,7 +10562,7 @@ bindings = [
 [limit.demo_start_limit_s]
 summary = "Wait for the first demo run to publish its link after the download."
 reason = "none"
-removed_by = "Slow Commands as Jobs"
+removed_by = "Registered Limits"
 status = "active"
 class = "wait"
 value = 1800
@@ -10690,7 +10690,7 @@ bindings = [
 [limit.query_page_rows]
 summary = "Rows in a data query page when the caller omits its limit."
 reason = "none"
-removed_by = "Slow Commands as Jobs"
+removed_by = "Registered Limits"
 status = "active"
 class = "tuning"
 value = 1000
