@@ -297,6 +297,10 @@ Pass `--check` to verify byte-exact agreement with committed files, or `--driver
 
 Configure the `release` preset before you start clangd. The root `.clangd` file points clangd to the compilation database at `cmake-build-release/compile_commands.json`. The server stores its index in `cmake-build-release/.cache/clangd/index/`. To use another preset, pass `--compile-commands-dir=<build-folder>` to your local clangd.
 
+Use the repository root as the workspace root for `pyright-langserver --stdio`. Pyright reads `[tool.pyright]` in `pyproject.toml` there. It finds Caliper Py in `sdk/python/` and its dependencies in `.venv/`.
+
+From the repository root, start the TypeScript 7 server with `web/node_modules/.bin/tsc --lsp --stdio`. Set the workspace root to `web/`. Open a TypeScript file under `web/src/` first to load `web/tsconfig.json`. This project includes `sdk/js/` and `web/test/`.
+
 ## Unused Code Checks
 
 Use the Python environment of the checkout. Install the pinned tools and run the [CI checks](ci.md#unused-code) from the repository root.

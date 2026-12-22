@@ -138,6 +138,14 @@ CALIPER_WITH_BUILDER = "ON"
 # linked statically into caliper._producer, thus the build needs Rust (cmake/CaliperWgsl.cmake).
 CALIPER_WGSL_FROM_SOURCE = "ON"
 
+[tool.pyright]
+# Caliper Py lives under sdk/python. Its dependencies live in the checkout environment.
+extraPaths = ["sdk/python"]
+venvPath = "."
+venv = ".venv"
+# An explicit list replaces Pyright's defaults. Keep them and omit build output and external sources.
+exclude = ["**/node_modules", "**/__pycache__", "**/.*", "**/__editable__.*", "build", "cmake-build-*", "third_party"]
+
 [tool.pytest.ini_options]
 testpaths = ["sdk/python/tests", "tests/commands/interp"]
 markers = [
