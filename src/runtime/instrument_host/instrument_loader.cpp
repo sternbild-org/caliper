@@ -185,48 +185,19 @@ uint32_t parse_stamp_table(const toml::table& t) {
     return (uint32_t)n->get();
 }
 
-// Reads and parses the stamp file. Callers must hold stamp_mutex() and
-// StampLock. On Windows, opens the file with FILE_SHARE_DELETE and closes the
-// handle before parsing so a concurrent writer on a non-locking filesystem is
-// never blocked by std::ifstream's default share mode.
+// Callers hold stamp_mutex() and StampLock across the read.
 uint32_t read_data_schema_stamp_locked(const fs::path& stamp) {
     std::error_code ec;
     if (!fs::is_regular_file(stamp, ec)) return 0;
-#ifdef _WIN32
-    const std::wstring wpath = stamp.wstring();
-    HANDLE h = CreateFileW(
-        wpath.c_str(), GENERIC_READ,
-        FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
-        nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
-    if (h == INVALID_HANDLE_VALUE) return 0;
     std::string text;
     constexpr size_t kMaxStampBytes = 64 * 1024;
-    char buf[1024];
-    bool ok = false;
-    for (;;) {
-        DWORD got = 0;
-        if (ReadFile(h, buf, (DWORD)sizeof(buf), &got, nullptr) == 0) break;
-        if (got == 0) {
-            ok = true;
-            break;
-        }
-        if (text.size() + got > kMaxStampBytes) break;
-        text.append(buf, got);
-    }
-    CloseHandle(h);
-    if (!ok) return 0;
+    if (caliper::read_whole_file(stamp, kMaxStampBytes, text)) return 0;
     try {
         return parse_stamp_table(toml::parse(text));
     } catch (...) {
         return 0;
     }
-#else
-    try {
-        return parse_stamp_table(toml::parse_file(stamp.string()));
-    } catch (...) {
-        return 0;
-    }
-#endif
+
 }
 
 } // namespace
@@ -257,10 +228,8 @@ bool raise_data_schema_stamp(const std::string& data_dir, uint32_t schema) {
         "# Written by the Caliper host. The highest data schema that has\n"
         "# opened this folder; an instrument with a lower schema is refused.\n"
         "schema = " + std::to_string(schema) + "\n";
-    // The stamp decides which instrument may open the folder after a restart,
-    // thus disk durability: a lost raise would let an older instrument open
-    // data that a newer one migrated.
-    if (caliper::write_whole_file(stamp, body, caliper::FileDurability::disk)) return false;
+    // Instrument launch runs on the frame thread, which must not wait for disk sync.
+    if (caliper::write_whole_file(stamp, body, caliper::FileDurability::process)) return false;
     // A file system that does not keep the lock, as some network file systems,
     // can let a second writer rename a lower schema over this one. The read
     // back reports that as a failure, and the next launch raises the stamp.

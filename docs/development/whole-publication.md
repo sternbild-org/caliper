@@ -55,7 +55,7 @@ The table lists each kind of file that one process writes and another process re
 | Derived tensors | `LoaderStore` (`src/core/loaders/store.cpp`) | The data store | Helper, disk durability. The writer closes each stage before the store commit and publishes it after the commit. |
 | Artifact blobs | `ArtifactStore::put` (`src/core/stores/artifact_store.cpp`) | Instruments through host services | Helper, process durability, before the index row that names the blob |
 | PNG exports | `export_write_png_atomic` (`src/core/stores/export_service.cpp`) | Tests, the person | Helper, disk durability |
-| Instrument data stamp | `raise_data_schema_stamp` (`src/runtime/instrument_host/instrument_loader.cpp`) under a lock file | The instrument loader | Helper, disk durability, under the lock file, with one read back |
+| Instrument data stamp | `raise_data_schema_stamp` (`src/runtime/instrument_host/instrument_loader.cpp`) under a lock file | The instrument loader | Helper, process durability, under the lock file, with one read back |
 | Demo receipts `demo.json` and `env.sh`, `caliper new` files | `src/cli/cli_demo.cpp`, `src/cli/cli.cpp` | The app, the instrument loader | Helper, disk durability |
 | Viewer dumps | Caliper Viewer (`src/runtime/live/viewer_main.mm`) | Tests | Helper, process durability. The `.json` file comes last and names the update that the other file holds. |
 | Model capability cache | `ProbeCache` (`sdk/python/caliper/agent/capabilities.py`) | The next agent sidecar | Helper, process durability, owner access |
