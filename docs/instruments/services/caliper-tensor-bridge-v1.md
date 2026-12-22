@@ -48,8 +48,8 @@ the renderer reports says which path ran.
 | Backend | Path | Staging |
 |---|---|---|
 | Metal (macOS default) | A device compute pass (f32 with a colormap) or a blit (u8) reads the MPS `MTLBuffer` in place | None |
-| Vulkan with CUDA (Windows default) | Tried in order: a CUDA kernel reads the tensor and writes the Vulkan image (`direct-cmap`, `direct-blit`), then a copy into a shared buffer and a Vulkan pass (`compute`, `blit`). A failed device update returns to the caller | None on the first two rungs, and no in-VRAM copy on the direct rung |
-| Any CPU tensor | The bridge uploads converted RGBA pixels or passes mapped floats to a renderer that accepts them | The instrument supplies tensor data |
+| Vulkan with CUDA (Windows default) | Tried in order: a CUDA kernel reads the tensor and writes the Vulkan image (`direct-cmap`, `direct-blit`), then a Vulkan pass from a shared buffer (`compute`, `blit`). Only data outside that buffer needs a copy. A failed device update returns to the caller | None on the first two rungs, and no in-VRAM copy on the direct rung |
+| Supported CPU tensors | The bridge uploads converted RGBA pixels or passes mapped floats to a renderer that accepts them | The instrument supplies tensor data |
 
 The Windows ladder is described in [Platform and Memory](../../development/platform-and-memory.md#windows-vulkan-and-cuda-interoperability).
 
@@ -75,7 +75,7 @@ frame, because creating a texture costs far more than updating one.
 example with `torch::from_blob`) and writes into it. Call `update_texture` to transfer or convert the buffer contents into pixels.
 Free the memory with `free_shared`. The result depends on the backend:
 
-- **Vulkan with CUDA** returns a tensor on `CALIPER_DEV_CUDA` if shared allocation succeeds. Otherwise it returns a CPU buffer. For device storage, kernels write the shared buffer in place. The update then writes the image.
+- **Vulkan with CUDA** returns a tensor on `CALIPER_DEV_CUDA` if shared allocation succeeds. If device allocation is unavailable, the bridge can supply a CPU buffer. For device storage, kernels write the shared buffer in place. A CUDA update of a `u8` image requires four channels even if allocation accepted fewer.
 - **Metal** returns a CPU vector in unified memory. CPU writers can fill that vector directly. The bridge still stages its contents for the texture update.
 - **Vulkan without paired interop** returns a CPU vector.
 
@@ -90,7 +90,7 @@ the device once at the handoff. The instrument calls `torch::mps::synchronize()`
 adapter's `synced_to_tensor`, and then calls `update_texture`. That drain is a full-device barrier, and v1_1 replaces it
 with stream ordering where Caliper App honors it.
 
-When the app vends `caliper.tensor_bridge.v1_1`, the `caps()` query reports what it honors. Metal supports stream order. Vulkan requires device pairing, timeline support and event support in the device adapter. When the adapter can obtain the stream or queue, it sets `CaliperTensor.stream` and skips the drain. Otherwise the v1 drain applies. The
+When the app vends `caliper.tensor_bridge.v1_1`, the `caps()` query reports what it honors. Metal supports stream order. Vulkan requires device pairing, timeline support and event support in the device adapter. Without the stream order flag, the adapter calls `synced_to_tensor`. With the flag, it passes the current CUDA stream or the Metal queue in `CaliperTensor.stream`. A missing Metal queue triggers a drain. The default CUDA stream can have a null handle. The
 adapter side and the reasons are in [Adapters](../adapters.md) and
 [Zero-Copy Tensors](../../python/zero-copy-tensors.md#sync-ladder).
 
