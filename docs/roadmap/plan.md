@@ -13,7 +13,7 @@ These rules give the plan one fixed form:
 - **Reasons.** An item of this page states its result and the check that proves it. A number on this page is a measurement with its date or an estimate with that label. [Limits, Behaviors and Permissions](../development/code-conventions.md#limits-behaviors-and-permissions) gives the rule for every limit and rule of the repository.
 - **Other work.** Pull requests, tasks and ideas are not plan entries. A pull request or a task links to the entry that it serves, and an idea goes to a GitHub issue.
 - **Done.** Done When is a demo that the project owner judges on the real model, or a check that fails visibly when the result is missing.
-- **Gate and demo.** [Testing](../development/testing.md#local-real-model-gate) gives the real-model gate for each pull request of an entry. Each entry ends with a demo that the project owner judges.
+- **Gate and demo.** [Testing](../development/testing.md#local-real-model-gate) says when the real-model suites run on `main` and which pull requests of an entry run them. Each entry ends with a demo that the project owner judges.
 
 ## Current Trajectory
 
