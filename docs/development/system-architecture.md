@@ -145,7 +145,7 @@ The tests in `compute/programs` use the manifest verdict. The engine tests check
 
 The WGSL suite in `tests/commands/` compares compiler output with generated shaders. The Metal tests in `tests/interface/gfx/` use the renderer and the tensor bridge for colormap readbacks. The Vulkan tests there draw library pieces.
 
-The tracked source folders match the [Layers](#layers) table. [Layout Checks](ci.md#layout-checks) covers this comparison and the test locations in [Test Structure](testing.md#test-structure).
+Two of the eight [required checks](ci.md#workflow-selection-and-merging) on `main` check the source tree. The [`layout` job](ci.md#layout-checks) checks the source folders against [Layers](#layers) and test locations against [Test Structure](testing.md#test-structure). The tracked source folders match the table. The [`boundaries` job](ci.md#source-boundaries) checks includes, imports and platform conditions.
 
 The move tools remain for [Enforced Boundaries](../roadmap/plan.md#enforced-boundaries). The script `tools/move_layers.py` uses `tools/codebase-structure-rules.txt`. The file `tools/codebase-structure-map.tsv` records the move from the original index. Caliper App copies the help pages from `docs/` with their relative paths and links intact.
 
