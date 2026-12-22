@@ -96,7 +96,10 @@ void CommandQueue::start_headless(std::function<void()> after_drain) {
 std::future<CommandResult> CommandQueue::enqueue(Item item, std::size_t* position) {
     const auto* descriptor = item.kind == Kind::invoke ? find_command_descriptor(item.invocation.name) : nullptr;
     item.barrier = descriptor && descriptor->barrier;
-    const bool edits = !descriptor || descriptor->mutates;
+    // The server submits on the frame thread too, thus the sender names the window and not the thread.
+    const auto& sender = item.invocation;
+    item.window_edit = (!descriptor || descriptor->mutates) && sender.client.empty() && sender.connection.empty() &&
+                       (sender.origin == CommandOrigin::ui || sender.origin == CommandOrigin::builder);
     bool next = false;
     std::lock_guard<std::mutex> lock(mutex_);
     const std::string id = item.kind == Kind::invoke ? item.invocation.id : std::string();
@@ -116,7 +119,8 @@ std::future<CommandResult> CommandQueue::enqueue(Item item, std::size_t* positio
             return ready(CommandResult::failure(id, Error(caliper_codes::kCaptureUnavailable,
                 "Submit the capture asynchronously because the frame must draw.")));
         // The edits of one person have an order. A new panel cannot overtake an undo.
-        if (next && edits && std::any_of(items_.begin(), items_.end(), [](const Item& waiting) { return waiting.frame_edit; }))
+        if (next && item.window_edit &&
+            std::any_of(items_.begin(), items_.end(), [](const Item& waiting) { return waiting.window_edit; }))
             return ready(CommandResult::failure(id, Error(caliper_codes::kCommandBusy,
                 "An earlier edit of the window waits for the next frame. Try again after it.")));
     }
@@ -124,7 +128,6 @@ std::future<CommandResult> CommandQueue::enqueue(Item item, std::size_t* positio
         return ready(CommandResult::failure(
             id, Error(caliper_codes::kCommandQueueFull, "Too many commands already wait to run; try again later.", "")));
     std::future<CommandResult> f = item.promise.get_future();
-    item.frame_edit = edits && frame_ready_ && !draining_ && owner_ == std::this_thread::get_id();
     items_.insert(next ? items_.begin() : items_.end(), std::move(item));
     if (position && local) {
         owner_ = std::this_thread::get_id();

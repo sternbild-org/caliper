@@ -102,7 +102,7 @@ private:
         std::promise<CommandResult> promise;
         bool follow = false;
         bool barrier = false;
-        bool frame_edit = false; // The frame submitted a workspace change. Its later ones stay behind it.
+        bool window_edit = false; // The person changes the workspace in the window. A later change stays behind it.
         bool reissue = true; // A queued approval can replace a stale card with a fresh request.
         std::function<void()> reply;
     };
