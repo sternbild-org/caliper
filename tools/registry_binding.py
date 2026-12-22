@@ -54,6 +54,10 @@ _REGISTRY_META: dict[str, tuple[str, str]] = {
         "Built-in and external demos, pinned commits, Python features, licenses, and asset downloads.",
     ),
     "events": ("Command Events", "Event kinds, public fields and state records for jobs and the app."),
+    "commands": (
+        "Commands",
+        "Commands with their parameters, results, job use, approval need and errors.",
+    ),
     "offerings": (
         "Offerings",
         "Caliper offerings, summaries, availability status, order, and documentation paths.",

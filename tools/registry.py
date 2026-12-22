@@ -147,9 +147,10 @@ except ModuleNotFoundError:  # pragma: no cover - package import fallback
     )
 
 try:
+    import registry_commands
     import registry_events
 except ImportError:
-    from tools import registry_events
+    from tools import registry_commands, registry_events
 
 REGISTRY_DIR_REL = "registry"
 KNOWN_REGISTRIES: tuple[str, ...] = (
@@ -162,6 +163,7 @@ KNOWN_REGISTRIES: tuple[str, ...] = (
     "demos",
     "offerings",
     "events",
+    "commands",
 )
 
 ALLOWED_CAPTURE_GROUPS: frozenset[str] = frozenset({"value", "major", "minor", "patch"})
@@ -461,6 +463,8 @@ class RegistryHandler:
     block_targets: tuple[BlockTarget, ...] = ()
     check_copies: Callable[[pathlib.Path, dict[str, Any]], list[str]] | None = None
     validate_paths: Callable[[pathlib.Path, dict[str, Any]], None] | None = None
+    # Adds the other registries that this registry refers to.
+    attach: Callable[[pathlib.Path, dict[str, Any]], dict[str, Any]] | None = None
 
 
 def gen_banner(name: str) -> str:
@@ -2699,6 +2703,11 @@ def validate_events(data: dict[str, Any]) -> None:
     registry_events.validate(data)
 
 
+def validate_commands(data: dict[str, Any]) -> None:
+    validate_schema_version("commands", data)
+    registry_commands.validate(data)
+
+
 def _make_generic_handler(name: str) -> RegistryHandler:
     def validate(data: dict[str, Any]) -> None:
         validate_schema_version(name, data)
@@ -2840,6 +2849,14 @@ HANDLERS: dict[str, RegistryHandler] = {
             FullTarget(rel="src/core/events_json.gen.h", render=registry_events.codec),
         ),
     ),
+    "commands": RegistryHandler(
+        name="commands",
+        validate=validate_commands,
+        attach=registry_commands.attach,
+        full_targets=(
+            FullTarget(rel=registry_commands.TABLE_JSON_REL, render=registry_commands.render_table_json),
+        ),
+    ),
     "offerings": RegistryHandler(
         name="offerings",
         validate=validate_offerings,
@@ -2910,6 +2927,8 @@ def load_registry(root: pathlib.Path, name: str) -> dict[str, Any]:
     handler.validate(data)
     if handler.validate_paths is not None:
         handler.validate_paths(root, data)
+    if handler.attach is not None:
+        data = handler.attach(root, data)
     return data
 
 
