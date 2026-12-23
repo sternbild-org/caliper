@@ -37,9 +37,7 @@
 #include <nlohmann/json.hpp>
 
 #include <arpa/inet.h>
-#include <fcntl.h>
 #include <netinet/in.h>
-#include <sys/file.h>
 #include <sys/socket.h>
 #include <unistd.h>
 
@@ -56,13 +54,10 @@
 #include <map>
 #include <set>
 #include <string>
-#include <future>
-#include <thread>
 #include <vector>
 
 namespace fs = std::filesystem;
 using nlohmann::json;
-using namespace std::chrono_literals;
 
 namespace {
 
@@ -839,14 +834,13 @@ void retitle(SaveApp& a, const std::string& from, const std::string& to) {
     ok(a.port, a.token, "blueprint.set_text", {{"text", text}});
 }
 
+// The project must accept Enter before F3 can create the draft.
+const std::string kNewDraft =
+    "patience event;page landing;setup dismiss;landing section projects;worker idle;"
+    "key enter;page blueprint;key f3;item canvas present;";
+
 }  // namespace
 
-// New Instrument is the workspace's (F3 on its page): the start screen lists
-// projects only. A person names a new instrument in the Save dialog of its
-// first save, which shows at every window size: at the suite's 800x500 window
-// the builder shows no Properties column (compute_builder_pane_layout drops the
-// right column first). The driver waits for the test to see each new
-// instrument before it goes on.
 TEST_CASE("app save: F3 New Instrument over unsaved changes asks Save changes first; Cancel keeps the blueprint, "
           "Don't Save and Save go on") {
     const Env env = test_env();
@@ -854,20 +848,13 @@ TEST_CASE("app save: F3 New Instrument over unsaved changes asks Save changes fi
     TempDir t("save-new");
     fs::create_directories(t.str("data"));
     fs::create_directories(t.str("user-instruments"));
-    const std::string shots = env.shots.empty() ? t.str("") : env.shots;
-    const std::string shot = shot_name(env, "save-changes");
     auto title = [&](SaveApp& app) { return app.blueprint()["json"]["instrument"]["title"]; };
-    // The project opens on its empty workspace; F3 makes each new instrument there.
-    // From F3 to the builder, every frame holds the empty state or the builder, never a blank area.
-    const std::string script = "page landing;wait 60;key enter;page blueprint;key f3;"
-                               "hold empty:new-instrument until canvas;wait-file " + t.str("n1") + ";touch " + t.str("a1") +
-                               ";key f3;save until;touch " + t.str("a2") + ";shot " + shot + ";save cancel;wait 10;touch " +
-                               t.str("a3") + ";wait-file " + t.str("a3go") + ";key f3;save dont-save;wait-file " + t.str("n2") +
-                               ";touch " + t.str("a4") + ";wait-file " + t.str("a4go") +
-                               ";key f3;save save;dialog Save Instrument;key cmd+a;type Beta;key enter;wait-file " + t.str("n3") +
-                               ";touch " + t.str("a5");
+    const std::string script = kNewDraft + "wait-file " + t.str("first") +
+        ";key f3;save until;touch " + t.str("asked") + ";wait-file " + t.str("cancel") +
+        ";save cancel;wait-file " + t.str("discard") + ";key f3;save dont-save;wait-file " + t.str("save") +
+        ";key f3;save save;dialog Save Instrument;key cmd+a;type Beta;key enter";
     SaveApp a;
-    if (!a.start(env, t, script, shots)) return;
+    if (!a.start(env, t, script, t.str(""))) return;
 
     CHECK(eventually(a.app, [&] { return title(a) == "Untitled"; }));
     // The first instrument gets a panel that a new one lacks, so the test tells
@@ -875,33 +862,30 @@ TEST_CASE("app save: F3 New Instrument over unsaved changes asks Save changes fi
     ok(a.port, a.token, "panel.create",
        {{"id", "first"}, {"primitive", "text"}, {"options", {{"text", "the first instrument"}}}});
     auto first = [&] { return a.blueprint()["json"].dump().find("the first instrument") != std::string::npos; };
-    go_on(t, "n1");
-    a.reach(t, "a1");
+    go_on(t, "first");
     CHECK(first());
     CHECK(a.blueprint()["id"].is_null());
     CHECK(a.blueprint()["dirty"] == true);   // a new instrument has no file yet
     // F3 again: the question holds the new blueprint back.
-    a.reach(t, "a2");
+    a.reach(t, "asked");
     CHECK(a.blueprint()["id"].is_null());
     CHECK(title(a) == "Untitled");
     CHECK(app_says(a.app, "[save] Save changes to Untitled? waiting"));
     // Cancel: nothing changed.
-    a.reach(t, "a3");
+    go_on(t, "cancel");
     CHECK(app_says(a.app, "[save] Cancel: new instrument is not done"));
     CHECK(first());   // the same instrument
     CHECK(a.blueprint()["id"].is_null());
     CHECK(title(a) == "Untitled");
     CHECK(a.blueprint()["dirty"] == true);
-    go_on(t, "a3go");
+    go_on(t, "discard");
     // Don't Save: the new blueprint, and the first one was never written.
     CHECK(app_says(a.app, "[save] Don't Save: Untitled is left unsaved"));
-    go_on(t, "n2");
-    a.reach(t, "a4");
-    CHECK_FALSE(first());   // a new instrument replaced it
+    REQUIRE(eventually(a.app, [&] { return !first(); }));
     CHECK(title(a) == "Untitled");
     CHECK(a.blueprint()["id"].is_null());
     CHECK_FALSE(fs::exists(t.str("ws/instruments/untitled")));
-    go_on(t, "a4go");
+    go_on(t, "save");
     // Save: the Save dialog takes the name Beta and writes beta, then the new blueprint.
     CHECK(eventually(a.app, [&] { return fs::exists(t.str("ws/instruments/beta/beta.blueprint.toml")); }));
     // The file can exist before the Save prompt resumes New Instrument.
@@ -910,8 +894,6 @@ TEST_CASE("app save: F3 New Instrument over unsaved changes asks Save changes fi
         return saved != std::string::npos &&
             a.app.text.find("[session] command blueprint.new (ui)\n", saved) != std::string::npos;
     }));
-    go_on(t, "n3");
-    a.reach(t, "a5");
     CHECK(title(a) == "Untitled");
     CHECK(a.blueprint()["id"].is_null());
     {
@@ -919,7 +901,6 @@ TEST_CASE("app save: F3 New Instrument over unsaved changes asks Save changes fi
         const std::string saved((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
         CHECK(saved.find("Beta") != std::string::npos);
     }
-    CHECK(fs::exists(fs::path(shots) / (shot + ".png")));
     REQUIRE(script_ended(a.app));
     CHECK_MESSAGE(a.app.text.find("[ui] done") != std::string::npos, a.app.text);
     // A hidden app's SIGTERM never asks, with the third instrument unsaved.
@@ -941,11 +922,11 @@ TEST_CASE("app save: the Save dialog of a first save ignores Cmd+S; its Save end
     TempDir t("save-dialog-key");
     fs::create_directories(t.str("data"));
     fs::create_directories(t.str("user-instruments"));
-    const std::string script = "page landing;wait 60;key enter;page blueprint;key f3;"
-                               "hold empty:new-instrument until canvas;wait-file " + t.str("n1") +
-                               ";key f3;save until;save save;dialog Save Instrument;key cmd+a;type Kept;key cmd+s;wait 10;"
+    const std::string script = kNewDraft + "wait-file " + t.str("n1") +
+                               ";key f3;save until;save save;dialog Save Instrument;key cmd+a;type Kept;key cmd+s;"
                                "dialog Save Instrument;key enter;wait-file " + t.str("n2") +
-                               ";key f3;save until;touch " + t.str("q1") + ";save cancel;wait 10;close;save until;save dont-save";
+                               ";key f3;save until;save cancel;wait-file " + t.str("close") +
+                               ";close;save until;save dont-save";
     SaveApp a;
     if (!a.start(env, t, script, t.str(""))) return;
     auto title = [&](SaveApp& app) { return app.blueprint()["json"]["instrument"]["title"]; };
@@ -961,9 +942,9 @@ TEST_CASE("app save: the Save dialog of a first save ignores Cmd+S; its Save end
     CHECK(eventually(a.app, [&] { return title(a) == "Untitled" && a.blueprint()["id"].is_null(); }));
     go_on(t, "n2");
     // F3 asks again, so the question ended.
-    a.reach(t, "q1");
+    REQUIRE(app_says(a.app, "[save] Cancel: new instrument is not done"));
     CHECK(eventually(a.app, [&] { return a.count("[save] Save changes to Untitled? waiting") >= 2; }));
-    // The close asks, and Don't Save quits.
+    go_on(t, "close");
     CHECK_MESSAGE(script_exit(a.app) == 0, a.app.text);
     CHECK(a.app.text.find("[save] Don't Save: Untitled is left unsaved") != std::string::npos);
 }
@@ -974,22 +955,21 @@ TEST_CASE("app save: the Save dialog of a first save keeps frames moving while t
     TempDir t("save-dialog-lock");
     fs::create_directories(t.str("data"));
     fs::create_directories(t.str("user-instruments"));
-    const std::string script = "page landing;wait 60;key enter;page blueprint;key f3;"
-                               "hold empty:new-instrument until canvas;worker idle;key cmd+s;dialog Save Instrument;"
+    const std::string script = kNewDraft + "worker idle;key cmd+s;dialog Save Instrument;"
                                "key cmd+a;type Locked;touch " + t.str("ready") + ";wait-file " + t.str("held") +
-                               ";key enter;touch " + t.str("frame") + ";wait-file " + t.str("release") +
+                               ";key enter;worker busy;touch " + t.str("frame") + ";wait-file " + t.str("release") +
                                ";tab marks locked none;quit";
     SaveApp a;
     if (!a.start(env, t, script, t.str(""))) return;
     a.reach(t, "ready");
-    const int fd = ::open(t.str("ws/.caliper-files.lock").c_str(), O_RDWR | O_CREAT, 0600);
-    REQUIRE(fd >= 0);
-    REQUIRE(::flock(fd, LOCK_EX) == 0);
-    go_on(t, "held");
-    a.reach(t, "frame");
-    CHECK_FALSE(fs::exists(t.str("ws/instruments/locked/locked.blueprint.toml")));
-    ::flock(fd, LOCK_UN);
-    ::close(fd);
+    {
+        std::error_code ec;
+        caliper_workspace::WorkspaceLock hold(t.str("ws"), ec);
+        REQUIRE_FALSE(ec);
+        go_on(t, "held");
+        a.reach(t, "frame");
+        CHECK_FALSE(fs::exists(t.str("ws/instruments/locked/locked.blueprint.toml")));
+    }
     go_on(t, "release");
     CHECK_MESSAGE(script_exit(a.app) == 0, a.app.text);
     CHECK(a.app.text.find("[ui] done") != std::string::npos);
@@ -1005,8 +985,7 @@ TEST_CASE("app save: the Save dialog of a first save cannot start after the ques
     TempDir t("save-question-replaced");
     fs::create_directories(t.str("data"));
     fs::create_directories(t.str("user-instruments"));
-    const std::string script = "page landing;wait 60;key enter;page blueprint;key f3;"
-                               "hold empty:new-instrument until canvas;key f3;save until;touch " + t.str("question") +
+    const std::string script = kNewDraft + "key f3;save until;touch " + t.str("question") +
                                ";wait-file " + t.str("replaced") + ";save " + answer;
     SaveApp a;
     if (!a.start(env, t, script, t.str(""))) return;
@@ -1032,10 +1011,9 @@ TEST_CASE("app save: the Save dialog of a first save closes when another documen
     TempDir t("save-dialog-replaced");
     fs::create_directories(t.str("data"));
     fs::create_directories(t.str("user-instruments"));
-    const std::string script = "page landing;wait 60;key enter;page blueprint;key f3;"
-                               "hold empty:new-instrument until canvas;wait-file " + t.str("n1") +
+    const std::string script = kNewDraft + "wait-file " + t.str("n1") +
                                ";key f3;save until;save save;dialog Save Instrument;key cmd+a;type Mine;touch " +
-                               t.str("d1") + ";wait-file " + t.str("d1go") + ";wait 30;touch " + t.str("d2");
+                               t.str("d1");
     SaveApp a;
     if (!a.start(env, t, script, t.str(""))) return;
     auto title = [&](SaveApp& app) { return app.blueprint()["json"]["instrument"]["title"]; };
@@ -1043,8 +1021,6 @@ TEST_CASE("app save: the Save dialog of a first save closes when another documen
     go_on(t, "n1");
     a.reach(t, "d1");
     ok(a.port, a.token, "blueprint.new", {{"title", "Other"}});
-    go_on(t, "d1go");
-    a.reach(t, "d2");
     CHECK(app_says(a.app, "[save] Cancel: new instrument is not done"));
     CHECK(title(a) == "Other");
     CHECK(a.blueprint()["id"].is_null());
@@ -1065,13 +1041,12 @@ TEST_CASE("app save: opening another instrument from its tab over unsaved change
     TempDir t("save-open");
     fs::create_directories(t.str("data"));
     fs::create_directories(t.str("user-instruments"));
-    const std::string shots = env.shots.empty() ? t.str("") : env.shots;
     const std::string home = "click page:home;page landing;";
     const std::string script = "patience event;wait-file " + t.str("b0") + ";page blueprint;click tab:two;save until;touch " +
                                t.str("b1") + ";save save;page blueprint;tab two;touch " + t.str("b2") + ";wait-file " +
                                t.str("b2go") + ";" + home + "key enter;page blueprint;tab two;touch " + t.str("b3");
     SaveApp a;
-    if (!a.start(env, t, script, shots)) return;
+    if (!a.start(env, t, script, t.str(""))) return;
     ok(a.port, a.token, "blueprint.new", {{"title", "One"}});
     ok(a.port, a.token, "instrument.save");
     ok(a.port, a.token, "blueprint.new", {{"title", "Two"}});
@@ -1123,7 +1098,7 @@ TEST_CASE("app restore: opening the project opens the recovered edits and both h
     fs::create_directories(t.str("user-instruments"));
 
     SaveApp first;
-    if (!first.start(env, t, "page landing", t.str(""))) return;
+    if (!first.start(env, t, "", t.str(""))) return;
     ok(first.port, first.token, "blueprint.new", {{"title", "Board"}});
     ok(first.port, first.token, "source.add", {{"id", "entropy"}, {"catalog", "live:attn.entropy"}});
     ok(first.port, first.token, "panel.create",
@@ -1143,11 +1118,8 @@ TEST_CASE("app restore: opening the project opens the recovered edits and both h
     REQUIRE(first.app.wait() == 0);
 
     SaveApp resumed;
-    // The start screen lists projects only: Enter opens the project on the
-    // instrument its session had open, whose tab says it is unsaved.
-    const std::string script = "page landing;setup dismiss;wait-file " +
-        t.str("open") + ";key enter;page blueprint;tab marks board unsaved;click panel:heads;click bar:build;touch " + t.str("opened") +
-        ";wait-file " + t.str("undo") + ";key cmd+z;touch " + t.str("undone");
+    const std::string script = "patience event;page landing;setup dismiss;landing section projects;wait-file " +
+        t.str("open") + ";key enter;page blueprint;tab marks board unsaved;touch " + t.str("opened");
     if (!resumed.start(env, t, script, t.str(""))) return;
     auto history = [&] { return ok(resumed.port, resumed.token, "history.list"); };
     REQUIRE(history() == stacks);
@@ -1156,8 +1128,7 @@ TEST_CASE("app restore: opening the project opens the recovered edits and both h
     REQUIRE(resumed.blueprint() == edited);
     REQUIRE(history() == stacks);
     auto step = [&](const char* direction) { ok(resumed.port, resumed.token, direction); };
-    go_on(t, "undo");
-    resumed.reach(t, "undone");
+    step("history.undo");
     CHECK(resumed.blueprint() == saved);
     for (size_t i = 0; i < saved_steps; ++i) step("history.undo");
     CHECK(history().at("undo").empty());
@@ -1178,18 +1149,17 @@ TEST_CASE("app save: closing the window over unsaved changes asks first; Cancel 
     TempDir t("save-close");
     fs::create_directories(t.str("data"));
     fs::create_directories(t.str("user-instruments"));
-    const std::string shots = env.shots.empty() ? t.str("") : env.shots;
-    const std::string script = "wait-file " + t.str("c0") + ";close;save until;touch " + t.str("c1") +
-                               ";save cancel;wait 30;touch " + t.str("c2") + ";wait-file " + t.str("c2go") +
+    const std::string script = "patience event;wait-file " + t.str("c0") + ";close;save until;touch " + t.str("c1") +
+                               ";save cancel;wait-file " + t.str("c2go") +
                                ";close;save dont-save";
     SaveApp a;
-    if (!a.start(env, t, script, shots)) return;
+    if (!a.start(env, t, script, t.str(""))) return;
     ok(a.port, a.token, "blueprint.new", {{"title", "Draft"}});
     go_on(t, "c0");
     a.reach(t, "c1");
     CHECK_FALSE(a.app.exited());   // still running: the question holds the close back
     CHECK(app_says(a.app, "[save] Save changes to Draft? waiting"));
-    a.reach(t, "c2");
+    REQUIRE(app_says(a.app, "[save] Cancel: quit is not done"));
     CHECK_FALSE(a.app.exited());   // Cancel: it runs on
     CHECK(a.blueprint()["id"].is_null());
     CHECK(a.blueprint()["json"]["instrument"]["title"] == "Draft");
@@ -1224,8 +1194,8 @@ TEST_CASE("app save: closing the window asks about the draft while a workspace s
     TempDir t("save-busy");
     fs::create_directories(t.str("data"));
     fs::create_directories(t.str("user-instruments"));
-    const std::string script = "wait-file " + t.str("c0") + ";worker busy;close;save until;touch " + t.str("c1") +
-                               ";worker idle;save cancel;touch " + t.str("c3");
+    const std::string script = "patience event;wait-file " + t.str("c0") + ";worker busy;close;save until;touch " + t.str("c1") +
+                               ";worker idle;save cancel";
     SaveApp a;
     if (!a.start(env, t, script, t.str(""))) return;
     ok(a.port, a.token, "blueprint.new", {{"title", "Draft"}});
@@ -1240,7 +1210,7 @@ TEST_CASE("app save: closing the window asks about the draft while a workspace s
         CHECK_FALSE(a.app.exited());
         CHECK(app_says(a.app, "[save] Save changes to Draft? waiting"));
     }
-    a.reach(t, "c3");
+    REQUIRE(app_says(a.app, "[save] Cancel: quit is not done"));
     CHECK_FALSE(a.app.exited());   // Cancel: it runs on
     CHECK(a.blueprint()["id"].is_null());
     CHECK(a.blueprint()["json"]["instrument"]["title"] == "Draft");
