@@ -2792,8 +2792,8 @@ def test_last_close_has_one_record_for_each_end(mode, end, monkeypatch, request)
 
 
 @pytest.mark.skipif(not NATIVE, reason="caliper._netio is not built")
-def test_both_senders_give_the_same_fields_of_a_close(monkeypatch):
-    monkeypatch.setenv("CALIPER_SESSION", "0")
+@pytest.mark.parametrize("mode", ["python"], indirect=True)
+def test_both_senders_give_the_same_fields_of_a_close(mode, monkeypatch):
     fields = []
     for native in "0", "1":
         monkeypatch.setenv("CALIPER_NETIO", native)
