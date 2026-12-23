@@ -229,6 +229,7 @@ add_executable(caliper_ui_tests
     ../src/runtime/interface_engine/tests/test_ui_unified_draw.cpp
     ../src/runtime/interface_engine/tests/test_ui_gestures.cpp
     ../src/runtime/interface_engine/tests/test_ui_furniture.cpp
+    ../src/runtime/interface_engine/tests/test_ui_host_modules.cpp
     ../src/runtime/interface_engine/tests/test_ui_linked_picks.cpp
     interface/interface_engine/test_probe_scan.cpp
     interface/interface_engine/test_spatial_robustness.cpp
