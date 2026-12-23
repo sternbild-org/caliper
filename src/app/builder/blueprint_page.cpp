@@ -19,6 +19,7 @@
 #include "runtime/blueprint_runtime/blueprint_annotations.h"
 #include "runtime/blueprint_runtime/blueprint_offscreen.h"
 #include "runtime/blueprint_runtime/blueprint_runtime.h"
+#include "runtime/blueprint_runtime/instrument_draw.h"
 #include "runtime/blueprint_runtime/stroke_evidence.h"
 #include "runtime/scene/camera_defaults.h"
 #include "runtime/live/live_scene.h"   // camera.get and camera.set read and move a panel's scene view
@@ -1134,7 +1135,7 @@ struct BlueprintPage::Impl {
         const bool open = ImGui::Begin("##caliper_blueprint_page", nullptr, flags);
         ImGui::PopStyleVar(3);
         auto cover_project = [&] {
-            auto surface = load.report({caliper::LoadStageId::open, "Opening the project"}, nullptr, nullptr);
+            auto surface = load.report({caliper::LoadStageId::open, "Opening the project"}, {});
             surface.title = project_name.empty() ? "Project" : project_name;
             load.cover(area, surface);
         };
@@ -1159,10 +1160,12 @@ struct BlueprintPage::Impl {
             // the app's run control, which the app sets and takes back while
             // a script is attached, so they are read at each frame.
             cb::Session* ses = app ? app->session() : nullptr;
-            LoadingRun loading_run(ses ? ses->run_control() : nullptr);
             // The frame snapshot that the session published after the drain of this frame. A blueprint
             // from a file is not the instrument that the session shows.
             const std::shared_ptr<const cb::FrameSnapshot> snapshot = ses && !from_file ? ses->frame_snapshot() : nullptr;
+            const auto* page = snapshot ? snapshot->page.get() : nullptr;
+            const std::optional<cb::RunState> no_run;
+            LoadingRun loading_run(page ? page->run_state : no_run);
             runtime->set_frame_snapshot(snapshot ? snapshot->blueprint : nullptr, snapshot ? snapshot->page : nullptr);
             if (ses) {
                 runtime->set_instruments(&ses->events(), ses->run_control());
@@ -1174,7 +1177,6 @@ struct BlueprintPage::Impl {
             // The page routes ⌘K and Escape (blueprint_key_action); the surface
             // takes Enter on its card and polls its agent.
             const bool recovering = restore_loading && !building();
-            cb::Session* session = ses;
             const auto* readout = live_sources && !building() && ses ? LoadingRun::readout() : nullptr;
             const auto* guide = !from_file && LoadingRun::mnist_project() ? mnist_instrument_guide(instrument_id) : nullptr;
             if (!from_file && load.replacing_run(readout)) {
@@ -1183,49 +1185,55 @@ struct BlueprintPage::Impl {
                 load.strip(area, nullptr, readout);
                 launch_overlay_area = area;
                 const auto wait = load.report({caliper::LoadStageId::python, "Waiting for the new run to connect"},
-                                              nullptr, nullptr);
+                                              {});
                 load.cover(area, wait, guide);
                 ImGui::End();
                 return;
             }
-            if (!live_sources || building() || !ses) run_status.reset();
-            else if (session) run_status = load.run_status(*session);
-            else if (readout && readout->state != "connected") run_status = run_action(readout->state);
-            const auto& status = run_status;
-            const auto full_area = area;
-            // The stored page cover of the instrument scope (BlueprintRuntime::page_covered): while it is
-            // covered the panels leave their loading surfaces to one surface for the whole instrument.
-            const bool page_cover = !building() && runtime->page_covered();
-            const char* hint = guide && !page_cover && !building() && instrument_id == "stroke_evidence"
-                ? "Draw a digit in Digit Canvas or select a stamp." : nullptr;
-            load.strip(area, status ? &*status : nullptr, readout, hint);
-            launch_overlay_area = area;
-            ViewLoading loading(!building(), page_cover);
-            ImGui::BeginDisabled(recovering);
-            if (ses && !from_file) note_piece_commands(*ses, true);
-            note_control_commands(from_file ? nullptr : ses);
-            if (widget) widget->frame(look, focused, /*keys=*/false);
-            if (building()) {
-                // The builder's regions; it draws the runtime on its canvas,
-                // takes the page's focus when the page changed it and gives
-                // its own back.
-                builder->set_chat(chat && chat->open(), [this](const BlueprintRect& r) {
-                    if (chat) chat->draw_in(r.x, r.y, r.w, r.h);
-                });
-                builder->draw(area, *runtime, look, &focused, capture);
-            } else {
-                runtime->set_empty_hint({});
-                const auto draw_start = caliper_load::file ? load_frame().draw_start() : 0;
-                {
-                    PageCapture::Scope content(capture);
-                    runtime->draw(area, look);
-                }
-                if (draw_start) load_frame().drew(draw_start);
-                focus_and_frame();
+            if (!live_sources || building() || !page) run_status.reset();
+            else {
+                const auto& state = readout && readout->state != "connected" && page->load_state != "restart_failed"
+                    ? readout->state : page->load_state;
+                run_status = load.run_status(state, page->run_state && page->run_state->attached);
             }
-            ImGui::EndDisabled();
-            if (caliper_load::file) load_frame().gate(loading.gate() != nullptr, loading.has_status(), ImGui::GetFrameCount());
-            if (recovering && !loading.gate()) restore_loading = false;
+            const bool page_cover = !building() && runtime->page_covered();
+            InstrumentWindow window;
+            window.readout = readout;
+            window.guide = guide;
+            if (guide && !building() && instrument_id == "stroke_evidence")
+                window.hint = "Draw a digit in Digit Canvas or select a stamp.";
+            window.building = building();
+            window.finish = [&](bool complete) { load.finish(complete); };
+            window.content = [&](const ImRect& area, const ViewLoading& loading) {
+                launch_overlay_area = area;
+                ImGui::BeginDisabled(recovering);
+                if (ses && !from_file) note_piece_commands(*ses, true);
+                note_control_commands(from_file ? nullptr : ses);
+                if (widget) widget->frame(look, focused, /*keys=*/false);
+                if (building()) {
+                    // The builder's regions; it draws the runtime on its canvas,
+                    // takes the page's focus when the page changed it and gives
+                    // its own back.
+                    builder->set_chat(chat && chat->open(), [this](const BlueprintRect& r) {
+                        if (chat) chat->draw_in(r.x, r.y, r.w, r.h);
+                    });
+                    builder->draw(area, *runtime, look, &focused, capture);
+                } else {
+                    runtime->set_empty_hint({});
+                    const auto draw_start = caliper_load::file ? load_frame().draw_start() : 0;
+                    {
+                        PageCapture::Scope content(capture);
+                        runtime->draw(area, look);
+                    }
+                    if (draw_start) load_frame().drew(draw_start);
+                    focus_and_frame();
+                }
+                ImGui::EndDisabled();
+                if (caliper_load::file) load_frame().gate(loading.gate() != nullptr, loading.has_status(), ImGui::GetFrameCount());
+                if (recovering && !loading.gate()) restore_loading = false;
+            };
+            const LoadFacts facts{page != nullptr, page ? page->load_shaders : std::nullopt};
+            const auto draw = draw_instrument(*runtime, load, area, look, run_status, facts, false, window);
             if (ses) {
                 // A private preview can have local writes. The published page sends its
                 // state, pick and cursor commands through the same outbox as the controls.
@@ -1326,7 +1334,6 @@ struct BlueprintPage::Impl {
                     (void)runtime->take_foreign_piece_approvals();
                 }
             }
-            if (loading.gate() && !loading.gate()->complete()) runtime->collect_loading_sources();
             // A project cover hides the body. Its foreground Stop or Restart
             // control still owns the same rectangle as on an open page.
             // Graph skips runtime.draw(). Its retained layout belongs to the old canvas.
@@ -1341,25 +1348,11 @@ struct BlueprintPage::Impl {
                         ImRect(ImVec2(r[0], r[1]), ImVec2(r[0] + r[2], r[1] + r[3]));
                 }
             }
-            // The draw may open the page (no visible data panel is Loading) or start a new scope.
-            if (!building() && runtime->page_covered()) {
-                const auto& blueprint = runtime->blueprint();
-                const auto stage = loading.stage().value_or(
-                    caliper::LoadStage{caliper::LoadStageId::frame, "Waiting for the first frame"});
-                auto surface = load.report(stage, session, blueprint ? &*blueprint : nullptr, status);
-                load.cover(surface.stopped && !readout && !guide ? full_area : area, surface, guide);
+            if (draw != InstrumentDraw::instrument) {
                 ImGui::End();
                 return;
             }
-            if (page_cover) {
-                if (const auto surface = load.settle_scan()) {
-                    load.cover(area, *surface, guide);
-                    ImGui::End();
-                    return;
-                }
-            }
             restore_loading = false;
-            load.finish(!loading.has_status() && !building());
             if (canvas_drawn) remember_canvas_items();
             panel_menu();
             take_remove();

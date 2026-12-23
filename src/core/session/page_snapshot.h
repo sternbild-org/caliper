@@ -85,6 +85,8 @@ struct PageFrame {
     // (shown_panel.h), in the order of the blueprint. Empty in a reading that is not the publication
     // of the session: a page with its own cursor, and a saved instrument that is not open.
     std::vector<std::shared_ptr<const ShownPanel>> shown;
+    // A window supplies its visible panel IDs. A held panel already has a complete display.
+    bool waiting_for_sources(const std::vector<std::string>& visible) const;
     // The decoded UI audio descriptions, by panel and slot. The corresponding tensor has no samples.
     std::map<std::string, PanelAudioSources> audio_sources;
     std::map<std::string, nlohmann::json> states;     // each state variable's value

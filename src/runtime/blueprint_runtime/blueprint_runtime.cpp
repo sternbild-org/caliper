@@ -3880,11 +3880,12 @@ void BlueprintRuntime::note_panel(const std::string& panel_id, PanelAnswer answe
 }
 
 void BlueprintRuntime::open_page() {
-    // A panel in a hidden tab does not draw and does not count; a control leaf has no state.
-    if (!page_open_)
-        page_open_ = std::none_of(drawn_.begin(), drawn_.end(), [this](const std::string& id) {
-            return panel_phase(id) == BlueprintPanelPhase::loading;
-        });
+    if (page_open_) return;
+    if (const auto* frame = displayed_frame(); frame && frame->waiting_for_sources(drawn_)) return;
+    // Each client can still wait for its own upload, scan or first draw.
+    page_open_ = std::none_of(drawn_.begin(), drawn_.end(), [this](const std::string& id) {
+        return panel_phase(id) == BlueprintPanelPhase::loading;
+    });
 }
 
 bool BlueprintRuntime::page_covered() const {

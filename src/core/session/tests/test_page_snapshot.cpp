@@ -365,6 +365,17 @@ TEST_CASE("page.snapshot gives the open instrument and leaves out the parts that
     CHECK(edited.frame);
 }
 
+TEST_CASE("a page waits only for visible panels without complete data") {
+    PageFrame frame;
+    auto data = std::make_shared<PanelData>();
+    data->panel = "display";
+    frame.shown = {std::make_shared<ShownPanel>(ShownPanel::loading("next", {})),
+                   std::make_shared<ShownPanel>(ShownPanel::held(data, {}, {}, {}))};
+    CHECK_FALSE(frame.waiting_for_sources({"display"}));
+    CHECK(frame.waiting_for_sources({"next"}));
+    CHECK(frame.waiting_for_sources({"next", "display"}));
+}
+
 TEST_CASE("page.snapshot keeps a piece refusal until its next reply or a new run") {
     Fixture f("page_snapshot_notice");
     const auto before = f.snapshot(json::object());

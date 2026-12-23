@@ -1,5 +1,6 @@
 // The snapshot of the session for the browser's instrument page (page_snapshot.h).
 #include <core/session/page_snapshot.h>
+#include <algorithm>
 
 #include <core/blueprint/blueprint.h>
 #include <core/session/panel_snapshot.h>
@@ -278,6 +279,14 @@ const ShownPanel* shown_panel(const PageFrame& frame, std::string_view panel) {
     for (const auto& s : frame.shown)
         if (s && s->panel() == panel) return s.get();
     return nullptr;
+}
+
+bool PageFrame::waiting_for_sources(const std::vector<std::string>& visible) const {
+    for (const auto& panel : shown)
+        if (panel && panel->phase() == ShownPanel::Phase::loading &&
+            std::find(visible.begin(), visible.end(), panel->panel()) != visible.end())
+            return true;
+    return false;
 }
 
 json pick_snapshot_json(const PickFields& p) {
