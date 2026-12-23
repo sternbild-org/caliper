@@ -274,7 +274,9 @@ TEST_CASE("the orbit's projection: 45 degrees and the points view's near and far
     fit(v, t.scene_bounds(), 1.5);
     const Orbit& o = std::get<Orbit>(v);
     const double r = std::sqrt(1.0 + 4.0 + 9.0);
-    CHECK(o.distance == doctest::Approx(r / std::sin(std::min(kOrbitFovY / 2, std::atan(std::tan(kOrbitFovY / 2) * 1.5))) * 1.15).epsilon(kTol));
+    CHECK(o.distance ==
+          doctest::Approx(r / std::sin(std::min(kOrbitFovY / 2, std::atan(std::tan(kOrbitFovY / 2) * 1.5))) *
+                          kDefaultFitMargin).epsilon(kTol));
     const CameraMatrices m = camera_matrices(v, t, 300, 200);
     const double d = o.distance;
     const Mat4 want = perspective_z01(kOrbitFovY, 1.5, std::max(d - 2 * r, d * 1e-3), d + 2 * r);
@@ -307,6 +309,7 @@ TEST_CASE("fits: the orbit frames the bounding sphere and keeps its angles; pan 
     fit(p, b, 2.0);
     CHECK(std::get<PanZoom>(p).center[0] == 4);
     CHECK(std::get<PanZoom>(p).center[1] == 1);
+    // fit() leaves a margin of 1.08 around 2-D bounds (camera.cpp).
     CHECK(std::get<PanZoom>(p).half_height == doctest::Approx(std::max(1.0, 4.0 / 2.0) * 1.08).epsilon(kTol));
     fit(p, b, 8.0);
     CHECK(std::get<PanZoom>(p).half_height == doctest::Approx(1.0 * 1.08).epsilon(kTol));
@@ -320,7 +323,8 @@ TEST_CASE("fits: the orbit frames the bounding sphere and keeps its angles; pan 
     // No bounds: the box from -1 to 1, as the points view.
     ViewCamera e = Orbit{};
     fit(e, Aabb{}, 1.0);
-    CHECK(std::get<Orbit>(e).distance == doctest::Approx(std::sqrt(3.0) / std::sin(kOrbitFovY / 2) * 1.15).epsilon(kTol));
+    CHECK(std::get<Orbit>(e).distance ==
+          doctest::Approx(std::sqrt(3.0) / std::sin(kOrbitFovY / 2) * kDefaultFitMargin).epsilon(kTol));
 }
 
 TEST_CASE("the starting camera: both forms, both up modes, keys filled from the fit, and reset") {

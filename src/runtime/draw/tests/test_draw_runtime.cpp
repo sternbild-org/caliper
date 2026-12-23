@@ -127,6 +127,11 @@ std::string guard_text() {
     return b;
 }
 
+// The rules of time in draw_runtime.cpp, whose constants are private to it.
+constexpr int kWindowFrames = 30;       // kWindowFrames: frames in a row over draw.frame_ms before a warning
+constexpr double kLateMs = 1000.0;      // kTimeoutMs: a frame that is not done after this time is late
+constexpr int kLateFrames = 3;          // kLateFrames: late frames in a row before a warning
+
 }  // namespace
 
 TEST_CASE("draw parameter upload handles empty input and stops on buffer failure") {
@@ -189,7 +194,7 @@ TEST_CASE("the arcs record the instanced pass with its ID, the glow target and t
         in.program = "tower_arcs";
         REQUIRE(rt.install(ex::ring_arcs(), in, 9).ok());
         const ex::ArcResources res = ex::arc_resources();
-        REQUIRE(res.arcs.size() > 10);
+        REQUIRE_FALSE(res.arcs.empty());
         give_arcs(rt, res, 100);
         const std::vector<gfx::Frame> frames = frame(h, rt);
         REQUIRE(frames.size() == 1);
@@ -351,9 +356,9 @@ TEST_CASE("an optional buffer input left unbound has the count 0, and its passes
         };
         CHECK(records(frames[0]).size() == 1);   // the full-screen pass; the bars have 0 instances
         const std::vector<std::uint8_t> counts = h.gfx.buffer_bytes(rt.internals().counts);
-        REQUIRE(counts.size() >= 4);
         std::uint32_t n = 99;
-        std::memcpy(&n, counts.data(), 4);
+        REQUIRE(counts.size() >= sizeof n);
+        std::memcpy(&n, counts.data(), sizeof n);
         CHECK(n == 0u);
         const std::vector<float> values{0.5f, -0.5f};
         const cp::Verdict r = rt.set_resource(version("values", values, 1));
@@ -605,8 +610,7 @@ TEST_CASE("the checks run before anything is made") {
     CHECK(h.gfx.ops().size() == before);
 }
 
-TEST_CASE("a pass that does not compile is refused with its file and line") {
-    if (!cp::compiler_available()) return;
+TEST_CASE("a pass that does not compile is refused with its file and line" * doctest::skip(!cp::compiler_available())) {
     Host h;
     cd::DrawRuntime rt(h.gfx, false, checks());
     cs::Piece p = ex::attention_field();
@@ -707,10 +711,10 @@ TEST_CASE("a program over its frame time for 30 frames warns, naming its costlie
     arcs.draw->frame_ms = 4.0;   // a stated draw.frame_ms: without one there is no such warning
     REQUIRE(rt.install(arcs, in, 1).ok());
     give_arcs(rt, ex::arc_resources(), 1);
-    CHECK(rt.status().frame_limit_ms == doctest::Approx(4.0));
+    CHECK(rt.status().frame_limit_ms == arcs.draw->frame_ms);
 
     // A spike, and 29 slow frames then a fast one, never warn.
-    for (int i = 0; i < 29; ++i) {
+    for (int i = 0; i < kWindowFrames - 1; ++i) {
         REQUIRE(frame(h, rt).size() == 1);
         rt.frame_done(9.0);
     }
@@ -718,12 +722,12 @@ TEST_CASE("a program over its frame time for 30 frames warns, naming its costlie
     rt.frame_done(1.0);
     CHECK(rt.status().state == cd::DrawState::running);
     CHECK(rt.status().warning.ok());
-    for (int i = 0; i < 30; ++i) {
+    for (int i = 0; i < kWindowFrames; ++i) {
         REQUIRE(frame(h, rt).size() == 1);
         rt.frame_done(20.0);
     }
     CHECK(rt.status().state == cd::DrawState::running);
-    CHECK(rt.status().frame_ms == doctest::Approx(20.0));
+    CHECK(rt.status().frame_ms == 20.0);
     CHECK(rt.status().warning.ok());
     // The next frame measures each pass in a submit of its own.
     const std::vector<gfx::Frame> measured = frame(h, rt);
@@ -760,7 +764,7 @@ TEST_CASE("a measured frame back under the limit records no warning") {
     arcs.draw->frame_ms = 4.0;   // a stated draw.frame_ms
     REQUIRE(rt.install(arcs, {}, 1).ok());
     give_arcs(rt, ex::arc_resources(), 1);
-    for (int i = 0; i < 30; ++i) {
+    for (int i = 0; i < kWindowFrames; ++i) {
         frame(h, rt);
         rt.frame_done(6.0);
     }
@@ -816,12 +820,12 @@ TEST_CASE("a draw half without a stated frame_ms has no frame-time warning and m
     REQUIRE(rt.install(ex::ring_arcs(), {}, 1).ok());
     give_arcs(rt, ex::arc_resources(), 1);
     CHECK(rt.status().frame_limit_ms == 0.0);   // no wish
-    for (int i = 0; i < 40; ++i) {
+    for (int i = 0; i < kWindowFrames + 10; ++i) {
         REQUIRE(frame(h, rt).size() == 1);      // never a frame that measures each pass alone
         rt.frame_done(20.0);                    // over the old default of 4 ms, under the heavy-frame rule
     }
     CHECK(rt.status().state == cd::DrawState::running);
-    CHECK(rt.status().frame_ms == doctest::Approx(20.0));
+    CHECK(rt.status().frame_ms == 20.0);
     CHECK(rt.status().warning.ok());
 }
 
@@ -892,25 +896,25 @@ TEST_CASE("a late frame waits for its GPU time: a busy GPU keeps the program, ov
     REQUIRE(frame(h, rt).size() == 1);
     // A training run holds the GPU: the frame waits 1.5 s by the wall clock but took 2 ms on it.
     CHECK_FALSE(rt.late());
-    rt.frame_pending(1500.0);
+    rt.frame_pending(kLateMs + 500.0);
     CHECK(rt.late());
     CHECK(rt.status().state == cd::DrawState::running);
     CHECK(frame(h, rt).empty());   // nothing more is submitted while the frame is late
     rt.frame_done(2.0, 1600.0);
     CHECK_FALSE(rt.late());
     CHECK(rt.status().state == cd::DrawState::running);
-    CHECK(rt.status().frame_ms == doctest::Approx(2.0));
+    CHECK(rt.status().frame_ms == 2.0);
     // Late again and again under the same load: each frame is judged by its own GPU time.
     for (int k = 0; k < 4; ++k) {
         REQUIRE(frame(h, rt).size() == 1);
-        rt.frame_pending(1200.0);
+        rt.frame_pending(kLateMs + 200.0);
         rt.frame_done(2.0, 1300.0);
     }
     CHECK(rt.status().state == cd::DrawState::running);
     // A frame whose own GPU time is over 1 s warns on a workspace piece, which keeps drawing.
     REQUIRE(frame(h, rt).size() == 1);
-    rt.frame_pending(1100.0);
-    rt.frame_done(1250.0, 1300.0);
+    rt.frame_pending(kLateMs + 100.0);
+    rt.frame_done(kLateMs + 250.0, kLateMs + 300.0);
     CHECK(rt.status().state == cd::DrawState::running);
     CHECK(rt.status().error.ok());
     CHECK(rt.status().warning.code == cp::kProgramDrawOverTime);
@@ -921,7 +925,7 @@ TEST_CASE("a late frame waits for its GPU time: a busy GPU keeps the program, ov
     // A late frame that the driver ended gives no GPU time on a device that has timestamps: the
     // platform reports a failure, which stops the program.
     REQUIRE(frame(h, rt).size() == 1);
-    rt.frame_pending(1500.0);
+    rt.frame_pending(kLateMs + 500.0);
     rt.frame_done(-1.0, 2500.0);
     CHECK(rt.status().state == cd::DrawState::stopped);
     CHECK(rt.status().error.code == cp::kProgramDrawTimeout);
@@ -1000,14 +1004,14 @@ TEST_CASE("a frame whose time the backend no longer keeps is done, and neither s
     REQUIRE(rt.install(ex::ring_arcs(), a, 1).ok());
     give_arcs(rt, ex::arc_resources(), 1);
     REQUIRE(frame(h, rt).size() == 1);
-    rt.frame_pending(1100.0);   // late at the last poll, then the panel was not drawn for a while
+    rt.frame_pending(kLateMs + 100.0);   // late at the last poll, then the panel was not drawn for a while
     rt.frame_done(gfx::kGpuMsForgotten, 60000.0);
     CHECK(rt.status().state == cd::DrawState::running);
     CHECK(rt.status().frame_ms < 0);   // nothing measured
     REQUIRE(frame(h, rt).size() == 1);   // it submits again
     rt.frame_done(2.0, 3.0);
     CHECK(rt.status().state == cd::DrawState::running);
-    CHECK(rt.status().frame_ms == doctest::Approx(2.0));
+    CHECK(rt.status().frame_ms == 2.0);
 }
 
 TEST_CASE("without GPU time, three late frames in a row warn on a workspace piece, and a frame in time ends the row") {
@@ -1020,16 +1024,14 @@ TEST_CASE("without GPU time, three late frames in a row warn on a workspace piec
     give_arcs(rt, ex::arc_resources(), 1);
     const auto late = [&] {
         REQUIRE(frame(h, rt).size() == 1);
-        rt.frame_pending(1100.0);
-        rt.frame_done(-1.0, 1200.0);
+        rt.frame_pending(kLateMs + 100.0);
+        rt.frame_done(-1.0, kLateMs + 200.0);
     };
-    late();
-    late();
+    for (int k = 0; k < kLateFrames - 1; ++k) late();
     CHECK(rt.status().state == cd::DrawState::running);
     REQUIRE(frame(h, rt).size() == 1);
     rt.frame_done(-1.0, 3.0);   // in time: the row starts again
-    late();
-    late();
+    for (int k = 0; k < kLateFrames - 1; ++k) late();
     CHECK(rt.status().state == cd::DrawState::running);
     CHECK(rt.status().warning.ok());
     // A frame that waited behind a late one, and was never seen late, neither counts nor ends the row.
@@ -1058,14 +1060,14 @@ TEST_CASE("without GPU time, a light frame that the host sees done a frame later
     REQUIRE(rt.install(ex::ring_arcs(), a, 1).ok());
     give_arcs(rt, ex::arc_resources(), 1);
     // A browser polls once a frame: 17 ms from the submit until seen done, far above the 4 ms limit.
-    for (int i = 0; i < 90; ++i) {
+    for (int i = 0; i < 3 * kWindowFrames; ++i) {
         REQUIRE(frame(h, rt).size() == 1);
         rt.frame_done(-1.0, 17.0);
     }
     CHECK(rt.status().state == cd::DrawState::running);
     CHECK(rt.status().frame_ms < 0);   // unknown: the panel's sum of frame times skips it
     // Frames over 250 ms of that time, 30 in a row, warn while the program keeps drawing.
-    for (int i = 0; i < 30; ++i) {
+    for (int i = 0; i < kWindowFrames; ++i) {
         REQUIRE(frame(h, rt).size() == 1);
         rt.frame_done(-1.0, 300.0);
     }
@@ -1145,10 +1147,10 @@ TEST_CASE("an inline piece has the workspace's rules of time: it warns on late f
     a.from = cs::PieceFrom::inline_piece;
     REQUIRE(rt.install(ex::ring_arcs(), a, 1).ok());
     give_arcs(rt, ex::arc_resources(), 1);
-    for (int k = 0; k < 3; ++k) {
+    for (int k = 0; k < kLateFrames; ++k) {
         REQUIRE(frame(h, rt).size() == 1);
-        rt.frame_pending(1100.0);
-        rt.frame_done(-1.0, 1200.0);
+        rt.frame_pending(kLateMs + 100.0);
+        rt.frame_done(-1.0, kLateMs + 200.0);
     }
     CHECK(rt.status().state == cd::DrawState::running);
     CHECK(rt.status().warning.code == cp::kProgramDrawOverTime);
@@ -1208,7 +1210,8 @@ TEST_CASE("a pick keeps the version of the frame it read, and a version at the s
     a.program = "tower_arcs";
     REQUIRE(rt.install(ex::ring_arcs(), a, 1).ok());
     ex::ArcResources res = ex::arc_resources();
-    REQUIRE(res.arcs.size() > 2);
+    // The case reads the arc 1 and the label 1.
+    REQUIRE(res.arcs.size() > 1);
     REQUIRE(res.labels.size() > 1);
     give_arcs(rt, res, 1);
     REQUIRE(frame(h, rt).size() == 1);
@@ -1228,11 +1231,11 @@ TEST_CASE("a pick keeps the version of the frame it read, and a version at the s
     const std::optional<cd::PickedItem> old = cd::DrawRuntime::pick_shown(1, first);
     REQUIRE(old);
     CHECK(old->step == 1);
-    CHECK(weight(old) == doctest::Approx(w1));
+    CHECK(weight(old) == w1);
     const std::optional<cd::PickedItem> now = rt.pick(1);
     REQUIRE(now);
     CHECK(now->step == 2);
-    CHECK(weight(now) == doctest::Approx(w1 + 100.0f));
+    CHECK(weight(now) == w1 + 100.0f);
     // A version that replaces another at the same step, as after a fork from the shown step: the
     // pick and the labels read the new bytes.
     std::vector<ex::Arc> arcs3 = res.arcs;
@@ -1243,12 +1246,12 @@ TEST_CASE("a pick keeps the version of the frame it read, and a version at the s
     REQUIRE(rt.set_resource(version("arcs", arcs3, 2)).ok());
     REQUIRE(rt.set_resource(version("labels", labels3, 1)).ok());
     REQUIRE(frame(h, rt).size() == 1);
-    CHECK(weight(rt.pick(1)) == doctest::Approx(w1 + 200.0f));
+    CHECK(weight(rt.pick(1)) == w1 + 200.0f);
     const std::vector<cd::Label> labels = rt.labels();
     REQUIRE(!labels.empty());
-    CHECK(labels[0].position[0] == doctest::Approx(res.labels[0].position[0] + 1.0f));
+    CHECK(labels[0].position[0] == res.labels[0].position[0] + 1.0f);
     // The pick of the first frame still reads its own version.
-    CHECK(weight(cd::DrawRuntime::pick_shown(1, first)) == doctest::Approx(w1));
+    CHECK(weight(cd::DrawRuntime::pick_shown(1, first)) == w1);
     CHECK_FALSE(cd::DrawRuntime::pick_shown(1, cd::ShownItems{}));
 }
 
@@ -1352,7 +1355,7 @@ TEST_CASE("the panel's rule warns on a program after one measured frame and clea
     rt.frame_done(1.0);
     CHECK(rt.status().state == cd::DrawState::running);
     CHECK(rt.status().error.ok());
-    CHECK(rt.status().frame_ms == doctest::Approx(6.0));
+    CHECK(rt.status().frame_ms == 3.0 + 2.0 + 1.0);
     CHECK(rt.status().warning.code == cp::kProgramDrawOverTime);
     CHECK(rt.status().warning.where == "draw.passes[0]");
     CHECK(rt.status().warning.message.find("above 16.7 ms") != std::string::npos);
@@ -1495,7 +1498,6 @@ TEST_CASE("decode reads a PROGRAM's declaration and checks the hash against the 
 
 TEST_CASE("decode reads the sample of the canonical manifest that the app sends") {
     cs::Piece field = ex::attention_field();
-    if (cp::piece_hash(field).empty()) { MESSAGE("the checks of pieces are not built"); return; }
     field.sample["attn0"] = cs::SampleInput{"sample/attn0.bin", {1, 4, 32, 32}};
     field.sample["attn1"] = cs::SampleInput{"sample/attn1.bin", {1, 4, 32, 32}};
     const cd::DrawChecks c = checks();
@@ -1587,6 +1589,7 @@ TEST_CASE("the draw host gives each panel its programs, packs params and refuses
     REQUIRE(pattern.size() == 1);
     CHECK(pattern[0].instance.program == "head_pattern");
     CHECK(pattern[0].instance.from == cs::PieceFrom::workspace);
+    // DrawHost numbers its programs from 1 << 24, above the ids of the entities (draw_host.h, next_pick_).
     CHECK(pattern[0].pick_id >= (1u << 24));
     const std::vector<cd::PanelProgram> tower = host.feed("tower")->programs();
     REQUIRE(tower.size() == 2);
@@ -1638,7 +1641,7 @@ TEST_CASE("the draw host gives each panel its programs, packs params and refuses
     std::memcpy(&gain, in.params.data() + 8, 4);
     CHECK(l == 1);
     CHECK(hd == 3);
-    CHECK(gain == doctest::Approx(2.0));
+    CHECK(gain == 2.0f);
 
     // Its states and warnings reach the events: compiled once, warned while running, then stopped on a hang.
     host.feed("pattern")->status(rt);

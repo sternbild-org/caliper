@@ -398,7 +398,7 @@ TEST_CASE("probe scan: no request is sent again because of time alone") {
     Probe p;
     p.frame();
     const auto count = p.sent.size();
-    REQUIRE(count >= 1);
+    REQUIRE(count == 1);  // the first request of the scan
     p.input.dt = 5.0f;
     for (int k = 0; k < 12; ++k) p.frame();
     CHECK(p.sent.size() == count);
@@ -524,15 +524,12 @@ caliper_ui::UiTensorData grid_reply(Probe& p, const caliper_ui::UiCommandCall& c
     return tensor({kGridRows, 12}, std::move(v), ++p.generation);
 }
 
-// Answers the newest grid request and runs frames until the next grid request is sent, or up to six frames.
+// Answers the newest grid request and runs the frame that takes the reply. The piece sends the next grid request in
+// that same frame (grid_update in its ui.luau).
 void answer_grid(Probe& p, double step, int tag_offset = 0) {
     const std::size_t position = grid_count(p) - 1;
     p.input.tensors["grid_reply"] = grid_reply(p, last_grid(p), position, step, tag_offset);
-    const std::size_t before = grid_count(p);
-    for (int k = 0; k < 6; ++k) {
-        p.frame();
-        if (grid_count(p) > before) return;
-    }
+    p.frame();
 }
 
 }  // namespace
@@ -587,17 +584,17 @@ TEST_CASE("grid pass: each reply is taken by its tag, the next digit follows, an
     CHECK(grid_count(p) == 1);
     CHECK(p.backend.shows("Scanning 0 of 512 digits"));
     // Digits 10, 200 and 511 are wrong at a single grid row each, thus 509 of 512 are right.
-    for (int digit = 0; digit < 512; ++digit) {
+    for (int digit = 0; digit < kDigits; ++digit) {
         REQUIRE_MESSAGE(grid_count(p) == static_cast<std::size_t>(digit) + 1, "digit " << digit);
         answer_grid(p, 12.0);
         if (digit == 0) {
             CHECK_MESSAGE(p.backend.shows("Scanning 1 of 512 digits"), p.backend.all_texts());
-            CHECK(p.backend.has_bar(1.0f / 512.0f));
+            CHECK(p.backend.has_bar(1.0f / kDigits));
         }
-        if (digit == 255) CHECK(p.backend.has_bar(256.0f / 512.0f));
+        if (digit + 1 == kDigits / 2) CHECK(p.backend.has_bar(0.5f));
     }
     p.frame();
-    CHECK(grid_count(p) == 512);
+    CHECK(grid_count(p) == kDigits);
     REQUIRE(p.input.states.contains("sr_grid_step"));
     REQUIRE(p.input.states.contains("sr_grid_value"));
     CHECK(p.input.states.at("sr_grid_step").get<int>() == 12);
@@ -605,7 +602,7 @@ TEST_CASE("grid pass: each reply is taken by its tag, the next digit follows, an
     CHECK_FALSE(p.backend.shows("on the grid"));
     // The same step while the run stays paused starts no second pass.
     for (int k = 0; k < 40; ++k) p.frame();
-    CHECK(grid_count(p) == 512);
+    CHECK(grid_count(p) == kDigits);
 }
 
 TEST_CASE("grid pass: a change to running in the middle of the pass drops it, and no further grid request is sent") {
@@ -644,7 +641,9 @@ TEST_CASE("grid pass: replies from different model steps discard the pass") {
     answer_grid(p, 12.0);
     REQUIRE(grid_count(p) == 2);
     answer_grid(p, 13.0);
-    for (int k = 0; k < 6 && grid_count(p) < 3; ++k) p.frame();
+    // The mixed reply ends the pass, and the next frame starts a new one with its first digit.
+    CHECK(grid_count(p) == 2);
+    p.frame();
     CHECK(grid_count(p) == 3);
     CHECK_FALSE(p.input.states.contains("sr_grid_value"));
 }
@@ -716,8 +715,8 @@ TEST_CASE("probe scores: changing probe_digit and running a second grid pass kee
     p.input.run_state = "paused";
     p.frame();
     REQUIRE(grid_count(p) == 1);
-    for (int digit = 0; digit < 511; ++digit) answer_grid(p, 16.0);
-    p.input.tensors["grid_reply"] = grid_reply(p, last_grid(p), 511, 16.0);
+    for (int digit = 0; digit < kDigits - 1; ++digit) answer_grid(p, 16.0);
+    p.input.tensors["grid_reply"] = grid_reply(p, last_grid(p), kDigits - 1, 16.0);
     p.frame();
     CHECK_MESSAGE(p.backend.shows("Grid: 99.2% at step 16"), p.backend.all_texts());
     CHECK_FALSE(p.backend.shows("Grid: 75.0% at step 16"));

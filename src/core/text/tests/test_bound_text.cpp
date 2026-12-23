@@ -3,10 +3,13 @@
 // grammar.
 #include <doctest/doctest.h>
 
+#include <core/blueprint/annotation.h>
 #include <core/text/bound_text.h>
 
 #include <string>
 
+using caliper_builder::blueprint::limits::kFormatChars;
+using caliper_builder::blueprint::limits::kFormatFields;
 using caliper_builder::text::format_bound_text;
 using caliper_builder::text::parse_bound_text;
 using caliper_builder::text::ParsedText;
@@ -21,6 +24,13 @@ std::string one(const std::string& format, const json& value) {
     REQUIRE_MESSAGE(!e, e.message);
     return format_bound_text(t, {{"v", value}});
 }
+
+// The largest precision, kMaxPrecision of bound_text.cpp (blueprint_bound_text_max_precision in
+// docs/reference/limits.md).
+constexpr int kMaxPrecision = 20;
+
+// A format of one field with `digits` digits after the point.
+std::string fixed(int digits) { return "{v:." + std::to_string(digits) + "f}"; }
 
 // The code of the refusal of `format` with the fields `names`, or "".
 std::string refusal(const std::string& format, const std::vector<std::string>& names = {"v"}) {
@@ -102,7 +112,7 @@ TEST_CASE("each refusal of the grammar") {
     CHECK(refusal("{v:.3s}") == "blueprint.bad_format");        // s takes no precision
     CHECK(refusal("{v:,si}") == "blueprint.bad_format");        // si takes no comma
     CHECK(refusal("{v:si.0}") == "blueprint.bad_format");       // si needs one digit
-    CHECK(refusal("{v:.21f}") == "blueprint.bad_format");       // precision above 20
+    CHECK(refusal(fixed(kMaxPrecision + 1)) == "blueprint.bad_format");
     CHECK(refusal("{v:.f}") == "blueprint.bad_format");         // a point without digits
     CHECK(refusal("{v:10.2f}") == "blueprint.bad_format");      // no width
     CHECK(refusal("{v:>8}") == "blueprint.bad_format");         // no alignment
@@ -110,29 +120,28 @@ TEST_CASE("each refusal of the grammar") {
     CHECK(refusal("{v[0]}") == "blueprint.bad_format");         // no index
     CHECK(refusal("{v!r}") == "blueprint.bad_format");          // no conversion
     CHECK(refusal("{v:.2f:.2f}") == "blueprint.bad_format");
-    CHECK(refusal("{v:.20f}").empty());
+    CHECK(refusal(fixed(kMaxPrecision)).empty());
 }
 
 TEST_CASE("the limits of a format and of its output") {
-    CHECK(refusal(std::string(1024, 'a')).empty());
-    CHECK(refusal(std::string(1025, 'a')) == "blueprint.bad_format");
-    // Characters, not bytes: 1,024 two-byte letters fit.
+    CHECK(refusal(std::string(kFormatChars, 'a')).empty());
+    CHECK(refusal(std::string(kFormatChars + 1, 'a')) == "blueprint.bad_format");
+    // The limit counts characters, not bytes, so as many two-byte letters fit.
     std::string wide;
-    for (int i = 0; i < 1024; ++i) wide += "\xC3\xA9";
+    for (std::size_t i = 0; i < kFormatChars; ++i) wide += "\xC3\xA9";
     CHECK(refusal(wide).empty());
-    std::string sixteen, seventeen;
-    for (int i = 0; i < 16; ++i) sixteen += "{v}";
-    seventeen = sixteen + "{v}";
-    CHECK(refusal(sixteen).empty());
-    CHECK(refusal(seventeen) == "blueprint.bad_format");
+    std::string most_fields;
+    for (std::size_t i = 0; i < kFormatFields; ++i) most_fields += "{v}";
+    CHECK(refusal(most_fields).empty());
+    CHECK(refusal(most_fields + "{v}") == "blueprint.bad_format");
 
-    // A long output ends with an ellipsis at 1,024 characters.
+    // The output has the limit of the format (bound_text.h). The last character of a cut output is an ellipsis.
+    const std::string field = "{v}", ellipsis = "\xE2\x80\xA6";
+    const std::string head(kFormatChars - field.size(), 'x');
     ParsedText t;
-    REQUIRE(!parse_bound_text(std::string(1000, 'x') + "{v}", {"v"}, &t));
-    const std::string out = format_bound_text(t, {{"v", std::string(100, 'y')}});
-    CHECK(out.size() == 1023 + 3);
-    CHECK(out.substr(out.size() - 3) == "\xE2\x80\xA6");
-    CHECK(format_bound_text(t, {{"v", "ok"}}).size() == 1002);
+    REQUIRE(!parse_bound_text(head + field, {"v"}, &t));
+    CHECK(format_bound_text(t, {{"v", "yes"}}) == head + "yes");
+    CHECK(format_bound_text(t, {{"v", "long"}}) == head + "lo" + ellipsis);
 }
 
 TEST_CASE("a refusal names the character position and clears the output") {
