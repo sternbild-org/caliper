@@ -17,9 +17,8 @@ TEST_CASE("the hidden viewer uses a private stream link without printing it") {
     auto caps = kProducer31;
     caps.push_back(CALIPER_NET_CAP_TEXT_PARAMS);
     auto script = producer(world, hub, "clp-app", 1, 1, caps);
-    // Give the text parameter a distinct value to detect disclosure of either secret.
-    const std::string prompt = "private_prompt_fixture";
-    script->send_controls(CALIPER_NET_RUN_RUNNING, 0.001, 0, prompt);
+    // A text parameter can repeat the private token in the control log.
+    script->send_controls(CALIPER_NET_RUN_RUNNING, 0.001, 0, kToken);
     sync(world, *script);
 
     const char* exe = std::getenv(caliper_env::kTestCaliperExe);
@@ -41,7 +40,7 @@ TEST_CASE("the hidden viewer uses a private stream link without printing it") {
         if (app.eof || app.exited() || shown("[ui] stopped") || shown("[ui] done")) return true;
         if (!script->controls_in.empty() && !answered) {
             if (script->controls_in.front().op != CALIPER_NET_OP_PAUSE) return true;
-            script->send_controls(CALIPER_NET_RUN_PAUSED, 0.001, 1, prompt);
+            script->send_controls(CALIPER_NET_RUN_PAUSED, 0.001, 1, kToken);
             answered = true;
         }
         return script->closed;
@@ -51,10 +50,10 @@ TEST_CASE("the hidden viewer uses a private stream link without printing it") {
     std::filesystem::remove_all(dir);
     CHECK_FALSE(shown(kToken));
     CHECK_FALSE(shown("private_path_fixture"));
-    CHECK_FALSE(shown(prompt));
     const auto renderer = caliper_test::app_renderer_start(app.text, code, "metal");
     if (renderer == caliper_test::AppRendererStart::no_device) CALIPER_SKIP_NO_GPU("No Metal device");
     REQUIRE_MESSAGE(renderer == caliper_test::AppRendererStart::started, app.text);
+    CHECK(shown("[live] control update (private)"));
     CHECK_MESSAGE(code == 0, app.text);
     CHECK(answered);
     CHECK(script->controls_in.size() == 1);

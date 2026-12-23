@@ -393,7 +393,7 @@ It also checks malformed layouts and Linux allocation failure. On Linux it check
 
 The CTest entry `caliper_run_controls` submits `run.pause`, `run.set_param` and `run.action` to a headless session. The test checks the requests at the script and the replies at the viewer through a hub in the test process. A read-only viewer sends no control.
 
-The CTest entry `caliper_app_live_controls` starts the hidden app with a private stream link on standard input. The viewer sends Pause and receives a checkpoint while the app draws. The test checks that the token, private path and text parameter stay out of the output.
+The CTest entry `caliper_app_live_controls` starts the hidden app with a private stream link on standard input. The viewer sends Pause and receives a checkpoint while the app draws. A text parameter repeats the stream token. The test checks that the app redacts the control update and omits the token and private path from its output.
 
 ## Caliper CLI
 
