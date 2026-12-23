@@ -71,7 +71,9 @@ const std::string kPythonHead =
 struct Workspace {
     std::string root;  // holds ws/ and files outside it
     std::string ws;
+    // The test is the one writer of its store. The writer closes first.
     std::unique_ptr<LoaderStore> store;
+    std::optional<StoreWriter> writer;
     StoreOptions options;
 
     explicit Workspace(const std::string& name) {
@@ -83,10 +85,16 @@ struct Workspace {
         open();
     }
     void open() {
-        store.reset();
+        close();
         StoreOpen o = LoaderStore::open(ws, options);
         REQUIRE_MESSAGE(o.error.ok(), o.error.code << ": " << o.error.message);
         store = std::move(o.store);
+        writer = store->take_writer();
+        REQUIRE(writer);
+    }
+    void close() {
+        writer.reset();
+        store.reset();
     }
     void file(const std::string& rel, const std::string& text) { write_text(ws + "/" + rel, text); }
     // Saves a Python loader that runs `script` on `input` with the test interpreter.
@@ -97,12 +105,12 @@ struct Workspace {
                                  kPython + "\"\n" + reader_extra + outputs;
         LoaderParse p = parse_loader(text);
         if (p.error) return p.error;
-        return store->save(p.loader);
+        return writer->save(p.loader);
     }
     RunResult run(const std::string& id) {
         RunOptions o;
         o.allow_python = true;
-        return store->run(id, o);
+        return writer->run(id, o);
     }
     RunResult run_ok(const std::string& id) {
         RunResult r = run(id);
@@ -389,24 +397,24 @@ TEST_CASE("a Python loader runs only with approval, and a missing interpreter is
     w.file("s.py", "def load(path, out):\n    out.tensor('w', [1])\n");
     const std::string text = "caliper_loader = 0\n[loader]\nid = \"py\"\n[input]\npath = \"in.bin\"\nreader = "
                              "\"python\"\n[reader]\nscript = \"s.py\"\n[[output]]\nname = \"w\"\ntensor = \"w\"\n";
-    REQUIRE(w.store->save(parse_loader(text).loader).ok());
-    RunResult r = w.store->run("py");
+    REQUIRE(w.writer->save(parse_loader(text).loader).ok());
+    RunResult r = w.writer->run("py");
     CHECK(r.error.code == "loader.python_needs_approval");
     CHECK(w.store->get("py").record.last_status == "never");
     CHECK_FALSE(fs::exists(w.ws + "/loader-outputs/py"));
     RunOptions denied;
     denied.allow_python = false;
-    CHECK(w.store->run("py", denied).error.code == "loader.python_needs_approval");
+    CHECK(w.writer->run("py", denied).error.code == "loader.python_needs_approval");
 
     // A missing interpreter, by path and by name.
     for (const char* python : {"/no/such/folder/python3", "caliper-no-such-python-interpreter"}) {
         const std::string t = "caliper_loader = 0\n[loader]\nid = \"missing\"\n[input]\npath = \"in.bin\"\nreader = "
                               "\"python\"\n[reader]\nscript = \"s.py\"\npython = \"" +
                               std::string(python) + "\"\n[[output]]\nname = \"w\"\ntensor = \"w\"\n";
-        REQUIRE(w.store->save(parse_loader(t).loader).ok());
+        REQUIRE(w.writer->save(parse_loader(t).loader).ok());
         RunOptions allow;
         allow.allow_python = true;
-        CHECK(w.store->run("missing", allow).error.code == "loader.python_not_available");
+        CHECK(w.writer->run("missing", allow).error.code == "loader.python_not_available");
         CHECK(w.store->get("missing").record.last_error_code == "loader.python_not_available");
     }
 
@@ -414,12 +422,12 @@ TEST_CASE("a Python loader runs only with approval, and a missing interpreter is
     const std::string base = "caliper_loader = 0\n[loader]\nid = \"out\"\n[input]\npath = \"in.bin\"\nreader = "
                              "\"python\"\n[reader]\nscript = ";
     const std::string tail = "\n[[output]]\nname = \"w\"\ntensor = \"w\"\n";
-    CHECK(w.store->save(parse_loader(base + "\"../s.py\"" + tail).loader).code == "loader.path_not_allowed");
-    CHECK(w.store->save(parse_loader(base + "\"" + w.root + "/s.py\"" + tail).loader).code ==
+    CHECK(w.writer->save(parse_loader(base + "\"../s.py\"" + tail).loader).code == "loader.path_not_allowed");
+    CHECK(w.writer->save(parse_loader(base + "\"" + w.root + "/s.py\"" + tail).loader).code ==
           "loader.path_not_allowed");
     write_text(w.root + "/outside.py", "def load(path, out):\n    pass\n");
     fs::create_symlink(w.root + "/outside.py", w.ws + "/linked.py");
-    CHECK(w.store->save(parse_loader(base + "\"linked.py\"" + tail).loader).code == "loader.path_not_allowed");
+    CHECK(w.writer->save(parse_loader(base + "\"linked.py\"" + tail).loader).code == "loader.path_not_allowed");
 }
 
 TEST_CASE("a Python loader without numpy is not available") {
@@ -438,7 +446,7 @@ TEST_CASE("a Python loader without numpy is not available") {
     const std::string text = "caliper_loader = 0\n[loader]\nid = \"py\"\n[input]\npath = \"in.bin\"\nreader = "
                              "\"python\"\n[reader]\nscript = \"s.py\"\npython = \"" +
                              w.root + "/bare/bin/python\"\n[[output]]\nname = \"w\"\ntensor = \"w\"\n";
-    REQUIRE(w.store->save(parse_loader(text).loader).ok());
+    REQUIRE(w.writer->save(parse_loader(text).loader).ok());
     RunResult r = w.run("py");
     CHECK(r.error.code == "loader.python_not_available");
     CHECK(r.error.message.find("numpy") != std::string::npos);
@@ -602,7 +610,7 @@ TEST_CASE("a pickle the native readers refuse loads weights-only through a Pytho
     write_bytes(w.ws + "/ckpt/model.pt", bytes);
 
     // The native route refuses the file, and its message names this route.
-    std::vector<LoaderStore::ImportItem> items = w.store->import_files({w.ws + "/ckpt/model.pt"});
+    std::vector<StoreWriter::ImportItem> items = w.writer->import_files({w.ws + "/ckpt/model.pt"});
     REQUIRE(items.size() == 1);
     CHECK(items[0].error.code == "loader.pickle_refused");
     CHECK(items[0].error.message.find("reader = \"python\"") != std::string::npos);
@@ -610,8 +618,8 @@ TEST_CASE("a pickle the native readers refuse loads weights-only through a Pytho
     LoaderParse native = parse_loader("caliper_loader = 0\n[loader]\nid = \"native\"\n[input]\npath = "
                                       "\"ckpt/model.pt\"\nreader = \"safetensors\"\n[[output]]\nname = \"n\"\n"
                                       "tensor = \"*\"\n");
-    REQUIRE(w.store->save(native.loader).ok());
-    CHECK(w.store->run("native").error.code == "loader.pickle_refused");
+    REQUIRE(w.writer->save(native.loader).ok());
+    CHECK(w.writer->run("native").error.code == "loader.pickle_refused");
 
     // The Python route, with the test torch beside the script.
     fs::create_directories(w.ws + "/scripts/torch_route");
@@ -738,7 +746,7 @@ def load(path, out):
         if (!gone) std::this_thread::sleep_for(std::chrono::milliseconds(50));
     }
     CHECK_MESSAGE(gone, "the script's child process outlived the time limit");
-    if (!gone) kill(child, SIGKILL);
+    if (!gone) kill(child, SIGTERM);   // a sleep ends at the request, so that no process is left
     CHECK(fs::is_empty(w.ws + "/loader-outputs/hang"));
 
     // A script that prints megabytes to both streams still loads.
@@ -893,7 +901,7 @@ def load(path, out):
     // A restart keeps the rows; a deleted database is rebuilt from the kept outputs.
     w.open();
     check_sources();
-    w.store.reset();
+    w.close();
     fs::remove(w.ws + "/workspace.duckdb");
     w.open();
     check_sources();
@@ -907,7 +915,7 @@ def load(path, out):
 
     // A kept output edited by hand is checked again when the database is rebuilt.
     write_text(w.ws + "/loader-outputs/count/run-2/w.npy", "short");
-    w.store.reset();
+    w.close();
     fs::remove(w.ws + "/workspace.duckdb");
     w.open();
     CHECK(w.store->get("count").record.last_error_code == "loader.malformed");
@@ -915,7 +923,7 @@ def load(path, out):
 
     // Without kept outputs, a rebuilt Python loader has no sources and never ran.
     fs::remove_all(w.ws + "/loader-outputs/count");
-    w.store.reset();
+    w.close();
     fs::remove(w.ws + "/workspace.duckdb");
     w.open();
     CHECK(w.store->get("count").record.last_status == "never");
@@ -925,7 +933,7 @@ def load(path, out):
     // Removing the loader removes its kept outputs.
     w.run_ok("count");
     CHECK(fs::exists(w.ws + "/loader-outputs/count"));
-    REQUIRE(w.store->remove("count").ok());
+    REQUIRE(w.writer->remove("count").ok());
     CHECK_FALSE(fs::exists(w.ws + "/loader-outputs/count"));
     CHECK_FALSE(fs::exists(w.ws + "/tensors/w_mean.npy"));
 }
@@ -952,11 +960,11 @@ TEST_CASE("a Python loader's outputs are selected by name") {
     // A loader that becomes a native one drops its kept outputs once it runs.
     REQUIRE(fs::exists(w.ws + "/loader-outputs/first/run-1"));
     w.file("same.csv", "x\n1\n");
-    REQUIRE(w.store->save(parse_loader("caliper_loader = 0\n[loader]\nid = \"first\"\n[input]\npath = \"same.csv\"\n"
+    REQUIRE(w.writer->save(parse_loader("caliper_loader = 0\n[loader]\nid = \"first\"\n[input]\npath = \"same.csv\"\n"
                                        "[[output]]\nname = \"same\"\n")
                               .loader)
                 .ok());
-    REQUIRE(w.store->run("first").error.ok());
+    REQUIRE(w.writer->run("first").error.ok());
     CHECK_FALSE(fs::exists(w.ws + "/loader-outputs/first"));
     CHECK(w.source("table:same").file == "same.csv");
     // A script outside the workspace through a link, at run time.

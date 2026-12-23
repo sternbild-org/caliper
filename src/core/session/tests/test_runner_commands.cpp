@@ -411,13 +411,13 @@ TEST_CASE("runner commands: the side chat's commands run from origin ui only, th
 TEST_CASE("runner commands: the browser page's approval.decide decides only its own session's start or fork") {
     Fixture f("runner_decide_browser");
     f.runner.runs.push_back(running("train-1"));
-    auto browser = [&](const std::string& name, json args, const std::string& session) {
+    auto browser = [&](const std::string& name, json args, const std::string& connection) {
         CommandInvocation inv;
         inv.name = name;
         inv.args = std::move(args);
         inv.origin = CommandOrigin::ui;
         inv.client = "browser";
-        inv.session = session;
+        inv.connection = connection;
         return f.s->invoke(std::move(inv));
     };
     auto decide = [&](const std::string& approval, const std::string& session) {
@@ -896,7 +896,7 @@ TEST_CASE("runner commands: stale run.start approval never launches after switch
     write_text(changed.path, "# Interpreter fixture\n");
     f.runner.interp = initial;
 
-    // Park a held MCP run.start while mode is Ask.
+    // Request an MCP run.start while mode is Ask.
     CommandInvocation inv;
     inv.name = "run.start";
     inv.args = {{"script", "scripts/train.py"}};
@@ -913,10 +913,10 @@ TEST_CASE("runner commands: stale run.start approval never launches after switch
     f.s->queue().drain();
 
     // The stale approval must NOT launch a run on the changed interpreter; it ends with history.conflict.
-    REQUIRE(held.wait_for(std::chrono::milliseconds(0)) == std::future_status::ready);
-    const CommandResult outcome = held.get();
-    CHECK_FALSE(outcome.ok);
-    CHECK(outcome.error.code == caliper_codes::kHistoryConflict);
+    CHECK(held.get().approval == stale_id);
+    const auto outcome = f.s->queue().approval_outcome(stale_id);
+    REQUIRE(outcome);
+    CHECK(outcome->error.code == caliper_codes::kHistoryConflict);
     CHECK(f.runner.starts.empty());
     CHECK(f.s->registry().pending_approvals().empty());
 

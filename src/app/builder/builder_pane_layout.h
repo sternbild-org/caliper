@@ -87,7 +87,6 @@ BuilderPaneLayout compute_builder_pane_layout(const BuilderPaneLayoutInput& in, 
 // ---- drop targets -----------------------------------------------------------------------
 
 enum class DropZone { none, empty, root, edge, centre, slot };
-const char* drop_zone_name(DropZone z);
 
 struct DropHit {
     DropZone zone = DropZone::none;

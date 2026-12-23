@@ -4,7 +4,7 @@ import type { Page } from '@playwright/test';
 import fs from 'node:fs';
 import path from 'node:path';
 import { instrumentList, type Json } from './command-results.js';
-import { decodePng, REPO, WEB } from './util.js';
+import { decodePng, REPO, WEB } from '../../tests/support/browser/util.js';
 
 export const ORIGIN = 'http://127.0.0.1:7399';
 export const TOKEN = 'viewer_token-0123456789abcdefghij';
@@ -93,7 +93,11 @@ export async function mockApp(page: Page, app: MockApp, assets = WASM): Promise<
     const args = JSON.parse(req.postData() ?? '{}') as Json;
     app.requests.push({ name, args, headers });
     if (!viewer) return reply(401, { error: 'the session token is missing or wrong' });
-    if (name === 'instrument.list') return reply(200, instrumentList(app.instruments ?? {}));
+    if (name === 'instrument.list' || name === 'events.wait') {
+      const scan = instrumentList(app.instruments ?? {}, app.session ? 'ui' : 'viewer');
+      if (name === 'instrument.list') return reply(200, scan.receipt);
+      if (args.job === scan.receipt.result.job && args.snapshot) return reply(200, scan.events);
+    }
     if (name === 'page.snapshot') {
       const failure = app.beforeSnapshot?.(args);
       if (failure === 'abort') return route.abort();

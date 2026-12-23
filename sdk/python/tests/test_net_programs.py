@@ -113,8 +113,7 @@ def test_capabilities_only_under_watch(monkeypatch, server):
     asyncio.run(go())
 
 
-@pytest.mark.usefixtures("flows")
-def test_set_and_remove_reach_the_facade(watching, facade, server):
+def test_set_and_remove_reach_the_facade(flows, watching, facade, server):
     async def go():
         async with program_viewer(server) as v:
             await v.send(_set(5))
@@ -128,8 +127,7 @@ def test_set_and_remove_reach_the_facade(watching, facade, server):
     asyncio.run(go())
 
 
-@pytest.mark.usefixtures("flows")
-def test_script_without_runtime_refuses_the_program(watching, server, monkeypatch):
+def test_script_without_runtime_refuses_the_program(flows, watching, server, monkeypatch):
     class NoRuntime(FakeFacade):
         def install(self, *a, **k):               # a facade that cannot install raises
             raise NotImplementedError("no producer runtime")
@@ -173,8 +171,7 @@ def test_refusals(monkeypatch, mode, facade, server, case):
     assert facade.calls == []
 
 
-@pytest.mark.usefixtures("flows")
-def test_read_only_server_forbids_programs(watching, facade, make_server):
+def test_read_only_server_forbids_programs(flows, watching, facade, make_server):
     s = make_server(control=False)
 
     async def go():
@@ -185,8 +182,7 @@ def test_read_only_server_forbids_programs(watching, facade, make_server):
     assert facade.calls == []
 
 
-@pytest.mark.usefixtures("flows")
-def test_unrequested_state_after_a_change(watching, facade, server):
+def test_unrequested_state_after_a_change(flows, watching, facade, server):
     async def go():
         async with program_viewer(server) as v:
             await v.send(_set(1))
@@ -198,8 +194,7 @@ def test_unrequested_state_after_a_change(watching, facade, server):
     asyncio.run(go())
 
 
-@pytest.mark.usefixtures("flows")
-def test_programs_end_after_the_last_viewer(watching, facade, server):
+def test_programs_end_after_the_last_viewer(flows, watching, facade, server):
     async def go():
         async with program_viewer(server) as v:
             await v.send(_set(1))
@@ -210,8 +205,7 @@ def test_programs_end_after_the_last_viewer(watching, facade, server):
     assert facade.installed == {}
 
 
-@pytest.mark.usefixtures("flows")
-def test_interventions_key_only_for_its_viewers(watching, server):
+def test_interventions_key_only_for_its_viewers(flows, watching, server):
     iv = {"points": [{"point": "fc", "kind": "module", "module": "fc"}], "active": []}
     meta = {"run": {"state": "running", "step": 1, "steps_left": 0}, "params": [],
             "actions": [], "interventions": iv}

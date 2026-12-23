@@ -13,7 +13,8 @@ import shutil
 import numpy as np
 import torch
 
-from ._memory import autorelease_scope as _device_scope
+from .. import _device
+from .._autorelease_mac import autorelease_scope as _device_scope
 
 INDEX_VERSION = 1
 TOP_EXAMPLES = 16
@@ -88,8 +89,8 @@ def _stable_topk(values: torch.Tensor, offsets: torch.Tensor, k: int = TOP_EXAMP
     tied, tied_indices = tied_offsets.topk(take, dim=1, largest=False)
     tied_values = values.gather(1, tied_indices).masked_fill(tied == sentinel, -torch.inf)
     best = best.masked_fill(best == threshold, -torch.inf)
-    candidates = torch.cat((best, tied_values), dim=1).cpu().double().numpy()
-    locations = torch.cat((best_offsets, tied), dim=1).cpu().numpy()
+    candidates = torch.cat((best, tied_values), dim=1).to(_device.HOST).double().numpy()
+    locations = torch.cat((best_offsets, tied), dim=1).to(_device.HOST).numpy()
     order = np.lexsort((locations, -candidates), axis=1)[:, :take]
     selected = np.take_along_axis(candidates, order, axis=1)
     selected_offsets = np.take_along_axis(locations, order, axis=1)
@@ -123,7 +124,7 @@ class _TopTable:
         valid = best > 0
         old["activation"] = np.where(valid, best, 0)
         old["offset"] = np.where(valid, offsets, -1)
-        self.counts[layer] += (values > 0).sum(dim=1).cpu().numpy().astype(np.uint64)
+        self.counts[layer] += (values > 0).sum(dim=1).to(_device.HOST).numpy().astype(np.uint64)
 
     def flush(self) -> None:
         self.table.flush()

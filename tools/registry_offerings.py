@@ -23,7 +23,6 @@ OFFERINGS_VALID_STATUSES: frozenset[str] = frozenset({"available", "planned", "r
 OFFERINGS_KEY_RE = re.compile(r"^[a-z][a-z0-9_]*\Z")
 
 SITE_ANCHOR_ID_RE = re.compile(r"^caliper-[a-z0-9]+(?:-[a-z0-9]+)*\Z")
-MAX_MENU_SUMMARY_LEN = 60
 
 INTERFACES_SECTION_KEYS: frozenset[str] = frozenset({"intro", "groups"})
 INTERFACE_GROUP_KEYS: frozenset[str] = frozenset({"title", "products"})
@@ -39,15 +38,6 @@ def _validate_non_empty_stripped(ctx: str, value: Any) -> str:
     if type(value) is not str or not value.strip() or value != value.strip():
         raise ValueError(f"{ctx} must be a non-empty stripped string")
     return value
-
-
-def _validate_menu_summary(ctx: str, value: Any) -> str:
-    summary = _validate_non_empty_stripped(ctx, value)
-    if len(summary) > MAX_MENU_SUMMARY_LEN:
-        raise ValueError(
-            f"{ctx} must be at most {MAX_MENU_SUMMARY_LEN} characters, got {len(summary)}"
-        )
-    return summary
 
 
 def _validate_positive_int(ctx: str, value: Any) -> int:
@@ -186,7 +176,7 @@ def validate_names_interfaces(
 
         title = _validate_non_empty_stripped(f"{ctx}.title", entry.get("title"))
         _validate_non_empty_stripped(f"{ctx}.site_summary", entry["site_summary"])
-        _validate_menu_summary(f"{ctx}.menu_summary", entry["menu_summary"])
+        _validate_non_empty_stripped(f"{ctx}.menu_summary", entry["menu_summary"])
         _validate_doc_path(f"{ctx}.site_doc", entry["site_doc"])
 
         if "site_id" in entry:
@@ -324,7 +314,7 @@ def validate_offerings(data: dict[str, Any], root: pathlib.Path | None = None) -
 
         _validate_non_empty_stripped(f"{ctx}.title", entry.get("title"))
         _validate_non_empty_stripped(f"{ctx}.summary", entry.get("summary"))
-        _validate_menu_summary(f"{ctx}.menu_summary", entry.get("menu_summary"))
+        _validate_non_empty_stripped(f"{ctx}.menu_summary", entry.get("menu_summary"))
 
         if "doc" in entry:
             doc = entry["doc"]

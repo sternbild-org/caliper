@@ -11,6 +11,7 @@
 #include "app/api/window_captures.h"
 #include "caliper/abi.h"
 #include "caliper/live_net.h"
+#include "protocol/env_gen.h"
 #include "protocol/net/json.h"
 #include "protocol/net/wire.h"
 #include "protocol/net/ws.h"
@@ -22,6 +23,7 @@
 #define STBI_ONLY_PNG
 #include <stb_image.h>
 
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <cstdlib>
@@ -32,6 +34,7 @@
 #include <map>
 #include <memory>
 #include <mutex>
+#include <set>
 #include <sstream>
 #include <string>
 #include <thread>
@@ -888,7 +891,7 @@ const std::vector<std::string> kPersonUiCommands = {
     "cursor.get", "cursor.set", "cursor.step", "run.state", "run.pause", "run.set_param", "run.action",
     "state.get", "state.set", "control.set", "selection.get", "selection.set", "blueprint.get", "panel.data",
     "run.eval", "run.list", "run.start", "run.fork", "run.stop", "instrument.list", "instrument.open",
-    "approval.decide"};
+    "approval.decide", "approval.cancel", "approval.result", "events.wait", "job.cancel"};
 
 const std::string kUsed = "api_used_launch_code-0123456789abcd";  // the code the live session came from
 
@@ -995,7 +998,7 @@ TEST_CASE("api: the browser session token runs only the commands of the person's
                              "instrument.save", "instrument.remove", "loader.run", "data.import", "data.query",
                              "catalog.sample", "piece.save", "history.undo", "history.list", "intervene.set",
                              "trace.run", "patch.sweep", "capture.frame", "app.launch", "app.stop_instrument",
-                             "events.wait", "review.status", "camera.set", "provenance.approve"}) {
+                             "review.status", "camera.set", "provenance.approve"}) {
         CAPTURE(name);
         CHECK(check(req("POST", std::string("/v0/commands/") + name, {as_session, json, len}), t, true).status == 403);
     }
@@ -1269,9 +1272,48 @@ TEST_CASE("api: a command's body is a JSON object, checked without building it")
     CHECK(body_shape("{\"a\":" + deep + "}") == BodyShape::TooDeep);
 }
 
+TEST_CASE("api: each token stands for a connection of its own, which no request and no restart repeats") {
+    caliper_api::Options o;
+    o.mcp_token = "api_mcp_token-0123456789abcdefghij";
+    o.viewer_token = "api_viewer_token-0123456789abcdef";
+    std::vector<std::string> seen;
+    // Two servers with the same options, as before and after a restart.
+    for (int run = 0; run < 2; ++run) {
+        FakeApp app(o);
+        auto gw = std::make_shared<FakeGateway>();
+        app.server->set_command_gateway(gw);
+        const uint16_t port = app.port();
+        auto connection_of = [&](const std::string& token) {
+            const Response r = http(port, "POST", "/v0/commands/blueprint.get",
+                                    bearer(token) + "Content-Type: application/json\r\nContent-Length: 2\r\n", {}, "{}");
+            REQUIRE(r.status == 200);
+            std::lock_guard<std::mutex> g(gw->mu);
+            return gw->requests.back().connection;
+        };
+        std::vector<std::string> tokens{kToken, o.viewer_token};
+        for (int i = 0; i < 2; ++i) {
+            tokens.push_back(app.server->issue_token("mcp"));
+            tokens.push_back(app.server->issue_token("agent", "chat"));
+            // The exchange of a launch code gives the token of a browser page,
+            // and the next code ends that session.
+            const std::string token = exchange_code(port, app.server->issue_launch_code()).token;
+            seen.push_back(connection_of(token));
+            CHECK(connection_of(token) == seen.back());
+        }
+        for (const std::string& token : tokens) {
+            seen.push_back(connection_of(token));
+            CHECK(connection_of(token) == seen.back());
+            CHECK(seen.back() != token);
+        }
+        // Each outside client reads this token, thus it identifies none.
+        CHECK(connection_of(o.mcp_token).empty());
+    }
+    CHECK(std::count(seen.begin(), seen.end(), std::string()) == 0);
+    CHECK(std::set<std::string>(seen.begin(), seen.end()).size() == seen.size());
+}
+
 TEST_CASE("api: the command endpoints hand requests to the gateway on the frame thread, with every refusal") {
     caliper_api::Options o;
-    o.command_approval_wait_ms = 4321;
     o.mcp_token = "api_mcp_token-0123456789abcdefghij";
     const std::string mcp = o.mcp_token;
     FakeApp app(o);
@@ -1310,18 +1352,15 @@ TEST_CASE("api: the command endpoints hand requests to the gateway on the frame 
     CHECK(env.find("result")->find("preview")->as_string() == "try-2");
     CHECK(env.find("result")->find("args")->as_string() == args);
     REQUIRE(gw->submitted() == 1);
-    CHECK(gw->requests[0].approval_wait_ms == 4321);
     CHECK(gw->threads[0] == app.frame.get_id());
     // From api the command answers at once when it needs approval; agent waits as mcp does.
     CHECK(post_command(port, "blueprint.get", "{}").status == 200);
     CHECK(post_as(agent, "blueprint.get", "{}").status == 200);
     REQUIRE(gw->submitted() == 3);
     CHECK(gw->requests[1].origin == "api");
-    CHECK(gw->requests[1].approval_wait_ms == 0);
     CHECK(gw->requests[1].group.empty());
     CHECK(gw->requests[1].preview.empty());
     CHECK(gw->requests[2].origin == "agent");
-    CHECK(gw->requests[2].approval_wait_ms == 4321);
     // A body that is JSON but not an object, or too deep, is the command layer's
     // invalid_args with 200; the gateway never sees it.
     for (const std::string& body : {std::string("[1,2]"), "{\"a\":" + std::string(70, '[') + std::string(70, ']') + "}"}) {
@@ -1709,7 +1748,7 @@ TEST_CASE("api: caliper shot --api serves every endpoint as a process and stops 
     // The native viewer (caliper-viewer --headless, the app's NetSource)
     // attaches through /v3/stream on the API port, unchanged, to a session that
     // a fake producer streams into the app.
-    if (const char* viewer = std::getenv("CALIPER_TEST_VIEWER_EXE"); viewer && *viewer) {
+    if (const char* viewer = std::getenv(caliper_env::kTestViewerExe); viewer && *viewer) {
         TinyProducer prod;
         REQUIRE(prod.connect("ws://127.0.0.1:" + std::to_string(port) + "/v3/stream?token=" + person));
         while (!prod.welcomed && !prod.closed) prod.pump(10);
@@ -1826,7 +1865,7 @@ TEST_CASE("api: the hidden app serves every endpoint through its window and stop
     REQUIRE(p.start(exe, {"--hidden", "--instruments", instruments, "--instruments", fixtures,
                           "--api", "--api-port", "0"},
                     {"CALIPER_DATA_DIR=" + data, "CALIPER_USER_INSTRUMENTS_DIR=" + t.str("user-instruments"),
-                     "CALIPER_WINDOW_SIZE=640x400", "CALIPER_THROWING_WHERE=frame"}));
+                     "CALIPER_WINDOW_SIZE=640x400", std::string(caliper_env::kThrowingWhere) + "=frame"}));
     while (p.text.find("[api] Caliper API on ") == std::string::npos && !p.eof && !p.exited()) {
         p.read_some(20);
     }

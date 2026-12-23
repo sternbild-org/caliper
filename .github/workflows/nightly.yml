@@ -1,16 +1,19 @@
 name: Nightly Tests
 on:
   schedule:
-    - cron: '23 9 * * *'
+    # Use the midpoint of the first UTC hour to avoid the peak at the top of the hour.
+    # https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#schedule
+    - cron: '30 0 * * *'
   workflow_dispatch:
 permissions: {}
 concurrency:
   group: nightly-tests-${{ github.ref }}
-  queue: max
+  queue: max  # Retain manual requests while another run owns the Mac slots.
 jobs:
   guard:
     if: github.event_name == 'schedule'
     runs-on: ubuntu-latest
+    # The history and ref queries need read access only.
     permissions:
       actions: read
       contents: read
@@ -40,16 +43,17 @@ jobs:
 
   native:
     needs: guard
-    if: ${{ !cancelled() && needs.guard.outputs.unchanged != 'true' }}
+    # The guard runs only on the schedule. A manual request always tests its revision.
+    if: &run-tests ${{ !cancelled() && needs.guard.outputs.unchanged != 'true' }}
     permissions:
       contents: read
-      actions: read  # Match the permissions of the reusable macos-build job.
+      actions: read  # The native caller must grant the artifact access that Build requests.
     uses: ./.github/workflows/build.yml
     with:
       nightly: true
   browser:
     needs: guard
-    if: ${{ !cancelled() && needs.guard.outputs.unchanged != 'true' }}
+    if: *run-tests
     permissions:
       contents: read
     uses: ./.github/workflows/web.yml
@@ -59,7 +63,7 @@ jobs:
   # The TSan stress job repeats the threaded suites to detect intermittent races.
   sanitizers:
     needs: guard
-    if: ${{ !cancelled() && needs.guard.outputs.unchanged != 'true' }}
+    if: *run-tests
     permissions:
       contents: read
     uses: ./.github/workflows/sanitizers.yml
@@ -72,10 +76,10 @@ jobs:
     if: >-
       ${{ !cancelled() && (contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')) &&
           github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-latest  # The image includes gh and jq for the issue report.
     permissions:
       actions: read
-      issues: write
+      issues: write  # Only the failure reporter creates or updates an issue.
     steps:
       - name: Publish the nightly issue
         shell: bash
@@ -88,6 +92,7 @@ jobs:
 
           repo="repos/$GITHUB_REPOSITORY"
           run="$repo/actions/runs/$GITHUB_RUN_ID"
+          # The ISO date occupies the first ten characters. Use the original date across attempts.
           night=$(gh api "$run" --jq '.created_at[0:10]')
           title="Nightly Tests Failure for $night"
           marker="<!-- nightly-tests:$night -->"
@@ -95,6 +100,7 @@ jobs:
           link="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT"
 
           # Keep the latest result for each job, including jobs retained from a partial rerun.
+          # Attempts start at one. The REST list endpoints accept up to 100 entries per page.
           jobs=$(
             for ((attempt = 1; attempt <= GITHUB_RUN_ATTEMPT; attempt++)); do
               gh api --paginate "$run/attempts/$attempt/jobs?per_page=100" || exit 1
@@ -114,7 +120,7 @@ jobs:
               first(.[][] | select(.pull_request == null and ((.body // "") | startswith($marker)))) // empty')
           label=$(gh api --paginate "$repo/labels?per_page=100" --jq '.[] | select(.name == "nightly") | .name')
           if [[ -z "$label" ]]; then
-            gh api --method POST "$repo/labels" -f name=nightly -f color=d73a4a --silent ||
+            gh api --method POST "$repo/labels" -f name=nightly --silent ||
               gh api "$repo/labels/nightly" --silent
           fi
 

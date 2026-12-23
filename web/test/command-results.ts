@@ -3,12 +3,19 @@
 
 export type Json = Record<string, any>;
 
-/** The answer of `instrument.list` for saved instruments, given as titles by ID. */
-export function instrumentList(titles: Record<string, string>): Json {
-  const instruments = Object.entries(titles).map(([id, title]) => ({
-    id, title, path: `instruments/${id}`, updated_at: null, origin: 'user', read_only: false, dirty: false,
+/** The receipt and completed job of an instrument scan that finishes before the first snapshot. */
+export function instrumentList(titles: Record<string, string>, origin: 'viewer' | 'ui') {
+  const instruments = Object.keys(titles).sort().map(id => ({
+    id, title: titles[id], path: `instruments/${id}`, updated_at: null, origin: 'user', read_only: false, dirty: false,
   }));
-  return { id: 'api-1', ok: true, result: { instruments } };
+  const receipt = { id: 'api-1', ok: true, result: { job: 1 } };
+  const event = {
+    seq: 1, time: '2026-01-01T00:00:00.000Z', kind: 'job', panel: null, view: null, origin,
+    job: receipt.result.job, command: 'instrument.list', label: 'instrument.list', state: 'done',
+    progress: 1, message: '', reason: '', result: { instruments },
+  };
+  const events = { id: 'api-2', ok: true, result: { cursor: event.seq, lost: 0, more: false, events: [event] } };
+  return { receipt, events };
 }
 
 /** The answer of `page.snapshot` for an instrument that is open in the app. */

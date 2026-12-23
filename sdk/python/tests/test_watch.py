@@ -18,9 +18,8 @@ from caliper._env_gen import (
     CALIPER_WATCH_TIMING,
 )
 import overhead_targets
-from conftest import live_views_or_skip, mps_available
+from conftest import DEVICES, live_views_or_skip
 
-DEVICES = ["cpu"] + (["mps"] if mps_available() else [])
 
 
 @pytest.fixture(scope="module")
@@ -169,6 +168,8 @@ except ImportError:
 def run_env(monkeypatch):
     """No route open, a fresh Controls, the server and the scene closed after the test."""
     caliper.close()
+    # Scenes outlive their routes. Start without a model from another test.
+    _scene.forget(R.SCENE_NAME)
     monkeypatch.setenv(CALIPER_SESSION, "0")
     monkeypatch.setenv(CALIPER_NETIO, "1" if NATIVE else "0")
     c = C.Controls()

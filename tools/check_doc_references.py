@@ -61,6 +61,7 @@ REPO_PREFIXES = (
 )
 ROOT_FILES = frozenset(
     {
+        ".clangd",
         "CMakeLists.txt",
         "CMakePresets.json",
         "pyproject.toml",
@@ -307,7 +308,7 @@ def load_known_commands_and_codes(root: pathlib.Path) -> tuple[set[str], set[str
             known.add(name)
             groups.add(name.split(".", 1)[0])
     dotted_str_re = re.compile(r'"([a-z][a-z0-9_]*\.[a-z][a-z0-9_.]*)"|\'([a-z][a-z0-9_]*\.[a-z][a-z0-9_.]*)\'')
-    for folder in ("src", "sdk/c/include", "sdk/instrument", "sdk/python", "tools/bench", "web/src"):
+    for folder in ("src", "sdk/c/include", "sdk/instrument", "sdk/python", "tools/bench", "sdk/js", "web/src"):
         base = root / folder
         if not base.is_dir():
             continue

@@ -50,7 +50,7 @@ Caliper JS compiles the native view layer to WebAssembly, and `src/runtime/rende
 - **Points:** The points view draws through `points@1` on the graphics layer, identical to native Metal. Because browsers cannot import host memory in place, the backend copies each payload buffer, counts its bytes, and reports `points-cpu-staged` ([Points View](../development/graphics-and-pieces.md#points-view)).
 - **Lifetimes:** The layer destroys a released texture after its final submit completes. It also holds the texture view until frame end so ImGui drops temporary bind groups first. Module self-checks use asynchronous layer readbacks.
 
-`WebGpuBackend` implements the full `caliper_gfx::Backend` contract on `webgpu.h`. It keeps power-of-two buffers in a spare pool capped at 64 MiB and 16 buffers, explicit bind group layouts, and render and compute pipelines. It also supports a per-submit uniform arena, 32-bit indexed draws, depth, all three blend modes, and the `RG32Uint` pick target. It respects default and compatibility-mode WebGPU limits and collects asynchronous shader, pipeline, and submit errors in `device_errors()`. The browser renderer refuses device tensors, imported GPU memory, and embed canvases (`web/wasm/README.md`). Caliper App screens also render through ImGui with no direct calls to a graphics backend.
+`WebGpuBackend` implements the full `caliper_gfx::Backend` contract on `webgpu.h`. It keeps power-of-two buffers in a spare pool with at most 16 buffers and a byte budget that depends on the device buffer limit, explicit bind group layouts, and render and compute pipelines. It also supports a per-submit uniform arena, 32-bit indexed draws, depth, all three blend modes, and the `RG32Uint` pick target. It respects default and compatibility-mode WebGPU limits and collects asynchronous shader, pipeline, and submit errors in `device_errors()`. The browser renderer refuses device tensors, imported GPU memory, and embed canvases (`web/wasm/README.md`). Caliper App screens also render through ImGui with no direct calls to a graphics backend.
 
 ## Pixel-Space Contract
 
@@ -61,7 +61,7 @@ Instruments written in C++ never call graphics backends directly. They describe 
 The Windows Vulkan backend tests three rungs for each device-resident CUDA tensor and executes the first rung that accepts it. `HostRenderer::last_device_path()` reports the selected rung.
 
 1. **Direct** (`direct-cmap` for `f32`, `direct-blit` for `u8`): A CUDA kernel on the producer stream writes the Vulkan image in place. This rung uses zero copies and no Vulkan compute pass.
-2. **Buffer** (`compute` or `blit`): A VRAM copy transfers the tensor into a buffer shared with Vulkan, and a Vulkan pass populates the image. This rung handles offscreen canvases and tensors that the direct path refuses.
+2. **Buffer** (`compute` or `blit`): A shared allocation can supply the buffer directly. Other inputs require a copy into the shared buffer, and a Vulkan pass populates the image. This rung handles offscreen canvases and tensors that the direct path refuses.
 3. **CPU Staging:** The bridge converts the tensor on the CPU and uploads `RGBA8` bytes. This final rung also serves every CPU-resident tensor.
 
 Every rung produces output byte-identical to the CPU reference. When a rung cannot run, the backend steps down to the next rung and logs the reason at startup ([Design Decisions](../introduction/architecture.md#design-decisions)).
@@ -93,7 +93,7 @@ Copies include host-to-GPU uploads (staged CPU textures, native or browser CPU p
 | Browser heatmap (`tex_update_mapped_from_host`) | 1 | `width * height * 4` |
 | Network snapshot (`caliper_core_live_attach_url`) | 1 into its slot | Payload and values |
 | Series and histogram values | 1 at apply (network adds received values) | Values |
-| Vulkan buffer rung | 1 inside VRAM | Tensor bytes |
+| Vulkan buffer rung | 1 inside VRAM, or 0 for a shared buffer in place | Tensor bytes for the copy |
 
 When `CALIPER_METAL_STATS` is set, the Metal renderer records frame intervals, GPU durations (`GPUStartTime` to `GPUEndTime`), and update counts per path. GPU durations cover texture updates, view draws (`HostRenderer::note_draw_gpu_ms`), and frame passes. Without that variable, the renderer adds no completion handlers and records zero samples. At shutdown it prints one nearest-rank percentile summary beside its copy count, in the same format as `CALIPER_VULKAN_STATS`:
 

@@ -112,13 +112,13 @@ The binary prints the embed library version and routes core and instrument logs 
 
 | Variable | Effect in `embed_host` |
 |---|---|
-| `CALIPER_EMBED_OFFSCREEN` | Any value other than `0` runs offscreen with no OS window. |
+| `CALIPER_EMBED_OFFSCREEN` | Any nonempty value other than `0` runs offscreen with no OS window. |
 | `CALIPER_EMBED_INSTRUMENTS` | Passed to `CaliperCoreDesc.instruments_dir` as the first search folder. |
 | `CALIPER_EMBED_EXIT_AFTER` | Duration in seconds to pump frames before readback and exit (default `1`). |
 
 ## Renderer Refusals and CI Verification
 
-The Caliper C++ view part has no CPU or OpenGL fallback renderer. If Metal or Vulkan cannot start a GPU device, `caliper_core_attach_canvas()` returns `0`. `caliper_core_last_error(core)` then names the backend and reason ([Renderer Refusals](../reference/refusal-messages.md#renderer-refusals)). `CALIPER_RENDERER=gl` causes `caliper_core_create()` to return `NULL`.
+The Caliper C++ view part has no CPU or OpenGL fallback renderer. If Metal or Vulkan cannot start a GPU device, `caliper_core_attach_canvas()` returns `0`. `caliper_core_last_error(core)` then names the backend and reason ([Renderer Refusals](../reference/refusal-messages.md#renderer-refusals)). With default renderer selection, `CALIPER_RENDERER=gl` causes `caliper_core_create()` to return `NULL`. An explicit supported renderer takes precedence.
 
 The CTest target `caliper_embed_install` (`tests/install/embed_install/run.cmake`, label `embed`) installs `--component embed` into an isolated folder. On macOS, it checks exported symbols. It then builds `examples/embed_host` outside the tree and runs it offscreen on `ai.caliperapp.hello-world`:
 

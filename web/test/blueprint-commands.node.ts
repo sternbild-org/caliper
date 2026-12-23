@@ -4,10 +4,11 @@ import test from 'node:test';
 import { instrumentList, snapshot, type Json } from './command-results.js';
 
 const table = JSON.parse(readFileSync(new URL('../../src/core/commands/command_table.json', import.meta.url), 'utf8')) as
-  { commands: { name: string; result: Json }[] };
+  { commands: { name: string; result: Json; job_result?: Json }[] };
 
-/** The fields that a value lacks and the fields that its closed object schema does not name. */
+/** Check required fields, closed objects and the registered enum values. */
 function shapeFaults(schema: Json, value: any, at = 'result'): string[] {
+  if (schema.enum && !schema.enum.includes(value)) return [`${at} does not allow ${value}`];
   if (Array.isArray(value)) return value.flatMap((item, i) => shapeFaults(schema.items ?? {}, item, `${at}[${i}]`));
   if (value === null || typeof value !== 'object') return [];
   const fields: Json = schema.properties ?? {};
@@ -18,13 +19,21 @@ function shapeFaults(schema: Json, value: any, at = 'result'): string[] {
   ];
 }
 
-for (const [name, answer] of [
-  ['instrument.list', instrumentList({ dash: 'Dash' })],
-  ['page.snapshot', snapshot('dash', '')],
-] as const) {
-  test(`Mock Answer of ${name}`, () => {
-    const command = table.commands.find((entry) => entry.name === name);
-    assert.ok(command);
-    assert.deepEqual(shapeFaults(command.result, answer.result), []);
-  });
+function command(name: string) {
+  const entry = table.commands.find((c) => c.name === name);
+  assert.ok(entry);
+  return entry;
 }
+
+test('Mock Answer of instrument.list', () => {
+  const { receipt, events } = instrumentList({ dash: 'Dash' }, 'ui');
+  const scan = command('instrument.list');
+  assert.deepEqual(shapeFaults(scan.result, receipt.result), []);
+  assert.deepEqual(shapeFaults(command('events.wait').result, events.result), []);
+  assert.ok(scan.job_result);
+  assert.deepEqual(shapeFaults(scan.job_result, events.result.events[0].result), []);
+});
+
+test('Mock Answer of page.snapshot', () => {
+  assert.deepEqual(shapeFaults(command('page.snapshot').result, snapshot('dash', '').result), []);
+});

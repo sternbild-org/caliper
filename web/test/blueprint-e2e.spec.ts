@@ -24,9 +24,9 @@ import {
   CALIPER_COMMAND_SCRIPT,
   CALIPER_DATA_DIR,
   CALIPER_WINDOW_SIZE,
-} from '../src/env.gen.js';
+} from '../../sdk/js/env.gen.js';
 import { PAGE_CANVAS, pageState, settled, shownPanels, type Json } from './blueprint-mock.js';
-import { REPO, WEB } from './util.js';
+import { REPO, WEB } from '../../tests/support/browser/util.js';
 
 const BIN = process.env.CALIPER_BIN ?? '';
 const PYTHON = process.env.CALIPER_PYTHON ?? path.join(REPO, '.venv', 'bin', 'python');

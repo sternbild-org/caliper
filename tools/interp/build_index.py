@@ -9,19 +9,25 @@ from pathlib import Path
 
 import torch
 
+from caliper._machine_budget import CleanStop
 from caliper.interp._backend import load_backend
-from caliper.interp._index import FeatureIndex, MAX_TOKENS, build_index
-from caliper.interp._memory import CleanStop, MemoryGuard, StopControl
+from caliper.interp._index import FeatureIndex, MAX_TOKENS, TOP_EXAMPLES, build_index
+from caliper.interp._memory import MemoryGuard, StopControl
 from .stop_records import clean_stop_record
 from .text_stream import TextStream, fineweb_documents
 
 
-def stream_documents(stream, *, batch_tokens: int = 4096, check=None):
+# build_index accepts at most 256 tokens per context. Read one model
+# context at a time to check memory pressure between batches.
+MAX_CONTEXT = 256
+
+
+def stream_documents(stream, *, batch_tokens: int = MAX_CONTEXT, check=None):
     """Restore complete documents across token batches and skip duplicates."""
     if stream.partition != "index":
         raise ValueError("the example index requires the index partition")
-    if type(batch_tokens) is not int or not 1 <= batch_tokens <= 4096:
-        raise ValueError("stream batch size must be between one and 4096")
+    if type(batch_tokens) is not int or batch_tokens < 1:
+        raise ValueError("stream batch size must be positive")
     current, tokens, seen = None, [], set()
     for_batch = check if check is not None else lambda stage: None
     while True:
@@ -84,17 +90,20 @@ def parser():
     result.add_argument("--model", required=True)
     result.add_argument("--dictionary", type=Path, required=True)
     result.add_argument("--sae-id")
+    # The default targets the Apple Silicon host. The index format limits
+    # the token count and the number of examples stored for each feature.
     result.add_argument("--device", choices=("cpu", "mps", "cuda"), default="mps")
     result.add_argument("--tokens", type=_bounded_int(MAX_TOKENS), default=MAX_TOKENS)
-    result.add_argument("--context", type=_bounded_int(256), default=256)
-    result.add_argument("--memory-gb", type=_memory_gb, default=None)
+    result.add_argument("--context", type=_bounded_int(MAX_CONTEXT), default=MAX_CONTEXT)
+    result.add_argument("--memory-gb", type=_memory_gb)
+    # Training and quality documents must stay out of the example index.
     result.add_argument("--partition", choices=("index",), default="index")
     result.add_argument("--dataset-cache", type=Path)
     source = result.add_mutually_exclusive_group()
     source.add_argument("--text-jsonl", type=Path)
     source.add_argument("--local-dataset-manifest", type=Path)
     result.add_argument("--query", type=int, nargs=2, metavar=("LAYER", "FEATURE"))
-    result.add_argument("--limit", type=int, choices=range(17), default=16)
+    result.add_argument("--limit", type=int, choices=range(TOP_EXAMPLES + 1), default=TOP_EXAMPLES)
     return result
 
 
@@ -143,7 +152,7 @@ def main(argv=None) -> int:
                 source_id = None
             stream = resources.enter_context(TextStream(raw_source, backend.tokenizer, args.partition, source_id=source_id))
             provenance["source_id"] = stream.source_id
-            documents = stream_documents(stream, check=check)
+            documents = stream_documents(stream, batch_tokens=args.context, check=check)
             resources.callback(documents.close)
             manifest = build_index(
                 args.dictionary,

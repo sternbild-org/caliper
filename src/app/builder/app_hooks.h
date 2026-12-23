@@ -59,6 +59,7 @@ inline AppSession::Hooks app_session_hooks() {
     AppSession::Hooks h;
     // The session's worker is a job of the host's job system, so a long
     // command shows in the jobs tray.
+    h.critical_pressure = [] { return host_job_system().critical_pressure(); };
     h.run_job = [](const std::string& label, std::function<void()> fn) {
         return host_job_system().submit(label, std::move(fn)).refusal;
     };

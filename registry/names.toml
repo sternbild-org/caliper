@@ -138,9 +138,9 @@ copies = []
 [products.js]
 title = "Caliper JS"
 code_names = ["<caliper-view>"]
-summary = "Browser package (`web/`) with custom elements and WebAssembly views over WebGPU and Canvas 2D."
-glossary = "Browser package (`web/`) that provides the `caliper-view`, `caliper-controls`, and `caliper-replay` custom elements plus WebAssembly views over WebGPU and Canvas 2D. See [Caliper JS](../web/index.md) and [Caliper JS Elements](../web/browser-elements.md)."
-source = "web/package.json and `web/src/element.ts` define the browser bundle and custom elements."
+summary = "Browser package with custom elements in `sdk/js/` and views for WebGPU and Canvas 2D."
+glossary = "Browser package with the `caliper-view`, `caliper-controls` and `caliper-replay` custom elements in `sdk/js/`. The elements use WebAssembly views over WebGPU or draw with Canvas 2D. See [Caliper JS](../web/index.md) and [Caliper JS Elements](../web/browser-elements.md)."
+source = "sdk/js/package.json and `sdk/js/element.ts` define the browser bundle and custom elements."
 status = "active"
 site_order = 5
 site_id = "caliper-js"
@@ -148,8 +148,8 @@ site_summary = "Caliper's live views in your web page."
 menu_summary = "Live views in your web page"
 site_doc = "docs/web/index.md"
 copies = [
-    { file = "web/package.json", pattern = '"description": "The (?P<value><caliper-view>) element,' },
-    { file = "web/src/element.ts", pattern = "customElements\\.define\\('caliper-view', CaliperView\\)" },
+    { file = "sdk/js/package.json", pattern = '"description": "The (?P<value><caliper-view>) element,' },
+    { file = "sdk/js/element.ts", pattern = "customElements\\.define\\('caliper-view', CaliperView\\)" },
 ]
 
 [products.mcp]
@@ -255,7 +255,7 @@ summary = "A dash joins words in names that people type or install, such as prog
 source = "Executables, CMake packages, custom element tags, and manifest slugs use dashes for CLI and web readability."
 status = "active"
 copies = [
-    { file = "web/src/element.ts", pattern = "customElements\\.define\\('caliper-view', CaliperView\\)" },
+    { file = "sdk/js/element.ts", pattern = "customElements\\.define\\('caliper-view', CaliperView\\)" },
 ]
 
 [kinds.underscore_identifiers]
@@ -300,6 +300,8 @@ allowed_exceptions = [
     "CALIPER_VIEWER",
     "CALIPER_NETIO",
     "CALIPER_HIDDEN",
+    # Both browser suites use this input to select the same Python environment.
+    "CALIPER_PYTHON",
 ]
 summary = "Environment variables start with `CALIPER_` and join uppercase area and name words with underscores."
 source = "registry/env.toml registers every active environment variable, and `tools/registry.py` rejects unregistered `CALIPER_` literals."
@@ -326,10 +328,10 @@ separator = "-"
 pattern = '^--caliper-[a-z0-9]+(?:-[a-z0-9]+)*$'
 examples = ["--caliper-ground", "--caliper-bronze"]
 summary = "CSS custom properties start with `--caliper-` and join lowercase words with dashes."
-source = "web/src/element.ts exposes custom properties under the `--caliper-` prefix, and embedders style Caliper JS elements through them."
+source = "sdk/js/element.ts exposes custom properties under the `--caliper-` prefix, and embedders style Caliper JS elements through them."
 status = "active"
 copies = [
-    { file = "web/src/element.ts", pattern = '--caliper-view-height' },
+    { file = "sdk/js/element.ts", pattern = '--caliper-view-height' },
 ]
 
 [kinds.mcp_command]
@@ -386,30 +388,30 @@ copies = [
 category = "element"
 value = "caliper-view"
 summary = "Custom element tag that renders one live Caliper view in a browser."
-source = "web/src/element.ts registers `caliper-view` with `customElements.define`."
+source = "sdk/js/element.ts registers `caliper-view` with `customElements.define`."
 status = "active"
 copies = [
-    { file = "web/src/element.ts", pattern = "customElements\\.define\\('(?P<value>caliper-view)', CaliperView\\)" },
+    { file = "sdk/js/element.ts", pattern = "customElements\\.define\\('(?P<value>caliper-view)', CaliperView\\)" },
 ]
 
 [fixed.element_controls]
 category = "element"
 value = "caliper-controls"
 summary = "Custom element tag that renders interactive run controls in a browser."
-source = "web/src/controls.ts registers `caliper-controls` with `customElements.define`."
+source = "sdk/js/controls.ts registers `caliper-controls` with `customElements.define`."
 status = "active"
 copies = [
-    { file = "web/src/controls.ts", pattern = "customElements\\.define\\('(?P<value>caliper-controls)', CaliperControls\\)" },
+    { file = "sdk/js/controls.ts", pattern = "customElements\\.define\\('(?P<value>caliper-controls)', CaliperControls\\)" },
 ]
 
 [fixed.element_replay]
 category = "element"
 value = "caliper-replay"
 summary = "Custom element tag that plays recorded Caliper runs in documentation pages."
-source = "web/src/docs-embed.ts registers `caliper-replay` with `customElements.define`."
+source = "sdk/js/docs-embed.ts registers `caliper-replay` with `customElements.define`."
 status = "active"
 copies = [
-    { file = "web/src/docs-embed.ts", pattern = "customElements\\.define\\('(?P<value>caliper-replay)', CaliperReplay\\)" },
+    { file = "sdk/js/docs-embed.ts", pattern = "customElements\\.define\\('(?P<value>caliper-replay)', CaliperReplay\\)" },
 ]
 
 [fixed.program_app]

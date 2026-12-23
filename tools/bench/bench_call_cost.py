@@ -1,6 +1,6 @@
-"""The cost of a view call with nothing attached, as the cost table of
-docs/development/performance.md measures it: 100,000 calls per row, each timed
-singly with perf_counter_ns, median and p99 in microseconds.
+"""The cost of a view call with no viewer attached. Each row reports the
+median and p99 of individual perf_counter_ns samples in microseconds.
+At 100,000 calls the upper percentile contains 1,000 observations.
 
     PYTHONPATH=sdk/python .venv/bin/python tools/bench/bench_call_cost.py [--calls 100000] [--scenes]
 
@@ -71,8 +71,7 @@ def main() -> None:
                  lambda: sc.points("current", cur, colors=(255, 80, 80), rate=10)),
             ]
         for name, fn in rows:
-            for _ in range(2000):                        # warm-up
-                fn()
+            fn()  # Exclude first use of each route from the sample.
             med, p99 = measure(fn, args.calls)
             print(f"{name:32s} median {med:7.3f} us   p99 {p99:7.3f} us", flush=True)
         print(f"load average {os.getloadavg()[0]:.2f} (1 min), torch {torch.__version__}", flush=True)

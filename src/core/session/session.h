@@ -98,8 +98,7 @@
 // session reloads when the file changes on disk; no command reads or sets
 // them. The modes and the saved rules are kept in that file when it is given.
 //
-// Threads. Commands run where the registry runs them: invoke() on the calling
-// thread, or the queue's drain(). open_blueprint() and resolve() may be called
+// Threads. CommandQueue owns command execution. open_blueprint() and resolve() may be called
 // from any thread; they read the open blueprint under the session's own lock. No
 // function here throws.
 #include <core/catalog/catalog.h>
@@ -113,7 +112,6 @@
 #include <core/session/events.h>
 #include <core/session/history.h>
 #include <core/session/page_snapshot.h>
-#include <core/session/loader_catalog.h>
 #include <core/session/program_host.h>
 #include <core/session/resolve.h>
 #include <core/session/run_control.h>
@@ -273,6 +271,12 @@ struct PreviewLimits {
 };
 
 struct SessionOptions {
+    // The host refuses allocation of new worker resources at critical pressure.
+    std::function<bool()> critical_pressure;
+    // Runs the worker legs of the command jobs. Empty means the one worker
+    // thread of the session. A test gives a manual worker, so that it runs
+    // each leg at the point that its interleaving needs.
+    std::function<void(std::function<void()>)> job_worker;
     StoreOptions store;
     JournalOptions journal;
     RegistryOptions registry;
@@ -299,6 +303,9 @@ struct SessionOptions {
     std::function<void(const Error&)> on_state_problem;
     // Called after the manifest temporary file closes and before its atomic rename.
     std::function<void()> before_checkpoint_publish;
+    // The host can start jobs before it opens the workspace. Adopt that
+    // workspace's ring so those events and later commands share a sequence.
+    std::shared_ptr<EventRing> events;
 };
 
 // A rule's reach when the person answers a card: this session, or saved.
@@ -357,11 +364,23 @@ public:
     CommandQueue& queue();
     LoaderStore& store();
     Catalog& catalog();
-    LoaderCatalogProvider& loader_catalog();
 
-    // Runs one invocation on the calling thread (registry().invoke()).
+    // Synchronous queue call for the drain owner or a client of a headless server.
     CommandResult invoke(CommandInvocation invocation);
+    // Only a headless drain owner can wait here. It services queue replies
+    // while a script needs a job result for its next command.
+    CommandResult follow_job(CommandResult receipt);
+    bool has_command_jobs() const;
+    // True while an undo or a redo runs as a job. The history does not move
+    // for another caller until the end of that job.
+    bool history_job_open() const;
+    // The end of a command job from its event record: nothing while the job
+    // runs. A pane of the local window reads it in each frame in place of a
+    // wait. The pane acts for the person, who reads each answer (CommandOwner).
+    std::optional<CommandResult> job_end(std::uint64_t job);
+    void clear_finished_jobs();
 
+    // Attach and detach hosts on the session thread. Setup precedes the first drain.
     // Binds app.info, app.instruments, app.launch, panel.render and capture.frame
     // to the host, or leaves them unbound (command.not_bound) for null.
     void set_host(std::shared_ptr<SessionHost> host);
@@ -369,7 +388,7 @@ public:
     // The running script's controls, which run.state, run.set_param,
     // run.action and run.pause act through (run_control.h). The app gives its
     // own and takes it back with null before it destroys it; without one the
-    // four commands answer command.not_available. Any thread.
+    // four commands answer command.not_available.
     void set_run_control(RunControl* control);
     RunControl* run_control() const;
 
@@ -377,36 +396,34 @@ public:
     // and run.logs act through, and which gives the run commands their
     // argument `run` (runner_commands.h, design/hosted-runs.md). The app gives
     // its own and takes it back with null before it destroys it; without one
-    // the five commands answer command.not_available. Any thread.
+    // the five commands answer command.not_available.
     void set_model_runner(ModelRunner* runner);
     ModelRunner* model_runner() const;
 
     // The side chat's conversation, which chat.get, chat.send, chat.cancel
     // and chat.answer act through (chat_control.h). The app gives its chat
     // pane's and takes it back with null before it destroys it; without one
-    // the four commands answer command.not_available. Any thread.
+    // the four commands answer command.not_available.
     void set_chat_control(ChatControl* control);
-    ChatControl* chat_control() const;
 
     // The hosts of the open blueprint's GPU programs (in the attached script) and
     // pieces' draw halves (in the viewer), which program.status reads and which the
     // session reconciles with the open blueprint after each change of it
     // (program_host.h, design/gpu-programs.md). The app gives its own and takes
     // them back with null before it destroys them; without them program.status
-    // reports host none. Any thread.
+    // reports host none.
     void set_program_host(ProgramHost* host);
     ProgramHost* program_host() const;
     void set_draw_host(DrawStatusHost* host);
     // The refusals that the app's panels show for the last command that a piece of each panel sent,
     // which page.snapshot carries to the browser's instrument page (page_snapshot.h). The app's
-    // instrument page gives them; null gives none. Called on the frame thread; any thread may set it.
+    // instrument page gives them; null gives none. The frame thread sets and reads it.
     enum class PageRunTransition { none, starting, failed };
     void set_page_run_transition(PageRunTransition transition);
     void set_page_notices(std::function<std::map<std::string, SnapshotNotice>()> notices);
     DrawStatusHost* draw_host() const;
 
-    // Runs pending host reconciliation on the frame thread.
-    // Journal callbacks on other threads only mark the hosts dirty.
+    // Reconcile a newly attached host on the frame thread.
     void reconcile_hosts();
 
     // The ring of events that events.wait reads (events.h). The session feeds
@@ -414,6 +431,9 @@ public:
     // picks, selections, control changes and run changes. It lives as long as
     // the session.
     EventRing& events();
+    // The frame calls this after the drain. A new cursor starts with a
+    // snapshot because a decision can precede the first frame of a pane.
+    std::optional<CommandResult> follow_approval(const std::string& id, std::optional<std::uint64_t>& cursor);
     // The current values of controls, state, picks and the cursor, and the
     // kept steps of the open blueprint (design/instrument-interface.md). The
     // session resets them when the open blueprint changes; the app's blueprint runtime

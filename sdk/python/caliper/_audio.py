@@ -8,6 +8,8 @@ host copies, zero ``torch`` imports, and zero route creation.
 """
 from __future__ import annotations
 
+from . import _device
+
 import array
 from dataclasses import dataclass, field
 import math
@@ -122,7 +124,7 @@ class _AudioPending:
     stamp_steps: tuple[int | None, int] | None = None
     cadence: dict | None = None
     event: Any = None
-    mps: bool = False
+    shared_event: bool = False
 
     def ready(self) -> bool:
         return True
@@ -190,7 +192,7 @@ def _inspect_samples(samples: Any) -> tuple[bool, Any, tuple[int, ...]]:
         shape = tuple(int(d) for d in iface["shape"])
         return False, samples, shape
 
-    if hasattr(samples, "__cuda_array_interface__") or hasattr(samples, "__dlpack__"):
+    if _device.array_protocol(samples):
         raise TypeError(
             f"caliper.audio does not support {type(samples).__name__}; pass a NumPy array or torch.Tensor"
         )
@@ -243,13 +245,13 @@ def _stage_pcm(is_torch: bool, src: Any, frames: int, channels: int) -> tuple[np
     """Normalize samples to owned contiguous little-endian float32 (F, C) and check finiteness."""
     if is_torch:
         torch_mod = sys.modules["torch"]
-        cpu = src.detach().to(device="cpu", dtype=torch_mod.float32).contiguous().reshape(frames, channels)
-        if not bool(torch_mod.isfinite(cpu).all()):
+        host = src.detach().to(device=_device.HOST, dtype=torch_mod.float32).contiguous().reshape(frames, channels)
+        if not bool(torch_mod.isfinite(host).all()):
             raise ValueError("caliper.audio samples must be finite (no NaN or Inf)")
-        vmin = float(cpu.min().item())
-        vmax = float(cpu.max().item())
-        rms = float(torch_mod.sqrt(torch_mod.mean(cpu.to(dtype=torch_mod.float64) ** 2)).item())
-        pcm = np.array(cpu.numpy(), dtype="<f4", copy=True, order="C").reshape(frames, channels)
+        vmin = float(host.min().item())
+        vmax = float(host.max().item())
+        rms = float(torch_mod.sqrt(torch_mod.mean(host.to(dtype=torch_mod.float64) ** 2)).item())
+        pcm = np.array(host.numpy(), dtype="<f4", copy=True, order="C").reshape(frames, channels)
     else:
         arr = src if isinstance(src, np.ndarray) else np.asarray(src)
         with np.errstate(over="ignore"):

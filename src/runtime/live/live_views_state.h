@@ -118,7 +118,7 @@ struct LiveEvent {
 using EventSink = std::function<void(const LiveEvent&)>;
 
 // The pointer gesture on a view while a host listens for events: the browser
-// element's rule (web/src/views/interact.ts), except for the camera presses
+// element's rule (sdk/js/views/interact.ts), except for the camera presses
 // below, which the browser element does not follow yet. A shift-drag selects; a drag
 // without shift pans or orbits; a press and release that moved at most
 // kClickSlop pixels is a click (a pick), and with shift it also clears the
@@ -147,7 +147,7 @@ struct Gesture {
 };
 
 // The 3-D points camera's default, the same in every renderer
-// (web/src/views/camera.ts, CAMERA) and in the scene view's orbit, from the
+// (sdk/js/views/camera.ts, CAMERA) and in the scene view's orbit, from the
 // one definition in scene/camera_defaults.h: a three-quarter view from
 // azimuth kCamAz and elevation kCamEl (radians; the eye at target + dist *
 // (cos el cos az, sin el, cos el sin az)), at the distance that fits the
@@ -358,7 +358,7 @@ bool views_debug(const CaliperCore* core);
 // The grid of the view windows, before the frame draws them: every view of
 // this core gets a cell of the area (the host's work area for a hosted core,
 // else the canvas), at least kMinCell large when the area allows, in creation
-// order, laid out again whenever the area or the number of views changes.
+// order, laid out again whenever the area or the views change.
 // A window the person moved, resized or docked keeps its own place.
 void layout_views(CaliperCore* core);
 // Around ImGui::Begin of view `name`'s window (the typed views' own windows

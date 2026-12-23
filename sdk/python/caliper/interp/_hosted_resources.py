@@ -1,22 +1,20 @@
-"""Resource loading, fixture setup, and checkpoint validation for hosted inference."""
+"""Resource loading and fixture setup for hosted inference."""
 from __future__ import annotations
 
+from .. import _device
+
 from inspect import Parameter, signature
-import json
-import math
 import os
 from pathlib import Path
 
 import torch
 
+from .._autorelease_mac import autorelease_scope
 from .._env_gen import CALIPER_AGENT_OFFLINE, CALIPER_FEATURE_INDEX
 from ._backend import load_backend
 from ._index import FeatureIndex, LiveFeatureIndex, build_index
-from ._memory import MemoryGuard, autorelease_scope
+from ._memory import MemoryGuard
 
-CHECKPOINT_FORMAT = "caliper.inference"
-CHECKPOINT_BYTES = 4 * 1024 * 1024
-CHECKPOINT_VALUES = 262144
 DEFAULT_PROMPT = "He saw a carrot and had to grab it, his hunger was like a starving"
 READ_ONLY_PARAMS = frozenset({
     "output.baseline",
@@ -36,43 +34,8 @@ def _accepts_kwarg(fn, name: str) -> bool:
     )
 
 
-def checkpoint_metadata(value) -> bool:
-    """Validate bounded JSON checkpoint metadata."""
-    count = 0
-
-    def valid(item, depth=0):
-        nonlocal count
-        count += 1
-        if depth > 8 or count > CHECKPOINT_VALUES:
-            return False
-        if item is None or type(item) is bool:
-            return True
-        if type(item) is int:
-            return abs(item) < 2**53
-        if type(item) is float:
-            return math.isfinite(item)
-        if type(item) is str:
-            return len(item.encode("utf-8")) <= 4096
-        if type(item) is list:
-            return len(item) <= 16384 and all(valid(v, depth + 1) for v in item)
-        if type(item) is dict:
-            return len(item) <= 64 and all(
-                type(k) is str and len(k.encode("utf-8")) <= 63 and valid(v, depth + 1)
-                for k, v in item.items()
-            )
-        return False
-
-    try:
-        if type(value) is dict and valid(value):
-            raw = json.dumps(value, ensure_ascii=False, allow_nan=False).encode("utf-8")
-            return len(raw) <= CHECKPOINT_BYTES
-    except (ValueError, UnicodeError):
-        pass
-    return False
-
-
 class _FixtureDisplay:
-    """Copy bounded CPU fixture display tensors onto MPS when ``CALIPER_FIXTURE_DISPLAY_MPS=1``."""
+    """Copy host fixture tensors to the selected display device on request."""
 
     TENSORS = (
         "trace.counts", "trace.node_i", "trace.node_f", "trace.edge_i", "trace.edge_f",
@@ -83,11 +46,11 @@ class _FixtureDisplay:
         "patch.grid",
     )
 
-    def __init__(self, guard: MemoryGuard, *, device="mps"):
+    def __init__(self, guard: MemoryGuard, *, device=_device.BUFFER):
         self.guard = guard
         self.device = torch.device(device)
-        if self.device.type == "mps" and self.device.index is None:
-            self.device = torch.device("mps:0")
+        if _device.working_set(self.device) and self.device.index is None:
+            self.device = torch.device(self.device.type, _device.of(self.device).index)
 
     def publish(self) -> int:
         from .. import _programs
@@ -96,7 +59,7 @@ class _FixtureDisplay:
         with _publish._publication_scope():
             with _programs._LOCK:
                 values = {n: _publish._TENSORS[n] for n in self.TENSORS if n in _publish._TENSORS}
-            pending = [(n, t) for n, t in values.items() if t.device.type == "cpu"]
+            pending = [(n, t) for n, t in values.items() if _device.tensor(t).host]
             if not pending:
                 return 0
             with autorelease_scope(self.device):
@@ -135,7 +98,7 @@ def load_resources(model_name: str, dictionary_path: str | Path, *, device=None,
     """Load ``(backend, index, guard)`` for hosted inference."""
     is_tiny = str(model_name) == "tiny-lm"
     if device is None:
-        dev = torch.device("cpu") if is_tiny else None
+        dev = torch.device(_device.HOST) if is_tiny else None
     else:
         dev = torch.device(device)
     guard = None

@@ -1,6 +1,8 @@
 """Bounded feature examples and promoted-token labels over Backend and disk indexes."""
 from __future__ import annotations
 
+from .. import _device
+
 from collections import Counter, OrderedDict
 from copy import deepcopy
 import hashlib
@@ -12,9 +14,11 @@ import weakref
 import numpy as np
 import torch
 
+from .._autorelease_mac import autorelease_scope as _device_scope
+from .._machine_budget import CleanStop
 from .._memory_pressure import register_warning_handler
 from ._labels import token_label
-from ._memory import CleanStop, MemoryGuard, autorelease_scope as _device_scope
+from ._memory import MemoryGuard
 
 from ._index_build import (
     INDEX_VERSION, TOP_EXAMPLES, _DOCUMENT, _encode_batch_layers, _output_embedding_weight,
@@ -344,7 +348,7 @@ class FeatureIndex(_PromotedLabelsMixin):
                     ids[r_idx, :len(valid)] = torch.tensor(valid, dtype=torch.long, device=device)
                 with _device_scope(device), torch.inference_mode():
                     acts_map = _encode_batch_layers(self.model, self.dictionary, ids, layers=(layer,))
-                    vals = acts_map[layer][..., feature].float().cpu()
+                    vals = acts_map[layer][..., feature].float().to(_device.HOST)
                     if not torch.isfinite(vals).all().item():
                         raise ValueError("index window activations must be finite")
                     vals_list = vals.tolist()

@@ -14,12 +14,12 @@ This page specifies the built parts of Caliper Net wire protocol version 3.2. Pr
 | Messages | SCENE_UPDATE with the parts `points`, `lines` (segments, strips and index-pair edges), `arrows`, `boxes`, `mesh`, `image` (color, depth, segmentation and encoded) and `camera`. Also SCENE_TRANSFORMS, SCENE_CLEAR, SCENE_CLASSES, the section `stamp` of each, and `stamps` of SCENE_TRANSFORMS |
 | Dtype | `u16` (6) |
 | Data view | The default scene data view, resolved |
-| Codecs | Python `sdk/python/caliper/_wire.py` (`_wire_frame.py`, `_wire_messages.py`, `_wire_dataview.py`, `_wire_controls.py`, `_wire_scenes.py`, `_wire_programs.py`, `_wire_recordings.py`), C++ `src/protocol/net/wire.h` and `src/protocol/net/wire.cpp` (`wire_controls.cpp`, `wire_scene.cpp`, `wire_programs.cpp`, `wire_timelines.cpp`), and TypeScript `web/src/protocol/codec.ts` (`frame.ts`, `messages.ts`, `controls.ts`, `param-text.ts`, `scenes.ts`, `programs.ts`, `timelines.ts`), verified against `tests/support/fixtures/wire_v3/v3_2` |
+| Codecs | Python `sdk/python/caliper/_wire.py` (`_wire_frame.py`, `_wire_messages.py`, `_wire_dataview.py`, `_wire_controls.py`, `_wire_scenes.py`, `_wire_programs.py`, `_wire_recordings.py`), C++ `src/protocol/net/wire.h` and `src/protocol/net/wire.cpp` (`wire_controls.cpp`, `wire_scene.cpp`, `wire_programs.cpp`, `wire_timelines.cpp`), and TypeScript `sdk/js/protocol/codec.ts` (`frame.ts`, `messages.ts`, `controls.ts`, `param-text.ts`, `scenes.ts`, `programs.ts`, `timelines.ts`), verified against `tests/support/fixtures/wire_v3/v3_2` |
 | Producer | `caliper.scene` in Caliper Py on `caliper.serve()`, for both the Python and native senders ([Scene Calls](../python/scene-calls.md)) |
 | Hub | Forwards the scene messages to the viewers that announced `scenes` and keeps a scene's state for a late viewer ([Hub Forwarding](#hub-forwarding)) |
 | GPU programs | The capabilities `programs` and `interventions`, PROGRAM and PROGRAM_STATE, CONTROL op `intervene`, and CONTROLS key `interventions` in all three codecs. Caliper Py on both senders, the hub, and Caliper App send and forward them ([GPU Programs and Interventions](#gpu-programs-and-interventions)) |
 | Programmable graphics | The capability `resources`, RESOURCE, and the instance form of PROGRAM in all three codecs. The hub forwards and retains them for late viewers. Caliper App announces `resources`, sends instances, and keeps resource versions ([Programmable Graphics](#programmable-graphics)) |
-| Text parameters | The capability `text_params` and parameter type `text` up to `CALIPER_NET_PARAM_TEXT_MAX` (4,096 UTF-8 bytes without NUL) across all three codecs (`web/src/protocol/param-text.ts`, `src/protocol/net/wire_controls.cpp`, `sdk/python/caliper/_wire_controls.py`) |
+| Text parameters | The capability `text_params` and parameter type `text` up to `CALIPER_NET_PARAM_TEXT_MAX` (4,096 UTF-8 bytes without NUL) across all three codecs (`sdk/js/protocol/param-text.ts`, `src/protocol/net/wire_controls.cpp`, `sdk/python/caliper/_wire_controls.py`) |
 | Interpretation RPC | The capability `interpretation`, `CONTROL` op `interpret`, and `CONTROL_REPLY` with `queued` and deferred `ok` (`result` up to 262,144 bytes) or `error` across all three codecs, `RunConnection`, `Hub`, and `InterpretationService` |
 | Colormaps | All 16 live wire colormaps (`0` to `15`), generated from `tools/shared_colors.json` |
 | Viewers | Caliper App, Caliper Viewer, and Caliper JS announce `scenes` and draw every part except encoded images with one scene view. They also apply SCENE_TRANSFORMS and SCENE_CLASSES. The TypeScript client announces `scenes` and hands scenes from `<caliper-view>` and the browser page to the WebAssembly views |
@@ -395,18 +395,18 @@ The wire protocol says that no message carries code. PROGRAM is the one exceptio
 
 ### `program`
 
-PROGRAM installs, replaces or removes one program. A `set` carries one section, `wgsl`, of dtype u8 and shape (B,): the source as UTF-8, 1 to 65,536 bytes. A `remove` carries no section.
+PROGRAM installs, replaces or removes a program. The `params` operation updates parameter values without a new program. A `set` carries one section, `wgsl`, of dtype u8 and shape (B,): the source as UTF-8, 1 to 65,536 bytes. A `remove` carries no section.
 
 | Key | Type | Meaning |
 |---|---|---|
 | `request_id` | integer (uint32) | Chosen by the viewer, echoed by PROGRAM_STATE or ERROR |
-| `op` | string | `set` or `remove` |
-| `id` | string | 1 to 55 bytes of `[a-z0-9_-]` that start with a letter, so that the view `program.<id>` fits a view name |
+| `op` | string | `set`, `remove` or `params` |
+| `id` | string | Up to 55 bytes. Use a lowercase letter followed by characters from `[a-z0-9_-]`, or a qualified `operator.<id>.<n>` or `scene.<n>` identifier. |
 | `declaration` | object | `set` only: the program declaration without `wgsl` |
-| `scene` | string | `set` of a geometry output only: the scene name of the target panel |
+| `scene` | string | Target scene name. A geometry declaration requires it. Other declarations can omit it. |
 | `sha256` | string | `set` only: the SHA-256 of the source, 64 lowercase hex digits |
 
-The codecs check the parts of the declaration that size a buffer in the script, in this order: `output` with `kind` (`geometry` or `pixels`); for geometry, `part` (`points` or `lines`), `max_count` (1 to 1,000,000), `arrays` (unique names of `positions`, `colors`, `values` and `radii`, with `positions`) and an optional `entity` path; for pixels, `width` and `height` (1 to 2,048) and an optional `format` (`rgba8unorm`); then `inputs` (at most 8 objects `{var, source}`, `source` 1 to 255 bytes), `limits` (`time_ms` above 0 and at most 50, `memory_mb` 1 to 512, `every` 1 to 10,000), `workgroups` (three integers from 1 to 65,535) and `entry`. The script checks the hash against the source and refuses a mismatch with ERROR `bad_request`. Its sandbox checks the rest before any run.
+The codecs check the parts of the declaration that size a buffer in the script, in this order: `output` with `kind` (`geometry`, `pixels` or `tensor`) and, for a tensor, `shape`; for geometry, `part` (`points` or `lines`), `max_count` (1 to 1,000,000), `arrays` (unique names of `positions`, `colors`, `values` and `radii`, with `positions`) and an optional `entity` path; for pixels, `width` and `height` (1 to 2,048) and an optional `format` (`rgba8unorm`); then `inputs` (at most 8 objects `{var, source}`, `source` 1 to 255 bytes), `limits` (`time_ms` above 0 and at most 50, `memory_mb` 1 to 512, `every` 1 to 10,000), `workgroups` (three integers from 1 to 65,535) and `entry`. The script checks the hash against the source and refuses a mismatch with ERROR `bad_request`. Its sandbox checks the rest before any run.
 
 ### `program_state`
 
@@ -554,7 +554,7 @@ A producer keeps at most one unsent RESOURCE for each resource of each program a
 
 The capabilities below extend `CONTROLS`, `CONTROL`, and `CONTROL_REPLY`. They use the existing message type IDs in `sdk/c/include/caliper/live_net.h`.
 
-- **`text_params` (`CALIPER_NET_CAP_TEXT_PARAMS`):** Adds parameter type `text` (`CALIPER_NET_PARAM_TEXT`). Free-text parameter values hold valid UTF-8 without NUL characters and at most `CALIPER_NET_PARAM_TEXT_MAX` (4,096) bytes. Codecs enforce the same rules on both outbound and inbound `set` frames (`src/protocol/net/wire_controls.cpp`, `sdk/python/caliper/_wire_controls.py`, and `web/src/protocol/param-text.ts`).
+- **`text_params` (`CALIPER_NET_CAP_TEXT_PARAMS`):** Adds parameter type `text` (`CALIPER_NET_PARAM_TEXT`). Free-text parameter values hold valid UTF-8 without NUL characters and at most `CALIPER_NET_PARAM_TEXT_MAX` (4,096) bytes. Codecs enforce the same rules on both outbound and inbound `set` frames (`src/protocol/net/wire_controls.cpp`, `sdk/python/caliper/_wire_controls.py`, and `sdk/js/protocol/param-text.ts`).
 - **`interpretation` (`CALIPER_NET_CAP_INTERPRETATION`):** Adds `CONTROL` op `interpret` (`CALIPER_NET_OP_INTERPRET`). Both peers must announce `interpretation`. Requests carry `interpretation = {"version": 1, "method": ..., "params": ...}`. The producer queues work for a step boundary, replies `queued` at once, and later sends one deferred `CONTROL_REPLY` with the original `request_id` and status `ok` (with a structured `result` object) or `error`.
 - **`finished_runs` (`CALIPER_NET_CAP_FINISHED_RUNS`):** Adds run state `finished` to CONTROLS. A producer or hub sends `paused` to a peer without this capability. The wire minor version does not change.
 - **`eval_full_occlude` (`CALIPER_NET_CAP_EVAL_FULL_OCCLUDE`):** Adds occlusion to an instrument-owned full `run.eval` reply. The viewer and producer both announce this capability with `controls` and `interpretation`. The producer must have a sender and active model service that support the request.
@@ -617,7 +617,7 @@ A sender may include optional `stats` with three finite floats `[min, max, rms]`
 |---|---|---|
 | `sample_rate` | integer | Required integer in `8,000` to `192,000` Hz |
 | `data_view` | object | Empty object `{}` |
-| `stats` | array, optional | Three finite floats `[min, max, rms]` when present |
+| `stats` | array, optional | An empty array or three finite floats `[min, max, rms]` |
 | Section `data` | RAW `f32`, `[F, C]` | Little-endian interleaved PCM, `F >= 1`, `C` in `{1, 2}`, byte length `F * C * 4 <= 67,043,328` |
 | Section `stamp` | RAW `i64`, `[2]`, optional | `[step, wall_ns]` when peers negotiate `timelines` |
 

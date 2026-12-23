@@ -8,6 +8,7 @@
 // <workspace>/pieces/ and its size is inside its limit. Writes go to a fresh
 // hidden folder beside the version's folder and become the version with one
 // rename. The workspace lock serializes publication with demo updates.
+#include "core/jobs/job_control.h"
 #include "protocol/caliper_codes.gen.h"
 
 #include <compute/programs/sandbox.h>
@@ -16,9 +17,7 @@
 #include "core/names_gen.h"
 #include "core/session/piece_usage.h"
 #include "core/workspace/workspace_files.h"
-#if defined(CALIPER_HAVE_UI_VM)
-#include "runtime/interface_engine/ui_vm.h"
-#endif
+#include "core/blueprint/luau_checks.h"
 
 #include <algorithm>
 #include <atomic>
@@ -304,7 +303,10 @@ Error write_workspace_piece(const std::string& workspace, const blueprint::Piece
         if (!cp::check_piece_name(entry.first, 1).ok())
             return fail(cp::kPieceBadPath, "A sample names no input " + quote(entry.first) + ".");
     std::error_code ec;
-    caliper_workspace::WorkspaceLock lock(fs::u8path(workspace), ec);
+    // Copy, update and save run on the frame. Only a worker can wait for another process.
+    caliper_workspace::WorkspaceLock lock(fs::u8path(workspace), ec, {}, false);
+    if (ec == std::errc::resource_unavailable_try_again)
+        return fail(caliper_codes::kCommandBusy, "Another process holds the workspace.");
     if (ec) return fail(cp::kPieceBadPath, "Cannot lock the workspace: " + ec.message());
     fs::path root;
     if (Error e = pieces_root(workspace, true, &root)) return e;
@@ -576,7 +578,7 @@ CommandOutput piece_check(const json& args) {
 }
 
 CommandOutput piece_list(const json& args, const blueprint::Blueprint& blueprint, const std::string& workspace,
-                         const PieceLibrary& library) {
+                         const PieceLibrary& library, JobControl* control) {
     const std::optional<blueprint::PieceFrom> from = from_arg(args);
     const std::string match = str_arg(args, "match");
     auto wanted = [&](blueprint::PieceFrom f, const std::string& name) {
@@ -592,6 +594,7 @@ CommandOutput piece_list(const json& args, const blueprint::Blueprint& blueprint
             PieceUsage usage;
             usage_warning = saved_piece_usage(workspace, usage);
             for (const std::string& name : workspace_names(root)) {
+                if (control && control->cancelled()) return {};
                 if (!wanted(blueprint::PieceFrom::workspace, name)) continue;
                 for (std::uint32_t v : workspace_versions(root, name)) {
                     FoundPiece f = read_workspace_piece(root, name, v);
@@ -669,7 +672,7 @@ CommandOutput piece_copy(const json& args, const blueprint::Blueprint& blueprint
     blueprint::Piece copy = source.piece;
     std::map<std::string, std::string> samples;
     if (from == blueprint::PieceFrom::workspace) {
-        if (const auto v = cp::check_piece_manifest(copy); !v.ok())
+        if (const auto v = check_manifest(copy); !v.ok())
             return CommandOutput::fail(fail(v.code, v.message, v.where));
         if (Error e = inherit_samples(root, source.piece, copy, samples)) return CommandOutput::fail(e);
         if (Error e = check_samples(copy, samples)) return CommandOutput::fail(e);
@@ -752,7 +755,7 @@ CommandOutput update_workspace_piece(const json& args, const std::string& worksp
 namespace {
 
 CommandOutput piece_remove(const json& args, const blueprint::Blueprint& blueprint, const std::string& workspace,
-                           const PieceLibrary& library, bool retained_by_history) {
+                           const PieceLibrary& library, bool retained_by_history, JobControl* control) {
     const std::string name = str_arg(args, "name");
     const std::optional<std::uint32_t> version = version_arg(args);
     if (!version) return CommandOutput::fail(fail(cp::kPieceBadName, "piece.remove needs a version.", "args.version"));
@@ -782,6 +785,7 @@ CommandOutput piece_remove(const json& args, const blueprint::Blueprint& bluepri
     if (retained_by_history)
         return CommandOutput::fail(fail(cp::kPieceInUse, "Undo or Redo still needs " + name + " version " +
                                        std::to_string(*version) + ".", "args.name"));
+    if (control && !control->commit()) return {};  // Detachment makes the version unavailable.
     Error e = remove_workspace_piece(workspace, name, *version);
     if (e.code == cp::kPieceNotFound && library.find(name, *version))
         return CommandOutput::fail(fail(cp::kPieceReadOnly,
@@ -1090,7 +1094,7 @@ json check_piece_json(const json& piece_json, bool headers, blueprint::Piece* ou
     }
     blueprint::Piece piece = std::move(parsed.piece);
     // piece.check and piece.update take the name alone: a missing version is 1.
-    const cp::Verdict manifest = cp::check_piece_manifest(piece);
+    const cp::Verdict manifest = check_manifest(piece);
     if (!manifest.ok())
         messages.push_back(verdict_message(manifest, manifest.where == "ui.luau" ? "ui.luau" : "piece.toml"));
     for (const auto& [file, text] : piece.files) {
@@ -1114,18 +1118,16 @@ json check_piece_json(const json& piece_json, bool headers, blueprint::Piece* ou
             if (piece.draw) check_half(piece, resolved, cp::Half::draw, messages, passes, &draw_header);
             if (headers) result["headers"] = {{"derive", derive_header}, {"draw", draw_header}};
         }
-#if defined(CALIPER_HAVE_UI_VM)
-        if (piece.ui) {
+        if (const auto* checks = luau_checks(); piece.ui && checks) {
             if (auto it = piece.files.find("ui.luau"); it != piece.files.end() && !it->second.empty()) {
-                const caliper_ui::UiPieceAnalysis analysis = caliper_ui::analyze_ui_piece(it->second);
-                for (const caliper_ui::UiLintFinding& f : analysis.lint) {
+                const LuauAnalysis analysis = checks->analyze(it->second);
+                for (const LuauFinding& f : analysis.lint) {
                     messages.push_back(message("warning", f.code, f.message, "ui.luau",
                                                f.line > 0 ? static_cast<std::uint32_t>(f.line) : 0u,
                                                f.column > 0 ? static_cast<std::uint32_t>(f.column) : 0u));
                 }
             }
         }
-#endif
     }
     result["ok"] = !has_errors(messages);
     result["messages"] = std::move(messages);
@@ -1199,19 +1201,19 @@ CommandOutput piece_command(const CommandContext& context, const blueprint::Blue
 }
 
 CommandOutput piece_command(const CommandContext& context, const blueprint::Blueprint& blueprint, const std::string& workspace,
-                            const PieceLibrary& library, bool retained_by_history) {
+                            const PieceLibrary& library, bool retained_by_history, JobControl* control) {
     const std::string& name = context.invocation.name;
     const json& args = context.invocation.args;
     try {
         if (name == "piece.check") return piece_check(args);
-        if (name == "piece.list") return piece_list(args, blueprint, workspace, library);
+        if (name == "piece.list") return piece_list(args, blueprint, workspace, library, control);
         if (name == "piece.show") return piece_show(args, blueprint, workspace, library);
         if (name == "piece.copy") return piece_copy(args, blueprint, workspace, library);
         if (name == "piece.update") {
             auto after = args.contains("base_version") ? blueprint : blueprint::Blueprint{};
             return update_workspace_piece(args, workspace, library, after, {});
         }
-        if (name == "piece.remove") return piece_remove(args, blueprint, workspace, library, retained_by_history);
+        if (name == "piece.remove") return piece_remove(args, blueprint, workspace, library, retained_by_history, control);
     } catch (const std::exception& e) {
         return CommandOutput::fail(
             fail(caliper_codes::kPieceInternal, std::string("The piece command failed: ") + e.what()));

@@ -19,8 +19,8 @@ export PYTHONPATH=cmake-build-notorch/py
 Neither script opens a window by default. `bench_live.py` starts the viewer with `--headless`, an offscreen canvas
 that polls and draws about 50 times a second, and `--window` brings back the windowed viewer. `bench_show.py`
 renders window mode on the in-process offscreen canvas and starts the attach-mode viewer headless, and `--visible`
-brings back both windows. Each run is bounded: a row lasts its `--seconds` after its warm-up, and the viewer exits
-on its own after the row.
+brings back both windows. Each row samples the workload for `--seconds` after warm-up.
+The benchmark waits for attachment before the sample and closes its own viewer after the measurement.
 
 ## bench_live.py
 
@@ -92,9 +92,13 @@ python tools/bench/bench_load.py --mode rate --app cmake-build-release/caliper \
 
 Each switch pass starts the bundled demo from its landing page and selects all five tabs in the hidden app.
 The benchmark records the view state, load stages, and installed programs. Paused and ended passes use the default 400 steps.
-Each ended pass waits for a successful exit. For live passes, the Runs command uses the shipped script and arguments with 4,000 steps.
-An earlier five-tab run on the Mac Studio finished in 2.29 seconds, before a person could select all five tabs.
+Each state uses the same observation window. Five live passes gave a maximum publication delay of 6.10 seconds.
+Thus each sample covers up to seven seconds. A late publication gives an incomplete observation. It does not fail the run.
+Use `--passes` for more than one sample per state.
+Each ended pass waits for a successful exit. The stock run took 2.29 seconds for 400 steps on the Mac Studio.
+Five full observations need 35 seconds at most. At the measured rate, the next whole multiple of 400 steps is 6,400 steps.
+The live pass uses this estimate. It checks the run state at each tab.
 The work folder holds the original stage and frame logs. The results file contains the measured intervals and the status of each observation.
 
-Rate mode combines the twelve distinct WGSL program declarations from the five MNIST instruments into one blueprint.
+Rate mode combines all distinct WGSL program declarations from the five MNIST instruments into one blueprint.
 It measures the training rate across checkpoints where all programs ran. It also records the rate for the full training loop.

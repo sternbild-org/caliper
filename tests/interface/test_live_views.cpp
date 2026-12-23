@@ -92,8 +92,15 @@ struct Core {
     }
     ~Core() { if (core) caliper_core_shutdown(core); }
     void frames(int n) { for (int i = 0; i < n; ++i) caliper_core_frame(core); }
+    bool remove(const char* name) { return caliper_core_live_view_remove(core, name) == 1; }
+    bool read_done(const char* name) const { return caliper_core_live_view_read_done(core, name) == 1; }
     const char* err() const { return caliper_core_last_error(core); }
 };
+
+// The ImGui window that draws `name`.
+ImGuiWindow* window(const std::string& name) {
+    return ImGui::FindWindowByName((name + "###caliper.view." + name).c_str());
+}
 
 CaliperTensor tensor(void* data, CaliperDType dt, std::vector<int64_t> shape,
                      CaliperDeviceKind dev) {
@@ -170,11 +177,11 @@ void* ptr(id<MTLBuffer> b) { return (__bridge void*)b; }
 // Poll read_done with frames in between (bounded); never blocks the GPU.
 bool wait_read_done(Core& c, const char* name, int max_frames = 240) {
     for (int i = 0; i < max_frames; ++i) {
-        if (caliper_core_live_view_read_done(c.core, name)) return true;
+        if (c.read_done(name)) return true;
         c.frames(1);
         std::this_thread::sleep_for(std::chrono::milliseconds(1));
     }
-    return caliper_core_live_view_read_done(c.core, name) == 1;
+    return c.read_done(name);
 }
 
 bool has(const std::string& s, const char* sub) { return s.find(sub) != std::string::npos; }
@@ -275,7 +282,7 @@ TEST_CASE("live_views/heatmap: CPU payload at an offset is byte-exact; telemetry
     // the time from the stamp to the read of the info.
     CHECK(vi.latency_ms >= (double)ago_ns * 1e-6);
     CHECK(vi.latency_ms <= since_stamp_ms);
-    CHECK(caliper_core_live_view_read_done(c.core, "act") == 1);
+    CHECK(c.read_done("act"));
 
     const std::vector<uint8_t> ref = map_ref(r, W, H, 0, 0.0f, 1.0f);
     CHECK(readback(c.core, "act", W, H) == ref);
@@ -310,7 +317,7 @@ TEST_CASE("live_views/heatmap: CPU payload at an offset is byte-exact; telemetry
     CHECK(caliper_core_live_view_remove(c.core, "act") == 1);
     CHECK(caliper_core_live_view_count(c.core) == 0);
     CHECK(caliper_core_view_count(c.core) == 0);
-    CHECK(caliper_core_live_view_read_done(c.core, "act") == 1);   // unknown view
+    CHECK(c.read_done("act"));   // unknown view
 }
 
 TEST_CASE("live_views/heatmap: METAL shared MTLBuffer at a nonzero offset is zero-copy; "
@@ -353,7 +360,7 @@ TEST_CASE("live_views/heatmap: METAL shared MTLBuffer at a nonzero offset is zer
     s.seq = 3;
     s.flags |= CALIPER_LIVE_APPLY_WAIT_GPU;
     REQUIRE(caliper_core_live_apply(c.core, &s) == 1);
-    CHECK(caliper_core_live_view_read_done(c.core, "m") == 1);
+    CHECK(c.read_done("m"));
     CHECK(info(c.core, "m").updates == 3);
 }
 
@@ -492,7 +499,7 @@ TEST_CASE("live_views/points: categorical labels draw exact palette colours; the
     CHECK(info(c.core, "emb").seq == 2);
     CHECK(wait_read_done(c, "emb"));
     c.frames(2);
-    CHECK(caliper_core_live_view_read_done(c.core, "emb") == 1);   // the current payload alone is not "previous"
+    CHECK(c.read_done("emb"));   // the current payload alone is not "previous"
 
     // WAIT_GPU (tests): return only once the superseded payload's last frame retired.
     c.frames(1);
@@ -501,7 +508,7 @@ TEST_CASE("live_views/points: categorical labels draw exact palette colours; the
     s.flags = CALIPER_LIVE_APPLY_WAIT_GPU;
     s.seq = 3;
     REQUIRE(caliper_core_live_apply(c.core, &s) == 1);
-    CHECK(caliper_core_live_view_read_done(c.core, "emb") == 1);
+    CHECK(c.read_done("emb"));
     CHECK(info(c.core, "emb").updates == 3);
 }
 
@@ -575,7 +582,7 @@ TEST_CASE("live_views/points: 3-D continuous colormap and CPU-staged payloads dr
     }
     CHECK(fg > 0);
     CHECK(in_lut == fg);
-    CHECK(caliper_core_live_view_read_done(c.core, "cloud") == 1);
+    CHECK(c.read_done("cloud"));
 }
 
 // The orbit camera of a 3-D points view, which the scene core keeps (live_points.h).
@@ -867,7 +874,7 @@ TEST_CASE("live_views/histogram: bin counts round-trip; range from stats") {
     REQUIRE(n == (size_t)B);
     for (int i = 0; i < B; ++i) CHECK(out[i] == (float)(i * i));
     CHECK(info(c.core, "grad").count == B);
-    CHECK(caliper_core_live_view_read_done(c.core, "grad") == 1);
+    CHECK(c.read_done("grad"));
     c.frames(3);
 }
 
@@ -1059,10 +1066,39 @@ TEST_CASE("live_views/windows: every kind draws windowed with hover and drag inp
     CHECK(caliper_core_live_view_count(c.core) == 4);
     // Live points: the current payload is drawn every redraw, still read_done
     // (nothing superseded).
-    CHECK(caliper_core_live_view_read_done(c.core, "pts") == 1);
+    CHECK(c.read_done("pts"));
 }
 
 // ---------------------------------------------------------------------------
+TEST_CASE("live_views/windows: a view that replaces another takes its cell and draws in its first frame") {
+    Core c(320, 240);
+    if (!c.gpu) CALIPER_SKIP_NO_GPU("no embeddable Metal GPU: " << c.err());
+    // The layout that an earlier start with the same data folder saved. ImGui hides the first frame of
+    // a window whose size comes from the saved layout.
+    ImGui::LoadIniSettingsFromMemory("[Window][caliper.view.second]\nPos=100,90\nSize=120,100\n");
+    std::vector<float> values = ramp(8, 8);
+    CaliperTensor t = tensor(values.data(), CALIPER_DT_F32, {8, 8}, CALIPER_DEV_CPU);
+
+    CaliperLiveSnapshot first = snap("first", CALIPER_LIVE_KIND_HEATMAP, &t);
+    REQUIRE(caliper_core_live_apply(c.core, &first) == 1);
+    c.frames(1);
+    const ImGuiWindow* w = window("first");
+    REQUIRE(w);
+    const ImVec2 pos = w->Pos, size = w->Size;
+
+    REQUIRE(c.remove("first"));
+    CaliperLiveSnapshot second = snap("second", CALIPER_LIVE_KIND_HEATMAP, &t);
+    REQUIRE(caliper_core_live_apply(c.core, &second) == 1);
+    c.frames(1);
+    w = window("second");
+    REQUIRE(w);
+    CHECK_FALSE(w->Hidden);
+    CHECK(w->Pos.x == pos.x);
+    CHECK(w->Pos.y == pos.y);
+    CHECK(w->Size.x == size.x);
+    CHECK(w->Size.y == size.y);
+}
+
 TEST_CASE("live_views/interaction: a drag in the plot pans the view and leaves its window; "
           "the title bar moves the window; the wheel zooms; a double click fits and follows") {
     Core c(960, 720);
@@ -1111,7 +1147,6 @@ TEST_CASE("live_views/interaction: a drag in the plot pans the view and leaves i
         for (int k = 1; k <= 4; ++k) move(x + dx * k / 4, y + dy * k / 4);
         button(false);
     };
-    auto window = [](const char* label) { return ImGui::FindWindowByName(label); };
     auto window_of = [](const caliper_live_views::View* v) {
         return std::vector<double>(v->geo_window, v->geo_window + 4);
     };
@@ -1120,7 +1155,7 @@ TEST_CASE("live_views/interaction: a drag in the plot pans the view and leaves i
     caliper_live_views::View* hv = caliper_live_views::find(c.core, "heat");
     REQUIRE(hv != nullptr);
     REQUIRE(hv->geo_valid);
-    ImGuiWindow* hw = window("heat###caliper.view.heat");
+    ImGuiWindow* hw = window("heat");
     REQUIRE(hw != nullptr);
     const ImVec2 hpos = hw->Pos;
     const std::vector<double> fit = window_of(hv);
@@ -1153,7 +1188,7 @@ TEST_CASE("live_views/interaction: a drag in the plot pans the view and leaves i
     REQUIRE(lv != nullptr);
     REQUIRE(lv->geo_valid);
     CHECK(lv->follow);
-    ImGuiWindow* lw = window("loss###caliper.view.loss");
+    ImGuiWindow* lw = window("loss");
     REQUIRE(lw != nullptr);
     const ImVec2 lpos = lw->Pos;
     const std::vector<double> lfit = window_of(lv);
@@ -1559,9 +1594,10 @@ TEST_CASE("live_views/hover: a CPU payload is copied at apply, so hover reads va
 // staged once per buffer; series and histogram values are copied at apply.
 namespace {
 caliper_stats::ViewCopies copies_of(CaliperCore* core, const char* name) {
-    caliper_stats::ViewCopies v{};
-    caliper_stats::view_copies(core, name, &v);
-    return v;
+    CaliperViewCopies v{};
+    v.struct_size = sizeof(v);
+    REQUIRE(caliper_core_view_copies(core, name, &v));
+    return {{v.copies, v.copy_bytes}, {v.last_copies, v.last_copy_bytes}};
 }
 }  // namespace
 
@@ -1715,35 +1751,41 @@ TEST_CASE("live_views/frame stats: CALIPER_METAL_STATS records frame and GPU tim
         CaliperLiveSnapshot sp = snap("pts", CALIPER_LIVE_KIND_POINTS, &tp);
         caliper_host::HostRenderer::FrameStats fs;
         REQUIRE(caliper_stats::frame_stats(c.core, &fs, true));   // a fresh window
-        for (int i = 0; i < 5; ++i) {
-            REQUIRE_MESSAGE(caliper_core_live_apply(c.core, &sh) == 1, c.err());
-            REQUIRE_MESSAGE(caliper_core_live_apply(c.core, &sp) == 1, c.err());
-            c.frames(1);
-        }
-        CHECK(wait_read_done(c, "hm"));
-        // GPU times arrive on Metal completion threads. This 10 s hang guard stops a stuck test, and only a failure reaches it.
-        for (int i = 0; i < 2000; ++i) {
-            REQUIRE(caliper_stats::frame_stats(c.core, &fs, false));
-            if (fs.update_gpu_n >= 5 && fs.draw_gpu_n >= 1 && fs.frame_gpu_n >= 4) break;
-            std::this_thread::sleep_for(std::chrono::milliseconds(5));
-        }
+        REQUIRE_MESSAGE(caliper_core_live_apply(c.core, &sh) == 1, c.err());
+        REQUIRE_MESSAGE(caliper_core_live_apply(c.core, &sp) == 1, c.err());
+        // The offscreen canvas waits for Metal completion. The points view
+        // uses a separate draw submission, which its readback waits for.
+        caliper_core_frame(c.core);
+        const auto points = info(c.core, "pts");
+        REQUIRE_MESSAGE(!readback(c.core, "pts", points.width, points.height).empty(), c.err());
+        // The next frame collects the completed draw and measures the interval.
+        caliper_core_frame(c.core);
+        CHECK(c.read_done("hm"));
+        CaliperFrameStats snapshot{};
+        // A short output buffer must not reset the window before the caller can read it.
+        CHECK_FALSE(caliper_core_frame_stats(c.core, &snapshot, true, nullptr, nullptr));
+        snapshot.struct_size = sizeof(snapshot);
+        using Counts = std::map<std::string, uint64_t>;
+        Counts paths;
+        REQUIRE(caliper_core_frame_stats(c.core, &snapshot, false, [](void* data, const char* path, uint64_t n) {
+            static_cast<Counts*>(data)->emplace(path, n);
+        }, &paths));
+        REQUIRE(snapshot.recorded);
         REQUIRE(caliper_stats::frame_stats(c.core, &fs, true));
-        // The loop drew five frames, and wait_read_done draws one more for each
-        // check that found the read not done.
-        CHECK(fs.frames >= 5);
+        CHECK(fs.frames == 2);  // The draw and the frame that collects it.
         CHECK(fs.frame_ms_p50 > 0.0);
         CHECK(fs.frame_ms_p99 >= fs.frame_ms_p50);
         CHECK(fs.frame_ms_max >= fs.frame_ms_p99);
-        // The loop above waits for several samples, but a slow machine can end it with fewer, and the
-        // renderer drops a sample that is not above 0 ms. One sample of each kind proves the path.
+        // The renderer discards zero durations. One sample proves each path.
         CHECK(fs.update_gpu_n >= 1);
         CHECK(fs.update_gpu_ms_p50 > 0.0);
         CHECK(fs.draw_gpu_n >= 1);
         CHECK(fs.frame_gpu_n >= 1);
         std::map<std::string, uint64_t> upd(fs.updates.begin(), fs.updates.end());
-        // Each of the five applies of the METAL heatmap encodes its one update
-        // at once (MetalRenderer::stats_update), thus the count is exact.
-        CHECK(upd["compute-imported"] == 5);
+        CHECK(paths == upd);
+        CHECK(snapshot.frame_ms_p50 == fs.frame_ms_p50);
+        // The heatmap apply encodes one update.
+        CHECK(upd["compute-imported"] == 1);
         // The points draw through the graphics layer, not as a renderer update: their GPU time
         // reaches the view-draw series above (HostRenderer::note_draw_gpu_ms), and no update by path.
         CHECK(upd.count("primitives-imported") == 0);
@@ -1835,7 +1877,7 @@ TEST_CASE("live_views/scene: the up mode and the scale bar option survive a clos
     REQUIRE(sv->switch_up(cs::Axis::PosZ));
     sv->set_scale_bar(false);
     c.frames(2);
-    REQUIRE(caliper_core_live_view_remove(c.core, "world") == 1);
+    REQUIRE(c.remove("world"));
     CHECK(caliper_live_views::scene_view(c.core, "world") == nullptr);
     // Opened again, now with the scene's up at -y: the remembered mode wins, and the option stays off.
     sv = open_scene(c.core, "-y");
@@ -1853,7 +1895,7 @@ TEST_CASE("live_views/scene: the up mode and the scale bar option survive a clos
     CHECK(std::get<cs::Orbit>(sv->camera()).up == cs::Axis::NegY);
     CHECK_FALSE(sv->scale_bar_on());
     // Closed after the reset, it opens about the scene's up again.
-    REQUIRE(caliper_core_live_view_remove(c.core, "world") == 1);
+    REQUIRE(c.remove("world"));
     sv = open_scene(c.core, "+z");
     c.frames(2);
     CHECK(sv->up_mode() == cs::Axis::PosZ);

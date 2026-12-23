@@ -1,6 +1,6 @@
 # Caliper MCP
 
-Caliper MCP (`caliper-mcp`) is the Model Context Protocol server that lets an outside agent drive Caliper App. The agent can be Claude Code, Codex, or a program of your own. The agent starts `caliper-mcp` as a stdio server. The server exposes one tool per command of the command layer plus read-only resources. It executes each tool call through [Caliper API](http-api.md) on the loopback address. The [Side Chat](side-chat.md) hands the same executable to its chat agent.
+Caliper MCP (`caliper-mcp`) is the Model Context Protocol server that lets an outside agent drive Caliper App. The agent can be Claude Code, Codex, or a program of your own. The agent starts `caliper-mcp` as a stdio server. The server exposes tools for commands available to agents, a local `tool_schema` tool and read-only resources. App commands use [Caliper API](http-api.md) on loopback. The server answers `tool_schema` locally. The [Side Chat](side-chat.md) hands the same executable to its chat agent.
 
 ## Requirements
 
@@ -9,15 +9,14 @@ Caliper MCP (`caliper-mcp`) is the Model Context Protocol server that lets an ou
 
 While the HTTP interface runs, the app writes the **connection file** (`api.json`) in the app-data folder ([Folders and Environment](../reference/folders-and-environment.md#app-data-folder)) with mode 0600. An example path is `~/Library/Application Support/Caliper/api.json` on macOS. The app removes the file when it exits.
 
-The file holds the address and token for outside agents. That token runs commands as origin `mcp`. Each edit an outside agent makes to the open blueprint waits on an approval card in the app until you approve or deny it. The same rule holds for each command that deletes or overwrites saved data ([Command Origin](http-api.md#command-origin)). Your session token runs commands without review. The app prints it on the start line or reads it from your token file (`--api-token-file`). The app writes it to no file, and `caliper-mcp` never needs it.
+The file holds the address and token for outside agents. That token runs commands as origin `mcp`. In Ask mode, edits to the open blueprint wait for approval unless a session rule or a saved rule permits them. Accept edits and Allow all permit ordinary edits without a card. Deletion depends on the permission mode. Overwriting a saved instrument still requires approval in Allow all ([Command Origin](http-api.md#command-origin)). Your session token runs commands without review. The app prints it on the start line or reads it from your token file (`--api-token-file`). The app writes it to no file, and `caliper-mcp` never needs it.
 
-`caliper-mcp` reads `api.json` on every call, thus its configuration needs no token or key. It also follows an app that restarts on another port. It locates the file as the app does: `--api-file` if given, otherwise `$CALIPER_DATA_DIR/api.json`, otherwise `api.json` in the OS app-data folder. Thus an agent configured once works with every run of the app that uses the same app-data folder.
+For app calls, `caliper-mcp` reads the connection file. The client configuration needs no token or key. It also follows an app that restarts on another port. It locates the file as the app does: `--api-file` if given, otherwise `$CALIPER_DATA_DIR/api.json`, otherwise `api.json` in the OS app-data folder. Thus an agent configured once works with every run of the app that uses the same app-data folder.
 
 ## Command Line
 
 ```text
 caliper-mcp [--api-file <path>] [--docs <dir>] [--sdk <dir>] [--origin mcp|agent]
-            [--command-timeout <seconds>]
 caliper-mcp --version | --help
 ```
 
@@ -27,13 +26,12 @@ caliper-mcp --version | --help
 | `--docs <dir>` | Folder of documentation pages served as `caliper://docs/...` resources, such as the repository `docs` folder |
 | `--sdk <dir>` | Folder of Caliper SDK headers served as `caliper://sdk/...` resources |
 | `--origin mcp` or `agent` | Origin stated by calls. The app derives origin from the token, thus this flag only repeats it. The side chat passes `agent` |
-| `--command-timeout <seconds>` | Maximum call duration, from 1 to 3600 seconds. The default is 130 because a call may wait up to 120 seconds for approval |
 
 Standard output carries Model Context Protocol messages only. Diagnostics go to standard error, and each line starts with `caliper-mcp:`. A usage error, or a missing `--docs` or `--sdk` folder, exits with 2.
 
 ## Agent Configuration
 
-Every Model Context Protocol client needs the same inputs for a stdio server: the absolute path of `caliper-mcp` and its arguments. When the app uses a custom app-data folder, the client also needs `CALIPER_DATA_DIR` in its environment.
+Configure the stdio client to start `caliper-mcp`. Command-line arguments are optional. For a custom app-data folder, set `CALIPER_DATA_DIR` or specify the connection file with `--api-file`.
 
 **Claude Code** keeps project servers in `.mcp.json` at the project root:
 
@@ -49,7 +47,7 @@ Every Model Context Protocol client needs the same inputs for a stdio server: th
 }
 ```
 
-Add the same entry from a terminal with `claude mcp add --transport stdio --scope project caliper -- /absolute/path/to/caliper-mcp --docs /absolute/path/to/caliper/docs`. The tool timeout of Claude Code exceeds 130 seconds, thus calls that wait for approval need no extra setting.
+The client also accepts the same executable and arguments through its `mcp add` command.
 
 **Codex** keeps servers in `~/.codex/config.toml`, or in `.codex/config.toml` of a trusted project:
 
@@ -57,13 +55,14 @@ Add the same entry from a terminal with `claude mcp add --transport stdio --scop
 [mcp_servers.caliper]
 command = "/absolute/path/to/caliper-mcp"
 args = ["--docs", "/absolute/path/to/caliper/docs"]
-tool_timeout_sec = 140
 
 [mcp_servers.caliper.env]
 # CALIPER_DATA_DIR = "/path/to/the/app-data/folder"
 ```
 
-`tool_timeout_sec` matters. Codex stops a tool call after 60 seconds by default, shorter than the 120-second approval window.
+When a command needs review, the tool returns `command.needs_approval` and `error.approval` at once.
+Read [approval events](run-control-and-events.md#approval-events) with `events_wait` and the output with `approval_result`.
+The card has no time limit. A client can reconnect and read the same pending request.
 
 **Custom clients** start `caliper-mcp` as a child process and write one JSON-RPC message per line to standard input. The messages are `initialize` (revision 2025-11-25 or 2025-06-18), `notifications/initialized`, then `tools/list` and `tools/call`. The server also serves revision 2026-07-28, which omits the handshake. See `examples/mnist/` for the MNIST example and agent workflow.
 
@@ -77,7 +76,7 @@ Workspace instrument tools include `app_instruments`, `instrument_save`, `instru
 
 Control tools (`control_create`, `control_patch`, `control_remove`) edit open blueprint controls as [Blueprint Format](../builder/blueprint-format.md) describes. Run tools (`run_state`, `run_set_param`, `run_action`, `run_pause`) act on the attached script and require approval in Ask and Accept edits modes. `events_wait` reads app events and holds until an event arrives or `timeout_s` ends (at most 60 seconds), while `caliper-mcp` adds its HTTP call margin. `panel_create` accepts the `scene` primitive, and without the app all run tools fail with `command.not_available` ([Run Control and Events](run-control-and-events.md)).
 
-Five tools manage workspace scripts: `run_list`, `run_start`, `run_fork`, `run_stop`, and `run_logs`. `run_start` waits for an approval card in Ask and Accept edits modes because it executes Python code. `run_fork` refuses with `run.fork_unavailable` ([Managed Runs](managed-runs.md#fork)). Eight tools handle GPU programs and interventions: `program_create`, `program_patch`, `program_remove`, and `program_status` ([GPU Programs](gpu-programs.md)), plus `intervene_points`, `intervene_set`, `intervene_clear`, and `intervene_list` ([Intervention Commands](run-control-and-events.md#intervention-commands)). `events_wait` also accepts kind `program`.
+Five tools manage workspace scripts: `run_list`, `run_start`, `run_fork`, `run_stop`, and `run_logs`. `run_start` returns an approval ID in Ask and Accept edits modes because it executes Python code. `run_fork` refuses with `run.fork_unavailable` ([Managed Runs](managed-runs.md#fork)). Eight tools handle GPU programs and interventions: `program_create`, `program_patch`, `program_remove`, and `program_status` ([GPU Programs](gpu-programs.md)), plus `intervene_points`, `intervene_set`, `intervene_clear`, and `intervene_list` ([Intervention Commands](run-control-and-events.md#intervention-commands)). `events_wait` also accepts kind `program`.
 
 Scene and state tools cover interactive inspection: `entity_set`, `entity_remove`, `camera_get`, `camera_set`, `camera_save`, `state_create`, `state_patch`, `state_remove`, `state_set`, `state_get`, `selection_set`, `selection_get`, `control_set`, `cursor_get`, `cursor_set`, `cursor_step`, `annotation_set`, `annotation_remove`, and `layout_lock` ([Scene and State Tools](scene-and-state-tools.md)). `panel_create` and `panel_patch` also accept `closable`, `entity`, `annotation`, `legend`, `box`, `views`, `select`, `format`, and `fields`. `control_create` and `control_patch` accept `closable`, `blueprint_new` and `blueprint_set_text` accept optional `staged` to hold drafts offscreen, `source_add` accepts `window`, `surface`, `path`, and `history`, and `layout_set` accepts `shares` and `mins`. `panel_data` returns `data.cursor` and, for a scene, each entity with array shapes, ranges, and values.
 
@@ -97,7 +96,7 @@ An edit you approve after the connection closes gets a separate undo step. An au
 
 Every failure returns as a tool error (`isError: true`) with one text block holding `{"error": {"code", "message", "where"}}`. Codes fall into two groups:
 
-- Command layer codes, such as `command.denied` when you deny a card and `command.approval_timeout` when a card expires after 120 seconds.
+- A denial returns `command.denied`. Command cancellation returns `command.cancelled`. Session closure returns `command.shutdown`.
 - `caliper-mcp` codes, such as `mcp.no_api_file` when the app does not serve Caliper API, `mcp.app_unreachable` when nothing answers on the port in `api.json`, and `mcp.unknown_tool` or `mcp.bad_schema_path` when `tool_schema` receives an unknown tool name or schema path.
 
 Approval behavior depends on the mode set for Caliper MCP clients in app settings (⌘,, under Permissions):

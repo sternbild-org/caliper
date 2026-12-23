@@ -27,6 +27,7 @@ add_library(caliper_builder_session STATIC
     control_edit.cpp
     event.cpp
     event_ring.cpp
+    command_jobs.cpp
     intervene_commands.cpp
     evaluation_scope.cpp
     line_diff.cpp
@@ -80,10 +81,6 @@ target_link_libraries(caliper_builder_session
     PUBLIC caliper_builder_blueprint caliper_builder_programs caliper_builder_catalog caliper_builder_commands
            caliper_builder_loaders caliper_builder_operators caliper_builder_text nlohmann_json::nlohmann_json
     PRIVATE caliper_workspace_files Threads::Threads tomlplusplus::tomlplusplus)
-if(TARGET caliper_ui_vm)
-    target_link_libraries(caliper_builder_session PRIVATE caliper_ui_vm)
-    target_compile_definitions(caliper_builder_session PRIVATE CALIPER_HAVE_UI_VM=1)
-endif()
 target_compile_features(caliper_builder_session PUBLIC cxx_std_17)
 if(NOT MSVC)
     target_compile_options(caliper_builder_session PRIVATE -Wall -Wextra)
@@ -131,7 +128,7 @@ caliper_builder_add_tests(session
         tests/test_panel_snapshot.cpp
         tests/test_page_snapshot.cpp
         tests/test_served_sources.cpp
-        tests/test_command_server.cpp
+        "${_caliper_repo_root}/tests/commands/test_command_server.cpp"
         tests/test_acceptance.cpp
         tests/test_agent_modes.cpp
         tests/test_interactive_commands.cpp
@@ -153,7 +150,4 @@ if(TARGET caliper_builder_session_tests)
     target_compile_definitions(caliper_builder_session_tests PRIVATE
         CALIPER_BUILDER_HOST_EXE="$<TARGET_FILE:caliper-builder-host>"
         CALIPER_BUILDER_TEST_PYTHON="${CALIPER_BUILDER_TEST_PYTHON}")
-    if(TARGET caliper_ui_vm)
-        target_compile_definitions(caliper_builder_session_tests PRIVATE CALIPER_HAVE_UI_VM=1)
-    endif()
 endif()

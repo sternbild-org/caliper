@@ -13,9 +13,9 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
-import { CALIPER_COLORMAP_CASES } from '../src/env.gen.js';
-import { type ColormapCase, readColormapCases } from './colormap_cases.js';
-import { expect, REPO, serve, test } from './util.js';
+import { CALIPER_COLORMAP_CASES } from '../../sdk/js/env.gen.js';
+import { type ColormapCase, readColormapCases } from '../../tests/support/browser/colormap_cases.js';
+import { expect, REPO, serve, test } from '../../tests/support/browser/util.js';
 
 const GEN = path.join(REPO, 'src', 'gpu', 'shaders', 'generated');
 type Prog = { name: string; test_only: boolean; pairs: [string, string][]; bindings: unknown[]; entries: { name: string; stage: string }[] };

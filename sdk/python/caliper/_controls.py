@@ -31,6 +31,8 @@ import threading
 import time
 import warnings
 
+from . import _interpret_protocol as protocol
+from ._machine_budget import CleanStop
 from ._codes_gen import INTERPRET_STOPPED, INTERPRET_UNSUPPORTED
 from ._controls_interventions import (
     Interventions,
@@ -340,10 +342,6 @@ class Controls(_SelectionMixin, _InterventionsMixin):
         self._npending = 0
         return True
 
-    def _resource_stop(self, error) -> bool:
-        service = self.interpretation_service
-        return service is not None and isinstance(error, getattr(service, "stop_exception", ()))
-
     def _raise_resource_stop(self) -> None:
         failure = getattr(self.interpretation_service, "failure", None)
         if failure is not None:
@@ -353,10 +351,10 @@ class Controls(_SelectionMixin, _InterventionsMixin):
         try:
             self._raise_resource_stop()
             self._service_work()
-        except Exception as error:
-            if self._resource_stop(error):
+        except CleanStop as error:
+            if self.interpretation_service is not None:
                 self.interpretation_service.stop(error, self.n)
-                self._terminate_actions(error)
+            self._terminate_actions(error)
             raise
 
     @staticmethod
@@ -406,10 +404,8 @@ class Controls(_SelectionMixin, _InterventionsMixin):
             try:
                 ok, text = self._run_action(a)
                 self._raise_resource_stop()
-            except BaseException as error:
-                if self._resource_stop(error):
-                    self.interpretation_service.stop(error, self.n)
-                    self._action_replies(a, waiters, False, self._stop_message(error))
+            except CleanStop as error:
+                self._action_replies(a, waiters, False, self._stop_message(error))
                 raise
             finally:
                 with self.lock:
@@ -432,7 +428,7 @@ class Controls(_SelectionMixin, _InterventionsMixin):
         try:
             r = a.fn()
         except Exception as e:
-            if self._resource_stop(e):
+            if isinstance(e, CleanStop):
                 raise
             text = _cut(f"{type(e).__name__}: {e}", TEXT_MAX)
             warnings.warn(f"caliper: action {a.name!r} raised {text}", RuntimeWarning,
@@ -700,7 +696,6 @@ class Controls(_SelectionMixin, _InterventionsMixin):
                                   error={"code": code, "message": text}).to_meta()
 
         if op == "interpret":
-            from . import _interpret_protocol as protocol
             method = msg.interpretation["method"]
             if method not in protocol.READ_METHODS:
                 if not route.transport.may_control(conn):
@@ -709,12 +704,10 @@ class Controls(_SelectionMixin, _InterventionsMixin):
                 service = self.eval_service
                 if service is None:
                     return error(INTERPRET_UNSUPPORTED, "The run has no model evaluation service.")
-                from ._watch_eval import Refused as refused_cls
             else:
                 service = self.interpretation_service
                 if service is None:
                     return error(INTERPRET_UNSUPPORTED, "The run has no interpretation service.")
-                from .interp._service import Refused as refused_cls
 
             def completed(status, result, refused):
                 route._reply(conn, w.ControlReply(rid, op, status, result=result, error=refused).to_meta())
@@ -734,7 +727,7 @@ class Controls(_SelectionMixin, _InterventionsMixin):
                         msg.interpretation, completed, acknowledge=queued, section=msg.eval_section)
                 else:
                     status, result = service.submit(msg.interpretation, completed, acknowledge=queued)
-            except refused_cls as exc:
+            except protocol.Refused as exc:
                 return error(exc.code, str(exc))
             finally:
                 with self.lock:

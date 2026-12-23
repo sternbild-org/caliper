@@ -18,7 +18,9 @@ Preserved device handles let GPU programs and `Caliper::Embed` read Metal buffer
 
 ## Tensor View Descriptors
 
-`TensorView` is a plain C++17 value struct declared in `<caliper/caliper.hpp>`. It supports eight element types (`F32`, `F16`, `BF16`, `I64`, `I32`, `U8`, `U16`, `U32`) and three device kinds (`CPU`, `Metal`, `CUDA`).
+`TensorView` is a C++17 value type in `<caliper/caliper.hpp>`. It supports eight element types (`F32`, `F16`, `BF16`, `I64`, `I32`, `U8`, `U16`, `U32`). The installed header contains the device kinds from `registry/devices.toml`.
+
+The LibTorch adapter reads the framework name from the tensor and finds its storage representation in the generated table. A device pointer includes the offset of the view. A buffer object needs a separate byte offset. The local sender checks the native adapter at the tensor index before it reserves a slot for a stream.
 
 Three static factories cover common layouts:
 
@@ -58,7 +60,7 @@ The header-only adapter `<caliper/torch.hpp>` provides `caliper::from_torch(cons
 | Input Device | Copy at Conversion | Ownership and Host Copy |
 |---|---|---|
 | CPU | Zero bytes | Wraps `data_ptr()` and retains a `std::shared_ptr<torch::Tensor>` owner |
-| MPS (Apple Metal) | Zero bytes when contiguous | Wraps `storage().data()` as `MTLBuffer` with `storage_offset()` byte offset and attaches lazy `to_cpu` |
+| MPS (Apple Metal) | Zero bytes for a contiguous tensor with a directly supported dtype | Wraps `storage().data()` as `MTLBuffer` with byte offset `storage_offset() * dtype_size(dt)` and attaches lazy `to_cpu` |
 | CUDA | Zero host bytes | Retains the device tensor for direct Linux snapshots and provides lazy host access |
 
 For non-contiguous MPS tensors, `from_torch()` calls `.contiguous()` once on the GPU before it reads `storage().data()`. It never calls `.cpu()` or `.item()` during conversion.

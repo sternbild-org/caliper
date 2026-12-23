@@ -58,8 +58,8 @@ The public C and C++ headers of Caliper SDK and Caliper C++ stand below every la
 
 | Folder | Holds | Can Use |
 |---|---|---|
-| `sdk/` | One folder for each interface for other code: Caliper SDK for instruments, Caliper Py, Caliper C++ and the C headers of the embed library | `protocol`, `compute` and the public headers |
-| `web/` | Caliper JS and the WebAssembly build that Caliper Web runs | `protocol`, `compute`, `core`, `gpu`, `runtime` |
+| `sdk/` | Caliper SDK for instruments, Caliper Py, Caliper JS, Caliper C++ and the C headers of the embed library | `protocol`, `compute` and the public headers |
+| `web/` | Caliper Web pages, the browser build and the WebAssembly module | Caliper JS, `protocol`, `compute`, `core`, `gpu`, `runtime` |
 | `examples/` | Built-in demos and example instruments | `sdk/` |
 | `tests/` | Tests that span modules, in one folder for each kind, and the shared fixtures | Every layer |
 | `tools/` | Build, package, CI, check and generator scripts | Product code uses none of it |
@@ -67,7 +67,30 @@ The public C and C++ headers of Caliper SDK and Caliper C++ stand below every la
 
 [Test Structure](testing.md#test-structure) gives the folders of module tests, of tests that span modules and of shared fixtures. [Test Suite Design](testing.md#test-suite-design) gives the kinds of tests and their rules.
 
-Standard tools check the boundaries, and the project writes no checker of its own. The `checkdeps` tool of Chromium reads one `DEPS` file in each layer folder and checks every C and C++ include line. CMake target scope checks the links, because a layer target links only the targets that the table allows. Import Linter checks the layers of Caliper Py, and the ESLint rule `import/no-restricted-paths` checks the TypeScript of `web/`. [Code Conventions](code-conventions.md#file-placement-and-includes) gives the placement, include and import rules that follow from the layers.
+Standard tools check the boundaries. Chromium `checkdeps` reads the `DEPS` files of each layer and its modules and checks each C and C++ include. The `PUBLIC_HEADER` property of each CMake target defines the public interface of its module. The include check reads this property. CMake target scope checks the links, because a layer target links only the targets that the table allows. Import Linter checks the layers of Caliper Py. The ESLint rule `import/no-restricted-paths` checks the boundary between `sdk/js/` and `web/`.
+
+The standard tools do not check platform conditions. The platform check uses `tools/git_base.py` to compare the count for each condition with the count at the base commit. [Code Conventions](code-conventions.md#file-placement-and-includes) gives the placement, include and import rules that follow from the layers.
+
+### Module Dependencies
+
+The module that owns a concept sits below its users. A mutual include makes each module require the headers of its user. The table gives the directions that `checkdeps` enforces within a layer. The rules cover module tests because these tests must compile with the dependencies of their module.
+
+| Layer | User | Owner | Reason |
+|---|---|---|---|
+| `protocol` | `net` | `base` | The hub uses the memory budget and pressure signals to limit the data it keeps. |
+| `runtime` | `blueprint_runtime` | `loading` | A blueprint draw uses the progress and covers of the page. |
+| `runtime` | `instrument_process` | `instrument_host` | The loader owns the session and its lifetime. |
+| `runtime` | `live` | `interface_engine` | The scene provides the viewport for a piece. |
+| `runtime` | `interface_engine` | `loading` | A panel reports its load stage to the page. |
+| `runtime` | `live` | `scene` | The scene controller applies pointer motion to the camera. |
+| `app` | `builder` | `alive` | The builder draws the activity indicators that `alive` maintains. |
+| `app` | `alive` | `chat` | The indicators read the header and items of the conversation. |
+| `app` | `builder` | `api` | The session uses the response format of the launch command. |
+| `app` | `api` | `shell` | The server sends diagnostics through the shared output stream. |
+| `app` | `builder` | `chat` | The side chat stores its conversation, and the diff cards draw its compact diff lines. |
+| `app` | `builder` | `pages` | The builder binds document actions to the landing screen and workspace tabs. |
+| `app` | `builder` | `shell` | The builder publishes the files that the shell selects for a demo. |
+| `app` | `pages` | `shell` | The landing screen reads the demo catalog and workspace choice. |
 
 ## Device Adapters
 
@@ -97,7 +120,7 @@ Every state change of a workspace or of the app is a command. A command has a na
 
 One queue, `CommandQueue`, holds the commands in order, and one thread drains it. The drain thread is the frame thread, because that thread owns the window, ImGui and the GPU resources. A headless session drains the same queue without a window. A slow command checks its arguments on the drain thread, starts a job and returns. When the job ends, its result goes into the queue as a reply item, and the drain thread applies it. Thus no job changes the session, and the frame never skips it.
 
-One event stream reports every background result: job progress, run changes, approvals, picks and errors. An approval is a queue item, and its card stays open until a person decides it. After each drain, the frame thread builds one snapshot of the state. The draw of Caliper App and the page of Caliper Web read the same snapshot, which names the last journal sequence number that it includes.
+One event stream reports every background result: job progress, run changes, approvals, picks and errors. The registry holds each approval until a decision, command cancellation or session closure. After each drain, the frame thread builds one snapshot of the state. The draw of Caliper App and the page of Caliper Web read the same snapshot, which names the last journal sequence number that it includes.
 
 Caliper App windows, Caliper Web pages, agents and programs that call Caliper API are all clients of the command path. A client submits commands, reads events and reads snapshots. No client changes state directly, and no client has a private path. The design follows named production references. A Redux store changes only through dispatched actions, and Visual Studio Code calls every action through one command registry. Chromium runs the tasks of a sequence in order.
 
@@ -121,11 +144,23 @@ A new command adds one row to the command table and one handler in the `core` mo
 
 ## Migration State
 
-Caliper C++ and Caliper SDK use the same device values from `registry/devices.toml`. DLPack assigns its own values for framework tensors. The registry also states whether a tensor stores a buffer object or a pointer. The C++ sender reads this property before it loads the producer library.
+Caliper C++ and Caliper SDK use the same device values from `registry/devices.toml`. DLPack assigns its own values for framework tensors, and the registry maps these values and the PyTorch names to device kinds. The registry also states whether a tensor stores a buffer object or a pointer. The C++ sender reads this property before it loads the producer library.
 
-The source files now use the layer folders above. The live client and its POSIX test are in `src/compute/live/`. The views are in `src/runtime/live/`. The four interfaces are in `sdk/instrument/`, `sdk/python/`, `sdk/cpp/` and `sdk/c/`.
+Caliper Py resolves a tensor in `caliper/_device.py`. The module reads the DLPack type and index, then asks the native adapter for the capabilities at that index. It also resolves the PyTorch names of requests that precede an allocation. The [device name check](testing.md#package-and-boundary-tests) keeps device names out of the other sources of Caliper Py and Caliper C++.
 
-The move script, rules and index map are in `tools/`. The map gives the new path for each file in the original index. [Ordered Layers](../roadmap/plan.md#ordered-layers) gives the sequence of changes.
+[Module Map](module-map.md) lists the eight source folders and their targets. The live client and its POSIX test are in `src/compute/live/`. The views are in `src/runtime/live/`. The interfaces are in `sdk/instrument/`, `sdk/python/`, `sdk/js/`, `sdk/cpp/` and `sdk/c/`. Caliper Web and the WebAssembly project use `web/`.
+
+Caliper Py reads [copy counters and frame statistics](../cpp/embedding-api.md#copy-counters-and-frame-statistics) through the embed C interface. It needs no renderer header.
+
+The native hosts register one `LuauChecks` provider from `runtime` for blueprint validation and session commands. The draw runtime uses the same provider on native hosts and in Caliper Web. Each caller passes the source check to the manifest validator in `compute`. The validator receives a verdict with the source location. Only the session requests lint findings and gesture data.
+
+The tests in `compute/programs` use the manifest verdict. The engine tests check bytecode. The library layout test uses the blueprint parser in `tests/commands/`. The command server test there uses the Caliper MCP client. The memory pressure suite covers jobs and the hub. The wire suite checks live programs.
+
+The WGSL suite in `tests/commands/` compares compiler output with generated shaders. The Metal tests in `tests/interface/gfx/` use the renderer and the tensor bridge for colormap readbacks. The Vulkan tests there draw library pieces.
+
+The tracked source folders match the [Layers](#layers) table. [Layout Checks](ci.md#layout-checks) covers this comparison and the test locations in [Test Structure](testing.md#test-structure).
+
+Caliper App copies the help pages from `docs/` with their relative paths and links intact.
 
 The entry point in `src/app/main.cpp` starts `CaliperApp`. The [source files](module-map.md#caliper-app-and-public-interfaces) in `src/app/application/` group methods by area. CMake compiles each file separately, but the methods still share the fields of `CaliperApp`. The frame thread still applies deferred actions and releases page resources after the draw.
 
@@ -134,11 +169,11 @@ Most properties do not hold. The table states the state of each property.
 | Property | State Today |
 |---|---|
 | One reference | Holds. The last scan gave one home to each rule copy and plan copy that it found, and the other pages link to that home. |
-| Ordered layers | Partly holds. The folders follow the layers. The dependencies between modules still need review. |
-| Enforced boundaries | Does not hold. CMake targets keep the headless builder free of windows and graphics backends, and `caliper_sdk_install` keeps instruments away from `caliper/embed.h`. No tool checks include direction. The headless builder includes generated tables, base utilities and the Luau interface engine from `src/protocol/` and `src/runtime/`. |
-| One command path | Partly holds. Caliper API, Caliper MCP, Caliper AI and Caliper Web submit commands to `CommandQueue`. Deferred actions in `src/app/application/frame_loop.cpp`, the Luau run controls and the live run bar still change state outside the queue. Slow commands drain on a job thread while the frame skips the session, and approval cards close after a wait. |
-| One name per concept | Partly holds. `tools/registry.py --check` checks product names and retired terms in listed copies. Older names, such as `ui_piece`, widget and project, remain in files and types. |
-| Generated surfaces | Partly holds. `registry/` generates device kinds, names, codes, limits, versions and environment tables, and the command table generates [Caliper MCP Commands](../reference/mcp-commands.md). The [Caliper API](../agents/http-api.md) page is written by hand, and Caliper Py and Caliper JS have no generated command bindings. |
-| Tests as product code | Does not hold. The builder modules keep their tests beside them, and the builder suites drive the session headless. Tests across modules use the folders under `tests/`. The shared `caliper_tests` executable holds the tests of many modules. App lifecycle changes, such as Home, Detach and a workspace open, need the hidden app and the scripted interface drivers. A first count on `main` found 189 sleep calls in 98 test files and 79 lines with a numeric wait or time limit in 43 files. |
-| Platform code in platform folders | Does not hold. Some OS files still sit beside shared code. Files for one OS already carry the OS in their names. The `host` adapter maps files for local sessions. Each session retains its own locks and publishes the name after it initializes the pages. The graphics layer imports `ExternalMemory` from `src/compute/device/external_memory.h`. The tensor bridge selects an adapter by device kind. The Metal adapter owns buffer imports for live views, the producer and native bindings. The CUDA adapter retains the stream context, shared pages and completion event. It owns the allocation registry and retires pool pages after the last consumer releases them. The producer shares one pass loop across graphics backends. A renderer can supply a slot image for direct display and hover. The `metal`, `cuda`, `host` and test adapters share a [conformance suite](testing.md#device-adapter-conformance). The protocol memory budget accepts device capacity from its caller. A count on 20 December 2026 found 854 conditions on an OS or a GPU in 178 files that carry no OS or graphics interface in their place. |
-| No unused or repeated code | Partly holds. [CI](ci.md#unused-code) checks Python, Caliper JS and CMake target membership. The checks do not prove that each function runs. No tool reports repeated code. The MNIST demo keeps numbered copies of its pieces, such as seven versions of `mnist_class_axes`. |
+| Ordered layers | Partly holds. CI checks the layer folders. No two modules in `protocol` or `app` include each other. Mutual includes remain in `compute`, between `device` and both `gfx` and `producer`. They also remain in `runtime`, between `embed` and both `live` and `renderer`, between `renderer` and `tensor_bridge`, and between `draw` and `interface_engine`. |
+| Enforced boundaries | Partly holds. [CI](ci.md#source-boundaries) checks includes and imports. Native includes, Caliper Py imports and Caliper JS imports pass without exceptions. The session uses `LuauChecks` for piece analysis. The `blueprint.check` command applies the frame budget and shares its warning format with offscreen draws. No file in `core` includes a header from `runtime`. CMake checks some links. |
+| One command path | Partly holds. Caliper API, Caliper MCP, Caliper AI and Caliper Web submit commands to `CommandQueue`. The Jobs tray, approval cards and command clients read [job, approval and app events](../reference/wire-protocol.md#command-events) from the workspace ring. Deferred actions in `src/app/application/frame_loop.cpp` still change state outside the queue. The Luau run controls, the run bar and the stream viewers at the app hub submit the registered run commands. Each completed edit has one journal entry. Approval requests return their ID at once. The registry publishes consent before execution. Panes follow approval events. Only `approval.result` returns command output. The caller can withdraw a request with `approval.cancel`. The twelve worker commands return job IDs. A workspace worker sends replies to the queue. Only the drain applies them and publishes the job ends. The frame can read the session during a job. One queue orders commands, approval decisions and job replies. The frame thread drains that queue, and a headless session uses one drain thread. The command table marks `capture.frame` as a barrier. A later command waits until the frame readback succeeds or fails. |
+| One name per concept | Partly holds. `registry/names.toml` defines the terms for the [Glossary](../reference/glossary.md#terms). CI rejects an increase in the count of a retired word. Use `tools/registry.py --retired-uses` to list the remaining uses. |
+| Generated surfaces | Partly holds. `registry/` generates device kinds, names, codes, limits, versions and environment tables, and the command table generates [Caliper MCP Commands](../reference/mcp-commands.md). `registry/events.toml` generates the event schema, the event tables and the C++ records for jobs and the app. The [Caliper API](../agents/http-api.md) page is written by hand, and Caliper Py and Caliper JS have no generated command bindings. |
+| Tests as product code | Does not hold. The builder modules keep their tests beside them, and the builder suites drive the session headless. CI checks the locations of tests across modules under `tests/`. Caliper JS has its own TypeScript project and tests in `sdk/js/tests/`. The shared `caliper_tests` executable holds the tests of many modules. App lifecycle changes, such as Home, Detach and a workspace open, need the hidden app and the scripted interface drivers. A first count on `main` found 189 sleep calls in 98 test files and 79 lines with a numeric wait or time limit in 43 files. |
+| Platform code in platform folders | Partly holds. [CI](ci.md#source-boundaries) checks platform conditions. `python -m tools.boundaries.check platform --list` lists the files with conditions outside platform folders, device adapters and graphics backends. Some OS files still sit beside shared code. Files for one OS already carry the OS in their names. The `host` adapter maps files for local sessions. Each session retains its own locks and publishes the name after it initializes the pages. The graphics layer imports `ExternalMemory` from `src/compute/device/external_memory.h`. The tensor bridge selects an adapter by device kind. The Metal adapter owns buffer imports for live views, the producer and native bindings. The CUDA adapter retains the stream context, shared pages and completion event. It owns the allocation registry and retires pool pages after the last consumer releases them. The producer shares one pass loop across graphics backends. A renderer can supply a slot image for direct display and hover. The `metal`, `cuda`, `host` and test adapters share a [conformance suite](testing.md#device-adapter-conformance). The protocol memory budget accepts device capacity from its caller. |
+| No unused or repeated code | Partly holds. [CI](ci.md#unused-code) checks Python, Caliper JS and CMake target membership. These checks cannot prove that each function runs. Caliper App keeps workspace selection, run attachment and scripted input in separate files. The producer checks declarations separately from device execution. The session and browser mirror share cursor controls. The builder pane separates graph edits from draw code. The [file split list](../roadmap/plan.md#file-split-list) identifies other independent areas. On 19 December 2026, 28 product files and 23 test files had more than 2,000 lines. The largest test file had 10,868 lines. These counts set no limit and do not decide where to split a file. No tool reports repeated code. Each MNIST piece folder holds the version that the demo blueprints pin. The Stroke Evidence coordinator also recognizes five earlier versions for saved workspaces. |

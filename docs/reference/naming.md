@@ -16,7 +16,7 @@ Each Caliper surface uses one title in documentation and one or more tokens in c
 | Instrument ABI | — | Frozen C contract inside Caliper SDK that connects library instruments to Caliper App across compiler boundaries. |
 | Caliper C++ | `Caliper::Caliper`, `Caliper::Embed`, `caliper/embed.h` | C++ package (`Caliper` `0.1.0`, `--component cpp`, with `Caliper::Caliper` and `Caliper::Embed`) and C view library (`caliper-embed`, `caliper/embed.h`) for native programs. |
 | Caliper Web | — | Caliper in the browser: the viewer that `caliper serve` opens, with nothing installed. |
-| Caliper JS | `<caliper-view>` | Browser package (`web/`) with custom elements and WebAssembly views over WebGPU and Canvas 2D. |
+| Caliper JS | `<caliper-view>` | Browser package with custom elements in `sdk/js/` and views for WebGPU and Canvas 2D. |
 | Caliper MCP | `caliper-mcp` | Server (`caliper-mcp`) for the Model Context Protocol that exposes Caliper App commands to external agents. |
 | Caliper API | `/v0/…` | Loopback HTTP interface (`/v0/...`) to Caliper App for instrument launch, data streams, and view inspection. |
 | Caliper Net | — | WebSocket binary wire protocol (`version 3.2`, `/v3/stream`) that carries live views, selections, and run controls. |
@@ -44,7 +44,7 @@ Established public names that predate a rule stay valid only when the registry l
 
 | Kind | Allowed Exceptions |
 |---|---|
-| Environment Variables | `CALIPER_AUTOLAUNCH`, `CALIPER_AUTOATTACH`, `CALIPER_WORKSPACE`, `CALIPER_CHROMELESS`, `CALIPER_API`, `CALIPER_AUDIO`, `CALIPER_CMAKE`, `CALIPER_RENDERER`, `CALIPER_SESSION`, `CALIPER_VIEWER`, `CALIPER_NETIO`, `CALIPER_HIDDEN` |
+| Environment Variables | `CALIPER_AUTOLAUNCH`, `CALIPER_AUTOATTACH`, `CALIPER_WORKSPACE`, `CALIPER_CHROMELESS`, `CALIPER_API`, `CALIPER_AUDIO`, `CALIPER_CMAKE`, `CALIPER_RENDERER`, `CALIPER_SESSION`, `CALIPER_VIEWER`, `CALIPER_NETIO`, `CALIPER_HIDDEN`, `CALIPER_PYTHON` |
 
 ## Shared Strings
 

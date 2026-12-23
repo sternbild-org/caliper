@@ -754,6 +754,7 @@ add_executable(caliper
     src/app/application/demo_feature_probe.h
     src/app/application/demos.cpp
     src/app/application/frame_loop.cpp
+    src/app/application/instrument_start.h
     src/app/application/instruments.cpp
     src/app/application/live.cpp
     src/app/application/ui_drivers.cpp
@@ -765,7 +766,8 @@ add_executable(caliper
     src/app/pages/landing_screen.cpp
     src/app/pages/recent_workspaces.cpp
     src/app/pages/app_icon.cpp
-    src/app/pages/instrument_actions.cpp
+    src/app/builder/instrument_actions.cpp
+    src/app/builder/demo_navigation.cpp
     src/runtime/loading/workspace_loading.cpp
     src/app/pages/workspace_restore.cpp
     src/app/pages/workspace_tabs.cpp
@@ -773,7 +775,8 @@ add_executable(caliper
     # the instrument's frame, the jobs tray), drawn by the app and by
     # `caliper shot`, which renders it into an offscreen canvas and writes a PNG.
     src/app/pages/instrument_page.cpp
-    src/app/shell/shot.cpp
+    src/app/shot.cpp
+    src/app/shell/stop_request.cpp
     # Caliper API v0 for the app and for `caliper shot` (--api), and the
     # blueprint page's Open in browser, which hands the viewer's link to the
     # default browser.
@@ -977,6 +980,10 @@ if(BUILD_TESTS)
         endif()
         add_test(NAME caliper_live_posix_tests COMMAND caliper_live_posix_tests)
         set_tests_properties(caliper_live_posix_tests PROPERTIES TIMEOUT 0 SKIP_RETURN_CODE 77)
+        if(CALIPER_TEST_VULKAN_CUDA)
+            # The hosted POSIX build cannot exercise the CUDA reader.
+            set_tests_properties(caliper_live_posix_tests PROPERTIES LABELS "spark")
+        endif()
     endif()
 
     # caliper_sdk_install: install the SDK component and build the probe and a
@@ -1047,20 +1054,27 @@ if(BUILD_TESTS)
     endif()
 
     # caliper_host_names_no_instrument: no instrument id, name or window title
-    # from examples/ may appear as a string literal in src/ or sdk/c/include
+    # from examples/ may appear in the general host code.
     find_package(Python3 COMPONENTS Interpreter)
     if(Python3_Interpreter_FOUND)
         add_test(NAME caliper_host_names_no_instrument COMMAND "${Python3_EXECUTABLE}"
             "${CMAKE_SOURCE_DIR}/tools/check_app_names_no_instrument.py"
             --root "${CMAKE_SOURCE_DIR}")
-        set_tests_properties(caliper_host_names_no_instrument PROPERTIES LABELS "boundary;manual" TIMEOUT 0)
+        set_tests_properties(caliper_host_names_no_instrument PROPERTIES LABELS "boundary" TIMEOUT 0)
         # caliper_theme_colors: the theme holds no raw colour literal outside the generated
         # header of the design tokens. caliper_theme_colors_script tests the check itself.
         add_test(NAME caliper_theme_colors COMMAND "${Python3_EXECUTABLE}"
             "${CMAKE_SOURCE_DIR}/tools/check_theme_colors.py" --root "${CMAKE_SOURCE_DIR}")
         add_test(NAME caliper_theme_colors_script COMMAND "${Python3_EXECUTABLE}"
             "${CMAKE_SOURCE_DIR}/tests/commands/tools/test_check_theme_colors.py")
-        set_tests_properties(caliper_theme_colors caliper_theme_colors_script PROPERTIES LABELS "boundary;manual" TIMEOUT 0)
+        set_tests_properties(caliper_theme_colors caliper_theme_colors_script PROPERTIES LABELS "boundary" TIMEOUT 0)
+        # Dispatch outside the adapter would require binding edits for each new device.
+        add_test(NAME caliper_device_names COMMAND "${Python3_EXECUTABLE}"
+            "${CMAKE_SOURCE_DIR}/tools/check_device_names.py" --root "${CMAKE_SOURCE_DIR}")
+        add_test(NAME caliper_device_names_script COMMAND "${Python3_EXECUTABLE}"
+            "${CMAKE_SOURCE_DIR}/tests/commands/tools/test_check_device_names.py")
+        # The full scan must finish even when a busy machine delays the parser.
+        set_tests_properties(caliper_device_names caliper_device_names_script PROPERTIES LABELS "boundary" TIMEOUT 0)
         # caliper_registry: tools/registry.py validates and checks copies for
         # registry/versions.toml, registry/env.toml, registry/names.toml, and registry/limits.toml.
         # caliper_registry_script tests tools/registry.py.
@@ -1081,6 +1095,9 @@ endif()
 # components do not change.
 if(CALIPER_WITH_BUILDER)
     add_subdirectory(src/core)
+    # UBSan checks virtual calls in ui_imgui.cpp. Standalone UI tests need
+    # the RunControl type information from run_control.cpp at link time.
+    target_link_libraries(caliper_ui_imgui PRIVATE "$<LINK_ONLY:caliper_builder_session>")
     # The draw half of programs in a viewer (src/runtime/draw/draw_runtime.h,
     # design/programmable-graphics.md): the render graph on the graphics
     # layer, over the composer of the builder's programs library. The browser
@@ -1088,7 +1105,7 @@ if(CALIPER_WITH_BUILDER)
     add_library(caliper_draw STATIC src/runtime/draw/draw_runtime.cpp src/runtime/draw/draw_pick.cpp
                 src/runtime/draw/draw_text.cpp src/runtime/draw/key_mask.cpp)
     target_include_directories(caliper_draw PUBLIC ${CMAKE_SOURCE_DIR}/src)
-    target_link_libraries(caliper_draw PUBLIC caliper_gfx caliper_builder_programs)
+    target_link_libraries(caliper_draw PUBLIC caliper_gfx caliper_builder_programs PRIVATE caliper_ui_vm)
     # On Metal the runtime translates each composed pass with caliper-wgsl and its bounds
     # checks (CALIPER_HAS_WGSL); without the library a program is refused with
     # program.compiler_unavailable, and the browser module takes the WGSL as it is.
@@ -1143,7 +1160,7 @@ if(CALIPER_WITH_BUILDER)
     # The blueprint runtime, which draws a blueprint's panels from the session's data,
     # with its harness caliper-blueprint-shot and its tests.
     add_subdirectory(src/runtime/blueprint_runtime)
-    # The widget agent's inline surface, its agents and caliper-widget-shot.
+    # Inline chat and its capture tool.
     include(src/app/builder/inline_chat_surface.cmake)
     # The widget agent's settings, caliper-agent-settings-shot and their tests.
     include(src/app/builder/agent_settings.cmake)
@@ -1177,12 +1194,19 @@ if(TARGET caliper_builder_session)
     # Propagate CALIPER_WITH_BUILDER=1 once from caliper_builder_session so
     # every host target and test that links the session shares one switch.
     target_compile_definitions(caliper_builder_session PUBLIC CALIPER_WITH_BUILDER=1)
-    target_link_libraries(caliper PRIVATE caliper_builder_session caliper_blueprint_runtime caliper_api_session
-        caliper_catalog_providers)
+    # The app and Caliper CLI share one executable. The headless command
+    # host and the test hosts need the same checks for inline pieces.
+    target_link_libraries(caliper-builder-host PRIVATE caliper_session_checks)
+    target_link_libraries(caliper PRIVATE caliper_session_checks caliper_builder_session caliper_blueprint_runtime
+        caliper_api_session caliper_catalog_providers)
     if(BUILD_TESTS)
+        target_link_libraries(caliper_builder_blueprint_tests PRIVATE caliper_session_checks)
+        target_link_libraries(caliper_builder_session_tests PRIVATE caliper_session_checks)
+        target_sources(caliper_builder_session_tests PRIVATE tests/commands/test_luau_checks.cpp)
+        target_link_libraries(caliper_tests PRIVATE caliper_session_checks)
         add_executable(caliper_app_session_tests tests/commands/test_app_session.cpp src/app/builder/app_session.cpp)
         target_link_libraries(caliper_app_session_tests PRIVATE caliper_builder_test_main doctest::doctest
-            caliper_builder_session caliper_api_session caliper_host_lib caliper_builder_mcp)
+            caliper_session_checks caliper_builder_session caliper_api_session libcaliper caliper_builder_mcp)
         target_include_directories(caliper_app_session_tests PRIVATE
             ${CMAKE_SOURCE_DIR}/src ${CMAKE_SOURCE_DIR}/tests ${CMAKE_SOURCE_DIR}/third_party/stb)
         set_target_properties(caliper_app_session_tests PROPERTIES CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON)
@@ -1282,6 +1306,16 @@ if(TARGET caliper_builder_session)
     include(src/core/runner/runner.cmake)
     # The runs panel, caliper-runs-panel-shot and their tests.
     include(src/app/builder/runs_pane.cmake)
+
+    # These tools open their own sessions. Some build only with their
+    # respective panel or test suite, so bind only the hosts that exist.
+    foreach(_host caliper-blueprint-shot caliper-builder-shot caliper-widget-shot caliper-chat-shot
+                  caliper-runs-panel-shot caliper-agent-conformance caliper_catalog_providers_bench
+                  caliper_blueprint_runtime_tests caliper_blueprint_instrument_session_tests)
+        if(TARGET ${_host})
+            target_link_libraries(${_host} PRIVATE caliper_session_checks)
+        endif()
+    endforeach()
 endif()
 
 if(APPLE)
@@ -1290,6 +1324,9 @@ if(APPLE)
 elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND TARGET caliper_vulkan_backend)
     # The Linux instrument host process shares Vulkan memory with the app.
     include(src/runtime/instrument_process/surface_linux.cmake)
+else()
+    # Renderers without shared surfaces use the loader's in-process path.
+    target_sources(caliper PRIVATE src/runtime/instrument_process/surface_unsupported.cpp)
 endif()
 
 # The Python extension (caliper-python spike): a nanobind module over the embed

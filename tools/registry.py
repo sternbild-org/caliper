@@ -106,6 +106,11 @@ except ModuleNotFoundError:  # pragma: no cover - package import fallback
     )
 
 try:
+    import git_base
+except ModuleNotFoundError:  # pragma: no cover - package import fallback
+    from tools import git_base
+
+try:
     from registry_examples import validate_examples, validate_examples_paths
 except ModuleNotFoundError:  # pragma: no cover - package import fallback
     from tools.registry_examples import validate_examples, validate_examples_paths
@@ -154,8 +159,9 @@ except ModuleNotFoundError:  # pragma: no cover - package import fallback
 
 try:
     import registry_devices
+    import registry_events
 except ModuleNotFoundError:  # Package import in the tool tests.
-    from tools import registry_devices
+    from tools import registry_devices, registry_events
 
 REGISTRY_DIR_REL = "registry"
 KNOWN_REGISTRIES: tuple[str, ...] = (
@@ -168,6 +174,7 @@ KNOWN_REGISTRIES: tuple[str, ...] = (
     "demos",
     "offerings",
     "devices",
+    "events",
 )
 
 ALLOWED_CAPTURE_GROUPS: frozenset[str] = frozenset({"value", "major", "minor", "patch"})
@@ -190,7 +197,7 @@ ENV_TYPES: frozenset[str] = frozenset({"bool", "int", "float", "string", "path",
 ENV_AREAS: tuple[str, ...] = ("host", "renderer", "examples", "test", "python", "memory")
 ENV_VAR_NAME_RE = re.compile(r"^CALIPER_[A-Z0-9_]+\Z")
 ENV_FALSE_POSITIVE_KEY_RE = re.compile(r"^CALIPER_[A-Z0-9_]*\Z")
-ENV_SCAN_DIRS: tuple[str, ...] = ("src", "sdk/python", "tools/bench", "web/src", "sdk/c/include", "sdk/instrument", "tests/support/builder")
+ENV_SCAN_DIRS: tuple[str, ...] = ("src", "sdk/python", "tools/bench", "sdk/js", "web/src", "sdk/c/include", "sdk/instrument", "tests/support/builder")
 ENV_SCAN_SUFFIXES: frozenset[str] = frozenset(
     {".c", ".cc", ".cpp", ".cu", ".h", ".hpp", ".mm", ".py", ".ts", ".mts", ".js", ".mjs"}
 )
@@ -200,7 +207,7 @@ ENV_SKIP_REL_FILES: frozenset[str] = frozenset(
     {
         "src/core/names_gen.h",
         "sdk/python/caliper/_names_gen.py",
-        "web/src/names.gen.ts",
+        "sdk/js/names.gen.ts",
         ENV_HEADER_REL,
         ENV_PYTHON_REL,
         ENV_TS_REL,
@@ -250,7 +257,7 @@ _JS_REGEX_KEYWORDS: frozenset[str] = frozenset(
 
 NAMES_HEADER_REL = "src/core/names_gen.h"
 NAMES_PYTHON_REL = "sdk/python/caliper/_names_gen.py"
-NAMES_TS_REL = "web/src/names.gen.ts"
+NAMES_TS_REL = "sdk/js/names.gen.ts"
 NAMES_DOC_REL = "docs/reference/naming.md"
 NAMES_GLOSSARY_DOC_REL = "docs/reference/glossary.md"
 NAMES_GLOSSARY_BEGIN_MARKER = "<!-- BEGIN generated glossary products -->"
@@ -1231,18 +1238,9 @@ def _extract_clike_strings_and_code(
     return strings, "".join(code_parts)
 
 
-def _separate_test_paths() -> set[str]:
-    # The environment scan includes module tests. The separate tests tree was outside
-    # its roots. The index map identifies those files in the new folders.
-    path_map = pathlib.Path(__file__).with_name("codebase-structure-map.tsv")
-    rows = path_map.read_text(encoding="utf-8").splitlines()
-    return {row.split("\t")[1] for row in rows if row.startswith("tests/")}
-
-
 def _iter_env_scan_files(root: pathlib.Path) -> list[tuple[pathlib.Path, str]]:
     """Yield sorted (path, rel_posix) pairs under ENV_SCAN_DIRS."""
     scanned: list[tuple[pathlib.Path, str]] = []
-    separate_tests = _separate_test_paths()
     for scan_dir_rel in ENV_SCAN_DIRS:
         scan_dir = root / scan_dir_rel
         if not scan_dir.is_dir():
@@ -1268,7 +1266,7 @@ def _iter_env_scan_files(root: pathlib.Path) -> list[tuple[pathlib.Path, str]]:
                 if rel_path.parts[:4] == ("sdk", "python", "caliper", "_web"):
                     continue
                 rel_file = rel_path.as_posix()
-                if rel_file in ENV_SKIP_REL_FILES or rel_file in separate_tests:
+                if rel_file in ENV_SKIP_REL_FILES:
                     continue
                 scanned.append((path, rel_file))
     return scanned
@@ -1747,7 +1745,7 @@ def render_names_python(data: dict[str, Any]) -> str:
 
 
 def render_names_ts(data: dict[str, Any]) -> str:
-    """Render web/src/names.gen.ts from registry/names.toml."""
+    """Render sdk/js/names.gen.ts from registry/names.toml."""
     products: dict[str, Any] = data["products"]
     fixed: dict[str, Any] = data["fixed"]
 
@@ -2122,91 +2120,24 @@ def _retired_scan_dir_ok(rel_dir: str, skip_rel: frozenset[str]) -> bool:
     return True
 
 
-def _retired_scan_rel_ok(rel_file: str, skip_rel: frozenset[str]) -> bool:
-    """Return whether the retired scan reads the file at this relative path."""
-    path = pathlib.PurePosixPath(rel_file)
-    return (
-        path.suffix in NAMES_RETIRED_SCAN_SUFFIXES
-        and not rel_file.startswith(NAMES_RETIRED_SKIP_TEST_PREFIX)
-        and rel_file not in skip_rel
-        and _retired_scan_dir_ok(path.parent.as_posix(), skip_rel)
-    )
+def _retired_scan_reads(skip_rel: frozenset[str]) -> Callable[[str], bool]:
+    """Return the test of a relative path that selects the files of the retired scan."""
+
+    def reads(rel_file: str) -> bool:
+        path = pathlib.PurePosixPath(rel_file)
+        return (
+            path.suffix in NAMES_RETIRED_SCAN_SUFFIXES
+            and not rel_file.startswith(NAMES_RETIRED_SKIP_TEST_PREFIX)
+            and rel_file not in skip_rel
+            and _retired_scan_dir_ok(path.parent.as_posix(), skip_rel)
+        )
+
+    return reads
 
 
-def _git_listed_files(root: pathlib.Path) -> list[str] | None:
-    """Return the files that Git tracks or would track under root, or None outside a Git checkout.
-
-    The scan reads these files, thus ignored local output, such as a built page, is never a use.
-    """
-    if not (root / ".git").exists():
-        return None
-    try:
-        out = subprocess.run(
-            ["git", "-C", str(root), "ls-files", "-z", "--cached", "--others", "--exclude-standard"],
-            capture_output=True,
-            check=True,
-        ).stdout
-    except (OSError, subprocess.CalledProcessError):
-        return None
-    return sorted({rel for rel in out.decode("utf-8", errors="replace").split("\0") if rel})
-
-
-def _iter_retired_scan_files(root: pathlib.Path) -> list[tuple[pathlib.Path, str]]:
-    """Return the sorted (path, relative path) pairs of every text file that the retired scan reads."""
-    skip_rel = _retired_skip_rel()
-    listed = _git_listed_files(root)
-    if listed is None:
-        # A folder that is not a Git checkout, such as a source archive or a test fixture.
-        listed = []
-        for dirpath, dirs, fnames in os.walk(root):
-            rel_dir = pathlib.Path(dirpath).relative_to(root).as_posix()
-            prefix = "" if rel_dir == "." else f"{rel_dir}/"
-            dirs[:] = [d for d in dirs if _retired_scan_dir_ok(f"{prefix}{d}", skip_rel)]
-            listed.extend(f"{prefix}{fname}" for fname in fnames)
-    files: list[tuple[pathlib.Path, str]] = []
-    for rel_file in sorted(listed):
-        path = root / rel_file
-        # A link is not text of its own, and the base side skips links too.
-        if _retired_scan_rel_ok(rel_file, skip_rel) and path.is_file() and not path.is_symlink():
-            files.append((path, rel_file))
-    return files
-
-
-def _iter_retired_tree_texts(root: pathlib.Path) -> Iterator[tuple[str, str]]:
+def _retired_tree_texts(root: pathlib.Path) -> Iterator[tuple[str, str]]:
     """Yield (relative path, text) of each file that the retired scan reads in the working tree."""
-    for path, rel_file in _iter_retired_scan_files(root):
-        # The same decode as the base side, with no newline translation, thus both sides match.
-        yield rel_file, path.read_bytes().decode("utf-8", errors="replace")
-
-
-def _run_git(root: pathlib.Path, *args: str, stdin: bytes | None = None) -> bytes:
-    return subprocess.run(
-        ["git", "-C", str(root), *args], input=stdin, capture_output=True, check=True
-    ).stdout
-
-
-def _iter_retired_base_texts(root: pathlib.Path, base_sha: str) -> Iterator[tuple[str, str]]:
-    """Yield (relative path, text) of each file that the retired scan reads in a commit."""
-    skip_rel = _retired_skip_rel()
-    blobs: list[tuple[str, bytes]] = []
-    for record in _run_git(root, "ls-tree", "-r", "-z", "--full-tree", base_sha).split(b"\0"):
-        if not record:
-            continue
-        meta, _, rel = record.partition(b"\t")
-        mode, kind, obj = meta.split(b" ")
-        rel_file = rel.decode("utf-8", errors="replace")
-        # 120000 is a link and a commit entry is a submodule. Neither is text of the repository.
-        if kind == b"blob" and mode != b"120000" and _retired_scan_rel_ok(rel_file, skip_rel):
-            blobs.append((rel_file, obj))
-    # One git process reads every blob, because one process per file is slow on a large tree.
-    data = _run_git(root, "cat-file", "--batch", stdin=b"".join(obj + b"\n" for _, obj in blobs))
-    pos = 0
-    for rel_file, _ in blobs:
-        header_end = data.index(b"\n", pos)
-        size = int(data[pos:header_end].split(b" ")[2])
-        start = header_end + 1
-        yield rel_file, data[start : start + size].decode("utf-8", errors="replace")
-        pos = start + size + 1
+    return git_base.tree_texts(root, _retired_scan_reads(_retired_skip_rel()))
 
 
 def _markdown_prose_lines(text: str) -> list[tuple[int, str]]:
@@ -2359,7 +2290,7 @@ def _scan_retired_texts(
 def check_retired_names(root: pathlib.Path, retired: dict[str, Any]) -> list[str]:
     """Fail on a use of a retired word outside its allowed paths, for an entry with no rename."""
     final = {entry_id: entry for entry_id, entry in retired.items() if not entry.get("renaming")}
-    uses = _scan_retired_texts(_iter_retired_tree_texts(root), final)
+    uses = _scan_retired_texts(_retired_tree_texts(root), final)
     issues: list[str] = []
     for entry_id, entry in final.items():
         for rel_file, hit in sorted(uses[entry_id].items()):
@@ -2371,31 +2302,13 @@ def check_retired_names(root: pathlib.Path, retired: dict[str, Any]) -> list[str
     return issues
 
 
-def resolve_retired_base(root: pathlib.Path, base: str | None) -> str:
-    """Return the commit that --check-retired compares with: --base, or the merge base with origin/main."""
-    if base is None:
-        try:
-            base = _run_git(root, "merge-base", "HEAD", "origin/main").decode().strip()
-        except (OSError, subprocess.CalledProcessError):
-            raise ValueError(
-                "--check-retired cannot find its base: HEAD has no merge base with origin/main. "
-                "Run `git fetch origin main`, or pass --base <commit>."
-            ) from None
-    try:
-        return _run_git(root, "rev-parse", "--verify", "--quiet", f"{base}^{{commit}}").decode().strip()
-    except (OSError, subprocess.CalledProcessError):
-        raise ValueError(
-            f"--check-retired cannot find the base commit {base!r} in this checkout. "
-            f"Run `git fetch origin {base}`, or check out with the full history (fetch-depth: 0)."
-        ) from None
-
-
-def _retired_totals(found: dict[str, _RetiredHit], allowed_paths: list[str]) -> Counter[str]:
-    totals: Counter[str] = Counter()
+def _retired_counts(found: dict[str, _RetiredHit], allowed_paths: list[str]) -> dict[str, Counter[str]]:
+    counts: dict[str, Counter[str]] = {}
     for rel_file, hit in found.items():
         if not _path_is_allowed(rel_file, allowed_paths):
-            totals.update(hit.counts)
-    return totals
+            for name, count in hit.counts.items():
+                counts.setdefault(name, Counter())[rel_file] = count
+    return counts
 
 
 def check_retired_against_base(root: pathlib.Path, retired: dict[str, Any], base_sha: str) -> list[str]:
@@ -2404,26 +2317,19 @@ def check_retired_against_base(root: pathlib.Path, retired: dict[str, Any], base
     The check counts uses, not files, thus a move, a split or a removal of a use passes.
     """
     renaming = {entry_id: entry for entry_id, entry in retired.items() if entry.get("renaming")}
-    now = _scan_retired_texts(_iter_retired_tree_texts(root), renaming)
-    then = _scan_retired_texts(_iter_retired_base_texts(root, base_sha), renaming)
+    reads = _retired_scan_reads(_retired_skip_rel())
+    now = _scan_retired_texts(_retired_tree_texts(root), renaming)
+    then = _scan_retired_texts(git_base.base_texts(root, base_sha, reads), renaming)
     issues: list[str] = []
     for entry_id, entry in renaming.items():
         allowed = entry.get("allowed_paths", [])
-        now_totals = _retired_totals(now[entry_id], allowed)
-        then_totals = _retired_totals(then[entry_id], allowed)
-        for key in sorted(now_totals):
-            if now_totals[key] <= then_totals[key]:
-                continue
-            grew = [
-                f"{rel_file} ({hit.detail})"
-                for rel_file, hit in sorted(now[entry_id].items())
-                if not _path_is_allowed(rel_file, allowed)
-                and hit.counts[key]
-                > (then[entry_id][rel_file].counts[key] if rel_file in then[entry_id] else 0)
-            ]
+        for key, current, base, paths in git_base.growth(
+            _retired_counts(now[entry_id], allowed), _retired_counts(then[entry_id], allowed)
+        ):
+            grew = [f"{path} ({now[entry_id][path].detail})" for path in paths]
             issues.append(
                 f"retired word {entry['term']!r} (-> {entry['replaced_by']!r}): {key!r} has "
-                f"{now_totals[key]} use(s), {then_totals[key]} at base {base_sha[:12]}. "
+                f"{current} use(s), {base} at base {base_sha[:12]}. "
                 f"More uses in: {'; '.join(grew)}"
             )
     return issues
@@ -2431,12 +2337,12 @@ def check_retired_against_base(root: pathlib.Path, retired: dict[str, Any], base
 
 def report_retired_uses(root: pathlib.Path, retired: dict[str, Any]) -> str:
     """Return the remaining uses of each retired word in the working tree, for a person."""
-    uses = _scan_retired_texts(_iter_retired_tree_texts(root), retired)
+    uses = _scan_retired_texts(_retired_tree_texts(root), retired)
     lines: list[str] = []
     for entry_id, entry in retired.items():
         found = uses[entry_id]
         allowed = entry.get("allowed_paths", [])
-        total = sum(_retired_totals(found, allowed).values())
+        total = sum(files.total() for files in _retired_counts(found, allowed).values())
         rule = "no new use" if entry.get("renaming") else "no use"
         lines.append(
             f"[retired.{entry_id}] {entry['term']} -> {entry['replaced_by']} ({rule}): "
@@ -2569,9 +2475,8 @@ def _check_structured_separators(
                         "'caliper-<word>'"
                     )
 
-    # 5. customElements.define calls (web/src/**/*.{ts,mts,js,mjs})
-    web_src_dir = root / "web" / "src"
-    if web_src_dir.is_dir():
+    # 5. Both the package and the pages can register custom elements.
+    for web_src_dir in (root / "sdk/js", root / "web/src"):
         for dirpath, dirs, fnames in os.walk(web_src_dir):
             dirs[:] = sorted(d for d in dirs if d not in ENV_SKIP_DIR_PARTS)
             dir_path = pathlib.Path(dirpath)
@@ -3050,6 +2955,11 @@ def check_limits_copies(root: pathlib.Path, data: dict[str, Any]) -> list[str]:
 # ---------------------------------------------------------------------------
 
 
+def validate_events(data: dict[str, Any]) -> None:
+    validate_schema_version("events", data)
+    registry_events.validate(data)
+
+
 def _make_generic_handler(name: str) -> RegistryHandler:
     def validate(data: dict[str, Any]) -> None:
         validate_schema_version(name, data)
@@ -3106,7 +3016,7 @@ HANDLERS: dict[str, RegistryHandler] = {
             FullTarget("src/compute/devices_gen.h", registry_devices.header),
             FullTarget("src/compute/devices.gen.cmake", registry_devices.cmake),
             FullTarget("sdk/python/caliper/_devices_gen.py", registry_devices.python),
-            FullTarget("web/src/devices.gen.ts", registry_devices.typescript),
+            FullTarget("sdk/js/devices.gen.ts", registry_devices.typescript),
         ),
         block_targets=(
             BlockTarget(
@@ -3122,10 +3032,34 @@ HANDLERS: dict[str, RegistryHandler] = {
                 registry_devices.cpp_enum,
             ),
             BlockTarget(
+                "sdk/python/caliper/_load_stages.py",
+                "# BEGIN generated warmup device",
+                "# END generated warmup device",
+                registry_devices.warmup_device,
+            ),
+            BlockTarget(
+                "sdk/python/caliper/loader_host.py",
+                "# BEGIN generated host device",
+                "# END generated host device",
+                registry_devices.host_device,
+            ),
+            BlockTarget(
                 "sdk/cpp/include/caliper/caliper.hpp",
-                "            // BEGIN generated buffer representation",
-                "            // END generated buffer representation",
-                registry_devices.cpp_object_buffer,
+                "    // BEGIN generated device descriptors",
+                "    // END generated device descriptors",
+                registry_devices.cpp_devices,
+            ),
+            BlockTarget(
+                "sdk/cpp/include/caliper/caliper.hpp",
+                "    // BEGIN generated device accessors",
+                "    // END generated device accessors",
+                registry_devices.cpp_accessors,
+            ),
+            BlockTarget(
+                "sdk/cpp/include/caliper/caliper.hpp",
+                "    // BEGIN generated buffer factories",
+                "    // END generated buffer factories",
+                registry_devices.cpp_buffer_factories,
             ),
             BlockTarget(
                 "sdk/cpp/include/caliper/embed.hpp",
@@ -3223,6 +3157,20 @@ HANDLERS: dict[str, RegistryHandler] = {
         ),
         check_copies=check_demos_copies,
         validate_paths=validate_demos_paths,
+    ),
+    "events": RegistryHandler(
+        name="events",
+        validate=validate_events,
+        block_targets=(
+            BlockTarget("docs/agents/run-control-and-events.md", "<!-- BEGIN generated event kinds -->",
+                        "<!-- END generated event kinds -->", registry_events.kind_table),
+            BlockTarget("docs/reference/wire-protocol.md", "<!-- BEGIN generated state events -->",
+                        "<!-- END generated state events -->", registry_events.reference),
+        ),
+        full_targets=(
+            FullTarget(rel="src/core/events_gen.h", render=registry_events.header),
+            FullTarget(rel="src/core/events_json.gen.h", render=registry_events.codec),
+        ),
     ),
     "offerings": RegistryHandler(
         name="offerings",
@@ -3464,7 +3412,7 @@ def main(argv: list[str] | None = None) -> int:
             if args.retired_uses:
                 sys.stdout.write(report_retired_uses(root, retired))
                 return 0
-            base_sha = resolve_retired_base(root, args.base)
+            base_sha = git_base.resolve(root, args.base, "--check-retired")
             issues = check_retired_against_base(root, retired, base_sha)
             if issues:
                 for issue in issues:

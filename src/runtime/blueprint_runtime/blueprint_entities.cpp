@@ -23,7 +23,6 @@
 #include <cmath>
 #include <cstring>
 #include <limits>
-#include <map>
 #include <unordered_map>
 
 namespace caliper_host {
@@ -913,7 +912,6 @@ std::unordered_map<const BlueprintScene*, const EntityScene*>& registry() {
 
 struct BlueprintScene::Impl {
     EntityScene scene;
-    std::map<std::string, caliper_scene::Batch> overlays;   // "blueprint-overlay/<path>"
 };
 
 BlueprintScene::BlueprintScene() : impl_(std::make_unique<Impl>()) { registry()[this] = &impl_->scene; }
@@ -922,17 +920,6 @@ BlueprintScene::~BlueprintScene() { registry().erase(this); }
 void BlueprintScene::set_entities(const blueprint::Panel& panel, const PanelData& data,
                                   const blueprint::Blueprint* blueprint) {
     impl_->scene = build_entity_scene(panel, data, blueprint);
-}
-
-void BlueprintScene::set_overlay_batch(const std::string& path, const caliper_scene::Batch& batch) {
-    impl_->overlays[path] = batch;
-}
-
-void BlueprintScene::clear(const std::string& path) {
-    impl_->overlays.erase(path);
-    auto& d = impl_->scene.draws;
-    d.erase(std::remove_if(d.begin(), d.end(), [&](const EntityDraw& e) { return e.path == path || e.entity == path; }),
-            d.end());
 }
 
 std::optional<PickFields> BlueprintScene::pick_fields(const std::string& path, std::uint64_t item) const {

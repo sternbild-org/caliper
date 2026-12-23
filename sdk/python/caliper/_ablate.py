@@ -7,6 +7,8 @@ and :func:`ablate`. ``caliper._controls`` validates and installs structured inte
 """
 from __future__ import annotations
 
+from . import _device
+
 from collections import OrderedDict
 from contextlib import contextmanager
 from contextvars import ContextVar
@@ -15,6 +17,8 @@ import math
 import weakref
 
 from . import _intervention_protocol as metadata
+from ._autorelease_mac import autorelease_scope
+from ._machine_budget import CleanStop
 from ._codes_gen import (
     INTERVENE_BAD_RANGE,
     INTERVENE_BAD_REQUEST,
@@ -543,7 +547,7 @@ def _tokenize_prompt(model, tokenizer, prompt: str):
 
 def _run_clean_forward(model, inputs: dict):
     device = next(model.parameters(), None)
-    dev = device.device if device is not None else "cpu"
+    dev = device.device if device is not None else _device.HOST
     moved = {k: v.to(dev) for k, v in inputs.items()}
     if hasattr(model, "hook_dict") and hasattr(model, "cfg"):
         return model(moved["input_ids"])
@@ -580,7 +584,6 @@ class _TensorHook:
         self.on_error = None
 
     def _failed(self, error: BaseException) -> None:
-        from .interp._memory import CleanStop
         self.errors += 1
         self.error = f"{type(error).__name__}: {error}"[:300]
         callback = self.on_error
@@ -594,7 +597,6 @@ class _TensorHook:
                 pass
 
     def post(self, module, args, output):
-        from .interp._memory import CleanStop
         if self.removed or _hook_muted(self) or selected_rows(self.executor.model) == ():
             return None
         self.calls += 1
@@ -666,10 +668,6 @@ class InterventionExecutor:
 
     def rows(self, indices):
         return rows(self.model, indices)
-
-    @property
-    def suspended(self) -> bool:
-        return id(self.model) in _SUSPENDED.get()
 
     def configure(self, *, dictionary=None, tokenizer=None, dictionary_id=None,
                   resource_guard=None, backend=None) -> None:
@@ -864,7 +862,6 @@ class InterventionExecutor:
 
     def _source(self, spec: dict):
         import torch
-        from .interp._memory import autorelease_scope
         prompt, point = spec["source_prompt"], spec["point"]
         key = (prompt, point)
         if key not in self._cache:
@@ -872,7 +869,7 @@ class InterventionExecutor:
             module, _width, _semantic = self._target(point)
             captured = {}
             device = next(self.model.parameters(), None)
-            dev = device.device if device is not None else torch.device("cpu")
+            dev = device.device if device is not None else torch.device(_device.HOST)
 
             def save(_mod, _args, output):
                 if not isinstance(output, torch.Tensor):
@@ -972,14 +969,6 @@ class InterventionReplay:
         self.executor.resource_guard = executor.resource_guard
         self.executor.backend = executor.backend
         self._effects: list = []
-
-    @property
-    def dictionary(self):
-        return self.executor.dictionary
-
-    @property
-    def tokenizer(self):
-        return self.executor.tokenizer
 
     def specifications(self) -> list[dict]:
         effects = sorted(self._effects, key=lambda effect: self.executor.execution_order(effect[1]))

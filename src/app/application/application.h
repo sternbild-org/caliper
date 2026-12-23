@@ -14,12 +14,14 @@
 #include "app/builder/blueprint_ui_driver.h"
 #include "app/builder/chat_pane.h"
 #include "app/builder/save_prompt.h"
+#include "app/builder/workspace_events.h"
 #include "app/pages/instrument_page.h"
 #include "app/pages/landing_screen.h"
 #include "app/pages/recent_workspaces.h"
 #include "app/platform/folder_picker.h"
 #include "app/shell/desktop_settings.h"
 #include "app/shell/frame_log.h"
+#include "app/shell/stop_request.h"
 #include "app/shell/stream_attach.h"
 #include "cli/cli.h"
 #include "core/jobs/job_system.h"
@@ -32,7 +34,6 @@
 #include "runtime/renderer/host_renderer.h"
 #include <GLFW/glfw3.h>
 #include <condition_variable>
-#include <csignal>
 #include <cstdint>
 #include <deque>
 #include <filesystem>
@@ -64,12 +65,7 @@ namespace caliper_app {
 // An empty detail gives the product name. The caller owns the title.
 std::string app_window_title(const std::string& detail = {});
 
-enum class AppPage {
-    Landing,
-    Instrument,
-    Live,     // an attached training script's views (F4 Attach to process)
-    Blueprint,     // the builder session's open blueprint (builder/blueprint_page.h)
-};
+using caliper_builder::AppPage;
 
 class CaliperApp {
 public:
@@ -82,7 +78,7 @@ public:
     void start_session(const caliper_host::CommandLine& cl);
     void start_api(const caliper_host::CommandLine& cl);
     void attach_at_start(const std::string& link);
-    void run(const volatile std::sig_atomic_t& stop_requested);
+    void run(const caliper_host::StopRequest& stop);
     void cleanup();
 
 private:
@@ -116,6 +112,7 @@ private:
     void note_failed_jobs(const std::vector<caliper_host::JobSystem::JobView>& views);
     void start_ui_drivers();
     void platform_button(int button, bool down, float x, float y);
+    void record_blueprint_ui();
     void feed_blueprint_ui();
     void give_ui_driver_blueprint_hooks();
 #if CALIPER_WITH_BUILDER
@@ -181,6 +178,7 @@ private:
     void note_agent_blueprint();
     bool agent_settings_open() const;
     bool blueprint_escape_pressed() const;
+    void join_workers();
     void leave_instrument_page(int idx);
     void leave_blueprint_page();
 
@@ -214,7 +212,7 @@ private:
     void show_live_page();
     void leave_live_page();
     void set_live_title();
-    void wait_for_live_frame();
+    void wait_for_frame_tick();
     void draw_live_page();
     std::string live_display_text(const std::string& text, const std::string& fallback) const;
     void note_control_lines();
@@ -248,6 +246,7 @@ private:
     int active_instrument_ = -1;
     int pending_home_ = -1;   // instrument idx awaiting post-render teardown (Home)
     double last_frame_time_ = 0.0;
+    caliper_host::WorkspaceEvents workspace_events_;
     caliper_host::JobsTray jobs_tray_;      // every page; failures kept until cleared
     caliper_host::InstrumentPage page_view_;  // the instrument page: bars, dock space, instrument
     bool popup_open_prev_ = false;    // a popup was open at the end of last frame
@@ -343,7 +342,7 @@ private:
     caliper_host::WindowCaptures captures_;   // the API's and the session's captures of the window's frame
     std::unique_ptr<caliper_host::AppSession> session_ =
         std::make_unique<caliper_host::AppSession>();       // the builder session of the workspace
-    double live_frame_t_ = 0.0;       // start of the live page's current frame
+    double frame_tick_t_ = 0.0;       // start of the current frame that waited for the 60 Hz tick
     bool press_at_valid_ = false;     // a UI driver's press gives the pointer's place (platform_button())
     double press_at_[2] = {0.0, 0.0};
     // The log stays open through teardown. The frame loop owns its samples.

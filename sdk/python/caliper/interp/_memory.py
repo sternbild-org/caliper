@@ -1,8 +1,9 @@
 """Machine-derived process and accelerator memory guards with OS pressure handling."""
 from __future__ import annotations
 
+from .. import _device
+
 from contextlib import contextmanager
-from functools import lru_cache
 import json
 import math
 import os
@@ -12,9 +13,10 @@ import time
 
 import torch
 
+from .._autorelease_mac import autorelease_functions
 from .._machine_budget import (
-    _cuda_device_capabilities,
-    _cuda_device_ordinal,
+    CleanStop,
+    _stream_memory,
     _linux_available_memory_bytes,
     interp_host_budget_bytes,
     interp_memory_budget_bytes,
@@ -33,43 +35,13 @@ except ImportError:
     resource = None
 
 
-class CleanStop(RuntimeError):
-    """A resource limit or signal requests a checkpoint and exit."""
-
-
-@lru_cache(maxsize=1)
-def _autorelease_functions():
-    import ctypes
-    library = ctypes.CDLL("/usr/lib/libobjc.A.dylib")
-    push, pop = library.objc_autoreleasePoolPush, library.objc_autoreleasePoolPop
-    push.argtypes, push.restype = [], ctypes.c_void_p
-    pop.argtypes, pop.restype = [ctypes.c_void_p], None
-    return push, pop
-
-
 @contextmanager
-def autorelease_scope(device):
-    """Release temporary Objective-C objects after one MPS work unit."""
-    if torch.device(device).type != "mps":
+def buffer_batch_pool_scope(device):
+    """Drain per-batch temporary Objective-C allocations during multi-batch attribution."""
+    if not _device.working_set(device) or sys.platform != "darwin" or sys.getprofile() is not None:
         yield
         return
-    if sys.platform != "darwin":
-        raise ValueError("MPS autorelease scopes require macOS")
-    push, pop = _autorelease_functions()
-    pool = push()
-    try:
-        yield
-    finally:
-        pop(pool)
-
-
-@contextmanager
-def mps_batch_pool_scope(device):
-    """Drain per-batch Objective-C Metal allocations during multi-batch attribution."""
-    if torch.device(device).type != "mps" or sys.platform != "darwin" or sys.getprofile() is not None:
-        yield
-        return
-    push, pop = _autorelease_functions()
+    push, pop = autorelease_functions()
     pools: dict[int, object] = {}
     tracked = {
         "compute_batch",
@@ -90,8 +62,8 @@ def mps_batch_pool_scope(device):
             pools[key] = push()
         elif key in pools:
             pop(pools.pop(key))
-            if fn == "compute_batch" and torch.backends.mps.is_available():
-                torch.mps.synchronize()
+            if fn == "compute_batch" and _device.available(_device.BUFFER):
+                _device.backend(_device.BUFFER).synchronize()
 
     sys.setprofile(_profiler)
     try:
@@ -156,9 +128,9 @@ def _coerce_pressure(value) -> PressureLevel:
 class MemoryGuard:
     """Enforce machine-derived memory budgets and OS memory-pressure reactions."""
 
-    def __init__(self, limit_gb: float | None = None, device="cpu", *, interval=15,
+    def __init__(self, limit_gb: float | None = None, device=_device.HOST, *, interval=15,
                  pressure=None, resident=resident_bytes, footprint=physical_footprint,
-                 peak=peak_resident_bytes, driver=None, cuda_memory=None,
+                 peak=peak_resident_bytes, driver=None, allocator_memory=None,
                  ram_bytes: int | None = None, gpu_bytes: int | None = None,
                  clock=time.monotonic):
         if limit_gb is not None and (
@@ -177,60 +149,60 @@ class MemoryGuard:
         self.peak_reader = peak
         self.driver_reader = driver
         self.clock = clock
-        self.cuda_memory_reader = None
-        self._cuda_shared_physical_memory = False
+        self.allocator_memory_reader = None
+        self._shared_physical_memory = False
         self.recommended_working_set_bytes: int | None = None
-        self.mps_memory_fraction: float | None = None
+        self.buffer_memory_fraction: float | None = None
 
         budget_gpu_bytes = gpu_bytes
-        live_mps = False
-        mps_recommended = 0
-        cuda_total = 0
+        live_buffer = False
+        buffer_recommended = 0
+        allocator_total = 0
 
-        if self.device.type == "mps":
-            live_mps = torch.backends.mps.is_available()
-            if not live_mps and (gpu_bytes is None or driver is None):
-                raise ValueError("MPS is unavailable")
-            mps_recommended = (
+        if _device.working_set(self.device):
+            live_buffer = _device.available(_device.BUFFER)
+            if not live_buffer and (gpu_bytes is None or driver is None):
+                raise ValueError(f"{_device.allocation_label(self.device)} is unavailable")
+            buffer_recommended = (
                 int(gpu_bytes)
                 if gpu_bytes is not None
-                else (int(torch.mps.recommended_max_memory()) if live_mps else 0)
+                else (int(_device.backend(_device.BUFFER).recommended_max_memory()) if live_buffer else 0)
             )
-            self.recommended_working_set_bytes = mps_recommended
-        elif self.device.type == "cuda":
-            live_cuda = torch.cuda.is_available()
-            if not live_cuda and cuda_memory is None:
-                raise ValueError("CUDA is unavailable")
+            self.recommended_working_set_bytes = buffer_recommended
+        elif _device.indexed(self.device):
+            live_allocator = _device.backend(self.device).is_available()
+            if not live_allocator and allocator_memory is None:
+                raise ValueError(f"{_device.allocation_label(self.device)} is unavailable")
             # Only a shared Linux pool keeps the ordinal of its decision.
             probe_device = self.device
-            if sys.platform.startswith("linux") and self.device.index is None and live_cuda:
-                ordinal = _cuda_device_ordinal(self.device)
-                if ordinal is not None:
-                    probe_device = torch.device("cuda", ordinal)
-            self._cuda_shared_physical_memory = _cuda_device_capabilities(probe_device)[1]
-            if self._cuda_shared_physical_memory:
+            if sys.platform.startswith("linux") and self.device.index is None and live_allocator:
+                ordinal = _device.of(self.device).index
+                if ordinal >= 0:
+                    probe_device = torch.device(self.device.type, ordinal)
+            self._shared_physical_memory = _stream_memory(probe_device)[1]
+            if self._shared_physical_memory:
                 self.device = probe_device
-            if cuda_memory is None:
-                def _default_cuda_memory():
-                    reserved = int(torch.cuda.memory_reserved(self.device))
-                    if self._cuda_shared_physical_memory:
+            if allocator_memory is None:
+                def _default_allocator_memory():
+                    reserved = int(_device.backend(self.device).memory_reserved(self.device))
+                    if self._shared_physical_memory:
                         return reserved, None, None
-                    reserved = max(reserved, int(torch.cuda.memory_allocated(self.device)))
-                    free_dev, total_dev = torch.cuda.mem_get_info(self.device)
+                    reserved = max(reserved, int(_device.backend(self.device).memory_allocated(self.device)))
+                    free_dev, total_dev = _device.backend(self.device).mem_get_info(self.device)
                     return reserved, int(free_dev), int(total_dev)
 
-                self.cuda_memory_reader = _default_cuda_memory
+                self.allocator_memory_reader = _default_allocator_memory
             else:
-                self.cuda_memory_reader = cuda_memory
+                self.allocator_memory_reader = allocator_memory
 
-            if not self._cuda_shared_physical_memory:
+            if not self._shared_physical_memory:
                 if gpu_bytes is not None:
-                    cuda_total = int(gpu_bytes)
-                elif live_cuda:
-                    cuda_total = int(torch.cuda.get_device_properties(self.device).total_memory)
+                    allocator_total = int(gpu_bytes)
+                elif live_allocator:
+                    allocator_total = int(_device.backend(self.device).get_device_properties(self.device).total_memory)
                 else:
-                    cuda_total = int(self.cuda_memory_reader()[2])
-                    budget_gpu_bytes = cuda_total
+                    allocator_total = int(self.allocator_memory_reader()[2])
+                    budget_gpu_bytes = allocator_total
 
         if limit_gb is not None:
             self.limit = int(limit_gb * 1_000_000_000)
@@ -239,19 +211,19 @@ class MemoryGuard:
                 self.device,
                 ram_bytes=ram_bytes,
                 gpu_bytes=budget_gpu_bytes,
-                _cuda_shared_physical_memory=self._cuda_shared_physical_memory,
+                _shared_physical_memory=self._shared_physical_memory,
             )
 
-        if self.device.type == "mps":
-            if mps_recommended > 0:
-                self.mps_memory_fraction = min(1.0, self.limit / mps_recommended)
-                if live_mps:
-                    torch.mps.set_per_process_memory_fraction(self.mps_memory_fraction)
+        if _device.working_set(self.device):
+            if buffer_recommended > 0:
+                self.buffer_memory_fraction = min(1.0, self.limit / buffer_recommended)
+                if live_buffer:
+                    _device.backend(_device.BUFFER).set_per_process_memory_fraction(self.buffer_memory_fraction)
             self.host_limit = self.limit
             self.device_limit = self.limit
-        elif self.device.type == "cuda" and not self._cuda_shared_physical_memory:
+        elif _device.indexed(self.device) and not self._shared_physical_memory:
             self.host_limit = interp_host_budget_bytes(ram_bytes) if limit_gb is None else self.limit
-            self.device_limit = min(self.limit, cuda_total) if cuda_total > 0 else self.limit
+            self.device_limit = min(self.limit, allocator_total) if allocator_total > 0 else self.limit
         else:
             self.host_limit = self.limit
             self.device_limit = self.limit
@@ -272,30 +244,30 @@ class MemoryGuard:
 
         rss = int(self.resident())
         footprint = self.footprint()
-        cuda_reserved = None
-        cuda_free = None
+        allocator_reserved = None
+        allocator_free = None
 
-        if self.device.type == "cuda":
-            reserved, free, total = self.cuda_memory_reader()
-            cuda_reserved = int(reserved)
-            driver = cuda_reserved
-            if self._cuda_shared_physical_memory:
-                self.current = process = rss + cuda_reserved
-                measurement = "rss_plus_cuda_reserved"
+        if _device.indexed(self.device):
+            reserved, free, total = self.allocator_memory_reader()
+            allocator_reserved = int(reserved)
+            driver = allocator_reserved
+            if self._shared_physical_memory:
+                self.current = process = rss + allocator_reserved
+                measurement = f"rss_plus_{self.device.type}_reserved"
             else:
-                cuda_free = int(free)
-                cuda_total = int(total)
-                if cuda_total > 0:
-                    self.device_limit = min(self.limit, cuda_total)
+                allocator_free = int(free)
+                allocator_total = int(total)
+                if allocator_total > 0:
+                    self.device_limit = min(self.limit, allocator_total)
                 process = footprint if footprint is not None else rss
-                self.current = cuda_reserved
-                measurement = "cuda_and_host_rss"
+                self.current = allocator_reserved
+                measurement = f"{self.device.type}_and_host_rss"
             self.peak = max(self.peak, self.current)
         else:
             driver = (
                 int(self.driver_reader())
                 if self.driver_reader
-                else (int(torch.mps.driver_allocated_memory()) if self.device.type == "mps" else 0)
+                else (int(_device.backend(_device.BUFFER).driver_allocated_memory()) if _device.working_set(self.device) else 0)
             )
             process = footprint if footprint is not None else rss + driver
             self.current = max(process, rss, driver)
@@ -334,24 +306,24 @@ class MemoryGuard:
             "pressure_level": level.label,
             "measurement": measurement,
         }
-        if self.device.type == "cuda":
-            record["cuda_reserved_bytes"] = cuda_reserved
-            if not self._cuda_shared_physical_memory:
+        if _device.indexed(self.device):
+            record[f"{self.device.type}_reserved_bytes"] = allocator_reserved
+            if not self._shared_physical_memory:
                 record["host_memory_limit_bytes"] = self.host_limit
                 record["device_memory_limit_bytes"] = self.device_limit
-                record["cuda_free_bytes"] = cuda_free
+                record[f"{self.device.type}_free_bytes"] = allocator_free
         print(json.dumps(record), file=sys.stderr, flush=True)
 
-        if self._cuda_shared_physical_memory:
+        if self._shared_physical_memory:
             if self.current > self.limit:
-                raise CleanStop("process and CUDA allocations exceed the shared memory budget")
-        elif self.device.type == "cuda":
-            if cuda_reserved > self.device_limit:
-                raise CleanStop("CUDA allocation exceeds the device memory budget")
+                raise CleanStop(f"process and {_device.allocation_label(self.device)} allocations exceed the shared memory budget")
+        elif _device.indexed(self.device):
+            if allocator_reserved > self.device_limit:
+                raise CleanStop(f"{_device.allocation_label(self.device)} allocation exceeds the device memory budget")
             if rss > self.host_limit:
                 raise CleanStop("process allocation exceeds host memory budget")
         elif self.peak > self.limit:
-            raise CleanStop("process or MPS allocation exceeds the memory limit")
+            raise CleanStop(f"process or {_device.BUFFER.upper()} allocation exceeds the memory limit")
 
         if level >= PressureLevel.CRITICAL:
             raise CleanStop("critical system memory pressure: stopping job cleanly")
@@ -359,14 +331,14 @@ class MemoryGuard:
 
     def reserve(self, stage, size):
         self.check(stage)
-        budget = self.device_limit if self.device.type == "cuda" else self.limit
+        budget = self.device_limit if _device.indexed(self.device) else self.limit
         requested = int(size)
         if self.current + requested > budget:
             raise CleanStop(f"{stage} exceeds the process memory limit")
         self._check_shared_memory_room(stage, requested)
 
     def _check_shared_memory_room(self, stage, requested):
-        if self._cuda_shared_physical_memory and requested > 0:
+        if self._shared_physical_memory and requested > 0:
             available = _linux_available_memory_bytes()
             if available is not None and requested > available:
                 raise CleanStop(f"{stage} exceeds available shared memory")

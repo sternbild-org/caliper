@@ -122,6 +122,11 @@ bool CaliperApp::initialize() {
     // process has no Dock icon, takes no menu bar and is never activated.
     // The window is created invisible and unfocused (create_window_and_init)
     // and nothing shows it later; run() hides it again should anything do.
+    if (!caliper_host::has_window_server()) {
+        caliper_host::StderrLine() << "caliper: this process has no macOS desktop session, so it cannot open a "
+                                      "window. Log in at the screen of this computer, then start Caliper again.";
+        return false;
+    }
     if (hidden_) {
         caliper_host::use_background_activation_policy();
         glfwInitHint(GLFW_COCOA_MENUBAR, GLFW_FALSE);
@@ -233,6 +238,7 @@ bool CaliperApp::initialize() {
                   << "x" << fh << ")";
     }
     caliper_host::services_init();
+    workspace_events_.start();
     // caliper.ui.v1_1 dock hints go to the instrument page's layout.
     caliper_host::set_dock_hint_sink(
         [](void* layout, const char* title, uint32_t role) {

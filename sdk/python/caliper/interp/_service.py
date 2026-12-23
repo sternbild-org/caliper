@@ -6,7 +6,7 @@ from inspect import Parameter, signature
 import threading
 import time
 
-from .. import _interpret_protocol as protocol
+from .. import _device, _interpret_protocol as protocol
 from .._codes_gen import (
     INTERPRET_BAD_REQUEST,
     INTERPRET_BASELINE_REQUIRED,
@@ -25,6 +25,8 @@ from .._codes_gen import (
     INTERPRET_STOPPED,
     INTERPRET_UNSUPPORTED,
 )
+from .._interpret_protocol import Refused
+from .._machine_budget import CleanStop
 from ._labels import pack_labels
 
 _MISSING_RESOURCE_CODES = {
@@ -40,12 +42,6 @@ def _accepts_kwarg(fn, name: str) -> bool:
         name in parameters
         and parameters[name].kind in (Parameter.POSITIONAL_OR_KEYWORD, Parameter.KEYWORD_ONLY)
     )
-
-
-class Refused(ValueError):
-    def __init__(self, code, message):
-        super().__init__(message)
-        self.code = code
 
 
 class InterpretationService:
@@ -70,8 +66,6 @@ class InterpretationService:
         self.failure = None
         self.owner = None
         self.progress_callback = None
-        from ._memory import CleanStop
-        self.stop_exception = CleanStop
         self._bind_resources()
 
     def _emit_progress(self, stage: str, label: str, done: int | None = None, total: int | None = None, **extra) -> None:
@@ -278,7 +272,6 @@ class InterpretationService:
         return handler(**params)
 
     def _run_request(self, method, params, step):
-        from ._memory import CleanStop
         if method == "trace.run":
             with self.lock:
                 self.status = {"state": "running", "seconds": 0., "step": step}
@@ -309,7 +302,6 @@ class InterpretationService:
 
     def _retrace(self, params, step):
         """Run an automatic retrace when idle."""
-        from ._memory import CleanStop
         with self.lock:
             if self.running or self.closed:
                 return None
@@ -351,7 +343,6 @@ class InterpretationService:
 
     def step(self, step=None):
         """Execute the requests present at entry, once, on the run thread."""
-        from ._memory import CleanStop
         with self.lock:
             if self.running or self.closed:
                 return 0
@@ -428,7 +419,7 @@ class InterpretationService:
     def _publish_example_tensors(self, rows):
         import torch
         from ._publish import _publish_many
-        device = next(self.model.parameters()).device if self.model is not None else "cpu"
+        device = next(self.model.parameters()).device if self.model is not None else _device.HOST
         tokens = torch.zeros((16, 25), dtype=torch.int32)
         activations = torch.zeros((16, 25), dtype=torch.float32)
         ids = torch.full((16,), -1, dtype=torch.int32)

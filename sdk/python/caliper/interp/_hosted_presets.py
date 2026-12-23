@@ -1,6 +1,8 @@
 """Published Dallas circuit intervention presets for HostedInference."""
 from __future__ import annotations
 
+from .. import _device
+
 from copy import deepcopy
 import json
 import os
@@ -11,7 +13,8 @@ import torch
 
 from .._env_gen import CALIPER_PRESET_MANIFEST
 from .._intervention_protocol import internal_forward
-from ._memory import CleanStop, autorelease_scope
+from .._autorelease_mac import autorelease_scope
+from .._machine_budget import CleanStop
 
 
 class _HostedPresetsMixin:
@@ -57,7 +60,7 @@ class _HostedPresetsMixin:
                 panels=self._active_panel_set(("output",)),
             )
             logits, acts = self.backend.activations(prompt_text, sparse=False)
-            prompt_acts[key] = acts.detach().cpu()
+            prompt_acts[key] = acts.detach().to(_device.HOST)
             if key == "dallas":
                 dallas_logits = logits.detach()
             del logits, acts

@@ -14,16 +14,11 @@ add_library(caliper_builder_programs STATIC sandbox.cpp pieces.cpp piece_checks.
 target_include_directories(caliper_builder_programs PUBLIC "${CALIPER_BUILDER_INCLUDE_ROOT}")
 target_link_libraries(caliper_builder_programs PUBLIC nlohmann_json::nlohmann_json)
 target_compile_features(caliper_builder_programs PUBLIC cxx_std_17)
+# The producer and the native modules link the archive into shared libraries.
 set_target_properties(caliper_builder_programs PROPERTIES POSITION_INDEPENDENT_CODE ON)
 if(TARGET caliper::wgsl)
     target_link_libraries(caliper_builder_programs PRIVATE caliper::wgsl)
     target_compile_definitions(caliper_builder_programs PRIVATE CALIPER_BUILDER_PROGRAMS_HAVE_WGSL=1)
-endif()
-if(TARGET caliper_ui_vm)
-    get_filename_component(_caliper_programs_repo_root "${CMAKE_CURRENT_SOURCE_DIR}/../../.." ABSOLUTE)
-    target_link_libraries(caliper_builder_programs PRIVATE caliper_ui_vm)
-    target_include_directories(caliper_builder_programs PRIVATE "${_caliper_programs_repo_root}/src")
-    target_compile_definitions(caliper_builder_programs PRIVATE CALIPER_HAVE_UI_VM=1)
 endif()
 if(NOT MSVC)
     target_compile_options(caliper_builder_programs PRIVATE -Wall -Wextra)
@@ -33,6 +28,7 @@ caliper_builder_add_tests(programs
     SOURCES
         tests/test_sandbox.cpp
         tests/test_pieces.cpp
+        "${_caliper_repo_root}/tests/commands/test_piece_layouts.cpp"
         tests/test_compose_derive.cpp
         tests/test_compose_draw.cpp
     LIBS caliper_builder_programs caliper_builder_blueprint)
@@ -40,9 +36,4 @@ caliper_builder_add_tests(programs
 if(TARGET caliper_builder_programs_tests)
     target_compile_definitions(caliper_builder_programs_tests
                                PRIVATE CALIPER_PROGRAMS_LIBRARY_DIR="${CMAKE_CURRENT_SOURCE_DIR}/library")
-    if(TARGET caliper_ui_vm)
-        target_link_libraries(caliper_builder_programs_tests PRIVATE caliper_ui_vm)
-        target_include_directories(caliper_builder_programs_tests PRIVATE "${_caliper_programs_repo_root}/src")
-        target_compile_definitions(caliper_builder_programs_tests PRIVATE CALIPER_HAVE_UI_VM=1)
-    endif()
 endif()

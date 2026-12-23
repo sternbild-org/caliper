@@ -216,13 +216,13 @@ copies = [
 
 [limit.workspace_query_paging]
 summary = "Cursor-paged streaming for workspace SQL queries in place of a fixed row cap."
-source = "Db::query streams DuckDB chunks with zero-based cursor, total_rows, and next_cursor pagination."
+source = "ReadDb::query streams DuckDB chunks with zero-based cursor, total_rows, and next_cursor pagination."
 status = "active"
 class = "result_cap"
 derive = { rule = "cursor_paging" }
 copies = [
     { file = "src/core/loaders/query.h", pattern = 'std::optional<uint64_t> next_cursor;' },
-    { file = "src/core/loaders/db.cpp", pattern = 'QueryResult Db::query\(const std::string& sql, uint64_t row_limit, uint32_t timeout_ms, uint64_t cursor\)' },
+    { file = "src/core/loaders/db.cpp", pattern = 'QueryResult ReadDb::query\(const std::string& sql, uint64_t row_limit, uint32_t timeout_ms, uint64_t cursor,\s+JobControl\* control\)' },
     { file = "src/core/session/session_catalog.cpp", pattern = '\{"next_cursor", next_cursor_json\}' },
 ]
 
@@ -399,7 +399,7 @@ value = 10000
 copies = [
     { file = "sdk/c/include/caliper/live_net.h", pattern = '#define CALIPER_NET_HANDSHAKE_TIMEOUT_MS\s+(?P<value>\d+)u' },
     { file = "sdk/python/caliper/_wire_frame.py", pattern = '^HANDSHAKE_TIMEOUT_MS = 10_000$' },
-    { file = "web/src/protocol/messages.ts", pattern = 'handshakeTimeoutMs:\s*(?P<value>\d+),' },
+    { file = "sdk/js/protocol/messages.ts", pattern = 'handshakeTimeoutMs:\s*(?P<value>\d+),' },
     { file = "src/protocol/net/hub.h", pattern = 'int handshake_timeout_ms = (?P<value>\d+);' },
 ]
 
@@ -416,7 +416,7 @@ value = 20000
 copies = [
     { file = "sdk/c/include/caliper/live_net.h", pattern = '#define CALIPER_NET_PING_INTERVAL_MS\s+(?P<value>\d+)u' },
     { file = "sdk/python/caliper/_wire_frame.py", pattern = '^PING_INTERVAL_MS = 20_000$' },
-    { file = "web/src/protocol/messages.ts", pattern = 'pingIntervalMs:\s*(?P<value>\d+),' },
+    { file = "sdk/js/protocol/messages.ts", pattern = 'pingIntervalMs:\s*(?P<value>\d+),' },
     { file = "src/protocol/net/hub.h", pattern = 'int ping_interval_ms = (?P<value>\d+);' },
 ]
 
@@ -433,7 +433,7 @@ value = 20000
 copies = [
     { file = "sdk/c/include/caliper/live_net.h", pattern = '#define CALIPER_NET_PONG_TIMEOUT_MS\s+(?P<value>\d+)u' },
     { file = "sdk/python/caliper/_wire_frame.py", pattern = '^PONG_TIMEOUT_MS = 20_000$' },
-    { file = "web/src/protocol/messages.ts", pattern = 'pongTimeoutMs:\s*(?P<value>\d+),' },
+    { file = "sdk/js/protocol/messages.ts", pattern = 'pongTimeoutMs:\s*(?P<value>\d+),' },
     { file = "src/protocol/net/hub.h", pattern = 'int idle_timeout_ms = (?P<value>\d+);' },
 ]
 
@@ -446,7 +446,7 @@ value = 30000
 copies = [
     { file = "sdk/c/include/caliper/live_net.h", pattern = '#define CALIPER_NET_IDLE_TIMEOUT_MS\s+(?P<value>\d+)u' },
     { file = "sdk/python/caliper/_wire_frame.py", pattern = '^IDLE_TIMEOUT_MS = 30_000\b' },
-    { file = "web/src/protocol/messages.ts", pattern = 'idleTimeoutMs:\s*(?P<value>\d+),' },
+    { file = "sdk/js/protocol/messages.ts", pattern = 'idleTimeoutMs:\s*(?P<value>\d+),' },
 ]
 
 [limit.wire_action_wait_ms]
@@ -511,7 +511,7 @@ value = 600000
 copies = [
     { file = "sdk/c/include/caliper/live_net.h", pattern = '#define CALIPER_NET_RECORDING_LINGER_MS\s+(?P<value>\d+)u' },
     { file = "sdk/python/caliper/_wire_recordings.py", pattern = '^RECORDING_LINGER_MS = 600_000$' },
-    { file = "web/src/protocol/messages.ts", pattern = '^export const RECORDING_LINGER_MS = (?P<value>\d+);$' },
+    { file = "sdk/js/protocol/messages.ts", pattern = '^export const RECORDING_LINGER_MS = (?P<value>\d+);$' },
 ]
 
 [limit.live_attach_window_ns]
@@ -577,17 +577,6 @@ copies = [
     { file = "src/core/platform/subprocess.h", pattern = 'int timeout_ms = (?P<value>\d+);' },
 ]
 
-[limit.mcp_command_approval_timeout_ms]
-summary = "Maximum wait in milliseconds for a Caliper MCP command call that waits on approval."
-source = "Sum of the 120 s approval hold in Caliper API plus 10 s transport margin."
-status = "active"
-class = "wait"
-value = 130000
-copies = [
-    { file = "src/agent/mcp/app_client.h", pattern = 'int command_timeout_ms = (?P<value>\d+);' },
-    { file = "src/agent/mcp/server.h", pattern = 'int command_timeout_ms = (?P<value>\d+);' },
-]
-
 [limit.mcp_connect_timeout_ms]
 summary = "TCP connect timeout in milliseconds for loopback HTTP calls from Caliper MCP."
 source = "Bounded loopback socket connect limit in HttpLimits."
@@ -596,17 +585,6 @@ class = "wait"
 value = 2000
 copies = [
     { file = "src/agent/mcp/loopback_http.h", pattern = 'int connect_timeout_ms = (?P<value>\d+);' },
-]
-
-[limit.api_approval_wait_ms]
-summary = "Maximum hold in milliseconds while Caliper API waits for user approval of a command."
-source = "Two-minute user approval hold defined by Caliper API and CommandServer."
-status = "active"
-class = "wait"
-value = 120000
-copies = [
-    { file = "src/app/api/api_server.h", pattern = 'int command_approval_wait_ms = (?P<value>\d+);' },
-    { file = "src/core/session/command_server.h", pattern = 'approval_wait\{(?P<value>\d+)\};' },
 ]
 
 [limit.api_command_timeout_ms]
@@ -919,11 +897,12 @@ copies = [
 
 [limit.piece_ui_frame_ms_max]
 summary = "Quality frame budget ceiling in milliseconds for a UI piece panel in blueprint.check."
-source = "Matches one 60 Hz display frame interval (16 ms) and piece_limits::kFrameMsMax in src/runtime/interface_engine/ui_limits.h."
+source = "One 60 Hz display interval permits 16 whole milliseconds. The manifest and blueprint.check use the same ceiling."
 status = "active"
 class = "wait"
 value = 16
 copies = [
+    { file = "src/compute/programs/piece.h", pattern = 'kFrameMsMax = (?P<value>\d+)\.0;' },
     { file = "src/runtime/interface_engine/ui_limits.h", pattern = 'kFrameMsMax = (?P<value>\d+)\.0;' },
     { file = "src/runtime/interface_engine/ui_limits.h", pattern = 'kQualityFrameMs = (?P<value>\d+)\.0;' },
 ]
@@ -996,16 +975,6 @@ class = "wait"
 value = 1800000
 copies = [
     { file = "src/core/session/session.h", pattern = 'idle\{30 \* 60 \* 1000\};' },
-]
-
-[limit.app_capture_timeout_s]
-summary = "Maximum wait in seconds for a frame readback before capture.frame fails."
-source = "Five-second capture hang guard in AppSession::Options."
-status = "active"
-class = "wait"
-value = 5
-copies = [
-    { file = "src/app/builder/app_session.h", pattern = 'double capture_timeout_s = (?P<value>\d+)\.0;' },
 ]
 
 [limit.live_net_attach_wait_ms]
@@ -1081,7 +1050,7 @@ value = 67108864
 copies = [
     { file = "sdk/c/include/caliper/live_net.h", pattern = '#define CALIPER_NET_MAX_FRAME_BYTES\s+\(64u << 20\)' },
     { file = "sdk/python/caliper/_wire_frame.py", pattern = '^MAX_FRAME_BYTES = 64 << 20$' },
-    { file = "web/src/protocol/messages.ts", pattern = 'maxFrameBytes: 64 << 20,' },
+    { file = "sdk/js/protocol/messages.ts", pattern = 'maxFrameBytes: 64 << 20,' },
     { file = "src/protocol/net/ws.h", pattern = 'size_t max_message_bytes = size_t\(64\) << 20;' },
 ]
 
@@ -1094,7 +1063,7 @@ value = 1048576
 copies = [
     { file = "sdk/c/include/caliper/live_net.h", pattern = '#define CALIPER_NET_MAX_META_BYTES\s+\(1u << 20\)' },
     { file = "sdk/python/caliper/_wire_frame.py", pattern = '^MAX_META_BYTES = 1 << 20$' },
-    { file = "web/src/protocol/messages.ts", pattern = 'maxMetaBytes: 1 << 20,' },
+    { file = "sdk/js/protocol/messages.ts", pattern = 'maxMetaBytes: 1 << 20,' },
 ]
 
 [limit.wire_max_sections]
@@ -1106,7 +1075,7 @@ value = 8
 copies = [
     { file = "sdk/c/include/caliper/live_net.h", pattern = '#define CALIPER_NET_MAX_SECTIONS\s+(?P<value>\d+)u' },
     { file = "sdk/python/caliper/_wire_frame.py", pattern = '^MAX_SECTIONS = (?P<value>\d+)$' },
-    { file = "web/src/protocol/messages.ts", pattern = 'maxSections:\s*(?P<value>\d+),' },
+    { file = "sdk/js/protocol/messages.ts", pattern = 'maxSections:\s*(?P<value>\d+),' },
 ]
 
 [limit.wire_max_json_depth]
@@ -1118,7 +1087,7 @@ value = 16
 copies = [
     { file = "sdk/c/include/caliper/live_net.h", pattern = '#define CALIPER_NET_MAX_JSON_DEPTH\s+(?P<value>\d+)u' },
     { file = "sdk/python/caliper/_wire_frame.py", pattern = '^MAX_JSON_DEPTH = (?P<value>\d+)$' },
-    { file = "web/src/protocol/messages.ts", pattern = 'maxJsonDepth:\s*(?P<value>\d+),' },
+    { file = "sdk/js/protocol/messages.ts", pattern = 'maxJsonDepth:\s*(?P<value>\d+),' },
     { file = "src/protocol/net/json.h", pattern = 'unsigned max_depth = (?P<value>\d+)\);' },
 ]
 
@@ -1131,6 +1100,7 @@ value = 63
 copies = [
     { file = "sdk/c/include/caliper/live_net.h", pattern = '#define CALIPER_NET_NAME_MAX\s+(?P<value>\d+)u' },
     { file = "sdk/python/caliper/_wire_frame.py", pattern = '^NAME_MAX = (?P<value>\d+)$' },
+    { file = "sdk/python/caliper/_controls_types.py", pattern = '^NAME_MAX = (?P<value>\d+)$' },
     { file = "sdk/python/caliper/_interpret_protocol.py", pattern = '^VIEW_NAME_MAX = (?P<value>\d+)$' },
     { file = "src/core/blueprint/control.h", pattern = 'kTargetNameBytes = (?P<value>\d+);' },
     { file = "src/runtime/scene/scene.h", pattern = 'kMaxLabelBytes = (?P<value>\d+);' },
@@ -1292,7 +1262,7 @@ value = 4096
 copies = [
     { file = "sdk/c/include/caliper/live_net.h", pattern = '#define CALIPER_NET_SERIES_RETAIN_MIN\s+(?P<value>\d+)u' },
     { file = "sdk/python/caliper/_wire_frame.py", pattern = '^SERIES_RETAIN_MIN = (?P<value>\d+)$' },
-    { file = "web/src/protocol/messages.ts", pattern = 'seriesRetainMin:\s*(?P<value>\d+),' },
+    { file = "sdk/js/protocol/messages.ts", pattern = 'seriesRetainMin:\s*(?P<value>\d+),' },
 ]
 
 [limit.wire_series_max_values]
@@ -1315,7 +1285,7 @@ value = 32768
 copies = [
     { file = "sdk/c/include/caliper/live_net.h", pattern = '#define CALIPER_NET_MAX_EVENT_INDICES\s+(?P<value>\d+)u' },
     { file = "sdk/python/caliper/_wire_frame.py", pattern = '^MAX_EVENT_INDICES = (?P<value>\d+)$' },
-    { file = "web/src/protocol/messages.ts", pattern = 'maxEventIndices:\s*(?P<value>\d+),' },
+    { file = "sdk/js/protocol/messages.ts", pattern = 'maxEventIndices:\s*(?P<value>\d+),' },
     { file = "src/runtime/live/live_views_draw.cpp", pattern = 'kMaxEventIndices = (?P<value>\d+);' },
 ]
 
@@ -1362,7 +1332,7 @@ value = 64
 copies = [
     { file = "sdk/c/include/caliper/live_net.h", pattern = '#define CALIPER_NET_MAX_PARAMS\s+(?P<value>\d+)u' },
     { file = "sdk/python/caliper/_wire_controls.py", pattern = '^MAX_PARAMS = (?P<value>\d+)\b' },
-    { file = "web/src/protocol/messages.ts", pattern = 'maxParams:\s*(?P<value>\d+),' },
+    { file = "sdk/js/protocol/messages.ts", pattern = 'maxParams:\s*(?P<value>\d+),' },
 ]
 
 [limit.wire_max_actions]
@@ -1374,7 +1344,7 @@ value = 64
 copies = [
     { file = "sdk/c/include/caliper/live_net.h", pattern = '#define CALIPER_NET_MAX_ACTIONS\s+(?P<value>\d+)u' },
     { file = "sdk/python/caliper/_wire_controls.py", pattern = '^MAX_ACTIONS = (?P<value>\d+)$' },
-    { file = "web/src/protocol/messages.ts", pattern = 'maxActions:\s*(?P<value>\d+),' },
+    { file = "sdk/js/protocol/messages.ts", pattern = 'maxActions:\s*(?P<value>\d+),' },
 ]
 
 [limit.wire_max_choices]
@@ -1386,7 +1356,7 @@ value = 64
 copies = [
     { file = "sdk/c/include/caliper/live_net.h", pattern = '#define CALIPER_NET_MAX_CHOICES\s+(?P<value>\d+)u' },
     { file = "sdk/python/caliper/_wire_controls.py", pattern = '^MAX_CHOICES = (?P<value>\d+)$' },
-    { file = "web/src/protocol/messages.ts", pattern = 'maxChoices:\s*(?P<value>\d+),' },
+    { file = "sdk/js/protocol/messages.ts", pattern = 'maxChoices:\s*(?P<value>\d+),' },
 ]
 
 [limit.wire_text_max]
@@ -1398,7 +1368,7 @@ value = 1024
 copies = [
     { file = "sdk/c/include/caliper/live_net.h", pattern = '#define CALIPER_NET_TEXT_MAX\s+(?P<value>\d+)u' },
     { file = "sdk/python/caliper/_wire_frame.py", pattern = '^TEXT_MAX = (?P<value>\d+)$' },
-    { file = "web/src/protocol/messages.ts", pattern = 'textMax:\s*(?P<value>\d+),' },
+    { file = "sdk/js/protocol/messages.ts", pattern = 'textMax:\s*(?P<value>\d+),' },
     { file = "src/core/blueprint/state.h", pattern = 'kStateTextBytes = (?P<value>\d+);' },
 ]
 
@@ -1411,7 +1381,7 @@ value = 4096
 copies = [
     { file = "sdk/c/include/caliper/live_net.h", pattern = '#define CALIPER_NET_PARAM_TEXT_MAX\s+(?P<value>\d+)u' },
     { file = "sdk/python/caliper/_wire_controls.py", pattern = '^PARAM_TEXT_MAX = (?P<value>\d+)$' },
-    { file = "web/src/protocol/messages.ts", pattern = '^export const PARAM_TEXT_MAX = (?P<value>\d+);$' },
+    { file = "sdk/js/protocol/messages.ts", pattern = '^export const PARAM_TEXT_MAX = (?P<value>\d+);$' },
     { file = "src/core/blueprint/state.h", pattern = 'kParamTextBytes = (?P<value>\d+);' },
 ]
 
@@ -1424,7 +1394,7 @@ value = 30
 copies = [
     { file = "sdk/c/include/caliper/live_net.h", pattern = '#define CALIPER_NET_CONTROL_RATE_HZ\s+(?P<value>\d+)u' },
     { file = "sdk/python/caliper/_wire_controls.py", pattern = '^CONTROL_RATE_HZ = (?P<value>\d+)$' },
-    { file = "web/src/protocol/messages.ts", pattern = 'controlRateHz:\s*(?P<value>\d+),' },
+    { file = "sdk/js/protocol/messages.ts", pattern = 'controlRateHz:\s*(?P<value>\d+),' },
 ]
 
 [limit.wire_max_item_spaces]
@@ -1436,7 +1406,7 @@ value = 16
 copies = [
     { file = "sdk/c/include/caliper/live_net.h", pattern = '#define CALIPER_NET_MAX_ITEM_SPACES\s+(?P<value>\d+)u' },
     { file = "sdk/python/caliper/_wire_controls.py", pattern = '^MAX_ITEM_SPACES = (?P<value>\d+)$' },
-    { file = "web/src/protocol/messages.ts", pattern = 'maxItemSpaces:\s*(?P<value>\d+),' },
+    { file = "sdk/js/protocol/messages.ts", pattern = 'maxItemSpaces:\s*(?P<value>\d+),' },
 ]
 
 [limit.wire_max_detail_items]
@@ -1448,7 +1418,7 @@ value = 32
 copies = [
     { file = "sdk/c/include/caliper/live_net.h", pattern = '#define CALIPER_NET_MAX_DETAIL_ITEMS\s+(?P<value>\d+)u' },
     { file = "sdk/python/caliper/_wire_controls.py", pattern = '^MAX_DETAIL_ITEMS = (?P<value>\d+)$' },
-    { file = "web/src/protocol/messages.ts", pattern = 'maxDetailItems:\s*(?P<value>\d+),' },
+    { file = "sdk/js/protocol/messages.ts", pattern = 'maxDetailItems:\s*(?P<value>\d+),' },
 ]
 
 [limit.wire_max_detail_fields]
@@ -1460,7 +1430,7 @@ value = 16
 copies = [
     { file = "sdk/c/include/caliper/live_net.h", pattern = '#define CALIPER_NET_MAX_DETAIL_FIELDS\s+(?P<value>\d+)u' },
     { file = "sdk/python/caliper/_wire_controls.py", pattern = '^MAX_DETAIL_FIELDS = (?P<value>\d+)$' },
-    { file = "web/src/protocol/messages.ts", pattern = 'maxDetailFields:\s*(?P<value>\d+),' },
+    { file = "sdk/js/protocol/messages.ts", pattern = 'maxDetailFields:\s*(?P<value>\d+),' },
 ]
 
 [limit.wire_detail_text_max]
@@ -1472,7 +1442,7 @@ value = 256
 copies = [
     { file = "sdk/c/include/caliper/live_net.h", pattern = '#define CALIPER_NET_DETAIL_TEXT_MAX\s+(?P<value>\d+)u' },
     { file = "sdk/python/caliper/_wire_controls.py", pattern = '^DETAIL_TEXT_MAX = (?P<value>\d+)$' },
-    { file = "web/src/protocol/messages.ts", pattern = 'detailTextMax:\s*(?P<value>\d+),' },
+    { file = "sdk/js/protocol/messages.ts", pattern = 'detailTextMax:\s*(?P<value>\d+),' },
 ]
 
 [limit.scene_path_max]
@@ -1484,7 +1454,7 @@ value = 255
 copies = [
     { file = "sdk/c/include/caliper/live_net.h", pattern = '#define CALIPER_NET_PATH_MAX\s+(?P<value>\d+)u' },
     { file = "sdk/python/caliper/_wire_frame.py", pattern = '^PATH_MAX = (?P<value>\d+)$' },
-    { file = "web/src/protocol/messages.ts", pattern = 'pathMax:\s*(?P<value>\d+),' },
+    { file = "sdk/js/protocol/messages.ts", pattern = 'pathMax:\s*(?P<value>\d+),' },
 ]
 
 [limit.scene_path_segments_max]
@@ -1496,7 +1466,7 @@ value = 16
 copies = [
     { file = "sdk/c/include/caliper/live_net.h", pattern = '#define CALIPER_NET_PATH_SEGMENTS_MAX\s+(?P<value>\d+)u' },
     { file = "sdk/python/caliper/_wire_frame.py", pattern = '^PATH_SEGMENTS_MAX = (?P<value>\d+)$' },
-    { file = "web/src/protocol/messages.ts", pattern = 'pathSegmentsMax:\s*(?P<value>\d+),' },
+    { file = "sdk/js/protocol/messages.ts", pattern = 'pathSegmentsMax:\s*(?P<value>\d+),' },
 ]
 
 [limit.scene_units_max]
@@ -1508,7 +1478,7 @@ value = 15
 copies = [
     { file = "sdk/c/include/caliper/live_net.h", pattern = '#define CALIPER_NET_UNITS_MAX\s+(?P<value>\d+)u' },
     { file = "sdk/python/caliper/_wire_scenes.py", pattern = '^UNITS_MAX = (?P<value>\d+)$' },
-    { file = "web/src/protocol/messages.ts", pattern = 'unitsMax:\s*(?P<value>\d+),' },
+    { file = "sdk/js/protocol/messages.ts", pattern = 'unitsMax:\s*(?P<value>\d+),' },
     { file = "src/runtime/scene/scene.h", pattern = 'kMaxUnitsBytes = (?P<value>\d+);' },
 ]
 
@@ -1521,7 +1491,7 @@ value = 1024
 copies = [
     { file = "sdk/c/include/caliper/live_net.h", pattern = '#define CALIPER_NET_MAX_ENTITIES\s+(?P<value>\d+)u' },
     { file = "sdk/python/caliper/_wire_scenes.py", pattern = '^MAX_ENTITIES = (?P<value>\d+)$' },
-    { file = "web/src/protocol/messages.ts", pattern = 'maxEntities:\s*(?P<value>\d+),' },
+    { file = "sdk/js/protocol/messages.ts", pattern = 'maxEntities:\s*(?P<value>\d+),' },
     { file = "src/runtime/scene/scene.h", pattern = 'kMaxEntities = (?P<value>\d+);' },
 ]
 
@@ -1534,7 +1504,7 @@ value = 2048
 copies = [
     { file = "sdk/c/include/caliper/live_net.h", pattern = '#define CALIPER_NET_MAX_BATCHES\s+(?P<value>\d+)u' },
     { file = "sdk/python/caliper/_wire_scenes.py", pattern = '^MAX_BATCHES = (?P<value>\d+)$' },
-    { file = "web/src/protocol/messages.ts", pattern = 'maxBatches:\s*(?P<value>\d+),' },
+    { file = "sdk/js/protocol/messages.ts", pattern = 'maxBatches:\s*(?P<value>\d+),' },
     { file = "src/runtime/scene/scene.h", pattern = 'kMaxBatches = (?P<value>\d+);' },
 ]
 
@@ -1547,7 +1517,7 @@ value = 4194304
 copies = [
     { file = "sdk/c/include/caliper/live_net.h", pattern = '#define CALIPER_NET_MAX_BATCH_POINTS\s+(?P<value>\d+)u' },
     { file = "sdk/python/caliper/_wire_scenes.py", pattern = '^MAX_BATCH_POINTS = 4_194_304$' },
-    { file = "web/src/protocol/messages.ts", pattern = 'maxBatchPoints:\s*(?P<value>\d+),' },
+    { file = "sdk/js/protocol/messages.ts", pattern = 'maxBatchPoints:\s*(?P<value>\d+),' },
     { file = "src/runtime/scene/scene.h", pattern = 'kMaxItems = (?P<value>\d+);' },
 ]
 
@@ -1560,7 +1530,7 @@ value = 1048576
 copies = [
     { file = "sdk/c/include/caliper/live_net.h", pattern = '#define CALIPER_NET_MAX_BATCH_ITEMS\s+(?P<value>\d+)u' },
     { file = "sdk/python/caliper/_wire_scenes.py", pattern = '^MAX_BATCH_ITEMS = 1_048_576$' },
-    { file = "web/src/protocol/messages.ts", pattern = 'maxBatchItems:\s*(?P<value>\d+),' },
+    { file = "sdk/js/protocol/messages.ts", pattern = 'maxBatchItems:\s*(?P<value>\d+),' },
     { file = "src/runtime/scene/scene.h", pattern = 'kMaxShapes = (?P<value>\d+);' },
 ]
 
@@ -1573,7 +1543,7 @@ value = 4096
 copies = [
     { file = "sdk/c/include/caliper/live_net.h", pattern = '#define CALIPER_NET_MAX_LABELS\s+(?P<value>\d+)u' },
     { file = "sdk/python/caliper/_wire_scenes.py", pattern = '^MAX_LABELS = (?P<value>\d+)$' },
-    { file = "web/src/protocol/messages.ts", pattern = '^export const MAX_LABELS = (?P<value>\d+);$' },
+    { file = "sdk/js/protocol/messages.ts", pattern = '^export const MAX_LABELS = (?P<value>\d+);$' },
     { file = "src/runtime/scene/scene.h", pattern = 'kMaxLabelsPerBatch = (?P<value>\d+);' },
 ]
 
@@ -1586,7 +1556,7 @@ value = 4096
 copies = [
     { file = "sdk/c/include/caliper/live_net.h", pattern = '#define CALIPER_NET_MAX_CLASSES\s+(?P<value>\d+)u' },
     { file = "sdk/python/caliper/_wire_scenes.py", pattern = '^MAX_CLASSES = (?P<value>\d+)$' },
-    { file = "web/src/protocol/messages.ts", pattern = '^export const MAX_CLASSES = (?P<value>\d+);$' },
+    { file = "sdk/js/protocol/messages.ts", pattern = '^export const MAX_CLASSES = (?P<value>\d+);$' },
     { file = "src/runtime/scene/scene.h", pattern = 'kMaxClasses = (?P<value>\d+);' },
 ]
 
@@ -1599,7 +1569,7 @@ value = 65535
 copies = [
     { file = "sdk/c/include/caliper/live_net.h", pattern = '#define CALIPER_NET_MAX_CLASS_ID\s+(?P<value>\d+)u' },
     { file = "sdk/python/caliper/_wire_scenes.py", pattern = '^MAX_CLASS_ID = (?P<value>\d+)$' },
-    { file = "web/src/protocol/messages.ts", pattern = '^export const MAX_CLASS_ID = (?P<value>\d+);$' },
+    { file = "sdk/js/protocol/messages.ts", pattern = '^export const MAX_CLASS_ID = (?P<value>\d+);$' },
     { file = "src/runtime/scene/scene.h", pattern = 'kMaxClassId = (?P<value>\d+);' },
 ]
 
@@ -1612,7 +1582,7 @@ value = 8192
 copies = [
     { file = "sdk/c/include/caliper/live_net.h", pattern = '#define CALIPER_NET_MAX_IMAGE_SIDE\s+(?P<value>\d+)u' },
     { file = "sdk/python/caliper/_wire_scenes.py", pattern = '^MAX_IMAGE_SIDE = (?P<value>\d+)$' },
-    { file = "web/src/protocol/messages.ts", pattern = '^export const MAX_IMAGE_SIDE = (?P<value>\d+);$' },
+    { file = "sdk/js/protocol/messages.ts", pattern = '^export const MAX_IMAGE_SIDE = (?P<value>\d+);$' },
     { file = "src/runtime/scene/scene.h", pattern = 'kMaxImageSide = (?P<value>\d+);' },
 ]
 
@@ -1625,7 +1595,7 @@ value = 16777216
 copies = [
     { file = "sdk/c/include/caliper/live_net.h", pattern = '#define CALIPER_NET_MAX_ENCODED_BYTES\s+(?P<value>\d+)u' },
     { file = "sdk/python/caliper/_wire_scenes.py", pattern = '^MAX_ENCODED_BYTES = 16_777_216$' },
-    { file = "web/src/protocol/messages.ts", pattern = '^export const MAX_ENCODED_BYTES = (?P<value>\d+);$' },
+    { file = "sdk/js/protocol/messages.ts", pattern = '^export const MAX_ENCODED_BYTES = (?P<value>\d+);$' },
 ]
 
 [limit.scene_max_transforms]
@@ -1637,7 +1607,7 @@ value = 1024
 copies = [
     { file = "sdk/c/include/caliper/live_net.h", pattern = '#define CALIPER_NET_MAX_TRANSFORMS\s+(?P<value>\d+)u' },
     { file = "sdk/python/caliper/_wire_scenes.py", pattern = '^MAX_TRANSFORMS = (?P<value>\d+)$' },
-    { file = "web/src/protocol/messages.ts", pattern = '^export const MAX_TRANSFORMS = (?P<value>\d+);$' },
+    { file = "sdk/js/protocol/messages.ts", pattern = '^export const MAX_TRANSFORMS = (?P<value>\d+);$' },
 ]
 
 [limit.wire_max_timelines]
@@ -1649,7 +1619,7 @@ value = 8
 copies = [
     { file = "sdk/c/include/caliper/live_net.h", pattern = '#define CALIPER_NET_MAX_TIMELINES\s+(?P<value>\d+)u' },
     { file = "sdk/python/caliper/_wire_frame.py", pattern = '^MAX_TIMELINES = (?P<value>\d+)$' },
-    { file = "web/src/protocol/messages.ts", pattern = '^export const MAX_TIMELINES = (?P<value>\d+);$' },
+    { file = "sdk/js/protocol/messages.ts", pattern = '^export const MAX_TIMELINES = (?P<value>\d+);$' },
 ]
 
 [limit.scene_default_max_items]
@@ -1727,7 +1697,7 @@ value = 20
 copies = [
     { file = "sdk/c/include/caliper/live_net.h", pattern = '#define CALIPER_NET_STAMP_TEXT_MAX\s+(?P<value>\d+)u' },
     { file = "sdk/python/caliper/_wire_recordings.py", pattern = '^STAMP_TEXT_MAX = (?P<value>\d+)$' },
-    { file = "web/src/protocol/messages.ts", pattern = '^export const STAMP_TEXT_MAX = (?P<value>\d+);$' },
+    { file = "sdk/js/protocol/messages.ts", pattern = '^export const STAMP_TEXT_MAX = (?P<value>\d+);$' },
 ]
 
 [limit.wire_max_pieces]
@@ -1739,7 +1709,7 @@ value = 16
 copies = [
     { file = "sdk/c/include/caliper/live_net.h", pattern = '#define CALIPER_NET_MAX_PIECES\s+(?P<value>\d+)u' },
     { file = "sdk/python/caliper/_wire_scenes.py", pattern = '^MAX_PIECES = (?P<value>\d+)$' },
-    { file = "web/src/protocol/messages.ts", pattern = '^export const MAX_PIECES = (?P<value>\d+);$' },
+    { file = "sdk/js/protocol/messages.ts", pattern = '^export const MAX_PIECES = (?P<value>\d+);$' },
 ]
 
 [limit.wire_max_update_bytes]
@@ -1751,7 +1721,7 @@ value = 536870912
 copies = [
     { file = "sdk/c/include/caliper/live_net.h", pattern = '#define CALIPER_NET_MAX_UPDATE_BYTES\s+(?P<value>\d+)u' },
     { file = "sdk/python/caliper/_wire_scenes.py", pattern = '^MAX_UPDATE_BYTES = 536_870_912$' },
-    { file = "web/src/protocol/messages.ts", pattern = '^export const MAX_UPDATE_BYTES = (?P<value>\d+);$' },
+    { file = "sdk/js/protocol/messages.ts", pattern = '^export const MAX_UPDATE_BYTES = (?P<value>\d+);$' },
 ]
 
 [limit.wire_max_incomplete_updates]
@@ -1763,7 +1733,7 @@ value = 2
 copies = [
     { file = "sdk/c/include/caliper/live_net.h", pattern = '#define CALIPER_NET_MAX_INCOMPLETE_UPDATES\s+(?P<value>\d+)u' },
     { file = "sdk/python/caliper/_wire_programs.py", pattern = '^MAX_INCOMPLETE_UPDATES = (?P<value>\d+)$' },
-    { file = "web/src/protocol/messages.ts", pattern = '^export const MAX_INCOMPLETE_UPDATES = (?P<value>\d+);$' },
+    { file = "sdk/js/protocol/messages.ts", pattern = '^export const MAX_INCOMPLETE_UPDATES = (?P<value>\d+);$' },
 ]
 
 [limit.wire_text_line_max]
@@ -1775,7 +1745,7 @@ value = 4096
 copies = [
     { file = "sdk/c/include/caliper/live_net.h", pattern = '#define CALIPER_NET_TEXT_LINE_MAX\s+(?P<value>\d+)u' },
     { file = "sdk/python/caliper/_wire_recordings.py", pattern = '^TEXT_LINE_MAX = (?P<value>\d+)$' },
-    { file = "web/src/protocol/messages.ts", pattern = '^export const TEXT_LINE_MAX = (?P<value>\d+);$' },
+    { file = "sdk/js/protocol/messages.ts", pattern = '^export const TEXT_LINE_MAX = (?P<value>\d+);$' },
 ]
 
 [limit.wire_text_max_lines]
@@ -1787,7 +1757,7 @@ value = 65536
 copies = [
     { file = "sdk/c/include/caliper/live_net.h", pattern = '#define CALIPER_NET_TEXT_MAX_LINES\s+(?P<value>\d+)u' },
     { file = "sdk/python/caliper/_wire_recordings.py", pattern = '^TEXT_MAX_LINES = (?P<value>\d+)$' },
-    { file = "web/src/protocol/messages.ts", pattern = '^export const TEXT_MAX_LINES = (?P<value>\d+);$' },
+    { file = "sdk/js/protocol/messages.ts", pattern = '^export const TEXT_MAX_LINES = (?P<value>\d+);$' },
 ]
 
 [limit.wire_text_retain_min]
@@ -1799,7 +1769,7 @@ value = 4096
 copies = [
     { file = "sdk/c/include/caliper/live_net.h", pattern = '#define CALIPER_NET_TEXT_RETAIN_MIN\s+(?P<value>\d+)u' },
     { file = "sdk/python/caliper/_wire_recordings.py", pattern = '^TEXT_RETAIN_MIN = (?P<value>\d+)$' },
-    { file = "web/src/protocol/messages.ts", pattern = '^export const TEXT_RETAIN_MIN = (?P<value>\d+);$' },
+    { file = "sdk/js/protocol/messages.ts", pattern = '^export const TEXT_RETAIN_MIN = (?P<value>\d+);$' },
 ]
 
 [limit.wire_max_bars]
@@ -1811,7 +1781,7 @@ value = 4096
 copies = [
     { file = "sdk/c/include/caliper/live_net.h", pattern = '#define CALIPER_NET_MAX_BARS\s+(?P<value>\d+)u' },
     { file = "sdk/python/caliper/_wire_recordings.py", pattern = '^MAX_BARS = (?P<value>\d+)$' },
-    { file = "web/src/protocol/messages.ts", pattern = '^export const MAX_BARS = (?P<value>\d+);$' },
+    { file = "sdk/js/protocol/messages.ts", pattern = '^export const MAX_BARS = (?P<value>\d+);$' },
 ]
 
 [limit.wire_max_recordings]
@@ -1823,7 +1793,7 @@ value = 1024
 copies = [
     { file = "sdk/c/include/caliper/live_net.h", pattern = '#define CALIPER_NET_MAX_RECORDINGS\s+(?P<value>\d+)u' },
     { file = "sdk/python/caliper/_wire_recordings.py", pattern = '^MAX_RECORDINGS = (?P<value>\d+)$' },
-    { file = "web/src/protocol/messages.ts", pattern = '^export const MAX_RECORDINGS = (?P<value>\d+);$' },
+    { file = "sdk/js/protocol/messages.ts", pattern = '^export const MAX_RECORDINGS = (?P<value>\d+);$' },
 ]
 
 [limit.wire_max_recorded]
@@ -1835,7 +1805,7 @@ value = 64
 copies = [
     { file = "sdk/c/include/caliper/live_net.h", pattern = '#define CALIPER_NET_MAX_RECORDED\s+(?P<value>\d+)u' },
     { file = "sdk/python/caliper/_wire_recordings.py", pattern = '^MAX_RECORDED = (?P<value>\d+)$' },
-    { file = "web/src/protocol/messages.ts", pattern = '^export const MAX_RECORDED = (?P<value>\d+);$' },
+    { file = "sdk/js/protocol/messages.ts", pattern = '^export const MAX_RECORDED = (?P<value>\d+);$' },
 ]
 
 [limit.wire_max_cursor_step]
@@ -1847,7 +1817,7 @@ value = 1000
 copies = [
     { file = "sdk/c/include/caliper/live_net.h", pattern = '#define CALIPER_NET_MAX_CURSOR_STEP\s+(?P<value>\d+)u' },
     { file = "sdk/python/caliper/_wire_recordings.py", pattern = '^MAX_CURSOR_STEP = (?P<value>\d+)$' },
-    { file = "web/src/protocol/messages.ts", pattern = '^export const MAX_CURSOR_STEP = (?P<value>\d+);$' },
+    { file = "sdk/js/protocol/messages.ts", pattern = '^export const MAX_CURSOR_STEP = (?P<value>\d+);$' },
 ]
 
 [limit.wire_cursor_rate_hz]
@@ -1859,7 +1829,7 @@ value = 30
 copies = [
     { file = "sdk/c/include/caliper/live_net.h", pattern = '#define CALIPER_NET_CURSOR_RATE_HZ\s+(?P<value>\d+)u' },
     { file = "sdk/python/caliper/_wire_recordings.py", pattern = '^CURSOR_RATE_HZ = (?P<value>\d+)$' },
-    { file = "web/src/protocol/messages.ts", pattern = '^export const CURSOR_RATE_HZ = (?P<value>\d+);$' },
+    { file = "sdk/js/protocol/messages.ts", pattern = '^export const CURSOR_RATE_HZ = (?P<value>\d+);$' },
 ]
 
 [limit.wire_time_state_rate_hz]
@@ -1871,7 +1841,7 @@ value = 30
 copies = [
     { file = "sdk/c/include/caliper/live_net.h", pattern = '#define CALIPER_NET_TIME_STATE_RATE_HZ\s+(?P<value>\d+)u' },
     { file = "sdk/python/caliper/_wire_recordings.py", pattern = '^TIME_STATE_RATE_HZ = (?P<value>\d+)$' },
-    { file = "web/src/protocol/messages.ts", pattern = '^export const TIME_STATE_RATE_HZ = (?P<value>\d+);$' },
+    { file = "sdk/js/protocol/messages.ts", pattern = '^export const TIME_STATE_RATE_HZ = (?P<value>\d+);$' },
 ]
 
 [limit.wire_max_speed]
@@ -1883,7 +1853,7 @@ value = 64
 copies = [
     { file = "sdk/c/include/caliper/live_net.h", pattern = '#define CALIPER_NET_MAX_SPEED\s+(?P<value>\d+)u' },
     { file = "sdk/python/caliper/_wire_recordings.py", pattern = '^MAX_SPEED = (?P<value>\d+)$' },
-    { file = "web/src/protocol/messages.ts", pattern = '^export const MAX_SPEED = (?P<value>\d+);$' },
+    { file = "sdk/js/protocol/messages.ts", pattern = '^export const MAX_SPEED = (?P<value>\d+);$' },
 ]
 
 [limit.program_max_programs]
@@ -1895,7 +1865,7 @@ value = 16
 copies = [
     { file = "sdk/c/include/caliper/live_net.h", pattern = '#define CALIPER_NET_MAX_PROGRAMS\s+(?P<value>\d+)u' },
     { file = "sdk/python/caliper/_wire_programs.py", pattern = '^MAX_PROGRAMS = (?P<value>\d+)$' },
-    { file = "web/src/protocol/messages.ts", pattern = '^export const MAX_PROGRAMS = (?P<value>\d+);$' },
+    { file = "sdk/js/protocol/messages.ts", pattern = '^export const MAX_PROGRAMS = (?P<value>\d+);$' },
     { file = "src/compute/programs/program.h", pattern = 'kPrograms = (?P<value>\d+);' },
 ]
 
@@ -1908,7 +1878,7 @@ value = 55
 copies = [
     { file = "sdk/c/include/caliper/live_net.h", pattern = '#define CALIPER_NET_PROGRAM_ID_MAX\s+(?P<value>\d+)u' },
     { file = "sdk/python/caliper/_wire_programs.py", pattern = '^PROGRAM_ID_MAX = (?P<value>\d+)$' },
-    { file = "web/src/protocol/messages.ts", pattern = '^export const PROGRAM_ID_MAX = (?P<value>\d+);$' },
+    { file = "sdk/js/protocol/messages.ts", pattern = '^export const PROGRAM_ID_MAX = (?P<value>\d+);$' },
     { file = "src/compute/programs/program.h", pattern = 'kProgramIdChars = (?P<value>\d+);' },
 ]
 
@@ -1921,7 +1891,7 @@ value = 65536
 copies = [
     { file = "sdk/c/include/caliper/live_net.h", pattern = '#define CALIPER_NET_PROGRAM_SOURCE_MAX\s+(?P<value>\d+)u' },
     { file = "sdk/python/caliper/_wire_programs.py", pattern = '^PROGRAM_SOURCE_MAX = (?P<value>\d+)$' },
-    { file = "web/src/protocol/messages.ts", pattern = '^export const PROGRAM_SOURCE_MAX = (?P<value>\d+);$' },
+    { file = "sdk/js/protocol/messages.ts", pattern = '^export const PROGRAM_SOURCE_MAX = (?P<value>\d+);$' },
     { file = "src/compute/programs/program.h", pattern = 'kProgramSourceBytes = 64 \* 1024;' },
     { file = "src/compute/programs/piece.h", pattern = 'kFileBytes = (?P<value>\d+);' },
     { file = "src/compute/producer/producer_runtime.inc", pattern = 'kSourceBytes = 64 \* 1024;' },
@@ -1936,7 +1906,7 @@ value = 2
 copies = [
     { file = "sdk/c/include/caliper/live_net.h", pattern = '#define CALIPER_NET_PROGRAM_STATE_RATE_HZ\s+(?P<value>\d+)u' },
     { file = "sdk/python/caliper/_wire_programs.py", pattern = '^PROGRAM_STATE_RATE_HZ = (?P<value>\d+)$' },
-    { file = "web/src/protocol/messages.ts", pattern = '^export const PROGRAM_STATE_RATE_HZ = (?P<value>\d+);$' },
+    { file = "sdk/js/protocol/messages.ts", pattern = '^export const PROGRAM_STATE_RATE_HZ = (?P<value>\d+);$' },
 ]
 
 [limit.program_point_max]
@@ -1948,7 +1918,7 @@ value = 255
 copies = [
     { file = "sdk/c/include/caliper/live_net.h", pattern = '#define CALIPER_NET_POINT_MAX\s+(?P<value>\d+)u' },
     { file = "sdk/python/caliper/_wire_programs.py", pattern = '^POINT_MAX = (?P<value>\d+)$' },
-    { file = "web/src/protocol/messages.ts", pattern = '^export const POINT_MAX = (?P<value>\d+);$' },
+    { file = "sdk/js/protocol/messages.ts", pattern = '^export const POINT_MAX = (?P<value>\d+);$' },
 ]
 
 [limit.program_max_points_listed]
@@ -1960,7 +1930,7 @@ value = 4096
 copies = [
     { file = "sdk/c/include/caliper/live_net.h", pattern = '#define CALIPER_NET_MAX_POINTS_LISTED\s+(?P<value>\d+)u' },
     { file = "sdk/python/caliper/_wire_programs.py", pattern = '^MAX_POINTS_LISTED = (?P<value>\d+)$' },
-    { file = "web/src/protocol/messages.ts", pattern = '^export const MAX_POINTS_LISTED = (?P<value>\d+);$' },
+    { file = "sdk/js/protocol/messages.ts", pattern = '^export const MAX_POINTS_LISTED = (?P<value>\d+);$' },
 ]
 
 [limit.program_max_interventions]
@@ -1972,7 +1942,7 @@ value = 64
 copies = [
     { file = "sdk/c/include/caliper/live_net.h", pattern = '#define CALIPER_NET_MAX_INTERVENTIONS\s+(?P<value>\d+)u' },
     { file = "sdk/python/caliper/_wire_programs.py", pattern = '^MAX_INTERVENTIONS = (?P<value>\d+)$' },
-    { file = "web/src/protocol/messages.ts", pattern = '^export const MAX_INTERVENTIONS = (?P<value>\d+);$' },
+    { file = "sdk/js/protocol/messages.ts", pattern = '^export const MAX_INTERVENTIONS = (?P<value>\d+);$' },
 ]
 
 [limit.program_max_inputs]
@@ -1984,7 +1954,7 @@ value = 8
 copies = [
     { file = "sdk/c/include/caliper/live_net.h", pattern = '#define CALIPER_NET_PROGRAM_MAX_INPUTS\s+(?P<value>\d+)u' },
     { file = "sdk/python/caliper/_wire_programs.py", pattern = '^PROGRAM_MAX_INPUTS = (?P<value>\d+)$' },
-    { file = "web/src/protocol/messages.ts", pattern = '^export const PROGRAM_MAX_INPUTS = (?P<value>\d+);$' },
+    { file = "sdk/js/protocol/messages.ts", pattern = '^export const PROGRAM_MAX_INPUTS = (?P<value>\d+);$' },
     { file = "src/compute/programs/program.h", pattern = 'kInputs = (?P<value>\d+);' },
     { file = "src/compute/programs/piece.h", pattern = 'kInputs = (?P<value>\d+);' },
     { file = "src/compute/producer/producer_runtime.inc", pattern = 'kInputs = (?P<value>\d+);' },
@@ -1999,7 +1969,7 @@ value = 1000000
 copies = [
     { file = "sdk/c/include/caliper/live_net.h", pattern = '#define CALIPER_NET_PROGRAM_MAX_COUNT\s+(?P<value>\d+)u' },
     { file = "sdk/python/caliper/_wire_programs.py", pattern = '^PROGRAM_MAX_COUNT = (?P<value>\d+)$' },
-    { file = "web/src/protocol/messages.ts", pattern = '^export const PROGRAM_MAX_COUNT = (?P<value>\d+);$' },
+    { file = "sdk/js/protocol/messages.ts", pattern = '^export const PROGRAM_MAX_COUNT = (?P<value>\d+);$' },
     { file = "src/compute/programs/program.h", pattern = 'kMaxCount = (?P<value>\d+);' },
     { file = "src/compute/producer/producer_runtime.inc", pattern = 'kMaxCount = (?P<value>\d+);' },
 ]
@@ -2013,7 +1983,7 @@ value = 2048
 copies = [
     { file = "sdk/c/include/caliper/live_net.h", pattern = '#define CALIPER_NET_PROGRAM_SIDE_MAX\s+(?P<value>\d+)u' },
     { file = "sdk/python/caliper/_wire_programs.py", pattern = '^PROGRAM_SIDE_MAX = (?P<value>\d+)$' },
-    { file = "web/src/protocol/messages.ts", pattern = '^export const PROGRAM_SIDE_MAX = (?P<value>\d+);$' },
+    { file = "sdk/js/protocol/messages.ts", pattern = '^export const PROGRAM_SIDE_MAX = (?P<value>\d+);$' },
     { file = "src/compute/programs/program.h", pattern = 'kPixelsSide = (?P<value>\d+);' },
     { file = "src/compute/producer/producer_runtime.inc", pattern = 'kPixelsSide = (?P<value>\d+);' },
 ]
@@ -2051,7 +2021,7 @@ value = 50
 copies = [
     { file = "sdk/c/include/caliper/live_net.h", pattern = '#define CALIPER_NET_PROGRAM_TIME_MS_MAX\s+(?P<value>\d+)u' },
     { file = "sdk/python/caliper/_wire_programs.py", pattern = '^PROGRAM_TIME_MS_MAX = (?P<value>\d+)$' },
-    { file = "web/src/protocol/messages.ts", pattern = '^export const PROGRAM_TIME_MS_MAX = (?P<value>\d+);$' },
+    { file = "sdk/js/protocol/messages.ts", pattern = '^export const PROGRAM_TIME_MS_MAX = (?P<value>\d+);$' },
     { file = "src/compute/programs/program.h", pattern = 'kTimeMsMax = (?P<value>\d+)\.0;' },
     { file = "src/compute/producer/producer_runtime.inc", pattern = 'kTimeMsMax = (?P<value>\d+)\.0;' },
 ]
@@ -2065,7 +2035,7 @@ value = 512
 copies = [
     { file = "sdk/c/include/caliper/live_net.h", pattern = '#define CALIPER_NET_PROGRAM_MEMORY_MB_MAX\s+(?P<value>\d+)u' },
     { file = "sdk/python/caliper/_wire_programs.py", pattern = '^PROGRAM_MEMORY_MB_MAX = (?P<value>\d+)$' },
-    { file = "web/src/protocol/messages.ts", pattern = '^export const PROGRAM_MEMORY_MB_MAX = (?P<value>\d+);$' },
+    { file = "sdk/js/protocol/messages.ts", pattern = '^export const PROGRAM_MEMORY_MB_MAX = (?P<value>\d+);$' },
     { file = "src/compute/programs/program.h", pattern = 'kMemoryMbMax = (?P<value>\d+);' },
     { file = "src/compute/programs/piece.h", pattern = 'kDrawMemoryMbMax = (?P<value>\d+);' },
     { file = "src/compute/producer/producer_runtime.inc", pattern = 'kMemoryMax = uint64_t\((?P<value>\d+)\) << 20;' },
@@ -2080,7 +2050,7 @@ value = 10000
 copies = [
     { file = "sdk/c/include/caliper/live_net.h", pattern = '#define CALIPER_NET_PROGRAM_EVERY_MAX\s+(?P<value>\d+)u' },
     { file = "sdk/python/caliper/_wire_programs.py", pattern = '^PROGRAM_EVERY_MAX = (?P<value>\d+)$' },
-    { file = "web/src/protocol/messages.ts", pattern = '^export const PROGRAM_EVERY_MAX = (?P<value>\d+);$' },
+    { file = "sdk/js/protocol/messages.ts", pattern = '^export const PROGRAM_EVERY_MAX = (?P<value>\d+);$' },
     { file = "src/compute/programs/program.h", pattern = 'kEveryMax = (?P<value>\d+);' },
 ]
 
@@ -2093,7 +2063,7 @@ value = 65535
 copies = [
     { file = "sdk/c/include/caliper/live_net.h", pattern = '#define CALIPER_NET_PROGRAM_WORKGROUPS_MAX\s+(?P<value>\d+)u' },
     { file = "sdk/python/caliper/_wire_programs.py", pattern = '^PROGRAM_WORKGROUPS_MAX = (?P<value>\d+)$' },
-    { file = "web/src/protocol/messages.ts", pattern = '^export const PROGRAM_WORKGROUPS_MAX = (?P<value>\d+);$' },
+    { file = "sdk/js/protocol/messages.ts", pattern = '^export const PROGRAM_WORKGROUPS_MAX = (?P<value>\d+);$' },
     { file = "src/compute/programs/program.h", pattern = 'kWorkgroupsPerDimension = (?P<value>\d+);' },
     { file = "src/compute/programs/piece.h", pattern = "kWorkgroupsMax = 65'535;" },
     { file = "src/compute/producer/producer_runtime.inc", pattern = 'kWorkgroupsPerDimension = (?P<value>\d+);' },
@@ -2108,7 +2078,7 @@ value = 16
 copies = [
     { file = "src/protocol/net/wire_programs.cpp", pattern = 'constexpr size_t kParamsMax = (?P<value>\d+);' },
     { file = "sdk/python/caliper/_wire_programs.py", pattern = '^PROGRAM_PARAMS_MAX = (?P<value>\d+)$' },
-    { file = "web/src/protocol/messages.ts", pattern = '^export const PROGRAM_PARAMS_MAX = (?P<value>\d+);$' },
+    { file = "sdk/js/protocol/messages.ts", pattern = '^export const PROGRAM_PARAMS_MAX = (?P<value>\d+);$' },
     { file = "src/compute/programs/program.h", pattern = 'inline constexpr std::size_t kParams = (?P<value>\d+);' },
     { file = "src/compute/programs/piece.h", pattern = 'inline constexpr std::size_t kParams = (?P<value>\d+);' },
     { file = "src/compute/producer/producer_runtime.inc", pattern = 'constexpr size_t kParamsMax = (?P<value>\d+);' },
@@ -2124,7 +2094,7 @@ value = 32
 copies = [
     { file = "src/protocol/net/wire_programs.cpp", pattern = 'constexpr size_t kBuiltinMax = (?P<value>\d+);' },
     { file = "sdk/python/caliper/_wire_programs.py", pattern = '^PROGRAM_BUILTIN_MAX = (?P<value>\d+)$' },
-    { file = "web/src/protocol/messages.ts", pattern = '^export const PROGRAM_BUILTIN_MAX = (?P<value>\d+);$' },
+    { file = "sdk/js/protocol/messages.ts", pattern = '^export const PROGRAM_BUILTIN_MAX = (?P<value>\d+);$' },
 ]
 
 [limit.program_tensor_elements_max]
@@ -2136,7 +2106,7 @@ value = 1000000
 copies = [
     { file = "src/protocol/net/wire_programs.cpp", pattern = 'constexpr uint64_t kTensorElementsMax = (?P<value>\d+);' },
     { file = "sdk/python/caliper/_wire_programs.py", pattern = '^TENSOR_ELEMENTS_MAX = (?P<value>\d+)$' },
-    { file = "web/src/protocol/messages.ts", pattern = '^export const TENSOR_ELEMENTS_MAX = (?P<value>\d+);$' },
+    { file = "sdk/js/protocol/messages.ts", pattern = '^export const TENSOR_ELEMENTS_MAX = (?P<value>\d+);$' },
 ]
 
 [limit.wire_resource_max_count]
@@ -2148,7 +2118,7 @@ value = 8
 copies = [
     { file = "sdk/c/include/caliper/live_net.h", pattern = '#define CALIPER_NET_MAX_RESOURCES\s+(?P<value>\d+)u' },
     { file = "sdk/python/caliper/_wire_programs.py", pattern = '^MAX_RESOURCES = (?P<value>\d+)$' },
-    { file = "web/src/protocol/messages.ts", pattern = '^export const MAX_RESOURCES = (?P<value>\d+);$' },
+    { file = "sdk/js/protocol/messages.ts", pattern = '^export const MAX_RESOURCES = (?P<value>\d+);$' },
     { file = "src/compute/programs/piece.h", pattern = 'kResources = (?P<value>\d+);' },
     { file = "src/compute/producer/producer_runtime.inc", pattern = 'kResources = (?P<value>\d+);' },
 ]
@@ -2162,7 +2132,7 @@ value = 67043328
 copies = [
     { file = "sdk/c/include/caliper/live_net.h", pattern = '#define CALIPER_NET_RESOURCE_MAX_BYTES\s+(?P<value>\d+)u' },
     { file = "sdk/python/caliper/_wire_programs.py", pattern = '^RESOURCE_MAX_BYTES = (?P<value>\d+)\b' },
-    { file = "web/src/protocol/messages.ts", pattern = '^export const RESOURCE_MAX_BYTES = (?P<value>\d+);$' },
+    { file = "sdk/js/protocol/messages.ts", pattern = '^export const RESOURCE_MAX_BYTES = (?P<value>\d+);$' },
 ]
 
 [limit.wire_resource_version_max_bytes]
@@ -2174,7 +2144,7 @@ value = 134217728
 copies = [
     { file = "sdk/c/include/caliper/live_net.h", pattern = '#define CALIPER_NET_RESOURCE_VERSION_MAX_BYTES\s+(?P<value>\d+)u' },
     { file = "sdk/python/caliper/_wire_programs.py", pattern = '^RESOURCE_VERSION_MAX_BYTES = (?P<value>\d+)\b' },
-    { file = "web/src/protocol/messages.ts", pattern = '^export const RESOURCE_VERSION_MAX_BYTES = (?P<value>\d+);$' },
+    { file = "sdk/js/protocol/messages.ts", pattern = '^export const RESOURCE_VERSION_MAX_BYTES = (?P<value>\d+);$' },
     { file = "src/compute/programs/piece.h", pattern = 'kPublishedResourceBytesMax = 128ull << 20;' },
     { file = "src/compute/producer/producer_runtime.inc", pattern = 'kPublishedResourceBytesMax = uint64_t\(128\) << 20;' },
 ]
@@ -2188,7 +2158,7 @@ value = 268435456
 copies = [
     { file = "sdk/c/include/caliper/live_net.h", pattern = '#define CALIPER_NET_RESOURCE_TEXTURE_VERSION_MAX_BYTES\s+(?P<value>\d+)u' },
     { file = "sdk/python/caliper/_wire_programs.py", pattern = '^RESOURCE_TEXTURE_VERSION_MAX_BYTES = (?P<value>\d+)\b' },
-    { file = "web/src/protocol/messages.ts", pattern = '^export const RESOURCE_TEXTURE_VERSION_MAX_BYTES = (?P<value>\d+);$' },
+    { file = "sdk/js/protocol/messages.ts", pattern = '^export const RESOURCE_TEXTURE_VERSION_MAX_BYTES = (?P<value>\d+);$' },
     { file = "src/compute/programs/piece.h", pattern = 'kPublishedTextureBytesMax = 256ull << 20;' },
     { file = "src/compute/producer/producer_runtime.inc", pattern = 'kPublishedTextureBytesMax = uint64_t\(256\) << 20;' },
 ]
@@ -2202,7 +2172,7 @@ value = 32
 copies = [
     { file = "sdk/c/include/caliper/live_net.h", pattern = '#define CALIPER_NET_RESOURCE_MAX_PARTS\s+(?P<value>\d+)u' },
     { file = "sdk/python/caliper/_wire_programs.py", pattern = '^RESOURCE_MAX_PARTS = (?P<value>\d+)\b' },
-    { file = "web/src/protocol/messages.ts", pattern = '^export const RESOURCE_MAX_PARTS = (?P<value>\d+);$' },
+    { file = "sdk/js/protocol/messages.ts", pattern = '^export const RESOURCE_MAX_PARTS = (?P<value>\d+);$' },
 ]
 
 [limit.wire_resource_part_wait]
@@ -2214,7 +2184,7 @@ value = 256
 copies = [
     { file = "sdk/c/include/caliper/live_net.h", pattern = '#define CALIPER_NET_RESOURCE_PART_WAIT\s+(?P<value>\d+)u' },
     { file = "sdk/python/caliper/_wire_programs.py", pattern = '^RESOURCE_PART_WAIT = (?P<value>\d+)\b' },
-    { file = "web/src/protocol/messages.ts", pattern = '^export const RESOURCE_PART_WAIT = (?P<value>\d+);$' },
+    { file = "sdk/js/protocol/messages.ts", pattern = '^export const RESOURCE_PART_WAIT = (?P<value>\d+);$' },
 ]
 
 [limit.wire_resource_stride_max]
@@ -2226,7 +2196,7 @@ value = 256
 copies = [
     { file = "sdk/c/include/caliper/live_net.h", pattern = '#define CALIPER_NET_RESOURCE_STRIDE_MAX\s+(?P<value>\d+)u' },
     { file = "sdk/python/caliper/_wire_programs.py", pattern = '^RESOURCE_STRIDE_MAX = (?P<value>\d+)$' },
-    { file = "web/src/protocol/messages.ts", pattern = '^export const RESOURCE_STRIDE_MAX = (?P<value>\d+);$' },
+    { file = "sdk/js/protocol/messages.ts", pattern = '^export const RESOURCE_STRIDE_MAX = (?P<value>\d+);$' },
     { file = "src/compute/programs/piece.h", pattern = 'kStrideMax = (?P<value>\d+);' },
     { file = "src/compute/producer/producer_runtime.inc", pattern = 'kStrideMax = (?P<value>\d+);' },
 ]
@@ -2240,7 +2210,7 @@ value = 8192
 copies = [
     { file = "sdk/c/include/caliper/live_net.h", pattern = '#define CALIPER_NET_RESOURCE_SIDE_MAX\s+(?P<value>\d+)u' },
     { file = "sdk/python/caliper/_wire_programs.py", pattern = '^RESOURCE_SIDE_MAX = (?P<value>\d+)\b' },
-    { file = "web/src/protocol/messages.ts", pattern = '^export const RESOURCE_SIDE_MAX = (?P<value>\d+);$' },
+    { file = "sdk/js/protocol/messages.ts", pattern = '^export const RESOURCE_SIDE_MAX = (?P<value>\d+);$' },
     { file = "src/compute/programs/piece.h", pattern = 'kTextureSideMax = (?P<value>\d+);' },
     { file = "src/compute/producer/producer_runtime.inc", pattern = 'kTextureSideMax = (?P<value>\d+);' },
 ]
@@ -2254,7 +2224,7 @@ value = 32
 copies = [
     { file = "sdk/c/include/caliper/live_net.h", pattern = '#define CALIPER_NET_PIECE_NAME_MAX\s+(?P<value>\d+)u' },
     { file = "sdk/python/caliper/_wire_programs.py", pattern = '^PIECE_NAME_MAX = (?P<value>\d+)$' },
-    { file = "web/src/protocol/messages.ts", pattern = '^export const PIECE_NAME_MAX = (?P<value>\d+);$' },
+    { file = "sdk/js/protocol/messages.ts", pattern = '^export const PIECE_NAME_MAX = (?P<value>\d+);$' },
     { file = "src/compute/programs/piece.h", pattern = 'kNameMax = (?P<value>\d+);' },
 ]
 
@@ -2267,7 +2237,7 @@ value = 1000000
 copies = [
     { file = "sdk/c/include/caliper/live_net.h", pattern = '#define CALIPER_NET_PIECE_VERSION_MAX\s+(?P<value>\d+)u' },
     { file = "sdk/python/caliper/_wire_programs.py", pattern = '^PIECE_VERSION_MAX = (?P<value>\d+)$' },
-    { file = "web/src/protocol/messages.ts", pattern = '^export const PIECE_VERSION_MAX = (?P<value>\d+);$' },
+    { file = "sdk/js/protocol/messages.ts", pattern = '^export const PIECE_VERSION_MAX = (?P<value>\d+);$' },
     { file = "src/compute/programs/piece.h", pattern = "kVersionMax = 1'000'000;" },
 ]
 
@@ -2280,7 +2250,7 @@ value = 589824
 copies = [
     { file = "sdk/c/include/caliper/live_net.h", pattern = '#define CALIPER_NET_PIECE_COMMON_MAX\s+(?P<value>\d+)u' },
     { file = "sdk/python/caliper/_wire_programs.py", pattern = '^PIECE_COMMON_MAX = (?P<value>\d+)\b' },
-    { file = "web/src/protocol/messages.ts", pattern = '^export const PIECE_COMMON_MAX = (?P<value>\d+);$' },
+    { file = "sdk/js/protocol/messages.ts", pattern = '^export const PIECE_COMMON_MAX = (?P<value>\d+);$' },
 ]
 
 [limit.wire_piece_segments_max]
@@ -2292,7 +2262,7 @@ value = 16
 copies = [
     { file = "sdk/c/include/caliper/live_net.h", pattern = '#define CALIPER_NET_PIECE_SEGMENTS_MAX\s+(?P<value>\d+)u' },
     { file = "sdk/python/caliper/_wire_programs.py", pattern = '^PIECE_SEGMENTS_MAX = (?P<value>\d+)$' },
-    { file = "web/src/protocol/messages.ts", pattern = '^export const PIECE_SEGMENTS_MAX = (?P<value>\d+);$' },
+    { file = "sdk/js/protocol/messages.ts", pattern = '^export const PIECE_SEGMENTS_MAX = (?P<value>\d+);$' },
 ]
 
 [limit.wire_tensor_name_max]
@@ -2304,7 +2274,7 @@ value = 255
 copies = [
     { file = "sdk/c/include/caliper/live_net.h", pattern = '#define CALIPER_NET_TENSOR_NAME_MAX\s+(?P<value>\d+)u' },
     { file = "sdk/python/caliper/_wire_programs.py", pattern = '^TENSOR_NAME_MAX = (?P<value>\d+)$' },
-    { file = "web/src/protocol/messages.ts", pattern = '^export const TENSOR_NAME_MAX = (?P<value>\d+);$' },
+    { file = "sdk/js/protocol/messages.ts", pattern = '^export const TENSOR_NAME_MAX = (?P<value>\d+);$' },
 ]
 
 [limit.wire_interpret_max_bytes]
@@ -2316,7 +2286,7 @@ value = 262144
 copies = [
     { file = "sdk/c/include/caliper/live_net.h", pattern = '#define CALIPER_NET_INTERPRET_MAX_BYTES\s+(?P<value>\d+)u' },
     { file = "sdk/python/caliper/_wire_controls.py", pattern = '^INTERPRET_MAX_BYTES = (?P<value>\d+)$' },
-    { file = "web/src/protocol/messages.ts", pattern = 'maxBytes:\s*(?P<value>\d+),\s*maxString:' },
+    { file = "sdk/js/protocol/messages.ts", pattern = 'maxBytes:\s*(?P<value>\d+),\s*maxString:' },
 ]
 
 [limit.wire_interpret_string_max]
@@ -2328,7 +2298,7 @@ value = 4096
 copies = [
     { file = "sdk/c/include/caliper/live_net.h", pattern = '#define CALIPER_NET_INTERPRET_STRING_MAX\s+(?P<value>\d+)u' },
     { file = "sdk/python/caliper/_wire_controls.py", pattern = '^INTERPRET_STRING_MAX = (?P<value>\d+)$' },
-    { file = "web/src/protocol/messages.ts", pattern = 'maxString:\s*(?P<value>\d+),\s*maxList:' },
+    { file = "sdk/js/protocol/messages.ts", pattern = 'maxString:\s*(?P<value>\d+),\s*maxList:' },
 ]
 
 [limit.eval_input_elements_max]
@@ -4630,7 +4600,7 @@ value = 0.0625
 copies = [
     { file = "sdk/c/include/caliper/live_net.h", pattern = '#define CALIPER_NET_MIN_SPEED\s+(?P<value>\d+\.\d+)' },
     { file = "sdk/python/caliper/_wire_recordings.py", pattern = '^MIN_SPEED = (?P<value>\d+\.\d+)$' },
-    { file = "web/src/protocol/messages.ts", pattern = '^export const MIN_SPEED = (?P<value>\d+\.\d+);$' },
+    { file = "sdk/js/protocol/messages.ts", pattern = '^export const MIN_SPEED = (?P<value>\d+\.\d+);$' },
 ]
 
 [limit.duckdb_metrics_threads]
@@ -4741,12 +4711,12 @@ copies = [
 
 [limit.camera_click_tolerance_pt]
 summary = "Maximum pointer travel in points during a press classified as a camera click."
-source = "2.0-point click threshold in src/runtime/live/camera_click.h."
+source = "The scene camera and Caliper JS share the click tolerance in points and CSS pixels."
 status = "active"
 class = "tuning"
 value = 2.0
 copies = [
-    { file = "src/runtime/live/camera_click.h", pattern = 'kCameraClickTolerance = (?P<value>\d+\.\d+)f;' },
+    { file = "src/runtime/scene/camera_defaults.h", pattern = 'kCameraClickTolerance = (?P<value>\d+\.\d+)f;' },
 ]
 
 [limit.camera_orbit_max_elevation_deg]
@@ -5144,16 +5114,6 @@ class = "tuning"
 value = 250
 copies = [
     { file = "src/runtime/catalog_providers/metrics_catalog.h", pattern = 'int refresh_ms = (?P<value>\d+);' },
-]
-
-[limit.approval_cards_read_interval_s]
-summary = "Minimum interval in seconds between reads of the pending approval queue."
-source = "0.1-second UI poll interval in src/app/builder/approval_cards.h."
-status = "active"
-class = "tuning"
-value = 0.1
-copies = [
-    { file = "src/app/builder/approval_cards.h", pattern = 'static constexpr double kReadInterval = (?P<value>\d+\.\d+);' },
 ]
 
 [limit.frame_log_max_lines]
@@ -5672,16 +5632,6 @@ copies = [
     { file = "sdk/python/caliper/agent/agent.py", pattern = '^CLOSE_WAIT_S = (?P<value>[0-9.]+)$' },
 ]
 
-[limit.agent_api_call_timeout_s]
-summary = "HTTP read timeout in seconds for Caliper AI calls to Caliper API."
-source = "Equals the 120 s user approval wait in Caliper App plus 10 s execution headroom."
-status = "active"
-class = "wait"
-value = 130.0
-copies = [
-    { file = "sdk/python/caliper/agent/caliper_api.py", pattern = '^CALL_TIMEOUT_S = (?P<value>[0-9.]+)$' },
-]
-
 [limit.agent_api_connect_timeout_s]
 summary = "Loopback TCP connect timeout in seconds for Caliper AI requests to Caliper API."
 source = "Bounds local connection setup in `sdk/python/caliper/agent/caliper_api.py`."
@@ -5762,38 +5712,38 @@ status = "active"
 class = "wait"
 derive = { rule = "exponential_backoff", base = "500 ms", cap = "30 s" }
 copies = [
-    { file = "web/src/client/socket.ts", pattern = '^export const RECONNECT_BASE_MS = 500;$' },
-    { file = "web/src/client/socket.ts", pattern = '^export const RECONNECT_CAP_MS = 30_000;$' },
+    { file = "sdk/js/client/socket.ts", pattern = '^export const RECONNECT_BASE_MS = 500;$' },
+    { file = "sdk/js/client/socket.ts", pattern = '^export const RECONNECT_CAP_MS = 30_000;$' },
 ]
 
 [limit.web_shared_socket_release_ms]
 summary = "Grace period in milliseconds before a shared browser socket closes after the last element detaches."
-source = "Reuses the stream socket across rapid page remounts in `web/src/client/socket.ts`."
+source = "Reuses the stream socket across rapid page remounts in `sdk/js/client/socket.ts`."
 status = "active"
 class = "wait"
 value = 2000
 copies = [
-    { file = "web/src/client/socket.ts", pattern = '^\s*\}, (?P<value>2000)\);$' },
+    { file = "sdk/js/client/socket.ts", pattern = '^\s*\}, (?P<value>2000)\);$' },
 ]
 
 [limit.web_docs_embed_ready_deadline_ms]
 summary = "Visible deadline in milliseconds before `caliper-replay` falls back to a static screenshot."
-source = "Hang guard in `web/src/docs-embed.ts` set to 75 times the measured 0.4 s SwiftShader mount time."
+source = "Hang guard in `sdk/js/docs-embed.ts` set to 75 times the measured 0.4 s SwiftShader mount time."
 status = "active"
 class = "wait"
 value = "30 s"
 copies = [
-    { file = "web/src/docs-embed.ts", pattern = '^const READY_DEADLINE_MS = 30_000;$' },
+    { file = "sdk/js/docs-embed.ts", pattern = '^const READY_DEADLINE_MS = 30_000;$' },
 ]
 
 [limit.web_error_notice_clear_ms]
 summary = "Display duration in milliseconds before an error overlay reverts to waiting status in Caliper JS."
-source = "Overlay clear timer in `web/src/element.ts`."
+source = "Overlay clear timer in `sdk/js/element.ts`."
 status = "active"
 class = "wait"
 value = 5000
 copies = [
-    { file = "web/src/element.ts", pattern = "'Waiting for data'\\), (?P<value>5000)\\);$" },
+    { file = "sdk/js/element.ts", pattern = "'Waiting for data'\\), (?P<value>5000)\\);$" },
 ]
 
 # ---------------------------------------------------------------------------
@@ -6025,54 +5975,24 @@ copies = [
     { file = "sdk/python/caliper/_programs.py", pattern = '^_OUTPUT_CONTROL_MAX = (?P<value>\d+)\b' },
 ]
 
-[limit.py_interp_safetensors_header_bytes]
-summary = "Maximum JSON header size accepted when inspecting a local safetensors shard."
-source = "Checkpoint admission bound in `sdk/python/caliper/interp/_admission.py` before weight allocation."
-status = "active"
-class = "input_safety"
-value = "4 MiB"
-copies = [
-    { file = "sdk/python/caliper/interp/_admission.py", pattern = 'header_limit = 4 \* 1024 \* 1024$' },
-]
-
-[limit.py_interp_safetensors_max_shards]
-summary = "Maximum local safetensors shard files admitted for one interpretability model."
-source = "Shard count check in `sdk/python/caliper/interp/_admission.py`."
-status = "active"
-class = "input_safety"
-value = 64
-copies = [
-    { file = "sdk/python/caliper/interp/_admission.py", pattern = 'if not files or len\(files\) > (?P<value>\d+):' },
-]
-
-[limit.py_interp_safetensors_max_entries]
-summary = "Maximum tensor header entries accepted inside one safetensors shard."
-source = "Header entry check in `sdk/python/caliper/interp/_admission.py`."
-status = "active"
-class = "input_safety"
-value = 4096
-copies = [
-    { file = "sdk/python/caliper/interp/_admission.py", pattern = 'if type\(entries\) is not dict or len\(entries\) > (?P<value>\d+):' },
-]
-
-[limit.py_interp_checkpoint_bytes]
+[limit.py_inference_checkpoint_bytes]
 summary = "Maximum JSON metadata size for a hosted inference checkpoint in Caliper Py."
-source = "Bounds checkpoint metadata reads in `sdk/python/caliper/interp/_hosted_resources.py`."
+source = "Bounds checkpoint metadata reads in `sdk/python/caliper/_inference_checkpoint.py`."
 status = "active"
 class = "input_safety"
 value = "4 MiB"
 copies = [
-    { file = "sdk/python/caliper/interp/_hosted_resources.py", pattern = '^CHECKPOINT_BYTES = 4 \* 1024 \* 1024$' },
+    { file = "sdk/python/caliper/_inference_checkpoint.py", pattern = '^CHECKPOINT_BYTES = 4 \* 1024 \* 1024$' },
 ]
 
-[limit.py_interp_checkpoint_values]
+[limit.py_inference_checkpoint_values]
 summary = "Maximum JSON values visited in hosted inference checkpoint metadata."
-source = "Bounds metadata tree traversal in `sdk/python/caliper/interp/_hosted_resources.py`."
+source = "Bounds metadata tree traversal in `sdk/python/caliper/_inference_checkpoint.py`."
 status = "active"
 class = "input_safety"
 value = 262144
 copies = [
-    { file = "sdk/python/caliper/interp/_hosted_resources.py", pattern = '^CHECKPOINT_VALUES = (?P<value>\d+)$' },
+    { file = "sdk/python/caliper/_inference_checkpoint.py", pattern = '^CHECKPOINT_VALUES = (?P<value>\d+)$' },
 ]
 
 [limit.py_interp_index_max_tokens]
@@ -7044,17 +6964,6 @@ copies = [
     { file = "sdk/python/caliper/interp/_hosted.py", pattern = 'timeout=0\.05 if blocked else 1\.0\)' },
 ]
 
-[limit.py_interp_admission_overhead_bytes]
-summary = "Reserve added to safetensors weight size during interpretability model admission."
-source = "Covers loader metadata, tokenizer buffers, and allocator headroom in `sdk/python/caliper/interp/_admission.py`."
-status = "active"
-class = "tuning"
-value = "512 MB"
-copies = [
-    { file = "sdk/python/caliper/interp/_admission.py", pattern = '512_000_000, "model load admission"' },
-    { file = "sdk/python/caliper/interp/_admission.py", pattern = '512_000_000, "model device admission"' },
-]
-
 [limit.py_interp_trace_validation_thresholds]
 summary = "Ablation count, rank correlation, and sign-match thresholds for attribution validation."
 source = "Validates top 10 features against Spearman correlation 0.6 and 8 matching signs in `sdk/python/caliper/interp/_validate.py`."
@@ -7209,47 +7118,47 @@ status = "active"
 class = "tuning"
 derive = { rule = "display_refresh", rate_hz = 30, formula = "1000 / LIMITS_31.controlRateHz" }
 copies = [
-    { file = "web/src/client/socket.ts", pattern = 'const gap = 1000 / LIMITS_31\.controlRateHz;' },
+    { file = "sdk/js/client/socket.ts", pattern = 'const gap = 1000 / LIMITS_31\.controlRateHz;' },
 ]
 
 [limit.web_hover_rate_hz]
 summary = "Maximum pointer hover events per second sent to the producer by Caliper JS."
-source = "Matches the 30 Hz control rate in `web/src/element.ts` to halve 60 Hz display refresh traffic."
+source = "Matches the 30 Hz control rate in `sdk/js/element.ts` to halve 60 Hz display refresh traffic."
 status = "active"
 class = "tuning"
 derive = { rule = "display_refresh", rate_hz = 30, formula = "1000 / 30 ms" }
 copies = [
-    { file = "web/src/element.ts", pattern = '^const HOVER_MS = 1000 / 30;$' },
+    { file = "sdk/js/element.ts", pattern = '^const HOVER_MS = 1000 / 30;$' },
 ]
 
 [limit.web_socket_watchdog_poll_ms]
 summary = "Timer period in milliseconds for checking the HELLO and WELCOME exchange and the heartbeat in Caliper JS."
-source = "One-second interval timer in `web/src/client/socket.ts`."
+source = "One-second interval timer in `sdk/js/client/socket.ts`."
 status = "active"
 class = "tuning"
 value = 1000
 copies = [
-    { file = "web/src/client/socket.ts", pattern = '^\s*\}, (?P<value>1000)\);$' },
+    { file = "sdk/js/client/socket.ts", pattern = '^\s*\}, (?P<value>1000)\);$' },
 ]
 
 [limit.web_controls_slider_steps]
 summary = "Maximum discrete integer range rendered as a range slider in `caliper-controls`."
-source = "Switches wider integer parameters to numeric text input in `web/src/controls.ts`."
+source = "Switches wider integer parameters to numeric text input in `sdk/js/controls.ts`."
 status = "active"
 class = "tuning"
 value = 10000
 copies = [
-    { file = "web/src/controls.ts", pattern = '^const MAX_SLIDER_STEPS = (?P<value>\d+);$' },
+    { file = "sdk/js/controls.ts", pattern = '^const MAX_SLIDER_STEPS = (?P<value>\d+);$' },
 ]
 
 [limit.web_docs_embed_health_poll_ms]
 summary = "Health poll interval in milliseconds while `caliper-replay` waits for WebAssembly views."
-source = "Measured mount probe interval in `web/src/docs-embed.ts`."
+source = "Measured mount probe interval in `sdk/js/docs-embed.ts`."
 status = "active"
 class = "tuning"
 value = 200
 copies = [
-    { file = "web/src/docs-embed.ts", pattern = '^const HEALTH_POLL_MS = (?P<value>\d+);$' },
+    { file = "sdk/js/docs-embed.ts", pattern = '^const HEALTH_POLL_MS = (?P<value>\d+);$' },
 ]
 
 [limit.demo_git_probe_timeout_ms]

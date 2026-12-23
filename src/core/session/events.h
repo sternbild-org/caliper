@@ -1,34 +1,17 @@
 #pragma once
-// The event ring (design/instruments.md, Events): the last 1,024 things that
+// The event ring (design/instruments.md, Events): the last changes of each kind that
 // happened in the app, which the command events.wait gives to an agent.
 //
-// An event has a number `seq` that grows by one with each push, starting at
-// 1, the time of its push, a kind and the kind's own fields. The kinds:
-//   pick      a click on an item of a scene, in a scene panel or a live view
-//   select    a selection made or cleared in the same places
-//   control   the person finished an edit of a control of the blueprint
-//   run       the attached script changed: its state, a parameter it applied,
-//             the end of an action, its attachment
-//   blueprint      a command changed the open blueprint (from the journal)
-//   approval  a card asked for the person's decision, or was decided
-//   program   a GPU program compiled, warned, was refused or stopped
-//             (design/gpu-programs.md, Program Events); its host pushes it
-//   state     a state variable took a new value
-//   cursor    the time cursor went live or held, played, moved or was clamped
-//             (design/instrument-interface.md, Events)
-//   state     a state variable took a new value
-//   cursor    the time cursor went live or held, played, moved or was clamped
-//             (design/instrument-interface.md, Events)
-//   chat      an item of the side chat's conversation appeared or changed its
-//             status, or the chat's header changed; at most one in a frame,
-//             with the state and the stamp only (the app's chat pane)
-// Hovers never enter the ring.
+// registry/events.toml defines the kinds and public fields. Each push adds
+// one to the sequence. Zero marks the cursor before the first event.
+// A snapshot includes pending approvals, app state and every job in the
+// tray, even after the ring drops the corresponding changes.
 //
 // A cursor is the seq of the last event a reader looked at; 0 reads from the
 // oldest event kept. A read returns the events after the cursor that match a
 // filter of kinds and panels, at most `limit`, and a new cursor past every
 // event it looked at. When the ring dropped events after the cursor before
-// the read, `lost` counts them, whatever their kind.
+// the read, `lost` spans the gap through the last eviction of a requested kind.
 //
 // Threads: push(), read(), wait() and close() are safe from any thread. The
 // handler of events.wait never waits, because the command queue runs it on
@@ -40,6 +23,8 @@
 // The blueprint runtime and its controls push picks, selections, control changes and
 // run changes through EventSink, which event.h declares with the event itself.
 #include "protocol/caliper_codes.gen.h"
+#include "core/jobs/job_events.h"
+#include <atomic>
 
 #include <core/session/event.h>   // EventKind, Event, EventSink
 
@@ -65,16 +50,18 @@ namespace caliper_builder {
 struct EventFilter {
     std::vector<EventKind> kinds;
     std::vector<std::string> panels;
+    std::uint64_t job = 0;  // Zero is outside the ID space and selects all jobs.
+    bool viewer = false;   // A link can follow only its viewer commands.
 };
 
 struct EventRead {
     std::vector<Event> events;        // oldest first
     std::uint64_t cursor = 0;         // past every event looked at
-    std::uint64_t lost = 0;           // dropped after the given cursor before this read
+    std::uint64_t lost = 0;           // span through the latest relevant eviction
     bool more = false;                // more matching events wait beyond the limit
 };
 
-class EventRing : public EventSink {
+class EventRing : public EventSink, public JobEventSink, public std::enable_shared_from_this<EventRing> {
 public:
     static constexpr std::size_t kCapacity = 1024;
 
@@ -84,45 +71,66 @@ public:
     EventRing& operator=(const EventRing&) = delete;
 
     std::uint64_t push(Event event) override;
+    std::unique_ptr<JobPublication> track_job() override;
+    // Publish after the command drain and all deferred actions for this frame.
+    void publish_frame(const AppEvent& app);
+    // The pending command owns its record until the decision or withdrawal.
+    ApprovalRecord request_approval(ApprovalEvent request, CommandOrigin origin);
+    // State and cursor share one lock. Reads after this cursor cannot miss
+    // an update that arrived while the client received its snapshot.
+    EventRead snapshot(const EventFilter& filter = {}) const;
+
     // The events after `cursor` that match, at most `limit`.
     EventRead read(std::uint64_t cursor, const EventFilter& filter, std::size_t limit) const;
     // Blocks until an event after `cursor` matches, the deadline passes or
     // close() is called; true when one matches.
-    bool wait(std::uint64_t cursor, const EventFilter& filter, std::chrono::steady_clock::time_point deadline) const;
+    bool wait(std::uint64_t cursor, const EventFilter& filter, std::optional<std::chrono::steady_clock::time_point> deadline = {}) const;
     // As wait(), but when `max_waiting` callers are held already and no event
     // matches, it returns empty at once and holds nothing.
     std::optional<bool> wait_if_room(std::uint64_t cursor, const EventFilter& filter,
-                                     std::chrono::steady_clock::time_point deadline, std::size_t max_waiting) const;
+                                     std::optional<std::chrono::steady_clock::time_point> deadline,
+                                     std::size_t max_waiting, const std::atomic<bool>* cancelled = nullptr,
+                                     const CommandQueue* queue = nullptr) const;
+    // A disconnected caller no longer owns a wait slot.
+    void cancel_wait(std::atomic<bool>& cancelled);
     // The seq of the newest event; 0 before the first.
     std::uint64_t latest() const;
     // The callers that wait() holds now, such as a long poll of events.wait;
     // with a kind, only those whose filter takes that kind.
     std::size_t waiting(std::optional<EventKind> kind = std::nullopt) const;
+    // Let callers of a stopped queue leave without closing a borrowed ring.
+    void end_session();
     // Wakes every waiter; later pushes are dropped.
     void close();
 
 private:
+    friend class CommandJobs;
+    std::size_t capacity() const;
+    class JobRecord;
+    class CardRecord;
+    std::uint64_t publish(Event event, Event* record, bool remove = false);
     struct State;
     std::unique_ptr<State> state_;
 };
 
+// Only a follow of future events waits without a transport deadline.
+bool is_event_follow(const nlohmann::json& args);
+
 // The handler of events.wait: reads the ring at once, never waits.
 CommandOutput events_wait_command(const CommandContext& context, EventRing& ring);
 
-// The most calls of events.wait that wait_for_events() holds at once. Each
-// held call takes one of the 32 command slots of Caliper API
-// (ApiOptions::max_commands) for up to 60 s, so 8 leave 24 slots for other
-// commands. A call over the bound fails at once with kEventsTooManyWaits.
+// Each held call takes one command slot until it returns or disconnects.
+// Eight waits leave 24 of the 32 default Caliper API slots for commands
+// that can produce the events (ApiOptions::max_commands).
 inline constexpr std::size_t kMaxEventWaits = 8;
 inline constexpr const char* kEventsTooManyWaits = caliper_codes::kEventsTooManyWaits;
 
-// events.wait for a caller that may block its own thread: submits the
-// invocation to the queue; when it answers with no event and timeout_s is
-// above 0, waits on the ring until a matching event or the end of timeout_s,
-// then submits it again with timeout_s 0. When kMaxEventWaits calls wait
-// already, it answers kEventsTooManyWaits at once instead of the wait.
-// Caliper API serves events.wait through it.
-CommandResult wait_for_events(CommandQueue& queue, EventRing& ring, CommandInvocation invocation);
+// Caliper API submits events.wait to the queue. A snapshot returns at once.
+// After an empty read the caller waits on the ring, then submits a read at
+// the returned cursor. A follow request has no deadline because the job
+// duration is unknown. Other requests use timeout_s.
+CommandResult wait_for_events(CommandQueue& queue, EventRing& ring, CommandInvocation invocation,
+                              const std::atomic<bool>* cancelled = nullptr);
 
 // Holds EventRing::close(), and thus Session::close(), until it goes, as a
 // caller inside wait_for_events() does. A caller that hands events.wait to a

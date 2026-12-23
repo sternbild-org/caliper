@@ -24,7 +24,7 @@ Standalone pieces run through `[[program]]` bindings in a blueprint, while built
 
 Scene-wired pieces carry live batches from Caliper Py over the Caliper Net wire protocol (version 3.2) under capability `scene_pieces`. A new scene-wired piece requires coordinated edits across codecs, packers, inbox assembly, and draw writers:
 
-1. Register part constants, section order, and checks in `sdk/c/include/caliper/live_net.h`, `src/protocol/net/wire_scene.cpp`, `sdk/python/caliper/_wire_scenes.py`, and `web/src/protocol/scenes.ts`.
+1. Register part constants, section order, and checks in `sdk/c/include/caliper/live_net.h`, `src/protocol/net/wire_scene.cpp`, `sdk/python/caliper/_wire_scenes.py`, and `sdk/js/protocol/scenes.ts`.
 2. Add the pin, route rule, and host array packer in `sdk/python/caliper/_scene_pieces.py` (`PINS`, `route()`, `pack()`).
 3. Add resource assembly and array unpack helpers in `src/runtime/live/scene_piece_form.cpp` (`ScenePieceInbox`, `scene_piece_arrays()`).
 4. Add the resource writer in `src/runtime/draw/scene_pieces.cpp` to fill piece buffers with resolved colormaps and transforms.
@@ -54,4 +54,8 @@ Reflection checks in `src/compute/programs/piece_reflection.cpp` refuse `var<wor
 
 ## Piece Verification Suites
 
-Verify every new piece across manifest checks, native GPU execution, interpretability contracts, and browser WebGPU parity. Run `src/runtime/draw/tests/test_draw_runtime.cpp` for compile, reflection, budget, and pick checks on native hosts. Run `tests/interface/draw_parity/test_draw_parity.cpp` and `web/test/draw_parity.spec.ts` to verify pixel parity between Metal and WebGPU. For interpretability pieces, run the contract, hover, layout, and GPU tests in `tests/interface/interp_pieces/` with `web/test/interp_pieces.spec.ts`.
+Verify every new piece across manifest checks, native GPU execution, interpretability contracts, and browser WebGPU parity. Run `src/runtime/draw/tests/test_draw_runtime.cpp` for compile, reflection, budget, and pick checks on native hosts.
+
+Use a Mac with a Metal device that MPS supports. Set `CALIPER_DRAW_PARITY_DIR` to the fixture folder. Pass that folder to both `caliper_draw_parity_app` and `caliper_scene_parity_app`. Set `CALIPER_WASM_DIR` to the folder with the WebAssembly views. Then run `web/test/draw_parity.spec.ts` to compare the WebGPU images with the native images.
+
+For interpretability pieces, run the contract, hover, layout, and GPU tests in `tests/interface/interp_pieces/` with `web/test/interp_pieces.spec.ts`.

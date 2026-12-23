@@ -21,7 +21,7 @@
 //
 // Snapshot memory (SharedBuffer): every slot the window transport hands to
 // torch is a caliper-made MTLBuffer with shared storage, exported as a DLPack
-// capsule (kDLMetal for MPS producers, kDLCPU over -contents for CPU ones), so
+// capsule (a device buffer or a host pointer), so
 // torch writes it in place and the core reads the same pages: on the GPU for
 // heatmap/image/points (imported zero-copy), on the CPU for stats, series and
 // histogram values. publish_live() takes the buffers themselves (ARC strong
@@ -40,7 +40,7 @@
 // route (switch off: caliper_core_view_tensor + WAIT_GPU on this thread) has
 // retired its read when the call returns, so it leaves no claim.
 #import <Cocoa/Cocoa.h>
-#include "compute/device/device_adapter.h"
+#include "binding_device.h"
 #import <QuartzCore/QuartzCore.h>
 
 #include <nanobind/nanobind.h>
@@ -63,7 +63,6 @@
 #include <implot3d.h>
 
 #include "dlpack.h"
-#include "runtime/embed/render_stats.h"   // copy counters and frame statistics (host-internal, in-tree)
 #include "protocol/env_gen.h"
 
 #include <pthread.h>
@@ -335,12 +334,12 @@ CaliperTensor to_caliper_tensor(const DLTensor& dl, uint64_t extra_offset,
         t.device = adapter->kind();
         t.data = dl.data;               // the MTLBuffer object
         *out_byte_offset = off;
-    } else if (dl.device.device_type == kDLCPU) {
-        t.device = CALIPER_DEV_CPU;
+    } else if (dl.device.device_type == caliper::device::dlpack_type(caliper::device::host_kind)) {
+        t.device = caliper::device::host_kind;
         t.data = static_cast<char*>(dl.data) + off;
         *out_byte_offset = 0;
     } else {
-        throw std::invalid_argument("view_tensor: only CPU and Metal (MPS) tensors are supported "
+        throw std::invalid_argument("view_tensor: only host and buffer tensors are supported "
                                     "(DLPack device_type " +
                                     std::to_string((int)dl.device.device_type) + ")");
     }
@@ -389,10 +388,7 @@ public:
         nbytes_ = nbytes;
     }
 
-    // A "dltensor" capsule over the buffer for torch.from_dlpack: kDLMetal
-    // (data = the MTLBuffer object) for device "mps", kDLCPU (data = -contents)
-    // for "cpu". Contiguous `shape` of `dtype` ("float32" | "uint8"). The
-    // capsule's tensor holds its own reference to the buffer.
+    // The capsule retains the buffer for both the device and host aliases.
     nb::object dlpack(const std::string& device, const std::string& dtype,
                       const std::vector<int64_t>& shape) const {
         DLDataType dl{};
@@ -408,9 +404,7 @@ public:
         }
         if (n * item > nbytes_)
             throw std::invalid_argument("SharedBuffer.dlpack: shape exceeds the buffer");
-        const bool metal = device == "mps" || device == "metal";
-        if (!metal && device != "cpu")
-            throw std::invalid_argument("SharedBuffer.dlpack: device must be 'mps' or 'cpu'");
+        const bool object = caliper_py::buffer_output(device);
         auto* ctx = new BufferCapsuleCtx();
         ctx->retained = buf_;
         int64_t st = 1;
@@ -420,8 +414,9 @@ public:
             st *= shape[i];
         }
         DLTensor& t = ctx->managed.dl_tensor;
-        t.data = metal ? buf_->data : buf_->host_pointer;
-        t.device = DLDevice{metal ? kDLMetal : kDLCPU, 0};
+        t.data = object ? buf_->data : buf_->host_pointer;
+        t.device = DLDevice{static_cast<DLDeviceType>(caliper::device::dlpack_type(
+            object ? caliper::device::require_adapter(caliper::device::Export::NativeBuffer).kind() : caliper::device::host_kind)), 0};
         t.ndim = (int)shape.size();
         t.dtype = dl;
         t.shape = ctx->shape;
@@ -771,12 +766,13 @@ public:
         CaliperViewInfo info{};
         info.struct_size = sizeof info;
         std::string path, err;
-        caliper_stats::ViewCopies copies{};
+        CaliperViewCopies copies{};
+        copies.struct_size = sizeof(copies);
         const int ok = on_render_thread([&] {
             const int r = caliper_core_view_info(core_, name.c_str(), &info);
             if (r) path = info.path ? info.path : "";   // valid until the next core call
             else err = core_error("view_info", name);
-            if (r) caliper_stats::view_copies(core_, name.c_str(), &copies);
+            if (r) caliper_core_view_copies(core_, name.c_str(), &copies);
             return r;
         });
         if (!ok) throw std::runtime_error(err);
@@ -784,9 +780,9 @@ public:
         d["path"] = path;
         d["width"] = info.width;
         d["height"] = info.height;
-        d["device"] = info.device == caliper::device::require_adapter(caliper::device::Export::NativeBuffer).kind() ? "metal"
-                      : info.device == CALIPER_DEV_CPU ? "cpu"
-                                                       : "other";
+        d["device"] = "other";
+        if (const auto* row = caliper::device::description(static_cast<CaliperDeviceKind>(info.device)))
+            d["device"] = row->kind == caliper::device::host_kind ? row->torch : row->adapter;
         d["updates"] = info.updates;
         d["last_update_ms"] = info.last_update_ms;
         d["imported"] = info.imported != 0;
@@ -955,12 +951,13 @@ public:
         CaliperLiveViewInfo info{};
         info.struct_size = sizeof info;
         std::string path, err;
-        caliper_stats::ViewCopies copies{};
+        CaliperViewCopies copies{};
+        copies.struct_size = sizeof(copies);
         const int ok = on_render_thread([&] {
             const int r = caliper_core_live_view_info(core_, name.c_str(), &info);
             if (r) path = info.path ? info.path : "";
             else err = core_error("live_view_info", name);
-            if (r) caliper_stats::view_copies(core_, name.c_str(), &copies);
+            if (r) caliper_core_view_copies(core_, name.c_str(), &copies);
             return r;
         });
         if (!ok) throw std::runtime_error(err);
@@ -983,36 +980,36 @@ public:
         return d;
     }
 
-    // The copy counters of a view (embed/render_stats.h): since it appeared,
-    // and in its last update.
-    static void put_copies(nb::dict& d, const caliper_stats::ViewCopies& c) {
-        d["copies"] = c.total.copies;
-        d["copy_bytes"] = c.total.bytes;
-        d["last_copies"] = c.last.copies;
-        d["last_copy_bytes"] = c.last.bytes;
+    static void put_copies(nb::dict& d, const CaliperViewCopies& c) {
+        d["copies"] = c.copies;
+        d["copy_bytes"] = c.copy_bytes;
+        d["last_copies"] = c.last_copies;
+        d["last_copy_bytes"] = c.last_copy_bytes;
     }
 
     // The core's copies per frame and the renderer's frame statistics
     // (CALIPER_METAL_STATS) over the window since the last reset.
     nb::dict frame_stats(bool reset) {
         check_live();
-        caliper_stats::FrameCopies fc{};
-        caliper_host::HostRenderer::FrameStats fs;
-        bool have_fs = false;
+        CaliperFrameStats fs{};
+        fs.struct_size = sizeof(fs);
+        // The render thread has no GIL. Copy the borrowed paths before it returns.
+        using Updates = std::vector<std::pair<std::string, uint64_t>>;
+        Updates updates;
         on_render_thread([&] {
-            caliper_stats::frame_copies(core_, &fc, reset);
-            have_fs = caliper_stats::frame_stats(core_, &fs, reset);
-            return 1;
+            return caliper_core_frame_stats(core_, &fs, reset, [](void* data, const char* path, uint64_t count) {
+                static_cast<Updates*>(data)->emplace_back(path, count);
+            }, &updates);
         });
         nb::dict d;
-        d["frames"] = fc.frames;
-        d["last_frame_copies"] = fc.last_frame.copies;
-        d["last_frame_copy_bytes"] = fc.last_frame.bytes;
-        d["window_frames"] = fc.window_frames;
-        d["copies"] = fc.window.copies;
-        d["copy_bytes"] = fc.window.bytes;
-        d["recorded"] = have_fs;
-        if (have_fs) {
+        d["frames"] = fs.frames;
+        d["last_frame_copies"] = fs.last_frame_copies;
+        d["last_frame_copy_bytes"] = fs.last_frame_copy_bytes;
+        d["window_frames"] = fs.window_frames;
+        d["copies"] = fs.copies;
+        d["copy_bytes"] = fs.copy_bytes;
+        d["recorded"] = fs.recorded != 0;
+        if (fs.recorded) {
             d["frame_ms_p50"] = fs.frame_ms_p50;
             d["frame_ms_p99"] = fs.frame_ms_p99;
             d["frame_ms_max"] = fs.frame_ms_max;
@@ -1026,7 +1023,7 @@ public:
             d["gpu_frame_ms_p99"] = fs.frame_gpu_ms_p99;
             d["gpu_frame_n"] = fs.frame_gpu_n;
             nb::dict upd;
-            for (const auto& kv : fs.updates) upd[kv.first.c_str()] = kv.second;
+            for (const auto& kv : updates) upd[kv.first.c_str()] = kv.second;
             d["updates"] = upd;
         }
         return d;
@@ -1599,7 +1596,7 @@ private:
         CaliperTensor t{};
         t.struct_size = sizeof t;
         t.dtype = CALIPER_DT_F32;
-        t.device = CALIPER_DEV_CPU;
+        t.device = caliper::device::host_kind;
         t.ndim = 2;
         t.shape[0] = H; t.shape[1] = W;
         t.strides[0] = W; t.strides[1] = 1;
@@ -1925,7 +1922,7 @@ NB_MODULE(_native, m) {
                              "A caliper-made shared-storage MTLBuffer (zero-filled).")
         .def(nb::init<size_t>(), "nbytes"_a)
         .def("dlpack", &SharedBuffer::dlpack, "device"_a, "dtype"_a, "shape"_a,
-             "A 'dltensor' capsule for torch.from_dlpack: kDLMetal for 'mps', kDLCPU for 'cpu'.")
+             "A 'dltensor' capsule for torch.from_dlpack: a device buffer or its host alias.")
         .def("read_f32", &SharedBuffer::read_f32, "count"_a)
         .def_prop_ro("nbytes", &SharedBuffer::nbytes)
         .def_prop_ro("address", &SharedBuffer::address)

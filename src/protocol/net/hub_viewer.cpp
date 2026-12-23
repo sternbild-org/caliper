@@ -752,8 +752,24 @@ void Hub::Impl::viewer_control(Peer& p, const wire::Control& ctl) {
     wire::Control fwd = ctl;   // only the keys of its op; never `args`
     fwd.request_id = up;
     std::vector<uint8_t> b;
-    if (!wire::encode(fwd, &b) || !can_queue(s->producer, b.size()) ||
-        !server.send(s->producer, std::make_shared<const Bytes>(std::move(b)))) {
+    if (!wire::encode(fwd, &b) || !can_queue(s->producer, b.size())) {
+        ++c.backpressured;
+        refuse(CALIPER_NET_ERR_LIMIT, "the producer send queue is busy; try again");
+        return;
+    }
+    // The app owns the five run controls. Interpretation and interventions
+    // have separate capabilities and reply protocols.
+    auto packet = std::make_shared<const Bytes>(std::move(b));
+    if (opt.on_control && ctl.op != CALIPER_NET_OP_INTERPRET && ctl.op != CALIPER_NET_OP_INTERVENE)
+        if (auto gate = std::make_shared<ControlGate>(s->run_state, [this] { server.wake(); });
+            opt.on_control(ctl, gate))
+            route.held = std::make_shared<HeldControl>(std::move(gate), packet);
+    if (route.held) {
+        s->routes[up] = std::move(route);
+        ++p.controls_waiting;
+        return;
+    }
+    if (!server.send(s->producer, std::move(packet))) {
         ++c.backpressured;
         refuse(CALIPER_NET_ERR_LIMIT, "the producer send queue is busy; try again");
         return;

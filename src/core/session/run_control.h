@@ -75,6 +75,7 @@ struct RunState {
     std::optional<std::int64_t> steps_left;  // while stepping
     std::vector<RunParam> params;
     std::vector<RunAction> actions;
+    bool stop_pending = false; // Only an unanswered cancellation blocks the next run transition.
 };
 
 // The result of run.state in the command table's form.

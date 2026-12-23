@@ -1,6 +1,6 @@
 # caliper._netio on its own: the native sender of caliper.serve() built from
-# sdk/python/src/_netio.cpp and src/protocol/net (caliper_net) with nothing else of the
-# project, so it builds in seconds. tools/build_netio.py runs it and puts the
+# sdk/python/src/_netio.cpp, caliper_net and the native device registry.
+# tools/build_netio.py runs it and puts the
 # module in sdk/python/caliper/, where PYTHONPATH=sdk/python finds it. The wheel builds
 # the same module from sdk/python/CMakeLists.txt.
 #
@@ -50,12 +50,12 @@ if(WIN32)
 endif()
 
 nanobind_add_module(_netio NB_STATIC ${REPO}/sdk/python/src/_netio.cpp)
-target_link_libraries(_netio PRIVATE netio_net)
-if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
-    # The Linux binding exposes the shared slot capability to Caliper Py.
-    add_subdirectory("${REPO}/src/compute/device" device)
-    target_link_libraries(_netio PRIVATE caliper_device)
+if(APPLE)
+    # The platform adapter owns Objective-C buffer objects.
+    enable_language(OBJCXX)
 endif()
+add_subdirectory("${REPO}/src/compute/device" device)
+target_link_libraries(_netio PRIVATE netio_net caliper_device)
 if(APPLE)
     target_link_options(_netio PRIVATE "LINKER:-exported_symbol,_PyInit__netio")
 endif()
@@ -71,7 +71,7 @@ if(NETIO_ASAN AND EXISTS ${REPO}/src/protocol/net/tests/test_net_wire.cpp)
     endif()
     caliper_fetch_doctest()
     add_executable(netio_net_tests ${REPO}/tests/support/test_main.cpp ${REPO}/src/protocol/net/tests/test_net_wire.cpp
-                   ${REPO}/src/protocol/net/tests/test_net_ws.cpp ${REPO}/src/protocol/net/tests/test_net_wire_32.cpp)
+                   ${REPO}/src/protocol/net/tests/test_net_ws.cpp ${REPO}/tests/commands/test_net_wire_32.cpp)
     target_compile_definitions(netio_net_tests PRIVATE CALIPER_TEST_SOURCE_ROOT="${REPO}")
     target_link_libraries(netio_net_tests PRIVATE netio_net doctest::doctest)
 endif()

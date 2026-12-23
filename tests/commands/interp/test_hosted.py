@@ -1,15 +1,28 @@
 """Tests for HostedInference controls, service handlers, checkpoints, and readiness."""
+import pytest
+
 import caliper
 from caliper import _controls, _programs as P, _wire
-from caliper.interp import _publish
+from caliper._inference_checkpoint import CHECKPOINT_FORMAT
+from caliper._machine_budget import CleanStop
+from caliper.interp import _hosted_resources, _publish
 from caliper.interp._hosted import (
-    CHECKPOINT_FORMAT,
     DEFAULT_PROMPT,
     READ_ONLY_PARAMS,
     HostedInference,
     fixture_resources,
 )
 from .test_token_labels import execute
+
+
+def test_hosted_load_refuses_over_budget_process_before_weight_allocation(tmp_path, monkeypatch):
+    def unexpected_load(*args, **kwargs):
+        pytest.fail("The backend must not load weights after a memory refusal.")
+
+    monkeypatch.setattr(_hosted_resources, "load_backend", unexpected_load)
+    # One byte is the smallest positive byte budget. The Python process alone exceeds it.
+    with pytest.raises(CleanStop, match="memory limit"):
+        _hosted_resources.load_resources(str(tmp_path), tmp_path, device="cpu", memory_limit_gb=1e-9)
 
 
 def test_hosted_inference_lifecycle_clamp_generate_sweep_validate_and_checkpoint(tmp_path, monkeypatch):

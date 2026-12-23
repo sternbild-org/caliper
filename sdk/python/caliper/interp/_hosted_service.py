@@ -6,11 +6,13 @@ import threading
 from typing import TYPE_CHECKING
 
 from .._codes_gen import INTERPRET_BUSY
+from .._inference_checkpoint import checkpoint_metadata
+from .._interpret_protocol import Refused
 from .._intervention_protocol import internal_forward
+from .._machine_budget import CleanStop
 from ._graph import Tracer
-from ._hosted_resources import checkpoint_metadata
 from ._prompt import prompt_inputs
-from ._service import InterpretationService, Refused
+from ._service import InterpretationService
 
 if TYPE_CHECKING:
     from ._hosted import HostedInference
@@ -200,7 +202,7 @@ class HostedService(InterpretationService):
                 except ValueError as exc:
                     self.owner._set_progress("error", str(exc))
                 return count
-        except self.stop_exception as exc:
+        except CleanStop as exc:
             self.stop(exc, step)
             raise self.failure
         finally:

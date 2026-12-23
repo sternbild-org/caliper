@@ -31,6 +31,7 @@
 #include <core/commands/journal.h>
 
 #include <doctest/doctest.h>
+#include "../../../../tests/support/test_proc.h"
 #include <nlohmann/json.hpp>
 
 #include <cctype>
@@ -164,8 +165,9 @@ TEST_CASE("chat app: the side chat on the hidden app's blueprint page, with the 
     }
     const fs::path decisions = root / "decisions.txt";
     std::ofstream(decisions).close();
+    // The worker can be idle between setup commands. Wait for the open dashboard before the first click.
     const std::string ui =
-        "wait 60; focus rows; wait 3; leave; key escape; wait 10; chat open; wait 10; chat focus; wait 5; shot t-1; "
+        "tab run42-dashboard; focus rows; leave; key escape; chat open; chat focus; shot t-1; "
         "type Add a panel of the learning rate; wait 3; key enter; chat item tool catalog.describe in_progress; "
         "wait 5; shot t-2; touch " + (gates / "turn").string() + "; chat item approval panel.create waiting; "
         "cards 1; shot t-3; append " + decisions.string() + " approve panel.create agent; chat item stop - DONE; "
@@ -351,7 +353,7 @@ TEST_CASE("chat app: plot attention entropy per layer while it trains, from the 
     acp::RunLimits lim;
     lim.timeout_ms = 200000;
     const auto run = acp::run_process(o, lim);
-    producer->terminate(2000);
+    caliper_test::end_process(*producer);
     INFO("stderr tail: " << run.err.substr(run.err.size() > 6000 ? run.err.size() - 6000 : 0));
     REQUIRE(run.error.ok());
     if (!metal(run.err)) {
@@ -442,7 +444,7 @@ TEST_CASE("chat app: the Shared GPU note while a live run is attached and the ag
     acp::RunLimits lim;
     lim.timeout_ms = 150000;
     const auto run = acp::run_process(o, lim);
-    producer->terminate(2000);
+    caliper_test::end_process(*producer);
     INFO("stderr tail: " << run.err.substr(run.err.size() > 6000 ? run.err.size() - 6000 : 0));
     REQUIRE(run.error.ok());
     if (!metal(run.err)) {

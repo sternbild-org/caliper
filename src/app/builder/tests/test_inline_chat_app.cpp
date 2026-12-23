@@ -18,6 +18,7 @@
 #include <core/commands/journal.h>
 
 #include <doctest/doctest.h>
+#include "../../../../tests/support/test_proc.h"
 
 #include <cstdlib>
 #include <filesystem>
@@ -441,8 +442,8 @@ QuitRun quit_while_open(const std::string& name, const std::string& ui, const js
         if (p->try_wait(&early)) break;
     }
     // SIGTERM, as the system sends it on logout: the app closes its window
-    // and runs its teardown; more than 30 s and it is killed.
-    out.status = p->terminate(30000);
+    // and runs its teardown.
+    out.status = caliper_test::end_process(*p);
     for (;;) {
         std::size_t got = 0;
         if (p->read_stderr(buf, sizeof buf, &got, 0) != caliper_builder::acp::IoStatus::ok || got == 0) break;

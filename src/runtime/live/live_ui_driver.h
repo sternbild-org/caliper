@@ -49,7 +49,8 @@
 // A step whose target has not been drawn waits for it, up to kPatience frames,
 // then the script stops with an error.
 //
-// Header-only; frame thread. Call feed() once per frame BEFORE ImGui::NewFrame.
+// On the frame thread, call finish_draw() after the page and its overlays.
+// Call feed() before the next ImGui::NewFrame().
 #pragma once
 
 #include "runtime/live/live_controls.h"
@@ -124,9 +125,44 @@ public:
         return out;
     }
 
-    // Queues this frame's input. `core` finds the views; `rc` answers `state`.
-    void feed(CaliperCore* core, const RunControls* rc) {
+    // The next poll can replace both the controls and the views. Keep
+    // only the answer and geometry that the current step needs.
+    void finish_draw(CaliperCore* core, const RunControls* rc) {
         if (done()) return;
+        const Step& s = steps_[at_];
+        draw_ = {};
+        draw_.complete = true;
+        if (s.verb == "state") {
+            draw_.ready = rc && rc->have() && rc->state().run_state == s.a;
+        } else if (s.verb == "selected" && rc) {
+            for (const auto& sel : rc->selections())
+                if (sel.space == s.a && !sel.items.empty()) draw_.ready = true;
+        } else if (s.verb == "panel" || s.verb == "pick_panel") {
+            draw_.ready = blueprint_.scene_ready && blueprint_.scene_ready(s.a);
+        } else if (s.verb == "held") {
+            draw_.ready = blueprint_.long_poll_held && blueprint_.long_poll_held(s.a);
+        } else if (s.verb == "drag_panel") {
+            draw_.ready = blueprint_.scene_probe && blueprint_.scene_probe(s.a, draw_.area, &draw_.text);
+        } else if (phase_ == 0 && (s.verb == "where" || s.verb == "select" || s.verb == "pick" ||
+                                   s.verb == "hover" || s.verb == "rect")) {
+            const auto name = s.verb == "where" || s.verb == "select" ? s.name() : s.a;
+            const auto* v = core ? caliper_live_views::find(core, name.c_str()) : nullptr;
+            if (!v || !v->geo_valid) return;
+            draw_.ready = s.verb == "where" ? v->updates != 0 : v->geo_area[2] >= 8.0f && v->geo_area[3] >= 8.0f;
+            std::copy_n(v->geo_area, 4, draw_.area);
+            if (s.verb == "where") {
+                draw_.scale = ImGui::GetIO().DisplayFramebufferScale.x;
+                draw_.text = v->geo_text;
+            } else if (s.verb == "select" && (v->kind == CALIPER_LIVE_KIND_HEATMAP || v->kind == CALIPER_LIVE_KIND_IMAGE)) {
+                std::copy_n(v->geo_window, 4, draw_.window);
+                draw_.width = v->zoom_w;
+                draw_.height = v->zoom_h;
+            }
+        }
+    }
+
+    void feed() {
+        if (done() || !std::exchange(draw_.complete, false)) return;
         ImGuiIO& io = ImGui::GetIO();
         const Step& s = steps_[at_];
         ++frames_;
@@ -135,7 +171,7 @@ public:
             return;
         }
         if (s.verb == "panel" || s.verb == "pick_panel") {
-            const bool ready = blueprint_.scene_ready && blueprint_.scene_ready(s.a);
+            const bool ready = draw_.ready;
             if (ready && s.verb == "panel") {
                 next("panel " + s.a + " draws its scene");
                 return;
@@ -154,7 +190,7 @@ public:
             return;
         }
         if (s.verb == "held") {
-            if (blueprint_.long_poll_held && blueprint_.long_poll_held(s.a))
+            if (draw_.ready)
                 next("events.wait is held" + (s.a.empty() ? std::string() : " for " + s.a));
             else if (frames_ > kLongPatience) fail("no call of events.wait was ever held");
             return;
@@ -165,15 +201,12 @@ public:
             return;
         }
         if (s.verb == "state") {
-            if (rc && rc->have() && rc->state().run_state == s.a) next("run state " + s.a);
+            if (draw_.ready) next("run state " + s.a);
             else if (frames_ > kPatience) fail("the run state never became " + s.a);
             return;
         }
         if (s.verb == "selected") {
-            bool arrived = phase_ > 0;
-            if (!arrived && rc)
-                for (const LinkedSelection& sel : rc->selections())
-                    if (sel.space == s.a && !sel.items.empty()) arrived = true;
+            const bool arrived = phase_ > 0 || draw_.ready;
             // phase_ counts the frames since the selection arrived: the controls log its line in the frame
             // that takes it, and the app prints that log, thus the step ends 3 frames later.
             if (arrived && ++phase_ > 3) next("selection in " + s.a + " arrived");
@@ -181,7 +214,7 @@ public:
             return;
         }
         if (s.verb == "bar") {
-            const std::string want = s.a + (s.b.empty() ? "" : " " + s.b);
+            const std::string want = s.name();
             const std::string& shown = bar_state_text();
             if (!shown.empty() && shown.compare(0, want.size(), want) == 0) next("bar shows '" + shown + "'");
             else if (frames_ > kPatience) fail("the bar never showed '" + want + "'; it shows '" + shown + "'");
@@ -189,7 +222,7 @@ public:
         }
         if (s.verb == "click" || s.verb == "toggle" || s.verb == "set") {
             // A widget's name may hold spaces (a view's): click takes the rest of the step.
-            const std::string name = s.verb == "click" ? s.a + (s.b.empty() ? "" : " " + s.b) : "param:" + s.a;
+            const std::string name = s.verb == "click" ? s.name() : "param:" + s.a;
             if (phase_ == 0) {
                 const auto& w = bar_widgets();
                 const auto it = w.find(name);
@@ -230,40 +263,37 @@ public:
             return;
         }
         if (s.verb == "where") {
-            const std::string view = s.a + (s.b.empty() ? "" : " " + s.b);
-            const caliper_live_views::View* v = core ? caliper_live_views::find(core, view.c_str()) : nullptr;
-            if (!v || !v->geo_valid || v->updates == 0) {
+            const std::string view = s.name();
+            if (!draw_.ready) {
                 if (frames_ > kPatience) fail("view '" + view + "' was never drawn");
                 return;
             }
             char buf[160];
-            std::snprintf(buf, sizeof buf, "where %s area %.2f %.2f %.2f %.2f scale %.3f", view.c_str(), v->geo_area[0],
-                          v->geo_area[1], v->geo_area[2], v->geo_area[3], io.DisplayFramebufferScale.x);
-            next(std::string(buf) + (v->geo_text.empty() ? "" : " " + v->geo_text));
+            std::snprintf(buf, sizeof buf, "where %s area %.2f %.2f %.2f %.2f scale %.3f", view.c_str(), draw_.area[0],
+                          draw_.area[1], draw_.area[2], draw_.area[3], draw_.scale);
+            next(std::string(buf) + (draw_.text.empty() ? "" : " " + draw_.text));
             return;
         }
         if (s.verb == "select") {
             constexpr int kMoves = 8;
             if (phase_ == 0) {
-                const std::string view = s.a + (s.b.empty() ? "" : " " + s.b);
-                const caliper_live_views::View* v = core ? caliper_live_views::find(core, view.c_str()) : nullptr;
-                if (!v || !v->geo_valid || v->geo_area[2] < 8.0f || v->geo_area[3] < 8.0f) {
+                const std::string view = s.name();
+                if (!draw_.ready) {
                     if (frames_ > kPatience) fail("view '" + view + "' was never drawn");
                     return;
                 }
-                ax_ = v->geo_area[0];
-                ay_ = v->geo_area[1];
-                aw_ = v->geo_area[2];
-                ah_ = v->geo_area[3];
+                ax_ = draw_.area[0];
+                ay_ = draw_.area[1];
+                aw_ = draw_.area[2];
+                ah_ = draw_.area[3];
                 // A heatmap or an image: its image, which may sit inside the
                 // area with margins (cells keep their aspect).
-                const double* gw = v->geo_window;
-                if ((v->kind == CALIPER_LIVE_KIND_HEATMAP || v->kind == CALIPER_LIVE_KIND_IMAGE) && v->zoom_w > 0 &&
-                    v->zoom_h > 0 && gw[1] > gw[0] && gw[3] > gw[2]) {
+                const double* gw = draw_.window;
+                if (draw_.width > 0 && draw_.height > 0 && gw[1] > gw[0] && gw[3] > gw[2]) {
                     auto sx = [&](double c) { return ax_ + (float)((c - gw[0]) / (gw[1] - gw[0])) * aw_; };
                     auto sy = [&](double r) { return ay_ + (float)((r - gw[2]) / (gw[3] - gw[2])) * ah_; };
-                    const float x0 = std::max(ax_, sx(0.0)), x1 = std::min(ax_ + aw_, sx((double)v->zoom_w));
-                    const float y0 = std::max(ay_, sy(0.0)), y1 = std::min(ay_ + ah_, sy((double)v->zoom_h));
+                    const float x0 = std::max(ax_, sx(0.0)), x1 = std::min(ax_ + aw_, sx((double)draw_.width));
+                    const float y0 = std::max(ay_, sy(0.0)), y1 = std::min(ay_ + ah_, sy((double)draw_.height));
                     if (x1 - x0 >= 8.0f && y1 - y0 >= 8.0f) {
                         ax_ = x0;
                         ay_ = y0;
@@ -288,7 +318,7 @@ public:
                 io.AddMouseButtonEvent(0, false);
             } else {
                 io.AddKeyEvent(ImGuiMod_Shift, false);
-                next("select in " + s.a + (s.b.empty() ? "" : " " + s.b));
+                next("select in " + s.name());
                 return;
             }
             ++phase_;
@@ -297,18 +327,17 @@ public:
         if (s.verb == "pick" || s.verb == "hover" || s.verb == "rect") {
             // The view's name is one word here; the fractions follow it.
             if (phase_ == 0) {
-                const caliper_live_views::View* v = core ? caliper_live_views::find(core, s.a.c_str()) : nullptr;
-                if (!v || !v->geo_valid || v->geo_area[2] < 8.0f || v->geo_area[3] < 8.0f) {
+                if (!draw_.ready) {
                     if (frames_ > kPatience) fail("view '" + s.a + "' was never drawn");
                     return;
                 }
                 std::stringstream fr(s.b);
                 float f[4] = {0.5f, 0.5f, 0.5f, 0.5f};
                 for (float& x : f) fr >> x;
-                ax_ = v->geo_area[0] + f[0] * v->geo_area[2];
-                ay_ = v->geo_area[1] + f[1] * v->geo_area[3];
-                aw_ = v->geo_area[0] + f[2] * v->geo_area[2];   // rect: the far corner
-                ah_ = v->geo_area[1] + f[3] * v->geo_area[3];
+                ax_ = draw_.area[0] + f[0] * draw_.area[2];
+                ay_ = draw_.area[1] + f[1] * draw_.area[3];
+                aw_ = draw_.area[0] + f[2] * draw_.area[2];   // rect: the far corner
+                ah_ = draw_.area[1] + f[3] * draw_.area[3];
                 x_ = ax_;
                 y_ = ay_;
                 io.AddMousePosEvent(x_, y_);
@@ -355,15 +384,15 @@ public:
 private:
     struct Step {
         std::string verb, a, b;
+        std::string name() const { return a + (b.empty() ? "" : " " + b); }
     };
 
     // A drag across a scene panel of the blueprint page: phase 0 places the pointer, 1 presses,
     // 2 .. moves + 1 move it one step each frame, then the release and one frame after it. Each
     // frame from the press on logs the probe, which tells what the frame before drew.
     void drag_panel(ImGuiIO& io, const Step& s) {
-        float rect[4];
-        std::string probe;
-        const bool ready = blueprint_.scene_probe && blueprint_.scene_probe(s.a, rect, &probe);
+        const auto& rect = draw_.area;
+        const bool ready = draw_.ready;
         if (phase_ == 0) {
             float f[5] = {0, 0, 0, 0, 0};
             char which[16] = "left", how[16] = "";
@@ -402,7 +431,7 @@ private:
             char head[64];
             std::snprintf(head, sizeof head, "drag %d ms %.3f ", phase_ - 1,
                           std::chrono::duration<double, std::milli>(now - last_).count());
-            log_.push_back(head + (ready ? probe : std::string("no probe")));
+            log_.push_back(head + (ready ? draw_.text : std::string("no probe")));
         }
         last_ = now;
         if (phase_ == 1) {
@@ -437,6 +466,14 @@ private:
         error_ = why;
         log_.push_back("stopped: " + why);
     }
+
+    struct Draw {
+        bool complete = false, ready = false;
+        float area[4]{}, scale = 0;
+        double window[4]{};
+        int width = 0, height = 0;
+        std::string text;
+    } draw_;
 
     std::vector<Step> steps_;
     size_t at_ = 0;
