@@ -249,6 +249,7 @@
 #include <chrono>
 #include <cmath>
 #include <functional>
+#include <future>
 #include <map>
 #include <optional>
 
@@ -460,7 +461,7 @@ public:
             draw_.draft_chips = chat->draft_chips();
             if (what == "item") draw_.chat_item = chat->has_item(a, b == "-" ? std::string() : b, c);
 #if CALIPER_WITH_BUILDER
-            // Compare the chat with the pane before the next drain.
+            // Submit one page at a time. The next drain reads this conversation.
             if (what == "get" && !settle_ && draw_.chat_state != "none" && !draw_.command_jobs)
                 if (auto* session = app.session()) read_chat(*session, *chat, !a.empty());
 #endif
@@ -1311,35 +1312,48 @@ private:
     };
 
 #if CALIPER_WITH_BUILDER
-    // The `chat get` step: chat.get from the origin ui until no page is left,
-    // each item kept by its serial (a reset page starts again), then compared
-    // with the pane's items and header in this same frame, where nothing can
-    // change them between the pages.
+    // Save the pane state before the drain. The agent can change it in the frame
+    // that takes the reply. Each page continues after the last item stamp.
+    struct ChatPages {
+        std::future<caliper_builder::CommandResult> reply;
+        std::map<std::uint64_t, nlohmann::json> read;
+        std::vector<ChatItem> items;
+        nlohmann::json header;
+        std::uint64_t stamp = 0;
+        std::uint64_t since = 0;
+    } pages_;
+
     void read_chat(caliper_builder::Session& session, ChatPane& pane, bool save) {
         const SideChat* sc = chat_pane_chat(pane);
         if (!sc) return void(error_ = "chat get: the chat is not made");
-        std::map<std::uint64_t, nlohmann::json> read;
-        nlohmann::json header;
-        std::uint64_t since = 0, stamp = 0;
-        for (size_t page = 0;; ++page) {
-            if (page > sc->items().size()) return void(error_ = "chat get: the pages do not end");
+        auto submit = [&] {
             caliper_builder::CommandInvocation inv;
             inv.name = "chat.get";
-            inv.args = {{"since", since}};
+            inv.args = {{"since", pages_.since}};
             inv.origin = caliper_builder::CommandOrigin::ui;
-            const caliper_builder::CommandResult r = session.invoke(std::move(inv));
-            if (!r.ok) return void(error_ = "chat get: " + r.error.code + ": " + r.error.message);
-            if (r.result.value("reset", false)) {
-                if (page > 0) return void(error_ = "chat get: a later page was a reset");
-                read.clear();
-            }
-            for (const nlohmann::json& it : r.result["items"]) read[it["serial"].get<std::uint64_t>()] = it;
-            header = r.result["header"];
-            stamp = r.result["stamp"].get<std::uint64_t>();
-            if (!r.result.value("more", false)) break;
-            since = r.result["items"].back()["stamp"].get<std::uint64_t>();
+            pages_.items = sc->items();
+            pages_.header = chat_header_to_json(sc->header());
+            pages_.stamp = sc->stamp();
+            pages_.reply = session.queue().submit(std::move(inv));
+        };
+        if (!pages_.reply.valid()) return submit();
+        if (pages_.reply.wait_for(std::chrono::seconds(0)) != std::future_status::ready) return;
+        const auto r = pages_.reply.get();
+        if (!r.ok) return void(error_ = "chat get: " + r.error.code + ": " + r.error.message);
+        if (r.result.value("reset", false) && pages_.since)
+            return void(error_ = "chat get: a later page was a reset");
+        auto& read = pages_.read;
+        const auto& entries = r.result.at("items");
+        for (const auto& it : entries) read[it["serial"].get<std::uint64_t>()] = it;
+        if (r.result.value("more", false)) {
+            if (entries.empty() || entries.back().at("stamp").get<std::uint64_t>() <= pages_.since)
+                return void(error_ = "chat get: the next page does not advance");
+            pages_.since = entries.back().at("stamp").get<std::uint64_t>();
+            return submit();
         }
-        const std::vector<ChatItem>& items = sc->items();
+        const auto& header = r.result.at("header");
+        const auto stamp = r.result.at("stamp").get<std::uint64_t>();
+        const auto& items = pages_.items;
         if (read.size() != items.size())
             return void(error_ = "chat get: read " + std::to_string(read.size()) + " items, the pane has " +
                                  std::to_string(items.size()));
@@ -1348,8 +1362,8 @@ private:
             if (got == read.end() || got->second != chat_item_to_json(it))
                 return void(error_ = "chat get: item " + std::to_string(it.serial) + " differs from the pane's");
         }
-        if (header != chat_header_to_json(sc->header())) return void(error_ = "chat get: the header differs from the pane's");
-        if (stamp != sc->stamp()) return void(error_ = "chat get: the stamp differs from the pane's");
+        if (header != pages_.header) return void(error_ = "chat get: the header differs from the pane's");
+        if (stamp != pages_.stamp) return void(error_ = "chat get: the stamp differs from the pane's");
         auto& result = draw_.chat_read.emplace();
         if (save) {
             nlohmann::json out = {{"header", header}, {"stamp", stamp}, {"items", nlohmann::json::array()}};
@@ -1358,6 +1372,7 @@ private:
         }
         result.summary = "chat get: " + std::to_string(items.size()) + " items and the header equal the pane's, stamp " +
              std::to_string(stamp) + ", state " + header.value("state", std::string());
+        pages_ = {};
     }
 #endif
 
