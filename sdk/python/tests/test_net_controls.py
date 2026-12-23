@@ -22,7 +22,7 @@ import torch
 import caliper
 from caliper import _controls as C
 from caliper import _wire as w
-from net_helpers import close_viewer, confirm_attachment, views_entry, watch_url
+from net_helpers import close_viewer, confirm_attachment, views_entry
 
 websockets = pytest.importorskip("websockets")
 from websockets.asyncio.client import connect  # noqa: E402
@@ -84,7 +84,7 @@ class Viewer:
     at the VIEWS that confirms the attachment (net_helpers.confirm_attachment)."""
 
     def __init__(self, server, caps=CAPS, url=None):
-        self.url = url or server.stream_url
+        self.url = url or server._control_stream_url
         self.caps = caps
         self.inbox: list = []
         self.seen: list = []                    # every message, in order
@@ -266,7 +266,7 @@ def test_a_watch_connection_changes_nothing_in_the_run(make_server, ctl, monkeyp
 
     async def go():
         caps = CAPS + [w.CAP_INTERPRETATION]
-        async with Viewer(server, caps, url=watch_url(server)) as watcher, Viewer(server, caps) as controller:
+        async with Viewer(server, caps, url=server.stream_url) as watcher, Viewer(server, caps) as controller:
             assert watcher.welcome.control is False and controller.welcome.control is True
             for op, kw in requests.items():
                 r = await watcher.control(op, **kw)

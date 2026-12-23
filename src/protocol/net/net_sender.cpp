@@ -149,6 +149,12 @@ NetSender::~NetSender() { abort(); }
 uint16_t NetSender::port() const { return server_->port(); }
 bool NetSender::listening() const { return server_->listening(); }
 
+void NetSender::set_tokens(std::string token, std::string control_token) {
+    std::lock_guard<std::mutex> g(mu_);
+    token_ = std::move(token);
+    control_token_ = std::move(control_token);
+}
+
 uint16_t NetSender::listen(int port) {
     std::promise<std::string> done;
     std::future<std::string> f = done.get_future();

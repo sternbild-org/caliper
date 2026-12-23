@@ -24,11 +24,6 @@ import numpy as np
 from caliper import _wire as w
 
 
-def watch_url(server):
-    """The stream URL with the token that gives the right to watch and not to control."""
-    return f"ws://127.0.0.1:{server.port}{w.PATH}?{w.TOKEN_PARAM}={server._watch_token}"
-
-
 def wait_for_pending_value(ctl, stopped):
     """Each set wakes the training thread. The caller also signals stop under the same lock."""
     with ctl.cond:
@@ -44,7 +39,7 @@ def wait_for_controls_idle(ctl, *, after):
 
 
 class RawViewer:
-    """A viewer on a bare socket with a small receive buffer."""
+    """A viewer on a bare socket with a small receive buffer and the right to control."""
 
     def __init__(self, server, rcvbuf=64 << 10):
         self.s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
@@ -53,7 +48,7 @@ class RawViewer:
             self.s.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, rcvbuf)
             self.s.connect(("127.0.0.1", server.port))
             key = base64.b64encode(os.urandom(16)).decode()
-            self.s.sendall((f"GET /v3/stream?token={server.token} HTTP/1.1\r\n"
+            self.s.sendall((f"GET /v3/stream?token={server._control_token} HTTP/1.1\r\n"
                             f"Host: 127.0.0.1:{server.port}\r\n"
                             f"Upgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: {key}\r\n"
                             "Sec-WebSocket-Version: 13\r\n\r\n").encode())

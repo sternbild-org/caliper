@@ -70,7 +70,7 @@ def main() -> None:
     caliper.action("caliper.stop", stop)
     server = caliper.serve()
     with open(link_file + ".tmp", "w", encoding="utf-8") as f:
-        f.write(server.url)
+        f.write(server._control_url)
     os.replace(link_file + ".tmp", link_file)
     print(f"serving {os.environ.get('CALIPER_RUN_ID')} with lr {lr.value} for the app "
           f"{os.environ.get('CALIPER_RUN_APP_PID')}", flush=True)

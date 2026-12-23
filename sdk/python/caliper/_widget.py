@@ -225,4 +225,7 @@ def controls(*, height: int = 160):
     except _assets.AssetMissing as e:
         warnings.warn(f"caliper.controls(): {e}", RuntimeWarning, stacklevel=3)
         esm = _CONTROLS_MISSING
-    return _controls_class(esm)(src=_stream_url(), height=int(height))
+    src = _stream_url()                              # starts the server when none runs
+    # The panel controls the run, thus it needs the control token.
+    src = getattr(sys.modules[__package__]._server, "_control_stream_url", src)
+    return _controls_class(esm)(src=src, height=int(height))

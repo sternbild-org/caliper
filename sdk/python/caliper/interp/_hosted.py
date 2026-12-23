@@ -261,7 +261,7 @@ class HostedInference(_HostedProgressMixin, _HostedControlsMixin, _HostedPresets
                 _net_programs.enable()
                 self._early_programs_enabled = True
                 if self.managed is not None:
-                    self.managed.write_link(caliper.serve().url)
+                    self.managed.write_link(caliper.serve()._control_url)
                 self._progress_started_at = time.time()
                 self._report_progress(
                     state="loading",

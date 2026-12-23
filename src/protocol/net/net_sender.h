@@ -123,6 +123,8 @@ public:
 
     uint16_t port() const;
     bool listening() const;
+    // Before listen(), for a sender that connected to a hub first.
+    void set_tokens(std::string token, std::string control_token);
     uint16_t listen(int port);
 
     void connect_upstream(std::string url, std::string identity_json);

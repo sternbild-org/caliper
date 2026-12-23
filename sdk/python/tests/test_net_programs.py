@@ -18,7 +18,6 @@ from caliper import _net_programs as NP
 from caliper import _wire as w
 
 pytest.importorskip("websockets")
-from net_helpers import watch_url  # noqa: E402
 from test_net_attach_order import Viewer  # noqa: E402
 from test_net_controls import ctl, make_server, mode, server  # noqa: E402,F401
 
@@ -185,7 +184,7 @@ def test_read_only_server_forbids_programs(flows, watching, facade, make_server)
 
 def test_watch_connection_installs_no_program(flows, watching, facade, server):
     async def go():
-        async with program_viewer(server, url=watch_url(server)) as v:
+        async with program_viewer(server, url=server.stream_url) as v:
             assert v.welcome.control is False
             await v.send(_set(3))
             assert (await v.next(w.Error)).code == w.ERR_FORBIDDEN

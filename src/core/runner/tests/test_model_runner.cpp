@@ -894,7 +894,7 @@ TEST_CASE("runner: a script that ends with another code than 0 during a stop fai
     std::ofstream(t.w.ws + "/scripts/quits.py")
         << "import os, sys, time\nimport caliper\nserver = caliper.serve()\n"
            "run_dir = os.environ['" << caliper_env::kRunDir << "']\n"
-           "with open(os.path.join(run_dir, 'link.tmp'), 'w') as f:\n    f.write(server.url)\n"
+           "with open(os.path.join(run_dir, 'link.tmp'), 'w') as f:\n    f.write(server._control_url)\n"
            "os.replace(os.path.join(run_dir, 'link.tmp'), os.environ['" << caliper_env::kRunLinkFile << "'])\n"
            "while not os.path.exists(os.path.join(run_dir, 'quit')):\n    time.sleep(0.02)\n"
            "sys.exit(3)\n";
@@ -1330,7 +1330,7 @@ TEST_CASE("runner: semantic probe metadata survives the managed connection") {
               "done = threading.Event()\n"
               "caliper.action('caliper.stop', done.set)\n"
               "server = caliper.serve(control=True)\n"
-              "Path(os.environ['" << caliper_env::kRunLinkFile << "']).write_text(server.url)\n"
+              "Path(os.environ['" << caliper_env::kRunLinkFile << "']).write_text(server._control_url)\n"
               "while not done.wait(0.01):\n"
               "    caliper.step()\n"
               "caliper.close()\n"
@@ -1469,7 +1469,7 @@ from caliper._controls import CONTROLS
 from caliper.interp._service import register_service
 service = register_service()
 server = caliper.serve(control=True)
-Path(os.environ[")PY" << caliper_env::kRunLinkFile << R"PY("]).write_text(server.url)
+Path(os.environ[")PY" << caliper_env::kRunLinkFile << R"PY("]).write_text(server._control_url)
 while True:
     with CONTROLS.cond:
         CONTROLS.cond.wait_for(lambda: service.pending, timeout=1)
@@ -1540,7 +1540,7 @@ def reordered(route, conn, meta, **kwargs):
 
 CONTROLS._on_control = reordered
 server = caliper.serve(control=True)
-Path(os.environ[")PY" << caliper_env::kRunLinkFile << R"PY("]).write_text(server.url)
+Path(os.environ[")PY" << caliper_env::kRunLinkFile << R"PY("]).write_text(server._control_url)
 threading.Event().wait()
 )PY";
     script.close();
@@ -2004,7 +2004,7 @@ def main() -> None:
     caliper.action("caliper.stop", stop)
     server = caliper.serve()
     with open(link_file + ".tmp", "w", encoding="utf-8") as f:
-        f.write(server.url)
+        f.write(server._control_url)
     os.replace(link_file + ".tmp", link_file)
 
     for _ in range(10000):

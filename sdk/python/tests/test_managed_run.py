@@ -186,7 +186,7 @@ def _token(link: str) -> str:
 def _stream(link: str) -> types.SimpleNamespace:
     u = urllib.parse.urlsplit(link)
     return types.SimpleNamespace(
-        stream_url=f"ws://{u.netloc}{w.PATH}?{w.TOKEN_PARAM}={_token(link)}")
+        _control_stream_url=f"ws://{u.netloc}{w.PATH}?{w.TOKEN_PARAM}={_token(link)}")
 
 
 async def _close(v):
@@ -278,7 +278,7 @@ def test_serve_prints_its_link_only_outside_a_managed_run(tmp_path, monkeypatch,
     with caliper.serve() as server:
         out, err = capsys.readouterr()
         assert out == ("" if managed else server.url + "\n")
-        assert server.token not in err
+        assert server.token not in err and server._control_token not in out + err
 
 
 def test_mnist_waits_for_a_processed_app_attachment(monkeypatch):
@@ -331,7 +331,7 @@ def test_a_stop_sends_its_replies_before_the_close(tmp_path, runs, mode):
 
     async def go():
         # One unread frame fills the idle viewer's receive queue.
-        idle = await connect(stream.stream_url, max_queue=1, ping_interval=None, open_timeout=None,
+        idle = await connect(stream._control_stream_url, max_queue=1, ping_interval=None, open_timeout=None,
                              close_timeout=None)
         try:
             await idle.send(w.encode(w.Hello("viewer", [w.CAP_CONTROLS], {"name": "idle",

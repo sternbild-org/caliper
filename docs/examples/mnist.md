@@ -250,7 +250,7 @@ On macOS or Linux, start the local hub with the web assets in the repository.
 caliper serve --assets sdk/python/caliper/_web
 ```
 
-Scripts connect to the hub through `caliper.connect()` or serve one run directly through `caliper.serve()`. For a direct run, `--mode app` prints a private stream link. Open it in a browser on the same machine. In a [managed run](../agents/managed-runs.md#logs-and-files), the link goes only to the link file.
+Scripts connect to the hub through `caliper.connect()` or serve one run directly through `caliper.serve()`. For a direct run, `--mode app` prints a private stream link. Open it in a browser on the same machine to watch the run. To control the run, select the script in **Sessions** of Caliper App. In a [managed run](../agents/managed-runs.md#logs-and-files), the link goes only to the link file.
 
 ### Caliper C++ Training Program
 

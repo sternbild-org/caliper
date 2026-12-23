@@ -247,7 +247,7 @@ TEST_CASE("from_torch zero-copy MPS tensors stream views and drive GPU confusion
     caliper::publish(sess, "probe.labels", labels_mps);
 
     caliper_test::TestViewer viewer;
-    REQUIRE(viewer.connect(sess.stream_url()));
+    REQUIRE(viewer.connect(caliper::detail::control_stream_url(sess)));
     wire::Views init_views;
     REQUIRE(viewer.wait_for<wire::Views>(&init_views));
 
@@ -341,7 +341,7 @@ TEST_CASE("caliper::watch(model, optimizer) streams views, series, model scene, 
     CHECK(handle.modules().size() == 2);
 
     caliper_test::TestViewer viewer;
-    REQUIRE(viewer.connect(sess.stream_url()));
+    REQUIRE(viewer.connect(caliper::detail::control_stream_url(sess)));
 
     // Subscribe to `model` scene early to catch boxes
     wire::Views init_views;

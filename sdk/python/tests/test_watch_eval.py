@@ -33,7 +33,7 @@ from caliper import _watch_eval as WE
 from caliper import _watch_run as R
 from caliper import _wire as w
 from caliper._adapter import TORCH
-from caliper._env_gen import CALIPER_MNIST_DATA_DIR, CALIPER_NETIO, CALIPER_SESSION
+from caliper._env_gen import CALIPER_DATA_DIR, CALIPER_MNIST_DATA_DIR, CALIPER_NETIO, CALIPER_SESSION
 from caliper.examples.mnist import MNIST_MEAN, MNIST_STD, Net as MnistNet
 from process_end import end_processes
 from test_dataview import FakeTransport
@@ -1090,7 +1090,7 @@ def test_native_server_paused_eval_roundtrip(monkeypatch):
         _scene.forget(R.SCENE_NAME)
 
 
-def test_unmodified_mnist_subprocess_paused_eval():
+def test_unmodified_mnist_subprocess_paused_eval(tmp_path):
     pytest.importorskip("torchvision")
     from torchvision import datasets, transforms
 
@@ -1123,6 +1123,7 @@ def test_unmodified_mnist_subprocess_paused_eval():
     )
     env[CALIPER_MNIST_DATA_DIR] = str(data_dir)
     env[CALIPER_SESSION] = "0"
+    env[CALIPER_DATA_DIR] = str(tmp_path)
     env["PYTHONUNBUFFERED"] = "1"
     env.pop(CALIPER_NETIO, None)
 
@@ -1147,20 +1148,15 @@ def test_unmodified_mnist_subprocess_paused_eval():
     )
 
     lines: list[str] = []
-    stream_url_box: list[str] = []
     url_ready = threading.Event()
-    url_re = re.compile(r"http://127\.0\.0\.1:(\d+)/\?token=([^\s]+)")
+    url_re = re.compile(r"http://127\.0\.0\.1:\d+/\?token=[^\s]+")
 
     def _read_stdout():
         assert proc.stdout is not None
         for line in proc.stdout:
             lines.append(line)
-            if not url_ready.is_set():
-                match = url_re.search(line)
-                if match:
-                    port, token = match.group(1), match.group(2)
-                    stream_url_box.append(f"ws://127.0.0.1:{port}{w.PATH}?{w.TOKEN_PARAM}={token}")
-                    url_ready.set()
+            if url_re.search(line):
+                url_ready.set()
 
     reader = threading.Thread(target=_read_stdout, daemon=True)
     reader.start()
@@ -1172,10 +1168,12 @@ def test_unmodified_mnist_subprocess_paused_eval():
                 pytest.fail(f"mnist subprocess exited early ({proc.returncode}):\n{''.join(lines)}")
             url_ready.wait(0.05)
 
-        stream_url = stream_url_box[0]
+        # The printed link only watches. The script wrote its control link into the stream file before it.
+        record, = (tmp_path / "streams").glob("*.json")
+        stream_url = json.loads(record.read_text())["stream_url"]
 
         async def go():
-            async with Viewer(types.SimpleNamespace(stream_url=stream_url), EVAL_CAPS) as v:
+            async with Viewer(None, EVAL_CAPS, url=stream_url) as v:
                 assert w.CAP_INTERPRETATION in v.welcome.capabilities
                 running = await v.state(lambda m: m.run["state"] == "running")
 

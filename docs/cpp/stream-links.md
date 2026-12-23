@@ -41,7 +41,18 @@ std::cout << "Web link:    " << session.url() << "\n";
 std::cout << "Stream link: " << session.stream_url() << "\n";
 ```
 
-The server binds exclusively to `127.0.0.1` and generates a random 16-byte hex token when `opts.token` is empty. Set `opts.control = false` to serve views in read-only mode. Set `opts.assets_dir` to a folder of Caliper Web files if you open `session.url()` in a browser directly.
+The server binds exclusively to `127.0.0.1` and makes a random 16-byte hex token for each of `opts.token` and `opts.control_token` that is empty. Set `opts.control = false` to refuse control to every viewer. Set `opts.assets_dir` to a folder of Caliper Web files if you open `session.url()` in a browser directly.
+
+## Rights of a Link
+
+The token of a link decides what a viewer may do. `session.url()`, `session.stream_url()` and `session.token()` give the right to watch. A viewer with this right receives the views and the state of the run, and it can select. An agent can read the output of a program, thus these names never give more.
+
+A viewer needs the control token to pause the run, change parameters, run actions or install GPU programs. The session gives this token in two ways:
+
+- **Private file:** set `CALIPER_RUN_LINK_FILE` to a path before you start the program. `serve()` writes the link with the control token into this file with mode `0600`. On macOS, pass the content of the file to [`caliper --url -`](../reference/cli.md#ssh-stream-attachment).
+- **Token of your program:** set `opts.control_token` to a random secret of at least 128 bits, and give it to a viewer that your program starts. Do not print it.
+
+`core.attach(session)` of [Caliper::Embed](embed-calls.md) needs no link, because its viewer runs in the same process. It has the right to control.
 
 ## Viewer Attachment
 
@@ -103,5 +114,5 @@ On macOS, **Sessions** in Caliper App lists that local session from its session 
 |---|---|---|
 | Connection refused | Port closed or program exited | Check `session.port()` and keep `Session` alive |
 | HTTP 403 on WebSocket upgrade | Token mismatch | Copy the current `session.stream_url()` token |
-| Control requests return `forbidden` | Control disabled on server or hub | Keep `opts.control = true` and start hub with `--allow-control` |
+| Control requests return `forbidden` | The link gives the right to watch, or the server or hub refuses control | Use the [control token](#rights-of-a-link), keep `opts.control = true` and start the hub with `--allow-control` |
 | `open_local()` throws `std::runtime_error` | Unsupported platform, session name in use or no space for the control segment | Check the error and the shared memory space. Use `serve()` or `connect()` on Windows |

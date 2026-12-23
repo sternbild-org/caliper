@@ -305,6 +305,9 @@ struct ServeOptions {
     size_t series_retain = kSeriesNetworkRetain;
     std::string assets_dir;
     std::optional<bool> audio;
+    // `token` gives the right to watch the run, and this one also gives the right to control it.
+    // Each one is random when it is empty.
+    std::string control_token;
 };
 
 struct ConnectOptions {
@@ -338,6 +341,8 @@ struct ItemSpaceOptions {
 
 class Session;
 
+class Session;
+
 namespace detail {
 struct SessionImpl;
 struct ParamImpl;
@@ -346,6 +351,9 @@ struct ItemSpaceImpl;
 struct SceneImpl;
 class WeakSession;
 class SessionLease;
+// The stream URL with the control token, for Core::attach(session) in embed.hpp. That viewer runs
+// in the process of the run. A program that prints a link uses Session::url(), which only watches.
+CALIPER_CPP_API std::string control_stream_url(const Session& session);
 }  // namespace detail
 
 template <typename T>
@@ -586,6 +594,7 @@ public:
 
     bool serving() const;
     uint16_t port() const;
+    // These three carry the watch token: a connection with it changes nothing in the run.
     std::string url() const;
     std::string stream_url() const;
     std::string token() const;
@@ -674,6 +683,7 @@ public:
 
 private:
     friend class detail::WeakSession;
+    friend CALIPER_CPP_API std::string detail::control_stream_url(const Session& session);
     std::shared_ptr<detail::SessionImpl> impl_;
 };
 

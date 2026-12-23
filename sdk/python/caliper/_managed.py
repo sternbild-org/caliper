@@ -448,7 +448,7 @@ class ManagedRun:
         if self.interventions or self._restored_interventions is not NONE:
             self._first = model.register_forward_pre_hook(self._intervene_on_forward)
             handle._handles.append(self._first)
-        self.write_link(pkg.serve().url)
+        self.write_link(pkg.serve()._control_url)
 
     def write_link(self, url: str) -> None:
         """Write ``url`` into the link file atomically, as the only content, without a newline."""
