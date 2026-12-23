@@ -27,7 +27,6 @@
 #include <cstring>
 #include <filesystem>
 #include <fstream>
-#include <chrono>
 #include <string>
 #include <thread>
 #include <unordered_set>
@@ -276,17 +275,12 @@ TEST_CASE("metal live: the window's frame is read back for a capture (window pat
     std::vector<uint8_t> px;
     int w = 0, h = 0;
     HostRenderer::WindowCapture got = HostRenderer::WindowCapture::Pending;
-    int frames = 0;
-    for (; frames < 200 && got == HostRenderer::WindowCapture::Pending; ++frames) {
-        r.new_frame();
-        // A red square at the top left of the frame, over the clear colour.
-        ImGui::GetForegroundDrawList()->AddRectFilled(ImVec2(0, 0), ImVec2(16, 16), IM_COL32(255, 0, 0, 255));
-        r.render(fw, fh);
-        got = r.window_capture_poll(&px, &w, &h);
-        if (got == HostRenderer::WindowCapture::Pending)
-            std::this_thread::sleep_for(std::chrono::milliseconds(5));
-    }
-    MESSAGE("the read-back was ready after " << frames << " frames");
+    r.new_frame();
+    // Only this frame contains the red square. The capture must complete without a second draw.
+    ImGui::GetForegroundDrawList()->AddRectFilled(ImVec2(0, 0), ImVec2(16, 16), IM_COL32(255, 0, 0, 255));
+    r.render(fw, fh);
+    while ((got = r.window_capture_poll(&px, &w, &h)) == HostRenderer::WindowCapture::Pending)
+        std::this_thread::yield();
     REQUIRE(got == HostRenderer::WindowCapture::Ready);
     CHECK(w == fw);
     CHECK(h == fh);

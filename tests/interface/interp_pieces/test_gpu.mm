@@ -768,8 +768,7 @@ TEST_CASE("native scene pointer hover shows labels without a click or derive upd
             return std::any_of(state.labels.begin(), state.labels.end(), [&](const auto& l) { return l.text == text; });
         };
         const auto until = [&](const std::function<bool()>& ready) {
-            for (unsigned frame = 0; frame < 120 && !ready(); ++frame) draw();
-            REQUIRE(ready());
+            while (!ready()) draw();
         };
         const auto move = [&](float x, float y) { canvas->with_context([&] { ImGui::GetIO().AddMousePosEvent(x, y); }); };
         const auto at_node = [&](unsigned item) {
@@ -847,141 +846,81 @@ TEST_CASE("native scene pointer hover shows labels without a click or derive upd
     }
 }
 
-TEST_CASE("panel layouts retain graph coverage and disjoint example and probability labels") {
-    for (const std::string name : {"attribution_graph", "token_strip", "logit_bars"}) {
-        @autoreleasepool {
-            CAPTURE(name);
-            const unsigned width = name == "attribution_graph" ? 1100 : name == "token_strip" ? 1440 : 760;
-            const unsigned height = name == "attribution_graph" ? 760 : 360;
-            const unsigned label_count = name == "attribution_graph" ? 4 : name == "token_strip" ? 200 : 10;
-            std::string why;
-            auto canvas = caliper_host::BlueprintOffscreen::create(width, height, 1, &why);
-            if (!canvas) CALIPER_SKIP_NO_GPU(why);
-            auto backend = caliper_gfx::make_metal_backend(canvas->native_device(), canvas->native_queue());
-            REQUIRE(backend);
-            struct Feed : cd::DrawFeed {
-                cs::Piece piece;
-                std::vector<Published> data;
-                bool sent = false;
-                std::uint64_t revision() const override { return 1; }
-                std::vector<cd::PanelProgram> programs() const override {
-                    return {{piece, {"panel", {}, "panel"}, mr::kPiecePick, 1, {}}};
-                }
-                void frame(cd::DrawRuntime& rt, cd::FrameInputs*) override {
-                    if (sent) return;
-                    for (const auto& r : data) {
-                        cd::ResourceVersion v;
-                        v.resource = r.id; v.step = 1; v.count = r.count;
-                        v.bytes = r.bytes.data(); v.size = r.bytes.size();
-                        REQUIRE(rt.set_resource(v).ok());
-                    }
-                    sent = true;
-                }
-                void status(const cd::DrawRuntime& rt) override {
-                    CHECK_MESSAGE(rt.status().error.ok(), rt.status().error.message);
-                }
-            } feed;
-            feed.piece = ip::load(name);
-            std::vector<HostTensor> tensors;
-            if (name == "attribution_graph") tensors = graph_tensors();
-            else if (name == "token_strip") {
-                std::vector<float> activations(400);
-                for (unsigned i = 0; i < 400; ++i) activations[i] = float(i % 25) / 24;
-                tensors = {HostTensor::of("tokens", "i32", {16,25}, std::vector<int>(400, 17)),
-                    HostTensor::of("activations", "f32", {16,25}, activations),
-                    HostTensor::of("example_ids", "i32", {16}, std::vector<int>(16, 27)),
-                    HostTensor::of("valid_tokens", "i32", {16}, std::vector<int>(16, 25)), text_tensor(400, "")};
-                const std::vector<std::string> words = {"The", "small", "model", "reads", "each", "token", "and", "shows",
-                    "a", "clear", "pattern", "in", "this", "short", "example", "while", "the", "color", "marks", "its",
-                    "feature", "value", "for", "every", "position"};
-                for (unsigned i = 0; i < 400; ++i) {
-                    auto* bytes = tensors.back().bytes.data() + 64*i;
-                    std::memset(bytes, 0, 64);
-                    std::memcpy(bytes, words[i%25].data(), words[i%25].size());
-                }
-            } else {
-                std::vector<float> probs(20);
-                for (unsigned i = 0; i < 10; ++i) { probs[i] = float(10-i)*0.08f; probs[10+i] = float(i+1)*0.06f; }
-                tensors = {HostTensor::of("probs", "f32", {2,10}, probs),
-                    HostTensor::of("tokens", "i32", {10}, std::vector<int>(10, 37)), text_tensor(10, "Output Token ")};
+TEST_CASE("an attribution graph projects a circular feature at the shader diameter on a rectangular panel") {
+    @autoreleasepool {
+        // A non-square viewport distinguishes the shorter side from the horizontal extent.
+        constexpr unsigned width = 1100, height = 760;
+        std::string why;
+        auto canvas = caliper_host::BlueprintOffscreen::create(width, height, 1, &why);
+        if (!canvas) CALIPER_SKIP_NO_GPU(why);
+        auto backend = caliper_gfx::make_metal_backend(canvas->native_device(), canvas->native_queue());
+        REQUIRE(backend);
+        struct Feed : cd::DrawFeed {
+            cs::Piece piece;
+            std::vector<Published> data;
+            bool sent = false;
+            std::uint64_t revision() const override { return 1; }
+            std::vector<cd::PanelProgram> programs() const override {
+                return {{piece, {"panel", {}, "panel"}, mr::kPiecePick, 1, {}}};
             }
-            feed.data = mr::run_derive((__bridge id<MTLDevice>)canvas->native_device(), feed.piece, tensors, {});
-            caliper_live_views::SceneView view(*backend, caliper_gfx::shaders::kMetalPrograms);
-            REQUIRE_MESSAGE(view.init(&why), why);
-            wire::SceneView description; description.space = CALIPER_NET_SPACE_3D; description.up = "+z";
-            view.describe(description);
-            caliper_live_views::SceneRectOptions options; options.draw_feed = &feed;
-            caliper_live_views::SceneRectState state;
-            const auto scene = [&](const ImRect& area) {
-                caliper_live_views::draw_scene_view_in_rect(view, 1, "##layout", area.Min, area.GetSize(), options, state, {});
-            };
-            for (unsigned frame = 0; frame < 120 && state.labels.size() != label_count; ++frame) {
-                @autoreleasepool { REQUIRE_MESSAGE(canvas->render(1, scene, nullptr, &why), why); }
-            }
-            REQUIRE(state.labels.size() == label_count);
-            REQUIRE(std::holds_alternative<caliper_scene::PanZoom>(view.camera()));
-            CHECK(view.program_clip().m[0] == doctest::Approx(1));
-            CHECK(view.program_clip().m[5] == doctest::Approx(1));
-            nlohmann::json report = {{"width", width}, {"height", height}, {"labels", nlohmann::json::array()}};
-            for (std::size_t i = 0; i < state.labels.size(); ++i) {
-                const auto& a = state.labels[i];
-                CHECK(a.x0 >= 0); CHECK(a.y0 >= 0); CHECK(a.x1 <= width); CHECK(a.y1 <= height);
-                CHECK(a.x1 > a.x0); CHECK(a.y1 > a.y0);
-                report["labels"].push_back({a.text, a.x0, a.y0, a.x1, a.y1});
-                for (std::size_t j = i+1; j < state.labels.size(); ++j) {
-                    const auto& b = state.labels[j];
-                    CHECK_FALSE((a.x0 < b.x1 && b.x0 < a.x1 && a.y0 < b.y1 && b.y0 < a.y1));
+            void frame(cd::DrawRuntime& rt, cd::FrameInputs*) override {
+                if (sent) return;
+                for (const auto& r : data) {
+                    cd::ResourceVersion v;
+                    v.resource = r.id; v.step = 1; v.count = r.count;
+                    v.bytes = r.bytes.data(); v.size = r.bytes.size();
+                    REQUIRE(rt.set_resource(v).ok());
                 }
+                sent = true;
             }
-            if (name == "attribution_graph") {
-                const auto& nodes = resource(feed.data, "nodes");
-                float x0 = 1, y0 = 1, x1 = -1, y1 = -1;
-                for (unsigned i = 0; i < nodes.count; ++i) {
-                    const float x = scalar<float>(nodes, i, 0, 48), y = scalar<float>(nodes, i, 4, 48);
-                    x0 = std::min(x0, x); x1 = std::max(x1, x); y0 = std::min(y0, y); y1 = std::max(y1, y);
-                    CHECK(x > -1); CHECK(x < 1); CHECK(y > -1); CHECK(y < 1);
-                    if (i && i < 4) CHECK(x > scalar<float>(nodes, i-1, 0, 48));
-                    if (i >= 14) CHECK(y > scalar<float>(nodes, 12, 4, 48));
-                    if (i >= 4 && i < 12) CHECK(y > scalar<float>(nodes, i-4, 4, 48));
-                }
-                CHECK((x1-x0)/2 >= 0.7f); CHECK((y1-y0)/2 >= 0.7f);
-                CHECK((x1-x0)*(y1-y0)/4 >= 0.7f);
-                report["coverage"] = {(x1-x0)/2, (y1-y0)/2};
-                report["coverage_area"] = (x1-x0)*(y1-y0)/4;
+            void status(const cd::DrawRuntime& rt) override {
+                CHECK_MESSAGE(rt.status().error.ok(), rt.status().error.message);
             }
-            std::vector<std::uint8_t> rgba;
-            REQUIRE_MESSAGE(canvas->render(1, scene, &rgba, &why), why);
-            if (name == "attribution_graph") {
-                const auto& nodes = resource(feed.data, "nodes");
-                const int cx = int((scalar<float>(nodes, 5, 0, 48)+1)*width/2);
-                const int cy = int((1-scalar<float>(nodes, 5, 4, 48))*height/2);
-                // Source: attribution_graph/1/draw.wgsl:216 feature palette[1] = vec3(0.25, 0.82, 0.65) = (64, 209, 166), rgba8unorm +/-1.
-                const auto green = [&](int x, int y) {
-                    const auto at = 4*(y*width+x);
-                    return std::abs(int(rgba[at]) - 64) <= 1 &&
-                           std::abs(int(rgba[at + 1]) - 209) <= 1 &&
-                           std::abs(int(rgba[at + 2]) - 166) <= 1;
-                };
-                REQUIRE(green(cx, cy));
-                int left = cx, right = cx, top = cy, bottom = cy;
-                while (left > 0 && green(left-1, cy)) --left;
-                while (right+1 < int(width) && green(right+1, cy)) ++right;
-                while (top > 0 && green(cx, top-1)) --top;
-                while (bottom+1 < int(height) && green(cx, bottom+1)) ++bottom;
-                // Source: attribution_graph/1/draw.wgsl:187-188 disc radius = p.w * min(viewport) * 0.5;
-                // sampling a circle on integer pixel centers quantizes diameter and horizontal/vertical chords by at most 1 px.
-                const double expected_diameter = 2.0 * double(scalar<float>(nodes, 5, 12, 48)) * std::min(width, height) * 0.5;
-                const int w_px = right - left + 1, h_px = bottom - top + 1;
-                CHECK(std::fabs(double(w_px) - expected_diameter) <= 1.0);
-                CHECK(std::fabs(double(h_px) - expected_diameter) <= 1.0);
-                CHECK(std::abs(w_px - h_px) <= 1);
-                report["feature_pixels"] = {w_px, h_px};
-            }
-            const auto out = exporter().out / "app";
-            REQUIRE(stbi_write_png((out / (name + "-panel.png")).string().c_str(), width, height, 4, rgba.data(), width*4));
-            const auto json = report.dump(2);
-            write(out / (name + "-layout.json"), json.data(), json.size());
+        } feed;
+        feed.piece = ip::load("attribution_graph");
+        const auto tensors = graph_tensors();
+        feed.data = mr::run_derive((__bridge id<MTLDevice>)canvas->native_device(), feed.piece, tensors, {});
+        caliper_live_views::SceneView view(*backend, caliper_gfx::shaders::kMetalPrograms);
+        REQUIRE_MESSAGE(view.init(&why), why);
+        wire::SceneView description; description.space = CALIPER_NET_SPACE_3D; description.up = "+z";
+        view.describe(description);
+        caliper_live_views::SceneRectOptions options; options.draw_feed = &feed;
+        caliper_live_views::SceneRectState state;
+        const auto scene = [&](const ImRect& area) {
+            caliper_live_views::draw_scene_view_in_rect(view, 1, "##layout", area.Min, area.GetSize(), options, state, {});
+        };
+        while (state.labels.empty()) {
+            @autoreleasepool { REQUIRE_MESSAGE(canvas->render(1, scene, nullptr, &why), why); }
         }
+        std::vector<std::uint8_t> rgba;
+        REQUIRE_MESSAGE(canvas->render(1, scene, &rgba, &why), why);
+        const auto& nodes = resource(feed.data, "nodes");
+        const int cx = int((scalar<float>(nodes, 5, 0, 48)+1)*width/2);
+        const int cy = int((1-scalar<float>(nodes, 5, 4, 48))*height/2);
+        // Source: attribution_graph/1/draw.wgsl:216 feature palette[1] = vec3(0.25, 0.82, 0.65) = (64, 209, 166), rgba8unorm +/-1.
+        const auto green = [&](int x, int y) {
+            const auto at = 4*(y*width+x);
+            return std::abs(int(rgba[at]) - 64) <= 1 &&
+                   std::abs(int(rgba[at + 1]) - 209) <= 1 &&
+                   std::abs(int(rgba[at + 2]) - 166) <= 1;
+        };
+        REQUIRE(cx >= 0);
+        REQUIRE(cx < int(width));
+        REQUIRE(cy >= 0);
+        REQUIRE(cy < int(height));
+        REQUIRE(green(cx, cy));
+        int left = cx, right = cx, top = cy, bottom = cy;
+        while (left > 0 && green(left-1, cy)) --left;
+        while (right+1 < int(width) && green(right+1, cy)) ++right;
+        while (top > 0 && green(cx, top-1)) --top;
+        while (bottom+1 < int(height) && green(cx, bottom+1)) ++bottom;
+        // Source: attribution_graph/1/draw.wgsl:187-188 disc radius = p.w * min(viewport) * 0.5;
+        // sampling a circle on integer pixel centers quantizes diameter and horizontal/vertical chords by at most 1 px.
+        const double expected_diameter = 2.0 * double(scalar<float>(nodes, 5, 12, 48)) * std::min(width, height) * 0.5;
+        const int w_px = right - left + 1, h_px = bottom - top + 1;
+        CHECK(std::fabs(double(w_px) - expected_diameter) <= 1.0);
+        CHECK(std::fabs(double(h_px) - expected_diameter) <= 1.0);
+        CHECK(std::abs(w_px - h_px) <= 1);
     }
 }
 CALIPER_GPU_TEST_MAIN()

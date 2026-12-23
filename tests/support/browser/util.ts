@@ -100,16 +100,6 @@ export const test = base.extend<{ harness: Page }, { server: string }>({
 });
 export { expect };
 
-/**
- * expect with a deadline for state that comes back from the producer over the
- * socket: replies, broadcasts and the snapshots that follow a request. On a
- * three-core CI runner a page stalls for seconds while its GPU views start
- * (SwiftShader compiles their pipelines), so a round trip gets 30 s. It still
- * waits on the state and ends as soon as it holds; the suite's default stays.
- * Hang guard: stops a stuck test, not a speed bar.
- */
-export const roundTrip = expect.configure({ timeout: 30_000 });
-
 /** Saves a screenshot under SHOTS with the project's name. */
 export function shotPath(info: TestInfo, name: string): string {
   fs.mkdirSync(SHOTS, { recursive: true });
@@ -287,10 +277,9 @@ type ViewEl = HTMLElement & { debugState(): Record<string, unknown>; settled(): 
  * pass the module's 30 start-up frames, over which the windows are laid out
  * (it publishes every 250 ms after them, every 15 frames before); then it must
  * grow by frames - 1 more.
- * Hang guard: timeout stops a stuck test, not a speed bar.
  */
-export async function drawn(page: Page, selector = 'caliper-view', frames = 2, timeout = 30_000): Promise<void> {
-  const settled = page.evaluate(async (sel) => {
+export async function drawn(page: Page, selector = 'caliper-view', frames = 2): Promise<void> {
+  const counts = await page.evaluate(async (sel) => {
     const els = [...document.querySelectorAll(sel)] as ViewEl[];
     const wasm = (e: ViewEl) => e.debugState().drawer === 'wasm';
     const frames = (e: ViewEl) => Number(e.debugState().frames ?? NaN);
@@ -303,17 +292,12 @@ export async function drawn(page: Page, selector = 'caliper-view', frames = 2, t
     await Promise.all(els.filter((e) => !wasm(e)).map(drew));
     return els.map((e) => (wasm(e) ? Number((e.debugState().wasmStats as { frames?: number } | null)?.frames ?? 0) : null));
   }, selector);
-  // A deadline, not a wait: a view that keeps drawing (turning, say) never settles.
-  let deadline: ReturnType<typeof setTimeout> | undefined;
-  const counts = await Promise.race([settled, new Promise<never>((_, no) => {
-    deadline = setTimeout(() => no(new Error(`${selector}: still drawing after ${timeout} ms`)), timeout);
-  })]).finally(() => clearTimeout(deadline));
   if (counts.every((c) => c === null)) return;
   const grown = (min: (number | null)[]) => page.waitForFunction(([sel, min]) => {
     const now = ([...document.querySelectorAll(sel as string)] as ViewEl[])
       .map((e) => (e.debugState().drawer === 'wasm' ? Number((e.debugState().wasmStats as { frames?: number } | null)?.frames ?? 0) : null));
     return now.every((n, i) => n === null || (min as (number | null)[])[i] === null || n >= (min as number[])[i]) && now;
-  }, [selector, min] as const, { polling: 'raf', timeout });
+  }, [selector, min] as const, { polling: 'raf' });
   const first = await (await grown(counts.map((c) => (c === null ? null : Math.max(c + 1, 31))))).jsonValue() as (number | null)[];
   if (frames > 1) await grown(first.map((c) => (c === null ? null : c + frames - 1)));
 }
@@ -322,9 +306,8 @@ export async function drawn(page: Page, selector = 'caliper-view', frames = 2, t
  * Waits until the view has received k more snapshots from its stream (the
  * TypeScript views' seq, the WebAssembly views' count of applied updates as
  * the module publishes it).
- * Hang guard: timeout stops a stuck test, not a speed bar.
  */
-export async function snapshotsPass(page: Page, selector: string, k: number, timeout = 30_000): Promise<void> {
+export async function snapshotsPass(page: Page, selector: string, k: number): Promise<void> {
   const count = (sel: string) => {
     const s = (document.querySelector(sel) as ViewEl).debugState();
     return Number(s.drawer === 'wasm' ? s.updates : s.seq);
@@ -333,5 +316,5 @@ export async function snapshotsPass(page: Page, selector: string, k: number, tim
   await page.waitForFunction(([sel, n]) => {
     const s = (document.querySelector(sel as string) as ViewEl).debugState();
     return Number(s.drawer === 'wasm' ? s.updates : s.seq) >= (n as number);
-  }, [selector, n0 + k] as const, { polling: 'raf', timeout });
+  }, [selector, n0 + k] as const, { polling: 'raf' });
 }
