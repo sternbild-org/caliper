@@ -26,10 +26,18 @@
 #include <optional>
 #include <cstdint>
 #include <string>
+#include <string_view>
 
 namespace caliper_net { class ControlGate; class Json; }
 
 namespace caliper_api {
+
+// Only the local UI and an authenticated browser session have the UI origin.
+enum class CaptureContent { page, window };
+
+inline CaptureContent capture_content(std::string_view origin) {
+    return origin == "ui" ? CaptureContent::window : CaptureContent::page;
+}
 
 // The caller of a command, also carried through a deferred instrument launch.
 struct CommandSource {

@@ -2,6 +2,7 @@
 // the frame thread in the house style: the Sources and Primitives palettes,
 // Properties, the blueprint text strip and the canvas's overlays, with the mouse
 // and the keys turned into the pane's gestures.
+#include "app/pages/page_capture.h"
 #include "app/builder/builder_pane.h"
 #include "app/builder/node_editor_draw.h"
 #include "app/builder/node_editor_edit.h"
@@ -540,13 +541,15 @@ std::string plan_key(const DragPayload& d, const DropHit& h) {
 
 }  // namespace
 
-void BuilderPane::draw(const ImRect& area, BlueprintRuntime& runtime, const BlueprintLook& look, std::string* focus) {
+void BuilderPane::draw(const ImRect& area, BlueprintRuntime& runtime, const BlueprintLook& look, std::string* focus,
+                       PageCapture* capture) {
     if (focus && *focus != synced_focus_) focus_panel(*focus);   // the page changed it
-    draw_body(area, runtime, look);
+    draw_body(area, runtime, look, capture);
     if (focus) *focus = synced_focus_ = focus_panel_;
 }
 
-void BuilderPane::draw_body(const ImRect& area, BlueprintRuntime& runtime, const BlueprintLook& look) {
+void BuilderPane::draw_body(const ImRect& area, BlueprintRuntime& runtime, const BlueprintLook& look,
+                            PageCapture* capture) {
     if (!draw_) draw_ = std::make_unique<Draw>();
     Draw& d = *draw_;
     d.look = look;
@@ -564,6 +567,7 @@ void BuilderPane::draw_body(const ImRect& area, BlueprintRuntime& runtime, const
     // An empty canvas says how to start in build mode (canvas_hint()).
     runtime.set_empty_hint(canvas_hint());
     if (!build_) {
+        PageCapture::Scope content(capture);
         runtime.draw(area, look);
         return;
     }
@@ -615,7 +619,10 @@ void BuilderPane::draw_body(const ImRect& area, BlueprintRuntime& runtime, const
     // ---- the canvas: the runtime's own drawing; the page's controls over
     // its panels claim their rectangles while it draws (claim_canvas()).
     claims_.clear();
-    runtime.draw(rr(canvas), look);
+    {
+        PageCapture::Scope content(capture);
+        runtime.draw(rr(canvas), look);
+    }
     const BlueprintLayout& lay = runtime.layout();
     for (const auto& p : lay.panels) {
         d.item("panel:" + p.id, rr(p.rect));

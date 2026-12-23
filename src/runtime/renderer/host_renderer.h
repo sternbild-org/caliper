@@ -10,6 +10,7 @@
 #include <utility>
 #include <vector>
 struct GLFWwindow;
+struct ImDrawData;
 namespace caliper_live { struct SlotSource; }
 
 namespace caliper_gfx {
@@ -200,18 +201,13 @@ public:
 
     // ---- Window capture (the swapchain path; Caliper API's capture in the
     // app, api/window_captures.h) -------------------------------------------
-    // A read-back of the window's frame as it is presented, with no extra
-    // render and no wait on the frame thread. window_capture_request(), called
-    // before new_frame(), asks for the frame that the next render() presents
-    // to be copied out as it is presented; window_capture_poll() says, without
-    // waiting, whether that copy has finished on the GPU and then hands it
-    // over: tightly packed opaque RGBA8 at the framebuffer's size, top row
-    // first. A frame without a drawable leaves the request armed for the next
-    // one. Default: unsupported (request returns false). Metal implements it;
-    // the Vulkan backend keeps the default.
+    // A whole-window request copies the normal draw. A page request draws
+    // only the supplied geometry to a separate target. The renderer calls
+    // the provider after ImGui::Render, on the frame that it copies.
+    using PageDraw = std::function<ImDrawData*()>;
     enum class WindowCapture { None, Pending, Ready, Failed };
     virtual bool window_capture_supported() const { return false; }
-    virtual bool window_capture_request() { return false; }
+    virtual bool window_capture_request(PageDraw = {}) { return false; }
     virtual WindowCapture window_capture_poll(std::vector<uint8_t>* /*rgba*/, int* /*w*/,
                                               int* /*h*/) {
         return WindowCapture::None;

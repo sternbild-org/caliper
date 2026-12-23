@@ -544,13 +544,15 @@ TEST_CASE("api commands: the viewer token opens the blueprint page and runs its 
     CHECK(as_viewer("panel.data", {{"instrument", "dash"}, {"panel", "note"}}, "X-Caliper-Origin: viewer\r\n").status == 200);
     CHECK(as_viewer("panel.data", {{"instrument", "dash"}, {"panel", "note"}}, "X-Caliper-Origin: api\r\n").status == 400);
 
-    // Nothing else: other commands, other endpoints and the stream.
-    for (const char* name : {"panel.remove", "blueprint.set_text", "instrument.save", "data.query", "capture.frame",
-                             "history.undo"}) {
+    // The command reaches the session. The server fixture has no window for the PNG route.
+    CHECK(as_viewer("capture.frame", json::object()).status == 200);
+    CHECK(read_response(send_request(port, "GET", "/v0/capture.png", viewer)).status == 404);
+    // Other commands, endpoints and the stream remain private.
+    for (const char* name : {"panel.remove", "blueprint.set_text", "instrument.save", "data.query", "history.undo"}) {
         CAPTURE(name);
         CHECK(as_viewer(name, json::object()).status == 403);
     }
-    for (const char* path : {"/v0/info", "/v0/instruments", "/v0/commands", "/v0/capture.png", "/v0/approvals/ap-1"}) {
+    for (const char* path : {"/v0/info", "/v0/instruments", "/v0/commands", "/v0/approvals/ap-1"}) {
         CAPTURE(path);
         CHECK(read_response(send_request(port, "GET", path, viewer)).status == 403);
     }

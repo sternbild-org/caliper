@@ -264,7 +264,9 @@ void CaliperApp::configure_workspace_session(caliper_host::AppSession::Options s
     h.launch = [this](const std::string& id, const caliper_api::CommandSource& source) { return launch_by_id(id, source); };
     if (!renderer_->window_capture_supported())
         h.capture_unavailable = caliper_host::WindowCaptures::unsupported(renderer_->name());
-    h.request_capture = [this] { captures_.add(caliper_host::AppSession::kCaptureTicket); };
+    h.request_capture = [this](caliper_api::CaptureContent content) {
+        captures_.add(caliper_host::AppSession::kCaptureTicket, content);
+    };
     h.log = [this](const std::string& e, const std::string& o, const std::string& d) { landing_.log(e, o, d); };
     h.log_own = [this](const std::string& e, const std::string& o, const std::string& d) { landing_.log_own(e, o, d); };
 #if CALIPER_WITH_BUILDER

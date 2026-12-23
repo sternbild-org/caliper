@@ -161,6 +161,10 @@ public:
         return true;
     }
 
+    void prepare_page() {
+        if (!color.image) make_color();
+    }
+
 private:
     void make_color() {
         check_extent();

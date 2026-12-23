@@ -1,4 +1,5 @@
 // The blueprint page of the app and of `caliper shot` (blueprint_page.h).
+#include "app/pages/page_capture.h"
 #include "app/builder/blueprint_page.h"
 
 #include "app/builder/app_session.h"
@@ -1103,6 +1104,8 @@ struct BlueprintPage::Impl {
         ImGui::PopFont();
     }
 
+    PageCapture* capture = nullptr;
+
     void draw_blueprint() {
         ImRect area = work_area();
         launch_overlay_area = area;
@@ -1210,11 +1213,14 @@ struct BlueprintPage::Impl {
                 builder->set_chat(chat && chat->open(), [this](const BlueprintRect& r) {
                     if (chat) chat->draw_in(r.x, r.y, r.w, r.h);
                 });
-                builder->draw(area, *runtime, look, &focused);
+                builder->draw(area, *runtime, look, &focused, capture);
             } else {
                 runtime->set_empty_hint({});
                 const auto draw_start = caliper_load::file ? load_frame().draw_start() : 0;
-                runtime->draw(area, look);
+                {
+                    PageCapture::Scope content(capture);
+                    runtime->draw(area, look);
+                }
                 if (draw_start) load_frame().drew(draw_start);
                 focus_and_frame();
             }
@@ -1404,6 +1410,7 @@ struct BlueprintPage::Impl {
             return f.header.Max.x;
         });
         runtime->set_overlay([this](const BlueprintPanelFrame& f) {
+            PageCapture::Scope overlay(capture, false);
             if (f.id == focused)
                 ImGui::GetWindowDrawList()->AddRect(f.rect.Min, f.rect.Max, sternbild::col::bronze, 0.0f, 0, 1.0f);
             if (panel_overlay) {
@@ -1625,7 +1632,7 @@ bool BlueprintPage::enter_file(AppSession& session, const std::string& blueprint
 }
 
 BlueprintPage::Result BlueprintPage::draw(AppSession& session, const char* renderer_name, JobsTray* tray, bool escape,
-                                          SavePrompt* prompt, bool popup_open_prev) {
+                                          SavePrompt* prompt, bool popup_open_prev, PageCapture* capture) {
     const bool popup_at_start = popup_open_prev || any_popup_open();
     Impl& im = *impl_;
     im.bind(session);
@@ -1657,7 +1664,9 @@ BlueprintPage::Result BlueprintPage::draw(AppSession& session, const char* rende
     if (im.widget_open() || im.command_open || ImGui::GetIO().WantTextInput ||
         (prompt && prompt->waiting()) || clicked_command)
         caliper_ui::UiPieceInput::reserve_escape(display);
+    im.capture = capture;
     im.draw_blueprint();
+    im.capture = nullptr;
     if (caliper_ui::UiPieceInput::pen_cancelled(display)) escape = false;
     im.apply_pending_ollama(session);
     const bool popup_takes_keys = popup_at_start || any_popup_open();
@@ -2088,7 +2097,7 @@ std::string BlueprintPage::open_title(AppSession&) { return {}; }
 bool BlueprintPage::has_unsaved_blueprint(AppSession&) { return false; }
 bool BlueprintPage::importing() const { return false; }
 void BlueprintPage::enter(AppSession&) {}
-BlueprintPage::Result BlueprintPage::draw(AppSession&, const char*, JobsTray*, bool, SavePrompt*, bool) { return {}; }
+BlueprintPage::Result BlueprintPage::draw(AppSession&, const char*, JobsTray*, bool, SavePrompt*, bool, PageCapture*) { return {}; }
 void BlueprintPage::set_seams(Seams) {}
 bool BlueprintPage::build_mode() const { return false; }
 void BlueprintPage::set_build_mode(bool) {}

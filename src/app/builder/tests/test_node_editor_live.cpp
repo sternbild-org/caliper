@@ -1011,7 +1011,7 @@ TEST_CASE("node_editor_live: live rewiring on class_separation copy updates pane
     const int reconciles_before_rewire = prog_host.reconcile_count();
     // The read of an agent waits for the next frame while the person drops the wire.
     auto& queue = session.queue();
-    queue.bind_to_current_thread([] { return true; });
+    queue.bind_to_current_thread([](auto) { return true; });
     std::future<cb::CommandResult> read;
     std::thread([&] {
         cb::CommandInvocation inv;

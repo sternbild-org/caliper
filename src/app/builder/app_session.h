@@ -107,6 +107,7 @@ class Json;   // net/json.h
 
 namespace caliper_api {
 class CommandGateway;
+enum class CaptureContent;
 struct CommandSource;   // api/command_gateway.h
 }
 
@@ -240,7 +241,7 @@ public:
         std::string capture_unavailable;
         // Arms a read-back of the frame drawn next; the app then calls
         // capture_ready() or capture_failed().
-        std::function<void()> request_capture;
+        std::function<void(caliper_api::CaptureContent)> request_capture;
         std::function<bool(const uint8_t* rgba, uint32_t w, uint32_t h, std::string* png)> encode_png;
         // One Activity line (WHEN / EVENT / OBJECT / DETAIL).
         std::function<void(const std::string& event, const std::string& object, const std::string& detail)> log;

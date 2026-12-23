@@ -211,7 +211,7 @@ struct FrameLoop {
             return jobs.submit(label, std::move(fn)).refusal;
         };
         if (!h.request_capture)
-            h.request_capture = [this] {
+            h.request_capture = [this](auto) {
                 capture_armed = true;
                 ++capture_requests;
             };
@@ -605,7 +605,7 @@ TEST_CASE("the frame barrier releases the next edit while the transport encodes 
     std::promise<void> started, release;
     std::atomic<int> encodes{0};
     bool armed = false;
-    hooks.request_capture = [&] { armed = true; };
+    hooks.request_capture = [&](auto) { armed = true; };
     hooks.run_job = [](const auto&, auto work) { work(); return std::string(); };
     hooks.encode_png = [&](const uint8_t* pixels, uint32_t w, uint32_t h, std::string* png) {
         ++encodes;
@@ -658,7 +658,7 @@ TEST_CASE("app session: a workspace change waits for the earlier capture and sea
     AppSession app;
     AppSession::Hooks hooks;
     bool armed = false;
-    hooks.request_capture = [&] { armed = true; };
+    hooks.request_capture = [&](auto) { armed = true; };
     hooks.run_job = [](const auto&, auto work) { work(); return std::string(); };
     auto opt = options(temp.str("ws"));
     opt.max_per_frame = 1;  // Separate the capture and the close into distinct turns.

@@ -1,3 +1,4 @@
+#include "app/pages/page_capture.h"
 #include "app/pages/instrument_page.h"
 
 #include "app/pages/landing_screen.h"   // draw_host_status_items
@@ -43,7 +44,7 @@ bool begin_page_bar() { return sternbild::page_bar_begin(); }
 InstrumentPage::Result InstrumentPage::draw(InstrumentLoader& loader, int instrument,
                                             const CaliperFrameInfo& fi,
                                             const char* renderer_name, bool chromeless,
-                                            JobsTray* tray) {
+                                            JobsTray* tray, PageCapture* capture) {
     Result r;
     // The page bar and the status bar, then the jobs tray's strip above the
     // status bar while it is open, unless the page is chromeless
@@ -57,6 +58,7 @@ InstrumentPage::Result InstrumentPage::draw(InstrumentLoader& loader, int instru
         r.home = true;
         return r;
     }
+    PageCapture::Scope content(capture);
     if (loader.at(instrument).process) {
         r.alive = loader.frame(instrument, fi);
         return r;

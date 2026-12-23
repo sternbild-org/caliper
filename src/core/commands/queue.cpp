@@ -69,7 +69,7 @@ void CommandQueue::check_owner() {
     if (draining_) throw std::logic_error(caliper_codes::kCommandReentrant);
 }
 
-void CommandQueue::bind_to_current_thread(std::function<bool()> frame_ready) {
+void CommandQueue::bind_to_current_thread(std::function<bool(CommandOrigin)> frame_ready) {
     {
         std::lock_guard<std::mutex> lock(mutex_);
         check_owner();
@@ -253,8 +253,9 @@ std::size_t CommandQueue::drain(std::size_t max) {
             if (items_.empty()) break;
             if (items_.front().barrier && frame_ready_) {
                 // A renderer callback can submit work. Only this drain can remove the front.
+                const auto origin = items_.front().invocation.origin;
                 lock.unlock();
-                if (!frame_ready_()) break;
+                if (!frame_ready_(origin)) break;
                 lock.lock();
             }
             item = std::move(items_.front());

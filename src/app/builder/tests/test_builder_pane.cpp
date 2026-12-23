@@ -317,7 +317,7 @@ TEST_CASE("builder pane: an undo of an import shows its outcome at the end of it
         // Submit as a frame and dispatch only the input. Even a fast reply
         // must wait for the next drain while we check the busy pane.
         auto& queue = r.s->queue();
-        queue.bind_to_current_thread([] { return true; });
+        queue.bind_to_current_thread([](auto) { return true; });
         REQUIRE((p.*move)());
         REQUIRE(queue.drain(1) == 1);
         queue.bind_to_current_thread();  // The fixture follows piece jobs during update.
@@ -367,7 +367,7 @@ TEST_CASE("builder pane: metrics grouped by run, newest first, the last few unti
     BuilderPane& p = *r.pane;
     // A reply can arrive between the frame drain and the first read of the new revision.
     auto& queue = r.s->queue();
-    queue.bind_to_current_thread([] { return true; });
+    queue.bind_to_current_thread([](auto) { return true; });
     // A second reply can join the queue before the frame drains it.
     bool replied = false;
     queue.post_reply([&replied] { replied = true; });
@@ -556,7 +556,7 @@ TEST_CASE("builder pane: the dashboard by hand, one undo step per gesture, equal
 
     // A worker reply between the frame drain and the key must not swallow Undo.
     auto& queue = r.s->queue();
-    queue.bind_to_current_thread([] { return true; });
+    queue.bind_to_current_thread([](auto) { return true; });
     queue.post_reply([] {});
     const size_t steps = r.steps();
     REQUIRE(r.pane->undo());
@@ -1111,7 +1111,7 @@ TEST_CASE("builder pane: an edit applies while a command of another client waits
     BuilderPane& p = *r.pane;
     p.select("table:run42_metrics");
     auto& queue = r.s->queue();
-    queue.bind_to_current_thread([] { return true; });
+    queue.bind_to_current_thread([](auto) { return true; });
     // The server submits the edit of an agent on the frame thread, and a capture can hold it there.
     cb::CommandInvocation inv;
     inv.name = "source.add";

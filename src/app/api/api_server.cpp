@@ -462,7 +462,7 @@ Verdict check_browser_session(const HttpRequest& r, const Routed& routed, const 
     if (asset && rt != Route::BlueprintAsset) return refuse("the asset token opens only the views' files of the blueprint page");
     if (session) {
         const bool ok = (rt == Route::Command && session_command(routed.name)) || rt == Route::Approval ||
-                        rt == Route::BlueprintPage || rt == Route::Audio ||
+                        rt == Route::BlueprintPage || rt == Route::Audio || rt == Route::Capture ||
                         (rt == Route::Session && r.method == "DELETE");
         if (!ok)
             return refuse("the browser session token runs only the commands of the app's own instrument page, Runs "
@@ -543,12 +543,11 @@ Verdict check(const HttpRequest& r, const TokenTable& tokens, bool command_layer
     if (token_origin == "viewer") {
         // The viewer token opens the blueprint page and its read-only commands (and /v0/audio when enabled).
         v.viewer = true;
-        if (rt != Route::BlueprintPage && rt != Route::BlueprintAsset && rt != Route::Audio &&
+        if (rt != Route::BlueprintPage && rt != Route::BlueprintAsset && rt != Route::Audio && rt != Route::Capture &&
             !(rt == Route::Command && viewer_command(v.routed.name)) &&
             !(rt == Route::Session && r.method == "POST")) {
             v.status = 403;
-            v.message = "the viewer token opens only the blueprint page, its views' files and the commands blueprint.get, "
-                        "instrument.list, its job events and panel.data";
+            v.message = "The viewer token permits page reads and instrument captures only.";
             return v;
         }
     }
@@ -1068,6 +1067,9 @@ struct Server::Impl {
                     return;
                 }
                 call.kind = Call::Kind::Capture;
+                call.origin = v.origin;
+                call.client = v.client;
+                call.connection = v.connection;
                 break;
             case Route::Instruments:
                 call.kind = Call::Kind::Instruments;

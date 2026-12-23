@@ -1342,7 +1342,7 @@ TEST_CASE("capture.frame holds the ordered session prefix across submitting thre
     auto& q = f.s->queue();
     bool ready = false;
     std::vector<std::string> snapshot;
-    q.bind_to_current_thread([&] {
+    q.bind_to_current_thread([&](auto) {
         if (snapshot.empty()) {
             const auto open = f.s->open_blueprint();
             for (const auto& source : open->blueprint.sources)

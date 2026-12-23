@@ -94,6 +94,8 @@ struct ImRect;
 
 namespace caliper_host {
 
+class PageCapture;
+
 class BlueprintRuntime;
 struct BlueprintLook;
 struct GraphEdge;
@@ -535,7 +537,8 @@ public:
     // mode it draws the runtime over the whole area. `focus`, the page's
     // focused panel, is taken when the page changed it since the last call
     // and holds the pane's focused panel after it.
-    void draw(const ImRect& area, BlueprintRuntime& runtime, const BlueprintLook& look, std::string* focus = nullptr);
+    void draw(const ImRect& area, BlueprintRuntime& runtime, const BlueprintLook& look, std::string* focus = nullptr,
+              PageCapture* capture = nullptr);
     // The side chat in the right column's lower part while it is open in
     // build mode: `draw` is called with its rectangle inside the page's
     // window (ChatPane::draw_in()). Closed, or without `draw`, Properties
@@ -556,7 +559,7 @@ public:
 
 private:
     friend struct Draw;
-    void draw_body(const ImRect& area, BlueprintRuntime& runtime, const BlueprintLook& look);
+    void draw_body(const ImRect& area, BlueprintRuntime& runtime, const BlueprintLook& look, PageCapture* capture);
     void draw_graph(const BlueprintRect& rect);
     NodeEditorState* graph_state();
     NodeEditorLiveSnapshot graph_live_snapshot() const;

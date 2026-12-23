@@ -852,9 +852,15 @@ TEST_CASE("api: the viewer token passes only the blueprint page and the page's r
         CAPTURE(path);
         CHECK(check(req("POST", path, {as_viewer, json, len}), kToken, true, vt).status == 403);
     }
-    for (const char* path : {"/v0/info", "/v0/instruments", "/v0/capture.png", "/v0/commands", "/v0/approvals/ap-1"}) {
+    for (const char* path : {"/v0/info", "/v0/instruments", "/v0/commands", "/v0/approvals/ap-1"}) {
         CAPTURE(path);
         CHECK(check(req("GET", path, {as_viewer}), kToken, true, vt).status == 403);
+    }
+    for (const auto& request : {req("GET", "/v0/capture.png", {as_viewer}),
+                                req("POST", "/v0/commands/capture.frame", {as_viewer, json, len})}) {
+        const auto capture = check(request, kToken, true, vt);
+        CHECK(capture.status == 0);
+        CHECK(capture.origin == "viewer");
     }
     // The session token's commands run as api, a claim of viewer included.
     const auto auth = std::make_pair(std::string("authorization"), "Bearer " + kToken);
@@ -998,10 +1004,16 @@ TEST_CASE("api: the browser session token runs only the commands of the person's
     for (const char* name : {"blueprint.set_text", "blueprint.new", "panel.create", "layout.lock", "camera.save",
                              "instrument.save", "instrument.remove", "loader.run", "data.import", "data.query",
                              "catalog.sample", "piece.save", "history.undo", "history.list", "intervene.set",
-                             "trace.run", "patch.sweep", "capture.frame", "app.launch", "app.stop_instrument",
+                             "trace.run", "patch.sweep", "app.launch", "app.stop_instrument",
                              "review.status", "camera.set", "provenance.approve"}) {
         CAPTURE(name);
         CHECK(check(req("POST", std::string("/v0/commands/") + name, {as_session, json, len}), t, true).status == 403);
+    }
+    for (const auto& request : {req("GET", "/v0/capture.png", {as_session}),
+                                req("POST", "/v0/commands/capture.frame", {as_session, json, len})}) {
+        const auto capture = check(request, t, true);
+        CHECK(capture.status == 0);
+        CHECK(capture.origin == "ui");
     }
     // It reads a card's outcome and the page, and ends its session.
     CHECK(check(req("GET", "/v0/approvals/ap-1", {as_session}), t, true).status == 0);
@@ -1010,7 +1022,7 @@ TEST_CASE("api: the browser session token runs only the commands of the person's
     CHECK(end.status == 0);
     CHECK(end.session_credential == kSession);
     CHECK(check(req("POST", "/v0/session", {as_session}), t, true).status == 403);
-    for (const char* path : {"/v0/info", "/v0/instruments", "/v0/capture.png", "/v0/commands", "/v0/blueprint/caliper-views.js"}) {
+    for (const char* path : {"/v0/info", "/v0/instruments", "/v0/commands", "/v0/blueprint/caliper-views.js"}) {
         CAPTURE(path);
         CHECK(check(req("GET", path, {as_session}), t, true).status == 403);
     }
@@ -1527,7 +1539,9 @@ struct ScriptedRenderer final : caliper_host::HostRenderer {
     }
     void window_hints() override {}
     bool window_capture_supported() const override { return supported; }
-    bool window_capture_request() override {
+    bool page_only = false;
+    bool window_capture_request(PageDraw page) override {
+        page_only = bool(page);
         if (!supported) return false;
         ++requests;
         return true;
@@ -1554,16 +1568,17 @@ TEST_CASE("api: a capture in the window waits for the read-back of a presented f
     auto fail = [&](uint64_t t, int status, const std::string& why) {
         answers.emplace_back(t, std::to_string(status) + ": " + why);
     };
-    // Two calls of one frame arm one read-back.
-    caps.add(1);
-    caps.add(2);
-    caps.before_frame(r, fail);
+    auto page = []() -> ImDrawData* { return nullptr; };
+    // The same frame can receive requests from two audiences.
+    caps.add(1, caliper_api::CaptureContent::window);
+    caps.add(2, caliper_api::CaptureContent::window);
+    caps.add(3, caliper_api::CaptureContent::page);
+    caps.before_frame(r, fail, page);
     CHECK(r.requests == 1);
     caps.after_frame(r, done, fail);   // still copying: nothing answered, nothing waited for
     CHECK(answers.empty());
-    // A call while that copy is in flight waits for the next read-back.
-    caps.add(3);
-    caps.before_frame(r, fail);
+    CHECK_FALSE(r.page_only);
+    caps.before_frame(r, fail, page);
     CHECK(r.requests == 1);
     r.next = caliper_host::HostRenderer::WindowCapture::Ready;
     caps.after_frame(r, done, fail);
@@ -1571,8 +1586,9 @@ TEST_CASE("api: a capture in the window waits for the read-back of a presented f
     CHECK(answers[0] == std::make_pair(uint64_t(1), std::string("3x2")));
     CHECK(answers[1] == std::make_pair(uint64_t(2), std::string("3x2")));
     CHECK(caps.pending() == 1);
-    caps.before_frame(r, fail);
+    caps.before_frame(r, fail, page);
     CHECK(r.requests == 2);
+    CHECK(r.page_only);
     r.next = caliper_host::HostRenderer::WindowCapture::Failed;
     caps.after_frame(r, done, fail);
     REQUIRE(answers.size() == 3);
@@ -1581,8 +1597,8 @@ TEST_CASE("api: a capture in the window waits for the read-back of a presented f
     CHECK(caps.pending() == 0);
     // A renderer that cannot read its window back answers 501 with the reason.
     r.supported = false;
-    caps.add(4);
-    caps.before_frame(r, fail);
+    caps.add(4, caliper_api::CaptureContent::page);
+    caps.before_frame(r, fail, page);
     REQUIRE(answers.size() == 4);
     CHECK(answers[3].second == "501: " + caliper_host::WindowCaptures::unsupported("scripted"));
     CHECK(answers[3].second.find("caliper shot --api") != std::string::npos);

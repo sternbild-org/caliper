@@ -319,7 +319,7 @@ TEST_CASE("widget targets: the answer to a preview follows an edit of the person
           "Plot the validation loss");
     REQUIRE(r.surface->state() == WidgetState::preview);
     auto& queue = r.s->queue();
-    queue.bind_to_current_thread([] { return true; });
+    queue.bind_to_current_thread([](auto) { return true; });
     caliper_builder::CommandInvocation earlier;
     earlier.name = "panel.remove";   // The blueprint has no such panel, thus the edit adds no step.
     earlier.args = {{"id", "none"}};

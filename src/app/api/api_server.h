@@ -51,13 +51,9 @@
 // the web package that draws a saved instrument in a browser
 // (web/src/blueprint/), embedded in the executable; no file is read. The page
 // takes the token and the instrument's id from its own address and calls
-// blueprint.get, instrument.list and panel.data. Options::viewer_token is a second
-// token for it: a request that carries the viewer token instead of the
-// session token may only GET the page and POST those three commands
-// (kViewerCommands), always from the origin viewer, so the link printed for
-// the page never opens the rest of the API or the command layer's edits;
-// anything else is refused with 403.
-//
+// page.snapshot. A viewer can read the page, its assets and audio, capture
+// its content and submit the read commands in kViewerCommands.
+
 // THE BROWSER SESSION. Open in Browser makes the page a second window on the
 // app's session, which acts as the person does in the app's own UI. Its link
 // carries a launch code in the query parameter `token` (issue_launch_code()),
@@ -74,7 +70,7 @@
 // The session token has the origin ui of the app's own UI. It comes only in
 // the Authorization header, never in a query, so the page keeps it in memory
 // and never puts it in an address. It runs the commands of kSessionCommands
-// only, reads GET /v0/approvals/{id} and the page, and ends its session with
+// only, reads approvals, audio, the whole window and the page, and ends its session with
 // DELETE /v0/session; every other endpoint and command is 403, and the stream
 // refuses it. The asset token opens the three files of kBlueprintAssets only,
 // so the page may put it in the query of their addresses. With any of the
@@ -187,7 +183,7 @@ inline constexpr const char* kBlueprintAssets[] = {"caliper-views-loader.js", "c
 bool blueprint_asset(const std::string& name);
 // page.snapshot reads the open instrument or a saved instrument that is not open
 // (core/session/page_snapshot.h).
-inline constexpr const char* kViewerCommands[] = {"blueprint.get", "instrument.list", "panel.data", "page.snapshot", "events.wait"};
+inline constexpr const char* kViewerCommands[] = {"blueprint.get", "instrument.list", "panel.data", "page.snapshot", "events.wait", "capture.frame"};
 bool viewer_command(const std::string& name);
 
 // The browser session's route (THE BROWSER SESSION): POST exchanges the launch
@@ -202,6 +198,7 @@ inline constexpr char kSessionPath[] = "/" CALIPER_VERSION_HTTP_API_PREFIX "/ses
 // file, loader, data import or workspace write, and no command that only an
 // agent or a piece sends, such as the interventions and the traces.
 inline constexpr const char* kSessionCommands[] = {
+    "capture.frame",
     // Transport and cursor scrub: blueprint_transport.cpp and the pieces'
     // cursor writes (apply_ui_cursor_writes) move the cursor.
     "cursor.get", "cursor.set", "cursor.step",
@@ -293,7 +290,7 @@ struct TokenTable {
 // approval id of an approval (400). The command layer's three endpoints are
 // 404 unless command_layer is true. The command's origin is the token's
 // (TOKENS); X-Caliper-Origin is ignored for every other token. A request with
-// the viewer token may GET the blueprint page and POST the kViewerCommands from the
+// the viewer token may read the page, assets, audio and capture and submit kViewerCommands from the
 // origin viewer only, and anything else is 403. The browser session's three
 // tokens are refused outside what THE BROWSER SESSION lists (403), the session
 // token also in a query (401), and with an Origin header other than the

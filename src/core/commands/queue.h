@@ -85,7 +85,7 @@ public:
     std::future<CommandResult> submit(CommandInvocation invocation);
     // A headless owner runs the earlier work first. A frame takes the next turn, but not for its own readback.
     CommandResult invoke(CommandInvocation invocation);
-    void bind_to_current_thread(std::function<bool()> frame_ready = {});
+    void bind_to_current_thread(std::function<bool(CommandOrigin)> frame_ready = {});
     // A headless server with blocking clients needs an independent drain.
     void start_headless(std::function<void()> after_drain = {});
     // A token is available only inside a queue item on this sequence.
@@ -158,7 +158,7 @@ private:
     DrainToken token_;
     std::thread headless_;
     bool draining_ = false;
-    std::function<bool()> frame_ready_;
+    std::function<bool(CommandOrigin)> frame_ready_;
     std::deque<Item> items_;
     std::condition_variable changed_;
     std::function<void(const DrainToken&)> applied_;

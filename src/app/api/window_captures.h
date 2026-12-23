@@ -16,7 +16,10 @@
 // long a call can wait, for example while the window draws no frames. A
 // renderer that cannot read its window back answers 501. Header-only.
 // ============================================================================
+#include "app/api/command_gateway.h"
 #include "runtime/renderer/host_renderer.h"
+
+#include <deque>
 
 #include <cstdint>
 #include <functional>
@@ -39,18 +42,25 @@ public:
     }
 
     // A Capture call taken this frame.
-    void add(uint64_t ticket) { waiting_.push_back(ticket); }
+    void add(uint64_t ticket, caliper_api::CaptureContent content) { waiting_.push_back({ticket, content}); }
+    bool page_only() const { return !serving_.empty() && content_ == caliper_api::CaptureContent::page; }
     // Calls not answered yet.
     size_t pending() const { return waiting_.size() + serving_.size(); }
 
-    void before_frame(HostRenderer& r, const Fail& fail) {
+    void before_frame(HostRenderer& r, const Fail& fail, HostRenderer::PageDraw page) {
         if (waiting_.empty() || !serving_.empty()) return;
-        if (!r.window_capture_request()) {
-            for (uint64_t t : waiting_) fail(t, 501, unsupported(r.name()));
+        const bool restricted = waiting_.front().content == caliper_api::CaptureContent::page;
+        if ((restricted && !page) || !r.window_capture_request(restricted ? std::move(page) : HostRenderer::PageDraw{})) {
+            for (const auto& t : waiting_) fail(t.id, 501, unsupported(r.name()));
             waiting_.clear();
             return;
         }
-        serving_.swap(waiting_);
+        // A readback serves only adjacent requests for the same image.
+        content_ = waiting_.front().content;
+        while (!waiting_.empty() && waiting_.front().content == content_) {
+            serving_.push_back(waiting_.front().id);
+            waiting_.pop_front();
+        }
     }
 
     void after_frame(HostRenderer& r, const Done& done, const Fail& fail) {
@@ -78,7 +88,12 @@ public:
     }
 
 private:
-    std::vector<uint64_t> waiting_;   // taken, waiting for a read-back to be armed
+    struct Request {
+        uint64_t id;
+        caliper_api::CaptureContent content;
+    };
+    std::deque<Request> waiting_;
+    caliper_api::CaptureContent content_ = caliper_api::CaptureContent::page;
     std::vector<uint64_t> serving_;   // served by the read-back in flight
 };
 

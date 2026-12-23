@@ -66,6 +66,8 @@ struct CaliperCore;       // embed/embed_core.h: the core whose live views hold 
 
 namespace caliper_host {
 
+class PageCapture;
+
 class AgentSettings;
 class AppSession;
 class SavePrompt;
@@ -165,7 +167,7 @@ public:
     // `escape`: Escape was pressed and nothing else of the app takes it.
     // ImGui can close a popup before draw(), so include the previous frame's state.
     Result draw(AppSession& session, const char* renderer_name, JobsTray* tray, bool escape = false,
-                SavePrompt* prompt = nullptr, bool popup_open_prev = false);
+                SavePrompt* prompt = nullptr, bool popup_open_prev = false, PageCapture* capture = nullptr);
 
     // After all page and overlay inputs have taken focus, apply a tab click.
     void finish_tab_input(AppSession& session, SavePrompt& prompt);

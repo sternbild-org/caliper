@@ -868,12 +868,12 @@ struct AppSession::Impl {
             return;
         }
         if (!s) return;
-        s->queue().bind_to_current_thread([this] {
+        s->queue().bind_to_current_thread([this](cb::CommandOrigin origin) {
             // An unsupported renderer must reach the handler to report its reason.
             if (!hooks.capture_unavailable.empty() || !hooks.request_capture) return true;
             if (cap == Capture::none) {
                 cap = Capture::armed;
-                hooks.request_capture();
+                hooks.request_capture(caliper_api::capture_content(cb::command_origin_name(origin)));
             }
             return cap != Capture::armed;
         });

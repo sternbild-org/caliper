@@ -431,7 +431,7 @@ TEST_CASE("only the headless owner outside a drain can follow a job receipt") {
         CHECK(session.follow_job(receipt).error.code == "command.wrong_thread");
     });
     REQUIRE(session.queue().drain() == 1);
-    session.queue().bind_to_current_thread([] { return true; });
+    session.queue().bind_to_current_thread([](auto) { return true; });
     CHECK(session.follow_job(receipt).error.code == "command.wrong_thread");
 }
 

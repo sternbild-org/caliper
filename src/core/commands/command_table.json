@@ -10393,7 +10393,7 @@
         "type": "object"
       },
       "barrier": true,
-      "brief": "Captures the current Caliper App window frame and returns it as a PNG image.",
+      "brief": "Returns the current instrument page as a PNG image.",
       "destructive": false,
       "effect": "read",
       "examples": [
@@ -10425,7 +10425,7 @@
         ],
         "type": "object"
       },
-      "summary": "Returns the whole window as a PNG image. The queue waits for the frame after all earlier commands and before any later command. It changes nothing."
+      "summary": "Caliper App and browsers with a session token receive the whole window. Other clients receive only the instrument content, without the jobs tray, Activity, chat or approval cards. The queue waits for the frame after all earlier commands and before any later command. It changes nothing."
     },
     {
       "agents": true,
