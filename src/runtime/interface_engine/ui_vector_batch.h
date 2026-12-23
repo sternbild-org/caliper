@@ -36,8 +36,6 @@ public:
     void flush();
     // Drops the waiting triangles and gives the list back. The counts stay readable.
     void end();
-    // Drops the waiting triangles and sets the counts of an earlier moment.
-    void rewind(const Counts& counts);
 
     ImDrawList* draw_list() const { return list_; }
     const Counts& counts() const { return counts_; }

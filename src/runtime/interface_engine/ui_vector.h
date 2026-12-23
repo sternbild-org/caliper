@@ -18,7 +18,6 @@
 
 #include "protocol/base/thread_role.h"
 #include "runtime/interface_engine/ui_affine.h"
-#include "runtime/interface_engine/ui_draw_cursor.h"
 #include "runtime/interface_engine/ui_vector_batch.h"
 #include "runtime/interface_engine/ui_vector_path.h"
 
@@ -76,45 +75,6 @@ struct TextOptions {
     bool test_hit = false;
 };
 
-// The state of a surface at one moment. `rewind_to` gives the surface this state back.
-struct VectorCheckpoint {
-    bool active = false;
-    bool clip_pushed = false;
-    int clip_stack_base = 0;
-    ImVec2 clip_min{0.0f, 0.0f};
-    ImVec2 clip_max{0.0f, 0.0f};
-    ImVec2 origin{0.0f, 0.0f};
-    VectorPointerScreen pointer{};
-    bool pointer_inside_clip = false;
-
-    std::size_t transform_depth = 0;
-    Affine2D root_transform{};
-    Affine2D current_transform{};
-    std::vector<Affine2D> transform_stack;
-
-    std::size_t subpath_count = 0;
-    std::size_t tail_subpath_points = 0;
-    bool tail_subpath_closed = false;
-    std::size_t total_path_points = 0;
-
-    std::string live_hit_id;
-    std::size_t primitives = 0;
-    TriangleBatch::Counts emitted;
-    std::string last_error;
-
-    // The cursor belongs to `draw_list` and has no meaning when that is null.
-    ImDrawList* draw_list = nullptr;
-    DrawListCursor cursor;
-
-private:
-    friend class VectorSurface;
-    struct SavedSubpath {
-        std::vector<ImVec2> points;
-        bool closed = false;
-    };
-    std::vector<SavedSubpath> saved_subpaths_;
-};
-
 class VectorSurface {
 public:
     VectorSurface() = default;
@@ -137,8 +97,6 @@ public:
     std::string finish();
     // Ends the canvas and drops the waiting triangles. It has no effect when no canvas is open.
     void unwind();
-    VectorCheckpoint checkpoint() const;
-    void rewind_to(const VectorCheckpoint& cp);
     bool active() const { thread_.check(); return active_; }
 
     bool push_transform();
@@ -309,9 +267,6 @@ public:
     std::string live_hit_id() const { thread_.check(); return live_hit_id_; }
     bool pointer_inside_clip() const { thread_.check(); return pointer_inside_clip_; }
     std::size_t primitives_emitted() const { thread_.check(); return primitives_; }
-    std::size_t peak_path_points() const { thread_.check(); return peak_path_points_; }
-    std::size_t peak_subpaths() const { thread_.check(); return peak_subpaths_; }
-    std::size_t peak_transform_depth() const { thread_.check(); return peak_transform_depth_; }
     std::size_t vertices_emitted() const { thread_.check(); return batch_.counts().vertices; }
     std::size_t triangles_emitted() const { thread_.check(); return batch_.counts().triangles; }
     bool has_error() const { thread_.check(); return !last_error_.empty(); }
@@ -371,11 +326,6 @@ private:
     bool active_ CALIPER_GUARDED_BY(thread_) = false;
     bool clip_pushed_ CALIPER_GUARDED_BY(thread_) = false;
     int clip_stack_base_ CALIPER_GUARDED_BY(thread_) = 0;
-    // Where the list of the caller stood at `begin`. It has no meaning when the batch has no list.
-    DrawListCursor entry_cursor_ CALIPER_GUARDED_BY(thread_);
-    ImVec2 clip_min_ CALIPER_GUARDED_BY(thread_){0.0f, 0.0f};
-    ImVec2 clip_max_ CALIPER_GUARDED_BY(thread_){0.0f, 0.0f};
-    ImVec2 origin_ CALIPER_GUARDED_BY(thread_){0.0f, 0.0f};
 
     VectorPointerScreen pointer_ CALIPER_GUARDED_BY(thread_){};
     bool pointer_inside_clip_ CALIPER_GUARDED_BY(thread_) = false;
@@ -395,9 +345,6 @@ private:
     ImVec2 last_text_quad_[4] CALIPER_GUARDED_BY(thread_) = {};
 
     std::size_t primitives_ CALIPER_GUARDED_BY(thread_) = 0;
-    std::size_t peak_path_points_ CALIPER_GUARDED_BY(thread_) = 0;
-    std::size_t peak_subpaths_ CALIPER_GUARDED_BY(thread_) = 0;
-    std::size_t peak_transform_depth_ CALIPER_GUARDED_BY(thread_) = 0;
     std::string last_error_ CALIPER_GUARDED_BY(thread_);
 };
 

@@ -116,25 +116,17 @@ TEST_CASE("ui_vector_batch: a shape with a corner that is not finite leaves no v
     CHECK(batch.counts().triangles == 0);
 }
 
-TEST_CASE("ui_vector_batch: end and rewind drop the waiting shapes, and the counts outlive the list") {
+TEST_CASE("ui_vector_batch: end drops the waiting shapes, and the counts outlive the list") {
     ListFixture f;
     TriangleBatch batch;
     batch.begin(&f.list);
     push_unit_tri(batch, 0);
     batch.flush();
-    const TriangleBatch::Counts earlier = batch.counts();
     push_unit_quad(batch, 0);
-    batch.flush();
-    push_unit_quad(batch, 0);
-    batch.rewind(earlier);
-    batch.flush();
-    CHECK(f.list.VtxBuffer.Size == 7);
-    CHECK(batch.counts().vertices == 3);
-
-    push_unit_tri(batch, 0);
     batch.end();
     CHECK(batch.draw_list() == nullptr);
-    CHECK(f.list.VtxBuffer.Size == 7);
+    CHECK(f.list.VtxBuffer.Size == 3);
+    CHECK(batch.counts().vertices == 3);
     CHECK(batch.counts().triangles == 1);
 
     // A batch with no list counts and draws nothing.

@@ -1116,167 +1116,27 @@ TEST_CASE("ui_vector: hit_enabled=false and inverted clip bounds suppress each h
     }
 }
 
-TEST_CASE("ui_vector: VectorCheckpoint and rewind_to rollback of ImDrawList, stacks, paths, and live_hit_id") {
+TEST_CASE("ui_vector: unwind after the caller popped the clip leaves the clip stack whole and clears the hit") {
     HeadlessVectorImGui env(true);
+    ImDrawList* dl = env.begin_window();
+    const int base_clip_depth = dl->_ClipRectStack.Size;
+    caliper_ui::VectorSurface surface;
+    caliper_ui::VectorPointerScreen ptr;
+    ptr.screen_pos = ImVec2(30.0f, 30.0f);
+    surface.begin(dl, ImVec2(0, 0), ImVec2(200, 200), ImVec2(0, 0), ptr);
+    caliper_ui::FillOptions fopts;
+    fopts.id = "hit_before_unwind";
+    CHECK(surface.rect_filled(0.0f, 0.0f, 100.0f, 100.0f, IM_COL32(255, 255, 255, 255), fopts));
+    CHECK(surface.live_hit_id() == "hit_before_unwind");
 
-    // 1. Mid-frame checkpoint rolls back flushed geometry (including VtxOffset splits),
-    //    unbalanced clip/texture pushes, transforms, paths, telemetry, and live_hit_id_.
-    {
-        ImDrawList* dl = env.begin_window();
-        const int base_clip_depth = dl->_ClipRectStack.Size;
-        const int base_tex_depth = dl->_TextureStack.Size;
-
-        caliper_ui::VectorSurface surface;
-        caliper_ui::VectorPointerScreen ptr;
-        ptr.screen_pos = ImVec2(50.0f, 50.0f);
-        surface.begin(dl, ImVec2(0, 0), ImVec2(800, 600), ImVec2(10, 20), ptr);
-
-        caliper_ui::FillOptions before_opts;
-        before_opts.id = "before";
-        before_opts.anti_aliased = false;
-        CHECK(surface.rect_filled(0.0f, 0.0f, 100.0f, 100.0f, IM_COL32(255, 255, 255, 255), before_opts));
-        CHECK(surface.live_hit_id() == "before");
-
-        REQUIRE(surface.push_transform());
-        surface.translate(15.0f, 25.0f);
-        surface.begin_path();
-        REQUIRE(surface.move_to(0.0f, 0.0f));
-        REQUIRE(surface.line_to(20.0f, 0.0f));
-
-        const caliper_ui::VectorCheckpoint cp = surface.checkpoint();
-        const int cp_vtx = dl->VtxBuffer.Size;
-        const int cp_idx = dl->IdxBuffer.Size;
-        const int cp_cmd = dl->CmdBuffer.Size;
-        const unsigned int cp_tail_elems = dl->CmdBuffer.back().ElemCount;
-        const unsigned int cp_vtx_cur = dl->_VtxCurrentIdx;
-        const int cp_clips = dl->_ClipRectStack.Size;
-        const int cp_texs = dl->_TextureStack.Size;
-        const std::size_t cp_prims = surface.primitives_emitted();
-        const std::size_t cp_verts = surface.vertices_emitted();
-        const std::size_t cp_tris = surface.triangles_emitted();
-        const ImVec2 cp_probe_screen = surface.to_screen(1.0f, 2.0f);
-
-        // Emit > 70,000 vertices after checkpoint to trigger VtxBuffer reallocation and VtxOffset split.
-        REQUIRE(surface.push_transform());
-        surface.scale(2.0f, 3.0f);
-        caliper_ui::FillOptions after_opts;
-        after_opts.id = "after";
-        after_opts.anti_aliased = true;
-        for (int i = 0; i < 6000; ++i)
-            surface.rect_filled(0.0f, 0.0f, 30.0f, 30.0f, IM_COL32(100, 180, 255, 255), after_opts);
-        CHECK(dl->VtxBuffer.Size > cp_vtx + 65536);
-        CHECK(dl->CmdBuffer.Size > cp_cmd);
-        CHECK(surface.live_hit_id() == "after");
-
-        // Mutate path, inject an error, and push unbalanced clip and texture entries onto dl.
-        surface.begin_path();
-        REQUIRE(surface.move_to(5.0f, 5.0f));
-        REQUIRE(surface.line_to(10.0f, 10.0f));
-        REQUIRE(surface.line_to(15.0f, 5.0f));
-        CHECK_FALSE(surface.move_to(std::numeric_limits<float>::quiet_NaN(), 0.0f));
-        CHECK(surface.has_error());
-        dl->PushClipRect(ImVec2(5, 5), ImVec2(50, 50), true);
-        dl->PushTexture(ImTextureRef(static_cast<ImTextureID>(77)));
-        CHECK(dl->_ClipRectStack.Size == cp_clips + 1);
-        CHECK(dl->_TextureStack.Size == cp_texs + 1);
-
-        // Rewind everything cleanly to cp.
-        surface.rewind_to(cp);
-        CHECK(surface.active());
-        CHECK(dl->VtxBuffer.Size == cp_vtx);
-        CHECK(dl->IdxBuffer.Size == cp_idx);
-        CHECK(dl->CmdBuffer.Size == cp_cmd);
-        CHECK(dl->CmdBuffer.back().ElemCount == cp_tail_elems);
-        CHECK(dl->_VtxCurrentIdx == cp_vtx_cur);
-        CHECK(dl->_ClipRectStack.Size == cp_clips);
-        CHECK(dl->_TextureStack.Size == cp_texs);
-        if (dl->VtxBuffer.Data != nullptr) {
-            CHECK(dl->_VtxWritePtr == dl->VtxBuffer.Data + dl->VtxBuffer.Size);
-        }
-        if (dl->IdxBuffer.Data != nullptr) {
-            CHECK(dl->_IdxWritePtr == dl->IdxBuffer.Data + dl->IdxBuffer.Size);
-        }
-        CHECK(surface.live_hit_id() == "before");
-        CHECK(surface.primitives_emitted() == cp_prims);
-        CHECK(surface.vertices_emitted() == cp_verts);
-        CHECK(surface.triangles_emitted() == cp_tris);
-        CHECK(surface.transform_depth() == 1);
-        CHECK(surface.path_subpath_count() == 1);
-        CHECK(surface.path_point_count() == 2);
-        CHECK_FALSE(surface.has_error());
-        const ImVec2 restored_screen = surface.to_screen(1.0f, 2.0f);
-        CHECK_NEAR(restored_screen.x, cp_probe_screen.x, 1e-4f);
-        CHECK_NEAR(restored_screen.y, cp_probe_screen.y, 1e-4f);
-
-        // Subsequent drawing after rewind_to appends cleanly with valid indices.
-        caliper_ui::FillOptions rec_opts;
-        rec_opts.id = "recovered";
-        rec_opts.anti_aliased = false;
-        CHECK(surface.rect_filled(0.0f, 0.0f, 100.0f, 100.0f, IM_COL32(80, 220, 120, 255), rec_opts));
-        for (int c = 0; c < dl->CmdBuffer.Size; ++c) {
-            const ImDrawCmd& cmd = dl->CmdBuffer[c];
-            REQUIRE(cmd.IdxOffset + cmd.ElemCount <= static_cast<unsigned int>(dl->IdxBuffer.Size));
-            if (cmd.ElemCount == 0)
-                continue;
-            const unsigned int local_limit = static_cast<unsigned int>(dl->VtxBuffer.Size) - cmd.VtxOffset;
-            for (unsigned int k = 0; k < cmd.ElemCount; ++k)
-                CHECK(dl->IdxBuffer[static_cast<int>(cmd.IdxOffset + k)] < local_limit);
-        }
-        CHECK(surface.finish() == "recovered");
-        CHECK(surface.live_hit_id().empty());
-        CHECK(dl->_ClipRectStack.Size == base_clip_depth);
-        CHECK(dl->_TextureStack.Size == base_tex_depth);
-        env.end_window();
-    }
-
-    // 2. External clip pop before unwind() does not underflow _ClipRectStack, and unwind() clears live_hit_id_.
-    {
-        ImDrawList* dl = env.begin_window();
-        const int base_clip_depth = dl->_ClipRectStack.Size;
-        caliper_ui::VectorSurface surface;
-        caliper_ui::VectorPointerScreen ptr;
-        ptr.screen_pos = ImVec2(30.0f, 30.0f);
-        surface.begin(dl, ImVec2(0, 0), ImVec2(200, 200), ImVec2(0, 0), ptr);
-        caliper_ui::FillOptions fopts;
-        fopts.id = "hit_before_unwind";
-        CHECK(surface.rect_filled(0.0f, 0.0f, 100.0f, 100.0f, IM_COL32(255, 255, 255, 255), fopts));
-        CHECK(surface.live_hit_id() == "hit_before_unwind");
-
-        // Simulate host UiCheckpoint popping the clip stack before VectorSurface::unwind().
-        dl->PopClipRect();
-        CHECK(dl->_ClipRectStack.Size == base_clip_depth);
-        surface.unwind();
-        CHECK_FALSE(surface.active());
-        CHECK(surface.live_hit_id().empty());
-        CHECK(dl->_ClipRectStack.Size == base_clip_depth);
-        env.end_window();
-    }
-
-    // 3. Checkpoint taken before begin() rolls back the entire frame when rewound.
-    {
-        ImDrawList* dl = env.begin_window();
-        const int vtx_before = dl->VtxBuffer.Size;
-        const int idx_before = dl->IdxBuffer.Size;
-        const int clip_before = dl->_ClipRectStack.Size;
-        caliper_ui::VectorSurface surface;
-        const caliper_ui::VectorCheckpoint pre_cp = surface.checkpoint();
-        caliper_ui::VectorPointerScreen ptr;
-        ptr.screen_pos = ImVec2(25.0f, 25.0f);
-        surface.begin(dl, ImVec2(0, 0), ImVec2(200, 200), ImVec2(0, 0), ptr);
-        caliper_ui::FillOptions fopts;
-        fopts.id = "rolled_back";
-        CHECK(surface.rect_filled(0.0f, 0.0f, 80.0f, 80.0f, IM_COL32(255, 255, 255, 255), fopts));
-        CHECK(dl->VtxBuffer.Size > vtx_before);
-
-        surface.rewind_to(pre_cp);
-        CHECK_FALSE(surface.active());
-        CHECK(dl->VtxBuffer.Size == vtx_before);
-        CHECK(dl->IdxBuffer.Size == idx_before);
-        CHECK(dl->_ClipRectStack.Size == clip_before);
-        CHECK(surface.live_hit_id().empty());
-        CHECK(surface.primitives_emitted() == 0);
-        env.end_window();
-    }
+    // UiCheckpoint pops the clip stack of a failed frame before the backend unwinds the surface.
+    dl->PopClipRect();
+    CHECK(dl->_ClipRectStack.Size == base_clip_depth);
+    surface.unwind();
+    CHECK_FALSE(surface.active());
+    CHECK(surface.live_hit_id().empty());
+    CHECK(dl->_ClipRectStack.Size == base_clip_depth);
+    env.end_window();
 }
 
 TEST_CASE("ui_vector: transform overflow, extreme arcs/beziers, and begin sanitization") {

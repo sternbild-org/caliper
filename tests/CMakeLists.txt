@@ -326,7 +326,6 @@ set_tests_properties(caliper_ui_soak_tests PROPERTIES LABELS "ui;soak" TIMEOUT 0
 # headless, no GPU, runs on macOS and Windows even when CALIPER_WITH_BUILDER=OFF.
 add_executable(caliper_ui_vector_tests support/test_main.cpp
     ../src/runtime/interface_engine/tests/test_ui_affine.cpp
-    ../src/runtime/interface_engine/tests/test_ui_draw_cursor.cpp
     ../src/runtime/interface_engine/tests/test_ui_plane_geometry.cpp
     ../src/runtime/interface_engine/tests/test_ui_tessellation.cpp
     ../src/runtime/interface_engine/tests/test_ui_triangulation.cpp

@@ -71,7 +71,6 @@ endif()
 if(TARGET caliper::ui_stack)
     add_library(caliper_ui_vector STATIC
         ui_affine.cpp
-        ui_draw_cursor.cpp
         ui_plane_geometry.cpp
         ui_tessellation.cpp
         ui_triangulation.cpp
@@ -124,7 +123,6 @@ if(TARGET caliper::ui_stack)
 elseif(TARGET caliper_view_layer)
     add_library(caliper_ui_vector STATIC
         ui_affine.cpp
-        ui_draw_cursor.cpp
         ui_plane_geometry.cpp
         ui_tessellation.cpp
         ui_triangulation.cpp

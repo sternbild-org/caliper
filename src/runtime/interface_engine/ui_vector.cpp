@@ -159,9 +159,6 @@ void VectorSurface::begin(
     const ImVec2 safe_clip_max = finite_clip ? clip_max : ImVec2(0.0f, 0.0f);
 
     batch_.begin(dl);
-    clip_min_ = safe_clip_min;
-    clip_max_ = safe_clip_max;
-    origin_ = safe_origin;
     pointer_ = pointer;
 
     pointer_inside_clip_ = finite_clip && pointer.hit_enabled &&
@@ -173,9 +170,6 @@ void VectorSurface::begin(
     live_hit_id_.clear();
     last_error_.clear();
     primitives_ = 0;
-    peak_path_points_ = 0;
-    peak_subpaths_ = 0;
-    peak_transform_depth_ = 0;
 
     transform_stack_.clear();
     root_transform_ = Affine2D::translation(safe_origin.x, safe_origin.y);
@@ -190,10 +184,7 @@ void VectorSurface::begin(
     active_ = true;
     clip_pushed_ = false;
     clip_stack_base_ = 0;
-    entry_cursor_ = DrawListCursor{};
     if (dl != nullptr) {
-        entry_cursor_ = DrawListCursor::capture(*dl);
-
         if (dl->CmdBuffer.Size == 0)
             dl->AddDrawCmd();
         const ImVec2 safe_max(
@@ -225,98 +216,9 @@ void VectorSurface::unwind() {
     release();
 }
 
-VectorCheckpoint VectorSurface::checkpoint() const {
-    thread_.check();
-    VectorCheckpoint cp;
-    cp.active = active_;
-    cp.clip_pushed = clip_pushed_;
-    cp.clip_stack_base = clip_stack_base_;
-    cp.clip_min = clip_min_;
-    cp.clip_max = clip_max_;
-    cp.origin = origin_;
-    cp.pointer = pointer_;
-    cp.pointer_inside_clip = pointer_inside_clip_;
-
-    cp.transform_depth = transform_stack_.size();
-    cp.root_transform = root_transform_;
-    cp.current_transform = current_transform_;
-    cp.transform_stack = transform_stack_;
-
-    cp.subpath_count = subpaths_.size();
-    cp.tail_subpath_points = subpaths_.empty() ? 0u : subpaths_.back().points.size();
-    cp.tail_subpath_closed = subpaths_.empty() ? false : subpaths_.back().closed;
-    cp.total_path_points = total_path_points_;
-    cp.saved_subpaths_.reserve(subpaths_.size());
-    for (const Subpath& sub : subpaths_) {
-        cp.saved_subpaths_.push_back(VectorCheckpoint::SavedSubpath{sub.points, sub.closed});
-    }
-
-    cp.live_hit_id = live_hit_id_;
-    cp.primitives = primitives_;
-    cp.emitted = batch_.counts();
-    cp.last_error = last_error_;
-
-    cp.draw_list = batch_.draw_list();
-    if (cp.draw_list != nullptr)
-        cp.cursor = DrawListCursor::capture(*cp.draw_list);
-    return cp;
-}
-
-void VectorSurface::rewind_to(const VectorCheckpoint& cp) {
-    thread_.check();
-    batch_.rewind(cp.emitted);
-    scratch_subpaths_.clear();
-
-    ImDrawList* const dl = batch_.draw_list();
-    if (!cp.active) {
-        if (active_ && dl != nullptr)
-            entry_cursor_.restore(*dl);
-        batch_.end();
-        active_ = false;
-        clip_pushed_ = false;
-        clip_stack_base_ = 0;
-        entry_cursor_ = DrawListCursor{};
-    } else if (active_) {
-        if (dl != nullptr && dl == cp.draw_list) {
-            cp.cursor.restore(*dl);
-            clip_stack_base_ = cp.clip_stack_base;
-            clip_pushed_ = cp.clip_pushed && (dl->_ClipRectStack.Size > clip_stack_base_);
-        } else if (dl == nullptr && cp.draw_list == nullptr) {
-            clip_pushed_ = false;
-            clip_stack_base_ = 0;
-        }
-    }
-
-    clip_min_ = cp.clip_min;
-    clip_max_ = cp.clip_max;
-    origin_ = cp.origin;
-    pointer_ = cp.pointer;
-    pointer_inside_clip_ = cp.pointer_inside_clip;
-
-    root_transform_ = cp.root_transform;
-    current_transform_ = cp.current_transform;
-    transform_stack_ = cp.transform_stack;
-
-    subpaths_.clear();
-    subpaths_.reserve(cp.saved_subpaths_.size());
-    for (const auto& saved : cp.saved_subpaths_) {
-        Subpath sub;
-        sub.points = saved.points;
-        sub.closed = saved.closed;
-        subpaths_.push_back(std::move(sub));
-    }
-    total_path_points_ = cp.total_path_points;
-
-    live_hit_id_ = cp.live_hit_id;
-    primitives_ = cp.primitives;
-    last_error_ = cp.last_error;
-}
-
 bool VectorSurface::push_transform() {
     thread_.check();
     transform_stack_.push_back(current_transform_);
-    if (transform_stack_.size() > peak_transform_depth_)
-        peak_transform_depth_ = transform_stack_.size();
     return true;
 }
 
@@ -1190,7 +1092,6 @@ void VectorSurface::release() {
     }
     batch_.end();
     clip_stack_base_ = 0;
-    entry_cursor_ = DrawListCursor{};
     active_ = false;
     pointer_inside_clip_ = false;
     live_hit_id_.clear();
@@ -1219,10 +1120,6 @@ bool VectorSurface::start_subpath(
     sub.closed = false;
     target.push_back(std::move(sub));
     ++point_counter;
-    if (target.size() > peak_subpaths_)
-        peak_subpaths_ = target.size();
-    if (point_counter > peak_path_points_)
-        peak_path_points_ = point_counter;
     return true;
 }
 
@@ -1243,8 +1140,6 @@ bool VectorSurface::append_point(
     }
     target.back().points.push_back(sp);
     ++point_counter;
-    if (point_counter > peak_path_points_)
-        peak_path_points_ = point_counter;
     return true;
 }
 

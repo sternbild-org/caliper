@@ -64,11 +64,6 @@ void TriangleBatch::end() {
     list_ = nullptr;
 }
 
-void TriangleBatch::rewind(const Counts& counts) {
-    drop_waiting();
-    counts_ = counts;
-}
-
 ImVec2 TriangleBatch::white_uv() const {
     if (list_ != nullptr && list_->_Data != nullptr)
         return list_->_Data->TexUvWhitePixel;
