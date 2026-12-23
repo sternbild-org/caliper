@@ -4999,10 +4999,10 @@ void BlueprintRuntime::draw(const ImRect& area, const BlueprintLook& L) {
                                   ImGuiWindowFlags_NoBackground)) {
             ImGui::PopStyleVar(2);
             e.view.blueprint_panel = shown.find_panel(lp.id);
-            // The draw of a moved panel kind gets no pointer into the session.
-            e.view.instruments = e.shown ? nullptr : &instruments;
-            e.view.published = e.shown ? &*published : nullptr;
-            e.view.live_header = !blueprint_preview_ && (e.shown ? published->frame.cursor.live :
+            // A private viewer shares the published data, but reads its own controls and cursor.
+            e.view.published = e.shown && published ? &*published : nullptr;
+            e.view.instruments = e.view.published ? nullptr : &instruments;
+            e.view.live_header = !blueprint_preview_ && (e.view.published ? e.view.published->frame.cursor.live :
                                                          history_ && history_->frame_cursor().live);
 #ifndef __EMSCRIPTEN__
             e.view.defer_ui_header = e.view.data.primitive == blueprint::Primitive::ui;
