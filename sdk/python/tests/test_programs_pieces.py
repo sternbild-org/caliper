@@ -50,7 +50,7 @@ def device(request):
 def _device_tensor(value, target):
     target = torch.device(target)
     if target.type == "cuda":
-        return P._cuda_empty(tuple(value.shape), dtype=value.dtype, device=target).copy_(value)
+        return P._stream_empty(tuple(value.shape), dtype=value.dtype, device=target).copy_(value)
     return value.to(target)
 
 

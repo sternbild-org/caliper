@@ -34,8 +34,8 @@ A library instrument is compatible with a host only when both use the same toolc
 
 | Platform | Compiler and Runtime | Notes |
 |---|---|---|
-| macOS arm64 | AppleClang with libc++ | macOS 14 (Sonoma) or later. Every binary targets macOS 14.0. |
-| Windows x64 | MSVC with the dynamic CRT (`/MD`) | Host and instruments share one CRT heap. |
+| macOS arm64 | AppleClang with libc++ | macOS 14 (Sonoma) or later. The default deployment target is 14.0. A build can set a later target. |
+| Windows x64 | MSVC with the dynamic CRT (`/MD`) | Host and instruments with the same dynamic CRT share a heap. |
 
 On Windows the dynamic CRT is the default, thus the CRT state of Caliper App and every instrument agrees: heap, locale, `FILE*`, and `errno`. The CMake option `CALIPER_STATIC_CRT=ON` selects the static runtime (`/MT`) for a build that needs it. Linux is not a supported platform.
 
@@ -43,10 +43,10 @@ On Windows the dynamic CRT is the default, thus the CRT state of Caliper App and
 
 Every type that crosses the boundary follows the same rules:
 
-- C types only. The C++ sugar catches every exception at the edge and reports it through `caliper.log.v1`.
-- No third-party C++ or graphics-backend type in any signature. Instruments draw through ImGui, ImPlot, and textures from `caliper.tensor_bridge`, thus the renderer stays swappable.
+- C types only. When the log service is available, the C++ wrappers report exceptions from `on_init`, `on_frame` and `on_cleanup`. Creation can return a null pointer without a log entry. Destruction can catch an exception without a log entry.
+- The UI service exposes opaque context pointers for ImGui, ImPlot and ImPlot3D. Instruments draw through ImGui, ImPlot, and textures from `caliper.tensor_bridge`, thus the renderer stays swappable.
 - The side that allocated memory frees it. Caliper App owns each string or buffer that it returns, and the service header documents how long it stays valid.
-- Every string is UTF-8 `const char*`, and every struct is a plain struct with `struct_size` first.
+- Most strings use UTF-8 `const char*`. Some records use fixed character arrays. Caliper service tables start with `struct_size`. Arrow structs follow the Arrow C interface.
 
 ### Excluded Boundary Types
 
@@ -113,9 +113,9 @@ Within an epoch, the ID of a service carries its version. `caliper.tensor_bridge
 
 These four rules let the contract grow without disruption to instruments that already exist:
 
-1. **A published service table is immutable.** A new capability ships as a new service id with a revision suffix, such as `caliper.metrics.v1_1`, `caliper.tensor_bridge.v1_2` or `caliper.ui.v1_1`. The new table starts with a byte-identical copy of the previous table and appends its new entries. Caliper App serves every older ID unchanged, thus an instrument that asks for `caliper.tensor_bridge.v1` still gets the original table. If a revision adds behavior that a host may not provide, one `caps()` bit per revision says so. A change that cannot be made by appending gets a new major id, served beside the old one.
+1. **A published service table is immutable.** A new capability ships as a new service id with a revision suffix, such as `caliper.metrics.v1_1`, `caliper.tensor_bridge.v1_2` or `caliper.ui.v1_1`. A new table keeps the earlier field layout and appends its new entries. Its `struct_size` gives the new size. Caliper App serves every older ID unchanged, thus an instrument that asks for `caliper.tensor_bridge.v1` still gets the original table. If a revision adds behavior that a host may not provide, one `caps()` bit per revision says so. A change that cannot be made by appending gets a new major id, served beside the old one.
 2. **Hosts may provide any set of services.** An instrument lists the services it cannot run without in `[services].required` and probes optional ones at run time. A host that lacks a required service refuses the instrument, and the landing screen lists it as `REFUSED` with the reason.
-3. **`struct_size` is always the first field.** A reader never touches bytes beyond the size that the writer declared.
+3. **Caliper service tables start with `struct_size`.** A reader never touches bytes beyond the size that the writer declared.
 4. **The Instrument ABI epoch changes only for** an entry-point change, a `CaliperHost` layout change, a UI-stack pin change, or the removal of a published service.
 
 Under these rules, an older instrument continues to run on a newer Caliper App. A new instrument checks for a newer ID and falls back when the app lacks it. The Instrument ABI tests pin every frozen layout.
@@ -139,7 +139,7 @@ The build records how it built an instrument. `caliper_add_instrument()` copies 
 
 ### Instrument Versions and Requirements
 
-The `[instrument].version` of an instrument is strict semver, chosen by its author. For a library instrument, the descriptor compiled into the library must carry the same string. The manifest also states what the instrument requires, and Caliper App checks each requirement before it opens the library:
+The author sets `[instrument].version` to three decimal components separated by dots. The parser accepts leading zeros and rejects suffixes. For a library instrument, the descriptor compiled into the library must carry the same string. The manifest also states what the instrument requires, and Caliper App checks each requirement before it opens the library:
 
 | Requirement | Key | Acceptance Condition |
 |---|---|---|
@@ -149,22 +149,24 @@ The `[instrument].version` of an instrument is strict semver, chosen by its auth
 | Optional services | `[services].optional` | Always. The instrument probes these services at run time and falls back when one is missing. |
 | libtorch | `[compat].torch` | The value equals the LibTorch version that the app provides. Instruments that do not link LibTorch leave the key out. |
 
-A process loads one LibTorch, which Caliper App provides for every instrument in it (see [Caliper C++ View Part](../introduction/architecture.md#caliper-c-view-part)). The LibTorch C++ binary interface differs between versions, thus an instrument that links LibTorch runs only beside the exact version from build time. A host that provides no LibTorch, such as one built with `CALIPER_WITH_TORCH=OFF`, refuses every instrument that sets `[compat].torch`. The call `caliper_add_instrument(... TORCH)` writes the key into the built manifest with the LibTorch version that Caliper SDK names.
+Instruments that use LibTorch link it separately. The core has no LibTorch dependency. The loader compares the declared LibTorch version with the version that Caliper App provides because the C++ interface differs between releases. A host that provides no LibTorch, such as one built with `CALIPER_WITH_TORCH=OFF`, refuses every instrument that sets `[compat].torch`. The call `caliper_add_instrument(... TORCH)` writes the key into the built manifest with the LibTorch version that Caliper SDK names.
 
 #### Several Copies of One Instrument
 
-Several copies of one instrument id can be installed at once, such as a shipped copy, a user copy and a development build. Caliper App loads one copy per ID. It takes the highest version whose library or blueprint is present and that passes every check made before opening. These checks are the requirements above, the [UI-stack hash](#caliper-sdk-version), and the [data schema](#stored-data-versions). If the app refuses the newest copy, it falls back to the next highest, and so on. The choice never runs instrument code. The landing screen lists every copy: a refused copy with its reason, and each other passing copy as `SHADOWED`, with the name of the chosen copy.
+Several copies of one instrument id can be installed at once, such as a shipped copy, a user copy and a development build. Caliper App loads one copy per ID. An active copy or a copy with a host process takes precedence. Otherwise the app compares copies with status `Ready`. For a library, discovery checks for the binary, the requirements above, the [UI-stack hash](#caliper-sdk-version) and the [data schema](#stored-data-versions).
+
+The choice never runs instrument code. The loader marks other `Ready` copies as `SHADOWED` and gives the version and folder of the chosen copy. A refused copy keeps its reason. The landing screen omits shadowed copies with the `Demo` tag.
 
 The app searches in this order:
 
 1. The development folders: the `caliper dev` folder, those given with `--instruments <dir>` in order, then those in `CALIPER_INSTRUMENT_PATH` (see [Caliper CLI](../reference/cli.md#search-order)).
 2. The `instruments/` folder of the open workspace, which holds [blueprint-based instruments](../instruments/manifest.md#blueprint-based-instruments) only.
 3. The user instruments folder.
-4. The `instruments/` folder beside the executable, which holds the instruments shipped with the app.
+4. The app bundle uses `Contents/PlugIns` if present. Otherwise the app checks `instruments/` beside the executable.
 
 Instruments written as blueprints and instruments with libraries share one set of ids, and the same rule compares their copies. An instrument written as a blueprint has no library. It passes when its blueprint file is in place and the app meets its `min_host` and blueprint format version (`4`).
 
-Version decides, and the search order only breaks ties between equal versions in favor of the copy found first. Thus a development build replaces an installed copy only when its version is at least as high.
+The loader compares the three version fields as signed C++ integers, from major to patch. The higher value at the first difference wins. For equal versions, the loader uses search order, then the library or blueprint path.
 
 ### Stored Data Versions
 
@@ -186,7 +188,7 @@ A promoted feature arrives as a new service id or as a new revision of an existi
 - An instrument that needs the feature declares the new service id. A host that lacks the service refuses the instrument when the id is in `[services].required`. The instrument falls back when the id is in `[services].optional`.
 - An instrument that bundles its own copy of the feature keeps working unchanged, because nothing it depends on changed. It can move to the service in a later release of its own.
 
-Sugar compiled into the instrument, such as the `caliper::viz` components, needs nothing from Caliper App at run time. It arrives in a minor version of Caliper SDK, changes no table, and reaches an instrument after a rebuild.
+The inline C++ helpers compile into the instrument and can use host services at run time. A new helper can arrive in a minor version of Caliper SDK without a table change. Rebuild the instrument to use it.
 
 ## Load Negotiation
 
@@ -200,7 +202,7 @@ The checks run in order, and the first nine happen **before `dlopen`**. The firs
 6. `[compat].torch` equals the LibTorch version of the app, when the key is present.
 7. The required services are available (the list in the manifest).
 8. `[data].schema` is not lower than the recorded schema, when the key is present.
-9. Of the copies of one ID that pass, the app chooses the highest version.
+9. The app keeps an active copy or one with a host process. Otherwise it compares [ready copies](#several-copies-of-one-instrument) by version, search order and path.
 10. The data-schema check runs again, then `dlopen`.
 11. The descriptor id, version and epoch agree with the manifest.
 12. The required services are available (the list in the binary).

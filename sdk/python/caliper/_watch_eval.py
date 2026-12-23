@@ -1,6 +1,8 @@
 """Read-only model evaluation service (``run.eval``) for ``caliper.watch``."""
 from __future__ import annotations
 
+from . import _device
+
 from contextlib import ExitStack, contextmanager
 from copy import deepcopy
 import itertools
@@ -20,10 +22,9 @@ from ._codes_gen import (
     INTERPRET_RESULT_LIMIT,
 )
 from ._controls_types import NAME_MAX, TEXT_MAX
-from ._interpret_protocol import Refused
 from ._wire_frame import MAX_VIEWS, STAMP_ABSENT
 
-__all__ = ["WatchEvalService", "Refused", "EVAL_MODULES_MAX", "EVAL_WAITERS_MAX", "EVAL_KEYS_MAX"]
+__all__ = ["WatchEvalService", "EVAL_MODULES_MAX", "EVAL_WAITERS_MAX", "EVAL_KEYS_MAX"]
 
 EVAL_MODULES_MAX = 60
 EVAL_WAITERS_MAX = 256
@@ -63,7 +64,7 @@ def _model_device_dtype(model):
             dtype = tensor.dtype
         if device is not None and dtype is not None:
             break
-    return (device or torch.device("cpu")), (dtype or torch.float32)
+    return (device or torch.device(_device.HOST)), (dtype or torch.float32)
 
 
 def _first_float_tensor(obj):
@@ -116,7 +117,7 @@ def _compute_probs_and_prediction(out_f32, trace_id=None):
 def _is_probability(out_f32, trace_id, stage) -> bool:
     """The probability test of ``_compute_probs_and_prediction``: non-negative rows that sum to 1."""
     check = (out_f32 >= 0).all()
-    if trace_id and out_f32.device.type == "mps":
+    if trace_id and _device.tensor(out_f32).capabilities.object_buffer:
         # The existing first scalar read waits for the forward and reduction.
         # Measure its host wait without inserting a device barrier.
         start = monotonic_ns()
@@ -170,22 +171,11 @@ def _isolated(model, device):
     ablation shapes suspended, and every training flag and device RNG state put back afterwards."""
     import torch
     from . import _ablate
+    from ._adapter import TORCH
     from ._intervention_protocol import internal_forward
 
     training_modes = [(m, m.training) for m in model.modules()]
-    cpu_rng = torch.random.get_rng_state()
-    cuda_rng = None
-    if (
-        torch.cuda.is_available()
-        and any(t.device.type == "cuda" for t in itertools.chain(model.parameters(), model.buffers()))
-    ):
-        cuda_rng = torch.cuda.get_rng_state_all()
-    mps_rng = None
-    if device.type == "mps" and hasattr(torch, "mps") and hasattr(torch.mps, "get_rng_state"):
-        try:
-            mps_rng = torch.mps.get_rng_state()
-        except Exception:
-            mps_rng = None
+    generators = TORCH.save_rng(itertools.chain(model.parameters(), model.buffers()), device)
 
     had_shapes = model in _ablate._shapes
     saved_shapes = dict(_ablate._shapes[model]) if had_shapes else None
@@ -204,14 +194,8 @@ def _isolated(model, device):
         for mod, was_train in training_modes:
             if mod.training != was_train:
                 mod.training = was_train
-        torch.random.set_rng_state(cpu_rng)
-        if cuda_rng is not None:
-            torch.cuda.set_rng_state_all(cuda_rng)
-        if mps_rng is not None:
-            try:
-                torch.mps.set_rng_state(mps_rng)
-            except Exception:
-                pass
+        for restore, state in generators:
+            restore(state)
 
 
 def _format_input_for_show(x_f32) -> tuple[Any, dict]:
@@ -341,7 +325,7 @@ class WatchEvalService:
                 old._close()
             with self._lock:
                 if self._closed:
-                    raise Refused(INTERPRET_CLOSED, "The model evaluation service is closed.")
+                    raise protocol.Refused(INTERPRET_CLOSED, "The model evaluation service is closed.")
                 self.controls = controls
             with controls.lock:
                 controls.eval_service = self
@@ -403,7 +387,7 @@ class WatchEvalService:
         """Accept one ``run.eval`` request, coalescing to the newest input payload of its key."""
         received = monotonic_ns() if _load_log.enabled else None
         if not protocol.request(metadata, section=section) or metadata["method"] != protocol.EVAL_METHOD:
-            raise Refused(INTERPRET_BAD_REQUEST, "Invalid model evaluation request.")
+            raise protocol.Refused(INTERPRET_BAD_REQUEST, "Invalid model evaluation request.")
         params = deepcopy(metadata["params"])
         if received is not None and protocol.is_full_occlusion_request(metadata):
             _load_log.record("pen.receive", params["eval_id"], received)
@@ -423,14 +407,14 @@ class WatchEvalService:
             )
         with self._lock:
             if self._closed:
-                raise Refused(INTERPRET_CLOSED, "The model evaluation service is closed.")
+                raise protocol.Refused(INTERPRET_CLOSED, "The model evaluation service is closed.")
             if self._waiter_count >= EVAL_WAITERS_MAX:
-                raise Refused(
+                raise protocol.Refused(
                     INTERPRET_BUSY,
                     f"At most {EVAL_WAITERS_MAX} model evaluation requests can wait for a step.",
                 )
             if lane not in self._waiting and len(self._waiting) >= EVAL_KEYS_MAX:
-                raise Refused(
+                raise protocol.Refused(
                     INTERPRET_BUSY,
                     f"At most {EVAL_KEYS_MAX} keys of model evaluation can wait for a step "
                     "(live_interpretations_max).",
@@ -489,7 +473,7 @@ class WatchEvalService:
                         owner = "a view that the run shows"
                         break
         if owner is not None:
-            raise Refused(
+            raise protocol.Refused(
                 INTERPRET_REFUSED,
                 f"The reply view {view} of this key is already {owner}. Choose another key.",
             )
@@ -503,7 +487,7 @@ class WatchEvalService:
             with ring.lock:
                 count = len(views) + len(new - set(views))
             if count > MAX_VIEWS:
-                raise Refused(
+                raise protocol.Refused(
                     INTERPRET_REFUSED,
                     f"The reply view {view} would pass the {MAX_VIEWS} views of a session (wire_max_views). "
                     "A key names a requester, such as a panel, and its view stays for the run: reuse the keys "
@@ -605,7 +589,7 @@ class WatchEvalService:
                 if start is not None and full_occlusion:
                     _load_log.record("pen.checkpoint", result["eval_id"], start, result["step"])
                 if not protocol.bounded(result):
-                    raise Refused(
+                    raise protocol.Refused(
                         INTERPRET_RESULT_LIMIT,
                         "The model evaluation result exceeds the structured metadata limits.",
                     )
@@ -614,7 +598,7 @@ class WatchEvalService:
                     unique = {id(tensor): tensor for tensor in proposed.values()}
                     used = sum(tensor.numel() * tensor.element_size() for tensor in unique.values())
                     if used > _programs.PUBLISHED_BYTES_MAX:
-                        raise Refused(INTERPRET_RESULT_LIMIT, "The retained evaluation replies exceed the publication budget.")
+                        raise protocol.Refused(INTERPRET_RESULT_LIMIT, "The retained evaluation replies exceed the publication budget.")
                     owned = proposed
                 # The ring uses the run counter for a None override. Use the wire value for absence.
                 stamp = STAMP_ABSENT if result["step"] is None else result["step"]
@@ -685,7 +669,7 @@ class WatchEvalService:
                 if any(name.startswith(_OWNED_REPLY_PREFIXES) for name in safe_pub):
                     with self._lock:
                         if self._closed:
-                            raise Refused(INTERPRET_CLOSED, "The model evaluation service closed.")
+                            raise protocol.Refused(INTERPRET_CLOSED, "The model evaluation service closed.")
                         _publish._publish_many(safe_pub, versions=self._owned_publications)
                 elif safe_pub:
                     _publish._publish_many(safe_pub)
@@ -743,7 +727,7 @@ class WatchEvalService:
         decoded = protocol.decode_eval_payload(params, section=section)
         options = protocol.eval_options(params) if decoded is not None else None
         if decoded is None or options is None:
-            raise Refused(INTERPRET_BAD_REQUEST, "Invalid model evaluation input.")
+            raise protocol.Refused(INTERPRET_BAD_REQUEST, "Invalid model evaluation input.")
         shape, raw = decoded
         x_cpu = _bytes_to_tensor(shape, raw)
 
@@ -764,7 +748,7 @@ class WatchEvalService:
         if trace_id:
             _load_log.record("pen.occlusion", trace_id, start)
         if out is None or out.ndim != 2 or out.shape[0] != batch.shape[0] or out.shape[1] < 1:
-            raise Refused(
+            raise protocol.Refused(
                 INTERPRET_BAD_REQUEST,
                 "A scores reply needs a model output of shape [rows, classes].",
             )
@@ -804,7 +788,7 @@ class WatchEvalService:
             frame = pack_evaluation(eval_id, result["step"], tensors, single=single,
                                     parent=options.get("parent_eval_id"))
         except ValueError as error:
-            raise Refused(INTERPRET_RESULT_LIMIT, str(error)) from error
+            raise protocol.Refused(INTERPRET_RESULT_LIMIT, str(error)) from error
         if start is not None:
             _load_log.record("pen.copy", eval_id, start, result["step"])
         views = [view]
@@ -817,17 +801,17 @@ class WatchEvalService:
         import torch
 
         if out.ndim != 2 or out.shape[0] != 1:
-            raise Refused(INTERPRET_BAD_REQUEST, "Full occlusion needs one row of class scores.")
+            raise protocol.Refused(INTERPRET_BAD_REQUEST, "Full occlusion needs one row of class scores.")
         original = _log_probabilities(out)
         trace_id = options["eval_id"] if _load_log.enabled else None
         with _isolated(self._model, x.device):
             _, _, expanded = self._score_forward(x, options["expand"], trace_id)
         if expanded.shape[1] != original.shape[1]:
-            raise Refused(INTERPRET_BAD_REQUEST, "The occlusion batch changed the class count.")
+            raise protocol.Refused(INTERPRET_BAD_REQUEST, "The occlusion batch changed the class count.")
         # Use the original forward for row zero, as for the full classification.
         scores = torch.cat((original, expanded[1:]), dim=0)
         if not bool(torch.isfinite(scores).all()):
-            raise Refused(INTERPRET_BAD_REQUEST, "Full occlusion needs finite class scores.")
+            raise protocol.Refused(INTERPRET_BAD_REQUEST, "Full occlusion needs finite class scores.")
         return _score_table(scores, options["tag"], step)
 
     def _evaluate_full(self, x, options, step_num) -> tuple[dict, tuple]:
@@ -861,7 +845,7 @@ class WatchEvalService:
 
         out = _first_float_tensor(raw_out)
         if out is None or out.numel() == 0:
-            raise Refused(
+            raise protocol.Refused(
                 INTERPRET_BAD_REQUEST,
                 "The model forward pass did not produce a non-empty floating-point tensor.",
             )

@@ -31,7 +31,7 @@ When you call `serve()` without a custom token, the session generates a random 1
 
 During the handshake, the session and each viewer exchange `HELLO` and `WELCOME` flags under [Caliper Net 3.2](../reference/wire-protocol-3-2.md).
 
-The session advertises controls when `ServeOptions::control` or `ConnectOptions::control` is `true`, and it advertises `programs` when `programs` is `true` or enabled through `enable_programs(true)`. It advertises `interventions` only when enabled through `enable_interventions(true)`. Viewers that advertise `scene_pieces` receive packed 3.2 piece resources for scene geometry, while viewers without that flag receive cameras, transforms, class tables, and clears.
+The session advertises controls independently of the control option. For a direct viewer that supports controls, the server uses its control setting. For an upstream link, the hub must also grant control in its welcome message. The session advertises `programs` when `programs` is `true` or `enable_programs(true)` enables it. It advertises `interventions` only when enabled through `enable_interventions(true)`. Viewers that advertise `scene_pieces` receive packed 3.2 piece resources for scene geometry, while viewers without that flag receive cameras, transforms, class tables, and clears.
 
 ## Latest-Wins Snapshots and Data Views
 
@@ -43,9 +43,9 @@ If no viewer subscribes to a view, no network snapshot encodes for that view. A 
 
 ## Series History Buffer
 
-Scalar curves cannot drop samples without plot gaps. Every `series()` call appends float values to a retained ring buffer inside `NetSender` even before any viewer attaches.
+Scalar curves cannot drop samples without plot gaps. With a network sender active, `series()` appends values to its ring buffer before any viewer attaches.
 
-The default capacity is `kSeriesNetworkRetain` (`1,048,576` floats), and `ServeOptions::series_retain` or `ConnectOptions::series_retain` can adjust it down to the protocol floor of `4,096`. Each series wire message carries an absolute start index and all unsent values after the previous delta. A late viewer receives the retained history first and then continues seamlessly with live deltas.
+The default capacity is `kSeriesNetworkRetain` (`1,048,576` floats), and `ServeOptions::series_retain` or `ConnectOptions::series_retain` can adjust it down to the protocol floor of `4,096`. Each series message carries an absolute start index and a bounded chunk of retained values. An expired value can leave a gap. A late viewer receives the retained history first and then continues seamlessly with live deltas.
 
 ## Remote CUDA Streams
 
@@ -59,7 +59,7 @@ After the tunnel opens, attach Caliper App on macOS with `caliper --url <http-ur
 
 ## Security and Limits
 
-The network sender binds exclusively to `127.0.0.1` and accepts loopback connections only. HTTP requests must supply a loopback `Host` header, and WebSocket upgrades must supply both a valid session token and an allowed loopback `Origin` header.
+The network sender binds exclusively to `127.0.0.1` and accepts loopback connections only. HTTP requests must supply a loopback `Host` header. A WebSocket upgrade requires an allowed host and a valid session token. If the request includes `Origin`, the server also checks it.
 
 The shared HTTP listener uses the [nginx 1.28.0 defaults](https://github.com/nginx/nginx/blob/release-1.28.0/src/http/ngx_http_core_module.c).
 It allows 60 seconds for the complete request head and 60 seconds between body reads or response writes.
@@ -75,7 +75,7 @@ A blocked socket write uses the [nginx send timeout](https://nginx.org/en/docs/h
 | Limit | Default Value |
 |---|---|
 | Bind Address | `127.0.0.1` (loopback only) |
-| Max Concurrent Connections | `64` (`kDefaultMaxConnections`, via `ServeOptions::max_connections`) |
+| Viewer Admission Limit at the Hello Message | `64` (`kDefaultMaxConnections`, via `ServeOptions::max_connections`) |
 | Retained Series Capacity | `1,048,576` floats (`kSeriesNetworkRetain`, floor `4,096`) |
 | Scene Resource Split Size | `8` MiB per `RESOURCE` part |
 | Protocol Endpoint | `/v3/stream` (Caliper Net wire protocol 3.2) |

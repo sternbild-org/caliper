@@ -4,7 +4,7 @@
 // as a Ready kind = "blueprint" instrument, validates it in full and reads back the same blueprint
 // (src/runtime/instrument_host/instrument_blueprint.h). Built with CALIPER_WITH_BUILDER only.
 #include <doctest/doctest.h>
-#include "app/shell/demo_workspace.h"
+#include "app/builder/demo_files.h"
 #include "runtime/instrument_host/instrument_loader.h"
 #include "runtime/instrument_host/instrument_blueprint.h"
 #include "../support/test_temp.h"

@@ -757,6 +757,7 @@ add_executable(caliper
     src/app/application/demo_feature_probe.h
     src/app/application/demos.cpp
     src/app/application/frame_loop.cpp
+    src/app/application/instrument_start.h
     src/app/application/instruments.cpp
     src/app/application/live.cpp
     src/app/application/ui_drivers.cpp
@@ -768,7 +769,8 @@ add_executable(caliper
     src/app/pages/landing_screen.cpp
     src/app/pages/recent_workspaces.cpp
     src/app/pages/app_icon.cpp
-    src/app/pages/instrument_actions.cpp
+    src/app/builder/instrument_actions.cpp
+    src/app/builder/demo_navigation.cpp
     src/runtime/loading/workspace_loading.cpp
     src/app/pages/workspace_restore.cpp
     src/app/pages/workspace_tabs.cpp
@@ -776,7 +778,8 @@ add_executable(caliper
     # the instrument's frame, the jobs tray), drawn by the app and by
     # `caliper shot`, which renders it into an offscreen canvas and writes a PNG.
     src/app/pages/instrument_page.cpp
-    src/app/shell/shot.cpp
+    src/app/shot.cpp
+    src/app/shell/stop_request.cpp
     # Caliper API v0 for the app and for `caliper shot` (--api), and the
     # blueprint page's Open in browser, which hands the viewer's link to the
     # default browser.
@@ -1071,6 +1074,13 @@ if(BUILD_TESTS)
         add_test(NAME caliper_theme_colors_script COMMAND "${Python3_EXECUTABLE}"
             "${CMAKE_SOURCE_DIR}/tests/commands/tools/test_check_theme_colors.py")
         set_tests_properties(caliper_theme_colors caliper_theme_colors_script PROPERTIES LABELS "boundary" TIMEOUT 0)
+        # Dispatch outside the adapter would require binding edits for each new device.
+        add_test(NAME caliper_device_names COMMAND "${Python3_EXECUTABLE}"
+            "${CMAKE_SOURCE_DIR}/tools/check_device_names.py" --root "${CMAKE_SOURCE_DIR}")
+        add_test(NAME caliper_device_names_script COMMAND "${Python3_EXECUTABLE}"
+            "${CMAKE_SOURCE_DIR}/tests/commands/tools/test_check_device_names.py")
+        # The full scan must finish even when a busy machine delays the parser.
+        set_tests_properties(caliper_device_names caliper_device_names_script PROPERTIES LABELS "boundary" TIMEOUT 0)
         # caliper_registry: tools/registry.py validates and checks copies for
         # registry/versions.toml, registry/env.toml, registry/names.toml, and registry/limits.toml.
         # caliper_registry_script tests tools/registry.py.

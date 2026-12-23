@@ -128,6 +128,7 @@ class _Clock:
         return getattr(time, name)
 
 
+@pytest.mark.usefixtures("normal_pressure")
 def test_rate_limit(fake, monkeypatch):
     x = torch.rand(8, 8)
     clock = _Clock()
@@ -148,6 +149,7 @@ def test_rate_limit(fake, monkeypatch):
 # ---------------------------------------------------------------------------
 # slot choice
 # ---------------------------------------------------------------------------
+@pytest.mark.usefixtures("normal_pressure")
 def test_slot_choice_skips_published_reading_and_pending():
     tr = FakeTransport()
     ring = _ring.SnapshotRing(tr, rate=0)
@@ -342,6 +344,7 @@ def test_series_appends_every_call_and_wraps(fake, device, monkeypatch):
     assert fake.allocs[0][4] == 1                      # one slot (ViewSpec.slots == 1)
 
 
+@pytest.mark.usefixtures("normal_pressure")
 def test_series_never_consults_reading_slot():
     tr = FakeTransport(reading={0})
     route = caliper._attach_transport(tr, rate=0)

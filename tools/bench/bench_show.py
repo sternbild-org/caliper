@@ -51,7 +51,8 @@ from pathlib import Path
 import torch
 from workload import Workload
 
-from bench_live import parse_stats_lines, stop_viewer, window_stats
+from bench_live import parse_stats_lines, window_stats   # the viewer's --stats windows
+from process_end import end_processes   # bench_live adds its folder
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 RESULTS = os.path.join(HERE, "results")
@@ -301,7 +302,8 @@ def main() -> int:
     caliper.close()        # the window closes; the session's viewer keeps its last frame
     viewer_lat = []
     if sess is not None:
-        stop_viewer(sess.viewer)
+        if sess.viewer is not None:
+            end_processes(sess.viewer)       # SIGTERM: final stats line, latency log flushed
         try:
             with open(lat_log) as f:
                 viewer_lat = [tuple(float(x) for x in ln.split()) for ln in f if ln.strip()]

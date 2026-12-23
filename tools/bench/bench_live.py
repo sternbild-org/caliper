@@ -59,6 +59,9 @@ from pathlib import Path
 
 from caliper._env_gen import CALIPER_BENCH_KEEP_RAW, CALIPER_DATA_DIR
 
+sys.path.append(str(Path(__file__).resolve().parents[2] / "tests" / "support"))
+from process_end import end_processes   # noqa: E402
+
 HERE = Path(__file__).resolve().parent
 RESULTS = HERE / "results"
 
@@ -116,13 +119,6 @@ def parse_stats_lines(path: Path) -> list[dict]:
 _SPAWNED: list = []   # viewer Popen handles this process started
 
 
-def stop_viewer(viewer):
-    # SIGTERM asks the viewer to flush its latency log and final statistics.
-    if viewer is not None and viewer.poll() is None:
-        viewer.terminate()
-        viewer.wait()
-
-
 def teardown_viewer():
     """Benchmarks clean up after themselves: close the session and terminate
     every viewer this process spawned (users keep theirs; benchmarks must not)."""
@@ -131,8 +127,7 @@ def teardown_viewer():
         caliper.close()
     except Exception:
         pass
-    for p in _SPAWNED:
-        stop_viewer(p)
+    end_processes(*_SPAWNED)
 
 
 def open_session(viewer_args=(), viewer_log=None, launch=True):
@@ -152,7 +147,7 @@ def close_session(tr) -> None:
     import caliper
     v = tr.viewer
     caliper.close()
-    stop_viewer(v)
+    end_processes(v)
 
 
 def wait_viewer_attached(tr, step):

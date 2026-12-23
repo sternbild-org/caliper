@@ -81,7 +81,8 @@ Create an `ItemSpace` with `session.items()` to link selections across views. Pa
 ```cpp
 caliper::ItemSpaceOptions sp_opts;
 sp_opts.on_select = [](const std::vector<int64_t>& ids) {
-    // Runs on the pump thread; do not mutate model tensors in place.
+    // Viewer selections use the pump thread. Local selections use the caller's thread.
+    // Do not change model tensors in place.
 };
 sp_opts.details_json = [](const std::vector<int64_t>& ids) -> std::string {
     return R"({"fields":["id"],"items":[0],"values":[[0]]})";
@@ -98,4 +99,4 @@ sopts.items = "eval";
 session.show(probs, "predictions", sopts);
 ```
 
-Read `eval_space.selection()` from your loop, select items from C++ with `eval_space.select({0, 4, 7})`, or clear selection with `eval_space.clear()`. Keep `on_select` and `details_json` thread-safe because both run off the worker thread.
+Read `eval_space.selection()` from your loop, select items from C++ with `eval_space.select({0, 4, 7})`, or clear selection with `eval_space.clear()`. Keep both callbacks thread-safe. Viewer selections use the pump thread for `on_select`, but local selections use the caller's thread. A helper thread runs `details_json`.

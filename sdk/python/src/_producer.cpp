@@ -39,7 +39,7 @@ RegisteredThreadStates& device_states() {
     return states;
 }
 
-void collect_cuda() {
+void collect_stream() {
     for (const auto& state : device_states().devices) {
         std::string error;
         if (!state->storage->collect(&error))
@@ -55,7 +55,7 @@ std::shared_ptr<RegisteredDeviceState> device_state(int ordinal, DeviceAdapter* 
         adapter = select(Export::BackendBuffer | Export::SharedHandle, error);
         if (!adapter) raise(CALIPER_PRODUCER_UNSUPPORTED, caliper_codes::kProgramUnavailable, error);
     }
-    collect_cuda();
+    collect_stream();
     auto& devices = device_states().devices;
     const auto previous = std::find_if(devices.begin(), devices.end(), [ordinal, adapter](const auto& state) {
         return state->adapter == adapter && state->storage->device_ordinal() == ordinal;
@@ -303,7 +303,7 @@ nb::object capsule_of(nb::object tensor) {
     return capsule;
 }
 
-uint64_t cuda_generation(nb::object tensor) {
+uint64_t stream_generation(nb::object tensor) {
     nb::object capsule = capsule_of(std::move(tensor));
     DeviceAdapter* adapter;
     PoolView view = registered_view(*tensor_of_capsule(capsule), adapter);
@@ -361,9 +361,9 @@ nb::object output_capsule(std::shared_ptr<Allocation> owner, uint64_t offset, Ca
         raise(CALIPER_PRODUCER_REFUSED, caliper_codes::kProgramOutputMismatch,
               "The output view exceeds its allocation.");
     DLTensor& tensor = context->managed.dl_tensor;
-    const bool cuda = kind != CALIPER_DEV_CPU;
-    tensor.data = cuda ? reinterpret_cast<void*>(uintptr_t(allocation.device_base)) : allocation.host_base;
-    tensor.device = DLDevice{static_cast<DLDeviceType>(caliper::device::dlpack_type(kind)), cuda ? allocation.device_ordinal : 0};
+    const bool stream = kind != caliper::device::host_kind;
+    tensor.data = stream ? reinterpret_cast<void*>(uintptr_t(allocation.device_base)) : allocation.host_base;
+    tensor.device = DLDevice{static_cast<DLDeviceType>(caliper::device::dlpack_type(kind)), stream ? allocation.device_ordinal : 0};
     tensor.ndim = int(shape.size());
     tensor.dtype = dtype;
     tensor.shape = context->shape.empty() ? nullptr : context->shape.data();
@@ -377,7 +377,7 @@ nb::object output_capsule(std::shared_ptr<Allocation> owner, uint64_t offset, Ca
     return nb::steal(capsule);
 }
 
-nb::object cuda_empty(const std::vector<int64_t>& shape, std::string dtype, int ordinal) {
+nb::object stream_empty(const std::vector<int64_t>& shape, std::string dtype, int ordinal) {
     if (dtype.rfind("torch.", 0) == 0) dtype.erase(0, 6);
     struct Type { const char* name; uint8_t code, bits; } const types[] = {
         {"float32", kDLFloat, 32}, {"float16", kDLFloat, 16}, {"bfloat16", kDLBfloat, 16},
@@ -417,7 +417,7 @@ struct Output {
 struct BindingDevice {
     caliper_producer* rt_ = nullptr;
     std::shared_ptr<RegisteredDeviceState> runtime_;
-    void collect() { collect_cuda(); }
+    void collect() { collect_stream(); }
     void lost() { if (runtime_) runtime_->lost = true; }
     void release_device() {
         if (runtime_) {
@@ -433,7 +433,7 @@ struct BindingDevice {
                 (ordinal >= 0 && runtime_->storage->device_ordinal() != ordinal))
                 raise(CALIPER_PRODUCER_IMPORT_REFUSED, caliper_codes::kProgramImportRefused,
                       "The tensor is on another device than the runtime.");
-            collect_cuda();
+            collect_stream();
             return;
         }
         runtime_ = device_state(ordinal >= 0 ? ordinal : 0, adapter);
@@ -461,31 +461,31 @@ struct BindingDevice {
     }
 
     Output read_output(uint32_t program, const std::string& name, const std::string& device) {
-        const bool cuda = device == "cuda";
-        if (!cuda && device != "cpu")
+        const bool stream = device.empty() || device == caliper::device::description(runtime_->adapter->kind())->torch;
+        if (!stream && device != caliper::device::description(caliper::device::host_kind)->torch)
             raise(CALIPER_PRODUCER_ARGUMENT, caliper_codes::kProgramOutputMismatch,
-                  "device is 'cuda' or 'cpu'.");
+                  "The output must use the producer device or its host alias.");
         caliper_producer_linux::Output output;
         caliper_producer_error e{};
         const auto status = caliper_producer_linux::read_output(rt_, program, name.c_str(), &output, &e);
         if (status != CALIPER_PRODUCER_OK) raise(status, e);
-        return {std::move(output), cuda ? runtime_->adapter->kind() : CALIPER_DEV_CPU};
+        return {std::move(output), stream ? runtime_->adapter->kind() : caliper::device::host_kind};
     }
 };
 
 const char* define_device(nb::module_& m) {
-    m.def("cuda_empty", &cuda_empty, nb::arg("shape"), nb::arg("dtype"), nb::arg("device_index") = 0,
+    m.def("stream_empty", &stream_empty, nb::arg("shape"), nb::arg("dtype"), nb::arg("device_index") = 0,
           "Allocate a device holder that the Linux producer can import in place.");
-    m.def("cuda_generation", &cuda_generation, nb::arg("tensor"),
-          "Validate a CUDA view and return its allocation generation.");
-    m.def("collect_cuda", &collect_cuda, "Drain and release retired allocations on their owner thread.");
-    nb::class_<RegisteredPool>(m, "_CudaPool")
+    m.def("stream_generation", &stream_generation, nb::arg("tensor"),
+          "Validate a stream view and return its allocation generation.");
+    m.def("collect_stream", &collect_stream, "Drain and release retired allocations on their owner thread.");
+    nb::class_<RegisteredPool>(m, "_StreamPool")
         .def(nb::init<int>(), nb::arg("device_index"))
         .def("functions", &RegisteredPool::functions)
         .def("begin", &RegisteredPool::begin)
         .def("end", &RegisteredPool::end)
         .def("check", &RegisteredPool::check);
-    return "cuda";
+    return "";  // The first tensor selects the producer device.
 }
 }  // namespace
 

@@ -44,6 +44,6 @@ jobs:
       # Python unittest can exit successfully when it finds no cases.
       - run: |
           set -o pipefail
-          files=$(find tests/commands/tools -name 'test_*.py' ! -name test_boundaries.py | sort)
-          python -m unittest -v $files 2>&1 | tee "$RUNNER_TEMP/tools.log"
+          git ls-files -z -- 'tests/commands/tools/test_*.py' ':!tests/commands/tools/test_boundaries.py' \
+            | xargs -0 -r python -m unittest -v 2>&1 | tee "$RUNNER_TEMP/tools.log"
           grep -E '^Ran [1-9][0-9]* tests? in ' "$RUNNER_TEMP/tools.log"

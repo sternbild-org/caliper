@@ -10,7 +10,7 @@ This section states the target design of the test suite, and the suite does not 
 
 Tests follow the layers of [System Architecture](system-architecture.md#layers). A module keeps its unit tests in `src/<layer>/<module>/tests/`, and each module has one test target. Each registered device adapter is a module with tests in `src/compute/device/<name>/tests/`. Caliper CLI uses `src/cli/tests/` because the layer itself is the module. Packages and examples with their own build keep tests beside their sources. Rust also permits an inline `#[cfg(test)]` module because the compiler includes it only in the test build.
 
-Tests that span modules use `tests/commands/`, `tests/interface/`, `tests/acceptance/` or `tests/install/`. No test file sits loose at the top of `tests/`. A header that declares cases belongs with the tests of its kind because each program that includes it registers those cases. Shared fixtures, helpers and runners without cases go in `tests/support/`. A script that checks the CTest inventory is a build tool and stays with the CMake files of its module.
+Tests that span modules use `tests/commands/`, `tests/interface/`, `tests/acceptance/` or `tests/install/`. No test file sits loose at the top of `tests/`. Shared fixtures, helpers and runners without cases go in `tests/support/`. A script that takes the source tree as its `--root` option is a check tool. It stays in `tools/` when CTest runs it on this tree.
 
 The design has no shared test executable. Each case of `caliper_tests` belongs to the test target of its module.
 
@@ -76,6 +76,7 @@ Older tests carry time limits. The acceptance drivers take a limit (`--limit-s`)
 These rules apply to every new and changed test, together with the [Design Rules](#design-rules):
 
 - **Headless runs.** A test never shows or focuses a window. It uses the hidden app (`--hidden`), hidden test windows and headless browsers.
+- **Orderly ends.** A test ends its child processes with `end_child` or `end_process` in `tests/support/test_proc.h`, or with `end_processes` in `tests/support/process_end.py`. These helpers send SIGTERM and wait for the exit with no time limit. They send no SIGKILL, and a slow exit fails no test. If a process never exits, the [time limit of the job](ci.md#time-limits) ends the run. Only a test of a crash sends SIGKILL itself.
 - **Offline agents.** A test that starts Caliper AI or another agent sidecar sets `CALIPER_AGENT_OFFLINE=1` and never reaches the network interface of a real model.
 - **Own data folder.** Every test, preview and manual run of a test binary uses its own `CALIPER_DATA_DIR`, as [Test Data Location](#test-data-location) describes.
 - **No looser checks.** A change never loosens an existing check to pass. The pull request lists each changed expectation with its reason.
@@ -96,8 +97,15 @@ These rules apply to every new and changed test, together with the [Design Rules
 | Interpretability pieces | `tests/interface/interp_pieces/` | `ctest --test-dir cmake-build-release -L interp` | Runs `caliper_interp_piece_contracts`, `caliper_interp_layout_tests`, `caliper_interp_hover_tests`, and `caliper_interp_piece_gpu`. |
 | Inference entry contract | `src/core/runner/tests/test_inference_entry.py` | `pytest -q src/core/runner/tests/test_inference_entry.py` | CPU subprocess checks for `caliper.interp._entry` prompt isolation. |
 | Headless browser harness | `tests/interface/headless/` | `python -m pytest tests/interface/headless` | Headless Chromium and JupyterLab screenshot harness (`tests/support/headless/README.md`). |
-| Caliper JS Playwright | `web/test/` | `cd web && npx playwright test` | Runs `.spec.ts` files across `webgpu`, `swiftshader`, and `canvas2d` projects. |
+| Caliper JS | `sdk/js/tests/` | `npm test -w sdk/js` and `npm run test:browser -w sdk/js` | Protocol, controls, elements, replay and views |
+| Caliper Web | `web/test/` | `npm test -w web` and `npm run test:browser -w web` | Pages, audio and WebAssembly integration |
 | Shader and WGSL checks | `tools/shaders/`, `src/gpu/shaders/tests/`, `src/compute/programs/tests/` | `python3 tools/shaders/generate.py --check && python3 tools/shaders/validate_spirv.py` | Verifies generated MSL, SPIR-V, WGSL, and `caliper_wgsl_tests` (`-L wgsl`). |
+
+Run `npm ci` and `npm run typecheck` at the repository root.
+The Caliper JS project emits declarations because Caliper Web needs the types of its imports.
+Use `npm run typecheck -w sdk/js` for Caliper JS alone.
+Before the browser suites, run `npx playwright install chromium-headless-shell` and `npm run build:test` to prepare the shared harness.
+Both suites use the fixtures in `tests/support/browser/`.
 
 To run standalone pytest suites without `sdk/python/tests/conftest.py`, pass `--noconftest`. For example, run `pytest --noconftest -q sdk/python/tests/test_assets.py sdk/python/tests/test_wasm_scripts.py`.
 
@@ -304,7 +312,7 @@ CALIPER_SLOW_TESTS=1 ctest -L slow --output-on-failure
 
 `CALIPER_EXHAUSTIVE_RANGES=<n>` and `CALIPER_GPU_EXHAUSTIVE_CHUNKS=<n>` run only the first n ranges or chunks and then fail, and thus a small case shows the peak memory of a test before a full run.
 
-The browser rows, and `web/test/colormap.spec.ts`, which checks the TypeScript colormap of the Canvas 2D fallback, compare with vectors that the C++ generates. `caliper_colormap_cases <file>` writes the block, inputs and reference colors of each range, and `CALIPER_COLORMAP_CASES=<file>` passes them to Playwright, which skips those tests without it. The web workflow builds the tool with one compiler command and runs them.
+The browser rows, and `sdk/js/tests/colormap.spec.ts`, which checks the TypeScript colormap of the Canvas 2D fallback, compare with vectors that the C++ generates. `caliper_colormap_cases <file>` writes the block, inputs and reference colors of each range, and `CALIPER_COLORMAP_CASES=<file>` passes them to Playwright, which skips those tests without it. The web workflow builds the tool with one compiler command and runs them.
 
 ### Views Suite
 
@@ -335,18 +343,26 @@ The WebAssembly views of Caliper JS draw through the WebGPU backend of the graph
 
 The Playwright tests of Caliper JS run in three projects of headless Chromium: `webgpu` on the machine's GPU, `swiftshader` on the SwiftShader software adapter, and `canvas2d` with WebGPU off. The WebAssembly views draw in the two WebGPU projects. The own views of the `<caliper-view>` element, written in TypeScript, draw with Canvas 2D in all three, because they have no WebGPU path ([Renderer Selection](../web/browser-elements.md#renderer-selection)).
 
-- `web/test/views.spec.ts` checks every kind of the element's own views against known data, the color of every cell, pixel and point included.
-- `web/test/edges.spec.ts` checks the color of every colormap edge case in both renderers.
-- `web/test/points3d.spec.ts` checks the 3-D box, default camera, depth cues and rotate toggle in WebAssembly and Canvas 2D. Four WebGPU cases also compare the initial and replaced payload draws through `points@1`.
-- `web/test/renderer.spec.ts` and `web/test/fallback.spec.ts` check which renderer draws a view, with a stub of the loader of the WebAssembly views and without the loader.
+- `sdk/js/tests/views.spec.ts` checks every kind of the element's own views against known data, the color of every cell, pixel and point included.
+- `sdk/js/tests/edges.spec.ts` checks the color of every colormap edge case in both renderers.
+- `sdk/js/tests/points3d.spec.ts` checks the 3-D box, default camera, depth cues and rotate toggle in WebAssembly and Canvas 2D. Four WebGPU cases also compare the initial and replaced payload draws through `points@1`.
+- `sdk/js/tests/renderer.spec.ts` and `sdk/js/tests/fallback.spec.ts` check which renderer draws a view, with a stub of the loader of the WebAssembly views and without the loader.
 
-Software WebGPU on SwiftShader runs slower than hardware WebGPU, thus two Playwright suites have guards for it. In `web/test/gpu_marks.spec.ts`, the nightly lasso test calls `test.slow` on the `swiftshader` project to extend its deadline. This deadline belongs to the Playwright limit that [Old Tests](#old-tests) names. In `web/test/edges.spec.ts`, `elementPixels` reuses the single PNG capture on `swiftshader` in CI when the element bounds and pixel grid match.
+Software WebGPU on SwiftShader runs slower than hardware WebGPU, thus two Playwright suites have guards for it. In `web/test/gpu_marks.spec.ts`, the nightly lasso test calls `test.slow` on the `swiftshader` project to extend its deadline. This deadline belongs to the Playwright limit that [Old Tests](#old-tests) names. In `sdk/js/tests/edges.spec.ts`, `elementPixels` reuses the single PNG capture on `swiftshader` in CI when the element bounds and pixel grid match.
 
 ### Hidden Windows
 
-`caliper_gfx_tests` opens its window hidden and never shows or focuses it. On macOS the test process also shows no Dock icon and no menu bar. The suite starts GLFW through `tests/support/glfw_background.h`, which sets `GLFW_COCOA_MENUBAR` to false and sets the activation policy to `NSApplicationActivationPolicyProhibited` around `glfwInit()` (`src/app/platform/background_process.h`). One case in the suite checks that the policy still holds.
+`caliper_gfx_tests` and `caliper_export_tests` open their windows hidden and never show or focus them. The suites start GLFW through `tests/support/glfw_background.h`. On macOS this file selects the null platform of GLFW, whose windows are plain memory. The process then makes no window in the window server, shows no Dock icon and needs no login at the screen. One case in each suite checks the platform.
 
-Caliper App uses the same mechanism with `--hidden` or `CALIPER_HIDDEN=1` ([Hidden Window](../reference/cli.md#hidden-window)). The ctest entry `caliper_cli_app_hidden` (`src/app/api/tests/test_api.cpp`) starts the real app this way with `--api`. It uses every endpoint of [Caliper API](../agents/http-api.md) and checks that a capture is a PNG of the hidden framebuffer. It then closes the app with SIGTERM and checks that no process, file, or socket remains. Without a Metal device the entry is skipped.
+The Metal renderer makes no `CAMetalLayer` for a window that is hidden when the renderer starts. It draws the frames in its own texture and presents nothing. The same rule applies to Caliper App with `--hidden`. Thus these runs do not test the presentation of a frame.
+
+These tests need a native window, because it is what they test:
+
+- `sdk/python/tests/test_window_real.py` presents frames in a visible window. The variable `CALIPER_TEST_NO_WINDOW=1` skips it.
+- `caliper_cpp_embed_tests` presents frames in the view of a host window, which is the window mode of the Caliper C++ view part.
+- `caliper_mouse_latency_tests` sends native mouse events to a hidden window. It sets the activation policy to `NSApplicationActivationPolicyProhibited` around `glfwInit()` (`src/app/platform/background_process.h`), thus it has no Dock icon and no menu bar.
+
+Caliper App also uses the background activation policy with `--hidden` or `CALIPER_HIDDEN=1` ([Hidden Window](../reference/cli.md#hidden-window)). Its hidden window is a native window. On macOS the app needs a login at the screen, and without one it stops at once with a message. The ctest entry `caliper_cli_app_hidden` (`src/app/api/tests/test_api.cpp`) starts the real app this way with `--api`. It uses every endpoint of [Caliper API](../agents/http-api.md) and checks that a capture is a PNG of the hidden framebuffer. It then closes the app with SIGTERM and checks that no process, file, or socket remains. Without a Metal device the entry is skipped.
 
 ## Caliper C++ View Part and Live Streaming
 
@@ -403,6 +419,8 @@ The app-data guard backs this up ([Folders and Environment](../reference/folders
 `caliper_torch_tests` tests the torch adapter in `sdk/instrument/include/caliper/adapters/torch.hpp`. It links libtorch and exists only when torch is enabled, which keeps the torch link cost out of `caliper_tests`.
 
 ## Package and Boundary Tests
+
+`caliper_device_names` runs `python3 tools/check_device_names.py` on the sources of Caliper Py and Caliper C++. It checks device kinds, framework names and vendor names. Only `caliper/_device.py` reads the DLPack device type in Python. A second dispatch site would need an edit for each new device. The registry check verifies the generated tables and public constructors. The device check excludes those tables, the upstream DLPack header and tests. The `caliper_device_names_script` suite checks the rule.
 
 `caliper_sdk_install` (label `sdk`) proves that an instrument builds against Caliper SDK alone and cannot include `<caliper/embed.h>`. It installs the `sdk` component into a work folder and builds `tests/install/sdk_install_probe` and `examples/hello_world` with only `-DCMAKE_PREFIX_PATH` set. It runs the probe, checks the library and stamped manifest of `hello_world`, and fails if either build reads the source tree. It also builds an instrument that includes `caliper/embed.h` against every Caliper SDK target, and each build must fail. `tests/install/sdk_install_probe/run.cmake` holds the steps, and `CALIPER_SDK_PROBE_DIR` sets the work folder. See [Caliper SDK Package](../instruments/sdk-package.md).
 
@@ -606,7 +624,9 @@ The driver waits on events and published state, never for a fixed time. A terrai
 
 ## Interpretability Suites
 
-The interpretability suites in `tests/commands/interp/` verify model probes, transcoder dictionaries, memory admission, publication leases, text parameters, and the interpretation service on deterministic CPU fixtures with no downloads. Run the offline CPU suite with:
+The interpretability suites in `tests/commands/interp/` use deterministic fixtures with no downloads. They cover model probes, transcoder dictionaries, publication leases, text parameters, and the interpretation service. If the process exceeds its memory budget, the hosted loader must stop before the backend can allocate weights.
+
+Use this command for the offline suite. When MPS is available, `test_backend.py` also runs its small model fixture on MPS.
 
 ```bash
 PYTHONPATH=sdk/python CALIPER_AGENT_OFFLINE=1 CALIPER_TEST_RUN=1 HF_HUB_OFFLINE=1 \
@@ -648,6 +668,13 @@ Use the macros in `tests/support/gpu_skip.h` when you add a device test:
 End every GPU test binary with `CALIPER_GPU_TEST_MAIN()` instead of `DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN`. A bare `MESSAGE` followed by `return` reports the suite as passed even when zero assertions ran. Set `CALIPER_REQUIRE_GPU=1` on machines or CI lanes that must provide a GPU. Set `CALIPER_TEST_FORCE_NO_GPU=1` to exercise the skip path locally on a GPU machine.
 
 ## Test Hooks
+
+Both scripted UI drivers read each step condition from the last complete draw.
+A drain can finish a command before the next input pass.
+An unrelated job can keep the tray open after the command ends.
+The blueprint driver reads the command job state, the Jobs tray layout and the target rectangle from the same frame.
+It waits for the layout to settle before it moves the pointer.
+If the target moves after that, the driver refuses the press and reports both points.
 
 Several test-only environment variables control scripted UI input, approval decisions, Python checks, and frame logging. The user page [Folders and Environment](../reference/folders-and-environment.md) omits these hooks:
 
@@ -706,7 +733,7 @@ A CTest label selects a specific group:
 - `cli`: Command-line tests.
 - `shot`: `caliper shot` runs.
 - `sdk` and `embed`: Package install probes.
-- `boundary`: `caliper_host_names_no_instrument`, `caliper_theme_colors`, and `caliper_theme_colors_script`.
+- `boundary`: `caliper_host_names_no_instrument`, `caliper_theme_colors`, `caliper_theme_colors_script`, `caliper_device_names` and `caliper_device_names_script`.
 - `builder`: Builder module suites and app-session tests.
 - `interp`: Interpretability piece contract, layout, hover, and GPU tests.
 - `wgsl`: Runtime WGSL compiler C tests (`caliper_wgsl_tests`).

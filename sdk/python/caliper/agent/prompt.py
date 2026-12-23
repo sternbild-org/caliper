@@ -3,7 +3,7 @@
 It is one fixed text: no time, no session id, no user name and no setting is
 put into it, because it sits at the front of every request with the tools and
 is cached with them. What changes between sessions or turns travels in the
-messages. design/byok-agent.md gives its outline and the reasons.
+messages.
 """
 
 from caliper._names_gen import PRODUCT_TITLES
@@ -81,10 +81,10 @@ or write files directly, run programs, or reach the internet; if a request needs
 """
 
 
-# The system prompt of a widget session (design/widget-agent.md, How it stays an
-# ACP agent): shorter than the chat prompt, about one target, and as fixed as
-# it, so that for Claude the tools of one kind of target and this text form the
-# same cached prefix at every request. The target, the context bundle and the
+# The system prompt of a widget session: shorter than the chat prompt, about
+# one target, and as fixed as it, so that for Claude the tools of one kind of
+# target and this text form the same cached prefix at every request. The
+# target, the context bundle and the
 # request come in the prompt, after the cache breakpoint.
 WIDGET_SYSTEM_PROMPT = f"""\
 You are {PRODUCT_TITLES['agent']} in an inline widget session. {PRODUCT_TITLES['app']} is an application for \

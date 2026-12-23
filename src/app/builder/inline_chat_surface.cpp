@@ -485,8 +485,7 @@ void WidgetSurface::drop_preview() {
     show_full_diff_ = false;
     clear_shown();
     if (created_step_) {   // the blueprint.new it made
-        if (session_.ready()) undo_own_step(created_step_);
-        else pending_undo_ = created_step_;
+        pending_undo_ = session_.ready() ? undo_own_step(created_step_) : created_step_;
     }
     created_step_ = 0;
 }
@@ -506,10 +505,11 @@ std::uint64_t WidgetSurface::top_undo_step(std::string* label) {
 // API) is never undone in its place, and the new blueprint then stays. The list
 // and the undo run on the frame thread with the session free, and every
 // other origin's commands reach the session through the queue, which the app
-// drains between two frames, so nothing commits between them.
-void WidgetSurface::undo_own_step(std::uint64_t step) {
-    if (step == 0) return;
-    if (top_undo_step(nullptr) == step) session_.run("history.undo", json::object());
+// drains between two frames, so nothing commits between them. An edit of the
+// person that waits runs first, and update() then tries the step again.
+std::uint64_t WidgetSurface::undo_own_step(std::uint64_t step) {
+    if (step == 0 || top_undo_step(nullptr) != step) return 0;
+    return session_.run("history.undo", json::object()).error.code == caliper_codes::kCommandBusy ? step : 0;
 }
 
 void WidgetSurface::end_session() {
@@ -526,6 +526,10 @@ void WidgetSurface::accept() {
     }
     pending_commit_ = false;
     const CommandResult r = session_.run("preview.commit", {{"id", preview_}});
+    if (r.error.code == caliper_codes::kCommandBusy) {   // An edit of the person that waits runs first.
+        pending_commit_ = true;
+        return;
+    }
     if (!r.ok) {
         error_ = r.error;
         if (r.error.code == caliper_codes::kHistoryConflict) {
@@ -689,8 +693,7 @@ void WidgetSurface::update() {
     if (session_.ready()) {
         for (const std::string& id : pending_discards_) session_.run("preview.discard", {{"id", id}});
         pending_discards_.clear();
-        undo_own_step(pending_undo_);
-        pending_undo_ = 0;
+        pending_undo_ = undo_own_step(pending_undo_);
         if (!pending_turn_.empty() && state_ == WidgetState::running) {
             const std::string t = pending_turn_;
             pending_turn_.clear();

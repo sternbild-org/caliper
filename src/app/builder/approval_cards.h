@@ -180,7 +180,7 @@ struct ApprovalCard {
     bool review = false;                  // the pending approval carries a diff review
     std::vector<WidgetDiffLine> diff;     // the compact diff of the review
     std::string full_diff;                // its unified diff of the canonical TOML
-    std::vector<std::string> warnings;    // the validator's warnings, "code: message"
+    std::vector<std::string> warnings;    // the validator's warnings and a rule that was not saved, "code: message"
     std::vector<std::string> panels;      // the open blueprint's panels the edit changes or removes
     ApprovalState state = ApprovalState::waiting;
     // The card offers Allow once, Allow always for this session and Always

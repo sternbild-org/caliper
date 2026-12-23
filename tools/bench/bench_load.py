@@ -32,8 +32,8 @@ from class_separation_instrument import (  # noqa: E402
     McpClient,
     Skip,
     find_built,
-    stop_proc,
 )
+from process_end import end_processes  # noqa: E402
 
 TABS = ("digit_occlusion", "stroke_evidence", "decision_boundary", "spatial_robustness", "class_separation")
 # The first five live passes recorded publications up to 6.10 seconds after a
@@ -160,8 +160,7 @@ def hidden_session(args, work, ui):
         finally:
             if mcp:
                 mcp.close()
-                stop_proc(mcp.p)
-            stop_proc(app)
+            end_processes(mcp.p if mcp else None, app)
 
 
 def inventory(events):

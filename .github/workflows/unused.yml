@@ -15,9 +15,36 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  # A docs-only change cannot change which target holds a source file, thus it
+  # needs no native runner. The checker that Build also calls holds the path rule.
+  scope:
+    name: unused-scope
+    runs-on: ubuntu-latest
+    outputs:
+      native: ${{ steps.decide.outputs.native }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0  # The decision compares the checkout with the event base.
+      - id: decide
+        name: Decide native build scope
+        shell: bash
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
+        run: |
+          # The checker comes from the event base, thus a change cannot select its own jobs.
+          # An empty revision would read the checker of the change from the index.
+          result="$(git show "${BASE_SHA:?Missing event base}:tools/sanitizer_expectations.py" | python3 - --check-pr-paths "$BASE_SHA" HEAD)"
+          case "$result" in
+            native=true|native=false) echo "$result" >> "$GITHUB_OUTPUT" ;;
+            *) echo "::error::Invalid result from the path check."; exit 1 ;;
+          esac
+
   # The native platforms select different sources. The File API reports
   # target members after CMake resolves paths, variables and conditions.
   sources:
+    needs: scope
+    if: needs.scope.outputs.native == 'true'
     strategy:
       matrix:
         os: [macos-15, ubuntu-24.04-arm, windows-latest]
@@ -80,16 +107,15 @@ jobs:
       - uses: actions/upload-artifact@v7
         with:
           name: members-${{ runner.os }}
-          retention-days: 1  # Only the unused job of this run reads the lists.
+          retention-days: 1  # Only the membership job of this run reads the lists.
           path: ${{ runner.os }}.txt
           if-no-files-found: error
       - uses: ./.github/actions/native-sources
         with:
           mode: save
 
-  # The final check needs the union of all four configurations. Vulture and Knip
-  # need only the tracked files and their pinned tools on this runner.
-  unused:
+  # GitHub skips this job when it skips the sources job.
+  membership:
     needs: sources
     runs-on: ubuntu-latest
     steps:
@@ -106,15 +132,23 @@ jobs:
         run: |
           python tests/commands/tools/test_cmake_membership.py
           python tools/check_cmake_membership.py --check members/{Linux,macOS,Windows}.txt
+
+  # This job runs for each change, because the documentation folders also hold Python files.
+  unused:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'  # Minimum version of Caliper Py.
       - name: Vulture
         run: |
           python -m pip install --group unused
-          git ls-files -z '*.py' | xargs -0 python -m vulture
+          python tools/check_unused_python.py
       - uses: actions/setup-node@v7
         with:
           node-version: '26'  # Match the compiler and test environment of Caliper JS.
       - name: Knip
-        working-directory: web
         run: |
           npm ci --ignore-scripts
           npm run unused

@@ -88,6 +88,7 @@ add_executable(caliper_tests
 if(NOT TARGET ZLIB::ZLIB)
     find_package(ZLIB REQUIRED)
 endif()
+target_include_directories(caliper_tests PRIVATE support)
 target_link_libraries(caliper_tests PRIVATE doctest::doctest caliper::sdk caliper_host_lib
     caliper_tensor_bridge caliper::sdk_testing caliper::ui_stack ZLIB::ZLIB caliper_test_run_marker)
 # Wire protocol v3 networking (src/protocol/net): the codec against the golden
@@ -99,6 +100,7 @@ target_sources(caliper_tests PRIVATE commands/test_net_wire_32.cpp)
 target_sources(caliper_tests PRIVATE commands/test_audio_wire.cpp)
 if(NOT WIN32)
     target_sources(caliper_tests PRIVATE ../src/protocol/net/tests/test_net_ws.cpp commands/test_net_hub.cpp)
+    target_sources(caliper_tests PRIVATE ../src/protocol/net/tests/test_net_hub_pressure.cpp)
     target_sources(caliper_tests PRIVATE ../src/protocol/net/tests/test_net_hub_32.cpp)   # the scenes of the 3.2 draft
 endif()
 target_link_libraries(caliper_tests PRIVATE caliper_net)
@@ -125,6 +127,9 @@ target_sources(caliper_tests PRIVATE ../src/runtime/ui/tests/test_dock_layout.cp
 # The work area a page's bars leave, and when the jobs tray takes its strip
 # (src/runtime/ui/work_area.h, header-only), on a headless ImGui context.
 target_sources(caliper_tests PRIVATE ../src/runtime/ui/tests/test_work_area.cpp)
+# The stop request that a signal handler makes for the frame loops (src/app/shell/stop_request.h).
+target_sources(caliper_tests PRIVATE ../src/app/shell/tests/test_stop_request.cpp
+    ${CMAKE_SOURCE_DIR}/src/app/shell/stop_request.cpp)
 # The instrument search order, copies of one id, and the command line
 # (src/cli/cli.h); the acceptance check for instruments built outside the
 # core runs only when CALIPER_TEST_INSTRUMENT_DIR is set.
@@ -921,10 +926,11 @@ endif()
 target_sources(caliper_live_tests PRIVATE interface/test_live_net.cpp)
 # The app's program host over the builder session (AppProgramHost in
 # live_programs.h): the status items of program.status and the `program`
-# events. Only this file sees the builder half of the header.
+# events. Only this file sees the builder half of the header. The live catalog
+# is for the step history case of interface/test_live_net.cpp.
 if(CALIPER_WITH_BUILDER)
     target_sources(caliper_live_tests PRIVATE ../src/runtime/live/tests/test_live_programs_host.cpp)
-    target_link_libraries(caliper_live_tests PRIVATE caliper_builder_session)
+    target_link_libraries(caliper_live_tests PRIVATE caliper_builder_session caliper_catalog_providers)
 endif()
 # The 3.1 golden frames (tests/support/fixtures/wire_v3/v3_1) that the native source
 # must tolerate.

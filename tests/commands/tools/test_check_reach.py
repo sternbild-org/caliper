@@ -12,6 +12,26 @@ import check_reach  # noqa: E402
 
 
 class ReachTests(unittest.TestCase):
+    def test_unit_selection_keeps_excluded_files_in_their_own_job(self):
+        root = "tests/commands/tools"
+        boundary = f"{root}/test_boundaries.py"
+        selection = (f"git ls-files -z -- {root}/test_check_reach.py {boundary} ':!{boundary}' "
+                     "| xargs -0 -r python -m unittest -v")
+        cases = set(check_reach.unit_selection(selection))
+        self.assertIn(f"{root}/test_check_reach.py::ReachTests.{self.id().split('.')[-1]}", cases)
+        self.assertEqual({case.partition("::")[0] for case in cases}, {f"{root}/test_check_reach.py"})
+        self.assertEqual(list(check_reach.unit_selection(f"python -m unittest {boundary}")), [boundary])
+
+    @patch.object(check_reach, "tracked", return_value=[])
+    @patch.object(check_reach, "browser_cases", return_value=["view.spec.ts:1:1"])
+    def test_browser_lanes_select_their_own_workspaces(self, cases, _tracked):
+        command = ("npm run test:browser ${{ inputs.nightly && '--workspace web' || '--workspaces' }} -- "
+                   "${{ inputs.nightly && '--grep @nightly' || '--grep-invert @nightly' }} --project=canvas2d")
+        rows = check_reach.browser_suites([("browser", command)])
+        self.assertEqual(rows["web/test/view.spec.ts:1:1"], {"browser (merge)", "browser (nightly)"})
+        self.assertEqual(rows["sdk/js/tests/view.spec.ts:1:1"], {"browser (merge)"})
+        cases.assert_any_call("sdk/js", ["--grep-invert", "@nightly", "--project=canvas2d"])
+
     def test_only_the_selected_kind_and_its_parents_have_a_job(self):
         config = {
             "configurePresets": [{"name": "base", "hidden": True}, {"name": "app", "inherits": "base"}],

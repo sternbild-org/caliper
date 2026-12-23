@@ -134,8 +134,8 @@ public:
 
 // ---- the compact diff -------------------------------------------------------------------
 
-// WidgetDiffLine and widget_compact_diff() are in diff_card.h, which the
-// approval cards share.
+// widget_compact_diff() is in diff_card.h, which the approval cards share.
+// WidgetDiffLine is in chat_conversation.h.
 
 // ---- the state machine ------------------------------------------------------------------
 
@@ -296,7 +296,7 @@ private:
     void draw_block(const WidgetRect& panel, float strip, const ImRect& band, bool row);
     void drop_preview();
     std::uint64_t top_undo_step(std::string* label);
-    void undo_own_step(std::uint64_t step);
+    std::uint64_t undo_own_step(std::uint64_t step);  // the step while it waits for its turn, else 0
     void end_session();
     void reset_turn();
     void enter(WidgetState s);

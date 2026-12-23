@@ -468,9 +468,8 @@ jobs:
             python3 tools/build_wasm.py --build-dir "$RUNNER_TEMP/draw-parity-wasm" \
               --out "$RUNNER_TEMP/draw-parity-views"
           fi
-          cd web
           npm ci
-          node build.mjs
+          npm run build
           npx playwright install chromium-headless-shell
       # The Viewer and session tests run the MNIST example on MPS with the Python modules and Chromium above.
       # Hosted macOS runners expose no GPU for PyTorch MPS. The step logs a notice for a missing Metal or

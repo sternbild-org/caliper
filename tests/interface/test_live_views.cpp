@@ -92,9 +92,15 @@ struct Core {
     }
     ~Core() { if (core) caliper_core_shutdown(core); }
     void frames(int n) { for (int i = 0; i < n; ++i) caliper_core_frame(core); }
+    bool remove(const char* name) { return caliper_core_live_view_remove(core, name) == 1; }
     bool read_done(const char* name) const { return caliper_core_live_view_read_done(core, name) == 1; }
     const char* err() const { return caliper_core_last_error(core); }
 };
+
+// The ImGui window that draws `name`.
+ImGuiWindow* window(const std::string& name) {
+    return ImGui::FindWindowByName((name + "###caliper.view." + name).c_str());
+}
 
 CaliperTensor tensor(void* data, CaliperDType dt, std::vector<int64_t> shape,
                      CaliperDeviceKind dev) {
@@ -1064,6 +1070,35 @@ TEST_CASE("live_views/windows: every kind draws windowed with hover and drag inp
 }
 
 // ---------------------------------------------------------------------------
+TEST_CASE("live_views/windows: a view that replaces another takes its cell and draws in its first frame") {
+    Core c(320, 240);
+    if (!c.gpu) CALIPER_SKIP_NO_GPU("no embeddable Metal GPU: " << c.err());
+    // The layout that an earlier start with the same data folder saved. ImGui hides the first frame of
+    // a window whose size comes from the saved layout.
+    ImGui::LoadIniSettingsFromMemory("[Window][caliper.view.second]\nPos=100,90\nSize=120,100\n");
+    std::vector<float> values = ramp(8, 8);
+    CaliperTensor t = tensor(values.data(), CALIPER_DT_F32, {8, 8}, CALIPER_DEV_CPU);
+
+    CaliperLiveSnapshot first = snap("first", CALIPER_LIVE_KIND_HEATMAP, &t);
+    REQUIRE(caliper_core_live_apply(c.core, &first) == 1);
+    c.frames(1);
+    const ImGuiWindow* w = window("first");
+    REQUIRE(w);
+    const ImVec2 pos = w->Pos, size = w->Size;
+
+    REQUIRE(c.remove("first"));
+    CaliperLiveSnapshot second = snap("second", CALIPER_LIVE_KIND_HEATMAP, &t);
+    REQUIRE(caliper_core_live_apply(c.core, &second) == 1);
+    c.frames(1);
+    w = window("second");
+    REQUIRE(w);
+    CHECK_FALSE(w->Hidden);
+    CHECK(w->Pos.x == pos.x);
+    CHECK(w->Pos.y == pos.y);
+    CHECK(w->Size.x == size.x);
+    CHECK(w->Size.y == size.y);
+}
+
 TEST_CASE("live_views/interaction: a drag in the plot pans the view and leaves its window; "
           "the title bar moves the window; the wheel zooms; a double click fits and follows") {
     Core c(960, 720);
@@ -1112,7 +1147,6 @@ TEST_CASE("live_views/interaction: a drag in the plot pans the view and leaves i
         for (int k = 1; k <= 4; ++k) move(x + dx * k / 4, y + dy * k / 4);
         button(false);
     };
-    auto window = [](const char* label) { return ImGui::FindWindowByName(label); };
     auto window_of = [](const caliper_live_views::View* v) {
         return std::vector<double>(v->geo_window, v->geo_window + 4);
     };
@@ -1121,7 +1155,7 @@ TEST_CASE("live_views/interaction: a drag in the plot pans the view and leaves i
     caliper_live_views::View* hv = caliper_live_views::find(c.core, "heat");
     REQUIRE(hv != nullptr);
     REQUIRE(hv->geo_valid);
-    ImGuiWindow* hw = window("heat###caliper.view.heat");
+    ImGuiWindow* hw = window("heat");
     REQUIRE(hw != nullptr);
     const ImVec2 hpos = hw->Pos;
     const std::vector<double> fit = window_of(hv);
@@ -1154,7 +1188,7 @@ TEST_CASE("live_views/interaction: a drag in the plot pans the view and leaves i
     REQUIRE(lv != nullptr);
     REQUIRE(lv->geo_valid);
     CHECK(lv->follow);
-    ImGuiWindow* lw = window("loss###caliper.view.loss");
+    ImGuiWindow* lw = window("loss");
     REQUIRE(lw != nullptr);
     const ImVec2 lpos = lw->Pos;
     const std::vector<double> lfit = window_of(lv);
@@ -1843,7 +1877,7 @@ TEST_CASE("live_views/scene: the up mode and the scale bar option survive a clos
     REQUIRE(sv->switch_up(cs::Axis::PosZ));
     sv->set_scale_bar(false);
     c.frames(2);
-    REQUIRE(caliper_core_live_view_remove(c.core, "world") == 1);
+    REQUIRE(c.remove("world"));
     CHECK(caliper_live_views::scene_view(c.core, "world") == nullptr);
     // Opened again, now with the scene's up at -y: the remembered mode wins, and the option stays off.
     sv = open_scene(c.core, "-y");
@@ -1861,7 +1895,7 @@ TEST_CASE("live_views/scene: the up mode and the scale bar option survive a clos
     CHECK(std::get<cs::Orbit>(sv->camera()).up == cs::Axis::NegY);
     CHECK_FALSE(sv->scale_bar_on());
     // Closed after the reset, it opens about the scene's up again.
-    REQUIRE(caliper_core_live_view_remove(c.core, "world") == 1);
+    REQUIRE(c.remove("world"));
     sv = open_scene(c.core, "+z");
     c.frames(2);
     CHECK(sv->up_mode() == cs::Axis::PosZ);

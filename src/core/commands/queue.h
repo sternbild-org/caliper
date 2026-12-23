@@ -60,7 +60,7 @@ public:
     CommandQueue& operator=(const CommandQueue&) = delete;
 
     std::future<CommandResult> submit(CommandInvocation invocation);
-    // Synchronous clients use the same FIFO. A frame cannot wait for its own readback.
+    // A headless owner runs the earlier work first. A frame takes the next turn, but not for its own readback.
     CommandResult invoke(CommandInvocation invocation);
     void bind_to_current_thread(std::function<bool()> frame_ready = {});
     // A headless server with blocking clients needs an independent drain.
@@ -102,6 +102,7 @@ private:
         std::promise<CommandResult> promise;
         bool follow = false;
         bool barrier = false;
+        bool window_edit = false; // The person changes the workspace in the window. A later change stays behind it.
         bool reissue = true; // A queued approval can replace a stale card with a fresh request.
         std::function<void()> reply;
     };

@@ -24,7 +24,7 @@ endif()
 
 set(_chat_dir ${CMAKE_SOURCE_DIR}/src/app/builder)
 add_library(caliper_side_chat STATIC
-    ${_chat_dir}/chat_conversation.cpp
+    ${CMAKE_SOURCE_DIR}/src/app/chat/chat_conversation.cpp
     ${_chat_dir}/side_chat.cpp
     ${_chat_dir}/side_chat_agents.cpp
     ${_chat_dir}/side_chat_layout.cpp
