@@ -784,7 +784,7 @@ TEST_CASE("app session: a pending stream waits for the command job end on the dr
     CHECK(journal.events.front().ok);
 }
 
-TEST_CASE("app session: a window launch reaches the host on the drain and the next frame reaches another client") {
+TEST_CASE("app session: a window launch reaches Caliper App on the drain and the next frame reaches another client") {
     TempDir t("window-launch");
     std::string shown;
     std::ostringstream err;
