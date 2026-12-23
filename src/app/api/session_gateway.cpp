@@ -180,7 +180,7 @@ RequestInvocation request_invocation(CommandRequest request) {
     if (*origin == CommandOrigin::agent || *origin == CommandOrigin::ui) r.invocation.client = std::move(request.client);
     if (*origin == CommandOrigin::ui) {
         // The context of the person's control, which the server takes from
-        // the browser session token only, as the app window sets it.
+        // the browser access token only, as the app window sets it.
         r.invocation.source_panel = std::move(request.source_panel);
         r.invocation.parameter_drag = request.parameter_drag;
         r.invocation.control_attachment = std::move(request.control_attachment);

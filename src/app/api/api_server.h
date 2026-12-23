@@ -16,7 +16,7 @@
 //   POST /v0/commands/{name}            run a command; the args object is the body
 //   GET  /v0/approvals/{id}             what became of a command that needed approval
 //   GET  /v0/blueprint                       the browser viewer of blueprint-based instruments, a page
-//   POST /v0/session                    the page exchanges its launch code for the browser session token
+//   POST /v0/session                    the page exchanges its launch code for the browser access token
 //   DELETE /v0/session                  the page ends its browser session as it closes
 //
 // THE COMMAND LAYER. The last three are served only while a CommandGateway
@@ -31,7 +31,7 @@
 // TOKENS), never a header: X-Caliper-Origin is ignored, so no request can
 // claim an origin its token does not have. X-Caliper-Group gives its group,
 // and X-Caliper-Preview the id of a stacked preview that its edits apply to.
-// The browser session token can supply a source panel and a run attachment
+// The browser access token can supply a source panel and a run attachment
 // with percent encoding. X-Caliper-Parameter-Drag marks a value before release.
 // Other clients cannot suppress the journal record with this header.
 // All origins receive command.needs_approval and the ID at once. Read
@@ -198,7 +198,7 @@ inline constexpr char kSourcePanelHeader[] = "x-caliper-source-panel";
 inline constexpr char kParameterDragHeader[] = "x-caliper-parameter-drag";
 inline constexpr char kControlAttachmentHeader[] = "x-caliper-control-attachment";
 
-// The commands the browser session token runs: those that the app's own UI
+// The commands the browser access token runs: those that the app's own UI
 // issues, or writes the same state as, on an instrument page, in the Runs
 // panel and in the project tabs, and the person's decision on a review card.
 // The native UI writes most of this state directly; the command named here
@@ -456,7 +456,7 @@ public:
     // the log (the page came back to the app, the page closed, quit); its
     // tokens are then 401 on every endpoint. stop() ends it too.
     void end_session(const std::string& why);
-    // True while a browser session token is valid.
+    // True while a browser access token is valid.
     bool session_open() const;
     std::string base_url() const;      // http://127.0.0.1:<port>/v0
     std::string stream_url() const;    // ws://127.0.0.1:<port>/v3/stream (no token)

@@ -57,7 +57,7 @@ struct CommandRequest : CommandSource {
     std::string preview;       // from X-Caliper-Preview: a stacked preview's id; "" for none
     // The interface context of a control that the person changed in the
     // browser window (api_server.h, THE COMMAND LAYER). The server takes it
-    // from the browser session token only.
+    // from the browser access token only.
     std::string source_panel;
     bool parameter_drag = false;
     std::optional<std::string> control_attachment;

@@ -888,7 +888,7 @@ TEST_CASE("api: the viewer token passes only the blueprint page and the page's r
 namespace {
 
 const std::string kLaunch = "api_launch_code-0123456789abcdefgh";    // the link's launch code
-const std::string kSession = "api_session_token-0123456789abcdef";   // the browser session token
+const std::string kSession = "api_session_token-0123456789abcdef";   // the browser access token
 const std::string kAsset = "api_asset_token-0123456789abcdefghi";     // its asset token
 
 // The commands of the app's own instrument page, Runs panel, project tabs and
@@ -986,7 +986,7 @@ TEST_CASE("api: the launch code opens only the page and its exchange") {
                 with_viewer).status == 403);
 }
 
-TEST_CASE("api: the browser session token runs only the commands of the person's own instrument page, Runs panel, tabs and cards") {
+TEST_CASE("api: the browser access token runs only the commands of the person's own instrument page, Runs panel, tabs and cards") {
     using caliper_api::check;
     const caliper_api::TokenTable t = browser_tokens();
     const auto as_session = std::make_pair(std::string("authorization"), "Bearer " + kSession);
@@ -1070,7 +1070,7 @@ TEST_CASE("api: only a browser session can send the context of a control") {
         CAPTURE(h.first);
         const caliper_api::Verdict other = check(req("POST", "/v0/commands/run.set_param", {as_api, json, len, h}), t, true);
         CHECK(other.status == 400);
-        CHECK(other.message.find("requires a browser session token") != std::string::npos);
+        CHECK(other.message.find("requires a browser access token") != std::string::npos);
         CHECK(check(req("POST", "/v0/commands/run.set_param", {as_session, json, len, h, h}), t, true).status == 400);
     }
     CHECK(check(req("POST", "/v0/commands/run.set_param", {as_session, json, len, {"x-caliper-parameter-drag", "yes"}}), t, true)

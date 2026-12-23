@@ -444,7 +444,7 @@ bool control_context(const HttpRequest& r, bool person_window, Verdict* v) {
         if (n == 0 || (person_window && n == 1)) continue;
         v->status = 400;
         v->message = person_window ? std::string("Send the ") + h + " header only once."
-                                   : std::string("The ") + h + " header requires a browser session token.";
+                                   : std::string("The ") + h + " header requires a browser access token.";
         return false;
     }
     std::string panel, attachment;
@@ -485,7 +485,7 @@ Verdict check_browser_session(const HttpRequest& r, const Routed& routed, const 
         // The read-only link's page asks too, with the viewer token, and learns
         // that it reads as the viewer (on_request), without a refused request.
         if (rt == Route::Session && !(origin == "viewer" && r.method == "POST"))
-            return refuse("/v0/session takes the launch code of a browser link (POST) or the browser session token (DELETE)");
+            return refuse("/v0/session takes the launch code of a browser link (POST) or the browser access token (DELETE)");
         return v;
     }
     // Another loopback page never uses them, even when it has one.
@@ -499,7 +499,7 @@ Verdict check_browser_session(const HttpRequest& r, const Routed& routed, const 
                         rt == Route::BlueprintPage || rt == Route::Audio || rt == Route::Capture ||
                         (rt == Route::Session && r.method == "DELETE");
         if (!ok)
-            return refuse("the browser session token runs only the commands of the app's own instrument page, Runs "
+            return refuse("the browser access token runs only the commands of the app's own instrument page, Runs "
                           "panel, project tabs and review cards");
     }
     return v;
@@ -548,7 +548,7 @@ Verdict check(const HttpRequest& r, const TokenTable& tokens, bool command_layer
     const std::string token_origin = tokens.find(r, query_ok, &token_client,
                                                  &v.agent_turn, &v.turn_open, &from_query, &presented,
                                                  &v.connection);
-    // The browser session token never travels in an address, and a used code
+    // The browser access token never travels in an address, and a used code
     // reaches only the exchange, which revokes its session (THE BROWSER SESSION).
     if (token_origin.empty() || (token_origin == "ui" && from_query) ||
         (token_origin == "used" && !(rt == Route::Session && r.method == "POST"))) {
