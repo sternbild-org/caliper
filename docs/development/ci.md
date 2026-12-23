@@ -99,6 +99,8 @@ A person or an agent can cancel a run whose log shows no progress. A cancellatio
 | macOS | `macos-15` (Apple Silicon) | Prebuilt `arm64` archive | Metal backend. MPS cases also need PyTorch MPS. | Enabled (`CALIPER_WITH_BUILDER=ON`) with C++ and Python suites |
 | Windows | `windows-latest` (MSVC) | Prebuilt CPU archive | Vulkan through `volk` with fetched `Vulkan-Headers`, and `glslang` in-tree. `USE_CUDA` turns off without a toolkit | Disabled by default (`CALIPER_WITH_BUILDER=OFF`) |
 
+The Windows job builds `caliper_agent_platform_tests` without the builder. It checks that the process, pipe and key store services return the specified errors. With the builder enabled, the ACP and agent suites run those cases.
+
 On macOS, `tools/check_macos_min.py` fails unless `caliper`, `caliper-viewer`, `libcaliper_cpp.dylib`, `libcaliper_producer.dylib`, `libcaliper_embed.dylib`, and binaries built with Caliper SDK target macOS 14.0. The `Browser views` wheel job checks the wheel platform tag and bundled binaries in the same way. On Windows, `tests/CMakeLists.txt` copies LibTorch DLLs beside test binaries because Windows has no rpath.
 
 The macOS and Windows jobs in `.github/workflows/build.yml` use these core steps. The external SDK probes run only in the merge lane.

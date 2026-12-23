@@ -325,6 +325,10 @@ if(CALIPER_WITH_BUILDER)
         target_link_libraries(caliper-interpret-command-host PRIVATE caliper_runner caliper_builder_session_host caliper_ui_vm)
         target_compile_features(caliper-interpret-command-host PRIVATE cxx_std_17)
     endif()
+elseif(WIN32 AND BUILD_TESTS AND CALIPER_BUILD_agent)
+    # The default Windows build omits the builder. Its agent services must
+    # still report that process channels and the key store are unavailable.
+    add_subdirectory(src/agent/sidecar)
 endif()
 if(CALIPER_BUILD_gpu)
     add_subdirectory(src/gpu)

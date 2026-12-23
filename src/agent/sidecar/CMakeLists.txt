@@ -49,6 +49,27 @@ else()
         COMPILE_DEFINITIONS "CALIPER_STORE_REASON=\"${_store_reason}\"")
 endif()
 
+# The sidecar and the native key store use the same provider IDs and key variables.
+get_filename_component(_caliper_repo_root "${CMAKE_CURRENT_LIST_DIR}/../../.." ABSOLUTE)
+set(_presets "${_caliper_repo_root}/sdk/python/caliper/agent/presets.json")
+file(READ "${_presets}" CALIPER_PRESETS_JSON)
+configure_file(presets_json.h.in "${CMAKE_CURRENT_BINARY_DIR}/generated/caliper_builder/presets_json.h" @ONLY)
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${_presets}")
+
+if(WIN32 AND NOT TARGET caliper_builder_acp)
+    # Only the refusal cases need these sources without the builder libraries.
+    caliper_fetch_nlohmann_json()
+    caliper_module_tests(agent_platform SOURCES
+        ${_agent_sources} tests/platform/test_store_unsupported.cpp
+        ../acp/platform/channel_win.cpp ../acp/tests/platform/test_spawn_win.cpp
+        ../../core/platform/subprocess.cpp ../../core/platform/subprocess_win.cpp
+        ../../core/commands/sha256.cpp
+        LIBS nlohmann_json::nlohmann_json)
+    target_include_directories(caliper_agent_platform_tests PRIVATE
+        "${_caliper_repo_root}/src" "${CMAKE_CURRENT_BINARY_DIR}/generated")
+    return()
+endif()
+
 add_library(caliper_builder_agent STATIC ${_agent_sources})
 target_include_directories(caliper_builder_agent
     PUBLIC "${CALIPER_BUILDER_INCLUDE_ROOT}"
@@ -57,13 +78,6 @@ target_link_libraries(caliper_builder_agent PUBLIC caliper_builder_acp)
 target_compile_features(caliper_builder_agent PUBLIC cxx_std_17)
 # The layers above include only these headers (tools/boundaries/includes/deps.py).
 set_target_properties(caliper_builder_agent PROPERTIES PUBLIC_HEADER "key_store.h")
-# The provider presets, which caliper-agent reads at start, embedded in the key
-# store (key_store.cpp) so that both know the same ids and key variables; the
-# SHA-256 of a Custom entry's base URL comes from the commands library.
-set(_presets "${_caliper_repo_root}/sdk/python/caliper/agent/presets.json")
-file(READ "${_presets}" CALIPER_PRESETS_JSON)
-configure_file(presets_json.h.in "${CMAKE_CURRENT_BINARY_DIR}/generated/caliper_builder/presets_json.h" @ONLY)
-set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${_presets}")
 target_include_directories(caliper_builder_agent PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated")
 target_link_libraries(caliper_builder_agent PRIVATE caliper_builder_commands nlohmann_json::nlohmann_json)
 if(APPLE)
