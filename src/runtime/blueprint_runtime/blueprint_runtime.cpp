@@ -1,6 +1,7 @@
 // blueprint_runtime.cpp: the blueprint runtime (blueprint_runtime.h): the look, the
 // textures, the drawing of each primitive and the runtime that lays a blueprint
 // out and keeps its panels' data.
+#include "runtime/ui/control_press.h"
 #include "runtime/blueprint_runtime/blueprint_runtime.h"
 #include "runtime/blueprint_runtime/platform/frame_binding.h"
 #include "runtime/interface_engine/platform/schedule.h"
@@ -5113,7 +5114,7 @@ void BlueprintRuntime::draw(const ImRect& area, const BlueprintLook& L) {
                 if (sliced_frames() && ui_states_->live) info.allow_approve = false;
                 std::vector<caliper_ui::UiWidgetRect> review_widgets;
                 const bool approved = caliper_ui::draw_ui_foreign_review_card(
-                    f.content.Min, f.content.Max, info, to_ui_look(L), &review_widgets);
+                    f.content.Min, f.content.Max, info, to_ui_look(L), &review_widgets, lp.id);
                 for (const auto& w : review_widgets) {
                     if (w.label == "Approve piece") {
                         ui_states_->foreign_approve_rects[lp.id] = ImRect(

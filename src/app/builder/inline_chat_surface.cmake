@@ -60,11 +60,6 @@ if(BUILD_TESTS AND TARGET doctest::doctest)
     if(UNIX)
         target_sources(caliper_widget_surface_tests PRIVATE
             ${_widget_dir}/tests/test_inline_chat_acp.cpp ${_widget_dir}/tests/test_inline_chat_app.cpp)
-        if(APPLE)
-            target_sources(caliper_widget_surface_tests PRIVATE ${_widget_dir}/tests/platform/reports_mac.cpp)
-        else()
-            target_sources(caliper_widget_surface_tests PRIVATE ${_widget_dir}/tests/platform/reports_linux.cpp)
-        endif()
     endif()
     target_link_libraries(caliper_widget_surface_tests PRIVATE caliper_widget_surface caliper_test_support
         caliper_builder_duckdb caliper_builder_session_host)

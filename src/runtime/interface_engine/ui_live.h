@@ -20,6 +20,7 @@ public:
     virtual void stop() = 0;
     virtual void clear() = 0;
     virtual bool pressed() = 0;
+    virtual bool control_visible() const = 0;
     virtual bool busy() const = 0;
     virtual std::optional<bool> compiled() const = 0;
     // A placement lives only across the current display pass. The worker

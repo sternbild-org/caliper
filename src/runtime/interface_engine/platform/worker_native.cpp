@@ -1,3 +1,4 @@
+#include "runtime/ui/control_press.h"
 #include "runtime/interface_engine/ui_live.h"
 
 #include "runtime/interface_engine/ui_service.h"
@@ -103,6 +104,7 @@ public:
     void stop() override;
     void clear() override;
     bool pressed() override;
+    bool control_visible() const override { return control_frame_ == ImGui::GetFrameCount(); }
     bool busy() const override;
     std::optional<bool> compiled() const override;
     UiPanelDrawOutput draw(ImVec2 min, ImVec2 max, const UiFrameInput& input, const UiLookColors& look,
@@ -121,6 +123,7 @@ private:
         UiPieceReplay pixels;
         UiPieceInput::HitRect pen{};
         UiPanelDrawOutput output;
+        std::string activation;
         std::shared_ptr<UiFrameInput> sources;
         nlohmann::json display_states = nlohmann::json::object();
         std::shared_ptr<const UiSceneProvider::SourceSnapshot> scene;
@@ -192,6 +195,7 @@ struct LiveWorker::Generation {
     UiPlotAppearanceHistory plots;
     UiDiagnostic error;
     UiFrameInput input;
+    std::string activation;
     nlohmann::json display_states = nlohmann::json::object();
     UiPanelDrawOutput output;
     std::set<std::string> state_reads;
@@ -264,7 +268,10 @@ struct LiveWorker::Generation {
             backend.plot3d_store = &context->plots3d;
             backend.set_table_font(table_font ? table_font : ImGui::GetFont());
             backend.body_capture.start(*body);
+            ControlPress press;
+            if (!activation.empty()) press.offer(activation);
             result = vm.frame(input, backend);
+            if (!press.finish()) activation.clear();
             if (result.ok() && !service.stop) {
                 backend.body_capture.pause();
                 content = std::move(backend.body_capture);
@@ -438,6 +445,7 @@ void LiveWorker::dispatch(const UiPieceContextScope& parent, const ImGuiViewport
     job.min = min;
     job.max = max;
     job.output = {};
+    job.activation = ControlPress::panel_request(input.panel_id);
     job.collect = retry_;
     job.output.retried_after_gc = retry_;
     if (input.width <= 0) input.width = max.x - min.x;
@@ -608,6 +616,7 @@ void LiveWorker::receive(ImGuiContext& display, UiPanelDrawOutput& out, Placemen
     }
     candidate_.pixels = std::move(pixels);
     candidate_.output = std::move(result);
+    candidate_.activation = std::move(job.activation);
     candidate_.sources = std::make_shared<UiFrameInput>(std::move(input));
     candidate_.display_states = std::move(job.display_states);
     candidate_.state_reads = std::move(job.state_reads);
@@ -705,6 +714,7 @@ void LiveWorker::promote(ImVec2 min, const ImRect& surface, const UiFrameInput& 
         if (!filter.skipped_mask_spaces.empty())
             provider_->skip_key_mask_merge(filter.skipped_mask_spaces);
     }
+    if (!filter.dropped_effects) ControlPress::acknowledge(candidate_.activation);
     shown_ = std::move(candidate_);
     candidate_ = {};
     std::vector<UiPieceOverlay> overlays;

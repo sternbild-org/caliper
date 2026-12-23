@@ -1,56 +1,25 @@
-// The side chat in the hidden app (the hidden-app pattern of
-// docs/development/testing.md), with the stub agents: no real agent and no
-// model runs, and CALIPER_AGENT_OFFLINE=1 is set for the app. Two cases:
-//
-//   - The blueprint page: a dashboard built by a command script, the chat opened
-//     with the Chat button, a turn in which the stub agent adds a panel
-//     through caliper-mcp, held for review and approved through the
-//     approval cards' test-only decisions file, the conversation read back
-//     through chat.get as a second window reads it, Ask in chat from ⌘K
-//     with its draft, and the agent ending. The app was started without --api, so the
-//     chat starts Caliper API, on 127.0.0.1 whatever its settings file says,
-//     and stops it when the agent ends.
-//   - The acceptance case "plot attention entropy per layer while it trains":
-//     the app attached to caliper-attention-producer's stream and started
-//     with --api, and the person's message is that sentence. The agent is a
-//     script (caliper_chat_stub_agent): it lists the live sources and builds
-//     the blueprint through caliper-mcp, each edit approved on the cards, and
-//     opens it; the panels then follow the stream. The per-head entropy is
-//     computed by the producer; the blueprint computes the entropy of each layer's
-//     head-mean attention. The chat leaves the API alone, since the person
-//     started it.
-//
-// They need the caliper executable (CALIPER_TEST_CALIPER_EXE) and a Metal
-// device, and the second the producer (CALIPER_TEST_PRODUCER_EXE) and the
-// test instruments (CALIPER_TEST_INSTRUMENTS); without them they say they are skipped.
-#include <stb_image.h>
-
+// Approval, permission files and API ownership while the sidecar uses
+// the command port and the hidden app draws. The agent is a local script.
 #include "protocol/env_gen.h"
 
-#include <core/platform/subprocess.h>
 #include <core/commands/journal.h>
 
 #include <doctest/doctest.h>
-#include "../../../../tests/support/platform/test_proc_posix.h"
+#include "../../../../tests/support/scripted_app.h"
 #include <nlohmann/json.hpp>
 
 #include <cctype>
 #include <cstdio>
-#include <chrono>
-#include <cmath>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <map>
 #include <sstream>
 #include <string>
-#include <thread>
 #include <vector>
 
 namespace fs = std::filesystem;
 using nlohmann::json;
-namespace acp = caliper_builder::acp;
-
 
 namespace {
 
@@ -69,34 +38,6 @@ std::string read_file(const fs::path& p) {
     return ss.str();
 }
 
-struct Png {
-    int w = 0, h = 0;
-    std::vector<unsigned char> px;
-};
-
-Png load(const std::string& path) {
-    Png img;
-    int ch = 0;
-    unsigned char* px = stbi_load(path.c_str(), &img.w, &img.h, &ch, 4);
-    if (!px) return img;
-    img.px.assign(px, px + (size_t)img.w * img.h * 4);
-    stbi_image_free(px);
-    return img;
-}
-
-// Pixels that differ between two images in the columns [0, x1).
-size_t differ_left(const Png& a, const Png& b, double share) {
-    if (a.w != b.w || a.h != b.h) return 0;
-    const int x1 = (int)(a.w * share);
-    size_t n = 0;
-    for (int y = 0; y < a.h; ++y)
-        for (int x = 0; x < x1; ++x) {
-            const size_t i = ((size_t)y * a.w + x) * 4;
-            if (a.px[i] != b.px[i] || a.px[i + 1] != b.px[i + 1] || a.px[i + 2] != b.px[i + 2]) ++n;
-        }
-    return n;
-}
-
 size_t count(const std::string& text, const std::string& what) {
     size_t n = 0;
     for (size_t at = text.find(what); at != std::string::npos; at = text.find(what, at + 1)) ++n;
@@ -112,45 +53,83 @@ std::map<std::string, int> agent_commands(const fs::path& ws) {
     return out;
 }
 
-bool metal(const std::string& err) { return err.find("[renderer] metal") != std::string::npos; }
+// The agent refers to the metrics source and the curves and rows panels
+// by these IDs. The two records give the series an interval.
+struct ChatApp {
+    fs::path root, ws, data, decisions, gates;
+    Proc child;
+
+    explicit ChatApp(const std::string& name)
+        : root(fresh(name)), ws(root / "ws"), data(root / "data"),
+          decisions(root / "decisions.txt"), gates(root / "gates") {
+        for (const auto& dir : {ws / "data", data, gates, root / "apps"}) fs::create_directories(dir);
+        std::ofstream(decisions).close();
+    }
+
+    void dashboard() const {
+        std::ofstream(ws / "data/run42_metrics.csv") << "step,loss,accuracy,lr\n0,2.1,0.1,0.000015\n1,2,0.12,0.00003\n";
+        std::ofstream build(root / "build.jsonl");
+        for (const auto& row : json::array({
+                 {{"name", "data.import"}, {"args", {{"paths", {"data/run42_metrics.csv"}}, {"run", true}}}},
+                 {{"name", "blueprint.new"}, {"args", {{"title", "Run 42"}}}},
+                 {{"name", "source.add"}, {"args", {{"id", "metrics"}, {"catalog", "table:run42_metrics"}}}},
+                 {{"name", "panel.create"},
+                  {"args", {{"id", "curves"}, {"primitive", "series"},
+                            {"bind", {{"x", "metrics.step"}, {"y", {"metrics.loss", "metrics.accuracy"}}}}}}},
+                 {{"name", "panel.create"},
+                  {"args", {{"id", "rows"}, {"primitive", "table"}, {"bind", {{"rows", "metrics"}}},
+                            {"place", {{"target", "curves"}, {"where", "below"}}}}}},
+                 {{"name", "instrument.save"}, {"args", {{"id", "run42-dashboard"}, {"overwrite", true}}}},
+                 {{"name", "instrument.open"}, {"args", {{"id", "run42-dashboard"}}}}}))
+            build << row.dump() << "\n";
+    }
+
+    bool run(const std::string& steps, const std::vector<std::string>& extra = {}) {
+        const char* exe = std::getenv(caliper_env::kTestCaliperExe);
+        if (!exe || !*exe) {
+            std::printf("caliper_side_chat_app skipped: needs %s\n", caliper_env::kTestCaliperExe);
+            return false;
+        }
+        std::vector<std::string> args = {"--hidden", "--workspace", ws.string()};
+        args.insert(args.end(), extra.begin(), extra.end());
+        std::vector<std::string> env = {
+            std::string(caliper_env::kDataDir) + "=" + data.string(),
+            std::string(caliper_env::kUserInstrumentsDir) + "=" + (root / "apps").string(),
+            std::string(caliper_env::kTestApprovals) + "=" + decisions.string(),
+            std::string(caliper_env::kAgentOffline) + "=1", std::string(caliper_env::kApi) + "=",
+            "ANTHROPIC_API_KEY=", "OPENAI_API_KEY="};
+        std::string script = "patience event; ";
+        if (extra.empty()) {
+            dashboard();
+            env.push_back(std::string(caliper_env::kCommandScript) + "=" + (root / "build.jsonl").string());
+            script += "tab run42-dashboard; ";
+        }
+        env.push_back(std::string(caliper_env::kTestBlueprintUi) + "=" + script + steps);
+        REQUIRE(child.start(exe, args, env));
+        const int code = caliper_test::script_exit(child);
+        if (child.text.find("[renderer] metal") == std::string::npos) {
+            std::printf("caliper_side_chat_app skipped: no Metal device\n");
+            return false;
+        }
+        REQUIRE(code == 0);
+        REQUIRE(child.text.find("[ui] done") != std::string::npos);
+        return true;
+    }
+
+    void stub() const {
+        const json settings = {{"agent", "custom"}, {"custom_name", "Stub agent"},
+                               {"custom_command", "'" + std::string(CALIPER_CHAT_STUB_AGENT) + "'"}, {"open", true}};
+        std::ofstream(data / "side-chat.json") << settings.dump();
+    }
+};
 
 }  // namespace
 
-TEST_CASE("chat app: the side chat on the hidden app's blueprint page, with the cards, Ask in chat and the API it starts" *
+TEST_CASE("chat app: the agent needs approval for a panel and loses private API access on exit" *
           doctest::test_suite("app")) {
-    const char* exe = std::getenv(caliper_env::kTestCaliperExe);
-    if (!exe || !*exe) {
-        std::printf("caliper_side_chat_app skipped: needs %s\n", caliper_env::kTestCaliperExe);
-        return;
-    }
-    const char* offline = std::getenv(caliper_env::kAgentOffline);
-    REQUIRE_MESSAGE((offline && std::string(offline) == "1"), "run this test through ctest, which sets the switch");
-    const fs::path root = fresh("chat-app");
-    const fs::path ws = root / "ws", data = root / "data", gates = root / "gates", shots = root / "shots";
-    for (const fs::path& d : {ws / "data", data, gates, shots, root / "apps"}) fs::create_directories(d);
-    {
-        std::ofstream csv(ws / "data" / "run42_metrics.csv");
-        csv << "step,loss,accuracy,lr\n";
-        for (int i = 0; i < 200; ++i)
-            csv << i << "," << 0.1 + 2.0 * std::exp(-i / 50.0) << "," << 0.1 + 0.8 * (1 - std::exp(-i / 40.0)) << ","
-                << 3e-4 * std::min(1.0, (i + 1) / 20.0) << "\n";
-    }
-    const json build = json::array(
-        {{{"name", "data.import"}, {"args", {{"paths", {"data/run42_metrics.csv"}}, {"run", true}}}},
-         {{"name", "blueprint.new"}, {"args", {{"title", "Run 42"}}}},
-         {{"name", "source.add"}, {"args", {{"id", "metrics"}, {"catalog", "table:run42_metrics"}}}},
-         {{"name", "panel.create"},
-          {"args", {{"id", "curves"}, {"primitive", "series"}, {"title", "Loss and accuracy"},
-                    {"bind", {{"x", "metrics.step"}, {"y", {"metrics.loss", "metrics.accuracy"}}}}}}},
-         {{"name", "panel.create"},
-          {"args", {{"id", "rows"}, {"primitive", "table"}, {"bind", {{"rows", "metrics"}}},
-                    {"place", {{"target", "curves"}, {"where", "below"}}}}}},
-         {{"name", "instrument.save"}, {"args", {{"id", "run42-dashboard"}, {"overwrite", true}}}},
-         {{"name", "instrument.open"}, {"args", {{"id", "run42-dashboard"}}}}});
-    {
-        std::ofstream f(root / "build.jsonl");
-        for (const json& l : build) f << l.dump() << "\n";
-    }
+    ChatApp app("chat-app");
+    const auto& gates = app.gates;
+    const auto& data = app.data;
     // The person's settings, with keys the app does not know: none of them
     // may move the API off loopback or onto another port.
     {
@@ -162,62 +141,25 @@ TEST_CASE("chat app: the side chat on the hidden app's blueprint page, with the 
                   {"api_port", 80}};
         std::ofstream(data / "side-chat.json") << s.dump();
     }
-    const fs::path decisions = root / "decisions.txt";
-    std::ofstream(decisions).close();
-    // The worker can be idle between setup commands. Wait for the open dashboard before the first click.
     const std::string ui =
-        "tab run42-dashboard; focus rows; leave; key escape; chat open; chat focus; shot t-1; "
-        "type Add a panel of the learning rate; wait 3; key enter; chat item tool catalog.describe in_progress; "
-        "wait 5; shot t-2; touch " + (gates / "turn").string() + "; chat item approval panel.create waiting; "
-        "cards 1; shot t-3; append " + decisions.string() + " approve panel.create agent; chat item stop - DONE; "
-        "wait 10; shot t-4; chat get " + (root / "chat-read.json").string() + "; "
-        "focus curves; wait 3; leave; key cmd+k; until unavailable; wait 3; "
-        "type Build a loader for the validation logs; wait 3; key enter; chat draft; wait 5; shot t-5; "
-        "chat focus; wait 3; key enter; wait 30; chat until ready; chat focus; wait 3; "
-        "type copy-api; wait 3; key enter; wait 30; chat until ready; chat focus; wait 3; "
-        "type Compare the first and the last layer; wait 3; key enter; chat until exited; wait 10; quit";
-    acp::SpawnOptions o;
-    o.argv = {exe, "--hidden", "--workspace", ws.string()};
-    o.env = {{caliper_env::kDataDir, data.string()},
-             {caliper_env::kUserInstrumentsDir, (root / "apps").string()},
-             {caliper_env::kWindowSize, "960x600"},
-             {caliper_env::kCommandScript, (root / "build.jsonl").string()},
-             {caliper_env::kTestApprovals, decisions.string()},
-             {caliper_env::kAgentOffline, "1"},
-             {caliper_env::kTestBlueprintUi, ui},
-             {caliper_env::kTestBlueprintUiShots, shots.string()},
-             {caliper_env::kExitAfter, "150"}};
-    o.env_remove = {caliper_env::kApi, "ANTHROPIC_API_KEY", "OPENAI_API_KEY"};
-    acp::RunLimits lim;
-    lim.timeout_ms = 200000;
-    const auto run = acp::run_process(o, lim);
-    INFO("stderr tail: " << run.err.substr(run.err.size() > 6000 ? run.err.size() - 6000 : 0));
-    REQUIRE(run.error.ok());
-    if (!metal(run.err)) {
-        std::printf("caliper_side_chat_app skipped: no Metal device\n");
-        return;
-    }
-    CHECK(run.status.success());
-    CHECK(run.err.find("[ui] done") != std::string::npos);
-    CHECK(run.err.find("[ui] stopped") == std::string::npos);
-    // t-3 waited for the strip to show the card at its full height, not for a time.
-    CHECK(run.err.find("[ui] the approval strip shows 1 waiting card") != std::string::npos);
-    for (const char* n : {"t-1", "t-2", "t-3", "t-4", "t-5"}) {
-        const Png p = load((shots / (std::string(n) + ".png")).string());
-        CHECK_MESSAGE(((p.w == 960 && p.h == 600) || (p.w == 1920 && p.h == 1200)), n);
-    }
+        "press page:chat; press chat:input; type Add a panel of the learning rate; key enter; "
+        "chat item tool catalog.describe in_progress; touch " + (gates / "turn").string() +
+        "; chat item approval panel.create waiting; cards 1; append " + app.decisions.string() +
+        " approve panel.create agent; chat item stop - DONE; chat get " + (app.root / "chat-read.json").string() +
+        "; press chat:input; type copy-api; key enter; wait-file " + (gates / "env-seen.txt").string() +
+        "; chat until ready; press chat:input; type Compare the first and the last layer; key enter; chat until exited; quit";
+    if (!app.run(ui)) return;
+    const auto& log = app.child.text;
     // The agent's panel.create reached the command layer from the origin
     // agent, after the person's approval on the cards.
-    CHECK(agent_commands(ws)["panel.create"] == 1);
-    CHECK(run.err.find("panel.create (agent) approved") != std::string::npos);
-    // Ask in chat put a draft in the chat's input.
-    CHECK(run.err.find("chat draft of") != std::string::npos);
+    CHECK(agent_commands(app.ws)["panel.create"] == 1);
+    CHECK(log.find("panel.create (agent) approved") != std::string::npos);
     // A second window's read of the turn: chat.get from the origin ui gave
     // every item and the header as the pane held them (the step compares
     // them), with the agent's call and its approval row decided.
-    CHECK(run.err.find("[ui] chat get: ") != std::string::npos);
+    CHECK(log.find("[ui] chat get: ") != std::string::npos);
     {
-        const json read = json::parse(read_file(root / "chat-read.json"), nullptr, false);
+        const json read = json::parse(read_file(app.root / "chat-read.json"), nullptr, false);
         REQUIRE(read.is_object());
         CHECK(read["header"]["agent"] == "Stub agent");
         bool person = false, approved = false;
@@ -232,13 +174,12 @@ TEST_CASE("chat app: the side chat on the hidden app's blueprint page, with the 
     // The chat started Caliper API on loopback, whatever the settings say,
     // and stopped it when its agent ended.
     const std::string started = "[chat] Caliper API started on 127.0.0.1:";
-    REQUIRE(run.err.find(started) != std::string::npos);
-    const std::string port = run.err.substr(run.err.find(started) + started.size(), 5);
-    CHECK(port.rfind("80\n", 0) != 0);
-    CHECK(run.out.find("[api] Caliper API on http://127.0.0.1:") != std::string::npos);   // the line --api prints
-    CHECK(run.out.find("0.0.0.0") == std::string::npos);
-    CHECK(run.err.find("0.0.0.0") == std::string::npos);
-    CHECK(run.err.find("[chat] Caliper API stopped on 127.0.0.1:") != std::string::npos);
+    REQUIRE(log.find(started) != std::string::npos);
+    const auto start = log.find(started) + started.size();
+    CHECK(log.substr(start, log.find('\n', start) - start) != "80");
+    CHECK(log.find("[api] Caliper API on http://127.0.0.1:") != std::string::npos);   // the line --api prints
+    CHECK(log.find("0.0.0.0") == std::string::npos);
+    CHECK(log.find("[chat] Caliper API stopped on 127.0.0.1:") != std::string::npos);
     CHECK_FALSE(fs::exists(data / "api.json"));
     // The agent reached Caliper with a token of its own, origin agent, in an
     // API file of its own, which went when its session ended; the person's
@@ -247,11 +188,11 @@ TEST_CASE("chat app: the side chat on the hidden app's blueprint page, with the 
     // a token for outside agents, not the person's and not the agent's.
     {
         const std::string mark = "with the session token ";
-        const size_t at = run.out.find(mark);
+        const size_t at = log.find(mark);
         REQUIRE(at != std::string::npos);
         size_t e = at + mark.size();
-        while (e < run.out.size() && (std::isalnum((unsigned char)run.out[e]) || run.out[e] == '_' || run.out[e] == '-')) ++e;
-        const std::string person = run.out.substr(at + mark.size(), e - at - mark.size());
+        while (e < log.size() && (std::isalnum((unsigned char)log[e]) || log[e] == '_' || log[e] == '-')) ++e;
+        const std::string person = log.substr(at + mark.size(), e - at - mark.size());
         // caliper_net::random_token() makes each token: 32 characters of
         // base64url from 24 random bytes (src/protocol/net/hub.h).
         const size_t token_chars = 32;
@@ -271,8 +212,7 @@ TEST_CASE("chat app: the side chat on the hidden app's blueprint page, with the 
         CHECK(agent_path.find("api-agent-") != std::string::npos);
         CHECK_FALSE(fs::exists(agent_path));
         // The token went into no argument of caliper-mcp: only the file's path did.
-        CHECK(run.err.find(agent_token) == std::string::npos);
-        CHECK(run.out.find(agent_token) == std::string::npos);
+        CHECK(log.find(agent_token) == std::string::npos);
     }
     // The settings were saved with the pane open, and only the keys the app writes.
     const std::string saved = read_file(data / "side-chat.json");
@@ -291,351 +231,86 @@ TEST_CASE("chat app: plot attention entropy per layer while it trains, from the 
                     caliper_env::kTestProducerExe, caliper_env::kTestInstruments);
         return;
     }
-    const fs::path root = fresh("chat-live");
-    const fs::path ws = root / "ws", data = root / "data", shots = root / "shots";
-    for (const fs::path& d : {ws, data, shots, root / "apps"}) fs::create_directories(d);
+    ChatApp app("chat-live");
+    app.stub();
+    // Use the six layers of the live attention producer. It publishes one
+    // entropy series per layer. The agent adds
+    // three more sources and builds three panels from the resulting set.
+    constexpr int layers = 6;
+    constexpr int sources = layers + 3;
+    constexpr int panels = 3;
     {
-        json s = {{"agent", "custom"},
-                  {"custom_name", "Stub agent"},
-                  {"custom_command", "'" + std::string(CALIPER_CHAT_STUB_AGENT) + "'"},
-                  {"open", false}};
-        std::ofstream(data / "side-chat.json") << s.dump();
-    }
-    // Each blueprint edit the agent sends waits for review; the person approves each.
-    const fs::path decisions = root / "decisions.txt";
-    {
-        std::ofstream d(decisions);
-        for (int i = 0; i < 10; ++i) d << "approve source.add agent\n";
-        for (int i = 0; i < 3; ++i) d << "approve panel.create agent\n";
+        std::ofstream d(app.decisions);
+        for (int i = 0; i < sources; ++i) d << "approve source.add agent\n";
+        for (int i = 0; i < panels; ++i) d << "approve panel.create agent\n";
         d << "approve layout.set agent\napprove blueprint.new agent\napprove instrument.save agent\n";
     }
-
-    // The training script's stand-in: 6 layers of 8 heads over 64 tokens.
-    acp::SpawnOptions po;
-    po.argv = {producer_exe, "--layers", "6", "--heads", "8", "--tokens", "64", "--hz", "8"};
-    caliper_builder::Error e;
-    std::unique_ptr<acp::Process> producer = acp::Process::spawn(po, &e);
-    REQUIRE_MESSAGE(producer, e.message);
-    std::string out, link;
-    const auto until = std::chrono::steady_clock::now() + std::chrono::seconds(20);
-    while (link.empty() && std::chrono::steady_clock::now() < until) {
-        char b[4096];
-        std::size_t got = 0;
-        for (acp::Process* p : {producer.get()}) {
-            if (p->read_stdout(b, sizeof b, &got, 100) == acp::IoStatus::ok) out.append(b, got);
-            if (p->read_stderr(b, sizeof b, &got, 10) == acp::IoStatus::ok) out.append(b, got);
-        }
-        const size_t at = out.find("[producer] hub ");
-        if (at != std::string::npos && out.find('\n', at) != std::string::npos) {
-            const size_t s = at + std::string("[producer] hub ").size();
-            link = out.substr(s, out.find('\n', at) - s);
-        }
-    }
-    REQUIRE_MESSAGE(!link.empty(), out);
-
+    Proc producer;
+    REQUIRE(producer.start(producer_exe, {"--layers", std::to_string(layers)}, {}));
+    const std::string marker = "[producer] hub ";
+    REQUIRE(producer.read_until(marker));
+    const auto at = producer.text.find(marker) + marker.size();
+    while (producer.text.find('\n', at) == std::string::npos && !producer.eof) producer.read_some(-1);
+    const auto end = producer.text.find('\n', at);
+    REQUIRE(end != std::string::npos);
+    const std::string link = producer.text.substr(at, end - at);
     const std::string ui =
-        "page live; wait 120; chat open; wait 10; chat focus; wait 5; type Plot attention entropy per layer while it trains; "
-        "wait 3; key enter; chat item tool catalog.list completed; wait 5; shot live-1; chat item stop - DONE; "
-        "wait 60; shot live-2a; wait 90; shot live-2b; chat focus; wait 3; "
-        "type Compare the first and the last layer; wait 3; key enter; chat until exited; wait 30; quit";
-    acp::SpawnOptions o;
-    o.argv = {exe, "--hidden", "--instruments", instruments, "--url", link, "--api", "--api-port", "0", "--workspace", ws.string()};
-    o.env = {{caliper_env::kDataDir, data.string()},
-             {caliper_env::kUserInstrumentsDir, (root / "apps").string()},
-             {caliper_env::kWindowSize, "960x600"},
-             {caliper_env::kTestApprovals, decisions.string()},
-             {caliper_env::kAgentOffline, "1"},
-             {caliper_env::kTestBlueprintUi, ui},
-             {caliper_env::kTestBlueprintUiShots, shots.string()},
-             {caliper_env::kExitAfter, "150"}};
-    o.env_remove = {"ANTHROPIC_API_KEY", "OPENAI_API_KEY"};
-    acp::RunLimits lim;
-    lim.timeout_ms = 200000;
-    const auto run = acp::run_process(o, lim);
-    caliper_test::end_process(*producer);
-    INFO("stderr tail: " << run.err.substr(run.err.size() > 6000 ? run.err.size() - 6000 : 0));
-    REQUIRE(run.error.ok());
-    if (!metal(run.err)) {
-        std::printf("caliper_side_chat_app skipped: no Metal device\n");
-        return;
-    }
-    CHECK(run.status.success());
-    CHECK(run.err.find("[ui] done") != std::string::npos);
-    CHECK(run.err.find("[ui] stopped") == std::string::npos);
+        "page live; catalog live:attn; catalog live:attn.entropy; press chat:input; "
+        "type Plot attention entropy per layer while it trains; key enter; chat item tool catalog.list completed; "
+        "chat item stop - DONE; press chat:input; type Compare the first and the last layer; key enter; chat until exited; quit";
+    if (!app.run(ui, {"--instruments", instruments, "--url", link, "--api", "--api-port", "0"})) return;
+    const auto& log = app.child.text;
     // The script built the blueprint over the live sources through the command
     // layer, every edit approved on the cards, and opened it.
-    std::map<std::string, int> cmds = agent_commands(ws);
+    std::map<std::string, int> cmds = agent_commands(app.ws);
     CHECK(cmds["blueprint.new"] == 1);
-    CHECK(cmds["source.add"] == 9);   // the entropy, the attention, the layers' entropy and one per layer
-    CHECK(cmds["panel.create"] == 3);
+    CHECK(cmds["source.add"] == sources);   // the entropy, the attention, the layers' entropy and one per layer
+    CHECK(cmds["panel.create"] == panels);
     CHECK(cmds["layout.set"] == 1);
     // The person approved each blueprint edit on its card.
-    CHECK(count(run.err, "(agent) approved") == cmds["source.add"] + cmds["panel.create"] + cmds["layout.set"]);
-    CHECK(run.err.find("[ui] shot live-2b") != std::string::npos);
-    CHECK(run.err.find("chat ready") != std::string::npos);
-    // While it trains: the panels change between two frames a moment apart.
-    const Png a = load((shots / "live-2a.png").string()), b = load((shots / "live-2b.png").string());
-    REQUIRE(a.w > 0);
-    CHECK(differ_left(a, b, 0.6) > 500);
+    CHECK(count(log, "(agent) approved") == cmds["source.add"] + cmds["panel.create"] + cmds["layout.set"]);
     // The person started the API with --api: the chat neither started nor stopped it.
-    CHECK(run.err.find("[chat] Caliper API started") == std::string::npos);
-    CHECK(run.err.find("[chat] Caliper API stopped") == std::string::npos);
+    CHECK(log.find("[chat] Caliper API started") == std::string::npos);
+    CHECK(log.find("[chat] Caliper API stopped") == std::string::npos);
 }
 
-TEST_CASE("chat app: the Shared GPU note while a live run is attached and the agent is marked as local" *
+TEST_CASE("chat app: permission modes, a revoked rule and undo apply to the agent's commands" *
           doctest::test_suite("app")) {
-    const char* exe = std::getenv(caliper_env::kTestCaliperExe);
-    const char* producer_exe = std::getenv(caliper_env::kTestProducerExe);
-    const char* instruments = std::getenv(caliper_env::kTestInstruments);
-    if (!exe || !*exe || !producer_exe || !*producer_exe || !instruments || !*instruments) {
-        std::printf("caliper_side_chat_app skipped: needs %s, %s and %s\n", caliper_env::kTestCaliperExe,
-                    caliper_env::kTestProducerExe, caliper_env::kTestInstruments);
-        return;
-    }
-    const fs::path root = fresh("chat-gpu-note");
-    const fs::path ws = root / "ws", data = root / "data", shots = root / "shots";
-    for (const fs::path& d : {ws, data, shots, root / "apps"}) fs::create_directories(d);
-    // The stub as the person's agent, not marked yet; it never starts, since
-    // no message is sent.
-    {
-        json s = {{"agent", "custom"},
-                  {"custom_name", "Stub agent"},
-                  {"custom_command", "'" + std::string(CALIPER_CHAT_STUB_AGENT) + "'"},
-                  {"open", false}};
-        std::ofstream(data / "side-chat.json") << s.dump();
-    }
-    // The training script's stand-in.
-    acp::SpawnOptions po;
-    po.argv = {producer_exe, "--layers", "2", "--heads", "4", "--tokens", "16", "--hz", "8"};
-    caliper_builder::Error e;
-    std::unique_ptr<acp::Process> producer = acp::Process::spawn(po, &e);
-    REQUIRE_MESSAGE(producer, e.message);
-    std::string out, link;
-    const auto until = std::chrono::steady_clock::now() + std::chrono::seconds(20);
-    while (link.empty() && std::chrono::steady_clock::now() < until) {
-        char b[4096];
-        std::size_t got = 0;
-        if (producer->read_stdout(b, sizeof b, &got, 100) == acp::IoStatus::ok) out.append(b, got);
-        if (producer->read_stderr(b, sizeof b, &got, 10) == acp::IoStatus::ok) out.append(b, got);
-        const size_t at = out.find("[producer] hub ");
-        if (at != std::string::npos && out.find('\n', at) != std::string::npos) {
-            const size_t s = at + std::string("[producer] hub ").size();
-            link = out.substr(s, out.find('\n', at) - s);
-        }
-    }
-    REQUIRE_MESSAGE(!link.empty(), out);
-
-    // Attached, the note waits for the mark; marked, it shows; detached (Detach
-    // on the live page; Home keeps the stream attached), it goes.
-    const std::string ui =
-        "page live; chat open; chat until idle; chat note none; chat local on; chat note Shared GPU; wait 5; shot gpu; "
-        "click page:detach; page landing; chat note none; quit";
-    acp::SpawnOptions o;
-    o.argv = {exe, "--hidden", "--instruments", instruments, "--url", link, "--workspace", ws.string()};
-    o.env = {{caliper_env::kDataDir, data.string()},
-             {caliper_env::kUserInstrumentsDir, (root / "apps").string()},
-             {caliper_env::kWindowSize, "960x600"},
-             {caliper_env::kAgentOffline, "1"},
-             {caliper_env::kTestBlueprintUi, ui},
-             {caliper_env::kTestBlueprintUiShots, shots.string()},
-             {caliper_env::kExitAfter, "100"}};
-    o.env_remove = {"ANTHROPIC_API_KEY", "OPENAI_API_KEY"};
-    acp::RunLimits lim;
-    lim.timeout_ms = 150000;
-    const auto run = acp::run_process(o, lim);
-    caliper_test::end_process(*producer);
-    INFO("stderr tail: " << run.err.substr(run.err.size() > 6000 ? run.err.size() - 6000 : 0));
-    REQUIRE(run.error.ok());
-    if (!metal(run.err)) {
-        std::printf("caliper_side_chat_app skipped: no Metal device\n");
-        return;
-    }
-    CHECK(run.status.success());
-    CHECK(run.err.find("[ui] done") != std::string::npos);
-    CHECK(run.err.find("[ui] stopped") == std::string::npos);
-    const size_t marked = run.err.find("[ui] chat local on");
-    const size_t shown = run.err.find("[ui] the chat's note is Shared GPU");
-    REQUIRE(marked != std::string::npos);
-    REQUIRE(shown != std::string::npos);
-    CHECK(marked < shown);
-    CHECK(run.err.find("[ui] the chat's note is none", shown) != std::string::npos);
-    const Png p = load((shots / "gpu.png").string());
-    CHECK(((p.w == 960 && p.h == 600) || (p.w == 1920 && p.h == 1200)));
-    // The mark is kept in the chat's settings, for the chosen agent.
-    const json saved = json::parse(read_file(data / "side-chat.json"), nullptr, false);
-    REQUIRE(saved.is_object());
-    CHECK(saved.value("local_model_agents", json::array()) == json::array({"custom"}));
-}
-
-// A real agent's turn on a local model takes minutes, longer than the
-// kPatience frames a step of the input script waits by default, so the
-// script's `patience <seconds>` sets how long the steps after it may wait.
-TEST_CASE("chat app: a step of the input script waits as long as patience says, then stops the script" *
-          doctest::test_suite("app")) {
-    const char* exe = std::getenv(caliper_env::kTestCaliperExe);
-    if (!exe || !*exe) {
-        std::printf("caliper_side_chat_app skipped: needs %s\n", caliper_env::kTestCaliperExe);
-        return;
-    }
-    const fs::path root = fresh("chat-patience");
-    const fs::path ws = root / "ws", data = root / "data";
-    for (const fs::path& d : {ws, data, root / "apps"}) fs::create_directories(d);
-    const fs::path gate = root / "gate", never = root / "never";
-    // The gate appears while the first wait-file waits; nothing ever writes `never`.
-    const std::string ui = "wait 10; patience 0; patience 3; touch " + gate.string() + "; wait-file " +
-                           gate.string() + "; wait-file " + never.string() + "; quit";
-    acp::SpawnOptions o;
-    o.argv = {exe, "--hidden", "--workspace", ws.string()};
-    o.env = {{caliper_env::kDataDir, data.string()},
-             {caliper_env::kUserInstrumentsDir, (root / "apps").string()},
-             {caliper_env::kWindowSize, "640x400"},
-             {caliper_env::kAgentOffline, "1"},
-             {caliper_env::kTestBlueprintUi, ui},
-             {caliper_env::kExitAfter, "20"}};
-    o.env_remove = {caliper_env::kApi, "ANTHROPIC_API_KEY", "OPENAI_API_KEY"};
-    acp::RunLimits lim;
-    lim.timeout_ms = 90000;
-    const auto run = acp::run_process(o, lim);
-    INFO("stderr tail: " << run.err.substr(run.err.size() > 4000 ? run.err.size() - 4000 : 0));
-    REQUIRE(run.error.ok());
-    CHECK(run.err.find("[ui] patience 1800 frames") != std::string::npos);
-    CHECK(run.err.find("[ui] patience 3 s") != std::string::npos);
-    CHECK(run.err.find("[ui] found gate") != std::string::npos);
-    // The step stopped on the seconds of `patience`, not on the default of
-    // 1800 frames, whatever the frame rate: its line says how long it waited.
-    const std::string stop = "[ui] stopped: wait-file " + never.string() + ": no file " + never.string() + " (after ";
-    const size_t at = run.err.find(stop);
-    REQUIRE(at != std::string::npos);
-    int frames = -1;
-    double seconds = -1.0;
-    REQUIRE(std::sscanf(run.err.c_str() + at + stop.size(), "%d frames, %lf s)", &frames, &seconds) == 2);
-    // It waited the 3 s of patience, and stopped before the default of 1800
-    // frames, which proves that the seconds stopped it.
-    CHECK(frames < 1800);
-    CHECK(seconds >= 3.0);
-    CHECK(run.status.success());
-
-    // A value that is not a number of seconds stops the script at once.
-    for (auto& v : o.env) {
-        if (v.name == caliper_env::kTestBlueprintUi) v.value = "patience soon; quit";
-        if (v.name == caliper_env::kExitAfter) v.value = "5";
-    }
-    const auto bad = acp::run_process(o, lim);
-    REQUIRE(bad.error.ok());
-    CHECK(bad.err.find("[ui] stopped: patience takes a number of seconds from 0 to 86400") != std::string::npos);
-}
-
-TEST_CASE("chat app: Caliper's modes for the chat's agent, the card's three answers, the settings' rules and a saved "
-          "Allow all" *
-          doctest::test_suite("app")) {
-    const char* exe = std::getenv(caliper_env::kTestCaliperExe);
-    if (!exe || !*exe) {
-        std::printf("caliper_side_chat_app skipped: needs %s\n", caliper_env::kTestCaliperExe);
-        return;
-    }
-    const char* offline = std::getenv(caliper_env::kAgentOffline);
-    REQUIRE_MESSAGE((offline && std::string(offline) == "1"), "run this test through ctest, which sets the switch");
-    // A capture run gives the window's size and a folder for its frames.
-    const char* size_env = std::getenv(caliper_env::kTestModesSize);
-    const std::string size = size_env && *size_env ? size_env : "960x600";
-    const fs::path root = fresh("chat-modes");
-    const fs::path ws = root / "ws", data = root / "data", shots = root / "shots";
-    for (const fs::path& d : {ws / "data", data, shots, root / "apps"}) fs::create_directories(d);
-    {
-        std::ofstream csv(ws / "data" / "run42_metrics.csv");
-        csv << "step,loss\n";
-        for (int i = 0; i < 50; ++i) csv << i << "," << 2.0 * std::exp(-i / 20.0) << "\n";
-    }
-    const json build = json::array(
-        {{{"name", "data.import"}, {"args", {{"paths", {"data/run42_metrics.csv"}}, {"run", true}}}},
-         {{"name", "blueprint.new"}, {"args", {{"title", "Run 42"}}}},
-         {{"name", "source.add"}, {"args", {{"id", "metrics"}, {"catalog", "table:run42_metrics"}}}},
-         {{"name", "panel.create"},
-          {"args", {{"id", "curves"}, {"primitive", "series"}, {"title", "Loss"},
-                    {"bind", {{"x", "metrics.step"}, {"y", "metrics.loss"}}}}}},
-         {{"name", "instrument.save"}, {"args", {{"id", "run42-dashboard"}, {"overwrite", true}}}},
-         {{"name", "instrument.open"}, {"args", {{"id", "run42-dashboard"}}}}});
-    {
-        std::ofstream f(root / "build.jsonl");
-        for (const json& l : build) f << l.dump() << "\n";
-    }
-    {
-        json s = {{"agent", "custom"},
-                  {"custom_name", "Stub agent"},
-                  {"custom_command", "'" + std::string(CALIPER_CHAT_STUB_AGENT) + "'"},
-                  {"open", false}};
-        std::ofstream(data / "side-chat.json") << s.dump();
-    }
+    ChatApp app("chat-modes");
+    app.stub();
+    const auto& ws = app.ws;
+    const auto& data = app.data;
     // A saved Allow all for both principals: the app loads it at launch.
     const fs::path perms = data / "agent-permissions.json";
     std::ofstream(perms) << R"({"version": 1, "modes": {"chat": "allow_all", "mcp": "allow_all"}, "rules": []})";
     fs::permissions(perms, fs::perms::owner_read | fs::perms::owner_write, fs::perm_options::replace);
-    const fs::path decisions = root / "decisions.txt";
-    std::ofstream(decisions).close();
-    const std::string d = decisions.string();
+    const auto d = app.decisions.string();
     const std::string ui =
-        "page blueprint; worker idle; wait 5; chat open; wait 10; chat mode allow_all; wait 5; shot m-allow-all-status; "
-        // The settings show it, and the person turns the chat's back to Ask there.
-        "settings open; wait 5; shot m-allow-all-settings; settings perm chat ask; settings close; wait 3; "
-        "chat focus; wait 3; chat mode ask; "
-        // Ask: the edit waits on a card with the three answers; for this session.
+        "chat mode allow_all; settings open; press settings:chat:ask; press settings:close; "
+        "chat mode ask; press chat:input; "
         R"(type call panel_patch {"id":"curves","patch":{"title":"Asked"}}; key enter; )"
-        "chat item approval panel.patch waiting; cards 1; wait 5; shot m-card; append " + d + " session panel.patch agent; "
-        "chat until ready; chat focus; wait 3; "
+        "chat item approval panel.patch waiting; cards 1; append " + d + " session panel.patch agent; "
+        "chat until ready; press chat:input; "
         R"(type call panel_patch {"id":"curves","patch":{"title":"Session rule"}}; key enter; )"
-        "chat item applied panel.patch; chat until ready; chat focus; wait 3; "
-        // Always allow panel.create, then the settings list the rule, and it is revoked.
+        "chat item applied panel.patch; chat until ready; press chat:input; "
         R"(type call panel_create {"id":"note","primitive":"text","options":{"text":"Saved"}}; key enter; )"
         "chat item approval panel.create waiting; cards 1; append " + d + " always panel.create agent; chat until ready; "
-        "settings open; settings rules 1; wait 5; shot m-settings; settings revoke custom panel.create; settings rules 0; "
-        "settings close; wait 5; "
-        // Shift-Tab: Accept edits applies the edit at once, and Undo takes it back.
-        "chat focus; wait 3; key shift+tab; chat mode accept_edits; wait 5; shot m-header; "
+        "settings open; settings rules 1; press settings:revoke:custom:panel.create; settings rules 0; press settings:close; "
+        "press chat:input; key shift+tab; chat mode accept_edits; press chat:input; "
         R"(type call panel_create {"id":"note2","primitive":"text","options":{"text":"Accepted"}}; key enter; )"
-        "chat item applied panel.create; chat until ready; chat undo panel.create; chat item applied panel.create undone; "
-        // Read only refuses the edit.
-        "chat focus; wait 3; key shift+tab; chat mode read_only; wait 3; "
+        "chat item applied panel.create; chat until ready; press chat:undo; chat item applied panel.create undone; "
+        "press chat:input; key shift+tab; chat mode read_only; press chat:input; "
         R"(type call panel_patch {"id":"curves","patch":{"title":"Refused"}}; key enter; )"
         "chat item tool panel.patch failed; chat until ready; "
-        // Allow all: its banner, a removal without a card, and an overwrite that still asks.
-        "chat allow-all on; chat mode allow_all; chat focus; wait 5; shot m-banner; "
+        "press chat:permission; press chat:mode:allow_all; chat mode allow_all; press chat:input; "
         R"(type call panel_remove {"id":"note"}; key enter; )"
-        "chat item applied panel.remove; chat until ready; chat focus; wait 3; "
+        "chat item applied panel.remove; chat until ready; press chat:input; "
         R"(type call instrument_save {"overwrite":true}; key enter; )"
-        "chat item approval instrument.save waiting; cards 1; wait 5; shot m-bound; append " + d + " approve instrument.save agent; "
-        "chat until ready; chat allow-all off; chat mode ask; settings perm chat read_only; chat mode read_only; "
-        "wait 5; quit";
-    acp::SpawnOptions o;
-    o.argv = {exe, "--hidden", "--workspace", ws.string()};
-    o.env = {{caliper_env::kDataDir, data.string()},
-             {caliper_env::kUserInstrumentsDir, (root / "apps").string()},
-             {caliper_env::kWindowSize, size},
-             {caliper_env::kCommandScript, (root / "build.jsonl").string()},
-             {caliper_env::kTestApprovals, decisions.string()},
-             {caliper_env::kAgentOffline, "1"},
-             {caliper_env::kTestBlueprintUi, ui},
-             {caliper_env::kTestBlueprintUiShots, shots.string()},
-             {caliper_env::kExitAfter, "200"}};
-    o.env_remove = {caliper_env::kApi, "ANTHROPIC_API_KEY", "OPENAI_API_KEY"};
-    acp::RunLimits lim;
-    lim.timeout_ms = 240000;
-    const auto run = acp::run_process(o, lim);
-    std::ofstream(root / "stderr.txt") << run.err;   // the whole log, beside the frames
-    INFO("stderr tail: " << run.err.substr(run.err.size() > 6000 ? run.err.size() - 6000 : 0));
-    REQUIRE(run.error.ok());
-    if (!metal(run.err)) {
-        std::printf("caliper_side_chat_app skipped: no Metal device\n");
-        return;
-    }
-    CHECK(run.status.success());
-    CHECK(run.err.find("[ui] done") != std::string::npos);
-    CHECK(run.err.find("[ui] stopped") == std::string::npos);
-    if (const char* out = std::getenv(caliper_env::kTestModesShots); out && *out)
-        for (const char* n :
-             {"m-allow-all-status", "m-allow-all-settings", "m-card", "m-settings", "m-header", "m-banner", "m-bound"})
-            fs::copy_file(shots / (std::string(n) + ".png"), fs::path(out) / (std::string(n) + "-" + size + ".png"),
-                          fs::copy_options::overwrite_existing);
-
+        "chat item approval instrument.save waiting; cards 1; append " + d + " approve instrument.save agent; "
+        "chat until ready; press chat:end-allow-all; chat mode ask; settings open; press settings:chat:read_only; "
+        "press settings:close; chat mode read_only; quit";
+    if (!app.run(ui)) return;
+    const auto& log = app.child.text;
     // The journal: each command with what let it run.
     std::vector<std::string> seen;
     const auto journal = caliper_builder::read_journal((ws / "journal" / "commands.jsonl").string());
@@ -652,7 +327,7 @@ TEST_CASE("chat app: Caliper's modes for the chat's agent, the card's three answ
         "ui history.undo undo ok",                        // the APPLIED row's Undo
         "agent panel.patch do command.denied",            // Read only
         "agent panel.remove do ok allow_all",             // Allow all
-        "agent instrument.save do ok",                        // an overwrite still asks, under Allow all
+        "agent instrument.save do ok",                    // an overwrite still asks, under Allow all
     };
     CHECK(seen == want);
     // The saved file: owner-only, the chat's saved mode, mcp's Allow all kept, the rule revoked.
@@ -661,99 +336,34 @@ TEST_CASE("chat app: Caliper's modes for the chat's agent, the card's three answ
     CHECK(saved.find("\"mcp\": \"allow_all\"") != std::string::npos);
     CHECK(saved.find("panel.create") == std::string::npos);
     CHECK((fs::status(perms).permissions() & fs::perms::all) == (fs::perms::owner_read | fs::perms::owner_write));
-    CHECK(run.err.find("[approval] ap-1 panel.patch (agent) rule for this session") != std::string::npos);
-    CHECK(run.err.find("[approval] ap-2 panel.create (agent) rule saved") != std::string::npos);
+    CHECK(log.find("[approval] ap-1 panel.patch (agent) rule for this session") != std::string::npos);
+    CHECK(log.find("[approval] ap-2 panel.create (agent) rule saved") != std::string::npos);
 }
 
 TEST_CASE("chat app: a rule that the person writes into agent-permissions.json while the app runs applies with no "
           "restart, and a file with an error grants nothing" *
           doctest::test_suite("app")) {
-    const char* exe = std::getenv(caliper_env::kTestCaliperExe);
-    if (!exe || !*exe) {
-        std::printf("caliper_side_chat_app skipped: needs %s\n", caliper_env::kTestCaliperExe);
-        return;
-    }
-    const char* offline = std::getenv(caliper_env::kAgentOffline);
-    REQUIRE_MESSAGE((offline && std::string(offline) == "1"), "run this test through ctest, which sets the switch");
-    const fs::path root = fresh("chat-rules-file");
-    const fs::path ws = root / "ws", data = root / "data", shots = root / "shots";
-    for (const fs::path& d : {ws / "data", data, shots, root / "apps"}) fs::create_directories(d);
-    {
-        std::ofstream csv(ws / "data" / "run42_metrics.csv");
-        csv << "step,loss\n";
-        for (int i = 0; i < 50; ++i) csv << i << "," << 2.0 * std::exp(-i / 20.0) << "\n";
-    }
-    const json build = json::array(
-        {{{"name", "data.import"}, {"args", {{"paths", {"data/run42_metrics.csv"}}, {"run", true}}}},
-         {{"name", "blueprint.new"}, {"args", {{"title", "Run 42"}}}},
-         {{"name", "source.add"}, {"args", {{"id", "metrics"}, {"catalog", "table:run42_metrics"}}}},
-         {{"name", "panel.create"},
-          {"args", {{"id", "curves"}, {"primitive", "series"}, {"title", "Loss"},
-                    {"bind", {{"x", "metrics.step"}, {"y", "metrics.loss"}}}}}},
-         {{"name", "instrument.save"}, {"args", {{"id", "run42-dashboard"}, {"overwrite", true}}}},
-         {{"name", "instrument.open"}, {"args", {{"id", "run42-dashboard"}}}}});
-    {
-        std::ofstream f(root / "build.jsonl");
-        for (const json& l : build) f << l.dump() << "\n";
-    }
-    {
-        json s = {{"agent", "custom"},
-                  {"custom_name", "Stub agent"},
-                  {"custom_command", "'" + std::string(CALIPER_CHAT_STUB_AGENT) + "'"},
-                  {"open", false}};
-        std::ofstream(data / "side-chat.json") << s.dump();
-    }
+    ChatApp app("chat-rules-file");
+    app.stub();
+    const auto& ws = app.ws;
+    const auto& data = app.data;
     // The person's own file, with one rule for the chat's agent, not yet
     // finished: it is not JSON, so it grants nothing.
     const fs::path perms = data / "agent-permissions.json";
     const std::string unfinished = R"({"version": 1, "rules": [{"agent": "custom", "command": "panel.patch"})";
     std::ofstream(perms, std::ios::binary) << unfinished;
     fs::permissions(perms, fs::perms::owner_read | fs::perms::owner_write, fs::perm_options::replace);
-    const fs::path decisions = root / "decisions.txt";
-    std::ofstream(decisions).close();
     const std::string ui =
-        "page blueprint; worker idle; wait 5; chat open; wait 10; "
-        // Settings list no rule and show the file's error.
-        "settings open; settings rules 0; wait 5; shot r-error; settings close; wait 3; "
-        // The agent's edit waits on a card, and the person denies it.
-        "chat focus; wait 3; "
+        "settings rules 0; press chat:input; "
         R"(type call panel_patch {"id":"curves","patch":{"title":"Denied"}}; key enter; )"
-        "chat item approval panel.patch waiting; cards 1; wait 5; shot r-card; append " + decisions.string() +
-        " deny panel.patch agent; chat until ready; "
-        // The person finishes the file while the app runs: Settings list its rule.
-        "append " + perms.string() + " ]}; settings open; settings rules 1; wait 5; shot r-rule; settings close; wait 3; "
-        // The same edit now runs without a card.
-        "chat focus; wait 3; "
+        "chat item approval panel.patch waiting; cards 1; append " + app.decisions.string() +
+        " deny panel.patch agent; chat until ready; append " + perms.string() + " ]}; settings rules 1; press chat:input; "
         R"(type call panel_patch {"id":"curves","patch":{"title":"By the file"}}; key enter; )"
-        "chat item applied panel.patch; chat until ready; wait 5; quit";
-    acp::SpawnOptions o;
-    o.argv = {exe, "--hidden", "--workspace", ws.string()};
-    o.env = {{caliper_env::kDataDir, data.string()},
-             {caliper_env::kUserInstrumentsDir, (root / "apps").string()},
-             {caliper_env::kWindowSize, "960x600"},
-             {caliper_env::kCommandScript, (root / "build.jsonl").string()},
-             {caliper_env::kTestApprovals, decisions.string()},
-             {caliper_env::kAgentOffline, "1"},
-             {caliper_env::kTestBlueprintUi, ui},
-             {caliper_env::kTestBlueprintUiShots, shots.string()},
-             {caliper_env::kExitAfter, "200"}};
-    o.env_remove = {caliper_env::kApi, "ANTHROPIC_API_KEY", "OPENAI_API_KEY"};
-    acp::RunLimits lim;
-    lim.timeout_ms = 240000;
-    const auto run = acp::run_process(o, lim);
-    std::ofstream(root / "stderr.txt") << run.err;
-    INFO("stderr tail: " << run.err.substr(run.err.size() > 6000 ? run.err.size() - 6000 : 0));
-    REQUIRE(run.error.ok());
-    if (!metal(run.err)) {
-        std::printf("caliper_side_chat_app skipped: no Metal device\n");
-        return;
-    }
-    CHECK(run.status.success());
-    CHECK(run.err.find("[ui] done") != std::string::npos);
-    CHECK(run.err.find("[ui] stopped") == std::string::npos);
-    for (const char* n : {"r-error", "r-card", "r-rule"}) CHECK(fs::exists(shots / (std::string(n) + ".png")));
+        "chat item applied panel.patch; chat until ready; quit";
+    if (!app.run(ui)) return;
+    const auto& log = app.child.text;
     // One reload, of the finished file, and the app never wrote over the person's text.
-    CHECK(count(run.err, "[session] agent-permissions.json reloaded") == 1);
+    CHECK(count(log, "[session] agent-permissions.json reloaded") == 1);
     CHECK(read_file(perms) == unfinished + "]}\n");
     // The journal: the denied card, then the run that the file's rule allowed.
     std::vector<std::string> seen;

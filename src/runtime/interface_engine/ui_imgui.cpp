@@ -1,3 +1,4 @@
+#include "runtime/ui/control_press.h"
 #include "runtime/loading/load_frame.h"
 #include "runtime/interface_engine/ui_clock.h"
 #include "runtime/loading/loading_run.h"
@@ -1935,7 +1936,8 @@ bool draw_ui_foreign_review_card(
     ImVec2 rect_max,
     const UiForeignReviewInfo& info,
     const UiLookColors& look,
-    std::vector<UiWidgetRect>* widgets_out) {
+    std::vector<UiWidgetRect>* widgets_out,
+    const std::string& panel_id) {
     if (caliper_load::file) caliper_host::load_frame().error_card();
     const float w = rect_max.x - rect_min.x;
     const float h = rect_max.y - rect_min.y;
@@ -2106,7 +2108,9 @@ bool draw_ui_foreign_review_card(
                 ImGui::PushStyleColor(ImGuiCol_Text, text_col);
                 if (look.ui_font)
                     ImGui::PushFont(look.ui_font, ui_size);
-                if (ImGui::Button("Approve piece"))
+                if (pressed("foreign_approve:" + panel_id, ImGui::Button("Approve piece")) ||
+                    pressed("foreign_approve:" + info.program_id, false) ||
+                    pressed("ui:" + panel_id + ":Approve_piece", false))
                     approved = true;
                 if (widgets_out) {
                     const ImVec2 bmin = ImGui::GetItemRectMin();
@@ -2985,7 +2989,7 @@ UiPanelDrawOutput UiPanelHost::draw(
     }
     if (impl_->foreign_review.has_value()) {
         const bool clicked = draw_ui_foreign_review_card(
-            content_min, content_max, *impl_->foreign_review, look, &out.widgets);
+            content_min, content_max, *impl_->foreign_review, look, &out.widgets, input.panel_id);
         out.error = impl_->refusal;
         out.error_card = true;
         out.foreign_approved = clicked;
@@ -3003,6 +3007,7 @@ UiPanelDrawOutput UiPanelHost::draw(
         control_press();
         out = impl_->live->draw(content_min, content_max, input, look, display_budget);
         impl_->frames = out.frames;
+        control_press(input.panel_id);
         return out;
     }
     if (browser && impl_->has_piece) {
@@ -3122,6 +3127,7 @@ UiPanelDrawOutput UiPanelHost::draw(
         finish_child_scope();
         if (!input.held_mark_in_chrome) {
             browser->control(content_min, content_max, look, out);
+            control_press(input.panel_id);
             return;
         }
         auto bounds = body_clip;
@@ -3144,6 +3150,7 @@ UiPanelDrawOutput UiPanelHost::draw(
             out.running = out.held_mark = !browser->stopped;
             out.stopped = browser->stopped;
         }
+        control_press(input.panel_id);
     };
     if (waiting) {
         present_browser_hold();
@@ -3456,6 +3463,7 @@ UiPanelDrawOutput UiPanelHost::draw(
     auto run_attempt = [&](UiFrameResult& res_out) {
         if (!backend)
             frame.make_backend(*impl_);
+        ControlPress::Context context(parent.imgui);
         res_out = impl_->vm->frame(*active_input, *backend);
         if (impl_->vm->suspended()) return;
         if (impl_->scene_provider) {
@@ -3838,6 +3846,7 @@ UiPanelDrawOutput UiLivePanel::draw_linked(UiPanelHost& host, ImVec2 min, ImVec2
     placement.frame_count = &impl.frames;
     auto out = impl.live->draw(min, max, input, look, display_budget, &placement);
     impl.frames = out.frames;
+    host.control_press(input.panel_id);
     return out;
 }
 
@@ -3866,17 +3875,25 @@ std::optional<bool> UiPanelHost::compiled() const {
     return std::nullopt;
 }
 
-bool UiPanelHost::control_press() {
+bool UiPanelHost::control_press() { return control_press({}); }
+
+bool UiPanelHost::control_press(const std::string& panel_id) {
+    // The pointer targets the last display. A name targets the button that
+    // the panel just drew, including a Stop above a loading surface.
+    const auto pressed = [&](auto& control, bool visible) {
+        if (panel_id.empty()) return control.pressed();
+        return visible && ControlPress::take("ui:" + panel_id + (stopped() ? ":Restart" : ":Stop"));
+    };
     if (!impl_->has_piece) return false;
     if (auto* browser = impl_->browser.get()) {
-        if (!browser->pressed()) return false;
+        if (!pressed(*browser, browser->control_frame == ImGui::GetFrameCount())) return false;
         const bool restart = browser->stopped;
         impl_->discard_browser_work();
         impl_->vm = std::make_unique<UiVm>();
         browser->stopped = !restart;
         browser->load = restart;
     } else {
-        if (!impl_->live || !impl_->live->pressed()) return false;
+        if (!impl_->live || !pressed(*impl_->live, impl_->live->control_visible())) return false;
         if (stopped()) restart();
         else stop();
     }

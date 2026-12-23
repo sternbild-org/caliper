@@ -3,6 +3,7 @@
 #include "app/pages/workspace_tabs.h"
 #include "app/shell/demo_workspace.h"
 #include "runtime/instrument_host/instrument_loader.h"
+#include "runtime/ui/control_press.h"
 #include "runtime/ui/sternbild_theme.h"
 #include "app/alive/alive_host.h"
 
@@ -98,7 +99,7 @@ ProjectTabs::Request ProjectTabs::draw(const std::string& current, bool busy, st
                 visible = tab.id;
                 ImGui::EndTabItem();
             }
-            const bool clicked = ImGui::IsItemClicked();
+            const bool clicked = caliper_ui::pressed("tab:" + tab.id, ImGui::IsItemClicked());
             if (enabled && ImGui::IsItemHovered(ImGuiHoveredFlags_NoNavOverride)) hovered_item_ = "tab:" + tab.id;
             if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenBlockedByPopup) &&
                 (ImGui::IsMouseClicked(ImGuiMouseButton_Right) || ImGui::IsMouseReleased(ImGuiMouseButton_Right)))
@@ -123,9 +124,11 @@ ProjectTabs::Request ProjectTabs::draw(const std::string& current, bool busy, st
             // list has them too, and the dialog refuses what its files do not allow.
             if (tab.available) caliper_alive::draw_host_tab_loss_tooltip(tab.id, selected);
             ImGui::PushID(tab.id.c_str());
+            if (caliper_ui::pressed("tab-actions:" + tab.id, false, enabled)) ImGui::OpenPopup("##tab_menu");
             if (enabled && ImGui::BeginPopupContextItem("##tab_menu")) {
                 auto item = [&](const char* text, const char* name, LandingScreen::FileAction action) {
-                    if (ImGui::MenuItem(text)) {
+                    if (caliper_ui::ControlPress::item(std::string("tab-menu:") + name, text,
+                            [](auto id) { return ImGui::MenuItem(id); })) {
                         request.action = action;
                         request.action_id = tab.id;
                     }
@@ -150,7 +153,7 @@ ProjectTabs::Request ProjectTabs::draw(const std::string& current, bool busy, st
         // New Instrument at the strip's end (VS Code, JetBrains, Chrome).
         if (new_instrument) {
             ImGui::BeginDisabled(busy);
-            if (ImGui::TabItemButton("+", ImGuiTabItemFlags_Trailing | ImGuiTabItemFlags_NoTooltip))
+            if (caliper_ui::pressed("tab:new", ImGui::TabItemButton("+", ImGuiTabItemFlags_Trailing | ImGuiTabItemFlags_NoTooltip)))
                 request.new_instrument = true;
             if (!busy && ImGui::IsItemHovered(ImGuiHoveredFlags_NoNavOverride)) hovered_item_ = "tab:new";
             ImGui::EndDisabled();

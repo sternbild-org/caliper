@@ -93,7 +93,8 @@ bool draw_ui_foreign_review_card(
     ImVec2 rect_max,
     const UiForeignReviewInfo& info,
     const UiLookColors& look,
-    std::vector<UiWidgetRect>* widgets_out = nullptr);
+    std::vector<UiWidgetRect>* widgets_out = nullptr,
+    const std::string& panel_id = {});
 
 struct UiTextItem {
     std::string text;
@@ -329,6 +330,7 @@ public:
     const UiPieceInput& piece_input() const;
 
 private:
+    bool control_press(const std::string& panel_id);
     friend class UiPieceContextScope;
     friend class UiLivePanel;
     struct Impl;
