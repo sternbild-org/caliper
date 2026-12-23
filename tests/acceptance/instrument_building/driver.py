@@ -1012,7 +1012,7 @@ def run(a):
     try:
         # A person's input on the lr slider, through the app's own input queue,
         # when the test writes its file (src/app/builder/blueprint_ui_driver.h).
-        ui = (f"patience 900; wait-file {work}/lr_drag; drag panel:lr 0.62 0.5 to panel:lr 0.25 0.5; "
+        ui = (f"patience event; wait-file {work}/lr_drag; drag panel:lr 0.62 0.5 to panel:lr 0.25 0.5; "
               f"wait-file {work}/script_done")
         app = subprocess.Popen([a.app, "--hidden", "--api", "--api-port", "0"],
                                env=dict(env, CALIPER_TEST_APPROVALS=str(decisions), CALIPER_TEST_BLUEPRINT_UI=ui),
