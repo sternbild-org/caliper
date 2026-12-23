@@ -12,6 +12,7 @@
 
 #include "runtime/blueprint_runtime/tests/blueprint_test_canvas.h"
 #include "runtime/blueprint_runtime/tests/blueprint_test_workspace.h"
+#include "support/builder/panel.h"
 #include "../../../../tests/support/interface_engine/test_clock.h"
 
 #include <compute/programs/pieces.h>
@@ -315,7 +316,7 @@ const PreparedPanel& prepared_from_frame(BlueprintRuntime& runtime, caliper_buil
 TEST_CASE("the runtime prepares the image from the published tensor") {
     const std::string root = fresh_dir("frame-image");
     auto session = dashboard_workspace(root + "/workspace", root);
-    ok(*session, "panel.create", {{"id", "picture"}, {"primitive", "image"}, {"bind", {{"values", "attn"}}}});
+    ok(*session, "panel.create", caliper_test::panel_args("picture", "image", {{"values", "attn"}}));
     BlueprintTextures textures;
     BlueprintRuntime runtime(textures);
     const auto& image = prepared_from_frame(runtime, *session, "picture");
@@ -343,7 +344,7 @@ TEST_CASE("the runtime prepares the selected table columns from the published ro
 TEST_CASE("the runtime counts histogram samples from the published tensor") {
     const std::string root = fresh_dir("frame-histogram");
     auto session = dashboard_workspace(root + "/workspace", root);
-    ok(*session, "panel.create", {{"id", "bins"}, {"primitive", "histogram"}, {"bind", {{"values", "attn"}}}});
+    ok(*session, "panel.create", caliper_test::panel_args("bins", "histogram", {{"values", "attn"}}));
     BlueprintTextures textures;
     BlueprintRuntime runtime(textures);
     const auto& histogram = prepared_from_frame(runtime, *session, "bins").histogram;

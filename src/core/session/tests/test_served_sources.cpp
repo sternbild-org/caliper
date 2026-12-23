@@ -14,6 +14,7 @@
 #include <doctest/doctest.h>
 
 #include "core/session/tests/helpers.h"
+#include "support/builder/panel.h"
 
 #include <array>
 #include <chrono>
@@ -193,9 +194,8 @@ struct Fixture {
                               {"transform", {{{"op", "reduce"}, {"axis", -1}, {"fn", "entropy"}},
                                              {{"op", "reduce"}, {"axis", -1}, {"fn", "mean"}}}}});
         ok(*s, "source.add", {{"id", "cpu"}, {"catalog", "feed:sys.cpu.util"}});
-        ok(*s, "panel.create", {{"id", "heat"}, {"primitive", "heatmap"}, {"bind", {{"values", "entropy"}}}});
-        ok(*s, "panel.create", {{"id", "line"}, {"primitive", "series"},
-                                {"bind", {{"x", "cpu.t_ns"}, {"y", {"cpu.value"}}}}});
+        ok(*s, "panel.create", caliper_test::panel_args("heat", "heatmap", {{"values", "entropy"}}));
+        ok(*s, "panel.create", caliper_test::panel_args("line", "series", {{"x", "cpu.t_ns"}, {"y", {"cpu.value"}}}));
     }
 };
 
@@ -993,7 +993,7 @@ TEST_CASE("the session publishes one frame snapshot, and page.snapshot returns i
     CHECK(heat_now->data() == second->page->panels.at(0));
 
     // A command that changes the page is in the snapshot that the next read returns.
-    ok(*f.s, "panel.create", {{"id", "heat2"}, {"primitive", "heatmap"}, {"bind", {{"values", "entropy"}}}});
+    ok(*f.s, "panel.create", caliper_test::panel_args("heat2", "heatmap", {{"values", "entropy"}}));
     const json after = ok(*f.s, "page.snapshot", {{"known_frame", second->frame_version}});
     const std::shared_ptr<const FrameSnapshot> third = f.s->frame_snapshot();
     REQUIRE(third);

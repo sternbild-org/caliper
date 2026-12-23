@@ -8,6 +8,7 @@
 #include <core/session/values.h>
 
 #include "core/session/tests/helpers.h"
+#include "support/builder/panel.h"
 #include "../../../../tests/support/gfx/example_pieces.h"   // the attention arcs piece and its resources
 
 #include <core/commands/command_table.h>
@@ -300,7 +301,7 @@ options = { select = { state = "point", field = "index" } }
 TEST_CASE("a click on a plot annotation sends its position and leaves the selection alone") {
     auto s = bench("annotation-click");
     ok(*s, "source.add", {{"id", "src"}, {"catalog", "live:x"}});
-    ok(*s, "panel.create", {{"id", "bins"}, {"primitive", "histogram"}, {"bind", {{"values", "src"}}}});
+    ok(*s, "panel.create", caliper_test::panel_args("bins", "histogram", {{"values", "src"}}));
     ok(*s, "annotation.set", {{"panel", "bins"}, {"annotation", {{"id", "peak"}, {"kind", "marker"},
                                                                  {"at", {1.25, 3.0}}}}});
     const json click = {{"panel", "bins"}, {"id", "peak"}, {"x", 1.25}, {"y", 3.0}};
