@@ -1,6 +1,7 @@
 #include <doctest/doctest.h>
 
 #include "runtime/interface_engine/ui_vector.h"
+#include "runtime/interface_engine/ui_vector_path.h"
 
 #include <imgui.h>
 #include <imgui_internal.h>

@@ -2,6 +2,7 @@
 
 #include "runtime/interface_engine/ui_affine.h"
 #include "runtime/interface_engine/ui_draw_cursor.h"
+#include "runtime/interface_engine/ui_vector_path.h"
 
 #include <imgui.h>
 
@@ -18,23 +19,6 @@ namespace vector_limits {
 inline constexpr std::size_t kVectorBatchTrianglesMax = 16384;
 
 }  // namespace vector_limits
-
-enum class FillRule {
-    NonZero,
-    EvenOdd,
-};
-
-enum class LineJoin {
-    Miter,
-    Round,
-    Bevel,
-};
-
-enum class LineCap {
-    Butt,
-    Round,
-    Square,
-};
 
 struct VectorPointerScreen {
     bool hovered = false;
@@ -67,25 +51,6 @@ struct VectorLocalPointer {
     bool released = false;
     bool clicked = false;
     bool double_clicked = false;
-};
-
-struct FillOptions {
-    FillRule rule = FillRule::NonZero;
-    std::string id;
-    bool anti_aliased = true;
-    float hit_padding = 0.0f;
-    bool test_hit = false;
-};
-
-struct StrokeOptions {
-    LineJoin join = LineJoin::Miter;
-    LineCap cap = LineCap::Butt;
-    float miter_limit = 4.0f;
-    bool screen_space_width = false;
-    std::string id;
-    bool anti_aliased = true;
-    float hit_padding = 0.0f;
-    bool test_hit = false;
 };
 
 struct TextOptions {
@@ -338,11 +303,6 @@ public:
     void clear_error() { last_error_.clear(); }
 
 private:
-    struct Subpath {
-        std::vector<ImVec2> points;
-        bool closed = false;
-    };
-
     bool consume_primitive();
     bool start_subpath(std::vector<Subpath>& target, std::size_t& point_counter, ImVec2 sp);
     bool append_point(std::vector<Subpath>& target, std::size_t& point_counter, ImVec2 sp);

@@ -4,6 +4,7 @@
 #include "runtime/loading/loading_run.h"
 #include "runtime/loading/view_loading.h"
 #include "runtime/interface_engine/ui_imgui_internal.h"
+#include "runtime/interface_engine/ui_affine.h"
 #include "runtime/interface_engine/ui_context.h"
 #ifndef __EMSCRIPTEN__
 #include "runtime/interface_engine/ui_live.h"

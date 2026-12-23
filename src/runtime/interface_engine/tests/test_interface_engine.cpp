@@ -10,6 +10,7 @@
 #include "runtime/interface_engine/ui_input.h"
 #include "runtime/interface_engine/ui_replay.h"
 #include "runtime/interface_engine/ui_vector.h"
+#include "runtime/interface_engine/ui_vector_path.h"
 #include "runtime/interface_engine/ui_vm.h"
 
 #include <imgui.h>
