@@ -1652,9 +1652,9 @@ void publish_refused(const std::string& url, const std::function<caliper_net::Hu
     const size_t before = stats().sessions_live + stats().sessions_ended;
     FakeProducer p("clp-watcher", 9);
     REQUIRE(p.connect(url));
-    World w;  // A world of the caller would poll this producer after the return.
-    w.add(&p);
-    REQUIRE(w.until([&] { return p.closed; }));
+    World watcher;   // ends with this peer
+    watcher.add(&p);
+    REQUIRE(watcher.until([&] { return p.closed; }));
     CHECK(p.close_code == CALIPER_NET_CLOSE_ROLE_REFUSED);
     REQUIRE(p.last<wire::Error>());
     CHECK(p.last<wire::Error>()->code == CALIPER_NET_ERR_UNSUPPORTED);
