@@ -962,8 +962,14 @@ public:
                 return void(error_ = "pen needs the builder");
 #endif
             }
-            if (s.arg == "off") pen_phase_.clear();
-            else if (s.arg == "live" || s.arg == "finished" || s.arg == "scrub") {
+            if (s.arg == "off") {
+                // The renderer armed the copy of this frame before the input batch.
+                // End that frame before the next step can act.
+                if (!pen_phase_.empty()) {
+                    pen_phase_.clear();
+                    return;
+                }
+            } else if (s.arg == "live" || s.arg == "finished" || s.arg == "scrub") {
                 // The renderer arms the copy before the next input batch.
                 // Keep one frame of the pad before the script can press it.
                 if (pen_phase_ != s.arg) {

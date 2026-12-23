@@ -304,6 +304,28 @@ TEST_CASE("run status: a panel without data waits for no run after the frame say
     CHECK(LoadingRun::phase() == caliper::RunPhase::ended);
 }
 
+TEST_CASE("pen driver: a step after the capture does not act in a captured frame") {
+    HeadlessPageUi ui;
+    PageSession fixture(blueprint_test::fresh_dir("pen-off"));
+    BlueprintUiDriver driver("pen live;pen off;press page:home", "");
+    int captured = 0, homes = 0;
+    for (int frame = 0; frame < 9 && !driver.done(); ++frame) {   // three steps of at most three frames
+        const bool capture = !driver.pen_phase().empty();   // the app arms the copy before the input
+        driver.feed(fixture.page);
+        REQUIRE_MESSAGE(driver.error().empty(), driver.error());
+        driver.begin_draw("blueprint", fixture.app);
+        bool home = false;
+        ui.frame([&] { home = fixture.page.draw(fixture.app, "headless", nullptr).home; });
+        driver.finish_draw(fixture.page, fixture.app, {});
+        CHECK_FALSE((capture && home));
+        captured += capture;
+        homes += home;
+    }
+    CHECK(driver.done());
+    CHECK(captured > 0);
+    CHECK(homes == 1);
+}
+
 TEST_CASE("press driver: a refused MNIST launch stops only its own script") {
     using Launch = BlueprintUiDriver::MnistLaunch;
     HeadlessPageUi ui;
