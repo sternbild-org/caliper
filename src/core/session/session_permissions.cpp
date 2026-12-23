@@ -214,6 +214,12 @@ AgentMode Session::Impl::mode_of(AgentPrincipal who) const {
     return AgentMode::ask;
 }
 
+std::tuple<AgentMode, AgentMode, std::vector<AgentRule>, std::set<std::string>, std::set<std::string>>
+Session::Impl::permissions_in_force() const {
+    std::lock_guard<std::mutex> lock(perm_mutex);
+    return {perms.chat, perms.mcp, perms.rules, chat_session_rules, mcp_session_rules};
+}
+
 Session::Impl::FileStamp Session::Impl::file_stamp() const {
     if (options.permissions_file.empty()) return {};
     return agent_permissions_stamp(options.permissions_file);
@@ -624,18 +630,18 @@ std::vector<AgentRule> Session::saved_agent_rules() const {
     return impl_->perms.rules;
 }
 
-bool Session::revoke_agent_rule(const AgentRule& rule) {
+Error Session::revoke_agent_rule(const AgentRule& rule) {
     impl_->queue->check_sequence();
     Impl& im = *impl_;
     std::lock_guard<std::mutex> lock(im.perm_mutex);
     const auto it = std::find(im.perms.rules.begin(), im.perms.rules.end(), rule);
-    if (it == im.perms.rules.end()) return false;
+    if (it == im.perms.rules.end())
+        return Error(caliper_codes::kPermissionsChanged, "The permissions no longer hold this rule.", rule.command);
     im.perms.rules.erase(it);
     im.pending_added.erase(std::remove(im.pending_added.begin(), im.pending_added.end(), rule), im.pending_added.end());
     if (std::find(im.pending_revoked.begin(), im.pending_revoked.end(), rule) == im.pending_revoked.end())
         im.pending_revoked.push_back(rule);
-    im.save_perms();
-    return true;
+    return im.save_perms();
 }
 
 std::vector<std::string> Session::permission_problems() const {

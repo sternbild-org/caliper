@@ -38,6 +38,7 @@
 #include <set>
 #include <string>
 #include <string_view>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -295,6 +296,9 @@ struct Session::Impl {
     std::string chat_agent;
     std::set<std::string> chat_session_rules;
     std::set<std::string> mcp_session_rules;
+    // The modes, the saved rules and the rules of this session. A window action that leaves them equal changed nothing.
+    std::tuple<AgentMode, AgentMode, std::vector<AgentRule>, std::set<std::string>, std::set<std::string>>
+    permissions_in_force() const;
     std::vector<std::string> perm_problems;  // the error sentences that the reader kept
     std::size_t perm_errors = 0;             // every error of the file
     std::pair<std::string, ApprovalNote> last_note;

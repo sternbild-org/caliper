@@ -254,8 +254,9 @@ struct ChatPane::Impl final : caliper_builder::ChatControl {
             using Action = caliper_builder::Session::WindowAction;
             const auto action = line < session->permission_change().modes.size() ? Action::set_mode : Action::remove_rule;
             session->submit_window_action(action, [s = session, line, text, log = hooks.log] {
-                if (caliper_host::permission_notice_act(*s, line, text) && log) log("permissions notice act", text, "");
-                return caliper_builder::Error{};
+                const auto e = caliper_host::permission_notice_act(*s, line, text);
+                if (!e && log) log("permissions notice act", text, "");
+                return e;
             });
         };
         h.dismiss_permission_notice = [this] {

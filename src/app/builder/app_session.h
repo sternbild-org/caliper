@@ -474,8 +474,8 @@ std::vector<std::pair<std::string, std::string>> permission_notice(const caliper
 // does: End sets that mode to Ask, or never looser than the mode in use, as
 // the Allow all banner's End does, and
 // Revoke removes the rule from the file, as Settings' Revoke does (a failed
-// save then shows in Settings' note). False for a line without a button, a
-// line that no longer has that text, and an End whose save failed.
-bool permission_notice_act(caliper_builder::Session& s, std::size_t line, const std::string& text);
+// save then shows in Settings' note). permissions.changed for a line without
+// a button and a line that no longer has that text, else the error of the save.
+caliper_builder::Error permission_notice_act(caliper_builder::Session& s, std::size_t line, const std::string& text);
 
 }  // namespace caliper_host
