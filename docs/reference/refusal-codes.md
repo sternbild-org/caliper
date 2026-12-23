@@ -614,6 +614,7 @@ Codes under `permissions.*` originate from `src/core/commands/permissions.cpp`.
 
 | Code | Source | Summary |
 |---|---|---|
+| `permissions.changed` | `src/core/session/session_permissions.cpp` | A window action names a permission rule or a notice line that is no longer in force. |
 | `permissions.lock_failed` | `src/core/commands/permissions.cpp` | The permissions store fails to acquire the lock on the agent permissions file. |
 | `permissions.no_principal` | `src/core/session/session_permissions.cpp` | A permission mode change names a principal outside side chat and Caliper MCP. |
 | `permissions.no_rule` | `src/core/session/session_permissions.cpp` | The approval request cannot form a reusable permission rule and requires a per-card decision. |

@@ -90,11 +90,13 @@ The drain then records the request and sends a `window` event. Active jobs stay 
 
 Only a person can set a [lasting permission](code-conventions.md#limits-behaviors-and-permissions).
 Settings, the chat pane and the approval cards send the person's choice through the session queue.
-The drain records the local action without permission data.
+The drain records the local action and its result without permission data.
 An approval card adds the rule before it approves the request. If the save fails, the card stays open.
 A command to approve one request gives no lasting permission.
+If a notice or a rule changed before the drain reads the action, the action changes nothing. Its result is `permissions.changed`.
 
 `chat.get` reports the side chat mode in `header.caliper_mode`.
 The command table gives no read access to the saved rules or the mode for MCP clients.
-The public `window` event carries only the event envelope and the command name `window.permissions`.
+Other clients receive a `window` event only when a mode or a rule in force changes. A restriction holds at once, also when the app cannot save it.
+The event carries only the event envelope and the command name `window.permissions`.
 It omits the mode, agent, rule, command arguments and file path.

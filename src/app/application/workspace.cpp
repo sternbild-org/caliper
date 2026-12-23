@@ -17,6 +17,7 @@
 #include "core/jobs/job_system.h"
 #include "core/names_gen.h"
 #include "protocol/base/app_paths.h"
+#include "protocol/caliper_codes.gen.h"
 #include "protocol/env_gen.h"
 #include "runtime/instrument_host/host_services.h"
 #include <GLFW/glfw3.h>
@@ -214,8 +215,10 @@ void CaliperApp::start_session(const caliper_host::CommandLine& cl) {
         ph.revoke = [this](const std::string& agent, const std::string& command) {
             if (auto* s = session_->session())
                 s->submit_window_action(cb::Session::WindowAction::remove_rule, [this, s, agent, command] {
-                    if (s->revoke_agent_rule({agent, command})) landing_.log("rule revoked", command, agent);
-                    return cb::Error{};
+                    const auto e = s->revoke_agent_rule({agent, command});
+                    // After a failed save the rule stays removed in this session, and Settings shows the error.
+                    if (e.code != caliper_codes::kPermissionsChanged) landing_.log("rule revoked", command, e ? e.code : agent);
+                    return e;
                 });
         };
         agent_settings_.set_permissions(std::move(ph));

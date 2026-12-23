@@ -488,8 +488,9 @@ public:
     // offers none.
     Error allow_always(const CommandInvocation& parked, RuleScope scope);
     std::vector<AgentRule> saved_agent_rules() const;
-    // Removes a saved rule and writes the file; false when there was none.
-    bool revoke_agent_rule(const AgentRule& rule);
+    // Removes a saved rule and writes the file. permissions.changed when there is no such rule. After a failed save
+    // the rule stays removed in this session, and the answer is the error of the save.
+    Error revoke_agent_rule(const AgentRule& rule);
     // The chat's agent id (set_chat_agent()), or "".
     std::string chat_agent() const;
     // The errors of the permissions file, one sentence each in the reader's

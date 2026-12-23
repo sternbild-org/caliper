@@ -206,10 +206,7 @@ TEST_CASE("approval cards: a second client sees permission changes without rule 
     r.frame();
     REQUIRE(r.outcome(edit).ok);
     REQUIRE(s.saved_agent_rules().size() == 1);
-    auto remove = s.submit_window_action(Action::remove_rule, [&] {
-        CHECK(s.revoke_agent_rule({"mcp", "panel.patch"}));
-        return cb::Error{};
-    });
+    auto remove = s.submit_window_action(Action::remove_rule, [&] { return s.revoke_agent_rule({"mcp", "panel.patch"}); });
     cb::CommandInvocation watch;
     watch.name = "events.wait";
     watch.args = {{"cursor", cursor}, {"kinds", {"window"}}, {"follow", true}};
@@ -258,6 +255,7 @@ TEST_CASE("approval cards: a governed agent's card offers its rules; Always allo
     const std::string file = r.root + "/agent-permissions.json";
     std::ofstream(file) << "{";
     const size_t warnings = r.only().warnings.size();
+    const auto cursor = r.s->events().latest();
     for (int click = 0; click < 2; ++click) {
         CHECK(r.cards->allow_always(r.only().id, true));
         r.frame();
@@ -265,6 +263,12 @@ TEST_CASE("approval cards: a governed agent's card offers its rules; Always allo
     CHECK(r.only().state == ApprovalState::waiting);
     REQUIRE(r.only().warnings.size() == warnings + 1);
     CHECK(r.only().warnings.back().rfind("permissions.read_failed: ", 0) == 0);
+    // The permissions did not change, thus no other client hears of a change.
+    CHECK(r.s->events().read(cursor, {{caliper_builder::EventKind::window}, {}}, 1).events.empty());
+    const auto journal = caliper_builder::read_journal(r.ws + "/journal/commands.jsonl");
+    REQUIRE_FALSE(journal.events.empty());
+    CHECK(journal.events.back().name == "window.add_rule");
+    CHECK(journal.events.back().error == "permissions.read_failed");
     std::filesystem::remove(file);
     CHECK(r.cards->allow_always(r.only().id, true));
     r.frame();

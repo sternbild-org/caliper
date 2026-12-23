@@ -239,7 +239,7 @@ TEST_CASE("rules: for this session, and saved ones that survive a restart and ar
     REQUIRE(f.s->set_agent_mode(AgentPrincipal::chat, AgentMode::read_only).ok());
     CHECK(chat(*f.s, "loader.delete", {{"id", f.loader()}}).error.code == "command.denied");
     REQUIRE(f.s->set_agent_mode(AgentPrincipal::chat, AgentMode::ask).ok());
-    CHECK(f.s->revoke_agent_rule({"claude", "loader.delete"}));
+    CHECK(f.s->revoke_agent_rule({"claude", "loader.delete"}).ok());
     f.reopen();
     CHECK(f.s->saved_agent_rules().empty());
     CHECK(chat(*f.s, "loader.delete", {{"id", f.loader()}}).error.code == "command.needs_approval");
@@ -589,13 +589,13 @@ TEST_CASE("saved rules merge between two apps: each app's added and revoked rule
     CHECK(b.s->saved_agent_rules() == std::vector<AgentRule>{patch, create});
     // The first app revokes the rule that the second also holds now.
     b.reopen();
-    REQUIRE(a.s->revoke_agent_rule(create));
+    REQUIRE(a.s->revoke_agent_rule(create).ok());
     // The second app's Always allow of the same rule writes it again.
     REQUIRE(always(b, "panel.create", {{"id", "note"}, {"primitive", "text"}, {"options", {{"text", "B"}}}}).ok());
     a.reopen();
     CHECK(a.s->saved_agent_rules() == std::vector<AgentRule>{patch, create});
     // A revoke in one app removes the rule from the file, and the other drops it at its next save.
-    REQUIRE(b.s->revoke_agent_rule(patch));
+    REQUIRE(b.s->revoke_agent_rule(patch).ok());
     REQUIRE(a.s->set_agent_mode(AgentPrincipal::chat, AgentMode::ask).ok());
     CHECK(a.s->saved_agent_rules() == std::vector<AgentRule>{create});
 }
