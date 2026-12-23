@@ -190,126 +190,98 @@ struct ScopedDrawListTexture {
     ScopedDrawListTexture& operator=(const ScopedDrawListTexture&) = delete;
 };
 
-void capture_draw_list_cursors(
-    const ImDrawList* dl,
-    int* out_vtx_size,
-    int* out_idx_size,
-    int* out_cmd_size,
-    unsigned int* out_tail_elem_count,
-    ImDrawCmd* out_tail_cmd,
-    unsigned int* out_vtx_current_idx,
-    int* out_vtx_write_offset,
-    int* out_idx_write_offset,
-    ImDrawCmdHeader* out_cmd_header,
-    int* out_clip_stack_size,
-    int* out_tex_stack_size) {
-    *out_vtx_size = dl->VtxBuffer.Size;
-    *out_idx_size = dl->IdxBuffer.Size;
-    *out_cmd_size = dl->CmdBuffer.Size;
-    if (dl->CmdBuffer.Size > 0) {
-        *out_tail_cmd = dl->CmdBuffer[dl->CmdBuffer.Size - 1];
-        *out_tail_elem_count = out_tail_cmd->ElemCount;
-    } else {
-        *out_tail_cmd = ImDrawCmd{};
-        *out_tail_elem_count = 0;
-    }
-    *out_vtx_current_idx = dl->_VtxCurrentIdx;
-    if (dl->_VtxWritePtr != nullptr && dl->VtxBuffer.Data != nullptr) {
-        const std::ptrdiff_t off = dl->_VtxWritePtr - dl->VtxBuffer.Data;
-        *out_vtx_write_offset = (off >= 0 && off <= dl->VtxBuffer.Size)
+}  // namespace
+
+DrawListCursor DrawListCursor::capture(const ImDrawList& list) {
+    DrawListCursor at;
+    at.vtx_size_ = list.VtxBuffer.Size;
+    at.idx_size_ = list.IdxBuffer.Size;
+    at.cmd_size_ = list.CmdBuffer.Size;
+    if (list.CmdBuffer.Size > 0)
+        at.tail_cmd_ = list.CmdBuffer[list.CmdBuffer.Size - 1];
+    at.vtx_current_idx_ = list._VtxCurrentIdx;
+    if (list._VtxWritePtr != nullptr && list.VtxBuffer.Data != nullptr) {
+        const std::ptrdiff_t off = list._VtxWritePtr - list.VtxBuffer.Data;
+        at.vtx_write_offset_ = (off >= 0 && off <= list.VtxBuffer.Size)
             ? static_cast<int>(off)
-            : dl->VtxBuffer.Size;
+            : list.VtxBuffer.Size;
     } else {
-        *out_vtx_write_offset = -1;
+        at.vtx_write_offset_ = -1;
     }
-    if (dl->_IdxWritePtr != nullptr && dl->IdxBuffer.Data != nullptr) {
-        const std::ptrdiff_t off = dl->_IdxWritePtr - dl->IdxBuffer.Data;
-        *out_idx_write_offset = (off >= 0 && off <= dl->IdxBuffer.Size)
+    if (list._IdxWritePtr != nullptr && list.IdxBuffer.Data != nullptr) {
+        const std::ptrdiff_t off = list._IdxWritePtr - list.IdxBuffer.Data;
+        at.idx_write_offset_ = (off >= 0 && off <= list.IdxBuffer.Size)
             ? static_cast<int>(off)
-            : dl->IdxBuffer.Size;
+            : list.IdxBuffer.Size;
     } else {
-        *out_idx_write_offset = -1;
+        at.idx_write_offset_ = -1;
     }
-    *out_cmd_header = dl->_CmdHeader;
-    *out_clip_stack_size = dl->_ClipRectStack.Size;
-    *out_tex_stack_size = dl->_TextureStack.Size;
+    at.cmd_header_ = list._CmdHeader;
+    at.clip_stack_size_ = list._ClipRectStack.Size;
+    at.texture_stack_size_ = list._TextureStack.Size;
+    return at;
 }
 
-void restore_draw_list_cursors(
-    ImDrawList* dl,
-    int vtx_size,
-    int idx_size,
-    int cmd_size,
-    unsigned int tail_elem_count,
-    const ImDrawCmd& tail_cmd,
-    unsigned int vtx_current_idx,
-    int vtx_write_offset,
-    int idx_write_offset,
-    const ImDrawCmdHeader& cmd_header,
-    int clip_stack_size,
-    int tex_stack_size) {
-    while (dl->_TextureStack.Size > tex_stack_size)
-        dl->PopTexture();
-    while (dl->_ClipRectStack.Size > clip_stack_size)
-        dl->PopClipRect();
+void DrawListCursor::restore(ImDrawList& list) const {
+    while (list._TextureStack.Size > texture_stack_size_)
+        list.PopTexture();
+    while (list._ClipRectStack.Size > clip_stack_size_)
+        list.PopClipRect();
 
-    if (vtx_size >= 0 && vtx_size <= dl->VtxBuffer.Size)
-        dl->VtxBuffer.resize(vtx_size);
-    if (idx_size >= 0 && idx_size <= dl->IdxBuffer.Size)
-        dl->IdxBuffer.resize(idx_size);
+    if (vtx_size_ >= 0 && vtx_size_ <= list.VtxBuffer.Size)
+        list.VtxBuffer.resize(vtx_size_);
+    if (idx_size_ >= 0 && idx_size_ <= list.IdxBuffer.Size)
+        list.IdxBuffer.resize(idx_size_);
 
-    dl->_VtxCurrentIdx = vtx_current_idx;
-    if (dl->VtxBuffer.Data != nullptr && vtx_write_offset >= 0 &&
-        vtx_write_offset <= dl->VtxBuffer.Size) {
-        dl->_VtxWritePtr = dl->VtxBuffer.Data + vtx_write_offset;
+    list._VtxCurrentIdx = vtx_current_idx_;
+    if (list.VtxBuffer.Data != nullptr && vtx_write_offset_ >= 0 &&
+        vtx_write_offset_ <= list.VtxBuffer.Size) {
+        list._VtxWritePtr = list.VtxBuffer.Data + vtx_write_offset_;
     } else {
-        dl->_VtxWritePtr = (dl->VtxBuffer.Size > 0 && dl->VtxBuffer.Data != nullptr)
-            ? (dl->VtxBuffer.Data + dl->VtxBuffer.Size)
+        list._VtxWritePtr = (list.VtxBuffer.Size > 0 && list.VtxBuffer.Data != nullptr)
+            ? (list.VtxBuffer.Data + list.VtxBuffer.Size)
             : nullptr;
     }
-    if (dl->IdxBuffer.Data != nullptr && idx_write_offset >= 0 &&
-        idx_write_offset <= dl->IdxBuffer.Size) {
-        dl->_IdxWritePtr = dl->IdxBuffer.Data + idx_write_offset;
+    if (list.IdxBuffer.Data != nullptr && idx_write_offset_ >= 0 &&
+        idx_write_offset_ <= list.IdxBuffer.Size) {
+        list._IdxWritePtr = list.IdxBuffer.Data + idx_write_offset_;
     } else {
-        dl->_IdxWritePtr = (dl->IdxBuffer.Size > 0 && dl->IdxBuffer.Data != nullptr)
-            ? (dl->IdxBuffer.Data + dl->IdxBuffer.Size)
+        list._IdxWritePtr = (list.IdxBuffer.Size > 0 && list.IdxBuffer.Data != nullptr)
+            ? (list.IdxBuffer.Data + list.IdxBuffer.Size)
             : nullptr;
     }
 
-    ImDrawCmdHeader restored_header = cmd_header;
-    if (dl->_ClipRectStack.Size < clip_stack_size) {
-        restored_header.ClipRect = (dl->_ClipRectStack.Size > 0)
-            ? dl->_ClipRectStack.Data[dl->_ClipRectStack.Size - 1]
-            : (dl->_Data != nullptr ? dl->_Data->ClipRectFullscreen : cmd_header.ClipRect);
+    ImDrawCmdHeader restored_header = cmd_header_;
+    if (list._ClipRectStack.Size < clip_stack_size_) {
+        restored_header.ClipRect = (list._ClipRectStack.Size > 0)
+            ? list._ClipRectStack.Data[list._ClipRectStack.Size - 1]
+            : (list._Data != nullptr ? list._Data->ClipRectFullscreen : cmd_header_.ClipRect);
     }
-    if (dl->_TextureStack.Size < tex_stack_size) {
-        restored_header.TexRef = (dl->_TextureStack.Size > 0)
-            ? dl->_TextureStack.Data[dl->_TextureStack.Size - 1]
+    if (list._TextureStack.Size < texture_stack_size_) {
+        restored_header.TexRef = (list._TextureStack.Size > 0)
+            ? list._TextureStack.Data[list._TextureStack.Size - 1]
             : ImTextureRef();
     }
-    dl->_CmdHeader = restored_header;
+    list._CmdHeader = restored_header;
 
-    if (cmd_size > 0) {
-        if (dl->CmdBuffer.Size >= cmd_size) {
-            dl->CmdBuffer.resize(cmd_size);
-        } else if (dl->CmdBuffer.Size == cmd_size - 1) {
-            dl->CmdBuffer.push_back(tail_cmd);
+    if (cmd_size_ > 0) {
+        if (list.CmdBuffer.Size >= cmd_size_) {
+            list.CmdBuffer.resize(cmd_size_);
+        } else if (list.CmdBuffer.Size == cmd_size_ - 1) {
+            list.CmdBuffer.push_back(tail_cmd_);
         }
-        if (dl->CmdBuffer.Size == cmd_size) {
-            ImDrawCmd& tail = dl->CmdBuffer[cmd_size - 1];
-            tail = tail_cmd;
-            tail.ElemCount = tail_elem_count;
-            if (dl->_ClipRectStack.Size < clip_stack_size)
-                tail.ClipRect = dl->_CmdHeader.ClipRect;
-            if (dl->_TextureStack.Size < tex_stack_size)
-                tail.TexRef = dl->_CmdHeader.TexRef;
+        if (list.CmdBuffer.Size == cmd_size_) {
+            ImDrawCmd& tail = list.CmdBuffer[cmd_size_ - 1];
+            tail = tail_cmd_;
+            if (list._ClipRectStack.Size < clip_stack_size_)
+                tail.ClipRect = list._CmdHeader.ClipRect;
+            if (list._TextureStack.Size < texture_stack_size_)
+                tail.TexRef = list._CmdHeader.TexRef;
         }
     } else {
-        dl->CmdBuffer.resize(0);
+        list.CmdBuffer.resize(0);
     }
 }
-
-}  // namespace
 
 // ---- VectorSurface lifecycle ------------------------------------------------
 
@@ -369,22 +341,9 @@ void VectorSurface::begin(
     active_ = true;
     clip_pushed_ = false;
     clip_stack_base_ = 0;
-    entry_dl_snapshot_ = DrawListSnapshot{};
+    entry_cursor_ = DrawListCursor{};
     if (dl_ != nullptr) {
-        entry_dl_snapshot_.valid = true;
-        capture_draw_list_cursors(
-            dl_,
-            &entry_dl_snapshot_.vtx_buffer_size,
-            &entry_dl_snapshot_.idx_buffer_size,
-            &entry_dl_snapshot_.cmd_buffer_size,
-            &entry_dl_snapshot_.tail_cmd_elem_count,
-            &entry_dl_snapshot_.tail_cmd,
-            &entry_dl_snapshot_.vtx_current_idx,
-            &entry_dl_snapshot_.vtx_write_offset,
-            &entry_dl_snapshot_.idx_write_offset,
-            &entry_dl_snapshot_.cmd_header,
-            &entry_dl_snapshot_.clip_rect_stack_size,
-            &entry_dl_snapshot_.texture_stack_size);
+        entry_cursor_ = DrawListCursor::capture(*dl_);
 
         if (dl_->CmdBuffer.Size == 0)
             dl_->AddDrawCmd();
@@ -420,7 +379,7 @@ void VectorSurface::unwind() {
     }
     dl_ = nullptr;
     clip_stack_base_ = 0;
-    entry_dl_snapshot_ = DrawListSnapshot{};
+    entry_cursor_ = DrawListCursor{};
     active_ = false;
     pointer_inside_clip_ = false;
     live_hit_id_.clear();
@@ -463,21 +422,8 @@ VectorCheckpoint VectorSurface::checkpoint() const {
     cp.last_error = last_error_;
 
     cp.draw_list = dl_;
-    if (dl_ != nullptr) {
-        capture_draw_list_cursors(
-            dl_,
-            &cp.vtx_buffer_size,
-            &cp.idx_buffer_size,
-            &cp.cmd_buffer_size,
-            &cp.tail_cmd_elem_count,
-            &cp.tail_cmd,
-            &cp.vtx_current_idx,
-            &cp.vtx_write_offset,
-            &cp.idx_write_offset,
-            &cp.cmd_header,
-            &cp.clip_rect_stack_size,
-            &cp.texture_stack_size);
-    }
+    if (dl_ != nullptr)
+        cp.cursor = DrawListCursor::capture(*dl_);
     return cp;
 }
 
@@ -487,45 +433,16 @@ void VectorSurface::rewind_to(const VectorCheckpoint& cp) {
     scratch_subpaths_.clear();
 
     if (!cp.active) {
-        if (active_ && dl_ != nullptr) {
-            if (entry_dl_snapshot_.valid) {
-                restore_draw_list_cursors(
-                    dl_,
-                    entry_dl_snapshot_.vtx_buffer_size,
-                    entry_dl_snapshot_.idx_buffer_size,
-                    entry_dl_snapshot_.cmd_buffer_size,
-                    entry_dl_snapshot_.tail_cmd_elem_count,
-                    entry_dl_snapshot_.tail_cmd,
-                    entry_dl_snapshot_.vtx_current_idx,
-                    entry_dl_snapshot_.vtx_write_offset,
-                    entry_dl_snapshot_.idx_write_offset,
-                    entry_dl_snapshot_.cmd_header,
-                    entry_dl_snapshot_.clip_rect_stack_size,
-                    entry_dl_snapshot_.texture_stack_size);
-            } else if (clip_pushed_ && dl_->_ClipRectStack.Size > clip_stack_base_) {
-                dl_->PopClipRect();
-            }
-        }
+        if (active_ && dl_ != nullptr)
+            entry_cursor_.restore(*dl_);
         dl_ = nullptr;
         active_ = false;
         clip_pushed_ = false;
         clip_stack_base_ = 0;
-        entry_dl_snapshot_ = DrawListSnapshot{};
+        entry_cursor_ = DrawListCursor{};
     } else if (active_) {
         if (dl_ != nullptr && dl_ == cp.draw_list) {
-            restore_draw_list_cursors(
-                dl_,
-                cp.vtx_buffer_size,
-                cp.idx_buffer_size,
-                cp.cmd_buffer_size,
-                cp.tail_cmd_elem_count,
-                cp.tail_cmd,
-                cp.vtx_current_idx,
-                cp.vtx_write_offset,
-                cp.idx_write_offset,
-                cp.cmd_header,
-                cp.clip_rect_stack_size,
-                cp.texture_stack_size);
+            cp.cursor.restore(*dl_);
             clip_stack_base_ = cp.clip_stack_base;
             clip_pushed_ = cp.clip_pushed && (dl_->_ClipRectStack.Size > clip_stack_base_);
         } else if (dl_ == nullptr && cp.draw_list == nullptr) {
