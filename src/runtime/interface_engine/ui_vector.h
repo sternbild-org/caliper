@@ -348,14 +348,6 @@ private:
         const StrokeOptions& opts,
         bool force_close_polys);
 
-    bool hit_test_fill(
-        const std::vector<Subpath>& paths,
-        const FillOptions& opts) const;
-    bool hit_test_stroke(
-        const std::vector<Subpath>& paths,
-        float geom_width,
-        const StrokeOptions& opts) const;
-
     ImVec2 white_uv() const;
     float fringe_scale() const;
     void resolve_font(const TextOptions& opts, ImFont** out_font, float* out_size) const;

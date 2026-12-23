@@ -927,36 +927,49 @@ void VectorSurface::push_textured_quad(
 
 // ---- Hit testing ------------------------------------------------------------
 
-bool VectorSurface::hit_test_fill(
-    const std::vector<Subpath>& paths,
-    const FillOptions& opts) const {
-    if (!pointer_inside_clip_ || (opts.id.empty() && !opts.test_hit) || paths.empty())
-        return false;
+namespace {
 
-    const ImVec2 p = pointer_.screen_pos;
-    const float pad = (std::isfinite(opts.hit_padding) && opts.hit_padding > 0.0f)
-        ? opts.hit_padding
-        : 0.0f;
-
+// The rectangle around the finite points of a path. A path with no finite point has no rectangle.
+struct PathBounds {
     float min_x = std::numeric_limits<float>::infinity();
     float min_y = std::numeric_limits<float>::infinity();
     float max_x = -std::numeric_limits<float>::infinity();
     float max_y = -std::numeric_limits<float>::infinity();
-    bool has_pts = false;
+    bool has_points = false;
+};
+
+PathBounds finite_bounds(const std::vector<Subpath>& paths) {
+    PathBounds bounds;
     for (const Subpath& sub : paths) {
         for (const ImVec2& pt : sub.points) {
             if (!is_finite_pt(pt.x, pt.y))
                 continue;
-            min_x = std::min(min_x, pt.x);
-            min_y = std::min(min_y, pt.y);
-            max_x = std::max(max_x, pt.x);
-            max_y = std::max(max_y, pt.y);
-            has_pts = true;
+            bounds.min_x = std::min(bounds.min_x, pt.x);
+            bounds.min_y = std::min(bounds.min_y, pt.y);
+            bounds.max_x = std::max(bounds.max_x, pt.x);
+            bounds.max_y = std::max(bounds.max_y, pt.y);
+            bounds.has_points = true;
         }
     }
-    if (!has_pts)
+    return bounds;
+}
+
+bool hit_test_fill(
+    const std::vector<Subpath>& paths,
+    const FillOptions& opts,
+    ImVec2 p) {
+    if ((opts.id.empty() && !opts.test_hit) || paths.empty())
         return false;
-    if (p.x < min_x - pad || p.x > max_x + pad || p.y < min_y - pad || p.y > max_y + pad)
+
+    const float pad = (std::isfinite(opts.hit_padding) && opts.hit_padding > 0.0f)
+        ? opts.hit_padding
+        : 0.0f;
+
+    const PathBounds bounds = finite_bounds(paths);
+    if (!bounds.has_points)
+        return false;
+    if (p.x < bounds.min_x - pad || p.x > bounds.max_x + pad ||
+        p.y < bounds.min_y - pad || p.y > bounds.max_y + pad)
         return false;
 
     bool inside = false;
@@ -992,16 +1005,16 @@ bool VectorSurface::hit_test_fill(
     return false;
 }
 
-bool VectorSurface::hit_test_stroke(
+bool hit_test_stroke(
     const std::vector<Subpath>& paths,
     float geom_width,
-    const StrokeOptions& opts) const {
-    if (!pointer_inside_clip_ || (opts.id.empty() && !opts.test_hit) || paths.empty() ||
+    const StrokeOptions& opts,
+    ImVec2 p) {
+    if ((opts.id.empty() && !opts.test_hit) || paths.empty() ||
         !std::isfinite(geom_width) || geom_width <= 0.0f) {
         return false;
     }
 
-    const ImVec2 p = pointer_.screen_pos;
     const float half_w = 0.5f * geom_width;
     const float pad = (std::isfinite(opts.hit_padding) && opts.hit_padding > 0.0f)
         ? opts.hit_padding
@@ -1017,28 +1030,13 @@ bool VectorSurface::hit_test_stroke(
              ? (static_cast<double>(miter_limit) - 1.0) * r
              : 0.0);
 
-    float min_x = std::numeric_limits<float>::infinity();
-    float min_y = std::numeric_limits<float>::infinity();
-    float max_x = -std::numeric_limits<float>::infinity();
-    float max_y = -std::numeric_limits<float>::infinity();
-    bool has_pts = false;
-    for (const Subpath& sub : paths) {
-        for (const ImVec2& pt : sub.points) {
-            if (!is_finite_pt(pt.x, pt.y))
-                continue;
-            min_x = std::min(min_x, pt.x);
-            min_y = std::min(min_y, pt.y);
-            max_x = std::max(max_x, pt.x);
-            max_y = std::max(max_y, pt.y);
-            has_pts = true;
-        }
-    }
-    if (!has_pts)
+    const PathBounds bounds = finite_bounds(paths);
+    if (!bounds.has_points)
         return false;
-    if (static_cast<double>(p.x) < static_cast<double>(min_x) - aabb_pad ||
-        static_cast<double>(p.x) > static_cast<double>(max_x) + aabb_pad ||
-        static_cast<double>(p.y) < static_cast<double>(min_y) - aabb_pad ||
-        static_cast<double>(p.y) > static_cast<double>(max_y) + aabb_pad) {
+    if (static_cast<double>(p.x) < static_cast<double>(bounds.min_x) - aabb_pad ||
+        static_cast<double>(p.x) > static_cast<double>(bounds.max_x) + aabb_pad ||
+        static_cast<double>(p.y) < static_cast<double>(bounds.min_y) - aabb_pad ||
+        static_cast<double>(p.y) > static_cast<double>(bounds.max_y) + aabb_pad) {
         return false;
     }
 
@@ -1196,6 +1194,8 @@ bool VectorSurface::hit_test_stroke(
     return false;
 }
 
+}  // namespace
+
 // ---- Fill emission ----------------------------------------------------------
 
 bool VectorSurface::emit_fill(
@@ -1219,7 +1219,7 @@ bool VectorSurface::emit_fill(
     last_emit_source_ = (&paths == &subpaths_) ? LastEmitSource::Subpaths : LastEmitSource::Scratch;
     last_emit_was_fill_ = true;
 
-    const bool hit = hit_test_fill(paths, opts);
+    const bool hit = pointer_inside_clip_ && hit_test_fill(paths, opts, pointer_.screen_pos);
     if (hit && !opts.id.empty())
         live_hit_id_ = opts.id;
 
@@ -1447,7 +1447,7 @@ bool VectorSurface::emit_stroke(
     last_emit_source_ = (&paths == &subpaths_) ? LastEmitSource::Subpaths : LastEmitSource::Scratch;
     last_emit_was_fill_ = false;
 
-    const bool hit = hit_test_stroke(paths, geom_width, opts);
+    const bool hit = pointer_inside_clip_ && hit_test_stroke(paths, geom_width, opts, pointer_.screen_pos);
     if (hit && !opts.id.empty())
         live_hit_id_ = opts.id;
 
