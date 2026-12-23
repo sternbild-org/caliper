@@ -175,7 +175,6 @@ Caliper does not read `CALIPER_API_TOKEN`. The shell examples in [Caliper API](.
 | `CALIPER_TEST_BLUEPRINT_UI` | `string` | Unset | Sends semicolon-delimited mouse, key, chat, and frame-capture steps into hidden Caliper App across landing, blueprint, and live pages. |
 | `CALIPER_TEST_BLUEPRINT_UI_SHOTS` | `path` | `.` | Sets the output folder for PNG captures that `CALIPER_TEST_BLUEPRINT_UI` writes in hidden runs of Caliper App. |
 | `CALIPER_TEST_APPROVALS` | `path` | Unset | Names a line-delimited decision file that approves or denies builder approval cards in hidden Caliper App. |
-| `CALIPER_TEST_OLLAMA_URL` | `string` | Unset | Sets the loopback Ollama address that hidden Caliper App probes on first run when no provider is configured. |
 | `CALIPER_TEST_OPEN_URL` | `path` | Unset | Names the output file where hidden Caliper App writes a browser viewer URL in place of a real browser launch. |
 | `CALIPER_COMMAND_SCRIPT` | `path` | Unset | Names a JSON Lines file of builder commands that hidden Caliper App or `caliper shot` runs when the workspace opens. |
 | `CALIPER_COMMAND_RESULTS` | `path` | Unset | Names the JSON Lines file where hidden Caliper App or `caliper shot` writes one result per `CALIPER_COMMAND_SCRIPT` command. |
@@ -201,9 +200,9 @@ Caliper does not read `CALIPER_API_TOKEN`. The shell examples in [Caliper API](.
 | `CALIPER_TEST_LIVE_POSIX_EXE` | `path` | Unset | Names the `caliper_live_posix_tests` executable that the CUDA cases of `sdk/python/tests/test_live_run.py` launch as a CPU session reader. |
 | `CALIPER_TEST_INSTRUMENTS` | `path` | Unset | Names the folder of built test instruments that app integration tests pass to Caliper App. When unset, those tests skip. |
 | `CALIPER_TEST_INFERENCE_HOLD` | `path` | Unset | Names a sentinel file that pauses `src/core/runner/tests/inference_probe.py` until the native runner test deletes that file. |
-| `CALIPER_TEST_SHOTS` | `path` | Unset | Sets the output folder where `caliper_live_views_tests`, `caliper_builder_app`, and `tests/interface/test_app_live.cpp` write PNG screenshots. |
+| `CALIPER_TEST_SHOTS` | `path` | Unset | Sets the output folder where `caliper_live_views_tests` and `tests/interface/test_app_live.cpp` write PNG screenshots. |
 | `CALIPER_TEST_UPDATE_GALLERY` | `bool` | `0` | Set to `1` to regenerate the reference PNG images in `tests/support/gallery/` across `caliper_blueprint_runtime_gpu`, `caliper_blueprint_runtime_gpu_gallery`, and `caliper_blueprint_runtime_gpu_exemplars`. |
-| `CALIPER_TEST_WINDOW` | `string` | Unset | Sets the `WxH` window size that `caliper_builder_app` and `tests/interface/test_app_live.cpp` pass to `CALIPER_WINDOW_SIZE`. |
+| `CALIPER_TEST_WINDOW` | `string` | Unset | Sets the `WxH` window size that `tests/interface/test_app_live.cpp` passes to `CALIPER_WINDOW_SIZE`. |
 | `CALIPER_TEST_UI_CLOCK` | `bool` | Unset | Uses a fixed UI clock in functional tests when equal to `1`. |
 | `CALIPER_TEST_NO_WINDOW` | `bool` | Unset | Skips `sdk/python/tests/test_window_real.py` when equal to `1`, for machines without a desktop window server. |
 | `CALIPER_TEST_ARTIFACTS` | `path` | Unset | Sets the output folder where `sdk/python/tests/test_widget.py` saves Jupyter widget screenshots in place of a temporary folder. |

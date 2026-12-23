@@ -79,7 +79,6 @@ inline constexpr char kTestUi[] = "CALIPER_TEST_UI";
 inline constexpr char kTestBlueprintUi[] = "CALIPER_TEST_BLUEPRINT_UI";
 inline constexpr char kTestBlueprintUiShots[] = "CALIPER_TEST_BLUEPRINT_UI_SHOTS";
 inline constexpr char kTestApprovals[] = "CALIPER_TEST_APPROVALS";
-inline constexpr char kTestOllamaUrl[] = "CALIPER_TEST_OLLAMA_URL";
 inline constexpr char kTestOpenUrl[] = "CALIPER_TEST_OPEN_URL";
 inline constexpr char kCommandScript[] = "CALIPER_COMMAND_SCRIPT";
 inline constexpr char kCommandResults[] = "CALIPER_COMMAND_RESULTS";
