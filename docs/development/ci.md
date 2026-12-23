@@ -384,7 +384,7 @@ The release build and the debug build of macOS each have an archive, because the
 
 **Size and eviction.** The repository can keep 20 GB of caches. GitHub evicts the entries with the oldest use when the caches exceed this limit, and it removes an archive that no job read for seven days. On December 22, 2026, the caches used 16802 MiB, because the store had the archives of up to three commits for each kind. The `old-caches` job keeps one archive of each kind.
 
-The table gives the size of one full generation. The sizes are measurements of the same day. The objects of the compiler archives are the objects that one build uses.
+The table gives the size of one full generation. The sizes are measurements of the same day, except for two estimates. The store had no WGSL compiler archive of the debug build and no dependency archive for Windows. Their sizes come from the archives of the other build kinds and systems. The first push to `main` that saves these two archives gives the measured values. The objects of the compiler archives are the objects that one build uses.
 
 | Archives | Size in MiB |
 |---|---|
@@ -399,8 +399,10 @@ The table gives the size of one full generation. The sizes are measurements of t
 | Python packages of `pip` and `uv` | 1027 |
 | Emscripten | 490 |
 | LibTorch for macOS and Windows | 194 |
-| WGSL compiler, four build kinds | 168 |
-| Dependency archives, three systems | 87 |
+| WGSL compiler for the release, ASan and TSan builds | 126 |
+| WGSL compiler for the debug build (estimate) | 42 |
+| Dependency archives for macOS and Linux | 57 |
+| Dependency archives for Windows (estimate) | 30 |
 | Sum | 5776 |
 
 CodeQL manages its own archives, which used 958 MiB more. During a push to `main`, the new compiler archives are in the store together with the old ones. Thus the caches need about 9.8 GB at that time.
