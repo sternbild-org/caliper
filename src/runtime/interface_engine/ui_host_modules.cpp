@@ -2,7 +2,7 @@
 //
 // The text of a module does not belong in this file. It is a file in host_modules/, and
 // luau_text.cmake embeds it. A new module needs that file, a constant in luau_text.cmake
-// and ui_host_modules_internal.h, a row in the table below and its type in ui_defs.h.
+// and ui_host_modules_internal.h, a row in the table below and its type in ui_defs.d.luau.
 #include "runtime/interface_engine/ui_host_modules.h"
 
 #include "runtime/interface_engine/ui_host_modules_internal.h"
