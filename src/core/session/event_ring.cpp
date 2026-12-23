@@ -11,6 +11,10 @@
 // queue or the ring after the session that owns them goes away. The owner
 // shuts its queue down before it closes the ring (Session::close()), thus a
 // caller that close() wakes gets its last answer from the queue at once.
+//
+// The session event seals the ring under the same lock. The seal is the one
+// release of the readers at the close of a session, thus a reader that leaves
+// its wait for the close finds the end in the ring.
 #include <core/session/events.h>
 #include "core/events_json.gen.h"
 #include "core/jobs/background_tasks.h"
@@ -327,8 +331,7 @@ bool EventRing::wait(std::uint64_t cursor, const EventFilter& filter,
 
 std::optional<bool> EventRing::wait_if_room(std::uint64_t cursor, const EventFilter& filter,
                                             std::optional<std::chrono::steady_clock::time_point> deadline,
-                                            std::size_t max_waiting, const std::atomic<bool>* cancelled,
-                                            const CommandQueue* queue) const {
+                                            std::size_t max_waiting, const std::atomic<bool>* cancelled) const {
     std::unique_lock<std::mutex> lock(state_->mutex);
     std::uint64_t scanned = state_->start(cursor);
     auto found = [&] {
@@ -345,7 +348,7 @@ std::optional<bool> EventRing::wait_if_room(std::uint64_t cursor, const EventFil
     if (state_->waiting.size() >= max_waiting) return std::nullopt;
     state_->waiting.push_back(&filter);
     const auto ready = [&] {
-        return state_->closed || (cancelled && cancelled->load()) || (queue && queue->is_shut_down()) || found();
+        return state_->closed || (cancelled && cancelled->load()) || found();
     };
     if (deadline) state_->changed.wait_until(lock, *deadline, ready);
     else state_->changed.wait(lock, ready);
@@ -396,14 +399,12 @@ void EventRing::close() {
         std::lock_guard<std::mutex> lock(state_->mutex);
         state_->closed = true;
     }
+    state_->changed.notify_all();
     end_session();
 }
 
 void EventRing::end_session() {
-    // Queue shutdown can cross the wait predicate. Take the same mutex
-    // before the notification so that a caller cannot miss its wakeup.
-    { std::lock_guard<std::mutex> lock(state_->mutex); }
-    state_->changed.notify_all();
+    // The session event sealed the ring and woke each reader before this call.
     state_->readers.join();
     Callers& c = callers();
     std::unique_lock<std::mutex> lock(c.mutex);
@@ -480,7 +481,7 @@ CommandResult wait_for_events(CommandQueue& queue, EventRing& ring, CommandInvoc
     // Wait for a match after everything the first answer looked at, then ask
     // the same question again, which answers at once.
     const auto cursor = first.result.value("cursor", w.cursor);
-    if (!ring.wait_if_room(cursor, w.filter, deadline, kMaxEventWaits, cancelled, &queue))
+    if (!ring.wait_if_room(cursor, w.filter, deadline, kMaxEventWaits, cancelled))
         return CommandResult::failure(
             first.id,
             Error(kEventsTooManyWaits,

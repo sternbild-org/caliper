@@ -90,8 +90,7 @@ public:
     // matches, it returns empty at once and holds nothing.
     std::optional<bool> wait_if_room(std::uint64_t cursor, const EventFilter& filter,
                                      std::optional<std::chrono::steady_clock::time_point> deadline,
-                                     std::size_t max_waiting, const std::atomic<bool>* cancelled = nullptr,
-                                     const CommandQueue* queue = nullptr) const;
+                                     std::size_t max_waiting, const std::atomic<bool>* cancelled = nullptr) const;
     // A disconnected caller no longer owns a wait slot.
     void cancel_wait(std::atomic<bool>& cancelled);
     // The ring owns the worker even if the client drops the result.
@@ -102,7 +101,8 @@ public:
     // The callers that wait() holds now, such as a long poll of events.wait;
     // with a kind, only those whose filter takes that kind.
     std::size_t waiting(std::optional<EventKind> kind = std::nullopt) const;
-    // Let callers of a stopped queue leave without closing a borrowed ring.
+    // Waits until each caller of a session that stated its end has left. A
+    // borrowed ring stays with its owner.
     void end_session();
     // Wakes every waiter; later pushes are dropped.
     void close();
