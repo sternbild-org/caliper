@@ -1040,11 +1040,6 @@ public:
             next("selected project tab " + s.arg);
             return;
         }
-        if (s.verb == "catalog") {
-            if (!draw_.listed) return patience("the catalog has no " + s.arg);
-            next("catalog " + s.arg);
-            return;
-        }
         if (s.verb == "page") {
             if (page_ != s.arg) return patience("the app shows " + page_ + ", not " + s.arg);
             next("page " + s.arg);
@@ -1128,8 +1123,12 @@ public:
             }
             return;
         }
-        if (s.verb == "pane") {
+        if (s.verb == "pane" || s.verb == "catalog") {
 #if CALIPER_WITH_BUILDER
+            if (s.verb == "catalog") {
+                if (!draw_.listed) return patience("the catalog has no " + s.arg);
+                return next("catalog " + s.arg);
+            }
             std::stringstream words(s.arg);
             std::string what, arg;
             words >> what >> arg;
@@ -1145,7 +1144,7 @@ public:
                 error_ = "unknown pane step " + what;
             }
 #else
-            error_ = "pane: the builder is not in this build";
+            error_ = s.verb + ": the builder is not in this build";
 #endif
             return;
         }
