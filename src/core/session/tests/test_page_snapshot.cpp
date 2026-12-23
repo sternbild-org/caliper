@@ -570,8 +570,18 @@ TEST_CASE("page.snapshot sends an interior retained step change at a held cursor
     REQUIRE(first.frame->resources[0].at);
     CHECK(first.frame->resources[0].at->step == 1);
 
+    CHECK(first.frame->resource_frames.empty());
+    const auto before = f.s->publish_frame()->page;
+    const auto& kept = before->resource_frames.at("moving/points");
+    REQUIRE(kept->size() == 1);
+    CHECK(kept->front().step == 4);
+
     // The one-version ring replaces an interior step, beyond the page's held cursor.
     publish("moving", 1, 5);
+    const auto after = f.s->publish_frame()->page;
+    CHECK(kept->front().step == 4);
+    CHECK(after->resource_frames.at("moving/points")->front().step == 5);
+    CHECK(after->resource_frames.at("anchors/points") == before->resource_frames.at("anchors/points"));
     const PageSnapshot changed = f.snapshot({{"cursor_step", 1}, {"known_blueprint", first.blueprint_version},
                                              {"known_frame", first.frame_version}});
     CHECK(changed.frame_version != first.frame_version);

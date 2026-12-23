@@ -580,28 +580,59 @@ void read_resource_scalar(const std::uint8_t* p, char kind, nlohmann::json& out)
     }
 }
 
-caliper_draw::DrawHost::ResourceHistory draw_resource_history(caliper_builder::StepHistorySource* history) {
-    if (!history) return {};
-    return [history](const std::string& program, const std::string& resource) {
+caliper_draw::ResourceVersion draw_version(const std::string& resource, const caliper_builder::ResourceVersion& v) {
+    caliper_draw::ResourceVersion out;
+    out.resource = resource;
+    out.step = v.step;
+    out.serial = v.serial;
+    out.count = v.count;
+    out.width = v.width;
+    out.height = v.height;
+    out.format = v.format;
+    out.elements = v.elements;
+    out.owner = v.bytes;
+    out.bytes = v.bytes->data();
+    out.size = v.bytes->size();
+    return out;
+}
+
+void bind_resources(caliper_draw::DrawHost& host, caliper_builder::StepHistorySource* history,
+                    std::shared_ptr<const caliper_builder::PageFrame> page = {}) {
+    if (page) history = nullptr;
+    if (!page && !history) {
+        host.set_resources(nullptr);
+        return;
+    }
+    host.set_resources([page, history](const std::string& program, const std::string& resource, std::int64_t cursor,
+                                       caliper_draw::ResourceVersion* out, std::uint64_t* epoch) {
+        const std::string key = program + "/" + resource;
+        std::optional<caliper_builder::ResourceVersion> version;
+        if (page) {
+            for (const auto& r : page->resources)
+                if (r.kept.key == key) version = r.at;
+        } else {
+            version = history->resource_at(key, cursor);
+        }
+        if (!version || !version->bytes || !out) return false;
+        *out = draw_version(resource, *version);
+        if (epoch) *epoch = 0;
+        return true;
+    });
+    host.set_resource_history([page, history](const std::string& program, const std::string& resource) {
         std::vector<caliper_draw::ResourceVersion> out;
-        for (const auto& v : history->resource_versions(program + "/" + resource)) {
-            if (!v.bytes) continue;
-            caliper_draw::ResourceVersion r;
-            r.resource = resource;
-            r.step = v.step;
-            r.serial = v.serial;
-            r.count = v.count;
-            r.width = v.width;
-            r.height = v.height;
-            r.format = v.format;
-            r.elements = v.elements;
-            r.owner = v.bytes;
-            r.bytes = v.bytes->data();
-            r.size = v.bytes->size();
-            out.push_back(std::move(r));
+        const auto add = [&](const auto& versions) {
+            for (const auto& v : versions)
+                if (v.bytes) out.push_back(draw_version(resource, v));
+        };
+        const std::string key = program + "/" + resource;
+        if (page) {
+            const auto it = page->resource_frames.find(key);
+            if (it != page->resource_frames.end()) add(*it->second);
+        } else {
+            add(history->resource_versions(key));
         }
         return out;
-    };
+    });
 }
 
 caliper_ui::UiResourceData decode_ui_resource(const caliper_builder::KeptResource& kr,
@@ -3253,32 +3284,9 @@ void BlueprintRuntime::set_instrument_state(caliper_builder::ValueStore* values,
     if ((values || history) && !ui_states_->isolated_host) ph.state_owner = this;
     // The programs' params follow their references, and their resources come from the history.
     caliper_draw::DrawHost& programs = ph.host;
-    programs.set_evaluate(draw_param_values(values, history));
-    programs.set_resources(
-        history ? caliper_draw::DrawHost::Resources(
-                      [history, held = std::make_shared<std::shared_ptr<const std::vector<std::uint8_t>>>()](
-                          const std::string& program, const std::string& resource, std::int64_t cursor,
-                          caliper_draw::ResourceVersion* out, std::uint64_t* epoch) {
-                          const std::optional<caliper_builder::ResourceVersion> v =
-                              history->resource_at(program + "/" + resource, cursor);
-                          if (!v || !v->bytes || !out) return false;
-                          *held = v->bytes;   // the bytes stay valid until the next call
-                          out->resource = resource;
-                          out->step = v->step;
-                          out->serial = v->serial;   // a version that replaced another at its step
-                          out->count = v->count;   // a texture's and a narrow buffer's words
-                          out->width = v->width;
-                          out->height = v->height;
-                          out->format = v->format;
-                          out->elements = v->elements;
-                          out->owner = *held;
-                          out->bytes = (*held)->data();
-                          out->size = (*held)->size();
-                          if (epoch) *epoch = 0;
-                          return true;
-                      })
-                : nullptr);
-    programs.set_resource_history(draw_resource_history(history));
+    const auto frame = displayed_frame() ? page_frame_ : nullptr;
+    programs.set_evaluate(draw_param_values(values, history, frame));
+    bind_resources(programs, history, frame);
 }
 
 caliper_builder::ChainContext BlueprintRuntime::chain_context() const {
@@ -3295,6 +3303,11 @@ const caliper_builder::PageFrame* BlueprintRuntime::displayed_frame() const {
     return page_matches_ && !blueprint_preview_ && !local_input_ ? page_frame_.get() : nullptr;
 }
 
+std::string BlueprintRuntime::run_attachment() const {
+    if (const auto* frame = displayed_frame()) return frame->run_attachment;
+    return run_ ? run_->control_session() : std::string{};
+}
+
 BlueprintLiveHost BlueprintRuntime::instrument_host(const blueprint::Blueprint* shown) const {
     if (frame_instruments_) {
         BlueprintLiveHost h = *frame_instruments_;
@@ -3304,11 +3317,13 @@ BlueprintLiveHost BlueprintRuntime::instrument_host(const blueprint::Blueprint* 
     }
     BlueprintLiveHost h;
     h.events = events_;
-    h.run = run_;
     h.commands = &ui_states_->control_commands;
     h.frame = displayed_frame();
-    h.values = values_;
-    h.history = history_;
+    if (!h.frame) {
+        h.run = run_;
+        h.values = values_;
+        h.history = history_;
+    }
     h.blueprint = shown;
     const bool held = source_ && source_->frame_held();
     h.sources = source_ ? source_->frame_sources() : nullptr;
@@ -4091,9 +4106,9 @@ const caliper_ui::UiFrameInput* BlueprintRuntime::stroke_frame(const std::string
 const stroke::Controller* BlueprintRuntime::stroke_owner(const caliper_builder::CommandInvocation& poll) const {
     // The page checks receipts before draw() retires a changed run or attachment.
     if (!ui_states_->stroke || !blueprint_ || blueprint_->evaluation_owner != poll.evaluation_owner ||
-        !history_ || history_->run() != poll.evaluation_run ||
+        current_scope().run != poll.evaluation_run ||
         ui_states_->stroke_attachment != poll.evaluation_attachment ||
-        (run_ ? run_->control_session() : std::string{}) != poll.evaluation_attachment) return nullptr;
+        run_attachment() != poll.evaluation_attachment) return nullptr;
     return &*ui_states_->stroke;
 }
 #endif
@@ -4107,7 +4122,7 @@ void BlueprintRuntime::note_command_result(const std::string& panel_id, const st
     }
     if (result.error.code == caliper_codes::kCommandNeedsApproval) return;
     ui_states_->command_refusals[panel_id] = {command, result.error};
-    ui_states_->command_notice_run = history_ ? history_->run() : std::string();
+    ui_states_->command_notice_run = current_scope().run;
 }
 
 std::map<std::string, std::pair<std::string, caliper_builder::Error>> BlueprintRuntime::command_refusals() const {
@@ -4120,7 +4135,7 @@ std::map<std::string, std::pair<std::string, caliper_builder::Error>> BlueprintR
 #ifndef __EMSCRIPTEN__
     if (const auto* pen = ui_states_->combined_stroke()) {
         const auto& panel = pen->bindings.pad;
-        const auto attachment = run_ ? run_->control_session() : std::string{};
+        const auto attachment = run_attachment();
         const bool current = scope_ && *scope_ == current_scope() && ui_states_->stroke_attachment == attachment;
         auto refusal = current ? ui_states_->command_refusal(panel) : std::nullopt;
         if (refusal) refusals[panel] = std::move(*refusal);
@@ -4209,7 +4224,9 @@ void BlueprintRuntime::draw_tabs(const BlueprintLayoutTabs& t, const BlueprintLo
         if (!e->view.data.state.ready()) break;
         const std::string clean_info = caliper_alive::sanitize_view_header_info(e->view.data.info);
         std::optional<caliper_alive::PanelHeaderFreshness> fresh;
-        if (history_ && history_->frame_cursor().live && !blueprint_preview_ && pv == previews_.end()) {
+        const auto* frame = displayed_frame();
+        if ((frame ? frame->cursor.live : history_ && history_->frame_cursor().live) &&
+            !blueprint_preview_ && pv == previews_.end()) {
 #ifndef __EMSCRIPTEN__
             if (ui_states_->live && e->view.data.primitive == blueprint::Primitive::ui) {
                 const auto output = ui_states_->outputs.find(lp.id);
@@ -4420,7 +4437,9 @@ void BlueprintRuntime::draw(const ImRect& area, const BlueprintLook& L) {
         }
         auto& programs = ui_states_->active_program_host().host;
         programs.set_attachment(attached);
-        programs.set_evaluate(draw_param_values(values_, history_, instruments.frame ? page_frame_ : nullptr));
+        const auto inputs = instruments.frame ? page_frame_ : nullptr;
+        programs.set_evaluate(draw_param_values(values_, history_, inputs));
+        bind_resources(programs, history_, inputs);
     }
     // The instruments' keys and the transport's play, once a frame
     // (blueprint_shortcuts.h, blueprint_transport.h).
@@ -4524,7 +4543,7 @@ void BlueprintRuntime::draw(const ImRect& area, const BlueprintLook& L) {
 
 #ifndef __EMSCRIPTEN__
     if (ui_states_->stroke && (blueprint_preview_ || !previews_.empty() ||
-        ui_states_->stroke_attachment != (run_ ? run_->control_session() : std::string{})))
+        ui_states_->stroke_attachment != run_attachment()))
         ui_states_->retire_live();
     if (ui_states_->live && history_ && !blueprint_preview_ && previews_.empty() && !ui_states_->checked_stroke) {
         if (auto group = stroke::Bindings::from(shown)) {
@@ -4536,7 +4555,7 @@ void BlueprintRuntime::draw(const ImRect& area, const BlueprintLook& L) {
                 ui_states_->piece_scenes.erase(id);
             }
             ui_states_->stroke.emplace(std::move(*group), *history_);
-            ui_states_->stroke_attachment = run_ ? run_->control_session() : std::string{};
+            ui_states_->stroke_attachment = run_attachment();
         }
         ui_states_->checked_stroke = true;
     }
@@ -5871,29 +5890,7 @@ struct OffscreenUiSession::Impl {
             draw_host->set_evaluate([vals = values](const blueprint::Reference& r) { return vals->value(r); });
         }
         if (history) {
-            draw_host->set_resources(
-                [hist = history, held = std::make_shared<std::shared_ptr<const std::vector<std::uint8_t>>>()](
-                    const std::string& program, const std::string& resource, std::int64_t cursor,
-                    caliper_draw::ResourceVersion* out, std::uint64_t* epoch) {
-                    const std::optional<caliper_builder::ResourceVersion> v =
-                        hist->resource_at(program + "/" + resource, cursor);
-                    if (!v || !v->bytes || !out) return false;
-                    *held = v->bytes;
-                    out->resource = resource;
-                    out->step = v->step;
-                    out->serial = v->serial;
-                    out->count = v->count;
-                    out->width = v->width;
-                    out->height = v->height;
-                    out->format = v->format;
-                    out->elements = v->elements;
-                    out->owner = *held;
-                    out->bytes = (*held)->data();
-                    out->size = (*held)->size();
-                    if (epoch) *epoch = 0;
-                    return true;
-                });
-            draw_host->set_resource_history(draw_resource_history(history));
+            bind_resources(*draw_host, history);
             const caliper_builder::CursorState c = history->cursor();
             draw_host->set_cursor({c.step, c.latest, c.live, 0});
         }

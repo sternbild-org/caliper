@@ -416,6 +416,16 @@ struct StepHistory::Impl {
         std::int64_t stride = 0;              // steps between kept versions; 0 keeps every version
         bool provisional = false;             // the newest version is kept only until a later one comes
         std::map<std::int64_t, ResourceVersion> versions;
+        mutable std::shared_ptr<const std::vector<ResourceVersion>> published;
+        const auto& publish() const {
+            if (!published) {
+                auto list = std::make_shared<std::vector<ResourceVersion>>();
+                list->reserve(versions.size());
+                for (const auto& [step, version] : versions) list->push_back(version);
+                published = std::move(list);
+            }
+            return published;
+        }
         std::uint64_t bytes = 0;
         std::size_t committed() const { return versions.size() - (provisional && !versions.empty() ? 1 : 0); }
         KeptResource summary(const std::string& key) const {
@@ -740,6 +750,7 @@ struct StepHistory::Impl {
     void drop_version(ResourceRing& r, std::map<std::int64_t, ResourceVersion>::iterator it) {
         r.bytes -= it->second.nbytes();
         resource_bytes -= it->second.nbytes();
+        r.published.reset();
         r.versions.erase(it);
     }
 
@@ -786,6 +797,7 @@ struct StepHistory::Impl {
     // Then the ring thins while over its capacity, and the largest rings thin
     // while all resources pass their share.
     void keep_version(ResourceRing& r, ResourceVersion v) {
+        r.published.reset();
         const std::int64_t step = v.step;
         if (auto same = r.versions.find(step); same != r.versions.end()) {
             r.bytes = r.bytes - same->second.nbytes() + v.nbytes();
@@ -873,6 +885,7 @@ struct StepHistory::Impl {
             r.bytes = 0;
         }
         for (auto& [key, r] : resources) {
+            r.published.reset();
             r.versions.clear();
             r.bytes = 0;
             r.stride = 0;
@@ -1727,14 +1740,16 @@ std::vector<KeptResource> StepHistory::kept_resources() const {
 }
 
 std::vector<std::pair<KeptResource, ResourceVersion>> StepHistory::resources_at(
-    const std::map<std::string, std::string>& pins, std::int64_t step) const {
+    const std::map<std::string, std::string>& pins, std::int64_t step, ResourceFrames& frames) const {
     std::lock_guard<std::mutex> lock(impl_->mutex);
     std::vector<std::pair<KeptResource, ResourceVersion>> out;
     for (const auto& [key, ring] : impl_->resources) {
         const auto pin = pins.find(ring.program);
         if (pin == pins.end() || pin->second != ring.pin) continue;
         const auto version = ring.versions.upper_bound(step);
-        if (version != ring.versions.begin()) out.emplace_back(ring.summary(key), std::prev(version)->second);
+        if (version == ring.versions.begin()) continue;
+        frames.emplace(key, ring.publish());
+        out.emplace_back(ring.summary(key), std::prev(version)->second);
     }
     return out;
 }

@@ -99,6 +99,9 @@ struct ResourceVersion {
     std::uint64_t nbytes() const { return bytes ? bytes->size() : 0; }
 };
 
+// Native prefetch uses the versions that were present at publication.
+using ResourceFrames = std::map<std::string, std::shared_ptr<const std::vector<ResourceVersion>>>;
+
 // What one resource keeps, for program.read.
 struct KeptResource {
     std::string key;                         // "<program>/<resource>"
@@ -322,7 +325,7 @@ public:
     std::vector<KeptResource> kept_resources() const override;
     // Capture the metadata and version at the cursor together for the given program pins.
     std::vector<std::pair<KeptResource, ResourceVersion>> resources_at(
-        const std::map<std::string, std::string>& pins, std::int64_t step) const;
+        const std::map<std::string, std::string>& pins, std::int64_t step, ResourceFrames& frames) const;
 
     // The newest kept value of `source` at or before `step`.
     std::optional<std::pair<std::int64_t, TensorData>> at(const std::string& source, std::int64_t step) const override;

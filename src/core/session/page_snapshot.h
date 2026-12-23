@@ -99,6 +99,7 @@ struct PageFrame {
     bool page_live = false;
     std::vector<std::int64_t> kept_steps;
     std::vector<SnapshotResource> resources;
+    ResourceFrames resource_frames;   // native prefetch only, absent on the wire
     std::vector<SnapshotKeptValue> kept_values;
     std::optional<RunState> run_state;   // absent without a run control
     // RunControl::control_session(): the attachment of the run that the frame shows. A control of

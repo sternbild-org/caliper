@@ -617,7 +617,8 @@ PageRead Session::Impl::read_page(PageSnapshotCache& c, const ShownDocument& sho
     const std::string run = history.run();
     m.str(run);
     std::vector<SnapshotResource> resources;
-    for (auto& [kept, version] : history.resources_at(pb.program_pins, at_step))
+    ResourceFrames resource_frames;
+    for (auto& [kept, version] : history.resources_at(pb.program_pins, at_step, resource_frames))
         resources.push_back({std::move(kept), std::move(version)});
     std::vector<SnapshotKeptValue> text_values;
     // A label can name an evaluation with no history. Its newest reply applies even at a held cursor.
@@ -706,6 +707,7 @@ PageRead Session::Impl::read_page(PageSnapshotCache& c, const ShownDocument& sho
     }
     for (const SnapshotResource& resource : resources) {
         identity.str(resource.kept.key);
+        identity.u64(reinterpret_cast<std::uintptr_t>(resource_frames.at(resource.kept.key).get()));
         identity.i64(resource.kept.first);
         identity.i64(resource.kept.last);
         identity.i64(resource.kept.versions);
@@ -784,6 +786,7 @@ PageRead Session::Impl::read_page(PageSnapshotCache& c, const ShownDocument& sho
         f.page_live = page_live;
         f.kept_steps = std::move(kept);
         f.resources = std::move(resources);
+        f.resource_frames = std::move(resource_frames);
         f.kept_values = std::move(text_values);
         f.run_state = std::move(run_state);
         f.run_attachment = std::move(run_attachment);

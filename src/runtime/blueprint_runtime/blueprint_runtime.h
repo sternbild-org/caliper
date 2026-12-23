@@ -637,6 +637,7 @@ private:
     void prepare_scene(Entry& e, const caliper_builder::blueprint::Panel& shown,
                        const caliper_builder::PanelData& data, const caliper_builder::blueprint::Blueprint* blueprint);
     const caliper_builder::PageFrame* displayed_frame() const;
+    std::string run_attachment() const;
     void scene_input(const caliper_builder::Event& event);
     void prepare(Entry& e, const caliper_builder::PanelData& data, const caliper_builder::blueprint::Blueprint* blueprint = nullptr);
     // Drops a panel's prepared view and kept data; the panel resolves again when it draws.
