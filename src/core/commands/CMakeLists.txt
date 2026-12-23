@@ -33,7 +33,10 @@ caliper_builder_add_tests(commands
 # the library.
 if(BUILD_TESTS)
     caliper_builder_add_tests(former_names
-        SOURCES tests/test_former_names.cpp command_table.cpp
+        SOURCES
+            tests/test_former_names.cpp
+            tests/former_names/core/commands/former_names.gen.h
+            command_table.cpp
         LIBS caliper_builder_commands)
     target_include_directories(caliper_builder_former_names_tests BEFORE PRIVATE tests/former_names)
 endif()
