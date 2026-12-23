@@ -18,7 +18,8 @@ class CodeLookupTest(unittest.TestCase):
     def setUp(self):
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
-        self.root = Path(folder.name)
+        # macOS puts its temporary folder behind a symbolic link. The command also resolves the checkout.
+        self.root = Path(folder.name).resolve()
 
     def test_checkout_uses_the_files_worktree(self):
         (self.root / ".git").touch()
