@@ -81,10 +81,15 @@ class ModuleMapTest(unittest.TestCase):
         self.assertIn("jobs", module.tests)
 
     def test_source_tests_have_commands_without_ctest(self):
-        python = mapping.Module(Path("sdk/python"))
-        web = mapping.Module(Path("web"))
-        files = {Path("sdk/python/tests/test_net.py"): python, Path("web/test/replay.spec.ts"): web}
-        mapping.source_tests(files, {python.path: python, web.path: web})
-        self.assertEqual(python.tests["sdk/python/tests/test_net.py"],
-                         "PYTHONPATH=sdk/python python3 -m pytest -q sdk/python/tests/test_net.py")
-        self.assertEqual(web.tests["web/test/replay.spec.ts"], "cd web && npx playwright test test/replay.spec.ts")
+        modules = {path: mapping.Module(path) for path in map(Path, ("sdk/python", "sdk/js", "web"))}
+        names = ("sdk/python/tests/test_net.py", "sdk/js/tests/replay.spec.ts", "sdk/js/tests/replay.node.ts",
+                 "web/test/scenes.spec.ts")
+        files = {Path(name): modules[mapping.module_path(Path(name), set())] for name in names}
+        mapping.source_tests(files, modules)
+        self.assertEqual(modules[Path("sdk/python")].tests, {
+            names[0]: "PYTHONPATH=sdk/python python3 -m pytest -q sdk/python/tests/test_net.py"})
+        # Each npm workspace runs its own suites. The Node tests of one workspace have one command.
+        self.assertEqual(modules[Path("sdk/js")].tests, {
+            names[1]: "npm run test:browser -w sdk/js -- tests/replay.spec.ts", names[2]: "npm test -w sdk/js"})
+        self.assertEqual(modules[Path("web")].tests, {
+            names[3]: "npm run test:browser -w web -- test/scenes.spec.ts"})

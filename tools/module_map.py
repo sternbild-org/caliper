@@ -20,6 +20,9 @@ import check_doc_references as docs
 import check_layout as layout
 from code_lookup import build_folder, checkout
 
+# Each npm workspace of the root package.json runs the tests that it holds.
+WORKSPACES = {Path("sdk/js"), Path("web")}
+
 
 @dataclass
 class Module:
@@ -181,13 +184,12 @@ def add_ctest(root, build, inventory, modules, owners, files):
 def source_tests(files, modules):
     for file, module in files.items():
         name = file.as_posix()
-        if file.match("web/test/*.spec.ts"):
-            # The same Playwright project exercises Caliper JS and Caliper Web.
-            for folder in (Path("web"), Path("sdk/js")):
-                if folder in modules:
-                    modules[folder].tests[name] = "cd web && " + shlex.join(
-                        ["npx", "playwright", "test", file.relative_to("web").as_posix()]
-                    )
+        if module.path in WORKSPACES and file.match("*.spec.ts"):
+            spec = file.relative_to(module.path).as_posix()
+            module.tests[name] = shlex.join(["npm", "run", "test:browser", "-w", module.path.as_posix(), "--", spec])
+        elif module.path in WORKSPACES and file.match("*.node.ts"):
+            # The Node runner of a workspace takes no file.
+            module.tests[name] = shlex.join(["npm", "test", "-w", module.path.as_posix()])
         elif "tests" in file.parts and (file.match("test_*.py") or file.match("*_test.py")):
             # Install probes and the loader host need arguments from their CTest registrations.
             if file.is_relative_to("tests/install") or file == Path("src/core/loaders/tests/test_loader_host.py"):
