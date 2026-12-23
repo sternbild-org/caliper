@@ -1537,7 +1537,6 @@ void AppSession::request_instrument_stop(const std::string& id) {
 }
 
 void AppSession::capture_drawn(bool blueprint) {
-#if CALIPER_WITH_BUILDER
     auto& im = *impl_;
     im.cap_unsettled.clear();
     if (!blueprint || !im.session) return;
@@ -1546,9 +1545,6 @@ void AppSession::capture_drawn(bool blueprint) {
     for (const auto& panel : frame->page->shown)
         if (panel && panel->phase() != caliper_builder::ShownPanel::Phase::settled)
             im.cap_unsettled.push_back(panel->panel());
-#else
-    (void)blueprint;
-#endif
 }
 
 void AppSession::capture_ready(uint32_t w, uint32_t h, std::vector<uint8_t> rgba) {
@@ -1925,6 +1921,7 @@ void AppSession::request_instrument_stop(const std::string& id) {
     // This build has no command registry.
     if (impl_->stop_instrument) impl_->stop_instrument(id);
 }
+void AppSession::capture_drawn(bool) {}
 void AppSession::capture_ready(uint32_t, uint32_t, std::vector<uint8_t>) {}
 void AppSession::capture_failed(const std::string&) {}
 void AppSession::begin_close(caliper_builder::End) {}
