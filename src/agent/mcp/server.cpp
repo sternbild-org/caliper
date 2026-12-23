@@ -52,9 +52,25 @@ const char* const kMetaClientCapabilities = "io.modelcontextprotocol/clientCapab
 const char* const kMetaServerInfo = "io.modelcontextprotocol/serverInfo";
 const char* const kMetaSubscriptionId = "io.modelcontextprotocol/subscriptionId";
 
-const std::string& instructions_text() {
-    static const std::string text =
-        std::string(caliper_names::kProductMcpCodeName) + " drives " +
+// The groups of a table's tools, in table order: "app, catalog, and history".
+std::string group_prefixes(const ToolTable& table) {
+    std::vector<std::string> groups;
+    for (const auto& d : table.commands) {
+        std::string group = d.name.substr(0, d.name.find('.'));
+        if (std::find(groups.begin(), groups.end(), group) == groups.end()) groups.push_back(std::move(group));
+    }
+    std::string text;
+    for (std::size_t i = 0; i < groups.size(); ++i) {
+        if (i > 0) text += i + 1 < groups.size() ? ", " : ", and ";
+        text += groups[i];
+    }
+    return text;
+}
+
+// The instructions do not change while the server runs, but the app can start or change later.
+// Thus they name the groups of the built-in table, and tools/list gives the tools of the app.
+std::string instructions_text(const ToolTable& builtin) {
+    return std::string(caliper_names::kProductMcpCodeName) + " drives " +
         std::string(caliper_names::kProductAppTitle) + " that runs on this machine, through " +
         std::string(caliper_names::kProductHttpApiTitle) +
         ". app_info and app_instruments describe the app and its instruments, app_launch opens an instrument's page, "
@@ -67,10 +83,9 @@ const std::string& instructions_text() {
         "The resources hold the "
         "Caliper documentation, " +
         std::string(caliper_names::kProductSdkTitle) +
-        " headers, the JSON Schema of the blueprint format and the command table. Tools use the group prefixes app, "
-        "catalog, data, loader, blueprint, source, panel, layout, preview, instrument, review, capture, control, "
-        "state, selection, entity, annotation, cursor, camera, run, events, program, piece, feature, trace, patch, "
-        "intervene, and history, and tool_schema returns the full argument schema and example for any tool or nested "
+        " headers, the JSON Schema of the blueprint format and the command table. Tools use the group prefixes " +
+        group_prefixes(builtin) +
+        ", and tool_schema returns the full argument schema and example for any tool or nested "
         "argument path.\n\n"
         "If a question asks to see, compare, or explore something in a model or run, build a native instrument that "
         "answers it. Check it and leave it in the blueprint. Answer quick factual questions directly. You can offer "
@@ -94,7 +109,6 @@ const std::string& instructions_text() {
         "offscreen before first display. Fix every runtime error, missing or empty source, NaN value, clipped or "
         "overlapping text item, blank render, and UI lint error before blueprint_check reveals the instrument; "
         "design lints and slow-frame checks return severity warning with a concrete remedy while ok stays true.";
-    return text;
 }
 
 constexpr std::size_t kResourcePage = 200;
@@ -306,7 +320,7 @@ struct Server::Impl {
     Reply discover() {
         return Reply::ok({{"supportedVersions", supported_protocol_versions()},
                           {"capabilities", capabilities()},
-                          {"instructions", instructions_text()}},
+                          {"instructions", instructions_text(*app->builtin_table())}},
                          kTtlStatic);
     }
 
@@ -327,7 +341,7 @@ struct Server::Impl {
         return Reply::ok({{"protocolVersion", chosen},
                           {"capabilities", capabilities()},
                           {"serverInfo", server_info()},
-                          {"instructions", instructions_text()}});
+                          {"instructions", instructions_text(*app->builtin_table())}});
     }
 
     Reply tools_list(const json& params) {

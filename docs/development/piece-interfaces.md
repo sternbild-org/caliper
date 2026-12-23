@@ -24,7 +24,7 @@ Two designs can add scripted panels to blueprints. One design defines a separate
 
 Three architectural reasons favor `ui.luau` as a fourth piece file over a separate UI piece kind:
 
-1. **Unified content hash, versions, and provenance review:** The fourth file enters `piece_hash` (`sha256:` over the canonical manifest, imports, and piece files) directly. UI pieces reuse `PieceRef` (`name`, `version`, `from`, `hash`), `provenance.reviewed` gates on foreign blueprints, and immutable folders under `<workspace>/pieces/<name>/<version>/`. All seven `piece.*` commands (`piece.check`, `piece.list`, `piece.show`, `piece.save`, `piece.copy`, `piece.update`, and `piece.remove`) handle UI pieces without duplicate commands or separate review paths.
+1. **Unified content hash, versions, and provenance review:** The fourth file enters `piece_hash` (`sha256:` over the canonical manifest, imports, and piece files) directly. UI pieces reuse `PieceRef` (`name`, `version`, `from`, `hash`), `provenance.reviewed` gates on foreign blueprints, and immutable folders under `<workspace>/pieces/<name>/<version>/`. All commands of [Piece Library Commands](../reference/mcp-commands.md#piece-library-commands) handle UI pieces without duplicate commands or separate review paths.
 2. **Composable GPU and UI pieces:** One versioned piece can carry `[ui]` alone for a pure control or chart panel. A piece can combine `[derive]` and `[ui]` so a GPU compute shader reduces live tensors into published `[[resources]]` for `ui.luau`. It can also combine `[derive]`, `[draw]`, and `[ui]` to pair a GPU scene viewport with a companion inspector panel. One content hash locks the resource struct layouts and the Luau reader together.
 3. **Minimal blueprint and validator surface:** Blueprints add `primitive = "ui"` to `[[panel]]`, and a `[[program]]` entry targets it through `panel = "<panel_id>"`. That structure matches how `scene` panels attach `draw.wgsl` pieces. WGSL passes (`check_piece_source` and `resolve_imports` in `src/compute/programs/pieces.cpp`) skip `.luau` files, thus Luau `::` type assertions stay intact. The validator routes `ui.luau` directly to the Luau static checker and bytecode compiler.
 
@@ -696,7 +696,7 @@ State and source tables connect a UI piece to the open blueprint session without
 
 Frame metadata, cursor state, and linked selections arrive through `ctx`, `cursor`, and `picks`. The `ctx` table supplies `ctx.width`, `ctx.height`, `ctx.dt`, `ctx.frame`, `ctx.step`, and `ctx.viewer_only`. `cursor.get()` returns a read-only `CursorInfo` table with the active step, kept step bounds, live flag, playback state, and kept `steps` array. `cursor.set(target)` jumps to a step number or applies a `CursorSetOpts` table, `cursor.step(delta)` steps through kept history, and `cursor.follow()` resumes live mode. `picks.selection(space_or_panel?)` and `picks.hovered(space_or_panel?)` read versioned picks across key spaces, while `picks.select(target?)`, `picks.hover(target?)`, and `picks.version(space?)` update or query pick state.
 
-Interactive writes use two paths: `state.set`, `picks.select`, and `cursor.*` update values directly, and `cmd.run(name, args?)` queues typed commands. Each `cmd.run` call appends a typed request to a per-frame buffer and never invokes session code inside Dear ImGui. After panel draw finishes, `BlueprintRuntime` drains that buffer into `CommandQueue` (`src/core/commands/queue.h`). Every command thus runs through schema validation, `CommandJournal` (`src/core/commands/journal.h`), `CommandHistory` (`src/core/commands/history.h`), and `run.start` review cards, while `run.fork` refuses. Offscreen `panel.render` frames suppress outbound commands completely. In Caliper Web, `ctx.viewer_only` is `true`, `cmd.run` sends no HTTP write requests, and `state.set`, `picks.select`, and `cursor.*` stay local to the page.
+Interactive writes use two paths: `state.set`, `picks.select`, and `cursor.*` update values directly, and `cmd.run(name, args?)` queues typed commands. Each `cmd.run` call appends a typed request to a per-frame buffer and never invokes session code inside Dear ImGui. After the draw, the app submits the requests to `CommandQueue` with origin `agent` and client `piece`. The session checks each command against its schema and [approval rules](../agents/run-control-and-events.md#approval-rules). The command determines whether the session records it in the journal or the undo history. Offscreen `panel.render` frames suppress outbound commands completely. In Caliper Web, `ctx.viewer_only` is `true`, `cmd.run` sends no HTTP write requests, and `state.set`, `picks.select`, and `cursor.*` stay local to the page.
 
 | Module | Members and Signatures | Scope and Access |
 |---|---|---|
@@ -710,7 +710,7 @@ Interactive writes use two paths: `state.set`, `picks.select`, and `cursor.*` up
 | `cursor` | `cursor.get()`, `cursor.set(target)`, `cursor.step(delta)`, `cursor.follow()` | Read-only `CursorInfo` snapshot and continuous step scrub in Caliper App and Caliper Web |
 | `picks` | `picks.selection(space_or_panel?)`, `picks.hovered(space_or_panel?)`, `picks.select(target?)`, `picks.hover(target?)`, `picks.version(space?)`, `picks.count(space?)`, `picks.mask(space?)`, `picks.is_selected(key, space?)` | Versioned linked hover and selection state across key spaces |
 | `anim` | `anim.value(id, target, opts?)`, `anim.vec2(id, tx, ty, opts?)`, `anim.settled(id?)` | Deterministic host-owned eased channels per VM |
-| `cmd` | `cmd.run(name, args?)` | Queues typed command-table calls into `CommandQueue` after draw completes |
+| `cmd` | `cmd.run(name, args?, parent_evaluation?)` | Queues typed command-table calls into `CommandQueue` after draw completes |
 
 ### Motion and Easing
 
@@ -831,9 +831,9 @@ In `CanvasTextOpts`, `mono` selects the monospace font when `true` (default `fal
 
 ### Live Model Evaluation
 
-A UI piece evaluates interactive inputs on the watched model through `cmd.run("run.eval", args)`. The command accepts a flat numeric `values` array or a `{ source = "<slot>" }` source reference. It also accepts a Luau `buffer` up to `16 MiB` (`4,194,304` little-endian `float32` values). An optional `shape` array holds `1` to `8` positive integers, and defaults to `[count]` or the source shape when absent. A call with only `request_id` polls a retained reply without another forward pass.
+A UI piece evaluates interactive inputs on the watched model through `cmd.run("run.eval", args)`. The key `values` takes a flat table of numbers, a `{ source = "<slot>" }` reference or a Luau buffer of little-endian `float32` values. [Run Control and Managed Run Commands](../reference/mcp-commands.md#run-control-and-managed-run-commands) lists the other arguments, and [Tools](../agents/mcp-server.md#tools) says where to read their limits. A call with only `request_id` polls a retained reply without another forward pass.
 
-Luau `buffer` values pass as binary sidecar payloads, not JSON number arrays, thus a `3x512x512` (`3 MiB`) input transfers cleanly. Payloads up to `16,384` elements use `data_b64` base64 chunks, and larger payloads use a Caliper Net v3.2 binary `Section` named `"input"`. `CommandJournal` stores compact metadata (`buffer_bytes` and `shape`, or `source` and `shape`) on both success and failure. A `3x512x512` `run.eval` buffer call writes a `213 B` journal line in `0.285 ms`.
+Luau `buffer` values pass as binary sidecar payloads, not JSON number arrays, thus a `3x512x512` (`3 MiB`) input transfers cleanly. Payloads up to `16,384` elements use `data_b64` base64 chunks, and larger payloads use a Caliper Net v3.2 binary `Section` named `"input"`. The journal of the app has no entry for `run.eval`, because the command only reads.
 
 `RunControls` keeps at most one `run.eval` request in flight on the wire for each requester. A request without a key is one requester, and each `key` of a scores request is another requester ([Requests by Key](#requests-by-key)). While the request of a requester waits for a reply, newer calls of that requester overwrite its single pending slot. When the reply arrives, the transport dispatches the newest pending input of that requester immediately. Rapid pointer drags thus stay responsive and never trigger `interpret.busy`.
 
@@ -911,7 +911,7 @@ cmd.run("run.eval", {
 
 #### Requests by Key
 
-For a scores request, `key` is an optional name for its requester. Caliper App supplies a key for the instrument-owned full request with occlusion. A key uses the view name grammar `[A-Za-z0-9_][A-Za-z0-9_.-]*`. A key of at most `52` bytes lets `eval.reply.<key>` fit the `63`-byte view name limit (`wire_name_max`). The command returns `command.invalid_args` for an invalid or empty key. Omit the key to use the shared requester for an external call. The command refuses an explicit JSON `null`.
+For a scores request, `key` is an optional name for its requester. Caliper App supplies a key for the instrument-owned full request with occlusion. A key uses the view name grammar `[A-Za-z0-9_][A-Za-z0-9_.-]*`. A key of at most `52` bytes lets `eval.reply.<key>` fit the `63`-byte view name limit (`wire_name_max`). The command returns `command.invalid_args` for an invalid or empty key. Omit the key to use the shared requester for an external call. An explicit JSON `null` has the same effect as no key.
 
 A key names a requester, not a request. Each panel keeps one fixed key, and the `tag` names each request. Do not put a counter or a tag in the key. The view of each key stays for the run, and a session holds at most `256` views (`wire_max_views`). Thus the run refuses a new key whose view would pass that limit at once with `interpret.refused`, and the message names the limit. When other views take the room while the key waits, the run refuses the key at the checkpoint in the same way, before its forward pass. The views and the waiting requests of the other keys stay as they are. A key whose view name is already another view of the run, such as `eval.reply.act`, the activation of a module named `reply`, also gets `interpret.refused`.
 
@@ -1077,7 +1077,7 @@ Replay records state, pick, cursor, parameter, and source reads inside each area
 
 ### Size and Data Probes
 
-`blueprint.check` accepts `check_sizes: true` for 960×600 and 1440×900, or an explicit `sizes` array of width-height pairs. Each dimension must fit the existing viewport limits. At most four pairs are accepted.
+`blueprint.check` accepts `check_sizes: true` for its standard pair of window sizes, or an explicit `sizes` array of width-height pairs.
 
 `check_bad_data: true` adds empty, NaN, constant, and oversized source probes at each selected size. The checker replaces resolved slots in an isolated copy. Tensor probes preserve shape when possible. Oversized probes represent truncated input. Tensor payloads reach the script-copy limit with complete rows, and all slots set the truncation flag.
 
@@ -1089,26 +1089,13 @@ The [Custom Interface Call Card](../reference/ui-call-card.md) lists every publi
 
 ### Gesture Step Schema
 
-Each entry in `gestures` names an operation in `op` and optional target, button, wheel, key, frame, and `dt` fields. Caliper accepts at most 64 steps per call (`blueprint_check_gestures_max` in `registry/limits.toml`). It clamps `frames` to `[1, 32]` for `drag` and `wait` (`blueprint_check_gesture_drag_frames_max`) and to `[1, 240]` for `settle` (`blueprint_check_gesture_settle_frames_max`). Caliper also clamps `dt` to `[0.001, 1.0]` seconds.
-
-| Field | Type | Purpose |
-|---|---|---|
-| `op` | `string` | Action kind: `move`, `down`, `up`, `click`, `drag`, `wheel`, `key`, `wait`, or `settle` |
-| `x`, `y`, `x2`, `y2` | `number` | Window pixel coordinates for start and drag end points |
-| `panel` | `string` | Panel or control identifier for fractional target coordinates |
-| `fx`, `fy`, `fx2`, `fy2` | `number` | Fractional `[0.0, 1.0]` coordinates inside the content rectangle of the target panel |
-| `button` | `integer` | Mouse button index: `0` left (default), `1` right, or `2` middle |
-| `wheel_x`, `wheel_y` | `number` | Horizontal and vertical scroll deltas for `wheel` |
-| `key` | `string` | Key name for `key` (for example `Escape`, `Space`, `LeftArrow`, `RightArrow`, or `Return`) |
-| `frames` | `integer` | Interpolated frames for `drag` (default `4`), idle frames for `wait` (default `1`), or maximum settle frames for `settle` (default `60`) |
-| `dt` | `number` | Frame delta time in seconds (default `1/60`, clamped to `[0.001, 1.0]`) |
-| `expect_linked_change` | `boolean` | When `true`, requires a link write and a pixel change in a sibling panel on the same frame |
+Each entry in `gestures` names one pointer, wheel or keyboard operation. It gives the target in window pixels or as fractions of the content rectangle of a panel. The steps `wait` and `settle` let frames pass, and `settle` ends when every host animation reaches its target. A step can also require a link write and a pixel change in a linked panel on the same frame. The tool `tool_schema` returns the fields of an entry, with their limits and defaults, for the tool `blueprint_check` and the path `gestures` ([Tools](../agents/mcp-server.md#tools)).
 
 Before a `down`, `click`, `drag`, or `wheel` step runs at a new pointer location, `BlueprintOffscreen` injects one hover frame. This pre-hover frame populates hit caches from the previous frame inside `VectorSurface` and embedded `UiSceneHost` views. After a release on `up`, `click`, or `drag`, the runner steps up to three extra frames while any GPU pick readback stays in flight.
 
 ### Same-Frame Link Verification
 
-When `gestures` is present, `blueprint.check` returns a `replay` array with one entry per step. Each entry holds `step`, `op`, `png_base64`, `changed_panels`, `mutated_links`, `linked_changed`, and `anim_settled`. When callers omit `gestures`, `replay` is empty `[]`. Through Caliper MCP, `src/agent/mcp/tools.cpp` extracts each `png_base64` entry into a separate image block and strips base64 payloads from `structuredContent`.
+When `gestures` is present, `blueprint.check` returns a `replay` array with one entry per step. An entry holds the image after the step, the panels that changed and the result of the link check. Through Caliper MCP, `src/agent/mcp/tools.cpp` extracts each `png_base64` entry into a separate image block and strips base64 payloads from `structuredContent`.
 
 On every rendered frame inside a step, the checker diffs `ValueStore` versions, key-space versions, `StepHistory` cursor state, and per-panel RGBA pixels. It builds a static dependency map per panel from declarative references, source history chains, shared key spaces, and program parameters. For UI panels, `analyze_ui_piece` collects AST reads of `state.get`, `picks.selection`, `picks.hovered`, `picks.version`, `cursor.get`, and active `key_spaces_used`. If a step mutates a link or key space that a sibling reads and zero siblings change pixels, `linked_changed` becomes `false`. The checker then appends `blueprint.lint_broken_link` to `lint` and sets `ok` to `false`. When `expect_linked_change` is `true`, the checker also emits `blueprint.lint_broken_link` if no link write occurs.
 
@@ -1188,7 +1175,7 @@ Saved blueprints keep their eight frozen declarative `[[panel]]` primitives ([Pa
 
 | `blueprint::ControlKind` | Built-In Stock Piece | State and Command Binding |
 |---|---|---|
-| `slider` | `control_slider@1` (`piece.toml`, `ui.luau`) | Draws `ui.slider`. A parameter uses `run.set_param`. A state change uses `state.set` and a commit uses `control.commit`. An unbound slider keeps a local value |
+| `slider` | `control_slider@1` (`piece.toml`, `ui.luau`) | Draws `ui.slider`. A parameter uses `run.set_param`. A state change uses `state.set`. A commit sends the internal name `control.commit`, and the app submits `control.set` or `run.set_param` for it. An unbound slider keeps a local value |
 | `button` | `control_button@1` (`piece.toml`, `ui.luau`) | Renders `ui.button` and triggers `action:<name>` or `run:pause` |
 | `transport` | `control_transport@1` (`piece.toml`, `ui.luau`) | Uses `ui.button`, `ui.combo`, a canvas for the cursor and `cmd.run` for transport commands |
 

@@ -10,25 +10,17 @@ Each command maps to one Caliper MCP tool whose name replaces the dot with an un
 Read commands use the `read` effect.
 `trace.run`, `patch.sweep`, and `trace.validate` use the `run` effect and follow the run approval rules.
 
-| Command | Request Fields | Result Data |
-|---|---|---|
-| `feature.dictionary` | None | Registered dictionary metadata and index identity |
-| `feature.show` | `layer` and `feature`, or `node` | Label, count, maximum, promoted tokens, example tokens |
-| `feature.examples` | `layer` and `feature`, or `node`, plus optional `limit` | Ranked 33-token windows and `live:examples.*` bindings |
-| `trace.run` | `prompt`, plus optional `max_targets`, `max_nodes`, `max_edges`, `max_n_logits`, `desired_logit_prob`, `node_threshold`, `edge_threshold`, `batch_size`, `update_interval` | Trace state, step, duration, counts, completeness |
-| `trace.status` | None | Latest trace status, diagnostics, and hosted `inference` state |
-| `trace.read` | Optional `node_offset`, `node_limit`, `edge_offset`, `edge_limit` | Paged node and edge records, counts, next offsets |
-| `patch.sweep` | `clean_prompt`, `corrupted_prompt`, `metric` (`positive_token`, `negative_token`) | Clean and corrupted metrics, `(layers, positions)` recovery grid, `live:patch.grid` |
-| `trace.validate` | None | Zero-ablation effects for up to ten top features, Spearman correlation, sign matches |
+[Feature Dictionary Commands](../reference/mcp-commands.md#feature-dictionary-commands), [Attribution Trace Commands](../reference/mcp-commands.md#attribution-trace-commands) and [Activation Patch Commands](../reference/mcp-commands.md#activation-patch-commands) list the arguments.
+[Tools](mcp-server.md#tools) says where to read the limits and the defaults.
+The feature commands read the registered dictionary, the summary of one feature and its ranked example windows.
+`trace.run` computes an attribution graph, `trace.status` reports its progress and the state of hosted inference, and `trace.read` reads the graph in pages.
+`trace.validate` measures the zero-ablation effects of top features against the graph.
+`patch.sweep` computes the recovery grid of two prompts and publishes it as `live:patch.grid`.
 
-Every command returns `request_id`, `pending`, and `result`.
-When `pending` is true, `result` is null.
-Call the same tool with only `request_id` to poll the retained reply without starting a second operation.
-
-Feature queries accept either a `node` row in the current graph or explicit `layer` and `feature` integers.
-Prompts accept 1 to 4,096 UTF-8 bytes and 1 to 32 model tokens, including special tokens.
-`trace.run` accepts `max_targets` up to `5,000`, `max_nodes` up to `8,192`, and `max_edges` up to `262,144`.
-`trace.read` returns at most 256 nodes and 256 edges per page.
+When a command needs review, it first returns an [approval ID](run-control-and-events.md#approval-events). Read the command response with `approval.result`.
+After the operation starts, the response can say that the request is pending.
+Call the same tool with only the `request_id` of that answer to poll the retained reply without a second operation.
+A feature query names either a node row in the current graph or a layer and a feature.
 
 ## Run Service
 
@@ -103,8 +95,8 @@ Standalone traces without `Output` also publish baseline-only `live:trace.probs`
 
 ## Inference Runs
 
-`run.start` accepts `kind: "inference"` with `model`, `dictionary`, and `prompt` to launch a managed `HostedInference` process (`caliper.interp._hosted`).
-Hosted inference registers parameters `prompt`, `show_more`, `selected_node`, `clamp`, `retrace`, and read-only parameters `clamp.status`, `output.baseline`, `output.steered`, and `output.status`.
+The inference form of `run.start` launches a managed `HostedInference` process (`caliper.interp._hosted`) for a model, a dictionary and a prompt.
+Hosted inference registers parameters `prompt`, `show_more`, `selected_node`, `clamp`, `retrace`, and read-only parameters `clamp.status`, `output.baseline`, `output.steered`, `output.progress`, and `output.status`.
 It also registers actions `run`, `apply_clamp`, `reset`, and `generate`.
 
 `run.fork` refuses with `run.fork_unavailable` for inference runs too.

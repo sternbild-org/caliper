@@ -70,7 +70,7 @@ options = { up = "+z", axes = true }
 
 An orbit table has the keys `target`, `distance`, `azimuth` and `elevation`. In a pattern, `*` matches one path segment and `**` matches any number of segments. A scene that the script does not send shows "Source offline", and the validator warns with `blueprint.unresolved_source`, because a live scene can come later.
 
-In the app, the blueprint page draws the panel from the live scene of the attached script. A drag orbits the view, the wheel zooms, a click picks and a shift-drag selects. The panel sends its picks and selections to the event ring as `pick` and `select` events that carry its panel id. [Run Control and Events](../agents/run-control-and-events.md) lists their keys. The command `panel.data` of a scene panel gives `{"scene": "<name>"}` and, for each entity, the shape, the minimum, the maximum and the values of its arrays. It also gives the programs of the panel ([Caliper API](../agents/http-api.md#get-v0blueprint)).
+In the app, the blueprint page draws the panel from the live scene of the attached script. A drag orbits the view, the wheel zooms, a click picks and a shift-drag selects. The panel sends its picks and selections to the event ring as `pick` and `select` events that carry its panel id. [Run Control and Events](../agents/run-control-and-events.md#events) describes the events. The command `panel.data` of a scene panel gives `{"scene": "<name>"}` and, for each entity, the shape, the minimum and the maximum of its arrays. It gives the values of an array of at most 4096 elements. It also gives the values of a longer array with one axis, up to the point limit of the command. The answer holds the programs of the panel too ([Caliper API](../agents/http-api.md#get-v0blueprint)).
 
 ## Controls
 
@@ -102,7 +102,7 @@ Blueprint format 4 keeps three active control kinds (`slider`, `button`, and `tr
 | `button` | `action:<name>`, `run:pause` | None |
 | `transport` | `cursor` | `speed`, `keys` |
 
-A slider bound to a parameter takes the range and the scale of the parameter when `min`, `max` or `log` is absent, and it sets the parameter while you drag it. The script clamps every value to its own range, thus a slider can show a narrower range but not a wider one. A slider bound to `value` holds its value, which starts at the option `value` or at `min`. A button bound to an action runs it. A button bound to `run:pause` pauses a run that runs and resumes a run that is paused. A control sends its value to the attached script directly, so it shows no approval card. Each finished edit gives one `control` event with the origin `ui`.
+A slider bound to a parameter takes the range and the scale of the parameter when `min`, `max` or `log` is absent, and it sets the parameter while you drag it. The script clamps every value to its own range, thus a slider can show a narrower range but not a wider one. A slider bound to `value` holds its value, which starts at the option `value` or at `min`. A button bound to an action runs it. A button bound to `run:pause` pauses a run that runs and resumes a run that is paused. The app submits [run controls](../agents/run-control-and-events.md#run-commands) through the command queue with origin `ui`. They need no approval card. A slider sends previews as you drag it. The session publishes one `control` event for the final edit. The journal records the final value of a parameter. A slider value that only the session holds gets no journal entry.
 
 ## Programs
 
@@ -120,7 +120,7 @@ Library pieces replace the old `stage` array. A blueprint with a `[[stage]]` tab
 
 ## Provenance
 
-The table `provenance` marks a blueprint from someone else. It has `foreign` (true), `from` (a text that names the origin) and `reviewed`, a list of `{target, sha256}`. A target is `program:<id>`, and the hash is the SHA-256 of its WGSL. In a foreign blueprint, a program runs only when its hash is in `reviewed`, and else its state is `review`. A blueprint without `provenance` is the person's own. No command writes `provenance`, and `blueprint.set_text` refuses a text whose `provenance` differs from the open blueprint's with `blueprint.provenance_locked`.
+The table `provenance` marks a blueprint from someone else. It has `foreign` (true), `from` (a text that names the origin) and `reviewed`, a list of `{target, sha256}`. A target is `program:<id>`, and the hash is the SHA-256 of its WGSL. In a foreign blueprint, a program runs only when its hash is in `reviewed`, and else its state is `review`. A blueprint without `provenance` is the person's own. Only `provenance.approve` writes `provenance`. It adds the hash of a program to `reviewed` when the person approves the program on its review card. `blueprint.set_text` refuses a text whose `provenance` differs from the open blueprint's with `blueprint.provenance_locked`.
 
 ## Control Layout
 
@@ -176,9 +176,7 @@ When `layout_locked` is `true`, every panel and control becomes non-closable and
 
 The commands `control.create`, `control.patch` and `control.remove` edit the open blueprint as the panel commands do. Each one has a dry run, a diff, review for the origins that have it on, one undo step and a journal entry.
 
-`control.create` takes `id`, `kind` and `bind`, and optionally `title`, `closable`, `options`, `place` and `dry_run`. The argument `place` takes `target`, `where` (`beside`, `above`, `below` or `tabbed`) and `ratio`, and its target can be a panel or a control. Without `place`, the control joins the row of controls under the layout. `control.patch` takes `id` and a merge patch of `kind`, `title`, `closable`, `bind` and `options`. A key set to null is removed, and the id cannot change. `control.remove` takes `id` and removes the control from the layout. It fails with `control.not_closable` when `closable` is `false`, and with `layout.locked` when `layout_locked` is `true`.
-
-The result of `control.create` and `control.remove` holds `id`, `warnings`, `diff` and `applied`. The result of `control.patch` holds `control` instead of `id`. A control id that exists fails with `control.exists`, and an unknown one fails with `control.not_found`.
+[Blueprint Control Commands](../reference/mcp-commands.md#blueprint-control-commands) lists the arguments. A new control goes beside a panel or a control that the call names. Without a place, the control joins the row of controls under the layout. `control.patch` takes a merge patch: a key set to null is removed, and the id cannot change. `control.remove` also removes the control from the layout. [Interactive Controls](../reference/refusal-codes.md#interactive-controls) lists the codes.
 
 ## Validator Codes
 
@@ -187,7 +185,6 @@ Controls, scenes and programs use these validator codes:
 | Code | Stage | Cause |
 |---|---|---|
 | `blueprint.unknown_control_kind` | Parse | A `kind` that is not `slider`, `button`, or `transport` |
-| `blueprint.unsupported_control` | Validate | A kind of the format that this app version does not draw |
 | `blueprint.control_mismatch` | Validate | A target that the kind cannot take, or an option of another kind |
 | `blueprint.bad_binding` | Validate | A `bind` that does not match the target forms, or a scene slot that is not `live:<name>` |
 | `blueprint.duplicate_id` | Validate | A control id that is also a panel id |
