@@ -344,9 +344,9 @@ TEST_CASE("builder app: Cancel leaves the proposed project off disk and out of r
     const std::string root = app_root("recent-projects");
     const auto run = run_app(exe, root,
         "setup dismiss; page landing; landing recent ws:OPEN; key enter; page blueprint; "
-        "click empty:new-instrument; item canvas present; click page:home; page landing; "
-        "click button:new-project; click new-project:name; type delta; click new-project:location; type " + root +
-        "; click new-project:create; save cancel; page landing; quit");
+        "press empty:new-instrument; item canvas present; press page:home; page landing; "
+        "press button:new-project; press new-project:name; type delta; press new-project:location; type " + root +
+        "; press new-project:create; save cancel; page landing; quit");
     INFO(run.err);
     REQUIRE(run.error.ok());
     if (!caliper_test::app_renderer_ready(run.err, run.status.code)) return;
@@ -381,15 +381,15 @@ TEST_CASE("builder app: a workspace scan leaves edits available for undo and Sav
 
     const auto busy = root + "/lock-ready", held = root + "/lock-held", displayed = root + "/instrument-shown";
     const auto options = app_options(exe, root,
-        "setup dismiss; page landing; key enter; page blueprint; tab meter; worker idle; click bar:build; "
-        "click prop:blueprint.title; key cmd+a; type Edited Meter; key enter; tab marks meter Original · unsaved; "
+        "setup dismiss; page landing; key enter; page blueprint; tab meter; worker idle; press bar:build; "
+        "press prop:blueprint.title; key cmd+a; type Edited Meter; key enter; tab marks meter Original · unsaved; "
         // A scan waits for the other process. The open document and its
         // controls must be visible before that process releases the lock.
-        "touch " + busy + "; wait-file " + held + "; click page:home; page landing; "
+        "touch " + busy + "; wait-file " + held + "; press page:home; page landing; "
         "key enter; page blueprint; item bar:build present; touch " + displayed + "; "
-        "tab marks meter Original · unsaved; click bar:build; key cmd+z; "
+        "tab marks meter Original · unsaved; press bar:build; key cmd+z; "
         "tab marks meter Original; key cmd+shift+z; tab marks meter Original · unsaved; "
-        "click page:new-instrument; save save; dialog Save as Copy; key enter; "
+        "press page:new-instrument; save save; dialog Save as Copy; key enter; "
         "page blueprint; tab ready meter_copy; quit");
     caliper_test::BlueprintApp app(options);
     const bool lock_ready = app.until("[ui] touch lock-ready");

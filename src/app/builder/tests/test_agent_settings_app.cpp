@@ -55,7 +55,7 @@ TEST_CASE("agent settings app: a model change revokes agent access until the nex
              {caliper_env::kAgentOffline, "1"},
              {caliper_env::kAgentPython, CALIPER_BUILDER_TEST_PYTHON},
              {caliper_env::kTestBlueprintUi,
-              "patience event; page blueprint; focus curves; key cmd+k; until unavailable; " + files +
+              "patience event; page blueprint; press panel:curves; key cmd+k; until unavailable; " + files +
               "0; settings preset ollama; until idle; settings model local-model; key cmd+k; until prompt; " + files +
               "1; settings model other-model; until idle; " + files + "0; key cmd+k; until prompt; " + files + "1; quit"}};
     o.env_remove = {caliper_env::kExitAfter, caliper_env::kAgentTestScript, "ANTHROPIC_API_KEY",
