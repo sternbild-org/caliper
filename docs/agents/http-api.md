@@ -207,7 +207,7 @@ Returns what `caliper list` prints for discovered instruments in the same order:
 
 Opens the page for the instrument with that manifest ID. The route runs the command `app.launch` from the origin of the token, and it has no rule of its own. The journal records the launch without a document undo step. The `app` event reports the page after the frame applies the change. If no workspace is open, the app opens the default workspace first.
 
-The library of an instrument is native code that runs with your rights on this computer. As a result, a launch that starts a library waits for your card in the modes Ask and Accept edits. No rule of a session and no saved rule removes this card. The mode Allow all runs the launch without a card. The mode Read only refuses it with `command.denied`. A launch with your session token or from Caliper AI in its widget role also waits for your card.
+The library of an instrument is native code that runs with your rights on this computer. As a result, a launch that starts a library waits for your card in the modes Ask and Accept edits. No rule of a session and no saved rule removes this card. The mode Allow all runs the launch without a card. The mode Read only refuses it with `command.denied`. A launch from the origin `api` or from Caliper AI in its widget role also waits for your card.
 
 The card names the instrument and the library file. Your approval holds for that file as it is at that time. If the file changes before you decide, the launch needs a new card. A launch of the instrument that the page already shows starts no code and needs no card.
 
