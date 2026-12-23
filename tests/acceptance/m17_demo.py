@@ -57,9 +57,6 @@ from process_end import end_processes
 SKIP = 77                                 # tests/CMakeLists.txt SKIP_RETURN_CODE 77
 SUITE_BUDGET_S = 300.0                    # tests/CMakeLists.txt caliper_class_separation_acceptance TIMEOUT 300
 PACKAGED_SUITE_BUDGET_S = 600.0           # tests/CMakeLists.txt caliper_finished_stock_acceptance TIMEOUT 600
-SETUP_OFFER_LIMIT_S = 30                  # tests/acceptance/finished_stock.py "setup until offered 30"
-SETUP_PYTHON_LIMIT_S = 300                # tests/acceptance/finished_stock.py "setup until done 300"
-SETUP_FEATURES_LIMIT_S = 600              # tests/acceptance/finished_stock.py "setup until done 600"
 APP_SHUTDOWN_WAIT_S = 20.0                # src/app/api/tests/test_api.cpp p.wait(20000) and finished_stock.py app.wait(20)
 MCP_SHUTDOWN_WAIT_S = 10.0                # tests/acceptance/finished_stock.py mcp.p.wait(10) after SIGTERM
 POLL_FAST_S = 0.05                        # tests/acceptance/class_separation_instrument.py startup poll
@@ -604,27 +601,26 @@ def drive(a) -> dict:
         # 1. Install the real built-in MNIST demo workspace through Caliper App's demo launcher
         #    so .caliper-bundled-files.json protects the read-only originals.
         installed_marker = work / "demo-installed"
-        ui_steps: list[str] = []
+        ui_steps = ["patience event"]
         if packaged:
             ui_steps += [
-                f"setup until offered {budget.timeout('setup offer', SETUP_OFFER_LIMIT_S):g}",
+                "setup until offered",
                 "setup skip cli",
                 "setup install python",
-                f"setup until done {budget.timeout('setup Python', SETUP_PYTHON_LIMIT_S):g}",
+                "setup until done",
                 "setup install feature examples",
-                f"setup until done {budget.timeout('setup examples', SETUP_FEATURES_LIMIT_S):g}",
+                "setup until done",
             ]
         ui_steps += [
             "setup dismiss",
-            f"patience {budget.timeout('launch built-in MNIST demo'):g}",
-            "click section:demos",
-            "click demo:mnist",
-            "click demo-launch:mnist",
+            "press section:demos",
+            "press demo:mnist",
+            "press demo-launch:mnist",
             "page blueprint",
             f"tab {DEFAULT_INSTRUMENT}",
         ]
         if original_id != DEFAULT_INSTRUMENT:
-            ui_steps += [f"tab ready {original_id}", f"click tab:{original_id}", f"tab {original_id}"]
+            ui_steps += [f"tab ready {original_id}", f"press tab:{original_id}", f"tab {original_id}"]
         ui_steps.append(f"touch {installed_marker}")
         app = install_app = App(a, work, dict(env, CALIPER_TEST_BLUEPRINT_UI="; ".join(ui_steps)), [], "install", budget)
         install_app.wait_ready()
@@ -817,7 +813,7 @@ def drive(a) -> dict:
         extra = ["--instruments", a.instruments] if a.instruments else []
         recovered_marker = work / "copy-recovered"
         recovery_ui = "; ".join([
-            f"patience {budget.timeout('recover the unsaved copy'):g}",
+            "patience event",
             "page blueprint", f"tab {copy_id}", f"tab marks {copy_id} unsaved", f"touch {recovered_marker}",
         ])
         app = second = App(a, work, dict(env, CALIPER_TEST_BLUEPRINT_UI=recovery_ui), extra, "second", budget)
