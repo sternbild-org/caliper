@@ -32,12 +32,14 @@
 
 #ifndef _WIN32
 #include <arpa/inet.h>
+#include <fcntl.h>
 #ifdef __APPLE__
 #include <libproc.h>
 #include <sys/sysctl.h>
 #endif
 #include <netinet/in.h>
 #include <sys/socket.h>
+#include <sys/stat.h>
 #include <unistd.h>
 #endif
 
@@ -338,34 +340,31 @@ TEST_CASE("builder app: only the API makes a link for the browser, and only for 
 // socket's, never reaches it or the browser it starts.
 TEST_CASE("builder app: the browser's opener gets only the standard descriptors") {
     const std::string root = fresh_dir("builder-app-opener");
-    const std::string out = root + "/fds.txt";
+    const std::string out = root + "/fds";
+    // The writer closes the private FIFO after the complete listing.
+    REQUIRE(::mkfifo(out.c_str(), S_IRUSR | S_IWUSR) == 0);
     int p[2];
     REQUIRE(::pipe(p) == 0);
-    // Two descriptors without close-on-exec, as a careless one is, at numbers
-    // the child's own (the listing's directory) never take.
-    REQUIRE(::dup2(p[0], 57) == 57);
-    REQUIRE(::dup2(p[1], 58) == 58);
-    std::string why;
-    REQUIRE_MESSAGE(caliper_host::spawn_detached({"/bin/sh", "-c", "ls /dev/fd > '" + out + "'"}, &why), why);
-    std::string listed;
-    for (int i = 0; i < 200 && listed.find('\n') == std::string::npos; ++i) {
-        std::this_thread::sleep_for(std::chrono::milliseconds(50));
-        listed = std::filesystem::exists(out) ? read_text(out) : std::string();
-    }
-    ::close(57);
-    ::close(58);
+    // Leave space for the standard descriptors and the one ls opens for /dev/fd.
+    // F_DUPFD clears close-on-exec and never replaces another test's descriptor.
+    const int reader = ::fcntl(p[0], F_DUPFD, STDERR_FILENO + 2);
+    const int writer = ::fcntl(p[1], F_DUPFD, STDERR_FILENO + 2);
     ::close(p[0]);
     ::close(p[1]);
-    INFO("the child's descriptors: " << listed);
-    std::vector<std::string> fds;
-    {
-        std::istringstream in(listed);
-        for (std::string f; in >> f;) fds.push_back(f);
-    }
-    REQUIRE_FALSE(fds.empty());
-    CHECK(std::find(fds.begin(), fds.end(), "57") == fds.end());
-    CHECK(std::find(fds.begin(), fds.end(), "58") == fds.end());
-    for (const char* std_fd : {"0", "1", "2"}) CHECK(std::find(fds.begin(), fds.end(), std_fd) != fds.end());
+    std::string why;
+    const bool started = caliper_host::spawn_detached({"/bin/sh", "-c", R"(exec /bin/ls -1 /dev/fd > "$1")", "opener", out}, &why);
+    if (reader >= 0) ::close(reader);
+    if (writer >= 0) ::close(writer);
+    REQUIRE_MESSAGE(started, why);
+    std::ifstream listing(out);
+    std::vector<int> fds;
+    for (int fd; listing >> fd;) fds.push_back(fd);
+    REQUIRE(reader >= 0);
+    REQUIRE(writer >= 0);
+    CHECK(std::find(fds.begin(), fds.end(), reader) == fds.end());
+    CHECK(std::find(fds.begin(), fds.end(), writer) == fds.end());
+    for (int fd : {STDIN_FILENO, STDOUT_FILENO, STDERR_FILENO})
+        CHECK(std::find(fds.begin(), fds.end(), fd) != fds.end());
 }
 
 // New Project asks "Save changes?" before it makes its folder, so Cancel
