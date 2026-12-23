@@ -731,8 +731,15 @@ void SessionImpl::disconnect() {
 static std::optional<ConnectionEnd> connection_end(const NetSender& sender) {
     auto end = sender.last_close();
     if (!end) return std::nullopt;
-    return ConnectionEnd{end->conn, end->requested ? end->requested->reason : end->reason,
-                         end->delivery == caliper_net::Delivery::Delivered, end->unsent_bytes};
+    ConnectionEnd result;
+    result.connection = end->conn;
+    if (end->requested) result.requested = CloseRequest{end->requested->code, end->requested->reason};
+    result.code = end->peer_close.code;
+    result.reason = end->peer_close.reason;
+    result.initiated_here = end->initiated_here;
+    result.sent = end->delivery == caliper_net::Delivery::Sent;
+    result.unsent_bytes = end->unsent_bytes;
+    return result;
 }
 
 std::optional<ConnectionEnd> SessionImpl::last_close() const {

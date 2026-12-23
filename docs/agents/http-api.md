@@ -179,7 +179,7 @@ The HTTP interface ignores `X-Caliper-Origin` for every token except the viewer 
 - Read only permits reads, dry runs of blueprint edits, preview edits and withdrawal of your own approval request. Other changes return `command.denied` with an explanation.
 - Allow all: commands that would wait for an approval card run at once. A copy, a rename, a removal or an overwrite of a saved instrument and the replacement of a blueprint with unsaved changes still wait for your card. The app saves the mode until you choose another.
 
-Modes do not govern Caliper AI in its widget role, your session token, or the viewer token. No endpoint and no command sets a mode or rule, and no command that is open to agents reads one. No saved rule lets a Python loader, a managed run or the library of an instrument start.
+Modes do not govern Caliper AI in its widget role, your session token, or the viewer token. No endpoint and no command sets a mode or rule, and no command that is open to agents reads one. No saved rule lets a Python loader, a managed run or the library of an instrument start. No mode and no rule enables `run.fork`, because Caliper [cannot fork a run](managed-runs.md#fork).
 
 ## Endpoints
 

@@ -1003,17 +1003,6 @@ void* metal_buffer_contents(void* buffer) {
     return b.contents;
 }
 
-void metal_shrink_caches() {
-    std::deque<Precompiled> dropped;
-    {
-        std::lock_guard<std::mutex> lock(g_precompiled_mutex);
-        dropped.swap(g_precompiled);
-    }
-    @autoreleasepool {
-        dropped.clear();
-    }
-}
-
 bool metal_precompile(void* mtl_device, const char* msl, const char* const* compute_entries, size_t entry_count,
                       bool fast_math, std::string* error) {
     id<MTLDevice> device = (__bridge id<MTLDevice>)mtl_device;

@@ -435,6 +435,7 @@ The builder session in the app has its own entries. The entries that start the h
 |---|---|
 | `caliper_app_session`, `caliper_app_session_hidden` | The session in `src/app/builder/app_session.h`. The first uses a fake frame loop. The second runs a command script ([Workspace](../reference/cli.md#workspace)) that imports a CSV file, builds and saves a blueprint-based instrument and renders a panel, then checks the workspace and its journal. |
 | `caliper_app_route` | The route of an outside agent against the real app, started with `--hidden --api --api-port 0 --api-token-file <file> --workspace`. It imports a Parquet file and a safetensors file, builds, saves and opens the three-panel instrument, and captures a non-blank frame through Caliper API. Then it runs `caliper-mcp` and `caliper shot --launch` against the app. |
+| `caliper_side_by_side_runs` | Two hidden apps side by side, each with its own data folder, workspace and managed run of `src/core/runner/tests/stand_in_run.py`. The first run stops and its app closes while the second run continues, and the second run ends at its own stop. The entry runs on macOS and Linux with the Python of `caliper_runner`. |
 | `caliper_app_live_entropy` and four `caliper_app_live_*` entries | The case "plot attention entropy per layer while it trains" (`tests/interface/test_app_live.cpp`, macOS), and the landing screen and live page of the hidden app. `caliper-attention-producer` is a test tool with its own hub and no torch. The entries cover stream attach and detach, a second stream, Home from the live page, and dropped files. |
 | `caliper_app_save_new`, `caliper_app_save_open`, `caliper_app_save_close` | The "Save changes to <name>?" question, through the `save` and `close` steps of the input driver. `app.launch` never asks. |
 | `caliper_app_launch_mcp`, `caliper_app_launch_agent`, `caliper_app_launch_reply` | A launch from the origin `mcp` or `agent`, through `POST /v0/instruments/{id}/launch` and `app.launch`. Over unsaved changes it waits on an approval card and answers `PENDING_APPROVAL` until the person decides. |
@@ -656,6 +657,13 @@ Use the macros in `tests/support/gpu_skip.h` when you add a device test:
 End every GPU test binary with `CALIPER_GPU_TEST_MAIN()` instead of `DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN`. A bare `MESSAGE` followed by `return` reports the suite as passed even when zero assertions ran. Set `CALIPER_REQUIRE_GPU=1` on machines or CI lanes that must provide a GPU. Set `CALIPER_TEST_FORCE_NO_GPU=1` to exercise the skip path locally on a GPU machine.
 
 ## Test Hooks
+
+Both scripted UI drivers read each step condition from the last complete draw.
+A drain can finish a command before the next input pass.
+An unrelated job can keep the tray open after the command ends.
+The blueprint driver reads the command job state, the Jobs tray layout and the target rectangle from the same frame.
+It waits for the layout to settle before it moves the pointer.
+If the target moves after that, the driver refuses the press and reports both points.
 
 Several test-only environment variables control scripted UI input, approval decisions, Python checks, and frame logging. The user page [Folders and Environment](../reference/folders-and-environment.md) omits these hooks:
 

@@ -68,7 +68,6 @@
 // drive it with a fake frame loop.
 // ============================================================================
 #include "app/api/process_start.h"
-#include "protocol/base/memory_pressure.h"
 #include "core/end.h"
 
 #include <chrono>
@@ -232,7 +231,6 @@ public:
         // stream open until each worker has published its result.
         std::function<void()> stop_workers;
         std::function<bool()> workers_pending;
-        std::function<bool()> critical_pressure;
         std::function<std::string(const std::string& label, std::function<void()> fn)> run_job;
         std::function<std::string()> info_json;      // the body of GET /v0/info
         std::function<std::string()> instruments_json;   // the body of GET /v0/instruments
@@ -307,11 +305,6 @@ public:
     bool closed() const;
     // Before the host's stores close; the destructor calls it too.
     void close();
-
-    // Reacts to an OS memory-pressure level transition: shrinks StepHistory
-    // and Metal shader caches on warning/critical, and stops active managed
-    // runs with a refusal diagnostic on critical. Safe from any thread.
-    void on_memory_pressure(MemoryPressureLevel level);
 
     // Asks for the workspace to be opened, if it is not; never waits. A refused
     // open stays refused, thus a caller can run in each frame. Any thread.

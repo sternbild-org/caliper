@@ -234,9 +234,18 @@ async function readNotOpen(page, out) {
   out.panels = Object.entries(s.page.panels).map(([id, p]) => ({ id, state: p.state }));
 }
 
+// Detach needs the attachment of the script, thus the page of a session follows the app events.
+function followsAttachment(command, body) {
+  if (command !== 'events.wait') return false;
+  const { kinds, ...rest } = JSON.parse(body ?? '{}');
+  const keys = Object.keys(rest).sort().join();
+  return JSON.stringify(kinds) === '["app"]' &&
+    ((keys === 'snapshot' && rest.snapshot === true) || (keys === 'cursor,follow' && rest.follow === true));
+}
+
 function watchSession(page) {
   const exchangeStatus = [];
-  const writeCommands = new Set();
+  const otherCommands = new Set();
   let snapshots = 0;
   let navigations = 0;
   page.on('load', () => { navigations++; });
@@ -244,7 +253,7 @@ function watchSession(page) {
     const path = new URL(request.url()).pathname;
     if (request.method() !== 'POST' || !path.startsWith('/v0/commands/')) return;
     const command = path.slice('/v0/commands/'.length);
-    if (command !== 'page.snapshot') writeCommands.add(command);
+    if (command !== 'page.snapshot' && !followsAttachment(command, request.postData())) otherCommands.add(command);
   });
   page.on('response', (response) => {
     const request = response.request();
@@ -271,7 +280,7 @@ function watchSession(page) {
       throw new Error('The browser session did not stay connected to the requested instrument');
     }
     if (navigations !== 1) throw new Error('The browser session changed documents');
-    if (writeCommands.size) throw new Error('The read-only browser session sent another command');
+    if (otherCommands.size) throw new Error(`The read-only browser session sent another command: ${[...otherCommands].join(', ')}`);
     return { ...facts, navigations, exchangeStatus: exchangeStatus[0], snapshots };
   };
 }
@@ -655,6 +664,16 @@ async function main() {
   let page = null;
   let result = out;
   const lines = [];
+  // An uncaught error ended the script with no reason. It now ends the wait of verify, and the
+  // output gives it after the first error.
+  let uncaught = null;
+  const crashed = new Promise((_, reject) => {
+    process.on('uncaughtException', (e) => {
+      uncaught ??= redactCredentials(String(e?.stack ?? e));
+      reject(e);
+    });
+  });
+  crashed.catch(() => {});
   try {
     const url = arg('url') ?? (await messages.next()).value;
     if (!url) throw new Error('The driver did not send the instrument link');
@@ -679,7 +698,7 @@ async function main() {
     });
     if (linux && mode !== 'not-open') await page.addInitScript(installAdapterProbe);
     const stopped = waitForStoppedPage(page);
-    const verify = (operation) => Promise.race([operation, stopped]);
+    const verify = (operation) => Promise.race([operation, stopped, crashed]);
     if (mode === 'session') await page.addInitScript(installDisplayTrace);
     const response = await verify(page.goto(url, { timeout: 0 }));
     if (!response?.ok()) throw new Error('The browser could not load the instrument page');
@@ -739,6 +758,10 @@ async function main() {
   } finally {
     input?.close();
     await browser?.close();
+  }
+  if (uncaught) {
+    result.error = [result.error, `uncaught ${uncaught}`].filter(Boolean).join('; then ');
+    process.exitCode = 1;
   }
   emit({ ...result, console: lines.slice(-20) });
 }

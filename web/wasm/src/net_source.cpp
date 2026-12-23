@@ -481,7 +481,9 @@ void NetSource::on_message(const uint8_t* data, uint32_t n, bool text) {
                 ping_.reset();
             }
         } else if constexpr (std::is_same_v<T, wire::Bye>) {
-            ended_ = m.reason == CALIPER_NET_BYE_SHUTDOWN || m.reason == CALIPER_NET_BYE_NORMAL;
+            // This page does not connect again, thus a shutdown also ends its session.
+            ended_ = m.reason == CALIPER_NET_BYE_NORMAL || m.reason == CALIPER_NET_BYE_CANCELLED ||
+                     m.reason == CALIPER_NET_BYE_ERROR || m.reason == CALIPER_NET_BYE_SHUTDOWN;
             set_state(ended_ ? "session ended" : "closed: " + m.reason);
         } else if constexpr (std::is_same_v<T, wire::Program>) {
             // A draw half that the script relays (design/programmable-graphics.md, Resource Message).

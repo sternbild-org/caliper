@@ -16,7 +16,7 @@ The path of the script is relative to the workspace, because the review card nam
 
 ## Start and State
 
-A managed run can enter the `starting`, `running`, `paused`, `finished`, `exited`, and `failed` states. The runner sends a `run` event of change `runner` each time a run changes state. The agent waits for that event with `events.wait`, or it reads `run.list`. A run enters `running` after its script writes its stream link and the runner connects. A run that ends with exit code 0, or after a stop, enters `exited`. A run that ends with another code, or writes no link file within 120 seconds, enters `failed`.
+A managed run can enter the `starting`, `running`, `paused`, `finished`, `exited`, and `failed` states. The runner sends a `run` event of change `runner` each time a run changes state. The agent waits for that event with `events.wait`, or it reads `run.list`. A run enters `running` after its script writes its stream link and the runner connects. A run that ends with exit code 0, or after a stop, enters `exited`. A run that ends with another code or by a signal, or writes no link file within 120 seconds, enters `failed`. For a signal, `error` names the signal and says that the script did not end by itself. The system can send such a signal when the machine has no more memory.
 
 The script that you attached yourself, with `--url` or from the landing screen, shows with the id `user` and `managed` false.
 
@@ -28,7 +28,9 @@ If a script removes its watch or calls `caliper.close()`, call `caliper.finish()
 
 ## Fork
 
-Caliper cannot fork a run. `run.fork` refuses with `run.fork_unavailable`, shows no approval card, and starts no run.
+Caliper cannot fork a run. `run.fork` refuses every call, shows no approval card, and starts no run. No permission mode and no rule enables it. The permission to start a run with `run.start` does not include a fork.
+
+The refusal has the code `run.fork_unavailable`. For an agent in the mode Read only, it has the code `command.denied`, because the mode refuses each change first.
 
 ## Stop
 
@@ -36,7 +38,7 @@ Caliper cannot fork a run. `run.fork` refuses with `run.fork_unavailable`, shows
 
 ## Review Cards
 
-A managed run executes Python code on your computer. In Ask and Accept edits modes, `run.start` returns an [approval ID](run-control-and-events.md#approval-events) at once. The script starts only after you approve the card. No rule of a session and no saved rule removes this card. The mode Allow all runs it without a card. The mode Read only refuses it. `run.fork` refuses with `run.fork_unavailable` and shows no card. The card shows the script, the arguments, the parameters, and the Python interpreter path and source. Caliper checks the selection and the executable’s file metadata at approval and immediately before launch. If either check detects a change or cannot verify the file, the run needs a new review. Caliper then passes the reviewed path to the operating system. `run.stop` is a `run` command as in [Run Control and Events](run-control-and-events.md#approval-rules): it asks the origins `agent` and `mcp`, and a rule can allow it.
+A managed run executes Python code on your computer. In Ask and Accept edits modes, `run.start` returns an [approval ID](run-control-and-events.md#approval-events) at once. The script starts only after you approve the card. No rule of a session and no saved rule removes this card. The mode Allow all runs it without a card. The mode Read only refuses it. `run.fork` shows no card, because Caliper [cannot fork a run](#fork). The card shows the script, the arguments, the parameters, and the Python interpreter path and source. Caliper checks the selection and the executable’s file metadata at approval and immediately before launch. If either check detects a change or cannot verify the file, the run needs a new review. Caliper then passes the reviewed path to the operating system. `run.stop` is a `run` command as in [Run Control and Events](run-control-and-events.md#approval-rules): it asks the origins `agent` and `mcp`, and a rule can allow it.
 
 ## Logs and Files
 

@@ -79,6 +79,10 @@ class RawViewer:
         m = np.frombuffer(mask * (n // 4 + 1), np.uint8)[:n]
         self.s.sendall(hdr + mask + (np.frombuffer(payload, np.uint8) ^ m).tobytes())
 
+    def send_close(self, code: int, reason: str = "") -> None:
+        payload = struct.pack("!H", code) + reason.encode()
+        self.s.sendall(bytes((0x88, 0x80 | len(payload), 0, 0, 0, 0)) + payload)    # a mask of zeros
+
     def _read(self, n: int) -> bytes:
         out = bytearray(n)
         rest = memoryview(out)

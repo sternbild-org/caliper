@@ -336,6 +336,7 @@ private:
     void respond_static(ConnId c, const HttpRequest& r);
     void handle(Event& e);
     void closed_link(ConnId id, const Event& result);
+    wire::Bye goodbye(const Link& link) const;
     void on_message(Link& l, Event& e);
     void to_consumer(Link& l, const wire::Message& m, Bytes& data);
     void attach(Link& l, const std::string& session);
