@@ -326,10 +326,8 @@ TEST_CASE("null backend lazy init, multi-rate mono/stereo playback, monotonic cl
 }
 
 TEST_CASE("a clip that stopped at its end shows the end position") {
-    EnvGuard audio_env(caliper_env::kAudio);
-    EnvGuard backend_env(caliper_env::kAudioBackend);
-    audio_env.set("1");
-    backend_env.set("null");
+    caliper_test::ScopedEnv audio_env(caliper_env::kAudio, "1");
+    caliper_test::ScopedEnv backend_env(caliper_env::kAudioBackend, "null");
 
     AudioEngine engine(&HeldClock::now_ns);
     HeldClock clock;
@@ -345,10 +343,8 @@ TEST_CASE("a clip that stopped at its end shows the end position") {
 }
 
 TEST_CASE("seek, play and pause during the last callback of a clip keep their effect") {
-    EnvGuard audio_env(caliper_env::kAudio);
-    EnvGuard backend_env(caliper_env::kAudioBackend);
-    audio_env.set("1");
-    backend_env.set("null");
+    caliper_test::ScopedEnv audio_env(caliper_env::kAudio, "1");
+    caliper_test::ScopedEnv backend_env(caliper_env::kAudioBackend, "null");
 
     AudioEngine engine(&HeldClock::now_ns);
     HeldClock clock;
