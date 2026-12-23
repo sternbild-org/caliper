@@ -128,8 +128,7 @@ if(BUILD_TESTS AND TARGET doctest::doctest)
     set_tests_properties(caliper_builder_pane_gpu PROPERTIES RESOURCE_LOCK gpu)
     set_tests_properties(caliper_builder_pane caliper_builder_pane_gpu PROPERTIES
         ENVIRONMENT "CALIPER_AGENT_OFFLINE=1;CALIPER_DATA_DIR=${CMAKE_CURRENT_BINARY_DIR}/app-data/caliper_builder_pane")
-    # Building by hand in the hidden app, from an empty workspace to the saved
-    # dashboard opened again from the landing list (POSIX).
+    # Workspace changes, browser access and API commands in the hidden app.
     if(TARGET caliper AND NOT WIN32)
         add_test(NAME caliper_builder_app COMMAND caliper_builder_pane_tests --test-suite=app)
         set_tests_properties(caliper_builder_app PROPERTIES LABELS "builder;builder_pane;cli" TIMEOUT 0 COST 26

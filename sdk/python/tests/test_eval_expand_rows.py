@@ -18,9 +18,16 @@ def test_affine_rows_equal_the_product_form_on_a_small_grid():
 
 
 def test_affine_rows_transform_each_row_by_its_own_triple():
-    image = torch.zeros(2, 1, 28, 28)
+    side = 28
+    image = torch.zeros(2, 1, side, side)
     image[0, 0, 14, 10] = 1.0
     image[1, 0, 14, 10] = 1.0
     moved = _eval_expand.affine_rows(image, [(3.0, 0.0, 0.0), (0.0, 0.0, 0.0)], 0.0)
-    assert moved[0, 0, 14, 13] == pytest.approx(1.0, abs=1e-4)
-    assert moved[1, 0, 14, 10] == pytest.approx(1.0, abs=1e-4)
+    # A whole-pixel map samples pixel centers, so a lit pixel stays 1 but for the rounding of its sample
+    # position. affine_grid and grid_sample round a normalized coordinate at most 14 times by eps / 2, and one
+    # coordinate unit is half the canvas, which is the image padded by half its side on each side. The bilinear
+    # weight falls by the position error of each of the 2 axes, in each of the 2 resamples (rotation and shift).
+    half_canvas = (side + 2 * (side // 2)) / 2
+    rounding = 2 * 2 * half_canvas * 14 * torch.finfo(image.dtype).eps / 2
+    assert moved[0, 0, 14, 13] == pytest.approx(1.0, rel=0, abs=rounding)
+    assert moved[1, 0, 14, 10] == pytest.approx(1.0, rel=0, abs=rounding)

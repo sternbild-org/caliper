@@ -96,7 +96,6 @@ The edits of the person keep their order: while an earlier workspace change from
 Other calls on the frame must submit the command and return to the renderer.
 
 The drain gives handlers and reply functions a token that identifies its turn.
-The memory pressure monitor posts a request to the queue.
 After each change, the drain gives the state writer one snapshot of the document, previews and history.
 The writer can replace a pending snapshot with a newer one because each snapshot holds the full state.
 The writer can release a snapshot after it writes the data.
@@ -109,7 +108,8 @@ A read updates only the time of last use. The drain removes expired previews.
 The close of a session is a queue item, the command `session.close`, thus it has one position in the queue order.
 Caliper App requests a normal end for a workspace change and a shutdown for quit.
 If the workspace still opens, the frame thread submits the command when it adopts the session.
-The drain then closes admission and requests the end of each open command job.
+The drain then closes admission and withdraws each job that still waits for the worker.
+After that it requests the end of each open command job, thus the worker starts no job that the close ends.
 A job that no worker took ends in that turn, and a job on a worker ends with its reply in a later turn.
 A job past its commit point keeps its worker legs, because the drain does no file access.
 The drain that finds no open job joins the idle worker, answers `command.shutdown` to each item that waited and adds the `session` event.

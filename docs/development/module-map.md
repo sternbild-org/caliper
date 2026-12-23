@@ -150,13 +150,13 @@ Python modules in `sdk/python/caliper/` split protocol and runtime logic into fo
 
 The mechanistic interpretability package in `sdk/python/caliper/interp/` has a public interface in `__init__.py`. `_features.py` provides dictionary access and the hooks for feature edits. `_backend.py` wraps TransformerLens, `circuit-tracer`, and `sae-lens`, while `_graph.py` builds attribution graphs and publishes device tensors. `_index_build.py` defines the disk format and builds the index. `_index.py` serves disk and live feature example indexes, `_sweep.py` runs batched `hook_resid_pre` patch recovery, and `_validate.py` verifies direct effects through ablations. `_output.py` computes baseline versus steered probabilities and greedy continuations, while `_prompt.py` enforces bounded tokenization. `_publish.py` manages named device tensors and watch leases, while `_labels.py` and `_feature_labels.py` pack UTF-8 piece labels.
 
-`_memory.py` checks memory use and system memory pressure. For hosted models other than `tiny-lm`, `_hosted_resources.py` checks the budget before it calls `load_backend()`. [Memory Checks](model-family-addition.md#memory-checks) describes the checks at each load stage.
+`_memory.py` checks memory use. For hosted models other than `tiny-lm`, `_hosted_resources.py` checks the budget before it calls `load_backend()`. [Memory Checks](model-family-addition.md#memory-checks) describes the checks at each load stage.
 
 Hosted interpretability RPC and interactive inference runs live in the final eight modules of `sdk/python/caliper/interp/`. `_service.py` owns the step-boundary `InterpretationService` queue. `_entry.py` serves as the native managed-run entry point into `_hosted.py` (`HostedInference`). Three helper modules handle resources (`_hosted_resources.py`), RPC dispatch (`_hosted_service.py`), and selection or slider clamps (`_hosted_controls.py`). Two final helpers handle circuit presets (`_hosted_presets.py`) and progress status parameters (`_hosted_progress.py`).
 
 Utilities and Rust shader crates live under `tools/`. `tools/interp/` holds three scripts: `build_index.py` for offline feature example indexes, `stop_records.py` for dictionary stop records, and `text_stream.py` for deterministic FineWeb-Edu partitions. `tools/shaders/` holds `generate.py`, `validate_spirv.py` and two Rust crates. The generator tests are in `tests/commands/tools/test_generate.py`.
 
-`tools/shaders/caliper-wgsl/` builds the static `caliper_wgsl` runtime WGSL-to-MSL/SPIR-V compiler library. `tools/shaders/naga-driver/` builds `caliper-naga-driver` to translate built-in shaders in `src/gpu/shaders/` into committed C++ headers.
+`tools/shaders/caliper-wgsl/` builds the static library `caliper_wgsl`, which translates WGSL at run time into MSL, SPIR-V or CUDA C++. `tools/shaders/naga-driver/` builds `caliper-naga-driver` to translate built-in shaders in `src/gpu/shaders/` into committed C++ headers.
 
 | Area | Key Files | Role |
 |---|---|---|

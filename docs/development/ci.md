@@ -136,7 +136,7 @@ To reproduce a lane locally, run the same configure, build, and test commands. [
 
 ## Linux Job
 
-The Build workflow builds Caliper on GitHub's hosted Linux aarch64 runner (`ubuntu-24.04-arm`). Outside the nightly lane, `linux` configures the `release-notorch` preset, builds the app `caliper` and five test binaries, and runs the Linux CPU gate tests. These tests cover the command-line parser and metrics cases, the builder subprocess cases, the Caliper C++ wire fixtures, the controls test, the secret service and the command-line error cases. The hosted runner has no GPU, and thus the CUDA and Vulkan tests stay in the Spark gate on the GB10.
+The Build workflow builds Caliper on GitHub's hosted Linux aarch64 runner (`ubuntu-24.04-arm`). Outside the nightly lane, `linux` configures the `release-notorch` preset, builds the app `caliper` and six test binaries, and runs the Linux CPU gate tests. These tests cover the command-line parser and metrics cases, the builder subprocess cases, the Caliper C++ wire fixtures, the controls test, the secret service, the command-line error cases and the `wgsl` entries. One of those entries runs the [CUDA kernels on the processor](testing.md#kernel-tests-on-the-processor). The hosted runner has no GPU, and thus the CUDA and Vulkan tests stay in the Spark gate on the GB10.
 
 ## Sanitizer Workflow
 
@@ -309,23 +309,25 @@ The second step runs the `canvas2d` project with WebGPU off and two workers. It 
 
 **LibTorch.** `actions/cache` stores `~/.cache/caliper/libtorch` under a key with `LIBTORCH_VERSION` from `build.yml`. Both `LIBTORCH_VERSION` and `PYTORCH_VERSION` in `cmake/Dependencies.cmake` track the `libtorch` entry in `registry/versions.toml`, and `tools/registry.py` checks both copies.
 
-**Dependency archives.** `.github/actions/source-cache` stores the folder in `CALIPER_SOURCE_CACHE_DIR` under a key per job with the hash of the three files that pin the archives. See Run Failures for what a cold cache does.
+**Dependency archives.** `.github/actions/source-cache` stores the folder in `CALIPER_SOURCE_CACHE_DIR` under a key per job with the hash of the three files that pin the archives. [Run Failures](#run-failures) states when a job downloads an archive in spite of the cache.
 
 **Submodules.** `.github/actions/submodule-cache` stores `.git/modules` under a key with the hash of the pinned submodule commits and sets `CALIPER_KEEP_SUBMODULE_GIT=1`. Then `init-submodules.sh` keeps that folder, checks out each pinned commit from it, and fetches only a commit that it lacks. Jobs that use this action initialize all nine submodules. They share a key per operating system, architecture and set of pins. Only successful jobs on trusted refs can save the cache. The script ends with a line for each submodule that is not at its pinned commit.
 
-**Compiled objects.** [sccache](https://github.com/mozilla/sccache) stores objects on the runner. The compiler, flags and preprocessed source determine which objects it can reuse. The action `.github/actions/compiler-cache` restores one archive for the `sccache` version, operating system, architecture, build configuration and commit. If the exact key is absent, the action looks for the latest archive that matches all fields except the commit.
+**Compiled objects.** [sccache](https://github.com/mozilla/sccache) stores objects on the runner. The compiler, flags and preprocessed source determine which objects it can reuse. The action `.github/actions/compiler-cache` restores one archive for the `sccache` version, operating system, architecture, build configuration and commit. If the exact key is absent, the action looks for the latest archive that matches all fields except the commit. The build configuration is the job ID, but the `macos` job uses the name `macos-build`. With the name `macos`, it would also find the archives of `macos-package`, which contain no debug objects.
 
 Build, Sanitizers and the wheel job request a save after the last successful compile step. The package action also requests a save before the installer check. A later test failure does not invalidate compiler outputs. An exact hit needs no save because GitHub Actions cannot replace an archive. Release reads the archive from `macos-package`.
 
 The `macos` job saves the cache only if both presets succeed because they share one compiler archive.
 
-The merge lane checks the Python module build on macOS and the SDK instrument build on Windows before a save. The Windows step also runs the fixture test. The nightly lane skips these steps. In the nightly lane, the save checks the parity build on macOS and the release build on Windows.
+The merge lane checks the Python module build on macOS and the SDK instrument build on Windows before a save. The Windows step also runs the fixture test. The nightly lane skips these steps, and its `macos` and `windows` jobs save no compiler archive. An archive without these objects would make the next push compile them again.
 
 **Docs packages.** `.github/workflows/docs.yml` and `.github/workflows/pages.yml` use the `pip-cache` action with the documentation extra, Python version, platform and `pyproject.toml` hash. When the pinned docs packages do not change, the install step reads them from the cache.
 
 **Cache scope.** The `main-cache` action selects a read-only restore outside trusted runs. The `native-sources` action calls the archive and submodule actions before configure and after success. Other branches can read caches from the default branch. Thus only trusted pushes and scheduled runs on `main` can save a compiler archive. Pull requests, merge groups and manual runs can only restore it.
 
-**Size and eviction.** The cache inventory on December 21, 2026 used 10064 MiB of the 10 GiB allowance. Each sanitizer archive gets a budget of 1 GiB (10 percent) and each other compiler archive gets 512 MiB (5 percent). These shares leave room for dependency archives. The sizes of capped archives cannot establish the full working set. GitHub evicts old entries when the repository needs space.
+**Limit of the compiler cache.** At its limit, `sccache` removes the object with the oldest use, and the same build can need that object later. Thus the limit holds the restored objects and a full set of new ones. The `macos` job needs the most space. Hosted builds of December 22, 2026 had 1019 MiB of debug objects and 112 MiB of objects of the release build and the Python modules. Two sets need 2262 MiB, and 3 GiB is the next full GiB. All jobs use this limit.
+
+**Size and eviction.** Before a save, `save-compiler-cache` removes each object that the job did not use. Without this step, each archive keeps the objects of old commits until it reaches the limit. The step prints the count and the size of the objects that stay. The repository can keep 20 GB of caches. GitHub evicts the entries with the oldest use when the caches exceed this limit.
 
 **Cache invalidation causes:**
 
@@ -337,7 +339,7 @@ The merge lane checks the Python module build on macOS and the SDK instrument bu
 
 ### `sccache` Statistics
 
-Check two fields in the `sccache` summary:
+The summary at the end of a job counts all compiles of the job, because `SCCACHE_IDLE_TIMEOUT=0` keeps the server active during the tests. Check two fields in the `sccache` summary:
 
 - **Cache hits and misses:** A warm run produces mostly hits.
 - **Non-cacheable compilations:** `sccache` reports each reason. Known cases include:
@@ -356,7 +358,13 @@ Check two fields in the `sccache` summary:
 
 The build jobs keep these archives in one folder for the whole job. The local action `.github/actions/source-cache` sets `CALIPER_SOURCE_CACHE_DIR` to that folder, and `caliper_declare_archive` in `cmake/Dependencies.cmake` downloads each archive into it once and gives `FetchContent` the local file. Each workflow and job has its own cache, because jobs fetch different archives and a cache key is written once. The action restores the newest cache of the job with the same pins at the start of the job, else the newest cache of the job. The key includes the workflow, job, operating system, architecture, run ID and attempt. It also includes a hash of `cmake/Dependencies.cmake`, `cmake/SternbildTokens.cmake` and `src/runtime/instrument_process/arrow.cmake`. The action saves the source cache near the end of the job only if prior steps succeeded and the job added an archive.
 
-A complete cache with the same pins avoids a second download of those archives. Every configure in the job unpacks the same archives, including the second build folder, the Python extensions, the WebAssembly build, and the wheel. On a cold cache, the first configure downloads the archives. If GitHub fails at that time, the job fails once. The next run downloads again until a run saves the cache. A cache that no job read for seven days is deleted by GitHub, and the next run is cold again.
+A complete cache with the same pins avoids a second download of those archives. Every configure in the job unpacks the same archives, including the second build folder, the Python extensions, the WebAssembly build, and the wheel. A job makes a download although the store has source caches in these cases:
+
+- No cache has the name of the workflow and the job. A new or renamed job has this case until its first successful run on a push to `main`, or on the schedule for a nightly job. The Release job always has it, because a run for a tag or by hand saves no cache.
+- A pin is different from the pins of the last saved cache of the job. Then the job restores that cache and downloads only the changed archives.
+- GitHub removed the cache, because no job read it for seven days or because the store was above its limit (see [Caches](#caches)).
+
+The first configure of the job then downloads the archives that are absent. Each archive gets up to three attempts. A new attempt follows a connection error, a timeout, or an HTTP answer that `curl --retry` lists as temporary, for example 504. The wait is one second before the second attempt and two seconds before the third. A `Retry-After` header in seconds replaces the wait. If the third attempt fails, the configure fails, thus a longer failure of the archive server still stops the job.
 
 `cmake/SternbildTokens.cmake` pins `STERNBILD_TOKENS_TAG` and `STERNBILD_TOKENS_COMMIT`, and `cmake/Dependencies.cmake` holds the hash of the archive of that commit. Set `FETCHCONTENT_SOURCE_DIR_STERNBILD_TOKENS` to a local checkout at the pinned commit for offline configures. A local build that sets no `CALIPER_SOURCE_CACHE_DIR` downloads into its own build folder, as before.
 

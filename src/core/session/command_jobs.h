@@ -12,9 +12,10 @@
 //
 // The drain is the owner of each job, and it states each end one time, with
 // the reason in the field `end` of the job event. At the close of the queue
-// the drain requests the end of each open job and joins the worker only
-// after the last reply. A job past its commit point completes on the worker,
-// because the drain does no file access and cannot wait for a lock.
+// the drain withdraws each leg that waits for the worker, requests the end
+// of each open job and joins the worker only after the last reply. A job past
+// its commit point completes on the worker, because the drain does no file
+// access and cannot wait for a lock.
 #include "core/jobs/job_control.h"
 #include "core/loaders/store.h"
 #include "core/session/claims.h"
@@ -38,8 +39,8 @@ template<class T> constexpr bool job_input<std::reference_wrapper<T>> = false;
 class CommandJobs {
 public:
     using Worker = std::function<void(std::function<void()>)>;
-    CommandJobs(Session::Impl& session, CommandQueue& queue, EventRing& ring, std::function<bool()> critical_pressure,
-                Worker worker, std::optional<StoreWriter> writer);
+    CommandJobs(Session::Impl& session, CommandQueue& queue, EventRing& ring, Worker worker,
+                std::optional<StoreWriter> writer);
     ~CommandJobs();
     using WriterSlot = std::optional<StoreWriter>;
     struct Reply : CommandOutput {
@@ -118,7 +119,6 @@ private:
     Session::Impl& session_; // Only the drain passes it to gather and apply.
     CommandQueue& queue_;
     EventRing& ring_;
-    std::function<bool()> critical_pressure_;
     Worker worker_;
     // Jobs retain a stable address until the drain removes their tray entry.
     std::map<std::uint64_t, std::unique_ptr<Job>> jobs_;

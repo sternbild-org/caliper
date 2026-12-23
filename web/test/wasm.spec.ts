@@ -243,6 +243,43 @@ for (const pongFirst of [true, false]) {
   });
 }
 
+for (const [reason, code, state] of [
+  ['normal', 1000, 'session ended'],
+  ['cancelled', 1001, 'session ended'],
+  ['error', 1001, 'session ended'],
+  ['shutdown', 1001, 'session ended'],
+  ['replaced', 1000, 'disconnected (1000 replaced)'],
+] as const) {
+  test(`direct WebAssembly after the goodbye ${reason}`, async ({ page }, info) => {
+    test.skip(info.project.name === 'canvas2d', 'the WebAssembly views need a WebGPU adapter');
+    const site = await serve(WEB, (name) => (FILES.includes(name.slice(1)) ? path.join(WASM, name.slice(1)) : null));
+    try {
+      await mountDirectSocket(page, `${site.origin}/`);
+      const frames = [
+        Array.from(encode({ type: 'welcome', role: 'producer', capabilities: [], minor: 2 })),
+        Array.from(encode({ type: 'bye', reason, message: '' })),
+      ];
+      await page.evaluate(({ frames, reason, code }) => {
+        const peer = (globalThis as unknown as DirectHarness).direct.socket!;
+        peer.readyState = 1;
+        peer.onopen?.();
+        for (const frame of frames)
+          peer.onmessage?.(new MessageEvent('message', { data: Uint8Array.from(frame).buffer }));
+        peer.readyState = 3;
+        peer.onclose?.(new CloseEvent('close', { code, reason }));
+      }, { frames, reason, code });
+      await page.waitForFunction((state) => (globalThis as unknown as DirectHarness).direct.mount?.stats.state === state,
+        state, { timeout: 0 });
+    } finally {
+      try {
+        await page.evaluate(() => (globalThis as unknown as Partial<DirectHarness>).direct?.mount?.destroy());
+      } finally {
+        site.close();
+      }
+    }
+  });
+}
+
 test('auto draws each view with the WebAssembly views when they list its kind, and with the TypeScript views otherwise', async ({ page, producer }, info) => {
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));

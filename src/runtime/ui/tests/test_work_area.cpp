@@ -131,9 +131,10 @@ TEST_CASE("work area: the dock space ends above the tray, the tray above the sta
     page.frame(false);
     page.frame(false);
     const ImRect without = page.dock_rect();
-    CHECK(without.Min.y == doctest::Approx(kPageBar));
-    CHECK(without.Max.y == doctest::Approx(kHeight - kStatusBar));
-    CHECK(without.GetWidth() == doctest::Approx(kWidth));
+    // Every height is a whole number of pixels, so each sum is exact in float.
+    CHECK(without.Min.y == kPageBar);
+    CHECK(without.Max.y == kHeight - kStatusBar);
+    CHECK(without.GetWidth() == kWidth);
 
     // The first frame with the tray: the dock space already ends above it,
     // so no instrument window runs under the strip even for one frame.
@@ -141,13 +142,12 @@ TEST_CASE("work area: the dock space ends above the tray, the tray above the sta
     const ImRect tray = Page::window_rect("##tray_bar");
     const ImRect status = Page::window_rect("##status_bar");
     const ImRect with = page.dock_rect();
-    CHECK(tray.GetHeight() == doctest::Approx(kJobsTrayHeight));
-    CHECK(tray.Max.y == doctest::Approx(status.Min.y));
-    CHECK(status.Max.y == doctest::Approx(kHeight));
-    CHECK(with.Max.y == doctest::Approx(tray.Min.y));
-    CHECK(with.Min.y == doctest::Approx(kPageBar));
-    CHECK(with.GetHeight() ==
-          doctest::Approx(kHeight - kPageBar - kStatusBar - kJobsTrayHeight));
+    CHECK(tray.GetHeight() == kJobsTrayHeight);
+    CHECK(tray.Max.y == status.Min.y);
+    CHECK(status.Max.y == kHeight);
+    CHECK(with.Max.y == tray.Min.y);
+    CHECK(with.Min.y == kPageBar);
+    CHECK(with.GetHeight() == kHeight - kPageBar - kStatusBar - kJobsTrayHeight);
 
     // A window docked in the dock space ends above the strip too.
     page.frame(true, [&] {
@@ -161,11 +161,11 @@ TEST_CASE("work area: the dock space ends above the tray, the tray above the sta
         ImGui::End();
     });
     const ImRect instrument = Page::window_rect("Instrument");
-    CHECK(instrument.Max.y <= tray.Min.y + 0.5f);
+    CHECK(instrument.Max.y <= tray.Min.y);
 
     // The tray goes: the dock space reaches the status bar again at once.
     page.frame(false);
-    CHECK(page.dock_rect().Max.y == doctest::Approx(kHeight - kStatusBar));
+    CHECK(page.dock_rect().Max.y == kHeight - kStatusBar);
 }
 
 TEST_CASE("work area: the dock space keeps DockSpaceOverViewport's id") {

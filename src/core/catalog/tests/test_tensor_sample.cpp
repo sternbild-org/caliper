@@ -15,6 +15,8 @@ namespace cb = caliper_builder;
 
 namespace {
 
+using SampleLimits = cb::CatalogSampleLimits;
+
 template <typename T>
 std::vector<std::uint8_t> bytes_of(const std::vector<T>& values) {
     std::vector<std::uint8_t> out(values.size() * sizeof(T));
@@ -67,10 +69,10 @@ TEST_CASE("the default box fits 64 per axis and 4096 values") {
         const auto count = cb::default_slice_count(std::vector<std::int64_t>(rank, 1000));
         std::int64_t product = 1;
         for (auto c : count) {
-            CHECK(c <= 64);
+            CHECK(c <= SampleLimits::max_slice_axis);
             product *= c;
         }
-        CHECK(product <= 4096);
+        CHECK(product <= SampleLimits::max_slice_values);
     }
 }
 
@@ -183,30 +185,32 @@ TEST_CASE("bytes that do not match the shape are refused before anything is read
 }
 
 TEST_CASE("start and count outside their bounds are refused") {
-    std::vector<float> v(100 * 100);
+    const std::int64_t extent = 100, axis = SampleLimits::max_slice_axis;
+    std::vector<float> v(extent * extent);
     const auto b = bytes_of(v);
     auto code = [&](std::vector<std::int64_t> start, std::vector<std::int64_t> count) {
-        return cb::sample_tensor(CatalogDtype::f32, {100, 100}, b.data(), b.size(), start, count).error.code;
+        return cb::sample_tensor(CatalogDtype::f32, {extent, extent}, b.data(), b.size(), start, count).error.code;
     };
-    CHECK(code({0, 0}, {64, 64}) == "");
-    CHECK(code({36, 36}, {64, 64}) == "");
-    CHECK(code({37, 0}, {64, 1}) == "catalog.bad_request");  // past the end
+    CHECK(code({0, 0}, {axis, axis}) == "");
+    CHECK(code({extent - axis, extent - axis}, {axis, axis}) == "");
+    CHECK(code({extent - axis + 1, 0}, {axis, 1}) == "catalog.bad_request");  // past the end
     CHECK(code({0}, {}) == "catalog.bad_request");           // one entry per axis
     CHECK(code({}, {1, 1, 1}) == "catalog.bad_request");
     CHECK(code({-1, 0}, {}) == "catalog.bad_request");
-    CHECK(code({100, 0}, {}) == "catalog.bad_request");
-    CHECK(code({0, 0}, {65, 1}) == "catalog.bad_request");   // more than 64 on an axis
+    CHECK(code({extent, 0}, {}) == "catalog.bad_request");
+    CHECK(code({0, 0}, {axis + 1, 1}) == "catalog.bad_request");  // more than the largest side
     CHECK(code({0, 0}, {0, 1}) == "catalog.bad_request");    // 0 only on an empty axis
-    CHECK(code({0, 0}, {64, 64}) == "");
+    CHECK(code({0, 0}, {axis, axis}) == "");
 
-    std::vector<float> w(64 * 64 * 2);
+    static_assert(SampleLimits::max_slice_axis * SampleLimits::max_slice_axis == SampleLimits::max_slice_values);
+    std::vector<float> w(axis * axis * 2);
     const auto c = bytes_of(w);
-    CHECK(cb::sample_tensor(CatalogDtype::f32, {64, 64, 2}, c.data(), c.size(), {}, {64, 64, 2}).error.code ==
-          "catalog.bad_request");  // 8192 values
+    CHECK(cb::sample_tensor(CatalogDtype::f32, {axis, axis, 2}, c.data(), c.size(), {}, {axis, axis, 2}).error.code ==
+          "catalog.bad_request");  // twice the values of the largest slice
 }
 
 TEST_CASE("statistics of a tensor beyond 2^26 elements use a stride") {
-    const std::size_t n = (std::size_t(1) << 26) + 1;
+    const std::size_t n = static_cast<std::size_t>(SampleLimits::max_stats_elements) + 1;
     std::vector<std::uint8_t> big(n, 3);
     big[0] = 1;
     big[n - 1] = 200;  // index 2^26 is even, so the stride of 2 reads it
@@ -217,5 +221,5 @@ TEST_CASE("statistics of a tensor beyond 2^26 elements use a stride") {
     CHECK_FALSE(r.stats.exact);
     CHECK(*r.stats.min == 1.0);
     CHECK(*r.stats.max == 200.0);
-    CHECK(r.slice.values.size() == 64);
+    CHECK(r.slice.values.size() == static_cast<std::size_t>(SampleLimits::max_slice_axis));
 }

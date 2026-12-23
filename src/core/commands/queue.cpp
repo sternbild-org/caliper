@@ -364,7 +364,7 @@ void CommandQueue::finish_close() {
         refused.swap(refused_);
         return *closing_;
     }();
-    // A reply with no job, such as a memory pressure report, can arrive after the last check.
+    // A reply with no job can arrive after the last check.
     for (auto& item : replies)
         if (item.reply) item.reply();
     for (auto& item : refused) {

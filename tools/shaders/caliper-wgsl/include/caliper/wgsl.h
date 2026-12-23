@@ -2,7 +2,7 @@
  * caliper/wgsl.h: the runtime WGSL compiler, a C interface to Naga.
  *
  * The library validates a WGSL source and translates one entry point of it
- * to MSL for Metal and to SPIR-V for Vulkan. It is the same pinned Naga that
+ * to MSL for Metal, SPIR-V for Vulkan or CUDA C++ for compute. The same Naga
  * translates the built-in shaders at developer time (tools/shaders), with
  * the same options for bindings and versions, thus a program that an agent
  * writes and a built-in shader follow one convention. Bounds checks differ:
@@ -78,7 +78,7 @@ typedef enum caliper_wgsl_status {
     CALIPER_WGSL_ERROR_PARSE = 3,        /**< The source is not valid UTF-8 or not valid WGSL syntax. */
     CALIPER_WGSL_ERROR_VALIDATION = 4,   /**< The WGSL parses but breaks a rule of the language. */
     CALIPER_WGSL_ERROR_UNSUPPORTED = 5,  /**< Valid WGSL that Caliper's backends do not take. */
-    CALIPER_WGSL_ERROR_TRANSLATION = 6,  /**< The MSL or SPIR-V writer refused the module. */
+    CALIPER_WGSL_ERROR_TRANSLATION = 6,  /**< The selected writer refused the module. */
     CALIPER_WGSL_ERROR_INTERNAL = 7      /**< A panic inside Naga or the library, caught. */
 } caliper_wgsl_status;
 
@@ -164,7 +164,7 @@ typedef struct caliper_wgsl_error {
 } caliper_wgsl_error;
 
 /** Bytes that the library allocated: size bytes and one NUL byte after them
- *  that size does not count, thus MSL text is also a C string. SPIR-V is
+ *  that size does not count, thus each text is also a C string. SPIR-V is
  *  little-endian 32-bit words, and its size is a multiple of 4. */
 typedef struct caliper_wgsl_buffer {
     uint8_t* data;
@@ -321,6 +321,24 @@ caliper_wgsl_status caliper_wgsl_translate_msl(const caliper_wgsl_module* module
 caliper_wgsl_status caliper_wgsl_translate_spirv(const caliper_wgsl_module* module, const char* name,
                                                  caliper_wgsl_stage stage, caliper_wgsl_buffer* spirv,
                                                  caliper_wgsl_error* error);
+
+/** Translates a compute entry to CUDA C++17 for NVRTC. The kernel name is
+ *  caliper_main. Launch one block per workgroup and one thread per invocation.
+ *  Set blockDim.x to the product of the three workgroup sizes and y and z to 1.
+ *  Each buffer that this entry uses supplies one 16-byte argument in
+ *  (group, binding) order. Its two uint64_t words are the device address
+ *  (aligned to four bytes) and the true byte length of the view. Use
+ *  options.entry_point to restrict reflection to this entry. CUDA always
+ *  checks bounds.
+ *
+ *  The writer refuses a texture, a sampler and each operation that it does
+ *  not know, with the place in the source. It also keeps the memory limits of
+ *  WGSL, because CUDA reserves the memory of a kernel for all its threads:
+ *  8192 bytes for the variables and array values of one function, 8192 bytes
+ *  for the private variables, and 16384 bytes for the workgroup variables.
+ *  A failed translation returns no text. */
+caliper_wgsl_status caliper_wgsl_translate_cuda(const caliper_wgsl_module* module, const char* name,
+                                                caliper_wgsl_buffer* cuda, caliper_wgsl_error* error);
 
 /** Frees the bytes of a buffer and clears it. NULL is allowed. */
 void caliper_wgsl_buffer_free(caliper_wgsl_buffer* buffer);

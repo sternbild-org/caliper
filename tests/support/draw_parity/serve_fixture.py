@@ -62,7 +62,11 @@ async def main() -> int:
             async with lock:
                 await ws.send(W.encode(msg, minor=W.MINOR_3_2))
 
-        first = W.decode(await asyncio.wait_for(ws.recv(), W.HANDSHAKE_TIMEOUT_MS / 1000))
+        # A viewer that never says HELLO ends this wait when its connection closes.
+        try:
+            first = W.decode(await ws.recv())
+        except websockets.ConnectionClosed:
+            return
         if not isinstance(first, W.Hello) or first.role != W.ROLE_VIEWER:
             await ws.close(W.CLOSE_ROLE_REFUSED)
             return

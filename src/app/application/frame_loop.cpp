@@ -298,11 +298,8 @@ void CaliperApp::run(const caliper_host::StopRequest& stop) {
                 trace.current.input_ns = caliper_load::now();
             }
 #endif
-            if (ui_driver_ && (page_ == AppPage::Live || (page_ == AppPage::Blueprint && ui_driver_->blueprint_step())))
-                feed_ui_driver();
-            if (blueprint_ui_ && (page_ == AppPage::Blueprint || page_ == AppPage::Live || page_ == AppPage::Landing ||
-                             page_ == AppPage::Instrument))
-                feed_blueprint_ui();
+            if (ui_driver_) feed_ui_driver();
+            if (blueprint_ui_) feed_blueprint_ui();
         });
         auto zoom = desktop_settings_.zoom();
         zoom_shortcuts(zoom);
@@ -379,6 +376,13 @@ void CaliperApp::run(const caliper_host::StopRequest& stop) {
             jobs_tray_.begin_frame(std::move(views), glfwGetTime());
         }
         sync_alive_host();
+
+        const bool draw_live_ui = ui_driver_ && (page_ == AppPage::Live ||
+                                                (page_ == AppPage::Blueprint && ui_driver_->blueprint_step()));
+        if (blueprint_ui_)
+            blueprint_ui_->begin_draw(page_ == AppPage::Blueprint ? "blueprint" :
+                                      page_ == AppPage::Landing ? "landing" :
+                                      page_ == AppPage::Instrument ? "instrument" : "live", *session_);
 
         if (page_ == AppPage::Landing) {
             // The workstation home, identical on every backend. It reads
@@ -691,6 +695,11 @@ void CaliperApp::run(const caliper_host::StopRequest& stop) {
                 else api_.reply_capture(t, w, h, std::move(rgba));
             },
             [this](uint64_t t, int status, const std::string& why) { capture_error(t, status, why); });
+
+        // The next input pass must see this draw before a deferred action
+        // or the next drain can change the page or its session.
+        if (draw_live_ui) ui_driver_->finish_draw(live_.core(), live_.controls());
+        if (blueprint_ui_) record_blueprint_ui();
 
         // Deferred Home and Detach of the live page, for the same
         // reason as the instrument teardown below: the views' textures and
