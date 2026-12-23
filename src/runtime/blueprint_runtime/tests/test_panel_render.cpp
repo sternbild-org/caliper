@@ -368,6 +368,22 @@ TEST_CASE("the runtime takes both series from the published dashboard") {
     }
 }
 
+TEST_CASE("the published points pair each step with its loss") {
+    const std::string root = fresh_dir("frame-points");
+    auto session = dashboard_workspace(root + "/workspace", root);
+    ok(*session, "panel.create", caliper_test::panel_args("samples", "points",
+                                                         {{"x", "metrics.step"}, {"y", "metrics.loss"}}));
+    BlueprintTextures textures;
+    BlueprintRuntime runtime(textures);
+    const auto& points = prepared_from_frame(runtime, *session, "samples").points;
+    REQUIRE(points.x.size() == 200);
+    REQUIRE(points.y.size() == points.x.size());
+    for (std::size_t i = 0; i < points.x.size(); ++i) {
+        CHECK(points.x[i] == i);
+        CHECK(points.y[i] == doctest::Approx(0.1 + 2.0 * std::exp(-static_cast<double>(i) / 50.0)));
+    }
+}
+
 TEST_CASE("panel.render: base64 and the command's result form") {
     CHECK(blueprint_base64("") == "");
     CHECK(blueprint_base64("f") == "Zg==");

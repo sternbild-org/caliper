@@ -1295,6 +1295,20 @@ void draw_panel_component(
 
     nlohmann::json props = nlohmann::json::object();
     bool stock_plot_selection = false;
+    // The plot and its labels must use the same frame, including the selection.
+    const auto plot_annotations = [&](bool cursor_line) {
+        if (!view.blueprint_panel || !(view.published || view.instruments)) return;
+        input.plot_overlay_hook = [&view, cursor_line] {
+            if (view.published) {
+                if (cursor_line) draw_cursor_line(*view.blueprint_panel, view.published->frame.cursor);
+                draw_plot_annotations(*view.blueprint_panel, *view.published);
+            } else {
+                if (cursor_line && view.instruments->history)
+                    draw_cursor_line(*view.blueprint_panel, view.instruments->history->cursor());
+                draw_plot_annotations(*view.blueprint_panel, *view.instruments);
+            }
+        };
+    };
 
     switch (p.primitive) {
         case blueprint::Primitive::series: {
@@ -1331,18 +1345,7 @@ void draw_panel_component(
                 input.series[slot] = caliper_ui::UiSeriesData{l.x, l.y};
             }
             props["lines"] = std::move(lines);
-            if (view.blueprint_panel && (view.published || view.instruments)) {
-                input.plot_overlay_hook = [&view]() {
-                    if (view.published) {
-                        draw_cursor_line(*view.blueprint_panel, view.published->frame.cursor);
-                        draw_plot_annotations(*view.blueprint_panel, *view.published);
-                    } else {
-                        if (view.instruments->history)
-                            draw_cursor_line(*view.blueprint_panel, view.instruments->history->cursor());
-                        draw_plot_annotations(*view.blueprint_panel, *view.instruments);
-                    }
-                };
-            }
+            plot_annotations(true);
             break;
         }
         case blueprint::Primitive::histogram: {
@@ -1363,12 +1366,7 @@ void draw_panel_component(
                 hist.y[i] = H.counts[i];
             }
             input.series["hist"] = std::move(hist);
-            if (view.blueprint_panel && (view.published || view.instruments)) {
-                input.plot_overlay_hook = [&view]() {
-                    if (view.published) draw_plot_annotations(*view.blueprint_panel, *view.published);
-                    else draw_plot_annotations(*view.blueprint_panel, *view.instruments);
-                };
-            }
+            plot_annotations(false);
             break;
         }
         case blueprint::Primitive::heatmap:
@@ -1520,11 +1518,7 @@ void draw_panel_component(
                         props["sel_y1"] = view.selection->y1;
                     }
                 }
-                if (view.blueprint_panel && view.instruments) {
-                    input.plot_overlay_hook = [&view]() {
-                        draw_plot_annotations(*view.blueprint_panel, *view.instruments);
-                    };
-                }
+                plot_annotations(false);
             }
             break;
         }
