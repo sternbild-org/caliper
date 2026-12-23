@@ -229,9 +229,18 @@ TEST_CASE("a selection, a dropped file and a property each get their parts and t
     const json property = data_of(part(p, "property"));
     CHECK(property["value"] == "magma");
     CHECK(property["command"] == "panel.patch");
-    const json values = property["schema"].value("enum", json::array());
+    const auto& choices = property.at("schema").at("anyOf");
+    const auto colors = std::find_if(choices.begin(), choices.end(),
+                                     [](const json& form) { return form.at("type") == "string"; });
+    REQUIRE(colors != choices.end());
+    const json values = colors->at("enum");
     CHECK(std::find(values.begin(), values.end(), "rdbu") != values.end());
     CHECK(p.scope == std::vector<std::string>{"catalog.describe", "blueprint.get", "panel.patch"});
+    prop.path = "bind.x.control";
+    const auto nested = build_context_bundle(*d.s, prop);
+    REQUIRE(nested.error.ok());
+    const auto field = data_of(part(nested, "property"));
+    CHECK(field["schema"].is_object());
     CHECK(!part(p, "blueprint", "attention").empty());
 
     WidgetTarget src_prop;

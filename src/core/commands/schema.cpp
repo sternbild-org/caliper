@@ -20,7 +20,7 @@ constexpr const char* kTypes[] = {"object", "array", "string", "integer", "numbe
 constexpr const char* kKeywords[] = {"type",      "properties", "required",  "additionalProperties",
                                      "items",     "minItems",   "maxItems",  "enum",
                                      "minimum",   "maximum",    "minLength", "maxLength",
-                                     "pattern",   "description", "title",    "default", "oneOf"};
+                                     "pattern",   "description", "title",    "default", "oneOf", "anyOf"};
 
 Error bad_schema(std::string message, std::string where) {
     return Error(caliper_codes::kCommandBadSchema, std::move(message), std::move(where));
@@ -123,11 +123,12 @@ Error check_node(const json& s, const std::string& where, std::size_t depth) {
             std::end(kKeywords))
             return bad_schema("The keyword " + k + " is not in the supported subset.", where);
     }
-    if (s.contains("oneOf")) {
-        const auto& forms = s["oneOf"];
-        if (!forms.is_array() || forms.empty()) return bad_schema("oneOf needs a list of alternatives.", where);
+    for (const std::string key : {"oneOf", "anyOf"}) {
+        if (!s.contains(key)) continue;
+        const auto& forms = s[key];
+        if (!forms.is_array() || forms.empty()) return bad_schema(key + " needs a list of alternatives.", where);
         for (const auto& form : forms)
-            if (Error err = check_node(form, where + ".oneOf", depth + 1)) return err;
+            if (Error err = check_node(form, where + "." + key, depth + 1)) return err;
     }
     if (s.contains("type")) {
         const json& t = s["type"];
@@ -196,8 +197,30 @@ Error validate_node(const json& s, const json& v, const std::string& where, std:
         return bad_value(where + " is not allowed.", where);
     }
     if (!s.is_object()) return {};
+    if (s.contains("anyOf")) {
+        // Keep the diagnostic for the argument's type, including the nested field path.
+        const auto& forms = s["anyOf"];
+        Error detail;
+        json types = json::array();
+        bool matched = false;
+        for (const auto& form : forms) {
+            auto error = validate_node(form, v, where, depth + 1);
+            if (!error) {
+                matched = true;
+                break;
+            }
+            if (form.contains("type") && form.at("type").is_string()) {
+                types.push_back(form.at("type"));
+                if (!detail && has_type(v, types.back().get<std::string>())) detail = std::move(error);
+            }
+        }
+        if (!matched) {
+            if (detail) return detail;
+            if (types.size() == forms.size()) return bad_value(where + " must be " + type_words(types) + ".", where);
+            return bad_value(where + " matches no alternative.", where);
+        }
+    }
     if (s.contains("oneOf")) {
-        // JSON Schema oneOf excludes a value that matches two alternatives.
         bool matched = false;
         for (const auto& form : s["oneOf"]) {
             if (validate_node(form, v, where, depth + 1)) continue;
@@ -297,57 +320,13 @@ Error validate_node(const json& s, const json& v, const std::string& where, std:
     return {};
 }
 
-// Whether null passes the schema's type and enum; a schema without either admits it.
-bool admits_null(const json& s) {
-    if (s.is_boolean()) return s.get<bool>();
-    if (!s.is_object()) return true;
-    if (s.contains("type")) {
-        const json& t = s["type"];
-        bool null_type = false;
-        if (t.is_string()) null_type = t.get<std::string>() == "null";
-        else if (t.is_array())
-            for (const auto& one : t) null_type = null_type || (one.is_string() && one.get<std::string>() == "null");
-        if (!null_type) return false;
-    }
-    if (s.contains("enum") && s["enum"].is_array()) {
-        const json& e = s["enum"];
-        return std::find(e.begin(), e.end(), json(nullptr)) != e.end();
-    }
-    return true;
-}
-
-// Whether "" passes the schema's type, enum, minLength and pattern; a schema without those admits it.
-bool admits_empty_string(const json& s) {
-    if (s.is_boolean()) return s.get<bool>();
-    if (!s.is_object()) return true;
-    if (s.contains("type")) {
-        const json& t = s["type"];
-        bool string_type = false;
-        if (t.is_string()) string_type = t.get<std::string>() == "string";
-        else if (t.is_array())
-            for (const auto& one : t) string_type = string_type || (one.is_string() && one.get<std::string>() == "string");
-        if (!string_type) return false;
-    }
-    if (s.contains("enum") && s["enum"].is_array()) {
-        const json& e = s["enum"];
-        if (std::find(e.begin(), e.end(), json("")) == e.end()) return false;
-    }
-    if (s.contains("minLength") && s["minLength"].is_number() && s["minLength"].get<double>() > 0) return false;
-    if (s.contains("pattern") && s["pattern"].is_string()) {
-        std::string error;
-        const auto re = patterns().get(s["pattern"].get<std::string>(), error);
-        if (!re) return false;
-        try {
-            if (!std::regex_search(std::string(), *re)) return false;
-        } catch (const std::exception&) {
-            return false;
-        }
-    }
-    return true;
-}
-
 std::size_t drop_null_node(const json& s, json& v, std::size_t depth) {
     if (depth > CommandSchemaLimits::max_schema_depth || !s.is_object()) return 0;
+    if (s.contains("anyOf")) {
+        for (const auto& form : s["anyOf"])
+            if (form.contains("type") && has_type(v, form.at("type").get<std::string>()))
+                return drop_null_node(form, v, depth + 1);
+    }
     std::size_t dropped = 0;
     if (v.is_object()) {
         const json* props = s.contains("properties") && s["properties"].is_object() ? &s["properties"] : nullptr;
@@ -361,7 +340,7 @@ std::size_t drop_null_node(const json& s, json& v, std::size_t depth) {
             }
             const bool is_required = required && std::find(required->begin(), required->end(), json(it.key())) != required->end();
             const bool blank = it->is_string() && it->get_ref<const std::string&>().empty();
-            if (!is_required && ((it->is_null() && !admits_null(*p)) || (blank && !admits_empty_string(*p)))) {
+            if (!is_required && (it->is_null() || blank) && validate_node(*p, *it, it.key(), depth + 1)) {
                 it = v.erase(it);
                 ++dropped;
                 continue;
@@ -388,9 +367,10 @@ Error check_closed_node(const json& s, const std::string& path, const std::vecto
                         std::size_t depth) {
     if (depth > CommandSchemaLimits::max_schema_depth) return bad_schema("The schema nests too deeply.", path);
     if (!s.is_object()) return bad_schema("A schema is a JSON object.", path);
-    if (s.contains("oneOf"))
-        for (const auto& form : s["oneOf"])
-            if (Error err = check_closed_node(form, path, open_paths, depth + 1)) return err;
+    for (const char* key : {"oneOf", "anyOf"})
+        if (s.contains(key))
+            for (const auto& form : s[key])
+                if (Error err = check_closed_node(form, path, open_paths, depth + 1)) return err;
     if (is_object_schema(s)) {
         const bool open = std::find(open_paths.begin(), open_paths.end(), path) != open_paths.end();
         if (!open) {
@@ -434,6 +414,19 @@ std::size_t command_code_points(std::string_view text) {
     for (const char c : text)
         if ((static_cast<unsigned char>(c) & 0xC0) != 0x80) ++n;
     return n;
+}
+
+// A choice of types adds no segment to a field path.
+const json* command_schema_child(const json& node, const std::string& key) {
+    if (const auto props = node.find("properties"); props != node.end() && props->contains(key))
+        return &props->at(key);
+    if ((key == "items" || key == "additionalProperties") && node.contains(key) && node.at(key).is_object())
+        return &node.at(key);
+    if (node.contains("anyOf"))
+        for (const auto& form : node.at("anyOf"))
+            if (const auto* child = command_schema_child(form, key)) return child;
+    if (node.contains("items")) return command_schema_child(node.at("items"), key);
+    return nullptr;
 }
 
 Error check_command_schema(const json& schema) {

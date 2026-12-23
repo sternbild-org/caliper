@@ -106,6 +106,7 @@ from caliper._codes_gen import (
 from caliper._names_gen import PRODUCT_TITLES, PROGRAM_AGENT
 
 from .acp import Connection, PeerClosed, RpcError
+from . import _commands_gen as commands
 from .caliper_api import CaliperApi, ToolOutput, follow_job
 from .keyguard import scrub
 from .openai_compat import refusal_kind
@@ -985,9 +986,13 @@ class TurnRunner:
         without that command, or an answer without the fields, holds neither, and
         the sidecar asks as before."""
         if self._app_review is None:
-            out = await self._api.call("review.status", {}, self._group)
-            result = out.result if out.ok and isinstance(out.result, dict) else {}
-            self._app_review = (result.get("blueprint_edits") is True, result.get("destructive") is True)
+            request = commands.review_status()
+            out = await self._api.call(request.name, request.args, self._group)
+            if out.ok and isinstance(out.result, dict):
+                result: commands.ReviewStatusResult = out.result
+                self._app_review = (result.get("blueprint_edits") is True, result.get("destructive") is True)
+            else:
+                self._app_review = (False, False)
         return self._app_review
 
     async def _run_widget_tool(self, spec: ToolSpec, args: dict, call_id: str) -> Any:

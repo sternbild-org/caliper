@@ -73,7 +73,7 @@ Each command in the [command table](http-api.md#get-v0commands) that allows agen
 
 The facts of a command have one source, the command table, and these places show them:
 
-- [MCP Command Reference](../reference/mcp-commands.md) is the generated page. It lists every command with its effect, its arguments and its summary.
+- [MCP Command Reference](../reference/mcp-commands.md) is the generated page. Each command has a section with its effect, arguments, result and stated refusal codes.
 - The local read-only tool `tool_schema` returns the full argument schema of one tool, with limits, defaults and nested keys. It reads the cached command table, and it contacts the app only when no table is cached. The server marks it with `alwaysLoad` metadata for clients that defer tool schemas. It takes a tool `name`, an optional `path` such as `patch.bind`, and an optional `depth` (`1` by default, up to `32`).
 - The output schema of a tool in `tools/list` describes its result. [`GET /v0/commands`](http-api.md#get-v0commands) gives the schemas for each command that the token can use. For a [command job](run-control-and-events.md#command-jobs), the tool returns a job ID. Read the final output with `events_wait`.
 - [Refusal Codes](../reference/refusal-codes.md) is the generated list of the codes that a command can return.
