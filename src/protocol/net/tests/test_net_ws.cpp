@@ -799,7 +799,7 @@ TEST_CASE("net/ws: a close that waits for queue space keeps its request when the
                                   std::to_string(Options{}.max_message_bytes + 14).c_str());
     const std::string token = "abcdefghijklmnopqrstuv";
     const std::string identity = wire::Identity{"clp-1-queued", "queued.py", 1, 1}.to_json().dump();
-    NetSender sender(0, token, identity, "{}", {}, 2, CALIPER_NET_SERIES_RETAIN_MIN,
+    NetSender sender(0, token, "", identity, "{}", {}, 2, CALIPER_NET_SERIES_RETAIN_MIN,
                      CALIPER_NET_HANDSHAKE_TIMEOUT_MS, CALIPER_NET_PING_INTERVAL_MS, CALIPER_NET_IDLE_TIMEOUT_MS);
     Bytes hello;
     REQUIRE(wire::encode(wire::Hello{CALIPER_NET_ROLE_VIEWER, {}, {}, {}}, &hello));
