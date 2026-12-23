@@ -24,6 +24,8 @@ A test proves one of five subjects. A person judges the rest at the demo.
 4. **Instrument numbers.** Compare the numbers that an instrument shows with the tensor.
 5. **Real-model demos.** Check the whole system on the real model.
 
+A case has a subject when at least one assertion reads a state or a value that other code depends on. Examples are a phase of a model, a count of side effects, a saved field and an access decision. An event that a client receives and a resource lifetime are two more. Such a case stays unless a remaining test proves the same in full. A case goes when its assertions read only the picture, only wording or source text, or only a time or a rate. The picture includes pixels, colors, positions, sizes and the item under the pointer. The demo is the proof of a picture, and a time with no result proves nothing.
+
 Judge each case before you change it. Apply these steps in order.
 
 1. **Subject.** Identify the subject. Remove a case that proves none. A person judges the position of a control, the text on a page and the order of tabs at the demo.
@@ -112,7 +114,7 @@ These rules apply to every new and changed test, together with the [Design Rules
 | Caliper AI Python | `src/agent/sidecar/tests/` | `ctest --test-dir cmake-build-release -R '^builder_agent_py$'` | Uses `CALIPER_BUILDER_TEST_PYTHON` with agent test extras. |
 | Caliper Py | `sdk/python/tests/` | `PYTHONPATH=sdk/python pytest -q sdk/python/tests -m "not gpu and not window and not notebook and not timing" --strict-markers` | Omit `-m` on a local macOS Metal host. |
 | Interpretability fixtures | `tests/commands/interp/` | `PYTHONPATH=sdk/python pytest -q tests/commands/interp -m "not local_model and not gpu" --strict-markers` | 19 `test_*.py` suites for probes, leases, service, and sidecar RPC. |
-| Interpretability pieces | `tests/interface/interp_pieces/` | `ctest --test-dir cmake-build-release -L interp` | Runs `caliper_interp_piece_contracts`, `caliper_interp_layout_tests`, `caliper_interp_hover_tests`, and `caliper_interp_piece_gpu`. |
+| Interpretability pieces | `tests/interface/interp_pieces/` | `ctest --test-dir cmake-build-release -L interp` | Runs `caliper_interp_piece_contracts`, `caliper_interp_hover_tests`, and `caliper_interp_piece_gpu`. |
 | Inference entry contract | `src/core/runner/tests/test_inference_entry.py` | `pytest -q src/core/runner/tests/test_inference_entry.py` | CPU subprocess checks for `caliper.interp._entry` prompt isolation. |
 | Headless browser harness | `tests/interface/headless/` | `python -m pytest tests/interface/headless` | Headless Chromium and JupyterLab screenshot harness (`tests/support/headless/README.md`). |
 | Caliper JS | `sdk/js/tests/` | `npm test -w sdk/js` and `npm run test:browser -w sdk/js` | Protocol, controls, elements, replay and views |
@@ -286,12 +288,6 @@ The current renderer cannot write replacement references through these tests.
 `caliper_scene_tests` checks the CPU scene model, camera, labels and frame-pick decode without a GPU.
 [Graphics and Pieces](graphics-and-pieces.md#scene-core) describes the shared view code.
 
-### Timing Rows
-
-The suite also has a timing row on Vulkan with CUDA for the update cost by size and the cost of a create and release cycle against an update, which prints numbers and proves nothing by itself.
-
-Run them with `-s` to see their messages. The layer timing rows run only when requested, with `CALIPER_GFX_LAYER_BENCH=1` ([Graphics and Pieces](graphics-and-pieces.md#backends)).
-
 ### Shader Tests
 
 `caliper_shader_tests` (`src/gpu/shaders/tests/`), also under the `gfx` label, checks the shader programs of the graphics layer on Metal without a window:
@@ -332,8 +328,6 @@ At an edge, it can differ by one level from a color in that neighborhood.
 Lattice center pixels also retain the CPU reference colors.
 The interaction rows compare hover, click, rectangle and lasso results between CPU and device payloads.
 They require a real pick and selection events, then compare the selected pictures.
-
-The optional `CALIPER_GFX_POINTS_BENCH=1` row measures redraw cost by point count.
 
 ### WebAssembly Views
 
@@ -507,7 +501,7 @@ Pieces have tests at several levels. Each refusal that [Pieces](../agents/pieces
 |---|---|---|
 | Builder | `builder_programs`, `builder_blueprint`, `builder_session`, `builder_commands`, `builder_mcp` | The names, files, imports, hash and layouts of a piece, the manifest checks with one case for each code, the composers of both halves, the codec and validator of the blueprint, the piece commands with their pins and undo steps, the command table, and the resources of `caliper://library/` (`src/compute/programs/tests/`, `src/core/session/tests/test_piece_commands.cpp`) |
 | Draw runtime | `caliper_gfx_draw_tests` | The draw half on the recording backend of the graphics layer: install, the order of the passes, a skipped pass, the checks before anything is made, a pass that does not compile, the layout of a version, the reset rules of the draw buffers, the warning after 30 slow frames and its clear under budget, the late frames judged by their GPU time or three in a row, the heavy frames in a row, the frame whose time the backend no longer keeps, the time rules of library, workspace and inline pieces, the stop at the 30 s hang guard, an index version with no elements, the copy that a pick keeps of its frame's version, the draw memory, the decode of PROGRAM with the hash and the origin, and the draw host with its camera conflict (`src/runtime/draw/tests/test_draw_runtime.cpp`) |
-| Metal rows | `caliper_gfx_tests` | The cases named `gfx/Metal pieces` (`tests/interface/gfx/gfx_pieces.cpp`). The field draws as the CPU reference of its fragment, the arcs draw instanced and additive with an ID for each arc and the bloom of their glow, a slow pass warns on its program while both programs keep drawing, a compute pass of the draw half feeds an instanced draw with state, reset and depth, and the scene view draws its programs after its scene |
+| Metal rows | `caliper_gfx_tests` | The cases named `gfx/Metal pieces` (`tests/interface/gfx/gfx_pieces.cpp`). The field draws as the CPU reference of its fragment, the arcs draw instanced and additive with an ID for each arc and the bloom of their glow, a slow pass warns on its program while both programs of the view keep drawing, a compute pass of the draw half feeds an instanced draw with state, reset and depth, and the scene view draws its programs after its scene |
 | Derive half | `caliper_producer_tests` | The derive half in the producer runtime on Metal: passes in order with the contents kept, clears and counters, read-only tensors, bounds, sizes, slow passes, long passes waited to GPU completion, failed command buffers, device loss, a rebind and a texture |
 | Library piece | `caliper_points_match` | The piece `points@1` against saved Metal images and original pick identities, including the live points view depth cues (`tests/interface/points_match/`) |
 | Host | `caliper_blueprint_runtime` | The `programs` cases: the item map gives the fields and the index of an item and refuses an item past the count, the text table gives a label at each valid anchor, and a piece in a scene panel is picked at its pixel, writes a select state and places its labels |
@@ -644,7 +638,7 @@ PYTHONPATH=sdk/python CALIPER_AGENT_OFFLINE=1 CALIPER_TEST_RUN=1 HF_HUB_OFFLINE=
 
 Two integration suites in `tests/commands/interp/` also run in the macOS `Build` workflow after native binaries compile. `tests/commands/interp/test_native_capability.py` checks `caliper._netio` interpretation capability negotiation, and `tests/commands/interp/test_command_sidecar.py` drives `caliper-interpret-command-host` (`tests/commands/interp/command_host.cpp`) and `caliper-mcp` over the live command sidecar.
 
-The piece suites in `tests/interface/interp_pieces/` verify `attribution_graph@1`, `token_strip@1`, `logit_bars@1`, and `heat_grid@1`. `caliper_interp_piece_contracts`, `caliper_interp_layout_tests`, and `caliper_interp_hover_tests` run on the CPU without a GPU. `caliper_interp_piece_gpu` renders those pieces on Metal, exits with code 77 when no Metal device exists, and feeds `web/test/interp_pieces.spec.ts` for browser parity checks.
+The piece suites in `tests/interface/interp_pieces/` verify `attribution_graph@1`, `token_strip@1`, `logit_bars@1`, and `heat_grid@1`. `caliper_interp_piece_contracts` and `caliper_interp_hover_tests` run on the CPU without a GPU. `caliper_interp_piece_gpu` renders those pieces on Metal, exits with code 77 when no Metal device exists, and feeds `web/test/interp_pieces.spec.ts` for browser parity checks.
 
 The instrument page cases in `web/test/interp_pieces.spec.ts` open snapshots from the native GPU tool. The layout cases check labels before and after a viewport resize. The hover case finds the feature discs by color and compares their count with the fixture in `hover.json`. The fixture gives one disc for each node of kind 1, except the selected node, which has a lighter color. The test moves over two discs and clicks one to check the hover label, local pick, and selected state. It checks that the browser sends only reads.
 
