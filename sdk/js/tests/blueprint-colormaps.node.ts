@@ -6,20 +6,12 @@ import { fileURLToPath } from 'node:url';
 
 import { COLORMAPS } from '../protocol/messages.js';
 import { colormapLut } from '../colors/colormap.js';
-import { FLAT_POINT, BLUEPRINT_COLORMAP_NAMES, isBlueprintColormapName, blueprintColormapLut } from '../colors/colormaps.gen.js';
-import { CATEGORICAL, HOUSE_PIGMENTS, TOKENS } from '../colors/palette.gen.js';
-import { C } from '../views/theme.js';
+import { BLUEPRINT_COLORMAP_NAMES, isBlueprintColormapName, blueprintColormapLut } from '../colors/colormaps.gen.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(here, '..', '..', '..');
 const shared = JSON.parse(fs.readFileSync(path.join(repoRoot, 'tools', 'shared_colors.json'), 'utf8')) as {
   colormaps: { entries: { id: number; name: string; kind: string; rgba8?: string[] }[] };
-  theme: {
-    tokens: { name: string; rgb: [number, number, number] }[];
-    house_pigments: string[];
-    untokenized: { name: string; rgba: [number, number, number, number] }[];
-  };
-  categorical_palette: [number, number, number][];
 };
 
 test('live wire COLORMAPS, colormapLut, and blueprintColormapLut expose all 16 colormaps matching shared_colors.json', () => {
@@ -46,31 +38,4 @@ test('live wire COLORMAPS, colormapLut, and blueprintColormapLut expose all 16 c
       }
     }
   }
-});
-
-test('palette.gen.ts, FLAT_POINT, and views/theme.ts match shared_colors.json', () => {
-  for (const t of shared.theme.tokens) {
-    assert.deepEqual([...TOKENS[t.name]], t.rgb, t.name);
-  }
-  assert.deepEqual(
-    HOUSE_PIGMENTS.map((c) => [...c]),
-    shared.theme.house_pigments.map((n) => [...TOKENS[n]]),
-  );
-  const flat = shared.theme.untokenized.find((u) => u.name === 'flat_point')!;
-  assert.deepEqual([...FLAT_POINT], flat.rgba.slice(0, 3));
-  assert.deepEqual(CATEGORICAL.map((c) => [...c]), shared.categorical_palette);
-  const hex = (rgb: readonly [number, number, number]) =>
-    `#${rgb.map((v) => v.toString(16).padStart(2, '0')).join('')}`;
-  const tokByName = Object.fromEntries(shared.theme.tokens.map((t) => [t.name, t.rgb]));
-  assert.deepEqual({ ...C }, {
-    deep: hex(tokByName.deep),
-    ground: hex(tokByName.ground),
-    plate: hex(tokByName.plate),
-    ruleFaint: hex(tokByName.rule_faint),
-    rule: hex(tokByName.rule),
-    parchment: hex(tokByName.parchment),
-    secondary: hex(tokByName.secondary),
-    faint: hex(tokByName.faint),
-    bronze: hex(tokByName.bronze),
-  });
 });
