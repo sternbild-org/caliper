@@ -72,8 +72,11 @@ jobs:
         with:
           path: ~/.cache/caliper/libtorch
           key: libtorch-cache-macos-arm64-cpu-${{ env.LIBTORCH_VERSION }}
+      # The job ID macos would also select the archives of macos-package, which have no debug objects.
       - id: sccache
         uses: ./.github/actions/compiler-cache
+        with:
+          configuration: macos-build
       - uses: ./.github/actions/test-python
         with:
           torch-version: ${{ env.ACCEPTANCE_TORCH_VERSION }}
@@ -194,7 +197,6 @@ jobs:
       # Both lanes need native interpretation fixtures for their browser cases.
       - if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         name: Build Agent or Parity Targets
-        id: agent-parity
         run: |
           if [ "${{ inputs.nightly }}" = true ]; then
             cmake --build --preset release --parallel --target caliper_draw_parity_app caliper_scene_parity_app caliper_dashboard_parity_app caliper_ui_parity_app caliper_interp_piece_gpu
@@ -265,12 +267,12 @@ jobs:
           done
           PYTHONPATH=sdk/python "$RUNNER_TEMP/acceptance-py/bin/python" -c "import caliper._producer, caliper._native, caliper._live; print('Python modules ready')"
       # Both presets write to this archive, so a failed build of either leaves it incomplete.
-      # The Python modules add the last objects. The nightly lane ends compilation with the parity targets.
+      # The Python modules add the last objects. The nightly lane does not build them, so its archive would
+      # take their objects from the next push.
       # Test failures do not invalidate objects. Check cancellation to avoid the implicit success() check.
       - uses: ./.github/actions/save-compiler-cache
         if: >-
-          ${{ !cancelled() && steps.debug.outcome == 'success' &&
-              ((inputs.nightly && steps.agent-parity.outcome == 'success') || steps.pymods.outcome == 'success') }}
+          ${{ !cancelled() && !inputs.nightly && steps.debug.outcome == 'success' && steps.pymods.outcome == 'success' }}
         with:
           key: ${{ steps.sccache.outputs.save-key }}
       # Cache the torchvision MNIST dataset across runs before the example and acceptance suites so CI
@@ -769,10 +771,10 @@ jobs:
       - uses: ./.github/actions/sdk-instruments
         id: starter
         if: ${{ !inputs.nightly }}
-      # The starter project adds the last objects. The nightly lane builds only the release targets.
-      # Check cancellation explicitly because a nightly test failure leaves the release objects valid.
+      # The starter project adds the last objects. The nightly lane does not build it, so its archive would
+      # take those objects from the next push.
       - uses: ./.github/actions/save-compiler-cache
-        if: ${{ !cancelled() && steps.build.outcome == 'success' && (inputs.nightly || steps.starter.outcome == 'success') }}
+        if: ${{ !cancelled() && !inputs.nightly && steps.starter.outcome == 'success' }}
         with:
           key: ${{ steps.sccache.outputs.save-key }}
       - if: ${{ !cancelled() && steps.build.outcome == 'success' }}
