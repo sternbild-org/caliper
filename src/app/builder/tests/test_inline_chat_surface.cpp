@@ -529,6 +529,25 @@ TEST_CASE("widget surface: a preview conflicts when the blueprint changes undern
     CHECK(r.surface->state() == WidgetState::idle);
 }
 
+TEST_CASE("widget surface: cancellation before the drain discards the queued preview") {
+    Rig r("queued", script_of({linear_turn()}));
+    WidgetSurface::Hooks hooks;
+    hooks.make_preview_id = [] { return "queued-preview"; };
+    r.surface = std::make_unique<WidgetSurface>(*r.host, *r.agent, hooks);
+    auto& queue = r.s->queue();
+    queue.bind_to_current_thread([](auto) { return true; });
+    r.ask("Use a linear y axis");
+    CHECK(r.agent->sessions_started() == 0);
+    CHECK(r.s->preview("queued-preview").error);
+    r.surface->cancel();
+    queue.drain();
+    r.surface->update();
+    CHECK(r.agent->sessions_started() == 0);
+    CHECK(r.s->preview("queued-preview").error);
+    CHECK(r.surface->state() == WidgetState::prompt);
+    queue.bind_to_current_thread();
+}
+
 TEST_CASE("widget surface: what needs the session waits while a long command holds it") {
     Rig r("busy", script_of({linear_turn()}));
     REQUIRE(r.surface->open(WidgetTarget::for_panel("curves")));
@@ -702,12 +721,12 @@ TEST_CASE("widget surface: abandoned after its session closed, the surface sends
         using SessionWidgetSession::SessionWidgetSession;
         bool closed = false;
         mutable int after_close = 0;
-        caliper_builder::CommandResult run(const std::string& name, json args) override {
-            if (closed) {
-                ++after_close;
-                return caliper_builder::CommandResult::failure("", caliper_builder::Error("command.shutdown", name, ""));
-            }
-            return SessionWidgetSession::run(name, std::move(args));
+        std::future<caliper_builder::CommandResult> submit(caliper_builder::CommandInvocation inv) override {
+            if (!closed) return SessionWidgetSession::submit(std::move(inv));
+            ++after_close;
+            std::promise<caliper_builder::CommandResult> reply;
+            reply.set_value(caliper_builder::CommandResult::failure("", caliper_builder::Error("command.shutdown", inv.name, "")));
+            return reply.get_future();
         }
     };
     for (const bool with_abandon : {true, false}) {
