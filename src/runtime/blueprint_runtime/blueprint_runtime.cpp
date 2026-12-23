@@ -1588,10 +1588,12 @@ void draw_panel_component(
             props["value"] = X.value;
             if (is_bound) {
                 static const BlueprintLiveHost no_session;
-                const BlueprintLiveHost& live = view.instruments ? *view.instruments : no_session;
+                const AnnotationInput fields = view.published
+                    ? AnnotationInput(*view.published)
+                    : AnnotationInput(view.instruments ? *view.instruments : no_session);
                 std::map<std::string, nlohmann::json> extra;
                 if (view.blueprint_panel->bind.count("value")) extra["value"] = X.value_json;
-                props["bound_value"] = blueprint_bound_text_string(*view.blueprint_panel->options.bound_text, live, extra);
+                props["bound_value"] = blueprint_bound_text_string(*view.blueprint_panel->options.bound_text, fields, extra);
             }
             break;
         }

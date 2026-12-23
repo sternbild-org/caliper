@@ -384,6 +384,20 @@ TEST_CASE("the published points pair each step with its loss") {
     }
 }
 
+TEST_CASE("a text panel shows the last step of the published column") {
+    const std::string root = fresh_dir("frame-text");
+    auto session = dashboard_workspace(root + "/workspace", root);
+    auto readout = caliper_test::panel_args("readout", "text", {{"value", "metrics.step"}});
+    readout["options"] = {{"format", "Step {value:d}"}};
+    ok(*session, "panel.create", readout);
+    BlueprintTextures textures;
+    BlueprintRuntime runtime(textures);
+    const auto& text = prepared_from_frame(runtime, *session, "readout").text;
+    REQUIRE(text.bound);
+    REQUIRE(text.has_value);
+    CHECK(text.value_json == 199);
+}
+
 TEST_CASE("panel.render: base64 and the command's result form") {
     CHECK(blueprint_base64("") == "");
     CHECK(blueprint_base64("f") == "Zg==");

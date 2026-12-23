@@ -122,6 +122,8 @@ TEST_CASE("a histogram annotation reads the cursor, controls, picks and kept dat
     CHECK(values.at("picked") == "cloud");
     CHECK(values.at("missing") == 3);
     CHECK(values.at("loss") == 0.25);
+    label.format = "Step {step:d}  Loss {loss:.2f}  Value {value:d}";
+    CHECK(blueprint_bound_text_string(label, host, {{"value", 9}}) == "Step 17  Loss 0.25  Value 9");
 }
 
 TEST_CASE("a plot click from the published frame puts one command in the outbox") {
