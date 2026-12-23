@@ -1447,6 +1447,8 @@ return { draw = draw }
     });
     return { frames, stop: () => cancelAnimationFrame(pending) };
   });
+  // Each step below compares with a recorded frame, thus the first one must exist.
+  await page.waitForFunction((observed) => observed.frames.length > 0, observer, { timeout: 0 });
   const slider = await page.evaluate(() => {
     const [x, y, w, h] = (window as any).caliperBlueprint.debugState().page.uiPieces.scrub.widgets
       .find((widget: Json) => widget.label === '##step').rect;
