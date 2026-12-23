@@ -431,9 +431,8 @@ void CaliperApp::run(const caliper_host::StopRequest& stop) {
             // Detach leaves the last run selected in the workspace history. A newer
             // entry can belong to a different run, even with the same script.
             std::string retained_run;
-            if (!ctx.live && !starting_demo && !demo_runs_cache_.empty()) {
-                if (auto* session = session_->session()) retained_run = session->history().run();
-            }
+            if (!ctx.live && !starting_demo && !demo_runs_cache_.empty() && window_frame)
+                retained_run = window_frame->graph->run;
             const auto newest = std::find_if(demo_runs_cache_.rbegin(), demo_runs_cache_.rend(), [&](const auto& run) {
                 if (!run.managed) return false;
                 if (ctx.live) return run.id == live_managed_run_;
