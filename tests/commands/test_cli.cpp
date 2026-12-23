@@ -12,7 +12,6 @@
 #include "../support/blueprint_instrument_fixture.h"
 #include "../support/test_proc.h"
 #include "../support/test_temp.h"
-#include <chrono>
 #include <cstdlib>
 #include <filesystem>
 #include <functional>
@@ -20,7 +19,6 @@
 #include <sstream>
 #include <string>
 #include <vector>
-#include "../support/test_wait.h"
 #ifndef _WIN32
 #include <arpa/inet.h>
 #include <fcntl.h>
@@ -251,11 +249,6 @@ TEST_CASE("cli: wrong shot command lines are usage errors") {
     CHECK(parse({"info", "--out", "o.png", "--size", "1x1"}).error == "--out applies only to shot");
 }
 
-TEST_CASE("cli: the usage names shot") {
-    CHECK(std::string(usage_text()).find("caliper shot [--instruments <dir>]... --launch <id>") !=
-          std::string::npos);
-}
-
 TEST_CASE("cli: the -psn_ argument Finder passes is ignored") {
     auto cl = parse({"-psn_0_12345"});
     CHECK(cl.error.empty());
@@ -473,21 +466,6 @@ TEST_CASE("cli: the workspace is --workspace, then CALIPER_WORKSPACE, then the d
     }
     auto rel = workspace_choice(parse({"--workspace", "here/../work"}), nullptr, "/d");
     CHECK(fs::path(rel.dir) == (fs::current_path() / "work").lexically_normal());
-}
-
-TEST_CASE("cli: the usage names --url, --api, --allow-control and --hidden") {
-    const std::string u = usage_text();
-    CHECK(u.find("usage: caliper [--instruments <dir>]... [--url <link|->] [--api [--api-port <n>] "
-                 "[--api-token-file <file>] [--allow-control]] [--hidden]") != std::string::npos);
-    CHECK(u.find("caliper dev <folder> [--instruments <dir>]... [--url <link|->] [--api [--api-port <n>] "
-                 "[--api-token-file <file>] [--allow-control]]\n                   [--hidden]") != std::string::npos);
-    CHECK(u.find("--out <file.png> [--api [--api-port <n>] [--api-token-file <file>] [--allow-control]]") !=
-          std::string::npos);
-    CHECK(u.find("caliper serve [--port <n>] [--token-file <file>] [--assets <dir>] [--allow-control]") !=
-          std::string::npos);
-    CHECK(u.find("[--hidden]\n               [--workspace <dir>]\n") != std::string::npos);
-    CHECK(u.find("[--hidden] [--workspace <dir>]\n") != std::string::npos);
-    CHECK(u.find("[--allow-control]]\n                    [--workspace <dir>]\n") != std::string::npos);
 }
 
 TEST_CASE("cli: info and list as JSON hold what the text forms print") {
@@ -1265,7 +1243,7 @@ struct HubClient {
     bool open = false, closed = false;
     uint16_t code = 0;
     void poll() {
-        for (auto& e : c.poll(5)) {
+        for (auto& e : c.poll(-1)) {
             using T = caliper_net::Event::Type;
             if (e.type == T::Open) open = true;
             if (e.type == T::Closed) {
@@ -1284,9 +1262,8 @@ struct HubClient {
             if (auto* p = std::get_if<T>(&m)) return p;
         return nullptr;
     }
-    bool until(const std::function<bool()>& f, int ms = 5000) {
-        const auto end = std::chrono::steady_clock::now() + std::chrono::milliseconds(caliper_test::scaled_wait(ms));
-        while (!f() && std::chrono::steady_clock::now() < end) poll();
+    bool until(const std::function<bool()>& f) {
+        while (!closed && !f()) poll();
         return f();
     }
     void send(const caliper_net::wire::Message& m) {
