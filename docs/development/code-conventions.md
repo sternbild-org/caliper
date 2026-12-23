@@ -122,17 +122,21 @@ Only a person grants a lasting permission. No command, Caliper API route, agent 
 
 ## Thread Safety Annotations
 
-A comment such as "guarded by `mu_`" is a rule that no tool checks. Clang Thread Safety Analysis checks it. `src/protocol/base/thread_safety.h` gives three macros:
+A comment such as "guarded by `mu_`" is a rule that no tool checks. Clang Thread Safety Analysis checks it. `src/protocol/base/thread_safety.h` gives five macros:
 
-- **`CALIPER_GUARDED_BY(mutex)`:** On a member that code reads and writes only with the mutex held.
-- **`CALIPER_REQUIRES(mutex)`:** On a function that its caller runs under the mutex.
+- **`CALIPER_GUARDED_BY(owner)`:** On a member that code reads and writes only with the mutex held, or only on the thread of a role.
+- **`CALIPER_REQUIRES(owner)`:** On a function that its caller runs under the mutex, or on the thread of the role.
+- **`CALIPER_CAPABILITY(name)`:** On a type that members can depend on, such as the thread role.
+- **`CALIPER_ASSERT_CAPABILITY(role)`:** On a function that checks at run time that its caller has the role.
 - **`CALIPER_NO_THREAD_SAFETY_ANALYSIS`:** On a function that the analysis cannot follow.
+
+A member that belongs to one thread with no mutex depends on a thread role, the type `ThreadRole` of `src/protocol/base/thread_role.h`. The owner of the members holds one role. Each public operation of the owner calls `check`. The first call binds the role to its thread, and a later call on another thread throws the code `thread.not_owner`. A private function has `CALIPER_REQUIRES` and makes no check, thus a function that runs for each vertex has no cost. A destructor makes no check, because an exception there ends the process. A public accessor of an owner returns a value, because its caller could read a reference later with no check.
 
 A source in `CALIPER_THREAD_SAFETY_SOURCES` of the top `CMakeLists.txt` compiles with `-Werror=thread-safety` on macOS. An access to a guarded member outside its mutex then fails the build, with the limits below.
 
-The analysis follows `std::mutex` with `std::lock_guard`. It does not follow `std::unique_lock`, the predicate of a condition variable, or a lambda that runs under its caller's lock. Give such a lambda `CALIPER_REQUIRES`. Mark a function that waits with `std::unique_lock` with `CALIPER_NO_THREAD_SAFETY_ANALYSIS` and a comment that names the mutex. The analysis does not check constructors, destructors, functions with that mark, or a pointer to a guarded member after the unlock. It checks the locks in the code of one process. It does not see an order between two atomic words, a member that belongs to one thread without a mutex, or shared memory between processes.
+The analysis follows `std::mutex` with `std::lock_guard`. It does not follow `std::unique_lock`, the predicate of a condition variable, or a lambda that runs under its caller's lock. Give such a lambda `CALIPER_REQUIRES`. Mark a function that waits with `std::unique_lock` with `CALIPER_NO_THREAD_SAFETY_ANALYSIS` and a comment that names the mutex. The analysis does not check constructors, destructors, functions with that mark, or a pointer to a guarded member after the unlock. It checks the locks in the code of one process. It does not see an order between two atomic words, a member that belongs to one thread and has no role, or shared memory between processes.
 
-The network receiver (`src/runtime/live/live_net_source.mm`) is the first annotated source. To add a module, annotate the members that its comments already name as guarded. Then add the source to the list and resolve each report. The list reaches the sources of targets that the top `CMakeLists.txt` creates. A source of a target in a subdirectory needs the same properties in that directory's `CMakeLists.txt`.
+The network receiver (`src/runtime/live/live_net_source.mm`) is the first annotated source. The vector surface (`src/runtime/interface_engine/ui_vector.h`) is the first owner of a thread role. Its target `caliper_ui_vector` compiles with `-Werror=thread-safety` where Clang builds it. To add a module, annotate the members that its comments already name as guarded. Then add the source to the list and resolve each report. The list reaches the sources of targets that the top `CMakeLists.txt` creates. A source of a target in a subdirectory needs the same properties in that directory's `CMakeLists.txt`.
 
 ## Source Comments and Hygiene
 

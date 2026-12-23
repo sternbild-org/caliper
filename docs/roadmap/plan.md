@@ -93,13 +93,13 @@ Each module gets one test target, and the shared test executable `caliper_tests`
 
         One commit moves one component or gives one state its owner. No commit changes behavior, except where a row states the change and its test. A move also changes each path that names the file, such as a path in a registry file, a CMake file or a reference page. These changes are in the same pull request.
 
-        The split of a file starts when no branch that waits changes that file. Thus the inputs with no such branch start now. The Luau text of `ui_host_modules.cpp`, `ui_defs.h` and `ui_audio_defs.h` went first, as the worked example of Source File Structure. It is in `.luau` files now, and `test_ui_host_modules.cpp` runs the strict check of a piece on each file. The row Triangle Batch of `ui_vector.cpp` is the first owner change, and its pull request also brings the thread role helper. The read of an input can start before its split, because a read and its rows change no product file.
+        The split of a file starts when no branch that waits changes that file. Thus the inputs with no such branch start now. The Luau text of `ui_host_modules.cpp`, `ui_defs.h` and `ui_audio_defs.h` went first, as the worked example of Source File Structure. It is in `.luau` files now, and `test_ui_host_modules.cpp` runs the strict check of a piece on each file. The input `ui_vector.cpp` was the first one with an owner change, and its pull request brought the thread role helper. The read of an input can start before its split, because a read and its rows change no product file.
 
-        On 23 December 2026 the list has 45 inputs. Seven inputs are done, 15 have a component table, 21 wait for a read after another item, and two stay whole. The component tables hold 124 rows.
+        On 23 December 2026 the list has 45 inputs. Eight inputs are done, 14 have a component table, 21 wait for a read after another item, and two stay whole. The component tables hold 117 rows.
 
         Source File Structure names only tools that exist on `main`. These changes bring the other tools, and each change adds its tool to that page:
 
-        - **Thread Role.** The first owner change adds a helper to `src/protocol/base/` that binds an object to the thread of its first call. Clang Thread Safety Analysis checks the thread at compile time, and the helper refuses a later call from another thread at run time. This form fits a triangle batch, which runs on the frame thread or on a worker.
+        - **Thread Role.** The helper exists in `src/protocol/base/thread_role.h`. It binds an object to the thread of its first call. In the Clang builds, Clang Thread Safety Analysis checks at compile time that the caller holds the role, and the helper refuses a later call from another thread at run time. The vector surface is its first owner. A surface runs on the frame thread or on a worker.
         - **Include Check.** A style file in `tools/` lets clang-format sort the include lines and change no other line. The check reads each added file from its first day. It reads all other files after one commit that sorts their includes, and that commit lands when no branch waits.
         - **Include Rules of clang-tidy.** A run on `main` measures the findings of `misc-include-cleaner`, `misc-header-include-cycle`, `google-build-namespaces` and `misc-use-internal-linkage`. The four checks run in CI after that measurement.
         - **Import Rules of Ruff.** The first Python row adds the import rules of Ruff. They also read each added file first, and all other files after one sort commit.
@@ -128,7 +128,7 @@ The rows of a table stand in the order of the work. A component that uses the co
 
 ##### Done
 
-These inputs are from the first group, and their split is complete. Each file in the second column exists on `main`, and the tests exercise the same modules with the same fixtures as before.
+The split of these inputs is complete, and each file in the second column exists on `main`. Each component of `ui_vector.cpp` has a test file with its name. The tests of the other inputs exercise the same modules with the same fixtures as before.
 
 | Input | Files Now |
 |---|---|
@@ -139,24 +139,15 @@ These inputs are from the first group, and their split is complete. Each file in
 | `sdk/python/caliper/_dataview.py` | `_dataview.py`, `_dataview_request.py` |
 | `sdk/python/caliper/interp/_backend.py` | `_backend.py`, `_features.py` |
 | `sdk/python/caliper/interp/_index.py` | `_index.py`, `_index_build.py` |
+| `src/runtime/interface_engine/ui_vector.cpp` | `ui_plane_geometry`, `ui_affine`, `ui_triangulation`, `ui_vector_path.h`, `ui_vector_hit`, `ui_vector_batch`, `ui_tessellation`, `ui_vector` |
+
+The read of `ui_vector.cpp` named seven components. One of them, the draw list cursor, had no user in the product, and its pull request removed it. The split has two more files. `ui_plane_geometry` holds the operations on points that six components use. `ui_vector_path.h` holds the types of a path that the hit tests, the tessellation and the surface share. A name with no suffix means a header, a source file and a test file.
 
 ##### Components
 
 The word Any in the column Thread means that calls from different threads share no state. The word Caller means the thread that calls the component.
 
-The first six inputs are in the runtime layer, in the module `interface_engine`. The word Piece means the thread that draws the piece. It is the frame thread, or a worker when the piece draws in live mode.
-
-**`src/runtime/interface_engine/ui_vector.cpp`**
-
-| Component | Files | State It Owns | Thread | Step |
-|---|---|---|---|---|
-| Affine Transform | `ui_affine` | None | Any | Move |
-| Polygon Triangulation | `ui_triangulation` | None | Any | Move |
-| Draw List Cursor | `ui_draw_cursor` | None | Piece | Move |
-| Vector Hit Tests | `ui_vector_hit` | None. The row ends two copies of the bounds test. | Piece | Move |
-| Triangle Batch | `ui_vector_batch` | Vertices, indices and output counts | Piece | Owner First |
-| Fill and Stroke Tessellation | `ui_tessellation` | None. It writes into the batch. The row ends two copies of the line cap. | Piece | Owner First |
-| Vector Surface | `ui_vector` | Clip, pointer, transforms, path and hit ID | Piece | Center |
+The first five inputs are in the runtime layer, in the module `interface_engine`. The word Piece means the thread that draws the piece. It is the frame thread, or a worker when the piece draws in live mode.
 
 **`src/runtime/interface_engine/ui_imgui_graphics.cpp`**
 

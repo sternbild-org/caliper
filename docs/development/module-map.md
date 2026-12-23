@@ -24,7 +24,7 @@ The entry point in `src/app/main.cpp` dispatches Caliper CLI in `src/cli/` and s
 
 | Folder | CMake Targets | Role |
 |---|---|---|
-| `src/protocol/base/` | `caliper_app_paths` | App paths and hashes |
+| `src/protocol/base/` | `caliper_app_paths`, `caliper_thread_role` | App paths, hashes and the thread role |
 | `src/protocol/net/` | `caliper_net` | Caliper Net codecs, WebSocket client and hub |
 | `src/compute/device/` | `caliper_device` | Device registry, external memory and `host`, `metal` and `cuda` adapters |
 | `src/compute/gfx/` | `caliper_gfx`, `caliper_view_layer` | Graphics interface and backend implementations |

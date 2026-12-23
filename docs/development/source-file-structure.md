@@ -127,7 +127,7 @@ Caliper App has a frame thread, a command worker and other threads with fixed se
 
 Rule CP.3 gives the reason for the last two forms: threads share as little writable data as possible.
 
-**Check.** [Thread Safety Annotations](code-conventions.md#thread-safety-annotations) gives the macros for a mutex. A member that belongs to one thread with no mutex has no such macro, and a comment states its thread. The command path has a check of its own. `CommandQueue` refuses a call from another thread at run time, and `DrainToken` is the proof at compile time that a call comes from the drain.
+**Check.** [Thread Safety Annotations](code-conventions.md#thread-safety-annotations) gives the macros for a mutex and for a thread role. An owner with members that belong to one thread holds a `ThreadRole` of `src/protocol/base/thread_role.h`. In a Clang build, the compiler then refuses an access with no check. In each build, the role refuses another thread at run time. Where an owner has no role yet, only a comment states its thread. The command path has a check of its own. `CommandQueue` refuses a call from another thread at run time, and `DrainToken` is the proof at compile time that a call comes from the drain.
 
 The shape of a file follows from these statements. A file holds the state of one owner on one thread. A type with two sides shows the sides in its declaration. `CommandJobs` shows the form: its drain functions take a `DrainToken`, and the jobs that a worker can take stand beside their mutex with a comment.
 
@@ -301,6 +301,7 @@ A tool checks a rule where a tool can decide it. A person judges the rest in the
 | Layer order, module directions and the public interface of a module | `checkdeps` with the `DEPS` files and the `PUBLIC_HEADER` property |
 | A header compiles alone | The compiler, when the own header stands first in its source |
 | A guarded member | Clang Thread Safety Analysis with `-Werror=thread-safety`, and ThreadSanitizer at run time |
+| A member of one thread, where its owner holds a `ThreadRole` | Clang Thread Safety Analysis with `-Werror=thread-safety`, and `ThreadRole::check` at run time |
 | No new OS, GPU or browser condition in shared code | The platform check of [CI](ci.md#source-boundaries) |
 | Each source file belongs to a target | The target check of [CI](ci.md#unused-code) |
 | Python layers | Import Linter |
