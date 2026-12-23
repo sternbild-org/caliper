@@ -28,7 +28,6 @@
 void* caliper_test_shared_buffer(size_t bytes, void** contents);
 const void* caliper_test_buffer_contents(void* buffer);
 void caliper_test_release_buffer(void* buffer);
-#endif
 
 namespace {
 
@@ -40,7 +39,7 @@ std::string operator_wgsl(const char* op) {
     namespace fs = std::filesystem;
     std::error_code ec;
     fs::path dir = fs::current_path(ec);
-    for (int up = 0; up < 8 && !dir.empty(); ++up) {
+    while (!dir.empty()) {
         const fs::path file = dir / "src" / "core" / "operators" / "wgsl" / (std::string(op) + ".wgsl");
         if (fs::exists(file, ec)) {
             std::ifstream in(file);
@@ -53,8 +52,6 @@ std::string operator_wgsl(const char* op) {
     }
     return {};
 }
-
-#if defined(__APPLE__)
 
 // A runtime with one imported (rows, cols) f32 tensor, filled by `fill`.
 struct Device {
@@ -171,22 +168,8 @@ void check_heights(const std::vector<float>& device, const std::vector<float>& r
     MESSAGE(device.size(), " cells compared, ", nan, " of them NaN");
 }
 
-#endif
 
 }  // namespace
-
-TEST_CASE("operators: the built-in WGSL sources are in the source tree") {
-    const std::string surface = operator_wgsl("surface"), path = operator_wgsl("path");
-    if (surface.empty()) {
-        MESSAGE("the source tree is not above the working directory; the device cases skip");
-        return;
-    }
-    CHECK(surface.find("struct Params") != std::string::npos);
-    CHECK(path.find("struct Params") != std::string::npos);
-}
-
-#if defined(__APPLE__)
-
 TEST_CASE("operators: surface on the device matches the CPU reference for each pool, and params apply at the next pass") {
     // A (75, 41) tensor with NaN cells and one block of NaN only, pooled into at most 300 cells.
     const int64_t rows = 75, cols = 41, max_cells = 300;

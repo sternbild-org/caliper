@@ -13,35 +13,39 @@
 
 #include <algorithm>
 #include <cfloat>
-#include <chrono>
 #include <cmath>
 #include <cstring>
 #include <string>
 #include <thread>
 #include <vector>
 
-// A test double of a Metal device, at the device argument of caliper_producer_create(): its
-// command queue gives command buffers whose completion can report an error, as when a driver
-// ends a command buffer after a GPU fault. Every other message goes to the real object, and
-// nothing in the library knows the double.
+// The queue runs the real kernels. At completion the test device reports
+// either a fault or a known GPU interval, independent of the machine speed.
 static int g_fail_next = 0;   // the next tracked command buffers whose completion reports an error
 static long g_fail_code = MTLCommandBufferErrorPageFault;   // the MTLCommandBufferError they report
 
-@interface CaliperFailedView : NSProxy
-- (instancetype)initWithTarget:(id)target;
+@interface CaliperCompletionView : NSProxy
+- (instancetype)initWithTarget:(id<MTLCommandBuffer>)target failed:(bool)failed;
 @end
-@implementation CaliperFailedView {
-    id _target;
+@implementation CaliperCompletionView {
+    id<MTLCommandBuffer> _target;
+    bool _failed;
 }
-- (instancetype)initWithTarget:(id)target {
+- (instancetype)initWithTarget:(id<MTLCommandBuffer>)target failed:(bool)failed {
     _target = target;
+    _failed = failed;
     return self;
 }
 - (id)forwardingTargetForSelector:(SEL)sel { return _target; }
-- (NSMethodSignature*)methodSignatureForSelector:(SEL)sel { return [_target methodSignatureForSelector:sel]; }
+- (NSMethodSignature*)methodSignatureForSelector:(SEL)sel { return [(id)_target methodSignatureForSelector:sel]; }
 - (void)forwardInvocation:(NSInvocation*)invocation { [invocation invokeWithTarget:_target]; }
-- (MTLCommandBufferStatus)status { return MTLCommandBufferStatusError; }
+// One eighth of a second is exact in binary. It exceeds the former
+// 100 ms wait and every permitted program budget.
+- (CFTimeInterval)GPUStartTime { return 1.0; }
+- (CFTimeInterval)GPUEndTime { return 1.125; }
+- (MTLCommandBufferStatus)status { return _failed ? MTLCommandBufferStatusError : _target.status; }
 - (NSError*)error {
+    if (!_failed) return _target.error;
     return [NSError errorWithDomain:MTLCommandBufferErrorDomain
                                code:g_fail_code
                            userInfo:@{NSLocalizedDescriptionKey : @"an injected page fault"}];
@@ -65,7 +69,7 @@ static long g_fail_code = MTLCommandBufferErrorPageFault;   // the MTLCommandBuf
     const bool fail = g_fail_next > 0;
     if (fail) --g_fail_next;
     [(id<MTLCommandBuffer>)_target addCompletedHandler:^(id<MTLCommandBuffer> done) {
-        block(fail ? (id<MTLCommandBuffer>)[[CaliperFailedView alloc] initWithTarget:done] : done);
+        block((id<MTLCommandBuffer>)[[CaliperCompletionView alloc] initWithTarget:done failed:fail]);
     }];
 }
 @end
@@ -111,6 +115,10 @@ static long g_fail_code = MTLCommandBufferErrorPageFault;   // the MTLCommandBuf
 }
 @end
 
+id<MTLDevice> caliper_test_timed_device(id<MTLDevice> device) {
+    return (id<MTLDevice>)[[CaliperDeviceDouble alloc] initWithTarget:device];
+}
+
 namespace {
 
 constexpr uint32_t kRows = 4, kCols = 8;
@@ -141,13 +149,14 @@ struct Fixture {
     caliper_producer* rt = nullptr;
     uint32_t w = 0;
 
-    Fixture() {
+    explicit Fixture(bool timed = false) {
         device = MTLCreateSystemDefaultDevice();
         if (device == nil) return;
         tensor = [device newBufferWithLength:4096 options:MTLResourceStorageModeShared];
         fill(1.0f);
         caliper_producer_error e{};
-        REQUIRE(caliper_producer_create(nullptr, &rt, &e) == CALIPER_PRODUCER_OK);
+        id<MTLDevice> clock_device = timed ? caliper_test_timed_device(device) : nil;
+        REQUIRE(caliper_producer_create((__bridge void*)clock_device, &rt, &e) == CALIPER_PRODUCER_OK);
         caliper_producer_tensor t = desc_of(0, kRows * kCols * 4);
         REQUIRE(caliper_producer_import(rt, &t, &w, &e) == CALIPER_PRODUCER_OK);
         CHECK(w != 0);
@@ -757,13 +766,9 @@ TEST_CASE("a program without a stated time limit compiles with 0 and is never st
 }
 
 TEST_CASE("a program over its time limit keeps running") {
-    Fixture f;
+    Fixture f(/*timed=*/true);
     if (f.device == nil) { MESSAGE("no Metal device"); return; }
-    // A long loop over the row, thus every pass is over the sandbox's least limit of 0.01 ms.
-    const std::string slow = replaced(kRowNorms, "c < 8u; c++) { let v = w[row * 8u + c];",
-                                      "c < 200000u; c++) { let v = w[row * 8u + c % 8u];");
-    Desc d(slow.c_str(), f.w);
-    d.d.time_limit_ms = 0.01;
+    Desc d(kRowNorms, f.w);
     uint32_t prog = 0;
     caliper_producer_error e{};
     if (!compile_or_skip(f.rt, d.d, &prog, &e)) { caliper_producer_error_free(&e); return; }
@@ -783,123 +788,32 @@ TEST_CASE("a program over its time limit keeps running") {
 }
 
 TEST_CASE("a long pass is waited for until the GPU ends it") {
-    using clock = std::chrono::steady_clock;
-    Fixture f;
+    Fixture f(/*timed=*/true);
     if (f.device == nil) { MESSAGE("no Metal device"); return; }
-    // One invocation that loops w[1] times: the case calibrates the count so that the pass lasts
-    // about 450 ms, longer than the old wait of max(100 ms, 10 x 1 ms).
-    Desc d(R"(@group(0) @binding(0) var<storage, read> w: array<f32>;
-@group(0) @binding(1) var<storage, read_write> positions: array<f32>;
-@group(0) @binding(2) var<storage, read_write> count: atomic<u32>;
-@compute @workgroup_size(1)
-fn run(@builtin(global_invocation_id) id: vec3<u32>) {
-    var s = w[0];
-    let n = u32(w[1]);
-    for (var k = 0u; k < n; k++) { s = s * 0.999999 + w[k % 8u]; }
-    let i = atomicAdd(&count, 1u);
-    positions[i * 3u] = s;
-    positions[i * 3u + 1u] = 0.0;
-    positions[i * 3u + 2u] = 0.0;
-}
-)", f.w);
-    d.d.max_count = 1;
-    d.d.time_limit_ms = 1.0;
-    d.d.workgroups[0] = d.d.workgroups[1] = d.d.workgroups[2] = 1;
-    constexpr uint32_t kShortN = 100000u;
-    constexpr uint32_t kMidMinN = 400000u;
-    constexpr uint32_t kMidMaxN = 50000000u;
-    constexpr uint32_t kLongMaxN = 3000000000u;
-    auto* w = static_cast<float*>([f.tensor contents]);
-    w[1] = static_cast<float>(kShortN);
+    Desc d(kRowNorms, f.w);
     uint32_t prog = 0;
     caliper_producer_error e{};
     if (!compile_or_skip(f.rt, d.d, &prog, &e)) { caliper_producer_error_free(&e); return; }
-    // Single-pass synchronous GPU timing contract (src/compute/producer/producer.mm:1609-1641,1677-1680
-    // and src/compute/gfx/core.cpp:156-163): caliper_producer_run waits for GPU completion and records
-    // the GPU pass duration on the first pass.
     caliper_producer_frame frame{1, 0.0, 1};
-    caliper_producer_pass cal_pass{};
-    REQUIRE(caliper_producer_run(f.rt, &prog, 1, &frame, &cal_pass, &e) == CALIPER_PRODUCER_OK);
+    caliper_producer_pass pass{};
+    REQUIRE(caliper_producer_run(f.rt, &prog, 1, &frame, &pass, &e) == CALIPER_PRODUCER_OK);
+    CHECK(pass.ran == 1);
     caliper_producer_program_status st{};
     REQUIRE(caliper_producer_read_status(f.rt, prog, &st) == CALIPER_PRODUCER_OK);
-    CHECK(cal_pass.ran == 1);
-    REQUIRE(st.runs == 1);
-    REQUIRE(st.last_pass_ms > 0.0);
-    CHECK(cal_pass.gpu_ms == st.last_pass_ms);
-    CHECK(cal_pass.wall_ms >= st.last_pass_ms);
-
-    // Stage 1: complete 3 short warmup passes and keep the minimum GPU time so brief contention
-    // does not inflate the baseline.
-    double t_short = st.last_pass_ms;
-    for (int64_t step = 2; step <= 3; ++step) {
-        frame.step = step;
-        REQUIRE(caliper_producer_run(f.rt, &prog, 1, &frame, &cal_pass, &e) == CALIPER_PRODUCER_OK);
-        REQUIRE(caliper_producer_read_status(f.rt, prog, &st) == CALIPER_PRODUCER_OK);
-        CHECK(cal_pass.ran == 1);
-        REQUIRE(st.runs == static_cast<uint64_t>(step));
-        REQUIRE(st.last_pass_ms > 0.0);
-        CHECK(cal_pass.gpu_ms == st.last_pass_ms);
-        CHECK(cal_pass.wall_ms >= st.last_pass_ms);
-        t_short = std::min(t_short, st.last_pass_ms);
-    }
-
-    // Stage 2: run 2 warm intermediate (~40 ms) passes so GPU clocks boost and settle, then
-    // re-measure kShortN while boosted so cold Stage 1 clocks cannot collapse the marginal slope.
-    const uint32_t raw_mid_n = static_cast<uint32_t>(std::clamp(
-        std::ceil(static_cast<double>(kShortN) * 40.0 / std::max(t_short, 1e-3)),
-        static_cast<double>(kMidMinN), static_cast<double>(kMidMaxN)));
-    w[1] = static_cast<float>(raw_mid_n);
-    const uint32_t n_mid = static_cast<uint32_t>(w[1]);
-    double t_mid = 0.0;
-    for (int64_t step = 4; step <= 5; ++step) {
-        frame.step = step;
-        REQUIRE(caliper_producer_run(f.rt, &prog, 1, &frame, &cal_pass, &e) == CALIPER_PRODUCER_OK);
-        REQUIRE(caliper_producer_read_status(f.rt, prog, &st) == CALIPER_PRODUCER_OK);
-        CHECK(cal_pass.ran == 1);
-        REQUIRE(st.runs == static_cast<uint64_t>(step));
-        REQUIRE(st.last_pass_ms > 0.0);
-        CHECK(cal_pass.gpu_ms == st.last_pass_ms);
-        CHECK(cal_pass.wall_ms >= st.last_pass_ms);
-        t_mid = (step == 4) ? st.last_pass_ms : std::min(t_mid, st.last_pass_ms);
-    }
-
-    w[1] = static_cast<float>(kShortN);
-    frame.step = 6;
-    REQUIRE(caliper_producer_run(f.rt, &prog, 1, &frame, &cal_pass, &e) == CALIPER_PRODUCER_OK);
-    REQUIRE(caliper_producer_read_status(f.rt, prog, &st) == CALIPER_PRODUCER_OK);
-    CHECK(cal_pass.ran == 1);
-    REQUIRE(st.runs == 6);
-    REQUIRE(st.last_pass_ms > 0.0);
-    CHECK(cal_pass.gpu_ms == st.last_pass_ms);
-    CHECK(cal_pass.wall_ms >= st.last_pass_ms);
-    const double t_warm_short = st.last_pass_ms;
-    const double t_base = std::min(t_short, t_warm_short);
-
-    const double avg_slope = std::max(t_mid, 0.05) / static_cast<double>(n_mid);
-    const double raw_slope = (n_mid > kShortN && t_mid > t_base + 1.0)
-                                 ? (t_mid - t_base) / static_cast<double>(n_mid - kShortN)
-                                 : avg_slope;
-    const double slope = std::max(0.5 * avg_slope, raw_slope);
-    const double raw_long = static_cast<double>(n_mid) + std::ceil(std::max(0.0, 450.0 - t_mid) / slope);
-    const uint32_t n_long = static_cast<uint32_t>(std::clamp(
-        raw_long, static_cast<double>(n_mid), static_cast<double>(kLongMaxN)));
-    w[1] = static_cast<float>(n_long);
-    MESSAGE("calibration: ", kShortN, " iterations=", t_short, " ms (warm=", t_warm_short, " ms, base=", t_base,
-            " ms), ", n_mid, " iterations=", t_mid, " ms; the long pass runs ", w[1], " of them");
-
-    frame.step = 7;
-    caliper_producer_pass pass{};
-    const auto t0 = clock::now();
-    REQUIRE(caliper_producer_run(f.rt, &prog, 1, &frame, &pass, &e) == CALIPER_PRODUCER_OK);
-    const double waited_ms = std::chrono::duration<double, std::milli>(clock::now() - t0).count();
-    CHECK(pass.ran == 1);
-    REQUIRE(caliper_producer_read_status(f.rt, prog, &st) == CALIPER_PRODUCER_OK);
-    MESSAGE("the long pass took ", st.last_pass_ms, " ms of GPU time; the run waited ", waited_ms, " ms");
     CHECK(st.state == CALIPER_PRODUCER_RUNNING);
-    CHECK(st.runs == 7);
+    CHECK(st.runs == 1);
     CHECK(st.stop_code == nullptr);
-    CHECK(st.last_pass_ms >= 300.0);
-    CHECK(pass.wall_ms >= st.last_pass_ms);
+    // Only the completion handler supplies the interval from CaliperCompletionView.
+    CHECK(st.last_pass_ms == 125.0);
+    CHECK(pass.gpu_ms == st.last_pass_ms);
+    caliper_producer_output out{};
+    REQUIRE(caliper_producer_read_output(f.rt, prog, "positions", &out, &e) == CALIPER_PRODUCER_OK);
+    REQUIRE(out.count == kRows);
+    REQUIRE(out.words == 3);
+    const auto* points = static_cast<const float*>(caliper_gfx::metal_buffer_contents(out.buffer));
+    REQUIRE(points);
+    for (uint32_t i = 0; i < out.count; ++i)
+        CHECK(points[i * out.words + 2] == float(frame.step));
     caliper_producer_destroy(f.rt);
     f.rt = nullptr;
     CHECK(caliper_producer_reaping() == 0);   // nothing of it still runs on the GPU

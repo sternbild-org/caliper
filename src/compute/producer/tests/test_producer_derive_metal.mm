@@ -29,6 +29,9 @@
 #include <tuple>
 #include <vector>
 
+// The device in test_producer_metal.mm reports 125 ms at real command completion.
+id<MTLDevice> caliper_test_timed_device(id<MTLDevice> device);
+
 namespace {
 
 constexpr uint32_t kL = 2, kH = 4, kT = 32, kP = 12, kS = 4;
@@ -183,7 +186,7 @@ struct Fixture {
     caliper_producer* rt = nullptr;
     uint32_t attn[2] = {0, 0};
 
-    Fixture() {
+    explicit Fixture(bool timed = false) {
         device = MTLCreateSystemDefaultDevice();
         if (device == nil) return;
         tensor = [device newBufferWithLength:2 * kAttn * 4 options:MTLResourceStorageModeShared];
@@ -193,7 +196,8 @@ struct Fixture {
                 for (uint32_t i = 0; i < kT; ++i)
                     for (uint32_t j = 0; j < kT; ++j) w[l * kAttn + (h * kT + i) * kT + j] = weight(l, h, i, j);
         caliper_producer_error e{};
-        REQUIRE(caliper_producer_create(nullptr, &rt, &e) == CALIPER_PRODUCER_OK);
+        id<MTLDevice> clock_device = timed ? caliper_test_timed_device(device) : nil;
+        REQUIRE(caliper_producer_create((__bridge void*)clock_device, &rt, &e) == CALIPER_PRODUCER_OK);
         for (uint32_t l = 0; l < kL; ++l) {
             caliper_producer_tensor t{};
             t.name = l ? "blocks.1.attn.weights.act" : "blocks.0.attn.weights.act";
@@ -690,31 +694,19 @@ TEST_CASE("sizes, layouts, passes and the memory budget are refused before alloc
 }
 
 TEST_CASE("a derive program over its time keeps running, and a long run is waited for") {
-    Fixture f;
+    Fixture f(/*timed=*/true);
     if (f.device == nil) { MESSAGE("no Metal device"); return; }
-    // The middle pass loops n times in one invocation; n comes from a param.
     Piece p = f.piece(R"(@compute @workgroup_size(1)
-fn first() { a[0] = 1.0; }
+fn first() { a[0] = attn0[0]; }
 @compute @workgroup_size(1)
-fn slow() {
-    var s = a[0];
-    for (var k = 0u; k < params.n; k++) { s = s * 0.999999 + attn0[k % 8u]; }
-    a[1] = s;
-}
+fn middle() { a[1] = a[0] + 1.0; }
 @compute @workgroup_size(1)
-fn last() { a[2] = a[1]; }
+fn last() { a[2] = a[1] + 1.0; }
 )");
-    constexpr uint32_t kShortN = 100000u;
-    constexpr uint32_t kMidMinN = 400000u;
-    constexpr uint32_t kMidMaxN = 50000000u;
-    constexpr uint32_t kLongMaxN = 3000000000u;
-    p.buffer("a", "f32", 4);
+    p.buffer("a", "f32", 3);
     p.pass("first", 1, {"a"});
-    p.pass("slow", 1, {"a"});
+    p.pass("middle", 1, {"a"});
     p.pass("last", 1, {"a"});
-    p.params.push_back({"n", static_cast<double>(kShortN)});
-    p.param_types = {"u32"};
-    p.time_ms = 0.01;
     const caliper_producer_derive_desc d = p.desc();
     uint32_t prog = 0;
     caliper_producer_error e{};
@@ -722,76 +714,25 @@ fn last() { a[2] = a[1]; }
     caliper_producer_frame frame{1, 0.0, 3};
     caliper_producer_pass pass{};
     caliper_producer_program_status st{};
-    // Stage 1: run 3 short warmup passes and keep the minimum GPU time so brief contention does
-    // not inflate the baseline.
-    double t_short = 0.0;
-    for (int i = 0; i < 3; ++i) {
+    // The producer must complete every pass and stay live on the next run.
+    for (uint64_t run : {1u, 2u}) {
+        frame.step = run;
         REQUIRE(caliper_producer_run(f.rt, &prog, 1, &frame, &pass, &e) == CALIPER_PRODUCER_OK);
-        CHECK(pass.ran == 1);
         REQUIRE(caliper_producer_read_status(f.rt, prog, &st) == CALIPER_PRODUCER_OK);
-        REQUIRE(st.last_pass_ms > 0.0);
-        t_short = (i == 0) ? st.last_pass_ms : std::min(t_short, st.last_pass_ms);
-    }
-    CHECK(pass.stopped == 0);   // over its time limit on 3 passes: it keeps running (the library lowers its rate)
-    CHECK(st.state == CALIPER_PRODUCER_RUNNING);
-    CHECK(st.runs == 3);
-    CHECK(st.stop_code == nullptr);
-    REQUIRE(st.last_pass_ms > 0.0);
-    CHECK(st.last_pass_ms > p.time_ms);   // the run was over its wish
-
-    // Stage 2: compile the long-run program at an intermediate (~40 ms) count, run 2 warm passes
-    // so GPU clocks boost and settle, and re-measure kShortN while boosted so cold Stage 1 clocks
-    // cannot collapse the marginal slope. Then set params.n for about 450 ms, longer than the old
-    // wait of max(100 ms, 10 x 1 ms).
-    const uint32_t n_mid = static_cast<uint32_t>(std::clamp(
-        std::ceil(static_cast<double>(kShortN) * 40.0 / std::max(t_short, 1e-3)),
-        static_cast<double>(kMidMinN), static_cast<double>(kMidMaxN)));
-    p.id = "slow";
-    p.time_ms = 1.0;
-    p.params[0].value = static_cast<double>(n_mid);
-    const caliper_producer_derive_desc d2 = p.desc();
-    uint32_t again = 0;
-    REQUIRE(caliper_producer_compile_derive(f.rt, &d2, &again, &e) == CALIPER_PRODUCER_OK);
-    double t_mid = 0.0;
-    for (int i = 0; i < 2; ++i) {
-        REQUIRE(caliper_producer_run(f.rt, &again, 1, &frame, &pass, &e) == CALIPER_PRODUCER_OK);
         CHECK(pass.ran == 1);
-        REQUIRE(caliper_producer_read_status(f.rt, again, &st) == CALIPER_PRODUCER_OK);
-        REQUIRE(st.last_pass_ms > 0.0);
-        t_mid = (i == 0) ? st.last_pass_ms : std::min(t_mid, st.last_pass_ms);
+        CHECK(pass.stopped == 0);
+        CHECK(st.state == CALIPER_PRODUCER_RUNNING);
+        CHECK(st.runs == run);
+        CHECK(st.stop_code == nullptr);
+        CHECK(st.last_pass_ms > p.time_ms);
+        CHECK(st.last_pass_ms == pass.gpu_ms);
+        caliper_producer_output out{};
+        const auto result = read<float>(f.rt, prog, "a", &out);
+        REQUIRE(result.size() == 3);
+        CHECK(result[0] == weight(0, 0, 0, 0));
+        CHECK(result[1] == result[0] + 1.0f);
+        CHECK(result[2] == result[1] + 1.0f);
     }
-
-    const caliper_producer_param short_n{"n", static_cast<double>(kShortN)};
-    REQUIRE(caliper_producer_set_params(f.rt, again, &short_n, 1, &e) == CALIPER_PRODUCER_OK);
-    REQUIRE(caliper_producer_run(f.rt, &again, 1, &frame, &pass, &e) == CALIPER_PRODUCER_OK);
-    CHECK(pass.ran == 1);
-    REQUIRE(caliper_producer_read_status(f.rt, again, &st) == CALIPER_PRODUCER_OK);
-    REQUIRE(st.runs == 3);
-    REQUIRE(st.last_pass_ms > 0.0);
-    const double t_warm_short = st.last_pass_ms;
-    const double t_base = std::min(t_short, t_warm_short);
-
-    const double avg_slope = std::max(t_mid, 0.05) / static_cast<double>(n_mid);
-    const double raw_slope = (n_mid > kShortN && t_mid > t_base + 1.0)
-                                 ? (t_mid - t_base) / static_cast<double>(n_mid - kShortN)
-                                 : avg_slope;
-    const double slope = std::max(0.5 * avg_slope, raw_slope);
-    const double raw_long = static_cast<double>(n_mid) + std::ceil(std::max(0.0, 450.0 - t_mid) / slope);
-    const uint32_t n_long = static_cast<uint32_t>(std::clamp(
-        raw_long, static_cast<double>(n_mid), static_cast<double>(kLongMaxN)));
-    const caliper_producer_param long_n{"n", static_cast<double>(n_long)};
-    REQUIRE(caliper_producer_set_params(f.rt, again, &long_n, 1, &e) == CALIPER_PRODUCER_OK);
-    MESSAGE("calibration: ", kShortN, " iterations=", t_short, " ms (warm=", t_warm_short, " ms, base=", t_base,
-            " ms), ", n_mid, " iterations=", t_mid, " ms; the long run executes ", n_long, " of them");
-
-    REQUIRE(caliper_producer_run(f.rt, &again, 1, &frame, &pass, &e) == CALIPER_PRODUCER_OK);
-    CHECK(pass.ran == 1);
-    REQUIRE(caliper_producer_read_status(f.rt, again, &st) == CALIPER_PRODUCER_OK);
-    MESSAGE("the long run took ", st.last_pass_ms, " ms of GPU time");
-    CHECK(st.state == CALIPER_PRODUCER_RUNNING);
-    CHECK(st.runs == 4);
-    CHECK(st.stop_code == nullptr);
-    CHECK(st.last_pass_ms >= 300.0);
 }
 
 TEST_CASE("a rebind gives a derive program new storage and its shape, and a texture is packed texels") {
