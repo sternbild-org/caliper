@@ -147,11 +147,13 @@ bool CaliperApp::make_room_for(const std::string& session, Previous* previous, b
 void CaliperApp::restore_previous(const Previous& p) {
     if (!p.attached) return;
     std::string err;
+    std::function<bool()> producer_runs;
 #if CALIPER_WITH_BUILDER
     providers_.connect(*session_, live_, program_host_, p.run);
+    if (runner_ && !p.managed_run.empty()) producer_runs = runner_->process_check(p.managed_run);
 #endif
     const bool ok = p.url.empty() ? live_.attach(renderer_.get(), p.session, &err)
-                                  : live_.attach_url(renderer_.get(), p.url, &err);
+                                  : live_.attach_url(renderer_.get(), p.url, &err, std::move(producer_runs));
     if (!ok) {
         landing_.log("attach failed", p.script, err);
         return;
@@ -282,11 +284,13 @@ void CaliperApp::attach_stream_now(caliper_host::StreamAttachRequest request) {
     if (!make_room_for(i >= 0 ? sessions_.sessions()[(size_t)i].session : std::string(), &previous, keep_page))
         return;
     std::string err;
+    std::function<bool()> producer_runs;   // the app sees the end of a managed run, and of no other script
 #if CALIPER_WITH_BUILDER
     const auto managed = runner_ ? runner_->run_for_stream(link) : std::string();
     providers_.connect(*session_, live_, program_host_, managed.empty() ? shown : managed);
+    if (!managed.empty()) producer_runs = runner_->process_check(managed);
 #endif
-    if (!live_.attach_url(renderer_.get(), link, &err)) {
+    if (!live_.attach_url(renderer_.get(), link, &err, std::move(producer_runs))) {
 #if CALIPER_WITH_BUILDER
         if (request.intent == caliper_host::StreamAttachIntent::Demo) stream_demo_ = false;
         if (!managed.empty() && page_run_again_ && *page_run_again_ == managed) {

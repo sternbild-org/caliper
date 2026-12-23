@@ -416,7 +416,7 @@ A close sends queued output in order before BYE and the close frame. An abort di
 
 RFC 6455 section 7.4.1 assigns 1000 to a connection that served its purpose and 1001 to a peer that goes away. The receiver reports 1005 for a close frame without a code and 1006 for a connection loss without a close frame. Neither peer sends these codes.
 
-The viewer response applies to Caliper App and Caliper Viewer after the first attachment. Before that attachment, the native viewer reports a connection failure and stops. After a hub restart or socket loss, it tries to reconnect because the producer can [resume the session](../python/stream-links.md#producer-connection).
+The viewer response applies to Caliper App and Caliper Viewer after the first attachment. Before that attachment, the native viewer reports a connection failure and stops. After a hub restart or socket loss, it tries to reconnect because the producer can [resume the session](../python/stream-links.md#producer-connection). Caliper App does not reconnect to a [managed run](../agents/managed-runs.md#logs-and-files) after its process ends.
 
 The hub keeps the viewer connection open when the producer disconnects. A viewer can announce `session_ends` in HELLO. The hub confirms that capability in WELCOME. With that capability, the run list gives the producer BYE reason in `end` for an `ended` session. Without BYE, the hub reports state `lost` and end `lost`, even after a socket close with code 1000. A producer that resumes its session restores state `live` and clears `end`.
 

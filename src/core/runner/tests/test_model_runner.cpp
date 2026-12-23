@@ -687,6 +687,16 @@ std::string token_of(const std::string& link) {
     return at == std::string::npos ? std::string() : link.substr(at + key.size());
 }
 
+namespace {
+
+// The lines of a script that write the link of its `server`, as caliper.watch() does.
+const std::string kWritesLink = std::string("link = os.environ['") + caliper_env::kRunLinkFile + "']\n"
+    "with open(link + '.tmp', 'w', opener=lambda path, flags: os.open(path, flags, 0o600)) as f:\n"
+    "    f.write(server._control_url)\n"
+    "os.replace(link + '.tmp', link)\n";
+
+}  // namespace
+
 // Agents read the output of a run with run.logs, and other tools read the workspace. Thus the link that controls
 // the run is only in a private file of the app data, and only while the run lives.
 TEST_CASE("runner: the control link of a run is in no log and in no file of the workspace, and it ends with the run") {
@@ -698,10 +708,7 @@ TEST_CASE("runner: the control link of a run is in no log and in no file of the 
     // The script prints the public link of its server, and it ends when the file quit is in its folder.
     std::ofstream(w.ws + "/scripts/prints_link.py")
         << "import os, time\nimport caliper\nserver = caliper.serve()\nprint('watch', server.url, flush=True)\n"
-           "link = os.environ['" << caliper_env::kRunLinkFile << "']\n"
-           "with open(link + '.tmp', 'w', opener=lambda path, flags: os.open(path, flags, 0o600)) as f:\n"
-           "    f.write(server._control_url)\n"
-           "os.replace(link + '.tmp', link)\n"
+           << kWritesLink <<
            "while not os.path.exists(os.path.join(os.environ['" << caliper_env::kRunDir << "'], 'quit')):\n"
            "    time.sleep(0.02)\n";
     cr::ModelRunner::Options o;
@@ -774,6 +781,83 @@ TEST_CASE("runner: the control link of a run is in no log and in no file of the 
     for (const std::string& line : logged()) CHECK(line.find(control) == std::string::npos);
     for (const auto& file : fs::recursive_directory_iterator(w.ws))
         if (file.is_regular_file()) CHECK_MESSAGE(read_file(file.path().string()).find(control) == std::string::npos, file.path().string());
+}
+
+// Another process can listen on the port of a run after the server of the run closes. Its stream is not the stream of
+// the run, and the link that controls the run goes to no other server.
+TEST_CASE("runner: a stream of another process on the port of a run is not the stream of that run") {
+    Workspace w("runner_same_port");
+    if (w.python.empty()) {
+        MESSAGE("skipped: the build names no Python that imports Caliper Py");
+        return;
+    }
+    // The script closes its server when the file close is in its folder, and it crashes when the file crash is there.
+    std::ofstream(w.ws + "/scripts/closes.py")
+        << "import os, signal, time\nimport caliper\nserver = caliper.serve()\n" << kWritesLink <<
+           "folder = os.environ['" << caliper_env::kRunDir << "']\n"
+           "while not os.path.exists(os.path.join(folder, 'crash')):\n"
+           "    if server and os.path.exists(os.path.join(folder, 'close')):\n"
+           "        server = server.close()\n"
+           "    time.sleep(0.02)\n"
+           "os.kill(os.getpid(), getattr(signal, 'SIGKILL', signal.SIGTERM))\n";
+    struct App final : cb::RunControl {
+        cb::RunState state() override { return {}; }
+        cb::Error set_param(const std::string&, const json&) override { return {}; }
+        cb::Error run_action(const std::string&) override { return {}; }
+        cb::Error pause(cb::RunPauseOp, std::int64_t) override { return {}; }
+    } app;
+    cr::ModelRunner::Options o;
+    o.workspace = w.ws;
+    o.python = w.python;
+    o.start_limit_s = 60.0;
+    cr::ModelRunner runner(o);
+    runner.set_app_control(&app);
+    cb::RunStartRequest request;
+    request.script_path = w.ws + "/scripts/closes.py";
+    request.script = "scripts/closes.py";
+    cb::RunEntry entry;
+    REQUIRE(!runner.start(request, &entry));
+    REQUIRE(runner.wait_for(state_is(entry.id, "running"), 60000));   // hang guard, not a speed bar
+    const fs::path link_file = link_file_of(w.ws, entry.id);
+    const std::string link = read_file(link_file.string());
+    CHECK(runner.frame(false, "") == link);   // the app attaches a new run
+    const auto process_runs = runner.process_check(entry.id);
+    CHECK(process_runs());
+
+    // The server of the run holds its port on 127.0.0.1. The same port number on another address is another server.
+    const std::string token = "another-process-owns-this";
+    const std::string port = std::to_string(cr::stream_port_of(link));
+    const std::string other = "http://127.0.0.1:" + port + "/?token=" + token;
+    CHECK(runner.run_for_stream(other) == entry.id);
+    CHECK(runner.run_for_stream("http://localhost:" + port + "/?token=" + token) == entry.id);
+    CHECK(runner.run_for_stream("http://10.0.0.2:" + port + "/?token=" + token).empty());
+    CHECK(runner.run_for_stream("http://127.0.0.2:" + port + "/?token=" + token).empty());
+
+    const auto is_another_stream = [&] {
+        CHECK(runner.run_for_stream(other).empty());
+        CHECK(runner.frame(true, other).empty());
+        CHECK_FALSE(runner.list().at(0).attached);
+        cb::Error error;
+        CHECK(runner.control_of(cb::kUserRunId, &error) == &app);
+        CHECK(runner.control_of(entry.id, &error) == nullptr);
+        CHECK(error.code == cb::kRunNotReady);
+        CHECK(runner.frame(true, other).empty());   // the app gets no link to attach
+    };
+    // The process still runs after its server closed, and another server takes the port.
+    std::ofstream(w.ws + "/runs/" + entry.id + "/close") << "now";
+    REQUIRE(runner.wait_for([&](const auto&) { return runner.run_for_stream(other).empty(); }, 60000));
+    CHECK(process_runs());
+    caliper_net::Server server;
+    std::string why;
+    REQUIRE_MESSAGE(server.listen(static_cast<std::uint16_t>(std::stoi(port)), &why), why);
+    is_another_stream();
+
+    // A crash ends the run, its link file and the permission of the app to connect with its link.
+    std::ofstream(w.ws + "/runs/" + entry.id + "/crash") << "now";
+    REQUIRE(runner.wait_for(state_is(entry.id, "failed"), 60000));
+    CHECK_FALSE(process_runs());
+    CHECK_FALSE(fs::exists(link_file));
+    is_another_stream();
 }
 
 TEST_CASE("runner: run.list adds the person's own attached script as user") {

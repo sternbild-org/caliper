@@ -244,8 +244,10 @@ bool single_evaluation(const std::string& name) {
 
 class NetSourceImpl final : public NetSource {
 public:
-    NetSourceImpl(StreamUrl url, NetDevice device, std::shared_ptr<Retention> retention)
-        : url_(std::move(url)), retention_(std::move(retention)), device_(device) {
+    NetSourceImpl(StreamUrl url, NetDevice device, std::shared_ptr<Retention> retention,
+                  std::function<bool()> producer_runs)
+        : url_(std::move(url)), retention_(std::move(retention)), producer_runs_(std::move(producer_runs)),
+          device_(device) {
         label_ = url_.display;
         client_ = std::make_unique<Client>();
         thread_ = std::thread([this] { run(); });
@@ -1017,6 +1019,10 @@ private:
     void run() {
         int backoff = kBackoffFirstMs;
         while (!stop_) {
+            if (producer_runs_ && !producer_runs_()) {
+                end_with_process();
+                break;
+            }
             bool attached_this_time = false;
             const bool final = run_connection(&attached_this_time);
             retire_connection();
@@ -1127,6 +1133,17 @@ private:
             client_->abort(CALIPER_NET_CLOSE_NORMAL, "detached", bye);
         }
         return true;
+    }
+
+    // The process of the producer has ended, thus its server cannot come back. The last frames stay.
+    void end_with_process() {
+        fail_final("the process of the script has ended");
+        {
+            std::lock_guard<std::mutex> g(mu_);
+            lost_ = false;
+        }
+        end_controls();
+        publish_connection();
     }
 
     bool fail_final(const std::string& why) {
@@ -2240,6 +2257,7 @@ private:
     // ---- state ------------------------------------------------------------------------------
     const StreamUrl url_;
     std::shared_ptr<Retention> retention_;
+    const std::function<bool()> producer_runs_;   // set before the network thread starts
     NetDevice device_{};
     std::unique_ptr<Client> client_;   // the network thread's; wake() from any thread
     std::thread thread_;
@@ -2367,7 +2385,8 @@ bool parse_stream_url(const std::string& in, StreamUrl* out, std::string* err) {
     return true;
 }
 
-std::unique_ptr<NetSource> open_net_source(const std::string& url, void* device, std::string* err, std::shared_ptr<Retention> retention) {
+std::unique_ptr<NetSource> open_net_source(const std::string& url, void* device, std::string* err,
+                                            std::shared_ptr<Retention> retention, std::function<bool()> producer_runs) {
     StreamUrl u;
     if (!parse_stream_url(url, &u, err)) return nullptr;
     if (!device) {
@@ -2381,7 +2400,7 @@ std::unique_ptr<NetSource> open_net_source(const std::string& url, void* device,
         if (err) *err = native.adapter ? "invalid renderer device" : reason;
         return nullptr;
     }
-    return std::make_unique<NetSourceImpl>(u, std::move(native), std::move(retention));
+    return std::make_unique<NetSourceImpl>(u, std::move(native), std::move(retention), std::move(producer_runs));
 }
 
 }  // namespace caliper_live

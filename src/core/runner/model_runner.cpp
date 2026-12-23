@@ -251,10 +251,12 @@ struct Run {
     bool shutdown = false;
 
     // True when `other` is a link of this run. The run has a link that watches and a link that controls, and both
-    // name its port. Only one process listens on a port, thus the port names the run until its process ends.
+    // name its port. While the connection of the runner is open, the server of this run holds that port. After that,
+    // another process can listen on it, thus only the whole link names the run.
     bool has_link(const std::string& other) const {
         if (link.empty() || other.empty()) return false;
-        return link == other || (!finished(entry.state) && stream_port_of(link) == stream_port_of(other));
+        return link == other || (conn && conn->state() == RunConnection::State::open &&
+                                 stream_port_of(link) == stream_port_of(other));
     }
 
     void request_stop(double after) {
@@ -1055,6 +1057,15 @@ std::string ModelRunner::run_for_stream(const std::string& link) const {
     for (const auto& [id, run] : state_->runs)
         if (run->has_link(link)) return id;
     return {};
+}
+
+std::function<bool()> ModelRunner::process_check(const std::string& id) const {
+    return [state = state_, id] {
+        std::lock_guard<std::mutex> lock(state->m);
+        const Run* r = state->find(id);
+        std::int64_t code = 0;
+        return r && r->proc && !r->proc->poll(&code);
+    };
 }
 
 std::string ModelRunner::frame(bool attached, const std::string& attached_link, bool* awaiting_attachment) {

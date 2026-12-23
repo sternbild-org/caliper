@@ -3418,6 +3418,50 @@ TEST_CASE("live/net: a lost link cannot publish an exit while the producer recon
     CHECK(a.take_events() == std::vector<Event>{Event::Ended});
 }
 
+TEST_CASE("live/net: after the process of its producer ends, the stream does not connect to the next listener on the port") {
+    HostFrame host;
+    if (!host.ok) CALIPER_SKIP_NO_GPU("no Metal device for the offscreen canvas");
+    using Event = caliper_live::Attachment::Event;
+    FakeProducer p;
+    p.start();
+    std::atomic<bool> runs{true};
+    const auto producer_runs = [&] { return runs.load(); };
+    caliper_live::Attachment a;
+    std::string error;
+    REQUIRE_MESSAGE(a.attach_url(host.renderer.get(), p.url(), &error, producer_runs), error);
+    REQUIRE(p.fence(1));
+    p.call([](FakeProducer& f) { f.append({1.0f, 2.0f}); });
+    REQUIRE(p.fence(1));
+    a.poll();
+    CHECK(a.take_events() == std::vector<Event>{Event::Attached});
+
+    // The process ends without a goodbye, and another process listens on its port.
+    runs = false;
+    p.restart_after_crash();
+    std::vector<Event> events;
+    REQUIRE(wait_until([&] {
+        a.poll();
+        events = a.take_events();
+        return !events.empty();
+    }));
+    CHECK(events == std::vector<Event>{Event::Ended});
+    CHECK_FALSE(a.status().alive);
+    CHECK(values(a.core(), "loss") == std::vector<float>{1.0f, 2.0f});   // the last frames stay
+    a.detach();
+    CHECK_FALSE(a.attach_url(host.renderer.get(), p.url(), &error, producer_runs));
+    CHECK(error == "the process of the script has ended");
+
+    // Both network threads have ended. The listener takes the connections in their order, thus an earlier one would
+    // count before this one.
+    caliper_net::Client next;
+    REQUIRE_MESSAGE(next.connect(p.url(), &error), error);
+    REQUIRE(wait_until([&] {
+        const auto got = next.poll(5);
+        return std::any_of(got.begin(), got.end(), [](const auto& e) { return e.type == caliper_net::Event::Type::Open; });
+    }));
+    CHECK(p.call([](FakeProducer& f) { return f.attempts(); }) == 2);
+}
+
 TEST_CASE("live/app: clicks on the run bar and a shift-drag in a view reach the script; the bar shows its echo") {
     HostFrame host;
     if (!host.ok) CALIPER_SKIP_NO_GPU("no Metal device for the host's offscreen canvas");

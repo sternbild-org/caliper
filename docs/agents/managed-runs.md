@@ -44,6 +44,8 @@ The runner writes the standard output and the standard error of each run into `o
 
 The link file holds the stream link with the right to control the run. It is in the folder `run-links/` of the [app-data folder](../reference/folders-and-environment.md) and not in the workspace, because other tools can read a workspace. Only you can enter this folder, and Caliper removes the file when the run ends. No other name gives this link. The link in `server.url` gives the [right to watch](../python/stream-links.md#rights-of-a-link). In a managed run, `caliper.serve()` and the MNIST example print no link. Do not print `server.url` in your own script, because `run.logs` returns each line of the output, and each reader of that link can watch the run.
 
+The app sees each exit of a managed run, also a crash. After the process ends, the app does not connect to the link again, because another process can listen on the same port. The page keeps the last frames of the run.
+
 ## Two Runs in One Panel
 
 The app attaches to one run at a time. It attaches to a new run when that run becomes ready. The commands `run.state`, `run.set_param`, `run.action` and `run.pause` can name the run that they act on. When a command names a run that the app does not show, the app switches its attachment to that run at the next frame.

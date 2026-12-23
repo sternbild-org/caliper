@@ -144,7 +144,11 @@ public:
 };
 
 // Starts the network thread. NULL with *err for a bad URL or a missing device.
+// `producer_runs` is for a caller that owns the process of the producer. The network thread asks it before each
+// connection. After the answer false, the source ends and does not connect: the token of the link ended with the
+// process, and another process can listen on its port.
 std::unique_ptr<NetSource> open_net_source(const std::string& url, void* device, std::string* err,
-                                            std::shared_ptr<Retention> retention = {});
+                                            std::shared_ptr<Retention> retention = {},
+                                            std::function<bool()> producer_runs = {});
 
 }  // namespace caliper_live

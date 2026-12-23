@@ -83,6 +83,7 @@ namespace caliper_live { struct Retention; }
 
 struct CaliperCore {
     std::shared_ptr<caliper_live::Retention> live_retention;
+    std::function<bool()> live_producer_runs;   // for open_net_source()
     std::unique_ptr<caliper_host::HostRenderer> renderer;
     // The deleter is a function pointer set where the loader is made
     // (embed_core.cpp), so destroying a core without one (a hosted core, the
