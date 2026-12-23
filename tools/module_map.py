@@ -120,6 +120,27 @@ def compile_targets(root, files, entries):
     return owners
 
 
+def registered_commands(folder):
+    # CTest leaves out the command of a test until its executable exists. These files hold each command.
+    commands = {}
+    file = folder / "CTestTestfile.cmake"
+    if file.is_file():
+        text = file.read_text(encoding="utf-8")
+        for bracketed, plain, arguments in re.findall(
+                r"^add_test\((?:\[=*\[(.*?)\]=*\]|(\S+)) (.*)\)$", text, re.MULTILINE):
+            commands[bracketed or plain] = shlex.split(arguments)
+        for name in re.findall(r'^subdirs\("(.*)"\)$', text, re.MULTILINE):
+            commands.update(registered_commands(folder / name))
+    return commands
+
+
+def add_registered_commands(build, tests):
+    commands = registered_commands(build)
+    for test in tests:
+        if not test.get("command"):
+            test["command"] = commands.get(test["name"], [])
+
+
 def add_ctest(root, build, inventory, modules, owners, files):
     graph = inventory["backtraceGraph"]
     for test in inventory["tests"]:
@@ -205,8 +226,9 @@ def module_map(root):
         cache = build / "CMakeCache.txt"
         lines = cache.read_text(encoding="utf-8").splitlines() if cache.exists() else []
         ctest = next((line.split("=", 1)[1] for line in lines if line.startswith("CMAKE_CTEST_COMMAND:")), "ctest")
-        inventory = subprocess.check_output([ctest, "--show-only=json-v1"], cwd=build)
-        add_ctest(root, build, json.loads(inventory), modules, owners, files)
+        inventory = json.loads(subprocess.check_output([ctest, "--show-only=json-v1"], cwd=build))
+        add_registered_commands(build, inventory["tests"])
+        add_ctest(root, build, inventory, modules, owners, files)
     return modules, True
 
 

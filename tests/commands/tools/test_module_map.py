@@ -55,6 +55,22 @@ class ModuleMapTest(unittest.TestCase):
         self.assertEqual(module.targets, {"jobs_tests"})
         self.assertEqual(module.tests["jobs.unit"], r"ctest --test-dir out -R '^jobs\.unit$'")
 
+    def test_unbuilt_test_executable_still_names_its_modules(self):
+        # CTest reports no command until the executable exists. The registration files hold it.
+        with tempfile.TemporaryDirectory() as folder:
+            build = Path(folder).resolve() / "out"
+            (build / "tests").mkdir(parents=True)
+            (build / "CTestTestfile.cmake").write_text(
+                'add_test([=[tool.check]=] "/usr/bin/python3" "a \\"b\\".py")\nsubdirs("tests")\nsubdirs("gone")\n')
+            (build / "tests/CTestTestfile.cmake").write_text(f'add_test(net.unit "{build}/net_tests" "--fast")\n')
+            self.assertEqual(mapping.registered_commands(build), {
+                "tool.check": ["/usr/bin/python3", 'a "b".py'], "net.unit": [f"{build}/net_tests", "--fast"]})
+            module = mapping.Module(Path("src/protocol/net"))
+            inventory = {"backtraceGraph": {}, "tests": [{"name": "net.unit"}]}
+            mapping.add_registered_commands(build, inventory["tests"])
+            mapping.add_ctest(build.parent, build, inventory, {module.path: module}, {"net_tests": {module.path}}, {})
+            self.assertIn("net.unit", module.tests)
+
     def test_registration_through_a_cmake_helper_needs_no_binary(self):
         root = Path.cwd()
         module = mapping.Module(Path("src/core/jobs"))
