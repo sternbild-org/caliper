@@ -7,6 +7,7 @@
 #include "core/workspace/workspace_files.h"
 #include "protocol/env_gen.h"
 #include "protocol/net/sha1.h"
+#include "../support/app_renderer.h"
 #include "../support/test_proc.h"
 #include "../support/test_temp.h"
 #include "../support/mcp_connection.h"
@@ -138,10 +139,10 @@ struct Env {
 
 Env test_env() {
     Env e;
-    const char* exe = std::getenv(caliper_env::kTestCaliperExe);
+    const char* exe = caliper_test::app_executable();
     const char* producer = std::getenv(caliper_env::kTestProducerExe);
     const char* instruments = std::getenv(caliper_env::kTestInstruments);
-    if (!exe || !*exe || !producer || !*producer || !instruments || !*instruments) return e;
+    if (!exe || !producer || !*producer || !instruments || !*instruments) return e;
     e.exe = exe;
     e.producer = producer;
     e.instruments = instruments;
@@ -219,13 +220,10 @@ std::vector<std::string> app_env(const Env& env, const TempDir& t, const std::st
             std::string(caliper_env::kTestBlueprintUi) + "=" + script};
 }
 
-// Skips the case without Metal; true when it runs.
+// Skips the case without a Metal device; true when it runs.
 bool has_metal(Proc& app) {
-    app.read_until("[renderer] ");
-    app.read_until("\n");
-    if (app.text.find("[renderer] metal") != std::string::npos) return true;
-    MESSAGE("caliper --hidden: run skipped: no GPU (no Metal device)");
-    return false;
+    const bool started = app.read_until("[renderer] metal\n");
+    return caliper_test::app_renderer_ready(app.text, started ? 0 : app.wait());
 }
 
 // Waits until `pred` holds, reading the app's output meanwhile. False when the app ended or its

@@ -1225,14 +1225,16 @@ if(TARGET caliper_builder_session)
             target_include_directories(caliper_app_route_tests PRIVATE ${CMAKE_SOURCE_DIR}/tests
                 ${CMAKE_SOURCE_DIR}/src/agent/mcp/tests ${CMAKE_SOURCE_DIR}/src/core/session/tests
                 ${CMAKE_SOURCE_DIR}/third_party/stb)
-            target_compile_definitions(caliper_app_route_tests PRIVATE CALIPER_MCP_EXE="$<TARGET_FILE:caliper-mcp>")
+            # The source list of the host library tells if the platform has a feed provider.
+            target_compile_definitions(caliper_app_route_tests PRIVATE CALIPER_MCP_EXE="$<TARGET_FILE:caliper-mcp>"
+                CALIPER_TEST_HAS_FEED_PROVIDER=$<BOOL:$<FILTER:$<TARGET_PROPERTY:caliper_host_lib,SOURCES>,INCLUDE,feed_provider>>)
             set_target_properties(caliper_app_route_tests PROPERTIES CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON)
             add_dependencies(caliper_app_route_tests caliper caliper-mcp)
             # runner.cmake registers the side by side case, because it knows the Python of managed runs.
             add_test(NAME caliper_app_route COMMAND caliper_app_route_tests "--test-case-exclude=side by side*")
             set_tests_properties(caliper_app_route PROPERTIES LABELS "cli;builder" TIMEOUT 0 RESOURCE_LOCK gpu
                 ENVIRONMENT "CALIPER_TEST_CALIPER_EXE=$<TARGET_FILE:caliper>;CALIPER_AGENT_OFFLINE=1"
-                SKIP_REGULAR_EXPRESSION "run skipped: no GPU")
+                SKIP_RETURN_CODE 77)
         endif()
         # The acceptance case "plot attention entropy per layer while it
         # trains" (tests/interface/test_app_live.cpp): the hidden app attached to the
@@ -1275,7 +1277,7 @@ if(TARGET caliper_builder_session)
                 add_test(NAME caliper_app_${_name} COMMAND caliper_app_live_tests "--test-case=${_filter}")
                 set_tests_properties(caliper_app_${_name} PROPERTIES LABELS "cli;builder;live" TIMEOUT 0 RESOURCE_LOCK gpu
                     ENVIRONMENT "CALIPER_TEST_CALIPER_EXE=$<TARGET_FILE:caliper>;CALIPER_TEST_PRODUCER_EXE=$<TARGET_FILE:caliper-attention-producer>;CALIPER_TEST_INSTRUMENTS=${CMAKE_BINARY_DIR}/instruments;CALIPER_AGENT_OFFLINE=1"
-                    SKIP_REGULAR_EXPRESSION "run skipped: no GPU")
+                    SKIP_RETURN_CODE 77)
             endforeach()
         endif()
         if(NOT WIN32)
