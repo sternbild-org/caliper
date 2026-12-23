@@ -2019,7 +2019,11 @@ def controls(*, height: int = 160):
     Step buttons, every parameter and every action of the script, and the result of the last
     action it ran. It reads the stream directly, so it works while a cell runs, and it starts
     [`serve`][caliper.serve] when no server runs. Its traits are `src` and `height`. The header of
-    every view widget also shows the run state and the Pause, Resume and Step buttons.
+    every view widget also shows the run state.
+
+    The trait `src` holds a link that only watches the script, because a notebook file can store the
+    traits of its widgets. The kernel gives the panel the right to control in a message that no
+    notebook file stores.
 
     A build whose browser assets lack the module of the panel, `caliper-controls-widget.js`,
     warns and shows a note in its place. The call needs the notebook extra `caliper[notebook]`.

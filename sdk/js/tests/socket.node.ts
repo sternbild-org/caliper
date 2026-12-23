@@ -23,7 +23,7 @@ class PeerSocket {
   bufferedAmount = 0;
   lastClose: { code: number; reason: string } | null = null;
 
-  constructor() {
+  constructor(readonly url = '') {
     PeerSocket.current = this;
     PeerSocket.instances.push(this);
   }
@@ -967,4 +967,20 @@ test('Socket Retains Intervention Points Across Compact Controls and Resets on S
   });
   assert.deepEqual(current()?.interventions?.points, []);
   assert.deepEqual(seen.at(-1), { step: 1, points: 0, active: 0 });
+});
+
+test('a control token goes into the address of the socket and into no field of the client', (t) => {
+  const original = Object.getOwnPropertyDescriptor(globalThis, 'WebSocket');
+  Object.defineProperty(globalThis, 'WebSocket', { configurable: true, value: PeerSocket });
+  const client = new SocketClient('ws://localhost/v3/stream?token=watch&session=s1', { controlToken: 'con/trol' });
+  t.after(() => {
+    client.close();
+    if (original) Object.defineProperty(globalThis, 'WebSocket', original);
+    else Reflect.deleteProperty(globalThis, 'WebSocket');
+  });
+  client.connect();
+  assert.equal(PeerSocket.current.url, 'ws://localhost/v3/stream?token=con%2Ftrol&session=s1');
+  assert.equal(client.src, 'ws://localhost/v3/stream?token=watch&session=s1');
+  const fields = Object.values(Object.getOwnPropertyDescriptors(client)).map((d) => d.value);
+  assert.equal(fields.includes(PeerSocket.current) || fields.includes('con/trol'), false);
 });

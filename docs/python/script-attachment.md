@@ -94,7 +94,7 @@ emb_w = caliper.widget("embedding", "points", height=280)
 VBox([caliper.controls(), loss_w, HBox([filters_w, emb_w])])
 ```
 
-If no server runs yet, `caliper.widget()` or `caliper.controls()` starts `caliper.serve()` automatically. Open the printed URL in a Caliper JS tab at the same time. Call `caliper.session(script_name="mnist_notebook")` to attach Caliper App to the same kernel as well.
+If no server runs yet, `caliper.widget()` or `caliper.controls()` starts `caliper.serve()` automatically. Open the printed URL in a Caliper JS tab at the same time. A widget of `caliper.widget()` watches the script. The panel of `caliper.controls()` can also control it. The kernel gives this right to the panel in a message that the notebook file does not store. Call `caliper.session(script_name="mnist_notebook")` to attach Caliper App to the same kernel as well.
 
 Read interactive selections or request a different data view from Python using widget traits:
 
