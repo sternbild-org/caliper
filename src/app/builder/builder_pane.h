@@ -136,8 +136,7 @@ public:
     }
     // Live instrument telemetry snapshot for the Node Editor (read-only;
     // empty when running on a headless mock port without a live Session).
-    virtual NodeEditorLiveSnapshot live_snapshot(NodeEditorLiveCatalogCache* catalog_cache = nullptr) const {
-        (void)catalog_cache;
+    virtual NodeEditorLiveSnapshot live_snapshot() const {
         return {};
     }
 
@@ -162,7 +161,7 @@ public:
     bool can_undo() const override;
     bool can_redo() const override;
     std::vector<std::string> dim_names(const std::string& catalog_id) const override;
-    NodeEditorLiveSnapshot live_snapshot(NodeEditorLiveCatalogCache* catalog_cache = nullptr) const override;
+    NodeEditorLiveSnapshot live_snapshot() const override;
     // Where dim_names() reads the names: the app's live views
     // (AppProviders::dim_names()); none without it.
     void set_dim_names(std::function<std::vector<std::string>(const std::string&)> names) { names_ = std::move(names); }
@@ -173,7 +172,6 @@ private:
     std::function<bool()> busy_;
     std::function<uint64_t()> version_;
     std::function<std::vector<std::string>(const std::string&)> names_;
-    mutable NodeEditorLiveCatalogCache live_catalog_cache_;
 };
 
 // ---- what the pane shows ----------------------------------------------------------------

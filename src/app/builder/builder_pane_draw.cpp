@@ -125,7 +125,6 @@ struct BuilderPane::Draw {
     float strip_px = 0.0f;
     bool canvas_hovered = false;
     NodeEditorState graph;
-    NodeEditorLiveCatalogCache live_catalog_cache;
     NodeEditorLiveSnapshot live_snapshot;
 
     const std::string& item(const std::string& name, const ImRect& r) {
@@ -590,10 +589,9 @@ void BuilderPane::draw_body(const ImRect& area, BlueprintRuntime& runtime, const
         size_t edge_count = 0;
         const bool has_saved_layout = open_ && blueprint_has_node_editor_layout(open_->blueprint);
         if (graph_mode() && port_->ready()) {
-            d.live_snapshot = port_->live_snapshot(&d.live_catalog_cache);
+            d.live_snapshot = port_->live_snapshot();
         } else {
             d.live_snapshot = NodeEditorLiveSnapshot{};
-            d.live_catalog_cache.clear();
         }
         if (graph_mode() && open_) {
             d.graph.ensure_projected(open_->blueprint, open_->text, &pieces_, pieces_revision_, look.text_scale,
@@ -917,7 +915,7 @@ NodeEditorState* BuilderPane::graph_state() {
 }
 
 NodeEditorLiveSnapshot BuilderPane::graph_live_snapshot() const {
-    return port_->live_snapshot(draw_ ? &draw_->live_catalog_cache : nullptr);
+    return port_->live_snapshot();
 }
 
 // ---- Sources ------------------------------------------------------------------------------

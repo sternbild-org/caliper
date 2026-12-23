@@ -561,7 +561,7 @@ std::shared_ptr<const PageBlueprint> Session::page_blueprint() {
 // One reading of the instrument that the window shows, at `page`. A reading in which nothing changed
 // since the last one of `c` gives the frame of that one, the same object.
 PageRead Session::Impl::read_page(PageSnapshotCache& c, const ShownDocument& shown, const PageCursor& page,
-                                  std::shared_ptr<PageInputs>& slots) {
+                                  std::shared_ptr<PageInputs>& slots, const FrameGraph* graph) {
     const std::shared_ptr<const Document>& d = shown.doc;
     const blueprint::Blueprint* bp = shown.blueprint;
     select_document(c, shown);
@@ -644,8 +644,10 @@ PageRead Session::Impl::read_page(PageSnapshotCache& c, const ShownDocument& sho
         m.str(run_attachment);
         run_state = control->state();
         load_state = run_state->state;
-        if (run_state->attached)
-            if (ProgramHost* host = program_host.load()) load_shaders = program_compile_units(host->status(), *bp);
+        if (run_state->attached) {
+            if (graph) load_shaders = program_compile_units(graph->programs, *bp);
+            else if (ProgramHost* host = program_host.load()) load_shaders = program_compile_units(host->status(), *bp);
+        }
         // Only the parameters and actions that the blueprint's controls bind, which the page draws: the
         // read reaches no more of the run than the controls of the open instrument show.
         std::set<std::string> params, actions;
@@ -844,7 +846,7 @@ void list_sources(FrameCatalog& out, const Catalog& catalog, CatalogKind kind, c
 
 }  // namespace
 
-std::shared_ptr<const PreviewPage> Session::Impl::publish_preview(const ShownDocument& shown) {
+std::shared_ptr<const PreviewPage> Session::Impl::publish_preview(const ShownDocument& shown, const FrameGraph& graph) {
     const auto view = window_preview.lock();
     bool active = false;
     if (view && shown.doc && view->doc == shown.doc->id) {
@@ -869,7 +871,7 @@ std::shared_ptr<const PreviewPage> Session::Impl::publish_preview(const ShownDoc
         preview_pages->preview = view;
     }
     const ShownDocument preview{document, &document->blueprint, document->instrument_id};
-    auto read = read_page(*preview_pages, preview, PageCursor{}, preview_inputs);
+    auto read = read_page(*preview_pages, preview, PageCursor{}, preview_inputs, &graph);
     if (published && published->preview && published->preview->page == read.frame) return published->preview;
     return std::make_shared<const PreviewPage>(PreviewPage{view->id, std::move(read.blueprint), std::move(read.frame)});
 }
@@ -907,12 +909,38 @@ std::shared_ptr<const FrameApprovals> Session::Impl::read_approvals() {
     return next;
 }
 
+namespace {
+
+bool same_graph(const FrameGraph& a, const FrameGraph& b) {
+    // Neither program host has a change counter. Take its current sample on
+    // every frame with an active program, including its last report.
+    if (!a.programs.empty() || !b.programs.empty() || !a.draws.empty() || !b.draws.empty()) return false;
+    const auto& u = a.cursor;
+    const auto& v = b.cursor;
+    if (a.run != b.run || a.epoch != b.epoch || a.kept_steps != b.kept_steps ||
+        u.step != v.step || u.first != v.first || u.latest != v.latest || u.live != v.live ||
+        u.playing != v.playing || u.speed != v.speed) return false;
+    return std::equal(a.sources.begin(), a.sources.end(), b.sources.begin(), b.sources.end(),
+                      [](const KeptSource& x, const KeptSource& y) {
+        return x.id == y.id && x.first == y.first && x.last == y.last && x.steps == y.steps &&
+               x.requested == y.requested && x.bytes == y.bytes && x.note == y.note;
+    });
+}
+
+}  // namespace
+
 std::shared_ptr<const FrameSnapshot> Session::Impl::publish_frame() {
+    FrameGraph graph;
+    graph.epoch = history.epoch();
+    graph.run = history.run();
+    graph.sources = history.kept();
+    if (auto* host = program_host.load()) graph.programs = host->status();
+    if (auto* draw = draw_host.load()) graph.draws = draw->status();
     const ShownDocument shown = shown_document();
     PageRead read;
     if (shown.blueprint) {
         if (!published_pages) published_pages = std::make_shared<PageSnapshotCache>();
-        read = read_page(*published_pages, shown, PageCursor{}, page_inputs);
+        read = read_page(*published_pages, shown, PageCursor{}, page_inputs, &graph);
     } else {
         // No instrument shows. The frame and the panel forms of the last one go.
         published_pages.reset();
@@ -925,7 +953,7 @@ std::shared_ptr<const FrameSnapshot> Session::Impl::publish_frame() {
         if (d.staged) {
             if (!staged_pages) staged_pages = std::make_shared<PageSnapshotCache>();
             const ShownDocument draft{shown.doc, &d.blueprint, d.instrument_id};
-            auto staged = read_page(*staged_pages, draft, PageCursor{}, staged_inputs);
+            auto staged = read_page(*staged_pages, draft, PageCursor{}, staged_inputs, &graph);
             editor.blueprint = std::move(staged.blueprint);
             editor.page = std::move(staged.frame);
         } else {
@@ -942,10 +970,12 @@ std::shared_ptr<const FrameSnapshot> Session::Impl::publish_frame() {
         staged_pages.reset();
         staged_inputs.reset();
     }
+    graph.cursor = editor.page ? editor.page->cursor : history.cursor();
+    graph.kept_steps = editor.page ? editor.page->kept_steps.size() : history.kept_steps().size();
     auto tray = events->job_snapshot();
     auto approvals = read_approvals();
     auto permissions = read_permissions();
-    auto preview = publish_preview(shown);
+    auto preview = publish_preview(shown, graph);
     auto past = published ? published->history : nullptr;
     auto current = registry->history_snapshot();
     if (!past || &past->undo_stack() != &current.undo_stack())
@@ -967,7 +997,7 @@ std::shared_ptr<const FrameSnapshot> Session::Impl::publish_frame() {
         published->editor.document == editor.document && published->editor.page == editor.page &&
         published->history == past && published->history_job_open == moving &&
         published->catalog == palette && published->blueprint == read.blueprint && published->page == read.frame &&
-        published->journal_seq == journal_seq)
+        published->journal_seq == journal_seq && same_graph(*published->graph, graph))
         return published;
     auto next = std::make_shared<FrameSnapshot>();
     next->sequence = published ? published->sequence + 1 : 1;
@@ -977,6 +1007,7 @@ std::shared_ptr<const FrameSnapshot> Session::Impl::publish_frame() {
     next->permissions = std::move(permissions);
     next->approvals = std::move(approvals);
     next->jobs = std::move(tray);
+    next->graph = std::make_shared<const FrameGraph>(std::move(graph));
     next->preview = std::move(preview);
     next->history = std::move(past);
     next->history_job_open = moving;

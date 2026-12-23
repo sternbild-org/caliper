@@ -128,6 +128,7 @@
 #include <cstdint>
 #include <functional>
 #include <future>
+#include <map>
 #include <memory>
 #include <optional>
 #include <string>
@@ -324,6 +325,17 @@ struct PermissionErrors {
 struct PermissionCodeRules {
     std::size_t count = 0;
     AgentRule first;
+};
+
+// The node editor shares the page values and catalog. These are the
+// additional observations of the graph and the window's activity indicator.
+struct FrameGraph {
+    std::uint64_t epoch = 0;
+    std::string run;
+    CursorState cursor;
+    std::size_t kept_steps = 0;
+    std::vector<KeptSource> sources;
+    std::vector<ProgramStatus> programs, draws;
 };
 
 struct FrameApprovals {

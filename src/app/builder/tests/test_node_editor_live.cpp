@@ -1023,8 +1023,17 @@ TEST_CASE("node_editor_live: live rewiring on class_separation copy updates pane
     REQUIRE_MESSAGE(pane.graph_connect("source:accuracy_history", "out", "panel:live_curve", "y"),
                     pane.error().message);
     CHECK(read.wait_for(std::chrono::seconds(0)) != std::future_status::ready);  // The frame did not run it.
+    // The first read precedes the gesture. The next read sees both wires.
+    cb::CommandInvocation after;
+    after.name = "panel.data";
+    after.args = {{"panel", "live_curve"}};
+    after.origin = cb::CommandOrigin::mcp;
+    auto connected = queue.submit(std::move(after));
     queue.drain();
-    CHECK(read.get().result().at("data").at("lines").size() == 2);
+    CHECK(read.get().result().at("data").at("lines").size() == 1);
+    CHECK(connected.get().result().at("data").at("lines").size() == 2);
+    session.publish_frame();
+    pane.update();
     queue.bind_to_current_thread();
     REQUIRE_MESSAGE(pane.graph_disconnect("source:loss_history", "out", "panel:live_curve", "y"),
                     pane.error().message);
@@ -1076,7 +1085,7 @@ TEST_CASE("node_editor_live: live rewiring on class_separation copy updates pane
     check_panel_last_y(0.75);
 }
 
-TEST_CASE("node_editor_live: live_snapshot skips unannounced live describe and caches non-live describe until revision advances") {
+TEST_CASE("node_editor_live: the graph reads the published catalog across a revision change") {
     const fs::path ws = fresh_ws("catalog_cache");
     cb::SessionOptions opts;
     opts.review = cb::ReviewSettings{false, false, false, false, false};
@@ -1140,66 +1149,31 @@ panel = "tbl_panel"
     pane.set_build_mode(true);
 
     LiveHeadlessImGui ui(1280.0f, 800.0f);
-    // Warm up Build-mode palette caches (Primitives plans) in Canvas mode first so
-    // describe() counts below isolate Graph-mode live_snapshot() behavior cleanly.
     ui.draw_frame(pane);
     cat->reset_describe_counts();
-
-    // First Graph frame: non-live IDs are described once; unannounced live: IDs are never described.
     pane.set_graph_mode(true);
     ui.draw_frame(pane);
-    CHECK(cat->describe_count("live:unannounced_stream") == 0);
-    CHECK(cat->describe_count("live:loss") == 0);
-    CHECK(cat->describe_count("table:metrics") == 1);
-    CHECK(cat->describe_count("table:missing") == 1);
-    const int calls_after_first = cat->total_describe_calls();
-    CHECK(calls_after_first == 2);
-
-    // Steady-state Graph frames make zero additional catalog.describe() calls while catalog.revision() is unchanged.
-    for (int i = 0; i < 5; ++i) {
-        ui.draw_frame(pane);
-    }
-    CHECK(cat->describe_count("live:unannounced_stream") == 0);
-    CHECK(cat->describe_count("live:loss") == 0);
-    CHECK(cat->describe_count("table:metrics") == 1);
-    CHECK(cat->describe_count("table:missing") == 1);
-    CHECK(cat->total_describe_calls() == calls_after_first);
-
-    // Verify SessionBuilderPort::live_snapshot() default internal cache and revision invalidation.
     SessionBuilderPort port(session);
-    cat->reset_describe_counts();
-    const NodeEditorLiveSnapshot s1 = port.live_snapshot();
+    const auto first = session.frame_snapshot();
+    REQUIRE(first);
+    const auto s1 = port.live_snapshot();
     REQUIRE(s1.catalog.count("table:metrics") == 1);
-    REQUIRE(s1.catalog.at("table:metrics").rows.has_value());
-    CHECK(*s1.catalog.at("table:metrics").rows == 100u);
-    CHECK(cat->describe_count("live:unannounced_stream") == 0);
-    CHECK(cat->describe_count("live:loss") == 0);
-    CHECK(cat->describe_count("table:metrics") == 1);
-    CHECK(cat->describe_count("table:missing") == 1);
+    CHECK(s1.catalog.at("table:metrics").rows == 100u);
+    CHECK(s1.catalog.count("live:loss") == 1);
+    CHECK(s1.catalog.count("live:unannounced_stream") == 0);
+    CHECK(s1.catalog.count("table:missing") == 0);
+    CHECK(cat->total_describe_calls() == 0);
 
-    const NodeEditorLiveSnapshot s2 = port.live_snapshot();
-    REQUIRE(s2.catalog.count("table:metrics") == 1);
-    CHECK(*s2.catalog.at("table:metrics").rows == 100u);
-    CHECK(cat->describe_count("table:metrics") == 1);
-    CHECK(cat->describe_count("table:missing") == 1);
-
-    // Advancing catalog.revision() invalidates the cache and refreshes non-live metadata once.
     tbl.rows = 250;
     cat->set_entry(tbl);
-    const NodeEditorLiveSnapshot s3 = port.live_snapshot();
-    REQUIRE(s3.catalog.count("table:metrics") == 1);
-    REQUIRE(s3.catalog.at("table:metrics").rows.has_value());
-    CHECK(*s3.catalog.at("table:metrics").rows == 250u);
-    CHECK(cat->describe_count("live:unannounced_stream") == 0);
-    CHECK(cat->describe_count("live:loss") == 0);
-    CHECK(cat->describe_count("table:metrics") == 2);
-    CHECK(cat->describe_count("table:missing") == 2);
-
-    // Subsequent steady-state calls at the new revision stay cached.
-    const NodeEditorLiveSnapshot s4 = port.live_snapshot();
-    CHECK(*s4.catalog.at("table:metrics").rows == 250u);
-    CHECK(cat->describe_count("table:metrics") == 2);
-    CHECK(cat->describe_count("table:missing") == 2);
+    const auto next = port.live_snapshot();
+    REQUIRE(next.catalog.count("table:metrics") == 1);
+    CHECK(next.catalog.at("table:metrics").rows == 250u);
+    cat->reset_describe_counts();
+    const auto held = capture_node_editor_live_snapshot(*first);
+    CHECK(held.catalog.at("table:metrics").rows == 100u);
+    CHECK(port.live_snapshot().catalog.at("table:metrics").rows == 250u);
+    CHECK(cat->total_describe_calls() == 0);
     CHECK(ui.imgui_errors.empty());
 }
 

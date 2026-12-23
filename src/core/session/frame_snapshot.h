@@ -53,6 +53,7 @@ struct FrameCatalog {
 struct OpenBlueprint;
 struct FramePermissions;
 struct FrameApprovals;
+struct FrameGraph;
 struct JobEvent;
 class CommandHistory;
 
@@ -80,6 +81,7 @@ struct FrameSnapshot {
     std::shared_ptr<const FramePermissions> permissions;
     std::shared_ptr<const FrameApprovals> approvals;
     std::shared_ptr<const std::vector<JobEvent>> jobs;
+    std::shared_ptr<const FrameGraph> graph;
     EditorPage editor;
     std::shared_ptr<const PreviewPage> preview;
     std::uint64_t edit_version = 0;
