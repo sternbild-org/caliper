@@ -292,9 +292,8 @@ Docs and Deploy Pages run `python tools/check_site.py` after both builds. The ch
 `.github/workflows/docs.yml` validates documentation on pull requests and manual runs with dependencies pinned in `[project.optional-dependencies].docs` in `pyproject.toml`:
 
 - `sternbild-docs check-headings`: Rejects headings that break declarative Title Case rules.
-- `python tools/generate_mcp_reference.py --check`: Fails if `docs/reference/mcp-commands.md` drifts from `src/core/commands/command_table.json`.
 - `python tools/generate_piece_reference.py --check`: Fails if `docs/reference/piece-format.md` drifts from piece headers, validator checks, or JSON Schema.
-- `python tools/registry.py --check`: Fails if generated registry files or listed literal copies drift from `registry/`.
+- `python tools/registry.py --check` checks generated files and listed literal copies against `registry/`. This includes the C++ rows, JSON table, Python bindings, TypeScript types and [Caliper MCP Commands](../reference/mcp-commands.md) from `registry/commands.toml`.
 - `python tools/check_api_reference.py` checks that each public symbol has a reference page.
 - `python tools/check_doc_references.py`: Fails on broken links or anchors, stale paths, unknown commands or Caliper CLI subcommands, or unknown Python symbols in `docs/`, `AGENTS.md`, `CONTRIBUTING.md`, and `README.md`.
 - `python -m unittest -v` runs the files in `tests/commands/tools/`. They include the site generators, reference coverage and shared colors. Boundaries runs `test_boundaries.py`, because that file needs the linters.

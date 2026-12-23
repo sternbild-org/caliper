@@ -18,6 +18,7 @@ inline constexpr char kChromeless[] = "CALIPER_CHROMELESS";
 inline constexpr char kFontsDir[] = "CALIPER_FONTS_DIR";
 inline constexpr char kDisplayFont[] = "CALIPER_DISPLAY_FONT";
 inline constexpr char kHubFile[] = "CALIPER_HUB_FILE";
+inline constexpr char kApiToken[] = "CALIPER_API_TOKEN";
 inline constexpr char kApi[] = "CALIPER_API";
 inline constexpr char kAudio[] = "CALIPER_AUDIO";
 inline constexpr char kAudioBackend[] = "CALIPER_AUDIO_BACKEND";
