@@ -1530,11 +1530,8 @@ TEST_CASE("Live Stroke Evidence shares the watch refusal and recovery with the v
     const std::string sibling_problem = "No script is attached.";
     runtime.note_command_result(sibling, "run.set_param", cb::CommandResult::failure(
         "", cb::Error("run.not_attached", sibling_problem, sibling)), runtime.blueprint_generation());
-    session.set_page_notices([&runtime] {
-        std::map<std::string, cb::SnapshotNotice> notices;
-        for (const auto& [panel, refusal] : runtime.command_refusals()) notices[panel] = {refusal.first, refusal.second};
-        return notices;
-    });
+    session.publish_frame();
+    session.note_page_command(sibling, "run.set_param", cb::Error("run.not_attached", sibling_problem, sibling));
     auto snapshot = [&] {
         cb::CommandInvocation get;
         get.name = "page.snapshot";
@@ -1548,6 +1545,7 @@ TEST_CASE("Live Stroke Evidence shares the watch refusal and recovery with the v
     };
 
     draw();
+    session.note_page_command(pad, "run.eval", pen->notice());
     const auto refused = snapshot();
     REQUIRE(refused.frame->notices.count(pad) == 1);
     CHECK(refused.frame->notices.at(pad).command == "run.eval");
@@ -1558,7 +1556,6 @@ TEST_CASE("Live Stroke Evidence shares the watch refusal and recovery with the v
     SUBCASE("A snapshot precedes the first draw of another run") {
         history.select_run("replacement");
         CHECK(snapshot().frame->notices.empty());
-        session.set_page_notices(nullptr);
         return;
     }
     SUBCASE("A new edit clears the refusal") {
@@ -1569,13 +1566,13 @@ TEST_CASE("Live Stroke Evidence shares the watch refusal and recovery with the v
         sink.evaluation({Signal::Open, 9, lane, 2, 5});
     }
     draw();
+    session.note_page_command(pad, "run.eval", pen->notice());
     const auto cleared = snapshot();
     CHECK(cleared.frame_version != refused.frame_version);
     CHECK(cleared.frame->notices.count(pad) == 0);
     CHECK(runtime.panel_notice(pad).empty());
     REQUIRE(cleared.frame->notices.count(sibling) == 1);
     CHECK(cleared.frame->notices.at(sibling).error.message == sibling_problem);
-    session.set_page_notices(nullptr);
 }
 
 struct Upload final : UiSceneProvider {

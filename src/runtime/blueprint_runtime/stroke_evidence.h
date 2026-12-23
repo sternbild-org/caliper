@@ -105,6 +105,7 @@ public:
     std::optional<Request> submit(const std::string& panel);
     void admitted(std::shared_ptr<caliper_builder::EvaluationWatch> watch);
     void deferred(const std::optional<caliper_builder::EvaluationRoute>& blocked);
+    caliper_builder::Error notice() const;
     const std::string& problem() const { return problem_; }
     std::uint64_t revision() const { return revision_; }
     std::uint64_t gesture() const { return gesture_; }

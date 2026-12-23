@@ -204,11 +204,6 @@ struct BlueprintPage::Impl {
 
     std::unique_ptr<BlueprintTextures> textures = std::make_unique<BlueprintTextures>();
     std::unique_ptr<BlueprintRuntime> runtime;
-    // The session whose page.snapshot reads the runtime's refusals (Session::set_page_notices).
-    cb::Session* notices_session = nullptr;
-    ~Impl() {
-        if (notices_session && app && app->session() == notices_session) notices_session->set_page_notices(nullptr);
-    }
     std::unique_ptr<PageSource> source;
     cb::Session* bound = nullptr;   // the session `source` reads
 
@@ -251,7 +246,7 @@ struct BlueprintPage::Impl {
             }
             // The combined watch owns its notice. The terminal poll still updates its receipt.
             if (state == stroke::CommandState::current && !it->combined)
-                runtime->note_command_result(it->panel, it->name, result, it->generation);
+                session.note_page_command(it->panel, it->name, result.error);
             it = piece_commands.erase(it);
         }
     }
@@ -272,13 +267,17 @@ struct BlueprintPage::Impl {
             control_commands.push_back(std::move(sent));
         }
     }
-    void note_control_commands() {
+    void note_control_commands(cb::Session* session) {
         for (auto it = control_commands.begin(); it != control_commands.end();) {
             if (it->result.wait_for(std::chrono::seconds(0)) != std::future_status::ready) {
                 ++it;
                 continue;
             }
-            runtime->note_command_result(it->control, it->name, it->result.get(), it->generation);
+            const auto result = it->result.get();
+            if (session && it->generation == runtime->blueprint_generation())
+                session->note_page_command(it->control, it->name, result.error);
+            else if (!session)
+                runtime->note_command_result(it->control, it->name, result, it->generation);
             it = control_commands.erase(it);
         }
     }
@@ -1161,18 +1160,6 @@ struct BlueprintPage::Impl {
             // a script is attached, so they are read at each frame.
             cb::Session* ses = app ? app->session() : nullptr;
             LoadingRun loading_run(ses ? ses->run_control() : nullptr);
-            // Caliper Web's copy of this page shows the panels' refusals as this page does (page.snapshot).
-            if (ses != notices_session) {
-                if (ses) {
-                    BlueprintRuntime* rt = runtime.get();
-                    ses->set_page_notices([rt] {
-                        std::map<std::string, cb::SnapshotNotice> out;
-                        for (auto& [panel, refusal] : rt->command_refusals()) out[panel] = {refusal.first, refusal.second};
-                        return out;
-                    });
-                }
-                notices_session = ses;
-            }
             // The frame snapshot that the session published after the drain of this frame. A blueprint
             // from a file is not the instrument that the session shows.
             const std::shared_ptr<const cb::FrameSnapshot> snapshot = ses && !from_file ? ses->frame_snapshot() : nullptr;
@@ -1216,7 +1203,7 @@ struct BlueprintPage::Impl {
             ViewLoading loading(!building(), page_cover);
             ImGui::BeginDisabled(recovering);
             if (ses && !from_file) note_piece_commands(*ses, true);
-            note_control_commands();
+            note_control_commands(from_file ? nullptr : ses);
             if (widget) widget->frame(look, focused, /*keys=*/false);
             if (building()) {
                 // The builder's regions; it draws the runtime on its canvas,
@@ -1324,6 +1311,13 @@ struct BlueprintPage::Impl {
                         piece_commands.push_back(std::move(pending));
                     }
                     note_piece_commands(*ses);
+                    if (const auto* pen = runtime->stroke_controller(); pen && pen->bindings.combined && snapshot && snapshot->page) {
+                        const auto& panel = pen->bindings.pad;
+                        const auto saved = snapshot->page->notices.find(panel);
+                        const bool shown = saved != snapshot->page->notices.end() && saved->second.command == "run.eval";
+                        if (shown ? saved->second.error.message != pen->problem() : !pen->problem().empty())
+                            ses->note_page_command(panel, "run.eval", pen->notice());
+                    }
                     for (auto& fa : runtime->take_foreign_piece_approvals()) {
                         ses->submit_approve_foreign_piece(fa.target, fa.sha256);
                     }
@@ -2064,10 +2058,6 @@ void BlueprintPage::shutdown() {
     // The inline surface must discard the preview without a command because
     // the session is closed. The surface must go before its runtime.
     if (impl_->app) impl_->app->set_camera_seam(nullptr);   // camera.get and camera.set end with the page
-    // page.snapshot stops reading the runtime's refusals before the runtime goes.
-    if (impl_->notices_session && impl_->app && impl_->app->session() == impl_->notices_session)
-        impl_->notices_session->set_page_notices(nullptr);
-    impl_->notices_session = nullptr;
     if (impl_->widget) impl_->widget->surface().abandon();
     impl_->drop_widget();
     if (impl_->settings) impl_->settings->set_on_change(nullptr);

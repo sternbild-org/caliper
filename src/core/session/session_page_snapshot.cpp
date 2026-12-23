@@ -644,9 +644,9 @@ PageRead Session::Impl::read_page(PageSnapshotCache& c, const ShownDocument& sho
         m.i64(load_shaders->done);
         m.i64(load_shaders->total);
     }
-    std::map<std::string, SnapshotNotice> notices;
-    if (page_notices) notices = page_notices();
-    for (const auto& [panel, n] : notices) {
+    if (notice_document != pb.document || notice_run != run || notice_attachment != run_attachment)
+        page_notices.clear();
+    for (const auto& [panel, n] : page_notices) {
         m.str(panel);
         m.str(n.command);
         m.str(n.error.code);
@@ -761,7 +761,7 @@ PageRead Session::Impl::read_page(PageSnapshotCache& c, const ShownDocument& sho
         f.progress = std::move(progress);
         f.load_state = std::move(load_state);
         f.load_shaders = load_shaders;
-        f.notices = std::move(notices);
+        f.notices = page_notices;
         c.frame_version = m.hex();
         c.frame = std::make_shared<const PageFrame>(std::move(f));
         c.identity = identity.h;
@@ -803,6 +803,7 @@ std::shared_ptr<const FrameSnapshot> Session::Impl::publish_frame() {
         // No instrument shows. The frame and the panel forms of the last one go.
         published_pages.reset();
         page_inputs.reset();
+        page_notices.clear();
     }
     const std::uint64_t journal_seq = journal ? journal->last_seq() : 0;
     if (published && published->blueprint == read.blueprint && published->page == read.frame &&

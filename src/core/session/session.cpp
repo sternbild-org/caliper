@@ -821,10 +821,22 @@ void Session::set_page_run_transition(PageRunTransition transition) {
     impl_->page_run_transition.store(transition);
 }
 
-void Session::set_page_notices(std::function<std::map<std::string, SnapshotNotice>()> notices) {
+void Session::note_page_command(const std::string& panel, const std::string& command, const Error& error) {
     impl_->queue->check_sequence();
-    impl_->page_notices = std::move(notices);
+    const auto& frame = impl_->published;
+    if (!frame || !frame->page || error.code == caliper_codes::kCommandNeedsApproval) return;
+    impl_->queue->post_reply([im = impl_.get(), panel, command, error, document = frame->blueprint->document,
+                              run = frame->page->run, attachment = frame->page->run_attachment] {
+        if (im->notice_document != document || im->notice_run != run || im->notice_attachment != attachment)
+            im->page_notices.clear();
+        im->notice_document = document;
+        im->notice_run = run;
+        im->notice_attachment = attachment;
+        if (error) im->page_notices[panel] = {command, error};
+        else im->page_notices.erase(panel);
+    });
 }
+
 DrawStatusHost* Session::draw_host() const { return impl_->draw_host.load(); }
 void Session::reconcile_hosts() {
     impl_->queue->check_sequence();

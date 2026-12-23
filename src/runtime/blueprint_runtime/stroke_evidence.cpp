@@ -43,6 +43,11 @@ bool finite(const cb::TensorData& t) {
 
 }  // namespace
 
+cb::Error Controller::notice() const {
+    if (problem_.empty()) return {};
+    return {caliper_codes::kProgramResourcesUnavailable, problem_, bindings.pad};
+}
+
 std::optional<Bindings> Bindings::from(const cb::blueprint::Blueprint& bp) {
     if (bp.evaluation_owner.empty()) return {};
     struct Piece {

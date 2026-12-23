@@ -417,9 +417,6 @@ public:
     void set_program_host(ProgramHost* host);
     ProgramHost* program_host() const;
     void set_draw_host(DrawStatusHost* host);
-    // The refusals that the app's panels show for the last command that a piece of each panel sent,
-    // which page.snapshot carries to the browser's instrument page (page_snapshot.h). The app's
-    // instrument page gives them; null gives none. The frame thread sets and reads it.
     // The frame snapshot (frame_snapshot.h, design: Frame Snapshot). publish_frame() makes the snapshot
     // of the state after the commands that the session applied so far, and gives the last object again
     // when nothing changed. The app calls it one time in each frame, after the drain and before the
@@ -431,7 +428,8 @@ public:
     std::shared_ptr<const FrameSnapshot> frame_snapshot() const;
     enum class PageRunTransition { none, starting, failed };
     void set_page_run_transition(PageRunTransition transition);
-    void set_page_notices(std::function<std::map<std::string, SnapshotNotice>()> notices);
+    // The final reply of a piece command sets or clears its panel notice.
+    void note_page_command(const std::string& panel, const std::string& command, const Error& error);
     DrawStatusHost* draw_host() const;
 
     // Reconcile a newly attached host on the frame thread.

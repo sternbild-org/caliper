@@ -365,6 +365,23 @@ TEST_CASE("page.snapshot gives the open instrument and leaves out the parts that
     CHECK(edited.frame);
 }
 
+TEST_CASE("page.snapshot keeps a piece refusal until its next reply or a new run") {
+    Fixture f("page_snapshot_notice");
+    const auto before = f.snapshot(json::object());
+    f.s->note_page_command("rows", "run.pause", Error("run.not_attached", "No script is attached."));
+    const auto refused = f.snapshot({{"known_frame", before.frame_version}});
+    REQUIRE(refused.frame);
+    CHECK(refused.frame->notices.at("rows").command == "run.pause");
+    f.s->note_page_command("rows", "run.pause", {});
+    const auto cleared = f.snapshot({{"known_frame", refused.frame_version}});
+    REQUIRE(cleared.frame);
+    CHECK(cleared.frame->notices.empty());
+    CHECK_FALSE(refused.frame->notices.empty());
+    f.s->note_page_command("rows", "run.pause", Error("run.not_attached", "No script is attached."));
+    f.s->history().select_run("next");
+    CHECK(f.snapshot(json::object()).frame->notices.empty());
+}
+
 TEST_CASE("page.snapshot follows a publication until a change, a disconnect or session close") {
     Fixture f("page_snapshot_follow");
     const PageSnapshot first = f.snapshot({{"follow", true}});

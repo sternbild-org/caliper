@@ -361,7 +361,9 @@ struct Session::Impl {
     std::shared_ptr<const FrameSnapshot> published;
     std::shared_ptr<PageSnapshotCache> page_snapshots;
     std::shared_ptr<PageInputs> page_inputs, saved_inputs;
-    std::function<std::map<std::string, SnapshotNotice>()> page_notices;
+    std::map<std::string, SnapshotNotice> page_notices;
+    std::uint64_t notice_document = 0;
+    std::string notice_run, notice_attachment;
     CommandOutput run_cmd(const CommandContext& ctx);
     CommandOutput runner_cmd(const CommandContext& ctx);
     CommandOutput events_wait(const CommandContext& ctx);

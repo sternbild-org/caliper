@@ -2988,18 +2988,22 @@ struct BlueprintRuntime::UiPanelStates {
     }
 #endif
 
-    std::optional<CommandRefusal> command_refusal(const std::string& panel) const {
+    std::optional<CommandRefusal> command_refusal(const std::string& panel,
+                                                  const caliper_builder::PageFrame* frame = nullptr) const {
         const auto saved = command_refusals.find(panel);
 #ifndef __EMSCRIPTEN__
         if (const auto* pen = combined_stroke(); pen && panel == pen->bindings.pad) {
             // The watch owns run.eval until a new edit or route recovery clears its problem.
-            if (!pen->problem().empty())
-                return CommandRefusal{"run.eval", {caliper_codes::kProgramResourcesUnavailable, pen->problem(), panel}};
+            if (!pen->problem().empty()) return CommandRefusal{"run.eval", pen->notice()};
             if (saved != command_refusals.end() && saved->second.first == "run.eval") return std::nullopt;
         }
 #endif
-        if (saved == command_refusals.end()) return std::nullopt;
-        return saved->second;
+        if (saved != command_refusals.end()) return saved->second;
+        if (frame) {
+            const auto notice = frame->notices.find(panel);
+            if (notice != frame->notices.end()) return CommandRefusal{notice->second.command, notice->second.error};
+        }
+        return std::nullopt;
     }
 
     void retire_live() {
@@ -3507,7 +3511,7 @@ bool BlueprintRuntime::draw_control(const blueprint::Control& control, const ImR
         // A control has no title strip for the notice of a panel. It gives the same words where a
         // disabled control gives its reason.
         std::string notice;
-        if (const auto refusal = ui_states_->command_refusal(control.id);
+        if (const auto refusal = ui_states_->command_refusal(control.id, displayed_frame());
             refusal && ImGui::IsWindowHovered(ImGuiHoveredFlags_AllowWhenBlockedByActiveItem |
                                               ImGuiHoveredFlags_ChildWindows)) {
             notice = refused_line(*refusal);
@@ -4106,8 +4110,11 @@ void BlueprintRuntime::note_command_result(const std::string& panel_id, const st
 
 std::map<std::string, std::pair<std::string, caliper_builder::Error>> BlueprintRuntime::command_refusals() const {
     auto refusals = ui_states_->command_refusals;
+    if (const auto* frame = displayed_frame())
+        for (const auto& [panel, notice] : frame->notices)
+            refusals.try_emplace(panel, notice.command, notice.error);
     // A snapshot can precede the draw that retires a changed run or attachment.
-    if (!refusals.empty() && history_ && history_->run() != ui_states_->command_notice_run) refusals.clear();
+    if (!displayed_frame() && history_ && history_->run() != ui_states_->command_notice_run) refusals.clear();
 #ifndef __EMSCRIPTEN__
     if (const auto* pen = ui_states_->combined_stroke()) {
         const auto& panel = pen->bindings.pad;
@@ -5252,7 +5259,7 @@ void BlueprintRuntime::draw(const ImRect& area, const BlueprintLook& L) {
             // frame while newer data is pending, or else a complete frame or an explicit state.
             const ViewLoading::Reports reported = ViewLoading::reports();
             e.view.command_notice = {};
-            if (const auto refusal = ui_states_->command_refusal(lp.id)) {
+            if (const auto refusal = ui_states_->command_refusal(lp.id, displayed_frame())) {
                 const auto& [command, error] = *refusal;
                 e.view.command_notice = {PanelStateKind::error, refused_label(command), refused_reason(error)};
             }
