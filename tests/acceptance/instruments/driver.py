@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The driver of the instrument acceptance test and the instrument check.
 
-It starts sdk/python/caliper/examples/mnist.py in app mode, starts the hidden app on the script's stream link and caliper-mcp
+It starts sdk/python/caliper/examples/mnist.py in app mode, starts the hidden app on the script's control link and caliper-mcp
 as a child over stdio, and sends tests/acceptance/instruments/transcript.jsonl through the MCP tools. It waits on the
 script's output, on events and on published state, never for a fixed time. Without a window and
 without the network. Exit code 0 passes, 77 skips (no app, no torch, no Metal), 1 fails.
@@ -120,6 +120,15 @@ class Mcp:
         return command_answer(self.request, r["result"])
 
 
+def control_link(data, pid):
+    """The link with the right to control the script. The printed link only watches, and the stream file has this one."""
+    for path in (data / "streams").glob("*.json"):
+        record = json.loads(path.read_text())
+        if record["pid"] == pid:
+            return record["stream_url"]
+    raise Fail(f"no stream file names the script {pid}")
+
+
 def matches(event, want):
     return all(event.get(k) == v for k, v in want.items())
 
@@ -162,12 +171,16 @@ def run(a):
         )
         procs.append(script)
         sout = Lines(script.stdout, work / "script.log")
-        link = sout.wait_for(r"(https?://\S+)", 120, lambda: script.poll() is None).group(1)
+        # The script writes its stream file before it prints its link.
+        sout.wait_for(r"https?://\S+", 120, lambda: script.poll() is None)
 
         app_env = dict(env, CALIPER_TEST_APPROVALS=str(decisions), CALIPER_TEST_UI=UI_SCRIPT)
-        app = subprocess.Popen([a.app, "--hidden", "--url", link, "--api", "--api-port", "0"], env=app_env,
-                               stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+        app = subprocess.Popen([a.app, "--hidden", "--url", "-", "--api", "--api-port", "0"], env=app_env,
+                               stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
         procs.append(app)
+        # The link holds a token, thus it goes through the pipe and not into the command line.
+        app.stdin.write(control_link(work / "data", script.pid) + "\n")
+        app.stdin.close()
         aout = Lines(app.stdout, work / "app.log")
         sout.wait_for(r"^lr \S+ step \d+$", 120, lambda: script.poll() is None)   # attached and the loop runs
         api_file = work / "data" / "api.json"
