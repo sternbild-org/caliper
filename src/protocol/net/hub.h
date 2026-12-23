@@ -259,6 +259,10 @@ public:
     void run();
     // Any thread, and async-signal-safe: makes run() finish.
     void stop();
+    // App quit cannot wait for a remote viewer. A workspace change
+    // replaces only viewers and keeps the producer sockets and listener.
+    void abort();
+    void replace_viewers();
     bool stopping() const { return stop_.load(); }
 
     // Any thread: requests that the hub thread evict ended sessions, drop

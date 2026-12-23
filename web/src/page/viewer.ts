@@ -30,13 +30,14 @@ export function mountViewer(client: StreamClient, parts: PageParts, attach: (el:
     const s = client.state;
     const reconnecting = s !== 'ended' && !!client.reconnecting;
     const ended = s === 'ended' || (!reconnecting && client.session?.state === 'ended');
-    const text = ended ? 'ended' : reconnecting ? 'reconnecting' : s === 'open' ? 'connected' : 'connecting';
+    const lost = !ended && !reconnecting && client.session?.state === 'lost';
+    const text = ended ? 'ended' : lost ? 'lost' : reconnecting ? 'reconnecting' : s === 'open' ? 'connected' : 'connecting';
     parts.state.dataset.state = text;
     const label = parts.state.querySelector('.text');
     if (label) label.textContent = text;
     if (retry) retry.hidden = !reconnecting;
     parts.empty.textContent = ended ? 'The stream has ended.'
-      : reconnecting ? 'Reconnecting to the stream.'
+      : lost ? 'Producer connection lost' : reconnecting ? 'Reconnecting to the stream.'
         : s === 'open' ? 'No views yet.'
           : 'Connecting to the stream.';
     parts.empty.hidden = plates.size > 0;

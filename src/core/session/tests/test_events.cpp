@@ -62,7 +62,7 @@ struct FrameThread {
                 ++frames;
                 std::this_thread::sleep_for(std::chrono::milliseconds(1));   // one frame
             }
-            s.queue().shutdown(); // The owner must still exist to publish final replies.
+            s.queue().shutdown(End(EndReason::shutdown, "The test closed the queue.")); // The owner must still exist to publish final replies.
         });
     }
     ~FrameThread() {
@@ -352,23 +352,20 @@ TEST_CASE("events: the ring counts the callers it holds, by the kinds their filt
     CHECK(ring.waiting() == 0);
 }
 
-TEST_CASE("events: closing the session wakes a held wait_for_events and waits for it to leave") {
+TEST_CASE("events: session close joins an API reader after its first empty page") {
     auto s = open_session(fresh_dir("events-close") + "/workspace");
-    std::optional<CommandResult> got;
-    {
-        FrameThread frame(*s);
-        auto held = std::async(std::launch::async, [&] {
-            return wait_for_events(s->queue(), s->events(), wait_call({{"cursor", 0}, {"timeout_s", 60}}));
-        });
-        while (s->events().waiting() == 0) std::this_thread::yield();   // the wait is held
-        s->close();
-        CHECK(s->events().waiting() == 0);   // close() waited for the wait to leave the ring
-        // close() returns once ~EventWaitHold() runs, and std::async makes the future ready only
-        // after wait_for_events returns, which can be later. The test waits for that result.
-        got = held.get();
-    }
-    CHECK_FALSE(got->ok);
-    CHECK(got->error.code == "command.shutdown");
+    auto held = s->events().read_async(s->queue(), wait_call({{"cursor", 0}, {"follow", true}}),
+                                       std::make_shared<std::atomic<bool>>(false));
+    s->queue().wait_for_work();
+    REQUIRE(s->queue().drain() == 1);
+    s->close();
+    CHECK(s->events().waiting() == 0);
+    s.reset();
+    const auto got = held.get();
+    REQUIRE_MESSAGE(got.ok, got.error.message);
+    REQUIRE(got.result.at("events").size() == 1);
+    CHECK(got.result.at("events").front().at("kind") == "session");
+    CHECK(got.result.at("events").front().at("end") == "shutdown");
 }
 
 TEST_CASE("events: wait_for_events holds at most kMaxEventWaits calls and answers one more at once") {

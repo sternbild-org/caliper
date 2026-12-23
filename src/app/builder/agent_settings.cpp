@@ -26,7 +26,6 @@
 #include <mutex>
 #include <sstream>
 #include <string>
-#include <thread>
 
 #ifndef _WIN32
 #include <csignal>
@@ -1068,26 +1067,10 @@ struct ProbeShared {
     bool done = false;
     acp::RunResult result;
     bool cancel = false;     // the settings went or the app quits: end the child
-    std::int64_t pid = 0;    // the child's, while it runs and is not reaped
 };
 
-// Ends a probe's child and the processes it started, at once and without
-// waiting; its thread reaps it.
-void end_child(std::int64_t pid) {
-#ifndef _WIN32
-    if (pid <= 0) return;
-    ::kill(-(pid_t)pid, SIGKILL);   // its own process group
-    ::kill((pid_t)pid, SIGKILL);
-#else
-    (void)pid;
-#endif
-}
-
-// The probe's child, on the probe's own thread: run_process()'s reading loop,
-// which also ends the child when the settings ask it to. While it reads, the
-// child is never reaped, so its pid, published in `shared`, names it alone
-// and shutdown() may signal it from the frame thread; the pid is withdrawn
-// before this thread reaps it.
+// The worker owns the child until it reaps it. A cancel request reaches
+// the worker even if the child never writes another byte.
 void run_probe_child(const std::shared_ptr<ProbeShared>& shared, const acp::SpawnOptions& spawn,
                      int timeout_ms) {
     constexpr std::size_t kMaxOutput = 4u << 20;
@@ -1097,7 +1080,6 @@ void run_probe_child(const std::shared_ptr<ProbeShared>& shared, const acp::Spaw
         bool cancelled = false;
         {
             std::lock_guard<std::mutex> lock(shared->m);
-            shared->pid = p->pid();
             cancelled = shared->cancel;
         }
         p->close_stdin();
@@ -1134,11 +1116,10 @@ void run_probe_child(const std::shared_ptr<ProbeShared>& shared, const acp::Spaw
         }
         {
             std::lock_guard<std::mutex> lock(shared->m);
-            shared->pid = 0;
             cancelled = cancelled || shared->cancel;
         }
         if (cancelled || r.timed_out) {
-            r.status = p->terminate(2000);
+            r.status = p->terminate(acp::RunLimits{}.kill_grace_ms);
         } else {
             // Both streams closed: the child is ending. Wait for it within a
             // bounded reaping window, and end it if the settings go meanwhile.
@@ -1152,7 +1133,7 @@ void run_probe_child(const std::shared_ptr<ProbeShared>& shared, const acp::Spaw
                 }
                 if (c || watchdog.expired()) {
                     r.timed_out = !c;
-                    r.status = p->terminate(2000);
+                    r.status = p->terminate(acp::RunLimits{}.kill_grace_ms);
                     break;
                 }
             }
@@ -1323,7 +1304,6 @@ struct AgentSettings::FeatureInstallShared {
     std::mutex m;
     std::atomic<bool> cancel{false};
     bool done = false;
-    std::int64_t pid = 0;   // active child pid while running and not yet reaped
     Kind kind = Kind::feature;
     bool from_first_launch = false;
     std::string feature_id;
@@ -1350,15 +1330,9 @@ struct AgentSettings::FeatureInstallShared {
         acp::RunResult r;
         std::unique_ptr<acp::Process> p = acp::Process::spawn(spawn, &r.error);
         if (p) {
-            bool cancelled = false;
-            {
-                std::lock_guard<std::mutex> lock(shared->m);
-                cancelled = shared->cancel.load();
-                if (!cancelled) shared->pid = p->pid();
-            }
+            bool cancelled = shared->cancel.load();
             if (cancelled) {
-                end_child(p->pid());
-                r.status = p->terminate(0);
+                r.status = p->terminate(acp::RunLimits{}.kill_grace_ms);
             } else {
                 p->close_stdin();
                 const auto deadline =
@@ -1401,26 +1375,20 @@ struct AgentSettings::FeatureInstallShared {
                     }
                     cancelled = shared->cancel.load();
                 }
-                {
-                    std::lock_guard<std::mutex> lock(shared->m);
-                    shared->pid = 0;
-                    cancelled = cancelled || shared->cancel.load();
-                }
-                if (cancelled) {
-                    r.status = p->terminate(0);
-                } else if (r.timed_out) {
-                    r.status = p->terminate(2000);
+                cancelled = cancelled || shared->cancel.load();
+                if (cancelled || r.timed_out) {
+                    r.status = p->terminate(acp::RunLimits{}.kill_grace_ms);
                 } else {
                     const auto reap_deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
                     while (!p->wait_for(50, &r.status)) {
                         if (shared->cancel.load()) {
                             cancelled = true;
-                            r.status = p->terminate(0);
+                            r.status = p->terminate(acp::RunLimits{}.kill_grace_ms);
                             break;
                         }
                         if (std::chrono::steady_clock::now() >= reap_deadline) {
                             r.timed_out = true;
-                            r.status = p->terminate(2000);
+                            r.status = p->terminate(acp::RunLimits{}.kill_grace_ms);
                             break;
                         }
                     }
@@ -1471,7 +1439,6 @@ struct AgentSettings::DemoActionShared {
     std::mutex m;
     std::atomic<bool> cancel{false};
     bool done = false;
-    std::int64_t pid = 0;   // active child pid while running and not yet reaped
     Kind kind = Kind::install;
     std::string demo_id;
     std::string demo_title;
@@ -1502,15 +1469,6 @@ struct AgentSettings::DemoActionShared {
         opts.override_runtime_dir = runtime_dir;
         opts.override_catalog_path = demo_catalog_path;
         opts.cancel = &shared->cancel;
-        opts.on_child_pid = [shared](std::int64_t child_pid) {
-            std::lock_guard<std::mutex> lock(shared->m);
-            if (child_pid > 0 && shared->cancel.load()) {
-                end_child(child_pid);
-                shared->pid = 0;
-            } else {
-                shared->pid = child_pid;
-            }
-        };
         opts.on_progress = [shared](const std::string& line) {
             const std::string clean = sanitize_single_line(line);
             if (clean.empty()) return;
@@ -1619,12 +1577,12 @@ void AgentSettings::start(Options o) {
         ollama_detect_ = shared;
         const std::string url = options_.ollama_detect_url;
         const int timeout_ms = options_.ollama_detect_timeout_ms;
-        std::thread([shared, url, timeout_ms] {
+        workers_.start([shared, url, timeout_ms] {
             LocalOllamaOffer found = probe_local_ollama(url, timeout_ms, &shared->cancel);
             std::lock_guard<std::mutex> lock(shared->m);
             if (!shared->cancel.load()) shared->offer = std::move(found);
             shared->done = true;
-        }).detach();
+        });
     }
     if (has_demos_source()) {
         refresh_features();
@@ -1800,7 +1758,7 @@ void AgentSettings::refresh_features() {
     const std::string installer_script = options_.installer_script;
     const std::string home_dir = options_.setup_home_dir;
     const std::string demo_catalog_path = options_.demo_catalog_path;
-    std::thread([shared, probe_setup, runtime_dir, installer_script, home_dir, demo_catalog_path] {
+    workers_.start([shared, probe_setup, runtime_dir, installer_script, home_dir, demo_catalog_path] {
         if (shared->cancel.load()) {
             std::lock_guard<std::mutex> lock(shared->m);
             shared->done = true;
@@ -1828,7 +1786,7 @@ void AgentSettings::refresh_features() {
             shared->demo_error = std::move(demo_err);
         }
         shared->done = true;
-    }).detach();
+    });
 }
 
 void AgentSettings::refresh_demos() { refresh_features(); }
@@ -1877,9 +1835,9 @@ bool AgentSettings::install_cli() {
     shared->kind = FeatureInstallShared::Kind::cli;
     shared->feature_title = "caliper command";
     feature_install_ = shared;
-    std::thread([shared, spawn, runtime_dir, installer_script, home_override, demo_catalog_path] {
+    workers_.start([shared, spawn, runtime_dir, installer_script, home_override, demo_catalog_path] {
         FeatureInstallShared::run(shared, spawn, runtime_dir, installer_script, home_override, demo_catalog_path);
-    }).detach();
+    });
     return true;
 }
 
@@ -1931,9 +1889,9 @@ bool AgentSettings::install_runtime() {
     shared->from_first_launch = from_first_launch;
     shared->feature_title = "Python environment";
     feature_install_ = shared;
-    std::thread([shared, spawn, runtime_dir, installer_script, home_override, demo_catalog_path] {
+    workers_.start([shared, spawn, runtime_dir, installer_script, home_override, demo_catalog_path] {
         FeatureInstallShared::run(shared, spawn, runtime_dir, installer_script, home_override, demo_catalog_path);
-    }).detach();
+    });
     return true;
 }
 
@@ -1985,9 +1943,9 @@ bool AgentSettings::install_feature(const std::string& id) {
     shared->feature_id = target->id;
     shared->feature_title = target->title;
     feature_install_ = shared;
-    std::thread([shared, spawn, runtime_dir, installer_script, home_override, demo_catalog_path] {
+    workers_.start([shared, spawn, runtime_dir, installer_script, home_override, demo_catalog_path] {
         FeatureInstallShared::run(shared, spawn, runtime_dir, installer_script, home_override, demo_catalog_path);
-    }).detach();
+    });
     return true;
 }
 
@@ -2039,9 +1997,9 @@ bool AgentSettings::remove_feature(const std::string& id) {
     shared->feature_id = target->id;
     shared->feature_title = target->title;
     feature_install_ = shared;
-    std::thread([shared, spawn, runtime_dir, installer_script, home_override, demo_catalog_path] {
+    workers_.start([shared, spawn, runtime_dir, installer_script, home_override, demo_catalog_path] {
         FeatureInstallShared::run(shared, spawn, runtime_dir, installer_script, home_override, demo_catalog_path);
-    }).detach();
+    });
     return true;
 }
 
@@ -2115,9 +2073,9 @@ bool AgentSettings::start_demo_action(const DemoStatus& target, int kind_code, c
     shared->demo_title = target.spec.title;
     shared->progress = initial_progress;
     demo_action_ = shared;
-    std::thread([shared, runtime_dir, installer_script, home_override, demo_catalog_path, probe_setup] {
+    workers_.start([shared, runtime_dir, installer_script, home_override, demo_catalog_path, probe_setup] {
         DemoActionShared::run(shared, runtime_dir, installer_script, home_override, demo_catalog_path, probe_setup);
-    }).detach();
+    });
     return true;
 }
 
@@ -2369,7 +2327,7 @@ void AgentSettings::run_probe(std::vector<std::string> extra, bool list_only) {
     runner_->list_key = list_key(c);
     runner_->for_key = probe_key(c);
     const int timeout = options_.probe_timeout_ms;
-    std::thread([shared = runner_->shared, spawn, timeout] { run_probe_child(shared, spawn, timeout); }).detach();
+    workers_.start([shared = runner_->shared, spawn, timeout] { run_probe_child(shared, spawn, timeout); });
 }
 
 void AgentSettings::list_models() {
@@ -2959,19 +2917,11 @@ void AgentSettings::shutdown() {
         feature_probe_.reset();
     }
     if (feature_install_) {
-        {
-            std::lock_guard<std::mutex> lock(feature_install_->m);
-            feature_install_->cancel.store(true);
-            end_child(feature_install_->pid);
-        }
+        feature_install_->cancel.store(true);
         feature_install_.reset();
     }
     if (demo_action_) {
-        {
-            std::lock_guard<std::mutex> lock(demo_action_->m);
-            demo_action_->cancel.store(true);
-            end_child(demo_action_->pid);
-        }
+        demo_action_->cancel.store(true);
         demo_action_.reset();
     }
     installing_step_.clear();
@@ -2982,12 +2932,12 @@ void AgentSettings::shutdown() {
     demo_progress_.clear();
     if (runner_ && runner_->shared) {
         // A probe still running: its child, which may hold the key in its
-        // environment, ends now; its thread reaps it. Nothing here waits.
+        // environment, ends now. Its worker needs the mutex to report exit.
         std::lock_guard<std::mutex> lock(runner_->shared->m);
         runner_->shared->cancel = true;
-        end_child(runner_->shared->pid);
     }
     runner_.reset();
+    workers_.join();
 }
 
 // ---- the ImGui side -----------------------------------------------------------------------

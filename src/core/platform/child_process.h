@@ -46,7 +46,7 @@ struct ChildSpec {
 
 class ChildProcess {
 public:
-    // Does not end the process: the owner ends it first (kill(), then wait()).
+    // The owner requests an orderly end and collects the exit status first.
     virtual ~ChildProcess() = default;
     // The process id.
     virtual std::int64_t pid() const = 0;
@@ -64,9 +64,8 @@ public:
     // TerminateJobObject on its job. Nothing on POSIX once it ended, because
     // its process group id may then name another group.
     virtual void kill() = 0;
-    // Waits at most `timeout_ms` for the end; true with the exit code when it
-    // ended.
-    virtual bool wait(int timeout_ms, std::int64_t* exit_code) = 0;
+    // A caller that has no other work waits for the kernel's exit status.
+    virtual bool wait(std::int64_t* exit_code) = 0;
 };
 
 // Starts the child; null with *error ("The program ... could not start: ...")

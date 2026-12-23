@@ -917,9 +917,6 @@ def drive(args) -> dict:
                 pids.update(pids_of(ws / "mnist.py"))
             except Exception:
                 pass
-            deadline = time.monotonic() + 10.0
-            while any(alive(pid) for pid in pids) and time.monotonic() < deadline:
-                time.sleep(0.1)
             left = [pid for pid in pids if alive(pid)]
             end_processes(*left)
             if left and primary_exc is None:

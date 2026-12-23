@@ -36,12 +36,16 @@ CommandOutput SessionHost::check_blueprint(const blueprint::Blueprint& blueprint
     return check_blueprint(blueprint, panels, width, height);
 }
 
+CommandOutput SessionHost::app_detach(const std::string&) {
+    return fail(caliper_codes::kCommandNotAvailable, "This host has no live attachment.");
+}
+
 CommandOutput SessionHost::app_stop_instrument(const std::string&) {
     return fail(caliper_codes::kCommandNotAvailable, "This host has no instrument process.");
 }
 
 const std::vector<std::string>& session_host_commands() {
-    static const std::vector<std::string> names = {"app.info",      "app.instruments", "app.launch", "app.stop_instrument", "panel.render",
+    static const std::vector<std::string> names = {"app.info",      "app.instruments", "app.launch", "app.detach", "app.stop_instrument", "panel.render",
                                                    "blueprint.check", "capture.frame", "camera.get",   "camera.set"};
     return names;
 }
@@ -643,8 +647,8 @@ Session::Open Session::open(const std::string& workspace, SessionOptions options
                                            const JournalEvent& e) {
             // The journal appends after the command's handler returned, so
             // the open blueprint is not locked here.
-            // A producer request has no document changes to reconcile.
-            if (is_run_control(e.name)) {
+            // Run controls and Detach have no document changes to reconcile.
+            if (is_run_control(e.name) || e.name == "app.detach") {
                 if (app) app(e);
                 return;
             }
@@ -673,43 +677,6 @@ Session::Open Session::open(const std::string& workspace, SessionOptions options
         if (Error e = im.registry->add_all(command_table())) {
             out.error = e;
             return out;
-        }
-        {
-            CommandDescriptor d;
-            d.name = "provenance.approve";
-            d.brief = "Approves a reviewed piece or program hash in a foreign blueprint.";
-            d.summary = "Approves a reviewed program hash in a foreign blueprint.";
-            d.mutates = true;
-            d.destructive = false;
-            d.agents = false;
-            d.effect = CommandEffect::edit;
-            d.args = json{
-                {"type", "object"},
-                {"additionalProperties", false},
-                {"required", {"target", "sha256"}},
-                {"properties",
-                 {{"target",
-                   {{"type", "string"},
-                    {"pattern", "^program:[a-z][a-z0-9_-]{0,63}$"},
-                    {"description", "The reviewed program target as program:<id>."}}},
-                  {"sha256",
-                   {{"type", "string"},
-                    {"pattern", "^[0-9a-f]{64}$"},
-                    {"description",
-                     "The 64-character lowercase hexadecimal SHA-256 hash of the reviewed piece or program."}}}}}};
-            d.result = json{
-                {"type", "object"},
-                {"additionalProperties", false},
-                {"required", {"approved", "target", "sha256"}},
-                {"properties",
-                 {{"approved", {{"type", "boolean"}, {"description", "Whether the target hash is approved."}}},
-                  {"target", {{"type", "string"}, {"description", "The approved program target."}}},
-                  {"sha256", {{"type", "string"}, {"description", "The approved SHA-256 hash."}}}}}};
-            d.examples = {{{"target", "program:demo"}, {"sha256", std::string(64, 'a')}}};
-            if (Error e = im.registry->add(std::move(d))) {
-                out.error = e;
-                return out;
-            }
         }
         im.registry->set_journal(im.journal.get());
         Impl* raw = &im;
@@ -752,6 +719,20 @@ Session::Open Session::open(const std::string& workspace, SessionOptions options
             [raw](const CommandContext& ctx, const ResourceClaims& claims, JobPlan plan) {
                 return raw->jobs->prepare_history(raw->queue->token(), ctx, claims, std::move(plan));
             }});
+        // The jobs give the first three close steps. The session states its own end.
+        im.queue->close_steps().ended = [raw](const DrainToken&, const End& end) {
+            raw->events->push(session_end_event(end));
+        };
+        im.registry->bind("session.close", [raw](const CommandContext& ctx) {
+            if (!ctx.invocation.local_window())
+                return CommandOutput::fail(Error(caliper_codes::kCommandNotAllowed,
+                                                 "Only the app window or the owner of the session closes it.", "origin"));
+            const bool quit = ctx.invocation.args.value("end", "normal") == "shutdown";
+            End end(quit ? EndReason::shutdown : EndReason::normal,
+                    ctx.invocation.args.value("reason", quit ? "The owner of the session ended."
+                                                            : "The person closed the workspace."));
+            return CommandOutput::ok({{"closing", raw->queue->close(*ctx.drain, std::move(end))}});
+        });
         im.registry->bind("job.cancel", [raw](const CommandContext& ctx) {
             const auto job = ctx.invocation.args.at("job").get<std::uint64_t>();
             if (!raw->jobs->allows(job, ctx.invocation))
@@ -900,6 +881,15 @@ void Session::set_host(std::shared_ptr<SessionHost> host) {
         return h ? h->app_launch(str_arg(ctx.invocation.args, "id"), ctx.invocation)
                  : fail(caliper_codes::kCommandNotBound, "app.launch needs the app.");
     });
+    im.registry->bind("app.detach", [raw](const CommandContext& ctx) {
+        const auto& inv = ctx.invocation;
+        const bool browser = inv.origin == CommandOrigin::ui && inv.client == "browser" && !inv.connection.empty();
+        if (!inv.local_window() && !browser)
+            return fail(caliper_codes::kCommandNotAllowed, "Only the app window or its browser session can detach.", "origin");
+        auto h = raw->current_host();
+        return h ? h->app_detach(str_arg(inv.args, "attachment"))
+                 : fail(caliper_codes::kCommandNotBound, "The command needs the app.");
+    });
     im.registry->bind("app.stop_instrument", [raw](const CommandContext& ctx) {
         auto h = raw->current_host();
         return h ? h->app_stop_instrument(str_arg(ctx.invocation.args, "id"))
@@ -1026,7 +1016,8 @@ void Session::close() {
         if (impl_->closed) return;
         impl_->closed = true;
     }
-    if (impl_->queue) impl_->queue->shutdown();
+    // A host that closed the queue with session.close finds it shut down here.
+    if (impl_->queue) impl_->queue->shutdown(End(EndReason::shutdown, "The owner released the session."));
     else if (impl_->registry) impl_->registry->stop_commands();
     if (impl_->state_writer) impl_->state_writer->close();
     // Only the creator closes the ring. A failed open may share it with

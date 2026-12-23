@@ -32,12 +32,16 @@ std::vector<Session*> Hub::Impl::ordered_sessions() {
     return v;
 }
 
-wire::Sessions Hub::Impl::sessions_msg() {
+wire::Sessions Hub::Impl::sessions_msg(bool with_ends) {
     wire::Sessions m;
     Json list = Json::array();
     for (Session* s : ordered_sessions()) {
         Json e = s->identity.to_json();
-        e.set("state", s->live ? CALIPER_NET_SESSION_LIVE : CALIPER_NET_SESSION_ENDED);
+        // Older codecs accept only live and ended. Never give them the
+        // new state, even on the first directory after a viewer connects.
+        const bool lost = with_ends && !s->live && !s->bye_reason;
+        e.set("state", s->live ? CALIPER_NET_RUN_LIVE : lost ? CALIPER_NET_RUN_LOST : CALIPER_NET_RUN_ENDED);
+        if (with_ends && !s->live) e.set("end", s->bye_reason.value_or(CALIPER_NET_RUN_LOST));
         e.set("views", (uint64_t)s->views.size());
         Json caps = Json::array();
         for (const auto& x : s->capabilities) {
@@ -52,12 +56,17 @@ wire::Sessions Hub::Impl::sessions_msg() {
 }
 
 void Hub::Impl::broadcast_sessions() {
-    std::vector<uint8_t> b;
-    if (!wire::encode(sessions_msg(), &b)) return;
-    auto shared = std::make_shared<const Bytes>(std::move(b));
-    for (auto& kv : peers)
-        if (kv.second.role == Peer::Role::Viewer && !kv.second.closing)
-            offer_sessions(kv.second, shared);
+    SharedBytes legacy, stated;
+    for (auto& [conn, peer] : peers) {
+        if (peer.role != Peer::Role::Viewer || peer.closing) continue;
+        auto& shared = peer.cap_session_ends ? stated : legacy;
+        if (!shared) {
+            std::vector<uint8_t> bytes;
+            if (!wire::encode(sessions_msg(peer.cap_session_ends), &bytes)) return;
+            shared = std::make_shared<const Bytes>(std::move(bytes));
+        }
+        offer_sessions(peer, shared);
+    }
 }
 
 // VIEWS for one viewer: the item spaces of 3.1 only to a viewer that

@@ -1,6 +1,6 @@
 # Scene and State Tools
 
-An agent edits scenes, cameras, state variables, selections, controls, the time cursor, annotations, and layout locks in the open blueprint of Caliper App with the tools on this page and [Caliper MCP](mcp-server.md). The builder pages describe what each key does. This page lists the tools, their arguments, and their answers. Exact schemas live in the command table, and `tools/list` serves them.
+An agent edits scenes, cameras, state variables, selections, controls, the time cursor, annotations, and layout locks in the open blueprint of Caliper App with the tools on this page and [Caliper MCP](mcp-server.md). The builder pages describe what each key does. This page says what the tools are for and how they behave. [Tools](mcp-server.md#tools) says where to read the arguments, the result and the codes of each tool.
 
 ## Tool Kinds
 
@@ -21,52 +21,42 @@ A tool is an edit, a change or a read. An edit changes the open blueprint. It ha
 
 ## Entity Commands
 
-`entity_set` takes `panel`, `entity` and `dry_run`. The entity is a table with a `path` and the other keys of an [entity](../builder/scene-entities.md#entity-table). The command creates the entity or replaces the entity with the same path. `entity_remove` takes `panel`, `path` and `dry_run`. Both answer with `panel`, `diff`, `warnings` and `applied`. A panel that is not a scene panel fails with `entity.not_scene_panel`, and an unknown path fails with `entity.not_found`.
+The entity is a table with a `path` and the other keys of an [entity](../builder/scene-entities.md#entity-table). `entity_set` creates the entity or replaces the entity with the same path, and `entity_remove` removes it. Both work only on a scene panel. [Scene Entity Commands](../reference/mcp-commands.md#scene-entity-commands) lists the arguments.
 
-`panel_data` of a scene panel gives, for each entity, the arrays as slots with `shape`, `min`, `max` and values. The `x` and `y` slots of a surface hold the axes. A wrong shape or length shows as the code `entity.shape` or `entity.length`, and an entity without data as `entity.no_data`. `panel_render` of a scene panel draws the entities and the anchors of markers, but not the texts of annotations. `capture_frame` shows the texts.
+`panel_data` of a scene panel gives the arrays of each entity as slots. The `x` and `y` slots of a surface hold the axes. A wrong shape or length shows as the code `entity.shape` or `entity.length`, and an entity without data as `entity.no_data`. `panel_render` of a scene panel draws the entities and the anchors of markers, but not the texts of annotations. `capture_frame` shows the texts.
 
 ## Camera Commands
 
-`camera_get` takes `panel` and answers with the `orbit` and the saved `views`, at most 16. `camera_set` takes `panel` and either `view`, the name of a saved view, or `orbit`, a table with `target`, `distance`, `azimuth` and `elevation`, and answers with the orbit after the move. `camera_save` takes `panel`, `name` and `dry_run`. It reads the current orbit from the app, writes it into the option `views` and records it in the journal. The commands fail with `camera.not_scene_panel` for another panel, and `camera_set` fails with `camera.unknown_view` for an unknown name. `camera_save` fails with `camera.no_orbit` when no app view gives an orbit. All three need the app.
+`camera_get` reads the current orbit and the saved cameras of a scene panel. `camera_set` moves the camera to a saved one or to an orbit that you give. `camera_save` reads the current orbit from the app, writes it into the option `views` and records it in the journal. All three need the app, and `camera_save` fails when no app view gives an orbit. [Camera Commands](../reference/mcp-commands.md#camera-commands) lists the arguments.
 
 ## State Commands
 
-`state_create` takes `id` and `type`, and optionally `title`, `default`, `min`, `max`, `choices`, `x` and `dry_run`. `state_patch` takes `id` and `set`, an object with the keys to change. `state_remove` takes `id`. The three answer with `id`, `diff`, `warnings` and `applied`.
+`state_create`, `state_patch` and `state_remove` edit the declaration of a variable in the blueprint. `state_set` changes only the current value, and it makes the same `state` event as a control does. `state_get` reads the variables with their writers and readers. A writer or a reader is the place in the blueprint, such as `panel[0].options.select`.
 
-`state_set` takes `id` and `value` and answers with `value` and `previous`. It makes the same `state` event as a control does. `state_get` takes `ids` or none and answers with `states`: for each one the `id`, the `type`, the `value`, the `default`, the `writers` and the `readers`. A writer or a reader is the place in the blueprint, such as `panel[0].options.select`.
-
-| Code | Cause |
-|---|---|
-| `state.exists` | A state variable with the id exists |
-| `state.not_found` | No state variable has the id |
-| `state.in_use` | A reference, a control or a pick reads or writes the variable |
-| `state.bad_value` | The value does not fit the type, the bounds or the choices |
-| `state.read_only` | The state variable is `cursor` |
+A variable that a reference, a control or a pick uses cannot be removed. The variable `cursor` is read-only. [State Variable Commands](../reference/mcp-commands.md#state-variable-commands) lists the arguments.
 
 ## Selection Commands
 
-`selection_set` takes `panel` and one of three forms: `entity` with `index`, `program` with `item`, or `clear`. The form with `program` picks the element `item` of the item map of a program that draws a piece in the panel, at the cursor. Its answer holds `program`, `item`, `step`, `fields` and `index`, as [Pieces](pieces.md#selection-and-picking) describes. It makes the same `pick` event, the same fields and the same state writes as a person's pick, with the origin of the caller. For a surface, `index` is `row * columns + column` in the grid of the entity. The answer holds `fields`, the [pick fields](../builder/scene-entities.md#pick-fields), or null. `selection_get` takes `panel` and answers with the fields of the last pick. A missing item fails with `selection.bad_item`. A `program` that the blueprint lacks fails with `program.not_found`, and a piece without an item map fails with `program.bad_pick`.
+`selection_set` picks an item in a panel in one of two ways, or it clears the selection. The first way names an entity and the index of its item. The second way names a program and an element of its item map, at the cursor, as [Pieces](pieces.md#selection-and-picking) describes. The command makes the same `pick` event, the same fields and the same state writes as a person's pick, with the origin of the caller. For a surface, the index is `row * columns + column` in the grid of the entity. `selection_get` reads the [pick fields](../builder/scene-entities.md#pick-fields) of the last pick. [Selection Commands](../reference/mcp-commands.md#selection-commands) lists the arguments.
 
 ## Control Set
 
-`control_set` takes `id` and `value`. The value fits the kind of the control: a number, a boolean, a text, `[lo, hi]` for a range, or a list for a group with `multiple`. The tool works on a control that is bound to `value` or to a state, and it makes the same `control` event as a person's edit. It answers with the value that the control holds now. A control that is bound to a parameter, an action, an intervention or the run fails with `control.not_settable`. Those targets have their own tools: `run_set_param`, `run_action`, `run_pause` and `intervene_set`.
+`control_set` sets the number of a slider that is bound to `value` or to a state. It makes the same `control` event as a person's edit, and it answers with the value that the slider holds now. A control that is bound to a parameter, an action, the run or the cursor refuses the call. Those targets have their own tools: `run_set_param`, `run_action`, `run_pause` and `cursor_set`.
 
 ## Cursor Commands
 
-`cursor_get` answers with `cursor` and `sources`. The cursor has `step`, `first`, `latest`, `live`, `playing` and `speed`. Each source that keeps steps has an `id`, the `first` and `last` step it keeps, the number of `steps` it keeps, the number it `requested`, its `bytes` and a `note`, which is null unless the budget shortened the source. A blueprint that keeps no steps fails with `cursor.no_history`, and so does a move that holds the cursor.
+`cursor_get` reads the cursor and the steps that each source keeps. A source has a note when the budget shortened it. `cursor_get` also works while no source keeps a step, but the app then refuses a move that holds the cursor.
 
-`cursor_set` takes any of `step`, `live`, `playing` and `speed`. A step outside the kept steps goes to the nearest kept step, and the answer gives the step that the cursor took. `cursor_step` takes `count`, from -1,000 to 1,000 and not 0, and moves the cursor over that many kept steps. Both answer with `cursor`. A held cursor changes `panel_data`: its `data.cursor` states the step or the window, and the `version` changes.
+`cursor_set` moves the cursor to a step, follows the newest step, or plays. A step outside the kept steps goes to the nearest kept step, and the answer gives the step that the cursor took. `cursor_step` moves the cursor over a number of kept steps, forward or back. A held cursor changes `panel_data`: its `data.cursor` states the step or the window, and the version changes. [Step Cursor Commands](../reference/mcp-commands.md#step-cursor-commands) lists the arguments.
 
 ## Annotation Commands
 
-`annotation_set` takes `panel`, `annotation` and `dry_run`. The annotation is a table with an `id`, a `kind` and the keys of that [kind](../builder/annotations.md#annotation-table). The command creates it or replaces the annotation with the same id. `annotation_remove` takes `panel`, `id` and `dry_run`. Both answer with `panel`, `diff`, `warnings` and `applied`. An unknown id fails with `annotation.not_found`.
+The annotation is a table with an `id`, a `kind` and the keys of that [kind](../builder/annotations.md#annotation-table). `annotation_set` creates it or replaces the annotation with the same id, and `annotation_remove` removes it. [Annotation Commands](../reference/mcp-commands.md#annotation-commands) lists the arguments.
 
 ## Layout Lock
 
-`layout_lock` takes `locked` (`true` or `false`) and optional `dry_run`. It answers with `locked`, `warnings`, `diff` and `applied`. When `locked` is `true`, every panel and control becomes non-closable, and `panel_create`, `panel_remove`, `control_create`, `control_remove`, `layout_place` and `layout_set` fail with `layout.locked`.
-
-`panel_create`, `panel_patch`, `control_create` and `control_patch` also accept `closable`. Set `closable` to `false` to protect a single component even when the layout is unlocked. A remove command on a component with `closable = false` fails with `panel.not_closable` or `control.not_closable`.
+`layout_lock` locks or unlocks the whole layout. While the layout is locked, every panel and control is non-closable, and the tools that add, remove or move a panel or a control fail. The key `closable` of a panel or a control protects a single component even when the layout is unlocked. [Layout Lock](../builder/blueprint-format.md#layout-lock) and [Non-Closable Components](../builder/blueprint-format.md#non-closable-components) describe both keys.
 
 ## Events
 
-The tools make the events that [Run Control and Events](run-control-and-events.md#events) lists. A wait with `events_wait` on the kinds `pick`, `state`, `control` and `cursor` is the way to know that a change reached the instrument. An agent reads `panel_data` after the event, because the version of the data changes when its inputs change.
+The tools make the events that [Run Control and Events](run-control-and-events.md#events) describes. A wait with `events_wait` on the kinds `pick`, `select`, `state`, `control`, `cursor` and `blueprint` is the way to know that a change reached the instrument. An agent reads `panel_data` after the event, because the version of the data changes when its inputs change.

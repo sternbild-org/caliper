@@ -57,7 +57,7 @@ A refusal before the worker starts goes directly from `accepted` to `failed`.
 Exactly one of `done`, `failed` and `cancelled` ends the job.
 A cancel request alone cannot confirm an end because the worker can still fail.
 A worker that returns without a cancellation check reports success unless it fails.
-If the session detaches a worker, the job reports `failed` with the reason.
+A session close waits for each worker to report its end.
 A clear or eviction sends `removed` because the tray no longer contains that job.
 
 A new progress value replaces the previous one for that job and gets a new sequence number.
@@ -68,6 +68,9 @@ A child process can also combine progress reports between updates.
 
 The app reports the page, workspace name, instrument and attachment together.
 An attachment can remain active on another page.
+The app window and the browser session use `app.detach` to end that attachment.
+The `run` event reports `attached` as false and `end` as `normal`.
+The producer can continue to send data to other viewers.
 The workspace name excludes the local path because every command client can read the stream.
 
 <!-- BEGIN generated state events -->
@@ -85,6 +88,7 @@ The workspace name excludes the local path because every command client can read
 | `job` | `progress` | Fraction complete, as caliper.jobs.v1 specifies. Zero before the first report. |
 | `job` | `message` | Last progress message from the job. |
 | `job` | `reason` | Cause of failure or cancellation. Empty on success. For a command job, only the submitter of the command and the person receive it. |
+| `job` | `end` | Why the job, managed run or session ended. Empty before the end of a job. Values are `normal`, `cancelled`, `shutdown`, `replaced`, `error`, `lost`. |
 | `job` | `command` | Name of the command for a command job. |
 | `job` | `result` | Output of a successful command job. Only the submitter of the command and the person receive it. The command table defines its schema in job_result. |
 | `job` | `code` | Refusal code if the command failed or was cancelled. Only the submitter of the command and the person receive it. |
@@ -402,30 +406,33 @@ The folder has one frame per message type, a few more for sections and options, 
 
 ## Close Codes
 
-The producer decides when a direct run ends. A standalone script calls `caliper.finish()` after its last update because cleanup can also follow an error. In a managed run, `caliper.finish()` keeps the model available at its last step. The checkpoint must execute the approved `caliper.stop` action because a queued reply confirms only receipt. The flush must report zero pending snapshots because any other result leaves delivery unconfirmed.
+The producer decides when a direct run ends. An orderly close or normal interpreter exit sends `normal`. A stop request or interrupt sends `cancelled`. An exception sends `error` with the fault. A second stop requests an abort. The first reason stands.
 
 At close, `caliper.serve()` checks delivery for each attached viewer. For a complete transfer, the final samples, run state and action replies precede BYE. Only BYE `normal` with WebSocket code 1000 confirms completion to the native viewer. The viewer needs both because a replacement also uses 1000 and the connection can fail after BYE.
+
+A close sends queued output in order before BYE and the close frame. An abort discards output that did not start. If a message is incomplete, the socket closes without a close frame because another message cannot replace its tail. Otherwise the sender attempts BYE and the close frame without a wait. The [local result](../development/owners-and-ends.md#connections) keeps the first request and reports delivery separately.
 
 RFC 6455 section 7.4.1 assigns 1000 to a connection that served its purpose and 1001 to a peer that goes away. The receiver reports 1005 for a close frame without a code and 1006 for a connection loss without a close frame. Neither peer sends these codes.
 
 The viewer response applies to Caliper App and Caliper Viewer after the first attachment. Before that attachment, the native viewer reports a connection failure and stops. After a hub restart or socket loss, it tries to reconnect because the producer can [resume the session](../python/stream-links.md#producer-connection).
 
-The hub keeps the viewer connection open when the producer disconnects. It lists the session as `ended` in SESSIONS and the viewer keeps the last frames. This state alone does not confirm a complete transfer.
+The hub keeps the viewer connection open when the producer disconnects. A viewer can announce `session_ends` in HELLO. The hub confirms that capability in WELCOME. With that capability, the run list gives the producer BYE reason in `end` for an `ended` session. Without BYE, the hub reports state `lost` and end `lost`, even after a socket close with code 1000. A producer that resumes its session restores state `live` and clears `end`.
 
-Caliper JS ends its connection after any BYE or a close with code 1000, 1001, 4000, 4001 or 4002. After other unexpected closes it tries to reconnect.
+Older viewers receive `ended` in both cases because their codecs accept only `live` and `ended`. The viewer keeps the last frames in both cases. This state alone cannot confirm a complete transfer.
+
+Caliper JS checks the same BYE and close pairs as the native viewer. A protocol refusal with code 4000, 4001 or 4002 also ends the connection. After other unexpected closes it tries to reconnect.
 
 The table pairs each Caliper Net close code with its [header](#header-listing) name because both peers must use the same value. RFC 6455 section 7.4.1 defines codes 1002 and 1008, which have no Caliper Net name. A fatal ERROR can precede a close without BYE. If a peer already started an error close, shutdown preserves that code.
 
 | Event | Owner | BYE Reason | Close Code | Native Viewer Response |
 |---|---|---|---|---|
-| Standalone `caliper.finish()` and complete delivery | Direct producer | `normal` | 1000 `CALIPER_NET_CLOSE_NORMAL` | Keeps the `ended` state and last frames. Does not reconnect. |
-| Approved `caliper.stop` at a checkpoint and complete delivery | Direct producer | `normal` | 1000 `CALIPER_NET_CLOSE_NORMAL` | Keeps the `ended` state and last frames. Does not reconnect. |
-| Pending data, failed flush, incomplete delivery or active exception | Direct producer | `shutdown` | 1001 `CALIPER_NET_CLOSE_GOING_AWAY` | Reconnects. |
-| Server shutdown or cleanup without a completion signal | Direct producer | `shutdown` | 1001 `CALIPER_NET_CLOSE_GOING_AWAY` | Reconnects. |
-| Server closes before the first attachment | Direct producer | `shutdown` | 1001 `CALIPER_NET_CLOSE_GOING_AWAY` | Reports the failure and stops. |
+| Orderly close or interpreter exit | Producer | `normal` | 1000 `CALIPER_NET_CLOSE_NORMAL` | Keeps the last frames. Does not reconnect. |
+| First stop or interrupt | Producer | `cancelled` | 1001 `CALIPER_NET_CLOSE_GOING_AWAY` | Keeps the last frames. |
+| Exception | Producer | `error` | 1001 `CALIPER_NET_CLOSE_GOING_AWAY` | Keeps the last frames. |
+| Owner destruction without close | Producer | `shutdown` if possible | 1001 `CALIPER_NET_CLOSE_GOING_AWAY` | Reconnects. An abort can prevent delivery of both frames. |
 | Hub shutdown | Hub | `shutdown` | 1001 `CALIPER_NET_CLOSE_GOING_AWAY` | Reconnects to the hub. |
 | Producer sends a normal goodbye to the hub | Producer | `normal` | 1000 `CALIPER_NET_CLOSE_NORMAL` | Stays connected to the hub. Keeps the last frames of the `ended` session. |
-| Native sender closes its connection to the hub | Native producer | `shutdown` | 1001 `CALIPER_NET_CLOSE_GOING_AWAY` | Stays connected to the hub. Keeps the last frames of the `ended` session. |
+| Native sender disconnects from the hub without a run close | Native producer | `shutdown` | 1001 `CALIPER_NET_CLOSE_GOING_AWAY` | Stays connected to the hub. Keeps the last frames of the `ended` session. |
 | Loss of the producer connection to the hub | Neither peer | None | None (1006 reported) | Stays connected to the hub. The session can resume. |
 | New producer connection for the same live session | Hub, on the old connection | `replaced` | 1000 `CALIPER_NET_CLOSE_NORMAL` | Stays attached to the session. |
 | Viewer detaches and closes its socket | Viewer | `normal` | 1000 `CALIPER_NET_CLOSE_NORMAL` | Does not reconnect. The run can continue. |

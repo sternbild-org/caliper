@@ -408,13 +408,13 @@ CommandHistory CommandRegistry::history_snapshot() const {
 }
 
 CommandRegistry::HistoryState CommandRegistry::history_state(std::size_t limit) const {
-    std::lock_guard<std::recursive_mutex> lock(mutex_);
+    const auto history = history_snapshot();
     HistoryState s;
-    s.can_undo = history_.can_undo();
-    s.can_redo = history_.can_redo();
-    s.undo = history_.undo_summaries(limit);
-    s.redo = history_.redo_summaries(limit);
-    s.bytes = history_.bytes();
+    s.can_undo = history.can_undo();
+    s.can_redo = history.can_redo();
+    s.undo = history.undo_summaries(limit);
+    s.redo = history.redo_summaries(limit);
+    s.bytes = history.bytes();
     return s;
 }
 
@@ -442,10 +442,10 @@ ApprovalNote CommandRegistry::ask_notes(const CommandDescriptor& d, const Comman
 }
 
 bool CommandRegistry::record_request(const CommandInvocation& inv, bool changed) const {
-    // A producer change belongs in the journal but cannot undo a document edit or clear redo.
+    // Run controls and Detach belong in the journal and leave document history intact.
     // Slider motion previews the edit. Only the final value is a completed request.
     if (inv.parameter_drag) return false;
-    if (is_run_control(inv.name)) return true;
+    if (is_run_control(inv.name) || inv.name == "app.detach") return true;
     return changed || (journal_ && journal_->options().include_read_only);
 }
 

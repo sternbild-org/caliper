@@ -21,6 +21,7 @@
 #include <vector>
 
 #ifndef _WIN32
+#include "core/platform/stop_group.h"
 #include <fcntl.h>
 #include <poll.h>
 #include <signal.h>
@@ -226,14 +227,6 @@ bool move_above_stdio(ScopedFd& fd) {
     return true;
 }
 
-void kill_and_reap(pid_t pid) {
-    if (pid <= 0) return;
-    ::kill(-pid, SIGKILL);
-    int status = 0;
-    while (::waitpid(pid, &status, 0) < 0 && errno == EINTR) {
-    }
-}
-
 bool run_probe_python(const std::string& python_exe,
                       const std::vector<std::string>& modules,
                       std::string* output) {
@@ -372,7 +365,7 @@ bool run_probe_python(const std::string& python_exe,
 
     read_fd.reset();
     if (failed) {
-        kill_and_reap(pid);
+        caliper::stop_group(pid);
         output->clear();
         return false;
     }
@@ -394,7 +387,7 @@ bool run_probe_python(const std::string& python_exe,
         std::this_thread::sleep_for(std::chrono::milliseconds(2));
     }
     if (!reaped) {
-        kill_and_reap(pid);
+        caliper::stop_group(pid);
         output->clear();
         return false;
     }

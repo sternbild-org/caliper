@@ -80,18 +80,18 @@ Error write_change(const fs::path& root, const InstrumentChange& change, bool re
     return change_instrument_files(root, from ? &*from : nullptr, to ? &*to : nullptr, history, published);
 }
 
-void apply_change(std::shared_ptr<Document>& doc, InstrumentChange& change, bool reverse, Error& e,
-                  const SessionOptions& options) {
+void apply_change(Session::Impl& owner, InstrumentChange& change, bool reverse, Error& e) {
     const auto& from = reverse ? change.after : change.before;
     const auto& to = reverse ? change.before : change.after;
     const auto* old_files = from ? &*from : nullptr;
     const auto* new_files = to ? &*to : nullptr;
     if (e) {
         e.message = "Caliper published " + new_files->id + " and could not remove " + old_files->id + ". " + e.message;
-        if (options.on_instrument_warning) options.on_instrument_warning(e.message);
+        if (owner.options.on_instrument_warning) owner.options.on_instrument_warning(e.message);
         else std::fprintf(stderr, "%s\n", e.message.c_str());
-    } else if (doc) {
-        if (doc.use_count() != 1) doc = std::make_shared<Document>(*doc);
+    } else if (owner.doc) {
+        owner.edit_document();
+        auto& doc = owner.doc;
         update_home(doc->instrument_id, doc->path, doc->id, change.detached_doc, old_files, new_files);
         update_home(doc->displayed_instrument_id, doc->displayed_path, doc->id, change.detached_display, old_files, new_files);
     }
@@ -118,7 +118,7 @@ void Session::Impl::bind_instrument_undo() {
         [root = ws(), scope = options.scope_instrument_evaluations](const json& fields, bool undo,
                                                                     JobControl& control, StoreWriter*) -> UndoWorked {
             std::error_code ec;
-            caliper_workspace::WorkspaceLock workspace_lock(root, ec);
+            caliper_workspace::WorkspaceLock workspace_lock(root, ec, {}, true, &control);
             if (ec) return {Error(caliper_codes::kSessionIo, "The workspace could not be locked: " + ec.message()), {}};
             InstrumentChange change{read_saved(fields.at("before")), read_saved(fields.at("after")),
                                     fields.at("detached_doc").get<std::uint64_t>(),
@@ -133,7 +133,7 @@ void Session::Impl::bind_instrument_undo() {
         [this](json& kept, bool undo, std::any& data) -> Error {
             auto& replayed = std::any_cast<ReplayedFiles&>(data);
             std::lock_guard<std::mutex> lock(doc_mutex);
-            apply_change(doc, replayed.change, undo, replayed.error, options);
+            apply_change(*this, replayed.change, undo, replayed.error);
             history.retain_depths(std::move(replayed.depths));
             if (options.on_instruments_changed) options.on_instruments_changed();
             if (replayed.error) return replayed.error;
@@ -156,7 +156,7 @@ CommandOutput Session::Impl::instrument_file_command(const CommandContext& ctx) 
     auto work = [](auto inputs, JobControl& control) -> CommandJobs::Reply {
         auto [root, copy, remove, source, target, digest, origin, scope, title] = std::move(inputs);
         std::error_code ec;
-        caliper_workspace::WorkspaceLock workspace_lock(root, ec);
+        caliper_workspace::WorkspaceLock workspace_lock(root, ec, {}, true, &control);
         if (ec) return fail(caliper_codes::kSessionIo, "The workspace could not be locked: " + ec.message());
         if (!copy)
             if (Error e = writable_instrument(root, source)) return CommandOutput::fail(e);
@@ -180,7 +180,7 @@ CommandOutput Session::Impl::instrument_file_command(const CommandContext& ctx) 
                      depths = saved_history_depths(root.u8string(), scope)](const DrainToken&, Session::Impl& owner, CommandOutput& result) mutable {
             std::lock_guard<std::mutex> lock(owner.doc_mutex);
             // A partially published rename also needs a warning and a rescan.
-            apply_change(owner.doc, change, false, result.error, owner.options);
+            apply_change(owner, change, false, result.error);
             owner.history.retain_depths(std::move(depths));
             if (owner.options.on_instruments_changed) owner.options.on_instruments_changed();
             if (!result.error)

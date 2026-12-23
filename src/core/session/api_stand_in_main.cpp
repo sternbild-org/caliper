@@ -259,7 +259,7 @@ int main(int argc, char** argv) {
     ::close(wake[0]);
     ::close(wake[1]);
     remove_api_file(api_file);
-    session.queue().shutdown();
+    session.queue().shutdown(End(EndReason::shutdown, "The owner of the session ended."));
     server.stop();
     session.close();
     std::fprintf(stderr, "caliper-builder-host: stopped\n");

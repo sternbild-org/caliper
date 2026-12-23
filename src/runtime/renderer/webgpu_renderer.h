@@ -47,7 +47,7 @@ public:
 
     uint64_t tex_create_rgba8(int w, int h) override;
     bool tex_upload_rgba8(uint64_t tex, const void* data, int w, int h) override;
-    void tex_release(uint64_t tex) override;
+    void retire_texture(uint64_t tex) override;
     uint64_t tex_imtexture_id(uint64_t tex) override;
 
     // Not in the browser renderer: a browser has no device tensors (every

@@ -580,6 +580,7 @@ PythonScriptResult run_python_script(const PythonScriptRun& run, const PythonPro
     so.cwd = run.output_dir;
     so.new_process_group = true;
     acp::RunLimits rl;
+    rl.control = run.control;
     const int timeout_s = std::min(std::max(run.timeout_s, 1), kPythonMaxTimeoutS);
     rl.timeout_ms = timeout_s * 1000;
     rl.max_output_bytes = process.max_output_bytes;

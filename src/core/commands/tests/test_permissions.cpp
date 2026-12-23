@@ -105,7 +105,7 @@ TEST_CASE("every command of the table says what it does, and the classes agree w
         CHECK(cmd(name).effect == CommandEffect::read);
     // design/gpu-programs.md: programs are edits of the open blueprint,
     // and an intervention acts on the running script.
-    for (const char* name : {"program.create", "program.patch", "program.remove"})
+    for (const char* name : {"program.create", "program.patch", "program.remove", "provenance.approve"})
         CHECK(cmd(name).effect == CommandEffect::edit);
     for (const char* name : {"program.status", "piece.check", "piece.list", "piece.show", "program.read",
                              "intervene.points", "intervene.list"})

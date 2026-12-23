@@ -129,7 +129,9 @@ TEST_CASE("two write jobs on the loader store run in the order of their admissio
 
 TEST_CASE("a job that is cancelled before its start ends on the drain at once") {
     Bench bench("claims-cancel");
-    const auto first = bench.job("loader.create", {{"text", points_recipe}});
+    const auto receipt = bench.submit("loader.create", {{"text", points_recipe}});
+    REQUIRE(receipt.ok);
+    const auto first = receipt.result.at("job").get<std::uint64_t>();
     const auto second = bench.job("loader.run", {{"id", "points"}});
     SUBCASE("while it waits for its claims") {
         CHECK(bench.submit("job.cancel", {{"job", second}}).result.at("requested") == true);
@@ -149,6 +151,10 @@ TEST_CASE("a job that is cancelled before its start ends on the drain at once") 
         // withdrawn leg has no effect when the worker reaches it.
         REQUIRE(bench.legs.size() == 2);
         bench.run_leg();
+        const auto followed = bench.session->follow_job(receipt);
+        CHECK(followed.error.code == "command.cancelled");
+        CHECK(command_result_to_json(followed) == command_result_to_json(bench.end(first)));
+        CHECK(bench.states(first) == std::vector<std::string>{"accepted", "cancelled"});
         CHECK(bench.session->store().list().empty());
         bench.run_leg();
         CHECK(bench.end(second).error.code == "loader.not_found");
@@ -249,6 +255,37 @@ TEST_CASE("a job command during a history job gets command.busy and does not sav
     const auto saved = bench.job("instrument.save", {{"id", "draft"}});
     bench.run_leg();
     CHECK_MESSAGE(bench.end(saved).ok, bench.end(saved).error.message);
+}
+
+TEST_CASE("the close of a session ends a job that waits and completes a job past its commit point on the worker") {
+    Bench bench("claims-close");
+    const auto import = bench.job("data.import", {{"paths", {"points.csv"}}}, "drop");
+    bench.run_leg();
+    REQUIRE(bench.end(import).ok);
+    REQUIRE(bench.submit("blueprint.new", json::object(), "drop").ok);
+    // The drain applied the document record of the undo at its commit point.
+    // The loader record waits for the worker.
+    const auto undo = bench.job("history.undo");
+    CHECK_FALSE(bench.session->open_blueprint());
+    const auto query = bench.job("data.query", {{"sql", "SELECT 1"}});
+    auto& queue = bench.session->queue();
+
+    REQUIRE(bench.submit("session.close").result.at("closing") == true);
+    // The query ended in the turn of the close. The undo is half made, thus
+    // it keeps its leg, and the drain returned without running that leg.
+    CHECK(bench.end(query).error.code == "command.cancelled");
+    CHECK(bench.ring->snapshot({{EventKind::job}, {}, query}).events.back().fields.at("end") == "shutdown");
+    CHECK(queue.is_closing());
+    CHECK(bench.session->store().list().size() == 1);
+    CHECK(bench.submit("history.list").error.code == "command.shutdown");
+    // The worker completes the undo. The drain that applies its reply completes the close.
+    while (!bench.legs.empty()) bench.run_leg();
+    CHECK(queue.is_shut_down());
+    REQUIRE_MESSAGE(bench.end(undo).ok, bench.end(undo).error.message);
+    CHECK(bench.ring->snapshot({{EventKind::job}, {}, undo}).events.back().fields.at("end") == "normal");
+    CHECK(bench.session->store().list().empty());
+    const auto all = bench.ring->read(0, {}, 1000);
+    CHECK(all.events.back().kind == EventKind::session);
 }
 
 TEST_CASE("an undo of a step with a document record and a loader record moves both, in order") {
