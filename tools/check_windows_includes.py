@@ -68,8 +68,12 @@ MACOS_ONLY = {
     "src/compute/live/tests/test_live_posix.cpp",
     "src/runtime/live/live_core.cpp",
     "src/runtime/live/live_attach.cpp",
-    # Windows maps named sections and excludes the POSIX session targets.
+    # The Windows job uses the release preset without Python bindings.
     "sdk/python/src/_live.cpp",
+    "sdk/python/src/_netio.cpp",
+    # The sidecar fixtures and the run controls require POSIX.
+    "tests/commands/conformance_main.cpp",
+    "tests/commands/test_inline_chat_e2e.cpp",
     "tests/commands/test_run_controls.cpp",
     "tests/interface/test_live.cpp",
     "tests/interface/test_live_controls.cpp",
@@ -94,7 +98,6 @@ OFF_ON_WINDOWS = (
     "src/core/platform/child_process_posix.cpp",
     "src/core/platform/child_process_win.cpp",
     "src/core/platform/fd_io_posix.cpp",
-    "src/core/platform/subprocess.cpp",
     "src/core/platform/subprocess_posix.cpp",
     "src/core/platform/spawn_mac.cpp",
     "src/core/platform/pipe_mac.cpp",
@@ -111,6 +114,8 @@ OFF_ON_WINDOWS = (
     "tests/support/builder/test_main.cpp",
     "tests/support/live_attention_producer.cpp",
     "tests/commands/test_api_commands.cpp",
+    "tests/commands/test_command_claims.cpp",
+    "tests/commands/test_job_events.cpp",
     "tests/interface/test_app_live.cpp",
     "tests/interface/test_app_route.cpp",
     "tests/commands/test_app_session.cpp",
@@ -119,8 +124,21 @@ OFF_ON_WINDOWS = (
 
 
 def off_on_windows(rel: str) -> bool:
-    # The host also uses these workspace file operations when the builder is off.
-    if rel in {"src/core/workspace/workspace_files.cpp", "src/app/builder/demo_files.cpp"}:
+    # The app builds its stubs and the agent platform tests use the key store
+    # and the digest even when the builder is off.
+    if rel in {
+        "src/core/workspace/workspace_files.cpp",
+        "src/core/commands/sha256.cpp",
+        "src/agent/sidecar/key_store.cpp",
+        "src/app/builder/demo_files.cpp",
+        "src/app/builder/app_providers.cpp",
+        "src/app/builder/app_session.cpp",
+        "src/app/builder/approval_cards.cpp",
+        "src/app/builder/blueprint_page.cpp",
+        "src/app/builder/chat_pane.cpp",
+        "src/app/builder/demo_navigation.cpp",
+        "src/app/builder/instrument_actions.cpp",
+    }:
         return False
     return any(rel == p or (p.endswith("/") and rel.startswith(p)) for p in OFF_ON_WINDOWS)
 
@@ -128,6 +146,12 @@ def off_on_windows(rel: str) -> bool:
 # Windows-only translation units, each with the macOS translation unit whose
 # include paths and definitions it shares (its target's).
 WINDOWS_ONLY = {
+    "src/agent/acp/platform/channel_win.cpp": "src/agent/acp/platform/channel_posix.cpp",
+    "src/agent/acp/tests/platform/test_spawn_win.cpp": "src/agent/acp/tests/platform/test_jsonrpc_posix.cpp",
+    "src/agent/sidecar/platform/store_unsupported.cpp": "src/agent/sidecar/key_store.cpp",
+    "src/agent/sidecar/tests/platform/test_store_unsupported.cpp": "src/agent/sidecar/tests/test_key_store.cpp",
+    "src/core/platform/subprocess_win.cpp": "src/core/platform/subprocess.cpp",
+    "src/compute/device/cuda/tests/stream.cpp": "src/compute/device/tests/conformance.cpp",
     "src/runtime/renderer/platform/backend_win.cpp": "src/runtime/renderer/platform/backend_mac.cpp",
     "src/runtime/instrument_process/platform/surface_unsupported.cpp": "src/app/main.cpp",
     "src/cli/platform/tools_win.cpp": "src/cli/platform/tools_posix.cpp",
@@ -200,7 +224,7 @@ INSTRUMENT_DONORS = ["examples/hello_world/hello_world.cpp"]
 # Standalone example instruments checked in addition to any already in compile_commands.json.
 EXAMPLE_INSTRUMENTS = ("examples/hello_world", "examples/mnist")
 EXTRA_DEFINES = ["WIN32", "_WINDOWS", "_MBCS", "VK_USE_PLATFORM_WIN32_KHR", "IMGUI_IMPL_VULKAN_USE_VOLK"]
-MACOS_DEFINES = {"CALIPER_HAVE_METAL", "MA_NO_RUNTIME_LINKING"}
+MACOS_DEFINES = {"CALIPER_HAVE_METAL", "CALIPER_WITH_BUILDER", "MA_NO_RUNTIME_LINKING"}
 
 # ---- the stand-in headers -----------------------------------------------------------------
 CXX_STD = """algorithm any array atomic barrier bit bitset charconv chrono codecvt compare complex
@@ -363,7 +387,7 @@ def write_standins(base: str) -> list[str]:
     # Windows handles, direct views and the CPU LibTorch package.
     for name, source in {
         "settings_file.h": "src/app/shell/platform/settings_win.h",
-        "caliper/detail/torch_device.hpp": "sdk/cpp/src/platform/torch_win.hpp",
+        "caliper/detail/torch_device.hpp": "sdk/cpp/src/platform/torch_host.hpp",
         "caliper/adapters/detail/pool.hpp": "sdk/instrument/platform/pool_cpu.hpp",
         "caliper/adapters/detail/queue.hpp": "sdk/instrument/platform/queue_cpu.hpp",
         "mnist_environment.hpp": "examples/mnist/platform/environment_win.hpp",
@@ -381,7 +405,7 @@ def write_standins(base: str) -> list[str]:
 def first_party(path: str) -> bool:
     rel = os.path.relpath(path, ROOT)
     parts = rel.split(os.sep)
-    return not rel.startswith("..") and "third_party" not in parts and "_deps" not in parts
+    return not rel.startswith("..") and not {".venv", "third_party", "_deps"}.intersection(parts)
 
 
 def flags_of(entry: dict, build: str) -> tuple[list[str], str]:
