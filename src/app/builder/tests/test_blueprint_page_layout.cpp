@@ -217,6 +217,45 @@ TEST_CASE("press driver: Home fires once on an enabled draw without pointer inpu
     CHECK(homes == 1);
 }
 
+TEST_CASE("run control: one named control of the page bar starts the first run and a new run") {
+    const std::filesystem::path ws = blueprint_test::fresh_dir("run-control");
+    write_instrument(ws, "board", "Board");
+    HeadlessPageUi ui;
+    PageSession fixture(ws);
+    fixture.open("board");
+    auto& page = fixture.page;
+    int runs = 0;
+    float rect[4] = {};
+    const auto press = [&] {
+        BlueprintUiDriver driver("press page:run", "");
+        driver.begin_draw("blueprint", fixture.app);
+        ui.frame([&] { page.draw(fixture.app, "headless", nullptr); });
+        driver.finish_draw(page, fixture.app, {});
+        driver.feed(page);
+        CHECK_MESSAGE(driver.error().empty(), driver.error());
+        return driver.done();
+    };
+    CHECK_FALSE(press());   // no run to start: no control
+    CHECK_FALSE(page.item_rect("page:run", rect));
+
+    page.set_run_control([&] { ++runs; }, false);
+    CHECK(press());
+    CHECK(runs == 1);
+    REQUIRE(page.item_rect("page:run", rect));
+    const float right = rect[0] + rect[2], run_width = rect[2];
+
+    page.set_run_control([&] { ++runs; }, true);
+    CHECK(press());
+    CHECK(runs == 2);
+    REQUIRE(page.item_rect("page:run", rect));
+    CHECK(rect[0] + rect[2] == doctest::Approx(right));   // the same place, with the longer label
+    CHECK(rect[2] > run_width);
+
+    page.set_run_control({}, false);
+    CHECK_FALSE(press());
+    CHECK(runs == 2);
+}
+
 TEST_CASE("press driver: a refused MNIST launch stops only its own script") {
     using Launch = BlueprintUiDriver::MnistLaunch;
     HeadlessPageUi ui;
@@ -241,8 +280,8 @@ TEST_CASE("press driver: a refused MNIST launch stops only its own script") {
         CHECK(driver.error() == "MNIST launch refused");
         CHECK(ui.ctx->InputEventsNextEventId == first);
     };
-    SUBCASE("Launch") { refuse(Launch::initial, Launch::again, "landing", "demo-launch:mnist"); }
-    SUBCASE("Run Again") { refuse(Launch::again, Launch::initial, "blueprint", "page:run-again"); }
+    SUBCASE("Launch") { refuse(Launch::open, Launch::run, "landing", "demo-launch:mnist"); }
+    SUBCASE("Run") { refuse(Launch::run, Launch::open, "blueprint", "page:run"); }
 }
 
 TEST_CASE("worker driver: only command jobs in the last draw determine busy") {

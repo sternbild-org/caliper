@@ -19,6 +19,7 @@ namespace cb = caliper_builder;
 namespace {
 
 const char* run_title(std::string_view state) {
+    if (state == caliper::kRunNotStarted) return "Run Not Started";
     if (state == "starting") return "Starting Run";
     if (state == "running") return "Run Live";
     if (state == "pausing") return "Pausing Run";

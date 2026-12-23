@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <utility>
 
 namespace caliper_live { class Attachment; }
@@ -18,13 +19,15 @@ struct RunSample {
 };
 
 struct RunReadout {
-    std::string state;
+    std::string state;   // a run's state, or caliper::kRunNotStarted
     std::optional<std::int64_t> step;
     std::optional<RunSample> accuracy, loss;
     // The incoming demo has a different ID. An attached stream can also report "starting".
     bool awaiting_attachment = false;
 };
 
+// `demo_state` is the state of a demo run that is not attached: "starting", caliper::kRunNotStarted, or empty.
+//
 // All loading cards drawn for this page share the attached run's state.
 // Read it at most once per frame when the page shares the desktop run.
 // The current page can supply a replacement surface for its loading cards.
@@ -33,7 +36,7 @@ public:
     explicit LoadingRun(caliper_builder::RunControl* run, std::optional<LoadSurface> instead = {})
         : run_(run), instead_(std::move(instead)), previous_(current_) { current_ = this; }
     LoadingRun(caliper_builder::RunControl* run, const caliper_live::Attachment& attachment,
-               bool mnist_project, bool mnist_attachment, bool starting_demo = false);
+               bool mnist_project, bool mnist_attachment, std::string_view demo_state = {});
     ~LoadingRun() { current_ = previous_; }
     LoadingRun(const LoadingRun&) = delete;
     LoadingRun& operator=(const LoadingRun&) = delete;
@@ -41,6 +44,14 @@ public:
     static const char* state() {
         const auto* live = snapshot();
         return live ? live->state.c_str() : "";
+    }
+
+    // What the page's run means for a source without data.
+    static caliper::RunPhase phase() {
+        if (const auto* run = readout(); run && run->state == caliper::kRunNotStarted)
+            return caliper::RunPhase::not_started;
+        const auto* run = snapshot();
+        return run ? caliper::run_phase(run->attached, run->state) : caliper::RunPhase::none;
     }
 
     static const LoadSurface* instead() { return current_ && current_->instead_ ? &*current_->instead_ : nullptr; }

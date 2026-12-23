@@ -588,10 +588,28 @@ TEST_CASE("page.snapshot gives the state of the run that the page's loading surf
     runner.runs = {ended};
     f.s->set_model_runner(&runner);
     snap = f.snapshot(json::object());
-    f.s->set_model_runner(nullptr);
-    f.s->set_run_control(nullptr);
     REQUIRE(snap.frame);
     CHECK(snap.frame->load_state == "finished");
+    // The shipped demo before its first run: only the app knows this state, and panel.data gives the text of the panel.
+    runner.runs.clear();
+    f.s->set_page_run_transition(Session::PageRunTransition::not_started);
+    snap = f.snapshot(json::object());
+    REQUIRE(snap.frame);
+    CHECK(snap.frame->load_state == caliper::kRunNotStarted);
+    ok(*f.s, "blueprint.set_text", {{"text", std::string(kInstrument) + R"toml([[source]]
+id = "loss"
+catalog = "live:loss"
+[[panel]]
+id = "live"
+primitive = "series"
+bind = { y = "loss" }
+)toml"}});
+    const json gate = ok(*f.s, "panel.data", {{"panel", "live"}})["source_gate"];
+    CHECK(gate["title"] == "Waiting for Data");
+    CHECK(gate["detail"] == "Select Run, and the views fill with live data.");
+    f.s->set_page_run_transition(Session::PageRunTransition::none);
+    f.s->set_model_runner(nullptr);
+    f.s->set_run_control(nullptr);
 }
 
 TEST_CASE("page.snapshot carries only the run parameters and actions that the blueprint's controls bind") {

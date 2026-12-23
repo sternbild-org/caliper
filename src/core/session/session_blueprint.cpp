@@ -1118,6 +1118,7 @@ CommandOutput Session::Impl::panel_data(const CommandContext& ctx) {
         const RunState rs = rc->state();
         phase = caliper::run_phase(rs.attached, rs.state);
     }
+    if (page_run_transition.load() == Session::PageRunTransition::not_started) phase = caliper::RunPhase::not_started;
     json r = panel_data_result(s, resolve_panel(s, id, *store, options.resolve, &sources, &chain), revision, {}, phase);
     if (is_ui) {
         r["version"] = version;

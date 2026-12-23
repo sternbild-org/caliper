@@ -73,7 +73,7 @@
 //                        cards 0 fails at once if any card waits
 //   click <item> [fx fy] a click on a named rectangle such as "page:home",
 //                        "page:detach" on the live page, a control on the blueprint page
-//                        (BlueprintPage::item_rect: "page:browser", "page:run-again") or of the
+//                        (BlueprintPage::item_rect: "page:browser", "page:run") or of the
 //                        builder pane (BuilderPane::item_rect:
 //                        "source:table:metrics", "run:12" (a run of
 //                        metrics in Sources), "runs:all" (its Show all),
@@ -323,10 +323,10 @@ public:
     }
     void shot_failed(const std::string& why) { error_ = "shot failed: " + why; }
 
-    enum class MnistLaunch { initial, again };
+    enum class MnistLaunch { open, run };
     bool take_mnist_launch(MnistLaunch action) {
         // A named press reaches the launch callback without a mouse release.
-        const auto name = action == MnistLaunch::initial ? "demo-launch:mnist" : "page:run-again";
+        const auto name = action == MnistLaunch::open ? "demo-launch:mnist" : "page:run";
         if (press_.take_accepted(name)) return true;
         if (!mnist_click_ || mnist_click_->action != action || !mnist_click_->release_event ||
             !ImGui::GetIO().MouseReleased[ImGuiMouseButton_Left]) return false;
@@ -805,8 +805,8 @@ public:
             io.AddMouseButtonEvent(0, true);
             mnist_click_.reset();
             if (ctx.InputEventsNextEventId != event) {
-                if (page_ == "landing" && name == "demo-launch:mnist") mnist_click_ = MnistClick{MnistLaunch::initial};
-                if (page_ == "blueprint" && name == "page:run-again") mnist_click_ = MnistClick{MnistLaunch::again};
+                if (page_ == "landing" && name == "demo-launch:mnist") mnist_click_ = MnistClick{MnistLaunch::open};
+                if (page_ == "blueprint" && name == "page:run") mnist_click_ = MnistClick{MnistLaunch::run};
             }
             mouse_down_ = true;
             return record_edge(before_press, true);

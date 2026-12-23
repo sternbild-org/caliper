@@ -72,14 +72,14 @@ const InstrumentGuide* mnist_instrument_guide(std::string_view id) {
 }
 
 LoadingRun::LoadingRun(cb::RunControl* run, const caliper_live::Attachment& attachment,
-                       bool mnist_project, bool mnist_attachment, bool starting_demo)
+                       bool mnist_project, bool mnist_attachment, std::string_view demo_state)
     : LoadingRun(run) {
     desktop_ = true;
     mnist_project_ = mnist_project;
-    if (starting_demo) {
+    if (!demo_state.empty()) {
         auto& incoming = readout_.emplace();
-        incoming.state = "starting";
-        incoming.awaiting_attachment = true;
+        incoming.state = demo_state;
+        incoming.awaiting_attachment = demo_state == "starting";
         return;
     }
     if (!attachment.attached()) return;

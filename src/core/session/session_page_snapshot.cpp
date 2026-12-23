@@ -491,6 +491,7 @@ CommandOutput Session::Impl::page_snapshot(const CommandContext& ctx) {
         load_state = run_load_state(load_state, run_state && run_state->attached, run, c.run_entries);
     }
     switch (page_run_transition.load()) {
+        case Session::PageRunTransition::not_started: load_state = caliper::kRunNotStarted; break;
         case Session::PageRunTransition::starting: load_state = "starting"; break;
         // An old run can itself have failed. Only this state describes the requested launch.
         case Session::PageRunTransition::failed: load_state = "restart_failed"; break;

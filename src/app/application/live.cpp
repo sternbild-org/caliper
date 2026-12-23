@@ -192,7 +192,7 @@ void CaliperApp::attach_session(const std::string& token) {
         return;
     }
 #if CALIPER_WITH_BUILDER
-    page_run_again_failed_ = false;
+    page_run_failed_ = false;
 #endif
     caliper_live_views::set_look(live_.core(), house_view_look());
     const auto& st = live_.status();
@@ -258,9 +258,9 @@ void CaliperApp::attach_stream(caliper_host::StreamAttachRequest request) {
     if (!live_.attach_url(renderer_.get(), link, &err)) {
 #if CALIPER_WITH_BUILDER
         if (request.intent == caliper_host::StreamAttachIntent::Demo) stream_demo_ = false;
-        if (!managed.empty() && page_run_again_ && *page_run_again_ == managed) {
-            page_run_again_.reset();
-            page_run_again_failed_ = true;
+        if (!managed.empty() && page_run_ && *page_run_ == managed) {
+            page_run_.reset();
+            page_run_failed_ = true;
         }
 #endif
         landing_.log("attach failed", shown, err);
@@ -270,7 +270,7 @@ void CaliperApp::attach_stream(caliper_host::StreamAttachRequest request) {
     }
 #if CALIPER_WITH_BUILDER
     live_managed_run_ = managed;
-    page_run_again_failed_ = false;
+    page_run_failed_ = false;
 #endif
     caliper_live_views::set_look(live_.core(), house_view_look());
     const auto& st = live_.status();

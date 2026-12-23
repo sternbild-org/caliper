@@ -54,6 +54,8 @@ namespace cb = caliper_builder;
 using nlohmann::json;
 
 constexpr char kInstrumentNotOpen[] = "Instrument not open in the app";
+// The app's page says "Select Run" (source_gate_detail()). The run control is in the app and not in this page.
+constexpr char kSelectRunInApp[] = "Select Run in Caliper App, and the views fill with live data.";
 
 enum class Connection { connecting, connected, offline };
 
@@ -682,7 +684,13 @@ void page_runtime_draw() {
             // The open instrument, with the loading surfaces of the app's blueprint page: the run's status
             // above the panels while the blueprint reads a live source, and one cover over the whole
             // instrument while it loads, from the mirror's run and the load facts of the snapshot.
-            caliper_host::LoadingRun loading_run(&p.mirror.run());
+            std::optional<caliper_host::LoadSurface> no_data;
+            if (p.mirror.load_state() == caliper::kRunNotStarted) {
+                caliper::SourceGate gate;
+                gate.unavailable = true;
+                no_data = {caliper::source_gate_title(gate, caliper::RunPhase::not_started), kSelectRunInApp, 0, 0, false, true};
+            }
+            caliper_host::LoadingRun loading_run(&p.mirror.run(), std::move(no_data));
             std::optional<caliper_host::LoadSurface> status;
             if (caliper_host::ProjectLoading::live_sources(*blueprint))
                 status = p.load.run_status(p.mirror.load_state(), p.mirror.run().state().attached);

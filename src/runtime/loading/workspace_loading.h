@@ -55,7 +55,7 @@ public:
     // The app's note for a demo whose run was not started, such as a changed script; "" for none. While it is
     // set and no run is attached, run_status() gives it as the page notice in the panels' place.
     void set_notice(const std::string& title, const std::string& notice) { notice_title_ = title; notice_ = notice; }
-    // The surface of a paused, ended or disconnected run, from the state of the run that the page waits
+    // The surface of a run that is not started, paused, ended or disconnected, from the state of the run that the page waits
     // for and whether a script is attached.
     std::optional<LoadSurface> run_status(const std::string& state, bool attached);
     // Whether a blueprint reads a live source, the only case where the page shows the run's status.
