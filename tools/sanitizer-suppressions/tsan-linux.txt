@@ -22,6 +22,6 @@
 # access is the atomic release in std::promise<void>::~promise on the main thread.
 #
 # Scope: the top frame is operator delete, thus race_top cannot name the library. The entry
-# matches only the release of the memory of a future's shared state. It can hide a use of that
-# state through a pointer that owns no reference, and no Caliper code holds one.
+# matches only the release of the memory of a future's shared state. It can hide a race through a
+# pointer to that state that owns no reference, and no Caliper code holds one.
 race:std::_Sp_counted_ptr_inplace<std::__future_base::_State_baseV2, *>::_M_destroy
