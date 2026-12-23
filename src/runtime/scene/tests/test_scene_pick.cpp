@@ -66,9 +66,8 @@ TEST_CASE("a frame pick reads the window of the frame's ID target and takes a pr
     std::string why;
     REQUIRE_MESSAGE(pick.request(t.ids, t.depth, t.w, t.h, 32.5f, 20.5f, &why), why);
     FrameHit hit;
-    PickResult r = PickResult::Pending;
-    for (int i = 0; i < 4 && r == PickResult::Pending; ++i) r = pick.poll(kPrograms, &hit);
-    REQUIRE(r == PickResult::Hit);
+    // The recording backend completes each submit at once, so the first poll has the readback.
+    REQUIRE(pick.poll(kPrograms, &hit) == PickResult::Hit);
     CHECK(hit.pick_id == 1002);
     CHECK(hit.item == 9);
     CHECK(hit.depth == 1.0f);   // no depth target
@@ -93,7 +92,7 @@ TEST_CASE("decoding a frame's window takes the nearer depth between texels as ne
     REQUIRE(h);
     CHECK(h->pick_id == 1002);
     CHECK(h->item == 2);
-    CHECK(h->depth == doctest::Approx(0.4f));
+    CHECK(h->depth == 0.4f);
 
 }
 
@@ -113,18 +112,14 @@ TEST_CASE("a frame pick at the frame's corner reads only the part of the window 
     std::string why;
     REQUIRE_MESSAGE(pick.request(t.ids, {}, t.w, t.h, 1.0f, 1.0f, &why), why);
     FrameHit hit;
-    PickResult res = PickResult::Pending;
-    for (int i = 0; i < 4 && res == PickResult::Pending; ++i) res = pick.poll(kPrograms, &hit);
-    REQUIRE(res == PickResult::Hit);
+    REQUIRE(pick.poll(kPrograms, &hit) == PickResult::Hit);
     CHECK(hit.pick_id == 1000);
     CHECK(hit.item == 2);
     CHECK(hit.depth == 1.0f);   // no depth target in 2-D
     CHECK(hit.texel[0] == 7);
     // Beyond the radius, or with no program's id, it misses.
     REQUIRE(pick.request(t.ids, {}, t.w, t.h, 20.0f, 20.0f, &why));
-    res = PickResult::Pending;
-    for (int i = 0; i < 4 && res == PickResult::Pending; ++i) res = pick.poll(kPrograms, &hit);
-    CHECK(res == PickResult::Miss);
+    CHECK(pick.poll(kPrograms, &hit) == PickResult::Miss);
 }
 
 TEST_CASE("a frame pick refuses a pointer off the frame or not finite, no ID target, and a size the target lacks") {

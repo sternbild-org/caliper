@@ -26,6 +26,29 @@ std::vector<float> grid(int rows, int cols) {
 
 const float kNaN = std::nanf("");
 
+// A source of a live weight with one placed operator: a surface of at most 6 cells, and a path of at most
+// 4 points that reads the columns 3 and 1.
+sp::Source placed_surface() {
+    sp::Source s;
+    s.id = "terrain";
+    s.catalog = "live:blocks.0.attn.proj.weight";
+    sp::Transform t;
+    t.op = sp::TransformOp::surface;
+    t.max_cells = 6;
+    t.pool = "max";
+    s.transforms = {t};
+    return s;
+}
+sp::Source placed_path() {
+    sp::Source s = placed_surface();
+    sp::Transform t;
+    t.op = sp::TransformOp::path;
+    t.columns = {3, 1};
+    t.max_points = 4;
+    s.transforms = {t};
+    return s;
+}
+
 }  // namespace
 
 TEST_CASE("operators: both WGSL sources are compiled in") {
@@ -68,8 +91,8 @@ TEST_CASE("operators: surface pools blocks of f by f cells with the smallest f t
     CHECK(ragged.rows == 2);
     CHECK(ragged.cols == 2);
     CHECK(ragged.x == std::vector<float>{1.0f, 3.5f});
-    CHECK(ragged.height[0] == doctest::Approx(11.0));          // rows 0-2, columns 0-2
-    CHECK(ragged.height[3] == doctest::Approx(38.5));          // rows 3-4, columns 3-4: (33+34+43+44)/4
+    CHECK(ragged.height[0] == 11.0f);          // rows 0-2, columns 0-2: the center cell of the block
+    CHECK(ragged.height[3] == 38.5f);          // rows 3-4, columns 3-4: (33+34+43+44)/4
 
     // After a window, x is the mean step of each block of rows.
     const std::vector<float> steps = {100, 101, 102, 104};
@@ -82,9 +105,9 @@ TEST_CASE("operators: a pooled cell skips NaN values, and a block of NaN values 
     g[0] = kNaN;                       // (0, 0) in the block of (0, 1), (1, 0), (1, 1)
     g[4] = g[5] = g[10] = g[11] = kNaN;   // the whole block (0, 2)
     ops::Grid mean = ops::surface_reference(g.data(), 4, 6, nullptr, 6, ops::Pool::mean);
-    CHECK(mean.height[0] == doctest::Approx((1.0 + 10.0 + 11.0) / 3.0));
+    CHECK(mean.height[0] == (1.0f + 10.0f + 11.0f) / 3.0f);
     CHECK(std::isnan(mean.height[2]));
-    CHECK(mean.height[1] == doctest::Approx(7.5));
+    CHECK(mean.height[1] == 7.5f);   // (2+3+12+13)/4
     ops::Grid mx = ops::surface_reference(g.data(), 4, 6, nullptr, 6, ops::Pool::max);
     CHECK(mx.height[0] == 11.0f);
     CHECK(std::isnan(mx.height[2]));
@@ -96,8 +119,8 @@ TEST_CASE("operators: path keeps every s-th row with the smallest s that fits") 
     for (int r = 0; r < 10; ++r)
         for (float k : {1.0f, 2.0f, 3.0f}) rows.push_back(k * float(r));
     ops::Polyline all = ops::path_reference(rows.data(), 10, 3, {0, 1, 2}, 3, 65536, nullptr);
-    CHECK(all.values.size() == 10);
-    CHECK(all.positions.size() == 30);
+    CHECK(all.values == std::vector<float>{0, 1, 2, 3, 4, 5, 6, 7, 8, 9});
+    CHECK(all.positions == rows);
 
     // At most 4 points: s = 3 keeps the rows 0, 3, 6 and 9.
     ops::Polyline kept = ops::path_reference(rows.data(), 10, 3, {0, 1, 2}, 3, 4, nullptr);
@@ -119,15 +142,7 @@ TEST_CASE("operators: path keeps every s-th row with the smallest s that fits") 
 }
 
 TEST_CASE("operators: the program of a placed operator declares the built-in source, a tensor output and its params") {
-    sp::Source s;
-    s.id = "terrain";
-    s.catalog = "live:blocks.0.attn.proj.weight";
-    sp::Transform t;
-    t.op = sp::TransformOp::surface;
-    t.max_cells = 6;
-    t.pool = "max";
-    s.transforms = {t};
-    const sp::Program p = ops::operator_program(s, 0, {4, 6});
+    const sp::Program p = ops::operator_program(placed_surface(), 0, {4, 6});
     CHECK(p.id == "operator.terrain.0");
     CHECK(p.builtin == std::optional<std::string>("surface@1"));
     CHECK(p.wgsl == ops::builtin_wgsl("surface"));
@@ -143,38 +158,23 @@ TEST_CASE("operators: the program of a placed operator declares the built-in sou
     CHECK(sb::check_declaration(p).ok());
     CHECK(sb::check_params(p).ok());
 
-    // The source compiles, and its bindings fit the declaration.
-    if (sb::compiler_available()) {
-        for (const sp::Program& q : {p, [&] {
-                 sp::Source path = s;
-                 path.transforms[0].op = sp::TransformOp::path;
-                 path.transforms[0].max_cells.reset();
-                 path.transforms[0].pool.reset();
-                 path.transforms[0].columns = {3, 1};
-                 path.transforms[0].max_points = 4;
-                 return ops::operator_program(path, 0, {10, 5});
-             }()}) {
-            INFO(q.id);
-            const sb::Compiled c = sb::compile_and_reflect(q.wgsl);
-            INFO(c.verdict.message);
-            REQUIRE(c.verdict.ok());
-            const sb::Verdict v = sb::check_program(q, c.reflection);
-            INFO(v.message);
-            CHECK(v.ok());
-        }
-    } else {
-        MESSAGE("no WGSL compiler in this build");
-    }
-
     // A path keeps the columns up to the largest it reads.
-    sp::Source trail = s;
-    trail.transforms[0].op = sp::TransformOp::path;
-    trail.transforms[0].max_cells.reset();
-    trail.transforms[0].pool.reset();
-    trail.transforms[0].columns = {3, 1};
-    trail.transforms[0].max_points = 4;
-    const sp::Program q = ops::operator_program(trail, 0, {10, 5});
+    const sp::Program q = ops::operator_program(placed_path(), 0, {10, 5});
     CHECK(q.builtin == std::optional<std::string>("path@1"));
     CHECK(q.output.shape == std::vector<std::int64_t>{4, 4});
     CHECK(std::get<double>(q.params.at("stride")) == 3.0);
+}
+
+TEST_CASE("operators: the source of each placed operator compiles, and its bindings fit the declaration" *
+          doctest::skip(!sb::compiler_available())) {
+    for (const sp::Program& p :
+         {ops::operator_program(placed_surface(), 0, {4, 6}), ops::operator_program(placed_path(), 0, {10, 5})}) {
+        INFO(p.id);
+        const sb::Compiled c = sb::compile_and_reflect(p.wgsl);
+        INFO(c.verdict.message);
+        REQUIRE(c.verdict.ok());
+        const sb::Verdict v = sb::check_program(p, c.reflection);
+        INFO(v.message);
+        CHECK(v.ok());
+    }
 }

@@ -17,8 +17,8 @@ TEST_CASE("scene paths follow the grammar of scenes.md") {
     CHECK(valid_path("world"));
     CHECK(valid_path("rig/left/rgb"));
     CHECK(valid_path("a_b.c-d/E9"));
-    CHECK(valid_path(std::string(63, 'a')));
-    CHECK_FALSE(valid_path(std::string(64, 'a')));
+    CHECK(valid_path(std::string(kMaxSegmentBytes, 'a')));
+    CHECK_FALSE(valid_path(std::string(kMaxSegmentBytes + 1, 'a')));
     std::string why;
     CHECK_FALSE(valid_path("a/./b", &why));
     CHECK(why.find("relative") != std::string::npos);
@@ -29,15 +29,16 @@ TEST_CASE("scene paths follow the grammar of scenes.md") {
     CHECK_FALSE(valid_path("a b"));
     CHECK_FALSE(valid_path("a/b:c"));
     CHECK_FALSE(valid_path("caf\xc3\xa9"));
-    // 16 segments pass, 17 do not.
-    std::string p16 = "s";
-    for (int i = 1; i < 16; ++i) p16 += "/s";
-    CHECK(valid_path(p16));
-    CHECK_FALSE(valid_path(p16 + "/s"));
-    // 255 bytes pass, 256 do not.
+    // The most segments pass, one more does not.
+    std::string deepest = "s";
+    for (uint32_t i = 1; i < kMaxPathSegments; ++i) deepest += "/s";
+    CHECK(valid_path(deepest));
+    CHECK_FALSE(valid_path(deepest + "/s"));
+    // The longest path passes, one more byte does not.
     std::string long_path;
-    while (long_path.size() < 255) long_path += long_path.empty() ? std::string(63, 'x') : "/" + std::string(63, 'x');
-    long_path.resize(255);
+    while (long_path.size() < kMaxPathBytes)
+        long_path += long_path.empty() ? std::string(kMaxSegmentBytes, 'x') : "/" + std::string(kMaxSegmentBytes, 'x');
+    long_path.resize(kMaxPathBytes);
     CHECK(valid_path(long_path));
     CHECK_FALSE(valid_path(long_path + "y"));
     CHECK(parent_path("a/b/c") == "a/b");
@@ -71,12 +72,12 @@ TEST_CASE("ensure creates missing parents, keeps each parent before its children
 TEST_CASE("a scene holds at most 1,024 entities, the root included") {
     SceneTree t;
     std::string err;
-    for (int i = 1; i < 1024; ++i) REQUIRE(t.ensure("e" + std::to_string(i), &err));
-    CHECK(t.entity_count() == 1024);
+    for (uint32_t i = 1; i < kMaxEntities; ++i) REQUIRE(t.ensure("e" + std::to_string(i), &err));
+    CHECK(t.entity_count() == kMaxEntities);
     CHECK_FALSE(t.ensure("one_more", &err));
     CHECK(err.find("1,024") != std::string::npos);
     // A path whose parents would pass the limit creates nothing.
-    CHECK(t.entity_count() == 1024);
+    CHECK(t.entity_count() == kMaxEntities);
     CHECK(t.find("e5"));
     CHECK(t.ensure("e5"));   // an existing entity is still found
 }
@@ -131,7 +132,8 @@ TEST_CASE("up axes and units") {
     CHECK_FALSE(flat.set_up(Axis::PosZ, &err));
     CHECK(flat.set_up(Axis::PosY));
     CHECK(t.set_units("mm"));
-    CHECK_FALSE(t.set_units("sixteen-bytes-xx", &err));
+    CHECK(t.set_units(std::string(kMaxUnitsBytes, 'x')));
+    CHECK_FALSE(t.set_units(std::string(kMaxUnitsBytes + 1, 'x'), &err));
     Axis a;
     CHECK(parse_axis("-x", &a));
     CHECK(a == Axis::NegX);
@@ -191,16 +193,16 @@ TEST_CASE("batches describe arrays and are validated, never copied") {
     CHECK_FALSE(t.set_batch(e, edges, false, &err));   // 4 rows read as per vertex (6) by default
     edges.per_edge = true;
     CHECK(t.set_batch(e, edges, false, &err));
-    // The clamp and the gather read through storage bindings: offsets aligned to 256, rows packed.
+    // The clamp and the gather read through storage bindings: offsets aligned to kStorageOffsetAlign, rows packed.
     Batch misaligned = lines3(6, LineMode::Edges, 4);
-    misaligned.arrays[1].offset = 128;
+    misaligned.arrays[1].offset = kStorageOffsetAlign / 2;
     CHECK_FALSE(t.set_batch(e, misaligned, false, &err));
     CHECK(err.find("256") != std::string::npos);
     misaligned = lines3(6, LineMode::Edges, 4);
     misaligned.arrays[0].stride = 16;
     CHECK_FALSE(t.set_batch(e, misaligned, false, &err));
     Batch mesh_misaligned = mesh3(4, 2);
-    mesh_misaligned.arrays[1].offset = 12;
+    mesh_misaligned.arrays[1].offset = 12;   // a multiple of 4, but not of kStorageOffsetAlign
     CHECK_FALSE(t.set_batch(e, mesh_misaligned, false, &err));
 
     // Mesh: one of colours, values and uvs; uvs need a texture.
@@ -218,18 +220,18 @@ TEST_CASE("batches describe arrays and are validated, never copied") {
 TEST_CASE("a scene holds at most 2,048 batches") {
     SceneTree t;
     std::string err;
-    int made = 0;
-    for (int i = 1; i < 1024 && made < 2048; ++i) {
+    uint32_t made = 0;
+    for (int i = 1; i < kMaxEntities && made < kMaxBatches; ++i) {
         const EntityId e = t.ensure("e" + std::to_string(i));
         for (Primitive p : {Primitive::Points, Primitive::Lines, Primitive::Mesh}) {
             Batch b = p == Primitive::Points ? points3(1) : p == Primitive::Lines ? lines3(2, LineMode::Segments) : mesh3(3, 0);
-            if (made < 2048) {
+            if (made < kMaxBatches) {
                 REQUIRE(t.set_batch(e, b, false, &err));
                 ++made;
             }
         }
     }
-    CHECK(t.batch_count() == 2048);
+    CHECK(t.batch_count() == kMaxBatches);
     CHECK_FALSE(t.set_batch(t.ensure("e1000"), points3(1), false, &err));
     CHECK(err.find("2,048") != std::string::npos);
     // Replacing an existing batch is not a new one.
@@ -310,16 +312,16 @@ TEST_CASE("the class table: entries, the palette rule and its limits") {
     SceneTree t;
     std::string err;
     REQUIRE(t.set_classes({{0, "floor", 0xff112233u}, {7, "obstacle", 0x80445566u}}, true, &err));
-    static uint32_t texels[65536];
+    static uint32_t texels[kMaxClassId + 1];
     t.class_texels(texels);
     CHECK(texels[0] == 0xff112233u);
     CHECK(texels[7] == 0x80445566u);
     CHECK(texels[1] == kPalette[1]);
-    CHECK(texels[65535] == kPalette[65535 % 16]);
+    CHECK(texels[kMaxClassId] == kPalette[kMaxClassId % 16]);
     CHECK(t.class_label(7) == "obstacle");
     CHECK(t.class_label(9) == "9");
-    CHECK_FALSE(t.set_classes({{65536, "x", 0}}, true, &err));
-    std::vector<ClassEntry> big(4097);
+    CHECK_FALSE(t.set_classes({{kMaxClassId + 1, "x", 0}}, true, &err));
+    std::vector<ClassEntry> big(kMaxClasses + 1);
     for (uint32_t i = 0; i < big.size(); ++i) big[i].id = i;
     CHECK_FALSE(t.set_classes(big, true, &err));
     // A clear leaves the class table.
