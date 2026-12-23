@@ -162,15 +162,6 @@ if(CALIPER_WITH_BUILDER AND NOT WIN32)
     add_test(NAME caliper_blueprint_instrument_session COMMAND caliper_blueprint_instrument_session_tests)
     set_tests_properties(caliper_blueprint_instrument_session PROPERTIES TIMEOUT 0)
 endif()
-# On Windows the socket cases of the WebSocket layer, the hub and Caliper API
-# are not built or run: every feature built on them is refused there
-# (windows_unavailable in src/cli/cli.h), and their socket and timer
-# behaviour has not run on Winsock yet. This entry says so in the ctest log.
-if(WIN32)
-    add_test(NAME caliper_socket_tests COMMAND "${CMAKE_COMMAND}" -E echo
-        "skipped on Windows: the socket tests of the WebSocket layer, the hub and Caliper API do not run there yet")
-    set_tests_properties(caliper_socket_tests PROPERTIES TIMEOUT 0 SKIP_REGULAR_EXPRESSION "skipped on Windows")
-endif()
 
 # Desktop miniaudio playback engine tests (headless under CALIPER_AUDIO_BACKEND=null).
 if(TARGET caliper_audio_engine)
