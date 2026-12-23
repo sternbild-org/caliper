@@ -10,6 +10,7 @@
 #include <cstring>
 #include <iterator>
 #include <limits>
+#include <utility>
 
 namespace caliper_host::stroke {
 namespace cb = caliper_builder;
@@ -59,6 +60,7 @@ std::optional<Bindings> Bindings::from(const cb::blueprint::Blueprint& bp) {
                                       "eval_fc1_pre", "eval_fc1", "eval_fc2"}}},
     };
     Bindings result;
+    result.owner = bp.evaluation_owner;
     result.combined = std::any_of(bp.programs.begin(), bp.programs.end(), [](const auto& program) {
         return program.piece && program.piece->name == "digit_draw_pad" && program.piece->version == 6;
     });
@@ -366,8 +368,41 @@ CommandState Controller::command_state(const BlueprintRuntime& runtime, const cb
     return lane->revoked || !same_generation ? CommandState::drain : CommandState::current;
 }
 
+Controller::Controller(Bindings group, cb::StepHistorySource& source, std::optional<Ink> ink)
+    : bindings(std::move(group)), source_(source), history_(bindings, source) {
+    if (!ink) return;
+    pixels_ = std::move(ink->pixels);
+    has_ink_ = std::any_of(pixels_.begin(), pixels_.end(), [](float v) { return v > 0; });
+    square_ = ink->square;
+    revision_ = 1;
+    restored_ = std::move(ink->result);
+}
+
 Controller::~Controller() {
     retire_full();
+}
+
+std::optional<Ink> Controller::ink() const {
+    if (!bindings.combined || !revision_) return {};
+    if (restored_) return Ink{pixels_, square_, *restored_};   // no draw read it yet
+    return Ink{pixels_, square_, ink_answered() ? live_->full->id : std::string{}};
+}
+
+void Controller::restore(cb::DataSources* sources) {
+    if (!restored_) return;
+    const auto result = *std::exchange(restored_, std::nullopt);
+    history_.refresh(bindings, sources);
+    // A cleared pad shows no earlier result at the live cursor.
+    if (!has_ink_) return;
+    live_ = history_.at(std::numeric_limits<std::int64_t>::max());
+    if (live_ && live_->full->id == result) {
+        live_revision_ = revision_;
+        scored_latest_ = live_->full->step;
+        return;
+    }
+    // Another run has no result of this drawing. In the same run, the newest result belongs to an earlier edit.
+    need_full_ = true;
+    previous_ = bool(live_);
 }
 
 std::optional<std::uint64_t> Controller::waiting_revision() const {
@@ -410,11 +445,12 @@ void Controller::retire_full() {
     }
 }
 
+cb::EvaluationRoute Controller::route(cb::DataSources* sources) const {
+    if (!sources) return {};
+    return cb::evaluation_route(sources, bindings.full.catalog.substr(cb::kOwnedSingleEvalPrefix.size()));
+}
+
 void Controller::poll_live(cb::DataSources* sources) {
-    const auto route = [&] {
-        if (!sources) return cb::EvaluationRoute{};
-        return cb::evaluation_route(sources, bindings.full.catalog.substr(cb::kOwnedSingleEvalPrefix.size()));
-    };
     const auto recover = [&](const cb::EvaluationRoute& now) {
         if (now.supported && now.available &&
             (!blocked_->available || now.connection != blocked_->connection ||
@@ -423,7 +459,7 @@ void Controller::poll_live(cb::DataSources* sources) {
             problem_.clear();
         }
     };
-    if (blocked_ && sources) recover(route());
+    if (blocked_ && sources) recover(route(sources));
     if (!full_) return;
     auto& flight = *full_;
     const auto& receipt = *flight.request.receipt;
@@ -459,7 +495,13 @@ void Controller::poll_live(cb::DataSources* sources) {
     // keep the lane and its original poll until the control drains.
     retire_full();
     if (receipt) full_.reset();
-    const auto now = route();
+    const auto now = route(sources);
+    if (sources && !now.connection) {
+        // The model ended. The drawing waits for the next model, and no notice is due.
+        problem_.clear();
+        need_full_ = !waiting_ && !ink_answered();
+        return;
+    }
     if (!now.supported) problem_ = cb::kLiveEvaluationUnsupported;
     else if (!delivery.error.empty()) problem_ = delivery.error;
     else problem_ = rejected ? "The model refused live stroke evidence." : "The stroke result is incomplete.";
@@ -604,6 +646,8 @@ void Controller::change_square(int square) {
 }
 
 bool Controller::updating() const {
+    // With no model, an old result is not on its way to a new one.
+    if (!connected_ && live_) return false;
     return writable_ && cursor_.live && !pad_stopped_ && !blocked_ &&
         (need_full_ || (!ink_answered() && (waiting_ || (full_ && !full_->revoked))) ||
          (scores_ && !scores_->revoked) ||
@@ -638,6 +682,13 @@ bool Controller::begin(cb::DataSources* sources, int square, bool writable, bool
     }
     writable_ = writable;
     run_step_ = run_step;
+    // The connection states what the model supports. Before that, a drawing waits and nothing is sent.
+    connected_ = !bindings.combined || !sources || route(sources).connection != 0;
+    if (!connected_ && waiting_) {
+        waiting_.reset();
+        need_full_ = true;
+    }
+    restore(sources);
     if (pad_stopped && !pad_stopped_) {
         // The stopped host retains its own body. The group can show a
         // historical pair here, independently of the last live result.
@@ -701,9 +752,10 @@ void Controller::prepare(UiFrameInput& input, bool previous, const cb::ValueStor
     if (input.panel_id == bindings.pad) {
         pen["revision"] = revision_;
         pen["pixels"] = pixels_;
-        pen["request_full"] = request && (need_full_ || step_due()) && !blocked_ && !waiting_ &&
+        pen["request_full"] = request && connected_ && (need_full_ || step_due()) && !blocked_ && !waiting_ &&
             (!full_ || bindings.combined);
         if (bindings.combined) {
+            pen["connected"] = connected_;
             pen["square"] = square_;
             pen["submitted"] = submitted_;
             pen["gesture"] = gesture_;
@@ -892,8 +944,9 @@ void Controller::accept_input(bool followed) {
         next_ = shown_;
         wanted = current;
     }
-    waiting_ = has_ink_ && !followed ? std::move(edit.intent) : std::nullopt;
+    waiting_ = has_ink_ && !followed && connected_ ? std::move(edit.intent) : std::nullopt;
     need_full_ = has_ink_ && !waiting_;
+    if (!connected_) previous_ = has_ink_ && live_;
     edit_.reset();
 }
 

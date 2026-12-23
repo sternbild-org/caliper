@@ -1596,6 +1596,77 @@ TEST_CASE("Live Stroke Evidence shares the watch refusal and recovery with the v
     session.set_page_notices(nullptr);
 }
 
+struct AttachedRun final : cb::RunControl {
+    std::string session;
+    cb::RunState state() override { return {}; }
+    cb::Error set_param(const std::string&, const json&) override { return {}; }
+    std::string control_session() const override { return session; }
+    cb::Error run_action(const std::string&) override { return {}; }
+    cb::Error pause(cb::RunPauseOp, std::int64_t) override { return {}; }
+};
+
+TEST_CASE("Live Stroke Evidence keeps the ink of each instrument through an attachment, a run and a tab change") {
+    Surface surface;
+    ImGui::GetIO().DisplaySize = {2400, 1300};
+    auto bp = instrument(true);
+    cb::StepHistory history;
+    history.configure(bp);
+    AttachedRun run;
+    caliper_host::BlueprintTextures textures;
+    caliper_host::BlueprintRuntime runtime(textures, true);
+    runtime.set_isolated(CALIPER_EXAMPLES_DIR "/mnist", true);
+    runtime.set_instruments(nullptr, &run);
+    runtime.set_instrument_state(nullptr, &history);
+    runtime.set_blueprint(bp);
+    auto draw = [&]() -> Controller& {
+        surface.frame([&] {
+            runtime.draw(ImRect({0, 0}, ImGui::GetIO().DisplaySize), {});
+            return true;
+        });
+        REQUIRE(runtime.stroke_controller());
+        return *runtime.stroke_controller();
+    };
+    auto edit = [&](char evaluation, float ink, const char* action) {
+        auto& pen = draw();
+        UiFrameInput frame;
+        frame.panel_id = pen.bindings.pad;
+        frame.run = history.run();
+        frame.cursor.live = history.cursor().live;
+        frame.can_evaluate = true;
+        pen.prepare(frame, false);
+        Pen::edit(pen, frame, evaluation, ink, action, 0);
+        pen.accept_input(false);
+        REQUIRE(pen.pixels().front() == ink);
+    };
+    edit('a', .25f, "stamp");
+    SUBCASE("The model attaches") {
+        run.session = "session/9";
+        CHECK(draw().pixels().front() == .25f);
+    }
+    SUBCASE("A new run starts") {
+        history.select_run("next");
+        CHECK(draw().pixels().front() == .25f);
+        run.session = "session/10";
+        CHECK(draw().pixels().front() == .25f);
+    }
+    SUBCASE("Another instrument opens") {
+        auto other = bp;
+        cb::scope_evaluation_sources(other, "workspace", "another", 2);
+        runtime.set_blueprint(other);
+        CHECK(draw().pixels() == std::vector<float>(784));
+        edit('b', .75f, "stamp");
+        runtime.set_blueprint(bp);
+        CHECK(draw().pixels().front() == .25f);
+        runtime.set_blueprint(other);
+        CHECK(draw().pixels().front() == .75f);
+    }
+    SUBCASE("A cleared pad stays clear") {
+        edit('b', 0, "clear");
+        history.select_run("next");
+        CHECK(draw().pixels() == std::vector<float>(784));
+    }
+}
+
 struct Upload final : UiSceneProvider {
     bool ready = false, visited = false;
     int commits = 0, rollbacks = 0;
@@ -1789,6 +1860,10 @@ end }
         history.set_cursor(cursor);
         draw();
     }
+    void reopen(std::optional<Ink> ink) {
+        control.emplace(group, history, std::move(ink));
+        show();
+    }
 };
 
 TEST_CASE("Live Stroke Evidence follows the steps of the model with the same ink") {
@@ -1867,6 +1942,121 @@ TEST_CASE("Live Stroke Evidence follows the steps of the model with the same ink
         p.stream(20);
         CHECK_FALSE(p.asks());
         CHECK_FALSE(p.control->submit(p.group.pad));
+    }
+}
+
+TEST_CASE("Live Stroke Evidence gives the ink of a closed controller to the next one") {
+    FollowingPen p;
+    CHECK_FALSE(p.control->ink());   // an untouched pad keeps nothing
+    p.stamp('a', .25f);
+    CHECK(p.control->ink()->result.empty());
+    p.answer(5);
+    auto ink = p.control->ink();
+    REQUIRE(ink);
+    CHECK(ink->result == id('a'));
+    CHECK(ink->pixels.front() == .25f);
+    SUBCASE("The same run shows the result again and follows the next step") {
+        p.reopen(ink);
+        CHECK(p.control->pixels().front() == .25f);
+        CHECK(p.shown(p.group.evidence) == id('a'));
+        CHECK_FALSE(p.control->updating());
+        CHECK_FALSE(p.asks());
+        p.stream(9);
+        CHECK(p.asks());
+    }
+    SUBCASE("Another run evaluates the ink and shows no result of the last run") {
+        p.history.select_run("next");
+        p.reopen(ink);
+        CHECK(p.control->pixels().front() == .25f);
+        CHECK(p.shown(p.group.evidence).empty());
+        REQUIRE(p.asks());
+        p.send('b');
+        p.answer(1);
+        CHECK(p.shown(p.group.evidence) == id('b'));
+    }
+    SUBCASE("Ink with no result yet keeps the older result as previous") {
+        p.edit('b', .5f, "stamp", 0);
+        p.control->accept_input(false);
+        ink = p.control->ink();
+        REQUIRE(ink);
+        CHECK(ink->result.empty());
+        p.reopen(ink);
+        CHECK(p.control->pixels().front() == .5f);
+        CHECK(p.control->updating());
+        CHECK(p.asks());
+    }
+    SUBCASE("A cleared pad stays clear") {
+        p.edit('b', 0, "clear", 0);
+        p.control->accept_input(false);
+        ink = p.control->ink();
+        REQUIRE(ink);
+        p.reopen(ink);
+        p.stream(9);
+        CHECK(p.control->pixels() == std::vector<float>(784));
+        CHECK(p.shown(p.group.evidence).empty());
+        CHECK_FALSE(p.asks());
+    }
+    SUBCASE("A controller that never drew gives the ink on") {
+        p.control.emplace(p.group, p.history, ink);
+        const auto kept = p.control->ink();
+        REQUIRE(kept);
+        CHECK(kept->result == id('a'));
+        CHECK(kept->pixels.front() == .25f);
+    }
+}
+
+TEST_CASE("Live Stroke Evidence keeps the ink and sends nothing with no model") {
+    using Signal = RoutedPen::Signal;
+    Pen p(true);
+    auto& pen = *p.control;
+    cb::DataSources sources;
+    auto catalog = std::make_shared<caliper_host::LiveCatalog>();
+    REQUIRE(sources.set(cb::CatalogKind::live, catalog));
+    auto draw = [&] {
+        pen.begin(&sources, 6, true, false, false, 0);
+        return p.input(p.group.pad).props.at("stroke");
+    };
+    CHECK(draw().at("connected") == false);
+    p.edit('a', .25f, "stamp", 0);
+    pen.accept_input(false);
+    CHECK_FALSE(pen.submit(p.group.pad));
+    auto stroke = draw();
+    CHECK(stroke.at("request_full") == false);
+    CHECK(pen.problem().empty());
+    CHECK(pen.pixels().front() == .25f);
+    caliper_live::Retention sink;
+    catalog->connect_evaluations(sink, p.history.run());
+    sink.evaluation({Signal::Connection, 9, {}, 0, 0, true});
+    stroke = draw();
+    CHECK(stroke.at("connected") == true);
+    CHECK(stroke.at("request_full") == true);
+    SUBCASE("A model without full occlusion states its refusal") {
+        sink.evaluation({Signal::Connection, 10, {}, 0, 0, false});
+        CHECK(draw().at("connected") == true);
+        p.edit('b', .5f, "stamp", 0);
+        pen.accept_input(false);
+        draw();
+        REQUIRE(pen.submit(p.group.pad));
+        pen.deferred(cb::evaluation_route(&sources, cb::evaluation_lane(p.bp.evaluation_owner, "", false)));
+        CHECK(pen.problem() == cb::kLiveEvaluationUnsupported);
+    }
+    SUBCASE("The end of the model during a request states no problem") {
+        p.edit('b', .5f, "stamp", 0);
+        pen.accept_input(false);
+        draw();
+        auto sent = pen.submit(p.group.pad);
+        REQUIRE(sent);
+        auto watch = std::make_shared<Watch>();
+        pen.admitted(watch);
+        caliper_live::Retention next;
+        catalog->connect_evaluations(next, p.history.run());
+        watch->outcome.error = "The model closed.";
+        *sent->receipt = false;
+        CHECK(draw().at("request_full") == false);
+        CHECK(pen.problem().empty());
+        CHECK(pen.pixels().front() == .5f);
+        next.evaluation({Signal::Connection, 10, {}, 0, 0, true});
+        CHECK(draw().at("request_full") == true);
     }
 }
 

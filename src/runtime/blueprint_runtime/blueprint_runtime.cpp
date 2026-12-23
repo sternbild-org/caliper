@@ -2897,6 +2897,7 @@ struct BlueprintRuntime::UiPanelStates {
     std::vector<UiPanelCommand> pending_commands;
 #ifndef __EMSCRIPTEN__
     std::optional<stroke::Controller> stroke;
+    std::map<std::string, stroke::Ink> stroke_ink;   // by evaluation owner, for the next controller
     bool checked_stroke = false;
     std::string stroke_attachment;
 #endif
@@ -3022,6 +3023,7 @@ struct BlueprintRuntime::UiPanelStates {
         if (stroke) {
             command_refusals.erase(stroke->bindings.pad);
             command_refusals.erase(stroke->bindings.evidence);
+            if (auto ink = stroke->ink()) stroke_ink.insert_or_assign(stroke->bindings.owner, std::move(*ink));
         }
         stroke.reset();
         checked_stroke = false;
@@ -4449,7 +4451,9 @@ void BlueprintRuntime::draw(const ImRect& area, const BlueprintLook& L) {
                 ui_states_->outputs.erase(id);
                 ui_states_->piece_scenes.erase(id);
             }
-            ui_states_->stroke.emplace(std::move(*group), *history_);
+            const auto kept = ui_states_->stroke_ink.find(group->owner);
+            ui_states_->stroke.emplace(std::move(*group), *history_,
+                kept == ui_states_->stroke_ink.end() ? std::nullopt : std::optional(kept->second));
             ui_states_->stroke_attachment = run_ ? run_->control_session() : std::string{};
         }
         ui_states_->checked_stroke = true;
