@@ -244,8 +244,6 @@ COMPARE(eq, ==) COMPARE(ne, !=) COMPARE(lt, <) COMPARE(le, <=) COMPARE(gt, >) CO
 FN bool eq(bool a, bool b) { return a == b; }
 FN bool ne(bool a, bool b) { return a != b; }
 BITWISE(band, &) BITWISE(bor, |) BITWISE(bxor, ^)
-FN bool land(bool a, bool b) { return a && b; }
-FN bool lor(bool a, bool b) { return a || b; }
 // WGSL gives the value of the type nearest to the truncated number that f32
 // also holds. The bounds are the last f32 below 2^31 and below 2^32.
 FN i32 to_i32(f32 v) { return v == v ? i32(fminf(fmaxf(v, -2147483648.0f), 2147483520.0f)) : 0; }
@@ -360,8 +358,6 @@ FN u32 m_insert(u32 e, u32 v, u32 o, u32 n) {
     return (e & ~m) | ((v << o) & m);
 }
 FN i32 m_insert(i32 e, i32 v, u32 o, u32 n) { return i32(m_insert(u32(e), u32(v), o, n)); }
-FN bool m_isnan(f32 a) { return a != a; }
-FN bool m_isinf(f32 a) { return fabsf(a) == bits<f32>(0x7f800000u); }
 
 // ---- the same functions for vectors, a component at a time
 #define MAP1(f)                                                                                                   \
@@ -387,9 +383,9 @@ MAP1(m_saturate) MAP1(m_cos) MAP1(m_sin) MAP1(m_tan) MAP1(m_cosh) MAP1(m_sinh) M
 MAP1(m_asin) MAP1(m_atan) MAP1(m_asinh) MAP1(m_acosh) MAP1(m_atanh) MAP1(m_radians) MAP1(m_degrees)
 MAP1(m_ceil) MAP1(m_floor) MAP1(m_round) MAP1(m_trunc) MAP1(m_fract) MAP1(m_exp) MAP1(m_exp2) MAP1(m_log)
 MAP1(m_log2) MAP1(m_sign) MAP1(m_sqrt) MAP1(m_inversesqrt) MAP1(m_popcount) MAP1(m_reverse) MAP1(m_clz)
-MAP1(m_ctz) MAP1(m_ftb) MAP1(m_flb) MAP1(m_isnan) MAP1(m_isinf)
+MAP1(m_ctz) MAP1(m_ftb) MAP1(m_flb)
 MAP2(add) MAP2(sub) MAP2(mul) MAP2(div) MAP2(mod) MAP2(shl) MAP2(shr) MAP2(m_min) MAP2(m_max) MAP2(m_atan2)
-MAP2(m_pow) MAP2(m_step) MAP2(m_ldexp) MAP2(land) MAP2(lor) MAP2(eq) MAP2(ne) MAP2(lt) MAP2(le) MAP2(gt)
+MAP2(m_pow) MAP2(m_step) MAP2(m_ldexp) MAP2(eq) MAP2(ne) MAP2(lt) MAP2(le) MAP2(gt)
 MAP2(ge) MAP2(band) MAP2(bor) MAP2(bxor)
 MAP3(m_clamp) MAP3(m_fma) MAP3(m_mix) MAP3(m_smoothstep)
 
@@ -429,13 +425,11 @@ template <int N> FN bool m_all(V<bool, N> a) {
     for (int i = 0; i < N; ++i) r = r && a.c[i];
     return r;
 }
-FN bool m_all(bool a) { return a; }
 template <int N> FN bool m_any(V<bool, N> a) {
     bool r = false;
     for (int i = 0; i < N; ++i) r = r || a.c[i];
     return r;
 }
-FN bool m_any(bool a) { return a; }
 FN f32 m_length(f32 a) { return fabsf(a); }
 template <int N> FN f32 m_length(V<f32, N> a) { return sqrtf(m_dot(a, a)); }
 FN f32 m_distance(f32 a, f32 b) { return fabsf(a - b); }

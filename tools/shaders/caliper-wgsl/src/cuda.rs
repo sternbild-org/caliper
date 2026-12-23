@@ -374,8 +374,8 @@ impl<'a> Writer<'a> {
                     B::And => "band",
                     B::ExclusiveOr => "bxor",
                     B::InclusiveOr => "bor",
-                    B::LogicalAnd => "land",
-                    B::LogicalOr => "lor",
+                    // Naga writes `&&` and `||` as a branch, because the right side may not run.
+                    B::LogicalAnd | B::LogicalOr => return unsupported(op),
                     B::ShiftLeft => "shl",
                     B::ShiftRight => "shr",
                 };
@@ -388,8 +388,8 @@ impl<'a> Writer<'a> {
                 let name = match fun {
                     RelationalFunction::All => "all",
                     RelationalFunction::Any => "any",
-                    RelationalFunction::IsNan => "isnan",
-                    RelationalFunction::IsInf => "isinf",
+                    // WGSL has no such function.
+                    RelationalFunction::IsNan | RelationalFunction::IsInf => return unsupported(fun),
                 };
                 format!("m_{name}({})", value(*argument)?)
             }
