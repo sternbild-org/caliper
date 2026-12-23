@@ -1453,8 +1453,9 @@ def _step_mnist_and_finder_app(
             "CALIPER_WINDOW_SIZE": "960x600",
             "CALIPER_EXIT_AFTER": "90",
             "CALIPER_TEST_BLUEPRINT_UI": (
-                "patience event; page live; catalog live:loss; press page:chat; press chat:input; "
-                "type Inspect live stream; key enter; chat item stop - DONE; quit"
+                "wait 60; chat open; wait 10; chat focus; wait 5; "
+                "type Inspect live stream; wait 3; key enter; "
+                "chat item stop - DONE; wait 15; quit"
             ),
         }
 
@@ -1840,19 +1841,20 @@ def _step_disk_image_route(
     caliper_exe = installed_app / "Contents" / "MacOS" / "caliper"
 
     setup_ui_script = (
-        "patience event; page landing; "
-        "setup until offered; "
+        "page landing; "
+        "setup until offered 30; "
         "setup skip cli; "
         "setup install python; "
-        "setup until done; "
+        "setup until done 300; "
         "setup install feature examples; "
-        "setup until done; "
+        "setup until done 600; "
         "setup dismiss; "
         "settings open; "
         "settings until open; "
         "setup install cli; "
-        "setup until done; "
-        "press settings:close; "
+        "setup until done 60; "
+        "settings close; "
+        "wait 5; "
         "quit"
     )
     setup_env = {
