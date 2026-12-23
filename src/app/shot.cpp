@@ -483,14 +483,17 @@ int run_shot(const CommandLine& cl) {
         auto* content = capture ? &*capture : nullptr;
         s.renderer->canvas_new_frame();
 #if CALIPER_WITH_BUILDER
-        if (auto* session = s.session->session()) session->publish_frame();
+        auto* session = s.session->session();
+        const auto frame = session ? session->publish_frame() : nullptr;
+        auto views = workspace_events.jobs(frame ? frame->jobs : nullptr);
         // A capture has an instrument page but no live attachment.
         workspace_events.ring->publish_frame(caliper_builder::AppEvent{
             on_blueprint ? caliper_builder::AppPage::Blueprint : caliper_builder::AppPage::Instrument,
             fs::path(s.session->workspace()).filename().string(),
             on_blueprint ? blueprint_page.instrument_id() : loader.at(current).manifest.id, false, {}, {}});
-#endif
+#else
         auto views = workspace_events.jobs();
+#endif
         tray.note_failures(views);
         tray.begin_frame(std::move(views), now);
         if (on_blueprint) {
