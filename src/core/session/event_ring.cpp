@@ -482,6 +482,7 @@ CommandResult read_events(CommandQueue& queue, EventRing& ring, CommandInvocatio
     // The closed queue did not check the arguments. A kind that no event has
     // must stay an error and not select each kind.
     const CommandDescriptor& command = *find_command_descriptor("events.wait");
+    if (reader.args.is_null()) reader.args = json::object();  // no arguments, as the dispatch reads them
     drop_null_optional_args(command.args, &reader.args);
     if (Error error = validate_command_value(command.args, reader.args, "args")) {
         error.code = caliper_codes::kCommandInvalidArgs;

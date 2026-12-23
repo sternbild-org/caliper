@@ -437,6 +437,10 @@ TEST_CASE("each form of an event read has an answer from the start of the close"
     REQUIRE_MESSAGE(read.ok, read.error.message);
     REQUIRE(read.result.at("events").size() == 1);
     CHECK(read.result.at("events").front().at("kind") == "session");
+    // A call without arguments reads each event, as before the close.
+    read = bench.read(json());
+    REQUIRE_MESSAGE(read.ok, read.error.message);
+    CHECK(read.result.at("events").back().at("kind") == "session");
     // Each other command still gets the refusal.
     CHECK(bench.submit("history.list").error.code == "command.shutdown");
 }
