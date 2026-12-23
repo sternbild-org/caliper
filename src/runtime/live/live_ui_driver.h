@@ -1,14 +1,15 @@
 // live_ui_driver.h: a testing aid that plays a short script of mouse and key
 // input into the current ImGui context, aimed at the run bar's widgets
 // (live_controls.h, bar_widgets()) and at the live views' data areas
-// (live_views_state.h, geo_area). The input goes through ImGui's own event
-// queue, exactly as the platform backend would feed a person's clicks, so the
+// (live_views_state.h, geo_area). A named press enters the control at draw
+// time. Pointer and key input use ImGui's own event queue, so the
 // widgets run their real click, drag and text-entry paths. The caliper_live
 // tests drive the run bar with it; the app plays a script given in
 // CALIPER_TEST_UI only when its window is hidden (--hidden), and never shows
 // a window for it.
 //
 // The script is a list of steps separated by ';':
+//   press <control>       activate the named control when drawn and enabled, without a deadline
 //   click <widget>        a click on "pause", "resume", "step", "action:<name>", "more"
 //   set <param> <text>    ctrl+click the parameter's slider or field, type <text>, Enter
 //   toggle <param>        a click on a boolean parameter's box
@@ -45,8 +46,8 @@
 //                         before the press: the pointer was last seen at (fx1, fy1), and the press
 //                         at (fx0, fy0) comes through the platform's callback (platform_button)
 // The app feeds the driver on the blueprint page only while the step is one of
-// these, `wait` or `leave`.
-// A step whose target has not been drawn waits for it, up to kPatience frames,
+// these, `press`, `wait` or `leave`.
+// A pointer step whose target has not been drawn waits for it, up to kPatience frames,
 // then the script stops with an error.
 //
 // On the frame thread, call finish_draw() after the page and its overlays.
@@ -55,6 +56,7 @@
 
 #include "runtime/live/live_controls.h"
 #include "runtime/live/live_views_state.h"
+#include "runtime/ui/control_press.h"
 
 #include <imgui.h>
 
@@ -100,7 +102,7 @@ public:
     bool blueprint_step() const {
         if (done()) return false;
         const std::string& v = steps_[at_].verb;
-        return v == "panel" || v == "pick_panel" || v == "held" || v == "drag_panel" || v == "wait" || v == "leave";
+        return v == "press" || v == "panel" || v == "pick_panel" || v == "held" || v == "drag_panel" || v == "wait" || v == "leave";
     }
 
     explicit UiDriver(const std::string& script) {
@@ -132,6 +134,10 @@ public:
         const Step& s = steps_[at_];
         draw_ = {};
         draw_.complete = true;
+        if (s.verb == "press") {
+            draw_.ready = press_.finish();
+            return;
+        }
         if (s.verb == "state") {
             draw_.ready = rc && rc->have() && rc->state().run_state == s.a;
         } else if (s.verb == "selected" && rc) {
@@ -162,9 +168,16 @@ public:
     }
 
     void feed() {
-        if (done() || !std::exchange(draw_.complete, false)) return;
-        ImGuiIO& io = ImGui::GetIO();
+        if (done()) return;
         const Step& s = steps_[at_];
+        if (s.verb == "press") {
+            if (s.a.empty()) return fail("press needs a control name");
+            if (std::exchange(draw_.complete, false) && draw_.ready) return next("pressed " + s.name());
+            press_.offer(s.name());
+            return;
+        }
+        if (!std::exchange(draw_.complete, false)) return;
+        ImGuiIO& io = ImGui::GetIO();
         ++frames_;
         if (s.verb == "wait") {
             if (frames_ >= std::atoi(s.a.c_str())) next("waited " + s.a + " frames");
@@ -484,6 +497,7 @@ private:
     std::string error_;
     std::vector<std::string> log_;
     BlueprintHooks blueprint_;
+    caliper_ui::ControlPress press_;
 };
 
 }  // namespace caliper_live
