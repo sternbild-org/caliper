@@ -37,6 +37,7 @@
 #include "app/builder/builder_pane.h"
 #include "runtime/blueprint_runtime/blueprint_offscreen.h"
 #include "runtime/blueprint_runtime/blueprint_runtime.h"
+#include "runtime/blueprint_runtime/blueprint_shot_frame.h"
 #include "runtime/ui/sternbild_theme.h"
 
 #include "core/stores/export_service.h"
@@ -415,11 +416,7 @@ int main(int argc, char** argv) {
     // A capture depends on the command result. Drive the headless queue
     // on worker notifications until the pane can consume the end.
     auto finish_commands = [&] {
-        session->queue().drain();
-        while (session->has_command_jobs()) {
-            session->queue().wait_for_work();
-            session->queue().drain();
-        }
+        publish_shot_frame(*session);
         pane.update();
     };
     if (!pane.drop_files(files)) return fail("drop: " + pane.error().code + ": " + pane.error().message);
@@ -431,11 +428,9 @@ int main(int argc, char** argv) {
     std::string why;
     std::unique_ptr<BlueprintOffscreen> canvas = BlueprintOffscreen::create(width, height, text_scale, &why);
     if (!canvas) return fail("cannot draw offscreen: " + why);
-    SessionPanelSource source(*session);
     std::unique_ptr<BlueprintRuntime> runtime;
     canvas->with_context([&] {
         runtime = std::make_unique<BlueprintRuntime>(canvas->textures());
-        runtime->set_source(&source);
         ImGui::GetIO().ConfigInputTrickleEventQueue = true;
     });
     const std::string workspace_name = fs::path(workspace).filename().string();
@@ -444,7 +439,8 @@ int main(int argc, char** argv) {
     // One frame of a page in build mode: the page bar with Home, the blueprint's
     // title and the pane's items, the status bar, then the work area.
     auto frame = [&](const ImRect&) {
-        session->queue().drain();
+        const auto snapshot = publish_shot_frame(*session);
+        runtime->set_frame_snapshot(snapshot->editor.blueprint, snapshot->editor.page);
         // The canvas's own window goes behind the page's windows, which, like
         // the app's, do not come to the front on focus and so open at the back.
         ImGui::BringWindowToDisplayBack(ImGui::GetCurrentWindow());

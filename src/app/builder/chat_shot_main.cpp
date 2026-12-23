@@ -44,6 +44,7 @@
 #include "app/builder/side_chat.h"
 #include "runtime/blueprint_runtime/blueprint_offscreen.h"
 #include "runtime/blueprint_runtime/blueprint_runtime.h"
+#include "runtime/blueprint_runtime/blueprint_shot_frame.h"
 
 #include "app/api/api_server.h"
 #include "app/api/session_gateway.h"
@@ -315,12 +316,12 @@ int main(int argc, char** argv) {
     std::string why;
     std::unique_ptr<BlueprintOffscreen> canvas = BlueprintOffscreen::create(width, height, 1.0f, &why);
     if (!canvas) return fail("cannot draw offscreen: " + why);
-    SessionPanelSource source(*session);
     std::unique_ptr<BlueprintRuntime> runtime;
     canvas->with_context([&] {
         runtime = std::make_unique<BlueprintRuntime>(canvas->textures());
-        runtime->set_source(&source);
-        runtime->set_blueprint(session->open_blueprint()->blueprint);
+        const auto snapshot = publish_shot_frame(*session);
+        runtime->set_blueprint(snapshot->blueprint->resolved);
+        runtime->set_frame_snapshot(snapshot->blueprint, snapshot->page);
     });
 
     // The frame thread's work between two frames, as the app does it.
@@ -354,7 +355,10 @@ int main(int argc, char** argv) {
             if (first && before) before();
             first = false;
             pump();
-            if (auto open = session->open_blueprint()) runtime->set_blueprint(open->blueprint);
+            const auto snapshot = publish_shot_frame(*session);
+            if (snapshot->blueprint) runtime->set_blueprint(snapshot->blueprint->resolved);
+            else runtime->clear_blueprint();
+            runtime->set_frame_snapshot(snapshot->blueprint, snapshot->page);
             ChatColumnInput ci;
             ci.window = {area.Min.x, area.Min.y, area.GetWidth(), area.GetHeight()};
             const ChatColumnLayout col = layout_chat_column(ci, ChatLayoutMetrics::for_text_scale(canvas->look().text_scale));

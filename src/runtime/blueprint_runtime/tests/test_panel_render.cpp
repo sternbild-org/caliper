@@ -9,6 +9,7 @@
 #include "runtime/blueprint_runtime/blueprint_annotations.h"
 #include "runtime/blueprint_runtime/blueprint_offscreen.h"
 #include "runtime/blueprint_runtime/blueprint_runtime.h"
+#include "runtime/blueprint_runtime/tests/blueprint_test_source.h"
 
 #include "runtime/blueprint_runtime/tests/blueprint_test_canvas.h"
 #include "runtime/blueprint_runtime/tests/blueprint_test_workspace.h"

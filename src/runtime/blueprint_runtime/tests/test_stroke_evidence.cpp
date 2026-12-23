@@ -1,4 +1,5 @@
 #include "runtime/blueprint_runtime/blueprint_runtime.h"
+#include "runtime/blueprint_runtime/tests/blueprint_test_source.h"
 #include "runtime/blueprint_runtime/stroke_evidence.h"
 #include "runtime/blueprint_runtime/tests/blueprint_test_data.h"
 #include "runtime/catalog_providers/live_catalog.h"

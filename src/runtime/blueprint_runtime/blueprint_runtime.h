@@ -3,14 +3,9 @@
 // look, from the data the builder session resolves (design/blueprint-format.md,
 // design/builder-session.md, Resolving a panel's data).
 //
-// A caller hands BlueprintRuntime a blueprint and a source of resolved panel data, and
-// calls draw() on the frame thread inside a window that covers the area. The
-// runtime lays the blueprint's layout tree out as plain rectangles
-// (blueprint_layout.h), resolves each panel's data when the blueprint or the source's
-// revision changes, makes it ready to draw within bounds (blueprint_prepare.h),
-// and draws each panel through its built-in stock UI piece (panel_<primitive>@1
-// for series, heatmap, points, histogram, table, image, text, and scene). A panel
-// whose data is not there shows a short state in its place.
+// A session window draws the published page. A local replay can supply its
+// own panel data and values. The runtime lays out the blueprint, prepares
+// the panel data within bounds and draws the stock pieces in the window.
 //
 // The live views' look carries over: a series' single line and a
 // histogram's bars in parchment, a heatmap and an image drawn as a texture
@@ -31,9 +26,7 @@
 //   - set_overlay() is called for every panel after its content, inside the
 //     panel's own rectangle, for a prompt row or a diff card in that band.
 //
-// Threads: everything here runs on the frame thread, where the ImGui context
-// is. resolve() of the source runs there too, when the blueprint or the data
-// changed; nothing else is resolved per frame.
+// The frame thread owns the runtime and its ImGui context.
 #include "runtime/audio/audio_engine.h"
 #include "runtime/blueprint_runtime/blueprint_layout.h"
 #include "runtime/blueprint_runtime/blueprint_prepare.h"
@@ -70,7 +63,6 @@ struct ProgramDesc;
 }  // namespace caliper_gfx
 
 namespace caliper_builder {
-class Session;
 class EventSink;
 class RunControl;
 struct CommandInvocation;
@@ -203,22 +195,6 @@ public:
         (void)panel_id;
         return 0;
     }
-};
-
-// A source over a builder session: the open blueprint's panels through
-// Session::resolve(), any other blueprint's through resolve_panel() over the
-// session's store with its limits, and the catalog's revision.
-class SessionPanelSource : public BlueprintPanelSource {
-public:
-    explicit SessionPanelSource(caliper_builder::Session& session, caliper_builder::ResolveLimits limits = {});
-    caliper_builder::PanelData resolve(const caliper_builder::blueprint::Blueprint& blueprint, std::string_view panel_id) override;
-    caliper_builder::DataSources* frame_sources() override;
-    uint64_t revision() const override;
-    uint64_t generation(const caliper_builder::blueprint::Blueprint& blueprint, std::string_view panel_id) override;
-
-private:
-    caliper_builder::Session& session_;
-    caliper_builder::ResolveLimits limits_;
 };
 
 // One panel ready to draw: its data and the texture of a heatmap or image.

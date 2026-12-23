@@ -13,6 +13,7 @@
 #include "runtime/blueprint_runtime/blueprint_entities.h"
 #include "runtime/blueprint_runtime/blueprint_offscreen.h"
 #include "runtime/blueprint_runtime/blueprint_runtime.h"
+#include "runtime/blueprint_runtime/tests/blueprint_test_source.h"
 #include "runtime/blueprint_runtime/component_kit.h"
 #include "runtime/interface_engine/ui_imgui_internal.h"
 #include "runtime/interface_engine/ui_input.h"
