@@ -39,7 +39,7 @@ public:
     static CatalogEntry entry_of(const LoadedSource& source);
 
 private:
-    LoaderStore& store_;
+    LoaderStore store_;
     std::shared_ptr<const LoaderCatalog> catalog_;
     std::atomic<std::uint64_t> revision_{1};
 };

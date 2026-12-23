@@ -207,6 +207,22 @@ TEST_CASE("an undo of an import is a job that holds the history until its reply"
     }
 }
 
+TEST_CASE("the session publishes a frame while a catalog sample waits on the worker") {
+    Bench bench("catalog-sample");
+    REQUIRE(bench.submit("blueprint.new").ok);
+    const auto import = bench.job("data.import", {{"paths", {"points.csv"}}});
+    bench.run_leg();
+    REQUIRE(bench.end(import).ok);
+    const auto sample = bench.job("catalog.sample", {{"id", "table:points"}});
+    REQUIRE(bench.legs.size() == 1);
+    REQUIRE(bench.session->publish_frame()->page);
+    CHECK(bench.submit("catalog.describe", {{"id", "table:points"}}).ok);
+    bench.run_leg();
+    const auto end = bench.end(sample);
+    REQUIRE_MESSAGE(end.ok, end.error.message);
+    CHECK(end.result.at("rows") == json::array({json::array({1})}));
+}
+
 TEST_CASE("a frame keeps the published catalog until the drain applies a loader deletion") {
     Bench bench("catalog-deletion");
     REQUIRE(bench.submit("blueprint.new").ok);

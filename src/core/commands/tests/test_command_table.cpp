@@ -260,7 +260,7 @@ TEST_CASE("the catalog's JSON forms pass the catalog commands' result schemas") 
     s.shape = e.shape;
     s.stats = t.stats;
     s.slice = t.slice;
-    const auto tensor_check = cb::validate_command_value(sample->result, cb::catalog_sample_to_json(s), "result");
+    const auto tensor_check = cb::validate_command_value(sample->job_result, cb::catalog_sample_to_json(s), "result");
     CHECK_MESSAGE(tensor_check.ok(), (tensor_check.where + ": " + tensor_check.message));
 
     cb::CatalogSample rows;
@@ -269,7 +269,7 @@ TEST_CASE("the catalog's JSON forms pass the catalog commands' result schemas") 
     rows.columns = std::vector<cb::CatalogColumn>{{"step", "BIGINT"}, {"loss", "DOUBLE"}};
     rows.rows = json::array({json::array({1, 0.5}), json::array({2, "nan"})});
     rows.total_rows = 2;
-    const auto table_check = cb::validate_command_value(sample->result, cb::catalog_sample_to_json(rows), "result");
+    const auto table_check = cb::validate_command_value(sample->job_result, cb::catalog_sample_to_json(rows), "result");
     CHECK_MESSAGE(table_check.ok(), (table_check.where + ": " + table_check.message));
 }
 

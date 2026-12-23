@@ -637,7 +637,7 @@ Session::Open Session::open(const std::string& workspace, SessionOptions options
             return out;
         }
         im.provider = std::make_shared<LoaderCatalogProvider>(*im.store);
-        im.catalog = std::make_unique<Catalog>();
+        im.catalog = std::make_shared<Catalog>();
         if (Error e = im.catalog->add_provider("loaders", im.provider, 10)) {
             out.error = e;
             return out;

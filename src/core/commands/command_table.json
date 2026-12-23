@@ -916,9 +916,7 @@
         }
       ],
       "frame_thread": false,
-      "mutates": false,
-      "name": "catalog.sample",
-      "result": {
+      "job_result": {
         "additionalProperties": false,
         "properties": {
           "columns": {
@@ -1132,7 +1130,23 @@
         ],
         "type": "object"
       },
-      "summary": "Shows a little of a source's data, to learn what it holds before binding it. A table, feed or metric gives up to limit rows (20 by default). A tensor or live view gives its statistics (min, max, mean, standard deviation and the count of non-finite values) and a box of its values, at most 64 per axis and 4096 in all, placed with start and count. The id comes from catalog.list. It changes nothing."
+      "mutates": false,
+      "name": "catalog.sample",
+      "result": {
+        "additionalProperties": false,
+        "properties": {
+          "job": {
+            "description": "Positive ID of the accepted job. Use this ID to follow its events.",
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "job"
+        ],
+        "type": "object"
+      },
+      "summary": "Returns a job ID. Follow job events with events.wait for the result or failure. Shows a little of a source's data, to learn what it holds before binding it. A table, feed or metric gives up to limit rows (20 by default). A tensor or live view gives its statistics (min, max, mean, standard deviation and the count of non-finite values) and a box of its values, at most 64 per axis and 4096 in all, placed with start and count. The id comes from catalog.list. It changes nothing."
     },
     {
       "agents": true,

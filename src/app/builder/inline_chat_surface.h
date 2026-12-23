@@ -90,7 +90,7 @@ public:
     virtual caliper_builder::PreviewState preview(const std::string& id) const = 0;
     virtual caliper_builder::PanelData resolve(const std::string& panel, const std::string& preview) const = 0;
     // The context bundle for a session's first prompt; an empty one by default.
-    virtual caliper_builder::ContextBundle bundle(const WidgetTarget& target, const std::string& preview) {
+    virtual caliper_builder::ContextBundleRead bundle(const WidgetTarget& target, const std::string& preview) {
         (void)target;
         (void)preview;
         return {};
@@ -106,8 +106,8 @@ public:
     std::optional<caliper_builder::OpenBlueprint> open_blueprint() const override;
     caliper_builder::PreviewState preview(const std::string& id) const override;
     caliper_builder::PanelData resolve(const std::string& panel, const std::string& preview) const override;
-    // build_context_bundle() from the ui origin, read on the preview.
-    caliper_builder::ContextBundle bundle(const WidgetTarget& target, const std::string& preview) override;
+    // The read starts on the preview. The next updates receive the result.
+    caliper_builder::ContextBundleRead bundle(const WidgetTarget& target, const std::string& preview) override;
     caliper_builder::ContextBundleOptions bundle_options;   // the model's context length and vision
 
 private:
@@ -325,6 +325,7 @@ private:
     bool session_open_ = false;     // the agent has a session on preview_
     bool fresh_session_ = false;    // the next submit starts a new agent session
     bool pending_commit_ = false;
+    caliper_builder::ContextBundleRead pending_bundle_;
     std::string pending_turn_;      // a prompt that waits for the session
     std::vector<std::string> pending_discards_;   // previews to discard once the session is free
     std::chrono::steady_clock::time_point applied_at_{};

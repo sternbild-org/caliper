@@ -196,6 +196,10 @@ After a change, the writer reads the recipes and source descriptions on its work
 The drain publishes both lists when it applies the reply.
 The catalog, blueprint checks and approval rules read this version without a database query.
 
+`catalog.sample` starts a read job without a resource claim.
+The job reads the selected provider and returns the sample in its end event.
+The drain discards a loader sample if the loader catalog changed during the read.
+
 ### Resource Claims
 
 A resource is a thing that two pieces of work cannot use together.

@@ -52,12 +52,12 @@ caliper_builder::PanelData SessionWidgetSession::resolve(const std::string& pane
     return session_.resolve(panel, preview);
 }
 
-caliper_builder::ContextBundle SessionWidgetSession::bundle(const WidgetTarget& target, const std::string& preview) {
+caliper_builder::ContextBundleRead SessionWidgetSession::bundle(const WidgetTarget& target, const std::string& preview) {
     caliper_builder::ContextBundleOptions o = bundle_options;
     o.preview = preview;
     o.origin = caliper_builder::CommandOrigin::ui;
     o.selection = target.kind == WidgetTarget::Kind::selection ? target.selection : std::nullopt;
-    return caliper_builder::build_context_bundle(session_, target.to_builder(), o);
+    return caliper_builder::read_context_bundle(session_, target.to_builder(), o);
 }
 
 // ---- names ------------------------------------------------------------------------------
@@ -221,6 +221,7 @@ void WidgetSurface::enter(WidgetState s) {
 }
 
 void WidgetSurface::reset_turn() {
+    pending_bundle_ = {};
     request_.clear();
     progress_.clear();
     reply_.clear();
@@ -323,7 +324,18 @@ void WidgetSurface::begin_turn(const std::string& text) {
         // A new session: the context bundle goes before its first request,
         // and its scope with session/new. Without one, the sidecar derives
         // the scope itself and the model reads what it needs.
-        caliper_builder::ContextBundle b = session_.bundle(target_, preview_);
+        if (!pending_bundle_) pending_bundle_ = session_.bundle(target_, preview_);
+        caliper_builder::ContextBundle b;
+        if (pending_bundle_) {
+            auto result = pending_bundle_();
+            if (!result) {
+                pending_turn_ = request;
+                enter(WidgetState::running);
+                return;
+            }
+            b = std::move(*result);
+            pending_bundle_ = {};
+        }
         bundle_error_ = b.error;
         bundle_cuts_ = b.cuts;
         std::vector<std::string> scope;
@@ -585,6 +597,7 @@ void WidgetSurface::escape() {
 
 void WidgetSurface::cancel() {
     if (state_ != WidgetState::running) return;
+    pending_bundle_ = {};
     if (!pending_turn_.empty()) pending_turn_.clear();
     else agent_.cancel();
     drop_preview();

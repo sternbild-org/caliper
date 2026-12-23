@@ -182,14 +182,28 @@ CommandOutput Session::Impl::catalog_describe(const CommandContext& ctx) {
 }
 
 CommandOutput Session::Impl::catalog_sample(const CommandContext& ctx) {
-    const json& a = ctx.invocation.args;
-    CatalogSampleRequest req;
-    req.limit = static_cast<std::size_t>(int_arg(a, "limit", 20));
-    req.start = int_list_arg(a, "start");
-    req.count = int_list_arg(a, "count");
-    CatalogSampleResult r = catalog->sample(str_arg(a, "id"), req);
-    if (r.error) return CommandOutput::fail(r.error);
-    return CommandOutput::ok(catalog_sample_to_json(r.sample));
+    auto gather = [](const DrainToken&, Impl& owner, const CommandContext& request) {
+        const json& a = request.invocation.args;
+        CatalogSampleRequest sample;
+        sample.limit = static_cast<std::size_t>(int_arg(a, "limit", 20));
+        sample.start = int_list_arg(a, "start");
+        sample.count = int_list_arg(a, "count");
+        return std::make_tuple(std::shared_ptr<const Catalog>(owner.catalog), str_arg(a, "id"), std::move(sample),
+                               owner.provider->snapshot());
+    };
+    return jobs->prepare(*ctx.drain, ctx, gather, [](auto values, JobControl&) -> CommandJobs::Reply {
+        auto [catalog, id, request, inputs] = std::move(values);
+        CatalogSampleResult sample = catalog->sample(id, request);
+        if (sample.error) return CommandOutput::fail(sample.error);
+        CommandJobs::Reply reply = CommandOutput::ok(catalog_sample_to_json(sample.sample));
+        if (inputs->entries.count(id)) {
+            reply.apply = [inputs = std::move(inputs)](const DrainToken&, Impl& owner, CommandOutput& out) {
+                if (inputs != owner.provider->snapshot())
+                    out = fail(caliper_codes::kCatalogProviderFailed, "The loader catalog changed during the sample.", "id");
+            };
+        }
+        return reply;
+    });
 }
 
 CommandOutput Session::Impl::data_query(const CommandContext& ctx) {

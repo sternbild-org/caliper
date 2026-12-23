@@ -434,6 +434,21 @@ struct BlueprintPage::Impl {
         open_widget_target(app, WidgetTarget::for_panel(panel));
     }
 
+    struct ChatDraft {
+        WidgetChatRequest request;
+        cb::ContextBundleRead read;
+        std::optional<cb::OpenBlueprint> open;
+    };
+    std::optional<ChatDraft> draft;
+
+    void deliver_draft() {
+        if (!draft || !chat) return;
+        if (auto bundle = draft->read()) {
+            chat_pane_handoff(*chat, draft->request, *bundle, draft->open ? &draft->open->blueprint : nullptr);
+            draft.reset();
+        }
+    }
+
     void open_widget_target(AppSession& app, const WidgetTarget& target) {
         if (!bound || from_file) return;
         // Settings changed since the agent was made (set_agent_settings()
@@ -469,16 +484,12 @@ struct BlueprintPage::Impl {
                 pending_ollama.target = widget->surface().target();
                 pending_ollama.text = widget->surface().text();
             };
-            // Ask in chat: the side chat opens with the request and its context
-            // as a draft. The bundle is built here, inside the frame, so it
-            // leaves the panel's render out (no offscreen draw mid-frame).
+            // Ask in Chat delivers a draft when the context reads end.
             o.hooks.ask_in_chat = [this](const WidgetChatRequest& r) {
                 if (!chat || !bound) return;
                 cb::ContextBundleOptions bo;
                 bo.vision = false;
-                const cb::ContextBundle bundle = cb::build_context_bundle(*bound, r.target.to_builder(), bo);
-                const std::optional<cb::OpenBlueprint> open = bound->open_blueprint();
-                chat_pane_handoff(*chat, r, bundle, open ? &open->blueprint : nullptr);
+                draft = ChatDraft{r, cb::read_context_bundle(*bound, r.target.to_builder(), bo), bound->open_blueprint()};
             };
             widget = std::make_unique<InlineWidget>(std::move(o));
             widget->attach(*runtime);
@@ -748,6 +759,7 @@ struct BlueprintPage::Impl {
         // The values that references read and the kept steps (design/instrument-interface.md).
         runtime->set_instrument_state(s ? &s->values() : nullptr, s ? &s->history() : nullptr);
         if (s == bound) return;
+        draft.reset();
         if (widget) {
             // Its session has gone or changed: the surface forgets its
             // preview without a command to it, then detaches.
@@ -1636,6 +1648,7 @@ BlueprintPage::Result BlueprintPage::draw(AppSession& session, const char* rende
     const bool popup_at_start = popup_open_prev || any_popup_open();
     Impl& im = *impl_;
     im.bind(session);
+    im.deliver_draft();
     im.apply_pending_ollama(session);
     im.refresh(session);
     Result r;

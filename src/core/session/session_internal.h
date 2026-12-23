@@ -209,7 +209,7 @@ struct Session::Impl {
     std::unique_ptr<caliper_workspace::WorkspaceLock> checkpoint_owner;
     std::unique_ptr<LoaderStore> store;
     std::shared_ptr<LoaderCatalogProvider> provider;
-    std::unique_ptr<Catalog> catalog;
+    std::shared_ptr<Catalog> catalog;
     DataSources sources;  // of the kinds the app serves
     std::unique_ptr<CommandJournal> journal;
     mutable std::mutex host_mutex;

@@ -37,7 +37,7 @@ LoaderCatalog::LoaderCatalog(std::vector<LoaderRecord> records, std::vector<Load
 }
 
 LoaderCatalogProvider::LoaderCatalogProvider(LoaderStore& store)
-    : store_(store), catalog_(std::make_shared<const LoaderCatalog>(store.list(), store.sources())) {}
+    : store_(store.read_handle()), catalog_(std::make_shared<const LoaderCatalog>(store.list(), store.sources())) {}
 
 CatalogEntry LoaderCatalogProvider::entry_of(const LoadedSource& s) {
     CatalogEntry e;
@@ -94,17 +94,18 @@ CatalogDescribeResult LoaderCatalogProvider::describe(const std::string& id) {
 CatalogSampleResult LoaderCatalogProvider::sample(const std::string& id, const CatalogSampleRequest& request) {
     CatalogSampleResult out;
     try {
-        LoaderStore::SourceGet got = store_.describe(id);
-        if (got.error) {
-            out.error = got.error;
+        const auto current = snapshot();
+        const auto it = current->entries.find(id);
+        if (it == current->entries.end()) {
+            out.error = Error(caliper_codes::kCatalogNotFound, "The source is no longer in the catalog.", "id");
             return out;
         }
-        const CatalogEntry entry = entry_of(got.source);
+        const auto& entry = it->second;
         CatalogSample& s = out.sample;
         s.id = id;
         s.kind = entry.kind;
         if (entry.kind == CatalogKind::table) {
-            QueryResult q = store_.query("SELECT * FROM " + quote_sql_identifier(got.source.name), request.limit, 10000);
+            QueryResult q = store_.query("SELECT * FROM " + quote_sql_identifier(entry.name), request.limit, 10000);
             if (q.error) {
                 out.error = Error(caliper_codes::kCatalogProviderFailed, q.error.message, "id");
                 return out;

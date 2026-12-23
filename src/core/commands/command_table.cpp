@@ -2758,7 +2758,7 @@ const Effect kEffects[] = {
     {"app.stop_instrument", E::run},
     {"catalog.list", E::read},
     {"catalog.describe", E::read},
-    {"catalog.sample", E::read},
+    {"catalog.sample", E::read, {}, JobUse::always},
     {"data.query", E::read, {}, JobUse::always},
     {"data.import", E::change, {}, JobUse::always, kStoreWrite},
     {"loader.list", E::read},
