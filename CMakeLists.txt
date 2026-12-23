@@ -1189,7 +1189,7 @@ include(cmake/CaliperPackage.cmake)
 # session and the page instead of their stubs. Its tests drive the
 # session with a fake frame loop and the hidden app with a command script
 # (tests/commands/test_app_session.cpp); the second is POSIX only, as the hidden app's
-# other process tests are, and is skipped without a Metal device.
+# other process tests are, and is skipped without a GPU device.
 if(TARGET caliper_builder_session)
     # Propagate CALIPER_WITH_BUILDER=1 once from caliper_builder_session so
     # every host target and test that links the session shares one switch.
@@ -1285,7 +1285,7 @@ if(TARGET caliper_builder_session)
                      COMMAND caliper_app_session_tests "--test-case=app session: the hidden app*")
             set_tests_properties(caliper_app_session_hidden PROPERTIES LABELS "cli;builder" TIMEOUT 0 RESOURCE_LOCK gpu
                 ENVIRONMENT "CALIPER_TEST_CALIPER_EXE=$<TARGET_FILE:caliper>;CALIPER_TEST_INSTRUMENTS=${CMAKE_BINARY_DIR}/instruments;CALIPER_AGENT_OFFLINE=1"
-                SKIP_REGULAR_EXPRESSION "run skipped: no GPU")
+                SKIP_RETURN_CODE 77)
         endif()
     endif()
     # The host's catalog providers for live views, feed channels and metrics.
