@@ -214,6 +214,7 @@ if(CALIPER_WITH_BUILDER AND NOT WIN32)
     add_test(NAME caliper_run_controls COMMAND caliper_run_controls_tests)
     set_tests_properties(caliper_run_controls PROPERTIES TIMEOUT 0 ENVIRONMENT
         "CALIPER_DATA_DIR=${CMAKE_CURRENT_BINARY_DIR}/app-data/caliper_run_controls")
+    caliper_headless_test(caliper_run_controls_tests TESTS caliper_run_controls)
 endif()
 # What instrument.save writes is what the loader accepts: a builder session saves
 # an instrument and the loader lists and validates it (commands/test_blueprint_instrument_session.cpp).
