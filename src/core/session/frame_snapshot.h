@@ -50,6 +50,7 @@ struct FrameCatalog {
 };
 
 struct OpenBlueprint;
+struct FramePermissions;
 class CommandHistory;
 
 // A local editor can show a draft before the instrument displays it.
@@ -73,6 +74,7 @@ struct FrameSnapshot {
     // The Builder palette and source validation share the entries of this revision.
     std::shared_ptr<const FrameCatalog> catalog;
     // Local window parts. The page writer only receives the displayed instrument.
+    std::shared_ptr<const FramePermissions> permissions;
     EditorPage editor;
     std::shared_ptr<const PreviewPage> preview;
     std::uint64_t edit_version = 0;

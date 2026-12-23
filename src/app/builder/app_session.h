@@ -91,6 +91,7 @@
 namespace caliper_builder {
 namespace blueprint { struct Blueprint; }
 class Session;
+struct FramePermissions;
 class RunControl;
 class ModelRunner;
 class ProgramHost;
@@ -447,7 +448,7 @@ void gate_command_script(AppSession::Options* o, bool scripts_allowed, std::stri
 // second app turned it on (Session::saved_agent_mode()). The session also
 // says it on standard error when it opens, for a run with no status bar.
 // Built with the builder only.
-std::string allow_all_status(const caliper_builder::Session& s);
+std::string allow_all_status(const caliper_builder::FramePermissions& s);
 // The Permissions section's note, "" when the file has no errors and holds
 // what the session holds. While the file has errors: their count and the
 // first (Session::permission_errors()). While it holds rules for commands
@@ -456,7 +457,7 @@ std::string allow_all_status(const caliper_builder::Session& s);
 // mode in use differs from the file's: which mode the file still holds and
 // returns at the next launch. After either, that choosing the mode again
 // saves it.
-std::string permission_save_note(const caliper_builder::Session& s);
+std::string permission_save_note(const caliper_builder::FramePermissions& s);
 // The side chat's notice of a change that another writer made to
 // agent-permissions.json (Session::permission_change()), empty for none: one
 // line for each mode that changed ("Side chat: Allow all, was Ask"), then
@@ -465,7 +466,7 @@ std::string permission_save_note(const caliper_builder::Session& s);
 // became Allow all, "Revoke" for an added rule, "" for the rest and for a
 // line that the file no longer holds. An added rule for a command that can
 // run Python code says that it never applies.
-std::vector<std::pair<std::string, std::string>> permission_notice(const caliper_builder::Session& s);
+std::vector<std::pair<std::string, std::string>> permission_notice(const caliper_builder::FramePermissions& s);
 // What the button of the notice's line `line`, shown with the text `text`,
 // does: End sets that mode to Ask, or never looser than the mode in use, as
 // the Allow all banner's End does, and

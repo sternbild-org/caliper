@@ -909,6 +909,7 @@ std::shared_ptr<const FrameSnapshot> Session::Impl::publish_frame() {
         staged_pages.reset();
         staged_inputs.reset();
     }
+    auto permissions = read_permissions();
     auto preview = publish_preview(shown);
     auto past = published ? published->history : nullptr;
     auto current = registry->history_snapshot();
@@ -926,7 +927,7 @@ std::shared_ptr<const FrameSnapshot> Session::Impl::publish_frame() {
         palette = std::move(next);
     }
     const std::uint64_t journal_seq = journal ? journal->last_seq() : 0;
-    if (published && published->preview == preview &&
+    if (published && published->permissions == permissions && published->preview == preview &&
         published->editor.document == editor.document && published->editor.page == editor.page &&
         published->history == past && published->history_job_open == moving &&
         published->catalog == palette && published->blueprint == read.blueprint && published->page == read.frame &&
@@ -937,6 +938,7 @@ std::shared_ptr<const FrameSnapshot> Session::Impl::publish_frame() {
     next->journal_seq = journal_seq;
     next->edit_version = published && published->editor.document == editor.document ? published->edit_version : next->sequence;
     next->editor = std::move(editor);
+    next->permissions = std::move(permissions);
     next->preview = std::move(preview);
     next->history = std::move(past);
     next->history_job_open = moving;

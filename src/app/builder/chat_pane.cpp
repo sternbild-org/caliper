@@ -163,9 +163,14 @@ struct ChatPane::Impl final : caliper_builder::ChatControl {
 
     caliper_builder::HistoryStepSummary top_step() const {
         // The history does not move for the chat while a history job is open.
-        if (!session || session->history_job_open()) return {};
-        const auto state = session->registry().history_state(1);
-        return state.undo.empty() ? caliper_builder::HistoryStepSummary{} : state.undo.front();
+        const auto frame = session ? session->frame_snapshot() : nullptr;
+        if (!frame || frame->history_job_open || !frame->history->can_undo()) return {};
+        return caliper_builder::CommandHistory::summarize(frame->history->undo_stack().back());
+    }
+
+    std::shared_ptr<const caliper_builder::FramePermissions> permissions() const {
+        const auto frame = session ? session->frame_snapshot() : nullptr;
+        return frame ? frame->permissions : nullptr;
     }
 
     void save() {
@@ -217,14 +222,15 @@ struct ChatPane::Impl final : caliper_builder::ChatControl {
         // commands of this chat's token (permissions.h); only the person's
         // own UI changes it, here and in the settings.
         h.permission_mode = [this]() -> std::string {
-            if (!session) return {};
-            return caliper_builder::agent_mode_label(session->agent_mode(caliper_builder::AgentPrincipal::chat));
+            const auto view = permissions();
+            if (!view) return {};
+            return caliper_builder::agent_mode_label(view->active.chat);
         };
         h.permission_note = [this]() -> std::string {
             namespace cb = caliper_builder;
-            if (!session || session->permission_save_error().empty() ||
-                session->saved_agent_mode(cb::AgentPrincipal::chat) != cb::AgentMode::allow_all ||
-                session->agent_mode(cb::AgentPrincipal::chat) == cb::AgentMode::allow_all)
+            const auto view = permissions();
+            if (!view || view->save_error.empty() || view->saved_chat != cb::AgentMode::allow_all ||
+                view->active.chat == cb::AgentMode::allow_all)
                 return {};
             return "Still saved: ending it was not saved, so it returns at the next launch";
         };
@@ -238,10 +244,11 @@ struct ChatPane::Impl final : caliper_builder::ChatControl {
         // The notice of what another writer changed in the permissions file,
         // its buttons and its Dismiss (app_session.h).
         h.permission_notice = [this]() -> std::shared_ptr<const ChatNoticeLines> {
-            if (!session) return nullptr;
-            const std::uint64_t serial = session->permission_change_serial();
+            const auto view = permissions();
+            if (!view) return nullptr;
+            const std::uint64_t serial = view->serial;
             if (serial != notice_serial || !notice) {
-                notice = std::make_shared<const ChatNoticeLines>(caliper_host::permission_notice(*session));
+                notice = std::make_shared<const ChatNoticeLines>(caliper_host::permission_notice(*view));
                 notice_serial = serial;
             }
             return notice;

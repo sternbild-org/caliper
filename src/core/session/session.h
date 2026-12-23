@@ -326,6 +326,24 @@ struct PermissionCodeRules {
     AgentRule first;
 };
 
+// The status bar, settings and chat read one revision of the permissions.
+struct FramePermissions {
+    AgentPermissionsFile active;
+    AgentMode saved_chat = AgentMode::ask, saved_mcp = AgentMode::ask;
+    PermissionErrors errors;
+    PermissionCodeRules code_rules;
+    std::string save_error;
+    AgentPermissionsChange change;
+    std::uint64_t serial = 0;
+
+    AgentMode agent_mode(AgentPrincipal who) const {
+        return who == AgentPrincipal::chat ? active.chat : who == AgentPrincipal::mcp ? active.mcp : AgentMode::ask;
+    }
+    AgentMode saved_agent_mode(AgentPrincipal who) const {
+        return who == AgentPrincipal::chat ? saved_chat : who == AgentPrincipal::mcp ? saved_mcp : AgentMode::ask;
+    }
+};
+
 // The open blueprint as the app reads it.
 struct OpenBlueprint {
     blueprint::Blueprint blueprint;
@@ -459,6 +477,8 @@ public:
     // ---- agent permissions: the app's own UI only (see above)
     // The mode of the side chat's agent or of mcp clients.
     AgentMode agent_mode(AgentPrincipal who) const;
+    // The session reports the initial state before the first frame.
+    std::shared_ptr<const FramePermissions> permission_snapshot() const;
     // Sets it and saves it, Allow all as any other mode: it holds, across
     // launches, until the person sets another. Allow all takes effect only
     // after a successful save. Another mode takes effect at once, also when

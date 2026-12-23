@@ -904,7 +904,7 @@ struct AppSession::Impl {
         say("workspace " + opt.workspace + " (" + opt.from + ") opened in " + took);
         log("workspace", shown_path(opt.workspace), opt.from);
         // Said once where it shows in every run, also one with no status bar.
-        if (const std::string allow_all = allow_all_status(*raw); !allow_all.empty()) {
+        if (const std::string allow_all = allow_all_status(*raw->permission_snapshot()); !allow_all.empty()) {
             say(allow_all + ", as saved in agent-permissions.json");
             log("allow all", allow_all, "");
         }
@@ -918,7 +918,7 @@ struct AppSession::Impl {
     // all while it is on, and the count of errors while the file has any.
     void say_permissions_reloaded(const cb::Session& s) {
         std::string detail = "reloaded";
-        if (const std::string allow_all = allow_all_status(s); !allow_all.empty()) detail += ", " + allow_all;
+        if (const std::string allow_all = allow_all_status(*s.permission_snapshot()); !allow_all.empty()) detail += ", " + allow_all;
         if (const std::size_t n = s.permission_errors().count; n > 0)
             detail += ", " + std::to_string(n) + (n == 1 ? " error" : " errors") + ", so it grants nothing";
         say("agent-permissions.json " + detail);
@@ -1793,7 +1793,7 @@ std::vector<std::pair<std::string, std::string>> notice_lines(const caliper_buil
 
 }  // namespace
 
-std::string allow_all_status(const caliper_builder::Session& s) {
+std::string allow_all_status(const caliper_builder::FramePermissions& s) {
     namespace cb = caliper_builder;
     std::vector<std::string> on, kept;
     for (const auto& who : {std::pair<cb::AgentPrincipal, const char*>{cb::AgentPrincipal::chat, "side chat"},
@@ -1808,19 +1808,19 @@ std::string allow_all_status(const caliper_builder::Session& s) {
     return out;
 }
 
-std::string permission_save_note(const caliper_builder::Session& s) {
+std::string permission_save_note(const caliper_builder::FramePermissions& s) {
     namespace cb = caliper_builder;
     // The count and the first error only: the note is measured on each
     // frame, and a reload shows the next error at once after each fix.
     std::string errors;
-    if (const cb::PermissionErrors e = s.permission_errors(); e.count > 0) {
+    if (const auto& e = s.errors; e.count > 0) {
         errors = "The agent permissions file has " + std::to_string(e.count) + (e.count == 1 ? " error" : " errors") +
                  ", so it grants nothing until you fix them. First error: " + e.first;
         if (errors.back() != '.') errors += '.';
     }
     // Rules that the file holds for a command that can run Python code: no
     // error of the file, but none of them applies (permissions.h).
-    if (const cb::PermissionCodeRules code = s.permission_code_rules(); code.count > 0)
+    if (const auto& code = s.code_rules; code.count > 0)
         errors += std::string(errors.empty() ? "" : " ") +
                   (code.count == 1 ? std::string("A rule of the agent permissions file has an error: ")
                                    : std::to_string(code.count) +
@@ -1828,7 +1828,7 @@ std::string permission_save_note(const caliper_builder::Session& s) {
                   "Always allow " + rule_words(code.first) +
                   " never applies, because no rule lets a Python loader or a run start run without a card. The "
                   "other rules apply.";
-    std::string save = s.permission_save_error();
+    std::string save = s.save_error;
     if (!save.empty() && save.back() != '.') save += '.';
     // A mode in use that the file does not hold: after a failed save, and
     // also once a reload cleared the message of a save that errors refused.
@@ -1847,8 +1847,8 @@ std::string permission_save_note(const caliper_builder::Session& s) {
     return out;
 }
 
-std::vector<std::pair<std::string, std::string>> permission_notice(const caliper_builder::Session& s) {
-    return notice_lines(s.permission_change());
+std::vector<std::pair<std::string, std::string>> permission_notice(const caliper_builder::FramePermissions& s) {
+    return notice_lines(s.change);
 }
 
 bool permission_notice_act(caliper_builder::Session& s, std::size_t line, const std::string& text) {

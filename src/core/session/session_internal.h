@@ -281,6 +281,8 @@ struct Session::Impl {
     // and the note of the invocation the policy decided last, which the
     // registry asks for next.
     mutable std::mutex perm_mutex;
+    mutable std::shared_ptr<const FramePermissions> permission_frame;
+    std::shared_ptr<const FramePermissions> read_permissions() const;
     AgentPermissionsFile perms;
     AgentPermissionsFile saved;  // what the file holds, as last read or written
     std::string save_error;      // why the last save failed; "" after a successful one

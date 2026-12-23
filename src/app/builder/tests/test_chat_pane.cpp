@@ -114,6 +114,7 @@ struct App {
         const auto end = std::chrono::steady_clock::now() + std::chrono::milliseconds(caliper_test::scaled_wait(ms));
         while (std::chrono::steady_clock::now() < end) {
             app.frame();
+            if (auto* current = app.session()) current->publish_frame();
             pane.frame(app);
             if (until()) return true;
             std::this_thread::sleep_for(std::chrono::milliseconds(3));
@@ -446,6 +447,7 @@ TEST_CASE("chat pane: the agent's command that waits for approval is one row, an
     CHECK(session.registry().history_state(1).undo.front().id == steps.front().id);
     REQUIRE(invoke(session, "history.undo", json::object()).ok);
     CHECK(session.open_blueprint()->blueprint.panels.size() == 2);
+    session.publish_frame();
     REQUIRE(chat->undo_turn(1));
     CHECK(chat->undoable_turn() == 0);
     CHECK(session.open_blueprint()->blueprint.panels.size() == 2);
