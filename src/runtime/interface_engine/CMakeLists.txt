@@ -83,7 +83,12 @@ if(TARGET caliper::ui_stack)
     )
     target_link_libraries(caliper_ui_vector PUBLIC
         caliper::ui_stack
+        caliper_thread_role
     )
+    if(CMAKE_CXX_COMPILER_ID MATCHES "Clang" AND NOT MSVC)
+        # The vector surface states its thread (src/protocol/base/thread_role.h), and the compiler checks the statement.
+        target_compile_options(caliper_ui_vector PRIVATE -Wthread-safety -Werror=thread-safety)
+    endif()
     if(EMSCRIPTEN)
         target_compile_options(caliper_ui_vector PUBLIC -fwasm-exceptions)
     endif()

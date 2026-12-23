@@ -427,7 +427,6 @@ bool ImGuiUiBackend::plot_begin(std::string_view title, const UiPlotOptions& opt
     canvas_legacy_mode_ = false;
     canvas_vector_finished_ = false;
     canvas_saved_hit_.clear();
-    active_surface_kind_ = ActiveSurfaceKind::Plot;
 
     ImDrawList* raw_dl = ImPlot::GetPlotDrawList();
     ImDrawList* vec_dl =
@@ -436,6 +435,7 @@ bool ImGuiUiBackend::plot_begin(std::string_view title, const UiPlotOptions& opt
             : nullptr;
     const VectorPointerScreen ptr = make_vector_pointer(rmin, last_canvas_input_);
     vector_surface_.begin(vec_dl, plot_clip_min_, plot_clip_max_, rmin, ptr);
+    active_surface_kind_ = ActiveSurfaceKind::Plot;
     return true;
 }
 
@@ -1848,12 +1848,12 @@ UiCanvasInput ImGuiUiBackend::canvas_begin(std::string_view id, float w, float h
     canvas_legacy_mode_ = false;
     canvas_vector_finished_ = false;
     canvas_saved_hit_.clear();
-    active_surface_kind_ = ActiveSurfaceKind::Canvas;
     canvas_region_id_ = next_region_id_++;
 
     ImDrawList* dl = acquire_canvas_draw_list(has_canvas_, canvas_clip_min_, canvas_clip_max_);
     const VectorPointerScreen ptr = make_vector_pointer(rmin, last_canvas_input_);
     vector_surface_.begin(dl, canvas_clip_min_, canvas_clip_max_, rmin, ptr);
+    active_surface_kind_ = ActiveSurfaceKind::Canvas;
 
     record_rect_item("canvas", id_str, rmin, rmax);
     return last_canvas_input_;
@@ -1876,11 +1876,13 @@ std::string ImGuiUiBackend::canvas_finish() {
 }
 
 void ImGuiUiBackend::canvas_unwind() {
-    const bool had_surface = vector_surface_.active();
-    vector_surface_.unwind();
-    if (had_surface)
-        restore_window_clip_rect();
-    active_surface_kind_ = ActiveSurfaceKind::None;
+    if (active_surface_kind_ != ActiveSurfaceKind::None) {
+        const bool had_surface = vector_surface_.active();
+        vector_surface_.unwind();
+        if (had_surface)
+            restore_window_clip_rect();
+        active_surface_kind_ = ActiveSurfaceKind::None;
+    }
     canvas_saved_hit_.clear();
     canvas_vector_finished_ = false;
     has_canvas_ = false;
@@ -1922,12 +1924,12 @@ UiCanvasRect ImGuiUiBackend::canvas_reserve(std::string_view id, float w, float 
     canvas_legacy_mode_ = true;
     canvas_vector_finished_ = false;
     canvas_saved_hit_.clear();
-    active_surface_kind_ = ActiveSurfaceKind::Canvas;
     canvas_region_id_ = next_region_id_++;
 
     ImDrawList* dl = acquire_canvas_draw_list(has_canvas_, canvas_clip_min_, canvas_clip_max_);
     const VectorPointerScreen ptr = make_vector_pointer(rmin, last_canvas_input_);
     vector_surface_.begin(dl, canvas_clip_min_, canvas_clip_max_, ImVec2(0.0f, 0.0f), ptr);
+    active_surface_kind_ = ActiveSurfaceKind::Canvas;
 
     record_rect_item("canvas", id_str, rmin, rmax);
     return UiCanvasRect{rmin.x, rmin.y, rmax.x - rmin.x, rmax.y - rmin.y};
@@ -3252,13 +3254,13 @@ bool ImGuiUiBackend::scene_begin(
     canvas_legacy_mode_ = false;
     canvas_vector_finished_ = false;
     canvas_saved_hit_.clear();
-    active_surface_kind_ = ActiveSurfaceKind::Scene;
     ImDrawList* vec_dl =
         (dl && scene_clip_max_.x > scene_clip_min_.x && scene_clip_max_.y > scene_clip_min_.y)
             ? dl
             : nullptr;
     const VectorPointerScreen ptr = make_vector_pointer(rmin, last_canvas_input_);
     vector_surface_.begin(vec_dl, scene_clip_min_, scene_clip_max_, rmin, ptr);
+    active_surface_kind_ = ActiveSurfaceKind::Scene;
 
     caliper_host::UiCheckpoint::set_active_scene(true, &ImGuiUiBackend::abort_from_checkpoint, this);
     return true;

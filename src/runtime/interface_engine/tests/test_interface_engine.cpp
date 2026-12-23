@@ -4564,6 +4564,36 @@ return {
     }
 }
 
+TEST_CASE("ui_piece: a canvas that another thread owns gives the piece an error and leaves the window whole") {
+    HeadlessImGui ui;
+    ImGuiErrorCounter errors;
+    const caliper_ui::UiLookColors look = caliper_ui::sternbild_ui_look();
+    caliper_ui::UiVm vm;
+    REQUIRE_MESSAGE(vm.load(R"luau(
+return {
+    draw = function(ctx)
+        canvas.begin("vec", 100, 60)
+        canvas.finish()
+    end,
+}
+)luau"), vm.diagnostic().code << ": " << vm.diagnostic().message);
+
+    ui.new_frame();
+    ImGui::Begin("owned_elsewhere");
+    {
+        std::vector<caliper_ui::UiWidgetRect> widgets;
+        caliper_ui::ImGuiUiBackend backend(look, ImVec2(10.0f, 30.0f), ImVec2(380.0f, 280.0f), widgets);
+        std::async(std::launch::async, [&] { (void)backend.canvas_hit(); }).get();
+        const auto refused = vm.frame({}, backend);
+        CHECK(refused.error.code == caliper_codes::kProgramUiError);
+        CHECK(refused.error.message.find(caliper_codes::kThreadNotOwner) != std::string::npos);
+        backend.canvas_unwind();
+    }
+    ImGui::End();
+    ui.end_frame();
+    CHECK_MESSAGE(errors.count == 0, errors.first_message);
+}
+
 TEST_CASE("ui_piece: ImGuiUiBackend canvas.begin local_pointer drag, text metrics, unwind, and 20k primitives") {
     HeadlessImGui ui;
     ImGuiErrorCounter errors;

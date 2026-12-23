@@ -980,6 +980,8 @@ public:
     ImVec2 plot_clip_min_{0.0f, 0.0f};
     ImVec2 plot_clip_max_{0.0f, 0.0f};
 
+    // None states that this backend has no open canvas. The end of a frame and the destructor read it before they use the
+    // vector surface, thus a surface that refuses the thread gives the piece an error and does not end the process.
     ActiveSurfaceKind active_surface_kind_ = ActiveSurfaceKind::None;
     bool has_canvas_ = false;
     bool canvas_legacy_mode_ = false;

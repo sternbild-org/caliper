@@ -1,5 +1,6 @@
 #pragma once
 
+#include "protocol/base/thread_role.h"
 #include "runtime/interface_engine/ui_affine.h"
 #include "runtime/interface_engine/ui_draw_cursor.h"
 #include "runtime/interface_engine/ui_vector_batch.h"
@@ -117,7 +118,7 @@ public:
     void unwind();
     VectorCheckpoint checkpoint() const;
     void rewind_to(const VectorCheckpoint& cp);
-    bool active() const { return active_; }
+    bool active() const { thread_.check(); return active_; }
 
     // Transform stack
     bool push_transform();
@@ -131,8 +132,9 @@ public:
     ImVec2 to_local(float sx, float sy) const;
     VectorLocalPointer local_pointer() const;
 
-    const Affine2D& current_transform() const { return current_transform_; }
-    std::size_t transform_depth() const { return transform_stack_.size(); }
+    // An accessor returns a value. A reference would let its caller read the field later with no check of the thread.
+    Affine2D current_transform() const { thread_.check(); return current_transform_; }
+    std::size_t transform_depth() const { thread_.check(); return transform_stack_.size(); }
 
     // Path builder (coordinates in local space, transformed on emission into path)
     void begin_path();
@@ -143,8 +145,8 @@ public:
     bool arc_to(float cx, float cy, float radius, float a0, float a1, bool ccw = false);
     bool close_path();
 
-    std::size_t path_subpath_count() const { return subpaths_.size(); }
-    std::size_t path_point_count() const { return total_path_points_; }
+    std::size_t path_subpath_count() const { thread_.check(); return subpaths_.size(); }
+    std::size_t path_point_count() const { thread_.check(); return total_path_points_; }
 
     // Path fill and stroke (path is preserved so fill followed by stroke reuses it)
     bool fill(std::uint32_t rgba8, const FillOptions& opts = {});
@@ -281,32 +283,35 @@ public:
         float ring_width = 2.0f,
         float halo_width = 6.0f);
 
-    ImDrawList* draw_list() const { return batch_.draw_list(); }
+    ImDrawList* draw_list() const { thread_.check(); return batch_.draw_list(); }
 
     // Per-frame telemetry and error reporting
-    const std::string& live_hit_id() const { return live_hit_id_; }
-    bool pointer_inside_clip() const { return pointer_inside_clip_; }
-    std::size_t primitives_emitted() const { return primitives_; }
-    std::size_t peak_path_points() const { return peak_path_points_; }
-    std::size_t peak_subpaths() const { return peak_subpaths_; }
-    std::size_t peak_transform_depth() const { return peak_transform_depth_; }
-    std::size_t vertices_emitted() const { return batch_.counts().vertices; }
-    std::size_t triangles_emitted() const { return batch_.counts().triangles; }
-    bool has_error() const { return !last_error_.empty(); }
-    const std::string& last_error() const { return last_error_; }
-    void clear_error() { last_error_.clear(); }
+    std::string live_hit_id() const { thread_.check(); return live_hit_id_; }
+    bool pointer_inside_clip() const { thread_.check(); return pointer_inside_clip_; }
+    std::size_t primitives_emitted() const { thread_.check(); return primitives_; }
+    std::size_t peak_path_points() const { thread_.check(); return peak_path_points_; }
+    std::size_t peak_subpaths() const { thread_.check(); return peak_subpaths_; }
+    std::size_t peak_transform_depth() const { thread_.check(); return peak_transform_depth_; }
+    std::size_t vertices_emitted() const { thread_.check(); return batch_.counts().vertices; }
+    std::size_t triangles_emitted() const { thread_.check(); return batch_.counts().triangles; }
+    bool has_error() const { thread_.check(); return !last_error_.empty(); }
+    std::string last_error() const { thread_.check(); return last_error_; }
+    void clear_error() { thread_.check(); last_error_.clear(); }
 
 private:
-    bool consume_primitive();
-    bool start_subpath(std::vector<Subpath>& target, std::size_t& point_counter, ImVec2 sp);
-    bool append_point(std::vector<Subpath>& target, std::size_t& point_counter, ImVec2 sp);
+    // Ends the canvas. The destructor calls it with no check, because an exception there would end the process.
+    void release() CALIPER_REQUIRES(thread_);
+
+    bool consume_primitive() CALIPER_REQUIRES(thread_);
+    bool start_subpath(std::vector<Subpath>& target, std::size_t& point_counter, ImVec2 sp) CALIPER_REQUIRES(thread_);
+    bool append_point(std::vector<Subpath>& target, std::size_t& point_counter, ImVec2 sp) CALIPER_REQUIRES(thread_);
     bool flatten_quad_into(
         std::vector<Subpath>& target,
         std::size_t& point_counter,
         ImVec2 p0,
         ImVec2 p1,
         ImVec2 p2,
-        int depth);
+        int depth) CALIPER_REQUIRES(thread_);
     bool flatten_cubic_into(
         std::vector<Subpath>& target,
         std::size_t& point_counter,
@@ -314,7 +319,7 @@ private:
         ImVec2 p1,
         ImVec2 p2,
         ImVec2 p3,
-        int depth);
+        int depth) CALIPER_REQUIRES(thread_);
     bool append_arc_into(
         std::vector<Subpath>& target,
         std::size_t& point_counter,
@@ -324,59 +329,60 @@ private:
         float a0,
         float a1,
         bool ccw,
-        bool connect_to_existing);
+        bool connect_to_existing) CALIPER_REQUIRES(thread_);
 
     bool emit_fill(
         const std::vector<Subpath>& paths,
         std::uint32_t rgba8,
-        const FillOptions& opts);
+        const FillOptions& opts) CALIPER_REQUIRES(thread_);
     bool emit_stroke(
         const std::vector<Subpath>& paths,
         std::uint32_t rgba8,
         float width,
-        const StrokeOptions& opts);
+        const StrokeOptions& opts) CALIPER_REQUIRES(thread_);
     void emit_stroke_geometry(
         const std::vector<Subpath>& paths,
         ImU32 draw_col,
         float geom_width,
         const StrokeOptions& opts,
-        bool force_close_polys);
+        bool force_close_polys) CALIPER_REQUIRES(thread_);
 
-    void resolve_font(const TextOptions& opts, ImFont** out_font, float* out_size) const;
+    void resolve_font(const TextOptions& opts, ImFont** out_font, float* out_size) const CALIPER_REQUIRES(thread_);
 
-    TriangleBatch batch_;
-    bool active_ = false;
-    bool clip_pushed_ = false;
-    int clip_stack_base_ = 0;
+    caliper_host::ThreadRole thread_;
+    TriangleBatch batch_ CALIPER_GUARDED_BY(thread_);
+    bool active_ CALIPER_GUARDED_BY(thread_) = false;
+    bool clip_pushed_ CALIPER_GUARDED_BY(thread_) = false;
+    int clip_stack_base_ CALIPER_GUARDED_BY(thread_) = 0;
     // Where the list of the caller stood at `begin`. It has no meaning when the batch has no list.
-    DrawListCursor entry_cursor_;
-    ImVec2 clip_min_{0.0f, 0.0f};
-    ImVec2 clip_max_{0.0f, 0.0f};
-    ImVec2 origin_{0.0f, 0.0f};
+    DrawListCursor entry_cursor_ CALIPER_GUARDED_BY(thread_);
+    ImVec2 clip_min_ CALIPER_GUARDED_BY(thread_){0.0f, 0.0f};
+    ImVec2 clip_max_ CALIPER_GUARDED_BY(thread_){0.0f, 0.0f};
+    ImVec2 origin_ CALIPER_GUARDED_BY(thread_){0.0f, 0.0f};
 
-    VectorPointerScreen pointer_{};
-    bool pointer_inside_clip_ = false;
-    std::string live_hit_id_;
+    VectorPointerScreen pointer_ CALIPER_GUARDED_BY(thread_){};
+    bool pointer_inside_clip_ CALIPER_GUARDED_BY(thread_) = false;
+    std::string live_hit_id_ CALIPER_GUARDED_BY(thread_);
 
-    Affine2D root_transform_{};
-    Affine2D current_transform_{};
-    std::vector<Affine2D> transform_stack_;
+    Affine2D root_transform_ CALIPER_GUARDED_BY(thread_){};
+    Affine2D current_transform_ CALIPER_GUARDED_BY(thread_){};
+    std::vector<Affine2D> transform_stack_ CALIPER_GUARDED_BY(thread_);
 
-    std::vector<Subpath> subpaths_;
-    std::size_t total_path_points_ = 0;
+    std::vector<Subpath> subpaths_ CALIPER_GUARDED_BY(thread_);
+    std::size_t total_path_points_ CALIPER_GUARDED_BY(thread_) = 0;
 
-    std::vector<Subpath> scratch_subpaths_;
+    std::vector<Subpath> scratch_subpaths_ CALIPER_GUARDED_BY(thread_);
 
     enum class LastEmitSource : std::uint8_t { None, Subpaths, Scratch, TextBox };
-    LastEmitSource last_emit_source_ = LastEmitSource::None;
-    bool last_emit_was_fill_ = false;
-    ImVec2 last_text_quad_[4] = {};
+    LastEmitSource last_emit_source_ CALIPER_GUARDED_BY(thread_) = LastEmitSource::None;
+    bool last_emit_was_fill_ CALIPER_GUARDED_BY(thread_) = false;
+    ImVec2 last_text_quad_[4] CALIPER_GUARDED_BY(thread_) = {};
 
-    std::size_t primitives_ = 0;
-    std::size_t peak_path_points_ = 0;
-    std::size_t peak_subpaths_ = 0;
-    std::size_t peak_transform_depth_ = 0;
-    std::string last_error_;
+    std::size_t primitives_ CALIPER_GUARDED_BY(thread_) = 0;
+    std::size_t peak_path_points_ CALIPER_GUARDED_BY(thread_) = 0;
+    std::size_t peak_subpaths_ CALIPER_GUARDED_BY(thread_) = 0;
+    std::size_t peak_transform_depth_ CALIPER_GUARDED_BY(thread_) = 0;
+    std::string last_error_ CALIPER_GUARDED_BY(thread_);
 };
 
 }  // namespace caliper_ui

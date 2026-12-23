@@ -175,7 +175,7 @@ struct ScopedDrawListTexture {
 // ---- VectorSurface lifecycle ------------------------------------------------
 
 VectorSurface::~VectorSurface() {
-    unwind();
+    release();
 }
 
 void VectorSurface::begin(
@@ -184,8 +184,9 @@ void VectorSurface::begin(
     ImVec2 clip_max,
     ImVec2 origin,
     const VectorPointerScreen& pointer) {
+    thread_.check();
     if (active_)
-        unwind();
+        release();
 
     const bool finite_origin = is_finite_pt(origin.x, origin.y);
     const bool finite_clip = is_finite_pt(clip_min.x, clip_min.y) &&
@@ -243,38 +244,26 @@ void VectorSurface::begin(
 }
 
 void VectorSurface::flush() {
+    thread_.check();
     if (active_)
         batch_.flush();
 }
 
 std::string VectorSurface::finish() {
+    thread_.check();
     batch_.flush();
     std::string hit = live_hit_id_;
-    unwind();
+    release();
     return hit;
 }
 
 void VectorSurface::unwind() {
-    ImDrawList* const dl = batch_.draw_list();
-    if (clip_pushed_ && dl != nullptr) {
-        if (dl->_ClipRectStack.Size > clip_stack_base_)
-            dl->PopClipRect();
-        clip_pushed_ = false;
-    }
-    batch_.end();
-    clip_stack_base_ = 0;
-    entry_cursor_ = DrawListCursor{};
-    active_ = false;
-    pointer_inside_clip_ = false;
-    live_hit_id_.clear();
-    transform_stack_.clear();
-    current_transform_ = root_transform_;
-    subpaths_.clear();
-    total_path_points_ = 0;
-    scratch_subpaths_.clear();
+    thread_.check();
+    release();
 }
 
 VectorCheckpoint VectorSurface::checkpoint() const {
+    thread_.check();
     VectorCheckpoint cp;
     cp.active = active_;
     cp.clip_pushed = clip_pushed_;
@@ -311,6 +300,7 @@ VectorCheckpoint VectorSurface::checkpoint() const {
 }
 
 void VectorSurface::rewind_to(const VectorCheckpoint& cp) {
+    thread_.check();
     batch_.rewind(cp.emitted);
     scratch_subpaths_.clear();
 
@@ -362,6 +352,7 @@ void VectorSurface::rewind_to(const VectorCheckpoint& cp) {
 // ---- Transform stack --------------------------------------------------------
 
 bool VectorSurface::push_transform() {
+    thread_.check();
     transform_stack_.push_back(current_transform_);
     if (transform_stack_.size() > peak_transform_depth_)
         peak_transform_depth_ = transform_stack_.size();
@@ -369,6 +360,7 @@ bool VectorSurface::push_transform() {
 }
 
 bool VectorSurface::pop_transform() {
+    thread_.check();
     if (transform_stack_.empty()) {
         last_error_ = "vector transform stack underflow";
         return false;
@@ -379,10 +371,12 @@ bool VectorSurface::pop_transform() {
 }
 
 void VectorSurface::reset_transform() {
+    thread_.check();
     current_transform_ = root_transform_;
 }
 
 void VectorSurface::translate(float dx, float dy) {
+    thread_.check();
     if (!is_finite_pt(dx, dy)) {
         last_error_ = "vector transform translate arguments must be finite";
         return;
@@ -396,6 +390,7 @@ void VectorSurface::translate(float dx, float dy) {
 }
 
 void VectorSurface::rotate(float radians) {
+    thread_.check();
     if (!std::isfinite(radians)) {
         last_error_ = "vector transform rotate argument must be finite";
         return;
@@ -409,6 +404,7 @@ void VectorSurface::rotate(float radians) {
 }
 
 void VectorSurface::scale(float sx, float sy) {
+    thread_.check();
     if (!is_finite_pt(sx, sy)) {
         last_error_ = "vector transform scale arguments must be finite";
         return;
@@ -422,20 +418,23 @@ void VectorSurface::scale(float sx, float sy) {
 }
 
 ImVec2 VectorSurface::to_screen(float lx, float ly) const {
+    thread_.check();
     return current_transform_.apply(lx, ly);
 }
 
 ImVec2 VectorSurface::to_local(float sx, float sy) const {
+    thread_.check();
     return current_transform_.apply_inverse(sx, sy);
 }
 
 VectorLocalPointer VectorSurface::local_pointer() const {
+    thread_.check();
     VectorLocalPointer out;
-    const ImVec2 cur = to_local(pointer_.screen_pos.x, pointer_.screen_pos.y);
-    const ImVec2 prev = to_local(
+    const ImVec2 cur = current_transform_.apply_inverse(pointer_.screen_pos.x, pointer_.screen_pos.y);
+    const ImVec2 prev = current_transform_.apply_inverse(
         pointer_.screen_pos.x - pointer_.screen_delta.x,
         pointer_.screen_pos.y - pointer_.screen_delta.y);
-    const ImVec2 press_orig = to_local(pointer_.screen_press_origin.x, pointer_.screen_press_origin.y);
+    const ImVec2 press_orig = current_transform_.apply_inverse(pointer_.screen_press_origin.x, pointer_.screen_press_origin.y);
 
     out.x = cur.x;
     out.y = cur.y;
@@ -459,6 +458,26 @@ VectorLocalPointer VectorSurface::local_pointer() const {
 }
 
 // ---- Path builder -----------------------------------------------------------
+
+void VectorSurface::release() {
+    ImDrawList* const dl = batch_.draw_list();
+    if (clip_pushed_ && dl != nullptr) {
+        if (dl->_ClipRectStack.Size > clip_stack_base_)
+            dl->PopClipRect();
+        clip_pushed_ = false;
+    }
+    batch_.end();
+    clip_stack_base_ = 0;
+    entry_cursor_ = DrawListCursor{};
+    active_ = false;
+    pointer_inside_clip_ = false;
+    live_hit_id_.clear();
+    transform_stack_.clear();
+    current_transform_ = root_transform_;
+    subpaths_.clear();
+    total_path_points_ = 0;
+    scratch_subpaths_.clear();
+}
 
 bool VectorSurface::consume_primitive() {
     ++primitives_;
@@ -585,7 +604,7 @@ bool VectorSurface::append_arc_into(
         return false;
     }
     if (radius == 0.0f) {
-        const ImVec2 center_s = to_screen(cx, cy);
+        const ImVec2 center_s = current_transform_.apply(cx, cy);
         if (!is_finite_pt(center_s.x, center_s.y)) {
             last_error_ = "vector path point must be finite";
             return false;
@@ -637,7 +656,7 @@ bool VectorSurface::append_arc_into(
     const float first_lx = static_cast<float>(static_cast<double>(cx) + static_cast<double>(radius) * std::cos(a0_mod));
     const float first_ly = static_cast<float>(static_cast<double>(cy) + static_cast<double>(radius) * std::sin(a0_mod));
     const ImVec2 p_first = is_finite_pt(first_lx, first_ly)
-        ? to_screen(first_lx, first_ly)
+        ? current_transform_.apply(first_lx, first_ly)
         : ImVec2(std::numeric_limits<float>::quiet_NaN(), std::numeric_limits<float>::quiet_NaN());
     if (!is_finite_pt(p_first.x, p_first.y)) {
         last_error_ = "vector path point must be finite";
@@ -660,7 +679,7 @@ bool VectorSurface::append_arc_into(
             last_error_ = "vector path point must be finite";
             return false;
         }
-        const ImVec2 sp = to_screen(lx, ly);
+        const ImVec2 sp = current_transform_.apply(lx, ly);
         if (!append_point(target, point_counter, sp))
             return false;
     }
@@ -668,33 +687,37 @@ bool VectorSurface::append_arc_into(
 }
 
 void VectorSurface::begin_path() {
+    thread_.check();
     subpaths_.clear();
     total_path_points_ = 0;
 }
 
 bool VectorSurface::move_to(float x, float y) {
+    thread_.check();
     if (!is_finite_pt(x, y)) {
         last_error_ = "vector move_to coordinates must be finite";
         return false;
     }
-    return start_subpath(subpaths_, total_path_points_, to_screen(x, y));
+    return start_subpath(subpaths_, total_path_points_, current_transform_.apply(x, y));
 }
 
 bool VectorSurface::line_to(float x, float y) {
+    thread_.check();
     if (!is_finite_pt(x, y)) {
         last_error_ = "vector line_to coordinates must be finite";
         return false;
     }
-    return append_point(subpaths_, total_path_points_, to_screen(x, y));
+    return append_point(subpaths_, total_path_points_, current_transform_.apply(x, y));
 }
 
 bool VectorSurface::quad_to(float cx, float cy, float x, float y) {
+    thread_.check();
     if (!is_finite_pt(cx, cy) || !is_finite_pt(x, y)) {
         last_error_ = "vector quad_to coordinates must be finite";
         return false;
     }
-    const ImVec2 p1 = to_screen(cx, cy);
-    const ImVec2 p2 = to_screen(x, y);
+    const ImVec2 p1 = current_transform_.apply(cx, cy);
+    const ImVec2 p2 = current_transform_.apply(x, y);
     if (!is_finite_pt(p1.x, p1.y) || !is_finite_pt(p2.x, p2.y)) {
         last_error_ = "vector path point must be finite";
         return false;
@@ -720,13 +743,14 @@ bool VectorSurface::cubic_to(
     float c2y,
     float x,
     float y) {
+    thread_.check();
     if (!is_finite_pt(c1x, c1y) || !is_finite_pt(c2x, c2y) || !is_finite_pt(x, y)) {
         last_error_ = "vector cubic_to coordinates must be finite";
         return false;
     }
-    const ImVec2 p1 = to_screen(c1x, c1y);
-    const ImVec2 p2 = to_screen(c2x, c2y);
-    const ImVec2 p3 = to_screen(x, y);
+    const ImVec2 p1 = current_transform_.apply(c1x, c1y);
+    const ImVec2 p2 = current_transform_.apply(c2x, c2y);
+    const ImVec2 p3 = current_transform_.apply(x, y);
     if (!is_finite_pt(p1.x, p1.y) || !is_finite_pt(p2.x, p2.y) || !is_finite_pt(p3.x, p3.y)) {
         last_error_ = "vector path point must be finite";
         return false;
@@ -752,10 +776,12 @@ bool VectorSurface::arc_to(
     float a0,
     float a1,
     bool ccw) {
+    thread_.check();
     return append_arc_into(subpaths_, total_path_points_, cx, cy, radius, a0, a1, ccw, true);
 }
 
 bool VectorSurface::close_path() {
+    thread_.check();
     if (subpaths_.empty() || subpaths_.back().points.empty())
         return true;
     subpaths_.back().closed = true;
@@ -873,7 +899,7 @@ bool VectorSurface::emit_fill(
     const ImU32 col_trans = color_transparent(rgba8);
     const float aa = opts.anti_aliased ? batch_.fringe_scale() : 0.0f;
 
-    auto emit_contour_aa_fringe = [&](const std::vector<ImVec2>& ring) {
+    auto emit_contour_aa_fringe = [&](const std::vector<ImVec2>& ring) CALIPER_REQUIRES(thread_) {
         if (aa <= 0.0f || ring.size() < 3)
             return;
         const std::size_t rn = ring.size();
@@ -1045,7 +1071,7 @@ void VectorSurface::emit_stroke_geometry(
     const ImU32 col_trans = color_transparent(draw_col);
     const ImVec2 uv = batch_.white_uv();
 
-    auto emit_round_fan = [&](ImVec2 center, ImVec2 pivot, ImVec2 dir0, float sweep_angle) {
+    auto emit_round_fan = [&](ImVec2 center, ImVec2 pivot, ImVec2 dir0, float sweep_angle) CALIPER_REQUIRES(thread_) {
         if (!is_finite_pt(center.x, center.y) || !is_finite_pt(pivot.x, pivot.y))
             return;
         const int steps = compute_round_steps(r_out, std::fabs(sweep_angle));
@@ -1084,7 +1110,7 @@ void VectorSurface::emit_stroke_geometry(
         }
     };
 
-    auto emit_flat_aa_cap = [&](ImVec2 p_core, ImVec2 p_aa, ImVec2 n) {
+    auto emit_flat_aa_cap = [&](ImVec2 p_core, ImVec2 p_aa, ImVec2 n) CALIPER_REQUIRES(thread_) {
         if (aa <= 0.0f || !is_finite_pt(p_core.x, p_core.y) || !is_finite_pt(p_aa.x, p_aa.y))
             return;
         const ImVec2 cl = vec_add(p_core, vec_mul(n, r_in));
@@ -1422,6 +1448,7 @@ void VectorSurface::emit_highlight_last(
     std::uint32_t halo_rgba8,
     float ring_width,
     float halo_width) {
+    thread_.check();
     if (!active_ || last_emit_source_ == LastEmitSource::None)
         return;
     StrokeOptions hl_opts;
@@ -1458,10 +1485,12 @@ void VectorSurface::emit_highlight_last(
 }
 
 bool VectorSurface::fill(std::uint32_t rgba8, const FillOptions& opts) {
+    thread_.check();
     return emit_fill(subpaths_, rgba8, opts);
 }
 
 bool VectorSurface::stroke(std::uint32_t rgba8, float width, const StrokeOptions& opts) {
+    thread_.check();
     return emit_stroke(subpaths_, rgba8, width, opts);
 }
 
@@ -1472,6 +1501,7 @@ bool VectorSurface::polygon_filled(
     std::size_t count,
     std::uint32_t rgba8,
     const FillOptions& opts) {
+    thread_.check();
     if (!pts || count < 3)
         return false;
     scratch_subpaths_.clear();
@@ -1481,7 +1511,7 @@ bool VectorSurface::polygon_filled(
             last_error_ = "vector polygon point must be finite";
             return false;
         }
-        const ImVec2 sp = to_screen(pts[i].x, pts[i].y);
+        const ImVec2 sp = current_transform_.apply(pts[i].x, pts[i].y);
         const bool ok = (i == 0)
             ? start_subpath(scratch_subpaths_, counter, sp)
             : append_point(scratch_subpaths_, counter, sp);
@@ -1496,6 +1526,7 @@ bool VectorSurface::polygon_filled(
     const std::vector<ImVec2>& pts,
     std::uint32_t rgba8,
     const FillOptions& opts) {
+    thread_.check();
     return polygon_filled(pts.data(), pts.size(), rgba8, opts);
 }
 
@@ -1506,6 +1537,7 @@ bool VectorSurface::polyline_stroked(
     std::uint32_t rgba8,
     float width,
     const StrokeOptions& opts) {
+    thread_.check();
     if (!pts || count == 0 || !std::isfinite(width) || width <= 0.0f)
         return false;
     scratch_subpaths_.clear();
@@ -1515,7 +1547,7 @@ bool VectorSurface::polyline_stroked(
             last_error_ = "vector polyline point must be finite";
             return false;
         }
-        const ImVec2 sp = to_screen(pts[i].x, pts[i].y);
+        const ImVec2 sp = current_transform_.apply(pts[i].x, pts[i].y);
         const bool ok = (i == 0)
             ? start_subpath(scratch_subpaths_, counter, sp)
             : append_point(scratch_subpaths_, counter, sp);
@@ -1532,6 +1564,7 @@ bool VectorSurface::polyline_stroked(
     std::uint32_t rgba8,
     float width,
     const StrokeOptions& opts) {
+    thread_.check();
     return polyline_stroked(pts.data(), pts.size(), closed, rgba8, width, opts);
 }
 
@@ -1542,6 +1575,7 @@ bool VectorSurface::rect_filled(
     float h,
     std::uint32_t rgba8,
     const FillOptions& opts) {
+    thread_.check();
     if (!is_finite_pt(x, y) || !is_finite_pt(w, h))
         return false;
     const float x0 = std::min(x, x + w);
@@ -1569,6 +1603,7 @@ bool VectorSurface::rect_stroked(
     std::uint32_t rgba8,
     float width,
     const StrokeOptions& opts) {
+    thread_.check();
     if (!is_finite_pt(x, y) || !is_finite_pt(w, h) || !std::isfinite(width) || width <= 0.0f)
         return false;
     const float x0 = std::min(x, x + w);
@@ -1596,6 +1631,7 @@ bool VectorSurface::rounded_rect_filled(
     float radius,
     std::uint32_t rgba8,
     const FillOptions& opts) {
+    thread_.check();
     if (!is_finite_pt(x, y) || !is_finite_pt(w, h) || !std::isfinite(radius))
         return false;
     const float x0 = std::min(x, x + w);
@@ -1637,6 +1673,7 @@ bool VectorSurface::rounded_rect_stroked(
     std::uint32_t rgba8,
     float width,
     const StrokeOptions& opts) {
+    thread_.check();
     if (!is_finite_pt(x, y) || !is_finite_pt(w, h) || !std::isfinite(radius) ||
         !std::isfinite(width) || width <= 0.0f) {
         return false;
@@ -1677,6 +1714,7 @@ bool VectorSurface::circle_filled(
     float radius,
     std::uint32_t rgba8,
     const FillOptions& opts) {
+    thread_.check();
     return ellipse_filled(cx, cy, radius, radius, rgba8, opts);
 }
 
@@ -1687,6 +1725,7 @@ bool VectorSurface::circle_stroked(
     std::uint32_t rgba8,
     float width,
     const StrokeOptions& opts) {
+    thread_.check();
     return ellipse_stroked(cx, cy, radius, radius, rgba8, width, opts);
 }
 
@@ -1697,6 +1736,7 @@ bool VectorSurface::ellipse_filled(
     float ry,
     std::uint32_t rgba8,
     const FillOptions& opts) {
+    thread_.check();
     if (!is_finite_pt(cx, cy) || !is_finite_pt(rx, ry) || rx <= 0.0f || ry <= 0.0f)
         return false;
     const double frob = std::sqrt(
@@ -1711,7 +1751,7 @@ bool VectorSurface::ellipse_filled(
     std::size_t counter = 0;
     for (int i = 0; i < steps; ++i) {
         const float angle = kTwoPi * (static_cast<float>(i) / static_cast<float>(steps));
-        const ImVec2 sp = to_screen(cx + rx * std::cos(angle), cy + ry * std::sin(angle));
+        const ImVec2 sp = current_transform_.apply(cx + rx * std::cos(angle), cy + ry * std::sin(angle));
         const bool ok = (i == 0)
             ? start_subpath(scratch_subpaths_, counter, sp)
             : append_point(scratch_subpaths_, counter, sp);
@@ -1730,6 +1770,7 @@ bool VectorSurface::ellipse_stroked(
     std::uint32_t rgba8,
     float width,
     const StrokeOptions& opts) {
+    thread_.check();
     if (!is_finite_pt(cx, cy) || !is_finite_pt(rx, ry) || rx <= 0.0f || ry <= 0.0f ||
         !std::isfinite(width) || width <= 0.0f) {
         return false;
@@ -1746,7 +1787,7 @@ bool VectorSurface::ellipse_stroked(
     std::size_t counter = 0;
     for (int i = 0; i < steps; ++i) {
         const float angle = kTwoPi * (static_cast<float>(i) / static_cast<float>(steps));
-        const ImVec2 sp = to_screen(cx + rx * std::cos(angle), cy + ry * std::sin(angle));
+        const ImVec2 sp = current_transform_.apply(cx + rx * std::cos(angle), cy + ry * std::sin(angle));
         const bool ok = (i == 0)
             ? start_subpath(scratch_subpaths_, counter, sp)
             : append_point(scratch_subpaths_, counter, sp);
@@ -1765,6 +1806,7 @@ bool VectorSurface::line(
     std::uint32_t rgba8,
     float width,
     const StrokeOptions& opts) {
+    thread_.check();
     const ImVec2 seg[2] = {ImVec2(x1, y1), ImVec2(x2, y2)};
     return polyline_stroked(seg, 2, false, rgba8, width, opts);
 }
@@ -1781,15 +1823,16 @@ bool VectorSurface::bezier_cubic(
     std::uint32_t rgba8,
     float width,
     const StrokeOptions& opts) {
+    thread_.check();
     if (!is_finite_pt(x0, y0) || !is_finite_pt(c1x, c1y) ||
         !is_finite_pt(c2x, c2y) || !is_finite_pt(x3, y3) ||
         !std::isfinite(width) || width <= 0.0f) {
         return false;
     }
-    const ImVec2 p0 = to_screen(x0, y0);
-    const ImVec2 p1 = to_screen(c1x, c1y);
-    const ImVec2 p2 = to_screen(c2x, c2y);
-    const ImVec2 p3 = to_screen(x3, y3);
+    const ImVec2 p0 = current_transform_.apply(x0, y0);
+    const ImVec2 p1 = current_transform_.apply(c1x, c1y);
+    const ImVec2 p2 = current_transform_.apply(c2x, c2y);
+    const ImVec2 p3 = current_transform_.apply(x3, y3);
     if (!is_finite_pt(p0.x, p0.y) || !is_finite_pt(p1.x, p1.y) ||
         !is_finite_pt(p2.x, p2.y) || !is_finite_pt(p3.x, p3.y)) {
         last_error_ = "vector path point must be finite";
@@ -1814,13 +1857,14 @@ bool VectorSurface::bezier_quad(
     std::uint32_t rgba8,
     float width,
     const StrokeOptions& opts) {
+    thread_.check();
     if (!is_finite_pt(x0, y0) || !is_finite_pt(cx, cy) || !is_finite_pt(x2, y2) ||
         !std::isfinite(width) || width <= 0.0f) {
         return false;
     }
-    const ImVec2 p0 = to_screen(x0, y0);
-    const ImVec2 p1 = to_screen(cx, cy);
-    const ImVec2 p2 = to_screen(x2, y2);
+    const ImVec2 p0 = current_transform_.apply(x0, y0);
+    const ImVec2 p1 = current_transform_.apply(cx, cy);
+    const ImVec2 p2 = current_transform_.apply(x2, y2);
     if (!is_finite_pt(p0.x, p0.y) || !is_finite_pt(p1.x, p1.y) || !is_finite_pt(p2.x, p2.y)) {
         last_error_ = "vector path point must be finite";
         return false;
@@ -1864,6 +1908,7 @@ void VectorSurface::resolve_font(
 }
 
 ImVec2 VectorSurface::measure_text(std::string_view text, const TextOptions& opts) const {
+    thread_.check();
     if (text.empty())
         return ImVec2(0.0f, 0.0f);
 
@@ -1913,6 +1958,7 @@ bool VectorSurface::draw_text(
     std::string_view text,
     std::uint32_t rgba8,
     const TextOptions& opts) {
+    thread_.check();
     if (!is_finite_pt(x, y) || text.empty())
         return false;
     if (!consume_primitive())
@@ -1970,10 +2016,10 @@ bool VectorSurface::draw_text(
     bool hit = false;
     if (layout_finite) {
         constexpr float kTextPad = 2.0f;
-        last_text_quad_[0] = to_screen(lx0 - kTextPad, ly0 - kTextPad);
-        last_text_quad_[1] = to_screen(lx0 + max_w + kTextPad, ly0 - kTextPad);
-        last_text_quad_[2] = to_screen(lx0 + max_w + kTextPad, ly0 + total_h + kTextPad);
-        last_text_quad_[3] = to_screen(lx0 - kTextPad, ly0 + total_h + kTextPad);
+        last_text_quad_[0] = current_transform_.apply(lx0 - kTextPad, ly0 - kTextPad);
+        last_text_quad_[1] = current_transform_.apply(lx0 + max_w + kTextPad, ly0 - kTextPad);
+        last_text_quad_[2] = current_transform_.apply(lx0 + max_w + kTextPad, ly0 + total_h + kTextPad);
+        last_text_quad_[3] = current_transform_.apply(lx0 - kTextPad, ly0 + total_h + kTextPad);
         last_emit_source_ = LastEmitSource::TextBox;
         last_emit_was_fill_ = true;
     } else {
@@ -2012,7 +2058,7 @@ bool VectorSurface::draw_text(
 
     ImVec2 snapped_origin(0.0f, 0.0f);
     if (pure_translation) {
-        const ImVec2 screen_orig = to_screen(lx0, ly0);
+        const ImVec2 screen_orig = current_transform_.apply(lx0, ly0);
         if (!is_finite_pt(screen_orig.x, screen_orig.y))
             return hit;
         snapped_origin.x = std::floor(screen_orig.x + 0.5f);
@@ -2021,7 +2067,7 @@ bool VectorSurface::draw_text(
             return hit;
     }
 
-    auto map_text_pt = [&](float lx, float ly) -> ImVec2 {
+    auto map_text_pt = [&](float lx, float ly) CALIPER_REQUIRES(thread_) -> ImVec2 {
         if (pure_translation)
             return ImVec2(snapped_origin.x + (lx - lx0), snapped_origin.y + (ly - ly0));
         return current_transform_.apply(lx, ly);

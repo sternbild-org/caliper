@@ -1,5 +1,6 @@
 #include <doctest/doctest.h>
 
+#include "protocol/caliper_codes.gen.h"
 #include "runtime/interface_engine/ui_vector.h"
 #include "runtime/interface_engine/ui_vector_path.h"
 
@@ -11,7 +12,9 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <future>
 #include <limits>
+#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -2331,4 +2334,28 @@ TEST_CASE("ui_vector: flush submits buffered triangles while preserving active s
     CHECK(dl->VtxBuffer.Size > vtx_after_flush);
 
     env.end_window();
+}
+
+TEST_CASE("ui_vector: the surface refuses a second thread and stays usable on its own thread") {
+    caliper_ui::VectorSurface surface;
+    surface.begin(nullptr, ImVec2(0.0f, 0.0f), ImVec2(200.0f, 160.0f), ImVec2(0.0f, 0.0f), {});
+
+    const auto on_second_thread = [](auto use) { std::async(std::launch::async, use).get(); };
+    CHECK_THROWS_WITH_AS(
+        on_second_thread([&] { surface.rect_filled(0.0f, 0.0f, 20.0f, 10.0f, IM_COL32_WHITE); }),
+        caliper_codes::kThreadNotOwner, std::logic_error);
+    CHECK_THROWS_WITH_AS(
+        on_second_thread([&] { (void)surface.primitives_emitted(); }), caliper_codes::kThreadNotOwner, std::logic_error);
+
+    CHECK(surface.primitives_emitted() == 0);
+    (void)surface.rect_filled(0.0f, 0.0f, 20.0f, 10.0f, IM_COL32_WHITE);
+    CHECK(surface.primitives_emitted() == 1);
+}
+
+TEST_CASE("ui_vector: the end of a surface that another thread owns is no error") {
+    caliper_ui::VectorSurface surface;
+    std::async(std::launch::async, [&] {
+        surface.begin(nullptr, ImVec2(0.0f, 0.0f), ImVec2(200.0f, 160.0f), ImVec2(0.0f, 0.0f), {});
+    }).get();
+    CHECK_THROWS_AS((void)surface.active(), std::logic_error);
 }
