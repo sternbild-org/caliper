@@ -5047,7 +5047,7 @@ void BlueprintRuntime::draw(const ImRect& area, const BlueprintLook& L) {
                         place.current = pen->current;
                         place.intake = [this, pen, stamp = input.states.value("stamp_digit", -1)](
                                            const auto& frame, auto& result) {
-                            pen->intake(frame, result, stamp, values_);
+                            return pen->intake(frame, result, stamp, values_);
                         };
                         place.controls = [this, pen](auto& frame, const auto* visible) {
                             pen->prepare(frame, true, values_);

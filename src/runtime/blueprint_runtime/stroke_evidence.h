@@ -110,7 +110,8 @@ public:
     std::optional<Ink> ink() const;
     void prepare(caliper_ui::UiFrameInput& input, bool previous,
                  const caliper_builder::ValueStore* store = nullptr) const;
-    void intake(const caliper_ui::UiFrameInput& input, caliper_ui::UiPanelDrawOutput& out, int stamp,
+    // Removes the inputs of the group from `out`. True when it took one of them.
+    bool intake(const caliper_ui::UiFrameInput& input, caliper_ui::UiPanelDrawOutput& out, int stamp,
                 const caliper_builder::ValueStore* store = nullptr);
     void accept_input(bool followed);
     void fail(const std::string& panel);

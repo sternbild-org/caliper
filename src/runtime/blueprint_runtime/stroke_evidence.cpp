@@ -783,16 +783,16 @@ void Controller::prepare(UiFrameInput& input, bool previous, const cb::ValueStor
     }
 }
 
-void Controller::intake(const UiFrameInput& input, UiPanelDrawOutput& out, int stamp, const cb::ValueStore* store) {
+bool Controller::intake(const UiFrameInput& input, UiPanelDrawOutput& out, int stamp, const cb::ValueStore* store) {
     const bool pad = input.panel_id == bindings.pad;
-    if (!bindings.combined && !pad && input.panel_id != bindings.evidence) return;
+    if (!bindings.combined && !pad && input.panel_id != bindings.evidence) return false;
     auto commands = take_inputs(out.commands, [this](const auto& cmd) {
         return cmd.name == "stroke.edit" ||
                (cmd.name == "run.eval" && (bindings.combined ||
                                           (cmd.buffers.count("values") && cmd.args.contains("shape"))));
     });
     out.commands_queued = out.commands.size();
-    if (!pad && input.panel_id != bindings.evidence) return;
+    if (!pad && input.panel_id != bindings.evidence) return false;
     auto changes = take_inputs(out.state_writes, [pad](const auto& write) {
         return pad ? write.id == "stamp_digit" : write.id == "square_size" || write.id == "target_class";
     });
@@ -802,37 +802,38 @@ void Controller::intake(const UiFrameInput& input, UiPanelDrawOutput& out, int s
     });
     if (!out.error.ok() || !input.props.contains("stroke") || input.run != source_.run() ||
         input.cursor.live != cursor_.live ||
-        (!cursor_.live && input.cursor.step != cursor_.step)) return;
+        (!cursor_.live && input.cursor.step != cursor_.step)) return false;
     const auto& pen = input.props.at("stroke");
-    if (pen.at("epoch") != epoch_) return;
+    if (pen.at("epoch") != epoch_) return false;
+    bool taken = false;
     const bool writable = writable_ && input.can_evaluate && !input.viewer_only && !pad_stopped_;
     if (pad) {
-        if (!writable || pen.at("revision") != revision_) return;
+        if (!writable || pen.at("revision") != revision_) return false;
         for (const auto& command : commands) {
             if (command.name != "stroke.edit") continue;
             const auto& args = command.args;
             if (!args.contains("revision") || args.at("revision") != revision_ + 1 ||
                 !args.contains("action") || !args.at("action").is_string() ||
                 !args.contains("gesture") || !args.at("gesture").is_number_integer() || args.at("gesture") < 0)
-                return;
+                return false;
             const auto action = args.at("action").get<std::string>();
             const bool button = action == "stamp" || action == "clear" || action == "center";
-            if (!button && action != "ink" && action != "release" && action != "cancel") return;
-            if (button != (args.at("gesture") == 0)) return;
+            if (!button && action != "ink" && action != "release" && action != "cancel") return false;
+            if (button != (args.at("gesture") == 0)) return false;
             auto raw = buffer_pixels(command, "raw", bindings.combined ? 2 : 1);
-            if (raw.empty() || std::any_of(raw.begin(), raw.end(), [](float v) { return v < 0 || v > 1; })) return;
-            if (action == "clear" && std::any_of(raw.begin(), raw.end(), [](float v) { return v != 0; })) return;
+            if (raw.empty() || std::any_of(raw.begin(), raw.end(), [](float v) { return v < 0 || v > 1; })) return false;
+            if (action == "clear" && std::any_of(raw.begin(), raw.end(), [](float v) { return v != 0; })) return false;
             const auto gesture = args.at("gesture").get<std::uint64_t>();
             std::vector<float> backup;
             if (bindings.combined) {
                 backup = buffer_pixels(command, "backup", 2);
                 if (backup.empty() || std::any_of(backup.begin(), backup.end(),
-                        [](float v) { return v < 0 || v > 1; })) return;
+                        [](float v) { return v < 0 || v > 1; })) return false;
                 if (!button && ((gesture_ && (gesture != gesture_ || backup != backup_)) ||
-                    (!gesture_ && backup != pixels_) || (action == "cancel" && raw != backup))) return;
+                    (!gesture_ && backup != pixels_) || (action == "cancel" && raw != backup))) return false;
             }
             if (!cursor_.live) {
-                if (cursor.size() != 1) return;
+                if (cursor.size() != 1) return false;
                 follow = std::move(cursor);
             }
             const bool reset = std::any_of(changes.begin(), changes.end(),
@@ -841,14 +842,15 @@ void Controller::intake(const UiFrameInput& input, UiPanelDrawOutput& out, int s
             if (reset && input.states.value("stamp_digit", -1) != stamp) {
                 follow.clear();
                 invalidated = true;
-                return;
+                return false;
             }
-            if (!bindings.combined && action == "release" && raw == pixels_ && cursor_.live) return;
+            if (!bindings.combined && action == "release" && raw == pixels_ && cursor_.live) return false;
             edit_ = Edit{std::move(raw), action, reset, {}, gesture, std::move(backup)};
+            taken = true;
             break;
         }
     } else {
-        if (evidence_stopped_) return;
+        if (evidence_stopped_) return false;
         for (const auto& write : changes) {
             // state.set records Luau numbers as doubles.
             if (!write.value.is_number() || write.value < -1 || write.value > 9) continue;
@@ -864,16 +866,17 @@ void Controller::intake(const UiFrameInput& input, UiPanelDrawOutput& out, int s
                     local_target_.reset();
                     writes.push_back(write);
                 } else local_target_ = value;
+                taken = true;
             }
             if (write.id == "square_size" && writable && cursor_.live && square_size(value) &&
                 input.states.contains("square_size") && input.states.at("square_size") == square_ && value != square_) {
                 writes.push_back(write);
                 change_square(value);
-                invalidated = true;
+                invalidated = taken = true;
             }
         }
     }
-    if (!writable || !cursor_.live) return;
+    if (!writable || !cursor_.live) return taken;
     for (auto& cmd : commands) {
         if (cmd.name != "run.eval" || cmd.evaluation_id.empty() || cmd.evaluation_run != input.run ||
             !cmd.args.contains("shape") || cmd.args.at("shape") != json::array({1, 1, 28, 28}) ||
@@ -903,6 +906,7 @@ void Controller::intake(const UiFrameInput& input, UiPanelDrawOutput& out, int s
             child_ = std::move(cmd);
         }
     }
+    return taken;
 }
 
 void Controller::accept_input(bool followed) {

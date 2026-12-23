@@ -4,6 +4,7 @@
 #include "runtime/catalog_providers/live_catalog.h"
 #include "compute/live/live_source.h"
 #include "runtime/blueprint_runtime/tests/exemplar_test_support.h"
+#include "runtime/ui/control_press.h"
 
 #include <core/commands/command_table.h>
 #include <core/commands/queue.h>
@@ -1344,7 +1345,7 @@ TEST_CASE("Stroke Evidence accepts integral controls once and keeps viewer actio
     UiPanelDrawOutput out;
     out.state_writes = {{"target_class", 3.0}, {"square_size", 1.0}};
     out.commands = {Pen::request('c', 'a')};
-    pen.intake(viewer, out, -1);
+    CHECK(pen.intake(viewer, out, -1));
     CHECK(out.state_writes.empty());
     CHECK(out.commands.empty());
     CHECK(pen.writes.empty());
@@ -1871,42 +1872,77 @@ end }
     }
 };
 
-// A new glyph holds a frame until its upload. The first ink brings no text that the empty pad did not prepare.
-TEST_CASE("Digit Canvas shows the first ink in the frame that accepts it") {
-    Pen p(true);
-    auto& pen = *p.control;
-    const auto& name = p.group.pad;
+// The real pad piece in its live panel.
+struct DrawnPad : Pen {
     Surface surface;
-    ImGui::GetIO().DisplaySize = {520, 700};
     UiPanelHost pad{UiPanelHost::Mode::Live};
-    pad.set_piece(name, name, exemplar_test::read_text_file(
-        CALIPER_EXAMPLES_DIR "/mnist/pieces/digit_draw_pad/7/ui.luau"));
     UiPanelDrawOutput out;
-    const auto draw = [&] {
-        p.begin();
+    std::string press;      // the control to press by its name
+    bool pressed = false;   // the app acknowledged the press in this frame
+
+    DrawnPad() : Pen(true) {
+        ImGui::GetIO().DisplaySize = {520, 700};
+        pad.set_piece(group.pad, group.pad, exemplar_test::read_text_file(
+            CALIPER_EXAMPLES_DIR "/mnist/pieces/digit_draw_pad/7/ui.luau"));
+        show();
+    }
+
+    void draw() {
+        ControlPress request;
+        if (!press.empty()) request.offer("ui:" + group.pad + ":" + press);
+        begin();
         Controller::Placements places;
-        auto& place = places[name];
-        place.current = pen.current;
-        auto now = p.input(name);
+        auto& place = places[group.pad];
+        place.current = control->current;
+        auto now = input(group.pad);
         now.frame = ImGui::GetFrameCount();
         now.can_evaluate = true;
-        place.intake = [&](const auto& frame, auto& result) { pen.intake(frame, result, -1); };
+        place.intake = [&](const auto& frame, auto& result) { return control->intake(frame, result, -1); };
         out = UiLivePanel::draw_linked(pad, {12, 12}, {492, 632}, now, {}, place);
-        pen.accept_input(false);
-        pen.stage(places);
+        control->accept_input(false);
+        control->stage(places);
         place.commit(out, now);
         REQUIRE_MESSAGE(out.error.ok(), out.error.message);
-    };
-    surface.until([&] { draw(); return out.published; });
-    const auto canvas = std::find_if(out.widgets.begin(), out.widgets.end(),
+        pressed = request.finish();
+    }
+    void show() { surface.until([&] { draw(); return out.published; }); }
+};
+
+// A new glyph holds a frame until its upload. The first ink brings no text that the empty pad did not prepare.
+TEST_CASE("Digit Canvas shows the first ink in the frame that accepts it") {
+    DrawnPad p;
+    const auto canvas = std::find_if(p.out.widgets.begin(), p.out.widgets.end(),
                                      [](const auto& widget) { return widget.label == "digit_pad"; });
-    REQUIRE(canvas != out.widgets.end());
+    REQUIRE(canvas != p.out.widgets.end());
     auto& io = ImGui::GetIO();
     io.AddMousePosEvent(canvas->rect[0] + canvas->rect[2] / 2, canvas->rect[1] + canvas->rect[3] / 2);
-    surface.until([&] { draw(); return out.published; });
+    p.show();
     io.AddMouseButtonEvent(ImGuiMouseButton_Left, true);
-    surface.until([&] { draw(); return pen.revision() == 1; });
-    CHECK(out.published);
+    p.surface.until([&] { p.draw(); return p.control->revision() == 1; });
+    CHECK(p.out.published);
+}
+
+// Clear, Center and a stamp discard the picture of their own draw. The press is complete with its edit.
+TEST_CASE("Digit Canvas acknowledges a named press in the frame that takes its edit") {
+    DrawnPad p;
+    p.edit('a', .5f);
+    p.control->accept_input(false);
+    p.show();
+    auto edits = p.control->revision();
+    for (const auto* name : {"Center", "7", "Clear"}) {
+        CAPTURE(name);
+        p.press = name;
+        p.surface.until([&] {
+            p.draw();
+            REQUIRE(p.pressed == (p.control->revision() != edits));
+            return p.pressed;
+        });
+        CHECK(p.control->revision() == ++edits);
+        p.press.clear();
+        p.show();
+        CHECK(p.control->revision() == edits);
+    }
+    CHECK(p.control->pixels() == std::vector<float>(784));
 }
 
 TEST_CASE("Live Stroke Evidence follows the steps of the model with the same ink") {
@@ -2649,7 +2685,7 @@ end }
             auto& place = places[panel];
             place.current = pen.current;
             place.controls = [&](auto& frame, const auto*) { pen.prepare(frame, true); };
-            place.intake = [&](const auto& frame, auto& out) { pen.intake(frame, out, -1); };
+            place.intake = [&](const auto& frame, auto& out) { return pen.intake(frame, out, -1); };
             const float x = panel == maps ? 12 : 270;
             outputs[panel] = UiLivePanel::draw_linked(panel == writer ? control : peer,
                 {x, 12}, {x + 220, 210}, input(panel), {}, place);
@@ -2751,7 +2787,7 @@ end }
         Controller::Placements places;
         auto& place = places[pad];
         place.current = pen.current;
-        place.intake = [&](const auto& frame, auto& out) { pen.intake(frame, out, -1); };
+        place.intake = [&](const auto& frame, auto& out) { return pen.intake(frame, out, -1); };
         auto out = UiLivePanel::draw_linked(host, {12, 12}, {300, 220}, input, {}, place);
         REQUIRE_MESSAGE(out.error.ok(), out.error.message);
         pen.accept_input(false);
