@@ -3,9 +3,8 @@ import ctypes
 import os
 
 from .system_other import (
-    vm_pressure,
     autorelease_functions, batch_pool_scope, probe_device,
-    physical_footprint, register_pressure_reset, rss_unit,
+    physical_footprint, rss_unit,
 )
 
 
@@ -50,10 +49,3 @@ def ram_capacity(cgroup_max_text) -> int | None:
     except (OSError, AttributeError):
         pass
     return None
-
-
-def pressure():
-    from .. import _memory_pressure as samples
-    if samples._DEFAULT_WINDOWS_TRACKER is None:
-        samples._DEFAULT_WINDOWS_TRACKER = samples.WindowsPressureTracker()
-    return samples._DEFAULT_WINDOWS_TRACKER.sample()

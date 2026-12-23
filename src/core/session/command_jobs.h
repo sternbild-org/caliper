@@ -39,8 +39,8 @@ template<class T> constexpr bool job_input<std::reference_wrapper<T>> = false;
 class CommandJobs {
 public:
     using Worker = std::function<void(std::function<void()>)>;
-    CommandJobs(Session::Impl& session, CommandQueue& queue, EventRing& ring, std::function<bool()> critical_pressure,
-                Worker worker, std::optional<StoreWriter> writer);
+    CommandJobs(Session::Impl& session, CommandQueue& queue, EventRing& ring, Worker worker,
+                std::optional<StoreWriter> writer);
     ~CommandJobs();
     using WriterSlot = std::optional<StoreWriter>;
     struct Reply : CommandOutput {
@@ -119,7 +119,6 @@ private:
     Session::Impl& session_; // Only the drain passes it to gather and apply.
     CommandQueue& queue_;
     EventRing& ring_;
-    std::function<bool()> critical_pressure_;
     Worker worker_;
     // Jobs retain a stable address until the drain removes their tray entry.
     std::map<std::uint64_t, std::unique_ptr<Job>> jobs_;

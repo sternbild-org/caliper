@@ -42,10 +42,6 @@ void* metal_buffer(Backend& b, Buffer buffer);
 // owner alive until the last use of the bytes.
 void* metal_buffer_contents(void* buffer);
 
-// Drops cached precompiled MSL libraries and compute pipelines when the host receives an OS
-// memory-pressure warning or critical notification. Safe from any thread.
-void metal_shrink_caches();
-
 // Why an id<MTLCommandBuffer> (a bridged pointer) did not complete, for a log: "status <status>",
 // and its error's domain, code and description, with the state of each encoder when the buffer
 // records them (MTLCommandBufferErrorOptionEncoderExecutionStatus). It reads only that buffer,

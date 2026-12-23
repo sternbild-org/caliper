@@ -112,30 +112,3 @@ def physical_footprint():
     except (OSError, AttributeError):
         pass
     return None
-
-
-def pressure():
-    from .pressure_mac import PressureLevel, parse_macos_vm_pressure_level
-    try:
-        sysctlbyname = _darwin_sysctlbyname()
-        value = ctypes.c_int(0)
-        size = ctypes.c_size_t(ctypes.sizeof(value))
-        rc = sysctlbyname(
-            b"kern.memorystatus_vm_pressure_level",
-            ctypes.byref(value),
-            ctypes.byref(size),
-            None,
-            0,
-        )
-        if rc == 0:
-            return parse_macos_vm_pressure_level(int(value.value))
-    except (OSError, AttributeError):
-        pass
-    return PressureLevel.NORMAL
-
-
-def register_pressure_reset(reset):
-    pass
-
-
-vm_pressure = pressure

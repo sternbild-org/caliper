@@ -1,4 +1,4 @@
-"""Services for a host without native accelerator or pressure probes."""
+"""Services for a host without a native accelerator."""
 
 from .system_posix import app_folder, parent_pid, private_folder
 
@@ -24,15 +24,3 @@ def autorelease_functions():
 def batch_pool_scope():
     from contextlib import nullcontext
     return nullcontext()
-
-
-def pressure():
-    from .pressure import PressureLevel
-    return PressureLevel.NORMAL
-
-
-def register_pressure_reset(reset):
-    pass
-
-
-vm_pressure = pressure

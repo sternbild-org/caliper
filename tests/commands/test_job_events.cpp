@@ -7,8 +7,10 @@
 #include "core/workspace/workspace_files.h"
 #include "core/session/tests/helpers.h"
 
+#include <functional>
 #include <future>
 #include <stdexcept>
+#include <system_error>
 
 using namespace caliper_builder;
 using nlohmann::json;
@@ -30,14 +32,20 @@ struct Bench {
     std::shared_ptr<EventRing> ring;
     std::unique_ptr<Session> session;
     caliper_host::JobSystem jobs;
-    bool critical = false;
+    using Worker = std::function<void(std::function<void()>)>;
 
-    explicit Bench(const std::string& name, std::size_t capacity = EventRing::kCapacity)
+    // The system has no thread left for the worker.
+    static void refuse(std::function<void()>) {
+        throw std::system_error(std::make_error_code(std::errc::resource_unavailable_try_again));
+    }
+
+    // Without a worker of the test, the session runs the jobs on its own thread.
+    explicit Bench(const std::string& name, std::size_t capacity = EventRing::kCapacity, Worker worker = {})
         : ring(std::make_shared<EventRing>(capacity)) {
         jobs.set_events(ring);
         SessionOptions options;
         options.events = ring;
-        options.critical_pressure = [this] { return critical; };
+        options.job_worker = std::move(worker);
         session = session_test::open_session(session_test::fresh_dir(name), std::move(options));
     }
 
@@ -292,10 +300,9 @@ TEST_CASE("the label of a command job names its argument only to the submitter a
 }
 
 TEST_CASE("each job descriptor starts a job for its example") {
-    Bench bench("declared-jobs");
-    session_test::ok(*bench.session, "blueprint.new");
     // Refuse work after admission to exercise every handler without writing example files.
-    bench.critical = true;
+    Bench bench("declared-jobs", EventRing::kCapacity, Bench::refuse);
+    session_test::ok(*bench.session, "blueprint.new");
     for (const auto& row : command_table()) {
         if (row.job != JobUse::always) continue;
         CAPTURE(row.name);
@@ -305,7 +312,52 @@ TEST_CASE("each job descriptor starts a job for its example") {
         auto receipt = bench.session->invoke(std::move(inv));
         REQUIRE_MESSAGE(receipt.ok, receipt.error.message);
         REQUIRE(receipt.result.contains("job"));
-        CHECK(bench.session->follow_job(receipt).error.code == "command.failed");
+        CHECK_FALSE(bench.session->follow_job(receipt).ok);
+    }
+}
+
+TEST_CASE("a refused worker fails each job with one end and leaves the session usable") {
+    bool refused = false;
+    const auto worker = [&](std::function<void()> leg) {
+        if (refused) Bench::refuse(leg);
+        leg();
+    };
+    Bench bench("refused-worker", EventRing::kCapacity, worker);
+    Session& session = *bench.session;
+    session_test::ok(session, "blueprint.new", {{"title", "Draft"}});
+
+    SUBCASE("a job of the person") {
+        refused = true;
+        CHECK(bench.job("instrument.save", {{"id", "unsaved"}}).error.code == "command.failed");
+        CHECK(bench.job("piece.list", {{"from", "workspace"}}).error.code == "command.failed");
+        session_test::ok(session, "blueprint.get");
+        CHECK_FALSE(std::filesystem::exists(session.workspace() + "/instruments/unsaved"));
+        refused = false;
+        CHECK(bench.job("piece.list", {{"from", "workspace"}}).ok);
+    }
+    SUBCASE("an approved job") {
+        REQUIRE(bench.job("instrument.save", {{"id", "draft"}}).ok);
+        CommandInvocation save;
+        save.name = "instrument.save";
+        save.id = "approved-save";
+        save.args = {{"id", "draft"}, {"overwrite", true}};
+        save.origin = CommandOrigin::mcp;
+        auto asked = session.queue().submit(std::move(save));
+        session.queue().drain();
+        const auto request = asked.get();
+        REQUIRE(request.error.code == "command.needs_approval");
+        refused = true;
+        auto decide = session.queue().approve(request.approval, true);
+        session.queue().drain();
+        const auto decision = decide.get();
+        CHECK(decision.id == "approved-save");
+        CHECK(decision.error.code == "command.failed");
+        CHECK(session.registry().pending_approvals().empty());
+        const auto outcome = session.queue().approval_outcome(request.approval);
+        REQUIRE(outcome);
+        REQUIRE(outcome->ok);
+        CHECK(outcome->result.contains("job"));
+        session_test::ok(session, "blueprint.get");
     }
 }
 
@@ -436,8 +488,8 @@ TEST_CASE("only the headless owner outside a drain can follow a job receipt") {
 }
 
 TEST_CASE("a foreign close waits for the owner to publish a job end") {
-    Bench bench("foreign-close");
-    bench.critical = true; // The refusal posts a reply before the close request.
+    // The refusal posts a reply before the close request.
+    Bench bench("foreign-close", EventRing::kCapacity, Bench::refuse);
     auto& queue = bench.session->queue();
     CommandInvocation query;
     query.name = "data.query";
@@ -454,6 +506,23 @@ TEST_CASE("a foreign close waits for the owner to publish a job end") {
     const auto page = bench.ring->snapshot({{EventKind::job}});
     REQUIRE(page.events.size() == 1);
     CHECK(page.events.front().fields.at("code") == end.error.code);
+}
+
+TEST_CASE("a close before the reply of a refused worker gives the job one end") {
+    Bench bench("refused-close", EventRing::kCapacity, Bench::refuse);
+    auto& queue = bench.session->queue();
+    CommandInvocation query;
+    query.name = "data.query";
+    query.args = {{"sql", "SELECT 1"}};
+    auto end = queue.submit_following(std::move(query));
+    REQUIRE(queue.drain(1) == 1);  // The refusal waits in the queue as a reply.
+    queue.shutdown(End(EndReason::shutdown, "The test closed the queue."));  // The close goes before it.
+    const auto result = end.get();
+    CHECK(result.error.code == "command.cancelled");
+    CHECK(result.error.message == "The test closed the queue.");
+    const auto page = bench.ring->snapshot({{EventKind::job}});
+    REQUIRE(page.events.size() == 1);
+    CHECK(page.events.front().fields.at("code") == result.error.code);
 }
 
 TEST_CASE("shutdown resolves a local follower and publishes the same query cancellation") {
@@ -571,8 +640,8 @@ TEST_CASE("piece.list publishes its workspace entries, refusal or cancellation")
         CHECK(reply.result.at("modules").is_array());
     }
     SUBCASE("refusal") {
-        bench.critical = true;
-        CHECK(bench.job("piece.list", args).error.code == "command.failed");
+        Bench refused("piece-scan-refused", EventRing::kCapacity, Bench::refuse);
+        CHECK(refused.job("piece.list", args).error.code == "command.failed");
     }
     SUBCASE("cancel") { CHECK_FALSE(bench.job("piece.list", args, true).ok); }
 }
@@ -650,8 +719,8 @@ TEST_CASE("data.import reports recipes, rejected paths, refusal or cancellation"
         CHECK(reply.result.at("refused").front().at("path") == "missing.csv");
     }
     SUBCASE("refusal") {
-        bench.critical = true;
-        CHECK(bench.job("data.import", args).error.code == "command.failed");
+        Bench refused("import-refused", EventRing::kCapacity, Bench::refuse);
+        CHECK(refused.job("data.import", args).error.code == "command.failed");
     }
     SUBCASE("cancel") {
         CHECK_FALSE(bench.job("data.import", args, true).ok);

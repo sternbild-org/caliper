@@ -198,7 +198,6 @@ WINDOWS_ONLY = {
     "src/protocol/platform/clock_standard.cpp": "src/protocol/platform/clock_mac.cpp",
     "src/protocol/platform/memory_win.cpp": "src/protocol/platform/memory_mac.cpp",
     "src/protocol/platform/paths_win.cpp": "src/protocol/platform/paths_mac.cpp",
-    "src/protocol/platform/pressure_win.cpp": "src/protocol/platform/pressure_mac.cpp",
     "src/protocol/platform/process_win.cpp": "src/protocol/platform/process_posix.cpp",
     "src/protocol/platform/random_win.cpp": "src/protocol/platform/random_mac.cpp",
     "src/core/platform/feed_provider_win.cpp": "src/runtime/instrument_host/instrument_loader.cpp",

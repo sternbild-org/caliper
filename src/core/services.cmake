@@ -110,16 +110,10 @@ if(BUILD_TESTS)
         src/core/stores/tests/test_feed_store.cpp src/core/stores/tests/test_artifact_store.cpp
         src/core/stores/tests/test_data_store.cpp LIBS caliper_stores caliper_test_run_marker)
 
-
-    # The pressure cases check job cancellation and Linux pressure signals.
     caliper_module_tests(machine_budget SOURCES tests/commands/test_machine_budget.cpp
-        LIBS caliper_jobs)
-
+        LIBS caliper_system)
     target_include_directories(caliper_machine_budget_tests PRIVATE tests)
     if(UNIX)
-        target_sources(caliper_machine_budget_tests PRIVATE tests/commands/platform/test_pressure_posix.cpp)
-    endif()
-    if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
-        target_sources(caliper_machine_budget_tests PRIVATE tests/commands/platform/test_pressure_linux.cpp)
+        target_sources(caliper_machine_budget_tests PRIVATE tests/commands/platform/test_machine_budget_posix.cpp)
     endif()
 endif()

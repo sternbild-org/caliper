@@ -9,7 +9,8 @@
 // frame. Then caliper-mcp runs against the same app's API file and calls one
 // command tool, and SIGTERM closes the app. A second case runs `caliper
 // shot` on a workspace's blueprint-based instrument that a command script builds. POSIX
-// only; without a Metal device the cases say they are skipped.
+// only; without a Metal device these cases say they are skipped. The last case
+// starts two apps with a managed run each, and it needs no Metal device.
 #include <doctest/doctest.h>
 
 #include "mcp_child.h"
@@ -532,3 +533,95 @@ TEST_CASE("app route: caliper shot draws a workspace's blueprint-based instrumen
                   q.text);
     CHECK_FALSE(fs::exists(t.str("none.png")));
 }
+
+#ifdef CALIPER_RUNNER_STAND_IN
+namespace {
+
+// One hidden app with a data folder and a workspace of its own, and one managed run.
+struct RunHost {
+    TempDir t;
+    Proc p;
+    uint16_t port = 0;
+    std::string token;   // the outside agent's, whose cards the decisions file approves
+    json cursor = 0;
+
+    RunHost(const std::string& name, const std::string& exe) : t(name) {
+        fs::create_directories(t.path / "ws/scripts");
+        fs::create_directories(t.path / "user-instruments");
+        fs::copy_file(CALIPER_RUNNER_STAND_IN, t.path / "ws/scripts/train.py");
+        std::ofstream(t.str("decisions.txt")) << "approve run.start mcp\napprove run.stop mcp\n";
+        write_token_file(t.str("api-token"));
+        REQUIRE(p.start(exe, {"--hidden", "--api", "--api-port", "0", "--api-token-file", t.str("api-token"),
+                              "--workspace", t.str("ws")},
+                        {"CALIPER_DATA_DIR=" + t.str("data"), "CALIPER_USER_INSTRUMENTS_DIR=" + t.str("user-instruments"),
+                         "CALIPER_TEST_APPROVALS=" + t.str("decisions.txt"),
+                         "CALIPER_RUN_PYTHON=" CALIPER_RUNNER_TEST_PYTHON, "PYTHONPATH=" CALIPER_RUNNER_PYTHONPATH}));
+        REQUIRE_MESSAGE(p.read_until("[api] Caliper API on "), p.text);
+        const json api = json::parse(std::ifstream(t.str("data") + "/api.json"), nullptr, false);
+        REQUIRE(api.is_object());
+        port = api["port"].get<uint16_t>();
+        token = api["token"].get<std::string>();
+    }
+
+    json run() const {
+        const json listed = ok(port, token, "run.list");
+        for (const json& r : listed["runs"])
+            if (r["id"] == "train") return r;
+        FAIL("run.list has no run train: " << listed.dump());
+        return {};
+    }
+
+    // Runs a command that waits for a card and returns the run after it. The decisions file approves the card.
+    // The queue runs the command before the read, because it keeps the order.
+    json approved(const std::string& name, const json& args) const {
+        const json asked = command(port, token, name, args);
+        REQUIRE_MESSAGE(asked["error"]["code"] == "command.needs_approval", name << ": " << asked.dump());
+        json next = 0;
+        for (;;) {
+            const json page = ok(port, token, "events.wait", {{"kinds", {"approval"}}, {"cursor", next}, {"follow", true}});
+            next = page.at("cursor");
+            for (const json& event : page.at("events"))
+                if (event.at("approval") == asked["error"]["approval"] && event.at("state") == "allowed") return run();
+        }
+    }
+
+    // Reads the run again after each run event until it has the state.
+    json wait_state(const std::string& state) {
+        for (;;) {
+            const json r = run();
+            if (r["state"] == state) return r;
+            REQUIRE_MESSAGE(r["state"] != "failed", r.dump());
+            REQUIRE_MESSAGE(r["state"] != "exited", r.dump());
+            cursor = ok(port, token, "events.wait", {{"cursor", cursor}, {"kinds", {"run"}}})["cursor"];
+        }
+    }
+};
+
+}  // namespace
+
+TEST_CASE("side by side: two apps on separate data folders each keep their managed run until its own stop") {
+    const char* exe = std::getenv("CALIPER_TEST_CALIPER_EXE");
+    if (!exe || !*exe) {
+        MESSAGE("CALIPER_TEST_CALIPER_EXE is not set: run the ctest entry caliper_side_by_side_runs");
+        return;
+    }
+    RunHost first("side-first", exe), second("side-second", exe);
+    for (RunHost* host : {&first, &second})
+        host->approved("run.start", {{"script", "scripts/train.py"}, {"id", "train"}});
+    for (RunHost* host : {&first, &second}) host->wait_state("running");
+
+    // The first run ends while the second one continues. The second run ends after the first app is gone.
+    for (RunHost* host : {&first, &second}) {
+        const json before = host->run();
+        CHECK_MESSAGE(before["state"] == "running", before.dump());
+        CHECK_MESSAGE(before["stopping"] == false, before.dump());
+        const json stopped = host->approved("run.stop", {{"run", "train"}, {"kill_after_s", 600}});
+        REQUIRE_MESSAGE((stopped["stopping"] == true || stopped["state"] == "exited"), stopped.dump());
+        const json ended = host->wait_state("exited");
+        CHECK_MESSAGE(ended["exit_code"] == 0, ended.dump());
+        CHECK_MESSAGE(ended["error"].is_null(), ended.dump());
+        host->p.stop();
+        CHECK_MESSAGE(host->p.wait() == 0, host->p.text);
+    }
+}
+#endif

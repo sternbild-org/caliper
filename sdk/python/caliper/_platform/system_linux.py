@@ -1,9 +1,8 @@
-"""Linux RAM limits, stream devices and pressure samples."""
+"""Linux RAM limits and stream devices."""
 import os
 from pathlib import Path
 
 from .system_other import (
-    vm_pressure,
     autorelease_functions, batch_pool_scope,
     physical_footprint, rss_unit,
 )
@@ -121,15 +120,3 @@ def ram_capacity(cgroup_max_text: str | None = None) -> int | None:
     if cg_limit is not None:
         return min(host_ram, cg_limit) if host_ram > 0 else cg_limit
     return host_ram or None
-
-
-def pressure():
-    from .. import _memory_pressure as samples
-    if samples._DEFAULT_LINUX_TRACKER is None:
-        samples._DEFAULT_LINUX_TRACKER = samples.LinuxPressureTracker(_poll_live=True)
-    return samples._DEFAULT_LINUX_TRACKER.sample()
-
-
-def register_pressure_reset(reset):
-    # A child inherits the lock but not the worker that held it.
-    os.register_at_fork(after_in_child=reset)

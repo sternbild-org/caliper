@@ -72,7 +72,6 @@ struct FrameLoop {
             std::lock_guard<std::mutex> lock(m);
             activity.push_back({e, ob, d});
         };
-        h.critical_pressure = [this] { return jobs.critical_pressure(); };
         h.run_job = [this](const std::string& label, std::function<void()> fn) {
             return jobs.submit(label, std::move(fn)).refusal;
         };
@@ -117,6 +116,9 @@ struct FrameLoop {
         REQUIRE_MESSAGE(s != nullptr, session.open_error());
         return *s;
     }
+
+    // A closed job system refuses each new worker.
+    void close_jobs() { jobs.cancel_all_and_join(/*keep_finished=*/true); }
 
     void finish() {
         stop = true;
@@ -378,16 +380,16 @@ TEST_CASE("app session: a file job leaves the frame free for edits and preserves
     loop.finish();
 }
 
-TEST_CASE("app session: critical pressure refuses a workspace open and lets the session close") {
+TEST_CASE("app session: a refused worker refuses a workspace open and lets the session close") {
     TempDir t("refused-workspace");
     const std::string workspace = t.str("ws");
     FrameLoop loop;
-    loop.jobs.on_memory_pressure(caliper_host::MemoryPressureLevel::kCritical);
+    loop.close_jobs();
     loop.run(options(workspace));
 
     CHECK(loop.open_wait() == nullptr);
     CHECK_FALSE(loop.session.opening());
-    CHECK(loop.session.open_error().find("critical system memory pressure") != std::string::npos);
+    CHECK(loop.session.open_error().find("The job system is closed.") != std::string::npos);
     CHECK_FALSE(fs::exists(workspace));
     loop.finish();
 
@@ -395,72 +397,6 @@ TEST_CASE("app session: critical pressure refuses a workspace open and lets the 
     next.run(options(workspace));
     CHECK(call(next.open(), inv("blueprint.new", {{"title", "Recovered"}})).ok);
     next.finish();
-}
-
-TEST_CASE("app session: critical pressure refuses queue workers and leaves the session usable") {
-    TempDir t("refused-worker");
-    const std::string workspace = t.str("ws");
-    FrameLoop loop;
-    loop.run(options(workspace));
-    cb::Session& s = loop.open();
-    REQUIRE(call(s, inv("blueprint.new", {{"title", "Draft"}})).ok);
-    loop.jobs.on_memory_pressure(caliper_host::MemoryPressureLevel::kCritical);
-
-    auto save_call = inv("instrument.save", {{"id", "unsaved"}});
-    save_call.id = "save-under-pressure";
-    auto save = s.queue().submit_following(std::move(save_call));
-    auto list = s.queue().submit_following(inv("piece.list"));
-    auto read = s.queue().submit(inv("blueprint.get"));
-    save.wait();
-    const auto refused_save = save.get();
-    CHECK(refused_save.id == "save-under-pressure");
-    CHECK(refused_save.error.code == "command.failed");
-    CHECK(refused_save.error.message.find("critical system memory pressure") != std::string::npos);
-    list.wait();
-    CHECK(list.get().error.code == "command.failed");
-    read.wait();
-    CHECK(read.get().ok);
-    CHECK_FALSE(fs::exists(fs::path(workspace) / "instruments" / "unsaved"));
-
-    const auto failures = call(s, inv("events.wait", {{"snapshot", true}, {"kinds", {"job"}}}));
-    REQUIRE(failures.ok);
-    const auto& jobs = failures.result.at("events");
-    CHECK(std::count_if(jobs.begin(), jobs.end(), [](const auto& job) {
-        return job.at("state") == "failed" && (job.at("command") == "piece.list" || job.at("command") == "instrument.save");
-    }) == 2);
-    loop.jobs.on_memory_pressure(caliper_host::MemoryPressureLevel::kNormal);
-    CHECK(call(s, inv("piece.list")).ok);
-    loop.finish();
-    CHECK(cb::Session::open(caliper_ui::luau_checks(), workspace).session != nullptr);
-}
-
-TEST_CASE("app session: an approved save reports a worker refusal through the job") {
-    TempDir t("refused-approval");
-    FrameLoop loop;
-    loop.run(options(t.str("ws")));
-    cb::Session& s = loop.open();
-    REQUIRE(call(s, inv("blueprint.new", {{"title", "Draft"}})).ok);
-    REQUIRE(call(s, inv("instrument.save", {{"id", "draft"}})).ok);
-
-    auto save_call = inv("instrument.save", {{"id", "draft"}, {"overwrite", true}}, cb::CommandOrigin::mcp);
-    save_call.id = "approved-save-under-pressure";
-    auto save = s.queue().submit(std::move(save_call));
-    const auto request = save.get();
-    REQUIRE(request.error.code == "command.needs_approval");
-    const auto& approval = request.approval;
-    REQUIRE_FALSE(approval.empty());
-    loop.jobs.on_memory_pressure(caliper_host::MemoryPressureLevel::kCritical);
-    auto decide = s.queue().approve(approval, true);
-    const auto decision = decide.get();
-    CHECK(decision.id == "approved-save-under-pressure");
-    CHECK(decision.error.code == "command.failed");
-    CHECK(s.registry().pending_approvals().empty());
-    const auto saved = s.queue().approval_outcome(approval);
-    REQUIRE(saved);
-    REQUIRE(saved->ok);
-    CHECK(saved->result.contains("job"));
-    CHECK(call(s, inv("blueprint.get")).ok);
-    loop.finish();
 }
 
 TEST_CASE("app session: a workspace change waits for the earlier capture and seals the event stream") {

@@ -8,14 +8,12 @@ elseif(APPLE)
 elseif(WIN32)
     set(CALIPER_OS win)
 else()
-    # Linux hosts use procfs and cgroup v2 for capacity and pressure.
+    # Linux hosts use procfs and cgroup v2 for RAM capacity.
     set(CALIPER_OS linux)
 endif()
 
 set(_platform "${CMAKE_CURRENT_LIST_DIR}")
-add_library(caliper_system STATIC
-    ${_platform}/memory_${CALIPER_OS}.cpp
-    ${_platform}/pressure_${CALIPER_OS}.cpp)
+add_library(caliper_system STATIC ${_platform}/memory_${CALIPER_OS}.cpp)
 target_include_directories(caliper_system PUBLIC ${_platform}/../..)
 target_compile_features(caliper_system PUBLIC cxx_std_17)
 # The embed library and Python extensions both include this archive.
