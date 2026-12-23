@@ -219,6 +219,7 @@ piece = { from = "workspace", name = "mnist_transform_probe", version = 8, hash 
 id = "probe_scores"
 primitive = "ui"
 title = "Scores And Measures"
+bind = { labels = "labels" }
 
 [[program]]
 id = "probe_scores_ui"
