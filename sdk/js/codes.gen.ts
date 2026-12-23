@@ -503,6 +503,7 @@ export const CODES = {
   "tensor.shape": "tensor.shape",
   "tensor.size": "tensor.size",
   "tensor.too_large": "tensor.too_large",
+  "thread.not_owner": "thread.not_owner",
   "transform.axis_out_of_range": "transform.axis_out_of_range",
   "transform.bad_record": "transform.bad_record",
   "transform.bad_value": "transform.bad_value",
@@ -567,6 +568,7 @@ export const PREFIX_SESSION = "session.";
 export const PREFIX_SOURCE = "source.";
 export const PREFIX_STATE = "state.";
 export const PREFIX_TENSOR = "tensor.";
+export const PREFIX_THREAD = "thread.";
 export const PREFIX_TRANSFORM = "transform.";
 
 export const ACP_AGENT_EXITED = "acp.agent_exited";
@@ -1071,6 +1073,7 @@ export const TENSOR_RANK = "tensor.rank";
 export const TENSOR_SHAPE = "tensor.shape";
 export const TENSOR_SIZE = "tensor.size";
 export const TENSOR_TOO_LARGE = "tensor.too_large";
+export const THREAD_NOT_OWNER = "thread.not_owner";
 export const TRANSFORM_AXIS_OUT_OF_RANGE = "transform.axis_out_of_range";
 export const TRANSFORM_BAD_RECORD = "transform.bad_record";
 export const TRANSFORM_BAD_VALUE = "transform.bad_value";

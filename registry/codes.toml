@@ -355,6 +355,13 @@ source = "src/core/loaders/tensor.cpp"
 status = "active"
 copies = []
 
+[prefixes.thread]
+title = "Thread Ownership"
+summary = "An object that belongs to one thread emits this code when another thread calls it."
+source = "src/protocol/base/thread_role.cpp"
+status = "active"
+copies = []
+
 [prefixes.transform]
 title = "Tensor Transforms"
 summary = "The tensor transform evaluator emits these codes for invalid slice, reduce, and normalise arguments or bounds."
@@ -4732,6 +4739,16 @@ source = "src/core/loaders/tensor.cpp"
 status = "active"
 copies = [
     { file = "src/core/loaders/tensor.cpp", pattern = '\bcaliper_codes::kTensorTooLarge\b' },
+]
+
+# --- thread.* ---
+
+[entries."thread.not_owner"]
+summary = "A thread calls an object that belongs to another thread. The first call gave the object its thread."
+source = "src/protocol/base/thread_role.cpp"
+status = "active"
+copies = [
+    { file = "src/protocol/base/thread_role.cpp", pattern = '\bcaliper_codes::kThreadNotOwner\b' },
 ]
 
 # --- transform.* ---

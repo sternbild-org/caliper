@@ -336,6 +336,32 @@ set_target_properties(caliper_ui_vector_tests PROPERTIES CXX_STANDARD 17 CXX_STA
 add_test(NAME caliper_ui_vector_tests COMMAND caliper_ui_vector_tests)
 set_tests_properties(caliper_ui_vector_tests PROPERTIES LABELS "ui;ui_parity" TIMEOUT 0)
 
+# The base module of the protocol layer (src/protocol/base): headless, no GPU.
+add_executable(caliper_protocol_base_tests support/test_main.cpp ../src/protocol/base/tests/test_thread_role.cpp)
+target_link_libraries(caliper_protocol_base_tests PRIVATE caliper_thread_role doctest::doctest)
+set_target_properties(caliper_protocol_base_tests PROPERTIES CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON)
+add_test(NAME caliper_protocol_base_tests COMMAND caliper_protocol_base_tests)
+set_tests_properties(caliper_protocol_base_tests PROPERTIES TIMEOUT 0)
+if(CMAKE_CXX_COMPILER_ID MATCHES "Clang" AND NOT MSVC)
+    # The build proves that the test file has no report of Clang Thread Safety Analysis. The second test compiles the
+    # file with one function that uses a guarded field with no check, and it reads the refusal of the compiler.
+    target_compile_options(caliper_protocol_base_tests PRIVATE -Wthread-safety -Werror=thread-safety)
+    set(_thread_role_sysroot)
+    if(CMAKE_OSX_SYSROOT)
+        set(_thread_role_sysroot -isysroot ${CMAKE_OSX_SYSROOT})
+    endif()
+    add_test(NAME caliper_thread_role_use_without_check
+        COMMAND ${CMAKE_CXX_COMPILER} -std=c++17 -fsyntax-only -Wthread-safety -Werror=thread-safety
+            -DCALIPER_THREAD_ROLE_USE_WITHOUT_CHECK
+            ${_thread_role_sysroot}
+            "-I${CMAKE_SOURCE_DIR}/src"
+            "-I$<JOIN:$<TARGET_PROPERTY:doctest::doctest,INTERFACE_INCLUDE_DIRECTORIES>,;-I>"
+            "${CMAKE_SOURCE_DIR}/src/protocol/base/tests/test_thread_role.cpp"
+        COMMAND_EXPAND_LISTS)
+    set_tests_properties(caliper_thread_role_use_without_check PROPERTIES TIMEOUT 0
+        PASS_REGULAR_EXPRESSION "requires holding thread role 'thread_'")
+endif()
+
 # Login-shell environment loader at startup (src/app/platform/login_shell_env.h):
 # tests Finder-like minimal env, shell banner filtering, caller precedence, and hang guard.
 add_executable(caliper_login_shell_tests support/test_main.cpp ../src/app/platform/tests/test_login_shell_env.cpp ${CMAKE_SOURCE_DIR}/src/app/platform/login_shell_env.cpp)

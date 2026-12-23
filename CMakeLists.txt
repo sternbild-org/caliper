@@ -190,6 +190,11 @@ add_library(caliper_app_paths STATIC src/protocol/base/app_paths.cpp)
 target_include_directories(caliper_app_paths PUBLIC ${CMAKE_SOURCE_DIR}/src)
 set_target_properties(caliper_app_paths PROPERTIES POSITION_INDEPENDENT_CODE ON)
 
+# The thread that owns an object (src/protocol/base/thread_role.h). Each target with such an owner links it.
+add_library(caliper_thread_role STATIC src/protocol/base/thread_role.cpp)
+target_include_directories(caliper_thread_role PUBLIC ${CMAKE_SOURCE_DIR}/src)
+set_target_properties(caliper_thread_role PROPERTIES POSITION_INDEPENDENT_CODE ON)
+
 # doctest backs the tests here and ships in the package for an instrument's own
 # tests (declared and fetched in cmake/Dependencies.cmake).
 caliper_fetch_doctest()

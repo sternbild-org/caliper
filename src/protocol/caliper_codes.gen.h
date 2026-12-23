@@ -52,6 +52,7 @@ inline constexpr char kPrefixSession[] = "session.";
 inline constexpr char kPrefixSource[] = "source.";
 inline constexpr char kPrefixState[] = "state.";
 inline constexpr char kPrefixTensor[] = "tensor.";
+inline constexpr char kPrefixThread[] = "thread.";
 inline constexpr char kPrefixTransform[] = "transform.";
 
 inline constexpr char kAcpAgentExited[] = "acp.agent_exited";
@@ -556,6 +557,7 @@ inline constexpr char kTensorRank[] = "tensor.rank";
 inline constexpr char kTensorShape[] = "tensor.shape";
 inline constexpr char kTensorSize[] = "tensor.size";
 inline constexpr char kTensorTooLarge[] = "tensor.too_large";
+inline constexpr char kThreadNotOwner[] = "thread.not_owner";
 inline constexpr char kTransformAxisOutOfRange[] = "transform.axis_out_of_range";
 inline constexpr char kTransformBadRecord[] = "transform.bad_record";
 inline constexpr char kTransformBadValue[] = "transform.bad_value";

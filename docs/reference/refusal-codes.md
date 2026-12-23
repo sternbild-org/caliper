@@ -59,6 +59,7 @@ Each active prefix below groups related codes by subsystem and names its primary
 | `source.*` | Blueprint Sources | `src/core/session/blueprint_edit.cpp` | The session layer emits these codes for blueprint source creation, updates, dependency checks, and lookup refusals. |
 | `state.*` | Blueprint State Variables | `src/core/session/state_commands.cpp` | The session layer emits these codes for state variable creation, updates, removal, lookup, and value checks. |
 | `tensor.*` | Tensor Storage Validation | `src/core/loaders/tensor.cpp` | Tensor loaders emit these codes for invalid rank, negative dimensions, byte length mismatch, and size caps. |
+| `thread.*` | Thread Ownership | `src/protocol/base/thread_role.cpp` | An object that belongs to one thread emits this code when another thread calls it. |
 | `transform.*` | Tensor Transforms | `src/core/loaders/tensor_ops.cpp` | The tensor transform evaluator emits these codes for invalid slice, reduce, and normalise arguments or bounds. |
 
 ## Code Catalog
@@ -906,6 +907,14 @@ Codes under `tensor.*` originate from `src/core/loaders/tensor.cpp`.
 | `tensor.shape` | `src/core/loaders/tensor.cpp` | A loaded tensor declares a negative dimension size. |
 | `tensor.size` | `src/core/loaders/tensor.cpp` | The raw byte length of a tensor buffer disagrees with the declared dtype and shape. |
 | `tensor.too_large` | `src/core/loaders/tensor.cpp` | The element count of a tensor overflows or the byte size exceeds the maximum tensor limit. |
+
+### Thread Ownership
+
+Codes under `thread.*` originate from `src/protocol/base/thread_role.cpp`.
+
+| Code | Source | Summary |
+|---|---|---|
+| `thread.not_owner` | `src/protocol/base/thread_role.cpp` | A thread calls an object that belongs to another thread. The first call gave the object its thread. |
 
 ### Tensor Transforms
 
