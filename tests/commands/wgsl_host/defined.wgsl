@@ -307,7 +307,7 @@ fn atoms() {
     out[3] = u32(atomicMax(&counter, 7));
     out[4] = u32(atomicMin(&counter, 5));
     out[5] = u32(atomicAnd(&counter, 3));
-    out[6] = u32(atomicOr(&counter, 8));
+    out[6] = u32(atomicOr(&counter, 9));
     out[7] = u32(atomicXor(&counter, 3));
     out[8] = u32(atomicExchange(&counter, 6));
     let r = atomicCompareExchangeWeak(&counter, 6, 11);
@@ -348,8 +348,12 @@ fn groups(ids: IDs) {
     let n = workgroupUniformLoad(&shared_value);
     storageBarrier();
     if ids.local.z == 127u && ids.local.y == 1u {
-        out[ids.group.z] = ids.id.z + 1000u * (ids.id.y + 10u * ids.grid.z);
-        out[ids.group.z + 3u] = n;
-        out[ids.group.z + 6u] = slots[255u - ids.i].y + slots[ids.i - 1u].y;
+        // Three different axis lengths show an exchange of two axes.
+        let at = ids.group.x + ids.grid.x * (ids.group.y + ids.grid.y * ids.group.z);
+        let count = ids.grid.x * ids.grid.y * ids.grid.z;
+        let grid = ids.grid.x + 10u * ids.grid.y + 100u * ids.grid.z;
+        out[at] = ids.id.z + 1000u * (ids.id.y + 10u * (ids.id.x + 10u * grid));
+        out[at + count] = n;
+        out[at + 2u * count] = slots[255u - ids.i].y + slots[ids.i - 1u].y;
     }
 }
