@@ -352,13 +352,15 @@ struct Session::Impl {
     CommandOutput saved_page_snapshot(const CommandContext& ctx);
     ShownDocument shown_document();
     void select_document(PageSnapshotCache& cache, const ShownDocument& shown);
-    PageRead read_page(PageSnapshotCache& cache, const ShownDocument& shown, const PageCursor& page);
+    PageRead read_page(PageSnapshotCache& cache, const ShownDocument& shown, const PageCursor& page,
+                       std::shared_ptr<PageInputs>& slots);
     // The frame snapshot (frame_snapshot.h): the reading of the shown instrument at the cursor of the
     // session, with what it keeps between frames, and the last published object. Session sequence only.
     std::shared_ptr<const FrameSnapshot> publish_frame();
     std::weak_ptr<PageUpdates> page_updates;
     void end_page_updates();
-    std::shared_ptr<PageSnapshotCache> published_pages;
+    std::shared_ptr<PageSnapshotCache> published_pages, staged_pages;
+    std::shared_ptr<PageInputs> staged_inputs;
     std::shared_ptr<const FrameSnapshot> published;
     std::shared_ptr<PageSnapshotCache> page_snapshots, saved_pages;
     std::shared_ptr<PageInputs> page_inputs, saved_inputs;

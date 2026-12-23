@@ -422,6 +422,8 @@ public:
     // Only the app supplies playback time. Another reader cannot advance the clock.
     std::shared_ptr<const FrameSnapshot> publish_frame(double playback_seconds = 0);
     std::shared_ptr<const FrameSnapshot> frame_snapshot() const;
+    // A window reads the publication. A headless owner without a frame loop publishes on demand.
+    std::shared_ptr<const FrameSnapshot> window_frame();
     // Navigation needs the title before the live catalog update. It prepares only
     // the document part of the next frame, without a publication or a panel read.
     std::shared_ptr<const PageBlueprint> page_blueprint();

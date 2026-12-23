@@ -1127,6 +1127,7 @@ TEST_CASE("builder pane: the drain applies a gesture after the command of anothe
     CHECK(agent.get().error.code == "command.needs_approval");
     CHECK(r.steps() == steps);
     CHECK(queue.drain() == 1);
+    r.s->publish_frame();
     p.update();
     CHECK(r.steps() == steps + 1);
     // A second edit cannot overtake the undo that the person made before it.
@@ -1135,6 +1136,7 @@ TEST_CASE("builder pane: the drain applies a gesture after the command of anothe
     CHECK(p.error().code == "command.busy");
     CHECK(queue.drain() == 1);
     CHECK(r.steps() == steps);
+    r.s->publish_frame();
     p.update();
     p.select("table:run42_metrics");  // The undo took the source of the first panel.
     CHECK(p.add_primitive(blueprint::Primitive::table));

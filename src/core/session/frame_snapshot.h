@@ -49,6 +49,16 @@ struct FrameCatalog {
     static blueprint::ResolvedSource source(const CatalogEntry& entry);
 };
 
+struct OpenBlueprint;
+class CommandHistory;
+
+// A local editor can show a draft before the instrument displays it.
+struct EditorPage {
+    std::shared_ptr<const OpenBlueprint> document;
+    std::shared_ptr<const PageBlueprint> blueprint;
+    std::shared_ptr<const PageFrame> page;
+};
+
 struct FrameSnapshot {
     // Grows by one with each new object of a session.
     std::uint64_t sequence = 0;
@@ -56,6 +66,11 @@ struct FrameSnapshot {
     std::uint64_t journal_seq = 0;
     // The Builder palette and source validation share the entries of this revision.
     std::shared_ptr<const FrameCatalog> catalog;
+    // Local window parts. The page writer only receives the displayed instrument.
+    EditorPage editor;
+    std::uint64_t edit_version = 0;
+    std::shared_ptr<const CommandHistory> history;
+    bool history_job_open = false;
     // Null when the window shows no instrument. `page` is null then too.
     std::shared_ptr<const PageBlueprint> blueprint;
     std::shared_ptr<const PageFrame> page;

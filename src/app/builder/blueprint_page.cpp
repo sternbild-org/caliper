@@ -764,8 +764,7 @@ struct BlueprintPage::Impl {
         builder.reset();
         if (s) {
             AppSession* a = &app;
-            auto port = std::make_unique<SessionBuilderPort>(
-                *s, std::function<bool()>{}, [a] { return a->journaled(); });
+            auto port = std::make_unique<SessionBuilderPort>(*s);
             port->set_dim_names([this](const std::string& id) {
                 return dim_names ? dim_names(id) : std::vector<std::string>();
             });
@@ -1150,7 +1149,8 @@ struct BlueprintPage::Impl {
             const auto* page = snapshot ? snapshot->page.get() : nullptr;
             const std::optional<cb::RunState> no_run;
             LoadingRun loading_run(page ? page->run_state : no_run);
-            runtime->set_frame_snapshot(snapshot ? snapshot->blueprint : nullptr, snapshot ? snapshot->page : nullptr);
+            if (snapshot && building()) runtime->set_frame_snapshot(snapshot->editor.blueprint, snapshot->editor.page);
+            else runtime->set_frame_snapshot(snapshot ? snapshot->blueprint : nullptr, snapshot ? snapshot->page : nullptr);
             if (ses) {
                 runtime->set_instruments(&ses->events(), ses->run_control());
                 runtime->set_instrument_state(&ses->values(), &ses->history());

@@ -386,6 +386,7 @@ struct PageSnapshotCache {
     std::shared_ptr<const Document> doc;   // held, so that its address is never reused while kept
     bool staged = false;
     std::shared_ptr<const PageBlueprint> blueprint;
+    std::shared_ptr<const OpenBlueprint> editor;
     std::map<std::string, std::pair<std::uint64_t, std::shared_ptr<const PanelData>>> panels;
     // The runner's last list: a frame never waits on the runner, thus while a start holds its lock the last
     // list stands, as on the app's page (ProjectLoading::run_status()).
@@ -526,7 +527,7 @@ void Session::Impl::select_document(PageSnapshotCache& c, const ShownDocument& s
         auto b = std::make_shared<PageBlueprint>();
         b->instrument = shown.instrument.value_or(std::string());
         b->document = d->id;
-        b->dirty = d->staged ? !d->displayed_path || blueprint::to_toml(*bp) != d->displayed_saved_text : d->dirty();
+        b->dirty = bp != &d->blueprint ? !d->displayed_path || blueprint::to_toml(*bp) != d->displayed_saved_text : d->dirty();
         b->blueprint = std::shared_ptr<const blueprint::Blueprint>(d, bp);
         b->resolved = evaluation_blueprint(*bp, shown.instrument, d->id);
         b->text = blueprint::to_snapshot_text(*bp);
@@ -539,6 +540,7 @@ void Session::Impl::select_document(PageSnapshotCache& c, const ShownDocument& s
         b->text_sources = bound_text_sources(*bp);
         c.doc = d;
         c.staged = d->staged;
+        c.editor.reset();
         c.blueprint = std::move(b);
         c.panels.clear();
         c.frame.reset();
@@ -557,7 +559,8 @@ std::shared_ptr<const PageBlueprint> Session::page_blueprint() {
 
 // One reading of the instrument that the window shows, at `page`. A reading in which nothing changed
 // since the last one of `c` gives the frame of that one, the same object.
-PageRead Session::Impl::read_page(PageSnapshotCache& c, const ShownDocument& shown, const PageCursor& page) {
+PageRead Session::Impl::read_page(PageSnapshotCache& c, const ShownDocument& shown, const PageCursor& page,
+                                  std::shared_ptr<PageInputs>& slots) {
     const std::shared_ptr<const Document>& d = shown.doc;
     const blueprint::Blueprint* bp = shown.blueprint;
     select_document(c, shown);
@@ -597,7 +600,7 @@ PageRead Session::Impl::read_page(PageSnapshotCache& c, const ShownDocument& sho
     m.u64(revision);
     Mix input_scope = m;
     input_scope.str(history.run());
-    auto& inputs = PageInputs::select(page_inputs, input_scope);
+    auto& inputs = PageInputs::select(slots, input_scope);
     m.u64(retained.h);
     for (const auto& [key, version] : values.version_snapshot()) {
         m.u64(static_cast<std::uint64_t>(key.kind));
@@ -736,7 +739,7 @@ PageRead Session::Impl::read_page(PageSnapshotCache& c, const ShownDocument& sho
             return key.h;
         };
         const auto resolve = [&](const std::string& id) {
-            auto data = PageInputs::resolve(page_inputs, *jobs, resolved, id, *store, options.resolve, sources, chain);
+            auto data = PageInputs::resolve(slots, *jobs, resolved, id, *store, options.resolve, sources, chain);
             if (data->error.code == caliper_codes::kResolveBusy) c.panels.erase(id);
             else c.panels.insert_or_assign(id, std::make_pair(cache_key(data->generation), data));
             return data;
@@ -845,13 +848,41 @@ std::shared_ptr<const FrameSnapshot> Session::Impl::publish_frame() {
     PageRead read;
     if (shown.blueprint) {
         if (!published_pages) published_pages = std::make_shared<PageSnapshotCache>();
-        read = read_page(*published_pages, shown, PageCursor{});
+        read = read_page(*published_pages, shown, PageCursor{}, page_inputs);
     } else {
         // No instrument shows. The frame and the panel forms of the last one go.
         published_pages.reset();
         page_inputs.reset();
         page_notices.clear();
     }
+    EditorPage editor;
+    if (shown.doc) {
+        const auto& d = *shown.doc;
+        if (d.staged) {
+            if (!staged_pages) staged_pages = std::make_shared<PageSnapshotCache>();
+            const ShownDocument draft{shown.doc, &d.blueprint, d.instrument_id};
+            auto staged = read_page(*staged_pages, draft, PageCursor{}, staged_inputs);
+            editor.blueprint = std::move(staged.blueprint);
+            editor.page = std::move(staged.frame);
+        } else {
+            editor.blueprint = read.blueprint;
+            editor.page = read.frame;
+        }
+        auto& cache = d.staged ? staged_pages : published_pages;
+        if (!cache->editor)
+            cache->editor = std::make_shared<const OpenBlueprint>(OpenBlueprint{
+                editor.blueprint->resolved, d.instrument_id, d.path, editor.blueprint->dirty, blueprint::to_toml(d.blueprint), d.id});
+        editor.document = cache->editor;
+    }
+    if (!shown.doc || !shown.doc->staged) {
+        staged_pages.reset();
+        staged_inputs.reset();
+    }
+    auto past = published ? published->history : nullptr;
+    auto current = registry->history_snapshot();
+    if (!past || &past->undo_stack() != &current.undo_stack())
+        past = std::make_shared<const CommandHistory>(std::move(current));
+    const bool moving = jobs->holder(ResourceClaims{}.with(Resource::history, ClaimMode::shared)).has_value();
     auto palette = published ? published->catalog : nullptr;
     const auto revision = read.frame ? read.frame->catalog_revision : catalog->revision();
     if (!palette || palette->revision != revision) {
@@ -863,12 +894,18 @@ std::shared_ptr<const FrameSnapshot> Session::Impl::publish_frame() {
         palette = std::move(next);
     }
     const std::uint64_t journal_seq = journal ? journal->last_seq() : 0;
-    if (published && published->catalog == palette && published->blueprint == read.blueprint && published->page == read.frame &&
+    if (published && published->editor.document == editor.document && published->editor.page == editor.page &&
+        published->history == past && published->history_job_open == moving &&
+        published->catalog == palette && published->blueprint == read.blueprint && published->page == read.frame &&
         published->journal_seq == journal_seq)
         return published;
     auto next = std::make_shared<FrameSnapshot>();
     next->sequence = published ? published->sequence + 1 : 1;
     next->journal_seq = journal_seq;
+    next->edit_version = published && published->editor.document == editor.document ? published->edit_version : next->sequence;
+    next->editor = std::move(editor);
+    next->history = std::move(past);
+    next->history_job_open = moving;
     next->catalog = std::move(palette);
     next->blueprint = std::move(read.blueprint);
     next->page = std::move(read.frame);
@@ -991,7 +1028,7 @@ CommandOutput Session::Impl::page_snapshot(const CommandContext& ctx) {
     if (page.own) {
         // A page with its own cursor shows another frame than the window of the app.
         if (!page_snapshots) page_snapshots = std::make_shared<PageSnapshotCache>();
-        read = read_page(*page_snapshots, shown, page);
+        read = read_page(*page_snapshots, shown, page, page_inputs);
     } else {
         // The snapshot that the window draws, brought up to this place in the queue order.
         const std::shared_ptr<const FrameSnapshot> snapshot = publish_frame();

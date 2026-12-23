@@ -395,6 +395,23 @@ TEST_CASE("page.snapshot keeps a piece refusal until its next reply or a new run
     CHECK(f.snapshot(json::object()).frame->notices.empty());
 }
 
+TEST_CASE("page.snapshot keeps the displayed instrument while the Builder reads a staged draft") {
+    Fixture f("page_snapshot_draft");
+    const auto first = f.snapshot(json::object());
+    const auto before = f.s->frame_snapshot();
+    REQUIRE(before->editor.document);
+    CHECK(before->editor.page == before->page);
+    ok(*f.s, "blueprint.new", {{"title", "Draft"}, {"staged", true}});
+    const auto draft = f.s->publish_frame();
+    REQUIRE(draft->editor.document);
+    REQUIRE(draft->editor.page);
+    CHECK(draft->editor.document->blueprint.instrument.title == "Draft");
+    CHECK(draft->editor.page->panels.empty());
+    CHECK(draft->editor.page != draft->page);
+    CHECK(f.snapshot(json::object()).blueprint_version == first.blueprint_version);
+    CHECK(before->editor.document->blueprint.instrument.title == "Run 42");
+}
+
 TEST_CASE("page.snapshot follows a publication until a change, a disconnect or session close") {
     Fixture f("page_snapshot_follow");
     const PageSnapshot first = f.snapshot({{"follow", true}});

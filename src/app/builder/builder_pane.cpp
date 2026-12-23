@@ -34,7 +34,11 @@ SessionBuilderPort::SessionBuilderPort(cb::Session& session, std::function<bool(
                                        std::function<uint64_t()> version)
     : session_(session), busy_(std::move(busy)), version_(std::move(version)) {}
 
-bool SessionBuilderPort::ready() const { return !busy_ || !busy_(); }
+bool SessionBuilderPort::ready() const {
+    // Construction can precede the first publication. The pane needs the
+    // document and its piece files together before it requests a list.
+    return (!busy_ || !busy_()) && (session_.queue().can_follow_job() || session_.frame_snapshot());
+}
 
 std::future<CommandResult> SessionBuilderPort::submit(CommandInvocation inv) {
     auto& queue = session_.queue();
@@ -51,7 +55,11 @@ std::future<CommandResult> SessionBuilderPort::submit_edits(std::vector<CommandI
     return result;
 }
 
-std::optional<cb::OpenBlueprint> SessionBuilderPort::open_blueprint() const { return session_.open_blueprint(); }
+std::optional<cb::OpenBlueprint> SessionBuilderPort::open_blueprint() const {
+    const auto frame = session_.window_frame();
+    if (!frame || !frame->editor.document) return std::nullopt;
+    return *frame->editor.document;
+}
 
 blueprint::SourceResolver SessionBuilderPort::resolver() const {
     return [sources = catalog()](const std::string& id) -> std::optional<blueprint::ResolvedSource> {
@@ -63,21 +71,29 @@ blueprint::SourceResolver SessionBuilderPort::resolver() const {
 }
 
 std::shared_ptr<const cb::FrameCatalog> SessionBuilderPort::catalog() const {
-    const auto frame = session_.queue().can_follow_job() ? session_.publish_frame() : session_.frame_snapshot();
+    const auto frame = session_.window_frame();
     return frame ? frame->catalog : nullptr;
 }
 
-uint64_t SessionBuilderPort::version() const { return version_ ? version_() : BuilderPort::version(); }
+uint64_t SessionBuilderPort::version() const {
+    if (version_) return version_();
+    const auto frame = session_.window_frame();
+    return frame ? frame->edit_version : 0;
+}
 
-bool SessionBuilderPort::history_job_open() const { return session_.history_job_open(); }
+bool SessionBuilderPort::history_job_open() const {
+    const auto frame = session_.window_frame();
+    return frame && frame->history_job_open;
+}
 
-// The history does not move for a second caller while a history job is open.
 bool SessionBuilderPort::can_undo() const {
-    return !session_.history_job_open() && session_.registry().history_state(1).can_undo;
+    const auto frame = session_.window_frame();
+    return frame && !frame->history_job_open && frame->history->can_undo();
 }
 
 bool SessionBuilderPort::can_redo() const {
-    return !session_.history_job_open() && session_.registry().history_state(1).can_redo;
+    const auto frame = session_.window_frame();
+    return frame && !frame->history_job_open && frame->history->can_redo();
 }
 
 std::vector<std::string> SessionBuilderPort::dim_names(const std::string& catalog_id) const {

@@ -804,6 +804,10 @@ std::shared_ptr<const FrameSnapshot> Session::publish_frame(double playback_seco
     return impl_->publish_frame();
 }
 
+std::shared_ptr<const FrameSnapshot> Session::window_frame() {
+    return impl_->queue->can_follow_job() ? publish_frame() : frame_snapshot();
+}
+
 std::shared_ptr<const FrameSnapshot> Session::frame_snapshot() const {
     impl_->queue->check_sequence();
     return impl_->published;
