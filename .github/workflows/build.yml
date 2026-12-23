@@ -80,30 +80,7 @@ jobs:
       - uses: ./.github/actions/test-python
         with:
           torch-version: ${{ env.ACCEPTANCE_TORCH_VERSION }}
-      # The sidecar and parity drivers must work without Torch or the interpretation stack.
-      - name: Make the agent and parity Python
-        run: |
-          uv venv --seed --python "$(which python3)" "$RUNNER_TEMP/agent-py"
-          # Select only the sidecar and parity tools from the test extra.
-          python3 - <<'PY' > "$RUNNER_TEMP/agent-tools.txt"
-          import re, tomllib
-          with open("pyproject.toml", "rb") as source:
-              tools = tomllib.load(source)["project"]["optional-dependencies"]["test"]
-          for requirement in tools:
-              if re.match(r"^(agent-client-protocol|pyarrow|pytest|pytest-xdist)(?![\w.-])", requirement):
-                  print(requirement)
-          PY
-          uv pip install --python "$RUNNER_TEMP/agent-py/bin/python" \
-            -r pyproject.toml --extra agent -r "$RUNNER_TEMP/agent-tools.txt"
-          "$RUNNER_TEMP/agent-py/bin/python" - <<'PY'
-          import os, pathlib, sysconfig
-          purelib = pathlib.Path(sysconfig.get_path("purelib"))
-          (purelib / "caliper_repo.pth").write_text(
-              f"{os.getcwd()}/sdk/python\n",
-              encoding="utf-8",
-          )
-          PY
-          PYTHONPATH=sdk/python "$RUNNER_TEMP/agent-py/bin/python" -c "import pydantic_ai, anthropic, openai, acp.schema, pyarrow.parquet, numpy, websockets, xdist, caliper.agent; print('Agent and parity Python ready')"
+      - uses: ./.github/actions/agent-python
       # The source WGSL build uses the Cargo graph in the release build folder.
       - uses: ./.github/actions/main-cache
         with:
@@ -496,9 +473,6 @@ jobs:
           npm ci
           npm run build
           npx playwright install chromium-headless-shell
-      # The Viewer and session tests run the MNIST example on MPS with the Python modules and Chromium above.
-      # Hosted macOS runners expose no GPU for PyTorch MPS. The step logs a notice for a missing Metal or
-      # MPS device and CTest summary lists the skip. Any other skip or missing pass fails the step.
       - if: ${{ !cancelled() && steps.pymods.outcome == 'success' && steps.fixtures.outcome == 'success' }}
         name: Stage browser acceptance assets
         id: browser-assets
@@ -814,20 +788,13 @@ jobs:
       - uses: ./.github/actions/native-sources
         with:
           mode: restore
-      # The packages of the Linux build guide (docs/development/setup-and-build.md).
-      - name: Install the build packages
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y build-essential cmake ninja-build git pkg-config \
-            python3-dev zlib1g-dev libcurl4-openssl-dev libssl-dev libgl-dev \
-            libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev \
-            libwayland-dev wayland-protocols libxkbcommon-dev \
-            libsecret-1-dev gnome-keyring
-      # Cargo.lock fixes the WGSL inputs. Offline builds must use exactly this fetch.
-      - name: Fetch the crates of the WGSL compiler
-        run: cargo fetch --locked --manifest-path tools/shaders/caliper-wgsl/Cargo.toml
+      - uses: ./.github/actions/linux-dependencies
+      # The linux prefix also matches linux-asan and linux-tsan. Their
+      # instrumented objects cannot serve the release build.
       - id: sccache
         uses: ./.github/actions/compiler-cache
+        with:
+          configuration: linux-build
       # The CPU gate needs the builder and no GPU toolkit or Torch archive.
       - name: Configure
         env: &offline
@@ -842,13 +809,14 @@ jobs:
         run: >-
           cmake --build "$BUILD_DIR" --target caliper caliper_tests
           caliper_builder_acp_tests caliper_cpp_wire_tests caliper_cpp_controls_tests
-          caliper_builder_agent_secret_service_tests caliper_wgsl_tests
+          caliper_builder_agent_secret_service_tests caliper_thread_stacks_tests caliper_wgsl_tests
       # Save after compilation because later test failures leave valid objects.
       - uses: ./.github/actions/save-compiler-cache
         with:
           key: ${{ steps.sccache.outputs.save-key }}
-      # These parser, metrics, subprocess, wire, controls and keyring cases need no
-      # GPU or display. Isolate files and disable network access to the model service.
+      # These parser, metrics, subprocess, wire, controls, stack report and keyring cases need
+      # no GPU or display. No other job of this workflow builds the Linux stack report. Isolate
+      # files and disable network access to the model service.
       - name: CPU tests
         run: |
           job=$(mktemp -d "${RUNNER_TEMP}/caliper-cpu-test.XXXXXX")
@@ -866,6 +834,7 @@ jobs:
           check_cases "$BUILD_DIR/src/agent/acp/caliper_builder_acp_tests" '--source-file=*test_subprocess.cpp'
           check_cases "$BUILD_DIR/cpp/tests/caliper_cpp_wire_tests" '--test-case=wire golden fixtures*,wire golden invalid fixtures*,program rate*'
           ctest --test-dir "$BUILD_DIR" --no-tests=error --output-on-failure --output-junit "$RUNNER_TEMP/ctest-junit/controls.xml" -R '^caliper_cpp_controls_tests$'
+          ctest --test-dir "$BUILD_DIR" --no-tests=error --output-on-failure --output-junit "$RUNNER_TEMP/ctest-junit/stacks.xml" -R '^caliper_thread_stacks$'
           ctest --test-dir "$BUILD_DIR" --no-tests=error --output-on-failure --output-junit "$RUNNER_TEMP/ctest-junit/cli.xml" -R '^caliper_cli_(help|bad_option|instruments_needs_folder|info|check_missing|new_reserved|build_operand|build_instruments|shot_needs_launch|shot_bad_size|shot_option_elsewhere|serve_operand|serve_option_elsewhere|setup_remove_needs_feature|demo_bad_action|api_elsewhere|hidden_elsewhere|workspace_elsewhere)$'
           ctest --test-dir "$BUILD_DIR" --no-tests=error --output-on-failure --output-junit "$RUNNER_TEMP/ctest-junit/keyring.xml" -R '^builder_agent_secret_service$'
           # The kernels of the program set run on the processor, under the sanitizers of the system compiler.

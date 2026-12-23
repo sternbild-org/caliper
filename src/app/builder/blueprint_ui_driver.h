@@ -325,7 +325,10 @@ public:
     void shot_failed(const std::string& why) { error_ = "shot failed: " + why; }
 
     enum class MnistLaunch { initial, again };
-    bool take_mnist_launch_click(MnistLaunch action) {
+    bool take_mnist_launch(MnistLaunch action) {
+        // A named press reaches the launch callback without a mouse release.
+        const auto name = action == MnistLaunch::initial ? "demo-launch:mnist" : "page:run-again";
+        if (press_.take_accepted(name)) return true;
         if (!mnist_click_ || mnist_click_->action != action || !mnist_click_->release_event ||
             !ImGui::GetIO().MouseReleased[ImGuiMouseButton_Left]) return false;
         const auto& trail = ImGui::GetCurrentContext()->InputEventsTrail;

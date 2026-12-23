@@ -10,6 +10,9 @@ endif()
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
+# No target has a C++ module. By default (policy CMP0155) CMake scans each C++20
+# source for modules, and with Clang that needs the separate tool clang-scan-deps.
+set(CMAKE_CXX_SCAN_FOR_MODULES OFF)
 
 # Suppress CLion compiler info warnings
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
@@ -894,6 +897,7 @@ endif()
 # sdk/cpp/tests finalize after src/compute/producer below.
 if(BUILD_TESTS)
     enable_testing()
+    include(cmake/HeadlessTests.cmake)
 endif()
 set(CALIPER_CPP_DEFER_PRODUCER_AND_TESTS ON)
 # The build tree loader looks for the producer next to the C++ library in cpp/.
@@ -984,6 +988,8 @@ if(BUILD_TESTS)
             # The hosted POSIX build cannot exercise the CUDA reader.
             set_tests_properties(caliper_live_posix_tests PROPERTIES LABELS "spark")
         endif()
+        # The Mac and Linux shared memory implementations differ.
+        caliper_headless_test(caliper_live_posix_tests KEEP_MAC)
     endif()
 
     # caliper_sdk_install: install the SDK component and build the probe and a

@@ -166,6 +166,7 @@ if(CALIPER_WITH_BUILDER AND NOT WIN32)
     add_dependencies(caliper_api_commands_tests caliper-mcp)
     target_compile_definitions(caliper_api_commands_tests PRIVATE CALIPER_MCP_EXE="$<TARGET_FILE:caliper-mcp>")
     add_test(NAME caliper_api_commands COMMAND caliper_api_commands_tests)
+    caliper_headless_test(caliper_api_commands_tests TESTS caliper_api_commands)
     set_tests_properties(caliper_api_commands PROPERTIES TIMEOUT 0 RUN_SERIAL TRUE ENVIRONMENT
         "CALIPER_DATA_DIR=${CMAKE_CURRENT_BINARY_DIR}/app-data/caliper_api_commands")
 endif()
@@ -187,6 +188,7 @@ if(UNIX)
 endif()
 set_target_properties(caliper_loader_noblueprint_tests PROPERTIES CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON)
 add_test(NAME caliper_loader_noblueprint COMMAND caliper_loader_noblueprint_tests)
+caliper_headless_test(caliper_loader_noblueprint_tests TESTS caliper_loader_noblueprint)
 set_tests_properties(caliper_loader_noblueprint PROPERTIES TIMEOUT 0)
 # Job publications cross the host and the command layer. A headless session
 # can prove them without an app, a network listener or a graphics backend.
@@ -197,6 +199,7 @@ if(CALIPER_WITH_BUILDER)
     target_compile_definitions(caliper_job_events_tests PRIVATE CALIPER_TEST_SOURCE_ROOT="${CMAKE_SOURCE_DIR}"
         CALIPER_BUILDER_TEST_TMP="${CMAKE_CURRENT_BINARY_DIR}/test-tmp-job-events")
     add_test(NAME caliper_job_events COMMAND caliper_job_events_tests)
+    caliper_headless_test(caliper_job_events_tests TESTS caliper_job_events)
     # A test waits for the publication itself. Its workspace and data stay private.
     set_tests_properties(caliper_job_events PROPERTIES TIMEOUT 0 ENVIRONMENT
         "CALIPER_DATA_DIR=${CMAKE_CURRENT_BINARY_DIR}/app-data/caliper_job_events")
@@ -211,6 +214,7 @@ if(CALIPER_WITH_BUILDER AND NOT WIN32)
     add_test(NAME caliper_run_controls COMMAND caliper_run_controls_tests)
     set_tests_properties(caliper_run_controls PROPERTIES TIMEOUT 0 ENVIRONMENT
         "CALIPER_DATA_DIR=${CMAKE_CURRENT_BINARY_DIR}/app-data/caliper_run_controls")
+    caliper_headless_test(caliper_run_controls_tests TESTS caliper_run_controls)
 endif()
 # What instrument.save writes is what the loader accepts: a builder session saves
 # an instrument and the loader lists and validates it (commands/test_blueprint_instrument_session.cpp).
@@ -221,6 +225,7 @@ if(CALIPER_WITH_BUILDER AND NOT WIN32)
         caliper_builder_session caliper_builder_duckdb caliper_test_run_marker)
     set_target_properties(caliper_blueprint_instrument_session_tests PROPERTIES CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON)
     add_test(NAME caliper_blueprint_instrument_session COMMAND caliper_blueprint_instrument_session_tests)
+    caliper_headless_test(caliper_blueprint_instrument_session_tests TESTS caliper_blueprint_instrument_session)
     set_tests_properties(caliper_blueprint_instrument_session PROPERTIES TIMEOUT 0)
 endif()
 # The throwing fixture (a raw descriptor that throws across the ABI) backs the
@@ -251,6 +256,8 @@ set_tests_properties(caliper_tests PROPERTIES TIMEOUT 0 RUN_SERIAL TRUE COST 44 
 add_test(NAME caliper_audio_wire_tests COMMAND caliper_tests --test-suite=audio)
 set_tests_properties(caliper_audio_wire_tests PROPERTIES TIMEOUT 0 RUN_SERIAL TRUE ENVIRONMENT
     "CALIPER_DATA_DIR=${CMAKE_CURRENT_BINARY_DIR}/app-data/caliper_audio_wire_tests")
+# The main suite also tests platform services and the Torch instrument on the Mac.
+caliper_headless_test(caliper_tests KEEP_MAC TESTS caliper_tests caliper_audio_wire_tests)
 
 # Desktop miniaudio playback engine tests (headless under CALIPER_AUDIO_BACKEND=null).
 if(TARGET caliper_audio_engine)
@@ -259,6 +266,7 @@ if(TARGET caliper_audio_engine)
     set_target_properties(test_audio_engine PROPERTIES CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON)
     add_test(NAME test_audio_engine COMMAND test_audio_engine)
     set_tests_properties(test_audio_engine PROPERTIES LABELS "audio" RUN_SERIAL TRUE TIMEOUT 0)
+    caliper_headless_test(test_audio_engine)
 endif()
 
 # The scene core (src/runtime/scene): the store, matrices, cameras, fits, compiled draw lists
@@ -279,6 +287,7 @@ target_link_libraries(caliper_scene_tests PRIVATE doctest::doctest caliper_scene
 set_target_properties(caliper_scene_tests PROPERTIES CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON)
 add_test(NAME caliper_scene_tests COMMAND caliper_scene_tests)
 set_tests_properties(caliper_scene_tests PROPERTIES TIMEOUT 0)
+caliper_headless_test(caliper_scene_tests)
 
 # Sandboxed Luau UI piece VM and ImGui/ImPlot panel host tests (src/runtime/interface_engine),
 # plus Sternbild display font and GPOS kerning checks (src/runtime/ui/sternbild_fonts.*):
@@ -310,6 +319,7 @@ add_test(NAME caliper_ui_tests COMMAND caliper_ui_tests --test-suite-exclude=nig
 set_tests_properties(caliper_ui_tests PROPERTIES LABELS "ui;ui_parity" TIMEOUT 0 RUN_SERIAL TRUE)
 add_test(NAME test_ui_audio COMMAND caliper_ui_tests --test-suite=ui_audio)
 set_tests_properties(test_ui_audio PROPERTIES LABELS "ui;audio" TIMEOUT 0 RUN_SERIAL TRUE)
+caliper_headless_test(caliper_ui_tests TESTS caliper_ui_tests test_ui_audio)
 
 # 2,000-frame soak test across all MNIST exemplar UI pieces: verifies zero refusals
 # and flat post-GC Luau VM heap after warmup.
@@ -327,6 +337,7 @@ target_link_libraries(caliper_ui_vector_tests PRIVATE caliper_ui_vector doctest:
 set_target_properties(caliper_ui_vector_tests PROPERTIES CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON)
 add_test(NAME caliper_ui_vector_tests COMMAND caliper_ui_vector_tests)
 set_tests_properties(caliper_ui_vector_tests PROPERTIES LABELS "ui;ui_parity" TIMEOUT 0)
+caliper_headless_test(caliper_ui_vector_tests)
 
 # Login-shell environment loader at startup (src/app/platform/login_shell_env.h):
 # tests Finder-like minimal env, shell banner filtering, caller precedence, and hang guard.
@@ -336,6 +347,17 @@ target_link_libraries(caliper_login_shell_tests PRIVATE doctest::doctest caliper
 set_target_properties(caliper_login_shell_tests PROPERTIES CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON)
 add_test(NAME caliper_login_shell COMMAND caliper_login_shell_tests --test-suite-exclude=nightly)
 set_tests_properties(caliper_login_shell PROPERTIES LABELS "cli;packaging" TIMEOUT 0)
+
+# The Linux stack test redirects the output of the process-wide signal handler.
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    add_executable(caliper_thread_stacks_tests support/test_main.cpp commands/test_thread_stacks.cpp)
+    target_include_directories(caliper_thread_stacks_tests PRIVATE ${CMAKE_SOURCE_DIR}/src)
+    target_link_libraries(caliper_thread_stacks_tests PRIVATE doctest::doctest caliper_test_run_marker)
+    set_target_properties(caliper_thread_stacks_tests PROPERTIES CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON)
+    add_test(NAME caliper_thread_stacks COMMAND caliper_thread_stacks_tests)
+    set_tests_properties(caliper_thread_stacks PROPERTIES TIMEOUT 0)
+    caliper_headless_test(caliper_thread_stacks_tests TESTS caliper_thread_stacks)
+endif()
 
 if(APPLE)
     find_package(Python3 COMPONENTS Interpreter QUIET)
@@ -991,6 +1013,9 @@ else()
     set_tests_properties(caliper_wgsl_tests PROPERTIES SKIP_REGULAR_EXPRESSION "skipped: no caliper_wgsl library")
 endif()
 set_tests_properties(caliper_wgsl_tests PROPERTIES LABELS "wgsl" TIMEOUT 0)
+if(TARGET caliper_wgsl_tests)
+    caliper_headless_test(caliper_wgsl_tests)
+endif()
 
 # caliper_wgsl_host: the CUDA kernels of the same library, compiled for the processor with the
 # address and undefined-behavior sanitizers (tests/commands/wgsl_host/host.py). It runs
@@ -1007,8 +1032,8 @@ endif()
 
 # The instrument acceptance test (design/instruments.md, Acceptance Test): a script whose only
 # Caliper line is caliper.watch(model, optimizer), the hidden app attached to it, and caliper-mcp
-# as a child. tests/acceptance/instruments/driver.py runs tests/acceptance/instruments/transcript.jsonl through the MCP tools and exits 77
-# where the app, Metal, torch or the native network sender is missing, which ctest reports as skipped.
+# as a child. tests/acceptance/instruments/driver.py runs tests/acceptance/instruments/transcript.jsonl through the MCP tools.
+# All desktop drivers reserve exit 77 for a machine without a supported GPU.
 # CALIPER_ACCEPTANCE_PYTHON names a Python with torch; the builder's test Python or the one found is the default.
 if(NOT WIN32 AND CALIPER_WITH_BUILDER)
     set(CALIPER_ACCEPTANCE_PYTHON "" CACHE FILEPATH "A Python with torch for the instrument acceptance test; empty uses the test Python")
@@ -1035,9 +1060,7 @@ endif()
 # no script, and caliper-mcp as a child. tests/acceptance/instrument_building/driver.py builds an instrument through the MCP
 # tools on a managed run of tests/instrument_building/train.py (a terrain from the surface operator, the loss line,
 # state, controls, a time cursor, bound text, annotations and layout shares), checks each part by state, events and
-# panel data, and compares the SHA-256 of the app, caliper-mcp and the Python package before and after. It exits 77
-# where the app, Metal, torch, the native network sender or the producer module is missing. It uses the Python of
-# the instrument acceptance test (CALIPER_ACCEPTANCE_PYTHON).
+# panel data, and compares the SHA-256 of the app, caliper-mcp and the Python package before and after.
 if(NOT WIN32 AND CALIPER_WITH_BUILDER AND _acceptance_python)
     add_test(NAME caliper_instrument_building_acceptance COMMAND "${_acceptance_python}"
         "${CMAKE_CURRENT_SOURCE_DIR}/acceptance/instrument_building/driver.py"
@@ -1051,8 +1074,7 @@ endif()
 # The acceptance test of hosted runs (design/hosted-runs.md): the hidden app with no script, and caliper-mcp as a
 # child. tests/acceptance/hosted_runs/driver.py runs tests/acceptance/hosted_runs/transcript.jsonl through the MCP tools: the model runner starts
 # tests/hosted_runs/train.py as a managed run, forks it, draws both loss curves, stops both, starts and stops
-# tests/acceptance/hosted_runs/infer.py, and checks by pid that no child process is left. It exits 77 where the app, Metal or
-# torch is missing. It uses the Python of the instrument acceptance test (CALIPER_ACCEPTANCE_PYTHON).
+# tests/acceptance/hosted_runs/infer.py, and checks by pid that no child process is left.
 if(NOT WIN32 AND CALIPER_WITH_BUILDER AND _acceptance_python)
     add_test(NAME caliper_hosted_runs_acceptance COMMAND "${_acceptance_python}" "${CMAKE_CURRENT_SOURCE_DIR}/acceptance/hosted_runs/driver.py"
         --app "$<TARGET_FILE:caliper>" --mcp "$<TARGET_FILE:caliper-mcp>" --python "${_acceptance_python}"
@@ -1066,8 +1088,7 @@ endif()
 # starts tests/gpu_programs/train.py as a managed run, the agent's WGSL programs (the .wgsl files beside it) run in the
 # script on its live tensors, the driver captures the scene and image panels, refuses a writable input, stops a
 # program over its time limit, drives a toggle bound to an intervention, and compares the SHA-256 of the app,
-# caliper-mcp and the Python package before and after. It exits 77 where the app, Metal, torch, the native network
-# sender, the producer module or the WGSL compiler library is missing, and prints the reason. The producer module
+# caliper-mcp and the Python package before and after. The producer module
 # and the compiler library need CALIPER_BUILD_PYTHON=ON and CALIPER_WGSL_FROM_SOURCE=ON (or a prebuilt library), and
 # the built modules in python/caliper. It uses the Python of the instrument acceptance test
 # (CALIPER_ACCEPTANCE_PYTHON).
@@ -1084,8 +1105,7 @@ endif()
 # with the training script of the GPU programs test. tests/acceptance/piece_path/driver.py writes a workspace piece, creates its
 # instance in a scene panel, and checks that the script runs its derive pass on the live weight, that program_read
 # gives the published elements from the app's step history, that the draw half draws them, and that selection_set
-# marks a picked item. It exits 77 only when the machine has no Metal device or the Python modules caliper._netio and
-# caliper._producer are not built, and its last line names which; anything else that is missing fails it.
+# marks a picked item.
 if(NOT WIN32 AND CALIPER_WITH_BUILDER AND _acceptance_python)
     add_test(NAME caliper_piece_path_acceptance COMMAND "${_acceptance_python}" "${CMAKE_CURRENT_SOURCE_DIR}/acceptance/piece_path/driver.py"
         --app "$<TARGET_FILE:caliper>" --mcp "$<TARGET_FILE:caliper-mcp>" --python "${_acceptance_python}"
@@ -1099,8 +1119,7 @@ endif()
 # app through caliper-mcp on sdk/python/caliper/examples/mnist.py, builds a GPU confusion matrix heatmap and a
 # paginated misclassified digits scene (image_grid@1), switches off one first-layer conv1 filter
 # through caliper.watch's published intervention points, verifies per-digit accuracy shifts and
-# recovers on clear, and saves visible-size before/after captures. Exits 77 when Metal or a
-# required runtime module is unavailable.
+# recovers on clear, and saves visible-size before/after captures.
 if(NOT WIN32 AND CALIPER_WITH_BUILDER AND _acceptance_python)
     add_test(NAME caliper_mnist_agent_acceptance COMMAND "${_acceptance_python}"
         "${CMAKE_SOURCE_DIR}/tests/acceptance/agent_instrument.py"
@@ -1278,6 +1297,7 @@ set_tests_properties(caliper_demo_workspace_tests PROPERTIES
     LABELS "unit;landing"
     TIMEOUT 0
     ENVIRONMENT "CALIPER_DATA_DIR=${CMAKE_CURRENT_BINARY_DIR}/app-data/caliper_demo_workspace_tests")
+caliper_headless_test(caliper_demo_workspace_tests)
 
 # caliper_cpp_install: install the unified Caliper C++ package (`--component cpp`)
 # alone into an isolated prefix, verify its layout and relocatability, and build

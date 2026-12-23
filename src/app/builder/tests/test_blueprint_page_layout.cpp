@@ -298,6 +298,34 @@ TEST_CASE("press driver: Home fires once on an enabled draw without pointer inpu
     CHECK(homes == 1);
 }
 
+TEST_CASE("press driver: a refused MNIST launch stops only its own script") {
+    using Launch = BlueprintUiDriver::MnistLaunch;
+    HeadlessPageUi ui;
+    AppSession app;
+    BlueprintPage page;
+    const auto refuse = [&](Launch action, Launch other, const char* screen, const char* name) {
+        BlueprintUiDriver driver(std::string("press ") + name + ";page blueprint", "");
+        const auto first = ui.ctx->InputEventsNextEventId;
+        bool scripted = false;
+        driver.begin_draw(screen, app);
+        ui.frame([&] {
+            CHECK_FALSE(driver.take_mnist_launch(action));
+            REQUIRE(caliper_ui::ControlPress::take(name));
+            CHECK_FALSE(driver.take_mnist_launch(other));
+            scripted = driver.take_mnist_launch(action);
+            CHECK_FALSE(driver.take_mnist_launch(action));
+        });
+        driver.finish_draw(page, app, {});
+        driver.feed(page);
+        // The app can refuse the launch after the driver advances to the next step.
+        if (scripted) driver.mnist_launch_refused();
+        CHECK(driver.error() == "MNIST launch refused");
+        CHECK(ui.ctx->InputEventsNextEventId == first);
+    };
+    SUBCASE("Launch") { refuse(Launch::initial, Launch::again, "landing", "demo-launch:mnist"); }
+    SUBCASE("Run Again") { refuse(Launch::again, Launch::initial, "blueprint", "page:run-again"); }
+}
+
 TEST_CASE("worker driver: only command jobs in the last draw determine busy") {
     HeadlessPageUi ui;
     PageSession fixture(blueprint_test::fresh_dir("driver-worker"));
