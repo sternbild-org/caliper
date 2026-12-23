@@ -1,13 +1,35 @@
 #pragma once
 
+#include "app/api/command_gateway.h"
 #include "app/shell/demo_workspace.h"
 #include <core/session/runner_commands.h>
 #include <core/blueprint/blueprint.h>
+#include <functional>
 #include <map>
 #include <set>
 #include <vector>
 
 namespace caliper_host {
+
+class SavePrompt;
+
+// The frame thread borrows the navigation fields until the person answers
+// the save prompt. Cancel leaves the current document and run unchanged.
+void request_demo_workspace(SavePrompt& prompt, const std::string& current, const BuiltInDemo& demo,
+                            std::function<void()> launch);
+
+struct DemoNavigation {
+    std::string& pending_document;
+    caliper_api::CommandSource& source;
+    bool& pending_mnist_script_open;
+    bool& opening;
+    std::string& pending_run;
+    bool& pending_mnist_script_run;
+    bool mnist_script_launch;
+};
+
+void open_demo_document(SavePrompt& prompt, const BuiltInDemo& demo, const std::string& requested,
+                        DemoNavigation navigation, std::function<std::string()> resume);
 
 // Validates workspace pieces, chooses unused run ids, and updates the
 // instruments' run bindings. capture holds the live compute programs of

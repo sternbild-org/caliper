@@ -40,7 +40,6 @@ import json
 import os
 import re
 import shutil
-import signal
 import struct
 import subprocess
 import sys
@@ -53,6 +52,8 @@ from mnist_history import HISTORY_STEPS, check_kept_steps, check_ui_data, histor
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
+sys.path.append(str(ROOT / "tests" / "support"))
+from process_end import end_processes
 if str(ROOT / "sdk" / "python") not in sys.path:
     sys.path.insert(0, str(ROOT / "sdk" / "python"))
 
@@ -1168,17 +1169,6 @@ def find_built(name: str) -> str | None:
     return str(newest / PLACES[name])
 
 
-def stop_proc(p: subprocess.Popen | None) -> None:
-    if p is None or p.poll() is not None:
-        return
-    p.send_signal(signal.SIGTERM)
-    try:
-        p.wait(20)
-    except subprocess.TimeoutExpired:
-        p.kill()
-        p.wait()
-
-
 def alive(pid: int) -> bool:
     try:
         os.kill(pid, 0)
@@ -1881,20 +1871,17 @@ def drive(args) -> dict:
         return summary
     finally:
         transcript.close()
-        for p in reversed(procs):
-            stop_proc(p)
-        alog_fh.close()
-        deadline = time.monotonic() + 10.0
-        while any(alive(pid) for pid in pids) and time.monotonic() < deadline:
-            time.sleep(0.1)
-        left = [pid for pid in pids if alive(pid)]
-        for pid in left:
-            try:
-                os.kill(pid, signal.SIGKILL)
-            except ProcessLookupError:
-                pass
-        if left:
-            raise Fail(f"MNIST child process survived shutdown: {left}")
+        try:
+            end_processes(*reversed(procs))
+        finally:
+            alog_fh.close()
+            deadline = time.monotonic() + 10.0
+            while any(alive(pid) for pid in pids) and time.monotonic() < deadline:
+                time.sleep(0.1)
+            left = [pid for pid in pids if alive(pid)]
+            end_processes(*left)
+            if left:
+                raise Fail(f"MNIST child process survived shutdown: {left}")
 
 
 def main() -> int:

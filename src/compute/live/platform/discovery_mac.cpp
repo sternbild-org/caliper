@@ -48,7 +48,7 @@ bool reclaim_orphan_view(const std::string& session, const std::string& name) {
 }
 // Darwin has one PID namespace and no file locks on POSIX shared memory, so
 // the PID in the control is the proof of life there.
-bool reclaim_shm_session(const std::string& session, const SessionFile* stale) {
+bool reclaim_shm_session(const std::string& session, const SessionFile* stale, bool) {
     const std::string name = ctl_name(session);
     const int fd = shm_open(name.c_str(), kPeekFlags, 0);
     if (fd < 0) {

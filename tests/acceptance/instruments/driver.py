@@ -27,6 +27,8 @@ ROOT = HERE.parents[2]
 sys.path.insert(0, str(HERE.parent))
 from approval import command_answer
 
+sys.path.append(str(ROOT / "tests" / "support"))
+from process_end import end_processes
 SKIP = 77
 META = {"io.modelcontextprotocol/protocolVersion": "2026-07-28",
         "io.modelcontextprotocol/clientCapabilities": {},
@@ -116,18 +118,6 @@ class Mcp:
         if "result" not in r:
             raise Fail(f"{tool}: {r}")
         return command_answer(self.request, r["result"])
-
-
-def stop(p):
-    """Stops a child by its own pid: SIGTERM, then SIGKILL after 20 seconds."""
-    if p is None or p.poll() is not None:
-        return
-    p.send_signal(signal.SIGTERM)
-    try:
-        p.wait(20)
-    except subprocess.TimeoutExpired:
-        p.kill()
-        p.wait()
 
 
 def matches(event, want):
@@ -257,14 +247,14 @@ def run(a):
             raise Fail(f"events.wait was not held before the pick: {result['ui_log']}")
         return result
     finally:
-        for p in reversed(procs):
-            if isinstance(p, subprocess.Popen):
-                try:
-                    if p.stdin:
-                        p.stdin.close()
-                except OSError:
-                    pass
-                stop(p)
+        children = [p for p in reversed(procs) if isinstance(p, subprocess.Popen)]
+        for p in children:
+            try:
+                if p.stdin:
+                    p.stdin.close()
+            except OSError:
+                pass
+        end_processes(*children)
 
 
 def main():

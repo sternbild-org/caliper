@@ -2,16 +2,18 @@
 
 Platform sources:
 - macOS: ``sysctlbyname("kern.memorystatus_vm_pressure_level")`` via ``ctypes``.
-  Measured on Apple Silicon macOS at 2.1 us (2,108 ns) per read with no child
+  Measured on macOS on arm64 at 2.1 us (2,108 ns) per read with no child
   process, compared with 2.29 ms (2,292,250 ns, 1,087x slower) for spawning
   ``/usr/bin/memory_pressure`` and parsing English text.
 - Linux: PSI ``/proc/pressure/memory`` and cgroup v2 ``memory.events``.
 - Windows: ``CreateMemoryResourceNotification(LowMemoryResourceNotification)``
   polled via ``QueryMemoryResourceNotification``.
 
-Importing this module does not import ``torch``, GLFW, AppKit, or Metal.
+Importing this module does not import ``torch``, GLFW, AppKit, or graphics drivers.
 """
 from __future__ import annotations
+
+from . import _device
 
 import itertools
 import os
@@ -136,31 +138,7 @@ def shrink_caches_for_pressure() -> None:
         except Exception:
             pass
 
-    torch_mod = sys.modules.get("torch")
-    if torch_mod is None:
-        return
-    try:
-        backends = getattr(torch_mod, "backends", None)
-        mps_backend = getattr(backends, "mps", None)
-        mps_mod = getattr(torch_mod, "mps", None)
-        if mps_backend is not None and mps_mod is not None and mps_backend.is_available():
-            is_init = getattr(mps_backend, "is_initialized", None)
-            if is_init is None or is_init():
-                empty_cache = getattr(mps_mod, "empty_cache", None)
-                if callable(empty_cache):
-                    empty_cache()
-    except Exception:
-        pass
-    try:
-        cuda_mod = getattr(torch_mod, "cuda", None)
-        if cuda_mod is not None and cuda_mod.is_available():
-            is_init = getattr(cuda_mod, "is_initialized", None)
-            if is_init is None or is_init():
-                empty_cache = getattr(cuda_mod, "empty_cache", None)
-                if callable(empty_cache):
-                    empty_cache()
-    except Exception:
-        pass
+    _device.empty_caches()
 
 
 def _read_os_pressure(tracker=None) -> PressureLevel:

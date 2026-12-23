@@ -5,7 +5,6 @@ scene, and raises when the viewer ends first."""
 from __future__ import annotations
 
 import importlib.util
-import math
 import os
 import subprocess
 import sys
@@ -59,7 +58,7 @@ def test_wait_subscribed_returns_once_the_viewer_holds_the_scene(server):
     assert not route_of(server.ring).watched("landscape")
     view = b.viewer(server.stream_url)
     try:
-        b.wait_subscribed(server, view, timeout=math.inf)
+        b.wait_subscribed(server, view)
         assert route_of(server.ring).watched("landscape")
     finally:
         server.close()
@@ -72,5 +71,5 @@ def test_wait_subscribed_raises_when_the_viewer_ends_first(server):
     caliper.scene("landscape", up="+z", units="").points("current", torch.zeros(1, 3))
     view = b.viewer(f"ws://127.0.0.1:{closed_port()}/v3/stream")   # never reaches the server
     with pytest.raises(SystemExit, match="ended with exit status"):
-        b.wait_subscribed(server, view, timeout=math.inf)
+        b.wait_subscribed(server, view)
     assert view.returncode != 0

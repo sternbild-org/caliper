@@ -4,7 +4,7 @@ import os
 
 from .system_other import (
     vm_pressure,
-    autorelease_functions, batch_pool_scope, default_device, device, metal_memory,
+    autorelease_functions, batch_pool_scope, probe_device,
     physical_footprint, register_pressure_reset, rss_unit,
 )
 

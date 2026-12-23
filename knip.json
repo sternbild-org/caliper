@@ -13,7 +13,7 @@
     },
     "web": {
       "ignoreDependencies": ["@caliper/view"],
-      "entry": ["src/page/main.ts", "src/blueprint/main.ts", "test/*.node.ts", "wasm/test/*.mjs"],
+      "entry": ["src/page/main.ts", "src/blueprint/main.ts", "test/*.node.ts", "wasm/test/*.mjs", "check-results.mjs"],
       "project": ["src/**/*.ts", "test/**/*.ts", "wasm/test/*.mjs", "*.mjs", "*.ts"]
     }
   }

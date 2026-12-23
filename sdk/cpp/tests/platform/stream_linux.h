@@ -17,11 +17,11 @@ struct Observation {
 
 // Observe the real adapter at its two boundaries. A CPU slot copier can
 // produce the same bytes, but cannot supply these CUDA destination tensors.
-struct ObservedWrite final : caliper::detail::CudaWrite {
-    std::unique_ptr<caliper::detail::CudaWrite> writer;
+struct ObservedWrite final : caliper::detail::StreamWrite {
+    std::unique_ptr<caliper::detail::StreamWrite> writer;
     std::shared_ptr<Observation> trace;
 
-    void enqueue(const caliper::detail::CudaSlot& dst, caliper::TensorView& input,
+    void enqueue(const caliper::detail::StreamSlot& dst, caliper::TensorView& input,
                  caliper::TensorView* aux) override {
         ++trace->writes;
         writer->enqueue(dst, input, aux);
@@ -36,7 +36,7 @@ struct ObservedWrite final : caliper::detail::CudaWrite {
             ++i;
         }
         auto track = [&](caliper::TensorView& view) {
-            auto* observation = view.to_cpu.target<caliper::detail::CudaObservation>();
+            auto* observation = view.to_cpu.target<caliper::detail::StreamObservation>();
             REQUIRE(observation);
             observation->host = [read = observation->host, log = trace] {
                 ++log->host_reads;
@@ -55,7 +55,7 @@ struct ObservedWrite final : caliper::detail::CudaWrite {
 
 caliper::TensorView observe(const torch::Tensor& x, const std::shared_ptr<Observation>& trace) {
     auto tv = caliper::from_torch(x);
-    auto* stage = tv.to_cpu.target<caliper::detail::CudaStage>();
+    auto* stage = tv.to_cpu.target<caliper::detail::StreamStage>();
     REQUIRE(stage);
     stage->host = [trace, read = stage->host] {
         ++trace->host_reads;

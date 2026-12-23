@@ -63,6 +63,18 @@ CtlPeek peek_ctl(const std::string& session) {
 }
 
 
+bool reclaim_ended_session(const std::string& session, int32_t pid) {
+    const CtlPeek ctl = peek_ctl(session);
+    if (ctl.any_version_pid != pid) return true;
+    // The control names its producer and its views, thus no session file is necessary.
+    SessionFile ended;
+    ended.session = session;
+    ended.pid = pid;
+    ended.protocol = (int32_t)ctl.version;
+    ended.start_unix_ms = ctl.start_ms;
+    return reclaim_shm_session(session, &ended, true);
+}
+
 void reclaim(const std::string& path, const SessionFile& f, const struct stat& identity) {
     const SessionDirectoryLock lock(path, /*wait=*/false);
     if (!lock || !session_file_matches(path, identity)) return;

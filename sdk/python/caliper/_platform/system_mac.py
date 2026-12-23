@@ -5,10 +5,9 @@ from functools import lru_cache
 import os
 import sys
 
-from . import device_host as device
+from .system_other import probe_device
 from .system_posix import parent_pid, private_folder
 
-default_device = "mps"
 rss_unit = 1  # Darwin reports ru_maxrss in bytes.
 
 
@@ -42,30 +41,6 @@ def ram_capacity(cgroup_max_text) -> int | None:
     return None
 
 
-def metal_memory() -> tuple[int, int]:
-    """Query Metal default device working-set and max-buffer sizes without importing torch."""
-    try:
-        metal = ctypes.CDLL("/System/Library/Frameworks/Metal.framework/Metal")
-        objc = ctypes.CDLL("/usr/lib/libobjc.A.dylib")
-
-        create_dev = ctypes.CFUNCTYPE(ctypes.c_void_p)(("MTLCreateSystemDefaultDevice", metal))
-        sel_reg = ctypes.CFUNCTYPE(ctypes.c_void_p, ctypes.c_char_p)(("sel_registerName", objc))
-        msg_u64 = ctypes.CFUNCTYPE(ctypes.c_uint64, ctypes.c_void_p, ctypes.c_void_p)(("objc_msgSend", objc))
-        msg_void = ctypes.CFUNCTYPE(None, ctypes.c_void_p, ctypes.c_void_p)(("objc_msgSend", objc))
-
-        dev = create_dev()
-        if not dev:
-            return 0, 0
-        try:
-            ws = int(msg_u64(dev, sel_reg(b"recommendedMaxWorkingSetSize")))
-            max_buf = int(msg_u64(dev, sel_reg(b"maxBufferLength")))
-            return ws, max_buf
-        finally:
-            msg_void(dev, sel_reg(b"release"))
-    except (OSError, AttributeError):
-        return 0, 0
-
-
 @lru_cache(maxsize=1)
 def autorelease_functions():
     import ctypes
@@ -79,7 +54,7 @@ def autorelease_functions():
 @contextmanager
 def batch_pool_scope():
     """Drain per-batch Objective-C Metal allocations during multi-batch attribution."""
-    import torch
+    from .. import _device
     if sys.getprofile() is not None:
         yield
         return
@@ -104,8 +79,8 @@ def batch_pool_scope():
             pools[key] = push()
         elif key in pools:
             pop(pools.pop(key))
-            if fn == "compute_batch" and torch.backends.mps.is_available():
-                torch.mps.synchronize()
+            if fn == "compute_batch" and _device.available(_device.BUFFER):
+                _device.backend(_device.BUFFER).synchronize()
 
     sys.setprofile(_profiler)
     try:

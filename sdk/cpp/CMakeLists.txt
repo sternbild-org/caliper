@@ -25,6 +25,9 @@ else()
 endif()
 if(NOT CMAKE_SYSTEM_NAME STREQUAL "Linux")
     target_sources(caliper_cpp PRIVATE src/platform/host_slots.cpp)
+    set(_torch_sender host)
+else()
+    set(_torch_sender linux)
 endif()
 if(WIN32)
     target_sources(caliper_cpp PRIVATE src/platform/run_link_win.cpp)
@@ -34,7 +37,13 @@ endif()
 
 set_property(TARGET caliper_cpp PROPERTY CALIPER_CPP_HOST "${_cpp_host}")
 # Consumers include the same adapter through the build and install targets.
-configure_file("src/platform/torch_${_cpp_host}.hpp" include/caliper/detail/torch_device.hpp COPYONLY)
+configure_file("src/platform/torch_${_torch_sender}.hpp" include/caliper/detail/torch_device.hpp COPYONLY)
+get_target_property(torch_headers caliper_device torch_headers)
+if(torch_headers)
+    # The adapter supplies a submission hook only for a deferred framework queue.
+    target_include_directories(caliper_cpp PUBLIC $<BUILD_INTERFACE:${torch_headers}>)
+endif()
+
 target_include_directories(caliper_cpp
     PUBLIC
         $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>

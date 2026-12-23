@@ -39,7 +39,7 @@ bool view_owner(const CaliperLiveSegmentHeader* h, const CtlPeek*, int32_t pid, 
 // The Linux rule has two parts. The object must be a complete control of this
 // session, and its producer lock must be free. No PID takes part: a PID from
 // another namespace can be absent here while its process runs.
-bool reclaim_shm_session(const std::string& session, const SessionFile* stale) {
+bool reclaim_shm_session(const std::string& session, const SessionFile* stale, bool ended) {
     const std::string name = ctl_name(session);
     const LockFd control([&] { return shm_open(name.c_str(), O_RDWR, 0); });
     const int open_error = errno;
@@ -79,7 +79,8 @@ bool reclaim_shm_session(const std::string& session, const SessionFile* stale) {
     if (!identity.ok) return false;
     // The lock is the proof of life. It stays with this descriptor until the
     // name has gone, so the table below cannot change.
-    if (flock(fd, LOCK_EX | LOCK_NB) != 0) return false;
+    while (flock(fd, ended ? LOCK_EX : LOCK_EX | LOCK_NB) != 0)
+        if (errno != EINTR) return false;
     const CtlPeek ctl = peek();
     if (!ctl.ok || !control_is_current(session, st, ctl)) return false;
 

@@ -29,7 +29,6 @@ import base64
 import json
 import os
 import shutil
-import signal
 import struct
 import subprocess
 import sys
@@ -49,6 +48,8 @@ from mnist_exemplars import decode_values
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
+sys.path.append(str(ROOT / "tests" / "support"))
+from process_end import end_processes
 if str(ROOT / "sdk" / "python") not in sys.path:
     sys.path.insert(0, str(ROOT / "sdk" / "python"))
 
@@ -153,17 +154,6 @@ def find_built(name: str) -> str | None:
         if p.is_file() and os.access(p, os.X_OK):
             return str(p)
     return None
-
-
-def stop_proc(p: subprocess.Popen | None) -> None:
-    if p is None or p.poll() is not None:
-        return
-    p.terminate()
-    try:
-        p.wait(timeout=10)
-    except subprocess.TimeoutExpired:
-        p.kill()
-        p.wait(timeout=5)
 
 
 def pids_of(script: Path) -> set[int]:
@@ -913,30 +903,24 @@ def drive(args) -> dict:
                 mcp.p.stdin.close()
             except Exception:
                 pass
-        for p in reversed(procs):
+        try:
+            end_processes(*reversed(procs))
+        finally:
+            if mcp is not None:
+                mcp.close()
+            if log_reader is not None and app.poll() is not None:
+                log_reader.join()
             try:
-                stop_proc(p)
+                pids.update(pids_of(ws / "mnist.py"))
             except Exception:
                 pass
-        if mcp is not None:
-            mcp.close()
-        if log_reader is not None and app.poll() is not None:
-            log_reader.join()
-        try:
-            pids.update(pids_of(ws / "mnist.py"))
-        except Exception:
-            pass
-        deadline = time.monotonic() + 10.0
-        while any(alive(pid) for pid in pids) and time.monotonic() < deadline:
-            time.sleep(0.1)
-        left = [pid for pid in pids if alive(pid)]
-        for pid in left:
-            try:
-                os.kill(pid, signal.SIGKILL)
-            except ProcessLookupError:
-                pass
-        if left and primary_exc is None:
-            raise Fail(f"MNIST child process survived shutdown: {left}")
+            deadline = time.monotonic() + 10.0
+            while any(alive(pid) for pid in pids) and time.monotonic() < deadline:
+                time.sleep(0.1)
+            left = [pid for pid in pids if alive(pid)]
+            end_processes(*left)
+            if left and primary_exc is None:
+                raise Fail(f"MNIST child process survived shutdown: {left}")
 
 
 def main() -> int:

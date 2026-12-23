@@ -35,6 +35,7 @@ from caliper import _wire as w
 from caliper._adapter import TORCH
 from caliper._env_gen import CALIPER_MNIST_DATA_DIR, CALIPER_NETIO, CALIPER_SESSION
 from caliper.examples.mnist import MNIST_MEAN, MNIST_STD, Net as MnistNet
+from process_end import end_processes
 from test_dataview import FakeTransport
 from test_net_controls import CAPS, Viewer, run, until
 
@@ -931,6 +932,7 @@ def test_coexistence_with_interpretation_service_and_ack_order(eval_env, monkeyp
     assert w.CAP_INTERPRETATION not in _net_controls.capabilities(True)
 
 
+@pytest.mark.gpu
 @pytest.mark.skipif(not torch.backends.mps.is_available(), reason="no MPS device")
 def test_mnist_net_on_mps_preserves_rng_and_publishes(eval_env):
     torch.manual_seed(0)
@@ -1260,9 +1262,7 @@ def test_unmodified_mnist_subprocess_paused_eval():
         assert rc == 0, f"mnist exited with {rc}:\n{output}"
         assert "steps=1" in output, output
     finally:
-        if proc.poll() is None:
-            proc.kill()
-            proc.wait()
+        end_processes(proc)
         if reader.is_alive():
             reader.join()
 

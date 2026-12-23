@@ -41,6 +41,10 @@ function(caliper_test_needs_torch_dlls target)
     endif()
 endfunction()
 
+# The app and the shot command share the signal handler and its frame request.
+caliper_module_tests(shell SOURCES ../src/app/shell/tests/test_stop_request.cpp
+    ../src/app/shell/stop_request.cpp LIBS caliper_app_paths)
+
 # The crash guard exercises process launch and quarantine with the two
 # versions of the throwing instrument.
 caliper_module_tests(crash_guard SOURCES commands/test_crash_guard.cpp
@@ -292,7 +296,7 @@ target_include_directories(caliper_colormap_exhaustive PRIVATE ${CMAKE_SOURCE_DI
 target_link_libraries(caliper_colormap_exhaustive PRIVATE caliper_colormaps caliper_test_load Threads::Threads)
 set_target_properties(caliper_colormap_exhaustive PROPERTIES CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON)
     add_test(NAME caliper_colormap_exhaustive COMMAND caliper_colormap_exhaustive)
-    set_tests_properties(caliper_colormap_exhaustive PROPERTIES LABELS "slow" SKIP_RETURN_CODE 77 TIMEOUT 0
+    set_tests_properties(caliper_colormap_exhaustive PROPERTIES LABELS "slow;nightly" SKIP_RETURN_CODE 77 TIMEOUT 0
         RUN_SERIAL TRUE)
 # The generated colormap_texture on Metal, through the layer as it compiles it, against the
 # reference for all 2^32 inputs on the same ranges, also under the label slow (Apple only).
@@ -305,7 +309,7 @@ if(APPLE)
     set_target_properties(caliper_colormap_gpu_exhaustive PROPERTIES CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON
         OBJCXX_STANDARD 17 OBJCXX_STANDARD_REQUIRED ON)
     add_test(NAME caliper_colormap_gpu_exhaustive COMMAND caliper_colormap_gpu_exhaustive)
-    set_tests_properties(caliper_colormap_gpu_exhaustive PROPERTIES LABELS "slow" SKIP_RETURN_CODE 77 TIMEOUT 0
+    set_tests_properties(caliper_colormap_gpu_exhaustive PROPERTIES LABELS "slow;nightly" SKIP_RETURN_CODE 77 TIMEOUT 0
         RUN_SERIAL TRUE)
 endif()
 
@@ -1090,7 +1094,7 @@ if(NOT WIN32 AND CALIPER_WITH_BUILDER AND _acceptance_python)
             --staged "${CALIPER_PACKAGED_STAGED}"
             --work "${CMAKE_CURRENT_BINARY_DIR}/stroke-live-work" --ctest)
         set_tests_properties(caliper_stroke_evidence_live_pen_acceptance PROPERTIES
-            LABELS "mnist;ui;acceptance" RESOURCE_LOCK "gpu;mnist" SKIP_RETURN_CODE 77 TIMEOUT 0)
+            LABELS "mnist;ui;acceptance;packaged" RESOURCE_LOCK "gpu;mnist" SKIP_RETURN_CODE 77 TIMEOUT 0)
     endif()
     if(CALIPER_PACKAGED_STAGED)
         set(_eval_reply_package --staged "${CALIPER_PACKAGED_STAGED}")
@@ -1105,7 +1109,7 @@ if(NOT WIN32 AND CALIPER_WITH_BUILDER AND _acceptance_python)
             "${CMAKE_CURRENT_BINARY_DIR}/eval-reply-captures"
             --app "$<TARGET_FILE:caliper>" --mcp "$<TARGET_FILE:caliper-mcp>" ${_eval_reply_package}
             --work "${CMAKE_CURRENT_BINARY_DIR}/eval-reply-work" --ctest)
-        set_tests_properties(caliper_eval_reply_acceptance PROPERTIES LABELS "mnist;ui;acceptance" TIMEOUT 0
+        set_tests_properties(caliper_eval_reply_acceptance PROPERTIES LABELS "mnist;ui;acceptance;packaged" TIMEOUT 0
             SKIP_RETURN_CODE 77 RESOURCE_LOCK "gpu;mnist")
     endif()
 endif()

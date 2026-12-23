@@ -1,6 +1,7 @@
 #pragma once
 
 #include "../../../../tests/support/gpu_skip.h"
+#include "../../../../tests/support/platform/test_proc_posix.h"
 
 #include "compute/live/live_shm.h"
 #include "compute/live/live_source.h"
@@ -126,7 +127,7 @@ struct Producer {
 
     ~Producer() {
         if (pid > 0) {
-            kill(pid, SIGKILL);
+            caliper_test::end_child(pid);
             finish();
         }
         close(fd);

@@ -57,6 +57,10 @@ from pathlib import Path
 from typing import Any
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
+SUPPORT = REPO_ROOT / "tests" / "support"
+sys.path.append(str(SUPPORT))
+from process_end import end_processes
+
 CHECK_MACOS_MIN_SCRIPT = REPO_ROOT / "tools" / "check_macos_min.py"
 CLEAN_PATH = "/usr/bin:/bin:/usr/sbin:/sbin"
 CPP_FORBIDDEN_LINKS = (
@@ -580,6 +584,9 @@ import sys
 import time
 from pathlib import Path
 
+sys.path.append({str(SUPPORT)!r})
+from process_end import end_processes
+
 REPORT_PATH = Path({str(report_path)!r})
 MCP_PROTOCOL_VERSION = {MCP_PROTOCOL_VERSION!r}
 SESSION_ID = "s1"
@@ -698,12 +705,7 @@ def query_live_catalog(server):
         try:
             proc.wait(timeout=3.0)
         except subprocess.TimeoutExpired:
-            proc.terminate()
-            try:
-                proc.wait(timeout=2.0)
-            except subprocess.TimeoutExpired:
-                proc.kill()
-                proc.wait(timeout=2.0)
+            end_processes(proc)
 
 
 def main():
@@ -1320,22 +1322,6 @@ def _step_cli_and_setup(
     _log("CLI and feature setup verified")
 
 
-def _terminate_process(proc: subprocess.Popen[str] | None) -> None:
-    if proc is None or proc.poll() is not None:
-        return
-    try:
-        proc.terminate()
-        proc.wait(timeout=5.0)
-    except subprocess.TimeoutExpired:
-        proc.kill()
-        try:
-            proc.wait(timeout=5.0)
-        except subprocess.TimeoutExpired:
-            pass
-    except OSError:
-        pass
-
-
 def _step_mnist_and_finder_app(
     home_dir: Path,
     prefix_dir: Path,
@@ -1432,7 +1418,7 @@ def _step_mnist_and_finder_app(
             stream_ready.wait(timeout=0.2)
 
         if "url" not in stream_url_holder:
-            _terminate_process(mnist_proc)
+            end_processes(mnist_proc)
             t_out.join(timeout=5.0)
             t_err.join(timeout=5.0)
             raise AcceptanceError(
@@ -1484,7 +1470,7 @@ def _step_mnist_and_finder_app(
         try:
             app_stdout, app_stderr = app_proc.communicate(timeout=120.0)
         except subprocess.TimeoutExpired as exc:
-            _terminate_process(app_proc)
+            end_processes(app_proc)
             raise AcceptanceError(
                 f"Caliper.app timed out after 120s\nstdout:\n{exc.stdout or ''}\nstderr:\n{exc.stderr or ''}"
             ) from exc
@@ -1492,7 +1478,7 @@ def _step_mnist_and_finder_app(
         try:
             mnist_rc = mnist_proc.wait(timeout=120.0)
         except subprocess.TimeoutExpired as exc:
-            _terminate_process(mnist_proc)
+            end_processes(mnist_proc)
             t_out.join(timeout=5.0)
             t_err.join(timeout=5.0)
             raise AcceptanceError(
@@ -1585,8 +1571,7 @@ def _step_mnist_and_finder_app(
         )
         _log("MNIST live streaming, Finder-like login shell discovery, and bundled MCP verified")
     finally:
-        _terminate_process(app_proc)
-        _terminate_process(mnist_proc)
+        end_processes(app_proc, mnist_proc)
 
 
 def _step_clean_uninstall(

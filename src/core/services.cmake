@@ -111,12 +111,11 @@ if(BUILD_TESTS)
         src/core/stores/tests/test_data_store.cpp LIBS caliper_stores caliper_test_run_marker)
 
 
-    # The pressure cases coordinate jobs and the network relay in one process.
+    # The pressure cases check job cancellation and Linux pressure signals.
     caliper_module_tests(machine_budget SOURCES tests/commands/test_machine_budget.cpp
-        LIBS caliper_jobs caliper_net)
+        LIBS caliper_jobs)
 
     target_include_directories(caliper_machine_budget_tests PRIVATE tests)
-    # The relay fixture uses POSIX sockets. Only Linux can poll PSI descriptors.
     if(UNIX)
         target_sources(caliper_machine_budget_tests PRIVATE tests/commands/platform/test_pressure_posix.cpp)
     endif()

@@ -17,18 +17,19 @@ from caliper._convert import plan_show
 def test_cuda_capabilities_use_selected_ordinal_and_keep_decisions_separate(monkeypatch):
     calls = []
 
-    def query(ordinal):
+    def query(kind, ordinal):
         calls.append(ordinal)
-        return {0: (True, False), 1: (False, True)}.get(ordinal, (False, False))
+        return {"shared_segments": ordinal == 0}
 
     monkeypatch.setattr(budget.sys, "platform", "linux")
-    monkeypatch.setitem(sys.modules, "caliper._netio", SimpleNamespace(_cuda_device_capabilities=query))
+    monkeypatch.setitem(sys.modules, "caliper._netio", SimpleNamespace(
+        _device_capabilities=query, _device_memory=lambda kind, ordinal: (0, 0, ordinal == 1)))
     monkeypatch.setattr(torch.cuda, "current_device", lambda: 1)
-    assert budget._cuda_device_capabilities("cuda") == (False, True)
-    assert budget._cuda_device_capabilities(torch.device("cuda:0")) == (True, False)
-    assert budget._cuda_device_capabilities("cuda:2") == (False, False)
-    assert budget._cuda_device_capabilities("cuda:-1") == (False, False)
-    assert budget._cuda_device_capabilities("cpu") == (False, False)
+    assert budget._stream_memory("cuda") == (False, True)
+    assert budget._stream_memory(torch.device("cuda:0")) == (True, False)
+    assert budget._stream_memory("cuda:2") == (False, False)
+    assert budget._stream_memory("cuda:-1") == (False, False)
+    assert budget._stream_memory("cpu") == (False, False)
     assert calls == [1, 0, 2]
 
     monkeypatch.delenv("CALIPER_INTERP_MEMORY_BUDGET", raising=False)
@@ -39,7 +40,7 @@ def test_cuda_capabilities_use_selected_ordinal_and_keep_decisions_separate(monk
     assert budget.interp_memory_budget_bytes("cuda:0", ram_bytes=8 << 30) == 24 << 30
 
     monkeypatch.setitem(sys.modules, "caliper._netio", None)
-    assert budget._cuda_device_capabilities("cuda:1") == (False, False)
+    assert budget._stream_memory("cuda:1") == (False, False)
 
 
 def test_first_bare_cuda_budget_uses_current_device(monkeypatch, tmp_path):
@@ -48,7 +49,8 @@ def test_first_bare_cuda_budget_uses_current_device(monkeypatch, tmp_path):
     monkeypatch.delenv("CALIPER_INTERP_MEMORY_BUDGET", raising=False)
     monkeypatch.delenv("CALIPER_GPU_MEMORY_BYTES", raising=False)
     monkeypatch.setitem(sys.modules, "caliper._netio", SimpleNamespace(
-        _cuda_device_capabilities=lambda ordinal: (False, ordinal == 1),
+        _device_capabilities=lambda kind, ordinal: {},
+        _device_memory=lambda kind, ordinal: (0, 0, ordinal == 1),
     ))
     # Make Torch importable without loading a second copy of the real extension.
     (tmp_path / "torch.py").write_text(
@@ -541,7 +543,7 @@ def test_budget_and_pressure_imports_stay_torch_free():
         "assert b.physical_ram_bytes() > 0; "
         "assert b.gpu_memory_bytes() >= 0; "
         "assert 'caliper._netio' not in sys.modules; "
-        "assert len(b._cuda_device_capabilities('cuda:0')) == 2; "
+        "assert len(b._stream_memory('cuda:0')) == 2; "
         "assert isinstance(p.macos_vm_pressure_level(), p.PressureLevel); "
         "print('torch' in sys.modules, 'caliper._native' in sys.modules)"
     )

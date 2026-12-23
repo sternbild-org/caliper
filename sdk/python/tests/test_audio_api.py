@@ -506,6 +506,7 @@ def test_rate_limit_and_no_route_when_enabled(isolated_env, monkeypatch):
         s.close()
 
 
+@pytest.mark.gpu
 @pytest.mark.skipif(not torch.backends.mps.is_available(), reason="no MPS device")
 def test_mps_torch_tensor_publishes_when_enabled(isolated_env, monkeypatch):
     monkeypatch.setenv("CALIPER_AUDIO", "1")

@@ -314,12 +314,20 @@ TEST_CASE("builder pane: dropped files are imported from the builder origin and 
 TEST_CASE("builder pane: an undo of an import shows its outcome at the end of its job") {
     Rig r = rig("pane-undo-import");
     BuilderPane& p = *r.pane;
+    auto start_move = [&](auto move) {
+        // Submit as a frame and dispatch only the input. Even a fast reply
+        // must wait for the next drain while we check the busy pane.
+        auto& queue = r.s->queue();
+        queue.bind_to_current_thread([] { return true; });
+        REQUIRE((p.*move)());
+        REQUIRE(queue.drain(1) == 1);
+        queue.bind_to_current_thread();  // The fixture follows piece jobs during update.
+    };
     REQUIRE(p.find_source("table:run42_metrics"));
+    // The import made one loader per file. Undo can remove them as soon as it starts.
+    REQUIRE(r.s->store().list().size() == 2);
     REQUIRE(p.can_undo());
-    REQUIRE(p.undo());
-    // The undo of a loader step runs as a job. The step is still there, and
-    // the pane offers no second move until the end of that job.
-    CHECK(r.s->store().list().size() == 2);
+    start_move(&BuilderPane::undo);
     CHECK_FALSE(p.can_undo());
     CHECK_FALSE(p.can_redo());
     CHECK_FALSE(p.undo());
@@ -329,8 +337,7 @@ TEST_CASE("builder pane: an undo of an import shows its outcome at the end of it
     CHECK(p.error().ok());
     CHECK(r.s->store().list().empty());
     CHECK(p.can_redo());
-    // The redo is a job too. An edit during it shows the refusal of the session.
-    REQUIRE(p.redo());
+    start_move(&BuilderPane::redo);
     CHECK_FALSE(p.can_undo());
     r.drain();
     p.update();
@@ -362,9 +369,13 @@ TEST_CASE("builder pane: metrics grouped by run, newest first, the last few unti
     // A reply can arrive between the frame drain and the first read of the new revision.
     auto& queue = r.s->queue();
     queue.bind_to_current_thread([] { return true; });
-    queue.post_reply([] {});
+    // A second reply can join the queue before the frame drains it.
+    bool replied = false;
+    queue.post_reply([&replied] { replied = true; });
     p.update();
-    CHECK(queue.drain() == 1);
+    CHECK_FALSE(replied);
+    queue.drain();
+    CHECK(replied);
     queue.bind_to_current_thread(); // The fixture follows piece jobs on its headless drain.
 
     // Every metric is listed, and the tables and tensors are still there,

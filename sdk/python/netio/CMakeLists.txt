@@ -33,10 +33,11 @@ find_package(nanobind CONFIG REQUIRED)
 
 add_subdirectory("${REPO}/src/protocol/net" net EXCLUDE_FROM_ALL)
 
-if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
-    # The standalone project supplies the device target for the Linux slot probe.
-    add_subdirectory("${REPO}/src/compute/device" device)
+if(APPLE)
+    # The platform adapter owns Objective-C buffer objects.
+    enable_language(OBJCXX)
 endif()
+add_subdirectory("${REPO}/src/compute/device" device)
 include(module.cmake)
 set_target_properties(_netio PROPERTIES LIBRARY_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/out)
 

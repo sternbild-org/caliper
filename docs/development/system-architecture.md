@@ -77,11 +77,20 @@ The module that owns a concept sits below its users. A mutual include makes each
 
 | Layer | User | Owner | Reason |
 |---|---|---|---|
+| `protocol` | `net` | `base` | The hub uses the memory budget and pressure signals to limit the data it keeps. |
 | `runtime` | `blueprint_runtime` | `loading` | A blueprint draw uses the progress and covers of the page. |
 | `runtime` | `instrument_process` | `instrument_host` | The loader owns the session and its lifetime. |
 | `runtime` | `live` | `interface_engine` | The scene provides the viewport for a piece. |
 | `runtime` | `interface_engine` | `loading` | A panel reports its load stage to the page. |
 | `runtime` | `live` | `scene` | The scene controller applies pointer motion to the camera. |
+| `app` | `builder` | `alive` | The builder draws the activity indicators that `alive` maintains. |
+| `app` | `alive` | `chat` | The indicators read the header and items of the conversation. |
+| `app` | `builder` | `api` | The session uses the response format of the launch command. |
+| `app` | `api` | `shell` | The server sends diagnostics through the shared output stream. |
+| `app` | `builder` | `chat` | The side chat stores its conversation, and the diff cards draw its compact diff lines. |
+| `app` | `builder` | `pages` | The builder binds document actions to the landing screen and workspace tabs. |
+| `app` | `builder` | `shell` | The builder publishes the files that the shell selects for a demo. |
+| `app` | `pages` | `shell` | The landing screen reads the demo catalog and workspace choice. |
 
 ## Device Adapters
 
@@ -135,7 +144,9 @@ A new command adds one row to the command table and one handler in the `core` mo
 
 ## Migration State
 
-Caliper C++ and Caliper SDK use the same device values from `registry/devices.toml`. DLPack assigns its own values for framework tensors. The registry also states whether a tensor stores a buffer object or a pointer. The C++ sender reads this property before it loads the producer library.
+Caliper C++ and Caliper SDK use the same device values from `registry/devices.toml`. DLPack assigns its own values for framework tensors, and the registry maps these values and the PyTorch names to device kinds. The registry also states whether a tensor stores a buffer object or a pointer. The C++ sender reads this property before it loads the producer library.
+
+Caliper Py resolves a tensor in `caliper/_device.py`. The module reads the DLPack type and index, then asks the native adapter for the capabilities at that index. It also resolves the PyTorch names of requests that precede an allocation. The [device name check](testing.md#package-and-boundary-tests) keeps device names out of the other sources of Caliper Py and Caliper C++.
 
 [Module Map](module-map.md) lists the eight source folders and their targets. The live client and its POSIX test are in `src/compute/live/`. The views are in `src/runtime/live/`. The interfaces are in `sdk/instrument/`, `sdk/python/`, `sdk/js/`, `sdk/cpp/` and `sdk/c/`. Caliper Web and the WebAssembly project use `web/`.
 
@@ -172,7 +183,7 @@ Most properties do not hold. The table states the state of each property.
 | Property | State Today |
 |---|---|
 | One reference | Holds. The last scan gave one home to each rule copy and plan copy that it found, and the other pages link to that home. |
-| Ordered layers | Partly holds. CI checks the layer folders. `CALIPER_TOP_LAYER` selects the last layer in a native build. Mutual includes remain in `app`, `compute` and `runtime`. Pull request [#82](https://github.com/sternbild-org/caliper/pull/82) gave the `runtime` pairs in [Module Dependencies](#module-dependencies) one direction, and `checkdeps` holds them. Four pairs in `runtime` came back later: `embed` with `live`, `embed` with `renderer`, `renderer` with `tensor_bridge`, and `draw` with `interface_engine`. No rule rejects these four yet. [Mutual Module Pairs](../roadmap/plan.md#enforced-boundaries) in the plan covers them. |
+| Ordered layers | Partly holds. CI checks the layer folders. `CALIPER_TOP_LAYER` selects the last layer in a native build. No two modules in `protocol` or `app` include each other. Mutual includes remain in `compute`, between `device` and both `gfx` and `producer`. They also remain in `runtime`, between `embed` and both `live` and `renderer`, between `renderer` and `tensor_bridge`, and between `draw` and `interface_engine`. |
 | Enforced boundaries | Partly holds. [CI](ci.md#source-boundaries) checks includes and imports. Native includes, Caliper Py imports and Caliper JS imports pass without exceptions. Each host supplies `LuauChecks` to the session for piece analysis. The `blueprint.check` command applies the frame budget and shares its warning format with offscreen draws. No file in `core` includes a header from `runtime`. CMake checks some links. |
 | One command path | Partly holds. Caliper API, Caliper MCP, Caliper AI and Caliper Web submit commands to `CommandQueue`. The Jobs tray, approval cards and command clients read [job, approval and app events](../reference/wire-protocol.md#command-events) from the workspace ring. Deferred actions in `src/app/application/frame_loop.cpp` still change state outside the queue. The Luau run controls, the run bar and the stream viewers at the app hub submit the registered run commands. Each completed edit has one journal entry. Approval requests return their ID at once. The registry publishes consent before execution. Panes follow approval events. Only `approval.result` returns command output. The caller can withdraw a request with `approval.cancel`. The twelve worker commands return job IDs. A workspace worker sends replies to the queue. Only the drain applies them and publishes the job ends. The frame can read the session during a job. One queue orders commands, approval decisions and job replies. The frame thread drains that queue, and a headless session uses one drain thread. The command table marks `capture.frame` as a barrier. A later command waits until the frame readback succeeds or fails. |
 | One name per concept | Partly holds. `registry/names.toml` defines the terms for the [Glossary](../reference/glossary.md#terms). CI rejects an increase in the count of a retired word. Use `tools/registry.py --retired-uses` to list the remaining uses. |

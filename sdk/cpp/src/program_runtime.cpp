@@ -784,7 +784,7 @@ struct ProgramManager::Impl {
         if (!pub.view.device.uses_buffer_object() || !pub.view.native_handle) {
             *err_out = make_prog_error(caliper_codes::kProgramImportRefused,
                                        "Tensor '" + name +
-                                           "' is not on Metal; the producer runtime imports Metal buffers in place.");
+                                           "' has no device buffer for the producer to import in place.");
             return false;
         }
         if (!pub.view.is_contiguous()) {

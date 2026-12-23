@@ -9,6 +9,11 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  # Only a new revision of the same pull request supersedes a membership check.
+  group: unused-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   # A docs-only change cannot change which target holds a source file, thus it
   # needs no native runner. The checker that Build also calls holds the path rule.
@@ -52,13 +57,9 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: '3.12'  # Minimum version of Caliper Py.
-      - uses: ./.github/actions/source-cache
+      - uses: ./.github/actions/native-sources
         with:
           mode: restore
-      - uses: ./.github/actions/submodule-cache
-        with:
-          mode: restore
-      - run: ./init-submodules.sh
       - if: runner.os == 'Windows'
         uses: ilammy/msvc-dev-cmd@v1
       # The presets use Ninja. GLFW needs the window system headers at configure time.
@@ -94,14 +95,18 @@ jobs:
           fi
       # The browser has a separate CMake project. Configure it once with
       # the compiler that produces the WebAssembly views.
+      - if: runner.os == 'macOS'
+        uses: ./.github/actions/main-cache
+        with:
+          path: ~/emsdk
+          key: emsdk-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('web/wasm/emscripten-version.txt') }}
+      - if: runner.os == 'macOS'
+        uses: ./.github/actions/emscripten
       - name: WebAssembly Targets
         if: runner.os == 'macOS'
         run: |
-          version=$(cat web/wasm/emscripten-version.txt)
-          git clone --depth 1 --branch "$version" https://github.com/emscripten-core/emsdk.git "$RUNNER_TEMP/emsdk"
-          "$RUNNER_TEMP/emsdk/emsdk" install "$version"
-          "$RUNNER_TEMP/emsdk/emsdk" activate "$version"
-          source "$RUNNER_TEMP/emsdk/emsdk_env.sh"
+          # emcmake needs the compiler environment in this shell.
+          source "$EMSDK/emsdk_env.sh"
           mkdir -p build/web/.cmake/api/v1/query
           touch build/web/.cmake/api/v1/query/codemodel-v2
           emcmake cmake -G Ninja -S web/wasm -B build/web
@@ -109,12 +114,10 @@ jobs:
       - uses: actions/upload-artifact@v7
         with:
           name: members-${{ runner.os }}
+          retention-days: 1  # Only the membership job of this run reads the lists.
           path: ${{ runner.os }}.txt
           if-no-files-found: error
-      - uses: ./.github/actions/source-cache
-        with:
-          mode: save
-      - uses: ./.github/actions/submodule-cache
+      - uses: ./.github/actions/native-sources
         with:
           mode: save
 

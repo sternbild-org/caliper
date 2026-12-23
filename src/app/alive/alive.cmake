@@ -6,7 +6,8 @@
 #   caliper_alive_tests   ctest caliper_alive (behavioral unit tests, Python
 #                         subprocess integration, and headless ImGui render tests)
 #                         and caliper_alive_shot (offscreen GPU capture check)
-if(NOT TARGET caliper_blueprint_runtime OR NOT TARGET caliper_side_chat)
+# The indicators use blueprint panels and the conversation's ACP value types.
+if(NOT TARGET caliper_blueprint_runtime OR NOT TARGET caliper_builder_acp)
     return()
 endif()
 
@@ -29,7 +30,7 @@ else()
 endif()
 target_include_directories(caliper_alive PUBLIC ${CMAKE_SOURCE_DIR}/src)
 target_compile_definitions(caliper_alive PUBLIC CALIPER_WITH_ALIVE=1)
-target_link_libraries(caliper_alive PUBLIC caliper_blueprint_runtime caliper_side_chat caliper_builder_session
+target_link_libraries(caliper_alive PUBLIC caliper_blueprint_runtime caliper_builder_acp caliper_builder_session
                                    PRIVATE caliper_catalog_providers)
 set_target_properties(caliper_alive PROPERTIES CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON)
 if(NOT MSVC)

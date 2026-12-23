@@ -111,6 +111,8 @@ struct PublishedClip {
 }  // namespace
 
 struct AudioEngine::Impl {
+    explicit Impl(ClockNow now_ns) : now_ns_(now_ns) {}
+
     static constexpr std::uint64_t kSeekFrameBits = 40u;
     static constexpr std::uint64_t kSeekFrameMask = (std::uint64_t{1} << kSeekFrameBits) - 1u;
     static constexpr std::uint32_t kSeekGenMask = 0x00FFFFFFu;
@@ -366,16 +368,6 @@ struct AudioEngine::Impl {
                                              std::memory_order_relaxed);
         }
 
-        bool still_playing = true;
-        if (rstats.hit_eof) {
-            // Clear playing bit only if control thread has not issued a newer generation.
-            std::uint64_t expected = st;
-            transport_state_.compare_exchange_strong(
-                expected, st & ~std::uint64_t{1},
-                std::memory_order_acq_rel, std::memory_order_acquire);
-            still_playing = false;
-        }
-
         const std::uint32_t dev_sr = device->playback.internalSampleRate > 0
                                          ? device->playback.internalSampleRate
                                          : device->sampleRate;
@@ -393,7 +385,7 @@ struct AudioEngine::Impl {
 
         ClockSnapshot snap{};
         snap.consumed_frames = cb_cursor_;
-        snap.callback_t_ns = steady_now_ns();
+        snap.callback_t_ns = now_ns_();
         snap.latency_frames = latency_frames;
         snap.clip_sample_rate = clip->sample_rate;
         snap.clip_total_frames = clip->frames;
@@ -401,9 +393,18 @@ struct AudioEngine::Impl {
         snap.dev_sample_rate = dev_sr;
         snap.seek_generation = sw_gen;
         snap.clip_id = entry->id;
-        snap.playing = still_playing;
+        snap.playing = !rstats.hit_eof;
         snap.eof = rstats.hit_eof;
         clock_.publish(snap);
+
+        if (rstats.hit_eof) {
+            // A reader that sees the cleared playing bit finds the end position in the clock.
+            // Clear it only if control thread has not issued a newer generation.
+            std::uint64_t expected = st;
+            transport_state_.compare_exchange_strong(
+                expected, st & ~std::uint64_t{1},
+                std::memory_order_acq_rel, std::memory_order_acquire);
+        }
 
         // Exit quiescent-epoch critical section (even epoch).
         cb_epoch_.fetch_add(1u, std::memory_order_seq_cst);
@@ -436,6 +437,8 @@ struct AudioEngine::Impl {
         t_prev_ = 0.0;
         paused_position_s_ = 0.0;
     }
+
+    const ClockNow now_ns_;   // read by both threads
 
     // Display/control thread state (never touched by data_callback).
     mutable std::mutex display_mutex_;
@@ -473,7 +476,7 @@ struct AudioEngine::Impl {
     std::atomic<std::uint64_t> clamped_samples_total_{0};
 };
 
-AudioEngine::AudioEngine() : impl_(std::make_unique<Impl>()) {}
+AudioEngine::AudioEngine(ClockNow now_ns) : impl_(std::make_unique<Impl>(now_ns)) {}
 
 AudioEngine::~AudioEngine() {
     shutdown();
@@ -491,7 +494,7 @@ bool AudioEngine::set_clip(std::shared_ptr<const AudioClipData> clip, bool reset
     impl_->reclaim_retired_locked();
 
     const bool was_playing = impl_->playing_lockfree();
-    const double prev_pos = reset_playhead ? 0.0 : impl_->position_locked(steady_now_ns());
+    const double prev_pos = reset_playhead ? 0.0 : impl_->position_locked(impl_->now_ns_());
 
     const std::uint64_t id = impl_->next_clip_id_++;
     auto published = std::make_shared<PublishedClip>(PublishedClip{std::move(clip), id});
@@ -565,7 +568,7 @@ bool AudioEngine::play() {
 
     const AudioClipData& clip = *impl_->current_entry_->clip;
     const double dur = clip.duration_s();
-    double start_pos = impl_->position_locked(steady_now_ns());
+    double start_pos = impl_->position_locked(impl_->now_ns_());
     if (start_pos >= dur) {
         start_pos = 0.0;
     }
@@ -593,7 +596,7 @@ void AudioEngine::pause() {
     }
 
     const AudioClipData& clip = *impl_->current_entry_->clip;
-    const double cur = impl_->position_locked(steady_now_ns());
+    const double cur = impl_->position_locked(impl_->now_ns_());
     const std::uint64_t cur_frame = Impl::seconds_to_frame(cur, clip.sample_rate, clip.frames);
     impl_->paused_position_s_ = cur;
     impl_->t_prev_ = cur;
@@ -627,7 +630,7 @@ bool AudioEngine::seek(double seconds) {
 double AudioEngine::position() const {
     std::lock_guard<std::mutex> lock(impl_->display_mutex_);
     impl_->reclaim_retired_locked();
-    return impl_->position_locked(steady_now_ns());
+    return impl_->position_locked(impl_->now_ns_());
 }
 
 double AudioEngine::duration() const {
@@ -643,7 +646,7 @@ std::pair<double, double> AudioEngine::position_and_duration() const {
     const double dur = (impl_->current_entry_ && impl_->current_entry_->clip)
                            ? impl_->current_entry_->clip->duration_s()
                            : 0.0;
-    return {impl_->position_locked(steady_now_ns()), dur};
+    return {impl_->position_locked(impl_->now_ns_()), dur};
 }
 
 bool AudioEngine::playing() const noexcept {

@@ -5,7 +5,7 @@
 // (src/runtime/instrument_host/instrument_blueprint.h). Built with CALIPER_WITH_BUILDER only.
 #include "runtime/interface_engine/luau_checks.h"
 #include <doctest/doctest.h>
-#include "app/shell/demo_workspace.h"
+#include "app/builder/demo_files.h"
 #include "runtime/instrument_host/instrument_loader.h"
 #include "runtime/instrument_host/instrument_blueprint.h"
 #include "../support/test_temp.h"

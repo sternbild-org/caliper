@@ -346,7 +346,7 @@ test('points draw as quads with their palette colours, and hover finds the point
   await page.locator('caliper-view[view="embedding"]').screenshot({ path: shotPath(info, 'wasm-points-hover') });
 });
 
-test('100,000 points orbit at an interactive rate on the GPU', async ({ page }, info) => {
+test('100,000 points orbit at an interactive rate on the GPU', { tag: '@nightly' }, async ({ page }, info) => {
   test.skip(info.project.name !== 'webgpu', 'measured on the machine\'s GPU only');
   const big = await producerWith(['--points', '100000']);
   try {

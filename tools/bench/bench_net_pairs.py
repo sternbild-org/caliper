@@ -1,7 +1,7 @@
 """What caliper.serve() costs bench_net.py's training loop, measured in pairs.
 
     PYTHONPATH=sdk/python CALIPER_SESSION=0 .venv/bin/python tools/bench/bench_net_pairs.py \\
-        [--arms heatmap-1024:1,all:2,...] [--pairs 12] [--seconds 1.0] [--tag=-run1]
+        [--arms heatmap-1024:1,all:2,...] [--pairs 2] [--seconds 1.0] [--tag=-run1]
 
 For each arm, a kind of view call with K viewers, it trains in pairs of short
 segments: the view calls every step against a reference, in alternating order
@@ -16,16 +16,9 @@ Kinds: heatmap-1024 (show of a 1024 x 1024 weight), series (the loss), points-10
 the heatmap and the points with rate=30), points-100k-r30 (the points with rate=30). Each viewer is net_client.py in its
 own process, subscribed throughout. The workload is bench_net.py's.
 
-A pair counts only when the 1-minute load average, read before and after it,
-is at most --max-load (8 by default, this process and its viewers included):
-before a pair it waits up to --max-wait seconds for that, and a pair that
-ends above it is discarded and run again. When the wait runs out, the pair is
-kept and marked over_load, so that a busy machine still gives a result and
-says so.
-
-Per arm it prints and records: the median ratio, its spread, the step time p99
-of both sides, the load averages, the pairs discarded, the mean of the step times shorter than 3 ms
-as a ratio (a check that rare long steps do not decide the result), the share
+Each pair records its one-minute load average before and after the sample.
+All steps contribute to throughput. Per arm the report gives the median
+ratio, its spread, the step time p99 of both sides, the load averages, the share
 of the time the training thread spends in the view calls, and the ticks and
 snapshots per second. The records go to python/bench/results/
 N-pairs-<sender>-mps-1024<tag>.json, where <sender> is native or python.
@@ -48,19 +41,18 @@ KINDS = {"heatmap-1024": ["W"], "series": ["loss"], "points-100k": ["emb100k"],
          "points-100k-r30": ["emb100k30"]}
 DEFAULT_ARMS = [f"{k}:{n}" for k in ("heatmap-1024", "series", "points-100k", "all") for n in (1, 2)] + \
                ["all-heavy30:1", "all-heavy30:2"] + [f"{k}:0" for k in ("heatmap-1024", "series", "points-100k", "all")]
-TRIM_US = 3000.0
 
 
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("--arms", default=",".join(DEFAULT_ARMS), help="comma-separated <kind>:<viewers>")
-    ap.add_argument("--pairs", type=int, default=12)
+    # Two pairs exercise both orders. A one-second segment samples a full
+    # second of the 60 Hz reference and the half-rate comparison.
+    ap.add_argument("--pairs", type=int, default=2)
     ap.add_argument("--seconds", type=float, default=1.0, help="length of each segment")
     ap.add_argument("--tag", default="", help="suffix of the result file name")
     ap.add_argument("--results", default=os.path.join(HERE, "results"))
     ap.add_argument("--tmp", default=None, help="folder for the viewers' records (default: a new temporary one)")
-    ap.add_argument("--max-load", type=float, default=8.0, help="highest 1-minute load average of a pair")
-    ap.add_argument("--max-wait", type=float, default=600.0, help="seconds to wait for it before a pair")
     a = ap.parse_args()
     foreground()
     import numpy as np
@@ -115,12 +107,10 @@ def main() -> int:
             spent[0] += pc() - t
         n, el = B.train(wl, a.seconds, timed if hook is not None else None, marks)
         dt = np.diff(np.asarray(marks, dtype=np.int64)) / 1e3
-        keep = dt[dt < TRIM_US]
-        return n / el, float(np.percentile(dt, 99)), spent[0] / 1e9 / el * 100, float(keep.mean())
+        return n / el, float(np.percentile(dt, 99)), spent[0] / 1e9 / el * 100
 
-    for _ in range(50):
-        wl.step()
-    wl.sync()
+    # Warm up the control and each arm with the same workload as the sample.
+    seg(None)
     rows = []
     for kind, k in arms:
         views = KINDS[kind]
@@ -130,13 +120,7 @@ def main() -> int:
         seg(hook_for(views))
         ref = (lambda: None) if k == 0 else control
         rec = []
-        discarded = 0
-        while len(rec) < a.pairs:
-            i = len(rec)
-            waited = time.monotonic()
-            while os.getloadavg()[0] > a.max_load and time.monotonic() - waited < a.max_wait:
-                time.sleep(5)
-            over = os.getloadavg()[0] > a.max_load            # the wait ran out
+        for i in range(a.pairs):
             load0 = os.getloadavg()[0]
             k0 = dict(srv.ring.counters)
             if i % 2 == 0:
@@ -147,11 +131,8 @@ def main() -> int:
                 c = seg(ref())
             k1 = dict(srv.ring.counters)
             load1 = os.getloadavg()[0]
-            if not over and load1 > a.max_load:
-                discarded += 1
-                continue
             rec.append({"ratio": t[0] / c[0] * 100, "load_before": load0, "load_after": load1,
-                        "over_load": over, "trimmed": c[3] / t[3] * 100, "steps_per_s": t[0],
+                        "steps_per_s": t[0],
                         "control_steps_per_s": c[0], "p99_us": t[1], "control_p99_us": c[1],
                         "calls_pct": t[2], "control_calls_pct": c[2],
                         "ticks": (k1.get("ticks", 0) - k0.get("ticks", 0)) / a.seconds,
@@ -160,23 +141,22 @@ def main() -> int:
         r = np.array([x["ratio"] for x in rec])
         med = lambda key: float(np.median([x[key] for x in rec]))  # noqa: E731
         row = {"kind": kind, "viewers": k, "median": float(np.median(r)), "q1": float(np.percentile(r, 25)),
-               "q3": float(np.percentile(r, 75)), "trimmed_median": med("trimmed"), "p99_us": med("p99_us"),
+               "q3": float(np.percentile(r, 75)), "p99_us": med("p99_us"),
                "control_p99_us": med("control_p99_us"), "calls_pct": med("calls_pct"),
                "control_calls_pct": med("control_calls_pct"), "ticks_per_s": med("ticks") if k else 0.0,
                "load": [min(x["load_before"] for x in rec), max(max(x["load_before"], x["load_after"]) for x in rec)],
-               "discarded": discarded, "over_load": sum(x["over_load"] for x in rec), "pairs": rec}
+               "pairs": rec}
         rows.append(row)
         print(f"{kind:13s} {k} viewer(s): {row['median']:6.1f} % (IQR {row['q1']:.1f} to {row['q3']:.1f});"
-              f" trimmed {row['trimmed_median']:.1f} %; step p99 {row['p99_us']:.0f} µs"
+              f" step p99 {row['p99_us']:.0f} µs"
               f" (reference {row['control_p99_us']:.0f}); calls {row['calls_pct'] - row['control_calls_pct']:.2f} %"
               f" of the time; {med('ticks'):.0f} ticks/s, {med('snapshots'):.0f} snapshots/s;"
-              f" load {row['load'][0]:.1f} to {row['load'][1]:.1f}; {discarded} pairs discarded,"
-              f" {row['over_load']} over the load limit", flush=True)
+              f" load {row['load'][0]:.1f} to {row['load'][1]:.1f}", flush=True)
     srv.close()
     os.makedirs(a.results, exist_ok=True)
     out = os.path.join(a.results, f"N-pairs-{sender}-mps-1024{a.tag}.json")
     with open(out, "w") as f:
-        json.dump({"sender": sender, "pairs": a.pairs, "seconds": a.seconds, "max_load": a.max_load,
+        json.dump({"sender": sender, "pairs": a.pairs, "seconds": a.seconds,
                    "arms": rows}, f, indent=1)
     print(f"wrote {os.path.relpath(out)}", flush=True)
     return 0

@@ -198,7 +198,10 @@ inline RenderStats render_pcm_stereo(const AudioClipData* clip,
 
 class AudioEngine {
 public:
-    AudioEngine();
+    // A monotonic clock in nanoseconds. The real-time audio callback reads it too.
+    using ClockNow = std::int64_t (*)() noexcept;
+
+    explicit AudioEngine(ClockNow now_ns = steady_now_ns);
     ~AudioEngine();
     AudioEngine(const AudioEngine&) = delete;
     AudioEngine& operator=(const AudioEngine&) = delete;

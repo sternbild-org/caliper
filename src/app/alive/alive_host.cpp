@@ -1173,7 +1173,7 @@ void AliveHost::sync(const AliveHostFrameInput& in) {
         pending_approvals = in.session->registry().pending_approvals();
     }
     if (in.side_chat) {
-        presence_ = summarize_agent_presence(*in.side_chat, pending_approvals);
+        presence_ = summarize_agent_presence(in.side_chat->header(), in.side_chat->items(), pending_approvals);
     } else if (!pending_approvals.empty()) {
         presence_ = summarize_agent_presence(caliper_host::ChatHeader{}, {}, pending_approvals);
     } else {

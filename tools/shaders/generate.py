@@ -53,7 +53,9 @@ def set_root(root: Path) -> None:
 
 set_root(REPO)
 OUTPUTS = ("wgsl", "msl", "spirv")
-PIECE = 12000  # bytes per raw string literal piece, below MSVC's 16,380
+# MSVC diagnostic C2026 limits each string literal to 16,380 bytes before
+# concatenation. Count UTF-8 bytes because a comment can contain non-ASCII text.
+PIECE = 16_380
 NAMESPACE = "caliper_gfx::shaders"
 
 
@@ -104,6 +106,8 @@ def raw_string(text: str, tag: str) -> str:
         raise Error(f"the text contains the raw string delimiter ){tag}\"")
     pieces, cur = [], ""
     for line in text.splitlines(keepends=True):
+        if len(line.encode()) > PIECE:
+            raise Error(f"a shader line exceeds the MSVC string literal limit of {PIECE} bytes")
         if cur and len((cur + line).encode()) > PIECE:
             pieces.append(cur)
             cur = ""

@@ -3,7 +3,6 @@
 
 #include <toml++/toml.hpp>
 #include "protocol/net/json.h"
-#include "app/builder/demo_files.h"
 
 #include <algorithm>
 #include <cctype>
@@ -541,12 +540,7 @@ std::vector<BuiltInDemo> discover_builtin_demos(const std::string& examples_root
     return demos;
 }
 
-bool materialize_demo_workspace(const BuiltInDemo& demo,
-                                const std::string& demos_root,
-                                std::string* workspace_out,
-                                std::string* err,
-                                const std::function<void(const std::string&)>& on_skip,
-                                const std::function<void(const std::string&, const std::string&)>& on_note) {
+bool collect_demo_files(const BuiltInDemo& demo, const std::string& demos_root, DemoFiles& bundle, std::string* err) {
     if (!is_valid_demo_id(demo.id)) {
         if (err) *err = "invalid demo id: " + demo.id;
         return false;
@@ -605,8 +599,8 @@ bool materialize_demo_workspace(const BuiltInDemo& demo,
         }
     }
 
-    const fs::path workspace = fs::path(demo.id) / "workspace";
-    std::set<fs::path> files, folders;
+    DemoFiles selected;
+    auto& [files, folders] = selected;
     if (demo.demo_dir.empty()) {
         if (!verify_source_file_no_symlinks(src_dir, fs::path("demo.toml"), kMaxManifestBytes, err)) return false;
         files.insert("demo.toml");
@@ -651,8 +645,8 @@ bool materialize_demo_workspace(const BuiltInDemo& demo,
     if (!collect_tree_files(src_dir, "instruments", files, folders, copied, err)) return false;
     if (!collect_tree_files(src_dir, "pieces", files, folders, copied, err)) return false;
 
-    if (!publish_demo_files(src_dir, demos_root_path, workspace, files, folders, err, on_skip, on_note)) return false;
-    if (workspace_out) *workspace_out = (demos_root_path / workspace).lexically_normal().string();
+    // A failed scan must never publish a partial set of files.
+    bundle = std::move(selected);
     return true;
 }
 

@@ -10,8 +10,8 @@
 // Starts the synthetic producer (stream_server.py) on 127.0.0.1, which serves
 // the build directory over HTTP and the stream on /v3/stream on one port, as
 // caliper.serve() does. Opens the page in headless Chromium with WebGPU, waits
-// until the module has drawn N frames, applied snapshots and (when a heatmap
-// is shown) finished its colormap check, prints the module's report
+// until the module draws N frames, applies snapshots and completes each
+// texture or labeled points comparison, prints the module's report
 // (module.caliperStats) as JSON and saves a screenshot. With --hover it then
 // moves the mouse there and saves <shot>-hover.png. It exits with 1 when the
 // module reports an error or any of its texture or points checks found a
@@ -94,10 +94,14 @@ async function check(page, vw, vh) {
   await page.waitForFunction((n) => {
     const s = globalThis.caliperViews?.caliperStats;
     if (!s) return false;
-    // A heatmap (CALIPER_LIVE_KIND_HEATMAP in live.h) needs a texture readback.
-    // main.cpp publishes checkState 2 once all texture and points checks finish.
-    const heat = /kind=1,/.test(s.viewInfo || '');
-    return s.frames >= n && s.updates > 0 && (!heat || s.checkState === 2);
+    // live.h assigns 1, 2 and 3 to heatmaps, images and points. The
+    // synthetic producer supplies categorical labels for every points view.
+    if (s.frames < n || !s.updates || !s.viewInfo) return false;
+    const views = s.viewInfo.split(';').filter((v) => /:kind=[123],/.test(v));
+    if (!views.length) return true;
+    // A draw can precede the first readback. Require a result for each view.
+    const checked = new Set(s.checks.split(';').map((c) => c.split(':')[0]));
+    return s.checkState === 2 && views.every((v) => checked.has(v.split(':')[0]));
   }, Number(opt.frames));
   let error = null;
   if (opt.dataview) {

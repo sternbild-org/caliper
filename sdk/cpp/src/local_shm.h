@@ -10,28 +10,28 @@
 
 namespace caliper::detail {
 
-struct CudaReservation;
+struct StreamReservation;
 class LocalShmClient;
 
 // One reserved slot of a CUDA view. The owner either starts the write or gives
 // the slot back. A ticket that was never written gives its slot back.
-class CudaTicket {
+class StreamTicket {
 public:
-    CudaTicket() = default;
-    CudaTicket(CudaTicket&&) noexcept;
-    CudaTicket& operator=(CudaTicket&&) noexcept;
-    ~CudaTicket();
+    StreamTicket() = default;
+    StreamTicket(StreamTicket&&) noexcept;
+    StreamTicket& operator=(StreamTicket&&) noexcept;
+    ~StreamTicket();
 
     explicit operator bool() const { return reservation_ != nullptr; }
     // Launch the write on the caller stream and replace the inputs with
     // immutable observations. Call it with no lock held. The completion worker
     // owns the reservation after the call, also when the call throws.
-    void write(std::unique_ptr<CudaWrite> work, TensorView& cached, TensorView* aux);
+    void write(std::unique_ptr<StreamWrite> work, TensorView& cached, TensorView* aux);
 
 private:
     friend class LocalShmClient;
     LocalShmClient* client_ = nullptr;
-    std::shared_ptr<CudaReservation> reservation_;
+    std::shared_ptr<StreamReservation> reservation_;
 };
 
 class LocalShmClient {
@@ -60,7 +60,7 @@ public:
     // generation of this client and the view epoch of the session. The result
     // is empty when no slot is free. The segment then counts one drop, and the
     // client keeps no entry for the call.
-    CudaTicket reserve(const std::string& name, const CudaPlan& plan, Device device, uint64_t stamp_ns,
+    StreamTicket reserve(const std::string& name, const StreamPlan& plan, Device device, uint64_t stamp_ns,
                        uint64_t epoch);
     // Set the current epoch of a view. A reservation with another epoch is
     // never published.
@@ -73,7 +73,7 @@ public:
                                 uint32_t sample_rate);
 
 private:
-    friend class CudaTicket;
+    friend class StreamTicket;
     struct Impl;
     std::unique_ptr<Impl> impl_;
 };

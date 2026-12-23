@@ -11,10 +11,12 @@
 #include <atomic>
 #include <chrono>
 #include <cmath>
+#include <condition_variable>
 #include <cstdint>
 #include <cstdlib>
 #include <limits>
 #include <memory>
+#include <mutex>
 #include <string>
 #include <thread>
 #include <vector>
@@ -61,6 +63,42 @@ void wait_callbacks(const AudioEngine& engine, std::uint64_t n) {
     const std::uint64_t before = engine.callback_count();
     wait_until([&] { return engine.callback_count() >= before + n; });
 }
+
+// Holds the audio thread at each read of the clock, which is one read in each callback of a playing clip.
+// Declare it after the engine, because the engine joins the audio thread when it closes.
+class HeldClock {
+public:
+    HeldClock() {
+        test_thread = std::this_thread::get_id();
+        reads = released = 0;
+    }
+    ~HeldClock() { release(std::numeric_limits<int>::max()); }
+
+    static std::int64_t now_ns() noexcept {
+        if (std::this_thread::get_id() != test_thread) {
+            std::unique_lock<std::mutex> lock(mutex);
+            const int read = ++reads;
+            changed.notify_all();
+            changed.wait(lock, [&] { return released >= read; });
+        }
+        return steady_now_ns();
+    }
+    void wait_for(int read) {
+        std::unique_lock<std::mutex> lock(mutex);
+        changed.wait(lock, [&] { return reads >= read; });
+    }
+    void release(int read) {
+        std::lock_guard<std::mutex> lock(mutex);
+        released = read;
+        changed.notify_all();
+    }
+
+private:
+    static inline std::thread::id test_thread;
+    static inline std::mutex mutex;
+    static inline std::condition_variable changed;
+    static inline int reads = 0, released = 0;
+};
 
 }  // namespace
 
@@ -285,6 +323,63 @@ TEST_CASE("null backend lazy init, multi-rate mono/stereo playback, monotonic cl
     engine.shutdown();
     CHECK_FALSE(engine.device_initialized());
     CHECK_FALSE(engine.playing());
+}
+
+TEST_CASE("a clip that stopped at its end shows the end position") {
+    EnvGuard audio_env(caliper_env::kAudio);
+    EnvGuard backend_env(caliper_env::kAudioBackend);
+    audio_env.set("1");
+    backend_env.set("null");
+
+    AudioEngine engine(&HeldClock::now_ns);
+    HeldClock clock;
+    REQUIRE(engine.set_clip(make_tone_clip(16000, 1, 1)));   // the first callback reaches the end
+    REQUIRE(engine.play());
+    clock.wait_for(1);
+    // The callback rendered the last frame and did not publish the clock yet.
+    CHECK(engine.playing());
+    CHECK(engine.position() == 0.0);
+    clock.release(1);
+    wait_until([&] { return !engine.playing(); });
+    CHECK(engine.position() == engine.duration());
+}
+
+TEST_CASE("seek, play and pause during the last callback of a clip keep their effect") {
+    EnvGuard audio_env(caliper_env::kAudio);
+    EnvGuard backend_env(caliper_env::kAudioBackend);
+    audio_env.set("1");
+    backend_env.set("null");
+
+    AudioEngine engine(&HeldClock::now_ns);
+    HeldClock clock;
+    const double last_frame = 31999.0 / 16000.0;
+    REQUIRE(engine.set_clip(make_tone_clip(16000, 1, 32000)));
+    REQUIRE(engine.seek(last_frame));
+    REQUIRE(engine.play());
+    clock.wait_for(1);
+    REQUIRE(engine.playing());
+
+    // The held callback ends the old playback. The next one plays from the new position.
+    REQUIRE(engine.seek(0.0));
+    clock.release(1);
+    clock.wait_for(2);
+    CHECK(engine.playing());
+    CHECK(engine.position() == 0.0);
+
+    REQUIRE(engine.seek(last_frame));
+    clock.release(2);
+    clock.wait_for(3);
+    REQUIRE(engine.play());
+    clock.release(3);
+    clock.wait_for(4);
+    CHECK(engine.playing());
+    CHECK(engine.position() == last_frame);
+
+    engine.pause();
+    clock.release(4);
+    wait_callbacks(engine, 1);
+    CHECK_FALSE(engine.playing());
+    CHECK(engine.position() == last_frame);
 }
 
 TEST_CASE("rapid clip replacement and zero-copy backing remain data-race-free under concurrent polling") {

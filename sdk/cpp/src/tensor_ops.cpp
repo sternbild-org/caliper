@@ -616,13 +616,13 @@ Json OfferDesc::to_view_json(uint64_t id) const {
 }
 
 TensorView ensure_cpu(const TensorView& tv, const std::function<const void*(void*)>& mtl_contents_fn) {
-    if (tv.device.is_cpu()) {
-        if (!tv.data && !tv.empty()) throw std::invalid_argument("CPU TensorView has null data pointer");
+    if (tv.device.is_host()) {
+        if (!tv.data && !tv.empty()) throw std::invalid_argument("Host TensorView has null data pointer");
         return tv;
     }
     if (tv.to_cpu) {
         TensorView cpu = tv.to_cpu();
-        if (!cpu.device.is_cpu() || (!cpu.data && !cpu.empty()))
+        if (!cpu.device.is_host() || (!cpu.data && !cpu.empty()))
             throw std::runtime_error("to_cpu callback did not return a valid CPU TensorView");
         return cpu;
     }
@@ -631,13 +631,13 @@ TensorView ensure_cpu(const TensorView& tv, const std::function<const void*(void
         if (ptr) {
             TensorView cpu = tv;
             cpu.data = ptr;
-            cpu.device = Device::cpu();
+            cpu.device = Device{};
             return cpu;
         }
     }
     if (tv.data) {
         TensorView cpu = tv;
-        cpu.device = Device::cpu();
+        cpu.device = Device{};
         return cpu;
     }
     throw std::runtime_error("cannot read GPU TensorView on CPU without a to_cpu staging callback");
@@ -1319,7 +1319,7 @@ Json resolve_data_view(const OfferDesc& offer, const Json& request, size_t serie
     return out;
 }
 
-std::optional<CudaPlan> cuda_heatmap(const SourceDesc& src, int64_t kind, const Json& resolved,
+std::optional<StreamPlan> stream_heatmap(const SourceDesc& src, int64_t kind, const Json& resolved,
                                      int32_t colormap, std::optional<double> vmin,
                                      std::optional<double> vmax, bool raw) {
     if (kind != CALIPER_NET_KIND_HEATMAP) return {};
@@ -1335,7 +1335,7 @@ std::optional<CudaPlan> cuda_heatmap(const SourceDesc& src, int64_t kind, const 
         a.find("size")->get_i64(&size);
         if (count != size) return {};  // Keep the host adaptive pooling rules.
     }
-    CudaPlan plan;
+    StreamPlan plan;
     auto& s = plan.meta;
     s.shape = layout.extent;
     s.colormap = colormap;
@@ -1351,15 +1351,15 @@ std::optional<CudaPlan> cuda_heatmap(const SourceDesc& src, int64_t kind, const 
     return plan;
 }
 
-CudaPlan cuda_points(const TensorView& xyz, const TensorView* aux, const PointsOptions& opts, int32_t cmap) {
+StreamPlan stream_points(const TensorView& xyz, const TensorView* aux, const PointsOptions& opts, int32_t cmap) {
     const auto n = xyz.shape[0];
     if (n <= 0) throw std::invalid_argument("points: empty point set");
     const bool labels = aux && !aux->empty();
     if (labels && aux->numel() != n) throw std::invalid_argument("points: aux count does not match point count");
     if (opts.classes && (*opts.classes < 1 || !labels))
         throw std::invalid_argument("points: classes requires labels and a positive class count");
-    CudaPlan plan;
-    plan.slot.kind = CudaSlot::Kind::Points;
+    StreamPlan plan;
+    plan.slot.kind = StreamSlot::Kind::Points;
     auto& s = plan.meta;
     s.kind = CALIPER_NET_KIND_POINTS;
     s.shape = {n, 3};
@@ -1372,18 +1372,18 @@ CudaPlan cuda_points(const TensorView& xyz, const TensorView* aux, const PointsO
     return plan;
 }
 
-CudaPlan cuda_histogram(const TensorView& tensor, const HistogramOptions& opts) {
+StreamPlan stream_histogram(const TensorView& tensor, const HistogramOptions& opts) {
     if (opts.bins < 1 || opts.bins > static_cast<int>(CALIPER_NET_MAX_BINS))
         throw std::invalid_argument("histogram: bins must be in [1, 65536]");
     if (tensor.empty()) throw std::invalid_argument("histogram: empty tensor");
     if ((opts.min && !std::isfinite(*opts.min)) || (opts.max && !std::isfinite(*opts.max)) ||
         (opts.min && opts.max && *opts.min > *opts.max))
         throw std::invalid_argument("histogram: invalid range");
-    CudaPlan plan;
+    StreamPlan plan;
     plan.meta.kind = CALIPER_NET_KIND_HISTOGRAM;
     plan.meta.shape = {opts.bins};
     plan.meta.stats.resize(2);
-    plan.slot.kind = CudaSlot::Kind::Histogram;
+    plan.slot.kind = StreamSlot::Kind::Histogram;
     plan.slot.minimum = opts.min;
     plan.slot.maximum = opts.max;
     return plan;

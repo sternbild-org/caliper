@@ -2,13 +2,25 @@
 import os
 from pathlib import Path
 
-from . import device_linux as device
 from .system_other import (
     vm_pressure,
-    autorelease_functions, batch_pool_scope, default_device, metal_memory,
+    autorelease_functions, batch_pool_scope,
     physical_footprint, rss_unit,
 )
 from .system_posix import app_folder, parent_pid, private_folder
+
+
+def probe_device(device, active):
+    # Only a shared pool keeps the ordinal of its memory decision.
+    if active and device.index is None:
+        import torch
+        from .. import _device
+
+        ordinal = _device.of(device).index
+        if ordinal >= 0:
+            return torch.device(device.type, ordinal)
+    return device
+
 
 def parse_cgroup_memory_max(text: str) -> int | None:
     """Return a numeric cgroup v2 limit, including zero, or None for max or invalid input."""

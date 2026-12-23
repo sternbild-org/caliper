@@ -11,7 +11,7 @@ The pieces, from the training loop outwards:
 
 * :class:`caliper._net_ring.NetRing` (training thread): reduces each snapshot
   of a subscribed view on its device, queues a non-blocking copy into pinned
-  host memory and records a ``torch.mps.Event``. It never waits for the GPU.
+  host memory and records a framework event. It never waits for the GPU.
 * :class:`NetTransport`: the route's ``Transport`` (caliper/_ring.py).
   ``attached()`` is True while a viewer is attached; with none, a view call
   returns after that check, as with the other routes.
@@ -31,6 +31,8 @@ The pieces, from the training loop outwards:
 """
 from __future__ import annotations
 from . import _platform
+
+from . import _device
 
 import asyncio
 import collections
@@ -211,7 +213,7 @@ def _full_occlusion_id(name, args) -> str | None:
     if not name.startswith(_OWNED_SINGLE_PREFIX) or args is None:
         return None
     frame = args[0]
-    if (getattr(getattr(frame, "device", None), "type", None) != "cpu"
+    if (not _device.tensor(frame).host
             or str(frame.dtype) != "torch.float32" or frame.ndim != 2 or not frame.is_contiguous()):
         return None
     flat = frame.view(-1)
@@ -1412,7 +1414,7 @@ class NetTransport:
 
     def alloc(self, name, spec, slot, role, shape, dtype):
         import torch
-        return torch.empty(shape, dtype=dtype, pin_memory=spec.device.type != "cpu")
+        return torch.empty(shape, dtype=dtype, pin_memory=not _device.of(spec.device).host)
 
     def reading_slot(self, name: str) -> int:
         return -1
@@ -1811,7 +1813,7 @@ class NetServer:
         self.transport.server = self
         self._loop = asyncio.new_event_loop()
         self._pump_wake: _Wake | None = None
-        self._pump_idle = True
+        self._pump_idle = False
         self.ring = _DeliveryRing(engine, wake=self._wake)
         self.transport.ring = self.ring
         self.producer = _Producer(self.ring, self.identity, self.transport)
@@ -1883,6 +1885,13 @@ class NetServer:
 
     async def _pump(self) -> None:
         p = self.producer
+
+        def pending() -> bool:
+            sc = self.ring.__dict__.get("scenes")
+            return bool(self.ring.pending or self.ring.views_version != p.views_version
+                        or (sc is not None and sc.pending)
+                        or any(st.watched and st.q for st in list(self.ring.series.values())))
+
         while True:
             t0 = time.thread_time()
             try:
@@ -1895,18 +1904,23 @@ class NetServer:
             if busy or any(st.watched and st.q for st in list(self.ring.series.values())):
                 await asyncio.sleep(POLL_S)
                 continue
-            self._pump_idle = True
-            self._pump_wake.clear()
-            # A wake does nothing while the pump runs (_wake). Thus every change that a wake
-            # signals is checked again once the pump is idle, so that a change made during the
-            # pass above does not wait for the idle poll.
-            sc = self.ring.__dict__.get("scenes")
-            if (self.ring.pending or self.ring.views_version != p.views_version
-                    or (sc is not None and sc.pending)
-                    or any(st.watched and st.q for st in list(self.ring.series.values()))):
-                continue
-            await self._pump_wake.wait(IDLE_S)
-            self._pump_idle = False
+            if not pending():
+                # _wake ignores changes while the pump runs. Check again after we
+                # enable wakes to catch a change between the first check and the flag.
+                self._pump_wake.clear()
+                self._pump_idle = True
+                try:
+                    if not pending():
+                        await self._pump_wake.wait(IDLE_S)
+                        continue
+                finally:
+                    self._pump_idle = False
+
+            # Give ready readers and writers a turn even if every pass finds more work.
+            # The next pass also picks up changes during the turn without a wake.
+            turn = self._loop.create_future()
+            self._loop.call_soon(_resolve, turn)
+            await turn
 
     # -- events --------------------------------------------------------------------
     def on_event(self, fn: Callable[[dict], Any]) -> Callable[[dict], Any]:

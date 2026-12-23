@@ -18,14 +18,19 @@
 // background_activation_policy_active() reports whether the policy holds, for
 // the tests that check it.
 //
+// has_window_server() is false on macOS when the process has no session of the window server,
+// for example over SSH while nobody is logged in at the screen. glfwInit() then waits for a
+// launch notification that never comes, thus a program calls this function first.
+//
 // Off macOS a process has no Dock icon or menu bar to suppress: a hidden
-// window has no taskbar button on Windows. Both functions do nothing there,
-// and the second returns true.
+// window has no taskbar button on Windows. The first function does nothing there,
+// and the others return true.
 // ============================================================================
 
 namespace caliper_host {
 
 void use_background_activation_policy();
 bool background_activation_policy_active();
+bool has_window_server();
 
 } // namespace caliper_host

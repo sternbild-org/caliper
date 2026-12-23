@@ -140,19 +140,19 @@ MetalHostEnv& env() { static MetalHostEnv e; return e; }
 
 }  // namespace
 
-// The hidden window gives the test process no Dock icon or menu bar: with GLFW
-// up and the window created, the activation policy is still the background one
+// The hidden window gives the test process no Dock icon or menu bar: it is a window
+// of the null platform of GLFW, which starts no AppKit application
 // (../support/glfw_background.h).
 TEST_CASE("metal live: the test process has no Dock icon or menu bar") {
     if (!env().ok) CALIPER_SKIP_NO_GPU("no Metal device");
-    CHECK(caliper_host::background_activation_policy_active());
+    CHECK(glfwGetPlatform() == GLFW_PLATFORM_NULL);
 }
 
 // Caliper API's capture in the app's window (api/window_captures.h): the
-// Metal window path copies the frame it presents, with no extra render. The
-// window is the hidden one of this binary (../support/glfw_background.h), so the
-// swapchain path really runs and nothing appears on screen.
-TEST_CASE("metal live: the window's presented frame is read back for a capture (window path)") {
+// Metal window path copies the frame it draws, with no extra render. The window
+// is the hidden one of this binary (../support/glfw_background.h), so the renderer
+// draws the frame in its own texture and presents nothing.
+TEST_CASE("metal live: the window's frame is read back for a capture (window path)") {
     if (!env().ok) CALIPER_SKIP_NO_GPU("no Metal device");
     HostRenderer& r = *env().renderer;
     REQUIRE(r.window_capture_supported());

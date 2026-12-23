@@ -26,8 +26,7 @@ the series and discards what it receives, as a notebook widget would read
 them; a run starts only once the server holds the viewer's subscription to
 the scene, and fails if the viewer ends early or fails. The arms alternate. Without the landscape the loop is the same, with
 land.point, land.due and show_share made no-ops. Each run's clock stops after
-torch.mps.synchronize(), so it includes every kernel the loop queued. The
-budget of design/demos.md is at most 1.5 times as long with the landscape.
+torch.mps.synchronize(), so it includes every kernel the loop queued.
 --grid overrides the notebook's 41 points a side. Prints one line per row with
 the 1-minute load average beside it, and each run's measurements as JSON.
 """
@@ -74,21 +73,18 @@ def viewer(url: str) -> subprocess.Popen:
                             env={**os.environ, "PYTHONPATH": str(REPO / "sdk" / "python")})
 
 
-def wait_subscribed(server, view: subprocess.Popen, scene: str = "landscape",
-                    timeout: float = 60.0) -> None:
+def wait_subscribed(server, view: subprocess.Popen, scene: str = "landscape") -> None:
     """Waits until the server holds the viewer's subscription to the scene,
     so that a run measures the landscape with a subscriber. Raises SystemExit
-    when the viewer process ends first, or after ``timeout`` seconds."""
+    when the viewer process ends first."""
     from caliper._net_scene import route_of
     route = route_of(server.ring)
-    end = time.monotonic() + timeout
     while not route.watched(scene):
         if view.poll() is not None:
             raise SystemExit(f"the viewer ended with exit status {view.returncode} before it subscribed "
                              f"to {scene!r}")
-        if time.monotonic() > end:
-            raise SystemExit(f"the viewer did not subscribe to {scene!r} within {timeout:.0f} s")
-        time.sleep(0.01)
+        # The route exposes a predicate. Give the server thread its turn.
+        time.sleep(sys.getswitchinterval())
 
 
 def drain(url: str) -> None:
@@ -206,22 +202,23 @@ def run(variant: str, steps: int, mode: str = "plain") -> dict:
         lag = [g - (h - t0) for g, h in zip(gpu, stamps)]
         out["lag_end_s"] = lag[-1]
         out["device_end_s"] = gpu[-1]
-        busy = [b - a for a, b, la in zip(gpu, gpu[1:], lag) if la > 0.01]
+        # Positive lag means the device still had work at the host timestamp.
+        busy = [b - a for a, b, la in zip(gpu, gpu[1:], lag) if la > 0]
         out["device_step_ms_when_behind"] = statistics.median(busy) * 1e3 if busy else None
     if variant == "with":
         calls.sort()
         out["path_calls_us"] = {"median": statistics.median(calls) / 1e3,
                                 "p99": calls[int(len(calls) * 0.99)] / 1e3,
                                 "mean": sum(calls) / len(calls) / 1e3, "count": len(calls),
-                                "slowest": [c / 1e3 for c in calls[-5:]]}
+                                "slowest": calls[-1] / 1e3}
         out["refits"] = [s for s, _ in land.refits]
         out["method"] = land.method
         out["share"] = float(land.share)
-        # The host's step that holds each surface call, and the slowest of the
-        # 50 steps after it, against the median step.
+        # Compare each surface step with subsequent work up to the next surface.
         out["surface_step_ms"] = [gaps[k] * 1e3 for k, *_ in surfaces if k < len(gaps)]
-        out["next50_max_ms"] = [max(gaps[k + 1:k + 51]) * 1e3 for k, *_ in surfaces
-                                if k + 51 <= len(gaps)]
+        boundaries = [k for k, *_ in surfaces] + [len(gaps)]
+        out["between_surfaces_max_ms"] = [max(gaps[k + 1:end]) * 1e3
+                                          for k, end in zip(boundaries, boundaries[1:]) if k + 1 < end]
         if mode == "sync":
             out["surface_s"] = [t for _, t in surfaces]
         if timing:
@@ -231,9 +228,9 @@ def run(variant: str, steps: int, mode: str = "plain") -> dict:
                 if k + 1 >= len(lag):
                     continue
                 after.append(lag[k + 1])
-                n = next((i for i in range(k + 1, len(lag)) if lag[i] < 0.01), len(lag)) - k - 1
+                n = next((i for i in range(k + 1, len(lag)) if lag[i] <= 0), len(lag)) - k - 1
                 catch.append(n)
-                if n > 10:                                  # the device's own time a step,
+                if n > 2:  # The interval after the first two samples must have positive length.
                     j = k + 1 + n                           # while it works off the backlog
                     busy.append((gpu[j - 1] - gpu[k + 2]) / (j - 3 - k) * 1e3)
             far = [lag[i] for i in range(len(lag)) if all(not (k < i <= k + c + 1) for (k, *_), c
@@ -243,7 +240,7 @@ def run(variant: str, steps: int, mode: str = "plain") -> dict:
             out["device_step_ms_in_backlog"] = busy
             out["lag_elsewhere_ms_median"] = statistics.median(far) * 1e3 if far else None
     ns["server"].close()
-    if view.wait(10) != 0:
+    if view.wait() != 0:
         raise SystemExit(f"the viewer failed during the run (exit status {view.returncode})")
     print(json.dumps(out), flush=True)
     return out
@@ -326,7 +323,7 @@ def surface(steps: int) -> None:
 
 def child(args: list[str]) -> dict:
     p = subprocess.run([sys.executable, __file__] + args, capture_output=True, text=True,
-                       env={**os.environ, "PYTHONPATH": str(REPO / "sdk" / "python")}, timeout=1800)
+                       env={**os.environ, "PYTHONPATH": str(REPO / "sdk" / "python")})
     if p.returncode:
         sys.stderr.write(p.stdout + p.stderr)
         raise SystemExit(f"{args} failed")
@@ -335,6 +332,8 @@ def child(args: list[str]) -> dict:
 
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    # Reproduce the 8,000-step drain measurement above. Three samples
+    # give a median with a distinct observation on either side.
     ap.add_argument("--steps", type=int, default=8000)
     ap.add_argument("--repeats", type=int, default=3)
     ap.add_argument("--grid", type=int, default=0, help="points a side, instead of the notebook's")
@@ -366,7 +365,7 @@ def main() -> None:
             if arm == "landscape":
                 c = r["path_calls_us"]
                 extra = (f"; path+marker calls median {c['median']:.1f} us, p99 {c['p99']:.1f} us,"
-                         f" slowest {max(c['slowest']):.0f} us; {len(r['refits'])} surfaces at "
+                         f" slowest {c['slowest']:.0f} us; {len(r['refits'])} surfaces at "
                          f"{r['refits']}, {r['method']}, share {r['share']:.3f}")
             print(f"{arm:9s} {args.steps} steps {r['seconds']:7.2f} s to the device's end "
                   f"(host loop {r['host_end']:.2f} s, drain {r['drain'] * 1e3:.0f} ms, step "
@@ -374,7 +373,7 @@ def main() -> None:
                   f"{r['load'][1]:.1f}){extra}", flush=True)
             print("json: " + json.dumps(r), flush=True)
     ratio = statistics.median(times["landscape"]) / statistics.median(times["committed"])
-    print(f"ratio landscape / committed: {ratio:.3f} (budget 1.5); each run "
+    print(f"ratio landscape / committed: {ratio:.3f}, each run "
           f"{min(times['landscape']) / max(times['committed']):.3f} to "
           f"{max(times['landscape']) / min(times['committed']):.3f}", flush=True)
     if args.diagnose:

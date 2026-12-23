@@ -30,6 +30,7 @@ import pytest
 import torch
 
 import caliper
+from conftest import DEVICES
 from caliper import _net_scene, _scene, _wire as w
 from net_helpers import RawViewer, close_viewer, confirm_attachment, views_entry
 
@@ -37,7 +38,6 @@ websockets = pytest.importorskip("websockets")
 from websockets.asyncio.client import connect  # noqa: E402
 
 MPS = torch.backends.mps.is_available()
-DEVICES = ["cpu", pytest.param("mps", marks=pytest.mark.skipif(not MPS, reason="no MPS device"))]
 try:
     from caliper import _netio  # noqa: F401
     NATIVE = True
@@ -941,6 +941,7 @@ def test_strip_lengths_that_do_not_add_up_drop_the_batch_when_finished(monkeypat
     assert list(b.arrays["strip_lengths"]) == [2, 3]
 
 
+@pytest.mark.gpu
 @pytest.mark.skipif(not MPS, reason="no MPS device")
 def test_device_strip_lengths_that_do_not_add_up_never_reach_a_viewer(server):
     sc = caliper.scene("strips", up="+z")

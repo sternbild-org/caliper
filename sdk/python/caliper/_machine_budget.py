@@ -4,14 +4,16 @@ Every memory budget derives from physical RAM or the active accelerator's
 working-set size with a floor and no upper ceiling, so limits scale with the
 host machine instead of encoding a fixed machine-size assumption.
 
-Importing this module does not import ``torch``, GLFW, AppKit, or Metal.
+Importing this module does not import ``torch``, GLFW, AppKit, or graphics drivers.
 """
 from __future__ import annotations
+
+from . import _device
+from ._device import MachineInfo, stream_memory as _stream_memory
 
 from dataclasses import dataclass
 from decimal import Decimal, InvalidOperation
 import os
-from pathlib import Path
 import re
 import sys
 from typing import Any
@@ -83,17 +85,6 @@ _FALLBACK_INTERP_FLOOR_BYTES = 1 << 30
 
 class CleanStop(RuntimeError):
     """A resource limit or signal requests a checkpoint and exit."""
-
-
-@dataclass(frozen=True)
-class MachineInfo:
-    """Detected memory capacities of the current machine and active GPUs."""
-
-    ram_bytes: int = 0
-    metal_working_set_bytes: int = 0
-    metal_max_buffer_bytes: int = 0
-    cuda_total_bytes: int = 0
-    cuda_shared_physical_memory: bool = False
 
 
 @dataclass(frozen=True)
@@ -219,88 +210,10 @@ def physical_ram_bytes(*, platform: str | None = None, cgroup_max_text: str | No
     return _ram_capacity_bytes(platform=platform, cgroup_max_text=cgroup_max_text) or 0
 
 
-def _device_type_name(device: Any) -> str | None:
-    if device is None:
-        return None
-    if isinstance(device, str):
-        return device.split(":", 1)[0].strip().lower()
-    dev_type = getattr(device, "type", None)
-    if isinstance(dev_type, str):
-        return dev_type.lower()
-    return str(device).split(":", 1)[0].strip().lower()
-
-
-def _cuda_device_ordinal(device: Any) -> int | None:
-    if _device_type_name(device) != "cuda":
-        return None
-    if isinstance(device, str):
-        _, separator, index = device.partition(":")
-        if separator:
-            try:
-                return int(index) if index.isascii() and index.isdigit() else None
-            except ValueError:
-                return None
-    else:
-        index = getattr(device, "index", None)
-        if index is not None:
-            return index if isinstance(index, int) and index >= 0 else None
-
-    # A bare CUDA request needs the current ordinal even on the first call.
-    try:
-        import torch
-        return int(torch.cuda.current_device())
-    except (ImportError, AttributeError, AssertionError, RuntimeError):
-        return None
-
-
-def _cuda_device_capabilities(device: Any) -> tuple[bool, bool]:
-    """Return ATS access and shared physical memory for the selected Linux CUDA device."""
-    return host().device.cuda_capabilities(device)
-
-
 def gpu_memory_bytes(device: Any = None) -> int:
-    """Return GPU memory capacity in bytes for ``device``, honoring ``CALIPER_GPU_MEMORY_BYTES``.
-
-    On macOS MPS, returns Metal's ``recommendedMaxWorkingSetSize`` using ``torch.mps``
-    when ``torch`` is already loaded or via ``ctypes`` Metal otherwise. On CUDA, returns
-    ``torch.cuda.get_device_properties(device).total_memory``. Returns ``0`` when no
-    accelerator is selected or available.
-    """
+    """Use the configured override or the device capacity reported by its adapter."""
     override = _env_byte_size(CALIPER_GPU_MEMORY_BYTES)
-    if override is not None:
-        return override
-
-    dev_type = _device_type_name(device)
-    if dev_type == "cpu":
-        return 0
-
-    if dev_type == "mps" or (dev_type is None and host().default_device == "mps"):
-        torch_mod = sys.modules.get("torch")
-        if torch_mod is not None:
-            try:
-                if torch_mod.backends.mps.is_available():
-                    return int(torch_mod.mps.recommended_max_memory())
-            except Exception:
-                pass
-        ws, _ = host().metal_memory()
-        if ws > 0 or dev_type == "mps":
-            return ws
-    if dev_type == "cuda" or dev_type is None:
-        torch_mod = sys.modules.get("torch")
-        if torch_mod is None and dev_type == "cuda":
-            try:
-                import torch as torch_mod  # type: ignore[no-redef]
-            except ImportError:
-                return 0
-        if torch_mod is not None:
-            try:
-                if torch_mod.cuda.is_available():
-                    target = None if dev_type is None else device
-                    return int(torch_mod.cuda.get_device_properties(target).total_memory)
-            except Exception:
-                pass
-
-    return 0
+    return _device.capacity(device) if override is None else override
 
 
 def detect_machine_info(
@@ -309,25 +222,16 @@ def detect_machine_info(
     platform: str | None = None,
     cgroup_max_text: str | None = None,
 ) -> MachineInfo:
-    """Probe physical RAM and available Metal or CUDA capacities."""
+    """Keep the two capacity reports separate for callers that need buffer limits."""
     ram = physical_ram_bytes(platform=platform, cgroup_max_text=cgroup_max_text)
-    system = host(platform)
-    metal_ws, metal_buf = system.metal_memory()
-    cuda_total = 0
-    dev_type = _device_type_name(device)
-    torch_mod = sys.modules.get("torch")
-    shared = False
-    if dev_type == "cuda" or (dev_type is None and torch_mod is not None):
-        cuda_device = "cuda" if dev_type is None else device
-        cuda_total = gpu_memory_bytes(cuda_device)
-        _, shared = system.device.cuda_capabilities(cuda_device)
-    return MachineInfo(
-        ram_bytes=ram,
-        metal_working_set_bytes=metal_ws,
-        metal_max_buffer_bytes=metal_buf,
-        cuda_total_bytes=cuda_total,
-        cuda_shared_physical_memory=shared,
-    )
+    working_set, max_buffer = _device.buffer_memory()
+    total, shared = 0, False
+    # A host capacity check must not initialize a framework.
+    if _device.indexed(device) or (device is None and "torch" in sys.modules):
+        target = _device.STREAM if device is None else device
+        total = gpu_memory_bytes(target)
+        _, shared = _stream_memory(target)
+    return MachineInfo(ram, working_set, max_buffer, total, shared)
 
 
 def derive_ram_share(rule: BudgetShareRule, ram_bytes: int) -> int:
@@ -392,38 +296,31 @@ def interp_host_budget_bytes(ram_bytes: int | None = None) -> int:
 
 
 def interp_memory_budget_bytes(
-    device: Any = "cpu",
+    device: Any = _device.HOST,
     *,
     ram_bytes: int | None = None,
     gpu_bytes: int | None = None,
-    _cuda_shared_physical_memory: bool | None = None,
+    _shared_physical_memory: bool | None = None,
 ) -> int:
     """Default memory budget for interpretability runs on ``device``.
 
-    Honors ``CALIPER_INTERP_MEMORY_BUDGET``. Otherwise:
-    - MPS: Metal's ``recommendedMaxWorkingSetSize`` directly (fallback 80% of RAM).
-    - Integrated Linux CUDA: 80% of physical RAM, with the Linux cgroup cap.
-    - Other CUDA: device ``total_memory`` directly (fallback 80% of RAM).
-    - CPU: 80% of physical RAM (1 GiB fallback only when RAM cannot be read).
+    The explicit override takes precedence. A shared allocation pool draws
+    from the host budget. Otherwise use the working set or device capacity
+    when available, with the host budget as fallback.
     """
     override = _env_byte_size(CALIPER_INTERP_MEMORY_BUDGET)
     if override is not None:
         return override
 
-    dev_type = _device_type_name(device) or "cpu"
-    if dev_type == "mps":
-        gpu = gpu_memory_bytes("mps") if gpu_bytes is None else int(gpu_bytes)
-        if gpu > 0:
-            return gpu
-        return interp_host_budget_bytes(ram_bytes)
-    if dev_type == "cuda":
-        shared = _cuda_shared_physical_memory
+    if _device.indexed(device):
+        shared = _shared_physical_memory
         if shared is None:
-            _, shared = _cuda_device_capabilities(device)
+            _, shared = _stream_memory(device)
         if shared:
+            # Host pages and framework allocations draw from the same physical RAM.
             return interp_host_budget_bytes(ram_bytes)
+    if device is not None and not _device.of(device).host:
         gpu = gpu_memory_bytes(device) if gpu_bytes is None else int(gpu_bytes)
         if gpu > 0:
             return gpu
-        return interp_host_budget_bytes(ram_bytes)
     return interp_host_budget_bytes(ram_bytes)

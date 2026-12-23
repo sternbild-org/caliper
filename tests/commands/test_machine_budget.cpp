@@ -1,5 +1,5 @@
-// Test machine budgets and pressure callbacks with scoped environment values.
-// Each test owns its monitor and waits for job completion before teardown.
+// Machine budgets, pressure signals and job cancellation. Each test restores
+// its environment and waits for its workers before it releases their state.
 #include <doctest/doctest.h>
 
 #include "core/jobs/job_system.h"
@@ -22,13 +22,10 @@
 #include <optional>
 #include <sstream>
 #include <string>
-#include <thread>
 #include <vector>
 
-using caliper_test::ScopedEnv;
-
-
 using namespace caliper_host;
+using caliper_test::ScopedEnv;
 
 namespace {
 

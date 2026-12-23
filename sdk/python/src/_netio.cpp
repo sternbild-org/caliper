@@ -8,7 +8,7 @@
 #include <nanobind/stl/vector.h>
 
 #include "protocol/net/net_sender.h"
-#include "platform/bindings.h"
+#include "binding_device.h"
 
 namespace nb = nanobind;
 using caliper_net::ConnId;
@@ -51,7 +51,7 @@ nb::dict stats_to_dict(const NetSender::Stats& st) {
 }  // namespace
 
 NB_MODULE(_netio, m) {
-    caliper_python::bind_device_probe(m);
+    caliper_py::bind_devices(m);
     m.doc() = "The native sender of caliper.serve() (Caliper Net wire protocol v3); internal.";
     m.attr("MAX_CONTROL_PER_CONNECTION") = caliper_net::kMaxControlPerConn;
     m.attr("MAX_CONTROL_FRAMES") = caliper_net::kMaxControlFrames;

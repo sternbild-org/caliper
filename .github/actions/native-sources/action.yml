@@ -1,0 +1,20 @@
+name: Native sources
+description: Initialize pinned submodules and reuse dependency archives in native builds.
+inputs:
+  mode:
+    description: Restore before configure or save after successful use.
+    required: true
+runs:
+  using: composite
+  steps:
+    # Restore before init because the script reuses the Git object store.
+    # Only complete jobs reach save. Both child actions restrict writes to trusted refs.
+    - uses: ./.github/actions/source-cache
+      with:
+        mode: ${{ inputs.mode }}
+    - uses: ./.github/actions/submodule-cache
+      with:
+        mode: ${{ inputs.mode }}
+    - if: inputs.mode == 'restore'
+      shell: bash
+      run: ./init-submodules.sh
