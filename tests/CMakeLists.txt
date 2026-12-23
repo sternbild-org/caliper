@@ -322,9 +322,11 @@ set_target_properties(caliper_ui_soak_tests PROPERTIES CXX_STANDARD 17 CXX_STAND
 add_test(NAME caliper_ui_soak_tests COMMAND caliper_ui_soak_tests --test-suite-exclude=nightly)
 set_tests_properties(caliper_ui_soak_tests PROPERTIES LABELS "ui;soak" TIMEOUT 0)
 
-# Standalone C++17 2-D vector surface core tests (src/runtime/interface_engine/ui_vector.*):
+# Standalone C++17 tests of the 2-D vector surface (src/runtime/interface_engine/ui_vector.h) and its components:
 # headless, no GPU, runs on macOS and Windows even when CALIPER_WITH_BUILDER=OFF.
-add_executable(caliper_ui_vector_tests support/test_main.cpp ../src/runtime/interface_engine/tests/test_ui_vector.cpp)
+add_executable(caliper_ui_vector_tests support/test_main.cpp
+    ../src/runtime/interface_engine/tests/test_ui_plane_geometry.cpp
+    ../src/runtime/interface_engine/tests/test_ui_vector.cpp)
 target_link_libraries(caliper_ui_vector_tests PRIVATE caliper_ui_vector doctest::doctest)
 set_target_properties(caliper_ui_vector_tests PROPERTIES CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON)
 add_test(NAME caliper_ui_vector_tests COMMAND caliper_ui_vector_tests)

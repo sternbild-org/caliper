@@ -70,6 +70,7 @@ endif()
 
 if(TARGET caliper::ui_stack)
     add_library(caliper_ui_vector STATIC
+        ui_plane_geometry.cpp
         ui_vector.cpp
     )
     target_include_directories(caliper_ui_vector PUBLIC
@@ -111,6 +112,7 @@ if(TARGET caliper::ui_stack)
     )
 elseif(TARGET caliper_view_layer)
     add_library(caliper_ui_vector STATIC
+        ui_plane_geometry.cpp
         ui_vector.cpp
     )
     target_include_directories(caliper_ui_vector PUBLIC
