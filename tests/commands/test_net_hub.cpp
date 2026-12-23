@@ -3504,13 +3504,17 @@ TEST_CASE("net/hub: a slow viewer under a tight send queue backpressures and coa
 
 TEST_CASE("net/hub: a hostile peer flooding unanswered requests without reading still closes with 1008") {
     HubOptions o;
+    // The peer reads no pings. Only the overflow should close it.
+    o.ping_interval_ms = -1;
+    // The Linux ASan run at 767b614a2 held 34,055 unread bytes with
+    // this 32 KiB reply queue and a 4 KiB receive buffer.
     o.max_queued_bytes = 32 * 1024;
     HubRunner h(o);
 
     raw_sock fd = ::socket(AF_INET, SOCK_STREAM, 0);
     REQUIRE(fd != RAW_BAD);
     int rcvbuf = 4096;
-    ::setsockopt(fd, SOL_SOCKET, SO_RCVBUF, (const char*)&rcvbuf, sizeof rcvbuf);
+    REQUIRE(::setsockopt(fd, SOL_SOCKET, SO_RCVBUF, (const char*)&rcvbuf, sizeof rcvbuf) == 0);
     sockaddr_in addr{};
     addr.sin_family = AF_INET;
     addr.sin_port = htons(h.port());
@@ -3563,16 +3567,14 @@ TEST_CASE("net/hub: a hostile peer flooding unanswered requests without reading 
     REQUIRE(wire::encode(bad, &ab));
     REQUIRE(send_ws_binary(hb));
 
-    // Flood invalid ATTACH requests without ever reading replies from `fd`.
-    const auto limit = std::chrono::steady_clock::now() + std::chrono::seconds(10);   // hang guard
-    while (h.stats().overflow_closes == 0 && std::chrono::steady_clock::now() < limit) {
+    // Flood invalid ATTACH requests until the hub reports the overflow
+    // or the socket closes before the hub publishes its counters.
+    while (h.stats().overflow_closes == 0) {
         if (!send_ws_binary(ab)) break;
     }
-    const auto wait_end = std::chrono::steady_clock::now() + std::chrono::seconds(5);
-    while (h.stats().overflow_closes == 0 && std::chrono::steady_clock::now() < wait_end)
-        std::this_thread::sleep_for(std::chrono::milliseconds(5));
-    CHECK(h.stats().overflow_closes == 1);
     raw_close(fd);
+    h.stop();  // The final counters include the reason for the close.
+    CHECK(h.stats().overflow_closes == 1);
 }
 
 TEST_CASE("net/hub: series stamps and timelines are retained and forwarded only to timelines viewers") {
