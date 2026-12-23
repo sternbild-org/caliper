@@ -282,7 +282,7 @@ def drive(args: argparse.Namespace) -> dict:
         # The control must stay absent while the first run trains or pauses.
         first_run = [
             "item page:run present", "press page:home", "page landing", "press section:instruments",
-            "press command:search", "type decision boundary", f"landing selected {DEMO_ROW}", "key enter",
+            "press instrument:decision_boundary", f"landing selected {DEMO_ROW}", "key enter",
             "page blueprint", "tab decision_boundary", "item page:run present", "press tab:class_separation",
             "tab class_separation", "item page:run present", f"touch {work / 'demo_open'}",
             f"wait-file {work / 'no_run_checked'}", "press page:run",
