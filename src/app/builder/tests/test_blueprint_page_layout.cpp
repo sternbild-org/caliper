@@ -182,7 +182,7 @@ TEST_CASE("blueprint page: a window open records the saved instrument and tells 
     watch.args = {{"cursor", session.events().latest()}, {"kinds", {"blueprint"}}, {"follow", true}};
     fixture.open("meter");
     auto read = session.queue().submit(std::move(watch));
-    fixture.app.frame();
+    session.queue().drain();  // A frame has a time budget, and it can end before it reaches this command.
     const auto result = read.get();
     REQUIRE_MESSAGE(result.ok, result.error.message);
     const auto& events = result.result.at("events");
