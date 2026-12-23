@@ -102,19 +102,21 @@ class CodeLookupTest(unittest.TestCase):
         self.assertTrue(server.index_complete)
         self.assertEqual(server.index_total, 5)
 
-    def test_diagnostics_keep_include_advice_and_skip_other_hints(self):
+    def test_diagnostics_leave_include_advice_to_its_command_and_skip_hints(self):
         source = self.root / "test.cpp"
         source.write_text("int x;\n")
-        issue = {"range": {"start": {"line": 0, "character": 4}}, "message": "message"}
+        span = {"start": {"line": 0, "character": 4}, "end": {"line": 0, "character": 5}}
+        issue = {"range": span, "message": "message"}
         server = lookup.Server(None)
         server.diagnostics[source.as_uri()] = [
             dict(issue, severity=2), dict(issue, severity=4),
-            dict(issue, severity=3, code="missing-includes"), dict(issue, severity=4, code="unused-includes"),
+            dict(issue, severity=3, code="missing-includes"), dict(issue, severity=2, code="unused-includes"),
         ]
-        rows = lookup.diagnose(server, {}, self.root, source)
-        self.assertEqual([(r["severity"], r["code"], r["col"]) for r in rows], [
-            ("warning", None, 5), ("information", "missing-includes", 5), ("hint", "unused-includes", 5),
-        ])
+        rows = list(lookup.diagnose(server, {}, self.root, source))
+        self.assertEqual([(r["severity"], r["code"], r["col"]) for r in rows], [("warning", None, 5)])
+        with patch.object(server, "request", return_value=[]):
+            rows = list(lookup.diagnose(server, {}, self.root, source, includes=True))
+        self.assertEqual([r["code"] for r in rows], ["missing-includes", "unused-includes"])
 
     def test_position_without_a_symbol_is_no_empty_result(self):
         source = self.root / "test.cpp"

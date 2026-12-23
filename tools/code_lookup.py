@@ -306,9 +306,11 @@ def diagnose(server, capabilities, root, source, *, includes=False):
         issues = report["items"]
     else:
         issues = server.diagnostics[uri]
-    # LSP DiagnosticSeverity starts at one. clangd includes header advice at lower severities.
+    # LSP DiagnosticSeverity starts at one. A large file has thousands of include findings, and they hide
+    # an error. Thus the include report alone shows them.
     levels = {1: "error", 2: "warning", 3: "information", 4: "hint"}
-    issues = [d for d in issues if d.get("code") in INCLUDE_CODES or (not includes and d.get("severity", 1) <= 2)]
+    issues = [d for d in issues if (d.get("code") in INCLUDE_CODES) == includes
+              and (includes or d.get("severity", 1) <= 2)]
     if includes:
         proposals = include_proposals(server, uri, issues)
     hits = ((uri, d["range"]["start"], None) for d in issues)
