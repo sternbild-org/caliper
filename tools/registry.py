@@ -412,7 +412,7 @@ VALID_LIMIT_CLASSES: tuple[str, ...] = (
 )
 LIMITS_DYNAMIC_CLASSES: frozenset[str] = frozenset({"memory_budget", "result_cap"})
 LIMITS_MEMORY_BUDGET_RULES: frozenset[str] = frozenset(
-    {"ram_share", "gpu_working_set", "adapter_limit", "memory_pressure", "derived_budget"}
+    {"ram_share", "gpu_working_set", "adapter_limit", "derived_budget"}
 )
 LIMITS_RESULT_CAP_RULES: frozenset[str] = frozenset(
     {"cursor_paging", "stream_parts", "retained_ring", "backpressure", "adapter_limit"}
@@ -456,8 +456,8 @@ LIMITS_CLASS_SECTIONS: tuple[tuple[str, str, str], ...] = (
         "memory_budget",
         "Memory Budgets",
         (
-            "Memory budgets derive their byte targets from physical RAM, "
-            "GPU memory, or OS memory pressure with no fixed ceiling."
+            "Memory budgets derive their byte targets from physical RAM "
+            "or GPU memory with no fixed ceiling."
         ),
     ),
     (
@@ -2861,7 +2861,7 @@ def render_limits_page(data: dict[str, Any]) -> str:
         "",
         (
             "Caliper records every product limit in `registry/limits.toml`. "
-            "Memory budgets scale with hardware memory and OS memory pressure, "
+            "Memory budgets scale with hardware memory, "
             "and large results use paging or chunked streams. "
             "Fixed bounds remain only for input safety, silence watchdogs, "
             "and measured tuning constants. "

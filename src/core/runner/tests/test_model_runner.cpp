@@ -6,10 +6,10 @@
 // lower learning rate whose loss continues from its parent's, a stop of both,
 // a start that writes no link, a stop of a fork that waits for its
 // checkpoint, a script that ends with another code than 0 during a stop
-// (failed) and one that the runner ends after the limit (stopped), a fork
-// whose parent exits just after its checkpoint reply, the end of the child's
-// whole process group, the size limit and the mode of output.log, and no
-// child left at the end. Every wait waits on the runner's state, never on a
+// (failed) and one that the runner ends after the limit (stopped), a script
+// that a signal ends, a fork whose parent exits just after its checkpoint
+// reply, the end of the child's whole process group, the size limit and the
+// mode of output.log, and no child left at the end. Every wait waits on the runner's state, never on a
 // fixed sleep, and every child is ended by its own process id, also when a
 // check fails. Where a slow machine could change the order of two events, a
 // gate holds the runner's passes (PassGate) and forces the order.
@@ -886,6 +886,30 @@ TEST_CASE("runner: a script that ends with another code than 0 during a stop fai
     CHECK((*ignores->exit_code == 128 + SIGTERM || *ignores->exit_code < 0));
     CHECK_FALSE(ignores->error);
     CHECK(runner.running_pids().empty());
+}
+
+TEST_CASE("runner: a run that a signal ends names the signal and says that the script did not end by itself") {
+    if (std::string(CALIPER_RUNNER_TEST_PYTHON).empty()) {
+        MESSAGE("skipped: the build names no Python that imports Caliper Py");
+        return;
+    }
+    StandIn t("runner_signal_end");
+    std::ofstream(t.w.ws + "/scripts/killed.py") << "import os, signal\nos.kill(os.getpid(), signal.SIGKILL)\n";
+    cb::RunStartRequest r;
+    r.script_path = t.w.ws + "/scripts/killed.py";
+    r.script = "scripts/killed.py";
+    r.id = "killed";
+    cb::RunEntry e;
+    REQUIRE(!t.runner.start(r, &e));
+    REQUIRE(t.runner.wait_for(state_is("killed", "failed"), 60000));
+    const std::vector<cb::RunEntry> runs = t.runner.list();
+    const cb::RunEntry* killed = find(runs, "killed");
+    REQUIRE(killed);
+    REQUIRE(killed->exit_code);
+    CHECK(*killed->exit_code == -SIGKILL);
+    REQUIRE(killed->error);
+    CHECK(*killed->error == "The script did not end by itself but by signal " + std::to_string(SIGKILL) +
+                                "; run.logs shows its output.");
 }
 
 TEST_CASE("runner: a fork starts when its parent exits in the pass of its checkpoint reply") {
