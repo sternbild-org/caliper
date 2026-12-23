@@ -5,7 +5,6 @@
 #include "support/blueprint_app.h"
 #include "support/gpu_skip.h"
 
-#include "runtime/embed/core_lifecycle.h"
 #include "app/builder/demo_files.h"
 #include "core/workspace/workspace_files.h"
 #include "app/api/app_api.h"
@@ -168,22 +167,6 @@ const char* app_executable() {
         return nullptr;
     }
     return exe;
-}
-
-// The app and test link the same core. Ask it which backend the child must
-// report. Selection alone cannot show that the child started the renderer.
-bool app_renderer_ready(const std::string& log, int code) {
-    std::string why;
-    const auto renderer = caliper_host::core_select_renderer(&why);
-    REQUIRE_MESSAGE(renderer, why);
-    const std::string backend = renderer->name();
-    const auto start = caliper_test::app_renderer_start(log, code, backend);
-    if (start == caliper_test::AppRendererStart::no_device) {
-        CALIPER_NOTE_NO_GPU("no device for " << backend);
-        return false;
-    }
-    REQUIRE_MESSAGE(start == caliper_test::AppRendererStart::started, "expected [renderer] " << backend);
-    return true;
 }
 
 std::string app_root(const std::string& name) {
@@ -366,7 +349,7 @@ TEST_CASE("builder app: Cancel leaves the proposed project off disk and out of r
         "; click new-project:create; save cancel; page landing; quit");
     INFO(run.err);
     REQUIRE(run.error.ok());
-    if (!app_renderer_ready(run.err, run.status.code)) return;
+    if (!caliper_test::app_renderer_ready(run.err, run.status.code)) return;
     REQUIRE(run.status.success());
     CHECK(run.err.find("[ui] done") != std::string::npos);
     CHECK(run.err.find("[save] Cancel: open delta is not done") != std::string::npos);
@@ -422,7 +405,7 @@ TEST_CASE("builder app: a workspace scan leaves edits available for undo and Sav
     const auto run = app.finish();
     INFO(run.err);
     REQUIRE(run.error.ok());
-    if (!app_renderer_ready(run.err, run.status.code)) return;
+    if (!caliper_test::app_renderer_ready(run.err, run.status.code)) return;
     REQUIRE(run.status.success());
     REQUIRE(run.err.find("[ui] done") != std::string::npos);
     CHECK(lock_ready);
@@ -520,7 +503,7 @@ TEST_CASE("builder app: Open in browser gives a browser session's link, with the
     const auto run = app.finish();
     INFO(run.err);
     REQUIRE(run.error.ok());
-    if (!app_renderer_ready(run.err, run.status.code)) return;
+    if (!caliper_test::app_renderer_ready(run.err, run.status.code)) return;
     REQUIRE_FALSE(url.empty());
     CHECK(run.status.success());
     CHECK(run.err.find("[ui] done") != std::string::npos);
@@ -542,7 +525,7 @@ TEST_CASE("builder app: Open in browser gives a browser session's link, with the
     INFO(refused.err);
     REQUIRE(refused.error.ok());
     CHECK(refused.status.success());
-    if (!app_renderer_ready(refused.err, refused.status.code)) return;
+    if (!caliper_test::app_renderer_ready(refused.err, refused.status.code)) return;
     CHECK(refused.err.find("[ui] done") != std::string::npos);
     CHECK(refused.err.find("[browser] not opened: the app runs hidden") != std::string::npos);
     CHECK(refused.out.find("[api] Caliper API on") == std::string::npos);
@@ -606,7 +589,7 @@ TEST_CASE("builder app: the browser session ends at a new link, at the page's re
     const auto run = app.finish();
     INFO(run.err);
     REQUIRE(run.error.ok());
-    if (!app_renderer_ready(run.err, run.status.code)) return;
+    if (!caliper_test::app_renderer_ready(run.err, run.status.code)) return;
     REQUIRE_FALSE(second.empty());
     CHECK(run.status.success());
     CHECK(run.err.find("[ui] done") != std::string::npos);
@@ -633,7 +616,7 @@ TEST_CASE("builder app: Open in browser stops the API it started when no link is
                               {caliper_env::kTestOpenUrl, root + "/no-such-folder/link.txt"}});
     INFO(run.err);
     REQUIRE(run.error.ok());
-    if (!app_renderer_ready(run.err, run.status.code)) return;
+    if (!caliper_test::app_renderer_ready(run.err, run.status.code)) return;
     CHECK(run.status.success());
     CHECK(run.err.find("[browser] Caliper API started on 127.0.0.1:") != std::string::npos);
     CHECK(run.err.find("[browser] Caliper API stopped on 127.0.0.1:") != std::string::npos);
@@ -681,7 +664,7 @@ TEST_CASE("builder app: an agent's instrument.open of the dashboard on screen ke
     const auto run = app.finish();
     INFO(run.err);
     REQUIRE(run.error.ok());
-    if (!app_renderer_ready(run.err, run.status.code)) return;
+    if (!caliper_test::app_renderer_ready(run.err, run.status.code)) return;
     CHECK(before == "ACTIVE");
     CHECK(opened);
     CHECK(after == "ACTIVE");

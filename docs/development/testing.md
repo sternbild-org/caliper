@@ -429,7 +429,7 @@ Two environment variables control the entries that need outside tools:
 
 The builder session in the app has its own entries. The entries that start the hidden app run with `CALIPER_AGENT_OFFLINE=1`. The hidden app takes scripted input through `CALIPER_TEST_BLUEPRINT_UI`.
 
-`caliper_builder_app` checks the startup message for Metal on macOS and Vulkan on supported Linux builds. It follows [GPU Tests](#gpu-tests) if the app reports no device. Other startup failures fail the test.
+`caliper_builder_app` and `caliper_agent_settings_app` check the startup message for Metal on macOS and Vulkan on supported Linux builds. They follow [GPU Tests](#gpu-tests) if the app reports no device. Other startup failures fail the test.
 
 | Entry | Coverage |
 |---|---|

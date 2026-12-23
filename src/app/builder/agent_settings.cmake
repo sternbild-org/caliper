@@ -45,8 +45,7 @@ endif()
 if(BUILD_TESTS AND TARGET doctest::doctest AND NOT WIN32)
     add_executable(caliper_agent_settings_tests
         ${_settings_dir}/tests/test_main.cpp
-        ${_settings_dir}/tests/test_agent_settings.cpp
-        ${_settings_dir}/tests/test_agent_settings_app.cpp)
+        ${_settings_dir}/tests/test_agent_settings.cpp)
     target_link_libraries(caliper_agent_settings_tests PRIVATE caliper_widget_surface doctest::doctest
         caliper_builder_duckdb)
     target_include_directories(caliper_agent_settings_tests PRIVATE ${THIRD_PARTY_DIR}/stb
@@ -74,10 +73,13 @@ if(BUILD_TESTS AND TARGET doctest::doctest AND NOT WIN32)
     set_tests_properties(caliper_agent_settings caliper_agent_settings_agent caliper_agent_settings_gpu
         PROPERTIES ENVIRONMENT "CALIPER_AGENT_OFFLINE=1")
     if(TARGET caliper)
+        target_sources(caliper_agent_settings_tests PRIVATE ${_settings_dir}/tests/test_agent_settings_app.cpp)
+        target_include_directories(caliper_agent_settings_tests PRIVATE ${CMAKE_SOURCE_DIR}/tests)
+        target_compile_definitions(caliper_agent_settings_tests PRIVATE CALIPER_TEST_APP_GPU)
         add_dependencies(caliper_agent_settings_tests caliper)
         add_test(NAME caliper_agent_settings_app COMMAND caliper_agent_settings_tests --test-suite=app)
         set_tests_properties(caliper_agent_settings_app PROPERTIES LABELS "builder;widget;cli" TIMEOUT 0 COST 106
             RESOURCE_LOCK gpu ENVIRONMENT "CALIPER_AGENT_OFFLINE=1;CALIPER_TEST_CALIPER_EXE=$<TARGET_FILE:caliper>"
-            SKIP_REGULAR_EXPRESSION "caliper_agent_settings_app skipped")
+            SKIP_RETURN_CODE 77 SKIP_REGULAR_EXPRESSION "caliper_agent_settings_app skipped")
     endif()
 endif()
