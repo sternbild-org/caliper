@@ -7,6 +7,7 @@
 
 #include <core/commands/command_table.h>
 #include <core/commands/queue.h>
+#include <core/session/evaluation_frame.h>
 #include <core/session/page_snapshot.h>
 #include <core/session/values.h>
 
@@ -172,8 +173,23 @@ TEST_CASE("Live Stroke Evidence selects one complete publication or an older leg
     CHECK(saved.at(14)->scores.id == id('f'));
     auto valid = match(read_full(last), last);
     REQUIRE(valid);
-    saved.publish(raw.run(), *valid);
+    auto sample = std::make_shared<cb::EvaluationFrame>();
+    sample->epoch = raw.epoch();
+    auto page = std::make_shared<cb::PageFrame>();
+    page->run = raw.run();
+    sample->page = page;
+    for (const auto& name : {group.full.catalog, group.scores.catalog})
+        sample->lanes[name].history = cb::AcceptedEvaluations::snapshot(raw, name);
+    std::vector<cb::EvaluationChange> updates;
+    History held(group, [&](cb::EvaluationChange edit) { updates.push_back(std::move(edit)); });
+    held.bind(sample);
+    held.publish(raw.run(), *valid);
+    REQUIRE(updates.size() == 1);
+    CHECK(saved.at(14)->scores.id == id('f'));
+    updates.front().apply(raw);
     CHECK(saved.at(14)->scores.id == id('c'));
+    REQUIRE(held.at(14));
+    CHECK(held.at(14)->scores.id == id('f'));
     auto bytes = raw.retained_bytes();
     raw.append_view(group.full.catalog, 14, bad);
     History reopened(group, raw);

@@ -77,6 +77,8 @@ struct CommandInvocation;
 struct Event;
 class ValueStore;
 class StepHistorySource;
+struct EvaluationFrame;
+struct EvaluationChange;
 class DrawStatusHost;
 class WorkspacePieces;
 }
@@ -368,6 +370,11 @@ public:
     // cursor and control values while it displays those same immutable payloads.
     void set_frame_snapshot(std::shared_ptr<const caliper_builder::PageBlueprint> blueprint,
                             std::shared_ptr<const caliper_builder::PageFrame> frame, bool local_input = false);
+#ifndef __EMSCRIPTEN__
+    // The native coordinator commits a group only after every replay is in place.
+    void set_evaluations(std::shared_ptr<const caliper_builder::EvaluationFrame> frame,
+                         std::function<void(caliper_builder::EvaluationChange)> submit);
+#endif
     // Resolve every panel again on the next draw.
     void invalidate();
     // The same instrument now displays data from another scope. Keep its local layout and values.

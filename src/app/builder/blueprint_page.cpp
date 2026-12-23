@@ -184,8 +184,7 @@ struct BlueprintPage::Impl {
 
     std::unique_ptr<BlueprintTextures> textures = std::make_unique<BlueprintTextures>();
     std::unique_ptr<BlueprintRuntime> runtime;
-    std::unique_ptr<SessionPanelSource> source;
-    cb::Session* bound = nullptr;   // the session `source` reads
+    cb::Session* bound = nullptr;
 
     // A command that a piece sent, until the queue completes its result: the frame thread looks at
     // each one once a frame without waiting, and the runtime shows a refusal in the panel's notice.
@@ -723,8 +722,7 @@ struct BlueprintPage::Impl {
         return cb::CommandOutput::ok({{"orbit", orbit_json(std::get<caliper_scene::Orbit>(view->camera()))}});
     }
 
-    // The session the page reads: a new one (the workspace opened, or the
-    // session closed) gets a new source.
+    // The window receives immutable pages and submits changes to the session.
     void bind(AppSession& app) {
         if (this->app != &app)
             app.set_camera_seam([this](const std::string& name, const nlohmann::json& args) {
@@ -733,13 +731,9 @@ struct BlueprintPage::Impl {
         this->app = &app;
         if (workspace.empty()) workspace = folder_name(app.workspace());
         cb::Session* s = app.session();
-        // The instruments of blueprint version 1 (blueprint_live_host.h): the
-        // session's event ring and the app's run control, which acts on the
-        // attached script.
-        runtime->set_instruments(s ? &s->events() : nullptr, app.run_control());
-        // The values that references read and the kept steps (design/instrument-interface.md).
-        runtime->set_instrument_state(s ? &s->values() : nullptr, s ? &s->history() : nullptr);
         if (s == bound) return;
+        runtime->set_instruments(s ? &s->events() : nullptr, nullptr);
+        runtime->set_evaluations(nullptr, {});
         draft.reset();
         if (widget) {
             // Its session has gone or changed: the surface forgets its
@@ -762,8 +756,6 @@ struct BlueprintPage::Impl {
             s->show_window_file(from_file);
             show(*from_file, std::nullopt);
         }
-        source = s ? std::make_unique<SessionPanelSource>(*s) : nullptr;
-        runtime->set_source(source.get());
         document.reset();
         frame.reset();
         builder.reset();
@@ -1149,9 +1141,6 @@ struct BlueprintPage::Impl {
         }
         if (open) {
             const BlueprintLook look = house_blueprint_look();
-            // Instruments (design/instruments.md): the session's event ring and
-            // the app's run control, which the app sets and takes back while
-            // a script is attached, so they are read at each frame.
             cb::Session* ses = app ? app->session() : nullptr;
             // The frame snapshot that the session published after the drain of this frame. A blueprint
             // from a file is not the instrument that the session shows.
@@ -1162,13 +1151,12 @@ struct BlueprintPage::Impl {
             if (from_file && frame) runtime->set_frame_snapshot(frame->file.blueprint, frame->file.frame);
             else if (snapshot && building()) runtime->set_frame_snapshot(snapshot->editor.blueprint, snapshot->editor.page);
             else runtime->set_frame_snapshot(snapshot ? snapshot->blueprint : nullptr, snapshot ? snapshot->page : nullptr);
-            if (ses) {
-                runtime->set_instruments(&ses->events(), ses->run_control());
-                runtime->set_instrument_state(&ses->values(), &ses->history());
-            } else {
-                runtime->set_instruments(nullptr, nullptr);
-                runtime->set_instrument_state(nullptr, nullptr);
-            }
+            runtime->set_evaluations(snapshot && !building() ? snapshot->graph->evaluations : nullptr,
+                [ses](cb::EvaluationChange change) {
+                    ses->queue().post_reply([ses, change = std::move(change)]() mutable {
+                        change.apply(ses->history());
+                    });
+                });
             // The page routes ⌘K and Escape (blueprint_key_action); the surface
             // takes Enter on its card and polls its agent.
             const bool recovering = restore_loading && !building();
@@ -2054,7 +2042,6 @@ void BlueprintPage::shutdown() {
     impl_->builder.reset();
     if (impl_->runtime) impl_->runtime->shutdown_audio();
     impl_->runtime.reset();
-    impl_->source.reset();
     impl_->from_file.reset();
     impl_->frame.reset();
     impl_->document.reset();

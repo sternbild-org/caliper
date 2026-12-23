@@ -14,6 +14,7 @@
 #include <core/blueprint/format.h>
 #include <core/catalog/catalog.h>
 #include <core/session/evaluation_scope.h>
+#include <core/session/evaluation_frame.h>
 #include <core/session/session.h>
 #include <core/source_gate.h>
 
@@ -1010,9 +1011,11 @@ void AliveHost::sync(const AliveHostFrameInput& in) {
                     if (scoped) {
                         if (!history_matches_current_run) continue;
                         if (history.cursor.live) {
-                            const auto observation = history.evaluations.find(rs.wire_catalog_id);
-                            if (observation == history.evaluations.end()) continue;
-                            const auto& tensor = observation->second;
+                            if (!history.evaluations) continue;
+                            const auto& lanes = history.evaluations->lanes;
+                            const auto observation = lanes.find(rs.wire_catalog_id);
+                            if (observation == lanes.end()) continue;
+                            const auto tensor = observation->second.visible();
                             const auto payload = tensor.storage_owner();
                             if (payload.owner_before(srec.evaluation_payload) ||
                                 srec.evaluation_payload.owner_before(payload)) {

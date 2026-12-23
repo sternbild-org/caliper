@@ -329,6 +329,7 @@ struct PermissionCodeRules {
 
 // The node editor shares the page values and catalog. These are the
 // additional observations of the graph and the window's activity indicator.
+struct EvaluationFrame;
 struct FrameGraph {
     std::uint64_t epoch = 0;
     std::string run;
@@ -336,7 +337,7 @@ struct FrameGraph {
     std::size_t kept_steps = 0;
     std::optional<std::int64_t> last_step;
     std::map<std::string, std::int64_t> latest;
-    std::map<std::string, TensorData> evaluations;
+    std::shared_ptr<const EvaluationFrame> evaluations;
     std::vector<KeptSource> sources;
     std::vector<ProgramStatus> programs, draws;
 };

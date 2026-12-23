@@ -2915,6 +2915,8 @@ struct BlueprintRuntime::UiPanelStates {
     std::vector<UiPanelCommand> pending_commands;
 #ifndef __EMSCRIPTEN__
     std::optional<stroke::Controller> stroke;
+    std::shared_ptr<const caliper_builder::EvaluationFrame> evaluations;
+    stroke::History::Submit submit_evaluation;
     bool checked_stroke = false;
     std::string stroke_attachment;
 #endif
@@ -3263,6 +3265,15 @@ bool BlueprintRuntime::points_turn(const std::string& panel_id, double q[4]) con
     std::copy(it->second.view.points_view.rotation.begin(), it->second.view.points_view.rotation.end(), q);
     return true;
 }
+
+#ifndef __EMSCRIPTEN__
+void BlueprintRuntime::set_evaluations(std::shared_ptr<const caliper_builder::EvaluationFrame> frame,
+                                       stroke::History::Submit submit) {
+    if (!frame && ui_states_->evaluations && ui_states_->stroke) ui_states_->retire_live();
+    ui_states_->evaluations = std::move(frame);
+    ui_states_->submit_evaluation = std::move(submit);
+}
+#endif
 
 void BlueprintRuntime::set_instruments(caliper_builder::EventSink* events, caliper_builder::RunControl* run) {
     events_ = events;
@@ -4563,7 +4574,7 @@ void BlueprintRuntime::draw(const ImRect& area, const BlueprintLook& L) {
     if (ui_states_->stroke && (blueprint_preview_ || !previews_.empty() ||
         ui_states_->stroke_attachment != run_attachment()))
         ui_states_->retire_live();
-    if (ui_states_->live && history_ && !blueprint_preview_ && previews_.empty() && !ui_states_->checked_stroke) {
+    if (ui_states_->live && (history_ || ui_states_->evaluations) && !blueprint_preview_ && previews_.empty() && !ui_states_->checked_stroke) {
         if (auto group = stroke::Bindings::from(shown)) {
             // An individual preview can leave an ordinary draw in flight. It
             // must not supply the first inputs or pixels of a new group.
@@ -4572,7 +4583,9 @@ void BlueprintRuntime::draw(const ImRect& area, const BlueprintLook& L) {
                 ui_states_->outputs.erase(id);
                 ui_states_->piece_scenes.erase(id);
             }
-            ui_states_->stroke.emplace(std::move(*group), *history_);
+            if (ui_states_->evaluations)
+                ui_states_->stroke.emplace(std::move(*group), ui_states_->submit_evaluation);
+            else ui_states_->stroke.emplace(std::move(*group), *history_);
             ui_states_->stroke_attachment = run_attachment();
         }
         ui_states_->checked_stroke = true;
@@ -5466,6 +5479,7 @@ void BlueprintRuntime::draw(const ImRect& area, const BlueprintLook& L) {
 #ifndef __EMSCRIPTEN__
     if (ui_states_->stroke) {
         pen = &*ui_states_->stroke;
+        pen->bind(ui_states_->evaluations);
         const auto stopped = [&](const auto& id) {
             const auto* host = ui_panel_host(id);
             return host && host->stopped();
