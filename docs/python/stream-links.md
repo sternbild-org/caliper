@@ -45,6 +45,8 @@ The token of a link decides what a viewer may do.
 
 An agent can read the output of a script, thus no public name of the server gives the control token. Select the script in **Sessions** of Caliper App to control a run on this computer. The app reads the control link from the stream file. A page or a program of your own can read the same link from the key `stream_url` of that file. Keep this link out of each log and each shared file.
 
+The file mode protects this link from other users of the computer. It does not protect the link from an agent that has its own file access and runs as you.
+
 ### Stream Listing
 
 The server writes one JSON file with mode `0600` in `streams/` under the [Caliper data directory](../reference/folders-and-environment.md). Its key `stream_url` holds the link with the right to control. Only the owner can access this folder (mode `0700`). On Linux, the file name includes the session ID. Other platforms use `<pid>.json`. The server removes the file on close.

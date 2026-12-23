@@ -52,6 +52,8 @@ A viewer needs the control token to pause the run, change parameters, run action
 - **Private file:** set `CALIPER_RUN_LINK_FILE` to a path before you start the program. `serve()` writes the link with the control token into this file with mode `0600`. On macOS, pass the content of the file to [`caliper --url -`](../reference/cli.md#ssh-stream-attachment).
 - **Token of your program:** set `opts.control_token` to a random secret of at least 128 bits, and give it to a viewer that your program starts. Do not print it.
 
+The mode of the private file protects the link from other users of the computer. It does not protect the link from an agent that has its own file access and runs as you.
+
 `core.attach(session)` of [Caliper::Embed](embed-calls.md) needs no link, because its viewer runs in the same process. It has the right to control.
 
 ## Viewer Attachment
