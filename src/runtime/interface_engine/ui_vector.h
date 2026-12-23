@@ -1,6 +1,7 @@
 #pragma once
 
 #include "runtime/interface_engine/ui_affine.h"
+#include "runtime/interface_engine/ui_draw_cursor.h"
 
 #include <imgui.h>
 
@@ -94,29 +95,6 @@ struct TextOptions {
     float align_y = 0.0f;
     std::string id;
     bool test_hit = false;
-};
-
-// The write position of an ImDrawList: the sizes of its buffers, the write pointers as offsets, its last command and the
-// depths of its clip and texture stacks. `restore` drops all that was drawn after `capture`.
-class DrawListCursor {
-public:
-    static DrawListCursor capture(const ImDrawList& list);
-    // The list must be the one of `capture`. A stack that lost entries of the time before `capture` does not get them
-    // back. The list then takes the clip or texture that is on top now.
-    void restore(ImDrawList& list) const;
-
-private:
-    int vtx_size_ = 0;
-    int idx_size_ = 0;
-    int cmd_size_ = 0;
-    ImDrawCmd tail_cmd_{};
-    unsigned int vtx_current_idx_ = 0;
-    // The offset of a write pointer is -1 when the list has no buffer.
-    int vtx_write_offset_ = -1;
-    int idx_write_offset_ = -1;
-    ImDrawCmdHeader cmd_header_{};
-    int clip_stack_size_ = 0;
-    int texture_stack_size_ = 0;
 };
 
 struct VectorCheckpoint {
