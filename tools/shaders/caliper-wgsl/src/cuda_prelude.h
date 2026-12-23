@@ -137,30 +137,27 @@ class Input {
     // Each scalar in a host-shareable WGSL type is a word. Subtract before
     // comparison so that even a length near the address limit cannot wrap.
     FN bool contains(Place p) const { return p.valid && within(p.off, bytes >= 4 ? bytes - 3 : 0); }
+    // Open one word. The caller gives an address aligned to four bytes, and a
+    // typed access tells the compiler so. A byte copy becomes four byte loads.
+    template <class T> FN T& word(Place p) const {
+        static_assert(sizeof(T) == 4);
+        return *reinterpret_cast<T*>(address + p.off);
+    }
 
   public:
     FN u64 len(Place p, u32 stride) const { return p.valid && bytes > p.off ? (bytes - p.off) / stride : 0; }
-    template <class T> FN T load(Place p) const {
-        static_assert(sizeof(T) == 4);
-        T v{};
-        if (contains(p)) memcpy(&v, address + p.off, sizeof v);
-        return v;
-    }
+    template <class T> FN T load(Place p) const { return contains(p) ? word<T>(p) : T(0); }
 };
 
 class Output : public Input {
   public:
     template <class T> FN void store(Place p, T v) const {
-        static_assert(sizeof(T) == 4);
-        if (contains(p)) memcpy(address + p.off, &v, sizeof v);
+        if (contains(p)) word<T>(p) = v;
     }
-    template <class T> FN T atomic(Place p, Op op, T v = 0) const {
-        if (!contains(p)) return 0;
-        return atomic_op(*reinterpret_cast<T*>(address + p.off), op, v);
-    }
+    template <class T> FN T atomic(Place p, Op op, T v = 0) const { return contains(p) ? atomic_op(word<T>(p), op, v) : T(0); }
     template <class Result, class T> FN Result compare(Place p, T v, T compare) const {
         if (!contains(p)) return {};
-        return compare_exchange<Result>(*reinterpret_cast<T*>(address + p.off), v, compare);
+        return compare_exchange<Result>(word<T>(p), v, compare);
     }
 };
 static_assert(sizeof(Input) == 16 && sizeof(Output) == 16);
