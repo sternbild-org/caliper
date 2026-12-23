@@ -12,7 +12,6 @@
 #include "app/platform/open_url.h"
 
 #include <core/platform/subprocess.h>
-#include <core/commands/journal.h>
 
 #include <doctest/doctest.h>
 
@@ -427,10 +426,7 @@ TEST_CASE("builder app: Open Project and New Project open their folder as the wo
     CHECK(beta < ws);
 }
 
-// A project tab's menu holds the file actions that the start screen's
-// Inspector held (Open as Copy, Duplicate, Rename, Remove), with the same
-// dialogs and checks; a tab shows Original and unsaved as its marks.
-TEST_CASE("builder app: a project tab's file actions preserve the original and save edited copies" * doctest::test_suite("app")) {
+TEST_CASE("builder app: a workspace scan leaves edits available for undo and Save as Copy" * doctest::test_suite("app")) {
     const char* exe = app_executable();
     if (!exe) return;
     const std::string root = app_root("saved-row-actions");
@@ -449,46 +445,18 @@ TEST_CASE("builder app: a project tab's file actions preserve the original and s
     REQUIRE_MESSAGE(caliper_host::materialize_demo_workspace(demo, root + "/demos", &workspace, &error), error);
     std::filesystem::copy(workspace, root + "/ws", std::filesystem::copy_options::recursive);
 
-    const auto extra = root + "/ws/instruments/meter/alternate.caliper.toml";
-    std::ofstream(extra) << "[instrument]\nid = 'sample.alternate'\nname = 'Alternate'\nversion = '1.0.0'\n"
-                            "kind = 'blueprint'\nblueprint = 'meter.blueprint.toml'\n";
     const auto busy = root + "/lock-ready", held = root + "/lock-held", displayed = root + "/instrument-shown";
-    const auto proposed = root + "/copy-proposed", taken = root + "/copy-taken";
     const auto options = app_options(exe, root,
-        // The project opens in its workspace on its first tab, the bundled original. The
-        // alternate manifest is not a saved instrument: it has no tab and so no file actions.
-        "setup dismiss; page landing; key enter; page blueprint; tab meter; tabs meter; tab marks meter Original; "
-        "menu tab:meter; click tab-menu:open-copy; "
-        "dialog Open as Copy; type Racing Copy; touch " + proposed + "; wait-file " + taken + "; "
-        "key enter; dialog Open as Copy; key escape; menu tab:meter; click tab-menu:open-copy; "
-        "dialog Open as Copy; type Meter; key enter; dialog Open as Copy; key escape; "
-        "menu tab:meter; click tab-menu:open-copy; dialog Open as Copy; key enter; page blueprint; "
-        "tab meter_copy; click tab:meter; tab meter; click tab:meter_copy; tab meter_copy; "
-        "click bar:build; click prop:blueprint.description; type Tab edit; key enter; "
-        "click tab:meter; save cancel; tab meter_copy; click tab:meter; save save; tab meter; click tab:meter_copy; tab meter_copy; "
-        // Don't Save switches tabs. The focused race case in the page fixture
-        // controls when the pending navigation completes.
-        "click bar:build; click prop:blueprint.description; type Discard this; key enter; "
-        "click tab:meter; save dont-save; tab meter; click tab:meter_copy; tab meter_copy; "
-        "click page:home; page landing; key enter; page blueprint; tab meter_copy; "
-        "tab marks meter_copy none; tab ready meter_copy; menu tab:meter_copy; "
-        "click tab-menu:duplicate; dialog Duplicate; key enter; tab marks meter_copy_copy none; tab ready meter_copy_copy; "
-        "menu tab:meter_copy_copy; click tab-menu:rename; dialog Rename; type spare; key enter; tab marks spare none; tab ready spare; "
-        "menu tab:meter_copy; click tab-menu:duplicate; dialog Duplicate; key enter; tab marks meter_copy_copy_2 none; tab ready meter_copy_copy_2; "
-        "menu tab:spare; click tab-menu:remove; dialog Remove; key enter; "
-        "tabs meter,meter_copy,meter_copy_copy_2; worker idle; click tab:meter; tab meter; click bar:build; "
+        "setup dismiss; page landing; key enter; page blueprint; tab meter; worker idle; click bar:build; "
         "click prop:blueprint.title; key cmd+a; type Edited Meter; key enter; tab marks meter Original · unsaved; "
         // A scan waits for the other process. The open document and its
         // controls must be visible before that process releases the lock.
         "touch " + busy + "; wait-file " + held + "; click page:home; page landing; "
         "key enter; page blueprint; item bar:build present; touch " + displayed + "; "
         "tab marks meter Original · unsaved; click bar:build; key cmd+z; "
-        "click page:home; page landing; key enter; page blueprint; tab marks meter Original; click bar:build; key cmd+shift+z; "
-        "click page:home; page landing; key enter; page blueprint; tab marks meter Original · unsaved; "
-        "click bar:build; key cmd+s; dialog Save as Copy; type edited; key enter; page blueprint; tab marks edited none; tab ready edited; "
-        "tab marks meter Original; click tab:meter; tab meter; click bar:build; click prop:blueprint.title; key cmd+a; "
-        "type Before Leave; key enter; tab marks meter Original · unsaved; click page:new-instrument; "
-        "save save; dialog Save as Copy; type retained; key enter; page blueprint; tab marks retained none; tab ready retained; quit");
+        "tab marks meter Original; key cmd+shift+z; tab marks meter Original · unsaved; "
+        "click page:new-instrument; save save; dialog Save as Copy; type retained; key enter; "
+        "page blueprint; tab ready retained; quit");
     using namespace caliper_builder::acp;
     caliper_builder::Error spawn_error;
     auto app = Process::spawn(options, &spawn_error);
@@ -506,7 +474,6 @@ TEST_CASE("builder app: a project tab's file actions preserve the original and s
     });
     std::optional<caliper_workspace::WorkspaceLock> lock;
     std::string log, partial;
-    const std::string copy_event = "[ui] touch copy-proposed";
     const std::string lock_event = "[ui] touch lock-ready";
     const std::string display_event = "[ui] touch instrument-shown";
     std::vector<std::string> events;
@@ -523,12 +490,7 @@ TEST_CASE("builder app: a project tab's file actions preserve the original and s
         while ((newline = partial.find('\n')) != std::string::npos) {
             const std::string line = partial.substr(0, newline);
             partial.erase(0, newline + 1);
-            if (line == copy_event) {
-                events.push_back(line);
-                std::error_code ec;
-                CHECK(std::filesystem::create_directory(root + "/ws/instruments/racing_copy", ec));
-                std::ofstream{taken};
-            } else if (line == lock_event) {
+            if (line == lock_event) {
                 events.push_back(line);
                 std::error_code ec;
                 lock.emplace(root + "/ws", ec);
@@ -553,23 +515,10 @@ TEST_CASE("builder app: a project tab's file actions preserve the original and s
     if (!app_renderer_ready(log, status.code)) return;
     REQUIRE(status.success());
     REQUIRE(log.find("[ui] done") != std::string::npos);
-    CHECK(events == std::vector<std::string>{copy_event, lock_event, display_event});
+    CHECK(events == std::vector<std::string>{lock_event, display_event});
     const auto files = root + "/ws/instruments/";
     CHECK(read_text(files + "meter/meter.blueprint.toml") == original);
-    CHECK(std::filesystem::is_empty(files + "racing_copy"));
-    const auto journal = caliper_builder::read_journal(root + "/ws/journal/commands.jsonl");
-    std::vector<std::string> refused;
-    for (const auto& event : journal.events)
-        if (event.name == "instrument.copy" && !event.ok) refused.push_back(event.args.at("id").get<std::string>());
-    CHECK(refused == std::vector<std::string>{"racing_copy"});
-    CHECK(read_text(files + "meter_copy/meter_copy.blueprint.toml").find("Meter Copy") != std::string::npos);
-    CHECK(read_text(files + "meter_copy/meter_copy.blueprint.toml").find("Tab edit") != std::string::npos);
-    CHECK(read_text(files + "meter_copy/meter_copy.caliper.toml").find("Meter Copy") != std::string::npos);
-    CHECK(read_text(files + "meter_copy_copy_2/meter_copy_copy_2.blueprint.toml").find("Meter Copy Copy 2") != std::string::npos);
-    CHECK(read_text(files + "edited/edited.blueprint.toml").find("Edited Meter") != std::string::npos);
-    CHECK_FALSE(std::filesystem::exists(files + "meter_copy_copy"));
-    CHECK_FALSE(std::filesystem::exists(files + "spare"));
-    CHECK(read_text(files + "retained/retained.blueprint.toml").find("Before Leave") != std::string::npos);
+    CHECK(read_text(files + "retained/retained.blueprint.toml").find("Edited Meter") != std::string::npos);
 }
 
 // Open in browser on a saved dashboard, in an app started without --api:

@@ -606,6 +606,15 @@ TEST_CASE("instrument.copy reports the affected instrument, missing files or can
         REQUIRE(changed.ok);
         CHECK(changed.result == json{{"id", "another"}});
     }
+    SUBCASE("another writer takes the destination after the scan") {
+        const auto scan = bench.job("instrument.list", {{"include_occupied", true}});
+        REQUIRE(scan.ok);
+        REQUIRE(scan.result.at("occupied_ids") == json::array({"draft"}));
+        const auto folder = bench.session->workspace() + "/instruments/another";
+        REQUIRE(std::filesystem::create_directory(folder));
+        CHECK(bench.job("instrument.copy", args).error.code == "instrument.exists");
+        CHECK(std::filesystem::is_empty(folder));
+    }
     SUBCASE("missing source") { CHECK_FALSE(bench.job("instrument.copy", {{"from", "missing"}, {"id", "another"}}).ok); }
     SUBCASE("cancel") {
         CHECK_FALSE(bench.job("instrument.copy", args, true).ok);
