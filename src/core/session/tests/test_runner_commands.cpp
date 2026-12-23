@@ -842,7 +842,7 @@ TEST_CASE("runner commands: explicit script kind preserves script arguments and 
     CHECK(f.runner.starts.size() == 1);
 }
 
-TEST_CASE("runner commands: run.fork refuses in the beta from builder, mcp, api, ui, and agent origins without a card") {
+TEST_CASE("runner commands: run.fork refuses from each origin and in each mode without a card") {
     constexpr const char* kExpectedCode = kRunForkUnavailable;
     CHECK(std::string(kExpectedCode) == "run.fork_unavailable");
     constexpr const char* kExpectedMessage =
@@ -872,20 +872,23 @@ TEST_CASE("runner commands: run.fork refuses in the beta from builder, mcp, api,
         CHECK(f.runner.forks.empty());
     }
 
-    // Even in Allow all mode, run.fork refuses without raising a card or starting a run.
-    REQUIRE(f.s->set_agent_mode(AgentPrincipal::mcp, AgentMode::allow_all).ok());
-    REQUIRE(f.s->set_agent_mode(AgentPrincipal::chat, AgentMode::allow_all).ok());
-    for (const auto& [origin, client] : std::vector<std::pair<CommandOrigin, std::string>>{
-             {CommandOrigin::mcp, ""},
-             {CommandOrigin::agent, "chat"},
-         }) {
-        const CommandResult r = send(*f.s, "run.fork", args, origin, client);
-        CHECK_FALSE(r.ok);
-        CHECK(r.error.code == kExpectedCode);
-        CHECK(r.error.message == kExpectedMessage);
-        CHECK(f.s->registry().pending_approvals().empty());
-        CHECK(f.runner.starts.empty());
-        CHECK(f.runner.forks.empty());
+    // No mode enables a fork or raises a card. The mode Read only refuses each change first, with its own code.
+    for (const AgentMode mode : {AgentMode::accept_edits, AgentMode::read_only, AgentMode::allow_all}) {
+        CAPTURE(agent_mode_name(mode));
+        REQUIRE(f.s->set_agent_mode(AgentPrincipal::mcp, mode).ok());
+        REQUIRE(f.s->set_agent_mode(AgentPrincipal::chat, mode).ok());
+        for (const auto& [origin, client] : std::vector<std::pair<CommandOrigin, std::string>>{
+                 {CommandOrigin::mcp, ""},
+                 {CommandOrigin::agent, "chat"},
+             }) {
+            const CommandResult r = send(*f.s, "run.fork", args, origin, client);
+            CHECK_FALSE(r.ok);
+            CHECK(r.error.code == (mode == AgentMode::read_only ? "command.denied" : kExpectedCode));
+            CHECK(r.approval.empty());
+            CHECK(f.s->registry().pending_approvals().empty());
+            CHECK(f.runner.starts.empty());
+            CHECK(f.runner.forks.empty());
+        }
     }
 }
 

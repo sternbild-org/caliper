@@ -28,7 +28,9 @@ If a script removes its watch or calls `caliper.close()`, call `caliper.finish()
 
 ## Fork
 
-Caliper cannot fork a run. `run.fork` refuses with `run.fork_unavailable`, shows no approval card, and starts no run.
+Caliper cannot fork a run. `run.fork` refuses every call, shows no approval card, and starts no run. No permission mode and no rule enables it. The permission to start a run with `run.start` does not include a fork.
+
+The refusal has the code `run.fork_unavailable`. For an agent in the mode Read only, it has the code `command.denied`, because the mode refuses each change first.
 
 ## Stop
 
@@ -36,7 +38,7 @@ Caliper cannot fork a run. `run.fork` refuses with `run.fork_unavailable`, shows
 
 ## Review Cards
 
-A managed run executes Python code on your computer. In Ask and Accept edits modes, `run.start` returns an [approval ID](run-control-and-events.md#approval-events) at once. The script starts only after you approve the card. No rule of a session and no saved rule removes this card. The mode Allow all runs it without a card. The mode Read only refuses it. `run.fork` refuses with `run.fork_unavailable` and shows no card. The card shows the script, the arguments, the parameters, and the Python interpreter path and source. Caliper checks the selection and the executable’s file metadata at approval and immediately before launch. If either check detects a change or cannot verify the file, the run needs a new review. Caliper then passes the reviewed path to the operating system. `run.stop` is a `run` command as in [Run Control and Events](run-control-and-events.md#approval-rules): it asks the origins `agent` and `mcp`, and a rule can allow it.
+A managed run executes Python code on your computer. In Ask and Accept edits modes, `run.start` returns an [approval ID](run-control-and-events.md#approval-events) at once. The script starts only after you approve the card. No rule of a session and no saved rule removes this card. The mode Allow all runs it without a card. The mode Read only refuses it. `run.fork` shows no card, because Caliper [cannot fork a run](#fork). The card shows the script, the arguments, the parameters, and the Python interpreter path and source. Caliper checks the selection and the executable’s file metadata at approval and immediately before launch. If either check detects a change or cannot verify the file, the run needs a new review. Caliper then passes the reviewed path to the operating system. `run.stop` is a `run` command as in [Run Control and Events](run-control-and-events.md#approval-rules): it asks the origins `agent` and `mcp`, and a rule can allow it.
 
 ## Logs and Files
 

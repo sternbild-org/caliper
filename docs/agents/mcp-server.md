@@ -114,6 +114,8 @@ Approval behavior depends on the mode set for Caliper MCP clients in app setting
 - Read only permits reads, dry runs of blueprint edits, preview edits and withdrawal of your own approval request. Other changes return `command.denied`.
 - Allow all runs commands without a card, run commands, Python runs and the libraries of instruments included. A copy, a rename, a removal or an overwrite of a saved instrument and the replacement of a blueprint with unsaved changes still wait for your card. The status bar shows `allow all for MCP clients` while this mode stays active.
 
+No mode enables the tool `run_fork`, because Caliper [cannot fork a run](managed-runs.md#fork). The permission to start a run with `run_start` does not include a fork.
+
 The app saves the mode across restarts until you choose another. An approval card can also allow its command for this session or always until revoked in settings. The mode belongs to the app, and the command layer applies it to the token in `api.json`. No client request can choose or change it. Tool annotations always reflect the descriptor table: `readOnlyHint` is true only for a command with the effect `read`, and `destructiveHint` follows the `destructive` flag.
 
 ## Resources
