@@ -45,10 +45,9 @@ endfunction()
 caliper_module_tests(shell SOURCES ../src/app/shell/tests/test_stop_request.cpp
     ../src/app/shell/stop_request.cpp LIBS caliper_app_paths)
 
-# The crash guard exercises process launch and quarantine with the two
-# versions of the throwing instrument.
+# The instrument startup test restores a UI checkpoint after a fault.
 caliper_module_tests(crash_guard SOURCES commands/test_crash_guard.cpp
-    LIBS caliper_process_start caliper::sdk_testing caliper_test_run_marker)
+    LIBS caliper_process_start caliper::ui_stack caliper::sdk_testing caliper_test_run_marker)
 if(WIN32)
     target_sources(caliper_crash_guard_tests PRIVATE commands/platform/test_guard_win.cpp)
 else()
