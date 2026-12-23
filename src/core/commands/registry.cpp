@@ -321,6 +321,7 @@ CommandResult CommandRegistry::finish_approval(const Parked& card, ApprovalState
 CommandResult CommandRegistry::store_answer(const Parked& card, CommandResult result) {
     // Decision and publication share the registry lock. Keep the answers
     // for every card that can close in one batch.
+    approvals_.reset();
     answers_.push_back({card.approval, CommandOwner(card.invocation), result});
     while (answers_.size() > options_.max_pending) answers_.pop_front();
     return result;
@@ -378,6 +379,21 @@ std::vector<PendingApproval> CommandRegistry::pending_approvals() const {
                                       p.requested_at, p.content.review});
     }
     return out;
+}
+
+std::shared_ptr<const ApprovalList> CommandRegistry::approval_snapshot() const {
+    std::lock_guard<std::recursive_mutex> lock(mutex_);
+    if (approvals_) return approvals_;
+    auto list = std::make_shared<ApprovalList>();
+    list->pending = pending_approvals();
+    for (const auto& answer : answers_) {
+        auto& status = list->decisions[answer.id];
+        status.ok = answer.result.ok;
+        status.error = answer.result.error;
+        status.approval = answer.result.approval;
+    }
+    approvals_ = std::move(list);
+    return approvals_;
 }
 
 void CommandRegistry::restore_history(std::vector<HistoryStep> undo, std::vector<HistoryStep> redo) {
@@ -656,6 +672,7 @@ CommandResult CommandRegistry::park(const CommandInvocation& inv, const Entry& e
         inv.id, Error(caliper_codes::kCommandNeedsApproval,
                       inv.name + " needs the person's approval. Read the approval event with events.wait for the decision."));
     r.approval = parked.approval;
+    approvals_.reset();
     pending_.push_back(std::move(parked));
     if (observer_) pending_.back().publication = observer_(r.approval, inv);
     return r;
@@ -690,6 +707,7 @@ CommandResult CommandRegistry::dispatch_approval(const std::string& approval_id,
                                       Error(caliper_codes::kCommandWrongThread,
                                             it->invocation.name + " runs only on the app's frame thread.", "name"));
     Parked parked = std::move(*it);
+    approvals_.reset();
     pending_.erase(it);
     const Entry& entry = cmd->second;
     bool holds = true;
@@ -750,6 +768,7 @@ CommandResult CommandRegistry::decide(const std::string& approval_id, ApprovalSt
         return CommandResult::failure(
             "", Error(caliper_codes::kCommandUnknownApproval, "No invocation waits for approval under this id.", approval_id));
     Parked parked = std::move(*it);
+    approvals_.reset();
     pending_.erase(it);
     // Only a refusal by the person enters the journal. A cancellation does
     // not decide the permission or apply any part of the command.

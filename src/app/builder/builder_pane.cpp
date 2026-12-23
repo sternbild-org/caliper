@@ -62,12 +62,7 @@ std::optional<cb::OpenBlueprint> SessionBuilderPort::open_blueprint() const {
 }
 
 blueprint::SourceResolver SessionBuilderPort::resolver() const {
-    return [sources = catalog()](const std::string& id) -> std::optional<blueprint::ResolvedSource> {
-        if (!sources) return std::nullopt;
-        const auto it = sources->entries.find(id);
-        if (it == sources->entries.end()) return std::nullopt;
-        return cb::FrameCatalog::source(it->second);
-    };
+    return cb::FrameCatalog::resolver(catalog());
 }
 
 std::shared_ptr<const cb::FrameCatalog> SessionBuilderPort::catalog() const {

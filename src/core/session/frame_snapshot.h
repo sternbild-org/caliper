@@ -47,10 +47,12 @@ struct FrameCatalog {
     std::uint64_t revision = 0;
     std::map<std::string, CatalogEntry> entries;
     static blueprint::ResolvedSource source(const CatalogEntry& entry);
+    static blueprint::SourceResolver resolver(std::shared_ptr<const FrameCatalog> sources);
 };
 
 struct OpenBlueprint;
 struct FramePermissions;
+struct FrameApprovals;
 class CommandHistory;
 
 // A local editor can show a draft before the instrument displays it.
@@ -75,6 +77,7 @@ struct FrameSnapshot {
     std::shared_ptr<const FrameCatalog> catalog;
     // Local window parts. The page writer only receives the displayed instrument.
     std::shared_ptr<const FramePermissions> permissions;
+    std::shared_ptr<const FrameApprovals> approvals;
     EditorPage editor;
     std::shared_ptr<const PreviewPage> preview;
     std::uint64_t edit_version = 0;

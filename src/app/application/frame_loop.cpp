@@ -232,7 +232,6 @@ void CaliperApp::run(const caliper_host::StopRequest& stop) {
         if (recorded_project_ != workspace_dir_ && session_->session()) remember_project(workspace_dir_);
         poll_recent_updates();
         save_prompt_.frame(*session_);   // "Save changes to <name>?" and what waits on it
-        approvals_->frame(session_->session(), false, glfwGetTime());
 #if CALIPER_WITH_BUILDER
         // The same note in the instrument's status bar while the demo is open and no run is attached.
         blueprint_page_->set_status_note(
@@ -269,7 +268,6 @@ void CaliperApp::run(const caliper_host::StopRequest& stop) {
             blueprint_page_->set_run_again({});
         }
 #endif
-        chat_->frame(*session_);   // the side chat polls its agent
         note_blueprint_instruments();
         note_drops();
         if (frame_log_.on() && !pen_dir_.empty() && blueprint_ui_ && !blueprint_ui_->pen_phase().empty()) {
@@ -376,6 +374,9 @@ void CaliperApp::run(const caliper_host::StopRequest& stop) {
         workspace_events_.ring->publish_frame(caliper_builder::AppEvent{page_, project_name(), std::move(instrument), attached,
             attached ? live_.status().session : std::string(), attached ? live_managed_run_ : std::string()});
 #endif
+
+        approvals_->frame(session_->session(), false, glfwGetTime());
+        chat_->frame(*session_);   // The agent and the tray see the same decisions.
 
         // Jobs tray (§7.5), on every page while a job runs or a failure
         // is kept (pages/instrument_page.h): this frame's jobs and whether

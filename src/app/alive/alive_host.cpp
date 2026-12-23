@@ -1176,10 +1176,9 @@ void AliveHost::sync(const AliveHostFrameInput& in) {
     }
 
     // 6. Agent Presence from side chat + pending command approvals.
-    std::vector<caliper_builder::PendingApproval> pending_approvals;
-    if (in.session) {
-        pending_approvals = in.session->registry().pending_approvals();
-    }
+    const auto frame = in.session ? in.session->window_frame() : nullptr;
+    const std::vector<caliper_builder::PendingApproval> empty;
+    const auto& pending_approvals = frame ? frame->approvals->list->pending : empty;
     if (in.side_chat) {
         presence_ = summarize_agent_presence(in.side_chat->header(), in.side_chat->items(), pending_approvals);
     } else if (!pending_approvals.empty()) {

@@ -874,6 +874,39 @@ std::shared_ptr<const PreviewPage> Session::Impl::publish_preview(const ShownDoc
     return std::make_shared<const PreviewPage>(PreviewPage{view->id, std::move(read.blueprint), std::move(read.frame)});
 }
 
+blueprint::SourceResolver FrameCatalog::resolver(std::shared_ptr<const FrameCatalog> sources) {
+    return [sources = std::move(sources)](const std::string& id) -> std::optional<blueprint::ResolvedSource> {
+        if (!sources) return std::nullopt;
+        const auto it = sources->entries.find(id);
+        if (it == sources->entries.end()) return std::nullopt;
+        return FrameCatalog::source(it->second);
+    };
+}
+
+std::shared_ptr<const FrameApprovals> Session::Impl::read_approvals() {
+    auto list = registry->approval_snapshot();
+    if (published && published->approvals->list == list) return published->approvals;
+    auto next = std::make_shared<FrameApprovals>();
+    next->list = std::move(list);
+    for (const auto& p : next->list->pending) {
+        auto& review = next->reviews[p.approval];
+        const auto& inv = p.invocation;
+        review.rules = offers_rules(inv);
+        if (inv.name == "run.start" ||
+            (inv.name.rfind("run.", 0) != 0 && inv.name != "intervene.set" && inv.name != "intervene.clear")) continue;
+        const auto it = inv.args.find("run");
+        const auto target = it != inv.args.end() && it->is_string() ? it->get<std::string>() : std::string();
+        auto* runner = model_runner.load();
+        if (!target.empty() && target != kUserRunId && runner) {
+            for (const auto& run : runner->list())
+                if (run.id == target) review.script = run.script;
+        } else if (auto* run = run_control.load()) {
+            review.script = run->state().script;
+        }
+    }
+    return next;
+}
+
 std::shared_ptr<const FrameSnapshot> Session::Impl::publish_frame() {
     const ShownDocument shown = shown_document();
     PageRead read;
@@ -909,6 +942,7 @@ std::shared_ptr<const FrameSnapshot> Session::Impl::publish_frame() {
         staged_pages.reset();
         staged_inputs.reset();
     }
+    auto approvals = read_approvals();
     auto permissions = read_permissions();
     auto preview = publish_preview(shown);
     auto past = published ? published->history : nullptr;
@@ -927,7 +961,8 @@ std::shared_ptr<const FrameSnapshot> Session::Impl::publish_frame() {
         palette = std::move(next);
     }
     const std::uint64_t journal_seq = journal ? journal->last_seq() : 0;
-    if (published && published->permissions == permissions && published->preview == preview &&
+    if (published && published->approvals == approvals &&
+        published->permissions == permissions && published->preview == preview &&
         published->editor.document == editor.document && published->editor.page == editor.page &&
         published->history == past && published->history_job_open == moving &&
         published->catalog == palette && published->blueprint == read.blueprint && published->page == read.frame &&
@@ -939,6 +974,7 @@ std::shared_ptr<const FrameSnapshot> Session::Impl::publish_frame() {
     next->edit_version = published && published->editor.document == editor.document ? published->edit_version : next->sequence;
     next->editor = std::move(editor);
     next->permissions = std::move(permissions);
+    next->approvals = std::move(approvals);
     next->preview = std::move(preview);
     next->history = std::move(past);
     next->history_job_open = moving;

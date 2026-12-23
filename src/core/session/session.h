@@ -326,6 +326,15 @@ struct PermissionCodeRules {
     AgentRule first;
 };
 
+struct FrameApprovals {
+    std::shared_ptr<const ApprovalList> list;
+    struct Review {
+        bool rules = false;
+        std::string script;
+    };
+    std::map<std::string, Review> reviews;
+};
+
 // The status bar, settings and chat read one revision of the permissions.
 struct FramePermissions {
     AgentPermissionsFile active;

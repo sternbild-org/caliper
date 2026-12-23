@@ -115,7 +115,7 @@ struct ChatPane::Impl final : caliper_builder::ChatControl {
     ChatPaneSettings settings;
     bool started = false;
     std::unique_ptr<SideChat> chat;
-    std::vector<caliper_builder::PendingApproval> pending;   // as read while the registry was free
+    std::shared_ptr<const caliper_builder::ApprovalList> approvals;
     std::optional<ChatDraft> draft;   // a handoff that came before the chat was made
     caliper_builder::Session* session = nullptr;   // the app's, as of the last frame
     // The permissions file's notice as of its change serial, which no two
@@ -196,11 +196,13 @@ struct ChatPane::Impl final : caliper_builder::ChatControl {
             o.ollama_offer = current_ollama_agent();
         }
         SideChat::Hooks h;
-        h.pending_approvals = [this] { return pending; };
+        h.pending_approvals = [this] {
+            return approvals ? approvals->pending : std::vector<caliper_builder::PendingApproval>{};
+        };
         h.show_approval = hooks.show_approval;
         h.approval_outcome = [this](const std::string& id) -> std::string {
-            if (!session) return {};
-            const std::optional<caliper_builder::CommandResult> r = session->queue().approval_outcome(id);
+            if (!approvals) return {};
+            const auto r = approvals->outcome(id);
             if (!r) return {};
             if (r->ok) return "approved";
             if (r->error.code == caliper_codes::kCommandDenied) return "denied";
@@ -209,8 +211,8 @@ struct ChatPane::Impl final : caliper_builder::ChatControl {
             return "failed";
         };
         h.reissued_as = [this](const std::string& id) -> std::string {
-            if (!session) return {};
-            const std::optional<caliper_builder::CommandResult> r = session->queue().approval_outcome(id);
+            if (!approvals) return {};
+            const auto r = approvals->outcome(id);
             if (r && r->error.code == caliper_codes::kCommandNeedsApproval && r->approval != id) return r->approval;
             return {};
         };
@@ -377,8 +379,8 @@ void ChatPane::frame(AppSession& app) {
     }
     im.session = app.session();
     if (!im.chat) return;
-    // The pending approvals, read only while no long command holds the registry.
-    if (caliper_builder::Session* s = app.session(); s) im.pending = s->registry().pending_approvals();
+    const auto frame = im.session ? im.session->window_frame() : nullptr;
+    im.approvals = frame ? frame->approvals->list : nullptr;
     // The agent's commands that a mode or a rule let run without a card.
     for (const AppSession::Applied& a : app.take_applied())
         if (a.origin == "agent" && !im.agent_file.empty()) im.chat->applied(a.seq, a.name, a.allowed_by);

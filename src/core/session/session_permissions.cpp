@@ -557,15 +557,19 @@ void Session::end_chat_session() {
 }
 
 bool Session::approval_offers_rules(const CommandInvocation& parked) const {
+    return impl_->offers_rules(parked);
+}
+
+bool Session::Impl::offers_rules(const CommandInvocation& parked) {
     const AgentPrincipal who = agent_principal(parked);
     // rule_command_allowed() refuses the commands whose card is bound to
     // content and those that can run Python code (rule_runs_code()), the
     // loader commands included; the check of a Python loader at decision time
     // below stays as a second guard.
     if (who == AgentPrincipal::none || !rule_command_allowed(permission_rule_key(parked))) return false;
-    if (impl_->python_pending(Impl::invocation_key(parked))) return false;
-    std::lock_guard<std::mutex> lock(impl_->perm_mutex);
-    return who == AgentPrincipal::mcp || !impl_->rule_agent(who).empty();
+    if (python_pending(invocation_key(parked))) return false;
+    std::lock_guard<std::mutex> lock(perm_mutex);
+    return who == AgentPrincipal::mcp || !rule_agent(who).empty();
 }
 
 Error Session::allow_always(const CommandInvocation& parked, RuleScope scope) {

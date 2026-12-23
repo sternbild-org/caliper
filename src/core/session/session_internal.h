@@ -475,6 +475,8 @@ struct Session::Impl {
     bool runs_python(const CommandInvocation& inv);
     bool python_approved(const CommandInvocation& inv);
     bool is_bound(const std::string& key);
+    bool offers_rules(const CommandInvocation& parked);
+    std::shared_ptr<const FrameApprovals> read_approvals();
     bool python_pending(const std::string& key);
     std::string rule_agent(AgentPrincipal who) const;
     AgentMode mode_of(AgentPrincipal who) const;
