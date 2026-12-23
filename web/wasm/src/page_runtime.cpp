@@ -653,10 +653,8 @@ bool page_runtime_apply(const std::string& envelope_json, std::string* why) {
         p.group_loading = true;
         p.runtime.reset_data_scope();
     }
-    if (p.person) {
-        const auto& publication = p.mirror.frame_snapshot();
-        p.runtime.set_frame_snapshot(publication.blueprint, publication.page);
-    }
+    const auto& publication = p.mirror.frame_snapshot();
+    p.runtime.set_frame_snapshot(publication.blueprint, publication.page, !p.person);
     if (applied.frame) ++p.frames_applied;
     if (applied.frame || applied.reload_pieces) sync_notices(p, p.mirror.notices());
     if (caliper_audio::enabled() && (applied.frame || was_open != p.mirror.open_in_app()))

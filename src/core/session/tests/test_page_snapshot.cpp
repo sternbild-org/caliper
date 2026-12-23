@@ -352,6 +352,8 @@ TEST_CASE("page.snapshot gives the open instrument and leaves out the parts that
     const PageSnapshot held = f.snapshot({{"instrument", "run42"}, {"known_blueprint", first.blueprint_version}, {"cursor_step", 5}});
     REQUIRE(held.frame);
     CHECK(held.frame->page_step == std::optional<std::int64_t>(5));
+    REQUIRE(held.frame->shown.size() == held.frame->panels.size());
+    CHECK(held.frame->shown.front()->data() == held.frame->panels.front());
     CHECK(held.frame_version != moved.frame_version);
     CHECK(ok(*f.s, "cursor.get")["cursor"]["live"] == true);
 
@@ -596,6 +598,7 @@ TEST_CASE("page.snapshot reads a saved instrument that is not open as panel.data
     REQUIRE(loading.frame);
     REQUIRE_FALSE(loading.frame->panels.empty());
     CHECK(loading.frame->panels.front()->error.code == "resolve.busy");
+    CHECK(loading.frame->waiting_for_sources({"curves"}));
     f.finish_reads();
     const PageSnapshot saved = f.snapshot({{"instrument", "run42"}, {"known_frame", loading.frame_version}});
     CHECK_FALSE(saved.open_in_app);
@@ -608,6 +611,10 @@ TEST_CASE("page.snapshot reads a saved instrument that is not open as panel.data
     const PageFrame& fr = *saved.frame;
     // Each panel's data is what panel.data gives for the same saved instrument.
     REQUIRE(fr.panels.size() == parsed.blueprint.panels.size());
+    REQUIRE(fr.shown.size() == fr.panels.size());
+    CHECK_FALSE(fr.waiting_for_sources({"curves", "rows"}));
+    const auto known = f.snapshot({{"instrument", "run42"}, {"known_frame", saved.frame_version}, {"follow", true}});
+    CHECK_FALSE(known.frame);
     for (std::size_t i = 0; i < fr.panels.size(); ++i) {
         const std::string& id = parsed.blueprint.panels[i].id;
         CAPTURE(id);

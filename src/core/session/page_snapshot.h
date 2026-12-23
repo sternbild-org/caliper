@@ -81,9 +81,7 @@ struct PageFrame {
     // Every panel of the blueprint, in its order. Shared, because the session keeps the data of a
     // panel whose generation did not change for the next snapshot.
     std::vector<std::shared_ptr<const PanelData>> panels;
-    // The panels of the kinds that shown_by_snapshot() names, each in its form of the frame
-    // (shown_panel.h), in the order of the blueprint. Empty in a reading that is not the publication
-    // of the session: a page with its own cursor, and a saved instrument that is not open.
+    // The form of each panel, in blueprint order, also for a private cursor or a saved page.
     std::vector<std::shared_ptr<const ShownPanel>> shown;
     // A window supplies its visible panel IDs. A held panel already has a complete display.
     bool waiting_for_sources(const std::vector<std::string>& visible) const;

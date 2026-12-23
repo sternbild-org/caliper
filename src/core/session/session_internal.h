@@ -359,7 +359,7 @@ struct Session::Impl {
     void end_page_updates();
     std::shared_ptr<PageSnapshotCache> published_pages;
     std::shared_ptr<const FrameSnapshot> published;
-    std::shared_ptr<PageSnapshotCache> page_snapshots;
+    std::shared_ptr<PageSnapshotCache> page_snapshots, saved_pages;
     std::shared_ptr<PageInputs> page_inputs, saved_inputs;
     std::map<std::string, SnapshotNotice> page_notices;
     std::uint64_t notice_document = 0;

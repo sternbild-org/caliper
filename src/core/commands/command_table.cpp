@@ -2920,7 +2920,7 @@ CommandDescriptor page_snapshot_descriptor() {
         "blueprint with the workspace pieces it pins, and a frame of every panel's resolved data, the values of its "
         "states and controls, each panel's last pick, the cursor and the kept steps, the published resources at the "
         "cursor, the run's state and progress, what the loading surfaces read, and the panels' notices. "
-        "At the app cursor, the optional shown list gives each published panel's phase as loading, settled or held. "
+        "For each panel, the shown list gives the display phase as loading, settled or held. "
         "Each part has a version. Pass the versions you have as known_blueprint and known_frame. "
         "The response omits each part that did not change. With follow and known_frame, the request waits "
         "for a new frame of the open instrument at the app cursor or for session close. Omit cursor_step "

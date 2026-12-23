@@ -3292,7 +3292,7 @@ caliper_builder::ChainContext BlueprintRuntime::chain_context() const {
 }
 
 const caliper_builder::PageFrame* BlueprintRuntime::displayed_frame() const {
-    return page_matches_ && !blueprint_preview_ ? page_frame_.get() : nullptr;
+    return page_matches_ && !blueprint_preview_ && !local_input_ ? page_frame_.get() : nullptr;
 }
 
 BlueprintLiveHost BlueprintRuntime::instrument_host(const blueprint::Blueprint* shown) const {
@@ -3731,7 +3731,8 @@ void BlueprintRuntime::prepare_scene(Entry& e, const blueprint::Panel& shown, co
 }
 
 void BlueprintRuntime::set_frame_snapshot(std::shared_ptr<const caliper_builder::PageBlueprint> blueprint,
-                                          std::shared_ptr<const caliper_builder::PageFrame> frame) {
+                                          std::shared_ptr<const caliper_builder::PageFrame> frame, bool local_input) {
+    local_input_ = local_input;
     const bool blueprint_changed = blueprint != page_blueprint_;
     page_blueprint_ = std::move(blueprint);
     page_frame_ = std::move(frame);
@@ -3744,7 +3745,7 @@ void BlueprintRuntime::match_page() {
 }
 
 std::shared_ptr<const caliper_builder::ShownPanel> BlueprintRuntime::snapshot_panel(const blueprint::Panel& panel) const {
-    if (!displayed_frame() || !caliper_builder::shown_by_snapshot(panel.primitive)) return nullptr;
+    if (!page_matches_ || blueprint_preview_ || !page_frame_) return nullptr;
     for (const auto& shown : page_frame_->shown)
         if (shown && shown->panel() == panel.id) return shown;
     return nullptr;
@@ -3881,7 +3882,7 @@ void BlueprintRuntime::note_panel(const std::string& panel_id, PanelAnswer answe
 
 void BlueprintRuntime::open_page() {
     if (page_open_) return;
-    if (const auto* frame = displayed_frame(); frame && frame->waiting_for_sources(drawn_)) return;
+    if (page_matches_ && !blueprint_preview_ && page_frame_ && page_frame_->waiting_for_sources(drawn_)) return;
     // Each client can still wait for its own upload, scan or first draw.
     page_open_ = std::none_of(drawn_.begin(), drawn_.end(), [this](const std::string& id) {
         return panel_phase(id) == BlueprintPanelPhase::loading;

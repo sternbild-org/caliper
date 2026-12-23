@@ -333,7 +333,9 @@ BlueprintMirror::Applied BlueprintMirror::apply(const cb::PageSnapshot& s, bool 
                 });
             out.drop_override = reset_cursor && (s.frame->page_step || s.frame->page_live);
             out.pending |= out.drop_override;
-            if ((workspace_changed || run_changed) && blueprint_ && s.open_in_app && s.frame->load_state != "failed" &&
+            // Older hosts send only resolved data. A published page already states each phase.
+            if (s.frame->shown.empty() && (workspace_changed || run_changed) && blueprint_ && s.open_in_app &&
+                s.frame->load_state != "failed" &&
                 s.frame->load_state != "exited" && s.frame->load_state != "stopped") {
                 out.pending |= std::any_of(s.frame->panels.begin(), s.frame->panels.end(), [](const auto& data) {
                     if (!data) return false;
@@ -396,7 +398,7 @@ BlueprintMirror::Applied BlueprintMirror::apply(const cb::PageSnapshot& s, bool 
     }
     if (!s.frame) return out;
     const cb::PageFrame& f = *s.frame;
-    if (parts_->run.person && open_in_app_ && blueprint_) {
+    if (blueprint_) {
         if (!frame_.blueprint || frame_.blueprint->version != blueprint_version_) {
             auto page = std::make_shared<cb::PageBlueprint>();
             page->document = document_id_;

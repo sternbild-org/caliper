@@ -396,12 +396,26 @@ struct PageSnapshotCache {
     std::uint64_t identity = 0;
     std::shared_ptr<const PageFrame> frame;
     std::string frame_version;
-    // The publication of the session keeps the form of each panel of a moved kind (shown_panel.h), in
-    // the scope of one run and one document. A reading of a page with its own cursor keeps none.
-    bool tracks_panels = false;
-    std::string track_run;
-    std::uint64_t track_document = 0;
+    // A different document, run or private cursor cannot supply an earlier display.
+    std::uint64_t track_scope = 0;
     std::map<std::string, PanelTrack> tracks;
+
+    void show(PageFrame& frame, const blueprint::Blueprint& bp, const ChainContext& chain,
+              std::uint64_t scope, Mix& version) {
+        if (scope != track_scope) {
+            tracks.clear();
+            track_scope = scope;
+        }
+        for (auto it = tracks.begin(); it != tracks.end();)
+            it = bp.find_panel(it->first) ? std::next(it) : tracks.erase(it);
+        for (std::size_t i = 0; i < bp.panels.size(); ++i) {
+            const auto& panel = bp.panels[i];
+            PanelTrack& track = tracks[panel.id];
+            advance_panel(track, frame.panels[i], panel_option_values(panel, &chain));
+            frame.shown.push_back(track.shown);
+            mix_shown(version, *track.shown);
+        }
+    }
 };
 
 // The cursor of one reading: the cursor of the session, or the own cursor of a page, which holds a
@@ -459,26 +473,36 @@ CommandOutput Session::Impl::saved_page_snapshot(const CommandContext& ctx) {
     m.u64(page_live);
     Mix probe = m;
     for (const blueprint::Panel& p : saved.panels) probe.u64(panel_generation(saved, p.id, sources, &chain));
-    snap.frame_version = probe.hex();
-    if (known_frame != snap.frame_version) {
+    if (!saved_pages) saved_pages = std::make_shared<PageSnapshotCache>();
+    auto& cache = *saved_pages;
+    if (!cache.frame || cache.identity != probe.h) {
         PageFrame f;
         f.workspace_generation = workspace_generation;
         f.catalog_revision = revision;
         for (const blueprint::Panel& p : saved.panels)
             f.panels.push_back(PageInputs::resolve(saved_inputs, *jobs, saved, p.id, *store, options.resolve, sources, chain));
         for (const auto& data : f.panels) m.u64(data->generation);
-        snap.frame_version = m.hex();
+        // A feed can pin a newer generation on its first read.
+        cache.identity = m.h;
         if (!cursor.live) f.page_step = cursor.step;
         f.page_live = page_live;
-        snap.frame = std::move(f);
-    } else if (!snap.blueprint_text) {
-        return CommandOutput::ok(page_snapshot_json(snap));
+        b.str(snap.instrument);
+        b.u64(cursor.live);
+        b.i64(cursor.step);
+        b.u64(page_live);
+        cache.show(f, saved, chain, b.h, m);
+        cache.frame_version = m.hex();
+        cache.frame = std::make_shared<const PageFrame>(std::move(f));
     }
+    snap.frame_version = cache.frame_version;
+    const bool known = known_frame == snap.frame_version;
+    if (known && !snap.blueprint_text) return CommandOutput::ok(page_snapshot_json(snap));
     std::shared_ptr<const blueprint::Blueprint> pinned_blueprint;
     if (pinned) pinned_blueprint = std::make_shared<const blueprint::Blueprint>(std::move(saved));
     CommandOutput out = CommandOutput::ok(json::object());
-    out.deferred = std::make_shared<PageSnapshotWrite>(std::move(snap), nullptr, workspace, std::move(pinned_blueprint),
-                                                       known_blueprint, known_frame, PageAudience::viewer);
+    out.deferred = std::make_shared<PageSnapshotWrite>(std::move(snap), known ? nullptr : cache.frame, workspace,
+                                                       std::move(pinned_blueprint), known_blueprint, known_frame,
+                                                       PageAudience::viewer);
     return out;
 }
 
@@ -719,26 +743,14 @@ PageRead Session::Impl::read_page(PageSnapshotCache& c, const ShownDocument& sho
             m.u64(data->generation);
             m.u64(data->error.code == caliper_codes::kResolveBusy);
         }
-        if (c.tracks_panels) {
-            // A new run or another document replaces the input of each panel: each starts in loading.
-            if (c.track_run != run || c.track_document != d->id) {
-                c.tracks.clear();
-                c.track_run = run;
-                c.track_document = d->id;
-            }
-            for (auto it = c.tracks.begin(); it != c.tracks.end();) {
-                const blueprint::Panel* p = bp->find_panel(it->first);
-                it = p && shown_by_snapshot(p->primitive) ? std::next(it) : c.tracks.erase(it);
-            }
-            for (std::size_t i = 0; i < bp->panels.size(); ++i) {
-                const blueprint::Panel& p = bp->panels[i];
-                if (!shown_by_snapshot(p.primitive)) continue;
-                PanelTrack& track = c.tracks[p.id];
-                advance_panel(track, f.panels[i], panel_option_values(p, &chain));
-                f.shown.push_back(track.shown);
-                mix_shown(m, *track.shown);
-            }
+        Mix scope;
+        scope.str(run);
+        scope.u64(d->id);
+        if (page.own) {
+            scope.u64(page_live);
+            scope.i64(chain.cursor_step);
         }
+        c.show(f, *bp, chain, scope.h, m);
         for (const blueprint::StateVar& sv : bp->states) {
             blueprint::Reference ref;
             ref.kind = blueprint::Reference::Kind::state;
@@ -794,10 +806,7 @@ std::shared_ptr<const FrameSnapshot> Session::Impl::publish_frame() {
     const ShownDocument shown = shown_document();
     PageRead read;
     if (shown.blueprint) {
-        if (!published_pages) {
-            published_pages = std::make_shared<PageSnapshotCache>();
-            published_pages->tracks_panels = true;
-        }
+        if (!published_pages) published_pages = std::make_shared<PageSnapshotCache>();
         read = read_page(*published_pages, shown, PageCursor{});
     } else {
         // No instrument shows. The frame and the panel forms of the last one go.

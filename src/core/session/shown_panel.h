@@ -24,15 +24,6 @@ namespace caliper_builder {
 // The identity of a decoded payload within one document, run and catalog revision.
 std::uint64_t display_generation(const PanelData& panel);
 
-// The publication tracks every kind of panel in the instrument.
-inline constexpr bool shown_by_snapshot(blueprint::Primitive kind) {
-    return kind == blueprint::Primitive::heatmap || kind == blueprint::Primitive::image ||
-           kind == blueprint::Primitive::table || kind == blueprint::Primitive::histogram ||
-           kind == blueprint::Primitive::series || kind == blueprint::Primitive::points ||
-           kind == blueprint::Primitive::text || kind == blueprint::Primitive::scene ||
-           kind == blueprint::Primitive::ui;
-}
-
 // What a panel waits for, as the session knows it. The stages of the GPU of one client (upload, first
 // frame) belong to the draw of that client.
 struct PanelWait {
