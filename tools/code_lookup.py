@@ -324,23 +324,29 @@ def lookup(server, capabilities, args):
     if args.command == "callers":
         if capabilities.get("callHierarchyProvider") in (None, False):
             raise ValueError("This server does not support call hierarchy")
-        for item in server.request("textDocument/prepareCallHierarchy", place) or []:
+        items = server.request("textDocument/prepareCallHierarchy", place)
+        if not items:
+            raise ValueError("No function at this position. Use refs for another symbol.")
+        for item in items:
             for call in server.request("callHierarchy/incomingCalls", {"item": item}) or []:
                 for span in call["fromRanges"]:
                     yield call["from"]["uri"], span["start"], call["from"]["name"]
         return
 
-    if args.command in ("refs", "unused"):
-        # The server knows which declarations and definitions belong to the symbol.
-        place["context"] = {"includeDeclaration": args.command == "refs"}
-        result = server.request("textDocument/references", place)
-        if args.command == "unused" and not result:
-            # An empty result at whitespace gives no evidence of an unused symbol.
-            place["context"] = {"includeDeclaration": True}
-            if not server.request("textDocument/references", place):
-                raise ValueError("No symbol at this position")
-    else:
+    if args.command == "def":
         result = server.request("textDocument/definition", place)
+        if not result:
+            raise ValueError("No definition for this position")
+    else:
+        # The result includes the declaration, thus an empty one shows a wrong position and no unused symbol.
+        place["context"] = {"includeDeclaration": True}
+        result = server.request("textDocument/references", place)
+        if not result:
+            raise ValueError("No symbol at this position")
+        if args.command == "unused":
+            # The server knows which declarations and definitions belong to the symbol.
+            place["context"] = {"includeDeclaration": False}
+            result = server.request("textDocument/references", place)
     # A definition can be a single Location or a list of Locations.
     for loc in [result] if isinstance(result, dict) else result or []:
         yield loc["uri"], loc["range"]["start"], None

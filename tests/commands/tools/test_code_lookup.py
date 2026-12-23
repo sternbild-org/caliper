@@ -103,12 +103,15 @@ class CodeLookupTest(unittest.TestCase):
             ("warning", None, 5), ("information", "missing-includes", 5), ("hint", "unused-includes", 5),
         ])
 
-    def test_unused_rejects_a_position_without_a_symbol(self):
+    def test_position_without_a_symbol_is_no_empty_result(self):
         source = self.root / "test.cpp"
         source.write_text("  // blank\n")
-        args = SimpleNamespace(command="unused", file=source, line=1, col=1)
-        with patch.object(lookup.Server, "request", return_value=[]), self.assertRaisesRegex(ValueError, "No symbol"):
-            list(lookup.lookup(lookup.Server(None), {}, args))
+        for command, message in [("refs", "No symbol"), ("unused", "No symbol"),
+                                 ("callers", "No function"), ("def", "No definition")]:
+            args = SimpleNamespace(command=command, file=source, line=1, col=1)
+            with self.subTest(command=command), patch.object(lookup.Server, "request", return_value=[]), \
+                    self.assertRaisesRegex(ValueError, message):
+                list(lookup.lookup(lookup.Server(None), {"callHierarchyProvider": True}, args))
 
     def test_include_advice_reports_the_individual_edit_without_applying_it(self):
         source = self.root / "example.cpp"
