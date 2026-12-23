@@ -725,7 +725,7 @@ static std::optional<ConnectionEnd> connection_end(const NetSender& sender) {
     auto end = sender.last_close();
     if (!end) return std::nullopt;
     return ConnectionEnd{end->conn, end->requested ? end->requested->reason : end->reason,
-                         end->delivery == caliper_net::Delivery::Delivered, end->unsent_bytes};
+                         end->delivery == caliper_net::Delivery::Sent, end->unsent_bytes};
 }
 
 std::optional<ConnectionEnd> SessionImpl::last_close() const {

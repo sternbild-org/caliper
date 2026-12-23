@@ -1748,7 +1748,7 @@ TEST_CASE("regression: ControlsState::step() periodically broadcasts run.step an
     const auto end = sess.last_close();
     REQUIRE(end);
     CHECK(end->reason == CALIPER_NET_BYE_NORMAL);
-    CHECK(end->delivered);
+    CHECK(end->sent);
     CHECK(end->unsent_bytes == 0);
 }
 #endif

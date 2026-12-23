@@ -636,7 +636,7 @@ TEST_CASE("net/ws: shutdown drains socket backpressure before the peer close") {
     CHECK(messages == sent);
     const auto* end = Pump::find(final_events, Type::Closed);
     REQUIRE(end);
-    CHECK(end->delivery == Delivery::Delivered);
+    CHECK(end->delivery == Delivery::Sent);
     CHECK(end->unsent_bytes == 0);
     CHECK(a.server.connections() == 0);
 }
@@ -1181,7 +1181,7 @@ TEST_CASE("net/ws: a peer that reads after the close timer finds the goodbye and
     REQUIRE(end->requested);
     CHECK(end->requested->code == kCloseNormal);
     CHECK(end->requested->reason == reason);
-    CHECK(end->delivery == Delivery::Delivered);   // The local write result. The peer sent no answer.
+    CHECK(end->delivery == Delivery::Sent);   // The peer sent no answer.
     CHECK(end->unsent_bytes == 0);
 
     // The peer reads only now, up to the end of the stream.

@@ -835,7 +835,7 @@ public:
         e.initiated_here = initiated_here_;
         if (initiated_here_) e.requested = CloseRequest{close_code_, close_reason_};
         e.unsent_bytes = discarded_ + out_bytes_;
-        if ((close_written_ || http_output_) && !e.unsent_bytes) e.delivery = Delivery::Delivered;
+        if ((close_written_ || http_output_) && !e.unsent_bytes) e.delivery = Delivery::Sent;
         ev.push_back(std::move(e));
     }
 
