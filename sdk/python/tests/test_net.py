@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import ast
 import asyncio
+import collections
 import errno
 import gc
 import json
@@ -2803,6 +2804,67 @@ def test_both_senders_give_the_same_fields_of_a_close(mode, monkeypatch):
             server.abort()
             fields.append(set(server.stats()["last_close"]))
     assert fields[0] == fields[1]
+
+
+def test_no_call_reaches_the_ring_after_a_close_starts(server, monkeypatch):
+    """Another thread can continue its training during a close. The sender sends
+    what it had at the start of the close, thus new work cannot hold the end."""
+    x = torch.zeros(4)
+    caliper.series(x.mean(), name="loss")
+    before = server.ring.series["loss"].accepted
+    handed_over = server._handed_over
+    held = threading.Event()
+    trained = threading.Event()
+
+    def hold(busy):
+        held.set()
+        trained.wait()
+        return handed_over(busy)
+
+    monkeypatch.setattr(server, "_handed_over", hold)
+    closer = threading.Thread(target=server.close)
+    closer.start()
+    held.wait()                              # the pump saw the close and has not ended it
+    routed = caliper._series_tap, server._route in caliper._routes
+    caliper.series(x.mean(), name="loss")
+    caliper.series(1.0, name="late")
+    accepted = server.ring.series["loss"].accepted, "late" in server.ring.series
+    trained.set()
+    closer.join()
+    assert routed == (None, False)
+    assert accepted == (before, False)
+    assert server.closed
+
+
+def test_a_pump_pass_takes_only_the_series_values_that_it_found(server, monkeypatch):
+    """Another thread can give a value for each one that the pump takes. A pass must
+    still end, because the pump answers viewers and ends the server between two passes."""
+    class Fed(collections.deque):
+        taken = 0
+
+        def popleft(self):
+            item = super().popleft()
+            self.taken += 1
+            if self.taken < 100:             # a pass without an end stops here and fails below
+                self.append(item)
+            return item
+
+    caliper.series(0.0, name="loss")
+    st = server.ring.series["loss"]
+    pump_series = server.producer._pump_series
+    passes = []
+
+    def counted(state):
+        found, state.q.taken = len(state.q), 0
+        result = pump_series(state)
+        passes.append((found, state.q.taken))
+        return result
+
+    with server.ring.lock:
+        st.q = Fed([(1.0, time.monotonic_ns(), w.STAMP_ABSENT, time.time_ns())])
+        monkeypatch.setattr(server.producer, "_pump_series", counted)
+    server.close()
+    assert passes and all(taken == found for found, taken in passes), passes
 
 
 @pytest.mark.skipif(not NATIVE, reason="caliper._netio is not built")

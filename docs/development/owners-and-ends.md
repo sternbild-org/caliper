@@ -125,6 +125,8 @@ The code 1006 follows RFC 6455 section 7.1.5. With this code, the reason is one 
 
 The peer sends no receipt. A socket loss does not end a run. After a socket error, the Python sender counts only the output in its own queue, because asyncio clears its buffer before it reports the error.
 
+A close of a Python stream first takes the server away from the calls of the script. Another thread can continue its training, but its later values do not enter this stream. The close thus sends a fixed amount of work. The pump also takes in each pass only the values that it found at the start of the pass. As a result, it always comes to the requests of the viewers and to the end of the server.
+
 Three liveness rules end the link of a peer that is gone, and both senders apply them. The first is a PING with no PONG (`wire_pong_timeout_ms`). The second is blocked output with no progress (`ws_write_timeout_ms`). The third is a close frame with no answer (`ws_close_timeout_ms`). It is necessary because RFC 6455 section 5.5.1 permits no data message after a close frame, and PING is a data message.
 
 The close interval starts when the last byte left the sender, thus it never limits the delivery. At its end the sender closes the socket and does not cancel the data that left. A peer that reads later still finds BYE and the close frame. The record then has the first request, the code 1006 and `sent`, because the socket took all output.

@@ -1264,7 +1264,8 @@ class _Producer:
         got = False
         busy = False
         floats, stamps, stamp = [], [], 0
-        while q:
+        # Another thread can add values as fast as this loop takes them. The rest is for the next pass.
+        for _ in range(len(q)):
             item = q[0]
             if isinstance(item, tuple):
                 floats.append(item[0])
@@ -2232,6 +2233,7 @@ class NetServer:
         self._end(_wire.BYE_SHUTDOWN, abort=True)
 
     def _end(self, reason, message="", *, abort=False):
+        _close_admission(self)
         with self._end_lock:
             if self.closed:
                 return
@@ -2782,7 +2784,21 @@ def connect(url: str | None = None):
         return p.connect_hub(ws_url)
 
 
+def _close_admission(server: NetServer) -> None:
+    """Take the ring of ``server`` away from the calls of the script. The end then has
+    a fixed amount of work, even if another thread continues its training."""
+    import caliper
+    with caliper.LOCK:
+        route = getattr(server, "_route", None)
+        if route in caliper._extra_routes:
+            caliper._extra_routes.remove(route)
+            caliper._set_routes()
+        if caliper._series_tap == server.ring.tap:
+            caliper._series_tap = None
+
+
 def _unroute(server: NetServer) -> None:
+    """Forget ``server`` when it ended. Until then a second stop must still find it."""
     import caliper
     global _producer
     ctl = server.producer.controls
@@ -2791,10 +2807,5 @@ def _unroute(server: NetServer) -> None:
     with caliper.LOCK:
         if _producer is server:
             _producer = None
-        route = getattr(server, "_route", None)
-        if route is not None and route in caliper._extra_routes:
-            caliper._extra_routes.remove(route)
-            caliper._set_routes()
         if getattr(caliper, "_server", None) is server:
             caliper._server = None
-            caliper._series_tap = None
