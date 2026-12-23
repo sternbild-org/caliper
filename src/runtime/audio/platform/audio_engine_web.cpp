@@ -4,7 +4,7 @@
 
 namespace caliper_audio {
 struct AudioEngine::Impl {};
-AudioEngine::AudioEngine() = default;
+AudioEngine::AudioEngine(ClockNow) {}
 AudioEngine::~AudioEngine() = default;
 bool AudioEngine::set_clip(std::shared_ptr<const AudioClipData>, bool) { return false; }
 void AudioEngine::clear_clip() {}
