@@ -437,10 +437,20 @@ TEST_CASE("chat pane: the agent's command that waits for approval is one row, an
     CHECK(steps[0].count == 1);
     CHECK(steps[1].id == original.id);
     CHECK(steps[1].count == 2);
+    caliper_builder::CommandInvocation stale;
+    stale.name = "history.undo";
+    stale.expected_history_step = original.id;
+    auto refused = session.queue().submit(std::move(stale));
+    session.queue().drain();
+    CHECK(refused.get().error.code == "history.conflict");
+    CHECK(session.registry().history_state(1).undo.front().id == steps.front().id);
     REQUIRE(invoke(session, "history.undo", json::object()).ok);
     CHECK(session.open_blueprint()->blueprint.panels.size() == 2);
     REQUIRE(chat->undo_turn(1));
     CHECK(chat->undoable_turn() == 0);
+    CHECK(session.open_blueprint()->blueprint.panels.size() == 2);
+    session.queue().drain();
+    chat->update();
     CHECK(session.open_blueprint()->blueprint.panels.empty());
 
     // The agent ends: the app hears it, to stop an API it started for the chat.

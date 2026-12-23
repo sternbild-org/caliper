@@ -1226,6 +1226,9 @@ JobLeg CommandRegistry::advance_move(Move& m, JobControl* control, const Error& 
 CommandResult CommandRegistry::run_history_move(const CommandInvocation& inv, const Entry& entry, bool undo,
                                                 const std::vector<std::uint64_t>& expected) {
     const auto& stack = undo ? history_.undo_stack() : history_.redo_stack();
+    if (inv.expected_history_step && (stack.empty() || stack.back().id != *inv.expected_history_step))
+        return CommandResult::failure(inv.id, Error(caliper_codes::kHistoryConflict,
+                                                   "The change is no longer the last one."));
     // An approved history command checks that the steps it was approved for
     // are still the ones on top.
     for (std::size_t i = 0; i < expected.size(); ++i)
