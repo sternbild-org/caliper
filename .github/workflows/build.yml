@@ -792,8 +792,12 @@ jobs:
         with:
           mode: restore
       - uses: ./.github/actions/linux-dependencies
+      # The linux prefix also matches linux-asan and linux-tsan. Their
+      # instrumented objects cannot serve the release build.
       - id: sccache
         uses: ./.github/actions/compiler-cache
+        with:
+          configuration: linux-build
       # The CPU gate needs the builder and no GPU toolkit or Torch archive.
       - name: Configure
         env: &offline
