@@ -1,3 +1,4 @@
+#include "runtime/ui/control_press.h"
 #include "runtime/interface_engine/ui_live.h"
 
 #include "protocol/caliper_codes.gen.h"
@@ -102,6 +103,7 @@ struct UiLivePanel::Generation {
     UiPlotAppearanceHistory plots;
     UiDiagnostic error;
     UiFrameInput input;
+    std::string activation;
     nlohmann::json display_states = nlohmann::json::object();
     UiPanelDrawOutput output;
     std::set<std::string> state_reads;
@@ -174,7 +176,10 @@ struct UiLivePanel::Generation {
             backend.plot3d_store = &context->plots3d;
             backend.set_table_font(table_font ? table_font : ImGui::GetFont());
             backend.body_capture.start(*body);
+            ControlPress press;
+            if (!activation.empty()) press.offer(activation);
             result = vm.frame(input, backend);
+            if (!press.finish()) activation.clear();
             if (result.ok() && !service.stop) {
                 backend.body_capture.pause();
                 content = std::move(backend.body_capture);
@@ -348,6 +353,7 @@ void UiLivePanel::dispatch(const UiPieceContextScope& parent, const ImGuiViewpor
     job.min = min;
     job.max = max;
     job.output = {};
+    job.activation = ControlPress::panel_request(input.panel_id);
     job.collect = retry_;
     job.output.retried_after_gc = retry_;
     if (input.width <= 0) input.width = max.x - min.x;
@@ -518,6 +524,7 @@ void UiLivePanel::receive(ImGuiContext& display, UiPanelDrawOutput& out, Placeme
     }
     candidate_.pixels = std::move(pixels);
     candidate_.output = std::move(result);
+    candidate_.activation = std::move(job.activation);
     candidate_.sources = std::make_shared<UiFrameInput>(std::move(input));
     candidate_.display_states = std::move(job.display_states);
     candidate_.state_reads = std::move(job.state_reads);
@@ -615,6 +622,7 @@ void UiLivePanel::promote(ImVec2 min, const ImRect& surface, const UiFrameInput&
         if (!filter.skipped_mask_spaces.empty())
             provider_->skip_key_mask_merge(filter.skipped_mask_spaces);
     }
+    if (!filter.dropped_effects) ControlPress::acknowledge(candidate_.activation);
     shown_ = std::move(candidate_);
     candidate_ = {};
     std::vector<UiPieceOverlay> overlays;
