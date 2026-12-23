@@ -449,7 +449,7 @@ Two environment variables control the entries that need outside tools:
 
 The builder session in the app has its own entries. The entries that start the hidden app run with `CALIPER_AGENT_OFFLINE=1`. The hidden app takes scripted input through `CALIPER_TEST_BLUEPRINT_UI`.
 
-`caliper_builder_app` checks the startup message for Metal on macOS and Vulkan on supported Linux builds. It follows [GPU Tests](#gpu-tests) if the app reports no device. Other startup failures fail the test.
+`caliper_builder_app` and `caliper_agent_settings_app` check the startup message for Metal on macOS and Vulkan on supported Linux builds. They follow [GPU Tests](#gpu-tests) if the app reports no device. Other startup failures fail the test.
 
 | Entry | Coverage |
 |---|---|
@@ -459,9 +459,11 @@ The builder session in the app has its own entries. The entries that start the h
 | `caliper_app_save_new`, `caliper_app_save_dialog`, `caliper_app_save_open`, `caliper_app_save_close` | Save, discard and cancellation before a new instrument, a tab change or a window close. An old answer cannot affect a replacement draft. The frame can continue while a save waits for the workspace lock. |
 | `caliper_app_restore` | A second app process opens the project. The client checks the unsaved edits and both history stacks through undo and redo. |
 | `caliper_app_launch_agent`, `caliper_app_launch_reply` | A launch from the origin `mcp` or `agent`, through `POST /v0/instruments/{id}/launch` and `app.launch`. A launch over unsaved changes returns `PENDING_APPROVAL`. The test checks both MCP tokens and retrieves the decision with the private connection token. |
-| `caliper_widget_surface`, `caliper_widget_surface_gpu`, `caliper_widget_surface_agent`, `caliper_widget_app` | The inline surface of Caliper AI (`src/app/builder/inline_chat_surface.h`), headless, offscreen, with the real `caliper-agent` on a scripted model, and in the hidden app. The agent entry skips without `CALIPER_BUILDER_TEST_PYTHON`. |
+| `caliper_side_chat`, `caliper_side_chat_gpu`, `caliper_chat_pane`, `caliper_side_chat_app` | The side chat suites check agent calls, approvals and access to the API. The hidden app checks the journal, undo, permission files and live sources while the frame thread draws. |
+| `caliper_widget_surface`, `caliper_widget_surface_gpu`, `caliper_widget_surface_agent`, `caliper_widget_app` | The inline surface of Caliper AI (`src/app/builder/inline_chat_surface.h`), headless, offscreen, with the real `caliper-agent` on a scripted model, and in the hidden app. The app checks the preview commit, key isolation and exit at the prompt or preview. The agent entry skips without `CALIPER_BUILDER_TEST_PYTHON`. |
+| `caliper_agent_settings_app` | A change of model revokes the agent’s access in inline chat. The next prompt starts a new agent. This entry needs `CALIPER_BUILDER_TEST_PYTHON`. |
 | `caliper_approval_cards`, `caliper_approval_cards_app` | The approval cards (`src/app/builder/approval_cards.h`): Approve, Deny (`command.denied`), cancellation, conflict and destructive commands, then the same through the real `caliper-mcp` and `CALIPER_TEST_APPROVALS`. |
-| `caliper_builder_pane`, `caliper_builder_pane_gpu`, `caliper_builder_app` | The builder pane (`src/app/builder/builder_pane.h`), headless, offscreen with `caliper-builder-shot`, and as a whole build in the hidden app. |
+| `caliper_builder_pane`, `caliper_builder_pane_gpu`, `caliper_builder_app` | The builder pane runs headless and offscreen with `caliper-builder-shot`. The hidden app checks project changes, browser access and API commands during draw. |
 
 In `caliper_app_live_entropy`, a client checks the tensor shapes and reopens a saved instrument after another instrument starts. The client decodes the PNG files from `capture.frame` and `panel.render`. The case `caliper_app_live_second_stream` checks both replacement and refusal. After a refusal the catalog must still identify the first stream.
 
@@ -538,7 +540,7 @@ The ctest entry `caliper_programmable_graphics_acceptance` (`tests/acceptance/pr
 2. It opens a blueprint file of a foreign colleague with an inline piece. The program of that piece has the state `review`.
 3. It starts the run and pauses it while the agent builds. `piece_list` of the library holds `points@1` and the four library modules, and `piece_show` of `points` has a draw file.
 4. `piece_check` accepts both `digit_ring` and `confusion_grid`, and `piece_update` writes them as version 1.
-5. The agent creates the scene panels `digits` and `matrix`, the programs `digit_bars` and `confusion_view`, the loss and accuracy curves, the chart `class_scores` of the per-digit series and an intervention toggle, and sets the layout with `layout_set`. The blueprint holds no entity. After the run resumes, both halves of both programs give the event `compiled`.
+5. The agent creates the scene panels `digits` and `matrix`, the programs `digit_bars` and `confusion_view`, the loss and accuracy curves, the chart `class_scores` of the per-digit series and a button that pauses the run, and sets the layout with `layout_set`. The blueprint holds no entity. After the run resumes, both halves of both programs give the event `compiled`.
 6. `program_read` of `digit_bars` gives the ten digit metrics. Captures of `digits` and `matrix` differ from their empty captures in at least 2,000 pixels.
 7. As training progresses, probe accuracy rises well above uniform chance while the loss falls, and `cursor_set` scrubs between the first kept step and the live step.
 8. `selection_set` on a digit column gives the event `pick` with `digit`, `total`, `correct`, `errors` and `accuracy`. The state `digit` equals the picked digit, and the capture of `matrix` changes.
@@ -685,6 +687,7 @@ The control handles the press in that draw. An absent or disabled control keeps 
 The step uses no rectangle or pointer event. For a text field, use `press <field>` before `type <text>`. Use `key <chord>` for a keyboard shortcut.
 
 Separate steps with `;`. Wait for a published state, such as `page blueprint`, `pane focus rows` or `state paused`.
+Use `catalog <id>` to wait for a live source in the session catalog.
 Each driver reads the state from the last complete draw because a command can end before the next input pass.
 Keep pointer steps such as `click`, `menu`, `drag` and `select` in interface tests of input.
 A pointer step can depend on layout because the Jobs tray can move a target between draws.

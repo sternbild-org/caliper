@@ -24,6 +24,9 @@ namespace cb = caliper_builder;
 
 namespace {
 
+using SampleLimits = cb::CatalogSampleLimits;
+using EntryLimits = cb::CatalogLimits;
+
 CatalogEntry table_entry(const std::string& name, std::size_t columns = 2) {
     CatalogEntry e;
     e.kind = CatalogKind::table;
@@ -142,7 +145,7 @@ TEST_CASE("providers merge into one sorted list, and the filter applies to all")
     CatalogFilter two;
     two.limit = 2;
     auto cut = catalog.list(two);
-    CHECK(cut.entries.size() == 2);
+    CHECK(cut.entries.size() == two.limit);
     CHECK(cut.truncated);
     CHECK(cut.entries[1].id == "table:beta");
 }
@@ -194,6 +197,7 @@ TEST_CASE("a failing or throwing provider adds a warning and the others still an
     Catalog catalog;
     REQUIRE(catalog.add_provider("good", good).ok());
     REQUIRE(catalog.add_provider("failing", failing).ok());
+    const auto counted = catalog.revision();
     REQUIRE(catalog.add_provider("throwing", std::make_shared<ThrowingProvider>()).ok());
 
     const auto merged = catalog.list({});
@@ -207,7 +211,7 @@ TEST_CASE("a failing or throwing provider adds a warning and the others still an
     const auto missing = catalog.describe("table:nowhere");
     CHECK(missing.error.code == "catalog.provider_failed");
     CHECK(catalog.sample("table:nowhere", {}).error.code == "catalog.provider_failed");
-    CHECK(catalog.revision() > 0);  // a throwing revision() is skipped
+    CHECK(catalog.revision() == counted + 1);  // a throwing revision() is skipped, and the added provider is one change
 }
 
 TEST_CASE("faulty entries from a provider are dropped with a warning") {
@@ -242,7 +246,7 @@ TEST_CASE("a table sample gives its first rows, cuts long cells and makes every 
     auto memory = std::make_shared<InMemoryCatalogProvider>();
     json rows = json::array();
     for (int i = 0; i < 30; ++i) rows.push_back(json::array({std::to_string(i), i}));
-    rows[0][0] = std::string(2000, 'x');
+    rows[0][0] = std::string(SampleLimits::max_cell_bytes + 1, 'x');
     rows[1][1] = json::object({{"nested", true}});
     rows[2][1] = std::numeric_limits<double>::quiet_NaN();
     CatalogEntry e = table_entry("events");
@@ -257,11 +261,11 @@ TEST_CASE("a table sample gives its first rows, cuts long cells and makes every 
     const auto r = catalog.sample("table:events", request);
     REQUIRE(r.error.ok());
     const json j = cb::catalog_sample_to_json(r.sample);
-    CHECK(j["rows"].size() == 5);
+    CHECK(j["rows"].size() == request.limit);
     CHECK(j["truncated"] == true);
     CHECK(j["total_rows"] == 30);
     CHECK(j["cut_cells"] == 1);
-    CHECK(j["rows"][0][0].get<std::string>().size() == 1024);
+    CHECK(j["rows"][0][0].get<std::string>().size() == SampleLimits::max_cell_bytes);
     CHECK(j["rows"][1][1] == "{\"nested\":true}");
     CHECK(j["rows"][2][1] == "nan");
     CHECK(j["columns"].size() == 2);
@@ -273,7 +277,7 @@ TEST_CASE("a table sample gives its first rows, cuts long cells and makes every 
     CatalogSampleRequest bad;
     bad.limit = 0;
     CHECK(catalog.sample("table:events", bad).error.code == "catalog.bad_request");
-    bad.limit = 1001;
+    bad.limit = SampleLimits::max_rows + 1;
     CHECK(catalog.sample("table:events", bad).error.code == "catalog.bad_request");
     CatalogSampleRequest sliced;
     sliced.start = {0};
@@ -289,7 +293,8 @@ TEST_CASE("a feed sample gives its newest rows, oldest first") {
     e.title = "CPU Utilization";
     e.columns = std::vector<CatalogColumn>{{"seq", "BIGINT"}, {"t_ns", "BIGINT"}, {"value", "FLOAT"}};
     json rows = json::array();
-    for (int i = 1; i <= 10; ++i) rows.push_back(json::array({i, i * 100, 0.5 * i}));
+    const int count = 10;
+    for (int i = 1; i <= count; ++i) rows.push_back(json::array({i, i * 100, 0.5 * i}));
     REQUIRE(memory->put_table(e, rows).ok());
     Catalog catalog;
     REQUIRE(catalog.add_provider("feed", memory).ok());
@@ -298,25 +303,30 @@ TEST_CASE("a feed sample gives its newest rows, oldest first") {
     const auto r = catalog.sample("feed:sys.cpu.util", request);
     REQUIRE(r.error.ok());
     REQUIRE(r.sample.rows);
-    CHECK((*r.sample.rows)[0][0] == 8);
-    CHECK((*r.sample.rows)[2][0] == 10);
+    CHECK(r.sample.rows->size() == request.limit);
+    CHECK((*r.sample.rows)[0][0] == count - static_cast<int>(request.limit) + 1);
+    CHECK((*r.sample.rows)[request.limit - 1][0] == count);
 }
 
 TEST_CASE("a sample stops before 4 MiB of rows") {
     auto memory = std::make_shared<InMemoryCatalogProvider>();
-    CatalogEntry e = table_entry("wide", 8);
+    constexpr std::size_t columns = 8;
+    // All rows together are more than one sample holds.
+    static_assert(columns * SampleLimits::max_cell_bytes * SampleLimits::max_rows > SampleLimits::max_sample_json);
+    CatalogEntry e = table_entry("wide", columns);
     json rows = json::array();
-    const std::string cell(1024, 'w');
-    for (int i = 0; i < 1000; ++i) rows.push_back(json(std::vector<std::string>(8, cell)));
+    const std::string cell(SampleLimits::max_cell_bytes, 'w');
+    for (std::size_t i = 0; i < SampleLimits::max_rows; ++i)
+        rows.push_back(json(std::vector<std::string>(columns, cell)));
     REQUIRE(memory->put_table(e, rows).ok());
     Catalog catalog;
     REQUIRE(catalog.add_provider("memory", memory).ok());
     CatalogSampleRequest request;
-    request.limit = 1000;
+    request.limit = SampleLimits::max_rows;
     const auto r = catalog.sample("table:wide", request);
     REQUIRE(r.error.ok());
     CHECK(r.sample.truncated);
-    CHECK(r.sample.rows->size() < 1000);
+    CHECK(r.sample.rows->size() < request.limit);
     CHECK(r.sample.rows->dump().size() <= cb::CatalogSampleLimits::max_sample_json);
 }
 
@@ -386,17 +396,19 @@ TEST_CASE("providers are checked when they are added") {
     CHECK(catalog.add_provider("", std::make_shared<InMemoryCatalogProvider>()).code == "catalog.bad_provider");
     REQUIRE(catalog.add_provider("p0", std::make_shared<InMemoryCatalogProvider>()).ok());
     CHECK(catalog.add_provider("p0", std::make_shared<InMemoryCatalogProvider>()).code == "catalog.bad_provider");
-    for (int i = 1; i < 32; ++i)
+    for (std::size_t i = 1; i < SampleLimits::max_providers; ++i)
         REQUIRE(catalog.add_provider("p" + std::to_string(i), std::make_shared<InMemoryCatalogProvider>()).ok());
-    CHECK(catalog.add_provider("p32", std::make_shared<InMemoryCatalogProvider>()).code == "catalog.bad_provider");
+    CHECK(catalog.add_provider("p" + std::to_string(SampleLimits::max_providers),
+                               std::make_shared<InMemoryCatalogProvider>())
+              .code == "catalog.bad_provider");
     CHECK_FALSE(catalog.remove_provider("nobody"));
 
     CatalogFilter filter;
     filter.limit = 0;
     CHECK(catalog.list(filter).error.code == "catalog.bad_request");
-    filter.limit = 1001;
+    filter.limit = SampleLimits::max_list + 1;
     CHECK(catalog.list(filter).error.code == "catalog.bad_request");
     filter.limit = 10;
-    filter.prefix = std::string(300, 'p');
+    filter.prefix = std::string(EntryLimits::max_name + 1, 'p');  // a prefix is at most a name long
     CHECK(catalog.list(filter).error.code == "catalog.bad_request");
 }

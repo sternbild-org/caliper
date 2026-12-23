@@ -301,7 +301,8 @@ void ChatView::draw(const ImRect& pane_rect, const BlueprintLook& L, const ChatV
             bool hov = false;
             if (parts_.modes) {
                 ImGui::SetCursorScreenPos(pr.Min);
-                if (ImGui::InvisibleButton("##chat.permission", pr.GetSize())) mode_menu_open_ = true;
+                if (caliper_ui::pressed("chat:permission", ImGui::InvisibleButton("##chat.permission", pr.GetSize())))
+                    mode_menu_open_ = true;
                 hov = ImGui::IsItemHovered();
             }
             const bool loose = in.permission == "Allow all" || in.permission == "Accept edits";
@@ -374,7 +375,8 @@ void ChatView::draw(const ImRect& pane_rect, const BlueprintLook& L, const ChatV
         const std::string what = fit(L.ui, L.ui_size, note.empty() ? std::string("Saved, on until you end it") : note,
                                      lay.banner_end.x - m.gap - x);
         draw_str(dl, L.ui, L.ui_size, v2(x, b.Min.y + (b.GetHeight() - ui_h) * 0.5f), L.secondary, what);
-        if (parts_.modes && house_button("##chat.allow_all.end", rr(lay.banner_end), "End", "", false, false, L))
+        if (parts_.modes && caliper_ui::pressed("chat:end-allow-all",
+                house_button("##chat.allow_all.end", rr(lay.banner_end), "End", "", false, false, L)))
             actions.set_allow_all(false);
     }
 
@@ -540,8 +542,9 @@ void ChatView::draw(const ImRect& pane_rect, const BlueprintLook& L, const ChatV
                         if (it.turn == undo_turn_number && undo_turn_number) {
                             place(m.button, [&](ImVec2 p) {
                                 const float width = std::ceil(2.0f * m.button_pad + extent(L.ui, L.ui_size, "Undo").x);
-                                if (house_button("##turn.undo", ImRect(v2(p.x + w - width, p.y), v2(p.x + w, p.y + m.button)),
-                                                 "Undo", "", false, false, L)) actions.undo_turn(it.turn);
+                                const ImRect button(v2(p.x + w - width, p.y), v2(p.x + w, p.y + m.button));
+                                if (caliper_ui::pressed("chat:undo", house_button("##turn.undo", button, "Undo", "", false, false, L)))
+                                    actions.undo_turn(it.turn);
                             });
                         }
                         break;
@@ -993,7 +996,9 @@ void ChatView::draw(const ImRect& pane_rect, const BlueprintLook& L, const ChatV
         const char* words[] = {"Ask", "Accept edits", "Read only"};
         for (int i = 0; i < 3; ++i) {
             const ImVec2 p = ImGui::GetCursorScreenPos();
-            if (ImGui::Selectable((std::string("##mode.") + names[i]).c_str(), now == words[i], 0, v2(cw, lh)))
+            const auto label = std::string("##mode.") + names[i];
+            if (caliper_ui::ControlPress::item(std::string("chat:mode:") + names[i], label.c_str(),
+                    [&](auto id) { return ImGui::Selectable(id, now == words[i], 0, v2(cw, lh)); }))
                 actions.set_permission_mode(names[i]);
             draw_str(ImGui::GetWindowDrawList(), L.ui, L.ui_size, v2(p.x + std::round(4.0f * s), p.y + (lh - ui_h) * 0.5f),
                      now == words[i] ? L.accent : L.text, words[i]);
@@ -1005,7 +1010,9 @@ void ChatView::draw(const ImRect& pane_rect, const BlueprintLook& L, const ChatV
         {
             const ImVec2 p = ImGui::GetCursorScreenPos();
             const bool on = now == "Allow all";
-            if (ImGui::Selectable("##mode.allow_all", on, 0, v2(cw, lh))) actions.set_allow_all(!on);
+            if (caliper_ui::ControlPress::item("chat:mode:allow_all", "##mode.allow_all",
+                    [&](auto id) { return ImGui::Selectable(id, on, 0, v2(cw, lh)); }))
+                actions.set_allow_all(!on);
             draw_str(ImGui::GetWindowDrawList(), L.ui, L.ui_size, v2(p.x + std::round(4.0f * s), p.y + (lh - ui_h) * 0.5f),
                      L.accent, on ? "End Allow all" : "Allow all");
         }

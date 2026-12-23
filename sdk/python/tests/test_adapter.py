@@ -3,6 +3,7 @@ restored, so that a restored run continues exactly as the original, the loss tap
 the export, sync point and hooks of the producer runtime, and the probe that is not available yet."""
 from __future__ import annotations
 
+from collections import Counter
 import io
 
 import pytest
@@ -129,10 +130,12 @@ def test_hooks_call_back_and_come_off():
             lambda: steps.append(1))
     a.before_write(lambda: writes.append(1))
     x, y = torch.randn(5, 6), torch.randn(5, 1)
-    _steps(net, opt, x, y, 2)
-    assert outs[:4] == ["0", "1", "2", ""] and len(outs) == 8
-    assert ("0.weight", torch.Size([12, 6])) in grads and len(grads) == 8
-    assert steps == [1, 1] and writes == [1, 1]
+    ran = 2
+    _steps(net, opt, x, y, ran)
+    # Each step calls every module once, the network itself last, and gives each parameter one gradient.
+    assert outs == ["0", "1", "2", ""] * ran
+    assert Counter(grads) == Counter({(name, p.shape): ran for name, p in net.named_parameters()})
+    assert steps == writes == [1] * ran
     a.unhook(net)
     a.unhook(opt)
     outs.clear(), grads.clear(), steps.clear(), writes.clear()

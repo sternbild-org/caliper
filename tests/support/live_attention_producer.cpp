@@ -403,12 +403,14 @@ std::string write_stream_file(const std::string& dir, uint16_t port, const std::
                   {"views", views}});
     const std::string path = folder + "/" + std::to_string((long)getpid()) + ".json";
     const std::string text = f.dump() + "\n";
-    const int fd = ::open(path.c_str(), O_WRONLY | O_CREAT | O_TRUNC, 0600);
+    // The file gets its name after its last byte, so a reader never sees a part of it.
+    const std::string part = path + ".part";
+    const int fd = ::open(part.c_str(), O_WRONLY | O_CREAT | O_TRUNC, 0600);
     if (fd < 0) return {};
     const bool ok = ::write(fd, text.data(), text.size()) == (ssize_t)text.size();
     ::close(fd);
-    if (!ok) {
-        ::unlink(path.c_str());
+    if (!ok || std::rename(part.c_str(), path.c_str()) != 0) {
+        ::unlink(part.c_str());
         return {};
     }
     return path;
@@ -464,7 +466,10 @@ int main(int argc, char** argv) {
         auto next = std::chrono::steady_clock::now();
         uint64_t step = 0;
         while (!g_stop && !p.closed()) {
-            p.poll(5);
+            // The poll returns at an event of the connection or when the next step is due. A stop signal ends the
+            // loop at the latest then.
+            const auto due = std::chrono::ceil<std::chrono::milliseconds>(next - std::chrono::steady_clock::now());
+            p.poll((int)std::max<int64_t>(0, due.count()));
             if (std::chrono::steady_clock::now() < next) continue;
             next += period;
             model.step(++step);
