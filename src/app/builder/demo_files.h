@@ -1,9 +1,10 @@
 #pragma once
 
+#include "app/shell/demo_workspace.h"
+
 #include <filesystem>
 #include <functional>
 #include <map>
-#include <set>
 #include <string>
 
 namespace caliper_host {
@@ -39,14 +40,12 @@ bool has_staged_removals(const std::filesystem::path& root, const std::filesyste
 void resolve_demo_removals(const std::filesystem::path& root, const std::filesystem::path& workspace,
                            const DemoFileNote& on_note = {});
 
-// Copies `files` from `source` into `workspace` under `demos_root` and records each digest in the bundled
-// file list. An update replaces a file only when it still has its listed digest or holds the new bundled bytes
-// already (left by an update that stopped early); any other content skips its group. An instrument that
-// the old list names and the new bundle does not have is deleted when its folder is unchanged, and stays in
-// place as the person's instrument when it is not. Without a list, nothing is deleted.
-bool publish_demo_files(const std::filesystem::path& source, const std::filesystem::path& demos_root,
-                        const std::filesystem::path& workspace, const std::set<std::filesystem::path>& files,
-                        const std::set<std::filesystem::path>& folders, std::string* error,
-                        const std::function<void(const std::string&)>& on_skip, const DemoFileNote& on_note = {});
+// Publish the bundle to <demos_root>/<demo.id>/workspace. The previous
+// digest list protects local edits from replacement or removal. A caller
+// that needs only the result can omit diagnostics and progress reports.
+bool materialize_demo_workspace(const BuiltInDemo& demo, const std::string& demos_root,
+                                std::string* workspace_out, std::string* err = nullptr,
+                                const std::function<void(const std::string&)>& on_skip = {},
+                                const DemoFileNote& on_note = {});
 
 }  // namespace caliper_host

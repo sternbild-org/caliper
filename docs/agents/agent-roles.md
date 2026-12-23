@@ -17,13 +17,21 @@ Both roles act on Caliper App through the command layer, and Caliper AI hands la
 
 Both roles speak the Agent Client Protocol (ACP) to the app. Thus the app shows their messages, thoughts, and tool calls in the same way, and a Stop control cancels either role.
 
-Both roles act on the app through its command layer. Every blueprint edit is a command. The app validates each command against the blueprint format, records it in the workspace journal, and lets you undo it. Commands that delete or overwrite saved data, or execute a loader, require your approval in the app. An edit to the open blueprint waits for your review with its diff unless you turn review off. Because the command layer enforces review, this rule holds for every agent, and it also holds for outside agents that use Caliper MCP.
+Both roles act on the app through its command layer. Every blueprint edit is a command. The app validates blueprint edits and records undoable edits in the workspace journal. Approval depends on the command, the permission mode and any applicable rule. In Allow all, a copy, a rename, a removal or an overwrite of a saved instrument still requires approval. In Ask mode, an ordinary edit to the open blueprint waits for review unless a session rule or a saved rule permits it. The inline prompt shows a preview for acceptance. Side chat and outside clients use their respective permission modes.
 
-The app identifies each command sender from the request token, not from request headers. Commands with the token in `api.json` from Caliper API require review. Commands from the chat agent and Caliper AI use separate tokens and also require review. Only your session token runs commands without review. The app prints it when the HTTP interface starts, or reads it from your token file (`--api-token-file`). The app writes that session token to no file ([Caliper API](http-api.md#command-origin)).
+The app identifies each command sender from the request token, not from request headers. Commands with the token in `api.json` use the MCP permission mode. Chat and inline sessions receive separate tokens. The chat uses its permission mode and the inline prompt uses preview acceptance. Reads and permitted edits can run without a card. The app prints your session token when the HTTP interface starts, or reads it from your token file (`--api-token-file`). The app writes this token to no file ([Caliper API](http-api.md#command-origin)).
 
 You review a pending change on its approval card. The card opens in a strip at the bottom of the window, above the jobs tray, on any page. It shows the command, its target, and the origin badge (`MCP agent`, `Side chat`, `Widget agent`, `API`, `App`, or `Caliper Web`). For example, a card can show "panel.patch · Loss and accuracy". For a blueprint edit, it shows each changed key with its old and new values, the validator warnings, and the full diff under Diff. For saved data, it shows what the command would overwrite or delete, such as "Instrument run42-dashboard overwritten".
 
-The card also shows the time limit, two minutes at most. On the blueprint page, the target panel carries a REVIEW mark. Approve applies the exact change that the card shows. It refuses the change if a newer blueprint edit alters the meaning of the change. Deny rejects the request, and the app withdraws a request that expires. Activity records each request when it starts and when it ends.
+The card has no time limit. On the blueprint page, the target panel carries a REVIEW mark.
+Approve applies the change that the card shows. Deny rejects the request.
+If the content changes, Caliper can ask for a new review.
+The card also closes if the command or session ends.
+Activity records the request and its answer.
+
+The agent gets an approval ID at once.
+The [approval events](run-control-and-events.md#approval-events) give each client the same request and decision.
+The agent reads the output with `approval_result`.
 
 Both roles share one journal and one undo history, and their commands run one at a time in one order. An agent produces data (blueprints and loaders), never code that runs in the app process. The [Trust Model](../instruments/trust-model.md) explains why that rule matters.
 
@@ -64,10 +72,10 @@ For Claude, create a key in the Claude Console. The app stores the key in the ma
 
 Both roles can use a local model on your own machine. Local operation costs nothing per request, but your computer performs the inference.
 
-- **Side chat:** Runs any ACP agent with any model that the agent supports, local models included. The app needs no extra setup. One example is opencode with a model from Ollama.
+- **Side chat:** On macOS and Linux, side chat can start an ACP agent that supports the selected model. The app needs no extra setup. One example is opencode with a model from Ollama.
 - **Caliper AI:** Offers presets for Ollama and LM Studio without a key in its settings. A model must support tool calls to drive the app, and **Probe** checks both tool calls and image input. [Caliper AI Conformance](inline-chat-conformance.md) lists model results on the test tasks.
 
-A local model shares hardware with everything else on your computer. On a Mac, it shares the GPU and memory with a training run that streams into the app, and both slow down. The Caliper AI settings and the ⌘K prompt show Shared GPU while a live run attaches. The side chat header shows the same tag after you mark the chat agent with **Local model** in the agent picker. Because the app cannot detect where an external agent's model runs, [GPU Sharing](inline-chat-setup.md#gpu-sharing) gives advice for that case.
+A local model shares hardware with everything else on your computer. On a Mac, it shares the GPU and memory with a training run that streams into the app, and both slow down. While a live run is attached, settings show Shared GPU for a loopback preset. The ⌘K prompt shows the same notice if the app can start that preset. The side chat header shows the same tag after you mark the chat agent with **Local model** in the agent picker. Because the app cannot detect where an external agent's model runs, [GPU Sharing](inline-chat-setup.md#gpu-sharing) gives advice for that case.
 
 ## Privacy
 
@@ -92,7 +100,7 @@ Caliper App controls which agent commands wait on approval cards through four mo
 | `ask` | `Ask` | Default mode. Open-blueprint edits, saved-data changes, and code execution wait on a card. |
 | `accept_edits` | `Accept edits` | Open-blueprint edits apply at once. Other governed commands still wait on a card. |
 | `read_only` | `Read only` | Permits reads, dry runs, and preview edits. Refuses every other change. |
-| `allow_all` | `Allow all` | Runs governed commands without a card, except saved-instrument overwrites and unsaved-blueprint replacements. |
+| `allow_all` | `Allow all` | Runs governed commands without a card. A copy, a rename, a removal or an overwrite of a saved instrument and the replacement of a blueprint with unsaved changes still wait for your card. |
 
 The app stores modes and saved allow rules in `agent-permissions.json` inside the app-data folder. That JSON file holds `version` (`1`), `modes.chat`, `modes.mcp`, and `rules` entries that pair an `agent` identifier with a `command`. Caliper App checks this file once per frame and before each governed command, then reloads changes from disk without a restart.
 
@@ -102,10 +110,10 @@ When an external edit changes `agent-permissions.json` on disk, the side chat sh
 
 ## Chat Handoff
 
-Caliper AI hands a request to the side chat in three cases:
+Use **Ask in chat** to send a draft to the side chat. These are examples.
 
 - You choose **Ask in chat** in its prompt.
 - The request goes beyond one target, such as a new instrument, a loader, project code, or a long explanation. The agent says so and offers **Ask in chat**.
-- No provider is set up, or the chosen model lacks tool support. In that case, ⌘K offers only **Ask in chat**.
+- No provider is set up, or the chosen model lacks tool support. In that case, ⌘K can offer **Setup** and **Ask in chat**.
 
-The side chat receives your request together with what Caliper AI knew. This context holds the blueprint fragment of the target, the schema and sample of its data, your selection, and a panel image when the chat agent accepts images. It also holds the conversation so far, with the proposed change marked as not applied. You see the whole message in the side chat, and the chat agent continues from there.
+The side chat receives your request together with what Caliper AI knew. This context holds the blueprint fragment of the target, the schema and sample of its data, your selection, and a panel image when the chat agent accepts images. It also holds the conversation so far, with the proposed change marked as not applied. The message appears as a draft in the side chat. Send it to continue with the chat agent.

@@ -1,19 +1,14 @@
 # GPU Programs
 
-An agent that uses Caliper MCP (`caliper-mcp`) can write a WGSL program that runs on the GPU over a live tensor of a training script. The program draws new geometry in a scene panel or new pixels in an image panel. The script runs a program in its own process on the tensor in place, and the program never writes the tensor. A program runs only in a build of Caliper App that includes the WGSL compiler library, enabled from source with `CALIPER_WGSL_FROM_SOURCE=ON`. [Run Control and Events](run-control-and-events.md) describes the intervention tools and toggle control that pair with this feature.
+An agent that uses Caliper MCP (`caliper-mcp`) can write a WGSL program that runs on the GPU over a live tensor of a training script. The program draws new geometry in a scene panel or new pixels in an image panel. The script runs a program in its own process on the tensor in place, and the program never writes the tensor. A program runs only in a build of Caliper App that includes the WGSL compiler library, enabled from source with `CALIPER_WGSL_FROM_SOURCE=ON`. [Run Control and Events](run-control-and-events.md) describes the intervention tools that pair with this feature.
 
 ## Tools
 
 Each command maps to one Caliper MCP tool with the first dot of its name replaced by `_`, such as `program_create`. The first three commands edit the open blueprint and produce a diff, one undo step, and a journal entry, as panel commands do.
 
-| Command | Arguments | Function |
-|---|---|---|
-| `program.create` | The keys of a program declaration, `dry_run` | Adds a program to the open blueprint |
-| `program.patch` | `id`, a merge patch, `dry_run` | Changes a program and checks it again |
-| `program.remove` | `id` | Removes a program |
-| `program.status` | `id` | Returns the state of each program |
+[GPU Program Commands](../reference/mcp-commands.md#gpu-program-commands) lists the arguments, and [Tools](mcp-server.md#tools) says where to read the nested keys and the result. `program.create` adds a program, `program.patch` changes it and checks it again, and `program.remove` removes it. `program.status` reads the state of each program.
 
-The app sends each program of the open blueprint to the script that it is attached to. It sends them again after each new attachment. Without an attached script, the state of a program is `waiting`. The person's own agent needs no review card for a program, because the sandbox is always on and the panel shows the source. The review settings of the other blueprint edits apply to these edits.
+The app sends each program of the open blueprint to the script that it is attached to. It sends them again after each new attachment. Without an attached script, the state of a program is `waiting`. The [review rules](http-api.md#command-origin) for blueprint edits also apply to program edits.
 
 ## Linux CUDA Inputs
 
@@ -37,7 +32,7 @@ A program has one compute pass with one dispatch. Its declaration holds the WGSL
 | `workgroups` | Dispatch counts `[x, y, z]` for the compute pass |
 | `limits` | `time_ms`, `memory_mb` and `every`, each optional |
 
-An input names a tensor of the script. The name is a parameter name of `model.named_parameters()`, such as `0.weight`. A parameter name with `.grad` added is its gradient, and a module name with `.act` added is the last output of the module. Script tensors published with `caliper._publish` also bind through `live:<name>`. Script-only tensors stay inside the script process and do not appear in `catalog_list` or `catalog_describe` until a `tensor` or `pixels` program publishes `live:program.<id>`. The program declares each input at `@group(0)` in order as `var<storage, read>`, and missing inputs keep the state `waiting`.
+An input names a tensor of the script. The name is a parameter name of `model.named_parameters()`, such as `0.weight`, or a buffer name of `model.named_buffers()`. A parameter name with `.grad` added is its gradient, and a module name with `.act` added is the last output of the module. Script tensors published with `caliper._publish` also bind through `live:<name>`. Script-only tensors stay inside the script process and do not appear in `catalog_list` or `catalog_describe` until a `tensor` or `pixels` program publishes `live:program.<id>`. The program declares each input at `@group(0)` in order as `var<storage, read>`. An input that has no tensor yet keeps the state `waiting`, and a name that the script does not have gets `program.unknown_input`.
 
 A geometry output draws as one entity of a scene panel. It has the keys `panel`, `entity` (`programs/<id>` when absent), `part` (`points` or `lines`), `max_count` (at most 1,000,000), `arrays` and an optional `style` with `colormap`, `vmin` and `vmax`. The program declares each array of `arrays` as `var<storage, read_write>`, and also a counter `count: atomic<u32>`. The runtime sets the counter to zero before each pass, and the first `count` items of each array are valid after it. The array `positions` is necessary, with three floats for each item. The arrays `colors` (one packed RGBA8 value for each item), `values` (one float for each item) and `radii` (points only) are optional.
 
@@ -66,52 +61,37 @@ The sandbox is always on. The same checks run in the editor before an edit, and 
 7. The output buffers and the bound tensors are inside `memory_mb`.
 8. The frame validation of the graphics layer checks the bind groups and the dispatch.
 
-A program has no file access, no network access and no access to a tensor that it does not declare. The runtime measures the GPU time of each pass. A pass over `time_ms` does not stop a program. A browser does the same with a page whose frame work is long: `requestAnimationFrame` calls the page at a lower rate, and the browser does not stop the page. A stated `time_ms` is the wish of the program for its GPU time in each pass interval of the cadence. When the median of the last three passes is above `time_ms`, the program runs in one pass interval of `ceil(median / time_ms)`. A median of three is the smallest odd median that one slow pass, such as a cold first pass, cannot move, thus the program has its first three passes before its rate can change. For example, with a cadence N of 4 steps, a `time_ms` of 4 and a median pass of 9 ms, the program runs in one pass interval of 3, that is every 12 steps. Its average GPU time in each pass interval is then 3 ms. It continues to run with the warning `program.slow_pass` when that rate is below the rate that its `every` and the cadence give it, and its rate comes back when its passes are faster. A program without `time_ms` has no wish of its own and follows the cadence alone. Caliper waits for each pass until the GPU ends it, with no clock of its own. Thus a long pass holds its training step. A hung device stalls the training's own GPU work in the same way, because PyTorch blocks on that work too. When the driver ends the command buffer of a pass with an error, such as a GPU fault, the pass does not count as a run, and its outputs keep the last run. The status gets the error `program.pass_failed` with the text of the driver (the error domain and code, and the state of each encoder), and the program runs again at its next pass. When the error says that the process lost the device (Metal's access revoked or device removed), every program stops on that runtime. The library then makes a new runtime and compiles the programs again at their next pass, and until then each one waits with the error `program.device_lost` and the change `failed`. When no new runtime can be made, every program stops with `program.device_lost`.
+A program has no file access, no network access and no access to a tensor that it does not declare. The runtime measures the GPU time of each pass.
+
+A pass over `time_ms` does not stop a program. A browser does the same with a page whose frame work is long: `requestAnimationFrame` calls the page at a lower rate, and the browser does not stop the page. A stated `time_ms` is the wish of the program for its GPU time in each pass interval of the cadence. The script uses `ceil(median / time_ms)` as a slowdown factor if the median of the last three passes exceeds `time_ms`. The declared interval and the maximum interval also limit the rate. The program needs three measured passes before this rule can change its rate.
+
+For example, suppose N is 4 steps, `every` is 1 and `time_ms` is 4. A median of 9 ms gives a factor of 3 and a nominal interval of 12 steps. The estimated cost per cadence interval is 9 ms divided by 3, or 3 ms. The warning `program.slow_pass` appears if the factor reduces the rate below the rate from `every` and the cadence. Without `time_ms`, the cadence and the declared `every` still apply.
+
+Caliper waits for each pass until the GPU ends it, with no clock of its own. Thus a long pass holds its training step. A hung device stalls the training's own GPU work in the same way, because PyTorch blocks on that work too. When the driver ends the command buffer of a pass with an error, such as a GPU fault, the pass does not count as a run, and its outputs keep the last run. The status gets the error `program.pass_failed` with the text of the driver (the error domain and code, and the state of each encoder), and the program runs again at its next pass. When the error says that the process lost the device (Metal's access revoked or device removed), every program stops on that runtime. The library then makes a new runtime and compiles the programs again at their next pass, and until then each one waits with the error `program.device_lost` and the change `failed`. When no new runtime can be made, every program stops with `program.device_lost`.
 
 ## Errors
 
 Each error has a code and one plain sentence. A message that comes from the compiler also has a line and a column in the source that the agent sent.
 
-| Code | Cause |
-|---|---|
-| `program.exists`, `program.not_found` | The id is already there, or is not there |
-| `program.bad_target` | The panel is not a scene panel, or the blueprint has no such panel |
-| `program.too_large`, `program.over_limits` | A size, a count or a limit is above its maximum |
-| `program.directive_not_allowed` | The source has a directive |
-| `program.compile_failed` | The compiler refused the source, or the entry point is named `main` |
-| `program.no_entry` | The source has no compute entry point, or not the named one |
-| `program.binding_undeclared`, `program.output_mismatch` | A binding is not declared, or an output has the wrong kind or access |
-| `program.writes_input` | An input is not `var<storage, read>` |
-| `program.compiler_unavailable` | The build has no WGSL compiler library |
+[GPU Programs](../reference/refusal-codes.md#gpu-programs) in Refusal Codes lists the codes.
 
-Without the compiler library, `program.create` applies the edit with the warning `program.not_checked`, and no program runs. A host reports these codes in the status item and in a `program` event: `program.unknown_input`, `program.import_refused`, `program.over_memory`, `program.layer_refused`, `program.over_budget`, `program.slow_pass`, `program.pass_failed`, `program.device_lost` and `program.unavailable`.
+Without the compiler library, `program.create` applies the edit with the warning `program.not_checked`, and no program runs. A host reports its codes in the status item and in a `program` event. The common codes are `program.unknown_input`, `program.import_refused`, `program.over_memory`, `program.layer_refused`, `program.over_budget`, `program.slow_pass`, `program.pass_failed`, `program.device_lost` and `program.unavailable`.
 
 ## Program Status
 
-`program.status` returns `programs`, and each item has the same keys. The key `host` is `script` for a program, `viewer` for the draw half of a piece, and `none` for an item that no host runs.
-
-| Key | Value |
-|---|---|
-| `id`, `kind`, `host`, `state` | The id, the kind (`geometry`, `pixels`, `tensor`, `operator` or `piece`), the `host` role and the state (`waiting`, `review`, `compiled`, `running`, `refused` or `stopped`) |
-| `every`, `every_min` | The steps between two passes of the program, which is the shared cadence N or a multiple of N for a larger declared `every` or for a lower rate after slow passes, and the `every` of the declaration |
-| `last_pass_ms`, `last_cost_ms`, `step_ms` | The GPU time of the last pass, the pass cost `D` (in training runs, the overhead added to the wall clock, and in interpretability runs, the program work time), and the base training step time `b` (null in interpretability runs) |
-| `median_pass_ms` | The median GPU time of the last three passes, which a stated `time_ms` compares to set the rate of the program, or null |
-| `overhead_share`, `passes_per_s` | The measured share `D / (N * b)` of training time (null in interpretability runs or before measurement), and the passes a second over the last 8 passes |
-| `last_step`, `runs` | The step of the last pass, and the count of passes |
-| `memory_bytes`, `memory_limit_bytes` | The memory in use and its budget |
-| `error`, `warning`, `sha256` | The last error and any active warning as `code`, `message`, `line` and `column`, and the SHA-256 of the source that the runtime executes |
+`program.status` reports each program of the open blueprint, and [Tools](mcp-server.md#tools) says where to read the keys of a report. A report says where the program runs, its state, its cadence, the time and the memory of its passes, and its last error or active warning. It also gives the SHA-256 of the source that the runtime executes. A training run has a measured share of the training time, and an interpretability run has none.
 
 A program from a [foreign blueprint](pieces.md#foreign-blueprints) stays in `review` until `provenance.reviewed` contains its source hash. For a piece, the person selects **Approve piece** in Caliper App to record that hash. Agents cannot approve a piece through `provenance.approve`.
 
 ## Program Events
 
-The tool `events_wait` takes the kind `program`. The keys of the event are `program` (the id of the status item), `change`, `host`, `code`, `message`, `line` and `column`, and the common key `panel` holds the target panel. The change `compiled` means that a host compiled the program. The change `warned` means that a program went over a budget such as `program.over_budget`, `program.slow_pass` or `program.draw_over_time` while it keeps running. The change `failed` means that the GPU ended a pass of the program with an error. The program continues to run, and its status has the error `program.pass_failed` until its next good pass. The change `refused` means that a check refused it, and the change `stopped` means that the memory budget or a lost device stopped it. An agent waits for the event instead of a fixed time.
+The tool `events_wait` takes the kind `program`. The event names the program and says what changed. The change `compiled` means that a host compiled the program. The change `warned` means that a program went over a budget such as `program.over_budget`, `program.slow_pass` or `program.draw_over_time` while it keeps running. The change `failed` means that the GPU ended a pass of the program with an error, or that the device was lost. After an error of a pass, the program continues to run, and its status has the error `program.pass_failed` until its next good pass. The change `refused` means that a check refused it, and the change `stopped` means that a host stopped it. The code of the event gives the reason. An agent waits for the event instead of a fixed time.
 
 ## Cadence
 
-A program in a training run does not run on each step. It runs every N steps, and the script sets N by feedback from the time that the passes add to the wall clock. The aim is that the passes take at most 4 % of the training time. The rest of a 5 % loss stays for the hooks of `caliper.watch(model, optimizer)` and the publish path.
+A program can run at every step during capture or when the library sets the pace. It runs every N steps, and the script sets N by feedback from the time that the passes add to the wall clock. The aim is that the passes take at most 4 % of the training time. The rest of a 5 % loss stays for the hooks of `caliper.watch(model, optimizer)` and the publish path.
 
-On Metal, while a program is installed, the script records a `torch.mps.Event` at each step. The record gives the queued work of torch to the GPU without a wait. The script reads with `query()` which marks completed, and it takes the completion times from these reads. A step without a pass never waits.
+Capture and interpretability runs skip step marks. In other runs on Metal, the script records `torch.mps.Event` marks at each step in dense mode. Sparse mode marks pass steps and selected measurement steps. The record gives the queued work of torch to the GPU without a wait. The script reads with `query()` which marks completed, and it takes the completion times from these reads. A step without a pass never waits.
 
 From the completion times, it measures two times for each cycle between two passes. The base step time `b` is the median of the last 9 cycles. The overhead `D` is the mean of the last 8 cycles without the largest and the smallest. It is the time that a pass adds to the wall clock. Control pauses, actions, and interpretation requests inside `caliper.step()` reset the open cycle and do not count as program overhead.
 
@@ -123,7 +103,7 @@ N_max  = max(3, min(10000, ceil(10 s / b)))
 target = min(max(N_want, 3), N_max)
 ```
 
-N moves up by at most a factor of 2 for each update. It moves down by at most a factor of 1.5, and only when it is more than 25 % above the target. N is at least 3, and it is 3 before the first measured pass. A new program runs at the first step boundary after its inputs and compiled program are ready. Later passes follow the measured cadence.
+A run with a library pace can reset N directly to 1. Otherwise, each update can increase N by a factor of at most 2. When N exceeds the target by more than 25 percent, the script divides N by 1.5 and rounds down. The result stays at or above the target. The usual minimum is 3. A new program runs at the first step boundary after its inputs and compiled program are ready. Later passes follow the measured cadence.
 
 A paused checkpoint runs the programs of the open instrument once at that step. A new instrument can install programs during the pause. A viewer that subscribes to a tensor or pixel output receives the result from the paused step. Training resumes at its usual cadence.
 
@@ -137,7 +117,7 @@ The draw half of a piece in a viewer follows the same rule. A built-in library p
 
 The training-overhead cadence and `program.over_budget` do not apply to interpretability runs, where a step is not a training step. In an interpretability run, `step_ms` and `overhead_share` stay null, `last_cost_ms` measures only program work, and passes run without training-budget throttling.
 
-`program.status` shows N as `every`, `D` as `last_cost_ms`, `b` as `step_ms`, the share of the training time as `overhead_share` and the rate of passes as `passes_per_s`.
+`program.status` shows N, `D`, `b`, the share of the training time and the rate of passes.
 
 With one geometry program under `caliper.watch(model, optimizer)`, a small model with steps of about 0.4 ms kept 95.9 % of its speed in a quiet run. A medium model with steps of about 11 ms kept 96.8 %. Loops that read the loss at each step kept 97.4 % and 98.7 %.
 

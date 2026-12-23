@@ -8,7 +8,7 @@ import { spawn, type ChildProcess } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import readline from 'node:readline';
-import { drawn, expect, REPO, roundTrip, serve, shotPath, WEB, wireModule } from './util.js';
+import { drawn, expect, REPO, roundTrip, serve, shotPath, WEB, wireModule } from '../../tests/support/browser/util.js';
 
 const PYTHON = process.env.CALIPER_PYTHON ?? path.join(REPO, '.venv', 'bin', 'python');
 

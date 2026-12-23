@@ -26,15 +26,18 @@ AGENT_DIR = REPO_ROOT / "src" / "agent" / "sidecar"
 
 
 def require_aarch64_elf(path: Path) -> None:
+    # System V ELF64 places the two-byte e_machine after e_ident and e_type
+    # at byte 18. The Arm ELF ABI assigns 183 to AArch64.
     with path.open("rb") as binary:
         header = binary.read(20)
-    # ELF64, little endian, EM_AARCH64 in e_machine.
     if (len(header) != 20 or not header.startswith(b"\x7fELF\x02\x01")
             or struct.unpack_from("<H", header, 18)[0] != 183):
         raise ValueError(f"expected a Linux aarch64 ELF file: {path}")
 
 
 def wheel_web_assets(wheel: Path) -> dict[str, bytes]:
+    # The installer creates a CPython 3.12 environment. Read the last three
+    # wheel tags from the right because the build tag is optional (PEP 427).
     fields = wheel.stem.rsplit("-", 3)
     if (wheel.suffix != ".whl" or not wheel.name.startswith("caliper-")
             or len(fields) != 4 or "cp312" not in fields[1].split(".")

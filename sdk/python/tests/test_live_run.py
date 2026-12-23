@@ -1,8 +1,8 @@
 """caliper.live.SessionTransport: the live session other processes attach to.
 
 Without a viewer: the session file, attached() (near-free), alloc() aliasing
-the shared segment, publish/reading_slot, close() cleanup, a SIGKILLed script
-reclaimed by the lister. With a viewer: a headless caliper-viewer process
+the shared segment, publish/reading_slot, close() cleanup, the end of a script
+by a signal. With a viewer: a headless caliper-viewer process
 (offscreen canvas, --dump-dir) attached to the same session: its heartbeat
 makes attached() True and a published heatmap appears byte-exact in its
 texture (caliper_core_view_readback in the viewer), CPU and MPS; killing it
@@ -27,9 +27,9 @@ import pytest
 import torch
 
 from caliper import _ring, live
-from conftest import mps_available, reference_heatmap
+from conftest import DEVICES, reference_heatmap
+from process_end import end_processes
 
-DEVICES = ["cpu"] + (["mps"] if mps_available() else [])
 
 
 @pytest.fixture
@@ -215,8 +215,8 @@ def test_publish_and_reading_slot(tr):
     assert tr.stats()["views"]["w"]["dropped_client"] == 1
 
 
-def test_close_removes_file_and_unlinks(root):
-    t = live.SessionTransport.open()
+def test_close_removes_file_and_unlinks(tr):
+    t = tr
     f = t.session_file
     alloc_slots(t, "w", heatmap_spec(4, 4, "cpu"))
     names = [f"/{t.session}-ctl", t.segment("w").info()["segment"]]
@@ -229,30 +229,73 @@ def test_close_removes_file_and_unlinks(root):
     assert [s for s in live.list_sessions() if s["session"] == t.session] == []
 
 
-def test_killed_script_is_reclaimed_by_the_lister(root):
-    code = textwrap.dedent("""
-        import sys, time, torch
-        from caliper import live, _ring
-        t = live.SessionTransport.open(script_name="doomed.py")
+# The start of a script that streams and that a signal ends.
+DOOMED = """
+import ctypes, os, sys, torch
+from caliper import live, _ring
+t = live.SessionTransport.open(script_name="doomed.py")
+"""
+
+
+def check_signal_exit(p, sig):
+    # Both the script and the name owner hold this pipe. EOF means both closed it.
+    stderr = p.stderr.read()
+    sys.stderr.write(stderr)
+    assert p.wait() == -sig
+    # Libraries can warn on stderr. The owner reports a cleanup failure with
+    # "caliper:" or a Python traceback, and its exit status is not ours to read.
+    assert not any(line.startswith(("caliper:", "Traceback (most recent call last):"))
+                   for line in stderr.splitlines())
+
+
+@pytest.mark.parametrize("sig", [signal.SIGKILL, signal.SIGTERM])
+@pytest.mark.parametrize("record", [True, False], ids=["record", "no-record"])
+def test_a_script_that_a_signal_ends_leaves_no_shared_memory_name(root, sig, record):
+    code = DOOMED + textwrap.dedent("""
         spec = _ring.ViewSpec(kind=_ring.KIND_HEATMAP, shape=(4, 4), dtype=torch.float32,
                               device=torch.device("cpu"))
-        t.alloc("w", spec, 0, "payload", (4, 4), torch.float32)
-        print(t.session, t.session_file, t.segment("w").info()["segment"], flush=True)
+        for name in ("w", "x"):
+            t.alloc(name, spec, 0, "payload", (4, 4), torch.float32)
+        print(t.session, *(t.segment(name).info()["segment"] for name in ("w", "x")), flush=True)
         sys.stdin.read()
     """)
-    p = subprocess.Popen([sys.executable, "-c", code], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, env=os.environ.copy())
-    try:
-        token, path, seg = p.stdout.readline().split()
-        assert [s["session"] for s in live.list_sessions()] == [token]
-        p.send_signal(signal.SIGKILL)
+    with subprocess.Popen([sys.executable, "-c", code], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                          stderr=subprocess.PIPE, text=True) as p:
+        report = p.stdout.readline()
+        assert report, p.stderr.read()
+        token, *segments = report.split()
+        names = [f"/{token}-ctl", *segments]
+        assert len(names) == 3 and all(live._ext().shm_exists(n) for n in names)
+        if not record:   # as when a test deletes its data folder
+            for path in (root / "live").glob("*.json"):
+                path.unlink()
+        p.send_signal(sig)
+        check_signal_exit(p, sig)
+    assert not any(live._ext().shm_exists(n) for n in names)
+    # Nobody listed the sessions yet. A listing now finds only the file, and removes it.
+    assert live.list_sessions() == []
+    assert not list((root / "live").glob("*.json"))
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="only Linux has a producer lock")
+def test_the_names_go_when_the_last_holder_of_the_producer_lock_ends(root):
+    code = DOOMED + textwrap.dedent("""
+        # _Fork runs no fork handler, thus the child keeps the producer lock.
+        if ctypes.PyDLL(None)._Fork() == 0:
+            os.read(0, 1)
+            os._exit(0)
+        print(t.session, flush=True)
+        os.waitpid(-1, 0)
+    """)
+    with subprocess.Popen([sys.executable, "-c", code], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                          stderr=subprocess.PIPE, text=True) as p:
+        name = f"/{p.stdout.readline().strip()}-ctl"
+        p.kill()
         p.wait()
-    finally:
-        if p.poll() is None:
-            p.kill()
-    assert os.path.exists(path) and live._ext().shm_exists(seg)   # leaked by the kill
-    assert live.list_sessions() == []                             # the lister reclaims
-    assert not os.path.exists(path)
-    assert not live._ext().shm_exists(seg) and not live._ext().shm_exists(f"/{token}-ctl")
+        assert live._ext().shm_exists(name)
+        p.stdin.close()   # the child ends, and then the owner of the names
+        check_signal_exit(p, signal.SIGKILL)
+    assert not live._ext().shm_exists(name)
 
 
 # ---------------------------------------------------------------------------
@@ -363,9 +406,7 @@ def test_viewer_attaches_and_draws_byte_exact(tr, tmp_path, device):
         tr.publish("ramp", slots[2], meta(2, vmin=0.0, vmax=1.0))
         assert tr.viewer_alive() is False and tr.wait_viewer(0.1)
     finally:
-        if v.poll() is None:
-            v.kill()
-            v.wait()
+        end_processes(v)
 
 
 @needs_viewer
@@ -387,8 +428,7 @@ def test_viewer_sees_the_session_end_and_keeps_its_frames(tr, tmp_path):
         line = [ln for ln in log.read_text().splitlines() if "client=exited" in ln][-1]
         assert " views=1" in line        # it keeps what it received
     finally:
-        v.terminate()
-        v.wait()
+        end_processes(v)
 
 
 @contextmanager
@@ -423,7 +463,7 @@ def cuda_device():
     if sys.platform != "linux":
         pytest.skip("CUDA shared slots require Linux")
     dev = torch.device("cuda", torch.cuda.current_device()) if torch.cuda.is_available() else None
-    if dev is None or not live.SessionTransport._supports_cuda(dev):
+    if dev is None or not live.SessionTransport._supports_stream(dev):
         if os.environ.get("CALIPER_REQUIRE_GPU") == "1":
             pytest.fail("a CUDA device with both pageable access attributes is required")
         pytest.skip("no supported CUDA device")
@@ -491,9 +531,7 @@ def cpu_reader(cuda_session, posix_exe):
             proc.communicate()
             assert proc.returncode == 0
         finally:
-            if proc.poll() is None:
-                proc.kill()
-                proc.wait()
+            end_processes(proc)
             proc.stdout.close()
 
 
@@ -517,9 +555,7 @@ def cuda_reader(exe, token, path, device):
         proc.stdin.close()
         assert proc.wait() == 0
     finally:
-        if proc.poll() is None:
-            proc.kill()
-            proc.wait()
+        end_processes(proc)
         proc.stdin.close()
         proc.stdout.close()
 
@@ -531,9 +567,7 @@ def _second_reader(exe, token):
     try:
         out, err = proc.communicate(b"\n")
     finally:
-        if proc.poll() is None:
-            proc.kill()
-            proc.wait()
+        end_processes(proc)
     if proc.returncode == 0:
         assert out == b"ready\n"
         return True
@@ -610,6 +644,7 @@ def _finish(reader, expected):
 
 
 @pytest.mark.gpu
+@pytest.mark.usefixtures("normal_pressure")
 def test_cuda_reader_claims_and_replacement(cuda_session, cuda_device, posix_exe, monkeypatch):
     import caliper
 
@@ -719,14 +754,13 @@ def test_cuda_reader_survives_producer_death(root, cuda_device, posix_exe):
                 _finish(reader, held)
                 assert new.claims() == (-1, -1)
     finally:
-        if producer.is_alive():
-            producer.kill()
-        producer.join()
+        end_processes(producer)
         parent.close()
         live.list_sessions()  # reclaim the private names also on an assertion failure
 
 
 @pytest.mark.gpu
+@pytest.mark.usefixtures("normal_pressure")
 def test_cuda_snapshot_waits_for_writer_stream_and_cpu_claim(cuda_session, cuda_device, cpu_reader, posix_exe):
     from concurrent.futures import ThreadPoolExecutor
 
@@ -846,7 +880,7 @@ def test_cuda_close_in_a_fork_child_leaves_the_session(cuda_session, cuda_device
         )
     finally:
         if exited is None:
-            os.kill(pid, signal.SIGKILL)
+            end_processes(pid)
         _, status = os.waitpid(pid, 0)
     assert os.WIFEXITED(status) and os.WEXITSTATUS(status) == 0
     assert not cuda_session.closed
@@ -900,13 +934,13 @@ def test_cuda_snapshot_retirement(cuda_session, cuda_device, monkeypatch, action
     stream.wait_stream(torch.cuda.current_stream(cuda_device))
     # Establish the layout before checking a delayed overwrite or retirement.
     with _ring.LOCK, torch.cuda.stream(stream):
-        assert ring._take_cuda("retire", cuda_device, time.perf_counter(), plan_show, (x, 0))
+        assert ring._take_stream("retire", cuda_device, time.perf_counter(), plan_show, (x, 0))
     old = t.segment("retire")
     assert wait_for(lambda: old.published()[1] == 1)
     old_name = old.info()["segment"]
 
-    def make(src, cm, *, cuda):
-        plan = plan_show(src, cm, cuda=cuda)
+    def make(src, cm, *, stream):
+        plan = plan_show(src, cm, stream=stream)
         write = plan.write
 
         def write_then_check(slot):
@@ -939,9 +973,9 @@ def test_cuda_snapshot_retirement(cuda_session, cuda_device, monkeypatch, action
             monkeypatch.setattr(torch.cuda, "Event", FaultEvent)
         if action in ("write_error", "record_error"):
             with pytest.raises(RuntimeError, match="injected CUDA"):
-                ring._take_cuda("retire", cuda_device, time.perf_counter(), make, (x, 0))
+                ring._take_stream("retire", cuda_device, time.perf_counter(), make, (x, 0))
         else:
-            assert ring._take_cuda("retire", cuda_device, time.perf_counter(), make, (x, 0))
+            assert ring._take_stream("retire", cuda_device, time.perf_counter(), make, (x, 0))
         view = ring._views["retire"]
         idx, _, work = view.pending[-1]
         alias = weakref.ref(view.slots[idx].payload)
@@ -963,7 +997,7 @@ def test_cuda_snapshot_retirement(cuda_session, cuda_device, monkeypatch, action
             assert ring._pick("retire", ring._views["retire"]) != idx
         assert alias() is not None and not work.done and work.inputs[0] is x
         assert old.published()[1] == 1
-    assert wait_for(lambda: work.done and work not in caliper._publisher._cuda)
+    assert wait_for(lambda: work.done and work not in caliper._publisher._stream)
     assert old.published()[1] == 1
     if retiring:
         assert wait_for(lambda: alias() is None)
@@ -979,7 +1013,7 @@ def test_cuda_allocation_rollback(cuda_session, cuda_device, monkeypatch):
     t = cuda_session
     with pytest.raises(ValueError, match="supported device"):
         t._client.add_view("refused", _ring.KIND_HEATMAP, "float32", [2, 2],
-                           _cuda_ordinal=torch.cuda.device_count())
+                           _stream_device=(int(caliper._device.of(cuda_device).kind), torch.cuda.device_count()))
     assert t.segment("refused") is None
     alloc = t.alloc
 
@@ -991,7 +1025,7 @@ def test_cuda_allocation_rollback(cuda_session, cuda_device, monkeypatch):
     monkeypatch.setattr(t, "alloc", fail_stats)
     with _ring.LOCK, pytest.raises(RuntimeError, match="injected slot allocation error"):
         ring = caliper._session_route.ring
-        ring._take_cuda("rollback", cuda_device, time.perf_counter(), plan_show,
+        ring._take_stream("rollback", cuda_device, time.perf_counter(), plan_show,
                         (torch.zeros((2, 2), device=cuda_device), 0))
     assert t.segment("rollback") is None
     assert json.loads(Path(t.session_file).read_text())["segments"] == [f"/{t.session}-ctl"]
@@ -1046,7 +1080,7 @@ def test_cuda_local_and_network_observe_one_source(cuda_session, cuda_device, mo
                 assert actual == cuda_device
                 return False
 
-            monkeypatch.setattr(t, "_supports_cuda", refuse)
+            monkeypatch.setattr(t, "_supports_stream", refuse)
             assert wait_for(lambda: not caliper._session_route.ring.has_pending())
             before = seg.published()
             x.add_(100)

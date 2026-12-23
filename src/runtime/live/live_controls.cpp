@@ -1,5 +1,6 @@
 // live_controls.cpp: see live_controls.h.
 #include "runtime/live/live_controls.h"
+#include "runtime/ui/control_press.h"
 
 #include "protocol/caliper_codes.gen.h"
 #include "caliper/live_net.h"
@@ -64,14 +65,19 @@ std::string reply_error(const ControlReply& r) {
 }
 
 // ---- look fallbacks ---------------------------------------------------------------------
-bool look_button(const ControlsLook& look, const char* label, bool enabled, const char* reason) {
-    if (look.button) return look.button(label, enabled, reason);
-    ImGui::BeginDisabled(!enabled);
-    const bool clicked = ImGui::Button(label);
-    ImGui::EndDisabled();
-    if (!enabled && reason && *reason && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
-        ImGui::SetTooltip("%s", reason);
-    return clicked && enabled;
+bool look_button(const ControlsLook& look, const std::string& name, const char* label, bool enabled, const char* reason) {
+    bool clicked;
+    if (look.button) {
+        clicked = look.button(label, enabled, reason);
+    } else {
+        ImGui::BeginDisabled(!enabled);
+        clicked = ImGui::Button(label);
+        ImGui::EndDisabled();
+        if (!enabled && reason && *reason && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+            ImGui::SetTooltip("%s", reason);
+    }
+    remember(name);
+    return enabled && caliper_ui::pressed(name, clicked);
 }
 
 void look_label(const ControlsLook& look, const char* text) {
@@ -113,6 +119,13 @@ constexpr float kSliderW = 120.0f;
 constexpr float kFieldW = 90.0f;
 
 // One parameter: its label, then its control by type, then whether a value waits.
+void request(RunControls& rc, const ControlsLook& look, const char* op, const std::string& name = {},
+             const Json& value = {}, uint32_t count = 0, bool drag = false) {
+    // Only Step uses a count. A viewer without a local session sends to its hub.
+    if (look.submit) look.submit(op, name, value, count, drag);
+    else rc.send_control(op, name, value, count);
+}
+
 void draw_param(RunControls& rc, const ControlsLook& look, const ControlParam& p) {
     ImGui::PushID(p.name.c_str());
     look_label(look, p.name.c_str());
@@ -120,19 +133,26 @@ void draw_param(RunControls& rc, const ControlsLook& look, const ControlParam& p
     const std::string why = rc.why_not(CALIPER_NET_OP_SET);
     const bool enabled = why.empty();
     const Json shown = rc.shown_value(p);
+    auto edit = [&](const Json& value) {
+        // The release of a slider can repeat its final motion.
+        if (!same_value(value, shown) || !rc.param_error(p.name).empty())
+            request(rc, look, CALIPER_NET_OP_SET, p.name, value);
+    };
     ImGui::BeginDisabled(!enabled);
+    const std::string name = "param:" + p.name;
     if (p.type == CALIPER_NET_PARAM_BOOLEAN) {
         bool on = shown.is_bool() && shown.as_bool();
-        if (ImGui::Checkbox("##v", &on)) rc.set(p.name, Json(on));
+        if (caliper_ui::ControlPress::item(name, "##v", [&](auto id) { return ImGui::Checkbox(id, &on); }))
+            edit(Json(on));
     } else if (p.type == CALIPER_NET_PARAM_TEXT) {
         ImGui::SetNextItemWidth(kSliderW);
-        rc.draw_text_param(p);
+        rc.draw_text_param(p, look);
     } else if (p.type == CALIPER_NET_PARAM_CHOICE) {
         const std::string cur = shown.is_string() ? shown.as_string() : "";
         ImGui::SetNextItemWidth(kSliderW);
-        if (ImGui::BeginCombo("##v", cur.c_str())) {
+        if (caliper_ui::ControlPress::item(name, "##v", [&](auto id) { return ImGui::BeginCombo(id, cur.c_str()); })) {
             for (const std::string& c : p.choices)
-                if (ImGui::Selectable(c.c_str(), c == cur)) rc.set(p.name, Json(c));
+                if (ImGui::Selectable(c.c_str(), c == cur)) edit(Json(c));
             ImGui::EndCombo();
         }
     } else if (p.type == CALIPER_NET_PARAM_INTEGER) {
@@ -145,20 +165,22 @@ void draw_param(RunControls& rc, const ControlsLook& look, const ControlParam& p
             const ImGuiSliderFlags f = (p.log ? ImGuiSliderFlags_Logarithmic : 0) | ImGuiSliderFlags_AlwaysClamp |
                                        ImGuiSliderFlags_NoInput;
             ImGui::PushStyleColor(ImGuiCol_Text, 0);   // the field beside it writes the value
-            const bool moved = ImGui::SliderScalar("##v", ImGuiDataType_S64, &v, &lo, &hi, "%lld", f);
+            const bool moved = caliper_ui::ControlPress::item("slider:" + p.name, "##v", [&](auto id) {
+                return ImGui::SliderScalar(id, ImGuiDataType_S64, &v, &lo, &hi, "%lld", f);
+            });
             ImGui::PopStyleColor();
-            if (moved) rc.set(p.name, Json(v));
-            if (ImGui::IsItemDeactivatedAfterEdit()) rc.set(p.name, Json(v));
+            const bool commit = ImGui::IsItemDeactivatedAfterEdit();
+            if (moved || commit) request(rc, look, CALIPER_NET_OP_SET, p.name, Json(v), 0, !commit);
             remember("slider:" + p.name);
             ImGui::SameLine(0.0f, 4.0f);
             ImGui::SetNextItemWidth(kFieldW);
             int64_t e = v;
-            ImGui::InputScalar("##exact", ImGuiDataType_S64, &e);
-            if (ImGui::IsItemDeactivatedAfterEdit()) rc.set(p.name, Json(std::clamp(e, lo, hi)));
+            caliper_ui::ControlPress::item(name, "##exact", [&](auto id) { return ImGui::InputScalar(id, ImGuiDataType_S64, &e); });
+            if (ImGui::IsItemDeactivatedAfterEdit()) edit(Json(std::clamp(e, lo, hi)));
         } else {
             ImGui::SetNextItemWidth(kFieldW);
-            ImGui::InputScalar("##v", ImGuiDataType_S64, &v);
-            if (ImGui::IsItemDeactivatedAfterEdit()) rc.set(p.name, Json(v));
+            caliper_ui::ControlPress::item(name, "##v", [&](auto id) { return ImGui::InputScalar(id, ImGuiDataType_S64, &v); });
+            if (ImGui::IsItemDeactivatedAfterEdit()) edit(Json(v));
         }
     } else {   // number
         double v = shown.is_number() ? shown.as_double() : 0.0;
@@ -171,24 +193,26 @@ void draw_param(RunControls& rc, const ControlsLook& look, const ControlParam& p
             const ImGuiSliderFlags f = (p.log ? ImGuiSliderFlags_Logarithmic : 0) | ImGuiSliderFlags_AlwaysClamp |
                                        ImGuiSliderFlags_NoInput | ImGuiSliderFlags_NoRoundToFormat;
             ImGui::PushStyleColor(ImGuiCol_Text, 0);
-            const bool moved = ImGui::SliderScalar("##v", ImGuiDataType_Double, &v, &lo, &hi, "%.12g", f);
+            const bool moved = caliper_ui::ControlPress::item("slider:" + p.name, "##v", [&](auto id) {
+                return ImGui::SliderScalar(id, ImGuiDataType_Double, &v, &lo, &hi, "%.12g", f);
+            });
             ImGui::PopStyleColor();
-            if (moved) rc.set(p.name, Json(v));
-            if (ImGui::IsItemDeactivatedAfterEdit()) rc.set(p.name, Json(v));
+            const bool commit = ImGui::IsItemDeactivatedAfterEdit();
+            if (moved || commit) request(rc, look, CALIPER_NET_OP_SET, p.name, Json(v), 0, !commit);
             remember("slider:" + p.name);
             ImGui::SameLine(0.0f, 4.0f);
             ImGui::SetNextItemWidth(kFieldW);
             double e = v;
-            ImGui::InputDouble("##exact", &e, 0.0, 0.0, "%.4g");
-            if (ImGui::IsItemDeactivatedAfterEdit()) rc.set(p.name, Json(std::clamp(e, lo, hi)));
+            caliper_ui::ControlPress::item(name, "##exact", [&](auto id) { return ImGui::InputDouble(id, &e, 0.0, 0.0, "%.4g"); });
+            if (ImGui::IsItemDeactivatedAfterEdit()) edit(Json(std::clamp(e, lo, hi)));
         } else {
             ImGui::SetNextItemWidth(kFieldW);
-            ImGui::InputDouble("##v", &v, 0.0, 0.0, "%.4g");
-            if (ImGui::IsItemDeactivatedAfterEdit()) rc.set(p.name, Json(v));
+            caliper_ui::ControlPress::item(name, "##v", [&](auto id) { return ImGui::InputDouble(id, &v, 0.0, 0.0, "%.4g"); });
+            if (ImGui::IsItemDeactivatedAfterEdit()) edit(Json(v));
         }
     }
     ImGui::EndDisabled();
-    remember("param:" + p.name);
+    remember(name);
     if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
         std::string tip = p.help;
         if (!enabled) tip += (tip.empty() ? "" : "\n") + why;
@@ -210,8 +234,8 @@ void draw_action(RunControls& rc, const ControlsLook& look, const ControlAction&
     const bool busy = rc.action_busy(a);
     std::string why = rc.why_not(CALIPER_NET_OP_RUN, a.name.c_str());
     if (why.empty() && busy) why = a.running ? "it runs now" : "it waits for the script's next checkpoint";
-    if (look_button(look, a.name.c_str(), why.empty(), why.c_str())) rc.run(a.name);
-    remember("action:" + a.name);
+    if (look_button(look, "action:" + a.name, a.name.c_str(), why.empty(), why.c_str()))
+        request(rc, look, CALIPER_NET_OP_RUN, a.name);
     if (why.empty() && !a.help.empty() && ImGui::IsItemHovered()) ImGui::SetTooltip("%s", a.help.c_str());
     const RunControls::Result* r = rc.action_result(a.name);
     if (busy) {
@@ -637,6 +661,13 @@ void RunControls::refuse(const std::string& what, const std::string& why) {
     log_.push_back("refused " + what + ": " + why);
 }
 
+void RunControls::show_refusal(const std::string& op, const std::string& name, const std::string& why, bool same_run) {
+    refuse(name.empty() ? op : op + " " + name, why);
+    // The error keeps a text draft and lets the person send the same value again. A parameter of
+    // another script never received the value.
+    if (same_run && op == CALIPER_NET_OP_SET) param_errors_[name] = notice_.text;
+}
+
 uint32_t RunControls::send(const char* op, const std::string& name, const Json& value, uint32_t count) {
     if (pause_stop_request_ && is_run_transition(op)) return 0;
     const std::string why = why_not(op, name.c_str());
@@ -995,7 +1026,7 @@ std::string RunControls::param_error(const std::string& name) const {
     return it == param_errors_.end() ? std::string() : it->second;
 }
 
-void RunControls::draw_text_param(const ControlParam& p) {
+void RunControls::draw_text_param(const ControlParam& p, const ControlsLook& look) {
     ImGui::PushID(static_cast<int>(text_epoch_));
     const ImGuiID key = ImGui::GetID("##v");
     const Json shown = shown_value(p);
@@ -1009,8 +1040,10 @@ void RunControls::draw_text_param(const ControlParam& p) {
         data->Buf = text->data();
         return 0;
     };
-    const bool enter = ImGui::InputText("##v", buffer.data(), buffer.capacity() + 1,
-        ImGuiInputTextFlags_EnterReturnsTrue | ImGuiInputTextFlags_CallbackResize, resize, &buffer);
+    const bool enter = caliper_ui::ControlPress::item("param:" + p.name, "##v", [&](auto id) {
+        return ImGui::InputText(id, buffer.data(), buffer.capacity() + 1,
+            ImGuiInputTextFlags_EnterReturnsTrue | ImGuiInputTextFlags_CallbackResize, resize, &buffer);
+    });
     const bool valid = buffer.size() <= CALIPER_NET_PARAM_TEXT_MAX;
     if (!valid && ImGui::IsItemHovered())
         ImGui::SetTooltip("Text accepts at most 4096 UTF-8 bytes. The value was not sent.");
@@ -1018,7 +1051,7 @@ void RunControls::draw_text_param(const ControlParam& p) {
     if (done && !valid) refuse("set " + p.name, "Text accepts at most 4096 UTF-8 bytes. The draft was retained.");
     if (done && valid && why_not(CALIPER_NET_OP_SET).empty()) {
         const Json value{buffer};
-        if (value != shown || !param_error(p.name).empty()) set(p.name, value);
+        if (value != shown || !param_error(p.name).empty()) request(*this, look, CALIPER_NET_OP_SET, p.name, value);
     }
     const Json accepted = p.pending.is_null() ? p.value : p.pending;
     if (!ImGui::IsItemActive() && valid && !param_waiting(p) && param_error(p.name).empty() &&
@@ -1074,18 +1107,17 @@ void draw_run_bar(RunControls& rc, const ControlsLook& look, float width) {
     const bool pausing = c.run_state == CALIPER_NET_RUN_PAUSING;
     if (paused || pausing) {
         const std::string why = rc.why_not(CALIPER_NET_OP_RESUME);
-        if (look_button(look, pausing ? "Stop" : "Resume", why.empty(), why.c_str())) rc.resume();
-        remember("resume");
+        if (look_button(look, "resume", pausing ? "Stop" : "Resume", why.empty(), why.c_str()))
+            request(rc, look, CALIPER_NET_OP_RESUME);
     } else {
         std::string why = rc.why_not(CALIPER_NET_OP_PAUSE);
-        if (look_button(look, "Pause", why.empty(), why.c_str())) rc.pause();
-        remember("pause");
+        if (look_button(look, "pause", "Pause", why.empty(), why.c_str())) request(rc, look, CALIPER_NET_OP_PAUSE);
     }
     ImGui::SameLine();
     {
         const std::string why = rc.why_not(CALIPER_NET_OP_STEP);
-        if (look_button(look, "Step", why.empty(), why.c_str())) rc.step(1);
-        remember("step");
+        // One press advances one checkpoint.
+        if (look_button(look, "step", "Step", why.empty(), why.c_str())) request(rc, look, CALIPER_NET_OP_STEP, {}, {}, 1);
     }
 
     // The parameters and actions that fit, then "+N more" for the rest.
@@ -1130,8 +1162,7 @@ void draw_run_bar(RunControls& rc, const ControlsLook& look, float width) {
         else ImGui::SameLine(0.0f, st.ItemSpacing.x * 2.0f);
         char label[32];
         std::snprintf(label, sizeof label, "+%zu more", items.size() - shown);
-        if (look_button(look, label, true, nullptr)) ImGui::OpenPopup("##caliper_controls_more");
-        remember("more");
+        if (look_button(look, "more", label, true, nullptr)) ImGui::OpenPopup("##caliper_controls_more");
         if (ImGui::BeginPopup("##caliper_controls_more")) {
             for (size_t i = shown; i < items.size(); ++i) {
                 if (items[i].p) draw_param(rc, look, *items[i].p);
@@ -1252,9 +1283,11 @@ int min_kept(uint32_t kind) {
 
 // A compact menu: the preview and a small chevron in the faint ink, in place
 // of ImGui's square arrow button.
-bool small_combo(const char* id, const char* preview, float width, ImU32 faint) {
+bool small_combo(const std::string& name, const char* id, const char* preview, float width, ImU32 faint) {
     ImGui::SetNextItemWidth(width);
-    const bool open = ImGui::BeginCombo(id, preview, ImGuiComboFlags_NoArrowButton | ImGuiComboFlags_HeightLarge);
+    const bool open = caliper_ui::ControlPress::item(name, id, [&](auto label) {
+        return ImGui::BeginCombo(label, preview, ImGuiComboFlags_NoArrowButton | ImGuiComboFlags_HeightLarge);
+    });
     const ImVec2 a = ImGui::GetItemRectMin(), b = ImGui::GetItemRectMax();
     const float cx = b.x - 8.0f, cy = std::floor((a.y + b.y) * 0.5f) + 0.5f;
     const ImVec2 pts[3] = {ImVec2(cx - 3.5f, cy - 1.5f), ImVec2(cx, cy + 2.0f), ImVec2(cx + 3.5f, cy - 1.5f)};
@@ -1353,9 +1386,10 @@ float DataViewPicker::draw(Source* src, uint64_t key, const std::string& view, u
         for (const SourceOffer& so : sources) w = std::max(w, ImGui::CalcTextSize(so.name.c_str()).x);
         w += 2.0f * gs.FramePadding.x + 22.0f;
         place(w);
-        if (small_combo("##source", cur->name.c_str(), w, faint)) {
+        if (small_combo(prefix + "source", "##source", cur->name.c_str(), w, faint)) {
             for (const SourceOffer& so : sources) {
-                if (ImGui::Selectable(so.name.c_str(), so.name == cur->name) && so.name != cur->name) {
+                if (caliper_ui::ControlPress::item(prefix + "source=" + so.name, so.name.c_str(),
+                        [&](auto id) { return ImGui::Selectable(id, so.name == cur->name); }) && so.name != cur->name) {
                     // Another source: its dims keep the choices of dims of the same name.
                     std::map<std::string, Choice> next;
                     for (const DimOffer& d : so.dims) {
@@ -1387,9 +1421,10 @@ float DataViewPicker::draw(Source* src, uint64_t key, const std::string& view, u
             ImGui::SameLine(0.0f, 4.0f);
             ImGui::PushID(d.name.c_str());
             const std::string shown = field && c.what == 1 ? "index" : choice_label(c.what, c.index, c.op);
-            if (small_combo("##dim", shown.c_str(), combo_w, faint)) {
+            if (small_combo(prefix + d.name, "##dim", shown.c_str(), combo_w, faint)) {
                 auto entry = [&](const std::string& label, const Choice& pick) {
-                    if (ImGui::Selectable(label.c_str(), c == pick) && !(c == pick)) {
+                    if (caliper_ui::ControlPress::item(prefix + d.name + "=" + label, label.c_str(),
+                            [&](auto id) { return ImGui::Selectable(id, c == pick); }) && !(c == pick)) {
                         c = pick;
                         send();
                     }
@@ -1400,7 +1435,8 @@ float DataViewPicker::draw(Source* src, uint64_t key, const std::string& view, u
                 for (const char* op : kReductions) entry(op, Choice{2, 0, op});
                 ImGui::SeparatorText("index");
                 if (field) {
-                    if (ImGui::Selectable("index", c.what == 1) && c.what != 1) {
+                    if (caliper_ui::ControlPress::item(prefix + d.name + "=index", "index",
+                            [&](auto id) { return ImGui::Selectable(id, c.what == 1); }) && c.what != 1) {
                         c = Choice{1, 0, ""};
                         send();
                     }
@@ -1547,17 +1583,41 @@ std::string AttachmentRunLink::send(const std::string& op, const std::string& na
                                     uint32_t count) {
     RunControls* rc = att_.controls();
     if (!rc) return access().why;
-    if (rc->stop_pending() && is_run_transition(op.c_str())) return "Stop requested.";
+    return rc->send_control(op, name, value, count);
+}
+
+Json AttachmentRunLink::pending_value(const ControlParam& param) const {
+    const auto* rc = att_.controls();
+    return rc && rc->param_waiting(param) ? rc->shown_value(param) : param.pending;
+}
+
+bool AttachmentRunLink::action_waiting(const ControlAction& action) const {
+    const auto* rc = att_.controls();
+    return action.queued || (!action.running && rc && rc->action_busy(action));
+}
+
+bool AttachmentRunLink::stop_pending() const {
+    const auto* rc = att_.controls();
+    return rc && rc->stop_pending();
+}
+
+void AttachmentRunLink::show_refusal(const std::string& op, const std::string& name, const std::string& why,
+                                     bool same_run) {
+    if (auto* rc = att_.controls()) rc->show_refusal(op, name, why, same_run);
+}
+
+std::string RunControls::send_control(const std::string& op, const std::string& name, const Json& value, uint32_t count) {
+    if (stop_pending() && is_run_transition(op.c_str())) return "Stop requested.";
     bool sent = false;
-    if (op == CALIPER_NET_OP_PAUSE) sent = rc->pause();
-    else if (op == CALIPER_NET_OP_RESUME) sent = rc->resume();
-    else if (op == CALIPER_NET_OP_STEP) sent = rc->step(count);
-    else if (op == CALIPER_NET_OP_SET) sent = rc->set(name, value);
-    else if (op == CALIPER_NET_OP_RUN) sent = rc->run(name);
-    else if (op == kOpIntervene) sent = rc->intervene(value);
+    if (op == CALIPER_NET_OP_PAUSE) sent = pause();
+    else if (op == CALIPER_NET_OP_RESUME) sent = resume();
+    else if (op == CALIPER_NET_OP_STEP) sent = step(count);
+    else if (op == CALIPER_NET_OP_SET) sent = set(name, value);
+    else if (op == CALIPER_NET_OP_RUN) sent = run(name);
+    else if (op == kOpIntervene) sent = intervene(value);
     else return "unknown request " + op;
     if (sent) return "";
-    const std::string& why = rc->notice().text;
+    const std::string& why = notice().text;
     return why.empty() ? "not sent" : why;
 }
 

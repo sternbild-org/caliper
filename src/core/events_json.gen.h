@@ -13,16 +13,25 @@ inline const std::vector<const char*>& event_keys(EventKind kind) {
         {"control", "bind", "value", "key"},
         {"change", "state", "step", "name", "value", "status", "text", "attached", "script", "run", "parent", "exit_code", "error", "point", "op"},
         {"command", "event", "instrument"},
-        {"approval", "command", "state", "target"},
+        {"approval", "command", "state", "target", "reason", "replacement"},
         {"program", "change", "host", "half", "pass", "code", "message", "line", "column"},
         {"state", "value", "previous", "writer"},
         {"change", "step", "first", "latest", "playing", "speed"},
         {"state", "stamp"},
-        {"job", "label", "state", "progress", "message", "reason"},
+        {"job", "label", "state", "progress", "message", "reason", "command", "result", "code", "where"},
         {"page", "workspace", "instrument", "attached", "attachment", "run"},
     };
     return keys[static_cast<unsigned>(kind)];
 }
+
+NLOHMANN_JSON_SERIALIZE_ENUM(ApprovalState, {
+    {ApprovalState::Requested, "requested"},
+    {ApprovalState::Allowed, "allowed"},
+    {ApprovalState::Denied, "denied"},
+    {ApprovalState::Cancelled, "cancelled"},
+})
+
+NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(ApprovalEvent, approval, command, state, target, reason, replacement)
 
 NLOHMANN_JSON_SERIALIZE_ENUM(JobState, {
     {JobState::Accepted, "accepted"},
@@ -93,6 +102,7 @@ inline constexpr char kEventSchema[] = R"json(
         "agent",
         "mcp",
         "api",
+        "viewer",
         "script"
       ],
       "description": "Source of the event. The app reports host state as ui."
@@ -253,7 +263,7 @@ inline constexpr char kEventSchema[] = R"json(
     },
     "command": {
       "type": "string",
-      "description": "blueprint and approval: the command, such as panel.create."
+      "description": "Blueprint, approval or job command, such as panel.create."
     },
     "event": {
       "type": "string",
@@ -342,7 +352,16 @@ inline constexpr char kEventSchema[] = R"json(
     },
     "code": {
       "type": "string",
-      "description": "program with change warned, refused or stopped: a stable code, such as program.writes_input."
+      "description": "Stable code for a program diagnostic or command error."
+    },
+    "where": {
+      "type": "string",
+      "description": "Location of the command error, if known. Only the submitter of the command and the person receive it."
+    },
+    "result": {
+      "type": "object",
+      "additionalProperties": true,
+      "description": "Output of a successful command job. Only the submitter of the command and the person receive it. The command table defines its schema in job_result."
     },
     "message": {
       "type": "string",
@@ -364,7 +383,7 @@ inline constexpr char kEventSchema[] = R"json(
     },
     "label": {
       "type": "string",
-      "description": "Job name in the tray."
+      "description": "Job name in the tray. For a command job, only the submitter of the command and the person receive the ID in it. Other readers receive the name of the command."
     },
     "progress": {
       "type": "number",
@@ -374,7 +393,11 @@ inline constexpr char kEventSchema[] = R"json(
     },
     "reason": {
       "type": "string",
-      "description": "Cause of failure or cancellation. Empty for other states."
+      "description": "Cause of failure, denial or cancellation. Empty for other states."
+    },
+    "replacement": {
+      "type": "string",
+      "description": "New approval ID after a change to the reviewed content. Empty without a replacement."
     },
     "page": {
       "type": "string",

@@ -39,7 +39,9 @@
 #include "app/api/api_server.h"
 #include "cli/cli.h"
 
+#include <cstdint>
 #include <memory>
+#include <optional>
 #include <ostream>
 #include <string>
 #include <vector>
@@ -49,6 +51,24 @@ namespace caliper_host {
 // True when the command line asks for the API (--api) or CALIPER_API is 1.
 // On Windows, where main() refuses --api, CALIPER_API is ignored.
 bool api_wanted(const CommandLine& cl);
+
+// Open in Browser's link, the one form in which the app hands it over: to the
+// test hook's file (application/api.cpp) and to the browser (platform/open_url.h).
+// AppApi::browser_link() alone makes one, from the loopback port, a single-use
+// launch code, a workspace's instrument id and whether the app plays sound:
+// http://127.0.0.1:<port>/v0/blueprint?token=<code>&instrument=<id>, then
+// &audio=1 with sound. Who holds one has a link to open and checks nothing
+// again, so an option of the link has one place. url() carries the code: it
+// never goes on a command line, into the journal or into an event.
+class BrowserLink {
+public:
+    const std::string& url() const { return url_; }
+
+private:
+    friend class AppApi;
+    BrowserLink(uint16_t port, const std::string& code, const std::string& instrument, bool sound);
+    std::string url_;
+};
 
 class AppApi {
 public:
@@ -111,14 +131,13 @@ public:
     void revoke_agent_file(const std::string& path);
 
     // Open in Browser's link of the saved instrument `instrument` (its
-    // workspace id): the blueprint page with a new single-use launch code,
-    // http://127.0.0.1:<port>/v0/blueprint?token=<code>&instrument=<id>, which
+    // workspace id): the blueprint page with a new single-use launch code, which
     // the page exchanges for the browser session (api_server.h, THE BROWSER
     // SESSION). Making it ends the browser session the app held. Never the
-    // person's session token nor the API file's or the viewer's: "" with the
-    // reason when the API is not running, when this build has no blueprint
+    // person's session token nor the API file's or the viewer's: none, with the
+    // reason, when the API is not running, when this build has no blueprint
     // page, or when `instrument` is not an id.
-    std::string browser_link(const std::string& instrument, std::string* why);
+    std::optional<BrowserLink> browser_link(const std::string& instrument, std::string* why);
     // Ends the browser session and any unused launch code, saying `why` on the
     // log: the page came back to the app. stop() ends it too.
     void end_browser_session(const std::string& why) {
@@ -126,9 +145,10 @@ public:
     }
     bool browser_session_open() const { return server_ && server_->session_open(); }
     // Whether browser_link() can give a link of `instrument` once the API runs:
-    // false, with the reason, for a build with no browser viewer or an id
-    // that viewer_instrument_id() (open_url.h) refuses. Needs no running API, so
-    // that a caller asks before it starts one.
+    // false, with the reason, for a build with no browser viewer or an id that
+    // is not a workspace's instrument id: a lower-case letter, then at most 63
+    // lower-case letters, digits, _ or -. Needs no running API, so that a
+    // caller asks before it starts one.
     static bool viewer_link_possible(const std::string& instrument, std::string* why);
 
 private:

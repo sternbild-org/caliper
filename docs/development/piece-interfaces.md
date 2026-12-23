@@ -24,7 +24,7 @@ Two designs can add scripted panels to blueprints. One design defines a separate
 
 Three architectural reasons favor `ui.luau` as a fourth piece file over a separate UI piece kind:
 
-1. **Unified content hash, versions, and provenance review:** The fourth file enters `piece_hash` (`sha256:` over the canonical manifest, imports, and piece files) directly. UI pieces reuse `PieceRef` (`name`, `version`, `from`, `hash`), `provenance.reviewed` gates on foreign blueprints, and immutable folders under `<workspace>/pieces/<name>/<version>/`. All seven `piece.*` commands (`piece.check`, `piece.list`, `piece.show`, `piece.save`, `piece.copy`, `piece.update`, and `piece.remove`) handle UI pieces without duplicate commands or separate review paths.
+1. **Unified content hash, versions, and provenance review:** The fourth file enters `piece_hash` (`sha256:` over the canonical manifest, imports, and piece files) directly. UI pieces reuse `PieceRef` (`name`, `version`, `from`, `hash`), `provenance.reviewed` gates on foreign blueprints, and immutable folders under `<workspace>/pieces/<name>/<version>/`. All commands of [Piece Library Commands](../reference/mcp-commands.md#piece-library-commands) handle UI pieces without duplicate commands or separate review paths.
 2. **Composable GPU and UI pieces:** One versioned piece can carry `[ui]` alone for a pure control or chart panel. A piece can combine `[derive]` and `[ui]` so a GPU compute shader reduces live tensors into published `[[resources]]` for `ui.luau`. It can also combine `[derive]`, `[draw]`, and `[ui]` to pair a GPU scene viewport with a companion inspector panel. One content hash locks the resource struct layouts and the Luau reader together.
 3. **Minimal blueprint and validator surface:** Blueprints add `primitive = "ui"` to `[[panel]]`, and a `[[program]]` entry targets it through `panel = "<panel_id>"`. That structure matches how `scene` panels attach `draw.wgsl` pieces. WGSL passes (`check_piece_source` and `resolve_imports` in `src/compute/programs/pieces.cpp`) skip `.luau` files, thus Luau `::` type assertions stay intact. The validator routes `ui.luau` directly to the Luau static checker and bytecode compiler.
 
@@ -129,7 +129,7 @@ Luau cannot pause a callback that a non-yieldable C function invokes, such as a 
 
 ### Layout and Widgets
 
-The `ui` module provides Dear ImGui layout helpers and controls styled through `sternbild::apply_style()` (`src/runtime/ui/sternbild_theme.h`). Callback helpers (`ui.row(fn)`, `ui.column(fn)`, `ui.group(fn)`, `ui.indent(w, fn)`, and `ui.scroll(id, w, h, fn)`) open and close Dear ImGui scopes automatically. Interactive widgets follow Dear ImGui conventions and return the updated value with a `changed` boolean.
+The `ui` module provides Dear ImGui layout helpers and controls styled through `sternbild::apply_style()` (`src/runtime/ui/sternbild_theme.h`). Callback helpers (`ui.row(fn)`, `ui.column(fn)`, `ui.group(fn)`, `ui.indent(w, fn)`, and `ui.scroll(id, w, h, fn)`) open and close Dear ImGui scopes automatically. Value controls return the updated values and a `changed` boolean. Buttons return a single boolean that indicates a click.
 
 Small tensors render inline through `ui.image(id, data, opts?)`, which accepts a `TensorData` table or a flat number array with dimensions. The function maps scalar values through a built-in colormap into RGBA8 pixels. It returns a read-only `ImageInput` table with hover, click, drag, modifier, and zero-based `tex_x` and `tex_y` texel coordinates.
 
@@ -183,13 +183,13 @@ Labeled `ui.slider`, `ui.slider_int`, and `ui.range` controls align across stack
 
 The `plot` module wraps ImPlot directly and applies Sternbild color tokens and the Sternbild UI font automatically. On `plot.begin`, the backend pushes `ground`, `rule_faint`, `rule`, `secondary`, `plate`, `text`, a Sternbild series colormap from `line`, and `ui_font` at `ui_size`. `plot.finish` and `UiCheckpoint` pop those colors, style values, colormap, and font stacks cleanly.
 
-A script calls `plot.begin(title, opts?)`, emits series calls only when it returns `true`, and closes the plot with `plot.finish()`. Point arrays pass as Luau number arrays or typed buffers under the per-frame cap on plot points. `plot.heatmap` draws a 2-D `TensorData` matrix or flat array with row `0` at the top (`y_max`) and the last row at `y_min`. Over `[0, cols]` by `[0, rows]`, plot coordinate `(px, py)` maps to `col = floor(px)` and `row = rows - 1 - floor(py)`.
+A script calls `plot.begin(title, opts?)`, emits series calls only when it returns `true`, and closes the plot with `plot.finish()`. Pass point arrays to `plot.line` as Luau tables of numbers. The runtime counts plot points per frame and reserves memory for plots when a backend is active. `plot.heatmap` draws a 2-D `TensorData` matrix or flat array with row `0` at the top (`y_max`) and the last row at `y_min`. Over `[0, cols]` by `[0, rows]`, plot coordinate `(px, py)` maps to `col = floor(px)` and `row = rows - 1 - floor(py)`.
 
 Interactive plot queries and tools let scripts inspect and edit coordinates inside an open plot. `plot.clicked(button?)` and `plot.double_clicked(button?)` return click status with plot coordinates, and `plot.limits()` returns the visible axis bounds. `plot.drag_line_x`, `plot.drag_line_y`, `plot.drag_point`, and `plot.drag_rect` expose ImPlot drag handles that return updated coordinates and a `changed` boolean. Scripts convert between data and screen space with `plot.plot_to_pixels` and `plot.pixels_to_plot`. The `plot.draw_*` functions stay available as aliases that paint clipped marks in screen pixels.
 
 The `canvas` module provides a 2-D vector surface on the GPU over Dear ImGui `ImDrawList` (`caliper_ui::VectorSurface`). A script opens a standalone surface with `canvas.begin(id, w, h)` to get local `(0, 0)` to `(w, h)` pixel coordinates. Inside `plot.begin`..`plot.finish` and `scene.begin`..`scene.finish`, Caliper binds an active `VectorSurface` automatically without a `canvas.begin` call. In all three scopes, scripts call the full `canvas` vector, path, curve, transform, text, image, pointer, and hit-test API. Shapes with an `id` option enter analytical hit tests in painter order through `canvas.hit()`, `canvas.finish()`, and next-frame `CanvasInput.hit`. Scripts that need legacy screen-origin coordinates call `canvas.reserve(id, w, h)` to receive `(CanvasRect, CanvasInput)`, and every surface shares `canvas.input()` and `canvas.local_pointer()`.
 
-Each `CanvasInput` and `CanvasLocalPointer` table stays frozen and read-only, thus scripts update application state only through `state.set`, `picks.select`, `cursor.*`, or `cmd.run`. Every `canvas.*` call clips to the intersection of the active surface box and the panel content rectangle. Inside `plot.begin`, the surface clips to the inner plot rectangle, and `plot.finish()` flushes it and caches the hit ID. Inside `scene.begin`, the surface draws on the clipped overlay channel above the GPU texture, and `scene.finish()` flushes it. While hovered, a standalone canvas claims wheel keys through `SetItemKeyOwner`, thus wheel input targets the canvas instead of an outer `ui.scroll` region. In Caliper Web, `web_input.cpp` pairs `setPointerCapture` with `window` fallback listeners, and drags that cross the `<canvas>` boundary end cleanly.
+Each `CanvasInput` and `CanvasLocalPointer` table stays frozen and read-only. Scripts can change state through calls such as `state.set`, `picks.select`, `picks.hover` and `cmd.run`. Every `canvas.*` call clips to the intersection of the active surface box and the panel content rectangle. Inside `plot.begin`, the surface clips to the inner plot rectangle, and `plot.finish()` flushes it and caches the hit ID. Inside `scene.begin`, the surface draws on the clipped overlay channel above the GPU texture, and `scene.finish()` flushes it. While hovered, a standalone canvas claims wheel keys through `SetItemKeyOwner`, thus wheel input targets the canvas instead of an outer `ui.scroll` region. In Caliper Web, `web_input.cpp` pairs `setPointerCapture` with `window` fallback listeners, and drags that cross the `<canvas>` boundary end cleanly.
 
 Draw, transform, path, space, and query calls on `canvas` require an open `canvas.begin`, `canvas.reserve`, `plot.begin`, or `scene.begin` scope. `canvas.text_size` works outside any scope, and `canvas.finish` returns `nil` when no standalone canvas is open. Calls to `canvas.begin`, `canvas.reserve`, or `canvas.finish` inside `plot.begin` or `scene.begin` raise `program.ui_error`. A non-tooltip `ui.*` or `plot.begin` call inside `canvas.begin` also raises `program.ui_error`. An unknown option key, an invalid `rule`, `join`, `cap`, or `space` string, or an out-of-range float argument raises `program.ui_error`.
 
@@ -448,7 +448,7 @@ For `scene.points` and `scene.lines`, set `opts.source` to a bound slot and omit
 
 For `ui.image`, `canvas.image`, and `plot.heatmap`, pass a source slot string as the data argument. `UiSceneHost` caches a storage buffer of `f32` values per source version and runs `cs_colormap_texture` into a cached `RGBA8Unorm` texture. When `min`, `max`, or `colormap` changes, the GPU re-runs the colormap pass with zero CPU upload. When a cell covers at least one physical pixel, the draw list enables `DrawCallback_SetSamplerNearest` for sharp texel edges. In headless CPU tests with no GPU backend, `UiPanelHost` falls back to a cached `ImTextureData` upload.
 
-Every source-bound image mark derives its pick key from the zero-based texel index (`tex_y * width + tex_x`). `ImageInput` returns `tex_x`, `tex_y`, `index`, `space`, `hover_pick`, and `pick` on hover or click. Source-bound `canvas.image` and `plot.heatmap` marks also emit frame hover picks and, unless `selectable` is `false`, click picks. `analyze_ui_piece` records every slot argument in `UiPieceAnalysis::sources_read`, thus `blueprint.check` tracks panel dependencies across links.
+Every source-bound image mark derives its pick key from the zero-based texel index (`tex_y * width + tex_x`). `ImageInput` returns `tex_x`, `tex_y`, `index`, `space`, `hover_pick`, and `pick` on hover or click. Source-bound `canvas.image` and `plot.heatmap` marks also emit frame hover picks and, unless `selectable` is `false`, click picks. `analyze_ui_piece` records the slot names that it can resolve in `UiPieceAnalysis::sources_read`. When `blueprint.check` replays gestures, it uses these names to track panel dependencies across links.
 
 | Function | Source-Bound Signature | GPU Path and Pick Key |
 |---|---|---|
@@ -696,7 +696,7 @@ State and source tables connect a UI piece to the open blueprint session without
 
 Frame metadata, cursor state, and linked selections arrive through `ctx`, `cursor`, and `picks`. The `ctx` table supplies `ctx.width`, `ctx.height`, `ctx.dt`, `ctx.frame`, `ctx.step`, and `ctx.viewer_only`. `cursor.get()` returns a read-only `CursorInfo` table with the active step, kept step bounds, live flag, playback state, and kept `steps` array. `cursor.set(target)` jumps to a step number or applies a `CursorSetOpts` table, `cursor.step(delta)` steps through kept history, and `cursor.follow()` resumes live mode. `picks.selection(space_or_panel?)` and `picks.hovered(space_or_panel?)` read versioned picks across key spaces, while `picks.select(target?)`, `picks.hover(target?)`, and `picks.version(space?)` update or query pick state.
 
-Interactive writes use two paths: `state.set`, `picks.select`, and `cursor.*` update values directly, and `cmd.run(name, args?)` queues typed commands. Each `cmd.run` call appends a typed request to a per-frame buffer and never invokes session code inside Dear ImGui. After panel draw finishes, `BlueprintRuntime` drains that buffer into `CommandQueue` (`src/core/commands/queue.h`). Every command thus runs through schema validation, `CommandJournal` (`src/core/commands/journal.h`), `CommandHistory` (`src/core/commands/history.h`), and `run.start` review cards, while `run.fork` refuses. Offscreen `panel.render` frames suppress outbound commands completely. In Caliper Web, `ctx.viewer_only` is `true`, `cmd.run` sends no HTTP write requests, and `state.set`, `picks.select`, and `cursor.*` stay local to the page.
+Interactive writes use two paths: `state.set`, `picks.select`, and `cursor.*` update values directly, and `cmd.run(name, args?)` queues typed commands. Each `cmd.run` call appends a typed request to a per-frame buffer and never invokes session code inside Dear ImGui. After the draw, the app submits the requests to `CommandQueue` with origin `agent` and client `piece`. The session checks each command against its schema and [approval rules](../agents/run-control-and-events.md#approval-rules). The command determines whether the session records it in the journal or the undo history. Offscreen `panel.render` frames suppress outbound commands completely. In Caliper Web, `ctx.viewer_only` is `true`, `cmd.run` sends no HTTP write requests, and `state.set`, `picks.select`, and `cursor.*` stay local to the page.
 
 | Module | Members and Signatures | Scope and Access |
 |---|---|---|
@@ -710,7 +710,7 @@ Interactive writes use two paths: `state.set`, `picks.select`, and `cursor.*` up
 | `cursor` | `cursor.get()`, `cursor.set(target)`, `cursor.step(delta)`, `cursor.follow()` | Read-only `CursorInfo` snapshot and continuous step scrub in Caliper App and Caliper Web |
 | `picks` | `picks.selection(space_or_panel?)`, `picks.hovered(space_or_panel?)`, `picks.select(target?)`, `picks.hover(target?)`, `picks.version(space?)`, `picks.count(space?)`, `picks.mask(space?)`, `picks.is_selected(key, space?)` | Versioned linked hover and selection state across key spaces |
 | `anim` | `anim.value(id, target, opts?)`, `anim.vec2(id, tx, ty, opts?)`, `anim.settled(id?)` | Deterministic host-owned eased channels per VM |
-| `cmd` | `cmd.run(name, args?)` | Queues typed command-table calls into `CommandQueue` after draw completes |
+| `cmd` | `cmd.run(name, args?, parent_evaluation?)` | Queues typed command-table calls into `CommandQueue` after draw completes |
 
 ### Motion and Easing
 
@@ -769,12 +769,12 @@ The embedded `.d.luau` declarations define exact field names and types for every
 
 | Type Name | Fields |
 |---|---|
-| `UiContext` | `width: number`, `height: number`, `dt: number`, `frame: number`, `step: number?`, `viewer_only: boolean`, `can_evaluate: boolean`, `run_state: string?` |
+| `UiContext` | `width: number`, `height: number`, `dt: number`, `frame: number`, `step: number?`, `viewer_only: boolean`, `can_evaluate: boolean`, `run_state: string?`, `run: string?`, `props: { [string]: any }?` |
 | `SliderOpts` | `logarithmic: boolean?`, `format: string?` |
 | `InputTextOpts` | `hint: string?`, `max_length: number?`, `enter_only: boolean?` |
-| `TableOpts` | `borders: boolean?`, `row_bg: boolean?`, `resizable: boolean?`, `scroll_y: boolean?`, `width: number?`, `height: number?` |
+| `TableOpts` | `borders: boolean?`, `row_bg: boolean?`, `resizable: boolean?`, `scroll_y: boolean?`, `width: number?`, `height: number?`, `fixed_fit: boolean?`, `booktabs: boolean?`, `row_height: number?` |
 | `AreaOpts` | `order: number?`, `bg: number?`, `border: boolean?`, `padding: number?`, `scroll: boolean?`, `interactive: boolean?` |
-| `PlotOpts` | `width: number?`, `height: number?`, `x_label: string?`, `y_label: string?`, `x_min: number?`, `x_max: number?`, `y_min: number?`, `y_max: number?`, `x_log: boolean?`, `y_log: boolean?`, `legend: boolean?` |
+| `PlotOpts` | `width: number?`, `height: number?`, `x_label: string?`, `y_label: string?`, `x_min: number?`, `x_max: number?`, `y_min: number?`, `y_max: number?`, `x_log: boolean?`, `y_log: boolean?`, `legend: boolean?`, `panel_style: boolean?`, `no_inputs: boolean?`, `auto_fit_x: boolean?`, `auto_fit_y: boolean?`, `log_ticks_x: boolean?`, `log_ticks_y: boolean?`, `log_x_min: number?`, `log_x_max: number?`, `log_y_min: number?`, `log_y_max: number?` |
 | `PlotSpec` | `color: number?`, `line_weight: number?`, `fill_color: number?`, `fill_alpha: number?`, `marker: string?`, `marker_size: number?`, `bar_size: number?`, `horizontal: boolean?`, `key: PickKey?`, `keys: PickKeyList?`, `key_space: string?`, `source: string?`, `x: ColumnRef?`, `y: ColumnRef?`, `auto_highlight: boolean?`, `selectable: boolean?` |
 | `HeatmapOpts` | `colormap: string?`, `scale_min: number?`, `scale_max: number?`, `min: number?`, `max: number?`, `label_format: string?`, `x_min: number?`, `x_max: number?`, `y_min: number?`, `y_max: number?`, `col_major: boolean?`, `selectable: boolean?`, `key_space: string?`, `auto_highlight: boolean?` |
 | `PlotDragOpts` | `color: number?`, `thickness: number?`, `size: number?`, `no_fit: boolean?`, `no_inputs: boolean?`, `delayed: boolean?` |
@@ -794,11 +794,11 @@ The embedded `.d.luau` declarations define exact field names and types for every
 | `StrokeOpts` | `join: string?`, `cap: string?`, `miter_limit: number?`, `screen_space: boolean?`, `id: string?`, `hit_padding: number?`, `space: CoordSpace?`, `z: number?`, `key: PickKey?`, `key_space: string?`, `auto_highlight: boolean?`, `selectable: boolean?` |
 | `CanvasTextOpts` | `mono: boolean?`, `size: number?`, `align_x: number?`, `align_y: number?`, `id: string?`, `space: CoordSpace?`, `z: number?`, `key: PickKey?`, `key_space: string?`, `auto_highlight: boolean?`, `selectable: boolean?` |
 | `CanvasLocalPointer` | `hovered: boolean`, `active: boolean`, `x: number`, `y: number`, `dx: number`, `dy: number`, `origin_x: number`, `origin_y: number`, `drag_x: number`, `drag_y: number`, `down: boolean`, `pressed: boolean`, `dragging: boolean`, `released: boolean`, `clicked: boolean`, `double_clicked: boolean` |
-| `SceneOpts` | `camera: string?`, `interactive: boolean?`, `y_down: boolean?`, `center_x: number?`, `center_y: number?`, `half_height: number?`, `lock_view: boolean?`, `target: { number }?`, `distance: number?`, `azimuth: number?`, `elevation: number?`, `up: string?`, `axes: boolean?`, `labels: boolean?`, `scale_bar: boolean?`, `program: string?`, `panel: string?`, `live_scene: string?` |
+| `SceneOpts` | `camera: string?`, `interactive: boolean?`, `y_down: boolean?`, `center_x: number?`, `center_y: number?`, `half_height: number?`, `lock_view: boolean?`, `target: { number }?`, `distance: number?`, `azimuth: number?`, `elevation: number?`, `up: string?`, `axes: boolean?`, `labels: boolean?`, `scale_bar: boolean?`, `program: string?`, `panel: string?`, `live_scene: string?`, `key_space: string?`, `delegate: boolean?` |
 | `ScenePointsOpts` | `xs: { number }?`, `ys: { number }?`, `zs: { number }?`, `colors: { number }?`, `color: number?`, `radii: { number }?`, `size: number?`, `source: string?`, `x: ColumnRef?`, `y: ColumnRef?`, `z: ColumnRef?`, `color_col: ColumnRef?`, `size_col: ColumnRef?`, `colormap: string?`, `vmin: number?`, `vmax: number?`, `key: PickKey?`, `keys: PickKeyList?`, `key_space: string?`, `auto_highlight: boolean?`, `selectable: boolean?` |
 | `SceneLinesOpts` | `xs: { number }?`, `ys: { number }?`, `zs: { number }?`, `colors: { number }?`, `color: number?`, `width: number?`, `strip: boolean?`, `source: string?`, `x: ColumnRef?`, `y: ColumnRef?`, `z: ColumnRef?`, `color_col: ColumnRef?`, `colormap: string?`, `vmin: number?`, `vmax: number?`, `key: PickKey?`, `keys: PickKeyList?`, `key_space: string?`, `auto_highlight: boolean?`, `selectable: boolean?` |
 | `SeriesData` | `x: { number }`, `y: { number }` |
-| `TensorData` | `shape: { number }`, `dtype: string`, `values: { number }`, `truncated: boolean?`, `generation: number?` |
+| `TensorData` | `shape: { number }`, `dtype: string`, `values: { number }`, `truncated: boolean?`, `generation: number?`, `steps: { number }?` |
 | `TableData` | `columns: { string }`, `rows: { { any } }`, `total_rows: number`, `truncated: boolean?` |
 | `ResourceData` | `step: number`, `count: number`, `stride: number`, `width: number`, `height: number`, `fields: { string }`, `values: { any }`, `truncated: boolean?` |
 | `PickKey` | `number \| string` |
@@ -813,13 +813,13 @@ The embedded `.d.luau` declarations define exact field names and types for every
 | `MouseButtons` | `left: boolean`, `right: boolean`, `middle: boolean` |
 | `ModKeys` | `ctrl: boolean`, `shift: boolean`, `alt: boolean`, `super: boolean` |
 | `CanvasInput` | `hovered: boolean`, `active: boolean`, `x: number`, `y: number`, `dx: number`, `dy: number`, `origin_x: number`, `origin_y: number`, `drag_x: number`, `drag_y: number`, `wheel: number`, `wheel_x: number`, `down: boolean`, `pressed: boolean`, `dragging: boolean`, `clicked: boolean`, `double_clicked: boolean`, `released: boolean`, `buttons_down: MouseButtons`, `buttons_pressed: MouseButtons`, `buttons_clicked: MouseButtons`, `buttons_double_clicked: MouseButtons`, `buttons_released: MouseButtons`, `mods: ModKeys`, `hit: string?` |
-| `ImageInput` | `hovered: boolean`, `active: boolean`, `x: number`, `y: number`, `dx: number`, `dy: number`, `drag_x: number`, `drag_y: number`, `wheel: number`, `wheel_x: number`, `down: boolean`, `clicked: boolean`, `double_clicked: boolean`, `released: boolean`, `buttons_down: MouseButtons`, `buttons_clicked: MouseButtons`, `buttons_double_clicked: MouseButtons`, `buttons_released: MouseButtons`, `mods: ModKeys`, `tex_x: number?`, `tex_y: number?` |
+| `ImageInput` | `hovered: boolean`, `active: boolean`, `x: number`, `y: number`, `dx: number`, `dy: number`, `drag_x: number`, `drag_y: number`, `wheel: number`, `wheel_x: number`, `down: boolean`, `clicked: boolean`, `double_clicked: boolean`, `released: boolean`, `buttons_down: MouseButtons`, `buttons_clicked: MouseButtons`, `buttons_double_clicked: MouseButtons`, `buttons_released: MouseButtons`, `mods: ModKeys`, `tex_x: number?`, `tex_y: number?`, `index: number?`, `space: string?`, `pick: PickData?`, `hover_pick: PickData?` |
 | `SceneInput` | `hovered: boolean`, `active: boolean`, `x: number`, `y: number`, `dx: number`, `dy: number`, `drag_x: number`, `drag_y: number`, `wheel: number`, `wheel_x: number`, `down: boolean`, `clicked: boolean`, `double_clicked: boolean`, `released: boolean`, `buttons_down: MouseButtons`, `buttons_clicked: MouseButtons`, `buttons_double_clicked: MouseButtons`, `buttons_released: MouseButtons`, `mods: ModKeys`, `pick: PickData?`, `hover_pick: PickData?` |
 | `AxisOpts` | `max_ticks: number?`, `label: string?`, `tick_len: number?`, `color: number?`, `text_color: number?`, `show_line: boolean?`, `empty: boolean?`, `truncated: boolean?`, `side: string?`, `max_label_width: number?` |
 | `ColorbarOpts` | `orientation: string?`, `steps: number?`, `max_ticks: number?`, `label: string?`, `empty: boolean?`, `has_nan: boolean?`, `truncated: boolean?`, `show_labels: boolean?` |
 | `LegendItem` | `key: string?`, `label: string`, `color: number?`, `value: string?`, `active: boolean?`, `muted: boolean?` |
 | `LegendOpts` | `orientation: string?`, `max_items: number?`, `max_height: number?`, `active_key: string?`, `empty_text: string?`, `swatch_size: number?`, `on_click_only: boolean?` |
-| `ClassBarsOpts` | `labels: { read [number]: string }?`, `true_class: number?`, `pred_class: number?`, `index_base: number?`, `retained: boolean?`, `max_bars: number?`, `is_logits: boolean?`, `title: string?`, `empty_text: string?`, `truncated: boolean?`, `show_values: boolean?` |
+| `ClassBarsOpts` | `labels: { read [number]: string }?`, `true_class: number?`, `pred_class: number?`, `index_base: number?`, `retained: boolean?`, `max_bars: number?`, `is_logits: boolean?`, `title: string?`, `empty_text: string?`, `truncated: boolean?`, `show_values: boolean?`, `orientation: ("horizontal" \| "vertical")?`, `min_bar_width: number?` |
 | `TensorViewOpts` | `width: number?`, `height: number?`, `colormap: string?`, `min: number?`, `max: number?`, `colorbar: boolean?`, `show_caption: boolean?`, `title: string?`, `border: boolean?`, `truncated: boolean?`, `max_cells: number?` |
 | `TensorViewState` | `hovered: boolean`, `clicked: boolean`, `row: number?`, `col: number?`, `value: number?`, `is_nan_cell: boolean`, `min: number?`, `max: number?`, `width: number`, `height: number`, `nan_count: number`, `empty: boolean`, `constant: boolean`, `truncated: boolean` |
 
@@ -831,9 +831,9 @@ In `CanvasTextOpts`, `mono` selects the monospace font when `true` (default `fal
 
 ### Live Model Evaluation
 
-A UI piece evaluates interactive inputs on the watched model through `cmd.run("run.eval", args)`. The command accepts a flat numeric `values` array or a `{ source = "<slot>" }` source reference. It also accepts a Luau `buffer` up to `16 MiB` (`4,194,304` little-endian `float32` values). An optional `shape` array holds `1` to `8` positive integers, and defaults to `[count]` or the source shape when absent. A call with only `request_id` polls a retained reply without another forward pass.
+A UI piece evaluates interactive inputs on the watched model through `cmd.run("run.eval", args)`. The key `values` takes a flat table of numbers, a `{ source = "<slot>" }` reference or a Luau buffer of little-endian `float32` values. [Run Control and Managed Run Commands](../reference/mcp-commands.md#run-control-and-managed-run-commands) lists the other arguments, and [Tools](../agents/mcp-server.md#tools) says where to read their limits. A call with only `request_id` polls a retained reply without another forward pass.
 
-Luau `buffer` values pass as binary sidecar payloads, not JSON number arrays, thus a `3x512x512` (`3 MiB`) input transfers cleanly. Payloads up to `16,384` elements use `data_b64` base64 chunks, and larger payloads use a Caliper Net v3.2 binary `Section` named `"input"`. `CommandJournal` stores compact metadata (`buffer_bytes` and `shape`, or `source` and `shape`) on both success and failure. A `3x512x512` `run.eval` buffer call writes a `213 B` journal line in `0.285 ms`.
+Luau `buffer` values pass as binary sidecar payloads, not JSON number arrays, thus a `3x512x512` (`3 MiB`) input transfers cleanly. Payloads up to `16,384` elements use `data_b64` base64 chunks, and larger payloads use a Caliper Net v3.2 binary `Section` named `"input"`. The journal of the app has no entry for `run.eval`, because the command only reads.
 
 `RunControls` keeps at most one `run.eval` request in flight on the wire for each requester. A request without a key is one requester, and each `key` of a scores request is another requester ([Requests by Key](#requests-by-key)). While the request of a requester waits for a reply, newer calls of that requester overwrite its single pending slot. When the reply arrives, the transport dispatches the newest pending input of that requester immediately. Rapid pointer drags thus stay responsive and never trigger `interpret.busy`.
 
@@ -880,9 +880,9 @@ return {
 
 #### Scores Reply
 
-A panel that needs only the class scores of a batch sends `reply = "scores"`. The run then evaluates the batch without module hooks and publishes one source, `live:eval.reply`. It does not publish `eval.input`, `eval.output`, `eval.probs`, `eval.classification`, or any `eval.<module>.act` source. Thus a batch of 530 MNIST rows sends 25,440 bytes of scores instead of every module activation of every row.
+A panel that needs only the class scores of a batch sends `reply = "scores"`. The run evaluates the batch without extra hooks for module activations and publishes one score source. An external request without a key uses `live:eval.reply`. It does not publish `eval.input`, `eval.output`, `eval.probs`, `eval.classification`, or any `eval.<module>.act` source. Thus a batch of 530 MNIST rows sends 25,440 bytes of scores instead of every module activation of every row.
 
-`live:eval.reply` is a `float32` tensor of shape `[R, 2 + K]`, with one row for each evaluated row. Column 0 holds the tag of the request. Column 1 holds the model step, or `-1` before the first step. The last `K` columns hold the log-probabilities from `log_softmax` of the model output. When the output already holds probabilities, these columns hold their logarithm, and a zero probability becomes the logarithm of `1.17549435e-38`, the smallest normal `float32`. The reply result adds `tag` to the summary, and its `sources` list is `["eval.reply"]`.
+`live:eval.reply` is a `float32` tensor of shape `[R, 2 + K]`, with one row for each evaluated row. Column 0 holds the tag of the request. Column 1 holds the model step, or `-1` before the first step. The last `K` columns hold the log-probabilities from `log_softmax` of the model output. When the output already holds probabilities, these columns hold their logarithm, and a zero probability becomes the logarithm of `1.17549435e-38`, the smallest normal `float32`. The summary includes `tag`. The `sources` list gives the actual view name, which depends on the requester.
 
 `tag` is an optional integer from `0` to `16,777,215` (`eval_reply_tag_max`), and it is `0` when absent. `float32` holds each of these integers exactly. A newer request replaces an older request of the same requester that still waits, both in `RunControls` and in the run. Each caller then receives the reply of the newer request, and the tag in column 0 names the request that the reply answers. The model step comes from the run, thus a panel does not compute a step.
 
@@ -911,15 +911,17 @@ cmd.run("run.eval", {
 
 #### Requests by Key
 
-For a scores request, `key` is an optional name for its requester. Caliper App supplies a key for the instrument-owned full request with occlusion. A key uses the view name grammar `[A-Za-z0-9_][A-Za-z0-9_.-]*`. A key of at most `52` bytes lets `eval.reply.<key>` fit the `63`-byte view name limit (`wire_name_max`). The command returns `command.invalid_args` for an invalid or empty key. Omit the key or give a null key to use the shared requester.
+For a scores request, `key` is an optional name for its requester. Caliper App supplies a key for the instrument-owned full request with occlusion. A key uses the view name grammar `[A-Za-z0-9_][A-Za-z0-9_.-]*`. A key of at most `52` bytes lets `eval.reply.<key>` fit the `63`-byte view name limit (`wire_name_max`). The command returns `command.invalid_args` for an invalid or empty key. Omit the key to use the shared requester for an external call. An explicit JSON `null` has the same effect as no key.
 
 A key names a requester, not a request. Each panel keeps one fixed key, and the `tag` names each request. Do not put a counter or a tag in the key. The view of each key stays for the run, and a session holds at most `256` views (`wire_max_views`). Thus the run refuses a new key whose view would pass that limit at once with `interpret.refused`, and the message names the limit. When other views take the room while the key waits, the run refuses the key at the checkpoint in the same way, before its forward pass. The views and the waiting requests of the other keys stay as they are. A key whose view name is already another view of the run, such as `eval.reply.act`, the activation of a module named `reply`, also gets `interpret.refused`.
 
-A keyed scores request publishes the view `live:eval.reply.<key>`. Its columns, tag, and step match `live:eval.reply`, and its `sources` list is `["eval.reply.<key>"]`. A newer request replaces only the waiting request of its own key. It leaves the other keys' requests and their order intact. A scores request without a key uses the same shared requester as an unowned full request. Panels that use different keys can send scores requests independently.
+An external scores request with a key publishes `live:eval.reply.<key>`. The score table has the same columns as `live:eval.reply`. Its tag and step belong to this request. The app assigns a separate key to a request from an instrument. For that request, the run packs the table into an evaluation frame. The `sources` list gives the assigned view name.
+
+A newer request replaces only the waiting request of its own key. It leaves the other keys' requests and their order intact. An external scores request without a key shares the requester of an unowned full request. Panels that use different keys can send scores requests independently.
 
 At a checkpoint, the run serves every key that waits, with one evaluation each, in the order in which the keys began to wait. All of these evaluations use the same model state, thus their replies carry the same step, and the panels of one instrument agree on the step. The run publishes the reply views of the checkpoint in one batch after the last forward pass, and it sends the replies after that batch. Serving two keys at one checkpoint costs the two forward passes that two checkpoints cost. At most `256` requests wait in the run (`eval_waiters_max`). At most `64` keys, the requester without a key included, wait in the run or have a request in flight in `RunControls` (`live_interpretations_max`). `RunControls` keeps `64` interpretation requests with their replies, and the other interpretation methods share them. A request past these bounds gets `interpret.busy`.
 
-A blueprint binds the reply of this call as `live:eval.reply.scan`:
+An external call with key `scan` publishes `live:eval.reply.scan`. For this `cmd.run` call the app derives the key from the instrument and `scan`.
 
 ```luau
 cmd.run("run.eval", {
@@ -970,7 +972,7 @@ The error card uses a `plate` fill and a 1 px `status_error` border inside the p
 
 The `16.0 ms` frame budget (`kQualityFrameMs`) is a quality rule, not a runtime abort. No frame time stops a piece. A panel whose frame takes more than `16.0 ms` draws normally and shows a Sternbild slow-frame mark in its top-right corner. The mark draws over panel content with a `plate` fill, a 1 px `warning` border, and `warning` monospace `"Slow N ms"`. The mark never acts on the piece. Browsers treat a long task in the same way: the Long Tasks API reports a task of 50 ms or more and does not stop it.
 
-In the live Caliper App the same budget limits how long the display works for one draw inside a display frame. The display serves the scene and texture requests of a draw and waits for its end for at most this budget. A draw that ends in that time shows in the frame that started it. After that time the display continues, holds the last complete frame, and serves one request of the draw in each later frame.
+The live app shares one wait budget among all live UI panels in a display frame. The display serves the scene and texture requests of a draw and waits for its end for at most this budget. A draw that ends in that time shows in the frame that started it. After that time the display continues, holds the last complete frame, and serves one request of the draw in each later frame.
 
 In `blueprint.check`, a panel that exceeds its quality frame budget (`16.0 ms`, or a smaller declared `[ui].frame_ms`) emits `piece.ui_lint_slow_frame` in `lint`. A slow frame never appears in `runtime_errors`. The declared `[ui].frame_ms` sets only this lint and the value on the foreign piece review card.
 
@@ -1010,7 +1012,7 @@ The table lists UI guards and their limits. The frame host memory guard limits n
 |---|---:|---|
 | `ui.luau` source size (`kSourceBytesMax`) | `262,144 B` (`256 KiB`) | Refused at load and `piece.check`. Bounds the read of an untrusted file. To be derived (`piece_ui_source_max`) |
 | `piece.toml` manifest size (`kManifestBytes`) | `262,144 B` (`256 KiB`) | Refused at load and `piece.check` (`piece_manifest_max_bytes`) |
-| Quality frame budget (`kQualityFrameMs`) | `16.0 ms` (`4.0 ms` default declaration) | `blueprint.check` lint `piece.ui_lint_slow_frame` and the runtime slow-frame mark. Also the longest display time for one live draw inside a display frame. Never stops a frame |
+| Quality frame budget (`kQualityFrameMs`) | `16.0 ms` (`4.0 ms` default declaration) | `blueprint.check` lint `piece.ui_lint_slow_frame` and the runtime slow-frame mark. The display shares this wait budget across live panels in each frame. Never stops a frame |
 | Synchronous Luau step guard | `16,000,000` safe points | Bounds each module load and draw in synchronous tools and controls |
 | Baseline empty sandboxed VM heap | `257,280 B` Mac / `248,336 B` WASM | Measured on Luau `0.748` with 8 safe libraries and `luaL_sandbox` |
 | Per-VM heap guard (`kMemoryBytesMax`) | `67,108,864 B` (`64 MiB`) | Custom `lua_Alloc` (`LUA_ERRMEM`). A runaway allocation fails inside the piece, not in the app process or the `2,048 MiB` WASM heap (`piece_ui_memory_bytes_max`) |
@@ -1075,7 +1077,7 @@ Replay records state, pick, cursor, parameter, and source reads inside each area
 
 ### Size and Data Probes
 
-`blueprint.check` accepts `check_sizes: true` for 960×600 and 1440×900, or an explicit `sizes` array of width-height pairs. Each dimension must fit the existing viewport limits. At most four pairs are accepted.
+`blueprint.check` accepts `check_sizes: true` for its standard pair of window sizes, or an explicit `sizes` array of width-height pairs.
 
 `check_bad_data: true` adds empty, NaN, constant, and oversized source probes at each selected size. The checker replaces resolved slots in an isolated copy. Tensor probes preserve shape when possible. Oversized probes represent truncated input. Tensor payloads reach the script-copy limit with complete rows, and all slots set the truncation flag.
 
@@ -1087,26 +1089,13 @@ The [Custom Interface Call Card](../reference/ui-call-card.md) lists every publi
 
 ### Gesture Step Schema
 
-Each entry in `gestures` names an operation in `op` and optional target, button, wheel, key, frame, and `dt` fields. Caliper accepts at most 64 steps per call (`blueprint_check_gestures_max` in `registry/limits.toml`). It clamps `frames` to `[1, 32]` for `drag` and `wait` (`blueprint_check_gesture_drag_frames_max`) and to `[1, 240]` for `settle` (`blueprint_check_gesture_settle_frames_max`). Caliper also clamps `dt` to `[0.001, 1.0]` seconds.
-
-| Field | Type | Purpose |
-|---|---|---|
-| `op` | `string` | Action kind: `move`, `down`, `up`, `click`, `drag`, `wheel`, `key`, `wait`, or `settle` |
-| `x`, `y`, `x2`, `y2` | `number` | Window pixel coordinates for start and drag end points |
-| `panel` | `string` | Panel or control identifier for fractional target coordinates |
-| `fx`, `fy`, `fx2`, `fy2` | `number` | Fractional `[0.0, 1.0]` coordinates inside the content rectangle of the target panel |
-| `button` | `integer` | Mouse button index: `0` left (default), `1` right, or `2` middle |
-| `wheel_x`, `wheel_y` | `number` | Horizontal and vertical scroll deltas for `wheel` |
-| `key` | `string` | Key name for `key` (for example `Escape`, `Space`, `LeftArrow`, `RightArrow`, or `Return`) |
-| `frames` | `integer` | Interpolated frames for `drag` (default `4`), idle frames for `wait` (default `1`), or maximum settle frames for `settle` (default `60`) |
-| `dt` | `number` | Frame delta time in seconds (default `1/60`, clamped to `[0.001, 1.0]`) |
-| `expect_linked_change` | `boolean` | When `true`, requires a link write and a pixel change in a sibling panel on the same frame |
+Each entry in `gestures` names one pointer, wheel or keyboard operation. It gives the target in window pixels or as fractions of the content rectangle of a panel. The steps `wait` and `settle` let frames pass, and `settle` ends when every host animation reaches its target. A step can also require a link write and a pixel change in a linked panel on the same frame. The tool `tool_schema` returns the fields of an entry, with their limits and defaults, for the tool `blueprint_check` and the path `gestures` ([Tools](../agents/mcp-server.md#tools)).
 
 Before a `down`, `click`, `drag`, or `wheel` step runs at a new pointer location, `BlueprintOffscreen` injects one hover frame. This pre-hover frame populates hit caches from the previous frame inside `VectorSurface` and embedded `UiSceneHost` views. After a release on `up`, `click`, or `drag`, the runner steps up to three extra frames while any GPU pick readback stays in flight.
 
 ### Same-Frame Link Verification
 
-When `gestures` is present, `blueprint.check` returns a `replay` array with one entry per step. Each entry holds `step`, `op`, `png_base64`, `changed_panels`, `mutated_links`, `linked_changed`, and `anim_settled`. When callers omit `gestures`, `replay` is empty `[]`. Through Caliper MCP, `src/agent/mcp/tools.cpp` extracts each `png_base64` entry into a separate image block and strips base64 payloads from `structuredContent`.
+When `gestures` is present, `blueprint.check` returns a `replay` array with one entry per step. An entry holds the image after the step, the panels that changed and the result of the link check. Through Caliper MCP, `src/agent/mcp/tools.cpp` extracts each `png_base64` entry into a separate image block and strips base64 payloads from `structuredContent`.
 
 On every rendered frame inside a step, the checker diffs `ValueStore` versions, key-space versions, `StepHistory` cursor state, and per-panel RGBA pixels. It builds a static dependency map per panel from declarative references, source history chains, shared key spaces, and program parameters. For UI panels, `analyze_ui_piece` collects AST reads of `state.get`, `picks.selection`, `picks.hovered`, `picks.version`, `cursor.get`, and active `key_spaces_used`. If a step mutates a link or key space that a sibling reads and zero siblings change pixels, `linked_changed` becomes `false`. The checker then appends `blueprint.lint_broken_link` to `lint` and sets `ok` to `false`. When `expect_linked_change` is `true`, the checker also emits `blueprint.lint_broken_link` if no link write occurs.
 
@@ -1116,12 +1105,12 @@ The `tests/support/gallery/` folder stores reference PNG files at `960x600` and 
 
 Four bad-data furniture fixtures under `tests/support/gallery/furniture/` cover empty, NaN, constant, and oversized data at `960x600`.
 
-Three GPU shards render every gallery target and compare pixels against stored references: `caliper_blueprint_runtime_gpu`, `caliper_blueprint_runtime_gpu_gallery`, and `caliper_blueprint_runtime_gpu_exemplars`. Their test files are in `src/runtime/blueprint_runtime/tests/`. `tests/support/gallery/source_views/` adds `activation_1024.png` for a `1024x1024` activation tensor and `points_1m.png` for a `1,000,000`-point manifold in 3-D. The functional tests check peak Luau heap below `2 MiB` during range and camera changes. They impose no wall-clock speed limit. Each check requires pixel differences at or below `0.5%`.
+The gallery tests run in `caliper_blueprint_runtime_gpu_gallery`, `caliper_blueprint_runtime_gpu_exemplars` and `caliper_blueprint_runtime_gpu_nightly`. The main suite `caliper_blueprint_runtime_gpu` excludes the gallery test files. Their test files are in `src/runtime/blueprint_runtime/tests/`. `tests/support/gallery/source_views/` adds `activation_1024.png` for a `1024x1024` activation tensor and `points_1m.png` for a `1,000,000`-point manifold in 3-D. The functional tests check peak Luau heap below `2 MiB` during range and camera changes. They impose no wall-clock speed limit. Each check requires pixel differences at or below `0.5%`.
 
-Furniture gallery checks also verify zero runtime errors, zero clipped text, zero text overlap, and PNG sizes below `150 KiB`. To update reference images after an intentional visual change, run all three shards with `CALIPER_TEST_UPDATE_GALLERY=1`:
+Furniture gallery checks also verify zero runtime errors, zero clipped text, zero text overlap, and PNG sizes below `150 KiB`. To update the reference images after an intentional visual change, use `CALIPER_TEST_UPDATE_GALLERY=1` for the gallery, exemplar and nightly suites.
 
 ```sh
-CALIPER_TEST_UPDATE_GALLERY=1 ctest --test-dir cmake-build-release -R '^caliper_blueprint_runtime_gpu(_gallery|_exemplars)?$'
+CALIPER_TEST_UPDATE_GALLERY=1 ctest --test-dir cmake-build-release -R '^caliper_blueprint_runtime_gpu_(gallery|exemplars|nightly)$'
 ```
 
 Run the optional source-view benchmarks on an idle machine:
@@ -1136,10 +1125,10 @@ Gallery PNG files stay below `200 KiB`. The `unified_drawing` and `linked_picks`
 
 ## Native and WebAssembly Builds
 
-Two internal C++17 static libraries separate headless script validation from Dear ImGui, ImPlot, and graphics backends. This split keeps the dependency direction of [File Placement and Includes](code-conventions.md#file-placement-and-includes). Pure CPU unit tests thus run on macOS and Windows with no window or GPU.
+In a native build with the UI stack, three C++17 static libraries separate the headless VM, vector graphics and the ImGui backend. This split keeps the dependency direction of [File Placement and Includes](code-conventions.md#file-placement-and-includes). Pure CPU unit tests thus run on macOS and Windows with no window or GPU.
 
-1. **Headless Luau core target:** Links `Luau.Ast`, `Luau.Bytecode`, `Luau.Compiler`, `Luau.Config`, `Luau.Analysis`, and `Luau.VM` with zero Dear ImGui, GLFW, Metal, Vulkan, or LibTorch dependencies. It implements strict type checks, AST guards, bytecode compilation, the sandboxed VM, and custom allocator limits. Headless validation in `src/core/` and CPU unit tests link only this target.
-2. **Shared UI binding target:** Links the headless Luau core target, Dear ImGui, ImPlot, and `sternbild::tokens`. It provides the v1 `ui`, `plot`, `canvas`, `scene`, `theme`, `state`, `params`, `sources`, `cursor`, `picks`, and `cmd` C++ bindings. It also supplies `UiCheckpoint` stack recovery and the Sternbild error card. Native `caliper_blueprint_runtime` (`src/runtime/blueprint_runtime/`) and Emscripten `web/wasm/` (`caliper-views.wasm`) both link this single target.
+1. **Headless Luau core target:** Links `Luau.Ast`, `Luau.Bytecode`, `Luau.Compiler`, `Luau.Config`, `Luau.Analysis`, and `Luau.VM` with zero Dear ImGui, GLFW, Metal, Vulkan, or LibTorch dependencies. It implements strict type checks, AST guards, bytecode compilation, the sandboxed VM, and custom allocator limits. Headless validation uses the VM. UI tests can also link `caliper_ui_imgui` or `caliper_ui_vector`.
+2. **Shared UI binding target:** Links the headless Luau core target, Dear ImGui, ImPlot, and `sternbild::tokens`. The VM provides the Luau bindings. The ImGui target implements the corresponding backend operations. It also supplies `UiCheckpoint` stack recovery and the Sternbild error card. The native blueprint runtime links this target. The Emscripten build in `web/wasm/` compiles the same sources into `caliper_view_layer`.
 
 Caliper Web uses the same C++ Luau runtime and ImGui and ImPlot bindings as Caliper App. The `caliper-views.wasm` module includes the blueprint runtime and draws the instrument page on one WebGPU canvas. The page reads its data through `page.snapshot`. The module also includes the Sternbild fonts, input code, theme, and WebGPU renderer. `web/wasm/emscripten-version.txt` pins the Emscripten version. When WebGPU is unavailable, the page shows a notice.
 
@@ -1173,22 +1162,22 @@ Saved blueprints keep their eight frozen declarative `[[panel]]` primitives ([Pa
 
 | `blueprint::Primitive` | Built-In Stock Piece | Primary v1 Interface Surface |
 |---|---|---|
-| `series` | `panel_series@1` (`piece.toml`, `ui.luau`) | `plot.begin`, `plot.line`, `plot.shaded`, `plot.plot_to_pixels`, `plot.draw_*`, `cmd.run` |
+| `series` | `panel_series@1` (`piece.toml`, `ui.luau`) | `plot.begin`, `plot.line`, `plot.plot_to_pixels`, `plot.draw_*`, `cmd.run` |
 | `heatmap` | `panel_heatmap@1` (`piece.toml`, `ui.luau`) | `canvas.begin`, `canvas.image`, `canvas.rect`, `canvas.text`, `ui.tooltip`, `theme.colormap` |
 | `points` | `panel_points@1` (`piece.toml`, `ui.luau`) | `plot.begin`, `plot.scatter`, `plot.scatter3d`, `canvas.begin`, `cmd.run` |
-| `histogram` | `panel_histogram@1` (`piece.toml`, `ui.luau`) | `plot.begin`, `plot.bars`, `plot.draw_text`, `ui.tooltip` |
+| `histogram` | `panel_histogram@1` (`piece.toml`, `ui.luau`) | `plot.begin`, `plot.bars`, `ui.tooltip` |
 | `table` | `panel_table@1` (`piece.toml`, `ui.luau`) | `ui.begin_table`, `ui.table_setup_column`, `ui.table_headers_row`, `ui.table_source_rows` |
 | `image` | `panel_image@1` (`piece.toml`, `ui.luau`) | `canvas.begin`, `canvas.image`, `canvas.rect`, `canvas.text`, `ui.tooltip` |
-| `text` | `panel_text@1` (`piece.toml`, `ui.luau`) | `canvas.begin`, `canvas.text`, `ui.scroll`, `ui.text`, `ui.text_muted` |
+| `text` | `panel_text@1` (`piece.toml`, `ui.luau`) | `canvas.begin`, `canvas.text`, `canvas.text_size` |
 | `scene` | `panel_scene@1` (`piece.toml`, `ui.luau`) | `scene.begin` (`delegate = true`), `scene.finish`, `canvas.begin`, `canvas.text` |
 
 ### Control Kinds
 
 | `blueprint::ControlKind` | Built-In Stock Piece | State and Command Binding |
 |---|---|---|
-| `slider` | `control_slider@1` (`piece.toml`, `ui.luau`) | Renders `ui.slider` or `ui.slider_int` and writes `state.set` or `run.set_param` |
+| `slider` | `control_slider@1` (`piece.toml`, `ui.luau`) | Draws `ui.slider`. A parameter uses `run.set_param`. A state change uses `state.set`. A commit sends the internal name `control.commit`, and the app submits `control.set` or `run.set_param` for it. An unbound slider keeps a local value |
 | `button` | `control_button@1` (`piece.toml`, `ui.luau`) | Renders `ui.button` and triggers `action:<name>` or `run:pause` |
-| `transport` | `control_transport@1` (`piece.toml`, `ui.luau`) | Renders `ui.small_button` and `ui.slider_int` over `cursor` playback and step scrub |
+| `transport` | `control_transport@1` (`piece.toml`, `ui.luau`) | Uses `ui.button`, `ui.combo`, a canvas for the cursor and `cmd.run` for transport commands |
 
 The six retired blueprint control kinds (`range`, `toggle`, `picker`, `text`, `segmented`, and `readout`) stay available inside `primitive = "ui"` panels through `ui.range`, `ui.toggle`, `ui.checkbox`, `ui.combo`, `ui.input_text`, `ui.segmented`, and `ui.text_mono` ([Controls](../builder/controls.md#custom-widgets-in-ui-pieces)).
 

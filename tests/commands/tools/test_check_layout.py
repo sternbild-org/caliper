@@ -82,6 +82,7 @@ class TestLocations(unittest.TestCase):
 
     def test_sdk_suites_pass(self):
         for name, code in [("sdk/python/tests/a.py", "def test_a(): pass"),
+                           ("sdk/js/tests/a.spec.ts", "test('a', f)"),
                            ("web/test/a.spec.ts", "test('a', f)"),
                            ("web/test/a.node.ts", "import test from 'node:test'"),
                            ("web/wasm/test/a.mjs", "await chromium.launch()")]:

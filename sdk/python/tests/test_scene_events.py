@@ -33,6 +33,7 @@ import pytest
 
 import caliper
 from caliper import _scene
+from process_end import end_processes
 
 EXE = os.environ.get("CALIPER_TEST_CALIPER_EXE", "")
 pytestmark = pytest.mark.skipif(sys.platform != "darwin" or not EXE or not os.path.exists(EXE),
@@ -73,12 +74,7 @@ class App:
         return None
 
     def close(self):
-        if self.p.poll() is None:
-            self.p.terminate()
-            try:
-                self.p.wait(20)  # hang guard
-            except subprocess.TimeoutExpired:
-                self.p.kill()
+        end_processes(self.p)
         return self.p.returncode
 
 

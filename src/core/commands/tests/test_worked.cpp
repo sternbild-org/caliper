@@ -245,8 +245,8 @@ TEST_CASE("a worked session: two threads, a group, a drag, a failure, an approva
     CHECK(failed.error.message.find("doc.set_ratio") != std::string::npos);
 
     // The removal waits: the document still has "loss" until the person decides.
-    std::future<CommandResult>& removal = agent_futures[4];
-    CHECK(removal.wait_for(0s) == std::future_status::timeout);
+    const auto removal = agent_futures[4].get();
+    REQUIRE(removal.error.code == "command.needs_approval");
     CHECK(doc["panels"].contains("loss"));
     const auto pending = registry.pending_approvals();
     REQUIRE(pending.size() == 1);
@@ -261,8 +261,10 @@ TEST_CASE("a worked session: two threads, a group, a drag, a failure, an approva
     std::future<CommandResult> approver;
     std::thread person([&] { approver = queue.approve(pending[0].approval); });
     person.join();
-    drain_until_ready(queue, {&removal, &approver});
-    CHECK(removal.get().ok);
+    CHECK(removal.approval == pending[0].approval);
+    drain_until_ready(queue, {&approver});
+    REQUIRE(queue.approval_outcome(removal.approval));
+    CHECK(queue.approval_outcome(removal.approval)->ok);
     CHECK(approver.get().ok);
     CHECK_FALSE(doc["panels"].contains("loss"));
 

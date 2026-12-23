@@ -2,7 +2,9 @@ name: Compiler Cache
 description: Keep the local sccache directory in one archive per platform and build configuration.
 inputs:
   configuration:
-    description: Job ID of the build that supplies the archive.
+    description: >-
+      Name of the archive. The default is the job ID. The restore takes the newest archive whose name
+      starts with this text and a hyphen.
     required: false
     default: ''
 outputs:
@@ -12,15 +14,27 @@ outputs:
 runs:
   using: composite
   steps:
+    # Run 50759850279 used this installer and binary. Include the binary version
+    # in the key because the compiler cache format can change between releases.
     - uses: mozilla-actions/sccache-action@v0.0.11
       with:
         version: v0.19.0
     # Keep the preprocessed source in the object key, as with the remote backend.
+    # At its limit, sccache removes the object with the oldest use, and the same build can need that object
+    # later. Thus the limit must hold the restored objects and a full set of new ones. The macos job needs the
+    # most space. Hosted builds of December 22, 2026 had 1019 MiB of debug objects and 112 MiB of objects of the
+    # release build and the Python modules. Two sets need 2262 MiB, and 3 GiB is the next full GiB.
+    # The stored archive stays at one set, because save-compiler-cache removes the unused objects.
+    # By default the server stops after ten idle minutes, and its counts are lost. The CTest step of the macos
+    # job takes about 19 minutes. With SCCACHE_IDLE_TIMEOUT=0 the server does not stop by itself
+    # (https://github.com/mozilla/sccache/blob/v0.19.0/docs/Configuration.md), so the summary at the end of
+    # the job counts all compiles.
     - shell: bash
       run: |
         echo "SCCACHE_DIR=$RUNNER_TEMP/sccache" >> "$GITHUB_ENV"
         echo "SCCACHE_DIRECT=false" >> "$GITHUB_ENV"
-        echo "SCCACHE_CACHE_SIZE=${{ env.SANITIZER && '1G' || '512M' }}" >> "$GITHUB_ENV"
+        echo "SCCACHE_CACHE_SIZE=3G" >> "$GITHUB_ENV"
+        echo "SCCACHE_IDLE_TIMEOUT=0" >> "$GITHUB_ENV"
     # Repeat builds of a commit reuse its immutable key. The common prefix selects the latest archive from main.
     - id: restore
       uses: actions/cache/restore@v6
@@ -28,3 +42,6 @@ runs:
         path: ${{ runner.temp }}/sccache
         key: sccache-v0.19.0-${{ runner.os }}-${{ runner.arch }}-${{ inputs.configuration || github.job }}-${{ github.sha }}
         restore-keys: sccache-v0.19.0-${{ runner.os }}-${{ runner.arch }}-${{ inputs.configuration || github.job }}-
+    # sccache sets the time of an object on each use. An object older than this file is unused.
+    - shell: bash
+      run: touch "$RUNNER_TEMP/compiler-cache-restored"

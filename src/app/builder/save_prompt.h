@@ -34,7 +34,7 @@
 // ============================================================================
 #include "app/builder/app_session.h"
 #include "app/shell/stderr_line.h"
-#include "app/pages/instrument_actions.h"
+#include "app/builder/instrument_actions.h"
 #include "runtime/ui/sternbild_fonts.h"
 #include "runtime/ui/sternbild_theme.h"
 
@@ -78,7 +78,6 @@ public:
 #if CALIPER_WITH_BUILDER
         caliper_builder::Session* s = app.session();
         if (!s) return app.opening() ? Unsaved::unknown : Unsaved::no;
-        if (app.worker_busy()) return Unsaved::unknown;
         const std::optional<caliper_builder::OpenBlueprint> open = s->open_blueprint();
         if (!open) return Unsaved::no;
         if (id) *id = open->id.value_or("");
@@ -166,9 +165,7 @@ public:
     // Between two frames: decides a waiting check, acts on the answer, reads
     // the save's result, and runs `go`.
     void frame(AppSession& app) {
-        // A save can complete before the worker releases the session.
         if (state_ == State::copied) {
-            if (app.worker_busy()) return;
             if (same_document(app)) finish();
             else cancel();
             return;
@@ -211,7 +208,6 @@ public:
         }
         if (state_ == State::asking && pending_ != Answer::none) {
             const Answer a = pending_;
-            if (a != Answer::cancel && app.worker_busy()) return;
             pending_ = Answer::none;
             if (a == Answer::cancel || !same_document(app)) {
                 cancel();
@@ -242,7 +238,7 @@ public:
             }
         }
 #if CALIPER_WITH_BUILDER
-        if (state_ == State::saving && !app.worker_busy() && request_ &&
+        if (state_ == State::saving && request_ &&
             request_->wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
             const caliper_builder::CommandResult r = request_->get();
             request_.reset();
@@ -354,7 +350,7 @@ private:
         // A named draft and a bundled instrument each use their own dialog.
         inv.args = {{"document_id", document_id_}, {"overwrite", true}};
         inv.origin = caliper_builder::CommandOrigin::ui;
-        request_ = s->queue().submit(std::move(inv));
+        request_ = s->queue().submit_following(std::move(inv));
         state_ = State::saving;
         return true;
 #else

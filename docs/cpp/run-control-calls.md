@@ -55,7 +55,7 @@ Registers up to 64 parameters per session (`1` to `63` byte names). A new call w
 | `remove()` | `bool` | Unregisters the parameter (returns `false` if already removed) |
 | `version()` | `uint64_t` | Counter incremented on every active value update |
 | `removed()` | `bool` | `true` after removal or replacement |
-| `operator bool()` | `bool` | `true` if bound to a registered parameter |
+| `operator bool()` | `bool` | `true` if the handle holds an implementation, even after removal |
 
 ## `action` and `ActionHandle`
 
@@ -75,7 +75,7 @@ Registers up to 64 zero-argument actions per session (`ActionOptions` holds `std
 | `operator()()` | `std::string` | Invokes the callable directly on the caller thread and returns its text |
 | `remove()` | `bool` | Unregisters the action and sends `unknown_control` to viewers that wait |
 | `removed()` | `bool` | `true` after removal or replacement |
-| `operator bool()` | `bool` | `true` if bound to a registered action |
+| `operator bool()` | `bool` | `true` if the handle holds an implementation, even after removal |
 
 ## `items` and `ItemSpace`
 
@@ -85,7 +85,7 @@ ItemSpace items(const std::string& name, const ItemSpaceOptions& opts = {});
 
 Registers or updates up to 16 named item spaces per session. `ItemSpaceOptions` accepts:
 
-- `on_select` (`std::function<void(const std::vector<int64_t>&)>`): Called on the pump thread after each selection change.
+- `on_select` (`std::function<void(const std::vector<int64_t>&)>`): The pump thread calls it for viewer selections. For `select()` and `clear()`, it runs on the caller's thread.
 - `details_json` (`std::function<std::string(const std::vector<int64_t>&)>`): Called on a helper thread with at most 32 selected IDs. Return a JSON object with `fields` (up to 16), `items`, and `values`.
 
 | Method on `ItemSpace` | Return Type | Purpose |

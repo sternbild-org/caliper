@@ -4,7 +4,7 @@ kind: procedure
 
 # Live View Pages
 
-A custom HTML page can display live views and session controls directly from `caliper.serve()` or `caliper serve` with `<caliper-view>` and `<caliper-controls>`. Every element reads the [Caliper Net](../reference/wire-protocol.md) over loopback WebSocket. Elements with the same `src` on one page share one socket.
+A custom HTML page can display live views and session controls directly from `caliper.serve()` or `caliper serve` with `<caliper-view>` and `<caliper-controls>`. Every element reads the [Caliper Net](../reference/wire-protocol.md) over loopback WebSocket. Elements on one page with the same `src` share a socket. Each live WebAssembly view also opens a separate data connection.
 
 ## Script Import and Elements
 
@@ -66,7 +66,7 @@ When an element receives a custom non-replay `source` property instead of a `src
 
 Add `link` to share item selections across views that share an item space ([Linked Selection Messages](../reference/linked-selection-messages.md#linked-selection)). Add `details` beside `link` to render producer item fields below the view where the selection occurred.
 
-Add `run-controls` to show Pause or Resume and Step buttons directly inside the `<caliper-view>` header. Listen for DOM events on any view or controls element to connect page logic:
+Add `run-controls` to request Pause or Resume and Step in the view header. The buttons appear when the client shows control access. The run state and permissions determine which controls you can use. During a pending pause, Stop requests cancellation. Listen for DOM events on any view or controls element to connect page logic:
 
 ```js
 const view = document.querySelector('caliper-view[view="embedding"]');
@@ -89,7 +89,7 @@ controls.addEventListener('caliper-controls-change', (e) => {
 });
 ```
 
-Call `view.pause()`, `view.resume()`, `view.step(1)`, `controls.setParam(name, value)`, or `controls.runAction(name)` from JavaScript to drive a controllable session. Each method resolves with the producer's `CONTROL_REPLY` message, or `null` when the server refuses control.
+Call `view.pause()`, `view.resume()`, `view.step(1)`, `controls.setParam(name, value)`, or `controls.runAction(name)` from JavaScript to drive a controllable session. For a sent request, check the status of the final reply. A `queued` reply is intermediate. If the client refuses the request before it can send it, the result is `null`. The client can combine rapid changes to one parameter. Wait for the reply to one change before you send the next if you need a result for each.
 
 ## Data View Selection and Renderer Overrides
 
@@ -101,10 +101,10 @@ view.dataView = { index: { layer: 2 } };
 
 Read `view.renderer` to check whether a plate draws with `'wasm'` or `'canvas2d'`. Set `renderer="ts"` on an element to force Canvas 2D. Set `wasm-base="/path/to/wasm/"` to load the three WebAssembly files from another folder.
 
-If the WebSocket drops, `<caliper-view>` retries with backoff from 0.5 seconds up to 30 seconds. A drawn view keeps its last canvas visible. Call `view.retry()` to cancel the backoff timer and reconnect at once.
+After a recoverable disconnect, the shared JavaScript client retries with backoff from 0.5 seconds up to 30 seconds. A drawn view keeps its last canvas visible. Call `view.retry()` to cancel the backoff timer and reconnect at once.
 
 ## Asset Hosting and CORS
 
-Both `caliper.serve()` and `caliper serve --assets <dir>` serve static files from `sdk/python/caliper/_web/` without a token. Those files hold code and no run data. Every HTTP request must pass the loopback `Host` check (`127.0.0.1:<port>` or `localhost:<port>`).
+The default `caliper.serve()` assets come from `sdk/python/caliper/_web/`. The hub command `caliper serve --assets <dir>` serves files from the specified folder. Use a folder that contains only public assets because static files need no token. Every HTTP request must pass the loopback `Host` check for `127.0.0.1:<port>` or `localhost:<port>`. Port 80 is optional.
 
 A page on another loopback origin (such as `http://127.0.0.1:8000` or JupyterLab) can import `caliper-view.js` or `caliper-views-loader.js`. The server echoes that accepted `Origin` in `Access-Control-Allow-Origin` with `Vary: Origin`. On your own static server, serve `.wasm` as `application/wasm` and `.js` as `text/javascript; charset=utf-8` with the same CORS header. See [Caliper Net](../reference/wire-protocol.md#upgrade-request) for the full origin allow-list.

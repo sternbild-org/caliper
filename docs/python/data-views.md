@@ -4,24 +4,24 @@ kind: concept
 
 # Data Views
 
-A data view lets each viewer select which slice, projection, or reduction of a tensor leaves the compute device. Caliper Py pairs seven live view kinds with this data-view engine. As a result, large tensors stay small on the wire and clear on screen.
+A data view lets each viewer select a slice, projection, or reduction of a tensor. The data view request supports heatmaps, images, points, series, and histograms. As a result, large tensors stay small on the wire and clear on screen.
 
 ```mermaid
 flowchart TB
     viewer["Viewer"] -->|request| index["Index"]
-    subgraph producer["Producer Device"]
+    subgraph producer["Producer"]
         index -->|selected data| reduce["Reduction"]
-        reduce -->|reduced data| tile["Mosaic"]
-        tile -->|laid out data| budget["Budget"]
+        reduce -->|reduced data| budget["Budget"]
+        budget -->|pooled cells| tile["Mosaic"]
     end
-    budget -->|snapshot with resolved data view| viewer
+    tile -->|snapshot with resolved data view| viewer
 ```
 
-A viewer request moves through indexing, reduction, mosaic layout, and budget enforcement on the producer device before a snapshot leaves GPU memory.
+The producer applies the index, reduces the data, and applies the budget before it assembles a mosaic.
 
 ## View Kinds
 
-Caliper Py provides seven live view kinds. Each call matches a distinct data shape and visual representation.
+The table lists common view calls and the views they produce. One call can produce more than one kind of view.
 
 | Call | View Kind | Visual Representation | Typical Data |
 |---|---|---|---|
@@ -29,11 +29,13 @@ Caliper Py provides seven live view kinds. Each call matches a distinct data sha
 | `caliper.show()` | Image | Equal-aspect RGBA frame (`(H, W, 3/4)` or `(3/4, H, W)`) | Input images, rendered frames, visual reconstructions |
 | `caliper.points()` | Points | Interactive 2-D plane or 3-D point cloud colored by class or scalar | Hidden-layer embeddings, latent projections |
 | `caliper.series()` | Series | Append-only curve over step index with retained history | Loss, accuracy, learning rate, scalar metrics |
-| `caliper.histogram()` | Histogram | Device-binned distribution bars over value ranges | Weight, activation, and gradient distributions |
+| `caliper.histogram()` | Histogram | Distribution bars over value ranges | Weight, activation, and gradient distributions |
 | `caliper.scene()` | Scene | 2-D or 3-D entity tree of points, lines, meshes, boxes, cameras, and images | Model graphs, spatial geometry, camera rigs |
-| `caliper.watch()` | Model Watch | Automatic `loss` and `lr` series, `model` scene, and grouped tensor views | Whole-model training and inference monitoring |
+| `caliper.watch()` | Model Watch | Optional `loss` and `lr` series, `model` scene, and grouped tensor views | Whole-model training and inference monitoring |
 
-Heatmaps and images share the `caliper.show()` entry point. The package picks an image when the tensor holds 3 or 4 color channels, and it picks a heatmap otherwise. A 3-D tensor with arbitrary channel count renders as a tiled channel mosaic unless a data view selects another layout.
+Heatmaps and images share the `caliper.show()` entry point. Without `dims` or `data_view`, `show` checks the shape of a three-dimensional tensor. It treats a final axis of size 3 or 4 as color if the dtype is `uint8` or the first axis has a size other than 1, 3, or 4. Otherwise a first axis of size 3 or 4 selects a channel-first image. For other three-dimensional inputs, `show` draws a single channel as a heatmap and multiple channels as a mosaic.
+
+With `dims` or `data_view`, `show` selects a heatmap if every axis has a dimension name. Without `dims`, it supplies a name for every axis. For an image, omit the color axis from `dims`.
 
 A `caliper.watch(model, optimizer)` call builds composite views automatically. It publishes the `loss` and `lr` series and draws each watched module as a box inside the `model` scene. It also creates optional grouped `weights`, `activations`, and `gradients` views that switch layers through source pickers.
 
@@ -54,15 +56,15 @@ A data view decides which tensor elements travel, while the live view kind decid
 
 A producer exposes interactive controls when it names tensor dimensions with `dims=`, such as `("layer", "sequence", "head", "query", "key")`, or offers multiple named sources through `caliper.offer()` and `caliper.watch()`. The stream advertises every source, dimension name, and dimension size in `VIEWS`. Each viewer builds interactive source and dimension pickers from that metadata.
 
-A viewer request can select one source, slice or stride any dimension, reduce dimensions away, tile one extra dimension as a mosaic, and adjust the extent or point budget. The producer always applies operations in a fixed order on the tensor's compute device:
+A viewer request can select one source, slice or stride any dimension, reduce dimensions away, tile one extra dimension as a mosaic, and adjust the extent or point budget. The producer uses this order. The network route first copies CUDA data to the CPU.
 
 1. Select the source tensor.
 2. Apply integer and range indexing in source dimension order.
 3. Apply reductions (`mean`, `sum`, `max`, `min`, or `norm`) in dimension order.
-4. Apply mosaic tiling for 3-D heatmaps.
-5. Apply budget pooling or deterministic strided point sampling.
+4. Apply the budget with pooling or deterministic point sampling by stride.
+5. Assemble the mosaic for a tiled heatmap.
 
-The producer keeps deterministic source order across all operations so hovered coordinates, pan ranges, and linked item indices match the original tensor rows and columns. If a request does not fit the live view kind, the producer refuses it with `bad_data_view`. For example, three untiled dimensions do not fit a heatmap, so the prior data view stays active. Every accepted reply and every snapshot carries the resolved data view so the viewer always knows what it displays.
+The producer keeps deterministic source order across all operations so hovered coordinates, pan ranges, and linked item indices match the original tensor rows and columns. If a request does not fit the live view kind, the producer refuses it with `bad_data_view`. For example, three untiled dimensions do not fit a heatmap, so the prior data view stays active. An accepted data view reply and the corresponding view snapshots include the resolved data view.
 
 ## Subscriptions and Defaults
 

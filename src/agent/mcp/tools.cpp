@@ -41,13 +41,6 @@ std::size_t spaced_json_chars(const json& v) {
     return v.dump(-1, ' ', true, json::error_handler_t::replace).size();
 }
 
-// Commands that do not mutate the workspace but change what the app shows, or
-// act on the running script (the effect run), so they are not read-only in
-// MCP's sense.
-bool changes_the_app_view(const CommandDescriptor& d) {
-    return d.name == "app.launch" || d.effect == CommandEffect::run;
-}
-
 bool has_top_level_png(const CommandDescriptor& d) {
     const auto props = d.result.find("properties");
     return props != d.result.end() && props->is_object() && props->contains("png_base64");
@@ -381,7 +374,10 @@ json tool_output_schema(const CommandDescriptor& d) {
 }
 
 json tool_definition(const CommandDescriptor& d) {
-    const bool read_only = !d.mutates && !changes_the_app_view(d);
+    // Only the effect `read` changes nothing. A command with the effect
+    // `change` and no undo step, such as state.set or cursor.set, changes
+    // what the session holds, and a client must not run it as a read.
+    const bool read_only = d.effect == CommandEffect::read;
     json tool = {
         {"name", command_tool_name(d.name)},
         {"title", d.name},
@@ -597,10 +593,19 @@ ToolTableBuild parse_app_command_table(const json& body) {
         }
         d.args = *args;
         d.result = *result;
+        if (const auto end = c.find("job_result"); end != c.end()) d.job_result = *end;
         for (const auto& e : *examples) d.examples.push_back(e);
         d.mutates = mutates->get<bool>();
         d.destructive = destructive->get<bool>();
         d.frame_thread = frame_thread->get<bool>();
+        // Only barriers carry this field. Preserve it when the client republishes the table.
+        if (const auto barrier = c.find("barrier"); barrier != c.end()) {
+            if (!barrier->is_boolean()) {
+                dropped.push_back({caliper_codes::kMcpBadDescriptor, "The barrier flag must be a boolean.", where});
+                continue;
+            }
+            d.barrier = barrier->get<bool>();
+        }
         // An app that predates the flag sends none; its commands are agents'.
         const auto agents = c.find("agents");
         if (agents != c.end() && agents->is_boolean()) d.agents = agents->get<bool>();
@@ -617,6 +622,7 @@ ToolTableBuild parse_app_command_table(const json& body) {
 
 json tool_error_result(const Error& error, const std::string& approval) {
     json e = {{"code", error.code}, {"message", error.message}, {"where", error.where}};
+    if (error.job) e["job"] = *error.job;
     if (!approval.empty()) e["approval"] = approval;
     return {{"content", json::array({{{"type", "text"}, {"text", dump(json{{"error", std::move(e)}})}}})},
             {"isError", true}};

@@ -23,6 +23,8 @@
 
 #include <nlohmann/json.hpp>
 
+#include <array>
+#include <cstddef>
 #include <cstdint>
 #include <map>
 #include <atomic>
@@ -31,6 +33,8 @@
 #include <string>
 #include <string_view>
 #include <vector>
+
+namespace caliper_net { class ControlGate; }   // protocol/net/control_gate.h
 
 namespace caliper_builder {
 
@@ -62,6 +66,58 @@ std::optional<CommandEffect> command_effect_from_name(std::string_view name);
 
 inline constexpr std::size_t kMaxCommandBriefChars = 90;
 
+// A resource is a thing that two pieces of work cannot use together. The
+// store writer is the one write connection of the loader store. The workspace
+// files are the saved instruments and pieces under the workspace file lock.
+// The history is the undo and redo stacks of the session.
+enum class Resource : std::uint8_t { store_writer, workspace_files, history };
+inline constexpr std::size_t kResourceCount = 3;
+const char* resource_name(Resource resource);
+
+// Two shared claims on one resource can exist together. An exclusive claim
+// excludes each other claim on its resource.
+enum class ClaimMode : std::uint8_t { none, shared, exclusive };
+
+// The resources that a command row needs, with the mode of each. The claim
+// table of the session (core/session/claims.h) decides each conflict on the
+// drain at admission, with no wait.
+struct ResourceClaims {
+    std::array<ClaimMode, kResourceCount> modes{};
+
+    constexpr ClaimMode mode(Resource r) const { return modes[static_cast<std::size_t>(r)]; }
+    constexpr ResourceClaims with(Resource r, ClaimMode m) const {
+        ResourceClaims out = *this;
+        if (m > out.modes[static_cast<std::size_t>(r)]) out.modes[static_cast<std::size_t>(r)] = m;
+        return out;
+    }
+    // The stronger mode of both for each resource.
+    constexpr ResourceClaims merged(const ResourceClaims& other) const {
+        ResourceClaims out = *this;
+        for (std::size_t i = 0; i < kResourceCount; ++i)
+            if (other.modes[i] > out.modes[i]) out.modes[i] = other.modes[i];
+        return out;
+    }
+    constexpr bool conflicts(const ResourceClaims& other) const {
+        for (std::size_t i = 0; i < kResourceCount; ++i)
+            if (modes[i] != ClaimMode::none && other.modes[i] != ClaimMode::none &&
+                (modes[i] == ClaimMode::exclusive || other.modes[i] == ClaimMode::exclusive))
+                return true;
+        return false;
+    }
+};
+
+// The open job that holds a resource, as a busy refusal names it.
+struct ClaimHolder {
+    std::uint64_t job = 0;
+    Resource resource = Resource::history;
+};
+
+// When a command answers with a job receipt. A job returns its ID at once,
+// and its end event carries the result. `by_step` is for history.undo and
+// history.redo: they are jobs only when a step holds a record whose replay
+// needs file access or SQL, because the session sequence does neither.
+enum class JobUse : std::uint8_t { never, always, by_step };
+
 struct CommandDescriptor {
     std::string name;     // group.verb
     std::string brief;    // one sentence of at most kMaxCommandBriefChars characters, for tool selection
@@ -77,7 +133,16 @@ struct CommandDescriptor {
     // refuses them to agents with command.not_allowed, and the clients that
     // build an agent's tools from the table leave them out.
     bool agents = true;
+    // Only table entries with an approval path advertise it to tools.
+    bool needs_approval = false;
     CommandEffect effect = CommandEffect::unset;  // what it does (above)
+    nlohmann::json job_result;  // The end event carries this value. Null for an immediate result.
+    JobUse job = JobUse::never;  // Immediate commands return their result on the drain.
+    // An immediate command holds its claims for its own drain turn. A job
+    // holds them from admission to its reply. Not in the JSON form, because
+    // a client needs only the outcome: a receipt or the busy refusal.
+    ResourceClaims claims;
+    bool barrier = false;  // Only a command that needs a rendered frame suspends the drain.
 };
 
 Error check_command_name(std::string_view name);
@@ -90,11 +155,17 @@ Error check_command_descriptor(const CommandDescriptor& descriptor);
 // {"name", "brief", "summary", "args", "result", "examples", "mutates",
 // "destructive", "frame_thread", "agents", "effect"}.
 nlohmann::json command_descriptor_to_json(const CommandDescriptor& descriptor);
+// An asynchronous history move returns the same receipt as each other job.
+nlohmann::json job_receipt_schema();
 
 // "panel_create" for "panel.create", and back; an empty string when the input
 // is not a well-formed name.
 std::string command_tool_name(std::string_view command_name);
 std::string command_name_from_tool(std::string_view tool_name);
+
+inline bool is_run_control(std::string_view name) {
+    return name == "run.pause" || name == "run.action" || name == "run.set_param";
+}
 
 struct CommandInvocation {
     std::string id;  // empty: the registry assigns "c-<n>"
@@ -128,11 +199,15 @@ struct CommandInvocation {
     std::map<std::string, std::shared_ptr<const std::vector<std::uint8_t>>> buffers;
     // Opaque turn identity from the authenticated transport. Never serialized.
     std::string agent_turn;
-    // The browser session it came in (Caliper API's session token, client
-    // "browser"), from the token, never from the request; empty for every
-    // other caller. approval.decide from that client decides only the cards
-    // of its own session. Never serialized.
-    std::string session;
+    // The identity that the server gave to the connection of this command. The
+    // server makes a random one with each token that it issues, and the token
+    // of the request selects it, never a field of the request. Two
+    // connections never share one, also after a restart of the server. It is
+    // empty for a call in the process of the app, and for the shared token of
+    // the API file, which each outside client can read. approval.decide from
+    // a browser page decides only the cards of its own connection. Never
+    // serialized.
+    std::string connection;
     std::shared_ptr<const std::atomic<bool>> turn_open;  // shared with the authenticated connection or prompt
     // A view refresh reads data without a command from the person.
     bool view_refresh = false;
@@ -146,6 +221,38 @@ struct CommandInvocation {
     // releases the choice before a queued open can replace the document.
     // Never serialized.
     std::optional<std::weak_ptr<const std::string>> instrument_open_choice;
+    // Only the hub sets this after it checks the viewer and the selected producer.
+    // No JSON field or HTTP header can grant a caller that route.
+    std::shared_ptr<caliper_net::ControlGate> stream_control;
+    // A queued click belongs to the attachment that drew it, even across a reconnect.
+    std::optional<std::string> control_attachment;
+
+    // A local slider streams intermediate values. Release commits the edit once.
+    bool parameter_drag = false;
+};
+
+// The party that submitted a command: the connection that it came in.
+// The answer of the command belongs to this party. That answer is the
+// response that approval.result reads and the result or error at the end of
+// a command job. A caller that is not the owner sees that the command ended,
+// but not its answer, because IDs are sequential and an answer can hold the
+// data of the person. The owner holds no origin and no client name, because
+// two connections can have the same names. A command with no connection
+// belongs to the person alone, because nothing identifies its sender.
+// Only the identity stays, because the command can carry large buffers.
+struct CommandOwner {
+    std::string connection;
+
+    explicit CommandOwner(const CommandInvocation& request) : connection(request.connection) {}
+
+    // Whether `caller` reads the answer, withdraws a request that waits, or
+    // cancels the job.
+    bool allows(const CommandInvocation& caller) const {
+        // Only the local window represents the person. A browser page shares
+        // the UI origin, but its connection has an identity.
+        if (caller.origin == CommandOrigin::ui && caller.client.empty() && caller.connection.empty()) return true;
+        return !connection.empty() && connection == caller.connection;
+    }
 };
 
 // Checks the id, the name, the group and the merge key, and that `args` is an
@@ -181,6 +288,10 @@ struct CommandResult {
 
     static CommandResult success(std::string id, nlohmann::json result);
     static CommandResult failure(std::string id, Error error);
+    // The refusal of an immediate command that needs a resource of an open
+    // job. `error.job` is that job: the caller follows its end event and
+    // submits the command again.
+    static CommandResult busy(std::string id, std::uint64_t holder, Resource resource);
 };
 
 // {"id", "ok", "result"} or {"id", "ok", "error"}; a deferred result is written here.

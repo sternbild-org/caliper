@@ -205,7 +205,7 @@ The hash identifies what runs. It is the SHA-256 of these bytes, in lowercase he
 
 1. The line `caliper-piece/1`.
 2. The manifest as RFC 8785 canonical JSON, without `hash` and without the files.
-3. For each imported module in the order of `imports`, and then for each of `common.wgsl`, `derive.wgsl` and `draw.wgsl` that the piece has, a line `--- <part> <bytes>` and the text with LF line ends.
+3. For each imported module in the order of `imports`, and then for each of `common.wgsl`, `derive.wgsl`, `draw.wgsl` and `ui.luau` that the piece has, a line `--- <part> <bytes>` and the text with LF line ends.
 
 The hash covers the text of the imported modules, because they run. It does not cover the samples. The canonical JSON and the LF line ends make the hash the same on every platform and in every language that computes it. The editor, the app, and Caliper Web compute it.
 
@@ -219,13 +219,13 @@ A blueprint from outside the workspace carries a `provenance` table with `foreig
 
 In Caliper App, a foreign piece in the `review` state displays a Foreign Piece Review Card inside its panel. The card lists the blueprint origin, the piece pin and hash, the active resource limits, and a source preview. When a person clicks the `Approve piece` button, Caliper App writes the target and hash into `provenance.reviewed` as an undoable edit. That approval covers only the exact reviewed hash, and `history.undo` reverts the piece to the `review` state.
 
-No agent, MCP tool, or API caller can approve a foreign piece. Any agent or MCP call to `provenance.approve` fails with `command.not_allowed`. In Caliper Web, `panel.data` withholds the piece source while the piece stays in `review`, and the page shows a read-only review notice. A blueprint from the person's own workspace has no `provenance` table, and its pieces run at once.
+No agent, MCP tool, or API caller can approve a foreign piece. Caliper MCP has no tool for `provenance.approve`, and the command layer refuses the command to an agent with `command.not_allowed`. In Caliper Web, `panel.data` withholds the piece source while the piece stays in `review`, and the page shows a read-only review notice. A blueprint from the person's own workspace has no `provenance` table, and its pieces run at once.
 
 ## Piece Sources
 
 A program names the source of its piece with `from`.
 
-- `library` is the default. It is the read-only built-in library under `src/compute/programs/library/`. It holds four shader modules (`camera@1`, `colormap@1`, `easing@1`, `pick@1`) and 15 library pieces in `src/compute/programs/library/pieces/<name>/<version>/`: 11 scene pieces (`arrows@1`, `boxes@1`, `depth@1`, `frustum@1`, `image@1`, `lines@1`, `mesh@1`, `path@1`, `points@1`, `segmentation@1`, `surface@1`) and four interpretability pieces (`attribution_graph@1`, `heat_grid@1`, `logit_bars@1`, `token_strip@1`). See [Piece Format Reference](../reference/piece-format.md) for the generated schema and limits.
+- `library` is the default. It is the read-only built-in library under `src/compute/programs/library/`. It holds five shader module versions (`camera@1`, `colormap@1`, `easing@1`, `pick@1`, `pick@2`) and 27 library pieces in `src/compute/programs/library/pieces/<name>/<version>/`: 11 scene pieces (`arrows@1`, `boxes@1`, `depth@1`, `frustum@1`, `image@1`, `lines@1`, `mesh@1`, `path@1`, `points@1`, `segmentation@1`, `surface@1`) four interpretability pieces (`attribution_graph@1`, `heat_grid@1`, `logit_bars@1`, `token_strip@1`), `image_grid@1`, eight `panel_*` pieces and three `control_*` pieces. See [Piece Format Reference](../reference/piece-format.md) for the generated schema and limits.
 - `workspace` is the folder `<workspace>/pieces/`, which the piece commands write.
 - `inline` is the array `piece` of the open blueprint.
 
@@ -295,7 +295,7 @@ A program of a blueprint is an instance of a piece. It holds no WGSL, and none o
 | `id` | The id of the program |
 | `title` | An optional label |
 | `piece` | The pin, with `name`, `version`, `hash` and `from` |
-| `bind` | One entry for each input: `live:<tensor>` for a tensor input, and `program:<id>/<resource>` for a buffer input |
+| `bind` | One entry for each required input. Use `live:<tensor>` for a tensor input, and `program:<id>/<resource>` for a buffer input |
 | `params` | A number, or a binding reference to a control, a selection or a state, for each parameter |
 | `panel` | The `scene` or `ui` panel that the piece targets. Necessary when the piece declares `[draw]` or `[ui]`. |
 
@@ -419,7 +419,7 @@ By default, a viewport uses a 2-D `pan_zoom` camera with Cartesian `y_down = fal
 
 When a script holds raw tensors (`live:<name>`), prefer small one-pass `tensor` programs ([GPU Programs](gpu-programs.md)) plus `StepHistory` and `ui.luau` over multi-pass custom shaders. One `[[program]]` with `output = { kind = "tensor", shape = [...] }` publishes `live:program.<id>` into the catalog, and a `[[source]]` with `history` stores step snapshots once. Do not duplicate step history inside custom WGSL ring buffers, and do not pack large projection matrices into the 16 scalar `params` slots.
 
-Keep `sources.tensor(slot)` inputs below `65,536` values (`kTensorValuesMax`). For a multi-item image bank `[N, H, W]`, publish `live:program.<id>` and slice one item in a `[[source]]` with `op = "slice"`, `axis = 0`, and `index = { state = "<id>" }`. When `inp.pick` resolves on click, call `state.set("<id>", inp.pick.index)` to select the image. The next eligible image draw can use the new index, even while the run is paused. To read one item's trajectory across kept training steps without extra GPU memory, chain `op = "window"` (`steps = ...`) before `op = "slice"` (`axis = 1`, `index = { state = "<id>" }`) on the `history` source (`window` must precede reference-bound `slice` steps).
+Keep the total for all `sources.tensor(slot)` calls within `1,048,576` values per frame (`kTensorValuesMax`). For a multi-item image bank `[N, H, W]`, publish `live:program.<id>` and slice one item in a `[[source]]` with `op = "slice"`, `axis = 0`, and `index = { state = "<id>" }`. When `inp.pick` resolves on click, call `state.set("<id>", inp.pick.index)` to select the image. The next eligible image draw can use the new index, even while the run is paused. To read one item's trajectory across kept training steps without extra GPU memory, chain `op = "window"` (`steps = ...`) before `op = "slice"` (`axis = 1`, `index = { state = "<id>" }`) on the `history` source (`window` must precede reference-bound `slice` steps).
 
 Inside `ui.luau`, maintain any high-dimensional orthonormal projection basis directly in Luau tables. When the user drags an axis handle, offset that axis row in 2-D, place the dragged row first, orthonormalize all rows with Gram-Schmidt, and restore row order. Project the current step into `scene.points` (`points@1`), project the selected item's path into `scene.lines` (`lines@1`), and draw axis handles with `scene.world_to_pixels` and `scene.draw_*` (`interactive = false` during drags). Scrub steps with `cursor.set(target)`, `cursor.step(delta)`, and `cursor.follow()`, then check `panel_data` and `capture_frame` to confirm zero errors.
 
@@ -427,20 +427,13 @@ Inside `ui.luau`, maintain any high-dimensional orthonormal projection basis dir
 
 Each command maps to one Caliper MCP tool, with the first dot of its name replaced by `_`. The commands `piece.check`, `piece.list`, `piece.show`, and `program.read` read. The commands `piece.save`, `piece.copy`, `piece.update`, and `piece.remove` change the workspace or the open blueprint.
 
-| Command | Arguments | Function |
-|---|---|---|
-| `piece.check` | `piece`, `headers` | Checks a piece without saving it. It returns `ok`, the messages with file, line and column, the hash, one item for each pass and the generated header of each half. |
-| `piece.list` | `from`, `match` | Lists pieces, their inputs, parameters, outputs, hashes, halves, and program pins. Workspace rows also list saved instrument IDs. |
-| `piece.show` | `name`, `version`, `from` | Returns one piece with its manifest, its files, its folder and its pins. The newest version of the first source that has the name is the default. |
-| `piece.save` | `name`, `version`, `dry_run` | Moves an inline piece into the workspace and pins its programs to it, in one undo step of the blueprint. |
-| `piece.copy` | `name`, `from`, `version`, `as` | Copies a library, workspace, or inline piece to version 1 under an unused workspace name. The default source is the library. |
-| `piece.update` | `piece`, `base_version` | Writes a new workspace version. Omit the version in `piece` to use the next version. Supply `base_version` to move matching workspace pins in the open blueprint. |
-| `piece.remove` | `name`, `version`, `from` | Removes one workspace version and its folder. |
-| `program.read` | `id`, `resource`, `step`, `first`, `count` | Reads elements of a published resource at a step from the step history. |
+The commands `piece.list` and `piece.remove` return [job IDs](run-control-and-events.md#command-jobs). Read the job events for their results.
 
-`piece.check` composes each pass with the prelude and the generated header, and it compiles it as the script and the viewer compile it. The messages of the compiler name the file and the line in that file. `piece.update` and `piece.save` run the same checks first. `piece.update` returns `name`, `version`, `hash`, `path` and `messages`, and `piece.save` also returns the programs that now pin the piece.
+[Piece Library Commands](../reference/mcp-commands.md#piece-library-commands) and [GPU Program Commands](../reference/mcp-commands.md#gpu-program-commands) list the arguments, and [Tools](mcp-server.md#tools) says where to read the results. An agent finds a piece with `piece.list`, reads it with `piece.show` and checks a draft with `piece.check`. `piece.copy` makes an own version of a library piece, `piece.save` moves an inline piece into the workspace, and `piece.update` writes a new version.
 
-Each workspace row in `piece.list` has two usage fields. The `instruments` array lists each saved instrument ID once, in alphabetical order.
+`piece.check` composes each pass with the prelude and the generated header, and it compiles it as the script and the viewer compile it. The messages of the compiler name the file and the line in that file. `piece.update` and `piece.save` run the same checks first.
+
+Each workspace row in `piece.list` says which saved instruments and which programs of the open blueprint use the version.
 If Caliper cannot read an instrument, `piece.list` keeps the readable rows and returns a `usage_warning`.
 The `instruments` arrays then contain only the known pins. Remove refuses until Caliper can check all saved instruments.
 Undo and Redo also protect the workspace versions they can restore.
@@ -453,17 +446,17 @@ The command checks the new piece and its program bindings before it writes the v
 All matching programs in the open copy take the new version and hash in one undo step.
 Undo restores their previous pins. The new version stays in the workspace.
 
-`piece.remove` is destructive and asks for the card of the person when an agent sends it. A pin in the open blueprint, a saved instrument, or undo history gives `piece.in_use`. The refusal names the saved instruments that pin the version. A library piece gives `piece.read_only`. `piece.save` and `piece.update` on a version that exists give `piece.exists`. A command that names a piece that the source lacks gives `piece.not_found`.
+`piece.remove` is destructive. When an agent sends it, it asks for the card of the person unless a [mode or a rule](http-api.md#command-origin) permits it. A pin in the open blueprint, a saved instrument, or undo history gives `piece.in_use`. The refusal names the saved instruments that pin the version. A library piece gives `piece.read_only`. `piece.save` and `piece.update` on a version that exists give `piece.exists`. A command that names a piece that the source lacks gives `piece.not_found`.
 
-`program.create` takes the keys of Program Instances. With `inline`, it adds a whole piece to the inline pieces of the blueprint in the same undo step. `program.patch` changes `piece`, `bind`, `params`, `panel` and `title`. `program.remove` removes an instance as it removes any program.
+`program.create`, `program.patch` and `program.remove` also work on the instance of a piece. `program.create` can add a whole piece to the inline pieces of the blueprint in the same undo step.
 
-`program.read` returns `step`, `count`, `elements` and `kept`. `count` is the number of valid elements of the version at or before `step`, and the cursor step is the default. Each element is the list of the numbers of its fields in order. A vector field gives one number for each component. `count` is at most 1,024 and 16 by default. `kept` holds `versions`, `first` and `last` of the versions that the history holds.
+`program.read` reads the elements of a published resource from the step history, at the cursor step unless the call names a step. It lets an agent check what a derive half wrote. Each element is the list of the numbers of its fields in order. A vector field gives one number for each component.
 
 ## Program Status and Events
 
-`program.status` gives an instance the kind `piece` and its pin. The derive half reports as for any program, with `host`, `state`, `every`, `memory_bytes` and `error`. An instance that draws also has a `draw` object with `state` (`waiting`, `review`, `compiled`, `running`, `refused` or `stopped`), `frame_ms`, `frame_limit_ms`, `memory_bytes`, `memory_limit_bytes`, `resource_step`, `draws`, `instances`, `error` and `warning`. `draws` is the number of draw records that the last encode call of the draw half gave. `instances` is the sum of their instance counts. Both are 0 when that call drew nothing. Both `error.where` and `warning.where` name the pass, such as `draw.passes[1]`.
+`program.status` gives an instance the kind `piece` and its pin. The derive half reports as for any program. An instance that draws also has a `draw` object with the state, the frame time, the memory and the last error of the draw half in the viewer. `draws` is the number of draw records that the last encode call of the draw half gave. `instances` is the sum of their instance counts. Both are 0 when that call drew nothing. Both `error.where` and `warning.where` name the pass, such as `draw.passes[1]`.
 
-The event `program` carries the keys `half` (`derive` or `draw`) and `pass`, the index of the pass or null. An agent waits for the event `compiled` of both halves of an instance before it reads. The changes `warned`, `stopped` and `refused` carry the codes of this page. The event `pick` carries the keys of the next section. [Run Control and Events](run-control-and-events.md) lists all events.
+The event `program` carries the keys `half` (`derive` or `draw`) and `pass`, the index of the pass or null. The event of a pin that does not resolve has neither key. An agent waits for the event `compiled` of both halves of an instance before it reads. The changes `warned`, `stopped` and `refused` carry the codes of this page. The event `pick` carries the keys of [Selection and Picking](#selection-and-picking). [Run Control and Events](run-control-and-events.md) lists all events.
 
 ## Resources and Step History
 
@@ -496,29 +489,24 @@ The item is the index of an element of the resource that the item map names. The
 |---|---|
 | `program` | The id of the program |
 | `item` | The element index |
-| `step` | The step of the version |
 | `fields` | The fields of the item map for this element, by name, as numbers |
 | `index` | The first four integer fields as tensor indices, and -1 where there are fewer |
 
 A pick in a panel with the option `select` writes a state variable from a field. The field names of a piece are those of its item map. Every draw half of the blueprint also reads the pick through `caliper_selection`. Thus `pick::selected(item)` and `pick::selected_index(index)` let one program mark the head that a pick in another program chose.
 
-`selection.set` makes the same pick without a pointer. With `panel`, `program` and `item`, it picks the element `item` of the item map of that program at the cursor. The program must draw a piece with an item map in that panel. The result is `fields` with the keys of the table above, and the command makes the same event, state writes and linked selection as a click. `clear` removes the selection. The command changes the session and not the blueprint, thus it has no undo step.
+`selection.set` makes the same pick without a pointer. It picks one element of the item map of a program at the cursor. The program must draw a piece with an item map in that panel. The result gives the pick fields, and the command makes the same event, state writes and linked selection as a click. The command changes the session and not the blueprint, thus it has no undo step.
 
-| Code | Cause |
-|---|---|
-| `selection.bad_item` | The program draws no piece in the panel, `item` is not a whole number from 0 to 4,294,967,295, the program has no version at the cursor yet, or `item` lies beyond the valid count |
-| `program.not_found` | The open blueprint has no program of that id |
-| `program.bad_pick` | The piece has no item map, or the item map names no buffer |
+[Selection Commands](../reference/mcp-commands.md#selection-commands) lists the arguments. The command fails when the piece has no item map, when the program has no version at the cursor yet, or when the item lies beyond the valid count.
 
 ## Program Text
 
 The viewer owns text. A piece publishes the anchors of its labels in a buffer resource, and its text table names them. The table has `anchors`, the resource, and `position`, a `vec4<f32>` field whose xyz is the world position of the label. It has `string`, a `u32` field that indexes `strings`, and an optional `priority`, an `f32` field. The list `strings` holds at most 4,096 strings of at most 64 bytes each.
 
-The strings can also come from the run. With `strings_from`, the table names a published buffer resource or buffer input in place of `strings`, and each of its valid elements is one string. The layout of that buffer holds only `u32`, `vec2<u32>` and `vec4<u32>` fields, at most 64 bytes, and a resource of it holds at most 4,096 elements. The bytes of an element are UTF-8 text, and the first zero byte ends the string before the end of the element. The viewer reads the version of that buffer that the frame shows, and it checks each string again. A string that is not valid UTF-8 leaves its labels out. Thus the strings of a table are at most 4,096, each of at most 64 bytes and 256 KiB together, whichever source they come from. A derive half writes the strings of a run, such as the label of each box, from a tensor of packed bytes.
+The strings can also come from the run. With `strings_from`, the table names a published buffer resource or buffer input in place of `strings`, and each of its valid elements is one string. The layout of that buffer holds only `u32`, `vec2<u32>` and `vec4<u32>` fields, at most 64 bytes, and a resource of it holds at most 8,224 elements. The bytes of an element are UTF-8 text, and the first zero byte ends the string before the end of the element. The viewer reads the version of that buffer that the frame shows, and it checks each string again. A string that is not valid UTF-8 leaves its labels out. A literal table holds up to 4,096 strings of at most 64 bytes each. A buffer table can exceed 256 KiB. A derive half writes the strings of a run, such as the label of each box, from a tensor of packed bytes.
 
 The key `align` says where the viewer puts each label. With `placed`, the default, the placer chooses one of eight places around the anchor, as for the other labels of the panel. With `left`, `right`, or `center`, the viewer pins each label at its anchor. The start, end, or middle of the text sits on the anchor, and the text centers vertically. A pinned label does not move away from a label that it overlaps, and the labels that the placer places after it keep clear of it. Axis labels use it.
 
-The scene view reads the anchors of the version that the frame shows and projects them with the camera. It places at most 512 labels with the overlap rule and the leader lines of the other labels of the panel. A label of a higher priority wins an overlap. When more than 512 anchors are valid, the anchors of the highest priority stay. A position or a priority that is not a finite number leaves the anchor out. A string index outside the table leaves it out too. The anchors come from a derive half only, because only the derive half output reaches the CPU. A table that breaks its limits gives `program.bad_text`.
+The scene view reads the anchors of the version that the frame shows and projects them with the camera. It places at most 512 labels with the overlap rule and the leader lines of the other labels of the panel. A label of a higher priority wins an overlap. When more than 512 anchors are valid, the anchors of the highest priority stay. The viewer skips an anchor with a nonfinite position and replaces a nonfinite priority with zero. A string index outside the table leaves it out too. The anchors come from a derive half only, because only the derive half output reaches the CPU. A table that breaks its limits gives `program.bad_text`.
 
 ### Hover Labels
 
@@ -594,7 +582,7 @@ The `draw` object of the status stays `running` with `warning` set for a frame-b
 
 ## Refusals
 
-The editor, the script and the viewer refuse a piece with a stable code before anything runs. The codes of pieces and instances are in this table. The code `program.compile_failed` and the other codes of GPU programs keep their meaning for both halves.
+The editor, the script and the viewer refuse a piece with a stable code before anything runs. The table gives the main codes of pieces and instances, and [Refusal Codes](../reference/refusal-codes.md) lists every code. The code `program.compile_failed` and the other codes of GPU programs keep their meaning for both halves.
 
 | Code | Cause |
 |---|---|
@@ -617,18 +605,18 @@ The editor, the script and the viewer refuse a piece with a stable code before a
 | `program.bad_pass` | The kind, entry, target or values of a pass |
 | `program.target_cycle` | A pass reads its own target, or a target before a pass writes it |
 | `program.bad_pick` | The item map names no field, or the piece has no pass with `pick` |
-| `program.bad_text` | The anchors lack their fields, the strings break their limits, both `strings` and `strings_from` are given, or the buffer of `strings_from` has another layout or more than 4,096 elements |
+| `program.bad_text` | The anchors lack their fields, the strings break their limits, a nonempty `strings` table accompanies `strings_from`, or the buffer layout is invalid. A published resource for `strings_from` exceeds 8,224 elements |
 | `program.camera_conflict` | Two programs of a panel select two cameras. The editor, `blueprint.validate` and the viewer give it. |
 | `program.binding_not_allowed` | A file declares a binding, or a pass writes a tensor input |
 | `program.reserved_name` | A file declares a reserved Caliper name or a name with a double underscore |
 | `program.entry_stage` | An entry point of the wrong stage, none, or the name `main` |
-| `program.interface_mismatch` | A fragment entry reads a location that the vertex entry does not write, or with another type or interpolation, or a vertex entry reads a vertex attribute |
+| `program.interface_mismatch` | A fragment entry reads a location that the vertex entry does not write, or with another type or interpolation, a vertex entry reads a vertex attribute, or a fragment entry does not write the output that its target needs |
 | `program.over_web_limits` | A pass goes over a default limit of WebGPU, such as a derive pass that binds more than 8 storage buffers |
 | `program.workgroup_memory` | An entry point of a compute pass uses `var<workgroup>` |
 | `program.resources_unavailable` | The attached script takes no pieces |
 | `program.browser_refused` | WebGPU refused a module or pipeline in Caliper Web |
 
-The manifest check holds every pass to the default limits of WebGPU, thus a piece that runs in the app also runs in Caliper Web. One stage binds at most 8 storage buffers. As a result, the published resources, buffer inputs, and draw buffers of a piece number at most 7 beside the selection. The derive half counts the storage buffers of each pass after compilation, because a pass binds only what its entry point uses.
+The manifest check applies default WebGPU limits. Browser support also depends on the available device and the draw implementation. One stage binds at most 8 storage buffers. Published buffers, buffer inputs and draw buffers share seven slots beside the selection. The check counts published textures separately. The derive half counts the storage buffers of each pass after compilation, because a pass binds only what its entry point uses.
 
 ## Caliper Web
 
@@ -637,21 +625,21 @@ On a WebGPU device in compatibility mode without vertex storage, Caliper Web rep
 
 Caliper Web runs the same draw half from the same WGSL and the same declaration. It receives each draw half as `PROGRAM` from the script and the resources as `RESOURCE`. It checks names, files, imports, and the hash with the same code that the app compiles. A hash that differs from the pin refuses the program. It then gives each composed module to WebGPU. A compilation message or a refused pipeline refuses the program with `program.browser_refused`, and the line maps back to its file.
 
-Caliper JS has no compiler of its own, because WebGPU keeps each draw inside its bindings. The instrument page reads its blueprint and resources through `page.snapshot`. The WebAssembly blueprint runtime draws its pieces. A program of a foreign blueprint stays in review there until the app reviews it. Caliper JS keeps no step history and draws the newest version of each resource. It keeps a version only of a resource that the piece publishes, with at most the declared count and bytes, and it holds at most 16 programs of a script within a 512 MiB total budget. Without timestamps, the frame time stays unknown, and only 30 frames in a row over 250 ms record a `program.draw_over_time` warning. The rules of late frames apply as in the app. Three late frames in a row give a workspace or inline piece the same warning, and a frame that is not done after 30 s stops it with `program.draw_timeout`.
+Caliper JS has no compiler of its own, because WebGPU keeps each draw inside its bindings. The instrument page reads its blueprint and resources through `page.snapshot`. The WebAssembly blueprint runtime draws its pieces. A program of a foreign blueprint stays in review there until the app reviews it. Caliper Web retains versions of published resources and selects a version for the cursor step. It keeps a version only of a resource that the piece publishes, with at most the declared count and bytes, and it holds at most 16 programs of a script within a 512 MiB total budget. Without timestamps, the frame time stays unknown, and only 30 frames in a row over 250 ms record a `program.draw_over_time` warning. The rules of late frames apply as in the app. Three late frames in a row give a workspace or inline piece the same warning, and a frame that is not done after 30 s stops it with `program.draw_timeout`.
 
 ## Builder Pane
 
-The palette of the builder pane has a group Pieces. It lists one row for each entry of `piece.list`, named `<name>@<version>`, with the source of the piece and its description. The pane refreshes the list when a piece command changes the workspace.
+The palette of the builder pane has a group Pieces. The palette lists pieces by `<name>@<version>` with their source and description. It omits built-in `panel_*` and `control_*` pieces. The pane refreshes the list when a piece command changes the workspace.
 
 The row menu has Show Source and Fork. A workspace row also permits New Version and Remove.
 Show Source displays each file as read-only text. Fork asks for the new workspace name.
 New Version accepts source text from the clipboard and moves the matching pins in the open instrument.
 
-A person drags a piece row onto the middle of a scene panel, or focuses a scene panel and uses Add. The pane then sends `program.create` with the pin of the piece and that panel. The pane binds no input. A piece with inputs is refused with `piece.bad_binding`, and the message says that the program must be written in the blueprint text or by the agent. A drop that would make a new panel is refused with `program.bad_target`, because a piece makes no panel. A piece that only publishes needs no panel.
+A person drags a piece row onto the middle of a scene panel, or focuses a scene panel and uses Add. The pane then sends `program.create` with the pin of the piece and that panel. The pane binds no input. A piece with inputs is refused with `piece.bad_binding`, and the message says that the program must be written in the blueprint text. A drop that would make a new panel is refused with `program.bad_target`, because a piece makes no panel. A piece that only publishes needs no panel.
 
 ## MNIST Probe Instrument
 
-The MNIST probe instrument verifies the full piece pipeline through `caliper-mcp` alone. An agent starts `sdk/python/caliper/examples/mnist.py` (`python -m caliper.examples.mnist`) as a managed run. The script trains the canonical PyTorch MNIST CNN and publishes `live:loss`, `live:accuracy`, `live:probe.images`, `live:probe.labels`, and `live:probe.logits`. The instrument puts two custom graphics in two scene panels with no built-in primitives, a multi-line chart with a legend, a two-tab curve strip, and an intervention toggle.
+The MNIST probe instrument verifies the full piece pipeline through `caliper-mcp` alone. An agent starts `sdk/python/caliper/examples/mnist.py` (`python -m caliper.examples.mnist`) as a managed run. The script trains the canonical PyTorch MNIST CNN and publishes `live:loss`, `live:accuracy`, `live:probe.images`, `live:probe.labels`, and `live:probe.logits`. The instrument puts two custom graphics in two scene panels with no built-in primitives, a multi-line chart with a legend, a two-tab curve strip, and a button that pauses the run.
 
 The workspace pieces live in `tests/acceptance/programmable_graphics/pieces/`. The piece `digit_ring` computes per-digit probe accuracy, error counts, and confidence in its derive half. Its draw half renders ten 3-D columns on a ring with picks and digit labels. The piece `confusion_grid` computes the 10x10 row-normalized confusion matrix and draws it with a fragment-only pass and row labels. Its parameters follow the `digit` state and the last pick in `digits`.
 
@@ -663,9 +651,9 @@ These parts are not built, and the pieces do not depend on them.
 
 - Custom blend factors, targets wider than eight bits, indirect draws, storage textures, multisampling and node materials.
 - A derive half that reads the output of another derive half.
-- Kept versions in Caliper Web, which draws the newest version of each resource.
+
 - Resources as catalog sources, and recordings of resources.
-- The derive half on a platform other than Metal.
+
 - A preview of a piece from its sample.
 
 Two points need care when a piece is written. Without multisampling, geometry thinner than one pixel aliases, thus a width of at least one pixel times the pixel ratio keeps it visible. The timestamp query is optional in WebGPU, thus a browser without it does not know the frame time, and it warns on a draw only when frames exceed 250 ms.

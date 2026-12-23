@@ -5,8 +5,8 @@
 // command that needs the person's approval is parked by the command layer:
 // a destructive command from agent, mcp or api, and, with review on (the
 // default for agent and mcp), an edit of the open blueprint, which carries its
-// diff. Caliper API holds a call from agent or mcp for up to 120 seconds
-// while it waits. The cards are where the person sees and decides it.
+// diff. The caller gets the ID at once. The approval stays open until a
+// decision, cancellation or session close.
 //
 // One card per pending approval says who asks (the origin as a noun: MCP
 // agent, Side chat, Widget agent, API), what (the command and its target,
@@ -14,8 +14,7 @@
 // compact diff of diff_card.h, as the inline surface draws it: the changed
 // keys with their old and new values, the validator's warnings, and the full
 // unified diff on demand), or what a destructive command loses as a noun
-// phrase ("Instrument run42-dashboard overwritten"), the time left before the
-// call times out, and two actions, Approve and Deny. Both go through the
+// phrase ("Instrument run42-dashboard overwritten"), and two actions, Approve and Deny. Both go through the
 // session's queue (CommandQueue::approve() and deny()), whose decision runs
 // at the next drain on the frame thread. Each command gets its own review,
 // including commands that share an undo step.
@@ -25,7 +24,7 @@
 // bar, work_area.h), so it covers no panel, and it comes and goes with the
 // tray's delays (JobsTrayPresence), so the panes do not jump; its height
 // changes while it is open only after the same delays. The cards stand side
-// by side, oldest first, since the oldest times out first; those that do not
+// by side, oldest first. Cards that do not
 // fit fold into "+N" at the right end, which lists them all. On the blueprint
 // page, a panel that a waiting edit changes carries a REVIEW mark in its
 // title strip. A decided card stays in the strip for a moment with its
@@ -33,11 +32,9 @@
 // have no keys, so that no keystroke meant for another pane decides.
 //
 // Three parts, so that each is tested without a window:
-//   - ApprovalCards, the logic: reads the session's pending approvals on the
-//     frame thread (at most every 100 ms, never while a long command holds
-//     the registry), builds a card once for each new one, reads the time left
-//     from the queue each frame, and writes one Activity line when a request
-//     starts waiting and one when it is decided, times out or is withdrawn.
+//   - ApprovalCards reads the session snapshot and follows approval events.
+//     It gets private details only when the registry is free, and it writes
+//     an Activity line for each request and answer.
 //   - layout_approval_strip(): the strip and its cards as plain rectangles,
 //     computed without ImGui from text widths the caller measures, with
 //     minimums that grow with the text scale.
@@ -87,9 +84,7 @@ public:
 
     void start(Hooks hooks);
     // Once per frame, after the session's queue has drained and before the
-    // pages draw: the session (null when none is open), whether a long
-    // command holds its registry (AppSession::worker_busy()), and a monotonic
-    // time in seconds.
+    // pages draw. A caller can defer a refresh while its source is busy.
     void frame(caliper_builder::Session* session, bool busy, double now);
     // The strip, from the jobs tray's draw (JobsTray::set_next_strip()), so
     // that it lands above the tray on every page.
@@ -128,7 +123,6 @@ private:
 #include <core/commands/command.h>
 #include <core/blueprint/blueprint.h>
 
-#include <chrono>
 #include <cstdint>
 #include <deque>
 #include <future>
@@ -173,7 +167,7 @@ std::string approval_loss(const caliper_builder::CommandInvocation& invocation,
 std::string approval_run_text(const caliper_builder::CommandInvocation& invocation, const std::string& script,
                               const caliper_builder::RunInterpreter* interpreter = nullptr);
 
-enum class ApprovalState { waiting, deciding, approved, denied, timed_out, conflict, failed, withdrawn };
+enum class ApprovalState { waiting, deciding, approved, denied, conflict, failed, withdrawn };
 const char* approval_state_tag(ApprovalState state);   // "APPROVED", ...; "" while waiting
 
 struct ApprovalCard {
@@ -186,9 +180,8 @@ struct ApprovalCard {
     bool review = false;                  // the pending approval carries a diff review
     std::vector<WidgetDiffLine> diff;     // the compact diff of the review
     std::string full_diff;                // its unified diff of the canonical TOML
-    std::vector<std::string> warnings;    // the validator's warnings, "code: message"
+    std::vector<std::string> warnings;    // the validator's warnings and a rule that was not saved, "code: message"
     std::vector<std::string> panels;      // the open blueprint's panels the edit changes or removes
-    std::optional<std::chrono::milliseconds> time_left;   // none: the call waits without a limit
     ApprovalState state = ApprovalState::waiting;
     // The card offers Allow once, Allow always for this session and Always
     // allow <command> (Session::approval_offers_rules()).
@@ -218,12 +211,12 @@ std::vector<std::string> wrap_card_text(const std::string& text, float max_width
 class ApprovalSource {
 public:
     virtual ~ApprovalSource() = default;
+    // A new snapshot or an approval event since the last frame.
+    virtual bool changed() = 0;
     // The approvals that wait now (CommandRegistry::pending_approvals()).
     virtual std::vector<caliper_builder::PendingApproval> pending() = 0;
     // The card of a waiting approval, with what it shows.
     virtual ApprovalCard card(const caliper_builder::PendingApproval& approval) = 0;
-    // The time left of a waiting approval (CommandQueue::approval_time_left()).
-    virtual std::optional<std::chrono::milliseconds> time_left(const std::string& id) = 0;
     // How a decided approval ended (CommandQueue::approval_outcome()).
     virtual std::optional<caliper_builder::CommandResult> outcome(const std::string& id) = 0;
     // The person's decision (CommandQueue::approve() and deny()).
@@ -236,15 +229,16 @@ public:
 class SessionApprovals final : public ApprovalSource {
 public:
     explicit SessionApprovals(caliper_builder::Session& session) : session_(session) {}
+    bool changed() override;
     std::vector<caliper_builder::PendingApproval> pending() override;
     ApprovalCard card(const caliper_builder::PendingApproval& approval) override;
-    std::optional<std::chrono::milliseconds> time_left(const std::string& id) override;
     std::optional<caliper_builder::CommandResult> outcome(const std::string& id) override;
     std::future<caliper_builder::CommandResult> decide(const std::string& id, bool approve) override;
     caliper_builder::Error allow_always(const caliper_builder::CommandInvocation& parked, bool saved) override;
 
 private:
     caliper_builder::Session& session_;
+    std::optional<std::uint64_t> cursor_;
 };
 
 // ---- the logic ----------------------------------------------------------------------------
@@ -255,7 +249,6 @@ public:
         std::function<void(const std::string& event, const std::string& object, const std::string& detail)> log;
         std::ostream* err = nullptr;
     };
-    static constexpr double kReadInterval = 0.1;   // seconds between two reads of the pending list
     static constexpr double kKeepDecided = 2.0;    // seconds a decided card stays, with its outcome
 
     ApprovalCards();
@@ -266,8 +259,7 @@ public:
 
     // Once per frame on the frame thread: the session (null: none open),
     // whether a long command holds its registry, and a monotonic time in
-    // seconds. Reads the pending list when it is due and the registry is
-    // free, and the time left of each waiting card always.
+    // seconds. Read the private review only when the registry is free.
     void sync(caliper_builder::Session* session, bool busy, double now);
     // As sync(), over any source of approvals (null: none).
     void sync_source(ApprovalSource* source, bool busy, double now);
@@ -304,15 +296,11 @@ private:
     ApprovalSource* source_ = nullptr;
     std::vector<ApprovalCard> cards_;
     std::map<std::string, std::future<caliper_builder::CommandResult>> decisions_made_;
-    double last_read_ = -1.0;
-    bool read_now_ = true;
     // The decisions file: its path, how much was read, and the lines not
     // applied yet because no card matched.
     std::string decisions_path_;
     std::uintmax_t decisions_read_ = 0;
-    double decisions_checked_ = -1.0;
     std::deque<std::string> decisions_waiting_;
-    double now_ = 0.0;
 };
 
 // ---- the layout ---------------------------------------------------------------------------
@@ -358,7 +346,6 @@ struct ApprovalCardLayout {
     WidgetRect card;          // the card's well
     WidgetRect who;           // the origin's tag
     WidgetRect what;          // the command and its target
-    WidgetRect time;          // the time left; empty when there is no room
     WidgetRect body;          // the compact diff, the loss or the outcome
     int diff_shown = 0;       // compact lines shown; the rest fold into "+N"
     bool diff_folded = false;

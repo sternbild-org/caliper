@@ -1,24 +1,28 @@
 # Folders and Environment
 
-Caliper keeps its files in one app-data folder. It reads the environment variables below, and it writes startup log lines that name the renderer and device path.
+Caliper App and Caliper Py each resolve a default app-data folder. It reads the environment variables below, and it writes startup log lines that name the renderer and device path.
 
 ## App-Data Folder
 
-Caliper App stores all files that it writes under one folder.
+Caliper App can also write files in a workspace outside this folder.
 
 | OS | Folder |
 |---|---|
 | macOS | `~/Library/Application Support/Caliper/` |
-| Windows | `%APPDATA%\Caliper\` (the Roaming AppData known folder). If Windows cannot resolve it, `caliper-data/` under the current directory. |
+| Windows | Caliper App uses the Roaming AppData known folder and adds `Caliper`. If lookup fails, it uses `caliper-data` under the current directory. Caliper Py uses `%APPDATA%\Caliper\`, or `Caliper` under the current directory if `APPDATA` is empty or absent. |
 | Linux | `$XDG_DATA_HOME/caliper/` when `XDG_DATA_HOME` is set and not empty, otherwise `~/.local/share/caliper/`. The folder name is lowercase. |
 
-`CALIPER_DATA_DIR` moves the whole folder when it is set and not empty. Caliper App, Caliper CLI subcommands, Caliper C++, Caliper Viewer, and Caliper Py all read it once at the first lookup. An embedding host moves the folder for one core with `CaliperCoreDesc.data_dir`. That setting wins over `CALIPER_DATA_DIR`, except for files under `live/`. See [Caliper C++ View Part Reference](../cpp/embedding-api.md#per-core-settings-and-limits).
+`CALIPER_DATA_DIR` moves the whole folder when it is set and not empty. The native default path uses the value at first lookup. Caliper Py reads `CALIPER_DATA_DIR` each time it resolves the path. An embedding host moves the folder for one core with `CaliperCoreDesc.data_dir`. That setting wins over `CALIPER_DATA_DIR`, except for files under `live/`. See [Caliper C++ View Part Reference](../cpp/embedding-api.md#per-core-settings-and-limits).
 
-A test or hidden run never uses the folder of the OS. These runs are the app with `--hidden` or `CALIPER_HIDDEN=1`, every process with a `CALIPER_TEST_*` variable that is set and not empty, and the test binaries. If such a run would use the folder of the OS, it prints `caliper: <the run> has no data folder of its own and would use your app-data folder <folder>; set CALIPER_DATA_DIR to a folder of its own` on standard error. It then exits with code 1 before it creates anything. Caliper Py raises `caliper._net.AppDataRefused` with the same text from `caliper.serve()` and `caliper.connect()`. Thus a test never drives the app you are running. A folder given explicitly is used as given, even the folder of the OS.
+A test or hidden run never uses the folder of the OS. These runs are the app with `--hidden` or `CALIPER_HIDDEN=1`, every process with a `CALIPER_TEST_*` variable that is set and not empty, and the test binaries.
+
+When a native test or hidden run requests the default path without an explicit data folder, the guard prints `caliper: <the run> has no data folder of its own and would use your app-data folder <folder>; set CALIPER_DATA_DIR to a folder of its own` on standard error. It then exits with code 1. Commands that do not request this path can bypass the check. The native guard also compares the components of the resolved paths. It rejects an explicit `CALIPER_DATA_DIR` if those components start with the full path of the OS default folder.
+
+When a test or hidden run requests the OS default path, Caliper Py raises `caliper._net.AppDataRefused` with the same text. Calls to `caliper.serve()` and `caliper.connect()` can trigger this check. The guard checks the data path. It does not prevent an explicit connection to an active endpoint. Caliper Py accepts any nonempty explicit path.
 
 A visible app, the core of an embedding host and `caliper shot` are not test runs by themselves. Without `CALIPER_DATA_DIR`, `shot` keeps its stores and `api.json` in a temporary folder. It only reads the user instruments folder, so you can take a shot of your own instruments.
 
-Caliper App creates the folder on first use. The read-only subcommands `list`, `check`, `info`, `new` and `--help` create nothing in it. `caliper install` writes only the user instruments folder. See [Caliper CLI](cli.md).
+Caliper App creates the folder on first use. When `list` or `check` reads a schema stamp, it can create `.caliper-data.lock` in an existing data folder. `caliper install` writes to the user instruments folder. Its source check can also create the schema lock. See [Caliper CLI](cli.md).
 
 The folder holds these items:
 
@@ -26,9 +30,9 @@ The folder holds these items:
 |---|---|
 | `instruments/` | The user instruments folder: library instruments and their `.caliper.toml` manifests, plus installed blueprint instruments in `<stem>/` subfolders, unless `CALIPER_USER_INSTRUMENTS_DIR` names another folder. Caliper App searches this folder after development folders and before the `instruments/` folder next to the executable. The `caliper install` subcommand copies instruments into it. See [Caliper CLI](cli.md#search-order). |
 | `data/<id>/` | One folder per library instrument, named by the manifest `id`. Caliper App passes it to the instrument as `host.data_dir()`. For an instrument that declares `[data].schema`, `.caliper-data.toml` records the highest schema that has opened the folder. |
-| `hub.json` | The hub file, while `caliper serve` runs: the hub's port and session token, for producers on this machine (mode 0600). See [Shot and Serve Commands](shot-and-serve-commands.md#caliper-serve). |
-| `api.json` | The Caliper API file while the app or `caliper shot` serves [Caliper API](../agents/http-api.md) (mode 0600). It holds the address, an outside-agent token for reviewed commands, and the blueprint page link. The process removes it on exit, and it never holds your session token. Without `CALIPER_DATA_DIR`, `shot` writes it in its temporary folder. |
-| `api-agent-<pid>-<n>.json` | The Caliper API file for an external ACP chat agent or Caliper AI sidecar while that session lasts. It has the same keys as `api.json`, with a dedicated token for reviewed commands (mode 0600). See [Caliper API](../agents/http-api.md#app-startup). |
+| `hub.json` | By default, `caliper serve` tries to save the hub port and session token here with mode `0600`. `CALIPER_HUB_FILE` can select another path. A file error leaves the hub active. See [Shot and Serve Commands](shot-and-serve-commands.md#caliper-serve). |
+| `api.json` | The app and `caliper shot` try to save the [Caliper API](../agents/http-api.md) address and outside-agent token here with mode `0600`. The blueprint link is optional. The file omits the session token. Without `CALIPER_DATA_DIR`, `shot` uses its temporary folder. |
+| `api-agent-<pid>-<n>.json` | The Caliper API file for a chat or widget client. It omits `mcp_connection` and uses a dedicated token for reviewed commands. On POSIX, the app requests mode 0600. See [Caliper API](../agents/http-api.md#app-startup). |
 | `agent-permissions.json` | The modes and the saved rules for agent commands (mode 0600), with the lock file `agent-permissions.json.lock` beside it. You can write it by hand or from a script, and the app reloads it when it changes. See [Permissions File](../agents/side-chat.md#permissions-file). |
 | `live/` | The viewer lists the live session records in this folder. On Linux, producers and viewers use `.lock` to coordinate record updates and cleanup. See [Caliper Viewer Attachment](../python/script-attachment.md). |
 | `streams/` | Each server writes a private JSON file (mode `0600`) with its stream link and token. The server removes the file on close. The app lists these streams in **Attach Session**. See [Stream Links](../python/stream-links.md). |
@@ -171,7 +175,6 @@ Caliper does not read `CALIPER_API_TOKEN`. The shell examples in [Caliper API](.
 | `CALIPER_TEST_BLUEPRINT_UI` | `string` | Unset | Sends semicolon-delimited mouse, key, chat, and frame-capture steps into hidden Caliper App across landing, blueprint, and live pages. |
 | `CALIPER_TEST_BLUEPRINT_UI_SHOTS` | `path` | `.` | Sets the output folder for PNG captures that `CALIPER_TEST_BLUEPRINT_UI` writes in hidden runs of Caliper App. |
 | `CALIPER_TEST_APPROVALS` | `path` | Unset | Names a line-delimited decision file that approves or denies builder approval cards in hidden Caliper App. |
-| `CALIPER_TEST_OLLAMA_URL` | `string` | Unset | Sets the loopback Ollama address that hidden Caliper App probes on first run when no provider is configured. |
 | `CALIPER_TEST_OPEN_URL` | `path` | Unset | Names the output file where hidden Caliper App writes a browser viewer URL in place of a real browser launch. |
 | `CALIPER_COMMAND_SCRIPT` | `path` | Unset | Names a JSON Lines file of builder commands that hidden Caliper App or `caliper shot` runs when the workspace opens. |
 | `CALIPER_COMMAND_RESULTS` | `path` | Unset | Names the JSON Lines file where hidden Caliper App or `caliper shot` writes one result per `CALIPER_COMMAND_SCRIPT` command. |
@@ -197,11 +200,9 @@ Caliper does not read `CALIPER_API_TOKEN`. The shell examples in [Caliper API](.
 | `CALIPER_TEST_LIVE_POSIX_EXE` | `path` | Unset | Names the `caliper_live_posix_tests` executable that the CUDA cases of `sdk/python/tests/test_live_run.py` launch as a CPU session reader. |
 | `CALIPER_TEST_INSTRUMENTS` | `path` | Unset | Names the folder of built test instruments that app integration tests pass to Caliper App. When unset, those tests skip. |
 | `CALIPER_TEST_INFERENCE_HOLD` | `path` | Unset | Names a sentinel file that pauses `src/core/runner/tests/inference_probe.py` until the native runner test deletes that file. |
-| `CALIPER_TEST_MODES_SHOTS` | `path` | Unset | Sets the output folder where `src/app/builder/tests/test_chat_app.cpp` copies mode-capture PNG screenshots from its agent-modes case. |
-| `CALIPER_TEST_MODES_SIZE` | `string` | `960x600` | Sets the `WxH` window size for the agent-modes case in `src/app/builder/tests/test_chat_app.cpp`. |
-| `CALIPER_TEST_SHOTS` | `path` | Unset | Sets the output folder where `caliper_live_views_tests`, `caliper_builder_app`, and `tests/interface/test_app_live.cpp` write PNG screenshots. |
+| `CALIPER_TEST_SHOTS` | `path` | Unset | Sets the output folder where `caliper_live_views_tests` and `tests/interface/test_app_live.cpp` write PNG screenshots. |
 | `CALIPER_TEST_UPDATE_GALLERY` | `bool` | `0` | Set to `1` to regenerate the reference PNG images in `tests/support/gallery/` across `caliper_blueprint_runtime_gpu`, `caliper_blueprint_runtime_gpu_gallery`, and `caliper_blueprint_runtime_gpu_exemplars`. |
-| `CALIPER_TEST_WINDOW` | `string` | Unset | Sets the `WxH` window size that `caliper_builder_app` and `tests/interface/test_app_live.cpp` pass to `CALIPER_WINDOW_SIZE`. |
+| `CALIPER_TEST_WINDOW` | `string` | Unset | Sets the `WxH` window size that `tests/interface/test_app_live.cpp` passes to `CALIPER_WINDOW_SIZE`. |
 | `CALIPER_TEST_UI_CLOCK` | `bool` | Unset | Uses a fixed UI clock in functional tests when equal to `1`. |
 | `CALIPER_TEST_NO_WINDOW` | `bool` | Unset | Skips `sdk/python/tests/test_window_real.py` when equal to `1`, for machines without a desktop window server. |
 | `CALIPER_TEST_ARTIFACTS` | `path` | Unset | Sets the output folder where `sdk/python/tests/test_widget.py` saves Jupyter widget screenshots in place of a temporary folder. |
@@ -228,9 +229,13 @@ Caliper does not read `CALIPER_API_TOKEN`. The shell examples in [Caliper API](.
 | `CALIPER_TEST_THREADS` | `int` | `6` | Sets the CPU thread count for `caliper_colormap_exhaustive` and `caliper_colormap_gpu_exhaustive`, from 1 to 6. |
 | `CALIPER_EXHAUSTIVE_RANGES` | `int` | Unset | Limits `caliper_colormap_exhaustive` to its first N ranges for quick memory checks. A partial run always fails. |
 | `CALIPER_GPU_EXHAUSTIVE_CHUNKS` | `int` | `256` | Limits `caliper_colormap_gpu_exhaustive` to its first N of 256 chunks for quick memory checks. A partial run always fails. |
+| `CALIPER_PYTHON` | `path` | Unset | Selects the Python interpreter for the browser test producer. |
+| `CALIPER_WASM_DIR` | `path` | Unset | Selects the WebAssembly views for the browser tests. |
+| `CALIPER_WIRE_FIXTURES` | `path` | Unset | Selects the Caliper Net frames for the interpretation and intervention tests. |
+| `CALIPER_REPLAY_SHOTS` | `path` | Unset | Names a second output folder for replay screenshots. |
 | `CALIPER_VIEWS_REFERENCE` | `path` | Unset | Names a folder of reference PNG images that `web/test/wasm.spec.ts` in Caliper JS compares byte-for-byte against fixed views. |
 | `CALIPER_VIEWS_COMPAT` | `bool` | Unset | Requests a compatibility-mode WebGPU device on every WebAssembly view mount in `web/test/wasm.spec.ts` when equal to `1`. |
-| `CALIPER_COLORMAP_CASES` | `path` | Unset | Names the case file from `caliper_colormap_cases` for `web/test/colormap.spec.ts`, `web/test/shaders.spec.ts`, and `web/test/wasm.spec.ts`. When unset, colormap cases skip. |
+| `CALIPER_COLORMAP_CASES` | `path` | Unset | Names the case file from `caliper_colormap_cases` for `sdk/js/tests/colormap.spec.ts`, `web/test/shaders.spec.ts`, and `web/test/wasm.spec.ts`. When unset, colormap cases skip. |
 <!-- END generated env test -->
 
 `ctest` runs every test binary that opens the stores, and every command-line test, with `CALIPER_DATA_DIR` on a folder in the build tree. See [Testing](../development/testing.md) for how the GPU skip variables behave.

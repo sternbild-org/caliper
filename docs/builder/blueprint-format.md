@@ -70,7 +70,7 @@ options = { up = "+z", axes = true }
 
 An orbit table has the keys `target`, `distance`, `azimuth` and `elevation`. In a pattern, `*` matches one path segment and `**` matches any number of segments. A scene that the script does not send shows "Source offline", and the validator warns with `blueprint.unresolved_source`, because a live scene can come later.
 
-In the app, the blueprint page draws the panel from the live scene of the attached script. A drag orbits the view, the wheel zooms, a click picks and a shift-drag selects. The panel sends its picks and selections to the event ring as `pick` and `select` events that carry its panel id. [Run Control and Events](../agents/run-control-and-events.md) lists their keys. The command `panel.data` of a scene panel gives `{"scene": "<name>"}` and, for each entity, the shape, the minimum, the maximum and the values of its arrays. It also gives the programs of the panel ([Caliper API](../agents/http-api.md#get-v0blueprint)).
+In the app, the blueprint page draws the panel from the live scene of the attached script. A drag orbits the view, the wheel zooms, a click picks and a shift-drag selects. The panel sends its picks and selections to the event ring as `pick` and `select` events that carry its panel id. [Run Control and Events](../agents/run-control-and-events.md#events) describes the events. The command `panel.data` of a scene panel gives `{"scene": "<name>"}` and, for each entity, the shape, the minimum and the maximum of its arrays. It gives the values of an array of at most 4096 elements. It also gives the values of a longer array with one axis, up to the point limit of the command. The answer holds the programs of the panel too ([Caliper API](../agents/http-api.md#get-v0blueprint)).
 
 ## Controls
 
@@ -102,17 +102,17 @@ Blueprint format 4 keeps three active control kinds (`slider`, `button`, and `tr
 | `button` | `action:<name>`, `run:pause` | None |
 | `transport` | `cursor` | `speed`, `keys` |
 
-A slider bound to a parameter takes the range and the scale of the parameter when `min`, `max` or `log` is absent, and it sets the parameter while you drag it. The script clamps every value to its own range, thus a slider can show a narrower range but not a wider one. A slider bound to `value` holds its value, which starts at the option `value` or at `min`. A button bound to an action runs it. A button bound to `run:pause` pauses a run that runs and resumes a run that is paused. A control sends its value to the attached script directly, so it shows no approval card. Each finished edit gives one `control` event with the origin `ui`.
+A slider bound to a parameter takes the range and the scale of the parameter when `min`, `max` or `log` is absent, and it sets the parameter while you drag it. The script clamps every value to its own range, thus a slider can show a narrower range but not a wider one. A slider bound to `value` holds its value, which starts at the option `value` or at `min`. A button bound to an action runs it. A button bound to `run:pause` pauses a run that runs and resumes a run that is paused. The app submits [run controls](../agents/run-control-and-events.md#run-commands) through the command queue with origin `ui`. They need no approval card. A slider sends previews as you drag it. The session publishes one `control` event for the final edit. The journal records the final value of a parameter. A slider value that only the session holds gets no journal entry.
 
 ## Programs
 
-The array `program` holds at most 16 GPU programs. A program is WGSL source with a declaration of its inputs, its output and its limits. The keys are `id` (at most 55 characters), `title`, `wgsl` (at most 64 KiB), `entry`, `inputs` (at most 8, each `{var, source}` with a source `live:<name>`), `output`, `limits` (`time_ms`, `memory_mb` and `every`) and `workgroups`. The output has the `kind` `geometry` or `pixels`. A geometry output names a scene `panel`, and optionally an `entity`, a `part` of `points` or `lines`, `max_count`, the `arrays` and a `style`. A pixels output has `width`, `height` and `format`. The validator holds each program to the limits of the sandbox, and it reports a target that is not a scene panel of the blueprint as `blueprint.unknown_panel`. [GPU Programs](../agents/gpu-programs.md) describes the keys, the limits and what the script does with a program. A program that holds the key `piece` has another form, which the next section describes.
+The array `program` holds at most 16 GPU programs. A program is WGSL source with a declaration of its inputs, its output and its limits. The keys are `id` (at most 55 characters), `title`, `wgsl` (at most 64 KiB), `entry`, `inputs` (at most 8, each `{var, source}` with a source `live:<name>`), `output`, `limits` (`time_ms`, `memory_mb` and `every`) and `workgroups`. The output `kind` is `geometry`, `pixels` or `tensor`. A geometry output names a scene `panel`, and optionally an `entity`, a `part` of `points` or `lines`, `max_count`, the `arrays` and a `style`. A pixels output has `width`, `height` and `format`. The validator checks the sandbox limits. For a geometry output, an unknown panel gives `blueprint.unknown_panel`. A known panel of the wrong kind gives `program.bad_target`. [GPU Programs](../agents/gpu-programs.md) describes the keys, the limits and what the script does with a program. A program that holds the key `piece` has another form, which the next section describes.
 
 ## Pieces
 
 A program is either a one-pass program or an instance of a piece. An instance holds the keys `id`, `title`, `piece`, `bind`, `panel` and `params`. It holds none of the keys `wgsl`, `entry`, `inputs`, `output`, `limits` and `workgroups`, and a mix of the two forms is `program.form_mixed`. The key `piece` is a pin with `name`, `version`, `hash` and `from`. The key `from` is `library` (the default), `workspace` or `inline`. The key `bind` maps each input of the piece to `live:<tensor>` or to `program:<id>/<resource>`. The key `panel` names a scene panel, and a program of a piece that draws needs it. The key `params` gives each parameter a number or a binding reference, at most 16 names.
 
-The top-level array `piece` holds inline pieces. Each one has the keys of a `piece.toml` manifest, and its table `files` holds the WGSL under `common`, `derive` and `draw`. Two inline pieces may not share a name and a version. The validator checks each inline piece on its own, and a program that pins an inline piece draws only when the piece is whole. A pin that names a piece that its source lacks, or a hash that differs, does not make the blueprint invalid. The blueprint opens, and the state of the program is `refused` with `piece.missing` or `piece.hash_mismatch`. [Pieces](../agents/pieces.md) describes the manifest, the halves, the hash and the commands.
+The top-level array `piece` holds inline pieces. Each one has the keys of a `piece.toml` manifest. Its `files` table can hold WGSL under `common`, `derive` and `draw` and Luau under `ui`. Two inline pieces may not share a name and a version. The validator checks each inline piece on its own, and a program that pins an inline piece draws only when the piece is whole. A pin that names a piece that its source lacks, or a hash that differs, does not make the blueprint invalid. The blueprint opens, and the state of the program is `refused` with `piece.missing` or `piece.hash_mismatch`. [Pieces](../agents/pieces.md) describes the manifest, the halves, the hash and the commands.
 
 ## Old Stage Tables
 
@@ -120,13 +120,13 @@ Library pieces replace the old `stage` array. A blueprint with a `[[stage]]` tab
 
 ## Provenance
 
-The table `provenance` marks a blueprint from someone else. It has `foreign` (true), `from` (a text that names the origin) and `reviewed`, a list of `{target, sha256}`. A target is `program:<id>`, and the hash is the SHA-256 of its WGSL. In a foreign blueprint, a program runs only when its hash is in `reviewed`, and else its state is `review`. A blueprint without `provenance` is the person's own. No command writes `provenance`, and `blueprint.set_text` refuses a text whose `provenance` differs from the open blueprint's with `blueprint.provenance_locked`.
+The table `provenance` marks a blueprint from someone else. It has `foreign` (true), `from` (a text that names the origin) and `reviewed`, a list of `{target, sha256}`. A target is `program:<id>`, and the hash is the SHA-256 of its WGSL. In a foreign blueprint, a program runs only when its hash is in `reviewed`, and else its state is `review`. A blueprint without `provenance` is the person's own. Only `provenance.approve` writes `provenance`. It adds the hash of a program to `reviewed` when the person approves the program on its review card. `blueprint.set_text` refuses a text whose `provenance` differs from the open blueprint's with `blueprint.provenance_locked`.
 
 ## Control Layout
 
 A control is a leaf of the layout, as a panel is. A leaf is an id, and the id names a panel or a control. The commands `layout.place` and `layout.set` accept control ids. In a vertical split, a control leaf takes the height of one control row.
 
-A blueprint with no `layout` places its panels in a default grid. When the blueprint has controls, the default root is a vertical split of two children: the panels, then one horizontal split of the controls in declaration order. A single control is a leaf and not a split. The validator warns with `blueprint.unplaced_panel` for a control that the layout does not place.
+Without `layout`, a single panel stands alone and multiple panels form a vertical split. With both panels and controls, the default root splits vertically into the panels and a row of controls in declaration order. With controls alone, the row is the root. A single control is a leaf and not a split. The validator warns with `blueprint.unplaced_panel` for a control that the layout does not place.
 
 ## Layout Shares
 
@@ -176,9 +176,7 @@ When `layout_locked` is `true`, every panel and control becomes non-closable and
 
 The commands `control.create`, `control.patch` and `control.remove` edit the open blueprint as the panel commands do. Each one has a dry run, a diff, review for the origins that have it on, one undo step and a journal entry.
 
-`control.create` takes `id`, `kind` and `bind`, and optionally `title`, `closable`, `options`, `place` and `dry_run`. The argument `place` takes `target`, `where` (`beside`, `above`, `below` or `tabbed`) and `ratio`, and its target can be a panel or a control. Without `place`, the control joins the row of controls under the layout. `control.patch` takes `id` and a merge patch of `kind`, `title`, `closable`, `bind` and `options`. A key set to null is removed, and the id cannot change. `control.remove` takes `id` and removes the control from the layout. It fails with `control.not_closable` when `closable` is `false`, and with `layout.locked` when `layout_locked` is `true`.
-
-The result of `control.create` and `control.remove` holds `id`, `warnings`, `diff` and `applied`. The result of `control.patch` holds `control` instead of `id`. A control id that exists fails with `control.exists`, and an unknown one fails with `control.not_found`.
+[Blueprint Control Commands](../reference/mcp-commands.md#blueprint-control-commands) lists the arguments. A new control goes beside a panel or a control that the call names. Without a place, the control joins the row of controls under the layout. `control.patch` takes a merge patch: a key set to null is removed, and the id cannot change. `control.remove` also removes the control from the layout. [Interactive Controls](../reference/refusal-codes.md#interactive-controls) lists the codes.
 
 ## Validator Codes
 
@@ -187,7 +185,6 @@ Controls, scenes and programs use these validator codes:
 | Code | Stage | Cause |
 |---|---|---|
 | `blueprint.unknown_control_kind` | Parse | A `kind` that is not `slider`, `button`, or `transport` |
-| `blueprint.unsupported_control` | Validate | A kind of the format that this app version does not draw |
 | `blueprint.control_mismatch` | Validate | A target that the kind cannot take, or an option of another kind |
 | `blueprint.bad_binding` | Validate | A `bind` that does not match the target forms, or a scene slot that is not `live:<name>` |
 | `blueprint.duplicate_id` | Validate | A control id that is also a panel id |

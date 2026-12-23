@@ -47,7 +47,7 @@ watch:
   - pyproject.toml
   - .gitmodules
   - cmake/Dependencies.cmake
-  - web/package.json
+  - sdk/js/package.json
   - web/wasm/emscripten-version.txt
 plugins:
   - search

@@ -3,24 +3,24 @@ name: Build
 on:
   push:
     branches: [main]
+    # The native targets do not consume site or documentation inputs.
     paths-ignore: ['site/**', 'docs/**', 'mkdocs.yml', '**.md',
                    '.github/workflows/pages.yml']
   merge_group:
-    types: [checks_requested]
   pull_request:
+    # A draft starts no Mac and no Windows job, because all pull requests share the hosted runners.
+    # The change to ready starts them on the same revision.
     types: [opened, synchronize, reopened, ready_for_review]
   workflow_dispatch:
   workflow_call:
     inputs:
       nightly:
         type: boolean
-        default: false
 permissions:
   contents: read
 concurrency:
-  group: build-${{ inputs.nightly && 'nightly' || 'merge' }}-${{ github.ref }}${{ github.event_name == 'push' && format('-{0}', github.run_id) || '' }}
-  # A newer push cancels the older run of a pull request. A run on main has its own group, thus nothing cancels it
-  # and no queued run of main is replaced.
+  # Only revisions of the same pull request supersede each other.
+  group: build-${{ github.event.pull_request.number || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 # libtorch is resolved by cmake/Dependencies.cmake at configure time into the
@@ -40,100 +40,61 @@ env:
 jobs:
   scope:
     name: build-scope
-    if: ${{ github.event_name == 'merge_group' || (github.event_name == 'pull_request' && github.event.pull_request.draft != true) }}
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-latest  # Only Git and Python are needed for the path check.
     outputs:
       native: ${{ steps.decide.outputs.native }}
     steps:
-      - name: Checkout pull request for path check
-        uses: actions/checkout@v7
+      # Checkout v7 supplies the merge commit and, with full history, its event base.
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
+          persist-credentials: false
       - id: decide
-        name: Decide native build scope
-        shell: bash
-        env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
-        run: |
-          set -eo pipefail
-          # An empty revision would read the proposed index instead of the event base.
-          result="$(git show "${BASE_SHA:?Missing event base}:tools/sanitizer_expectations.py" | python3 - --check-pr-paths "$BASE_SHA" HEAD)"
-          case "$result" in
-            native=true|native=false) echo "$result" >> "$GITHUB_OUTPUT" ;;
-            *) echo "::error::Invalid result from the pull request path check."; exit 1 ;;
-          esac
+        uses: ./.github/actions/native-scope
 
-  # One macOS job builds both presets and runs the checks on the release build.
-  # The merge lane keeps behavior checks, and the nightly lane runs
-  # pixel comparisons and packaged install checks. The checks run in this order:
-  #   - C++ group:          parallel CTest, SDK/embed/starter install checks, macOS deployment target
-  #                         checks, and boundary checks.
-  #   - agent group:        builder_agent_py (merge lane), then the browser fixtures and the browser module
-  #                         build and the browser layout checks in the merge lane. The nightly lane
-  #                         runs the app-versus-browser pixel comparisons.
-  #   - Python group:       Python extension build, parallel pytest over sdk/python/tests, MNIST example,
-  #                         interpretation checks, and the acceptance suites (merge lane only).
-  # After the build step, every group runs also when a check of another group failed, as the three jobs
-  # did. A group that depends on an earlier step of its own (the Python modules, the browser fixtures)
-  # skips its later steps when that step fails.
-  #   - macos-package:      packaged Apple Silicon Caliper.app + wheel release build and
-  #                         clean-prefix install, setup, MNIST live stream, and uninstall check.
-  #   - windows:            ready code pull requests, merge groups, pushes to main, manual dispatches, and nightly runs.
-  macos-build:
+  macos:
     permissions:
       contents: read
       actions: read  # Download the PR views from the Browser views run.
-    name: ${{ (github.event_name == 'pull_request' || github.event_name == 'merge_group') && 'macos-build' || 'macos' }}
     needs: scope
-    if: >-
-      ${{ !cancelled() && ((github.event_name != 'pull_request' && github.event_name != 'merge_group') ||
-          (needs.scope.result == 'success' && needs.scope.outputs.native == 'true')) }}
-    runs-on: macos-15
+    # Only a draft or a positive docs-only result can skip a required build. Never report a cancelled run.
+    if: ${{ !cancelled() && github.event.pull_request.draft != true && needs.scope.outputs.native != 'false' }}
+    runs-on: macos-15  # Run 50759850279 drew Metal fixtures on this Apple Silicon image.
     steps:
+      - if: needs.scope.result != 'success'
+        run: exit 1
       - uses: actions/checkout@v7
-      - uses: ./.github/actions/source-cache
+      - uses: ./.github/actions/native-sources
         with:
           mode: restore
       - run: brew install ninja uv
-      - uses: ./.github/actions/submodule-cache
-        with:
-          mode: restore
-      - run: ./init-submodules.sh
       - uses: ./.github/actions/main-cache
         with:
           path: ~/.cache/caliper/libtorch
           key: libtorch-cache-macos-arm64-cpu-${{ env.LIBTORCH_VERSION }}
+      # The job ID macos would also select the archives of macos-package, which have no debug objects.
       - id: sccache
         uses: ./.github/actions/compiler-cache
-      - uses: actions/setup-python@v7
         with:
-          python-version: '3.12'
-      # C++ tests that invoke Python (builder_loaders_python, builder_loaders_python_host,
-      # caliper_runner including caliper.interp._service, caliper_runs_panel,
-      # caliper_widget_surface_agent, caliper_agent_settings_agent, caliper_test_data_guard)
-      # need the full test Python stack. The local action makes it in $RUNNER_TEMP/acceptance-py with the
-      # shared uv cache, as the sanitizer jobs of sanitizers.yml do.
-      - id: test-python
-        uses: ./.github/actions/test-python
+          configuration: macos-build
+      - uses: ./.github/actions/test-python
         with:
           torch-version: ${{ env.ACCEPTANCE_TORCH_VERSION }}
-      # The runtime WGSL compiler (tools/shaders/caliper-wgsl) is built from source in this job
-      # (CALIPER_WGSL_FROM_SOURCE=ON below), so the programs of the GPU programs tests compile and run.
-      # The hosted macOS image carries a Rust toolchain; nothing is installed or pinned here. Cargo's
-      # registry and the crate's target folder are cached by the hash of the crate's lock file.
-      # Agent sidecar tests and tests/support/draw_parity/serve_fixture.py need no torch or
-      # interpretability stack, so this lightweight environment installs in seconds. It is a second environment beside the full one:
-      # builder_agent_py and the nightly parity checks run on it, as they did in the job macos-agent-parity,
-      # which proves that the agent needs no heavy packages.
+      # The sidecar and parity drivers must work without Torch or the interpretation stack.
       - name: Make the agent and parity Python
         run: |
           uv venv --seed --python "$(which python3)" "$RUNNER_TEMP/agent-py"
+          # Select only the sidecar and parity tools from the test extra.
+          python3 - <<'PY' > "$RUNNER_TEMP/agent-tools.txt"
+          import re, tomllib
+          with open("pyproject.toml", "rb") as source:
+              tools = tomllib.load(source)["project"]["optional-dependencies"]["test"]
+          for requirement in tools:
+              if re.match(r"^(agent-client-protocol|pyarrow|pytest|pytest-xdist)(?![\w.-])", requirement):
+                  print(requirement)
+          PY
           uv pip install --python "$RUNNER_TEMP/agent-py/bin/python" \
-            "pydantic-ai-slim[anthropic]>=2.74.0,<3" \
-            "anthropic>=2.14.0,<3" \
-            "openai>=3.59.0,<4" \
-            "agent-client-protocol>=1.0,<2" \
-            numpy pyarrow websockets Pillow "pytest>=9.2.0" "pytest-xdist>=3.8.0"
+            -r pyproject.toml --extra agent -r "$RUNNER_TEMP/agent-tools.txt"
           "$RUNNER_TEMP/agent-py/bin/python" - <<'PY'
           import os, pathlib, sysconfig
           purelib = pathlib.Path(sysconfig.get_path("purelib"))
@@ -143,14 +104,7 @@ jobs:
           )
           PY
           PYTHONPATH=sdk/python "$RUNNER_TEMP/agent-py/bin/python" -c "import pydantic_ai, anthropic, openai, acp.schema, pyarrow.parquet, numpy, websockets, xdist, caliper.agent; print('Agent and parity Python ready')"
-      - name: Check the Rust toolchain
-        run: |
-          if ! command -v rustc >/dev/null || ! command -v cargo >/dev/null; then
-            echo "::error::The runner image has no Rust toolchain (rustc and cargo), which the WGSL compiler build needs"
-            exit 1
-          fi
-          rustc --version
-          cargo --version
+      # The source WGSL build uses the Cargo graph in the release build folder.
       - uses: ./.github/actions/main-cache
         with:
           path: |
@@ -176,11 +130,11 @@ jobs:
           -DCALIPER_CPP_PROBE_DIR="$RUNNER_TEMP/cpp-probe"
           -DCALIPER_ACCEPTANCE_PYTHON="$RUNNER_TEMP/acceptance-py/bin/python"
           -DCALIPER_BUILDER_TEST_PYTHON="$RUNNER_TEMP/acceptance-py/bin/python"
+          -DCALIPER_BUILDER_TEST_APP="$GITHUB_WORKSPACE/cmake-build-release/caliper"
           -D_CALIPER_CI_AGENT_TEST_PYTHON:INTERNAL="$AGENT_TEST_PYTHON"
-          -DCALIPER_WGSL_FROM_SOURCE=ON
       # The checks use the release binaries. Keep them available if Debug or another check fails.
       - id: build
-        run: cmake --build cmake-build-release --parallel
+        run: cmake --build --preset release --parallel
       # Arrow adds -Werror by default only in Debug. CMake needs a separate
       # cache launcher for each language, including Objective-C++ for Metal.
       - name: Build Debug Preset
@@ -190,10 +144,6 @@ jobs:
             -DCMAKE_C_COMPILER_LAUNCHER=sccache -DCMAKE_CXX_COMPILER_LAUNCHER=sccache \
             -DCMAKE_OBJC_COMPILER_LAUNCHER=sccache -DCMAKE_OBJCXX_COMPILER_LAUNCHER=sccache
           cmake --build --preset debug
-      # The sccache counters of this build. The server stops after ten idle minutes, thus the stats step at the end
-      # of the job shows only the later compiles.
-      - if: ${{ always() && steps.sccache.outcome == 'success' }}
-        run: sccache --show-stats
       # Every binary must say macOS 14.0 as its minimum (cmake/CaliperMacOSTarget.cmake).
       - if: ${{ !cancelled() && steps.build.outcome == 'success' && (!inputs.nightly) }}
         run: >-
@@ -210,46 +160,28 @@ jobs:
       # failures. builder_agent_py and the acceptance tests below run in their own steps.
       - if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         name: Run CTest in parallel
+        env: &lane-env
+          # Full colormap comparisons require the explicit opt-in and run only at night.
+          CALIPER_SLOW_TESTS: ${{ inputs.nightly && '1' || '0' }}
         run: |
           ncpu="$(sysctl -n hw.ncpu)"
           echo "Running CTest with --parallel ${ncpu}"
           if [ "${{ inputs.nightly }}" = true ]; then
-            ctest --test-dir cmake-build-release --test-output-size-passed 0 --test-output-size-failed 0 --output-junit "$RUNNER_TEMP/ctest-junit/cpp.xml" --parallel "$ncpu" --output-on-failure -V -L '^nightly$' --no-tests=error \
+            ctest --preset release --no-tests=error --test-output-size-passed 0 --test-output-size-failed 0 --output-junit "$RUNNER_TEMP/ctest-junit/cpp.xml" --parallel "$ncpu" --output-on-failure -V -L '^nightly$' \
               -E '^(caliper_draw_parity_dashboard_app|caliper_ui_parity_app)$'
             exit
           fi
-          ctest --test-dir cmake-build-release --test-output-size-passed 0 --test-output-size-failed 0 --output-junit "$RUNNER_TEMP/ctest-junit/cpp.xml" --parallel "$ncpu" --output-on-failure -V -LE '^(nightly|manual)$' \
-            -E '^(builder_agent_py|caliper_(instrument|hosted_runs|gpu_programs|instrument_building|programmable_graphics|dashboard_viewer|browser_session|piece_path|mnist_agent|mnist_ui_piece|class_separation|demo_run_again|finished_stock|finished_stock_early|m17_demo)_acceptance)$'
+          ctest --preset release --no-tests=error --test-output-size-passed 0 --test-output-size-failed 0 --output-junit "$RUNNER_TEMP/ctest-junit/cpp.xml" --parallel "$ncpu" --output-on-failure -V -LE '^(nightly|manual)$' \
+            -E '^(builder_agent_py|caliper_(instrument|hosted_runs|gpu_programs|instrument_building|programmable_graphics|dashboard_viewer|browser_session|piece_path|mnist_agent|mnist_ui_piece|class_separation|node_editor_mnist|chart_history|browser_run_again|demo_run_again|finished_stock|finished_stock_early|m17_demo)_acceptance)$'
       - if: failure()
         uses: actions/upload-artifact@v7
         with:
           name: macos-cpp-ctest-log
           path: cmake-build-release/Testing/Temporary/LastTest.log
           if-no-files-found: ignore
-      # Install the SDK and build hello_world and the MNIST instrument against it
-      # in their own build folders, as a developer outside this repository would.
-      - if: ${{ !cancelled() && steps.build.outcome == 'success' && (!inputs.nightly) }}
-        run: tools/build_instruments_against_sdk.sh cmake-build-release "$RUNNER_TEMP/instruments"
-        env:
-          CMAKE_GENERATOR: Ninja
-          CMAKE_C_COMPILER_LAUNCHER: sccache
-          CMAKE_CXX_COMPILER_LAUNCHER: sccache
-      # Generate a starter instrument with `caliper new`, configure and build it
-      # against the installed SDK, and run its fixture test.
-      - name: Starter project build against installed SDK
-        if: ${{ !cancelled() && steps.build.outcome == 'success' && (!inputs.nightly) }}
-        env:
-          CMAKE_GENERATOR: Ninja
-          CMAKE_C_COMPILER_LAUNCHER: sccache
-          CMAKE_CXX_COMPILER_LAUNCHER: sccache
-        run: |
-          set -euo pipefail
-          rm -rf "$RUNNER_TEMP/starter-check" "$RUNNER_TEMP/starter-check-build"
-          cmake-build-release/caliper new starter-check "$RUNNER_TEMP/starter-check"
-          cmake -S "$RUNNER_TEMP/starter-check" -B "$RUNNER_TEMP/starter-check-build" \
-            -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="$RUNNER_TEMP/instruments/caliper-sdk"
-          cmake --build "$RUNNER_TEMP/starter-check-build" --parallel
-          ctest --test-dir "$RUNNER_TEMP/starter-check-build" --output-on-failure -V
+      # The merge lane checks external projects. Nightly tests use the core build.
+      - uses: ./.github/actions/sdk-instruments
+        if: ${{ !cancelled() && steps.build.outcome == 'success' && !inputs.nightly }}
       # What was built against the installed packages carries their minimum
       # macOS too: the instruments above, and the copies of examples/hello_world and
       # examples/embed_host that the install tests built.
@@ -257,7 +189,6 @@ jobs:
         run: >-
           python3 tools/check_macos_min.py 14.0
           "$RUNNER_TEMP"/instruments/build/*/instruments/*.dylib
-          "$RUNNER_TEMP/starter-check-build/instruments/libstarter_check.dylib"
           "$RUNNER_TEMP/sdk-probe/hello_world-build/instruments/libhello_world.dylib"
           "$RUNNER_TEMP/embed-probe/embed_host-build/embed_host"
           "$RUNNER_TEMP/cpp-probe/sending_only-build/sending_only"
@@ -266,12 +197,11 @@ jobs:
       # Both lanes need native interpretation fixtures for their browser cases.
       - if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         name: Build Agent or Parity Targets
-        id: agent-parity
         run: |
           if [ "${{ inputs.nightly }}" = true ]; then
-            cmake --build cmake-build-release --parallel --target caliper_draw_parity_app caliper_scene_parity_app caliper_dashboard_parity_app caliper_ui_parity_app caliper_interp_piece_gpu
+            cmake --build --preset release --parallel --target caliper_draw_parity_app caliper_scene_parity_app caliper_dashboard_parity_app caliper_ui_parity_app caliper_interp_piece_gpu
           else
-            cmake --build cmake-build-release --parallel --target caliper-agent-conformance caliper-acp-harness caliper_interp_piece_gpu
+            cmake --build --preset release --parallel --target caliper-agent-conformance caliper-acp-harness caliper_interp_piece_gpu
           fi
       # Check the light Python after the build so an import failure affects only the agent tests.
       - name: Check the agent Python for builder_agent_py
@@ -288,7 +218,7 @@ jobs:
         run: |
           set -o pipefail
           log="$RUNNER_TEMP/builder-agent-py.log"
-          ctest --test-dir cmake-build-release --test-output-size-passed 0 --test-output-size-failed 0 --output-junit "$RUNNER_TEMP/ctest-junit/builder_agent_py.xml" -R '^builder_agent_py$' -LE '^(nightly|manual)$' --output-on-failure -V | tee "$log"
+          ctest --preset release --no-tests=error --test-output-size-passed 0 --test-output-size-failed 0 --output-junit "$RUNNER_TEMP/ctest-junit/builder_agent_py.xml" -R '^builder_agent_py$' -LE '^(nightly|manual)$' --output-on-failure -V | tee "$log"
           if grep -q "builder_agent_py skipped" "$log"; then
             echo "::error::Builder agent Python tests: SKIPPED (CI setup error)"
             exit 1
@@ -308,7 +238,6 @@ jobs:
           CMAKE_CXX_COMPILER_LAUNCHER: sccache
         run: |
           "$RUNNER_TEMP/acceptance-py/bin/python" tools/build_netio.py
-          sccache --show-stats || true
           PYTHONPATH=sdk/python "$RUNNER_TEMP/acceptance-py/bin/python" -c "import torch, torchvision, circuit_tracer, transformer_lens, sae_lens, pydantic_ai, anthropic, openai, acp.schema, pyarrow.parquet, anywidget, yaml, xdist, caliper, caliper._netio, caliper.agent; print('Test Python ready, torch', torch.__version__)"
       # Build the Python extension modules (_producer, _native and _live) in a second folder with
       # CALIPER_WITH_TORCH=OFF so they carry no LibTorch alongside Python's own torch. That folder
@@ -338,30 +267,23 @@ jobs:
           done
           PYTHONPATH=sdk/python "$RUNNER_TEMP/acceptance-py/bin/python" -c "import caliper._producer, caliper._native, caliper._live; print('Python modules ready')"
       # Both presets write to this archive, so a failed build of either leaves it incomplete.
-      # The Python modules add the last objects. The nightly lane ends compilation with the parity targets.
+      # The Python modules add the last objects. The nightly lane does not build them, so its archive would
+      # take their objects from the next push.
       # Test failures do not invalidate objects. Check cancellation to avoid the implicit success() check.
-      # Only trusted pushes and schedules may write the default branch cache that other branches read.
-      # Restore returns no save key on an exact hit because Actions cannot replace an archive.
-      - name: Save the compiler cache
+      - uses: ./.github/actions/save-compiler-cache
         if: >-
-          ${{ !cancelled() && steps.build.outcome == 'success' && steps.debug.outcome == 'success' &&
-              ((inputs.nightly && steps.agent-parity.outcome == 'success') ||
-               (!inputs.nightly && steps.pymods.outcome == 'success')) &&
-              github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'schedule') &&
-              steps.sccache.outputs.save-key != '' }}
-        uses: actions/cache/save@v6
-        with: &compiler-archive
-          path: ${{ runner.temp }}/sccache
+          ${{ !cancelled() && !inputs.nightly && steps.debug.outcome == 'success' && steps.pymods.outcome == 'success' }}
+        with:
           key: ${{ steps.sccache.outputs.save-key }}
       # Cache the torchvision MNIST dataset across runs before the example and acceptance suites so CI
       # does not depend on a live mirror more than once.
-      - if: ${{ !cancelled() && steps.build.outcome == 'success' && !inputs.nightly && steps.pymods.outcome == 'success' }}
+      - if: &python-ready ${{ !cancelled() && steps.pymods.outcome == 'success' }}
         uses: ./.github/actions/main-cache
         with:
           path: ~/.cache/caliper/mnist
-          key: mnist-dataset-v1
-      # Set up Node before the Python tests so npm is on PATH for sdk/python/tests/test_assets.py.
-      - if: ${{ !cancelled() && steps.build.outcome == 'success' && !inputs.nightly && steps.pymods.outcome == 'success' }}
+          key: mnist-dataset
+      # Both the asset tests and browser fixtures need npm. Node 26 built the bundles in run 50759850306.
+      - if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         uses: actions/setup-node@v7
         with:
           node-version: '26'
@@ -380,7 +302,7 @@ jobs:
       # Within the remaining 35 suites, individual MPS device cases, the 2 Metal viewer cases of
       # test_live_run.py, test_assets.py::test_the_package_ships_the_wasm_views (enforced in web.yml),
       # and the CALIPER_WATCH_TIMING benchmark in test_watch.py skip with explicit reasons on a GPU-less runner.
-      - if: ${{ !cancelled() && steps.build.outcome == 'success' && !inputs.nightly && steps.pymods.outcome == 'success' }}
+      - if: *python-ready
         name: Python tests of Caliper Py
         env:
           PYTHONPATH: sdk/python
@@ -388,19 +310,20 @@ jobs:
           CALIPER_TEST_NO_WINDOW: '1'
           CALIPER_TEST_CALIPER_EXE: ${{ github.workspace }}/cmake-build-release/caliper
           CALIPER_VIEWER: ${{ github.workspace }}/cmake-build-release/caliper-viewer
+          # xdist assigns one worker per CPU. A BLAS pool per worker would oversubscribe it.
           OMP_NUM_THREADS: '1'
           VECLIB_MAXIMUM_THREADS: '1'
         run: |
           set -euo pipefail
           "$RUNNER_TEMP/acceptance-py/bin/python" -m pytest -q -rs -p no:cacheprovider \
             -n auto --dist worksteal \
-            sdk/python/tests -m "not gpu and not window and not notebook and not timing and not serial" --strict-markers
+            sdk/python/tests tests/acceptance src/core/runner/tests -m "not gpu and not window and not notebook and not timing and not serial" --strict-markers
           "$RUNNER_TEMP/acceptance-py/bin/python" -m pytest -q -rs -p no:cacheprovider \
             sdk/python/tests -m "serial and not gpu and not window and not notebook and not timing" --strict-markers
-      # Canonical MNIST example check: run --mode none for 20 steps (fewer than the published 14 epochs
-      # for CI speed on a GPU-less hosted runner) and check that the printed result is finite and
+      # Two default probe intervals (10 steps each) exercise an initial update and its successor.
+      # The seeded ten-class example must produce finite losses and
       # improves over 10-class uniform random chance (loss < ln(10), accuracy > 10%).
-      - if: ${{ !cancelled() && steps.build.outcome == 'success' && !inputs.nightly && steps.pymods.outcome == 'success' }}
+      - if: *python-ready
         name: Canonical MNIST example
         env:
           CALIPER_DATA_DIR: ${{ runner.temp }}/mnist-example-data
@@ -431,7 +354,7 @@ jobs:
           assert math.isfinite(test_acc) and test_acc > 10.0, f"test_acc {test_acc}% did not beat 10% chance"
           print(f"MNIST CI check passed: steps={steps}, test_loss={test_loss:.4f}, test_acc={test_acc:.2f}%")
           PY
-      - if: ${{ !cancelled() && steps.build.outcome == 'success' && !inputs.nightly && steps.pymods.outcome == 'success' }}
+      - if: *python-ready
         name: Native Interpretation Capability
         env:
           CALIPER_AGENT_OFFLINE: '1'
@@ -443,7 +366,7 @@ jobs:
         run: |
           "$RUNNER_TEMP/acceptance-py/bin/python" -c "import caliper._netio"
           "$RUNNER_TEMP/acceptance-py/bin/python" -m pytest -q -p no:cacheprovider tests/commands/interp/test_native_capability.py
-      - if: ${{ !cancelled() && steps.build.outcome == 'success' && !inputs.nightly && steps.pymods.outcome == 'success' }}
+      - if: *python-ready
         name: Interpretation Command Sidecar
         env:
           CALIPER_AGENT_OFFLINE: '1'
@@ -456,302 +379,26 @@ jobs:
           CALIPER_INTERPRET_HOST: ${{ github.workspace }}/cmake-build-release/caliper-interpret-command-host
           CALIPER_MCP_EXE: ${{ github.workspace }}/cmake-build-release/src/agent/mcp/caliper-mcp
           PYTHONPATH: sdk/python
-          OMP_NUM_THREADS: '2'
-          VECLIB_MAXIMUM_THREADS: '2'
         run: |
           mkdir -p "$TMPDIR" "$CALIPER_DATA_DIR"
           test -x "$CALIPER_INTERPRET_HOST"
           test -x "$CALIPER_MCP_EXE"
           "$RUNNER_TEMP/acceptance-py/bin/python" -m pytest -q -p no:cacheprovider tests/commands/interp/test_command_sidecar.py
-      # The instrument acceptance test on its own, so that its result is visible. A skip because the runner has
-      # no Metal or MPS device is accepted and logged as a notice. A skip because torch or the native network
-      # sender is missing is a setup error, and so is any other outcome that is neither a pass nor a GPU skip.
-      - if: ${{ !cancelled() && steps.build.outcome == 'success' && !inputs.nightly && steps.pymods.outcome == 'success' }}
-        name: Instrument acceptance test
-        run: |
-          set -o pipefail
-          log="$RUNNER_TEMP/instrument-acceptance.log"
-          ctest --test-dir cmake-build-release --no-tests=error --test-output-size-passed 0 --test-output-size-failed 0 --output-junit "$RUNNER_TEMP/ctest-junit/caliper_instrument_acceptance.xml" -R '^caliper_instrument_acceptance$' --output-on-failure -V | tee "$log"
-          if grep -q "caliper_instrument_acceptance passed" "$log"; then
-            echo "Instrument acceptance: RAN and passed"
-          elif grep -qE "caliper_instrument_acceptance skipped: (PyTorch MPS is unavailable on this machine|this machine has no Metal device( for torch)?|the renderer is .*, not Metal)" "$log"; then
-            reason="$(grep -oE 'caliper_instrument_acceptance skipped: .*' "$log" | tail -n 1)"
-            echo "::notice title=GPU test skipped::$reason"
-          elif grep -q "caliper_instrument_acceptance skipped" "$log"; then
-            echo "::error::Instrument acceptance: SKIPPED for a reason other than a missing Metal or MPS device (CI setup error)"
-            exit 1
-          else
-            echo "::error::Instrument acceptance: neither passed nor skipped for lack of Metal or MPS"
-            exit 1
-          fi
-      # The hosted runs acceptance test on its own. A skip because the runner has no Metal or MPS device is
-      # accepted and logged as a notice. Any other skip is a setup error, and so is any outcome that is
-      # neither a pass nor a GPU skip.
-      - if: ${{ !cancelled() && steps.build.outcome == 'success' && !inputs.nightly && steps.pymods.outcome == 'success' }}
-        name: Hosted runs acceptance test
-        run: |
-          set -o pipefail
-          log="$RUNNER_TEMP/hosted-runs-acceptance.log"
-          ctest --test-dir cmake-build-release --no-tests=error --test-output-size-passed 0 --test-output-size-failed 0 --output-junit "$RUNNER_TEMP/ctest-junit/caliper_hosted_runs_acceptance.xml" -R '^caliper_hosted_runs_acceptance$' --output-on-failure -V | tee "$log"
-          if grep -q "caliper_hosted_runs_acceptance passed" "$log"; then
-            echo "Hosted runs acceptance: RAN and passed"
-          elif grep -qE "caliper_hosted_runs_acceptance skipped: (PyTorch MPS is unavailable on this machine|this machine has no Metal device( for torch)?|the renderer is .*, not Metal)" "$log"; then
-            reason="$(grep -oE 'caliper_hosted_runs_acceptance skipped: .*' "$log" | tail -n 1)"
-            echo "::notice title=GPU test skipped::$reason"
-          elif grep -q "caliper_hosted_runs_acceptance skipped" "$log"; then
-            echo "::error::Hosted runs acceptance: SKIPPED for a reason other than a missing Metal or MPS device (CI setup error)"
-            exit 1
-          else
-            echo "::error::Hosted runs acceptance: neither passed nor skipped for lack of Metal or MPS"
-            exit 1
-          fi
-      # The GPU programs acceptance test on its own. It runs the agent's WGSL programs in a training
-      # script, so it needs the compiler library, caliper._producer and caliper._netio, all built above.
-      # A skip because the runner has no Metal or MPS device is accepted and logged as a notice. Any other
-      # skip (a missing compiler library, producer module, sender or torch, or a program that is not built)
-      # is a setup error, and so is any outcome that is neither a pass nor a GPU skip.
-      - if: ${{ !cancelled() && steps.build.outcome == 'success' && !inputs.nightly && steps.pymods.outcome == 'success' }}
-        name: GPU programs acceptance test
-        run: |
-          set -o pipefail
-          log="$RUNNER_TEMP/gpu-programs-acceptance.log"
-          ctest --test-dir cmake-build-release --no-tests=error --test-output-size-passed 0 --test-output-size-failed 0 --output-junit "$RUNNER_TEMP/ctest-junit/caliper_gpu_programs_acceptance.xml" -R '^caliper_gpu_programs_acceptance$' --output-on-failure -V | tee "$log"
-          if grep -q "caliper_gpu_programs_acceptance passed" "$log"; then
-            echo "GPU programs acceptance: RAN and passed"
-          elif grep -qE "caliper_gpu_programs_acceptance skipped: (PyTorch MPS is unavailable on this machine|this machine has no Metal device( for torch)?|the renderer is .*, not Metal)" "$log"; then
-            reason="$(grep -oE 'caliper_gpu_programs_acceptance skipped: .*' "$log" | tail -n 1)"
-            echo "::notice title=GPU test skipped::$reason"
-          elif grep -q "caliper_gpu_programs_acceptance skipped" "$log"; then
-            echo "::error::GPU programs acceptance: SKIPPED for a reason other than a missing Metal or MPS device (CI setup error)"
-            exit 1
-          else
-            echo "::error::GPU programs acceptance: neither passed nor skipped for lack of Metal or MPS"
-            exit 1
-          fi
-      # The instrument building acceptance test on its own. It uses both build folders of this job: the app
-      # and caliper-mcp of cmake-build-release, and caliper._producer, which cmake-build-python builds with
-      # the compiler library of cmake-build-release and the step above copies into sdk/python/caliper beside
-      # caliper._netio, because the surface operator runs as a program in the training script. A skip
-      # because the runner has no Metal or MPS device is accepted and logged as a notice. Any other skip
-      # (a program that is not built, or a missing torch, sender or producer module) is a setup error, and
-      # so is any outcome that is neither a pass nor a GPU skip.
-      - if: ${{ !cancelled() && steps.build.outcome == 'success' && !inputs.nightly && steps.pymods.outcome == 'success' }}
-        name: Instrument building acceptance test
-        run: |
-          set -o pipefail
-          log="$RUNNER_TEMP/instrument-building-acceptance.log"
-          ctest --test-dir cmake-build-release --no-tests=error --test-output-size-passed 0 --test-output-size-failed 0 --output-junit "$RUNNER_TEMP/ctest-junit/caliper_instrument_building_acceptance.xml" -R '^caliper_instrument_building_acceptance$' --output-on-failure -V | tee "$log"
-          if grep -q "caliper_instrument_building_acceptance passed" "$log"; then
-            echo "Instrument building acceptance: RAN and passed"
-          elif grep -qE "caliper_instrument_building_acceptance skipped: (PyTorch MPS is unavailable on this machine|this machine has no Metal device( for torch)?|the renderer is .*, not Metal)" "$log"; then
-            reason="$(grep -oE 'caliper_instrument_building_acceptance skipped: .*' "$log" | tail -n 1)"
-            echo "::notice title=GPU test skipped::$reason"
-          elif grep -q "caliper_instrument_building_acceptance skipped" "$log"; then
-            echo "::error::Instrument building acceptance: SKIPPED for a reason other than a missing Metal or MPS device (CI setup error)"
-            exit 1
-          else
-            echo "::error::Instrument building acceptance: neither passed nor skipped for lack of Metal or MPS"
-            exit 1
-          fi
-      # The programmable graphics acceptance test on its own. The agent builds the MNIST probe dashboard from
-      # pieces through caliper-mcp on a managed run of caliper.examples.mnist, with the same two build
-      # folders as the step above. It picks a digit column, ablates fc1, forks the run from an early step and warns on a
-      # draw that is over its time. A skip because the runner has no Metal or MPS device is accepted and logged
-      # as a notice. Any other skip, and any outcome that is neither a pass nor a GPU skip, is a setup error.
-      - if: ${{ !cancelled() && steps.build.outcome == 'success' && !inputs.nightly && steps.pymods.outcome == 'success' }}
-        name: Programmable graphics acceptance test
-        run: |
-          set -o pipefail
-          log="$RUNNER_TEMP/programmable-graphics-acceptance.log"
-          ctest --test-dir cmake-build-release --no-tests=error --test-output-size-passed 0 --test-output-size-failed 0 --output-junit "$RUNNER_TEMP/ctest-junit/caliper_programmable_graphics_acceptance.xml" -R '^caliper_programmable_graphics_acceptance$' --output-on-failure -V | tee "$log"
-          if grep -q "caliper_programmable_graphics_acceptance passed" "$log"; then
-            echo "Programmable graphics acceptance: RAN and passed"
-          elif grep -qE "caliper_programmable_graphics_acceptance skipped: (PyTorch MPS is unavailable on this machine|this machine has no Metal device( for torch)?|the renderer is .*, not Metal)" "$log"; then
-            reason="$(grep -oE 'caliper_programmable_graphics_acceptance skipped: .*' "$log" | tail -n 1)"
-            echo "::notice title=GPU test skipped::$reason"
-          elif grep -q "caliper_programmable_graphics_acceptance skipped" "$log"; then
-            echo "::error::Programmable graphics acceptance: SKIPPED for a reason other than a missing Metal or MPS device (CI setup error)"
-            exit 1
-          else
-            echo "::error::Programmable graphics acceptance: neither passed nor skipped for lack of Metal or MPS"
-            exit 1
-          fi
-      # The piece path acceptance test on its own: a workspace piece with both halves through the command layer,
-      # with the same two build folders as the steps above. A skip because the runner has no Metal or MPS device
-      # is accepted and logged as a notice. Any other skip, and any outcome that is neither a pass nor a GPU skip,
-      # is a setup error.
-      - if: ${{ !cancelled() && steps.build.outcome == 'success' && !inputs.nightly && steps.pymods.outcome == 'success' }}
-        name: Piece path acceptance test
-        run: |
-          set -o pipefail
-          log="$RUNNER_TEMP/piece-path-acceptance.log"
-          ctest --test-dir cmake-build-release --no-tests=error --test-output-size-passed 0 --test-output-size-failed 0 --output-junit "$RUNNER_TEMP/ctest-junit/caliper_piece_path_acceptance.xml" -R '^caliper_piece_path_acceptance$' --output-on-failure -V | tee "$log"
-          if grep -q "caliper_piece_path_acceptance passed" "$log"; then
-            echo "Piece path acceptance: RAN and passed"
-          elif grep -qE "caliper_piece_path_acceptance skipped: (PyTorch MPS is unavailable on this machine|this machine has no Metal device( for torch)?|the renderer is .*, not Metal)" "$log"; then
-            reason="$(grep -oE 'caliper_piece_path_acceptance skipped: .*' "$log" | tail -n 1)"
-            echo "::notice title=GPU test skipped::$reason"
-          elif grep -q "caliper_piece_path_acceptance skipped" "$log"; then
-            echo "::error::Piece path acceptance: SKIPPED for a reason other than a missing Metal or MPS device (CI setup error)"
-            exit 1
-          else
-            echo "::error::Piece path acceptance: neither passed nor skipped for lack of Metal or MPS"
-            exit 1
-          fi
-      # MNIST agent instrument and filter intervention acceptance test through caliper-mcp.
-      # A skip because the runner has no Metal or MPS device is accepted and logged as a notice. Any other
-      # skip, and any outcome that is neither a pass nor a GPU skip, is a setup error.
-      - if: ${{ !cancelled() && steps.build.outcome == 'success' && !inputs.nightly && steps.pymods.outcome == 'success' }}
-        name: MNIST agent instrument acceptance test
-        run: |
-          set -o pipefail
-          log="$RUNNER_TEMP/mnist-agent-acceptance.log"
-          CALIPER_MNIST_DATA_DIR="$HOME/.cache/caliper/mnist" \
-            ctest --test-dir cmake-build-release --no-tests=error --test-output-size-passed 0 --test-output-size-failed 0 --output-junit "$RUNNER_TEMP/ctest-junit/caliper_mnist_agent_acceptance.xml" -R '^caliper_mnist_agent_acceptance$' --output-on-failure -V | tee "$log"
-          if grep -q "caliper_mnist_agent_acceptance passed" "$log"; then
-            echo "MNIST agent instrument acceptance: RAN and passed"
-          elif grep -qE "caliper_mnist_agent_acceptance skipped: (PyTorch MPS is unavailable on this machine|this machine has no Metal device( for torch)?|the renderer is .*, not Metal)" "$log"; then
-            reason="$(grep -oE 'caliper_mnist_agent_acceptance skipped: .*' "$log" | tail -n 1)"
-            echo "::notice title=GPU test skipped::$reason"
-          elif grep -q "caliper_mnist_agent_acceptance skipped" "$log"; then
-            echo "::error::MNIST agent instrument acceptance: SKIPPED for a reason other than a missing Metal or MPS device (CI setup error)"
-            exit 1
-          else
-            echo "::error::MNIST agent instrument acceptance: neither passed nor skipped for lack of Metal or MPS"
-            exit 1
-          fi
-      # MNIST training-control UI piece acceptance test through caliper-mcp.
-      - if: ${{ !cancelled() && steps.build.outcome == 'success' && !inputs.nightly && steps.pymods.outcome == 'success' }}
-        name: MNIST UI piece instrument acceptance test
-        run: |
-          set -o pipefail
-          log="$RUNNER_TEMP/mnist-ui-piece-acceptance.log"
-          CALIPER_MNIST_DATA_DIR="$HOME/.cache/caliper/mnist" \
-            ctest --test-dir cmake-build-release --no-tests=error --test-output-size-passed 0 --test-output-size-failed 0 --output-junit "$RUNNER_TEMP/ctest-junit/caliper_mnist_ui_piece_acceptance.xml" -R '^caliper_mnist_ui_piece_acceptance$' --output-on-failure -V | tee "$log"
-          if grep -q "caliper_mnist_ui_piece_acceptance passed" "$log"; then
-            echo "MNIST UI piece instrument acceptance: RAN and passed"
-          elif grep -qE "caliper_mnist_ui_piece_acceptance skipped: (PyTorch MPS is unavailable on this machine|this machine has no Metal device( for torch)?|the renderer is .*, not Metal)" "$log"; then
-            reason="$(grep -oE 'caliper_mnist_ui_piece_acceptance skipped: .*' "$log" | tail -n 1)"
-            echo "::notice title=GPU test skipped::$reason"
-          elif grep -q "caliper_mnist_ui_piece_acceptance skipped" "$log"; then
-            echo "::error::MNIST UI piece instrument acceptance: SKIPPED for a reason other than a missing Metal or MPS device (CI setup error)"
-            exit 1
-          else
-            echo "::error::MNIST UI piece instrument acceptance: neither passed nor skipped for lack of Metal or MPS"
-            exit 1
-          fi
-      # Class Separation acceptance test.
-      - if: ${{ !cancelled() && steps.build.outcome == 'success' && !inputs.nightly && steps.pymods.outcome == 'success' }}
-        name: Class Separation acceptance test
-        run: |
-          set -euo pipefail
-          log="$RUNNER_TEMP/class-separation-acceptance.log"
-          CALIPER_MNIST_DATA_DIR="$HOME/.cache/caliper/mnist" \
-            ctest --test-dir cmake-build-release --no-tests=error --test-output-size-passed 0 --test-output-size-failed 0 --output-junit "$RUNNER_TEMP/ctest-junit/caliper_class_separation_acceptance.xml" -R '^caliper_class_separation_acceptance$' --output-on-failure -V | tee "$log"
-          if grep -q "caliper_class_separation_acceptance passed" "$log"; then
-            echo "Class Separation acceptance: RAN and passed"
-          elif grep -qE "caliper_class_separation_acceptance skipped: (PyTorch MPS is unavailable on this machine|this machine has no Metal device( for torch)?|the renderer is .*, not Metal)" "$log"; then
-            reason="$(grep -oE 'caliper_class_separation_acceptance skipped: .*' "$log" | tail -n 1)"
-            echo "::notice title=GPU test skipped::$reason"
-          elif grep -q "caliper_class_separation_acceptance skipped" "$log"; then
-            echo "::error::Class Separation acceptance: SKIPPED for a reason other than a missing Metal or MPS device (CI setup error)"
-            exit 1
-          else
-            echo "::error::Class Separation acceptance: neither passed nor skipped for lack of Metal or MPS"
-            exit 1
-          fi
-      # Demo Run Again acceptance test.
-      - if: ${{ !cancelled() && steps.build.outcome == 'success' && !inputs.nightly && steps.pymods.outcome == 'success' }}
-        name: Demo Run Again acceptance test
-        run: |
-          set -euo pipefail
-          log="$RUNNER_TEMP/demo-run-again-acceptance.log"
-          CALIPER_MNIST_DATA_DIR="$HOME/.cache/caliper/mnist" \
-            ctest --test-dir cmake-build-release --no-tests=error --test-output-size-passed 0 --test-output-size-failed 0 --output-junit "$RUNNER_TEMP/ctest-junit/caliper_demo_run_again_acceptance.xml" -R '^caliper_demo_run_again_acceptance$' --output-on-failure -V | tee "$log"
-          if grep -q "caliper_demo_run_again_acceptance passed" "$log"; then
-            echo "Demo Run Again acceptance: RAN and passed"
-          elif grep -qE "caliper_demo_run_again_acceptance skipped: (PyTorch MPS is unavailable on this machine|this machine has no Metal device( for torch)?|the renderer is .*, not Metal)" "$log"; then
-            reason="$(grep -oE 'caliper_demo_run_again_acceptance skipped: .*' "$log" | tail -n 1)"
-            echo "::notice title=GPU test skipped::$reason"
-          elif grep -q "caliper_demo_run_again_acceptance skipped" "$log"; then
-            echo "::error::Demo Run Again acceptance: SKIPPED for a reason other than a missing Metal or MPS device (CI setup error)"
-            exit 1
-          else
-            echo "::error::Demo Run Again acceptance: neither passed nor skipped for lack of Metal or MPS"
-            exit 1
-          fi
-      # M17 demo acceptance test.
-      - if: ${{ !cancelled() && steps.build.outcome == 'success' && !inputs.nightly && steps.pymods.outcome == 'success' }}
-        name: M17 demo acceptance test
-        run: |
-          set -euo pipefail
-          log="$RUNNER_TEMP/m17-demo-acceptance.log"
-          CALIPER_MNIST_DATA_DIR="$HOME/.cache/caliper/mnist" \
-            ctest --test-dir cmake-build-release --no-tests=error --test-output-size-passed 0 --test-output-size-failed 0 --output-junit "$RUNNER_TEMP/ctest-junit/caliper_m17_demo_acceptance.xml" -R '^caliper_m17_demo_acceptance$' --output-on-failure -V | tee "$log"
-          if grep -q "caliper_m17_demo_acceptance passed" "$log"; then
-            echo "M17 demo acceptance: RAN and passed"
-          elif grep -qE "caliper_m17_demo_acceptance skipped: (PyTorch MPS is unavailable on this machine|this machine has no Metal device( for torch)?|the renderer is .*, not Metal)" "$log"; then
-            reason="$(grep -oE 'caliper_m17_demo_acceptance skipped: .*' "$log" | tail -n 1)"
-            echo "::notice title=GPU test skipped::$reason"
-          elif grep -q "caliper_m17_demo_acceptance skipped" "$log"; then
-            echo "::error::M17 demo acceptance: SKIPPED for a reason other than a missing Metal or MPS device (CI setup error)"
-            exit 1
-          else
-            echo "::error::M17 demo acceptance: neither passed nor skipped for lack of Metal or MPS"
-            exit 1
-          fi
-      # Finished Stock acceptance test.
-      - if: ${{ !cancelled() && steps.build.outcome == 'success' && !inputs.nightly && steps.pymods.outcome == 'success' }}
-        name: Finished Stock acceptance test
-        run: |
-          set -euo pipefail
-          log="$RUNNER_TEMP/finished-stock-acceptance.log"
-          CALIPER_MNIST_DATA_DIR="$HOME/.cache/caliper/mnist" \
-            ctest --test-dir cmake-build-release --no-tests=error --test-output-size-passed 0 --test-output-size-failed 0 --output-junit "$RUNNER_TEMP/ctest-junit/caliper_finished_stock_acceptance.xml" -R '^caliper_finished_stock_acceptance$' --output-on-failure -V | tee "$log"
-          if grep -q "caliper_finished_stock_acceptance passed" "$log"; then
-            echo "Finished Stock acceptance: RAN and passed"
-          elif grep -qE "caliper_finished_stock_acceptance skipped: (PyTorch MPS is unavailable on this machine|this machine has no Metal device( for torch)?|the renderer is .*, not Metal)" "$log"; then
-            reason="$(grep -oE 'caliper_finished_stock_acceptance skipped: .*' "$log" | tail -n 1)"
-            echo "::notice title=GPU test skipped::$reason"
-          elif grep -q "caliper_finished_stock_acceptance skipped" "$log"; then
-            echo "::error::Finished Stock acceptance: SKIPPED for a reason other than a missing Metal or MPS device (CI setup error)"
-            exit 1
-          else
-            echo "::error::Finished Stock acceptance: neither passed nor skipped for lack of Metal or MPS"
-            exit 1
-          fi
-      # Finished Stock early acceptance test.
-      - if: ${{ !cancelled() && steps.build.outcome == 'success' && !inputs.nightly && steps.pymods.outcome == 'success' }}
-        name: Finished Stock early acceptance test
-        run: |
-          set -euo pipefail
-          log="$RUNNER_TEMP/finished-stock-early-acceptance.log"
-          CALIPER_MNIST_DATA_DIR="$HOME/.cache/caliper/mnist" \
-            ctest --test-dir cmake-build-release --no-tests=error --test-output-size-passed 0 --test-output-size-failed 0 --output-junit "$RUNNER_TEMP/ctest-junit/caliper_finished_stock_early_acceptance.xml" -R '^caliper_finished_stock_early_acceptance$' --output-on-failure -V | tee "$log"
-          if grep -q "caliper_finished_stock_early_acceptance passed" "$log"; then
-            echo "Finished Stock early acceptance: RAN and passed"
-          elif grep -qE "caliper_finished_stock_early_acceptance skipped: (PyTorch MPS is unavailable on this machine|this machine has no Metal device( for torch)?|the renderer is .*, not Metal)" "$log"; then
-            reason="$(grep -oE 'caliper_finished_stock_early_acceptance skipped: .*' "$log" | tail -n 1)"
-            echo "::notice title=GPU test skipped::$reason"
-          elif grep -q "caliper_finished_stock_early_acceptance skipped" "$log"; then
-            echo "::error::Finished Stock early acceptance: SKIPPED for a reason other than a missing Metal or MPS device (CI setup error)"
-            exit 1
-          else
-            echo "::error::Finished Stock early acceptance: neither passed nor skipped for lack of Metal or MPS"
-            exit 1
-          fi
-      - if: failure()
-        uses: actions/upload-artifact@v7
+      # Separate named results for the cases that need only the native extensions.
+      - name: Native acceptance
+        if: *python-ready
+        uses: ./.github/actions/acceptance
         with:
-          name: macos-python-ctest-log
-          path: cmake-build-release/Testing/Temporary/LastTest.log
-          if-no-files-found: ignore
-      - if: ${{ !cancelled() && steps.build.outcome == 'success' }}
-        uses: actions/setup-node@v7
-        with:
-          node-version: '26'
-      # The pixel comparison of programmable graphics: the app's draw runtime on Metal and the browser
-      # module's on WebGPU draw the same fixture of pieces (tests/interface/draw_parity/), and
+          suites: >-
+            caliper_instrument_acceptance caliper_hosted_runs_acceptance
+            caliper_gpu_programs_acceptance caliper_instrument_building_acceptance
+            caliper_programmable_graphics_acceptance caliper_piece_path_acceptance
+            caliper_mnist_agent_acceptance caliper_mnist_ui_piece_acceptance
+            caliper_class_separation_acceptance caliper_demo_run_again_acceptance
+            caliper_m17_demo_acceptance caliper_finished_stock_acceptance
+            caliper_finished_stock_early_acceptance
+            caliper_node_editor_mnist_acceptance caliper_chart_history_acceptance
+      # The native renderer on Metal and the browser module on WebGPU draw the same fixture of pieces (tests/interface/draw_parity/), and
       # web/test/draw_parity.spec.ts compares the color and ID targets under the color rule of
       # web/test/color.ts.
       # The app's side writes the fixture and, with a Metal device, its pictures. Then
@@ -814,12 +461,13 @@ jobs:
         uses: ./.github/actions/main-cache
         with:
           path: ~/emsdk
-          key: emsdk-${{ runner.os }}-${{ runner.arch }}-${{ steps.emscripten-pin.outputs.emscripten }}
+          key: emsdk-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('web/wasm/emscripten-version.txt') }}
+      - if: ${{ !cancelled() && steps.build.outcome == 'success' && steps.validate-pr-views.outcome != 'success' }}
+        uses: ./.github/actions/emscripten
       - if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         name: Browser Fixtures and Module
         id: fixtures
         env:
-          EMSCRIPTEN_VERSION: ${{ steps.emscripten-pin.outputs.emscripten }}
           PR_VIEWS_OUTCOME: ${{ steps.validate-pr-views.outcome }}
         run: |
           set -o pipefail
@@ -839,58 +487,38 @@ jobs:
             echo "::error::Interpretation pieces parity, app side: exit $iapp, neither drawn nor skipped for lack of Metal"
             exit 1
           fi
-          test -s cmake-build-release/tests/interp_pieces/out/frames.bin && test -s cmake-build-release/tests/interp_pieces/out/plan.json
+          test -s cmake-build-release/tests/interp_pieces/out/frames.bin
+          test -s cmake-build-release/tests/interp_pieces/out/plan.json
           if [ "$PR_VIEWS_OUTCOME" != success ]; then
-            if [ ! -x "$HOME/emsdk/emsdk" ]; then
-              git clone --depth 1 --branch "$EMSCRIPTEN_VERSION" https://github.com/emscripten-core/emsdk.git "$HOME/emsdk"
-            fi
-            "$HOME/emsdk/emsdk" install "$EMSCRIPTEN_VERSION"
-            "$HOME/emsdk/emsdk" activate "$EMSCRIPTEN_VERSION"
-            rm -rf "$RUNNER_TEMP/draw-parity-views"
-            EMSDK="$HOME/emsdk" python3 tools/build_wasm.py --build-dir "$RUNNER_TEMP/draw-parity-wasm" \
+            python3 tools/build_wasm.py --build-dir "$RUNNER_TEMP/draw-parity-wasm" \
               --out "$RUNNER_TEMP/draw-parity-views"
           fi
-          cd web
           npm ci
-          node build.mjs
+          npm run build
           npx playwright install chromium-headless-shell
       # The Viewer and session tests run the MNIST example on MPS with the Python modules and Chromium above.
       # Hosted macOS runners expose no GPU for PyTorch MPS. The step logs a notice for a missing Metal or
       # MPS device and CTest summary lists the skip. Any other skip or missing pass fails the step.
-      - if: ${{ !cancelled() && steps.build.outcome == 'success' && !inputs.nightly }}
-        name: Dashboard Viewer and Browser Session Acceptance
-        env:
-          PYTHON_MODULES_OUTCOME: ${{ steps.pymods.outcome }}
-          BROWSER_FIXTURES_OUTCOME: ${{ steps.fixtures.outcome }}
+      - if: ${{ !cancelled() && steps.pymods.outcome == 'success' && steps.fixtures.outcome == 'success' }}
+        name: Stage browser acceptance assets
+        id: browser-assets
         run: |
-          set -euo pipefail
-          if [ "$PYTHON_MODULES_OUTCOME/$BROWSER_FIXTURES_OUTCOME" != "success/success" ]; then
-            echo "::error::Browser acceptance prerequisites failed (Python modules=$PYTHON_MODULES_OUTCOME, browser fixtures=$BROWSER_FIXTURES_OUTCOME)"
-            exit 1
-          fi
           cp "$RUNNER_TEMP/draw-parity-views"/caliper-views-loader.js \
              "$RUNNER_TEMP/draw-parity-views"/caliper-views.js \
              "$RUNNER_TEMP/draw-parity-views"/caliper-views.wasm \
              sdk/python/caliper/_web/
-          for suite in caliper_dashboard_viewer_acceptance caliper_browser_session_acceptance; do
-            log="$RUNNER_TEMP/$suite.log"
-            CALIPER_MNIST_DATA_DIR="$HOME/.cache/caliper/mnist" \
-              ctest --test-dir cmake-build-release --no-tests=error --test-output-size-passed 0 --test-output-size-failed 0 \
-                --output-junit "$RUNNER_TEMP/ctest-junit/$suite.xml" \
-                -R "^${suite}$" --output-on-failure -V | tee "$log"
-            if grep -Eq "^[[:space:]]*[0-9]+: $suite passed$" "$log"; then
-              echo "$suite passed"
-            elif grep -Eq "$suite skipped: (PyTorch MPS is unavailable on this machine|this machine has no Metal device( for torch)?|the renderer is .*, not Metal)" "$log"; then
-              reason="$(grep -oE "$suite skipped: .*" "$log" | tail -n 1)"
-              echo "::notice title=GPU test skipped::$reason"
-            elif grep -q "$suite skipped" "$log"; then
-              echo "::error::$suite skipped for a reason other than a missing Metal or MPS device (CI setup error)"
-              exit 1
-            else
-              echo "::error::$suite did not pass or report a missing Metal or MPS device"
-              exit 1
-            fi
-          done
+      - uses: ./.github/actions/acceptance
+        if: ${{ !cancelled() && steps.browser-assets.outcome == 'success' }}
+        with:
+          suites: caliper_dashboard_viewer_acceptance caliper_browser_session_acceptance caliper_browser_run_again_acceptance
+      # The end-to-end fixture needs the native binary and PyArrow.
+      - name: Browser Instrument From Caliper App
+        if: ${{ !inputs.nightly }}
+        working-directory: web
+        env:
+          CALIPER_BIN: ${{ github.workspace }}/cmake-build-release/caliper
+          CALIPER_PYTHON: ${{ runner.temp }}/agent-py/bin/python
+        run: npx playwright test --project=swiftshader --reporter=list,./check-results.mjs test/blueprint-e2e.spec.ts
       - name: Browser Layout and Selection
         if: ${{ !cancelled() && steps.build.outcome == 'success' && steps.fixtures.outcome == 'success' && (!inputs.nightly) }}
         working-directory: web
@@ -898,7 +526,7 @@ jobs:
           CALIPER_WASM_DIR: ${{ runner.temp }}/draw-parity-views
           CALIPER_REQUIRE_PARITY_APP: '1'
           PLAYWRIGHT_HTML_OPEN: never
-        run: npx playwright test --project=swiftshader --grep-invert @nightly --reporter=list test/interp_pieces.spec.ts
+        run: npx playwright test --project=swiftshader --grep-invert @nightly --reporter=list,./check-results.mjs test/interp_pieces.spec.ts
       - name: Pixel comparison of the app and the browser module
         id: pixel-parity
         if: ${{ !cancelled() && steps.build.outcome == 'success' && steps.fixtures.outcome == 'success' && (inputs.nightly) }}
@@ -922,7 +550,8 @@ jobs:
             echo "::error::Draw parity, app side: exit $app, neither drawn nor skipped for lack of Metal"
             exit 1
           fi
-          test -s "$out/frames.bin" && test -s "$out/plan.json"
+          test -s "$out/frames.bin"
+          test -s "$out/plan.json"
           set +e
           cmake-build-release/caliper_scene_parity_app "$out" | tee "$RUNNER_TEMP/scene-parity-app.log"
           sapp=$?
@@ -942,7 +571,7 @@ jobs:
           CALIPER_WASM_DIR="$RUNNER_TEMP/draw-parity-views" CALIPER_DRAW_PARITY_DIR="$out" \
           CALIPER_DRAW_PARITY_CAPTURES="$RUNNER_TEMP/draw-parity-captures" \
           CALIPER_PYTHON="$RUNNER_TEMP/agent-py/bin/python" \
-            npx playwright test --project=swiftshader --grep @nightly --reporter=list test/draw_parity.spec.ts test/interp_pieces.spec.ts | tee "$log"
+            npx playwright test --project=swiftshader --grep @nightly --reporter=list,./check-results.mjs test/draw_parity.spec.ts test/interp_pieces.spec.ts | tee "$log"
           grep -q "draw parity: ok" "$log"
           grep -q "live tower:" "$log"
           grep -q "head_pattern: interior" "$log"
@@ -976,7 +605,8 @@ jobs:
           dlog="$RUNNER_TEMP/dashboard-parity-browser.log"
           CALIPER_WASM_DIR="$RUNNER_TEMP/draw-parity-views" CALIPER_DASHBOARD_PARITY_DIR="$dash" \
           CALIPER_DRAW_PARITY_CAPTURES="$RUNNER_TEMP/draw-parity-captures" \
-            npx playwright test --project=swiftshader --grep @nightly --reporter=list test/session_page_parity.spec.ts | tee "$dlog"
+            npx playwright test --project=swiftshader --grep @nightly --reporter=list,./check-results.mjs test/session_page_parity.spec.ts | tee "$dlog"
+          # Require both dashboard cases and the single interface case, plus each stage marker.
           grep -q "2 passed" "$dlog"
           grep -Fq "dashboard: interior" "$dlog"
           grep -Fq "dashboard paused: interior" "$dlog"
@@ -989,7 +619,7 @@ jobs:
           ulog="$RUNNER_TEMP/ui-parity-browser.log"
           CALIPER_WASM_DIR="$RUNNER_TEMP/draw-parity-views" CALIPER_UI_PARITY_DIR="$uipar" \
           CALIPER_DRAW_PARITY_CAPTURES="$RUNNER_TEMP/draw-parity-captures" \
-            npx playwright test --project=swiftshader --grep @nightly --reporter=list test/session_ui_parity.spec.ts | tee "$ulog"
+            npx playwright test --project=swiftshader --grep @nightly --reporter=list,./check-results.mjs test/session_ui_parity.spec.ts | tee "$ulog"
           grep -q "1 passed" "$ulog"
           for stage in healthy_before healthy_after error_card interaction_before interaction_after vector_before vector_after; do
             grep -Fq "ui parity: interior $stage," "$ulog"
@@ -1003,12 +633,12 @@ jobs:
           # lane cannot run this case, so the Metal parity runner owns it.
           CALIPER_WASM_DIR="$RUNNER_TEMP/draw-parity-views" \
           CALIPER_PYTHON="$RUNNER_TEMP/agent-py/bin/python" \
-            npx playwright test --project=webgpu --grep @nightly --reporter=list test/wasm.spec.ts
+            npx playwright test --project=webgpu --grep @nightly --reporter=list,./check-results.mjs test/wasm.spec.ts
       # The figures of the pixel comparison that are reported, not gated (the shares of differing edge pixels, the
       # largest ΔE*ab, the gap of a picked position), also when a test failed: the `metrics` lines of both browser
       # logs in the job summary, and the parity-metrics-*.json files as an artifact.
       - name: Parity metrics
-        if: always() && inputs.nightly && steps.pixel-parity.outcome != 'skipped'
+        if: ${{ !cancelled() && inputs.nightly && steps.pixel-parity.outcome != 'skipped' }}
         run: |
           {
             echo "### Parity Metrics"
@@ -1019,7 +649,7 @@ jobs:
             done
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
-      - if: always() && inputs.nightly && steps.pixel-parity.outcome != 'skipped'
+      - if: ${{ !cancelled() && inputs.nightly && steps.pixel-parity.outcome != 'skipped' }}
         uses: actions/upload-artifact@v7
         with:
           name: macos-parity-metrics
@@ -1043,41 +673,38 @@ jobs:
           if-no-files-found: ignore
       # Every ctest step above wrote a JUnit file. A test that skipped did not run, and it is listed here as not run,
       # never as passed. The job's result does not change.
-      - if: always()
+      - if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         name: CTest summary
         run: python3 tools/ctest_summary.py "$RUNNER_TEMP/ctest-junit"
-      - if: ${{ always() && steps.sccache.outcome == 'success' }}
-        run: sccache --show-stats
-      - if: ${{ success() }}
-        uses: ./.github/actions/source-cache
+      # Only merge runs supply the joint inventory. Keep the native job
+      # name in the file so all platforms can share one artifact directory.
+      - if: ${{ !inputs.nightly }}
+        shell: bash
+        env:
+          PYTHONPATH: sdk/python
+          CALIPER_AGENT_OFFLINE: '1'
+          HF_HUB_OFFLINE: '1'
+          CALIPER_TEST_NO_WINDOW: '1'
+        run: '"$RUNNER_TEMP/acceptance-py/bin/python" tools/check_reach.py record cmake-build-release'
+      - if: ${{ !inputs.nightly }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: inventory-${{ github.job }}
+          path: ${{ runner.temp }}/${{ github.job }}.json
+          if-no-files-found: error
+          retention-days: 1  # Consumed within this run.
+      - uses: ./.github/actions/native-sources
         with:
           mode: save
-      - if: ${{ success() }}
-        uses: ./.github/actions/submodule-cache
-        with:
-          mode: save
-      - name: Save the test Python cache
-        if: >-
-          ${{ success() && github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'schedule') &&
-              steps.test-python.outputs.save-key != '' }}
-        uses: actions/cache/save@v6
-        with:
-          path: ~/.cache/uv
-          key: ${{ steps.test-python.outputs.save-key }}
 
+  # Clean-prefix installation needs a separate machine from the developer build.
   macos-package:
-    if: ${{ inputs.nightly && github.event.pull_request.draft != true }}
+    if: inputs.nightly
     runs-on: macos-15
     steps:
       - uses: actions/checkout@v7
-      - uses: ./.github/actions/source-cache
-        with:
-          mode: restore
-      - run: brew install ninja uv
-      - uses: ./.github/actions/submodule-cache
-        with:
-          mode: restore
-      - run: ./init-submodules.sh
+      # Call main-cache directly because nested post-job saves lose the path.
+      # The dataset is platform independent. The toolchain and LibTorch archives are not.
       - uses: ./.github/actions/main-cache
         with:
           path: ~/.cache/caliper/libtorch
@@ -1085,259 +712,190 @@ jobs:
       - uses: ./.github/actions/main-cache
         with:
           path: ~/.cache/caliper/mnist
-          key: mnist-dataset-v1
-      - id: emscripten-pin
-        run: echo "emscripten=$(cat web/wasm/emscripten-version.txt)" >> "$GITHUB_OUTPUT"
+          key: mnist-dataset
       - uses: ./.github/actions/main-cache
         with:
           path: ~/emsdk
-          key: emsdk-${{ runner.os }}-${{ runner.arch }}-${{ steps.emscripten-pin.outputs.emscripten }}
-      - name: Install Emscripten
-        env:
-          EMSCRIPTEN_VERSION: ${{ steps.emscripten-pin.outputs.emscripten }}
-        run: |
-          if [ ! -x "$HOME/emsdk/emsdk" ]; then
-            git clone --depth 1 --branch "$EMSCRIPTEN_VERSION" https://github.com/emscripten-core/emsdk.git "$HOME/emsdk"
-          fi
-          "$HOME/emsdk/emsdk" install "$EMSCRIPTEN_VERSION"
-          "$HOME/emsdk/emsdk" activate "$EMSCRIPTEN_VERSION"
-          echo "EMSDK=$HOME/emsdk" >> "$GITHUB_ENV"
-      - name: Check the Rust toolchain
-        run: |
-          if ! command -v rustc >/dev/null || ! command -v cargo >/dev/null; then
-            echo "::error::The runner image has no Rust toolchain (rustc and cargo), which the WGSL compiler build needs"
-            exit 1
-          fi
-          rustc --version
-          cargo --version
-      - uses: ./.github/actions/main-cache
-        with:
-          path: |
-            ~/.cargo/registry/index
-            ~/.cargo/registry/cache
-          key: cargo-registry-macos-arm64-${{ hashFiles('tools/shaders/caliper-wgsl/Cargo.lock') }}
-          restore-keys: |
-            cargo-registry-macos-arm64-
-            caliper-wgsl-source-macos-arm64-
-      - uses: ./.github/actions/main-cache
-        with:
-          path: ~/.cache/uv
-          key: uv-package-macos-arm64-torch${{ env.ACCEPTANCE_TORCH_VERSION }}-${{ hashFiles('pyproject.toml', 'src/agent/sidecar/requirements.lock') }}
-          restore-keys: |
-            uv-package-macos-arm64-torch${{ env.ACCEPTANCE_TORCH_VERSION }}-
-            uv-acceptance-macos-arm64-interp-agent-torch${{ env.ACCEPTANCE_TORCH_VERSION }}-
-            uv-acceptance-macos-arm64-interp-
-      - id: sccache
-        uses: ./.github/actions/compiler-cache
-      - uses: actions/setup-python@v7
-        with:
-          python-version: '3.12'
-      - uses: actions/setup-node@v7
-        with:
-          node-version: '26'
-      - name: Build WebAssembly views
-        run: python3 tools/build_wasm.py
-      - name: Package macOS release artifacts
-        id: build
-        env:
-          CMAKE_C_COMPILER_LAUNCHER: sccache
-          CMAKE_CXX_COMPILER_LAUNCHER: sccache
-          CMAKE_OBJC_COMPILER_LAUNCHER: sccache
-          CMAKE_OBJCXX_COMPILER_LAUNCHER: sccache
-          CMAKE_ARGS: >-
-            -DCMAKE_C_COMPILER_LAUNCHER=sccache -DCMAKE_CXX_COMPILER_LAUNCHER=sccache
-            -DCMAKE_OBJC_COMPILER_LAUNCHER=sccache -DCMAKE_OBJCXX_COMPILER_LAUNCHER=sccache
-        run: |
-          python3 tools/package_macos.py \
-            --out-dir "$RUNNER_TEMP/dist" \
-            --work-dir "$RUNNER_TEMP/pkg-build"
-      # The package build produces the objects. The install check only tests the package.
-      # Only a trusted run can share a new archive from the default branch. A cancellation stops the save.
-      - name: Save the compiler cache
-        if: >-
-          ${{ !cancelled() && steps.build.outcome == 'success' && github.ref == 'refs/heads/main' &&
-              (github.event_name == 'push' || github.event_name == 'schedule') && steps.sccache.outputs.save-key != '' }}
-        uses: actions/cache/save@v6
-        with: *compiler-archive
-      - name: Clean-prefix packaged acceptance check
-        run: |
-          python3 tests/install/acceptance_packaged_install.py \
-            --dist-dir "$RUNNER_TEMP/dist" \
-            --work-dir "$RUNNER_TEMP/accept" \
-            --mnist-data-dir "$HOME/.cache/caliper/mnist"
-      - if: always()
-        run: sccache --show-stats
-      - if: ${{ success() }}
-        uses: ./.github/actions/source-cache
-        with:
-          mode: save
-      - if: ${{ success() }}
-        uses: ./.github/actions/submodule-cache
-        with:
-          mode: save
+          key: emsdk-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('web/wasm/emscripten-version.txt') }}
+      - uses: ./.github/actions/package-macos
 
   windows:
     needs: scope
-    # Report missing or non-native PR scope even when the run is canceled.
-    if: >-
-      ${{ github.event.pull_request.draft != true &&
-          (((github.event_name == 'pull_request' || github.event_name == 'merge_group') &&
-            (needs.scope.result != 'success' || needs.scope.outputs.native != 'true')) ||
-           (!cancelled() && (github.event_name == 'merge_group' ||
-                            github.event_name == 'pull_request' || github.event_name == 'push' ||
-                            github.event_name == 'workflow_dispatch' || inputs.nightly))) }}
-    # CPU-only: USE_CUDA falls back when no toolkit is found (CMakeLists.txt
-    # "USE_CUDA is ON but no CUDA toolkit found"), libtorch comes as the CPU
-    # zip, and Vulkan through volk (no SDK) with glslang fetched and built
-    # in-tree.
-    # A Windows failure fails the run, as a macOS one does.
-    runs-on: >-
-      ${{ ((github.event_name != 'pull_request' && github.event_name != 'merge_group') ||
-          (needs.scope.result == 'success' && needs.scope.outputs.native == 'true'))
-          && 'windows-latest' || 'ubuntu-latest' }}
+    # Only a draft or a positive docs-only result can skip a required build. Never report a cancelled run.
+    if: ${{ !cancelled() && github.event.pull_request.draft != true && needs.scope.outputs.native != 'false' }}
+    runs-on: windows-latest  # MSVC and x64 LibTorch require a Windows host.
     defaults:
       run:
         shell: bash
     steps:
-      - name: Report Windows scope
-        if: ${{ runner.os != 'Windows' }}
-        env:
-          SCOPE_RESULT: ${{ needs.scope.result }}
-          NATIVE: ${{ needs.scope.outputs.native }}
-        run: |
-          if [ "$SCOPE_RESULT" != success ] || [ "$NATIVE" != false ]; then
-            echo "::error::The pull request path check did not provide a valid scope."
-            exit 1
-          fi
-          echo "The Windows build is outside the scope of this pull request."
+      - if: needs.scope.result != 'success'
+        run: exit 1
+      # Test the merge commit on both platforms.
       - uses: actions/checkout@v7
-        if: ${{ runner.os == 'Windows' }}
-        with:
-          ref: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.sha || '' }}
-      - uses: ./.github/actions/source-cache
-        if: ${{ runner.os == 'Windows' }}
-        with:
-          mode: restore
       - uses: ilammy/msvc-dev-cmd@v1
-        if: ${{ runner.os == 'Windows' }}
       - run: choco install ninja -y --no-progress
-        if: ${{ runner.os == 'Windows' }}
-      - uses: ./.github/actions/submodule-cache
-        if: ${{ runner.os == 'Windows' }}
+      - uses: ./.github/actions/native-sources
         with:
           mode: restore
-      - run: ./init-submodules.sh
-        if: ${{ runner.os == 'Windows' }}
       - uses: ./.github/actions/main-cache
-        if: ${{ runner.os == 'Windows' }}
         with:
           path: ~/.cache/caliper/libtorch
           key: libtorch-cache-win-x64-cpu-release-${{ env.LIBTORCH_VERSION }}
       - id: sccache
         uses: ./.github/actions/compiler-cache
-        if: ${{ runner.os == 'Windows' }}
       # sccache cannot cache MSVC compiles that write a PDB (/Zi). Release builds have no /Zi
       # (CMP0141 is NEW, so debug info is only requested for Debug and RelWithDebInfo).
       # It cannot cache precompiled-header compiles (/Yc, /Yu /Fp) either; glslang's
       # MachineIndependent target is the only one using them, so PCH is switched off here.
       # The SDK and embed install tests work outside the checkout, as on macOS.
-      - if: ${{ runner.os == 'Windows' }}
-        run: >-
+      - run: >-
           cmake --preset release
           -DCMAKE_C_COMPILER_LAUNCHER=sccache -DCMAKE_CXX_COMPILER_LAUNCHER=sccache
           -DCMAKE_DISABLE_PRECOMPILE_HEADERS=ON
           -DCALIPER_SDK_PROBE_DIR="$(cygpath -m "$RUNNER_TEMP")/sdk-probe"
           -DCALIPER_EMBED_PROBE_DIR="$(cygpath -m "$RUNNER_TEMP")/embed-probe"
           -DCALIPER_CPP_PROBE_DIR="$(cygpath -m "$RUNNER_TEMP")/cpp-probe"
-      - run: cmake --build cmake-build-release --parallel
+      - run: cmake --build --preset release --parallel
         id: build
-        if: ${{ runner.os == 'Windows' }}
-      - if: ${{ runner.os == 'Windows' }}
-        run: sccache --show-stats
-        continue-on-error: true
       - name: Run CTest Lane
-        if: ${{ runner.os == 'Windows' }}
+        env: *lane-env
         run: |
           if [ "${{ inputs.nightly }}" = true ]; then
-            ctest --test-dir cmake-build-release --test-output-size-passed 0 --test-output-size-failed 0 --output-junit "$(cygpath -m "$RUNNER_TEMP")/ctest-junit/windows.xml" --output-on-failure -V -L '^nightly$' --no-tests=error
+            ctest --preset release --no-tests=error --test-output-size-passed 0 --test-output-size-failed 0 --output-junit "$(cygpath -m "$RUNNER_TEMP")/ctest-junit/windows.xml" --output-on-failure -V -L '^nightly$'
           else
-            ctest --test-dir cmake-build-release --test-output-size-passed 0 --test-output-size-failed 0 --output-junit "$(cygpath -m "$RUNNER_TEMP")/ctest-junit/windows.xml" --output-on-failure -V -LE '^(nightly|manual)$'
+            ctest --preset release --no-tests=error --test-output-size-passed 0 --test-output-size-failed 0 --output-junit "$(cygpath -m "$RUNNER_TEMP")/ctest-junit/windows.xml" --output-on-failure -V -LE '^(nightly|manual)$'
           fi
-      - if: ${{ failure() && runner.os == 'Windows' }}
+      - if: ${{ failure() }}
         uses: actions/upload-artifact@v7
         with:
           name: windows-ctest-log
           path: cmake-build-release/Testing/Temporary/LastTest.log
           if-no-files-found: ignore
-      # Build hello_world and the MNIST instrument against the installed SDK, as on macOS.
-      - if: ${{ !inputs.nightly && runner.os == 'Windows' }}
-        run: >-
-          tools/build_instruments_against_sdk.sh cmake-build-release
-          "$(cygpath -m "$RUNNER_TEMP")/instruments"
-        env:
-          CMAKE_GENERATOR: Ninja
-          CMAKE_C_COMPILER_LAUNCHER: sccache
-          CMAKE_CXX_COMPILER_LAUNCHER: sccache
-      # Generate a starter instrument with `caliper new`, configure and build it
-      # against the installed SDK, and run its fixture test.
-      - name: Starter project build against installed SDK
+      - uses: ./.github/actions/sdk-instruments
         id: starter
-        if: ${{ !inputs.nightly && runner.os == 'Windows' }}
-        env:
-          CMAKE_GENERATOR: Ninja
-          CMAKE_C_COMPILER_LAUNCHER: sccache
-          CMAKE_CXX_COMPILER_LAUNCHER: sccache
-        run: |
-          set -euo pipefail
-          starter_dir="$(cygpath -m "$RUNNER_TEMP")/starter-check"
-          starter_build="$(cygpath -m "$RUNNER_TEMP")/starter-check-build"
-          sdk_prefix="$(cygpath -m "$RUNNER_TEMP")/instruments/caliper-sdk"
-          rm -rf "$RUNNER_TEMP/starter-check" "$RUNNER_TEMP/starter-check-build"
-          cmake-build-release/caliper.exe new starter-check "$starter_dir"
-          cmake -S "$starter_dir" -B "$starter_build" \
-            -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="$sdk_prefix"
-          cmake --build "$starter_build" --parallel
-          ctest --test-dir "$starter_build" --output-on-failure -V
-      # The starter project adds the last objects. The nightly lane builds only the release targets.
-      # Check cancellation explicitly because a nightly test failure leaves the release objects valid.
-      # Only trusted runs can share new archives from the default branch. Exact hits have no save key.
-      - name: Save the compiler cache
-        if: >-
-          ${{ !cancelled() && steps.build.outcome == 'success' && (inputs.nightly || steps.starter.outcome == 'success') &&
-              github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'schedule') &&
-              steps.sccache.outputs.save-key != '' }}
-        uses: actions/cache/save@v6
-        with: *compiler-archive
-      - if: ${{ always() && runner.os == 'Windows' }}
+        if: ${{ !inputs.nightly }}
+      # The starter project adds the last objects. The nightly lane does not build it, so its archive would
+      # take those objects from the next push.
+      - uses: ./.github/actions/save-compiler-cache
+        if: ${{ !cancelled() && !inputs.nightly && steps.starter.outcome == 'success' }}
+        with:
+          key: ${{ steps.sccache.outputs.save-key }}
+      - if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         name: CTest summary
         run: python tools/ctest_summary.py "$(cygpath -m "$RUNNER_TEMP")/ctest-junit"
-      - if: ${{ always() && runner.os == 'Windows' }}
-        run: sccache --show-stats
-      - if: ${{ success() && runner.os == 'Windows' }}
-        uses: ./.github/actions/source-cache
+      # Only merge runs supply the joint inventory. Keep the native job
+      # name in the file so all platforms can share one artifact directory.
+      - if: ${{ !inputs.nightly }}
+        shell: bash
+        run: python tools/check_reach.py record cmake-build-release
+      - if: ${{ !inputs.nightly }}
+        uses: actions/upload-artifact@v7
         with:
-          mode: save
-      - if: ${{ success() && runner.os == 'Windows' }}
-        uses: ./.github/actions/submodule-cache
+          name: inventory-${{ github.job }}
+          path: ${{ runner.temp }}/${{ github.job }}.json
+          if-no-files-found: error
+          retention-days: 1  # Consumed within this run.
+      - uses: ./.github/actions/native-sources
         with:
           mode: save
 
-  macos:
-    # Report the native result or the reason the build is unnecessary.
-    name: ${{ (github.event_name == 'pull_request' || github.event_name == 'merge_group') && 'macos' || 'macos-report' }}
-    needs: [scope, macos-build]
-    if: ${{ always() && (github.event_name == 'merge_group' || (github.event_name == 'pull_request' && github.event.pull_request.draft != true)) }}
-    runs-on: ubuntu-latest
+  linux:
+    needs: scope
+    # Only a positive docs-only result can skip a required build. Never report a cancelled run.
+    if: ${{ !cancelled() && !inputs.nightly && needs.scope.outputs.native != 'false' }}
+    # Match the aarch64 package ABI. Hosted runners have no CUDA or Vulkan device.
+    runs-on: ubuntu-24.04-arm
     env:
-      SCOPE_RESULT: ${{ needs.scope.result }}
-      NATIVE: ${{ needs.scope.outputs.native }}
-      BUILD_RESULT: ${{ needs.macos-build.result }}
+      BUILD_DIR: build/linux
     steps:
-      - name: Check native build result
+      - if: needs.scope.result != 'success'
+        run: exit 1
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/native-sources
+        with:
+          mode: restore
+      # The packages of the Linux build guide (docs/development/setup-and-build.md).
+      - name: Install the build packages
         run: |
-          if [ "$SCOPE_RESULT" = success ] && [ "$NATIVE" = false ]; then
-            echo "Native build is outside the scope of this pull request."
-          elif [ "$BUILD_RESULT" != success ]; then
-            echo "::error::Native build did not pass (scope: $SCOPE_RESULT, build: $BUILD_RESULT)."
-            exit 1
-          fi
+          sudo apt-get update
+          sudo apt-get install -y build-essential cmake ninja-build git pkg-config \
+            python3-dev zlib1g-dev libcurl4-openssl-dev libssl-dev libgl-dev \
+            libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev \
+            libwayland-dev wayland-protocols libxkbcommon-dev \
+            libsecret-1-dev gnome-keyring
+      # Cargo.lock fixes the WGSL inputs. Offline builds must use exactly this fetch.
+      - name: Fetch the crates of the WGSL compiler
+        run: cargo fetch --locked --manifest-path tools/shaders/caliper-wgsl/Cargo.toml
+      - id: sccache
+        uses: ./.github/actions/compiler-cache
+      # The CPU gate needs the builder and no GPU toolkit or Torch archive.
+      - name: Configure
+        env: &offline
+          CARGO_NET_OFFLINE: "true"
+        run: |
+          cmake --preset release-notorch -B "$BUILD_DIR" \
+            -DCMAKE_C_COMPILER_LAUNCHER=sccache -DCMAKE_CXX_COMPILER_LAUNCHER=sccache
+          grep -E '^(CALIPER_WITH_TORCH|CALIPER_WITH_BUILDER|USE_CUDA):' "$BUILD_DIR/CMakeCache.txt"
+      # The app link, the fast unit suite, and the builder and Caliper C++ test binaries of the selections below.
+      - name: Build
+        env: *offline
+        run: >-
+          cmake --build "$BUILD_DIR" --target caliper caliper_tests
+          caliper_builder_acp_tests caliper_cpp_wire_tests caliper_cpp_controls_tests
+          caliper_builder_agent_secret_service_tests
+      # Save after compilation because later test failures leave valid objects.
+      - uses: ./.github/actions/save-compiler-cache
+        with:
+          key: ${{ steps.sccache.outputs.save-key }}
+      # These parser, metrics, subprocess, wire, controls and keyring cases need no
+      # GPU or display. Isolate files and disable network access to the model service.
+      - name: CPU tests
+        run: |
+          job=$(mktemp -d "${RUNNER_TEMP}/caliper-cpu-test.XXXXXX")
+          mkdir -p "$RUNNER_TEMP/ctest-junit" "$job/tmp" "$job/data"
+          export TMPDIR="$job/tmp" CALIPER_DATA_DIR="$job/data"
+          export CALIPER_AGENT_OFFLINE=1 CALIPER_HIDDEN=1 CALIPER_TEST_NO_WINDOW=1
+          # doctest returns success for a filter that selects no cases.
+          set -o pipefail
+          check_cases() {
+            "$@" | tee "$job/doctest.log"
+            grep -E '^\[doctest\] test cases: +[1-9][0-9]* *\|' "$job/doctest.log"
+          }
+          check_cases "$BUILD_DIR/tests/caliper_tests" '--test-case=cli: --api-token-file*,cli: --api and --api-port*,cli: wrong --api*,cli: the usage names --url*'
+          check_cases "$BUILD_DIR/tests/caliper_tests" '--test-case=metrics*'
+          check_cases "$BUILD_DIR/src/agent/acp/caliper_builder_acp_tests" '--source-file=*test_subprocess.cpp'
+          check_cases "$BUILD_DIR/cpp/tests/caliper_cpp_wire_tests" '--test-case=wire golden fixtures*,wire golden invalid fixtures*,program rate*'
+          ctest --test-dir "$BUILD_DIR" --no-tests=error --output-on-failure --output-junit "$RUNNER_TEMP/ctest-junit/controls.xml" -R '^caliper_cpp_controls_tests$'
+          ctest --test-dir "$BUILD_DIR" --no-tests=error --output-on-failure --output-junit "$RUNNER_TEMP/ctest-junit/cli.xml" -R '^caliper_cli_(help|bad_option|instruments_needs_folder|info|check_missing|new_reserved|build_operand|build_instruments|shot_needs_launch|shot_bad_size|shot_option_elsewhere|serve_operand|serve_option_elsewhere|setup_remove_needs_feature|demo_bad_action|api_elsewhere|hidden_elsewhere|workspace_elsewhere)$'
+          ctest --test-dir "$BUILD_DIR" --no-tests=error --output-on-failure --output-junit "$RUNNER_TEMP/ctest-junit/keyring.xml" -R '^builder_agent_secret_service$'
+          python3 tools/ctest_summary.py "$RUNNER_TEMP/ctest-junit"
+      - uses: ./.github/actions/native-sources
+        with:
+          mode: save
+      # Only merge runs supply the joint inventory. Keep the native job
+      # name in the file so all platforms can share one artifact directory.
+      - if: ${{ !inputs.nightly }}
+        shell: bash
+        run: python3 tools/check_reach.py record build/linux
+      - if: ${{ !inputs.nightly }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: inventory-${{ github.job }}
+          path: ${{ runner.temp }}/${{ github.job }}.json
+          if-no-files-found: error
+          retention-days: 1  # Consumed within this run.
+
+  reach:
+    # A shared run ties all three CTest inventories to the same revision.
+    needs: [macos, windows, linux]
+    if: ${{ !inputs.nightly && needs.macos.result == 'success' && needs.windows.result == 'success' && needs.linux.result == 'success' }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: inventory-*
+          merge-multiple: true
+          path: ${{ runner.temp }}/inventories
+      - name: Reach of Checks
+        run: python3 tools/check_reach.py report "$RUNNER_TEMP/inventories" >> "$GITHUB_STEP_SUMMARY"

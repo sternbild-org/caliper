@@ -122,6 +122,18 @@ void CaliperApp::start_session(const caliper_host::CommandLine& cl) {
 #endif
     jobs_tray_.set_next_strip([this] { approvals_->draw_strip(); });
 #if CALIPER_WITH_BUILDER
+    jobs_tray_.cancel_command = [this](std::uint64_t id) {
+        if (auto* s = session_->session()) {
+            caliper_builder::CommandInvocation stop;
+            stop.name = "job.cancel";
+            stop.origin = caliper_builder::CommandOrigin::ui;
+            stop.args = {{"job", id}};
+            s->queue().submit(std::move(stop));
+        }
+    };
+    jobs_tray_.clear_commands = [this] {
+        if (auto* s = session_->session()) s->clear_finished_jobs();
+    };
     // The library's and the workspace's pieces that the programs pin. The
     // host checks the hash against the pin itself, thus the lookup takes
     // the pinned version as its source holds it.
@@ -150,14 +162,8 @@ void CaliperApp::start_session(const caliper_host::CommandLine& cl) {
         ao.keys = caliper_host::app_key_store(hidden_);
         ao.live_attached = [this] { return live_.attached(); };
         ao.log = [this](const std::string& e, const std::string& o, const std::string& d) { landing_.log(e, o, d); };
-        // First-run local-only Ollama detection: on normal runs probe the
-        // default loopback address; in --hidden test mode probe only when
-        // CALIPER_TEST_OLLAMA_URL names a local test server.
-        if (!hidden_) {
-            ao.ollama_detect_url = "http://localhost:11434/v1";
-        } else if (const char* u = std::getenv(caliper_env::kTestOllamaUrl); u && *u) {
-            ao.ollama_detect_url = u;
-        }
+        // A hidden app must not probe a local model server on first run.
+        if (!hidden_) ao.ollama_detect_url = "http://localhost:11434/v1";
         const std::string bundled_installer =
             caliper_host::find_bundled_installer(caliper::bundle_resources_dir());
         const char* env_demo_catalog = std::getenv(caliper_env::kDemoCatalog);
@@ -431,14 +437,11 @@ void CaliperApp::show_project_workspace() {
 
 // The open project's workspace again, from the start screen: the open
 // instrument's page, else as show_project_workspace(). It never asks to
-// save (JetBrains brings an open project's window forward). While a long
-// command or another process holds the workspace, the session cannot say
-// what is open, and the page keeps its last complete frame, so the page
-// shows.
+// save. A command job leaves the open document available to the page.
 void CaliperApp::show_open_workspace() {
     session_->ensure_open();
     if (session_->session() &&
-        (session_->worker_busy() || caliper_host::BlueprintPage::has_open_blueprint(*session_)))
+        caliper_host::BlueprintPage::has_open_blueprint(*session_))
         open_blueprint_page();
     else show_project_workspace();
 }

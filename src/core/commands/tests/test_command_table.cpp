@@ -36,14 +36,14 @@ const char* const kV0[] = {
     "panel.remove",    "panel.render",    "panel.data",     "layout.place",  "layout.set",       "layout.lock",
     "preview.begin",
     "preview.diff",    "preview.commit",  "preview.discard", "instrument.save", "instrument.copy", "instrument.rename", "instrument.remove", "instrument.open", "instrument.list",
-    "review.status",   "capture.frame",   "control.create", "control.patch", "control.remove",
+    "approval.cancel", "approval.result", "review.status", "capture.frame",   "control.create", "control.patch", "control.remove",
     // The eighteen commands of design/instrument-interface.md, Commands.
     "state.create",    "state.patch",     "state.remove",   "state.set",     "state.get",        "control.set",
     "selection.set",   "selection.get",   "entity.set",     "entity.remove", "annotation.set",   "annotation.remove",
     "cursor.get",      "cursor.set",      "cursor.step",    "camera.get",    "camera.set",       "camera.save",
     "run.state",
     "run.set_param",   "run.action",      "run.pause",      "run.list",      "run.start",        "run.fork",
-    "run.stop",        "run.logs",        "run.eval",       "events.wait",
+    "run.stop",        "run.logs",        "run.eval",       "job.cancel", "events.wait",
     "program.create",  "program.patch",   "program.remove", "program.status", "piece.check",    "piece.list",
     "piece.show",      "piece.save",      "piece.copy",     "piece.update",  "piece.remove",     "program.read",
     "feature.dictionary", "feature.show", "feature.examples", "trace.run", "trace.status", "trace.read", "patch.sweep", "trace.validate",
@@ -51,6 +51,7 @@ const char* const kV0[] = {
     "intervene.clear", "intervene.list",
     // The side chat's conversation, the person's own (docs/agents/side-chat.md).
     "chat.get",        "chat.send",       "chat.cancel",    "chat.answer",
+    "provenance.approve",
     "approval.decide", "history.undo",   "history.redo",  "history.list",
     "page.snapshot",
 };
@@ -138,6 +139,8 @@ TEST_CASE("every command has a unique one-sentence brief within the length limit
         CHECK(d.brief.front() <= 'Z');
         CHECK(d.brief.back() == '.');
         CHECK(briefs.insert(d.brief).second);
+        if (d.agents)
+            CHECK((d.brief.find("approval ID at once") != std::string::npos) == d.needs_approval);
     }
 }
 
@@ -168,7 +171,7 @@ TEST_CASE("the flags follow the design page") {
                                 "program.patch", "program.remove", "history.undo", "history.redo", "state.create",
                                 "state.patch", "state.remove", "entity.set", "entity.remove", "annotation.set",
                                 "annotation.remove", "camera.save", "piece.save", "piece.copy", "piece.update",
-                                "piece.remove"});
+                                "piece.remove", "provenance.approve"});
     CHECK(names_where([](const CommandDescriptor& d) { return d.frame_thread; }) ==
           std::set<std::string>{"app.instruments", "app.launch", "app.stop_instrument", "blueprint.new", "blueprint.open", "blueprint.get", "blueprint.set_text",
                                 "blueprint.validate", "blueprint.check", "source.add", "source.patch", "source.remove", "panel.create",
@@ -285,12 +288,36 @@ TEST_CASE("command_table.json is exactly the table's JSON, so the sidecar sees t
     CHECK(body["commands"].size() == cb::command_table().size());
     CHECK(body["commands"][0]["name"] == "app.info");
     for (const auto& c : body["commands"]) {
-        CHECK(c.size() == 11);
+        const auto* descriptor = cb::find_command_descriptor(c.at("name").get<std::string>());
+        REQUIRE(descriptor);
+        // The eleven common fields below plus the job schema or the frame barrier.
+        CHECK(c.size() == 11 + !descriptor->job_result.is_null() + descriptor->barrier);
+        CHECK(c.value("barrier", false) == (descriptor->name == "capture.frame"));
+        if (!descriptor->job_result.is_null()) {
+            CHECK(c.at("job_result") == descriptor->job_result);
+            CHECK(cb::check_closed_command_schema(descriptor->job_result, "job_result").ok());
+        }
         for (const char* k : {"name", "brief", "summary", "args", "result", "examples", "mutates", "destructive",
                               "frame_thread", "agents", "effect"})
             CHECK(c.contains(k));
         const std::string name = c["name"];
         CHECK(c["agents"] == !cb::exposure_test::excluded_from_agents(name));
+    }
+}
+
+TEST_CASE("a history reply is either one job receipt or one complete move") {
+    for (const char* name : {"history.undo", "history.redo"}) {
+        const auto* descriptor = cb::find_command_descriptor(name);
+        REQUIRE(descriptor);
+        const auto accepts = [&](const json& value) {
+            return cb::validate_command_value(descriptor->result, value, "result").ok();
+        };
+        CHECK_FALSE(accepts(json::object()));
+        CHECK(accepts({{"job", 1}}));
+        json move{{"steps", json::array()}, {"can_undo", false}, {"can_redo", true}};
+        CHECK(accepts(move));
+        move["job"] = 1;
+        CHECK_FALSE(accepts(move));
     }
 }
 
@@ -335,14 +362,14 @@ TEST_CASE("data.query schema supports unbounded cursor paging and silence timeou
                        {"next_cursor", 2},
                        {"truncated", true},
                        {"elapsed_ms", 1.5}};
-    CHECK(cb::validate_command_value(query->result, page, "result").ok());
+    CHECK(cb::validate_command_value(query->job_result, page, "result").ok());
     json last_page = page;
     last_page["next_cursor"] = nullptr;
     last_page["truncated"] = false;
-    CHECK(cb::validate_command_value(query->result, last_page, "result").ok());
+    CHECK(cb::validate_command_value(query->job_result, last_page, "result").ok());
     json bad_cursor = page;
     bad_cursor["next_cursor"] = -1;
-    CHECK_FALSE(cb::validate_command_value(query->result, bad_cursor, "result").ok());
+    CHECK_FALSE(cb::validate_command_value(query->job_result, bad_cursor, "result").ok());
 }
 
 TEST_CASE("panel.create and panel.patch accept custom ui bind slots and reject invalid values") {

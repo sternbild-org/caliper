@@ -6,6 +6,7 @@
 #include "runtime/blueprint_runtime/blueprint_runtime.h"
 #include "protocol/env_gen.h"
 #include "core/names_gen.h"
+#include "runtime/ui/control_press.h"
 #include "runtime/ui/sternbild_theme.h"
 
 #include <agent/sidecar/key_store.h>
@@ -3015,10 +3016,11 @@ void text_at(ImDrawList* dl, ImFont* font, float size, ImVec2 p, ImU32 col, cons
 
 // A button in the house's look: a 1 px outline, bronze when lit.
 bool house_button(const BlueprintLook& L, ImDrawList* dl, const WidgetRect& r, const char* id, const std::string& label,
-                  bool enabled = true, bool lit = false) {
+                  bool enabled = true, bool lit = false, const std::string& name = {}) {
     if (r.w < 1.0f) return false;
     ImGui::SetCursorScreenPos(ImVec2(r.x, r.y));
-    const bool clicked = ImGui::InvisibleButton(id, ImVec2(r.w, r.h)) && enabled;
+    const bool clicked = (ImGui::InvisibleButton(id, ImVec2(r.w, r.h)) && enabled) ||
+                         caliper_ui::ControlPress::take(name, enabled && !name.empty());
     const bool hovered = enabled && ImGui::IsItemHovered();
     if (hovered) dl->AddRectFilled(ImVec2(r.x, r.y), ImVec2(r.right(), r.bottom()), L.plate_hover);
     dl->AddRect(ImVec2(r.x, r.y), ImVec2(r.right(), r.bottom()), lit ? L.accent : enabled ? L.rule : L.rule_faint, 0.0f, 0,
@@ -3166,7 +3168,7 @@ void AgentSettings::draw(float x, float y, float w, float h, const BlueprintLook
     // The title strip.
     text_at(outer_dl, L.ui, L.ui_size, ImVec2(lay.title.x, lay.title.y + ty), L.text,
             std::string(caliper_names::kProductAgentTitle));
-    if (house_button(L, outer_dl, lay.close, "##settings.close", "Close")) set_open(false);
+    if (house_button(L, outer_dl, lay.close, "##settings.close", "Close", true, false, "settings:close")) set_open(false);
     sternbild::item_help("Esc");
     if (auto* settings = options_.desktop_settings) {
         auto zoom = settings->zoom();
@@ -3413,7 +3415,7 @@ void AgentSettings::draw(float x, float y, float w, float h, const BlueprintLook
             const std::string now = permissions_.mode(who);
             for (size_t i = 0; i < 4 && i < buttons.size(); ++i)
                 if (house_button(L, dl, buttons[i], (std::string("##perm.") + who + "." + names[i]).c_str(), words[i], true,
-                                 now == names[i]))
+                                 now == names[i], std::string("settings:") + who + ":" + names[i]))
                     permissions_.set_mode(who, names[i]);
         };
         modes(lay.chat_label, "Side chat", lay.chat_modes, "chat");
@@ -3426,7 +3428,8 @@ void AgentSettings::draw(float x, float y, float w, float h, const BlueprintLook
             const float ax = lay.rules[i].x + extent(L.ui, L.ui_size, agent).x + m.gap;
             text_at(dl, L.mono, L.mono_size, ImVec2(ax, lay.rules[i].y + ty), L.text, rules[i].second);
             if (i < lay.revokes.size() && permissions_.revoke &&
-                house_button(L, dl, lay.revokes[i], ("##perm.revoke." + std::to_string(i)).c_str(), "Revoke"))
+                house_button(L, dl, lay.revokes[i], ("##perm.revoke." + std::to_string(i)).c_str(), "Revoke",
+                             true, false, "settings:revoke:" + rules[i].first + ":" + rules[i].second))
                 permissions_.revoke(rules[i].first, rules[i].second);
         }
         if (!lay.rules_more.empty())

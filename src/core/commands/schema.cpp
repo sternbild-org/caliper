@@ -20,7 +20,7 @@ constexpr const char* kTypes[] = {"object", "array", "string", "integer", "numbe
 constexpr const char* kKeywords[] = {"type",      "properties", "required",  "additionalProperties",
                                      "items",     "minItems",   "maxItems",  "enum",
                                      "minimum",   "maximum",    "minLength", "maxLength",
-                                     "pattern",   "description", "title",    "default"};
+                                     "pattern",   "description", "title",    "default", "oneOf"};
 
 Error bad_schema(std::string message, std::string where) {
     return Error(caliper_codes::kCommandBadSchema, std::move(message), std::move(where));
@@ -123,6 +123,12 @@ Error check_node(const json& s, const std::string& where, std::size_t depth) {
             std::end(kKeywords))
             return bad_schema("The keyword " + k + " is not in the supported subset.", where);
     }
+    if (s.contains("oneOf")) {
+        const auto& forms = s["oneOf"];
+        if (!forms.is_array() || forms.empty()) return bad_schema("oneOf needs a list of alternatives.", where);
+        for (const auto& form : forms)
+            if (Error err = check_node(form, where + ".oneOf", depth + 1)) return err;
+    }
     if (s.contains("type")) {
         const json& t = s["type"];
         if (t.is_string()) {
@@ -190,6 +196,16 @@ Error validate_node(const json& s, const json& v, const std::string& where, std:
         return bad_value(where + " is not allowed.", where);
     }
     if (!s.is_object()) return {};
+    if (s.contains("oneOf")) {
+        // JSON Schema oneOf excludes a value that matches two alternatives.
+        bool matched = false;
+        for (const auto& form : s["oneOf"]) {
+            if (validate_node(form, v, where, depth + 1)) continue;
+            if (matched) return bad_value(where + " matches more than one alternative.", where);
+            matched = true;
+        }
+        if (!matched) return bad_value(where + " matches no alternative.", where);
+    }
     if (s.contains("type")) {
         const json& t = s["type"];
         bool match = false;
@@ -372,6 +388,9 @@ Error check_closed_node(const json& s, const std::string& path, const std::vecto
                         std::size_t depth) {
     if (depth > CommandSchemaLimits::max_schema_depth) return bad_schema("The schema nests too deeply.", path);
     if (!s.is_object()) return bad_schema("A schema is a JSON object.", path);
+    if (s.contains("oneOf"))
+        for (const auto& form : s["oneOf"])
+            if (Error err = check_closed_node(form, path, open_paths, depth + 1)) return err;
     if (is_object_schema(s)) {
         const bool open = std::find(open_paths.begin(), open_paths.end(), path) != open_paths.end();
         if (!open) {

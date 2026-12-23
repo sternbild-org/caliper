@@ -1,57 +1,40 @@
-// Building by hand in the hidden app: `caliper --hidden` on an empty
-// workspace, with the person's input played by CALIPER_TEST_BLUEPRINT_UI. A
-// Parquet file and a safetensors file are dropped on the landing (the drop
-// step calls the function GLFW's drop callback calls, since a hidden window
-// receives no real drop), which makes a new blueprint and opens it in build mode
-// with the two sources imported; the blueprint is named, the three-panel
-// dashboard is built through the builder pane, the text strip and the side
-// chat are opened in build mode, the instrument is saved with ⌘S, the page goes
-// Home, and the dashboard is opened again from the landing's command line.
-// The saved blueprint equals dashboard.blueprint.toml.
-//
-// It needs the caliper executable (CALIPER_TEST_CALIPER_EXE, set by its ctest
-// entry). Each child must report the backend that the app selects.
-#include <stb_image.h>
-
+// Browser access, workspace changes and API commands during draw.
+// The app suite runs Caliper with a hidden window. The opener tests run in process.
 #include "protocol/env_gen.h"
 #include "blueprint_test_workspace.h"
-#include "../../../../tests/support/gpu_skip.h"
-#include "../../../../tests/support/test_proc.h"
+#include "support/blueprint_app.h"
+#include "support/gpu_skip.h"
 
-#include "runtime/embed/core_lifecycle.h"
-#include "core/stores/metrics_store.h"
-#include "app/shell/demo_workspace.h"
+#include "app/builder/demo_files.h"
 #include "core/workspace/workspace_files.h"
+#include "app/api/app_api.h"
 #include "app/platform/open_url.h"
 
 #include <core/platform/subprocess.h>
-#include <core/commands/journal.h>
-#include <core/blueprint/format.h>
 
 #include <doctest/doctest.h>
 
 #include <algorithm>
-#include <atomic>
 #include <cctype>
-#include <chrono>
-#include <csignal>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <optional>
 #include <sstream>
 #include <string>
-#include <thread>
+#include <type_traits>
 #include <vector>
 
 #ifndef _WIN32
 #include <arpa/inet.h>
+#include <fcntl.h>
 #ifdef __APPLE__
 #include <libproc.h>
 #include <sys/sysctl.h>
 #endif
 #include <netinet/in.h>
 #include <sys/socket.h>
+#include <sys/stat.h>
 #include <unistd.h>
 #endif
 
@@ -61,70 +44,6 @@ using nlohmann::json;
 #ifndef _WIN32
 
 namespace {
-
-// The input script builds the dashboard with real clicks and keys.
-std::string acceptance_script(const std::string& data) {
-    const std::string steps[] = {
-        // Each capture waits for readback and each action waits for its target.
-        "patience event", "page landing",
-        "drop " + data + "/run42_metrics.parquet " + data + "/attn.safetensors",
-        "page blueprint",
-        "pane source table:run42_metrics",
-        "pane source tensor:attn_weights",
-        "leave", "shot app-builder-1-dropped",
-        // The blueprint's title and description, with nothing focused.
-        "key escape",
-        "click prop:blueprint.title", "key cmd+a", "type Run 42", "key enter",
-        "click prop:blueprint.description",
-        "type Loss and accuracy of run 42, the attention of its first layer,\\nand the metrics as a table.",
-        "click canvas 0.5 0.5",
-        // The curves: the metrics table, named, as a series.
-        "click source:table:run42_metrics 0.6 0.5",
-        "click prop:source.id", "type metrics", "key enter",
-        "click primitive:series", "pane focus series",
-        "click prop:id", "type curves", "key enter", "pane focus curves",
-        "click prop:title", "type Loss and accuracy", "key enter",
-        "click option:x_label", "type Step", "key enter",
-        "click option:y_log",
-        "leave", "shot app-builder-2-series",
-        // The attention: its source and three transforms, the heatmap beside the curves.
-        "click source:tensor:attn_weights 0.6 0.5",
-        "click prop:source.id", "type attn", "key enter",
-        "click transform:add:slice", "click transform:add:reduce", "click transform:add:normalise",
-        "drag primitive:heatmap to panel:curves -40 0.55", "pane focus heatmap",
-        "click prop:id", "type attention", "key enter", "pane focus attention",
-        "click prop:title", "type Mean attention of layer 0", "key enter",
-        "click colormap:magma",
-        "click option:range:min", "type 0", "key enter",
-        "click option:x_label", "type Key", "key enter",
-        "click option:y_label", "type Query", "key enter",
-        // The table under everything, its columns, the root divider.
-        "click source:blueprint:metrics 0.6 0.5",
-        "drag primitive:table to canvas 0.5 -4", "pane focus table",
-        "click prop:id", "type rows", "key enter", "pane focus rows",
-        "click option:columns:accuracy",
-        "drag divider: 0.5 0.0 to canvas 0.5 0.65",
-        "leave", "shot app-builder-3-three-panels",
-        // The blueprint text, then the side chat under Properties.
-        "click bar:text", "item text:body present",
-        "click panel:curves 0.5 0.6",
-        "leave", "shot app-builder-4-text",
-        "chat open", "item chat present", "leave", "shot app-builder-5-with-chat", "chat close",
-        // Saved (the first save asks for the name, prefilled with the title),
-        // Home, and the project opened again from the landing's command line,
-        // whose Enter shows the open instrument without a second read of its
-        // file; then New Instrument and the saved tab read it again from the
-        // file, with Don't Save for the empty Untitled.
-        "key cmd+s", "dialog Save Instrument", "key enter", "tab ready run-42",
-        "click page:home", "page landing", "landing recent ws:OPEN",
-        "key cmd+k", "type ws", "command-line ws", "key enter",
-        "page blueprint", "click page:new-instrument", "item canvas present", "click tab:run-42", "save dont-save", "tab run-42",
-        "leave", "shot app-builder-6-reopened",
-        "quit"};
-    std::string out;
-    for (const auto& s : steps) out += (out.empty() ? "" : "; ") + s;
-    return out;
-}
 
 // One HTTP request to 127.0.0.1:<port>; the status and the body, 0 when
 // nothing answered.
@@ -211,36 +130,27 @@ void saved_dashboard(const std::string& root) {
 // One run of the hidden app on root/ws, with root/data and root/apps, the
 // switch every sidecar needs, and `env` and `args` added.
 caliper_builder::acp::SpawnOptions app_options(const std::string& exe, const std::string& root, const std::string& script,
-                                        std::vector<caliper_builder::acp::EnvVar> env = {},
-                                        std::vector<std::string> args = {}) {
+                                        const std::vector<caliper_builder::acp::EnvVar>& env = {},
+                                        const std::vector<std::string>& args = {}) {
     caliper_builder::acp::SpawnOptions o;
     o.argv = {exe, "--hidden", "--workspace", root + "/ws"};
-    for (auto& a : args) o.argv.push_back(a);
+    o.argv.insert(o.argv.end(), args.begin(), args.end());
     o.env = {{caliper_env::kDataDir, root + "/data"},
              {caliper_env::kUserInstrumentsDir, root + "/apps"},
+             // The full page bar exposes Open in Browser outside the Actions menu.
              {caliper_env::kWindowSize, "1440x900"},
              {caliper_env::kAgentOffline, "1"},
-             {caliper_env::kTestBlueprintUi, script},
-             {caliper_env::kTestBlueprintUiShots, root + "/shots"}};
-    // A variable of `env` replaces the default of the same name.
-    for (auto& e : env) {
-        auto same = std::find_if(o.env.begin(), o.env.end(), [&](const auto& d) { return d.name == e.name; });
-        if (same != o.env.end()) *same = e;
-        else o.env.push_back(e);
-    }
-    o.env_remove = {caliper_env::kApi};
+             {caliper_env::kTestBlueprintUi, "patience event; " + script}};
+    o.env.insert(o.env.end(), env.begin(), env.end());
+    o.env_remove = {caliper_env::kApi, caliper_env::kTestOpenUrl, caliper_env::kExitAfter};
     return o;
 }
 
 caliper_builder::acp::RunResult run_app(const std::string& exe, const std::string& root, const std::string& script,
-                                       std::vector<caliper_builder::acp::EnvVar> env = {},
-                                       std::vector<std::string> args = {}) {
-    env.insert(env.begin(), caliper_builder::acp::EnvVar{caliper_env::kExitAfter, "150"});
-    const auto o = app_options(exe, root, script, std::move(env), std::move(args));
-    caliper_builder::acp::RunLimits lim;
-    lim.timeout_ms = 200000;
-    lim.max_output_bytes = 16u << 20;
-    return caliper_builder::acp::run_process(o, lim);
+                                       const std::vector<caliper_builder::acp::EnvVar>& env = {},
+                                       const std::vector<std::string>& args = {}) {
+    const auto o = app_options(exe, root, script, env, args);
+    return caliper_test::BlueprintApp(o).finish();
 }
 
 // Direct runs can omit the app. A required GPU run must exercise it.
@@ -259,403 +169,28 @@ const char* app_executable() {
     return exe;
 }
 
-// The app and test link the same core. Ask it which backend the child must
-// report. Selection alone cannot show that the child started the renderer.
-bool app_renderer_ready(const std::string& log, int code) {
-    std::string why;
-    const auto renderer = caliper_host::core_select_renderer(&why);
-    REQUIRE_MESSAGE(renderer, why);
-    const std::string backend = renderer->name();
-    const auto start = caliper_test::app_renderer_start(log, code, backend);
-    if (start == caliper_test::AppRendererStart::no_device) {
-        CALIPER_NOTE_NO_GPU("no device for " << backend);
-        return false;
-    }
-    REQUIRE_MESSAGE(start == caliper_test::AppRendererStart::started, "expected [renderer] " << backend);
-    return true;
-}
-
 std::string app_root(const std::string& name) {
     const std::string root = fresh_dir(name);
-    for (const auto& d : {root + "/shots", root + "/data", root + "/apps", root + "/ws"})
+    for (const auto& d : {root + "/data", root + "/apps", root + "/ws"})
         std::filesystem::create_directories(d);
     return root;
 }
 
 }  // namespace
 
-TEST_CASE("hidden app: only the selected renderer and an explicit device refusal identify startup") {
-    using caliper_test::app_renderer_start;
-    using Start = caliper_test::AppRendererStart;
-    CHECK(app_renderer_start("[renderer] metal\n", 0, "metal") == Start::started);
-    CHECK(app_renderer_start("[renderer] vulkan\n[ui] done\n", 0, "vulkan") == Start::started);
-    CHECK(app_renderer_start("[renderer] vulkan\n", 0, "metal") == Start::failed);
-    CHECK(app_renderer_start("[renderer] metal-error\n", 0, "metal") == Start::failed);
-    CHECK(app_renderer_start("[ui] done\n", 0, "vulkan") == Start::failed);
-
-    // main.cpp returns 1 on a refusal. VK_ERROR_INITIALIZATION_FAILED (-3)
-    // differs from a successful probe with a count of zero.
-    const std::string refusal = "caliper: the Vulkan renderer could not start (Vulkan found no physical device.";
-    CHECK(app_renderer_start(refusal + ")", 1, "vulkan") == Start::no_device);
-    CHECK(app_renderer_start(refusal + " (VkResult -3))", 1, "vulkan") == Start::failed);
-    CHECK(app_renderer_start(refusal + ")", 0, "vulkan") == Start::failed);
-    const std::string metal = "caliper: the Metal renderer could not start (";
-    CHECK(app_renderer_start(metal + "no Metal device)", 1, "metal") == Start::no_device);
-    CHECK(app_renderer_start(metal + "no Metal command queue)", 1, "metal") == Start::failed);
+// Caliper API as the app runs it, on a free port, with its API file in a folder of the test.
+static void start_api(caliper_host::AppApi& api, const std::string& name) {
+    caliper_host::CommandLine cl;
+    cl.api_port = 0;
+    std::ostringstream out;
+    std::string err;
+    REQUIRE_MESSAGE(api.start(cl, "this test draws no frame", fresh_dir(name), out, &err), err);
 }
 
-TEST_CASE("builder app: the dashboard built by hand in the hidden app, saved and opened again" *
-          doctest::test_suite("app")) {
-    const char* exe = app_executable();
-    if (!exe) return;
-    const char* offline = std::getenv(caliper_env::kAgentOffline);
-    REQUIRE_MESSAGE((offline && std::string(offline) == "1"), "run this test through ctest, which sets the switch");
-    const std::string root = fresh_dir("builder-app");
-    const std::string ws = root + "/ws", data = root + "/files", shots = root + "/shots";
-    for (const auto& d : {shots, root + "/data", root + "/apps"}) std::filesystem::create_directories(d);
-    write_parquet(data + "/run42_metrics.parquet",
-                  "SELECT range AS step, 0.1 + 2.0 * exp(-range / 50.0) AS loss, "
-                  "0.1 + 0.8 * (1 - exp(-range / 40.0)) AS accuracy FROM range(200)");
-    std::vector<float> w(2 * 3 * 8 * 8, 0.0f);
-    for (int l = 0; l < 2; ++l)
-        for (int h = 0; h < 3; ++h)
-            for (int q = 0; q < 8; ++q) w[((l * 3 + h) * 8 + q) * 8 + q] = 1.0f + (float)h;
-    write_safetensors_f32(data + "/attn.safetensors", "weights", {2, 3, 8, 8}, w);
-
-    Proc app;
-    // The capture checks below use this window size in points or Retina pixels.
-    REQUIRE(app.start(exe, {"--hidden", "--workspace", ws},
-                      {std::string(caliper_env::kDataDir) + "=" + root + "/data",
-                       std::string(caliper_env::kUserInstrumentsDir) + "=" + root + "/apps",
-                       std::string(caliper_env::kWindowSize) + "=1440x900",
-                       std::string(caliper_env::kTestBlueprintUi) + "=" + acceptance_script(data),
-                       std::string(caliper_env::kTestBlueprintUiShots) + "=" + shots}));
-    // Quit ends the child. A stopped script leaves the window open.
-    const bool stopped = app.read_until("[ui] stopped:");
-    if (stopped) app.stop();
-    const int status = app.wait();
-    INFO(app.text);
-    CHECK_FALSE(stopped);
-    if (!app_renderer_ready(app.text, status)) return;
-    CHECK(status == 0);
-    CHECK(app.text.find("[ui] done") != std::string::npos);
-
-    // The saved instrument is the fixture.
-    const std::string saved = ws + "/instruments/run-42/run-42.blueprint.toml";
-    REQUIRE(std::filesystem::is_regular_file(saved));
-    auto parsed = caliper_builder::blueprint::parse_toml(read_text(saved));
-    REQUIRE(parsed.ok());
-    CHECK(parsed.blueprint == dashboard_fixture());
-
-    // The journal: the new blueprint and the import from the person's ui, the
-    // build from the builder, the save, and the instrument opened again after it.
-    const auto journal = caliper_builder::read_journal(ws + "/journal/commands.jsonl");
-    bool made = false, imported = false, saved_line = false, reopened = false;
-    size_t built = 0, ui_saves = 0;
-    for (const auto& e : journal.events) {
-        if (e.name == "blueprint.new") made = made || e.origin == caliper_builder::CommandOrigin::ui;
-        if (e.name == "data.import") imported = imported || (e.ok && e.origin == caliper_builder::CommandOrigin::ui);
-        if (e.origin == caliper_builder::CommandOrigin::builder && e.ok) ++built;
-        if (e.name == "instrument.save" && e.ok && e.origin == caliper_builder::CommandOrigin::ui) ++ui_saves;
-        if (e.name == "instrument.save" && e.ok) saved_line = true;
-        if (e.name == "instrument.open" && e.ok && saved_line) reopened = true;
-    }
-    CHECK(made);
-    CHECK(imported);
-    // The script's edits make 37 commands: 36 of the builder origin, 15 of them
-    // layout.set from its drags, and the first save, which the Save dialog
-    // sends from the ui origin.
-    CHECK(built == 36);
-    CHECK(ui_saves == 1);
-    CHECK(saved_line);
-    CHECK(reopened);
-
-    // The six captures, at the window's size in points or pixels.
-    for (const char* name : {"app-builder-1-dropped", "app-builder-2-series", "app-builder-3-three-panels",
-                             "app-builder-4-text", "app-builder-5-with-chat", "app-builder-6-reopened"}) {
-        int iw = 0, ih = 0, n = 0;
-        const std::string file = shots + "/" + name + ".png";
-        unsigned char* px = stbi_load(file.c_str(), &iw, &ih, &n, 4);
-        CHECK_MESSAGE(px != nullptr, file);
-        if (px) stbi_image_free(px);
-        CHECK(((iw == 1440 && ih == 900) || (iw == 2880 && ih == 1800)));
-    }
-}
-
-// The command line that found a project is empty when the person comes back
-// Home: a search that opens a project ends with it (JetBrains' Welcome screen
-// comes back with an empty search), also while the line has the keyboard, whose
-// own text would win over the cleared buffer. New Instrument is the
-// workspace's, and asks "Save changes to <name>?" before it replaces an
-// unsaved instrument.
-TEST_CASE("builder app: opening a project from the command line leaves it empty, and New Instrument makes an "
-          "instrument in the workspace" * doctest::test_suite("app")) {
-    const char* exe = app_executable();
-    if (!exe) return;
-    const char* offline = std::getenv(caliper_env::kAgentOffline);
-    REQUIRE_MESSAGE((offline && std::string(offline) == "1"), "run this test through ctest, which sets the switch");
-    const std::string root = fresh_dir("builder-app-new");
-    for (const auto& d : {root + "/data", root + "/apps"}) std::filesystem::create_directories(d);
-    const std::string script =
-        "page landing; landing recent ws:OPEN; "
-        "key cmd+f; type ws; command-line ws; key enter; page blueprint; click page:new-instrument; item canvas present; click page:home; page landing; "
-        "command-line none; "
-        // The first instrument was never saved, so the second New Instrument asks first.
-        "key cmd+k; type ws; key enter; page blueprint; click page:new-instrument; save dont-save; page blueprint; item canvas present; click page:home; "
-        "page landing; command-line none; "
-        "quit";
-    caliper_builder::acp::SpawnOptions o;
-    o.argv = {exe, "--hidden", "--workspace", root + "/ws"};
-    o.env = {{caliper_env::kDataDir, root + "/data"},
-             {caliper_env::kUserInstrumentsDir, root + "/apps"},
-             {caliper_env::kWindowSize, "1440x900"},
-             {caliper_env::kAgentOffline, "1"},
-             {caliper_env::kTestBlueprintUi, script},
-             {caliper_env::kExitAfter, "120"}};
-    caliper_builder::acp::RunLimits lim;
-    lim.timeout_ms = 180000;
-    lim.max_output_bytes = 16u << 20;
-    const auto run = caliper_builder::acp::run_process(o, lim);
-    INFO("stderr tail: " << run.err.substr(run.err.size() > 4000 ? run.err.size() - 4000 : 0));
-    REQUIRE(run.error.ok());
-    if (!app_renderer_ready(run.err, run.status.code)) return;
-    CHECK(run.status.success());
-    CHECK(run.err.find("[ui] done") != std::string::npos);
-    // Both instruments were made from the person's origin, untitled: New
-    // Instrument takes no title (the start screen's command line no longer gives one).
-    std::vector<std::string> titles;
-    for (const auto& e : caliper_builder::read_journal(root + "/ws/journal/commands.jsonl").events)
-        if (e.name == "blueprint.new" && e.ok && e.origin == caliper_builder::CommandOrigin::ui)
-            titles.push_back(e.args.value("title", std::string()));
-    CHECK(titles == std::vector<std::string>{"Untitled", "Untitled"});
-}
-
-// Metrics in Sources, grouped by run, in the app's own data folder: twelve
-// runs in its metrics store, a new dashboard, the newest five runs closed
-// with Show all, the newest run opened and its loss made a series panel.
-// CALIPER_TEST_WINDOW sets the window size (1440x900) and CALIPER_TEST_SHOTS
-// a folder for the captures, metric-runs-<collapsed|expanded>-<W>x<H>.png.
-TEST_CASE("builder app: a panel from a metric of a run opened in Sources" * doctest::test_suite("app")) {
-    const char* exe = app_executable();
-    if (!exe) return;
-    const std::string root = app_root("builder-app-metric-runs");
-    std::string window = "1440x900", shots = root + "/shots";
-    if (const char* w = std::getenv(caliper_env::kTestWindow); w && *w) window = w;
-    if (const char* d = std::getenv(caliper_env::kTestShots); d && *d) shots = d;
-    std::uint64_t newest = 0;
-    {
-        caliper_host::MetricsStore store;
-        REQUIRE(store.open(root + "/data/metrics.duckdb"));
-        for (int i = 1; i <= 12; ++i) {
-            newest = store.begin_run("sweep", "lr-" + std::to_string(i));
-            for (int step = 0; step < 60; ++step) {
-                store.scalar(newest, "loss", step, 2.0 / (1.0 + 0.05 * i * step));
-                store.scalar(newest, "accuracy", step, 1.0 - 1.0 / (1.0 + 0.04 * i * step));
-            }
-            store.end_run(newest);
-        }
-        store.close();
-    }
-    const std::string run = std::to_string(newest), metric = "metric:" + run + "/loss";
-    const std::string script = "page landing; landing recent ws:OPEN; key enter; page blueprint; click page:new-instrument; pane source " + metric +
-                               "; wait 10; drag scroll:sources 0.5 2 to scroll:sources 0.5 -1; "
-                               "leave; wait 5; shot metric-runs-collapsed-" + window +
-                               "; click run:" + run + "; click source:" + metric +
-                               " 0.6 0.5; click primitive:series; pane focus series; wait 20; leave; wait 10; "
-                               "shot metric-runs-expanded-" + window + "; quit";
-    const auto result = run_app(exe, root, script, {{caliper_env::kWindowSize, window}, {caliper_env::kTestBlueprintUiShots, shots}});
-    INFO("stderr tail: " << result.err.substr(result.err.size() > 4000 ? result.err.size() - 4000 : 0));
-    REQUIRE(result.error.ok());
-    if (!app_renderer_ready(result.err, result.status.code)) return;
-    CHECK(result.status.success());
-    CHECK(result.err.find("[ui] done") != std::string::npos);
-    CHECK(std::filesystem::is_regular_file(shots + "/metric-runs-expanded-" + window + ".png"));
-    // The pane added the metric as a source and a series panel over it.
-    bool added = false, panel = false;
-    for (const auto& e : caliper_builder::read_journal(root + "/ws/journal/commands.jsonl").events) {
-        if (e.name == "source.add" && e.ok && e.args.value("catalog", std::string()) == metric) added = true;
-        if (e.name == "panel.create" && e.ok && e.args.value("primitive", std::string()) == "series") panel = true;
-    }
-    CHECK(added);
-    CHECK(panel);
-}
-
-// Pieces in Sources: two pieces in the workspace's pieces folder, a new
-// dashboard in build mode, and the row of one selected in the group Pieces.
-// CALIPER_TEST_WINDOW sets the window size (1440x900) and CALIPER_TEST_SHOTS
-// a folder for the capture, pieces-<W>x<H>.png.
-TEST_CASE("builder app: the workspace's pieces in Sources" * doctest::test_suite("app")) {
-    const char* exe = app_executable();
-    if (!exe) return;
-    const std::string root = app_root("builder-app-pieces");
-    std::string window = "1440x900", shots = root + "/shots";
-    if (const char* w = std::getenv(caliper_env::kTestWindow); w && *w) window = w;
-    if (const char* d = std::getenv(caliper_env::kTestShots); d && *d) shots = d;
-    auto piece = [&](const std::string& name, const std::string& manifest, const std::string& draw) {
-        const std::string dir = root + "/ws/pieces/" + name + "/1";
-        std::filesystem::create_directories(dir);
-        std::ofstream(dir + "/piece.toml") << manifest;
-        std::ofstream(dir + "/draw.wgsl") << draw;
-    };
-    piece("glow",
-          "name = \"glow\"\nversion = 1\ndescription = \"A soft glow over the panel\"\n\n"
-          "[draw]\ncamera = \"none\"\npasses = [{ kind = \"render\", fragment = \"shade\" }]\n",
-          "@fragment fn shade() -> @location(0) vec4<f32> { return vec4<f32>(0.2, 0.6, 1.0, 1.0); }\n");
-    piece("rings",
-          "name = \"rings\"\nversion = 1\ndescription = \"Rings around the selected item\"\n\n"
-          "[draw]\ncamera = \"orbit\"\npasses = [{ kind = \"render\", fragment = \"ring\" }]\n",
-          "@fragment fn ring() -> @location(0) vec4<f32> { return vec4<f32>(1.0, 0.8, 0.2, 1.0); }\n");
-    {
-        std::ofstream f(root + "/build.jsonl");
-        f << R"({"name":"blueprint.new","args":{"title":"Glow"}})" << "\n"
-          << R"({"name":"panel.create","args":{"id":"world","primitive":"scene","bind":{"scene":"live:model"}}})" << "\n"
-          << R"({"name":"program.create","args":{"id":"field","piece":{"name":"glow","from":"workspace"},"panel":"world"}})" << "\n"
-          << R"({"name":"instrument.save","args":{"id":"original"}})" << "\n"
-          << R"({"name":"instrument.open","args":{"id":"original"}})" << "\n";
-    }
-    const std::string key = "piece:workspace/glow@1";
-    const std::string script =
-        "page blueprint; click bar:build; pane source " + key +
-        "; click filter; type glow; click source:" + key + " 0.3 0.5; leave; shot pieces-" + window +
-        "; click actions:" + key + "; click piece:show; click piece:file:draw.wgsl; click piece:close; "
-        "menu source:" + key + "; click piece:fork; click piece:name; key cmd+a; type glow_local; click piece:confirm-fork; "
-        "pane source piece:workspace/glow_local@1; click actions:piece:workspace/glow_local@1; "
-        "click piece:remove; click piece:confirm-remove; click actions:" + key +
-        "; click piece:new; click piece:file:draw.wgsl; click piece:confirm-version; pane source piece:workspace/glow@2; "
-        "click actions:" + key + "; click piece:remove; click piece:confirm-remove; click piece:refusal; click piece:close; quit";
-    const auto result = run_app(exe, root, script,
-                                {{caliper_env::kCommandScript, root + "/build.jsonl"}, {caliper_env::kWindowSize, window},
-                                 {caliper_env::kTestBlueprintUiShots, shots}});
-    INFO("stderr tail: " << result.err.substr(result.err.size() > 4000 ? result.err.size() - 4000 : 0));
-    REQUIRE(result.error.ok());
-    if (!app_renderer_ready(result.err, result.status.code)) return;
-    CHECK(result.status.success());
-    CHECK(result.err.find("[ui] done") != std::string::npos);
-    CHECK(std::filesystem::is_regular_file(shots + "/pieces-" + window + ".png"));
-    CHECK(std::filesystem::is_regular_file(root + "/ws/pieces/glow/1/draw.wgsl"));
-    CHECK(std::filesystem::is_regular_file(root + "/ws/pieces/glow/2/draw.wgsl"));
-    CHECK_FALSE(std::filesystem::exists(root + "/ws/pieces/glow_local/1"));
-    std::vector<std::string> actions;
-    for (const auto& e : caliper_builder::read_journal(root + "/ws/journal/commands.jsonl").events) {
-        if (e.origin != caliper_builder::CommandOrigin::builder || e.name.rfind("piece.", 0) != 0) continue;
-        actions.push_back(e.ok ? e.name : e.error);
-    }
-    CHECK(actions == std::vector<std::string>{"piece.copy", "piece.remove", "piece.update", "piece.in_use"});
-}
-
-// Removing a panel from the dashboard page, outside build mode: the × on its
-// strip, Remove panel in its menu and ⌫ on the focused panel, each a
-// panel.remove from the ui origin that ⌘Z takes back. The dashboard has a
-// panel beside two tabs. CALIPER_TEST_WINDOW and CALIPER_TEST_SHOTS as above;
-// the capture is panel-remove-hover-<W>x<H>.png, the × on the hovered panel.
-TEST_CASE("builder app: a panel removed with its x, its menu and the delete key, and brought back with undo" *
-          doctest::test_suite("app")) {
-    const char* exe = app_executable();
-    if (!exe) return;
-    const std::string root = app_root("builder-app-remove-panel");
-    std::string window = "1440x900", shots = root + "/shots";
-    if (const char* w = std::getenv(caliper_env::kTestWindow); w && *w) window = w;
-    if (const char* d = std::getenv(caliper_env::kTestShots); d && *d) shots = d;
-    std::filesystem::create_directories(root + "/ws/data");
-    {
-        std::ofstream csv(root + "/ws/data/run42_metrics.csv");
-        csv << "step,loss,accuracy\n";
-        for (int i = 0; i < 100; ++i) csv << i << "," << 2.0 / (1 + i) << "," << i / 100.0 << "\n";
-    }
-    {
-        std::ofstream f(root + "/build.jsonl");
-        f << R"({"name":"data.import","args":{"paths":["data/run42_metrics.csv"],"run":true}})" << "\n"
-          << R"({"name":"blueprint.new","args":{"title":"Run 42"}})" << "\n"
-          << R"({"name":"source.add","args":{"id":"metrics","catalog":"table:run42_metrics"}})" << "\n"
-          << R"({"name":"panel.create","args":{"id":"curves","primitive":"series","bind":{"x":"metrics.step","y":["metrics.loss"]}}})"
-          << "\n"
-          << R"({"name":"panel.create","args":{"id":"accuracy","primitive":"series","bind":{"x":"metrics.step","y":["metrics.accuracy"]}}})"
-          << "\n"
-          << R"({"name":"panel.create","args":{"id":"rows","primitive":"table","bind":{"rows":"metrics"}}})" << "\n"
-          << R"({"name":"layout.set","args":{"layout":{"root":"main","nodes":[)"
-          << R"({"id":"main","split":"horizontal","ratio":0.6,"children":["curves","side"]},)"
-          << R"({"id":"side","split":"tabs","children":["accuracy","rows"]}]}}})" << "\n"
-          << R"({"name":"instrument.save","args":{"id":"run42-dashboard","overwrite":true}})" << "\n"
-          << R"({"name":"instrument.open","args":{"id":"run42-dashboard"}})" << "\n";
-    }
-    const std::string script =
-        "wait 60; page blueprint; wait 30; focus curves; wait 10; shot panel-remove-hover-" + window +
-        "; click remove:curves; wait 10; key cmd+z; wait 10; "
-        "menu panel:accuracy; wait 5; click menu:remove; wait 10; key cmd+z; wait 10; "
-        "focus curves; key backspace; wait 10; key cmd+z; wait 10; leave; wait 5; quit";
-    const auto result = run_app(exe, root, script,
-                                {{caliper_env::kCommandScript, root + "/build.jsonl"}, {caliper_env::kWindowSize, window},
-                                 {caliper_env::kTestBlueprintUiShots, shots}});
-    INFO("stderr tail: " << result.err.substr(result.err.size() > 4000 ? result.err.size() - 4000 : 0));
-    REQUIRE(result.error.ok());
-    if (!app_renderer_ready(result.err, result.status.code)) return;
-    CHECK(result.status.success());
-    CHECK(result.err.find("[ui] done") != std::string::npos);
-    CHECK(std::filesystem::is_regular_file(shots + "/panel-remove-hover-" + window + ".png"));
-    // Three removals from the person's ui origin, each taken back by ⌘Z.
-    std::vector<std::string> removed;
-    size_t undone = 0;
-    for (const auto& e : caliper_builder::read_journal(root + "/ws/journal/commands.jsonl").events) {
-        if (e.name == "panel.remove" && e.event == "do" && e.ok) {
-            CHECK(e.origin == caliper_builder::CommandOrigin::ui);
-            removed.push_back(e.args.value("id", std::string()));
-        }
-        if (e.event == "undo" && e.ok) ++undone;
-    }
-    CHECK(removed == std::vector<std::string>{"curves", "accuracy", "curves"});
-    CHECK(undone == 3);
-}
-
-TEST_CASE("builder app: non-closable panel and Lock Layout hide close controls and refuse removal" *
-          doctest::test_suite("app")) {
-    const char* exe = app_executable();
-    if (!exe) return;
-    const std::string root = app_root("builder-app-lock-closable");
-    std::string window = "1440x900", shots = root + "/shots";
-    if (const char* w = std::getenv(caliper_env::kTestWindow); w && *w) window = w;
-    if (const char* d = std::getenv(caliper_env::kTestShots); d && *d) shots = d;
-    std::filesystem::create_directories(root + "/ws/data");
-    {
-        std::ofstream csv(root + "/ws/data/run42_metrics.csv");
-        csv << "step,loss\n";
-        for (int i = 0; i < 40; ++i) csv << i << "," << 1.0 / (1 + i) << "\n";
-    }
-    {
-        std::ofstream f(root + "/build.jsonl");
-        f << R"({"name":"data.import","args":{"paths":["data/run42_metrics.csv"],"run":true}})" << "\n"
-          << R"({"name":"blueprint.new","args":{"title":"Lock Test"}})" << "\n"
-          << R"({"name":"source.add","args":{"id":"metrics","catalog":"table:run42_metrics"}})" << "\n"
-          << R"({"name":"panel.create","args":{"id":"curves","primitive":"series","closable":false,"bind":{"x":"metrics.step","y":["metrics.loss"]}}})"
-          << "\n"
-          << R"({"name":"panel.create","args":{"id":"rows","primitive":"table","bind":{"rows":"metrics"}}})" << "\n"
-          << R"({"name":"instrument.save","args":{"id":"lock-test","overwrite":true}})" << "\n"
-          << R"({"name":"instrument.open","args":{"id":"lock-test"}})" << "\n";
-    }
-    // 1) Non-closable `curves` ignores Delete/Backspace and exposes no remove:curves.
-    // 2) Clicking Lock Layout locks the instrument so even closable `rows` ignores Delete/Backspace.
-    // 3) Clicking Lock Layout again unlocks so `remove:rows` works and undo restores it.
-    const std::string script =
-        "wait 60; page blueprint; wait 30; focus curves; key backspace; wait 10; "
-        "click bar:lock; wait 10; focus rows; key backspace; wait 10; "
-        "click bar:lock; wait 10; click remove:rows; wait 10; key cmd+z; wait 10; leave; wait 5; quit";
-    const auto result = run_app(exe, root, script,
-                                {{caliper_env::kCommandScript, root + "/build.jsonl"}, {caliper_env::kWindowSize, window},
-                                 {caliper_env::kTestBlueprintUiShots, shots}});
-    INFO("stderr tail: " << result.err.substr(result.err.size() > 4000 ? result.err.size() - 4000 : 0));
-    REQUIRE(result.error.ok());
-    if (!app_renderer_ready(result.err, result.status.code)) return;
-    CHECK(result.status.success());
-    CHECK(result.err.find("[ui] done") != std::string::npos);
-    std::vector<std::string> removed;
-    std::vector<bool> lock_states;
-    for (const auto& e : caliper_builder::read_journal(root + "/ws/journal/commands.jsonl").events) {
-        if (e.name == "panel.remove" && e.event == "do" && e.ok)
-            removed.push_back(e.args.value("id", std::string()));
-        if (e.name == "layout.lock" && e.event == "do" && e.ok)
-            lock_states.push_back(e.args.value("locked", false));
-    }
-    CHECK(lock_states == std::vector<bool>{true, false});
-    CHECK(removed == std::vector<std::string>{"rows"});
+static std::vector<std::string> g_opened;   // the links that the test's opener was handed
+static bool record_link(const caliper_host::BrowserLink& link, std::string*) {
+    g_opened.push_back(link.url());
+    return true;
 }
 
 #ifdef __APPLE__
@@ -678,62 +213,96 @@ static std::string all_command_lines() {
     return all;
 }
 
-static std::string g_opened;   // what the test's opener was handed
-
 // The link of Open in browser carries a launch code, which a command line
 // would show to every local user (ps): it goes to the browser in this process,
 // and no process holds it on its command line. The system's opener would open
 // the person's browser, thus the test hands the link to its own.
 TEST_CASE("builder app: Open in browser's link reaches the browser with no process holding it on a command line") {
-    const std::string code = "opener_test_code_" + std::to_string((long)getpid()) + "_abcdefghijklmnop";
-    const std::string url = "http://127.0.0.1:7341/v0/blueprint?token=" + code + "&instrument=training-run";
+    caliper_host::AppApi api;
+    start_api(api, "builder-app-link-process");
+    std::string why;
+    const auto link = api.browser_link("training-run", &why);
+    REQUIRE_MESSAGE(link.has_value(), why);
+    const std::string code = query_value(link->url(), "token");
+    REQUIRE_FALSE(code.empty());
     REQUIRE(all_command_lines().find(code) == std::string::npos);
-    caliper_host::set_url_opener([](const std::string& link, std::string*) {
-        g_opened = link;
-        return true;
-    });
+    g_opened.clear();
+    caliper_host::set_url_opener(record_link);
     std::vector<pid_t> children(256);
     const int before = proc_listchildpids(getpid(), children.data(), (int)(children.size() * sizeof(pid_t)));
-    std::string why;
-    const bool opened = caliper_host::open_in_default_browser(url, &why);
+    const bool opened = caliper_host::open_in_default_browser(*link, &why);
     const int after = proc_listchildpids(getpid(), children.data(), (int)(children.size() * sizeof(pid_t)));
     const std::string lines = all_command_lines();
     caliper_host::set_url_opener(nullptr);
     CHECK(opened);
-    CHECK(g_opened == url);
+    CHECK(g_opened == std::vector<std::string>{link->url()});
     CHECK(after == before);
     CHECK(lines.find(code) == std::string::npos);
 }
 #endif
 
-// Open in browser hands the browser only a link of the viewer on this
-// machine's loopback API, in the characters such a link holds.
-TEST_CASE("builder app: only a link of the browser viewer on loopback goes to the browser") {
-    using caliper_host::viewer_link_openable;
-    CHECK(viewer_link_openable("http://127.0.0.1:7341/v0/blueprint?token=abc_DEF-123&instrument=training-run"));
-    CHECK_FALSE(viewer_link_openable("http://127.0.0.1:7341/v0/info?token=abc"));
-    CHECK_FALSE(viewer_link_openable("http://localhost:7341/v0/blueprint?token=abc"));
-    CHECK_FALSE(viewer_link_openable("https://127.0.0.1:7341/v0/blueprint?token=abc"));
-    CHECK_FALSE(viewer_link_openable("http://127.0.0.1:/v0/blueprint?token=abc"));
-    CHECK_FALSE(viewer_link_openable("http://127.0.0.1:123456/v0/blueprint?token=abc"));
-    CHECK_FALSE(viewer_link_openable("http://127.0.0.1:7341/v0/blueprint?token=abc&instrument=x;rm"));
-    CHECK_FALSE(viewer_link_openable("http://127.0.0.1:7341/v0/blueprint?token=a b"));
-    std::string why;
-    CHECK_FALSE(caliper_host::open_in_default_browser("file:///etc/hosts", &why));
-    CHECK(why == "not a link of Caliper Web");
-    // The instrument a link names is a workspace's instrument id: a lower-case letter,
-    // then lower-case letters, digits, _ or -, 64 at most; never . or ..
-    using caliper_host::viewer_instrument_id;
-    CHECK(viewer_instrument_id("training-run"));
-    CHECK(viewer_instrument_id("a_1"));
-    CHECK(viewer_instrument_id(std::string(64, 'a')));
-    const std::vector<std::string> bad_ids = {".", "..", "", "Run", "1run", "-run", "run.42", "run/42",
-                                              std::string(65, 'a')};
-    for (const std::string& bad : bad_ids) {
-        CHECK_FALSE_MESSAGE(viewer_instrument_id(bad), bad);
-        CHECK_FALSE_MESSAGE(viewer_link_openable("http://127.0.0.1:7341/v0/blueprint?token=abc&instrument=" + bad), bad);
+// The browser gets each link that the API issues, unchanged and one time. An
+// app that plays sound (CALIPER_AUDIO=1) says so in the link, which the page reads.
+TEST_CASE("builder app: Open in browser hands the browser the link that the API issues, with sound off and on") {
+    struct AudioEnv {
+        std::optional<std::string> before;
+        AudioEnv() {
+            if (const char* v = std::getenv(caliper_env::kAudio)) before = v;
+        }
+        ~AudioEnv() {
+            if (before) ::setenv(caliper_env::kAudio, before->c_str(), 1);
+            else ::unsetenv(caliper_env::kAudio);
+        }
+    } restore;
+    caliper_host::AppApi api;
+    start_api(api, "builder-app-link");
+    for (const bool sound : {false, true}) {
+        CAPTURE(sound);
+        ::setenv(caliper_env::kAudio, sound ? "1" : "0", 1);
+        std::string why;
+        const auto link = api.browser_link("training-run", &why);
+        REQUIRE_MESSAGE(link.has_value(), why);
+        g_opened.clear();
+        caliper_host::set_url_opener(record_link);
+        const bool opened = caliper_host::open_in_default_browser(*link, &why);
+        caliper_host::set_url_opener(nullptr);
+        CHECK_MESSAGE(opened, why);
+        REQUIRE(g_opened == std::vector<std::string>{link->url()});
+        const std::string& url = g_opened.front();
+        CHECK(query_value(url, "instrument") == "training-run");
+        CHECK(query_value(url, "audio") == (sound ? "1" : ""));
+        // The issued link opens the page of this API.
+        const std::string base = "http://127.0.0.1:";
+        REQUIRE(url.rfind(base, 0) == 0);
+        const size_t path = url.find('/', base.size());
+        REQUIRE(path != std::string::npos);
+        CHECK(http(std::atoi(url.c_str() + base.size()), "GET", url.substr(path)).status == 200);
     }
-    CHECK_FALSE(viewer_link_openable("http://127.0.0.1:7341/v0/blueprint?token=abc&instrument=run&instrument=.."));
+}
+
+// Only AppApi::browser_link() makes a link that the opener takes, and it makes
+// none without a running API or for a name that is not a workspace's instrument
+// id: a lower-case letter, then lower-case letters, digits, _ or -, 64 at most;
+// never . or ..
+TEST_CASE("builder app: only the API makes a link for the browser, and only for an instrument id") {
+    using caliper_host::BrowserLink;
+    static_assert(!std::is_default_constructible_v<BrowserLink>);
+    static_assert(!std::is_constructible_v<BrowserLink, std::string>);
+    static_assert(!std::is_constructible_v<BrowserLink, uint16_t, std::string, std::string, bool>);
+    caliper_host::AppApi api;
+    std::string why;
+    CHECK_FALSE(api.browser_link("training-run", &why).has_value());
+    CHECK(why == "Caliper API is not running");
+    start_api(api, "builder-app-link-ids");
+    for (const std::string& good : {std::string("training-run"), std::string("a_1"), std::string(64, 'a')})
+        CHECK_MESSAGE(api.browser_link(good, &why).has_value(), good);
+    const std::vector<std::string> bad_ids = {".", "..", "", "Run", "1run", "-run", "run.42", "run/42", "x;rm", "a b",
+                                              "run&audio=1", std::string(65, 'a')};
+    for (const std::string& bad : bad_ids) {
+        why.clear();
+        CHECK_FALSE_MESSAGE(api.browser_link(bad, &why).has_value(), bad);
+        CHECK_MESSAGE(why == "the instrument's id cannot be a link", bad);
+    }
 }
 
 // The browser's opener is started with the standard descriptors only: a
@@ -741,149 +310,60 @@ TEST_CASE("builder app: only a link of the browser viewer on loopback goes to th
 // socket's, never reaches it or the browser it starts.
 TEST_CASE("builder app: the browser's opener gets only the standard descriptors") {
     const std::string root = fresh_dir("builder-app-opener");
-    const std::string out = root + "/fds.txt";
+    const std::string out = root + "/fds";
+    // The writer closes the private FIFO after the complete listing.
+    REQUIRE(::mkfifo(out.c_str(), S_IRUSR | S_IWUSR) == 0);
     int p[2];
     REQUIRE(::pipe(p) == 0);
-    // Two descriptors without close-on-exec, as a careless one is, at numbers
-    // the child's own (the listing's directory) never take.
-    REQUIRE(::dup2(p[0], 57) == 57);
-    REQUIRE(::dup2(p[1], 58) == 58);
-    std::string why;
-    REQUIRE_MESSAGE(caliper_host::spawn_detached({"/bin/sh", "-c", "ls /dev/fd > '" + out + "'"}, &why), why);
-    std::string listed;
-    for (int i = 0; i < 200 && listed.find('\n') == std::string::npos; ++i) {
-        std::this_thread::sleep_for(std::chrono::milliseconds(50));
-        listed = std::filesystem::exists(out) ? read_text(out) : std::string();
-    }
-    ::close(57);
-    ::close(58);
+    // Leave space for the standard descriptors and the one ls opens for /dev/fd.
+    // F_DUPFD clears close-on-exec and never replaces another test's descriptor.
+    const int reader = ::fcntl(p[0], F_DUPFD, STDERR_FILENO + 2);
+    const int writer = ::fcntl(p[1], F_DUPFD, STDERR_FILENO + 2);
     ::close(p[0]);
     ::close(p[1]);
-    INFO("the child's descriptors: " << listed);
-    std::vector<std::string> fds;
-    {
-        std::istringstream in(listed);
-        for (std::string f; in >> f;) fds.push_back(f);
-    }
-    REQUIRE_FALSE(fds.empty());
-    CHECK(std::find(fds.begin(), fds.end(), "57") == fds.end());
-    CHECK(std::find(fds.begin(), fds.end(), "58") == fds.end());
-    for (const char* std_fd : {"0", "1", "2"}) CHECK(std::find(fds.begin(), fds.end(), std_fd) != fds.end());
+    std::string why;
+    const bool started = caliper_host::spawn_detached({"/bin/sh", "-c", R"(exec /bin/ls -1 /dev/fd > "$1")", "opener", out}, &why);
+    if (reader >= 0) ::close(reader);
+    if (writer >= 0) ::close(writer);
+    REQUIRE_MESSAGE(started, why);
+    std::ifstream listing(out);
+    std::vector<int> fds;
+    for (int fd; listing >> fd;) fds.push_back(fd);
+    REQUIRE(reader >= 0);
+    REQUIRE(writer >= 0);
+    CHECK(std::find(fds.begin(), fds.end(), reader) == fds.end());
+    CHECK(std::find(fds.begin(), fds.end(), writer) == fds.end());
+    for (int fd : {STDIN_FILENO, STDOUT_FILENO, STDERR_FILENO})
+        CHECK(std::find(fds.begin(), fds.end(), fd) != fds.end());
 }
 
-// Home from an instrument just made and saved: the start screen shows the
-// project marked open, and Enter on its row returns to the instrument, the
-// project's tab, while the start screen lists projects only.
-TEST_CASE("builder app: Home from a new instrument shows its project open, and opening the project returns to it" *
+TEST_CASE("builder app: Cancel leaves the proposed project off disk and out of recent projects" *
           doctest::test_suite("app")) {
     const char* exe = app_executable();
     if (!exe) return;
-    const char* offline = std::getenv(caliper_env::kAgentOffline);
-    REQUIRE_MESSAGE((offline && std::string(offline) == "1"), "run this test through ctest, which sets the switch");
-    const std::string root = fresh_dir("builder-app-home");
-    const std::string data = root + "/files", shots = root + "/shots";
-    for (const auto& d : {shots, root + "/data", root + "/apps"}) std::filesystem::create_directories(d);
-    write_parquet(data + "/run42_metrics.parquet",
-                  "SELECT range AS step, 0.1 + 2.0 * exp(-range / 50.0) AS loss FROM range(100)");
-    const std::string script =
-        "page landing; landing recent ws:OPEN; "
-        "key enter; page blueprint; tabs none; click empty:new-instrument; page blueprint; "
-        "click prop:blueprint.title; key cmd+a; type Training run; key enter; "
-        "drop " + data + "/run42_metrics.parquet; pane source table:run42_metrics; "
-        "click source:table:run42_metrics 0.6 0.5; click primitive:series; pane focus series; "
-        "key cmd+s; dialog Save Instrument; key enter; tab ready training-run; click page:home; page landing; "
-        "landing recent ws:OPEN; leave; shot home; "
-        "key enter; page blueprint; tabs training-run; tab training-run; quit";
-    caliper_builder::acp::SpawnOptions o;
-    o.argv = {exe, "--hidden", "--workspace", root + "/ws"};
-    o.env = {{caliper_env::kDataDir, root + "/data"},
-             {caliper_env::kUserInstrumentsDir, root + "/apps"},
-             {caliper_env::kWindowSize, "1440x900"},
-             {caliper_env::kAgentOffline, "1"},
-             {caliper_env::kTestBlueprintUi, script},
-             {caliper_env::kTestBlueprintUiShots, shots},
-             {caliper_env::kExitAfter, "150"}};
-    caliper_builder::acp::RunLimits lim;
-    lim.timeout_ms = 200000;
-    lim.max_output_bytes = 16u << 20;
-    const auto run = caliper_builder::acp::run_process(o, lim);
-    INFO("stderr tail: " << run.err.substr(run.err.size() > 4000 ? run.err.size() - 4000 : 0));
-    REQUIRE(run.error.ok());
-    if (!app_renderer_ready(run.err, run.status.code)) return;
-    CHECK(run.status.success());
-    CHECK(run.err.find("[ui] Projects lists recent ws:OPEN") != std::string::npos);
-    CHECK(run.err.find("[ui] the project tabs are training-run") != std::string::npos);
-    CHECK(run.err.find("[ui] selected project tab training-run") != std::string::npos);
-    CHECK(run.err.find("[ui] done") != std::string::npos);
-    CHECK(std::filesystem::is_regular_file(root + "/ws/instruments/training-run/training-run.blueprint.toml"));
-    CHECK(std::filesystem::is_regular_file(shots + "/home.png"));
-}
-
-// New Project asks "Save changes?" before it makes its folder, so Cancel
-// leaves nothing on disk.
-TEST_CASE("builder app: Open Project and New Project open their folder as the workspace and put it first in the recent "
-          "projects"
-#ifdef __APPLE__
-          " (F2 for Open Project)"
-#endif
-          * doctest::test_suite("app")) {
-    const char* exe = app_executable();
-    if (!exe) return;
     const std::string root = app_root("recent-projects");
-    // Another project with one instrument, for Open Project.
-    const std::string board = root + "/beta/instruments/board";
-    std::filesystem::create_directories(board);
-    std::ofstream(board + "/board.caliper.toml") << "[instrument]\nid = 'local.board'\nname = 'Board'\nversion = '1.0.0'\n"
-                                                    "kind = 'blueprint'\nblueprint = 'board.blueprint.toml'\n";
-    std::ofstream(board + "/board.blueprint.toml") << "caliper_blueprint = 4\n[instrument]\ntitle = 'Board'\n";
     const auto run = run_app(exe, root,
-        "page landing; landing recent ws:OPEN; "
-#ifdef __APPLE__
-        "key f2; "
-#else
-        "click button:open-project; "
-#endif
-        "landing choose " + root + "/beta; page blueprint; tabs board; tab board; click page:home; page landing; "
-        "landing recent beta:OPEN,ws; "
-        "click button:new-project; click new-project:name; type gamma; click new-project:location; type " + root +
-        "; click new-project:create; page blueprint; tabs none; click page:home; page landing; "
-        "landing recent gamma:OPEN,beta,ws; "
-        // New Project over unsaved changes asks first, and Cancel makes no folder.
-        "key enter; page blueprint; click empty:new-instrument; hold empty:new-instrument until canvas; click page:home; page landing; "
-        "click button:new-project; click new-project:name; type delta; click new-project:location; type " + root +
-        "; click new-project:create; save until; save cancel; page landing; landing recent gamma:OPEN,beta,ws; quit");
-    INFO("stderr tail: " << run.err.substr(run.err.size() > 4000 ? run.err.size() - 4000 : 0));
+        "setup dismiss; page landing; landing recent ws:OPEN; key enter; page blueprint; "
+        "press empty:new-instrument; item canvas present; press page:home; page landing; "
+        "press button:new-project; press new-project:name; type delta; press new-project:location; type " + root +
+        "; press new-project:create; save cancel; page landing; quit");
+    INFO(run.err);
     REQUIRE(run.error.ok());
-    if (!app_renderer_ready(run.err, run.status.code)) return;
-    CHECK(run.status.success());
-    CHECK(run.err.find("[ui] Projects lists recent beta:OPEN,ws") != std::string::npos);
-    CHECK(run.err.find("[ui] selected project tab board") != std::string::npos);
-    CHECK(run.err.find("[ui] the project tabs are none") != std::string::npos);
-    CHECK(run.err.find("[ui] Projects lists recent gamma:OPEN,beta,ws") != std::string::npos);
+    if (!caliper_test::app_renderer_ready(run.err, run.status.code)) return;
+    REQUIRE(run.status.success());
     CHECK(run.err.find("[ui] done") != std::string::npos);
-    CHECK(std::filesystem::is_directory(root + "/gamma"));
     CHECK(run.err.find("[save] Cancel: open delta is not done") != std::string::npos);
     CHECK_FALSE(std::filesystem::exists(root + "/delta"));
-    // The list's file in the app-data folder, newest first.
-    std::ifstream in(root + "/data/recent-projects.json");
-    std::stringstream text;
-    text << in.rdbuf();
-    const std::string list = text.str();
-    const size_t gamma = list.find("/gamma\""), beta = list.find("/beta\""), ws = list.find("/ws\"");
-    REQUIRE(gamma != std::string::npos);
-    REQUIRE(beta != std::string::npos);
-    REQUIRE(ws != std::string::npos);
-    CHECK(gamma < beta);
-    CHECK(beta < ws);
+    const auto recent = json::parse(read_text(root + "/data/recent-projects.json"));
+    const auto& projects = recent.at("projects");
+    REQUIRE(projects.size() == 1);
+    CHECK(projects.at(0).at("path") == root + "/ws");
 }
 
-// A project tab's menu holds the file actions that the start screen's
-// Inspector held (Open as Copy, Duplicate, Rename, Remove), with the same
-// dialogs and checks; a tab shows Original and unsaved as its marks.
-TEST_CASE("builder app: a project tab's file actions preserve the original and save edited copies" * doctest::test_suite("app")) {
+TEST_CASE("builder app: a workspace scan leaves edits available for undo and Save as Copy" * doctest::test_suite("app")) {
     const char* exe = app_executable();
     if (!exe) return;
-    const std::string root = app_root("saved-row-actions");
+    const std::string root = app_root("save-under-lock");
     caliper_host::BuiltInDemo demo;
     demo.id = "sample";
     demo.source_dir = root + "/source";
@@ -899,127 +379,51 @@ TEST_CASE("builder app: a project tab's file actions preserve the original and s
     REQUIRE_MESSAGE(caliper_host::materialize_demo_workspace(demo, root + "/demos", &workspace, &error), error);
     std::filesystem::copy(workspace, root + "/ws", std::filesystem::copy_options::recursive);
 
-    const auto extra = root + "/ws/instruments/meter/alternate.caliper.toml";
-    std::ofstream(extra) << "[instrument]\nid = 'sample.alternate'\nname = 'Alternate'\nversion = '1.0.0'\n"
-                            "kind = 'blueprint'\nblueprint = 'meter.blueprint.toml'\n";
-    const auto busy = root + "/lock-ready", held = root + "/lock-held", displayed = root + "/loading-shown";
-    const auto proposed = root + "/copy-proposed", taken = root + "/copy-taken";
+    const auto busy = root + "/lock-ready", held = root + "/lock-held", displayed = root + "/instrument-shown";
     const auto options = app_options(exe, root,
-        // The project opens in its workspace on its first tab, the bundled original. The
-        // alternate manifest is not a saved instrument: it has no tab and so no file actions.
-        "setup dismiss; page landing; key enter; page blueprint; tab meter; tabs meter; tab marks meter Original; "
-        "menu tab:meter; click tab-menu:open-copy; "
-        "dialog Open as Copy; type Racing Copy; touch " + proposed + "; wait-file " + taken + "; "
-        "key enter; dialog Open as Copy; key escape; menu tab:meter; click tab-menu:open-copy; "
-        "dialog Open as Copy; type Meter; key enter; dialog Open as Copy; key escape; "
-        "menu tab:meter; click tab-menu:open-copy; dialog Open as Copy; key enter; page blueprint; "
-        "tab meter_copy; click tab:meter; tab meter; click tab:meter_copy; tab meter_copy; "
-        "click bar:build; click prop:blueprint.description; type Tab edit; key enter; "
-        "click tab:meter; save cancel; tab meter_copy; click tab:meter; save save; tab meter; click tab:meter_copy; tab meter_copy; "
-        // Don't Save switches tabs. The focused race case in the page fixture
-        // controls when the pending navigation completes.
-        "click bar:build; click prop:blueprint.description; type Discard this; key enter; "
-        "click tab:meter; save dont-save; tab meter; click tab:meter_copy; tab meter_copy; "
-        "click page:home; page landing; key enter; page blueprint; tab meter_copy; "
-        "tab marks meter_copy none; tab ready meter_copy; menu tab:meter_copy; "
-        "click tab-menu:duplicate; dialog Duplicate; key enter; tab marks meter_copy_copy none; tab ready meter_copy_copy; "
-        "menu tab:meter_copy_copy; click tab-menu:rename; dialog Rename; type spare; key enter; tab marks spare none; tab ready spare; "
-        "menu tab:meter_copy; click tab-menu:duplicate; dialog Duplicate; key enter; tab marks meter_copy_copy_2 none; tab ready meter_copy_copy_2; "
-        "menu tab:spare; click tab-menu:remove; dialog Remove; key enter; "
-        "tabs meter,meter_copy,meter_copy_copy_2; worker idle; click tab:meter; tab meter; click bar:build; "
-        "click prop:blueprint.title; key cmd+a; type Edited Meter; key enter; tab marks meter Original · unsaved; "
-        // Home while another process holds the workspace's lock: the start screen
-        // lists no project instruments, so it has no loading state. Enter on the
-        // open project shows its page at once, with the loading cover until the
-        // page can read the instrument, and then the instrument with its marks.
-        "touch " + busy + "; wait-file " + held + "; click page:home; page landing; "
-        "key enter; page blueprint; hold load:cover until load:cover; touch " + displayed + "; "
-        "tab marks meter Original · unsaved; click bar:build; key cmd+z; "
-        "click page:home; page landing; key enter; page blueprint; tab marks meter Original; click bar:build; key cmd+shift+z; "
-        "click page:home; page landing; key enter; page blueprint; tab marks meter Original · unsaved; "
-        "click bar:build; key cmd+s; dialog Save as Copy; type edited; key enter; page blueprint; tab marks edited none; tab ready edited; "
-        "tab marks meter Original; click tab:meter; tab meter; click bar:build; click prop:blueprint.title; key cmd+a; "
-        "type Before Leave; key enter; tab marks meter Original · unsaved; click page:new-instrument; "
-        "save save; dialog Save as Copy; type retained; key enter; page blueprint; tab marks retained none; tab ready retained; quit");
-    using namespace caliper_builder::acp;
-    caliper_builder::Error spawn_error;
-    auto app = Process::spawn(options, &spawn_error);
-    REQUIRE_MESSAGE(app, spawn_error.message);
-    app->close_stdin();
-    // Read stderr events from the driver. EOF also ends the sequence when
-    // the app exits before a checkpoint.
-    std::thread stdout_reader([&] {
-        char bytes[4096];
-        size_t size = 0;
-        for (;;) {
-            const auto result = app->read_stdout(bytes, sizeof bytes, &size, -1);
-            if (result == IoStatus::eof || result == IoStatus::error) return;
-        }
-    });
-    std::optional<caliper_workspace::WorkspaceLock> lock;
-    std::string log, partial;
-    const std::string copy_event = "[ui] touch copy-proposed";
-    const std::string lock_event = "[ui] touch lock-ready";
-    const std::string cover_event = "[ui] touch loading-shown";
-    std::vector<std::string> events;
-    char bytes[4096];
-    size_t size = 0;
-    IoStatus read_status;
-    for (;;) {
-        read_status = app->read_stderr(bytes, sizeof bytes, &size, -1);
-        if (read_status == IoStatus::eof || read_status == IoStatus::error) break;
-        if (read_status != IoStatus::ok) continue;
-        log.append(bytes, size);
-        partial.append(bytes, size);
-        size_t newline;
-        while ((newline = partial.find('\n')) != std::string::npos) {
-            const std::string line = partial.substr(0, newline);
-            partial.erase(0, newline + 1);
-            if (line == copy_event) {
-                events.push_back(line);
-                std::error_code ec;
-                CHECK(std::filesystem::create_directory(root + "/ws/instruments/racing_copy", ec));
-                std::ofstream{taken};
-            } else if (line == lock_event) {
-                events.push_back(line);
-                std::error_code ec;
-                lock.emplace(root + "/ws", ec);
-                CHECK_FALSE(ec);
-                std::ofstream{held};
-            } else if (line == cover_event) {
-                events.push_back(line);
-                lock.reset();
-            } else if (line.rfind("[ui] stopped:", 0) == 0) {
-                ::kill(app->pid(), SIGTERM);
-            }
-        }
+        "setup dismiss; page landing; key enter; page blueprint; tab meter; worker idle; press bar:build; "
+        "press prop:blueprint.title; key cmd+a; type Edited Meter; key enter; tab marks meter Original · unsaved; "
+        // A scan waits for the other process. The open document and its
+        // controls must be visible before that process releases the lock.
+        "touch " + busy + "; wait-file " + held + "; press page:home; page landing; "
+        "key enter; page blueprint; item bar:build present; touch " + displayed + "; "
+        "tab marks meter Original · unsaved; press bar:build; key cmd+z; "
+        "tab marks meter Original; key cmd+shift+z; tab marks meter Original · unsaved; "
+        "press page:new-instrument; save save; dialog Save as Copy; key enter; "
+        "page blueprint; tab ready meter_copy; quit");
+    caliper_test::BlueprintApp app(options);
+    const bool lock_ready = app.until("[ui] touch lock-ready");
+    bool shown = false;
+    if (lock_ready) {
+        // Release the lock before teardown joins the scan, even on a script error.
+        std::error_code ec;
+        caliper_workspace::WorkspaceLock lock(root + "/ws", ec);
+        CHECK_FALSE(ec);
+        std::ofstream{held};
+        shown = app.until("[ui] touch instrument-shown");
     }
-    lock.reset();
-    if (read_status == IoStatus::error) ::kill(app->pid(), SIGTERM);
-    stdout_reader.join();
-    ExitStatus status;
-    REQUIRE(app->wait_for(-1, &status));
-    INFO(log);
-    if (!app_renderer_ready(log, status.code)) return;
-    REQUIRE(status.success());
-    REQUIRE(log.find("[ui] done") != std::string::npos);
-    CHECK(events == std::vector<std::string>{copy_event, lock_event, cover_event});
+    const auto run = app.finish();
+    INFO(run.err);
+    REQUIRE(run.error.ok());
+    if (!caliper_test::app_renderer_ready(run.err, run.status.code)) return;
+    REQUIRE(run.status.success());
+    REQUIRE(run.err.find("[ui] done") != std::string::npos);
+    CHECK(lock_ready);
+    CHECK(shown);
     const auto files = root + "/ws/instruments/";
     CHECK(read_text(files + "meter/meter.blueprint.toml") == original);
-    CHECK(std::filesystem::is_empty(files + "racing_copy"));
-    const auto journal = caliper_builder::read_journal(root + "/ws/journal/commands.jsonl");
-    std::vector<std::string> refused;
-    for (const auto& event : journal.events)
-        if (event.name == "instrument.copy" && !event.ok) refused.push_back(event.args.at("id").get<std::string>());
-    CHECK(refused == std::vector<std::string>{"racing_copy"});
-    CHECK(read_text(files + "meter_copy/meter_copy.blueprint.toml").find("Meter Copy") != std::string::npos);
-    CHECK(read_text(files + "meter_copy/meter_copy.blueprint.toml").find("Tab edit") != std::string::npos);
-    CHECK(read_text(files + "meter_copy/meter_copy.caliper.toml").find("Meter Copy") != std::string::npos);
-    CHECK(read_text(files + "meter_copy_copy_2/meter_copy_copy_2.blueprint.toml").find("Meter Copy Copy 2") != std::string::npos);
-    CHECK(read_text(files + "edited/edited.blueprint.toml").find("Edited Meter") != std::string::npos);
-    CHECK_FALSE(std::filesystem::exists(files + "meter_copy_copy"));
-    CHECK_FALSE(std::filesystem::exists(files + "spare"));
-    CHECK(read_text(files + "retained/retained.blueprint.toml").find("Before Leave") != std::string::npos);
+    CHECK(read_text(files + "meter_copy/meter_copy.blueprint.toml").find("Edited Meter") != std::string::npos);
+}
+
+// The driver acknowledges the press after the browser action closes the link file.
+// Reopen it for each handoff. A buffered reader can retain EOF after an append.
+static std::string browser_link(caliper_test::BlueprintApp& app, const std::string& file, int handoff) {
+    if (!app.until("[ui] pressed page:browser")) return {};
+    std::ifstream links(file);
+    std::string url;
+    for (int line = 1; line <= handoff; ++line)
+        if (!std::getline(links, url)) return {};
+    return url;
 }
 
 // Open in browser on a saved dashboard, in an app started without --api:
@@ -1036,52 +440,21 @@ TEST_CASE("builder app: Open in browser gives a browser session's link, with the
     if (!exe) return;
     const char* offline = std::getenv(caliper_env::kAgentOffline);
     REQUIRE_MESSAGE((offline && std::string(offline) == "1"), "run this test through ctest, which sets the switch");
-    const std::string root = fresh_dir("builder-app-browser");
-    const std::string shots = root + "/shots", link_file = root + "/link.txt", done = root + "/done";
-    for (const auto& d : {shots, root + "/data", root + "/apps"}) std::filesystem::create_directories(d);
+    const std::string root = app_root("builder-app-browser");
+    const std::string link_file = root + "/link.txt", done = root + "/done";
     saved_dashboard(root);
-    auto spawn = [&](bool hook, const std::string& script) {
-        caliper_builder::acp::SpawnOptions o;
-        o.argv = {exe, "--hidden", "--workspace", root + "/ws"};
-        o.env = {{caliper_env::kDataDir, root + "/data"},
-                 {caliper_env::kUserInstrumentsDir, root + "/apps"},
-                 {caliper_env::kWindowSize, "1440x900"},
-                 {caliper_env::kAgentOffline, "1"},
-                 {caliper_env::kCommandScript, root + "/build.jsonl"},
-                 {caliper_env::kTestBlueprintUi, script},
-                 {caliper_env::kTestBlueprintUiShots, shots},
-                 {caliper_env::kExitAfter, "150"}};
-        if (hook) o.env.push_back({caliper_env::kTestOpenUrl, link_file});
-        o.env_remove = {caliper_env::kApi};
-        caliper_builder::acp::RunLimits lim;
-        lim.timeout_ms = 200000;
-        lim.max_output_bytes = 16u << 20;
-        return caliper_builder::acp::run_process(o, lim);
-    };
-
-    // With the hook: the app runs on while the test opens the link.
-    caliper_builder::acp::RunResult run;
-    std::atomic<bool> ended{false};
-    std::thread app([&] {
-        run = spawn(true, "wait 60; page blueprint; wait 20; click page:browser; wait 20; leave; wait 5; shot browser; "
-                          "wait-file " + done + "; quit");
-        ended = true;
-    });
-    std::string url;
-    for (int i = 0; i < 1800 && url.empty() && !ended; ++i) {
-        std::ifstream in(link_file);
-        std::string line;
-        if (std::getline(in, line) && line.find("instrument=") != std::string::npos) url = line;
-        else std::this_thread::sleep_for(std::chrono::milliseconds(100));
-    }
+    caliper_test::BlueprintApp app(app_options(exe, root,
+        "page blueprint; tab ready run42-dashboard; press page:browser; wait-file " + done + "; quit",
+        {{caliper_env::kCommandScript, root + "/build.jsonl"}, {caliper_env::kTestOpenUrl, link_file}}));
+    const auto url = browser_link(app, link_file, 1);
     // The link: the blueprint page on loopback, for this dashboard.
     const std::string base = "http://127.0.0.1:";
     int port = 0;
     std::string token, session;
     if (!url.empty()) {
-        CHECK(url.rfind(base, 0) == 0);
+        REQUIRE(url.rfind(base, 0) == 0);
         port = std::atoi(url.c_str() + base.size());
-        CHECK(url.find("/v0/blueprint?") != std::string::npos);
+        REQUIRE(url.find("/v0/blueprint?") != std::string::npos);
         CHECK(query_value(url, "instrument") == "run42-dashboard");
         token = query_value(url, "token");   // the launch code
         // caliper_net::random_token() makes each token: 32 characters of
@@ -1126,10 +499,10 @@ TEST_CASE("builder app: Open in browser gives a browser session's link, with the
                    body).status == 401);
     }
     std::ofstream(done).close();
-    app.join();
-    INFO("stderr tail: " << run.err.substr(run.err.size() > 4000 ? run.err.size() - 4000 : 0));
+    const auto run = app.finish();
+    INFO(run.err);
     REQUIRE(run.error.ok());
-    if (!app_renderer_ready(run.err, run.status.code)) return;
+    if (!caliper_test::app_renderer_ready(run.err, run.status.code)) return;
     REQUIRE_FALSE(url.empty());
     CHECK(run.status.success());
     CHECK(run.err.find("[ui] done") != std::string::npos);
@@ -1143,15 +516,15 @@ TEST_CASE("builder app: Open in browser gives a browser session's link, with the
     // The tokens are never written to standard error or into Activity's lines.
     CHECK(run.err.find(token) == std::string::npos);
     if (!session.empty()) CHECK(run.err.find(session) == std::string::npos);
-    CHECK(std::filesystem::is_regular_file(shots + "/browser.png"));
 
     // Without the hook a hidden app opens nothing, says so, and starts no API.
     std::filesystem::remove(link_file);
-    const auto refused = spawn(false, "wait 60; page blueprint; wait 20; click page:browser; wait 20; quit");
-    INFO("stderr tail: " << refused.err.substr(refused.err.size() > 4000 ? refused.err.size() - 4000 : 0));
+    const auto refused = run_app(exe, root, "page blueprint; tab ready run42-dashboard; press page:browser; quit",
+                                 {{caliper_env::kCommandScript, root + "/build.jsonl"}});
+    INFO(refused.err);
     REQUIRE(refused.error.ok());
     CHECK(refused.status.success());
-    if (!app_renderer_ready(refused.err, refused.status.code)) return;
+    if (!caliper_test::app_renderer_ready(refused.err, refused.status.code)) return;
     CHECK(refused.err.find("[ui] done") != std::string::npos);
     CHECK(refused.err.find("[browser] not opened: the app runs hidden") != std::string::npos);
     CHECK(refused.out.find("[api] Caliper API on") == std::string::npos);
@@ -1168,61 +541,33 @@ TEST_CASE("builder app: the browser session ends at a new link, at the page's re
     if (!exe) return;
     const char* offline = std::getenv(caliper_env::kAgentOffline);
     REQUIRE_MESSAGE((offline && std::string(offline) == "1"), "run this test through ctest, which sets the switch");
-    const std::string root = fresh_dir("builder-app-browser-session");
+    const std::string root = app_root("builder-app-browser-session");
     const std::string link_file = root + "/link.txt";
-    for (const auto& d : {root + "/data", root + "/apps"}) std::filesystem::create_directories(d);
     saved_dashboard(root);
-    caliper_builder::acp::SpawnOptions o;
-    o.argv = {exe, "--hidden", "--workspace", root + "/ws"};
-    o.env = {{caliper_env::kDataDir, root + "/data"},
-             {caliper_env::kUserInstrumentsDir, root + "/apps"},
-             {caliper_env::kWindowSize, "1440x900"},
-             {caliper_env::kAgentOffline, "1"},
-             {caliper_env::kCommandScript, root + "/build.jsonl"},
-             {caliper_env::kTestOpenUrl, link_file},
-             {caliper_env::kTestBlueprintUi,
-              "wait 60; page blueprint; wait 20; click page:browser; wait-file " + root + "/first; click page:browser; "
-              "wait-file " + root + "/second; browser back; wait-file " + root + "/back; quit"},
-             {caliper_env::kExitAfter, "150"}};
-    o.env_remove = {caliper_env::kApi};
-    caliper_builder::acp::RunLimits lim;
-    lim.timeout_ms = 200000;
-    lim.max_output_bytes = 16u << 20;
-    caliper_builder::acp::RunResult run;
-    std::atomic<bool> ended{false};
-    std::thread app([&] {
-        run = caliper_builder::acp::run_process(o, lim);
-        ended = true;
-    });
-    // The nth link the app handed to the hook, once it is there; "" when the app ended first.
-    auto link = [&](size_t n) {
-        while (!ended) {
-            std::ifstream in(link_file);
-            std::vector<std::string> lines;
-            for (std::string line; std::getline(in, line);)
-                if (line.find("instrument=") != std::string::npos) lines.push_back(line);
-            if (lines.size() >= n) return lines[n - 1];
-            std::this_thread::sleep_for(std::chrono::milliseconds(100));
-        }
-        return std::string();
-    };
+    caliper_test::BlueprintApp app(app_options(exe, root,
+        "page blueprint; tab ready run42-dashboard; press page:browser; wait-file " + root +
+        "/first; press page:browser; wait-file " + root +
+        "/second; browser back; wait-file " + root + "/back; quit",
+        {{caliper_env::kCommandScript, root + "/build.jsonl"}, {caliper_env::kTestOpenUrl, link_file}}));
     int port = 0;
     auto open_session = [&](const std::string& url) {
-        port = std::atoi(url.c_str() + std::string("http://127.0.0.1:").size());
+        const std::string base = "http://127.0.0.1:";
+        REQUIRE(url.rfind(base, 0) == 0);
+        port = std::atoi(url.c_str() + base.size());
         const Answer a = http(port, "POST", "/v0/session",
                               "Authorization: Bearer " + query_value(url, "token") + "\r\nContent-Length: 0\r\n");
         return a.status == 200 ? json::parse(a.body, nullptr, false).value("token", std::string()) : std::string();
     };
     auto page = [&](const std::string& t) { return http(port, "GET", "/v0/blueprint", "Authorization: Bearer " + t + "\r\n").status; };
     std::string first, second;
-    const std::string first_link = link(1);
+    const std::string first_link = browser_link(app, link_file, 1);
     if (!first_link.empty()) {
         first = open_session(first_link);
         CHECK(first.size() == 32);
         CHECK(page(first) == 200);
     }
     std::ofstream(root + "/first").close();
-    const std::string second_link = link(2);
+    const std::string second_link = browser_link(app, link_file, 2);
     if (!second_link.empty()) {
         // The new link ended the first session; its code still opens the second.
         CHECK(page(first) == 401);
@@ -1233,18 +578,15 @@ TEST_CASE("builder app: the browser session ends at a new link, at the page's re
     }
     std::ofstream(root + "/second").close();
     if (!second.empty()) {
-        // Hang guard: bounds the wait for the driver's step, not a speed bar.
-        const auto end = std::chrono::steady_clock::now() + std::chrono::seconds(60);
-        while (page(second) == 200 && std::chrono::steady_clock::now() < end && !ended)
-            std::this_thread::sleep_for(std::chrono::milliseconds(50));
+        REQUIRE(app.until("[ui] the page came back from the browser"));
         CHECK(page(second) == 401);
         CHECK(http(port, "DELETE", "/v0/session", "Authorization: Bearer " + second + "\r\n").status == 401);
     }
     std::ofstream(root + "/back").close();
-    app.join();
-    INFO("stderr tail: " << run.err.substr(run.err.size() > 4000 ? run.err.size() - 4000 : 0));
+    const auto run = app.finish();
+    INFO(run.err);
     REQUIRE(run.error.ok());
-    if (!app_renderer_ready(run.err, run.status.code)) return;
+    if (!caliper_test::app_renderer_ready(run.err, run.status.code)) return;
     REQUIRE_FALSE(second.empty());
     CHECK(run.status.success());
     CHECK(run.err.find("[ui] done") != std::string::npos);
@@ -1265,13 +607,13 @@ TEST_CASE("builder app: Open in browser stops the API it started when no link is
     const std::string root = app_root("builder-app-browser-refused");
     saved_dashboard(root);
     const auto run = run_app(exe, root,
-                             "wait 60; page blueprint; wait 20; click page:browser; wait 20; files " + root +
+                             "page blueprint; tab ready run42-dashboard; press page:browser; files " + root +
                                  "/data api.json 0; quit",
                              {{caliper_env::kCommandScript, root + "/build.jsonl"},
                               {caliper_env::kTestOpenUrl, root + "/no-such-folder/link.txt"}});
-    INFO("stderr tail: " << run.err.substr(run.err.size() > 4000 ? run.err.size() - 4000 : 0));
+    INFO(run.err);
     REQUIRE(run.error.ok());
-    if (!app_renderer_ready(run.err, run.status.code)) return;
+    if (!caliper_test::app_renderer_ready(run.err, run.status.code)) return;
     CHECK(run.status.success());
     CHECK(run.err.find("[browser] Caliper API started on 127.0.0.1:") != std::string::npos);
     CHECK(run.err.find("[browser] Caliper API stopped on 127.0.0.1:") != std::string::npos);
@@ -1288,19 +630,13 @@ TEST_CASE("builder app: an agent's instrument.open of the dashboard on screen ke
     if (!exe) return;
     const std::string root = app_root("builder-app-active");
     saved_dashboard(root);
-    const std::string ready = root + "/ready", done = root + "/done";
-    caliper_builder::acp::RunResult run;
-    std::atomic<bool> ended{false};
-    std::thread app([&] {
-        run = run_app(exe, root, "wait 60; page blueprint; wait 30; touch " + ready + "; wait-file " + done + "; quit",
-                      {{caliper_env::kCommandScript, root + "/build.jsonl"}}, {"--api", "--api-port", "0"});
-        ended = true;
-    });
-    for (int i = 0; i < 1800 && !ended && !std::filesystem::exists(ready); ++i)
-        std::this_thread::sleep_for(std::chrono::milliseconds(100));
+    const std::string done = root + "/done";
+    caliper_test::BlueprintApp app(app_options(exe, root,
+        "page blueprint; tab ready run42-dashboard; tab run42-dashboard; wait-file " + done + "; quit",
+        {{caliper_env::kCommandScript, root + "/build.jsonl"}}, {"--api", "--api-port", "0"}));
     std::string before, after;
     bool opened = false;
-    if (std::filesystem::exists(ready)) {
+    if (app.until("[ui] selected project tab run42-dashboard")) {
         const json api = json::parse(read_text(root + "/data/api.json"), nullptr, false);
         const int port = api.is_object() ? api.value("port", 0) : 0;
         const std::string auth = "Authorization: Bearer " + (api.is_object() ? api.value("token", std::string()) : "") + "\r\n";
@@ -1322,80 +658,14 @@ TEST_CASE("builder app: an agent's instrument.open of the dashboard on screen ke
         after = status_of();   // a later frame than the one that ran the open
     }
     std::ofstream(done).close();
-    app.join();
-    INFO("stderr tail: " << run.err.substr(run.err.size() > 4000 ? run.err.size() - 4000 : 0));
+    const auto run = app.finish();
+    INFO(run.err);
     REQUIRE(run.error.ok());
-    if (!app_renderer_ready(run.err, run.status.code)) return;
+    if (!caliper_test::app_renderer_ready(run.err, run.status.code)) return;
     CHECK(before == "ACTIVE");
     CHECK(opened);
     CHECK(after == "ACTIVE");
     CHECK(run.status.success());
-    CHECK(run.err.find("[ui] done") != std::string::npos);
-}
-
-// An agent's new dashboard never ends the person's running instrument: on an
-// instrument library's page the blueprint opens in the session, the page stays, and
-// the app says so; Home, then F6 Dashboard on the landing, shows it. The
-// instrument is the first one with a library beside the app.
-TEST_CASE("builder app: an agent's new dashboard leaves the person's instrument page" * doctest::test_suite("app")) {
-    const char* exe = app_executable();
-    if (!exe) return;
-    const std::string root = app_root("builder-app-agent-instrument");
-    // An instrument with a library beside the app, whichever the build made: the host
-    // names none, so its id comes from its manifest.
-    std::string instrument;
-    std::error_code ec;
-    for (const auto& f : std::filesystem::directory_iterator(std::filesystem::path(exe).parent_path() / "instruments", ec)) {
-        if (!instrument.empty() || f.path().string().find(".caliper.toml") == std::string::npos) continue;
-        std::istringstream in(read_text(f.path().string()));
-        for (std::string line; std::getline(in, line) && instrument.empty();) {
-            const size_t q = line.find('"');
-            if (line.rfind("id", 0) == 0 && q != std::string::npos && line.find('"', q + 1) != std::string::npos)
-                instrument = line.substr(q + 1, line.find('"', q + 1) - q - 1);
-        }
-    }
-    if (instrument.empty()) {
-        std::printf("caliper_builder_app: the instrument page case is not run: no instrument with a library beside the app\n");
-        return;
-    }
-    const std::string results = root + "/results.jsonl";
-    std::ofstream(root + "/agent.jsonl")
-        << R"({"name":"blueprint.new","origin":"agent","args":{"title":"Agent board"}})" << "\n";
-    const auto run = run_app(exe, root,
-                             "page instrument; wait-file " + results + "; page instrument; leave; "
-                             "shot instrument; click page:home; page landing; key enter; page blueprint; item bar:build present; shot back; quit",
-                             {{caliper_env::kAutolaunch, instrument},
-                              {caliper_env::kCommandScript, root + "/agent.jsonl"},
-                              {caliper_env::kCommandResults, results}});
-    INFO("stderr tail: " << run.err.substr(run.err.size() > 4000 ? run.err.size() - 4000 : 0));
-    REQUIRE(run.error.ok());
-    if (!app_renderer_ready(run.err, run.status.code)) return;
-    CHECK(run.status.success());
-    CHECK(read_text(results).find("\"ok\":true") != std::string::npos);
-    CHECK(run.err.find("[blueprint] an agent opened Agent board; the instrument's page stays") != std::string::npos);
-    CHECK(run.err.find("[ui] done") != std::string::npos);
-}
-
-// The saved instrument identifies the link. The browser follows the open instrument
-// and the page reports that behavior after the title changes.
-TEST_CASE("builder app: with unsaved changes the page says the browser shows the open instrument" *
-          doctest::test_suite("app")) {
-    const char* exe = app_executable();
-    if (!exe) return;
-    const std::string root = app_root("builder-app-browser-note");
-    saved_dashboard(root);
-    const std::string link = root + "/link.txt";
-    const auto run = run_app(exe, root,
-                             "page blueprint; browser note none; click page:browser; wait-file " + link +
-                                 "; browser note none; click bar:build; click prop:blueprint.title; key cmd+a; "
-                                 "type Run 43; key enter; browser note the browser shows the open instrument; "
-                                 "leave; shot note; quit",
-                             {{caliper_env::kCommandScript, root + "/build.jsonl"}, {caliper_env::kTestOpenUrl, link}});
-    INFO("stderr tail: " << run.err.substr(run.err.size() > 4000 ? run.err.size() - 4000 : 0));
-    REQUIRE(run.error.ok());
-    if (!app_renderer_ready(run.err, run.status.code)) return;
-    CHECK(run.status.success());
-    CHECK(run.err.find("[ui] the browser note is \"the browser shows the open instrument\"") != std::string::npos);
     CHECK(run.err.find("[ui] done") != std::string::npos);
 }
 

@@ -216,13 +216,13 @@ copies = [
 
 [limit.workspace_query_paging]
 summary = "Cursor-paged streaming for workspace SQL queries in place of a fixed row cap."
-source = "Db::query streams DuckDB chunks with zero-based cursor, total_rows, and next_cursor pagination."
+source = "ReadDb::query streams DuckDB chunks with zero-based cursor, total_rows, and next_cursor pagination."
 status = "active"
 class = "result_cap"
 derive = { rule = "cursor_paging" }
 copies = [
     { file = "src/core/loaders/query.h", pattern = 'std::optional<uint64_t> next_cursor;' },
-    { file = "src/core/loaders/db.cpp", pattern = 'QueryResult Db::query\(const std::string& sql, uint64_t row_limit, uint32_t timeout_ms, uint64_t cursor\)' },
+    { file = "src/core/loaders/db.cpp", pattern = 'QueryResult ReadDb::query\(const std::string& sql, uint64_t row_limit, uint32_t timeout_ms, uint64_t cursor,\s+JobControl\* control\)' },
     { file = "src/core/session/session_catalog.cpp", pattern = '\{"next_cursor", next_cursor_json\}' },
 ]
 
@@ -577,17 +577,6 @@ copies = [
     { file = "src/core/platform/subprocess.h", pattern = 'int timeout_ms = (?P<value>\d+);' },
 ]
 
-[limit.mcp_command_approval_timeout_ms]
-summary = "Maximum wait in milliseconds for a Caliper MCP command call that waits on approval."
-source = "Sum of the 120 s approval hold in Caliper API plus 10 s transport margin."
-status = "active"
-class = "wait"
-value = 130000
-copies = [
-    { file = "src/agent/mcp/app_client.h", pattern = 'int command_timeout_ms = (?P<value>\d+);' },
-    { file = "src/agent/mcp/server.h", pattern = 'int command_timeout_ms = (?P<value>\d+);' },
-]
-
 [limit.mcp_connect_timeout_ms]
 summary = "TCP connect timeout in milliseconds for loopback HTTP calls from Caliper MCP."
 source = "Bounded loopback socket connect limit in HttpLimits."
@@ -596,17 +585,6 @@ class = "wait"
 value = 2000
 copies = [
     { file = "src/agent/mcp/loopback_http.h", pattern = 'int connect_timeout_ms = (?P<value>\d+);' },
-]
-
-[limit.api_approval_wait_ms]
-summary = "Maximum hold in milliseconds while Caliper API waits for user approval of a command."
-source = "Two-minute user approval hold defined by Caliper API and CommandServer."
-status = "active"
-class = "wait"
-value = 120000
-copies = [
-    { file = "src/app/api/api_server.h", pattern = 'int command_approval_wait_ms = (?P<value>\d+);' },
-    { file = "src/core/session/command_server.h", pattern = 'approval_wait\{(?P<value>\d+)\};' },
 ]
 
 [limit.api_command_timeout_ms]
@@ -999,16 +977,6 @@ copies = [
     { file = "src/core/session/session.h", pattern = 'idle\{30 \* 60 \* 1000\};' },
 ]
 
-[limit.app_capture_timeout_s]
-summary = "Maximum wait in seconds for a frame readback before capture.frame fails."
-source = "Five-second capture hang guard in AppSession::Options."
-status = "active"
-class = "wait"
-value = 5
-copies = [
-    { file = "src/app/builder/app_session.h", pattern = 'double capture_timeout_s = (?P<value>\d+)\.0;' },
-]
-
 [limit.live_net_attach_wait_ms]
 summary = "Maximum wait in milliseconds for caliper_core_live_attach_url to contact a stream server."
 source = "Two-second attach timeout documented in sdk/c/include/caliper/live.h and src/runtime/live/live_core.cpp."
@@ -1132,6 +1100,7 @@ value = 63
 copies = [
     { file = "sdk/c/include/caliper/live_net.h", pattern = '#define CALIPER_NET_NAME_MAX\s+(?P<value>\d+)u' },
     { file = "sdk/python/caliper/_wire_frame.py", pattern = '^NAME_MAX = (?P<value>\d+)$' },
+    { file = "sdk/python/caliper/_controls_types.py", pattern = '^NAME_MAX = (?P<value>\d+)$' },
     { file = "sdk/python/caliper/_interpret_protocol.py", pattern = '^VIEW_NAME_MAX = (?P<value>\d+)$' },
     { file = "src/core/blueprint/control.h", pattern = 'kTargetNameBytes = (?P<value>\d+);' },
     { file = "src/runtime/scene/scene.h", pattern = 'kMaxLabelBytes = (?P<value>\d+);' },
@@ -5147,16 +5116,6 @@ copies = [
     { file = "src/runtime/catalog_providers/metrics_catalog.h", pattern = 'int refresh_ms = (?P<value>\d+);' },
 ]
 
-[limit.approval_cards_read_interval_s]
-summary = "Minimum interval in seconds between reads of the pending approval queue."
-source = "0.1-second UI poll interval in src/app/builder/approval_cards.h."
-status = "active"
-class = "tuning"
-value = 0.1
-copies = [
-    { file = "src/app/builder/approval_cards.h", pattern = 'static constexpr double kReadInterval = (?P<value>\d+\.\d+);' },
-]
-
 [limit.frame_log_max_lines]
 summary = "Maximum frame-timing CSV lines written by the diagnostic frame logger before stop."
 source = "20,000-line diagnostic log cap (~5.5 minutes at 60 Hz) in src/app/shell/frame_log.h."
@@ -5673,16 +5632,6 @@ copies = [
     { file = "sdk/python/caliper/agent/agent.py", pattern = '^CLOSE_WAIT_S = (?P<value>[0-9.]+)$' },
 ]
 
-[limit.agent_api_call_timeout_s]
-summary = "HTTP read timeout in seconds for Caliper AI calls to Caliper API."
-source = "Equals the 120 s user approval wait in Caliper App plus 10 s execution headroom."
-status = "active"
-class = "wait"
-value = 130.0
-copies = [
-    { file = "sdk/python/caliper/agent/caliper_api.py", pattern = '^CALL_TIMEOUT_S = (?P<value>[0-9.]+)$' },
-]
-
 [limit.agent_api_connect_timeout_s]
 summary = "Loopback TCP connect timeout in seconds for Caliper AI requests to Caliper API."
 source = "Bounds local connection setup in `sdk/python/caliper/agent/caliper_api.py`."
@@ -6026,37 +5975,7 @@ copies = [
     { file = "sdk/python/caliper/_programs.py", pattern = '^_OUTPUT_CONTROL_MAX = (?P<value>\d+)\b' },
 ]
 
-[limit.py_interp_safetensors_header_bytes]
-summary = "Maximum JSON header size accepted when inspecting a local safetensors shard."
-source = "Checkpoint admission bound in `sdk/python/caliper/interp/_admission.py` before weight allocation."
-status = "active"
-class = "input_safety"
-value = "4 MiB"
-copies = [
-    { file = "sdk/python/caliper/interp/_admission.py", pattern = 'header_limit = 4 \* 1024 \* 1024$' },
-]
-
-[limit.py_interp_safetensors_max_shards]
-summary = "Maximum local safetensors shard files admitted for one interpretability model."
-source = "Shard count check in `sdk/python/caliper/interp/_admission.py`."
-status = "active"
-class = "input_safety"
-value = 64
-copies = [
-    { file = "sdk/python/caliper/interp/_admission.py", pattern = 'if not files or len\(files\) > (?P<value>\d+):' },
-]
-
-[limit.py_interp_safetensors_max_entries]
-summary = "Maximum tensor header entries accepted inside one safetensors shard."
-source = "Header entry check in `sdk/python/caliper/interp/_admission.py`."
-status = "active"
-class = "input_safety"
-value = 4096
-copies = [
-    { file = "sdk/python/caliper/interp/_admission.py", pattern = 'if type\(entries\) is not dict or len\(entries\) > (?P<value>\d+):' },
-]
-
-[limit.py_interp_checkpoint_bytes]
+[limit.py_inference_checkpoint_bytes]
 summary = "Maximum JSON metadata size for a hosted inference checkpoint in Caliper Py."
 source = "Bounds checkpoint metadata reads in `sdk/python/caliper/_inference_checkpoint.py`."
 status = "active"
@@ -6066,7 +5985,7 @@ copies = [
     { file = "sdk/python/caliper/_inference_checkpoint.py", pattern = '^CHECKPOINT_BYTES = 4 \* 1024 \* 1024$' },
 ]
 
-[limit.py_interp_checkpoint_values]
+[limit.py_inference_checkpoint_values]
 summary = "Maximum JSON values visited in hosted inference checkpoint metadata."
 source = "Bounds metadata tree traversal in `sdk/python/caliper/_inference_checkpoint.py`."
 status = "active"
@@ -7043,16 +6962,6 @@ class = "tuning"
 derive = { rule = "derived", blocked_s = 0.05, idle_s = 1.0 }
 copies = [
     { file = "sdk/python/caliper/interp/_hosted.py", pattern = 'timeout=0\.05 if blocked else 1\.0\)' },
-]
-
-[limit.py_interp_admission_overhead_bytes]
-summary = "Reserve added to safetensors weight size during interpretability model admission."
-source = "Covers loader metadata, tokenizer buffers, and allocator headroom in `sdk/python/caliper/interp/_admission.py`."
-status = "active"
-class = "tuning"
-value = "512 MB"
-copies = [
-    { file = "sdk/python/caliper/interp/_admission.py", pattern = '512_000_000, "model load admission"' },
 ]
 
 [limit.py_interp_trace_validation_thresholds]

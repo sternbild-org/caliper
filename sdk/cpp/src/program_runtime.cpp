@@ -27,7 +27,7 @@
 #include <utility>
 #include <vector>
 
-#if defined(__APPLE__)
+#if defined(CALIPER_CPP_PRODUCER_DYLIB)
 #include <dlfcn.h>
 #endif
 
@@ -79,7 +79,7 @@ struct ProducerApi {
     uint64_t (*buffer_length)(void*) = nullptr;
 };
 
-#if defined(__APPLE__)
+#if defined(CALIPER_CPP_PRODUCER_DYLIB)
 void producer_loader_anchor() {}
 #endif
 
@@ -96,7 +96,7 @@ bool load_producer_api(std::string* err_out) {
     std::lock_guard<std::mutex> lk(loader_mu());
     if (g_loaded.load(std::memory_order_relaxed)) return true;
 
-#if defined(__APPLE__)
+#if defined(CALIPER_CPP_PRODUCER_DYLIB)
     std::vector<std::string> candidates;
     Dl_info info{};
     if (dladdr(reinterpret_cast<const void*>(&producer_loader_anchor), &info) && info.dli_fname) {
@@ -165,7 +165,7 @@ bool load_producer_api(std::string* err_out) {
     g_loaded.store(true, std::memory_order_release);
     return true;
 #else
-    if (err_out) *err_out = "The GPU producer runtime is only supported on Apple Metal.";
+    if (err_out) *err_out = "The GPU producer runtime is unavailable on this platform.";
     return false;
 #endif
 }
@@ -892,7 +892,7 @@ struct ProgramManager::Impl {
         if (!pub.view.device.uses_buffer_object() || !pub.view.native_handle) {
             *err_out = make_prog_error(caliper_codes::kProgramImportRefused,
                                        "Tensor '" + name +
-                                           "' is not on Metal; the producer runtime imports Metal buffers in place.");
+                                           "' has no device buffer for the producer to import in place.");
             return false;
         }
         if (!pub.view.is_contiguous()) {
