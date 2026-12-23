@@ -187,10 +187,18 @@ struct WsUrl {
 };
 bool parse_ws_url(const std::string& url, WsUrl* out, std::string* err);
 
-struct CloseRequest {
-    uint16_t code;
+struct CloseStatus {
+    uint16_t code = 0;
     std::string reason;
 };
+
+// The cause of an end that has no close frame of the peer. A socket error gives
+// its own text. The Python sender has the same texts (sdk/python/caliper/_net.py).
+inline constexpr char kCauseNoAnswer[] = "the peer did not complete the close";
+inline constexpr char kCauseNotReading[] = "the peer stopped reading the socket output";
+inline constexpr char kCauseNoCloseFrame[] = "the peer closed the connection without a close frame";
+inline constexpr char kCauseNotAwaited[] = "the close did not wait for the peer";
+inline constexpr char kCauseAborted[] = "output aborted";
 
 enum class Delivery { Lost, Sent };
 
@@ -212,13 +220,16 @@ struct Event {
     HttpRequest request;        // Request
     Bytes data;                 // Message, Pong
     bool binary = true;         // Message: false for a text message
-    uint16_t code = 0;          // Closed: the close code (the peer's, or the one
-                                // this side sent; 1005, 1006 as above)
+    uint16_t code = 0;          // Closed: the close code of the peer, or the one that this
+                                // side sent, also when the peer sent no close frame
+                                // (peer_close tells which; 1005, 1006 as above)
     std::string reason;         // Closed: the close reason, or what went wrong locally
     int http_status = 0;        // Closed (client): the status of a refused upgrade
                                 // (403, ...), 0 when the upgrade was not refused
     bool initiated_here = false;   // Closed: this side started the close
-    std::optional<CloseRequest> requested;  // First local decision, even after a socket error.
+    std::optional<CloseStatus> requested;   // First local decision, even after a socket error.
+    CloseStatus peer_close;     // Closed: the close frame of the peer. Without one, 1006 and
+                                // the cause of the end (RFC 6455 section 7.1.5)
     Delivery delivery = Delivery::Lost;     // Sent: the socket took all output. No peer receipt.
     size_t unsent_bytes = 0;
 };

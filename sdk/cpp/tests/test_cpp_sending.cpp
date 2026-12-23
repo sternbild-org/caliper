@@ -1747,7 +1747,13 @@ TEST_CASE("regression: ControlsState::step() periodically broadcasts run.step an
     CHECK(close_done.get() == 18);
     const auto end = sess.last_close();
     REQUIRE(end);
-    CHECK(end->reason == CALIPER_NET_BYE_NORMAL);
+    CHECK(end->connection > 0);
+    REQUIRE(end->requested);
+    CHECK(end->requested->code == CALIPER_NET_CLOSE_NORMAL);
+    CHECK(end->requested->reason == CALIPER_NET_BYE_NORMAL);
+    CHECK(end->code == CALIPER_NET_CLOSE_NORMAL);   // The close frame of the viewer.
+    CHECK(end->reason.empty());
+    CHECK(end->initiated_here);
     CHECK(end->sent);
     CHECK(end->unsent_bytes == 0);
 }
