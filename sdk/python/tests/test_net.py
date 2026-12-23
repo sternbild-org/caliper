@@ -58,6 +58,13 @@ def mode(request, monkeypatch):
 
 
 @pytest.fixture
+def no_heartbeat(monkeypatch):
+    """No PING falls due. Name this fixture before `server` in a test whose peer stops its
+    reader: that peer answers no PING, and the heartbeat could end the link before the event under test."""
+    monkeypatch.setattr(w, "PING_INTERVAL_MS", 2**31 - 1)   # the largest interval that both senders take
+
+
+@pytest.fixture
 def server(mode):
     s = caliper.serve(port=0)
     assert (type(s).__name__ == "NativeServer") == (mode == "native")
@@ -2485,10 +2492,11 @@ async def _overflow_with_sessions_held(server, show, attach, ping, monkeypatch):
     return peak, stats["producer"].get("overflow_closed", 0), len(stats["connections"])
 
 
-def test_control_queue_is_bounded_for_a_peer_that_never_reads(server, mode, monkeypatch, request):
+def test_control_queue_is_bounded_for_a_peer_that_never_reads(no_heartbeat, server, mode, monkeypatch, request):
     """A viewer sends requests for an unknown session and PINGs. It reads no
     application data during the flood. The server closes with code 1008 at the
-    queue cap, and training calls keep returning."""
+    queue cap, and training calls keep returning. In the native mode the server
+    fills the queue first, and a request of the viewer passes the cap."""
     limit = _net.MAX_CONTROL_FRAMES
     W = torch.randn(64, 64)
     attach = w.encode(w.Attach("no-such-session"))
@@ -2522,6 +2530,19 @@ def test_control_queue_is_bounded_for_a_peer_that_never_reads(server, mode, monk
             connections = stats["connections"]
             peak = max(peak, max((c["control_frames"] for c in connections), default=0))
             return bool(connections) and not retired.done() and not stats["producer"].get("overflow_closed", 0)
+
+        def fill():
+            """Queue control frames up to the last place. The replies to the requests of a flood
+            alone can need longer than the socket permits for a blocked write (write_timeout_ms in
+            src/protocol/net/ws.h), and then that limit ends the link in place of the cap."""
+            pong = w.encode(w.Pong(0))
+            while True:
+                conn, = server.stats()["connections"]
+                room = limit - conn["control_frames"]
+                if room <= 0:
+                    return
+                for _ in range(room):
+                    assert server.nio.send(conn["id"], pong)
 
         async def flood():
             await viewer.ws.send(ping)
@@ -2557,6 +2578,7 @@ def test_control_queue_is_bounded_for_a_peer_that_never_reads(server, mode, monk
                             if held:
                                 break
                         if held and pending():
+                            await asyncio.to_thread(fill)
                             sending = asyncio.create_task(flood())
                             try:
                                 while not sending.done() and pending():
