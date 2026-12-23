@@ -416,7 +416,7 @@ struct BlueprintPage::Impl {
     struct ChatDraft {
         WidgetChatRequest request;
         cb::ContextBundleRead read;
-        std::optional<cb::OpenBlueprint> open;
+        std::shared_ptr<const cb::OpenBlueprint> open;
     };
     std::optional<ChatDraft> draft;
 
@@ -468,7 +468,8 @@ struct BlueprintPage::Impl {
                 if (!chat || !bound) return;
                 cb::ContextBundleOptions bo;
                 bo.vision = false;
-                draft = ChatDraft{r, cb::read_context_bundle(*bound, r.target.to_builder(), bo), bound->open_blueprint()};
+                draft = ChatDraft{r, cb::read_context_bundle(*bound, r.target.to_builder(), bo),
+                                  frame ? frame->editor.document : nullptr};
             };
             widget = std::make_unique<InlineWidget>(std::move(o));
             widget->attach(*runtime);
