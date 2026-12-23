@@ -3622,12 +3622,12 @@ copies = [
 
 [limit.piece_ui_vector_batch_triangles_max]
 summary = "Maximum triangles submitted in one ImDrawList::PrimReserve call from a 2-D vector surface."
-source = "16,384 triangles (at most 49,152 vertices) in src/runtime/interface_engine/ui_vector.h stays safely below the 16-bit ImDrawIdx 65,535 ceiling while AllowVtxOffset splits batches."
+source = "16,384 triangles (at most 49,152 vertices) in src/runtime/interface_engine/ui_vector_batch.cpp stays safely below the 16-bit ImDrawIdx 65,535 ceiling while AllowVtxOffset splits batches."
 status = "active"
 class = "input_safety"
 value = 16384
 copies = [
-    { file = "src/runtime/interface_engine/ui_vector.h", pattern = 'kVectorBatchTrianglesMax = (?P<value>\d+);' },
+    { file = "src/runtime/interface_engine/ui_vector_batch.cpp", pattern = 'kVectorBatchTrianglesMax = (?P<value>\d+);' },
 ]
 
 [limit.line_diff_max_cells]

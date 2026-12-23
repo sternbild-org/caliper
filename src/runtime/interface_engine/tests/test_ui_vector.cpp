@@ -1447,97 +1447,58 @@ TEST_CASE("ui_vector: 180-deg hairpins, single-point/coincident strokes, no-op q
     }
 }
 
-TEST_CASE("ui_vector: batching without AllowVtxOffset clamps safely below 65536 and exact 49152 boundary") {
+TEST_CASE("ui_vector: a stroke fills one batch of 49152 vertices exactly, and a longer one crosses into the next batch") {
     static_assert(sizeof(ImDrawIdx) == 2, "ImDrawIdx must remain 16-bit");
 
-    // 1. HeadlessVectorImGui(false): AllowVtxOffset clear -> clamps cleanly at <= 65535 vertices.
-    {
-        HeadlessVectorImGui env(false);
-        ImDrawList* dl = env.begin_window();
-        REQUIRE((dl->Flags & ImDrawListFlags_AllowVtxOffset) == 0);
+    // Exact 49,152 vertices of one batch, and a split in one stroke at 49,152 of 49,348 vertices, with AllowVtxOffset.
+    HeadlessVectorImGui env(true);
+    ImDrawList* dl = env.begin_window();
+    caliper_ui::VectorSurface surface;
+    caliper_ui::VectorPointerScreen ptr;
+    surface.begin(dl, ImVec2(0, 0), ImVec2(1280, 720), ImVec2(0, 0), ptr);
 
-        caliper_ui::VectorSurface surface;
-        caliper_ui::VectorPointerScreen ptr;
-        surface.begin(dl, ImVec2(0, 0), ImVec2(1280, 720), ImVec2(0, 0), ptr);
+    caliper_ui::StrokeOptions sopts;
+    sopts.cap = caliper_ui::LineCap::Round;
+    sopts.anti_aliased = false;
 
-        const int vtx_before = dl->VtxBuffer.Size;
-        caliper_ui::FillOptions opts;
-        opts.anti_aliased = false;
-        // 20,000 non-AA rects = 80,000 attempted vertices (> 65,535).
-        for (int i = 0; i < 20000; ++i) {
-            surface.rect_filled(10.0f, 10.0f, 4.0f, 4.0f, IM_COL32(200, 220, 255, 255), opts);
+    // 256 single-point round dots at radius 2000 -> 256 * 64 tris = 16,384 tris = 49,152 verts exact.
+    surface.begin_path();
+    for (std::size_t i = 0; i < 256u; ++i)
+        REQUIRE(surface.move_to(static_cast<float>(i), 10.0f));
+    const int v0 = dl->VtxBuffer.Size;
+    surface.stroke(IM_COL32(255, 255, 255, 255), 4000.0f, sopts);
+    CHECK(surface.vertices_emitted() == 49152);
+    CHECK(surface.triangles_emitted() == 16384);
+    CHECK(dl->VtxBuffer.Size - v0 == 49152);
+
+    // 255 dots (48,960 verts) + 1 segment with two 64-step caps (192 + 192 + 4) crosses 49,152 mid-call.
+    surface.begin_path();
+    for (std::size_t i = 0; i < 255; ++i)
+        REQUIRE(surface.move_to(static_cast<float>(i), 20.0f));
+    REQUIRE(surface.move_to(300.0f, 20.0f));
+    REQUIRE(surface.line_to(350.0f, 20.0f));
+    const std::size_t verts_before = surface.vertices_emitted();
+    const std::size_t tris_before = surface.triangles_emitted();
+    const int v1 = dl->VtxBuffer.Size;
+    surface.stroke(IM_COL32(255, 255, 255, 255), 4000.0f, sopts);
+    CHECK(surface.vertices_emitted() - verts_before == 49348);
+    CHECK(surface.triangles_emitted() - tris_before == 16450);
+    CHECK(dl->VtxBuffer.Size - v1 == 49348);
+
+    for (int c = 0; c < dl->CmdBuffer.Size; ++c) {
+        const ImDrawCmd& cmd = dl->CmdBuffer[c];
+        if (cmd.ElemCount == 0)
+            continue;
+        REQUIRE(cmd.VtxOffset < static_cast<unsigned int>(dl->VtxBuffer.Size));
+        const unsigned int local_limit = static_cast<unsigned int>(dl->VtxBuffer.Size) - cmd.VtxOffset;
+        for (unsigned int k = 0; k < cmd.ElemCount; ++k) {
+            const unsigned int idx = dl->IdxBuffer[static_cast<int>(cmd.IdxOffset + k)];
+            CHECK(idx < local_limit);
+            CHECK(idx < 65536u);
         }
-        CHECK_FALSE(surface.has_error());
-        CHECK(dl->_VtxCurrentIdx <= 65535u);
-        CHECK(dl->VtxBuffer.Size <= 65535);
-        CHECK(dl->VtxBuffer.Size >= 65000);
-        CHECK(surface.vertices_emitted() == static_cast<std::size_t>(dl->VtxBuffer.Size - vtx_before));
-
-        for (int c = 0; c < dl->CmdBuffer.Size; ++c) {
-            const ImDrawCmd& cmd = dl->CmdBuffer[c];
-            CHECK(cmd.VtxOffset == 0u);
-            REQUIRE(cmd.IdxOffset + cmd.ElemCount <= static_cast<unsigned int>(dl->IdxBuffer.Size));
-            for (unsigned int k = 0; k < cmd.ElemCount; ++k) {
-                const unsigned int idx = dl->IdxBuffer[static_cast<int>(cmd.IdxOffset + k)];
-                CHECK(idx < static_cast<unsigned int>(dl->VtxBuffer.Size));
-                CHECK(idx < 65536u);
-            }
-        }
-        surface.finish();
-        env.end_window();
     }
-
-    // 2. Exact kBatchVerticesMax (49,152) and mid-primitive 49,152 -> 49,348 split with AllowVtxOffset.
-    {
-        HeadlessVectorImGui env(true);
-        ImDrawList* dl = env.begin_window();
-        caliper_ui::VectorSurface surface;
-        caliper_ui::VectorPointerScreen ptr;
-        surface.begin(dl, ImVec2(0, 0), ImVec2(1280, 720), ImVec2(0, 0), ptr);
-
-        caliper_ui::StrokeOptions sopts;
-        sopts.cap = caliper_ui::LineCap::Round;
-        sopts.anti_aliased = false;
-
-        // 256 single-point round dots at radius 2000 -> 256 * 64 tris = 16,384 tris = 49,152 verts exact.
-        surface.begin_path();
-        for (std::size_t i = 0; i < 256u; ++i)
-            REQUIRE(surface.move_to(static_cast<float>(i), 10.0f));
-        const int v0 = dl->VtxBuffer.Size;
-        surface.stroke(IM_COL32(255, 255, 255, 255), 4000.0f, sopts);
-        CHECK(surface.vertices_emitted() == 49152);
-        CHECK(surface.triangles_emitted() == 16384);
-        CHECK(dl->VtxBuffer.Size - v0 == 49152);
-
-        // 255 dots (48,960 verts) + 1 segment with two 64-step caps (192 + 192 + 4) crosses 49,152 mid-call.
-        surface.begin_path();
-        for (std::size_t i = 0; i < 255; ++i)
-            REQUIRE(surface.move_to(static_cast<float>(i), 20.0f));
-        REQUIRE(surface.move_to(300.0f, 20.0f));
-        REQUIRE(surface.line_to(350.0f, 20.0f));
-        const std::size_t verts_before = surface.vertices_emitted();
-        const std::size_t tris_before = surface.triangles_emitted();
-        const int v1 = dl->VtxBuffer.Size;
-        surface.stroke(IM_COL32(255, 255, 255, 255), 4000.0f, sopts);
-        CHECK(surface.vertices_emitted() - verts_before == 49348);
-        CHECK(surface.triangles_emitted() - tris_before == 16450);
-        CHECK(dl->VtxBuffer.Size - v1 == 49348);
-
-        for (int c = 0; c < dl->CmdBuffer.Size; ++c) {
-            const ImDrawCmd& cmd = dl->CmdBuffer[c];
-            if (cmd.ElemCount == 0)
-                continue;
-            REQUIRE(cmd.VtxOffset < static_cast<unsigned int>(dl->VtxBuffer.Size));
-            const unsigned int local_limit = static_cast<unsigned int>(dl->VtxBuffer.Size) - cmd.VtxOffset;
-            for (unsigned int k = 0; k < cmd.ElemCount; ++k) {
-                const unsigned int idx = dl->IdxBuffer[static_cast<int>(cmd.IdxOffset + k)];
-                CHECK(idx < local_limit);
-                CHECK(idx < 65536u);
-            }
-        }
-        surface.finish();
-        env.end_window();
-    }
+    surface.finish();
+    env.end_window();
 }
 
 TEST_CASE("ui_vector: text null context/font, empty quota, non-finite align, non-NUL slices, and UTF-8 / ImWchar") {

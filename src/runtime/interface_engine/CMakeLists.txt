@@ -75,6 +75,7 @@ if(TARGET caliper::ui_stack)
         ui_plane_geometry.cpp
         ui_triangulation.cpp
         ui_vector.cpp
+        ui_vector_batch.cpp
         ui_vector_hit.cpp
     )
     target_include_directories(caliper_ui_vector PUBLIC
@@ -121,6 +122,7 @@ elseif(TARGET caliper_view_layer)
         ui_plane_geometry.cpp
         ui_triangulation.cpp
         ui_vector.cpp
+        ui_vector_batch.cpp
         ui_vector_hit.cpp
     )
     target_include_directories(caliper_ui_vector PUBLIC

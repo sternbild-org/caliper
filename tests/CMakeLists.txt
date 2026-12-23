@@ -330,6 +330,7 @@ add_executable(caliper_ui_vector_tests support/test_main.cpp
     ../src/runtime/interface_engine/tests/test_ui_plane_geometry.cpp
     ../src/runtime/interface_engine/tests/test_ui_triangulation.cpp
     ../src/runtime/interface_engine/tests/test_ui_vector.cpp
+    ../src/runtime/interface_engine/tests/test_ui_vector_batch.cpp
     ../src/runtime/interface_engine/tests/test_ui_vector_hit.cpp)
 target_link_libraries(caliper_ui_vector_tests PRIVATE caliper_ui_vector doctest::doctest)
 set_target_properties(caliper_ui_vector_tests PROPERTIES CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON)
