@@ -185,6 +185,23 @@ TEST_CASE("shutdown completes every future, and later submits complete at once")
     queue.shutdown(cb::End(cb::EndReason::shutdown, "The test closed the queue."));  // twice is fine
 }
 
+TEST_CASE("each reply of a worker reaches the drain while another thread waits for the close") {
+    CommandRegistry registry;
+    CommandQueue queue(registry);
+    // The queue has no event for a drain that sleeps. Each leg is one more reply that can come
+    // after the drain sleeps. One lost wakeup leaves the job open, and the close never ends.
+    int legs = 100;  // Only the drain changes it.
+    std::vector<std::thread> workers;
+    cb::CloseSteps job;
+    job.open = [&] { return legs > 0; };
+    job.join = [&] { for (auto& worker : workers) worker.join(); };
+    queue.on_close(std::move(job));
+    queue.start_headless([&] { workers.emplace_back([&] { queue.post_reply([&] { --legs; }); }); });
+
+    queue.shutdown(cb::End(cb::EndReason::shutdown, "The test closed the queue."));
+    CHECK(legs == 0);
+}
+
 TEST_CASE("peek tells what drain runs next without running it") {
     CommandRegistry registry;
     int runs = 0;
