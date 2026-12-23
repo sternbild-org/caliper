@@ -584,6 +584,8 @@ import sys
 import time
 from pathlib import Path
 
+# The purge check must not find a copy of the test helper in the login user's cache.
+sys.dont_write_bytecode = True
 sys.path.append({str(SUPPORT)!r})
 from process_end import end_processes
 
