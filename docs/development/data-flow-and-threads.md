@@ -129,6 +129,11 @@ A renderer failure or an encoder failure gives one refusal to that client.
 For a job, the start and the reply occupy separate positions in the queue.
 A capture includes the result only if the reply precedes the barrier.
 
+For an [instrument capture](../agents/http-api.md#get-v0capturepng), the frame thread marks the vertices of the page.
+A UI piece also reserves a place in the page before the renderer receives its draw lists.
+The display keeps that selection when it adds the lists of the piece.
+The capture omits window controls and approval marks, even when they share a draw list with a panel.
+
 The Luau controls and the run bar submit `run.set_param`, `run.action` or `run.pause`.
 A Luau slider that is bound to a value or to a state submits `control.set`.
 The runtime of a blueprint does not know a command queue, because the same runtime draws in the app and in a browser page.

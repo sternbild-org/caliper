@@ -2,6 +2,8 @@
 // An instrument can share a draw list with the window and with approval marks.
 // Record the vertices from the instrument draw. ImGui can reorder indices when
 // it merges channels, but the vertices keep their offsets until the next frame.
+#include "runtime/interface_engine/ui_replay.h"
+
 #include <imgui.h>
 #include <imgui_internal.h>
 
@@ -31,14 +33,30 @@ public:
         bool previous_ = false;
     };
 
+    std::shared_ptr<caliper_ui::UiReplayCapture> replays;
+
     // Call after ImGui assembles the frame. Use its final list order and
     // scissor rectangles. The original draw data still presents the window.
     ImDrawData* compose(const ImDrawData& frame) {
         page_ = frame;
         page_.CmdLists.resize(0);
         page_.CmdListsCount = page_.TotalIdxCount = page_.TotalVtxCount = 0;
-        for (const auto* list : frame.CmdLists) {
-            auto it = vertices_.find(list);
+        auto add = [&](ImDrawList* list) {
+            page_.TotalIdxCount += list->IdxBuffer.Size;
+            page_.TotalVtxCount += list->VtxBuffer.Size;
+            page_.CmdLists.push_back(list);
+        };
+        for (auto* list : frame.CmdLists) {
+            const ImDrawList* source = list;
+            if (replays) {
+                if (replays->pieces.count(list)) {
+                    add(list);
+                    continue;
+                }
+                auto fragment = replays->fragments.find(list);
+                if (fragment != replays->fragments.end()) source = fragment->second;
+            }
+            auto it = vertices_.find(source);
             if (it == vertices_.end()) continue;
             const auto& visible = it->second;
             auto allowed = [&](unsigned i) { return i < visible.size() && visible[i]; };
@@ -62,9 +80,7 @@ public:
                 if (run.ElemCount) copy->CmdBuffer.push_back(run);
             }
             if (copy->CmdBuffer.empty()) continue;
-            page_.TotalIdxCount += copy->IdxBuffer.Size;
-            page_.TotalVtxCount += copy->VtxBuffer.Size;
-            page_.CmdLists.push_back(copy.get());
+            add(copy.get());
             lists_.push_back(std::move(copy));
         }
         page_.CmdListsCount = page_.CmdLists.Size;
@@ -81,6 +97,10 @@ private:
         // A process instrument draws its shared texture on the viewport.
         mark(ImGui::GetBackgroundDrawList());
         mark(ImGui::GetForegroundDrawList());
+        if (replays) {
+            for (const auto* list : replays->controls) mark(list);
+            replays->active = content;
+        }
         content_ = content;
     }
 

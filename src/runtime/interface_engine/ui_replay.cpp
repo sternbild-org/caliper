@@ -138,6 +138,7 @@ struct Placement {
     ImRect surface_clip;
     bool popups_dismissed;
     bool overlays_dismissed;
+    bool selected;
 };
 
 struct ColorRefresh {
@@ -154,6 +155,7 @@ struct Destination {
     ImGuiContext* context = nullptr;
     std::vector<Texture> atlas_textures;
     std::vector<std::unique_ptr<Placement>> placements;
+    std::shared_ptr<UiReplayCapture> capture;
     std::vector<std::unique_ptr<ImDrawList, DeleteDrawList>> output;
     std::unordered_map<ImGuiID, ImDrawList*> controls;
     std::unordered_map<const CapturedList*, ColorRefresh> colors;
@@ -254,6 +256,7 @@ void append_commands(Destination& destination, ImVector<ImDrawList*>& output,
     }
 
     ImDrawList* part = destination.keep(source.CloneOutput());
+    if (destination.capture) destination.capture->fragments.emplace(part, &source);
     part->_OwnerName = source._OwnerName;
     part->CmdBuffer.resize(end - begin);
     std::copy(source.CmdBuffer.Data + begin, source.CmdBuffer.Data + end, part->CmdBuffer.Data);
@@ -313,13 +316,15 @@ void compose_anchor(Destination& destination, ImDrawList& anchor, ImVector<ImDra
             ImDrawList* list = materialize(destination, placement, captured);
             if (list->CmdBuffer.empty())
                 continue;
+            if (placement.selected && destination.capture) destination.capture->pieces.insert(list);
             switch (captured.layer) {
                 case Layer::Body: body.push_back(last_body = list); break;
                 case Layer::Popup: popups.push_back(list); break;
                 case Layer::Tooltip: tooltips.push_back(list); break;
             }
         }
-        if (last_body && i == 0 && append_mark(*last_body, anchor))
+        // Keep host marks separate from the piece when the capture can exclude them.
+        if (!destination.capture && last_body && i == 0 && append_mark(*last_body, anchor))
             return;
         begin = i + 1;
     }
@@ -393,6 +398,7 @@ void destination_hook(ImGuiContext*, ImGuiContextHook* hook) {
         (*owner)->colors.clear();
     } else {
         (*owner)->colors.clear();
+        (*owner)->capture.reset();
         (*owner)->controls.clear();
         (*owner)->output.clear();
         (*owner)->placements.clear();
@@ -515,6 +521,14 @@ Texture transfer_atlas(Source& source, ImTextureData& texture, Destination& dest
 
 }  // namespace
 
+std::shared_ptr<UiReplayCapture> UiPieceReplay::capture_draw_lists() {
+    auto destination = destination_state(ImGui::GetCurrentContext());
+    auto capture = std::make_shared<UiReplayCapture>();
+    for (const auto& entry : destination->controls) capture->controls.push_back(entry.second);
+    destination->capture = capture;
+    return capture;
+}
+
 ImDrawList* UiPieceReplay::control_draw_list() {
     auto* context = ImGui::GetCurrentContext();
     auto* viewport = ImGui::GetWindowViewport();
@@ -527,6 +541,7 @@ ImDrawList* UiPieceReplay::control_draw_list() {
     auto*& list = destination->controls[viewport->ID];
     if (!list) {
         list = destination->keep(IM_NEW(ImDrawList)(ImGui::GetDrawListSharedData()));
+        if (destination->capture) destination->capture->controls.push_back(list);
         list->_OwnerName = "##PieceControls";
         list->_ResetForNewFrame();
         list->PushTexture(context->IO.Fonts->TexRef);
@@ -699,7 +714,10 @@ bool visible_window(const ImGuiWindow* anchor) {
 UiPieceReplay::Anchor UiPieceReplay::reserve(ImGuiWindow* window, ImVec2 origin, ImRect clip, ImRect surface) {
     window->DrawList->AddCallback(draw_anchor, nullptr);
     // AddCallback leaves one empty command for the next item.
-    return {window, origin, clip, surface, window->DrawList->CmdBuffer.Size - 2};
+    // A linked panel can install its replay after its own draw scope ends.
+    const auto destination = destination_state(window->Ctx);
+    return {window, origin, clip, surface, window->DrawList->CmdBuffer.Size - 2,
+            destination->capture && destination->capture->active};
 }
 
 bool UiPieceReplay::Anchor::visible() const {
@@ -718,7 +736,8 @@ void UiPieceReplay::install(const Anchor& anchor) const {
     if (!data_->textures.empty())
         frame_textures().insert(data_->textures.begin(), data_->textures.end());
     destination->placements.push_back(std::make_unique<Placement>(
-        Placement{data_, anchor.origin, anchor.clip, anchor.surface, popups_dismissed_, overlays_dismissed_}));
+        Placement{data_, anchor.origin, anchor.clip, anchor.surface, popups_dismissed_, overlays_dismissed_,
+                  anchor.selected}));
     anchor.window->DrawList->CmdBuffer[anchor.command].UserCallbackData = destination->placements.back().get();
 }
 

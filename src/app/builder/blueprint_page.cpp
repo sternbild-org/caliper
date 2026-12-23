@@ -1648,6 +1648,7 @@ BlueprintPage::Result BlueprintPage::draw(AppSession& session, const char* rende
     if (im.widget_open() || im.command_open || ImGui::GetIO().WantTextInput ||
         (prompt && prompt->waiting()) || clicked_command)
         caliper_ui::UiPieceInput::reserve_escape(display);
+    if (capture) capture->replays = caliper_ui::UiPieceReplay::capture_draw_lists();
     im.capture = capture;
     im.draw_blueprint();
     im.capture = nullptr;

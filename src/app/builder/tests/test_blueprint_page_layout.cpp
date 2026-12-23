@@ -207,7 +207,9 @@ TEST_CASE("a second connection captures only the instrument while the tray shows
 
     // The approval mark shares the panel's draw list.
     constexpr auto mark = IM_COL32(21, 97, 133, 255);
-    fixture.page.set_panel_overlay([](const auto&, const auto&, float x, float y, float w, float h, float) {
+    ImRect body;
+    fixture.page.set_panel_overlay([&](const auto&, const auto&, float x, float y, float w, float h, float header) {
+        body = ImRect(x, y + header, x + w, y + h);
         ImGui::GetWindowDrawList()->AddRectFilled({x, y}, {x + w, y + h}, mark);
     });
     ui.frame(fixture.app, [&] { fixture.page.draw(fixture.app, "headless", &tray); });
@@ -235,7 +237,10 @@ TEST_CASE("a second connection captures only the instrument while the tray shows
     auto below = [&](const ImDrawVert& v) { return v.pos.y > bounds[1] + bounds[3]; };
     CHECK(contains(*window, approval));
     CHECK(contains(*window, below));
-    CHECK(page->CmdListsCount > 0);
+    // The Note glyphs come from the text piece. The panel title alone is not the instrument.
+    auto note = [&](const ImDrawVert& v) { return body.Contains(v.pos) && v.col == sternbild::col::parchment; };
+    REQUIRE(contains(*window, note));
+    CHECK(contains(*page, note));
     CHECK_FALSE(contains(*page, approval));
     CHECK_FALSE(contains(*page, below));
     fixture.app.capture_ready(1, 1, {0, 0, 0, 255});
