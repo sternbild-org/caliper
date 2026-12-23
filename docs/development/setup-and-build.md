@@ -303,47 +303,75 @@ Pass `--check` to verify byte-exact agreement with committed files, or `--driver
 
 ## Code Navigation
 
-Configure the `release` preset before you start clangd. The root `.clangd` file points clangd to the compilation database at `cmake-build-release/compile_commands.json`. The server stores its index in `cmake-build-release/.cache/clangd/index/`. To use another preset, pass `--compile-commands-dir=<build-folder>` to your local clangd.
+`tools/code_lookup.py` asks a language server for the references, the callers and the definition of a symbol. A text search cannot tell two symbols with the same name apart. The file extension selects clangd, Pyright or the TypeScript server. Each call starts its own server for the checkout that holds the file and stops it at the end.
 
-Use the repository root as the workspace root for `pyright-langserver --stdio`. Pyright reads `[tool.pyright]` in `pyproject.toml` there. It finds Caliper Py in `sdk/python/` and its dependencies in `.venv/`.
+### Language Server Setup
 
-From the repository root, start the TypeScript 7 server with `web/node_modules/.bin/tsc --lsp --stdio`. Set the workspace root to `web/`. Open a TypeScript file under `web/src/` first to load `web/tsconfig.json`. This project includes `sdk/js/` and `web/test/`.
+Each language has one condition:
 
-Run `python3 tools/code_lookup.py index` before the first C++ lookup and after large source changes. The index uses six threads by default. Set `--threads` to change the count. A C++ lookup uses two threads.
+- **C++.** Configure the `release` preset and then run `python3 tools/code_lookup.py index`. The configure step writes the compilation database `cmake-build-release/compile_commands.json`, and no build is necessary. The root `.clangd` file names this folder. On macOS, Xcode supplies `clangd`.
+- **Python.** Install the npm package `pyright`, which supplies `pyright-langserver`. Pyright reads `[tool.pyright]` in `pyproject.toml`. It finds Caliper Py in `sdk/python/` and its dependencies in `.venv/`.
+- **TypeScript.** Run `npm ci` at the repository root, which installs the compiler in `node_modules/`. The server answers only from the projects of its open files. Thus the command opens one source for each `tsconfig.json`.
 
-The commands `refs`, `callers` and `def` take a file, a line and a column. Lines and columns start at one. The file extension selects the server. Each result gives the path, line, column and source text. Use `refs` for all references because `callers` can omit calls outside functions. For a name search, use `symbol NAME --language LANG` with `cpp`, `python` or `typescript`.
+The table gives the cost for C++ on a Mac with an M5 Max processor, measured on 23 December 2026. LibTorch was already in the shared cache. The first download of LibTorch adds 273 MB there.
+
+| Step | Time | Space |
+|---|---|---|
+| First configure step | 46 s | 160 MB in the build folder |
+| Later configure step | 5 to 10 s | None |
+| First index with six threads | 145 s | 122 MB in the build folder and 3.7 GB of memory |
+| Index after an edit of one header | 10 s | None |
+| One lookup with two threads | 4 s | None |
+
+Run `index` again after a merge of `main`. A lookup also indexes each changed file, but it uses only two threads. Set `--threads` to change the thread count of `index`. The index is in `cmake-build-release/.cache/clangd/index/`. A Python or TypeScript lookup needs no index and takes at most two seconds.
+
+An editor uses the same settings with the repository root as its workspace root. Start its TypeScript server with `node_modules/.bin/tsc --lsp --stdio`. To use another preset in an editor, pass `--compile-commands-dir=<build-folder>` to its clangd.
+
+### Symbol Lookup
+
+The commands `refs`, `callers` and `def` take a file, a line and a column. Lines and columns start at one, and the column points into the name. Each result gives the path, line, column and source text. A position without a symbol is an error. For a name search, use `symbol NAME --language LANG` with `cpp`, `python` or `typescript`.
 
 ```sh
 python3 tools/code_lookup.py refs src/protocol/base/app_paths.h 43 13
 ```
 
+`refs` gives the declaration and each use that the server resolves. Three kinds of use stay out of the result:
+
+- Code that the configuration does not compile, such as the Vulkan and CUDA sources on a Mac.
+- A member of a Python object whose type Pyright cannot find, such as a parameter without an annotation.
+- A word in a comment or a string, and a name that a macro builds.
+
+Thus `refs` also counts the other lines that hold the word in files of the same language. It names the `git grep` command that shows them. Read these lines before you change or remove a symbol.
+
+`callers` adds the name of the function around each call. For a C++ member field it names the function around each use, and these functions include each one that writes the field. It can leave out a call outside a function and a function that is an argument. Use `refs` for the full list.
+
 ### Code Operations
 
-`diagnose` shows errors and warnings for the file on disk without a build. It cannot detect link errors or check code that only another configuration compiles.
+`diagnose` shows the errors and warnings for the file on disk without a build. It returns status 1 if the file has an error. It cannot find link errors. The configuration must compile a C++ source, because clangd guesses the flags of another source and reports false errors.
 
 ```sh
 python3 tools/code_lookup.py diagnose src/core/blueprint/annotation.cpp
 ```
 
-For C++, `diagnose` also reports missing and unused includes. Only the command uses strict clangd checks, and the editor keeps its own settings. `fix-includes` lists the proposed changes. It writes nothing because clangd can suggest private platform headers for types and macros that public headers supply.
+`fix-includes` lists the missing and unused includes of a C or C++ file with the change that clangd proposes. It writes nothing, because clangd can propose a private platform header for a name that a public header supplies. Only this command uses strict include checks, and the editor keeps its own settings.
 
 ```sh
 python3 tools/code_lookup.py fix-includes src/protocol/net/http_door.cpp
 ```
 
-`unused` lists uses outside declarations and definitions and returns status 1 if it finds a use. The server can miss uses through macros, names that strings construct and calls from another language.
+`unused` lists the uses outside declarations and definitions. It returns status 0 only if the server finds no use and no other line of the same language holds the word. A name that code constructs from strings and a call from another language can still escape it.
 
 ```sh
 python3 tools/code_lookup.py unused src/protocol/base/app_paths.h 43 13
 ```
 
-`rename` applies the server edits and prints the edit count for each file. A word search of tracked files lists each match that remains as `not changed`. Check these matches because comments, strings, documentation and export aliases can retain the old name.
+`rename` applies the edits of the server and prints the edit count for each file. Then a word search of all tracked files lists each line that keeps the old name as `not changed`. Check these lines. Code for another platform, untyped Python code, comments, documentation and export aliases can need an edit by hand.
 
 ```sh
 python3 tools/code_lookup.py rename src/compute/gfx/core.cpp 244 20 kHandleGenerationLimit
 ```
 
-For syntax searches, `sgconfig.yml` maps `.h` and `.inc` to C++ in ast-grep, which cannot resolve names or expand macros.
+For syntax searches, `sgconfig.yml` maps `.h` and `.inc` to C++ in ast-grep. It cannot resolve names or expand macros.
 
 ### File Moves
 
@@ -366,7 +394,7 @@ git diff --cached
 
 Use the [documentation environment](#reference-generation-and-documentation-preview) for `tools/module_map.py`. The command accepts a path or a unique module name. It lists the layer, targets, test commands and documentation pages that name paths in the module. The compilation database identifies targets that compile files in the module.
 
-The map lists CTest entries by registration site, test executable or script. A shared executable can include tests for other modules. The map also lists Python tests and Playwright specs by folder. Without a configured build, the layer, pages, Python tests and Playwright specs remain available.
+The map lists CTest entries by registration site, test executable or script. A shared executable can include tests for other modules. The map also lists Python tests and the tests of each npm workspace by folder. A configured checkout needs no build for the full map. Without a configured checkout, the layer, the pages and the tests by folder remain available.
 
 ```sh
 .docs-venv/bin/python tools/module_map.py show src/core/session
