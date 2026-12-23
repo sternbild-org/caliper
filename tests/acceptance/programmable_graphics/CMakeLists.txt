@@ -5,9 +5,7 @@
 # a pick returns the digit fields and updates linked state/panel, ablating fc1 drops accuracy and clearing recovers,
 # a fork from an early step with fc1 ablated diverges from the parent, a draw over its time records a warning while
 # training goes on, and a piece of a foreign blueprint waits in review. It compares the SHA-256 of the app, caliper-mcp
-# and the Python package before and after, and it writes its captures into the build folder. It exits 77 where the
-# app, Metal, torch, the native network sender or the producer module is missing, and prints the reason. It uses the
-# Python of the instrument acceptance test.
+# and the Python package before and after, and it writes its captures into the build folder.
 if(NOT WIN32 AND CALIPER_WITH_BUILDER AND _acceptance_python)
     add_test(NAME caliper_programmable_graphics_acceptance
         COMMAND "${_acceptance_python}" "${CMAKE_CURRENT_SOURCE_DIR}/driver.py"
@@ -22,8 +20,7 @@ endif()
 # The browser's dashboard viewer end to end (tests/acceptance/programmable_graphics/viewer_driver.py): the real blueprint page of the
 # hidden app, opened by its viewer link in headless Chromium with WebGPU and with SwiftShader, draws a workspace piece
 # and an inline piece of a live run of sdk/python/caliper/examples/mnist.py, counted in the page in the same task as the
-# module's frame, and says so when the app does not have the dashboard open. It exits 77 where the app, Metal, torch,
-# Node with the web package or the WebAssembly views are missing, and prints the reason.
+# module's frame, and says so when the app does not have the dashboard open.
 # The session case uses the app's Open in Browser action and checks the instrument change in the same tab.
 if(NOT WIN32 AND CALIPER_WITH_BUILDER AND _acceptance_python)
     add_test(NAME caliper_dashboard_viewer_acceptance

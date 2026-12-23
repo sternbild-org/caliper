@@ -409,11 +409,19 @@ function installRunAgainTrace({ instrument, original }) {
     };
     const panelRegions = () => Object.values(panels).map((rect) =>
       ({ ...rect, x: rect.x - bounds.x, y: rect.y - bounds.y }));
+    // The finish event can precede either panel's publication on both
+    // runs. Only a panel with an explicit wait can defer this draw.
+    const panelsReady = (phase) => {
+      if (Object.values(pieces).some((piece) => piece.terminal))
+        throw new Error(`The submitted finished ${phase} has a terminal Class Separation panel`);
+      const missing = Object.entries(pieces).filter(([id]) => !panels[id]);
+      if (missing.some(([, piece]) => !piece.region || (!piece.loading && !piece.running)))
+        throw new Error(`The submitted finished ${phase} has an invalid Class Separation panel`);
+      return !missing.length;
+    };
     if (trace.baseline === null) {
       if (trace.beforeEvidence.accepted || row.run !== original || row.load !== 'finished' ||
           !row.visible || row.inert || row.covered) return;
-      // A finished run and an uncovered canvas can precede a panel's first
-      // publication. Only an explicit UI wait can defer this submitted draw.
       const evidence = {
         snapshot: row.snapshot, finished: row.load === 'finished', originalRun: row.run === original,
         visible: row.visible, inert: row.inert, covered: row.covered, instrumentMatches: row.instrument === instrument,
@@ -424,12 +432,7 @@ function installRunAgainTrace({ instrument, original }) {
       if (!evidence.instrumentMatches || !evidence.generationPresent || !evidence.framePresent ||
           !evidence.open || !evidence.answerOk || !evidence.connected)
         throw new Error('The submitted finished baseline has invalid page state');
-      if (Object.values(pieces).some((piece) => piece.terminal))
-        throw new Error('The submitted finished baseline has a terminal Class Separation panel');
-      const missing = Object.entries(pieces).filter(([id]) => !panels[id]);
-      if (missing.length) {
-        if (missing.some(([, piece]) => !piece.region || (!piece.loading && !piece.running)))
-          throw new Error('The submitted finished baseline has an invalid Class Separation panel');
+      if (!panelsReady('baseline')) {
         trace.beforeEvidence.pending = evidence;
         delete trace.beforeEvidence.rejected;
         return;
@@ -455,6 +458,7 @@ function installRunAgainTrace({ instrument, original }) {
         resolve.replacement({ row, index });
       }
       if (row.run !== original && row.load === 'finished') {
+        if (!panelsReady('replacement')) return;
         resolve.finished(row);
         return true;
       }

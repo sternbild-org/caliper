@@ -30,7 +30,6 @@ from class_separation_instrument import (  # noqa: E402
     AgentSession,
     Fail,
     McpClient,
-    Skip,
     find_built,
 )
 from process_end import end_processes  # noqa: E402
@@ -639,7 +638,7 @@ def main():
                         rate_pass(args, work, repeat, rows)
                     else:
                         switch_pass(args, work, state, repeat, programs, rows)
-        except (Fail, Skip, OSError, subprocess.SubprocessError) as exc:
+        except (Fail, OSError, subprocess.SubprocessError) as exc:
             metadata["result"] = "partial"
             print(f"{exc}. Raw files are under {args.work}", file=sys.stderr)
             return 1

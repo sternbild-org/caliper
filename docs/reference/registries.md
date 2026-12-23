@@ -29,6 +29,7 @@ The generator writes these bound code files:
 - From `registry/demos.toml`, `tools/registry.py` generates `src/cli/demos_gen.h`, `src/cli/demos.gen.json`, and `sdk/python/caliper/_demos_gen.py`.
 - From `registry/devices.toml`, `tools/registry.py` generates `src/compute/devices_gen.h`, `src/compute/devices.gen.cmake`, `sdk/python/caliper/_devices_gen.py`, `sdk/js/devices.gen.ts`, `sdk/instrument/include/caliper/services/device_v1.h`, `sdk/cpp/include/caliper/caliper.hpp`, `sdk/python/caliper/_load_stages.py`, `sdk/python/caliper/loader_host.py`, and `sdk/cpp/include/caliper/embed.hpp`.
 - From `registry/events.toml`, `tools/registry.py` generates `src/core/events_gen.h` and `src/core/events_json.gen.h`.
+- From `registry/commands.toml`, `tools/registry.py` generates `src/core/commands/command_table.json`, `src/core/commands/command_rows.gen.h`, `src/core/commands/former_names.gen.h`, `src/app/api/command_callers.gen.h`, `sdk/python/caliper/agent/_commands_gen.py`, `sdk/python/caliper/_probes_gen.py`, and `sdk/js/commands.gen.ts`.
 
 Drift verification protects both generated files and standalone literal copies during local work and continuous integration.
 In check mode, `tools/registry.py` renders every full generated file, every marked Markdown block, and this index page in memory.
@@ -54,16 +55,16 @@ Each row below links to the canonical source file on GitHub and lists its genera
 | Offerings | [`registry/offerings.toml`](https://github.com/sternbild-org/caliper/blob/main/registry/offerings.toml) | Caliper offerings, summaries, availability status, order, and documentation paths. | The site Offerings page and header menu (Site and Pages builds) |
 | Device Kinds | [`registry/devices.toml`](https://github.com/sternbild-org/caliper/blob/main/registry/devices.toml) | Public device values, DLPack device types and adapter folders. | None (verified in place) |
 | Command Events | [`registry/events.toml`](https://github.com/sternbild-org/caliper/blob/main/registry/events.toml) | Event kinds, public fields and state records for jobs and the app. | [Run Control and Events](../agents/run-control-and-events.md), [Caliper Net](wire-protocol.md) |
+| Commands | [`registry/commands.toml`](https://github.com/sternbild-org/caliper/blob/main/registry/commands.toml) | Commands with their parameters, results, job use and approval need. | [MCP Command Reference](mcp-commands.md) |
 
 ## Generated Reference Pages
 
-Three standalone scripts build reference pages directly from command tables, piece headers, and package manifests instead of TOML files.
-Two scripts write committed Markdown pages under `docs/reference/`, and continuous integration checks both against their C++ and JSON sources.
-The third script (`tools/generate_packages_reference.py`) runs through `mkdocs-gen-files` during the MkDocs build, thus dependency updates need no committed Markdown file.
+Two standalone scripts build reference pages directly from piece headers and package manifests instead of TOML files.
+The first script writes a committed Markdown page under `docs/reference/`, and continuous integration checks it against its C++ and JSON sources.
+The second script (`tools/generate_packages_reference.py`) runs through `mkdocs-gen-files` during the MkDocs build, thus dependency updates need no committed Markdown file.
 
 | Reference | Source Files | What It Holds | Generated Page |
 |---|---|---|---|
-| MCP Commands | [`src/core/commands/command_table.json`](https://github.com/sternbild-org/caliper/blob/main/src/core/commands/command_table.json) (generated from [`src/core/commands/command_table.cpp`](https://github.com/sternbild-org/caliper/blob/main/src/core/commands/command_table.cpp)) | Command-layer descriptors, MCP tool names, argument schemas, result schemas, and execution flags. | [MCP Command Reference](mcp-commands.md) |
 | Piece Format | [`src/compute/programs/piece.h`](https://github.com/sternbild-org/caliper/blob/main/src/compute/programs/piece.h), [`src/compute/programs/pieces.h`](https://github.com/sternbild-org/caliper/blob/main/src/compute/programs/pieces.h), [`src/compute/programs/piece_checks.cpp`](https://github.com/sternbild-org/caliper/blob/main/src/compute/programs/piece_checks.cpp), and [`src/core/blueprint/schema/caliper-blueprint-v4.schema.json`](https://github.com/sternbild-org/caliper/blob/main/src/core/blueprint/schema/caliper-blueprint-v4.schema.json) | Manifest keys for `piece.toml`, WGSL stage rules, resource limits, and validation codes. | [Piece Format Reference](piece-format.md) |
 | Packages and Dependencies | [`pyproject.toml`](https://github.com/sternbild-org/caliper/blob/main/pyproject.toml), [`.gitmodules`](https://github.com/sternbild-org/caliper/blob/main/.gitmodules), [`cmake/Dependencies.cmake`](https://github.com/sternbild-org/caliper/blob/main/cmake/Dependencies.cmake), [`sdk/js/package.json`](https://github.com/sternbild-org/caliper/blob/main/sdk/js/package.json), and [`web/wasm/emscripten-version.txt`](https://github.com/sternbild-org/caliper/blob/main/web/wasm/emscripten-version.txt) | Shipped deliverables, Python extras, Git submodules, CMake FetchContent pins, browser packages, and the Emscripten pin. | [Packages and Dependencies](packages-and-dependencies.md) |
 

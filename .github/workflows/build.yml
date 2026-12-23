@@ -496,9 +496,6 @@ jobs:
           npm ci
           npm run build
           npx playwright install chromium-headless-shell
-      # The Viewer and session tests run the MNIST example on MPS with the Python modules and Chromium above.
-      # Hosted macOS runners expose no GPU for PyTorch MPS. The step logs a notice for a missing Metal or
-      # MPS device and CTest summary lists the skip. Any other skip or missing pass fails the step.
       - if: ${{ !cancelled() && steps.pymods.outcome == 'success' && steps.fixtures.outcome == 'success' }}
         name: Stage browser acceptance assets
         id: browser-assets
@@ -861,7 +858,7 @@ jobs:
             "$@" | tee "$job/doctest.log"
             grep -E '^\[doctest\] test cases: +[1-9][0-9]* *\|' "$job/doctest.log"
           }
-          check_cases "$BUILD_DIR/tests/caliper_tests" '--test-case=cli: --api-token-file*,cli: --api and --api-port*,cli: wrong --api*,cli: the usage names --url*'
+          check_cases "$BUILD_DIR/tests/caliper_tests" '--test-case=cli: --api-token-file*,cli: --api and --api-port*,cli: wrong --api*,cli: the usage names --url*,cli: session*'
           check_cases "$BUILD_DIR/tests/caliper_tests" '--test-case=metrics*'
           check_cases "$BUILD_DIR/src/agent/acp/caliper_builder_acp_tests" '--source-file=*test_subprocess.cpp'
           check_cases "$BUILD_DIR/cpp/tests/caliper_cpp_wire_tests" '--test-case=wire golden fixtures*,wire golden invalid fixtures*,program rate*'
