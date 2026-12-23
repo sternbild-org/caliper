@@ -1266,7 +1266,6 @@ if(TARGET caliper_builder_session)
                     "save_open|app save: opening another instrument*"
                     "restore|app restore: opening the project*"
                     "save_close|app save: closing the window*"
-                    "launch_mcp|app launch: an outside agent's launch*"
                     "launch_agent|app launch: an in-app agent's launch*"
                     "launch_reply|app launch: the answer to an outside agent's launch*")
                 string(REPLACE "|" ";" _parts "${_case}")

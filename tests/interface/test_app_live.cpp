@@ -1248,86 +1248,6 @@ TEST_CASE("app save: closing the window asks about the draft while a workspace s
     CHECK_MESSAGE(a.app.wait() == 0, a.app.text);
 }
 
-TEST_CASE("app launch: an outside agent's launch of a dashboard over unsaved changes waits on an approval card; "
-          "over a saved blueprint, and with the person's own token, it opens at once") {
-    const Env env = test_env();
-    if (!env.ok) return;
-    TempDir t("launch-mcp");
-    fs::create_directories(t.str("data"));
-    fs::create_directories(t.str("user-instruments"));
-    const std::string decisions = t.str("decisions");
-    std::ofstream(decisions).flush();
-    SaveApp a;
-    {
-        std::vector<std::string> e = app_env(env, t, "wait 1", t.str(""));
-        e.push_back(std::string(caliper_env::kTestApprovals) + "=" + decisions);
-        REQUIRE(a.app.start(env.exe,
-                            {"--hidden", "--instruments", env.instruments, "--api", "--api-port", "0", "--workspace", t.str("ws")},
-                            e));
-        if (!has_metal(a.app)) {
-            a.app.stop();
-            a.app.wait();
-            return;
-        }
-        REQUIRE_MESSAGE(a.app.read_until("[api] Instruments in a browser"), a.app.text);
-        const json api = json::parse(std::ifstream(t.str("data") + "/api.json"), nullptr, false);
-        REQUIRE(api.is_object());
-        a.port = api["port"].get<uint16_t>();
-        a.token = start_token(a.app);
-        REQUIRE(a.token.size() >= 22);
-    }
-    // The API file's token is an outside agent's, origin mcp.
-    const json api = json::parse(std::ifstream(t.str("data") + "/api.json"), nullptr, false);
-    const std::string mcp = api["token"].get<std::string>();
-    REQUIRE(mcp != a.token);
-    ok(a.port, a.token, "blueprint.new", {{"title", "One"}});
-    ok(a.port, a.token, "instrument.save");
-    ok(a.port, a.token, "blueprint.new", {{"title", "Two"}});
-    ok(a.port, a.token, "instrument.save");
-    REQUIRE(lists(a, "local.one"));
-    REQUIRE(lists(a, "local.two"));
-    CHECK(ok(a.port, a.token, "instrument.open", {{"id", "one"}})["title"] == "One");
-    CHECK(a.blueprint()["dirty"] == false);
-    auto cards = [&](const std::string& origin) { return a.count("instrument.open (" + origin + ") waiting"); };
-
-    // Over a saved blueprint: an agent's launch opens at once, with no card.
-    REQUIRE(launch_v0(a.port, mcp, "local.two").status == 200);
-    CHECK(eventually(a.app, [&] { return a.blueprint()["id"] == "two"; }));
-    CHECK(cards("mcp") == 0);
-
-    // Over unsaved changes: held on a card, and nothing changes until it is
-    // approved.
-    retitle(a, "Two", "Two edited");
-    REQUIRE(launch_v0(a.port, mcp, "local.one").status == 200);
-    REQUIRE_MESSAGE(eventually(a.app, [&] { return cards("mcp") == 1; }), a.app.text);
-    CHECK(a.blueprint()["id"] == "two");
-    CHECK(a.blueprint()["dirty"] == true);
-    std::ofstream(decisions, std::ios::app) << "approve instrument.open mcp\n";
-    CHECK(eventually(a.app, [&] { return a.blueprint()["id"] == "one"; }));
-
-    // The same through the command layer's app.launch (caliper-mcp's way),
-    // denied this time: the open blueprint stays, unsaved.
-    retitle(a, "One", "One edited");
-    {
-        const Http r = http(a.port, "POST", "/v0/commands/app.launch", mcp, json{{"id", "local.two"}}.dump());
-        REQUIRE(r.status == 200);
-        CHECK_MESSAGE(json::parse(r.body)["ok"] == true, r.body);
-    }
-    REQUIRE_MESSAGE(eventually(a.app, [&] { return cards("mcp") == 2; }), a.app.text);
-    std::ofstream(decisions, std::ios::app) << "deny instrument.open mcp\n";
-    CHECK(eventually(a.app, [&] { return a.app.text.find("instrument.open (mcp) denied") != std::string::npos; }));
-    CHECK(a.blueprint()["id"] == "one");
-    CHECK(a.blueprint()["dirty"] == true);
-
-    // The person's own token (origin api, not under review): at once, as
-    // the design says, and ⌘Z would bring the unsaved blueprint back.
-    REQUIRE(launch_v0(a.port, a.token, "local.two").status == 200);
-    CHECK(eventually(a.app, [&] { return a.blueprint()["id"] == "two"; }));
-    CHECK(cards("api") == 0);
-    a.app.stop();
-    CHECK_MESSAGE(a.app.wait() == 0, a.app.text);
-}
-
 namespace {
 
 // The approval id of the newest card line "[approval] <id> <name> (<origin>) waiting".
@@ -1353,7 +1273,7 @@ TEST_CASE("app launch: the answer to an outside agent's launch over unsaved work
     std::ofstream(decisions).flush();
     SaveApp a;
     {
-        std::vector<std::string> e = app_env(env, t, "wait 1", t.str(""));
+        std::vector<std::string> e = app_env(env, t, "", t.str(""));
         e.push_back(std::string(caliper_env::kTestApprovals) + "=" + decisions);
         REQUIRE(a.app.start(env.exe,
                             {"--hidden", "--instruments", env.instruments, "--api", "--api-port", "0", "--workspace", t.str("ws")},
@@ -1368,105 +1288,117 @@ TEST_CASE("app launch: the answer to an outside agent's launch over unsaved work
         a.token = start_token(a.app);
         REQUIRE(a.token.size() >= 22);
     }
-    const caliper_test::McpConnection connection(
-        a.port, json::parse(std::ifstream(t.str("data") + "/api.json"), nullptr, false)["token"].get<std::string>());
-    const std::string& mcp = connection.token();
+    const std::string shared = json::parse(std::ifstream(t.str("data") + "/api.json")).at("token");
+    REQUIRE(shared != a.token);
+    const caliper_test::McpConnection connection(a.port, shared);
     ok(a.port, a.token, "blueprint.new", {{"title", "One"}});
     ok(a.port, a.token, "instrument.save");
     ok(a.port, a.token, "blueprint.new", {{"title", "Two"}});
     ok(a.port, a.token, "instrument.save");
     REQUIRE(lists(a, "local.one"));
     REQUIRE(lists(a, "local.two"));
-    CHECK(ok(a.port, a.token, "instrument.open", {{"id", "one"}})["title"] == "One");
+    // Both MCP tokens require approval over edits. The connection token
+    // also identifies the caller for approval.result.
+    for (const auto& mcp : {shared, connection.token()}) {
+        CHECK(ok(a.port, a.token, "instrument.open", {{"id", "one"}})["title"] == "One");
 
-    // Not held (a saved blueprint): the answer is as before.
-    {
-        const Http r = launch_v0(a.port, mcp, "local.two");
-        REQUIRE(r.status == 200);
-        const json j = json::parse(r.body);
-        CHECK(j["status"] == "ACTIVE");
-        CHECK_FALSE(j.contains("note"));
-    }
-    CHECK(eventually(a.app, [&] { return a.blueprint()["id"] == "two"; }));
+        CHECK(a.blueprint()["dirty"] == false);
+        const auto previous = waiting_card(a.app, "instrument.open", "mcp");
+        // A saved blueprint needs no approval.
+        {
+            const Http r = launch_v0(a.port, mcp, "local.two");
+            REQUIRE(r.status == 200);
+            const json j = json::parse(r.body);
+            CHECK(j["status"] == "ACTIVE");
+            CHECK_FALSE(j.contains("note"));
+        }
+        CHECK(eventually(a.app, [&] { return a.blueprint()["id"] == "two"; }));
 
-    // Held, through POST /v0/instruments/{id}/launch: PENDING_APPROVAL with a note,
-    // and the card's approval is pending; approved, the blueprint is open.
-    retitle(a, "Two", "Two edited");
-    {
-        const Http r = launch_v0(a.port, mcp, "local.one");
-        REQUIRE(r.status == 200);
-        const json j = json::parse(r.body);
-        CHECK_MESSAGE(j["status"] == "PENDING_APPROVAL", r.body);
-        CHECK(j["already_open"] == false);
-        CHECK(j.value("note", std::string()).find("approval") != std::string::npos);
-        CHECK(j.value("note", std::string()).find("blueprint.get") != std::string::npos);
-    }
-    std::string id;
-    REQUIRE_MESSAGE(eventually(a.app, [&] { return !(id = waiting_card(a.app, "instrument.open", "mcp")).empty(); }),
-                    a.app.text);
-    {
-        const Http r = http(a.port, "GET", "/v0/approvals/" + id, a.token);
-        REQUIRE(r.status == 200);
-        const json j = json::parse(r.body);
-        CHECK(j["state"] == "pending");
-        CHECK(j["name"] == "instrument.open");
-        CHECK(j["origin"] == "mcp");
-    }
-    CHECK(a.blueprint()["id"] == "two");
-    std::ofstream(decisions, std::ios::app) << "approve instrument.open mcp\n";
-    CHECK(eventually(a.app, [&] { return a.blueprint()["id"] == "one"; }));
-    const auto approval_reply = [&](const std::string& approval) {
-        // The launch came from the MCP client. Only that caller can read its result over HTTP.
-        const auto reply = http(a.port, "POST", "/v0/commands/approval.result", mcp,
-                                json{{"approval", approval}}.dump());
-        REQUIRE(reply.status == 200);
-        return json::parse(reply.body).at("result").at("response");
-    };
-    CHECK(approval_reply(id).at("ok") == true);
+        CHECK(waiting_card(a.app, "instrument.open", "mcp") == previous);
 
-    // Held, through app.launch: the same answer; denied, the blueprint is unchanged.
-    retitle(a, "One", "One edited");
-    {
-        const Http r = http(a.port, "POST", "/v0/commands/app.launch", mcp, json{{"id", "local.two"}}.dump());
-        REQUIRE(r.status == 200);
-        const json env_ = json::parse(r.body);
-        REQUIRE_MESSAGE(env_["ok"] == true, r.body);
-        CHECK(env_["result"]["status"] == "PENDING_APPROVAL");
-        CHECK(env_["result"].value("note", std::string()).find("approval") != std::string::npos);
-    }
-    std::string id2;
-    REQUIRE_MESSAGE(eventually(a.app, [&] {
-                        id2 = waiting_card(a.app, "instrument.open", "mcp");
-                        return !id2.empty() && id2 != id;
-                    }),
-                    a.app.text);
-    const auto approvals = [&](json args) {
-        args["kinds"] = {"approval"};
-        return json::parse(http(a.port, "POST", "/v0/commands/events.wait", a.token, args.dump()).body).at("result");
-    };
-    auto cursor = approvals({{"snapshot", true}}).at("cursor");
-    std::ofstream(decisions, std::ios::app) << "deny instrument.open mcp\n";
-    bool denied = false;
-    while (!denied) {
-        const auto page = approvals({{"cursor", cursor}, {"follow", true}});
-        cursor = page.at("cursor");
-        for (const auto& event : page.at("events"))
-            if (event.at("approval") == id2) {
-                REQUIRE(event.at("state") == "denied");
-                denied = true;
-            }
-    }
-    CHECK(approval_reply(id2).at("ok") == false);
-    CHECK(a.blueprint()["id"] == "one");
-    CHECK(a.blueprint()["dirty"] == true);
+        // Held, through POST /v0/instruments/{id}/launch: PENDING_APPROVAL with a note,
+        // and the card's approval is pending; approved, the blueprint is open.
+        retitle(a, "Two", "Two edited");
+        {
+            const Http r = launch_v0(a.port, mcp, "local.one");
+            REQUIRE(r.status == 200);
+            const json j = json::parse(r.body);
+            CHECK_MESSAGE(j["status"] == "PENDING_APPROVAL", r.body);
+            CHECK(j["already_open"] == false);
+            CHECK(j.value("note", std::string()).find("approval") != std::string::npos);
+            CHECK(j.value("note", std::string()).find("blueprint.get") != std::string::npos);
+        }
+        std::string id;
+        REQUIRE_MESSAGE(eventually(a.app, [&] {
+            id = waiting_card(a.app, "instrument.open", "mcp");
+            return !id.empty() && id != previous;
+        }), a.app.text);
+        {
+            const Http r = http(a.port, "GET", "/v0/approvals/" + id, a.token);
+            REQUIRE(r.status == 200);
+            const json j = json::parse(r.body);
+            CHECK(j["state"] == "pending");
+            CHECK(j["name"] == "instrument.open");
+            CHECK(j["origin"] == "mcp");
+        }
+        CHECK(a.blueprint()["id"] == "two");
+        CHECK(a.blueprint()["dirty"] == true);
+        std::ofstream(decisions, std::ios::app) << "approve instrument.open mcp\n";
+        CHECK(eventually(a.app, [&] { return a.blueprint()["id"] == "one"; }));
+        const auto approval_reply = [&](const std::string& approval) {
+            // Only a connection with its own token can read the result.
+            const auto reply = http(a.port, "POST", "/v0/commands/approval.result", mcp,
+                                    json{{"approval", approval}}.dump());
+            REQUIRE(reply.status == 200);
+            return json::parse(reply.body).at("result").at("response");
+        };
+        if (mcp == connection.token()) CHECK(approval_reply(id).at("ok") == true);
 
-    // The person's own token is not reviewed: as before.
-    {
-        const Http r = launch_v0(a.port, a.token, "local.two");
-        REQUIRE(r.status == 200);
-        CHECK(json::parse(r.body)["status"] == "ACTIVE");
+        // Held, through app.launch: the same answer; denied, the blueprint is unchanged.
+        retitle(a, "One", "One edited");
+        {
+            const Http r = http(a.port, "POST", "/v0/commands/app.launch", mcp, json{{"id", "local.two"}}.dump());
+            REQUIRE(r.status == 200);
+            const json env_ = json::parse(r.body);
+            REQUIRE_MESSAGE(env_["ok"] == true, r.body);
+            CHECK(env_["result"]["status"] == "PENDING_APPROVAL");
+            CHECK(env_["result"].value("note", std::string()).find("approval") != std::string::npos);
+        }
+        std::string id2;
+        REQUIRE_MESSAGE(eventually(a.app, [&] {
+                            id2 = waiting_card(a.app, "instrument.open", "mcp");
+                            return !id2.empty() && id2 != id;
+                        }),
+                        a.app.text);
+        const auto approvals = [&](json args) {
+            args["kinds"] = {"approval"};
+            return json::parse(http(a.port, "POST", "/v0/commands/events.wait", a.token, args.dump()).body).at("result");
+        };
+        auto cursor = approvals({{"snapshot", true}}).at("cursor");
+        std::ofstream(decisions, std::ios::app) << "deny instrument.open mcp\n";
+        bool denied = false;
+        while (!denied) {
+            const auto page = approvals({{"cursor", cursor}, {"follow", true}});
+            cursor = page.at("cursor");
+            for (const auto& event : page.at("events"))
+                if (event.at("approval") == id2) {
+                    REQUIRE(event.at("state") == "denied");
+                    denied = true;
+                }
+        }
+        if (mcp == connection.token()) CHECK(approval_reply(id2).at("ok") == false);
+        CHECK(a.blueprint()["id"] == "one");
+        CHECK(a.blueprint()["dirty"] == true);
+
+        // The person's own token opens the instrument directly.
+        {
+            const Http r = launch_v0(a.port, a.token, "local.two");
+            REQUIRE(r.status == 200);
+            CHECK(json::parse(r.body)["status"] == "ACTIVE");
+        }
+        CHECK(eventually(a.app, [&] { return a.blueprint()["id"] == "two"; }));
+        CHECK(a.count("instrument.open (api) waiting") == 0);
     }
-    CHECK(eventually(a.app, [&] { return a.blueprint()["id"] == "two"; }));
     a.app.stop();
     CHECK_MESSAGE(a.app.wait() == 0, a.app.text);
 }
@@ -1480,7 +1412,7 @@ TEST_CASE("app launch: an in-app agent's launch of a dashboard over unsaved chan
     // A first run saves the dashboard One into the workspace.
     {
         SaveApp first;
-        if (!first.start(env, t, "wait 1", t.str(""))) return;
+        if (!first.start(env, t, "", t.str(""))) return;
         ok(first.port, first.token, "blueprint.new", {{"title", "One"}});
         ok(first.port, first.token, "instrument.save");
         first.app.stop();
@@ -1494,7 +1426,7 @@ TEST_CASE("app launch: an in-app agent's launch of a dashboard over unsaved chan
     const std::string decisions = t.str("decisions");
     std::ofstream(decisions).flush();
     Proc app;
-    std::vector<std::string> e = app_env(env, t, "wait 1", t.str(""));
+    std::vector<std::string> e = app_env(env, t, "", t.str(""));
     e.push_back(std::string(caliper_env::kCommandScript) + "=" + script);
     e.push_back(std::string(caliper_env::kTestApprovals) + "=" + decisions);
     REQUIRE(app.start(env.exe, {"--hidden", "--instruments", env.instruments, "--api", "--api-port", "0", "--workspace", t.str("ws")},
