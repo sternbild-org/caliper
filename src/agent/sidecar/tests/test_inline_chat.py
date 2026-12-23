@@ -12,15 +12,12 @@ from __future__ import annotations
 
 import asyncio
 import base64
-import copy
 import json
-import threading
-import time
 
 import pytest
 from pydantic_ai.models._anthropic_schema_limits import exceeded_limit
 
-from conftest import (COMMAND_TABLE, message, message_text, parts, prompts, read_requests, statuses, text, tiny_png,
+from conftest import (COMMAND_TABLE, message, message_text, prompts, read_requests, statuses, text, tiny_png,
                       tool_results, tool_use, widget_meta)
 
 from caliper.agent.tools import NOT_FOR_THE_MODEL, load_command_table, parse_command_table, tool_name
@@ -499,14 +496,13 @@ def test_cancel_leaves_the_preview_and_close_ends_the_session(run_agent, caliper
     assert response["error"]["code"] == -32602
 
 
-def _wait_for_text(agent, sid: str, timeout: float = 30.0) -> list:
+def _wait_for_text(agent, sid: str) -> list:
     """Reads the sidecar's output until the turn of `sid` streams text, which a
     scripted step with hang_after sends before its stream stalls; returns the
-    other messages read meanwhile, for _collect. The timeout only bounds a hang."""
+    other messages read meanwhile, for _collect."""
     earlier = []
-    deadline = time.monotonic() + timeout
     while True:
-        msg = agent.inbox.get(timeout=max(0.1, deadline - time.monotonic()))
+        msg = agent.inbox.get()
         assert msg is not None, agent.stderr()
         params = msg.get("params") or {}
         if (msg.get("method") == "session/update" and params.get("sessionId") == sid
@@ -515,15 +511,14 @@ def _wait_for_text(agent, sid: str, timeout: float = 30.0) -> list:
         earlier.append(msg)
 
 
-def _collect(agent, ids: set, timeout: float = 30.0, earlier: list | None = None) -> dict:
+def _collect(agent, ids: set, earlier: list | None = None) -> dict:
     """The answers to the requests `ids`, from `earlier` and then the sidecar's output."""
     out: dict = {}
     for msg in earlier or []:
         if msg.get("id") in ids and ("result" in msg or "error" in msg):
             out[msg["id"]] = msg
-    deadline = time.monotonic() + timeout
     while set(out) != ids:
-        msg = agent.inbox.get(timeout=max(0.1, deadline - time.monotonic()))
+        msg = agent.inbox.get()
         assert msg is not None, agent.stderr()
         if msg.get("id") in ids and ("result" in msg or "error" in msg):
             out[msg["id"]] = msg
