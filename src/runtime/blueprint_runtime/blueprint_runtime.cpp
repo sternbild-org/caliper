@@ -3266,15 +3266,6 @@ bool BlueprintRuntime::points_turn(const std::string& panel_id, double q[4]) con
     return true;
 }
 
-#ifndef __EMSCRIPTEN__
-void BlueprintRuntime::set_evaluations(std::shared_ptr<const caliper_builder::EvaluationFrame> frame,
-                                       stroke::History::Submit submit) {
-    if (!frame && ui_states_->evaluations && ui_states_->stroke) ui_states_->retire_live();
-    ui_states_->evaluations = std::move(frame);
-    ui_states_->submit_evaluation = std::move(submit);
-}
-#endif
-
 void BlueprintRuntime::set_instruments(caliper_builder::EventSink* events, caliper_builder::RunControl* run) {
     events_ = events;
     run_ = run;
@@ -4106,6 +4097,13 @@ std::vector<BlueprintRuntime::UiPanelCommand> BlueprintRuntime::take_ui_commands
 std::uint64_t BlueprintRuntime::blueprint_generation() const { return ui_states_->blueprint_gen; }
 
 #ifndef __EMSCRIPTEN__
+void BlueprintRuntime::set_evaluations(std::shared_ptr<const caliper_builder::EvaluationFrame> frame,
+                                       stroke::History::Submit submit) {
+    if (!frame && ui_states_->evaluations && ui_states_->stroke) ui_states_->retire_live();
+    ui_states_->evaluations = std::move(frame);
+    ui_states_->submit_evaluation = std::move(submit);
+}
+
 stroke::Controller* BlueprintRuntime::stroke_controller() {
     return ui_states_->stroke ? &*ui_states_->stroke : nullptr;
 }

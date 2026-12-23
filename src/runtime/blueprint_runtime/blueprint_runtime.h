@@ -346,11 +346,6 @@ public:
     // cursor and control values while it displays those same immutable payloads.
     void set_frame_snapshot(std::shared_ptr<const caliper_builder::PageBlueprint> blueprint,
                             std::shared_ptr<const caliper_builder::PageFrame> frame, bool local_input = false);
-#ifndef __EMSCRIPTEN__
-    // The native coordinator commits a group only after every replay is in place.
-    void set_evaluations(std::shared_ptr<const caliper_builder::EvaluationFrame> frame,
-                         std::function<void(caliper_builder::EvaluationChange)> submit);
-#endif
     // Resolve every panel again on the next draw.
     void invalidate();
     // The same instrument now displays data from another scope. Keep its local layout and values.
@@ -543,6 +538,9 @@ public:
     // The notice that the panel's title strip showed at its last draw, as drawn; empty when none.
     std::string panel_notice(const std::string& panel_id) const;
 #ifndef __EMSCRIPTEN__
+    // The native coordinator commits a group only after every replay is in place.
+    void set_evaluations(std::shared_ptr<const caliper_builder::EvaluationFrame> frame,
+                         std::function<void(caliper_builder::EvaluationChange)> submit);
     // The page admits only the controller's current request. Frame probes
     // borrow the actual installed replay for this display frame.
     stroke::Controller* stroke_controller();
