@@ -1335,7 +1335,8 @@ TEST_CASE("capture.frame holds the ordered session prefix across submitting thre
     Fixture f("capture-order");
     struct CaptureHost : FakeHost {
         CommandOutput capture_frame() override {
-            return CommandOutput::ok({{"png_base64", "iVBORw0KGgo="}, {"width", 1}, {"height", 1}});
+            return CommandOutput::ok({{"png_base64", "iVBORw0KGgo="}, {"width", 1}, {"height", 1},
+                                      {"unsettled", json::array()}});
         }
     };
     f.s->set_host(std::make_shared<CaptureHost>());
