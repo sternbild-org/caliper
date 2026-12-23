@@ -1,3 +1,19 @@
+// The canvas of a piece: it turns shapes, paths and texts in local coordinates into triangles of an ImGui draw list, and it
+// tells which of them the pointer hits.
+//
+// The triangles of a path, the hit test of a path and the batch for the draw list have their own components. The key of a
+// data mark, an image and a plot do not belong here. The backend of a piece draws them.
+//
+// From `begin` to `finish` or `unwind`, the surface owns the clip, the pointer of the frame, the transforms, the path and
+// the ID of the last hit. It borrows the draw list for that time. With a null list it draws nothing, and it still counts
+// the triangles and tests the hits.
+//
+// One thread uses a surface from its first call to its last: the frame thread, or the worker that draws a live piece. Each
+// backend has its own surface. Each public operation throws std::logic_error with the code thread.not_owner on another
+// thread, and the destructor does not check.
+//
+// A shape with a value that is not finite draws nothing. `last_error` tells why the surface refused a transform or a point,
+// and it stays until `clear_error` or the next `begin`. A refused transform leaves the current one as it was.
 #pragma once
 
 #include "protocol/base/thread_role.h"
@@ -16,6 +32,7 @@
 
 namespace caliper_ui {
 
+// The pointer of the frame in screen pixels.
 struct VectorPointerScreen {
     bool hovered = false;
     bool active = false;
@@ -30,6 +47,7 @@ struct VectorPointerScreen {
     bool hit_enabled = true;
 };
 
+// The same pointer in the coordinates of the current transform.
 struct VectorLocalPointer {
     float x = 0.0f;
     float y = 0.0f;
@@ -58,6 +76,7 @@ struct TextOptions {
     bool test_hit = false;
 };
 
+// The state of a surface at one moment. `rewind_to` gives the surface this state back.
 struct VectorCheckpoint {
     bool active = false;
     bool clip_pushed = false;
@@ -96,8 +115,6 @@ private:
     std::vector<SavedSubpath> saved_subpaths_;
 };
 
-// Immediate-mode 2-D vector surface emitting anti-aliased triangles and glyph quads
-// into an ImDrawList (or counting triangles headlessly when dl == nullptr).
 class VectorSurface {
 public:
     VectorSurface() = default;
@@ -106,21 +123,24 @@ public:
     VectorSurface(const VectorSurface&) = delete;
     VectorSurface& operator=(const VectorSurface&) = delete;
 
-    // Lifecycle
+    // Starts a canvas with the clip rectangle of the caller on top of the clip of the list. `origin` is the screen position
+    // of the local point (0, 0).
     void begin(
         ImDrawList* dl,
         ImVec2 clip_min,
         ImVec2 clip_max,
         ImVec2 origin,
         const VectorPointerScreen& pointer);
+    // Gives the waiting triangles to the list. The caller needs it before it draws into the same list itself.
     void flush();
+    // Ends the canvas and returns the ID of the last hit.
     std::string finish();
+    // Ends the canvas and drops the waiting triangles. It has no effect when no canvas is open.
     void unwind();
     VectorCheckpoint checkpoint() const;
     void rewind_to(const VectorCheckpoint& cp);
     bool active() const { thread_.check(); return active_; }
 
-    // Transform stack
     bool push_transform();
     bool pop_transform();
     void reset_transform();
@@ -136,7 +156,7 @@ public:
     Affine2D current_transform() const { thread_.check(); return current_transform_; }
     std::size_t transform_depth() const { thread_.check(); return transform_stack_.size(); }
 
-    // Path builder (coordinates in local space, transformed on emission into path)
+    // The points are in local coordinates. Each one takes the transform of the moment of its call.
     void begin_path();
     bool move_to(float x, float y);
     bool line_to(float x, float y);
@@ -148,11 +168,12 @@ public:
     std::size_t path_subpath_count() const { thread_.check(); return subpaths_.size(); }
     std::size_t path_point_count() const { thread_.check(); return total_path_points_; }
 
-    // Path fill and stroke (path is preserved so fill followed by stroke reuses it)
+    // The path stays, thus a stroke can follow a fill of the same path. Each shape returns true when the pointer hits it. A
+    // shape with no ID is no hit, unless its options ask for the test.
     bool fill(std::uint32_t rgba8, const FillOptions& opts = {});
     bool stroke(std::uint32_t rgba8, float width, const StrokeOptions& opts = {});
 
-    // Convenience shapes
+    // These shapes leave the path as it is.
     bool polygon_filled(
         const ImVec2* pts,
         std::size_t count,
@@ -267,7 +288,6 @@ public:
         float width,
         const StrokeOptions& opts = {});
 
-    // Text placed anywhere with active transform and alignment
     ImVec2 measure_text(std::string_view text, const TextOptions& opts = {}) const;
     bool draw_text(
         float x,
@@ -285,7 +305,7 @@ public:
 
     ImDrawList* draw_list() const { thread_.check(); return batch_.draw_list(); }
 
-    // Per-frame telemetry and error reporting
+    // The counts start at zero with each `begin`.
     std::string live_hit_id() const { thread_.check(); return live_hit_id_; }
     bool pointer_inside_clip() const { thread_.check(); return pointer_inside_clip_; }
     std::size_t primitives_emitted() const { thread_.check(); return primitives_; }
@@ -299,6 +319,9 @@ public:
     void clear_error() { thread_.check(); last_error_.clear(); }
 
 private:
+    // The path that `emit_highlight_last` draws around.
+    enum class LastEmitSource : std::uint8_t { None, Subpaths, Scratch, TextBox };
+
     // Ends the canvas. The destructor calls it with no check, because an exception there would end the process.
     void release() CALIPER_REQUIRES(thread_);
 
@@ -367,7 +390,6 @@ private:
 
     std::vector<Subpath> scratch_subpaths_ CALIPER_GUARDED_BY(thread_);
 
-    enum class LastEmitSource : std::uint8_t { None, Subpaths, Scratch, TextBox };
     LastEmitSource last_emit_source_ CALIPER_GUARDED_BY(thread_) = LastEmitSource::None;
     bool last_emit_was_fill_ CALIPER_GUARDED_BY(thread_) = false;
     ImVec2 last_text_quad_[4] CALIPER_GUARDED_BY(thread_) = {};
