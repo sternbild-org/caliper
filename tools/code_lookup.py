@@ -7,6 +7,8 @@ thread. A server error ends the command with a diagnostic on stderr.
 import argparse
 import json
 import os
+import re
+import shlex
 import subprocess
 import sys
 import tempfile
@@ -337,19 +339,50 @@ def lookup(server, capabilities, args):
         result = server.request("textDocument/definition", place)
         if not result:
             raise ValueError("No definition for this position")
-    else:
-        # The result includes the declaration, thus an empty one shows a wrong position and no unused symbol.
-        place["context"] = {"includeDeclaration": True}
-        result = server.request("textDocument/references", place)
-        if not result:
-            raise ValueError("No symbol at this position")
-        if args.command == "unused":
-            # The server knows which declarations and definitions belong to the symbol.
-            place["context"] = {"includeDeclaration": False}
-            result = server.request("textDocument/references", place)
-    # A definition can be a single Location or a list of Locations.
-    for loc in [result] if isinstance(result, dict) else result or []:
-        yield loc["uri"], loc["range"]["start"], None
+        # A definition can be a single Location or a list of Locations.
+        for loc in [result] if isinstance(result, dict) else result:
+            yield loc["uri"], loc["range"]["start"], None
+        return
+
+    # The result includes the declaration, thus an empty one shows a wrong position and no unused symbol.
+    found = references(server, args, declarations=True)
+    if not found:
+        raise ValueError("No symbol at this position")
+    yield from found
+
+
+def references(server, args, *, declarations):
+    # The server knows which declarations and definitions belong to the symbol.
+    result = server.request("textDocument/references",
+                            {**symbol_position(args), "context": {"includeDeclaration": declarations}})
+    return [(loc["uri"], loc["range"]["start"], None) for loc in result or []]
+
+
+def word_lines(root, word, files=()):
+    # Git excludes generated build trees and returns status one when no line holds the word.
+    search = subprocess.run(["git", "grep", "-nIwF", "-e", word, "--", *files], cwd=root, check=False,
+                            stdout=subprocess.PIPE, encoding="utf-8", errors="replace")
+    if search.returncode not in (0, 1):
+        raise RuntimeError(f"The search for the word {word} failed")
+    return search.stdout.splitlines()
+
+
+def other_lines(root, args, rows):
+    # A server leaves out code of another platform, a member of a Python object without a known type,
+    # comments and strings. The count shows that a list of references can be incomplete.
+    text = args.file.read_text(encoding="utf-8").split("\n")[args.line - 1]
+    word = next((m[0] for m in re.finditer(r"[\w$]+", text) if m.start() < args.col <= m.end() + 1), None)
+    if word is None:  # An operator has no word.
+        return None
+    known = {(row["path"], str(row["line"])) for row in rows}
+    lines = word_lines(root, word, [f"*{suffix}" for suffix in sorted(LANGUAGES[args.language])])
+    places = {tuple(line.split(":", 2)[:2]) for line in lines} - known
+    if not places:
+        return None
+    suffixes = sorted({f"*{Path(path).suffix}" for path, _ in places})
+    count = "1 other line holds" if len(places) == 1 else f"{len(places)} other lines hold"
+    return (f"{count} the word {word}. The server does not connect them with this symbol. "
+            f"Read them with: {shlex.join(['git', 'grep', '-nwF', '-e', word, '--', *suffixes])}")
 
 
 def identifier_span(span):
@@ -412,17 +445,13 @@ def apply_rename(root, old, workspace_edit):
 
 
 def report_rename(root, old, counts, as_json):
-    # Git excludes generated build trees and returns status one when no word remains.
-    search = subprocess.run(["git", "grep", "-nIwF", "-e", old, "--"], cwd=root, check=False,
-                            stdout=subprocess.PIPE, encoding="utf-8", errors="replace")
-    if search.returncode not in (0, 1):
-        raise RuntimeError("Rename applied but the search for the old name failed")
+    remaining = word_lines(root, old)
     if as_json:
-        print(json.dumps({"changed": counts, "not_changed": search.stdout.splitlines()}))
+        print(json.dumps({"changed": counts, "not_changed": remaining}))
     else:
         for path, count in counts.items():
             print(f"{path}  {count} edits")
-        for match in search.stdout.splitlines():
+        for match in remaining:
             print(f"not changed  {match}")
 
 
@@ -465,6 +494,7 @@ def main():
         args.file = args.file.resolve(strict=True)
         args.language = language_of(args.file)
     root = checkout(args.file or Path.cwd())
+    others = None
     includes = args.command == "fix-includes"
     if includes and args.language != "cpp":
         raise ValueError("Include proposals require a clangd source file")
@@ -476,6 +506,10 @@ def main():
             rows = list(diagnose(server, capabilities, root, args.file, includes=includes))
         else:
             rows = list(locations(root, lookup(server, capabilities, args)))
+            if args.command in ("refs", "unused"):
+                others = other_lines(root, args, rows)
+            if args.command == "unused":
+                rows = list(locations(root, references(server, args, declarations=False)))
     if args.command == "rename":
         report_rename(root, old, apply_rename(root, old, edits), args.json)
         return
@@ -494,7 +528,9 @@ def main():
             name = f"{row['name']}  " if "name" in row else ""
             print(f"{row['path']}:{row['line']}:{row['col']}  {name}{row['source'].strip()}")
         print(f"{len(rows)} locations in {len({row['path'] for row in rows})} files")
-    if args.command == "unused" and rows:
+    if others:
+        print(others, file=sys.stderr if args.json else sys.stdout)
+    if args.command == "unused" and (rows or others):
         sys.exit(1)
 
 

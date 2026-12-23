@@ -1,5 +1,6 @@
 """Check checkout selection, LSP events and source locations without a server."""
 
+import contextlib
 import io
 import json
 import subprocess
@@ -112,6 +113,37 @@ class CodeLookupTest(unittest.TestCase):
             with self.subTest(command=command), patch.object(lookup.Server, "request", return_value=[]), \
                     self.assertRaisesRegex(ValueError, message):
                 list(lookup.lookup(lookup.Server(None), {"callHierarchyProvider": True}, args))
+
+    def test_lines_that_the_server_leaves_out_are_counted_and_block_the_unused_result(self):
+        source = self.root / "ring.py"
+        source.write_text("self.pending = []\nself.done = []\n")
+        (self.root / "test_ring.py").write_text("view.pending[-1]\nview.pendings\n")
+        (self.root / "ring.cpp").write_text("ring.pending = 0;\nring.done = 1;\n")
+        subprocess.run(["git", "init", "-q"], cwd=self.root, check=True)
+        subprocess.run(["git", "add", "."], cwd=self.root, check=True)
+
+        def reply(server, method, params):
+            line = params["position"]["line"]
+            declaration = {"uri": source.as_uri(), "range": {"start": {"line": line, "character": 5}}}
+            return [declaration] if params["context"]["includeDeclaration"] else []
+
+        def unused(line):
+            output = io.StringIO()
+            with patch.object(lookup, "session") as session, patch.object(lookup.Server, "request", reply), \
+                    patch.object(sys, "argv", ["code_lookup.py", "unused", str(source), str(line), "6"]), \
+                    contextlib.redirect_stdout(output):
+                session.return_value.__enter__.return_value = lookup.Server(None), {}
+                try:
+                    lookup.main()
+                except SystemExit as end:
+                    return end.code, output.getvalue()
+            return 0, output.getvalue()
+
+        status, output = unused(1)
+        self.assertEqual(status, 1)
+        self.assertIn("1 other line holds the word pending.", output)
+        self.assertIn("git grep -nwF -e pending -- '*.py'\n", output)
+        self.assertEqual(unused(2), (0, "0 locations in 0 files\n"))
 
     def test_include_advice_reports_the_individual_edit_without_applying_it(self):
         source = self.root / "example.cpp"
