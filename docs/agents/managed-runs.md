@@ -4,7 +4,7 @@ An agent that uses Caliper MCP (`caliper-mcp`) can start a Python script in the 
 
 ## Runs Panel
 
-The Runs panel is hidden. It has no button and no shortcut, and nothing in the app opens it. Caliper App starts the run of the built-in demo by itself when you launch the unchanged demo. When a run needs [review](#review-cards), the approval tray shows its card. Use `run.list` to list the runs.
+The Runs panel is hidden. It has no button and no shortcut, and nothing in the app opens it. Caliper App opens the built-in demo with no run. When you select **Run** in the page bar, the app starts the run of the unchanged demo with no review card. After a run ends, the same control shows **Run Again**. An agent starts a run with `run.start`, and that run needs a review. When a run needs [review](#review-cards), the approval tray shows its card. Use `run.list` to list the runs.
 
 ## Tools
 

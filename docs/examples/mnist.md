@@ -29,7 +29,8 @@ This Caliper Web replay loads `examples/mnist/recording/recording.calrec`, a ful
 
 MNIST ships in Caliper App under `examples/mnist/`.
 On Home, select **Projects**, then **Launch MNIST**.
-Caliper opens Class Separation and starts the stock training script.
+Caliper opens Class Separation, and no run starts. The run bar shows **Run Not Started**.
+Select **Run** in the page bar to start the stock training script. The run bar then shows the state of the run, and the views fill with live data.
 When the `examples` Python feature is absent, Caliper offers its installation through `caliper setup examples`.
 
 Home shows one question for each instrument. The instrument shows its question and a short instruction while it waits for data.
@@ -49,7 +50,7 @@ The demo stores instrument blueprints in `examples/mnist/instruments/` and share
 
 In an empty **Chat** with an agent selected, select a starter question to fill the draft. Select **Send** when the draft is ready.
 
-After the run finishes, select **Run Again** in the instrument header. Caliper starts a new run with the same launch options and keeps the earlier run in the workspace. The instrument shows a guide while it waits for the new run to connect.
+After the run finishes, the control in the page bar shows **Run Again**. Select it to start another run. Caliper starts a new run with the same launch options and keeps the earlier run in the workspace. The instrument shows a guide while it waits for the new run to connect.
 
 ![The Run Again button at the end of the MNIST run.](../assets/readme/mnist-run-again.webp)
 

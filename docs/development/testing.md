@@ -696,7 +696,8 @@ End every GPU test binary with `CALIPER_GPU_TEST_MAIN()` instead of `DOCTEST_CON
 Both scripted drivers accept `press <control>`. For example, `press bar:save` activates Save when the page draws it in the enabled state.
 The control handles the press in that draw. An absent or disabled control keeps the step pending without a time limit.
 The step uses no rectangle or pointer event. For a text field, use `press <field>` before `type <text>`. Use `key <chord>` for a keyboard shortcut.
-If the app refuses a scripted MNIST launch or Run Again, the blueprint driver stops with `MNIST launch refused`.
+The launch of the MNIST demo starts no run. `press page:run` starts it, and the same name gives the control after a run ends, when its label is **Run Again**.
+If the app refuses a scripted MNIST launch or run, the blueprint driver stops with `MNIST launch refused`.
 
 Separate steps with `;`. Wait for a published state, such as `page blueprint`, `pane focus rows` or `state paused`.
 Use `catalog <id>` to wait for a live source in the session catalog.
