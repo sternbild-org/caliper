@@ -35,6 +35,7 @@ struct PageBlueprint {
     blueprint::Blueprint resolved;
     std::string text;      // blueprint::to_snapshot_text()
     std::string version;   // of the text
+    bool dirty = false;   // unsaved changes in the displayed document
     bool has_workspace_pins = false;
     std::map<std::string, std::string> program_pins;   // program to the hash of its pinned piece
     std::vector<std::string> text_sources;             // the sources whose kept value a bound text reads

@@ -104,6 +104,10 @@ struct HeadlessPageUi {
         if (command) io.AddKeyEvent(mod, false);
         draw();
     }
+    void frame(AppSession& app, const std::function<void()>& draw) {
+        if (auto* session = app.session()) session->publish_frame();
+        frame(draw);
+    }
     void frame(const std::function<void()>& draw) {
         ImGui::NewFrame();
         draw();
@@ -236,8 +240,7 @@ TEST_CASE("a second connection captures only the instrument while the tray shows
     fixture.page.set_panel_overlay([](const auto&, const auto&, float x, float y, float w, float h, float) {
         ImGui::GetWindowDrawList()->AddRectFilled({x, y}, {x + w, y + h}, mark);
     });
-    session.publish_frame();
-    ui.frame([&] { fixture.page.draw(fixture.app, "headless", &tray); });
+    ui.frame(fixture.app, [&] { fixture.page.draw(fixture.app, "headless", &tray); });
     cb::CommandInvocation request;
     request.origin = cb::CommandOrigin::mcp;
     request.connection = "second";
@@ -246,7 +249,7 @@ TEST_CASE("a second connection captures only the instrument while the tray shows
     fixture.app.frame();
     REQUIRE(requested == caliper_api::CaptureContent::page);
     PageCapture capture;
-    ui.frame([&] { fixture.page.draw(fixture.app, "headless", &tray, false, nullptr, false, &capture); });
+    ui.frame(fixture.app, [&] { fixture.page.draw(fixture.app, "headless", &tray, false, nullptr, false, &capture); });
     const auto* window = ImGui::GetDrawData();
     const auto* page = capture.compose(*window);
     float bounds[4];
@@ -592,7 +595,7 @@ TEST_CASE("click driver: Home requires a current draw and an idle worker only be
     bool home = false;
     const auto draw = [&] {
         driver.begin_draw("blueprint", app);
-        ui.frame([&] { home = page.draw(app, "headless", nullptr).home; });
+        ui.frame(app, [&] { home = page.draw(app, "headless", nullptr).home; });
         driver.finish_draw(page, app, {});
     };
     feed();
@@ -725,7 +728,7 @@ TEST_CASE("click driver: Home waits for the save dialog to release the page afte
     bool home = false;
     const auto draw = [&] {
         driver.begin_draw("blueprint", app);
-        ui.frame([&] {
+        ui.frame(app, [&] {
             home = page.draw(app, "headless", nullptr, false, &prompt).home;
             prompt.instruments.draw(app);
         });
@@ -797,7 +800,7 @@ TEST_CASE("click driver: Series uses the builder layout after the import tray cl
     const auto draw = [&] {
         app.frame();
         driver.begin_draw("blueprint", app);
-        ui.frame([&] { page.draw(app, "headless", &tray); });
+        ui.frame(app, [&] { page.draw(app, "headless", &tray); });
         driver.finish_draw(page, app, tray);
     };
     draw();
@@ -892,7 +895,7 @@ TEST_CASE("click driver: focus and menu use the panel after the tray opens") {
     BlueprintUiDriver driver(menu ? "menu panel:note" : "focus note", "");
     const auto draw = [&] {
         driver.begin_draw("blueprint", fixture.app);
-        ui.frame([&] { fixture.page.draw(fixture.app, "headless", &tray); });
+        ui.frame(fixture.app, [&] { fixture.page.draw(fixture.app, "headless", &tray); });
         driver.finish_draw(fixture.page, fixture.app, tray);
     };
     const auto feed = [&] { driver.feed(fixture.page); };
@@ -953,7 +956,7 @@ static void focus_after_scan(HeadlessPageUi& ui, PageSession& fixture, Blueprint
         driver.begin_draw("blueprint", app);
         job.running = app.has_command_jobs();
         tray.begin_frame({job}, now);
-        ui.frame([&] {
+        ui.frame(app, [&] {
             page.draw(app, "headless", &tray, false, prompt);
             if (prompt) {
                 prompt->instruments.draw(app);
@@ -1065,7 +1068,7 @@ TEST_CASE("click driver: a visible disabled tab cannot receive a click") {
     driver.set_save_prompt(&prompt);
     const auto draw = [&] {
         driver.begin_draw("blueprint", fixture.app);
-        ui.frame([&] { fixture.page.draw(fixture.app, "headless", nullptr, false, &prompt); });
+        ui.frame(fixture.app, [&] { fixture.page.draw(fixture.app, "headless", nullptr, false, &prompt); });
         driver.finish_draw(fixture.page, fixture.app, {});
     };
     draw();
@@ -1090,7 +1093,7 @@ TEST_CASE("click driver: Graph omits the previous canvas targets") {
     fixture.open("board");
     auto& page = fixture.page;
     page.set_build_mode(true);
-    const auto draw = [&] { ui.frame([&] { page.draw(fixture.app, "headless", nullptr); }); };
+    const auto draw = [&] { ui.frame(fixture.app, [&] { page.draw(fixture.app, "headless", nullptr); }); };
     draw();
     float rect[4];
     REQUIRE(page.item_rect("panel:note", rect));
@@ -1212,7 +1215,7 @@ TEST_CASE("blueprint page: Run Again sits to the left of New Instrument and Open
 
     auto draw_once = [&] {
         app.frame();
-        ui.frame([&] { page.draw(app, "headless", nullptr); });
+        ui.frame(app, [&] { page.draw(app, "headless", nullptr); });
     };
 
     // Absent by default.
@@ -1299,7 +1302,7 @@ TEST_CASE("blueprint page: Home cancels a tab open queued by Don't Save") {
 
     bool home = false;
     const auto draw = [&] {
-        ui.frame([&] {
+        ui.frame(app, [&] {
             home = page.draw(app, "headless", nullptr, false, &prompt).home;
             if (!home) page.finish_tab_input(app, prompt);
         });
@@ -1368,7 +1371,7 @@ TEST_CASE("blueprint page: a click that leaves a field keeps its edit while an a
             app.session()->queue().submit(std::move(read));
         }).join();
         driver.begin_draw("blueprint", app);
-        ui.frame([&] {
+        ui.frame(app, [&] {
             page.draw(app, "headless", nullptr, false, &prompt);
             page.finish_tab_input(app, prompt);
         });
@@ -1432,7 +1435,7 @@ TEST_CASE("blueprint page: overflow popups keep their keys and leave room for ty
 
     bool popup = false;
     const auto draw = [&] {
-        ui.frame([&] {
+        ui.frame(app, [&] {
             page.draw(app, "headless", nullptr, false, nullptr, popup);
             popup = ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel);
         });

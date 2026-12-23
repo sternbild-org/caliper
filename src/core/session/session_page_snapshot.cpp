@@ -519,15 +519,14 @@ ShownDocument Session::Impl::shown_document() {
     return out;
 }
 
-// One reading of the instrument that the window shows, at `page`. A reading in which nothing changed
-// since the last one of `c` gives the frame of that one, the same object.
-PageRead Session::Impl::read_page(PageSnapshotCache& c, const ShownDocument& shown, const PageCursor& page) {
-    const std::shared_ptr<const Document>& d = shown.doc;
-    const blueprint::Blueprint* bp = shown.blueprint;
+void Session::Impl::select_document(PageSnapshotCache& c, const ShownDocument& shown) {
+    const auto& d = shown.doc;
+    const auto* bp = shown.blueprint;
     if (c.doc != d || c.staged != d->staged) {
         auto b = std::make_shared<PageBlueprint>();
         b->instrument = shown.instrument.value_or(std::string());
         b->document = d->id;
+        b->dirty = d->staged ? !d->displayed_path || blueprint::to_toml(*bp) != d->displayed_saved_text : d->dirty();
         b->blueprint = std::shared_ptr<const blueprint::Blueprint>(d, bp);
         b->resolved = evaluation_blueprint(*bp, shown.instrument, d->id);
         b->text = blueprint::to_snapshot_text(*bp);
@@ -544,6 +543,24 @@ PageRead Session::Impl::read_page(PageSnapshotCache& c, const ShownDocument& sho
         c.panels.clear();
         c.frame.reset();
     }
+}
+
+std::shared_ptr<const PageBlueprint> Session::page_blueprint() {
+    impl_->queue->check_sequence();
+    const auto shown = impl_->shown_document();
+    if (!shown.blueprint) return {};
+    auto& cache = impl_->published_pages;
+    if (!cache) cache = std::make_shared<PageSnapshotCache>();
+    impl_->select_document(*cache, shown);
+    return cache->blueprint;
+}
+
+// One reading of the instrument that the window shows, at `page`. A reading in which nothing changed
+// since the last one of `c` gives the frame of that one, the same object.
+PageRead Session::Impl::read_page(PageSnapshotCache& c, const ShownDocument& shown, const PageCursor& page) {
+    const std::shared_ptr<const Document>& d = shown.doc;
+    const blueprint::Blueprint* bp = shown.blueprint;
+    select_document(c, shown);
     const PageBlueprint& pb = *c.blueprint;
 
     // The frame's version: everything that the frame holds, read without resolving anything.
