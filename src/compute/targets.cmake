@@ -72,12 +72,14 @@ add_subdirectory(src/compute/producer)
 
 if(BUILD_TESTS)
     if(TARGET caliper_live_posix)
-        add_executable(caliper_live_posix_tests src/compute/live/tests/test_live_posix.cpp
-            src/compute/live/tests/platform/test_live_${_live_os}.cpp)
+        add_executable(caliper_live_posix_tests src/compute/live/tests/test_live_posix.cpp)
         target_link_libraries(caliper_live_posix_tests PRIVATE
             caliper_live_posix caliper_test_support)
         set_target_properties(caliper_live_posix_tests PROPERTIES CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON)
         if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+            # The reach check reads the source path of this local device test.
+            target_sources(caliper_live_posix_tests PRIVATE
+                "${CMAKE_SOURCE_DIR}/src/compute/live/tests/platform/test_live_linux.cpp")
             # The Python writer test loads this host function beside the POSIX reader.
             add_library(caliper_live_writer_hold MODULE tests/support/live_writer_hold.c)
             add_dependencies(caliper_live_posix_tests caliper_live_writer_hold)
@@ -99,6 +101,8 @@ if(BUILD_TESTS)
                 target_link_libraries(caliper_live_posix_tests PRIVATE CUDA::cudart)
                 target_compile_definitions(caliper_live_posix_tests PRIVATE CALIPER_TEST_LIVE_CUDA)
             endif()
+        else()
+            target_sources(caliper_live_posix_tests PRIVATE src/compute/live/tests/platform/test_live_mac.cpp)
         endif()
         add_test(NAME caliper_live_posix_tests COMMAND caliper_live_posix_tests)
         set_tests_properties(caliper_live_posix_tests PROPERTIES TIMEOUT 0 SKIP_RETURN_CODE 77)

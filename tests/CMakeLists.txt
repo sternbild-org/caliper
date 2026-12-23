@@ -717,14 +717,15 @@ set_tests_properties(caliper_export_tests PROPERTIES LABELS "export" TIMEOUT 0
 # ---------------------------------------------------------------------------
 # caliper_torch_tests — the instrument-side torch adapter (adapters/torch.hpp).
 # A SEPARATE binary because it links libtorch: keeping torch out of
-# the module suites spares the fast unit suite the torch link cost. Registered
-# under the "torch" label so `ctest -L torch` selects it; the MPS cases skip
-# when no MPS device is present (counted; exit 77 -> ctest "Skipped").
+# the module suites spares the fast unit suite the torch link cost. The MPS
+# cases skip when no MPS device is present (exit 77).
 # ---------------------------------------------------------------------------
 if(CALIPER_WITH_TORCH)   # torch-linking test binaries; closed below
 add_executable(caliper_torch_tests ../sdk/instrument/tests/test_torch_adapter.cpp)
-if(NOT _adapter_device STREQUAL "cpu")
-    target_sources(caliper_torch_tests PRIVATE "${CMAKE_SOURCE_DIR}/sdk/instrument/tests/platform/test_adapter_${_adapter_device}.cpp")
+if(_adapter_device STREQUAL "cuda")
+    target_sources(caliper_torch_tests PRIVATE ../sdk/instrument/tests/platform/test_adapter_cuda.cpp)
+elseif(_adapter_device STREQUAL "mac")
+    target_sources(caliper_torch_tests PRIVATE ../sdk/instrument/tests/platform/test_adapter_mac.cpp)
 endif()
 target_include_directories(caliper_torch_tests PRIVATE ${CMAKE_SOURCE_DIR}/src)
 caliper_test_needs_torch_dlls(caliper_torch_tests)
@@ -748,6 +749,10 @@ if(APPLE)
 endif()
 
 add_test(NAME caliper_torch_tests COMMAND caliper_torch_tests)
+if(CALIPER_TEST_VULKAN_CUDA AND _adapter_device STREQUAL "cuda")
+    # The CUDA adapter needs a device with the Torch stream API.
+    set_tests_properties(caliper_torch_tests PROPERTIES LABELS "spark")
+endif()
 set_tests_properties(caliper_torch_tests PROPERTIES TIMEOUT 0 SKIP_RETURN_CODE 77 RESOURCE_LOCK gpu)
 endif()  # CALIPER_WITH_TORCH (caliper_torch_tests)
 

@@ -146,8 +146,12 @@ if(CALIPER_WITH_TORCH)
     target_include_directories(caliper_cpp_torch_tests PRIVATE "${CMAKE_SOURCE_DIR}/tests")
     target_sources(caliper_cpp_torch_tests PRIVATE "${_host_tests}/torch_audio_${_cpp_host}.cpp")
     if(UNIX)
-        target_sources(caliper_cpp_torch_tests PRIVATE "${_host_tests}/torch_audio_posix.cpp"
-            "${_host_tests}/test_torch_posix.cpp" "${_host_tests}/test_torch_${_cpp_host}.cpp")
+        target_sources(caliper_cpp_torch_tests PRIVATE platform/torch_audio_posix.cpp platform/test_torch_posix.cpp)
+        if(APPLE)
+            target_sources(caliper_cpp_torch_tests PRIVATE platform/test_torch_mac.cpp)
+        else()
+            target_sources(caliper_cpp_torch_tests PRIVATE platform/test_torch_linux.cpp)
+        endif()
     endif()
     if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
         target_sources(caliper_cpp_torch_tests PRIVATE "${_host_tests}/torch_main_linux.cpp")
@@ -179,8 +183,13 @@ if(CALIPER_WITH_TORCH)
         )
     endif()
     add_test(NAME caliper_cpp_torch_tests COMMAND caliper_cpp_torch_tests)
+    # The local CUDA gate exercises the Linux stream and slot reader.
+    if(CALIPER_TEST_VULKAN_CUDA AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
+        set_tests_properties(caliper_cpp_torch_tests PROPERTIES LABELS "cpp;torch;gpu;spark")
+    else()
+        set_tests_properties(caliper_cpp_torch_tests PROPERTIES LABELS "cpp;torch;gpu")
+    endif()
     set_tests_properties(caliper_cpp_torch_tests PROPERTIES
-        LABELS "cpp;torch;gpu"
         TIMEOUT 0
         RUN_SERIAL TRUE
         RESOURCE_LOCK "gpu"
@@ -190,7 +199,7 @@ if(CALIPER_WITH_TORCH)
         if(USE_CUDA AND TARGET CUDA::cudart AND CUDAToolkit_NVCC_EXECUTABLE AND
            TARGET caliper_live_posix_tests AND (TARGET torch_cuda OR TORCH_CUDA_LIBRARIES))
             add_dependencies(caliper_cpp_torch_tests caliper_live_posix_tests)
-            target_sources(caliper_cpp_torch_tests PRIVATE "${_host_tests}/test_slot_reader_linux.cpp")
+            target_sources(caliper_cpp_torch_tests PRIVATE platform/test_slot_reader_linux.cpp)
             # live.h needs SDK tensor types. Keep Caliper::Caliper first for caliper/caliper.hpp.
             target_link_libraries(caliper_cpp_torch_tests PRIVATE CUDA::cudart caliper::sdk caliper_device)
             target_compile_definitions(caliper_cpp_torch_tests PRIVATE
