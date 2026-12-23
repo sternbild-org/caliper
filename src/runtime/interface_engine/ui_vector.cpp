@@ -1004,6 +1004,11 @@ void tessellate_stroke(
     const ImU32 col_trans = color_transparent(color);
     const ImVec2 uv = batch.white_uv();
 
+    // The edges of a stroke at one point, left and right of its direction: of the solid color, and of the transparent edge.
+    struct CrossSection {
+        ImVec2 left_in, right_in, left_out, right_out;
+    };
+
     auto emit_round_fan = [&](ImVec2 center, ImVec2 pivot, ImVec2 dir0, float sweep_angle) {
         if (!is_finite_pt(center.x, center.y) || !is_finite_pt(pivot.x, pivot.y))
             return;
@@ -1068,6 +1073,25 @@ void tessellate_stroke(
         }
     };
 
+    // The cap of a line that ends at `end`. `outward` points along the line and away from it, and `n` is the normal of the
+    // segment. The segment starts or stops at the returned points.
+    auto emit_cap = [&](ImVec2 end, ImVec2 outward, ImVec2 n, float segment_length) {
+        ImVec2 p_core = end;
+        if (opts.cap == LineCap::Butt) {
+            const float inset = std::min(0.5f * aa, 0.25f * segment_length);
+            p_core = vec_sub(end, vec_mul(outward, inset));
+            emit_flat_aa_cap(p_core, vec_add(end, vec_mul(outward, 0.5f * aa)), n);
+        } else if (opts.cap == LineCap::Square) {
+            p_core = vec_add(end, vec_mul(outward, r_in));
+            emit_flat_aa_cap(p_core, vec_add(end, vec_mul(outward, r_out)), n);
+        } else if (opts.cap == LineCap::Round) {
+            emit_round_fan(end, end, ImVec2(outward.y, -outward.x), kPi);
+        }
+        return CrossSection{
+            vec_add(p_core, vec_mul(n, r_in)), vec_sub(p_core, vec_mul(n, r_in)),
+            vec_add(p_core, vec_mul(n, r_out)), vec_sub(p_core, vec_mul(n, r_out))};
+    };
+
     for (const Subpath& sub : paths) {
         std::vector<ImVec2> pts;
         pts.reserve(sub.points.size());
@@ -1129,61 +1153,16 @@ void tessellate_stroke(
             seg_n[i] = ImVec2(-seg_t[i].y, seg_t[i].x);
         }
 
+        // Where the segment that arrives at a point ends, and where the segment that departs from it starts.
         struct VertexAnchors {
-            ImVec2 arr_l_in, arr_r_in, arr_l_out, arr_r_out;
-            ImVec2 dep_l_in, dep_r_in, dep_l_out, dep_r_out;
+            CrossSection arr, dep;
         };
         std::vector<VertexAnchors> anchors(n);
 
-        // Compute open start and end caps.
         if (!is_closed) {
-            // Start vertex 0
-            {
-                const ImVec2 p0 = pts[0];
-                const ImVec2 t0 = seg_t[0];
-                const ImVec2 n0 = seg_n[0];
-                ImVec2 p_core = p0;
-                if (opts.cap == LineCap::Butt) {
-                    const float inset = std::min(0.5f * aa, 0.25f * seg_len[0]);
-                    p_core = vec_add(p0, vec_mul(t0, inset));
-                    const ImVec2 p_aa = vec_sub(p0, vec_mul(t0, 0.5f * aa));
-                    emit_flat_aa_cap(p_core, p_aa, n0);
-                } else if (opts.cap == LineCap::Square) {
-                    p_core = vec_sub(p0, vec_mul(t0, r_in));
-                    const ImVec2 p_aa = vec_sub(p0, vec_mul(t0, r_out));
-                    emit_flat_aa_cap(p_core, p_aa, n0);
-                } else if (opts.cap == LineCap::Round) {
-                    emit_round_fan(p0, p0, n0, kPi);
-                }
-                anchors[0].dep_l_in = vec_add(p_core, vec_mul(n0, r_in));
-                anchors[0].dep_r_in = vec_sub(p_core, vec_mul(n0, r_in));
-                anchors[0].dep_l_out = vec_add(p_core, vec_mul(n0, r_out));
-                anchors[0].dep_r_out = vec_sub(p_core, vec_mul(n0, r_out));
-            }
-            // End vertex n - 1
-            {
-                const std::size_t last_seg = seg_count - 1;
-                const ImVec2 pe = pts[n - 1];
-                const ImVec2 te = seg_t[last_seg];
-                const ImVec2 ne = seg_n[last_seg];
-                ImVec2 p_core = pe;
-                if (opts.cap == LineCap::Butt) {
-                    const float inset = std::min(0.5f * aa, 0.25f * seg_len[last_seg]);
-                    p_core = vec_sub(pe, vec_mul(te, inset));
-                    const ImVec2 p_aa = vec_add(pe, vec_mul(te, 0.5f * aa));
-                    emit_flat_aa_cap(p_core, p_aa, ne);
-                } else if (opts.cap == LineCap::Square) {
-                    p_core = vec_add(pe, vec_mul(te, r_in));
-                    const ImVec2 p_aa = vec_add(pe, vec_mul(te, r_out));
-                    emit_flat_aa_cap(p_core, p_aa, ne);
-                } else if (opts.cap == LineCap::Round) {
-                    emit_round_fan(pe, pe, vec_mul(ne, -1.0f), kPi);
-                }
-                anchors[n - 1].arr_l_in = vec_add(p_core, vec_mul(ne, r_in));
-                anchors[n - 1].arr_r_in = vec_sub(p_core, vec_mul(ne, r_in));
-                anchors[n - 1].arr_l_out = vec_add(p_core, vec_mul(ne, r_out));
-                anchors[n - 1].arr_r_out = vec_sub(p_core, vec_mul(ne, r_out));
-            }
+            const std::size_t last = seg_count - 1;
+            anchors[0].dep = emit_cap(pts[0], vec_mul(seg_t[0], -1.0f), seg_n[0], seg_len[0]);
+            anchors[n - 1].arr = emit_cap(pts[n - 1], seg_t[last], seg_n[last], seg_len[last]);
         }
 
         // Compute interior joins (and all joins for closed subpaths).
@@ -1205,10 +1184,10 @@ void tessellate_stroke(
                 ImVec2 nm = vec_add(n0, n1);
                 const float nl = std::sqrt(nm.x * nm.x + nm.y * nm.y);
                 nm = (nl > 1e-6f) ? vec_mul(nm, 1.0f / nl) : n0;
-                anchors[i].arr_l_in = anchors[i].dep_l_in = vec_add(v, vec_mul(nm, r_in));
-                anchors[i].arr_r_in = anchors[i].dep_r_in = vec_sub(v, vec_mul(nm, r_in));
-                anchors[i].arr_l_out = anchors[i].dep_l_out = vec_add(v, vec_mul(nm, r_out));
-                anchors[i].arr_r_out = anchors[i].dep_r_out = vec_sub(v, vec_mul(nm, r_out));
+                anchors[i].arr.left_in = anchors[i].dep.left_in = vec_add(v, vec_mul(nm, r_in));
+                anchors[i].arr.right_in = anchors[i].dep.right_in = vec_sub(v, vec_mul(nm, r_in));
+                anchors[i].arr.left_out = anchors[i].dep.left_out = vec_add(v, vec_mul(nm, r_out));
+                anchors[i].arr.right_out = anchors[i].dep.right_out = vec_sub(v, vec_mul(nm, r_out));
                 continue;
             }
 
@@ -1332,24 +1311,24 @@ void tessellate_stroke(
 
             if (outer_sign > 0.0f) {
                 // +n is outer (left), -n is inner (right).
-                anchors[i].arr_l_in = arr_out_core;
-                anchors[i].arr_l_out = arr_out_aa;
-                anchors[i].dep_l_in = dep_out_core;
-                anchors[i].dep_l_out = dep_out_aa;
-                anchors[i].arr_r_in = arr_in_core;
-                anchors[i].arr_r_out = arr_in_aa;
-                anchors[i].dep_r_in = dep_in_core;
-                anchors[i].dep_r_out = dep_in_aa;
+                anchors[i].arr.left_in = arr_out_core;
+                anchors[i].arr.left_out = arr_out_aa;
+                anchors[i].dep.left_in = dep_out_core;
+                anchors[i].dep.left_out = dep_out_aa;
+                anchors[i].arr.right_in = arr_in_core;
+                anchors[i].arr.right_out = arr_in_aa;
+                anchors[i].dep.right_in = dep_in_core;
+                anchors[i].dep.right_out = dep_in_aa;
             } else {
                 // -n is outer (right), +n is inner (left).
-                anchors[i].arr_r_in = arr_out_core;
-                anchors[i].arr_r_out = arr_out_aa;
-                anchors[i].dep_r_in = dep_out_core;
-                anchors[i].dep_r_out = dep_out_aa;
-                anchors[i].arr_l_in = arr_in_core;
-                anchors[i].arr_l_out = arr_in_aa;
-                anchors[i].dep_l_in = dep_in_core;
-                anchors[i].dep_l_out = dep_in_aa;
+                anchors[i].arr.right_in = arr_out_core;
+                anchors[i].arr.right_out = arr_out_aa;
+                anchors[i].dep.right_in = dep_out_core;
+                anchors[i].dep.right_out = dep_out_aa;
+                anchors[i].arr.left_in = arr_in_core;
+                anchors[i].arr.left_out = arr_in_aa;
+                anchors[i].dep.left_in = dep_in_core;
+                anchors[i].dep.left_out = dep_in_aa;
             }
         }
 
@@ -1359,16 +1338,16 @@ void tessellate_stroke(
             const VertexAnchors& b = anchors[(i + 1) % n];
             if (r_in > 0.0f) {
                 batch.push_quad(
-                    a.dep_l_in, color, b.arr_l_in, color,
-                    b.arr_r_in, color, a.dep_r_in, color, uv);
+                    a.dep.left_in, color, b.arr.left_in, color,
+                    b.arr.right_in, color, a.dep.right_in, color, uv);
             }
             if (aa > 0.0f) {
                 batch.push_quad(
-                    a.dep_l_in, color, b.arr_l_in, color,
-                    b.arr_l_out, col_trans, a.dep_l_out, col_trans, uv);
+                    a.dep.left_in, color, b.arr.left_in, color,
+                    b.arr.left_out, col_trans, a.dep.left_out, col_trans, uv);
                 batch.push_quad(
-                    a.dep_r_in, color, b.arr_r_in, color,
-                    b.arr_r_out, col_trans, a.dep_r_out, col_trans, uv);
+                    a.dep.right_in, color, b.arr.right_in, color,
+                    b.arr.right_out, col_trans, a.dep.right_out, col_trans, uv);
             }
         }
     }
