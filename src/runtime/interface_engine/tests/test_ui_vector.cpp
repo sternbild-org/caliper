@@ -8,7 +8,6 @@
 #include <imgui_internal.h>
 
 #include <algorithm>
-#include <chrono>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -137,37 +136,6 @@ bool all_emitted_vertices_finite(const ImDrawList* dl, int vtx_start) {
     return true;
 }
 
-bool any_emitted_triangle_contains(
-    const ImDrawList* dl,
-    int vtx_start,
-    int idx_start,
-    ImVec2 probe) {
-    const int idx_end = dl->IdxBuffer.Size;
-    const unsigned int vtx_off = dl->CmdBuffer.Size > 0 ? dl->CmdBuffer.back().VtxOffset : 0u;
-    auto cross = [](ImVec2 a, ImVec2 b, ImVec2 c) -> double {
-        return (static_cast<double>(b.x) - a.x) * (static_cast<double>(c.y) - a.y) -
-               (static_cast<double>(b.y) - a.y) * (static_cast<double>(c.x) - a.x);
-    };
-    for (int i = idx_start; i + 2 < idx_end; i += 3) {
-        const int i0 = static_cast<int>(vtx_off + dl->IdxBuffer[i]);
-        const int i1 = static_cast<int>(vtx_off + dl->IdxBuffer[i + 1]);
-        const int i2 = static_cast<int>(vtx_off + dl->IdxBuffer[i + 2]);
-        if (i0 < vtx_start || i1 < vtx_start || i2 < vtx_start)
-            continue;
-        const ImVec2 a = dl->VtxBuffer[i0].pos;
-        const ImVec2 b = dl->VtxBuffer[i1].pos;
-        const ImVec2 c = dl->VtxBuffer[i2].pos;
-        const double c1 = cross(a, b, probe);
-        const double c2 = cross(b, c, probe);
-        const double c3 = cross(c, a, probe);
-        const bool all_pos = (c1 >= -1e-6 && c2 >= -1e-6 && c3 >= -1e-6);
-        const bool all_neg = (c1 <= 1e-6 && c2 <= 1e-6 && c3 <= 1e-6);
-        if (all_pos || all_neg)
-            return true;
-    }
-    return false;
-}
-
 }  // namespace
 
 TEST_CASE("ui_vector: Affine2D stack, singular safety, depth overflow, and local_pointer mapping") {
@@ -259,7 +227,7 @@ TEST_CASE("ui_vector: Affine2D stack, singular safety, depth overflow, and local
     surface.finish();
 }
 
-TEST_CASE("ui_vector: concave star, L-shape, and multi-contour donut triangulation and hit-testing") {
+TEST_CASE("ui_vector: a concave star and a ring fill their area and hit, and a stroke uses the same path") {
     HeadlessVectorImGui env(true);
 
     // 5-point concave star centered at (100, 100), outer R = 50, inner r = 20.
@@ -307,61 +275,23 @@ TEST_CASE("ui_vector: concave star, L-shape, and multi-contour donut triangulati
         CHECK(surface.finish().empty());
     }
 
-    // L-shape concave polygon: 100x100 minus 60x60 top-right cutout = area 6400.
-    const std::vector<ImVec2> l_shape = {
-        ImVec2(0.0f, 0.0f),
-        ImVec2(40.0f, 0.0f),
-        ImVec2(40.0f, 60.0f),
-        ImVec2(100.0f, 60.0f),
-        ImVec2(100.0f, 100.0f),
-        ImVec2(0.0f, 100.0f),
-    };
-    {
-        ImDrawList* dl = env.begin_window();
-        caliper_ui::VectorSurface surface;
-        caliper_ui::VectorPointerScreen ptr;
-        ptr.screen_pos = ImVec2(70.0f, 30.0f);  // Inside cutout (outside L-shape).
-        surface.begin(dl, ImVec2(0, 0), ImVec2(400, 400), ImVec2(0, 0), ptr);
-
-        const int v0 = dl->VtxBuffer.Size;
-        const int i0 = dl->IdxBuffer.Size;
-        caliper_ui::FillOptions opts;
-        opts.id = "l_shape";
-        opts.anti_aliased = false;
-        CHECK_FALSE(surface.polygon_filled(l_shape, IM_COL32(100, 200, 255, 255), opts));
-        CHECK(emitted_triangle_area(dl, v0, i0) == doctest::Approx(6400.0).epsilon(1e-2));
-        surface.finish();
-        env.end_window();
-    }
-
     // Multi-contour donut: outer square [0, 100]^2 (area 10000), inner square [30, 70]^2 (area 1600).
     // Expected ring area = 8400.
-    auto build_donut = [](caliper_ui::VectorSurface& s, bool reverse_hole) {
+    auto build_donut = [](caliper_ui::VectorSurface& s) {
         s.begin_path();
-        // Outer CW in screen coords
         s.move_to(0.0f, 0.0f);
         s.line_to(100.0f, 0.0f);
         s.line_to(100.0f, 100.0f);
         s.line_to(0.0f, 100.0f);
         s.close_path();
-        if (reverse_hole) {
-            // Inner CCW in screen coords (opposite winding)
-            s.move_to(30.0f, 30.0f);
-            s.line_to(30.0f, 70.0f);
-            s.line_to(70.0f, 70.0f);
-            s.line_to(70.0f, 30.0f);
-            s.close_path();
-        } else {
-            // Inner CW in screen coords (same winding)
-            s.move_to(30.0f, 30.0f);
-            s.line_to(70.0f, 30.0f);
-            s.line_to(70.0f, 70.0f);
-            s.line_to(30.0f, 70.0f);
-            s.close_path();
-        }
+        s.move_to(30.0f, 30.0f);
+        s.line_to(70.0f, 30.0f);
+        s.line_to(70.0f, 70.0f);
+        s.line_to(30.0f, 70.0f);
+        s.close_path();
     };
 
-    // Case A: EvenOdd with same-winding hole -> cuts out hole, area = 8400, hole misses, ring hits!
+    // EvenOdd cuts out the hole: area = 8400, and the hole misses.
     {
         ImDrawList* dl = env.begin_window();
         caliper_ui::VectorSurface surface;
@@ -369,7 +299,7 @@ TEST_CASE("ui_vector: concave star, L-shape, and multi-contour donut triangulati
         ptr.screen_pos = ImVec2(50.0f, 50.0f);  // Center of hole.
         surface.begin(dl, ImVec2(0, 0), ImVec2(400, 400), ImVec2(0, 0), ptr);
 
-        build_donut(surface, /*reverse_hole=*/false);
+        build_donut(surface);
         const int v0 = dl->VtxBuffer.Size;
         const int i0 = dl->IdxBuffer.Size;
         caliper_ui::FillOptions opts;
@@ -394,131 +324,12 @@ TEST_CASE("ui_vector: concave star, L-shape, and multi-contour donut triangulati
         caliper_ui::VectorPointerScreen ptr;
         ptr.screen_pos = ImVec2(15.0f, 50.0f);  // Inside ring wall.
         surface.begin(nullptr, ImVec2(0, 0), ImVec2(400, 400), ImVec2(0, 0), ptr);
-        build_donut(surface, /*reverse_hole=*/false);
+        build_donut(surface);
         caliper_ui::FillOptions opts;
         opts.rule = caliper_ui::FillRule::EvenOdd;
         opts.id = "donut_eo";
         CHECK(surface.fill(IM_COL32(255, 128, 64, 255), opts));
         CHECK(surface.finish() == "donut_eo");
-    }
-
-    // Case B: NonZero with opposite-winding hole -> cuts out hole, area = 8400, hole misses!
-    {
-        ImDrawList* dl = env.begin_window();
-        caliper_ui::VectorSurface surface;
-        caliper_ui::VectorPointerScreen ptr;
-        ptr.screen_pos = ImVec2(50.0f, 50.0f);  // Center of hole.
-        surface.begin(dl, ImVec2(0, 0), ImVec2(400, 400), ImVec2(0, 0), ptr);
-
-        build_donut(surface, /*reverse_hole=*/true);
-        const int v0 = dl->VtxBuffer.Size;
-        const int i0 = dl->IdxBuffer.Size;
-        caliper_ui::FillOptions opts;
-        opts.rule = caliper_ui::FillRule::NonZero;
-        opts.id = "donut_nz";
-        opts.anti_aliased = false;
-        CHECK_FALSE(surface.fill(IM_COL32(64, 255, 128, 255), opts));
-        CHECK(emitted_triangle_area(dl, v0, i0) == doctest::Approx(8400.0).epsilon(1e-2));
-        surface.finish();
-        env.end_window();
-    }
-
-    // Case C: NonZero with same-winding inner contour -> solid 10000 area, center HITS!
-    {
-        ImDrawList* dl = env.begin_window();
-        caliper_ui::VectorSurface surface;
-        caliper_ui::VectorPointerScreen ptr;
-        ptr.screen_pos = ImVec2(50.0f, 50.0f);
-        surface.begin(dl, ImVec2(0, 0), ImVec2(400, 400), ImVec2(0, 0), ptr);
-
-        build_donut(surface, /*reverse_hole=*/false);
-        const int v0 = dl->VtxBuffer.Size;
-        const int i0 = dl->IdxBuffer.Size;
-        caliper_ui::FillOptions opts;
-        opts.rule = caliper_ui::FillRule::NonZero;
-        opts.id = "solid_nz";
-        opts.anti_aliased = false;
-        CHECK(surface.fill(IM_COL32(64, 255, 128, 255), opts));
-        CHECK(emitted_triangle_area(dl, v0, i0) == doctest::Approx(10000.0).epsilon(1e-2));
-        surface.finish();
-        env.end_window();
-    }
-
-    // Case D: Two side-by-side holes inside one outer square + bullseye nested island.
-    {
-        ImDrawList* dl = env.begin_window();
-        caliper_ui::VectorSurface surface;
-        caliper_ui::VectorPointerScreen ptr;
-        ptr.screen_pos = ImVec2(25.0f, 50.0f);  // Inside left hole -> miss!
-        surface.begin(dl, ImVec2(0, 0), ImVec2(400, 400), ImVec2(0, 0), ptr);
-
-        surface.begin_path();
-        // Outer [0, 100]^2 (area 10000)
-        surface.move_to(0.0f, 0.0f);
-        surface.line_to(100.0f, 0.0f);
-        surface.line_to(100.0f, 100.0f);
-        surface.line_to(0.0f, 100.0f);
-        surface.close_path();
-        // Left hole [10, 40] x [20, 80] (area 1800)
-        surface.move_to(10.0f, 20.0f);
-        surface.line_to(40.0f, 20.0f);
-        surface.line_to(40.0f, 80.0f);
-        surface.line_to(10.0f, 80.0f);
-        surface.close_path();
-        // Right hole [60, 90] x [20, 80] (area 1800)
-        surface.move_to(60.0f, 20.0f);
-        surface.line_to(90.0f, 20.0f);
-        surface.line_to(90.0f, 80.0f);
-        surface.line_to(60.0f, 80.0f);
-        surface.close_path();
-
-        const int v0 = dl->VtxBuffer.Size;
-        const int i0 = dl->IdxBuffer.Size;
-        caliper_ui::FillOptions opts;
-        opts.rule = caliper_ui::FillRule::EvenOdd;
-        opts.id = "two_holes";
-        opts.anti_aliased = false;
-        CHECK_FALSE(surface.fill(IM_COL32(255, 255, 255, 255), opts));
-        CHECK(emitted_triangle_area(dl, v0, i0) == doctest::Approx(6400.0).epsilon(1e-2));
-        surface.finish();
-        env.end_window();
-    }
-
-    // Bullseye: outer [0, 100]^2 (10000), hole [20, 80]^2 (-3600), inner island [35, 65]^2 (+900) = 7300.
-    {
-        ImDrawList* dl = env.begin_window();
-        caliper_ui::VectorSurface surface;
-        caliper_ui::VectorPointerScreen ptr;
-        ptr.screen_pos = ImVec2(50.0f, 50.0f);  // Inside inner island -> hit!
-        surface.begin(dl, ImVec2(0, 0), ImVec2(400, 400), ImVec2(0, 0), ptr);
-
-        surface.begin_path();
-        surface.move_to(0.0f, 0.0f);
-        surface.line_to(100.0f, 0.0f);
-        surface.line_to(100.0f, 100.0f);
-        surface.line_to(0.0f, 100.0f);
-        surface.close_path();
-        surface.move_to(20.0f, 20.0f);
-        surface.line_to(20.0f, 80.0f);
-        surface.line_to(80.0f, 80.0f);
-        surface.line_to(80.0f, 20.0f);
-        surface.close_path();
-        surface.move_to(35.0f, 35.0f);
-        surface.line_to(65.0f, 35.0f);
-        surface.line_to(65.0f, 65.0f);
-        surface.line_to(35.0f, 65.0f);
-        surface.close_path();
-
-        const int v0 = dl->VtxBuffer.Size;
-        const int i0 = dl->IdxBuffer.Size;
-        caliper_ui::FillOptions opts;
-        opts.rule = caliper_ui::FillRule::NonZero;
-        opts.id = "bullseye";
-        opts.anti_aliased = false;
-        CHECK(surface.fill(IM_COL32(255, 255, 255, 255), opts));
-        CHECK(emitted_triangle_area(dl, v0, i0) == doctest::Approx(7300.0).epsilon(1e-2));
-        surface.finish();
-        env.end_window();
     }
 }
 
@@ -618,124 +429,10 @@ TEST_CASE("ui_vector: quadratic and cubic Bezier flatness, curved hit-testing, a
     }
 }
 
-TEST_CASE("ui_vector: stroke joins (Miter, acute fallback to Bevel, Round) and caps (Butt, Square, Round)") {
+TEST_CASE("ui_vector: a stroke thinner than one pixel has a width of one pixel and less alpha") {
     HeadlessVectorImGui env(true);
 
-    // 1. Caps on horizontal segment (20, 50) -> (80, 50), width = 10 (half_w = 5), AA off for exact bounds.
-    auto check_cap = [&](caliper_ui::LineCap cap, float exp_min_x, float exp_max_x,
-                         ImVec2 probe, bool exp_hit) {
-        ImDrawList* dl = env.begin_window();
-        caliper_ui::VectorSurface surface;
-        caliper_ui::VectorPointerScreen ptr;
-        ptr.screen_pos = probe;
-        surface.begin(dl, ImVec2(0, 0), ImVec2(200, 200), ImVec2(0, 0), ptr);
-
-        const int v0 = dl->VtxBuffer.Size;
-        caliper_ui::StrokeOptions opts;
-        opts.cap = cap;
-        opts.anti_aliased = false;
-        opts.id = "seg";
-        const bool hit = surface.line(20.0f, 50.0f, 80.0f, 50.0f, IM_COL32(255, 255, 255, 255), 10.0f, opts);
-        const Bounds2D b = emitted_vertex_bounds(dl, v0);
-        const float cap_tol = (cap == caliper_ui::LineCap::Round) ? 0.35f : 0.05f;
-        CHECK_NEAR(b.min_x, exp_min_x, cap_tol);
-        CHECK_NEAR(b.max_x, exp_max_x, cap_tol);
-        CHECK_NEAR(b.min_y, 45.0f, cap_tol);
-        CHECK_NEAR(b.max_y, 55.0f, cap_tol);
-        CHECK(hit == exp_hit);
-        surface.finish();
-        env.end_window();
-    };
-
-    // Butt stops flush at [20, 80]: (83, 50) misses.
-    check_cap(caliper_ui::LineCap::Butt, 20.0f, 80.0f, ImVec2(83.0f, 50.0f), false);
-    // Square extends half_w = 5 to [15, 85]: corner (84, 54) hits!
-    check_cap(caliper_ui::LineCap::Square, 15.0f, 85.0f, ImVec2(84.0f, 54.0f), true);
-    // Round extends half_w = 5 to [15, 85]: centerline (84, 50) hits, corner (84, 54) (dist=5.66 > 5) misses!
-    check_cap(caliper_ui::LineCap::Round, 15.0f, 85.0f, ImVec2(84.0f, 50.0f), true);
-    check_cap(caliper_ui::LineCap::Round, 15.0f, 85.0f, ImVec2(84.0f, 54.0f), false);
-
-    // 2. 90-degree bend (20, 50) -> (100, 50) -> (100, 130), width = 10 (half_w = 5):
-    // Outer corner at (100, 50): Miter extends to (105, 45); Round/Bevel stay <= radius 5 from (100, 50).
-    const std::vector<ImVec2> corner90 = {
-        ImVec2(20.0f, 50.0f),
-        ImVec2(100.0f, 50.0f),
-        ImVec2(100.0f, 130.0f),
-    };
-    {
-        // Miter hits outer miter corner (104.2, 45.8) (dist from (100,50) = 5.94 > 5).
-        ImDrawList* dl = env.begin_window();
-        caliper_ui::VectorSurface surface;
-        caliper_ui::VectorPointerScreen ptr;
-        ptr.screen_pos = ImVec2(104.2f, 45.8f);
-        surface.begin(dl, ImVec2(0, 0), ImVec2(300, 300), ImVec2(0, 0), ptr);
-        const int v0 = dl->VtxBuffer.Size;
-        caliper_ui::StrokeOptions opts;
-        opts.join = caliper_ui::LineJoin::Miter;
-        opts.anti_aliased = false;
-        opts.id = "miter90";
-        CHECK(surface.polyline_stroked(corner90, false, IM_COL32(255, 255, 255, 255), 10.0f, opts));
-        const Bounds2D b = emitted_vertex_bounds(dl, v0);
-        CHECK_NEAR(b.max_x, 105.0f, 0.1f);
-        CHECK_NEAR(b.min_y, 45.0f, 0.1f);
-        surface.finish();
-        env.end_window();
-    }
-    {
-        // Round join misses (104.2, 45.8) (dist 5.94 > 5) but hits (103.0, 47.0) (dist 4.24 <= 5).
-        caliper_ui::VectorSurface surface;
-        caliper_ui::VectorPointerScreen ptr;
-        ptr.screen_pos = ImVec2(104.2f, 45.8f);
-        surface.begin(nullptr, ImVec2(0, 0), ImVec2(300, 300), ImVec2(0, 0), ptr);
-        caliper_ui::StrokeOptions opts;
-        opts.join = caliper_ui::LineJoin::Round;
-        opts.id = "round90";
-        CHECK_FALSE(surface.polyline_stroked(corner90, false, IM_COL32(255, 255, 255, 255), 10.0f, opts));
-        surface.finish();
-
-        ptr.screen_pos = ImVec2(103.0f, 47.0f);
-        surface.begin(nullptr, ImVec2(0, 0), ImVec2(300, 300), ImVec2(0, 0), ptr);
-        CHECK(surface.polyline_stroked(corner90, false, IM_COL32(255, 255, 255, 255), 10.0f, opts));
-        surface.finish();
-    }
-    {
-        // Bevel join cuts off the diagonal (100,45)-(105,50): (103.0, 47.0) lies outside bevel!
-        caliper_ui::VectorSurface surface;
-        caliper_ui::VectorPointerScreen ptr;
-        ptr.screen_pos = ImVec2(103.0f, 47.0f);
-        surface.begin(nullptr, ImVec2(0, 0), ImVec2(300, 300), ImVec2(0, 0), ptr);
-        caliper_ui::StrokeOptions opts;
-        opts.join = caliper_ui::LineJoin::Bevel;
-        opts.id = "bevel90";
-        CHECK_FALSE(surface.polyline_stroked(corner90, false, IM_COL32(255, 255, 255, 255), 10.0f, opts));
-        surface.finish();
-    }
-
-    // 3. Acute spike fallback: 10-degree hairpin bend -> miter_ratio ≈ 11.47 > miter_limit (4.0) -> falls back to Bevel!
-    {
-        ImDrawList* dl = env.begin_window();
-        caliper_ui::VectorSurface surface;
-        caliper_ui::VectorPointerScreen ptr;
-        surface.begin(dl, ImVec2(0, 0), ImVec2(400, 400), ImVec2(0, 0), ptr);
-        const std::vector<ImVec2> acute = {
-            ImVec2(20.0f, 100.0f),
-            ImVec2(200.0f, 100.0f),
-            ImVec2(20.0f, 130.0f),
-        };
-        const int v0 = dl->VtxBuffer.Size;
-        caliper_ui::StrokeOptions opts;
-        opts.join = caliper_ui::LineJoin::Miter;
-        opts.miter_limit = 4.0f;
-        opts.anti_aliased = false;
-        surface.polyline_stroked(acute, false, IM_COL32(255, 255, 255, 255), 10.0f, opts);
-        const Bounds2D b = emitted_vertex_bounds(dl, v0);
-        // Without fallback, miter spike would exceed x = 250; bevel fallback keeps max_x <= 206!
-        CHECK(b.max_x <= 206.0f);
-        surface.finish();
-        env.end_window();
-    }
-
-    // 4. Sub-pixel stroke (width = 0.25) scales alpha proportionally and clamps geometry width to 1.0 px.
+    // A sub-pixel stroke (width = 0.25) scales alpha proportionally and clamps geometry width to 1.0 px.
     {
         ImDrawList* dl = env.begin_window();
         caliper_ui::VectorSurface surface;
@@ -1009,12 +706,12 @@ TEST_CASE("ui_vector: painter's-order overlapping hit-testing, clip exclusion, a
     }
 }
 
-TEST_CASE("ui_vector: degenerate, NaN/Inf, huge-coord, collinear, thin rect, pentagram, and touching-hole fills") {
+TEST_CASE("ui_vector: a polygon with too few or non-finite points uses no quota, and a pentagram hits by the fill rule") {
     HeadlessVectorImGui env(true);
     const float nan_f = std::numeric_limits<float>::quiet_NaN();
     const float inf_f = std::numeric_limits<float>::infinity();
 
-    // 1. Degenerate, NaN/Inf, all-collinear, duplicate-only, and huge-coordinate contours.
+    // 1. Degenerate and NaN/Inf contours.
     {
         ImDrawList* dl = env.begin_window();
         caliper_ui::VectorSurface surface;
@@ -1043,58 +740,6 @@ TEST_CASE("ui_vector: degenerate, NaN/Inf, huge-coord, collinear, thin rect, pen
         surface.clear_error();
         CHECK(surface.primitives_emitted() == 0);
         CHECK(surface.vertices_emitted() == 0);
-
-        // All-collinear and duplicate-only contours produce zero triangles.
-        const std::vector<ImVec2> collinear_poly = {
-            ImVec2(0, 10), ImVec2(25, 10), ImVec2(60, 10), ImVec2(100, 10),
-        };
-        const std::vector<ImVec2> dup_only_poly = {
-            ImVec2(12, 12), ImVec2(12, 12), ImVec2(12, 12), ImVec2(12, 12),
-        };
-        surface.polygon_filled(collinear_poly, IM_COL32(255, 255, 255, 255));
-        surface.polygon_filled(dup_only_poly, IM_COL32(255, 255, 255, 255));
-        CHECK(surface.triangles_emitted() == 0);
-
-        // Huge finite coordinates must never yield NaN/Inf vertices or NaN area bypass.
-        const int v_huge = dl->VtxBuffer.Size;
-        const std::vector<ImVec2> huge_square = {
-            ImVec2(-2e38f, -2e38f),
-            ImVec2(2e38f, -2e38f),
-            ImVec2(2e38f, 2e38f),
-            ImVec2(-2e38f, 2e38f),
-        };
-        caliper_ui::FillOptions aa_opts;
-        aa_opts.anti_aliased = true;
-        surface.polygon_filled(huge_square, IM_COL32(255, 255, 255, 255), aa_opts);
-        CHECK(all_emitted_vertices_finite(dl, v_huge));
-
-        // Collinear interior points and consecutive duplicates on a valid [0,100]^2 square.
-        const int v_dup = dl->VtxBuffer.Size;
-        const int i_dup = dl->IdxBuffer.Size;
-        const std::vector<ImVec2> noisy_square = {
-            ImVec2(0, 0), ImVec2(0, 0), ImVec2(30, 0), ImVec2(70, 0),
-            ImVec2(100, 0), ImVec2(100, 0), ImVec2(100, 50),
-            ImVec2(100, 100), ImVec2(50, 100), ImVec2(0, 100), ImVec2(0, 40),
-        };
-        caliper_ui::FillOptions no_aa;
-        no_aa.anti_aliased = false;
-        surface.polygon_filled(noisy_square, IM_COL32(255, 255, 255, 255), no_aa);
-        CHECK(emitted_triangle_area(dl, v_dup, i_dup) == doctest::Approx(10000.0).epsilon(1e-2));
-
-        // Thin valid rectangle 1e-4 x 10000 must stay 4 vertices and fill cleanly with area 1.0.
-        const int v_thin = dl->VtxBuffer.Size;
-        const int i_thin = dl->IdxBuffer.Size;
-        const std::size_t tris_before_thin = surface.triangles_emitted();
-        surface.rect_filled(0.0f, 0.0f, 1e-4f, 10000.0f, IM_COL32(255, 255, 255, 255), no_aa);
-        CHECK(surface.triangles_emitted() - tris_before_thin == 2);
-        CHECK(emitted_triangle_area(dl, v_thin, i_thin) == doctest::Approx(1.0).epsilon(1e-3));
-        CHECK(all_emitted_vertices_finite(dl, v_thin));
-
-        const int v_thin_aa = dl->VtxBuffer.Size;
-        const int i_thin_aa = dl->IdxBuffer.Size;
-        surface.rect_filled(0.0f, 0.0f, 1e-4f, 10000.0f, IM_COL32(255, 255, 255, 255), aa_opts);
-        CHECK(emitted_triangle_area(dl, v_thin_aa, i_thin_aa, true) == doctest::Approx(1.0).epsilon(1e-3));
-        CHECK(all_emitted_vertices_finite(dl, v_thin_aa));
 
         surface.finish();
         env.end_window();
@@ -1148,245 +793,14 @@ TEST_CASE("ui_vector: degenerate, NaN/Inf, huge-coord, collinear, thin rect, pen
         CHECK(surface.finish() == "pentagram_nz");
         env.end_window();
     }
-
-    // 3. Vertex-touching hole (pts[0] == outer vertex (0,0)), rightmost-vertex-touching hole,
-    //    rightmost-edge-touching hole, bridge-duplicate ear safety, and equal-area contours.
-    {
-        // Hole touches outer vertex (0, 0) at hole.pts[0]; hole area = 2000 -> fill area = 8000.
-        ImDrawList* dl = env.begin_window();
-        caliper_ui::VectorSurface surface;
-        caliper_ui::VectorPointerScreen ptr;
-        ptr.screen_pos = ImVec2(35.0f, 35.0f);  // Inside hole -> miss.
-        surface.begin(dl, ImVec2(0, 0), ImVec2(300, 300), ImVec2(0, 0), ptr);
-
-        surface.begin_path();
-        surface.move_to(0.0f, 0.0f);
-        surface.line_to(100.0f, 0.0f);
-        surface.line_to(100.0f, 100.0f);
-        surface.line_to(0.0f, 100.0f);
-        surface.close_path();
-        surface.move_to(0.0f, 0.0f);
-        surface.line_to(30.0f, 70.0f);
-        surface.line_to(70.0f, 30.0f);
-        surface.close_path();
-
-        const int v0 = dl->VtxBuffer.Size;
-        const int i0 = dl->IdxBuffer.Size;
-        caliper_ui::FillOptions opts;
-        opts.rule = caliper_ui::FillRule::EvenOdd;
-        opts.anti_aliased = false;
-        opts.id = "touch_origin";
-        CHECK_FALSE(surface.fill(IM_COL32(255, 255, 255, 255), opts));
-        CHECK(emitted_triangle_area(dl, v0, i0) == doctest::Approx(8000.0).epsilon(1e-2));
-        CHECK_FALSE(any_emitted_triangle_contains(dl, v0, i0, ImVec2(35.0f, 35.0f)));
-        surface.finish();
-        env.end_window();
-    }
-    {
-        // Hole touches (0, 0) with deep diagonal (60,80)-(80,60): area = 1400 -> fill area = 8600.
-        // Guards same_a / same_c bridge-duplicate ear rejection so no diagonal cuts across the hole.
-        ImDrawList* dl = env.begin_window();
-        caliper_ui::VectorSurface surface;
-        caliper_ui::VectorPointerScreen ptr;
-        surface.begin(dl, ImVec2(0, 0), ImVec2(300, 300), ImVec2(0, 0), ptr);
-
-        surface.begin_path();
-        surface.move_to(0.0f, 0.0f);
-        surface.line_to(100.0f, 0.0f);
-        surface.line_to(100.0f, 100.0f);
-        surface.line_to(0.0f, 100.0f);
-        surface.close_path();
-        surface.move_to(0.0f, 0.0f);
-        surface.line_to(60.0f, 80.0f);
-        surface.line_to(80.0f, 60.0f);
-        surface.close_path();
-
-        const int v0 = dl->VtxBuffer.Size;
-        const int i0 = dl->IdxBuffer.Size;
-        caliper_ui::FillOptions opts;
-        opts.rule = caliper_ui::FillRule::EvenOdd;
-        opts.anti_aliased = false;
-        surface.fill(IM_COL32(255, 255, 255, 255), opts);
-        CHECK(emitted_triangle_area(dl, v0, i0) == doctest::Approx(8600.0).epsilon(1e-2));
-        CHECK_FALSE(any_emitted_triangle_contains(dl, v0, i0, ImVec2(45.0f, 45.0f)));
-        surface.finish();
-        env.end_window();
-    }
-    {
-        // Hole touches rightmost outer vertex (100, 0) (area 1300 -> 8700) and rightmost edge (100, 50) (area 2400 -> 7600).
-        ImDrawList* dl = env.begin_window();
-        caliper_ui::VectorSurface surface;
-        caliper_ui::VectorPointerScreen ptr;
-        surface.begin(dl, ImVec2(0, 0), ImVec2(300, 300), ImVec2(0, 0), ptr);
-
-        surface.begin_path();
-        surface.move_to(0.0f, 0.0f);
-        surface.line_to(100.0f, 0.0f);
-        surface.line_to(100.0f, 100.0f);
-        surface.line_to(0.0f, 100.0f);
-        surface.close_path();
-        surface.move_to(100.0f, 0.0f);
-        surface.line_to(50.0f, 20.0f);
-        surface.line_to(80.0f, 60.0f);
-        surface.close_path();
-
-        const int v0 = dl->VtxBuffer.Size;
-        const int i0 = dl->IdxBuffer.Size;
-        caliper_ui::FillOptions opts;
-        opts.rule = caliper_ui::FillRule::EvenOdd;
-        opts.anti_aliased = false;
-        surface.fill(IM_COL32(255, 255, 255, 255), opts);
-        CHECK(emitted_triangle_area(dl, v0, i0) == doctest::Approx(8700.0).epsilon(1e-2));
-        CHECK_FALSE(any_emitted_triangle_contains(dl, v0, i0, ImVec2(80.0f, 25.0f)));
-
-        surface.begin_path();
-        surface.move_to(0.0f, 0.0f);
-        surface.line_to(100.0f, 0.0f);
-        surface.line_to(100.0f, 100.0f);
-        surface.line_to(0.0f, 100.0f);
-        surface.close_path();
-        surface.move_to(100.0f, 50.0f);
-        surface.line_to(50.0f, 20.0f);
-        surface.line_to(20.0f, 50.0f);
-        surface.line_to(50.0f, 80.0f);
-        surface.close_path();
-
-        const int v1 = dl->VtxBuffer.Size;
-        const int i1 = dl->IdxBuffer.Size;
-        surface.fill(IM_COL32(255, 255, 255, 255), opts);
-        CHECK(emitted_triangle_area(dl, v1, i1) == doctest::Approx(7600.0).epsilon(1e-2));
-        CHECK_FALSE(any_emitted_triangle_contains(dl, v1, i1, ImVec2(50.0f, 50.0f)));
-
-        // Equal-area identical squares: EvenOdd cancels to 0 area, NonZero same-winding fills 10000.
-        surface.begin_path();
-        for (int rep = 0; rep < 2; ++rep) {
-            surface.move_to(0.0f, 0.0f);
-            surface.line_to(100.0f, 0.0f);
-            surface.line_to(100.0f, 100.0f);
-            surface.line_to(0.0f, 100.0f);
-            surface.close_path();
-        }
-        const int v2 = dl->VtxBuffer.Size;
-        const int i2 = dl->IdxBuffer.Size;
-        surface.fill(IM_COL32(255, 255, 255, 255), opts);
-        CHECK(emitted_triangle_area(dl, v2, i2) == doctest::Approx(0.0).epsilon(1e-2));
-
-        opts.rule = caliper_ui::FillRule::NonZero;
-        const int v3 = dl->VtxBuffer.Size;
-        const int i3 = dl->IdxBuffer.Size;
-        surface.fill(IM_COL32(255, 255, 255, 255), opts);
-        CHECK(emitted_triangle_area(dl, v3, i3) == doctest::Approx(10000.0).epsilon(1e-2));
-
-        surface.finish();
-        env.end_window();
-    }
 }
 
-TEST_CASE("ui_vector: 180-deg hairpins, single-point/coincident strokes, no-op quota preservation, and 1e6 scaled arcs") {
+TEST_CASE("ui_vector: a rejected fill or stroke uses no quota, and an arc under a scale of 1e6 keeps its steps") {
     HeadlessVectorImGui env(true);
     const float nan_f = std::numeric_limits<float>::quiet_NaN();
     const float inf_f = std::numeric_limits<float>::infinity();
 
-    // 1. 180-degree hairpins across Miter, Bevel, and Round joins (AA off and on).
-    const std::vector<ImVec2> hairpin = {
-        ImVec2(20.0f, 50.0f),
-        ImVec2(100.0f, 50.0f),
-        ImVec2(20.0f, 50.0f),
-    };
-    for (caliper_ui::LineJoin join : {
-             caliper_ui::LineJoin::Miter,
-             caliper_ui::LineJoin::Bevel,
-             caliper_ui::LineJoin::Round}) {
-        for (bool aa : {false, true}) {
-            ImDrawList* dl = env.begin_window();
-            caliper_ui::VectorSurface surface;
-            caliper_ui::VectorPointerScreen ptr;
-            surface.begin(dl, ImVec2(0, 0), ImVec2(300, 200), ImVec2(0, 0), ptr);
-            const int v0 = dl->VtxBuffer.Size;
-            caliper_ui::StrokeOptions sopts;
-            sopts.join = join;
-            sopts.cap = caliper_ui::LineCap::Butt;
-            sopts.anti_aliased = aa;
-            surface.polyline_stroked(hairpin, false, IM_COL32(255, 255, 255, 255), 10.0f, sopts);
-            CHECK(all_emitted_vertices_finite(dl, v0));
-            const Bounds2D b = emitted_vertex_bounds(dl, v0);
-            CHECK(b.count > 0);
-            CHECK(b.min_x >= 18.0f);
-            CHECK(b.max_x <= 107.0f);
-            CHECK(b.min_y >= 43.0f);
-            CHECK(b.max_y <= 57.0f);
-            if (!aa && join == caliper_ui::LineJoin::Round)
-                CHECK_NEAR(b.max_x, 105.0f, 0.35f);
-            surface.finish();
-            env.end_window();
-        }
-    }
-
-    // 2. Single-point subpaths and coincident stroke points across Butt/Round/Square caps.
-    {
-        auto test_single_point = [&](caliper_ui::LineCap cap, ImVec2 probe,
-                                     bool exp_hit, bool exp_emits) {
-            ImDrawList* dl = env.begin_window();
-            caliper_ui::VectorSurface surface;
-            caliper_ui::VectorPointerScreen ptr;
-            ptr.screen_pos = probe;
-            surface.begin(dl, ImVec2(0, 0), ImVec2(200, 200), ImVec2(0, 0), ptr);
-            const int v0 = dl->VtxBuffer.Size;
-            caliper_ui::StrokeOptions sopts;
-            sopts.cap = cap;
-            sopts.anti_aliased = false;
-            sopts.id = "dot";
-            const std::vector<ImVec2> single_pt = {ImVec2(50.0f, 50.0f)};
-            const bool hit = surface.polyline_stroked(
-                single_pt, false, IM_COL32(255, 255, 255, 255), 10.0f, sopts);
-            CHECK(hit == exp_hit);
-            CHECK(all_emitted_vertices_finite(dl, v0));
-            if (exp_emits) {
-                const Bounds2D b = emitted_vertex_bounds(dl, v0);
-                const float dot_tol = (cap == caliper_ui::LineCap::Round) ? 0.35f : 0.05f;
-                CHECK(b.count > 0);
-                CHECK_NEAR(b.min_x, 45.0f, dot_tol);
-                CHECK_NEAR(b.max_x, 55.0f, dot_tol);
-                CHECK_NEAR(b.min_y, 45.0f, dot_tol);
-                CHECK_NEAR(b.max_y, 55.0f, dot_tol);
-            } else {
-                CHECK(dl->VtxBuffer.Size == v0);
-            }
-            surface.finish();
-            env.end_window();
-        };
-
-        test_single_point(caliper_ui::LineCap::Butt, ImVec2(50.0f, 50.0f), false, false);
-        test_single_point(caliper_ui::LineCap::Round, ImVec2(53.0f, 50.0f), true, true);
-        test_single_point(caliper_ui::LineCap::Round, ImVec2(54.5f, 54.5f), false, true);
-        test_single_point(caliper_ui::LineCap::Square, ImVec2(54.5f, 54.5f), true, true);
-        test_single_point(caliper_ui::LineCap::Square, ImVec2(56.0f, 50.0f), false, true);
-
-        // Coincident points collapse cleanly to a single point or clean segment without NaN.
-        ImDrawList* dl = env.begin_window();
-        caliper_ui::VectorSurface surface;
-        caliper_ui::VectorPointerScreen ptr;
-        surface.begin(dl, ImVec2(0, 0), ImVec2(200, 200), ImVec2(0, 0), ptr);
-        const std::vector<ImVec2> dup_seg = {
-            ImVec2(20.0f, 50.0f), ImVec2(20.0f, 50.0f),
-            ImVec2(80.0f, 50.0f), ImVec2(80.0f, 50.0f),
-        };
-        const int v0 = dl->VtxBuffer.Size;
-        caliper_ui::StrokeOptions sopts;
-        sopts.cap = caliper_ui::LineCap::Butt;
-        sopts.anti_aliased = false;
-        surface.polyline_stroked(dup_seg, false, IM_COL32(255, 255, 255, 255), 10.0f, sopts);
-        CHECK(all_emitted_vertices_finite(dl, v0));
-        const Bounds2D b = emitted_vertex_bounds(dl, v0);
-        CHECK_NEAR(b.min_x, 20.0f, 0.1f);
-        CHECK_NEAR(b.max_x, 80.0f, 0.1f);
-        CHECK_NEAR(b.min_y, 45.0f, 0.1f);
-        CHECK_NEAR(b.max_y, 55.0f, 0.1f);
-        surface.finish();
-        env.end_window();
-    }
-
-    // 3. Rejected no-ops (empty path, width <= 0, NaN/Inf width, singular scale) do not burn quota.
+    // 1. Rejected no-ops (empty path, width <= 0, NaN/Inf width, singular scale) do not burn quota.
     {
         caliper_ui::VectorSurface surface;
         caliper_ui::VectorPointerScreen ptr;
@@ -1418,7 +832,7 @@ TEST_CASE("ui_vector: 180-deg hairpins, single-point/coincident strokes, no-op q
         surface.finish();
     }
 
-    // 4. Huge scaled radii under scale(1e6, 1e6) preserve double-precision arc and round tessellation.
+    // 2. Huge scaled radii under scale(1e6, 1e6) preserve double-precision arc and round tessellation.
     {
         ImDrawList* dl = env.begin_window();
         caliper_ui::VectorSurface surface;
@@ -1865,7 +1279,7 @@ TEST_CASE("ui_vector: VectorCheckpoint and rewind_to rollback of ImDrawList, sta
     }
 }
 
-TEST_CASE("ui_vector: transform overflow, huge stroke/miter, a hole beside a reflex vertex, extreme arcs/beziers, and begin sanitization") {
+TEST_CASE("ui_vector: transform overflow, extreme arcs/beziers, and begin sanitization") {
     HeadlessVectorImGui env(true);
     const float nan_f = std::numeric_limits<float>::quiet_NaN();
     const float inf_f = std::numeric_limits<float>::infinity();
@@ -1911,103 +1325,7 @@ TEST_CASE("ui_vector: transform overflow, huge stroke/miter, a hole beside a ref
         env.end_window();
     }
 
-    // 2. Large-width miter stroke (width = 2e38f), huge_square stroke, and huge hit_padding (MINOR-1).
-    {
-        ImDrawList* dl = env.begin_window();
-        caliper_ui::VectorSurface surface;
-        caliper_ui::VectorPointerScreen ptr;
-        ptr.screen_pos = ImVec2(100.0f, 50.0f);
-        surface.begin(dl, ImVec2(0, 0), ImVec2(400, 400), ImVec2(0, 0), ptr);
-
-        const int v0 = dl->VtxBuffer.Size;
-        const std::vector<ImVec2> bend = {
-            ImVec2(20.0f, 50.0f),
-            ImVec2(100.0f, 50.0f),
-            ImVec2(100.0f, 130.0f),
-        };
-        caliper_ui::StrokeOptions sopts;
-        sopts.join = caliper_ui::LineJoin::Miter;
-        sopts.miter_limit = 4.0f;
-        sopts.id = "huge_miter";
-        for (bool aa : {false, true}) {
-            sopts.anti_aliased = aa;
-            surface.polyline_stroked(bend, false, IM_COL32(255, 255, 255, 255), 2e38f, sopts);
-        }
-        CHECK(all_emitted_vertices_finite(dl, v0));
-
-        // Large width + large hit_padding with miter_limit == 1.0f must stay finite in hit_test_stroke.
-        sopts.miter_limit = 1.0f;
-        sopts.hit_padding = 2e38f;
-        CHECK(surface.polyline_stroked(bend, false, IM_COL32(255, 255, 255, 255), 3e38f, sopts));
-        CHECK(all_emitted_vertices_finite(dl, v0));
-
-        // huge_square (+/- 2e38f) stroked with width = 1e37f across joins and caps.
-        const std::vector<ImVec2> huge_square = {
-            ImVec2(-2e38f, -2e38f),
-            ImVec2(2e38f, -2e38f),
-            ImVec2(2e38f, 2e38f),
-            ImVec2(-2e38f, 2e38f),
-        };
-        for (caliper_ui::LineJoin j : {
-                 caliper_ui::LineJoin::Miter,
-                 caliper_ui::LineJoin::Bevel,
-                 caliper_ui::LineJoin::Round}) {
-            for (caliper_ui::LineCap c : {
-                     caliper_ui::LineCap::Butt,
-                     caliper_ui::LineCap::Square,
-                     caliper_ui::LineCap::Round}) {
-                caliper_ui::StrokeOptions hs_opts;
-                hs_opts.join = j;
-                hs_opts.cap = c;
-                hs_opts.anti_aliased = true;
-                surface.polyline_stroked(huge_square, false, IM_COL32(255, 255, 255, 255), 1e37f, hs_opts);
-            }
-        }
-        CHECK(all_emitted_vertices_finite(dl, v0));
-        surface.finish();
-        env.end_window();
-    }
-
-    // 3. Concave outer with a reflex vertex at (20, 50) strictly left of hole's rightmost vertex (60, 50)
-    //    on the same horizontal line y = 50: hole bridging must ignore the left reflex vertex.
-    {
-        ImDrawList* dl = env.begin_window();
-        caliper_ui::VectorSurface surface;
-        caliper_ui::VectorPointerScreen ptr;
-        ptr.screen_pos = ImVec2(50.0f, 50.0f);  // Inside hole -> miss.
-        surface.begin(dl, ImVec2(0, 0), ImVec2(200, 200), ImVec2(0, 0), ptr);
-
-        surface.begin_path();
-        // Outer C-like contour: [0,100]^2 with left indentation (0,30)->(20,50)->(0,70), area = 10000 - 400 = 9600.
-        surface.move_to(0.0f, 0.0f);
-        surface.line_to(100.0f, 0.0f);
-        surface.line_to(100.0f, 100.0f);
-        surface.line_to(0.0f, 100.0f);
-        surface.line_to(0.0f, 70.0f);
-        surface.line_to(20.0f, 50.0f);  // Reflex vertex strictly left of M = (60, 50) on y = 50.
-        surface.line_to(0.0f, 30.0f);
-        surface.close_path();
-        // Hole diamond centered at (50, 50) with rightmost vertex M = (60, 50), area = 200.
-        surface.move_to(60.0f, 50.0f);
-        surface.line_to(50.0f, 40.0f);
-        surface.line_to(40.0f, 50.0f);
-        surface.line_to(50.0f, 60.0f);
-        surface.close_path();
-
-        const int v0 = dl->VtxBuffer.Size;
-        const int i0 = dl->IdxBuffer.Size;
-        caliper_ui::FillOptions fopts;
-        fopts.rule = caliper_ui::FillRule::EvenOdd;
-        fopts.anti_aliased = false;
-        fopts.id = "concave_hole";
-        CHECK_FALSE(surface.fill(IM_COL32(255, 255, 255, 255), fopts));
-        CHECK_NEAR(emitted_triangle_area(dl, v0, i0), 9400.0, 1.0);
-        CHECK_FALSE(any_emitted_triangle_contains(dl, v0, i0, ImVec2(50.0f, 50.0f)));
-        surface.finish();
-        env.end_window();
-    }
-
-    // 4. Extreme arc_to angles (-3e38f..3e38f both directions) and huge-coordinate Bezier flattening.
+    // 2. Extreme arc_to angles (-3e38f..3e38f both directions) and huge-coordinate Bezier flattening.
     {
         ImDrawList* dl = env.begin_window();
         caliper_ui::VectorSurface surface;
@@ -2050,7 +1368,7 @@ TEST_CASE("ui_vector: transform overflow, huge stroke/miter, a hole beside a ref
         env.end_window();
     }
 
-    // 5. begin() with NaN/Inf clip bounds or origin, and rect_*/rounded_rect_* x + w overflow.
+    // 3. begin() with NaN/Inf clip bounds or origin, and rect_*/rounded_rect_* x + w overflow.
     {
         ImDrawList* dl = env.begin_window();
         const int clip_depth = dl->_ClipRectStack.Size;

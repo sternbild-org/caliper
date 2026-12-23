@@ -2,6 +2,7 @@
 
 #include <doctest/doctest.h>
 
+#include <algorithm>
 #include <limits>
 #include <vector>
 
@@ -31,6 +32,11 @@ TEST_CASE("ui_vector_hit: the fill rule decides about a box inside a box") {
     CHECK_FALSE(caliper_ui::hit_test_fill(same_way, options, ImVec2(50, 50)));
     CHECK(caliper_ui::hit_test_fill(same_way, options, ImVec2(15, 50)));
     CHECK_FALSE(caliper_ui::hit_test_fill(same_way, options, ImVec2(150, 50)));
+
+    std::vector<ImVec2> hole = box(30, 70);
+    std::reverse(hole.begin(), hole.end());
+    options.rule = FillRule::NonZero;
+    CHECK_FALSE(caliper_ui::hit_test_fill({{box(0, 100), true}, {hole, true}}, options, ImVec2(50, 50)));
 }
 
 TEST_CASE("ui_vector_hit: options with no ID answer only when the caller asks for the test") {
@@ -88,6 +94,37 @@ TEST_CASE("ui_vector_hit: each cap has its own padded edge") {
     // A round cap has a radius of 9 around the last point.
     CHECK(hit(LineCap::Round, ImVec2(88, 50)));
     CHECK_FALSE(hit(LineCap::Round, ImVec2(87, 57)));
+}
+
+TEST_CASE("ui_vector_hit: one point hits as a dot with a square or a round cap") {
+    auto hit = [](LineCap cap, ImVec2 at) {
+        StrokeOptions options;
+        options.id = "dot";
+        options.cap = cap;
+        return caliper_ui::hit_test_stroke({{{ImVec2(50, 50)}, false}}, 10.0f, options, at);
+    };
+    CHECK_FALSE(hit(LineCap::Butt, ImVec2(50, 50)));
+    CHECK(hit(LineCap::Round, ImVec2(53, 50)));
+    CHECK_FALSE(hit(LineCap::Round, ImVec2(54.5f, 54.5f)));
+    CHECK(hit(LineCap::Square, ImVec2(54.5f, 54.5f)));
+    CHECK_FALSE(hit(LineCap::Square, ImVec2(56, 50)));
+}
+
+TEST_CASE("ui_vector_hit: each join has its own outer corner") {
+    const std::vector<Subpath> corner = {{{ImVec2(20, 50), ImVec2(100, 50), ImVec2(100, 130)}, false}};
+    for (LineJoin join : kJoins) {
+        StrokeOptions options;
+        options.id = "corner";
+        options.join = join;
+        // The first point is out of the radius 5 around the corner, and the second one is out of the diagonal of a bevel.
+        CHECK(caliper_ui::hit_test_stroke(corner, 10.0f, options, ImVec2(104.2f, 45.8f)) == (join == LineJoin::Miter));
+        CHECK(caliper_ui::hit_test_stroke(corner, 10.0f, options, ImVec2(103, 47)) == (join != LineJoin::Bevel));
+
+        // A very large width and padding gives no value that is not finite, thus the point is still a hit.
+        options.miter_limit = 1.0f;
+        options.hit_padding = 2e38f;
+        CHECK(caliper_ui::hit_test_stroke(corner, 3e38f, options, ImVec2(100, 50)));
+    }
 }
 
 TEST_CASE("ui_vector_hit: the padding of a bevel join follows its diagonal edge") {

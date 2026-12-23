@@ -113,6 +113,7 @@ target_sources(caliper_view_layer PRIVATE
     ${CALIPER_ROOT}/src/runtime/interface_engine/ui_affine.cpp
     ${CALIPER_ROOT}/src/runtime/interface_engine/ui_draw_cursor.cpp
     ${CALIPER_ROOT}/src/runtime/interface_engine/ui_plane_geometry.cpp
+    ${CALIPER_ROOT}/src/runtime/interface_engine/ui_tessellation.cpp
     ${CALIPER_ROOT}/src/runtime/interface_engine/ui_triangulation.cpp
     ${CALIPER_ROOT}/src/runtime/interface_engine/ui_vector.cpp
     ${CALIPER_ROOT}/src/runtime/interface_engine/ui_vector_batch.cpp

@@ -73,6 +73,7 @@ if(TARGET caliper::ui_stack)
         ui_affine.cpp
         ui_draw_cursor.cpp
         ui_plane_geometry.cpp
+        ui_tessellation.cpp
         ui_triangulation.cpp
         ui_vector.cpp
         ui_vector_batch.cpp
@@ -125,6 +126,7 @@ elseif(TARGET caliper_view_layer)
         ui_affine.cpp
         ui_draw_cursor.cpp
         ui_plane_geometry.cpp
+        ui_tessellation.cpp
         ui_triangulation.cpp
         ui_vector.cpp
         ui_vector_batch.cpp
