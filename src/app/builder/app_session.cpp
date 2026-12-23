@@ -1767,22 +1767,23 @@ std::vector<std::pair<std::string, std::string>> permission_notice(const caliper
     return notice_lines(s.permission_change());
 }
 
-bool permission_notice_act(caliper_builder::Session& s, std::size_t line, const std::string& text) {
+caliper_builder::Error permission_notice_act(caliper_builder::Session& s, std::size_t line, const std::string& text) {
     namespace cb = caliper_builder;
     // The line is read again from the same change that the act uses, so that
     // a reload since the person's click never makes the button act on another line.
     const cb::AgentPermissionsChange c = s.permission_change();
     const std::vector<std::pair<std::string, std::string>> lines = notice_lines(c);
-    if (line >= lines.size() || lines[line].first != text || lines[line].second.empty()) return false;
+    if (line >= lines.size() || lines[line].first != text || lines[line].second.empty())
+        return cb::Error(caliper_codes::kPermissionsChanged, "The notice no longer has this line with a button.");
     if (line < c.modes.size()) {
         // As the banner's End: Ask, or after a failed save the mode in use
         // saved again, never a looser one.
         const cb::AgentPrincipal who = c.modes[line].who;
         const cb::AgentMode now = s.agent_mode(who);
-        return s.set_agent_mode(who, now == cb::AgentMode::allow_all ? cb::AgentMode::ask : now).ok();
+        return s.set_agent_mode(who, now == cb::AgentMode::allow_all ? cb::AgentMode::ask : now);
     }
-    line -= c.modes.size();
-    return line < c.added.size() && s.revoke_agent_rule(c.added[line]);
+    // Only a mode and an added rule have a button.
+    return s.revoke_agent_rule(c.added.at(line - c.modes.size()));
 }
 
 #else  // !CALIPER_WITH_BUILDER

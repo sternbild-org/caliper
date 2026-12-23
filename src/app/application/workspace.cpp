@@ -17,6 +17,7 @@
 #include "core/jobs/job_system.h"
 #include "core/names_gen.h"
 #include "protocol/base/app_paths.h"
+#include "protocol/caliper_codes.gen.h"
 #include "protocol/env_gen.h"
 #include "runtime/instrument_host/host_services.h"
 #include <GLFW/glfw3.h>
@@ -162,14 +163,8 @@ void CaliperApp::start_session(const caliper_host::CommandLine& cl) {
         ao.keys = caliper_host::app_key_store(hidden_);
         ao.live_attached = [this] { return live_.attached(); };
         ao.log = [this](const std::string& e, const std::string& o, const std::string& d) { landing_.log(e, o, d); };
-        // First-run local-only Ollama detection: on normal runs probe the
-        // default loopback address; in --hidden test mode probe only when
-        // CALIPER_TEST_OLLAMA_URL names a local test server.
-        if (!hidden_) {
-            ao.ollama_detect_url = "http://localhost:11434/v1";
-        } else if (const char* u = std::getenv(caliper_env::kTestOllamaUrl); u && *u) {
-            ao.ollama_detect_url = u;
-        }
+        // A hidden app must not probe a local model server on first run.
+        if (!hidden_) ao.ollama_detect_url = "http://localhost:11434/v1";
         const std::string bundled_installer =
             caliper_host::find_bundled_installer(caliper::bundle_resources_dir());
         const char* env_demo_catalog = std::getenv(caliper_env::kDemoCatalog);
@@ -220,8 +215,10 @@ void CaliperApp::start_session(const caliper_host::CommandLine& cl) {
         ph.revoke = [this](const std::string& agent, const std::string& command) {
             if (auto* s = session_->session())
                 s->submit_window_action(cb::Session::WindowAction::remove_rule, [this, s, agent, command] {
-                    if (s->revoke_agent_rule({agent, command})) landing_.log("rule revoked", command, agent);
-                    return cb::Error{};
+                    const auto e = s->revoke_agent_rule({agent, command});
+                    // After a failed save the rule stays removed in this session, and Settings shows the error.
+                    if (e.code != caliper_codes::kPermissionsChanged) landing_.log("rule revoked", command, e ? e.code : agent);
+                    return e;
                 });
         };
         agent_settings_.set_permissions(std::move(ph));

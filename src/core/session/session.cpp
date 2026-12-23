@@ -766,6 +766,9 @@ std::future<CommandResult> Session::submit_window_action(WindowAction action, st
             if (std::none_of(pending.begin(), pending.end(), [&](const auto& p) { return p.approval == detail; }))
                 return Error(caliper_codes::kCommandUnknownApproval, "The approval is no longer pending.");
         }
+        const bool permission = action == WindowAction::set_mode || action == WindowAction::add_rule ||
+                                action == WindowAction::remove_rule;
+        const auto before = permission ? std::optional(impl_->permissions_in_force()) : std::nullopt;
         const auto error = apply();
         JournalEvent entry;
         Event notice;
@@ -795,9 +798,9 @@ std::future<CommandResult> Session::submit_window_action(WindowAction action, st
         entry.ok = !error;
         entry.error = error.code;
         impl_->journal->append(entry);
+        // A refused action can leave the permissions as they were, and a restriction holds also after a failed save.
+        if (permission && *before == impl_->permissions_in_force()) return error;
         // A permission notice reveals neither the principal nor the rule or mode.
-        const bool permission = action == WindowAction::set_mode || action == WindowAction::add_rule ||
-                                action == WindowAction::remove_rule;
         notice.fields["command"] = permission ? "window.permissions" : entry.name;
         events().push(std::move(notice));
         return error;

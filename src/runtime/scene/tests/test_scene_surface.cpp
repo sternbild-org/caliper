@@ -59,7 +59,8 @@ TEST_CASE("surface: the box fit keeps all eight corners inside the margin, touch
     // fit_box runs at most 6 passes stopping when |mx| < 1e-4 && |my| < 1e-4
     // (src/runtime/scene/camera.cpp:256,281), where e.x0 + e.x1 = 2 * mx and e.y0 + e.y1 = 2 * my.
     constexpr double kFitStopCenter = 2.0 * 1e-4;
-    // The wide flat box at aspect 2.0 hits the 6-pass cap at deterministic 2 * my.
+    // The wide flat box at aspect 2.0 stops at the cap of 6 passes. Its rest of 2 * my is the recorded result of those
+    // passes, because the iteration has no closed form.
     constexpr double kFlatAspect2ResidualY = 0.0010460351679758562;
     constexpr double kTol = 64.0 * DBL_EPSILON;
     for (int bi = 0; bi < 2; ++bi) {

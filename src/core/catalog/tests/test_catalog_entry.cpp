@@ -15,6 +15,8 @@ namespace cb = caliper_builder;
 
 namespace {
 
+using EntryLimits = cb::CatalogLimits;
+
 // The example entry of the contracts.
 json tensor_json() {
     return json::parse(R"({
@@ -257,22 +259,25 @@ TEST_CASE("a malformed entry names the key at fault") {
 
 TEST_CASE("entries at and beyond their limits") {
     json j = tensor_json();
-    j["shape"] = json::array({1, 1, 1, 1, 1, 1, 1, 1});
+    j["shape"] = std::vector<int>(EntryLimits::max_rank, 1);
     j["bytes"] = 4;
     CHECK(fault_of(j) == "ok");
-    j["shape"] = json::array({1, 1, 1, 1, 1, 1, 1, 1, 1});
+    j["shape"] = std::vector<int>(EntryLimits::max_rank + 1, 1);
     CHECK(fault_of(j) == "shape");
 
     j = tensor_json();
     j["shape"] = json::array({-1, 4});
     CHECK(fault_of(j) == "shape[0]");
 
-    j = tensor_json();  // 2^31 * 2^31 * 4 passes 2^62
-    j["shape"] = json::array({2147483648LL, 2147483648LL, 4});
+    j = tensor_json();  // root * root is the largest product, and the 4 passes it
+    constexpr std::int64_t root = std::int64_t(1) << 31;
+    static_assert(root * root == EntryLimits::max_elements);
+    j["shape"] = json::array({root, root, 4});
     CHECK(fault_of(j) == "shape");
 
     j = tensor_json();  // a zero axis makes any product fine
-    j["shape"] = json::array({0, 4611686018427387904LL});
+    const std::int64_t most = EntryLimits::max_elements;
+    j["shape"] = json::array({0, most});
     CHECK(fault_of(j) == "ok");
 
     j = tensor_json();  // 2^64 does not fit a row count
@@ -281,22 +286,23 @@ TEST_CASE("entries at and beyond their limits") {
 
     j = table_json();
     j["columns"] = json::array();
-    for (int i = 0; i < 4097; ++i) j["columns"].push_back({{"name", "c" + std::to_string(i)}, {"type", "INT"}});
+    for (std::size_t i = 0; i < EntryLimits::max_columns + 1; ++i)
+        j["columns"].push_back({{"name", "c" + std::to_string(i)}, {"type", "INT"}});
     CHECK(fault_of(j) == "columns");
     j["columns"].erase(j["columns"].size() - 1);
     CHECK(fault_of(j) == "ok");
 
     j = tensor_json();
     j["warnings"] = json::array();
-    for (int i = 0; i < 17; ++i) j["warnings"].push_back("w");
+    for (std::size_t i = 0; i < EntryLimits::max_warnings + 1; ++i) j["warnings"].push_back("w");
     CHECK(fault_of(j) == "warnings");
 
     j = tensor_json();
-    j["warnings"] = json::array({std::string(1025, 'w')});
+    j["warnings"] = json::array({std::string(EntryLimits::max_warning + 1, 'w')});
     CHECK(fault_of(j) == "warnings[0]");
 
     j = tensor_json();
-    const std::string long_name(257, 'a');
+    const std::string long_name(EntryLimits::max_name + 1, 'a');
     j["name"] = long_name;
     j["id"] = "tensor:" + long_name;
     CHECK(fault_of(j) == "name");
@@ -305,7 +311,7 @@ TEST_CASE("entries at and beyond their limits") {
     CHECK(fault_of(j) == "ok");
 
     j = tensor_json();
-    j["origin"]["file"] = std::string(1025, 'f');
+    j["origin"]["file"] = std::string(EntryLimits::max_origin_value + 1, 'f');
     CHECK(fault_of(j) == "origin.file");
 }
 
@@ -341,8 +347,9 @@ TEST_CASE("source ids split at the first colon and check both parts") {
         const auto q = cb::parse_catalog_id(bad);
         CHECK(q.error.code == "catalog.invalid_id");
     }
-    CHECK(cb::parse_catalog_id("tensor:" + std::string(256, 'n')).error.ok());
-    CHECK(cb::parse_catalog_id("tensor:" + std::string(257, 'n')).error.code == "catalog.invalid_id");
+    CHECK(cb::parse_catalog_id("tensor:" + std::string(EntryLimits::max_name, 'n')).error.ok());
+    CHECK(cb::parse_catalog_id("tensor:" + std::string(EntryLimits::max_name + 1, 'n')).error.code ==
+          "catalog.invalid_id");
 }
 
 TEST_CASE("the reserved kind recording is refused in version 0") {

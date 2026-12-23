@@ -1,4 +1,5 @@
 #include "app/builder/builder_pane.h"
+#include "runtime/ui/control_press.h"
 
 #include <core/blueprint/format.h>
 #include <imgui.h>
@@ -76,11 +77,14 @@ void BuilderPane::draw_piece_actions() {
         const bool workspace = piece_menu_pin_.at("from") == "workspace";
         for (auto action : {PieceAction::source, PieceAction::fork, PieceAction::version, PieceAction::remove}) {
             const bool enabled = workspace || action == PieceAction::source || action == PieceAction::fork;
-            if (ImGui::MenuItem(titles[static_cast<int>(action)], nullptr, false, enabled)) {
+            const auto index = static_cast<int>(action);
+            if (caliper_ui::ControlPress::item(items[index], titles[index], [&](auto id) {
+                    return ImGui::MenuItem(id, nullptr, false, enabled);
+                }, enabled)) {
                 piece_action_ = action;
                 chosen = true;
             }
-            piece_item(items[static_cast<int>(action)]);
+            piece_item(items[index]);
         }
         ImGui::EndPopup();
     }
@@ -107,32 +111,38 @@ void BuilderPane::draw_piece_actions() {
     bool done = false;
     ImGui::BeginDisabled(piece_removal_.has_value());
     if (piece_action_ == PieceAction::fork) {
-        ImGui::InputText("Workspace name", piece_fork_name_, sizeof piece_fork_name_);
+        caliper_ui::ControlPress::item("piece:name", "Workspace name", [&](auto id) {
+            return ImGui::InputText(id, piece_fork_name_, sizeof piece_fork_name_);
+        });
         piece_item("piece:name");
-        if (ImGui::Button("Create Fork")) done = fork_piece(pin, piece_fork_name_);
+        if (caliper_ui::pressed("piece:confirm-fork", ImGui::Button("Create Fork"))) done = fork_piece(pin, piece_fork_name_);
         piece_item("piece:confirm-fork");
     } else if (piece_action_ == PieceAction::remove) {
         ImGui::TextUnformatted("Remove this version from the workspace?");
-        if (ImGui::Button("Remove Version")) remove_piece(pin);
+        if (caliper_ui::pressed("piece:confirm-remove", ImGui::Button("Remove Version"))) remove_piece(pin);
         piece_item("piece:confirm-remove");
         done = piece_removed_;
     } else {
         const bool edit = piece_action_ == PieceAction::version;
         if (ImGui::BeginTabBar("Source files")) {
             auto file_tab = [&](const char* filename, std::string& source, bool replace) {
+                const std::string name = std::string("piece:file:") + filename;
                 const bool selected = ImGui::BeginTabItem(filename);
-                piece_item(std::string("piece:file:") + filename);
+                if (caliper_ui::pressed(name, false))
+                    ImGui::TabBarQueueFocus(ImGui::GetCurrentContext()->CurrentTabBar, filename);
+                piece_item(name);
                 if (!selected) return;
                 const auto avail = ImGui::GetIO().DisplaySize;
                 ImGui::BeginChild("Source", ImVec2(avail.x * 0.55f, avail.y * 0.45f),
                                   ImGuiChildFlags_Borders, ImGuiWindowFlags_HorizontalScrollbar);
                 ImGui::TextUnformatted(source.data(), source.data() + source.size());
                 ImGui::EndChild();
-                if (ImGui::Button("Copy Source")) ImGui::SetClipboardText(source.c_str());
+                if (caliper_ui::pressed("piece:copy-source",
+                        ImGui::Button("Copy Source"))) ImGui::SetClipboardText(source.c_str());
                 piece_item("piece:copy-source");
                 if (replace) {
                     ImGui::SameLine();
-                    if (ImGui::Button("Use Clipboard")) {
+                    if (caliper_ui::pressed("piece:use-clipboard", ImGui::Button("Use Clipboard"))) {
                         if (const char* text = ImGui::GetClipboardText()) source = text;
                     }
                     piece_item("piece:use-clipboard");
@@ -149,7 +159,8 @@ void BuilderPane::draw_piece_actions() {
             ImGui::EndTabBar();
         }
         if (edit) {
-            if (ImGui::Button("Create Version")) done = new_piece_version(pin, piece_dialog_source_);
+            if (caliper_ui::pressed("piece:confirm-version",
+                    ImGui::Button("Create Version"))) done = new_piece_version(pin, piece_dialog_source_);
             piece_item("piece:confirm-version");
         }
     }
@@ -157,7 +168,7 @@ void BuilderPane::draw_piece_actions() {
         ImGui::TextWrapped("%s", error_.message.c_str());
         piece_item("piece:refusal");
     }
-    if (ImGui::Button(piece_action_ == PieceAction::source ? "Close" : "Cancel") || done)
+    if (caliper_ui::pressed("piece:close", ImGui::Button(piece_action_ == PieceAction::source ? "Close" : "Cancel")) || done)
         ImGui::CloseCurrentPopup();
     piece_item("piece:close");
     ImGui::EndDisabled();

@@ -336,6 +336,17 @@ auto state_is(const std::string& id, const std::string& state) {
     };
 }
 
+// Waits for a run without a limit of time. False when the run ended in another state, because no change follows its end.
+bool reaches(cr::ModelRunner& runner, const std::string& id, const std::string& state) {
+    bool reached = false;
+    runner.wait_for([&](const std::vector<cb::RunEntry>& runs) {
+        const cb::RunEntry* e = find(runs, id);
+        reached = e && e->state == state;
+        return reached || !e || e->state == "exited" || e->state == "failed";
+    });
+    return reached;
+}
+
 // The values of a run source, or none.
 std::vector<float> values_of(cr::ModelRunner& runner, const std::string& id) {
     cb::ServedData d = runner.data_source()->read(id, cb::ServedRequest());

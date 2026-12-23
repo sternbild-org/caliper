@@ -1,0 +1,2618 @@
+# Compute programs for the host, NVRTC and backend comparisons.
+# Read blueprints, operators and derive bodies in place. Other fixtures
+# supply the WGSL after composition, including typed buffer declarations.
+# File order is the order of concatenation after the inline WGSL.
+
+[mnist-probe-digit-bank]
+blueprint = "examples/mnist/instruments/decision_boundary/decision_boundary.blueprint.toml"
+id = "probe_digit_bank"
+
+[mnist-probe-digit-meta]
+blueprint = "examples/mnist/instruments/decision_boundary/decision_boundary.blueprint.toml"
+id = "probe_digit_meta"
+
+[mnist-probe-images-0]
+blueprint = "examples/mnist/instruments/digit_occlusion/digit_occlusion.blueprint.toml"
+id = "probe_images_0"
+
+[mnist-probe-images-1]
+blueprint = "examples/mnist/instruments/digit_occlusion/digit_occlusion.blueprint.toml"
+id = "probe_images_1"
+
+[mnist-probe-images-2]
+blueprint = "examples/mnist/instruments/digit_occlusion/digit_occlusion.blueprint.toml"
+id = "probe_images_2"
+
+[mnist-probe-images-3]
+blueprint = "examples/mnist/instruments/digit_occlusion/digit_occlusion.blueprint.toml"
+id = "probe_images_3"
+
+[mnist-probe-images-4]
+blueprint = "examples/mnist/instruments/digit_occlusion/digit_occlusion.blueprint.toml"
+id = "probe_images_4"
+
+[mnist-probe-images-5]
+blueprint = "examples/mnist/instruments/digit_occlusion/digit_occlusion.blueprint.toml"
+id = "probe_images_5"
+
+[mnist-probe-images-6]
+blueprint = "examples/mnist/instruments/digit_occlusion/digit_occlusion.blueprint.toml"
+id = "probe_images_6"
+
+[mnist-probe-images-7]
+blueprint = "examples/mnist/instruments/digit_occlusion/digit_occlusion.blueprint.toml"
+id = "probe_images_7"
+
+[mnist-probe-labels]
+blueprint = "examples/mnist/instruments/digit_occlusion/digit_occlusion.blueprint.toml"
+id = "probe_labels"
+
+[mnist-robust-draws]
+blueprint = "examples/mnist/instruments/spatial_robustness/spatial_robustness.blueprint.toml"
+id = "robust_draws"
+
+[arrows-derive]
+files = ["src/compute/programs/library/pieces/arrows/1/derive.wgsl"]
+wgsl = '''
+struct CaliperFrame { step: u32, pass_index: u32, max_count: u32, width: u32, height: u32, time_s: f32, every: u32, pad: u32 }
+@group(0) @binding(0) var<uniform> caliper: CaliperFrame;
+struct Params { width: f32, color_mode: u32, color: u32, colormap: u32, range: u32, vmin: f32, vmax: f32, depth_offset: i32 }
+@group(0) @binding(1) var<uniform> params: Params;
+struct CaliperShapes { origins: vec4<u32>, vectors: vec4<u32>, values: vec4<u32> }
+@group(0) @binding(2) var<uniform> shapes: CaliperShapes;
+@group(1) @binding(0) var<storage, read> origins: array<f32>;
+@group(1) @binding(1) var<storage, read> vectors: array<f32>;
+@group(1) @binding(2) var<storage, read> values: array<f32>;
+struct Arrow { ox: f32, oy: f32, oz: f32, color: u32, vx: f32, vy: f32, vz: f32, index: u32 }
+struct Info { lo: f32, hi: f32, flags: u32 }
+@group(2) @binding(0) var<storage, read_write> arrows: array<Arrow>;
+@group(2) @binding(1) var<storage, read_write> arrows_count: atomic<u32>;
+@group(2) @binding(2) var<storage, read_write> info: array<Info>;
+@group(2) @binding(4) var<storage, read_write> scratch: array<u32>;
+'''
+
+[attribution-graph-derive]
+files = ["src/compute/programs/library/pieces/attribution_graph/1/common.wgsl", "src/compute/programs/library/pieces/attribution_graph/1/derive.wgsl"]
+wgsl = '''
+struct CaliperFrame { step: u32, pass_index: u32, max_count: u32, width: u32, height: u32, time_s: f32, every: u32, pad: u32 }
+@group(0) @binding(0) var<uniform> caliper: CaliperFrame;
+struct Params { selected_node: i32 }
+@group(0) @binding(1) var<uniform> params: Params;
+struct CaliperShapes { graph_counts: vec4<u32>, node_i: vec4<u32>, node_f: vec4<u32>, edge_i: vec4<u32>, edge_f: vec4<u32>, label_text: vec4<u32> }
+@group(0) @binding(2) var<uniform> shapes: CaliperShapes;
+@group(1) @binding(0) var<storage, read> graph_counts: array<i32>;
+@group(1) @binding(1) var<storage, read> node_i: array<i32>;
+@group(1) @binding(2) var<storage, read> node_f: array<f32>;
+@group(1) @binding(3) var<storage, read> edge_i: array<i32>;
+@group(1) @binding(4) var<storage, read> edge_f: array<f32>;
+@group(1) @binding(5) var<storage, read> label_text: array<u32>;
+struct Node { position: vec4<f32>, index: u32, kind: u32, layer: i32, token_position: i32, feature: i32, influence: f32 }
+struct Curve { start_control: vec4<f32>, control_end: vec4<f32>, weight: f32, normalized: f32, source_node: u32, target_node: u32 }
+struct Label { position: vec4<f32>, string: u32, priority: f32 }
+struct Text { a: vec4<u32>, b: vec4<u32>, c: vec4<u32>, d: vec4<u32> }
+struct Cell { center: vec2<f32>, width: f32, influence: f32, key: u32, height: f32, rank: u32, size: u32, motion: f32, input_abs_sum: f32 }
+@group(2) @binding(0) var<storage, read_write> nodes: array<Node>;
+@group(2) @binding(1) var<storage, read_write> nodes_count: atomic<u32>;
+@group(2) @binding(2) var<storage, read_write> curves: array<Curve>;
+@group(2) @binding(3) var<storage, read_write> curves_count: atomic<u32>;
+@group(2) @binding(4) var<storage, read_write> labels: array<Label>;
+@group(2) @binding(6) var<storage, read_write> strings: array<Text>;
+@group(2) @binding(8) var<storage, read_write> cells: array<Cell>;
+@group(2) @binding(9) var<storage, read_write> cells_count: atomic<u32>;
+@group(2) @binding(10) var<storage, read_write> offset_a: array<vec4<f32>>;
+@group(2) @binding(12) var<storage, read_write> offset_b: array<vec4<f32>>;
+'''
+
+[boxes-derive]
+files = ["src/compute/programs/library/pieces/boxes/1/derive.wgsl"]
+wgsl = '''
+struct CaliperFrame { step: u32, pass_index: u32, max_count: u32, width: u32, height: u32, time_s: f32, every: u32, pad: u32 }
+@group(0) @binding(0) var<uniform> caliper: CaliperFrame;
+struct Params { width: f32, fill: u32, color_mode: u32, color: u32, depth_offset: i32 }
+@group(0) @binding(1) var<uniform> params: Params;
+struct CaliperShapes { centers: vec4<u32>, half_sizes: vec4<u32>, rotations: vec4<u32>, colors: vec4<u32>, labels: vec4<u32>, colors__len: u32 }
+@group(0) @binding(2) var<uniform> shapes: CaliperShapes;
+@group(1) @binding(0) var<storage, read> centers: array<f32>;
+@group(1) @binding(1) var<storage, read> half_sizes: array<f32>;
+@group(1) @binding(2) var<storage, read> rotations: array<f32>;
+@group(1) @binding(3) var<storage, read> colors: array<u32>;
+@group(1) @binding(4) var<storage, read> labels: array<u32>;
+const CALIPER_F32: u32 = 0u;
+const CALIPER_I32: u32 = 1u;
+const CALIPER_U32: u32 = 2u;
+const CALIPER_U8: u32 = 3u;
+const CALIPER_U16: u32 = 4u;
+const colors_type: u32 = CALIPER_F32;
+fn colors_at(i: u32) -> f32 {
+    if (i >= shapes.colors__len) {
+        return f32(0);
+    }
+    return bitcast<f32>(colors[i]);
+}
+struct Box { center: vec4<f32>, half_size: vec4<f32>, rotation: vec4<f32>, rgba: u32, class_rgba: u32, index: u32, label: u32 }
+struct Name { b0: vec4<u32>, b1: vec4<u32>, b2: vec4<u32>, b3: vec4<u32> }
+@group(2) @binding(0) var<storage, read_write> boxes: array<Box>;
+@group(2) @binding(1) var<storage, read_write> boxes_count: atomic<u32>;
+@group(2) @binding(2) var<storage, read_write> alpha_seen: array<u32>;
+@group(2) @binding(4) var<storage, read_write> names: array<Name>;
+@group(2) @binding(5) var<storage, read_write> names_count: atomic<u32>;
+'''
+
+[boxes-derive-colors-u8]
+files = ["src/compute/programs/library/pieces/boxes/1/derive.wgsl"]
+wgsl = '''
+struct CaliperFrame { step: u32, pass_index: u32, max_count: u32, width: u32, height: u32, time_s: f32, every: u32, pad: u32 }
+@group(0) @binding(0) var<uniform> caliper: CaliperFrame;
+struct Params { width: f32, fill: u32, color_mode: u32, color: u32, depth_offset: i32 }
+@group(0) @binding(1) var<uniform> params: Params;
+struct CaliperShapes { centers: vec4<u32>, half_sizes: vec4<u32>, rotations: vec4<u32>, colors: vec4<u32>, labels: vec4<u32>, colors__len: u32 }
+@group(0) @binding(2) var<uniform> shapes: CaliperShapes;
+@group(1) @binding(0) var<storage, read> centers: array<f32>;
+@group(1) @binding(1) var<storage, read> half_sizes: array<f32>;
+@group(1) @binding(2) var<storage, read> rotations: array<f32>;
+@group(1) @binding(3) var<storage, read> colors: array<u32>;
+@group(1) @binding(4) var<storage, read> labels: array<u32>;
+const CALIPER_F32: u32 = 0u;
+const CALIPER_I32: u32 = 1u;
+const CALIPER_U32: u32 = 2u;
+const CALIPER_U8: u32 = 3u;
+const CALIPER_U16: u32 = 4u;
+const colors_type: u32 = CALIPER_U8;
+fn colors_at(i: u32) -> f32 {
+    if (i >= shapes.colors__len) {
+        return f32(0);
+    }
+    return f32((colors[i >> 2u] >> ((i & 3u) * 8u)) & 0xffu);
+}
+struct Box { center: vec4<f32>, half_size: vec4<f32>, rotation: vec4<f32>, rgba: u32, class_rgba: u32, index: u32, label: u32 }
+struct Name { b0: vec4<u32>, b1: vec4<u32>, b2: vec4<u32>, b3: vec4<u32> }
+@group(2) @binding(0) var<storage, read_write> boxes: array<Box>;
+@group(2) @binding(1) var<storage, read_write> boxes_count: atomic<u32>;
+@group(2) @binding(2) var<storage, read_write> alpha_seen: array<u32>;
+@group(2) @binding(4) var<storage, read_write> names: array<Name>;
+@group(2) @binding(5) var<storage, read_write> names_count: atomic<u32>;
+'''
+
+[boxes-derive-colors-i32]
+files = ["src/compute/programs/library/pieces/boxes/1/derive.wgsl"]
+wgsl = '''
+struct CaliperFrame { step: u32, pass_index: u32, max_count: u32, width: u32, height: u32, time_s: f32, every: u32, pad: u32 }
+@group(0) @binding(0) var<uniform> caliper: CaliperFrame;
+struct Params { width: f32, fill: u32, color_mode: u32, color: u32, depth_offset: i32 }
+@group(0) @binding(1) var<uniform> params: Params;
+struct CaliperShapes { centers: vec4<u32>, half_sizes: vec4<u32>, rotations: vec4<u32>, colors: vec4<u32>, labels: vec4<u32>, colors__len: u32 }
+@group(0) @binding(2) var<uniform> shapes: CaliperShapes;
+@group(1) @binding(0) var<storage, read> centers: array<f32>;
+@group(1) @binding(1) var<storage, read> half_sizes: array<f32>;
+@group(1) @binding(2) var<storage, read> rotations: array<f32>;
+@group(1) @binding(3) var<storage, read> colors: array<u32>;
+@group(1) @binding(4) var<storage, read> labels: array<u32>;
+const CALIPER_F32: u32 = 0u;
+const CALIPER_I32: u32 = 1u;
+const CALIPER_U32: u32 = 2u;
+const CALIPER_U8: u32 = 3u;
+const CALIPER_U16: u32 = 4u;
+const colors_type: u32 = CALIPER_I32;
+fn colors_at(i: u32) -> f32 {
+    if (i >= shapes.colors__len) {
+        return f32(0);
+    }
+    return f32(bitcast<i32>(colors[i]));
+}
+struct Box { center: vec4<f32>, half_size: vec4<f32>, rotation: vec4<f32>, rgba: u32, class_rgba: u32, index: u32, label: u32 }
+struct Name { b0: vec4<u32>, b1: vec4<u32>, b2: vec4<u32>, b3: vec4<u32> }
+@group(2) @binding(0) var<storage, read_write> boxes: array<Box>;
+@group(2) @binding(1) var<storage, read_write> boxes_count: atomic<u32>;
+@group(2) @binding(2) var<storage, read_write> alpha_seen: array<u32>;
+@group(2) @binding(4) var<storage, read_write> names: array<Name>;
+@group(2) @binding(5) var<storage, read_write> names_count: atomic<u32>;
+'''
+
+[boxes-derive-colors-u16]
+files = ["src/compute/programs/library/pieces/boxes/1/derive.wgsl"]
+wgsl = '''
+struct CaliperFrame { step: u32, pass_index: u32, max_count: u32, width: u32, height: u32, time_s: f32, every: u32, pad: u32 }
+@group(0) @binding(0) var<uniform> caliper: CaliperFrame;
+struct Params { width: f32, fill: u32, color_mode: u32, color: u32, depth_offset: i32 }
+@group(0) @binding(1) var<uniform> params: Params;
+struct CaliperShapes { centers: vec4<u32>, half_sizes: vec4<u32>, rotations: vec4<u32>, colors: vec4<u32>, labels: vec4<u32>, colors__len: u32 }
+@group(0) @binding(2) var<uniform> shapes: CaliperShapes;
+@group(1) @binding(0) var<storage, read> centers: array<f32>;
+@group(1) @binding(1) var<storage, read> half_sizes: array<f32>;
+@group(1) @binding(2) var<storage, read> rotations: array<f32>;
+@group(1) @binding(3) var<storage, read> colors: array<u32>;
+@group(1) @binding(4) var<storage, read> labels: array<u32>;
+const CALIPER_F32: u32 = 0u;
+const CALIPER_I32: u32 = 1u;
+const CALIPER_U32: u32 = 2u;
+const CALIPER_U8: u32 = 3u;
+const CALIPER_U16: u32 = 4u;
+const colors_type: u32 = CALIPER_U16;
+fn colors_at(i: u32) -> f32 {
+    if (i >= shapes.colors__len) {
+        return f32(0);
+    }
+    return f32((colors[i >> 1u] >> ((i & 1u) * 16u)) & 0xffffu);
+}
+struct Box { center: vec4<f32>, half_size: vec4<f32>, rotation: vec4<f32>, rgba: u32, class_rgba: u32, index: u32, label: u32 }
+struct Name { b0: vec4<u32>, b1: vec4<u32>, b2: vec4<u32>, b3: vec4<u32> }
+@group(2) @binding(0) var<storage, read_write> boxes: array<Box>;
+@group(2) @binding(1) var<storage, read_write> boxes_count: atomic<u32>;
+@group(2) @binding(2) var<storage, read_write> alpha_seen: array<u32>;
+@group(2) @binding(4) var<storage, read_write> names: array<Name>;
+@group(2) @binding(5) var<storage, read_write> names_count: atomic<u32>;
+'''
+
+[depth-derive]
+files = ["src/compute/programs/library/pieces/depth/1/derive.wgsl"]
+wgsl = '''
+struct CaliperFrame { step: u32, pass_index: u32, max_count: u32, width: u32, height: u32, time_s: f32, every: u32, pad: u32 }
+@group(0) @binding(0) var<uniform> caliper: CaliperFrame;
+struct Params { opacity: f32, scale: f32, colormap: u32, vmin: f32, vmax: f32, auto_range: u32, cloud: u32, placement: u32, fx: f32, fy: f32, cx: f32, cy: f32, plane: f32, convention: u32 }
+@group(0) @binding(1) var<uniform> params: Params;
+struct CaliperShapes { depth: vec4<u32>, pose: vec4<u32>, depth__len: u32 }
+@group(0) @binding(2) var<uniform> shapes: CaliperShapes;
+@group(1) @binding(0) var<storage, read> depth: array<u32>;
+@group(1) @binding(1) var<storage, read> pose: array<f32>;
+const CALIPER_F32: u32 = 0u;
+const CALIPER_I32: u32 = 1u;
+const CALIPER_U32: u32 = 2u;
+const CALIPER_U8: u32 = 3u;
+const CALIPER_U16: u32 = 4u;
+const depth_type: u32 = CALIPER_F32;
+fn depth_at(i: u32) -> f32 {
+    if (i >= shapes.depth__len) {
+        return f32(0);
+    }
+    return bitcast<f32>(depth[i]);
+}
+struct DepthInfo { size: vec4<u32>, c0: vec4<f32>, c1: vec4<f32>, c2: vec4<f32>, c3: vec4<f32>, range: vec4<f32> }
+@group(2) @binding(0) var<storage, read_write> pixels: array<u32>;
+@group(2) @binding(1) var<storage, read_write> pixels_size: vec2<u32>;
+@group(2) @binding(2) var<storage, read_write> info: array<DepthInfo>;
+@group(2) @binding(4) var<storage, read_write> spans: array<vec4<f32>>;
+'''
+
+[depth-derive-depth-u16]
+files = ["src/compute/programs/library/pieces/depth/1/derive.wgsl"]
+wgsl = '''
+struct CaliperFrame { step: u32, pass_index: u32, max_count: u32, width: u32, height: u32, time_s: f32, every: u32, pad: u32 }
+@group(0) @binding(0) var<uniform> caliper: CaliperFrame;
+struct Params { opacity: f32, scale: f32, colormap: u32, vmin: f32, vmax: f32, auto_range: u32, cloud: u32, placement: u32, fx: f32, fy: f32, cx: f32, cy: f32, plane: f32, convention: u32 }
+@group(0) @binding(1) var<uniform> params: Params;
+struct CaliperShapes { depth: vec4<u32>, pose: vec4<u32>, depth__len: u32 }
+@group(0) @binding(2) var<uniform> shapes: CaliperShapes;
+@group(1) @binding(0) var<storage, read> depth: array<u32>;
+@group(1) @binding(1) var<storage, read> pose: array<f32>;
+const CALIPER_F32: u32 = 0u;
+const CALIPER_I32: u32 = 1u;
+const CALIPER_U32: u32 = 2u;
+const CALIPER_U8: u32 = 3u;
+const CALIPER_U16: u32 = 4u;
+const depth_type: u32 = CALIPER_U16;
+fn depth_at(i: u32) -> f32 {
+    if (i >= shapes.depth__len) {
+        return f32(0);
+    }
+    return f32((depth[i >> 1u] >> ((i & 1u) * 16u)) & 0xffffu);
+}
+struct DepthInfo { size: vec4<u32>, c0: vec4<f32>, c1: vec4<f32>, c2: vec4<f32>, c3: vec4<f32>, range: vec4<f32> }
+@group(2) @binding(0) var<storage, read_write> pixels: array<u32>;
+@group(2) @binding(1) var<storage, read_write> pixels_size: vec2<u32>;
+@group(2) @binding(2) var<storage, read_write> info: array<DepthInfo>;
+@group(2) @binding(4) var<storage, read_write> spans: array<vec4<f32>>;
+'''
+
+[frustum-derive]
+files = ["src/compute/programs/library/pieces/frustum/1/derive.wgsl"]
+wgsl = '''
+struct CaliperFrame { step: u32, pass_index: u32, max_count: u32, width: u32, height: u32, time_s: f32, every: u32, pad: u32 }
+@group(0) @binding(0) var<uniform> caliper: CaliperFrame;
+struct Params { width: f32, color: u32, convention: u32, depth_offset: i32 }
+@group(0) @binding(1) var<uniform> params: Params;
+struct CaliperShapes { pose: vec4<u32>, pinhole: vec4<u32> }
+@group(0) @binding(2) var<uniform> shapes: CaliperShapes;
+@group(1) @binding(0) var<storage, read> pose: array<f32>;
+@group(1) @binding(1) var<storage, read> pinhole: array<f32>;
+struct Frustum { c0: vec4<f32>, c1: vec4<f32>, c2: vec4<f32>, c3: vec4<f32>, index: u32 }
+@group(2) @binding(0) var<storage, read_write> frustum: array<Frustum>;
+'''
+
+[heat-grid-derive]
+files = ["src/compute/programs/library/pieces/heat_grid/1/derive.wgsl"]
+wgsl = '''
+struct CaliperFrame { step: u32, pass_index: u32, max_count: u32, width: u32, height: u32, time_s: f32, every: u32, pad: u32 }
+@group(0) @binding(0) var<uniform> caliper: CaliperFrame;
+struct Params { vmin: f32, vmax: f32 }
+@group(0) @binding(1) var<uniform> params: Params;
+struct CaliperShapes { grid: vec4<u32> }
+@group(0) @binding(2) var<uniform> shapes: CaliperShapes;
+@group(1) @binding(0) var<storage, read> grid: array<f32>;
+struct Cell { rect: vec4<f32>, recovery: f32, layer: u32, token_position: u32, valid: u32 }
+@group(2) @binding(0) var<storage, read_write> cells: array<Cell>;
+@group(2) @binding(1) var<storage, read_write> cells_count: atomic<u32>;
+'''
+
+[image-derive]
+files = ["src/compute/programs/library/pieces/image/1/derive.wgsl"]
+wgsl = '''
+struct CaliperFrame { step: u32, pass_index: u32, max_count: u32, width: u32, height: u32, time_s: f32, every: u32, pad: u32 }
+@group(0) @binding(0) var<uniform> caliper: CaliperFrame;
+struct Params { opacity: f32, scale: f32, placement: u32, fx: f32, fy: f32, cx: f32, cy: f32, plane: f32, convention: u32 }
+@group(0) @binding(1) var<uniform> params: Params;
+struct CaliperShapes { image: vec4<u32>, pose: vec4<u32>, image__len: u32 }
+@group(0) @binding(2) var<uniform> shapes: CaliperShapes;
+@group(1) @binding(0) var<storage, read> image: array<u32>;
+@group(1) @binding(1) var<storage, read> pose: array<f32>;
+const CALIPER_F32: u32 = 0u;
+const CALIPER_I32: u32 = 1u;
+const CALIPER_U32: u32 = 2u;
+const CALIPER_U8: u32 = 3u;
+const CALIPER_U16: u32 = 4u;
+const image_type: u32 = CALIPER_F32;
+fn image_at(i: u32) -> f32 {
+    if (i >= shapes.image__len) {
+        return f32(0);
+    }
+    return bitcast<f32>(image[i]);
+}
+struct ImageInfo { size: vec4<u32>, c0: vec4<f32>, c1: vec4<f32>, c2: vec4<f32>, c3: vec4<f32> }
+@group(2) @binding(0) var<storage, read_write> pixels: array<u32>;
+@group(2) @binding(1) var<storage, read_write> pixels_size: vec2<u32>;
+@group(2) @binding(2) var<storage, read_write> info: array<ImageInfo>;
+'''
+
+[image-derive-image-u8]
+files = ["src/compute/programs/library/pieces/image/1/derive.wgsl"]
+wgsl = '''
+struct CaliperFrame { step: u32, pass_index: u32, max_count: u32, width: u32, height: u32, time_s: f32, every: u32, pad: u32 }
+@group(0) @binding(0) var<uniform> caliper: CaliperFrame;
+struct Params { opacity: f32, scale: f32, placement: u32, fx: f32, fy: f32, cx: f32, cy: f32, plane: f32, convention: u32 }
+@group(0) @binding(1) var<uniform> params: Params;
+struct CaliperShapes { image: vec4<u32>, pose: vec4<u32>, image__len: u32 }
+@group(0) @binding(2) var<uniform> shapes: CaliperShapes;
+@group(1) @binding(0) var<storage, read> image: array<u32>;
+@group(1) @binding(1) var<storage, read> pose: array<f32>;
+const CALIPER_F32: u32 = 0u;
+const CALIPER_I32: u32 = 1u;
+const CALIPER_U32: u32 = 2u;
+const CALIPER_U8: u32 = 3u;
+const CALIPER_U16: u32 = 4u;
+const image_type: u32 = CALIPER_U8;
+fn image_at(i: u32) -> f32 {
+    if (i >= shapes.image__len) {
+        return f32(0);
+    }
+    return f32((image[i >> 2u] >> ((i & 3u) * 8u)) & 0xffu);
+}
+struct ImageInfo { size: vec4<u32>, c0: vec4<f32>, c1: vec4<f32>, c2: vec4<f32>, c3: vec4<f32> }
+@group(2) @binding(0) var<storage, read_write> pixels: array<u32>;
+@group(2) @binding(1) var<storage, read_write> pixels_size: vec2<u32>;
+@group(2) @binding(2) var<storage, read_write> info: array<ImageInfo>;
+'''
+
+[image-grid-derive]
+files = ["src/compute/programs/library/pieces/image_grid/1/derive.wgsl"]
+wgsl = '''
+struct CaliperFrame { step: u32, pass_index: u32, max_count: u32, width: u32, height: u32, time_s: f32, every: u32, pad: u32 }
+@group(0) @binding(0) var<uniform> caliper: CaliperFrame;
+struct Params { only_errors: u32, page: u32, cols: u32, rows: u32, scale: f32 }
+@group(0) @binding(1) var<uniform> params: Params;
+struct CaliperShapes { images: vec4<u32>, targets: vec4<u32>, logits: vec4<u32> }
+@group(0) @binding(2) var<uniform> shapes: CaliperShapes;
+@group(1) @binding(0) var<storage, read> images: array<f32>;
+@group(1) @binding(1) var<storage, read> targets: array<i32>;
+@group(1) @binding(2) var<storage, read> logits: array<f32>;
+struct Tile { rect: vec4<f32>, uv_rect: vec4<f32>, sample_index: u32, expected: i32, predicted: i32, wrong: u32 }
+struct Label { position: vec4<f32>, string: u32 }
+struct Text { a: vec4<u32>, b: vec4<u32>, c: vec4<u32>, d: vec4<u32> }
+struct Summary { total: u32, errors: u32, shown: u32, page: u32 }
+@group(2) @binding(0) var<storage, read_write> tiles: array<Tile>;
+@group(2) @binding(1) var<storage, read_write> tiles_count: atomic<u32>;
+@group(2) @binding(2) var<storage, read_write> atlas: array<u32>;
+@group(2) @binding(3) var<storage, read_write> atlas_size: vec2<u32>;
+@group(2) @binding(4) var<storage, read_write> labels: array<Label>;
+@group(2) @binding(6) var<storage, read_write> strings: array<Text>;
+@group(2) @binding(8) var<storage, read_write> summary: array<Summary>;
+@group(2) @binding(10) var<storage, read_write> selected: array<u32>;
+'''
+
+[lines-derive]
+files = ["src/compute/programs/library/pieces/lines/1/derive.wgsl"]
+wgsl = '''
+struct CaliperFrame { step: u32, pass_index: u32, max_count: u32, width: u32, height: u32, time_s: f32, every: u32, pad: u32 }
+@group(0) @binding(0) var<uniform> caliper: CaliperFrame;
+struct Params { width: f32, mode: u32, color_mode: u32, color: u32, color_per: u32, colormap: u32, range: u32, vmin: f32, vmax: f32, depth_offset: i32 }
+@group(0) @binding(1) var<uniform> params: Params;
+struct CaliperShapes { positions: vec4<u32>, values: vec4<u32>, topology: vec4<u32> }
+@group(0) @binding(2) var<uniform> shapes: CaliperShapes;
+@group(1) @binding(0) var<storage, read> positions: array<f32>;
+@group(1) @binding(1) var<storage, read> values: array<f32>;
+@group(1) @binding(2) var<storage, read> topology: array<i32>;
+struct Segment { ax: f32, ay: f32, az: f32, color_a: u32, bx: f32, by: f32, bz: f32, color_b: u32 }
+struct PickIndices { index_a: u32, index_b: u32 }
+struct Info { lo: f32, hi: f32, flags: u32 }
+@group(2) @binding(0) var<storage, read_write> segments: array<Segment>;
+@group(2) @binding(1) var<storage, read_write> segments_count: atomic<u32>;
+@group(2) @binding(2) var<storage, read_write> picks: array<PickIndices>;
+@group(2) @binding(3) var<storage, read_write> picks_count: atomic<u32>;
+@group(2) @binding(4) var<storage, read_write> info: array<Info>;
+@group(2) @binding(6) var<storage, read_write> scratch: array<u32>;
+'''
+
+[logit-bars-derive]
+files = ["src/compute/programs/library/pieces/logit_bars/1/common.wgsl", "src/compute/programs/library/pieces/logit_bars/1/derive.wgsl"]
+wgsl = '''
+struct CaliperFrame { step: u32, pass_index: u32, max_count: u32, width: u32, height: u32, time_s: f32, every: u32, pad: u32 }
+@group(0) @binding(0) var<uniform> caliper: CaliperFrame;
+struct CaliperShapes { probs: vec4<u32>, tokens: vec4<u32>, label_text: vec4<u32> }
+@group(0) @binding(2) var<uniform> shapes: CaliperShapes;
+@group(1) @binding(0) var<storage, read> probs: array<f32>;
+@group(1) @binding(1) var<storage, read> tokens: array<i32>;
+@group(1) @binding(2) var<storage, read> label_text: array<u32>;
+struct Bar { rect: vec4<f32>, baseline: f32, probability: f32, token: i32, index: u32 }
+struct Label { position: vec4<f32>, string: u32 }
+struct Text { a: vec4<u32>, b: vec4<u32>, c: vec4<u32>, d: vec4<u32> }
+@group(2) @binding(0) var<storage, read_write> cells: array<Bar>;
+@group(2) @binding(1) var<storage, read_write> cells_count: atomic<u32>;
+@group(2) @binding(2) var<storage, read_write> labels: array<Label>;
+@group(2) @binding(4) var<storage, read_write> strings: array<Text>;
+'''
+
+[mesh-derive]
+files = ["src/compute/programs/library/pieces/mesh/1/derive.wgsl"]
+wgsl = '''
+struct CaliperFrame { step: u32, pass_index: u32, max_count: u32, width: u32, height: u32, time_s: f32, every: u32, pad: u32 }
+@group(0) @binding(0) var<uniform> caliper: CaliperFrame;
+struct Params { color_mode: u32, color: u32, colormap: u32, vmin: f32, vmax: f32, shading: u32, indexed: u32, depth_offset: i32 }
+@group(0) @binding(1) var<uniform> params: Params;
+struct CaliperShapes { positions: vec4<u32>, indices: vec4<u32>, normals: vec4<u32>, colors: vec4<u32>, uvs: vec4<u32>, texture: vec4<u32>, colors__len: u32, texture__len: u32 }
+@group(0) @binding(2) var<uniform> shapes: CaliperShapes;
+@group(1) @binding(0) var<storage, read> positions: array<f32>;
+@group(1) @binding(1) var<storage, read> indices: array<i32>;
+@group(1) @binding(2) var<storage, read> normals: array<f32>;
+@group(1) @binding(3) var<storage, read> colors: array<u32>;
+@group(1) @binding(4) var<storage, read> uvs: array<f32>;
+@group(1) @binding(5) var<storage, read> texture: array<u32>;
+const CALIPER_F32: u32 = 0u;
+const CALIPER_I32: u32 = 1u;
+const CALIPER_U32: u32 = 2u;
+const CALIPER_U8: u32 = 3u;
+const CALIPER_U16: u32 = 4u;
+const colors_type: u32 = CALIPER_F32;
+fn colors_at(i: u32) -> f32 {
+    if (i >= shapes.colors__len) {
+        return f32(0);
+    }
+    return bitcast<f32>(colors[i]);
+}
+const texture_type: u32 = CALIPER_U8;
+fn texture_at(i: u32) -> f32 {
+    if (i >= shapes.texture__len) {
+        return f32(0);
+    }
+    return f32((texture[i >> 2u] >> ((i & 3u) * 8u)) & 0xffu);
+}
+struct Vertex { px: f32, py: f32, pz: f32, value: f32, nx: f32, ny: f32, nz: f32, rgba: u32 }
+struct Attributes { index: u32, u: f32, v: f32 }
+@group(2) @binding(0) var<storage, read_write> vertices: array<Vertex>;
+@group(2) @binding(1) var<storage, read_write> vertices_count: atomic<u32>;
+@group(2) @binding(2) var<storage, read_write> attributes: array<Attributes>;
+@group(2) @binding(3) var<storage, read_write> attributes_count: atomic<u32>;
+@group(2) @binding(4) var<storage, read_write> info: array<u32>;
+@group(2) @binding(6) var<storage, read_write> faces: array<u32>;
+@group(2) @binding(7) var<storage, read_write> faces_count: atomic<u32>;
+@group(2) @binding(8) var<storage, read_write> tex: array<u32>;
+@group(2) @binding(9) var<storage, read_write> tex_size: vec2<u32>;
+'''
+
+[mesh-derive-colors-u8]
+files = ["src/compute/programs/library/pieces/mesh/1/derive.wgsl"]
+wgsl = '''
+struct CaliperFrame { step: u32, pass_index: u32, max_count: u32, width: u32, height: u32, time_s: f32, every: u32, pad: u32 }
+@group(0) @binding(0) var<uniform> caliper: CaliperFrame;
+struct Params { color_mode: u32, color: u32, colormap: u32, vmin: f32, vmax: f32, shading: u32, indexed: u32, depth_offset: i32 }
+@group(0) @binding(1) var<uniform> params: Params;
+struct CaliperShapes { positions: vec4<u32>, indices: vec4<u32>, normals: vec4<u32>, colors: vec4<u32>, uvs: vec4<u32>, texture: vec4<u32>, colors__len: u32, texture__len: u32 }
+@group(0) @binding(2) var<uniform> shapes: CaliperShapes;
+@group(1) @binding(0) var<storage, read> positions: array<f32>;
+@group(1) @binding(1) var<storage, read> indices: array<i32>;
+@group(1) @binding(2) var<storage, read> normals: array<f32>;
+@group(1) @binding(3) var<storage, read> colors: array<u32>;
+@group(1) @binding(4) var<storage, read> uvs: array<f32>;
+@group(1) @binding(5) var<storage, read> texture: array<u32>;
+const CALIPER_F32: u32 = 0u;
+const CALIPER_I32: u32 = 1u;
+const CALIPER_U32: u32 = 2u;
+const CALIPER_U8: u32 = 3u;
+const CALIPER_U16: u32 = 4u;
+const colors_type: u32 = CALIPER_U8;
+fn colors_at(i: u32) -> f32 {
+    if (i >= shapes.colors__len) {
+        return f32(0);
+    }
+    return f32((colors[i >> 2u] >> ((i & 3u) * 8u)) & 0xffu);
+}
+const texture_type: u32 = CALIPER_U8;
+fn texture_at(i: u32) -> f32 {
+    if (i >= shapes.texture__len) {
+        return f32(0);
+    }
+    return f32((texture[i >> 2u] >> ((i & 3u) * 8u)) & 0xffu);
+}
+struct Vertex { px: f32, py: f32, pz: f32, value: f32, nx: f32, ny: f32, nz: f32, rgba: u32 }
+struct Attributes { index: u32, u: f32, v: f32 }
+@group(2) @binding(0) var<storage, read_write> vertices: array<Vertex>;
+@group(2) @binding(1) var<storage, read_write> vertices_count: atomic<u32>;
+@group(2) @binding(2) var<storage, read_write> attributes: array<Attributes>;
+@group(2) @binding(3) var<storage, read_write> attributes_count: atomic<u32>;
+@group(2) @binding(4) var<storage, read_write> info: array<u32>;
+@group(2) @binding(6) var<storage, read_write> faces: array<u32>;
+@group(2) @binding(7) var<storage, read_write> faces_count: atomic<u32>;
+@group(2) @binding(8) var<storage, read_write> tex: array<u32>;
+@group(2) @binding(9) var<storage, read_write> tex_size: vec2<u32>;
+'''
+
+[path-derive]
+files = ["src/compute/programs/library/pieces/path/1/derive.wgsl"]
+wgsl = '''
+struct CaliperFrame { step: u32, pass_index: u32, max_count: u32, width: u32, height: u32, time_s: f32, every: u32, pad: u32 }
+@group(0) @binding(0) var<uniform> caliper: CaliperFrame;
+struct Params { x: i32, y: i32, z: i32, max_points: u32, width: f32, color_mode: u32, color: u32, colormap: u32, range: u32, vmin: f32, vmax: f32, depth_offset: i32 }
+@group(0) @binding(1) var<uniform> params: Params;
+struct CaliperShapes { rows: vec4<u32> }
+@group(0) @binding(2) var<uniform> shapes: CaliperShapes;
+@group(1) @binding(0) var<storage, read> rows: array<f32>;
+struct Vertex { x: f32, y: f32, z: f32, value: f32, row: u32 }
+@group(2) @binding(0) var<storage, read_write> vertices: array<Vertex>;
+@group(2) @binding(1) var<storage, read_write> vertices_count: atomic<u32>;
+'''
+
+[points-derive]
+files = ["src/compute/programs/library/pieces/points/1/derive.wgsl"]
+wgsl = '''
+struct CaliperFrame { step: u32, pass_index: u32, max_count: u32, width: u32, height: u32, time_s: f32, every: u32, pad: u32 }
+@group(0) @binding(0) var<uniform> caliper: CaliperFrame;
+struct Params { size: f32, shape: u32, color_mode: u32, color: u32, colormap: u32, vmin: f32, vmax: f32, radius_mode: u32, radius_scale: f32, proj_x: f32, proj_y: f32, att_ref: f32, fade_w0: f32, fade_w1: f32 }
+@group(0) @binding(1) var<uniform> params: Params;
+struct CaliperShapes { positions: vec4<u32>, values: vec4<u32>, radii: vec4<u32>, values__len: u32 }
+@group(0) @binding(2) var<uniform> shapes: CaliperShapes;
+@group(1) @binding(0) var<storage, read> positions: array<f32>;
+@group(1) @binding(1) var<storage, read> values: array<u32>;
+@group(1) @binding(2) var<storage, read> radii: array<f32>;
+const CALIPER_F32: u32 = 0u;
+const CALIPER_I32: u32 = 1u;
+const CALIPER_U32: u32 = 2u;
+const CALIPER_U8: u32 = 3u;
+const CALIPER_U16: u32 = 4u;
+const values_type: u32 = CALIPER_F32;
+fn values_at(i: u32) -> f32 {
+    if (i >= shapes.values__len) {
+        return f32(0);
+    }
+    return bitcast<f32>(values[i]);
+}
+struct Point { position: vec4<f32>, bits: u32, index: u32 }
+@group(2) @binding(0) var<storage, read_write> points: array<Point>;
+@group(2) @binding(1) var<storage, read_write> points_count: atomic<u32>;
+'''
+
+[points-derive-values-u32]
+files = ["src/compute/programs/library/pieces/points/1/derive.wgsl"]
+wgsl = '''
+struct CaliperFrame { step: u32, pass_index: u32, max_count: u32, width: u32, height: u32, time_s: f32, every: u32, pad: u32 }
+@group(0) @binding(0) var<uniform> caliper: CaliperFrame;
+struct Params { size: f32, shape: u32, color_mode: u32, color: u32, colormap: u32, vmin: f32, vmax: f32, radius_mode: u32, radius_scale: f32, proj_x: f32, proj_y: f32, att_ref: f32, fade_w0: f32, fade_w1: f32 }
+@group(0) @binding(1) var<uniform> params: Params;
+struct CaliperShapes { positions: vec4<u32>, values: vec4<u32>, radii: vec4<u32>, values__len: u32 }
+@group(0) @binding(2) var<uniform> shapes: CaliperShapes;
+@group(1) @binding(0) var<storage, read> positions: array<f32>;
+@group(1) @binding(1) var<storage, read> values: array<u32>;
+@group(1) @binding(2) var<storage, read> radii: array<f32>;
+const CALIPER_F32: u32 = 0u;
+const CALIPER_I32: u32 = 1u;
+const CALIPER_U32: u32 = 2u;
+const CALIPER_U8: u32 = 3u;
+const CALIPER_U16: u32 = 4u;
+const values_type: u32 = CALIPER_U32;
+fn values_at(i: u32) -> f32 {
+    if (i >= shapes.values__len) {
+        return f32(0);
+    }
+    return f32(values[i]);
+}
+struct Point { position: vec4<f32>, bits: u32, index: u32 }
+@group(2) @binding(0) var<storage, read_write> points: array<Point>;
+@group(2) @binding(1) var<storage, read_write> points_count: atomic<u32>;
+'''
+
+[points-derive-values-u8]
+files = ["src/compute/programs/library/pieces/points/1/derive.wgsl"]
+wgsl = '''
+struct CaliperFrame { step: u32, pass_index: u32, max_count: u32, width: u32, height: u32, time_s: f32, every: u32, pad: u32 }
+@group(0) @binding(0) var<uniform> caliper: CaliperFrame;
+struct Params { size: f32, shape: u32, color_mode: u32, color: u32, colormap: u32, vmin: f32, vmax: f32, radius_mode: u32, radius_scale: f32, proj_x: f32, proj_y: f32, att_ref: f32, fade_w0: f32, fade_w1: f32 }
+@group(0) @binding(1) var<uniform> params: Params;
+struct CaliperShapes { positions: vec4<u32>, values: vec4<u32>, radii: vec4<u32>, values__len: u32 }
+@group(0) @binding(2) var<uniform> shapes: CaliperShapes;
+@group(1) @binding(0) var<storage, read> positions: array<f32>;
+@group(1) @binding(1) var<storage, read> values: array<u32>;
+@group(1) @binding(2) var<storage, read> radii: array<f32>;
+const CALIPER_F32: u32 = 0u;
+const CALIPER_I32: u32 = 1u;
+const CALIPER_U32: u32 = 2u;
+const CALIPER_U8: u32 = 3u;
+const CALIPER_U16: u32 = 4u;
+const values_type: u32 = CALIPER_U8;
+fn values_at(i: u32) -> f32 {
+    if (i >= shapes.values__len) {
+        return f32(0);
+    }
+    return f32((values[i >> 2u] >> ((i & 3u) * 8u)) & 0xffu);
+}
+struct Point { position: vec4<f32>, bits: u32, index: u32 }
+@group(2) @binding(0) var<storage, read_write> points: array<Point>;
+@group(2) @binding(1) var<storage, read_write> points_count: atomic<u32>;
+'''
+
+[points-derive-values-u16]
+files = ["src/compute/programs/library/pieces/points/1/derive.wgsl"]
+wgsl = '''
+struct CaliperFrame { step: u32, pass_index: u32, max_count: u32, width: u32, height: u32, time_s: f32, every: u32, pad: u32 }
+@group(0) @binding(0) var<uniform> caliper: CaliperFrame;
+struct Params { size: f32, shape: u32, color_mode: u32, color: u32, colormap: u32, vmin: f32, vmax: f32, radius_mode: u32, radius_scale: f32, proj_x: f32, proj_y: f32, att_ref: f32, fade_w0: f32, fade_w1: f32 }
+@group(0) @binding(1) var<uniform> params: Params;
+struct CaliperShapes { positions: vec4<u32>, values: vec4<u32>, radii: vec4<u32>, values__len: u32 }
+@group(0) @binding(2) var<uniform> shapes: CaliperShapes;
+@group(1) @binding(0) var<storage, read> positions: array<f32>;
+@group(1) @binding(1) var<storage, read> values: array<u32>;
+@group(1) @binding(2) var<storage, read> radii: array<f32>;
+const CALIPER_F32: u32 = 0u;
+const CALIPER_I32: u32 = 1u;
+const CALIPER_U32: u32 = 2u;
+const CALIPER_U8: u32 = 3u;
+const CALIPER_U16: u32 = 4u;
+const values_type: u32 = CALIPER_U16;
+fn values_at(i: u32) -> f32 {
+    if (i >= shapes.values__len) {
+        return f32(0);
+    }
+    return f32((values[i >> 1u] >> ((i & 1u) * 16u)) & 0xffffu);
+}
+struct Point { position: vec4<f32>, bits: u32, index: u32 }
+@group(2) @binding(0) var<storage, read_write> points: array<Point>;
+@group(2) @binding(1) var<storage, read_write> points_count: atomic<u32>;
+'''
+
+[segmentation-derive]
+files = ["src/compute/programs/library/pieces/segmentation/1/common.wgsl", "src/compute/programs/library/pieces/segmentation/1/derive.wgsl"]
+wgsl = '''
+struct CaliperFrame { step: u32, pass_index: u32, max_count: u32, width: u32, height: u32, time_s: f32, every: u32, pad: u32 }
+@group(0) @binding(0) var<uniform> caliper: CaliperFrame;
+struct Params { opacity: f32, placement: u32, fx: f32, fy: f32, cx: f32, cy: f32, plane: f32, convention: u32 }
+@group(0) @binding(1) var<uniform> params: Params;
+struct CaliperShapes { classes: vec4<u32>, colors: vec4<u32>, pose: vec4<u32>, classes__len: u32 }
+@group(0) @binding(2) var<uniform> shapes: CaliperShapes;
+@group(1) @binding(0) var<storage, read> classes: array<u32>;
+@group(1) @binding(1) var<storage, read> colors: array<f32>;
+@group(1) @binding(2) var<storage, read> pose: array<f32>;
+const CALIPER_F32: u32 = 0u;
+const CALIPER_I32: u32 = 1u;
+const CALIPER_U32: u32 = 2u;
+const CALIPER_U8: u32 = 3u;
+const CALIPER_U16: u32 = 4u;
+const classes_type: u32 = CALIPER_I32;
+fn classes_at(i: u32) -> i32 {
+    if (i >= shapes.classes__len) {
+        return i32(0);
+    }
+    return bitcast<i32>(classes[i]);
+}
+struct ClassColor { rgba: u32 }
+struct MaskInfo { size: vec4<u32>, c0: vec4<f32>, c1: vec4<f32>, c2: vec4<f32>, c3: vec4<f32> }
+@group(2) @binding(0) var<storage, read_write> pixels: array<u32>;
+@group(2) @binding(1) var<storage, read_write> pixels_size: vec2<u32>;
+@group(2) @binding(2) var<storage, read_write> palette: array<ClassColor>;
+@group(2) @binding(4) var<storage, read_write> info: array<MaskInfo>;
+'''
+
+[segmentation-derive-classes-u8]
+files = ["src/compute/programs/library/pieces/segmentation/1/common.wgsl", "src/compute/programs/library/pieces/segmentation/1/derive.wgsl"]
+wgsl = '''
+struct CaliperFrame { step: u32, pass_index: u32, max_count: u32, width: u32, height: u32, time_s: f32, every: u32, pad: u32 }
+@group(0) @binding(0) var<uniform> caliper: CaliperFrame;
+struct Params { opacity: f32, placement: u32, fx: f32, fy: f32, cx: f32, cy: f32, plane: f32, convention: u32 }
+@group(0) @binding(1) var<uniform> params: Params;
+struct CaliperShapes { classes: vec4<u32>, colors: vec4<u32>, pose: vec4<u32>, classes__len: u32 }
+@group(0) @binding(2) var<uniform> shapes: CaliperShapes;
+@group(1) @binding(0) var<storage, read> classes: array<u32>;
+@group(1) @binding(1) var<storage, read> colors: array<f32>;
+@group(1) @binding(2) var<storage, read> pose: array<f32>;
+const CALIPER_F32: u32 = 0u;
+const CALIPER_I32: u32 = 1u;
+const CALIPER_U32: u32 = 2u;
+const CALIPER_U8: u32 = 3u;
+const CALIPER_U16: u32 = 4u;
+const classes_type: u32 = CALIPER_U8;
+fn classes_at(i: u32) -> i32 {
+    if (i >= shapes.classes__len) {
+        return i32(0);
+    }
+    return i32((classes[i >> 2u] >> ((i & 3u) * 8u)) & 0xffu);
+}
+struct ClassColor { rgba: u32 }
+struct MaskInfo { size: vec4<u32>, c0: vec4<f32>, c1: vec4<f32>, c2: vec4<f32>, c3: vec4<f32> }
+@group(2) @binding(0) var<storage, read_write> pixels: array<u32>;
+@group(2) @binding(1) var<storage, read_write> pixels_size: vec2<u32>;
+@group(2) @binding(2) var<storage, read_write> palette: array<ClassColor>;
+@group(2) @binding(4) var<storage, read_write> info: array<MaskInfo>;
+'''
+
+[segmentation-derive-classes-u16]
+files = ["src/compute/programs/library/pieces/segmentation/1/common.wgsl", "src/compute/programs/library/pieces/segmentation/1/derive.wgsl"]
+wgsl = '''
+struct CaliperFrame { step: u32, pass_index: u32, max_count: u32, width: u32, height: u32, time_s: f32, every: u32, pad: u32 }
+@group(0) @binding(0) var<uniform> caliper: CaliperFrame;
+struct Params { opacity: f32, placement: u32, fx: f32, fy: f32, cx: f32, cy: f32, plane: f32, convention: u32 }
+@group(0) @binding(1) var<uniform> params: Params;
+struct CaliperShapes { classes: vec4<u32>, colors: vec4<u32>, pose: vec4<u32>, classes__len: u32 }
+@group(0) @binding(2) var<uniform> shapes: CaliperShapes;
+@group(1) @binding(0) var<storage, read> classes: array<u32>;
+@group(1) @binding(1) var<storage, read> colors: array<f32>;
+@group(1) @binding(2) var<storage, read> pose: array<f32>;
+const CALIPER_F32: u32 = 0u;
+const CALIPER_I32: u32 = 1u;
+const CALIPER_U32: u32 = 2u;
+const CALIPER_U8: u32 = 3u;
+const CALIPER_U16: u32 = 4u;
+const classes_type: u32 = CALIPER_U16;
+fn classes_at(i: u32) -> i32 {
+    if (i >= shapes.classes__len) {
+        return i32(0);
+    }
+    return i32((classes[i >> 1u] >> ((i & 1u) * 16u)) & 0xffffu);
+}
+struct ClassColor { rgba: u32 }
+struct MaskInfo { size: vec4<u32>, c0: vec4<f32>, c1: vec4<f32>, c2: vec4<f32>, c3: vec4<f32> }
+@group(2) @binding(0) var<storage, read_write> pixels: array<u32>;
+@group(2) @binding(1) var<storage, read_write> pixels_size: vec2<u32>;
+@group(2) @binding(2) var<storage, read_write> palette: array<ClassColor>;
+@group(2) @binding(4) var<storage, read_write> info: array<MaskInfo>;
+'''
+
+[surface-derive]
+files = ["src/compute/programs/library/pieces/surface/1/derive.wgsl"]
+wgsl = '''
+struct CaliperFrame { step: u32, pass_index: u32, max_count: u32, width: u32, height: u32, time_s: f32, every: u32, pad: u32 }
+@group(0) @binding(0) var<uniform> caliper: CaliperFrame;
+struct Params { max_cells: u32, pool: u32, colormap: u32, vmin: f32, vmax: f32, x_lo: f32, x_hi: f32, y_lo: f32, y_hi: f32, z_lo: f32, z_hi: f32, box_x: f32, box_y: f32, box_z: f32, depth_offset: i32, fit: u32 }
+@group(0) @binding(1) var<uniform> params: Params;
+struct CaliperShapes { height: vec4<u32>, values: vec4<u32> }
+@group(0) @binding(2) var<uniform> shapes: CaliperShapes;
+@group(1) @binding(0) var<storage, read> height: array<f32>;
+@group(1) @binding(1) var<storage, read> values: array<f32>;
+struct Cell { x: f32, y: f32, z: f32, value: f32, row: i32, column: i32, step: i32, cols: u32 }
+@group(2) @binding(0) var<storage, read_write> cells: array<Cell>;
+@group(2) @binding(1) var<storage, read_write> cells_count: atomic<u32>;
+'''
+
+[token-strip-derive]
+files = ["src/compute/programs/library/pieces/token_strip/1/common.wgsl", "src/compute/programs/library/pieces/token_strip/1/derive.wgsl"]
+wgsl = '''
+struct CaliperFrame { step: u32, pass_index: u32, max_count: u32, width: u32, height: u32, time_s: f32, every: u32, pad: u32 }
+@group(0) @binding(0) var<uniform> caliper: CaliperFrame;
+struct Params { page: u32, activation_max: f32 }
+@group(0) @binding(1) var<uniform> params: Params;
+struct CaliperShapes { tokens: vec4<u32>, activations: vec4<u32>, example_ids: vec4<u32>, valid_tokens: vec4<u32>, label_text: vec4<u32> }
+@group(0) @binding(2) var<uniform> shapes: CaliperShapes;
+@group(1) @binding(0) var<storage, read> tokens: array<i32>;
+@group(1) @binding(1) var<storage, read> activations: array<f32>;
+@group(1) @binding(2) var<storage, read> example_ids: array<i32>;
+@group(1) @binding(3) var<storage, read> valid_tokens: array<i32>;
+@group(1) @binding(4) var<storage, read> label_text: array<u32>;
+struct Row { example_id: i32, example: u32, visible_row: u32, token_count: u32 }
+struct Cell { rect: vec4<f32>, activation: f32, token: i32, row: u32, valid: u32 }
+struct Label { position: vec4<f32>, string: u32 }
+struct Text { a: vec4<u32>, b: vec4<u32>, c: vec4<u32>, d: vec4<u32> }
+@group(2) @binding(0) var<storage, read_write> rows: array<Row>;
+@group(2) @binding(2) var<storage, read_write> cells: array<Cell>;
+@group(2) @binding(4) var<storage, read_write> labels: array<Label>;
+@group(2) @binding(6) var<storage, read_write> strings: array<Text>;
+'''
+
+[operator-surface]
+files = ["src/core/operators/wgsl/surface.wgsl"]
+
+[operator-path]
+files = ["src/core/operators/wgsl/path.wgsl"]
+
+[copy-values]
+wgsl = '''
+@group(0) @binding(0) var<storage, read> payload: array<f32>;
+@group(0) @binding(1) var<storage, read_write> out: array<f32>;
+@compute @workgroup_size(16)
+fn copy_values(@builtin(global_invocation_id) id: vec3<u32>) {
+    out[id.x] = payload[id.x];
+}
+'''
+
+[row-norms-geometry]
+wgsl = '''
+struct CaliperFrame { step: u32, pass_index: u32, max_count: u32, width: u32,
+                     height: u32, time_s: f32, every: u32, pad: u32 }
+@group(0) @binding(0) var<storage, read> w: array<f32>;
+@group(0) @binding(1) var<storage, read_write> positions: array<f32>;
+@group(0) @binding(2) var<storage, read_write> values: array<f32>;
+@group(0) @binding(3) var<storage, read_write> count: atomic<u32>;
+@group(0) @binding(4) var<uniform> caliper: CaliperFrame;
+@compute @workgroup_size(64)
+fn norms(@builtin(global_invocation_id) id: vec3<u32>) {
+    let row = id.x;
+    if (row >= 4u) { return; }
+    var s = 0.0;
+    for (var c = 0u; c < 8u; c++) { let v = w[row * 8u + c]; s += v * v; }
+    let i = atomicAdd(&count, 1u);
+    positions[i * 3u] = f32(row);
+    positions[i * 3u + 1u] = sqrt(s);
+    positions[i * 3u + 2u] = f32(caliper.step);
+    values[i] = sqrt(s);
+}
+'''
+
+[paint-pixels]
+wgsl = '''
+@group(0) @binding(0) var<storage, read> w: array<f32>;
+@group(0) @binding(1) var<storage, read_write> pixels: array<u32>;
+@compute @workgroup_size(8, 8)
+fn paint(@builtin(global_invocation_id) id: vec3<u32>) {
+    if (id.x >= 8u || id.y >= 4u) { return; }
+    let v = clamp(abs(w[id.y * 8u + id.x]), 0.0, 1.0);
+    pixels[id.y * 8u + id.x] = pack4x8unorm(vec4<f32>(v, 0.0, 1.0 - v, 1.0));
+}
+'''
+
+[segments-lines]
+wgsl = '''
+@group(0) @binding(0) var<storage, read> w: array<f32>;
+@group(0) @binding(1) var<storage, read_write> positions: array<f32>;
+@group(0) @binding(2) var<storage, read_write> colors: array<u32>;
+@group(0) @binding(3) var<storage, read_write> count: atomic<u32>;
+@compute @workgroup_size(64)
+fn segments(@builtin(global_invocation_id) id: vec3<u32>) {
+    let row = id.x;
+    if (row >= 4u) { return; }
+    let i = atomicAdd(&count, 2u);
+    for (var k = 0u; k < 2u; k++) {
+        positions[(i + k) * 3u] = f32(row);
+        positions[(i + k) * 3u + 1u] = w[row * 8u + k];
+        positions[(i + k) * 3u + 2u] = 0.0;
+        colors[i + k] = pack4x8unorm(vec4<f32>(1.0, 0.5, 0.0, 1.0));
+    }
+}
+'''
+
+[spin-long-pass]
+wgsl = '''
+@group(0) @binding(0) var<storage, read> w: array<f32>;
+@group(0) @binding(1) var<storage, read> spin: array<f32>;
+@group(0) @binding(2) var<storage, read_write> positions: array<f32>;
+@group(0) @binding(3) var<storage, read_write> count: atomic<u32>;
+@compute @workgroup_size(1)
+fn run(@builtin(global_invocation_id) id: vec3<u32>) {
+    var s = w[0];
+    let n = u32(spin[0]);
+    for (var k = 0u; k < n; k++) { s = s * 0.999999 + w[k % 8u]; }
+    let i = atomicAdd(&count, 1u);
+    positions[i * 3u] = s;
+    positions[i * 3u + 1u] = 0.0;
+    positions[i * 3u + 2u] = 0.0;
+}
+'''
+
+[pooled-weight-copy]
+wgsl = '''
+@group(0) @binding(0) var<storage, read> w: array<f32>;
+@group(0) @binding(1) var<storage, read_write> out: array<f32>;
+@compute @workgroup_size(32)
+fn copy_values(@builtin(global_invocation_id) id: vec3<u32>) {
+    out[id.x] = w[id.x];
+}
+'''
+
+[affine-params]
+wgsl = '''
+struct Params { scale: f32, bias: f32 }
+@group(0) @binding(0) var<storage, read> w: array<f32>;
+@group(0) @binding(1) var<storage, read_write> out: array<f32>;
+@group(0) @binding(2) var<uniform> params: Params;
+@compute @workgroup_size(4)
+fn affine(@builtin(global_invocation_id) id: vec3<u32>) {
+    if (id.x >= 4u) { return; }
+    out[id.x] = w[id.x] * params.scale + params.bias;
+}
+'''
+
+[large-tensor-fill]
+wgsl = '''
+@group(0) @binding(0) var<storage, read> w: array<f32>;
+@group(0) @binding(1) var<storage, read_write> out: array<f32>;
+@compute @workgroup_size(256)
+fn fill(@builtin(global_invocation_id) id: vec3<u32>) {
+    let i = id.x;
+    if (i >= 1048576u) { return; }
+    out[i] = w[i & 3u] + f32(i) * 0.00390625;
+}
+'''
+
+[read-probe]
+wgsl = '''
+@group(0) @binding(0) var<storage, read> images: array<f32>;
+@group(0) @binding(1) var<storage, read> labels: array<i32>;
+@group(0) @binding(2) var<storage, read> logits: array<f32>;
+@group(0) @binding(3) var<storage, read> draws: array<f32>;
+@group(0) @binding(4) var<storage, read_write> out: array<f32>;
+@compute @workgroup_size(1)
+fn read_probe() {
+    out[0] = images[8u * 28u + 14u];
+    out[1] = f32(labels[0]);
+    out[2] = draws[50];  // Ten draws of five fields, then the step.
+    out[3] = draws[0];
+    for (var i = 0u; i < 10u; i++) { out[4u + i] = logits[i]; }
+}
+'''
+
+[ring-arcs-derive]
+wgsl = '''
+struct CaliperFrame { step: u32, pass_index: u32, max_count: u32, width: u32, height: u32, time_s: f32, every: u32, pad: u32 }
+@group(0) @binding(0) var<uniform> caliper: CaliperFrame;
+struct Params { threshold: f32, glow: f32 }
+@group(0) @binding(1) var<uniform> params: Params;
+struct CaliperShapes { attn0: vec4<u32>, attn1: vec4<u32> }
+@group(0) @binding(2) var<uniform> shapes: CaliperShapes;
+@group(1) @binding(0) var<storage, read> attn0: array<f32>;
+@group(1) @binding(1) var<storage, read> attn1: array<f32>;
+struct Arc { from_token: u32, to_token: u32, layer: u32, head: u32, weight: f32, score: f32 }
+struct Label { position: vec4<f32>, string: u32 }
+@group(2) @binding(0) var<storage, read_write> heads: array<f32>;
+@group(2) @binding(2) var<storage, read_write> arcs: array<Arc>;
+@group(2) @binding(3) var<storage, read_write> arcs_count: atomic<u32>;
+@group(2) @binding(4) var<storage, read_write> labels: array<Label>;
+const L: u32 = 2u;
+const H: u32 = 4u;
+const T: u32 = 32u;
+const P: u32 = 12u;
+const S: u32 = 4u;
+fn ring_point(layer: u32, token: u32) -> vec3<f32> {
+    let a = 6.2831853 * f32(token) / f32(T);
+    return vec3<f32>(cos(a), f32(layer) * 0.6, sin(a));
+}
+fn attn(layer: u32, head: u32, i: u32, j: u32) -> f32 {
+    let k = (head * T + i) * T + j;
+    if (layer == 0u) {
+        return attn0[k];
+    }
+    return attn1[k];
+}
+@compute @workgroup_size(8)
+fn scores(@builtin(global_invocation_id) id: vec3<u32>) {
+    if (id.x >= L * H) {
+        return;
+    }
+    var sum = 0.0;
+    for (var t = S + P; t < S + 2u * P; t = t + 1u) {
+        sum = sum + attn(id.x / H, id.x % H, t, t - P + 1u);
+    }
+    heads[id.x] = sum / f32(P);
+}
+@compute @workgroup_size(64)
+fn build(@builtin(global_invocation_id) id: vec3<u32>) {
+    if (id.x >= L * H * T * T) {
+        return;
+    }
+    let j = id.x % T;
+    let i = (id.x / T) % T;
+    let head = (id.x / (T * T)) % H;
+    let layer = id.x / (T * T * H);
+    if (j >= i) {
+        return;
+    }
+    let w = attn(layer, head, i, j);
+    if (w < params.threshold) {
+        return;
+    }
+    let slot = atomicAdd(&arcs_count, 1u);
+    if (slot >= arrayLength(&arcs)) {
+        return;
+    }
+    arcs[slot] = Arc(j, i, layer, head, w, heads[layer * H + head]);
+}
+@compute @workgroup_size(32)
+fn place_labels(@builtin(global_invocation_id) id: vec3<u32>) {
+    if (id.x >= T) {
+        return;
+    }
+    labels[id.x] = Label(vec4<f32>(ring_point(0u, id.x) * 1.15, 1.0), id.x);
+}
+'''
+
+[constant-fill-derive]
+wgsl = '''
+struct CaliperFrame { step: u32, pass_index: u32, max_count: u32, width: u32, height: u32, time_s: f32, every: u32, pad: u32 }
+@group(0) @binding(0) var<uniform> caliper: CaliperFrame;
+@group(2) @binding(0) var<storage, read_write> result: array<f32>;
+@compute @workgroup_size(1) fn fill() { result[0] = 1.0; }
+'''
+
+[look-optional-derive]
+wgsl = '''
+struct CaliperFrame { step: u32, pass_index: u32, max_count: u32, width: u32, height: u32, time_s: f32, every: u32, pad: u32 }
+@group(0) @binding(0) var<uniform> caliper: CaliperFrame;
+struct CaliperShapes { attn0: vec4<u32>, extra: vec4<u32> }
+@group(0) @binding(2) var<uniform> shapes: CaliperShapes;
+@group(1) @binding(0) var<storage, read> attn0: array<f32>;
+@group(1) @binding(1) var<storage, read> extra: array<i32>;
+@group(2) @binding(0) var<storage, read_write> shape: array<vec4<u32>>;
+@compute @workgroup_size(1)
+fn look() {
+    shape[0] = shapes.extra;
+    shape[1] = shapes.attn0;
+    shape[2] = vec4<u32>(bitcast<u32>(extra[5u]), u32(attn0[0] >= 0.0), 0u, 0u);
+}
+'''
+
+[typed-u8-u16-derive]
+wgsl = '''
+struct CaliperFrame { step: u32, pass_index: u32, max_count: u32, width: u32, height: u32, time_s: f32, every: u32, pad: u32 }
+@group(0) @binding(0) var<uniform> caliper: CaliperFrame;
+struct CaliperShapes { depth: vec4<u32>, grey: vec4<u32>, depth__len: u32, grey__len: u32 }
+@group(0) @binding(2) var<uniform> shapes: CaliperShapes;
+@group(1) @binding(0) var<storage, read> depth: array<u32>;
+@group(1) @binding(1) var<storage, read> grey: array<u32>;
+const CALIPER_F32: u32 = 0u;
+const CALIPER_I32: u32 = 1u;
+const CALIPER_U32: u32 = 2u;
+const CALIPER_U8: u32 = 3u;
+const CALIPER_U16: u32 = 4u;
+const depth_type: u32 = CALIPER_U16;
+fn depth_at(i: u32) -> u32 {
+    if (i >= shapes.depth__len) {
+        return u32(0);
+    }
+    return (depth[i >> 1u] >> ((i & 1u) * 16u)) & 0xffffu;
+}
+const grey_type: u32 = CALIPER_U8;
+fn grey_at(i: u32) -> u32 {
+    if (i >= shapes.grey__len) {
+        return u32(0);
+    }
+    return (grey[i >> 2u] >> ((i & 3u) * 8u)) & 0xffu;
+}
+@group(2) @binding(0) var<storage, read_write> out: array<vec4<f32>>;
+@group(2) @binding(2) var<storage, read_write> tex: array<u32>;
+@group(2) @binding(3) var<storage, read_write> tex_size: vec2<u32>;
+@group(2) @binding(4) var<storage, read_write> ids: array<u32>;
+@group(2) @binding(5) var<storage, read_write> ids_count: atomic<u32>;
+@compute @workgroup_size(1)
+fn run() {
+    for (var i = 0u; i < 16u; i = i + 1u) {
+        out[i] = vec4<f32>(f32(depth_at(i)), f32(depth_type), f32(grey_at(i)), f32(shapes.depth__len));
+    }
+    tex_size = vec2<u32>(shapes.grey.w, shapes.grey.z);
+    for (var k = 0u; k < 4u; k = k + 1u) {
+        tex[k] = grey[k];
+    }
+    ids[0] = depth_at(0u) | (depth_at(1u) << 16u);
+    ids[1] = depth_at(2u) | (depth_at(3u) << 16u);
+    ids[2] = depth_at(4u);
+    atomicStore(&ids_count, 5u);
+}
+'''
+
+[big-words-derive]
+wgsl = '''
+struct CaliperFrame { step: u32, pass_index: u32, max_count: u32, width: u32, height: u32, time_s: f32, every: u32, pad: u32 }
+@group(0) @binding(0) var<uniform> caliper: CaliperFrame;
+struct CaliperShapes { t: vec4<u32> }
+@group(0) @binding(2) var<uniform> shapes: CaliperShapes;
+@group(1) @binding(0) var<storage, read> t: array<f32>;
+@group(2) @binding(0) var<storage, read_write> words: array<vec4<u32>>;
+@compute @workgroup_size(64)
+fn fill(@builtin(global_invocation_id) id: vec3<u32>) {
+    let z = u32(t[0] * 0.0);
+    for (var k = 0u; k < 64u; k++) {
+        let i = id.x * 64u + k;
+        words[i] = vec4<u32>(i, i + 1u, i + 2u, 7u + z);
+    }
+}
+'''
+
+[row-sums-derive]
+wgsl = '''
+struct CaliperFrame { step: u32, pass_index: u32, max_count: u32, width: u32, height: u32, time_s: f32, every: u32, pad: u32 }
+@group(0) @binding(0) var<uniform> caliper: CaliperFrame;
+struct CaliperShapes { t: vec4<u32> }
+@group(0) @binding(2) var<uniform> shapes: CaliperShapes;
+@group(1) @binding(0) var<storage, read> t: array<f32>;
+@group(2) @binding(0) var<storage, read_write> sums: array<f32>;
+@compute @workgroup_size(64)
+fn add(@builtin(global_invocation_id) id: vec3<u32>) {
+    if (id.x >= 128u) { return; }
+    var s = 0.0;
+    for (var j = 0u; j < 32u; j++) { s = s + t[id.x * 32u + j]; }
+    sums[id.x] = s;
+}
+'''
+
+[big-five-buffers-derive]
+wgsl = '''
+struct CaliperFrame { step: u32, pass_index: u32, max_count: u32, width: u32, height: u32, time_s: f32, every: u32, pad: u32 }
+@group(0) @binding(0) var<uniform> caliper: CaliperFrame;
+struct CaliperShapes { t: vec4<u32> }
+@group(0) @binding(2) var<uniform> shapes: CaliperShapes;
+@group(1) @binding(0) var<storage, read> t: array<f32>;
+@group(2) @binding(0) var<storage, read_write> v0: array<vec4<u32>>;
+@group(2) @binding(2) var<storage, read_write> v1: array<vec4<u32>>;
+@group(2) @binding(4) var<storage, read_write> v2: array<vec4<u32>>;
+@group(2) @binding(6) var<storage, read_write> v3: array<vec4<u32>>;
+@group(2) @binding(8) var<storage, read_write> v4: array<vec4<u32>>;
+@compute @workgroup_size(64)
+fn fill(@builtin(global_invocation_id) id: vec3<u32>) {
+    v0[id.x] = vec4<u32>(u32(t[id.x]));
+    v1[id.x] = v0[id.x];
+    v2[id.x] = v0[id.x];
+    v3[id.x] = v0[id.x];
+    v4[id.x] = v0[id.x];
+}
+'''
+
+[gpu-programs-grid]
+files = ["tests/acceptance/gpu_programs/grid.wgsl"]
+
+[gpu-programs-heat]
+files = ["tests/acceptance/gpu_programs/heat.wgsl"]
+
+[gpu-programs-slow]
+files = ["tests/acceptance/gpu_programs/slow.wgsl"]
+
+[grid-material-derive]
+files = ["tests/acceptance/gpu_programs/material_derive.wgsl"]
+wgsl = '''
+struct CaliperFrame { step: u32, pass_index: u32, max_count: u32, width: u32, height: u32, time_s: f32, every: u32, pad: u32 }
+@group(0) @binding(0) var<uniform> caliper: CaliperFrame;
+struct Params { size: f32 }
+@group(0) @binding(1) var<uniform> params: Params;
+struct CaliperShapes { w: vec4<u32> }
+@group(0) @binding(2) var<uniform> shapes: CaliperShapes;
+@group(1) @binding(0) var<storage, read> w: array<f32>;
+struct Point { position: vec4<f32>, value: f32 }
+@group(2) @binding(0) var<storage, read_write> points: array<Point>;
+'''
+
+[agent-confusion]
+wgsl = '''
+@group(0) @binding(0) var<storage, read> logits: array<f32>;
+@group(0) @binding(1) var<storage, read> labels: array<i32>;
+@group(0) @binding(2) var<storage, read_write> out: array<f32>;
+@compute @workgroup_size(10)
+fn confusion(@builtin(global_invocation_id) id: vec3<u32>) {
+    let idx = id.x;
+    if (idx >= 100u) { return; }
+    let row = idx / 10u;
+    let col = idx % 10u;
+    let n = arrayLength(&labels);
+    var row_total = 0u;
+    var cell = 0u;
+    for (var i = 0u; i < n; i = i + 1u) {
+        if (labels[i] == i32(row)) {
+            row_total = row_total + 1u;
+            let base = i * 10u;
+            var best = 0u;
+            var best_val = logits[base];
+            for (var c = 1u; c < 10u; c = c + 1u) {
+                let v = logits[base + c];
+                if (v > best_val) {
+                    best_val = v;
+                    best = c;
+                }
+            }
+            if (best == col) {
+                cell = cell + 1u;
+            }
+        }
+    }
+    out[idx] = select(0.0, f32(cell) / f32(row_total), row_total > 0u);
+}
+'''
+
+[probe-confusion]
+wgsl = '''
+@group(0) @binding(0) var<storage, read> logits: array<f32>;
+@group(0) @binding(1) var<storage, read> labels: array<u32>;
+@group(0) @binding(2) var<storage, read_write> out: array<f32>;
+@compute @workgroup_size(1)
+fn compute_confusion() {
+    for (var k = 0u; k < 100u; k = k + 1u) {
+        out[k] = 0.0;
+    }
+    let n = min(arrayLength(&labels), arrayLength(&logits) / 10u);
+    for (var i = 0u; i < n; i = i + 1u) {
+        let true_cls = labels[i];
+        if (true_cls < 10u) {
+            let base = i * 10u;
+            var best_c = 0u;
+            var best_v = logits[base];
+            for (var c = 1u; c < 10u; c = c + 1u) {
+                let v = logits[base + c];
+                if (v > best_v) {
+                    best_v = v;
+                    best_c = c;
+                }
+            }
+            let idx = true_cls * 10u + best_c;
+            out[idx] = out[idx] + 1.0;
+        }
+    }
+}
+'''
+
+[probe-digit-bank]
+wgsl = '''
+@group(0) @binding(0) var<storage, read> images: array<f32>;
+@group(0) @binding(1) var<storage, read> logits: array<f32>;
+@group(0) @binding(2) var<storage, read> labels: array<u32>;
+@group(0) @binding(3) var<storage, read_write> out: array<f32>;
+fn pred_class(i: u32) -> u32 {
+    let base = i * 10u;
+    var best_c = 0u;
+    var best_v = logits[base];
+    for (var c = 1u; c < 10u; c = c + 1u) {
+        let v = logits[base + c];
+        if (v > best_v) {
+            best_v = v;
+            best_c = c;
+        }
+    }
+    return best_c;
+}
+@compute @workgroup_size(1)
+fn pack_digit_images() {
+    let n_raw = min(min(arrayLength(&labels), arrayLength(&logits) / 10u), arrayLength(&images) / 784u);
+    let n = min(n_raw, 512u);
+    var taken: array<u32, 16>;
+    for (var k = 0u; k < 16u; k = k + 1u) {
+        taken[k] = 0u;
+    }
+    var class_cnt: array<u32, 10>;
+    for (var d = 0u; d < 10u; d = d + 1u) {
+        class_cnt[d] = 0u;
+    }
+    var sel_idx: array<u32, 80>;
+    var count = 0u;
+    for (var i = 0u; i < n; i = i + 1u) {
+        if (count >= 30u) { break; }
+        let t = labels[i];
+        if (t < 10u) {
+            if (pred_class(i) != t) {
+                taken[i >> 5u] = taken[i >> 5u] | (1u << (i & 31u));
+                sel_idx[count] = i;
+                count = count + 1u;
+            }
+        }
+    }
+    for (var i = 0u; i < n; i = i + 1u) {
+        if (count >= 80u) { break; }
+        if ((taken[i >> 5u] & (1u << (i & 31u))) != 0u) { continue; }
+        let t = labels[i];
+        if (t < 10u && class_cnt[t] < 5u) {
+            if (pred_class(i) == t) {
+                taken[i >> 5u] = taken[i >> 5u] | (1u << (i & 31u));
+                class_cnt[t] = class_cnt[t] + 1u;
+                sel_idx[count] = i;
+                count = count + 1u;
+            }
+        }
+    }
+    for (var i = 0u; i < n; i = i + 1u) {
+        if (count >= 80u) { break; }
+        if ((taken[i >> 5u] & (1u << (i & 31u))) != 0u) { continue; }
+        let t = labels[i];
+        if (t < 10u && class_cnt[t] < 8u) {
+            if (pred_class(i) == t) {
+                taken[i >> 5u] = taken[i >> 5u] | (1u << (i & 31u));
+                class_cnt[t] = class_cnt[t] + 1u;
+                sel_idx[count] = i;
+                count = count + 1u;
+            }
+        }
+    }
+    for (var s = 0u; s < 80u; s = s + 1u) {
+        let tr = s / 10u;
+        let tc = s % 10u;
+        if (s < count) {
+            let src_base = sel_idx[s] * 784u;
+            for (var py = 0u; py < 28u; py = py + 1u) {
+                let dst_row = (tr * 28u + py) * 280u + tc * 28u;
+                let src_row = src_base + py * 28u;
+                for (var px = 0u; px < 28u; px = px + 1u) {
+                    out[dst_row + px] = images[src_row + px];
+                }
+            }
+        } else {
+            for (var py = 0u; py < 28u; py = py + 1u) {
+                let dst_row = (tr * 28u + py) * 280u + tc * 28u;
+                for (var px = 0u; px < 28u; px = px + 1u) {
+                    out[dst_row + px] = 0.0;
+                }
+            }
+        }
+    }
+}
+'''
+
+[probe-digit-meta]
+wgsl = '''
+@group(0) @binding(0) var<storage, read> logits: array<f32>;
+@group(0) @binding(1) var<storage, read> labels: array<u32>;
+@group(0) @binding(2) var<storage, read_write> out: array<f32>;
+struct PredInfo {
+    pred: u32,
+    pred_conf: f32,
+    true_conf: f32,
+}
+fn eval_sample(i: u32, true_cls: u32) -> PredInfo {
+    let base = i * 10u;
+    var best_c = 0u;
+    var best_v = logits[base];
+    for (var c = 1u; c < 10u; c = c + 1u) {
+        let v = logits[base + c];
+        if (v > best_v) {
+            best_v = v;
+            best_c = c;
+        }
+    }
+    var sum_exp = 0.0;
+    for (var c = 0u; c < 10u; c = c + 1u) {
+        sum_exp = sum_exp + exp(logits[base + c] - best_v);
+    }
+    let inv_sum = 1.0 / max(sum_exp, 1e-12);
+    let pred_conf = inv_sum;
+    let true_conf = exp(logits[base + true_cls] - best_v) * inv_sum;
+    return PredInfo(best_c, pred_conf, true_conf);
+}
+@compute @workgroup_size(1)
+fn pack_digit_meta() {
+    for (var k = 0u; k < 80u * 5u; k = k + 1u) {
+        out[k] = -1.0;
+    }
+    let n = min(min(arrayLength(&labels), arrayLength(&logits) / 10u), 512u);
+    var taken: array<u32, 16>;
+    for (var k = 0u; k < 16u; k = k + 1u) {
+        taken[k] = 0u;
+    }
+    var class_cnt: array<u32, 10>;
+    for (var d = 0u; d < 10u; d = d + 1u) {
+        class_cnt[d] = 0u;
+    }
+    var count = 0u;
+    for (var i = 0u; i < n; i = i + 1u) {
+        if (count >= 30u) { break; }
+        let t = labels[i];
+        if (t < 10u) {
+            let info = eval_sample(i, t);
+            if (info.pred != t) {
+                taken[i >> 5u] = taken[i >> 5u] | (1u << (i & 31u));
+                let b = count * 5u;
+                out[b + 0u] = f32(i);
+                out[b + 1u] = f32(t);
+                out[b + 2u] = f32(info.pred);
+                out[b + 3u] = info.pred_conf;
+                out[b + 4u] = info.true_conf;
+                count = count + 1u;
+            }
+        }
+    }
+    for (var i = 0u; i < n; i = i + 1u) {
+        if (count >= 80u) { break; }
+        if ((taken[i >> 5u] & (1u << (i & 31u))) != 0u) { continue; }
+        let t = labels[i];
+        if (t < 10u && class_cnt[t] < 5u) {
+            let info = eval_sample(i, t);
+            if (info.pred == t) {
+                taken[i >> 5u] = taken[i >> 5u] | (1u << (i & 31u));
+                class_cnt[t] = class_cnt[t] + 1u;
+                let b = count * 5u;
+                out[b + 0u] = f32(i);
+                out[b + 1u] = f32(t);
+                out[b + 2u] = f32(info.pred);
+                out[b + 3u] = info.pred_conf;
+                out[b + 4u] = info.true_conf;
+                count = count + 1u;
+            }
+        }
+    }
+    for (var i = 0u; i < n; i = i + 1u) {
+        if (count >= 80u) { break; }
+        if ((taken[i >> 5u] & (1u << (i & 31u))) != 0u) { continue; }
+        let t = labels[i];
+        if (t < 10u && class_cnt[t] < 8u) {
+            let info = eval_sample(i, t);
+            if (info.pred == t) {
+                taken[i >> 5u] = taken[i >> 5u] | (1u << (i & 31u));
+                class_cnt[t] = class_cnt[t] + 1u;
+                let b = count * 5u;
+                out[b + 0u] = f32(i);
+                out[b + 1u] = f32(t);
+                out[b + 2u] = f32(info.pred);
+                out[b + 3u] = info.pred_conf;
+                out[b + 4u] = info.true_conf;
+                count = count + 1u;
+            }
+        }
+    }
+}
+'''
+
+[row-norms-piece-derive]
+wgsl = '''
+struct CaliperFrame { step: u32, pass_index: u32, max_count: u32, width: u32, height: u32, time_s: f32, every: u32, pad: u32 }
+@group(0) @binding(0) var<uniform> caliper: CaliperFrame;
+struct Params { gain: f32 }
+@group(0) @binding(1) var<uniform> params: Params;
+struct CaliperShapes { w: vec4<u32> }
+@group(0) @binding(2) var<uniform> shapes: CaliperShapes;
+@group(1) @binding(0) var<storage, read> w: array<f32>;
+struct Row { row: u32, norm: f32 }
+@group(2) @binding(0) var<storage, read_write> norms: array<Row>;
+@compute @workgroup_size(64)
+fn measure(@builtin(global_invocation_id) id: vec3<u32>) {
+    let i = id.x;
+    let rows = shapes.w.z;
+    let cols = shapes.w.w;
+    if (i >= rows || i >= 128u) {
+        return;
+    }
+    var sum = 0.0;
+    for (var j = 0u; j < cols; j = j + 1u) {
+        let v = w[i * cols + j];
+        sum = sum + v * v;
+    }
+    norms[i] = Row(i, sqrt(sum) * params.gain);
+}
+'''
+
+[confusion-grid-derive]
+files = ["tests/acceptance/programmable_graphics/pieces/confusion_grid/common.wgsl", "tests/acceptance/programmable_graphics/pieces/confusion_grid/derive.wgsl"]
+wgsl = '''
+struct CaliperFrame { step: u32, pass_index: u32, max_count: u32, width: u32, height: u32, time_s: f32, every: u32, pad: u32 }
+@group(0) @binding(0) var<uniform> caliper: CaliperFrame;
+struct Params { digit: i32, picked: i32, gain: f32 }
+@group(0) @binding(1) var<uniform> params: Params;
+struct CaliperShapes { logits: vec4<u32>, targets: vec4<u32> }
+@group(0) @binding(2) var<uniform> shapes: CaliperShapes;
+@group(1) @binding(0) var<storage, read> logits: array<f32>;
+@group(1) @binding(1) var<storage, read> targets: array<i32>;
+struct Label { position: vec4<f32>, string: u32 }
+@group(2) @binding(0) var<storage, read_write> matrix: array<f32>;
+@group(2) @binding(2) var<storage, read_write> labels: array<Label>;
+'''
+
+[digit-ring-derive]
+files = ["tests/acceptance/programmable_graphics/pieces/digit_ring/common.wgsl", "tests/acceptance/programmable_graphics/pieces/digit_ring/derive.wgsl"]
+wgsl = '''
+struct CaliperFrame { step: u32, pass_index: u32, max_count: u32, width: u32, height: u32, time_s: f32, every: u32, pad: u32 }
+@group(0) @binding(0) var<uniform> caliper: CaliperFrame;
+struct Params { scale: f32 }
+@group(0) @binding(1) var<uniform> params: Params;
+struct CaliperShapes { logits: vec4<u32>, targets: vec4<u32> }
+@group(0) @binding(2) var<uniform> shapes: CaliperShapes;
+@group(1) @binding(0) var<storage, read> logits: array<f32>;
+@group(1) @binding(1) var<storage, read> targets: array<i32>;
+struct DigitMetric { digit: u32, total: u32, correct: u32, errors: u32, has_errors: u32, accuracy: f32, mean_conf: f32 }
+struct Label { position: vec4<f32>, string: u32 }
+@group(2) @binding(0) var<storage, read_write> metrics: array<DigitMetric>;
+@group(2) @binding(2) var<storage, read_write> labels: array<Label>;
+'''
+
+[shared-copy-derive]
+wgsl = '''
+struct CaliperFrame { step: u32, pass_index: u32, max_count: u32, width: u32, height: u32, time_s: f32, every: u32, pad: u32 }
+@group(0) @binding(0) var<uniform> caliper: CaliperFrame;
+struct CaliperShapes { w: vec4<u32> }
+@group(0) @binding(2) var<uniform> shapes: CaliperShapes;
+@group(1) @binding(0) var<storage, read> w: array<f32>;
+@group(2) @binding(0) var<storage, read_write> vals: array<f32>;
+@compute @workgroup_size(64)
+fn fill(@builtin(global_invocation_id) id: vec3<u32>) {
+    if (id.x < 64u) {
+        vals[id.x] = w[id.x];
+    }
+}
+'''
+
+[published-values-derive]
+wgsl = '''
+struct CaliperFrame { step: u32, pass_index: u32, max_count: u32, width: u32, height: u32, time_s: f32, every: u32, pad: u32 }
+@group(0) @binding(0) var<uniform> caliper: CaliperFrame;
+struct CaliperShapes { payload: vec4<u32>, counts: vec4<u32> }
+@group(0) @binding(2) var<uniform> shapes: CaliperShapes;
+@group(1) @binding(0) var<storage, read> payload: array<f32>;
+@group(1) @binding(1) var<storage, read> counts: array<i32>;
+@group(2) @binding(0) var<storage, read_write> result: array<f32>;
+@compute @workgroup_size(4)
+fn derive_values(@builtin(global_invocation_id) id: vec3<u32>) {
+    result[id.x] = 2.0 * payload[id.x] + f32(counts[0]);
+}
+'''
+
+[metal-row-norms]
+wgsl = '''
+struct CaliperFrame { step: u32, pass_index: u32, max_count: u32, width: u32,
+                         height: u32, time_s: f32, every: u32, pad: u32 }
+@group(0) @binding(0) var<storage, read> w: array<f32>;
+@group(0) @binding(1) var<storage, read_write> positions: array<f32>;
+@group(0) @binding(2) var<storage, read_write> count: atomic<u32>;
+@group(0) @binding(3) var<uniform> caliper: CaliperFrame;
+@compute @workgroup_size(64)
+fn run(@builtin(global_invocation_id) id: vec3<u32>) {
+    let row = id.x;
+    if (row >= 4u) { return; }
+    var s = 0.0;
+    for (var c = 0u; c < 8u; c++) { let v = w[row * 8u + c]; s += v * v; }
+    let i = atomicAdd(&count, 1u);
+    positions[i * 3u] = f32(row);
+    positions[i * 3u + 1u] = sqrt(s);
+    positions[i * 3u + 2u] = f32(caliper.step);
+}
+'''
+
+[metal-pixels]
+wgsl = '''
+@group(0) @binding(0) var<storage, read_write> pixels: array<u32>;
+@compute @workgroup_size(8, 8)
+fn run(@builtin(global_invocation_id) id: vec3<u32>) {
+    if (id.x >= 4u || id.y >= 2u) { return; }
+    pixels[id.y * 4u + id.x] = pack4x8unorm(vec4<f32>(f32(id.x) / 3.0, f32(id.y), 0.0, 1.0));
+}
+'''
+
+[metal-far-store]
+wgsl = '''
+@group(0) @binding(0) var<storage, read> aim: array<i32>;
+@group(0) @binding(1) var<storage, read> guard: array<f32>;
+@group(0) @binding(2) var<storage, read_write> positions: array<f32>;
+@group(0) @binding(3) var<storage, read_write> values: array<f32>;
+@group(0) @binding(4) var<storage, read_write> count: atomic<u32>;
+@compute @workgroup_size(64)
+fn run(@builtin(global_invocation_id) id: vec3<u32>) {
+    if (id.x >= 4u) { return; }
+    let i = atomicAdd(&count, 1u);
+    positions[i * 3u] = f32(id.x);
+    positions[i * 3u + 1u] = guard[0];
+    positions[i * 3u + 2u] = 0.0;
+    values[i] = f32(id.x) + 10.0;
+    if (id.x == 0u) {
+        values[aim[0]] = 12345.0;
+        values[u32(aim[0]) + 4000000000u] = 12345.0;
+    }
+}
+'''
+
+[metal-far-load]
+wgsl = '''
+@group(0) @binding(0) var<storage, read> w: array<f32>;
+@group(0) @binding(1) var<storage, read_write> positions: array<f32>;
+@group(0) @binding(2) var<storage, read_write> count: atomic<u32>;
+@compute @workgroup_size(64)
+fn run(@builtin(global_invocation_id) id: vec3<u32>) {
+    if (id.x >= 4u) { return; }
+    let i = atomicAdd(&count, 1u);
+    positions[i * 3u] = f32(id.x);
+    positions[i * 3u + 1u] = w[id.x * 8u];
+    positions[i * 3u + 2u] = w[200u + id.x];
+}
+'''
+
+[metal-long-pass]
+wgsl = '''
+@group(0) @binding(0) var<storage, read> w: array<f32>;
+@group(0) @binding(1) var<storage, read_write> positions: array<f32>;
+@group(0) @binding(2) var<storage, read_write> count: atomic<u32>;
+@compute @workgroup_size(1)
+fn run(@builtin(global_invocation_id) id: vec3<u32>) {
+    var s = w[0];
+    let n = u32(w[1]);
+    for (var k = 0u; k < n; k++) { s = s * 0.999999 + w[k % 8u]; }
+    let i = atomicAdd(&count, 1u);
+    positions[i * 3u] = s;
+    positions[i * 3u + 1u] = 0.0;
+    positions[i * 3u + 2u] = 0.0;
+}
+'''
+
+[metal-row-norms-slow]
+wgsl = '''
+struct CaliperFrame { step: u32, pass_index: u32, max_count: u32, width: u32,
+                         height: u32, time_s: f32, every: u32, pad: u32 }
+@group(0) @binding(0) var<storage, read> w: array<f32>;
+@group(0) @binding(1) var<storage, read_write> positions: array<f32>;
+@group(0) @binding(2) var<storage, read_write> count: atomic<u32>;
+@group(0) @binding(3) var<uniform> caliper: CaliperFrame;
+@compute @workgroup_size(64)
+fn run(@builtin(global_invocation_id) id: vec3<u32>) {
+    let row = id.x;
+    if (row >= 4u) { return; }
+    var s = 0.0;
+    for (var c = 0u; c < 200000u; c++) { let v = w[row * 8u + c % 8u]; s += v * v; }
+    let i = atomicAdd(&count, 1u);
+    positions[i * 3u] = f32(row);
+    positions[i * 3u + 1u] = sqrt(s);
+    positions[i * 3u + 2u] = f32(caliper.step);
+}
+'''
+
+[vulkan-tensor]
+wgsl = '''
+@group(0) @binding(0) var<storage, read> w: array<f32>;
+@group(0) @binding(1) var<storage, read_write> out: array<f32>;
+@compute @workgroup_size(4)
+fn run(@builtin(global_invocation_id) id: vec3<u32>) {
+    if (id.x < 4u) { out[id.x] = w[id.x] * 2.0 + 1.0; }
+}
+'''
+
+[vulkan-grow-twice-derive]
+wgsl = '''
+struct CaliperFrame { step: u32, pass_index: u32, max_count: u32, width: u32, height: u32, time_s: f32, every: u32, pad: u32 }
+@group(0) @binding(0) var<uniform> caliper: CaliperFrame;
+struct Params { increment: u32 }
+@group(0) @binding(1) var<uniform> params: Params;
+@group(2) @binding(0) var<storage, read_write> state: array<u32>;
+@group(2) @binding(2) var<storage, read_write> cleared: array<u32>;
+@group(2) @binding(4) var<storage, read_write> picks: array<u32>;
+@group(2) @binding(5) var<storage, read_write> picks_count: atomic<u32>;
+@group(2) @binding(6) var<storage, read_write> secret: array<u32>;
+@compute @workgroup_size(4)
+fn grow(@builtin(global_invocation_id) id: vec3<u32>) {
+    state[id.x] = state[id.x] + params.increment;
+    secret[id.x] = caliper.step;
+}
+@compute @workgroup_size(4)
+fn twice(@builtin(global_invocation_id) id: vec3<u32>) {
+    cleared[id.x] = cleared[id.x] + state[id.x] * 2u;
+    if (state[id.x] > 1u) { picks[atomicAdd(&picks_count, 1u)] = secret[id.x] + id.x; }
+}
+'''
+
+[vulkan-geometry]
+wgsl = '''
+@group(0) @binding(0) var<storage, read_write> positions: array<f32>;
+@group(0) @binding(1) var<storage, read_write> count: atomic<u32>;
+@compute @workgroup_size(4)
+fn run(@builtin(global_invocation_id) id: vec3<u32>) {
+    let slot = atomicAdd(&count, 1u);
+    positions[slot * 3u] = f32(id.x);
+    positions[slot * 3u + 1u] = 2.0;
+    positions[slot * 3u + 2u] = 3.0;
+}
+'''
+
+[vulkan-pixels]
+wgsl = '''
+@group(0) @binding(0) var<storage, read_write> pixels: array<u32>;
+@compute @workgroup_size(4)
+fn run(@builtin(global_invocation_id) id: vec3<u32>) { pixels[id.x] = 0xff000000u | (id.x * 85u); }
+'''
+
+[vulkan-binder-derive]
+wgsl = '''
+struct CaliperFrame { step: u32, pass_index: u32, max_count: u32, width: u32, height: u32, time_s: f32, every: u32, pad: u32 }
+@group(0) @binding(0) var<uniform> caliper: CaliperFrame;
+struct CaliperShapes { weight: vec4<u32>, extra: vec4<u32> }
+@group(0) @binding(2) var<uniform> shapes: CaliperShapes;
+@group(1) @binding(0) var<storage, read> weight: array<f32>;
+@group(1) @binding(1) var<storage, read> extra: array<i32>;
+@group(2) @binding(0) var<storage, read_write> input_shape: array<u32>;
+@group(2) @binding(2) var<storage, read_write> optional: array<vec4<u32>>;
+@group(2) @binding(4) var<storage, read_write> image: array<u32>;
+@group(2) @binding(5) var<storage, read_write> image_size: vec2<u32>;
+@compute @workgroup_size(4)
+fn run(@builtin(global_invocation_id) id: vec3<u32>) {
+    input_shape[id.x] = shapes.weight[id.x];
+    optional[id.x] = vec4<u32>(shapes.extra[id.x], bitcast<u32>(extra[id.x * 9u]), u32(weight[id.x]), 7u);
+    image[id.x] = 0xff000000u | (id.x * 85u);
+    if (id.x == 0u) { image_size = vec2<u32>(2u, 1u); }
+}
+'''
+
+[metal-rank5-tensor]
+wgsl = '''
+@group(0) @binding(0) var<storage, read> input: array<f32>;
+@group(0) @binding(1) var<storage, read_write> out: array<f32>;
+@compute @workgroup_size(4)
+fn fill(@builtin(global_invocation_id) id: vec3<u32>) {
+  if (id.x < 4u) { out[id.x] = input[id.x] * 2.0 + 1.0; }
+}
+'''
+
+[metal-large-tensor]
+wgsl = '''
+@group(0) @binding(0) var<storage, read> input: array<f32>;
+@group(0) @binding(1) var<storage, read_write> out: array<f32>;
+@compute @workgroup_size(256)
+fn fill(@builtin(global_invocation_id) id: vec3<u32>) {
+  let i = id.x;
+  if (i < 1048576u) { out[i] = input[i & 3u] + f32(i); }
+}
+'''
+
+[metal-grow-twice-keep-derive]
+wgsl = '''
+struct CaliperFrame { step: u32, pass_index: u32, max_count: u32, width: u32, height: u32, time_s: f32, every: u32, pad: u32 }
+@group(0) @binding(0) var<uniform> caliper: CaliperFrame;
+@group(2) @binding(0) var<storage, read_write> a: array<f32>;
+@group(2) @binding(2) var<storage, read_write> b: array<f32>;
+@group(2) @binding(4) var<storage, read_write> c: array<u32>;
+@group(2) @binding(5) var<storage, read_write> c_count: atomic<u32>;
+@group(2) @binding(6) var<storage, read_write> secret: array<u32>;
+@compute @workgroup_size(64)
+fn grow(@builtin(global_invocation_id) id: vec3<u32>) {
+    if (id.x < 64u) { a[id.x] = a[id.x] + 1.0; secret[id.x] = 1u; }
+}
+@compute @workgroup_size(64)
+fn twice(@builtin(global_invocation_id) id: vec3<u32>) {
+    if (id.x < 64u) { b[id.x] = b[id.x] + 2.0 * a[id.x]; }
+}
+@compute @workgroup_size(64)
+fn keep(@builtin(global_invocation_id) id: vec3<u32>) {
+    if (id.x < 64u && a[id.x] > 1.5) {
+        let i = atomicAdd(&c_count, 1u);
+        c[i] = caliper.step + id.x;
+    }
+}
+'''
+
+[metal-wide-bindings-derive]
+wgsl = '''
+struct CaliperFrame { step: u32, pass_index: u32, max_count: u32, width: u32, height: u32, time_s: f32, every: u32, pad: u32 }
+@group(0) @binding(0) var<uniform> caliper: CaliperFrame;
+struct CaliperShapes { t0: vec4<u32>, t1: vec4<u32>, t2: vec4<u32>, t3: vec4<u32>, t4: vec4<u32>, t5: vec4<u32> }
+@group(0) @binding(2) var<uniform> shapes: CaliperShapes;
+@group(1) @binding(0) var<storage, read> t0: array<f32>;
+@group(1) @binding(1) var<storage, read> t1: array<f32>;
+@group(1) @binding(2) var<storage, read> t2: array<f32>;
+@group(1) @binding(3) var<storage, read> t3: array<f32>;
+@group(1) @binding(4) var<storage, read> t4: array<f32>;
+@group(1) @binding(5) var<storage, read> t5: array<f32>;
+@group(2) @binding(0) var<storage, read_write> r0: array<f32>;
+@group(2) @binding(1) var<storage, read_write> r0_count: atomic<u32>;
+@group(2) @binding(2) var<storage, read_write> r1: array<f32>;
+@group(2) @binding(3) var<storage, read_write> r1_count: atomic<u32>;
+@group(2) @binding(4) var<storage, read_write> r2: array<f32>;
+@compute @workgroup_size(64)
+fn a(@builtin(global_invocation_id) id: vec3<u32>) {
+    if (id.x >= 64u) { return; }
+    let v = t0[id.x] + t1[id.x] + t2[id.x] + t3[id.x] + t4[id.x] + t5[id.x];
+    r0[atomicAdd(&r0_count, 1u)] = v;
+}
+@compute @workgroup_size(64)
+fn b(@builtin(global_invocation_id) id: vec3<u32>) {
+    if (id.x >= 64u) { return; }
+    r1[atomicAdd(&r1_count, 1u)] = r0[id.x] + f32(caliper.step);
+    r2[id.x] = r0[id.x] * 2.0;
+}
+'''
+
+[metal-optional-unbound-derive]
+wgsl = '''
+struct CaliperFrame { step: u32, pass_index: u32, max_count: u32, width: u32, height: u32, time_s: f32, every: u32, pad: u32 }
+@group(0) @binding(0) var<uniform> caliper: CaliperFrame;
+struct CaliperShapes { attn0: vec4<u32>, extra: vec4<u32> }
+@group(0) @binding(2) var<uniform> shapes: CaliperShapes;
+@group(1) @binding(0) var<storage, read> attn0: array<f32>;
+@group(1) @binding(1) var<storage, read> extra: array<i32>;
+@group(2) @binding(0) var<storage, read_write> out: array<vec4<u32>>;
+@compute @workgroup_size(4)
+fn look(@builtin(global_invocation_id) id: vec3<u32>) {
+    out[id.x] = vec4<u32>(shapes.extra[id.x], bitcast<u32>(extra[id.x * 9u]), shapes.attn0.w, 7u);
+}
+'''
+
+[metal-out-of-range-derive]
+wgsl = '''
+struct CaliperFrame { step: u32, pass_index: u32, max_count: u32, width: u32, height: u32, time_s: f32, every: u32, pad: u32 }
+@group(0) @binding(0) var<uniform> caliper: CaliperFrame;
+struct CaliperShapes { attn0: vec4<u32> }
+@group(0) @binding(2) var<uniform> shapes: CaliperShapes;
+@group(1) @binding(0) var<storage, read> attn0: array<f32>;
+@group(2) @binding(0) var<storage, read_write> a: array<f32>;
+@group(2) @binding(2) var<storage, read_write> b: array<f32>;
+@group(2) @binding(4) var<storage, read_write> c: array<f32>;
+@compute @workgroup_size(64)
+fn spill(@builtin(global_invocation_id) id: vec3<u32>) {
+    a[id.x] = 7.0;
+    a[id.x + 4000000000u] = 9.0;
+}
+@compute @workgroup_size(4)
+fn far(@builtin(global_invocation_id) id: vec3<u32>) {
+    b[id.x] = 1.0 + attn0[id.x + 100000000u] + attn0[4096u + id.x];
+}
+'''
+
+[metal-slow-passes-derive]
+wgsl = '''
+struct CaliperFrame { step: u32, pass_index: u32, max_count: u32, width: u32, height: u32, time_s: f32, every: u32, pad: u32 }
+@group(0) @binding(0) var<uniform> caliper: CaliperFrame;
+struct Params { n: u32 }
+@group(0) @binding(1) var<uniform> params: Params;
+struct CaliperShapes { attn0: vec4<u32> }
+@group(0) @binding(2) var<uniform> shapes: CaliperShapes;
+@group(1) @binding(0) var<storage, read> attn0: array<f32>;
+@group(2) @binding(0) var<storage, read_write> a: array<f32>;
+@compute @workgroup_size(1)
+fn first() { a[0] = 1.0; }
+@compute @workgroup_size(1)
+fn slow() {
+    var s = a[0];
+    for (var k = 0u; k < params.n; k++) { s = s * 0.999999 + attn0[k % 8u]; }
+    a[1] = s;
+}
+@compute @workgroup_size(1)
+fn last() { a[2] = a[1]; }
+'''
+
+[metal-rebind-texture-derive]
+wgsl = '''
+struct CaliperFrame { step: u32, pass_index: u32, max_count: u32, width: u32, height: u32, time_s: f32, every: u32, pad: u32 }
+@group(0) @binding(0) var<uniform> caliper: CaliperFrame;
+struct CaliperShapes { attn0: vec4<u32> }
+@group(0) @binding(2) var<uniform> shapes: CaliperShapes;
+@group(1) @binding(0) var<storage, read> attn0: array<f32>;
+@group(2) @binding(0) var<storage, read_write> s: array<vec4<u32>>;
+@group(2) @binding(2) var<storage, read_write> v: array<f32>;
+@group(2) @binding(4) var<storage, read_write> img: array<u32>;
+@group(2) @binding(5) var<storage, read_write> img_size: vec2<u32>;
+@compute @workgroup_size(8)
+fn look(@builtin(global_invocation_id) id: vec3<u32>) {
+    if (id.x == 0u) { s[0] = shapes.attn0; v[0] = attn0[162]; }
+    if (id.x < 8u) { img[id.x] = pack4x8unorm(vec4<f32>(f32(id.x) / 7.0, 0.0, 1.0, 1.0)); }
+}
+'''
+
+[metal-unused-resource-derive]
+wgsl = '''
+struct CaliperFrame { step: u32, pass_index: u32, max_count: u32, width: u32, height: u32, time_s: f32, every: u32, pad: u32 }
+@group(0) @binding(0) var<uniform> caliper: CaliperFrame;
+struct CaliperShapes { attn0: vec4<u32>, attn1: vec4<u32> }
+@group(0) @binding(2) var<uniform> shapes: CaliperShapes;
+@group(1) @binding(0) var<storage, read> attn0: array<f32>;
+@group(1) @binding(1) var<storage, read> attn1: array<f32>;
+@group(2) @binding(0) var<storage, read_write> a: array<f32>;
+@group(2) @binding(2) var<storage, read_write> unused: array<vec4<f32>>;
+@group(2) @binding(3) var<storage, read_write> unused_count: atomic<u32>;
+@compute @workgroup_size(1)
+fn run() { a[0] = 2.0; }
+'''
+
+[metal-resource-named-count-derive]
+wgsl = '''
+struct CaliperFrame { step: u32, pass_index: u32, max_count: u32, width: u32, height: u32, time_s: f32, every: u32, pad: u32 }
+@group(0) @binding(0) var<uniform> caliper: CaliperFrame;
+struct CaliperShapes { attn0: vec4<u32> }
+@group(0) @binding(2) var<uniform> shapes: CaliperShapes;
+@group(1) @binding(0) var<storage, read> attn0: array<f32>;
+@group(2) @binding(0) var<storage, read_write> count: array<u32>;
+@compute @workgroup_size(4)
+fn run(@builtin(global_invocation_id) id: vec3<u32>) {
+    count[id.x] = 10u + id.x;
+}
+'''
+
+[metal-lib-modules-derive]
+wgsl = '''
+struct CaliperFrame { step: u32, pass_index: u32, max_count: u32, width: u32, height: u32, time_s: f32, every: u32, pad: u32 }
+@group(0) @binding(0) var<uniform> caliper: CaliperFrame;
+struct CaliperShapes { attn0: vec4<u32>, attn1: vec4<u32> }
+@group(0) @binding(2) var<uniform> shapes: CaliperShapes;
+@group(1) @binding(0) var<storage, read> attn0: array<f32>;
+@group(1) @binding(1) var<storage, read> attn1: array<f32>;
+@group(2) @binding(0) var<storage, read_write> a: array<f32>;
+fn easing__smooth(t: f32) -> f32 {
+    let x = clamp(t, 0.0, 1.0);
+    return x * x * (3.0 - 2.0 * x);
+}
+fn easing__out_cubic(t: f32) -> f32 {
+    let x = 1.0 - clamp(t, 0.0, 1.0);
+    return 1.0 - x * x * x;
+}
+const K: f32 = 1.0;
+@compute @workgroup_size(1)
+fn run() { a[0] = easing__smooth(0.5) + K; }
+'''
+
+[metal-typed-look-u8-derive]
+wgsl = '''
+struct CaliperFrame { step: u32, pass_index: u32, max_count: u32, width: u32, height: u32, time_s: f32, every: u32, pad: u32 }
+@group(0) @binding(0) var<uniform> caliper: CaliperFrame;
+struct CaliperShapes { x: vec4<u32>, x__len: u32 }
+@group(0) @binding(2) var<uniform> shapes: CaliperShapes;
+@group(1) @binding(0) var<storage, read> x: array<u32>;
+const CALIPER_F32: u32 = 0u;
+const CALIPER_I32: u32 = 1u;
+const CALIPER_U32: u32 = 2u;
+const CALIPER_U8: u32 = 3u;
+const CALIPER_U16: u32 = 4u;
+const x_type: u32 = CALIPER_U8;
+fn x_at(i: u32) -> f32 {
+    if (i >= shapes.x__len) {
+        return f32(0);
+    }
+    return f32((x[i >> 2u] >> ((i & 3u) * 8u)) & 0xffu);
+}
+@group(2) @binding(0) var<storage, read_write> out: array<vec4<f32>>;
+@compute @workgroup_size(8)
+fn look(@builtin(global_invocation_id) id: vec3<u32>) {
+    out[id.x] = vec4<f32>(x_at(id.x), f32(x_type), f32(shapes.x.w), f32(shapes.x__len));
+}
+'''
+
+[metal-typed-look-u16-derive]
+wgsl = '''
+struct CaliperFrame { step: u32, pass_index: u32, max_count: u32, width: u32, height: u32, time_s: f32, every: u32, pad: u32 }
+@group(0) @binding(0) var<uniform> caliper: CaliperFrame;
+struct CaliperShapes { x: vec4<u32>, x__len: u32 }
+@group(0) @binding(2) var<uniform> shapes: CaliperShapes;
+@group(1) @binding(0) var<storage, read> x: array<u32>;
+const CALIPER_F32: u32 = 0u;
+const CALIPER_I32: u32 = 1u;
+const CALIPER_U32: u32 = 2u;
+const CALIPER_U8: u32 = 3u;
+const CALIPER_U16: u32 = 4u;
+const x_type: u32 = CALIPER_U16;
+fn x_at(i: u32) -> f32 {
+    if (i >= shapes.x__len) {
+        return f32(0);
+    }
+    return f32((x[i >> 1u] >> ((i & 1u) * 16u)) & 0xffffu);
+}
+@group(2) @binding(0) var<storage, read_write> out: array<vec4<f32>>;
+@compute @workgroup_size(8)
+fn look(@builtin(global_invocation_id) id: vec3<u32>) {
+    out[id.x] = vec4<f32>(x_at(id.x), f32(x_type), f32(shapes.x.w), f32(shapes.x__len));
+}
+'''
+
+[metal-typed-look-i32-derive]
+wgsl = '''
+struct CaliperFrame { step: u32, pass_index: u32, max_count: u32, width: u32, height: u32, time_s: f32, every: u32, pad: u32 }
+@group(0) @binding(0) var<uniform> caliper: CaliperFrame;
+struct CaliperShapes { x: vec4<u32>, x__len: u32 }
+@group(0) @binding(2) var<uniform> shapes: CaliperShapes;
+@group(1) @binding(0) var<storage, read> x: array<u32>;
+const CALIPER_F32: u32 = 0u;
+const CALIPER_I32: u32 = 1u;
+const CALIPER_U32: u32 = 2u;
+const CALIPER_U8: u32 = 3u;
+const CALIPER_U16: u32 = 4u;
+const x_type: u32 = CALIPER_I32;
+fn x_at(i: u32) -> f32 {
+    if (i >= shapes.x__len) {
+        return f32(0);
+    }
+    return f32(bitcast<i32>(x[i]));
+}
+@group(2) @binding(0) var<storage, read_write> out: array<vec4<f32>>;
+@compute @workgroup_size(8)
+fn look(@builtin(global_invocation_id) id: vec3<u32>) {
+    out[id.x] = vec4<f32>(x_at(id.x), f32(x_type), f32(shapes.x.w), f32(shapes.x__len));
+}
+'''
+
+[metal-typed-look-f32-derive]
+wgsl = '''
+struct CaliperFrame { step: u32, pass_index: u32, max_count: u32, width: u32, height: u32, time_s: f32, every: u32, pad: u32 }
+@group(0) @binding(0) var<uniform> caliper: CaliperFrame;
+struct CaliperShapes { x: vec4<u32>, x__len: u32 }
+@group(0) @binding(2) var<uniform> shapes: CaliperShapes;
+@group(1) @binding(0) var<storage, read> x: array<u32>;
+const CALIPER_F32: u32 = 0u;
+const CALIPER_I32: u32 = 1u;
+const CALIPER_U32: u32 = 2u;
+const CALIPER_U8: u32 = 3u;
+const CALIPER_U16: u32 = 4u;
+const x_type: u32 = CALIPER_F32;
+fn x_at(i: u32) -> f32 {
+    if (i >= shapes.x__len) {
+        return f32(0);
+    }
+    return bitcast<f32>(x[i]);
+}
+@group(2) @binding(0) var<storage, read_write> out: array<vec4<f32>>;
+@compute @workgroup_size(8)
+fn look(@builtin(global_invocation_id) id: vec3<u32>) {
+    out[id.x] = vec4<f32>(x_at(id.x), f32(x_type), f32(shapes.x.w), f32(shapes.x__len));
+}
+'''
+
+[metal-narrow-look-derive]
+wgsl = '''
+struct CaliperFrame { step: u32, pass_index: u32, max_count: u32, width: u32, height: u32, time_s: f32, every: u32, pad: u32 }
+@group(0) @binding(0) var<uniform> caliper: CaliperFrame;
+struct CaliperShapes { m: vec4<u32>, u: vec4<u32>, m__len: u32, u__len: u32 }
+@group(0) @binding(2) var<uniform> shapes: CaliperShapes;
+@group(1) @binding(0) var<storage, read> m: array<u32>;
+@group(1) @binding(1) var<storage, read> u: array<u32>;
+const CALIPER_F32: u32 = 0u;
+const CALIPER_I32: u32 = 1u;
+const CALIPER_U32: u32 = 2u;
+const CALIPER_U8: u32 = 3u;
+const CALIPER_U16: u32 = 4u;
+const m_type: u32 = CALIPER_U8;
+fn m_at(i: u32) -> u32 {
+    if (i >= shapes.m__len) {
+        return u32(0);
+    }
+    return (m[i >> 2u] >> ((i & 3u) * 8u)) & 0xffu;
+}
+const u_type: u32 = CALIPER_U16;
+fn u_at(i: u32) -> u32 {
+    if (i >= shapes.u__len) {
+        return u32(0);
+    }
+    return (u[i >> 1u] >> ((i & 1u) * 16u)) & 0xffffu;
+}
+@group(2) @binding(0) var<storage, read_write> out: array<vec4<u32>>;
+@compute @workgroup_size(8)
+fn look(@builtin(global_invocation_id) id: vec3<u32>) {
+    out[id.x] = vec4<u32>(m_at(id.x), u_at(id.x), shapes.u__len, m[0]);
+}
+'''
+
+[metal-texture-narrow-derive]
+wgsl = '''
+struct CaliperFrame { step: u32, pass_index: u32, max_count: u32, width: u32, height: u32, time_s: f32, every: u32, pad: u32 }
+@group(0) @binding(0) var<uniform> caliper: CaliperFrame;
+struct Params { w: u32, h: u32 }
+@group(0) @binding(1) var<uniform> params: Params;
+@group(2) @binding(0) var<storage, read_write> grey: array<u32>;
+@group(2) @binding(1) var<storage, read_write> grey_size: vec2<u32>;
+@group(2) @binding(2) var<storage, read_write> ids: array<u32>;
+@group(2) @binding(3) var<storage, read_write> ids_count: atomic<u32>;
+@group(2) @binding(4) var<storage, read_write> full: array<u32>;
+@group(2) @binding(5) var<storage, read_write> full_size: vec2<u32>;
+@compute @workgroup_size(1)
+fn run() {
+    grey_size = vec2<u32>(params.w, params.h);
+    for (var i = 0u; i < 4u; i = i + 1u) {
+        grey[i] = 0x04030201u + i * 0x04040404u;
+    }
+    ids[0] = 0x00020001u;
+    ids[1] = 0x00040003u;
+    ids[2] = 0x00000005u;
+    atomicStore(&ids_count, 5u);
+    full[0] = 0xff0000ffu;
+}
+'''
+
+[cpp-torch-confusion]
+wgsl = '''
+@group(0) @binding(0) var<storage, read> logits: array<f32>;
+@group(0) @binding(1) var<storage, read> labels: array<i32>;
+@group(0) @binding(2) var<storage, read_write> out: array<f32>;
+@compute @workgroup_size(1)
+fn compute_confusion() {
+    for (var k = 0u; k < 100u; k = k + 1u) {
+        out[k] = 0.0;
+    }
+    let n = min(arrayLength(&labels), arrayLength(&logits) / 10u);
+    for (var i = 0u; i < n; i = i + 1u) {
+        let tc = labels[i];
+        if (tc >= 0 && tc < 10) {
+            let base = i * 10u;
+            var best_c = 0u;
+            var best_v = logits[base];
+            for (var c = 1u; c < 10u; c = c + 1u) {
+                let v = logits[base + c];
+                if (v > best_v) {
+                    best_v = v;
+                    best_c = c;
+                }
+            }
+            let idx = u32(tc) * 10u + best_c;
+            out[idx] = out[idx] + 1.0;
+        }
+    }
+}
+'''
+
+[blueprint-fixture-rows]
+wgsl = '''
+@group(0) @binding(0) var<storage, read> w: array<f32>;
+@group(0) @binding(1) var<storage, read_write> positions: array<f32>;
+@group(0) @binding(2) var<storage, read_write> values: array<f32>;
+@group(0) @binding(3) var<storage, read_write> count: atomic<u32>;
+@compute @workgroup_size(64) fn rows(@builtin(global_invocation_id) id: vec3<u32>) {
+  let i = id.x;
+  if (i >= 128u) { return; }
+  positions[3u * i] = w[3u * i];
+  positions[3u * i + 1u] = w[3u * i + 1u];
+  positions[3u * i + 2u] = w[3u * i + 2u];
+  values[i] = w[3u * i];
+  atomicAdd(&count, 1u);
+}
+'''
+
+[blueprint-fixture-image]
+wgsl = '''
+@group(0) @binding(0) var<storage, read> g: array<f32>;
+@group(0) @binding(1) var<storage, read_write> pixels: array<u32>;
+@group(0) @binding(2) var<uniform> caliper: CaliperFrame;
+struct CaliperFrame { step: u32, pass_index: u32, max_count: u32, width: u32, height: u32, time_s: f32, every: u32, pad: u32 }
+@compute @workgroup_size(8, 8) fn paint(@builtin(global_invocation_id) id: vec3<u32>) {
+  if (id.x >= caliper.width || id.y >= caliper.height) { return; }
+  let v = clamp(abs(g[id.y * caliper.width + id.x]) * 100.0, 0.0, 1.0);
+  pixels[id.y * caliper.width + id.x] = pack4x8unorm(vec4<f32>(v, v, v, 1.0));
+}
+'''
+
+[level-scaled-tensor]
+wgsl = '''
+struct Params { level: f32, count: u32 }
+@group(0) @binding(0) var<storage, read> w: array<f32>;
+@group(0) @binding(1) var<storage, read_write> out: array<f32>;
+@group(0) @binding(2) var<uniform> params: Params;
+@compute @workgroup_size(16)
+fn run(@builtin(global_invocation_id) id: vec3<u32>) {
+  if (id.x < params.count) { out[id.x] = w[id.x] * params.level; }
+}
+'''
+
+[session-rows-points]
+wgsl = '''
+@group(0) @binding(0) var<storage, read> w: array<f32>;
+@group(0) @binding(1) var<storage, read_write> positions: array<f32>;
+@group(0) @binding(2) var<storage, read_write> count: atomic<u32>;
+@compute @workgroup_size(64) fn fill(@builtin(global_invocation_id) id: vec3<u32>) {
+  let i = id.x;
+  if (i >= 256u) { return; }
+  positions[3u * i] = w[3u * i];
+  positions[3u * i + 1u] = w[3u * i + 1u];
+  positions[3u * i + 2u] = w[3u * i + 2u];
+  atomicAdd(&count, 1u);
+}
+'''
+
+[session-fill-image]
+wgsl = '''
+@group(0) @binding(0) var<storage, read_write> pixels: array<u32>;
+@compute @workgroup_size(8, 8) fn fill(@builtin(global_invocation_id) id: vec3<u32>) {
+  if (id.x < 16u && id.y < 16u) { pixels[id.y * 16u + id.x] = 0xff0000ffu; }
+}
+'''
+
+[session-white-pixels]
+wgsl = '''
+@group(0) @binding(0) var<storage, read_write> pixels: array<u32>;
+@compute @workgroup_size(8, 8) fn fill(@builtin(global_invocation_id) id: vec3<u32>) {
+  if (id.x < 8u && id.y < 8u) { pixels[id.y * 8u + id.x] = 0xffffffffu; }
+}
+'''
+
+[sandbox-red-pixels]
+wgsl = '''
+@group(0) @binding(0) var<storage, read_write> pixels: array<u32>;
+@compute @workgroup_size(8, 8) fn fill(@builtin(global_invocation_id) id: vec3<u32>) {
+  if (id.x >= 64u || id.y >= 32u) { return; }
+  pixels[id.y * 64u + id.x] = pack4x8unorm(vec4<f32>(1.0, 0.0, 0.0, 1.0));
+}
+'''
+
+[sandbox-tensor-ramp]
+wgsl = '''
+@group(0) @binding(0) var<storage, read_write> out: array<f32>;
+@compute @workgroup_size(64)
+fn run(@builtin(global_invocation_id) id: vec3<u32>) {
+  if (id.x < 16u) { out[id.x] = f32(id.x); }
+}
+'''
+
+[alive-copy-images]
+wgsl = '''
+@group(0) @binding(0) var<storage, read> images: array<f32>; @group(0) @binding(1) var<storage, read_write> out: array<f32>; @compute @workgroup_size(8) fn m(@builtin(global_invocation_id) g: vec3<u32>) { out[g.x] = images[g.x]; }
+'''
+
+[alive-copy-logits]
+wgsl = '''
+@group(0) @binding(0) var<storage, read> logits: array<f32>; @group(0) @binding(1) var<storage, read_write> out: array<f32>; @compute @workgroup_size(8) fn m(@builtin(global_invocation_id) g: vec3<u32>) { out[g.x] = logits[g.x]; }
+'''
+
+[node-editor-first-value]
+wgsl = '''
+@group(0) @binding(0) var<storage, read> x: array<f32>;
+@group(0) @binding(1) var<storage, read_write> pixels: array<u32>;
+@compute @workgroup_size(1) fn run() { pixels[0] = u32(x[0]); }
+'''
+
+[node-editor-gain-pixels]
+wgsl = '''
+struct Params { gain: f32 };
+@group(0) @binding(0) var<storage, read> x: array<f32>;
+@group(0) @binding(1) var<storage, read_write> pixels: array<u32>;
+@group(0) @binding(2) var<uniform> params: Params;
+@compute @workgroup_size(1) fn run() { pixels[0] = u32(x[0] * params.gain); }
+'''
+
+[node-editor-one-point]
+wgsl = '''
+@group(0) @binding(0) var<storage, read> x: array<f32>;
+@group(0) @binding(1) var<storage, read_write> positions: array<f32>;
+@group(0) @binding(2) var<storage, read_write> count: atomic<u32>;
+@compute @workgroup_size(1) fn run() { positions[0] = x[0]; atomicAdd(&count, 1u); }
+'''
+
+[builder-pane-row-norms-derive]
+wgsl = '''
+struct CaliperFrame { step: u32, pass_index: u32, max_count: u32, width: u32, height: u32, time_s: f32, every: u32, pad: u32 }
+@group(0) @binding(0) var<uniform> caliper: CaliperFrame;
+struct CaliperShapes { w: vec4<u32> }
+@group(0) @binding(2) var<uniform> shapes: CaliperShapes;
+@group(1) @binding(0) var<storage, read> w: array<f32>;
+@group(2) @binding(0) var<storage, read_write> norms: array<f32>;
+@compute @workgroup_size(64) fn measure(@builtin(global_invocation_id) id: vec3<u32>) {
+    norms[id.x] = w[id.x];
+}
+'''
+
+[piece-commands-copy-derive]
+wgsl = '''
+struct CaliperFrame { step: u32, pass_index: u32, max_count: u32, width: u32, height: u32, time_s: f32, every: u32, pad: u32 }
+@group(0) @binding(0) var<uniform> caliper: CaliperFrame;
+struct CaliperShapes { w: vec4<u32> }
+@group(0) @binding(2) var<uniform> shapes: CaliperShapes;
+@group(1) @binding(0) var<storage, read> w: array<f32>;
+@group(2) @binding(0) var<storage, read_write> row: array<f32>;
+@compute @workgroup_size(64)
+fn copy(@builtin(global_invocation_id) id: vec3<u32>) {
+    row[id.x] = w[id.x];
+}
+'''
+
+[piece-commands-picked-rows-derive]
+wgsl = '''
+struct CaliperFrame { step: u32, pass_index: u32, max_count: u32, width: u32, height: u32, time_s: f32, every: u32, pad: u32 }
+@group(0) @binding(0) var<uniform> caliper: CaliperFrame;
+struct CaliperShapes { w: vec4<u32> }
+@group(0) @binding(2) var<uniform> shapes: CaliperShapes;
+@group(1) @binding(0) var<storage, read> w: array<f32>;
+struct Row { row: u32, norm: f32 }
+@group(2) @binding(0) var<storage, read_write> rows: array<Row>;
+@compute @workgroup_size(4)
+fn run(@builtin(global_invocation_id) id: vec3<u32>) {
+    rows[id.x] = Row(id.x, w[id.x]);
+}
+'''
+
+[piece-commands-derive-only]
+wgsl = '''
+struct CaliperFrame { step: u32, pass_index: u32, max_count: u32, width: u32, height: u32, time_s: f32, every: u32, pad: u32 }
+@group(0) @binding(0) var<uniform> caliper: CaliperFrame;
+struct CaliperShapes { w: vec4<u32> }
+@group(0) @binding(2) var<uniform> shapes: CaliperShapes;
+@group(1) @binding(0) var<storage, read> w: array<f32>;
+struct Out { v: f32 }
+@group(2) @binding(0) var<storage, read_write> out_buf: array<Out>;
+@compute @workgroup_size(4)
+fn run(@builtin(global_invocation_id) id: vec3<u32>) {
+    out_buf[id.x] = Out(w[id.x]);
+}
+'''
+
+[piece-commands-wide-derive]
+wgsl = '''
+struct CaliperFrame { step: u32, pass_index: u32, max_count: u32, width: u32, height: u32, time_s: f32, every: u32, pad: u32 }
+@group(0) @binding(0) var<uniform> caliper: CaliperFrame;
+struct CaliperShapes { t0: vec4<u32>, t1: vec4<u32>, t2: vec4<u32>, t3: vec4<u32>, t4: vec4<u32>, t5: vec4<u32> }
+@group(0) @binding(2) var<uniform> shapes: CaliperShapes;
+@group(1) @binding(0) var<storage, read> t0: array<f32>;
+@group(1) @binding(1) var<storage, read> t1: array<f32>;
+@group(1) @binding(2) var<storage, read> t2: array<f32>;
+@group(1) @binding(3) var<storage, read> t3: array<f32>;
+@group(1) @binding(4) var<storage, read> t4: array<f32>;
+@group(1) @binding(5) var<storage, read> t5: array<f32>;
+@group(2) @binding(0) var<storage, read_write> r0: array<f32>;
+@group(2) @binding(1) var<storage, read_write> r0_count: atomic<u32>;
+@group(2) @binding(2) var<storage, read_write> r1: array<f32>;
+@group(2) @binding(3) var<storage, read_write> r1_count: atomic<u32>;
+@group(2) @binding(4) var<storage, read_write> r2: array<f32>;
+@compute @workgroup_size(64)
+fn a(@builtin(global_invocation_id) id: vec3<u32>) {
+    let v = t0[id.x] + t1[id.x] + t2[id.x] + t3[id.x] + t4[id.x] + t5[id.x];
+    r0[atomicAdd(&r0_count, 1u)] = v;
+}
+@compute @workgroup_size(64)
+fn b(@builtin(global_invocation_id) id: vec3<u32>) {
+    r1[atomicAdd(&r1_count, 1u)] = r0[id.x];
+    r2[id.x] = r0[id.x] * 2.0;
+}
+'''
+
+[snapshot-score-derive]
+wgsl = '''
+struct CaliperFrame { step: u32, pass_index: u32, max_count: u32, width: u32, height: u32, time_s: f32, every: u32, pad: u32 }
+@group(0) @binding(0) var<uniform> caliper: CaliperFrame;
+@group(2) @binding(0) var<storage, read_write> score: array<f32>;
+@compute @workgroup_size(1) fn run() { score[0] = 0.5; }
+'''
+
+[panel-data-scores-derive]
+wgsl = '''
+struct CaliperFrame { step: u32, pass_index: u32, max_count: u32, width: u32, height: u32, time_s: f32, every: u32, pad: u32 }
+@group(0) @binding(0) var<uniform> caliper: CaliperFrame;
+struct Score { id: u32, weight: f32 }
+@group(2) @binding(0) var<storage, read_write> scores: array<Score>;
+@compute @workgroup_size(1) fn run(@builtin(global_invocation_id) id: vec3<u32>) {
+    scores[0].id = 1u;
+    scores[0].weight = 0.5;
+}
+'''
+
+[panel-data-hybrid-derive]
+wgsl = '''
+struct CaliperFrame { step: u32, pass_index: u32, max_count: u32, width: u32, height: u32, time_s: f32, every: u32, pad: u32 }
+@group(0) @binding(0) var<uniform> caliper: CaliperFrame;
+struct Params { gain: f32 }
+@group(0) @binding(1) var<uniform> params: Params;
+@group(2) @binding(0) var<storage, read_write> points: array<f32>;
+@compute @workgroup_size(1) fn run(@builtin(global_invocation_id) id: vec3<u32>) {
+    points[0] = params.gain;
+}
+'''
+
+[blueprint-entities-noop-derive]
+wgsl = '''
+struct CaliperFrame { step: u32, pass_index: u32, max_count: u32, width: u32, height: u32, time_s: f32, every: u32, pad: u32 }
+@group(0) @binding(0) var<uniform> caliper: CaliperFrame;
+@group(2) @binding(0) var<storage, read_write> val: array<f32>;
+@compute @workgroup_size(1)
+fn noop(@builtin(global_invocation_id) id: vec3<u32>) {
+    if (id.x == 0u) {
+        val[0] = 0.0;
+    }
+}
+'''
+
+[draw-runtime-empty-place-derive]
+wgsl = '''
+struct CaliperFrame { step: u32, pass_index: u32, max_count: u32, width: u32, height: u32, time_s: f32, every: u32, pad: u32 }
+@group(0) @binding(0) var<uniform> caliper: CaliperFrame;
+struct Tag { position: vec4<f32>, string: u32 }
+struct Name { b0: vec4<u32>, b1: vec4<u32> }
+@group(2) @binding(0) var<storage, read_write> anchors: array<Tag>;
+@group(2) @binding(2) var<storage, read_write> names: array<Name>;
+@compute @workgroup_size(1)
+fn place() {}
+'''
+
+[composer-lib-blank-derive]
+wgsl = '''
+struct CaliperFrame { step: u32, pass_index: u32, max_count: u32, width: u32, height: u32, time_s: f32, every: u32, pad: u32 }
+@group(0) @binding(0) var<uniform> caliper: CaliperFrame;
+@group(2) @binding(0) var<storage, read_write> a: array<f32>;
+fn easing__smooth(t: f32) -> f32 {
+    let x = clamp(t, 0.0, 1.0);
+    return x * x * (3.0 - 2.0 * x);
+}
+fn easing__out_cubic(t: f32) -> f32 {
+    let x = 1.0 - clamp(t, 0.0, 1.0);
+    return 1.0 - x * x * x;
+}
+@compute @workgroup_size(1) fn run() { a[0] = easing__smooth(0.5); }
+'''
+
+[blueprint-copy-rows-derive]
+wgsl = '''
+struct CaliperFrame { step: u32, pass_index: u32, max_count: u32, width: u32, height: u32, time_s: f32, every: u32, pad: u32 }
+@group(0) @binding(0) var<uniform> caliper: CaliperFrame;
+struct Params { head: i32, gain: f32 }
+@group(0) @binding(1) var<uniform> params: Params;
+struct CaliperShapes { attn0: vec4<u32>, attn1: vec4<u32> }
+@group(0) @binding(2) var<uniform> shapes: CaliperShapes;
+@group(1) @binding(0) var<storage, read> attn0: array<f32>;
+@group(1) @binding(1) var<storage, read> attn1: array<f32>;
+@group(2) @binding(0) var<storage, read_write> pattern: array<f32>;
+const H: u32 = 4u;
+const T: u32 = 32u;
+@compute @workgroup_size(256)
+fn copy_rows(@builtin(global_invocation_id) id: vec3<u32>) {
+    if (id.x >= H * T * T) { return; }
+    pattern[id.x] = attn0[id.x];
+}
+'''
+
+[example-attention-field-derive]
+wgsl = '''
+struct CaliperFrame { step: u32, pass_index: u32, max_count: u32, width: u32, height: u32, time_s: f32, every: u32, pad: u32 }
+@group(0) @binding(0) var<uniform> caliper: CaliperFrame;
+struct Params { layer: i32, head: i32, gain: f32 }
+@group(0) @binding(1) var<uniform> params: Params;
+struct CaliperShapes { attn0: vec4<u32>, attn1: vec4<u32> }
+@group(0) @binding(2) var<uniform> shapes: CaliperShapes;
+@group(1) @binding(0) var<storage, read> attn0: array<f32>;
+@group(1) @binding(1) var<storage, read> attn1: array<f32>;
+@group(2) @binding(0) var<storage, read_write> pattern: array<f32>;
+const H: u32 = 4u;    // heads
+const T: u32 = 32u;   // tokens of the fixed sentence
+@compute @workgroup_size(256)
+fn copy_rows(@builtin(global_invocation_id) id: vec3<u32>) {
+    let n = H * T * T;
+    if (id.x >= n) {
+        return;
+    }
+    pattern[id.x] = attn0[id.x];
+    pattern[n + id.x] = attn1[id.x];
+}
+'''
+
+[recorded-probe-logits]
+wgsl = '''
+@group(0) @binding(0) var<storage, read> src: array<f32>;
+@group(0) @binding(1) var<storage, read_write> out: array<f32>;
+@compute @workgroup_size(64, 1, 1)
+fn copy_logits(@builtin(global_invocation_id) gid: vec3<u32>) {
+    let i = gid.x;
+    if (i < 5120u) {
+        out[i] = src[i];
+    }
+}
+'''
+
+[recorded-probe-img-top]
+wgsl = '''
+@group(0) @binding(0) var<storage, read> src: array<f32>;
+@group(0) @binding(1) var<storage, read_write> out: array<f32>;
+@compute @workgroup_size(256, 1, 1)
+fn copy_top(@builtin(global_invocation_id) gid: vec3<u32>) {
+    let i = gid.x;
+    if (i < 200704u) {
+        let d = i / 392u;
+        let px = i % 392u;
+        out[i] = src[d * 784u + px];
+    }
+}
+'''
+
+[recorded-probe-img-bot]
+wgsl = '''
+@group(0) @binding(0) var<storage, read> src: array<f32>;
+@group(0) @binding(1) var<storage, read_write> out: array<f32>;
+@compute @workgroup_size(256, 1, 1)
+fn copy_bot(@builtin(global_invocation_id) gid: vec3<u32>) {
+    let i = gid.x;
+    if (i < 200704u) {
+        let d = i / 392u;
+        let px = i % 392u;
+        out[i] = src[d * 784u + 392u + px];
+    }
+}
+'''
+
+[command-example-rows]
+wgsl = '''
+@group(0) @binding(0) var<storage, read> w: array<f32>;
+@group(0) @binding(1) var<storage, read_write> positions: array<f32>;
+@group(0) @binding(2) var<storage, read_write> count: atomic<u32>;
+@compute @workgroup_size(64) fn run(@builtin(global_invocation_id) id: vec3<u32>) {
+  let i = id.x;
+  if (i >= 256u) { return; }
+  positions[3u * i] = w[3u * i];
+  positions[3u * i + 1u] = w[3u * i + 1u];
+  positions[3u * i + 2u] = w[3u * i + 2u];
+  atomicAdd(&count, 1u);
+}
+'''
+
+[row-norms-geometry-slow]
+wgsl = '''
+struct CaliperFrame { step: u32, pass_index: u32, max_count: u32, width: u32,
+                     height: u32, time_s: f32, every: u32, pad: u32 }
+@group(0) @binding(0) var<storage, read> w: array<f32>;
+@group(0) @binding(1) var<storage, read_write> positions: array<f32>;
+@group(0) @binding(2) var<storage, read_write> values: array<f32>;
+@group(0) @binding(3) var<storage, read_write> count: atomic<u32>;
+@group(0) @binding(4) var<uniform> caliper: CaliperFrame;
+@compute @workgroup_size(64)
+fn norms(@builtin(global_invocation_id) id: vec3<u32>) {
+    let row = id.x;
+    if (row >= 4u) { return; }
+    var s = 0.0;
+    for (var c = 0u; c < 200000u; c++) { let v = w[row * 8u + c % 8u]; s += v * v; }
+    let i = atomicAdd(&count, 1u);
+    positions[i * 3u] = f32(row);
+    positions[i * 3u + 1u] = sqrt(s);
+    positions[i * 3u + 2u] = f32(caliper.step);
+    values[i] = sqrt(s);
+}
+'''
+
+[digit-ring-slow-derive]
+wgsl = '''
+struct CaliperFrame { step: u32, pass_index: u32, max_count: u32, width: u32, height: u32, time_s: f32, every: u32, pad: u32 }
+@group(0) @binding(0) var<uniform> caliper: CaliperFrame;
+struct Params { scale: f32, burn: f32 }
+@group(0) @binding(1) var<uniform> params: Params;
+struct CaliperShapes { logits: vec4<u32>, targets: vec4<u32> }
+@group(0) @binding(2) var<uniform> shapes: CaliperShapes;
+@group(1) @binding(0) var<storage, read> logits: array<f32>;
+@group(1) @binding(1) var<storage, read> targets: array<i32>;
+struct DigitMetric { digit: u32, total: u32, correct: u32, errors: u32, has_errors: u32, accuracy: f32, mean_conf: f32 }
+struct Label { position: vec4<f32>, string: u32 }
+@group(2) @binding(0) var<storage, read_write> metrics: array<DigitMetric>;
+@group(2) @binding(2) var<storage, read_write> labels: array<Label>;
+const CLASSES: u32 = 10u;
+const RING_R: f32 = 0.85;
+const BASE_Y: f32 = -0.65;
+fn digit_angle(digit: u32) -> f32 {
+    return 6.2831853 * f32(digit) / f32(CLASSES);
+}
+fn ring_pos(digit: u32, radius: f32, y: f32) -> vec3<f32> {
+    let a = digit_angle(digit);
+    return vec3<f32>(radius * cos(a), y, radius * sin(a));
+}
+@compute @workgroup_size(10)
+fn compute_metrics(@builtin(global_invocation_id) id: vec3<u32>) {
+    let d = id.x;
+    if (d >= CLASSES) {
+        return;
+    }
+    let n_log = shapes.logits.z;
+    let c_log = shapes.logits.w;
+    let n_tgt = shapes.targets.w;
+    let n = min(n_log, n_tgt);
+    if (n == 0u || c_log < CLASSES) {
+        metrics[d] = DigitMetric(d, 0u, 0u, 0u, 0u, 0.0, 0.0);
+        return;
+    }
+    var total = 0u;
+    var correct = 0u;
+    var conf_sum = 0.0;
+    for (var i = 0u; i < n; i = i + 1u) {
+        if (targets[i] == i32(d)) {
+            total = total + 1u;
+            let base = i * c_log;
+            var best = 0u;
+            var best_val = logits[base];
+            for (var c = 1u; c < CLASSES; c = c + 1u) {
+                let v = logits[base + c];
+                if (v > best_val) {
+                    best_val = v;
+                    best = c;
+                }
+            }
+            if (best == d) {
+                correct = correct + 1u;
+            }
+            conf_sum = conf_sum + exp(clamp(logits[base + d], -20.0, 0.0));
+        }
+    }
+    let errors = total - correct;
+    let has_errors = select(0u, 1u, errors > 0u);
+    let acc = select(0.0, f32(correct) / f32(total), total > 0u);
+    let mean_conf = select(0.0, conf_sum / f32(total), total > 0u);
+    metrics[d] = DigitMetric(d, total, correct, errors, has_errors, acc, mean_conf);
+}
+@compute @workgroup_size(10)
+fn place_labels(@builtin(global_invocation_id) id: vec3<u32>) {
+    let d = id.x;
+    if (d >= CLASSES) {
+        return;
+    }
+    labels[d] = Label(vec4<f32>(ring_pos(d, RING_R * 1.28, BASE_Y), 1.0), d);
+}
+'''
+
+[row_norms]
+files = ["tests/commands/wgsl_host/row_norms.wgsl"]
+
+[bounds]
+files = ["tests/commands/wgsl_host/bounds.wgsl"]
+[defined]
+files = ["tests/commands/wgsl_host/defined.wgsl"]

@@ -3198,6 +3198,57 @@ TEST_CASE("app session: the status bar and the settings say when the file still 
     fs::remove_all(root, ec);
 }
 
+TEST_CASE("app session: a permission action tells other clients only of a change, and the journal has its result") {
+    using Action = cb::Session::WindowAction;
+    const fs::path root = caliper_test::unique_temp_path("caliper-app-session-permission-result");
+    fs::create_directories(root / "app-data");
+    cb::SessionOptions o;
+    o.permissions_file = (root / "app-data" / "agent-permissions.json").string();
+    cb::Session::Open opened = cb::Session::open((root / "ws").string(), o);
+    REQUIRE(opened.error.ok());
+    cb::Session& s = *opened.session;
+    const auto cursor = s.events().latest();
+    auto applied = [&](std::future<cb::CommandResult> action) {
+        s.queue().drain();
+        return action.get().error.code;
+    };
+    auto write_by_hand = [&](const std::string& text) {
+        std::ofstream(o.permissions_file, std::ios::binary | std::ios::trunc) << text;
+        fs::permissions(o.permissions_file, fs::perms::owner_read | fs::perms::owner_write, fs::perm_options::replace);
+    };
+    // The person dismisses the notice while the action of its button waits.
+    write_by_hand(R"({"version": 1, "rules": [{"agent": "claude", "command": "panel.patch"}]})");
+    REQUIRE(s.refresh_permissions());
+    auto revoke = s.submit_window_action(Action::remove_rule, [&] {
+        return caliper_host::permission_notice_act(s, 0, "Always allow panel.patch for claude");
+    });
+    s.dismiss_permission_change();
+    CHECK(applied(std::move(revoke)) == "permissions.changed");
+    CHECK(s.saved_agent_rules() == std::vector<cb::AgentRule>{{"claude", "panel.patch"}});
+    CHECK(applied(s.submit_window_action(Action::remove_rule, [&] {
+        return s.revoke_agent_rule({"claude", "panel.create"});
+    })) == "permissions.changed");
+    CHECK(s.events().read(cursor, {{cb::EventKind::window}, {}}, 1).events.empty());
+    // A restriction holds at once, also when the file does not take it.
+    write_by_hand("{");
+    CHECK(applied(s.submit_window_action(Action::set_mode, [&] {
+        return s.set_agent_mode(cb::AgentPrincipal::chat, cb::AgentMode::read_only);
+    })) == "permissions.read_failed");
+    CHECK(s.agent_mode(cb::AgentPrincipal::chat) == cb::AgentMode::read_only);
+    CHECK(s.events().read(cursor, {{cb::EventKind::window}, {}}, 2).events.size() == 1);
+
+    const auto journal = cb::read_journal(s.workspace() + "/journal/commands.jsonl");
+    std::vector<std::pair<std::string, std::string>> results;
+    for (const auto& entry : journal.events)
+        if (entry.name.rfind("window.", 0) == 0) results.emplace_back(entry.name, entry.error);
+    CHECK(results == std::vector<std::pair<std::string, std::string>>{{"window.remove_rule", "permissions.changed"},
+                                                                      {"window.remove_rule", "permissions.changed"},
+                                                                      {"window.set_mode", "permissions.read_failed"}});
+    s.close();
+    opened.session.reset();
+    fs::remove_all(root);
+}
+
 TEST_CASE("app session: the notice names what another writer changed in agent-permissions.json, and its buttons act") {
     using Notice = std::vector<std::pair<std::string, std::string>>;
     const fs::path root = caliper_test::unique_temp_path("caliper-app-session-notice");
@@ -3222,8 +3273,8 @@ TEST_CASE("app session: the notice names what another writer changed in agent-pe
     CHECK(s.refresh_permissions());
     CHECK(caliper_host::permission_notice(s) == Notice{{"Always allow panel.patch for opencode", "Revoke"}});
     // A button acts only on the line that it showed.
-    CHECK_FALSE(caliper_host::permission_notice_act(s, 0, "Always allow panel.create for opencode"));
-    CHECK(caliper_host::permission_notice_act(s, 0, "Always allow panel.patch for opencode"));
+    CHECK(caliper_host::permission_notice_act(s, 0, "Always allow panel.create for opencode").code == "permissions.changed");
+    CHECK(caliper_host::permission_notice_act(s, 0, "Always allow panel.patch for opencode").ok());
     CHECK(file_rules().empty());
     CHECK(caliper_host::permission_notice(s).empty());
     CHECK_FALSE(s.refresh_permissions());
@@ -3232,8 +3283,8 @@ TEST_CASE("app session: the notice names what another writer changed in agent-pe
     CHECK(s.refresh_permissions());
     CHECK(caliper_host::permission_notice(s) ==
           Notice{{"Side chat: Allow all, was Accept edits", "End"}, {"MCP clients: Read only, was Ask", ""}});
-    CHECK_FALSE(caliper_host::permission_notice_act(s, 1, "MCP clients: Read only, was Ask"));
-    CHECK(caliper_host::permission_notice_act(s, 0, "Side chat: Allow all, was Accept edits"));
+    CHECK(caliper_host::permission_notice_act(s, 1, "MCP clients: Read only, was Ask").code == "permissions.changed");
+    CHECK(caliper_host::permission_notice_act(s, 0, "Side chat: Allow all, was Accept edits").ok());
     CHECK(cb::read_agent_permissions(o.permissions_file).file.chat == cb::AgentMode::ask);
     CHECK(caliper_host::permission_notice(s) == Notice{{"MCP clients: Read only, was Ask", ""}});
     // Dismiss makes the file as read what the person knows; a removal then shows with no button.
@@ -3268,7 +3319,7 @@ TEST_CASE("app session: the notice names what another writer changed in agent-pe
           "A rule of the agent permissions file has an error: Always allow loader.run for claude never applies, "
           "because no rule lets a Python loader, a run start or an instrument library run without a card. The other "
           "rules apply.");
-    CHECK(caliper_host::permission_notice_act(s, 0, code_line));
+    CHECK(caliper_host::permission_notice_act(s, 0, code_line).ok());
     CHECK(file_rules() == std::vector<cb::AgentRule>{{"claude", "panel.patch"}});
     CHECK(caliper_host::permission_save_note(s).empty());
     write_by_hand(R"({"version": 1, "rules": [{"agent": "claude", "command": "panel.patch"},
@@ -3277,7 +3328,7 @@ TEST_CASE("app session: the notice names what another writer changed in agent-pe
     const std::string launch_line =
         "Rule error: Always allow app.launch for MCP clients never applies, because it can start native code";
     CHECK(caliper_host::permission_notice(s) == Notice{{launch_line, "Revoke"}});
-    CHECK(caliper_host::permission_notice_act(s, 0, launch_line));
+    CHECK(caliper_host::permission_notice_act(s, 0, launch_line).ok());
     write_by_hand(R"({"version": 1, "modes": {"mcp": "allow_all"},
                       "rules": [{"agent": "opencode", "command": "panel.patch"}]})");
     CHECK(s.refresh_permissions());
@@ -3293,7 +3344,7 @@ TEST_CASE("app session: the notice names what another writer changed in agent-pe
                            {"MCP clients: Ask, was Allow all", ""},
                            {"Always allow panel.patch for opencode", "Revoke"},
                            {"Removed: Always allow panel.patch for claude", ""}});
-    CHECK_FALSE(caliper_host::permission_notice_act(s, 0, "MCP clients: Allow all, was Ask"));
+    CHECK(caliper_host::permission_notice_act(s, 0, "MCP clients: Allow all, was Ask").code == "permissions.changed");
     // A file with errors grants nothing and leaves the lines as they were,
     // with no Revoke while there is nothing to revoke.
     write_by_hand(R"({"version": 1, "extra": 1})");

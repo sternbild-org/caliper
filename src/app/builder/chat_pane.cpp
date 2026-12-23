@@ -7,6 +7,7 @@
 #include "protocol/caliper_codes.gen.h"
 #include "runtime/blueprint_runtime/blueprint_runtime.h"
 #include "core/names_gen.h"
+#include "runtime/ui/control_press.h"
 #include "runtime/ui/sternbild_theme.h"
 #include "runtime/ui/work_area.h"
 
@@ -253,8 +254,9 @@ struct ChatPane::Impl final : caliper_builder::ChatControl {
             using Action = caliper_builder::Session::WindowAction;
             const auto action = line < session->permission_change().modes.size() ? Action::set_mode : Action::remove_rule;
             session->submit_window_action(action, [s = session, line, text, log = hooks.log] {
-                if (caliper_host::permission_notice_act(*s, line, text) && log) log("permissions notice act", text, "");
-                return caliper_builder::Error{};
+                const auto e = caliper_host::permission_notice_act(*s, line, text);
+                if (!e && log) log("permissions notice act", text, "");
+                return e;
             });
         };
         h.dismiss_permission_notice = [this] {
@@ -415,7 +417,7 @@ float ChatPane::toggle_width() {
 
 bool ChatPane::draw_toggle() {
     const bool was_open = open();
-    const bool clicked = sternbild::key_button("", "Chat");
+    const bool clicked = caliper_ui::pressed("page:chat", sternbild::key_button("", "Chat"));
     if (clicked) toggle();
     if (was_open)   // the pane is open: the toggle is outlined in bronze
         ImGui::GetWindowDrawList()->AddRect(ImGui::GetItemRectMin(), ImGui::GetItemRectMax(), sternbild::col::bronze, 0.0f,
