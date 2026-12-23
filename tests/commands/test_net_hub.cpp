@@ -1648,10 +1648,11 @@ std::unique_ptr<Peer> viewer_at(World& w, const std::string& url) {
 // A producer's HELLO on a connection opened with `url` whose token may only
 // watch: refused as caliper.serve() refuses producers, ERROR `unsupported`
 // and close 4002, and no session appears.
-void publish_refused(World& w, const std::string& url, const std::function<caliper_net::HubStats()>& stats) {
+void publish_refused(const std::string& url, const std::function<caliper_net::HubStats()>& stats) {
     const size_t before = stats().sessions_live + stats().sessions_ended;
     FakeProducer p("clp-watcher", 9);
     REQUIRE(p.connect(url));
+    World w;  // A world of the caller would poll this producer after the return.
     w.add(&p);
     REQUIRE(w.until([&] { return p.closed; }));
     CHECK(p.close_code == CALIPER_NET_CLOSE_ROLE_REFUSED);
@@ -1892,7 +1893,7 @@ TEST_CASE("net/hub 3.1: with stream_access, a watching token sees the data and t
     // Any other token is refused at the upgrade, as a wrong token always was.
     CHECK(upgrade_with(h.url("hub_other_token-0123456789abcdef")) == 403);
     // A watching token may not publish; the full one did, above.
-    publish_refused(w, h.url(watch), [&] { return h.stats(); });
+    publish_refused(h.url(watch), [&] { return h.stats(); });
 }
 
 TEST_CASE("net/hub 3.1: Caliper API's stream: the person's token controls, the mcp and agent tokens watch, and the "
@@ -1923,9 +1924,8 @@ TEST_CASE("net/hub 3.1: Caliper API's stream: the person's token controls, the m
         CHECK(upgrade_with(base + viewer_token) == 403);
         CHECK(upgrade_with(base + "api_wrong_token-0123456789abcdefg") == 403);
         // The API file's token and an agent's may not publish a session.
-        World w;
-        publish_refused(w, base + mcp, [&] { return server.hub_stats(); });
-        publish_refused(w, base + agent, [&] { return server.hub_stats(); });
+        publish_refused(base + mcp, [&] { return server.hub_stats(); });
+        publish_refused(base + agent, [&] { return server.hub_stats(); });
     }
     // A run's script streams in with the person's token; an agent and the API
     // file's token watch it and may not control it, the person may.
