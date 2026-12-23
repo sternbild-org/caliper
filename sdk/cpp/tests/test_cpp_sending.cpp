@@ -1743,7 +1743,7 @@ TEST_CASE("regression: ControlsState::step() periodically broadcasts run.step an
         }
     }
     CHECK(last_step == 18);
-    viewer.close();
+    viewer.wait_closed();
     CHECK(close_done.get() == 18);
     const auto end = sess.last_close();
     REQUIRE(end);
