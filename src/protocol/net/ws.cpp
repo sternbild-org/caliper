@@ -546,7 +546,7 @@ public:
 
     void on_timer(uint64_t now, std::vector<Event>& ev) {
         if (phase_ != Phase::Dead && stalled_write_deadline_ms_ && now >= stalled_write_deadline_ms_) {
-            die(ev, kCloseAbnormal, "the peer stopped reading the socket output");
+            die(ev, kCloseAbnormal, kCauseNotReading);
             return;
         }
         if (phase_ == Phase::Dead || deadline_ms_ == 0 || now < deadline_ms_) return;
@@ -556,12 +556,12 @@ public:
             case Phase::ReadBody: server_bad_head(408, ev); break;
             case Phase::AwaitUpgrade: die(ev, kCloseAbnormal, "upgrade response timed out"); break;
             case Phase::Closing:
-                die(ev, kCloseAbnormal, "the peer did not complete the close");
+                die(ev, kCloseAbnormal, kCauseNoAnswer);
                 break;
             case Phase::Held:
             case Phase::Flush:
                 die(ev, close_code_ ? close_code_ : kCloseAbnormal,
-                    http_output_ ? "the peer stopped reading the HTTP response" : close_reason_);
+                    http_output_ ? "the peer stopped reading the HTTP response" : close_reason_, kCauseNotReading);
                 break;
             default: break;
         }
@@ -743,8 +743,8 @@ public:
             }
             flush(ev);
         }
-        if (close_written_) die(ev, close_code_, close_reason_);
-        else die(ev, kCloseAbnormal, "output aborted");
+        if (close_written_) die(ev, close_code_, close_reason_, kCauseNotAwaited);
+        else die(ev, kCloseAbnormal, kCauseAborted);
     }
 
     // Writes what the socket takes now. Reports Writable when the queue drains,
@@ -788,7 +788,7 @@ public:
                     const std::string why = "send: " + sock_error_text(e);
                     if (!reading_ && cnet_peer_reset(e) && (phase_ == Phase::Open || phase_ == Phase::Closing))
                         read_some(ev);
-                    die(ev, close_code_ ? close_code_ : kCloseAbnormal, why);
+                    die(ev, close_code_ ? close_code_ : kCloseAbnormal, why, sock_error_text(e));
                     return;
                 }
                 o.sent += (size_t)w;
@@ -813,15 +813,15 @@ public:
         }
         if (phase_ == Phase::Flush) {
             ::shutdown(fd_, CNET_SHUT_WR);
-            die(ev, close_code_, close_reason_);
+            die(ev, close_code_, close_reason_, kCauseNotAwaited);
         } else if (phase_ == Phase::Held) {
             deadline_ms_ = 0;   // The owner retains this HTTP connection after its reply.
         }
     }
 
     // Ends the connection now and reports Closed (once, and only for a
-    // connection the owner has heard of).
-    void die(std::vector<Event>& ev, uint16_t code, const std::string& reason) {
+    // connection the owner has heard of). The cause is the reason if it is empty.
+    void die(std::vector<Event>& ev, uint16_t code, const std::string& reason, const std::string& cause = {}) {
         if (phase_ == Phase::Dead) return;
         phase_ = Phase::Dead;
         drop_socket();
@@ -833,7 +833,8 @@ public:
         e.reason = reason;
         e.http_status = http_status_;
         e.initiated_here = initiated_here_;
-        if (initiated_here_) e.requested = CloseRequest{close_code_, close_reason_};
+        if (initiated_here_) e.requested = CloseStatus{close_code_, close_reason_};
+        e.peer_close = close_received_ ? peer_close_ : CloseStatus{kCloseAbnormal, cause.empty() ? reason : cause};
         e.unsent_bytes = discarded_ + out_bytes_;
         if ((close_written_ || http_output_) && !e.unsent_bytes) e.delivery = Delivery::Sent;
         ev.push_back(std::move(e));
@@ -963,9 +964,9 @@ private:
                 if (receipt) receipt->remaining_ = 0;
                 // The peer ended the TCP connection.
                 if (close_received_ || close_sent_)
-                    die(ev, close_code_ ? close_code_ : kCloseNoStatus, close_reason_);
+                    die(ev, close_code_ ? close_code_ : kCloseNoStatus, close_reason_, kCauseNoCloseFrame);
                 else
-                    die(ev, kCloseAbnormal, "the peer closed the connection without a close frame");
+                    die(ev, kCloseAbnormal, kCauseNoCloseFrame);
                 return;
             }
             if (r < 0) {
@@ -973,7 +974,7 @@ private:
                 if (CNET_INTR(e)) continue;   // a signal came first: read again
                 if (receipt) receipt->remaining_ = 0;
                 if (CNET_WOULDBLOCK(e)) return;
-                die(ev, kCloseAbnormal, "recv: " + sock_error_text(e));
+                die(ev, kCloseAbnormal, "recv: " + sock_error_text(e), sock_error_text(e));
                 return;
             }
             last_input_ms_ = monotonic_ms();
@@ -1320,6 +1321,7 @@ private:
             if (!valid_close_code(code)) { fail(kCloseProtocolError, "invalid close code " + std::to_string(code), ev); return; }
         }
         close_received_ = true;
+        peer_close_ = CloseStatus{code, reason};
         if (!close_sent_) {
             // The peer started: echo its code, then end the connection.
             std::string p;
@@ -1390,6 +1392,7 @@ private:
     int peer_close_timeout_ms_;
     uint16_t close_code_ = 0;
     std::string close_reason_;
+    CloseStatus peer_close_;
 
     friend class Server;
     friend class Client;

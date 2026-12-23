@@ -92,7 +92,7 @@ A worker is a thread that an object starts for its own work. The table gives eac
 | Thing | Owner | End Statement Today | End From a Loss or From Time |
 |---|---|---|---|
 | Caliper Net connection | Each peer owns its side (`src/protocol/net/ws.cpp`) | BYE with a reason, then a close frame with a code | A close with no frame is reported as code 1006, which no peer sends. A handshake with no answer for 10 s closes with 4003. A PING with no PONG for 20 s closes with 4004. The viewer treats both as a loss and connects again. Blocked output with no progress for 60 s and a close frame with no answer for 10 s end the socket. |
-| Viewer to a stream or a hub | `NetSourceImpl` | BYE `normal` or `shutdown` from the producer sets the ended state | With `session_ends`, the hub reports `lost` if no BYE arrived. The viewer keeps the last frames and waits for the producer. |
+| Viewer to a stream or a hub | `NetSourceImpl` | BYE `normal`, `cancelled` or `error` with its close code sets the ended state. BYE `shutdown` does not, because the owner of the stream can start again. A hub states the end of a producer in the run list. | With `session_ends`, the hub reports `lost` if no BYE arrived. The viewer keeps the last frames and waits for the producer. |
 | Run connection of a managed run | `ModelRunner`, on its thread (`src/core/runner/run_connection.cpp`) | A close event with the code and the text | None. The exit of the process decides the run, and the close of the connection does not. |
 | Hub at its stop | `Hub` | Close drains each peer. App quit requests abort with `shutdown`. A workspace change requests abort with `replaced` for viewers only. | An abort can lose output. The listener and producers remain active across a workspace change. |
 | Caliper API request | `Server` | The HTTP answer | A call that the frame did not answer in 5,000 ms gets 504. After the frame takes a command, the server waits for the result. A dropped connection releases its event wait. |
@@ -102,13 +102,35 @@ A worker is a thread that an object starts for its own work. The table gives eac
 | Instrument service socket | `Server` in `service_server.cpp` | None | A failed read or a store call past 10,000 ms ends the lane. |
 | Web client connection | `SocketClient` (`sdk/js/client/socket.ts`) | BYE sets the ended state for each reason | Each other close starts a new connection. |
 
-The native sender reports the last connection close in `stats()["last_close"]`. The fields `code` and `reason` give the socket result. When the sender requested the close, `requested_code` and `requested_reason` preserve its first request. The field `delivery` reports `sent` when the socket took all output through the close frame. Otherwise it reports `lost`. The field `unsent_bytes` counts the bytes that did not leave the queue. The peer sends no receipt. A socket loss does not end a run.
+Each sender reports the end of the last connection in `stats()["last_close"]`, with the same fields. The C++ package gives the same facts in `ConnectionEnd`.
+
+| Field | Content |
+|---|---|
+| `id` | The connection number |
+| `requested_code`, `requested_reason` | The first close that the sender requested. Absent when it requested none |
+| `code`, `reason` | The close frame of the peer. Without one, the code is 1006 and the reason is the cause of the end |
+| `initiated_here` | True when the sender started the close |
+| `delivery` | `sent` when the socket took all output through the close frame, and otherwise `lost` |
+| `unsent_bytes` | The bytes that did not leave the queue |
+
+The code 1006 follows RFC 6455 section 7.1.5. With this code, the reason is one of these causes:
+
+- `the peer did not complete the close`: the close interval passed.
+- `the peer stopped reading the socket output`: the write interval passed.
+- `the peer closed the connection without a close frame`: the peer ended its TCP output.
+- `the close did not wait for the peer`: an abort sent its close frame, or the peer sent a broken frame.
+- `output aborted`: an abort discarded the output, and no close frame left.
+- The text of the operating system for a socket error, such as `Connection reset by peer`.
+
+The peer sends no receipt. A socket loss does not end a run. After a socket error, the Python sender counts only the output in its own queue, because asyncio clears its buffer before it reports the error.
+
+A close of a Python stream first takes the server away from the calls of the script. Another thread can continue its training, but its later values do not enter this stream. The close thus sends a fixed amount of work. The pump also takes in each pass only the values that it found at the start of the pass. As a result, it always comes to the requests of the viewers and to the end of the server.
 
 Three liveness rules end the link of a peer that is gone, and both senders apply them. The first is a PING with no PONG (`wire_pong_timeout_ms`). The second is blocked output with no progress (`ws_write_timeout_ms`). The third is a close frame with no answer (`ws_close_timeout_ms`). It is necessary because RFC 6455 section 5.5.1 permits no data message after a close frame, and PING is a data message.
 
-The close interval starts when the last byte left the sender, thus it never limits the delivery. At its end the sender closes the socket and does not cancel the data that left. A peer that reads later still finds BYE and the close frame. The record then has the first request and `sent`, because the socket took all output. The native record also has the code 1006, because the peer did not complete the close.
+The close interval starts when the last byte left the sender, thus it never limits the delivery. At its end the sender closes the socket and does not cancel the data that left. A peer that reads later still finds BYE and the close frame. The record then has the first request, the code 1006 and `sent`, because the socket took all output.
 
-The Python sender examines blocked output one time for each write interval. It thus ends the peer between one and two intervals after the last progress. During a close it reads and drops the messages of the peer, because the close frame of the peer comes after them.
+The Python sender examines blocked output one time for each write interval. It thus ends the peer between one and two intervals after the last progress. During a close it reads and drops the messages of the peer, because the close frame of the peer comes after them. After the close frame of the peer, each sender ends the connection when its output left. A peer that keeps its side open cannot hold it.
 
 ## Teardown Paths
 

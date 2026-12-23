@@ -5,12 +5,15 @@ from __future__ import annotations
 
 import ast
 import asyncio
+import collections
+import errno
 import gc
 import json
 import os
 import select
 import signal
 import socket
+import struct
 import subprocess
 import sys
 import threading
@@ -2652,9 +2655,9 @@ def test_write_interval_ends_a_peer_that_stops_reading(server, viewer_closed, mo
     blocked = []
     drop = _net._Listener._drop
 
-    def record_drop(listener, ws):
+    def record_drop(listener, ws, cause):
         blocked.append(ws.transport.get_write_buffer_size())
-        drop(listener, ws)
+        drop(listener, ws, cause)
 
     monkeypatch.setattr(_net._Listener, "_drop", record_drop)
     big = torch.randn(2048, 2048, device=DEV)
@@ -2670,6 +2673,10 @@ def test_write_interval_ends_a_peer_that_stops_reading(server, viewer_closed, mo
             caliper.show(big, name="big", rate=0)
     assert len(blocked) == 1 and blocked[0] > 0
     assert not server.stats()["connections"]
+    end = server.stats()["last_close"]
+    assert end.pop("unsent_bytes") >= blocked[0]
+    assert end == {"id": end["id"], "code": 1006, "reason": "the peer stopped reading the socket output",
+                   "initiated_here": False, "delivery": "lost"}
 
 
 @pytest.mark.parametrize("mode", ["python"], indirect=True)
@@ -2700,25 +2707,164 @@ def test_write_interval_ends_a_close_that_the_peer_blocks(server, monkeypatch):
 
     run(go())
     end = server.stats()["last_close"]
-    assert end["requested_reason"] == w.BYE_NORMAL
-    assert end["delivery"] == "lost" and end["unsent_bytes"] > 0
+    assert end.pop("unsent_bytes") > 0
+    assert end == {"id": end["id"], "requested_code": 1000, "requested_reason": "normal", "code": 1006,
+                   "reason": "the peer stopped reading the socket output", "initiated_here": True,
+                   "delivery": "lost"}
 
 
-@pytest.mark.parametrize("mode", ["python"], indirect=True)
 def test_close_interval_ends_a_peer_that_never_answers(server, monkeypatch):
     """The peer reads nothing until the server ended the socket. It still finds
-    BYE and the close frame. test_net_ws.cpp has the case of the native sender."""
+    BYE and the close frame. The native sender waits for its close interval."""
     monkeypatch.setattr(_net, "WS_CLOSE_TIMEOUT_MS", 1)
     with RawViewer(server) as viewer:
         viewer.send(w.Hello("viewer"))
         viewer.expect(lambda m: isinstance(m, w.Views) and m.session == server.session, "attached stream list")
         server.close()
         end = server.stats()["last_close"]
-        assert end["requested_reason"] == w.BYE_NORMAL
-        assert end["delivery"] == "sent" and end["unsent_bytes"] == 0
+        assert end == {"id": end["id"], "requested_code": 1000, "requested_reason": "normal", "code": 1006,
+                       "reason": "the peer did not complete the close", "initiated_here": True,
+                       "delivery": "sent", "unsent_bytes": 0}
         assert viewer.expect(lambda m: isinstance(m, w.Bye), "BYE").reason == w.BYE_NORMAL
         assert viewer.next() is None and viewer.close_code == w.CLOSE_NORMAL
         assert viewer.s.recv(1) == b""       # the end of the stream and no reset
+
+
+# The record of each end with no loss, without its connection number. Both senders give the same one.
+NO_CLOSE_FRAME = "the peer closed the connection without a close frame"
+ENDS = {
+    "completed": {"requested_code": 1000, "requested_reason": "normal", "code": 1001, "reason": "answer",
+                  "initiated_here": True, "delivery": "sent", "unsent_bytes": 0},
+    "peer": {"code": 1001, "reason": "the page closed", "initiated_here": False, "delivery": "sent",
+             "unsent_bytes": 0},
+    "lost": {"code": 1006, "reason": NO_CLOSE_FRAME, "initiated_here": False, "delivery": "lost",
+             "unsent_bytes": 0},
+    "reset": {"code": 1006, "reason": os.strerror(errno.ECONNRESET), "initiated_here": False,
+              "delivery": "lost", "unsent_bytes": 0},
+    "pong": {"requested_code": 4004, "requested_reason": "The peer did not answer the ping.", "code": 1006,
+             "reason": NO_CLOSE_FRAME, "initiated_here": True, "delivery": "sent", "unsent_bytes": 0},
+    "abort": {"requested_code": 1001, "requested_reason": "shutdown", "code": 1006,
+              "reason": "the close did not wait for the peer", "initiated_here": True, "delivery": "sent",
+              "unsent_bytes": 0},
+}
+
+
+@pytest.mark.parametrize("end", ENDS)
+def test_last_close_has_one_record_for_each_end(mode, end, monkeypatch, request):
+    if end == "pong":
+        monkeypatch.setattr(w, "PING_INTERVAL_MS", 50)
+        monkeypatch.setattr(w, "PONG_TIMEOUT_MS", 50)
+    server = request.getfixturevalue("server")
+    viewer_closed = request.getfixturevalue("viewer_closed")
+
+    class Viewer(RawViewer):
+        _decode = staticmethod(w.decode) if end == "pong" else RawViewer._decode     # no PONG
+
+    with Viewer(server) as viewer:
+        viewer.send(w.Hello("viewer"))
+        viewer.expect(lambda m: isinstance(m, w.Welcome), "WELCOME")
+        if end != "pong":
+            viewer.expect(lambda m: isinstance(m, w.Views) and m.session == server.session, "attached stream list")
+            viewer.send(w.Ping(7))
+            viewer.expect(lambda m: isinstance(m, w.Pong), "PONG")       # the server has no output left
+        if end == "completed":
+            closing = threading.Thread(target=server.close)
+            closing.start()
+            while viewer.next() is not None:
+                pass
+            viewer.send_close(1001, "answer")
+            closing.join()
+        elif end == "peer":
+            viewer.send_close(1001, "the page closed")       # and keep the TCP connection
+        elif end == "lost":
+            viewer.s.shutdown(socket.SHUT_WR)
+        elif end == "reset":
+            viewer.s.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, struct.pack("ii", 1, 0))
+            viewer.s.close()
+        elif end == "pong":
+            while viewer.next() is not None:
+                pass
+            viewer.s.shutdown(socket.SHUT_WR)                # the peer ends TCP and sends no close frame
+        else:
+            server.abort()
+        viewer_closed.wait()
+        record = server.stats()["last_close"]
+    assert record == {"id": record["id"], **ENDS[end]}
+
+
+@pytest.mark.skipif(not NATIVE, reason="caliper._netio is not built")
+@pytest.mark.parametrize("mode", ["python"], indirect=True)
+def test_both_senders_give_the_same_fields_of_a_close(mode, monkeypatch):
+    fields = []
+    for native in "0", "1":
+        monkeypatch.setenv("CALIPER_NETIO", native)
+        with caliper.serve(port=0) as server, RawViewer(server) as viewer:
+            viewer.send(w.Hello("viewer"))
+            viewer.expect(lambda m: isinstance(m, w.Welcome), "WELCOME")
+            server.abort()
+            fields.append(set(server.stats()["last_close"]))
+    assert fields[0] == fields[1]
+
+
+def test_no_call_reaches_the_ring_after_a_close_starts(server, monkeypatch):
+    """Another thread can continue its training during a close. The sender sends
+    what it had at the start of the close, thus new work cannot hold the end."""
+    x = torch.zeros(4)
+    caliper.series(x.mean(), name="loss")
+    before = server.ring.series["loss"].accepted
+    handed_over = server._handed_over
+    held = threading.Event()
+    trained = threading.Event()
+
+    def hold(busy):
+        held.set()
+        trained.wait()
+        return handed_over(busy)
+
+    monkeypatch.setattr(server, "_handed_over", hold)
+    closer = threading.Thread(target=server.close)
+    closer.start()
+    held.wait()                              # the pump saw the close and has not ended it
+    routed = caliper._series_tap, server._route in caliper._routes
+    caliper.series(x.mean(), name="loss")
+    caliper.series(1.0, name="late")
+    accepted = server.ring.series["loss"].accepted, "late" in server.ring.series
+    trained.set()
+    closer.join()
+    assert routed == (None, False)
+    assert accepted == (before, False)
+    assert server.closed
+
+
+def test_a_pump_pass_takes_only_the_series_values_that_it_found(server, monkeypatch):
+    """Another thread can give a value for each one that the pump takes. A pass must
+    still end, because the pump answers viewers and ends the server between two passes."""
+    class Fed(collections.deque):
+        taken = 0
+
+        def popleft(self):
+            item = super().popleft()
+            self.taken += 1
+            if self.taken < 100:             # a pass without an end stops here and fails below
+                self.append(item)
+            return item
+
+    caliper.series(0.0, name="loss")
+    st = server.ring.series["loss"]
+    pump_series = server.producer._pump_series
+    passes = []
+
+    def counted(state):
+        found, state.q.taken = len(state.q), 0
+        result = pump_series(state)
+        passes.append((found, state.q.taken))
+        return result
+
+    with server.ring.lock:
+        st.q = Fed([(1.0, time.monotonic_ns(), w.STAMP_ABSENT, time.time_ns())])
+        monkeypatch.setattr(server.producer, "_pump_series", counted)
+    server.close()
+    assert passes and all(taken == found for found, taken in passes), passes
 
 
 @pytest.mark.skipif(not NATIVE, reason="caliper._netio is not built")

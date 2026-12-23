@@ -910,16 +910,23 @@ void NetSender::loop() {
         if (event.type == Event::Type::Closed) closed_link(event.conn, event);
 }
 
+static uint16_t goodbye_code(const wire::Bye& bye) {
+    return bye.reason == CALIPER_NET_BYE_NORMAL ? CALIPER_NET_CLOSE_NORMAL : CALIPER_NET_CLOSE_GOING_AWAY;
+}
+
+wire::Bye NetSender::goodbye(const Link& link) const {
+    // A failed encode cannot certify a complete run.
+    if (link.delivery_failed && end_.reason == CALIPER_NET_BYE_NORMAL)
+        return {CALIPER_NET_BYE_ERROR, "The sender could not encode the final data."};
+    return end_;
+}
+
 bool NetSender::finish_link(Link& link) {
     if (link.closing || !xopen(link)) return true;
     if (!abort_ && !(link.upstream && up_abort_) && !pump(link, true)) return false;
     if (link.closing) return true;
-    // A failed encode cannot certify a complete run.
-    auto bye = end_;
-    if (link.delivery_failed && bye.reason == CALIPER_NET_BYE_NORMAL)
-        bye = {CALIPER_NET_BYE_ERROR, "The sender could not encode the final data."};
-    const auto code = bye.reason == CALIPER_NET_BYE_NORMAL ? CALIPER_NET_CLOSE_NORMAL
-                                                           : CALIPER_NET_CLOSE_GOING_AWAY;
+    const auto bye = goodbye(link);
+    const auto code = goodbye_code(bye);
     auto frame = encode_message(bye);
     link.closing = true;
     if (link.upstream) client_->close(code, bye.reason, frame);
@@ -1262,18 +1269,23 @@ void NetSender::closed_link(ConnId id, const Event& result) {
     if (link.helloed) {
         last_close_ = result;
         last_close_->conn = id;
-        // A queued close can fail to reach the peer. Keep the request
-        // distinct from the socket result, including an abnormal loss.
+        // A close can wait for queue space when the connection ends. Its request stands.
+        if (!result.requested && (link.upstream ? up_stop_.load() : stop_.load())) {
+            const auto bye = goodbye(link);
+            last_close_->requested = CloseStatus{goodbye_code(bye), bye.reason};
+            last_close_->initiated_here = true;
+        }
+        // Keep the request of this side distinct from the close of the peer.
         Json info = Json::object();
-        if (result.requested) {
-            info.set("requested_code", result.requested->code);
-            info.set("requested_reason", result.requested->reason);
+        if (last_close_->requested) {
+            info.set("requested_code", last_close_->requested->code);
+            info.set("requested_reason", last_close_->requested->reason);
         }
         info.set("delivery", result.delivery == Delivery::Sent ? "sent" : "lost");
         info.set("unsent_bytes", static_cast<int64_t>(result.unsent_bytes));
-        info.set("code", result.code);
-        info.set("reason", result.reason);
-        info.set("initiated_here", result.initiated_here);
+        info.set("code", result.peer_close.code);
+        info.set("reason", result.peer_close.reason);
+        info.set("initiated_here", last_close_->initiated_here);
         const auto text = info.dump();
         push_ctl("closed", id, std::vector<uint8_t>(text.begin(), text.end()));
     }
