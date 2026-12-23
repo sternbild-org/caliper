@@ -170,7 +170,7 @@ def render_reference(data: dict[str, Any]) -> str:
         "",
         "## Command Callers",
         "",
-        "Each section names the callers that can send the command. The person sends each command with the session token.",
+        "Each section names the callers that can send the command. The person sends each command with the access token.",
         "An agent sends each command that has an MCP tool. Two callers of [Caliper API](../agents/http-api.md) have only the commands of this table.",
         "Each other command from them gets the HTTP status 403.",
         "",
