@@ -196,7 +196,7 @@ void VectorSurface::begin(
     const ImVec2 safe_clip_min = finite_clip ? clip_min : ImVec2(0.0f, 0.0f);
     const ImVec2 safe_clip_max = finite_clip ? clip_max : ImVec2(0.0f, 0.0f);
 
-    dl_ = dl;
+    batch_.begin(dl);
     clip_min_ = safe_clip_min;
     clip_max_ = safe_clip_max;
     origin_ = safe_origin;
@@ -214,8 +214,6 @@ void VectorSurface::begin(
     peak_path_points_ = 0;
     peak_subpaths_ = 0;
     peak_transform_depth_ = 0;
-    vertices_emitted_ = 0;
-    triangles_emitted_ = 0;
 
     transform_stack_.clear();
     root_transform_ = Affine2D::translation(safe_origin.x, safe_origin.y);
@@ -224,8 +222,6 @@ void VectorSurface::begin(
     subpaths_.clear();
     total_path_points_ = 0;
     scratch_subpaths_.clear();
-    batch_verts_.clear();
-    batch_indices_.clear();
     last_emit_source_ = LastEmitSource::None;
     last_emit_was_fill_ = false;
 
@@ -233,42 +229,41 @@ void VectorSurface::begin(
     clip_pushed_ = false;
     clip_stack_base_ = 0;
     entry_cursor_ = DrawListCursor{};
-    if (dl_ != nullptr) {
-        entry_cursor_ = DrawListCursor::capture(*dl_);
+    if (dl != nullptr) {
+        entry_cursor_ = DrawListCursor::capture(*dl);
 
-        if (dl_->CmdBuffer.Size == 0)
-            dl_->AddDrawCmd();
+        if (dl->CmdBuffer.Size == 0)
+            dl->AddDrawCmd();
         const ImVec2 safe_max(
             std::max(safe_clip_min.x, safe_clip_max.x),
             std::max(safe_clip_min.y, safe_clip_max.y));
-        clip_stack_base_ = dl_->_ClipRectStack.Size;
-        const bool intersect = (dl_->_ClipRectStack.Size > 0);
-        dl_->PushClipRect(safe_clip_min, safe_max, intersect);
+        clip_stack_base_ = dl->_ClipRectStack.Size;
+        const bool intersect = (dl->_ClipRectStack.Size > 0);
+        dl->PushClipRect(safe_clip_min, safe_max, intersect);
         clip_pushed_ = true;
     }
 }
 
 void VectorSurface::flush() {
     if (active_)
-        flush_batch();
+        batch_.flush();
 }
 
 std::string VectorSurface::finish() {
-    flush_batch();
+    batch_.flush();
     std::string hit = live_hit_id_;
     unwind();
     return hit;
 }
 
 void VectorSurface::unwind() {
-    batch_verts_.clear();
-    batch_indices_.clear();
-    if (clip_pushed_ && dl_ != nullptr) {
-        if (dl_->_ClipRectStack.Size > clip_stack_base_)
-            dl_->PopClipRect();
+    ImDrawList* const dl = batch_.draw_list();
+    if (clip_pushed_ && dl != nullptr) {
+        if (dl->_ClipRectStack.Size > clip_stack_base_)
+            dl->PopClipRect();
         clip_pushed_ = false;
     }
-    dl_ = nullptr;
+    batch_.end();
     clip_stack_base_ = 0;
     entry_cursor_ = DrawListCursor{};
     active_ = false;
@@ -308,35 +303,34 @@ VectorCheckpoint VectorSurface::checkpoint() const {
 
     cp.live_hit_id = live_hit_id_;
     cp.primitives = primitives_;
-    cp.vertices_emitted = vertices_emitted_;
-    cp.triangles_emitted = triangles_emitted_;
+    cp.emitted = batch_.counts();
     cp.last_error = last_error_;
 
-    cp.draw_list = dl_;
-    if (dl_ != nullptr)
-        cp.cursor = DrawListCursor::capture(*dl_);
+    cp.draw_list = batch_.draw_list();
+    if (cp.draw_list != nullptr)
+        cp.cursor = DrawListCursor::capture(*cp.draw_list);
     return cp;
 }
 
 void VectorSurface::rewind_to(const VectorCheckpoint& cp) {
-    batch_verts_.clear();
-    batch_indices_.clear();
+    batch_.rewind(cp.emitted);
     scratch_subpaths_.clear();
 
+    ImDrawList* const dl = batch_.draw_list();
     if (!cp.active) {
-        if (active_ && dl_ != nullptr)
-            entry_cursor_.restore(*dl_);
-        dl_ = nullptr;
+        if (active_ && dl != nullptr)
+            entry_cursor_.restore(*dl);
+        batch_.end();
         active_ = false;
         clip_pushed_ = false;
         clip_stack_base_ = 0;
         entry_cursor_ = DrawListCursor{};
     } else if (active_) {
-        if (dl_ != nullptr && dl_ == cp.draw_list) {
-            cp.cursor.restore(*dl_);
+        if (dl != nullptr && dl == cp.draw_list) {
+            cp.cursor.restore(*dl);
             clip_stack_base_ = cp.clip_stack_base;
-            clip_pushed_ = cp.clip_pushed && (dl_->_ClipRectStack.Size > clip_stack_base_);
-        } else if (dl_ == nullptr && cp.draw_list == nullptr) {
+            clip_pushed_ = cp.clip_pushed && (dl->_ClipRectStack.Size > clip_stack_base_);
+        } else if (dl == nullptr && cp.draw_list == nullptr) {
             clip_pushed_ = false;
             clip_stack_base_ = 0;
         }
@@ -364,8 +358,6 @@ void VectorSurface::rewind_to(const VectorCheckpoint& cp) {
 
     live_hit_id_ = cp.live_hit_id;
     primitives_ = cp.primitives;
-    vertices_emitted_ = cp.vertices_emitted;
-    triangles_emitted_ = cp.triangles_emitted;
     last_error_ = cp.last_error;
 }
 
@@ -774,55 +766,69 @@ bool VectorSurface::close_path() {
 
 // ---- Batch emission ---------------------------------------------------------
 
-ImVec2 VectorSurface::white_uv() const {
-    if (dl_ != nullptr && dl_->_Data != nullptr)
-        return dl_->_Data->TexUvWhitePixel;
-    return ImVec2(0.0f, 0.0f);
+void TriangleBatch::begin(ImDrawList* list) {
+    drop_waiting();
+    list_ = list;
+    counts_ = Counts{};
 }
 
-float VectorSurface::fringe_scale() const {
-    if (dl_ != nullptr && dl_->_FringeScale > 0.0f)
-        return dl_->_FringeScale;
-    return 1.0f;
-}
-
-void VectorSurface::flush_batch() {
-    if (batch_indices_.empty()) {
-        batch_verts_.clear();
+void TriangleBatch::flush() {
+    if (indices_.empty()) {
+        vertices_.clear();
         return;
     }
-    const std::size_t vtx_count = batch_verts_.size();
-    const std::size_t idx_count = batch_indices_.size();
+    const std::size_t vtx_count = vertices_.size();
+    const std::size_t idx_count = indices_.size();
 
-    if (dl_ != nullptr) {
-        const bool allow_vtx_offset = (dl_->Flags & ImDrawListFlags_AllowVtxOffset) != 0;
+    if (list_ != nullptr) {
+        const bool allow_vtx_offset = (list_->Flags & ImDrawListFlags_AllowVtxOffset) != 0;
         if constexpr (sizeof(ImDrawIdx) == 2) {
             if (!allow_vtx_offset &&
-                static_cast<std::size_t>(dl_->_VtxCurrentIdx) + vtx_count > 65535u) {
-                batch_verts_.clear();
-                batch_indices_.clear();
+                static_cast<std::size_t>(list_->_VtxCurrentIdx) + vtx_count > 65535u) {
+                drop_waiting();
                 return;
             }
         }
-        dl_->PrimReserve(static_cast<int>(idx_count), static_cast<int>(vtx_count));
-        const unsigned int base_idx = dl_->_VtxCurrentIdx;
-        std::memcpy(dl_->_VtxWritePtr, batch_verts_.data(), vtx_count * sizeof(ImDrawVert));
-        dl_->_VtxWritePtr += vtx_count;
+        list_->PrimReserve(static_cast<int>(idx_count), static_cast<int>(vtx_count));
+        const unsigned int base_idx = list_->_VtxCurrentIdx;
+        std::memcpy(list_->_VtxWritePtr, vertices_.data(), vtx_count * sizeof(ImDrawVert));
+        list_->_VtxWritePtr += vtx_count;
 
-        ImDrawIdx* dst_idx = dl_->_IdxWritePtr;
+        ImDrawIdx* dst_idx = list_->_IdxWritePtr;
         for (std::size_t i = 0; i < idx_count; ++i)
-            dst_idx[i] = static_cast<ImDrawIdx>(base_idx + batch_indices_[i]);
-        dl_->_IdxWritePtr += idx_count;
-        dl_->_VtxCurrentIdx += static_cast<unsigned int>(vtx_count);
+            dst_idx[i] = static_cast<ImDrawIdx>(base_idx + indices_[i]);
+        list_->_IdxWritePtr += idx_count;
+        list_->_VtxCurrentIdx += static_cast<unsigned int>(vtx_count);
     }
 
-    vertices_emitted_ += vtx_count;
-    triangles_emitted_ += idx_count / 3;
-    batch_verts_.clear();
-    batch_indices_.clear();
+    counts_.vertices += vtx_count;
+    counts_.triangles += idx_count / 3;
+    drop_waiting();
 }
 
-void VectorSurface::push_tri(
+void TriangleBatch::end() {
+    drop_waiting();
+    list_ = nullptr;
+}
+
+void TriangleBatch::rewind(const Counts& counts) {
+    drop_waiting();
+    counts_ = counts;
+}
+
+ImVec2 TriangleBatch::white_uv() const {
+    if (list_ != nullptr && list_->_Data != nullptr)
+        return list_->_Data->TexUvWhitePixel;
+    return ImVec2(0.0f, 0.0f);
+}
+
+float TriangleBatch::fringe_scale() const {
+    if (list_ != nullptr && list_->_FringeScale > 0.0f)
+        return list_->_FringeScale;
+    return 1.0f;
+}
+
+void TriangleBatch::push_tri(
     ImVec2 p0,
     ImU32 c0,
     ImVec2 p1,
@@ -832,20 +838,20 @@ void VectorSurface::push_tri(
     ImVec2 uv) {
     if (!is_finite_pt(p0.x, p0.y) || !is_finite_pt(p1.x, p1.y) || !is_finite_pt(p2.x, p2.y))
         return;
-    if ((batch_indices_.size() / 3) + 1 > vector_limits::kVectorBatchTrianglesMax ||
-        batch_verts_.size() + 3 > kBatchVerticesMax) {
-        flush_batch();
+    if ((indices_.size() / 3) + 1 > vector_limits::kVectorBatchTrianglesMax ||
+        vertices_.size() + 3 > kBatchVerticesMax) {
+        flush();
     }
-    const std::uint16_t base = static_cast<std::uint16_t>(batch_verts_.size());
-    batch_verts_.push_back(ImDrawVert{p0, uv, c0});
-    batch_verts_.push_back(ImDrawVert{p1, uv, c1});
-    batch_verts_.push_back(ImDrawVert{p2, uv, c2});
-    batch_indices_.push_back(base);
-    batch_indices_.push_back(static_cast<std::uint16_t>(base + 1));
-    batch_indices_.push_back(static_cast<std::uint16_t>(base + 2));
+    const std::uint16_t base = static_cast<std::uint16_t>(vertices_.size());
+    vertices_.push_back(ImDrawVert{p0, uv, c0});
+    vertices_.push_back(ImDrawVert{p1, uv, c1});
+    vertices_.push_back(ImDrawVert{p2, uv, c2});
+    indices_.push_back(base);
+    indices_.push_back(static_cast<std::uint16_t>(base + 1));
+    indices_.push_back(static_cast<std::uint16_t>(base + 2));
 }
 
-void VectorSurface::push_quad(
+void TriangleBatch::push_quad(
     ImVec2 p0,
     ImU32 c0,
     ImVec2 p1,
@@ -859,24 +865,24 @@ void VectorSurface::push_quad(
         !is_finite_pt(p2.x, p2.y) || !is_finite_pt(p3.x, p3.y)) {
         return;
     }
-    if ((batch_indices_.size() / 3) + 2 > vector_limits::kVectorBatchTrianglesMax ||
-        batch_verts_.size() + 4 > kBatchVerticesMax) {
-        flush_batch();
+    if ((indices_.size() / 3) + 2 > vector_limits::kVectorBatchTrianglesMax ||
+        vertices_.size() + 4 > kBatchVerticesMax) {
+        flush();
     }
-    const std::uint16_t base = static_cast<std::uint16_t>(batch_verts_.size());
-    batch_verts_.push_back(ImDrawVert{p0, uv, c0});
-    batch_verts_.push_back(ImDrawVert{p1, uv, c1});
-    batch_verts_.push_back(ImDrawVert{p2, uv, c2});
-    batch_verts_.push_back(ImDrawVert{p3, uv, c3});
-    batch_indices_.push_back(base);
-    batch_indices_.push_back(static_cast<std::uint16_t>(base + 1));
-    batch_indices_.push_back(static_cast<std::uint16_t>(base + 2));
-    batch_indices_.push_back(base);
-    batch_indices_.push_back(static_cast<std::uint16_t>(base + 2));
-    batch_indices_.push_back(static_cast<std::uint16_t>(base + 3));
+    const std::uint16_t base = static_cast<std::uint16_t>(vertices_.size());
+    vertices_.push_back(ImDrawVert{p0, uv, c0});
+    vertices_.push_back(ImDrawVert{p1, uv, c1});
+    vertices_.push_back(ImDrawVert{p2, uv, c2});
+    vertices_.push_back(ImDrawVert{p3, uv, c3});
+    indices_.push_back(base);
+    indices_.push_back(static_cast<std::uint16_t>(base + 1));
+    indices_.push_back(static_cast<std::uint16_t>(base + 2));
+    indices_.push_back(base);
+    indices_.push_back(static_cast<std::uint16_t>(base + 2));
+    indices_.push_back(static_cast<std::uint16_t>(base + 3));
 }
 
-void VectorSurface::push_textured_quad(
+void TriangleBatch::push_textured_quad(
     ImVec2 p0,
     ImVec2 uv0,
     ImVec2 p1,
@@ -890,21 +896,26 @@ void VectorSurface::push_textured_quad(
         !is_finite_pt(p2.x, p2.y) || !is_finite_pt(p3.x, p3.y)) {
         return;
     }
-    if ((batch_indices_.size() / 3) + 2 > vector_limits::kVectorBatchTrianglesMax ||
-        batch_verts_.size() + 4 > kBatchVerticesMax) {
-        flush_batch();
+    if ((indices_.size() / 3) + 2 > vector_limits::kVectorBatchTrianglesMax ||
+        vertices_.size() + 4 > kBatchVerticesMax) {
+        flush();
     }
-    const std::uint16_t base = static_cast<std::uint16_t>(batch_verts_.size());
-    batch_verts_.push_back(ImDrawVert{p0, uv0, col});
-    batch_verts_.push_back(ImDrawVert{p1, uv1, col});
-    batch_verts_.push_back(ImDrawVert{p2, uv2, col});
-    batch_verts_.push_back(ImDrawVert{p3, uv3, col});
-    batch_indices_.push_back(base);
-    batch_indices_.push_back(static_cast<std::uint16_t>(base + 1));
-    batch_indices_.push_back(static_cast<std::uint16_t>(base + 2));
-    batch_indices_.push_back(base);
-    batch_indices_.push_back(static_cast<std::uint16_t>(base + 2));
-    batch_indices_.push_back(static_cast<std::uint16_t>(base + 3));
+    const std::uint16_t base = static_cast<std::uint16_t>(vertices_.size());
+    vertices_.push_back(ImDrawVert{p0, uv0, col});
+    vertices_.push_back(ImDrawVert{p1, uv1, col});
+    vertices_.push_back(ImDrawVert{p2, uv2, col});
+    vertices_.push_back(ImDrawVert{p3, uv3, col});
+    indices_.push_back(base);
+    indices_.push_back(static_cast<std::uint16_t>(base + 1));
+    indices_.push_back(static_cast<std::uint16_t>(base + 2));
+    indices_.push_back(base);
+    indices_.push_back(static_cast<std::uint16_t>(base + 2));
+    indices_.push_back(static_cast<std::uint16_t>(base + 3));
+}
+
+void TriangleBatch::drop_waiting() {
+    vertices_.clear();
+    indices_.clear();
 }
 
 // ---- Fill emission ----------------------------------------------------------
@@ -1013,10 +1024,10 @@ bool VectorSurface::emit_fill(
         contours[i].parent_outer = best_parent;
     }
 
-    const ImVec2 uv = white_uv();
+    const ImVec2 uv = batch_.white_uv();
     const ImU32 col = static_cast<ImU32>(rgba8);
     const ImU32 col_trans = color_transparent(rgba8);
-    const float aa = opts.anti_aliased ? fringe_scale() : 0.0f;
+    const float aa = opts.anti_aliased ? batch_.fringe_scale() : 0.0f;
 
     auto emit_contour_aa_fringe = [&](const std::vector<ImVec2>& ring) {
         if (aa <= 0.0f || ring.size() < 3)
@@ -1053,7 +1064,7 @@ bool VectorSurface::emit_fill(
         }
         for (std::size_t i = 0; i < rn; ++i) {
             const std::size_t j = (i + 1) % rn;
-            push_quad(ring[i], col, ring[j], col, outer_pts[j], col_trans, outer_pts[i], col_trans, uv);
+            batch_.push_quad(ring[i], col, ring[j], col, outer_pts[j], col_trans, outer_pts[i], col_trans, uv);
         }
     };
 
@@ -1114,10 +1125,10 @@ bool VectorSurface::emit_fill(
         tris.clear();
         triangulate_simple_cw(merged, tris);
         for (const TriIndex& t : tris)
-            push_tri(merged[t.i0], col, merged[t.i1], col, merged[t.i2], col, uv);
+            batch_.push_tri(merged[t.i0], col, merged[t.i1], col, merged[t.i2], col, uv);
     }
 
-    flush_batch();
+    batch_.flush();
     return hit;
 }
 
@@ -1179,7 +1190,7 @@ void VectorSurface::emit_stroke_geometry(
         return;
 
     const float half_w = 0.5f * geom_width;
-    const float aa = opts.anti_aliased ? fringe_scale() : 0.0f;
+    const float aa = opts.anti_aliased ? batch_.fringe_scale() : 0.0f;
     const float r_in = std::max(0.0f, half_w - 0.5f * aa);
     const float r_out = half_w + 0.5f * aa;
     if (!std::isfinite(r_in) || !std::isfinite(r_out))
@@ -1188,7 +1199,7 @@ void VectorSurface::emit_stroke_geometry(
         ? std::max(1.0f, opts.miter_limit)
         : 4.0f;
     const ImU32 col_trans = color_transparent(draw_col);
-    const ImVec2 uv = white_uv();
+    const ImVec2 uv = batch_.white_uv();
 
     auto emit_round_fan = [&](ImVec2 center, ImVec2 pivot, ImVec2 dir0, float sweep_angle) {
         if (!is_finite_pt(center.x, center.y) || !is_finite_pt(pivot.x, pivot.y))
@@ -1202,9 +1213,9 @@ void VectorSurface::emit_stroke_geometry(
             const ImVec2 end_dir = rotate_vec(dir0, sweep_angle);
             const ImVec2 end_in = vec_add(center, vec_mul(end_dir, r_in));
             if (is_finite_pt(prev_in.x, prev_in.y))
-                push_tri(pivot, draw_col, center, draw_col, prev_in, draw_col, uv);
+                batch_.push_tri(pivot, draw_col, center, draw_col, prev_in, draw_col, uv);
             if (is_finite_pt(end_in.x, end_in.y))
-                push_tri(pivot, draw_col, end_in, draw_col, center, draw_col, uv);
+                batch_.push_tri(pivot, draw_col, end_in, draw_col, center, draw_col, uv);
         }
 
         for (int s = 1; s <= steps; ++s) {
@@ -1213,14 +1224,14 @@ void VectorSurface::emit_stroke_geometry(
             const ImVec2 cur_in = vec_add(center, vec_mul(cur_dir, r_in));
             const ImVec2 cur_out = vec_add(center, vec_mul(cur_dir, r_out));
             if (r_in > 0.0f && is_finite_pt(prev_in.x, prev_in.y) && is_finite_pt(cur_in.x, cur_in.y))
-                push_tri(center, draw_col, prev_in, draw_col, cur_in, draw_col, uv);
+                batch_.push_tri(center, draw_col, prev_in, draw_col, cur_in, draw_col, uv);
             if (aa > 0.0f && is_finite_pt(prev_out.x, prev_out.y) && is_finite_pt(cur_out.x, cur_out.y)) {
                 if (r_in > 0.0f && is_finite_pt(prev_in.x, prev_in.y) && is_finite_pt(cur_in.x, cur_in.y)) {
-                    push_quad(
+                    batch_.push_quad(
                         prev_in, draw_col, cur_in, draw_col,
                         cur_out, col_trans, prev_out, col_trans, uv);
                 } else {
-                    push_tri(center, draw_col, prev_out, col_trans, cur_out, col_trans, uv);
+                    batch_.push_tri(center, draw_col, prev_out, col_trans, cur_out, col_trans, uv);
                 }
             }
             prev_dir = cur_dir;
@@ -1244,13 +1255,13 @@ void VectorSurface::emit_stroke_geometry(
             return;
         }
         if (r_in > 0.0f) {
-            push_quad(cl, draw_col, cr, draw_col, er, col_trans, el, col_trans, uv);
-            push_tri(cl, draw_col, al, col_trans, el, col_trans, uv);
-            push_tri(cr, draw_col, er, col_trans, ar, col_trans, uv);
+            batch_.push_quad(cl, draw_col, cr, draw_col, er, col_trans, el, col_trans, uv);
+            batch_.push_tri(cl, draw_col, al, col_trans, el, col_trans, uv);
+            batch_.push_tri(cr, draw_col, er, col_trans, ar, col_trans, uv);
         } else {
-            push_tri(p_core, draw_col, al, col_trans, el, col_trans, uv);
-            push_tri(p_core, draw_col, el, col_trans, er, col_trans, uv);
-            push_tri(p_core, draw_col, er, col_trans, ar, col_trans, uv);
+            batch_.push_tri(p_core, draw_col, al, col_trans, el, col_trans, uv);
+            batch_.push_tri(p_core, draw_col, el, col_trans, er, col_trans, uv);
+            batch_.push_tri(p_core, draw_col, er, col_trans, ar, col_trans, uv);
         }
     };
 
@@ -1282,16 +1293,16 @@ void VectorSurface::emit_stroke_geometry(
                 const ImVec2 p2(c.x + r_in, c.y + r_in);
                 const ImVec2 p3(c.x - r_in, c.y + r_in);
                 if (r_in > 0.0f)
-                    push_quad(p0, draw_col, p1, draw_col, p2, draw_col, p3, draw_col, uv);
+                    batch_.push_quad(p0, draw_col, p1, draw_col, p2, draw_col, p3, draw_col, uv);
                 if (aa > 0.0f) {
                     const ImVec2 q0(c.x - r_out, c.y - r_out);
                     const ImVec2 q1(c.x + r_out, c.y - r_out);
                     const ImVec2 q2(c.x + r_out, c.y + r_out);
                     const ImVec2 q3(c.x - r_out, c.y + r_out);
-                    push_quad(p0, draw_col, p1, draw_col, q1, col_trans, q0, col_trans, uv);
-                    push_quad(p1, draw_col, p2, draw_col, q2, col_trans, q1, col_trans, uv);
-                    push_quad(p2, draw_col, p3, draw_col, q3, col_trans, q2, col_trans, uv);
-                    push_quad(p3, draw_col, p0, draw_col, q0, col_trans, q3, col_trans, uv);
+                    batch_.push_quad(p0, draw_col, p1, draw_col, q1, col_trans, q0, col_trans, uv);
+                    batch_.push_quad(p1, draw_col, p2, draw_col, q2, col_trans, q1, col_trans, uv);
+                    batch_.push_quad(p2, draw_col, p3, draw_col, q3, col_trans, q2, col_trans, uv);
+                    batch_.push_quad(p3, draw_col, p0, draw_col, q0, col_trans, q3, col_trans, uv);
                 }
             }
             continue;
@@ -1479,7 +1490,7 @@ void VectorSurface::emit_stroke_geometry(
                     is_finite_pt(pivot.x, pivot.y) &&
                     is_finite_pt(arr_out_core.x, arr_out_core.y) &&
                     is_finite_pt(dep_out_core.x, dep_out_core.y)) {
-                    push_tri(pivot, draw_col, arr_out_core, draw_col, dep_out_core, draw_col, uv);
+                    batch_.push_tri(pivot, draw_col, arr_out_core, draw_col, dep_out_core, draw_col, uv);
                 }
 
                 if (aa > 0.0f &&
@@ -1493,25 +1504,25 @@ void VectorSurface::emit_stroke_geometry(
                             if (r_in > 0.0f &&
                                 is_finite_pt(arr_out_core.x, arr_out_core.y) &&
                                 is_finite_pt(dep_out_core.x, dep_out_core.y)) {
-                                push_quad(
+                                batch_.push_quad(
                                     arr_out_core, draw_col, dep_out_core, draw_col,
                                     tip_d, col_trans, tip_a, col_trans, uv);
-                                push_tri(arr_out_core, draw_col, arr_out_aa, col_trans, tip_a, col_trans, uv);
-                                push_tri(dep_out_core, draw_col, tip_d, col_trans, dep_out_aa, col_trans, uv);
+                                batch_.push_tri(arr_out_core, draw_col, arr_out_aa, col_trans, tip_a, col_trans, uv);
+                                batch_.push_tri(dep_out_core, draw_col, tip_d, col_trans, dep_out_aa, col_trans, uv);
                             } else {
-                                push_tri(v, draw_col, arr_out_aa, col_trans, tip_a, col_trans, uv);
-                                push_tri(v, draw_col, tip_a, col_trans, tip_d, col_trans, uv);
-                                push_tri(v, draw_col, tip_d, col_trans, dep_out_aa, col_trans, uv);
+                                batch_.push_tri(v, draw_col, arr_out_aa, col_trans, tip_a, col_trans, uv);
+                                batch_.push_tri(v, draw_col, tip_a, col_trans, tip_d, col_trans, uv);
+                                batch_.push_tri(v, draw_col, tip_d, col_trans, dep_out_aa, col_trans, uv);
                             }
                         }
                     } else if (r_in > 0.0f &&
                                is_finite_pt(arr_out_core.x, arr_out_core.y) &&
                                is_finite_pt(dep_out_core.x, dep_out_core.y)) {
-                        push_quad(
+                        batch_.push_quad(
                             arr_out_core, draw_col, dep_out_core, draw_col,
                             dep_out_aa, col_trans, arr_out_aa, col_trans, uv);
                     } else {
-                        push_tri(v, draw_col, arr_out_aa, col_trans, dep_out_aa, col_trans, uv);
+                        batch_.push_tri(v, draw_col, arr_out_aa, col_trans, dep_out_aa, col_trans, uv);
                     }
                 }
             }
@@ -1544,22 +1555,22 @@ void VectorSurface::emit_stroke_geometry(
             const VertexAnchors& a = anchors[i];
             const VertexAnchors& b = anchors[(i + 1) % n];
             if (r_in > 0.0f) {
-                push_quad(
+                batch_.push_quad(
                     a.dep_l_in, draw_col, b.arr_l_in, draw_col,
                     b.arr_r_in, draw_col, a.dep_r_in, draw_col, uv);
             }
             if (aa > 0.0f) {
-                push_quad(
+                batch_.push_quad(
                     a.dep_l_in, draw_col, b.arr_l_in, draw_col,
                     b.arr_l_out, col_trans, a.dep_l_out, col_trans, uv);
-                push_quad(
+                batch_.push_quad(
                     a.dep_r_in, draw_col, b.arr_r_in, draw_col,
                     b.arr_r_out, col_trans, a.dep_r_out, col_trans, uv);
             }
         }
     }
 
-    flush_batch();
+    batch_.flush();
 }
 
 void VectorSurface::emit_highlight_last(
@@ -1985,17 +1996,18 @@ void VectorSurface::resolve_font(
     const TextOptions& opts,
     ImFont** out_font,
     float* out_size) const {
+    const ImDrawList* const dl = batch_.draw_list();
     ImFont* font = opts.font;
-    if (!font && dl_ != nullptr && dl_->_Data != nullptr)
-        font = dl_->_Data->Font;
+    if (!font && dl != nullptr && dl->_Data != nullptr)
+        font = dl->_Data->Font;
     if (!font && ImGui::GetCurrentContext() != nullptr)
         font = ImGui::GetFont();
 
     float font_size = (std::isfinite(opts.font_size) && opts.font_size > 0.0f)
         ? opts.font_size
         : 0.0f;
-    if (font_size <= 0.0f && dl_ != nullptr && dl_->_Data != nullptr && dl_->_Data->FontSize > 0.0f)
-        font_size = dl_->_Data->FontSize;
+    if (font_size <= 0.0f && dl != nullptr && dl->_Data != nullptr && dl->_Data->FontSize > 0.0f)
+        font_size = dl->_Data->FontSize;
     if (font_size <= 0.0f && ImGui::GetCurrentContext() != nullptr && ImGui::GetFontSize() > 0.0f)
         font_size = ImGui::GetFontSize();
     if (font_size <= 0.0f && font != nullptr && font->LegacySize > 0.0f)
@@ -2171,11 +2183,12 @@ bool VectorSurface::draw_text(
         return current_transform_.apply(lx, ly);
     };
 
+    ImDrawList* const dl = batch_.draw_list();
     const bool push_tex =
-        (dl_ != nullptr && font->OwnerAtlas != nullptr &&
-         dl_->_CmdHeader.TexRef != font->OwnerAtlas->TexRef);
+        (dl != nullptr && font->OwnerAtlas != nullptr &&
+         dl->_CmdHeader.TexRef != font->OwnerAtlas->TexRef);
     ScopedDrawListTexture tex_guard(
-        push_tex ? dl_ : nullptr,
+        push_tex ? dl : nullptr,
         push_tex ? font->OwnerAtlas->TexRef : ImTextureRef());
 
     const ImU32 col = static_cast<ImU32>(rgba8);
@@ -2216,7 +2229,7 @@ bool VectorSurface::draw_text(
                 if (is_finite_pt(q0.x, q0.y) && is_finite_pt(q1.x, q1.y) &&
                     is_finite_pt(q2.x, q2.y) && is_finite_pt(q3.x, q3.y)) {
                     const ImU32 gcol = glyph->Colored ? col_untinted : col;
-                    push_textured_quad(
+                    batch_.push_textured_quad(
                         q0, ImVec2(glyph->U0, glyph->V0),
                         q1, ImVec2(glyph->U1, glyph->V0),
                         q2, ImVec2(glyph->U1, glyph->V1),
@@ -2228,7 +2241,7 @@ bool VectorSurface::draw_text(
         pen_x += glyph->AdvanceX * scale;
     }
 
-    flush_batch();
+    batch_.flush();
     return hit;
 }
 

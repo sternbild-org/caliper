@@ -62,6 +62,75 @@ struct TextOptions {
     bool test_hit = false;
 };
 
+// The triangles that wait for the draw list, and the counts of all triangles that the batch gave to it. The batch borrows
+// the list from `begin` to `end`. With a null list it counts the triangles and draws nothing.
+class TriangleBatch {
+public:
+    struct Counts {
+        std::size_t vertices = 0;
+        std::size_t triangles = 0;
+    };
+
+    TriangleBatch() = default;
+    TriangleBatch(const TriangleBatch&) = delete;
+    TriangleBatch& operator=(const TriangleBatch&) = delete;
+
+    // Starts with no triangles and counts of zero.
+    void begin(ImDrawList* list);
+    // Gives the waiting triangles to the list. A list with 16-bit indices and no vertex offset refuses vertices above
+    // 65535. The batch then drops the triangles and does not count them.
+    void flush();
+    // Drops the waiting triangles and gives the list back. The counts stay readable.
+    void end();
+    // Drops the waiting triangles and sets the counts of an earlier moment.
+    void rewind(const Counts& counts);
+
+    ImDrawList* draw_list() const { return list_; }
+    const Counts& counts() const { return counts_; }
+
+    // The texture coordinate of a solid color, and the width of an anti-aliased edge in pixels.
+    ImVec2 white_uv() const;
+    float fringe_scale() const;
+
+    // Each shape with a corner that is not finite is dropped. A full batch flushes before it takes the next shape.
+    void push_tri(
+        ImVec2 p0,
+        ImU32 c0,
+        ImVec2 p1,
+        ImU32 c1,
+        ImVec2 p2,
+        ImU32 c2,
+        ImVec2 uv);
+    void push_quad(
+        ImVec2 p0,
+        ImU32 c0,
+        ImVec2 p1,
+        ImU32 c1,
+        ImVec2 p2,
+        ImU32 c2,
+        ImVec2 p3,
+        ImU32 c3,
+        ImVec2 uv);
+    void push_textured_quad(
+        ImVec2 p0,
+        ImVec2 uv0,
+        ImVec2 p1,
+        ImVec2 uv1,
+        ImVec2 p2,
+        ImVec2 uv2,
+        ImVec2 p3,
+        ImVec2 uv3,
+        ImU32 col);
+
+private:
+    void drop_waiting();
+
+    ImDrawList* list_ = nullptr;
+    std::vector<ImDrawVert> vertices_;
+    std::vector<std::uint16_t> indices_;
+    Counts counts_;
+};
+
 struct VectorCheckpoint {
     bool active = false;
     bool clip_pushed = false;
@@ -84,8 +153,7 @@ struct VectorCheckpoint {
 
     std::string live_hit_id;
     std::size_t primitives = 0;
-    std::size_t vertices_emitted = 0;
-    std::size_t triangles_emitted = 0;
+    TriangleBatch::Counts emitted;
     std::string last_error;
 
     // The cursor belongs to `draw_list` and has no meaning when that is null.
@@ -287,7 +355,7 @@ public:
         float ring_width = 2.0f,
         float halo_width = 6.0f);
 
-    ImDrawList* draw_list() const { return dl_; }
+    ImDrawList* draw_list() const { return batch_.draw_list(); }
 
     // Per-frame telemetry and error reporting
     const std::string& live_hit_id() const { return live_hit_id_; }
@@ -296,8 +364,8 @@ public:
     std::size_t peak_path_points() const { return peak_path_points_; }
     std::size_t peak_subpaths() const { return peak_subpaths_; }
     std::size_t peak_transform_depth() const { return peak_transform_depth_; }
-    std::size_t vertices_emitted() const { return vertices_emitted_; }
-    std::size_t triangles_emitted() const { return triangles_emitted_; }
+    std::size_t vertices_emitted() const { return batch_.counts().vertices; }
+    std::size_t triangles_emitted() const { return batch_.counts().triangles; }
     bool has_error() const { return !last_error_.empty(); }
     const std::string& last_error() const { return last_error_; }
     void clear_error() { last_error_.clear(); }
@@ -348,45 +416,13 @@ private:
         const StrokeOptions& opts,
         bool force_close_polys);
 
-    ImVec2 white_uv() const;
-    float fringe_scale() const;
     void resolve_font(const TextOptions& opts, ImFont** out_font, float* out_size) const;
 
-    void flush_batch();
-    void push_tri(
-        ImVec2 p0,
-        ImU32 c0,
-        ImVec2 p1,
-        ImU32 c1,
-        ImVec2 p2,
-        ImU32 c2,
-        ImVec2 uv);
-    void push_quad(
-        ImVec2 p0,
-        ImU32 c0,
-        ImVec2 p1,
-        ImU32 c1,
-        ImVec2 p2,
-        ImU32 c2,
-        ImVec2 p3,
-        ImU32 c3,
-        ImVec2 uv);
-    void push_textured_quad(
-        ImVec2 p0,
-        ImVec2 uv0,
-        ImVec2 p1,
-        ImVec2 uv1,
-        ImVec2 p2,
-        ImVec2 uv2,
-        ImVec2 p3,
-        ImVec2 uv3,
-        ImU32 col);
-
-    ImDrawList* dl_ = nullptr;
+    TriangleBatch batch_;
     bool active_ = false;
     bool clip_pushed_ = false;
     int clip_stack_base_ = 0;
-    // Where the list of the caller stood at `begin`. It has no meaning when `dl_` is null.
+    // Where the list of the caller stood at `begin`. It has no meaning when the batch has no list.
     DrawListCursor entry_cursor_;
     ImVec2 clip_min_{0.0f, 0.0f};
     ImVec2 clip_max_{0.0f, 0.0f};
@@ -404,9 +440,6 @@ private:
     std::size_t total_path_points_ = 0;
 
     std::vector<Subpath> scratch_subpaths_;
-    std::vector<ImDrawVert> batch_verts_;
-    std::vector<std::uint16_t> batch_indices_;
-
 
     enum class LastEmitSource : std::uint8_t { None, Subpaths, Scratch, TextBox };
     LastEmitSource last_emit_source_ = LastEmitSource::None;
@@ -417,8 +450,6 @@ private:
     std::size_t peak_path_points_ = 0;
     std::size_t peak_subpaths_ = 0;
     std::size_t peak_transform_depth_ = 0;
-    std::size_t vertices_emitted_ = 0;
-    std::size_t triangles_emitted_ = 0;
     std::string last_error_;
 };
 
