@@ -200,8 +200,6 @@ Caliper does not read `CALIPER_API_TOKEN`. The shell examples in [Caliper API](.
 | `CALIPER_TEST_LIVE_POSIX_EXE` | `path` | Unset | Names the `caliper_live_posix_tests` executable that the CUDA cases of `sdk/python/tests/test_live_run.py` launch as a CPU session reader. |
 | `CALIPER_TEST_INSTRUMENTS` | `path` | Unset | Names the folder of built test instruments that app integration tests pass to Caliper App. When unset, those tests skip. |
 | `CALIPER_TEST_INFERENCE_HOLD` | `path` | Unset | Names a sentinel file that pauses `src/core/runner/tests/inference_probe.py` until the native runner test deletes that file. |
-| `CALIPER_TEST_MODES_SHOTS` | `path` | Unset | Sets the output folder where `src/app/builder/tests/test_chat_app.cpp` copies mode-capture PNG screenshots from its agent-modes case. |
-| `CALIPER_TEST_MODES_SIZE` | `string` | `960x600` | Sets the `WxH` window size for the agent-modes case in `src/app/builder/tests/test_chat_app.cpp`. |
 | `CALIPER_TEST_SHOTS` | `path` | Unset | Sets the output folder where `caliper_live_views_tests` and `tests/interface/test_app_live.cpp` write PNG screenshots. |
 | `CALIPER_TEST_UPDATE_GALLERY` | `bool` | `0` | Set to `1` to regenerate the reference PNG images in `tests/support/gallery/` across `caliper_blueprint_runtime_gpu`, `caliper_blueprint_runtime_gpu_gallery`, and `caliper_blueprint_runtime_gpu_exemplars`. |
 | `CALIPER_TEST_WINDOW` | `string` | Unset | Sets the `WxH` window size that `tests/interface/test_app_live.cpp` passes to `CALIPER_WINDOW_SIZE`. |

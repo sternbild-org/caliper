@@ -118,6 +118,7 @@
 //   drop <path> ...      files dropped on the window, through the app's drop
 //                        callback's own function (a hidden window receives no
 //                        real drop)
+//   catalog <id>         wait for the entry in the session catalog
 //   pane source <key>    wait until the builder lists that source and no
 //                        import runs
 //   pane focus <panel>   wait until the builder's focused panel is <panel>
@@ -246,6 +247,7 @@
 #include "app/builder/agent_settings.h"
 #include "app/builder/builder_pane.h"
 
+#include <core/catalog/catalog.h>
 #include <core/session/session.h>
 #endif
 
@@ -443,6 +445,10 @@ public:
                     return widget.kind == "canvas" && widget.label == "digit_pad";
                 });
             }
+        }
+        if (s.verb == "catalog") {
+            // A live page can open before the first source publication.
+            if (auto* session = app.session()) draw_.listed = session->catalog().describe(s.arg).entry.has_value();
         }
         if (s.verb == "pane") {
             if (auto* b = page.builder()) {
@@ -1117,8 +1123,12 @@ public:
             }
             return;
         }
-        if (s.verb == "pane") {
+        if (s.verb == "pane" || s.verb == "catalog") {
 #if CALIPER_WITH_BUILDER
+            if (s.verb == "catalog") {
+                if (!draw_.listed) return patience("the catalog has no " + s.arg);
+                return next("catalog " + s.arg);
+            }
             std::stringstream words(s.arg);
             std::string what, arg;
             words >> what >> arg;
@@ -1134,7 +1144,7 @@ public:
                 error_ = "unknown pane step " + what;
             }
 #else
-            error_ = "pane: the builder is not in this build";
+            error_ = s.verb + ": the builder is not in this build";
 #endif
             return;
         }
