@@ -336,8 +336,7 @@ set_target_properties(caliper_login_shell_tests PROPERTIES CXX_STANDARD 17 CXX_S
 add_test(NAME caliper_login_shell COMMAND caliper_login_shell_tests --test-suite-exclude=nightly)
 set_tests_properties(caliper_login_shell PROPERTIES LABELS "cli;packaging" TIMEOUT 0)
 
-# The Linux stack reporter of the long-test notice has its own process, because the reporter
-# takes the SIGURG handler one time for each process.
+# The Linux stack test redirects the output of the process-wide signal handler.
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     add_executable(caliper_thread_stacks_tests support/test_main.cpp commands/test_thread_stacks.cpp)
     target_include_directories(caliper_thread_stacks_tests PRIVATE ${CMAKE_SOURCE_DIR}/src)

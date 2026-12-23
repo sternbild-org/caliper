@@ -167,11 +167,15 @@ void trace_here(int, siginfo_t* info, void*) {
     errno = saved;
 }
 
+// The workspace lock needs SIGURG for cancellation. Linux ignores SIGWINCH
+// by default, and trace_here accepts only signals from our own threads.
+constexpr int kStackSignal = SIGWINCH;
+
 // Start one reader on the first long case. A thread can exit or block
-// SIGURG. Never wait for a particular thread or a particular trace count.
+// the signal. Never wait for a particular thread or a particular trace count.
 bool start_stack_reader() {
     struct sigaction previous{}, action{};
-    if (sigaction(SIGURG, nullptr, &previous) != 0 || previous.sa_handler != SIG_DFL) return false;
+    if (sigaction(kStackSignal, nullptr, &previous) != 0 || previous.sa_handler != SIG_DFL) return false;
     // The first call loads libgcc and can allocate. Make it here, because the
     // handler must do neither (backtrace(3), Notes).
     ThreadTrace trace;
@@ -182,7 +186,7 @@ bool start_stack_reader() {
     action.sa_flags = SA_RESTART | SA_SIGINFO;
     sigemptyset(&action.sa_mask);
     trace_output.store(fds[1]);
-    if (sigaction(SIGURG, &action, nullptr) == 0) {
+    if (sigaction(kStackSignal, &action, nullptr) == 0) {
         try {
             std::thread([fd = fds[0]] {
                 ThreadTrace result;
@@ -196,7 +200,7 @@ bool start_stack_reader() {
             }).detach();
             return true;
         } catch (const std::exception&) {
-            sigaction(SIGURG, &previous, nullptr);
+            sigaction(kStackSignal, &previous, nullptr);
         }
     }
     close(fds[1]);
@@ -211,7 +215,7 @@ bool dump_thread_stacks() {
     if (!tasks) return false;
     while (auto* task = readdir(tasks.get())) {
         const int tid = std::atoi(task->d_name);
-        if (tid > 0) syscall(SYS_tgkill, getpid(), tid, SIGURG);
+        if (tid > 0) syscall(SYS_tgkill, getpid(), tid, kStackSignal);
     }
     return true;
 }

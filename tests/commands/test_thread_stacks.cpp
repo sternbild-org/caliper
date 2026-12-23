@@ -20,17 +20,22 @@ namespace {
 }
 
 TEST_CASE("The stack of a waiting thread includes the caller of the wait") {
+    // A later job must still be able to wait for the workspace lock.
+    struct sigaction previous{}, current{};
+    REQUIRE(sigaction(SIGURG, nullptr, &previous) == 0);
     REQUIRE(caliper_test::start_stack_reader());
+    REQUIRE(sigaction(SIGURG, nullptr, &current) == 0);
+    CHECK(current.sa_handler == previous.sa_handler);
     int fds[2];
     REQUIRE(socketpair(AF_UNIX, SOCK_DGRAM | SOCK_CLOEXEC, 0, fds) == 0);
     // Read the trace of the handler here instead of the printed names.
     caliper_test::trace_output.store(fds[1]);
-    sigset_t urgent, before;
-    sigemptyset(&urgent);
-    sigaddset(&urgent, SIGURG);
-    REQUIRE(pthread_sigmask(SIG_BLOCK, &urgent, &before) == 0);
+    sigset_t blocked, before;
+    sigemptyset(&blocked);
+    sigaddset(&blocked, caliper_test::kStackSignal);
+    REQUIRE(pthread_sigmask(SIG_BLOCK, &blocked, &before) == 0);
     const int self = int(syscall(SYS_gettid));
-    REQUIRE(syscall(SYS_tgkill, getpid(), self, SIGURG) == 0);
+    REQUIRE(syscall(SYS_tgkill, getpid(), self, caliper_test::kStackSignal) == 0);
 
     int result = 0;
     void* const caller = wait_for_signal(result);
