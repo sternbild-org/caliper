@@ -9,6 +9,7 @@
 
 #include "protocol/caliper_codes.gen.h"
 #include "runtime/blueprint_runtime/blueprint_runtime.h"
+#include "runtime/ui/control_press.h"
 #include "runtime/ui/sternbild_theme.h"
 
 #include <core/session/blueprint_edit.h>
@@ -127,7 +128,9 @@ struct BuilderPane::Draw {
     NodeEditorLiveCatalogCache live_catalog_cache;
     NodeEditorLiveSnapshot live_snapshot;
 
-    void item(const std::string& name, const ImRect& r) { items[name] = sr(r); }
+    const std::string& item(const std::string& name, const ImRect& r) {
+        return items.insert_or_assign(name, sr(r)).first->first;
+    }
     float ui_h() const { return extent(look.ui, look.ui_size, "Ag").y; }
     float mono_h() const { return extent(look.mono, look.mono_size, "Ag").y; }
     float small_h() const { return extent(look.ui, look.small_size, "Ag").y; }
@@ -281,7 +284,8 @@ struct Field {
     std::string value;
 };
 
-Field text_field(std::map<std::string, std::string>& bufs, const BlueprintLook& L, const std::string& id, const ImRect& r,
+Field text_field(std::map<std::string, std::string>& bufs, const BlueprintLook& L, const std::string& name,
+                 const std::string& id, const ImRect& r,
                  const std::string& current, const std::string& hint, bool mono, bool multiline = false,
                  ImGuiInputTextFlags extra = 0) {
     Field out;
@@ -307,13 +311,17 @@ Field text_field(std::map<std::string, std::string>& bufs, const BlueprintLook& 
     bool changed = false;
     if (multiline) {
         ImGui::SetCursorScreenPos(r.Min);
-        changed = ImGui::InputTextMultiline(id.c_str(), buf.data(), buf.capacity() + 1, r.GetSize(),
-                                            ImGuiInputTextFlags_CallbackResize | extra, grow, &buf);
+        changed = caliper_ui::ControlPress::item(name, id.c_str(), [&](auto label) {
+            return ImGui::InputTextMultiline(label, buf.data(), buf.capacity() + 1, r.GetSize(),
+                                              ImGuiInputTextFlags_CallbackResize | extra, grow, &buf);
+        });
     } else {
         ImGui::SetCursorScreenPos(v2(r.Min.x, std::round(r.Min.y + (r.GetHeight() - th) * 0.5f) - 1.0f));
         ImGui::PushItemWidth(std::max(1.0f, r.GetWidth()));
-        changed = ImGui::InputTextWithHint(id.c_str(), hint.c_str(), buf.data(), buf.capacity() + 1,
-                                           ImGuiInputTextFlags_CallbackResize | extra, grow, &buf);
+        changed = caliper_ui::ControlPress::item(name, id.c_str(), [&](auto label) {
+            return ImGui::InputTextWithHint(label, hint.c_str(), buf.data(), buf.capacity() + 1,
+                                            ImGuiInputTextFlags_CallbackResize | extra, grow, &buf);
+        });
         ImGui::PopItemWidth();
     }
     out.activated = ImGui::IsItemActivated();
@@ -421,7 +429,8 @@ void BuilderPane::page_bar(float max_width, bool in_popup) {
         else if (name == "bar:undo") enabled = can_undo();
         else if (name == "bar:redo") enabled = can_redo();
         else if (name == "bar:save") enabled = open_.has_value();
-        const bool clicked = sternbild::key_button(it.key.c_str(), it.label, enabled, detail);
+        const bool clicked = caliper_ui::pressed(name,
+                sternbild::key_button(it.key.c_str(), it.label, enabled, detail), enabled);
         const ImRect r(ImGui::GetItemRectMin(), ImGui::GetItemRectMax());
         draw_->item(it.name, r);
         if (on) ImGui::GetWindowDrawList()->AddRect(r.Min, r.Max, sternbild::col::bronze, 0.0f, 0, 1.0f);
@@ -441,7 +450,7 @@ void BuilderPane::page_bar(float max_width, bool in_popup) {
     draw_item(items.front(), false);
     if (compact) {
         ImGui::SameLine(0.0f, kBarGap);
-        if (sternbild::key_button("", "More")) ImGui::OpenPopup("Builder actions");
+        if (caliper_ui::pressed("bar:more", sternbild::key_button("", "More"))) ImGui::OpenPopup("Builder actions");
         draw_->item("bar:more", ImRect(ImGui::GetItemRectMin(), ImGui::GetItemRectMax()));
         if (ImGui::BeginPopup("Builder actions")) {
             for (size_t i = 1; i < items.size(); ++i) draw_item(items[i], true);
@@ -625,7 +634,7 @@ void BuilderPane::draw_body(const ImRect& area, BlueprintRuntime& runtime, const
     }
     const BlueprintLayout& lay = runtime.layout();
     for (const auto& p : lay.panels) {
-        d.item("panel:" + p.id, rr(p.rect));
+        if (caliper_ui::ControlPress::take(d.item("panel:" + p.id, rr(p.rect)))) focus_panel(p.id);
         if (!p.tab) d.item("header:" + p.id, ImRect(v2(p.rect.x, p.rect.y), v2(p.rect.right(), p.rect.y + strip)));
     }
     for (const auto& s : lay.splits)
@@ -954,16 +963,15 @@ void BuilderPane::draw_sources(const BlueprintRect& rect) {
             }
             const bool ok = plan && !plan->refusal;
             const char* detail = plan && plan->refusal ? plan->refusal.message.c_str() : nullptr;
-            if (button_at(L, "##sources.add", b, label, ok, false, "Enter", detail))
+            if (caliper_ui::pressed(d.item("add:sources", b),
+                    button_at(L, "##sources.add", b, label, ok, false, "Enter", detail), ok))
                 add_selected();
-            d.item("add:sources", b);
         }
         // The filter: a ruled line.
         const float pad = d.m.pad;
         const ImRect fr(v2(rect.x + pad, head.Max.y + std::round(2.0f * s)), v2(rect.right() - pad, head.Max.y + d.m.row + std::round(2.0f * s)));
-        const Field f = text_field(d.bufs, L, "##sources.filter", fr, filter_, "Filter", false);
+        const Field f = text_field(d.bufs, L, d.item("filter", fr), "##sources.filter", fr, filter_, "Filter", false);
         if (f.changed) set_filter(f.value);
-        d.item("filter", fr);
         // The rows, scrolling.
         const float list_y = fr.Max.y + std::round(4.0f * s);
         ImGui::SetCursorScreenPos(v2(rect.x, list_y));
@@ -1038,7 +1046,7 @@ void BuilderPane::draw_sources(const BlueprintRect& rect) {
                     const bool run = item.kind == PaneListItem::Kind::run;
                     const std::string key = run ? "run:" + std::to_string(item.run) : std::string("runs:all");
                     ImGui::PushID(key.c_str());
-                    const bool clicked = ImGui::InvisibleButton("##run", rowr.GetSize());
+                    const bool clicked = caliper_ui::pressed(key, ImGui::InvisibleButton("##run", rowr.GetSize()));
                     const bool hovered = ImGui::IsItemHovered();
                     ImGui::PopID();
                     d.item(key, rowr);
@@ -1094,10 +1102,10 @@ void BuilderPane::draw_sources(const BlueprintRect& rect) {
                                     v2(rowr.Max.x - pad, rowr.Max.y - std::round(2.0f * s)));
                     ImGui::SetCursorScreenPos(cmdk_r.Min);
                     ImGui::PushID(r->key.c_str());
-                    cmdk_clicked = ImGui::InvisibleButton("##cmdk.source", cmdk_r.GetSize());
+                    cmdk_clicked = caliper_ui::pressed(d.item("cmdk:source:" + r->key, cmdk_r),
+                                                        ImGui::InvisibleButton("##cmdk.source", cmdk_r.GetSize()));
                     sternbild::item_help(sel ? chord("K").c_str() : nullptr, "Open the prompt for this file");
                     ImGui::PopID();
-                    d.item("cmdk:source:" + r->key, cmdk_r);
                     ImGui::SetCursorScreenPos(p);
                 }
                 ImGui::PushID(r->key.c_str());
@@ -1109,22 +1117,20 @@ void BuilderPane::draw_sources(const BlueprintRect& rect) {
                     piece_menu_pin_ = r->piece;
                     open_piece_menu = true;
                 }
-                if (ImGui::IsItemActivated()) {
-                    // A press on the disclosure opens the columns; on the row, it selects and may drag.
-                    const float arrow_w = std::round(18.0f * s) + pad + (item.nested ? std::round(12.0f * s) : 0.0f);
-                    if (tabular && io.MousePos.x < rowr.Min.x + arrow_w) {
-                        toggle_expanded(r->key);
-                    } else {
-                        select(r->key);
-                        d.pressed = {};
-                        d.pressed.kind = DragPayload::Kind::source;
-                        d.pressed.source = r->key;
-                        d.press_at = io.MousePos;
-                    }
+                // Only pointer input starts a drag or targets the disclosure.
+                const bool down = ImGui::IsItemActivated();
+                const float arrow_w = std::round(18.0f * s) + pad + (item.nested ? std::round(12.0f * s) : 0.0f);
+                const bool disclosure = down && tabular && io.MousePos.x < rowr.Min.x + arrow_w;
+                if (disclosure) toggle_expanded(r->key);
+                if (caliper_ui::pressed(d.item("source:" + r->key, rowr), down && !disclosure)) select(r->key);
+                if (down && !disclosure) {
+                    d.pressed = {};
+                    d.pressed.kind = DragPayload::Kind::source;
+                    d.pressed.source = r->key;
+                    d.press_at = io.MousePos;
                 }
                 if (hovered && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) want_add = true;
                 ImGui::PopID();
-                d.item("source:" + r->key, rowr);
                 if (sel) ldl->AddRectFilled(rowr.Min, rowr.Max, L.plate);
                 else if (hovered) ldl->AddRectFilled(rowr.Min, rowr.Max, L.plate_hover);
                 if (sel) ldl->AddRectFilled(rowr.Min, v2(rowr.Min.x + 2.0f, rowr.Max.y), L.accent);
@@ -1156,12 +1162,12 @@ void BuilderPane::draw_sources(const BlueprintRect& rect) {
                     const ImVec2 back = ImGui::GetCursorScreenPos();
                     const ImRect button(v2(actions_x, rowr.Min.y), rowr.Max);
                     ImGui::PushID(r->key.c_str());
-                    if (button_at(L, "##actions", button, "…", !piece_reply_, false, nullptr, "Piece actions")) {
+                    if (caliper_ui::pressed(d.item("actions:" + r->key, button),
+                            button_at(L, "##actions", button, "…", !piece_reply_, false, nullptr, "Piece actions"))) {
                         piece_menu_pin_ = r->piece;
                         open_piece_menu = true;
                     }
                     ImGui::PopID();
-                    d.item("actions:" + r->key, button);
                     ImGui::SetCursorScreenPos(back);
                     right_end = actions_x - pad;
                 }
@@ -1183,8 +1189,9 @@ void BuilderPane::draw_sources(const BlueprintRect& rect) {
                         ImGui::PushID((r->key + "." + c.name).c_str());
                         ImGui::InvisibleButton("##col", cr.GetSize());
                         const bool ch = ImGui::IsItemHovered();
-                        if (ImGui::IsItemActivated()) {
+                        if (caliper_ui::pressed(d.item("column:" + r->key + "." + c.name, cr), ImGui::IsItemActivated()))
                             select(r->key, c.name);
+                        if (ImGui::IsItemActivated()) {
                             d.pressed = {};
                             d.pressed.kind = DragPayload::Kind::column;
                             d.pressed.source = r->key;
@@ -1193,7 +1200,6 @@ void BuilderPane::draw_sources(const BlueprintRect& rect) {
                         }
                         if (ch && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) want_add = true;
                         ImGui::PopID();
-                        d.item("column:" + r->key + "." + c.name, cr);
                         if (csel) ldl->AddRectFilled(cr.Min, cr.Max, L.plate);
                         else if (ch) ldl->AddRectFilled(cr.Min, cr.Max, L.plate_hover);
                         if (csel) ldl->AddRectFilled(cr.Min, v2(cr.Min.x + 2.0f, cr.Max.y), L.accent);
@@ -1267,16 +1273,19 @@ void BuilderPane::draw_primitives(const BlueprintRect& rect) {
                 d.press_at = io.MousePos;
             }
             ImGui::PopID();
-            d.item(std::string("primitive:") + blueprint::to_string(p), r);
+            const auto& name = d.item(std::string("primitive:") + blueprint::to_string(p), r);
             if (hovered && fits) dl->AddRectFilled(r.Min, r.Max, L.plate_hover);
             const std::string noun = pane_primitive_noun(p);
             put(dl, L.ui, L.ui_size, v2(r.Min.x + pad + std::round(18.0f * s), r.Min.y + (row - d.ui_h()) * 0.5f),
                  fits ? L.text : L.faint, noun);
             if (hovered && !fits && !plan.refusal.message.empty()) ImGui::SetTooltip("%s", plan.refusal.message.c_str());
-            if (clicked && drag_.kind == DragPayload::Kind::none) {
+            const bool tap = clicked && drag_.kind == DragPayload::Kind::none;
+            bool added = false;
+            if (tap) {
                 const float dx = io.MousePos.x - d.press_at.x, dy = io.MousePos.y - d.press_at.y;
-                if (dx * dx + dy * dy < 36.0f * s * s) want = p;
+                added = dx * dx + dy * dy < 36.0f * s * s;
             }
+            if (caliper_ui::pressed(name, added, fits)) want = p;
             y += row;
         }
         if (want) add_primitive(*want);
@@ -1344,14 +1353,15 @@ void BuilderPane::property_key(Rows& rows, const ImRect& r, const std::string& p
     const float rh = std::min(r.GetHeight(), draw_->m.row);
     const ImRect kr(v2(r.Min.x + rows.label_w - kw - std::round(4.0f * L.text_scale), r.Min.y + std::round(2.0f * L.text_scale)),
                     v2(r.Min.x + rows.label_w - std::round(4.0f * L.text_scale), r.Min.y + rh - std::round(2.0f * L.text_scale)));
-    draw_->item("cmdk:" + anchor, kr);
+    const auto& name = draw_->item("cmdk:" + anchor, kr);
     const bool open = widget_.height && widget_.height(anchor, r.GetWidth()) > 0.0f;
-    const bool shown = open || ImGui::IsMouseHoveringRect(r.Min, r.Max, false);
+    const bool shown = open || ImGui::IsMouseHoveringRect(r.Min, r.Max, false) || caliper_ui::ControlPress::requested(name);
     const ImVec2 back = ImGui::GetCursorScreenPos();
     ImGui::PushID(anchor.c_str());
     if (shown) {
         rows.dl->AddRectFilled(v2(kr.Min.x - 2.0f, r.Min.y), v2(kr.Max.x + 2.0f, r.Min.y + rh), L.ground);
-        if (button_at(L, "##cmdk.prop", kr, kCommandLabel, true, false, nullptr, "Open the prompt for this property"))
+        if (caliper_ui::pressed(name, button_at(L, "##cmdk.prop", kr, kCommandLabel, true, false, nullptr,
+                                                "Open the prompt for this property")))
             widget_.open_property(panel, source, path);
     }
     ImGui::PopID();
@@ -1422,17 +1432,17 @@ void BuilderPane::draw_panel_properties(Rows& rows, const blueprint::Panel& pane
     {   // Id: a rename on Enter or when the field is left.
         const ImRect r = rows.next();
         const ImRect v = rows.label(r, "Id");
-        const Field f = text_field(d.bufs, L, "##prop.id." + pid, v, pid, "", true, false, ImGuiInputTextFlags_AutoSelectAll);
+        const Field f = text_field(d.bufs, L, d.item("prop:id", v),
+                "##prop.id." + pid, v, pid, "", true, false, ImGuiInputTextFlags_AutoSelectAll);
         if ((f.entered || f.deactivated) && f.value != pid && !f.value.empty()) set_panel_id(f.value);
-        d.item("prop:id", v);
     }
     {   // Primitive: a choice among the seven.
         const ImRect r = rows.next();
         const ImRect v = rows.label(r, "Primitive");
         ImGui::SetCursorScreenPos(v.Min);
-        const bool open_it = ImGui::InvisibleButton("##prop.primitive", v.GetSize());
+        const bool open_it = caliper_ui::pressed(d.item("prop:primitive", v),
+                ImGui::InvisibleButton("##prop.primitive", v.GetSize()));
         const bool hovered = ImGui::IsItemHovered();
-        d.item("prop:primitive", v);
         put(rows.dl, L.ui, L.ui_size, v2(v.Min.x, v.Min.y + (v.GetHeight() - d.ui_h()) * 0.5f), hovered ? L.accent : L.text,
              pane_primitive_noun(p.primitive));
         sternbild::rule_h(rows.dl, std::floor(v.Min.x), std::floor(v.Max.x), std::floor(v.Max.y) - 1.0f, L.rule);
@@ -1442,9 +1452,9 @@ void BuilderPane::draw_panel_properties(Rows& rows, const blueprint::Panel& pane
                 ImGui::PushID(blueprint::to_string(q));
                 const ImVec2 at = ImGui::GetCursorScreenPos();
                 const float w = std::max(v.GetWidth(), std::round(160.0f * s));
-                const bool click = ImGui::InvisibleButton("##q", v2(w, d.m.row));
                 const ImRect qr(at, v2(at.x + w, at.y + d.m.row));
-                d.item(std::string("choice:primitive:") + blueprint::to_string(q), qr);
+                const bool click = caliper_ui::pressed(d.item(std::string("choice:primitive:") + blueprint::to_string(q), qr),
+                        ImGui::InvisibleButton("##q", v2(w, d.m.row)));
                 if (ImGui::IsItemHovered()) ImGui::GetWindowDrawList()->AddRectFilled(qr.Min, qr.Max, L.plate_hover);
                 put(ImGui::GetWindowDrawList(), L.ui, L.ui_size, v2(at.x + d.m.pad, at.y + (d.m.row - d.ui_h()) * 0.5f),
                      q == p.primitive ? L.accent : L.text, pane_primitive_noun(q));
@@ -1461,19 +1471,19 @@ void BuilderPane::draw_panel_properties(Rows& rows, const blueprint::Panel& pane
         const ImRect r = rows.next();
         const ImRect v = rows.label(r, "Title");
         const std::string shown = p.title.value_or("");
-        const Field f = text_field(d.bufs, L, "##prop.title." + pid, v, shown, blueprint_panel_title(open_->blueprint, p), false);
+        const Field f = text_field(d.bufs, L, d.item("prop:title", v),
+                "##prop.title." + pid, v, shown, blueprint_panel_title(open_->blueprint, p), false);
         if (f.activated) begin_gesture("title." + pid);
         if (f.changed) set_title(f.value);
         if (f.deactivated) end_gesture();
-        d.item("prop:title", v);
         property_key(rows, r, pid, "title");
     }
     {   // Closable: whether the panel can be closed or removed (default true).
         const ImRect r = rows.next();
         const ImRect v = rows.label(r, "Closable");
         const bool on = p.closable.value_or(true);
-        if (flag_box(L, ("##prop.closable." + pid).c_str(), v, on)) set_closable(!on);
-        d.item("prop:closable", ImRect(v.Min, v2(v.Min.x + std::round(17.0f * s), v.Max.y)));
+        if (caliper_ui::pressed(d.item("prop:closable", ImRect(v.Min, v2(v.Min.x + std::round(17.0f * s), v.Max.y))),
+                flag_box(L, ("##prop.closable." + pid).c_str(), v, on))) set_closable(!on);
     }
 
     // ---- bindings: one row per slot, required slots marked.
@@ -1488,9 +1498,9 @@ void BuilderPane::draw_panel_properties(Rows& rows, const blueprint::Panel& pane
         const ImRect field(v.Min, v2(v.Max.x - (removable ? xw + std::round(4.0f * s) : 0.0f), v.Max.y));
         ImGui::SetCursorScreenPos(field.Min);
         ImGui::PushID(("bind." + name).c_str());
-        const bool open_it = ImGui::InvisibleButton("##bind", v2(std::max(1.0f, field.GetWidth()), field.GetHeight()));
+        const bool open_it = caliper_ui::pressed(d.item("bind:" + name, field),
+                ImGui::InvisibleButton("##bind", v2(std::max(1.0f, field.GetWidth()), field.GetHeight())));
         const bool hovered = ImGui::IsItemHovered();
-        d.item("bind:" + name, field);
         const std::string shown = b.add ? std::string("+") : b.binding.empty() ? std::string("none") : b.binding;
         put(rows.dl, L.mono, L.mono_size, v2(field.Min.x, field.Min.y + (field.GetHeight() - d.mono_h()) * 0.5f),
              b.binding.empty() ? L.faint : hovered ? L.accent : L.text, fit(L.mono, L.mono_size, shown, field.GetWidth()));
@@ -1503,9 +1513,9 @@ void BuilderPane::draw_panel_properties(Rows& rows, const blueprint::Panel& pane
         if (removable) {
             const ImRect xr(v2(v.Max.x - xw, v.Min.y), v.Max);
             ImGui::SetCursorScreenPos(xr.Min);
-            const bool rm = ImGui::InvisibleButton("##bind.x", xr.GetSize());
+            const bool rm = caliper_ui::pressed(d.item("bind.remove:" + name, xr),
+                    ImGui::InvisibleButton("##bind.x", xr.GetSize()));
             const bool xh = ImGui::IsItemHovered();
-            d.item("bind.remove:" + name, xr);
             const std::vector<PaneBindingChoice> choices = binding_choices(b.slot, b.index);
             bool can = false;
             std::string why;
@@ -1530,10 +1540,10 @@ void BuilderPane::draw_panel_properties(Rows& rows, const blueprint::Panel& pane
                 if (c.binding.empty()) continue;
                 ImGui::PushID(c.binding.c_str());
                 const ImVec2 at = ImGui::GetCursorScreenPos();
-                const bool click = ImGui::InvisibleButton("##c", v2(w, d.m.row));
-                const bool ch = ImGui::IsItemHovered();
                 const ImRect cr(at, v2(at.x + w, at.y + d.m.row));
-                d.item("choice:" + c.binding, cr);
+                const bool ch = ImGui::IsItemHovered();
+                const bool click = caliper_ui::pressed(d.item("choice:" + c.binding, cr),
+                        ImGui::InvisibleButton("##c", v2(w, d.m.row)), c.fits);
                 ImDrawList* pdl = ImGui::GetWindowDrawList();
                 if (ch && c.fits) pdl->AddRectFilled(cr.Min, cr.Max, L.plate_hover);
                 const float indent = c.column.empty() ? 0.0f : std::round(14.0f * s);
@@ -1568,12 +1578,11 @@ void BuilderPane::draw_panel_properties(Rows& rows, const blueprint::Panel& pane
             case PaneOptionKind::text: {
                 const ImRect r = rows.next();
                 const ImRect v = rows.label(r, o.label);
-                const Field f = text_field(d.bufs, L, "##opt." + oname + "." + pid, v,
+                const Field f = text_field(d.bufs, L, d.item("option:" + oname, v), "##opt." + oname + "." + pid, v,
                                            current.is_string() ? current.get<std::string>() : std::string(), "", false);
                 if (f.activated) begin_gesture("option." + oname + "." + pid);
                 if (f.changed) set_option(oname, f.value.empty() ? json(nullptr) : json(f.value));
                 if (f.deactivated) end_gesture();
-                d.item("option:" + oname, v);
                 break;
             }
             case PaneOptionKind::longtext: {
@@ -1582,20 +1591,19 @@ void BuilderPane::draw_panel_properties(Rows& rows, const blueprint::Panel& pane
                 rows.dl->AddRectFilled(v.Min, v.Max, L.deep);
                 rows.dl->AddRect(v.Min, v.Max, L.rule, 0.0f, 0, 1.0f);
                 const ImRect in(v2(v.Min.x + 4.0f * s, v.Min.y + 2.0f * s), v2(v.Max.x - 4.0f * s, v.Max.y - 2.0f * s));
-                const Field f = text_field(d.bufs, L, "##opt." + oname + "." + pid, in,
+                const Field f = text_field(d.bufs, L, d.item("option:" + oname, v), "##opt." + oname + "." + pid, in,
                                            current.is_string() ? current.get<std::string>() : std::string(), "", false, true);
                 if (f.activated) begin_gesture("option." + oname + "." + pid);
                 if (f.changed) set_option(oname, f.value.empty() ? json(nullptr) : json(f.value));
                 if (f.deactivated) end_gesture();
-                d.item("option:" + oname, v);
                 break;
             }
             case PaneOptionKind::flag: {
                 const ImRect r = rows.next();
                 const ImRect v = rows.label(r, o.label);
                 const bool on = current.is_boolean() && current.get<bool>();
-                if (flag_box(L, ("##opt." + oname).c_str(), v, on)) set_option(oname, on ? json(nullptr) : json(true));
-                d.item("option:" + oname, ImRect(v.Min, v2(v.Min.x + std::round(17.0f * s), v.Max.y)));
+                if (caliper_ui::pressed(d.item("option:" + oname, ImRect(v.Min, v2(v.Min.x + std::round(17.0f * s), v.Max.y))),
+                        flag_box(L, ("##opt." + oname).c_str(), v, on))) set_option(oname, on ? json(nullptr) : json(true));
                 break;
             }
             case PaneOptionKind::colormap: {
@@ -1610,10 +1618,10 @@ void BuilderPane::draw_panel_properties(Rows& rows, const blueprint::Panel& pane
                     const ImRect c(v2(x, v.Min.y + std::round(3.0f * s)), v2(x + w, v.Max.y - std::round(3.0f * s)));
                     ImGui::SetCursorScreenPos(c.Min);
                     ImGui::PushID(name.c_str());
-                    const bool click = ImGui::InvisibleButton("##cm", c.GetSize());
+                    const bool click = caliper_ui::pressed(d.item("colormap:" + name, c),
+                            ImGui::InvisibleButton("##cm", c.GetSize()));
                     const bool ch = ImGui::IsItemHovered();
                     ImGui::PopID();
-                    d.item("colormap:" + name, c);
                     // A ramp of the colormap under its name.
                     const uint32_t* lut = blueprint_colormap_lut(blueprint_colormap(name, 0));
                     const float ramp_h = std::round(3.0f * s);
@@ -1669,7 +1677,8 @@ void BuilderPane::draw_panel_properties(Rows& rows, const blueprint::Panel& pane
                 const float gap = std::round(10.0f * s);
                 const float half = std::floor((v.GetWidth() - gap) * 0.5f);
                 const ImRect ra(v.Min, v2(v.Min.x + half, v.Max.y)), rb(v2(v.Min.x + half + gap, v.Min.y), v.Max);
-                const Field fa = text_field(d.bufs, L, "##opt." + oname + ".min." + pid, ra, set ? fmt_number(a) : std::string(),
+                const Field fa = text_field(d.bufs, L, d.item("option:" + oname + ":min", ra),
+                        "##opt." + oname + ".min." + pid, ra, set ? fmt_number(a) : std::string(),
                                             data_known ? fmt_number(lo) : "min", true, false, ImGuiInputTextFlags_AutoSelectAll);
                 if (fa.activated) begin_gesture("option." + oname + "." + pid);
                 double na = 0;
@@ -1679,7 +1688,8 @@ void BuilderPane::draw_panel_properties(Rows& rows, const blueprint::Panel& pane
                     else if (parse_number(fa.value, &na) && na < b) set_option(oname, json::array({na, b}));
                 }
                 if (fa.deactivated) end_gesture();
-                const Field fb = text_field(d.bufs, L, "##opt." + oname + ".max." + pid, rb, set ? fmt_number(b) : std::string(),
+                const Field fb = text_field(d.bufs, L, d.item("option:" + oname + ":max", rb),
+                        "##opt." + oname + ".max." + pid, rb, set ? fmt_number(b) : std::string(),
                                             data_known ? fmt_number(hi) : "max", true, false, ImGuiInputTextFlags_AutoSelectAll);
                 if (fb.activated) begin_gesture("option." + oname + "." + pid);
                 double nb = 0;
@@ -1689,14 +1699,12 @@ void BuilderPane::draw_panel_properties(Rows& rows, const blueprint::Panel& pane
                     else if (parse_number(fb.value, &nb) && a < nb) set_option(oname, json::array({a, nb}));
                 }
                 if (fb.deactivated) end_gesture();
-                d.item("option:" + oname + ":min", ra);
-                d.item("option:" + oname + ":max", rb);
                 break;
             }
             case PaneOptionKind::bins: {
                 const ImRect r = rows.next();
                 const ImRect v = rows.label(r, o.label);
-                const Field f = text_field(d.bufs, L, "##opt.bins." + pid, v,
+                const Field f = text_field(d.bufs, L, d.item("option:bins", v), "##opt.bins." + pid, v,
                                            current.is_number() ? fmt_number(current.get<double>()) : std::string(), "64", true, false,
                                            ImGuiInputTextFlags_AutoSelectAll);
                 if (f.activated) begin_gesture("option.bins." + pid);
@@ -1706,7 +1714,6 @@ void BuilderPane::draw_panel_properties(Rows& rows, const blueprint::Panel& pane
                     else if (parse_int(f.value, &n) && n >= 1 && n <= 65536) set_option(oname, n);
                 }
                 if (f.deactivated) end_gesture();
-                d.item("option:bins", v);
                 break;
             }
             case PaneOptionKind::columns: {
@@ -1725,7 +1732,8 @@ void BuilderPane::draw_panel_properties(Rows& rows, const blueprint::Panel& pane
                     const ImRect r = rows.next();
                     const ImRect v = rows.label(r, i == 0 ? o.label : "");
                     const bool on = shown.empty() || std::find(shown.begin(), shown.end(), all[i]) != shown.end();
-                    if (flag_box(L, ("##col." + all[i]).c_str(), v, on)) {
+                    if (caliper_ui::pressed(d.item("option:columns:" + all[i], ImRect(v.Min, v2(v.Min.x + std::round(17.0f * s), v.Max.y))),
+                            flag_box(L, ("##col." + all[i]).c_str(), v, on))) {
                         std::vector<std::string> next;
                         for (const auto& c : all) {
                             const bool was = shown.empty() || std::find(shown.begin(), shown.end(), c) != shown.end();
@@ -1734,7 +1742,6 @@ void BuilderPane::draw_panel_properties(Rows& rows, const blueprint::Panel& pane
                         if (next.size() == all.size()) set_option(oname, nullptr);
                         else if (!next.empty()) set_option(oname, next);
                     }
-                    d.item("option:columns:" + all[i], ImRect(v.Min, v2(v.Min.x + std::round(17.0f * s), v.Max.y)));
                     put(rows.dl, L.mono, L.mono_size, v2(v.Min.x + std::round(22.0f * s), v.Min.y + (v.GetHeight() - d.mono_h()) * 0.5f),
                          on ? L.text : L.faint, all[i]);
                 }
@@ -1754,8 +1761,8 @@ void BuilderPane::draw_panel_properties(Rows& rows, const blueprint::Panel& pane
                    v2(r.Min.x + d.m.pad + button_width(L, label), r.Max.y - std::round(2.0f * s)));
     const bool removable = !layout_locked() && p.closable.value_or(true);
     const char* detail = removable ? nullptr : layout_locked() ? "Layout is locked" : "Panel is not closable";
-    if (button_at(L, "##panel.remove", b, label, removable, false, "Delete or Backspace", detail)) remove_focused();
-    d.item("prop:remove", b);
+    if (caliper_ui::pressed(d.item("prop:remove", b),
+            button_at(L, "##panel.remove", b, label, removable, false, "Delete or Backspace", detail), removable)) remove_focused();
 }
 
 void BuilderPane::draw_source_properties(Rows& rows) {
@@ -1774,9 +1781,9 @@ void BuilderPane::draw_source_properties(Rows& rows) {
         const ImRect r = rows.next();
         const ImRect v = rows.label(r, "Id");
         const std::string id = source_id();
-        const Field f = text_field(d.bufs, L, "##src.id." + focus_source_, v, id, "", true, false, ImGuiInputTextFlags_AutoSelectAll);
+        const Field f = text_field(d.bufs, L, d.item("prop:source.id", v),
+                "##src.id." + focus_source_, v, id, "", true, false, ImGuiInputTextFlags_AutoSelectAll);
         if ((f.entered || f.deactivated) && f.value != id && !f.value.empty()) set_source_id(f.value);
-        d.item("prop:source.id", v);
     }
     const std::string reads = src ? (src->catalog ? *src->catalog : src->from ? "from " + *src->from : std::string("sql"))
                                   : row ? row->catalog : std::string();
@@ -1830,10 +1837,9 @@ void BuilderPane::draw_source_properties(Rows& rows) {
             const ImRect xr(v2(r.Max.x - d.m.pad - xw, r.Min.y), v2(r.Max.x - d.m.pad, r.Max.y));
             ImGui::SetCursorScreenPos(xr.Min);
             ImGui::PushID(base.c_str());
-            const bool rm = ImGui::InvisibleButton("##x", xr.GetSize());
+            const bool rm = caliper_ui::pressed(d.item(base + ":remove", xr), ImGui::InvisibleButton("##x", xr.GetSize()));
             const bool xh = ImGui::IsItemHovered();
             ImGui::PopID();
-            d.item(base + ":remove", xr);
             const ImVec2 c = xr.GetCenter();
             const float a = std::round(3.5f * s);
             rows.dl->AddLine(v2(c.x - a, c.y - a), v2(c.x + a, c.y + a), xh ? L.text : L.faint, 1.0f);
@@ -1858,9 +1864,8 @@ void BuilderPane::draw_source_properties(Rows& rows) {
                     marked ? L.accent : L.faint, shown);
                 fv = ImRect(v.Min, v2(std::max(v.Min.x + 8.0f, v.Max.x - rw - std::round(10.0f * s)), v.Max.y));
             }
-            const Field f = text_field(d.bufs, L, id, fv, value ? std::to_string(*value) : std::string(), required ? "" : "none", true,
+            const Field f = text_field(d.bufs, L, d.item(base + ":" + key, v), id, fv, value ? std::to_string(*value) : std::string(), required ? "" : "none", true,
                                        false, ImGuiInputTextFlags_AutoSelectAll);
-            d.item(base + ":" + key, v);
             if (f.activated) begin_gesture(base + "." + src->id);
             if (f.deactivated) end_gesture();
             if (!f.changed) return;
@@ -1910,10 +1915,10 @@ void BuilderPane::draw_source_properties(Rows& rows) {
                 const ImRect c(v2(x, y + std::round(3.0f * s)), v2(x + w, y + d.m.row - std::round(3.0f * s)));
                 ImGui::SetCursorScreenPos(c.Min);
                 ImGui::PushID((base + key + o).c_str());
-                const bool click = ImGui::InvisibleButton("##ch", c.GetSize());
+                const bool click = caliper_ui::pressed(d.item(base + ":" + key + ":" + o, c),
+                        ImGui::InvisibleButton("##ch", c.GetSize()));
                 const bool ch = ImGui::IsItemHovered();
                 ImGui::PopID();
-                d.item(base + ":" + key + ":" + o, c);
                 const bool on = o == now;
                 if (on) rows.dl->AddRectFilled(c.Min, c.Max, L.plate);
                 else if (ch) rows.dl->AddRectFilled(c.Min, c.Max, L.plate_hover);
@@ -1968,10 +1973,10 @@ void BuilderPane::draw_source_properties(Rows& rows) {
                 const ImRect c(v2(x, y + std::round(3.0f * s)), v2(x + w, y + d.m.row - std::round(3.0f * s)));
                 ImGui::SetCursorScreenPos(c.Min);
                 ImGui::PushID((base + ":axis:" + std::to_string(k)).c_str());
-                const bool click = ImGui::InvisibleButton("##ax", c.GetSize());
+                const bool click = caliper_ui::pressed(d.item(base + ":axis:" + std::to_string(k), c),
+                        ImGui::InvisibleButton("##ax", c.GetSize()));
                 const bool ch = ImGui::IsItemHovered();
                 ImGui::PopID();
-                d.item(base + ":axis:" + std::to_string(k), c);
                 const bool on = std::find(chosen.begin(), chosen.end(), k) != chosen.end();
                 if (on) rows.dl->AddRectFilled(c.Min, c.Max, L.plate);
                 else if (ch) rows.dl->AddRectFilled(c.Min, c.Max, L.plate_hover);
@@ -2034,9 +2039,9 @@ void BuilderPane::draw_source_properties(Rows& rows) {
             const float w = button_width(L, o.label);
             if (x + w > v.Max.x + 1.0f) break;
             const ImRect b(v2(x, r.Min.y + std::round(3.0f * s)), v2(x + w, r.Max.y - std::round(3.0f * s)));
-            if (button_at(L, (std::string("##add.") + o.label).c_str(), b, o.label, true, false))
+            if (caliper_ui::pressed(d.item(std::string("transform:add:") + blueprint::to_string(o.op), b),
+                    button_at(L, (std::string("##add.") + o.label).c_str(), b, o.label, true, false)))
                 add_transform(o.op);
-            d.item(std::string("transform:add:") + blueprint::to_string(o.op), b);
             x += w + std::round(6.0f * s);
         }
     }
@@ -2050,8 +2055,8 @@ void BuilderPane::draw_source_properties(Rows& rows) {
         const char* label = "Remove";
         const ImRect b(v2(r.Min.x + d.m.pad, r.Min.y + std::round(2.0f * s)),
                        v2(r.Min.x + d.m.pad + button_width(L, label), r.Max.y - std::round(2.0f * s)));
-        if (button_at(L, "##source.remove", b, label, true, false)) remove_focused();
-        d.item("prop:source.remove", b);
+        if (caliper_ui::pressed(d.item("prop:source.remove", b),
+                button_at(L, "##source.remove", b, label, true, false))) remove_focused();
     }
 }
 
@@ -2066,11 +2071,11 @@ void BuilderPane::draw_blueprint_properties(Rows& rows) {
     {
         const ImRect r = rows.next();
         const ImRect v = rows.label(r, "Title");
-        const Field f = text_field(d.bufs, L, "##blueprint.title", v, s.instrument.title.value_or(""), open_id.value_or("Untitled"), false);
+        const Field f = text_field(d.bufs, L, d.item("prop:blueprint.title", v),
+                "##blueprint.title", v, s.instrument.title.value_or(""), open_id.value_or("Untitled"), false);
         if (f.activated) begin_gesture("blueprint.title");
         if (f.changed) set_blueprint_title(f.value);
         if (f.deactivated) end_gesture();
-        d.item("prop:blueprint.title", v);
     }
     {
         const ImRect r = rows.next(std::round(4.0f * d.m.row));
@@ -2078,19 +2083,19 @@ void BuilderPane::draw_blueprint_properties(Rows& rows) {
         rows.dl->AddRectFilled(v.Min, v.Max, L.deep);
         rows.dl->AddRect(v.Min, v.Max, L.rule, 0.0f, 0, 1.0f);
         const float in = std::round(4.0f * L.text_scale);
-        const Field f = text_field(d.bufs, L, "##blueprint.description", ImRect(v2(v.Min.x + in, v.Min.y + 2.0f), v2(v.Max.x - in, v.Max.y - 2.0f)),
+        const Field f = text_field(d.bufs, L, d.item("prop:blueprint.description", v),
+                "##blueprint.description", ImRect(v2(v.Min.x + in, v.Min.y + 2.0f), v2(v.Max.x - in, v.Max.y - 2.0f)),
                                    s.instrument.description.value_or(""), "", false, true);
         if (f.activated) begin_gesture("blueprint.description");
         if (f.changed) set_blueprint_description(f.value);
         if (f.deactivated) end_gesture();
-        d.item("prop:blueprint.description", v);
     }
     {
         const ImRect r = rows.next();
         const ImRect v = rows.label(r, "Lock layout");
         const bool on = s.instrument.layout_locked.value_or(false);
-        if (flag_box(L, "##blueprint.layout_locked", v, on)) set_layout_locked(!on);
-        d.item("prop:blueprint.layout_locked", ImRect(v.Min, v2(v.Min.x + std::round(17.0f * L.text_scale), v.Max.y)));
+        if (caliper_ui::pressed(d.item("prop:blueprint.layout_locked", ImRect(v.Min, v2(v.Min.x + std::round(17.0f * L.text_scale), v.Max.y))),
+                flag_box(L, "##blueprint.layout_locked", v, on))) set_layout_locked(!on);
     }
     {
         const ImRect r = rows.next();
@@ -2136,8 +2141,8 @@ void BuilderPane::draw_text_strip(const BlueprintRect& rect) {
             const float w = button_width(L, label), h = std::round(d.m.header - 6.0f * s);
             const ImRect b(v2(head.Max.x - std::round(6.0f * s) - w, head.Min.y + std::round(3.0f * s)),
                            v2(head.Max.x - std::round(6.0f * s), head.Min.y + std::round(3.0f * s) + h));
-            if (button_at(L, "##text.edit", b, label, open_.has_value(), editing_, editing_ ? "Esc" : nullptr)) set_editing(!editing_);
-            d.item("text:edit", b);
+            if (caliper_ui::pressed(d.item("text:edit", b),
+                    button_at(L, "##text.edit", b, label, open_.has_value(), editing_, editing_ ? "Esc" : nullptr), open_.has_value())) set_editing(!editing_);
         }
         const float gutter = std::round(extent(L.mono, L.mono_size, "000").x + 18.0f * s);
         const ImRect body(v2(rect.x, head.Max.y), v2(rect.right(), rect.bottom()));
@@ -2153,7 +2158,7 @@ void BuilderPane::draw_text_strip(const BlueprintRect& rect) {
             const ImRect ed(v2(body.Min.x + gutter, body.Min.y + top_pad), v2(body.Max.x - std::round(4.0f * s), body.Max.y));
             ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, v2(0.0f, 0.0f));
             ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, v2(0.0f, 2.0f * s));
-            const Field f = text_field(d.bufs, L, "##text.draft", ed, draft_, "", true, true);
+            const Field f = text_field(d.bufs, L, "text:body", "##text.draft", ed, draft_, "", true, true);
             ImGui::PopStyleVar(2);
             if (f.activated) begin_gesture("text");
             if (f.changed) set_draft(f.value);

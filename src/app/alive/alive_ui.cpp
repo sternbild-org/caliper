@@ -1,3 +1,4 @@
+#include "runtime/ui/control_press.h"
 #include "app/alive/alive_ui.h"
 
 #include "runtime/ui/sternbild_fonts.h"
@@ -315,7 +316,7 @@ void draw_launch_bar_contents(ImDrawList* dl,
     bool btn_hovered = false;
     bool btn_held = false;
     if (ImGui::ItemAdd(btn_bb, btn_id)) {
-        if (ImGui::ButtonBehavior(btn_bb, btn_id, &btn_hovered, &btn_held)) {
+        if (caliper_ui::pressed("alive:launch-details", ImGui::ButtonBehavior(btn_bb, btn_id, &btn_hovered, &btn_held))) {
             log.toggle_details();
         }
     }
@@ -442,7 +443,7 @@ ImRect draw_launch_details_dropdown_window(const ImVec2& pos,
         bool close_hovered = false;
         bool close_held = false;
         if (ImGui::ItemAdd(close_bb, close_id)) {
-            if (ImGui::ButtonBehavior(close_bb, close_id, &close_hovered, &close_held)) {
+            if (caliper_ui::pressed("alive:launch-close", ImGui::ButtonBehavior(close_bb, close_id, &close_hovered, &close_held))) {
                 log.set_details_open(false);
             }
         }
@@ -667,7 +668,7 @@ ImRect draw_status_heartbeat(const HeartbeatSnapshot& snap,
 
     bool hovered = false;
     bool held = false;
-    const bool pressed = ImGui::ButtonBehavior(bb, id, &hovered, &held);
+    const bool pressed = caliper_ui::pressed("alive:status-heartbeat", ImGui::ButtonBehavior(bb, id, &hovered, &held));
     if (out_clicked) *out_clicked = pressed;
 
     ImDrawList* dl = window->DrawList;

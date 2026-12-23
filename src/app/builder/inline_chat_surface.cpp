@@ -5,6 +5,7 @@
 
 #include "protocol/caliper_codes.gen.h"
 #include "runtime/blueprint_runtime/blueprint_runtime.h"
+#include "runtime/ui/control_press.h"
 #include "runtime/ui/sternbild_theme.h"
 
 #include <core/session/blueprint_edit.h>
@@ -1228,9 +1229,11 @@ void WidgetSurface::draw_block(const WidgetRect& panel, float strip, const ImRec
             focus_input_ = false;
         }
         if (text_.capacity() < 64) text_.reserve(64);
-        const bool entered = ImGui::InputText("##widget.prompt", const_cast<char*>(text_.c_str()), text_.capacity() + 1,
-                                              ImGuiInputTextFlags_EnterReturnsTrue | ImGuiInputTextFlags_CallbackResize,
-                                              resize_callback, &text_);
+        const bool entered = caliper_ui::ControlPress::item("widget:prompt", "##widget.prompt", [&](auto id) {
+            return ImGui::InputText(id, const_cast<char*>(text_.c_str()), text_.capacity() + 1,
+                                    ImGuiInputTextFlags_EnterReturnsTrue | ImGuiInputTextFlags_CallbackResize,
+                                    resize_callback, &text_);
+        });
         ImGui::PopFont();
         ImGui::PopStyleVar(2);
         ImGui::PopStyleColor(6);

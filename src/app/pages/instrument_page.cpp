@@ -2,6 +2,7 @@
 #include "app/pages/instrument_page.h"
 
 #include "app/pages/landing_screen.h"   // draw_host_status_items
+#include "runtime/ui/control_press.h"
 #include "runtime/ui/sternbild_theme.h"
 #include "runtime/ui/ui_recovery.h"
 #include "runtime/instrument_host/host_services.h"
@@ -95,7 +96,7 @@ void InstrumentPage::draw_bars(const InstrumentLoader& loader, int instrument,
                                const char* renderer_name, int running, Result& result) {
     // The instrument bar shows Home, the instrument's name and any watchdog warning.
     if (begin_page_bar()) {
-        result.home = sternbild::key_button("", "Home");
+        result.home = caliper_ui::pressed("page:home", sternbild::key_button("", "Home"));
         result.home_rect = ImRect(ImGui::GetItemRectMin(), ImGui::GetItemRectMax());
         ImGui::Separator();
         ImGui::PushStyleColor(ImGuiCol_Text, sternbild::col::secondary);
