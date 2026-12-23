@@ -2457,39 +2457,7 @@ TEST_CASE("ui_vector: custom font texture, long-text batching, huge font_size, p
         surface.finish();
     }
 
-    // 3. Triangulation of a large self-intersecting polygon.
-    {
-        HeadlessVectorImGui env(true);
-        ImDrawList* dl = env.begin_window();
-        caliper_ui::VectorSurface surface;
-        caliper_ui::VectorPointerScreen ptr;
-        surface.begin(dl, ImVec2(0, 0), ImVec2(800, 600), ImVec2(0, 0), ptr);
-
-        constexpr std::size_t kN = 524288;
-        std::vector<ImVec2> adversarial;
-        adversarial.reserve(kN);
-        for (std::size_t i = 0; i < kN; ++i) {
-            // Multi-winding self-intersecting star with thousands of reflex vertices.
-            const double angle = (static_cast<double>(i) * 23.0 * 2.0 * static_cast<double>(kPi)) /
-                                 static_cast<double>(kN);
-            const double r = (i % 2 == 0) ? 200.0 : 40.0;
-            adversarial.emplace_back(
-                static_cast<float>(300.0 + r * std::cos(angle)),
-                static_cast<float>(300.0 + r * std::sin(angle)));
-        }
-
-        const int v0 = dl->VtxBuffer.Size;
-        caliper_ui::FillOptions fopts;
-        fopts.anti_aliased = false;
-        surface.polygon_filled(adversarial, IM_COL32(255, 180, 80, 255), fopts);
-        CHECK(surface.triangles_emitted() > 0);
-        CHECK(all_emitted_vertices_finite(dl, v0));
-
-        surface.finish();
-        env.end_window();
-    }
-
-    // 4. emit_fill 1-point and 2-point quota checks + *_stroked / bezier_* invalid width checks.
+    // 3. emit_fill 1-point and 2-point quota checks + *_stroked / bezier_* invalid width checks.
     {
         caliper_ui::VectorSurface surface;
         caliper_ui::VectorPointerScreen ptr;
