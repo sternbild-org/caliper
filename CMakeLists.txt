@@ -1204,11 +1204,17 @@ if(TARGET caliper_builder_session)
             target_compile_definitions(caliper_app_route_tests PRIVATE CALIPER_MCP_EXE="$<TARGET_FILE:caliper-mcp>")
             set_target_properties(caliper_app_route_tests PROPERTIES CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON)
             add_dependencies(caliper_app_route_tests caliper caliper-mcp)
-            # runner.cmake registers the side by side case, because it knows the Python of managed runs.
             add_test(NAME caliper_app_route COMMAND caliper_app_route_tests "--test-case-exclude=side by side*")
             set_tests_properties(caliper_app_route PROPERTIES LABELS "cli;builder" TIMEOUT 0 RESOURCE_LOCK gpu
                 ENVIRONMENT "CALIPER_TEST_CALIPER_EXE=$<TARGET_FILE:caliper>;CALIPER_AGENT_OFFLINE=1"
                 SKIP_REGULAR_EXPRESSION "run skipped: no GPU")
+            # Each of the two hidden apps starts a managed run with the runner's Python fixture.
+            if(_runner_python)
+                target_compile_definitions(caliper_app_route_tests PRIVATE ${_runner_test_definitions})
+                add_test(NAME caliper_side_by_side_runs COMMAND caliper_app_route_tests "--test-case=side by side*")
+                set_tests_properties(caliper_side_by_side_runs PROPERTIES LABELS "cli;builder" TIMEOUT 0 RESOURCE_LOCK gpu
+                    ENVIRONMENT "CALIPER_TEST_CALIPER_EXE=$<TARGET_FILE:caliper>;CALIPER_AGENT_OFFLINE=1")
+            endif()
         endif()
         # The acceptance case "plot attention entropy per layer while it
         # trains" (tests/interface/test_app_live.cpp): the hidden app attached to the

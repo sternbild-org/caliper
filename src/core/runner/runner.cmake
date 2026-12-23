@@ -29,24 +29,14 @@ if(BUILD_TESTS AND TARGET doctest::doctest AND NOT WIN32)
     add_executable(caliper_runner_tests ${_runner_dir}/tests/test_model_runner.cpp)
     target_include_directories(caliper_runner_tests PRIVATE ${CMAKE_SOURCE_DIR}/tests)
     target_link_libraries(caliper_runner_tests PRIVATE caliper_runner caliper_builder_test_main)
-    target_compile_definitions(caliper_runner_tests PRIVATE
+    set(_runner_test_definitions
         CALIPER_RUNNER_TEST_PYTHON="${_runner_python}"
         CALIPER_RUNNER_PYTHONPATH="${CMAKE_SOURCE_DIR}/sdk/python"
-        CALIPER_RUNNER_STAND_IN="${_runner_dir}/tests/stand_in_run.py"
+        CALIPER_RUNNER_STAND_IN="${_runner_dir}/tests/stand_in_run.py")
+    target_compile_definitions(caliper_runner_tests PRIVATE ${_runner_test_definitions}
         CALIPER_RUNNER_TEST_TMP="${CMAKE_CURRENT_BINARY_DIR}/runner-test-tmp")
     set_target_properties(caliper_runner_tests PROPERTIES CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON)
     add_test(NAME caliper_runner COMMAND caliper_runner_tests)
     set_tests_properties(caliper_runner PROPERTIES LABELS "builder" TIMEOUT 0 COST 42
         ENVIRONMENT "CALIPER_AGENT_OFFLINE=1;CALIPER_DATA_DIR=${CMAKE_CURRENT_BINARY_DIR}/app-data/caliper_runner")
-
-    # Two hidden apps, each with a managed run of the stand-in (tests/interface/test_app_route.cpp).
-    if(TARGET caliper_app_route_tests AND _runner_python)
-        target_compile_definitions(caliper_app_route_tests PRIVATE
-            CALIPER_RUNNER_TEST_PYTHON="${_runner_python}"
-            CALIPER_RUNNER_PYTHONPATH="${CMAKE_SOURCE_DIR}/sdk/python"
-            CALIPER_RUNNER_STAND_IN="${_runner_dir}/tests/stand_in_run.py")
-        add_test(NAME caliper_side_by_side_runs COMMAND caliper_app_route_tests "--test-case=side by side*")
-        set_tests_properties(caliper_side_by_side_runs PROPERTIES LABELS "cli;builder" TIMEOUT 0 RESOURCE_LOCK gpu
-            ENVIRONMENT "CALIPER_TEST_CALIPER_EXE=$<TARGET_FILE:caliper>;CALIPER_AGENT_OFFLINE=1")
-    endif()
 endif()
