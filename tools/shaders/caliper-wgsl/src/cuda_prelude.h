@@ -538,27 +538,6 @@ template <class R, int N> FN R m_frexp(V<f32, N> x) {
     return r;
 }
 
-// IEEE 754 binary16 has 10 fraction bits and a bias of 15. Round to nearest,
-// ties to even, including the transition from subnormal to normal.
-FN u32 half_bits(f32 x) {
-    u32 b = bits<u32>(x);
-    u32 sign = (b >> 16) & 0x8000u;
-    u32 mag = b & 0x7fffffffu;
-    if (mag > 0x7f800000u) return sign | 0x7e00u;
-    if (mag >= 0x47800000u) return sign | 0x7c00u;
-    if (mag < 0x38800000u) return sign | u32(rintf(ldexpf(fabsf(x), 24)));
-    return sign | ((mag - 0x38000000u + 0xfffu + ((mag >> 13) & 1)) >> 13);
-}
-FN f32 half_value(u32 h) {
-    u32 e = (h >> 10) & 31, f = h & 1023, sign = (h & 0x8000u) << 16;
-    if (e == 0) return bits<f32>(sign | bits<u32>(ldexpf(f32(f), -24)));
-    return bits<f32>(sign | ((e == 31 ? 255 : e + 112) << 23) | (f << 13));
-}
-FN f32 m_quantizetof16(f32 x) { return half_value(half_bits(x)); }
-MAP1(m_quantizetof16)
-FN u32 m_pack2x16float(V<f32, 2> x) { return half_bits(x.c[0]) | (half_bits(x.c[1]) << 16); }
-FN V<f32, 2> m_unpack2x16float(u32 x) { return {{half_value(x), half_value(x >> 16)}}; }
-
 template <int N, bool Signed> FN u32 pack_norm(V<f32, N> x) {
     constexpr int width = 32 / N;
     constexpr u32 mask = (1u << width) - 1;

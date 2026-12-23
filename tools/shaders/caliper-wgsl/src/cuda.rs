@@ -699,7 +699,6 @@ fn math_name(fun: MathFunction) -> Result<&'static str> {
         InverseSqrt => "inversesqrt",
         Transpose => "transpose",
         Determinant => "determinant",
-        QuantizeToF16 => "quantizetof16",
         CountTrailingZeros => "ctz",
         CountLeadingZeros => "clz",
         CountOneBits => "popcount",
@@ -712,7 +711,6 @@ fn math_name(fun: MathFunction) -> Result<&'static str> {
         Pack4x8unorm => "pack4x8unorm",
         Pack2x16snorm => "pack2x16snorm",
         Pack2x16unorm => "pack2x16unorm",
-        Pack2x16float => "pack2x16float",
         Pack4xI8 => "pack4xi8",
         Pack4xU8 => "pack4xu8",
         Pack4xI8Clamp => "pack4xi8clamp",
@@ -721,10 +719,10 @@ fn math_name(fun: MathFunction) -> Result<&'static str> {
         Unpack4x8unorm => "unpack4x8unorm",
         Unpack2x16snorm => "unpack2x16snorm",
         Unpack2x16unorm => "unpack2x16unorm",
-        Unpack2x16float => "unpack2x16float",
         Unpack4xI8 => "unpack4xi8",
         Unpack4xU8 => "unpack4xu8",
-        Outer | Inverse => return unsupported(fun),
+        // The validator of the library refuses the three functions that need a half float.
+        Outer | Inverse | QuantizeToF16 | Pack2x16float | Unpack2x16float => return unsupported(fun),
     })
 }
 
