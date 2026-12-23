@@ -207,9 +207,9 @@ struct BlueprintPage::Impl {
             const auto state = stroke::Controller::command_state(*runtime, it->poll, it->receipt, it->generation);
             // A retired display cannot receive a notice. Its original
             // request still needs the terminal poll on this attachment.
-            if (state == stroke::CommandState::retired && (!it->combined || !session.run_control() ||
-                session.run_control()->control_session() != it->poll.evaluation_attachment ||
-                session.history().run() != it->poll.evaluation_run)) {
+            if (state == stroke::CommandState::retired && (!it->combined || !frame || !frame->page ||
+                frame->page->run_attachment != it->poll.evaluation_attachment ||
+                frame->page->run != it->poll.evaluation_run)) {
                 it = piece_commands.erase(it);
                 continue;
             }
@@ -1242,8 +1242,7 @@ struct BlueprintPage::Impl {
                             inv.evaluation_id = std::move(uc.command.evaluation_id);
                             inv.parent_evaluation = std::move(uc.command.parent_evaluation);
                             inv.evaluation_run = std::move(uc.command.evaluation_run);
-                            if (const auto* control = ses->run_control())
-                                inv.evaluation_attachment = control->control_session();
+                            if (page) inv.evaluation_attachment = page->run_attachment;
                             const auto key = inv.args.find("key");
                             const auto reply = inv.args.find("reply");
                             const std::string_view logical = key != inv.args.end() && key->is_string()

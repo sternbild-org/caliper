@@ -697,7 +697,8 @@ void CaliperApp::run(const caliper_host::StopRequest& stop) {
         renderer_->render(dw, dh);
 #if defined(__APPLE__) && CALIPER_WITH_BUILDER
         if (frame_log_.on() && !trace.current.phase.empty())
-            trace.current.pen = pen_frame(trace, dw, dh, caliper_load::now());
+            trace.current.pen = pen_frame(trace, window_frame ? window_frame->page.get() : nullptr,
+                                          dw, dh, caliper_load::now());
 #endif
         // The live camera can consume deferred motion during the draw.
         if (!hidden_) pointer_.after_frame(*ImGui::GetCurrentContext());
@@ -751,7 +752,8 @@ void CaliperApp::run(const caliper_host::StopRequest& stop) {
 #if defined(__APPLE__) && CALIPER_WITH_BUILDER
 // Only the input of an installed replay identifies what this draw used.
 // The worker and the catalog can already contain a different evaluation.
-std::string CaliperApp::pen_frame(const FrameTrace& trace, int width, int height, std::int64_t submit_ns) {
+std::string CaliperApp::pen_frame(const FrameTrace& trace, const caliper_builder::PageFrame* page,
+                                  int width, int height, std::int64_t submit_ns) {
     using nlohmann::json;
     const auto scale = ImGui::GetIO().DisplayFramebufferScale;
     json row = {{"phase", trace.current.phase}, {"image", trace.current.image}, {"size", {width, height}},
@@ -763,13 +765,14 @@ std::string CaliperApp::pen_frame(const FrameTrace& trace, int width, int height
         if (event.Type == ImGuiInputEventType_MouseButton)
             row["events"].push_back({"button", event.MouseButton.Button, event.MouseButton.Down});
     }
-    const auto run = session_->run_control()->state();
-    row["run_state"] = run.state;
-    row["run_step"] = run.step ? json(*run.step) : json();
-    if (auto* session = session_->session()) {
-        const auto cursor = session->history().cursor();
-        row["cursor_live"] = cursor.live;
-        row["cursor_step"] = cursor.step;
+    if (page) {
+        if (page->run_state) {
+            const auto& run = *page->run_state;
+            row["run_state"] = run.state;
+            row["run_step"] = run.step ? json(*run.step) : json();
+        }
+        row["cursor_live"] = page->cursor.live;
+        row["cursor_step"] = page->cursor.step;
     }
     const auto* runtime = page_ == AppPage::Blueprint ? blueprint_page_->stroke_runtime() : nullptr;
     const auto* pen = runtime ? runtime->stroke_controller() : nullptr;
