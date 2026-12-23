@@ -2,15 +2,11 @@
 
 Caliper uses GitHub Actions to check code, documentation and packages. The table lists each workflow and its main inputs. The workflow files give the full path filters.
 
-## Sender Build
-
-The `sender` job in the Linux workflow checks out only `protocol` and `compute` under `src/`. It builds Caliper SDK tests, Caliper C++ and the Caliper Py extensions. CTest checks the native targets. Python imports each extension to check symbol resolution. The `linux` check requires this job for changes in native scope.
-
 ## Workflows
 
 | Workflow | File | Triggers | Scope |
 |---|---|---|---|
-| Build | `.github/workflows/build.yml` | Pull requests, merge groups, pushes to `main` outside docs-only paths, and manual runs | Builds and tests Caliper App, Caliper Py, builder, and Caliper SDK targets on macOS and Windows. The [Linux job](#linux-job) checks the CPU build. The [reach job](#reach-of-checks) joins the three test inventories. Nightly Tests calls the macOS and Windows jobs. |
+| Build | `.github/workflows/build.yml` | Pull requests, merge groups, pushes to `main` outside docs-only paths, and manual runs | Builds and tests Caliper App, Caliper Py, builder, and Caliper SDK targets on macOS and Windows. The [Linux jobs](#linux-jobs) check the isolated sender and the CPU build. The [reach job](#reach-of-checks) joins the three test inventories. Nightly Tests calls the macOS and Windows jobs. |
 | Sanitizers | `.github/workflows/sanitizers.yml` | Pull requests, merge groups, pushes to `main` outside docs-only paths, manual runs, and the nightly workflow | Runs `scope` on every pull request, skips native jobs for docs-only changes, and runs `asan` as one job and `tsan` as two shards on `macos-15` ([Sanitizer Workflow](#sanitizer-workflow)). |
 | Unused Code | `.github/workflows/unused.yml` | Pull requests, merge groups and pushes to `main` | Checks Python, Caliper JS and CMake target membership. |
 | Identity | `.github/workflows/identity.yml` | Pull requests, merge groups and pushes to `main` | Checks commit identities, public output for contributor data and the use of retired words. |
@@ -140,9 +136,9 @@ To reproduce a lane locally, run the same configure, build, and test commands. [
 
 ## Linux Jobs
 
-The `sender` job checks out only `protocol` and `compute` under `src/`. It builds and tests the sender and Caliper SDK with that layer limit. The `linux` job requires this result.
+The Build workflow runs `sender` before `linux` for native changes. The `sender` job checks out only `protocol` and `compute` under `src/`. It builds Caliper SDK tests, Caliper C++ and the Caliper Py extensions. CTest checks the native targets. Python imports each extension to check symbol resolution.
 
-The Build workflow builds Caliper on GitHub's hosted Linux aarch64 runner (`ubuntu-24.04-arm`). Outside the nightly lane, `linux` configures the `release-notorch` preset, builds the app `caliper` and the selected test binaries, and runs the Linux CPU gate tests. These tests cover the command-line parser and metrics cases, the builder subprocess cases, the Caliper C++ wire fixtures, the controls test, the secret service and the command-line error cases. The hosted runner has no GPU, and thus the CUDA and Vulkan tests stay in the Spark gate on the GB10.
+The `linux` job uses the `release-notorch` preset on the hosted aarch64 runner (`ubuntu-24.04-arm`). It builds Caliper App and the selected test binaries. The CPU tests cover the command-line parser, metrics, subprocesses, wire fixtures, controls, the secret service and command-line errors. The hosted runner has no GPU. The local Linux gate checks CUDA and Vulkan.
 
 ## Sanitizer Workflow
 
@@ -369,4 +365,4 @@ A complete cache with the same pins avoids a second download of those archives. 
 
 **Windows Test Hangs.** A missing DLL can open a loader dialog on the runner and block the test. Run the executable directly in Bash. Exit code `0xC0000135` indicates a missing DLL.
 
-**Windows stack overflow termination in `caliper_crash_guard_tests`.** The crash guard must re-arm the thread guard page after a contained overflow (`_resetstkoflw` in `src/core/platform/crash_guard.cpp`), or a second overflow on the same thread ends the process.
+**Windows stack overflow termination in `caliper_crash_guard_tests`.** The crash guard must re-arm the thread guard page after a contained overflow (`_resetstkoflw` in `src/core/platform/crash_guard_win.cpp`), or a second overflow on the same thread ends the process.
