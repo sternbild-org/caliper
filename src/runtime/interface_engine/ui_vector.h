@@ -340,12 +340,6 @@ private:
         std::uint32_t rgba8,
         float width,
         const StrokeOptions& opts) CALIPER_REQUIRES(thread_);
-    void emit_stroke_geometry(
-        const std::vector<Subpath>& paths,
-        ImU32 draw_col,
-        float geom_width,
-        const StrokeOptions& opts,
-        bool force_close_polys) CALIPER_REQUIRES(thread_);
 
     void resolve_font(const TextOptions& opts, ImFont** out_font, float* out_size) const CALIPER_REQUIRES(thread_);
 

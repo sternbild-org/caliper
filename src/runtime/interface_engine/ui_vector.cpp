@@ -788,35 +788,17 @@ bool VectorSurface::close_path() {
     return true;
 }
 
-// ---- Fill emission ----------------------------------------------------------
+// ---- Tessellation -----------------------------------------------------------
 
-bool VectorSurface::emit_fill(
+namespace {
+
+void tessellate_fill(
     const std::vector<Subpath>& paths,
-    std::uint32_t rgba8,
-    const FillOptions& opts) {
-    const bool has_pad = std::isfinite(opts.hit_padding) && opts.hit_padding > 0.0f;
-    const std::size_t min_pts = has_pad ? 2u : 3u;
-    bool has_fillable = false;
-    for (const Subpath& sub : paths) {
-        if (sub.points.size() >= min_pts) {
-            has_fillable = true;
-            break;
-        }
-    }
-    if (!has_fillable)
-        return false;
-    if (!consume_primitive())
-        return false;
-
-    last_emit_source_ = (&paths == &subpaths_) ? LastEmitSource::Subpaths : LastEmitSource::Scratch;
-    last_emit_was_fill_ = true;
-
-    const bool hit = pointer_inside_clip_ && hit_test_fill(paths, opts, pointer_.screen_pos);
-    if (hit && !opts.id.empty())
-        live_hit_id_ = opts.id;
-
-    if ((rgba8 & IM_COL32_A_MASK) == 0)
-        return hit;
+    ImU32 color,
+    const FillOptions& opts,
+    TriangleBatch& batch) {
+    if ((color & IM_COL32_A_MASK) == 0)
+        return;
 
     struct ContourInfo {
         std::vector<ImVec2> pts;
@@ -843,7 +825,7 @@ bool VectorSurface::emit_fill(
         contours.push_back(std::move(ci));
     }
     if (contours.empty())
-        return hit;
+        return;
 
     const std::size_t k = contours.size();
     std::vector<std::vector<std::size_t>> enclosing(k);
@@ -894,12 +876,11 @@ bool VectorSurface::emit_fill(
         contours[i].parent_outer = best_parent;
     }
 
-    const ImVec2 uv = batch_.white_uv();
-    const ImU32 col = static_cast<ImU32>(rgba8);
-    const ImU32 col_trans = color_transparent(rgba8);
-    const float aa = opts.anti_aliased ? batch_.fringe_scale() : 0.0f;
+    const ImVec2 uv = batch.white_uv();
+    const ImU32 col_trans = color_transparent(color);
+    const float aa = opts.anti_aliased ? batch.fringe_scale() : 0.0f;
 
-    auto emit_contour_aa_fringe = [&](const std::vector<ImVec2>& ring) CALIPER_REQUIRES(thread_) {
+    auto emit_contour_aa_fringe = [&](const std::vector<ImVec2>& ring) {
         if (aa <= 0.0f || ring.size() < 3)
             return;
         const std::size_t rn = ring.size();
@@ -934,7 +915,7 @@ bool VectorSurface::emit_fill(
         }
         for (std::size_t i = 0; i < rn; ++i) {
             const std::size_t j = (i + 1) % rn;
-            batch_.push_quad(ring[i], col, ring[j], col, outer_pts[j], col_trans, outer_pts[i], col_trans, uv);
+            batch.push_quad(ring[i], color, ring[j], color, outer_pts[j], col_trans, outer_pts[i], col_trans, uv);
         }
     };
 
@@ -995,72 +976,24 @@ bool VectorSurface::emit_fill(
         tris.clear();
         triangulate_simple_cw(merged, tris);
         for (const TriIndex& t : tris)
-            batch_.push_tri(merged[t.i0], col, merged[t.i1], col, merged[t.i2], col, uv);
+            batch.push_tri(merged[t.i0], color, merged[t.i1], color, merged[t.i2], color, uv);
     }
 
-    batch_.flush();
-    return hit;
+    batch.flush();
 }
 
-// ---- Stroke emission --------------------------------------------------------
-
-bool VectorSurface::emit_stroke(
+void tessellate_stroke(
     const std::vector<Subpath>& paths,
-    std::uint32_t rgba8,
+    ImU32 color,
     float width,
-    const StrokeOptions& opts) {
-    if (!std::isfinite(width) || width <= 0.0f || paths.empty())
-        return false;
-    bool has_points = false;
-    for (const Subpath& sub : paths) {
-        if (!sub.points.empty()) {
-            has_points = true;
-            break;
-        }
-    }
-    if (!has_points)
-        return false;
-
-    const float scale_m = opts.screen_space_width ? 1.0f : current_transform_.scale_metric();
-    const float eff_width = width * scale_m;
-    if (!std::isfinite(eff_width) || eff_width <= 0.0f)
-        return false;
-
-    if (!consume_primitive())
-        return false;
-
-    ImU32 draw_col = static_cast<ImU32>(rgba8);
-    float geom_width = eff_width;
-    if (geom_width < 1.0f) {
-        draw_col = scale_alpha(rgba8, geom_width);
-        geom_width = 1.0f;
-    }
-
-    last_emit_source_ = (&paths == &subpaths_) ? LastEmitSource::Subpaths : LastEmitSource::Scratch;
-    last_emit_was_fill_ = false;
-
-    const bool hit = pointer_inside_clip_ && hit_test_stroke(paths, geom_width, opts, pointer_.screen_pos);
-    if (hit && !opts.id.empty())
-        live_hit_id_ = opts.id;
-
-    if ((draw_col & IM_COL32_A_MASK) == 0)
-        return hit;
-
-    emit_stroke_geometry(paths, draw_col, geom_width, opts, /*force_close_polys=*/false);
-    return hit;
-}
-
-void VectorSurface::emit_stroke_geometry(
-    const std::vector<Subpath>& paths,
-    ImU32 draw_col,
-    float geom_width,
     const StrokeOptions& opts,
-    bool force_close_polys) {
-    if ((draw_col & IM_COL32_A_MASK) == 0 || !std::isfinite(geom_width) || geom_width <= 0.0f)
+    bool close_polygons,
+    TriangleBatch& batch) {
+    if ((color & IM_COL32_A_MASK) == 0 || !std::isfinite(width) || width <= 0.0f)
         return;
 
-    const float half_w = 0.5f * geom_width;
-    const float aa = opts.anti_aliased ? batch_.fringe_scale() : 0.0f;
+    const float half_w = 0.5f * width;
+    const float aa = opts.anti_aliased ? batch.fringe_scale() : 0.0f;
     const float r_in = std::max(0.0f, half_w - 0.5f * aa);
     const float r_out = half_w + 0.5f * aa;
     if (!std::isfinite(r_in) || !std::isfinite(r_out))
@@ -1068,10 +1001,10 @@ void VectorSurface::emit_stroke_geometry(
     const float miter_limit = std::isfinite(opts.miter_limit)
         ? std::max(1.0f, opts.miter_limit)
         : 4.0f;
-    const ImU32 col_trans = color_transparent(draw_col);
-    const ImVec2 uv = batch_.white_uv();
+    const ImU32 col_trans = color_transparent(color);
+    const ImVec2 uv = batch.white_uv();
 
-    auto emit_round_fan = [&](ImVec2 center, ImVec2 pivot, ImVec2 dir0, float sweep_angle) CALIPER_REQUIRES(thread_) {
+    auto emit_round_fan = [&](ImVec2 center, ImVec2 pivot, ImVec2 dir0, float sweep_angle) {
         if (!is_finite_pt(center.x, center.y) || !is_finite_pt(pivot.x, pivot.y))
             return;
         const int steps = compute_round_steps(r_out, std::fabs(sweep_angle));
@@ -1083,9 +1016,9 @@ void VectorSurface::emit_stroke_geometry(
             const ImVec2 end_dir = rotate_vec(dir0, sweep_angle);
             const ImVec2 end_in = vec_add(center, vec_mul(end_dir, r_in));
             if (is_finite_pt(prev_in.x, prev_in.y))
-                batch_.push_tri(pivot, draw_col, center, draw_col, prev_in, draw_col, uv);
+                batch.push_tri(pivot, color, center, color, prev_in, color, uv);
             if (is_finite_pt(end_in.x, end_in.y))
-                batch_.push_tri(pivot, draw_col, end_in, draw_col, center, draw_col, uv);
+                batch.push_tri(pivot, color, end_in, color, center, color, uv);
         }
 
         for (int s = 1; s <= steps; ++s) {
@@ -1094,14 +1027,14 @@ void VectorSurface::emit_stroke_geometry(
             const ImVec2 cur_in = vec_add(center, vec_mul(cur_dir, r_in));
             const ImVec2 cur_out = vec_add(center, vec_mul(cur_dir, r_out));
             if (r_in > 0.0f && is_finite_pt(prev_in.x, prev_in.y) && is_finite_pt(cur_in.x, cur_in.y))
-                batch_.push_tri(center, draw_col, prev_in, draw_col, cur_in, draw_col, uv);
+                batch.push_tri(center, color, prev_in, color, cur_in, color, uv);
             if (aa > 0.0f && is_finite_pt(prev_out.x, prev_out.y) && is_finite_pt(cur_out.x, cur_out.y)) {
                 if (r_in > 0.0f && is_finite_pt(prev_in.x, prev_in.y) && is_finite_pt(cur_in.x, cur_in.y)) {
-                    batch_.push_quad(
-                        prev_in, draw_col, cur_in, draw_col,
+                    batch.push_quad(
+                        prev_in, color, cur_in, color,
                         cur_out, col_trans, prev_out, col_trans, uv);
                 } else {
-                    batch_.push_tri(center, draw_col, prev_out, col_trans, cur_out, col_trans, uv);
+                    batch.push_tri(center, color, prev_out, col_trans, cur_out, col_trans, uv);
                 }
             }
             prev_dir = cur_dir;
@@ -1110,7 +1043,7 @@ void VectorSurface::emit_stroke_geometry(
         }
     };
 
-    auto emit_flat_aa_cap = [&](ImVec2 p_core, ImVec2 p_aa, ImVec2 n) CALIPER_REQUIRES(thread_) {
+    auto emit_flat_aa_cap = [&](ImVec2 p_core, ImVec2 p_aa, ImVec2 n) {
         if (aa <= 0.0f || !is_finite_pt(p_core.x, p_core.y) || !is_finite_pt(p_aa.x, p_aa.y))
             return;
         const ImVec2 cl = vec_add(p_core, vec_mul(n, r_in));
@@ -1125,13 +1058,13 @@ void VectorSurface::emit_stroke_geometry(
             return;
         }
         if (r_in > 0.0f) {
-            batch_.push_quad(cl, draw_col, cr, draw_col, er, col_trans, el, col_trans, uv);
-            batch_.push_tri(cl, draw_col, al, col_trans, el, col_trans, uv);
-            batch_.push_tri(cr, draw_col, er, col_trans, ar, col_trans, uv);
+            batch.push_quad(cl, color, cr, color, er, col_trans, el, col_trans, uv);
+            batch.push_tri(cl, color, al, col_trans, el, col_trans, uv);
+            batch.push_tri(cr, color, er, col_trans, ar, col_trans, uv);
         } else {
-            batch_.push_tri(p_core, draw_col, al, col_trans, el, col_trans, uv);
-            batch_.push_tri(p_core, draw_col, el, col_trans, er, col_trans, uv);
-            batch_.push_tri(p_core, draw_col, er, col_trans, ar, col_trans, uv);
+            batch.push_tri(p_core, color, al, col_trans, el, col_trans, uv);
+            batch.push_tri(p_core, color, el, col_trans, er, col_trans, uv);
+            batch.push_tri(p_core, color, er, col_trans, ar, col_trans, uv);
         }
     };
 
@@ -1144,7 +1077,7 @@ void VectorSurface::emit_stroke_geometry(
             if (pts.empty() || dist_sq_d(pts.back(), pt) > 1e-8)
                 pts.push_back(pt);
         }
-        const bool is_closed = sub.closed || (force_close_polys && sub.points.size() >= 3);
+        const bool is_closed = sub.closed || (close_polygons && sub.points.size() >= 3);
         if (is_closed && pts.size() >= 2 && dist_sq_d(pts.front(), pts.back()) <= 1e-8)
             pts.pop_back();
 
@@ -1163,16 +1096,16 @@ void VectorSurface::emit_stroke_geometry(
                 const ImVec2 p2(c.x + r_in, c.y + r_in);
                 const ImVec2 p3(c.x - r_in, c.y + r_in);
                 if (r_in > 0.0f)
-                    batch_.push_quad(p0, draw_col, p1, draw_col, p2, draw_col, p3, draw_col, uv);
+                    batch.push_quad(p0, color, p1, color, p2, color, p3, color, uv);
                 if (aa > 0.0f) {
                     const ImVec2 q0(c.x - r_out, c.y - r_out);
                     const ImVec2 q1(c.x + r_out, c.y - r_out);
                     const ImVec2 q2(c.x + r_out, c.y + r_out);
                     const ImVec2 q3(c.x - r_out, c.y + r_out);
-                    batch_.push_quad(p0, draw_col, p1, draw_col, q1, col_trans, q0, col_trans, uv);
-                    batch_.push_quad(p1, draw_col, p2, draw_col, q2, col_trans, q1, col_trans, uv);
-                    batch_.push_quad(p2, draw_col, p3, draw_col, q3, col_trans, q2, col_trans, uv);
-                    batch_.push_quad(p3, draw_col, p0, draw_col, q0, col_trans, q3, col_trans, uv);
+                    batch.push_quad(p0, color, p1, color, q1, col_trans, q0, col_trans, uv);
+                    batch.push_quad(p1, color, p2, color, q2, col_trans, q1, col_trans, uv);
+                    batch.push_quad(p2, color, p3, color, q3, col_trans, q2, col_trans, uv);
+                    batch.push_quad(p3, color, p0, color, q0, col_trans, q3, col_trans, uv);
                 }
             }
             continue;
@@ -1360,7 +1293,7 @@ void VectorSurface::emit_stroke_geometry(
                     is_finite_pt(pivot.x, pivot.y) &&
                     is_finite_pt(arr_out_core.x, arr_out_core.y) &&
                     is_finite_pt(dep_out_core.x, dep_out_core.y)) {
-                    batch_.push_tri(pivot, draw_col, arr_out_core, draw_col, dep_out_core, draw_col, uv);
+                    batch.push_tri(pivot, color, arr_out_core, color, dep_out_core, color, uv);
                 }
 
                 if (aa > 0.0f &&
@@ -1374,25 +1307,25 @@ void VectorSurface::emit_stroke_geometry(
                             if (r_in > 0.0f &&
                                 is_finite_pt(arr_out_core.x, arr_out_core.y) &&
                                 is_finite_pt(dep_out_core.x, dep_out_core.y)) {
-                                batch_.push_quad(
-                                    arr_out_core, draw_col, dep_out_core, draw_col,
+                                batch.push_quad(
+                                    arr_out_core, color, dep_out_core, color,
                                     tip_d, col_trans, tip_a, col_trans, uv);
-                                batch_.push_tri(arr_out_core, draw_col, arr_out_aa, col_trans, tip_a, col_trans, uv);
-                                batch_.push_tri(dep_out_core, draw_col, tip_d, col_trans, dep_out_aa, col_trans, uv);
+                                batch.push_tri(arr_out_core, color, arr_out_aa, col_trans, tip_a, col_trans, uv);
+                                batch.push_tri(dep_out_core, color, tip_d, col_trans, dep_out_aa, col_trans, uv);
                             } else {
-                                batch_.push_tri(v, draw_col, arr_out_aa, col_trans, tip_a, col_trans, uv);
-                                batch_.push_tri(v, draw_col, tip_a, col_trans, tip_d, col_trans, uv);
-                                batch_.push_tri(v, draw_col, tip_d, col_trans, dep_out_aa, col_trans, uv);
+                                batch.push_tri(v, color, arr_out_aa, col_trans, tip_a, col_trans, uv);
+                                batch.push_tri(v, color, tip_a, col_trans, tip_d, col_trans, uv);
+                                batch.push_tri(v, color, tip_d, col_trans, dep_out_aa, col_trans, uv);
                             }
                         }
                     } else if (r_in > 0.0f &&
                                is_finite_pt(arr_out_core.x, arr_out_core.y) &&
                                is_finite_pt(dep_out_core.x, dep_out_core.y)) {
-                        batch_.push_quad(
-                            arr_out_core, draw_col, dep_out_core, draw_col,
+                        batch.push_quad(
+                            arr_out_core, color, dep_out_core, color,
                             dep_out_aa, col_trans, arr_out_aa, col_trans, uv);
                     } else {
-                        batch_.push_tri(v, draw_col, arr_out_aa, col_trans, dep_out_aa, col_trans, uv);
+                        batch.push_tri(v, color, arr_out_aa, col_trans, dep_out_aa, col_trans, uv);
                     }
                 }
             }
@@ -1425,22 +1358,100 @@ void VectorSurface::emit_stroke_geometry(
             const VertexAnchors& a = anchors[i];
             const VertexAnchors& b = anchors[(i + 1) % n];
             if (r_in > 0.0f) {
-                batch_.push_quad(
-                    a.dep_l_in, draw_col, b.arr_l_in, draw_col,
-                    b.arr_r_in, draw_col, a.dep_r_in, draw_col, uv);
+                batch.push_quad(
+                    a.dep_l_in, color, b.arr_l_in, color,
+                    b.arr_r_in, color, a.dep_r_in, color, uv);
             }
             if (aa > 0.0f) {
-                batch_.push_quad(
-                    a.dep_l_in, draw_col, b.arr_l_in, draw_col,
+                batch.push_quad(
+                    a.dep_l_in, color, b.arr_l_in, color,
                     b.arr_l_out, col_trans, a.dep_l_out, col_trans, uv);
-                batch_.push_quad(
-                    a.dep_r_in, draw_col, b.arr_r_in, draw_col,
+                batch.push_quad(
+                    a.dep_r_in, color, b.arr_r_in, color,
                     b.arr_r_out, col_trans, a.dep_r_out, col_trans, uv);
             }
         }
     }
 
-    batch_.flush();
+    batch.flush();
+}
+
+}  // namespace
+
+// ---- Fill emission ----------------------------------------------------------
+
+bool VectorSurface::emit_fill(
+    const std::vector<Subpath>& paths,
+    std::uint32_t rgba8,
+    const FillOptions& opts) {
+    const bool has_pad = std::isfinite(opts.hit_padding) && opts.hit_padding > 0.0f;
+    const std::size_t min_pts = has_pad ? 2u : 3u;
+    bool has_fillable = false;
+    for (const Subpath& sub : paths) {
+        if (sub.points.size() >= min_pts) {
+            has_fillable = true;
+            break;
+        }
+    }
+    if (!has_fillable)
+        return false;
+    if (!consume_primitive())
+        return false;
+
+    last_emit_source_ = (&paths == &subpaths_) ? LastEmitSource::Subpaths : LastEmitSource::Scratch;
+    last_emit_was_fill_ = true;
+
+    const bool hit = pointer_inside_clip_ && hit_test_fill(paths, opts, pointer_.screen_pos);
+    if (hit && !opts.id.empty())
+        live_hit_id_ = opts.id;
+
+    tessellate_fill(paths, static_cast<ImU32>(rgba8), opts, batch_);
+    return hit;
+}
+
+// ---- Stroke emission --------------------------------------------------------
+
+bool VectorSurface::emit_stroke(
+    const std::vector<Subpath>& paths,
+    std::uint32_t rgba8,
+    float width,
+    const StrokeOptions& opts) {
+    if (!std::isfinite(width) || width <= 0.0f || paths.empty())
+        return false;
+    bool has_points = false;
+    for (const Subpath& sub : paths) {
+        if (!sub.points.empty()) {
+            has_points = true;
+            break;
+        }
+    }
+    if (!has_points)
+        return false;
+
+    const float scale_m = opts.screen_space_width ? 1.0f : current_transform_.scale_metric();
+    const float eff_width = width * scale_m;
+    if (!std::isfinite(eff_width) || eff_width <= 0.0f)
+        return false;
+
+    if (!consume_primitive())
+        return false;
+
+    ImU32 draw_col = static_cast<ImU32>(rgba8);
+    float geom_width = eff_width;
+    if (geom_width < 1.0f) {
+        draw_col = scale_alpha(rgba8, geom_width);
+        geom_width = 1.0f;
+    }
+
+    last_emit_source_ = (&paths == &subpaths_) ? LastEmitSource::Subpaths : LastEmitSource::Scratch;
+    last_emit_was_fill_ = false;
+
+    const bool hit = pointer_inside_clip_ && hit_test_stroke(paths, geom_width, opts, pointer_.screen_pos);
+    if (hit && !opts.id.empty())
+        live_hit_id_ = opts.id;
+
+    tessellate_stroke(paths, draw_col, geom_width, opts, /*close_polygons=*/false, batch_);
+    return hit;
 }
 
 void VectorSurface::emit_highlight_last(
@@ -1476,11 +1487,11 @@ void VectorSurface::emit_highlight_last(
         return;
     if ((halo_rgba8 & IM_COL32_A_MASK) != 0 && halo_width > 0.0f) {
         if (!consume_primitive()) return;
-        emit_stroke_geometry(*target, static_cast<ImU32>(halo_rgba8), halo_width, hl_opts, force_close);
+        tessellate_stroke(*target, static_cast<ImU32>(halo_rgba8), halo_width, hl_opts, force_close, batch_);
     }
     if ((ring_rgba8 & IM_COL32_A_MASK) != 0 && ring_width > 0.0f) {
         if (!consume_primitive()) return;
-        emit_stroke_geometry(*target, static_cast<ImU32>(ring_rgba8), ring_width, hl_opts, force_close);
+        tessellate_stroke(*target, static_cast<ImU32>(ring_rgba8), ring_width, hl_opts, force_close, batch_);
     }
 }
 
