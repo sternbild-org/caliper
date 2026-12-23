@@ -37,12 +37,13 @@ namespace {
 struct FakeSink : WidgetPreviewSink {
     std::vector<std::string> shown, cleared;
     json last;   // the panel last shown, as JSON
-    void show(const caliper_builder::blueprint::Panel& panel, const caliper_builder::PanelData& data,
-              const caliper_builder::blueprint::Blueprint&) override {
+    void show(const caliper_builder::blueprint::Panel& panel, const caliper_builder::PreviewPage& preview) override {
         shown.push_back(panel.id);
         last = caliper_builder::blueprint::to_json(panel);
-        CHECK(data.panel == panel.id);
-        CHECK(!data.error);
+        const auto* published = caliper_builder::shown_panel(*preview.page, panel.id);
+        REQUIRE(published);
+        if (published->data()) CHECK_FALSE(published->data()->error);
+        else REQUIRE(published->wait());
     }
     void clear(const std::string& panel) override { cleared.push_back(panel); }
 };
@@ -189,6 +190,16 @@ TEST_CASE("widget surface: Accept commits the preview as one undo step journaled
     // journal have not moved.
     REQUIRE(r.sink.shown == std::vector<std::string>{"curves"});
     CHECK(r.sink.last["options"]["y_log"] == false);
+    while (r.s->has_command_jobs()) {
+        r.s->queue().wait_for_work();
+        r.s->queue().drain();
+    }
+    const auto held = r.s->publish_frame()->preview;
+    REQUIRE(held);
+    const auto* curves = caliper_builder::shown_panel(*held->page, "curves");
+    REQUIRE(curves);
+    REQUIRE(curves->data());
+    CHECK_FALSE(curves->data()->error);
     CHECK(r.open_text() == r.before);
     CHECK(r.undo_steps() == r.steps_before);
     const size_t journal_before = caliper_builder::read_journal(r.ws + "/journal/commands.jsonl").events.size();
@@ -197,6 +208,8 @@ TEST_CASE("widget surface: Accept commits the preview as one undo step journaled
     CHECK(r.surface->state() == WidgetState::applied);
     CHECK(r.surface->preview_id().empty());
     CHECK(r.sink.cleared == std::vector<std::string>{"curves"});
+    CHECK_FALSE(r.s->publish_frame()->preview);
+    CHECK(curves->data()->panel == "curves");
     CHECK(r.agent->sessions_closed() == 1);
     CHECK(r.open_text().find("y_log = false") != std::string::npos);
     CHECK(r.undo_steps() == r.steps_before + 1);
@@ -536,6 +549,7 @@ TEST_CASE("widget surface: cancellation before the drain discards the queued pre
     r.surface = std::make_unique<WidgetSurface>(*r.host, *r.agent, hooks);
     auto& queue = r.s->queue();
     queue.bind_to_current_thread([](auto) { return true; });
+    r.s->publish_frame();
     r.ask("Use a linear y axis");
     CHECK(r.agent->sessions_started() == 0);
     CHECK(r.s->preview("queued-preview").error);

@@ -59,6 +59,12 @@ struct EditorPage {
     std::shared_ptr<const PageFrame> page;
 };
 
+struct PreviewPage {
+    std::string id;
+    std::shared_ptr<const PageBlueprint> blueprint;
+    std::shared_ptr<const PageFrame> page;
+};
+
 struct FrameSnapshot {
     // Grows by one with each new object of a session.
     std::uint64_t sequence = 0;
@@ -68,6 +74,7 @@ struct FrameSnapshot {
     std::shared_ptr<const FrameCatalog> catalog;
     // Local window parts. The page writer only receives the displayed instrument.
     EditorPage editor;
+    std::shared_ptr<const PreviewPage> preview;
     std::uint64_t edit_version = 0;
     std::shared_ptr<const CommandHistory> history;
     bool history_job_open = false;

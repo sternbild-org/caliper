@@ -221,6 +221,8 @@ struct CommandInvocation {
     std::optional<std::uint64_t> expected_history_step;
     // A local caller can cancel a queued edit before it knows the step number.
     std::string expected_history_group;
+    // Local request from the inline widget. Never read from the wire.
+    bool preview_in_window = false;
     // A desktop tab switch belongs to the page that asked for it. Home
     // releases the choice before a queued open can replace the document.
     // Never serialized.

@@ -384,6 +384,7 @@ public:
     // free under its strip (called with the frame's id, rect, header and
     // preview before its content is drawn; 0 keeps none), and a callback
     // after each panel's content.
+    void set_preview(const caliper_builder::blueprint::Panel& panel, const caliper_builder::PreviewPage& preview);
     void set_preview(const caliper_builder::blueprint::Panel& panel, const caliper_builder::PanelData& data,
                      const caliper_builder::blueprint::Blueprint* blueprint = nullptr);
     void clear_preview(const std::string& panel_id);
@@ -393,7 +394,7 @@ public:
     // clear_blueprint_preview(). The panels of `added`, and any whose fragment
     // differs from the blueprint's, are resolved and drawn from the preview, the
     // added ones in a dashed bronze frame; the others keep their data.
-    void set_blueprint_preview(const caliper_builder::blueprint::Blueprint& blueprint, std::set<std::string> added);
+    void set_blueprint_preview(const caliper_builder::PreviewPage& preview, std::set<std::string> added);
     void clear_blueprint_preview();
     bool has_blueprint_preview() const { return blueprint_preview_.has_value(); }
     // The selection: one at a time, on one panel shown.
@@ -633,7 +634,9 @@ private:
     // The shown panel of the frame snapshot for `panel`, or null when the panel reads the panel source.
     std::shared_ptr<const caliper_builder::ShownPanel> snapshot_panel(const caliper_builder::blueprint::Panel& panel) const;
     // Prepares the view of `e` from its shown panel. A shown panel that the view already has changes nothing.
-    void show_from_snapshot(Entry& e, std::shared_ptr<const caliper_builder::ShownPanel> shown);
+    void show_from_snapshot(Entry& e, std::shared_ptr<const caliper_builder::ShownPanel> shown,
+                            const caliper_builder::blueprint::Blueprint& blueprint);
+    Entry& preview_entry(const caliper_builder::blueprint::Panel& panel);
     void prepare_scene(Entry& e, const caliper_builder::blueprint::Panel& shown,
                        const caliper_builder::PanelData& data, const caliper_builder::blueprint::Blueprint* blueprint);
     const caliper_builder::PageFrame* displayed_frame() const;
@@ -686,6 +689,8 @@ private:
     PrepareLimits limits_;
     std::map<std::string, Entry> entries_;
     std::map<std::string, Entry> previews_;
+    std::map<std::string, std::shared_ptr<const caliper_builder::ShownPanel>> preview_panels_;
+    std::shared_ptr<const caliper_builder::PageFrame> preview_frame_;
     // The blueprint that each preview was shown with, so that a preview resolves again in a new scope.
     std::map<std::string, caliper_builder::blueprint::Blueprint> preview_blueprints_;
     std::optional<caliper_builder::blueprint::Blueprint> blueprint_preview_;

@@ -40,6 +40,7 @@ bool SessionWidgetSession::ready() const { return !busy_ || !busy_(); }
 
 std::future<CommandResult> SessionWidgetSession::submit(CommandInvocation inv) {
     inv.origin = caliper_builder::CommandOrigin::ui;
+    inv.preview_in_window = inv.name == "preview.diff";
     auto& queue = session_.queue();
     auto reply = queue.submit_following(std::move(inv));
     if (queue.can_follow_job()) queue.drain();
@@ -53,12 +54,8 @@ static CommandInvocation widget_command(std::string name, json args) {
     return inv;
 }
 
-std::optional<caliper_builder::OpenBlueprint> SessionWidgetSession::open_blueprint() const { return session_.open_blueprint(); }
-
-caliper_builder::PreviewState SessionWidgetSession::preview(const std::string& id) const { return session_.preview(id); }
-
-caliper_builder::PanelData SessionWidgetSession::resolve(const std::string& panel, const std::string& preview) const {
-    return session_.resolve(panel, preview);
+std::shared_ptr<const caliper_builder::FrameSnapshot> SessionWidgetSession::frame() const {
+    return session_.window_frame();
 }
 
 caliper_builder::ContextBundleRead SessionWidgetSession::bundle(const WidgetTarget& target, const std::string& preview) {
@@ -179,12 +176,12 @@ std::string trimmed(const std::string& s) {
 
 struct WidgetSurface::Sink : WidgetPreviewSink {
     explicit Sink(BlueprintRuntime& r) : runtime(r) {}
-    void show(const blueprint::Panel& panel, const caliper_builder::PanelData& data, const blueprint::Blueprint& s) override {
-        runtime.set_preview(panel, data, &s);
+    void show(const blueprint::Panel& panel, const caliper_builder::PreviewPage& preview) override {
+        runtime.set_preview(panel, preview);
     }
     void clear(const std::string& panel) override { runtime.clear_preview(panel); }
-    void show_blueprint(const blueprint::Blueprint& s, const std::set<std::string>& added) override {
-        runtime.set_blueprint_preview(s, added);
+    void show_blueprint(const caliper_builder::PreviewPage& preview, const std::set<std::string>& added) override {
+        runtime.set_blueprint_preview(preview, added);
     }
     void clear_blueprint() override { runtime.clear_blueprint_preview(); }
     BlueprintRuntime& runtime;
@@ -429,16 +426,16 @@ void WidgetSurface::read_preview(std::optional<WidgetState> next) {
         if (r.ok) {
             edits_ = r.result().value("edits", 0);
             full_diff_ = r.result().value("diff", std::string());
-            const auto ps = session_.preview(preview_);
-            const auto open = session_.open_blueprint();
-            if (!ps.error && open) {
-                diff_ = widget_compact_diff(open->blueprint, ps.blueprint.blueprint, target_.panel);
-                seen_open_text_ = open->text;
-                show_preview();
+            const auto frame = session_.frame();
+            if (frame && frame->editor.document && frame->preview && frame->preview->id == preview_) {
+                const auto& open = *frame->editor.document;
+                diff_ = widget_compact_diff(open.blueprint, frame->preview->blueprint->resolved, target_.panel);
+                seen_open_text_ = open.text;
+                show_preview(*frame);
                 if (next) enter(*next);
                 return;
             }
-            error_ = ps.error ? ps.error : Error(caliper_codes::kBlueprintNoOpenBlueprint, "No blueprint is open.", "");
+            error_ = Error(caliper_codes::kHistoryConflict, "The blueprint changed before the preview was ready.");
         } else {
             error_ = std::move(r.error);
         }
@@ -447,36 +444,38 @@ void WidgetSurface::read_preview(std::optional<WidgetState> next) {
 }
 
 void WidgetSurface::clear_shown() {
+    shown_.reset();
     if (sink_ && !shown_panel_.empty()) sink_->clear(shown_panel_);
     if (sink_ && shown_blueprint_) sink_->clear_blueprint();
     shown_panel_.clear();
     shown_blueprint_ = false;
 }
 
-void WidgetSurface::show_preview() {
+void WidgetSurface::show_preview(const caliper_builder::FrameSnapshot& frame) {
     if (!sink_) return;
     if (edits_ <= 0) {
         clear_shown();
         return;
     }
-    const caliper_builder::PreviewState ps = session_.preview(preview_);
-    const auto open = session_.open_blueprint();
-    if (ps.error || !open) return;
+    if (!frame.preview || frame.preview->id != preview_ || shown_ == frame.preview) return;
+    shown_ = frame.preview;
+    const auto& shadow = shown_->blueprint->resolved;
+    const auto& open = frame.editor.document;
     // A change that adds, removes or moves panels is drawn as the whole
     // blueprint's preview, the added panels in a dashed frame; a change inside
     // the target panel is drawn in that panel.
     std::set<std::string> added;
     bool whole = false;
-    for (const auto& p : ps.blueprint.blueprint.panels)
+    for (const auto& p : shadow.panels)
         if (!open->blueprint.find_panel(p.id)) added.insert(p.id);
     for (const auto& p : open->blueprint.panels)
-        if (!ps.blueprint.blueprint.find_panel(p.id)) whole = true;
+        if (!shadow.find_panel(p.id)) whole = true;
     if (!added.empty()) whole = true;
-    if (caliper_builder::effective_layout(ps.blueprint.blueprint) != caliper_builder::effective_layout(open->blueprint)) whole = true;
+    if (caliper_builder::effective_layout(shadow) != caliper_builder::effective_layout(open->blueprint)) whole = true;
     if (whole) {
         if (!shown_panel_.empty()) sink_->clear(shown_panel_);
         shown_panel_.clear();
-        sink_->show_blueprint(ps.blueprint.blueprint, added);
+        sink_->show_blueprint(*shown_, added);
         shown_blueprint_ = true;
         return;
     }
@@ -485,13 +484,13 @@ void WidgetSurface::show_preview() {
         shown_blueprint_ = false;
     }
     if (target_.panel.empty()) return;
-    const blueprint::Panel* p = ps.blueprint.blueprint.find_panel(target_.panel);
+    const blueprint::Panel* p = shadow.find_panel(target_.panel);
     if (!p) {
         if (!shown_panel_.empty()) sink_->clear(shown_panel_);
         shown_panel_.clear();
         return;
     }
-    sink_->show(*p, session_.resolve(target_.panel, preview_), ps.blueprint.blueprint);
+    sink_->show(*p, *shown_);
     shown_panel_ = target_.panel;
 }
 
@@ -719,8 +718,12 @@ void WidgetSurface::update() {
     // the preview is the open blueprint with its edits applied again, or a
     // conflict when one no longer applies.
     if ((state_ == WidgetState::preview || refining()) && !preview_.empty() && session_.ready() && !command_.valid()) {
-        const auto open = session_.open_blueprint();
-        if (open && open->text != seen_open_text_) read_preview();
+        const auto frame = session_.frame();
+        if (!frame || !frame->editor.document || frame->editor.document->text != seen_open_text_ ||
+            !frame->preview || frame->preview->id != preview_)
+            read_preview();
+        else
+            show_preview(*frame);
     }
 }
 

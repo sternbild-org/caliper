@@ -52,7 +52,7 @@
 
 #include <core/commands/command.h>
 #include <core/error.h>
-#include <core/session/resolve.h>
+#include <core/session/frame_snapshot.h>
 #include <core/session/session.h>
 #include <core/blueprint/blueprint.h>
 
@@ -87,9 +87,11 @@ public:
     // A surface can defer work until its session is ready.
     virtual bool ready() const { return true; }
     virtual std::future<caliper_builder::CommandResult> submit(caliper_builder::CommandInvocation inv) = 0;
-    virtual std::optional<caliper_builder::OpenBlueprint> open_blueprint() const = 0;
-    virtual caliper_builder::PreviewState preview(const std::string& id) const = 0;
-    virtual caliper_builder::PanelData resolve(const std::string& panel, const std::string& preview) const = 0;
+    virtual std::shared_ptr<const caliper_builder::FrameSnapshot> frame() const = 0;
+    std::shared_ptr<const caliper_builder::OpenBlueprint> open_blueprint() const {
+        const auto current = frame();
+        return current ? current->editor.document : nullptr;
+    }
     // The context bundle for a session's first prompt; an empty one by default.
     virtual caliper_builder::ContextBundleRead bundle(const WidgetTarget& target, const std::string& preview) {
         (void)target;
@@ -104,9 +106,7 @@ public:
     explicit SessionWidgetSession(caliper_builder::Session& session, std::function<bool()> busy = {});
     bool ready() const override;
     std::future<caliper_builder::CommandResult> submit(caliper_builder::CommandInvocation inv) override;
-    std::optional<caliper_builder::OpenBlueprint> open_blueprint() const override;
-    caliper_builder::PreviewState preview(const std::string& id) const override;
-    caliper_builder::PanelData resolve(const std::string& panel, const std::string& preview) const override;
+    std::shared_ptr<const caliper_builder::FrameSnapshot> frame() const override;
     // The read starts on the preview. The next updates receive the result.
     caliper_builder::ContextBundleRead bundle(const WidgetTarget& target, const std::string& preview) override;
     caliper_builder::ContextBundleOptions bundle_options;   // the model's context length and vision
@@ -121,13 +121,12 @@ private:
 class WidgetPreviewSink {
 public:
     virtual ~WidgetPreviewSink() = default;
-    virtual void show(const caliper_builder::blueprint::Panel& panel, const caliper_builder::PanelData& data,
-                      const caliper_builder::blueprint::Blueprint& blueprint) = 0;
+    virtual void show(const caliper_builder::blueprint::Panel& panel, const caliper_builder::PreviewPage& preview) = 0;
     virtual void clear(const std::string& panel) = 0;
     // The whole blueprint of a preview that adds, removes or moves panels, the
     // added ones marked; cleared by clear_blueprint().
-    virtual void show_blueprint(const caliper_builder::blueprint::Blueprint& blueprint, const std::set<std::string>& added) {
-        (void)blueprint;
+    virtual void show_blueprint(const caliper_builder::PreviewPage& preview, const std::set<std::string>& added) {
+        (void)preview;
         (void)added;
     }
     virtual void clear_blueprint() {}
@@ -291,7 +290,7 @@ private:
     void on_agent(const WidgetAgentEvent& e);
     void finish_turn(const WidgetAgentEvent& e);
     void read_preview(std::optional<WidgetState> next = {});
-    void show_preview();
+    void show_preview(const caliper_builder::FrameSnapshot& frame);
     void clear_shown();
     std::string reply_body() const;
     int reply_lines(float card_width, bool row) const;
@@ -341,6 +340,7 @@ private:
     std::unique_ptr<BlueprintLook> look_;   // the look of the last frame()
     std::string focused_;
     bool focus_input_ = false;
+    std::shared_ptr<const caliper_builder::PreviewPage> shown_;
     std::string shown_panel_;       // the panel the sink shows a preview in
     bool shown_blueprint_ = false;       // the sink shows the whole blueprint's preview
     std::future<caliper_builder::CommandResult> command_;

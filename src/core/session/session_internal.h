@@ -178,6 +178,7 @@ struct PreviewEntry {
     Error conflict;
 };
 
+struct PreviewPage;
 struct PageInputs;
 struct PageUpdates;
 struct PageSnapshotCache;   // session_page_snapshot.cpp
@@ -361,6 +362,12 @@ struct Session::Impl {
     void end_page_updates();
     std::shared_ptr<PageSnapshotCache> published_pages, staged_pages;
     std::shared_ptr<PageInputs> staged_inputs;
+    // Only the local preview.diff selects a page. Closing or replacing that
+    // version releases the selection without extending the preview's idle period.
+    std::weak_ptr<const Preview> window_preview;
+    std::shared_ptr<PageSnapshotCache> preview_pages;
+    std::shared_ptr<PageInputs> preview_inputs;
+    std::shared_ptr<const PreviewPage> publish_preview(const ShownDocument& shown);
     std::shared_ptr<const FrameSnapshot> published;
     std::shared_ptr<PageSnapshotCache> page_snapshots, saved_pages;
     std::shared_ptr<PageInputs> page_inputs, saved_inputs;

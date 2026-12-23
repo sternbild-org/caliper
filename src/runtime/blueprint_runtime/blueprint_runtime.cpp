@@ -3301,7 +3301,9 @@ caliper_builder::ChainContext BlueprintRuntime::chain_context() const {
 }
 
 const caliper_builder::PageFrame* BlueprintRuntime::displayed_frame() const {
-    return page_matches_ && !blueprint_preview_ && !local_input_ ? page_frame_.get() : nullptr;
+    if (local_input_) return nullptr;
+    if (blueprint_preview_) return preview_frame_.get();
+    return page_matches_ ? page_frame_.get() : nullptr;
 }
 
 std::string BlueprintRuntime::run_attachment() const {
@@ -3760,14 +3762,19 @@ void BlueprintRuntime::match_page() {
                     blueprint_->evaluation_owner == page_blueprint_->resolved.evaluation_owner;
 }
 
-std::shared_ptr<const caliper_builder::ShownPanel> BlueprintRuntime::snapshot_panel(const blueprint::Panel& panel) const {
-    if (!page_matches_ || blueprint_preview_ || !page_frame_) return nullptr;
-    for (const auto& shown : page_frame_->shown)
-        if (shown && shown->panel() == panel.id) return shown;
-    return nullptr;
+static std::shared_ptr<const caliper_builder::ShownPanel> panel_in_frame(
+        const caliper_builder::PageFrame& frame, const std::string& id) {
+    for (const auto& shown : frame.shown)
+        if (shown && shown->panel() == id) return shown;
+    return {};
 }
 
-void BlueprintRuntime::show_from_snapshot(Entry& e, std::shared_ptr<const caliper_builder::ShownPanel> shown) {
+std::shared_ptr<const caliper_builder::ShownPanel> BlueprintRuntime::snapshot_panel(const blueprint::Panel& panel) const {
+    return page_matches_ && page_frame_ ? panel_in_frame(*page_frame_, panel.id) : nullptr;
+}
+
+void BlueprintRuntime::show_from_snapshot(Entry& e, std::shared_ptr<const caliper_builder::ShownPanel> shown,
+                                          const blueprint::Blueprint& bp) {
     using caliper_builder::ShownPanel;
     e.stale = false;
     if (e.shown == shown) return;
@@ -3803,13 +3810,13 @@ void BlueprintRuntime::show_from_snapshot(Entry& e, std::shared_ptr<const calipe
     e.view.table_rows_json.reset();
     e.view.table_rows_version = 0;
     const blueprint::Panel drawn = caliper_builder::panel_with_options(e.panel, s.options());
-    e.view.data = prepare_panel(*blueprint_, drawn, *data, limits_);
+    e.view.data = prepare_panel(bp, drawn, *data, limits_);
     if (s.notice() && e.view.data.state.ready())
         e.view.data.notice = panel_state_for_error(s.notice().code, s.notice().where.empty() ? s.notice().code : s.notice().where);
     e.view.fit_frames = 2;
     ++e.view.version;
     e.generation = data->generation;
-    prepare_scene(e, drawn, *data, &*blueprint_);
+    prepare_scene(e, drawn, *data, &bp);
 }
 
 void BlueprintRuntime::drop_frame(Entry& e) {
@@ -3914,7 +3921,18 @@ BlueprintPanelPhase BlueprintRuntime::panel_phase(const std::string& panel_id) c
     return it == phases_.end() ? BlueprintPanelPhase::loading : it->second;
 }
 
+void BlueprintRuntime::set_preview(const blueprint::Panel& panel, const caliper_builder::PreviewPage& preview) {
+    auto from = panel_in_frame(*preview.page, panel.id);
+    if (!from) return;
+    Entry& e = previews_[panel.id];
+    e.panel = panel;
+    preview_blueprints_[panel.id] = preview.blueprint->resolved;
+    preview_panels_[panel.id] = from;
+    show_from_snapshot(e, std::move(from), preview.blueprint->resolved);
+}
+
 void BlueprintRuntime::set_preview(const blueprint::Panel& panel, const PanelData& data, const blueprint::Blueprint* blueprint) {
+    preview_panels_.erase(panel.id);
     Entry& e = previews_[panel.id];
     e.panel = panel;
     preview_blueprints_[panel.id] = blueprint ? *blueprint : blueprint_ ? *blueprint_ : blueprint::Blueprint{};
@@ -3923,6 +3941,7 @@ void BlueprintRuntime::set_preview(const blueprint::Panel& panel, const PanelDat
 
 void BlueprintRuntime::clear_preview(const std::string& panel_id) {
     preview_blueprints_.erase(panel_id);
+    preview_panels_.erase(panel_id);
     auto it = previews_.find(panel_id);
     if (it == previews_.end()) return;
     textures_.release(it->second.view.texture);
@@ -3951,7 +3970,7 @@ void BlueprintRuntime::update_only(const BlueprintLayout* shown) {
         // A panel of a moved kind takes the frame snapshot: no generation probe, no resolve and no
         // phase rule here (design: Frame Snapshot).
         if (auto from_snapshot = snapshot_panel(e.panel)) {
-            show_from_snapshot(e, std::move(from_snapshot));
+            show_from_snapshot(e, std::move(from_snapshot), *blueprint_);
             continue;
         }
         e.shown.reset();
@@ -3983,6 +4002,10 @@ void BlueprintRuntime::update_only(const BlueprintLayout* shown) {
     for (auto& [id, e] : previews_) {
         if (!e.stale || (shown && !shown->find(id))) continue;
         const blueprint::Blueprint& bp = preview_blueprints_[id];
+        if (const auto panel = preview_panels_.find(id); panel != preview_panels_.end()) {
+            show_from_snapshot(e, panel->second, bp);
+            continue;
+        }
         PanelData data;
         if ((e.panel.primitive == blueprint::Primitive::scene && e.panel.entities.empty()) ||
             (e.panel.primitive == blueprint::Primitive::ui && e.panel.bind.empty())) {
@@ -4003,24 +4026,7 @@ void BlueprintRuntime::update_only(const BlueprintLayout* shown) {
             const auto current = entries_.find(lp.id);
             const bool added = blueprint_preview_added_.count(lp.id) != 0;
             if (!pp || (!added && current != entries_.end() && current->second.panel == *pp)) continue;
-            Entry& e = blueprint_preview_entries_[lp.id];
-            if (e.panel != *pp) {
-                e.panel = *pp;
-                e.stale = true;
-            }
-            if (!e.stale) continue;
-            PanelData data;
-            if ((pp->primitive == blueprint::Primitive::scene && pp->entities.empty()) ||
-                (pp->primitive == blueprint::Primitive::ui && pp->bind.empty())) {
-                data.panel = lp.id;
-                data.primitive = pp->primitive;
-            } else if (source_) {
-                data = source_->resolve(*blueprint_preview_, lp.id);
-            } else {
-                data.panel = lp.id;
-                data.error = caliper_builder::Error(caliper_codes::kResolveUnavailable, "No source of data is attached.", "");
-            }
-            prepare(e, data, &*blueprint_preview_);
+            preview_entry(*pp);
         }
     }
 }
@@ -4320,7 +4326,17 @@ BlueprintSelectionRows blueprint_selection_rows(const PreparedPanel& p, const Bl
     return out;
 }
 
-void BlueprintRuntime::set_blueprint_preview(const blueprint::Blueprint& s, std::set<std::string> added) {
+BlueprintRuntime::Entry& BlueprintRuntime::preview_entry(const blueprint::Panel& panel) {
+    Entry& entry = blueprint_preview_entries_[panel.id];
+    entry.panel = panel;
+    if (auto shown = panel_in_frame(*preview_frame_, panel.id))
+        show_from_snapshot(entry, std::move(shown), *blueprint_preview_);
+    return entry;
+}
+
+void BlueprintRuntime::set_blueprint_preview(const caliper_builder::PreviewPage& preview, std::set<std::string> added) {
+    preview_frame_ = preview.page;
+    const auto& s = preview.blueprint->resolved;
     if (blueprint_preview_ && *blueprint_preview_ == s && blueprint_preview_added_ == added) return;
     ui_states_->retire_live();
     blueprint_preview_ = s;
@@ -4338,6 +4354,7 @@ void BlueprintRuntime::clear_blueprint_preview() {
     for (auto& e : blueprint_preview_entries_) textures_.release(e.second.view.texture);
     blueprint_preview_entries_.clear();
     blueprint_preview_.reset();
+    preview_frame_.reset();
     blueprint_preview_added_.clear();
     ++ui_states_->blueprint_gen;
 }
@@ -4886,26 +4903,7 @@ void BlueprintRuntime::draw(const ImRect& area, const BlueprintLook& L) {
             const blueprint::Panel* pp = blueprint_preview_->find_panel(lp.id);
             added = blueprint_preview_added_.count(lp.id) != 0;
             if (pp && (added || it == entries_.end() || it->second.panel != *pp)) {
-                Entry& e = blueprint_preview_entries_[lp.id];
-                if (e.panel != *pp) {
-                    e.panel = *pp;
-                    e.stale = true;
-                }
-                if (e.stale) {
-                    PanelData data;
-                    if ((pp->primitive == blueprint::Primitive::scene && pp->entities.empty()) ||
-                        (pp->primitive == blueprint::Primitive::ui && pp->bind.empty())) {
-                        data.panel = lp.id;
-                        data.primitive = pp->primitive;
-                    } else if (source_) {
-                        data = source_->resolve(*blueprint_preview_, lp.id);
-                    } else {
-                        data.panel = lp.id;
-                        data.error = caliper_builder::Error(caliper_codes::kResolveUnavailable, "No source of data is attached.", "");
-                    }
-                    prepare(e, data, &*blueprint_preview_);
-                }
-                whole = &e;
+                whole = &preview_entry(*pp);
             }
         }
         if (!preview && !whole && it == entries_.end()) return;

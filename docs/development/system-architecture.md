@@ -122,6 +122,8 @@ One queue, `CommandQueue`, holds the commands in order, and one thread drains it
 
 The Builder canvas reads the open blueprint, history and panel data from the frame. A staged draft has its own page. The window and `page.snapshot` keep the displayed instrument until the draft passes its checks. When the draft and the displayed instrument match, the Builder uses the same page.
 
+Inline chat requests a private preview page with the diff. The publication resolves its panels with the same rules as the displayed page. A read of this frame does not extend the idle period of the preview.
+
 The job record and the local caller share one immutable result. The command queue passes a reference to the caller when the job ends. For `events.wait`, the drain selects the fields that the client can read. The transport encodes each job result once. Other authorized reads use that text.
 
 One event stream reports every background result: job progress, run changes, approvals, picks and errors. The registry holds each approval until a decision, command cancellation or session closure. After each drain and before the draw, the frame thread builds one snapshot of the state. The draw of Caliper App and the page of Caliper Web read the same snapshot, which names the last journal sequence number that it includes.

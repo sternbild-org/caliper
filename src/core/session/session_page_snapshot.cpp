@@ -387,6 +387,7 @@ struct PageSnapshotCache {
     bool staged = false;
     std::shared_ptr<const PageBlueprint> blueprint;
     std::shared_ptr<const OpenBlueprint> editor;
+    std::weak_ptr<const Preview> preview;
     std::map<std::string, std::pair<std::uint64_t, std::shared_ptr<const PanelData>>> panels;
     // The runner's last list: a frame never waits on the runner, thus while a start holds its lock the last
     // list stands, as on the app's page (ProjectLoading::run_status()).
@@ -843,6 +844,36 @@ void list_sources(FrameCatalog& out, const Catalog& catalog, CatalogKind kind, c
 
 }  // namespace
 
+std::shared_ptr<const PreviewPage> Session::Impl::publish_preview(const ShownDocument& shown) {
+    const auto view = window_preview.lock();
+    bool active = false;
+    if (view && shown.doc && view->doc == shown.doc->id) {
+        std::lock_guard<std::mutex> lock(doc_mutex);
+        const auto it = previews.find(view->id);
+        active = it != previews.end() && it->second.version == view && !it->second.conflict &&
+                 preview_now() - it->second.used <= options.preview.idle;
+    }
+    if (!active) {
+        preview_pages.reset();
+        preview_inputs.reset();
+        return {};
+    }
+    if (!preview_pages) preview_pages = std::make_shared<PageSnapshotCache>();
+    auto document = preview_pages->doc;
+    if (!document || view != preview_pages->preview.lock()) {
+        auto draft = std::make_shared<Document>();
+        draft->id = view->doc;
+        draft->blueprint = view->shadow;
+        draft->instrument_id = shown.doc->instrument_id;
+        document = std::move(draft);
+        preview_pages->preview = view;
+    }
+    const ShownDocument preview{document, &document->blueprint, document->instrument_id};
+    auto read = read_page(*preview_pages, preview, PageCursor{}, preview_inputs);
+    if (published && published->preview && published->preview->page == read.frame) return published->preview;
+    return std::make_shared<const PreviewPage>(PreviewPage{view->id, std::move(read.blueprint), std::move(read.frame)});
+}
+
 std::shared_ptr<const FrameSnapshot> Session::Impl::publish_frame() {
     const ShownDocument shown = shown_document();
     PageRead read;
@@ -878,6 +909,7 @@ std::shared_ptr<const FrameSnapshot> Session::Impl::publish_frame() {
         staged_pages.reset();
         staged_inputs.reset();
     }
+    auto preview = publish_preview(shown);
     auto past = published ? published->history : nullptr;
     auto current = registry->history_snapshot();
     if (!past || &past->undo_stack() != &current.undo_stack())
@@ -894,7 +926,8 @@ std::shared_ptr<const FrameSnapshot> Session::Impl::publish_frame() {
         palette = std::move(next);
     }
     const std::uint64_t journal_seq = journal ? journal->last_seq() : 0;
-    if (published && published->editor.document == editor.document && published->editor.page == editor.page &&
+    if (published && published->preview == preview &&
+        published->editor.document == editor.document && published->editor.page == editor.page &&
         published->history == past && published->history_job_open == moving &&
         published->catalog == palette && published->blueprint == read.blueprint && published->page == read.frame &&
         published->journal_seq == journal_seq)
@@ -904,6 +937,7 @@ std::shared_ptr<const FrameSnapshot> Session::Impl::publish_frame() {
     next->journal_seq = journal_seq;
     next->edit_version = published && published->editor.document == editor.document ? published->edit_version : next->sequence;
     next->editor = std::move(editor);
+    next->preview = std::move(preview);
     next->history = std::move(past);
     next->history_job_open = moving;
     next->catalog = std::move(palette);

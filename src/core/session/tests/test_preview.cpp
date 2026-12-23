@@ -8,6 +8,7 @@
 // bounds; the scope of a preview of one panel; and the X-Caliper-Preview
 // header of the stand-in's server.
 #include <core/session/command_server.h>
+#include <core/session/frame_snapshot.h>
 #include <core/session/session.h>
 
 #include <core/commands/journal.h>
@@ -308,7 +309,17 @@ TEST_CASE("a preview reader keeps its version across an edit, a new base and exp
     REQUIRE(f.s->resolve("heat", "draft").error.ok());
     f.clock->now += limits.idle;
     CHECK(f.s->preview("draft").error.ok());
-    f.clock->now += limits.idle + std::chrono::steady_clock::duration{1};
+    CommandInvocation diff;
+    diff.name = "preview.diff";
+    diff.args = {{"id", "draft"}};
+    diff.preview_in_window = true;
+    REQUIRE(f.s->invoke(std::move(diff)).ok);
+    f.clock->now += limits.idle;
+    const auto held = f.s->publish_frame()->preview;
+    REQUIRE(held);
+    f.clock->now += std::chrono::steady_clock::duration{1};
+    CHECK_FALSE(f.s->publish_frame()->preview);
+    CHECK(held->blueprint->resolved.find_panel("heat")->title == "Preview");
     CHECK(f.s->preview("draft").error.code == "preview.expired");
     CHECK(f.s->resolve("heat", "draft").error.code == "preview.expired");
     f.s.reset();
