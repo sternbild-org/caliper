@@ -12,9 +12,10 @@
 //
 // The drain is the owner of each job, and it states each end one time, with
 // the reason in the field `end` of the job event. At the close of the queue
-// the drain requests the end of each open job and joins the worker only
-// after the last reply. A job past its commit point completes on the worker,
-// because the drain does no file access and cannot wait for a lock.
+// the drain withdraws each leg that waits for the worker, requests the end
+// of each open job and joins the worker only after the last reply. A job past
+// its commit point completes on the worker, because the drain does no file
+// access and cannot wait for a lock.
 #include "core/jobs/job_control.h"
 #include "core/loaders/store.h"
 #include "core/session/claims.h"

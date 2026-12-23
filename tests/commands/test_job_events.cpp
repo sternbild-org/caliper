@@ -482,8 +482,8 @@ TEST_CASE("shutdown resolves a local follower and publishes the same query cance
 TEST_CASE("a reader that waits at the close of the session reads the end of its job, and the session states its end last") {
     Bench bench("close-reader");
     auto& queue = bench.session->queue();
-    // A scan holds the single worker behind the workspace lock, thus the
-    // query waits for the worker and the close finds one job of each kind.
+    // A scan holds the single worker behind the workspace lock, thus each
+    // query waits for the worker and the close finds jobs of both kinds.
     std::error_code ec;
     auto hold = std::make_unique<caliper_workspace::WorkspaceLock>(bench.session->workspace(), ec);
     REQUIRE_FALSE(ec);
@@ -498,6 +498,9 @@ TEST_CASE("a reader that waits at the close of the session reads the end of its 
     };
     const auto scan = submit("instrument.list");
     REQUIRE(scan.ok);
+    // The close ends the scan first, and the worker is then free while the
+    // drain ends the queries one after another. The reader follows the last.
+    for (int i = 0; i < 8; ++i) REQUIRE(submit("data.query", {{"sql", "SELECT 1"}}).ok);
     const auto query = submit("data.query", {{"sql", "SELECT 42"}});
     REQUIRE(query.ok);
     const auto id = query.result.at("job").get<std::uint64_t>();
@@ -536,6 +539,8 @@ TEST_CASE("a reader that waits at the close of the session reads the end of its 
     REQUIRE_FALSE(all.events.empty());
     CHECK(all.events.back().kind == EventKind::session);
     CHECK(all.events.back().fields.at("end") == "normal");
+    for (const auto& event : all.events)
+        if (event.fields.value("state", "") == "started") CHECK(event.fields.at("job") == scan.result.at("job"));
     CHECK(submit("history.list").error.code == "command.shutdown");
 }
 

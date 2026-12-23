@@ -351,6 +351,18 @@ bool CommandJobs::cancel(const DrainToken&, std::uint64_t id) {
 void CommandJobs::cancel_all(const DrainToken&, const End& end) {
     queue_.check_sequence();
     closing_ = end;
+    // Withdraw all legs that wait for the worker in one step, before the
+    // first request. That request can end the leg that runs, and the worker
+    // then looks for the next one. It must find no job that the close ends.
+    std::map<std::uint64_t, Job*> waiting;
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        waiting.swap(ready_);
+    }
+    for (auto& [id, job] : waiting) {
+        job->posted = false;
+        job->manual.reset();
+    }
     std::vector<std::uint64_t> open;
     for (auto& [id, job] : jobs_)
         if (job->complete) open.push_back(id);
@@ -358,7 +370,7 @@ void CommandJobs::cancel_all(const DrainToken&, const End& end) {
         const auto it = jobs_.find(id);
         if (it == jobs_.end() || !it->second->complete) continue;
         Job& job = *it->second;
-        const bool taken = !withdraw(job);
+        const bool taken = job.posted;
         // A job past its commit point refuses the request and reports its
         // real outcome, because its change is half made.
         const bool requested = job.control.cancel();
