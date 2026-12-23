@@ -27,7 +27,7 @@ TEST_CASE("agent settings app: a model change revokes agent access until the nex
         return;
     }
     if (std::string(CALIPER_BUILDER_TEST_PYTHON).empty()) {
-        std::printf("caliper_agent_settings_app skipped: the widget agent needs CALIPER_BUILDER_TEST_PYTHON\n");
+        std::printf("caliper_agent_settings_app skipped: inline chat needs CALIPER_BUILDER_TEST_PYTHON\n");
         return;
     }
     if (caliper_test::force_no_gpu())

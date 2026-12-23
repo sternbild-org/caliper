@@ -1,4 +1,4 @@
-# The widget agent's settings (src/app/builder/agent_settings.h,
+# The inline chat settings (src/app/builder/agent_settings.h,
 # design/widget-agent.md, Presets), included from the top-level CMakeLists.txt
 # after the widget surface. Built only with CALIPER_WITH_BUILDER.
 #
@@ -80,6 +80,7 @@ if(BUILD_TESTS AND TARGET doctest::doctest AND NOT WIN32)
         add_test(NAME caliper_agent_settings_app COMMAND caliper_agent_settings_tests --test-suite=app)
         set_tests_properties(caliper_agent_settings_app PROPERTIES LABELS "builder;widget;cli" TIMEOUT 0 COST 106
             RESOURCE_LOCK gpu ENVIRONMENT "CALIPER_AGENT_OFFLINE=1;CALIPER_TEST_CALIPER_EXE=$<TARGET_FILE:caliper>"
+            # gpu_skip.h returns 77 only for a device skip with no failures.
             SKIP_RETURN_CODE 77 SKIP_REGULAR_EXPRESSION "caliper_agent_settings_app skipped")
     endif()
 endif()
