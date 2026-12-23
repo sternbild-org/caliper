@@ -7667,6 +7667,20 @@ TEST_CASE("ui_piece: Digit Canvas names what it waits for") {
     CHECK(std::count_if(backend.calls.begin(), backend.calls.end(), [](const auto& call) {
         return call.kind == "text" && call.label == "evaluations 0   Step 12";
     }) == 1);
+
+    // A browser page has the result and no count.
+    input.can_evaluate = false;
+    input.props.erase("stroke");
+    backend.calls.clear();
+    ++input.frame;
+    REQUIRE(vm.frame(input, backend).ok());
+    const auto counter = [&](const std::string& text) {
+        return std::count_if(backend.calls.begin(), backend.calls.end(), [&](const auto& call) {
+            return call.kind == "text" && call.label.rfind(text, 0) == 0;
+        });
+    };
+    CHECK(counter("Step 12") == 1);
+    CHECK(counter("evaluations") == 0);
 }
 
 TEST_CASE("ui_piece: dense_layer_response resets fc2 flow card to p 0% after Clear") {

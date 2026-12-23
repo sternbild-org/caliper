@@ -226,11 +226,12 @@ local function result_scores(result: TensorData?): { number }?
     return scores
 end
 
-local function evaluation_label(count: number, step: number?): string
-    if step ~= nil and step >= 0 then
-        return string.format("evaluations %d   Step %d", count, step)
-    end
-    return string.format("evaluations %d", count)
+-- A browser page shows a result without a count, because only the app window sends evaluations.
+local function evaluation_label(count: number?, step: number?): string
+    local parts = {}
+    if count ~= nil then table.insert(parts, string.format("evaluations %d", count)) end
+    if step ~= nil and step >= 0 then table.insert(parts, string.format("Step %d", step)) end
+    return table.concat(parts, "   ")
 end
 
 return {
@@ -509,9 +510,12 @@ return {
         ui.separator()
 
         ui.text("Probabilities")
-        ui.same_line()
         local step: number? = if probs then sources.tensor_step("eval_result") else nil
-        ui.text_muted(evaluation_label(if pen then pen.submitted else 0, step))
+        local evaluations = evaluation_label(if pen then pen.submitted else nil, step)
+        if evaluations ~= "" then
+            ui.same_line()
+            ui.text_muted(evaluations)
+        end
         if missing and probs then ui.text_muted(NO_RESULT) end
 
         local _, rem_h = ui.avail_size()
