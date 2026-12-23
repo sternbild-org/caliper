@@ -151,6 +151,7 @@ class Input {
 
 class Output : public Input {
   public:
+    explicit Output() = default; // Without it, Output{input} would be an aggregate and give an input write access.
     template <class T> FN void store(Place p, T v) const {
         if (contains(p)) word<T>(p) = v;
     }
