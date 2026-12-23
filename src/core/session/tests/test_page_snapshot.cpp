@@ -3,6 +3,7 @@
 // blueprint part and frame part, leaves out a part whose version the page has, reads at the page's own
 // held cursor, and reads a saved instrument that is not open as panel.data does, with nothing beyond it.
 #include <compute/programs/pieces.h>
+#include <core/session/frame_snapshot.h>
 #include <core/session/page_snapshot.h>
 #include <core/session/panel_data.h>
 #include <core/session/panel_snapshot.h>
@@ -445,6 +446,18 @@ TEST_CASE("page.snapshot reads the live edge while the app cursor stays held") {
     const PageSnapshot same = f.snapshot({{"instrument", "run42"}, {"cursor_step", nullptr},
                                           {"known_frame", live.frame_version}});
     CHECK_FALSE(same.frame);
+
+    // One second of playback at three steps per second reaches the next retained step.
+    // Repeated reads from other clients do not supply playback time.
+    ok(*f.s, "cursor.set", {{"playing", true}, {"speed", 3}});
+    const auto advanced = f.s->publish_frame(1.0);
+    REQUIRE(advanced->page);
+    CHECK(advanced->page->cursor.step == 5);
+    CHECK(f.s->publish_frame() == advanced);
+    const auto other = f.snapshot(json::object());
+    REQUIRE(other.frame);
+    CHECK(other.frame->cursor.step == 5);
+    CHECK(history.cursor().step == 5);
 }
 
 TEST_CASE("page.snapshot sends an interior retained step change at a held cursor") {

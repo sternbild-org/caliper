@@ -262,6 +262,7 @@ public:
     std::string source_frame_json() const;
     // Borrowed for the hidden driver's log of this draw only.
     const BlueprintRuntime* stroke_runtime() const;
+    bool audio_playing() const;
     // For the hidden app's input driver: a named rectangle of the page's own
     // ("page:browser"), in window points, as the last frame drew it.
     bool item_rect(const std::string& name, float rect[4]) const;

@@ -800,8 +800,12 @@ void Session::set_draw_host(DrawStatusHost* host) {
     impl_->queue->check_sequence();
     impl_->draw_host.store(host);
 }
-std::shared_ptr<const FrameSnapshot> Session::publish_frame() {
+std::shared_ptr<const FrameSnapshot> Session::publish_frame(double playback_seconds) {
     impl_->queue->check_sequence();
+    if (playback_seconds > 0) {
+        impl_->history.tick(playback_seconds);
+        impl_->values.set_cursor(impl_->history.cursor());
+    }
     return impl_->publish_frame();
 }
 

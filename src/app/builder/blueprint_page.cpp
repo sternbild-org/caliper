@@ -1840,6 +1840,8 @@ std::string BlueprintPage::scene_panel_at(float x, float y) const { return impl_
 
 const BlueprintRuntime* BlueprintPage::stroke_runtime() const { return impl_->runtime.get(); }
 
+bool BlueprintPage::audio_playing() const { return impl_->runtime && impl_->runtime->audio_playing(); }
+
 std::string BlueprintPage::source_frame_json() const {
     nlohmann::json out = nlohmann::json::object();
     const auto& blueprint = impl_->runtime->blueprint();

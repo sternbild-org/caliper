@@ -275,10 +275,6 @@ void CaliperApp::run(const caliper_host::StopRequest& stop) {
             trace.current.image = "pen-" + std::to_string(trace.number + 1) + ".bgra";
             renderer_->trace_window_frame(trace.number + 1, (pen_dir_ / trace.current.image).string());
         }
-#if CALIPER_WITH_BUILDER
-        // Publish after the live catalog and the programs update, or the draw sees the previous frame.
-        if (auto* s = session_->session()) s->publish_frame();
-#endif
         captures_.before_frame(*renderer_, [this](uint64_t t, int status, const std::string& why) {
             capture_error(t, status, why);
         });
@@ -354,6 +350,9 @@ void CaliperApp::run(const caliper_host::StopRequest& stop) {
             s->set_page_run_transition(page_run_again_
                 ? Transition::starting : page_run_again_failed_ ? Transition::failed
                 : starting_demo ? Transition::starting : Transition::none);
+            // Publish after the catalog and run transition. Audio playback supplies its own clock.
+            const bool play = page_ == AppPage::Blueprint && !blueprint_page_->audio_playing();
+            s->publish_frame(play ? ImGui::GetIO().DeltaTime : 0);
         }
         caliper_host::LoadingRun run_frame(session_->run_control(), live_, mnist_project, mnist_attachment, starting_demo);
 

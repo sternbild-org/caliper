@@ -426,7 +426,8 @@ public:
     // draw. page.snapshot calls it too, thus a host without frames publishes when a client reads.
     // frame_snapshot() gives the last published object, or null before the first one. Both run on the
     // session sequence. The object is immutable, and a holder on any thread can read it.
-    std::shared_ptr<const FrameSnapshot> publish_frame();
+    // Only the app supplies playback time. Another reader cannot advance the clock.
+    std::shared_ptr<const FrameSnapshot> publish_frame(double playback_seconds = 0);
     std::shared_ptr<const FrameSnapshot> frame_snapshot() const;
     enum class PageRunTransition { none, starting, failed };
     void set_page_run_transition(PageRunTransition transition);
