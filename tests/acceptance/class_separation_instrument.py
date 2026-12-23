@@ -590,11 +590,12 @@ def drive(args) -> dict:
         CALIPER_MNIST_DATA_DIR: str(data_dir),
         CALIPER_TEST_APPROVALS: str(approvals),
         CALIPER_TEST_BLUEPRINT_UI: (
-            f"patience event; setup dismiss; wait-file {work / 'switch-tab'}; page blueprint; click tab:digit_occlusion; "
-            f"save dont-save; tab digit_occlusion; leave; touch {work / 'tab-open'}; "
+            f"patience event; setup dismiss; wait-file {work / 'switch-tab'}; page blueprint; press tab:digit_occlusion; "
+            f"save dont-save; tab digit_occlusion; touch {work / 'tab-open'}; "
+            # The position on the slider selects the probe digit.
             f"wait-file {work / 'scan-complete'}; click ui:probe_stage:Probe_Digit 0.35 0.5; leave; "
-            f"wait-file {work / 'switch'}; click page:home; page landing; setup dismiss; "
-            f"click section:demos; click demo:mnist; click demo-launch:mnist; page blueprint; touch {work / 'switched'}"
+            f"wait-file {work / 'switch'}; press page:home; page landing; setup dismiss; "
+            f"press section:demos; press demo:mnist; press demo-launch:mnist; page blueprint; touch {work / 'switched'}"
         ),
     })
 
