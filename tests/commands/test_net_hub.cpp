@@ -2967,17 +2967,19 @@ TEST_CASE("net/hub: paired terminal replies follow the exact offer under backpre
     bool replaced = false;
     SUBCASE("Current Offer") { replaced = false; }
     SUBCASE("Superseded Offer") { replaced = true; }
-    // Use the largest legal list to fill the unread socket in whole lists.
-    // Replace one entry because a count change also broadcasts SESSIONS
-    // and could account for the pressure.
+    // VIEWS preserves extra fields. One string fills the socket without a
+    // large list of descriptors. Leave half of the 256 KiB kMetaQueueLimit
+    // for the descriptors and reply. At that limit flush_meta returns
+    // before it can count a blocked offer.
     wire::Views common;
     common.session = kPairedProducer.id;
-    for (uint64_t id = 1; id < CALIPER_NET_MAX_VIEWS; ++id)
-        common.views.push(paired_offer("heat-" + std::to_string(id), id));
+    auto filler = paired_offer("background", 1);
+    filler.set("padding", std::string(128 * 1024, 'x'));
+    common.views.push(filler);
     wire::Views before = common, offered = common, newer = common;
-    // Give each generation a fresh id, even when the name stays the same.
-    constexpr uint64_t current = CALIPER_NET_MAX_VIEWS + 1;
-    before.views.push(paired_offer("heat", CALIPER_NET_MAX_VIEWS));
+    // Replace one entry with a fresh id. A count change also sends SESSIONS.
+    before.views.push(paired_offer("heat", 2));
+    constexpr uint64_t current = 4;  // Distinct from the request id below.
     offered.views.push(paired_offer(kPairedView, current));
     newer.views.push(paired_offer(kPairedView, current + 1));
 
@@ -2998,6 +3000,9 @@ TEST_CASE("net/hub: paired terminal replies follow the exact offer under backpre
     const auto offer_bytes = encoded_size(offered);
     const auto before_bytes = encoded_size(before);
     HubOptions options;
+    // The requester cannot answer a ping until it reads again. PeerHeartbeat
+    // treats the interval as unsigned, so -1 disables periodic pings.
+    options.ping_interval_ms = -1;
     options.max_queued_bytes = std::max(offer_bytes, encoded_size(newer)) + header +
                                std::max(encoded_size(paired_reply(request)), encoded_size(refusal)) + header;
     REQUIRE(before_bytes + header <= options.max_queued_bytes);
