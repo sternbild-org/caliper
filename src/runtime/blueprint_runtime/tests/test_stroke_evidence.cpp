@@ -140,6 +140,11 @@ TEST_CASE("Live Stroke Evidence selects one complete publication or an older leg
     const auto group = Bindings::from(bp).value();
     REQUIRE(group.combined);
     CHECK_FALSE(Bindings::from(instrument())->combined);
+    // A saved workspace can still pin the pad before its last text change.
+    auto saved_pin = bp;
+    --saved_pin.programs.front().piece->version;
+    REQUIRE(Bindings::from(saved_pin));
+    CHECK(Bindings::from(saved_pin)->combined);
     auto mixed = bp;
     --mixed.programs.back().piece->version;
     CHECK_FALSE(Bindings::from(mixed));

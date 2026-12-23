@@ -462,7 +462,7 @@ test.describe('WebGPU Instrument Page', () => {
     await expectNotices(penNotice, siblingNotice);
 
     answer = snapshot(instrument, blueprint, { blueprint_version: 'b2', frame: undefined,
-      blueprint: { text: JSON.stringify(blueprint), pieces: [{ name: 'digit_draw_pad', version: 6, manifest: '', files: {},
+      blueprint: { text: JSON.stringify(blueprint), pieces: [{ name: 'digit_draw_pad', version: 7, manifest: '', files: {},
         error: { code: 'piece.hash_mismatch', message: 'The workspace piece changed.', where: '' } }] },
     });
     await expectNotices(penNotice, siblingNotice);

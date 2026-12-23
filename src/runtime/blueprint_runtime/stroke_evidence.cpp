@@ -61,11 +61,15 @@ std::optional<Bindings> Bindings::from(const cb::blueprint::Blueprint& bp) {
     };
     Bindings result;
     result.owner = bp.evaluation_owner;
-    result.combined = std::any_of(bp.programs.begin(), bp.programs.end(), [](const auto& program) {
-        return program.piece && program.piece->name == "digit_draw_pad" && program.piece->version == 6;
+    // Pad 7 differs from pad 6 only in its texts, and a saved workspace can still pin pad 6.
+    const auto combined = std::find_if(bp.programs.begin(), bp.programs.end(), [](const auto& program) {
+        return program.piece && program.piece->name == "digit_draw_pad" &&
+               (program.piece->version == 6 || program.piece->version == 7);
     });
+    result.combined = combined != bp.programs.end();
     if (result.combined) {
         for (auto& item : pieces) ++item.second.version;
+        pieces.at("digit_draw_pad").version = combined->piece->version;
         pieces.at("stroke_evidence").slots.push_back("eval_reply_legacy");
     }
     for (const auto& program : bp.programs) {

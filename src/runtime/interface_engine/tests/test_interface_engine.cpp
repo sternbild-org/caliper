@@ -7389,7 +7389,7 @@ TEST_CASE("ui_piece: the published pen takes both buttons before a private frame
 
 TEST_CASE("ui_piece: live pad repeats unconfirmed ink and submits the clamped release endpoint") {
     const auto path = std::filesystem::path(CALIPER_TEST_SOURCE_ROOT)
-        / "examples/mnist/pieces/digit_draw_pad/6/ui.luau";
+        / "examples/mnist/pieces/digit_draw_pad/7/ui.luau";
     caliper_ui::UiVm vm;
     REQUIRE_MESSAGE(vm.load(read_text_file(path)), vm.diagnostic().message);
     struct Pad final : RecordingBackend {
@@ -7496,7 +7496,7 @@ TEST_CASE("ui_piece: live pad repeats unconfirmed ink and submits the clamped re
 
 TEST_CASE("ui_piece: Stroke Evidence pad records a held edit and restores the accepted live ink") {
     const auto path = std::filesystem::path(CALIPER_TEST_SOURCE_ROOT)
-        / "examples/mnist/pieces/digit_draw_pad/6/ui.luau";
+        / "examples/mnist/pieces/digit_draw_pad/7/ui.luau";
     caliper_ui::UiVm vm;
     REQUIRE_MESSAGE(vm.load(read_text_file(path)), vm.diagnostic().message);
     struct PadBackend final : RecordingBackend {
@@ -7613,6 +7613,60 @@ TEST_CASE("ui_piece: Stroke Evidence pad records a held edit and restores the ac
     CHECK(centered[14 * 28 + 2] == 1.0f);
     for (std::size_t i = 0; i < centered.size(); ++i)
         CHECK(evaluated[i] == static_cast<float>((centered[i] - 0.1307) / 0.3081));
+}
+
+TEST_CASE("ui_piece: Digit Canvas names what it waits for") {
+    const auto path = std::filesystem::path(CALIPER_TEST_SOURCE_ROOT)
+        / "examples/mnist/pieces/digit_draw_pad/7/ui.luau";
+    caliper_ui::UiVm vm;
+    REQUIRE_MESSAGE(vm.load(read_text_file(path)), vm.diagnostic().message);
+    struct PadBackend final : RecordingBackend {
+        std::vector<std::string> labels;
+        int marks = 0;
+        void progress_bar(float, std::optional<std::string_view> text) override {
+            if (text) labels.emplace_back(*text);
+        }
+        void canvas_text(float, float, std::string_view t, std::uint32_t, bool) override { labels.emplace_back(t); }
+        void canvas_circle_filled(float, float, float, std::uint32_t) override { ++marks; }
+    } backend;
+    caliper_ui::UiFrameInput input;
+    input.width = 480;
+    input.height = 620;
+    input.can_evaluate = true;
+    input.cursor.live = true;
+    auto draw = [&](float ink, bool connected) {
+        input.props["stroke"] = {{"epoch", 1}, {"revision", ink > 0 ? 1 : 0}, {"gesture", 0}, {"square", 6},
+                                 {"submitted", 0}, {"pixels", std::vector<float>(784, ink)}, {"request_full", false},
+                                 {"connected", connected}, {"updating", false}, {"missing", false}};
+        backend.labels.clear();
+        backend.marks = 0;
+        ++input.frame;
+        const auto out = vm.frame(input, backend);
+        REQUIRE_MESSAGE(out.ok(), out.error.message);
+        std::vector<std::string> states;
+        for (const auto& label : backend.labels)
+            if (label == "Draw a digit" || label.rfind("Waiting for", 0) == 0) states.push_back(label);
+        return states;
+    };
+    using States = std::vector<std::string>;
+    // An empty pad waits for the person, thus it has no wait mark.
+    CHECK(draw(0, false) == States{"Draw a digit"});
+    CHECK(backend.marks == 0);
+    CHECK(draw(0, true) == States{"Draw a digit"});
+    CHECK(draw(1, false) == States{"Waiting for a run", "Waiting for probabilities"});
+    CHECK(backend.marks == 1);
+    CHECK(draw(1, true) == States{"Waiting for a result", "Waiting for probabilities"});
+    CHECK(backend.marks == 1);
+
+    std::vector<double> result(795, 0.0);
+    result[0] = 12;
+    result[785 + 7] = 1.0;
+    input.tensors["eval_result"] = {{1, 795}, "f32", result};
+    set_evaluation_id(input, "eval_result", std::string(32, 'a'), {}, 12);
+    CHECK(draw(1, true).empty());
+    CHECK(std::count_if(backend.calls.begin(), backend.calls.end(), [](const auto& call) {
+        return call.kind == "text" && call.label == "evaluations 0   Step 12";
+    }) == 1);
 }
 
 TEST_CASE("ui_piece: dense_layer_response resets fc2 flow card to p 0% after Clear") {
@@ -7762,9 +7816,9 @@ TEST_CASE("ui_piece: the published Stroke Evidence pad records the exact read-on
     const auto pin = pad["piece"];
     REQUIRE(pin["from"].value_or<std::string>("") == "workspace");
     REQUIRE(pin["name"].value_or<std::string>("") == "digit_draw_pad");
-    REQUIRE(pin["version"].value_or(0) == 6);
+    REQUIRE(pin["version"].value_or(0) == 7);
 
-    const auto piece = mnist / "pieces/digit_draw_pad/6";
+    const auto piece = mnist / "pieces/digit_draw_pad/7";
     const auto source = read_text_file(piece / "ui.luau");
     std::string manifest_hash;
     const auto hash = compute_ui_piece_hash(read_text_file(piece / "piece.toml"), source,
@@ -7811,7 +7865,7 @@ TEST_CASE("ui_piece: Draw pad and Stroke Evidence in a frozen view send nothing 
     // The pad.
     {
         caliper_ui::UiVm vm;
-        REQUIRE_MESSAGE(vm.load(read_text_file(root / "digit_draw_pad/6/ui.luau")), vm.diagnostic().message);
+        REQUIRE_MESSAGE(vm.load(read_text_file(root / "digit_draw_pad/7/ui.luau")), vm.diagnostic().message);
         struct PadBackend final : RecordingBackend {
             std::vector<std::string> labels;
             bool click_clear = false;
@@ -7846,8 +7900,8 @@ TEST_CASE("ui_piece: Draw pad and Stroke Evidence in a frozen view send nothing 
         backend.click_clear = false;
         CHECK(out.commands.empty());
         CHECK(has_text(backend, kReadOnly));
-        CHECK_FALSE(shows("Awaiting eval"));
-        CHECK_FALSE(shows("Waiting for probabilities"));
+        CHECK_FALSE(shows("Draw a digit"));
+        CHECK_FALSE(shows("Waiting for"));
         // A stored result: its prediction shows with the note, and still nothing is sent.
         std::vector<double> stored(795, 0.0);
         stored[0] = 12;

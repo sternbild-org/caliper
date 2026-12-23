@@ -17,6 +17,7 @@ type StrokeProps = {
     backup: { number }?,
     retained_input: { number }?,
     request_full: boolean,
+    connected: boolean,
     square: number,
     submitted: number,
     updating: boolean,
@@ -222,9 +223,9 @@ end
 
 local function evaluation_label(count: number, step: number?): string
     if step ~= nil and step >= 0 then
-        return string.format("evals %d   Step %d", count, step)
+        return string.format("evaluations %d   Step %d", count, step)
     end
-    return string.format("evals %d", count)
+    return string.format("evaluations %d", count)
 end
 
 return {
@@ -434,6 +435,8 @@ return {
 
         local updating = probs ~= nil and pen and pen.updating == true
         local missing = pen and pen.missing
+        local has_ink = can_eval and not canvas_is_empty()
+        local connected = pen ~= nil and pen.connected
         local top_digit = -1
         local top_prob = 0.0
         local second_prob = 0.0
@@ -483,9 +486,13 @@ return {
             local digit_right = pct_right - canvas.text_size(pct_text, { mono = true, size = pct_size }) - 8
             canvas.text(digit_right, 23, digit_text, theme.accent, { mono = true, size = digit_size, align_x = 1.0, align_y = 0.5 })
             canvas.text(pct_right, 23, pct_text, theme.text, { mono = true, size = pct_size, align_x = 1.0, align_y = 0.5 })
-        elseif missing or can_eval then
+        elseif missing or has_ink then
             canvas.circle_filled(12, 23, 4.0, theme.status_wait)
-            canvas.text(24, 23, if missing then NO_RESULT else "Awaiting eval", theme.secondary, { align_y = 0.5 })
+            local wait = if missing then NO_RESULT elseif connected then "Waiting for a result" else "Waiting for a run"
+            canvas.text(24, 23, wait, theme.secondary, { align_y = 0.5 })
+        elseif can_eval then
+            -- An empty pad waits for the person, thus it has no wait mark.
+            canvas.text(12, 23, "Draw a digit", theme.secondary, { align_y = 0.5 })
         end
         if updating then canvas.rect_filled(1, banner_h - 3, w - 2, 2, theme.status_wait) end
         canvas.finish()
@@ -509,7 +516,7 @@ return {
             canvas.finish()
         elseif not can_eval then
             ui.text_muted(READ_ONLY)
-        elseif not missing then
+        elseif has_ink and not missing then
             ui.progress_bar(0, "Waiting for probabilities")
         end
     end,
