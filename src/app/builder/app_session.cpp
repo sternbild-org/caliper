@@ -1192,16 +1192,33 @@ struct AppSession::Impl {
         return seam(name, args);
     }
 
+    struct CapturedImage final : cb::DeferredResult {
+        decltype(Hooks::encode_png) encode;
+        std::vector<uint8_t> pixels;
+        uint32_t width, height;
+
+        json write(cb::Error& error) const override {
+            std::string png;
+            if (!encode || !encode(pixels.data(), width, height, &png)) {
+                error = cb::Error(caliper_codes::kCaptureUnavailable, "The frame could not be encoded as a PNG.");
+                return nullptr;
+            }
+            return {{"png_base64", base64(png)}, {"width", width}, {"height", height}};
+        }
+    };
+
     cb::CommandOutput capture_frame() {
         const Capture c = cap;
         cap = Capture::none;
         if (c == Capture::ready) {
-            std::string png;
-            const std::vector<uint8_t> px = std::move(cap_px);
-            cap_px.clear();
-            if (!hooks.encode_png || !hooks.encode_png(px.data(), cap_w, cap_h, &png))
-                return failed(caliper_codes::kCaptureUnavailable, "The frame could not be encoded as a PNG.");
-            return cb::CommandOutput::ok({{"png_base64", base64(png)}, {"width", cap_w}, {"height", cap_h}});
+            auto image = std::make_shared<CapturedImage>();
+            image->encode = hooks.encode_png;
+            image->pixels = std::move(cap_px);
+            image->width = cap_w;
+            image->height = cap_h;
+            auto result = cb::CommandOutput::ok(json::object());
+            result.deferred = std::move(image);
+            return result;
         }
         if (c == Capture::failed) return failed(caliper_codes::kCaptureUnavailable, cap_why);
         if (!hooks.capture_unavailable.empty()) return failed(caliper_codes::kCaptureUnavailable, hooks.capture_unavailable);
@@ -1271,6 +1288,12 @@ struct AppSession::Impl {
                 }
             }
             ++count;
+            if (r.deferred) {
+                cb::Error error;
+                r.result = cb::command_result_value(r, &error);
+                r.deferred.reset();
+                if (error) r = cb::CommandResult::failure(r.id, std::move(error));
+            }
             if (!r.ok) {
                 ++failures;
                 say("script line " + std::to_string(line_no) + ": " + name + ": " + r.error.code + ": " +

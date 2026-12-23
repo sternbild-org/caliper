@@ -877,11 +877,31 @@ CommandResult CommandRegistry::complete(CommandInvocation& inv, const Entry& ent
         result.deferred = std::move(out.deferred);
     }
     const auto& schema = entry.descriptor.job_result.is_null() ? entry.descriptor.result : entry.descriptor.job_result;
-    if (result.ok && options_.check_results)
-        if (Error err = validate_command_value(schema, command_result_value(result), "result")) {
+    if (result.ok && options_.check_results) {
+        if (result.deferred) {
+            // Validation belongs to the writer too. A drain must never encode a frame.
+            struct Checked final : DeferredResult {
+                std::shared_ptr<const DeferredResult> source;
+                json schema;
+
+                json write(Error& error) const override {
+                    auto value = source->write(error);
+                    if (!error) {
+                        error = validate_command_value(schema, value, "result");
+                        if (error) error.code = caliper_codes::kCommandInvalidResult;
+                    }
+                    return value;
+                }
+            };
+            auto checked = std::make_shared<Checked>();
+            checked->source = std::move(result.deferred);
+            checked->schema = schema;
+            result.deferred = std::move(checked);
+        } else if (Error err = validate_command_value(schema, result.result, "result")) {
             err.code = caliper_codes::kCommandInvalidResult;
             return CommandResult::failure(inv.id, err);
         }
+    }
     return result;
 }
 

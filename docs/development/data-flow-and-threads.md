@@ -121,7 +121,9 @@ A thread outside the session sequence submits the close and waits for the owner.
 The command table marks `capture.frame` as a barrier.
 The drain stops at the barrier because the renderer needs the state after all earlier commands.
 The renderer returns the pixels or reports a failure.
-Then the drain answers the capture and resumes with the next item.
+The drain gives the pixels to the transport and resumes with the next item.
+The transport writes the PNG and the base64 text. Each capture keeps the pixels of its own barrier.
+A renderer failure or an encoder failure gives one refusal to that client.
 For a job, the start and the reply occupy separate positions in the queue.
 A capture includes the result only if the reply precedes the barrier.
 
@@ -283,7 +285,7 @@ The desktop frame thread holds exclusive ownership of `CaliperApp` (`src/app/app
 
 Each live UI piece in Caliper App has a worker thread that owns its Luau VM and private UI context. The frame thread sends input and source snapshots, owns the renderer, and replays complete frames. Caliper Web runs live pieces in slices on the main thread of the page. It replays complete frames between slices. Offscreen tools such as `panel.render` and `blueprint.check` run synchronously with a Luau step guard. See [UI Pieces](piece-interfaces.md#complete-frames).
 
-Background host threads use small mutexes or thread-safe queues. `Hub` runs one asynchronous `poll(2)` loop. `ApiServer` uses a separate PNG encoder thread to keep `capture.frame` off the hub and frame loops. `ModelRunner` runs one poll thread and guards its run table with one mutex. The runner thread owns each `RunConnection`.
+Background host threads use small mutexes or thread-safe queues. `Hub` runs one asynchronous `poll(2)` loop. `ApiServer` encodes raw PNG requests on its own thread. The snapshot encoder writes the results of `page.snapshot` and `capture.frame`. `ModelRunner` runs one poll thread and guards its run table with one mutex. The runner thread owns each `RunConnection`.
 
 Other host subsystems use small dedicated threads for I/O and DuckDB summaries. `AcpClient` runs dedicated JSON-RPC reader, writer, and stderr threads that push `AcpEvent` values into a bounded queue polled on the frame thread. `MetricsCatalog` refreshes DuckDB series summaries on its own thread every 250 ms by default. `NetSource` copies wire snapshots into its four-slot Metal buffer ring on a network thread and takes its slot mutex only across index swaps.
 
@@ -301,7 +303,7 @@ Additional daemon threads handle shared-memory publication (`caliper.publish`), 
 | Host job workers | `JobSystem` (`src/core/jobs/job_system.h`) | Instrument `caliper.jobs.v1` tasks | Job events |
 | Command worker | `CommandJobs` (`src/core/session/command_jobs.h`) | The worker legs of granted jobs: queries, imports, loaders, instrument files, piece scans or removal, and history records with SQL or file access | Claims on the drain, queue reply and job end |
 | Wire hub thread | `Hub` (`src/protocol/net/hub.cpp`) | Asynchronous `poll(2)` over WebSocket streams and HTTP endpoints | Single-thread socket owner, thread-safe `respond()` and `stop()` |
-| Capture encoder thread | `ApiServer` (`src/app/api/api_server.cpp`) | Off-frame RGBA8 to PNG conversion for `/v0/capture.png` and `capture.frame` | Mutex-guarded capture queue, answers through `Hub::respond()` |
+| Capture encoder thread | `ApiServer` (`src/app/api/api_server.cpp`) | Off-frame RGBA8 to PNG conversion for `/v0/capture.png` | Mutex-guarded capture queue, answers through `Hub::respond()` |
 | Model runner thread | `ModelRunner` (`src/core/runner/model_runner.cpp`) | Child process monitor, `RunConnection` I/O, log rotation, series retention | One mutex over run table, `RunConnection` on runner thread |
 | Network source thread | `NetSource` (`src/runtime/live/live_net_source.mm`) | Viewer WebSocket I/O, copies into 4-slot Metal ring, scene queue | Short mutex for slot indices and inbound queues |
 | ACP I/O threads | `AcpClient` (`src/agent/acp/jsonrpc.cpp`, `acp_client.cpp`) | Agent stdio reader, writer, and stderr capture | Bounded thread-safe `AcpEvent` queue polled on frame thread |

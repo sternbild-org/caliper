@@ -270,13 +270,12 @@ struct CommandInvocationParse {
 CommandInvocationParse command_invocation_from_json(const nlohmann::json& value);
 
 // A result that its handler hands over as an immutable object, to be written as JSON later and off
-// the frame thread by whoever needs its text (page.snapshot, whose answer holds the whole state of
-// the browser's instrument page). write() may run on any thread, more than once, and touches only
-// the object itself, never the session.
+// the frame thread. The writer owns the page data or the captured pixels. It can run more than
+// once, on any thread, and never touches the session. An encode error belongs to this request.
 class DeferredResult {
 public:
     virtual ~DeferredResult() = default;
-    virtual nlohmann::json write() const = 0;
+    virtual nlohmann::json write(Error& error) const = 0;
 };
 
 struct CommandResult {
@@ -299,7 +298,7 @@ struct CommandResult {
 // {"id", "ok", "result"} or {"id", "ok", "error"}; a deferred result is written here.
 nlohmann::json command_result_to_json(const CommandResult& result);
 // The result's value: its deferred result written, else `result`.
-nlohmann::json command_result_value(const CommandResult& result);
+nlohmann::json command_result_value(const CommandResult& result, Error* error = nullptr);
 
 struct CommandResultParse {
     CommandResult result;

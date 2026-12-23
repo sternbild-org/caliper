@@ -119,7 +119,7 @@ private:
     caliper_builder::Session& session_;
     const std::string table_;
     const std::string agent_table_;
-    // page.snapshot's writer; its thread ends with the gateway.
+    // The writer of published pages and captured images ends with the gateway.
     SnapshotEncoder encoder_;
 
     // The table without the commands agents may not run (`agents: false`).
@@ -138,7 +138,7 @@ private:
 std::unique_ptr<PendingCommand> session_command(caliper_builder::Session& session,
                                                 caliper_builder::CommandInvocation invocation,
                                                 SnapshotEncoder* encoder) {
-    if (encoder && invocation.name == "page.snapshot") {
+    if (encoder && (invocation.name == "page.snapshot" || invocation.name == "capture.frame")) {
         std::string slot = snapshot_slot(invocation);
         return encoder->pending(session.queue().submit(std::move(invocation)), std::move(slot));
     }

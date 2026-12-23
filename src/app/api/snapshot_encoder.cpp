@@ -27,7 +27,7 @@ struct Job {
     std::shared_ptr<const DeferredResult> deferred;
     std::string text;
     bool done = false;
-    bool failed = false;        // the write threw
+    caliper_builder::Error error;
     bool shut_down = false;     // the writer stopped before it was written
     std::shared_ptr<Job> replaced_by;
 };
@@ -98,15 +98,15 @@ struct SnapshotEncoder::State {
             s.running = job;
             lock.unlock();
             std::string text;
-            bool failed = false;
+            caliper_builder::Error error;
             try {
-                text = dump(job->deferred->write());
+                text = dump(job->deferred->write(error));
             } catch (...) {
-                failed = true;
+                error = caliper_builder::Error(caliper_codes::kCommandHandlerFailed, "The result could not be written as JSON.");
             }
             lock.lock();
             job->text = std::move(text);
-            job->failed = failed;
+            job->error = std::move(error);
             job->done = true;
             job->deferred.reset();
             ++writes;
@@ -192,8 +192,8 @@ public:
         }
         if (job->shut_down)
             return command_error_json(id_, caliper_codes::kCommandShutdown, "The app closed before the result was written.", "");
-        if (job->failed)
-            return command_error_json(id_, caliper_codes::kCommandHandlerFailed, "The result could not be written as JSON.", "");
+        if (job->error)
+            return command_error_json(id_, job->error.code, job->error.message, job->error.where);
         // The envelope of command_result_to_json(), with the written text as its result.
         return "{\"id\":" + dump(json(id_)) + ",\"ok\":true,\"result\":" + job->text + "}";
     }
@@ -243,6 +243,8 @@ bool SnapshotEncoder::running() const {
 }
 
 std::string snapshot_slot(const caliper_builder::CommandInvocation& invocation) {
+    // Each capture is a barrier. A later image cannot answer an earlier request.
+    if (invocation.name == "capture.frame") return "capture:" + invocation.id;
     return invocation.client == "browser" ? "browser:" + invocation.connection : "request:" + invocation.id;
 }
 

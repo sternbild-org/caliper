@@ -41,6 +41,7 @@
 #include <core/operators/operators.h>
 #include <compute/programs/pieces.h>
 #include <core/session/session.h>
+#include <core/session/frame_snapshot.h>
 #include <core/blueprint/format.h>
 
 #define STB_IMAGE_IMPLEMENTATION
@@ -56,6 +57,7 @@
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
+#include <future>
 #include <map>
 #include <mutex>
 #include <optional>
@@ -595,6 +597,62 @@ TEST_CASE("app session: an approved save reports a worker refusal through the jo
     loop.finish();
 }
 
+TEST_CASE("the frame barrier releases the next edit while the transport encodes the original pixels") {
+    TempDir temp("capture-encode");
+    AppSession app;
+    AppSession::Hooks hooks;
+    const auto frame_thread = std::this_thread::get_id();
+    std::promise<void> started, release;
+    std::atomic<int> encodes{0};
+    bool armed = false;
+    hooks.request_capture = [&] { armed = true; };
+    hooks.run_job = [](const auto&, auto work) { work(); return std::string(); };
+    hooks.encode_png = [&](const uint8_t* pixels, uint32_t w, uint32_t h, std::string* png) {
+        ++encodes;
+        if (std::this_thread::get_id() == frame_thread) return false;
+        started.set_value();
+        release.get_future().wait();
+        if (w != 1 || h != 1) return false;
+        png->assign(reinterpret_cast<const char*>(pixels), 4);
+        return true;
+    };
+    auto opt = options(temp.str("ws"));
+    opt.max_per_frame = 1;
+    app.start(std::move(opt), std::move(hooks));
+    app.ensure_open();
+    app.frame();
+    REQUIRE(app.session());
+    auto& session = *app.session();
+    auto first = session.queue().submit(inv("blueprint.new"));
+    auto capture = session.queue().submit(inv("capture.frame"));
+    auto next = session.queue().submit(inv("panel.create", note_args()));
+    app.frame();
+    REQUIRE(first.get().ok);
+    app.frame();
+    REQUIRE(armed);
+    CHECK(session.open_blueprint()->blueprint.panels.empty());
+    CHECK(encodes == 0);
+    app.capture_ready(1, 1, {'R', 'G', 'B', 'A'});
+    app.frame();
+    auto result = capture.get();
+    REQUIRE(result.ok);
+    REQUIRE(result.deferred);
+    auto answer = std::async(std::launch::async, [&] { return cb::command_result_to_json(result); });
+    started.get_future().wait();
+    app.frame();
+    CHECK(next.get().ok);
+    const auto current = session.publish_frame();
+    release.set_value();
+    REQUIRE(current);
+    REQUIRE(current->page);
+    CHECK(current->page->panels.size() == 1);
+    const auto image = answer.get().at("result");
+    CHECK(image.at("png_base64") == b64("RGBA"));
+    CHECK(image.at("width") == 1);
+    CHECK(image.at("height") == 1);
+    CHECK(encodes == 1);
+}
+
 TEST_CASE("app session: a workspace change waits for the earlier capture and seals the event stream") {
     TempDir temp("capture-close");
     AppSession app;
@@ -616,7 +674,10 @@ TEST_CASE("app session: a workspace change waits for the earlier capture and sea
     CHECK_FALSE(app.closed());
     app.capture_failed("The renderer stopped.");
     app.frame();
-    CHECK_FALSE(capture.get().ok);
+    const auto refusal = capture.get();
+    CHECK_FALSE(refusal.ok);
+    CHECK_FALSE(refusal.deferred);
+    CHECK(refusal.error.message == "The renderer stopped.");
     app.frame();
     REQUIRE(app.closed());
     const auto end = session.events().read(0, {{cb::EventKind::session}}, 1);
@@ -769,9 +830,11 @@ TEST_CASE("app session: the host serves app.info, app.instruments, app.launch, c
     // capture.frame waits for the read-back of the next frame.
     const cb::CommandResult frame = call(s, inv("capture.frame"));
     REQUIRE_MESSAGE(frame.ok, frame.error.message);
-    CHECK(frame.result["png_base64"] == b64("PNG:4x2"));
-    CHECK(frame.result["width"] == 4);
-    CHECK(frame.result["height"] == 2);
+    REQUIRE(frame.deferred);
+    const auto image = cb::command_result_value(frame);
+    CHECK(image["png_base64"] == b64("PNG:4x2"));
+    CHECK(image["width"] == 4);
+    CHECK(image["height"] == 2);
     CHECK(loop.capture_requests == 1);
 
     // panel.render: command.not_available until the blueprint runtime gives a renderer.

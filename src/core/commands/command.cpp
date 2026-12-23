@@ -289,13 +289,17 @@ CommandResult CommandResult::failure(std::string id, Error error) {
     return r;
 }
 
-json command_result_value(const CommandResult& r) {
+json command_result_value(const CommandResult& r, Error* error) {
     if (!r.deferred) return r.result;
+    Error failure;
     try {
-        return r.deferred->write();
+        json value = r.deferred->write(failure);
+        if (!failure) return value;
     } catch (...) {
-        return nullptr;
+        failure = Error(caliper_codes::kCommandHandlerFailed, "The result could not be written as JSON.");
     }
+    if (error) *error = std::move(failure);
+    return nullptr;
 }
 
 json command_result_to_json(const CommandResult& r) {
@@ -303,7 +307,9 @@ json command_result_to_json(const CommandResult& r) {
     out["id"] = safe_string(r.id);
     out["ok"] = r.ok;
     if (r.ok) {
-        out["result"] = command_result_value(r);
+        Error error;
+        out["result"] = command_result_value(r, &error);
+        if (error) return command_result_to_json(CommandResult::failure(r.id, std::move(error)));
     } else {
         json error = {{"code", safe_string(r.error.code)},
                       {"message", safe_string(r.error.message)},

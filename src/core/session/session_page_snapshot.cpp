@@ -202,7 +202,7 @@ public:
           pinned_blueprint_(std::move(pinned_blueprint)), known_blueprint_(std::move(known_blueprint)),
           known_frame_(std::move(known_frame)), audience_(audience) {}
 
-    json write() const override {
+    json write(Error&) const override {
         const PageFrame* frame = shared_frame_ ? shared_frame_.get() : snapshot_.frame ? &*snapshot_.frame : nullptr;
         const bool has_text_values = frame && !frame->kept_values.empty();
         if (!pinned_blueprint_ && !has_text_values) return page_snapshot_json(snapshot_, frame, audience_);
