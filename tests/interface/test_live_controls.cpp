@@ -33,7 +33,7 @@ TEST_CASE("the hidden viewer uses a private stream link without printing it") {
     REQUIRE(app.start(exe, {"--hidden", "--url", "-", "--api", "--api-port", "0"},
                       {std::string(caliper_env::kDataDir) + "=" + (dir / "data").string(),
                        std::string(caliper_env::kUserInstrumentsDir) + "=" + (dir / "user").string(),
-                       std::string(caliper_env::kTestUi) + "=state running;click pause;state paused"}, link));
+                       std::string(caliper_env::kTestUi) + "=state running;press pause;state paused"}, link));
     auto shown = [&](const std::string& line) { return app.text.find(line) != std::string::npos; };
     bool answered = false;
     world.until([&] {

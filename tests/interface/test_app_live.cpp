@@ -315,10 +315,10 @@ TEST_CASE("app live: the stream stays attached across Home and the blueprint pag
     Proc producer;
     const std::string link = start_producer(producer, env);
     const std::string script =
-        "patience event;page live;click page:home;page landing;touch " + t.str("home") +
-        ";wait-file " + t.str("blueprint-ready") + ";page blueprint;click page:home;page landing;touch " +
+        "patience event;page live;press page:home;page landing;touch " + t.str("home") +
+        ";wait-file " + t.str("blueprint-ready") + ";page blueprint;press page:home;page landing;touch " +
         t.str("home2") + ";wait-file " + t.str("back") +
-        ";page blueprint;click page:home;page landing;key f5;page live;click page:detach;page landing;touch " +
+        ";page blueprint;press page:home;page landing;key f5;page live;press page:detach;page landing;touch " +
         t.str("detached");
     Proc app;
     REQUIRE(app.start(env.exe,
@@ -400,8 +400,8 @@ TEST_CASE("app live: the stream stays attached while a second request waits and 
     REQUIRE(fs::exists(t.str("data/streams/" + std::to_string(second.pid) + ".json")));
     const std::string script =
         "patience event;page live;wait-file " + t.str("held") +
-        ";click page:home;page landing;key f4;item session:attach present;worker busy;key enter;page landing;"
-        "key f5;page live;worker busy;click page:detach;page landing;worker busy;touch " + t.str("detached") +
+        ";press page:home;page landing;key f4;item session:attach present;worker busy;key enter;page landing;"
+        "key f5;page live;worker busy;press page:detach;page landing;worker busy;touch " + t.str("detached") +
         ";worker idle;page landing;touch " + t.str("idle");
     Proc app;
     REQUIRE(app.start(env.exe,
@@ -483,9 +483,9 @@ TEST_CASE("app live: a second stream replaces the first; a stream that ends whil
     fs::create_directories(t.str("user-instruments"));
     Proc first;
     const std::string link = start_producer(first, env);
-    const std::string script = "patience event;page live;click page:home;page landing;wait-file " + t.str("second-ready") +
+    const std::string script = "patience event;page live;press page:home;page landing;wait-file " + t.str("second-ready") +
                                ";key f4;item session:attach present;key enter;page live;"
-                               "click page:home;page landing;touch " +
+                               "press page:home;page landing;touch " +
                                t.str("home");
     Proc app;
     REQUIRE(app.start(env.exe,
@@ -553,7 +553,7 @@ TEST_CASE("app live: a second attach that fails leaves the attached stream attac
     fs::create_directories(t.str("user-instruments"));
     Proc producer;
     const std::string link = start_producer(producer, env);
-    const std::string script = "patience event;page live;click page:home;page landing;wait-file " + t.str("r0") +
+    const std::string script = "patience event;page live;press page:home;page landing;wait-file " + t.str("r0") +
                                ";key f4;item session:attach present;key enter;touch " + t.str("r1");
     Proc app;
     REQUIRE(app.start(env.exe,
@@ -633,9 +633,9 @@ TEST_CASE("app live: files dropped on the live page start a new blueprint beside
     const std::string script =
         "patience event;page live;drop " + t.str("runs_a.csv") +
         ";page blueprint;pane source table:runs_a;touch " + t.str("first") + ";wait-file " + t.str("next") +
-        ";click page:home;page landing;key f5;page live;drop " +
+        ";press page:home;page landing;key f5;page live;drop " +
         t.str("runs_b.csv") + ";page blueprint;pane source table:runs_b;touch " + t.str("second") + ";wait-file " +
-        t.str("saved") + ";click page:home;page landing;click command:live;page live;drop " + t.str("runs_c.csv") +
+        t.str("saved") + ";press page:home;page landing;press command:live;page live;drop " + t.str("runs_c.csv") +
         ";page blueprint;pane source table:runs_c;touch " + t.str("third");
     Proc app;
     REQUIRE(app.start(env.exe,
@@ -949,8 +949,8 @@ TEST_CASE("app save: opening another instrument from its tab over unsaved change
     TempDir t("save-open");
     fs::create_directories(t.str("data"));
     fs::create_directories(t.str("user-instruments"));
-    const std::string home = "click page:home;page landing;";
-    const std::string script = "patience event;wait-file " + t.str("b0") + ";page blueprint;click tab:two;save until;touch " +
+    const std::string home = "press page:home;page landing;";
+    const std::string script = "patience event;wait-file " + t.str("b0") + ";page blueprint;press tab:two;save until;touch " +
                                t.str("b1") + ";wait-file " + t.str("save-one") +
                                ";save save;page blueprint;tab two;touch " + t.str("b2") + ";wait-file " +
                                t.str("b2go") + ";" + home + "key enter;page blueprint;tab two;touch " + t.str("b3");
