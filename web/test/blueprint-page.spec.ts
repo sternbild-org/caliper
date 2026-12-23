@@ -83,6 +83,8 @@ test.describe('WebGPU Instrument Page', () => {
     expect(px.at(left + 300, top + split).slice(0, 3)).toEqual([...TOKENS.rule]);
     expect(px.at(left + 400, top + 3).slice(0, 3)).toEqual([...TOKENS.plate]);
     const [series, heat] = shownPanels(s);
+    // One cell of the 48 by 48 map has the value 1 and 1,128 cells have the value 0. A cell covers more than 20
+    // pixels here. A line crosses its plot, which is more than 500 pixels wide.
     expect(countColor(px, [252, 253, 191], heat.contentRect, 6)).toBeGreaterThan(20);
     expect(countColor(px, [0, 0, 4], heat.contentRect, 6)).toBeGreaterThan(500);
     for (const color of HOUSE_PIGMENTS.slice(0, 2))
@@ -148,6 +150,8 @@ test.describe('WebGPU Instrument Page', () => {
       ['off', 'run/attn', 'Source offline'],
     ]);
     const im = s.page.panels.im.contentRect;
+    // Only the first texel of the 32 by 24 image has this color. The panel draws the image more than 4 times
+    // as large, thus that texel covers more than 10 pixels.
     expect(countColor(await canvasPixels(page), [0, 0, 128], im, 3)).toBeGreaterThan(10);
     await page.screenshot({ path: shotPath(info, 'blueprint-every-tab1') });
     expect(errors).toEqual([]);
@@ -176,6 +180,7 @@ test.describe('WebGPU Instrument Page', () => {
     const s = await settled(page, 4);
     const heights = s.page.layout.map((leaf: Json) => leaf.rect.h);
     expect(heights.reduce((a: number, b: number) => a + b, 0) + 3).toBe(s.page.area[3]);
+    // blueprint_layout.cpp rounds the running edges to whole pixels, thus equal shares differ by one pixel at most.
     expect(Math.max(...heights) - Math.min(...heights)).toBeLessThanOrEqual(1);
     expect(shownPanels(s).map((p) => [p.title, p.state])).toEqual([
       ['run/attn', 'Source offline'], ['step', 'No data'], ['d', 'Mismatched data'], ['run42_metrics', 'Query error'],
@@ -258,7 +263,6 @@ test.describe('WebGPU Instrument Page', () => {
     ['WebGPU device loss stops the page until the session reloads', 'device'],
   ] as const) {
     test(title, async ({ page }) => {
-      test.setTimeout(0);
       const instrument = 'stopped-view';
       const blueprint = {
         caliper_blueprint: 4,
@@ -330,7 +334,7 @@ test.describe('WebGPU Instrument Page', () => {
           const frame = JSON.parse(stats.page) as Json;
           return frame.blueprintVersion === 'b1' && frame.frameVersion === version && !frame.covered &&
             frame.panels?.message?.prepared && !(document.querySelector('#drawing') as HTMLElement).inert;
-        }, frameVersion, { timeout: 0 });
+        }, frameVersion);
         await draw.dispose();
       };
       await waitForDraw('f1');
@@ -360,7 +364,7 @@ test.describe('WebGPU Instrument Page', () => {
       }
 
       const notice = page.locator('#notice');
-      await notice.getByRole('heading', { name: 'View Stopped', exact: true }).waitFor({ timeout: 0 });
+      await notice.getByRole('heading', { name: 'View Stopped', exact: true }).waitFor();
       expect(await notice.locator('#detail').textContent()).toBe(
         "The browser stopped this page's drawing after a graphics error. Reload the page to draw it again.",
       );
@@ -391,11 +395,11 @@ test.describe('WebGPU Instrument Page', () => {
         expect(await canvas.count()).toBe(0);
         expect(await page.evaluate(() => (window as DeviceProbe).fixtureGpuDevices.length)).toBe(1);
         answer = snapshot(instrument, blueprint, { frame_version: 'f2', frame });
-        await reload.click({ timeout: 0 });
+        await reload.click();
       } else {
         await Promise.all([
-          page.waitForEvent('framenavigated', { predicate: (frame) => frame === page.mainFrame(), timeout: 0 }),
-          reload.click({ timeout: 0 }),
+          page.waitForEvent('framenavigated', { predicate: (frame) => frame === page.mainFrame() }),
+          reload.click(),
         ]);
       }
 
@@ -421,7 +425,6 @@ test.describe('WebGPU Instrument Page', () => {
   }
 
   test('a blueprint edit clears a retired notice and keeps the current notices', async ({ page }) => {
-    test.setTimeout(0);
     const instrument = 'stroke-evidence';
     const blueprint = {
       caliper_blueprint: 4,
@@ -516,6 +519,8 @@ test.describe('WebGPU Instrument Page', () => {
     await expect.poll(async () => (await pageState(page)).page.progress?.panels.graph).toMatchObject({
       label: tracing.label, done: 10, total: 20,
     });
+    // draw_progress_overlay in blueprint_runtime.cpp draws a bar of 260 by 6 pixels at text scale 1. The fill at
+    // 10 of 20 covers half of it and the error state covers all of it. Both are far more than 150 pixels.
     await expect.poll(async () => countColor(await canvasPixels(page), TOKENS.bronze, region, 4)).toBeGreaterThan(150);
 
     const failed = { state: 'error', stage: 'error', label: 'Error', elapsed_s: 4.1, error: 'Trace ran out of memory' };

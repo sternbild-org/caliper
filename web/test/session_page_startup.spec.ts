@@ -21,8 +21,6 @@ import { applySnapshot, MODULE_FILES, openSessionPage, pageStats, WASM, withSess
 const ANSWER = path.join(REPO, 'tests', 'interface', 'draw_parity', 'session', 'grand_tour.json');
 const STARTS = 40;
 
-test.describe.configure({ timeout: 0 });
-
 test.beforeEach(({}, info) => {
   test.skip(info.project.name === 'canvas2d', 'the page draws with WebGPU, which the canvas2d project disables');
   test.skip(!MODULE_FILES.every((f) => fs.existsSync(path.join(WASM, f))), `needs the WebAssembly views in ${WASM}`);
@@ -38,8 +36,9 @@ test('the instrument page keeps drawing after it starts at device scale 2', asyn
         await openSessionPage(page, 'grand_tour', 1280, 800);
         await applySnapshot(page, answer);
         const applied = await page.evaluate(() => ((globalThis as any).M.caliperStats ?? {}).frames ?? 0);
-        await page.waitForFunction((at) => (((globalThis as any).M.caliperStats ?? {}).frames ?? 0) >= at + 30, applied,
-          { timeout: 0 });
+        // web/wasm/src/main.cpp counts 30 start-up frames for pipeline creation and first uploads. The answer brings
+        // new uploads, among them the font atlas growth, thus the page must draw the same count after the answer.
+        await page.waitForFunction((at) => (((globalThis as any).M.caliperStats ?? {}).frames ?? 0) >= at + 30, applied);
         const st = await pageStats(page);
         const drawn = Object.values(st.panels ?? {}).filter((p: any) => p.prepared).length;
         expect(st.instrument, `start ${n}`).toBe('grand_tour');
