@@ -751,7 +751,9 @@ endif()
 add_test(NAME caliper_torch_tests COMMAND caliper_torch_tests)
 if(CALIPER_TEST_VULKAN_CUDA AND _adapter_device STREQUAL "cuda")
     # The CUDA adapter needs a device with the Torch stream API.
-    set_tests_properties(caliper_torch_tests PROPERTIES LABELS "spark")
+    set_tests_properties(caliper_torch_tests PROPERTIES LABELS "torch;spark")
+else()
+    set_tests_properties(caliper_torch_tests PROPERTIES LABELS "torch")
 endif()
 set_tests_properties(caliper_torch_tests PROPERTIES TIMEOUT 0 SKIP_RETURN_CODE 77 RESOURCE_LOCK gpu)
 endif()  # CALIPER_WITH_TORCH (caliper_torch_tests)
@@ -898,10 +900,6 @@ add_test(NAME caliper_gfx_views_tests COMMAND caliper_gfx_views_tests --test-sui
 set_tests_properties(caliper_gfx_views_tests PROPERTIES LABELS "gfx" TIMEOUT 0 SKIP_RETURN_CODE 77 COST 25 RESOURCE_LOCK gpu ENVIRONMENT
     "CALIPER_DATA_DIR=${CMAKE_CURRENT_BINARY_DIR}/app-data/caliper_gfx_views_tests;CALIPER_MATCH_REFERENCES=${CMAKE_SOURCE_DIR}/tests/support/match_references")
 endif()  # APPLE (live tests)
-
-if(CALIPER_WITH_TORCH)
-set_tests_properties(caliper_torch_tests PROPERTIES LABELS "torch")
-endif()
 
 # The instrument acceptance test (design/instruments.md, Acceptance Test): a script whose only
 # Caliper line is caliper.watch(model, optimizer), the hidden app attached to it, and caliper-mcp
