@@ -1848,9 +1848,6 @@ def drive(args) -> dict:
             end_processes(*reversed(procs))
         finally:
             alog_fh.close()
-            deadline = time.monotonic() + 10.0
-            while any(alive(pid) for pid in pids) and time.monotonic() < deadline:
-                time.sleep(0.1)
             left = [pid for pid in pids if alive(pid)]
             end_processes(*left)
             if left:

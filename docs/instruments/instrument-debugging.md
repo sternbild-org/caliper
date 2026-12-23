@@ -24,7 +24,7 @@ During a resize, the app shows the loading bar until it has a complete frame at 
 
 When you return Home, the Inspector shows `CLOSING` until the child finishes cleanup. The app also waits for cleanup when you quit. If you switch workspaces during cleanup, the Inspector still lists the closing process. Select **Stop** there if cleanup stalls.
 
-The `app.stop_instrument` command stops the process for the specified manifest ID. If its page is open, the app shows the fault card. If you view another page, that page stays open. The command uses the run permission and has no undo step. The `app.launch` command can restart the instrument after a process fault. It reports `PENDING` until the first complete frame arrives.
+The `app.stop_instrument` command stops the process for the specified manifest ID. The first stop closes the frame socket for writes. This asks the child to run its cleanup. A second stop during cleanup kills the child if it still runs. If its page is open, the app shows the fault card. If you view another page, that page stays open. The command uses the run permission and has no undo step. The `app.launch` command can restart the instrument after a process fault. It reports `PENDING` until the first complete frame arrives.
 
 ## Debugger Attachment
 
@@ -126,6 +126,6 @@ Follow five core rules in every external C++ instrument:
 
 - **No raw graphics calls:** Never call OpenGL, Metal, or Vulkan directly from an instrument ([Architecture](../introduction/architecture.md#design-decisions)). Draw through ImGui, ImPlot, and ImPlot3D, and upload tensors through `tensor_bridge.v1` so the instrument runs identically on every backend.
 - **Frame thread vs worker thread:** Call `tensor_bridge.v1` only on the frame thread. Run LibTorch operations and `data.v1` queries only on worker threads ([MNIST Example](mnist-example.md#background-training)).
-- **Cancel within 100 ms:** Honor cancellation within 100 ms in every job loop by checking cancel status once per batch and once per download chunk.
+- **Cancellation.** Check for a cancellation request before each batch or download chunk. Return promptly when you receive the request.
 - **Exception boundary:** Do not catch exceptions across the Instrument ABI boundary. The exception walls in C++ sugar already stop throws before they reach the instrument host. Handle errors normally inside your instrument code.
 - **Visible optional service degradation:** Degrade visibly when an optional service is absent. Show a disabled panel such as `metrics: absent (ok)` instead of silent failure.

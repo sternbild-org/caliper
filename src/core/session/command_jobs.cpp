@@ -31,6 +31,9 @@ struct CommandJobs::Job {
     std::shared_ptr<std::function<void()>> manual;
     bool posted = false;   // A worker task holds the leg. The drain sets and clears it.
     bool started = false;  // Only the thread that runs a leg uses it, for one Started event.
+    // Who asked for the end before the work was complete: a client or the
+    // close of the queue. The first request stands. Only the drain uses it.
+    std::optional<End> asked;
     CommandOutput::Finish complete;
 };
 
@@ -38,11 +41,12 @@ CommandJobs::CommandJobs(Session::Impl& session, CommandQueue& queue, EventRing&
                          std::optional<StoreWriter> writer)
     : session_(session), queue_(queue), ring_(ring), critical_pressure_(std::move(critical_pressure)), worker_(std::move(worker)),
       writer_(std::move(writer)) {
-    queue_.on_shutdown([this] { stop(); });
+    queue_.on_close({[this](const DrainToken& token, const End& end) { cancel_all(token, end); },
+                     [this] { return active(); }, [this] { join(); }, {}});
 }
 
 CommandJobs::~CommandJobs() {
-    queue_.shutdown();
+    queue_.shutdown(End(EndReason::shutdown, "The session released its jobs."));
     clear_finished();
 }
 
@@ -54,6 +58,11 @@ void CommandJobs::publish(Job& job, JobState state, std::shared_ptr<const Comman
     fields.state = state;
     if (result && !result->ok) fields.reason = result->error.message;
     if (state == JobState::Done) fields.progress = 1;  // The complete reply is now visible.
+    // The state says what happened to the work. The end says who ended it.
+    if (state == JobState::Done) fields.end = end_reason_name(EndReason::normal);
+    if (state == JobState::Failed) fields.end = end_reason_name(EndReason::error);
+    if (state == JobState::Cancelled)
+        fields.end = end_reason_name(job.asked ? job.asked->reason : EndReason::cancelled);
     e.fields = fields;
     e.fields["command"] = job.name;
     if (result && !result->ok) {
@@ -112,60 +121,55 @@ CommandOutput CommandJobs::admit(const DrainToken&, const CommandContext& ctx, c
 
 void CommandJobs::advance(Job& job, Error fault, bool at_admission) {
     queue_.check_sequence();
-    for (;;) {
-        Reply end;
-        try {
-            if (job.gather) {
-                // A previous holder can change the session until its reply.
-                auto gather = std::exchange(job.gather, {});
-                Work work = gather(queue_.token(), session_);
-                job.writer = std::move(work.writer);
-                job.leg = [run = std::move(work.run), &reply = job.reply](JobControl& control, StoreWriter*) {
-                    reply = run(control);
-                };
-            } else if (job.plan) {
-                auto step = job.plan(job.control, fault);
-                job.leg = std::move(step.leg);
-                end = std::move(step.end);
-            } else {
-                job.leg = {};
-                end = fault ? Reply(CommandOutput::fail(fault)) : std::move(job.reply);
-            }
-            // A history job holds the handle across all its legs. A loader
-            // job has the slot in its own input tuple, even on a failed leg.
-            const bool writes = job.claims.mode(Resource::store_writer) == ClaimMode::exclusive;
-            if (job.leg && writes && job.plan && !job.writer) job.writer = std::make_shared<WriterSlot>();
-            if (job.leg && writes != bool(job.writer))
-                throw std::logic_error("The worker inputs and the store writer claim disagree.");
-            if (job.leg && writes && !*job.writer) {
-                if (!writer_) throw std::logic_error("The store writer is unavailable at the grant.");
-                *job.writer = std::exchange(writer_, std::nullopt);
-            }
-        } catch (const std::exception& e) {
+    Reply end;
+    try {
+        if (job.gather) {
+            // A previous holder can change the session until its reply.
+            auto gather = std::exchange(job.gather, {});
+            Work work = gather(queue_.token(), session_);
+            job.writer = std::move(work.writer);
+            job.leg = [run = std::move(work.run), &reply = job.reply](JobControl& control, StoreWriter*) {
+                reply = run(control);
+            };
+        } else if (job.plan) {
+            auto step = job.plan(job.control, fault);
+            job.leg = std::move(step.leg);
+            end = std::move(step.end);
+        } else {
             job.leg = {};
-            end = CommandOutput::fail(Error(caliper_codes::kCommandHandlerFailed, e.what(), job.name));
-        } catch (...) {
-            job.leg = {};
-            end = CommandOutput::fail(Error(caliper_codes::kCommandHandlerFailed, "The command plan failed.", job.name));
+            end = fault ? Reply(CommandOutput::fail(fault)) : std::move(job.reply);
         }
-        if (!job.leg) {
-            // Return the receipt before the end so the caller can subscribe.
-            if (at_admission) {
-                job.posted = true;
-                queue_.post_reply([this, &job, end = std::move(end)]() mutable { finish(job, std::move(end)); });
-            } else {
-                finish(job, std::move(end));
-            }
-            return;
+        // A history job holds the handle across all its legs. A loader
+        // job has the slot in its own input tuple, even on a failed leg.
+        const bool writes = job.claims.mode(Resource::store_writer) == ClaimMode::exclusive;
+        if (job.leg && writes && job.plan && !job.writer) job.writer = std::make_shared<WriterSlot>();
+        if (job.leg && writes != bool(job.writer))
+            throw std::logic_error("The worker inputs and the store writer claim disagree.");
+        if (job.leg && writes && !*job.writer) {
+            if (!writer_) throw std::logic_error("The store writer is unavailable at the grant.");
+            *job.writer = std::exchange(writer_, std::nullopt);
         }
-        if (!stopped_) {
-            post(job);
-            return;
-        }
-        // After the stop no worker takes a leg. A plan that needs one more
-        // leg has passed its commit point, thus the drain completes it here.
-        fault = run_leg(job, job.leg);
+    } catch (const std::exception& e) {
+        job.leg = {};
+        end = CommandOutput::fail(Error(caliper_codes::kCommandHandlerFailed, e.what(), job.name));
+    } catch (...) {
+        job.leg = {};
+        end = CommandOutput::fail(Error(caliper_codes::kCommandHandlerFailed, "The command plan failed.", job.name));
     }
+    if (!job.leg) {
+        // Return the receipt before the end so the caller can subscribe.
+        if (at_admission) {
+            job.posted = true;
+            queue_.post_reply([this, &job, end = std::move(end)]() mutable { finish(job, std::move(end)); });
+        } else {
+            finish(job, std::move(end));
+        }
+        return;
+    }
+    // Also during the close of the queue a worker runs each leg. A plan that
+    // needs one more leg then has passed its commit point, and its file work
+    // can wait for the workspace lock only on a worker.
+    post(job);
 }
 
 void CommandJobs::post(Job& job) {
@@ -240,7 +244,8 @@ void CommandJobs::finish(Job& job, Reply out) {
     // A read has no external effect. It can stop until the drain publishes
     // its value. A write closes this window before its first irreversible step.
     if (!job.control.commit())
-        out = CommandOutput::fail(Error(caliper_codes::kCommandCancelled, "The job was cancelled.", job.name));
+        out = CommandOutput::fail(Error(caliper_codes::kCommandCancelled,
+                                        job.asked ? job.asked->message : "The job was cancelled.", job.name));
     // Even a failed file publication can require a refresh of the document.
     if (out.apply) {
         try {
@@ -261,14 +266,14 @@ void CommandJobs::finish(Job& job, Reply out) {
     const auto id = job.event.job;
     // The claims end with the reply on each path out of this function, also
     // when the completion of the command throws. Each job that waited only
-    // for them starts then, in admission order. After the stop, stop() ends
-    // the jobs that did not start.
+    // for them starts then, in admission order. During the close of the
+    // queue, cancel_all() ends the jobs that did not start.
     struct Release {
         CommandJobs& jobs;
         std::uint64_t id;
         ~Release() {
             for (auto next : jobs.claims_.release(id))
-                if (!jobs.stopped_) jobs.advance(*jobs.jobs_.at(next), {}, false);
+                if (!jobs.closing_) jobs.advance(*jobs.jobs_.at(next), {}, false);
         }
     } release{*this, id};
     // Every subscriber needs an end even if the registry cannot record the result.
@@ -330,8 +335,11 @@ bool CommandJobs::cancel(const DrainToken&, std::uint64_t id) {
     if (it == jobs_.end() || !it->second->complete) return false; // A finished job has no work to cancel.
     Job& job = *it->second;
     // An interrupt can call a library, thus no lock of this class is held here.
-    if (!withdraw(job)) return job.control.cancel();
-    if (!job.control.cancel()) {
+    const bool taken = !withdraw(job);
+    const bool requested = job.control.cancel();
+    if (requested && !job.asked) job.asked = End(EndReason::cancelled, "The job was cancelled.");
+    if (taken) return requested;
+    if (!requested) {
         // The plan passed its commit point on the drain, so its next leg runs.
         post(job);
         return false;
@@ -340,9 +348,21 @@ bool CommandJobs::cancel(const DrainToken&, std::uint64_t id) {
     return true;
 }
 
-void CommandJobs::stop() {
+void CommandJobs::cancel_all(const DrainToken&, const End& end) {
     queue_.check_sequence();
-    stopped_ = true;
+    closing_ = end;
+    // Withdraw all legs that wait for the worker in one step, before the
+    // first request. That request can end the leg that runs, and the worker
+    // then looks for the next one. It must find no job that the close ends.
+    std::map<std::uint64_t, Job*> waiting;
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        waiting.swap(ready_);
+    }
+    for (auto& [id, job] : waiting) {
+        job->posted = false;
+        job->manual.reset();
+    }
     std::vector<std::uint64_t> open;
     for (auto& [id, job] : jobs_)
         if (job->complete) open.push_back(id);
@@ -350,26 +370,31 @@ void CommandJobs::stop() {
         const auto it = jobs_.find(id);
         if (it == jobs_.end() || !it->second->complete) continue;
         Job& job = *it->second;
-        // A leg that a worker runs ends with its reply, which the shutdown
-        // of the queue still applies.
-        if (!withdraw(job)) {
-            job.control.cancel();
-            continue;
-        }
+        const bool taken = job.posted;
+        // A job past its commit point refuses the request and reports its
+        // real outcome, because its change is half made.
+        const bool requested = job.control.cancel();
+        // The end of the owner ends the job, thus the job has the reason
+        // shutdown for each reason of the close. The text is that of the close.
+        if (requested && !job.asked) job.asked = End(EndReason::shutdown, end.message);
+        // A leg that a worker runs ends with its reply. The drain applies
+        // it in a later turn, and the close of the queue waits for it.
+        if (taken) continue;
         // A job that no worker took ends here. A job past its commit point
-        // completes its legs on this thread, because its change is half made.
-        if (job.control.cancel()) {
-            finish(job, {});
-        } else {
-            JobLeg leg = std::move(job.leg);
-            advance(job, run_leg(job, leg), false);
-        }
+        // gets its next leg on the worker, as before the close.
+        if (requested) finish(job, {});
+        else post(job);
     }
+}
+
+void CommandJobs::join() {
+    queue_.check_sequence();
     {
         std::lock_guard<std::mutex> lock(mutex_);
         stopping_ = true;
     }
     changed_.notify_one();
+    // No job is open, thus the worker is idle and the join does not wait for work.
     if (thread_.joinable()) thread_.join();
 }
 

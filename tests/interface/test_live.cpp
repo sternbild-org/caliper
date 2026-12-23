@@ -763,6 +763,48 @@ TEST_CASE("live/sessions: the lister reclaims a dead or reused pid's session, ne
     caliper_live_client_close(c);
 }
 
+TEST_CASE("live/producer: kernel exit ends the attachment before the owner reaps the process") {
+    id<MTLDevice> device = MTLCreateSystemDefaultDevice();
+    REQUIRE((device != nil));
+    const auto token = test_session("exit");
+    auto* client = open_client(token);
+    REQUIRE(client);
+    auto* control = map_ctl(token);
+    // The child only supplies the producer identity. Keep the control open
+    // and its state live while the kernel reports the exit.
+    int gate[2];
+    REQUIRE(pipe(gate) == 0);
+    const auto child = fork();
+    if (child == 0) {
+        close(gate[1]);
+        char byte;
+        while (read(gate[0], &byte, 1) < 0 && errno == EINTR) {}
+        _exit(0);
+    }
+    REQUIRE(child > 0);
+    close(gate[0]);
+    control->client_pid = child;
+    std::string error;
+    caliper_live::OpenFail why;
+    auto source = caliper_live::open_shm_source(token, (__bridge void*)device, &error, &why);
+    CHECK_MESSAGE((source && source->producer_alive()), error);
+    close(gate[1]);
+    siginfo_t status{};
+    int result;
+    do { result = waitid(P_PID, child, &status, WEXITED | WNOWAIT); } while (result < 0 && errno == EINTR);
+    CHECK(result == 0);
+    CHECK(status.si_pid == child);
+    if (source) {
+        CHECK_FALSE(source->producer_alive());
+        CHECK_FALSE(source->producer_alive());
+    }
+    while (waitpid(child, nullptr, 0) < 0 && errno == EINTR) {}
+    control->client_pid = getpid();
+    unmap_ctl(control);
+    source.reset();
+    caliper_live_client_close(client);
+}
+
 TEST_CASE("live/heartbeat: attached() follows the viewer's polls; staleness and detach clear it") {
     std::string no_gpu;
     CaliperCore* core = offscreen_core(64, 64, &no_gpu);

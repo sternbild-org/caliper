@@ -5,12 +5,13 @@
 #include <mutex>
 #include <string>
 #include <thread>
-#include <vector>
 
 namespace caliper_builder {
 
-// One worker writes the latest complete session state. A change during a write
-// requests a fresh snapshot after that write finishes.
+// One worker writes the latest complete session state. The drain publishes
+// new versions of the document, previews, history stacks and changed records.
+// It never edits a published version. A reference count of one cannot order
+// the last read on another thread before an edit.
 class SessionStateWriter {
 public:
     explicit SessionStateWriter(std::function<void(const std::string&)> report);
@@ -24,9 +25,6 @@ private:
     std::condition_variable wake_;
     std::function<void()> pending_;
     std::function<void()> failed_;
-    // Only the drain releases snapshots. A shared pointer's use_count() cannot
-    // establish that a writer on another thread finished its last read.
-    std::vector<std::function<void()>> finished_;
     bool closed_ = false;
     std::thread worker_;
 };

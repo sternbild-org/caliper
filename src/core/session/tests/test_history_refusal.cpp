@@ -89,6 +89,6 @@ TEST_CASE("over the stand-in's server an agent's token neither sees nor runs his
         }
         server.stop();
     }
-    s->queue().shutdown();
+    s->queue().shutdown(End(EndReason::shutdown, "The test closed the queue."));
 }
 #endif

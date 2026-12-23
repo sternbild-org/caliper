@@ -34,7 +34,7 @@ export const RECONNECT_CAP_MS = 30_000;
 
 /** Close codes after which reconnecting cannot help. */
 const FINAL_CODES = new Set<number>([
-  CLOSE.normal, CLOSE.goingAway, CLOSE.unsupportedMajor, CLOSE.roleRefused, CLOSE.protocolError,
+  CLOSE.unsupportedMajor, CLOSE.roleRefused, CLOSE.protocolError,
 ]);
 
 interface SocketClientOptions {
@@ -72,6 +72,7 @@ export class SocketClient implements StreamClient {
   private attachSent: string | null = null;
   private closedByUs = false;
   private ended = false;
+  private goodbye: string | null = null;
   private retries = 0;
   private _nextRetryDelayMs: number | null = null;
   private localFailure: string | null = null;
@@ -195,6 +196,7 @@ export class SocketClient implements StreamClient {
     const sessionCaps = this.hub ? session?.capabilities ?? [] : this.capabilities;
     const shown = this.capabilities.includes(CAP.controls) && sessionCaps.includes(CAP.controls) && this.controls !== null;
     if (!shown) return { shown: false, allowed: false, reason: 'The script has no controls' };
+    if (session?.state === 'lost') return { shown, allowed: false, reason: 'Producer connection lost' };
     if (this.state === 'ended' || session?.state === 'ended') return { shown, allowed: false, reason: 'The session has ended' };
     if (!this.controlFlag) {
       return { shown, allowed: false, reason: this.hub ? 'The hub does not allow control (it runs without --allow-control)' : 'This viewer may not control the run' };
@@ -232,7 +234,7 @@ export class SocketClient implements StreamClient {
   }
 
   private canControl(req: ControlRequest): boolean {
-    if (!this.ready || this.state !== 'open' || this.ended || this.session?.state === 'ended'
+    if (!this.ready || this.state !== 'open' || this.ended || this.session?.state === 'ended' || this.session?.state === 'lost'
       || this.ws?.readyState !== WebSocket.OPEN
       || (this.hub && (!this.attached || this.session?.id !== this.attached))) return false;
     if (req.op === 'interpret' && (!this.capabilities.includes(CAP.interpretation)
@@ -315,7 +317,7 @@ export class SocketClient implements StreamClient {
       this._nextRetryDelayMs = null;
       // 3.1: this viewer shows controls and draws linked selections.
       // 3.2 draft: scenes, so that the producer lists its scene views; audio only when explicitly opted in.
-      const caps = [CAP.controls, CAP.selection, CAP.textParams, CAP.interpretation, CAP.finishedRuns, CAP_SCENES];
+      const caps = [CAP.controls, CAP.selection, CAP.textParams, CAP.interpretation, CAP.finishedRuns, CAP.sessionEnds, CAP_SCENES];
       if (this.wantAudio) caps.push(CAP_AUDIO);
       try {
         this.helloEnd = this.send({
@@ -346,7 +348,10 @@ export class SocketClient implements StreamClient {
       this.stopTimers();
       if (this.closedByUs) return;
       if (this.localFailure) console.warn('caliper-view:', this.localFailure, `WebSocket close code ${ev.code}`);
-      if (this.ended || FINAL_CODES.has(ev.code)) {
+      const complete = (this.goodbye === 'normal' && ev.code === CLOSE.normal) ||
+        ((this.goodbye === 'cancelled' || this.goodbye === 'error') && ev.code === CLOSE.goingAway);
+      this.goodbye = null;
+      if (complete || FINAL_CODES.has(ev.code)) {
         this.ended = true;
         this.setState('ended');
         this.failControlReplies();
@@ -486,7 +491,7 @@ export class SocketClient implements StreamClient {
         const mine = this.attached && this.sessions.find((s) => s.id === this.attached);
         if (mine) {
           this.setSession(mine);
-          if (mine.state === 'ended') this.failControlReplies();
+          if (mine.state === 'ended' || mine.state === 'lost') this.failControlReplies();
           break;
         }
         // A server with one live session attaches a new viewer to it; a viewer
@@ -578,7 +583,7 @@ export class SocketClient implements StreamClient {
         emit(this.listeners, 'onError', msg);
         break;
       case 'bye':
-        this.ended = true;
+        this.goodbye ??= msg.reason;
         this.failControlReplies();
         break;
       default:

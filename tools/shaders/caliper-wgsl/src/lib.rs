@@ -2,9 +2,11 @@
 //!
 //! It validates a WGSL source with Naga and translates one entry point to MSL or SPIR-V with
 //! the options and the Metal binding map of the developer-time driver (tools/shaders/naga-driver),
-//! so that a program written at run time follows the convention of the built-in shaders. Every
-//! exported function runs inside `guard`, which turns a panic into CALIPER_WGSL_ERROR_INTERNAL:
+//! and uses the same validated module for CUDA C++. Every exported function runs inside
+//! `guard`, which turns a panic into CALIPER_WGSL_ERROR_INTERNAL:
 //! an unwind must never cross the C boundary. The header is the reference for each function.
+
+mod cuda;
 
 use std::ffi::{c_char, CStr, CString};
 use std::panic::{catch_unwind, AssertUnwindSafe};
@@ -181,6 +183,7 @@ struct Entry {
 
 pub struct Module {
     module: naga::Module,
+    source: Box<str>, // Naga spans refer to byte offsets in this text.
     info: ModuleInfo,
     options: Options,
     resources: Vec<Resource>,
@@ -511,7 +514,7 @@ fn create(source: &[u8], mut options: Options, keep: Option<&str>) -> Result<Mod
         }
         e.workgroup_memory = u32::try_from(bytes).unwrap_or(u32::MAX);
     }
-    Ok(Module { module, info, options, resources, entries })
+    Ok(Module { module, source: text.into(), info, options, resources, entries })
 }
 
 fn find_entry(m: &Module, name: *const c_char, stage: i32) -> Result<(ShaderStage, String), Failure> {
@@ -690,7 +693,7 @@ fn guard_value<T>(fallback: T, f: impl FnOnce() -> T) -> T {
     catch_unwind(AssertUnwindSafe(f)).unwrap_or(fallback)
 }
 
-// Every buffer is its bytes and one NUL that size does not count, so that MSL text is a C
+// Every buffer is its bytes and one NUL that size does not count, so that each text is a C
 // string and caliper_wgsl_buffer_free knows the allocation's length, size + 1.
 unsafe fn write_buffer(out: *mut Buffer, mut bytes: Vec<u8>) {
     let size = bytes.len();
@@ -897,6 +900,22 @@ pub unsafe extern "C" fn caliper_wgsl_translate_spirv(
 ) -> i32 {
     // SAFETY: the pointers follow the header's contract.
     unsafe { translate(module, spirv, error, |m| spirv_of(m, name, stage)) }
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn caliper_wgsl_translate_cuda(
+    module: *const Module,
+    name: *const c_char,
+    cuda: *mut Buffer,
+    error: *mut Error,
+) -> i32 {
+    // SAFETY: the pointers follow the header's contract.
+    unsafe {
+        translate(module, cuda, error, |m| {
+            let (_, name) = find_entry(m, name, 2)?;
+            cuda::write(m, &name)
+        })
+    }
 }
 
 #[no_mangle]

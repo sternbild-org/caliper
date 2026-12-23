@@ -1,4 +1,5 @@
 #include <core/platform/subprocess.h>
+#include <core/jobs/job_control.h>
 
 #include "protocol/caliper_codes.gen.h"
 
@@ -190,6 +191,7 @@ struct Process::Impl {
     int in = -1;   // the child's stdin, our write end
     int out = -1;  // the child's stdout, our read end
     int err = -1;  // the child's stderr, our read end
+    int interrupt = -1;  // A negative descriptor makes poll ignore this input.
     std::mutex wait_mutex;
     bool reaped = false;
     ExitStatus status;
@@ -353,7 +355,8 @@ bool Process::wait_for(int timeout_ms, ExitStatus* status) {
     for (;;) {
         if (try_wait(status)) return true;
         if (timeout_ms >= 0 && clock::now() >= deadline) return false;
-        std::this_thread::sleep_for(std::chrono::milliseconds(nap_ms));
+        pollfd wake{impl_->interrupt, POLLIN, 0};
+        if (poll(&wake, 1, nap_ms) > 0) return false;
         nap_ms = nap_ms < 20 ? nap_ms * 2 : 20;
     }
 }
@@ -379,6 +382,31 @@ RunResult run_process(const SpawnOptions& options, const RunLimits& limits) {
     if (!p) return result;
     Process::Impl& im = ProcessAccess::impl(*p);
 
+    // A close of the write end wakes both poll calls, including a wait
+    // after the child closed its output. Only this worker reaps the child.
+    struct Interrupt {
+        JobControl* control;
+        Process::Impl& im;
+        int writer = -1;
+
+        ~Interrupt() {
+            if (control) control->interrupt_with({});
+            close_fd(writer);
+            close_fd(im.interrupt);
+        }
+    } interrupt{limits.control, im};
+    if (limits.control) {
+        int ends[2];
+        if (!detail::make_pipe(ends)) {
+            result.error = {caliper_codes::kProcessSpawnFailed, "Could not create the process interrupt pipe."};
+            return result;
+        }
+        im.interrupt = ends[0];
+        interrupt.writer = ends[1];
+        limits.control->interrupt_with([&interrupt] { close_fd(interrupt.writer); });
+    }
+    auto cancelled = [&] { return limits.control && limits.control->cancelled(); };
+
     using clock = std::chrono::steady_clock;
     const auto deadline = clock::now() + std::chrono::milliseconds(limits.timeout_ms < 0 ? 0 : limits.timeout_ms);
     std::size_t fed = 0;
@@ -399,22 +427,24 @@ RunResult run_process(const SpawnOptions& options, const RunLimits& limits) {
         }
     };
 
-    while (out_open || err_open) {
+    while ((out_open || err_open) && !cancelled()) {
         const auto now = clock::now();
         if (limits.timeout_ms >= 0 && now >= deadline) {
             result.timed_out = true;
             break;
         }
         const int wait_ms = limits.timeout_ms < 0
-            ? 100
-            : static_cast<int>(std::chrono::duration_cast<std::chrono::milliseconds>(deadline - now).count()) + 1;
-        pollfd fds[3];
-        nfds_t n = 0;
+            ? -1
+            : static_cast<int>(std::chrono::ceil<std::chrono::milliseconds>(deadline - now).count());
+        // The interrupt descriptor and the child's three standard streams.
+        pollfd fds[4] = {{im.interrupt, POLLIN, 0}};
+        nfds_t n = 1;
         int out_i = -1, err_i = -1, in_i = -1;
         if (out_open) { fds[n] = {im.out, POLLIN, 0}; out_i = static_cast<int>(n++); }
         if (err_open) { fds[n] = {im.err, POLLIN, 0}; err_i = static_cast<int>(n++); }
         if (im.in >= 0) { fds[n] = {im.in, POLLOUT, 0}; in_i = static_cast<int>(n++); }
-        const int r = poll(fds, n, wait_ms < 100 ? wait_ms : 100);
+        const int r = poll(fds, n, wait_ms);
+        if (fds[0].revents) break;
         if (r < 0 && errno != EINTR) break;
         if (r <= 0) continue;
         if (out_i >= 0 && fds[out_i].revents) take(im.out, result.out, result.out_truncated, out_open);
@@ -428,18 +458,17 @@ RunResult run_process(const SpawnOptions& options, const RunLimits& limits) {
         }
     }
 
-    if (result.timed_out) {
-        result.status = p->terminate(limits.kill_grace_ms);
-    } else {
+    if (!result.timed_out && !cancelled()) {
         const auto now = clock::now();
         const int left = limits.timeout_ms < 0
             ? -1
             : static_cast<int>(std::chrono::duration_cast<std::chrono::milliseconds>(deadline - now).count());
-        if (!p->wait_for(left < 0 && limits.timeout_ms >= 0 ? 0 : left, &result.status)) {
-            result.timed_out = true;
-            result.status = p->terminate(limits.kill_grace_ms);
-        }
+        if (p->wait_for(left < 0 && limits.timeout_ms >= 0 ? 0 : left, &result.status)) return result;
+        result.timed_out = !cancelled();
     }
+    // The interrupt must not shorten the child's existing SIGTERM grace.
+    close_fd(im.interrupt);
+    result.status = p->terminate(limits.kill_grace_ms);
     return result;
 }
 

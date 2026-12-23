@@ -13,7 +13,7 @@
 // fixed sleep, and every child is ended by its own process id, also when a
 // check fails. Where a slow machine could change the order of two events, a
 // gate holds the runner's passes (PassGate) and forces the order.
-// Every wait timeout in this file (runner.wait_for, child->wait, PassGate,
+// Every wait timeout in this file (runner.wait_for, PassGate,
 // and the poll loops) is a hang guard that stops a stuck test, not a speed
 // bar.
 #include "protocol/base/app_paths.h"
@@ -395,7 +395,7 @@ TEST_CASE("runner: a child process writes its output to the file and reports its
     auto child = cr::start_child(spec, &err);
     REQUIRE_MESSAGE(child, err);
     std::int64_t code = 0;
-    REQUIRE(child->wait(10000, &code));   // hang guard
+    REQUIRE(child->wait(&code));
     CHECK(code == 3);
     const std::string out = read_file(spec.output);
     CHECK(out.find("out\n") != std::string::npos);
@@ -409,40 +409,50 @@ TEST_CASE("runner: a child process writes its output to the file and reports its
     CHECK(child->poll(&code));
 
     // A child that runs on ends at the request to end, as a signal.
-    spec.args = {"-c", "while :; do sleep 1; done"};
+    spec.args = {"-c", "kill -STOP $$"};
     auto sleeper = cr::start_child(spec, &err);
     REQUIRE_MESSAGE(sleeper, err);
+    REQUIRE(wait_for_child_stop(sleeper->pid()));
     CHECK_FALSE(sleeper->poll(&code));
     sleeper->terminate();
-    REQUIRE(sleeper->wait(10000, &code));   // hang guard
-    CHECK(code == -15);
-
-    // A request to end reaches the child's whole process group: a process
-    // that the child started, as a venv launcher starts the interpreter,
-    // ends with it.
-    const std::string pid_file = dir + "/grandchild.pid";
-    spec.args = {"-c", "sleep 120 & echo $! > grandchild.pid.tmp; mv grandchild.pid.tmp grandchild.pid; wait"};
-    auto launcher = cr::start_child(spec, &err);
-    REQUIRE_MESSAGE(launcher, err);
-    // Hang guard: polls up to 10 s for the child to write the PID file.
-    for (int i = 0; i < 500 && !fs::exists(pid_file); ++i) std::this_thread::sleep_for(std::chrono::milliseconds(20));
-    REQUIRE(fs::exists(pid_file));
-    const pid_t grandchild = static_cast<pid_t>(std::stol(read_file(pid_file)));
-    REQUIRE(grandchild > 1);
-    launcher->terminate();
-    REQUIRE(launcher->wait(10000, &code));   // hang guard
-    bool gone = false;
-    // Hang guard: polls up to 10 s for the grandchild to exit.
-    for (int i = 0; i < 500 && !gone; ++i) {
-        gone = ::kill(grandchild, 0) != 0 && errno == ESRCH;
-        if (!gone) std::this_thread::sleep_for(std::chrono::milliseconds(20));
-    }
-    if (!gone) ::kill(grandchild, SIGTERM);   // a sleep ends at the request, so that no process is left
-    CHECK(gone);
+    REQUIRE(::kill(sleeper->pid(), SIGCONT) == 0);
+    REQUIRE(sleeper->wait(&code));
+    CHECK(code == -SIGTERM);
 
     spec.program = dir + "/missing";
     CHECK_FALSE(cr::start_child(spec, &err));
     CHECK(err.find("could not start") != std::string::npos);
+}
+
+TEST_CASE("runner: terminate reaches the interpreter in a launcher's process group") {
+    cr::ChildSpec spec;
+    spec.program = CALIPER_RUNNER_TEST_PYTHON;
+    if (spec.program.empty()) spec.program = "python3";
+    spec.env = cr::current_environment();
+    spec.output = fresh_dir("child-group") + "/output.log";
+    // The interpreter stops its parent when it can receive SIGTERM. The
+    // parent stays alive to collect the interpreter's actual exit status.
+    spec.args = {"-I", "-c", R"(
+import os, signal
+signal.signal(signal.SIGTERM, signal.SIG_IGN)
+child = os.fork()
+if not child:
+    signal.signal(signal.SIGTERM, signal.SIG_DFL)
+    os.kill(os.getppid(), signal.SIGSTOP)
+    signal.pause()
+    os._exit(1)
+_, status = os.waitpid(child, 0)
+os._exit(0 if os.waitstatus_to_exitcode(status) == -signal.SIGTERM else 1)
+)"};
+    std::string err;
+    auto launcher = cr::start_child(spec, &err);
+    REQUIRE_MESSAGE(launcher, err);
+    REQUIRE(wait_for_child_stop(launcher->pid()));
+    launcher->terminate();
+    REQUIRE(::kill(launcher->pid(), SIGCONT) == 0);
+    std::int64_t code = 0;
+    REQUIRE(launcher->wait(&code));
+    CHECK(code == 0);
 }
 
 TEST_CASE("runner: a page link or a stream link of this computer becomes the stream URL") {
@@ -719,6 +729,73 @@ struct StandIn {
 
 }  // namespace
 
+TEST_CASE("runner: app shutdown preserves an exit that the kernel already reported") {
+    Workspace w("runner_exit_before_quit");
+    std::ofstream(w.ws + "/scripts/stand_in_run.py") << "raise SystemExit(7)\n";
+    Events sink;
+    PassGate gate;
+    gate.close_at = 1;
+    cr::ModelRunner::Options options;
+    options.workspace = w.ws;
+    options.python = w.python.empty() ? "python3" : w.python;
+    options.before_pass = [&] { gate.before_pass(); };
+    cr::ModelRunner runner(options);
+    runner.set_event_sink(&sink);
+    struct Release {
+        PassGate& gate;
+        ~Release() { gate.open(); }
+    } release{gate};
+    cb::RunEntry run;
+    REQUIRE(!runner.start(w.start({}, json::object(), "base"), &run));
+    const auto pids = runner.running_pids();
+    REQUIRE(pids.size() == 1);
+    siginfo_t status{};
+    REQUIRE(::waitid(P_PID, pids.front(), &status, WEXITED | WNOWAIT) == 0);
+    REQUIRE(status.si_status == 7);
+    runner.begin_shutdown();
+    gate.open();
+    runner.shutdown();
+    REQUIRE_FALSE(sink.events.empty());
+    CHECK(sink.events.back().fields.at("end") == "error");
+    CHECK(sink.events.back().fields.at("exit_code") == 7);
+}
+
+TEST_CASE("runner: app shutdown sends the stop action and publishes the process exit" *
+          doctest::skip(std::string(CALIPER_RUNNER_TEST_PYTHON).empty())) {
+    struct Sink final : cb::EventSink {
+        std::promise<bool> ready;
+        std::promise<cb::Event> end;
+        bool announced = false;
+        std::uint64_t seq = 0;
+        std::uint64_t push(cb::Event event) override {
+            const auto& state = event.fields.at("state");
+            const bool terminal = state == "exited" || state == "failed";
+            if (!announced && (state == "running" || terminal)) {
+                announced = true;
+                ready.set_value(!terminal);
+            }
+            if (terminal) end.set_value(std::move(event));
+            return ++seq;
+        }
+    } sink;
+    StandIn t("runner_app_shutdown");
+    t.runner.set_event_sink(&sink);
+    cb::RunEntry run;
+    REQUIRE(!t.runner.start(t.w.start({"100000", "0"}, json::object(), "base"), &run));
+    REQUIRE(sink.ready.get_future().get());
+    t.runner.begin_shutdown();
+    const auto event = sink.end.get_future().get();
+    CHECK(event.fields.at("end") == "shutdown");
+    CHECK(event.fields.at("exit_code") == 0);
+    t.runner.shutdown();
+    CHECK_FALSE(t.runner.shutdown_pending());
+    CHECK(t.runner.running_pids().empty());
+    std::vector<std::string> lines;
+    REQUIRE(!t.runner.logs("base", 1, &lines));
+    REQUIRE_FALSE(lines.empty());
+    CHECK(lines.back().find("stopped at step") != std::string::npos);
+}
+
 TEST_CASE("runner: a stop ends a fork that waits for its checkpoint, and the checkpoint starts nothing") {
     if (std::string(CALIPER_RUNNER_TEST_PYTHON).empty()) {
         MESSAGE("skipped: the build names no Python that imports Caliper LIB");
@@ -804,7 +881,9 @@ TEST_CASE("runner: a script that ends with another code than 0 during a stop fai
     REQUIRE(quits->error);
     CHECK(quits->error->find("exit code 3") != std::string::npos);
     REQUIRE(ignores->exit_code);
-    CHECK(*ignores->exit_code < 0);
+    // The Python handler exits through cleanup on SIGTERM. A process
+    // that cannot run the handler can also end directly from the signal.
+    CHECK((*ignores->exit_code == 128 + SIGTERM || *ignores->exit_code < 0));
     CHECK_FALSE(ignores->error);
     CHECK(runner.running_pids().empty());
 }
@@ -1468,17 +1547,8 @@ TEST_CASE("runner: native inference keeps prompts out of arguments and excludes 
     std::string error;
     auto child = cr::start_child(setup, &error);
     REQUIRE_MESSAGE(child, error);
-    struct ChildGuard {
-        cr::ChildProcess& child;
-        ~ChildGuard() {
-            std::int64_t code = 0;
-            if (child.poll(&code)) return;
-            caliper_test::end_child(static_cast<pid_t>(child.pid()));
-            child.poll(&code);   // reaps it
-        }
-    } child_guard{*child};
     std::int64_t code = 0;
-    REQUIRE(child->wait(15000, &code));   // hang guard
+    REQUIRE(child->wait(&code));
     REQUIRE_MESSAGE(code == 0, read_file(setup.output));
 
     struct Environment {

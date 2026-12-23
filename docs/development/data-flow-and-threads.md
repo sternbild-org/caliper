@@ -99,8 +99,25 @@ The drain gives handlers and reply functions a token that identifies its turn.
 The memory pressure monitor posts a request to the queue.
 After each change, the drain gives the state writer one snapshot of the document, previews and history.
 The writer can replace a pending snapshot with a newer one because each snapshot holds the full state.
-The writer returns completed snapshots to the drain. Only the drain can release one and reuse its data for an edit.
-When another thread requests shutdown, the owner ends all accepted jobs before it releases the session.
+The writer can release a snapshot after it writes the data.
+The drain creates new history stacks for each edit and copies the records of each step that changes.
+An earlier reader can release the last shared reference before the edit. The reference count alone cannot order the read and the edit.
+Each document or preview edit creates a new version. The drain applies the preview edits to the new document before it releases the document lock.
+If an edit no longer applies, the preview reports a conflict. An undo can restore its base.
+The preview reader and the panel resolver take both versions under the same lock. They can then read the data on another thread.
+A read updates only the time of last use. The drain removes expired previews.
+The close of a session is a queue item, the command `session.close`, thus it has one position in the queue order.
+Caliper App requests a normal end for a workspace change and a shutdown for quit.
+If the workspace still opens, the frame thread submits the command when it adopts the session.
+The drain then closes admission and withdraws each job that still waits for the worker.
+After that it requests the end of each open command job, thus the worker starts no job that the close ends.
+A job that no worker took ends in that turn, and a job on a worker ends with its reply in a later turn.
+A job past its commit point keeps its worker legs, because the drain does no file access.
+The drain that finds no open job joins the idle worker, answers `command.shutdown` to each item that waited and adds the `session` event.
+The event seals the ring. The app draws frames until that event, then it releases the workspace.
+The next workspace opens its files only after the previous session releases its lock.
+A thread outside the session sequence submits the close and waits for the owner.
+[Owners and Ends](owners-and-ends.md) lists each owner and its end statement.
 
 The command table marks `capture.frame` as a barrier.
 The drain stops at the barrier because the renderer needs the state after all earlier commands.
@@ -158,6 +175,12 @@ The owner allows the same connection and the local window of the person. An empt
 `approval.result`, `approval.cancel` and `job.cancel` use the same rule.
 Every other client follows the same job states without the answer, live and in a snapshot alike.
 [Answer Owner](../agents/run-control-and-events.md#answer-owner) lists the connection of each client.
+
+Only the owner of a headless queue can call `Session::follow_job` between drain turns.
+The worker publishes `Started` before it posts its reply. The queue mutex orders that publication before the drain takes the reply.
+The drain publishes the end before the follower reads the result.
+If cancellation withdraws the job before pickup, the drain publishes the end itself.
+After pickup, only the worker reply can end the job. Other threads can subscribe with `submit_following`.
 
 The loader store has one write connection, behind one handle that cannot be copied (`StoreWriter` in `src/core/loaders/store.h`).
 The command jobs lend that handle to the job that holds the store writer claim, from the grant to the reply.

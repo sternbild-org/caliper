@@ -223,7 +223,7 @@ Error Session::Impl::view_blueprint(const std::string& instrument, const std::st
     std::lock_guard<std::mutex> lock(doc_mutex);
     if (!doc) return no_open_blueprint().error;
     *out = doc->blueprint;
-    Preview* p = nullptr;
+    const Preview* p = nullptr;
     if (!preview.empty()) {
         if (Error e = use_preview(preview, "preview", &p)) return e;
         *out = p->shadow;
@@ -266,7 +266,7 @@ CommandOutput Session::Impl::blueprint_get(const CommandContext& ctx) {
     if (!doc) return no_open_blueprint();
     const blueprint::Blueprint* s = &doc->blueprint;
     if (!ctx.invocation.preview.empty()) {
-        Preview* p = nullptr;
+        const Preview* p = nullptr;
         if (Error e = use_preview(ctx.invocation.preview, "preview", &p)) return CommandOutput::fail(e);
         s = &p->shadow;
     }
@@ -298,7 +298,7 @@ CommandOutput Session::Impl::blueprint_validate(const CommandContext& ctx) {
         if (!doc) return no_open_blueprint();
         const blueprint::Blueprint* s = &doc->blueprint;
         if (!ctx.invocation.preview.empty()) {
-            Preview* p = nullptr;
+            const Preview* p = nullptr;
             if (Error e = use_preview(ctx.invocation.preview, "preview", &p)) return CommandOutput::fail(e);
             s = &p->shadow;
         }
@@ -338,7 +338,7 @@ CommandOutput Session::Impl::blueprint_check(const CommandContext& ctx) {
         std::lock_guard<std::mutex> lock(doc_mutex);
         if (!doc) return no_open_blueprint();
         if (!ctx.invocation.preview.empty()) {
-            Preview* p = nullptr;
+            const Preview* p = nullptr;
             if (Error e = use_preview(ctx.invocation.preview, "preview", &p)) return CommandOutput::fail(e);
             s = p->shadow;
         } else {
@@ -864,7 +864,7 @@ CommandOutput Session::Impl::instrument_save(const CommandContext& ctx) {
         auto [draft, root, a, origin, requested, scope, overwrite, digest, diagnostic, saved_blueprint] = std::move(values);
         if (!draft) return fail(caliper_codes::kHistoryConflict, "The open instrument changed.");
         std::error_code lock_error;
-        caliper_workspace::WorkspaceLock workspace_lock(root, lock_error);
+        caliper_workspace::WorkspaceLock workspace_lock(root, lock_error, {}, true, &control);
         if (lock_error) return fail(caliper_codes::kSessionIo, "The workspace is unavailable: " + lock_error.message());
         // Choose a free name after earlier saves and under the same lock as publication.
         const auto id = requested.empty() ? default_save_id(root, *draft) : requested;
@@ -938,6 +938,7 @@ CommandOutput Session::Impl::instrument_save(const CommandContext& ctx) {
                 doc->saved_file_changed = false;
                 owner.state_changed();
                 if (!doc->staged) doc->display_working();
+                owner.refresh_previews();
             }
             owner.history.retain_depths(std::move(depths));
             if (owner.options.on_instruments_changed) owner.options.on_instruments_changed();
@@ -958,7 +959,7 @@ CommandOutput Session::Impl::instrument_list(const CommandContext& ctx) {
         std::optional<std::string> dirty;
         if (draft && draft->instrument_id && draft->dirty()) dirty = draft->instrument_id;
         std::error_code ec;
-        caliper_workspace::WorkspaceLock workspace_lock(root, ec);
+        caliper_workspace::WorkspaceLock workspace_lock(root, ec, {}, true, &control);
         if (ec) return fail(caliper_codes::kSessionIo, "The workspace is unavailable: " + ec.message());
         if (Error e = check_instrument_folder(root, "")) return CommandOutput::fail(e);
         std::set<std::string> originals;

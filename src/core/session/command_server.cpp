@@ -14,6 +14,7 @@
 #include <algorithm>
 #include <atomic>
 #include <cctype>
+#include <chrono>
 #include <exception>
 #include <fstream>
 #include <future>
@@ -600,8 +601,6 @@ struct CommandServer::Impl {
                 wait_for_events(session.queue(), session.events(), std::move(inv), &stopping)));
         }
         auto future = session.queue().submit(std::move(inv));
-        if (future.wait_for(options.max_command_wait) != std::future_status::ready)
-            return error_response(504, "The command did not finish in time.");
         return json_response(command_result_to_json(future.get()));
     }
 

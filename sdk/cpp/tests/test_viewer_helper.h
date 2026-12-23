@@ -92,6 +92,11 @@ public:
         client_.reset();
     }
 
+    // Lets the server end the connection. This side sends no close frame of its own and only answers.
+    void wait_closed() {
+        while (client_ && client_->state() != caliper_net::Client::State::Closed) client_->poll(-1);
+    }
+
     template <typename MsgT>
     bool wait_for(MsgT* out, std::function<bool(const MsgT&)> pred = nullptr,
                   std::shared_ptr<const caliper_net::Bytes>* keep_raw = nullptr) {
