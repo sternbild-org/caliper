@@ -42,6 +42,12 @@ def _write_synthetic_mnist(
     return raw_dir
 
 
+# The sizes of the MNIST database: 60,000 training and 10,000 test digits (LeCun, Bottou, Bengio and Haffner,
+# "Gradient-Based Learning Applied to Document Recognition", 1998, Section III-A).
+MNIST_TRAIN_COUNT = 60000
+MNIST_TEST_COUNT = 10000
+
+
 def _real_mnist_data_dir() -> Path:
     env_dir = os.environ.get("CALIPER_MNIST_DATA_DIR")
     if env_dir:
@@ -86,10 +92,13 @@ def test_synthetic_idx_matches_torchvision_bit_for_bit_across_all_256_bytes(tmp_
     assert set(train_set.data.flatten().tolist()) == set(range(256))
     assert set(test_set.data.flatten().tolist()) == set(range(256))
 
-    for idx_ds, tv_ds, is_train in ((train_set, tv_train, True), (test_set, tv_test, False)):
+    for idx_ds, tv_ds, is_train, images in (
+        (train_set, tv_train, True, train_images),
+        (test_set, tv_test, False, test_images),
+    ):
         assert idx_ds.root == str(tmp_path)
         assert idx_ds.train is is_train
-        assert len(idx_ds) == len(tv_ds) == 10
+        assert len(idx_ds) == len(tv_ds) == len(images)
         assert idx_ds.data.dtype == torch.uint8
         assert idx_ds.targets.dtype == torch.int64
         assert torch.equal(idx_ds.data, tv_ds.data)
@@ -118,26 +127,28 @@ def test_real_mnist_70k_bit_identity_probe_order_and_rng_invariance() -> None:
         transforms.Normalize(mnist.MNIST_MEAN, mnist.MNIST_STD),
     ])
 
+    train_batches = 10  # the compared start of the shuffled training order
+    test_batch_size = 1000
     torch.manual_seed(1)
-    train_loader, test_loader, test_set = mnist.load_mnist(data_dir, batch_size=64, test_batch_size=1000)
+    train_loader, test_loader, test_set = mnist.load_mnist(data_dir, batch_size=64, test_batch_size=test_batch_size)
     rng_after_idx = torch.get_rng_state()
     model_idx = mnist.Net()
-    idx_train_batches = [batch for _, batch in zip(range(10), train_loader)]
+    idx_train_batches = [batch for _, batch in zip(range(train_batches), train_loader)]
     idx_test_batches = list(test_loader)
 
     torch.manual_seed(1)
     tv_train = datasets.MNIST(root=str(data_dir), train=True, download=False, transform=transform)
     tv_test = datasets.MNIST(root=str(data_dir), train=False, download=False, transform=transform)
     tv_train_loader = DataLoader(tv_train, batch_size=64, shuffle=True)
-    tv_test_loader = DataLoader(tv_test, batch_size=1000, shuffle=False)
+    tv_test_loader = DataLoader(tv_test, batch_size=test_batch_size, shuffle=False)
     rng_after_tv = torch.get_rng_state()
     model_tv = mnist.Net()
-    tv_train_batches = [batch for _, batch in zip(range(10), tv_train_loader)]
+    tv_train_batches = [batch for _, batch in zip(range(train_batches), tv_train_loader)]
     tv_test_batches = list(tv_test_loader)
 
     train_set = train_loader.dataset
-    assert len(train_set) == 60000
-    assert len(test_set) == 10000
+    assert len(train_set) == MNIST_TRAIN_COUNT
+    assert len(test_set) == MNIST_TEST_COUNT
     assert train_set.root == str(data_dir)
     assert test_set.root == str(data_dir)
     assert train_set.train is True
@@ -153,18 +164,18 @@ def test_real_mnist_70k_bit_identity_probe_order_and_rng_invariance() -> None:
         assert n1 == n2
         _assert_f32_bit_equal(p1.detach(), p2.detach())
 
-    assert len(idx_train_batches) == len(tv_train_batches) == 10
+    assert len(idx_train_batches) == len(tv_train_batches) == train_batches
     for (x1, y1), (x2, y2) in zip(idx_train_batches, tv_train_batches):
         _assert_f32_bit_equal(x1, x2)
         assert torch.equal(y1, y2)
 
-    assert len(idx_test_batches) == len(tv_test_batches) == 10
+    assert len(idx_test_batches) == len(tv_test_batches) == MNIST_TEST_COUNT // test_batch_size
     seen_test = 0
     for (x1, y1), (x2, y2) in zip(idx_test_batches, tv_test_batches):
         _assert_f32_bit_equal(x1, x2)
         assert torch.equal(y1, y2)
         seen_test += y1.size(0)
-    assert seen_test == 10000
+    assert seen_test == MNIST_TEST_COUNT
 
     # Verify every single one of the 60,000 train items is bit-identical (all 10,000 test items already checked above).
     seq_idx_train = DataLoader(train_set, batch_size=1000, shuffle=False)
@@ -174,12 +185,12 @@ def test_real_mnist_70k_bit_identity_probe_order_and_rng_invariance() -> None:
         _assert_f32_bit_equal(x1, x2)
         assert torch.equal(y1, y2)
         seen_train += y1.size(0)
-    assert seen_train == 60000
+    assert seen_train == MNIST_TRAIN_COUNT
 
     # Spot-check direct __getitem__ return types on both splits.
     for ds, tv_ds, indices in (
-        (train_set, tv_train, (0, 1, 255, 511, 59999)),
-        (test_set, tv_test, (0, 1, 255, 511, 9999)),
+        (train_set, tv_train, (0, 1, 255, 511, MNIST_TRAIN_COUNT - 1)),
+        (test_set, tv_test, (0, 1, 255, 511, MNIST_TEST_COUNT - 1)),
     ):
         for idx in indices:
             img_idx, label_idx = ds[idx]
@@ -288,17 +299,16 @@ def test_download_fallback_uses_torchvision_when_raw_files_absent(
 
     monkeypatch.setattr(datasets, "MNIST", _DummyDataset)
 
-    train_loader, test_loader, test_set = mnist.load_mnist(tmp_path, batch_size=32, test_batch_size=64)
+    batch_size, test_batch_size = 32, 64
+    train_loader, test_loader, test_set = mnist.load_mnist(tmp_path, batch_size, test_batch_size)
 
-    assert len(calls) == 2
-    assert calls[0]["root"] == str(tmp_path)
-    assert calls[0]["train"] is True
-    assert calls[0]["download"] is True
-    assert calls[1]["root"] == str(tmp_path)
-    assert calls[1]["train"] is False
-    assert calls[1]["download"] is True
-    assert train_loader.batch_size == 32
-    assert test_loader.batch_size == 64
+    # One download for each split, the training split first.
+    assert [(call["root"], call["train"], call["download"]) for call in calls] == [
+        (str(tmp_path), True, True),
+        (str(tmp_path), False, True),
+    ]
+    assert train_loader.batch_size == batch_size
+    assert test_loader.batch_size == test_batch_size
     assert test_loader.dataset is test_set
     assert isinstance(test_set, _DummyDataset) and test_set.train is False
 
