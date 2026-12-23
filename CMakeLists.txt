@@ -1246,7 +1246,7 @@ if(TARGET caliper_builder_session)
             set_target_properties(caliper-attention-producer PROPERTIES CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON)
             add_executable(caliper_app_live_tests tests/interface/test_app_live.cpp)
             target_link_libraries(caliper_app_live_tests PRIVATE caliper_builder_test_main doctest::doctest
-                nlohmann_json::nlohmann_json caliper_workspace_files)
+                nlohmann_json::nlohmann_json caliper_workspace_files caliper_net)
             target_include_directories(caliper_app_live_tests PRIVATE ${CMAKE_SOURCE_DIR}/tests
                 ${CMAKE_SOURCE_DIR}/third_party/stb)
             set_target_properties(caliper_app_live_tests PROPERTIES CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON)
@@ -1259,7 +1259,7 @@ if(TARGET caliper_builder_session)
                     "live_entropy|app live: attention entropy per layer*"
                     "live_f4_stream|app live: F4 lists a caliper.serve() stream*"
                     "live_home_keeps|app live: the stream stays attached*"
-                    "live_second_stream|app live: a second stream replaces the first*"
+                    "live_second_stream|app live: a second *"
                     "live_drop|app live: files dropped on the live page*"
                     "save_new|app save: F3 New Instrument over unsaved changes*"
                     "save_dialog|app save: the Save dialog of a first save*"

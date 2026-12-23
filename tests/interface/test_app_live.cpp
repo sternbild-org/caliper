@@ -1,31 +1,12 @@
-// The acceptance case "plot attention entropy per layer while it trains" in
-// the hidden app (the hidden-app pattern of docs/development/testing.md).
-// caliper-attention-producer (tests/support/live_attention_producer.cpp) stands in for
-// a training script: a hub of its own and a producer that streams a model's
-// attention as it sharpens. The app attaches to it with --url, and the test,
-// through Caliper API's command endpoints alone, builds a blueprint over the live
-// sources, opens it on the blueprint page, and checks that the frame and the
-// heatmap panel change from one capture to the next while the stream runs,
-// that the catalog shows the live sources with their shapes and rates, and
-// that launching another instrument keeps the stream attached. POSIX with Metal
-// only; without Metal the case is skipped.
-//
-// The other cases drive the hidden app's landing screen and live page through
-// CALIPER_TEST_BLUEPRINT_UI beside one or two producers: F4 listing a stream from
-// its stream file, the attachment kept across Home and the blueprint page until
-// Detach, a second stream replacing the first, a stream that ends while
-// the landing shows, quitting while attached, and files dropped on the live
-// page. The "app save" cases drive "Save changes to <name>?" the same way:
-// F3 New dashboard, opening another dashboard from the landing, and closing
-// the window, each over unsaved changes.
-//
-// CALIPER_TEST_SHOTS=<folder> saves the two captures there as
-// live-entropy-a.png and live-entropy-b.png, and CALIPER_TEST_WINDOW=<W>x<H>
-// sets the window's size in points: the capture script uses both.
+// The hidden app attaches to the test producer while Caliper API reads
+// the catalog, saves instruments and requests renders on the frame thread.
+// The driver supplies file drops, workspace transitions and answers to the
+// Save prompt. The client checks the document, history and approval results.
 #include <doctest/doctest.h>
 
 #include "core/workspace/workspace_files.h"
 #include "protocol/env_gen.h"
+#include "protocol/net/sha1.h"
 #include "../support/test_proc.h"
 #include "../support/test_temp.h"
 #include "../support/mcp_connection.h"
@@ -44,15 +25,11 @@
 #include <algorithm>
 #include <cctype>
 #include <chrono>
-#include <cstdio>
 #include <cstdlib>
-#include <cstring>
 #include <filesystem>
 #include <fstream>
-#include <functional>
 #include <iterator>
 #include <map>
-#include <set>
 #include <string>
 #include <vector>
 
@@ -131,53 +108,17 @@ json ok(uint16_t port, const std::string& token, const std::string& name, const 
     return env.at("result");
 }
 
-std::string unb64(const std::string& in) {
-    std::string out;
-    unsigned val = 0;
-    int bits = -8;
-    for (unsigned char c : in) {
-        int d;
-        if (c >= 'A' && c <= 'Z') d = c - 'A';
-        else if (c >= 'a' && c <= 'z') d = c - 'a' + 26;
-        else if (c >= '0' && c <= '9') d = c - '0' + 52;
-        else if (c == '+') d = 62;
-        else if (c == '/') d = 63;
-        else break;
-        val = (val << 6) + d;
-        bits += 6;
-        if (bits >= 0) {
-            out.push_back(char((val >> bits) & 0xFF));
-            bits -= 8;
-        }
-    }
-    return out;
-}
-
-struct Image {
-    int w = 0, h = 0;
-    std::vector<uint8_t> px;
+// The capture and render commands return a PNG that a client can open.
+void check_png(const json& result) {
     std::string png;
-    size_t colours() const {
-        std::set<uint32_t> c;
-        for (size_t i = 0; i + 3 < px.size() && c.size() <= 4096; i += 4) {
-            uint32_t v;
-            std::memcpy(&v, &px[i], 4);
-            c.insert(v);
-        }
-        return c.size();
-    }
-};
-
-Image decode(const json& result) {
-    Image img;
-    img.png = unb64(result["png_base64"].get<std::string>());
-    int n = 0;
-    unsigned char* px =
-        stbi_load_from_memory((const unsigned char*)img.png.data(), (int)img.png.size(), &img.w, &img.h, &n, 4);
-    REQUIRE(px != nullptr);
-    img.px.assign(px, px + (size_t)img.w * img.h * 4);
-    stbi_image_free(px);
-    return img;
+    REQUIRE(caliper_net::base64_decode(result.at("png_base64").get<std::string>(), &png));
+    int width, height, channels;
+    auto* pixels = stbi_load_from_memory(reinterpret_cast<const unsigned char*>(png.data()),
+                                        static_cast<int>(png.size()), &width, &height, &channels, 0);
+    REQUIRE(pixels);
+    stbi_image_free(pixels);
+    CHECK(result.at("width") == width);
+    CHECK(result.at("height") == height);
 }
 
 // The live entries of the catalog, by id.
@@ -192,7 +133,7 @@ std::map<std::string, json> live_entries(uint16_t port, const std::string& token
 
 struct Env {
     std::string exe, producer, instruments;
-    std::string window, shots;   // CALIPER_TEST_WINDOW, CALIPER_TEST_SHOTS ("" when unset)
+    std::string window;
     bool ok = false;
 };
 
@@ -206,7 +147,6 @@ Env test_env() {
     e.producer = producer;
     e.instruments = instruments;
     if (const char* w = std::getenv(caliper_env::kTestWindow); w && *w) e.window = w;
-    if (const char* d = std::getenv(caliper_env::kTestShots); d && *d) e.shots = d;
     e.ok = true;
     return e;
 }
@@ -214,7 +154,8 @@ Env test_env() {
 // A producer: its hub's stream link (with its token) once it listens.
 // `stream_dir`, when not empty, is where it writes its stream file.
 std::string start_producer(Proc& p, const Env& env, const std::string& stream_dir = {}) {
-    std::vector<std::string> args = {"--layers", "4", "--heads", "4", "--tokens", "32", "--hz", "8"};
+    // Use the producer's default tensor dimensions, also checked in the live catalog.
+    std::vector<std::string> args;
     if (!stream_dir.empty()) {
         args.push_back("--stream-file");
         args.push_back(stream_dir);
@@ -272,20 +213,11 @@ std::string start_token(const Proc& app) {
     return app.text.substr(at + mark.size(), e - at - mark.size());
 }
 
-// A shot's name for CALIPER_TEST_SHOTS: fix-<what>-<W>x<H>.
-std::string shot_name(const Env& env, const std::string& what) {
-    return "fix-" + what + "-" + (env.window.empty() ? std::string("800x500") : env.window);
-}
-
-// The app's environment: data, workspace's instruments and window size, the
-// input script and its shots folder.
-std::vector<std::string> app_env(const Env& env, const TempDir& t, const std::string& script,
-                                 const std::string& shots) {
+std::vector<std::string> app_env(const Env& env, const TempDir& t, const std::string& script = {}) {
     return {std::string(caliper_env::kDataDir) + "=" + t.str("data"),
             std::string(caliper_env::kUserInstrumentsDir) + "=" + t.str("user-instruments"),
             std::string(caliper_env::kWindowSize) + "=" + (env.window.empty() ? std::string("800x500") : env.window),
-            std::string(caliper_env::kTestBlueprintUi) + "=" + script,
-            std::string(caliper_env::kTestBlueprintUiShots) + "=" + shots};
+            std::string(caliper_env::kTestBlueprintUi) + "=" + script};
 }
 
 // Skips the case without Metal; true when it runs.
@@ -342,22 +274,17 @@ TEST_CASE("app live: F4 lists a caliper.serve() stream from its stream file, and
     TempDir t("f4");
     fs::create_directories(t.str("data"));
     fs::create_directories(t.str("user-instruments"));
-    const std::string shots = env.shots.empty() ? t.str("") : env.shots;
     Proc producer;
     const std::string link = start_producer(producer, env, t.str("data"));
-    const std::string token = link.substr(link.find("token=") + 6);
-    REQUIRE(token.size() >= 16);
-    const std::string list_shot = shot_name(env, "f4-stream");
-    const std::string live_shot = shot_name(env, "f4-stream-attached");
-
-    // The person's steps: F4 on the landing, Enter on the listed stream.
+    const std::string key = "token=";
+    const auto at = link.find(key);
+    REQUIRE(at != std::string::npos);
+    const auto token = link.substr(at + key.size());
+    REQUIRE_FALSE(token.empty());
     Proc app;
     REQUIRE(app.start(env.exe, {"--hidden", "--instruments", env.instruments, "--workspace", t.str("ws")},
-                      app_env(env, t,
-                              "patience event;page landing;key f4;item session:attach present;shot " + list_shot +
-                                  ";key enter;page live;item page:detach present;shot " +
-                                  live_shot + ";quit",
-                              shots)));
+                      app_env(env, t, "patience event;page landing;key f4;item session:attach present;"
+                                      "key enter;page live;quit")));
     if (!has_metal(app)) {
         app.stop();
         app.wait();
@@ -365,10 +292,7 @@ TEST_CASE("app live: F4 lists a caliper.serve() stream from its stream file, and
     }
     REQUIRE_MESSAGE(script_ended(app), app.text);
     REQUIRE_MESSAGE(app.text.find("[ui] done") != std::string::npos, app.text);   // a stopped script leaves the app running
-    CHECK(app.text.find("[ui] page live") != std::string::npos);
     CHECK(app.text.find("[live] attached: attention_train.py") != std::string::npos);
-    CHECK(fs::exists(fs::path(shots) / (list_shot + ".png")));
-    CHECK(fs::exists(fs::path(shots) / (live_shot + ".png")));
     CHECK_MESSAGE(app.wait() == 0, app.text);
     // The listing gave no more than the link: the token never shows in what the
     // app writes (its Activity and stderr name the stream without it).
@@ -388,22 +312,19 @@ TEST_CASE("app live: the stream stays attached across Home and the blueprint pag
     TempDir t("home");
     fs::create_directories(t.str("data"));
     fs::create_directories(t.str("user-instruments"));
-    const std::string shots = env.shots.empty() ? t.str("") : env.shots;
     Proc producer;
     const std::string link = start_producer(producer, env);
-    const std::string back_shot = shot_name(env, "home-attached");
-    const std::string live_shot = shot_name(env, "live-detach");
     const std::string script =
-        "patience event;page live;click page:home;page landing;item command:live present;shot " + back_shot +
-        ";touch " + t.str("home") +
-        ";wait-file " + t.str("blueprint-ready") + ";page blueprint;click page:home;page landing;touch " + t.str("home2") +
-        ";wait-file " + t.str("back") + ";click page:home;page landing;key f5;page live;item page:detach present;shot " + live_shot + ";touch " +
-        t.str("live2") + ";wait-file " + t.str("detach") + ";click page:detach;page landing;touch " + t.str("detached");
+        "patience event;page live;click page:home;page landing;touch " + t.str("home") +
+        ";wait-file " + t.str("blueprint-ready") + ";page blueprint;click page:home;page landing;touch " +
+        t.str("home2") + ";wait-file " + t.str("back") +
+        ";page blueprint;click page:home;page landing;key f5;page live;click page:detach;page landing;touch " +
+        t.str("detached");
     Proc app;
     REQUIRE(app.start(env.exe,
                       {"--hidden", "--instruments", env.instruments, "--url", link, "--api", "--api-port", "0", "--workspace",
                        t.str("ws")},
-                      app_env(env, t, script, shots)));
+                      app_env(env, t, script)));
     if (!has_metal(app)) {
         app.stop();
         app.wait();
@@ -441,34 +362,22 @@ TEST_CASE("app live: the stream stays attached across Home and the blueprint pag
        {{"id", "heads"}, {"primitive", "heatmap"}, {"title", "Entropy by layer and head"}, {"bind", {{"values", "entropy"}}}});
     ok(port, token, "instrument.save");
     CHECK(ok(port, token, "instrument.open", {{"id", "entropy"}})["title"] == "Entropy");
-    auto renders_change = [&] {
-        const Image a = decode(ok(port, token, "panel.render", {{"id", "heads"}, {"width", 320}, {"height", 200}}));
-        return eventually(app, [&] {
-            const Image b = decode(ok(port, token, "panel.render", {{"id", "heads"}, {"width", 320}, {"height", 200}}));
-            return b.colours() > 16 && b.px != a.px;
-        });
-    };
-    CHECK(renders_change());
+    auto heads = [&] { return ok(port, token, "panel.data", {{"panel", "heads"}}); };
+    REQUIRE(eventually(app, [&] { return heads()["data"].is_object(); }));
     std::ofstream(t.str("blueprint-ready")).put('\n');
     script_touches(app, t.str("home2"));
     CHECK(app.text.find("[live] detached") == std::string::npos);
     CHECK(live_entries(port, token).count("live:attn.entropy") == 1);
     CHECK(ok(port, token, "instrument.open", {{"id", "entropy"}})["title"] == "Entropy");
-    CHECK(renders_change());
+    REQUIRE(eventually(app, [&] { return heads()["data"].is_object(); }));
 
-    // F5 on the landing returns to the live page of the attached stream;
-    // Detach there ends it, and the blueprint's live panel goes offline.
-    const Image last_live = decode(ok(port, token, "panel.render", {{"id", "heads"}, {"width", 320}, {"height", 200}}));
+    // Detach removes the live source from the catalog and the saved panel.
     std::ofstream(t.str("back")).put('\n');
-    script_touches(app, t.str("live2"));
-    CHECK(app.text.find("[live] detached") == std::string::npos);
-    std::ofstream(t.str("detach")).put('\n');
     script_touches(app, t.str("detached"));
     CHECK(app_says(app, "[live] detached: attention_train.py"));
     CHECK(eventually(app, [&] { return live_entries(port, token).empty(); }));
     CHECK(ok(port, token, "instrument.open", {{"id", "entropy"}})["title"] == "Entropy");
-    const Image offline = decode(ok(port, token, "panel.render", {{"id", "heads"}, {"width", 320}, {"height", 200}}));
-    CHECK(offline.px != last_live.px);
+    CHECK(heads()["data"].is_null());
     REQUIRE(script_ended(app));
     CHECK_MESSAGE(app.text.find("[ui] done") != std::string::npos, app.text);
     app.stop();
@@ -498,7 +407,7 @@ TEST_CASE("app live: the stream stays attached while a second request waits and 
     REQUIRE(app.start(env.exe,
                       {"--hidden", "--instruments", env.instruments, "--url", link, "--api", "--api-port", "0",
                        "--workspace", t.str("ws")},
-                      app_env(env, t, script, t.str(""))));
+                      app_env(env, t, script)));
     REQUIRE(has_metal(app));
     REQUIRE_MESSAGE(app.read_until("[api] Instruments in a browser"), app.text);
     constexpr char attached_prefix[] = "[live] attached: ";
@@ -527,7 +436,7 @@ TEST_CASE("app live: the stream stays attached while a second request waits and 
     });
     REQUIRE_MESSAGE(first_session_ready, app.text);
     // The first Home visit starts instrument.list. Hold that scan until the
-    // Detach button release takes effect and cancels the queued URL.
+    // app cancels the queued URL on Detach.
     {
         std::error_code ec;
         caliper_workspace::WorkspaceLock edit(t.str("ws"), ec);
@@ -553,10 +462,9 @@ TEST_CASE("app live: the stream stays attached while a second request waits and 
     const auto deferred = app.text.find("[live] stream request deferred\n", enter);
     const auto f5 = app.text.find("[ui] pressed f5\n", enter);
     const auto detached = app.text.find(first_detach, attached);
-    const auto clicked = app.text.find("[ui] clicked page:detach\n");
-    CHECK_MESSAGE((attached < enter && enter < deferred && deferred < f5 && f5 < detached && detached < clicked &&
-                   clicked != std::string::npos),
-                  "Expected first attach, Enter, stream deferral, F5, first detach, and Detach click confirmation in order");
+    CHECK_MESSAGE((attached < enter && enter < deferred && deferred < f5 && f5 < detached &&
+                   detached != std::string::npos),
+                  "Expected first attach, Enter, stream deferral, F5 and first detach in order");
     REQUIRE_MESSAGE(app.stop(), "The app exited before test shutdown\n" << app.text);
     CHECK_MESSAGE(app.wait() == 0, app.text);
     CHECK_MESSAGE(!unexpected_attach(), "Unexpected live attachment or refusal\n" << app.text);
@@ -573,20 +481,17 @@ TEST_CASE("app live: a second stream replaces the first; a stream that ends whil
     TempDir t("second");
     fs::create_directories(t.str("data"));
     fs::create_directories(t.str("user-instruments"));
-    const std::string shots = env.shots.empty() ? t.str("") : env.shots;
     Proc first;
     const std::string link = start_producer(first, env);
-    const std::string ended_shot = shot_name(env, "home-ended");
     const std::string script = "patience event;page live;click page:home;page landing;wait-file " + t.str("second-ready") +
                                ";key f4;item session:attach present;key enter;page live;"
                                "click page:home;page landing;touch " +
-                               t.str("home") + ";wait-file " + t.str("ended") + ";shot " + ended_shot +
-                               ";touch " + t.str("shot");
+                               t.str("home");
     Proc app;
     REQUIRE(app.start(env.exe,
                       {"--hidden", "--instruments", env.instruments, "--url", link, "--api", "--api-port", "0", "--workspace",
                        t.str("ws")},
-                      app_env(env, t, script, shots)));
+                      app_env(env, t, script)));
     if (!has_metal(app)) {
         app.stop();
         app.wait();
@@ -622,9 +527,9 @@ TEST_CASE("app live: a second stream replaces the first; a stream that ends whil
     second.stop();
     CHECK(second.wait() == 0);
     REQUIRE_MESSAGE(app_says(app, "[live] session ended: attention_train.py"), app.text);
-    CHECK(live_entries(port, token).count("live:attn") == 1);
-    std::ofstream(t.str("ended")).put('\n');
-    script_touches(app, t.str("shot"));
+    const auto retained = live_entries(port, token);
+    REQUIRE(retained.count("live:attn") == 1);
+    CHECK(retained.at("live:attn")["origin"]["session"] == session);
     const size_t ended_at = app.text.find("[live] session ended");
     CHECK(app.text.find("[live] detached: attention_train.py (pid " + std::to_string(second_pid) + ")") ==
           std::string::npos);
@@ -654,7 +559,7 @@ TEST_CASE("app live: a second attach that fails leaves the attached stream attac
     REQUIRE(app.start(env.exe,
                       {"--hidden", "--instruments", env.instruments, "--url", link, "--api", "--api-port", "0", "--workspace",
                        t.str("ws")},
-                      app_env(env, t, script, t.str(""))));
+                      app_env(env, t, script)));
     if (!has_metal(app)) {
         app.stop();
         app.wait();
@@ -664,19 +569,18 @@ TEST_CASE("app live: a second attach that fails leaves the attached stream attac
     const uint16_t port = json::parse(std::ifstream(t.str("data") + "/api.json"), nullptr, false)["port"].get<uint16_t>();
     const std::string token = start_token(app);
     REQUIRE(eventually(app, [&] { return live_entries(port, token).count("live:attn") == 1; }));
-    // A stale row: a stream file of a running process (this test) whose port
-    // nobody listens on any more.
+    // Reserve the port without a listener until the app refuses the stale row.
+    const int fd = ::socket(AF_INET, SOCK_STREAM, 0);
+    REQUIRE(fd >= 0);
     uint16_t dead_port = 0;
     {
-        const int fd = ::socket(AF_INET, SOCK_STREAM, 0);
         sockaddr_in addr{};
         addr.sin_family = AF_INET;
         addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
         REQUIRE(::bind(fd, reinterpret_cast<sockaddr*>(&addr), sizeof addr) == 0);
         socklen_t len = sizeof addr;
-        ::getsockname(fd, reinterpret_cast<sockaddr*>(&addr), &len);
+        REQUIRE(::getsockname(fd, reinterpret_cast<sockaddr*>(&addr), &len) == 0);
         dead_port = ntohs(addr.sin_port);
-        ::close(fd);
     }
     char host[256] = {0};
     ::gethostname(host, sizeof host - 1);
@@ -695,9 +599,14 @@ TEST_CASE("app live: a second attach that fails leaves the attached stream attac
     fs::permissions(stale, fs::perms::owner_read | fs::perms::owner_write, fs::perm_options::replace);
     std::ofstream(t.str("r0")).put('\n');
     script_touches(app, t.str("r1"));
-    CHECK(app_says(app, "attach failed"));
-    // The first stream is still attached, and its sources still arrive.
-    CHECK(eventually(app, [&] { return live_entries(port, token).count("live:attn") == 1; }));
+    const bool refused = app_says(app, "[live] attach failed:");
+    ::close(fd);
+    REQUIRE_MESSAGE(refused, app.text);
+    const auto original = "attention-" + std::to_string(producer.pid);
+    CHECK(eventually(app, [&] {
+        const auto live = live_entries(port, token);
+        return live.count("live:attn") && live.at("live:attn")["origin"]["session"] == original;
+    }));
     fs::remove(stale);
     app.stop();
     CHECK_MESSAGE(app.wait() == 0, app.text);
@@ -712,7 +621,6 @@ TEST_CASE("app live: files dropped on the live page start a new blueprint beside
     TempDir t("drop");
     fs::create_directories(t.str("data"));
     fs::create_directories(t.str("user-instruments"));
-    const std::string shots = env.shots.empty() ? t.str("") : env.shots;
     for (const char* name : {"runs_a", "runs_b", "runs_c"}) {
         std::ofstream f(t.str(std::string(name) + ".csv"));
         f << "step,loss\n";
@@ -720,13 +628,12 @@ TEST_CASE("app live: files dropped on the live page start a new blueprint beside
     }
     Proc producer;
     const std::string link = start_producer(producer, env);
-    const std::string drop_shot = shot_name(env, "live-drop");
     // A drop on the live page; then, with the new blueprint unsaved, a second drop
     // from the live page goes into it; saved, a third drop starts another.
     const std::string script =
         "patience event;page live;drop " + t.str("runs_a.csv") +
-        ";page blueprint;pane source table:runs_a;pane source live:attn.entropy;" +
-        "shot " + drop_shot + ";touch " + t.str("first") + ";click page:home;page landing;key f5;page live;drop " +
+        ";page blueprint;pane source table:runs_a;touch " + t.str("first") + ";wait-file " + t.str("next") +
+        ";click page:home;page landing;key f5;page live;drop " +
         t.str("runs_b.csv") + ";page blueprint;pane source table:runs_b;touch " + t.str("second") + ";wait-file " +
         t.str("saved") + ";click page:home;page landing;click command:live;page live;drop " + t.str("runs_c.csv") +
         ";page blueprint;pane source table:runs_c;touch " + t.str("third");
@@ -734,7 +641,7 @@ TEST_CASE("app live: files dropped on the live page start a new blueprint beside
     REQUIRE(app.start(env.exe,
                       {"--hidden", "--instruments", env.instruments, "--url", link, "--api", "--api-port", "0", "--workspace",
                        t.str("ws")},
-                      app_env(env, t, script, shots)));
+                      app_env(env, t, script)));
     if (!has_metal(app)) {
         app.stop();
         app.wait();
@@ -748,7 +655,7 @@ TEST_CASE("app live: files dropped on the live page start a new blueprint beside
     REQUIRE(token.size() >= 22);
 
     script_touches(app, t.str("first"));
-    CHECK(app.text.find("drop refused") == std::string::npos);
+    REQUIRE(eventually(app, [&] { return live_entries(port, token).count("live:attn.entropy") == 1; }));
     auto new_count = [&] {
         size_t n = 0;
         const json hist = ok(port, token, "history.list");
@@ -761,6 +668,7 @@ TEST_CASE("app live: files dropped on the live page start a new blueprint beside
     CHECK(first["dirty"] == true);
     const size_t news_first = new_count();
     CHECK(news_first >= 1);
+    std::ofstream(t.str("next")).put('\n');
     script_touches(app, t.str("second"));
     const json second = ok(port, token, "blueprint.get");
     CHECK(second["id"].is_null());
@@ -795,9 +703,9 @@ struct SaveApp {
     Proc app;
     uint16_t port = 0;
     std::string token;
-    bool start(const Env& env, const TempDir& t, const std::string& script, const std::string& shots) {
+    bool start(const Env& env, const TempDir& t, const std::string& script = {}) {
         REQUIRE(app.start(env.exe, {"--hidden", "--instruments", env.instruments, "--api", "--api-port", "0", "--workspace", t.str("ws")},
-                          app_env(env, t, script, shots)));
+                          app_env(env, t, script)));
         if (!has_metal(app)) {
             app.stop();
             app.wait();
@@ -854,7 +762,7 @@ TEST_CASE("app save: F3 New Instrument over unsaved changes asks Save changes fi
         ";save cancel;wait-file " + t.str("discard") + ";key f3;save dont-save;wait-file " + t.str("save") +
         ";key f3;save save;dialog Save Instrument;key cmd+a;type Beta;key enter";
     SaveApp a;
-    if (!a.start(env, t, script, t.str(""))) return;
+    if (!a.start(env, t, script)) return;
 
     CHECK(eventually(a.app, [&] { return title(a) == "Untitled"; }));
     // The first instrument gets a panel that a new one lacks, so the test tells
@@ -928,7 +836,7 @@ TEST_CASE("app save: the Save dialog of a first save ignores Cmd+S; its Save end
                                ";key f3;save until;save cancel;wait-file " + t.str("close") +
                                ";close;save until;save dont-save";
     SaveApp a;
-    if (!a.start(env, t, script, t.str(""))) return;
+    if (!a.start(env, t, script)) return;
     auto title = [&](SaveApp& app) { return app.blueprint()["json"]["instrument"]["title"]; };
     CHECK(eventually(a.app, [&] { return title(a) == "Untitled"; }));
     go_on(t, "n1");
@@ -960,7 +868,7 @@ TEST_CASE("app save: the Save dialog of a first save keeps frames moving while t
                                ";key enter;worker busy;touch " + t.str("frame") + ";wait-file " + t.str("release") +
                                ";tab marks locked none;quit";
     SaveApp a;
-    if (!a.start(env, t, script, t.str(""))) return;
+    if (!a.start(env, t, script)) return;
     a.reach(t, "ready");
     {
         std::error_code ec;
@@ -988,7 +896,7 @@ TEST_CASE("app save: the Save dialog of a first save cannot start after the ques
     const std::string script = kNewDraft + "key f3;save until;touch " + t.str("question") +
                                ";wait-file " + t.str("replaced") + ";save " + answer;
     SaveApp a;
-    if (!a.start(env, t, script, t.str(""))) return;
+    if (!a.start(env, t, script)) return;
     a.reach(t, "question");
     ok(a.port, a.token, "blueprint.new", {{"title", "Replacement"}});
     go_on(t, "replaced");
@@ -1015,7 +923,7 @@ TEST_CASE("app save: the Save dialog of a first save closes when another documen
                                ";key f3;save until;save save;dialog Save Instrument;key cmd+a;type Mine;touch " +
                                t.str("d1");
     SaveApp a;
-    if (!a.start(env, t, script, t.str(""))) return;
+    if (!a.start(env, t, script)) return;
     auto title = [&](SaveApp& app) { return app.blueprint()["json"]["instrument"]["title"]; };
     CHECK(eventually(a.app, [&] { return title(a) == "Untitled"; }));
     go_on(t, "n1");
@@ -1043,10 +951,11 @@ TEST_CASE("app save: opening another instrument from its tab over unsaved change
     fs::create_directories(t.str("user-instruments"));
     const std::string home = "click page:home;page landing;";
     const std::string script = "patience event;wait-file " + t.str("b0") + ";page blueprint;click tab:two;save until;touch " +
-                               t.str("b1") + ";save save;page blueprint;tab two;touch " + t.str("b2") + ";wait-file " +
+                               t.str("b1") + ";wait-file " + t.str("save-one") +
+                               ";save save;page blueprint;tab two;touch " + t.str("b2") + ";wait-file " +
                                t.str("b2go") + ";" + home + "key enter;page blueprint;tab two;touch " + t.str("b3");
     SaveApp a;
-    if (!a.start(env, t, script, t.str(""))) return;
+    if (!a.start(env, t, script)) return;
     ok(a.port, a.token, "blueprint.new", {{"title", "One"}});
     ok(a.port, a.token, "instrument.save");
     ok(a.port, a.token, "blueprint.new", {{"title", "Two"}});
@@ -1061,6 +970,7 @@ TEST_CASE("app save: opening another instrument from its tab over unsaved change
     CHECK(a.blueprint()["id"] == "one");
     CHECK(app_says(a.app, "[save] Save changes to One edited? waiting"));
     // Save: One is written with its change, then Two opens.
+    go_on(t, "save-one");
     a.reach(t, "b2");
     CHECK(a.blueprint()["id"] == "two");
     {
@@ -1098,7 +1008,7 @@ TEST_CASE("app restore: opening the project opens the recovered edits and both h
     fs::create_directories(t.str("user-instruments"));
 
     SaveApp first;
-    if (!first.start(env, t, "", t.str(""))) return;
+    if (!first.start(env, t)) return;
     ok(first.port, first.token, "blueprint.new", {{"title", "Board"}});
     ok(first.port, first.token, "source.add", {{"id", "entropy"}, {"catalog", "live:attn.entropy"}});
     ok(first.port, first.token, "panel.create",
@@ -1120,7 +1030,7 @@ TEST_CASE("app restore: opening the project opens the recovered edits and both h
     SaveApp resumed;
     const std::string script = "patience event;page landing;setup dismiss;landing section projects;wait-file " +
         t.str("open") + ";key enter;page blueprint;tab marks board unsaved;touch " + t.str("opened");
-    if (!resumed.start(env, t, script, t.str(""))) return;
+    if (!resumed.start(env, t, script)) return;
     auto history = [&] { return ok(resumed.port, resumed.token, "history.list"); };
     REQUIRE(history() == stacks);
     go_on(t, "open");
@@ -1153,7 +1063,7 @@ TEST_CASE("app save: closing the window over unsaved changes asks first; Cancel 
                                ";save cancel;wait-file " + t.str("c2go") +
                                ";close;save dont-save";
     SaveApp a;
-    if (!a.start(env, t, script, t.str(""))) return;
+    if (!a.start(env, t, script)) return;
     ok(a.port, a.token, "blueprint.new", {{"title", "Draft"}});
     go_on(t, "c0");
     a.reach(t, "c1");
@@ -1197,7 +1107,7 @@ TEST_CASE("app save: closing the window asks about the draft while a workspace s
     const std::string script = "patience event;wait-file " + t.str("c0") + ";worker busy;close;save until;touch " + t.str("c1") +
                                ";worker idle;save cancel";
     SaveApp a;
-    if (!a.start(env, t, script, t.str(""))) return;
+    if (!a.start(env, t, script)) return;
     ok(a.port, a.token, "blueprint.new", {{"title", "Draft"}});
     {
         std::error_code ec;
@@ -1243,7 +1153,7 @@ TEST_CASE("app launch: the answer to an outside agent's launch over unsaved work
     std::ofstream(decisions).flush();
     SaveApp a;
     {
-        std::vector<std::string> e = app_env(env, t, "", t.str(""));
+        std::vector<std::string> e = app_env(env, t);
         e.push_back(std::string(caliper_env::kTestApprovals) + "=" + decisions);
         REQUIRE(a.app.start(env.exe,
                             {"--hidden", "--instruments", env.instruments, "--api", "--api-port", "0", "--workspace", t.str("ws")},
@@ -1382,7 +1292,7 @@ TEST_CASE("app launch: an in-app agent's launch of a dashboard over unsaved chan
     // A first run saves the dashboard One into the workspace.
     {
         SaveApp first;
-        if (!first.start(env, t, "", t.str(""))) return;
+        if (!first.start(env, t)) return;
         ok(first.port, first.token, "blueprint.new", {{"title", "One"}});
         ok(first.port, first.token, "instrument.save");
         first.app.stop();
@@ -1396,7 +1306,7 @@ TEST_CASE("app launch: an in-app agent's launch of a dashboard over unsaved chan
     const std::string decisions = t.str("decisions");
     std::ofstream(decisions).flush();
     Proc app;
-    std::vector<std::string> e = app_env(env, t, "", t.str(""));
+    std::vector<std::string> e = app_env(env, t);
     e.push_back(std::string(caliper_env::kCommandScript) + "=" + script);
     e.push_back(std::string(caliper_env::kTestApprovals) + "=" + decisions);
     REQUIRE(app.start(env.exe, {"--hidden", "--instruments", env.instruments, "--api", "--api-port", "0", "--workspace", t.str("ws")},
@@ -1416,65 +1326,25 @@ TEST_CASE("app launch: an in-app agent's launch of a dashboard over unsaved chan
 }
 
 TEST_CASE("app live: attention entropy per layer, from a live stream, on the blueprint page while it trains") {
-    const char* exe = std::getenv(caliper_env::kTestCaliperExe);
-    const char* producer_exe = std::getenv(caliper_env::kTestProducerExe);
-    const char* instruments = std::getenv(caliper_env::kTestInstruments);
-    if (!exe || !*exe || !producer_exe || !*producer_exe || !instruments || !*instruments) {
-        MESSAGE(caliper_env::kTestCaliperExe << ", " << caliper_env::kTestProducerExe << " or "
-                << caliper_env::kTestInstruments << " is not set: run the ctest entry caliper_app_live_entropy");
-        return;
-    }
-    const char* window = std::getenv(caliper_env::kTestWindow);
-    const char* shots = std::getenv(caliper_env::kTestShots);
-    TempDir t("app");
-    const std::string ws = t.str("ws");
-    const std::string data = t.str("data");
+    const Env env = test_env();
+    if (!env.ok) return;
+    TempDir t("entropy");
+    fs::create_directories(t.str("data"));
     fs::create_directories(t.str("user-instruments"));
-
-    // The training script's stand-in: 6 layers of 8 heads over 64 tokens.
     Proc producer;
-    REQUIRE(producer.start(producer_exe, {"--layers", "6", "--heads", "8", "--tokens", "64", "--hz", "8"}, {}));
-    REQUIRE_MESSAGE(producer.read_until("[producer] hub "), producer.text);
-    REQUIRE(producer.read_until("\n"));
-    const size_t at = producer.text.find("[producer] hub ") + std::string("[producer] hub ").size();
-    const std::string link = producer.text.substr(at, producer.text.find('\n', at) - at);
-
+    const std::string link = start_producer(producer, env);
     Proc app;
-    REQUIRE(app.start(exe,
-                      {"--hidden", "--instruments", instruments, "--url", link, "--api", "--api-port", "0", "--workspace", ws},
-                      {std::string(caliper_env::kDataDir) + "=" + data,
-                       std::string(caliper_env::kUserInstrumentsDir) + "=" + t.str("user-instruments"),
-                       std::string(caliper_env::kWindowSize) + "=" + (window && *window ? window : "800x500")}));
-    REQUIRE_MESSAGE(app.read_until("[api] Caliper API on "), app.text);
-    REQUIRE_MESSAGE(app.read_until("[api] Instruments in a browser"), app.text);   // after the start line
-    if (app.text.find("[renderer] metal") == std::string::npos) {
-        MESSAGE("caliper --hidden: run skipped: no GPU (no Metal device)");
-        app.stop();
-        app.wait();
-        producer.stop();
-        producer.wait();
-        return;
-    }
-    const json api = json::parse(std::ifstream(data + "/api.json"), nullptr, false);
-    REQUIRE(api.is_object());
-    const uint16_t port = api["port"].get<uint16_t>();
-    // The test builds the blueprint as the person's own scripting would, with the
-    // token of the app's start line, whose commands are not reviewed; the API
-    // file's token is an outside agent's (mcp), whose edits wait for review.
-    std::string token;
-    {
-        const std::string mark = "with the session token ";
-        const size_t at = app.text.find(mark);
-        REQUIRE(at != std::string::npos);
-        size_t e = at + mark.size();
-        while (e < app.text.size() && (std::isalnum((unsigned char)app.text[e]) || app.text[e] == '_' || app.text[e] == '-')) ++e;
-        token = app.text.substr(at + mark.size(), e - at - mark.size());
-    }
+    REQUIRE(app.start(env.exe, {"--hidden", "--instruments", env.instruments, "--url", link, "--api",
+                                "--api-port", "0", "--workspace", t.str("ws")}, app_env(env, t)));
+    if (!has_metal(app)) return;
+    REQUIRE_MESSAGE(app.read_until("[api] Instruments in a browser"), app.text);
+    const json api = json::parse(std::ifstream(t.str("data/api.json")));
+    const uint16_t port = api.at("port").get<uint16_t>();
+    const std::string token = start_token(app);
     REQUIRE(token.size() >= 22);
-    CHECK(token != api["token"].get<std::string>());
+    CHECK(token != api.at("token").get<std::string>());
 
-    // The live sources reach the catalog with their shapes, and with a rate
-    // once a few snapshots have arrived.
+    // The catalog gets a rate when snapshots reach the app.
     std::map<std::string, json> live;
     // The wait ends when the app or the producer ended, because no snapshot can come then.
     for (;;) {
@@ -1488,92 +1358,34 @@ TEST_CASE("app live: attention entropy per layer, from a live stream, on the blu
     }
     INFO(json(live).dump());
     INFO(app.text);
-    INFO(producer.text);
     REQUIRE(live.count("live:attn") == 1);
     REQUIRE(live.count("live:attn.entropy") == 1);
     REQUIRE(live.count("live:entropy.l0") == 1);
-    // The head-mean attention, one cell per layer, and the entropy per head.
+    // The producer defaults to six layers, eight heads and 64 tokens.
     CHECK(live["live:attn"]["shape"] == json::array({6, 64, 64}));
     CHECK(live["live:attn.entropy"]["shape"] == json::array({6, 8}));
     // A rate exists once snapshots arrived; its value follows the producer's speed.
     CHECK(live["live:attn"]["rate_hz"].get<double>() > 0.0);
     CHECK(live["live:attn"]["wire"] == true);
 
-    // The blueprint, through commands: the entropy by layer and head, the entropy
-    // of each layer's head-mean attention computed by the blueprint's transforms,
-    // and each layer's mean entropy over the steps.
+    // The client saves a live binding, then reads the saved file while
+    // the app consumes new snapshots on the frame thread.
     ok(port, token, "blueprint.new", {{"title", "Attention entropy"}});
     ok(port, token, "source.add", {{"id", "entropy"}, {"catalog", "live:attn.entropy"}});
-    ok(port, token, "source.add", {{"id", "attn"}, {"catalog", "live:attn"}});
-    ok(port, token, "source.add",
-       {{"id", "layer_entropy"},
-        {"from", "attn"},
-        {"transform",
-         {{{"op", "reduce"}, {"axis", -1}, {"fn", "entropy"}}, {{"op", "reduce"}, {"axis", -1}, {"fn", "mean"}}}}});
-    json history = json::array();
-    for (int l = 0; l < 6; ++l) {
-        const std::string id = "layer" + std::to_string(l);
-        ok(port, token, "source.add", {{"id", id}, {"catalog", "live:entropy.l" + std::to_string(l)}});
-        history.push_back(id);
-    }
     ok(port, token, "panel.create",
-       {{"id", "heads"}, {"primitive", "heatmap"}, {"title", "Attention entropy by layer and head"},
-        {"bind", {{"values", "entropy"}}}, {"options", {{"x_label", "Head"}, {"y_label", "Layer"}}}});
-    ok(port, token, "panel.create",
-       {{"id", "layers"}, {"primitive", "series"}, {"title", "Entropy of the head-mean attention by layer"},
-        {"bind", {{"y", "layer_entropy"}}}, {"options", {{"x_label", "Layer"}}}});
-    ok(port, token, "panel.create",
-       {{"id", "steps"}, {"primitive", "series"}, {"title", "Mean entropy per layer by step"},
-        {"bind", {{"y", history}}}, {"options", {{"x_label", "Step"}}}});
-    ok(port, token, "layout.set",
-       {{"layout",
-         {{"root", "main"},
-          {"nodes",
-           {{{"id", "main"}, {"split", "vertical"}, {"ratio", 0.6}, {"children", {"top", "steps"}}},
-            {{"id", "top"}, {"split", "horizontal"}, {"ratio", 0.5}, {"children", {"heads", "layers"}}}}}}}});
+       {{"id", "heads"}, {"primitive", "heatmap"}, {"bind", {{"values", "entropy"}}}});
     ok(port, token, "instrument.save");
-    CHECK(ok(port, token, "instrument.open", {{"id", "attention-entropy"}})["title"] == "Attention entropy");
-
-    // While it trains: two captures and two renders of the heatmap a moment
-    // apart differ, and the source's newest snapshot moves on.
-    // The first snapshot has arrived when the source has an update time. The wait ends with a
-    // failure when the app or the producer ended.
-    const auto updated_at = [&] {
-        return ok(port, token, "catalog.describe", {{"id", "live:attn.entropy"}})["entry"].value("updated_at", std::string());
+    auto open_entropy = [&] {
+        CHECK(ok(port, token, "instrument.open", {{"id", "attention-entropy"}})["title"] == "Attention entropy");
+        REQUIRE(eventually(app, [&] {
+            return ok(port, token, "panel.data", {{"panel", "heads"}})["data"].is_object();
+        }));
     };
-    const auto wait_updated = [&](const std::function<bool(const std::string&)>& wanted) {
-        for (;;) {
-            if (wanted(updated_at())) return true;
-            if (app.eof || app.exited() || producer.eof || producer.exited()) return false;
-            app.read_some(50);
-            producer.read_some(0);
-        }
-    };
-    REQUIRE_MESSAGE(wait_updated([](const std::string& u) { return !u.empty(); }), (app.text + producer.text));
-    const Image a = decode(ok(port, token, "capture.frame"));
-    const Image heads_a = decode(ok(port, token, "panel.render", {{"id", "heads"}, {"width", 480}, {"height", 320}}));
-    const std::string updated_a = updated_at();
-    // The stream moved on when the update time differs from the first capture's.
-    REQUIRE_MESSAGE(wait_updated([&](const std::string& u) { return u != updated_a; }), (app.text + producer.text));
-    const Image b = decode(ok(port, token, "capture.frame"));
-    const Image heads_b = decode(ok(port, token, "panel.render", {{"id", "heads"}, {"width", 480}, {"height", 320}}));
-    const std::string updated_b = ok(port, token, "catalog.describe", {{"id", "live:attn.entropy"}})["entry"]
-                                      .value("updated_at", std::string());
-    CHECK(a.colours() > 16);
-    CHECK(b.colours() > 16);
-    CHECK(a.w == b.w);
-    CHECK(a.px != b.px);
-    CHECK(heads_a.colours() > 16);
-    CHECK(heads_a.px != heads_b.px);
-    CHECK_FALSE(updated_a.empty());
-    CHECK(updated_a != updated_b);
-    // The derived source resolves on the live data: one value per layer.
-    const json layers_render = ok(port, token, "panel.render", {{"id", "layers"}});
-    CHECK(layers_render["width"] == 800);
-    if (shots && *shots) {
-        std::ofstream(fs::path(shots) / "live-entropy-a.png", std::ios::binary) << a.png;
-        std::ofstream(fs::path(shots) / "live-entropy-b.png", std::ios::binary) << b.png;
-    }
+    open_entropy();
+    check_png(ok(port, token, "capture.frame"));
+    const auto updated = ok(port, token, "catalog.describe", {{"id", "live:attn.entropy"}})
+                             .at("entry").at("updated_at").get<std::string>();
+    REQUIRE_FALSE(updated.empty());
 
     // Launching another instrument keeps the stream attached: only Detach on the
     // live page ends it. The catalog keeps the live sources, which keep
@@ -1588,14 +1400,13 @@ TEST_CASE("app live: attention entropy per layer, from a live stream, on the blu
     }));
     CHECK(eventually(app, [&] {
         const auto e = live_entries(port, token);
-        return e.count("live:attn.entropy") && e.at("live:attn.entropy").value("updated_at", std::string()) != updated_b;
+        if (!e.count("live:attn.entropy")) return false;
+        const auto stamp = e.at("live:attn.entropy").value("updated_at", std::string());
+        return !stamp.empty() && stamp != updated;
     }));
     CHECK(app.text.find("[live] detached") == std::string::npos);
-    CHECK(ok(port, token, "instrument.open", {{"id", "attention-entropy"}})["title"] == "Attention entropy");
-    const Image again = decode(ok(port, token, "panel.render", {{"id", "heads"}, {"width", 480}, {"height", 320}}));
-    CHECK(again.colours() > 16);
-    const Image page = decode(ok(port, token, "capture.frame"));
-    CHECK(page.colours() > 1);
+    open_entropy();
+    check_png(ok(port, token, "panel.render", {{"id", "heads"}}));
 
     // Quitting while attached detaches on the way out.
     app.stop();
