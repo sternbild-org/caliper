@@ -73,7 +73,7 @@ Each command in the [command table](http-api.md#get-v0commands) that allows agen
 
 The facts of a command have one source, the command table, and these places show them:
 
-- [MCP Command Reference](../reference/mcp-commands.md) is the generated page. It lists every command with its effect, its arguments and its summary.
+- [MCP Command Reference](../reference/mcp-commands.md) is the generated page. Each command has a section with its effect, arguments, result and stated refusal codes.
 - The local read-only tool `tool_schema` returns the full argument schema of one tool, with limits, defaults and nested keys. It reads the cached command table, and it contacts the app only when no table is cached. The server marks it with `alwaysLoad` metadata for clients that defer tool schemas. It takes a tool `name`, an optional `path` such as `patch.bind`, and an optional `depth` (`1` by default, up to `32`).
 - The output schema of a tool in `tools/list` describes its result. [`GET /v0/commands`](http-api.md#get-v0commands) gives the schemas for each command that the token can use. For a [command job](run-control-and-events.md#command-jobs), the tool returns a job ID. Read the final output with `events_wait`.
 - [Refusal Codes](../reference/refusal-codes.md) is the generated list of the codes that a command can return.
@@ -102,7 +102,7 @@ An edit you approve after the connection closes gets a separate undo step. An au
 
 `caliper-mcp` validates call arguments against the full command schema before sending anything. It treats a null or empty string on an optional argument as omitted when the schema excludes it, matching the command layer. A `command.invalid_args` error lists allowed property names or the property description sentence and gives the exact `tool_schema` call. Successful calls return the command result as structured content and text, while PNG results (`capture_frame`, `panel_render`, and each panel and replay frame of `blueprint_check`) return as image content blocks.
 
-A tool error sets `isError` to true. The text block gives the code, message and location. An approval request includes the approval ID. If a job holds a resource, `command.busy` includes its [job ID](run-control-and-events.md#command-jobs) in `error.job`. Codes fall into two groups:
+A tool error sets `isError` to true. The text block gives the code, message and location. An approval request includes the approval ID. If a job holds a resource, `command.busy` includes its [job ID](run-control-and-events.md#command-jobs) in `error.job`. Follow the job with `events_wait` and submit the command again after the job ends.
 
 - A denial returns `command.denied`. Command cancellation returns `command.cancelled`. Session closure returns `command.shutdown`.
 - `caliper-mcp` codes, such as `mcp.no_api_file` when the app does not serve Caliper API, `mcp.app_unreachable` when nothing answers on the port in `api.json`, and `mcp.unknown_tool` or `mcp.bad_schema_path` when `tool_schema` receives an unknown tool name or schema path.

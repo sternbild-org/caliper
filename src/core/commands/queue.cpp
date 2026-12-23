@@ -105,6 +105,8 @@ std::future<CommandResult> CommandQueue::enqueue(Item item, std::size_t* positio
         end_stream_control(control, result);
         return ready(std::move(result));
     };
+    // The barrier and the close below read the name before the registry sees the invocation.
+    if (item.kind == Kind::invoke) item.invocation.name = std::string(current_command_name(item.invocation.name));
     const auto* descriptor = item.kind == Kind::invoke ? find_command_descriptor(item.invocation.name) : nullptr;
     item.barrier = descriptor && descriptor->barrier;
     // The server submits on the frame thread too, thus the sender names the window and not the thread.

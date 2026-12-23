@@ -286,14 +286,14 @@ Run `tests/acceptance/agent_instrument.py` to build a live analysis instrument a
 python tests/acceptance/agent_instrument.py
 ```
 
-The script launches a hidden Caliper App instance and starts `sdk/python/caliper/examples/mnist.py` as a managed run. Through Caliper MCP, it creates four live components:
+The script starts a hidden Caliper App and a managed run of the MNIST example. The launcher in `tests/acceptance/agent_mnist.py` adds a switch for weight updates. The script uses Caliper MCP to create four live components.
 
 1. A row-normalized `10x10` confusion matrix on the GPU built from a WGSL compute program and a `heatmap` panel.
 2. A paginated `image_grid@1` misclassified-digit grid inside a `scene` panel wired to a `page` state slider.
 3. A live `accuracy` chart of training batches in a `series` panel.
-4. A toggle control bound to the `conv1#3` intervention point on a first-layer filter from `caliper.watch`.
+4. A pause button and a page slider for the grid.
 
-After 80 training steps, the script pauses the run and captures the baseline instrument. It then ablates `conv1#3` or another candidate filter, checks that per-digit accuracy changes, records misclassified tiles, and captures the second frame. Finally, it clears the intervention and verifies that per-digit accuracy recovers toward baseline.
+After at least 80 training steps, the script pauses the run and turns off weight updates. It captures the baseline and ablates `conv1#3` or the next candidate that changes per-digit accuracy. The run advances until both GPU programs show the probe results. The script captures the second frame and clears the intervention. Each digit must then have the same accuracy as at the baseline.
 
 ## Visual Signals
 

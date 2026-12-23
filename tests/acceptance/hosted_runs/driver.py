@@ -4,8 +4,7 @@
 It starts the hidden app with no script and caliper-mcp as a child over stdio, copies sdk/python/caliper/examples/mnist.py
 and tests/acceptance/hosted_runs/infer.py into a throwaway workspace, and sends tests/acceptance/hosted_runs/transcript.jsonl through the MCP
 tools. The model runner of the app starts and stops the scripts, and the driver checks that run_fork refuses in the beta. The driver waits on events and on
-published state, never for a fixed time. Without a window and without the network. Exit code 0 passes,
-77 skips (no app, no torch, no Metal), 1 fails.
+published state, never for a fixed time. Without a window and without the network. Exit code 77 means that Caliper Py found no supported GPU.
 
 usage: driver.py --app <caliper> --mcp <caliper-mcp> --python <python> --work <dir>
                  [--capture-dir <dir>] [--transcript <file>] [--limit-s 280]
@@ -14,7 +13,6 @@ import argparse
 import base64
 import json
 import os
-import re
 import signal
 import subprocess
 import sys
@@ -25,6 +23,7 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[2]
 sys.path.insert(0, str(HERE.parent))
 from approval import command_answer
+from platforms.desktop import AppLog, MODEL_MODULES, NoGpu, check_gpu
 
 sys.path.append(str(ROOT / "tests" / "support"))
 from process_end import end_processes
@@ -40,10 +39,6 @@ APPROVALS = (["approve blueprint.new mcp", "approve source.add mcp",
 
 
 class Fail(Exception):
-    pass
-
-
-class Skip(Exception):
     pass
 
 
@@ -278,43 +273,22 @@ def run(a):
                 "PYTHONPATH": str(ROOT / "sdk" / "python") + os.pathsep + env.get("PYTHONPATH", "")})
     for exe in (a.app, a.mcp):
         if not exe or not Path(exe).exists():
-            raise Skip(f"{exe or 'a program'} is not built")
-    pre = subprocess.run([a.python, "-c", "import torch, torchvision, caliper, caliper._netio"], env=env,
-                         capture_output=True, text=True)
-    if pre.returncode != 0:
-        raise Skip("torch, torchvision or the native network sender is missing")
+            raise Fail(f"{exe or 'a program'} is not built")
+    check_gpu(a.python, env, Fail, MODEL_MODULES)
+
     decisions = work / "approvals.txt"
     decisions.write_text("\n".join(APPROVALS) + "\n")
     steps = [json.loads(l) for l in Path(a.transcript).read_text().splitlines() if l.strip()]
     procs = []
     check = None
+    log = None
     try:
         app_env = dict(env, CALIPER_TEST_APPROVALS=str(decisions))
-        alog = open(work / "app.log", "w")
         app = subprocess.Popen([a.app, "--hidden", "--api", "--api-port", "0"], env=app_env,
                                stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
         procs.append(app)
-        lines = []
-
-        def drain():
-            for raw in app.stdout:
-                alog.write(raw)
-                alog.flush()
-                lines.append(raw.rstrip("\n"))
-        import threading
-        threading.Thread(target=drain, daemon=True).start()
-        api_file = work / "data" / "api.json"
-        end = time.monotonic() + 90
-        while not api_file.exists():
-            for line in list(lines):
-                m = re.match(r"\[renderer\] (\S+)", line)
-                if m and m.group(1) != "metal":
-                    raise Skip(f"the renderer is {m.group(1)}, not Metal")
-            if app.poll() is not None:
-                raise Fail("the app ended before it wrote its API file: " + str(lines[-5:]))
-            if time.monotonic() > end:
-                raise Fail("the app wrote no API file within 90 seconds")
-            time.sleep(0.05)   # polls published state: the file the app writes when its API listens
+        log = AppLog(app, work)
+        api_file = log.wait_for_api(Fail)
         mcp = Mcp([a.mcp, "--api-file", str(api_file)], env)
         procs.append(mcp.p)
         mcp.request("server/discover", {})
@@ -333,6 +307,8 @@ def run(a):
         try:
             end_processes(*children)
         finally:
+            if log:
+                log.reader.join()
             if check is not None:   # the app is gone: no child it started may remain
                 left = [pid for pid in sorted(check.pids) if alive(pid)]
                 for pid in left:
@@ -352,7 +328,7 @@ def main():
     a = ap.parse_args()
     try:
         res = run(a)
-    except Skip as e:
+    except NoGpu as e:
         print(f"caliper_hosted_runs_acceptance skipped: {e}")
         return 1 if os.environ.get("CALIPER_REQUIRE_GPU") == "1" else SKIP
     except Fail as e:

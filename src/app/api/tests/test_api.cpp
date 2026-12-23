@@ -863,6 +863,9 @@ TEST_CASE("api: the viewer token passes only the blueprint page and the page's r
     CHECK(caliper_api::viewer_command("instrument.list"));
     CHECK_FALSE(caliper_api::viewer_command("panel.remove"));
     CHECK_FALSE(caliper_api::viewer_command("data.query"));
+    // The refusal names each command that the token can send.
+    const std::string refusal = check(req("GET", "/v0/commands?token=" + vt), kToken, true, vt).message;
+    for (const char* name : caliper_api::kViewerCommands) CHECK(refusal.find(name) != std::string::npos);
 
     // The page, with either token in its address; without a viewer token the
     // viewer's is just a wrong token.
