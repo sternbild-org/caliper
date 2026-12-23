@@ -18,9 +18,8 @@
 #                                 CALIPER_BUILDER_TEST_PYTHON) and
 #                                 caliper_agent_settings_gpu (the shot tool as
 #                                 a process); caliper_agent_settings_app (the
-#                                 hidden app: ⌘K's Setup opens the settings, and
-#                                 the Shared GPU note while the producer's
-#                                 stream is attached)
+#                                 hidden app revokes the old agent's access
+#                                 when the model changes)
 if(NOT TARGET caliper_widget_surface)
     return()
 endif()
@@ -76,16 +75,9 @@ if(BUILD_TESTS AND TARGET doctest::doctest AND NOT WIN32)
         PROPERTIES ENVIRONMENT "CALIPER_AGENT_OFFLINE=1")
     if(TARGET caliper)
         add_dependencies(caliper_agent_settings_tests caliper)
-        set(_settings_app_env "CALIPER_AGENT_OFFLINE=1;CALIPER_TEST_CALIPER_EXE=$<TARGET_FILE:caliper>")
-        if(APPLE AND TARGET caliper_net)
-            # caliper-attention-producer is defined later, under the same condition.
-            add_dependencies(caliper_agent_settings_tests caliper-attention-producer)
-            list(APPEND _settings_app_env "CALIPER_TEST_PRODUCER_EXE=$<TARGET_FILE:caliper-attention-producer>"
-                "CALIPER_TEST_INSTRUMENTS=${CMAKE_BINARY_DIR}/instruments")
-        endif()
         add_test(NAME caliper_agent_settings_app COMMAND caliper_agent_settings_tests --test-suite=app)
         set_tests_properties(caliper_agent_settings_app PROPERTIES LABELS "builder;widget;cli" TIMEOUT 0 COST 106
-            RESOURCE_LOCK gpu ENVIRONMENT "${_settings_app_env}"
+            RESOURCE_LOCK gpu ENVIRONMENT "CALIPER_AGENT_OFFLINE=1;CALIPER_TEST_CALIPER_EXE=$<TARGET_FILE:caliper>"
             SKIP_REGULAR_EXPRESSION "caliper_agent_settings_app skipped")
     endif()
 endif()
