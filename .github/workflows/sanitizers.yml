@@ -230,10 +230,12 @@ jobs:
       - uses: ./.github/actions/agent-python
       # The runner imports caliper.interp, which checks its full extra
       # before it starts the service. The native build needs no LibTorch.
+      # The default PyTorch package for Linux needs 2.3 GB of CUDA packages
+      # that this runner cannot use.
       - name: Model Runner Python
         run: |
           python="$RUNNER_TEMP/agent-py/bin/python"
-          uv pip install --python "$python" -r pyproject.toml --extra interp "torch==$ACCEPTANCE_TORCH_VERSION"
+          uv pip install --torch-backend cpu --python "$python" -r pyproject.toml --extra interp "torch==$ACCEPTANCE_TORCH_VERSION"
           "$python" -c "import torch; from caliper.interp._service import register_service; register_service()"
       - id: sccache
         uses: ./.github/actions/compiler-cache
