@@ -45,8 +45,17 @@ def build_folder(root):
     raise ValueError("Missing CompilationDatabase in .clangd")
 
 
-def cpp_source(root, build):
-    for entry in json.loads((build / "compile_commands.json").read_text(encoding="utf-8")):
+def compilation_database(root):
+    # Without a database clangd guesses the flags and reports errors that the build does not have.
+    database = build_folder(root) / "compile_commands.json"
+    if not database.is_file():
+        raise ValueError(f"Missing {database.relative_to(root)}. Run cmake --preset release in this checkout. "
+                         "The configure step writes the file, and no build is necessary.")
+    return database
+
+
+def cpp_source(root, database):
+    for entry in json.loads(database.read_text(encoding="utf-8")):
         path = Path(entry["directory"], entry["file"])
         if path.is_relative_to(root / "src") and path.suffix == ".cpp" and path.is_file():
             return path
@@ -189,7 +198,8 @@ def session(root, language, source, threads=None, *, diagnose=False):
     workspace = root
     wait_for_index = language == "cpp" and not diagnose
     if language == "cpp":
-        build = build_folder(root)
+        database = compilation_database(root)
+        build = database.parent
         if wait_for_index and threads is None and not any((build / ".cache/clangd/index").glob("*.idx")):
             raise ValueError("Run python3 tools/code_lookup.py index to create the missing clangd index for this checkout.")
         command = ["clangd", "--background-index=false" if diagnose else "--background-index",
@@ -197,7 +207,7 @@ def session(root, language, source, threads=None, *, diagnose=False):
                    f"-j={threads or LOOKUP_THREADS}", f"--compile-commands-dir={build}",
                    # Zero removes clangd's result and rename file limits for repository-wide operations.
                    "--limit-references=0", "--limit-results=0", "--rename-file-limit=0"]
-        files = [source or cpp_source(root, build)]
+        files = [source or cpp_source(root, database)]
     elif language == "python":
         command = ["pyright-langserver", "--stdio"]
         files = [source or root / "sdk/python/caliper/__init__.py"]

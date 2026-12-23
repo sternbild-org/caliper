@@ -29,9 +29,20 @@ class CodeLookupTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, r"\.clangd.*Merge main"):
             lookup.build_folder(self.root)
 
+    def test_missing_database_names_the_configure_command_before_startup(self):
+        (self.root / ".clangd").write_text("CompileFlags:\n  CompilationDatabase: other\n")
+        for diagnose in (False, True):
+            with self.subTest(diagnose=diagnose), self.assertRaisesRegex(
+                ValueError, r"^Missing other/compile_commands\.json\. Run cmake --preset release "
+            ), lookup.session(self.root, "cpp", None, diagnose=diagnose):
+                self.fail("clangd guesses the flags of a file without a database")
+        with self.assertRaisesRegex(ValueError, "cmake --preset release"):
+            lookup.index(self.root, 1)
+
     def test_empty_index_names_the_command_before_startup(self):
         (self.root / ".clangd").write_text("CompileFlags:\n  CompilationDatabase: other\n")
         (self.root / "other/.cache/clangd/index").mkdir(parents=True)
+        (self.root / "other/compile_commands.json").write_text("[]")
         self.assertEqual(lookup.build_folder(self.root), self.root / "other")
         with self.assertRaisesRegex(ValueError, "tools/code_lookup.py index"), lookup.session(self.root, "cpp", None):
             self.fail("An empty index cannot supply references")
