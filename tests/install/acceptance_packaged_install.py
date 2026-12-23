@@ -1272,6 +1272,7 @@ def _step_cli_and_setup(
     _log("Step 4: Checking caliper CLI, setup --json, feature installation, and caliper-agent")
     env = {
         "HOME": str(home_dir),
+        "CALIPER_DATA_DIR": str(home_dir / "Library" / "Application Support" / "Caliper"),
         "PATH": f"{prefix_dir / 'bin'}:{CLEAN_PATH}",
         "TMPDIR": str(tmp_dir),
         "SHELL": "/bin/zsh",
