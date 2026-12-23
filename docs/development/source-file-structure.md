@@ -184,7 +184,7 @@ A module has the order of PEP 8 and PEP 257:
 
 An import stands at the top of the module. An import inside a function is correct only for an optional dependency that the base of Caliper Py must not require. A comment states that reason. A lock stands beside the module state that it guards. The docstring of a function names its thread when the caller does not choose it.
 
-A check of the OS stands in one module for each concern, and other modules call that module. Import Linter checks the layers of the package. A test file is `test_<module>.py`. A tool under `tools/` is a module of a package that runs with `python -m`, and it changes no import path.
+A check of the OS stands in one module for each concern, and other modules call that module. Import Linter checks the layers of the package. A test file is `test_<module>.py`. The name of a test leaves out the leading underscore of a private module, thus `test_wire.py` proves `_wire.py`. A tool under `tools/` is a module of a package that runs with `python -m`, and it changes no import path.
 
 ## TypeScript Files
 
@@ -240,6 +240,8 @@ A module is a file, as The Rust Programming Language describes. The file `lib.rs
 A unit test file proves one product file and has its name: `tests/test_<file>.cpp` proves `<file>.cpp`. A reader finds the proof of a file with no search, and a product file with no test file is visible in a folder list. When a product file splits, its test file splits along the same line. If the test file cannot split, the new files still share state, and the split line is wrong.
 
 A unit test includes the public header of its component. It includes the internal header only when it proves an internal part. A test that needs the fields of a type shows that the type has no interface for its behavior.
+
+A test that proves a behavior through a public interface, or across several files, has the name of that behavior. It stays whole when a product file splits, because the split does not change the behavior. A component that is itself a public interface, such as the package module of Caliper Py, has this test as its proof.
 
 A test that spans modules sits in `tests/<kind>/` and has the name of the behavior that it proves, such as the approval path. The rules of this page for unit, name, order and platform apply to test files too.
 
