@@ -108,7 +108,7 @@ An evaluation source (`live:eval.*`) with no `history` or `history = 0` keeps no
 
 The transport in Caliper App sends `cursor.set` and `cursor.step` to the session queue. Each command takes effect at the next drain. The session advances playback once before the app draws the frame. A request for `page.snapshot` does not advance playback.
 
-A browser with a local cursor sends its step with `page.snapshot`. Caliper App resolves sources and resources at that step. The app cursor stays in place.
+The browser session shows the same cursor as Caliper App. The session applies cursor commands from both windows in queue order. A viewer link keeps a private cursor and sends its step with `page.snapshot`. That request does not move the session cursor.
 
 | Panel | At the cursor |
 |---|---|

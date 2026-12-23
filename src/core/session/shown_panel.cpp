@@ -5,9 +5,32 @@
 #include <core/session/panel_snapshot.h>
 #include <core/session/values.h>
 
+#include <functional>
 #include <utility>
 
 namespace caliper_builder {
+
+// A retained evaluation can replace the value at a held step without changing
+// the source generation. Mix only the evaluation bindings this panel received.
+std::uint64_t display_generation(const PanelData& panel) {
+    std::uint64_t generation = panel.generation;
+    std::size_t binding = 0;
+    const auto mix = [&](std::uint64_t value) {
+        generation ^= value + 0x9e3779b97f4a7c15ull + (generation << 6) + (generation >> 2);
+    };
+    const auto evaluation = [&](const auto& source) {
+        ++binding;
+        if (source.evaluation_id.empty() && source.parent_evaluation.empty()) return;
+        mix(binding);
+        mix(std::hash<std::string>{}(source.evaluation_id));
+        mix(std::hash<std::string>{}(source.parent_evaluation));
+    };
+    for (const auto& source : panel.sources) evaluation(source);
+    for (const auto& slot : panel.slots) evaluation(slot);
+    for (const auto& entity : panel.entities)
+        for (const auto& slot : entity.slots) evaluation(slot);
+    return generation;
+}
 
 namespace {
 

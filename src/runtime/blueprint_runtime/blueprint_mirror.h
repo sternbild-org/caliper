@@ -17,14 +17,13 @@
 // The person's own window (set_person_window()) shows the run's controls as the app shows them, and
 // the page sends their commands to the app. A viewer's page shows them as read-only.
 //
-// Local first. A pick, a state, a control's value or a cursor move that the person makes in the browser
-// applies to the mirror at once and is sent nowhere. The key it changed keeps the browser's value over
-// later snapshots, and a request reads the frame at the browser's own cursor when it overrides
-// the app cursor. A new blueprint starts the mirror over. A saved instrument that the app does not have
+// The browser session shares the cursor, states and picks of Caliper App.
+// A viewer keeps local edits, including a private cursor. A saved instrument that the app does not have
 // open comes with its panels' data only, as panel.data reads it. Frame thread only. Nothing here throws.
 #include "runtime/blueprint_runtime/blueprint_runtime.h"
 
 #include <core/session/event.h>
+#include <core/session/frame_snapshot.h>
 #include <core/session/history.h>
 #include <core/session/page_snapshot.h>
 #include <core/session/piece_library.h>
@@ -62,6 +61,7 @@ public:
     Applied apply(const caliper_builder::PageSnapshot& snapshot, bool defer_workspace = false);
 
     const std::optional<caliper_builder::blueprint::Blueprint>& blueprint() const { return blueprint_; }
+    const caliper_builder::FrameSnapshot& frame_snapshot() const { return frame_; }
     const std::string& instrument() const { return instrument_; }
     const std::string& workspace_generation() const { return workspace_generation_; }
     bool open_in_app() const { return open_in_app_; }
@@ -90,7 +90,7 @@ public:
     void set_person_window(bool person);
     const caliper_builder::MemoryWorkspacePieces& pieces() const { return pieces_; }
 
-    // The keys that the person changed in the browser, which later snapshots leave alone.
+    // The keys of a private viewer, which later snapshots leave alone.
     const std::set<caliper_builder::InputKey>& local_keys() const { return local_; }
 
     struct Parts;
@@ -100,6 +100,7 @@ private:
     void note_local_changes();
 
     std::unique_ptr<Parts> parts_;
+    caliper_builder::FrameSnapshot frame_;
     std::optional<caliper_builder::blueprint::Blueprint> blueprint_;
     std::string instrument_, workspace_generation_;
     bool open_in_app_ = false;

@@ -539,7 +539,7 @@ std::string page_runtime_request() {
         if (!p.mirror.blueprint_version().empty()) args["known_blueprint"] = p.mirror.blueprint_version();
         if (!p.mirror.frame_version().empty()) args["known_frame"] = p.mirror.frame_version();
     }
-    if (!p.drop_override) {
+    if (!p.person && !p.drop_override) {
         if (const std::optional<std::int64_t> step = p.mirror.page_step()) args["cursor_step"] = *step;
         else if (p.mirror.page_live()) args["cursor_step"] = nullptr;
     }
@@ -649,6 +649,10 @@ bool page_runtime_apply(const std::string& envelope_json, std::string* why) {
         p.load = caliper_host::ProjectLoading{};
         p.group_loading = true;
         p.runtime.reset_data_scope();
+    }
+    if (p.person) {
+        const auto& publication = p.mirror.frame_snapshot();
+        p.runtime.set_frame_snapshot(publication.blueprint, publication.page);
     }
     if (applied.frame) ++p.frames_applied;
     if (applied.frame || applied.reload_pieces) sync_notices(p, p.mirror.notices());

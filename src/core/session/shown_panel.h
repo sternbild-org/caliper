@@ -21,6 +21,9 @@
 
 namespace caliper_builder {
 
+// The identity of a decoded payload within one document, run and catalog revision.
+std::uint64_t display_generation(const PanelData& panel);
+
 // The publication tracks every kind of panel in the instrument.
 inline constexpr bool shown_by_snapshot(blueprint::Primitive kind) {
     return kind == blueprint::Primitive::heatmap || kind == blueprint::Primitive::image ||
