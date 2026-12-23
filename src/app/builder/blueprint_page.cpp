@@ -1188,7 +1188,9 @@ struct BlueprintPage::Impl {
             // The stored page cover of the instrument scope (BlueprintRuntime::page_covered): while it is
             // covered the panels leave their loading surfaces to one surface for the whole instrument.
             const bool page_cover = !building() && runtime->page_covered();
-            const char* hint = guide && !page_cover && !building() && instrument_id == "stroke_evidence"
+            // Before the first run of the demo no model answers a drawing, thus the bar asks only for the run.
+            const bool not_started = readout && readout->state == caliper::kRunNotStarted;
+            const char* hint = guide && !not_started && !page_cover && !building() && instrument_id == "stroke_evidence"
                 ? "Draw a digit in Digit Canvas or select a stamp." : nullptr;
             load.strip(area, status ? &*status : nullptr, readout, hint);
             launch_overlay_area = area;
