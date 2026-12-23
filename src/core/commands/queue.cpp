@@ -150,7 +150,7 @@ std::future<CommandResult> CommandQueue::enqueue(Item item, std::size_t* positio
         owner_ = std::this_thread::get_id();
         *position = next ? 1 : items_.size();  // Stop at this call even if another client submits during the drain.
     }
-    changed_.notify_one();
+    work_changed_.notify_one();
     return f;
 }
 
@@ -197,13 +197,13 @@ void CommandQueue::post_reply(std::function<void()> reply) {
     item.kind = Kind::reply;
     item.reply = std::move(reply);
     items_.push_back(std::move(item));
-    changed_.notify_one();
+    work_changed_.notify_one();
 }
 
 void CommandQueue::wait_for_work() {
     std::unique_lock<std::mutex> lock(mutex_);
     // A close in progress is not work. Its next step is a reply or the end.
-    changed_.wait(lock, [&] { return shut_ || !items_.empty(); });
+    work_changed_.wait(lock, [&] { return shut_ || !items_.empty(); });
 }
 
 void CommandQueue::job_ended(std::uint64_t job, const CommandResult& result) {
@@ -247,8 +247,9 @@ std::size_t CommandQueue::drain(std::size_t max) {
             if (closed) {
                 queue.shut_ = true;
                 queue.owner_ = {};
+                queue.work_changed_.notify_all();
+                queue.close_changed_.notify_all();
             }
-            queue.changed_.notify_all();
         }
     } end{*this};
     caliper_workspace::WorkspaceLock::NoWait no_wait;
@@ -321,7 +322,6 @@ void CommandQueue::start_close(End end) {
         std::deque<Item> replies;
         for (auto& item : items_) (item.kind == Kind::reply ? replies : refused_).push_back(std::move(item));
         items_.swap(replies);
-        changed_.notify_all();
     }
     if (steps_.cancel) steps_.cancel(token_, end);
 }
@@ -345,19 +345,17 @@ void CommandQueue::shutdown(End end) {
             item.kind = Kind::close;
             item.end = std::move(end);
             items_.push_front(std::move(item));
-            changed_.notify_all();
+            work_changed_.notify_one();
         }
         if (!owner) {
-            changed_.wait(lock, [&] { return shut_; });
+            close_changed_.wait(lock, [&] { return shut_; });
             return;
         }
     }
     for (;;) {
         drain();
-        std::unique_lock<std::mutex> lock(mutex_);
-        if (shut_) return;
-        // The next step is the reply of a worker.
-        changed_.wait(lock, [&] { return shut_ || !items_.empty(); });
+        if (is_shut_down()) return;
+        wait_for_work();  // The next step is the reply of a worker.
     }
 }
 
