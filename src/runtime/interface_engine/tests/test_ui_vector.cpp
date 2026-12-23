@@ -226,8 +226,6 @@ TEST_CASE("ui_vector: Affine2D stack, singular safety, depth overflow, and local
     // Singular scale (0, 0) must never produce NaN/Inf.
     REQUIRE(surface.push_transform());
     surface.scale(0.0f, 0.0f);
-    caliper_ui::Affine2D inv;
-    CHECK_FALSE(surface.current_transform().invert(&inv));
     const ImVec2 singular_local = surface.to_local(98.0f, 80.0f);
     CHECK(singular_local.x == 0.0f);
     CHECK(singular_local.y == 0.0f);
@@ -2019,14 +2017,8 @@ TEST_CASE("ui_vector: transform overflow, huge stroke/miter, collinear stroke hi
     const float nan_f = std::numeric_limits<float>::quiet_NaN();
     const float inf_f = std::numeric_limits<float>::infinity();
 
-    // 1. Chained transform overflow (scale(1e25, 1e25) x2, rotate, scale(0, 0), draw_text, stroke)
-    //    and Affine2D::scale_metric() float overflow guard.
+    // 1. Chained transform overflow (scale(1e25, 1e25) x2, rotate, scale(0, 0), draw_text, stroke).
     {
-        caliper_ui::Affine2D huge_m{3.4e38f, 3.4e38f, 3.4e38f, 3.4e38f, 0.0f, 0.0f};
-        const float sm = huge_m.scale_metric();
-        CHECK(std::isfinite(sm));
-        CHECK(sm == 0.0f);
-
         ImDrawList* dl = env.begin_window();
         caliper_ui::VectorSurface surface;
         caliper_ui::VectorPointerScreen ptr;

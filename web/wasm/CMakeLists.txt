@@ -109,6 +109,7 @@ target_sources(caliper_view_layer PRIVATE
     ${CALIPER_ROOT}/src/runtime/interface_engine/ui_audio_vm.cpp
     ${CALIPER_ROOT}/src/runtime/interface_engine/ui_vm_widgets.cpp
     ${CALIPER_ROOT}/src/runtime/interface_engine/ui_vm_graphics.cpp
+    ${CALIPER_ROOT}/src/runtime/interface_engine/ui_affine.cpp
     ${CALIPER_ROOT}/src/runtime/interface_engine/ui_plane_geometry.cpp
     ${CALIPER_ROOT}/src/runtime/interface_engine/ui_vector.cpp
     ${CALIPER_ROOT}/src/runtime/interface_engine/ui_imgui.cpp
