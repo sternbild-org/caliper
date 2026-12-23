@@ -4,14 +4,14 @@ The hidden app and caliper-mcp start as in driver.py, the model runner starts sd
 dashboard gets two scene panels that hold programs alone: digit_ring@1 pinned from the WORKSPACE, and
 confusion_grid@1 written INLINE into the blueprint. The dashboard is saved, the run trains until metrics are
 published, and tests/acceptance/programmable_graphics/viewer_page.mjs opens the page in Chromium with WebGPU and SwiftShader.
-The viewer mode uses the viewer link from the app's API file. The session mode clicks Open in Browser in the app
+The viewer mode uses the viewer link from the app's API file. The session mode presses Open in Browser in the app
 and uses the link from the hidden app's file hook. In the module's frame task, the verifier counts pixels that differ
 from each program panel's background. Each program must run, and each panel must hold pixels of its program.
 
 Then the app opens another blueprint, and the page of the saved dashboard must say that the app does not have it open: the
 banner, and the state of each panel. The session mode follows the new instrument in the same browser tab.
 
-Waits on events and published state only. Exit 0 passes, 77 skips a missing prerequisite, and 1 fails.
+Waits on events and published state only. Exit 0 passes, 77 reports no supported GPU, and 1 fails.
 Set CALIPER_REQUIRE_GPU=1 to fail when a prerequisite is missing.
 
 usage: viewer_driver.py --app <caliper> --mcp <caliper-mcp> --python <python> --work <dir> [--projects webgpu,swiftshader] [--session]
@@ -32,12 +32,12 @@ from urllib.parse import parse_qs, urlsplit
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[2]
 sys.path.insert(0, str(HERE.parent))
-from host_platform import viewer  # noqa: E402
+from platforms.desktop import NoGpu, check_gpu, check_renderer
 SKIP = 77
 _spec = importlib.util.spec_from_file_location("programmable_graphics_driver", HERE / "driver.py")
 d = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(d)
-gp, Fail, Skip = d.gp, d.Fail, d.Skip
+gp, Fail = d.gp, d.Fail
 
 NOT_OPEN = "The app does not have this instrument open. It shows data when the instrument is open in the app."
 
@@ -106,7 +106,7 @@ def drain_app_log(stderr, log, handoffs, api_outcome, watch_runs=False):
                 if line.startswith(b"[api] not started: "):
                     api_outcome.set()
                 if (line.startswith((b"[browser] the link of ", b"[ui] stopped", b"[ui] found ", b"[ui] touch "))
-                        or line in (b"[ui] left the window", b"[ui] done")
+                        or line in (b"[ui] pressed page:browser", b"[ui] done")
                         or (watch_runs and line.startswith(b"[live] attach failed: "))):
                     handoffs.put(line)
     finally:
@@ -135,7 +135,7 @@ def wait_for_marker(handoffs, marker):
 
 def open_in_browser(handoffs, gate, link_file, instrument):
     gate.touch()
-    # A leave from before this gate can still be in the log queue.
+    # Match the handoff to this request, even when several projects use the same link file.
     found = f"[ui] found {gate.name}".encode()
     while ui_event(handoffs, "Open in Browser found its gate") != found:
         pass
@@ -145,9 +145,8 @@ def open_in_browser(handoffs, gate, link_file, instrument):
         line = ui_event(handoffs, "Open in Browser finished")
         if line.startswith(notice) and line.endswith(b" went to CALIPER_TEST_OPEN_URL"):
             handed_over = True
-        # The UI script leaves the window after the click and its synchronous
-        # link write. Consume this event before releasing the next gate.
-        if line == b"[ui] left the window":
+        # The driver acknowledges the press after the app closes the link file.
+        if line == b"[ui] pressed page:browser":
             break
     if not handed_over:
         raise Fail("Open in Browser finished without handing over the instrument link. See app.log.")
@@ -271,43 +270,18 @@ def run(a):
     work = Path(a.work).resolve()
     for exe in (a.app, a.mcp):
         if not exe or not Path(exe).exists():
-            raise Skip(f"{exe or 'a program'} is not built")
+            raise Fail(f"{exe or 'a program'} is not built")
     if not shutil.which("node") or not (ROOT / "node_modules" / "@playwright" / "test").exists():
-        raise Skip("needs Node and the browser dependencies (npm ci at the root) for headless Chromium")
+        raise Fail("needs Node and the browser dependencies (npm ci at the root) for headless Chromium")
     views = ROOT / "sdk" / "python" / "caliper" / "_web"
     if not all((views / f).exists() for f in ("caliper-views-loader.js", "caliper-views.js", "caliper-views.wasm")):
-        raise Skip(f"needs the WebAssembly views in {views} (tools/build_wasm.py or tools/fetch_wasm.py)")
+        raise Fail(f"needs the WebAssembly views in {views} (tools/build_wasm.py or tools/fetch_wasm.py)")
     env = {k: v for k, v in os.environ.items()
            if k not in ("CALIPER_API", "CALIPER_AUTOLAUNCH", "CALIPER_EXIT_AFTER", "CALIPER_INSTRUMENT_PATH",
                         "CALIPER_COMMAND_SCRIPT", "CALIPER_TEST_UI", "CALIPER_TEST_BLUEPRINT_UI", "CALIPER_TEST_OPEN_URL")
            and not k.startswith("CALIPER_RUN_")}
     env["PYTHONPATH"] = str(ROOT / "sdk" / "python") + os.pathsep + env.get("PYTHONPATH", "")
-    pre = subprocess.run([a.python, "-c", """
-import importlib
-import sys
-
-for name in sys.argv[1:]:
-    try:
-        importlib.import_module(name)
-    except ModuleNotFoundError as exc:
-        if exc.name != name:
-            raise
-        print(f"Missing viewer prerequisite: {name}", file=sys.stderr)
-        raise SystemExit(77)
-""", "numpy", "torch", "torchvision", "caliper", "caliper._netio", "caliper._producer"],
-        env=env, capture_output=True, text=True)
-    detail = pre.stderr.strip() or pre.stdout.strip()
-    if pre.returncode == SKIP and any(ln.startswith("Missing viewer prerequisite: ") for ln in detail.splitlines()):
-        raise Skip(detail)
-    if pre.returncode != 0:
-        raise Fail(f"Python dependency check failed (exit {pre.returncode}): {detail}")
-    device = viewer.device
-    gpu = viewer.probe(a.python, env)
-    if gpu.returncode == 3:
-        raise Skip(f"PyTorch {device.upper()} is unavailable on this machine")
-    if gpu.returncode != 0:
-        detail = gpu.stderr.strip() or gpu.stdout.strip()
-        raise Fail(f"PyTorch {device.upper()} probe failed (exit {gpu.returncode}): {detail}")
+    device = check_gpu(a.python, env, Fail)
     if work.exists():
         subprocess.run(["rm", "-rf", str(work)], check=True)
     work.mkdir(parents=True, mode=0o700)
@@ -334,9 +308,9 @@ for name in sys.argv[1:]:
         gates = [work / f"open-browser-{i}" for i in range(len(projects))]
         steps = ["patience event", "setup dismiss"]
         for gate in gates:
-            steps.extend((f"wait-file {gate}", "page blueprint", "click page:browser", "leave"))
+            steps.extend((f"wait-file {gate}", "page blueprint", "press page:browser"))
         tab_gate = work / "open-replacement-tab"
-        steps.extend((f"wait-file {tab_gate}", "click tab:viewer_replacement",
+        steps.extend((f"wait-file {tab_gate}", "press tab:viewer_replacement",
                       "tab viewer_replacement", f"touch {work / 'replacement-selected'}"))
         app_env.update(CALIPER_TEST_OPEN_URL=str(link_file), CALIPER_TEST_BLUEPRINT_UI="; ".join(steps))
     procs, c, result = [], None, {}
@@ -368,6 +342,7 @@ for name in sys.argv[1:]:
         c.process = app
         r = d.Run(c, approvals, transcript)
         saved_id = build(r, c, device)
+        check_renderer((work / "app.log").read_text(errors="replace"), Fail)
         if a.session:
             r.call("blueprint_new", {"title": "Elsewhere"})
             r.call("panel_create", {"id": "replacement", "primitive": "text", "title": "Elsewhere",
@@ -430,7 +405,7 @@ def main():
     name = "caliper_browser_session_acceptance" if a.session else "caliper_dashboard_viewer_acceptance"
     try:
         res = run(a)
-    except Skip as e:
+    except NoGpu as e:
         if os.environ.get("CALIPER_REQUIRE_GPU") == "1":
             print(f"{name} FAILED: {e}")
             return 1

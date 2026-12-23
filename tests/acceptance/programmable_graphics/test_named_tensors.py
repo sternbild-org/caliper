@@ -17,7 +17,7 @@ from caliper._watch import WatchHandle
 from caliper.interp import _publish
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from host_platform import has_cuda_producer  # noqa: E402
+from platforms.desktop import has_cuda_producer  # noqa: E402
 
 
 @pytest.fixture(params=[

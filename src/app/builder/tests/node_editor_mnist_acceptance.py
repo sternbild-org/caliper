@@ -2,8 +2,7 @@
 """End-to-end real-model MNIST acceptance test for the M19 Node Editor.
 
 Drives the hidden Caliper App with CALIPER_NODE_EDITOR=1 over caliper-mcp and
-CALIPER_TEST_BLUEPRINT_UI while a real PyTorch GPU (MPS on macOS, CUDA on
-Linux) MNIST training run streams live tensors:
+CALIPER_TEST_BLUEPRINT_UI while a real PyTorch GPU MNIST training run streams live tensors:
 
 1. Copies examples/mnist/ into an isolated workspace, creates a writable user
    copy of class_separation, ensures the live loss_history window source is
@@ -13,7 +12,7 @@ Linux) MNIST training run streams live tensors:
    views (loss, accuracy, probe.class_separation.{logits,labels,images},
    conv1.filters, fc1.weight.hist) and advancing steps (>= 3).
 3. Enters Build -> Graph mode in the hidden app, verifies live Node Editor
-   badges and pins are drawn, clicks the inline Trail checkbox, and drags the
+   badges and pins are drawn, presses the inline Trail checkbox, and drags the
    accuracy_history output pin to the live_curve y input. It captures the
    graph in live_mnist_wired.png.
 4. Verifies via MCP while MNIST keeps advancing steps that live_curve hot-reloaded
@@ -23,10 +22,7 @@ Linux) MNIST training run streams live tensors:
    (Shift+Cmd+Z) and verifies accuracy_history returns live, triggers Save, and
    verifies the saved .blueprint.toml round-trips losslessly on disk.
 
-Exits 77 under --ctest (or 2 standalone) when the platform GPU device
-(Metal/MPS on macOS, CUDA on Linux), torch/torchvision, native modules
-(_netio/_producer), or the cached MNIST dataset are unavailable, unless
-CALIPER_REQUIRE_GPU=1.
+Exit code 77 means that Caliper Py found no supported GPU.
 """
 from __future__ import annotations
 
@@ -47,13 +43,12 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[4]
 sys.path.insert(0, str(ROOT / "tests" / "acceptance"))
 from approval import command_answer
+from platforms.desktop import NoGpu, check_gpu, check_renderer
 
 sys.path.append(str(ROOT / "tests" / "support"))
 from process_end import end_processes
 if str(ROOT / "sdk" / "python") not in sys.path:
     sys.path.insert(0, str(ROOT / "sdk" / "python"))
-sys.path.insert(0, str(ROOT / "tests" / "acceptance"))
-from host_platform import editor  # noqa: E402
 
 from caliper._env_gen import (  # noqa: E402
     CALIPER_AGENT_OFFLINE,
@@ -99,10 +94,6 @@ REQUIRED_LIVE_VIEWS = (
     "live:conv1.filters",
     "live:fc1.weight.hist",
 )
-
-
-class Skip(Exception):
-    pass
 
 
 class Fail(Exception):
@@ -261,7 +252,7 @@ class AgentSession:
         self.transcript.flush()
         if r.get("isError") and not allow_error:
             if "program.compiler_unavailable" in json.dumps(r):
-                raise Skip("build has no WGSL compiler library")
+                raise Fail("build has no WGSL compiler library")
             raise Fail(f"{tool} failed: {json.dumps(r)[:900]}")
         return r
 
@@ -325,7 +316,7 @@ def drive(args) -> dict:
     mcp_exe = args.mcp or find_built("caliper-mcp")
     for label, exe in (("caliper", app_exe), ("caliper-mcp", mcp_exe)):
         if not exe or not Path(exe).is_file():
-            raise Skip(f"{label} binary is not built")
+            raise Fail(f"{label} binary is not built")
 
     for rel in (
         "demo.toml",
@@ -345,20 +336,10 @@ def drive(args) -> dict:
     }
     env["PYTHONPATH"] = str(ROOT / "sdk" / "python") + os.pathsep + env.get("PYTHONPATH", "")
 
-    pre = subprocess.run(
-        [args.python, "-c", "import numpy, torch, torchvision, caliper, caliper._netio, caliper._producer"],
-        env=env, capture_output=True, text=True,
-    )
-    if pre.returncode != 0:
-        raise Skip(f"Python runtime module missing: {pre.stderr.strip()[:300]}")
-
-    if editor.probe(args.python, env).returncode != 0:
-        raise Skip(f"this machine has no {editor.label} device")
-    device = editor.device
-
+    device = check_gpu(args.python, env, Fail)
     data_dir = Path(args.data_dir).expanduser().resolve()
     if not (data_dir / "MNIST" / "raw").exists():
-        raise Skip(f"cached MNIST dataset not found under {data_dir}")
+        raise Fail(f"cached MNIST dataset not found under {data_dir}")
 
     work = Path(args.work).resolve()
     if work.exists():
@@ -400,36 +381,37 @@ def drive(args) -> dict:
         gate_saved = work / "gate-saved"
         gate_quit = work / "gate-quit"
 
+        copy_id = "class_sep_node_editor"
         ui_script = "; ".join([
+            "patience event",
             "setup dismiss",
-            f"patience {args.limit_s:g}",
             f"wait-file {gate_enter_graph}",
             "page blueprint",
-            "click bar:build",
-            "click bar:graph",
+            "press bar:build",
+            "press bar:graph",
             "item graph:live:status present",
             "item graph:node:catalog:live:loss present",
             "item graph:pin:source:accuracy_history:out present",
             "item graph:pin:panel:live_curve:y present",
             "item graph:live:state:show_trail:toggle present",
-            "click graph:live:state:show_trail:toggle",
+            "press graph:live:state:show_trail:toggle",
             f"wait-file {gate_connect}",
             "drag graph:pin:source:accuracy_history:out to graph:pin:panel:live_curve:y steps 10",
             "leave",
-            "wait 3",
-            "shot live_mnist_wired",
+            f"tab marks {copy_id} unsaved",
+            "shot-event live_mnist_wired",
             f"touch {gate_wired_done}",
             f"wait-file {gate_clear_trail}",
-            "click graph:live:state:show_trail:toggle",
+            "press graph:live:state:show_trail:toggle",
             f"wait-file {gate_undo}",
             "key cmd+z",
-            "wait 2",
+            "worker idle",
             f"touch {gate_undone}",
             f"wait-file {gate_redo}",
             "key cmd+shift+z",
-            "wait 2",
-            "click bar:save",
-            "wait 3",
+            f"tab marks {copy_id} unsaved",
+            "press bar:save",
+            f"tab marks {copy_id} none",
             f"touch {gate_saved}",
             f"wait-file {gate_quit}",
             "quit",
@@ -466,20 +448,18 @@ def drive(args) -> dict:
             if app.poll() is not None:
                 alog_fh.flush()
                 log_txt = app_log.read_text(errors="replace")
-                if "no Metal device" in log_txt or "renderer could not start" in log_txt:
-                    raise Skip("this machine has no usable GPU renderer")
                 raise Fail(f"caliper exited early ({app.returncode}):\n{log_txt[-1500:]}")
             if time.monotonic() > deadline:
                 raise Fail("caliper wrote no api.json within 90 s")
             time.sleep(0.05)
 
+        check_renderer(app_log.read_text(errors="replace"), Fail)
         mcp = McpClient([mcp_exe, "--api-file", str(api_file)], env)
         procs.append(mcp.p)
         mcp.request("server/discover", {})
         s = AgentSession(mcp, approvals, transcript)
 
         # 1. Create and open a writable saved user copy of class_separation with a live series panel.
-        copy_id = "class_sep_node_editor"
         s.call("instrument_copy", {"from": "class_separation", "id": copy_id})
         opened = s.call("instrument_open", {"id": copy_id})
         if opened.get("id") != copy_id:
@@ -555,12 +535,12 @@ def drive(args) -> dict:
         if projection_plot(s) == plot_without_trail:
             raise Fail("Enabling Trail did not change the projection plot")
         gate_connect.touch()
-        s.until("Node Editor live pin drag, inline state click, and capture finished",
+        s.until("Node Editor live pin drag, Trail press, and capture finished",
                 lambda: gate_wired_done.exists() or app.poll() is not None,
                 args.limit_s)
         if not gate_wired_done.exists():
             alog_fh.flush()
-            raise Fail(f"caliper exited during Node Editor drag/click:\n{app_log.read_text(errors='replace')[-2000:]}")
+            raise Fail(f"caliper exited during the Node Editor edit:\n{app_log.read_text(errors='replace')[-2000:]}")
 
         # Verify blueprint_get shows the newly wired accuracy_history!
         bp_wired = s.call("blueprint_get", {}).get("text", "")
@@ -617,7 +597,7 @@ def drive(args) -> dict:
             30.0,
         )
 
-        # 5. Trigger Redo (Shift+Cmd+Z) and Save (click bar:save), then verify lossless disk round-trip!
+        # 5. Redo the edit and press Save. Verify the disk round trip.
         gate_redo.touch()
         s.until("Node Editor Redo and Save completed", lambda: gate_saved.exists() or app.poll() is not None, 60.0)
         if not gate_saved.exists():
@@ -658,7 +638,7 @@ def drive(args) -> dict:
         if not val_res.get("ok", True) or any(d.get("severity") == "error" for d in val_res.get("diagnostics", [])):
             raise Fail(f"saved .blueprint.toml failed validation: {val_res}")
 
-        # 6. Verify captured offscreen Metal PNG screenshot and copy to capture_dir.
+        # 6. Verify captured offscreen PNG screenshot and copy to capture_dir.
         shot_src = shots_dir / "live_mnist_wired.png"
         if not shot_src.is_file():
             raise Fail(f"missing live_mnist_wired.png under {shots_dir}")
@@ -752,7 +732,7 @@ def main() -> int:
     require_gpu = os.environ.get("CALIPER_REQUIRE_GPU", "0") in ("1", "true", "TRUE", "yes")
     try:
         summary = drive(args)
-    except Skip as exc:
+    except NoGpu as exc:
         if require_gpu:
             print(f"caliper_node_editor_mnist_acceptance FAILED (CALIPER_REQUIRE_GPU=1): {exc}", file=sys.stderr)
             return 1

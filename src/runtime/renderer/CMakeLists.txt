@@ -16,7 +16,7 @@ if(BUILD_TESTS AND USE_CUDA AND TARGET CUDA::cudart AND CALIPER_TEST_VULKAN_CUDA
                     "$<TARGET_FILE:caliper_vulkan_slot_tests>")
         # The GPU and MNIST cache are shared. Wait for the driver to finish.
         set_tests_properties(caliper_vulkan_slot_acceptance PROPERTIES
-            LABELS "gfx;acceptance;spark" RESOURCE_LOCK "gpu;mnist" TIMEOUT 0
+            LABELS "gfx;acceptance;spark" RESOURCE_LOCK "gpu;mnist" TIMEOUT 0 SKIP_RETURN_CODE 77
             ENVIRONMENT "VK_LAYER_VALIDATE_SYNC=1")
     endif()
 endif()

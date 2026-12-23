@@ -10,7 +10,7 @@ MNIST demo (``examples/mnist/``):
 2. Resumes ``mnist-1`` to completion (step 400, ``state == "finished"``) and
    verifies that ``Run Again`` (``page:run-again``) appears in the page bar,
    capturing ``before-run-again.png``.
-3. Clicks ``page:run-again`` and verifies:
+3. Presses ``page:run-again`` and verifies:
    - zero approval cards appear (``cards 0``);
    - ``page:run-again`` hides while ``mnist-2`` is live;
    - ``runs/mnist-1`` remains on disk and ``mnist-1`` remains in ``run.list``;
@@ -33,11 +33,11 @@ import os
 import shutil
 import subprocess
 import sys
-from host_platform import metal_preflight
 import time
 from collections.abc import Callable
 from contextlib import ExitStack
 from pathlib import Path
+from platforms.desktop import NoGpu, check_gpu, check_renderer
 from queue import Empty, Queue
 from threading import Event, Thread
 from typing import BinaryIO
@@ -49,7 +49,6 @@ from class_separation_instrument import (
     Fail,
     McpClient,
     ROOT,
-    Skip,
     alive,
     find_built,
     inspect_png_rgba,
@@ -189,7 +188,7 @@ def browser_run_events(s: AgentSession, run: str, handoffs, clicked: Path | None
                     raise Fail("The browser finished before the driver sent the replacement run events")
                 if clicked and event == f"[ui] touch {clicked.name}".encode():
                     if not clicked.is_file():
-                        raise Fail("The app did not record the Run Again click")
+                        raise Fail("The app did not record the Run Again press")
                     click = clicked.name
                     clicked = None
         except Empty:
@@ -224,11 +223,11 @@ def drive(args: argparse.Namespace) -> dict:
     mcp_exe = args.mcp or find_built("caliper-mcp")
     for label, exe in (("caliper", app_exe), ("caliper-mcp", mcp_exe)):
         if not exe or not Path(exe).is_file():
-            raise Skip(f"{label} binary is not built")
+            raise Fail(f"{label} binary is not built")
 
     if args.browser:
         if not shutil.which("node") or not (ROOT / "node_modules/@playwright/test").exists():
-            raise Skip("the browser session requires Node and the web Playwright dependencies")
+            raise Fail("the browser session requires Node and the web Playwright dependencies")
         sys.path.insert(0, str(ROOT / "tests/acceptance/programmable_graphics"))
         import viewer_driver as viewer
 
@@ -248,20 +247,11 @@ def drive(args: argparse.Namespace) -> dict:
     }
     env["PYTHONPATH"] = str(ROOT / "sdk" / "python") + os.pathsep + env.get("PYTHONPATH", "")
 
-    pre = subprocess.run(
-        [args.python, "-c", "import numpy, torch, torchvision, caliper, caliper._netio, caliper._producer"],
-        env=env, capture_output=True, text=True,
-    )
-    if pre.returncode != 0:
-        raise Skip(f"Python runtime module missing: {pre.stderr.strip()[:300]}")
-
-    gpu = metal_preflight(args.python, env)
-    if gpu is not None and gpu.returncode != 0:
-        raise Skip("this machine has no Metal device")
+    check_gpu(args.python, env, Fail)
 
     data_dir = Path(args.data_dir).expanduser().resolve()
     if not (data_dir / "MNIST" / "raw").exists():
-        raise Skip(f"cached MNIST dataset not found under {data_dir}")
+        raise Fail(f"cached MNIST dataset not found under {data_dir}")
 
     work = Path(args.work).resolve()
     if work.exists():
@@ -280,58 +270,43 @@ def drive(args: argparse.Namespace) -> dict:
     browser_gate = work / "open-browser"
     restart_gate = work / "restart-after-browser"
     browser_link = work / "browser-link"
-    browser_steps = [f"wait-file {browser_gate}", "click page:browser", "leave", f"wait-file {restart_gate}"]
+    if args.browser:
+        first_run = [f"touch {work / 'demo_open'}"]
+        browser_steps = [f"wait-file {browser_gate}", "press page:browser", f"wait-file {restart_gate}"]
+        replacement = [f"wait-file {work / 'run2_finished'}"]
+    else:
+        # Run Again must stay absent while the first run trains or pauses.
+        first_run = [
+            f"wait-file {work / 'run1_running'}", "cards 0", "item page:run-again absent",
+            f"touch {work / 'run1_running_checked'}",
+            f"wait-file {work / 'run1_paused'}", "item page:run-again absent",
+            f"touch {work / 'run1_paused_checked'}",
+        ]
+        browser_steps = []
+        replacement = [f"wait-file {work / 'run2_live'}", "cards 0", "item page:run-again absent"]
     ui_steps = [
+        "patience event",
         "setup dismiss",
-        "patience event" if args.browser else f"patience {args.limit_s:g}",
-        "click section:demos",
-        "click demo:mnist",
-        "click demo-launch:mnist",
+        "press section:demos",
+        "press demo:mnist",
+        "press demo-launch:mnist",
         "page blueprint",
         "tab class_separation",
-        # While run 1 is running: Run Again must be absent and no approval card may wait.
-        f"wait-file {work / 'run1_running'}",
-        "cards 0",
-        "item page:run-again absent",
-        f"touch {work / 'run1_running_checked'}",
-        # While run 1 is paused: Run Again must remain absent.
-        f"wait-file {work / 'run1_paused'}",
-        "item page:run-again absent",
-        f"touch {work / 'run1_paused_checked'}",
-        # Once run 1 finishes: Run Again appears in the page bar; capture, click, and verify it hides.
+        *first_run,
+        # Capture the available action after the first run ends.
         f"wait-file {work / 'run1_finished'}",
         "item page:run-again present",
-        "leave",
-        *(() if args.browser else ("wait 5",)),
-        "shot before-run-again",
-        *(browser_steps if args.browser else ()),
-        "click page:run-again",
-        "item page:run-again absent",
-        "cards 0",
+        "shot-event before-run-again",
+        *browser_steps,
+        "press page:run-again",
+        *(() if args.browser else ("item page:run-again absent", "cards 0")),
         f"touch {work / 'run_again_clicked'}",
-        # While run 2 is live: Run Again stays absent and no approval card waits; capture after-run-again.png.
-        f"wait-file {work / 'run2_live'}",
-        "cards 0",
-        "item page:run-again absent",
-        "leave",
-        *(() if args.browser else ("wait 5",)),
-        "shot after-run-again",
+        *replacement,
+        "shot-event after-run-again",
         f"touch {work / 'run2_captured'}",
         f"wait-file {work / 'end'}",
         "quit",
     ]
-
-    if args.browser:
-        ui_steps = [
-            "patience event", "setup dismiss", "click section:demos", "click demo:mnist",
-            "click demo-launch:mnist", "page blueprint", "tab class_separation",
-            f"touch {work / 'demo_open'}",
-            f"wait-file {work / 'run1_finished'}", "item page:run-again present", "leave", "shot-event before-run-again",
-            *browser_steps,
-            "click page:run-again", f"touch {work / 'run_again_clicked'}",
-            f"wait-file {work / 'run2_finished'}", "leave", "shot-event after-run-again",
-            f"touch {work / 'run2_captured'}", f"wait-file {work / 'end'}", "quit",
-        ]
 
     app_env = dict(env)
     app_env.update({
@@ -408,6 +383,7 @@ def drive(args: argparse.Namespace) -> dict:
             if not api_file.is_file():
                 raise Fail("The app did not start its API. See app.log.")
             viewer.wait_for_marker(handoffs, work / "demo_open")
+            check_renderer(app_log.read_text(errors="replace"), Fail)
             mcp = McpClient([str(mcp_exe), "--api-file", str(api_file)], app_env)
             mcp.request("initialize", {})
             s = AgentSession(mcp, approvals, transcript)
@@ -452,6 +428,7 @@ def drive(args: argparse.Namespace) -> dict:
 
         # Wait until the built-in demo launch switches the workspace and starts run 1 before attaching MCP.
         wait_for_native_run_folder(runs_dir, app, app_log, suite_deadline, launch_log)
+        check_renderer(app_log.read_text(errors="replace"), Fail)
 
         mcp = McpClient([str(mcp_exe), "--api-file", str(api_file)], app_env)
         mcp.request("initialize", {})
@@ -477,7 +454,7 @@ def drive(args: argparse.Namespace) -> dict:
         (work / "run1_paused").touch()
         wait_marker(work / "run1_paused_checked", app, app_log, "run1_paused_checked", suite_deadline)
 
-        # 3. Resume run 1 to finished (step 400), then capture before-run-again.png and click Run Again.
+        # 3. Resume run 1 to finished (step 400), then capture before-run-again.png and press Run Again.
         s.call("run_pause", {"op": "resume", "run": rid1})
         run1_done = s.until(
             f"mnist-1 finished at step {DEMO_STEPS}",
@@ -640,7 +617,7 @@ def main() -> int:
     try:
         summary = drive(args)
         summary["elapsed_s"] = round(time.monotonic() - t0, 2)
-    except Skip as exc:
+    except NoGpu as exc:
         print(f"{suite} skipped: {exc}", flush=True)
         return 1 if os.environ.get("CALIPER_REQUIRE_GPU") == "1" else (SKIP_CODE if args.ctest else 2)
     except Fail as exc:

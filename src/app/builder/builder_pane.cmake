@@ -52,13 +52,7 @@ endif()
 # The blueprint page's layout (blueprint_page_layout.h), which sizes build mode's
 # columns as the side chat sizes its own, and the app's links: the caliper
 # target compiles blueprint_page.cpp itself.
-    if(TARGET caliper_side_chat)
-    if(APPLE)
-        set(_entities_os mac)
-    else()
-        set(_entities_os unsupported)
-    endif()
-target_sources(caliper_builder_pane PRIVATE ${_pane_dir}/platform/entities_${_entities_os}.cpp)
+if(TARGET caliper_side_chat)
     add_library(caliper_blueprint_page_layout STATIC ${_pane_dir}/blueprint_page_layout.cpp)
     target_include_directories(caliper_blueprint_page_layout PUBLIC ${CMAKE_SOURCE_DIR}/src)
     target_link_libraries(caliper_blueprint_page_layout PUBLIC caliper_builder_pane caliper_side_chat)
