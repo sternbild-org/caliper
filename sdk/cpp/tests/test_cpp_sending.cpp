@@ -703,52 +703,6 @@ TEST_CASE("run controls: the token of a connection decides whether it can contro
     }
 }
 
-TEST_CASE("run controls: the public link of a session watches, and the control token controls") {
-    caliper::Session sess;
-    // connect() starts the sender with random tokens. serve() then listens with the tokens of its options.
-    sess.connect("ws://127.0.0.1:1/v3/stream");
-    caliper::ServeOptions opts;
-    opts.token = "watch-token-of-the-host";
-    opts.control_token = "control-token-of-the-host";
-    sess.serve(opts);
-    auto x = sess.param("x", 1.0);
-    CHECK(sess.token() == opts.token);
-
-    const auto set_x = [](caliper_test::TestViewer& viewer) {
-        wire::Control c;
-        c.request_id = 1;
-        c.op = CALIPER_NET_OP_SET;
-        c.name = "x";
-        c.value = Json(2.0);
-        REQUIRE(viewer.send(c));
-        wire::ControlReply reply;
-        REQUIRE(viewer.wait_for<wire::ControlReply>(&reply, [](const wire::ControlReply& r) { return r.request_id == 1; }));
-        return reply;
-    };
-    caliper_test::TestViewer watcher, controller;
-    wire::Welcome welcome;
-    REQUIRE(watcher.connect(sess.stream_url(), &welcome));
-    CHECK(welcome.control == std::optional<bool>(false));
-    const wire::ControlReply refused = set_x(watcher);
-    CHECK(refused.status == CALIPER_NET_STATUS_ERROR);
-    CHECK(refused.error.find("code")->as_string() == CALIPER_NET_ERR_FORBIDDEN);
-    CHECK(x.value() == doctest::Approx(1.0));
-    wire::Program program;
-    program.request_id = 2;
-    program.op = CALIPER_NET_PROGRAM_REMOVE;
-    program.id = "none";
-    REQUIRE(watcher.send(program));
-    wire::Error error;
-    REQUIRE(watcher.wait_for<wire::Error>(&error));
-    CHECK(error.code == CALIPER_NET_ERR_FORBIDDEN);
-
-    REQUIRE(controller.connect("ws://127.0.0.1:" + std::to_string(sess.port()) + CALIPER_NET_PATH +
-                                   "?token=" + opts.control_token, &welcome));
-    CHECK(welcome.control == std::optional<bool>(true));
-    CHECK(set_x(controller).status == CALIPER_NET_STATUS_OK);
-    CHECK(x.value() == doctest::Approx(2.0));
-}
-
 TEST_CASE("Scene packs all 3.2 piece primitives and clear removes state") {
     caliper::Session sess;
     caliper::ServeOptions serve_opts;
@@ -1844,7 +1798,7 @@ TEST_CASE("regression: ControlsState::step() periodically broadcasts run.step an
 }
 #endif
 
-TEST_CASE("serve() writes CALIPER_RUN_LINK_FILE atomically when set") {
+TEST_CASE("serve() writes the control link to CALIPER_RUN_LINK_FILE atomically, and its public names only watch") {
     const fs::path scratch_dir = fs::path(CALIPER_CPP_TEST_SCRATCH_DIR) / "run_link_file_test";
     std::error_code ec;
     fs::remove_all(scratch_dir, ec);
@@ -1899,6 +1853,10 @@ TEST_CASE("serve() writes CALIPER_RUN_LINK_FILE atomically when set") {
     caliper::ServeOptions sopts;
     sopts.port = 0;
     sopts.script = "managed_link_test";
+    sopts.token = "watch-token-of-the-host";
+    sopts.control_token = "control-token-of-the-host";
+    // connect() starts the sender with random tokens. serve() then listens with the tokens of its options.
+    sess.connect("ws://127.0.0.1:1/v3/stream");
     sess.serve(sopts);
     REQUIRE(sess.serving());
 
@@ -1910,13 +1868,10 @@ TEST_CASE("serve() writes CALIPER_RUN_LINK_FILE atomically when set") {
 #endif
     std::ifstream in(link_file, std::ios::binary);
     std::string contents((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
-    // The link file gives the right to control, and the public names never do.
-    const std::string control_stream = caliper::detail::control_stream_url(sess);
-    const std::string control_token = control_stream.substr(control_stream.find("token=") + 6);
-    CHECK(contents == "http://127.0.0.1:" + std::to_string(sess.port()) + "/?token=" + control_token + "\n");
+    CHECK(contents == "http://127.0.0.1:" + std::to_string(sess.port()) + "/?token=" + sopts.control_token + "\n");
     for (const std::string& name : {sess.url(), sess.stream_url(), sess.token()}) {
-        CHECK_FALSE(name.empty());
-        CHECK(name.find(control_token) == std::string::npos);
+        CHECK(name.find(sopts.token) != std::string::npos);
+        CHECK(name.find(sopts.control_token) == std::string::npos);
     }
 
     // Verify no leftover temporary sibling remains.
@@ -1925,6 +1880,42 @@ TEST_CASE("serve() writes CALIPER_RUN_LINK_FILE atomically when set") {
         if (entry.path() != link_file) ++extra_count;
     }
     CHECK(extra_count == 0);
+
+    auto x = sess.param("x", 1.0);
+
+    const auto set_x = [](caliper_test::TestViewer& viewer) {
+        wire::Control c;
+        c.request_id = 1;
+        c.op = CALIPER_NET_OP_SET;
+        c.name = "x";
+        c.value = Json(2.0);
+        REQUIRE(viewer.send(c));
+        wire::ControlReply reply;
+        REQUIRE(viewer.wait_for<wire::ControlReply>(&reply, [](const wire::ControlReply& r) { return r.request_id == 1; }));
+        return reply;
+    };
+    caliper_test::TestViewer watcher, controller;
+    wire::Welcome welcome;
+    REQUIRE(watcher.connect(sess.stream_url(), &welcome));
+    CHECK(welcome.control == std::optional<bool>(false));
+    const wire::ControlReply refused = set_x(watcher);
+    CHECK(refused.status == CALIPER_NET_STATUS_ERROR);
+    CHECK(refused.error.find("code")->as_string() == CALIPER_NET_ERR_FORBIDDEN);
+    CHECK(x.value() == doctest::Approx(1.0));
+    wire::Program program;
+    program.request_id = 2;
+    program.op = CALIPER_NET_PROGRAM_REMOVE;
+    program.id = "none";
+    REQUIRE(watcher.send(program));
+    wire::Error error;
+    REQUIRE(watcher.wait_for<wire::Error>(&error));
+    CHECK(error.code == CALIPER_NET_ERR_FORBIDDEN);
+
+    REQUIRE(controller.connect("ws://127.0.0.1:" + std::to_string(sess.port()) + CALIPER_NET_PATH +
+                                   "?token=" + sopts.control_token, &welcome));
+    CHECK(welcome.control == std::optional<bool>(true));
+    CHECK(set_x(controller).status == CALIPER_NET_STATUS_OK);
+    CHECK(x.value() == doctest::Approx(2.0));
 
     sess.close();
     fs::remove_all(scratch_dir, ec);
