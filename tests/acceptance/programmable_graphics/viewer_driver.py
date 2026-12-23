@@ -4,7 +4,7 @@ The hidden app and caliper-mcp start as in driver.py, the model runner starts sd
 dashboard gets two scene panels that hold programs alone: digit_ring@1 pinned from the WORKSPACE, and
 confusion_grid@1 written INLINE into the blueprint. The dashboard is saved, the run trains until metrics are
 published, and tests/acceptance/programmable_graphics/viewer_page.mjs opens the page in Chromium with WebGPU and SwiftShader.
-The viewer mode uses the viewer link from the app's API file. The session mode clicks Open in Browser in the app
+The viewer mode uses the viewer link from the app's API file. The session mode presses Open in Browser in the app
 and uses the link from the hidden app's file hook. In the module's frame task, the verifier counts pixels that differ
 from each program panel's background. Each program must run, and each panel must hold pixels of its program.
 
@@ -106,7 +106,7 @@ def drain_app_log(stderr, log, handoffs, api_outcome, watch_runs=False):
                 if line.startswith(b"[api] not started: "):
                     api_outcome.set()
                 if (line.startswith((b"[browser] the link of ", b"[ui] stopped", b"[ui] found ", b"[ui] touch "))
-                        or line in (b"[ui] left the window", b"[ui] done")
+                        or line in (b"[ui] pressed page:browser", b"[ui] done")
                         or (watch_runs and line.startswith(b"[live] attach failed: "))):
                     handoffs.put(line)
     finally:
@@ -135,7 +135,7 @@ def wait_for_marker(handoffs, marker):
 
 def open_in_browser(handoffs, gate, link_file, instrument):
     gate.touch()
-    # A leave from before this gate can still be in the log queue.
+    # Match the handoff to this request, even when several projects use the same link file.
     found = f"[ui] found {gate.name}".encode()
     while ui_event(handoffs, "Open in Browser found its gate") != found:
         pass
@@ -145,9 +145,8 @@ def open_in_browser(handoffs, gate, link_file, instrument):
         line = ui_event(handoffs, "Open in Browser finished")
         if line.startswith(notice) and line.endswith(b" went to CALIPER_TEST_OPEN_URL"):
             handed_over = True
-        # The UI script leaves the window after the click and its synchronous
-        # link write. Consume this event before releasing the next gate.
-        if line == b"[ui] left the window":
+        # The driver acknowledges the press after the app closes the link file.
+        if line == b"[ui] pressed page:browser":
             break
     if not handed_over:
         raise Fail("Open in Browser finished without handing over the instrument link. See app.log.")
@@ -309,9 +308,9 @@ def run(a):
         gates = [work / f"open-browser-{i}" for i in range(len(projects))]
         steps = ["patience event", "setup dismiss"]
         for gate in gates:
-            steps.extend((f"wait-file {gate}", "page blueprint", "click page:browser", "leave"))
+            steps.extend((f"wait-file {gate}", "page blueprint", "press page:browser"))
         tab_gate = work / "open-replacement-tab"
-        steps.extend((f"wait-file {tab_gate}", "click tab:viewer_replacement",
+        steps.extend((f"wait-file {tab_gate}", "press tab:viewer_replacement",
                       "tab viewer_replacement", f"touch {work / 'replacement-selected'}"))
         app_env.update(CALIPER_TEST_OPEN_URL=str(link_file), CALIPER_TEST_BLUEPRINT_UI="; ".join(steps))
     procs, c, result = [], None, {}
