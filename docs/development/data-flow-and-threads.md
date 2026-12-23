@@ -130,7 +130,7 @@ For a job, the start and the reply occupy separate positions in the queue.
 A capture includes the result only if the reply precedes the barrier.
 
 For an [instrument capture](../agents/http-api.md#get-v0capturepng), the frame thread marks the vertices of the page.
-A UI piece also reserves a place in the page before the renderer receives its draw lists.
+Each piece reserves space on the page before the renderer receives its draw lists.
 The display keeps that selection when it adds the lists of the piece.
 The capture omits window controls and approval marks, even when they share a draw list with a panel.
 
