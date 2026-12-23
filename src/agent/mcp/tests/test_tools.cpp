@@ -108,6 +108,12 @@ TEST_CASE("every command of the table that agents may run becomes one valid tool
             const json& dp = decl["properties"][prop.key()];
             if (prop.value().is_object() && prop.value().contains("type")) {
                 CHECK(dp == json{{"type", prop.value()["type"]}});
+                CHECK(prop.value()["type"].is_string());
+            } else if (prop.value().contains("anyOf")) {
+                json choices = json::array();
+                for (const auto& form : prop.value()["anyOf"])
+                    choices.push_back({{"type", form.at("type")}});
+                CHECK(dp == json{{"anyOf", choices}});
             } else {
                 CHECK(dp == json::object());
             }
@@ -148,9 +154,8 @@ TEST_CASE("every command of the table that agents may run becomes one valid tool
         }
         CHECK(validate_command_value(decl, maximal).ok());
         for (const auto& prop : full_props.items()) {
-            if (!prop.value().is_object() || !prop.value().contains("type") || !prop.value()["type"].is_array()) continue;
-            for (const auto& alt : prop.value()["type"]) {
-                json alt_schema = {{"type", alt}};
+            if (!prop.value().contains("anyOf")) continue;
+            for (const auto& alt_schema : prop.value()["anyOf"]) {
                 json alt_call = minimal;
                 alt_call[prop.key()] = test::sample_for_schema(alt_schema);
                 CHECK(validate_command_value(decl, alt_call).ok());

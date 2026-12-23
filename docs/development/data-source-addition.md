@@ -40,7 +40,7 @@ Three host providers live in `src/runtime/catalog_providers/` and register throu
 | `src/runtime/catalog_providers/feed_catalog.cpp` | `FeedCatalog` | Reads `FeedStore` rings under short per-channel mutexes from any thread |
 | `src/runtime/catalog_providers/metrics_catalog.cpp` | `MetricsCatalog` | Refreshes `MetricsStore` series summaries on a background thread at most every 250 ms |
 
-A new provider for an existing `CatalogKind` edits three to five files under `src/runtime/catalog_providers/`. A new `CatalogKind` edits `src/core/catalog/catalog_entry.h`, `src/core/catalog/catalog_entry.cpp`, `src/core/blueprint/common.cpp`, `src/core/commands/command_table.cpp` (plus `src/core/commands/command_table.json`), `src/core/session/resolve.cpp`, and catalog tests.
+A new provider for an existing `CatalogKind` edits three to five files under `src/runtime/catalog_providers/`. A new `CatalogKind` edits `src/core/catalog/catalog_entry.h`, `src/core/catalog/catalog_entry.cpp`, `src/core/blueprint/common.cpp`, `registry/commands.toml` and its [generated files](code-conventions.md#generated-files-and-manual-mirrors), `src/core/session/resolve.cpp`, and catalog tests.
 
 ## Live Transport and Telemetry Feeds
 

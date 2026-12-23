@@ -381,3 +381,23 @@ TEST_CASE("a blank string on an optional argument whose schema excludes it is dr
     CHECK(cb::drop_null_optional_args(s, &v) == 1);
     CHECK(v == json({{"mode", ""}, {"any", ""}, {"map", {{"k", ""}}}}));
 }
+
+TEST_CASE("command schemas accept overlapping anyOf branches and preserve explicit nulls") {
+    const auto choice = json::parse(R"({"anyOf":[{"type":"integer"},{"type":"number","minimum":0}]})");
+    CHECK(fault(choice, 2) == "ok");
+    CHECK(fault(choice, -1) == "ok");
+    CHECK(fault(choice, -0.5) == "args");
+    auto exclusive = choice;
+    exclusive["oneOf"] = exclusive.at("anyOf");
+    exclusive.erase("anyOf");
+    CHECK(fault(exclusive, 2) == "args");
+    const auto schema = json::parse(R"({
+        "type":"object", "properties":{"patch":{"anyOf":[{"type":"null"},
+            {"type":"object","properties":{"count":{"type":"integer"},
+              "title":{"anyOf":[{"type":"null"},{"type":"string","minLength":1}]}}}]}}
+    })");
+    auto args = json::parse(R"({"patch":{"count":null,"title":null}})");
+    CHECK(cb::drop_null_optional_args(schema, &args) == 1);
+    CHECK(args == json::parse(R"({"patch":{"title":null}})"));
+    CHECK(fault(schema, args) == "ok");
+}

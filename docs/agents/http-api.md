@@ -116,14 +116,14 @@ The HTTP interface serves no arbitrary file named by a request. It serves the bu
 
 Only `POST /v0/commands/{name}` accepts a body, and the HTTP interface refuses any other request with a body with 413. Launch accepts only an instrument id listed by the app loader. A command request takes only its path, body, token origin, and the `X-Caliper-Group`, `X-Caliper-Turn`, and `X-Caliper-Preview` headers. No other header reaches the command layer or journal. The server logs no token, and the start line shows your session token only when the app made it ([Token File](#token-file)). Every response sends `Cache-Control: no-store` and `X-Content-Type-Options: nosniff`. Only the MCP connection stays open after its response.
 
-**Viewer token.** A request with the viewer token may only call `GET /v0/blueprint`, `GET` the three view files, `GET /v0/audio`, the exchange of a [browser session](#browser-session) link, and `POST /v0/commands/{name}` for `blueprint.get`, `instrument.list`, `panel.data`, `page.snapshot` and `events.wait`. The viewer must specify a job ID for `events.wait`. It can read only the events of an `instrument.list` job from the viewer origin. The HTTP interface refuses every other route with 403, stream routes included. Its commands run from origin `viewer`, and the server refuses any `X-Caliper-Origin` other than `viewer` with 400. The command layer runs only read-only commands from that origin and refuses others with `command.not_allowed`.
+**Viewer token.** A request with the viewer token may only call `GET /v0/blueprint`, `GET` the three view files, `GET /v0/audio`, the exchange of a [browser session](#browser-session) link, and `POST /v0/commands/{name}` for the commands that [Command Callers](../reference/mcp-commands.md#command-callers) lists. The viewer must specify a job ID for `events.wait`. It can read only the events of an `instrument.list` job from the viewer origin. The HTTP interface refuses every other route with 403, stream routes included. Its commands run from origin `viewer`, and the server refuses any `X-Caliper-Origin` other than `viewer` with 400. The command layer runs only read-only commands from that origin and refuses others with `command.not_allowed`.
 
 ### Browser Session
 
 The browser session has three tokens, and the app holds one browser session at most:
 
 - The launch code of the Open in browser link opens `GET /v0/blueprint`, which does not use it up, and `POST /v0/session`, which uses it up.
-- The browser session token runs from origin `ui`, as the app's own UI does. It comes only in the `Authorization` header. Thus the page keeps it in its memory and never puts it in an address. It runs only the commands of the app's own instrument page, project tabs and review cards, and the run commands, listed below. It also reads `GET /v0/approvals/{id}`, `GET /v0/audio` and the page, and it ends its session with `DELETE /v0/session`.
+- The browser session token runs from origin `ui`, as the app's own UI does. It comes only in the `Authorization` header. Thus the page keeps it in its memory and never puts it in an address. It runs only the commands of the app's own instrument page, project tabs and review cards, and the run commands. It also reads `GET /v0/approvals/{id}`, `GET /v0/audio` and the page, and it ends its session with `DELETE /v0/session`.
 - The asset token opens only the three view files, in the query of their addresses.
 
 Every other route and command is refused with 403, and the stream refuses all three tokens. When a request with one of them carries an `Origin` header, it must be the server itself (`http://127.0.0.1:<port>` or `http://localhost:<port>`), not another loopback page. The session ends, and its tokens answer 401 on every route at once, in these cases:
@@ -135,19 +135,7 @@ Every other route and command is refused with 403, and the stream refuses all th
 
 A command that waited for the frame thread when the session ended is refused with 401. A page that vanishes without an unload keeps the session until one of the other cases, but its token was in that page's memory only. A reloaded page shows Access refused, and it says to open the page again with Open in browser. The app has no control that takes the page back from the browser.
 
-The browser session token runs these commands, which match what the app's own UI writes or reads:
-
-| Family | Commands |
-|---|---|
-| Transport and cursor | `cursor.get`, `cursor.set`, `cursor.step` |
-| Session events | [`events.wait`](run-control-and-events.md#events), `job.cancel` |
-| Attachment | `app.detach` |
-| Run controls | `run.state`, `run.pause`, `run.set_param`, `run.action` |
-| State, controls and picks | `state.get`, `state.set`, `control.set`, `selection.get`, `selection.set` |
-| Page data and piece evaluations | `blueprint.get`, `panel.data`, `page.snapshot`, `run.eval` |
-| Run commands | `run.list`, `run.start`, `run.fork`, `run.stop` |
-| Project tabs | `instrument.list`, `instrument.open` |
-| Review cards | `approval.decide`, `approval.cancel`, `approval.result` |
+The browser session token runs the commands that match what the app's own UI writes or reads. [Command Callers](../reference/mcp-commands.md#command-callers) lists them from the command table.
 
 The app window and the browser session submit `app.detach` to release the live attachment.
 The optional `attachment` argument is the ID from the `app` event.
@@ -270,7 +258,9 @@ Only a connection opened with your session token may send controls. As with `cal
 
 ### `GET /v0/commands`
 
-Returns the command layer descriptor table, from which the generated [MCP Command Reference](../reference/mcp-commands.md) comes. Each entry gives a summary, examples and JSON Schemas for the arguments and the result. A [command job](run-control-and-events.md#command-jobs) also has a schema for its final output. It also flags whether the command mutates, is destructive, runs on the frame thread, or allows agents (`agents`). Its `effect` controls mode treatment: `read` for reads and proposals, `edit` for open blueprint edits, `run` for commands that act on a run, and `change` for other state changes.
+The endpoint returns the command descriptors. The registry supplies these descriptors and the [MCP Command Reference](../reference/mcp-commands.md).
+The reference gives the nested keys, limits and stated refusal codes for each command.
+Each entry gives a summary, examples and JSON Schemas for the arguments and the result. A [command job](run-control-and-events.md#command-jobs) also has a schema for its final output. It also flags whether the command mutates, is destructive, runs on the frame thread, or allows agents (`agents`). Its `effect` controls mode treatment: `read` for reads and proposals, `edit` for open blueprint edits, `run` for commands that act on a run, and `change` for other state changes.
 
 `caliper-mcp` and `caliper-agent` build their tool lists from this table. For the token in `api.json` or an agent token, the table omits commands with `agents` false, which [Session-Only Commands](../reference/mcp-commands.md#session-only-commands) lists. The command layer refuses those tokens with `command.not_allowed`, and an agent reverts changes through ordinary edits instead.
 
@@ -423,7 +413,7 @@ The frame part holds panel data, state and control values, picks, the cursor, re
 
 The optional `frame.workspace_generation` is an opaque identifier for the workspace session. It stays the same across tab changes and changes when the app opens a new workspace session. The frame version includes this identifier. A frame from an earlier app can omit the identifier. A source or slot with an evaluation can carry `evaluation_id` and `parent_evaluation`.
 
-[Session-Only Commands](../reference/mcp-commands.md#session-only-commands) lists the arguments. A request reads the open instrument or a named instrument. The page sends the versions that it has, and the response omits each part whose version did not change. The page can also ask for its own held step or for the latest publication. The frame echoes that step as `page_step`. When retained steps exist, the app clamps a held step to the current retained range. The request leaves the app cursor unchanged.
+The [page snapshot reference](../reference/mcp-commands.md#pagesnapshot) lists the arguments. A request reads the open instrument or a named instrument. The page sends the versions that it has, and the response omits each part whose version did not change. The page can also ask for its own held step or for the latest publication. The frame echoes that step as `page_step`. When retained steps exist, the app clamps a held step to the current retained range. The request leaves the app cursor unchanged.
 
 For a saved instrument that is not open in the app, `open_in_app` is false. The response includes the saved blueprint, its pinned workspace pieces, and panel data as `panel.data` reads it. It excludes session values, picks, cursor, kept steps, resources, run data, and notices.
 
