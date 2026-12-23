@@ -7,6 +7,8 @@
 #include <imgui_internal.h>
 #include <nlohmann/json.hpp>
 
+#include <cfloat>
+#include <cmath>
 #include <filesystem>
 #include <string>
 
@@ -52,6 +54,15 @@ struct HeadlessFontContext {
     }
 };
 
+// The kerning of a pair is its GPOS value in font units over the hhea height, 1000 units in this font. The product and
+// this check round three times, each by at most half of FLT_EPSILON.
+void check_kern(char left, char right, int units) {
+    CAPTURE(left);
+    CAPTURE(right);
+    const float want = static_cast<float>(units) / 1000.0f;
+    CHECK(std::fabs(sternbild::display_kern(left, right) - want) <= 1.5f * FLT_EPSILON * std::fabs(want));
+}
+
 }  // namespace
 
 TEST_CASE("sternbild_fonts: Caliper Display loads with GPOS PairPos kerning") {
@@ -64,23 +75,23 @@ TEST_CASE("sternbild_fonts: Caliper Display loads with GPOS PairPos kerning") {
     REQUIRE(sternbild::load_fonts(paths));
     REQUIRE(sternbild::fonts().display != nullptr);
 
-    // Every kerning pair in "CALIPER", normalized by hhea height (1000).
-    CHECK(sternbild::display_kern('C', 'A') == doctest::Approx(-0.039f));
-    CHECK(sternbild::display_kern('A', 'L') == doctest::Approx(-0.021f));
-    CHECK(sternbild::display_kern('L', 'I') == doctest::Approx(-0.019f));
-    CHECK(sternbild::display_kern('I', 'P') == doctest::Approx(-0.014f));
-    CHECK(sternbild::display_kern('P', 'E') == doctest::Approx(-0.006f));
-    CHECK(sternbild::display_kern('E', 'R') == doctest::Approx(-0.016f));
+    // Every kerning pair in "CALIPER".
+    check_kern('C', 'A', -39);
+    check_kern('A', 'L', -21);
+    check_kern('L', 'I', -19);
+    check_kern('I', 'P', -14);
+    check_kern('P', 'E', -6);
+    check_kern('E', 'R', -16);
 
     // Representative additional pairs from CaliperDisplay-Regular.otf.
-    CHECK(sternbild::display_kern('A', 'V') == doctest::Approx(-0.040f));
-    CHECK(sternbild::display_kern('T', 'A') == doctest::Approx(-0.044f));
-    CHECK(sternbild::display_kern('P', 'A') == doctest::Approx(-0.042f));
+    check_kern('A', 'V', -40);
+    check_kern('T', 'A', -44);
+    check_kern('P', 'A', -42);
 
     // Unkerned and unmapped pairs return 0.
-    CHECK(sternbild::display_kern('C', 'C') == doctest::Approx(0.0f));
-    CHECK(sternbild::display_kern('I', 'I') == doctest::Approx(0.0f));
-    CHECK(sternbild::display_kern(0x10FFFFu, 'A') == doctest::Approx(0.0f));
+    CHECK(sternbild::display_kern('C', 'C') == 0.0f);
+    CHECK(sternbild::display_kern('I', 'I') == 0.0f);
+    CHECK(sternbild::display_kern(0x10FFFFu, 'A') == 0.0f);
 
     // Masthead renders cleanly with Caliper Display at 0 tracking + GPOS kerning,
     // advancing the cursor by mark + gap + kerned wordmark + trailing gap.
@@ -105,7 +116,9 @@ TEST_CASE("sternbild_fonts: Caliper Display loads with GPOS PairPos kerning") {
         sternbild::tokens::app::mark + sternbild::tokens::space::s2 +
         unkerned_word + kern_sum + sternbild::metric::gap;
     CHECK(kern_sum < 0.0f);
-    CHECK((x_after - x_before) == doctest::Approx(expected_advance).epsilon(0.02));
+    // Both sides add the same terms in another order: fewer than 64 float operations, each within half of FLT_EPSILON
+    // of the cursor position.
+    CHECK(std::fabs((x_after - x_before) - expected_advance) <= 32.0f * FLT_EPSILON * x_after);
 }
 
 TEST_CASE("sternbild_fonts: missing display font clears GPOS kerning and falls back to UI face") {
@@ -113,14 +126,14 @@ TEST_CASE("sternbild_fonts: missing display font clears GPOS kerning and falls b
     sternbild::FontPaths with_display = sternbild::default_font_paths();
     REQUIRE(sternbild::load_fonts(with_display));
     REQUIRE(sternbild::fonts().display != nullptr);
-    CHECK(sternbild::display_kern('C', 'A') == doctest::Approx(-0.039f));
+    check_kern('C', 'A', -39);
 
     sternbild::FontPaths no_display = with_display;
     no_display.display_font.clear();
     REQUIRE(sternbild::load_fonts(no_display));
     CHECK(sternbild::fonts().display == nullptr);
-    CHECK(sternbild::display_kern('C', 'A') == doctest::Approx(0.0f));
-    CHECK(sternbild::display_kern('A', 'L') == doctest::Approx(0.0f));
+    CHECK(sternbild::display_kern('C', 'A') == 0.0f);
+    CHECK(sternbild::display_kern('A', 'L') == 0.0f);
 
     sternbild::apply_style();
     ImGui::NewFrame();

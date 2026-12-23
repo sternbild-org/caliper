@@ -25,12 +25,16 @@ const double kWidths[] = {160, 201, 333, 640, 1000, 1920, 2560, 4000};
 
 double p10(int k) { return std::pow(10.0, double(k)); }
 
+// The round-off of a length m x 10^k, of its quotient with the units per pixel and of its product with a share:
+// at most 8 IEEE 754 float64 operations, each within half of DBL_EPSILON.
+constexpr double kRoundOff = 4.0 * DBL_EPSILON;
+
 // The leading digit and the power of ten of a length that is 1, 2 or 5 x 10^k, or 0 when it is not.
 int leading(double len, int* k_out) {
-    const int k = int(std::floor(std::log10(len) + 1e-9));
+    const int k = int(std::floor(std::log10(len) + 1e-9));   // a power of ten can fall just below its exponent
     for (int m : {1, 2, 5}) {
         const double want = k >= 0 ? m * p10(k) : m / p10(-k);
-        if (std::fabs(len - want) <= 1e-12 * want) {
+        if (std::fabs(len - want) <= kRoundOff * want) {
             *k_out = k;
             return m;
         }
@@ -53,13 +57,15 @@ TEST_CASE("scale bar: the longest of 1, 2 and 5 x 10^k within a fifth of the wid
                 const int d = leading(len, &k);
                 CHECK(d != 0);
                 const double px = len / upp;
-                CHECK(px <= w * kScaleBarShare * (1 + 1e-12));
+                CHECK(px <= w * kScaleBarShare * (1 + kRoundOff));
                 // The next length up does not fit: 2 after 1, 5 after 2, 10 after 5.
                 const double next = d == 1 ? 2 * len : d == 2 ? 2.5 * len : 2 * len;
-                CHECK(next / upp > w * kScaleBarShare * (1 - 1e-12));
+                CHECK(next / upp > w * kScaleBarShare * (1 - kRoundOff));
                 const double share = px / w;
-                CHECK(share >= 0.08 * (1 - 1e-12));
-                CHECK(share <= 0.20 * (1 + 1e-12));
+                // The next length is at most 2.5 times this one, so the bar takes at least kScaleBarShare / 2.5
+                // of the width.
+                CHECK(share >= kScaleBarShare / 2.5 * (1 - kRoundOff));
+                CHECK(share <= kScaleBarShare * (1 + kRoundOff));
                 ++cases;
             }
     CHECK(cases == 19 * 6 * 8);
@@ -126,7 +132,8 @@ TEST_CASE("scale bar: the label takes SI prefixes for m, s and g and writes othe
             const double n = std::atof(t.c_str());
             INFO(t);
             CHECK(n > 0);
-            if (e > -8 && e < 3) CHECK((n >= 0.01 && n < 1000));   // between nm and km
+            // scale_bar_label keeps a prefixed number from 0.01 to below 1,000 between nm and km (scale_bar.h).
+            if (e > -8 && e < 3) CHECK((n >= 0.01 && n < 1000));
         }
 }
 

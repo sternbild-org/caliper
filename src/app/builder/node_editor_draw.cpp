@@ -5,6 +5,7 @@
 
 #include "runtime/blueprint_runtime/blueprint_live_host.h"
 #include "runtime/blueprint_runtime/blueprint_runtime.h"
+#include "runtime/ui/control_press.h"
 #include "runtime/ui/sternbild_theme.h"
 
 #include <imgui.h>
@@ -319,7 +320,7 @@ struct InlineButtonState {
 
 // Draws a compact square-cornered inline interactive button using ImGui::InvisibleButton
 // in normal cursor flow (zero SetCursorPos calls -> zero ImGui 1.92 cursor warnings).
-InlineButtonState draw_node_live_button(ImDrawList* dl, const BlueprintLook& look, ImFont* font, float font_size,
+InlineButtonState draw_node_live_button(const std::string& name, ImDrawList* dl, const BlueprintLook& look, ImFont* font, float font_size,
                                         const char* id, float width, float height, const std::string& label,
                                         bool active_state, bool enabled, bool center_text = true,
                                         const std::string& right_hint = {}) {
@@ -330,7 +331,7 @@ InlineButtonState draw_node_live_button(ImDrawList* dl, const BlueprintLook& loo
     st.rect = ImRect(ImGui::GetItemRectMin(), ImGui::GetItemRectMax());
     st.hovered = ImGui::IsItemHovered();
     st.active = ImGui::IsItemActive();
-    st.clicked = enabled && raw_click;
+    st.clicked = enabled && caliper_ui::pressed(name, raw_click);
 
     ImU32 fill = active_state ? sternbild::col::selection_surface : look.ground;
     ImU32 outline = !enabled ? look.rule_faint : active_state ? sternbild::col::live_mark : look.rule;
@@ -600,7 +601,8 @@ NodeEditorBarResult draw_node_editor_mode_bar(const BlueprintRect& canvas_rect, 
 
     const float cw = mode_button_width(look, "Canvas");
     const ImRect cr(v2(x, btn_top), v2(x + cw, btn_bot));
-    if (mode_button(look, "##node_editor.canvas", cr, "Canvas", !graph_mode, "Switch to Canvas view")) {
+    if (caliper_ui::pressed("bar:canvas", mode_button(look,
+            "##node_editor.canvas", cr, "Canvas", !graph_mode, "Switch to Canvas view"))) {
         res.set_graph_mode = true;
         res.next_graph_mode = false;
     }
@@ -609,7 +611,8 @@ NodeEditorBarResult draw_node_editor_mode_bar(const BlueprintRect& canvas_rect, 
 
     const float gw = mode_button_width(look, "Graph");
     const ImRect gr(v2(x, btn_top), v2(x + gw, btn_bot));
-    if (mode_button(look, "##node_editor.graph", gr, "Graph", graph_mode, "Switch to Node Graph view")) {
+    if (caliper_ui::pressed("bar:graph", mode_button(look,
+            "##node_editor.graph", gr, "Graph", graph_mode, "Switch to Node Graph view"))) {
         res.set_graph_mode = true;
         res.next_graph_mode = true;
     }
@@ -619,7 +622,8 @@ NodeEditorBarResult draw_node_editor_mode_bar(const BlueprintRect& canvas_rect, 
     if (graph_mode) {
         const float aw = mode_button_width(look, "+ Add");
         const ImRect ar(v2(x, btn_top), v2(x + aw, btn_bot));
-        if (mode_button(look, "##node_editor.add", ar, "+ Add", false, "Add a node to the blueprint")) {
+        if (caliper_ui::pressed("graph:add", mode_button(look,
+                "##node_editor.add", ar, "+ Add", false, "Add a node to the blueprint"))) {
             res.open_add_menu = true;
         }
         items["graph:add"] = sr(ar);
@@ -627,10 +631,10 @@ NodeEditorBarResult draw_node_editor_mode_bar(const BlueprintRect& canvas_rect, 
 
         const float alw = mode_button_width(look, "Auto Layout");
         const ImRect alr(v2(x, btn_top), v2(x + alw, btn_bot));
-        if (mode_button(look, "##node_editor.auto_layout", alr, "Auto Layout", false,
+        if (caliper_ui::pressed("graph:auto_layout", mode_button(look, "##node_editor.auto_layout", alr, "Auto Layout", false,
                         has_saved_layout ? "Arrange graph with Sugiyama layered layout and clear saved positions"
                                          : "Arrange and frame graph with Sugiyama layered layout",
-                        true)) {
+                        true))) {
             if (has_saved_layout) res.auto_layout = true;
             else res.reset_view = true;
         }
@@ -640,8 +644,9 @@ NodeEditorBarResult draw_node_editor_mode_bar(const BlueprintRect& canvas_rect, 
         const float rw = mode_button_width(look, "Reset View");
         const float right_edge = bar.Max.x - pad_x;
         const ImRect rr_btn(v2(std::max(x, right_edge - rw), btn_top), v2(right_edge, btn_bot));
-        if (rr_btn.Min.x >= x && mode_button(look, "##node_editor.reset_view", rr_btn, "Reset View", false,
-                                             "Fit graph camera pan")) {
+        if (rr_btn.Min.x >= x && caliper_ui::pressed("graph:reset_view", mode_button(look,
+                "##node_editor.reset_view", rr_btn, "Reset View", false,
+                                             "Fit graph camera pan"))) {
             res.reset_view = true;
         }
         items["graph:reset_view"] = sr(rr_btn);
@@ -1161,7 +1166,7 @@ void draw_node_editor_graph(NodeEditorState& state, const caliper_builder::bluep
 
                         if (bp_state->type == caliper_builder::blueprint::StateType::boolean) {
                             const bool cur_b = cur_val.is_boolean() ? cur_val.get<bool>() : false;
-                            const auto btn = draw_node_live_button(
+                            const auto btn = draw_node_live_button("graph:live:" + node.key + ":toggle",
                                 ndl, look, mono_font, look.small_size, "##live.toggle", inner_w, live_ctrl_h,
                                 cur_b ? "true" : "false", cur_b, true, false, cur_b ? "ON" : "OFF");
                             items["graph:live:" + node.key + ":toggle"] = sr(btn.rect);
@@ -1180,7 +1185,7 @@ void draw_node_editor_graph(NodeEditorState& state, const caliper_builder::bluep
                                 }
                             }
                             const std::size_t next_idx = (idx + 1) % bp_state->choices.size();
-                            const auto btn = draw_node_live_button(
+                            const auto btn = draw_node_live_button("graph:live:" + node.key + ":cycle",
                                 ndl, look, mono_font, look.small_size, "##live.cycle", inner_w, live_ctrl_h, val_str,
                                 false, bp_state->choices.size() > 1, false, ">");
                             items["graph:live:" + node.key + ":cycle"] = sr(btn.rect);
@@ -1202,7 +1207,8 @@ void draw_node_editor_graph(NodeEditorState& state, const caliper_builder::bluep
                             const float step_w = std::round(22.0f * s);
                             const float val_w = std::max(24.0f * s, inner_w - 2.0f * step_w - 2.0f * gap_btn);
                             const bool multi = bp_state->choices.size() > 1;
-                            const auto prev_b = draw_node_live_button(ndl, look, mono_font, look.small_size,
+                            const auto prev_b = draw_node_live_button("graph:live:" + node.key + ":prev",
+                                    ndl, look, mono_font, look.small_size,
                                                                       "##live.prev", step_w, live_ctrl_h, "<", false,
                                                                       multi);
                             items["graph:live:" + node.key + ":prev"] = sr(prev_b.rect);
@@ -1211,7 +1217,8 @@ void draw_node_editor_graph(NodeEditorState& state, const caliper_builder::bluep
                             draw_node_live_badge(ndl, look, mono_font, look.small_size, val_w, live_ctrl_h, 0, false,
                                                  look.text, look.rule, look.deep, val_str, &vr);
                             ImGui::SameLine(0.0f, gap_btn);
-                            const auto next_b = draw_node_live_button(ndl, look, mono_font, look.small_size,
+                            const auto next_b = draw_node_live_button("graph:live:" + node.key + ":next",
+                                    ndl, look, mono_font, look.small_size,
                                                                       "##live.next", step_w, live_ctrl_h, ">", false,
                                                                       multi);
                             items["graph:live:" + node.key + ":next"] = sr(next_b.rect);
@@ -1237,7 +1244,8 @@ void draw_node_editor_graph(NodeEditorState& state, const caliper_builder::bluep
                             const float step_w = std::round(22.0f * s);
                             const float val_w = std::max(24.0f * s, inner_w - 2.0f * step_w - 2.0f * gap_btn);
 
-                            const auto dec_b = draw_node_live_button(ndl, look, mono_font, look.small_size,
+                            const auto dec_b = draw_node_live_button("graph:live:" + node.key + ":dec",
+                                    ndl, look, mono_font, look.small_size,
                                                                      "##live.dec", step_w, live_ctrl_h, "-", false,
                                                                      step_info.can_dec);
                             items["graph:live:" + node.key + ":dec"] = sr(dec_b.rect);
@@ -1246,7 +1254,8 @@ void draw_node_editor_graph(NodeEditorState& state, const caliper_builder::bluep
                             draw_node_live_badge(ndl, look, mono_font, look.small_size, val_w, live_ctrl_h, 0, false,
                                                  look.text, look.rule, look.deep, val_str, &vr);
                             ImGui::SameLine(0.0f, gap_btn);
-                            const auto inc_b = draw_node_live_button(ndl, look, mono_font, look.small_size,
+                            const auto inc_b = draw_node_live_button("graph:live:" + node.key + ":inc",
+                                    ndl, look, mono_font, look.small_size,
                                                                      "##live.inc", step_w, live_ctrl_h, "+", false,
                                                                      step_info.can_inc);
                             items["graph:live:" + node.key + ":inc"] = sr(inc_b.rect);
@@ -1319,7 +1328,8 @@ void draw_node_editor_graph(NodeEditorState& state, const caliper_builder::bluep
                             const float gap_btn = std::round(4.0f * s);
                             const float step_w = std::round(22.0f * s);
                             const float val_w = std::max(24.0f * s, inner_w - 2.0f * step_w - 2.0f * gap_btn);
-                            const auto dec_b = draw_node_live_button(ndl, look, mono_font, look.small_size,
+                            const auto dec_b = draw_node_live_button("graph:live:" + node.key + ":dec",
+                                    ndl, look, mono_font, look.small_size,
                                                                      "##live.cdec", step_w, live_ctrl_h, "-", false,
                                                                      step_info.can_dec);
                             items["graph:live:" + node.key + ":dec"] = sr(dec_b.rect);
@@ -1328,7 +1338,8 @@ void draw_node_editor_graph(NodeEditorState& state, const caliper_builder::bluep
                             draw_node_live_badge(ndl, look, mono_font, look.small_size, val_w, live_ctrl_h, 0, false,
                                                  look.text, look.rule, look.deep, val_str, &vr);
                             ImGui::SameLine(0.0f, gap_btn);
-                            const auto inc_b = draw_node_live_button(ndl, look, mono_font, look.small_size,
+                            const auto inc_b = draw_node_live_button("graph:live:" + node.key + ":inc",
+                                    ndl, look, mono_font, look.small_size,
                                                                      "##live.cinc", step_w, live_ctrl_h, "+", false,
                                                                      step_info.can_inc);
                             items["graph:live:" + node.key + ":inc"] = sr(inc_b.rect);
@@ -1353,7 +1364,7 @@ void draw_node_editor_graph(NodeEditorState& state, const caliper_builder::bluep
                                 btn_label = pausing ? "Stop" : active_btn ? "Resume" : "Pause";
                             }
                             const bool enabled = tgt && blueprint_button_disabled_reason(*tgt, live->run).empty();
-                            const auto btn = draw_node_live_button(
+                            const auto btn = draw_node_live_button("graph:live:" + node.key + ":trigger",
                                 ndl, look, mono_font, look.small_size, "##live.trigger", inner_w, live_ctrl_h,
                                 btn_label, active_btn, enabled, true);
                             items["graph:live:" + node.key + ":trigger"] = sr(btn.rect);
