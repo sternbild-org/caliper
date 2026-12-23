@@ -191,6 +191,11 @@ The drain moves the writer into the input tuple when it grants the claim.
 A query gets a separate read connection.
 The app can accept other commands and draw the open document during the job.
 
+The session reads the first loader catalog when it opens the workspace.
+After a change, the writer reads the recipes and source descriptions on its worker thread.
+The drain publishes both lists when it applies the reply.
+The catalog, blueprint checks and approval rules read this version without a database query.
+
 ### Resource Claims
 
 A resource is a thing that two pieces of work cannot use together.

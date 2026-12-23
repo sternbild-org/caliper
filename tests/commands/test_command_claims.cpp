@@ -4,6 +4,7 @@
 // returns while a leg is still held proves that the drain did not wait for
 // the worker.
 #include "core/session/tests/helpers.h"
+#include <core/session/frame_snapshot.h>
 
 #include <deque>
 #include <functional>
@@ -204,6 +205,33 @@ TEST_CASE("an undo of an import is a job that holds the history until its reply"
         CHECK(bench.session->store().sources().size() == 1);
         CHECK(bench.history().at("undo").size() == 1);
     }
+}
+
+TEST_CASE("a frame keeps the published catalog until the drain applies a loader deletion") {
+    Bench bench("catalog-deletion");
+    REQUIRE(bench.submit("blueprint.new").ok);
+    const auto import = bench.job("data.import", {{"paths", {"points.csv"}}});
+    bench.run_leg();
+    REQUIRE(bench.end(import).ok);
+    const auto frame = bench.session->publish_frame();
+    REQUIRE(frame->page);
+    const auto revision = frame->page->catalog_revision;
+    const auto removal = bench.job("loader.delete", {{"id", "points"}});
+    REQUIRE(bench.legs.size() == 1);
+    CHECK(bench.submit("catalog.list").result.at("entries").size() == 1);
+    CHECK(bench.session->publish_frame()->page->catalog_revision == revision);
+    auto remove = std::move(bench.legs.front());
+    bench.legs.pop_front();
+    remove();
+    // The writer removed the table. Its reply still waits for the drain.
+    CHECK(bench.session->store().sources().empty());
+    CHECK(bench.session->catalog().describe("table:points").entry.has_value());
+    bench.session->queue().drain();
+    REQUIRE(bench.end(removal).ok);
+    CHECK(bench.submit("loader.list").result.at("loaders").empty());
+    CHECK(bench.submit("catalog.list").result.at("entries").empty());
+    CHECK(bench.session->publish_frame()->page->catalog_revision != revision);
+    CHECK(frame->page->catalog_revision == revision);
 }
 
 TEST_CASE("an undo during a loader job gets command.busy and does not wait") {

@@ -385,14 +385,13 @@ struct Session::Impl {
     struct LoaderWork;
     CommandOutput loader_job(const CommandContext&, CommandOutput (LoaderWork::*)(const CommandInvocation&), bool);
     static nlohmann::json run_outputs(const RunResult& r);
-    std::map<std::string, std::vector<std::string>> outputs_by_loader();
     CommandOutput catalog_list(const CommandContext& ctx);
     CommandOutput catalog_describe(const CommandContext& ctx);
     CommandOutput catalog_sample(const CommandContext& ctx);
     CommandOutput data_query(const CommandContext& ctx);
     static UndoRecord made_loaders_undo(std::vector<MadeLoader> made);
     CommandOutput data_import(const CommandContext& ctx);
-    nlohmann::json loader_summary(const LoaderRecord& r,
+    nlohmann::json loader_summary(const StoreWriter::LoaderGet& got,
                                   const std::map<std::string, std::vector<std::string>>& outputs);
     CommandOutput loader_list(const CommandContext& ctx);
     CommandOutput loader_describe(const CommandContext& ctx);

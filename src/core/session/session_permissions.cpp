@@ -159,8 +159,9 @@ bool Session::Impl::starts_run(const std::string& name) { return name == "run.st
 // or loader.create or loader.update of one with run set.
 bool Session::Impl::runs_python(const CommandInvocation& inv) {
     if (inv.name == "loader.run") {
-        LoaderStore::LoaderGet got = store->get(str_arg(inv.args, "id"));
-        return !got.error && is_python(got.loader);
+        const auto current = provider->snapshot();
+        const auto it = current->loaders.find(str_arg(inv.args, "id"));
+        return it != current->loaders.end() && !it->second.error && is_python(it->second.loader);
     }
     if ((inv.name == "loader.create" || inv.name == "loader.update") && bool_arg(inv.args, "run", false)) {
         LoaderParse p = parse_loader(str_arg(inv.args, "text"));

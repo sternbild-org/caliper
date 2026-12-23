@@ -161,6 +161,8 @@ public:
     };
     LoaderGet get(const std::string& id);
     std::vector<LoaderRecord> list();
+    // All outputs after the last write, in catalog order.
+    std::vector<LoadedSource> sources();
     std::vector<LoadedSource> sources_of(const std::string& loader_id);
 
 private:
