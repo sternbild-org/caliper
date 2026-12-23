@@ -23,6 +23,15 @@ class CodeLookupTest(unittest.TestCase):
         # macOS puts its temporary folder behind a symbolic link. The command also resolves the checkout.
         self.root = Path(folder.name).resolve()
 
+    def run_command(self, *arguments):
+        output = io.StringIO()
+        with patch.object(sys, "argv", ["code_lookup.py", *map(str, arguments)]), contextlib.redirect_stdout(output):
+            try:
+                lookup.main()
+            except SystemExit as end:
+                return end.code, output.getvalue()
+        return 0, output.getvalue()
+
     def test_checkout_uses_the_files_worktree(self):
         (self.root / ".git").touch()
         self.assertEqual(lookup.checkout(self.root / "src/core/session/session.cpp"), self.root)
@@ -118,6 +127,18 @@ class CodeLookupTest(unittest.TestCase):
             rows = list(lookup.diagnose(server, {}, self.root, source, includes=True))
         self.assertEqual([r["code"] for r in rows], ["missing-includes", "unused-includes"])
 
+    def test_a_file_with_an_error_ends_diagnose_with_status_one(self):
+        source = self.root / "test.py"
+        source.write_text("x: int = ''\n")
+        (self.root / ".git").touch()
+        issue = {"range": {"start": {"line": 0, "character": 9}}, "message": "message"}
+        for severity, status in ((1, 1), (2, 0)):
+            server = lookup.Server(None)
+            server.diagnostics[source.as_uri()] = [dict(issue, severity=severity)]
+            with self.subTest(severity=severity), patch.object(lookup, "session") as session:
+                session.return_value.__enter__.return_value = server, {}
+                self.assertEqual(self.run_command("diagnose", source)[0], status)
+
     def test_position_without_a_symbol_is_no_empty_result(self):
         source = self.root / "test.cpp"
         source.write_text("  // blank\n")
@@ -142,16 +163,9 @@ class CodeLookupTest(unittest.TestCase):
             return [declaration] if params["context"]["includeDeclaration"] else []
 
         def unused(line):
-            output = io.StringIO()
-            with patch.object(lookup, "session") as session, patch.object(lookup.Server, "request", reply), \
-                    patch.object(sys, "argv", ["code_lookup.py", "unused", str(source), str(line), "6"]), \
-                    contextlib.redirect_stdout(output):
+            with patch.object(lookup, "session") as session, patch.object(lookup.Server, "request", reply):
                 session.return_value.__enter__.return_value = lookup.Server(None), {}
-                try:
-                    lookup.main()
-                except SystemExit as end:
-                    return end.code, output.getvalue()
-            return 0, output.getvalue()
+                return self.run_command("unused", source, line, 6)
 
         status, output = unused(1)
         self.assertEqual(status, 1)

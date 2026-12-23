@@ -542,7 +542,8 @@ def main():
         print(f"{len(rows)} locations in {len({row['path'] for row in rows})} files")
     if others:
         print(others, file=sys.stderr if args.json else sys.stdout)
-    if args.command == "unused" and (rows or others):
+    if args.command == "unused" and (rows or others) or \
+            args.command == "diagnose" and any(row["severity"] == "error" for row in rows):
         sys.exit(1)
 
 
