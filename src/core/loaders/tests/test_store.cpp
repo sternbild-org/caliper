@@ -10,6 +10,7 @@
 #include <filesystem>
 
 #include "core/loaders/db.h"
+#include "core/loaders/tests/store_fixture.h"
 #include "core/loaders/tests/test_formats.h"
 
 #define STB_IMAGE_WRITE_STATIC
@@ -42,11 +43,8 @@ void write_parquet(const std::string& dir, const std::string& file, const std::s
     REQUIRE_MESSAGE(e.ok(), e.message);
 }
 
-std::unique_ptr<LoaderStore> open_store(const std::string& ws) {
-    StoreOpen o = LoaderStore::open(ws);
-    REQUIRE_MESSAGE(o.error.ok(), o.error.code << ": " << o.error.message);
-    return std::move(o.store);
-}
+using store_test::open_store;
+using store_test::TestStore;
 
 const LoadedSource* find(const std::vector<LoadedSource>& v, const std::string& id) {
     for (const LoadedSource& s : v) {
@@ -55,8 +53,8 @@ const LoadedSource* find(const std::vector<LoadedSource>& v, const std::string& 
     return nullptr;
 }
 
-RunResult run_ok(LoaderStore& store, const std::string& id) {
-    RunResult r = store.run(id);
+RunResult run_ok(TestStore& store, const std::string& id) {
+    RunResult r = store.writer.run(id);
     REQUIRE_MESSAGE(r.error.ok(), id << ": " << r.error.code << " " << r.error.where << ": " << r.error.message);
     return r;
 }
@@ -86,9 +84,9 @@ TEST_CASE("end to end: a Parquet file and a safetensors file become sources that
                                      return d;
                                  }()));
     {
-        std::unique_ptr<LoaderStore> store = open_store(ws);
-        std::vector<LoaderStore::ImportItem> items =
-            store->import_files({ws + "/data/metrics.parquet", ws + "/data/model.safetensors"});
+        TestStore store = open_store(ws);
+        std::vector<StoreWriter::ImportItem> items =
+            store.writer.import_files({ws + "/data/metrics.parquet", ws + "/data/model.safetensors"});
         REQUIRE(items.size() == 2);
         for (const auto& item : items) REQUIRE_MESSAGE(item.error.ok(), item.path << ": " << item.error.message);
         CHECK(items[0].loader_id == "metrics");
@@ -96,9 +94,9 @@ TEST_CASE("end to end: a Parquet file and a safetensors file become sources that
         CHECK(fs::exists(ws + "/loaders/metrics.loader.toml"));
         CHECK(fs::exists(ws + "/loaders/model.loader.toml"));
 
-        RunResult table = run_ok(*store, "metrics");
+        RunResult table = run_ok(store, "metrics");
         REQUIRE(table.sources.size() == 1);
-        RunResult tensors = run_ok(*store, "model");
+        RunResult tensors = run_ok(store, "model");
         CHECK(tensors.sources.size() == 2);
 
         LoaderStore::SourceGet t = store->describe("table:metrics");
@@ -143,7 +141,7 @@ TEST_CASE("end to end: a Parquet file and a safetensors file become sources that
         CHECK(q.rows == json::parse("[[10]]"));
     }
     {
-        std::unique_ptr<LoaderStore> store = open_store(ws);
+        TestStore store = open_store(ws);
         std::vector<LoadedSource> all = store->sources();
         CHECK(all.size() == 3);
         CHECK(find(all, "table:metrics"));
@@ -168,7 +166,7 @@ TEST_CASE("end to end: a Parquet file and a safetensors file become sources that
     fs::remove(ws + "/workspace.duckdb");
     fs::remove(ws + "/workspace.duckdb.wal");
     {
-        std::unique_ptr<LoaderStore> store = open_store(ws);
+        TestStore store = open_store(ws);
         CHECK(store->sources().size() == 3);
         LoaderStore::Sample s = store->sample("tensor:model_layers_0_attn");
         REQUIRE(s.error.ok());
@@ -177,13 +175,25 @@ TEST_CASE("end to end: a Parquet file and a safetensors file become sources that
     }
 }
 
+TEST_CASE("the store gives out its one writer again only after the holder returns it") {
+    StoreOpen opened = LoaderStore::open(fresh_dir("store_one_writer"));
+    REQUIRE(opened.error.ok());
+    auto writer = opened.store->take_writer();
+    REQUIRE(writer);
+    CHECK_FALSE(opened.store->take_writer());
+    // A read does not need the writer.
+    CHECK(opened.store->list().empty());
+    writer.reset();
+    CHECK(opened.store->take_writer());
+}
+
 TEST_CASE("save, get, run with SQL and transforms, and remove") {
     const std::string ws = fresh_dir("store_crud");
     write_text(ws + "/runs/a.csv", "step,loss\n0,2.0\n1,1.0\n");
     write_text(ws + "/runs/b.csv", "step,loss\n2,0.5\n");
     write_bytes(ws + "/w.npy", make_npy("{'descr': '<f4', 'fortran_order': False, 'shape': (2, 2), }",
                                         raw(std::vector<float>{1, 1, 1, 3})));
-    std::unique_ptr<LoaderStore> store = open_store(ws);
+    TestStore store = open_store(ws);
     Loader csv = loader_from(R"(caliper_loader = 0
 [loader]
 id = "runs"
@@ -196,12 +206,12 @@ sql = "SELECT step, loss FROM input WHERE step > 0;"
 name = "order"
 mode = "table"
 )");
-    REQUIRE(store->save(csv).ok());
+    REQUIRE(store.writer.save(csv).ok());
     LoaderStore::LoaderGet got = store->get("runs");
     REQUIRE(got.error.ok());
     CHECK(got.loader.to_json() == csv.to_json());
     CHECK(got.record.last_status == "never");
-    RunResult r = run_ok(*store, "runs");
+    RunResult r = run_ok(store, "runs");
     REQUIRE(r.sources.size() == 2);
     CHECK(find(r.sources, "table:late")->rows == 2);
     const LoadedSource* order = find(r.sources, "table:order");
@@ -213,7 +223,7 @@ mode = "table"
 
     // A third file appears in the view when the loader runs again.
     write_text(ws + "/runs/c.csv", "step,loss\n3,0.25\n");
-    run_ok(*store, "runs");
+    run_ok(store, "runs");
     CHECK(store->describe("table:late").source.rows == 3);
 
     Loader npy = loader_from(R"(caliper_loader = 0
@@ -230,8 +240,8 @@ name = "w_entropy"
   axis = 1
   fn = "entropy"
 )");
-    REQUIRE(store->save(npy).ok());
-    r = run_ok(*store, "w");
+    REQUIRE(store.writer.save(npy).ok());
+    r = run_ok(store, "w");
     const LoadedSource* raw_src = find(r.sources, "tensor:w_raw");
     const LoadedSource* ent = find(r.sources, "tensor:w_entropy");
     REQUIRE(raw_src);
@@ -246,24 +256,24 @@ name = "w_entropy"
     CHECK(t.tensor.element(0) == doctest::Approx(std::log(2.0)));
     CHECK(t.tensor.element(1) == doctest::Approx(-(0.25 * std::log(0.25) + 0.75 * std::log(0.75))));
 
-    REQUIRE(store->remove("w").ok());
+    REQUIRE(store.writer.remove("w").ok());
     CHECK_FALSE(fs::exists(ws + "/tensors/w_entropy.npy"));
     CHECK_FALSE(fs::exists(ws + "/loaders/w.loader.toml"));
     CHECK(store->describe("tensor:w_raw").error.code == "catalog.not_found");
-    REQUIRE(store->remove("runs").ok());
+    REQUIRE(store.writer.remove("runs").ok());
     CHECK_FALSE(store->query("SELECT * FROM late").error.ok());
     CHECK(store->sources().empty());
     CHECK(store->list().empty());
-    CHECK(store->remove("runs").code == "loader.not_found");
-    CHECK(store->run("runs").error.code == "loader.not_found");
+    CHECK(store.writer.remove("runs").code == "loader.not_found");
+    CHECK(store.writer.run("runs").error.code == "loader.not_found");
     CHECK(store->get("Bad Id").error.code == "loader.not_found");
 }
 
 TEST_CASE("a failed run keeps the previous sources and records the error") {
     const std::string ws = fresh_dir("store_fail");
     write_text(ws + "/m.csv", "step,loss\n0,1\n");
-    std::unique_ptr<LoaderStore> store = open_store(ws);
-    REQUIRE(store->save(loader_from(R"(caliper_loader = 0
+    TestStore store = open_store(ws);
+    REQUIRE(store.writer.save(loader_from(R"(caliper_loader = 0
 [loader]
 id = "m"
 [input]
@@ -273,9 +283,9 @@ name = "m_loss"
 mode = "table"
 sql = "SELECT loss FROM input"
 )")).ok());
-    run_ok(*store, "m");
+    run_ok(store, "m");
     write_text(ws + "/m.csv", "step,other\n0,1\n");
-    RunResult r = store->run("m");
+    RunResult r = store.writer.run("m");
     CHECK(r.error.code == "loader.sql");
     CHECK(store->describe("table:m_loss").error.ok());
     CHECK(store->query("SELECT count(*) FROM m_loss").rows == json::parse("[[1]]"));
@@ -285,7 +295,7 @@ sql = "SELECT loss FROM input"
     CHECK_FALSE(got.record.last_run_at.empty());
 
     // A loader whose SQL is not a SELECT fails the same way.
-    REQUIRE(store->save(loader_from(R"(caliper_loader = 0
+    REQUIRE(store.writer.save(loader_from(R"(caliper_loader = 0
 [loader]
 id = "bad"
 [input]
@@ -294,7 +304,7 @@ path = "m.csv"
 name = "bad_out"
 sql = "DROP TABLE m_loss"
 )")).ok());
-    r = store->run("bad");
+    r = store.writer.run("bad");
     CHECK(r.error.code == "loader.sql_not_select");
     CHECK(r.error.where == "output[0].sql");
     CHECK(store->query("SELECT count(*) FROM m_loss").rows == json::parse("[[1]]"));
@@ -303,15 +313,15 @@ sql = "DROP TABLE m_loss"
 TEST_CASE("source names belong to one loader") {
     const std::string ws = fresh_dir("store_clash");
     write_text(ws + "/a.csv", "x\n1\n");
-    std::unique_ptr<LoaderStore> store = open_store(ws);
+    TestStore store = open_store(ws);
     const std::string recipe = "caliper_loader = 0\n[loader]\nid = \"%\"\n[input]\npath = \"a.csv\"\n[[output]]\nname = \"same\"\n";
     for (const char* id : {"one", "two"}) {
         std::string text = recipe;
         text.replace(text.find('%'), 1, id);
-        REQUIRE(store->save(loader_from(text)).ok());
+        REQUIRE(store.writer.save(loader_from(text)).ok());
     }
-    run_ok(*store, "one");
-    RunResult r = store->run("two");
+    run_ok(store, "one");
+    RunResult r = store.writer.run("two");
     CHECK(r.error.code == "loader.source_exists");
     CHECK(store->describe("table:same").source.loader == "one");
 }
@@ -323,27 +333,27 @@ TEST_CASE("grants for files outside the workspace") {
     write_text(root + "/dropped/other.csv", "x\n9\n");
     write_text(root + "/folder/f.csv", "x\n5\n");
     {
-        std::unique_ptr<LoaderStore> store = open_store(ws);
+        TestStore store = open_store(ws);
         // A loader cannot name an outside file the user did not grant.
         Loader l = loader_from("caliper_loader = 0\n[loader]\nid = \"o\"\n[input]\npath = \"" + root +
                                "/dropped/other.csv\"\n[[output]]\nname = \"o\"\n");
-        CHECK(store->save(l).code == "loader.path_not_allowed");
-        CHECK(store->import_files({root + "/dropped/other.csv"}, false)[0].error.code == "loader.path_not_allowed");
+        CHECK(store.writer.save(l).code == "loader.path_not_allowed");
+        CHECK(store.writer.import_files({root + "/dropped/other.csv"}, false)[0].error.code == "loader.path_not_allowed");
         // Dropping a file grants it.
-        std::vector<LoaderStore::ImportItem> items = store->import_files({root + "/dropped/run.csv"});
+        std::vector<StoreWriter::ImportItem> items = store.writer.import_files({root + "/dropped/run.csv"});
         REQUIRE(items[0].error.ok());
         CHECK(store->granted_files() == std::vector<std::string>{fs::canonical(root + "/dropped/run.csv").string()});
-        RunResult r = run_ok(*store, items[0].loader_id);
+        RunResult r = run_ok(store, items[0].loader_id);
         CHECK(r.sources[0].file == fs::canonical(root + "/dropped/run.csv").string());
         CHECK(store->query("SELECT count(*) FROM run").rows == json::parse("[[2]]"));
         // The SQL of a query still cannot read the file next to it.
         CHECK(store->query("SELECT * FROM read_csv(" + detail::sql_literal(root + "/dropped/other.csv") + ")").error.code ==
               "loader.path_not_allowed");
-        REQUIRE(store->grant(root + "/folder").ok());
+        REQUIRE(store.writer.grant(root + "/folder").ok());
         CHECK(store->query("SELECT * FROM read_csv(" + detail::sql_literal(root + "/folder/f.csv") + ")").error.ok());
-        CHECK(store->grant("/").code == "loader.path_not_allowed");
-        CHECK(store->grant(root + "/nothing").code == "loader.io");
-        CHECK(store->grant(ws).ok());  // inside the workspace: nothing to record
+        CHECK(store.writer.grant("/").code == "loader.path_not_allowed");
+        CHECK(store.writer.grant(root + "/nothing").code == "loader.io");
+        CHECK(store.writer.grant(ws).ok());  // inside the workspace: nothing to record
         CHECK(store->granted_folders().size() == 1);
     }
     std::string text;
@@ -352,7 +362,7 @@ TEST_CASE("grants for files outside the workspace") {
         text.assign(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
     }
     CHECK(text.find("caliper_inputs = 0") == 0);
-    std::unique_ptr<LoaderStore> store = open_store(ws);
+    TestStore store = open_store(ws);
     CHECK(store->granted_files().size() == 1);
     CHECK(store->granted_folders().size() == 1);
     CHECK(store->query("SELECT count(*) FROM run").rows == json::parse("[[2]]"));
@@ -382,8 +392,8 @@ TEST_CASE("every reader through a run") {
     write_bytes(ws + "/model.pt", {0x80, 0x02, '.'});
     write_text(ws + "/notes.txt", "hello");
 
-    std::unique_ptr<LoaderStore> store = open_store(ws);
-    std::vector<LoaderStore::ImportItem> items = store->import_files(
+    TestStore store = open_store(ws);
+    std::vector<StoreWriter::ImportItem> items = store.writer.import_files(
         {ws + "/t.tsv", ws + "/r.json", ws + "/r.jsonl", ws + "/n.npz", ws + "/s.wav", ws + "/m.arrow", ws + "/d.h5",
          ws + "/model.pt", ws + "/notes.txt", ws + "/missing.csv"});
     REQUIRE(items.size() == 10);
@@ -394,49 +404,49 @@ TEST_CASE("every reader through a run") {
     CHECK(items[1].loader_id == "r");
     CHECK(items[2].loader_id == "r-2");
 
-    CHECK(run_ok(*store, "t").sources[0].columns->size() == 2);
-    CHECK(run_ok(*store, "r").sources[0].rows == 2);
+    CHECK(run_ok(store, "t").sources[0].columns->size() == 2);
+    CHECK(run_ok(store, "r").sources[0].rows == 2);
     // Both JSON loaders name their table "r", so the second one clashes.
-    CHECK(store->run("r-2").error.code == "loader.source_exists");
-    RunResult npz = run_ok(*store, "n");
+    CHECK(store.writer.run("r-2").error.code == "loader.source_exists");
+    RunResult npz = run_ok(store, "n");
     CHECK(npz.sources.size() == 2);
     CHECK(find(npz.sources, "tensor:n_x"));
     CHECK(find(npz.sources, "tensor:n_y")->derived);
     CHECK(store->load_tensor("tensor:n_y").tensor.element(0) == 256);
-    RunResult wav = run_ok(*store, "s");
+    RunResult wav = run_ok(store, "s");
     CHECK(*wav.sources[0].rate_hz == 16000);
     CHECK(wav.sources[0].to_json()["rate_hz"] == 16000.0);
     CHECK(wav.sources[0].shape == std::vector<int64_t>{2, 2});
-    CHECK(store->run("m").error.code == "loader.arrow_not_available");
-    CHECK(store->run("d").error.code == "loader.hdf5_not_available");
+    CHECK(store.writer.run("m").error.code == "loader.arrow_not_available");
+    CHECK(store.writer.run("d").error.code == "loader.hdf5_not_available");
 
     // A glob of images makes one tensor per file.
-    REQUIRE(store->save(loader_from("caliper_loader = 0\n[loader]\nid = \"imgs\"\n[input]\npath = \"images/*.png\"\n"
+    REQUIRE(store.writer.save(loader_from("caliper_loader = 0\n[loader]\nid = \"imgs\"\n[input]\npath = \"images/*.png\"\n"
                                     "[reader]\nchannels = 3\n[[output]]\nname = \"img\"\n"))
                 .ok());
-    RunResult imgs = run_ok(*store, "imgs");
+    RunResult imgs = run_ok(store, "imgs");
     REQUIRE(imgs.sources.size() == 2);
     CHECK(imgs.sources[0].id == "tensor:img_img_a");
     CHECK(imgs.sources[0].shape == std::vector<int64_t>{2, 2, 3});
     CHECK(imgs.sources[0].title == "img (img_a.png)");
 
     // A Python loader runs only with the caller's approval (test_python_loader.cpp has the rest).
-    REQUIRE(store->save(loader_from("caliper_loader = 0\n[loader]\nid = \"py\"\n[input]\npath = \"t.tsv\"\n"
+    REQUIRE(store.writer.save(loader_from("caliper_loader = 0\n[loader]\nid = \"py\"\n[input]\npath = \"t.tsv\"\n"
                                     "reader = \"python\"\n[reader]\nscript = \"s.py\"\n[[output]]\nname = \"py\"\n"
                                     "table = \"*\"\n"))
                 .ok());
-    CHECK(store->run("py").error.code == "loader.python_needs_approval");
+    CHECK(store.writer.run("py").error.code == "loader.python_needs_approval");
     // A named tensor that the file lacks.
-    REQUIRE(store->save(loader_from("caliper_loader = 0\n[loader]\nid = \"nz\"\n[input]\npath = \"n.npz\"\n"
+    REQUIRE(store.writer.save(loader_from("caliper_loader = 0\n[loader]\nid = \"nz\"\n[input]\npath = \"n.npz\"\n"
                                     "[[output]]\nname = \"nz\"\ntensor = \"absent\"\n"))
                 .ok());
-    CHECK(store->run("nz").error.code == "loader.tensor_not_found");
+    CHECK(store.writer.run("nz").error.code == "loader.tensor_not_found");
     // A pickle that sneaks in under a reader's extension is still refused.
     write_bytes(ws + "/sneaky.npy", {0x80, 0x04, 0x95, 0, 0});
-    REQUIRE(store->save(loader_from("caliper_loader = 0\n[loader]\nid = \"sneaky\"\n[input]\npath = \"sneaky.npy\"\n"
+    REQUIRE(store.writer.save(loader_from("caliper_loader = 0\n[loader]\nid = \"sneaky\"\n[input]\npath = \"sneaky.npy\"\n"
                                     "reader = \"npy\"\n[[output]]\nname = \"sneaky\"\n"))
                 .ok());
-    CHECK(store->run("sneaky").error.code == "loader.pickle_refused");
+    CHECK(store.writer.run("sneaky").error.code == "loader.pickle_refused");
 }
 
 TEST_CASE("the rows follow the loader files") {
@@ -450,7 +460,7 @@ TEST_CASE("the rows follow the loader files") {
     write_text(ws + "/loaders/other.loader.toml",
                "caliper_loader = 0\n[loader]\nid = \"different\"\n[input]\npath = \"a.csv\"\n[[output]]\nname = \"o\"\n");
     {
-        std::unique_ptr<LoaderStore> store = open_store(ws);
+        TestStore store = open_store(ws);
         std::vector<LoaderRecord> list = store->list();
         REQUIRE(list.size() == 3);
         CHECK(list[0].id == "broken");
@@ -460,12 +470,12 @@ TEST_CASE("the rows follow the loader files") {
         CHECK(list[1].last_status == "never");
         CHECK(list[1].recipe.find("# written by hand") == 0);
         CHECK(list[2].last_error_code == "loader.bad_id");
-        run_ok(*store, "hand");
-        CHECK(store->run("broken").error.code == "loader.parse");
+        run_ok(store, "hand");
+        CHECK(store.writer.run("broken").error.code == "loader.parse");
     }
     fs::remove(ws + "/loaders/hand.loader.toml");
     {
-        std::unique_ptr<LoaderStore> store = open_store(ws);
+        TestStore store = open_store(ws);
         CHECK(store->list().size() == 2);
         CHECK(store->sources().empty());
         CHECK_FALSE(store->query("SELECT * FROM hand").error.ok());
@@ -473,8 +483,8 @@ TEST_CASE("the rows follow the loader files") {
     // rebuild() runs every loader that parses.
     write_text(ws + "/loaders/hand.loader.toml",
                "caliper_loader = 0\n[loader]\nid = \"hand\"\n[input]\npath = \"a.csv\"\n[[output]]\nname = \"hand\"\n");
-    std::unique_ptr<LoaderStore> store = open_store(ws);
-    REQUIRE(store->rebuild().ok());
+    TestStore store = open_store(ws);
+    REQUIRE(store.writer.rebuild().ok());
     CHECK(store->describe("table:hand").error.ok());
     CHECK(store->get("hand").record.last_status == "ok");
 }
@@ -581,7 +591,7 @@ TEST_CASE("query silence watchdog: default override, stalled timeout, and multi-
     }
 
     const std::string ws = fresh_dir("query_watchdog");
-    std::unique_ptr<LoaderStore> store = open_store(ws);
+    TestStore store = open_store(ws);
 
     // A heavy query that produces no observable progress within a short silence
     // window is interrupted with query.timeout.
@@ -618,7 +628,7 @@ TEST_CASE("query silence watchdog: default override, stalled timeout, and multi-
 
 TEST_CASE("query cursor paging and total_rows past 100,000 rows") {
     const std::string ws = fresh_dir("query_paging");
-    std::unique_ptr<LoaderStore> store = open_store(ws);
+    TestStore store = open_store(ws);
 
     // Page 1: request 150,000 rows from a 250,000-row result (no 100k cap).
     QueryResult p1 = store->query("SELECT i FROM range(250000) t(i)", 150000, default_query_silence_ms(), 0);

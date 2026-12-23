@@ -47,7 +47,7 @@ struct FakeSink : WidgetPreviewSink {
     void clear(const std::string& panel) override { cleared.push_back(panel); }
 };
 
-// A session that can be marked busy, as AppSession::worker_busy() does.
+// A session that can defer work until it is ready.
 struct BusySession : SessionWidgetSession {
     using SessionWidgetSession::SessionWidgetSession;
     bool busy = false;

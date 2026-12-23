@@ -1,0 +1,19 @@
+{
+  "name": "@caliper/view",
+  "version": "0.1.0",
+  "description": "The <caliper-view> element, controls, replay and notebook widgets for Caliper.",
+  "license": "Apache-2.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node build.mjs",
+    "typecheck": "tsc -p . && tsc -p tests",
+    "test": "esbuild tests/*.node.ts --bundle --platform=node --format=esm --outdir=../../build/js/tests --out-extension:.js=.mjs && node --test ../../build/js/tests/*.node.mjs",
+    "test:browser": "playwright test"
+  },
+  "devDependencies": {
+    "@types/node": "24.19.2",
+    "esbuild": "0.28.2",
+    "typescript": "7.0.2"
+  }
+}

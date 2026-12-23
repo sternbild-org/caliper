@@ -66,7 +66,7 @@ method when several are compared), as well as to stdout.
 ## The workload
 
 The loop is the one of `bench_show.py`: the TinyCNN of
-`examples/python/train_show.py` on 64-image batches with Adam, plus a weight
+`workload.py` on 64-image batches with Adam, plus a weight
 `W` (size x size, float32) updated in place every step. The points views show a
 static embedding `E` of 100,000 x 3 float32 values with 4-class labels; the
 10,000-point view is its first 10,000 rows, a contiguous slice, so the points
@@ -74,7 +74,13 @@ add no work to the loop. The series view is the loss. The loop has no sync
 point of its own, as in `bench_show.py`; elapsed time includes the device sync
 at the end of each arm.
 
-## The arms
+## Paired Measurements
+
+`bench_net_pairs.py` compares the same arms in both orders. Each pair keeps its load readings and all step times.
+The report gives throughput, quartiles and the 99th percentile of step time. No load or latency cutoff discards a sample.
+The parent waits for the subscription message and requests the records when the sample ends.
+
+## Comparison Arms
 
 | Arm | View calls every step | Viewers |
 |---|---|---|

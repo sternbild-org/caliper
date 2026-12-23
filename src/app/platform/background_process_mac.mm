@@ -21,4 +21,11 @@ bool background_activation_policy_active() {
     }
 }
 
+bool has_window_server() {
+    CFDictionaryRef session = CGSessionCopyCurrentDictionary();
+    if (!session) return false;
+    CFRelease(session);
+    return true;
+}
+
 } // namespace caliper_host

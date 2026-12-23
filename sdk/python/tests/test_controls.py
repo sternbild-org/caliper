@@ -34,6 +34,7 @@ ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT / "sdk" / "python"))
 import caliper  # noqa: E402
 from caliper import _controls as C  # noqa: E402
+from caliper._machine_budget import CleanStop  # noqa: E402
 from caliper import _wire as w  # noqa: E402
 from net_helpers import wait_for_controls_idle, wait_for_pending_value  # noqa: E402
 
@@ -950,6 +951,22 @@ def test_late_waiters_defer_the_coalesced_action_and_its_followers(ctl, edit):
     assert not ctl.queue and not evaluate.waiters
     caliper.step()
     assert ctl.counters["actions_run"] == 3
+
+
+def test_action_stop_without_an_interpretation_service(ctl):
+    transport = Fake()
+    route = ctl.attach(transport)
+
+    def stop():
+        raise CleanStop("memory limit")
+
+    caliper.action("stop", stop)
+    caliper.step()
+    control(route, "run", name="stop")
+    with pytest.raises(CleanStop, match="memory limit"):
+        caliper.step()
+    [(_, reply)] = transport.replies
+    assert reply["error"]["message"] == "memory limit"
 
 
 def test_an_action_that_raises(ctl):

@@ -624,8 +624,8 @@ class DemosRegistryTest(unittest.TestCase):
         entry_cases.append(("empty_source", e))
 
         e = _sample_builtin()
-        e["menu_summary"] = "x" * 61
-        entry_cases.append(("long_menu_summary", e))
+        e["menu_summary"] = ""
+        entry_cases.append(("empty_menu_summary", e))
 
         e = _sample_builtin()
         e["menu_summary"] = "Two\nlines"

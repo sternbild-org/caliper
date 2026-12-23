@@ -102,8 +102,11 @@ public:
     Error set_state(const std::string& id, const nlohmann::json& value, const std::string& writer,
                     CommandOrigin origin, EventSink* events);
     // The value of a control bound to `value` or to a state (control.set and
-    // a person's edit).
-    Error set_control(const std::string& id, const nlohmann::json& value, CommandOrigin origin, EventSink* events);
+    // a person's edit). A preview is the value of a slider that still moves: readers see it at once
+    // and no event states it. The `previous` of the next `state` event is then the value that the
+    // last event stated, not the preview.
+    Error set_control(const std::string& id, const nlohmann::json& value, CommandOrigin origin, EventSink* events,
+                      bool preview = false);
     nlohmann::json control_value(const std::string& id) const;
 
     // Records the last pick of a panel and runs the panel's `select` write.

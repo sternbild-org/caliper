@@ -5,7 +5,7 @@ Reads the six manifest and dependency sources of truth:
   - pyproject.toml
   - .gitmodules (and Git index / submodule commits under third_party/)
   - cmake/Dependencies.cmake
-  - web/package.json
+  - sdk/js/package.json
   - web/wasm/emscripten-version.txt
   - registry/versions.toml
 
@@ -34,7 +34,7 @@ import tomllib
 PYPROJECT_REL = "pyproject.toml"
 GITMODULES_REL = ".gitmodules"
 CMAKE_DEPS_REL = "cmake/Dependencies.cmake"
-WEB_PACKAGE_REL = "web/package.json"
+WEB_PACKAGE_REL = "sdk/js/package.json"
 EMSCRIPTEN_VERSION_REL = "web/wasm/emscripten-version.txt"
 VERSIONS_REL = "registry/versions.toml"
 PAGE_REL = "reference/packages-and-dependencies.md"
@@ -987,7 +987,7 @@ def render_markdown(parsed: dict) -> str:
         "# Packages and Dependencies",
         "",
         "This page lists every package that Caliper ships and every external dependency with its version or commit pin.",
-        "The MkDocs build generates this page with `mkdocs-gen-files` and `tools/generate_packages_reference.py` from `pyproject.toml`, `.gitmodules`, `cmake/Dependencies.cmake`, `web/package.json`, `web/wasm/emscripten-version.txt`, and `registry/versions.toml`.",
+        "The MkDocs build generates this page with `mkdocs-gen-files` and `tools/generate_packages_reference.py` from `pyproject.toml`, `.gitmodules`, `cmake/Dependencies.cmake`, `sdk/js/package.json`, `web/wasm/emscripten-version.txt`, and `registry/versions.toml`.",
         "Any edit to those six sources updates this page on the next documentation build.",
         "",
         "## Shipped Packages",
@@ -1006,7 +1006,7 @@ def render_markdown(parsed: dict) -> str:
         scripts_sentence,
         "See [Caliper Py Reference](../python/caliper-lib-api.md) for Python view calls and [Caliper Viewer](../python/viewer.md) for `caliper-viewer` options.",
         "",
-        "**Caliper JS** (%s %s from `web/package.json`) supplies `<caliper-view>`, `<caliper-controls>`, and `<caliper-replay>` custom elements."
+        "**Caliper JS** (%s %s from `sdk/js/package.json`) supplies `<caliper-view>`, `<caliper-controls>`, and `<caliper-replay>` custom elements."
         % (md_code(web_name), md_code(web_ver)),
         "When a browser provides WebGPU, those elements render with `caliper-views.wasm`, compiled with Emscripten %s from `web/wasm/emscripten-version.txt`."
         % md_code(emsdk_ver),
@@ -1164,12 +1164,12 @@ def render_markdown(parsed: dict) -> str:
 
     if web["dependencies"]:
         web_intro = (
-            "The browser package %s (%s) in `web/package.json` declares runtime packages in `dependencies` and build tools in `devDependencies`."
+            "The browser package %s (%s) in `sdk/js/package.json` declares runtime packages in `dependencies` and build tools in `devDependencies`."
             % (md_code(web_name), md_code(web_ver))
         )
     else:
         web_intro = (
-            "The browser package %s (%s) in `web/package.json` ships with zero runtime packages and pins its build and test tools in `devDependencies`."
+            "The browser package %s (%s) in `sdk/js/package.json` ships with zero runtime packages and pins its build and test tools in `devDependencies`."
             % (md_code(web_name), md_code(web_ver))
         )
 
@@ -1189,10 +1189,10 @@ def render_markdown(parsed: dict) -> str:
     )
 
     for pkg, ver in web["dependencies"].items():
-        lines.append("| %s | Runtime dependency | %s | `web/package.json` |" % (md_code(pkg), md_code(ver)))
+        lines.append("| %s | Runtime dependency | %s | `sdk/js/package.json` |" % (md_code(pkg), md_code(ver)))
     for pkg, ver in web["dev_dependencies"].items():
         lines.append(
-            "| %s | Development dependency | %s | `web/package.json` |" % (md_code(pkg), md_code(ver))
+            "| %s | Development dependency | %s | `sdk/js/package.json` |" % (md_code(pkg), md_code(ver))
         )
     lines.append("")
 

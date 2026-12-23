@@ -437,7 +437,7 @@ TEST_CASE("runner: a child process writes its output to the file and reports its
         gone = ::kill(grandchild, 0) != 0 && errno == ESRCH;
         if (!gone) std::this_thread::sleep_for(std::chrono::milliseconds(20));
     }
-    if (!gone) ::kill(grandchild, SIGKILL);   // by its own id, so that no process is left
+    if (!gone) ::kill(grandchild, SIGTERM);   // a sleep ends at the request, so that no process is left
     CHECK(gone);
 
     spec.program = dir + "/missing";
@@ -1470,7 +1470,12 @@ TEST_CASE("runner: native inference keeps prompts out of arguments and excludes 
     REQUIRE_MESSAGE(child, error);
     struct ChildGuard {
         cr::ChildProcess& child;
-        ~ChildGuard() { child.kill(); std::int64_t code = 0; child.wait(2000, &code); }
+        ~ChildGuard() {
+            std::int64_t code = 0;
+            if (child.poll(&code)) return;
+            caliper_test::end_child(static_cast<pid_t>(child.pid()));
+            child.poll(&code);   // reaps it
+        }
     } child_guard{*child};
     std::int64_t code = 0;
     REQUIRE(child->wait(15000, &code));   // hang guard

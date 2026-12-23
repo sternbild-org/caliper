@@ -38,8 +38,8 @@ needs_mps = pytest.mark.skipif(not (MPS and NATIVE), reason="needs MPS and calip
 
 
 @pytest.fixture(params=[
-    pytest.param("mps", marks=pytest.mark.skipif(not MPS, reason="needs a Mac MPS device")),
-    pytest.param("cuda", marks=pytest.mark.skipif(not CUDA, reason="needs a Linux CUDA device")),
+    pytest.param("mps", marks=(pytest.mark.gpu, pytest.mark.skipif(not MPS, reason="needs a Mac MPS device"))),
+    pytest.param("cuda", marks=(pytest.mark.gpu, pytest.mark.skipif(not CUDA, reason="needs a Linux CUDA device"))),
 ])
 def device(request):
     from caliper import _producer
@@ -453,6 +453,7 @@ def _resources(ctl, name):
     return [f for _l, f, _c in ctl.posts if f.type == P.RESOURCE_TYPE and f.meta["resource"] == name]
 
 
+@pytest.mark.gpu
 @pytest.mark.skipif(not CUDA, reason="needs a Linux CUDA device")
 def test_cuda_network_install_waits_for_the_model_thread(attached):
     from concurrent.futures import ThreadPoolExecutor
@@ -474,6 +475,7 @@ def test_cuda_network_install_waits_for_the_model_thread(attached):
             assert program.state == "running" and program.last_step == step, program.error
 
 
+@pytest.mark.gpu
 @needs_device
 def test_the_arcs_piece_publishes_its_resources_in_the_cadence(attached):
     model, opt, ctl = attached
@@ -573,6 +575,7 @@ TYPED = {"name": "typed", "version": 1,
          "derive": {"passes": [{"entry": "run", "writes": ["out", "tex", "ids"]}]}}
 
 
+@pytest.mark.gpu
 @needs_device
 def test_u8_and_u16_tensors_bind_in_place_and_a_texture_and_narrow_buffer_carry_their_size(attached):
     """A u16 tensor from DLPack and a u8 tensor reach the derive half without a copy through their
@@ -620,6 +623,7 @@ def test_u8_and_u16_tensors_bind_in_place_and_a_texture_and_narrow_buffer_carry_
         P.remove("typed2")
 
 
+@pytest.mark.gpu
 @needs_device
 def test_an_optional_tensor_input_left_unbound_reads_as_empty_and_a_required_one_is_refused(attached):
     import copy
@@ -653,6 +657,7 @@ def test_an_optional_tensor_input_left_unbound_reads_as_empty_and_a_required_one
         P.remove("strict")
 
 
+@pytest.mark.gpu
 @needs_device
 def test_derive_shapes_follow_a_contiguous_reshape_and_refuse_a_square_transpose(attached):
     model, _opt, ctl = attached
@@ -685,6 +690,7 @@ def test_derive_shapes_follow_a_contiguous_reshape_and_refuse_a_square_transpose
     assert program.runs == runs
 
 
+@pytest.mark.gpu
 @needs_device
 def test_a_piece_that_publishes_64_mib_every_pass_keeps_its_overhead_share(attached):
     """The piece writes a 64 MiB buffer (4,194,304 vec4<u32>) on each pass and sends it in eight
@@ -750,6 +756,7 @@ fn fill(@builtin(global_invocation_id) id: vec3<u32>) {
     assert failure is None, failure
 
 
+@pytest.mark.gpu
 @needs_device
 def test_paused_piece_delivers_when_the_viewer_has_room(attached, monkeypatch):
     from types import SimpleNamespace
@@ -776,6 +783,7 @@ def test_paused_piece_delivers_when_the_viewer_has_room(attached, monkeypatch):
     assert not ctl.posts and P._PROGS["tower_arcs"].runs == runs
 
 
+@pytest.mark.gpu
 @needs_device
 def test_two_pieces_share_the_pass_steps_and_a_new_viewer_gets_the_draw_half_first(attached):
     model, opt, ctl = attached
@@ -807,6 +815,7 @@ fn add(@builtin(global_invocation_id) id: vec3<u32>) {
     assert (P.RESOURCE_TYPE, "labels") in to_late
 
 
+@pytest.mark.gpu
 @needs_device
 def test_a_piece_whose_versions_no_viewer_takes_stops_with_a_named_error(attached, monkeypatch):
     """A manifest that skipped the app's check exceeds a reduced viewer budget."""
@@ -866,6 +875,7 @@ async def _collect(url, caps, until, frames):
     return frames
 
 
+@pytest.mark.gpu
 @needs_mps
 def test_both_senders_relay_the_draw_half_and_send_resources_to_viewers_with_resources(
         server, watching, monkeypatch):

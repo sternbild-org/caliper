@@ -110,3 +110,6 @@ site/examples/media/
 site/interfaces/index.html
 site/offerings/index.html
 site/contact/index.html
+
+# Shared npm workspace dependencies
+/node_modules/

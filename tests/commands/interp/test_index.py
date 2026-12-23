@@ -2,6 +2,7 @@
 from collections import Counter
 import json
 import shutil
+from unittest.mock import call, patch
 
 import numpy as np
 import pytest
@@ -45,6 +46,18 @@ def test_boundary_ties_across_batches(tmp_path):
     assert np.all(table.table[0, 2]["offset"] == -1)
     assert np.all(table.table[0, 2]["activation"] == 0)
     table.close()
+
+
+def test_example_window_caching_and_stage_checks(indexed):
+    index, _, _ = indexed
+    feature = int(index.counts[0].argmax())
+    with patch.object(index.memory, "check", wraps=index.memory.check) as check:
+        rows = index.examples(0, feature)
+        assert rows
+        assert check.call_args_list == [call("example windows admission"), call("example windows complete")]
+        check.reset_mock()
+        assert index.examples(0, feature) == rows
+        check.assert_not_called()
 
 
 def test_document_windows_promoted_labels_and_cache(indexed):

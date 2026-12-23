@@ -25,7 +25,7 @@ options = { min = { state = "cursor", field = "first" }, max = { state = "cursor
 
 ## Control Values
 
-The command `control.set` sets the value of a slider that is bound to `value` or to a state, as a person's edit does. It adds the same `control` event with the origin of the caller. A control bound to a parameter, an action, the run, or the cursor takes its own command, and `control.set` refuses it with `control.not_settable`. A slider drag adds one event when the drag ends.
+The command `control.set` sets the value of a slider that is bound to `value` or to a state, as a person's edit does. It adds the same `control` event with the origin of the caller. A control bound to a parameter, an action, the run, or the cursor takes its own command, and `control.set` refuses it with `control.not_settable`. A slider drag adds one event when the drag ends. When a command of a control is refused, the tooltip of the control shows the reason until a later command of that control succeeds.
 
 ## Transport
 

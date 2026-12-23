@@ -81,9 +81,127 @@ On the frame thread, `SceneView` (`src/runtime/live/live_scene.h`) updates `Scen
 
 ## Command and Blueprint Pipeline
 
-Interactive edits, queries, and automation flow through one typed command pipeline regardless of origin. Four clients submit commands: external agents through Caliper MCP (`caliper-mcp`), Caliper AI (`caliper-agent`), user-installed ACP agents in `SideChat`, and direct gestures in `BuilderPane` (`src/app/builder/builder_pane.h`). Remote and sidecar clients send Caliper API `POST /v0/commands/{name}` requests to `ApiServer` (`src/app/api/api_server.h`) over loopback `127.0.0.1`. `ApiServer` binds each bearer token to a fixed origin (`api`, `mcp`, `agent`, or `viewer`) and ignores any client-supplied origin header. It also validates `Host` and `Origin` headers, enforces a 1 MiB body cap, and holds `mcp` and `agent` commands that need user approval.
+Interactive edits, queries, and automation flow through one typed command pipeline regardless of origin. Four clients submit commands: external agents through Caliper MCP (`caliper-mcp`), Caliper AI (`caliper-agent`), user-installed ACP agents in `SideChat`, and direct gestures in `BuilderPane` (`src/app/builder/builder_pane.h`). Remote and sidecar clients send Caliper API `POST /v0/commands/{name}` requests to `ApiServer` (`src/app/api/api_server.h`) over loopback `127.0.0.1`. `ApiServer` binds each bearer token to a fixed origin (`api`, `mcp`, `agent`, or `viewer`) and ignores any client-supplied origin header. It also validates `Host` and `Origin` headers, enforces a 1 MiB body cap, and returns an approval ID for each command that needs review.
 
-`ApiServer` and UI panels push invocations into `CommandQueue` (`src/core/commands/queue.h`). Once per frame, `AppSession::frame()` (`src/app/builder/app_session.cpp`) drains queued commands inside a 4 ms time budget and a 256-command cap. It runs at least one command per frame so the queue always advances. Fast commands run on the frame thread against `caliper_builder::Session` (`src/core/session/session.cpp`), which updates the open blueprint, stacked preview, event ring, undo history, and journal. Slow file or query commands (`data.import`, `data.query`, `loader.run`, and `loader.create` or `loader.update` with `run = true`) dispatch to the `JobSystem` worker thread. While `worker_busy()` is true, the frame thread skips the queue, registry, store, and catalog so frame display never waits on DuckDB or file I/O.
+Caliper API, interface controls and scripts submit commands to `CommandQueue` (`src/core/commands/queue.h`).
+Only the frame thread drains the queue because it owns the renderer and the session.
+A headless session uses one thread for the same work.
+The queue checks the thread before it removes an item.
+It processes commands, approval decisions and job replies in order.
+Only a headless caller can wait for the queue.
+The frame can make an immediate call if the command needs no readback.
+Such a call takes the next turn and leaves the waiting work of the other clients to the drain, because two clients have no common order.
+Thus a command of an agent cannot stop an edit of the person.
+The edits of the person keep their order: while an earlier workspace change from the window waits, an immediate one gets `command.busy`.
+Other calls on the frame must submit the command and return to the renderer.
+
+The drain gives handlers and reply functions a token that identifies its turn.
+The memory pressure monitor posts a request to the queue.
+After each change, the drain gives the state writer one snapshot of the document, previews and history.
+The writer can replace a pending snapshot with a newer one because each snapshot holds the full state.
+The writer returns completed snapshots to the drain. Only the drain can release one and reuse its data for an edit.
+When another thread requests shutdown, the owner ends all accepted jobs before it releases the session.
+
+The command table marks `capture.frame` as a barrier.
+The drain stops at the barrier because the renderer needs the state after all earlier commands.
+The renderer returns the pixels or reports a failure.
+Then the drain answers the capture and resumes with the next item.
+For a job, the start and the reply occupy separate positions in the queue.
+A capture includes the result only if the reply precedes the barrier.
+
+The Luau controls and the run bar submit `run.set_param`, `run.action` or `run.pause`.
+A Luau slider that is bound to a value or to a state submits `control.set`.
+The runtime of a blueprint does not know a command queue, because the same runtime draws in the app and in a browser page.
+It collects the commands of one draw, and its host takes them after the draw.
+The app submits them to the session queue.
+A browser page has no session, thus it applies `control.set` to its own copy of the values and refuses each other command.
+The session records each completed edit of the run and publishes a `control` event.
+The run bar and the blueprint read the same pending requests and producer replies.
+
+A slider that moves submits previews.
+A preview is the same command in the same queue, with the same checks and the same visible refusal.
+It has no journal entry and no `control` event, because both record completed edits and the person can still replace the value.
+The script can use each preview at a checkpoint, and the `run` events then report the value that the script applied.
+The release submits the committed value as a command without the preview mark.
+That command gets the one `control` event, and a run command also gets the one journal entry.
+`control.set` has no journal entry, because it changes the view and not the data of the workspace.
+
+A control that a person uses shows the refusal of its command and the reason.
+A blueprint control shows it in the tooltip in which a disabled control gives its reason, with the words of a panel notice.
+The run bar shows it in the notice that also shows a refusal of the script.
+A later success of the blueprint control removes its refusal.
+
+The app hub checks the viewer, the stream and the producer before it submits a run control.
+The hub keeps the packet, and the command claims the route as its last step.
+If the viewer or the producer left before the claim, the command fails, and the journal records the failure.
+A claimed route cannot end before the hub sends its packet, and the packet keeps its place in the send queue of the producer.
+The end of the command wakes the hub, which then sends the packet or returns the reason of the refusal to the viewer.
+The hub thread owns the socket and returns the reply with the viewer's request ID.
+A stand-alone relay has no workspace or journal.
+
+A [command job](../reference/wire-protocol.md#command-events) returns its ID on the first drain after approval.
+The workspace owns one command worker because a loader run or file change can depend on the previous write.
+The drain keeps the caller's arguments while a job waits.
+When an earlier job releases a resource, the drain grants the next claim.
+Only then does it read the document, history and store for that job.
+A save thus follows a rename of the same document.
+The worker receives values, immutable snapshots and store handles.
+Its function cannot capture the session.
+It can report progress but cannot change the session.
+It posts a reply to the queue, then the drain applies the change and publishes the end.
+The end of a command job carries the answer of the command: the result of a success, or the code, reason and location of a failure.
+The answer belongs to the connection that submitted the command, because job IDs are sequential and an answer can hold the data of the person.
+The server makes a random identity with each token, and puts it into each request of that token (`CommandInvocation::connection`).
+The job stores that identity as its owner at admission (`CommandOwner` in `src/core/commands/command.h`).
+`event_json` writes the answer and the argument in the label only for a reader that the owner allows.
+The owner allows the same connection and the local window of the person. An empty identity allows the person alone.
+`approval.result`, `approval.cancel` and `job.cancel` use the same rule.
+Every other client follows the same job states without the answer, live and in a snapshot alike.
+[Answer Owner](../agents/run-control-and-events.md#answer-owner) lists the connection of each client.
+
+The loader store has one write connection, behind one handle that cannot be copied (`StoreWriter` in `src/core/loaders/store.h`).
+The command jobs lend that handle to the job that holds the store writer claim, from the grant to the reply.
+Each other use of the store gets a read connection, and the type of that connection has no write function.
+Thus the compiler refuses a store write through any object other than the handle.
+The drain moves the writer into the input tuple when it grants the claim.
+A query gets a separate read connection.
+The app can accept other commands and draw the open document during the job.
+
+### Resource Claims
+
+A resource is a thing that two pieces of work cannot use together.
+The command path has three: the writer of the loader store, the workspace files and the history.
+Each row of the command table declares the resources that its command needs, with the mode shared or exclusive.
+Two shared claims on one resource can exist together, and an exclusive claim excludes each other claim.
+The claim table (`src/core/session/claims.h`) belongs to the drain, thus it has no lock.
+The drain decides each conflict at admission and never waits, because the frame thread must draw the next frame.
+
+A job holds its claims from admission to its reply.
+A job that needs the store writer or the workspace files of an earlier job waits as a job: its receipt returns at once, and it starts in the reply turn of the holder.
+Thus jobs that need the same exclusive resource run in the order of their admission, and the worker count is only a capacity.
+An immediate command promises its result in its own drain turn, thus it cannot wait.
+It ends at once with `command.busy`, and `error.job` carries the ID of the job that holds the resource.
+The caller follows the end event of that job and submits the command again.
+
+Nothing waits for the history.
+A history move changes what each later workspace edit means.
+An earlier job can also add a step above the step that the caller selected.
+The drain thus refuses a workspace change during a history move and refuses a move when an earlier job holds a required resource.
+
+Each command that changes the workspace shares the history, because it files its undo step in one drain turn.
+`history.undo` and `history.redo` are immediate when each step holds only document records.
+When a step holds a loader record or a saved instrument record, the replay needs SQL or file access, which the frame thread does not do.
+Such a move is a job. It takes the history in exclusive mode, and the resources of its records.
+The drain reads the complete move before the first write, so that no conflict stops the move after half a group.
+Each such record runs on the worker, and the drain moves the history only in a reply turn.
+Until the end of the job, each command that changes the workspace gets `command.busy`, also a job command.
+A command that only reads does not claim the history. A read job that needs the workspace files of the history job waits as a job.
+A history move never waits. It gets `command.busy` when an open job holds the history, the store writer or the workspace files that its steps need.
+
+A job has one commit point, before its first change that a second party can see.
+`job.cancel` before that point ends the job as cancelled with no change. For a history job, the history stays whole.
+After that point the request answers `requested: false`, and the job reports its real outcome.
+A job that no worker took ends on the drain in the turn of the cancellation: a job that waits for its claims, and a granted job whose leg still waits for the worker.
 
 Rendered instruments read resolved data from `Session` on two display paths. In the app, `BlueprintRuntime` checks panel generations and resolves changed panels on the frame thread. It draws the instrument with ImGui, ImPlot, and `caliper_gfx`. The browser instrument page reads `page.snapshot` with a viewer token or a browser session token. A separate encoder thread writes the snapshot as JSON. The WebAssembly blueprint runtime reads it into a local mirror and draws on one WebGPU canvas.
 
@@ -129,7 +247,7 @@ Before publication, the service opens `_publication_scope` (`sdk/python/caliper/
 
 The frame loop in `src/app/application/frame_loop.cpp` runs on the desktop frame thread. The methods in each source file share one `CaliperApp` instance. The frame loop submits the frame and processes capture before it handles Home or Detach. The methods in `src/app/application/instruments.cpp` close instrument and blueprint pages. The methods in `src/app/application/live.cpp` close the live page or detach the live session.
 
-The desktop frame thread holds exclusive ownership of `CaliperApp` (`src/app/application/application.h`), `BlueprintRuntime`, `DrawRuntime`, `SceneView`, `ScenePieces`, `caliper_gfx::Backend`, and `caliper_live::Source`. [Threads and Data Flow](system-architecture.md#threads-and-data-flow) gives the work that it never does. Within `caliper_gfx`, only asynchronous GPU completion handlers run on driver threads to record finished serials. `AppSession::frame()` enforces its 4 ms command drain budget on this thread. When `worker_busy()` reports an active `JobSystem` loader task, the frame thread skips session access completely.
+The desktop frame thread holds exclusive ownership of `CaliperApp` (`src/app/application/application.h`), `BlueprintRuntime`, `DrawRuntime`, `SceneView`, `ScenePieces`, `caliper_gfx::Backend`, and `caliper_live::Source`. [Threads and Data Flow](system-architecture.md#threads-and-data-flow) gives the work that it never does. Within `caliper_gfx`, only asynchronous GPU completion handlers run on driver threads to record finished serials. `AppSession::frame()` enforces its 4 ms command drain budget on this thread.
 
 Each live UI piece in Caliper App has a worker thread that owns its Luau VM and private UI context. The frame thread sends input and source snapshots, owns the renderer, and replays complete frames. Caliper Web runs live pieces in slices on the main thread of the page. It replays complete frames between slices. Offscreen tools such as `panel.render` and `blueprint.check` run synchronously with a Luau step guard. See [UI Pieces](piece-interfaces.md#complete-frames).
 
@@ -145,10 +263,11 @@ Additional daemon threads handle shared-memory publication (`caliper.publish`), 
 
 | Thread | Owner | Responsibility | Synchronization |
 |---|---|---|---|
-| Desktop frame thread | `CaliperApp` (`src/app/application/application.h`) | Window events, ImGui, `BlueprintRuntime`, `SceneView`, `DrawRuntime`, `caliper_gfx::Backend`, 4 ms drain | Single-thread owner, skips session while `worker_busy()` |
+| Desktop frame thread | `CaliperApp` (`src/app/application/application.h`) | Window events, ImGui, `BlueprintRuntime`, `SceneView`, `DrawRuntime`, `caliper_gfx::Backend`, 4 ms drain | Sole owner of changes to the session |
 | Native UI piece thread | `UiLivePanel` (`src/runtime/interface_engine/ui_live.cpp`) | Luau VM, private UI context, module load, and draw | Receives input and source snapshots, returns complete frame results |
 | Browser page thread | Caliper Web | Browser events, Luau slices, and WebGPU replay | Keeps each private context across slices |
-| Host job workers | `JobSystem` (`src/core/jobs/job_system.h`) | `data.import`, `data.query`, `loader.run`, instrument `caliper.jobs.v1` tasks | One queued loader job at a time, future delivers result |
+| Host job workers | `JobSystem` (`src/core/jobs/job_system.h`) | Instrument `caliper.jobs.v1` tasks | Job events |
+| Command worker | `CommandJobs` (`src/core/session/command_jobs.h`) | The worker legs of granted jobs: queries, imports, loaders, instrument files, piece scans or removal, and history records with SQL or file access | Claims on the drain, queue reply and job end |
 | Wire hub thread | `Hub` (`src/protocol/net/hub.cpp`) | Asynchronous `poll(2)` over WebSocket streams and HTTP endpoints | Single-thread socket owner, thread-safe `respond()` and `stop()` |
 | Capture encoder thread | `ApiServer` (`src/app/api/api_server.cpp`) | Off-frame RGBA8 to PNG conversion for `/v0/capture.png` and `capture.frame` | Mutex-guarded capture queue, answers through `Hub::respond()` |
 | Model runner thread | `ModelRunner` (`src/core/runner/model_runner.cpp`) | Child process monitor, `RunConnection` I/O, log rotation, series retention | One mutex over run table, `RunConnection` on runner thread |

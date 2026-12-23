@@ -31,9 +31,9 @@ except ImportError:
 needs_device = pytest.mark.skipif(not (MPS and NATIVE), reason="needs MPS and caliper._producer")
 
 NATIVE_DEVICES = [
-    pytest.param("mps", marks=pytest.mark.skipif(not MPS, reason="needs a Mac MPS device")),
-    pytest.param("cuda", marks=pytest.mark.skipif(
-        sys.platform != "linux" or not torch.cuda.is_available(), reason="needs a Linux CUDA device")),
+    pytest.param("mps", marks=(pytest.mark.gpu, pytest.mark.skipif(not MPS, reason="needs a Mac MPS device"))),
+    pytest.param("cuda", marks=(pytest.mark.gpu, pytest.mark.skipif(
+        sys.platform != "linux" or not torch.cuda.is_available(), reason="needs a Linux CUDA device"))),
 ]
 
 
@@ -688,6 +688,7 @@ def test_the_runtime_loads_only_at_the_first_program():
     assert out.stdout.strip().splitlines()[-1] == "False"
 
 
+@pytest.mark.gpu
 @needs_device
 @pytest.mark.parametrize("resume", [False, True], ids=["seeded", "restored"])
 def test_mnist_initial_probe_can_be_imported_when_the_stream_starts(tmp_path, monkeypatch, resume):
@@ -755,6 +756,7 @@ def test_mnist_initial_probe_can_be_imported_when_the_stream_starts(tmp_path, mo
             P._STATE["rt"] = None
 
 
+@pytest.mark.gpu
 @needs_device
 def test_a_geometry_program_reads_the_weight_in_place_and_publishes_its_points(run):
     net, opt, calls, _ = run
@@ -798,6 +800,7 @@ def test_a_geometry_program_reads_the_weight_in_place_and_publishes_its_points(r
     assert P.status() == [] and not P.ACTIVE and P.stats()["imports"] == 0
 
 
+@pytest.mark.gpu
 @needs_device
 def test_the_cadence_measures_a_real_run(monkeypatch):
     """Without stand-ins for the cadence, a run on MPS measures b and D and sets N from them."""
@@ -824,6 +827,7 @@ def test_the_cadence_measures_a_real_run(monkeypatch):
         P._CAD.reset()
 
 
+@pytest.mark.gpu
 @needs_device
 def test_an_input_declared_read_write_is_refused_and_never_runs(run):
     net, opt, calls, _ = run
@@ -834,6 +838,7 @@ def test_an_input_declared_read_write_is_refused_and_never_runs(run):
     assert P.status()[0]["runs"] == 0 and not calls and not P.ACTIVE
 
 
+@pytest.mark.gpu
 @needs_device
 def test_a_pixels_program_reaches_the_live_view(run):
     net, opt, _, shown = run
@@ -851,6 +856,7 @@ def test_a_pixels_program_reaches_the_live_view(run):
     assert shown[-1] == ("removed", "program.img")
 
 
+@pytest.mark.gpu
 @needs_device
 def test_the_declared_every_is_a_floor(run):
     net, opt, _, _ = run
@@ -872,6 +878,7 @@ def test_the_declared_every_is_a_floor(run):
     assert P.status()[0]["every_min"] == 5 and P.status()[0]["every"] >= 5
 
 
+@pytest.mark.gpu
 @needs_device
 def test_a_program_over_its_time_limit_runs_at_a_lower_rate_and_training_continues(run):
     """A program whose real passes take longer than its stated time_ms is not stopped by the time
@@ -905,6 +912,7 @@ def test_a_program_over_its_time_limit_runs_at_a_lower_rate_and_training_continu
     assert not any(e.get("state") == "stopped" for e in seen)
 
 
+@pytest.mark.gpu
 @needs_device
 def test_one_cold_first_pass_does_not_lower_the_rate(run):
     """The median of PACED_SAMPLES passes decides the rate: a first pass of 50 ms against a wish of
@@ -921,6 +929,7 @@ def test_one_cold_first_pass_does_not_lower_the_rate(run):
     assert item["warning"] is None and item["every"] == P._CAD.period(item["every_min"]), item
 
 
+@pytest.mark.gpu
 @needs_device
 def test_a_slow_program_is_warned_only_when_its_rate_drops_below_its_every(run):
     """With passes of 9 ms against a wish of 4 ms, one cadence pass in 3 is still more often than a
@@ -1044,6 +1053,7 @@ def _runs_until(net, opt, pid, runs, first, limit=2000):
     return i, steps
 
 
+@pytest.mark.gpu
 @needs_device
 def test_a_slow_program_lowers_its_rate_and_gets_it_back_when_it_is_fast(run):
     """With passes of 9 ms against a stated time_ms of 4, the program runs one cadence pass in
@@ -1068,6 +1078,7 @@ def test_a_slow_program_lowers_its_rate_and_gets_it_back_when_it_is_fast(run):
     assert item["warning"] is None and item["every"] == P._CAD.period(item["every_min"])
 
 
+@pytest.mark.gpu
 @needs_device
 def test_a_program_without_a_stated_time_is_not_slowed_or_stopped_by_its_pass_times(run):
     """A program with no stated time_ms has no wish of its own: pass times of 500 ms neither lower its
@@ -1084,6 +1095,7 @@ def test_a_program_without_a_stated_time_is_not_slowed_or_stopped_by_its_pass_ti
     assert item["every"] == P._CAD.period(item["every_min"])
 
 
+@pytest.mark.gpu
 @needs_device
 def test_a_gradient_input_waits_for_the_first_backward_pass(run):
     net, opt, calls, _ = run
@@ -1114,6 +1126,7 @@ fn segments(@builtin(global_invocation_id) id: vec3<u32>) {
 """
 
 
+@pytest.mark.gpu
 @needs_device
 def test_outputs_pass_the_argument_checks_of_the_real_scene_calls(monkeypatch):
     """The real caliper.scene checks the outputs' shapes and types, attached or not."""
@@ -1145,6 +1158,7 @@ def test_outputs_pass_the_argument_checks_of_the_real_scene_calls(monkeypatch):
         _scene.forget("progtest")
 
 
+@pytest.mark.gpu
 @needs_device
 def test_programs_that_share_a_moving_gradient_both_keep_running(run):
     net, opt, calls, _ = run
@@ -1184,6 +1198,7 @@ class _FailsAPass:
         return getattr(self._rt, name)
 
 
+@pytest.mark.gpu
 @needs_device
 def test_a_failed_pass_is_an_error_of_that_pass_and_the_program_runs_again(run):
     net, opt, _, _ = run
@@ -1263,6 +1278,7 @@ class _NoRuntime:
         return 0
 
 
+@pytest.mark.gpu
 @needs_device
 def test_a_lost_device_gives_a_new_runtime_and_the_programs_run_again(run):
     net, opt, calls, _ = run
@@ -1301,6 +1317,7 @@ def test_a_lost_device_gives_a_new_runtime_and_the_programs_run_again(run):
     assert positions.shape == (4, 3) and torch.all(positions[:, 2] == recovery_step)
 
 
+@pytest.mark.gpu
 @needs_device
 def test_a_lost_device_stops_every_program_when_no_new_runtime_can_be_made(run, monkeypatch):
     net, opt, _, _ = run
@@ -1315,6 +1332,7 @@ def test_a_lost_device_stops_every_program_when_no_new_runtime_can_be_made(run, 
     assert not P.ACTIVE
 
 
+@pytest.mark.gpu
 @needs_device
 def test_activation_hooks_leave_the_model_when_the_last_program_stops(run, monkeypatch):
     net, opt, _, _ = run
@@ -1376,6 +1394,7 @@ fn run(@builtin(global_invocation_id) id: vec3<u32>) {
 """
 
 
+@pytest.mark.gpu
 @needs_device
 def test_a_long_pass_holds_its_step_until_the_gpu_ends_it_and_the_program_keeps_running(run):
     """Caliper has no clock of its own for a pass: the step with a pass of about 1 s returns when
@@ -1443,6 +1462,7 @@ class _Counting:
         return getattr(self._rt, name)
 
 
+@pytest.mark.gpu
 @needs_device
 def test_a_gradient_in_new_storage_at_each_step_binds_again_without_a_compile(run):
     net, opt, calls, _ = run

@@ -16,13 +16,13 @@ import torch.nn as nn
 import torch.nn.functional as F
 
 import caliper
+from conftest import DEVICES
 from caliper import _dataview as dv
 from caliper import _wire as w
 from net_helpers import views_entry
 from test_net import Client, run  # noqa: F401  (the viewer client of test_net.py)
 
 MPS = torch.backends.mps.is_available()
-DEVICES = ["cpu", pytest.param("mps", marks=pytest.mark.skipif(not MPS, reason="no MPS device"))]
 ATTN_DIMS = ("layer", "sequence", "head", "query", "key")
 ATTN_DEFAULT = {"index": {"layer": 1, "sequence": 0, "head": 0}}
 
@@ -370,11 +370,13 @@ def test_named_numpy_points_reject_cuda_labels_with_cuda_default():
 
 @pytest.mark.gpu
 @pytest.mark.parametrize(("point_device", "label_device"), [
-    pytest.param("cpu", "mps", marks=pytest.mark.skipif(not MPS, reason="no MPS device")),
+    pytest.param("cpu", "mps", marks=(pytest.mark.gpu, pytest.mark.skipif(not MPS, reason="no MPS device"))),
     pytest.param("cpu", "cuda:0", marks=pytest.mark.skipif(
         not torch.cuda.is_available(), reason="requires CUDA")),
-    pytest.param("cuda:0", "cuda:1", marks=pytest.mark.skipif(
-        torch.cuda.device_count() < 2, reason="requires two CUDA devices")),
+    pytest.param("cuda:0", "cuda:1", marks=(
+        pytest.mark.gpu(devices=2),
+        pytest.mark.skipif(torch.cuda.device_count() < 2, reason="requires two CUDA devices"),
+    )),
 ])
 def test_named_points_reject_foreign_labels(named_points_server, point_device, label_device):
     z = torch.arange(9, dtype=torch.float32, device=point_device).reshape(3, 3)

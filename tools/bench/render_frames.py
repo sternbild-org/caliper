@@ -55,10 +55,14 @@ def load_example():
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--out", default=os.path.join(ROOT, "media"))
+    # Match the eight-second show sample. Save one frame per second at
+    # the site's 1600 by 1000 image size instead of every training step.
     ap.add_argument("--seconds", type=float, default=8.0)
     ap.add_argument("--every", type=float, default=1.0)
     ap.add_argument("--size", default="1600x1000")
     args = ap.parse_args()
+    if args.every <= 0 or args.seconds <= 0:
+        ap.error("the sample and frame interval must be positive")
     os.makedirs(args.out, exist_ok=True)
     w, h = (int(v) for v in args.size.split("x"))
 
@@ -68,14 +72,17 @@ def main() -> int:
     win = caliper.window(w, h, "caliper", offscreen=True)
     print(f"device {device}, offscreen canvas {w}x{h}")
 
-    tr.phase(0.5, "off")
-    tr.phase(0.5, "caliper")       # views exist and have their first snapshots
+    # Split one frame interval between first use of the model and its views.
+    tr.phase(args.every / 2, "off")
+    tr.phase(args.every / 2, "caliper")
     t0 = time.perf_counter()
     next_shot = t0 + args.every
     n = 0
     steps = 0
-    while time.perf_counter() - t0 < args.seconds:
-        steps += int(tr.phase(0.25, "caliper")[0])
+    end = t0 + args.seconds
+    while (now := time.perf_counter()) < end:
+        if now < next_shot:
+            steps += int(tr.phase(min(next_shot, end) - now, "caliper")[0])
         if time.perf_counter() >= next_shot:
             frame = np.asarray(caliper.render())
             path = os.path.join(args.out, f"offscreen-frame-{n:02d}.png")

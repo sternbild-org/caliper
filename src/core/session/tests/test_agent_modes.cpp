@@ -25,7 +25,7 @@ CommandResult send(Session& s, const std::string& name, json args, CommandOrigin
     inv.args = std::move(args);
     inv.origin = origin;
     inv.client = client;
-    return s.invoke(std::move(inv));
+    return s.follow_job(s.invoke(std::move(inv)));
 }
 
 CommandResult chat(Session& s, const std::string& name, json args = json::object()) {
@@ -401,7 +401,7 @@ TEST_CASE("no command writes a protected file, by its name, a relative path, a l
     auto approve_save = [&](const std::string& id) {
         const CommandResult r = chat(s, "instrument.save", {{"id", id}, {"overwrite", true}});
         if (r.error.code != "command.needs_approval") return r;
-        return s.registry().approve(r.approval);
+        return s.follow_job(s.registry().approve(r.approval));
     };
     const std::vector<std::pair<std::string, std::string>> links = {
         {"linked", perms}, {"chatlink", chat_file}, {"casevariant", settings + "/AGENT-PERMISSIONS.JSON"}};
@@ -746,7 +746,7 @@ TEST_CASE("every command gated by session permissions names approval or refusal 
         if (d.name == "run.fork") {
             CHECK(d.brief == "Refuses with run.fork_unavailable.");
         } else {
-            CHECK(d.brief.find("waits for approval unless allowed") != std::string::npos);
+            CHECK(d.brief.find("returns an approval ID at once") != std::string::npos);
         }
     }
     CHECK(checked == 48);

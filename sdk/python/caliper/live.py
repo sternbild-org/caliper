@@ -27,8 +27,9 @@ completed snapshot goes:
 * If the viewer dies nothing blocks: ``attached()`` turns False and snapshots
   stop. If the script dies the viewer shows "session ended" and keeps what it
   received; ``close()`` (also at interpreter exit) removes the session file and
-  unlinks the shm; a SIGKILLed script's leftovers are reclaimed by the next
-  listing (``list_sessions``).
+  unlinks the shm. When the script ends without a close, a small process beside
+  it (``_live_names.py``) unlinks the shm, and the next listing
+  (``list_sessions``) removes the session file.
 
 Not imported by ``import caliper``; ``from caliper import live`` loads it.
 
@@ -190,6 +191,28 @@ class _ClosedClient:
         raise RuntimeError("caliper live session is closed")
 
 
+class _NameOwner:
+    """The process that removes the shared memory names if this script ends without a close."""
+
+    def __init__(self, extension: str, session: str):
+        self._pid = os.getpid()
+        self._process = None
+        if not sys.executable or getattr(sys, "frozen", False):
+            return   # no interpreter to start: the next listing of the sessions removes the names
+        # A process group of its own, because the owner of a run ends the group of the script.
+        # Caliper App does so in src/core/platform/child_process_posix.cpp.
+        self._process = subprocess.Popen(
+            [sys.executable, "-I", "-S", str(Path(__file__).with_name("_live_names.py")),
+             extension, session, str(self._pid)],
+            stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, cwd="/", start_new_session=True)
+
+    def dismiss(self) -> None:
+        """Report that the names are gone, and wait for the exit of the process."""
+        # A fork child does not close the session of its parent.
+        if self._process is not None and os.getpid() == self._pid:
+            self._process.communicate(b"\n")
+
+
 class SessionTransport:
     """One live session of this process.
 
@@ -207,6 +230,7 @@ class SessionTransport:
     def __init__(self, client, script: str, viewer_path: str | None, data_dir: str | None):
         self._client = client
         self._token = client.session
+        self._names = _NameOwner(_ext().__file__, self._token)
         # The hot path: bind the C method itself (no Python frame in between).
         self.attached = client.attached
         self.script = script
@@ -283,6 +307,7 @@ class SessionTransport:
                 self._views.clear()
                 if not self._client.closed:
                     self._client.close()
+                    self._names.dismiss()
                 # Drop the native instance (and the bound C method) now.
                 self._client = _ClosedClient()
                 self.attached = self._client.attached

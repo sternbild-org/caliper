@@ -66,7 +66,6 @@ class InterpretationService:
         self.failure = None
         self.owner = None
         self.progress_callback = None
-        self.stop_exception = CleanStop
         self._bind_resources()
 
     def _emit_progress(self, stage: str, label: str, done: int | None = None, total: int | None = None, **extra) -> None:

@@ -53,10 +53,13 @@ def build(web: Path, install: bool) -> Path:
     npm = shutil.which("npm")
     if npm is None:
         fail("npm is not on PATH (install Node.js)")
+    # The root workspace builds Caliper JS before the pages that consume it.
+    # A standalone --web package owns its own build and lock file.
+    project = ROOT if web == DEFAULT_WEB else web
     if install:
-        verb = "ci" if (web / "package-lock.json").is_file() else "install"
-        run([npm, verb, "--no-audit", "--no-fund"], web)
-    run([npm, "run", "build"], web)
+        verb = "ci" if (project / "package-lock.json").is_file() else "install"
+        run([npm, verb, "--no-audit", "--no-fund"], project)
+    run([npm, "run", "build"], project)
     dist = web / "dist"
     missing = [n for n in REQUIRED if not (dist / n).is_file()]
     if missing:

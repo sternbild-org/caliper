@@ -11,6 +11,7 @@
 
 #include <doctest/doctest.h>
 
+#include <algorithm>
 #include <chrono>
 #include <future>
 
@@ -71,7 +72,7 @@ TEST_CASE("an agent's overwrite of a saved instrument shows the content it would
     CHECK(diff.rfind("--- a/instruments/dash/dash.blueprint.toml\n", 0) == 0);
     CHECK(diff.find("+title = \"Changed\"") != std::string::npos);
     CHECK(f.saved_file() == before);
-    REQUIRE(f.s->registry().approve(r.approval).ok);
+    REQUIRE(f.s->follow_job(f.s->registry().approve(r.approval)).ok);
     CHECK(f.saved_file() == f.open_text());
 }
 
@@ -102,15 +103,15 @@ TEST_CASE("an overwrite approved after the open blueprint changed writes nothing
     REQUIRE(r.error.code == "command.needs_approval");
     ok(*f.s, "instrument.save", {{"overwrite", true}});  // the person saves, so the open blueprint is clean
     ok(*f.s, "blueprint.new", {{"title", "Not shown"}}, kAgent);
-    const CommandResult approved = f.s->registry().approve(r.approval);
+    const CommandResult approved = f.s->follow_job(f.s->registry().approve(r.approval));
     CHECK(approved.error.code == "history.conflict");
     CHECK(f.saved_file().find("Not shown") == std::string::npos);
     const JournalRead read = read_journal(f.ws + "/journal/commands.jsonl");
     CHECK(read.events.back().name == "instrument.save");
     CHECK(read.events.back().error == "history.conflict");
 
-    // A held call: the card is reissued for the new content, and the call
-    // completes when the person approves the new card.
+    // A queued edit gets a new card when the content changes.
+    const auto cursor = ok(*f.s, "events.wait", {{"snapshot", true}}).at("cursor");
     ok(*f.s, "history.undo");  // back to the blueprint that was saved
     f.retitle("First");
     CommandInvocation save;
@@ -124,15 +125,26 @@ TEST_CASE("an overwrite approved after the open blueprint changed writes nothing
     f.retitle("Second");
     f.s->queue().approve(first.approval);
     f.s->queue().drain();
-    CHECK(held.wait_for(std::chrono::milliseconds(0)) == std::future_status::timeout);
+    CHECK(held.get().approval == first.approval);
     CHECK(f.saved_file().find("Second") == std::string::npos);
     const PendingApproval second = f.only_pending();
     CHECK(second.approval != first.approval);
     CHECK(second.review["diff"].get<std::string>().find("+title = \"Second\"") != std::string::npos);
     f.s->queue().approve(second.approval);
     f.s->queue().drain();
-    REQUIRE(held.wait_for(std::chrono::milliseconds(0)) == std::future_status::ready);
-    CHECK(held.get().ok);
+    REQUIRE(f.s->queue().approval_outcome(first.approval));
+    CHECK(f.s->queue().approval_outcome(first.approval)->approval == second.approval);
+    REQUIRE(f.s->queue().approval_outcome(second.approval));
+    CHECK(f.s->follow_job(*f.s->queue().approval_outcome(second.approval)).ok);
+    const auto events = ok(*f.s, "events.wait", {{"kinds", {"approval"}}, {"cursor", cursor}}).at("events");
+    REQUIRE(events.size() == 4);
+    const auto cancelled = std::find_if(events.begin(), events.end(), [&](const json& event) {
+        return event.at("approval") == first.approval && event.at("state") == "cancelled";
+    });
+    REQUIRE(cancelled != events.end());
+    CHECK(cancelled->at("replacement") == second.approval);
+    CHECK(events.back()["approval"] == second.approval);
+    CHECK(events.back()["state"] == "allowed");
     CHECK(f.saved_file().find("title = \"Second\"") != std::string::npos);
 }
 
@@ -163,7 +175,7 @@ TEST_CASE("approved file commands compare the saved content under the workspace 
         write_text(file, edit);
         return true;
     });
-    CHECK(f.s->registry().approve(asked.approval).error.code == "history.conflict");
+    CHECK(f.s->follow_job(f.s->registry().approve(asked.approval)).error.code == "history.conflict");
     CHECK(read_text(file) == edit);
     CHECK(f.saved_file() == (file == folder + "dash.blueprint.toml" ? edit : before));
     CHECK_FALSE(std::filesystem::exists(f.ws + "/instruments/copy"));
@@ -186,7 +198,7 @@ TEST_CASE("each pending approval keeps the content of its own card") {
     REQUIRE(first.error.code == "command.needs_approval");
     REQUIRE(second.error.code == "command.needs_approval");
     CHECK(f.s->invoke(save).error.code == "command.too_many_pending");
-    REQUIRE(f.s->registry().approve(second.approval).ok);
+    REQUIRE(f.s->follow_job(f.s->registry().approve(second.approval)).ok);
     CHECK(f.s->registry().approve(first.approval).error.code == "history.conflict");
     CHECK(f.saved_file() == f.open_text());
 }
