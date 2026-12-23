@@ -24,7 +24,6 @@
 
 #include <algorithm>
 #include <cctype>
-#include <chrono>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
@@ -548,13 +547,19 @@ TEST_CASE("app live: a second attach that fails leaves the attached stream attac
     const Env env = test_env();
     if (!env.ok) return;
     TempDir t("restore");
-    fs::create_directories(t.str("data/streams"));
-    fs::permissions(t.str("data/streams"), fs::perms::owner_all, fs::perm_options::replace);
+    fs::create_directories(t.str("data"));
     fs::create_directories(t.str("user-instruments"));
-    Proc producer;
+    Proc producer, second;
     const std::string link = start_producer(producer, env);
-    const std::string script = "patience event;page live;press page:home;page landing;wait-file " + t.str("r0") +
-                               ";key f4;item session:attach present;key enter;touch " + t.str("r1");
+    // Discovery lists a nonempty token. A short token fails validation during
+    // attach, before a slow connection can leave the second stream pending.
+    const auto other = start_producer(second, env, t.str("data"));
+    const auto file = t.str("data/streams/" + std::to_string(second.pid) + ".json");
+    auto row = json::parse(std::ifstream(file));
+    row["stream_url"] = other.substr(0, other.find('?')) + "?token=short";
+    REQUIRE((std::ofstream(file) << row).good());
+    const std::string script = "patience event;page live;press page:home;page landing;wait-file " + t.str("ready") +
+                               ";key f4;worker idle;press session:attach";
     Proc app;
     REQUIRE(app.start(env.exe,
                       {"--hidden", "--instruments", env.instruments, "--url", link, "--api", "--api-port", "0", "--workspace",
@@ -568,48 +573,22 @@ TEST_CASE("app live: a second attach that fails leaves the attached stream attac
     REQUIRE_MESSAGE(app.read_until("[api] Instruments in a browser"), app.text);
     const uint16_t port = json::parse(std::ifstream(t.str("data") + "/api.json"), nullptr, false)["port"].get<uint16_t>();
     const std::string token = start_token(app);
-    REQUIRE(eventually(app, [&] { return live_entries(port, token).count("live:attn") == 1; }));
-    // Reserve the port without a listener until the app refuses the stale row.
-    const int fd = ::socket(AF_INET, SOCK_STREAM, 0);
-    REQUIRE(fd >= 0);
-    uint16_t dead_port = 0;
-    {
-        sockaddr_in addr{};
-        addr.sin_family = AF_INET;
-        addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
-        REQUIRE(::bind(fd, reinterpret_cast<sockaddr*>(&addr), sizeof addr) == 0);
-        socklen_t len = sizeof addr;
-        REQUIRE(::getsockname(fd, reinterpret_cast<sockaddr*>(&addr), &len) == 0);
-        dead_port = ntohs(addr.sin_port);
-    }
-    char host[256] = {0};
-    ::gethostname(host, sizeof host - 1);
-    const long now_ms = (long)std::chrono::duration_cast<std::chrono::milliseconds>(
-                            std::chrono::system_clock::now().time_since_epoch())
-                            .count();
-    const std::string stale = t.str("data/streams/" + std::to_string(::getpid()) + ".json");
-    {
-        std::ofstream f(stale);
-        f << json{{"version", 1}, {"pid", ::getpid()}, {"host", host}, {"session", "stale-1"}, {"script", "stale.py"},
-                  {"start_unix_ms", now_ms}, {"port", dead_port},
-                  {"stream_url", "ws://127.0.0.1:" + std::to_string(dead_port) + "/v3/stream?token=abcdefghijklmnopqrstuvwxyz0123"},
-                  {"control", false}, {"views", json::array()}}
-                 .dump();
-    }
-    fs::permissions(stale, fs::perms::owner_read | fs::perms::owner_write, fs::perm_options::replace);
-    std::ofstream(t.str("r0")).put('\n');
-    script_touches(app, t.str("r1"));
-    const bool refused = app_says(app, "[live] attach failed:");
-    ::close(fd);
-    REQUIRE_MESSAGE(refused, app.text);
     const auto original = "attention-" + std::to_string(producer.pid);
-    CHECK(eventually(app, [&] {
+    const auto first_attached = [&] {
         const auto live = live_entries(port, token);
         return live.count("live:attn") && live.at("live:attn")["origin"]["session"] == original;
-    }));
-    fs::remove(stale);
+    };
+    REQUIRE(eventually(app, first_attached));
+    REQUIRE(std::ofstream(t.str("ready")).good());
+    // The idle worker lets the app process Attach in the frame that consumes the press.
+    REQUIRE(script_ended(app));
+    REQUIRE_MESSAGE(app.text.find("[ui] done") != std::string::npos, app.text);
+    REQUIRE_MESSAGE(app.text.find("[live] attach failed:") != std::string::npos, app.text);
+    CHECK(eventually(app, first_attached));
     app.stop();
     CHECK_MESSAGE(app.wait() == 0, app.text);
+    second.stop();
+    CHECK(second.wait() == 0);
     producer.stop();
     CHECK(producer.wait() == 0);
 }
