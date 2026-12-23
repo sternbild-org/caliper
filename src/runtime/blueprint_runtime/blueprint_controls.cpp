@@ -58,8 +58,8 @@ bool submit(BlueprintLiveHost& host, const blueprint::Control& c, const std::str
     inv.parameter_drag = drag;
     // A run command names the script that the person saw, so that a new script never receives it.
     if (cb::is_run_control(command)) {
-        if (!host.run) return false;
-        inv.control_attachment = host.run->control_session();
+        if (!host.frame && !host.run) return false;
+        inv.control_attachment = host.frame ? host.frame->run_attachment : host.run->control_session();
     }
     inv.name = command;
     inv.args = std::move(args);
@@ -104,7 +104,7 @@ const cb::RunAction* find_action(const cb::RunState& st, const std::string& name
 
 // Why a widget bound to the script cannot act now, or "".
 std::string why_disabled(const BlueprintLiveHost& host, const cb::RunState& st) {
-    if (!host.run || !st.attached) return "No script is attached.";
+    if ((!host.frame && !host.run) || !st.attached) return "No script is attached.";
     if (!st.control) return st.why_not.empty() ? "The stream takes no control." : st.why_not;
     if (st.state == "finished") return "The run finished. Start a new run.";
     return "";
@@ -135,6 +135,10 @@ const blueprint::StateVar* bound_state(const BlueprintLiveHost& host, const blue
 
 // The value a reference reads now, or its default.
 json read_reference(const BlueprintLiveHost& host, const blueprint::Reference& r) {
+    if (host.frame) {
+        const json v = cb::frame_value(*host.frame, r);
+        return v.is_null() ? r.fallback : v;
+    }
     if (r.kind == blueprint::Reference::Kind::state && r.target == blueprint::kCursorState && host.history) {
         const cb::CursorState cur = host.history->cursor();
         const std::string f = r.field.value_or("step");
@@ -175,6 +179,10 @@ json start_of(const BlueprintLiveHost& host, const blueprint::Control& c) {
 
 // The value a control bound to `value` or to a state shows now.
 json current(const BlueprintLiveHost& host, const blueprint::Control& c) {
+    if (host.frame) {
+        const auto it = host.frame->controls.find(c.id);
+        return it == host.frame->controls.end() ? start_of(host, c) : it->second;
+    }
     if (host.values) {
         json v = host.values->control_value(c.id);
         if (!v.is_null()) return v;
@@ -186,7 +194,7 @@ json current(const BlueprintLiveHost& host, const blueprint::Control& c) {
 // Sends the value of a control bound to `value` or to a state: a preview while a drag goes on, and
 // the committed value at the end of the edit. Returns whether anything took it.
 bool write(BlueprintLiveHost& host, const blueprint::Control& c, const json& v, bool end) {
-    if (host.values) return submit(host, c, "control.set", {{"id", c.id}, {"value", v}}, !end);
+    if (host.frame || host.values) return submit(host, c, "control.set", {{"id", c.id}, {"value", v}}, !end);
     own_json()[key_of(c)] = v;
     if (end) push_control_event(host, c, v);
     return true;
@@ -205,7 +213,7 @@ bool draw_slider_component(const blueprint::Control& c, const blueprint::Control
     const cb::RunParam* param = nullptr;
     cb::RunState st;
     if (t.kind == blueprint::ControlTarget::Kind::param) {
-        st = host.run ? host.run->state() : cb::RunState{};
+        st = host.run_state();
         why = why_disabled(host, st);
         param = why.empty() ? find_param(st, t.name) : nullptr;
         if (why.empty() && !param) why = "The script " + st.script + " has no parameter " + t.name + ".";
@@ -335,7 +343,7 @@ bool draw_button_component(const blueprint::Control& c, const blueprint::Control
     const LibraryUiComponent* comp = find_library_ui_component(control_component_name(blueprint::ControlKind::button));
     if (!comp) return false;
 
-    const cb::RunState st = host.run ? host.run->state() : cb::RunState{};
+    const cb::RunState st = host.run_state();
     std::string why = blueprint_button_disabled_reason(t, st);
     const std::string label = blueprint_button_label(c, st);
     const bool pause = st.state != "paused" && st.state != "pausing";
@@ -374,7 +382,7 @@ bool draw_button_component(const blueprint::Control& c, const blueprint::Control
 
     const caliper_ui::UiPanelDrawOutput out = ui_host->draw(rect.Min, rect.Max, input, component_ui_look(look));
     record_component_draw_output(host_id, out);
-    if (!why.empty() || !out.error.ok() || !host.run) return false;
+    if (!why.empty() || !out.error.ok() || (!host.frame && !host.run)) return false;
 
     bool acted = false;
     for (const caliper_ui::UiCommandCall& cmd : out.commands) {

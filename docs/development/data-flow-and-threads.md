@@ -229,6 +229,8 @@ After the drain, the frame thread updates the live catalog and the programs. It 
 
 Rendered instruments read resolved data on two display paths. In the app, `BlueprintRuntime` takes heatmaps, images, tables, histograms, series, point plots and text from the frame snapshot. For each other panel kind it checks panel generations and resolves changed panels on the frame thread. It draws the instrument with ImGui, ImPlot, and `caliper_gfx`. The browser instrument page reads `page.snapshot` with a viewer token or a browser session token. For a page that follows the app cursor, the answer is the published frame snapshot. A separate encoder thread writes the snapshot as JSON. The WebAssembly blueprint runtime reads it into a local mirror and draws on one WebGPU canvas.
 
+The controls of the open instrument read their values, limits and run state from the same frame. A run command carries the attachment of the script that the frame shows. The session refuses the command if another script replaces that script before the next drain.
+
 Bound text and plot annotations read the cursor, values, picks and run parameters from the published frame. A series draws its cursor line at the same step. A click puts `annotation.pick` in the command queue after the draw. The next drain sends the pick event with the annotation id and plot coordinates. The panel keeps its selection.
 
 ## Hosted Runs and Interpretability RPC

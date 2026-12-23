@@ -21,6 +21,7 @@
 #include <core/commands/command.h>
 #include <core/session/event.h>
 #include <core/session/history.h>
+#include <core/session/page_snapshot.h>
 #include <core/session/resolve.h>
 #include <core/session/run_control.h>
 #include <core/session/values.h>
@@ -55,6 +56,13 @@ struct BlueprintLiveHost {
     // knows where its command path is: a queue in the app, and no queue at all in a browser page.
     // Null draws controls that send nothing.
     std::vector<caliper_builder::CommandInvocation>* commands = nullptr;
+    // Controls of an open instrument read the same version as its panels.
+    const caliper_builder::PageFrame* frame = nullptr;
+
+    caliper_builder::RunState run_state() const {
+        if (frame) return frame->run_state.value_or(caliper_builder::RunState{});
+        return run ? run->state() : caliper_builder::RunState{};
+    }
 };
 
 // Applies a control's command where no session is present: the browser page and the gesture replay

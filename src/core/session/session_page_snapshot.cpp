@@ -197,15 +197,15 @@ public:
     // `snapshot` then has none of its own.
     PageSnapshotWrite(PageSnapshot snapshot, std::shared_ptr<const PageFrame> shared_frame, std::string workspace,
                       std::shared_ptr<const blueprint::Blueprint> pinned_blueprint, std::string known_blueprint,
-                      std::string known_frame)
+                      std::string known_frame, PageAudience audience)
         : snapshot_(std::move(snapshot)), shared_frame_(std::move(shared_frame)), workspace_(std::move(workspace)),
           pinned_blueprint_(std::move(pinned_blueprint)), known_blueprint_(std::move(known_blueprint)),
-          known_frame_(std::move(known_frame)) {}
+          known_frame_(std::move(known_frame)), audience_(audience) {}
 
     json write() const override {
         const PageFrame* frame = shared_frame_ ? shared_frame_.get() : snapshot_.frame ? &*snapshot_.frame : nullptr;
         const bool has_text_values = frame && !frame->kept_values.empty();
-        if (!pinned_blueprint_ && !has_text_values) return page_snapshot_json(snapshot_, frame);
+        if (!pinned_blueprint_ && !has_text_values) return page_snapshot_json(snapshot_, frame, audience_);
         PageSnapshot snapshot = snapshot_;
         // The values of a shared frame are copied here, off the frame thread, because the steps below
         // change the answer. The panel data, the tensors and the resource bytes stay shared.
@@ -228,7 +228,7 @@ public:
             snapshot.frame_version = m.hex();
         }
         if (snapshot.frame_version == known_frame_) snapshot.frame.reset();
-        return page_snapshot_json(snapshot);
+        return page_snapshot_json(snapshot, snapshot.frame ? &*snapshot.frame : nullptr, audience_);
     }
 
 private:
@@ -303,6 +303,7 @@ private:
     const std::shared_ptr<const blueprint::Blueprint> pinned_blueprint_;
     const std::string known_blueprint_;
     const std::string known_frame_;
+    const PageAudience audience_;
 };
 
 }  // namespace
@@ -406,7 +407,7 @@ CommandOutput Session::Impl::saved_page_snapshot(const CommandContext& ctx) {
     if (pinned) pinned_blueprint = std::make_shared<const blueprint::Blueprint>(std::move(saved));
     CommandOutput out = CommandOutput::ok(json::object());
     out.deferred = std::make_shared<PageSnapshotWrite>(std::move(snap), nullptr, workspace, std::move(pinned_blueprint),
-                                                       known_blueprint, known_frame);
+                                                       known_blueprint, known_frame, PageAudience::viewer);
     return out;
 }
 
@@ -511,12 +512,16 @@ PageRead Session::Impl::read_page(PageSnapshotCache& c, const ShownDocument& sho
             text_values.push_back({source, v->first, std::move(v->second)});
     RunControl* control = run_control.load();
     std::optional<RunState> run_state;
+    std::string run_attachment;
     json progress;
     // What the app page's loading surfaces read: the state of the run that the page waits for, and the
     // compile units of the attached script's programs, as ProjectLoading::run_status() and report() read them.
     std::string load_state;
     std::optional<caliper::LoadUnits> load_shaders;
     if (control) {
+        // Two scripts can have identical run state. The control must address the one on screen.
+        run_attachment = control->control_session();
+        m.str(run_attachment);
         run_state = control->state();
         load_state = run_state->state;
         if (run_state->attached)
@@ -673,6 +678,7 @@ PageRead Session::Impl::read_page(PageSnapshotCache& c, const ShownDocument& sho
         f.resources = std::move(resources);
         f.kept_values = std::move(text_values);
         f.run_state = std::move(run_state);
+        f.run_attachment = std::move(run_attachment);
         f.progress = std::move(progress);
         f.load_state = std::move(load_state);
         f.load_shaders = load_shaders;
@@ -750,8 +756,10 @@ CommandOutput Session::Impl::page_snapshot(const CommandContext& ctx) {
     std::shared_ptr<const blueprint::Blueprint> pinned_blueprint;
     if (pb.has_workspace_pins || has_resources) pinned_blueprint = pb.blueprint;
     CommandOutput out = CommandOutput::ok(json::object());
+    // Readers share the publication. Only the writer selects the fields of the caller.
+    const auto audience = ctx.invocation.origin == CommandOrigin::ui ? PageAudience::person : PageAudience::viewer;
     out.deferred = std::make_shared<PageSnapshotWrite>(std::move(snap), known ? nullptr : read.frame, workspace,
-                                                       std::move(pinned_blueprint), known_blueprint, known_frame);
+                                                       std::move(pinned_blueprint), known_blueprint, known_frame, audience);
     return out;
 }
 

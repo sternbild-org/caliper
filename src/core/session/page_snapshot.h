@@ -101,6 +101,11 @@ struct PageFrame {
     std::vector<SnapshotResource> resources;
     std::vector<SnapshotKeptValue> kept_values;
     std::optional<RunState> run_state;   // absent without a run control
+    // RunControl::control_session(): the attachment of the run that the frame shows. A control of
+    // the person's browser window sends it with its command, as the app window does, so that a
+    // value never reaches a run that the control did not show (session.cpp, run_cmd). Only the
+    // person's windows get it, because it names the script's process.
+    std::string run_attachment;
     nlohmann::json progress;             // RunControl::progress_state(), null when none
     // What the loading surfaces of the app's page read besides run_state (src/runtime/loading/workspace_loading.h):
     // the state of the run that the page waits for (the attached run's state, or without one the state of
@@ -132,7 +137,8 @@ struct PageSnapshot {
 nlohmann::json page_snapshot_json(const PageSnapshot& snapshot);
 // The same form with `frame` as the frame part, or without one for null. A frame that several
 // snapshots share is written from where it is, with no copy.
-nlohmann::json page_snapshot_json(const PageSnapshot& snapshot, const PageFrame* frame);
+enum class PageAudience { person, viewer };
+nlohmann::json page_snapshot_json(const PageSnapshot& snapshot, const PageFrame* frame, PageAudience audience);
 
 // The PageSnapshot that page_snapshot_json() wrote; `why` names the first field that does not decode.
 struct PageSnapshotDecode {
@@ -148,7 +154,7 @@ nlohmann::json snapshot_pieces_json(const std::vector<SnapshotPiece>& pieces);
 // The parts of a snapshot written field by field, for their own tests.
 nlohmann::json pick_snapshot_json(const PickFields& pick);
 bool pick_from_snapshot_json(const nlohmann::json& value, PickFields* out, std::string* why);
-nlohmann::json run_state_snapshot_json(const RunState& state);
+nlohmann::json run_state_snapshot_json(const RunState& state, PageAudience audience = PageAudience::person);
 bool run_state_from_snapshot_json(const nlohmann::json& value, RunState* out, std::string* why);
 
 }  // namespace caliper_builder

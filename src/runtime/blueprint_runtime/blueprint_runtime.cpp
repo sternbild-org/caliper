@@ -3308,6 +3308,7 @@ BlueprintLiveHost BlueprintRuntime::instrument_host(const blueprint::Blueprint* 
     h.events = events_;
     h.run = run_;
     h.commands = &ui_states_->control_commands;
+    if (page_matches_ && !blueprint_preview_) h.frame = page_frame_.get();
     h.values = values_;
     h.history = history_;
     h.blueprint = shown;
@@ -4402,15 +4403,15 @@ void BlueprintRuntime::draw(const ImRect& area, const BlueprintLook& L) {
         const BlueprintLiveHost* previous;
         ~RestoreFrameInstruments() { frame = previous; }
     } restore{frame_instruments_, std::exchange(frame_instruments_, &instruments)};
-    const std::string displayed_run = history_ ? history_->run() : std::string();
+    const std::string displayed_run = instruments.frame ? instruments.frame->run : history_ ? history_->run() : std::string();
     // Every read of a served source in this frame comes from one state of it (DataSources::Frame).
     std::optional<caliper_builder::DataSources::Frame> frame;
     if (instruments.sources) frame.emplace(*instruments.sources);
     {
         std::optional<bool> attached;
         ui_states_->run_state.reset();
-        if (run_) {
-            const caliper_builder::RunState run_now = run_->state();
+        if (instruments.frame ? instruments.frame->run_state.has_value() : run_ != nullptr) {
+            const caliper_builder::RunState run_now = instruments.run_state();
             attached = run_now.attached;
             if (run_now.attached) ui_states_->run_state = run_now.state;
         }
