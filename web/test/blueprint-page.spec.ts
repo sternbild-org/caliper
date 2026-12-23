@@ -624,14 +624,20 @@ test.describe('HTML Page States', () => {
     expect(app.requests[1].args).toEqual({ job: 1, snapshot: true });
   });
 
-  test('a failed list job without private error fields ends the wait', async ({ page }) => {
+  for (const last of [
+    { name: 'a failed', state: 'failed', end: 'error' },
+    { name: 'a cancelled', state: 'cancelled', end: 'shutdown' },
+    { name: 'a removed', state: 'removed', end: '' },
+  ]) test(`${last.name} list job without private error fields ends the wait`, async ({ page }) => {
     await mockApp(page, { snapshots: {}, requests: [] });
     const { events } = instrumentList({}, 'viewer');
-    const failure: Json = events.result.events[0];
-    failure.state = 'failed';
-    delete failure.result;
-    delete failure.reason;
-    await page.route('**/v0/commands/events.wait', route => route.fulfill({ json: events }));
+    const event: Json = events.result.events[0];
+    delete event.result;
+    delete event.reason;
+    const started = { ...events, result: { ...events.result, events: [{ ...event, state: 'started', end: '' }] } };
+    Object.assign(event, { state: last.state, end: last.end });
+    await page.route('**/v0/commands/events.wait', route =>
+      route.fulfill({ json: route.request().postDataJSON().snapshot ? started : events }));
     await page.goto(`${ORIGIN}/v0/blueprint?token=${TOKEN}`);
     await expect(page.getByRole('heading', { name: 'No blueprint' })).toBeVisible();
   });

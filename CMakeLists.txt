@@ -1197,13 +1197,18 @@ if(TARGET caliper_builder_session)
     # The app and Caliper CLI share one executable. The headless command
     # host and the test hosts need the same checks for inline pieces.
     target_link_libraries(caliper-builder-host PRIVATE caliper_session_checks)
-    target_link_libraries(caliper PRIVATE caliper_session_checks caliper_builder_session caliper_blueprint_runtime
+    target_sources(caliper PRIVATE src/cli/cli_commands.cpp)
+    target_link_libraries(caliper PRIVATE caliper_builder_mcp caliper_session_checks caliper_builder_session caliper_blueprint_runtime
         caliper_api_session caliper_catalog_providers)
     if(BUILD_TESTS)
         target_link_libraries(caliper_builder_blueprint_tests PRIVATE caliper_session_checks)
         target_link_libraries(caliper_builder_session_tests PRIVATE caliper_session_checks)
         target_sources(caliper_builder_session_tests PRIVATE tests/commands/test_luau_checks.cpp)
-        target_link_libraries(caliper_tests PRIVATE caliper_session_checks)
+        target_sources(caliper_tests PRIVATE src/cli/cli_commands.cpp)
+        if(NOT WIN32)   # The scripted server of the job cases uses POSIX sockets.
+            target_sources(caliper_tests PRIVATE src/agent/mcp/tests/fake_http.cpp)
+        endif()
+        target_link_libraries(caliper_tests PRIVATE caliper_session_checks caliper_builder_mcp caliper_builder_session_host)
         add_executable(caliper_app_session_tests tests/commands/test_app_session.cpp src/app/builder/app_session.cpp)
         target_link_libraries(caliper_app_session_tests PRIVATE caliper_builder_test_main doctest::doctest
             caliper_session_checks caliper_builder_session caliper_api_session libcaliper caliper_builder_mcp)

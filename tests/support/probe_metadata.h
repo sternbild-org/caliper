@@ -13,7 +13,7 @@ inline nlohmann::json probe_descriptors() {
          {"head", nullptr}, {"type", "Linear"}, {"shape", nullptr}},
         {{"point", "layers.0.self_attn#1"}, {"kind", "head"}, {"module", "layers.0.self_attn"},
          {"head", 1}, {"type", "Attention"}, {"shape", {1, 2, 16}}}});
-    for (const char* probe : {"resid_pre", "mlp_in", "mlp_out", "attn_pattern"}) {
+    for (const char* probe : {"resid_pre", "attn_out", "attn_pattern", "mlp_in", "mlp_out"}) {
         const bool attention = std::string(probe) == "attn_pattern";
         rows.push_back({{"point", std::string("layers.0.") + probe}, {"kind", "module"},
                         {"module", attention ? "layers.0.self_attn" : "layers.0.mlp"},
