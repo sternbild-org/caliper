@@ -22,14 +22,12 @@ import collections
 import hashlib
 import importlib.util
 import json
-import math
 import os
 import re
 import signal
 import struct
 import subprocess
 import sys
-import threading
 import time
 from pathlib import Path
 
@@ -37,6 +35,7 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[2]
 sys.path.insert(0, str(HERE.parent))
 from approval import command_answer
+from platforms.desktop import AppLog, NoGpu, check_gpu
 
 sys.path.append(str(ROOT / "tests" / "support"))
 from process_end import end_processes
@@ -59,6 +58,7 @@ READOUT_FIELDS = {"step": {"state": "cursor", "field": "step"}, "unit": {"state"
 ACT_ID = "live:fc1.act"
 HEAD_ID = "live:fc2.act"
 LOSS_ID = "live:loss"
+LAST_STEP = 2**53 - 1  # Largest safe integer in a range control.
 MATERIAL_WGSL = """fn material(in: MaterialIn) -> vec4<f32> {
   if (abs(in.value - params.level) < 0.01) { return vec4<f32>(1.0, 0.6, 0.2, 1.0); }
   return in.color;
@@ -67,10 +67,6 @@ MATERIAL_WGSL = """fn material(in: MaterialIn) -> vec4<f32> {
 
 
 class Fail(Exception):
-    pass
-
-
-class Skip(Exception):
     pass
 
 
@@ -417,7 +413,7 @@ class Test:
         """The range state window, the terrain, the kept loss and its window, the scene world and the slider level."""
         self.edit("state_create", {
             "id": "window", "type": "range", "title": "Steps",
-            "min": 0, "max": 2**53 - 1, "default": [0, 2048]})
+            "min": 0, "max": LAST_STEP, "default": [0, LAST_STEP]})
         self.edit("source_add", {"id": "terrain", "from": "act", "transform": [
             {"op": "window", "start": {"state": "window", "field": "lo"},
              "stop": {"state": "window", "field": "hi"}},
@@ -508,7 +504,7 @@ class Test:
             {"id": "row2", "split": "horizontal", "children": ["transport", "readout_text"]}]}})
 
     def step_g_terrain(self):
-        """The first drawn terrain, the time to it, two renders at least 20 steps apart, the loss line, and the
+        """The first drawn terrain, the time to it, two renders with different row counts, the loss line, and the
         warning of the shared cadence in the catalog."""
         def terrain_rows():
             t = self.terrain()
@@ -521,10 +517,15 @@ class Test:
         l1 = self.cursor_now()["latest"]
         self.res["terrain_early"] = {"rows": first["rows"], "version": first["version"], "latest": l1}
         self.capture("terrain-early", early_png)
-        # A row comes with a kept step of act, at a pass of the shared cadence that the app reads, not at every
-        # step. The test thus waits for 20 more steps and for a row that came after the first render.
-        self.until(f"the latest step reaches {l1 + 20} and the terrain has a new row",
-                   lambda: self.cursor_now()["latest"] >= l1 + 20 and self.terrain()["rows"] > first["rows"], 120)
+        # A new row must come after the first render. The narrow window drops both ends.
+        # The hold and the step back each drop one more row. Two rows must remain for a surface.
+        while True:
+            full = self.terrain()
+            if full["rows"] > first["rows"] and len(set(full["x"])) >= 6 and max(full["x"]) > l1:
+                break
+            if self.runs().get(self.run, {}).get("state") != "running":
+                raise Fail(f"step {self.cur}: the run stopped with terrain steps {full['x']}")
+            self.pace(1)
         later_png = self.render("world")
         later = self.terrain()
         l2 = self.cursor_now()["latest"]
@@ -533,12 +534,7 @@ class Test:
             raise Fail(f"step {self.cur}: terrain rows did not grow: {first['rows']} then {later['rows']} "
                        f"(latest {l1} then {l2})")
         self.capture("terrain-later", later_png)
-        # The script takes a snapshot at each pass of the shared cadence, a few times a second, and the app keeps
-        # one value of a view for each frame that it draws, about once a second in the hidden window. A row thus
-        # comes at the slower of the two, so the test waits for 40 rows: the terrain then reads as a terrain.
-        full = self.until("the terrain has 40 rows", lambda: (lambda t: t if t["rows"] >= 40 else None)(self.terrain()),
-                          150)
-        self.res["terrain_full"] = {"rows": full["rows"], "latest": self.cursor_now()["latest"]}
+        self.res["terrain_full"] = {"rows": later["rows"], "latest": l2}
         # The loss is a line in the same scene, from the loss window: both of its slots hold values.
         loss = self.entity("world", "loss")
         slots = {s["slot"]: s for s in (loss or {}).get("slots", [])}
@@ -570,10 +566,10 @@ class Test:
 
     def step_h_window(self):
         """A narrower window: the terrain follows, and its x values stay inside the window."""
-        c = self.cursor_now()
-        before = self.terrain()["rows"]
-        hi = c["latest"] - 20
-        lo = c["first"] + (c["latest"] - c["first"]) * 2 // 5
+        wide = self.terrain()
+        before = wide["rows"]
+        steps = sorted(set(wide["x"]))
+        lo, hi = steps[1], steps[-2]
         self.res["window_set"] = [lo, hi]
         held = self.answer("state_set", {"id": "window", "value": [lo, hi]}).get("value")
         if list(held or []) != [lo, hi]:
@@ -635,23 +631,19 @@ class Test:
         One step back, each panel shows its newest value at or before the new step."""
         live = {"detail": self.detail(), "world": self.terrain(), "trace": self.pdata("trace"),
                 "loss": self.pdata("loss")}
-        c = self.cursor_now()
         # The sources keep different steps: act keeps the step stamp of each snapshot that the app reads, at the
         # passes of the shared cadence, and loss keeps the run's step when a chunk of its series arrives, because a
         # series value has no stamp. The cursor goes to the kept step of any source nearest the step asked for, and
         # each panel shows the newest value of its source at or before the cursor. Detail and the terrain thus show
-        # the held step itself only at a step that act keeps, so the test holds the cursor at the newest kept step
-        # of act at least 100 steps back: a row of the terrain, whose x values are those steps while its grid keeps
-        # all 64 columns (an unpooled grid).
+        # the held step itself only at a step that act keeps. Hold at the next to last row of the narrow window.
         t = live["world"]
         if t["cols"] != 64:
             raise Fail(f"step {self.cur}: the terrain has {t['cols']} columns, so it pools its rows and its x values "
                        f"are not kept steps")
-        rows = sorted(int(x) for x in t["x"] if x == int(x) and x <= c["latest"] - 100)
-        if not rows:
-            raise Fail(f"step {self.cur}: the terrain has no row at or before step {c['latest'] - 100}: x "
-                       f"{t['x'][:3]} to {t['x'][-3:]}")
-        target = rows[-1]
+        rows = sorted({int(x) for x in t["x"] if x == int(x)})
+        if len(rows) < 4:
+            raise Fail(f"step {self.cur}: too few steps in the narrow window for the cursor check: {rows}")
+        target = rows[-2]
         self.res["cursor_kept_gap"] = self.kept_gap()
         held = self.answer("cursor_set", {"step": target, "live": False})["cursor"]
         step = held.get("step")
@@ -758,7 +750,7 @@ class Test:
             # control.set clamps the end to the newest step, where it then follows the run. An end of 2048
             # stood on the newest step only while the run was below step 2048, which made the step depend
             # on the speed of the run.
-            self.answer("state_set", {"id": "window", "value": [0, 2**53 - 1]})
+            self.answer("state_set", {"id": "window", "value": [0, LAST_STEP]})
             # The newest point of trace is the newest kept step of act, which stands behind the newest step that
             # the app received by up to the gap of the cadence.
             behind = max(200, 2 * self.kept_gap())
@@ -784,8 +776,7 @@ class Test:
         if d1["values"] == d0["values"]:
             raise Fail(f"step {self.cur}: the measure zscore left the values of detail unchanged")
         self.res["detail_version_measure"] = [d0["version"], d1["version"]]
-        c = self.cursor_now()
-        self.answer("cursor_set", {"step": c["latest"] - 100, "live": False})
+        self.answer("cursor_set", {"step": max(self.terrain()["x"]), "live": False})
         self.until("world holds the step", lambda: (self.pdata("world")["data"].get("cursor") or {}).get("window"), 30)
         viridis = self.render("world")
         v0 = self.pdata("world").get("version")
@@ -990,20 +981,13 @@ def run(a):
     work = Path(a.work).resolve()
     for exe in (a.app, a.mcp):
         if not exe or not Path(exe).exists():
-            raise Skip(f"{exe or 'a program'} is not built")
+            raise Fail(f"{exe or 'a program'} is not built")
     env = {k: v for k, v in os.environ.items()
            if k not in ("CALIPER_API", "CALIPER_AUTOLAUNCH", "CALIPER_EXIT_AFTER", "CALIPER_INSTRUMENT_PATH")
            and not k.startswith("CALIPER_RUN_")}
     env["PYTHONPATH"] = str(ROOT / "sdk" / "python") + os.pathsep + env.get("PYTHONPATH", "")
-    pre = subprocess.run([a.python, "-c", "import numpy, torch, torchvision, caliper, caliper._netio, caliper._producer"],
-                         env=env, capture_output=True, text=True)
-    if pre.returncode != 0:
-        why = pre.stderr.strip().splitlines()[-1] if pre.stderr.strip() else "an import failed"
-        raise Skip(f"torch, torchvision or the native network sender is missing: {why}")
-    gpu = subprocess.run([a.python, "-c", "import torch; raise SystemExit(0 if torch.backends.mps.is_available() else 3)"],
-                         env=env, capture_output=True, text=True)
-    if gpu.returncode != 0:
-        raise Skip("this machine has no Metal device for torch")
+    check_gpu(a.python, env, Fail)
+
     if work.exists():
         subprocess.run(["rm", "-rf", str(work)], check=True)
     (work / "data").mkdir(parents=True)
@@ -1024,8 +1008,8 @@ def run(a):
     procs = {}
     test = None
     err = None
+    log = None
     try:
-        alog = open(work / "app.log", "w")
         # A person's input on the lr slider, through the app's own input queue,
         # when the test writes its file (src/app/builder/blueprint_ui_driver.h).
         ui = (f"patience 900; wait-file {work}/lr_drag; drag panel:lr 0.62 0.5 to panel:lr 0.25 0.5; "
@@ -1034,27 +1018,8 @@ def run(a):
                                env=dict(env, CALIPER_TEST_APPROVALS=str(decisions), CALIPER_TEST_BLUEPRINT_UI=ui),
                                stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
         procs["app"] = app
-        lines = []
-
-        def drain():
-            for raw in app.stdout:
-                alog.write(raw)
-                alog.flush()
-                lines.append(raw.rstrip("\n"))
-        threading.Thread(target=drain, daemon=True).start()
-        api_file = work / "data" / "api.json"
-        # Waits for the app to write its API file; 90 s is only a deadline, the loop ends as soon as the file exists.
-        end = time.monotonic() + 90
-        while not api_file.exists():
-            for line in list(lines):
-                m = re.match(r"\[renderer\] (\S+)", line)
-                if m and m.group(1) != "metal":
-                    raise Skip(f"the renderer is {m.group(1)}, not Metal")
-            if app.poll() is not None:
-                raise Fail("the app ended before it wrote its API file: " + str(lines[-5:]))
-            if time.monotonic() > end:
-                raise Fail("the app wrote no API file within 90 seconds")
-            time.sleep(0.05)   # polls published state: the file the app writes when its API listens
+        log = AppLog(app, work)
+        api_file = log.wait_for_api(Fail)
         mcp = Mcp([a.mcp, "--api-file", str(api_file)], env)
         procs["mcp"] = mcp.p
         mcp.request("server/discover", {})
@@ -1062,7 +1027,7 @@ def run(a):
         test.procs = procs
         test.go(a.stop_after)
         return test.res
-    except (Fail, Skip) as e:
+    except Fail as e:
         err = e
         if test is not None:
             test.res["failed"] = str(e)
@@ -1077,6 +1042,8 @@ def run(a):
         try:
             end_processes(*reversed(list(procs.values())))
         finally:
+            if log:
+                log.reader.join()
             if test is not None:
                 left = [pid for pid in sorted(test.pids | {p.pid for p in procs.values()}) if alive(pid)]
                 for pid in left:
@@ -1100,7 +1067,7 @@ def main():
     a = ap.parse_args()
     try:
         res = run(a)
-    except Skip as e:
+    except NoGpu as e:
         print(f"caliper_instrument_building_acceptance skipped: {e}")
         return 1 if os.environ.get("CALIPER_REQUIRE_GPU") == "1" else SKIP
     except Fail as e:

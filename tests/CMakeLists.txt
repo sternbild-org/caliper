@@ -986,8 +986,8 @@ set_tests_properties(caliper_wgsl_tests PROPERTIES LABELS "wgsl" TIMEOUT 0)
 
 # The instrument acceptance test (design/instruments.md, Acceptance Test): a script whose only
 # Caliper line is caliper.watch(model, optimizer), the hidden app attached to it, and caliper-mcp
-# as a child. tests/acceptance/instruments/driver.py runs tests/acceptance/instruments/transcript.jsonl through the MCP tools and exits 77
-# where the app, Metal, torch or the native network sender is missing, which ctest reports as skipped.
+# as a child. tests/acceptance/instruments/driver.py runs tests/acceptance/instruments/transcript.jsonl through the MCP tools.
+# All desktop drivers reserve exit 77 for a machine without a supported GPU.
 # CALIPER_ACCEPTANCE_PYTHON names a Python with torch; the builder's test Python or the one found is the default.
 if(NOT WIN32 AND CALIPER_WITH_BUILDER)
     set(CALIPER_ACCEPTANCE_PYTHON "" CACHE FILEPATH "A Python with torch for the instrument acceptance test; empty uses the test Python")
@@ -1014,9 +1014,7 @@ endif()
 # no script, and caliper-mcp as a child. tests/acceptance/instrument_building/driver.py builds an instrument through the MCP
 # tools on a managed run of tests/instrument_building/train.py (a terrain from the surface operator, the loss line,
 # state, controls, a time cursor, bound text, annotations and layout shares), checks each part by state, events and
-# panel data, and compares the SHA-256 of the app, caliper-mcp and the Python package before and after. It exits 77
-# where the app, Metal, torch, the native network sender or the producer module is missing. It uses the Python of
-# the instrument acceptance test (CALIPER_ACCEPTANCE_PYTHON).
+# panel data, and compares the SHA-256 of the app, caliper-mcp and the Python package before and after.
 if(NOT WIN32 AND CALIPER_WITH_BUILDER AND _acceptance_python)
     add_test(NAME caliper_instrument_building_acceptance COMMAND "${_acceptance_python}"
         "${CMAKE_CURRENT_SOURCE_DIR}/acceptance/instrument_building/driver.py"
@@ -1030,8 +1028,7 @@ endif()
 # The acceptance test of hosted runs (design/hosted-runs.md): the hidden app with no script, and caliper-mcp as a
 # child. tests/acceptance/hosted_runs/driver.py runs tests/acceptance/hosted_runs/transcript.jsonl through the MCP tools: the model runner starts
 # tests/hosted_runs/train.py as a managed run, forks it, draws both loss curves, stops both, starts and stops
-# tests/acceptance/hosted_runs/infer.py, and checks by pid that no child process is left. It exits 77 where the app, Metal or
-# torch is missing. It uses the Python of the instrument acceptance test (CALIPER_ACCEPTANCE_PYTHON).
+# tests/acceptance/hosted_runs/infer.py, and checks by pid that no child process is left.
 if(NOT WIN32 AND CALIPER_WITH_BUILDER AND _acceptance_python)
     add_test(NAME caliper_hosted_runs_acceptance COMMAND "${_acceptance_python}" "${CMAKE_CURRENT_SOURCE_DIR}/acceptance/hosted_runs/driver.py"
         --app "$<TARGET_FILE:caliper>" --mcp "$<TARGET_FILE:caliper-mcp>" --python "${_acceptance_python}"
@@ -1045,8 +1042,7 @@ endif()
 # starts tests/gpu_programs/train.py as a managed run, the agent's WGSL programs (the .wgsl files beside it) run in the
 # script on its live tensors, the driver captures the scene and image panels, refuses a writable input, stops a
 # program over its time limit, drives a toggle bound to an intervention, and compares the SHA-256 of the app,
-# caliper-mcp and the Python package before and after. It exits 77 where the app, Metal, torch, the native network
-# sender, the producer module or the WGSL compiler library is missing, and prints the reason. The producer module
+# caliper-mcp and the Python package before and after. The producer module
 # and the compiler library need CALIPER_BUILD_PYTHON=ON and CALIPER_WGSL_FROM_SOURCE=ON (or a prebuilt library), and
 # the built modules in python/caliper. It uses the Python of the instrument acceptance test
 # (CALIPER_ACCEPTANCE_PYTHON).
@@ -1063,8 +1059,7 @@ endif()
 # with the training script of the GPU programs test. tests/acceptance/piece_path/driver.py writes a workspace piece, creates its
 # instance in a scene panel, and checks that the script runs its derive pass on the live weight, that program_read
 # gives the published elements from the app's step history, that the draw half draws them, and that selection_set
-# marks a picked item. It exits 77 only when the machine has no Metal device or the Python modules caliper._netio and
-# caliper._producer are not built, and its last line names which; anything else that is missing fails it.
+# marks a picked item.
 if(NOT WIN32 AND CALIPER_WITH_BUILDER AND _acceptance_python)
     add_test(NAME caliper_piece_path_acceptance COMMAND "${_acceptance_python}" "${CMAKE_CURRENT_SOURCE_DIR}/acceptance/piece_path/driver.py"
         --app "$<TARGET_FILE:caliper>" --mcp "$<TARGET_FILE:caliper-mcp>" --python "${_acceptance_python}"
@@ -1078,8 +1073,7 @@ endif()
 # app through caliper-mcp on sdk/python/caliper/examples/mnist.py, builds a GPU confusion matrix heatmap and a
 # paginated misclassified digits scene (image_grid@1), switches off one first-layer conv1 filter
 # through caliper.watch's published intervention points, verifies per-digit accuracy shifts and
-# recovers on clear, and saves visible-size before/after captures. Exits 77 when Metal or a
-# required runtime module is unavailable.
+# recovers on clear, and saves visible-size before/after captures.
 if(NOT WIN32 AND CALIPER_WITH_BUILDER AND _acceptance_python)
     add_test(NAME caliper_mnist_agent_acceptance COMMAND "${_acceptance_python}"
         "${CMAKE_SOURCE_DIR}/tests/acceptance/agent_instrument.py"

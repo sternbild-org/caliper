@@ -3,11 +3,8 @@
 import json
 
 
-def job_answer(read, response: dict) -> dict:
-    """Read the current job before a follow because the worker can finish first."""
-    if not response.get("ok") or not isinstance(response["result"], dict) or set(response["result"]) != {"job"}:
-        return response
-    job = response["result"]["job"]
+def job_end(read, job):
+    """Start with a snapshot because the worker can finish before the first read."""
     args = {"snapshot": True, "job": job}
     while True:
         page = read(args)
@@ -17,14 +14,20 @@ def job_answer(read, response: dict) -> dict:
         if not page["events"]:
             raise RuntimeError(f"Job {job} left the tray.")
         for event in page["events"]:
-            if event["state"] == "done":
-                return {"ok": True, "result": event["result"]}
-            if event["state"] in ("failed", "cancelled"):
-                return {"ok": False, "error": {"code": event["code"], "message": event["reason"],
-                                                "where": event["where"]}}
+            if event["state"] in ("done", "failed", "cancelled"):
+                return event
             if event["state"] == "removed":
                 raise RuntimeError(f"Job {job} left the tray.")
         args = {"cursor": page["cursor"], "job": job, "follow": True}
+
+
+def job_answer(read, response: dict) -> dict:
+    if not response.get("ok") or not isinstance(response["result"], dict) or set(response["result"]) != {"job"}:
+        return response
+    event = job_end(read, response["result"]["job"])
+    if event["state"] == "done":
+        return {"ok": True, "result": event["result"]}
+    return {"ok": False, "error": {"code": event["code"], "message": event["reason"], "where": event["where"]}}
 
 
 def wait_for_approval(read, approval):

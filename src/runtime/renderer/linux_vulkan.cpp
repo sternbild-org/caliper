@@ -180,7 +180,8 @@ struct Rendering {
         if (!graphics) throw std::runtime_error(error);
         targets.init();
         if (window) glfwGetFramebufferSize(window, &w, &h);
-        if (w > 0 && h > 0) rebuild = !targets.resize({uint32_t(w), uint32_t(h)});
+        if (w > 0 && h > 0)
+            rebuild = !targets.resize({uint32_t(w), uint32_t(h)}, window && !glfwGetWindowAttrib(window, GLFW_VISIBLE));
         if (!window && !readback.prepare(d, targets.extent, error)) throw std::runtime_error(error);
 
         for (auto& frame : frames) {
@@ -268,14 +269,14 @@ struct Rendering {
         int w = 0, h = 0;
         glfwGetFramebufferSize(window, &w, &h);
         if (w <= 0 || h <= 0) return false;
-        if (rebuild || !targets.swapchain || targets.requested.width != uint32_t(w) ||
+        if (rebuild || !targets.swapchain || targets.hidden != hidden || targets.requested.width != uint32_t(w) ||
             targets.requested.height != uint32_t(h)) {
             if (targets.swapchain) {
                 check(d.vk.vkDeviceWaitIdle(d.device), "vkDeviceWaitIdle before swapchain replacement");
                 completed = submitted;
             }
             Dispatch dispatch(display.get());
-            rebuild = !targets.resize({uint32_t(w), uint32_t(h)});
+            rebuild = !targets.resize({uint32_t(w), uint32_t(h)}, hidden);
             if (rebuild) return false;
         }
         // Hidden and minimized surfaces need not make forward progress. Give
