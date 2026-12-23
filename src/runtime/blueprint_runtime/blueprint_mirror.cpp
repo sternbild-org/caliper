@@ -213,14 +213,16 @@ private:
 
 bool MirrorPanels::frame_held() const { return history_.frame_held(); }
 
-// The app's run as the snapshot shows it. The page sends no command to the app, so every request is
-// refused, and the controls bound to the run show that they cannot act here, in the words of the page
-// that this one replaces.
+// The app's run as the snapshot shows it. A control sends its command to the app through the page's
+// host (blueprint_live_host.h), never through this run control, so every request is refused. In a page
+// that is not the person's own window, the controls bound to the run show that they cannot act here,
+// in the words of the page that this one replaces.
 class MirrorRun final : public cb::RunControl {
 public:
+    bool person = false;
     cb::RunState state() override {
         cb::RunState s = state_.value_or(cb::RunState{});
-        if (s.attached) {
+        if (s.attached && !person) {
             s.control = false;
             s.why_not = std::string(caliper_names::kProductWebTitle) + " only reads: use " +
                         std::string(caliper_names::kProductAppTitle) + " to change this control.";
@@ -279,6 +281,7 @@ BlueprintPanelSource& BlueprintMirror::panels() { return parts_->panels; }
 cb::StepHistorySource& BlueprintMirror::history() { return parts_->history; }
 cb::RunControl& BlueprintMirror::run() { return parts_->run; }
 cb::EventSink& BlueprintMirror::events() { return parts_->events; }
+void BlueprintMirror::set_person_window(bool person) { parts_->run.person = person; }
 std::optional<std::int64_t> BlueprintMirror::page_step() const { return parts_->history.page_step(); }
 bool BlueprintMirror::page_live() const { return parts_->history.page_live(); }
 
