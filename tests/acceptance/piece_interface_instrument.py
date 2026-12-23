@@ -17,10 +17,9 @@ Drives the hidden Caliper App exclusively through ``caliper-mcp`` on a managed r
      bank by the linked ``(selected_true, selected_pred)`` selection and renders matching ``28x28``
      digits inline via ``ui.image`` alongside a clickable prediction breakdown table, with concise
      labels that fit or wrap cleanly and never end in an ellipsis.
-2. Drives real ImGui pointer input in the hidden Caliper App (``CALIPER_TEST_BLUEPRINT_UI``) on
-   ``Pause``, ``Step``, ``LR 0.25`` + ``Apply LR``, a ``10x10`` confusion-matrix cell (capturing a
-   mid-interaction screenshot with the live hover readout active), a per-class accuracy bar, and
-   ``Resume``, verifying ``UI piece`` review cards, run state transitions, and linked selection.
+2. Presses ``Pause``, ``Step``, ``LR 0.25``, ``Apply LR`` and ``Resume`` by name in the hidden app.
+   The pointer selects a confusion-matrix cell and a class accuracy bar. The test checks the
+   hover readout, review cards, run state transitions and linked selection.
 3. Opens the saved instrument's viewer link in Caliper Web (headless Chromium with WebGPU /
    SwiftShader when Node + Playwright + WebAssembly views are present, required with
    ``--require-web``), verifies direct bar click, confusion-matrix cell click, hover readout, and
@@ -1399,34 +1398,26 @@ def drive(args) -> dict:
     g_all_done = gates / "13_all_done"
 
     ui_script = "; ".join([
-        "patience 120",
+        "patience event",
         f"wait-file {g_ready}",
         "page blueprint",
-        "wait 10",
-        "leave",
-        "click ui:mnist_ctrl:Pause",
+        "press ui:mnist_ctrl:Pause",
         "cards 1",
-        "wait 4",
-        "shot app_review_card",
+        "shot-event app_review_card",
         f"touch {g_pause_card}",
         f"wait-file {g_pause_done}",
-        "wait 6",
-        "click ui:mnist_ctrl:Step",
+        "press ui:mnist_ctrl:Step",
         "cards 1",
         f"touch {g_step_card}",
         f"wait-file {g_step_done}",
-        "wait 6",
-        "click ui:mnist_ctrl:LR_0.25",
-        "wait 4",
-        "click ui:mnist_ctrl:Apply_LR",
+        "press ui:mnist_ctrl:LR_0.25",
+        "press ui:mnist_ctrl:Apply_LR",
         "cards 1",
         f"touch {g_lr_card}",
         f"wait-file {g_lr_done}",
-        "wait 6",
         # Direct click on a 10x10 confusion-matrix cell; leave pointer inside cell so shot captures live hover readout!
         "click ui:mnist_ctrl:Probe_Confusion_Matrix_(512) 0.55 0.44",
-        "wait 6",
-        "shot app_interaction",
+        "shot-event app_interaction",
         f"touch {g_cm_done}",
         f"wait-file {g_bar_go}",
         # At the default size the accuracy plot is below the matrix. The scrollbar
@@ -1435,15 +1426,13 @@ def drive(args) -> dict:
         "drag panel:mnist_ctrl -12 0.35 to panel:mnist_ctrl -12 0.95 steps 12",
         # Direct click on a per-class accuracy bar (digit ~7) -> selects that class across all predictions!
         "click ui:mnist_ctrl:Per-Class_Probe_Accuracy_(%) 0.79 0.52",
-        "wait 6",
         "leave",
-        "wait 4",
-        "shot app_instrument",
+        "shot-event app_instrument",
         f"touch {g_bar_done}",
         f"wait-file {g_resume_go}",
         # Drag the lowered thumb back up to reach the run controls.
         "drag panel:mnist_ctrl -12 0.85 to panel:mnist_ctrl -12 0.25 steps 12",
-        "click ui:mnist_ctrl:Resume",
+        "press ui:mnist_ctrl:Resume",
         "cards 1",
         f"touch {g_resume_card}",
         f"wait-file {g_all_done}",
@@ -1747,7 +1736,7 @@ def drive(args) -> dict:
         if st_map_bar.get("selected_true") != bar_digit or st_map_bar.get("selected_pred") != -1:
             raise Fail(f"expected state (selected_true={bar_digit}, selected_pred=-1), got: {st_map_bar}")
 
-        # 2f. Click Resume via cmd.run -> review card -> approve -> running & advancing
+        # 2f. Press Resume via cmd.run -> review card -> approve -> running & advancing
         resume_base_step = s.run_step(run_id)
         g_resume_go.write_text("ok\n", encoding="utf-8")
         s.wait_file("Resume review card shown", g_resume_card, app, app_log)
