@@ -1202,6 +1202,13 @@ return { draw = draw }
   expect(pageErrors).toEqual([]);
 });
 
+// An instrument with one panel that draws a script.
+function uiPanelBlueprint(id: string, title: string, script: string): Json {
+  const blueprint: Json = { caliper_blueprint: 4, instrument: { title }, panel: [{ id, primitive: 'ui', title }], layout: id };
+  attachUiPiece(blueprint, id, script);
+  return blueprint;
+}
+
 test('embedded [draw] program targeting a UI panel responds immediately to local state.set and cursor.set', async ({ page }) => {
   // Luau can suspend a draw across browser refreshes. Only publication or failure ends the cursor wait.
   test.setTimeout(0);
@@ -1248,14 +1255,8 @@ return { draw = draw }
 `;
 
   const instId = 'ui_embedded_draw_program';
-  const blueprint: Json = {
-    caliper_blueprint: 4,
-    instrument: { title: 'UI Embedded Draw Program' },
-    state: [{ id: 'gain', type: 'number', default: 0.5, min: 0, max: 1 }],
-    panel: [{ id: 'combo', primitive: 'ui', title: 'Combo Panel' }],
-    layout: 'combo',
-  };
-  attachUiPiece(blueprint, 'combo', uiScript);
+  const blueprint = uiPanelBlueprint('combo', 'Combo Panel', uiScript);
+  blueprint.state = [{ id: 'gain', type: 'number', default: 0.5, min: 0, max: 1 }];
   attachDrawProbe(blueprint, 'combo', { gain: { state: 'gain', default: 0.5 }, invert: 0 }, drawManifest);
   const history: ProbeHistory = {
     version: 'embedded', run: 'embedded-run', step: 20, live: false,
@@ -1384,14 +1385,8 @@ end
 return { draw = draw }
 `;
   const instId = 'ui_step_slider';
-  const blueprint: Json = {
-    caliper_blueprint: 4,
-    instrument: { title: 'Step Slider' },
-    panel: [{ id: 'scrub', primitive: 'ui', title: 'Scrub' }],
-    layout: 'scrub',
-  };
+  const blueprint = uiPanelBlueprint('scrub', 'Step Slider', uiScript);
   bindUiFixtureSlots(blueprint, 'scrub', ['value']);
-  attachUiPiece(blueprint, 'scrub', uiScript);
   attachDrawProbe(blueprint, 'scrub', { gain: 1, invert: 0 }, drawManifest);
   const history: ProbeHistory = {
     version: 'slider', run: 'slider-run', step: 40, live: false,
