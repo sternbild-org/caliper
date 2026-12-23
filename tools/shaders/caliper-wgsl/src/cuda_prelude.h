@@ -232,15 +232,20 @@ FN u32 shl(u32 a, u32 b) { return a << (b & 31u); }
 FN i32 shl(i32 a, u32 b) { return i32(u32(a) << (b & 31u)); }
 FN u32 shr(u32 a, u32 b) { return a >> (b & 31u); }
 FN i32 shr(i32 a, u32 b) { return a >> (b & 31u); }
-template <class T> FN bool eq(T a, T b) { return a == b; }
-template <class T> FN bool ne(T a, T b) { return a != b; }
-template <class T> FN bool lt(T a, T b) { return a < b; }
-template <class T> FN bool le(T a, T b) { return a <= b; }
-template <class T> FN bool gt(T a, T b) { return a > b; }
-template <class T> FN bool ge(T a, T b) { return a >= b; }
-template <class T> FN T band(T a, T b) { return T(a & b); }
-template <class T> FN T bor(T a, T b) { return T(a | b); }
-template <class T> FN T bxor(T a, T b) { return T(a ^ b); }
+// One overload for each scalar type: a template for any operand would also
+// take two vectors, and it would then compete with the vector form below.
+#define COMPARE(f, op)                          \
+    FN bool f(f32 a, f32 b) { return a op b; }  \
+    FN bool f(i32 a, i32 b) { return a op b; }  \
+    FN bool f(u32 a, u32 b) { return a op b; }
+#define BITWISE(f, op)                          \
+    FN i32 f(i32 a, i32 b) { return a op b; }   \
+    FN u32 f(u32 a, u32 b) { return a op b; }   \
+    FN bool f(bool a, bool b) { return a op b; }
+COMPARE(eq, ==) COMPARE(ne, !=) COMPARE(lt, <) COMPARE(le, <=) COMPARE(gt, >) COMPARE(ge, >=)
+FN bool eq(bool a, bool b) { return a == b; }
+FN bool ne(bool a, bool b) { return a != b; }
+BITWISE(band, &) BITWISE(bor, |) BITWISE(bxor, ^)
 FN bool land(bool a, bool b) { return a && b; }
 FN bool lor(bool a, bool b) { return a || b; }
 FN i32 to_i32(f32 v) {
