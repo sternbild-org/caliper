@@ -2969,15 +2969,21 @@ TEST_CASE("net/hub: paired terminal replies follow the exact offer under backpre
     bool replaced = false;
     SUBCASE("Current Offer") { replaced = false; }
     SUBCASE("Superseded Offer") { replaced = true; }
-    wire::Views common;
-    common.session = kPairedProducer.id;
-    common.views.push(paired_offer("background", 1));
-    wire::Views before = common, offered = common, newer = common;
+    // VIEWS keeps a field that the hub does not know. The padding sets the size of a list.
+    const auto list = [](Json offer, size_t padding = 0) {
+        wire::Views views;
+        views.session = kPairedProducer.id;
+        auto background = paired_offer("background", 1);
+        background.set("padding", std::string(padding, 'x'));
+        views.views.push(background);
+        views.views.push(std::move(offer));
+        return views;
+    };
     // Replace one entry with a fresh id. A count change also sends SESSIONS.
-    before.views.push(paired_offer("heat", 2));
+    const auto heat = paired_offer("heat", 2);
     constexpr uint64_t current = 4;  // Distinct from the request id below.
-    offered.views.push(paired_offer(kPairedView, current));
-    newer.views.push(paired_offer(kPairedView, current + 1));
+    const auto offered = list(paired_offer(kPairedView, current));
+    const auto newer = list(paired_offer(kPairedView, current + 1));
 
     // Both viewers use the same request id, distinct from the first two hub routes.
     constexpr uint32_t request = 3;
@@ -3001,7 +3007,7 @@ TEST_CASE("net/hub: paired terminal replies follow the exact offer under backpre
     data.data = wire::Section::make(CALIPER_NET_SECTION_RESOURCE, CALIPER_NET_DTYPE_U8,
                                     {int64_t(bytes.size())}, bytes.data(), bytes.size());
     constexpr size_t header = caliper_net::hub_detail::kWsFrameOverhead;
-    const auto before_bytes = encoded_size(before);
+    const auto list_bytes = encoded_size(list(heat));
     HubOptions options;
     // The requester cannot answer a ping until it reads again. PeerHeartbeat
     // treats the interval as unsigned, so -1 disables periodic pings.
@@ -3009,18 +3015,18 @@ TEST_CASE("net/hub: paired terminal replies follow the exact offer under backpre
     // Leave room for the queued reply even with a complete resource in flight.
     options.max_queued_bytes = encoded_size(data) + header +
                                encoded_size(paired_reply(request, CALIPER_NET_STATUS_QUEUED)) + header;
-    REQUIRE(before_bytes <= encoded_size(offered));
+    REQUIRE(list_bytes <= encoded_size(offered));
 
     HubRunner hub(options);
     World world;
     Peer source;
     connect_paired_producer(world, hub, source, caps);
-    source.send(before);
+    source.send(list(heat));
     sync(world, source);
     // A poll that writes the control can also read. Limit that read to
-    // one list so it cannot drain the socket we just filled.
+    // one resource so it cannot drain the socket we just filled.
     caliper_net::Options client;
-    client.read_budget_bytes = before_bytes;
+    client.read_budget_bytes = bytes.size();
     auto requester = viewer(world, hub, caps, client);
     auto other = viewer(world, hub, paired_caps());
     REQUIRE(world.until([&] {
@@ -3053,17 +3059,20 @@ TEST_CASE("net/hub: paired terminal replies follow the exact offer under backpre
     sync(sender, source);
     REQUIRE(hub.stats().control_replies == 1);
 
-    // A partial write of the resource can leave space for some lists.
-    // Drain only the other viewer until the next list no longer fits.
-    const auto backpressure = hub.stats().backpressured;
+    // The first control has a deadline now. One padded list takes the space
+    // that a partial write of the resource left, whatever its size. Drain
+    // only the other viewer until the next list no longer fits.
+    full = hub.stats();
+    const auto backpressure = full.backpressured;
     do {
-        source.send(before);
+        const auto used = full.queued_bytes + list_bytes + header;
+        source.send(list(heat, used < options.max_queued_bytes ? options.max_queued_bytes - used : 0));
         sync(sender, source);
         sync(sender, *other);
         full = hub.stats();
         REQUIRE(full.viewers == 2);
     } while (full.backpressured == backpressure ||
-             full.queued_bytes + before_bytes + header <= options.max_queued_bytes);
+             full.queued_bytes + list_bytes + header <= options.max_queued_bytes);
 
     other->send(paired_control(request));
     sync(sender, *other);
