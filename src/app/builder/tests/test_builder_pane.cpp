@@ -1425,8 +1425,8 @@ TEST_CASE("builder pane: piece actions preserve the saved source and move the op
     const std::string key = "piece:workspace/glow@1";
     REQUIRE(pane.find_source(key));
     const auto pin = pane.find_source(key)->piece;
-    json piece;
-    REQUIRE(pane.show_piece_source(pin, piece));
+    REQUIRE(pane.show_piece_source(pin));
+    json piece = pane.piece_source();
     CHECK(pane.sent().back().name == "piece.show");
     const std::string original = piece["files"]["draw"];
     REQUIRE(pane.fork_piece(pin, "other_glow"));
@@ -1463,13 +1463,11 @@ TEST_CASE("builder pane: piece actions preserve the saved source and move the op
     CHECK_FALSE(pane.remove_piece(pin));
     CHECK(pane.error().code == "piece.in_use");
     CHECK(pane.error().message.find("original") != std::string::npos);
-    json unchanged;
-    REQUIRE(pane.show_piece_source(pin, unchanged));
-    CHECK(unchanged["files"]["draw"] == original);
+    REQUIRE(pane.show_piece_source(pin));
+    CHECK(pane.piece_source()["files"]["draw"] == original);
     REQUIRE(pane.find_source("piece:workspace/glow@2"));
-    json updated;
-    REQUIRE(pane.show_piece_source(pane.find_source("piece:workspace/glow@2")->piece, updated));
-    CHECK(updated["files"]["draw"] == piece["files"]["draw"]);
+    REQUIRE(pane.show_piece_source(pane.find_source("piece:workspace/glow@2")->piece));
+    CHECK(pane.piece_source()["files"]["draw"] == piece["files"]["draw"]);
 }
 
 TEST_CASE("builder pane: non-closable panels and Lock Layout refuse close and layout edits") {

@@ -280,7 +280,7 @@ void BuilderPane::update() {
             if (!fresh_.empty()) select(fresh_.front());
         }
     }
-    finish_piece_removal();
+    finish_piece_command();
     const uint64_t rev = port_->catalog_revision();
     if (rev != seen_catalog_) {
         seen_catalog_ = rev;
@@ -617,14 +617,6 @@ bool BuilderPane::blocked() {
 void BuilderPane::record_sent(const CommandInvocation& inv) {
     sent_.push_back(inv);
     if (sent_.size() > 256) sent_.erase(sent_.begin());
-}
-
-CommandResult BuilderPane::send(CommandInvocation inv, const std::string& group, const std::string& merge) {
-    inv.origin = origin_;
-    inv.group = group;
-    inv.merge_key = merge;
-    record_sent(inv);
-    return port_->run(std::move(inv));
 }
 
 PanePlan BuilderPane::simulate(std::vector<CommandInvocation> commands) const {

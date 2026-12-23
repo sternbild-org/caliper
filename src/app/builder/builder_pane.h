@@ -358,7 +358,8 @@ public:
     const std::string& selected() const { return selected_; }
     const std::string& selected_column() const { return selected_column_; }
     void select(const std::string& key, const std::string& column = {});
-    bool show_piece_source(const nlohmann::json& pin, nlohmann::json& piece);
+    bool show_piece_source(const nlohmann::json& pin);
+    const nlohmann::json& piece_source() const { return piece_dialog_source_; }
     bool fork_piece(nlohmann::json pin, const std::string& name);
     bool new_piece_version(const nlohmann::json& pin, nlohmann::json piece);
     bool remove_piece(const nlohmann::json& pin);
@@ -571,7 +572,7 @@ private:
     bool run_graph_plan(NodeEditPlan plan, const std::string& merge = {});
     void draw_sources(const BlueprintRect& rect);
     void draw_piece_actions();
-    bool run_piece_command(const char* name, nlohmann::json args, nlohmann::json* result = nullptr);
+    bool run_piece_command(const char* name, nlohmann::json args);
     enum class PieceAction { source, fork, version, remove };
     PieceAction piece_action_ = PieceAction::source;
     nlohmann::json piece_menu_pin_, piece_dialog_source_;
@@ -591,8 +592,6 @@ private:
                       const std::string& source = {});
     bool run_plan(PanePlan plan, const std::string& merge = {});
     PanePlan simulate(std::vector<caliper_builder::CommandInvocation> commands) const;
-    caliper_builder::CommandResult send(caliper_builder::CommandInvocation inv, const std::string& group,
-                                        const std::string& merge);
     void finish_plan(const PanePlan& plan);
     void record_sent(const caliper_builder::CommandInvocation& inv);
     bool refuse(caliper_builder::Error e);
@@ -604,7 +603,7 @@ private:
     void list_kind(const std::string& kind, const std::string& prefix, int depth);
     // Poll the workspace worker without blocking the frame.
     void update_piece_list();
-    bool finish_piece_removal();
+    bool finish_piece_command();
     void piece_item(const std::string& name);
     void rebuild_rows();
     void invalidate_caches();
@@ -645,8 +644,9 @@ private:
     uint64_t seen_catalog_ = ~uint64_t(0);
     uint64_t seen_piece_files_ = ~uint64_t(0);
     nlohmann::json catalog_ = nlohmann::json::array();   // catalog.list's entries
-    bool pieces_dirty_ = true, piece_removed_ = false;
-    std::optional<std::future<caliper_builder::CommandResult>> piece_list_, piece_removal_;
+    bool pieces_dirty_ = true, piece_changed_ = false;
+    bool reading_piece_ = false, source_ready_ = false;
+    std::optional<std::future<caliper_builder::CommandResult>> piece_list_, piece_reply_;
     nlohmann::json pieces_;                              // Last successful piece.list result.
     std::uint64_t pieces_revision_ = 0;
     std::vector<PaneSource> rows_;
@@ -690,7 +690,7 @@ private:
 
     caliper_builder::Error error_;
     std::vector<caliper_builder::CommandInvocation> sent_;
-    caliper_builder::CommandOrigin origin_ = caliper_builder::CommandOrigin::builder;   // send()'s
+    caliper_builder::CommandOrigin origin_ = caliper_builder::CommandOrigin::builder;
     std::vector<BlueprintRect> claims_;   // claim_canvas()
 
     // Caches, dropped whenever the open blueprint, the catalog or the selection change.

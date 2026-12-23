@@ -914,7 +914,7 @@ NodeEditorLiveSnapshot BuilderPane::graph_live_snapshot() const {
 // ---- Sources ------------------------------------------------------------------------------
 
 void BuilderPane::draw_sources(const BlueprintRect& rect) {
-    if (piece_list_ || piece_removal_) {
+    if (piece_list_ || piece_reply_) {
         const auto gate = caliper::source_gate({{"Workspace pieces", "", caliper::SourceState::pending, {}}});
         const ImRect area = rr(rect);
         caliper_ui::draw_ui_loading_state(area.Min, area.Max, gate, caliper_ui::sternbild_ui_look());
@@ -1105,7 +1105,7 @@ void BuilderPane::draw_sources(const BlueprintRect& rect) {
                 const float actions_x = rowr.Max.x - row;
                 ImGui::InvisibleButton("##row", v2(piece ? std::max(1.0f, w - row) : w, row));
                 const bool hovered = ImGui::IsItemHovered();
-                if (piece && hovered && ImGui::IsMouseReleased(ImGuiMouseButton_Right)) {
+                if (piece && !piece_reply_ && hovered && ImGui::IsMouseReleased(ImGuiMouseButton_Right)) {
                     piece_menu_pin_ = r->piece;
                     open_piece_menu = true;
                 }
@@ -1156,7 +1156,7 @@ void BuilderPane::draw_sources(const BlueprintRect& rect) {
                     const ImVec2 back = ImGui::GetCursorScreenPos();
                     const ImRect button(v2(actions_x, rowr.Min.y), rowr.Max);
                     ImGui::PushID(r->key.c_str());
-                    if (button_at(L, "##actions", button, "…", true, false, nullptr, "Piece actions")) {
+                    if (button_at(L, "##actions", button, "…", !piece_reply_, false, nullptr, "Piece actions")) {
                         piece_menu_pin_ = r->piece;
                         open_piece_menu = true;
                     }
