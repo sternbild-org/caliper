@@ -153,7 +153,7 @@ Hosted interpretability RPC and interactive inference runs live in the final eig
 
 Utilities and Rust shader crates live under `tools/`. `tools/interp/` holds three scripts: `build_index.py` for offline feature example indexes, `stop_records.py` for dictionary stop records, and `text_stream.py` for deterministic FineWeb-Edu partitions. `tools/shaders/` holds `generate.py`, `validate_spirv.py` and two Rust crates. The generator tests are in `tests/commands/tools/test_generate.py`.
 
-`tools/shaders/caliper-wgsl/` builds the static `caliper_wgsl` runtime WGSL-to-MSL/SPIR-V compiler library. `tools/shaders/naga-driver/` builds `caliper-naga-driver` to translate built-in shaders in `src/gpu/shaders/` into committed C++ headers.
+`tools/shaders/caliper-wgsl/` builds the static library `caliper_wgsl`, which translates WGSL at run time into MSL, SPIR-V or CUDA C++. `tools/shaders/naga-driver/` builds `caliper-naga-driver` to translate built-in shaders in `src/gpu/shaders/` into committed C++ headers.
 
 | Area | Key Files | Role |
 |---|---|---|

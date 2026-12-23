@@ -259,11 +259,17 @@ typedef enum CaliperNetEncoding {
 #define CALIPER_NET_ROLE_PRODUCER "producer"
 #define CALIPER_NET_ROLE_HUB      "hub"
 
-#define CALIPER_NET_SESSION_LIVE  "live"
-#define CALIPER_NET_SESSION_ENDED "ended"
+#define CALIPER_NET_RUN_LIVE  "live"
+#define CALIPER_NET_RUN_ENDED "ended"
+#define CALIPER_NET_RUN_LOST  "lost"      /* producer connection lost without BYE */
+#define CALIPER_NET_CAP_SESSION_ENDS "session_ends" /* end reason and lost state */
+/* Source compatibility for viewers that know only the first two states. */
+#define CALIPER_NET_SESSION_LIVE  CALIPER_NET_RUN_LIVE
+#define CALIPER_NET_SESSION_ENDED CALIPER_NET_RUN_ENDED
 
 #define CALIPER_NET_BYE_NORMAL    "normal"     /* done; closes with 1000                */
 #define CALIPER_NET_BYE_SHUTDOWN  "shutdown"   /* the process is exiting; 1001          */
+#define CALIPER_NET_BYE_CANCELLED "cancelled"  /* a stop request                        */
 #define CALIPER_NET_BYE_REPLACED  "replaced"   /* the producer reconnected to the hub   */
 #define CALIPER_NET_BYE_ERROR     "error"      /* after a fatal ERROR                   */
 

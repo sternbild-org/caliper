@@ -969,10 +969,8 @@ class NetRing:
             self._wake()
 
     # -- lifetime --------------------------------------------------------------------
-    def flush(self, name: str | None = None, timeout: float = 5.0) -> int:
-        """Move gathered series values to the host and wait (polling) until the
-        queued snapshots and chunks have completed on the device. Returns how
-        many are still in flight. Not for the training loop."""
+    def submit_pending(self, name: str | None = None) -> None:
+        """Submit the last batch on the thread that owns its device stream."""
         now = time.perf_counter()
         me = threading.get_ident()
         if self.tick is not None:
@@ -981,6 +979,12 @@ class NetRing:
             if (name is None or s.name == name) and s.refs and s.thread == me:
                 self._flush_series(s, now)       # on another thread they wait for the next call
         self._wake()
+
+    def flush(self, name: str | None = None, timeout: float = 5.0) -> int:
+        """Move gathered series values to the host and wait (polling) until the
+        queued snapshots and chunks have completed on the device. Returns how
+        many are still in flight. Not for the training loop."""
+        self.submit_pending(name)
         deadline = time.perf_counter() + timeout
         while True:
             with self.lock:

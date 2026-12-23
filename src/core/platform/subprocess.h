@@ -37,6 +37,8 @@
 #include <string>
 #include <vector>
 
+namespace caliper_builder { class JobControl; }
+
 namespace caliper_builder::acp {
 
 // One environment variable given to a child.
@@ -114,6 +116,7 @@ struct RunLimits {
     std::size_t max_output_bytes = 16u << 20;    // per stream; the rest is read and dropped
     int kill_grace_ms = 2000;
     std::string stdin_data;                      // written to the child's input, which is then closed
+    JobControl* control = nullptr;             // wakes the pipe and exit waits before commit
 };
 
 struct RunResult {

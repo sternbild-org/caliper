@@ -40,27 +40,19 @@ A `frame()` that already runs when its job faults finishes before the quarantine
 !!! warning "Containment, not isolation"
     After a signal, the guard leaves the job's stack with `siglongjmp`, so no destructors run. A lock that the job held stays held, and other instrument threads that wait on it block. A host service can hold its own lock while it reads instrument memory (`metrics.v1` `histogram` and `image`, `artifacts.v1` `put`, `feed.v1` reads and `log.v1`). If you pass a bad pointer to such a service, it faults with that lock held, and the next user of the service blocks. After a fault the process is suspect. Quarantine lets you see the failure and restart. Do not rely on it for safety.
 
-**Cancellation is cooperative.** `request_cancel(job)` sets a flag but does not interrupt your function. Your job must poll `ctl->cancelled(ctl)` in its inner loop and return promptly when it reads true. The time to cancel depends on how often the worker checks the flag. The [MNIST Example](../mnist-example.md#bounded-teardown) polls for completion during cleanup. A job that ignores `cancelled()` is a bug in the instrument, not in Caliper App.
+**Cooperative cancellation.** `request_cancel(job)` sets a flag. It cannot interrupt a callback. Check `ctl->cancelled(ctl)` in each iteration and return promptly when it returns true. A request does not guarantee a return time.
 
-**Lifetime of `user`.** `submit` passes `void* user` to the callback. The callback can use that pointer until it returns. If you pass `this` or a state pointer, keep the object alive until the job ends.
+**Lifetime of `user`.** The worker can use the pointer that you pass to `submit` until the callback returns. Keep that object alive for the full call. Caliper App joins workers for the instance before it calls `on_cleanup` and `destroy`.
 
-In `on_cleanup()`, request cancellation and wait until `is_running(job)` returns `false`. A fixed number of polls cannot guarantee that the worker stopped. After `on_cleanup()` returns, `destroy()` frees the instrument object.
+**Shutdown.** Home, a workspace change and quit request cancellation. The frame loop keeps the job in the tray until the callback returns. A callback that ignores cancellation can prevent the page or the app from closing.
 
-If `initialize()` submits a job and then throws an exception, the loader skips `on_cleanup()`. Caliper App cancels the job and joins its worker before the loader releases the instrument object.
-
-**Shutdown is bounded.** Going Home and quitting both cancel every job and then wait up to **5 s** for the workers to exit. Caliper App joins each worker as soon as it returns. At the deadline, the app names each worker that still runs on stderr and detaches it:
-
-```
-[jobs] 1 job(s) still running 5000 ms after cancel; detaching: "train" (#3)
-```
-
-The app then continues to tear down the instrument. A job that ignores `cancelled()` does not hang the app, but it still runs against `user` after your instrument object is gone. Honor cancel.
+**Failed launch.** If `initialize` returns false, Caliper App refuses new jobs for that instance and requests cancellation of its jobs. It waits for all its workers to return before it calls `destroy`. It skips `on_cleanup` because initialization failed. If `initialize` throws an exception, the same rules apply. In that case Caliper App keeps the instance until a restart, a refresh of the instrument list or quit. A restart fails while a job of that instance still runs.
 
 **Finished workers.** The app joins the thread of a finished job on the next `submit` or the next frame. Thus a long session of short jobs does not accumulate threads. The job stays in the full list of the jobs tray (`+N more`) until you clear it. The strip of the tray counts the job as finished while the strip is open.
 
 **Ids.** `submit` returns a job id. Zero indicates a failure before allocation. A job that the scheduler refuses after allocation can still have a nonzero id. For an unknown id, `is_running` returns `false` and `progress_of` returns `0`. A finished job can retain its last progress value.
 
-[MNIST Example](../mnist-example.md#background-training) (`examples/mnist/`) submits a background training job, polls `cancelled()`, publishes state under a mutex, and waits in teardown as described above.
+[MNIST Example](../mnist-example.md#background-training) shows how a job checks `cancelled()` and uses a mutex to publish its results.
 
 ## Instrument Process
 

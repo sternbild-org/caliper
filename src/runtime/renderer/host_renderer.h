@@ -58,7 +58,12 @@ public:
     virtual uint64_t tex_create_rgba8(int w, int h) = 0;            // 0 on fail
     virtual bool tex_upload_rgba8(uint64_t tex, const void* data,
                                   int w, int h) = 0;                // full update
-    virtual void tex_release(uint64_t tex) = 0;
+    // ImGui keeps a raw handle until the renderer consumes the draw list.
+    // The frame thread hands releases to the backend only after that point.
+    void tex_release(uint64_t tex) {
+        if (drawing_) releases_.push_back({Resource::texture, tex});
+        else retire_texture(tex);
+    }
     virtual uint64_t tex_imtexture_id(uint64_t tex) = 0;            // for ImGui::Image
 
     // The renderer declares the access mechanism it needs on its paired
@@ -151,7 +156,10 @@ public:
     virtual uint64_t import_external_allocation(void* /*os_handle*/,
                                                 uint64_t /*size_bytes*/,
                                                 uint32_t /*handle_type*/) { return 0; }
-    virtual void release_external_allocation(uint64_t /*id*/) {}
+    void release_external_allocation(uint64_t id) {
+        if (drawing_) releases_.push_back({Resource::allocation, id});
+        else retire_allocation(id);
+    }
     virtual bool tex_update_from_imported(uint64_t /*tex*/, uint64_t /*alloc*/,
                                           uint64_t /*offset_bytes*/,
                                           const CaliperTensor& /*desc*/,
@@ -285,6 +293,25 @@ public:
     virtual void note_draw_gpu_ms(double /*ms*/, uint32_t /*submits*/) {}
 
 protected:
+    // Backends retain submitted resources or retire them by completion.
+    enum class Resource { texture, allocation };
+    struct Release { Resource resource; uint64_t id; };
+    virtual void retire_texture(uint64_t tex) = 0;
+    virtual void retire_allocation(uint64_t /*id*/) {}
+    void begin_texture_frame() { drawing_ = true; }
+    void end_texture_frame() {
+        drawing_ = false;
+        for (const auto& r : releases_) {
+            if (r.resource == Resource::texture) retire_texture(r.id);
+            else retire_allocation(r.id);
+        }
+        releases_.clear();
+    }
+    // A skipped frame also consumes the draw list.
+    struct FrameEnd {
+        HostRenderer& renderer;
+        ~FrameEnd() { renderer.end_texture_frame(); }
+    };
     // A backend's init() and canvas_init() fail through this, which records the
     // reason for start_error(): `return start_failed("no Metal device");`.
     bool start_failed(std::string why) {
@@ -302,6 +329,8 @@ protected:
     }
 
 private:
+    bool drawing_ = false;
+    std::vector<Release> releases_;
     CopyCount copy_count_;
     std::string start_error_;
 };

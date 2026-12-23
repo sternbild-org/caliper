@@ -649,46 +649,26 @@ def test_close_releases_a_paused_run(make_server, ctl):
                 await v.control("pause")
                 await v.state(lambda m: m.run["state"] == "paused")
                 n = loop.count
-                s.close()
+                await asyncio.to_thread(s.close)
                 await until(lambda: loop.alive() and loop.count > n)        # the released loop steps again
     run(go())
 
 
-def test_close_leaves_the_controls_to_a_pump_thread_that_still_runs(monkeypatch):
-    """The native sender's close flushes the controls only after its pump thread ended: a pump
-    thread that did not end within PUMP_END_S flushes them itself, and two flushes at once
-    would hand over the same stored messages twice."""
-    import types
-    import weakref
-    from caliper import _net, _net_native
-    monkeypatch.setattr(_net, "_unroute", lambda server: None)
-    monkeypatch.setattr(_net_native, "_SERVERS", weakref.WeakSet())
-    flushes = []
+def test_only_the_pump_hands_over_the_final_controls(server, monkeypatch):
+    ctl = server.producer.controls
+    flush = ctl.flush
+    owners = []
 
-    class Server:
-        def __init__(self, **attributes):
-            self.__dict__.update(attributes)
+    def observe(final=False):
+        if final:
+            owners.append(threading.current_thread())
+        flush(final=final)
 
-    def closed(alive):
-        ns = types.SimpleNamespace
-        ctl = ns(flush=lambda final=False: flushes.append((alive, final)))
-        srv = Server(closed=False, _finished=True, _stream_file=None, counters={"pump_errors": 0},
-                     transport=ns(n_attached=1),
-                     ring=ns(flush=lambda timeout: 0, close=lambda: None),
-                     producer=ns(busy=lambda: False, controls=ctl, _event_q=None),
-                     nio=ns(wake=lambda: None, close=lambda finished: closes.append(finished)),
-                     _thread=ns(join=lambda timeout=None: None, is_alive=lambda: alive))
-        _net_native._SERVERS.add(srv)
-        assert srv in _net_native._SERVERS
-        _net_native.NativeServer.close(srv)
-        assert srv not in _net_native._SERVERS
-        _net_native.NativeServer.close(srv)
-        return srv
+    monkeypatch.setattr(ctl, "flush", observe)
+    server.close()
+    server.close()
+    assert owners == [server._thread]
 
-    closes = []
-    assert closed(True).closed and closed(False).closed
-    assert closes == [False, True]  # A pump that still owns replies cannot confirm completion.
-    assert flushes == [(False, True)]
 
 def test_step_stays_cheap_with_a_viewer(server, ctl, monkeypatch):
     # With a viewer attached, an ordinary step only counts the step and reads one flag. The

@@ -1,4 +1,5 @@
 #include "core/workspace/workspace_files.h"
+#include "core/jobs/job_control.h"
 
 #include <algorithm>
 #include <array>
@@ -13,7 +14,11 @@
 #include <fcntl.h>
 #include <io.h>
 #else
+#include <atomic>
 #include <dirent.h>
+#include <pthread.h>
+#include <setjmp.h>
+#include <signal.h>
 #include <fcntl.h>
 #include <sys/file.h>
 #include <sys/stat.h>
@@ -52,6 +57,56 @@ struct FileHandle {
     int value = -1;
     ~FileHandle() { if (value >= 0) ::close(value); }
 };
+
+// SIGURG has no default action. Keep a host's own signal handler intact.
+// A signal between the last cancel check and flock must also end the wait.
+// The jump covers only this system call, with no C++ objects to unwind.
+thread_local sigjmp_buf lock_wait;
+thread_local volatile sig_atomic_t in_lock_wait = 0;
+
+void interrupt_lock(int) {
+    if (in_lock_wait) siglongjmp(lock_wait, 1);
+}
+
+bool can_interrupt_lock() {
+    static const bool installed = [] {
+        struct sigaction action{};
+        if (sigaction(SIGURG, nullptr, &action) != 0 || action.sa_handler != SIG_DFL) return false;
+        sigemptyset(&action.sa_mask);
+        action.sa_handler = interrupt_lock;
+        action.sa_flags = 0;
+        return sigaction(SIGURG, &action, nullptr) == 0;
+    }();
+    struct sigaction current{};
+    return installed && sigaction(SIGURG, nullptr, &current) == 0 && current.sa_handler == interrupt_lock;
+}
+
+int lock_for_job(int fd, caliper_builder::JobControl& control) {
+    if (::flock(fd, LOCK_EX | LOCK_NB) == 0) return 0;
+    if (errno != EWOULDBLOCK || !can_interrupt_lock()) return errno;
+    sigset_t signal, previous;
+    sigemptyset(&signal);
+    sigaddset(&signal, SIGURG);
+    if (const int error = pthread_sigmask(SIG_UNBLOCK, &signal, &previous)) return error;
+    std::atomic<bool> cancelled{false};
+    control.interrupt_with([worker = pthread_self(), &cancelled] {
+        cancelled = true;
+        pthread_kill(worker, SIGURG);
+    });
+    int error;
+    do {
+        if (sigsetjmp(lock_wait, 1)) {
+            error = EINTR;
+        } else {
+            in_lock_wait = 1;
+            error = cancelled ? ECANCELED : ::flock(fd, LOCK_EX) == 0 ? 0 : errno;
+        }
+        in_lock_wait = 0;
+    } while (error == EINTR && !cancelled);
+    control.interrupt_with({});
+    pthread_sigmask(SIG_SETMASK, &previous, nullptr);
+    return cancelled ? ECANCELED : error;
+}
 #endif
 
 // Anchor operations to a directory handle. On Windows, open each ancestor
@@ -103,7 +158,8 @@ struct ParentDirectory {
 };
 }  // namespace
 
-WorkspaceLock::WorkspaceLock(const fs::path& workspace, std::error_code& ec, const fs::path& relative, bool wait) {
+WorkspaceLock::WorkspaceLock(const fs::path& workspace, std::error_code& ec, const fs::path& relative, bool wait,
+                             caliper_builder::JobControl* control) {
     // A platform lock must obey the same rule even if a caller omits the wait option.
     wait = wait && may_wait_;
     ParentDirectory parent;
@@ -111,17 +167,32 @@ WorkspaceLock::WorkspaceLock(const fs::path& workspace, std::error_code& ec, con
     if (ec) return;
 #ifdef _WIN32
     HANDLE h = CreateFileW((parent.path / ".caliper-files.lock").c_str(), GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE,
-                           nullptr, OPEN_ALWAYS, FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
+                           nullptr, OPEN_ALWAYS, FILE_FLAG_OPEN_REPARSE_POINT | FILE_FLAG_OVERLAPPED, nullptr);
     if (h != INVALID_HANDLE_VALUE) {
         BY_HANDLE_FILE_INFORMATION info{};
         OVERLAPPED region{};
-        if (GetFileInformationByHandle(h, &info) && !(info.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) &&
-            LockFileEx(h, LOCKFILE_EXCLUSIVE_LOCK | (wait ? 0 : LOCKFILE_FAIL_IMMEDIATELY), 0, 1, 0, &region)) {
+        const bool regular = GetFileInformationByHandle(h, &info) && !(info.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT);
+        bool locked = regular && LockFileEx(h, LOCKFILE_EXCLUSIVE_LOCK | (wait ? 0 : LOCKFILE_FAIL_IMMEDIATELY),
+                                            0, 1, 0, &region);
+        DWORD error = GetLastError();
+        if (regular && !locked && error == ERROR_IO_PENDING) {
+            // Install after submission. A previous cancellation immediately
+            // cancels this operation and the worker collects its completion.
+            if (control) control->interrupt_with([&] { CancelIoEx(h, &region); });
+            DWORD bytes = 0;
+            locked = GetOverlappedResult(h, &region, &bytes, TRUE);
+            error = GetLastError();
+            if (control) control->interrupt_with({});
+        }
+        if (locked) {
             handle_ = h;
             return;
         }
-        const auto error = GetLastError();
         CloseHandle(h);
+        if (error == ERROR_OPERATION_ABORTED) {
+            ec = std::make_error_code(std::errc::operation_canceled);
+            return;
+        }
         if (error == ERROR_LOCK_VIOLATION) {
             ec = std::make_error_code(std::errc::resource_unavailable_try_again);
             return;
@@ -133,6 +204,10 @@ WorkspaceLock::WorkspaceLock(const fs::path& workspace, std::error_code& ec, con
     if (fd_ < 0) { ec.assign(errno, std::generic_category()); return; }
     struct stat info{};
     if (::fstat(fd_, &info) || !S_ISREG(info.st_mode)) { ec = std::make_error_code(std::errc::invalid_argument); return; }
+    if (control && wait) {
+        if (int error = lock_for_job(fd_, *control)) ec.assign(error, std::generic_category());
+        return;
+    }
     int result;
     do { result = ::flock(fd_, LOCK_EX | (wait ? 0 : LOCK_NB)); } while (result < 0 && errno == EINTR);
     if (result < 0) ec.assign(errno, std::generic_category());

@@ -109,7 +109,8 @@ struct SessionImpl : public std::enable_shared_from_this<SessionImpl> {
     void serve(const ServeOptions& opts);
     void connect(const std::string& hub_url, const ConnectOptions& opts);
     void disconnect();
-    void close();
+    void close(bool abort);
+    std::optional<ConnectionEnd> last_close() const;
 
     bool serving() const;
     uint16_t port() const;
@@ -273,6 +274,8 @@ private:
     mutable std::mutex mu_;
     LocalShmClient local_;
     std::unique_ptr<caliper_net::NetSender> net_;
+    std::mutex close_mu_;
+    std::optional<ConnectionEnd> last_close_;
     std::thread pump_thread_;
     std::atomic<bool> pump_stop_{false};
     std::atomic<bool> closing_{false};

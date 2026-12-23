@@ -95,7 +95,8 @@ def main() -> None:
         if state["step"] == 1 or state["step"] % 5 == 0:
             keep_checkpoint()
         print(f"step {state['step']} loss {state['loss']:.6f}", flush=True)
-        time.sleep(pace)
+        if pace:
+            time.sleep(pace)
 
 
 if __name__ == "__main__":

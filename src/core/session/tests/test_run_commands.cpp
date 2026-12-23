@@ -175,7 +175,7 @@ TEST_CASE("a viewer control succeeds only while its route waits, and the hub get
 
     // A command that the shutdown drops ends its route too.
     auto dropped = submit(late, {{"op", "pause"}});
-    s->queue().shutdown();
+    s->queue().shutdown(End(EndReason::shutdown, "The test closed the queue."));
     CHECK(dropped.get().error.code == "command.shutdown");
     CHECK(late->state() == Gate::State::refused);
 }

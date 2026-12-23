@@ -5,6 +5,7 @@
 
 #include <doctest/doctest.h>
 
+#include <cstdint>
 #include <string>
 
 using caliper_builder::CommandHistory;
@@ -33,6 +34,30 @@ HistoryRecord rec(const std::string& name, Clock::time_point at, const std::stri
 }
 
 }  // namespace
+
+TEST_CASE("a history merge replaces the published stacks and records even after the last reader leaves") {
+    CommandHistory history;
+    const Clock::time_point now{};
+    history.record(rec("toy.set", now, {}, "key"), "first");
+    // Keep only the addresses. A second owner would itself force a copy.
+    const auto undo = reinterpret_cast<std::uintptr_t>(&history.undo_stack());
+    const auto redo = reinterpret_cast<std::uintptr_t>(&history.redo_stack());
+    const auto record = reinterpret_cast<std::uintptr_t>(&history.undo_stack().back().records.back());
+    history.record(rec("toy.set", now, {}, "key"), "second");
+    CHECK(undo != reinterpret_cast<std::uintptr_t>(&history.undo_stack()));
+    CHECK(redo != reinterpret_cast<std::uintptr_t>(&history.redo_stack()));
+    CHECK(record != reinterpret_cast<std::uintptr_t>(&history.undo_stack().back().records.back()));
+
+    const auto reader = history;
+    history.record(rec("toy.set", now, {}, "key"), "third");
+    history.undone();
+    CHECK(reader.redo_stack().empty());
+    REQUIRE(reader.undo_stack().size() == 1);
+    CHECK(reader.undo_stack().back().count() == 2);
+    CHECK(history.undo_stack().empty());
+    REQUIRE(history.redo_stack().size() == 1);
+    CHECK(history.redo_stack().back().count() == 3);
+}
 
 TEST_CASE("each command without a group is a step, and a group joins the top step") {
     CommandHistory h;
