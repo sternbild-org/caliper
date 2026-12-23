@@ -8,6 +8,7 @@
 #include <core/session/history.h>
 #include <core/session/loader_catalog.h>
 #include <core/session/values.h>
+#include <core/blueprint/control.h>
 #include <core/blueprint/format.h>
 
 #include <algorithm>
@@ -278,6 +279,15 @@ std::uint64_t reference_versions(const blueprint::Blueprint& s, const blueprint:
     return h;
 }
 
+// A scene with entities draws its own arrays. A stream uses the last batch
+// that the frame thread took before the catalog publication.
+std::uint64_t scene_generation(const blueprint::Panel& panel, const DataSources* sources) {
+    if (!sources || !panel.entities.empty()) return 0;
+    const auto slot = panel.bind.find(blueprint::kSceneSlot);
+    if (slot == panel.bind.end() || slot->second.bindings.empty()) return 0;
+    return sources->generation(slot->second.bindings.front());
+}
+
 // A panel's generation from its served sources' mix, the cursor and the
 // versions of the references it reads; 0 when it reads neither.
 std::uint64_t panel_mix(bool served, std::uint64_t generation, bool history, const ChainContext* ctx,
@@ -498,9 +508,9 @@ private:
             if (!errors.count(i))
                 if (Error err = note_binding(panel, b.slot, b.binding)) errors[i] = err;
         out.entities.resize(panel.entities.size());
-        bool served = false;
+        std::uint64_t generation = scene_generation(panel, sources_);
+        bool served = generation != 0;
         bool history = false;
-        std::uint64_t generation = 0;
         for (std::size_t i = 0; i < panel.entities.size(); ++i) out.entities[i].path = panel.entities[i].path;
         for (const auto& [i, b] : bound) {
             EntityData& e = out.entities[i];
@@ -1104,7 +1114,8 @@ std::uint64_t panel_generation(const blueprint::Blueprint& s, std::string_view p
     const blueprint::Panel* panel = s.find_panel(panel_id);
     if (!panel) return 0;
     std::vector<std::string> bindings;
-    if (panel->primitive == blueprint::Primitive::scene) {
+    const bool scene = panel->primitive == blueprint::Primitive::scene;
+    if (scene) {
         for (const auto& [i, b] : entity_bindings(*panel, chain, nullptr)) {
             (void)i;
             bindings.push_back(b.binding);
@@ -1112,9 +1123,9 @@ std::uint64_t panel_generation(const blueprint::Blueprint& s, std::string_view p
     } else {
         for (const BoundSlot& b : panel_bindings(*panel, chain, nullptr)) bindings.push_back(b.binding);
     }
-    bool served = false;
+    std::uint64_t generation = scene ? scene_generation(*panel, &sources) : 0;
+    bool served = generation != 0;
     bool history = false;
-    std::uint64_t generation = 0;
     HeldEvaluations held;
     for (const std::string& b : bindings) {
         const Chain c = chain_of(s, split_binding(b).source, &sources);

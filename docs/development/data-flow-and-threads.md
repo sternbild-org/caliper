@@ -233,7 +233,7 @@ The controls of the open instrument read their values, limits and run state from
 
 A piece reads the state variables, parameter values, resources, picks and cursor of the same frame. A piece can submit `state.set`, `selection.input`, `selection.set`, `cursor.step` and `cursor.set`. The next drain applies the changes. A window keeps its own hover and upload state.
 
-A scene uses the entity data, selection and cursor of the published frame. Each window owns its camera and its GPU objects. A pick sends `selection.input` with the fields of the displayed item. The drain records those fields even if the source changes before the command arrives.
+A scene uses the entity data, selection and cursor of the published frame. The frame thread takes each batch of scene messages before it publishes the catalog. The message sequence changes the generation of the stream. The view keeps the scene until the next batch. Each window owns its camera and its GPU objects. A pick sends `selection.input` with the fields of the displayed item. The drain records those fields even if the source changes before the command arrives.
 
 Bound text and plot annotations read the cursor, values, picks and run parameters from the published frame. A series draws its cursor line at the same step. A click puts `annotation.pick` in the command queue after the draw. The next drain sends the pick event with the annotation id and plot coordinates. The panel keeps its selection.
 

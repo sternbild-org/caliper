@@ -6,6 +6,7 @@
 #include "runtime/catalog_providers/live_catalog.h"
 #include "compute/live/live_source.h"
 
+#include <caliper/live_net.h>
 #include <caliper/live_views.h>
 #include <core/loaders/store.h>
 #include <core/session/events.h>
@@ -81,6 +82,30 @@ struct Fixture {
 };
 
 }  // namespace
+
+TEST_CASE("scene messages keep one generation through the frame and change it on the next batch") {
+    Fixture f;
+    LiveCatalog::ViewFrame scene;
+    scene.name = "model";
+    scene.kind = CALIPER_NET_KIND_SCENE;
+    scene.updates = 1;
+    f.catalog->apply(true, "run", {scene});
+    DataSources sources;
+    sources.set(CatalogKind::live, f.catalog);
+    const auto first = sources.generation("live:model");
+    REQUIRE(first != 0);
+    {
+        const DataSources::Frame frame(sources);
+        CHECK(sources.generation("live:model") == first);
+        ++scene.updates;
+        f.catalog->apply(true, "run", {scene});
+        CHECK(sources.generation("live:model") == first);
+    }
+    const auto second = sources.generation("live:model");
+    CHECK(second != first);
+    f.catalog->apply(true, "run", {scene});
+    CHECK(sources.generation("live:model") == second);
+}
 
 TEST_CASE("live evaluation: receipt and control have independent, scoped outcomes") {
     using Signal = caliper_live::EvaluationEvent;

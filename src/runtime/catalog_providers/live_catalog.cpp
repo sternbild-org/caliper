@@ -163,7 +163,9 @@ LiveCatalog::ViewFrame frame_shape_of(CaliperCore* core, const caliper_live_view
     LiveCatalog::ViewFrame f;
     f.name = v.name;
     f.kind = static_cast<std::uint32_t>(v.kind);
-    f.updates = v.updates;
+    // A clear, a transform and a class table change the scene without a new batch.
+    // The sequence covers all four message types.
+    f.updates = v.kind == CALIPER_NET_KIND_SCENE ? v.seq : v.updates;
     if (v.updates == 0) return f;
     CaliperLiveViewInfo stamp{};
     stamp.struct_size = sizeof stamp;
@@ -878,6 +880,11 @@ void LiveCatalog::apply(bool attached, const std::string& session, const std::ve
             if (fresh || served_fields(v) != served_before) ++served_version_;
             if (f.updates != v.updates_seen) {
                 v.updates_seen = f.updates;
+                if (f.kind == CALIPER_NET_KIND_SCENE) {
+                    // The frame thread already owns the scene. There is no tensor to copy.
+                    v.generation = next_generation_++;
+                    ++served_version_;
+                }
                 if (f.has_payload) {
                     v.arrivals.push_back(t);
                     v.updated_at = catalog_detail::utc_text_ms(std::chrono::system_clock::now());
