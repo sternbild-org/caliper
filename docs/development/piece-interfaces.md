@@ -516,6 +516,10 @@ Resident allocations count against `draw.memory_mb` or the UI memory guard. Hist
 
 Controls remain active when Caliper can retain the complete source input. They read the displayed snapshot while newer data waits. Caliper retains external program resources and uniforms for this frame. Borrowed entity scenes and source buffers without ownership use pixel replay until a complete replacement arrives.
 
+A press continues while a panel waits for a source, a snapshot or an upload, and the next script frame reads the input of the wait. The press ends when its content leaves the display. Examples are a hidden panel, an unavailable source, an error card and another application that takes the focus.
+
+While the upload of a registered image or a color map waits, the panel shows its last picture, and the script does not run. The input of this wait stays for the next script frame.
+
 Caliper waits for a new managed run to connect. A training script can announce views during its first step. Caliper waits for these announcements until the script reports another checkpoint or pauses. A declared live source stays pending while its producer can publish. If the producer exits or its program stops or refuses to run, missing data becomes unavailable. Completed snapshots stay available at their published steps.
 
 A script can choose a source during its draw call. If that source is missing and is not an on-demand bound source, Caliper removes the candidate before presentation. Bind every required source in the panel or program declaration. This gives Caliper the complete dependency set before execution.

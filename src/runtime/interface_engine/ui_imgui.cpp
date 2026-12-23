@@ -3342,7 +3342,7 @@ UiPanelDrawOutput UiPanelHost::draw(
             const auto popup = out.source_gate.unavailable || host_child->Hidden
                 ? UiPiecePopup::None : project_popup(impl_->last_good_frame, popup_rects);
             impl_->input.update_popup_hits(popup_rects, popup);
-            impl_->input.collect_hold(*parent.imgui, *impl_->context->imgui);
+            impl_->input.dismiss_popups(*parent.imgui, *impl_->context->imgui);
         }
 #ifdef __EMSCRIPTEN__
         else if (browser) {
