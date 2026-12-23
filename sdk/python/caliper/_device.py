@@ -171,21 +171,6 @@ def array_protocol(value):
     return hasattr(value, "__cuda_array_interface__") or hasattr(value, "__dlpack__")
 
 
-def empty_caches():
-    # A pressure callback must not initialize an unused accelerator.
-    if "torch" not in sys.modules:
-        return
-    for name in _NAMES:
-        if name == HOST:
-            continue
-        try:
-            module = backend(name)
-            if available(name) and getattr(module, "is_initialized", lambda: True)():
-                module.empty_cache()
-        except Exception:
-            pass  # an optional backend cannot prevent the other handlers from running
-
-
 @dataclass(frozen=True)
 class MachineInfo:
     """Public capacity fields retain their names for Python callers."""

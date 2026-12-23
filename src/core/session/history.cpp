@@ -456,8 +456,6 @@ struct StepHistory::Impl {
     std::shared_ptr<CatalogIds> ids = std::make_shared<CatalogIds>();
 
     std::uint64_t epochs = 0;                 // changes of run or attachment
-    // Memory pressure is at warning or critical: sync_series() does not refill.
-    bool pressure = false;
     std::string run;
     blueprint::Blueprint blueprint;
     std::string instrument_id;
@@ -705,7 +703,6 @@ struct StepHistory::Impl {
     }
 
     void restore_direct_windows() {
-        if (pressure) return;
         for (auto& [_, ring] : rings) {
             const auto* archive = archive_of(ring);
             if (!archive) continue;
@@ -1046,68 +1043,6 @@ std::uint64_t StepHistory::budget_bytes() const {
     return impl_->budget_bytes;
 }
 
-void StepHistory::shrink_for_pressure() {
-    std::lock_guard<std::mutex> lock(impl_->mutex);
-    impl_->pressure = true;
-    impl_->refresh_cursor_scope();
-    impl_->inactive.clear();
-    impl_->saved_instruments.clear();
-    const bool held = !impl_->cursor.live;
-    const std::int64_t held_step = impl_->cursor.step;
-
-    for (auto& [id, r] : impl_->rings) {
-        // The archive is the sole copy of the received columns. Drop the
-        // derived windows and rebuild them from it when pressure ends.
-        if (r.archive || r.values.size() <= 1) continue;
-        const std::int64_t latest_step = r.values.rbegin()->first;
-        std::optional<std::int64_t> keep_cursor;
-        if (held) {
-            auto v = r.values.upper_bound(held_step);
-            if (v != r.values.begin()) keep_cursor = std::prev(v)->first;
-        }
-        for (auto it = r.values.begin(); it != r.values.end();) {
-            const bool keep = (it->first == latest_step) || (keep_cursor && it->first == *keep_cursor);
-            if (keep) {
-                ++it;
-            } else {
-                r.bytes -= it->second.nbytes();
-                it = r.values.erase(it);
-            }
-        }
-    }
-
-    impl_->prune_pairs();
-    for (auto& [key, r] : impl_->resources) {
-        if (r.versions.size() <= 1) continue;
-        const std::int64_t latest_step = r.versions.rbegin()->first;
-        std::optional<std::int64_t> keep_cursor;
-        if (held) {
-            auto v = r.versions.upper_bound(held_step);
-            if (v != r.versions.begin()) keep_cursor = std::prev(v)->first;
-        }
-        for (auto it = r.versions.begin(); it != r.versions.end();) {
-            const bool keep = (it->first == latest_step) || (keep_cursor && it->first == *keep_cursor);
-            if (keep) {
-                ++it;
-            } else {
-                auto next = std::next(it);
-                impl_->drop_version(r, it);
-                it = next;
-            }
-        }
-        if (r.versions.size() <= 1) r.provisional = false;
-    }
-
-    impl_->bounds();
-}
-
-void StepHistory::resume_after_pressure() {
-    std::lock_guard<std::mutex> lock(impl_->mutex);
-    impl_->pressure = false;
-    impl_->restore_direct_windows();
-    impl_->bounds();
-}
-
 void StepHistory::configure(const blueprint::Blueprint& blueprint, const std::string& instrument_id,
                             const ValueStore* values) {
     std::lock_guard<std::mutex> lock(impl_->mutex);
@@ -1401,7 +1336,7 @@ void StepHistory::refill_view(const std::string& catalog_id, std::uint32_t kind,
     // Merge whole matrices by stamp. Every direct binding shares the same
     // immutable allocation. A late column never rewinds other sources.
     for (auto& [id, ring] : impl_->rings) {
-        if (ring.plan.catalog != catalog_id || (impl_->pressure && !ring.raw_view)) continue;
+        if (ring.plan.catalog != catalog_id) continue;
         for (const auto& [step, value] : frames) {
             TensorData kept = value;
             if (!ring.steps.empty()) {
@@ -1505,7 +1440,6 @@ SeriesSync StepHistory::sync_series(const std::string& catalog_id, std::uint32_t
     const std::size_t n = std::min(steps.size(), values.size());
     changed_from = std::min(changed_from, n);
     std::lock_guard<std::mutex> lock(impl_->mutex);
-    out.suspended = impl_->pressure;
     if (impl_->epochs != seen_epoch) {
         out.skipped = true;
         return out;
@@ -1572,13 +1506,6 @@ SeriesSync StepHistory::sync_series(const std::string& catalog_id, std::uint32_t
         Impl::Ring& r = *rp;
         if (changed_from > 0 && complete(r, changed_from)) {
             for (std::size_t i = std::max(changed_from, kept_from(r, n)); i < n; ++i) set(r, i);
-            impl_->trim(r);
-            continue;
-        }
-        if (impl_->pressure) {
-            // Suspended: the ring takes the values that arrive and is refilled later.
-            for (std::size_t i = std::max(changed_from > 0 ? changed_from : n - 1, kept_from(r, n)); i < n; ++i)
-                set(r, i);
             impl_->trim(r);
             continue;
         }

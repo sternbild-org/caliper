@@ -272,8 +272,6 @@ struct PreviewLimits {
 };
 
 struct SessionOptions {
-    // The host refuses allocation of new worker resources at critical pressure.
-    std::function<bool()> critical_pressure;
     // Runs the worker legs of the command jobs. Empty means the one worker
     // thread of the session. A test gives a manual worker, so that it runs
     // each leg at the point that its interleaving needs.

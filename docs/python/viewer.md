@@ -69,7 +69,7 @@ The window title of Caliper Viewer is `Caliper Viewer: <script> (<pid>)` while a
 | Controls | For a stream: the run bar and the details of the selection |
 | Buttons | **Detach** and **Pause** or **Resume** |
 
-For shared memory, `dropped@client` includes producer drops due to busy slots or memory pressure. For a network stream, it can count gaps in producer sequence numbers. The **Pause** button freezes the display only. During a display pause, the local viewer can skip the snapshot poll while the producer continues. To hold the training loop, use Pause in the run bar.
+For shared memory, `dropped@client` includes producer drops due to busy slots. For a network stream, it can count gaps in producer sequence numbers. The **Pause** button freezes the display only. During a display pause, the local viewer can skip the snapshot poll while the producer continues. To hold the training loop, use Pause in the run bar.
 
 ### Session Timing
 
