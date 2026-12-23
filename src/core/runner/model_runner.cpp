@@ -18,6 +18,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <charconv>
 #include <chrono>
 #include <condition_variable>
 #include <cstdio>
@@ -966,18 +967,44 @@ if finish is not None:
     return spec;
 }
 
+constexpr const char* kLinkFolder = "run-links";
+
+// Removes the files that an ended app left in the app data, such as after a crash: the link files of its runs, and
+// the Caliper API files of its agents. The name of each file holds the process ID of its app. No run and no agent
+// connection lives past the app, thus nothing reads these files again.
+void remove_files_of_ended_apps() {
+    const fs::path root = fs::u8path(caliper::app_data_dir());
+    const std::pair<fs::path, std::string> places[] = {{root / kLinkFolder, ""}, {root, "api-agent-"}};
+    std::vector<fs::path> ended;
+    for (const auto& [folder, prefix] : places) {
+        std::error_code ec;
+        for (fs::directory_iterator it(folder, ec), end; !ec && it != end; it.increment(ec)) {
+            const std::string name = it->path().filename().u8string();
+            if (name.rfind(prefix, 0) != 0) continue;
+            const char* last = name.data() + name.size();
+            std::int64_t pid = 0;
+            const auto id = std::from_chars(name.data() + prefix.size(), last, pid);
+            if (id.ec == std::errc{} && id.ptr != last && *id.ptr == '-' && !process_runs(pid)) ended.push_back(it->path());
+        }
+    }
+    std::error_code ec;
+    for (const fs::path& file : ended) fs::remove(file, ec);
+}
+
 // The path of the link file of run `id`, in a folder of the app data that only this user can enter. The link gives
-// the right to control the run, and a workspace can be a project folder that other tools read. Each workspace names
-// its own runs, thus a digest of the workspace separates them. A file from an earlier run of this name is removed.
+// the right to control the run, and a workspace can be a project folder that other tools read. The name starts with
+// the process ID of the app, which owns the file. Each workspace names its own runs, thus a digest of the workspace
+// separates them. A file from an earlier run of this name is removed.
 std::error_code make_link_file(const std::string& workspace, const std::string& id, std::string* path) {
     std::error_code ec;
     const fs::path root = fs::canonical(fs::u8path(caliper::app_data_dir()), ec);   // the script runs in another folder
     if (ec) return ec;
-    const fs::path folder = root / "run-links";
-    if ((ec = caliper_workspace::ensure_directory(root, "run-links"))) return ec;
+    const fs::path folder = root / kLinkFolder;
+    if ((ec = caliper_workspace::ensure_directory(root, kLinkFolder))) return ec;
     fs::permissions(folder, fs::perms::owner_all, ec);
     if (ec) return ec;
-    const fs::path file = folder / (cb::command_sha256_hex(workspace).substr(0, 16) + "-" + id + ".txt");
+    const fs::path file = folder / (std::to_string(current_process_id()) + "-" +
+                                    cb::command_sha256_hex(workspace).substr(0, 16) + "-" + id + ".txt");
     fs::remove(file, ec);
     *path = file.u8string();
     return ec;
@@ -1033,6 +1060,7 @@ bool newest_kept_checkpoint(const std::string& run_dir, std::uint64_t step, fs::
 
 ModelRunner::ModelRunner(Options options) : state_(std::make_shared<RunnerState>()) {
     state_->options = std::move(options);
+    remove_files_of_ended_apps();
     state_->thread = std::thread([this] { loop(); });
 }
 

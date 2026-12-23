@@ -62,6 +62,7 @@
 
 #include "runtime/embed/embed_core.h"      // the attached stream and its round-trip time
 #include "runtime/embed/render_stats.h"   // copy counters and frame statistics (host-internal)
+#include "protocol/base/process_alive_posix.h"
 #include "protocol/env_gen.h"
 #include "runtime/live/live_activity.h"
 #include "core/names_gen.h"
@@ -355,7 +356,7 @@ static std::string make_private_root() {
         if (n.compare(0, kPre.size(), kPre) != 0) continue;
         const int pid = std::atoi(n.c_str() + kPre.size());
         if (pid <= 0 || pid == (int)getpid()) continue;
-        if (kill(pid, 0) == 0 || errno == EPERM) continue;
+        if (caliper::pid_alive(pid)) continue;
         std::error_code rm;
         std::filesystem::remove_all(e.path(), rm);
     }

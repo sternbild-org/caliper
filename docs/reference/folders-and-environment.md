@@ -36,7 +36,7 @@ The folder holds these items:
 | `agent-permissions.json` | The modes and the saved rules for agent commands (mode 0600), with the lock file `agent-permissions.json.lock` beside it. You can write it by hand or from a script, and the app reloads it when it changes. See [Permissions File](../agents/side-chat.md#permissions-file). |
 | `live/` | The viewer lists the live session records in this folder. On Linux, producers and viewers use `.lock` to coordinate record updates and cleanup. See [Caliper Viewer Attachment](../python/script-attachment.md). |
 | `streams/` | Each server writes a private JSON file (mode `0600`) with its stream link and token. The server removes the file on close. The app lists these streams in **Attach Session**. See [Stream Links](../python/stream-links.md). |
-| `run-links/` | One link file for each managed run that lives (mode `0600`, in a folder with mode `0700`). The link has the right to control the run. Caliper App sets its path in `CALIPER_RUN_LINK_FILE`, and it removes the file when the run ends. See [Managed Runs](../agents/managed-runs.md#logs-and-files). |
+| `run-links/` | One link file for each managed run that lives (mode `0600`, in a folder with mode `0700`). The link has the right to control the run. Caliper App sets its path in `CALIPER_RUN_LINK_FILE`, and it removes the file when the run ends. The name starts with the process ID of the app. See [Managed Runs](../agents/managed-runs.md#logs-and-files). |
 | `imgui.ini` | The saved window layout. Delete it to return to the default layouts. |
 | `settings.json` | Caliper App preferences. Edit `interface_size` to change the desktop interface size. See [Settings Access](../agents/inline-chat-setup.md#settings-access). |
 | `recent-projects.json` | The recent projects of the landing screen: the path and the last-opened time of each project folder. Removal from the list leaves the folders. See [Landing Screen](../instruments/hello-world.md#projects). |
@@ -44,6 +44,8 @@ The folder holds these items:
 | `artifacts/` | The content-addressed files of `artifacts.v1`. |
 | `workspace/` | The builder's default workspace: its loaders, blueprints, saved blueprint-based instruments, the command journal `journal/commands.jsonl` and `workspace.duckdb`. The app creates it when the builder first needs it. `--workspace` or `CALIPER_WORKSPACE` names another folder in its place. See [Workspace](cli.md#workspace). |
 | `bin/`, `sdk/python/`, `venv/`, `wheels/` | The private Python 3.12 runtime of a packaged macOS install (`uv`, the managed interpreter, the virtual environment, and the bundled `caliper` wheel). `install.sh --uninstall` removes these four folders and keeps the user items above, while `install.sh --uninstall --purge` removes the whole app-data folder ([Uninstall](../introduction/installation.md#uninstall)). |
+
+A managed run ends when its app ends, also after a crash of the app. The next time that Caliper App opens a workspace, it removes the link files and the `api-agent-` files of an app that has ended. The name of each file holds the process ID of that app. If the system gave this ID to another process, the file stays until a later start. The tokens in these files give no right after the app ends.
 
 ## Workspace Staging Folder
 

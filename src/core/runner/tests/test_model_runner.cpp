@@ -53,6 +53,7 @@
 #include <thread>
 
 #include <arpa/inet.h>
+#include <fcntl.h>
 #include <netinet/in.h>
 #include <signal.h>
 #include <sys/socket.h>
@@ -675,10 +676,10 @@ TEST_CASE("runner: a managed run starts, forks from a checkpoint with a lower lr
     runner.set_event_sink(nullptr);
 }
 
-// The link file of a run: in the app data, with a name from the workspace and the run.
+// The link file of a run: in the app data, with a name from the app process, the workspace and the run.
 fs::path link_file_of(const std::string& workspace, const std::string& id) {
     return fs::path(caliper::app_data_path("run-links")) /
-           (cb::command_sha256_hex(workspace).substr(0, 16) + "-" + id + ".txt");
+           (std::to_string(cr::current_process_id()) + "-" + cb::command_sha256_hex(workspace).substr(0, 16) + "-" + id + ".txt");
 }
 
 std::string token_of(const std::string& link) {
@@ -781,6 +782,57 @@ TEST_CASE("runner: the control link of a run is in no log and in no file of the 
     for (const std::string& line : logged()) CHECK(line.find(control) == std::string::npos);
     for (const auto& file : fs::recursive_directory_iterator(w.ws))
         if (file.is_regular_file()) CHECK_MESSAGE(read_file(file.path().string()).find(control) == std::string::npos, file.path().string());
+}
+
+// The name of a link file and of an agent's API file holds the process ID of the app, which owns the file.
+TEST_CASE("runner: the start of a runner removes the files of an ended app and keeps the files of an app that runs") {
+    cr::ChildSpec spec;
+    spec.program = "/bin/sh";
+    spec.args = {"-c", "read line"};
+    int input[2];
+    REQUIRE(::pipe(input) == 0);
+    REQUIRE(::fcntl(input[1], F_SETFD, FD_CLOEXEC) == 0);
+    spec.input_fd = input[0];
+    std::string error;
+    auto running = cr::start_child(spec, &error);   // it waits for its input
+    REQUIRE_MESSAGE(running, error);
+    spec.args = {"-c", "exit 0"};
+    spec.input_fd = -1;
+    auto ended = cr::start_child(spec, &error);
+    REQUIRE_MESSAGE(ended, error);
+    std::int64_t code = 0;
+    REQUIRE(ended->wait(&code));
+    CHECK(cr::process_runs(cr::current_process_id()));
+    CHECK(cr::process_runs(running->pid()));
+    CHECK_FALSE(cr::process_runs(ended->pid()));
+    CHECK_FALSE(cr::process_runs(0));
+
+    const fs::path root = caliper::app_data_dir();
+    fs::create_directories(root / "run-links");
+    const auto files_of = [&](std::int64_t pid) {
+        const std::string id = std::to_string(pid);
+        return std::vector<fs::path>{root / "run-links" / (id + "-0123456789abcdef-train-1.txt"),
+                                     root / ("api-agent-" + id + "-1.json")};
+    };
+    std::vector<fs::path> kept = files_of(running->pid());
+    for (const fs::path& file : files_of(cr::current_process_id())) kept.push_back(file);
+    kept.push_back(root / "run-links" / (std::to_string(ended->pid()) + ".txt"));   // not a name of the runner
+    kept.push_back(root / "run-links" / "notes.txt");
+    for (const auto& files : {kept, files_of(ended->pid())})
+        for (const fs::path& file : files) std::ofstream(file) << "text";
+    {
+        cr::ModelRunner::Options o;
+        o.workspace = fresh_dir("runner_ended_app");
+        cr::ModelRunner runner(o);
+    }
+    for (const fs::path& file : files_of(ended->pid())) CHECK_MESSAGE(!fs::exists(file), file.string());
+    for (const fs::path& file : kept) {
+        CHECK_MESSAGE(fs::exists(file), file.string());
+        fs::remove(file);
+    }
+    ::close(input[1]);
+    ::close(input[0]);
+    CHECK(running->wait(&code));
 }
 
 // Another process can listen on the port of a run after the server of the run closes. Its stream is not the stream of
