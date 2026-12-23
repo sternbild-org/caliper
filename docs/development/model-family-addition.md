@@ -33,7 +33,7 @@ The check does not inspect local checkpoint headers or estimate how much memory 
 The backend uses the same guard after it loads the model and after it loads the dictionary.
 
 `MemoryGuard` in `_memory.py` uses the explicit `memory_limit_gb` value or the budget from `caliper._machine_budget`.
-[Interpretability Memory Budgets](platform-and-memory.md#interpretability-memory-budgets) gives the limits for each device and the response to system memory pressure.
+[Interpretability Memory Budgets](platform-and-memory.md#interpretability-memory-budgets) gives the limits for each device.
 
 Every MPS forward pass, sweep batch, and decoder lookup runs inside `autorelease_scope()`, which pushes and pops an Objective-C autorelease pool via `libobjc.A.dylib`. Multi-batch attribution passes also enter `buffer_batch_pool_scope()`, which drains Metal pools around `circuit_tracer` batch frames and synchronizes MPS after each batch. `_release_buffers()` in `sdk/python/caliper/interp/_backend.py` pairs `gc.collect()` with `torch.mps.synchronize()` and `torch.mps.empty_cache()`.
 
