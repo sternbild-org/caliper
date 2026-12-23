@@ -649,7 +649,7 @@ TEST_CASE("piece.remove deletes a fork but preserves the version of a saved inst
     const auto fork = ok(session, "piece.copy", copy);
     const auto removed = bench.job("piece.remove", {{"name", fork.at("name")}, {"version", fork.at("version")}});
     REQUIRE(removed.ok);
-    CHECK(removed.result.at("removed") == true);
+    CHECK(removed.result().at("removed") == true);
     const std::filesystem::path workspace(session.workspace());
     CHECK_FALSE(std::filesystem::exists(workspace / fork.at("path").get<std::string>()));
 
@@ -660,7 +660,7 @@ TEST_CASE("piece.remove deletes a fork but preserves the version of a saved inst
     CHECK(refused.error.code == "piece.in_use");
     const auto listed = bench.job("piece.list", {{"from", "workspace"}});
     REQUIRE(listed.ok);
-    const auto& versions = listed.result.at("pieces");
+    const auto& versions = listed.result().at("pieces");
     REQUIRE(versions.size() == 2);
     CHECK(versions.at(0).at("instruments") == json::array({"original"}));
     CHECK(versions.at(0).at("pinned_by").empty());
@@ -785,7 +785,7 @@ TEST_CASE("instrument.copy reports the affected instrument, missing files or can
     SUBCASE("another writer takes the destination after the scan") {
         const auto scan = bench.job("instrument.list", {{"include_occupied", true}});
         REQUIRE(scan.ok);
-        REQUIRE(scan.result.at("occupied_ids") == json::array({"draft"}));
+        REQUIRE(scan.result().at("occupied_ids") == json::array({"draft"}));
         const auto folder = bench.session->workspace() + "/instruments/another";
         REQUIRE(std::filesystem::create_directory(folder));
         CHECK(bench.job("instrument.copy", args).error.code == "instrument.exists");
