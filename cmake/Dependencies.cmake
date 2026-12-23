@@ -47,7 +47,16 @@ set(CALIPER_SOURCE_CACHE_DIR "$ENV{CALIPER_SOURCE_CACHE_DIR}" CACHE PATH
 # FetchContent unpacks it from there, so no build folder downloads it again. FetchContent does not
 # do this by itself: since CMake 3.30 (policy CMP0168) it downloads into the build folder, and it
 # ignores DOWNLOAD_DIR there. A file in the folder with another hash is removed and downloaded
-# again. The download retries three times on the error codes that ExternalProject retries.
+# again. A download gets its final name only after the check of its hash.
+#
+# A temporary error gets up to three attempts in total. Two sources say which errors are temporary:
+#   - `curl --retry` (https://curl.se/docs/manpage.html#--retry): a timeout (28) and the HTTP answers in
+#     _http_again. The waits follow the same rule: one second first, then twice the last wait. A
+#     Retry-After header in seconds replaces the wait.
+#   - ExternalProject: the other curl results in _curl_again, which are connection errors.
+# Each HTTP error is curl result 22, and STATUS does not hold the answer itself. Thus the last status
+# line in LOG gives it. The call has no EXPECTED_HASH, because with it a failed attempt fails the
+# configure even when the next attempt succeeds.
 # Arguments: <name> URL <url> URL_HASH <ALGO=digest> [other FetchContent_Declare arguments].
 function(caliper_declare_archive name)
     cmake_parse_arguments(PARSE_ARGV 1 _a "" "URL;URL_HASH" "")
@@ -66,23 +75,38 @@ function(caliper_declare_archive name)
         endif()
         if(NOT EXISTS "${_dest}")
             file(MAKE_DIRECTORY "${CALIPER_SOURCE_CACHE_DIR}")
-            set(_code 1)
+            set(_curl_again 6 7 8 15 28 35)
+            set(_http_again 408 429 500 502 503 504 522 524)
+            set(_wait 1)
             foreach(_try RANGE 1 3)
-                file(DOWNLOAD "${_a_URL}" "${_dest}.part" EXPECTED_HASH ${_a_URL_HASH}
-                     STATUS _status TLS_VERIFY ON)
+                file(DOWNLOAD "${_a_URL}" "${_dest}.part" STATUS _status LOG _log TLS_VERIFY ON)
                 list(GET _status 0 _code)
                 if(_code EQUAL 0)
                     break()
                 endif()
                 file(REMOVE "${_dest}.part")
-                if(_code IN_LIST "7;6;8;15;28;35" AND _try LESS 3)
-                    execute_process(COMMAND "${CMAKE_COMMAND}" -E sleep 5)
-                else()
-                    break()
+                list(GET _status 1 _error)
+                set(_http "")
+                if(_code EQUAL 22 AND _log MATCHES ".*HTTP/[0-9.]+ ([0-9][0-9][0-9])")
+                    set(_http "${CMAKE_MATCH_1}")
+                    set(_error "HTTP status ${_http}")
                 endif()
+                if(_try EQUAL 3 OR NOT (_code IN_LIST _curl_again OR _http IN_LIST _http_again))
+                    message(FATAL_ERROR "Download of ${name} failed in attempt ${_try}: ${_a_URL}\n  ${_error}")
+                endif()
+                set(_pause ${_wait})
+                if(_log MATCHES ".*\n[Rr]etry-[Aa]fter: *([0-9]+)")
+                    set(_pause ${CMAKE_MATCH_1})
+                endif()
+                message(STATUS "Download of ${name} failed in attempt ${_try}: ${_error}. New attempt in ${_pause} s")
+                execute_process(COMMAND "${CMAKE_COMMAND}" -E sleep ${_pause})
+                math(EXPR _wait "2 * ${_wait}")
             endforeach()
-            if(NOT _code EQUAL 0)
-                message(FATAL_ERROR "Download of ${name} failed: ${_a_URL}\n  ${_status}")
+            file(${_algo} "${_dest}.part" _have)
+            if(NOT _have STREQUAL _digest)
+                file(REMOVE "${_dest}.part")
+                message(FATAL_ERROR "Download of ${name} has the wrong hash: ${_a_URL}\n"
+                    "  expected ${_algo} ${_digest}\n  received ${_have}")
             endif()
             file(RENAME "${_dest}.part" "${_dest}")
         endif()
