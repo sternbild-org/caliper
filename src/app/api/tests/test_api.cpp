@@ -2022,7 +2022,8 @@ TEST_CASE("api: the hidden app serves every endpoint through its window and stop
     CHECK_MESSAGE(viewer_handshake("ws://127.0.0.1:" + std::to_string(port) + "/v3/stream?token=" + token, &role, &why),
                   why);
 
-#if defined(__APPLE__) && !defined(CALIPER_TESTS_NO_BUILDER)
+#ifndef CALIPER_TESTS_NO_BUILDER
+#ifdef __APPLE__
     // A library fault ends its process. The API reports the fault and accepts a new launch.
     const std::string throwing = "ai.caliperapp.test.throwing";
     const auto launch = [&](const std::string& id) {
@@ -2052,6 +2053,7 @@ TEST_CASE("api: the hidden app serves every endpoint through its window and stop
     REQUIRE(status->as_string() == "PENDING");
     REQUIRE(reaches(throwing, "ACTIVE"));
     REQUIRE_MESSAGE(p.read_until("The rebuilt instrument drew its first frame."), p.text);
+#endif
 #endif
 
     // SIGTERM closes the hidden window as a click would: the teardown runs, the
