@@ -1,7 +1,6 @@
 // The host supplies the CUDA grid and one thread per invocation. Each view has
 // its exact size and ends before memory that has no access. A mapping or I/O
 // failure ends the process, and the caller checks its status and its report.
-#include <barrier>
 #include <bit>
 #include <cstdlib>
 #include <fstream>
@@ -11,16 +10,12 @@
 #include <unistd.h>
 #include <vector>
 
+#include "host_cuda.h"
 #include "prelude.h"
 
-thread_local u32 index_in_group;
-thread_local V<u32, 3> group;
-V<u32, 3> grid;
-std::barrier<>* barrier;
-void sync_group() { barrier->arrive_and_wait(); }
-u32 local_index() { return index_in_group; }
-V<u32, 3> block_id() { return group; }
-V<u32, 3> grid_size() { return grid; }
+// C linkage would make one function of all kernels, because it ignores their namespaces.
+#undef KERNEL
+#define KERNEL void
 
 // A kernel cannot store to an input, make an output of it or read its address.
 template <class B> concept Stores = requires(B b, Place p) { b.store(p, 0u); };
@@ -58,7 +53,7 @@ int main(int argc, char** argv) {
     const size_t page = sysconf(_SC_PAGESIZE);
     const auto entry = std::stoi(argv[1]);
     const auto threads = std::stoul(argv[2]);
-    for (int i = 0; i < 3; ++i) grid.c[i] = std::stoul(argv[i + 3]);
+    gridDim = {u32(std::stoul(argv[3])), u32(std::stoul(argv[4])), u32(std::stoul(argv[5]))};
     std::vector<Binding> views;
     for (int i = 6; i < argc; ++i) {
         std::ifstream file(argv[i], std::ios::binary | std::ios::ate);
@@ -75,10 +70,10 @@ int main(int argc, char** argv) {
     std::vector<std::thread> workers;
     for (u32 i = 0; i < threads; ++i) {
         workers.emplace_back([&, i] {
-            index_in_group = i;
-            for (group.c[2] = 0; group.c[2] < grid.c[2]; ++group.c[2])
-                for (group.c[1] = 0; group.c[1] < grid.c[1]; ++group.c[1])
-                    for (group.c[0] = 0; group.c[0] < grid.c[0]; ++group.c[0]) {
+            threadIdx.x = i;
+            for (blockIdx.z = 0; blockIdx.z < gridDim.z; ++blockIdx.z)
+                for (blockIdx.y = 0; blockIdx.y < gridDim.y; ++blockIdx.y)
+                    for (blockIdx.x = 0; blockIdx.x < gridDim.x; ++blockIdx.x) {
                         run(entry, views);
                         sync_group(); // Reuse shared variables only after the last reader.
                     }

@@ -753,7 +753,7 @@ For example, `ctest --test-dir cmake-build-release -L gfx` runs only the graphic
 
 ## Kernel Tests on the Processor
 
-`caliper_wgsl_host` proves the CUDA output of the WGSL library without a GPU. The script `tests/commands/wgsl_host/host.py` translates each compute program of `programs.toml`. It compiles the texts for the processor with the address sanitizer and the undefined-behavior sanitizer. One thread stands for each invocation, and each buffer ends where memory without access starts. The test has four parts:
+`caliper_wgsl_host` proves the CUDA output of the WGSL library without a GPU. The script `tests/commands/wgsl_host/host.py` translates each compute program of `programs.toml`. It compiles the texts for the processor with the address sanitizer and the undefined-behavior sanitizer. The prelude has no condition on the compiler, and the header `tests/commands/wgsl_host/host_cuda.h` supplies its CUDA names on the processor. One thread stands for each invocation, and each buffer ends where memory without access starts. The test has four parts:
 
 - **Text:** the generated part of each kernel holds only the functions, types and names of the prelude interface. A pointer, a cast or an intrinsic function fails the test.
 - **Defined results:** `expected.json` holds the words that `defined.wgsl`, `bounds.wgsl` and `row_norms.wgsl` must write. Each value comes from the rules of WGSL and not from a run. A number with a decimal point permits the largest error that WGSL permits for these functions.

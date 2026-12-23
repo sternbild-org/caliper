@@ -1,18 +1,11 @@
 // CUDA C++ support for one WGSL compute entry. The caller owns the bindings.
 // Only Input and Output can access their bytes. Invalid reads return zero and
 // invalid writes do nothing. Each invocation has its own values except for
-// workgroup variables and the buffers that the caller shares.
-#ifdef __CUDACC_RTC__
+// workgroup variables and the buffers that the caller shares. The text uses the
+// language of NVRTC only, and its caller selects the compiler.
 #define FN __device__ __forceinline__
 #define KERNEL extern "C" __global__ void
 #define SHARED __shared__
-#else
-#include <cmath>
-#include <cstring>
-#define FN inline
-#define KERNEL void
-#define SHARED static
-#endif
 
 namespace caliper_kernel {
 using f32 = float;
@@ -68,7 +61,6 @@ enum class Op { Load, Exchange, Compare, Add, Sub, Min, Max, And, Or, Xor };
 
 // Workgroup and storage atoms have the same relaxed WGSL operations.
 template <class T> FN T atomic_op(T& x, Op op, T v = 0, T compare = 0) {
-#ifdef __CUDACC_RTC__
     switch (op) {
     case Op::Load:
         return atomicAdd(&x, T(0));
@@ -91,36 +83,6 @@ template <class T> FN T atomic_op(T& x, Op op, T v = 0, T compare = 0) {
     case Op::Xor:
         return atomicXor(&x, v);
     }
-#else
-    constexpr int order = __ATOMIC_RELAXED;
-    switch (op) {
-    case Op::Load:
-        return __atomic_load_n(&x, order);
-    case Op::Exchange:
-        return __atomic_exchange_n(&x, v, order);
-    case Op::Compare:
-        __atomic_compare_exchange_n(&x, &compare, v, false, order, order);
-        return compare;
-    case Op::Add:
-        return __atomic_fetch_add(&x, v, order);
-    case Op::Sub:
-        return __atomic_fetch_sub(&x, v, order);
-    case Op::And:
-        return __atomic_fetch_and(&x, v, order);
-    case Op::Or:
-        return __atomic_fetch_or(&x, v, order);
-    case Op::Xor:
-        return __atomic_fetch_xor(&x, v, order);
-    case Op::Min:
-    case Op::Max: {
-        T old = __atomic_load_n(&x, order);
-        while ((op == Op::Min ? v < old : v > old) &&
-               !__atomic_compare_exchange_n(&x, &old, v, false, order, order)) {
-        }
-        return old;
-    }
-    }
-#endif
     return 0;
 }
 
@@ -583,12 +545,10 @@ struct Rounds {
     FN bool next() { return ++count != 0; }
 };
 
-#ifdef __CUDACC_RTC__
 FN void sync_group() { __syncthreads(); }
 FN u32 local_index() { return threadIdx.x; }
 FN V<u32, 3> block_id() { return {{blockIdx.x, blockIdx.y, blockIdx.z}}; }
 FN V<u32, 3> grid_size() { return {{gridDim.x, gridDim.y, gridDim.z}}; }
-#endif
 FN V<u32, 3> local_id(u32 i, V<u32, 3> size) {
     return {{i % size.c[0], i / size.c[0] % size.c[1], i / size.c[0] / size.c[1]}};
 }
