@@ -520,48 +520,7 @@ TEST_CASE("history budget scales with RAM without a ceiling and honors CALIPER_H
     }
 }
 
-TEST_CASE("shrink_for_pressure drops older steps while keeping the latest and held cursor step") {
-    const blueprint::Blueprint s = parse(std::string(kHead) +
-                               "[[source]]\nid = \"act\"\ncatalog = \"live:act\"\nhistory = 32\n");
-    SUBCASE("live cursor keeps only the latest step") {
-        StepHistory h;
-        h.configure(s);
-        for (int step = 1; step <= 12; ++step) h.append("live:act", step, filled({16}, float(step)));
-        REQUIRE(h.kept().size() == 1);
-        const std::uint64_t before_bytes = h.kept().front().bytes;
-        REQUIRE(h.kept().front().steps == 12);
-
-        h.shrink_for_pressure();
-        const KeptSource after = h.kept().front();
-        CHECK(after.steps == 1);
-        CHECK(after.first == 12);
-        CHECK(after.last == 12);
-        CHECK(after.bytes < before_bytes);
-        CHECK(h.cursor().live);
-        CHECK(h.cursor().step == 12);
-    }
-    SUBCASE("held cursor keeps both the held step and the latest step") {
-        StepHistory h;
-        h.configure(s);
-        for (int step = 1; step <= 12; ++step) h.append("live:act", step, filled({16}, float(step)));
-        CursorState want = h.cursor();
-        want.live = false;
-        want.step = 5;
-        h.set_cursor(want);
-        REQUIRE(h.cursor().step == 5);
-
-        h.shrink_for_pressure();
-        CHECK(h.kept_steps() == std::vector<std::int64_t>{5, 12});
-        CHECK_FALSE(h.cursor().live);
-        CHECK(h.cursor().step == 5);
-        REQUIRE(h.at("act", 5));
-        CHECK(h.at("act", 5)->second.element(0) == doctest::Approx(5.0f));
-        REQUIRE(h.at("act", 12));
-        CHECK(h.at("act", 12)->second.element(0) == doctest::Approx(12.0f));
-    }
-}
-
-TEST_CASE("the instrument cursor starts when every kept panel source can serve it after pressure") {
+TEST_CASE("the instrument cursor starts when every kept panel source can serve it") {
     const blueprint::Blueprint s = parse(std::string(kHead) + R"(
 [[source]]
 id = "probe"
@@ -601,13 +560,8 @@ bind = { logits = "probe", trajectory = "trajectory", accuracy = "accuracy", rep
     StepHistory h;
     h.configure(s, "class_separation");
     h.append_view("live:labels", 0, filled({1}, 7));
-    h.append_view("live:probe", 0, filled({1}, 0));
-    h.append_series("live:accuracy", 0, 0);
     h.append_series("live:accuracy", 295, 0.9);
     h.append_view("live:probe", 296, filled({1}, 296));
-    CHECK(h.cursor().first == 0);
-
-    h.shrink_for_pressure();
     for (int step = 296; step < 400; ++step) h.append_series("live:accuracy", step, 0.9);
     h.append_view("live:probe", 400, filled({1}, 400));
     h.append_view("live:labels", 400, filled({1}, 7));
@@ -892,25 +846,6 @@ TEST_CASE("a content that begins later keeps the steps that the rings hold") {
     CHECK(h.at("loss", 3)->second.element(0) == 30);
 }
 
-TEST_CASE("memory pressure suspends the refill of a series and the normal level resumes it") {
-    StepHistory h;
-    h.configure(parse(std::string(kHead) + kSeriesBlueprint), "pressed");
-    std::vector<std::int64_t> steps{0, 1, 2, 3};
-    std::vector<float> values{0, 1, 2, 3};
-    CHECK_FALSE(h.sync_series("live:loss", 4, steps, values, 0, h.epoch()).suspended);
-    h.shrink_for_pressure();
-    CHECK(steps_of(h, "loss") == std::vector<std::int64_t>{3});
-    // Under pressure the values that arrive are kept, and the dropped steps stay dropped.
-    steps.push_back(4);
-    values.push_back(4);
-    CHECK(h.sync_series("live:loss", 4, steps, values, 4, h.epoch()).suspended);
-    CHECK(h.sync_series("live:loss", 4, steps, values, 5, h.epoch()).suspended);
-    CHECK(steps_of(h, "loss") == std::vector<std::int64_t>{3, 4});
-    h.resume_after_pressure();
-    CHECK_FALSE(h.sync_series("live:loss", 4, steps, values, 5, h.epoch()).suspended);
-    CHECK(steps_of(h, "loss") == std::vector<std::int64_t>{0, 1, 2, 3, 4});
-}
-
 TEST_CASE("a series that the budget cuts short names its first kept step") {
     // Each kept value is one f32. A budget of 64 bytes holds 8 steps in each of the two rings.
     StepHistory h(64);
@@ -984,10 +919,6 @@ TEST_CASE("a complete archive shares its exact byte budget with a late direct wi
     CHECK(window.front().second.data() == a.data());
     CHECK(window.back().second.data() == b.data());
     CHECK(h.retained_bytes() == h.budget_bytes());
-    h.shrink_for_pressure();
-    CHECK(h.window("act", 0, 4).size() == 1);
-    h.resume_after_pressure();
-    CHECK(h.window("act", 0, 4).size() == 2);
     h.configure(parse(std::string(kHead) + "[[source]]\nid = \"act\"\ncatalog = \"live:act\"\nhistory = 1\n"));
     CHECK(h.window("act", 0, 4).size() == 1);
     h.configure(source);

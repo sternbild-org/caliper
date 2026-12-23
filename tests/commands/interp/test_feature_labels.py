@@ -33,7 +33,7 @@ def label_index(tmp_path):
     )
     memory = MemoryGuard(
         12, "cpu", resident=lambda: 0, footprint=lambda: 0,
-        peak=lambda: 0, driver=lambda: 0, pressure=lambda: 50,
+        peak=lambda: 0, driver=lambda: 0,
     )
     with FeatureIndex(
         tmp_path, model=backend.model, tokenizer=backend.tokenizer,
