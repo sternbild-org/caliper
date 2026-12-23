@@ -37,7 +37,7 @@ target_include_directories(caliper_cpp_sending_tests PRIVATE
     ${CMAKE_SOURCE_DIR}/sdk/cpp/include
     ${CMAKE_CURRENT_SOURCE_DIR}
     ${CMAKE_SOURCE_DIR}/src
-    ${CMAKE_SOURCE_DIR}/src
+    ${CMAKE_SOURCE_DIR}/sdk/cpp/src
     ${CMAKE_SOURCE_DIR}/sdk/c/include
     ${CMAKE_SOURCE_DIR}/sdk/instrument/include
 )
