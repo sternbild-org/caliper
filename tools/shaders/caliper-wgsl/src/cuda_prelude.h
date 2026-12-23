@@ -248,10 +248,10 @@ FN bool ne(bool a, bool b) { return a != b; }
 BITWISE(band, &) BITWISE(bor, |) BITWISE(bxor, ^)
 FN bool land(bool a, bool b) { return a && b; }
 FN bool lor(bool a, bool b) { return a || b; }
-FN i32 to_i32(f32 v) {
-    return v >= 2147483648.0f ? 2147483647 : v <= -2147483648.0f ? i32(0x80000000u) : v == v ? i32(v) : 0;
-}
-FN u32 to_u32(f32 v) { return v >= 4294967296.0f ? ~0u : v > 0.0f ? u32(v) : 0u; }
+// WGSL gives the value of the type nearest to the truncated number that f32
+// also holds. The bounds are the last f32 below 2^31 and below 2^32.
+FN i32 to_i32(f32 v) { return v == v ? i32(fminf(fmaxf(v, -2147483648.0f), 2147483520.0f)) : 0; }
+FN u32 to_u32(f32 v) { return v == v ? u32(fminf(fmaxf(v, 0.0f), 4294967040.0f)) : 0u; }
 FN i32 to_i32(u32 v) { return i32(v); }
 FN i32 to_i32(i32 v) { return v; }
 FN i32 to_i32(bool v) { return v; }
