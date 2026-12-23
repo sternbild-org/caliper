@@ -18,8 +18,7 @@ It runs in the hidden app on one hallmark instrument from the built-in MNIST dem
    its first real frame, ends that process with SIGKILL, and asserts the exact quarantine reason
    and that the app still answers a command.
 
-It waits on files, results and app state, never for a fixed time. Exit code 0 passes, 77 skips
-(no app, no torch, no Metal, no MNIST cache), 1 fails. With CALIPER_REQUIRE_GPU=1 a skip fails.
+It waits on files, results and app state, never for a fixed time. Exit code 77 means that Caliper Py found no supported GPU. With CALIPER_REQUIRE_GPU=1 a skip fails.
 The script reports its output directory. If --work already exists, it keeps the new receipts in
 a unique sibling directory.
 
@@ -46,6 +45,7 @@ import tomllib
 import urllib.request
 from contextlib import contextmanager
 from pathlib import Path
+from platforms.desktop import NoGpu, check_gpu, check_renderer
 
 from approval import command_answer, job_answer, wait_for_approval
 from mnist_history import HISTORY_STEPS, check_ui_data, kept_source
@@ -57,9 +57,6 @@ from process_end import end_processes
 SKIP = 77                                 # tests/CMakeLists.txt SKIP_RETURN_CODE 77
 SUITE_BUDGET_S = 300.0                    # tests/CMakeLists.txt caliper_class_separation_acceptance TIMEOUT 300
 PACKAGED_SUITE_BUDGET_S = 600.0           # tests/CMakeLists.txt caliper_finished_stock_acceptance TIMEOUT 600
-SETUP_OFFER_LIMIT_S = 30                  # tests/acceptance/finished_stock.py "setup until offered 30"
-SETUP_PYTHON_LIMIT_S = 300                # tests/acceptance/finished_stock.py "setup until done 300"
-SETUP_FEATURES_LIMIT_S = 600              # tests/acceptance/finished_stock.py "setup until done 600"
 POLL_FAST_S = 0.05                        # tests/acceptance/class_separation_instrument.py startup poll
 POLL_STATE_S = 0.2                        # tests/acceptance/class_separation_instrument.py AgentSession.until poll
 WINDOW_SIZE = "1440x900"                  # tests/acceptance/class_separation_instrument.py CALIPER_WINDOW_SIZE
@@ -126,10 +123,6 @@ API_LINE = re.compile(r"\[api\] Caliper API on (http://127\.0\.0\.1:\d+/v0) with
 
 
 class Fail(Exception):
-    pass
-
-
-class Skip(Exception):
     pass
 
 
@@ -303,16 +296,12 @@ class App:
         def ready():
             if self.p.poll() is not None:
                 text = self.log_path.read_text(errors="replace")
-                if "no Metal device" in text or "renderer could not start" in text:
-                    raise Skip("this machine has no Metal device")
                 raise Fail(f"caliper ({self.label}) exited early ({self.p.returncode}): {text[-1200:]}")
             return self.api_file.exists() and API_LINE.search(self.log_path.read_text(errors="replace"))
 
         m = self.budget.until(f"api.json and session token ({self.label})", ready, POLL_FAST_S)
-        renderer = re.search(r"\[renderer\] (\S+)", self.log_path.read_text(errors="replace"))
-        if renderer and renderer.group(1).lower() != "metal":
-            raise Skip(f"the renderer is {renderer.group(1)}, not Metal")
         log = self.log_path.read_text(errors="replace")
+        check_renderer(log, Fail)
         if f"with the session token from {os.path.abspath(self.token_file)}" not in log:
             raise Fail(f"caliper ({self.label}) does not name its token file {self.token_file}")
         self.base = m.group(1)
@@ -526,7 +515,7 @@ def drive(a) -> dict:
 
     for exe in (app_path, mcp_path):
         if not exe.is_file():
-            raise Skip(f"{exe} is not built")
+            raise Fail(f"{exe} is not built")
 
     limit_s = a.limit_s if a.limit_s is not None else (PACKAGED_SUITE_BUDGET_S if packaged else SUITE_BUDGET_S)
     budget = Budget(limit_s)
@@ -556,26 +545,14 @@ def drive(a) -> dict:
         base_env.pop("PYTHONPATH", None)
     else:
         base_env["PYTHONPATH"] = str(root / "sdk" / "python") + os.pathsep + base_env.get("PYTHONPATH", "")
-        pre = subprocess.run([runner_python, "-c", "import torch, torchvision, caliper, caliper._netio, caliper._producer"],
-                             check=False, env=base_env, capture_output=True, text=True,
-                             timeout=budget.timeout("Python preflight"))
-        if pre.returncode != 0:
-            raise Skip(f"Python runtime module missing: {pre.stderr.strip()[-300:]}")
 
     if not (data_dir / "MNIST" / "raw").exists():
-        raise Skip(f"cached MNIST dataset not found under {data_dir}")
+        raise Fail(f"cached MNIST dataset not found under {data_dir}")
 
-    if not packaged and sys.platform == "darwin":
-        gpu = subprocess.run(
-            [runner_python, "-c", "import torch; raise SystemExit(0 if torch.backends.mps.is_available() else 3)"],
-            check=False, env=base_env, capture_output=True, text=True,
-            timeout=budget.timeout("PyTorch MPS preflight"),
-        )
-        if gpu.returncode == 3:
-            raise Skip("PyTorch MPS is unavailable on this machine")
-        if gpu.returncode != 0:
-            detail = (gpu.stderr.strip() or gpu.stdout.strip())[-300:]
-            raise Fail(f"PyTorch MPS probe failed (exit {gpu.returncode}): {detail}")
+    if packaged:
+        check_gpu(sys.executable, dict(base_env, PYTHONPATH=str(root / "sdk/python")), Fail, ())
+    else:
+        check_gpu(runner_python, base_env, Fail)
 
     try:
         work.mkdir(mode=0o700, parents=True)
@@ -612,27 +589,26 @@ def drive(a) -> dict:
         # 1. Install the real built-in MNIST demo workspace through Caliper App's demo launcher
         #    so .caliper-bundled-files.json protects the read-only originals.
         installed_marker = work / "demo-installed"
-        ui_steps: list[str] = []
+        ui_steps = ["patience event"]
         if packaged:
             ui_steps += [
-                f"setup until offered {budget.timeout('setup offer', SETUP_OFFER_LIMIT_S):g}",
+                "setup until offered",
                 "setup skip cli",
                 "setup install python",
-                f"setup until done {budget.timeout('setup Python', SETUP_PYTHON_LIMIT_S):g}",
+                "setup until done",
                 "setup install feature examples",
-                f"setup until done {budget.timeout('setup examples', SETUP_FEATURES_LIMIT_S):g}",
+                "setup until done",
             ]
         ui_steps += [
             "setup dismiss",
-            f"patience {budget.timeout('launch built-in MNIST demo'):g}",
-            "click section:demos",
-            "click demo:mnist",
-            "click demo-launch:mnist",
+            "press section:demos",
+            "press demo:mnist",
+            "press demo-launch:mnist",
             "page blueprint",
             f"tab {DEFAULT_INSTRUMENT}",
         ]
         if original_id != DEFAULT_INSTRUMENT:
-            ui_steps += [f"tab ready {original_id}", f"click tab:{original_id}", f"tab {original_id}"]
+            ui_steps += [f"tab ready {original_id}", f"press tab:{original_id}", f"tab {original_id}"]
         ui_steps.append(f"touch {installed_marker}")
         app = install_app = App(a, work, dict(env, CALIPER_TEST_BLUEPRINT_UI="; ".join(ui_steps)), [], "install", budget)
         install_app.wait_ready()
@@ -825,7 +801,7 @@ def drive(a) -> dict:
         extra = ["--instruments", a.instruments] if a.instruments else []
         recovered_marker = work / "copy-recovered"
         recovery_ui = "; ".join([
-            f"patience {budget.timeout('recover the unsaved copy'):g}",
+            "patience event",
             "page blueprint", f"tab {copy_id}", f"tab marks {copy_id} unsaved", f"touch {recovered_marker}",
         ])
         app = second = App(a, work, dict(env, CALIPER_TEST_BLUEPRINT_UI=recovery_ui), extra, "second", budget)
@@ -942,7 +918,7 @@ def drive(a) -> dict:
         #    (!entry.process->waiting(), confirmed via launch reply and capture.png) before SIGKILL,
         #    and assert the exact exit reason for SIGKILL.
         if MNIST_ID not in second.instruments():
-            raise Skip(f"{MNIST_ID} is not built (give --instruments)")
+            raise Fail(f"{MNIST_ID} is not built (give --instruments)")
         launch_reply = second.http("POST", f"/instruments/{MNIST_ID}/launch")
         hosts = budget.until(
             "the C++ MNIST instrument host process",
@@ -1026,7 +1002,7 @@ def main() -> int:
         ap.error("--limit-s must be positive and finite")
     try:
         report = drive(a)
-    except Skip as e:
+    except NoGpu as e:
         if os.environ.get("CALIPER_REQUIRE_GPU") == "1":
             print(f"caliper_m17_demo_acceptance FAILED: {e}", file=sys.stderr, flush=True)
             return 1
