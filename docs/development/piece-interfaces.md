@@ -516,6 +516,12 @@ Resident allocations count against `draw.memory_mb` or the UI memory guard. Hist
 
 Controls remain active when Caliper can retain the complete source input. They read the displayed snapshot while newer data waits. Caliper retains external program resources and uniforms for this frame. Borrowed entity scenes and source buffers without ownership use pixel replay until a complete replacement arrives.
 
+Caliper Web moves the cursor of the page before the snapshot of the new step arrives. A script reads one step: `cursor.get()`, `ctx.step` and the sources all belong to the last complete snapshot. Only after `cursor.set` in the same frame does `cursor.get()` return the new cursor. One snapshot request is in flight at most. After each reply, the page requests the newest cursor, and each complete reply replaces the shown data in the order of the requests. The panel states the step of the shown data until the reply for the newest cursor arrives.
+
+During that wait, `ui.slider` and `ui.slider_int` keep the value that the person gave them, if the script moved the cursor in the same frame. The slider draws this value and returns it, although the script passes the value of the shown step. The slider ends this at the reply for its cursor or when another control moves the cursor. Then it shows the value that the script passes. This value can be different, because a run does not keep each step.
+
+No other control has this rule. Each control keeps its press. A combo or a line of `plot.drag_line_x` shows the shown step after the release and follows with the reply. A range adds each movement of the pointer to the value that the script passes, thus it moves from the shown step. A scrub bar that a script draws on a canvas reads the pointer in each frame and keeps its press too. If the script draws the handle at `cursor.get().step`, the handle follows with the reply. To keep the handle under the pointer, draw it at the position of the pointer during the drag.
+
 A press continues while a panel waits for a source, a snapshot or an upload, and the next script frame reads the input of the wait. The press ends when its content leaves the display. Examples are a hidden panel, an unavailable source, an error card and another application that takes the focus.
 
 While the upload of a registered image or a color map waits, the panel shows its last picture, and the script does not run. The input of this wait stays for the next script frame.

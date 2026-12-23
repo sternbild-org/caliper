@@ -106,17 +106,24 @@ struct UiSnapshotFilterResult {
     std::set<std::string> skipped_mask_spaces;
 };
 
+// The step that bounds the sources, or none for a live run.
 inline std::optional<std::int64_t> ui_cursor_step(const UiFrameInput& input) {
     return input.cursor.live ? std::nullopt : std::optional<std::int64_t>(input.cursor.step);
 }
 
+// The step that the page asks for. A write of the cursor is stale when this step changed, and not when data arrived.
+inline std::optional<std::int64_t> ui_page_step(const UiFrameInput& input) {
+    const auto& cursor = input.page_cursor ? *input.page_cursor : input.cursor;
+    return cursor.live ? std::nullopt : std::optional<std::int64_t>(cursor.step);
+}
+
 inline UiDispatchSnapshot make_dispatch_snapshot(const UiFrameInput& input) {
-    return {input.states, input.params, input.key_spaces, input.selections, input.run, ui_cursor_step(input)};
+    return {input.states, input.params, input.key_spaces, input.selections, input.run, ui_page_step(input)};
 }
 
 inline UiDispatchSnapshot make_dispatch_snapshot(const UiFrameInput& input,
                                                  const nlohmann::json& display_states) {
-    return {display_states, input.params, input.key_spaces, input.selections, input.run, ui_cursor_step(input)};
+    return {display_states, input.params, input.key_spaces, input.selections, input.run, ui_page_step(input)};
 }
 
 inline bool state_key_changed(const nlohmann::json& before_states,

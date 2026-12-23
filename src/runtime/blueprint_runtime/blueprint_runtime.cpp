@@ -790,7 +790,8 @@ ResolvedUiProgram resolve_ui_program(const blueprint::Blueprint& shown, const bl
 nlohmann::json read_ui_ref(const blueprint::Reference& r, const caliper_builder::ValueStore* values,
                            const caliper_builder::StepHistorySource* history) {
     if (r.kind == blueprint::Reference::Kind::state && r.target == blueprint::kCursorState && history) {
-        const caliper_builder::CursorState cur = history->cursor();
+        // A parameter that follows the cursor belongs to the same snapshot as the data (draw_param_values).
+        const caliper_builder::CursorState cur = history->frame_cursor();
         const std::string f = r.field.value_or("step");
         if (f == "first") return cur.first;
         if (f == "latest") return cur.latest;
@@ -969,15 +970,22 @@ caliper_ui::UiFrameInput build_ui_frame_input(
     input.frame = frame;
     input.viewer_only = viewer_only;
     if (history) {
-        const caliper_builder::CursorState cur = history->cursor();
+        // The step belongs to the snapshot that supplies the data. The page can already ask for another one.
+        const caliper_builder::CursorState cur = history->frame_cursor();
+        const caliper_builder::CursorState page = history->cursor();
         const std::vector<std::int64_t> kept = history->kept_steps();
         input.cursor.has_history = !kept.empty();
         input.cursor.step = (cur.live && input.cursor.has_history) ? cur.latest : cur.step;
         input.cursor.first = cur.first;
         input.cursor.latest = cur.latest;
         input.cursor.live = cur.live;
-        input.cursor.playing = cur.playing;
-        input.cursor.speed = cur.speed;
+        input.cursor.playing = page.playing;
+        input.cursor.speed = page.speed;
+        if (page.live != cur.live || (!page.live && page.step != cur.step)) {
+            input.page_cursor = input.cursor;
+            input.page_cursor->step = page.step;
+            input.page_cursor->live = page.live;
+        }
         if (kept.size() > caliper_ui::limits::kResourceElementsMax) {
             const std::size_t start = kept.size() - caliper_ui::limits::kResourceElementsMax;
             input.cursor.steps.assign(kept.begin() + static_cast<std::ptrdiff_t>(start), kept.end());
@@ -1084,8 +1092,7 @@ caliper_ui::UiFrameInput build_ui_frame_input(
     }
 
     const std::int64_t active_step = input.step.value_or(0);
-    const std::int64_t rstep =
-        (history && !history->cursor().live) ? history->cursor().step : std::numeric_limits<std::int64_t>::max();
+    const std::int64_t rstep = input.cursor.live ? std::numeric_limits<std::int64_t>::max() : input.cursor.step;
     input.source_resolver =
         [&shown, &ui_data, &prog, history, active_step, rstep](
             std::string_view slot_name,
@@ -4518,7 +4525,6 @@ void BlueprintRuntime::draw(const ImRect& area, const BlueprintLook& L) {
         input.run = displayed_run;
         input.held_mark_in_chrome = title_strip;
 #ifdef __EMSCRIPTEN__
-        input.snapshot_pending = ui_states_->live && source_ && source_->frame_held();
         input.browser_panels = browser_panels;
         if (ui_states_->live && browser_audio_.read) input.audio = browser_audio_.read(panel_id);
 #else

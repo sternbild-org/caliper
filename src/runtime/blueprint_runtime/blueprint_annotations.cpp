@@ -112,7 +112,7 @@ std::map<std::string, json> blueprint_bound_text_values(const blueprint::BoundTe
         const std::string& source = std::get<std::string>(field);
         json v = nullptr;
         if (host.history) {
-            const caliper_builder::CursorState cursor = host.history->cursor();
+            const caliper_builder::CursorState cursor = host.history->frame_cursor();
             const auto* named = host.bound_evaluations && host.blueprint ? host.blueprint->find_source(source) : nullptr;
             auto* kept_fields = named && caliper_builder::reads_newest_evaluation(*host.blueprint, *named)
                                     ? host.bound_evaluations : nullptr;
