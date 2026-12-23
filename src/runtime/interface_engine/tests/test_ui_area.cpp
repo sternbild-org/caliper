@@ -1,3 +1,4 @@
+#include "../../../../tests/support/interface_engine/test_clock.h"
 #include <doctest/doctest.h>
 
 #include "protocol/caliper_codes.gen.h"
@@ -10,13 +11,11 @@
 #include <imgui_internal.h>
 #include <implot.h>
 
-#include <chrono>
 #include <cmath>
 #include <cstdint>
 #include <map>
 #include <string>
 #include <string_view>
-#include <thread>
 #include <vector>
 
 namespace {
@@ -379,7 +378,8 @@ return {
     host.set_piece("area_geom", "h", src, lim);
 
     caliper_ui::UiFrameInput inp;
-    // Run at two window sizes (640x400 and 1280x720) with two frames each so ScrollMax settles.
+    // Run at two window sizes (640x400 and 1280x720). Dear ImGui measures the content of a
+    // window for one frame, thus each size takes two frames before the ScrollMax check.
     for (int f = 0; f < 2; ++f) {
         const auto res = run_panel_frame(host, inp, 640.0f, 400.0f);
         REQUIRE_FALSE(res.out.error_card);
@@ -390,13 +390,12 @@ return {
         // 0.4 * 640 = 256 -> minus 2*10 padding = 236; 0.5 * 400 = 200 -> minus 20 = 180.
         CHECK(find_state_write(res.out.state_writes, "pad_w").get<double>() == doctest::Approx(236.0));
         CHECK(find_state_write(res.out.state_writes, "pad_h").get<double>() == doctest::Approx(180.0));
-        // Zero-size area clamps to >= 1 px (ImGui hard min 4 px) rather than BeginChild auto-fill (640x400).
-        const double tiny_w = find_state_write(res.out.state_writes, "tiny_w").get<double>();
-        const double tiny_h = find_state_write(res.out.state_writes, "tiny_h").get<double>();
-        CHECK(tiny_w >= 1.0);
-        CHECK(tiny_w <= 8.0);
-        CHECK(tiny_h >= 1.0);
-        CHECK(tiny_h <= 8.0);
+        // A zero-size area takes the hard minimum size of a Dear ImGui child window. It does not
+        // take the automatic fill of BeginChild (640x400).
+        CHECK(find_state_write(res.out.state_writes, "tiny_w").get<double>() ==
+              doctest::Approx(IMGUI_WINDOW_HARD_MIN_SIZE));
+        CHECK(find_state_write(res.out.state_writes, "tiny_h").get<double>() ==
+              doctest::Approx(IMGUI_WINDOW_HARD_MIN_SIZE));
         // Huge padding (1e308) clamps to finite 1024 px instead of overflowing float to +inf.
         CHECK(std::isfinite(find_state_write(res.out.state_writes, "huge_w").get<double>()));
         CHECK(std::isfinite(find_state_write(res.out.state_writes, "huge_h").get<double>()));
@@ -458,7 +457,9 @@ return {
     caliper_ui::UiFrameInput inp;
     inp.states = {{"swap", false}};
 
-    // Warmup frame to populate ImGui window list with sorted BeginOrderWithinParent.
+    // Warmup frame to populate ImGui window list with sorted BeginOrderWithinParent. Dear ImGui
+    // finds the hovered window from the last frame, thus each click below takes one frame to
+    // hover, one to press and one to release.
     auto r0 = run_panel_frame(host, inp, 640.0f, 400.0f, center, false);
     REQUIRE_FALSE(r0.out.error_card);
     const int idx_b0 = find_draw_index_containing(r0.draw_list_names, "##area_area_B");
@@ -562,6 +563,7 @@ return {
     CHECK(rw.out.clipped_text.empty());
     CHECK(rw.out.overlapping_text.empty());
 
+    // Dear ImGui finds the hovered window from the last frame, thus each hover takes two frames.
     // Hover over inset scene: scene receives hover, base canvas does not.
     const ImVec2 pt_scene(w * 0.75f, h * 0.28f);
     (void)run_panel_frame(host, inp, w, h, pt_scene, false);
@@ -740,6 +742,9 @@ TEST_CASE("ui_area: host GPU time in scene.finish does not starve subsequent ins
     ImGuiErrorCounter errors;
 
     struct SlowGpuSceneProvider final : caliper_ui::UiSceneProvider {
+        ScopedUiClock clock;
+        bool finished = false;
+
         BeginResult begin_viewport(
             std::string_view,
             std::string_view,
@@ -757,7 +762,9 @@ TEST_CASE("ui_area: host GPU time in scene.finish does not starve subsequent ins
         std::pair<float, float> world_to_pixels(double, double, double) const override { return {0.0f, 0.0f}; }
         std::tuple<double, double, double> pixels_to_world(float, float, double) const override { return {0.0, 0.0, 0.0}; }
         caliper_ui::UiSceneInput finish_viewport(ImDrawList*) override {
-            std::this_thread::sleep_for(std::chrono::milliseconds(28));
+            // The host takes one tick more than the entire script budget.
+            clock.advance(static_cast<int>(caliper_ui::limits::kQualityFrameMs) + 1);
+            finished = true;
             return {};
         }
         void abort_viewport() override {}
@@ -796,6 +803,7 @@ return {
 
     caliper_ui::UiFrameInput inp;
     auto res = run_panel_frame(host, inp, 800.0f, 500.0f);
+    CHECK(slow_gpu.finished);
     CHECK_FALSE(res.out.error_card);
     CHECK(res.out.error.ok());
     CHECK(errors.count == 0);
