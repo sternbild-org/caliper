@@ -100,6 +100,7 @@ These rules apply to every new and changed test, together with the [Design Rules
 | Caliper JS | `sdk/js/tests/` | `npm test -w sdk/js` and `npm run test:browser -w sdk/js` | Protocol, controls, elements, replay and views |
 | Caliper Web | `web/test/` | `npm test -w web` and `npm run test:browser -w web` | Pages, audio and WebAssembly integration |
 | Shader and WGSL checks | `tools/shaders/`, `src/gpu/shaders/tests/`, `src/compute/programs/tests/` | `python3 tools/shaders/generate.py --check && python3 tools/shaders/validate_spirv.py` | Verifies generated MSL, SPIR-V, WGSL, and `caliper_wgsl_tests` (`-L wgsl`). |
+| CUDA kernels on the processor | `tests/commands/wgsl_host/` | `ctest --test-dir cmake-build-release -R '^caliper_wgsl_host$'` | Linux only. Needs no GPU and no CUDA toolkit. |
 
 Run `npm ci` and `npm run typecheck` at the repository root.
 The Caliper JS project emits declarations because Caliper Web needs the types of its imports.
@@ -724,9 +725,20 @@ A CTest label selects a specific group:
 - `boundary`: `caliper_host_names_no_instrument`, `caliper_theme_colors`, `caliper_theme_colors_script`, `caliper_device_names` and `caliper_device_names_script`.
 - `builder`: Builder module suites and app-session tests.
 - `interp`: Interpretability piece contract, layout, hover, and GPU tests.
-- `wgsl`: Runtime WGSL compiler C tests (`caliper_wgsl_tests`).
+- `wgsl`: Runtime WGSL compiler C tests (`caliper_wgsl_tests`), and on Linux the CUDA kernels on the processor (`caliper_wgsl_host`).
 
 For example, `ctest --test-dir cmake-build-release -L gfx` runs only the graphics suites. To test external instrument builds against an installed Caliper SDK, run `tools/build_instruments_against_sdk.sh <core build folder> <work folder> [instrument folder...]`. To check on macOS that Windows translation units include no macOS-only or POSIX-only headers, run `python3 tools/check_windows_includes.py --build cmake-build-release`. CI runs the full matrix on macOS and Windows. See [CI](ci.md).
+
+## Kernel Tests on the Processor
+
+`caliper_wgsl_host` proves the CUDA output of the WGSL library without a GPU. The script `tests/commands/wgsl_host/host.py` translates each compute program of `programs.toml`. It compiles the texts for the processor with the address sanitizer and the undefined-behavior sanitizer. One thread stands for each invocation, and each buffer ends where memory without access starts. The test has four parts:
+
+- **Text:** the generated part of each kernel holds only the functions, types and names of the prelude interface. A pointer, a cast or an intrinsic function fails the test.
+- **Defined results:** `expected.json` holds the words that `defined.wgsl`, `bounds.wgsl` and `row_norms.wgsl` must write. Each value comes from the rules of WGSL and not from a run. A number with a decimal point permits the largest error that WGSL permits for these functions.
+- **Runs:** each program runs with three sets of inputs. One set has only very short buffers. A report of a sanitizer or a changed input fails the test.
+- **Control:** the same texts run without the bounds check. A sanitizer must report each program in the list `controls` of `expected.json`. If one of them gives no report, the inputs no longer reach beyond its buffers, and the clean run proves nothing.
+
+When you add a program, add it to `programs.toml`. The test writes the programs with a report to `reports.json` in its output folder. If the new program is there, add it to `controls`.
 
 ## Chat Captures
 

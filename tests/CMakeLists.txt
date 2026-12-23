@@ -984,6 +984,19 @@ else()
 endif()
 set_tests_properties(caliper_wgsl_tests PROPERTIES LABELS "wgsl" TIMEOUT 0)
 
+# caliper_wgsl_host: the CUDA kernels of the same library, compiled for the processor with the
+# address and undefined-behavior sanitizers (tests/commands/wgsl_host/host.py). It runs
+# each program of the set and compares the defined results. Only Linux runs a program as a CUDA
+# kernel, thus only Linux has the entry. No GPU and no CUDA toolkit.
+if(TARGET caliper::wgsl AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    find_package(Python3 COMPONENTS Interpreter REQUIRED)
+    add_test(NAME caliper_wgsl_host
+        COMMAND ${Python3_EXECUTABLE} -I ${CMAKE_SOURCE_DIR}/tests/commands/wgsl_host/host.py
+                $<TARGET_FILE:caliper_wgsl> ${CMAKE_CURRENT_BINARY_DIR}/wgsl-host)
+    set_tests_properties(caliper_wgsl_host PROPERTIES LABELS "wgsl" TIMEOUT 0
+        ENVIRONMENT "CXX=${CMAKE_CXX_COMPILER}")
+endif()
+
 # The instrument acceptance test (design/instruments.md, Acceptance Test): a script whose only
 # Caliper line is caliper.watch(model, optimizer), the hidden app attached to it, and caliper-mcp
 # as a child. tests/acceptance/instruments/driver.py runs tests/acceptance/instruments/transcript.jsonl through the MCP tools and exits 77

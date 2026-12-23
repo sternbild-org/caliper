@@ -136,7 +136,7 @@ To reproduce a lane locally, run the same configure, build, and test commands. [
 
 ## Linux Job
 
-The Build workflow builds Caliper on GitHub's hosted Linux aarch64 runner (`ubuntu-24.04-arm`). Outside the nightly lane, `linux` configures the `release-notorch` preset, builds the app `caliper` and five test binaries, and runs the Linux CPU gate tests. These tests cover the command-line parser and metrics cases, the builder subprocess cases, the Caliper C++ wire fixtures, the controls test, the secret service and the command-line error cases. The hosted runner has no GPU, and thus the CUDA and Vulkan tests stay in the Spark gate on the GB10.
+The Build workflow builds Caliper on GitHub's hosted Linux aarch64 runner (`ubuntu-24.04-arm`). Outside the nightly lane, `linux` configures the `release-notorch` preset, builds the app `caliper` and six test binaries, and runs the Linux CPU gate tests. These tests cover the command-line parser and metrics cases, the builder subprocess cases, the Caliper C++ wire fixtures, the controls test, the secret service, the command-line error cases and the `wgsl` entries. One of those entries runs the [CUDA kernels on the processor](testing.md#kernel-tests-on-the-processor). The hosted runner has no GPU, and thus the CUDA and Vulkan tests stay in the Spark gate on the GB10.
 
 ## Sanitizer Workflow
 
