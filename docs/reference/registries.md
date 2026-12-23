@@ -55,7 +55,7 @@ Each row below links to the canonical source file on GitHub and lists its genera
 | Offerings | [`registry/offerings.toml`](https://github.com/sternbild-org/caliper/blob/main/registry/offerings.toml) | Caliper offerings, summaries, availability status, order, and documentation paths. | The site Offerings page and header menu (Site and Pages builds) |
 | Device Kinds | [`registry/devices.toml`](https://github.com/sternbild-org/caliper/blob/main/registry/devices.toml) | Public device values, DLPack device types and adapter folders. | None (verified in place) |
 | Command Events | [`registry/events.toml`](https://github.com/sternbild-org/caliper/blob/main/registry/events.toml) | Event kinds, public fields and state records for jobs and the app. | [Run Control and Events](../agents/run-control-and-events.md), [Caliper Net](wire-protocol.md) |
-| Commands | [`registry/commands.toml`](https://github.com/sternbild-org/caliper/blob/main/registry/commands.toml) | Commands with their parameters, results, job use, approval need and errors. | [MCP Command Reference](mcp-commands.md) |
+| Commands | [`registry/commands.toml`](https://github.com/sternbild-org/caliper/blob/main/registry/commands.toml) | Commands with their parameters, results, job use and approval need. | [MCP Command Reference](mcp-commands.md) |
 
 ## Generated Reference Pages
 

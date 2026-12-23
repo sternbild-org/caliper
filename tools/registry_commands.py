@@ -37,7 +37,7 @@ CLAIM_MODES = ("shared", "exclusive")
 
 ROW_KEYS = frozenset({
     "name", "effect", "mutates", "destructive", "frame_thread", "agents", "barrier", "review", "job", "claims",
-    "brief", "summary", "args", "result", "examples", "errors", "former_names", "callers",
+    "brief", "summary", "args", "result", "examples", "former_names", "callers",
 })
 REQUIRED_ROW_KEYS = ("name", "effect", "mutates", "destructive", "frame_thread", "brief", "summary", "result",
                      "examples")
@@ -51,6 +51,8 @@ SCHEMA_KEYWORDS = frozenset({
     "type", "properties", "required", "additionalProperties", "oneOf", "anyOf", "items", "minItems", "maxItems", "enum",
     "minimum", "maximum", "minLength", "maxLength", "pattern", "description", "title", "default",
 })
+# A command, a refusal code or a probe in a text, such as layout.locked.
+DOTTED_WORD = re.compile(r"[a-z][a-z0-9_]*\.[a-z][a-z0-9_]*")
 JSON_TYPES = ("string", "integer", "number", "boolean", "array", "object", "null")
 # A keyword constrains the values of these JSON types only.
 KEYWORD_TYPES = {
@@ -404,6 +406,8 @@ def build(data: dict[str, Any]) -> list[Command]:
         job = row.get("job", "never")
         brief = _references(row["brief"], data, f"{name} brief")
         summary = _references(row["summary"], data, f"{name} summary")
+        # The texts that a rule adds below name the codes of each such command, not of this one.
+        errors = tuple(dict.fromkeys(word for word in DOTTED_WORD.findall(summary) if word in codes))
         # Destructive actions, edits and run commands need consent by their
         # effect. A row states `review` only when its rule differs.
         needs_approval = row.get("review", destructive or effect in ("run", "edit"))
@@ -424,10 +428,6 @@ def build(data: dict[str, Any]) -> list[Command]:
             # The action and its alternative form one sentence.
             brief = brief[:-1] + texts["approval_brief_suffix"]
             summary = texts["approval_summary_prefix"] + summary
-        errors = tuple(row.get("errors", ()))
-        for code in errors:
-            if code not in codes:
-                _fail(f"{name} errors", f"{code} is not in registry/codes.toml")
         former = tuple(FormerName(f["name"], f["since"]) for f in row.get("former_names", ()))
         for f in former:
             if _release(f.since) > _release(product):

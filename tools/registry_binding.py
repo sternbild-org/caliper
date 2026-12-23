@@ -60,7 +60,7 @@ _REGISTRY_META: dict[str, tuple[str, str]] = {
     "events": ("Command Events", "Event kinds, public fields and state records for jobs and the app."),
     "commands": (
         "Commands",
-        "Commands with their parameters, results, job use, approval need and errors.",
+        "Commands with their parameters, results, job use and approval need.",
     ),
     "offerings": (
         "Offerings",

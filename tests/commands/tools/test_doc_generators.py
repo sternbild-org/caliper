@@ -1,6 +1,7 @@
 """Unit tests for generate_piece_reference.py, generate_packages_reference.py, and generate_examples_docs.py."""
 
 import json
+import re
 import subprocess
 import sys
 import tempfile
@@ -57,14 +58,17 @@ class McpGeneratorTest(unittest.TestCase):
     def test_each_command_has_a_section_with_its_arguments_and_codes(self):
         data = registry.load_registry(self.root, "commands")
         page = self.out.read_text(encoding="utf-8")
+        summaries = {row["name"]: row["summary"] for row in data["commands"]}
+        codes = registry.load_registry(self.root, "codes")["entries"]
         for command in registry_commands.build(data):
             title = f"### `{command.name}`"
             self.assertEqual(page.count(title), 1)
             section = page.split(title)[1].split("\n### ")[0]
             for key in command.args["properties"]:
                 self.assertIn(f"| `$.{key}` |", section)
-            for code in command.errors:
-                self.assertIn(f"`{code}`", section)
+            for word in re.findall(r"[\w.]+", summaries[command.name]):
+                if (code := word.rstrip(".")) in codes:
+                    self.assertIn(f"`{code}`", section)
         self.assertIn("`$.transform[*].start`", page)
         self.assertIn("maxLength `", page)
         for group in ("approval", "chat", "page"):

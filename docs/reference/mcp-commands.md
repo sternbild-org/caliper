@@ -2164,6 +2164,10 @@ Locks or unlocks the blueprint layout for edits or returns an approval ID at onc
 
 If review is necessary, command.needs_approval returns the approval ID at once. Read the decision with events.wait and the output with approval.result. Locks or unlocks the open blueprint's whole layout. While locked, every panel and control is non-closable and layout edits (adding, removing, moving or replacing components) are refused with layout.locked until unlocked. Undo restores the previous lock state. The result holds the change as a diff; with dry_run true the change is only checked and not applied.
 
+#### Codes in the Command Summary
+
+`layout.locked`
+
 **Parameters**
 
 | Key | Presence | Type and Limits | Description |
@@ -2620,6 +2624,10 @@ Reports whether blueprint edits and destructive commands wait for user approval.
 **Summary**
 
 Says which of your commands wait for the person's approval in Caliper before they run: destructive commands, and edits of the open blueprint when the person reviews blueprint changes from your origin (for agents, on by default). A command that needs review returns command.needs_approval and an ID at once. Read approval events with events.wait for the decision. A dry run, a preview edit and an edit without changes need no review. An agent that asks the person itself before a change can leave out what Caliper already asks. It changes nothing.
+
+#### Codes in the Command Summary
+
+`command.needs_approval`
 
 **Parameters**
 
@@ -6213,6 +6221,10 @@ Closes the session of the open workspace. The MCP server omits this command.
 **Summary**
 
 Starts the close of the session. Each later command answers command.shutdown. Each open job gets a cancel request and publishes its end with the end reason shutdown, or its real outcome if it was past its last cancellation point. After the last job end the session publishes one session event with the end reason, as its last event. Only the app window and the owner of the session can close it.
+
+#### Codes in the Command Summary
+
+`command.shutdown`
 
 **Parameters**
 
