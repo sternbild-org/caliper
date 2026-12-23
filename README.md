@@ -146,7 +146,7 @@ Select a digit to see its 28 by 28 pixel image and class scores. Select **Trail*
 
 #### Stroke Evidence
 
-Draw, erase, or stamp a digit on the 28 by 28 pixel pad. One model request supplies the prediction, layer activations, and evidence map at the same model step. The map shows the probability of the selected class at each position of a gray square. The last complete result stays visible while the next result is pending.
+Draw, erase, or stamp a digit on the 28 by 28 pixel pad. One model request supplies the prediction, layer activations, and evidence map at the same model step. The map shows the probability of the selected class at each position of a gray square. During training, the evidence follows the run with the same ink. The last complete result stays visible while the next result is pending.
 
 Move the cursor to see a retained result. Each evaluation source uses `history = 64`. Live evaluation requires `eval_full_occlude` support from the model and the connection. If support is absent, Caliper App keeps the ink and shows “This model cannot show live stroke evidence. Your drawing is still here.”
 

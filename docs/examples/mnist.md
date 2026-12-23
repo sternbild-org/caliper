@@ -201,7 +201,9 @@ Open **Stroke Evidence** (`examples/mnist/instruments/stroke_evidence/stroke_evi
 
 Three panels show the model activations with `conv_layer_maps@4`, `pool_and_channel_detail@4`, and `dense_layer_response@4`. The evidence map (`stroke_evidence@3`) shows the probability of the selected class at each position of a gray square. Its thumbnail shows the input that the model received. The filter inset shows its own model step when the filter is available.
 
-One model request supplies the prediction, activations, and evidence for the same step during training and after the run finishes. A thin bar marks an update while the last complete result stays visible. The pad keeps the latest ink for the next request.
+One model request supplies the prediction, activations, and evidence for the same step. During training, the evidence follows the run. When the run has a newer step than the visible result, Caliper App evaluates the same ink again. Each result permits the next request, thus the model sets the rate. After the run finishes, the result shows the final step. Each evaluation takes time from the training loop, and a run with ink on the pad takes longer than a run with an empty pad.
+
+A thin bar marks an update after you change the ink, while the last complete result stays visible. The pad keeps the latest ink for the next request.
 
 Live evaluation requires `eval_full_occlude` support from the model and the connection. If support is absent, Caliper App keeps the ink and shows “This model cannot show live stroke evidence. Your drawing is still here.”
 

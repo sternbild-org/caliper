@@ -94,8 +94,10 @@ public:
         : bindings(std::move(group)), source_(source), history_(bindings, source) {}
     ~Controller();
     const Bindings bindings;
+    // `run_step` is the step that the attached run states, and none before its first step.
     bool begin(caliper_builder::DataSources* sources,
-               int square, bool writable, bool pad_stopped, bool evidence_stopped, float dt);
+               int square, bool writable, bool pad_stopped, bool evidence_stopped, float dt,
+               std::optional<std::int64_t> run_step = {});
     void prepare(caliper_ui::UiFrameInput& input, bool previous,
                  const caliper_builder::ValueStore* store = nullptr) const;
     void intake(const caliper_ui::UiFrameInput& input, caliper_ui::UiPanelDrawOutput& out, int stamp,
@@ -124,7 +126,10 @@ public:
     bool ready(const Placements& places) const;
     void stage(Placements& places, caliper_builder::DataSources* sources = nullptr);
     bool same_cursor(const caliper_builder::CursorState& cursor) const;
+    // The shown result does not belong to the current drawing yet. A new evaluation of the same
+    // drawing at a newer step is no such wait: the shown result stays correct for its step.
     bool updating() const;
+    bool preparing() const { return current != wanted && !(received_ && ink_answered()); }
     std::string work_id() const {
         if (bindings.combined) return displayed_id();
         return work_ ? work_->id : std::string{};
@@ -161,6 +166,9 @@ private:
     void accept_scores();
     void revoke_scores();
     bool needs_scores() const;
+    bool ink_answered() const;
+    bool step_due() const;
+    std::int64_t newest_step() const;
     void change_square(int square);
     void replace();
     caliper_builder::StepHistorySource& source_;
@@ -180,6 +188,7 @@ private:
     int square_ = 6;
     std::optional<int> local_target_;
     std::int64_t scored_latest_ = -1;
+    std::optional<std::int64_t> run_step_;
     bool writable_ = false, missing_ = false, pad_stopped_ = false, evidence_stopped_ = false;
     bool need_full_ = false, has_ink_ = false, previous_ = false;
     double full_retry_ = 1, scores_retry_ = 1;

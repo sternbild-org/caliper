@@ -521,6 +521,15 @@ struct Pen {
         return cmd;
     }
 
+    static UiCommandCall full_request(const UiFrameInput& frame, char name) {
+        auto cmd = request(name);
+        cmd.evaluation_run = frame.run;
+        cmd.args["reply"] = "full";
+        cmd.args["tag"] = 1;
+        cmd.args["expand"] = {{"occlude", {{"size", frame.props.at("stroke").at("square")}, {"stride", 1}, {"fill", 0}}}};
+        return cmd;
+    }
+
     void edit(char name, float value, const char* action = "ink", int gesture = 1) {
         edit(*control, input(group.pad), name, value, action, gesture);
     }
@@ -539,14 +548,8 @@ struct Pen {
         UiPanelDrawOutput out;
         out.commands.push_back(local);
         if (frame.cursor.live) {
-            out.commands.push_back(request(name));
+            out.commands.push_back(pen.bindings.combined ? full_request(frame, name) : request(name));
             out.commands.back().evaluation_run = frame.run;
-            if (pen.bindings.combined) {
-                auto& args = out.commands.back().args;
-                args["reply"] = "full";
-                args["tag"] = 1;
-                args["expand"] = {{"occlude", {{"size", stroke.at("square")}, {"stride", 1}, {"fill", 0}}}};
-            }
         } else out.cursor_writes.emplace_back().live = true;
         pen.intake(frame, out, -1);
         CHECK(out.commands.empty());
@@ -1684,6 +1687,172 @@ end }
     CHECK(pen.waiting_revision() == 3);
     upload.ready = true;
     while (!surface.frame(draw)) std::this_thread::yield();
+}
+
+// The pad and the model of one instrument. The pad answers an open request as the piece does on its next
+// draw, and the model answers at the step that the test gives.
+struct FollowingPen : Pen {
+    Surface surface;
+    UiPanelHost pad{UiPanelHost::Mode::Live};
+    std::optional<std::int64_t> run_step;
+    std::optional<Request> sent;
+    std::shared_ptr<Watch> watch;
+
+    FollowingPen() : Pen(true) {
+        pad.set_piece(group.pad, group.pad, R"luau(
+return { draw = function(ctx: UiContext)
+    canvas.begin("marker", 120, 90)
+    canvas.rect_filled(10, 10, 80, 40, 0xFF228844)
+    canvas.finish()
+end }
+)luau");
+        draw();
+    }
+
+    void draw() { control->begin(nullptr, 6, true, false, false, 0, run_step); }
+    // Draws the pad until it shows the selected result.
+    void show() {
+        const auto frame = [&] {
+            draw();
+            Controller::Placements places;
+            auto& place = places[group.pad];
+            place.current = control->current;
+            auto now = input(group.pad);
+            now.frame = ImGui::GetFrameCount();
+            auto out = UiLivePanel::draw_linked(pad, {12, 12}, {232, 210}, now, {}, place);
+            control->stage(places);
+            place.commit(out, input(group.pad));
+            REQUIRE_MESSAGE(out.error.ok(), out.error.message);
+            return control->current == control->wanted;
+        };
+        while (!surface.frame(frame)) std::this_thread::yield();
+    }
+    void stream(int step) { history.append_view("live:conv1.filters", step, blueprint_test::f32("", "", {1}, {0}).tensor); }
+    json stroke() { return input(group.pad).props.at("stroke"); }
+    bool asks() {
+        draw();
+        return stroke().at("request_full") == true;
+    }
+    std::string shown(const std::string& panel) {
+        const auto frame = input(panel);
+        return frame.bound_sources.empty() ? std::string{} : frame.bound_sources.front().evaluation_id;
+    }
+
+    void submit() {
+        sent = control->submit(group.pad);
+        REQUIRE(sent);
+        watch = std::make_shared<Watch>();
+        control->admitted(watch);
+    }
+    void stamp(char name, float value) {
+        edit(name, value, "stamp", 0);
+        control->accept_input(false);
+        draw();
+        submit();
+    }
+    void send(char name) {
+        const auto frame = input(group.pad);
+        UiPanelDrawOutput out;
+        out.commands.push_back(full_request(frame, name));
+        control->intake(frame, out, -1);
+        submit();
+    }
+    void arrive(int step) {
+        const char name = sent->command.evaluation_id.front();
+        watch->outcome.stamp = step;
+        watch->outcome.frame = full(id(name), step, static_cast<float>(name - 'a'), {}, false, 6);
+        *sent->receipt = true;
+    }
+    void answer(int step) {
+        arrive(step);
+        show();
+        REQUIRE(watch->retired);
+    }
+    void live() {
+        auto cursor = history.cursor();
+        cursor.live = true;
+        history.set_cursor(cursor);
+        draw();
+    }
+};
+
+TEST_CASE("Live Stroke Evidence follows the steps of the model with the same ink") {
+    FollowingPen p;
+    CHECK_FALSE(p.asks());
+    p.stream(4);
+    CHECK_FALSE(p.asks());   // an empty pad sends nothing at any step
+    p.stamp('a', .25f);
+    p.stream(5);
+    CHECK_FALSE(p.asks());
+    p.answer(5);
+    CHECK_FALSE(p.asks());   // the result has the newest step
+    p.stream(9);
+    REQUIRE(p.asks());
+    // The shown result stays correct for its step, thus nothing marks it as old.
+    CHECK_FALSE(p.control->updating());
+    CHECK(p.stroke().at("updating") == false);
+    CHECK_FALSE(p.control->waiting_revision());
+    p.send('b');
+    CHECK_FALSE(p.control->updating());
+    p.stream(12);
+    CHECK_FALSE(p.asks());   // one request at a time
+    SUBCASE("The reply permits the next request") {
+        p.answer(13);
+        CHECK(p.control->pixels().front() == .25f);
+        CHECK(p.shown(p.group.evidence) == id('b'));
+        CHECK_FALSE(p.asks());
+        // No view arrives at the last step. The run states it.
+        p.run_step = 400;
+        REQUIRE(p.asks());
+        p.send('c');
+        p.answer(400);
+        CHECK(p.shown(p.group.evidence) == id('c'));
+        CHECK_FALSE(p.asks());
+        CHECK_FALSE(p.asks());
+        CHECK(p.control->submitted() == 3);
+    }
+    SUBCASE("A result before the newest step causes no second request for that step") {
+        p.answer(11);
+        REQUIRE(p.asks());   // step 12 arrived after the request
+        p.send('c');
+        p.answer(11);
+        CHECK_FALSE(p.asks());
+        p.stream(13);
+        CHECK(p.asks());
+    }
+    SUBCASE("A result in preparation marks no update") {
+        p.arrive(13);
+        p.draw();
+        REQUIRE(p.control->current != p.control->wanted);
+        CHECK_FALSE(p.control->preparing());
+        CHECK_FALSE(p.control->updating());
+        CHECK_FALSE(p.asks());
+    }
+    SUBCASE("A held cursor sends nothing") {
+        p.answer(13);
+        p.stream(20);
+        p.scrub(5);
+        p.show();
+        CHECK(p.shown(p.group.evidence) == id('a'));
+        CHECK_FALSE(p.asks());
+        p.live();
+        p.show();
+        CHECK(p.asks());
+    }
+    SUBCASE("New ink marks an update") {
+        p.edit('d', .5f, "stamp", 0);
+        p.control->accept_input(false);
+        CHECK(p.control->updating());
+        CHECK(p.control->waiting_revision() == 2);
+    }
+    SUBCASE("A cleared pad sends nothing") {
+        p.edit('d', 0, "clear", 0);
+        p.control->accept_input(false);
+        *p.sent->receipt = true;
+        p.stream(20);
+        CHECK_FALSE(p.asks());
+        CHECK_FALSE(p.control->submit(p.group.pad));
+    }
 }
 
 #ifndef __EMSCRIPTEN__

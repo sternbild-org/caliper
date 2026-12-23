@@ -371,7 +371,7 @@ Controller::~Controller() {
 }
 
 std::optional<std::uint64_t> Controller::waiting_revision() const {
-    if (waiting_ || need_full_) return revision_;
+    if (need_full_ || (waiting_ && !ink_answered())) return revision_;
     return {};
 }
 
@@ -468,7 +468,7 @@ void Controller::poll_live(cb::DataSources* sources) {
         // Compare it with the watch's subscription, including a first offer
         // that arrived after admission. Never retry on that same subscription.
         blocked_ = now.supported ? cb::EvaluationRoute{true, true, delivery.connection, delivery.sub} : now;
-        need_full_ = true;
+        need_full_ = !ink_answered();
         recover(now);
     }
 }
@@ -560,6 +560,25 @@ bool Controller::needs_scores() const {
     return latest != cursor_.latest && pair->scores.step != cursor_.latest;
 }
 
+bool Controller::ink_answered() const {
+    return bindings.combined && live_ && live_revision_ == revision_ && live_->square == square_;
+}
+
+// The cursor follows the streamed views, and no view has to arrive at the last step. The run states
+// each step, but only about once each second. The newer of the two finds each step and the last one.
+std::int64_t Controller::newest_step() const {
+    return bindings.combined && run_step_ ? std::max(cursor_.latest, *run_step_) : cursor_.latest;
+}
+
+// The same drawing needs a new evaluation when the run has a newer step than the shown result. The
+// reply to one request permits the next, thus the model sets the rate. The step of the last request
+// prevents a second request for the same step.
+bool Controller::step_due() const {
+    if (!has_ink_ || !ink_answered() || full_ || waiting_ || received_) return false;
+    const auto newest = newest_step();
+    return newest > live_->full->step && newest > scored_latest_;
+}
+
 void Controller::change_square(int square) {
     square_ = square;
     if (bindings.combined) {
@@ -586,7 +605,8 @@ void Controller::change_square(int square) {
 
 bool Controller::updating() const {
     return writable_ && cursor_.live && !pad_stopped_ && !blocked_ &&
-        (need_full_ || waiting_ || (full_ && !full_->revoked) || (scores_ && !scores_->revoked) ||
+        (need_full_ || (!ink_answered() && (waiting_ || (full_ && !full_->revoked))) ||
+         (scores_ && !scores_->revoked) ||
          (!evidence_stopped_ && needs_scores()));
 }
 
@@ -601,8 +621,8 @@ void Controller::replace() {
     invalidated = true;
 }
 
-bool Controller::begin(cb::DataSources* sources,
-                       int square, bool writable, bool pad_stopped, bool evidence_stopped, float dt) {
+bool Controller::begin(cb::DataSources* sources, int square, bool writable, bool pad_stopped,
+                       bool evidence_stopped, float dt, std::optional<std::int64_t> run_step) {
     writes.clear();
     follow.clear();
     edit_.reset();
@@ -617,6 +637,7 @@ bool Controller::begin(cb::DataSources* sources,
         child_.reset();
     }
     writable_ = writable;
+    run_step_ = run_step;
     if (pad_stopped && !pad_stopped_) {
         // The stopped host retains its own body. The group can show a
         // historical pair here, independently of the last live result.
@@ -666,7 +687,7 @@ void Controller::prepare(UiFrameInput& input, bool previous, const cb::ValueStor
     const bool request = writable_ && input.can_evaluate && !input.viewer_only && cursor_.live && !pad_stopped_;
     input.source_revision = previous ? current : wanted;
     auto& pen = input.props["stroke"];
-    pen = {{"epoch", epoch_}, {"updating", updating() || missing_ || (previous && current != wanted)}, {"missing", missing_}};
+    pen = {{"epoch", epoch_}, {"updating", updating() || missing_ || (previous && preparing())}, {"missing", missing_}};
     const auto filter = std::find_if(input.bound_sources.begin(), input.bound_sources.end(),
         [](const auto& s) { return s.slot == "conv1_filters"; });
     std::optional<caliper::BoundSource> inset;
@@ -680,7 +701,8 @@ void Controller::prepare(UiFrameInput& input, bool previous, const cb::ValueStor
     if (input.panel_id == bindings.pad) {
         pen["revision"] = revision_;
         pen["pixels"] = pixels_;
-        pen["request_full"] = request && need_full_ && !blocked_ && !waiting_ && (!full_ || bindings.combined);
+        pen["request_full"] = request && (need_full_ || step_due()) && !blocked_ && !waiting_ &&
+            (!full_ || bindings.combined);
         if (bindings.combined) {
             pen["square"] = square_;
             pen["submitted"] = submitted_;
@@ -811,7 +833,7 @@ void Controller::intake(const UiFrameInput& input, UiPanelDrawOutput& out, int s
                 if (!edit_ && !revision_ && live_ && !echoes(cmd, *live_->full)) continue;
             } else if (cmd.args.size() != 1) continue;
             if (edit_) edit_->intent = std::move(cmd);
-            else if (need_full_ && pen.at("request_full") == true) {
+            else if ((need_full_ || step_due()) && pen.at("request_full") == true) {
                 waiting_ = std::move(cmd);
                 need_full_ = false;
             }
@@ -936,7 +958,7 @@ std::optional<Request> Controller::submit(const std::string& panel) {
     if (!history_.claim(intent->evaluation_run, live_)) return {};
     Request request{std::move(*intent), std::make_shared<std::optional<bool>>()};
     intent.reset();
-    lane = Flight{request, child ? work_ : Parent{}, cursor_.latest, {}};
+    lane = Flight{request, child ? work_ : Parent{}, newest_step(), {}};
     lane->revision = revision_;
     return request;
 }

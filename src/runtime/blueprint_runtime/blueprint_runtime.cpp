@@ -5320,7 +5320,7 @@ void BlueprintRuntime::draw(const ImRect& area, const BlueprintLook& L) {
         };
         if (pen->begin(instruments.sources, ui_states_snapshot(shown, values_).value("square_size", 6),
                        ui_states_->can_evaluate, stopped(pen->bindings.pad), stopped(pen->bindings.evidence),
-                       ImGui::GetIO().DeltaTime)) {
+                       ImGui::GetIO().DeltaTime, run_ ? run_->state().step : std::nullopt)) {
             for (auto& [id, host] : ui_states_->hosts)
                 if (host && pen->bindings.programs.count(id)) caliper_ui::UiLivePanel::cancel_actions(*host);
         }
@@ -5619,7 +5619,7 @@ void BlueprintRuntime::draw(const ImRect& area, const BlueprintLook& L) {
         if (ui_states_->can_evaluate) {
             const auto state = ui_states_snapshot(shown, values_);
             std::vector<caliper_ui::UiStateWrite> status;
-            const bool updating = pen->updating() || pen->current != pen->wanted;
+            const bool updating = pen->updating() || pen->preparing();
             if (state.value("draw_evaluation", "") != pen->work_id())
                 status.push_back({"draw_evaluation", pen->work_id()});
             if (state.value("draw_updating", false) != updating)

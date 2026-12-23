@@ -845,6 +845,8 @@ A scores request can take the full reply's ID as the third argument to `cmd.run`
 
 Stroke Evidence sends one instrument-owned request with `reply = "full"` and `expand.occlude` for a single image. The model and the connection must support `eval_full_occlude`. Caliper App supplies the key and evaluation ID. The input, classification, activations, and occlusion table share the evaluation ID and model step. Bind the table as `live:eval.single.occlusion`. The table uses the same columns as a scores reply. [Scores Reply](#scores-reply)
 
+The runtime sends the request again for the same ink when the run has a newer step than the accepted result. It waits for each reply before the next request.
+
 A classification evaluation also publishes `live:eval.classification` as one tensor. Each row contains the model step, flattened input, and class probabilities, in that order. A step of `-1` means that the step is unknown. The row pairs input and output in one snapshot, even when other panels submit evaluations. For MNIST, its shape is `[B, 795]`: one step, 784 normalized pixels, and ten probabilities.
 
 A grayscale evaluation batch exposes every sample in the tiled `live:eval.input` source. A single sample keeps its two-dimensional image shape.
