@@ -1049,7 +1049,8 @@ void CaliperApp::sync_alive_host() {
         }
     }
     in.active_tab_id = blueprint_page_ ? blueprint_page_->instrument_id() : std::string();
-    in.program_statuses = program_host_.status();
+    const auto frame = in.session ? in.session->frame_snapshot() : nullptr;
+    in.program_statuses = frame ? frame->graph->programs : program_host_.status();
     in.side_chat = chat_ ? caliper_host::chat_pane_chat(*chat_) : nullptr;
     caliper_alive::alive_host().sync(in);
 #endif

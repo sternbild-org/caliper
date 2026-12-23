@@ -1818,10 +1818,12 @@ std::optional<RetainedEvaluation> StepHistory::evaluation_at(const std::string& 
     return RetainedEvaluation{kept->first, static_cast<std::size_t>(std::distance(kept, values.end())), kept->second};
 }
 
-std::vector<KeptSource> StepHistory::kept() const {
+std::vector<KeptSource> StepHistory::kept(std::map<std::string, std::int64_t>* latest) const {
     std::lock_guard<std::mutex> lock(impl_->mutex);
     std::vector<KeptSource> out;
+    if (latest) latest->clear();
     for (const auto& [id, r] : impl_->rings) {
+        if (latest && !r.values.empty()) latest->emplace(id, r.values.rbegin()->first);
         if (r.raw_view) continue;
         KeptSource k;
         k.id = id;

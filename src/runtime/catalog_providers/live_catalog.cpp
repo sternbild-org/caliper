@@ -96,8 +96,8 @@ CatalogDtype catalog_dtype_of(DType dtype) {
     return catalog_dtype_from_name(dtype_name(dtype)).value_or(CatalogDtype::f32);
 }
 
-// The id's view name, or nothing for an id of another kind.
-std::optional<std::string> view_name(const std::string& id) {
+// The id's stream name, or nothing for an id of another kind.
+std::optional<std::string> stream_name(const std::string& id) {
     const CatalogIdParse parsed = parse_catalog_id(id);
     if (parsed.error || parsed.kind != CatalogKind::live) return std::nullopt;
     return parsed.name;
@@ -715,7 +715,7 @@ void LiveCatalog::restore() {
     std::vector<ViewFrame> frames;
     for (const auto& [id, value] : values) {
         ViewFrame f;
-        f.name = view_name(id).value_or(id);
+        f.name = stream_name(id).value_or(id);
         f.retained = true;
         f.kind = value.kind;
         f.dims = value.dims;
@@ -1028,7 +1028,7 @@ CatalogListResult LiveCatalog::list(const CatalogFilter& filter) {
 
 CatalogDescribeResult LiveCatalog::describe(const std::string& id) {
     CatalogDescribeResult out;
-    const std::optional<std::string> name = view_name(id);
+    const std::optional<std::string> name = stream_name(id);
     if (!name) return out;
     std::lock_guard<std::mutex> lock(mutex_);
     const auto it = views_.find(*name);
@@ -1056,7 +1056,7 @@ std::string LiveCatalog::no_copy(const ViewCopy* v, bool attached, const std::op
 // The view of `id` with its newest copy, marked as wanted; false with *why
 // (a resolve.unavailable message) when there is no copy to give.
 bool LiveCatalog::find_copy(const std::string& id, View* out, std::string* why) {
-    const std::optional<std::string> name = view_name(id);
+    const std::optional<std::string> name = stream_name(id);
     std::lock_guard<std::mutex> lock(mutex_);
     if (!attached_) {
         *why = no_copy(nullptr, false, name, id);
@@ -1079,7 +1079,7 @@ CatalogSampleResult LiveCatalog::sample(const std::string& id, const CatalogSamp
         bool known = false;
         {
             std::lock_guard<std::mutex> lock(mutex_);
-            const std::optional<std::string> name = view_name(id);
+            const std::optional<std::string> name = stream_name(id);
             known = attached_ && name && views_.count(*name);
         }
         out.error = Error(known ? caliper_codes::kCatalogNoData : caliper_codes::kCatalogNotFound, why, "id");
@@ -1107,7 +1107,7 @@ std::uint64_t LiveCatalog::revision() const {
 }
 
 std::uint64_t LiveCatalog::generation(const std::string& id) {
-    const std::optional<std::string> name = view_name(id);
+    const std::optional<std::string> name = stream_name(id);
     if (!name) return 0;
     std::lock_guard<std::mutex> lock(mutex_);
     const auto it = views_.find(*name);
@@ -1145,7 +1145,7 @@ ServedData LiveCatalog::serve(const ViewCopy* view, bool attached, const LivePub
 }
 
 ServedData LiveCatalog::read(const std::string& id, const ServedRequest& request) {
-    const std::optional<std::string> name = view_name(id);
+    const std::optional<std::string> name = stream_name(id);
     std::lock_guard<std::mutex> lock(mutex_);
     const auto it = name ? views_.find(*name) : views_.end();
     if (it == views_.end()) return serve(nullptr, attached_, publication_, name, id, request);
@@ -1173,14 +1173,14 @@ public:
     Set& operator=(const Set&) = delete;
 
     std::uint64_t generation(const std::string& id) override {
-        const std::optional<std::string> name = view_name(id);
+        const std::optional<std::string> name = stream_name(id);
         const auto it = name ? state_->views.find(*name) : state_->views.end();
         if (it == state_->views.end()) return 0;
         read_.insert(*name);
         return it->second->generation;
     }
     ServedData read(const std::string& id, const ServedRequest& request) override {
-        const std::optional<std::string> name = view_name(id);
+        const std::optional<std::string> name = stream_name(id);
         const auto it = name ? state_->views.find(*name) : state_->views.end();
         const bool found = it != state_->views.end();
         if (found && state_->attached) read_.insert(*name);
@@ -1217,6 +1217,15 @@ std::shared_ptr<const LiveCatalog::ServedState> LiveCatalog::served_state() {
     served_ = std::move(next);
     served_built_ = served_version_;
     return served_;
+}
+
+TensorData LiveCatalog::observed_tensor(const std::string& id) {
+    const auto name = stream_name(id);
+    if (!name) return {};
+    const auto state = served_state();
+    const auto view = state->views.find(*name);
+    if (state->attached && view != state->views.end()) return view->second->copy;
+    return {};
 }
 
 std::unique_ptr<ServedSet> LiveCatalog::served_set() { return std::make_unique<Set>(*this, served_state()); }
@@ -1404,7 +1413,7 @@ std::map<std::string, std::string> LiveCatalog::keep_steps(
 }
 
 std::optional<std::int64_t> LiveCatalog::step(const std::string& id) const {
-    const std::optional<std::string> name = view_name(id);
+    const std::optional<std::string> name = stream_name(id);
     const std::string key = name ? *name : id;
     std::lock_guard<std::mutex> lock(mutex_);
     const auto it = views_.find(key);
@@ -1418,7 +1427,7 @@ std::uint64_t LiveCatalog::copies() const {
 }
 
 std::vector<std::string> LiveCatalog::dim_names(const std::string& id) const {
-    const std::optional<std::string> name = view_name(id);
+    const std::optional<std::string> name = stream_name(id);
     if (!name) return {};
     std::lock_guard<std::mutex> lock(mutex_);
     const auto it = views_.find(*name);

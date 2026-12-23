@@ -14,6 +14,7 @@
 #include <core/session/panel_data.h>
 #include <core/session/piece_commands.h>
 #include <core/session/program_host.h>
+#include <core/session/retained_evaluation.h>
 #include <core/session/runner_commands.h>
 
 #include <algorithm>
@@ -911,10 +912,31 @@ std::shared_ptr<const FrameApprovals> Session::Impl::read_approvals() {
 
 namespace {
 
+TensorData observed_evaluation(const StepHistory& history, DataSources& sources, const std::string& id) {
+    if (const auto selected = AcceptedEvaluations::select(history, id, std::nullopt)) {
+        if (!selected->pair) return {};
+        if (id == selected->full) return selected->pair->full;
+        if (id == selected->scores && !selected->pair->combined()) return selected->pair->scores;
+        return {};
+    }
+    // A claimed lane with no live selection must not revive a raw publication.
+    if (AcceptedEvaluations::select(history, id, -1)) return {};
+    if (auto live = sources.get(CatalogKind::live))
+        if (auto copy = live->observed_tensor(id); copy.valid()) return copy;
+    if (const auto kept = history.evaluation_at(id, std::numeric_limits<std::int64_t>::max()))
+        return kept->frame;
+    return {};
+}
+
 bool same_graph(const FrameGraph& a, const FrameGraph& b) {
     // Neither program host has a change counter. Take its current sample on
     // every frame with an active program, including its last report.
     if (!a.programs.empty() || !b.programs.empty() || !a.draws.empty() || !b.draws.empty()) return false;
+    if (a.last_step != b.last_step || a.latest != b.latest || a.evaluations.size() != b.evaluations.size()) return false;
+    for (const auto& [id, value] : a.evaluations) {
+        const auto it = b.evaluations.find(id);
+        if (it == b.evaluations.end() || it->second.storage_owner() != value.storage_owner()) return false;
+    }
     const auto& u = a.cursor;
     const auto& v = b.cursor;
     if (a.run != b.run || a.epoch != b.epoch || a.kept_steps != b.kept_steps ||
@@ -933,7 +955,7 @@ std::shared_ptr<const FrameSnapshot> Session::Impl::publish_frame() {
     FrameGraph graph;
     graph.epoch = history.epoch();
     graph.run = history.run();
-    graph.sources = history.kept();
+    graph.sources = history.kept(&graph.latest);
     if (auto* host = program_host.load()) graph.programs = host->status();
     if (auto* draw = draw_host.load()) graph.draws = draw->status();
     const ShownDocument shown = shown_document();
@@ -971,7 +993,19 @@ std::shared_ptr<const FrameSnapshot> Session::Impl::publish_frame() {
         staged_inputs.reset();
     }
     graph.cursor = editor.page ? editor.page->cursor : history.cursor();
-    graph.kept_steps = editor.page ? editor.page->kept_steps.size() : history.kept_steps().size();
+    const auto record_steps = [&](const auto& steps) {
+        graph.kept_steps = steps.size();
+        if (!steps.empty()) graph.last_step = steps.back();
+    };
+    if (editor.page) record_steps(editor.page->kept_steps);
+    else record_steps(history.kept_steps());
+    if (read.blueprint && graph.cursor.live) {
+        for (const auto& source : read.blueprint->resolved.sources) {
+            const auto& id = source.evaluation_catalog;
+            if (!source.evaluation_role.empty() && !id.empty() && !graph.evaluations.count(id))
+                graph.evaluations.emplace(id, observed_evaluation(history, sources, id));
+        }
+    }
     auto tray = events->job_snapshot();
     auto approvals = read_approvals();
     auto permissions = read_permissions();

@@ -334,6 +334,9 @@ struct FrameGraph {
     std::string run;
     CursorState cursor;
     std::size_t kept_steps = 0;
+    std::optional<std::int64_t> last_step;
+    std::map<std::string, std::int64_t> latest;
+    std::map<std::string, TensorData> evaluations;
     std::vector<KeptSource> sources;
     std::vector<ProgramStatus> programs, draws;
 };

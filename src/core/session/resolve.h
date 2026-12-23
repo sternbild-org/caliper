@@ -180,6 +180,12 @@ public:
     // The current data, within the request's bounds, with its generation. A
     // tensor is a copy that the source never changes afterwards.
     virtual ServedData read(const std::string& id, const ServedRequest& request) = 0;
+    // Observe a copy for the freshness indicator. A provider that tracks
+    // demand can return the existing copy without a new request.
+    virtual TensorData observed_tensor(const std::string& id) {
+        auto value = read(id, {});
+        return value.error ? TensorData{} : std::move(value.tensor);
+    }
     // The source's current state as one set: for a source that keeps one copy
     // per id, the shared copies and their generations, taken under its lock (a
     // copy of pointers, not of data). Null for a source that keeps no set of
