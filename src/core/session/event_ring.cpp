@@ -19,6 +19,8 @@
 #include "core/events_json.gen.h"
 #include "core/jobs/background_tasks.h"
 
+#include <core/commands/command_table.h>
+#include <core/commands/schema.h>
 #include <core/session/blueprint_edit.h>
 
 #include <algorithm>
@@ -134,6 +136,7 @@ struct EventRing::State {
     // holds no second list of job values to reconcile after a clear.
     std::set<const Event*> records;
     std::uint64_t next = 1;      // the seq of the next push
+    std::uint64_t end = 0;       // the seq of the session event, the last one; 0 before it
     bool closed = false;
     caliper::BackgroundTasks readers;
     std::vector<const EventFilter*> waiting;   // the filters of the callers blocked in wait()
@@ -251,7 +254,7 @@ EventRead EventRing::snapshot(const EventFilter& filter) const {
     EventRead out;
     {
         std::lock_guard<std::mutex> lock(state_->mutex);
-        out.cursor = state_->next - 1;
+        out.cursor = (state_->end ? state_->end : state_->next) - 1;
         for (const Event* record : state_->records)
             if (matches(*record, filter)) out.events.push_back(*record);
     }
@@ -296,7 +299,10 @@ std::uint64_t EventRing::publish(Event event, Event* record, bool remove) {
         }
         // The frame and the workers share the ring. Seal it in the same
         // turn as the session end, before a later publication can enter.
-        if (event.kind == EventKind::session) state_->closed = true;
+        if (event.kind == EventKind::session) {
+            state_->closed = true;
+            state_->end = seq;
+        }
         state_->events.emplace(seq, std::move(event));
     }
     state_->changed.notify_all();
@@ -321,6 +327,7 @@ EventRead EventRing::read(std::uint64_t cursor, const EventFilter& filter, std::
         }
         out.cursor = e.seq;
     }
+    out.ended = state_->closed && out.events.empty() && !out.lost;
     return out;
 }
 
@@ -423,11 +430,12 @@ bool is_event_follow(const json& args) {
 namespace {
 
 // One page of the ring for one reader. The ring is safe for each thread.
-CommandOutput event_page(const CommandInvocation& reader, EventRing& ring) {
+CommandOutput event_page(const CommandInvocation& reader, EventRing& ring, bool whole = false) {
     const WaitArgs w = wait_args(reader.args, reader.origin == CommandOrigin::viewer);
     if (w.filter.viewer && !w.filter.job)
         return CommandOutput::fail(Error(caliper_codes::kCommandNotAllowed, "A viewer follows its instrument list by job ID.", "args.job"));
-    EventRead r = w.snapshot ? ring.snapshot(w.filter) : ring.read(w.cursor, w.filter, w.limit);
+    EventRead r = w.snapshot ? ring.snapshot(w.filter) : ring.read(w.cursor, w.filter, whole ? static_cast<std::size_t>(-1) : w.limit);
+    if (r.ended) return CommandOutput::fail(Error(caliper_codes::kCommandShutdown, "The session ended, and no later event matches."));
     json events = json::array();
     // A late reader of the snapshot and a live reader of the cursor get the
     // same answer, because both read the owner from the record of the job.
@@ -463,6 +471,42 @@ EventWaitHold::~EventWaitHold() {
     c.left.notify_all();
 }
 
+namespace {
+
+// One read through the queue, or from the ring after the start of the close.
+CommandResult read_events(CommandQueue& queue, EventRing& ring, CommandInvocation reader,
+                          std::optional<std::chrono::steady_clock::time_point> deadline,
+                          const std::atomic<bool>* cancelled) {
+    CommandResult answer = queue.submit(reader).get();
+    if (answer.ok || answer.error.code != caliper_codes::kCommandShutdown) return answer;
+    // The closed queue did not check the arguments. A kind that no event has
+    // must stay an error and not select each kind.
+    const CommandDescriptor& command = *find_command_descriptor("events.wait");
+    drop_null_optional_args(command.args, &reader.args);
+    if (Error error = validate_command_value(command.args, reader.args, "args")) {
+        error.code = caliper_codes::kCommandInvalidArgs;
+        return CommandResult::failure(answer.id, std::move(error));
+    }
+    // One drain can add the last job end and the session end, and the owner
+    // then releases the session. A further call can come too late, thus a
+    // reader of the session end gets it in one answer with the job ends. This
+    // answer ignores the event limit, as a snapshot does, because it must be
+    // complete. The closed queue runs no command, thus the limit of waits does
+    // not apply. The ring outlives this call, because its close waits for each
+    // caller.
+    const WaitArgs w = wait_args(reader.args, reader.origin == CommandOrigin::viewer);
+    Event end;
+    end.kind = EventKind::session;
+    const EventFilter session{{EventKind::session}};
+    const bool ended = !w.snapshot && matches(end, w.filter) &&
+                       ring.wait_if_room(w.cursor, session, deadline, static_cast<std::size_t>(-1), cancelled).value_or(false);
+    CommandOutput page = event_page(reader, ring, ended);
+    return page.error ? CommandResult::failure(answer.id, std::move(page.error))
+                      : CommandResult::success(answer.id, std::move(page.result));
+}
+
+}  // namespace
+
 CommandResult wait_for_events(CommandQueue& queue, EventRing& ring, CommandInvocation invocation,
                               const std::atomic<bool>* cancelled) {
     const EventWaitHold caller(ring);
@@ -472,7 +516,7 @@ CommandResult wait_for_events(CommandQueue& queue, EventRing& ring, CommandInvoc
     if (!w.follow) deadline = std::chrono::steady_clock::now() +
                           std::chrono::duration_cast<std::chrono::steady_clock::duration>(
                               std::chrono::duration<double>(w.timeout_s));
-    CommandResult first = queue.submit(invocation).get();
+    CommandResult first = read_events(queue, ring, invocation, deadline, cancelled);
     if (!first.ok || w.snapshot || (!w.follow && w.timeout_s <= 0.0) || !first.result.is_object()) return first;
     const auto events = first.result.find("events");
     if ((events != first.result.end() && events->is_array() && !events->empty()) ||
@@ -493,16 +537,7 @@ CommandResult wait_for_events(CommandQueue& queue, EventRing& ring, CommandInvoc
     // An old cursor can belong to a previous session. Resume at the position
     // the first read actually reached, even if the old cursor was larger.
     invocation.args["cursor"] = cursor;
-    CommandResult next = queue.submit(invocation).get();
-    if (next.ok || next.error.code != caliper_codes::kCommandShutdown) return next;
-    // The close of the session refused the second read. This reader waited
-    // before the close, thus it still gets each end that the close published:
-    // the end of its job and the end of the session. The ring outlives this
-    // call, because its close waits for each caller. A reader with no such
-    // event gets the refusal, which states the same end.
-    CommandOutput page = event_page(invocation, ring);
-    if (page.error || !page.result.is_object() || page.result.value("events", json::array()).empty()) return next;
-    return CommandResult::success(first.id, std::move(page.result));
+    return read_events(queue, ring, std::move(invocation), deadline, cancelled);
 }
 
 void note_journal_event(EventSink& sink, const JournalEvent& event, const std::string& instrument) {

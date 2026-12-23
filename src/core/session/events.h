@@ -60,6 +60,7 @@ struct EventRead {
     std::uint64_t cursor = 0;         // past every event looked at
     std::uint64_t lost = 0;           // span through the latest relevant eviction
     bool more = false;                // more matching events wait beyond the limit
+    bool ended = false;               // nothing after the cursor matches, and no event can follow
 };
 
 class EventRing : public EventSink, public JobEventSink, public std::enable_shared_from_this<EventRing> {
@@ -78,7 +79,8 @@ public:
     // The pending command owns its record until the decision or withdrawal.
     ApprovalRecord request_approval(ApprovalEvent request, CommandOrigin origin);
     // State and cursor share one lock. Reads after this cursor cannot miss
-    // an update that arrived while the client received its snapshot.
+    // an update that arrived while the client received its snapshot. The
+    // session end is no state, thus the cursor stays before that event.
     EventRead snapshot(const EventFilter& filter = {}) const;
 
     // The events after `cursor` that match, at most `limit`.
@@ -136,6 +138,13 @@ inline constexpr const char* kEventsTooManyWaits = caliper_codes::kEventsTooMany
 // After an empty read the caller waits on the ring, then submits a read at
 // the returned cursor. A follow request has no deadline because the job
 // duration is unknown. Other requests use timeout_s.
+//
+// The close of a session refuses each command, but the stream has its own
+// end, the session event. The ring thus answers the reads from the start of
+// the close until the owner releases the session. A read whose filter takes
+// that event answers when it is in the ring, with each event before it and no
+// limit, or at its timeout_s. Another read answers command.shutdown when no
+// later event can match.
 CommandResult wait_for_events(CommandQueue& queue, EventRing& ring, CommandInvocation invocation,
                               const std::atomic<bool>* cancelled = nullptr);
 
