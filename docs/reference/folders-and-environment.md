@@ -36,6 +36,7 @@ The folder holds these items:
 | `agent-permissions.json` | The modes and the saved rules for agent commands (mode 0600), with the lock file `agent-permissions.json.lock` beside it. You can write it by hand or from a script, and the app reloads it when it changes. See [Permissions File](../agents/side-chat.md#permissions-file). |
 | `live/` | The viewer lists the live session records in this folder. On Linux, producers and viewers use `.lock` to coordinate record updates and cleanup. See [Caliper Viewer Attachment](../python/script-attachment.md). |
 | `streams/` | Each server writes a private JSON file (mode `0600`) with its stream link and token. The server removes the file on close. The app lists these streams in **Attach Session**. See [Stream Links](../python/stream-links.md). |
+| `run-links/` | One link file for each managed run that lives (mode `0600`, in a folder with mode `0700`). The link has the right to control the run. Caliper App sets its path in `CALIPER_RUN_LINK_FILE`, and it removes the file when the run ends. See [Managed Runs](../agents/managed-runs.md#logs-and-files). |
 | `imgui.ini` | The saved window layout. Delete it to return to the default layouts. |
 | `settings.json` | Caliper App preferences. Edit `interface_size` to change the desktop interface size. See [Settings Access](../agents/inline-chat-setup.md#settings-access). |
 | `recent-projects.json` | The recent projects of the landing screen: the path and the last-opened time of each project folder. Removal from the list leaves the folders. See [Landing Screen](../instruments/hello-world.md#projects). |
@@ -104,7 +105,7 @@ The `caliper` executable reads these. The first six are development hooks.
 | `CALIPER_RUN_PYTHON` | `path` | Unset | Sets the Python interpreter that the model runner in Caliper App uses for managed runs. |
 | `CALIPER_RUN_ID` | `string` | Unset | Carries the unique workspace run id from the model runner in Caliper App to a managed run. |
 | `CALIPER_RUN_DIR` | `path` | Unset | Carries the folder path of a managed run from Caliper App to Caliper Py and Caliper C++. |
-| `CALIPER_RUN_LINK_FILE` | `path` | Unset | Sets the file path where a managed run writes the stream link of `caliper.serve()` or `Session::serve()`. |
+| `CALIPER_RUN_LINK_FILE` | `path` | Unset | Sets the file path where a managed run writes the stream link of `caliper.serve()` or `Session::serve()`. This link has the right to control the run. |
 | `CALIPER_RUN_APP_PID` | `int` | Unset | Carries the process id of Caliper App. The managed run exits if Caliper App stops. |
 | `CALIPER_RUN_PROMPT` | `string` | Unset | Carries the initial prompt text from the model runner in Caliper App to a managed inference run. |
 | `CALIPER_RUN_PARAMS` | `string` | Unset | Carries a JSON object of parameter overrides from Caliper App to a managed run. |

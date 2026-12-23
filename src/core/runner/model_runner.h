@@ -90,6 +90,8 @@ public:
     // stream). Returns the link of a managed run that the app should attach
     // to now, or "". The optional flag tells the catalog that a run will attach.
     std::string frame(bool attached, const std::string& attached_link, bool* awaiting_attachment = nullptr);
+    // The managed run that serves `link`, or "". Both links of a run name it: the one that watches and the one that
+    // controls.
     std::string run_for_stream(const std::string& link) const;
     // The app's own run control, which acts on the attached script (null to
     // take it back). Frame thread.

@@ -20,6 +20,7 @@
 #include "protocol/caliper_codes.gen.h"
 #include "protocol/env_gen.h"
 #include "core/runner/probe_history_series.h"
+#include "core/commands/sha256.h"
 #include "core/platform/child_process.h"
 #include "core/runner/model_runner.h"
 #include "core/runner/run_connection.h"
@@ -674,14 +675,35 @@ TEST_CASE("runner: a managed run starts, forks from a checkpoint with a lower lr
     runner.set_event_sink(nullptr);
 }
 
-// Agents read the output of a run with run.logs, so the link of the run stays
-// in its private link file.
-TEST_CASE("runner: run.logs returns the output of a run, and that output holds no token of its stream") {
+// The link file of a run: in the app data, with a name from the workspace and the run.
+fs::path link_file_of(const std::string& workspace, const std::string& id) {
+    return fs::path(caliper::app_data_path("run-links")) /
+           (cb::command_sha256_hex(workspace).substr(0, 16) + "-" + id + ".txt");
+}
+
+std::string token_of(const std::string& link) {
+    const std::string key = CALIPER_NET_TOKEN_PARAM "=";
+    const std::size_t at = link.find(key);
+    return at == std::string::npos ? std::string() : link.substr(at + key.size());
+}
+
+// Agents read the output of a run with run.logs, and other tools read the workspace. Thus the link that controls
+// the run is only in a private file of the app data, and only while the run lives.
+TEST_CASE("runner: the control link of a run is in no log and in no file of the workspace, and it ends with the run") {
     Workspace w("runner_private_link");
     if (w.python.empty()) {
         MESSAGE("skipped: the build names no Python that imports Caliper Py");
         return;
     }
+    // The script prints the public link of its server, and it ends when the file quit is in its folder.
+    std::ofstream(w.ws + "/scripts/prints_link.py")
+        << "import os, time\nimport caliper\nserver = caliper.serve()\nprint('watch', server.url, flush=True)\n"
+           "link = os.environ['" << caliper_env::kRunLinkFile << "']\n"
+           "with open(link + '.tmp', 'w', opener=lambda path, flags: os.open(path, flags, 0o600)) as f:\n"
+           "    f.write(server._control_url)\n"
+           "os.replace(link + '.tmp', link)\n"
+           "while not os.path.exists(os.path.join(os.environ['" << caliper_env::kRunDir << "'], 'quit')):\n"
+           "    time.sleep(0.02)\n";
     cr::ModelRunner::Options o;
     o.workspace = w.ws;
     o.python = w.python;
@@ -699,26 +721,59 @@ TEST_CASE("runner: run.logs returns the output of a run, and that output holds n
     } guard{runner, *opened.session};
     opened.session->set_model_runner(&runner);
 
-    // Three steps and the end of the script: every line that it prints is in the log then.
+    // A file from an earlier run of this name: the runner must not connect to its link.
+    const fs::path link_file = link_file_of(w.ws, "private-link");
+    fs::create_directories(link_file.parent_path());
+    std::ofstream(link_file) << "http://127.0.0.1:1/?token=abcdefghijklmnopqrstuvwxyz";
+    cb::RunStartRequest request;
+    request.script_path = w.ws + "/scripts/prints_link.py";
+    request.script = "scripts/prints_link.py";
+    request.id = "private-link";
     cb::RunEntry entry;
-    REQUIRE(!runner.start(w.start({"3", "0"}, json::object(), "private-link"), &entry));
-    REQUIRE(runner.wait_for(state_is(entry.id, "exited"), 60000));   // hang guard, not a speed bar
-    const std::string link = read_file(w.ws + "/runs/private-link/link.txt");
-    const std::string key = CALIPER_NET_TOKEN_PARAM "=";
-    REQUIRE(link.find(key) != std::string::npos);
-    const std::string token = link.substr(link.find(key) + key.size());
-    REQUIRE_FALSE(token.empty());
+    REQUIRE(!runner.start(request, &entry));
+    REQUIRE(runner.wait_for(state_is(entry.id, "running"), 60000));   // hang guard, not a speed bar
+    const std::string link = read_file(link_file.string());
+    const std::string control = token_of(link);
+    REQUIRE_FALSE(control.empty());
+#ifndef _WIN32
+    CHECK((fs::status(link_file).permissions() & fs::perms::mask) == (fs::perms::owner_read | fs::perms::owner_write));
+    CHECK((fs::status(link_file.parent_path()).permissions() & fs::perms::mask) == fs::perms::owner_all);
+#endif
+    const auto logged = [&] {
+        cb::CommandInvocation logs;
+        logs.name = "run.logs";
+        logs.args = {{"run", entry.id}, {"lines", 200}};
+        logs.origin = cb::CommandOrigin::mcp;
+        const auto reply = opened.session->invoke(logs);
+        REQUIRE_MESSAGE(reply.ok, reply.error.message);
+        return reply.result.at("lines").get<std::vector<std::string>>();
+    };
+    std::string watch;
+    for (const std::string& line : logged())
+        if (line.rfind("watch ", 0) == 0) watch = line.substr(6);
+    REQUIRE_FALSE(token_of(watch).empty());
+    CHECK(token_of(watch) != control);
 
-    cb::CommandInvocation logs;
-    logs.name = "run.logs";
-    logs.args = {{"run", entry.id}, {"lines", 200}};
-    logs.origin = cb::CommandOrigin::mcp;
-    const auto reply = opened.session->invoke(logs);
-    REQUIRE_MESSAGE(reply.ok, reply.error.message);
-    const std::string text = reply.result.at("lines").dump();
-    CHECK(text.find("serving private-link") != std::string::npos);
-    CHECK(text.find("step 3 loss") != std::string::npos);
-    CHECK(text.find(token) == std::string::npos);
+    // Both links name the run. With the link that watches, a command that controls the run makes the app attach
+    // the other one.
+    CHECK(runner.run_for_stream(link) == entry.id);
+    CHECK(runner.run_for_stream(watch) == entry.id);
+    CHECK(runner.run_for_stream("http://127.0.0.1:1/?token=" + control).empty());
+    (void)runner.frame(true, watch);
+    CHECK(runner.list().at(0).attached);
+    cb::Error error;
+    CHECK(runner.control_of(cb::kUserRunId, &error) == nullptr);
+    CHECK(error.code == cb::kRunNotFound);
+    CHECK(runner.control_of(entry.id, &error) != nullptr);
+    CHECK(runner.frame(true, watch) == link);
+
+    std::ofstream(w.ws + "/runs/private-link/quit") << "now";
+    REQUIRE(runner.wait_for(state_is(entry.id, "exited"), 60000));
+    CHECK_FALSE(fs::exists(link_file));
+    CHECK(runner.run_for_stream(watch).empty());   // another process can take the port now
+    for (const std::string& line : logged()) CHECK(line.find(control) == std::string::npos);
+    for (const auto& file : fs::recursive_directory_iterator(w.ws))
+        if (file.is_regular_file()) CHECK_MESSAGE(read_file(file.path().string()).find(control) == std::string::npos, file.path().string());
 }
 
 TEST_CASE("runner: run.list adds the person's own attached script as user") {
@@ -983,7 +1038,7 @@ TEST_CASE("runner: a fork starts when its parent exits in the pass of its checkp
     // starts the fork only if it reads what is left after its write failed
     // (src/protocol/net/ws.cpp).
     {
-        const std::string link = read_file(t.w.ws + "/runs/base/link.txt");
+        const std::string link = read_file(link_file_of(t.w.ws, "base").string());
         const std::size_t colon = link.find("127.0.0.1:");
         REQUIRE(colon != std::string::npos);
         const int port = std::atoi(link.c_str() + colon + 10);

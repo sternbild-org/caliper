@@ -37,6 +37,8 @@ namespace caliper_runner {
 // *error for a link that is neither, or names a host other than this
 // computer.
 std::string stream_url_of(const std::string& link, std::string* error);
+// The port of such a link, or 0 for another link.
+int stream_port_of(const std::string& link);
 
 class RunConnection {
 public:

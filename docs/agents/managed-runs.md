@@ -40,9 +40,9 @@ A managed run executes Python code on your computer. In Ask and Accept edits mod
 
 ## Logs and Files
 
-The runner writes the standard output and the standard error of each run into `output.log` of its folder, `runs/<id>/` in the workspace. The same folder holds the link file and the checkpoint files. `run.logs` returns the last lines of the log, from at most the last 256 KiB of the file.
+The runner writes the standard output and the standard error of each run into `output.log` of its folder, `runs/<id>/` in the workspace. The same folder holds the checkpoint files. `run.logs` returns the last lines of the log, from at most the last 256 KiB of the file.
 
-The link file holds the stream link with the right to control the run, and only you can read this file. No other name gives this link. The link in `server.url` gives the [right to watch](../python/stream-links.md#rights-of-a-link). In a managed run, `caliper.serve()` and the MNIST example print no link. Do not print `server.url` in your own script, because `run.logs` returns each line of the output, and each reader of that link can watch the run.
+The link file holds the stream link with the right to control the run. It is in the folder `run-links/` of the [app-data folder](../reference/folders-and-environment.md) and not in the workspace, because other tools can read a workspace. Only you can enter this folder, and Caliper removes the file when the run ends. No other name gives this link. The link in `server.url` gives the [right to watch](../python/stream-links.md#rights-of-a-link). In a managed run, `caliper.serve()` and the MNIST example print no link. Do not print `server.url` in your own script, because `run.logs` returns each line of the output, and each reader of that link can watch the run.
 
 ## Two Runs in One Panel
 
