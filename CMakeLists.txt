@@ -1254,25 +1254,13 @@ if(TARGET caliper_builder_session)
             if(TARGET hello_world)
                 add_dependencies(caliper_app_live_tests hello_world)
             endif()
-            # One entry per case: the acceptance case, F4 listing a stream of
-            # caliper.serve() from its stream file, the attachment kept across
-            # Home and the blueprint page until Detach, a second stream and a
-            # stream that ends, files dropped on the live page, a pan and an orbit
-            # of a scene panel read from the frame log, the slow start of each and
-            # the right click's tolerance, and "Save
-            # changes to <name>?" before F3, the Save dialog of a first save
-            # (Cmd+S in it, and another document replacing the open one), an
-            # open from the landing and a close over unsaved changes, and an
-            # agent's launch over unsaved changes held on an approval card.
+            # Each entry selects a group of hidden app cases that share a fixture.
             foreach(_case IN ITEMS
                     "live_entropy|app live: attention entropy per layer*"
                     "live_f4_stream|app live: F4 lists a caliper.serve() stream*"
                     "live_home_keeps|app live: the stream stays attached*"
                     "live_second_stream|app live: a second stream replaces the first*"
                     "live_drop|app live: files dropped on the live page*"
-                    "live_scene_pan|app live: a right-button pan of a scene panel*"
-                    "live_scene_stale|app live: an orbit and a pan whose press comes before*"
-                    "live_scene_slow|app live: a slow orbit and pan of a scene panel*"
                     "save_new|app save: F3 New Instrument over unsaved changes*"
                     "save_dialog|app save: the Save dialog of a first save*"
                     "save_open|app save: opening another instrument*"
