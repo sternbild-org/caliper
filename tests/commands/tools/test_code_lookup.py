@@ -173,6 +173,15 @@ class CodeLookupTest(unittest.TestCase):
         self.assertIn("git grep -nwF -e pending -- '*.py'\n", output)
         self.assertEqual(unused(2), (0, "0 locations in 0 files\n"))
 
+    def test_include_advice_refuses_a_source_that_clangd_does_not_check(self):
+        for name in ("view.mm", "net.py"):
+            source = self.root / name
+            source.touch()
+            (self.root / ".git").touch()
+            with self.subTest(name=name), patch.object(lookup, "session", side_effect=RuntimeError("clangd starts")), \
+                    self.assertRaisesRegex(ValueError, "C and C\\+\\+"):
+                self.run_command("fix-includes", source)
+
     def test_include_advice_reports_the_individual_edit_without_applying_it(self):
         source = self.root / "example.cpp"
         source.write_text("std::string name;\n")

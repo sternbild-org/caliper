@@ -508,8 +508,9 @@ def main():
     root = checkout(args.file or Path.cwd())
     others = None
     includes = args.command == "fix-includes"
-    if includes and args.language != "cpp":
-        raise ValueError("Include proposals require a clangd source file")
+    if includes and (args.language != "cpp" or args.file.suffix in {".m", ".mm"}):
+        # clangd reports no include finding for Objective-C, and an empty report reads as a clean file.
+        raise ValueError("clangd checks the includes of C and C++ files only")
     check_file = includes or args.command == "diagnose"
     with session(root, args.language, args.file, diagnose=check_file) as (server, capabilities):
         if args.command == "rename":
