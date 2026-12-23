@@ -3,6 +3,7 @@ nav:
   - Reference:
       - System Architecture: system-architecture.md
       - Code Conventions: code-conventions.md
+      - Source File Structure: source-file-structure.md
       - Testing: testing.md
       - Development Practices: development-practices.md
       - UI Principles: ui-principles.md

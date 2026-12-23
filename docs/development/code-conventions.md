@@ -1,6 +1,6 @@
 # Code Conventions
 
-These rules state how production code is written in every language of Caliper. They apply to new and changed code. [System Architecture](system-architecture.md) gives the structure that the rules follow, [Testing](testing.md) gives the rules for tests, and [UI Principles](ui-principles.md) gives the rules for the interface.
+These rules state how production code is written in every language of Caliper. They apply to new and changed code. [System Architecture](system-architecture.md) gives the structure that the rules follow, [Source File Structure](source-file-structure.md) gives the rules for one file, [Testing](testing.md) gives the rules for tests, and [UI Principles](ui-principles.md) gives the rules for the interface.
 
 ## Naming
 
@@ -31,7 +31,7 @@ Keep `caliper_host::FeedStore` and `caliper_draw::DrawFeed` distinct despite the
 The layers of [System Architecture](system-architecture.md#layers) decide where a file goes and what it can include. Each of the eight layers has a folder under `src/`. [Migration State](system-architecture.md#migration-state) gives the current state of each architecture property. [Extension Rules](system-architecture.md#extension-rules) give the place of a new file, a generated table and an OS file. [Test Structure](testing.md#test-structure) gives the folders of tests. These rules apply to new and changed code:
 
 - **OS conditions.** New shared code adds no OS conditions, and every change builds on macOS and on Windows.
-- **Include roots.** In the layer tree, every include of a file under `src/` starts at the `src/` root, as in `#include "core/commands/queue.h"`. Public headers keep the `<caliper/...>` spelling. In the current tree, new code follows the include style of its folder, and it adds no include that climbs out of its folder with `../`.
+- **C++ includes.** [Header and Source](source-file-structure.md#header-and-source) gives the include rules of a file: the order, the path of a project header, forward declarations and the headers that a layer allows.
 - **Python imports.** Only modules in `caliper.agent` can import that package or its modules. The interpretation package `caliper.interp` sits above the base modules of Caliper Py. It can import them, but they cannot import it. The base includes `caliper/__init__.py` and all modules outside these two packages. These rules keep optional dependencies out of base imports.
 - **TypeScript imports.** Caliper Web can import Caliper JS. The restriction applies to all of `sdk/js/` because the elements also run in notebooks and standalone pages. No module there can import from `web/`, even for types.
 
@@ -61,16 +61,14 @@ Two scripts check host hygiene. CI checks instrument names. The Windows include 
 
 ## File Shape, Unused Code and Repeated Code
 
-Property 9 of [System Architecture](system-architecture.md#architecture-properties) applies to product code and tests alike. In a well-run production codebase, a file holds a cohesive area that a maintainer works on as a unit. For example, the methods that select, open and switch workspaces belong together. The methods that attach and detach a live session form a separate area.
+Property 9 of [System Architecture](system-architecture.md#architecture-properties) applies to product code and tests alike. These rules apply it:
 
-A file with one small helper has the same fault as a file that holds everything. The first separates code that changes together, and the second combines areas that change independently.
-
-- **File shape.** The reviewer checks that each file keeps the code of its area together. No rule requires a separate file for each function, task or subject. A line count cannot show which parts change together. Thus files have no line limit, and CI has no line count check.
+- **File shape.** [Unit of a File](source-file-structure.md#unit-of-a-file) decides what one file holds, and [Split of a File](source-file-structure.md#split-of-a-file) gives the findings that start a split. The reviewer checks each file against both.
 - **Unused code.** Vulture checks Python and knip checks TypeScript for the unused code of property 9. A check confirms that every source file under `src/` belongs to a CMake target.
 - **Repeated code.** One piece of logic exists in one place. jscpd scans product code and tests and lists each new repeated block in the pull request. The reviewer decides each block: it moves to one shared place, or it stays with a stated reason, such as two tests that read better with their setup in view. The scan has no numeric threshold, because a count of repeated lines does not tell a harmful copy from a clear one.
 - **Reach of checks.** A check builds or runs each part that the repository declares. Each CMake preset builds in a CI job. Each test belongs to a lane of [Test Lanes](testing.md#test-lanes) or to the local real-model gate. Each build output names every input file that it copies or reads, thus a changed input builds it again. Each link of the site and the docs resolves in a check. A part that no check reaches gets a check or goes, because nobody knows whether it works.
 
-[CI](ci.md#unused-code) checks for unused code. [Enforced Boundaries](../roadmap/plan.md#enforced-boundaries) covers the file splits. [One Name per Concept](../roadmap/plan.md#one-name-per-concept) covers jscpd. A change keeps related code together, adds no unused file and copies no existing code.
+[CI](ci.md#unused-code) checks for unused code. [Enforced Boundaries](../roadmap/plan.md#enforced-boundaries) covers the file splits. [One Name per Concept](../roadmap/plan.md#one-name-per-concept) covers jscpd. A change adds no unused file and copies no existing code.
 
 ## State Changes and Threads
 
@@ -138,7 +136,7 @@ The network receiver (`src/runtime/live/live_net_source.mm`) is the first annota
 
 ## Source Comments and Hygiene
 
-Every header and implementation module opens with a concise contract comment. That header block states the module purpose, data ownership, error behavior, and thread-safety guarantee (for example, frame-thread-only, mutex-guarded, or lock-free).
+Every file opens with a comment. [Order of a File](source-file-structure.md#order-of-a-file) gives its content, and [State and Ownership](source-file-structure.md#state-and-ownership) gives the forms of an owner and a thread in a comment.
 
 Source files, comments, tests, commit messages, and documentation hold no sprint numbers, milestone tags, branch names, or ticket IDs. They hold no personal names, email addresses, or local paths. No clinical or patient data enters the repository. A request that code or a test sends to an outside service carries no personal name or email address. Describe the current implementation directly rather than historical diffs.
 
