@@ -178,6 +178,13 @@ RequestInvocation request_invocation(CommandRequest request) {
     // The token's client names an agent the app started, or the browser
     // session (client browser, origin ui); no other token has one.
     if (*origin == CommandOrigin::agent || *origin == CommandOrigin::ui) r.invocation.client = std::move(request.client);
+    if (*origin == CommandOrigin::ui) {
+        // The context of the person's control, which the server takes from
+        // the browser session token only, as the app window sets it.
+        r.invocation.source_panel = std::move(request.source_panel);
+        r.invocation.parameter_drag = request.parameter_drag;
+        r.invocation.control_attachment = std::move(request.control_attachment);
+    }
     r.invocation.connection = std::move(request.connection);
     r.invocation.agent_turn = std::move(request.agent_turn);
     r.invocation.turn_open = std::move(request.turn_open);

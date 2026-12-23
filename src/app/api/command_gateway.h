@@ -55,6 +55,12 @@ struct CommandRequest : CommandSource {
     std::string name;          // the command's name, from the path
     std::string args;          // the body: JSON text whose value is an object, at most 1 MiB
     std::string preview;       // from X-Caliper-Preview: a stacked preview's id; "" for none
+    // The interface context of a control that the person changed in the
+    // browser window (api_server.h, THE COMMAND LAYER). The server takes it
+    // from the browser session token only.
+    std::string source_panel;
+    bool parameter_drag = false;
+    std::optional<std::string> control_attachment;
     // Only the stream hub can reserve a route to a viewer's producer (net/control_gate.h).
     std::shared_ptr<caliper_net::ControlGate> stream_control;
 };

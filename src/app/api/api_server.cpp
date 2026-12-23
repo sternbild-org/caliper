@@ -435,6 +435,40 @@ bool own_origin(const std::string& origin, uint16_t port) {
     return origin == "http://127.0.0.1" + p || origin == "http://localhost" + p;
 }
 
+// Reads the headers of the person's interface context into `v` (THE COMMAND
+// LAYER). False with a 400 in `v` when a token other than the browser
+// session's sends one, when one is repeated, or when a value does not decode.
+bool control_context(const HttpRequest& r, bool person_window, Verdict* v) {
+    for (const char* h : {kSourcePanelHeader, kParameterDragHeader, kControlAttachmentHeader}) {
+        const size_t n = header_count(r, h);
+        if (n == 0 || (person_window && n == 1)) continue;
+        v->status = 400;
+        v->message = person_window ? std::string("Send the ") + h + " header only once."
+                                   : std::string("The ") + h + " header requires a browser session token.";
+        return false;
+    }
+    std::string panel, attachment;
+    if (header_count(r, kSourcePanelHeader) && !caliper_net::url_decode(r.header(kSourcePanelHeader), &panel)) {
+        v->status = 400;
+        v->message = "Use percent encoding for the x-caliper-source-panel header.";
+        return false;
+    }
+    if (header_count(r, kControlAttachmentHeader) && !caliper_net::url_decode(r.header(kControlAttachmentHeader), &attachment)) {
+        v->status = 400;
+        v->message = "Use percent encoding for the x-caliper-control-attachment header.";
+        return false;
+    }
+    if (header_count(r, kParameterDragHeader) && r.header(kParameterDragHeader) != "1") {
+        v->status = 400;
+        v->message = "Set the x-caliper-parameter-drag header to 1 or omit it.";
+        return false;
+    }
+    v->source_panel = std::move(panel);
+    v->parameter_drag = header_count(r, kParameterDragHeader) > 0;
+    if (header_count(r, kControlAttachmentHeader)) v->control_attachment = std::move(attachment);
+    return true;
+}
+
 // What the browser session's tokens open (THE BROWSER SESSION), and that
 // /v0/session takes them only; status 0 when the request may go on.
 Verdict check_browser_session(const HttpRequest& r, const Routed& routed, const std::string& origin, uint16_t port) {
@@ -607,6 +641,7 @@ Verdict check(const HttpRequest& r, const TokenTable& tokens, bool command_layer
                 return v;
             }
         }
+        if (!control_context(r, token_origin == "ui" && token_client == "browser", &v)) return v;
         // The token decides the origin; X-Caliper-Origin is ignored, so no
         // request becomes api by leaving it out or by naming another origin.
         v.origin = token_origin;
@@ -1049,6 +1084,9 @@ struct Server::Impl {
                 }
                 layer.request.group = r.header("x-caliper-group");
                 layer.request.preview = r.header("x-caliper-preview");
+                layer.request.source_panel = v.source_panel;
+                layer.request.parameter_drag = v.parameter_drag;
+                layer.request.control_attachment = v.control_attachment;
                 to_layer = true;
                 break;
             }

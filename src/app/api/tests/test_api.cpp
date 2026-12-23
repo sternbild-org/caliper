@@ -1041,6 +1041,44 @@ TEST_CASE("api: the browser session token runs only the commands of the person's
     CHECK(check(req("POST", "/v0/commands/panel.data", {{"authorization", "Bearer " + kAsset}, json, len}), t, true).status == 403);
 }
 
+TEST_CASE("api: only a browser session can send the context of a control") {
+    using caliper_api::check;
+    const caliper_api::TokenTable t = browser_tokens();
+    const auto as_session = std::make_pair(std::string("authorization"), "Bearer " + kSession);
+    const auto as_api = std::make_pair(std::string("authorization"), "Bearer " + kToken);
+    const auto json = std::make_pair(std::string("content-type"), std::string("application/json"));
+    const auto len = std::make_pair(std::string("content-length"), std::string("2"));
+    const std::pair<std::string, std::string> panel{"x-caliper-source-panel", "lr%20slider"};
+    const std::pair<std::string, std::string> drag{"x-caliper-parameter-drag", "1"};
+    const std::pair<std::string, std::string> attachment{"x-caliper-control-attachment", "train.py%2F17%2F42%2F1%2F2"};
+
+    const caliper_api::Verdict v =
+        check(req("POST", "/v0/commands/run.set_param", {as_session, json, len, panel, drag, attachment}), t, true);
+    CHECK(v.status == 0);
+    CHECK(v.source_panel == "lr slider");
+    CHECK(v.parameter_drag);
+    CHECK(v.control_attachment == std::optional<std::string>("train.py/17/42/1/2"));
+    // The release of a drag has no drag header, and a command with no context has none.
+    const caliper_api::Verdict release = check(req("POST", "/v0/commands/run.set_param", {as_session, json, len, panel}), t, true);
+    CHECK(release.status == 0);
+    CHECK_FALSE(release.parameter_drag);
+    CHECK_FALSE(release.control_attachment);
+
+    // A drag value has no journal entry until its release, thus no other
+    // token gets the context: it learns that with 400.
+    for (const auto& h : {panel, drag, attachment}) {
+        CAPTURE(h.first);
+        const caliper_api::Verdict other = check(req("POST", "/v0/commands/run.set_param", {as_api, json, len, h}), t, true);
+        CHECK(other.status == 400);
+        CHECK(other.message.find("requires a browser session token") != std::string::npos);
+        CHECK(check(req("POST", "/v0/commands/run.set_param", {as_session, json, len, h, h}), t, true).status == 400);
+    }
+    CHECK(check(req("POST", "/v0/commands/run.set_param", {as_session, json, len, {"x-caliper-parameter-drag", "yes"}}), t, true)
+              .status == 400);
+    CHECK(check(req("POST", "/v0/commands/run.set_param", {as_session, json, len, {"x-caliper-source-panel", "lr%zz"}}), t, true)
+              .status == 400);
+}
+
 TEST_CASE("api: the browser session's tokens are refused with the Origin of any page but the server's own") {
     using caliper_api::check;
     const caliper_api::TokenTable t = browser_tokens(7341);

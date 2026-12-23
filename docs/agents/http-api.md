@@ -114,7 +114,7 @@ A request sends its token in an `Authorization: Bearer <token>` header. A `GET` 
 
 The HTTP interface serves no arbitrary file named by a request. It serves the built-in blueprint page and the three fixed view files, and it runs no arbitrary code. Command layer operations edit blueprints, loaders, and sources as data. A command that deletes or overwrites saved data, or runs a Python loader, waits for approval in the app unless a [mode or a rule](#command-origin) permits it. You decide an approval in the app. A [browser session](#browser-session) token can call `approval.decide` for an eligible run start. The instrument page does not send that command. Every other token is refused `approval.decide`, and `run.fork` refuses every call.
 
-Only `POST /v0/commands/{name}` accepts a body, and the HTTP interface refuses any other request with a body with 413. Launch accepts only an instrument id listed by the app loader. A command request takes only its path, body, token origin, and the `X-Caliper-Group`, `X-Caliper-Turn`, and `X-Caliper-Preview` headers. No other header reaches the command layer or journal. The server logs no token, and the start line shows your session token only when the app made it ([Token File](#token-file)). Every response sends `Cache-Control: no-store` and `X-Content-Type-Options: nosniff`. Only the MCP connection stays open after its response.
+Only `POST /v0/commands/{name}` accepts a body, and the HTTP interface refuses any other request with a body with 413. Launch accepts only an instrument id listed by the app loader. A command request takes only its path, body, token origin, and the headers in the [command request](#post-v0commandsname). No other header reaches the command layer or journal. The server logs no token, and the start line shows your session token only when the app made it ([Token File](#token-file)). Every response sends `Cache-Control: no-store` and `X-Content-Type-Options: nosniff`. Only the MCP connection stays open after its response.
 
 **Viewer token.** A request with the viewer token may only call `GET /v0/blueprint`, `GET` the three view files, `GET /v0/audio`, `GET /v0/capture.png`, the exchange of a [browser session](#browser-session) link, and `POST /v0/commands/{name}` for `blueprint.get`, `instrument.list`, `panel.data`, `page.snapshot`, `capture.frame` and `events.wait`. The viewer must specify a job ID for `events.wait`. It can read only the events of an `instrument.list` job from the viewer origin. The HTTP interface refuses every other route with 403, stream routes included. Its commands run from origin `viewer`, and the server refuses any `X-Caliper-Origin` other than `viewer` with 400. The command layer runs only read-only commands from that origin and refuses others with `command.not_allowed`.
 
@@ -143,7 +143,7 @@ The browser session token runs these commands, which match what the app's own UI
 | Session events | [`events.wait`](run-control-and-events.md#events), `job.cancel` |
 | Attachment | `app.detach` |
 | Run controls | `run.state`, `run.pause`, `run.set_param`, `run.action` |
-| State, controls and picks | `state.get`, `state.set`, `control.set`, `selection.get`, `selection.set` |
+| State, controls and picks | `state.get`, `state.set`, `control.set`, `selection.get`, `selection.set`, `selection.input`, `annotation.pick` |
 | Capture | `capture.frame` |
 | Page data and piece evaluations | `blueprint.get`, `panel.data`, `page.snapshot`, `run.eval` |
 | Run commands | `run.list`, `run.start`, `run.fork`, `run.stop` |
@@ -274,6 +274,11 @@ Runs the command `{name}`, such as `blueprint.new` or `panel.patch`. The body ho
 | `X-Caliper-Group` | Optional. Consecutive edits with the same group on one MCP connection undo as one step. |
 | `X-Caliper-Turn` | Optional turn ID within one MCP connection. The shared token in `api.json` cannot select a turn. |
 | `X-Caliper-Preview` | Optional. Id of a stacked preview from `preview.begin`. Open blueprint edits apply to the preview, and `blueprint.get` reads it. |
+| `X-Caliper-Source-Panel` | Browser session only. The percent-encoded ID of the control or panel. |
+| `X-Caliper-Parameter-Drag` | Browser session only. The value `1` identifies a drag before release. |
+| `X-Caliper-Control-Attachment` | Browser session only. The percent-encoded ID of the attachment that the control showed. |
+
+A browser control sends the same context as a control in Caliper App. A command for an earlier attachment fails with `run.not_attached`. The journal records the release of a control and skips the intermediate values. The server refuses these three headers with status 400 for any other token.
 
 Each command with the shared MCP token makes its own undo step. On a private MCP connection, an explicit group takes precedence over the turn ID.
 

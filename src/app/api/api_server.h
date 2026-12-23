@@ -31,6 +31,9 @@
 // TOKENS), never a header: X-Caliper-Origin is ignored, so no request can
 // claim an origin its token does not have. X-Caliper-Group gives its group,
 // and X-Caliper-Preview the id of a stacked preview that its edits apply to.
+// The browser session token can supply a source panel and a run attachment
+// with percent encoding. X-Caliper-Parameter-Drag marks a value before release.
+// Other clients cannot suppress the journal record with this header.
 // All origins receive command.needs_approval and the ID at once. Read
 // the decision through events.wait and the response through approval.result.
 //
@@ -189,6 +192,12 @@ bool viewer_command(const std::string& name);
 // The browser session's route (THE BROWSER SESSION): POST exchanges the launch
 // code, DELETE ends the session.
 inline constexpr char kSessionPath[] = "/" CALIPER_VERSION_HTTP_API_PREFIX "/session";
+// The headers of the interface context of the person's control (THE COMMAND
+// LAYER), in the lower case that HttpRequest::header() takes.
+inline constexpr char kSourcePanelHeader[] = "x-caliper-source-panel";
+inline constexpr char kParameterDragHeader[] = "x-caliper-parameter-drag";
+inline constexpr char kControlAttachmentHeader[] = "x-caliper-control-attachment";
+
 // The commands the browser session token runs: those that the app's own UI
 // issues, or writes the same state as, on an instrument page, in the Runs
 // panel and in the project tabs, and the person's decision on a review card.
@@ -207,7 +216,7 @@ inline constexpr const char* kSessionCommands[] = {
     "app.detach", "run.state", "run.pause", "run.set_param", "run.action",
     // Instrument state, controls and picks: a piece's state write, a
     // control's value and a pick (blueprint_runtime.cpp, blueprint_controls.cpp).
-    "state.get", "state.set", "control.set", "selection.get", "selection.set",
+    "state.get", "state.set", "control.set", "selection.get", "selection.set", "selection.input", "annotation.pick",
     // The page's data and the pieces' evaluation requests: the reads the
     // viewer token runs too, and run.eval, whose effect is read.
     "blueprint.get", "panel.data", "run.eval",
@@ -307,6 +316,11 @@ struct Verdict {
     std::string agent_turn;
     std::shared_ptr<const std::atomic<bool>> turn_open;
     bool viewer = false;   // the request carries the viewer token
+    // Command from the browser session: the interface context of the
+    // person's control (THE COMMAND LAYER), decoded.
+    std::string source_panel;
+    bool parameter_drag = false;
+    std::optional<std::string> control_attachment;
     // Session: the launch code or the session token that the request carries.
     std::string session_credential;
     // Audio: validated query parameters for GET /v0/audio.
