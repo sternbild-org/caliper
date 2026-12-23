@@ -69,7 +69,9 @@ struct Bench {
         session->queue().drain();
         auto result = answer.get();
         REQUIRE_MESSAGE(result.ok, result.error.message);
-        return result.result();
+        const auto wire = json::parse(command_result_text(result));
+        REQUIRE(wire.at("ok") == true);
+        return wire.at("result");
     }
 
     // One drain can only accept the job. The worker cannot publish an end
@@ -208,6 +210,16 @@ TEST_CASE("the queue follower and the event record share the query result") {
     const auto& end = read.events.front().end;
     REQUIRE(end);
     CHECK(&answer.result() == &end->result());
+    auto call = Bench::reader(CommandOrigin::ui);
+    call.args = {{"kinds", {"job"}}, {"snapshot", true}};
+    auto events = queue.submit(std::move(call));
+    queue.drain();
+    const auto held = events.get();
+    REQUIRE(held.deferred);
+    bench.session->clear_finished_jobs();
+    const auto wire = json::parse(command_result_text(held));
+    CHECK(wire.at("result").at("events").front().at("result") == answer.result());
+    CHECK(&answer.result_text() == &end->result_text());
     CHECK(answer.result().at("rows") == json::array({json::array({42})}));
 }
 

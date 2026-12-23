@@ -361,7 +361,7 @@ TEST_CASE("events: session close joins an API reader after its first empty page"
     s->close();
     CHECK(s->events().waiting() == 0);
     s.reset();
-    const auto got = held.get();
+    const auto got = command_result_from_json(json::parse(held.get())).result;
     REQUIRE_MESSAGE(got.ok, got.error.message);
     REQUIRE(got.result().at("events").size() == 1);
     CHECK(got.result().at("events").front().at("kind") == "session");

@@ -896,6 +896,11 @@ CommandResult CommandRegistry::complete(CommandInvocation& inv, const Entry& ent
                     check(value, error);
                     return value;
                 }
+                std::string write_text(Error& error) const override {
+                    auto text = source->write_text(error);
+                    if (!error) check(json::parse(text), error);
+                    return text;
+                }
                 void check(const json& value, Error& error) const {
                     if (!error) {
                         error = validate_command_value(schema, value, "result");

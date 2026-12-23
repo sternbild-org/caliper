@@ -32,7 +32,9 @@ bool answer_key(std::string_view key) {
 
 }  // namespace
 
-nlohmann::json event_json(const Event& event, const CommandInvocation* reader) {
+nlohmann::json event_json(const Event& event) { return event_reply(event, nullptr).header; }
+
+EventReply event_reply(const Event& event, const CommandInvocation* reader) {
     const bool answered = event.owner && reader && event.owner->allows(*reader);
     json out = json::object();
     if (event.fields.is_object())
@@ -44,7 +46,6 @@ nlohmann::json event_json(const Event& event, const CommandInvocation* reader) {
     // The label names an argument of the command, such as the ID of an
     // instrument, thus every other reader gets the name of the command alone.
     if (event.owner && !answered && out.contains("label")) out["label"] = event.fields.at("command");
-    if (answered && event.end && event.end->ok) out["result"] = event.end->result();
     // A cleared selection names no entity.
     if (event.kind == EventKind::select && !out.contains("entities")) out["entities"] = json::array();
     out["seq"] = event.seq;
@@ -53,7 +54,7 @@ nlohmann::json event_json(const Event& event, const CommandInvocation* reader) {
     out["panel"] = event.panel.empty() ? json(nullptr) : json(event.panel);
     out["view"] = event.view.empty() ? json(nullptr) : json(event.view);
     out["origin"] = event.origin;
-    return out;
+    return {std::move(out), answered && event.end && event.end->ok ? event.end : nullptr};
 }
 
 }  // namespace caliper_builder

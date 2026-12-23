@@ -280,6 +280,8 @@ class DeferredResult {
 public:
     virtual ~DeferredResult() = default;
     virtual nlohmann::json write(Error& error) const = 0;
+    // An event page can append the shared text of each completed job.
+    virtual std::string write_text(Error& error) const;
     // A follow can wait for another publication. A shared encoder tests readiness before it
     // takes a slot. If the visible version did not change, try_write releases that slot again.
     virtual bool ready() const { return true; }
@@ -292,6 +294,7 @@ struct CommandResult {
     bool ok = false;
     // The job record and each follower hold the same immutable value.
     const nlohmann::json& result() const;
+    const std::string& result_text() const;   // The transport encodes a job result once.
     Error error;                                       // when not ok
     std::string approval;                              // with command.needs_approval
     // When ok: the result to write in place of `result` (command_result_to_json()), or null.
@@ -305,11 +308,13 @@ struct CommandResult {
     static CommandResult busy(std::string id, std::uint64_t holder, Resource resource);
 
 private:
-    std::shared_ptr<const nlohmann::json> payload_;
+    struct Payload;
+    std::shared_ptr<const Payload> payload_;
 };
 
 // {"id", "ok", "result"} or {"id", "ok", "error"}; a deferred result is written here.
 nlohmann::json command_result_to_json(const CommandResult& result);
+std::string command_result_text(const CommandResult& result);
 // The result's value: its deferred result written, else `result`.
 nlohmann::json command_result_value(const CommandResult& result, Error* error = nullptr);
 

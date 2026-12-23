@@ -596,8 +596,9 @@ struct CommandServer::Impl {
             // The server accepts one request per socket. After its body,
             // EOF withdraws a follow. The wake pipe also covers server stop.
             if (is_event_follow(inv.args)) return follow(fd, std::move(inv));
-            return json_response(command_result_to_json(
-                wait_for_events(session.queue(), session.events(), std::move(inv), &stopping)));
+            Response response;
+            response.body = command_result_text(wait_for_events(session.queue(), session.events(), std::move(inv), &stopping));
+            return response;
         }
         const bool page = inv.name == "page.snapshot" && inv.args.contains("follow");
         auto result = session.queue().submit(std::move(inv)).get();
@@ -611,15 +612,15 @@ struct CommandServer::Impl {
         int done[2];
         if (::pipe(done) != 0) return error_response(503, "Cannot watch the event connection.");
         std::atomic<bool> cancelled{false};
-        std::future<json> result;
+        std::future<std::string> result;
         try {
             result = std::async(std::launch::async, [&] {
                 struct Signal {
                     int fd;
                     ~Signal() { ::close(fd); }
                 } signal{done[1]};
-                if (page) return command_result_to_json(*page);
-                return command_result_to_json(wait_for_events(session.queue(), session.events(), std::move(inv), &cancelled));
+                if (page) return command_result_text(*page);
+                return command_result_text(wait_for_events(session.queue(), session.events(), std::move(inv), &cancelled));
             });
         } catch (...) {
             ::close(done[0]);
@@ -633,7 +634,9 @@ struct CommandServer::Impl {
             else session.events().cancel_wait(cancelled);
         }
         ::close(done[0]);
-        return json_response(result.get());
+        Response response;
+        response.body = result.get();
+        return response;
     }
 
     void serve(int fd) {

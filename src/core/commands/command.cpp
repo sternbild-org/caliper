@@ -4,6 +4,7 @@
 
 #include "protocol/caliper_codes.gen.h"
 
+#include <mutex>
 #include <utility>
 
 namespace caliper_builder {
@@ -262,16 +263,32 @@ CommandInvocationParse command_invocation_from_json(const json& v) {
     return out;
 }
 
+struct CommandResult::Payload {
+    explicit Payload(json data) : value(std::move(data)) {}
+    json value;
+    mutable std::once_flag encode;
+    mutable std::string text;
+};
+
 const json& CommandResult::result() const {
     static const json empty = json::object();
-    return payload_ ? *payload_ : empty;
+    return payload_ ? payload_->value : empty;
+}
+
+const std::string& CommandResult::result_text() const {
+    static const std::string empty = "{}";
+    if (!payload_) return empty;
+    std::call_once(payload_->encode, [this] {
+        payload_->text = result().dump(-1, ' ', false, json::error_handler_t::replace);
+    });
+    return payload_->text;
 }
 
 CommandResult CommandResult::success(std::string id, json result) {
     CommandResult r;
     r.id = std::move(id);
     r.ok = true;
-    r.payload_ = std::make_shared<const json>(std::move(result));
+    r.payload_ = std::make_shared<const Payload>(std::move(result));
     return r;
 }
 
@@ -305,6 +322,27 @@ json command_result_value(const CommandResult& r, Error* error) {
     }
     if (error) *error = std::move(failure);
     return nullptr;
+}
+
+std::string DeferredResult::write_text(Error& error) const {
+    return write(error).dump(-1, ' ', false, json::error_handler_t::replace);
+}
+
+std::string command_result_text(const CommandResult& r) {
+    if (!r.ok) return command_result_to_json(r).dump(-1, ' ', false, json::error_handler_t::replace);
+    Error error;
+    try {
+        std::string out = R"({"id":)" + safe_string(r.id).dump() + R"(,"ok":true,"result":)";
+        if (r.deferred) out += r.deferred->write_text(error);
+        else out += r.result_text();
+        if (!error) {
+            out += '}';
+            return out;
+        }
+    } catch (...) {
+        error = Error(caliper_codes::kCommandHandlerFailed, "The result could not be written as JSON.");
+    }
+    return command_result_text(CommandResult::failure(r.id, std::move(error)));
 }
 
 json command_result_to_json(const CommandResult& r) {

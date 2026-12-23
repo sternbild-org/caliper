@@ -95,7 +95,7 @@ public:
     // A disconnected caller no longer owns a wait slot.
     void cancel_wait(std::atomic<bool>& cancelled);
     // The ring owns the worker even if the client drops the result.
-    std::future<CommandResult> read_async(CommandQueue& queue, CommandInvocation invocation,
+    std::future<std::string> read_async(CommandQueue& queue, CommandInvocation invocation,
                                           std::shared_ptr<std::atomic<bool>> cancelled);
     // The seq of the newest event; 0 before the first.
     std::uint64_t latest() const;

@@ -56,10 +56,13 @@ private:
     std::string text_;
 };
 
-// A command in the session's queue.
+std::string envelope_text(std::string encoded) { return encoded; }
+
+// An event reader returns the encoded reply. Other commands return a value.
+template<class Reply>
 class QueuedCommand final : public PendingCommand {
 public:
-    explicit QueuedCommand(std::future<CommandResult> f, std::function<void()> cancel = {})
+    explicit QueuedCommand(std::future<Reply> f, std::function<void()> cancel = {})
         : f_(std::move(f)), cancel_(std::move(cancel)) {}
     ~QueuedCommand() override {
         // A delivered answer consumes the future. Only an abandoned request
@@ -79,7 +82,7 @@ public:
     }
 
 private:
-    std::future<CommandResult> f_;
+    std::future<Reply> f_;
     std::function<void()> cancel_;
 };
 
@@ -145,7 +148,7 @@ std::unique_ptr<PendingCommand> session_command(caliper_builder::Session& sessio
     if (invocation.name != "events.wait") return queued_command(session.queue().submit(std::move(invocation)));
     auto cancelled = std::make_shared<std::atomic<bool>>(false);
     auto result = session.events().read_async(session.queue(), std::move(invocation), cancelled);
-    return std::make_unique<QueuedCommand>(std::move(result), [ring = session.events().weak_from_this(), cancelled] {
+    return std::make_unique<QueuedCommand<std::string>>(std::move(result), [ring = session.events().weak_from_this(), cancelled] {
         if (auto events = ring.lock()) events->cancel_wait(*cancelled);
     });
 }
@@ -198,7 +201,7 @@ std::unique_ptr<PendingCommand> ready_command(std::string envelope) {
 }
 
 std::unique_ptr<PendingCommand> queued_command(std::future<CommandResult> result) {
-    return std::make_unique<QueuedCommand>(std::move(result));
+    return std::make_unique<QueuedCommand<CommandResult>>(std::move(result));
 }
 
 std::string approval_state_json(const std::string& approval_id, bool decided,

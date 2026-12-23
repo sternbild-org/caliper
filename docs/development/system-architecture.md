@@ -120,7 +120,7 @@ Every state change of a workspace or of the app is a command. A command has a na
 
 One queue, `CommandQueue`, holds the commands in order, and one thread drains it. The drain thread is the frame thread, because that thread owns the window, ImGui and the GPU resources. A headless session drains the same queue without a window. A slow command checks its arguments on the drain thread, starts a job and returns. When the job ends, its result goes into the queue as a reply item, and the drain thread applies it. Thus no job changes the session, and the frame never skips it.
 
-The job record and the local caller share one immutable result. The command queue passes a reference to the caller when the job ends.
+The job record and the local caller share one immutable result. The command queue passes a reference to the caller when the job ends. For `events.wait`, the drain selects the fields that the client can read. The transport encodes each job result once. Other authorized reads use that text.
 
 One event stream reports every background result: job progress, run changes, approvals, picks and errors. The registry holds each approval until a decision, command cancellation or session closure. After each drain and before the draw, the frame thread builds one snapshot of the state. The draw of Caliper App and the page of Caliper Web read the same snapshot, which names the last journal sequence number that it includes.
 
