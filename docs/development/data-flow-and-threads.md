@@ -111,7 +111,8 @@ A read updates only the time of last use. The drain removes expired previews.
 The close of a session is a queue item, the command `session.close`, thus it has one position in the queue order.
 Caliper App requests a normal end for a workspace change and a shutdown for quit.
 If the workspace still opens, the frame thread submits the command when it adopts the session.
-The drain then closes admission and requests the end of each open command job.
+The drain then closes admission and withdraws each job that still waits for the worker.
+After that it requests the end of each open command job, thus the worker starts no job that the close ends.
 A job that no worker took ends in that turn, and a job on a worker ends with its reply in a later turn.
 A job past its commit point keeps its worker legs, because the drain does no file access.
 The drain that finds no open job joins the idle worker, answers `command.shutdown` to each item that waited and adds the `session` event.
