@@ -818,7 +818,7 @@ def stock_session(args, work: Path, captures: Path):
     app_path, mcp_path, setup = stock_runtime(args, work, env)
     ui = "; ".join([
         "patience event", *setup, "setup dismiss",
-        "click section:demos", "click demo:mnist", "click demo-launch:mnist",
+        "press section:demos", "press demo:mnist", "press demo-launch:mnist",
         "page blueprint", "tab class_separation", f"wait-file {work / 'started'}", "cards 0",
         f"wait-file {work / 'finished'}", f"wait-file {work / 'end'}", "quit",
     ])
