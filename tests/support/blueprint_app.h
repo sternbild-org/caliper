@@ -35,6 +35,10 @@ inline bool app_renderer_ready(const std::string& log, int code) {
 }
 
 class BlueprintApp {
+    // A diagnostic signal can interrupt either unbounded read. The process
+    // API reports that interruption as a timeout, and the pipe stays open.
+    using IoStatus = caliper_builder::acp::IoStatus;
+
 public:
     explicit BlueprintApp(const caliper_builder::acp::SpawnOptions& options) {
         child_ = caliper_builder::acp::Process::spawn(options, &run_.error);
@@ -43,8 +47,12 @@ public:
         output_ = std::thread([this] {
             char bytes[BUFSIZ];
             std::size_t size;
-            while (child_->read_stdout(bytes, sizeof bytes, &size, -1) == caliper_builder::acp::IoStatus::ok)
+            for (;;) {
+                const auto status = child_->read_stdout(bytes, sizeof bytes, &size, -1);
+                if (status == IoStatus::timeout) continue;
+                if (status != IoStatus::ok) break;
                 run_.out.append(bytes, size);
+            }
         });
     }
 
@@ -72,8 +80,9 @@ public:
             char bytes[BUFSIZ];
             std::size_t size;
             const auto status = child_->read_stderr(bytes, sizeof bytes, &size, -1);
-            if (status == caliper_builder::acp::IoStatus::eof) return false;
-            if (status != caliper_builder::acp::IoStatus::ok) {
+            if (status == IoStatus::timeout) continue;
+            if (status == IoStatus::eof) return false;
+            if (status == IoStatus::error) {
                 stopped_ = true;
                 return false;
             }
