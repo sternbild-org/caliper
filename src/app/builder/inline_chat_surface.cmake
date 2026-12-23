@@ -84,7 +84,7 @@ if(BUILD_TESTS AND TARGET doctest::doctest)
     add_test(NAME caliper_widget_surface_agent COMMAND caliper_widget_surface_tests --test-suite=agent)
     set_tests_properties(caliper_widget_surface caliper_widget_surface_gpu caliper_widget_surface_agent
         PROPERTIES LABELS "builder;widget" TIMEOUT 0)
-    set_tests_properties(caliper_widget_surface_gpu PROPERTIES RESOURCE_LOCK gpu)
+    set_tests_properties(caliper_widget_surface_gpu PROPERTIES RESOURCE_LOCK gpu SKIP_RETURN_CODE 77)
     # No test of the surface may reach a model off this machine: with the
     # switch, caliper-agent refuses to build a real provider client.
     set_tests_properties(caliper_widget_surface caliper_widget_surface_gpu caliper_widget_surface_agent

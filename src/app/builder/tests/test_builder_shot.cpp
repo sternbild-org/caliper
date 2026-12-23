@@ -8,6 +8,7 @@
 #include <stb_image.h>
 
 #include "blueprint_test_workspace.h"
+#include "../../../../tests/support/gpu_skip.h"
 
 #include <core/platform/subprocess.h>
 #include <core/blueprint/format.h>
@@ -75,10 +76,8 @@ TEST_CASE("caliper-builder-shot: the dashboard built by hand equals the fixture"
     const auto run = caliper_builder::acp::run_process(o, lim);
     INFO("stderr: " << run.err);
     REQUIRE(run.error.ok());
-    if (!run.status.success() && run.err.find("cannot draw offscreen") != std::string::npos) {
-        MESSAGE("skipped: no offscreen canvas");
-        return;
-    }
+    if (!run.status.success() && run.err.find("cannot draw offscreen") != std::string::npos)
+        CALIPER_SKIP_NO_GPU("no offscreen canvas");
     REQUIRE(run.status.success());
     const size_t nl = run.out.rfind('\n', run.out.size() - 2);
     const json summary = json::parse(nl == std::string::npos ? run.out : run.out.substr(nl + 1));
