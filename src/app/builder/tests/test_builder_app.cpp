@@ -416,13 +416,13 @@ TEST_CASE("builder app: a workspace scan leaves edits available for undo and Sav
 }
 
 // The driver acknowledges the press after the browser action closes the link file.
-// A refused handoff also completes the press and leaves no link to read.
-static std::string browser_link(caliper_test::BlueprintApp& app, const std::string& file, std::ifstream& links) {
+// Reopen it for each handoff. A buffered reader can retain EOF after an append.
+static std::string browser_link(caliper_test::BlueprintApp& app, const std::string& file, int handoff) {
+    if (!app.until("[ui] pressed page:browser")) return {};
+    std::ifstream links(file);
     std::string url;
-    if (app.until("[ui] pressed page:browser")) {
-        if (!links.is_open()) links.open(file);
-        std::getline(links, url);
-    }
+    for (int line = 1; line <= handoff; ++line)
+        if (!std::getline(links, url)) return {};
     return url;
 }
 
@@ -446,8 +446,7 @@ TEST_CASE("builder app: Open in browser gives a browser session's link, with the
     caliper_test::BlueprintApp app(app_options(exe, root,
         "page blueprint; tab ready run42-dashboard; press page:browser; wait-file " + done + "; quit",
         {{caliper_env::kCommandScript, root + "/build.jsonl"}, {caliper_env::kTestOpenUrl, link_file}}));
-    std::ifstream links;
-    const auto url = browser_link(app, link_file, links);
+    const auto url = browser_link(app, link_file, 1);
     // The link: the blueprint page on loopback, for this dashboard.
     const std::string base = "http://127.0.0.1:";
     int port = 0;
@@ -550,8 +549,6 @@ TEST_CASE("builder app: the browser session ends at a new link, at the page's re
         "/first; press page:browser; wait-file " + root +
         "/second; browser back; wait-file " + root + "/back; quit",
         {{caliper_env::kCommandScript, root + "/build.jsonl"}, {caliper_env::kTestOpenUrl, link_file}}));
-    // Read one complete line per handoff. The app appends each link to the same file.
-    std::ifstream links;
     int port = 0;
     auto open_session = [&](const std::string& url) {
         const std::string base = "http://127.0.0.1:";
@@ -563,14 +560,14 @@ TEST_CASE("builder app: the browser session ends at a new link, at the page's re
     };
     auto page = [&](const std::string& t) { return http(port, "GET", "/v0/blueprint", "Authorization: Bearer " + t + "\r\n").status; };
     std::string first, second;
-    const std::string first_link = browser_link(app, link_file, links);
+    const std::string first_link = browser_link(app, link_file, 1);
     if (!first_link.empty()) {
         first = open_session(first_link);
         CHECK(first.size() == 32);
         CHECK(page(first) == 200);
     }
     std::ofstream(root + "/first").close();
-    const std::string second_link = browser_link(app, link_file, links);
+    const std::string second_link = browser_link(app, link_file, 2);
     if (!second_link.empty()) {
         // The new link ended the first session; its code still opens the second.
         CHECK(page(first) == 401);
