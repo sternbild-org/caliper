@@ -114,6 +114,7 @@ private:
     void note_failed_jobs(const std::vector<caliper_host::JobSystem::JobView>& views);
     void start_ui_drivers();
     void platform_button(int button, bool down, float x, float y);
+    void record_blueprint_ui();
     void feed_blueprint_ui();
     void give_ui_driver_blueprint_hooks();
 #if CALIPER_WITH_BUILDER
