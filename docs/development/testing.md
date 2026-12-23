@@ -181,6 +181,30 @@ ThreadSanitizer reports a race only in a run that takes the bad order of the thr
 
 Static lock checks complement dynamic ThreadSanitizer runs on macOS. Targets in `CALIPER_THREAD_SAFETY_SOURCES` compile with Clang `-Wthread-safety` (`-Werror=thread-safety`), which checks `CALIPER_GUARDED_BY` and `CALIPER_REQUIRES` annotations at build time. The network receiver (`src/runtime/live/live_net_source.mm`) uses these annotations first, and [Thread Safety Annotations](code-conventions.md#thread-safety-annotations) explains the macros and limits.
 
+### Offscreen Suites with the NVIDIA Driver
+
+The Linux jobs run no suite that draws, because their runners have no Vulkan device. On a Linux machine with the NVIDIA driver, `caliper_builder_pane_gpu` and `caliper_alive_hub_restart` draw offscreen. These commands run them in the two sanitizer builds:
+
+```sh
+suites='^(caliper_builder_pane_gpu|caliper_alive_hub_restart)$'
+export CALIPER_HIDDEN=1 CALIPER_AGENT_OFFLINE=1 CALIPER_REQUIRE_GPU=1
+for kind in asan tsan; do
+    cmake --build "cmake-build-$kind" --target caliper_builder_pane_tests caliper_alive_tests
+done
+
+VK_LOADER_DISABLE_DYNAMIC_LIBRARY_UNLOADING=1 DBUS_SYSTEM_BUS_ADDRESS=unix:path=/dev/null \
+    ctest --test-dir cmake-build-asan --no-tests=error --output-on-failure -R "$suites"
+
+clang++ -shared -fPIC -O1 tools/sanitizer-suppressions/evidence/pthread_lookup.cpp \
+    -o cmake-build-tsan/pthread_lookup.so
+LD_PRELOAD="$PWD/cmake-build-tsan/pthread_lookup.so" TSAN_OPTIONS=halt_on_error=0 \
+    ctest --test-dir cmake-build-tsan --no-tests=error --output-on-failure -R "$suites"
+```
+
+The driver looks up `pthread_create` in the C library itself. ThreadSanitizer does not see the threads that the driver starts, and the process stops at the first allocation of such a thread. The preloaded library gives the driver the functions of the sanitizer. The driver then works, and ThreadSanitizer sees its threads.
+
+LeakSanitizer reports five allocations at the exit of each process that starts the driver, and the exit status is then 1. Two of them have their owner in a driver library that the Vulkan loader removed. The first variable keeps the libraries in the process. The driver does not release the other three, which belong to one message of the system bus. The second variable gives the process no system bus. A suppression entry is not necessary, and Caliper code has no part in these reports. `tools/sanitizer-suppressions/evidence/vulkan_driver.cpp` gives each report without Caliper.
+
 ## Local Test Selection
 
 The [reach table](ci.md#reach-of-checks) names the local gate for each test that needs a device or a package. Use a separate data folder for each run. For a GPU skip, repeat the named CTest entry on that platform with `CALIPER_REQUIRE_GPU=1`. Check the JUnit result for a pass.
