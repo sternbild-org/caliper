@@ -84,6 +84,11 @@ bool CommandQueue::can_follow_job() const {
     return owner_ == std::this_thread::get_id() && !frame_ready_ && !draining_;
 }
 
+bool CommandQueue::has_independent_drain() const {
+    std::lock_guard<std::mutex> lock(mutex_);
+    return headless_.joinable() && owner_ != std::this_thread::get_id();
+}
+
 void CommandQueue::start_headless(std::function<void()> after_drain) {
     std::lock_guard<std::mutex> lock(mutex_);
     // A second owner could run a command while the first applies a reply.

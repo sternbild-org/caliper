@@ -97,6 +97,8 @@ public:
     void check_sequence() const;
     // A local job wait reads the drain's records and can pump its replies.
     bool can_follow_job() const;
+    // A blocking client can wait for a reply only if a separate thread owns the drain.
+    bool has_independent_drain() const;
     // The caller can subscribe when it submits, before a fast job can finish.
     std::future<CommandResult> submit_following(CommandInvocation invocation);
     void post_reply(std::function<void()> reply);

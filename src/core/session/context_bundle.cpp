@@ -797,11 +797,18 @@ struct BundleRead {
         bundle.meta = {{"caliper", {{"widget", std::move(widget)}}}};
     }
 
-    std::optional<ContextBundle> take() {
+    std::optional<ContextBundle> take(bool wait_for_server = false) {
         try {
+            auto& queue = session.queue();
             while (!bundle.error && !commands.empty()) {
-                if (commands.front().result.wait_for(std::chrono::seconds(0)) != std::future_status::ready)
-                    return std::nullopt;
+                // Only a headless owner can drive its own queue. A client
+                // of a separate drain can wait in get(). A frame must return.
+                while (!wait_for_server &&
+                       commands.front().result.wait_for(std::chrono::seconds(0)) != std::future_status::ready) {
+                    if (!queue.can_follow_job()) return std::nullopt;
+                    queue.wait_for_work();
+                    queue.drain();
+                }
                 auto command = std::move(commands.front());
                 commands.pop_front();
                 command.apply(command.result.get());
@@ -816,32 +823,26 @@ struct BundleRead {
     }
 };
 
-}  // namespace
-
-ContextBundleRead read_context_bundle(Session& session, const WidgetTarget& target, const ContextBundleOptions& options) {
+std::shared_ptr<BundleRead> start_bundle(Session& session, const WidgetTarget& target,
+                                         const ContextBundleOptions& options) {
     auto read = std::make_shared<BundleRead>(session, target, options);
     try {
         read->start();
     } catch (const std::exception& e) {
         read->fail(Error(caliper_codes::kBundleFailed, e.what()));
     }
-    return [read] {
-        auto& queue = read->session.queue();
-        // A headless owner has no frame clock. Only that owner can drive
-        // its own queue between the stages of the read.
-        auto result = read->take();
-        while (!result && queue.can_follow_job()) {
-            queue.wait_for_work();
-            queue.drain();
-            result = read->take();
-        }
-        return result;
-    };
+    return read;
+}
+
+}  // namespace
+
+ContextBundleRead read_context_bundle(Session& session, const WidgetTarget& target, const ContextBundleOptions& options) {
+    return [read = start_bundle(session, target, options)] { return read->take(); };
 }
 
 ContextBundle build_context_bundle(Session& session, const WidgetTarget& target, const ContextBundleOptions& options) {
-    auto read = read_context_bundle(session, target, options);
-    if (auto bundle = read()) return std::move(*bundle);
+    auto read = start_bundle(session, target, options);
+    if (auto bundle = read->take(session.queue().has_independent_drain())) return std::move(*bundle);
     ContextBundle failed;
     failed.error = Error(caliper_codes::kCommandWrongThread, "Read the context bundle over successive frames.");
     return failed;

@@ -89,6 +89,8 @@ A headless session uses one thread for the same work.
 The queue checks the thread before it removes an item.
 It processes commands, approval decisions and job replies in order.
 Only a headless caller can wait for the queue.
+A headless client with a separate drain thread waits for each reply in the context bundle.
+The window reads the replies in later frames.
 The frame can make an immediate call if the command needs no readback.
 Such a call takes the next turn and leaves the waiting work of the other clients to the drain, because two clients have no common order.
 Thus a command of an agent cannot stop an edit of the person.

@@ -117,7 +117,8 @@ using ContextBundleRead = std::function<std::optional<ContextBundle>()>;
 ContextBundleRead read_context_bundle(Session& session, const WidgetTarget& target,
                                       const ContextBundleOptions& options = {});
 
-// A headless drain owner drives the same reads to completion.
+// A headless owner drives the reads. A client of an independent drain
+// waits for the replies. A window uses read_context_bundle instead.
 ContextBundle build_context_bundle(Session& session, const WidgetTarget& target,
                                    const ContextBundleOptions& options = {});
 
