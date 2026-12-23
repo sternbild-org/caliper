@@ -658,6 +658,33 @@ TEST_CASE("page.snapshot and panel.data give why the awaited run failed, and no 
     f.s->set_run_control(nullptr);
 }
 
+TEST_CASE("panel.data with a known version answers again when the run that the panel waits for starts or fails") {
+    Fixture f("panel_data_known_run");
+    ok(*f.s, "blueprint.set_text", {{"text", live_instrument()}});
+    ListedRuns runner;
+    f.s->set_model_runner(&runner);
+    json last = ok(*f.s, "panel.data", {{"panel", "curves"}});
+    const auto next = [&] {
+        last = ok(*f.s, "panel.data", {{"panel", "curves"}, {"known", last["version"]}});
+        return last["unchanged"] == false;
+    };
+    CHECK_FALSE(next());
+    f.s->set_page_run_transition(Session::PageRunTransition::not_started);
+    REQUIRE(next());
+    CHECK(last["source_gate"]["detail"] == "Select Run, and the views fill with live data.");
+    CHECK_FALSE(next());
+    f.s->set_page_run_transition(Session::PageRunTransition::failed, "The run did not start.");
+    REQUIRE(next());
+    CHECK(last["source_gate"]["title"] == "Run Failed");
+    CHECK_FALSE(next());
+    // The state stays the same, and only the reason differs.
+    f.s->set_page_run_transition(Session::PageRunTransition::failed, "Caliper App did not attach to the run.");
+    REQUIRE(next());
+    CHECK(last["source_gate"]["detail"] == "Caliper App did not attach to the run.");
+    f.s->set_page_run_transition(Session::PageRunTransition::none);
+    f.s->set_model_runner(nullptr);
+}
+
 TEST_CASE("page.snapshot: an attached script that ended without a last message has the state of the runner's list") {
     Fixture f("page_snapshot_attached_end");
     ok(*f.s, "blueprint.set_text", {{"text", live_instrument()}});
