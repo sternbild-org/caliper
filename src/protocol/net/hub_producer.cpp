@@ -67,6 +67,7 @@ void Hub::Impl::on_producer_hello(Peer& p, const wire::Hello& h) {
         drop_upstream(*s);
         s->producer = p.conn;
         s->live = true;
+        s->bye_reason.reset();
         s->ended_ms = 0;
         s->resubscribe = true;
         s->identity.script = id.script;
@@ -1066,40 +1067,6 @@ void Hub::Impl::enforce_budget() {
     }
 }
 
-// System memory pressure (warning or critical): evict all ended sessions,
-// drop cached snapshots and scene state of unwatched idle channels, and trim
-// series histories down to kSeriesKeep (CALIPER_NET_SERIES_RETAIN_MIN).
-void Hub::Impl::do_shrink_for_pressure() {
-    while (ended_count() > 0) evict_oldest_ended();
-    for (auto& kv : sessions) {
-        Session& s = kv.second;
-        std::vector<uint64_t> drop_ids;
-        for (auto& ck : s.channels) {
-            Channel& ch = ck.second;
-            if (!ch.members.empty() || !ch.waiters.empty()) continue;
-            if (ch.latest) set_latest(ch, nullptr);
-            if (!ch.scene_held.empty() || !ch.scene_building.empty()) release_scene(ch);
-            if (!ch.up_sub && ch.idle()) drop_ids.push_back(ch.id);
-        }
-        for (uint64_t cid : drop_ids) destroy_channel(s, cid);
-        for (auto& sk : s.series) {
-            History& h = sk.second;
-            if (h.v.size() > kSeriesKeep) {
-                const size_t before_bytes = h.bytes();
-                const size_t drop = h.v.size() - kSeriesKeep;
-                h.v.erase(h.v.begin(), h.v.begin() + static_cast<std::ptrdiff_t>(drop));
-                if (h.stamp_width > 0) {
-                    const size_t sdrop = drop * h.stamp_width;
-                    h.stamps.erase(h.stamps.begin(), h.stamps.begin() + static_cast<std::ptrdiff_t>(sdrop));
-                }
-                h.first += drop;
-                series_bytes -= before_bytes - h.bytes();
-            }
-        }
-    }
-    log("memory pressure: shrank retained hub caches");
-}
-
 void Hub::Impl::on_producer_message(Peer& p, wire::DecodeResult& r, wire::Message& m, SharedBytes buf) {
     auto it = sessions.find(p.session);
     if (it == sessions.end()) return;
@@ -1133,7 +1100,8 @@ void Hub::Impl::on_producer_message(Peer& p, wire::DecodeResult& r, wire::Messag
         send(p.conn, wire::Pong{pi->nonce});
     } else if (auto* pong = std::get_if<wire::Pong>(&m)) {
         p.heartbeat.pong(pong->nonce);
-    } else if (std::holds_alternative<wire::Bye>(m)) {
+    } else if (auto* bye = std::get_if<wire::Bye>(&m)) {
+        s.bye_reason = bye->reason;
         close(p.conn, CALIPER_NET_CLOSE_NORMAL, "bye");
     } else if (auto* er = std::get_if<wire::Error>(&m)) {
         if (er->fatal) {

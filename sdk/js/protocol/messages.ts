@@ -97,7 +97,7 @@ export const LIMITS = {
 /** Capabilities in HELLO and WELCOME. */
 export const CAP = {
   events: 'events', controls: 'controls', selection: 'selection', textParams: 'text_params',
-  interventions: 'interventions', interpretation: 'interpretation', finishedRuns: 'finished_runs',
+  interventions: 'interventions', interpretation: 'interpretation', finishedRuns: 'finished_runs', sessionEnds: 'session_ends',
 } as const;
 
 /** 3.1 limits of controls and linked selection. */
@@ -152,7 +152,8 @@ export interface SessionIdentity {
   script: string;
   pid: number;
   start_unix_ms: number;
-  state?: 'live' | 'ended';
+  state?: 'live' | 'ended' | 'lost';
+  end?: string;
   views?: number;
   /** The producer's capabilities, in a session list. */
   capabilities?: string[];

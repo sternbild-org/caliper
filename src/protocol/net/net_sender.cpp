@@ -142,7 +142,7 @@ NetSender::NetSender(int port, std::string token, std::string identity_json, std
     thread_ = std::thread([this] { loop(); });
 }
 
-NetSender::~NetSender() { close(); }
+NetSender::~NetSender() { abort(); }
 
 uint16_t NetSender::port() const { return server_->port(); }
 bool NetSender::listening() const { return server_->listening(); }
@@ -178,14 +178,30 @@ void NetSender::connect_upstream(std::string url, std::string identity_json) {
         up_replaced_ = false;
     }
     std::lock_guard<std::mutex> j(up_join_mu_);
+    std::lock_guard<std::mutex> g(mu_);
+    if (stop_) return;
+    up_abort_ = false;
     up_stop_ = false;
     up_thread_ = std::thread([this] { up_loop(); });
+}
+
+void NetSender::abort_upstream() {
+    // A disconnect may already hold the join lock. Wake its socket first.
+    {
+        std::lock_guard<std::mutex> g(mu_);
+        up_abort_ = true;
+        if (client_) client_->wake();
+    }
+    disconnect_upstream();
 }
 
 void NetSender::disconnect_upstream() {
     std::lock_guard<std::mutex> j(up_join_mu_);
     if (!up_thread_.joinable()) return;
-    up_stop_ = true;
+    {
+        std::lock_guard<std::mutex> lock(up_mu_);
+        up_stop_ = true;
+    }
     {
         std::lock_guard<std::mutex> g(mu_);
         if (client_) client_->wake();
@@ -210,16 +226,40 @@ NetSender::UpState NetSender::upstream() {
     return u;
 }
 
-void NetSender::close(bool finished) {
+void NetSender::close(const std::string& reason, const std::string& message) {
+    end({reason, message}, false);
+}
+
+void NetSender::abort(const std::string& reason) {
+    end({reason, {}}, true);
+}
+
+void NetSender::request_abort() {
+    // Never take a join lock here. Both socket threads can be in their drains.
+    abort_ = true;
+    server_->abort_shutdown();
+    std::lock_guard<std::mutex> g(mu_);
+    if (client_) client_->wake();
+}
+
+void NetSender::end(const wire::Bye& bye, bool abort) {
+    {
+        std::lock_guard<std::mutex> g(mu_);
+        if (abort) {
+            abort_ = true;
+            server_->abort_shutdown();
+        }
+        if (!stop_) {
+            end_ = bye;
+            stop_ = true;
+        }
+        if (client_) client_->wake();
+    }
+    server_->wake();
     disconnect_upstream();
     std::lock_guard<std::mutex> j(join_mu_);
-    finished_ = finished;
-    stop_ = true;
-    server_->wake();
     if (thread_.joinable()) thread_.join();
-    std::lock_guard<std::mutex> g(cmu_);
-    ctl_wake_ = true;
-    ccv_.notify_all();
+    wake();
 }
 
 void NetSender::wake() {
@@ -844,38 +884,54 @@ void NetSender::loop() {
         for (auto& [id, l] : links_)
             if (!l.upstream) pump(l);
     }
-    {
-        std::lock_guard<std::mutex> g(mu_);
-        const auto shutdown = encode_message(wire::Bye{CALIPER_NET_BYE_SHUTDOWN, "the producer is closing"});
-        const auto normal = encode_message(wire::Bye{CALIPER_NET_BYE_NORMAL, "the run finished"});
-        for (auto& [id, l] : links_) {
-            if (l.upstream) continue;
-            pump(l, /*final=*/true);
-            if (!server_->is_open(id)) continue;  // Preserve an earlier error close.
-            // Caliper Net pairs BYE normal with 1000. Queue both behind the final data
-            // only for viewers that took part in the completed run.
-            if (finished_ && l.attached && !l.delivery_failed && normal && server_->send(id, normal))
-                server_->close(id, CALIPER_NET_CLOSE_NORMAL, CALIPER_NET_BYE_NORMAL);
-            else if (shutdown)
-                server_->send(id, shutdown);
+    // Each socket drains independently. Only a writable event can make
+    // space for another final batch. No queue limit grants loss.
+    for (;;) {
+        bool pending = false;
+        {
+            std::lock_guard<std::mutex> g(mu_);
+            for (auto& [id, link] : links_)
+                if (!link.upstream && !finish_link(link)) pending = true;
         }
+        if (!pending) break;
+        auto events = server_->poll(-1);
+        std::lock_guard<std::mutex> g(mu_);
+        for (const auto& event : events)
+            if (event.type == Event::Type::Closed) closed_link(event.conn, event);
     }
-    server_->shutdown(CALIPER_NET_CLOSE_GOING_AWAY);
+    const auto events = server_->shutdown(CALIPER_NET_CLOSE_GOING_AWAY);
     std::lock_guard<std::mutex> g(mu_);
     loop_done_ = true;
     if (listen_done_) {
         listen_done_->set_value("closed");
         listen_done_ = nullptr;
     }
-    for (auto it = links_.begin(); it != links_.end();) {
-        if (it->second.upstream) {
-            ++it;
-            continue;
-        }
-        push_ctl("closed", it->first);
-        if (it->second.attached) attached_.fetch_sub(1);
-        it = links_.erase(it);
-    }
+    for (const auto& event : events)
+        if (event.type == Event::Type::Closed) closed_link(event.conn, event);
+}
+
+static uint16_t goodbye_code(const wire::Bye& bye) {
+    return bye.reason == CALIPER_NET_BYE_NORMAL ? CALIPER_NET_CLOSE_NORMAL : CALIPER_NET_CLOSE_GOING_AWAY;
+}
+
+wire::Bye NetSender::goodbye(const Link& link) const {
+    // A failed encode cannot certify a complete run.
+    if (link.delivery_failed && end_.reason == CALIPER_NET_BYE_NORMAL)
+        return {CALIPER_NET_BYE_ERROR, "The sender could not encode the final data."};
+    return end_;
+}
+
+bool NetSender::finish_link(Link& link) {
+    if (link.closing || !xopen(link)) return true;
+    if (!abort_ && !(link.upstream && up_abort_) && !pump(link, true)) return false;
+    if (link.closing) return true;
+    const auto bye = goodbye(link);
+    const auto code = goodbye_code(bye);
+    auto frame = encode_message(bye);
+    link.closing = true;
+    if (link.upstream) client_->close(code, bye.reason, frame);
+    else server_->close(link.id, code, bye.reason, frame);
+    return true;
 }
 
 int NetSender::next_timeout_ms() {
@@ -904,9 +960,10 @@ bool NetSender::xsend(Link& l, const SharedBytes& f, const std::shared_ptr<SendR
 }
 
 void NetSender::xclose(Link& l, uint16_t code, const std::string& reason) {
+    if (l.closing) return;
+    l.closing = true;
     if (!l.upstream) server_->close(l.id, code, reason);
     else if (client_) client_->close(code, reason);
-    l.closing = true;
 }
 
 size_t NetSender::xqueued(const Link& l) const {
@@ -1192,18 +1249,47 @@ void NetSender::handle(Event& e) {
         case T::Writable:
         case T::Pong:
             break;
-        case T::Closed: {
-            auto it = links_.find(e.conn);
-            if (it != links_.end()) {
-                Link& l = it->second;
-                for (auto sub = l.subs.begin(); sub != l.subs.end();) drop_sub(l, (sub++)->first);
-                if (l.attached) attached_.fetch_sub(1);
-                if (l.helloed) push_ctl("closed", l.id);
-                links_.erase(it);
-            }
+        case T::Closed:
+            closed_link(e.conn, e);
             break;
-        }
     }
+}
+
+std::optional<Event> NetSender::last_close() const {
+    std::lock_guard<std::mutex> g(mu_);
+    return last_close_;
+}
+
+void NetSender::closed_link(ConnId id, const Event& result) {
+    auto it = links_.find(id);
+    if (it == links_.end()) return;
+    Link& link = it->second;
+    for (auto sub = link.subs.begin(); sub != link.subs.end();) drop_sub(link, (sub++)->first);
+    if (link.attached) attached_.fetch_sub(1);
+    if (link.helloed) {
+        last_close_ = result;
+        last_close_->conn = id;
+        // A close can wait for queue space when the connection ends. Its request stands.
+        if (!result.requested && (link.upstream ? up_stop_.load() : stop_.load())) {
+            const auto bye = goodbye(link);
+            last_close_->requested = CloseStatus{goodbye_code(bye), bye.reason};
+            last_close_->initiated_here = true;
+        }
+        // Keep the request of this side distinct from the close of the peer.
+        Json info = Json::object();
+        if (last_close_->requested) {
+            info.set("requested_code", last_close_->requested->code);
+            info.set("requested_reason", last_close_->requested->reason);
+        }
+        info.set("delivery", result.delivery == Delivery::Sent ? "sent" : "lost");
+        info.set("unsent_bytes", static_cast<int64_t>(result.unsent_bytes));
+        info.set("code", result.peer_close.code);
+        info.set("reason", result.peer_close.reason);
+        info.set("initiated_here", last_close_->initiated_here);
+        const auto text = info.dump();
+        push_ctl("closed", id, std::vector<uint8_t>(text.begin(), text.end()));
+    }
+    links_.erase(it);
 }
 
 void NetSender::on_message(Link& l, Event& e) {
@@ -1481,14 +1567,17 @@ void NetSender::timer(Link& l, uint64_t now) {
     }
 }
 
-void NetSender::pump(Link& l, bool final) {
+bool NetSender::pump(Link& l, bool final) {
     if (l.overflow && !l.closing) {
         xclose(l, kCloseOverflow, "control queue full");
-        return;
+        return true;
     }
-    if (l.closing || !xopen(l)) return;
+    if (l.closing || !xopen(l)) return true;
     const uint64_t now = now_ns();
     while (final || xqueued(l) < kRoom) {
+        // Leave room for one maximum message and the largest RFC 6455 header.
+        if (final && xqueued(l) && xqueued(l) + opt_.max_message_bytes + 14 > opt_.max_queued_bytes)
+            return false;
         SharedBytes f;
         std::shared_ptr<SendReceipt> receipt;
         std::string eval_id;
@@ -1562,6 +1651,7 @@ void NetSender::pump(Link& l, bool final) {
         ++l.frames_out;
         l.bytes_out += f->size();
     }
+    return true;
 }
 
 SharedBytes NetSender::next_data(Link& l, uint64_t now, bool final, bool& required, std::string& eval_id) {
@@ -1739,6 +1829,7 @@ void NetSender::up_loop() {
                     if (it != links_.end()) on_message(it->second, e);
                 } else if (e.type == T::Closed) {
                     closed = true;
+                    closed_link(cid, e);
                     if (!e.reason.empty()) err = e.reason;
                     else if (err.empty()) err = "closed with " + std::to_string(e.code);
                 }
@@ -1756,32 +1847,24 @@ void NetSender::up_loop() {
                 pump(it->second);
             }
         }
-        if (up_stop_.load() && client_ && client_->state() == Client::State::Open) {
-            std::lock_guard<std::mutex> g(mu_);
-            auto it = links_.find(cid);
-            if (it != links_.end()) pump(it->second, /*final=*/true);
-            wire::Bye bye;
-            bye.reason = CALIPER_NET_BYE_SHUTDOWN;
-            bye.message = "the producer is closing";
-            if (SharedBytes b = encode_message(bye)) client_->send(b);
-            client_->close(CALIPER_NET_CLOSE_GOING_AWAY, "shutdown");
-        }
-        if (up_stop_.load()) {
-            // A stop during setup must also finish the opening connection.
-            client_->close(CALIPER_NET_CLOSE_GOING_AWAY, "shutdown");
-            // A synchronous connect failure leaves no connection to drain.
-            while (client_->state() == Client::State::Closing) client_->poll(-1);
+        if (up_stop_ && ok && !closed) {
+            for (;;) {
+                {
+                    std::lock_guard<std::mutex> g(mu_);
+                    auto it = links_.find(cid);
+                    if (it != links_.end()) finish_link(it->second);
+                    else client_->close(CALIPER_NET_CLOSE_GOING_AWAY, end_.reason);
+                    if (abort_ || up_abort_) client_->abort(CALIPER_NET_CLOSE_GOING_AWAY, end_.reason);
+                }
+                const auto events = client_->poll(-1);
+                std::lock_guard<std::mutex> g(mu_);
+                for (const auto& event : events)
+                    if (event.type == Event::Type::Closed) closed_link(cid, event);
+                if (client_->state() == Client::State::Closed) break;
+            }
         }
         {
             std::lock_guard<std::mutex> g(mu_);
-            auto it = links_.find(cid);
-            if (it != links_.end()) {
-                for (auto sub = it->second.subs.begin(); sub != it->second.subs.end();)
-                    drop_sub(it->second, (sub++)->first);
-                if (it->second.attached) attached_.fetch_sub(1);
-                push_ctl("closed", cid);
-                links_.erase(it);
-            }
             client_.reset();
             if (!err.empty()) up_error_ = err;
             up_state_ = up_stop_.load() ? "closed" : up_replaced_ ? "replaced" : "waiting";

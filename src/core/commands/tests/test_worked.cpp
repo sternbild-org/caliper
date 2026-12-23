@@ -318,7 +318,7 @@ TEST_CASE("a worked session: two threads, a group, a drag, a failure, an approva
 
     // Close the journal, read it back and replay it onto an empty document.
     reopened.journal->close();
-    queue.shutdown();
+    queue.shutdown(cb::End(cb::EndReason::shutdown, "The test closed the queue."));
     const auto read = cb::read_journal(journal_path);
     REQUIRE(read.error.ok());
     CHECK(read.problems.empty());

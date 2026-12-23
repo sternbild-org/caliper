@@ -13,8 +13,10 @@
 // that link with --url. With --stream-file it also writes the stream file
 // that caliper.serve() writes (sdk/python/caliper/_net.py, StreamFile), as
 // <data dir>/streams/<pid>.json with mode 0600, so that the app's session
-// list (F4) lists the stream, and removes it when it stops. SIGTERM or SIGINT
-// stops it. Its views:
+// list (F4) lists the stream, and removes it when it stops. After SIGTERM or
+// SIGINT the producer says goodbye to its hub, and then the hub stops. The
+// goodbye ends the session. The stop of a hub alone does not, because a hub
+// can start again. Its views:
 //
 //   attn          heatmap of the source attn [layer, head, query, key], whose
 //                 default data view reduces the heads by their mean on the
@@ -153,6 +155,13 @@ public:
     }
 
     bool closed() const { return closed_; }
+
+    // States the end of the session and waits for the hub to answer the close frame.
+    void finish() {
+        send(wire::Bye{CALIPER_NET_BYE_NORMAL, {}});
+        client_.close(CALIPER_NET_CLOSE_NORMAL, "");
+        while (!closed_) poll(-1);
+    }
 
     void poll(int ms) {
         for (auto& e : client_.poll(ms)) {
@@ -474,6 +483,7 @@ int main(int argc, char** argv) {
                 std::fflush(stdout);
             }
         }
+        p.finish();
     }
     if (!stream_file.empty()) ::unlink(stream_file.c_str());
     hub.stop();

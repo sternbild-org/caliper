@@ -1,8 +1,8 @@
 #pragma once
 // The host owns the worker list. Worker faults become job failures. Each job
 // serializes its progress and end before it releases its last worker reference.
+#include "core/end.h"
 #include "core/jobs/job_events.h"
-#include "protocol/base/memory_pressure.h"
 #include <caliper/services/jobs_v1.h>
 #include <atomic>
 #include <chrono>
@@ -37,6 +37,8 @@ private:
     mutable std::mutex mu_;
     std::string fault_;
     std::atomic<bool> faulted_{false};
+    friend class JobSystem;
+    bool closing_ = false;  // Under the mutex of the host job system.
 };
 
 // Puts `owner` in scope on this thread for jobs.v1 submissions; restores the
@@ -73,11 +75,8 @@ public:
     // Ctor + dtor are out-of-line: member jobs_ holds unique_ptr<Job> and Job
     // is only forward-declared here, so any inline special member that could
     // destroy jobs_ (ctor rollback, dtor) needs Job complete — which it is at
-    // the .cpp definition point. ~JobSystem cancels + joins all threads
-    // (bounded by kShutdownDeadline, see cancel_all_and_join).
-    using ShutdownClock = std::function<std::chrono::steady_clock::time_point()>;
+    // the .cpp definition point. The destructor joins each worker.
     JobSystem();
-    explicit JobSystem(ShutdownClock now);
     ~JobSystem();
 
     // Bind before submissions for a workspace. A job retains its original
@@ -132,32 +131,24 @@ public:
     // until someone presses "clear". Returns how many were joined.
     int reap_finished();
 
-    // Cancel every job and wait for the workers to exit — but not forever: a
-    // fn that ignores ctl->cancelled must not hang shutdown. Workers still
-    // running at the deadline are reported on stderr and detached (their Job
-    // is leaked on purpose; see the .cpp). Workers that do honor cancel are
-    // joined for real, however long their cleanup takes within the deadline.
-    static constexpr std::chrono::milliseconds kShutdownDeadline{5000};
-    // The child can retain the completed local views for its final publish.
-    // This mode also stops new local submissions for the rest of its lifetime.
-    bool cancel_all_and_join(std::chrono::milliseconds deadline = kShutdownDeadline,
-                             bool keep_finished = false);
-
-    // Reacts to an OS memory-pressure level transition:
-    //   - kCritical: cancels every running job, marks it failed with
-    //     "refused: stopped due to critical system memory pressure", and
-    //     refuses new submissions immediately until pressure subsides.
-    //   - kNormal / kWarning: clears the critical refusal latch.
-    void on_memory_pressure(MemoryPressureLevel level);
-    bool critical_pressure() const;
+    // Close admission for one instrument. The frame can release its
+    // instance when this returns true. Other owners remain open.
+    bool close_owner(const std::shared_ptr<JobOwner>& owner);
+    // Stop admission and request cancellation. The frame thread can
+    // continue to draw until all local callbacks return and publish.
+    void cancel_all();
+    bool workers_pending();
+    // A blocking owner joins outside the job list lock. An instrument
+    // child keeps the final views for its last publication and stays closed.
+    void cancel_all_and_join(bool keep_finished = false);
 
 private:
     struct Job;
     struct RemoteJob {
         JobView view;
         bool cancel_requested = false;
-        bool pressure_stopped = false;
         std::unique_ptr<caliper_builder::JobPublication> events;
+        caliper_builder::EndReason cancel_reason = caliper_builder::EndReason::cancelled;
     };
     static JobView view_of(const Job& job, std::size_t text_bytes = std::string::npos);
     Submission start(std::string label, std::function<void(const CaliperJobControl*)> fn,
@@ -165,12 +156,10 @@ private:
     Job* find(uint64_t id) const;         // caller holds mutex_
     int  reap_finished_locked();          // caller holds mutex_
     mutable std::mutex mutex_;
-    ShutdownClock shutdown_now_;
     std::weak_ptr<caliper_builder::JobEventSink> events_;
     std::vector<std::unique_ptr<Job>> jobs_;
     std::map<uint64_t, RemoteJob> remote_jobs_;
     bool stopped_ = false;
-    std::atomic<bool> critical_pressure_{false};
 };
 
 } // namespace caliper_host

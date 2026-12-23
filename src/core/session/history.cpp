@@ -453,13 +453,9 @@ struct StepHistory::Impl {
     CursorScope cursor_scope;
     std::optional<double> blueprint_speed;         // the transport's speed at the last configure
     double play = 0;                          // the fraction of a step that play has moved
-    // The newest step of each live view in this epoch, by catalog id.
-    std::map<std::string, std::int64_t> newest;
     std::shared_ptr<CatalogIds> ids = std::make_shared<CatalogIds>();
 
-    std::uint64_t epochs = 0;                 // new epochs so far, in every run
-    // Memory pressure is at warning or critical: sync_series() does not refill.
-    bool pressure = false;
+    std::uint64_t epochs = 0;                 // changes of run or attachment
     std::string run;
     blueprint::Blueprint blueprint;
     std::string instrument_id;
@@ -514,7 +510,6 @@ struct StepHistory::Impl {
         rings.swap(other.rings);
         resources.swap(other.resources);
         pins.swap(other.pins);
-        newest.swap(other.newest);
         saved_instruments.swap(other.saved_instruments);
         std::swap(instrument_id, other.instrument_id);
         std::swap(blueprint_speed, other.blueprint_speed);
@@ -708,7 +703,6 @@ struct StepHistory::Impl {
     }
 
     void restore_direct_windows() {
-        if (pressure) return;
         for (auto& [_, ring] : rings) {
             const auto* archive = archive_of(ring);
             if (!archive) continue;
@@ -746,11 +740,8 @@ struct StepHistory::Impl {
         r.versions.erase(it);
     }
 
-    // Drops a ring and its newest step, so that the next ring of the key
-    // starts no epoch against the versions of the one dropped.
     void drop_ring(std::map<std::string, ResourceRing>::iterator it) {
         resource_bytes -= it->second.bytes;
-        newest.erase("resource:" + it->first);
         resources.erase(it);
     }
 
@@ -800,6 +791,9 @@ struct StepHistory::Impl {
             fit_budget(r, step);
             return;
         }
+        // A thinned ring reserves its provisional slot for the latest step.
+        // A late version cannot displace that step or fill a discarded interval.
+        if (r.stride && !r.versions.empty() && step < r.versions.rbegin()->first) return;
         if (r.provisional && !r.versions.empty()) drop_version(r, std::prev(r.versions.end()));
         r.provisional = false;
         bool due = r.stride == 0 || r.versions.empty();
@@ -882,7 +876,6 @@ struct StepHistory::Impl {
             r.provisional = false;
         }
         resource_bytes = 0;
-        newest.clear();
         saved_instruments.clear();
         cursor.step = cursor.first = cursor.latest = 0;
         cursor.live = true;
@@ -932,42 +925,7 @@ struct StepHistory::Impl {
         return true;
     }
 
-    // A new epoch at `step`: every source forgets its kept steps after
-    // `step`, which belong to the run before the restart, and keeps the
-    // steps up to it, which a fork shares with the run it came from. Each
-    // view's newest step drops to `step`, so that the other views of the new
-    // run continue in this epoch; a cursor held after `step` goes live.
-    void new_epoch(std::int64_t step) {
-        ++epochs;
-        for (auto& [id, r] : rings)
-            for (auto it = r.values.upper_bound(step); it != r.values.end();) {
-                r.bytes -= it->second.nbytes();
-                it = r.values.erase(it);
-            }
-        prune_pairs();
-        for (auto& [key, r] : resources) {
-            // A provisional newest version after `step` goes with the others.
-            if (r.provisional && !r.versions.empty() && r.versions.rbegin()->first > step) r.provisional = false;
-            for (auto it = r.versions.upper_bound(step); it != r.versions.end();) {
-                auto next = std::next(it);
-                drop_version(r, it);
-                it = next;
-            }
-        }
-        for (auto& [id, n] : newest) n = std::min(n, step);
-        for (auto& [instrument, saved] : saved_instruments)
-            for (auto& [id, ring] : saved)
-                for (auto it = ring.values.upper_bound(step); it != ring.values.end();) {
-                    ring.bytes -= it->second.nbytes();
-                    it = ring.values.erase(it);
-                }
-        if (!cursor.live && cursor.step > step) {
-            cursor.live = true;
-            cursor.playing = false;
-            play = 0;
-        }
-        cursor.latest = step;
-    }
+
 };
 
 const AcceptedEvaluations::Record* AcceptedEvaluations::at(std::int64_t cursor) const {
@@ -1043,8 +1001,6 @@ void AcceptedEvaluations::accept(StepHistorySource& history, const std::string& 
         if (!resized) h.trim(*raw);
         if (resized || h.prune_pairs() || (h.pending_bytes && h.bytes() > h.budget_bytes)) h.apply_budget();
         h.fit_inactive();
-        auto& newest = h.newest[full.catalog];
-        newest = std::max(newest, step);
         h.cursor.latest = std::max(h.cursor.latest, step);
         h.bounds();
         return;
@@ -1085,68 +1041,6 @@ StepHistory::~StepHistory() {
 std::uint64_t StepHistory::budget_bytes() const {
     std::lock_guard<std::mutex> lock(impl_->mutex);
     return impl_->budget_bytes;
-}
-
-void StepHistory::shrink_for_pressure() {
-    std::lock_guard<std::mutex> lock(impl_->mutex);
-    impl_->pressure = true;
-    impl_->refresh_cursor_scope();
-    impl_->inactive.clear();
-    impl_->saved_instruments.clear();
-    const bool held = !impl_->cursor.live;
-    const std::int64_t held_step = impl_->cursor.step;
-
-    for (auto& [id, r] : impl_->rings) {
-        // The archive is the sole copy of the received columns. Drop the
-        // derived windows and rebuild them from it when pressure ends.
-        if (r.archive || r.values.size() <= 1) continue;
-        const std::int64_t latest_step = r.values.rbegin()->first;
-        std::optional<std::int64_t> keep_cursor;
-        if (held) {
-            auto v = r.values.upper_bound(held_step);
-            if (v != r.values.begin()) keep_cursor = std::prev(v)->first;
-        }
-        for (auto it = r.values.begin(); it != r.values.end();) {
-            const bool keep = (it->first == latest_step) || (keep_cursor && it->first == *keep_cursor);
-            if (keep) {
-                ++it;
-            } else {
-                r.bytes -= it->second.nbytes();
-                it = r.values.erase(it);
-            }
-        }
-    }
-
-    impl_->prune_pairs();
-    for (auto& [key, r] : impl_->resources) {
-        if (r.versions.size() <= 1) continue;
-        const std::int64_t latest_step = r.versions.rbegin()->first;
-        std::optional<std::int64_t> keep_cursor;
-        if (held) {
-            auto v = r.versions.upper_bound(held_step);
-            if (v != r.versions.begin()) keep_cursor = std::prev(v)->first;
-        }
-        for (auto it = r.versions.begin(); it != r.versions.end();) {
-            const bool keep = (it->first == latest_step) || (keep_cursor && it->first == *keep_cursor);
-            if (keep) {
-                ++it;
-            } else {
-                auto next = std::next(it);
-                impl_->drop_version(r, it);
-                it = next;
-            }
-        }
-        if (r.versions.size() <= 1) r.provisional = false;
-    }
-
-    impl_->bounds();
-}
-
-void StepHistory::resume_after_pressure() {
-    std::lock_guard<std::mutex> lock(impl_->mutex);
-    impl_->pressure = false;
-    impl_->restore_direct_windows();
-    impl_->bounds();
 }
 
 void StepHistory::configure(const blueprint::Blueprint& blueprint, const std::string& instrument_id,
@@ -1209,8 +1103,7 @@ void StepHistory::configure(const blueprint::Blueprint& blueprint, const std::st
         bool seed = !evaluation && raw != next.end() && (!series || plan->declared);
         if (old != impl_->rings.end() && matches(old->second)) {
             ring = std::move(old->second);   // the same chain keeps its steps
-            // Replay covers only the current epoch. A deeper series also needs the
-            // shared steps that the raw ring kept through the restart.
+            // A deeper series also needs the earlier steps in the raw ring.
             seed = seed && series && plan->requested > ring.plan.requested;
         } else if (saved != restored.end() && matches(saved->second)) {
             ring = std::move(saved->second);
@@ -1296,6 +1189,7 @@ void StepHistory::select_run(const std::string& run) {
     {
         std::lock_guard<std::mutex> lock(impl_->mutex);
         if (run == impl_->run) return;
+        ++impl_->epochs;
         auto previous = std::make_unique<Impl>();
         impl_->swap_run(*previous);
         for (auto it = impl_->inactive.begin(); it != impl_->inactive.end(); ++it) {
@@ -1337,6 +1231,7 @@ std::map<std::string, StepHistory::RetainedView> StepHistory::latest_views() con
 
 void StepHistory::clear() {
     std::lock_guard<std::mutex> lock(impl_->mutex);
+    ++impl_->epochs;
     impl_->reset();
     impl_->inactive.clear();
     for (auto it = impl_->rings.begin(); it != impl_->rings.end();)
@@ -1413,7 +1308,6 @@ bool StepHistory::reserve_frames(const std::string& catalog_id, std::uint64_t by
 
 void StepHistory::forget_view(const std::string& catalog_id) {
     std::lock_guard<std::mutex> lock(impl_->mutex);
-    impl_->newest.erase(catalog_id);
     // A replay after view loss still needs a receipt in this run.
     const auto raw = impl_->rings.find(catalog_id);
     if (raw != impl_->rings.end() && !raw->second.accepted) impl_->rings.erase(raw);
@@ -1442,7 +1336,7 @@ void StepHistory::refill_view(const std::string& catalog_id, std::uint32_t kind,
     // Merge whole matrices by stamp. Every direct binding shares the same
     // immutable allocation. A late column never rewinds other sources.
     for (auto& [id, ring] : impl_->rings) {
-        if (ring.plan.catalog != catalog_id || (impl_->pressure && !ring.raw_view)) continue;
+        if (ring.plan.catalog != catalog_id) continue;
         for (const auto& [step, value] : frames) {
             TensorData kept = value;
             if (!ring.steps.empty()) {
@@ -1470,27 +1364,17 @@ std::uint64_t StepHistory::epoch() const {
     return impl_->epochs;
 }
 
-SeriesEvents StepHistory::series_events(const std::string& catalog_id, std::uint32_t kind,
+bool StepHistory::series_events(const std::string& catalog_id, std::uint32_t kind,
                                         const SeriesCorrections& corrections, const std::vector<std::int64_t>& tail,
                                         const std::vector<float>& tail_values, std::uint64_t seen_epoch) {
     constexpr std::int64_t absent = std::numeric_limits<std::int64_t>::min();
-    SeriesEvents out;
     std::lock_guard<std::mutex> lock(impl_->mutex);
-    out.epoch = impl_->epochs;
-    out.foreign = impl_->epochs != seen_epoch;
+    if (impl_->epochs != seen_epoch) return false;
     bool resized = impl_->series_raw_ring(catalog_id, kind);
     std::vector<Impl::Ring*> targets;
     for (auto& [id, r] : impl_->rings)
         if (r.plan.catalog == catalog_id && r.plan.declared) targets.push_back(&r);
-    if (targets.empty()) return out;
-
-    // Moving the last existing stamp can change the boundary for a new tail.
-    // A different marker means another source already moved the run to a new epoch.
-    if (const auto old = impl_->newest.find(catalog_id);
-        old != impl_->newest.end() && corrections.previous_last == old->second) {
-        if (corrections.last) old->second = *corrections.last;
-        else impl_->newest.erase(old);
-    }
+    if (targets.empty()) return true;
     // Keeps one value of the series at its step in every ring, as append() keeps a value.
     const auto keep = [&](std::int64_t step, float sample, bool trims) {
         for (Impl::Ring* rp : targets) {
@@ -1533,20 +1417,11 @@ SeriesEvents StepHistory::series_events(const std::string& catalog_id, std::uint
             }
         impl_->cursor.latest = std::max(impl_->cursor.latest, step);
     }
-    // Each appended value in the order of its index: a stamp below the newest step of the
-    // series starts a new epoch, and then the value is kept. One call under the lock, so that
-    // an epoch of another thread comes before all of the values or after all of them. The
-    // rings are cut to their depth after the last value: a restart in the tail first erases
-    // the steps after it, so the cut does not take the older steps that the new run shares.
+    // A stamp identifies a sample in this run. A later index at the
+    // same step replaces that sample before the depth limit applies.
     const std::size_t count = std::min(tail.size(), tail_values.size());
     for (std::size_t i = 0; i < count; ++i) {
         if (tail[i] == absent) continue;
-        const auto seen = impl_->newest.find(catalog_id);
-        if (seen != impl_->newest.end() && tail[i] < seen->second) {
-            impl_->new_epoch(tail[i]);
-            out.restarts.push_back(i);
-        }
-        impl_->newest[catalog_id] = tail[i];
         keep(tail[i], tail_values[i], false);
     }
     for (Impl::Ring* rp : targets) impl_->trim(*rp);
@@ -1555,8 +1430,7 @@ SeriesEvents StepHistory::series_events(const std::string& catalog_id, std::uint
         impl_->fit_inactive();
         impl_->bounds();
     }
-    out.epoch = impl_->epochs;
-    return out;
+    return true;
 }
 
 SeriesSync StepHistory::sync_series(const std::string& catalog_id, std::uint32_t kind,
@@ -1566,7 +1440,6 @@ SeriesSync StepHistory::sync_series(const std::string& catalog_id, std::uint32_t
     const std::size_t n = std::min(steps.size(), values.size());
     changed_from = std::min(changed_from, n);
     std::lock_guard<std::mutex> lock(impl_->mutex);
-    out.suspended = impl_->pressure;
     if (impl_->epochs != seen_epoch) {
         out.skipped = true;
         return out;
@@ -1636,13 +1509,6 @@ SeriesSync StepHistory::sync_series(const std::string& catalog_id, std::uint32_t
             impl_->trim(r);
             continue;
         }
-        if (impl_->pressure) {
-            // Suspended: the ring takes the values that arrive and is refilled later.
-            for (std::size_t i = std::max(changed_from > 0 ? changed_from : n - 1, kept_from(r, n)); i < n; ++i)
-                set(r, i);
-            impl_->trim(r);
-            continue;
-        }
         for (std::size_t i = kept_from(r, n); i < n; ++i) set(r, i);
         impl_->trim(r);
     }
@@ -1694,18 +1560,7 @@ void StepHistory::append_to(const std::string& catalog_id, std::int64_t step, co
     for (const auto& [id, r] : impl_->rings)
         wanted = wanted || (r.plan.catalog == catalog_id && (!declared_only || r.plan.declared));
     if (!wanted) return;
-    // A step below the newest step of the same view: the run's step counter
-    // restarted within the attachment (a new run on the same link, or a fork
-    // from an earlier step). A new epoch starts, so that the new values are
-    // kept rather than trimmed as the oldest of a ring full of the old run.
-    const auto seen = impl_->newest.find(catalog_id);
-    const bool owned = is_owned_evaluation_catalog(catalog_id);
-    const bool paired = owned && impl_->accepted_for(catalog_id);
-    if (seen != impl_->newest.end() && step < seen->second) {
-        // A cached evaluation can be republished after its measured step.
-        if (!owned) impl_->new_epoch(step);
-    }
-    if (!owned || seen == impl_->newest.end() || step >= seen->second) impl_->newest[catalog_id] = step;
+    const bool paired = is_owned_evaluation_catalog(catalog_id) && impl_->accepted_for(catalog_id);
     for (auto& [id, r] : impl_->rings) {
         if (r.plan.catalog != catalog_id || (declared_only && !r.plan.declared)) continue;
         TensorData kept = value;
@@ -1761,12 +1616,7 @@ void StepHistory::append_resource(const std::string& program, const std::string&
     Impl::ResourceRing& r = it->second;
     r.keep = keep == 0 ? kResourceKeepDefault : std::min(keep, kResourceKeepMax);
     r.fields = std::move(fields);
-    // A step below the newest of the same resource: a new epoch, as for a view.
-    const std::string seen_key = "resource:" + key;
     const std::int64_t step = version.step;
-    const auto seen = impl_->newest.find(seen_key);
-    if (seen != impl_->newest.end() && step < seen->second) impl_->new_epoch(step);
-    impl_->newest[seen_key] = step;
     version.serial = ++impl_->resource_serial;
     impl_->keep_version(r, std::move(version));
     std::uint64_t source_bytes = 0;
@@ -1975,7 +1825,6 @@ std::unique_ptr<StepHistory> StepHistory::clone() const {
     dst.cursor_scope.required = src.cursor_scope.required;
     dst.blueprint_speed = src.blueprint_speed;
     dst.play = src.play;
-    dst.newest = src.newest;
     dst.instrument_id = src.instrument_id;
     dst.publish_ids();
     return copy;

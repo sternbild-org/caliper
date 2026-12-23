@@ -179,30 +179,13 @@ public:
 
 // The corrections of one update of a stamped live series: each step that an
 // overlapping message changed, with the last value that the series now has at
-// that step, or no value when the step is gone. `previous_last` and `last` are
-// the last stamp of the rewritten part before and after the update.
+// that step, or no value when the step is gone.
 struct SeriesCorrections {
     std::map<std::int64_t, std::optional<float>> values;
-    std::optional<std::int64_t> previous_last;
-    std::optional<std::int64_t> last;
-};
-
-// What series_events() reports.
-struct SeriesEvents {
-    // The positions in `tail` of the values that started a new epoch, in their order.
-    std::vector<std::size_t> restarts;
-    // StepHistory::epoch() after the call.
-    std::uint64_t epoch = 0;
-    // Another source began a new epoch after the caller read `seen_epoch`: the values that
-    // the caller saw before this update belong to the epoch before.
-    bool foreign = false;
 };
 
 // What sync_series() reports of one stamped live series.
 struct SeriesSync {
-    // The memory pressure handler suspended refills (shrink_for_pressure()), so the rings
-    // keep only the values that arrive.
-    bool suspended = false;
     // The first step that a ring keeps when the budget gives it fewer steps than it
     // requests and than the series has; nullopt when no ring is cut short.
     std::optional<std::int64_t> budget_first;
@@ -222,15 +205,6 @@ public:
     // The total byte budget this history shares across sources and published
     // resources.
     std::uint64_t budget_bytes() const;
-
-    // Drops older kept steps and resource versions when OS memory pressure
-    // reaches warning or critical, keeping the cursor step (when held) and
-    // the latest step per ring.
-    // Until resume_after_pressure(), sync_series() does not refill what the
-    // pressure dropped. series_events() still keeps the values that arrive.
-    void shrink_for_pressure();
-    // The pressure returned to normal: the next sync_series() refills each ring.
-    void resume_after_pressure();
 
     // Sets each source's depth and history point from the blueprint, keeps what
     // still fits and clears what changed. A saved instrument's evaluation rings survive
@@ -268,11 +242,8 @@ public:
     void clear();
 
     // A new value of a live view at a step: the stamp's step, else the run's
-    // step at arrival. Each source whose root is `catalog_id` keeps it; a
-    // value of the newest step replaces it. A step below the newest step of
-    // the same view starts a new epoch: every source forgets its kept steps
-    // after that step before the value is kept, and a cursor held after it
-    // goes live.
+    // step at arrival. A later value at the same step replaces the sample.
+    // Only a change of run or attachment changes the history epoch.
     void append(const std::string& catalog_id, std::int64_t step, const TensorData& value);
     // The newest value of a live series at a step. A series keeps its own
     // ring of values without their steps, so only a source over it that
@@ -295,35 +266,24 @@ public:
     void refill_view(const std::string& catalog_id, std::uint32_t kind,
                      const std::map<std::int64_t, TensorData>& frames, std::uint64_t pending_bytes);
     void forget_view(const std::string& catalog_id);
-    // How many new epochs began so far. A series whose view still holds values
-    // from before a new epoch must not put them back: the caller compares this
-    // number with the one of its last look.
+    // select_run() and clear() advance the epoch. A frame can submit its
+    // samples only to the history it read before it examined the series.
     std::uint64_t epoch() const;
-    // The events of one update of a stamped live series. The corrections
-    // replace or erase kept steps without a new epoch. Then each value that the
-    // series appended since the last update (`tail` holds the stamps and
-    // `tail_values` the values, in the order of their indices; INT64_MIN
-    // stamps are skipped) is compared with the newest step of the series: a
-    // stamp below it starts a new epoch, as append() describes, and the value
-    // is kept at its step. This is the one rule for a run that restarts within
-    // an attachment. The call holds the lock for all of the values, so a new
-    // epoch of another thread comes before all of them or after all of them.
-    // `seen_epoch` is epoch() as the caller read it before it looked at the series.
-    SeriesEvents series_events(const std::string& catalog_id, std::uint32_t kind,
-                               const SeriesCorrections& corrections, const std::vector<std::int64_t>& tail,
-                               const std::vector<float>& tail_values, std::uint64_t seen_epoch);
+    // Apply corrections and append stamped samples under one lock. Ignore
+    // INT64_MIN (no stamp). Return false for a frame of a previous epoch.
+    bool series_events(const std::string& catalog_id, std::uint32_t kind,
+                       const SeriesCorrections& corrections, const std::vector<std::int64_t>& tail,
+                       const std::vector<float>& tail_values, std::uint64_t seen_epoch);
     // Gives each ring over a stamped live series (the raw ring and each source
     // that states `history`) the series' content: `steps` ascending without
     // repeats, one value for each step of the current epoch. Entries from
     // `changed_from` on are new or changed since the last call. A ring that
     // already holds the entries before `changed_from` receives the rest. Any
-    // other ring (a new or deeper ring, a ring after memory pressure) receives
-    // all of the content. The call erases nothing: series_events() keeps each
-    // appended value and erases the steps that a correction or a new epoch
-    // takes away, so this call only refills. `changed_from` ==
+    // other ring (a new or deeper ring) receives all of the content. The call erases nothing: series_events() keeps each
+    // appended value and erases steps that a correction takes away, so this call only refills. `changed_from` ==
     // steps.size() only checks the rings, at the cost of a few lookups.
     // `seen_epoch` is epoch() as the caller read it when it made the content:
-    // when a new epoch began since (the receive thread can begin one), the
+    // when the owner changed the run or attachment, the
     // content can hold values of the epoch before, so nothing is written.
     SeriesSync sync_series(const std::string& catalog_id, std::uint32_t kind,
                            const std::vector<std::int64_t>& steps, const std::vector<float>& values,
@@ -334,8 +294,7 @@ public:
     // to kResourceRingsPerProgram resources of a program and kResourceRingsMax
     // of all programs; the version gets a new serial.
     // `keep` is the piece's `keep` for it (0: kResourceKeepDefault), and
-    // `fields` its element's fields. A version at a step below the newest
-    // step of the same resource starts a new epoch, as append() does. When
+    // `fields` its element's fields. When
     // the ring holds `keep` versions or kHistorySourceBytes, every second
     // kept version is dropped, and from then on a version is kept only when
     // its step is at least twice the former stride after the newest kept

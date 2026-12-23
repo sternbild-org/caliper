@@ -219,6 +219,7 @@ public:
     // lands on top.
     void canvas_new_frame() override {
         if (!canvas_ready_) return;
+        begin_texture_frame();
         @autoreleasepool {
             MTLRenderPassDescriptor* rp = [MTLRenderPassDescriptor renderPassDescriptor];
             if (canvas_mode_ == CANVAS_OFFSCREEN) {
@@ -251,6 +252,7 @@ public:
 
     void canvas_render() override {
         @autoreleasepool {
+            FrameEnd end{*this};
             ImGui::Render();   // consume the frame regardless (matches render())
             if (!canvas_ready_) return;
             if (canvas_enc_ != nil && canvas_cmd_ != nil) {
@@ -311,6 +313,9 @@ public:
 
     void canvas_shutdown() override {
         if (!canvas_ready_) return;
+        for (auto command : canvas_inflight_cmds_) [command waitUntilCompleted];
+        [last_update_cb_ waitUntilCompleted];
+        end_texture_frame();
         stats_print();
         gfx_.reset();   // waits for its last submit; nothing of it may outlive the queue
         caliper_ui::list_owned_textures();   // the list of the last frame can name freed atlas pages
@@ -381,6 +386,7 @@ public:
     void new_frame() override { new_frame_with_input({}); }
 
     void new_frame_with_input(const std::function<void()>& input) override {
+        begin_texture_frame();
         @autoreleasepool {
             // A hidden window has no display to pace its frames, and its frames share one
             // texture: drain the previous submission so at most one frame is in flight while
@@ -441,6 +447,7 @@ public:
 
     void render(int /*fb_w*/, int /*fb_h*/) override {
         @autoreleasepool {
+            FrameEnd end{*this};
             ImGui::Render();                       // consume the frame regardless
             if (frame_enc_ != nil && frame_cmd_ != nil) {
                 draw_ui(frame_cmd_, frame_enc_);
@@ -644,6 +651,9 @@ public:
     }
 
     void shutdown() override {
+        [last_submission_ waitUntilCompleted];
+        [last_update_cb_ waitUntilCompleted];
+        end_texture_frame();
         if (trace_writes_) dispatch_group_wait(trace_writes_, DISPATCH_TIME_FOREVER);
         stats_print();
         gfx_.reset();   // waits for its last submit; nothing of it may outlive the queue
@@ -704,7 +714,7 @@ public:
         return true;
     }
 
-    void tex_release(uint64_t tex) override {
+    void retire_texture(uint64_t tex) override {
         [textures_ removeObjectForKey:@(tex)];
         [events_ removeObjectForKey:@(tex)]; event_values_.erase(tex);
     }
@@ -760,7 +770,7 @@ public:
         return iid;
     }
 
-    void release_external_allocation(uint64_t iid) override { imported_.erase(iid); }
+    void retire_allocation(uint64_t iid) override { imported_.erase(iid); }
 
     // Embed v1.2 views (CALIPER_VIEW_FLAG_WAIT_GPU): CPU-wait the last device
     // update's command buffer, then drop the reference (it was retaining the

@@ -69,7 +69,7 @@ The window title of Caliper Viewer is `Caliper Viewer: <script> (<pid>)` while a
 | Controls | For a stream: the run bar and the details of the selection |
 | Buttons | **Detach** and **Pause** or **Resume** |
 
-For shared memory, `dropped@client` includes producer drops due to busy slots or memory pressure. For a network stream, it can count gaps in producer sequence numbers. The **Pause** button freezes the display only. During a display pause, the local viewer can skip the snapshot poll while the producer continues. To hold the training loop, use Pause in the run bar.
+For shared memory, `dropped@client` includes producer drops due to busy slots. For a network stream, it can count gaps in producer sequence numbers. The **Pause** button freezes the display only. During a display pause, the local viewer can skip the snapshot poll while the producer continues. To hold the training loop, use Pause in the run bar.
 
 ### Session Timing
 
@@ -167,7 +167,7 @@ When the script gives details for the space, such as a few fields of each select
 
 ## Session End
 
-The viewer keeps its last frames on the screen when the script stops. In Caliper Viewer, the title gets "session ended", and the status window shows "SESSION ENDED" until you detach or close it. Caliper App shows `SESSION ENDED` in the bar of its live page, `session ended` in its status bar and title, and a `session ended` row in Activity. A killed script, with SIGKILL or a crash, looks the same in the viewer and in the app.
+The viewer keeps its last frames on the screen when the script stops. In Caliper Viewer, the title gets "session ended", and the status window shows "SESSION ENDED" until you detach or close it. Caliper App shows `SESSION ENDED` in the bar of its live page, `session ended` in its status bar and title, and a `session ended` row in Activity. With shared memory, a killed script, with SIGKILL or a crash, looks the same in the viewer and in the app. A network stream that loses its script without a stated end keeps its last frames and waits for the script.
 
 The app stays attached to the ended session on any page until you detach or attach a different session. Then the landing command bar shows an outlined diamond and `SESSION ENDED` beside the script. The `live:` sources of the session keep their last data, and thus a blueprint over them shows the last values of the run.
 

@@ -16,7 +16,8 @@
 // nothing. The frame thread adopts the opened session at its next frame():
 // it names itself to the registry as the frame thread and binds the host. A
 // workspace that cannot be opened leaves the app without the builder; the
-// Activity pane and standard error say why.
+// Activity pane and standard error say why. The next action that needs the
+// workspace tries the open again (open_for_action()). No frame does.
 //
 // The frame loop. frame() runs once per frame, where the app takes the calls
 // of Caliper API. It drains the queue within a time budget (4 ms by default,
@@ -56,8 +57,8 @@
 // pending, unless its line has "approve": true, in which case the script
 // approves it as the person would and writes the result with "approved".
 //
-// Shutdown. close() shuts the queue down (waiting calls get command.shutdown),
-// waits for the worker and the script, and closes the journal and the
+// The app calls begin_close() and drains frames until closed(). The final
+// close() joins the script and closes the journal and the
 // workspace's database before it returns. The app calls it before the host's
 // stores close, because DuckDB aborts when it is left to static destructors.
 //
@@ -67,7 +68,7 @@
 // drive it with a fake frame loop.
 // ============================================================================
 #include "app/api/process_start.h"
-#include "protocol/base/memory_pressure.h"
+#include "core/end.h"
 
 #include <chrono>
 #include <cstdint>
@@ -176,7 +177,7 @@ public:
     // script attaches again, each one that it no longer applies, such as one
     // it ended because no viewer that may control stayed connected, is a
     // stop (op null) at the script's step.
-    void feed(caliper_builder::EventSink& sink);
+    void feed(caliper_builder::EventSink& sink, bool detached_by_user = false);
     // The `intervene` events of the CONTROLS key "interventions" against the
     // last one seen; `baseline` records the new ones without events, and
     // still reports a stop of one known before it. Called by feed().
@@ -219,14 +220,18 @@ public:
     struct Hooks {
         // Starts fn once on a worker thread, under a label for the jobs tray.
         // An empty string means accepted. A refusal gives the reason and never calls fn.
-        // Without this hook, fn runs on a thread of its own.
-        std::function<bool()> critical_pressure;
+        // Without this hook, the session owns and joins the workspace thread.
+        // Request the end of the host workers and keep the session event
+        // stream open until each worker has published its result.
+        std::function<void()> stop_workers;
+        std::function<bool()> workers_pending;
         std::function<std::string(const std::string& label, std::function<void()> fn)> run_job;
         std::function<std::string()> info_json;      // the body of GET /v0/info
         std::function<std::string()> instruments_json;   // the body of GET /v0/instruments
         // `origin` is the command origin of whoever asked ("ui", "api",
         // "mcp", "agent"), which an instrument's instrument.open is sent from.
         std::function<LaunchOutcome(const std::string& id, const caliper_api::CommandSource& source)> launch;
+        std::function<bool(const std::string& attachment)> detach;
         std::function<bool(const std::string& id)> stop_instrument;
         // "" when the app can read its frame back; otherwise why it cannot,
         // which capture.frame answers as capture.unavailable.
@@ -282,17 +287,21 @@ public:
     // top row first. Frame thread.
     void capture_ready(uint32_t w, uint32_t h, std::vector<uint8_t> rgba);
     void capture_failed(const std::string& why);
+    void request_detach(const std::string& attachment);
     void request_instrument_stop(const std::string& id);
+    // The frame thread requests the close once, then draws and drains until
+    // the session states its end. A lazy workspace can have no session.
+    void begin_close(caliper_builder::End end);
+    bool closed() const;
     // Before the host's stores close; the destructor calls it too.
     void close();
 
-    // Reacts to an OS memory-pressure level transition: shrinks StepHistory
-    // and Metal shader caches on warning/critical, and stops active managed
-    // runs with a refusal diagnostic on critical. Safe from any thread.
-    void on_memory_pressure(MemoryPressureLevel level);
-
-    // Asks for the workspace to be opened, if it is not; never waits. Any thread.
+    // Asks for the workspace to be opened, if it is not; never waits. A refused
+    // open stays refused, thus a caller can run in each frame. Any thread.
     void ensure_open();
+    // The same for one action of the person or one command of a client. It also
+    // tries a refused open again: the reason can be gone by then.
+    void open_for_action();
     // Opens the workspace if needed and waits until the frame thread has
     // adopted it, at most `limit`. Any thread but the frame thread, where it
     // never waits. Null when it is not open (open_error() then says why, or it
@@ -401,7 +410,8 @@ public:
     // comes before the workspace is open opens it, the default workspace on
     // first use as wait_open() does, and goes to the queue once the frame
     // thread has adopted the session; when the workspace cannot be opened it
-    // answers command.not_available with the reason. GET /v0/approvals/{id}
+    // answers command.not_available with the reason, and the next command tries
+    // the open again. GET /v0/approvals/{id}
     // reads the last frame's cards and the registry's decisions.
     // After close() its commands answer command.shutdown. The app clears it
     // from the API before the session closes. Null without the builder.

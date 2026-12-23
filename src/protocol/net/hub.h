@@ -89,7 +89,6 @@
 // with Hub::respond() from any thread.
 #include "caliper/live_net.h"
 #include "protocol/base/machine_budget.h"
-#include "protocol/base/memory_pressure.h"
 #include "protocol/net/control_gate.h"
 #include "protocol/net/ws.h"
 
@@ -259,16 +258,11 @@ public:
     void run();
     // Any thread, and async-signal-safe: makes run() finish.
     void stop();
+    // App quit cannot wait for a remote viewer. A workspace change
+    // replaces only viewers and keeps the producer sockets and listener.
+    void abort();
+    void replace_viewers();
     bool stopping() const { return stop_.load(); }
-
-    // Any thread: requests that the hub thread evict ended sessions, drop
-    // unwatched idle channel snapshots, and trim series histories to
-    // CALIPER_NET_SERIES_RETAIN_MIN when system memory pressure rises.
-    void shrink_for_pressure();
-
-    // The hub's OS memory-pressure monitor (exposed so tests can drive
-    // notify_for_test() against a running hub).
-    caliper_host::MemoryPressureMonitor& memory_pressure_monitor();
 
     HubStats stats() const;            // any thread
 

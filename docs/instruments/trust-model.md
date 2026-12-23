@@ -86,8 +86,8 @@ The limits of best-effort containment apply with more force on an in-process wor
 Follow these rules in every host:
 
 - Keep job code as careful as any code that runs without protection.
-- Poll `cancelled()` frequently. The job system sets a flag and the worker determines when it can stop. An in-process host waits at most 5 s on Home or quit, then detaches the worker. On macOS, the instrument host allows 15 s for service and job cleanup. Incomplete cleanup then faults the instrument host and ends its process.
-- Make the object that you pass as `user` outlive the job. Cancel it and wait for it, with a bound, in `on_cleanup`.
+- Check `cancelled()` in the job loop. Caliper App must join each worker before it releases the instrument. A job that ignores cancellation can prevent cleanup.
+- Make the object that you pass as `user` outlive the job. Caliper App joins each worker before `on_cleanup`, thus you can release the object there.
 
 ## Blueprint-Based Instruments
 

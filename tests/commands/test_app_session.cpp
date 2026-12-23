@@ -48,7 +48,6 @@
 
 #include <nlohmann/json.hpp>
 
-#include <algorithm>
 #include <array>
 #include <atomic>
 #include <chrono>
@@ -204,7 +203,6 @@ struct FrameLoop {
             std::lock_guard<std::mutex> lock(m);
             activity.push_back({e, ob, d});
         };
-        h.critical_pressure = [this] { return jobs.critical_pressure(); };
         h.run_job = [this](const std::string& label, std::function<void()> fn) {
             return jobs.submit(label, std::move(fn)).refusal;
         };
@@ -249,6 +247,9 @@ struct FrameLoop {
         REQUIRE_MESSAGE(s != nullptr, session.open_error());
         return *s;
     }
+
+    // A closed job system refuses each new worker.
+    void close_jobs() { jobs.cancel_all_and_join(/*keep_finished=*/true); }
 
     void finish() {
         stop = true;
@@ -510,16 +511,16 @@ TEST_CASE("app session: a file job leaves the frame free for edits and preserves
     loop.finish();
 }
 
-TEST_CASE("app session: critical pressure refuses a workspace open and lets the session close") {
+TEST_CASE("app session: a refused worker refuses a workspace open and lets the session close") {
     TempDir t("refused-workspace");
     const std::string workspace = t.str("ws");
     FrameLoop loop;
-    loop.jobs.on_memory_pressure(caliper_host::MemoryPressureLevel::kCritical);
+    loop.close_jobs();
     loop.run(options(workspace));
 
     CHECK(loop.open_wait() == nullptr);
     CHECK_FALSE(loop.session.opening());
-    CHECK(loop.session.open_error().find("critical system memory pressure") != std::string::npos);
+    CHECK(loop.session.open_error().find("The job system is closed.") != std::string::npos);
     CHECK_FALSE(fs::exists(workspace));
     loop.finish();
 
@@ -529,70 +530,96 @@ TEST_CASE("app session: critical pressure refuses a workspace open and lets the 
     next.finish();
 }
 
-TEST_CASE("app session: critical pressure refuses queue workers and leaves the session usable") {
-    TempDir t("refused-worker");
-    const std::string workspace = t.str("ws");
-    FrameLoop loop;
-    loop.run(options(workspace));
-    cb::Session& s = loop.open();
-    REQUIRE(call(s, inv("blueprint.new", {{"title", "Draft"}})).ok);
-    loop.jobs.on_memory_pressure(caliper_host::MemoryPressureLevel::kCritical);
-
-    auto save_call = inv("instrument.save", {{"id", "unsaved"}});
-    save_call.id = "save-under-pressure";
-    auto save = s.queue().submit_following(std::move(save_call));
-    auto list = s.queue().submit_following(inv("piece.list"));
-    auto read = s.queue().submit(inv("blueprint.get"));
-    save.wait();
-    const auto refused_save = save.get();
-    CHECK(refused_save.id == "save-under-pressure");
-    CHECK(refused_save.error.code == "command.failed");
-    CHECK(refused_save.error.message.find("critical system memory pressure") != std::string::npos);
-    list.wait();
-    CHECK(list.get().error.code == "command.failed");
-    read.wait();
-    CHECK(read.get().ok);
-    CHECK_FALSE(fs::exists(fs::path(workspace) / "instruments" / "unsaved"));
-
-    const auto failures = call(s, inv("events.wait", {{"snapshot", true}, {"kinds", {"job"}}}));
-    REQUIRE(failures.ok);
-    const auto& jobs = failures.result.at("events");
-    CHECK(std::count_if(jobs.begin(), jobs.end(), [](const auto& job) {
-        return job.at("state") == "failed" && (job.at("command") == "piece.list" || job.at("command") == "instrument.save");
-    }) == 2);
-    loop.jobs.on_memory_pressure(caliper_host::MemoryPressureLevel::kNormal);
-    CHECK(call(s, inv("piece.list")).ok);
-    loop.finish();
-    CHECK(cb::Session::open(workspace).session != nullptr);
+TEST_CASE("app session: a workspace change waits for the earlier capture and seals the event stream") {
+    TempDir temp("capture-close");
+    AppSession app;
+    AppSession::Hooks hooks;
+    bool armed = false;
+    hooks.request_capture = [&] { armed = true; };
+    hooks.run_job = [](const auto&, auto work) { work(); return std::string(); };
+    auto opt = options(temp.str("ws"));
+    opt.max_per_frame = 1;  // Separate the capture and the close into distinct turns.
+    app.start(std::move(opt), std::move(hooks));
+    app.ensure_open();
+    app.frame();
+    REQUIRE(app.session());
+    auto& session = *app.session();
+    auto capture = session.queue().submit(inv("capture.frame"));
+    app.begin_close({cb::EndReason::normal, "The person changed the workspace."});
+    app.frame();
+    REQUIRE(armed);
+    CHECK_FALSE(app.closed());
+    app.capture_failed("The renderer stopped.");
+    app.frame();
+    CHECK_FALSE(capture.get().ok);
+    app.frame();
+    REQUIRE(app.closed());
+    const auto end = session.events().read(0, {{cb::EventKind::session}}, 1);
+    REQUIRE(end.events.size() == 1);
+    CHECK(end.events.front().fields.at("end") == "normal");
+    CHECK(end.events.front().fields.at("reason") == "The person changed the workspace.");
+    session.events().publish_frame(cb::AppEvent{});
+    CHECK(session.events().latest() == end.events.front().seq);
 }
 
-TEST_CASE("app session: an approved save reports a worker refusal through the job") {
-    TempDir t("refused-approval");
-    FrameLoop loop;
-    loop.run(options(t.str("ws")));
-    cb::Session& s = loop.open();
-    REQUIRE(call(s, inv("blueprint.new", {{"title", "Draft"}})).ok);
-    REQUIRE(call(s, inv("instrument.save", {{"id", "draft"}})).ok);
+TEST_CASE("app session: the session ends after the job worker returns") {
+    TempDir temp("host-close");
+    AppSession app;
+    AppSession::Hooks hooks;
+    bool requested = false, open = true;
+    cb::CommandQueue* queue = nullptr;
+    hooks.run_job = [](const auto&, auto work) { work(); return std::string(); };
+    hooks.stop_workers = [&] {
+        CHECK(queue->is_closing());
+        requested = true;
+    };
+    hooks.workers_pending = [&] { return open; };
+    app.start(options(temp.str("ws")), std::move(hooks));
+    app.ensure_open();
+    app.frame();
+    REQUIRE(app.session());
+    auto& events = app.session()->events();
+    queue = &app.session()->queue();
+    app.begin_close({cb::EndReason::shutdown, "Caliper App closed."});
+    CHECK_FALSE(requested);
+    app.frame();
+    CHECK(requested);
+    CHECK_FALSE(app.closed());
+    CHECK(events.read(0, {{cb::EventKind::session}}, 1).events.empty());
+    open = false;
+    app.frame();
+    CHECK(app.closed());
+    CHECK(events.read(0, {{cb::EventKind::session}}, 1).events.size() == 1);
+}
 
-    auto save_call = inv("instrument.save", {{"id", "draft"}, {"overwrite", true}}, cb::CommandOrigin::mcp);
-    save_call.id = "approved-save-under-pressure";
-    auto save = s.queue().submit(std::move(save_call));
-    const auto request = save.get();
-    REQUIRE(request.error.code == "command.needs_approval");
-    const auto& approval = request.approval;
-    REQUIRE_FALSE(approval.empty());
-    loop.jobs.on_memory_pressure(caliper_host::MemoryPressureLevel::kCritical);
-    auto decide = s.queue().approve(approval, true);
-    const auto decision = decide.get();
-    CHECK(decision.id == "approved-save-under-pressure");
-    CHECK(decision.error.code == "command.failed");
-    CHECK(s.registry().pending_approvals().empty());
-    const auto saved = s.queue().approval_outcome(approval);
-    REQUIRE(saved);
-    REQUIRE(saved->ok);
-    CHECK(saved->result.contains("job"));
-    CHECK(call(s, inv("blueprint.get")).ok);
-    loop.finish();
+TEST_CASE("app session: quit during a workspace open closes the session on adoption") {
+    TempDir temp("quit-open");
+    AppSession app;
+    AppSession::Hooks hooks;
+    std::function<void()> open;
+    hooks.run_job = [&](const auto&, auto work) { open = std::move(work); return std::string(); };
+    app.start(options(temp.str("ws")), std::move(hooks));
+    app.ensure_open();
+    app.begin_close({cb::EndReason::shutdown, "Caliper App closed."});
+    CHECK_FALSE(app.closed());
+    open();
+    CHECK_FALSE(app.closed());
+    app.frame();
+    REQUIRE(app.closed());
+    REQUIRE(app.session());
+    const auto end = app.session()->queue().end();
+    REQUIRE(end);
+    CHECK(end->reason == cb::EndReason::shutdown);
+}
+
+TEST_CASE("app session: a browser cannot end the workspace through the UI origin") {
+    TempDir temp("browser-close");
+    auto opened = cb::Session::open(temp.str("ws"));
+    REQUIRE(opened.session);
+    auto close = inv("session.close");
+    close.connection = "browser";
+    CHECK(opened.session->invoke(std::move(close)).error.code == "command.not_allowed");
+    CHECK_FALSE(opened.session->queue().end());
 }
 
 TEST_CASE("app session: shutdown answers waiting commands and closes the journal and the database") {
@@ -846,6 +873,109 @@ TEST_CASE("app session: a workspace that cannot be opened leaves the app running
     CHECK(lines[0][1] == activity_path(t.str("file")));
     CHECK(lines[0][2] == loop.session.open_error());
     CHECK(loop.err.str().find("[session] workspace not opened: " + t.str("file") + ": ") != std::string::npos);
+}
+
+TEST_CASE("app session: an action after a refused open tries the open again, and a frame does not") {
+    TempDir t("open-again");
+    bool host_jobs = true;
+    SUBCASE("A Host Job Opens the Workspace") {}
+    SUBCASE("A Thread of the Session Opens the Workspace") { host_jobs = false; }
+    auto other = cb::Session::open(t.str("ws"), {});
+    REQUIRE_MESSAGE(other.session, other.error.message);
+    write_text(t.str("script.jsonl"), "{\"name\": \"blueprint.new\", \"args\": {\"title\": \"From the Script\"}}\n");
+
+    // The frame thread owns the session, thus the test plays the frame loop itself.
+    caliper_host::JobSystem jobs;
+    std::ostringstream err;
+    std::vector<std::string> refusals;
+    std::vector<std::string> detached;
+    std::vector<std::string> stopped;
+    AppSession app;
+    AppSession::Hooks hooks;
+    hooks.err = &err;
+    hooks.log = [&](const std::string& event, const std::string&, const std::string& detail) {
+        if (event == "workspace not opened") refusals.push_back(detail);
+    };
+    hooks.detach = [&](const std::string& attachment) {
+        detached.push_back(attachment);
+        return true;
+    };
+    hooks.stop_instrument = [&](const std::string& id) {
+        stopped.push_back(id);
+        return true;
+    };
+    if (host_jobs)
+        hooks.run_job = [&jobs](const std::string& label, std::function<void()> fn) {
+            return jobs.submit(label, std::move(fn)).refusal;
+        };
+    AppSession::Options o = options(t.str("ws"));
+    o.script = t.str("script.jsonl");
+    o.results = t.str("results.jsonl");
+    app.start(o, hooks);
+    // Runs frames until no open is in progress and a frame has taken its result.
+    const auto settle = [&app] {
+        while (app.opening()) app.frame();
+        app.frame();
+    };
+    const auto gateway = app.command_gateway();
+    const auto command = [&](const std::string& id) {
+        caliper_api::CommandRequest r;
+        r.id = id;
+        r.name = "blueprint.new";
+        r.args = R"({"title": "Demo"})";
+        r.origin = "api";
+        auto pending = gateway->submit(r);
+        while (!pending->ready()) app.frame();
+        return json::parse(pending->envelope());
+    };
+
+    app.frame();
+    app.frame();
+    settle();
+    REQUIRE(refusals.size() == 1);
+    CHECK(refusals[0].find("Another session") != std::string::npos);
+    const std::string script_result = read_text(t.str("results.jsonl"));
+    CHECK_FALSE(script_result.empty());
+    CHECK_FALSE(app.script_running());
+
+    // Each action makes one new try, and its answer is the result of that try.
+    const json refused = command("api-1");
+    settle();
+    CHECK(refused["error"]["code"] == "command.not_available");
+    CHECK(refusals.size() == 2);
+    // The frames between two actions make none.
+    for (int i = 0; i < 4; ++i) {
+        app.frame();
+        CHECK_FALSE(app.opening());
+    }
+    CHECK(refusals.size() == 2);
+
+    // Detach and Stop need no workspace, thus they also act when the new try is refused.
+    app.request_detach("first");
+    app.request_instrument_stop("hung");
+    settle();
+    CHECK(refusals.size() == 3);
+    CHECK(detached == std::vector<std::string>{"first"});
+    CHECK(stopped == std::vector<std::string>{"hung"});
+
+    other.session.reset();
+    for (int i = 0; i < 4; ++i) {
+        app.frame();
+        CHECK_FALSE(app.opening());
+    }
+    CHECK(app.session() == nullptr);
+    const json opened = command("api-2");
+    CHECK_MESSAGE(opened["ok"] == true, opened.dump());
+    CHECK(app.session() != nullptr);
+    CHECK(app.open_error().empty());
+    settle();
+    CHECK(refusals.size() <= 3);
+    // A request that ended with the refusal does not run again in the open workspace.
+    CHECK(detached.size() == 1);
+    CHECK(stopped.size() == 1);
+    // The script already gave its result. The close joins its thread.
+    app.close();
+    CHECK(read_text(t.str("results.jsonl")) == script_result);
 }
 
 TEST_CASE("app session: the command script runs through the queue and writes each result") {
@@ -2340,6 +2470,70 @@ TEST_CASE("app session: the run control turns CONTROLS and action results into r
     CHECK(rec.fields()[8] == json{{"change", "attach"}, {"attached", false}, {"script", "train.py"}});
 }
 
+TEST_CASE("app session: Detach from either window ends the current attachment once") {
+    TempDir t("detach");
+    FakeLink link;
+    AppSession app;
+    AppSession::Hooks hooks;
+    hooks.run_job = [](const auto&, auto work) { work(); return std::string(); };
+    hooks.detach = [&](const std::string& attachment) {
+        if (!link.is_attached || attachment != link.session) return false;
+        link.is_attached = false;
+        return true;
+    };
+    app.set_run_link(&link);
+    app.start(options(t.str("ws")), std::move(hooks));
+    app.ensure_open();
+    app.frame();
+    REQUIRE(app.session());
+    auto& s = *app.session();
+    const auto submit = [&](cb::CommandInvocation request) {
+        auto reply = s.queue().submit(std::move(request));
+        app.frame();
+        return reply.get();
+    };
+    const auto request = [&](cb::CommandOrigin origin) {
+        return inv("app.detach", {{"attachment", link.session}}, origin);
+    };
+    for (const auto origin : {cb::CommandOrigin::agent, cb::CommandOrigin::mcp, cb::CommandOrigin::viewer,
+                              cb::CommandOrigin::api})
+        CHECK(submit(request(origin)).error.code == "command.not_allowed");
+    auto browser = request(cb::CommandOrigin::ui);
+    browser.client = "browser";
+    CHECK(submit(browser).error.code == "command.not_allowed");
+    browser.connection = "browser-session";
+    link.session = "replacement";
+    CHECK(submit(browser).error.code == cb::kRunNotAttached);
+    REQUIRE(link.is_attached);
+    const auto cursor = s.events().latest();
+    browser.args["attachment"] = link.session;
+    REQUIRE(submit(browser).result == json{{"detached", true}, {"end", "normal"}});
+    CHECK_FALSE(link.is_attached);
+    link.is_attached = true;
+    app.frame();
+    app.request_detach(link.session);
+    app.frame();
+    CHECK_FALSE(link.is_attached);
+    app.frame();
+    CHECK(link.sent.empty());
+    unsigned ends = 0;
+    for (const auto& e : s.events().read(cursor, {{cb::EventKind::run}}, 16).events) {
+        if (e.fields.value("attached", true)) continue;
+        CHECK(e.origin == "ui");
+        CHECK(e.fields.at("end") == "normal");
+        ++ends;
+    }
+    CHECK(ends == 2);
+    app.close();
+    const auto journal = cb::read_journal(t.str("ws") + "/journal/commands.jsonl");
+    REQUIRE(journal.error.ok());
+    REQUIRE(journal.events.size() >= 2);
+    CHECK(journal.events.back().name == "app.detach");
+    CHECK(journal.events.back().ok);
+    CHECK(journal.events[journal.events.size() - 2].ok);
+    CHECK(journal.events[journal.events.size() - 2].name == "app.detach");
+}
+
 TEST_CASE("app session: the session holds the app's run control, and the run commands act through it") {
     TempDir t("run");
     FakeLink link;   // outlives the frame loop, which reads it until it stops
@@ -2429,7 +2623,9 @@ TEST_CASE("app session: the run bar shows why the command layer refused a click"
     app.submit_run_control("pause", "", {}, 0, false);
     frames_until(app, shown);
     CHECK(std::get<2>(link.next_refusal()) == app.open_error());
+    // The second click tries the open again, and the bar shows the reason of that try.
     app.submit_run_control("pause", "", {}, 0, false);
+    frames_until(app, shown);
     CHECK(std::get<2>(link.next_refusal()) == app.open_error());
     app.close();
 }

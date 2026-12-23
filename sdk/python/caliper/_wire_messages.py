@@ -29,8 +29,9 @@ ROLE_HUB = _f.ROLE_HUB
 ROLE_PRODUCER = _f.ROLE_PRODUCER
 ROLE_VIEWER = _f.ROLE_VIEWER
 SERIES_MAX_VALUES = _f.SERIES_MAX_VALUES
-SESSION_ENDED = _f.SESSION_ENDED
-SESSION_LIVE = _f.SESSION_LIVE
+RUN_ENDED = _f.RUN_ENDED
+RUN_LOST = _f.RUN_LOST
+RUN_LIVE = _f.RUN_LIVE
 Section = _f.Section
 _Msg = _f._Msg
 _bad = _f._bad
@@ -185,7 +186,10 @@ class Sessions(_Msg):
     def from_frame(cls, f):
         def ok(v):
             return isinstance(v, list) and all(
-                _identity(s) and s.get("state") in (SESSION_LIVE, SESSION_ENDED)
+                _identity(s) and (
+                    (s.get("state") == RUN_LIVE and "end" not in s)
+                    or (s.get("state") == RUN_ENDED and ("end" not in s or isinstance(s["end"], str)))
+                    or (s.get("state") == RUN_LOST and s.get("end") == RUN_LOST))
                 and _uint(s.get("views"))
                 and (s.get("recording") is None or _recording_ref(s["recording"]))   # 3.2 draft
                 for s in v)

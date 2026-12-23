@@ -32,6 +32,9 @@
 
 namespace caliper_builder {
 
+// Both a command and workspace teardown use the run.stop default.
+inline constexpr double kRunStopAfterSeconds = 10.0;
+
 // The id of the person's own attached script in run.list and in the argument
 // `run`: a script that the runner did not start.
 inline constexpr const char* kUserRunId = "user";

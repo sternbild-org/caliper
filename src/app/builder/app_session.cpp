@@ -4,8 +4,6 @@
 #include "protocol/caliper_codes.gen.h"
 #include "protocol/env_gen.h"
 
-#include "compute/gfx/backend_caches.h"
-
 #if CALIPER_WITH_BUILDER
 #include "app/api/session_gateway.h"
 #include "app/api/snapshot_encoder.h"
@@ -463,11 +461,21 @@ void AppRunControl::feed_interventions(const json& interventions, const json& st
     applied_ = std::move(now);
 }
 
-void AppRunControl::feed(cb::EventSink& sink) {
+void AppRunControl::feed(cb::EventSink& sink, bool detached_by_user) {
     const bool attached = link_ && link_->attached();
     const std::string script = attached ? link_->script() : std::string();
     if (attached != attached_ || (attached && script != script_)) {
-        push_run(sink, json{{"change", "attach"}, {"attached", attached}, {"script", attached ? script : script_}});
+        json fields{{"change", "attach"}, {"attached", attached}, {"script", attached ? script : script_}};
+        if (detached_by_user) {
+            cb::Event event;
+            event.kind = cb::EventKind::run;
+            event.origin = "ui";
+            fields["end"] = "normal";
+            event.fields = std::move(fields);
+            sink.push(std::move(event));
+        } else {
+            push_run(sink, std::move(fields));
+        }
         if (attached_ && !attached) {   // what the script applied stays known for its return
             dropped_script_ = script_;
             dropped_ = std::move(applied_);
@@ -535,21 +543,17 @@ struct AppSession::Impl {
         std::string event, object, detail;
     };
 
-    Impl() : pressure_monitor(std::make_unique<MemoryPressureMonitor>()) {
-        pressure_sub_id = pressure_monitor->subscribe([this](MemoryPressureLevel level) {
-            on_memory_pressure(level);
-        });
-    }
-
-    ~Impl() {
-        stop_pressure_monitor();
-    }
-
     // SessionHost for the session, alive while the session holds it.
     struct HostBinding final : cb::SessionHost {
         Impl* im;
         explicit HostBinding(Impl* i) : im(i) {}
         cb::CommandOutput app_info() override { return im->app_info(); }
+        cb::CommandOutput app_detach(const std::string& attachment) override {
+            if (!im->hooks.detach || !im->hooks.detach(attachment))
+                return failed(cb::kRunNotAttached, "The requested script is no longer attached.");
+            im->run_ctl.feed(im->session->events(), true);
+            return cb::CommandOutput::ok({{"detached", true}, {"end", "normal"}});
+        }
         cb::CommandOutput app_stop_instrument(const std::string& id) override {
             if (!im->hooks.stop_instrument || !im->hooks.stop_instrument(id))
                 return failed(caliper_codes::kCommandNotAvailable, "This instrument has no active process.", "args.id");
@@ -594,6 +598,7 @@ struct AppSession::Impl {
     std::condition_variable cv;
     bool started = false;
     State state = State::idle;
+    std::optional<cb::End> close_request;
     std::unique_ptr<cb::Session> opened;    // made on the worker, not adopted yet
     std::unique_ptr<cb::Session> session;   // adopted by the frame thread
     std::string error;
@@ -601,9 +606,9 @@ struct AppSession::Impl {
     double open_ms = 0.0;
     bool failure_reported = false;
     int in_flight = 0;   // worker jobs that make or use the session
+    std::thread open_worker;   // The single workspace open without a host job system.
     std::shared_ptr<HostBinding> binding;
     AppRunControl run_ctl;   // the session's run control from its adoption until close()
-    std::vector<MemoryPressureLevel> opening_pressure;  // under m until adoption
     std::atomic<cb::ModelRunner*> runner{nullptr};   // the session's model runner from its adoption until close()
     std::atomic<cb::ProgramHost*> program_host{nullptr};   // the hosts of GPU programs and draw halves, likewise
     std::atomic<cb::DrawStatusHost*> draw_host{nullptr};
@@ -639,23 +644,6 @@ struct AppSession::Impl {
     std::atomic<bool> script_on{false};
 
     std::mutex err_m;
-    std::mutex pressure_mu;
-    std::unique_ptr<MemoryPressureMonitor> pressure_monitor;
-    uint64_t pressure_sub_id = 0;
-
-    void stop_pressure_monitor() {
-        std::unique_ptr<MemoryPressureMonitor> mon;
-        {
-            std::lock_guard<std::mutex> lock(pressure_mu);
-            if (pressure_monitor && pressure_sub_id != 0) {
-                pressure_monitor->unsubscribe(pressure_sub_id);
-                pressure_sub_id = 0;
-            }
-            mon = std::move(pressure_monitor);
-        }
-        mon.reset();
-    }
-
     void queue_activity_log(std::string event, std::string object, std::string detail) {
         std::lock_guard<std::mutex> lock(lines_m);
         activity_logs.push_back({std::move(event), std::move(object), std::move(detail)});
@@ -673,59 +661,6 @@ struct AppSession::Impl {
         }
     };
 
-    void on_memory_pressure(MemoryPressureLevel level) {
-        std::lock_guard<std::mutex> lock(m);
-        if (state == State::closed) return;
-        // The monitor can run on any thread. Submit while the session is still attached.
-        if (state == State::ready) {
-            post_pressure(*session, level);
-        } else {
-            // Until adoption the workspace has no queue. Preserve transitions in order.
-            opening_pressure.push_back(level);
-        }
-    }
-
-    void post_pressure(cb::Session& s, MemoryPressureLevel level) {
-        s.queue().post_reply([this, &s, level] { apply_pressure(s, level); });
-    }
-
-    void apply_pressure(cb::Session& s, MemoryPressureLevel level) {
-        if (level == MemoryPressureLevel::kNormal) {
-            // The step history refills the series that the pressure cut.
-            s.history().resume_after_pressure();
-            return;
-        }
-        s.history().shrink_for_pressure();
-        caliper_gfx::shrink_backend_caches();
-        if (level == MemoryPressureLevel::kWarning) {
-            say("system memory pressure warning: shrank step history and shader caches");
-            queue_activity_log("memory pressure", "caches", "warning: shrank caches");
-            return;
-        }
-
-        // kCritical: shrink caches (done above), refuse/stop active managed runs,
-        // and emit a clear diagnostic.
-        say("critical system memory pressure: shrank caches and refusing active managed runs");
-        queue_activity_log("memory pressure", "system", "refused: critical system memory pressure");
-        if (cb::ModelRunner* r = runner.load(std::memory_order_acquire)) {
-            const std::vector<cb::RunEntry> runs = r->list();
-            for (const cb::RunEntry& entry : runs) {
-                if (!entry.managed || entry.stopping) continue;
-                if (entry.state != "running" && entry.state != "starting" && entry.state != "paused" && entry.state != "finished") continue;
-                cb::RunEntry stopped;
-                const cb::Error err = r->stop(entry.id, 2.0, &stopped);
-                if (err.ok()) {
-                    say("critical system memory pressure: refused managed run " + entry.id + "; stopping it");
-                    queue_activity_log("memory pressure", entry.id,
-                                       "refused: stopped due to critical system memory pressure");
-                } else {
-                    say("critical system memory pressure: failed to stop managed run " + entry.id + ": " +
-                        err.message);
-                }
-            }
-        }
-    }
-
     void say(const std::string& line) {
         std::lock_guard<std::mutex> lock(err_m);
         if (!hooks.err) {
@@ -741,22 +676,31 @@ struct AppSession::Impl {
 
     std::string run(const std::string& label, std::function<void()> fn) {
         if (hooks.run_job) return hooks.run_job(label, std::move(fn));
-        std::thread thread;
         try {
-            thread = std::thread(std::move(fn));
+            // The worker of a refused open takes m before it returns, thus its join comes first.
+            if (open_worker.joinable()) open_worker.join();
+            // The worker reports its return under m. Publish its handle first.
+            std::lock_guard<std::mutex> lock(m);
+            open_worker = std::thread(std::move(fn));
         } catch (const std::system_error&) {
             return "The job could not start a worker thread.";
         }
-        thread.detach();
         return {};
     }
 
     // ---- opening ---------------------------------------------------------
 
-    void ensure_open() {
+    // Only an action tries a refused open again. A caller that runs in each frame gives false.
+    void ensure_open(bool action = false) {
         {
             std::lock_guard<std::mutex> lock(m);
-            if (!started || state != State::idle) return;
+            if (!started || close_request) return;
+            if (action && state == State::failed) {
+                state = State::idle;
+                error.clear();
+                failure_reported = false;
+            }
+            if (state != State::idle) return;
             state = State::opening;
             ++in_flight;
         }
@@ -765,6 +709,7 @@ struct AppSession::Impl {
             const auto t0 = Clock::now();
             // Release the previous workspace lock before opening even the same folder again.
             if (previous) {
+                // The constructor already closed its queue with the reason of the workspace change.
                 previous->close();
                 for (auto& item : previous->impl_->activity_logs)
                     queue_activity_log(std::move(item.event), std::move(item.object), std::move(item.detail));
@@ -772,7 +717,6 @@ struct AppSession::Impl {
             }
             cb::SessionOptions so;
             so.events = opt.events;
-            so.critical_pressure = hooks.critical_pressure;
             so.scope_instrument_evaluations = true;
             so.on_instruments_changed = [this] {
                 instruments_saved.fetch_add(1, std::memory_order_acq_rel);
@@ -830,9 +774,10 @@ struct AppSession::Impl {
             }
         }
         if (!why.empty()) {
+            if (close_request && hooks.stop_workers) std::exchange(hooks.stop_workers, {})();
             say("workspace not opened: " + opt.workspace + ": " + why);
             log("workspace not opened", shown_path(opt.workspace), why);
-            if (!opt.script.empty()) {
+            if (script_on.load()) {
                 write_results_failure("the workspace could not be opened: " + why);
                 script_on.store(false);
             }
@@ -859,9 +804,8 @@ struct AppSession::Impl {
         {
             std::lock_guard<std::mutex> lock(m);
             session = std::move(s);
-            for (auto level : opening_pressure) post_pressure(*session, level);
-            opening_pressure.clear();
             state = State::ready;
+            if (close_request) submit_close();
             cv.notify_all();
         }
         char took[32];
@@ -873,7 +817,8 @@ struct AppSession::Impl {
             say(allow_all + ", as saved in agent-permissions.json");
             log("allow all", allow_all, "");
         }
-        if (!opt.script.empty()) script = std::thread([this, raw] { run_script(*raw); });
+        // After a refused open the script has its result already.
+        if (script_on.load() && !close_request) script = std::thread([this, raw] { run_script(*raw); });
     }
 
     // ---- the frame loop ----------------------------------------------------
@@ -970,6 +915,7 @@ struct AppSession::Impl {
         }
     }
 
+    std::optional<std::string> requested_detach;
     std::set<std::string> requested_stops;
     // A command of the run bar, from the click to its result.
     struct RunBarControl {
@@ -1025,6 +971,14 @@ struct AppSession::Impl {
             std::lock_guard<std::mutex> lock(m);
             if (state == State::ready) s = session.get();
         }
+        if (s && close_request) {
+            // The barrier of an earlier capture still needs its readback.
+            // Each worker posts its reply through this same drain.
+            pump(*s);
+            note_run_controls();
+            flush_lines();
+            return;
+        }
         if (s) run_ctl.feed(s->events());
         // A change of agent-permissions.json on disk shows in Settings, the
         // chat header, the banner and the status bar from this frame on.
@@ -1033,12 +987,26 @@ struct AppSession::Impl {
             if (const std::string why = open_failure(); !why.empty()) {
                 for (const auto& control : opening_controls) refuse_run_control(control, why);
                 opening_controls.clear();
+                // Detach and Stop act on the app itself, thus they also work without a session.
+                if (auto attachment = std::exchange(requested_detach, {}); attachment && hooks.detach)
+                    hooks.detach(*attachment);
+                for (const auto& id : std::exchange(requested_stops, {}))
+                    if (hooks.stop_instrument) hooks.stop_instrument(id);
             }
             return;
         }
         for (auto& control : opening_controls) send_run_control(*s, std::move(control));
         opening_controls.clear();
         s->reconcile_hosts();
+        if (requested_detach) {
+            cb::CommandInvocation invocation;
+            invocation.name = "app.detach";
+            invocation.origin = cb::CommandOrigin::ui;
+            invocation.args = json::object();
+            if (!requested_detach->empty()) invocation.args["attachment"] = *requested_detach;
+            s->queue().submit(std::move(invocation));
+            requested_detach.reset();
+        }
         for (const auto& id : requested_stops) {
             cb::CommandInvocation invocation;
             invocation.name = "app.stop_instrument";
@@ -1236,8 +1204,27 @@ struct AppSession::Impl {
 
     // ---- shutdown ----------------------------------------------------------
 
-    void detach() {
-        stop_pressure_monitor();
+    // Called with m held at the request or at adoption, whichever comes last.
+    void submit_close() {
+        auto& steps = session->queue().close_steps();
+        // The queue closes admission before either set of workers can stop.
+        steps.cancel = [commands = std::move(steps.cancel), stop = hooks.stop_workers](
+                           const cb::DrainToken& token, const cb::End& end) {
+            if (commands) commands(token, end);
+            if (stop) stop();
+        };
+        steps.open = [commands = std::move(steps.open), pending = hooks.workers_pending] {
+            return (commands && commands()) || (pending && pending());
+        };
+        cb::CommandInvocation command;
+        command.name = "session.close";
+        command.origin = cb::CommandOrigin::ui;
+        command.args = {{"end", cb::end_reason_name(close_request->reason)}, {"reason", close_request->message}};
+        session->queue().submit(std::move(command));
+    }
+
+    // `end` is the reason that the session event gives to each reader.
+    void detach(cb::End end) {
         // Commands the API still holds answer command.shutdown from now on.
         std::shared_ptr<GatewayCore> current_gateway;
         {
@@ -1260,21 +1247,17 @@ struct AppSession::Impl {
             s = session.get();
             cv.notify_all();
         }
-        // Shutdown cancels queued work and drains job replies before the
-        // workspace releases its store or the script leaves its wait.
-        if (s) s->queue().shutdown();
+        // The close requests the end of each job and drains the replies before
+        // the workspace releases its store or the script leaves its wait.
+        if (s) s->queue().shutdown(std::move(end));
         if (script.joinable()) script.join();
         script_on.store(false);
         {
             std::unique_lock<std::mutex> lock(m);
-            if (in_flight > 0 && !cv.wait_for(lock, std::chrono::milliseconds(500), [&] { return in_flight == 0; })) {
-                lock.unlock();
-                say("waiting for the workspace's worker to finish");
-                lock.lock();
-            }
             cv.wait(lock, [&] { return in_flight == 0; });
             if (!session && opened) session = std::move(opened);
         }
+        if (open_worker.joinable()) open_worker.join();
         if (session) {
             session->set_host(nullptr);
             session->set_run_control(nullptr);
@@ -1285,8 +1268,8 @@ struct AppSession::Impl {
         binding.reset();
     }
 
-    void close() {
-        detach();
+    void close(cb::End end) {
+        detach(std::move(end));
         if (session) {
             session->close();
             session.reset();
@@ -1306,10 +1289,7 @@ std::string shutdown_envelope(const std::string& id) {
 class AppCommand final : public caliper_api::PendingCommand {
 public:
     AppCommand(std::shared_ptr<GatewayCore> core, cb::CommandInvocation inv)
-        : core_(std::move(core)), inv_(std::move(inv)),
-          follow_(inv_.name == "events.wait" && cb::is_event_follow(inv_.args)) {}
-
-    bool follows_events() const override { return follow_; }
+        : core_(std::move(core)), inv_(std::move(inv)) {}
 
     bool ready() override {
         std::lock_guard<std::mutex> lock(m_);
@@ -1339,7 +1319,6 @@ private:
     std::mutex m_;
     std::shared_ptr<GatewayCore> core_;
     cb::CommandInvocation inv_;
-    const bool follow_;
     std::unique_ptr<caliper_api::PendingCommand> inner_;
 };
 
@@ -1362,7 +1341,7 @@ public:
         {
             std::lock_guard<std::mutex> lock(core_->m);
             if (!core_->im) return caliper_api::ready_command(shutdown_envelope(r.invocation.id));
-            core_->im->ensure_open();
+            core_->im->ensure_open(/*action=*/true);
         }
         auto cmd = std::make_unique<AppCommand>(core_, std::move(r.invocation));
         cmd->ready();   // to the queue now when the session is there
@@ -1403,7 +1382,7 @@ private:
 }  // namespace
 
 AppSession::AppSession(std::unique_ptr<AppSession> previous) : impl_(std::make_unique<Impl>()) {
-    if (previous) previous->impl_->detach();
+    if (previous) previous->impl_->detach(cb::End(cb::EndReason::normal, "The person closed the workspace."));
     impl_->previous = std::move(previous);
 }
 
@@ -1430,9 +1409,14 @@ void AppSession::start(Options options, Hooks hooks) {
 
 void AppSession::frame() { impl_->frame(); }
 
+void AppSession::request_detach(const std::string& attachment) {
+    impl_->requested_detach = attachment;
+    open_for_action();
+}
+
 void AppSession::request_instrument_stop(const std::string& id) {
     impl_->requested_stops.insert(id);
-    ensure_open();
+    open_for_action();
 }
 
 void AppSession::capture_ready(uint32_t w, uint32_t h, std::vector<uint8_t> rgba) {
@@ -1451,14 +1435,42 @@ void AppSession::capture_failed(const std::string& why) {
     im.cap_why = why;
 }
 
+void AppSession::begin_close(cb::End end) {
+    auto& im = *impl_;
+    std::unique_lock<std::mutex> lock(im.m);
+    if (im.close_request || im.state == Impl::State::closed) return;
+    im.close_request = std::move(end);
+    if (im.state == Impl::State::ready) {
+        im.submit_close();
+    } else if (im.state == Impl::State::idle || im.state == Impl::State::failed) {
+        // No queue exists. An open in progress takes this step at adoption.
+        auto stop = std::move(im.hooks.stop_workers);
+        lock.unlock();
+        if (stop) stop();
+    }
+}
+
+bool AppSession::closed() const {
+    auto& im = *impl_;
+    std::lock_guard<std::mutex> lock(im.m);
+    if (im.state == Impl::State::closed) return true;
+    if (!im.close_request || im.in_flight || im.state == Impl::State::opened) return false;
+    if (!im.session) {
+        if (im.state == Impl::State::failed && im.hooks.stop_workers) return false;
+        return !im.hooks.workers_pending || !im.hooks.workers_pending();
+    }
+    return im.session->queue().is_shut_down();
+}
+
 void AppSession::close() {
-    impl_->close();
+    impl_->close(cb::End(cb::EndReason::shutdown, "Caliper App closed."));
     if (std::this_thread::get_id() == impl_->frame_thread) impl_->flush_lines();
 }
 
-void AppSession::on_memory_pressure(MemoryPressureLevel level) { impl_->on_memory_pressure(level); }
 
 void AppSession::ensure_open() { impl_->ensure_open(); }
+
+void AppSession::open_for_action() { impl_->ensure_open(/*action=*/true); }
 
 caliper_builder::Session* AppSession::wait_open(std::chrono::milliseconds limit) {
     Impl& im = *impl_;
@@ -1546,7 +1558,7 @@ void AppSession::submit_run_control(const std::string& op, const std::string& na
         impl_->send_run_control(*s, std::move(control));
         return;
     }
-    ensure_open();
+    open_for_action();
     if (opening()) {
         impl_->opening_controls.push_back(std::move(control));
         return;
@@ -1729,32 +1741,9 @@ bool permission_notice_act(caliper_builder::Session& s, std::size_t line, const 
 // Without the builder there is no session: a chosen workspace and a command
 // script are reported once, and the rest does nothing.
 struct AppSession::Impl {
+    std::function<bool(const std::string&)> detach;
     std::function<bool(const std::string&)> stop_instrument;
     Options opt;
-    std::unique_ptr<MemoryPressureMonitor> pressure_monitor;
-    uint64_t pressure_sub_id = 0;
-
-    Impl() : pressure_monitor(std::make_unique<MemoryPressureMonitor>()) {
-        pressure_sub_id = pressure_monitor->subscribe([this](MemoryPressureLevel level) {
-            on_memory_pressure(level);
-        });
-    }
-
-    ~Impl() {
-        if (pressure_monitor && pressure_sub_id != 0) {
-            pressure_monitor->unsubscribe(pressure_sub_id);
-            pressure_sub_id = 0;
-        }
-        pressure_monitor.reset();
-    }
-
-    void on_memory_pressure(MemoryPressureLevel level) {
-        if (level == MemoryPressureLevel::kNormal) return;
-        caliper_gfx::shrink_backend_caches();
-        if (level == MemoryPressureLevel::kCritical) {
-            caliper_host::StderrLine() << "[session] critical system memory pressure: shrank caches";
-        }
-    }
 };
 
 AppSession::AppSession(std::unique_ptr<AppSession>) : impl_(std::make_unique<Impl>()) {}
@@ -1762,6 +1751,7 @@ AppSession::~AppSession() = default;
 
 void AppSession::start(Options options, Hooks hooks) {
     impl_->opt = std::move(options);
+    impl_->detach = std::move(hooks.detach);
     impl_->stop_instrument = std::move(hooks.stop_instrument);
     if (!impl_->opt.chosen && impl_->opt.script.empty()) return;
     const std::string why = "the builder is not in this build";
@@ -1771,21 +1761,20 @@ void AppSession::start(Options options, Hooks hooks) {
 }
 
 void AppSession::frame() {}
+void AppSession::request_detach(const std::string& attachment) {
+    if (impl_->detach) impl_->detach(attachment);
+}
 void AppSession::request_instrument_stop(const std::string& id) {
     // This build has no command registry.
     if (impl_->stop_instrument) impl_->stop_instrument(id);
 }
 void AppSession::capture_ready(uint32_t, uint32_t, std::vector<uint8_t>) {}
 void AppSession::capture_failed(const std::string&) {}
-void AppSession::close() {
-    if (impl_->pressure_monitor && impl_->pressure_sub_id != 0) {
-        impl_->pressure_monitor->unsubscribe(impl_->pressure_sub_id);
-        impl_->pressure_sub_id = 0;
-    }
-    impl_->pressure_monitor.reset();
-}
-void AppSession::on_memory_pressure(MemoryPressureLevel level) { impl_->on_memory_pressure(level); }
+void AppSession::begin_close(caliper_builder::End) {}
+bool AppSession::closed() const { return true; }
+void AppSession::close() {}
 void AppSession::ensure_open() {}
+void AppSession::open_for_action() {}
 caliper_builder::Session* AppSession::wait_open(std::chrono::milliseconds) { return nullptr; }
 caliper_builder::Session* AppSession::session() { return nullptr; }
 bool AppSession::opening() const { return false; }

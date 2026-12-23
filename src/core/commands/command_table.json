@@ -211,6 +211,52 @@
       "summary": "Opens an instrument by its manifest id. An attached live session stays attached. A separate process reports PENDING until its first frame. After a process fault, this command starts a new process and loads the library again. A workspace blueprint opens with instrument.open from the caller's origin. If the open requires approval to replace unsaved changes, the status is PENDING_APPROVAL. The note explains how to check the result. If the person denies the open, the app keeps the current page."
     },
     {
+      "agents": false,
+      "args": {
+        "additionalProperties": false,
+        "properties": {
+          "attachment": {
+            "description": "The attachment ID from the app event.",
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [],
+        "type": "object"
+      },
+      "brief": "Ends the app's attachment to a script.",
+      "destructive": false,
+      "effect": "change",
+      "examples": [
+        {}
+      ],
+      "frame_thread": true,
+      "mutates": false,
+      "name": "app.detach",
+      "result": {
+        "additionalProperties": false,
+        "properties": {
+          "detached": {
+            "description": "True after the app releases the attachment.",
+            "type": "boolean"
+          },
+          "end": {
+            "description": "The end reason of the attachment.",
+            "enum": [
+              "normal"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "detached",
+          "end"
+        ],
+        "type": "object"
+      },
+      "summary": "Detaches the app from the script. The script continues and its run stays in the history. Only the app window and the browser session can detach. The optional attachment ID protects a new attachment from a late request."
+    },
+    {
       "agents": true,
       "args": {
         "additionalProperties": false,
@@ -10240,6 +10286,11 @@
                     "description": "Refusal code.",
                     "type": "string"
                   },
+                  "job": {
+                    "description": "ID of the job that holds the resource for a busy command.",
+                    "minimum": 1,
+                    "type": "integer"
+                  },
                   "message": {
                     "description": "Reason for the failure.",
                     "type": "string"
@@ -14450,11 +14501,12 @@
                 "cursor",
                 "chat",
                 "job",
-                "app"
+                "app",
+                "session"
               ],
               "type": "string"
             },
-            "maxItems": 12,
+            "maxItems": 13,
             "minItems": 1,
             "type": "array"
           },
@@ -14580,6 +14632,19 @@
                 },
                 "control": {
                   "description": "control: the control's id.",
+                  "type": "string"
+                },
+                "end": {
+                  "description": "Why the job, managed run or session ended. Empty before the end of a job.",
+                  "enum": [
+                    "",
+                    "normal",
+                    "cancelled",
+                    "shutdown",
+                    "replaced",
+                    "error",
+                    "lost"
+                  ],
                   "type": "string"
                 },
                 "entities": {
@@ -14715,7 +14780,8 @@
                     "cursor",
                     "chat",
                     "job",
-                    "app"
+                    "app",
+                    "session"
                   ],
                   "type": "string"
                 },
@@ -14755,6 +14821,7 @@
                     "agent",
                     "mcp",
                     "api",
+                    "viewer",
                     "script"
                   ],
                   "type": "string"
@@ -14838,7 +14905,7 @@
                   "type": "number"
                 },
                 "reason": {
-                  "description": "Cause of failure, denial or cancellation. Empty for other states.",
+                  "description": "Cause of failure, denial, cancellation or session end. Empty for other states.",
                   "type": "string"
                 },
                 "replacement": {
@@ -22664,6 +22731,65 @@
       "args": {
         "additionalProperties": false,
         "properties": {
+          "sha256": {
+            "description": "The 64-character lowercase hexadecimal SHA-256 hash of the reviewed piece or program.",
+            "pattern": "^[0-9a-f]{64}$",
+            "type": "string"
+          },
+          "target": {
+            "description": "The reviewed program target as program:<id>.",
+            "pattern": "^program:[a-z][a-z0-9_-]{0,63}$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "target",
+          "sha256"
+        ],
+        "type": "object"
+      },
+      "brief": "Approves a reviewed piece or program hash in a foreign blueprint.",
+      "destructive": false,
+      "effect": "edit",
+      "examples": [
+        {
+          "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "target": "program:demo"
+        }
+      ],
+      "frame_thread": false,
+      "mutates": true,
+      "name": "provenance.approve",
+      "result": {
+        "additionalProperties": false,
+        "properties": {
+          "approved": {
+            "description": "Whether the target hash is approved.",
+            "type": "boolean"
+          },
+          "sha256": {
+            "description": "The approved SHA-256 hash.",
+            "type": "string"
+          },
+          "target": {
+            "description": "The approved program target.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "approved",
+          "target",
+          "sha256"
+        ],
+        "type": "object"
+      },
+      "summary": "Records the person's approval of one program of the open foreign blueprint, as the Approve piece button of its review card does. The entry of provenance.reviewed for the target gets the hash, and the program runs only while its source has that hash. The approval is one undo step. For a blueprint that is not foreign it changes nothing. Only the person's own UI sends it."
+    },
+    {
+      "agents": false,
+      "args": {
+        "additionalProperties": false,
+        "properties": {
           "approval": {
             "description": "The card's approval id, as command.needs_approval gives it.",
             "pattern": "^[A-Za-z0-9._:-]{1,128}$",
@@ -23400,6 +23526,52 @@
         "type": "object"
       },
       "summary": "Returns what Caliper Web's instrument page draws, for the instrument that is open in the app: the open blueprint with the workspace pieces it pins, and a frame of every panel's resolved data, the values of its states and controls, each panel's last pick, the cursor and the kept steps, the published resources at the cursor, the run's state and progress, what the loading surfaces read, and the panels' notices. Each part has a version; pass the versions you have as known_blueprint and known_frame, and a part that did not change is left out. Omit cursor_step to use the app cursor. An integer reads at the page's held step. Null follows the latest publication. The request leaves the app cursor unchanged. For a saved instrument that is not open, open_in_app is false, and the answer holds its saved blueprint and its panels' data as panel.data reads them, without values, picks, cursor, resources or run. It changes nothing."
+    },
+    {
+      "agents": false,
+      "args": {
+        "additionalProperties": false,
+        "properties": {
+          "end": {
+            "default": "normal",
+            "description": "normal when the person closes the workspace. shutdown when the app or the owner of the session ends.",
+            "enum": [
+              "normal",
+              "shutdown"
+            ],
+            "type": "string"
+          },
+          "reason": {
+            "description": "The owner's explanation for the session end event.",
+            "type": "string"
+          }
+        },
+        "required": [],
+        "type": "object"
+      },
+      "brief": "Closes the session of the open workspace.",
+      "destructive": false,
+      "effect": "change",
+      "examples": [
+        {}
+      ],
+      "frame_thread": false,
+      "mutates": false,
+      "name": "session.close",
+      "result": {
+        "additionalProperties": false,
+        "properties": {
+          "closing": {
+            "description": "True when this command started the close. False when a close was already in progress.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "closing"
+        ],
+        "type": "object"
+      },
+      "summary": "Starts the close of the session. Each later command answers command.shutdown. Each open job gets a cancel request and publishes its end with the end reason shutdown, or its real outcome if it was past its last cancellation point. After the last job end the session publishes one session event with the end reason, as its last event. Only the app window and the owner of the session can close it."
     }
   ],
   "version": 0

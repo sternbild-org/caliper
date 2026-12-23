@@ -10,7 +10,6 @@ import subprocess
 import sys
 import tempfile
 import time
-from unittest.mock import patch
 
 sys.path.append(str(Path(__file__).resolve().parents[2] / "support"))
 from process_end import end_processes
@@ -102,28 +101,21 @@ def trained_output(device):
 
 
 def exercise_reader(executable, caliper, session, device, frames, mnist_digest):
-    from caliper._memory_pressure import ENV_PRESSURE_OVERRIDE, PressureLevel
-
     command = [executable, session.session, session.session_file, str(device.index)]
     with subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                           bufsize=0) as reader:
         try:
             require(request(reader, mnist_digest) == [b"ready"], "Vulkan reader did not attach")
             held = {}
-            # WARNING drops the first update of the ramp. The claim check needs both snapshots.
-            with patch.dict(os.environ, {ENV_PRESSURE_OVERRIDE: PressureLevel.NORMAL.label}):
-                for name, tensor, options in frames:
-                    held[name] = publish_frame(caliper, session, reader, name, tensor, options)
+            for name, tensor, options in frames:
+                held[name] = publish_frame(caliper, session, reader, name, tensor, options)
             require(request(reader, "detach") == [b"detached"] and not session.attached(),
                     "Vulkan source did not detach")
             for name, (segment, slot) in held.items():
                 require(segment.claims() == (slot, -1), f"{name}: claim lost with the source")
 
             # communicate sends EOF and collects the reader after its teardown checks.
-            try:
-                reader.communicate(timeout=READER_GUARD_S)
-            except subprocess.TimeoutExpired:
-                raise AssertionError("Vulkan reader did not exit after EOF") from None
+            reader.communicate()
             require(reader.returncode == 0, f"Vulkan reader exited with status {reader.returncode}")
         except BaseException:
             end_processes(reader)

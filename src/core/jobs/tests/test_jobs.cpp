@@ -89,8 +89,6 @@ struct ReleaseOnExit {
     }
 };
 
-using Instant = std::chrono::steady_clock::time_point;
-
 void observe_cancel(const CaliperJobControl* ctl) {
     // Shutdown exposes cancellation through the flag only.
     while (!ctl->cancelled(ctl))
@@ -208,8 +206,7 @@ TEST_CASE("jobs: destructor cancels and joins") {
     };
     TestJob job(fn, &exited);
     {
-        // Keep shutdown time fixed until the worker observes cancellation.
-        JobSystem js([] { return Instant{}; });
+        JobSystem js;
         const uint64_t id = job.submit(js, "forever");
         REQUIRE(job.accepted(js, id));
         job.await_entry();
@@ -219,42 +216,33 @@ TEST_CASE("jobs: destructor cancels and joins") {
     CHECK(exited_at_shutdown);
 }
 
-TEST_CASE("jobs: cancel_all_and_join waits for a worker still touching state") {
+TEST_CASE("jobs: shutdown waits for the callback after it observes cancellation") {
     struct State {
-        Event release;
-        std::atomic<bool> writing{false}, done{false};
+        Event writing, release;
+        std::atomic<bool> done{false};
     } state;
     auto fn = [](void* user, const CaliperJobControl* ctl) {
         auto& s = *static_cast<State*>(user);
         observe_cancel(ctl);
-        s.writing.store(true);
+        s.writing.signal();
         s.release.wait();
         s.done.store(true);
-        s.writing.store(false);
     };
     TestJob job(fn, &state);
-    bool started = false, observed_writer = false;
-    JobSystem js([&] {
-        // The first clock read starts shutdown. The next reads follow a
-        // scan that found a live worker. Keep time fixed during cleanup.
-        if (started && state.writing.load()) {
-            observed_writer = true;
-            state.release.signal();
-        }
-        started = true;
-        return Instant{};
-    });
+    JobSystem js;
     const uint64_t id = job.submit(js, "late-writer");
     REQUIRE(job.accepted(js, id));
     ReleaseOnExit cleanup{state.release, job};
     job.await_entry();
-    const bool joined = js.cancel_all_and_join();
-    const bool done = state.done.load();
-    const bool writing = state.writing.load();
-    CHECK(observed_writer);
-    CHECK(joined);
-    CHECK(done);
-    CHECK_FALSE(writing);
+    js.cancel_all();
+    state.writing.wait();
+    CHECK(js.workers_pending());
+    CHECK(js.submit("after close", [] {}).id == 0);
+    state.release.signal();
+    js.cancel_all_and_join();
+    CHECK(state.done.load());
+    CHECK_FALSE(js.workers_pending());
+    CHECK(js.submit("next workspace", [] {}).id != 0);
 }
 
 TEST_CASE("jobs: concurrent jobs get distinct ids and all finish") {
@@ -333,55 +321,25 @@ TEST_CASE("jobs: a non-std exception is contained with a generic message") {
     CHECK(found);
 }
 
-TEST_CASE("jobs: cancel_all_and_join gives up on a worker that ignores cancel") {
+TEST_CASE("jobs: an outstanding callback owns its record until its return") {
     HeldWorker worker;
     TestJob job(&HeldWorker::run, &worker);
-    bool joined = false;
-    {
-        JobSystem js([now = Instant{}]() mutable {
-            const auto sample = now;
-            now += JobSystem::kShutdownDeadline;
-            return sample;
-        });
-        const uint64_t id = job.submit(js, "deaf");
-        REQUIRE(job.accepted(js, id));
-        job.await_entry();
-        // Use the product shutdown deadline. Release follows detachment.
-        joined = js.cancel_all_and_join();
-    }
-    const bool exited_at_shutdown = worker.exited.load();
+    JobSystem js;
+    const uint64_t id = job.submit(js, "held");
+    REQUIRE(job.accepted(js, id));
+    ReleaseOnExit cleanup{worker.release, job};
+    job.await_entry();
+    js.cancel_all();
+    CHECK(js.workers_pending());
+    CHECK(js.is_running(id));
     worker.release.signal();
     job.wait();
-    CHECK_FALSE(joined);
-    CHECK_FALSE(exited_at_shutdown);
+    CHECK_FALSE(js.workers_pending());
+    js.cancel_all_and_join(/*keep_finished=*/true);
     CHECK(worker.exited.load());
-}
-
-TEST_CASE("jobs: cancel_all_and_join returns before a deaf worker finishes" * doctest::test_suite("nightly")) {
-    HeldWorker worker;
-    TestJob job(&HeldWorker::run, &worker);
-    bool joined = false;
-    bool exited_at_join = false;
-    {
-        JobSystem js([now = Instant{}]() mutable {
-            const auto sample = now;
-            now += JobSystem::kShutdownDeadline;
-            return sample;
-        });
-        const uint64_t id = job.submit(js, "deaf");
-        REQUIRE(job.accepted(js, id));
-        job.await_entry();
-        joined = js.cancel_all_and_join();
-        exited_at_join = worker.exited.load();
-    }
-    // The destructor also returns before the detached worker gets its release.
-    const bool exited_at_shutdown = worker.exited.load();
-    worker.release.signal();
-    job.wait();
-    CHECK_FALSE(joined);
-    CHECK_FALSE(exited_at_join);
-    CHECK_FALSE(exited_at_shutdown);
-    CHECK(worker.exited.load());
+    REQUIRE(js.views().size() == 1);
+    CHECK_FALSE(js.views().front().running);
+    CHECK(js.submit("closed child", [] {}).id == 0);
 }
 
 TEST_CASE("jobs: finished workers are reaped without clear_finished") {

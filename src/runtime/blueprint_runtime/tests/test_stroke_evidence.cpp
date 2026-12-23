@@ -359,14 +359,13 @@ TEST_CASE("Stroke Evidence resolves original and refreshed held pairs from accep
     REQUIRE(current.slots.size() == 2);
     CHECK(current.slots.front().evaluation_id == id('a'));
     const auto snapshot = raw.clone();
-    raw.shrink_for_pressure();
+    ctx.cursor_live = false;
+    check(24, 'b', 20, 'f', 24, -4);
+    raw.forget_view(group.scores.catalog);
     CHECK_FALSE(saved.at(21));
     const auto copy = History(group, *snapshot).at(21);
     REQUIRE(copy);
     CHECK(copy->scores.id == id('e'));
-    ctx.cursor_live = false;
-    check(24, 'b', 20, 'f', 24, -4);
-    raw.forget_view(group.scores.catalog);
     publish(group.scores.catalog, duplicate);
     CHECK(read().slots.empty());
 }
@@ -1123,7 +1122,7 @@ TEST_CASE("Stroke Evidence keeps the original poll and receipt through a full qu
         CHECK(p.control->work_id() == id('a'));
     }
     SUBCASE("A terminal result ends the watch") {
-        SUBCASE("Shutdown") { queue.shutdown(); }
+        SUBCASE("Shutdown") { queue.shutdown(cb::End(cb::EndReason::shutdown, "The test closed the queue.")); }
         SUBCASE("Refusal") {
             refuse_poll = true;
             REQUIRE(queue.drain() == 1);

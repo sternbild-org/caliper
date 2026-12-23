@@ -471,15 +471,13 @@ void CaliperApp::cleanup() {
     // while the renderer is still live); THEN drop the renderer from the
     // bridge before renderer teardown, so no bridge thunk touches a
     // destroyed renderer.
+    blueprint_page_->shutdown();
     caliper_host::services_set_renderer(nullptr);
     // Close the DuckDB stores NOW — leaving them to static destructors
     // races DuckDB's globals and aborts in malloc at exit.
     caliper_host::services_shutdown();
     caliper_host::mouse_latency_stop();
     renderer_->shutdown();
-    // The blueprint page's textures were the renderer's to destroy; their
-    // records go while the UI context still exists.
-    blueprint_page_->shutdown();
     caliper_host::core_destroy_ui_context();
     if (window_) glfwDestroyWindow(window_);
     glfwTerminate();

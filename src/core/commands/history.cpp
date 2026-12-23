@@ -80,7 +80,9 @@ std::size_t CommandHistory::record_cost(const HistoryRecord& r) {
 }
 
 void CommandHistory::edit_stacks() {
-    if (stacks_.use_count() != 1) stacks_ = std::make_shared<Stacks>(*stacks_);
+    // The registry publishes both stacks together. A pointer count cannot
+    // order the last read of a snapshot before this edit.
+    stacks_ = std::make_shared<Stacks>(*stacks_);
 }
 
 void CommandHistory::begin_command(const CommandInvocation& inv) {
