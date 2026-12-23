@@ -2,7 +2,6 @@
 
 #include "test_proc.h"
 
-#ifndef _WIN32
 namespace caliper_test {
 
 // A failed script leaves the app open. End that child on the stop record.
@@ -21,4 +20,3 @@ inline int script_exit(Proc& app, bool terminate_on_done = false) {
 }
 
 }  // namespace caliper_test
-#endif

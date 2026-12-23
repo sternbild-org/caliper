@@ -5,7 +5,6 @@
 
 #include <core/commands/journal.h>
 #include <doctest/doctest.h>
-#include "../../../../tests/support/scripted_app.h"
 
 #include <cstdlib>
 #include <filesystem>
@@ -14,6 +13,7 @@
 #include <vector>
 
 #ifndef _WIN32
+#include "../../../../tests/support/scripted_app.h"
 
 using namespace blueprint_test;
 using nlohmann::json;

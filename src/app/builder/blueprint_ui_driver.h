@@ -118,6 +118,7 @@
 //   drop <path> ...      files dropped on the window, through the app's drop
 //                        callback's own function (a hidden window receives no
 //                        real drop)
+//   catalog <id>         wait for the entry in the session catalog
 //   pane source <key>    wait until the builder lists that source and no
 //                        import runs
 //   pane focus <panel>   wait until the builder's focused panel is <panel>
@@ -246,6 +247,7 @@
 #include "app/builder/agent_settings.h"
 #include "app/builder/builder_pane.h"
 
+#include <core/catalog/catalog.h>
 #include <core/session/session.h>
 #endif
 
@@ -443,6 +445,10 @@ public:
                     return widget.kind == "canvas" && widget.label == "digit_pad";
                 });
             }
+        }
+        if (s.verb == "catalog") {
+            // A live page can open before the first source publication.
+            if (auto* session = app.session()) draw_.listed = session->catalog().describe(s.arg).entry.has_value();
         }
         if (s.verb == "pane") {
             if (auto* b = page.builder()) {
@@ -1032,6 +1038,11 @@ public:
             if (page_ != "blueprint" || !page.item_rect("selected-tab:" + s.arg, rect))
                 return patience("the selected project tab is not " + s.arg);
             next("selected project tab " + s.arg);
+            return;
+        }
+        if (s.verb == "catalog") {
+            if (!draw_.listed) return patience("the catalog has no " + s.arg);
+            next("catalog " + s.arg);
             return;
         }
         if (s.verb == "page") {
