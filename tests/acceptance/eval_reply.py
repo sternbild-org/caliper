@@ -23,7 +23,8 @@ import time
 
 import numpy as np
 
-from agent_instrument import ROOT, Fail, Mcp, Session, Skip, build_parser
+from agent_instrument import ROOT, Fail, Mcp, Session, build_parser
+from platforms.desktop import NoGpu, check_gpu, check_renderer
 from process_end import end_processes
 
 MEAN, STD = 0.1307, 0.3081
@@ -247,6 +248,7 @@ def main(args) -> dict:
             if app.poll() is not None or time.monotonic() > end:
                 raise Fail(f"stock app did not start: {app_log.read_text()[-1200:]}")
             time.sleep(.05)
+        check_renderer(app_log.read_text(errors="replace"), Fail)
         # The app starts the demo's run itself at the launch, which also switches the workspace. Connect after that, or
         # the first poll meets the switch and fails with command.shutdown: wait for the run's folder, as the old
         # script waited for the approval of the card.
@@ -320,9 +322,10 @@ def run_acceptance(arguments) -> int:
         if not (arguments.staged or arguments.wheel):
             raise Fail("the scores reply acceptance needs --staged <staged Caliper.app> or --wheel <prebuilt caliper wheel>")
         if not (Path(arguments.data_dir).expanduser() / "MNIST/raw").exists():
-            raise Skip("cached MNIST dataset not found")
+            raise Fail("cached MNIST dataset not found")
+        check_gpu(arguments.python, dict(os.environ, PYTHONPATH=str(ROOT / "sdk/python")), Fail, ())
         report = main(arguments)
-    except Skip as exc:
+    except NoGpu as exc:
         print(f"caliper_eval_reply_acceptance skipped: {exc}", flush=True)
         return 1 if os.environ.get("CALIPER_REQUIRE_GPU") == "1" else (77 if arguments.ctest else 2)
     except Fail as exc:
