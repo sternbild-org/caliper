@@ -122,6 +122,12 @@ bool initialize(void* self, const CaliperHost* host) {
         inst->jobs->submit("throwing_instrument: initialize-job", &job_until_cancelled, nullptr);
     if (with_job || throws_in("initialize"))
         throw std::runtime_error("throwing_instrument.initialize");
+    if (throws_in("refused-job") && inst->jobs) {
+        inst->jobs->submit("initialization", [](void* user, const CaliperJobControl*) {
+            say(static_cast<Instance*>(user), "throwing.job");
+        }, inst);
+        return false;
+    }
     if (throws_in("refused-destroy")) return false;
     say(inst, "throwing.initialize");
     return true;

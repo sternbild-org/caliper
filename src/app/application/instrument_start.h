@@ -12,13 +12,13 @@ namespace caliper_host {
 //
 // A throw from initialize() leaves the instance for a restart or for the close
 // of the loader, and a job that initialize() started can still use it. No page
-// opened, so nothing else ends that job: `join_workers` does so here.
+// opened, so nothing else ends that job: `end_jobs` requests its end here.
 inline bool start_instrument(InstrumentLoader& loader, int idx, const std::function<bool()>& start,
-                             const std::function<void()>& join_workers) {
+                             const std::function<void()>& end_jobs) {
     const auto ui_checkpoint = UiCheckpoint::store();
     if (start()) return true;
     ui_checkpoint.recover();
-    if (loader.at(idx).stale_instance) join_workers();
+    if (loader.at(idx).stale_instance) end_jobs();
     return false;
 }
 

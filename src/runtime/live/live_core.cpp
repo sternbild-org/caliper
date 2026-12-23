@@ -92,6 +92,7 @@ struct CaliperLiveState {
     bool                    detach_requested = false;
     std::string             pending_why;
     std::string             pending_root;
+    std::function<bool()>   pending_exit;
     caliper_live::NetSource* net = nullptr;  // the source, when it is a network stream (attach_url)
     std::string             net_problem;     // its last problem() (logged when it changes)
     caliper_live::RunControls controls;      // a stream's controls and selections (wire protocol 3.1)
@@ -486,9 +487,27 @@ bool find_session(const std::string& root, const std::string& token, SessionEntr
 }
 
 #ifdef __linux__
+bool watch_pending(CaliperLiveState*, std::string&) { return true; }
+
 bool pending_producer_alive(const CaliperLiveState* L) {
     SessionEntry e;
     return find_session(L->pending_root, L->session, &e) && (e.alive || e.starting);
+}
+#else
+bool watch_pending(CaliperLiveState* L, std::string& error) {
+    if (!L->pid) {
+        SessionEntry entry;
+        if (!find_session(L->pending_root, L->session, &entry) || !entry.pid) return true;
+        L->pid = entry.pid;
+    }
+    L->pending_exit = caliper::watch_exit(L->pid);
+    if (L->pending_exit) return true;
+    error = "Cannot watch the producer process: " + std::string(std::strerror(errno));
+    return false;
+}
+
+bool pending_producer_alive(const CaliperLiveState* L) {
+    return !L->pending_exit || !L->pending_exit();
 }
 #endif
 
@@ -512,6 +531,7 @@ bool try_open(CaliperCore* core, CaliperLiveState* L, std::string* err,
     }
     if (src) {
         L->source = std::move(src);
+        L->pending_exit = {};
         L->pending = false;
         L->pending_why.clear();
         L->pid = L->source->producer_pid();
@@ -559,9 +579,12 @@ int attach_impl(CaliperCore* core, const std::string& token, const char* root = 
     if (try_open(core, L, &err, &fail)) {
         if (L->pending) {
             L->retry_ns = caliper_live::now_ns() + kPendingRetryNs;
-#ifdef __linux__
+            if (!watch_pending(L, err)) {
+                teardown_attached(core, L);
+                core->fail("live_attach: " + err);
+                return 0;
+            }
             L->client_alive = pending_producer_alive(L);
-#endif
         }
         core->last_error.clear();
         return 1;
@@ -579,8 +602,10 @@ int attach_impl(CaliperCore* core, const std::string& token, const char* root = 
         L->script = e.script;
         L->start_ms = e.start_unix_ms;
         L->retry_ns = caliper_live::now_ns() + kPendingRetryNs;
-        core->last_error.clear();
-        return 1;
+        if (watch_pending(L, err)) {
+            core->last_error.clear();
+            return 1;
+        }
     }
     teardown_attached(core, L);
     if (!L->picker_enabled) destroy_state(core);   // a picker stays up
@@ -694,11 +719,7 @@ int poll_attached(CaliperCore* core, CaliperLiveState* L) {
             L->retry_ns = t + kPendingRetryNs;
             std::string err;
             if (!try_open(core, L, &err)) L->pending_why = err;
-#ifdef __linux__
             if (!L->source) L->client_alive = pending_producer_alive(L);
-#else
-            if (!L->source && L->pid && !caliper_live::pid_alive(L->pid)) L->client_alive = false;
-#endif
         }
         if (!L->source) return 0;
     }

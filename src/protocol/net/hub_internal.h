@@ -251,6 +251,7 @@ struct Session {
     ConnId producer = 0;
     bool live = true;
     uint64_t order = 0;
+    std::optional<std::string> bye_reason;
     uint64_t ended_ms = 0;
     bool have_views = false;
     bool resubscribe = false;        // after a resume: subscribe again on the next VIEWS
@@ -377,6 +378,7 @@ struct Peer {
     // 3.1: what the viewer announced, its coalesced CONTROLS and SELECTIONs
     // (latest wins while its send queue is full), and its waiting CONTROLs.
     bool cap_controls = false, cap_selection = false;
+    bool cap_session_ends = false;
     bool cap_finished_runs = false;
     bool cap_scenes = false;         // 3.2 draft: the viewer announced "scenes"
     bool cap_programs = false;       // 3.2 draft: the viewer announced "programs"
@@ -485,6 +487,8 @@ struct Hub::Impl {
     bool running = false;            // under replies_mu: run() takes replies
 
     std::atomic<bool> pressure_shrink{false};
+    std::atomic<bool> replace_viewers{false};
+    void end_peers(bool replace);
     caliper_host::MemoryPressureLevel last_pressure{caliper_host::MemoryPressureLevel::kNormal};
     std::unique_ptr<caliper_host::MemoryPressureMonitor> pressure_monitor;
     uint64_t pressure_sub_id = 0;
@@ -512,7 +516,7 @@ struct Hub::Impl {
 
     // ---- sessions directory & viewers (hub_viewer.cpp) -----------------------------
     std::vector<hub_detail::Session*> ordered_sessions();
-    wire::Sessions sessions_msg();
+    wire::Sessions sessions_msg(bool with_ends);
     void broadcast_sessions();
     wire::Views views_msg(const hub_detail::Session* s, bool with_items, bool with_scenes, bool with_timelines,
                           bool with_audio);

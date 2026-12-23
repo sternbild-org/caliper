@@ -67,6 +67,7 @@ void Hub::Impl::on_producer_hello(Peer& p, const wire::Hello& h) {
         drop_upstream(*s);
         s->producer = p.conn;
         s->live = true;
+        s->bye_reason.reset();
         s->ended_ms = 0;
         s->resubscribe = true;
         s->identity.script = id.script;
@@ -1133,7 +1134,8 @@ void Hub::Impl::on_producer_message(Peer& p, wire::DecodeResult& r, wire::Messag
         send(p.conn, wire::Pong{pi->nonce});
     } else if (auto* pong = std::get_if<wire::Pong>(&m)) {
         p.heartbeat.pong(pong->nonce);
-    } else if (std::holds_alternative<wire::Bye>(m)) {
+    } else if (auto* bye = std::get_if<wire::Bye>(&m)) {
+        s.bye_reason = bye->reason;
         close(p.conn, CALIPER_NET_CLOSE_NORMAL, "bye");
     } else if (auto* er = std::get_if<wire::Error>(&m)) {
         if (er->fatal) {

@@ -173,7 +173,7 @@ TEST_CASE("shutdown completes every future, and later submits complete at once")
     auto queued = queue.submit(inv("toy.noop"));
     CHECK(registry.pending_approvals().size() == 1);
 
-    queue.shutdown();
+    queue.shutdown(cb::End(cb::EndReason::shutdown, "The test closed the queue."));
     CHECK(queue.is_shut_down());
     CHECK(queue.approval_outcome(parked.get().approval)->error.code == "command.shutdown");
     CHECK(queued.get().error.code == "command.shutdown");
@@ -182,7 +182,7 @@ TEST_CASE("shutdown completes every future, and later submits complete at once")
     REQUIRE(ready(after));
     CHECK(after.get().error.code == "command.shutdown");
     CHECK(queue.drain() == 0);
-    queue.shutdown();  // twice is fine
+    queue.shutdown(cb::End(cb::EndReason::shutdown, "The test closed the queue."));  // twice is fine
 }
 
 TEST_CASE("peek tells what drain runs next without running it") {
@@ -227,7 +227,7 @@ TEST_CASE("peek tells what drain runs next without running it") {
     CHECK(b.get().approval == id);
 
     queue.submit(inv("toy.noop"));
-    queue.shutdown();
+    queue.shutdown(cb::End(cb::EndReason::shutdown, "The test closed the queue."));
     CHECK_FALSE(queue.peek().has_value());
 }
 

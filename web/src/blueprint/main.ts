@@ -13,6 +13,7 @@ const link = params.get('token') ?? '';
 // Filled by the exchange before start(); the page exists at once, as a test expects.
 const credentials: PageCredentials = { token: '', assetToken: '', origin: 'viewer', audio: false };
 const parts = { drawing: byId('drawing'), disconnect: byId('disconnect'), notice: byId('notice'), heading: byId('heading'), detail: byId('detail'),
+  attachment: byId('attachment'), detach: byId('detach') as HTMLButtonElement, attachmentState: byId('attachment-state'),
   reload: byId('reload') as HTMLButtonElement, status: byId('status'), list: byId('list') };
 const page = new BlueprintPage(parts, base, credentials, params.get('instrument') ?? '');
 Object.assign(window, { caliperBlueprint: {

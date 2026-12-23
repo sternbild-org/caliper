@@ -24,7 +24,7 @@ One set of view calls feeds both the local shared-memory route and the network W
 
 Every C++ call runs on a `caliper::Session` instance. For simple binaries, free functions in `namespace caliper` such as `caliper::show()` and `caliper::step()` forward to `caliper::default_session()`.
 
-Create explicit `caliper::Session` objects when one process runs multiple isolated experiments or unit tests. Each `Session` owns its own views, scenes, parameters, actions, local shared-memory segments, and network sender. `Session` is move-only, and its destructor calls `close()` to stop background threads and remove session files cleanly.
+Create explicit `caliper::Session` objects when one process runs multiple isolated experiments or unit tests. Each `Session` owns its own views, scenes, parameters, actions, local shared-memory segments, and network sender. Call [`close()`](transport-calls.md#session-lifecycle) before destruction to send the last samples. The destructor aborts an open session.
 
 ## Local Shared Memory
 

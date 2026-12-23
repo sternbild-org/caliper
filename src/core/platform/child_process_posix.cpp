@@ -5,10 +5,8 @@
 #include "core/platform/child_process.h"
 
 #include <cerrno>
-#include <chrono>
 #include <csignal>
 #include <cstring>
-#include <thread>
 
 #include <fcntl.h>
 #include <spawn.h>
@@ -71,18 +69,25 @@ public:
 
     std::int64_t pid() const override { return pid_; }
 
-    bool poll(std::int64_t* exit_code) override {
+    bool poll(std::int64_t* exit_code) override { return collect(WNOHANG, exit_code); }
+    bool wait(std::int64_t* exit_code) override { return collect(0, exit_code); }
+    void terminate() override { signal(SIGTERM); }
+    void kill() override { signal(SIGKILL); }
+
+private:
+    bool collect(int options, std::int64_t* exit_code) {
         if (ended_) {
             *exit_code = code_;
             return true;
         }
         int status = 0;
-        const pid_t r = ::waitpid(pid_, &status, WNOHANG);
+        pid_t r;
+        do {
+            r = ::waitpid(pid_, &status, options);
+        } while (r < 0 && errno == EINTR);
         if (r == 0) return false;
         if (r == pid_) {
             code_ = WIFEXITED(status) ? WEXITSTATUS(status) : WIFSIGNALED(status) ? -WTERMSIG(status) : -1;
-        } else if (r < 0 && errno == EINTR) {
-            return false;
         } else {
             code_ = -1;   // ECHILD: someone else reaped it; the code is lost
         }
@@ -91,19 +96,6 @@ public:
         return true;
     }
 
-    void terminate() override { signal(SIGTERM); }
-    void kill() override { signal(SIGKILL); }
-
-    bool wait(int timeout_ms, std::int64_t* exit_code) override {
-        const auto until = std::chrono::steady_clock::now() + std::chrono::milliseconds(timeout_ms);
-        for (;;) {
-            if (poll(exit_code)) return true;
-            if (std::chrono::steady_clock::now() >= until) return false;
-            std::this_thread::sleep_for(std::chrono::milliseconds(5));
-        }
-    }
-
-private:
     void signal(int sig) {
         std::int64_t code = 0;
         // The id is still this child's, and the group's: it has not been

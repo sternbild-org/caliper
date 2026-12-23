@@ -76,7 +76,7 @@ int main(int argc, char** argv) {
             announced = true;
         }
     }
-    session.queue().shutdown();
+    session.queue().shutdown(cb::End(cb::EndReason::shutdown, "The test closed the queue."));
     server.stop();
     cb::remove_api_file(api);
     return 0;
