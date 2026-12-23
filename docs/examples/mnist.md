@@ -207,7 +207,7 @@ A thin bar marks an update after you change the ink, while the last complete res
 
 Live evaluation requires `eval_full_occlude` support from the model and the connection. If support is absent, Caliper App keeps the ink and shows “This model cannot show live stroke evidence. Your drawing is still here.”
 
-Move the cursor to see the latest complete result at or before its step. The blueprint uses `history = 64` for each evaluation source. A new complete result at the same step replaces the earlier one. If no result is available at the cursor, the panels show a message and mark any visible result as previous. Legacy recordings use a separate scores reply that matches the full reply by its parent ID. The prediction and map in those recordings show their original model steps.
+Move the cursor to see the latest complete result at or before its step. The blueprint uses `history = 400` for each evaluation source, which permits one result for each step of the stock run. In a longer run, the oldest results leave first. A new complete result at the same step replaces the earlier one. If no result is available at the cursor, the panels show a message and mark any visible result as previous. Legacy recordings use a separate scores reply that matches the full reply by its parent ID. The prediction and map in those recordings show their original model steps.
 
 In a held or read-only view, **Square** shows the size from the displayed result. Select a class bar to change the target locally. This action uses the current result and needs no model request.
 

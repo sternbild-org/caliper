@@ -193,6 +193,21 @@ TEST_CASE("Live Stroke Evidence selects one complete publication or an older leg
     CHECK(reopened.at(15)->square == 5);
 }
 
+TEST_CASE("Live Stroke Evidence keeps one result for each step of the stock run") {
+    const auto demo = exemplar_test::read_text_file(CALIPER_EXAMPLES_DIR "/mnist/demo.toml");
+    const std::string argument = "\"--steps\", \"";
+    const auto at = demo.find(argument);
+    REQUIRE(at != std::string::npos);
+    const int steps = std::stoi(demo.substr(at + argument.size()));
+    int evaluations = 0;
+    for (const auto& source : instrument(true).sources) {
+        if (source.evaluation_catalog.empty()) continue;
+        CHECK_MESSAGE(source.history == steps, source.id);
+        ++evaluations;
+    }
+    CHECK(evaluations == 11);
+}
+
 TEST_CASE("Live Stroke Evidence applies the occlusion depth only to combined frames") {
     auto bp = instrument(true);
     for (auto& source : bp.sources)
