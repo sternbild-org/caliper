@@ -603,6 +603,32 @@ public:
 
     std::string window_capture_failure() const override { return cap_failure_; }
 
+    id<MTLBuffer> copy_texture(id<MTLTexture> t, bool requested, bool trace) {
+        if (t.framebufferOnly || t.pixelFormat != MTLPixelFormatBGRA8Unorm) return nil;
+        const NSUInteger w = t.width, h = t.height, bpr = w * 4;
+        id<MTLBuffer> buf = [device_ newBufferWithLength:bpr * h options:MTLResourceStorageModeShared];
+        id<MTLBlitCommandEncoder> blit = buf ? [frame_cmd_ blitCommandEncoder] : nil;
+        if (!blit) {
+            if (requested) {
+                cap_->failure = buf ? "no blit encoder" : "no shared buffer of " + std::to_string(bpr * h) +
+                    " bytes for the " + std::to_string(w) + "x" + std::to_string(h) + " frame";
+                cap_->state.store(kCapFailed);
+            }
+            return nil;
+        }
+        blit.label = @"window capture";
+        [blit copyFromTexture:t
+                  sourceSlice:0 sourceLevel:0
+                 sourceOrigin:MTLOriginMake(0, 0, 0)
+                   sourceSize:MTLSizeMake(w, h, 1)
+                     toBuffer:buf destinationOffset:0
+       destinationBytesPerRow:bpr
+     destinationBytesPerImage:bpr * h];
+        [blit endEncoding];
+        if (trace) trace_readback(buf);
+        return buf;
+    }
+
     // In render(), for an armed capture: blit this frame's drawable into a
     // shared buffer before it is presented. A drawable still framebuffer-only
     // (made before the request) leaves the capture armed for the next frame.
@@ -632,38 +658,14 @@ public:
             }
             draw_ui(frame_cmd_, encoder, page);
             [encoder endEncoding];
-            return copy_texture(t, true, false);
         }
-        return copy_texture(t, requested, !trace_path_.empty());
-    }
-
-    bool copy_texture(id<MTLTexture> t, bool requested, bool trace) {
-        if (t.framebufferOnly || t.pixelFormat != MTLPixelFormatBGRA8Unorm) return false;
-        const NSUInteger w = t.width, h = t.height, bpr = w * 4;
-        id<MTLBuffer> buf = [device_ newBufferWithLength:bpr * h options:MTLResourceStorageModeShared];
-        id<MTLBlitCommandEncoder> blit = buf ? [frame_cmd_ blitCommandEncoder] : nil;
-        if (!blit) {
-            if (requested) {
-                cap_->failure = buf ? "no blit encoder" : "no shared buffer of " + std::to_string(bpr * h) +
-                    " bytes for the " + std::to_string(w) + "x" + std::to_string(h) + " frame";
-                cap_->state.store(kCapFailed);
-            }
-            return false;
-        }
-        blit.label = @"window capture";
-        [blit copyFromTexture:t
-                  sourceSlice:0 sourceLevel:0
-                 sourceOrigin:MTLOriginMake(0, 0, 0)
-                   sourceSize:MTLSizeMake(w, h, 1)
-                     toBuffer:buf destinationOffset:0
-       destinationBytesPerRow:bpr
-     destinationBytesPerImage:bpr * h];
-        [blit endEncoding];
-        if (trace) trace_readback(buf);
+        // A window capture and its trace share a readback. A page uses a separate texture.
+        id<MTLBuffer> buf = copy_texture(t, requested, !page && !trace_path_.empty());
+        if (!buf) return false;
         if (!requested) return true;
         cap_buf_ = buf;
-        cap_w_ = (int)w;
-        cap_h_ = (int)h;
+        cap_w_ = (int)t.width;
+        cap_h_ = (int)t.height;
         cap_->state.store(kCapCopying);
         std::shared_ptr<CaptureShared> cap = cap_;
         [frame_cmd_ addCompletedHandler:^(id<MTLCommandBuffer> cb) {
