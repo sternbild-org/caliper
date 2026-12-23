@@ -155,21 +155,21 @@ std::string call_error(int code) {
     return "the process has reached its limit" + count + " open files. Raise the limit with 'ulimit -n'";
 }
 
+// Remove a folder that place_socket() made, with a socket of this user in it.
+static void remove_socket_folder(const std::string& target) {
+    const std::string folder = target.substr(0, target.rfind('/'));
+    const size_t name = folder.rfind('/') + 1;
+    struct stat st{};
+    if (folder.compare(name, std::strlen(kSocketFolder), kSocketFolder) != 0 || target != folder + kSocketFile) return;
+    if (lstat(target.c_str(), &st) == 0 && S_ISSOCK(st.st_mode) && st.st_uid == getuid()) unlink(target.c_str());
+    rmdir(folder.c_str());   // only an empty folder goes
+}
+
 void remove_session_files(const SessionPaths& paths) {
     unlink(paths.record.c_str());
     unlink((paths.record + kNewSuffix).c_str());
     const std::string target = resolved(paths.socket);
-    if (target != paths.socket) {
-        // Only a folder that place_socket() makes, with a socket of this user.
-        const std::string folder = target.substr(0, target.rfind('/'));
-        const size_t name = folder.rfind('/') + 1;
-        struct stat st{};
-        if (folder.compare(name, std::strlen(kSocketFolder), kSocketFolder) == 0 && target == folder + kSocketFile) {
-            if (lstat(target.c_str(), &st) == 0 && S_ISSOCK(st.st_mode) && st.st_uid == getuid())
-                unlink(target.c_str());
-            rmdir(folder.c_str());   // only an empty folder goes
-        }
-    }
+    if (target != paths.socket) remove_socket_folder(target);
     unlink(paths.socket.c_str());
 }
 
@@ -219,6 +219,7 @@ std::unique_ptr<SessionServer> SessionServer::start(SessionHost& host, int contr
     const std::string where = place_socket(path, error);
     if (where.empty()) return {};
     std::unique_ptr<SessionServer> server(new SessionServer(host, control));
+    if (where != path) server->linked_ = where;
     auto fail = [&](const std::string& why) -> std::unique_ptr<SessionServer> {
         *error = why + ": " + call_error(errno);
         return {};
@@ -271,6 +272,8 @@ SessionServer::~SessionServer() {
     ssize_t n;
     do { n = write(stop_write_.get(), &stop, 1); } while (n < 0 && errno == EINTR);
     pthread_join(thread_, nullptr);
+    // A person can delete the data folder while the script runs, and the link goes with it.
+    if (!linked_.empty()) remove_socket_folder(linked_);
 }
 
 void SessionServer::run() {

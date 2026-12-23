@@ -1080,6 +1080,15 @@ TEST_CASE("live/posix: a data folder with a long path keeps its socket in the te
         client.reset();
         CHECK_FALSE(std::filesystem::exists(made));
     }
+    SUBCASE("a close removes the socket after a person deleted the data folder") {
+        auto client = open_client(test.root.c_str(), test.token.c_str());
+        REQUIRE_MESSAGE(client, std::string(caliper_live_last_error()));
+        const auto made = folder();
+        std::filesystem::remove_all(test.root);   // the link goes with it
+        client.reset();
+        CHECK_FALSE(std::filesystem::exists(made));
+        REQUIRE(ensure_dir(sessions_dir(test.root)));
+    }
     SUBCASE("the session list removes the socket of a dead producer") {
         Producer child(test);
         child.expect_reply();

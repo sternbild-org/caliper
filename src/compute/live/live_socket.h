@@ -89,6 +89,7 @@ private:
     MessageReader reader_;
     int32_t      viewer_pid_ = 0;
     pthread_t    thread_{};
+    std::string  linked_;         // the socket that a long path links to, "" for a short path
 };
 
 // The viewer's end. While it is open, the session admits no other viewer. No call waits.
