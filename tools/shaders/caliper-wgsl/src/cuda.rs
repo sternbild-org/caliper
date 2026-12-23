@@ -7,7 +7,7 @@ use naga::{
     valid::{FunctionInfo, TypeFlags},
     *,
 };
-use std::{collections::BTreeSet, fmt::Write};
+use std::{cell::RefCell, collections::BTreeSet, fmt::Write};
 
 type Result<T> = std::result::Result<T, String>;
 type Expr = Handle<Expression>;
@@ -25,6 +25,8 @@ pub(super) fn write(module: &super::Module, name: &str) -> std::result::Result<V
         span: Span::UNDEFINED,
         out: String::new(),
         calls: BTreeSet::new(),
+        reads: RefCell::default(),
+        carried: BTreeSet::new(),
     };
     writer.kernel(module, index).map_err(|message| {
         let mut error = super::Failure::new(super::STATUS_TRANSLATION, format!("CUDA: {message}"));
@@ -42,6 +44,8 @@ struct Writer<'a> {
     span: Span,
     out: String,
     calls: BTreeSet<Handle<Function>>,
+    reads: RefCell<BTreeSet<Expr>>, // The named values that the text reads.
+    carried: BTreeSet<Expr>,        // The values that a loop declares before its body.
 }
 
 struct Scope<'a> {
@@ -77,6 +81,21 @@ fn member(inner: &TypeInner, base: &str, index: u32) -> String {
         TypeInner::Struct { .. } => format!("{base}.m{index}"),
         _ => format!("{base}.at({index}u)"),
     }
+}
+
+// The values that a block names, without the values of a nested block.
+fn named(block: &Block) -> Vec<Expr> {
+    let mut values = vec![];
+    for statement in block.iter() {
+        match statement {
+            Statement::Emit(range) => values.extend(range.clone()),
+            Statement::Call { result: Some(e), .. }
+            | Statement::Atomic { result: Some(e), .. }
+            | Statement::WorkGroupUniformLoad { result: e, .. } => values.push(*e),
+            _ => {}
+        }
+    }
+    values
 }
 
 impl<'a> Writer<'a> {
@@ -239,8 +258,16 @@ impl<'a> Writer<'a> {
             }
             Expression::FunctionArgument(i) => Ok(format!("a{i}")),
             _ if self.resolved(s, e).pointer_space().is_some() => self.pointer(s, e),
-            _ => Ok(format!("e{}", e.index())),
+            _ => {
+                self.reads.borrow_mut().insert(e);
+                Ok(format!("e{}", e.index()))
+            }
         }
+    }
+
+    // The start of the statement that gives a value its name.
+    fn define(&self, e: Expr) -> String {
+        format!("{}e{} = ", if self.carried.contains(&e) { "" } else { "const auto " }, e.index())
     }
 
     fn expression(&self, s: &Scope<'a>, e: Expr) -> Result<Option<String>> {
@@ -381,7 +408,7 @@ impl<'a> Writer<'a> {
                     for e in range.clone() {
                         self.span = s.function.expressions.get_span(e);
                         if let Some(expr) = self.expression(s, e)? {
-                            line!("const auto e{} = {expr};", e.index());
+                            line!("{}{expr};", self.define(e));
                         }
                     }
                 }
@@ -412,18 +439,35 @@ impl<'a> Writer<'a> {
                     }
                     line!("}}");
                 }
-                // Run continuing at the top, except on the first iteration.
-                // This gives a C++ continue the WGSL meaning inside a switch too.
+                // Run continuing at the top of each round after the first. This
+                // gives a C++ continue the WGSL meaning inside a switch too.
                 Statement::Loop { body, continuing, break_if } => {
-                    line!("{{ Rounds rounds; bool first = true; do {{");
-                    line!("    if (!first) {{");
+                    let text = std::mem::take(&mut self.out);
+                    let reads = self.reads.take();
                     self.block(s, continuing, depth + 2)?;
                     if let Some(e) = break_if {
-                        line!("        if ({}) break;", self.value(s, *e)?)
+                        line!("        if ({}) break;", self.value(s, *e)?);
                     }
-                    line!("    }} first = false;");
+                    let next = std::mem::replace(&mut self.out, text);
+                    let next_reads = self.reads.replace(reads);
+
+                    line!("{{ Rounds rounds; bool first = true;");
+                    // Continuing can read a value of the body. Declare it before
+                    // the loop, because a C++ scope ends with its round.
+                    let carried = named(body).into_iter().filter(|e| next_reads.contains(e)).collect::<Vec<_>>();
+                    for &e in &carried {
+                        line!("{} e{}{{}};", self.value_type(s, e)?, e.index());
+                    }
+                    self.reads.borrow_mut().extend(next_reads);
+                    self.carried.extend(&carried);
+                    line!("do {{");
+                    if !next.is_empty() {
+                        line!("    if (!first) {{\n{next}{indent}    }}");
+                        line!("    first = false;");
+                    }
                     self.block(s, body, depth + 1)?;
                     line!("}} while (rounds.next()); }}");
+                    self.carried.retain(|e| !carried.contains(e));
                 }
                 Statement::Break => line!("break;"),
                 Statement::Continue => line!("continue;"),
@@ -445,7 +489,7 @@ impl<'a> Writer<'a> {
                     let p = self.pointer(s, *pointer)?;
                     let v = self.value(s, *value)?;
                     let binding = self.in_buffer(s, *pointer);
-                    let prefix = result.map_or_else(String::new, |r| format!("const auto e{} = ", r.index()));
+                    let prefix = result.map_or_else(String::new, |r| self.define(r));
                     let op = match fun {
                         A::Add => "Add",
                         A::Subtract => "Sub",
@@ -474,7 +518,7 @@ impl<'a> Writer<'a> {
                 }
                 Statement::WorkGroupUniformLoad { pointer, result } => {
                     line!("sync_group();");
-                    line!("const auto e{} = {};", result.index(), self.pointer(s, *pointer)?);
+                    line!("{}{};", self.define(*result), self.pointer(s, *pointer)?);
                     line!("sync_group();");
                 }
                 Statement::Call { function, arguments, result } => {
@@ -483,7 +527,7 @@ impl<'a> Writer<'a> {
                     for &e in arguments {
                         args.push(self.value(s, e)?)
                     }
-                    let prefix = result.map_or_else(String::new, |r| format!("const auto e{} = ", r.index()));
+                    let prefix = result.map_or_else(String::new, |r| self.define(r));
                     line!("{prefix}f{}({});", function.index(), args.join(", "));
                 }
                 Statement::Kill
