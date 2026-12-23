@@ -80,8 +80,7 @@ set_tests_properties(caliper_audio_wire_tests PROPERTIES RUN_SERIAL TRUE)
 if(NOT WIN32)
     caliper_module_tests(hub SOURCES commands/platform/test_hub_posix.cpp LIBS caliper_api caliper::sdk)
     if(APPLE)
-        # The hidden app fixture needs a Metal device.
-        target_sources(caliper_hub_tests PRIVATE commands/platform/test_hub_app_mac.cpp)
+        target_sources(caliper_hub_tests PRIVATE commands/platform/hub_memory_mac.cpp)
     else()
         target_sources(caliper_hub_tests PRIVATE commands/platform/hub_memory_linux.cpp)
     endif()
@@ -150,6 +149,18 @@ if(CALIPER_WITH_BUILDER)
     # A test waits for the publication itself. Its workspace and data stay private.
     set_tests_properties(caliper_job_events PROPERTIES TIMEOUT 0 ENVIRONMENT
         "CALIPER_DATA_DIR=${CMAKE_CURRENT_BINARY_DIR}/app-data/caliper_job_events")
+endif()
+# The run bar commands need the session and the hub, with no window or renderer.
+if(CALIPER_WITH_BUILDER AND NOT WIN32)
+    add_executable(caliper_run_controls_tests commands/test_run_controls.cpp)
+    target_include_directories(caliper_run_controls_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_link_libraries(caliper_run_controls_tests PRIVATE caliper_builder_test_main
+        caliper_builder_session caliper_net caliper_test_run_marker)
+    target_compile_definitions(caliper_run_controls_tests PRIVATE CALIPER_TEST_SOURCE_ROOT="${CMAKE_SOURCE_DIR}"
+        CALIPER_BUILDER_TEST_TMP="${CMAKE_CURRENT_BINARY_DIR}/test-tmp-run-controls")
+    add_test(NAME caliper_run_controls COMMAND caliper_run_controls_tests)
+    set_tests_properties(caliper_run_controls PROPERTIES TIMEOUT 0 ENVIRONMENT
+        "CALIPER_DATA_DIR=${CMAKE_CURRENT_BINARY_DIR}/app-data/caliper_run_controls")
 endif()
 # What instrument.save writes is what the loader accepts: a builder session saves
 # an instrument and the loader lists and validates it (commands/test_blueprint_instrument_session.cpp).
@@ -583,15 +594,13 @@ if(TARGET caliper)
         set_tests_properties(caliper_cli_app_hidden PROPERTIES LABELS "cli;api" TIMEOUT 0 RESOURCE_LOCK gpu
             ENVIRONMENT "${_api_env}"
             SKIP_REGULAR_EXPRESSION "run skipped: no GPU")
-        # The app's live page as a 3.1 viewer (tests/commands/platform/test_hub_app_mac.cpp): the
-        # hidden app attached with --url through an in-process hub, its run bar
-        # clicked by scripted ImGui input, with and without --allow-control.
+        # Only the hidden viewer needs Metal. The run commands have a headless entry.
         if(APPLE)
-            add_test(NAME caliper_app_live_controls
-                     COMMAND caliper_hub_tests "--test-case=app: the hidden app's run bar*")
-            set_tests_properties(caliper_app_live_controls PROPERTIES LABELS "cli;live" TIMEOUT 0 COST 23 RESOURCE_LOCK gpu
-                ENVIRONMENT "${_api_env}"
-                SKIP_REGULAR_EXPRESSION "run skipped: no GPU")
+            add_executable(caliper_live_controls_tests interface/test_live_controls.cpp)
+            target_link_libraries(caliper_live_controls_tests PRIVATE caliper_test_support caliper_net)
+            add_test(NAME caliper_app_live_controls COMMAND caliper_live_controls_tests)
+            set_tests_properties(caliper_app_live_controls PROPERTIES LABELS "cli;live" TIMEOUT 0 RESOURCE_LOCK gpu
+                ENVIRONMENT "${_api_env}" SKIP_RETURN_CODE 77)
         endif()
     endif()
 endif()

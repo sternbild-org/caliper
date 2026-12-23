@@ -1,7 +1,36 @@
-#include "../hub_peers.h"
+// The hub of wire protocol v3 (src/protocol/net/hub.h) in ONE process: a Hub runs
+// on its own thread on 127.0.0.1, and fake producers and fake viewers, built
+// from the WebSocket client of net/ws.h and the codec of net/wire.h, talk to
+// it from the test thread. The fake producer behaves as caliper.serve() does
+// on a hub connection (sdk/python/caliper/_net.py): it answers SUBSCRIBE with a
+// resolved data view, sends series backfill, snapshots for open
+// subscriptions and records events. No other process, no window.
+#include <doctest/doctest.h>
 
-#include <condition_variable>
+#include "../../support/net_hub.h"
+#include "app/api/api_server.h"
+#include "protocol/net/http_door.h"
+#include "protocol/net/hub_internal.h"
+#include "../../support/test_temp.h"
+
+#include <algorithm>
+#include <atomic>
+#include <chrono>
 #include <mutex>
+#include <condition_variable>
+#include <cstring>
+#include <deque>
+#include <filesystem>
+#include <fstream>
+#include <functional>
+#include <map>
+#include <memory>
+#include <optional>
+#include <set>
+#include <string>
+#include <thread>
+#include <vector>
+
 #include <arpa/inet.h>
 #include <netinet/in.h>
 #include <sys/socket.h>
@@ -13,34 +42,9 @@ using raw_sock = int;
 
 size_t rss_bytes();
 
+using namespace hub_test;
+
 namespace {
-// A barrier for the checks that something did not arrive: the peer pings the
-// hub and waits for the PONG, which the hub sends after it has handled every
-// message the peer sent before, behind everything it had queued for the peer.
-void sync(World& w, Peer& peer) {
-    static uint32_t nonce = 9000;
-    const uint32_t n = ++nonce;
-    peer.send(wire::Ping{n});
-    REQUIRE(w.until([&] {
-        if (peer.closed) return true;
-        for (auto* x : peer.all<wire::Pong>())
-            if (x->nonce == n) return true;
-        return false;
-    }));
-    REQUIRE_FALSE(peer.closed);
-}
-
-// A viewer connected and welcomed (3.1: with these capabilities).
-std::unique_ptr<Peer> viewer(World& w, const HubRunner& h, std::vector<std::string> caps = {}) {
-    auto v = std::make_unique<Peer>();
-    REQUIRE(v->connect(h.url()));
-    w.add(v.get());
-    REQUIRE(w.until([&] { return v->open; }));
-    v->hello_viewer(std::move(caps));
-    REQUIRE(w.until([&] { return v->count<wire::Welcome>() == 1 && v->sessions(); }));
-    return v;
-}
-
 
 const wire::SessionInfo* find_session(const Peer& v, const std::string& id) {
     const wire::Sessions* s = v.sessions();
@@ -50,6 +54,11 @@ const wire::SessionInfo* find_session(const Peer& v, const std::string& id) {
     return nullptr;
 }
 
+Json obj(std::initializer_list<std::pair<const char*, Json>> kv) {
+    Json j = Json::object();
+    for (auto& x : kv) j.set(x.first, x.second);
+    return j;
+}
 
 // ---- raw HTTP -----------------------------------------------------------------------------------
 std::string http(uint16_t port, const std::string& request) {
@@ -868,7 +877,6 @@ TEST_CASE("net/hub: the token and the hub file") {
 // ============================================================================
 // Protocol 3.1 through the hub: controls and linked selection.
 namespace {
-const std::vector<std::string> kCaps31 = {CALIPER_NET_CAP_CONTROLS, CALIPER_NET_CAP_SELECTION};
 // What the hub announces: 3.1 and the scenes of the 3.2 draft (src/protocol/net/tests/test_net_hub_32.cpp).
 // The hub forwards controls, scenes and selections, and the 3.2 draft's programs and interventions.
 const std::vector<std::string> kHubCaps = {CALIPER_NET_CAP_CONTROLS, CALIPER_NET_CAP_SCENES, CALIPER_NET_CAP_SELECTION,

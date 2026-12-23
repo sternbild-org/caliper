@@ -70,7 +70,9 @@ MACOS_ONLY = {
     "src/runtime/live/live_attach.cpp",
     # Windows maps named sections and excludes the POSIX session targets.
     "sdk/python/src/_live.cpp",
+    "tests/commands/test_run_controls.cpp",
     "tests/interface/test_live.cpp",
+    "tests/interface/test_live_controls.cpp",
     "tests/interface/test_live_net.cpp",
     "tests/interface/test_live_views.cpp",
     "sdk/cpp/tests/test_cpp_producer.cpp",

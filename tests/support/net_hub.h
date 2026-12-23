@@ -1,39 +1,26 @@
 #pragma once
-
-// The hub of wire protocol v3 (src/protocol/net/hub.h) in ONE process: a Hub runs
-// on its own thread on 127.0.0.1, and fake producers and fake viewers, built
-// from the WebSocket client of net/ws.h and the codec of net/wire.h, talk to
-// it from the test thread. The fake producer behaves as caliper.serve() does
-// on a hub connection (sdk/python/caliper/_net.py): it answers SUBSCRIBE with a
-// resolved data view, sends series backfill, snapshots for open
-// subscriptions and records events. No other process, no window.
-#include <doctest/doctest.h>
-
+// A hub runs on its own thread. The test thread owns and pumps the peers.
+// A peer records each message and close. Setup and encoding errors fail the test.
 #include "caliper/live_net.h"
-#include "app/api/api_server.h"
-#include "protocol/net/http_door.h"
 #include "protocol/net/hub.h"
-#include "protocol/net/hub_internal.h"
 #include "protocol/net/wire.h"
 #include "protocol/net/ws.h"
-#include "../support/test_temp.h"
+
+#include <doctest/doctest.h>
 
 #include <algorithm>
-#include <atomic>
 #include <chrono>
 #include <cstring>
 #include <deque>
-#include <filesystem>
-#include <fstream>
 #include <functional>
 #include <map>
 #include <memory>
 #include <optional>
-#include <set>
 #include <string>
 #include <thread>
 #include <vector>
 
+namespace hub_test {
 
 namespace wire = caliper_net::wire;
 using caliper_net::Bytes;
@@ -41,11 +28,13 @@ using caliper_net::Hub;
 using caliper_net::HubOptions;
 using caliper_net::Json;
 
-namespace {
+inline const std::vector<std::string> kCaps31 = {CALIPER_NET_CAP_CONTROLS, CALIPER_NET_CAP_SELECTION};
+inline const std::vector<std::string> kProducer31 = {CALIPER_NET_CAP_EVENTS, CALIPER_NET_CAP_CONTROLS,
+                                              CALIPER_NET_CAP_SELECTION};
 
-const std::string kToken = "hub_test_token-0123456789abcdef";
+inline const std::string kToken = "hub_test_token-0123456789abcdef";
 
-uint64_t mono_ns() {
+inline uint64_t mono_ns() {
     using namespace std::chrono;
     return (uint64_t)duration_cast<nanoseconds>(steady_clock::now().time_since_epoch()).count();
 }
@@ -556,13 +545,34 @@ struct World {
     }
 };
 
-Json obj(std::initializer_list<std::pair<const char*, Json>> kv) {
-    Json j = Json::object();
-    for (auto& x : kv) j.set(x.first, x.second);
-    return j;
+// A barrier for the checks that something did not arrive: the peer pings the
+// hub and waits for the PONG, which the hub sends after it has handled every
+// message the peer sent before, behind everything it had queued for the peer.
+inline void sync(World& w, Peer& peer) {
+    static uint32_t nonce = 9000;
+    const uint32_t n = ++nonce;
+    peer.send(wire::Ping{n});
+    REQUIRE(w.until([&] {
+        if (peer.closed) return true;
+        for (auto* x : peer.all<wire::Pong>())
+            if (x->nonce == n) return true;
+        return false;
+    }));
+    REQUIRE_FALSE(peer.closed);
 }
 
-std::unique_ptr<FakeProducer> producer(World& w, const HubRunner& h, const std::string& id, uint64_t pid,
+// A viewer connected and welcomed (3.1: with these capabilities).
+inline std::unique_ptr<Peer> viewer(World& w, const HubRunner& h, std::vector<std::string> caps = {}) {
+    auto v = std::make_unique<Peer>();
+    REQUIRE(v->connect(h.url()));
+    w.add(v.get());
+    REQUIRE(w.until([&] { return v->open; }));
+    v->hello_viewer(std::move(caps));
+    REQUIRE(w.until([&] { return v->count<wire::Welcome>() == 1 && v->sessions(); }));
+    return v;
+}
+
+inline std::unique_ptr<FakeProducer> producer(World& w, const HubRunner& h, const std::string& id, uint64_t pid,
                                        uint64_t start = 1763200000000ull, std::vector<std::string> caps = {},
                                        bool controls_on_welcome = false) {
     auto p = std::make_unique<FakeProducer>(id, pid, start);
@@ -574,7 +584,4 @@ std::unique_ptr<FakeProducer> producer(World& w, const HubRunner& h, const std::
     return p;
 }
 
-const std::vector<std::string> kProducer31 = {CALIPER_NET_CAP_EVENTS, CALIPER_NET_CAP_CONTROLS,
-                                              CALIPER_NET_CAP_SELECTION};
-
-}  // namespace
+}  // namespace hub_test
