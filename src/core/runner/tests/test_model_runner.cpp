@@ -753,10 +753,8 @@ TEST_CASE("runner: the control link of a run is in no log and in no file of the 
     const std::string link = read_file(link_file.string());
     const std::string control = token_of(link);
     REQUIRE_FALSE(control.empty());
-#ifndef _WIN32
     CHECK((fs::status(link_file).permissions() & fs::perms::mask) == (fs::perms::owner_read | fs::perms::owner_write));
     CHECK((fs::status(link_file.parent_path()).permissions() & fs::perms::mask) == fs::perms::owner_all);
-#endif
     const auto logged = [&] {
         cb::CommandInvocation logs;
         logs.name = "run.logs";
