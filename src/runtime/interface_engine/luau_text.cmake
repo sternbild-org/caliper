@@ -13,10 +13,12 @@ function(caliper_ui_luau_text_source out_var)
         "kLegendSource=${_dir}/host_modules/legend.luau"
         "kClassBarsSource=${_dir}/host_modules/class_bars.luau"
         "kTensorViewSource=${_dir}/host_modules/tensor_view.luau"
-        "kUiPieceDefinitions=${_dir}/ui_defs.d.luau")
+        "kUiPieceDefinitions=${_dir}/ui_defs.d.luau"
+        "kUiAudioDefinitions=${_dir}/ui_audio_defs.d.luau")
     set(_headers
         runtime/interface_engine/ui_host_modules_internal.h
-        runtime/interface_engine/ui_defs.h)
+        runtime/interface_engine/ui_defs.h
+        runtime/interface_engine/ui_audio_defs.h)
     list(TRANSFORM _texts REPLACE "^[^=]+=" "" OUTPUT_VARIABLE _files)
     add_custom_command(OUTPUT "${_out}"
         COMMAND ${CMAKE_COMMAND} "-DOUT=${_out}" "-DHEADERS=${_headers}" -DNAMESPACE=caliper_ui
