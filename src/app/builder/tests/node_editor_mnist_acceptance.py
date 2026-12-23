@@ -12,7 +12,7 @@ CALIPER_TEST_BLUEPRINT_UI while a real PyTorch GPU MNIST training run streams li
    views (loss, accuracy, probe.class_separation.{logits,labels,images},
    conv1.filters, fc1.weight.hist) and advancing steps (>= 3).
 3. Enters Build -> Graph mode in the hidden app, verifies live Node Editor
-   badges and pins are drawn, clicks the inline Trail checkbox, and drags the
+   badges and pins are drawn, presses the inline Trail checkbox, and drags the
    accuracy_history output pin to the live_curve y input. It captures the
    graph in live_mnist_wired.png.
 4. Verifies via MCP while MNIST keeps advancing steps that live_curve hot-reloaded
@@ -381,36 +381,37 @@ def drive(args) -> dict:
         gate_saved = work / "gate-saved"
         gate_quit = work / "gate-quit"
 
+        copy_id = "class_sep_node_editor"
         ui_script = "; ".join([
+            "patience event",
             "setup dismiss",
-            f"patience {args.limit_s:g}",
             f"wait-file {gate_enter_graph}",
             "page blueprint",
-            "click bar:build",
-            "click bar:graph",
+            "press bar:build",
+            "press bar:graph",
             "item graph:live:status present",
             "item graph:node:catalog:live:loss present",
             "item graph:pin:source:accuracy_history:out present",
             "item graph:pin:panel:live_curve:y present",
             "item graph:live:state:show_trail:toggle present",
-            "click graph:live:state:show_trail:toggle",
+            "press graph:live:state:show_trail:toggle",
             f"wait-file {gate_connect}",
             "drag graph:pin:source:accuracy_history:out to graph:pin:panel:live_curve:y steps 10",
             "leave",
-            "wait 3",
-            "shot live_mnist_wired",
+            f"tab marks {copy_id} unsaved",
+            "shot-event live_mnist_wired",
             f"touch {gate_wired_done}",
             f"wait-file {gate_clear_trail}",
-            "click graph:live:state:show_trail:toggle",
+            "press graph:live:state:show_trail:toggle",
             f"wait-file {gate_undo}",
             "key cmd+z",
-            "wait 2",
+            "worker idle",
             f"touch {gate_undone}",
             f"wait-file {gate_redo}",
             "key cmd+shift+z",
-            "wait 2",
-            "click bar:save",
-            "wait 3",
+            f"tab marks {copy_id} unsaved",
+            "press bar:save",
+            f"tab marks {copy_id} none",
             f"touch {gate_saved}",
             f"wait-file {gate_quit}",
             "quit",
@@ -459,7 +460,6 @@ def drive(args) -> dict:
         s = AgentSession(mcp, approvals, transcript)
 
         # 1. Create and open a writable saved user copy of class_separation with a live series panel.
-        copy_id = "class_sep_node_editor"
         s.call("instrument_copy", {"from": "class_separation", "id": copy_id})
         opened = s.call("instrument_open", {"id": copy_id})
         if opened.get("id") != copy_id:
@@ -535,12 +535,12 @@ def drive(args) -> dict:
         if projection_plot(s) == plot_without_trail:
             raise Fail("Enabling Trail did not change the projection plot")
         gate_connect.touch()
-        s.until("Node Editor live pin drag, inline state click, and capture finished",
+        s.until("Node Editor live pin drag, Trail press, and capture finished",
                 lambda: gate_wired_done.exists() or app.poll() is not None,
                 args.limit_s)
         if not gate_wired_done.exists():
             alog_fh.flush()
-            raise Fail(f"caliper exited during Node Editor drag/click:\n{app_log.read_text(errors='replace')[-2000:]}")
+            raise Fail(f"caliper exited during the Node Editor edit:\n{app_log.read_text(errors='replace')[-2000:]}")
 
         # Verify blueprint_get shows the newly wired accuracy_history!
         bp_wired = s.call("blueprint_get", {}).get("text", "")
@@ -597,7 +597,7 @@ def drive(args) -> dict:
             30.0,
         )
 
-        # 5. Trigger Redo (Shift+Cmd+Z) and Save (click bar:save), then verify lossless disk round-trip!
+        # 5. Redo the edit and press Save. Verify the disk round trip.
         gate_redo.touch()
         s.until("Node Editor Redo and Save completed", lambda: gate_saved.exists() or app.poll() is not None, 60.0)
         if not gate_saved.exists():
