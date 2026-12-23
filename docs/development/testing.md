@@ -212,7 +212,6 @@ The MNIST instrument suites `caliper_mnist_agent_acceptance`, `caliper_mnist_ui_
 |---|---|
 | `CALIPER_DATA_DIR` | Redirects the app-data root so tests never touch user data. Required for manual runs of test binaries and `--hidden`. |
 | `CALIPER_TEST_RUN` | Marks a test process for the app-data guard (`src/core/cmake/CaliperOfflineTests.cmake` sets `1`). |
-| `CALIPER_MEMORY_PRESSURE_OVERRIDE` | Fixes the memory pressure level. CTest sets `normal` in the same file, because Caliper refuses jobs at critical pressure. |
 | `CALIPER_MATCH_REFERENCES` | Overrides the saved image reference directory for match suites (`tests/support/match_references/`). |
 | `CALIPER_BUILDER_TEST_PYTHON` | Python interpreter with `numpy`, `pyarrow`, and Caliper AI (`caliper-agent`) test packages for builder Python suites. |
 | `CALIPER_BUILDER_TEST_APP` | Path to a `caliper` executable that `builder_mcp_app` launches. |

@@ -17,9 +17,6 @@
 #       CALIPER_DATA_DIR names test-app-data/ in the build tree for the entries
 #       that set no data folder of their own; an entry's ENVIRONMENT property,
 #       such as the per-binary folders of tests/CMakeLists.txt, replaces it.
-#       CALIPER_MEMORY_PRESSURE_OVERRIDE=normal keeps the memory state of the
-#       computer out of the results: at critical pressure the job system refuses
-#       each job. The tests of the pressure sources remove the override.
 #   caliper_offline_check(<name>)
 #       A ctest entry, with no environment of its own, that fails when it does
 #       not see CALIPER_AGENT_OFFLINE=1 (the switch did not reach it, so it
@@ -37,7 +34,6 @@ function(caliper_offline_tests)
          "# And as a test run with a data folder in the build tree, never your own app-data folder.\n"
          "set(ENV{CALIPER_TEST_RUN} 1)\n"
          "set(ENV{CALIPER_TEST_UI_CLOCK} 1)\n"
-         "set(ENV{CALIPER_MEMORY_PRESSURE_OVERRIDE} normal)\n"
          "set(ENV{CALIPER_DATA_DIR} \"${CMAKE_BINARY_DIR}/test-app-data\")\n")
     set_property(DIRECTORY APPEND PROPERTY TEST_INCLUDE_FILES "${_file}")
 endfunction()
