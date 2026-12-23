@@ -277,19 +277,21 @@ class MotionProofTests(unittest.TestCase):
         self.assertEqual(list(submitted), ["zeta", "alpha"])
         self.assertEqual(list(shown), ["zeta", "alpha"])
 
-    def test_stock_return_cannot_count_the_retained_training_result(self):
-        retained = display(1, 3, 2, shown="training", step=25)
-        frames = [display(2, 0, 0, shown="training", step=25),
-                  display(3, 1, 1, request("first", 1), shown="training", step=25),
-                  display(4, 1, 1, shown="first")]
-        _, submitted, shown = check_lane(frames, 0, retained=retained)
-        self.assertEqual(list(submitted), ["first"])
-        self.assertEqual(list(shown), ["first"])
+    def test_the_same_ink_needs_a_newer_model_step(self):
+        def again(step):
+            return [*lane(), display(7, 3, 3, request("beta", 3), shown="alpha"),
+                    display(8, 3, 3, shown="beta", step=step)]
+
+        _, submitted, shown = check_lane(again(401), 0)
+        self.assertEqual(list(submitted), ["zeta", "alpha", "beta"])
+        self.assertEqual(list(shown), ["zeta", "alpha", "beta"])
+        for step in (399, 400):
+            with self.subTest(step=step), self.assertRaisesRegex(ProofError, "without a newer model step"):
+                check_lane(again(step), 0)
+
+    def test_a_cleared_pad_shows_no_result(self):
         with self.assertRaisesRegex(ProofError, "submitted order"):
-            check_lane(frames, 0)
-        frames[1] = display(3, 1, 1, request("first", 1), shown="training", step=26)
-        with self.assertRaisesRegex(ProofError, "changed its model step"):
-            check_lane(frames, 0, retained=retained)
+            check_lane([display(1, 0, 0, shown="training", step=25)], 0)
 
     def test_mixed_renderer_frame_between_images(self):
         frames = lane()
