@@ -392,7 +392,9 @@ It also checks malformed layouts and Linux allocation failure. On Linux it check
 - The native stream against a fake script.
 - The run bar, drawn on an offscreen canvas and clicked through the ImGui input queue (`src/runtime/live/live_ui_driver.h`).
 
-The ctest entry `caliper_app_live_controls` (`tests/commands/test_net_hub.cpp`) starts the real app hidden with `--url` on a hub in the test process. It checks the run bar while the fake script runs past the step of its last change of state. With `CALIPER_TEST_UI` it clicks Pause, types a parameter value, runs an action and shift-drags across a heatmap. It checks the run bar and what the script received, once with the hub's `--allow-control` and once without.
+The CTest entry `caliper_run_controls` submits `run.pause`, `run.set_param` and `run.action` to a headless session. The test checks the requests at the script and the replies at the viewer through a hub in the test process. A read-only viewer sends no control.
+
+The CTest entry `caliper_app_live_controls` starts the hidden app with a private stream link on standard input. The viewer sends Pause and receives a checkpoint while the app draws. A text parameter repeats the stream token. The test checks that the app redacts the control update and omits the token and private path from its output.
 
 ## Caliper CLI
 
@@ -455,13 +457,16 @@ The builder session in the app has its own entries. The entries that start the h
 | `caliper_app_session`, `caliper_app_session_hidden` | The session in `src/app/builder/app_session.h`. The first uses a fake frame loop. The second runs a command script ([Workspace](../reference/cli.md#workspace)) that imports a CSV file, builds and saves a blueprint-based instrument and renders a panel, then checks the workspace and its journal. |
 | `caliper_app_route` | The route of an outside agent against the real app, started with `--hidden --api --api-port 0 --api-token-file <file> --workspace`. It imports a Parquet file and a safetensors file, builds, saves and opens the three-panel instrument, and captures a non-blank frame through Caliper API. Then it runs `caliper-mcp` and `caliper shot --launch` against the app. |
 | `caliper_app_live_entropy` and four `caliper_app_live_*` entries | The case "plot attention entropy per layer while it trains" (`tests/interface/test_app_live.cpp`, macOS), and the landing screen and live page of the hidden app. `caliper-attention-producer` is a test tool with its own hub and no torch. The entries cover stream attach and detach, a second stream, Home from the live page, and dropped files. |
-| `caliper_app_save_new`, `caliper_app_save_open`, `caliper_app_save_close` | The "Save changes to <name>?" question, through the `save` and `close` steps of the input driver. `app.launch` never asks. |
-| `caliper_app_launch_mcp`, `caliper_app_launch_agent`, `caliper_app_launch_reply` | A launch from the origin `mcp` or `agent`, through `POST /v0/instruments/{id}/launch` and `app.launch`. Over unsaved changes it waits on an approval card and answers `PENDING_APPROVAL` until the person decides. |
+| `caliper_app_save_new`, `caliper_app_save_dialog`, `caliper_app_save_open`, `caliper_app_save_close` | Save, discard and cancellation before a new instrument, a tab change or a window close. An old answer cannot affect a replacement draft. The frame can continue while a save waits for the workspace lock. |
+| `caliper_app_restore` | A second app process opens the project. The client checks the unsaved edits and both history stacks through undo and redo. |
+| `caliper_app_launch_agent`, `caliper_app_launch_reply` | A launch from the origin `mcp` or `agent`, through `POST /v0/instruments/{id}/launch` and `app.launch`. A launch over unsaved changes returns `PENDING_APPROVAL`. The test checks both MCP tokens and retrieves the decision with the private connection token. |
 | `caliper_side_chat`, `caliper_side_chat_gpu`, `caliper_chat_pane`, `caliper_side_chat_app` | The side chat suites check agent calls, approvals and access to the API. The hidden app checks the journal, undo, permission files and live sources while the frame thread draws. |
 | `caliper_widget_surface`, `caliper_widget_surface_gpu`, `caliper_widget_surface_agent`, `caliper_widget_app` | The inline surface of Caliper AI (`src/app/builder/inline_chat_surface.h`), headless, offscreen, with the real `caliper-agent` on a scripted model, and in the hidden app. The app checks the preview commit, key isolation and exit at the prompt or preview. The agent entry skips without `CALIPER_BUILDER_TEST_PYTHON`. |
 | `caliper_agent_settings_app` | A change of model revokes the agent’s access in inline chat. The next prompt starts a new agent. This entry needs `CALIPER_BUILDER_TEST_PYTHON`. |
 | `caliper_approval_cards`, `caliper_approval_cards_app` | The approval cards (`src/app/builder/approval_cards.h`): Approve, Deny (`command.denied`), cancellation, conflict and destructive commands, then the same through the real `caliper-mcp` and `CALIPER_TEST_APPROVALS`. |
 | `caliper_builder_pane`, `caliper_builder_pane_gpu`, `caliper_builder_app` | The builder pane runs headless and offscreen with `caliper-builder-shot`. The hidden app checks project changes, browser access and API commands during draw. |
+
+In `caliper_app_live_entropy`, a client checks the tensor shapes and reopens a saved instrument after another instrument starts. The client decodes the PNG files from `capture.frame` and `panel.render`. The case `caliper_app_live_second_stream` checks both replacement and refusal. After a refusal the catalog must still identify the first stream.
 
 ## Overhead Targets
 

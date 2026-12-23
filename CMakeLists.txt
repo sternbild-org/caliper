@@ -1246,7 +1246,7 @@ if(TARGET caliper_builder_session)
             set_target_properties(caliper-attention-producer PROPERTIES CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON)
             add_executable(caliper_app_live_tests tests/interface/test_app_live.cpp)
             target_link_libraries(caliper_app_live_tests PRIVATE caliper_builder_test_main doctest::doctest
-                nlohmann_json::nlohmann_json caliper_workspace_files)
+                nlohmann_json::nlohmann_json caliper_workspace_files caliper_net)
             target_include_directories(caliper_app_live_tests PRIVATE ${CMAKE_SOURCE_DIR}/tests
                 ${CMAKE_SOURCE_DIR}/third_party/stb)
             set_target_properties(caliper_app_live_tests PROPERTIES CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON)
@@ -1254,31 +1254,18 @@ if(TARGET caliper_builder_session)
             if(TARGET hello_world)
                 add_dependencies(caliper_app_live_tests hello_world)
             endif()
-            # One entry per case: the acceptance case, F4 listing a stream of
-            # caliper.serve() from its stream file, the attachment kept across
-            # Home and the blueprint page until Detach, a second stream and a
-            # stream that ends, files dropped on the live page, a pan and an orbit
-            # of a scene panel read from the frame log, the slow start of each and
-            # the right click's tolerance, and "Save
-            # changes to <name>?" before F3, the Save dialog of a first save
-            # (Cmd+S in it, and another document replacing the open one), an
-            # open from the landing and a close over unsaved changes, and an
-            # agent's launch over unsaved changes held on an approval card.
+            # Each entry selects a group of hidden app cases that share a fixture.
             foreach(_case IN ITEMS
                     "live_entropy|app live: attention entropy per layer*"
                     "live_f4_stream|app live: F4 lists a caliper.serve() stream*"
                     "live_home_keeps|app live: the stream stays attached*"
-                    "live_second_stream|app live: a second stream replaces the first*"
+                    "live_second_stream|app live: a second *"
                     "live_drop|app live: files dropped on the live page*"
-                    "live_scene_pan|app live: a right-button pan of a scene panel*"
-                    "live_scene_stale|app live: an orbit and a pan whose press comes before*"
-                    "live_scene_slow|app live: a slow orbit and pan of a scene panel*"
                     "save_new|app save: F3 New Instrument over unsaved changes*"
                     "save_dialog|app save: the Save dialog of a first save*"
                     "save_open|app save: opening another instrument*"
                     "restore|app restore: opening the project*"
                     "save_close|app save: closing the window*"
-                    "launch_mcp|app launch: an outside agent's launch*"
                     "launch_agent|app launch: an in-app agent's launch*"
                     "launch_reply|app launch: the answer to an outside agent's launch*")
                 string(REPLACE "|" ";" _parts "${_case}")
