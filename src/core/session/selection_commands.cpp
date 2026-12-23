@@ -306,14 +306,17 @@ CommandOutput selection_input(const CommandContext& ctx, InteractiveContext& ic)
     if (!panel)
         return CommandOutput::fail(
             Error(caliper_codes::kPanelNotFound, "The open blueprint has no panel " + event.panel + ".", "args.panel"));
-    if (panel->primitive != blueprint::Primitive::scene || !args.at("fields").is_object())
-        return CommandOutput::fail(bad_item("Select an item in a scene panel."));
+    const auto kind = panel->primitive;
+    const bool ui = kind == blueprint::Primitive::ui;
+    if ((!ui && kind != blueprint::Primitive::scene) || !args.at("fields").is_object())
+        return CommandOutput::fail(bad_item("Select an item in a scene or UI panel."));
     event.origin = command_origin_name(ctx.invocation.origin);
     event.kind = str_arg(args, "kind") == "pick" ? EventKind::pick : EventKind::select;
     event.view = str_arg(args, "view");
     event.fields = args.at("fields");
     if (event.kind == EventKind::pick) {
-        const auto fields = scene_pick_fields(event);
+        const auto fields = ui ? ui_pick_fields(event.panel, event.fields) : scene_pick_fields(event);
+        if (ui) event.fields = pick_fields_json(fields);
         if (ic.events) ic.events->push(std::move(event));
         ic.values.record_pick(panel->id, fields, ctx.invocation.origin, ic.events);
     } else {

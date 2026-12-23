@@ -1222,9 +1222,8 @@ struct BlueprintPage::Impl {
             if (caliper_load::file) load_frame().gate(loading.gate() != nullptr, loading.has_status(), ImGui::GetFrameCount());
             if (recovering && !loading.gate()) restore_loading = false;
             if (ses) {
-                // Continuous UI piece writes (state.set, picks.select, cursor.*) apply directly
-                // during runtime->draw(); flush_ui_state_writes() is an idempotent fallback and
-                // never submits state.set through CommandQueue.
+                // A private preview can have local writes. The published page sends its
+                // state, pick and cursor commands through the same outbox as the controls.
                 runtime->flush_ui_state_writes();
                 send_control_commands(*ses);
                 if (!from_file) {

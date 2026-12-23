@@ -537,6 +537,47 @@ nlohmann::json ValueStore::control_value(const std::string& id) const {
     return impl_->control_now(id);
 }
 
+PickFields ui_pick_fields(const std::string& panel_id, const nlohmann::json& f) {
+    PickFields out;
+    out.entity = panel_id;
+    if (!f.is_object()) return out;
+    auto opt_int = [&](const char* k) -> std::optional<std::int64_t> {
+        const auto it = f.find(k);
+        if (it == f.end() || !it->is_number()) return std::nullopt;
+        const double d = it->get<double>();
+        if (!std::isfinite(d) || std::fabs(d) > 9007199254740991.0) return std::nullopt;
+        return static_cast<std::int64_t>(std::llround(d));
+    };
+    auto opt_num = [&](const char* k) -> std::optional<double> {
+        const auto it = f.find(k);
+        if (it == f.end() || !it->is_number()) return std::nullopt;
+        const double d = it->get<double>();
+        if (!std::isfinite(d)) return std::nullopt;
+        return d;
+    };
+    if (const auto it = f.find("entity"); it != f.end() && it->is_string()) out.entity = it->get<std::string>();
+    out.index = opt_int("index");
+    out.row_id = opt_int("row_id");
+    out.row = opt_int("row");
+    out.column = opt_int("column");
+    out.step = opt_int("step");
+    out.value = opt_num("value");
+    const auto x = opt_num("x");
+    const auto y = opt_num("y");
+    const auto z = opt_num("z");
+    if (x || y || z) out.position = std::array<double, 3>{x.value_or(0.0), y.value_or(0.0), z.value_or(0.0)};
+    if (const auto it = f.find("annotation"); it != f.end() && it->is_string())
+        out.annotation = it->get<std::string>();
+    if (const auto it = f.find("fields"); it != f.end() && it->is_object() && !it->empty()) {
+        for (auto fit = it->begin(); fit != it->end() && out.program_fields.size() < 32; ++fit) {
+            if (fit.value().is_number() && std::isfinite(fit.value().get<double>()))
+                out.program_fields.emplace_back(fit.key(), fit.value().get<double>());
+        }
+        if (!out.program_fields.empty()) out.program = out.entity.empty() ? panel_id : out.entity;
+    }
+    return out;
+}
+
 PickFields scene_pick_fields(const Event& pick) {
     // The pick's fields: the event's `fields` when the panel gave them, else
     // the keys of a live view's pick (entity, index, row_id, position).
