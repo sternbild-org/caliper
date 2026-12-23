@@ -2,7 +2,6 @@
 
 The test is the page of the panel: it reads the messages of the kernel, connects to the stream with
 the link of the trait ``src``, and connects again with the control token that the kernel sends.
-Each time limit is a hang guard, not a speed bar.
 """
 import asyncio
 import contextlib
@@ -15,8 +14,6 @@ import pytest
 from caliper import _wire as w
 from test_net_controls import MODES, Viewer
 
-HANG_GUARD_S = 60
-
 
 class Kernel:
     """A kernel that keeps every message it published."""
@@ -28,7 +25,7 @@ class Kernel:
     def until(self, wanted):
         """The next message that ``wanted`` accepts."""
         while True:
-            message = self.client.get_iopub_msg(timeout=HANG_GUARD_S)
+            message = self.client.get_iopub_msg()
             self.messages.append(message)
             assert message["msg_type"] != "error", "\n".join(message["content"]["traceback"])
             if wanted(message):
@@ -57,7 +54,7 @@ def started_kernel(env, folder, monkeypatch):
     client = manager.client()
     try:
         client.start_channels()
-        client.wait_for_ready(timeout=HANG_GUARD_S)
+        client.wait_for_ready()
         yield Kernel(client)
     finally:
         client.stop_channels()
@@ -73,7 +70,7 @@ def test_the_panel_gets_the_control_token_during_a_cell_and_the_notebook_file_ne
                CALIPER_NETIO="1" if mode == "native" else "0", IPYTHONDIR=str(tmp_path / "ipython"),
                PYTHONPATH=os.pathsep.join(filter(None, [root, os.environ.get("PYTHONPATH")])))
     with started_kernel(env, tmp_path, monkeypatch) as kernel:
-        kernel.run("import json, time\nimport caliper, ipywidgets\n"
+        kernel.run("import json\nimport caliper, ipywidgets\n"
                    "lr = caliper.param('lr', 0.5, min=0.0, max=1.0)\n"
                    "panel = caliper.controls()\ndisplay(panel, repr(panel))")
         src = next(m["content"]["data"]["state"]["src"] for m in kernel.messages
@@ -81,7 +78,7 @@ def test_the_panel_gets_the_control_token_during_a_cell_and_the_notebook_file_ne
 
         # Only a viewer that controls the run ends this cell.
         kernel.client.execute("print('cell started', flush=True)\n"
-                              "while lr.value != 0.25:\n    caliper.step()\n    time.sleep(0.001)\n"
+                              "while lr.value != 0.25:\n    caliper.step()\n"
                               "print('cell ends', flush=True)")
         kernel.until(printed("cell started"))
 

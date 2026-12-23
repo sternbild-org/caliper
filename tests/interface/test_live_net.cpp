@@ -3440,11 +3440,11 @@ TEST_CASE("live/net: after the process of its producer ends, the stream does not
     runs = false;
     p.restart_after_crash();
     std::vector<Event> events;
-    REQUIRE(wait_until([&] {
+    while (events.empty()) {   // each pass is a frame of the app
+        std::this_thread::yield();
         a.poll();
         events = a.take_events();
-        return !events.empty();
-    }));
+    }
     CHECK(events == std::vector<Event>{Event::Ended});
     CHECK_FALSE(a.status().alive);
     CHECK(values(a.core(), "loss") == std::vector<float>{1.0f, 2.0f});   // the last frames stay
@@ -3456,10 +3456,9 @@ TEST_CASE("live/net: after the process of its producer ends, the stream does not
     // count before this one.
     caliper_net::Client next;
     REQUIRE_MESSAGE(next.connect(p.url(), &error), error);
-    REQUIRE(wait_until([&] {
-        const auto got = next.poll(5);
-        return std::any_of(got.begin(), got.end(), [](const auto& e) { return e.type == caliper_net::Event::Type::Open; });
-    }));
+    std::vector<caliper_net::Event> opened;
+    while (opened.empty()) opened = next.poll(-1);
+    CHECK(opened.front().type == caliper_net::Event::Type::Open);
     CHECK(p.call([](FakeProducer& f) { return f.attempts(); }) == 2);
 }
 
