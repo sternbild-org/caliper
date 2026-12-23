@@ -41,6 +41,11 @@ local epoch: number? = nil
 local dragging = false
 local READ_ONLY = "Read-only view: model evaluation is unavailable."
 local NO_RESULT = "No result at this step"
+-- These texts appear with the first ink. A new glyph holds a frame until its upload, thus the empty pad
+-- measures each text in its font, and that ink appears in its own frame.
+local WAIT_RUN = "Waiting for a run"
+local WAIT_RESULT = "Waiting for a result"
+local WAIT_PROBABILITIES = "Waiting for probabilities"
 
 local function canvas_is_empty(): boolean
     for i = 1, 784 do
@@ -488,11 +493,13 @@ return {
             canvas.text(pct_right, 23, pct_text, theme.text, { mono = true, size = pct_size, align_x = 1.0, align_y = 0.5 })
         elseif missing or has_ink then
             canvas.circle_filled(12, 23, 4.0, theme.status_wait)
-            local wait = if missing then NO_RESULT elseif connected then "Waiting for a result" else "Waiting for a run"
+            local wait = if missing then NO_RESULT elseif connected then WAIT_RESULT else WAIT_RUN
             canvas.text(24, 23, wait, theme.secondary, { align_y = 0.5 })
         elseif can_eval then
             -- An empty pad waits for the person, thus it has no wait mark.
             canvas.text(12, 23, "Draw a digit", theme.secondary, { align_y = 0.5 })
+            canvas.text_size(WAIT_RUN)
+            canvas.text_size(WAIT_RESULT)
         end
         if updating then canvas.rect_filled(1, banner_h - 3, w - 2, 2, theme.status_wait) end
         canvas.finish()
@@ -517,7 +524,9 @@ return {
         elseif not can_eval then
             ui.text_muted(READ_ONLY)
         elseif has_ink and not missing then
-            ui.progress_bar(0, "Waiting for probabilities")
+            ui.progress_bar(0, WAIT_PROBABILITIES)
+        elseif not missing then
+            ui.text_width(WAIT_PROBABILITIES)
         end
     end,
 }

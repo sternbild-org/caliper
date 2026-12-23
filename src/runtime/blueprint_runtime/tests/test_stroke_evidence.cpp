@@ -1871,6 +1871,44 @@ end }
     }
 };
 
+// A new glyph holds a frame until its upload. The first ink brings no text that the empty pad did not prepare.
+TEST_CASE("Digit Canvas shows the first ink in the frame that accepts it") {
+    Pen p(true);
+    auto& pen = *p.control;
+    const auto& name = p.group.pad;
+    Surface surface;
+    ImGui::GetIO().DisplaySize = {520, 700};
+    UiPanelHost pad{UiPanelHost::Mode::Live};
+    pad.set_piece(name, name, exemplar_test::read_text_file(
+        CALIPER_EXAMPLES_DIR "/mnist/pieces/digit_draw_pad/7/ui.luau"));
+    UiPanelDrawOutput out;
+    const auto draw = [&] {
+        p.begin();
+        Controller::Placements places;
+        auto& place = places[name];
+        place.current = pen.current;
+        auto now = p.input(name);
+        now.frame = ImGui::GetFrameCount();
+        now.can_evaluate = true;
+        place.intake = [&](const auto& frame, auto& result) { pen.intake(frame, result, -1); };
+        out = UiLivePanel::draw_linked(pad, {12, 12}, {492, 632}, now, {}, place);
+        pen.accept_input(false);
+        pen.stage(places);
+        place.commit(out, now);
+        REQUIRE_MESSAGE(out.error.ok(), out.error.message);
+    };
+    surface.until([&] { draw(); return out.published; });
+    const auto canvas = std::find_if(out.widgets.begin(), out.widgets.end(),
+                                     [](const auto& widget) { return widget.label == "digit_pad"; });
+    REQUIRE(canvas != out.widgets.end());
+    auto& io = ImGui::GetIO();
+    io.AddMousePosEvent(canvas->rect[0] + canvas->rect[2] / 2, canvas->rect[1] + canvas->rect[3] / 2);
+    surface.until([&] { draw(); return out.published; });
+    io.AddMouseButtonEvent(ImGuiMouseButton_Left, true);
+    surface.until([&] { draw(); return pen.revision() == 1; });
+    CHECK(out.published);
+}
+
 TEST_CASE("Live Stroke Evidence follows the steps of the model with the same ink") {
     FollowingPen p;
     CHECK_FALSE(p.asks());
