@@ -2,6 +2,7 @@
 // memory that goes to the app as an opaque descriptor with its ready reply
 // (shared_surface_linux.h).
 #include "runtime/instrument_process/input.h"
+#include "runtime/instrument_process/parent_watch.h"
 #include "runtime/instrument_process/platform/shared_surface_linux.h"
 #include "runtime/instrument_process/service_proxy.h"
 #include "runtime/renderer/host_renderer.h"
@@ -19,7 +20,6 @@
 #include <backends/imgui_impl_vulkan.h>
 #include <poll.h>
 #include <sys/socket.h>
-#include <sys/syscall.h>
 #include <unistd.h>
 #include <cerrno>
 #include <chrono>
@@ -37,26 +37,6 @@ namespace {
 
 // The clear color of the Mac child.
 constexpr VkClearColorValue kClear{{0.05f, 0.05f, 0.08f, 1.0f}};
-
-// The model runner watches the parent in its Python child. Keep the native
-// watch independent of the instrument thread, including a hung frame().
-// pidfd_open(2) gives a descriptor that becomes readable when the app ends.
-// PR_SET_PDEATHSIG follows the thread that started the child (prctl(2)), thus
-// it does not apply.
-bool watch_parent(pid_t parent) {
-    const int process = static_cast<int>(syscall(SYS_pidfd_open, parent, 0));
-    if (process < 0) return false;
-    if (getppid() != parent) {
-        close(process);
-        return false;
-    }
-    std::thread([process] {
-        pollfd exit_event{process, POLLIN, 0};
-        while (poll(&exit_event, 1, -1) < 0 && errno == EINTR) {}
-        _exit(0);
-    }).detach();
-    return true;
-}
 
 enum class RequestRead { complete, closed, failed };
 
@@ -95,7 +75,8 @@ bool approve_service(const char* name, bool& startup_closed) {
 }
 
 int serve(char** argv) {
-    if (!watch_parent(atoi(argv[1]))) fault("Could not watch the app process.");
+    ParentWatch owner(atoi(argv[1]));
+    if (!owner.running()) fault("Could not watch the app process.");
     DeviceIds expected{};
     if (!parse_ids(argv[2], expected)) return 2;
     core_create_ui_context();
@@ -124,7 +105,7 @@ int serve(char** argv) {
     }, &layout);
 
     bool startup_closed = false;
-    InstrumentLoader loader(host_caps(), argv[5]);
+    InstrumentLoader loader(host_caps(), argv[5], &host_job_system());
     const auto approve = [&](const char* name) { return approve_service(name, startup_closed); };
     loader.set_service_check(approve);
     if (!loader.scan_selected(argv[3])) fault("Could not read the selected instrument manifest.");
@@ -146,7 +127,13 @@ int serve(char** argv) {
         break;
     }
     if (!startup_closed) {
-        if (!loader.launch(index, host) && !startup_closed) fault(loader.at(index).status_text);
+        if (!loader.launch(index, host) && !startup_closed) {
+            if (loader.at(index).status == InstrumentStatus::Failed) {
+                host_job_system().cancel_all_and_join();
+                loader.poll_processes();
+            }
+            fault(loader.at(index).status_text);
+        }
     }
     const bool connected = !startup_closed && reply({ReplyKind::started});
 
@@ -205,10 +192,8 @@ int serve(char** argv) {
             ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel);
         if (!send_reply(STDIN_FILENO, ready, descriptor)) break;
     }
-    // An active store call may still need its reply before the job can observe cancellation.
-    const auto cleanup = std::chrono::milliseconds(service::kCallTimeoutMs) + JobSystem::kShutdownDeadline;
-    if (!host_job_system().cancel_all_and_join(cleanup, true))
-        fault("An instrument worker did not stop during cleanup.");
+    // Keep the service channel open until the worker returns from its last call.
+    host_job_system().cancel_all_and_join(/*keep_finished=*/true);
     loader.teardown(index);
     const bool cleaned = startup_closed || loader.at(index).status == InstrumentStatus::Ready;
     loader.close_all();

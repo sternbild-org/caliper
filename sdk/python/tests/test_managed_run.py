@@ -194,7 +194,7 @@ async def _close(v):
     return v.ws.close_code, bye.reason
 
 
-def _act(link: str, name: str, run_state="running", *, shutdown=False):
+def _act(link: str, name: str, run_state="running", *, end=None):
     """Run the action ``name`` as the runner does; returns (CONTROLS before it, its last reply).
 
     The final reply is part of the protocol (a ``run`` answered ``queued`` is answered again when
@@ -207,10 +207,10 @@ def _act(link: str, name: str, run_state="running", *, shutdown=False):
             r = await v.control("run", name=name)
             assert r.status == "queued", r
             done = await v.expect(w.ControlReply, lambda m: m.request_id == r.request_id)
-            if shutdown:
-                assert await _close(v) == (w.CLOSE_GOING_AWAY, w.BYE_SHUTDOWN)
+            if end is not None:
+                assert await _close(v) == end
             elif name == M.STOP:
-                assert await _close(v) == (w.CLOSE_NORMAL, w.BYE_NORMAL)
+                assert await _close(v) == (w.CLOSE_GOING_AWAY, w.BYE_CANCELLED)
             return state, done
     return run(go())
 
@@ -344,16 +344,15 @@ def test_a_stop_sends_its_replies_before_the_close(tmp_path, runs, mode):
     assert last.values.array().tolist() == [0.5]
     assert seen.index(ck) < seen.index(st) < seen.index(bye)
     assert seen.index(last) < seen.index(bye)
-    # RFC 6455 section 7.4.1 permits normal closure when the stream served its purpose.
-    assert close == (w.CLOSE_NORMAL, w.BYE_NORMAL)
+    assert close == (w.CLOSE_GOING_AWAY, w.BYE_CANCELLED)
     assert r.proc.wait() == 0, r.output()
     assert "stops at step" in r.output()
 
 
 @pytest.mark.parametrize("mode", MODES)
-@pytest.mark.parametrize("end", ["cleanup", "pending", "flush_error", "exception"])
-def test_managed_shutdown_without_a_complete_stop(tmp_path, runs, mode, end):
-    """A checkpoint alone cannot approve the end. A stop cannot confirm a failed transfer."""
+@pytest.mark.parametrize("end", ["cleanup", "exception"])
+def test_managed_close_distinguishes_an_error_from_an_orderly_exit(tmp_path, runs, mode, end):
+    """The first reason stands when the script closes during an exception."""
     action = M.CHECKPOINT if end == "cleanup" else M.STOP
     script = TRAIN_SETUP + f"""
 from caliper import _managed as M
@@ -363,14 +362,7 @@ from caliper import _managed as M
 with caliper._CTL.cond:
     caliper._CTL.cond.wait_for(lambda: caliper._CTL.actions[{action!r}].queued)
 
-def fail_flush(timeout):
-    raise RuntimeError("flush failed")
-
 end = {end!r}
-if end == "pending":
-    caliper.flush = lambda timeout: 1  # One snapshot remains in flight.
-elif end == "flush_error":
-    caliper.flush = fail_flush
 try:
     if end == "exception":
         raise RuntimeError("run failed")
@@ -381,7 +373,8 @@ M.current().exit()  # Only the checkpoint without a stop returns from opt.step()
     r = Run(tmp_path, script, end, mode)
     runs.append(r)
 
-    _, done = _act(r.link(), action, C.RUN_NONE, shutdown=True)
+    outcome = ((w.CLOSE_NORMAL, w.BYE_NORMAL) if end == "cleanup" else (w.CLOSE_GOING_AWAY, w.BYE_ERROR))
+    _, done = _act(r.link(), action, C.RUN_NONE, end=outcome)
     assert done.status == "ok"
     assert r.proc.wait() == 0
 

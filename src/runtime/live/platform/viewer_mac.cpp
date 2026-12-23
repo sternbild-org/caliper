@@ -1,12 +1,24 @@
 #include "runtime/live/platform/viewer.h"
-#include "compute/live/live_shm.h"
+#include "protocol/base/process_exit_mac.h"
+
+#include <cstring>
 
 namespace caliper_live {
 
-bool pending_producer_alive(const PendingSession& session, Probe when) {
-    // Attach can precede publication of the PID. Only a later probe can detect exit.
-    if (when == Probe::Attach || !session.pid) return session.alive;
-    return session.alive && pid_alive(session.pid);
+bool watch_pending(PendingSession session, std::string& error) {
+    if (!session.pid) {
+        SessionEntry entry;
+        if (!find_session(session.root, session.token, &entry) || !entry.pid) return true;
+        session.pid = entry.pid;
+    }
+    session.exited = caliper::watch_exit(session.pid);
+    if (session.exited) return true;
+    error = "Cannot watch the producer process: " + std::string(std::strerror(errno));
+    return false;
+}
+
+bool pending_producer_alive(const PendingSession& session) {
+    return !session.exited || !session.exited();
 }
 
 // All local producers use one PID namespace.

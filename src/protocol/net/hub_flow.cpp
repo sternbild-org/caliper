@@ -125,7 +125,7 @@ void Hub::Impl::flush_meta(Peer& p) {
     const bool required = !p.evaluation_replies.empty();
     if (p.pending_sessions) {
         std::vector<uint8_t> b;
-        if (wire::encode(sessions_msg(), &b)) {
+        if (wire::encode(sessions_msg(p.cap_session_ends), &b)) {
             if (!can_queue(p.conn, b.size()) || !server.send(p.conn, std::make_shared<const Bytes>(std::move(b)))) {
                 if (required && server.queued_bytes(p.conn) == 0) overflow(p.conn);
                 ++c.backpressured;

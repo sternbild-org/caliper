@@ -35,14 +35,15 @@ struct WorkspaceLock::Lock {
     FileHandle file;
 };
 
-WorkspaceLock::WorkspaceLock(const fs::path& workspace, std::error_code& ec, const fs::path& relative, bool wait) {
+WorkspaceLock::WorkspaceLock(const fs::path& workspace, std::error_code& ec, const fs::path& relative, bool wait,
+                             caliper_builder::JobControl* control) {
     // A platform lock must obey the same rule even if a caller omits the wait option.
     wait = wait && may_wait_;
     ParentDirectory parent;
     ec = parent.open(workspace, relative / ".caliper-files.lock", false);
     if (ec) return;
     lock_ = std::make_unique<Lock>();
-    lock_file(parent, wait, lock_->file, ec);
+    lock_file(parent, wait, lock_->file, ec, control);
 }
 
 WorkspaceLock::~WorkspaceLock() = default;

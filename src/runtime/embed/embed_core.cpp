@@ -212,7 +212,7 @@ CaliperCore* caliper_core_create(const CaliperCoreDesc* desc) {
     // STEP 4 (mirrors CaliperApp::scan_instruments()): manifest-first discovery. The loader
     // never dlopens here — scan() only reads manifests. host_caps() is built from
     // static values, valid independent of services_init.
-    core->loader = {new InstrumentLoader(host_caps(), caliper::app_data_path("data")),
+    core->loader = {new InstrumentLoader(host_caps(), caliper::app_data_path("data"), &host_job_system()),
                     [](InstrumentLoader* l) { delete l; }};
     // The search order of the caliper executable, with the embedder's
     // instruments_dir in the place of its --instruments folders: first, so it wins
@@ -355,6 +355,7 @@ void caliper_core_frame(CaliperCore* core) {
         return;
     }
 
+    if (core->loader) core->loader->poll_processes();
     // The embed layer owns timing + size (there is no imgui_impl_glfw to set
     // them). DisplaySize is logical points; DisplayFramebufferScale carries the
     // DPI so ImGui_ImplMetal projects/viewports to the physical target.

@@ -76,11 +76,10 @@ bool is_v0(const std::string& name) {
     return false;
 }
 
-// The first command of the table, other than the four of API v0, that has an
-// example and whose result schema the sample satisfies.
+// Select a tool the agent can call. The four API v0 routes have separate tests.
 const CommandDescriptor* pick(const std::function<bool(const CommandDescriptor&)>& wanted) {
     for (const auto& d : command_table()) {
-        if (is_v0(d.name) || d.examples.empty() || command_returns_png(d) || !wanted(d)) continue;
+        if (!d.agents || is_v0(d.name) || d.examples.empty() || command_returns_png(d) || !wanted(d)) continue;
         if (validate_command_value(d.result, test::sample_for_schema(d.result), "result").ok()) return &d;
     }
     return nullptr;
@@ -288,7 +287,7 @@ TEST_CASE("a modern session drives every route of the fake API") {
 
     const json list = child.request("l", "tools/list", json::object());
     json app_table = api.table();
-    json agents_may = json::array();  // the person's undo and redo are no tools
+    json agents_may = json::array();  // Only the person can undo, redo or detach.
     for (const auto& c : app_table["commands"])
         if (c.value("agents", true)) agents_may.push_back(c);
     app_table["commands"] = agents_may;

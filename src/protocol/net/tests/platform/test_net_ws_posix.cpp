@@ -9,6 +9,7 @@
 #include "protocol/net/peer_heartbeat.h"
 #include "protocol/net/sha1.h"
 #include "protocol/net/ws.h"
+#include "../../../../../tests/support/scoped_env.h"
 
 #include <atomic>
 #include <chrono>
@@ -31,6 +32,7 @@
 #  include <unistd.h>
 using raw_sock = int;
 #  define RAW_BAD (-1)
+#  define RAW_SHUT_WR SHUT_WR
 #  define raw_close ::close
 
 using namespace caliper_net;
@@ -610,8 +612,69 @@ TEST_CASE("net/ws: shutdown drains socket backpressure before the peer close") {
         }
     }
     CHECK(messages == sent);
-    CHECK(Pump::find(final_events, Type::Closed) != nullptr);
+    const auto* end = Pump::find(final_events, Type::Closed);
+    REQUIRE(end);
+    CHECK(end->delivery == Delivery::Sent);
+    CHECK(end->unsent_bytes == 0);
     CHECK(a.server.connections() == 0);
+}
+
+TEST_CASE("net/ws: shutdown states the local end when a peer leaves output blocked") {
+    Options opt;
+    // Use the protocol maximum to put the socket under backpressure.
+    Pair a(opt);
+    const auto data = std::make_shared<const Bytes>(opt.max_message_bytes);
+    REQUIRE(a.server.send(a.conn, data));
+    a.server.poll(0);
+    REQUIRE(a.server.queued_bytes(a.conn) > 0);
+
+    // The peer never polls again. Only the server can state its own shutdown.
+    const auto events = a.server.shutdown();
+    const Event* end = Pump::find(events, Type::Closed, a.conn);
+    REQUIRE(end);
+    CHECK(end->initiated_here);
+    REQUIRE(end->requested);
+    CHECK(end->requested->reason == "server shutting down");
+    CHECK(end->delivery == Delivery::Lost);
+    CHECK(end->unsent_bytes > 0);
+}
+
+TEST_CASE("net/ws: abort interrupts a close without replacing its reason") {
+    Options opt;
+    Pair a(opt);
+    REQUIRE(a.server.send(a.conn, std::make_shared<const Bytes>(opt.max_message_bytes)));
+    a.server.poll(0);
+    a.server.close(a.conn, kCloseNormal, "finished");
+    const auto remaining = a.server.queued_bytes(a.conn);
+    REQUIRE(remaining > 0);
+    std::thread owner([&] { a.server.abort_shutdown(); });
+    const auto events = a.server.shutdown();
+    owner.join();
+    const auto* end = Pump::find(events, Type::Closed, a.conn);
+    REQUIRE(end);
+    REQUIRE(end->requested);
+    CHECK(end->requested->reason == "finished");
+    CHECK(end->delivery == Delivery::Lost);
+    CHECK(end->unsent_bytes > 0);
+    CHECK(end->unsent_bytes <= remaining);
+}
+
+TEST_CASE("net/ws: abort sends only the goodbye and close when no message started") {
+    Pair a;
+    const auto bye = std::make_shared<const Bytes>(Bytes{1, 2});
+    REQUIRE(a.server.send(a.conn, "discard", 7));
+    const auto remaining = a.server.queued_bytes(a.conn);
+    a.server.abort(a.conn, kCloseGoingAway, "shutdown", bye);
+    const auto events = a.server.poll(0);
+    const auto* end = Pump::find(events, Type::Closed, a.conn);
+    REQUIRE(end);
+    CHECK(end->unsent_bytes == remaining);
+    CHECK(end->delivery == Delivery::Lost);
+    Pump reader(nullptr, {&a.client});
+    reader.until([&] { return Pump::find(reader.cev[0], Type::Closed) != nullptr; });
+    const auto* message = Pump::find(reader.cev[0], Type::Message);
+    REQUIRE(message);
+    CHECK(message->data == *bye);
 }
 
 TEST_CASE("net/ws: shutdown retires an incomplete HTTP request") {
@@ -703,6 +766,57 @@ TEST_CASE("net/ws: sender shutdown completes after a synchronous upstream failur
     sender.close();
     CHECK(sender.wait_control(-1).empty());
     CHECK_THROWS_WITH(sender.listen(0), "listen: the server is closed");
+}
+
+TEST_CASE("net/ws: a close that waits for queue space keeps its request when the peer leaves") {
+    // The goodbye needs room for a message of the maximum size, thus any queued byte holds it back.
+    caliper_test::ScopedEnv queue("CALIPER_WS_QUEUE_BYTES",
+                                  std::to_string(Options{}.max_message_bytes + 14).c_str());
+    const std::string token = "abcdefghijklmnopqrstuv";
+    const std::string identity = wire::Identity{"clp-1-queued", "queued.py", 1, 1}.to_json().dump();
+    NetSender sender(0, token, identity, "{}", {}, 2, CALIPER_NET_SERIES_RETAIN_MIN,
+                     CALIPER_NET_HANDSHAKE_TIMEOUT_MS, CALIPER_NET_PING_INTERVAL_MS, CALIPER_NET_IDLE_TIMEOUT_MS);
+    Bytes hello;
+    REQUIRE(wire::encode(wire::Hello{CALIPER_NET_ROLE_VIEWER, {}, {}, {}}, &hello));
+    std::string err;
+    auto join = [&](Client& viewer, Pump& p) {
+        REQUIRE(viewer.connect(url(sender.port(), std::string(CALIPER_NET_PATH) + "?token=" + token), &err));
+        p.until([&] { return Pump::find(p.cev[0], Type::Open) != nullptr; });
+        REQUIRE(viewer.send(hello.data(), hello.size()));
+        p.until([&] { return Pump::find(p.cev[0], Type::Message) != nullptr; });   // WELCOME
+        for (;;)
+            for (const auto& ctl : sender.wait_control(-1))
+                if (ctl.kind == "opened") return ctl.conn;
+    };
+    Client reader;
+    Pump reads(nullptr, {&reader});
+    join(reader, reads);
+    auto blocked = std::make_unique<Client>();
+    ConnId conn = 0;
+    {
+        Pump p(nullptr, {blocked.get()});
+        conn = join(*blocked, p);
+    }
+    // The peer reads nothing more. The first frame is larger than the socket buffers.
+    REQUIRE(sender.send(conn, std::string(size_t(16) << 20, '\0')));
+    std::thread closer([&] { sender.close(); });
+    // The goodbye of the other viewer shows that the sender decided its close.
+    reads.until([&] { return Pump::find(reads.cev[0], Type::Closed) != nullptr; });
+    blocked.reset();
+    closer.join();
+    // The two connections can end in either order, thus take the record of the blocked one.
+    Json end;
+    for (const auto& ctl : sender.wait_control(0))
+        if (ctl.kind == "closed" && ctl.conn == conn)
+            REQUIRE(Json::parse(reinterpret_cast<const char*>(ctl.frame.data()), ctl.frame.size(), &end, &err));
+    REQUIRE(end.is_object());
+    int64_t requested = 0, code = 0, unsent = 0;
+    CHECK((end.find("requested_code")->get_i64(&requested) && requested == kCloseNormal));
+    CHECK(end.find("requested_reason")->as_string() == CALIPER_NET_BYE_NORMAL);
+    CHECK(end.find("initiated_here")->as_bool());
+    CHECK((end.find("code")->get_i64(&code) && code == kCloseAbnormal));
+    CHECK(end.find("delivery")->as_string() == "lost");
+    CHECK((end.find("unsent_bytes")->get_i64(&unsent) && unsent > 0));
 }
 
 TEST_CASE("net/ws: refusals reach the client as an HTTP status (token, Host, Origin)") {
@@ -1075,6 +1189,95 @@ static ConnId upgrade_raw(Server& s, Pump& p, Raw& r) {
         REQUIRE_FALSE(Pump::find(p.sev, Type::Closed));
     }
     return Pump::find(p.sev, Type::Open)->conn;
+}
+
+TEST_CASE("net/ws: the end tells the close frame of the peer from the request of this side") {
+    Server server;
+    std::string err;
+    REQUIRE(server.listen(0, &err));
+    // The close frame of a peer with the code 1001 and the reason "bye".
+    const std::string answer = client_frame(0x88, std::string("\x03\xe9", 2) + "bye");
+    struct Case {
+        const char* what;
+        std::function<void(ConnId, Raw&)> act;
+        bool requested;
+        uint16_t code;
+        const char* reason;
+        uint16_t event_code;   // The mixed code of the event.
+    };
+    const Case cases[] = {
+        {"the peer answers with its own code", [&](ConnId c, Raw& r) {
+             server.close(c, kCloseNormal, "normal");
+             r.send_all(answer);
+         }, true, kCloseGoingAway, "bye", kCloseNormal},
+        {"the peer starts the close and keeps its connection", [&](ConnId, Raw& r) { r.send_all(answer); },
+         false, kCloseGoingAway, "bye", kCloseGoingAway},
+        {"the peer ends its output after the close frame of the server", [&](ConnId c, Raw& r) {
+             server.close(c, kCloseNormal, "normal");
+             ::shutdown(r.fd, RAW_SHUT_WR);
+         }, true, kCloseAbnormal, kCauseNoCloseFrame, kCloseNormal},
+        {"the peer ends its output without a close frame", [&](ConnId, Raw& r) { ::shutdown(r.fd, RAW_SHUT_WR); },
+         false, kCloseAbnormal, kCauseNoCloseFrame, kCloseAbnormal},
+        {"an abort sends the close frame", [&](ConnId c, Raw&) { server.abort(c, kCloseGoingAway, "shutdown"); },
+         true, kCloseAbnormal, kCauseNotAwaited, kCloseGoingAway},
+        {"the peer sends a broken frame", [&](ConnId, Raw& r) { r.send_all(client_frame(0x83, "abc")); },
+         true, kCloseAbnormal, kCauseNotAwaited, kCloseProtocolError},
+    };
+    for (const Case& c : cases) {
+        CAPTURE(c.what);
+        Pump sender{&server};
+        Raw peer(server.port());
+        const ConnId conn = upgrade_raw(server, sender, peer);
+        c.act(conn, peer);
+        sender.until([&] { return Pump::find(sender.sev, Type::Closed, conn) != nullptr; });
+        const Event* end = Pump::find(sender.sev, Type::Closed, conn);
+        REQUIRE(end);
+        CHECK(end->peer_close.code == c.code);
+        CHECK(end->peer_close.reason == c.reason);
+        CHECK(end->code == c.event_code);
+        CHECK(end->requested.has_value() == c.requested);
+        CHECK(end->initiated_here == c.requested);
+    }
+}
+
+TEST_CASE("net/ws: a peer that reads after the close timer finds the goodbye and the close frame") {
+    Options opt;
+    opt.close_timeout_ms = 1;
+    Server server(opt);
+    std::string err;
+    REQUIRE(server.listen(0, &err));
+    Pump sender{&server};
+    Raw peer(server.port());
+    const ConnId conn = upgrade_raw(server, sender, peer);
+    const std::string reason = "normal";
+    server.close(conn, kCloseNormal, reason, std::make_shared<const Bytes>(Bytes{1, 2}));
+    sender.until([&] { return Pump::find(sender.sev, Type::Closed, conn) != nullptr; });
+    const Event* end = Pump::find(sender.sev, Type::Closed, conn);
+    REQUIRE(end);
+    CHECK(end->code == kCloseAbnormal);
+    CHECK(end->reason == kCauseNoAnswer);
+    CHECK(end->peer_close.code == kCloseAbnormal);
+    CHECK(end->peer_close.reason == kCauseNoAnswer);
+    REQUIRE(end->requested);
+    CHECK(end->requested->code == kCloseNormal);
+    CHECK(end->requested->reason == reason);
+    CHECK(end->delivery == Delivery::Sent);   // The peer sent no answer.
+    CHECK(end->unsent_bytes == 0);
+
+    // The peer reads only now, up to the end of the stream.
+    std::string received;
+    char chunk[Raw::kReadSize];
+    int n;
+    while ((n = (int)::recv(peer.fd, chunk, sizeof chunk, 0)) > 0) received.append(chunk, (size_t)n);
+    CHECK(n == 0);   // An orderly end and no reset.
+    std::string frames("\x82\x02\x01\x02\x88", 5);
+    frames += char(2 + reason.size());
+    frames += char(kCloseNormal >> 8);
+    frames += char(kCloseNormal & 0xff);
+    frames += reason;
+    const size_t head = received.find("\r\n\r\n");
+    REQUIRE(head != std::string::npos);
+    CHECK(received.substr(head + 4) == frames);
 }
 
 TEST_CASE("net/ws: a peer that sends pings and never reads keeps at most one pong queued") {

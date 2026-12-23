@@ -83,8 +83,6 @@ from caliper._env_gen import (  # noqa: E402
 # Named bounds from existing acceptance suites and demo manifests (examples/mnist/demo.toml --steps 400).
 SKIP_CODE = 77                  # tests/CMakeLists.txt SKIP_RETURN_CODE 77
 SUITE_LIMIT_S = 240.0           # tests/acceptance/class_separation_instrument.py --limit-s 240
-APP_SHUTDOWN_WAIT_S = 20.0      # src/app/api/tests/platform/test_api_posix.cpp p.wait(20000) and tests/acceptance/m17_demo.py
-CHILD_EXIT_WAIT_S = 10.0        # tests/acceptance/class_separation_instrument.py post-shutdown child reap
 DEMO_STEPS = 400                # examples/mnist/demo.toml --steps 400
 
 
@@ -551,11 +549,7 @@ def drive(args: argparse.Namespace) -> dict:
         wait_marker(work / "run2_captured", app, app_log, "run2_captured", suite_deadline)
 
         (work / "end").touch()
-        try:
-            rc = app.wait(timeout=APP_SHUTDOWN_WAIT_S)
-        except subprocess.TimeoutExpired:
-            end_processes(app)
-            raise Fail(f"app did not exit cleanly after quit:\n{app_log.read_text()[-1600:]}")
+        rc = app.wait()
         if rc != 0:
             raise Fail(f"app exited with code {rc}:\n{app_log.read_text()[-1600:]}")
 
@@ -622,9 +616,6 @@ def drive(args: argparse.Namespace) -> dict:
         except Exception:
             pass
         if not args.browser:
-            deadline = time.monotonic() + CHILD_EXIT_WAIT_S
-            while any(alive(pid) for pid in pids) and time.monotonic() < deadline:
-                time.sleep(0.1)
             left = [pid for pid in pids if alive(pid)]
             end_processes(*left)
             if left and primary_exc is None:

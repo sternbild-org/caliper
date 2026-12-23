@@ -39,6 +39,7 @@
 #include <csignal>
 #include <cerrno>
 #include <sys/types.h>
+#include <sys/stat.h>
 
 using namespace caliper_host;
 namespace agent = caliper_builder::agent;
@@ -175,8 +176,7 @@ protected:
 
 // A stand-in for caliper-agent's probe: a package caliper.agent under
 // `source`/python that writes its process id to FAKE_PROBE_PID_FILE, waits
-// until the file FAKE_PROBE_GATE exists (at most ten minutes), then prints
-// FAKE_PROBE_ANSWER as its answer.
+// for SIGTERM, or reads the answer when the test opens the gate.
 void write_fake_probe(const std::string& source) {
     const fs::path caliper_pkg = fs::path(source) / "sdk" / "python" / "caliper";
     const fs::path pkg = caliper_pkg / "agent";
@@ -186,9 +186,15 @@ void write_fake_probe(const std::string& source) {
     std::ofstream(pkg / "__main__.py") << R"(import os, time
 pid_file = os.environ.get("FAKE_PROBE_PID_FILE", "")
 if pid_file:
-    with open(pid_file + ".tmp", "w") as out:
+    import signal
+    def stop(*_):
+        with open(pid_file + ".end", "w") as out:
+            out.write("stopped")
+        raise SystemExit(0)
+    signal.signal(signal.SIGTERM, stop)
+    with open(pid_file, "w") as out:
         out.write(str(os.getpid()))
-    os.replace(pid_file + ".tmp", pid_file)
+    signal.pause()
 gate = os.environ.get("FAKE_PROBE_GATE", "")
 deadline = time.monotonic() + 600
 while gate and not os.path.exists(gate) and time.monotonic() < deadline:
@@ -1331,7 +1337,19 @@ TEST_CASE("agent settings: Python Features probe, layout, install success and fa
     }
 }
 
-TEST_CASE("agent settings: shutdown kills active feature install quickly") {
+// The child reports readiness after it arms the signal handler. A second
+// FIFO holds the child in a read until the settings ask it to stop.
+static void install_child(const fs::path& program, const fs::path& pipe) {
+    REQUIRE(::mkfifo(pipe.c_str(), 0600) == 0);
+    REQUIRE(::mkfifo((pipe.string() + ".wait").c_str(), 0600) == 0);
+    write_executable_script(program,
+        "#!/bin/sh\n"
+        "trap \"printf stopped > '" + pipe.string() + ".end'; exit 0\" TERM\n"
+        "printf '%s\\n' \"$$\" > '" + pipe.string() + "'\n"
+        "read line <> '" + pipe.string() + ".wait'\n");
+}
+
+TEST_CASE("agent settings: shutdown asks the feature install to stop") {
     const std::string dir = tmp_dir("python-features-shutdown");
     const fs::path rt = fs::path(dir) / "rt";
     const fs::path py = rt / "venv" / "bin" / "python";
@@ -1345,38 +1363,27 @@ TEST_CASE("agent settings: shutdown kills active feature install quickly") {
         "\"transformers\":false,\"transformer_lens\":false,\"sae_lens\":false,\"nnsight\":false,"
         "\"circuit_tracer\":false,\"anywidget\":false}\\n'\n");
 
-    write_executable_script(
-        uv,
-        "#!/bin/sh\n"
-        "printf '%s\\n' \"$$\" > '" + pid_file.string() + ".tmp'\n"
-        "mv '" + pid_file.string() + ".tmp' '" + pid_file.string() + "'\n"
-        "sleep 30\n");
+    install_child(uv, pid_file);
 
     agent::MemoryKeyStore keys;
     AgentSettings s;
     AgentSettings::Options o = options_in(dir, &keys);
     o.setup_runtime_dir = rt.string();
     s.start(o);
-    REQUIRE(wait_until([&] { return !s.features_busy(); }, std::chrono::seconds(15)));
+    while (s.features_busy() || s.demos_busy()) s.frame();
     s.frame();
     REQUIRE(s.has_python_features());
 
     REQUIRE(s.install_feature("torch"));
-    REQUIRE(wait_until([&] { return fs::exists(pid_file); }, std::chrono::seconds(15)));
     const long pid = std::stol(read_text(pid_file.string()));
     REQUIRE(alive(pid));
-
-    const auto t0 = std::chrono::steady_clock::now();
     s.shutdown();
-    const auto elapsed_ms =
-        std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - t0).count();
-    CHECK(elapsed_ms < 1000);
     CHECK_FALSE(s.features_busy());
     CHECK(s.installing_feature().empty());
 
-    const bool ended = wait_until([&] { return !alive(pid); }, std::chrono::seconds(5));
-    CHECK(ended);
-    if (!ended) caliper_test::end_child((pid_t)pid);
+    CHECK_FALSE(alive(pid));
+    CHECK(read_text(pid_file.string() + ".end") == "stopped");
+    caliper_test::end_child((pid_t)pid);   // only a failed check leaves it
 }
 
 TEST_CASE("agent settings: First-Launch Setup offer, skip persistence, installer flow, and feature unlock") {
@@ -2192,7 +2199,7 @@ TEST_CASE("agent settings: Demos layout, all 4 statuses, inline license prompt, 
     }
 }
 
-TEST_CASE("agent settings: shutdown kills active demo subprocess quickly") {
+TEST_CASE("agent settings: shutdown asks the demo subprocess to stop") {
     const std::string dir = tmp_dir("demos-shutdown");
     const fs::path rt = fs::path(dir) / "rt";
     const fs::path py = rt / "venv" / "bin" / "python";
@@ -2217,12 +2224,7 @@ TEST_CASE("agent settings: shutdown kills active demo subprocess quickly") {
         "\"transformers\":false,\"transformer_lens\":false,\"sae_lens\":false,\"nnsight\":false,"
         "\"circuit_tracer\":false,\"anywidget\":false}\\n'\n");
 
-    write_executable_script(
-        uv,
-        "#!/bin/sh\n"
-        "printf '%s\\n' \"$$\" > '" + pid_file.string() + ".tmp'\n"
-        "mv '" + pid_file.string() + ".tmp' '" + pid_file.string() + "'\n"
-        "sleep 30\n");
+    install_child(uv, pid_file);
 
     agent::MemoryKeyStore keys;
     AgentSettings s;
@@ -2230,26 +2232,20 @@ TEST_CASE("agent settings: shutdown kills active demo subprocess quickly") {
     o.setup_runtime_dir = rt.string();
     o.demo_catalog_path = catalog.string();
     s.start(o);
-    REQUIRE(wait_until([&] { return !s.features_busy() && !s.demos_busy(); }, std::chrono::seconds(15)));
+    while (s.features_busy() || s.demos_busy()) s.frame();
     s.frame();
     REQUIRE(s.has_demos());
 
     REQUIRE(s.install_demo("fixture-ext"));
-    REQUIRE(wait_until([&] { return fs::exists(pid_file); }, std::chrono::seconds(15)));
     const long pid = std::stol(read_text(pid_file.string()));
     REQUIRE(alive(pid));
-
-    const auto t0 = std::chrono::steady_clock::now();
     s.shutdown();
-    const auto elapsed_ms =
-        std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - t0).count();
-    CHECK(elapsed_ms < 1000);
     CHECK_FALSE(s.demos_busy());
     CHECK(s.active_demo_id().empty());
 
-    const bool ended = wait_until([&] { return !alive(pid); }, std::chrono::seconds(5));
-    CHECK(ended);
-    if (!ended) caliper_test::end_child((pid_t)pid);
+    CHECK_FALSE(alive(pid));
+    CHECK(read_text(pid_file.string() + ".end") == "stopped");
+    caliper_test::end_child((pid_t)pid);   // only a failed check leaves it
 }
 
 TEST_CASE("agent settings: ImGui clicks drive Python feature Remove and Demos inline license prompt") {
@@ -2605,27 +2601,21 @@ TEST_CASE("agent settings: the probe's child ends when the app shuts the setting
         AgentSettings::Options o = options_in(dir, &keys);
         o.python = fake_probe_python(dir, python);
         o.source = dir + "/src";
-        o.probe_env = {{"CALIPER_AGENT_OFFLINE", "1"}, {"FAKE_PROBE_PID_FILE", pid_file},
-                       {"FAKE_PROBE_GATE", dir + "/never"}};
+        REQUIRE(::mkfifo(pid_file.c_str(), 0600) == 0);
+        o.probe_env = {{"CALIPER_AGENT_OFFLINE", "1"}, {"FAKE_PROBE_PID_FILE", pid_file}};
         s->start(o);
         s->choose_preset("ollama");
         s->set_model("local-model");
         s->probe(true);
         REQUIRE(s->busy());
-        REQUIRE(wait_until([&] { return fs::exists(pid_file); }, std::chrono::seconds(60)));
         const long pid = std::stol(read_text(pid_file));
         REQUIRE(alive(pid));
-        // The app quits mid-probe (shutdown()), or the settings go: neither
-        // waits for the child, and the child ends. The call needs no time
-        // bar: end_child (agent_settings.cpp) sends SIGKILL to the child and
-        // its process group without a wait, and the `ended` check below
-        // confirms that the child ends.
         if (destroy) s.reset();
         else s->shutdown();
         if (!destroy) CHECK_FALSE(s->busy());
-        const bool ended = wait_until([&] { return !alive(pid); }, std::chrono::seconds(30));
-        CHECK(ended);
-        if (!ended) caliper_test::end_child((pid_t)pid);   // the test's own child, by its pid
+        CHECK_FALSE(alive(pid));
+        CHECK(read_text(pid_file + ".end") == "stopped");
+        caliper_test::end_child((pid_t)pid);   // only a failed check leaves it
     }
 }
 

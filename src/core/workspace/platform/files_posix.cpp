@@ -1,5 +1,10 @@
 #include "core/workspace/platform/files.h"
+#include "core/jobs/job_control.h"
+#include <atomic>
 #include <dirent.h>
+#include <pthread.h>
+#include <setjmp.h>
+#include <signal.h>
 #include <fcntl.h>
 #include <sys/file.h>
 #include <sys/stat.h>
@@ -24,12 +29,69 @@ std::error_code pin(DirectoryHandle& directory, const fs::path& root, const fs::
     return {};
 }
 
-void lock_file(const ParentDirectory& parent, bool wait, FileHandle& file, std::error_code& ec) {
+namespace {
+// SIGURG has no default action. Keep a host's own signal handler intact.
+// A signal between the last cancel check and flock must also end the wait.
+// The jump covers only this system call, with no C++ objects to unwind.
+thread_local sigjmp_buf lock_wait;
+thread_local volatile sig_atomic_t in_lock_wait = 0;
+
+void interrupt_lock(int) {
+    if (in_lock_wait) siglongjmp(lock_wait, 1);
+}
+
+bool can_interrupt_lock() {
+    static const bool installed = [] {
+        struct sigaction action{};
+        if (sigaction(SIGURG, nullptr, &action) != 0 || action.sa_handler != SIG_DFL) return false;
+        sigemptyset(&action.sa_mask);
+        action.sa_handler = interrupt_lock;
+        action.sa_flags = 0;
+        return sigaction(SIGURG, &action, nullptr) == 0;
+    }();
+    struct sigaction current{};
+    return installed && sigaction(SIGURG, nullptr, &current) == 0 && current.sa_handler == interrupt_lock;
+}
+
+int lock_for_job(int fd, caliper_builder::JobControl& control) {
+    if (::flock(fd, LOCK_EX | LOCK_NB) == 0) return 0;
+    if (errno != EWOULDBLOCK || !can_interrupt_lock()) return errno;
+    sigset_t signal, previous;
+    sigemptyset(&signal);
+    sigaddset(&signal, SIGURG);
+    if (const int error = pthread_sigmask(SIG_UNBLOCK, &signal, &previous)) return error;
+    std::atomic<bool> cancelled{false};
+    control.interrupt_with([worker = pthread_self(), &cancelled] {
+        cancelled = true;
+        pthread_kill(worker, SIGURG);
+    });
+    int error;
+    do {
+        if (sigsetjmp(lock_wait, 1)) {
+            error = EINTR;
+        } else {
+            in_lock_wait = 1;
+            error = cancelled ? ECANCELED : ::flock(fd, LOCK_EX) == 0 ? 0 : errno;
+        }
+        in_lock_wait = 0;
+    } while (error == EINTR && !cancelled);
+    control.interrupt_with({});
+    pthread_sigmask(SIG_SETMASK, &previous, nullptr);
+    return cancelled ? ECANCELED : error;
+}
+}  // namespace
+
+void lock_file(const ParentDirectory& parent, bool wait, FileHandle& file, std::error_code& ec,
+               caliper_builder::JobControl* control) {
     // A lock must belong to a regular file. Nonblocking open rejects a stalled FIFO.
     file.value = ::openat(parent.dir.value, ".caliper-files.lock", O_RDWR | O_CREAT | O_NOFOLLOW | O_CLOEXEC | O_NONBLOCK, 0600);
     if (file.value < 0) { ec.assign(errno, std::generic_category()); return; }
     struct stat info{};
     if (::fstat(file.value, &info) || !S_ISREG(info.st_mode)) { ec = std::make_error_code(std::errc::invalid_argument); return; }
+    if (control && wait) {
+        if (int error = lock_for_job(file.value, *control)) ec.assign(error, std::generic_category());
+        return;
+    }
     int result;
     do { result = ::flock(file.value, LOCK_EX | (wait ? 0 : LOCK_NB)); } while (result < 0 && errno == EINTR);
     if (result < 0) ec.assign(errno, std::generic_category());

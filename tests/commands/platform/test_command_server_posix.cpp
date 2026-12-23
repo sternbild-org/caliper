@@ -42,7 +42,7 @@ struct Served {
         if (auto_drain) s->queue().start_headless();
     }
     ~Served() {
-        s->queue().shutdown();
+        s->queue().shutdown(End(EndReason::shutdown, "The test closed the queue."));
         server->stop();
     }
 

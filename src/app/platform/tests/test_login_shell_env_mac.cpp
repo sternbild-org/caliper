@@ -16,14 +16,12 @@
 
 #include <algorithm>
 #include <cerrno>
-#include <chrono>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <limits>
 #include <string>
 #include <string_view>
-#include <thread>
 #include <unordered_set>
 #include <utility>
 #include <vector>
@@ -134,24 +132,6 @@ std::vector<std::string> split_colon(std::string_view value) {
         pos = colon + 1;
     }
     return parts;
-}
-
-pid_t read_pid_file(const std::filesystem::path& file) {
-    std::ifstream in(file);
-    long long value = 0;
-    if (!(in >> value) || value <= 0 || value > std::numeric_limits<pid_t>::max()) {
-        return -1;
-    }
-    return static_cast<pid_t>(value);
-}
-
-// Waits until no process (or, for a negative target, no process group) has the
-// id. The product sends SIGKILL to the group and reaps the shell before it
-// returns, so the event comes once the signal is delivered.
-void wait_until_dead(pid_t target) {
-    while (!(::kill(target, 0) == -1 && errno == ESRCH)) {
-        std::this_thread::sleep_for(std::chrono::milliseconds(10));
-    }
 }
 
 void write_executable_script(const std::filesystem::path& path, const std::string& contents) {
@@ -287,48 +267,30 @@ TEST_CASE("login_shell_env: imports zsh login-shell profile, merges PATH, ignore
     CHECK(std::getenv("TERM") == nullptr);
 }
 
-TEST_CASE("login_shell_env: hang guard kills process group and leaves environment untouched") {
+TEST_CASE("login_shell_env: hang guard stops the process group and leaves environment untouched") {
     TempDir tmp("caliper-login-shell-hang");
     EnvRestorer env_guard;
 
     const std::filesystem::path script_path = tmp.path() / "hang_shell.sh";
-    const std::filesystem::path shell_pid_file = tmp.path() / "shell.pid";
-    const std::filesystem::path sleep_pid_file = tmp.path() / "sleep.pid";
-
-    std::string script;
-    script += "#!/bin/sh\n";
-    script += "printf '%s\\n' \"$$\" > " + shell_single_quote(shell_pid_file.string()) + "\n";
-    // The child outlives the test, so only the product's kill can end it.
-    script += "/bin/sleep 86400 &\n";
-    script += "sp=$!\n";
-    script += "printf '%s\\n' \"$sp\" > " + shell_single_quote(sleep_pid_file.string()) + "\n";
-    script += "wait \"$sp\"\n";
-    write_executable_script(script_path, script);
+    const auto pipe = tmp.path() / "hold";
+    const auto marker = tmp.path() / "stopped";
+    REQUIRE(::mkfifo(pipe.c_str(), 0600) == 0);
+    // The shell and its child wait for the group signal. The marker proves
+    // that the shell had a chance to reap the child before it exited.
+    write_executable_script(script_path,
+        "#!/bin/sh\n"
+        "trap 'wait \"$child\"; printf stopped > \"$marker\"; exit 0' TERM\n"
+        "marker=" + shell_single_quote(marker.string()) + "\n"
+        "(read line <> " + shell_single_quote(pipe.string()) + ") &\n"
+        "child=$!\n"
+        "wait \"$child\"\n");
 
     ::setenv("PRESET_HANG_VAR", "keep_me", 1);
 
     LoginShellOptions opts;
-    opts.timeout_ms = 250;
     opts.shell_override = script_path.string();
     opts.force = true;
-
-    // A slow host can reach the product timeout before the shell writes both pid
-    // files. Each run kills its whole group, so the test runs the shell again
-    // with twice the timeout until the files show that the shell reached its wait.
-    LoginShellResult res;
-    pid_t shell_pid = -1;
-    pid_t sleep_pid = -1;
-    for (;;) {
-        std::filesystem::remove(shell_pid_file);
-        std::filesystem::remove(sleep_pid_file);
-        res = load_login_shell_environment(opts);
-        shell_pid = read_pid_file(shell_pid_file);
-        sleep_pid = read_pid_file(sleep_pid_file);
-        if (shell_pid > 0 && sleep_pid > 0) break;
-        REQUIRE_MESSAGE(res.timed_out, res.error);
-        if (shell_pid > 0) wait_until_dead(-shell_pid);
-        opts.timeout_ms *= 2;
-    }
+    const auto res = load_login_shell_environment(opts);
     CHECK(res.ran);
     CHECK_FALSE(res.ok);
     CHECK(res.timed_out);
@@ -340,9 +302,10 @@ TEST_CASE("login_shell_env: hang guard kills process group and leaves environmen
     REQUIRE(preset != nullptr);
     CHECK(std::string(preset) == "keep_me");
 
-    wait_until_dead(shell_pid);
-    wait_until_dead(-shell_pid);
-    wait_until_dead(sleep_pid);
+    std::ifstream end(marker);
+    std::string status;
+    end >> status;
+    CHECK(status == "stopped");
 }
 
 TEST_CASE("login_shell_env: handles errors, PATH append merge, and key filtering") {

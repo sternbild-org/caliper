@@ -10,7 +10,9 @@ void* begin_viewer_activity(const char*) { return nullptr; }
 void end_viewer_activity(void*) {}
 
 // PIDs belong to a namespace. Use the session token until the producer opens.
-bool pending_producer_alive(const PendingSession& session, Probe) {
+bool watch_pending(PendingSession, std::string&) { return true; }
+
+bool pending_producer_alive(const PendingSession& session) {
     SessionEntry entry;
     return find_session(session.root, session.token, &entry) && (entry.alive || entry.starting);
 }

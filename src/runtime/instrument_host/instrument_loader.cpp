@@ -29,6 +29,17 @@
 
 namespace fs = std::filesystem;
 
+bool caliper_surface::Session::stop(caliper_host::InstrumentEntry& entry) {
+    if (!running()) return false;
+    // A separate Stop during cleanup asks to end a child that did not exit.
+    if (close_requested_) kill_child();
+    else close_page();
+    entry.status = caliper_host::InstrumentStatus::Quarantined;
+    entry.process_fault = true;
+    entry.status_text = "The instrument process was stopped.";
+    return true;
+}
+
 namespace caliper_host {
 // Match the native library names from the toolchain that builds the instruments.
 std::string instrument_library_name(const std::string& stem) {
@@ -49,6 +60,11 @@ struct AbandonedEntries {
 AbandonedEntries& abandoned_entries() {
     static auto& kept = *new AbandonedEntries;
     return kept;
+}
+void keep_abandoned(std::unique_ptr<InstrumentEntry> entry) {
+    auto& kept = abandoned_entries();
+    std::lock_guard<std::mutex> lock(kept.mutex);
+    kept.entries.push_back(std::move(entry));
 }
 
 constexpr const char* kManifestSuffix = ".caliper.toml";
@@ -434,8 +450,8 @@ ManifestResult read_bounded_manifest(const fs::path& path, const fs::path& root)
 }
 } // namespace
 
-InstrumentLoader::InstrumentLoader(HostCaps caps, std::string data_root)
-    : caps_(std::move(caps)), data_root_(std::move(data_root)) {}
+InstrumentLoader::InstrumentLoader(HostCaps caps, std::string data_root, JobSystem* jobs)
+    : jobs_(jobs), caps_(std::move(caps)), data_root_(std::move(data_root)) {}
 
 void InstrumentLoader::set_workspace(const std::string& workspace_dir) {
     workspace_dir_ = workspace_dir;
@@ -868,8 +884,10 @@ bool InstrumentLoader::launch(int idx, CaliperHost host_proto) {
         return false;
     }
     if (!init_ok) {
-        if (!release(a, instance, false, kDuringTeardown)) return false;
-        return fail("initialize() returned false");
+        fail("initialize() returned false");
+        a.stale_instance = instance;
+        finish_stale(a);
+        return false;
     }
 
     a.instance = instance;
@@ -961,7 +979,32 @@ bool InstrumentLoader::stop_process(const std::string& id) {
     return entry.process && entry.process->stop(entry);
 }
 
+bool InstrumentLoader::jobs_returned(InstrumentEntry& a) {
+    return !jobs_ || jobs_->close_owner(a.jobs);
+}
+
+bool InstrumentLoader::finish_stale(InstrumentEntry& a) {
+    if (!a.stale_instance) return true;
+    if (!jobs_returned(a)) return false;
+    // A throw from cleanup() leaves destroy(), so a second pass can follow the first.
+    while (a.stale_instance) release_stale(a, kDuringTeardown);
+    return true;
+}
+
+void InstrumentLoader::finish_retained() {
+    for (auto& entry : retained_) {
+        if (!finish_stale(*entry)) continue;
+        if (entry->abandoned_instance) keep_abandoned(std::move(entry));
+        else entry.reset();
+    }
+    retained_.erase(std::remove(retained_.begin(), retained_.end(), nullptr), retained_.end());
+}
+
 void InstrumentLoader::poll_processes() {
+    // An instance in quarantine waits for restart(). A refused one waits only for its jobs.
+    for (auto& entry : entries_)
+        if (entry->status == InstrumentStatus::Failed) finish_stale(*entry);
+    finish_retained();
     closing_catalog_entries_.erase(std::remove_if(closing_catalog_entries_.begin(), closing_catalog_entries_.end(),
         [](const auto& entry) { return entry->process->reaped(); }), closing_catalog_entries_.end());
     if (!process_factory_) return;
@@ -1052,6 +1095,10 @@ bool InstrumentLoader::release_stale(InstrumentEntry& a, const char* when) {
 bool InstrumentLoader::restart(int idx, CaliperHost host_proto) {
     if (!restartable(idx)) return false;
     InstrumentEntry& a = at(idx);
+    if (a.stale_instance && !jobs_returned(a)) {
+        a.status_text = "A job of the previous instance still runs.";
+        return false;
+    }
 
     a.process.reset();
     a.process_fault = false;
@@ -1060,7 +1107,7 @@ bool InstrumentLoader::restart(int idx, CaliperHost host_proto) {
     // Unload: release the old instance as teardown() would have, had the
     // exception not stopped it — cleanup() only if initialize() had
     // succeeded (as launch() does for an initialize() that returns false),
-    // then destroy(), both guarded. The host joined its jobs after the fault.
+    // then destroy(), both guarded. Its jobs returned above.
     // A fault quarantines the entry again with the new reason. After a throw
     // from cleanup() a later restart() still calls destroy().
     if (a.stale_instance && !release_stale(a, "crashed while restarting: ")) return false;
@@ -1073,12 +1120,17 @@ bool InstrumentLoader::restart(int idx, CaliperHost host_proto) {
 
 void InstrumentLoader::close_all() {
     for (int i = 0; i < count(); i++) teardown(i);
+    finish_retained();
     for (auto& entry : entries_) {
         auto& a = *entry;
         // The loader owns each instance that an exception left for restart(),
-        // and its close is their end. A throw from cleanup() leaves destroy(),
-        // so a second pass can follow the first.
-        while (a.stale_instance) release_stale(a, kDuringTeardown);
+        // and its close is their end.
+        if (!finish_stale(a)) {
+            // A catalog refresh must preserve the host and data directory
+            // addresses that initialize handed to the worker.
+            retained_.push_back(std::move(entry));
+            continue;
+        }
         // In-process libraries stay mapped across catalog changes and shutdown.
         // dlclose runs the image's static destructors, and
         // heavyweight instrument deps (libtorch above all) are not unload-safe —
@@ -1089,11 +1141,7 @@ void InstrumentLoader::close_all() {
         a.handle = nullptr;
         a.desc = nullptr;
         if (a.process && !a.process->reaped()) closing_catalog_entries_.push_back(std::move(entry));
-        else if (a.abandoned_instance) {
-            auto& kept = abandoned_entries();
-            std::lock_guard<std::mutex> lock(kept.mutex);
-            kept.entries.push_back(std::move(entry));
-        }
+        else if (a.abandoned_instance) keep_abandoned(std::move(entry));
     }
     next_rank_ = 0;
     workspace_rank_ = -1;

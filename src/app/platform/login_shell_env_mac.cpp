@@ -3,6 +3,7 @@
 
 
 #include <crt_externs.h>
+#include "core/platform/stop_group.h"
 #include <fcntl.h>
 #include <poll.h>
 #include <pwd.h>
@@ -214,16 +215,6 @@ std::string merge_path(std::string_view shell_path, std::string_view existing_pa
         merged.append(segments[i]);
     }
     return merged;
-}
-
-void kill_and_reap(pid_t pid) {
-    if (pid <= 0) {
-        return;
-    }
-    ::kill(-pid, SIGKILL);
-    int status = 0;
-    while (::waitpid(pid, &status, 0) < 0 && errno == EINTR) {
-    }
 }
 
 }  // namespace
@@ -442,7 +433,7 @@ LoginShellResult load_login_shell_environment(const LoginShellOptions& opts) {
     }
 
     if (timed_out) {
-        kill_and_reap(pid);
+        caliper::stop_group(pid);
         read_fd.reset();
         res.timed_out = true;
         res.error = "login shell timed out";
@@ -450,7 +441,7 @@ LoginShellResult load_login_shell_environment(const LoginShellOptions& opts) {
     }
 
     if (overflowed || !read_error.empty()) {
-        kill_and_reap(pid);
+        caliper::stop_group(pid);
         read_fd.reset();
         res.error = overflowed ? "login shell output exceeded 1 MiB limit" : read_error;
         return res;
@@ -480,7 +471,7 @@ LoginShellResult load_login_shell_environment(const LoginShellOptions& opts) {
     }
 
     if (!reaped) {
-        kill_and_reap(pid);
+        caliper::stop_group(pid);
         res.timed_out = true;
         res.error = "login shell timed out";
         return res;

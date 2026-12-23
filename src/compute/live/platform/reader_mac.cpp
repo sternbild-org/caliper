@@ -1,4 +1,5 @@
 #include "compute/live/shared_source.h"
+#include "protocol/base/process_exit_mac.h"
 
 namespace caliper_live {
 bool shm_size_ok(const struct stat& st, uint64_t len) {
@@ -24,13 +25,17 @@ public:
         if (vp > 0 && vp != (int32_t)getpid() && pid_alive(vp) && hb &&
             (now < hb || now - hb < CALIPER_LIVE_ATTACH_WINDOW_NS))
             return "session is being viewed by pid " + std::to_string(vp) + " (one viewer per session)";
+        producer_exited_ = caliper::watch_exit(ctl.client_pid);
+        if (!producer_exited_)
+            return "Cannot watch the producer process: " + std::string(std::strerror(errno));
         return {};
     }
 
 private:
+    std::function<bool()> producer_exited_;
     void begin() override {}
     bool admitted() const override { return true; }
-    bool producer_present() const override { return pid_alive(pid_); }
+    bool producer_present() const override { return !producer_exited_(); }
     bool control_has_name() const override { return true; }  // The control stays mapped for this source.
 };
 

@@ -451,7 +451,7 @@ CommandOutput stop(const json& args, ModelRunner& runner) {
                                         "The run user is the person's own script, which the person stops; run.stop "
                                         "stops a managed run.",
                                         "args.run"));
-    double after = 10.0;
+    double after = kRunStopAfterSeconds;
     if (const auto it = args.find("kill_after_s"); it != args.end() && it->is_number()) after = it->get<double>();
     if (!(after >= 0.0 && after <= 600.0))
         return CommandOutput::fail(
@@ -621,7 +621,7 @@ std::string run_card_text(const CommandInvocation& inv, const std::string& scrip
     }
     if (inv.name == "run.stop") {
         const auto k = a.find("kill_after_s");
-        const double after = k != a.end() && k->is_number() ? k->get<double>() : 10.0;
+        const double after = k != a.end() && k->is_number() ? k->get<double>() : kRunStopAfterSeconds;
         std::string secs = json(after).dump();
         if (secs.size() > 2 && secs.compare(secs.size() - 2, 2, ".0") == 0) secs.resize(secs.size() - 2);
         return "Stop the run " + shown(str_arg(a, "run")) + " at its next checkpoint, and end its process after " +

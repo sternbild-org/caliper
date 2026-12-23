@@ -1,4 +1,5 @@
 #include "core/session/tests/preview_fixture.h"
+#include <future>
 
 TEST_CASE("three edits that build on each other stack on a preview and commit as one undo step") {
     Fixture f("preview-commit");
@@ -183,6 +184,46 @@ TEST_CASE("a stack survives a change of the open blueprint that it does not touc
     ok(*f.s, "preview.begin", {{"id", "p3"}});
     ok(*f.s, "blueprint.new");
     CHECK(err_in(*f.s, "p3", "source.add", {{"id", "z"}, {"sql", "SELECT 2 AS two"}}) == "history.conflict");
+}
+
+TEST_CASE("a preview reader keeps its version across an edit, a new base and expiry") {
+    PreviewLimits limits;
+    Fixture f("preview-versions", limits);
+    ok(*f.s, "preview.begin", {{"id", "draft"}});
+    f.stack_three("draft");
+    auto reader = std::async(std::launch::async, [&] {
+        const auto preview = f.s->preview("draft");
+        return std::make_pair(preview, f.s->resolve("heat", "draft"));
+    });
+    reader.wait();
+    ok_in(*f.s, "draft", "panel.patch", {{"id", "heat"}, {"patch", {{"title", "Preview"}}}});
+    ok(*f.s, "panel.patch", {{"id", "loss"}, {"patch", {{"title", "Document"}}}});
+    const auto current = f.s->preview("draft");
+    REQUIRE(current.error.ok());
+    CHECK(current.edits == 4);
+    CHECK(current.blueprint.text.find("Document") != std::string::npos);
+    CHECK(current.blueprint.text.find("Preview") != std::string::npos);
+
+    f.clock->now += limits.idle;
+    REQUIRE(f.s->resolve("heat", "draft").error.ok());
+    f.clock->now += limits.idle;
+    CHECK(f.s->preview("draft").error.ok());
+    f.clock->now += limits.idle + std::chrono::steady_clock::duration{1};
+    CHECK(f.s->preview("draft").error.code == "preview.expired");
+    CHECK(f.s->resolve("heat", "draft").error.code == "preview.expired");
+    f.s.reset();
+    f.s = open_session(f.ws);
+    CHECK(f.s->preview("draft").error.code == "preview.not_found");
+    ok(*f.s, "preview.begin", {{"id", "draft"}});
+    CHECK(f.s->preview("draft").edits == 0);
+    const auto [original, tensor] = reader.get();
+    REQUIRE(original.error.ok());
+    CHECK(original.edits == 3);
+    CHECK(original.blueprint.text.find("Document") == std::string::npos);
+    CHECK(original.blueprint.text.find("Preview") == std::string::npos);
+    REQUIRE(tensor.error.ok());
+    REQUIRE_FALSE(tensor.slots.empty());
+    CHECK(tensor.slots.front().tensor.element(0) == 0.0);
 }
 
 TEST_CASE("previews expire after their idle time and are bounded in number, edits and scope") {

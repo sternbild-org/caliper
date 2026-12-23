@@ -105,6 +105,7 @@ elseif(CALIPER_WGSL_FROM_SOURCE)
         COMMAND "${Python3_EXECUTABLE}" "${_wgsl_crate}/build_library.py"
                 --out "${_wgsl_dir}/source" ${_wgsl_test_hooks} --cargo "${CALIPER_CARGO}" ${_wgsl_linker_args}
         DEPENDS "${_wgsl_crate}/Cargo.toml" "${_wgsl_crate}/Cargo.lock" "${_wgsl_crate}/src/lib.rs"
+                "${_wgsl_crate}/src/cuda.rs" "${_wgsl_crate}/src/cuda_prelude.h"
                 "${_wgsl_crate}/build_library.py"
                 "${_wgsl_crate}/../shader_platform/__init__.py"
                 "${_wgsl_crate}/../shader_platform/build_mac.py"

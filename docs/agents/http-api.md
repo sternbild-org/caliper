@@ -141,12 +141,20 @@ The browser session token runs these commands, which match what the app's own UI
 |---|---|
 | Transport and cursor | `cursor.get`, `cursor.set`, `cursor.step` |
 | Session events | [`events.wait`](run-control-and-events.md#events), `job.cancel` |
+| Attachment | `app.detach` |
 | Run controls | `run.state`, `run.pause`, `run.set_param`, `run.action` |
 | State, controls and picks | `state.get`, `state.set`, `control.set`, `selection.get`, `selection.set` |
 | Page data and piece evaluations | `blueprint.get`, `panel.data`, `page.snapshot`, `run.eval` |
 | Run commands | `run.list`, `run.start`, `run.fork`, `run.stop` |
 | Project tabs | `instrument.list`, `instrument.open` |
 | Review cards | `approval.decide`, `approval.cancel`, `approval.result` |
+
+The app window and the browser session submit `app.detach` to release the live attachment.
+The optional `attachment` argument is the ID from the `app` event.
+If the attachment changed or no script is attached, the command returns `run.not_attached`.
+On success the result is `{"detached":true,"end":"normal"}`.
+The script continues and its history stays available.
+The viewer token and agent clients cannot detach.
 
 A request to start a run from a browser session returns an approval ID and opens a card in the app. The instrument page is read-only and has no control to start the run or approve the card. The session token can approve the card only when the same session requested the start. The Runs panel is hidden. `run.fork` refuses and shows no card. Other cards wait for you in the app. The browser session cannot edit a blueprint or a saved instrument. It cannot write files or workspace data, or run a loader, intervention, or trace.
 
@@ -280,7 +288,7 @@ Read [job events](run-control-and-events.md#command-jobs) for the instruments or
 An approval can also return a job ID in `response.result`.
 If another job holds a resource, `command.busy` identifies that job in `error.job`.
 
-Commands act on the builder session workspace (`--workspace` or `CALIPER_WORKSPACE`, else `workspace/` in the app-data folder, as [Caliper CLI](../reference/cli.md#workspace) describes). The first command opens the default workspace, and concurrent commands wait for it. If the workspace fails to open, the command answers `command.not_available` with the reason. `GET /v0/commands` needs no workspace. When `instrument.open` succeeds from any origin, the app opens that instrument on the blueprint page. With no blueprint open, `blueprint.get` answers `{"open": false}` rather than an error, and with one open it answers `"open": true` with the blueprint.
+Commands act on the builder session workspace (`--workspace` or `CALIPER_WORKSPACE`, else `workspace/` in the app-data folder, as [Caliper CLI](../reference/cli.md#workspace) describes). The first command opens the default workspace, and concurrent commands wait for it. If the workspace fails to open, the command answers `command.not_available` with the reason, and the next command tries the open again. `GET /v0/commands` needs no workspace. When `instrument.open` succeeds from any origin, the app opens that instrument on the blueprint page. With no blueprint open, `blueprint.get` answers `{"open": false}` rather than an error, and with one open it answers `"open": true` with the blueprint.
 
 ```json
 {"id":"api-7","ok":true,"result":{"applied":true,"diff":"...","id":"note","warnings":[]}}
@@ -418,7 +426,7 @@ Requests that read or change app state wait for the app frame thread, which proc
 | Idle interval between command body reads that transfer bytes | 60 s | 408 |
 | Idle interval between response writes that transfer bytes | 60 s | Connection closes |
 | Held commands (active or queued) | 32 | 503 with `Retry-After: 1` |
-| Result wait for a held command except `events.wait` with `follow` | 600 s | 504. The command may still complete |
+| Result wait for a held command | Until the command layer replies | The reply includes the result or the reason for refusal |
 | Concurrent TCP connections, stream included | 512 | Connection closes |
 
 Only `events.wait` with `follow: true` omits both deadlines because the duration of a job is unknown.
@@ -450,7 +458,7 @@ The HTTP interface answers errors with a JSON object `{"error": "<what went wron
 | 426 | `GET` on `/v3/stream` or `/v0/stream` was not a WebSocket upgrade. |
 | 501 | The renderer lacks window capture support, or the command uses `Transfer-Encoding`. |
 | 503 | Frame thread queue full, 32 commands held, or app shutdown in progress. |
-| 504 | Frame thread did not accept the request within 5 s, or held command returned no result within 600 s. |
+| 504 | The frame thread did not accept the request within 5 s. |
 
 ## Worked Examples
 

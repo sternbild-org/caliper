@@ -1,4 +1,5 @@
 #include "core/workspace/platform/files.h"
+#include "core/jobs/job_control.h"
 #include <fcntl.h>
 #include <io.h>
 
@@ -28,20 +29,36 @@ std::error_code pin(DirectoryHandle& directory, const fs::path& root, const fs::
     return {};
 }
 
-void lock_file(const ParentDirectory& parent, bool wait, FileHandle& file, std::error_code& ec) {
+void lock_file(const ParentDirectory& parent, bool wait, FileHandle& file, std::error_code& ec,
+               caliper_builder::JobControl* control) {
     // One exclusive byte serializes writers. Refuse reparse points before the lock.
     HANDLE h = CreateFileW((parent.path / ".caliper-files.lock").c_str(), GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE,
-                           nullptr, OPEN_ALWAYS, FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
+                           nullptr, OPEN_ALWAYS, FILE_FLAG_OPEN_REPARSE_POINT | FILE_FLAG_OVERLAPPED, nullptr);
     if (h != INVALID_HANDLE_VALUE) {
         BY_HANDLE_FILE_INFORMATION info{};
         OVERLAPPED region{};
-        if (GetFileInformationByHandle(h, &info) && !(info.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) &&
-            LockFileEx(h, LOCKFILE_EXCLUSIVE_LOCK | (wait ? 0 : LOCKFILE_FAIL_IMMEDIATELY), 0, 1, 0, &region)) {
+        const bool regular = GetFileInformationByHandle(h, &info) && !(info.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT);
+        bool locked = regular && LockFileEx(h, LOCKFILE_EXCLUSIVE_LOCK | (wait ? 0 : LOCKFILE_FAIL_IMMEDIATELY),
+                                            0, 1, 0, &region);
+        DWORD error = GetLastError();
+        if (regular && !locked && error == ERROR_IO_PENDING) {
+            // Install after submission. A previous cancellation immediately
+            // cancels this operation and the worker collects its completion.
+            if (control) control->interrupt_with([&] { CancelIoEx(h, &region); });
+            DWORD bytes = 0;
+            locked = GetOverlappedResult(h, &region, &bytes, TRUE);
+            error = GetLastError();
+            if (control) control->interrupt_with({});
+        }
+        if (locked) {
             file.value = h;
             return;
         }
-        const auto error = GetLastError();
         CloseHandle(h);
+        if (error == ERROR_OPERATION_ABORTED) {
+            ec = std::make_error_code(std::errc::operation_canceled);
+            return;
+        }
         if (error == ERROR_LOCK_VIOLATION) {
             ec = std::make_error_code(std::errc::resource_unavailable_try_again);
             return;

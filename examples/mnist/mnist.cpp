@@ -714,13 +714,7 @@ public:
     // --8<-- [start:cleanup]
     void on_cleanup() override {
         auto* st = s_.get();
-        if (st->job_id != 0) {
-            st->paused.store(false, std::memory_order_relaxed);
-            st->jobs.request_cancel(st->job_id);
-            for (int i = 0; i < 5000 && st->jobs.is_running(st->job_id); ++i)
-                std::this_thread::sleep_for(std::chrono::milliseconds(1));
-            st->job_id = 0;
-        }
+        // The host joins the training worker before cleanup.
         if (st->filter_tex) {
             st->bridge.release_texture(st->filter_tex);
             st->filter_tex = 0;

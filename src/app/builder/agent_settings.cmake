@@ -26,11 +26,6 @@ endif()
 
 set(_settings_dir ${CMAKE_SOURCE_DIR}/src/app/builder)
 add_library(caliper_agent_settings STATIC ${_settings_dir}/agent_settings.cpp)
-if(WIN32)
-    target_sources(caliper_agent_settings PRIVATE ${_settings_dir}/platform/install_win.cpp)
-else()
-    target_sources(caliper_agent_settings PRIVATE ${_settings_dir}/platform/install_posix.cpp)
-endif()
 target_include_directories(caliper_agent_settings PUBLIC ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(caliper_agent_settings PUBLIC caliper_blueprint_runtime caliper_builder_session caliper_builder_acp
     caliper_builder_agent caliper_builder_mcp caliper_cli_setup caliper_desktop_settings)

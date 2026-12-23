@@ -420,6 +420,7 @@ public:
             return;
         }
         if (result == VK_ERROR_DEVICE_LOST) stop("The Vulkan device was lost at shutdown.");
+        end_texture_frame();
         r_.reset();
     }
 
@@ -497,7 +498,7 @@ public:
                r_->graphics->imgui_texture_id(t.handle) == t.id;
     }
 
-    void tex_release(uint64_t tex) override {
+    void retire_texture(uint64_t tex) override {
         if (!r_) return;
         const auto it = r_->textures.find(tex);
         if (it == r_->textures.end()) return;
@@ -534,6 +535,7 @@ public:
     FrameWaits frame_waits() const override { return waits_; }
 
     void new_frame_with_input(const std::function<void()>& input) override {
+        begin_texture_frame();
         const auto begin = std::chrono::steady_clock::now();
         waits_.drawable = false;
         if (failure_.empty()) {
@@ -556,6 +558,7 @@ public:
     }
 
     void render(int fb_w, int fb_h) override {
+        FrameEnd end{*this};
         ImGui::Render();
         if (!waits_.drawable || !failure_.empty()) return;
         auto* data = ImGui::GetDrawData();
@@ -645,6 +648,7 @@ public:
     }
 
     void canvas_new_frame() override {
+        begin_texture_frame();
         if (failure_.empty()) {
             try {
                 r_->collect();
@@ -665,6 +669,7 @@ public:
     }
 
     void canvas_render() override {
+        FrameEnd end{*this};
         ImGui::Render();
         if (!failure_.empty()) return;
         try {

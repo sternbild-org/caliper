@@ -1125,7 +1125,7 @@ TEST_CASE("Stroke Evidence keeps the original poll and receipt through a full qu
         CHECK(p.control->work_id() == id('a'));
     }
     SUBCASE("A terminal result ends the watch") {
-        SUBCASE("Shutdown") { queue.shutdown(); }
+        SUBCASE("Shutdown") { queue.shutdown(cb::End(cb::EndReason::shutdown, "The test closed the queue.")); }
         SUBCASE("Refusal") {
             refuse_poll = true;
             REQUIRE(queue.drain() == 1);

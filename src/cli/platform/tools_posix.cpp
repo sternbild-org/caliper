@@ -1,6 +1,7 @@
 #include "cli/cli.h"
 #include "cli/platform/tools.h"
 #include "core/platform/spawn_posix.h"
+#include "core/platform/stop_group.h"
 #include "protocol/platform/paths.h"
 
 #include <algorithm>
@@ -66,15 +67,6 @@ bool move_above_stdio(ScopedFd& fd) {
     fd.reset(duped);
     return true;
 }
-
-void kill_and_reap(pid_t pid) {
-    if (pid <= 0) return;
-    ::kill(-pid, SIGKILL);
-    int status = 0;
-    while (::waitpid(pid, &status, 0) < 0 && errno == EINTR) {
-    }
-}
-
 
 std::vector<std::string> build_child_env(const std::vector<std::pair<std::string, std::string>>& overrides,
                                          const std::set<std::string>& unset_keys) {
@@ -288,7 +280,7 @@ bool PosixTools::probe_python(const std::string& python_exe,
 
     read_fd.reset();
     if (failed) {
-        kill_and_reap(pid);
+        caliper::stop_group(pid);
         output->clear();
         return false;
     }
@@ -310,7 +302,7 @@ bool PosixTools::probe_python(const std::string& python_exe,
         std::this_thread::sleep_for(std::chrono::milliseconds(2));
     }
     if (!reaped) {
-        kill_and_reap(pid);
+        caliper::stop_group(pid);
         output->clear();
         return false;
     }
@@ -586,7 +578,7 @@ bool PosixTools::capture(const std::vector<std::string>& args,
 
     read_fd.reset();
     if (failed) {
-        kill_and_reap(pid);
+        caliper::stop_group(pid);
         output->clear();
         return false;
     }
@@ -608,7 +600,7 @@ bool PosixTools::capture(const std::vector<std::string>& args,
         std::this_thread::sleep_for(std::chrono::milliseconds(2));
     }
     if (!reaped) {
-        kill_and_reap(pid);
+        caliper::stop_group(pid);
         output->clear();
         return false;
     }
@@ -799,7 +791,7 @@ int PosixTools::run_demo_tool(const std::vector<std::string>& args,
 
     if (opts.on_child_pid) opts.on_child_pid(0);
     if (cancelled || demo_cancelled(opts)) {
-        kill_and_reap(pid);
+        caliper::stop_group(pid);
         err << "caliper: cancelled\n";
         return 1;
     }
@@ -814,7 +806,7 @@ int PosixTools::run_demo_tool(const std::vector<std::string>& args,
                 return 1;
             }
             if (demo_cancelled(opts)) {
-                kill_and_reap(pid);
+                caliper::stop_group(pid);
                 err << "caliper: cancelled\n";
                 return 1;
             }

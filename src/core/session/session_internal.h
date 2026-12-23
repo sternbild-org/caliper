@@ -168,7 +168,14 @@ struct Preview {
     std::size_t bytes = 0;                 // their arguments as JSON text
     std::string panel;                     // the scope: a panel or a source, or neither
     std::string source;
+};
+
+// Only the drain replaces a version. A read extends the idle period under doc_mutex
+// without a write to the version that the checkpoint writer or another reader holds.
+struct PreviewEntry {
+    std::shared_ptr<const Preview> version;
     std::chrono::steady_clock::time_point used;
+    Error conflict;
 };
 
 struct PageSnapshotCache;   // session_page_snapshot.cpp
@@ -216,13 +223,18 @@ struct Session::Impl {
     mutable std::mutex doc_mutex;
     std::shared_ptr<Document> doc;
     void edit_document() {
-        if (doc.use_count() != 1) doc = std::make_shared<Document>(*doc);
+        // A reader can release its snapshot on another thread. A reference count
+        // of one does not order that last read before an edit.
+        doc = std::make_shared<Document>(*doc);
     }
     bool history_pins_piece(const std::string& name, std::uint32_t version) const;
     std::uint64_t next_doc = 1;
     // The stacked previews, under doc_mutex, and the ids of the last ones that
     // expired, so that a late call learns why its preview is gone.
-    std::map<std::string, std::shared_ptr<Preview>> previews;
+    std::map<std::string, PreviewEntry> previews;
+    // A read can observe expiry before the next drain. The drain uses the time
+    // of that read, because another preview can have a more recent use.
+    std::optional<std::chrono::steady_clock::time_point> preview_sweep;
     std::deque<std::string> expired;
     std::uint64_t next_preview = 1;
     std::unique_ptr<SessionStateWriter> state_writer;
@@ -405,13 +417,14 @@ struct Session::Impl {
     CommandOutput approval_result(const CommandContext& ctx);
     CommandOutput approval_decide(const CommandContext& ctx);
     std::chrono::steady_clock::time_point preview_now() const;
-    // Take references to the document and preview and publish any expiry or rebase.
+    // Take the two immutable versions together. Only the drain rebases or removes a preview.
     Error read_preview(std::string_view id, std::shared_ptr<const Preview>& view,
                        std::shared_ptr<const Document>& document);
-    void sweep_previews();
-    Error find_preview(const std::string& id, const std::string& where, Preview** out);
+    void sweep_previews(std::chrono::steady_clock::time_point now);
+    Error find_preview(const std::string& id, const std::string& where, PreviewEntry** out);
+    void refresh_previews();
     Error refresh_preview(Preview& p);
-    Error use_preview(const std::string& id, const std::string& where, Preview** out);
+    Error use_preview(const std::string& id, const std::string& where, const Preview** out);
     Error check_scope(const Preview& p, const std::string& name, const nlohmann::json& args) const;
     CommandOutput preview_edit(const CommandContext& ctx, bool dry);
     static nlohmann::json scope_json(const std::string& id);

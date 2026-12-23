@@ -102,7 +102,7 @@ public:
     bool drop_on_hello = false;
     bool malformed_upgrade = false;
     bool answer_pings = true;
-    std::shared_future<void> hold_welcome;
+    std::function<bool()> allow_welcome;
 
     // Producer-thread state (read through call()).
     caliper_net::ConnId conn = 0;
@@ -556,10 +556,7 @@ private:
         if (auto* hh = std::get_if<wire::Hello>(&m)) {
             ++hellos;
             hello_caps = hh->capabilities;
-            if (hold_welcome.valid()) {
-                hold_welcome.wait();
-                return;
-            }
+            if (allow_welcome && !allow_welcome()) return;
             if (drop_on_hello) {
                 server_.reset();   // Destroy the transport without a WebSocket close frame.
                 conn = 0;
@@ -805,9 +802,9 @@ TEST_CASE("live/net: an orderly hub restart waits for a new producer") {
     producer.call([](FakeProducer& peer) { peer.send(wire::Bye{CALIPER_NET_BYE_SHUTDOWN, "hub shutdown"}); });
     REQUIRE(producer.fence(1));
     sample();
-    CHECK(in.net_attachment == NetAttachment::ended);
-    CHECK(host.heartbeat().run_state == "finished");
-    CHECK(host.connection().state == Route::ended);
+    // The hub can restart. Its goodbye says nothing about the producer.
+    CHECK(in.net_attachment == NetAttachment::attached);
+    CHECK(host.connection().state == Route::live);
 
     auto announced = std::make_shared<std::promise<void>>();
     auto welcome = announced->get_future();
@@ -2181,9 +2178,8 @@ TEST_CASE("live/net: stamped arrivals reach retention before a frame consumes th
 }
 
 #ifdef CALIPER_WITH_BUILDER
-// The step history takes a step below the newest step of a view for a restart of the run, and it then forgets the
-// later steps of every source. A frame that still holds the histogram of step 100 after the network thread received
-// the one of step 140 must thus not add the older one again.
+// A frame can still hold the histogram of step 100 after the network thread received the one of step 140. The older
+// step is a late arrival and no restart of the run, thus each source keeps its later steps.
 TEST_CASE("live/net: a histogram that arrives while a frame holds an older one keeps the steps of a series") {
     std::string no_gpu;
     CaliperCore* core = net_core(96, 64, &no_gpu);
@@ -2470,7 +2466,10 @@ TEST_CASE("live/net: stream diagnostics keep private link data out of the core l
     SUBCASE("a local WELCOME timeout survives an incomplete peer close") {
         // Destruction also releases the producer if an assertion fails.
         std::promise<void> release_peer;
-        p.hold_welcome = release_peer.get_future().share();
+        p.allow_welcome = [release = release_peer.get_future().share()] {
+            release.wait();
+            return false;
+        };
         p.start();
         REQUIRE(caliper_core_live_attach_url(core, p.url().c_str()) == 1);
         do {
@@ -2820,7 +2819,7 @@ TEST_CASE("live/net: round-trip time uses matching replies on the current connec
     CHECK_FALSE(caliper_live_rtt_ms(core).has_value());
 }
 
-TEST_CASE("live/net: only a normal goodbye with a normal close ends the stream without a reconnect") {
+TEST_CASE("live/net: a complete run end needs a goodbye and its matching close") {
     FakeProducer peer;
     std::promise<void> views, exited;
     std::string no_gpu;
@@ -2829,8 +2828,7 @@ TEST_CASE("live/net: only a normal goodbye with a normal close ends the stream w
     CoreGuard guard{net_core(width, height, &no_gpu)};
     auto* core = guard.core;
     if (!core) CALIPER_SKIP_NO_GPU("no embeddable GPU: " << no_gpu);
-    // The receiver announces VIEWS on its own thread. Wait for that thread to
-    // exit because BYE alone can already make the attachment look ended.
+    // Wait for the receiver thread to finish its reconnect decision.
     core->live_retention = std::make_shared<caliper_live::Retention>();
     core->live_retention->session = [&](const auto&, auto, const auto&) {
         exited.set_value_at_thread_exit();
@@ -2858,6 +2856,20 @@ TEST_CASE("live/net: only a normal goodbye with a normal close ends the stream w
         peer.call([](FakeProducer& f) {
             f.send(wire::Bye{CALIPER_NET_BYE_NORMAL, "finished"});
             f.close(CALIPER_NET_CLOSE_NORMAL);
+        });
+    }
+    SUBCASE("a stop ends the run") {
+        completed = true;
+        peer.call([](FakeProducer& f) {
+            f.send(wire::Bye{CALIPER_NET_BYE_CANCELLED, "stopped"});
+            f.close(CALIPER_NET_CLOSE_GOING_AWAY);
+        });
+    }
+    SUBCASE("a fault ends the run") {
+        completed = true;
+        peer.call([](FakeProducer& f) {
+            f.send(wire::Bye{CALIPER_NET_BYE_ERROR, "failed"});
+            f.close(CALIPER_NET_CLOSE_GOING_AWAY);
         });
     }
     SUBCASE("code 1000 without a goodbye") {
@@ -2957,7 +2969,8 @@ TEST_CASE("live/net: the native source announces controls and selection, and a s
     REQUIRE(rc != nullptr);
     REQUIRE(poll_until(core, [&] { return rc->have() && rc->state().run_state == "running"; }));
     CHECK(p.call([](FakeProducer& f) { return f.hello_caps; }) ==
-          std::vector<std::string>{CALIPER_NET_CAP_CONTROLS, CALIPER_NET_CAP_SELECTION, CALIPER_NET_CAP_SCENES,
+          std::vector<std::string>{CALIPER_NET_CAP_SESSION_ENDS, CALIPER_NET_CAP_CONTROLS,
+                                   CALIPER_NET_CAP_SELECTION, CALIPER_NET_CAP_SCENES,
                                    CALIPER_NET_CAP_PROGRAMS, CALIPER_NET_CAP_INTERVENTIONS,
                                    CALIPER_NET_CAP_INTERPRETATION, CALIPER_NET_CAP_TEXT_PARAMS,
                                    CALIPER_NET_CAP_TIMELINES, CALIPER_NET_CAP_RESOURCES, CALIPER_NET_CAP_SCENE_PIECES,
@@ -3348,6 +3361,59 @@ struct HostFrame {
     }
 };
 }  // namespace
+
+TEST_CASE("live/net: a lost link cannot publish an exit while the producer reconnects") {
+    HostFrame host;
+    if (!host.ok) CALIPER_SKIP_NO_GPU("no Metal device for the offscreen canvas");
+    using Event = caliper_live::Attachment::Event;
+    std::promise<void> hello, resume, exited;
+    auto retention = std::make_shared<caliper_live::Retention>();
+    retention->session = [&, first = true](const auto&, auto, const auto&) mutable {
+        if (first) exited.set_value_at_thread_exit();
+        first = false;
+    };
+    FakeProducer peer;
+    peer.start();
+    caliper_live::Attachment a;
+    a.set_retention(retention);
+    std::string error;
+    REQUIRE_MESSAGE(a.attach_url(host.renderer.get(), peer.url(), &error), error);
+    REQUIRE(peer.fence(1));
+    peer.call([](FakeProducer& f) { f.append({1.0f, 2.0f}); });
+    REQUIRE(peer.fence(1));
+    a.poll();
+    const std::vector<float> first{1.0f, 2.0f};
+    REQUIRE(values(a.core(), "loss") == first);
+    REQUIRE(a.take_events() == std::vector<Event>{Event::Attached});
+
+    peer.call([&](FakeProducer& f) {
+        f.allow_welcome = [&] {
+            hello.set_value();
+            resume.get_future().get();
+            return true;
+        };
+        f.close(CALIPER_NET_CLOSE_GOING_AWAY);
+    });
+    hello.get_future().get();
+    a.poll();
+    CHECK_FALSE(a.status().alive);
+    CHECK(values(a.core(), "loss") == first);
+    CHECK(a.take_events().empty());
+    resume.set_value();
+    REQUIRE(peer.fence(2));
+    a.poll();
+    CHECK(a.status().alive);
+    CHECK(a.take_events().empty());
+
+    peer.call([](FakeProducer& f) {
+        f.send(wire::Bye{CALIPER_NET_BYE_NORMAL, "finished"});
+        f.close(CALIPER_NET_CLOSE_NORMAL);
+    });
+    exited.get_future().get();
+    a.poll();
+    a.poll();
+    CHECK(a.take_events() == std::vector<Event>{Event::Ended});
+}
 
 TEST_CASE("live/app: clicks on the run bar and a shift-drag in a view reach the script; the bar shows its echo") {
     HostFrame host;

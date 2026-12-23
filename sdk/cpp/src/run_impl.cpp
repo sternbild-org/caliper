@@ -312,10 +312,10 @@ SessionImpl::SessionImpl()
     : session_id_("clp-" + std::to_string(sender_pid()) + "-" + random_hex(4)),
       start_unix_ms_(wall_ms()) {}
 
-SessionImpl::~SessionImpl() { close(); }
+SessionImpl::~SessionImpl() { close(true); }
 
 void SessionImpl::init_hooks() {
-    std::weak_ptr<SessionImpl> weak = shared_from_this();
+    auto weak = weak_from_this();
 
     ControlsTransportHooks ch;
     ch.has_transport = [weak]() -> bool {
@@ -550,7 +550,7 @@ void SessionImpl::ensure_net_started_locked(int listen_port, const std::string& 
     net_->enable_interventions(interventions_enabled_);
     net_->enable_audio(effective_audio_locked());
     pump_stop_.store(false, std::memory_order_release);
-    std::weak_ptr<SessionImpl> weak = shared_from_this();
+    auto weak = weak_from_this();
     pump_thread_ = std::thread([weak]() { SessionImpl::pump_loop_entry(weak); });
 }
 
@@ -609,14 +609,43 @@ void SessionImpl::connect(const std::string& hub_url, const ConnectOptions& opts
 
 void SessionImpl::disconnect() {
     controls_->flush_step_if_due(/*force=*/true);
+    // Keep the sender alive, but allow abort to reach a blocked write.
+    std::lock_guard<std::mutex> close_lock(close_mu_);
+    NetSender* sender;
     {
         std::lock_guard<std::mutex> lk(mu_);
-        if (net_) net_->disconnect_upstream();
+        sender = net_.get();
     }
+    if (sender) sender->disconnect_upstream();
     controls_->notify_transport_change();
 }
 
-void SessionImpl::close() {
+static std::optional<ConnectionEnd> connection_end(const NetSender& sender) {
+    auto end = sender.last_close();
+    if (!end) return std::nullopt;
+    ConnectionEnd result;
+    result.connection = end->conn;
+    if (end->requested) result.requested = CloseRequest{end->requested->code, end->requested->reason};
+    result.code = end->peer_close.code;
+    result.reason = end->peer_close.reason;
+    result.initiated_here = end->initiated_here;
+    result.sent = end->delivery == caliper_net::Delivery::Sent;
+    result.unsent_bytes = end->unsent_bytes;
+    return result;
+}
+
+std::optional<ConnectionEnd> SessionImpl::last_close() const {
+    std::lock_guard<std::mutex> lock(mu_);
+    return net_ ? connection_end(*net_) : last_close_;
+}
+
+void SessionImpl::close(bool abort) {
+    if (abort) {
+        // Wake a concurrent drain before waiting for the thread that owns the join.
+        std::lock_guard<std::mutex> lock(mu_);
+        if (net_) net_->request_abort();
+    }
+    std::lock_guard<std::mutex> close_lock(close_mu_);
     closing_.store(true, std::memory_order_release);
 
     // Flush any trailing unreported step count before tearing down pump/net.
@@ -649,13 +678,22 @@ void SessionImpl::close() {
     programs_.shutdown();
 
     // 3. Close local shm and network transports and clear subscription tables.
-    std::unique_ptr<NetSender> old_net;
+    NetSender* sender;
+    {
+        std::lock_guard<std::mutex> lk(mu_);
+        sender = net_.get();
+    }
+    if (sender) {
+        if (abort) sender->abort();
+        else sender->close();
+    }
     {
         std::lock_guard<std::mutex> lk(mu_);
         ++local_gen_;
         local_.close();
         deferred_snaps_.clear();
-        old_net = std::move(net_);
+        if (net_) last_close_ = connection_end(*net_);
+        net_.reset();
         peers_.clear();
         subs_.clear();
         groups_.clear();
@@ -664,7 +702,6 @@ void SessionImpl::close() {
             if (v.scene) v.scene->subs.clear();
         }
     }
-    if (old_net) old_net->close();
 }
 
 bool SessionImpl::serving() const {
@@ -3304,7 +3341,7 @@ bool WeakSession::expired() const noexcept { return weak_.expired(); }
 
 Session::Session() : impl_(std::make_shared<detail::SessionImpl>()) { impl_->init_hooks(); }
 Session::~Session() {
-    if (impl_) impl_->close();
+    if (impl_) impl_->close(true);
 }
 Session::Session(Session&&) noexcept = default;
 Session& Session::operator=(Session&&) noexcept = default;
@@ -3319,7 +3356,9 @@ std::string Session::local_session_file() const { return impl_->local_session_fi
 void Session::serve(const ServeOptions& opts) { impl_->serve(opts); }
 void Session::connect(const std::string& hub_url, const ConnectOptions& opts) { impl_->connect(hub_url, opts); }
 void Session::disconnect() { impl_->disconnect(); }
-void Session::close() { impl_->close(); }
+void Session::close() { impl_->close(false); }
+void Session::abort() { impl_->close(true); }
+std::optional<ConnectionEnd> Session::last_close() const { return impl_->last_close(); }
 
 bool Session::serving() const { return impl_->serving(); }
 uint16_t Session::port() const { return impl_->port(); }

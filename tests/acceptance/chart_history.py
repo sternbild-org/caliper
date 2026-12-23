@@ -54,7 +54,6 @@ from caliper._env_gen import (  # noqa: E402
 )
 
 SKIP_CODE = 77
-CHILD_EXIT_WAIT_S = 10.0  # The same child shutdown guard as demo_run_again.py.
 # Run 1 has more robustness probes (441) than kDefaultLiveDepth (64) and more batch steps than
 # the 4,096 kept cursor steps of panel.data. It is shorter than the default run of 13,132 steps.
 LONG_RUN_STEPS = 4400
@@ -230,11 +229,7 @@ class AppHarness:
 
         if not owned:
             return
-        deadline = time.monotonic() + CHILD_EXIT_WAIT_S
         left = running_children(owned)
-        while left and time.monotonic() < deadline:
-            time.sleep(0.1)
-            left = running_children(owned)
         end_processes(*left)
         if left:
             raise Fail(f"app {self.root.name} left child processes after shutdown: {left}")

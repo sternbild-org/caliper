@@ -142,7 +142,7 @@ The Build workflow runs `sender` before `linux` for native changes. The `sender`
 
 The `linux` job uses the `release-notorch` preset on the hosted aarch64 runner (`ubuntu-24.04-arm`). It builds Caliper App and the selected test binaries. CTest runs the CLI, platform and machine budget suites because only Linux builds their setup, sensor and pressure fixtures. The offline CLI demos use the version of `uv` from `tools/install.sh` to create local environments. The other CPU tests cover metrics, subprocesses, wire fixtures, controls, the secret service and command-line errors.
 
-The hosted runner has no GPU. The local Linux gate checks CUDA and Vulkan.
+The `wgsl` tests include the [CUDA kernels on the processor](testing.md#kernel-tests-on-the-processor). The hosted runner has no GPU. The local Linux gate checks CUDA and Vulkan.
 
 ## Sanitizer Workflow
 

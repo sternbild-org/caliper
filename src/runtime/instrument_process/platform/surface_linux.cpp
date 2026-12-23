@@ -112,17 +112,16 @@ public:
     bool waiting() const override { return front_ < 0 || !(front_geometry_ == geometry_); }
     bool captures_escape() const override { return input_.focused() && child_captures_escape_; }
 
-    void close_page() override {
+    void half_close() override {
         shutdown(socket_, SHUT_WR);
     }
 
-    bool stop(InstrumentEntry& entry) override {
+    bool running() override {
         int64_t status;
-        if (!child_ || child_->poll(&status)) return false;
-        child_->kill();
-        fail(entry, "The instrument process was stopped.");
-        return true;
+        return child_ && !child_->poll(&status);
     }
+
+    void kill_child() override { child_->kill(); }
 
     void poll(InstrumentEntry& entry) override {
         if (entry.status == InstrumentStatus::Closing) {

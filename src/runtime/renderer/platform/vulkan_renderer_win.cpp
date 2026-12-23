@@ -205,16 +205,19 @@ public:
             ImGui_ImplVulkanH_CreateOrResizeWindow(instance_, physical_, device_, &wd_,
                                                    queue_family_, nullptr, w, h,
                                                    kMinImageCount, 0);
+            release_idle_frames();
             wd_.FrameIndex = 0;
             rebuild_swapchain_ = false;
         }
         ImGui_ImplVulkan_NewFrame();
+        begin_texture_frame();
         if (input) input();
         ImGui_ImplGlfw_NewFrame();
         ImGui::NewFrame();
     }
 
     void render(int /*fb_w*/, int /*fb_h*/) override {
+        FrameEnd end{*this};
         ImGui::Render();
         ImDrawData* dd = ImGui::GetDrawData();
         const bool minimized = (dd->DisplaySize.x <= 0.0f || dd->DisplaySize.y <= 0.0f);
@@ -228,16 +231,11 @@ public:
         if (device_ == VK_NULL_HANDLE) return;
         if (stats_on_) print_stats();
         vkDeviceWaitIdle(device_);
+        release_idle_frames();
         for (auto& kv : textures_) destroy_tex(kv.second);
         textures_.clear();
         // Any imported allocations the bridge did not release (device is idle).
-        for (auto& kv : imported_) {
-            ImportedAlloc& a = kv.second;
-            if (a.buf) vkDestroyBuffer(device_, a.buf, nullptr);
-            if (a.memory) vkFreeMemory(device_, a.memory, nullptr);
-            if (a.handle_dup) caliper_gfx::close_win32_handle(a.handle_dup);
-        }
-        imported_.clear();
+        while (!imported_.empty()) release_allocation(imported_.begin()->first);
         destroy_compute();
         destroy_buffer(staging_);
         destroy_buffer(lut_buf_);
@@ -379,15 +377,18 @@ public:
                                                        queue_family_, nullptr,
                                                        canvas_w_, canvas_h_,
                                                        kMinImageCount, 0);
+                release_idle_frames();
                 wd_.FrameIndex = 0;
                 rebuild_swapchain_ = false;
             }
         }
         ImGui_ImplVulkan_NewFrame();
+        begin_texture_frame();
         ImGui::NewFrame();
     }
 
     void canvas_render() override {
+        FrameEnd end{*this};
         ImGui::Render();                 // consume the frame regardless (matches render())
         if (!canvas_ready_) return;
         ImDrawData* dd = ImGui::GetDrawData();
@@ -567,13 +568,30 @@ public:
         return true;
     }
 
-    void tex_release(uint64_t tex) override {
+    // ImGui does not retain descriptors on Vulkan. The last submission
+    // on this queue covers every earlier read of the texture.
+    void retire_texture(uint64_t tex) override {
+        if (last_frame_fence_) frame_releases_[last_frame_fence_].push_back({Resource::texture, tex});
+        else release_texture(tex);
+    }
+
+    void release_texture(uint64_t tex) {
         auto it = textures_.find(tex);
         if (it == textures_.end()) return;
-        retire(it->second);        // a direct update runs on CUDA's stream, not this queue
-        vkQueueWaitIdle(queue_);   // the texture may be in the in-flight frame
+        if (!retire(it->second)) return;  // A direct update uses the producer stream.
         destroy_tex(it->second);
         textures_.erase(it);
+    }
+
+    // Both device shutdown and ImGui's swapchain resize wait for idle
+    // before they destroy the frame fences.
+    void release_idle_frames() {
+        last_frame_fence_ = VK_NULL_HANDLE;
+        end_texture_frame();
+        for (const auto& batch : frame_releases_) release_completed(batch.second);
+        release_completed(unfenced_imports_);
+        unfenced_imports_.clear();
+        frame_releases_.clear();
     }
 
     uint64_t tex_imtexture_id(uint64_t tex) override {
@@ -742,14 +760,22 @@ public:
         return id;
     }
 
-    // Synchronous release (the tex_release precedent): drain the queue, then
-    // destroy buffer -> free memory -> close the dup handle -> erase. A texture
-    // still referencing a released alloc simply fails its next update -> the
-    // bridge CPU-stages.
-    void release_external_allocation(uint64_t id) override {
+    // An imported update can follow the last draw. The next submission on
+    // this queue fences that update, even if the current draw was skipped.
+    void retire_allocation(uint64_t id) override {
+        unfenced_imports_.push_back({Resource::allocation, id});
+    }
+
+    void release_completed(const std::vector<Release>& batch) {
+        for (const auto& r : batch) {
+            if (r.resource == Resource::texture) release_texture(r.id);
+            else release_allocation(r.id);
+        }
+    }
+
+    void release_allocation(uint64_t id) {
         auto it = imported_.find(id);
         if (it == imported_.end()) return;   // invalid id / double release: no-op
-        vkQueueWaitIdle(queue_);
         ImportedAlloc& a = it->second;
         if (a.buf) vkDestroyBuffer(device_, a.buf, nullptr);
         if (a.memory) vkFreeMemory(device_, a.memory, nullptr);
@@ -1056,6 +1082,7 @@ private:
     void canvas_teardown() {
         if (device_ != VK_NULL_HANDLE) {
             vkDeviceWaitIdle(device_);
+            release_idle_frames();
             // Shared GPU resources the bridge paths may have created on
             // THIS device (tex_upload/debug_readback staging, imported allocs,
             // compute pipelines, LUT). The canvas path builds its own
@@ -1065,13 +1092,7 @@ private:
             // shutdown because destroy_tex releases ImGui descriptor sets.
             for (auto& kv : textures_) destroy_tex(kv.second);
             textures_.clear();
-            for (auto& kv : imported_) {
-                ImportedAlloc& a = kv.second;
-                if (a.buf) vkDestroyBuffer(device_, a.buf, nullptr);
-                if (a.memory) vkFreeMemory(device_, a.memory, nullptr);
-                if (a.handle_dup) caliper_gfx::close_win32_handle(a.handle_dup);
-            }
-            imported_.clear();
+            while (!imported_.empty()) release_allocation(imported_.begin()->first);
             destroy_compute();
             destroy_buffer(staging_);
             destroy_buffer(lut_buf_);
@@ -1282,7 +1303,13 @@ private:
 
         resolve_swapped_textures(dd);
         ImGui_ImplVulkanH_Frame* fd = &wd_.Frames[wd_.FrameIndex];
-        vkWaitForFences(device_, 1, &fd->Fence, VK_TRUE, UINT64_MAX);
+        if (vkWaitForFences(device_, 1, &fd->Fence, VK_TRUE, UINT64_MAX) != VK_SUCCESS) return;
+        if (fd->Fence == last_frame_fence_) last_frame_fence_ = VK_NULL_HANDLE;
+        const auto batch = frame_releases_.find(fd->Fence);
+        if (batch != frame_releases_.end()) {
+            release_completed(batch->second);
+            frame_releases_.erase(batch);
+        }
         vkResetFences(device_, 1, &fd->Fence);
         vkResetCommandPool(device_, fd->CommandPool, 0);
 
@@ -1332,6 +1359,9 @@ private:
         si.signalSemaphoreCount = sig_count;
         si.pSignalSemaphores = sig_sems;
         if (vkQueueSubmit(queue_, 1, &si, fd->Fence) == VK_SUCCESS) {
+            last_frame_fence_ = fd->Fence;
+            if (!unfenced_imports_.empty())
+                frame_releases_[fd->Fence].swap(unfenced_imports_);
             if (caliper_load::file) caliper_host::load_frame().submitted(ImGui::GetFrameCount());
             pending_frame_waits_.clear();
             if (frame_timeline_) ++frame_value_;
@@ -1410,7 +1440,11 @@ private:
         si.pCommandBuffers = &cb;
         bool ok = vkQueueSubmit(queue_, 1, &si, oneshot_fence_) == VK_SUCCESS;
         if (ok) {
-            vkWaitForFences(device_, 1, &oneshot_fence_, VK_TRUE, UINT64_MAX);
+            ok = vkWaitForFences(device_, 1, &oneshot_fence_, VK_TRUE, UINT64_MAX) == VK_SUCCESS;
+            if (ok) {
+                release_completed(unfenced_imports_);
+                unfenced_imports_.clear();
+            }
             vkResetFences(device_, 1, &oneshot_fence_);
         }
         vkFreeCommandBuffers(device_, oneshot_pool_, 1, &cb);
@@ -2381,6 +2415,9 @@ private:
     uint64_t last_update_value_ = 0;
 
     std::unordered_map<uint64_t, Tex> textures_;
+    VkFence last_frame_fence_ = VK_NULL_HANDLE;
+    std::unordered_map<VkFence, std::vector<Release>> frame_releases_;
+    std::vector<Release> unfenced_imports_;
     uint64_t next_id_ = 1;   // 0 is the invalid id
 
     // Bridge v1.2 imported allocations. Ids are renderer-internal (the bridge

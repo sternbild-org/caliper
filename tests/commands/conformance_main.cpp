@@ -508,7 +508,7 @@ struct Workspace {
 
     ~Workspace() {
         if (server) {
-            session->queue().shutdown();
+            session->queue().shutdown(End(EndReason::shutdown, "The owner of the session ended."));
             server->stop();
         }
     }

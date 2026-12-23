@@ -636,7 +636,8 @@ def _header_constants() -> dict:
     src = HEADER_H.read_text()
     out = {}
     for m in re.finditer(r"^#define (CALIPER_NET_\w+)\s+(.+?)\s*(?:/\*.*)?$", src, re.M):
-        out[m.group(1)] = _c_value(m.group(2))
+        value = m.group(2).strip()
+        out[m.group(1)] = out[value] if value in out else _c_value(value)
     for m in re.finditer(r"^\s+(CALIPER_NET_\w+)\s*=\s*(\w+)", src, re.M):
         out[m.group(1)] = int(m.group(2), 0)
     return out
@@ -741,3 +742,10 @@ def test_page_worked_example_is_the_golden_frame():
 
 def test_page_embeds_the_header():
     assert '--8<-- "sdk/c/include/caliper/live_net.h"' in _pages()
+
+
+@pytest.mark.parametrize("state,end", [("ended", "shutdown"), ("lost", "lost")])
+def test_session_end_round_trip(state, end):
+    entry = {"id": "script", "script": "run.py", "pid": 1, "start_unix_ms": 1,
+             "views": 0, "state": state, "end": end}
+    assert w.decode(w.encode(w.Sessions([entry]))).sessions == [entry]

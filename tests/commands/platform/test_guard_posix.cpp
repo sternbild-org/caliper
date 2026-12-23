@@ -1,8 +1,18 @@
 #include "../guard_fixture.h"
+#include "runtime/instrument_process/parent_watch.h"
 #include <csignal>
 #include <future>
 #include <sys/wait.h>
 #include <unistd.h>
+
+TEST_CASE("loader: an instrument process can end its watch while its parent lives") {
+    const pid_t parent = getppid();
+    {
+        caliper_surface::ParentWatch watch(parent);
+        REQUIRE(watch.running());
+    }
+    CHECK(getppid() == parent);
+}
 
 static void arm_child_guard() {
     // The child inherits the test runner's signal handlers. Start with the

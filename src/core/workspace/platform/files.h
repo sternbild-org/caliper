@@ -15,7 +15,8 @@ struct ParentDirectory : DirectoryHandle {
 
 std::error_code last_error();
 std::error_code pin(DirectoryHandle& directory, const fs::path& root, const fs::path& parent, bool create);
-void lock_file(const ParentDirectory& parent, bool wait, FileHandle& file, std::error_code& ec);
+void lock_file(const ParentDirectory& parent, bool wait, FileHandle& file, std::error_code& ec,
+               caliper_builder::JobControl* control);
 std::error_code open_file(const ParentDirectory& parent, const fs::path& name, bool append,
                           FileHandle& file, std::uintmax_t& size);
 std::error_code read_bytes(FileHandle& file, char* buffer, size_t capacity, size_t& count);
