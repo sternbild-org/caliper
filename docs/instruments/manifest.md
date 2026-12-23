@@ -96,11 +96,11 @@ A caller can name another manifest id with the `manifest_id` argument of `instru
 
 ### Saved Instrument Commands
 
-The Copy dialog requests the occupied workspace IDs with `instrument.list {"include_occupied":true}`. The optional `occupied_ids` result includes reserved names and folders without a saved blueprint.
+[Workspace Instrument Commands](../reference/mcp-commands.md#workspace-instrument-commands) lists the arguments of the commands in this section. The Copy dialog requests the occupied workspace IDs with `instrument.list {"include_occupied":true}`. These IDs include entries without a saved blueprint. The list, copy, rename, remove and save commands return [job IDs](../agents/run-control-and-events.md#command-jobs). Read the job events for the final results.
 
-Use `instrument.copy {"from":"class_separation","id":"my_tour"}` to copy the saved blueprint and manifest in the same workspace. Add the optional `title` argument to set the display name in both the blueprint and the manifest. Without this argument, the copy keeps the source name. One Undo removes the copy.
+Use `instrument.copy {"from":"class_separation","id":"my_tour"}` to copy the saved blueprint and manifest in the same workspace. A title in the call sets the display name in both the blueprint and the manifest. Without a title, the copy keeps the source name. One Undo removes the copy.
 
-The copy gets the manifest ID `local.my-tour` and uses the same pieces and run. The open document keeps its ID and its unsaved edits. Use `instrument.open {"id":"my_tour"}` to open the copy.
+The copy gets the manifest ID `local.my-tour` and uses the same pieces and run. The open document keeps its ID and its unsaved edits. Wait for the copy job to finish before you open the copy with `instrument.open {"id":"my_tour"}`.
 
 Use `instrument.rename {"id":"my_tour","to":"digit_view"}` to change the workspace ID. The manifest ID stays the same. An open document follows the new path and keeps its edits. Copy and rename require an unused destination ID.
 
@@ -114,7 +114,7 @@ Copy, rename, remove, and save require valid UTF-8 in both saved files. An agent
 
 When the app materializes a built-in or installed demo workspace, it refreshes the bundled files. It then writes their relative paths and SHA-256 digests to `.caliper-bundled-files.json`. An update replaces a bundled file only when the file still has its listed digest, or when it holds the new bundled bytes already because an earlier update stopped before it wrote the list. A file with other content is your change, and the update skips the instrument or piece version that holds it. The instrument folder determines protection even if a file changes on disk. Save, rename, and remove refuse a bundled original with `instrument.read_only`. Copy the original to an unused ID to keep your changes across demo launches.
 
-Each row of `instrument.list` has an `origin` of `bundled` or `user`. The `read_only` field is true for a bundled original. The `dirty` field is true when that instrument is open and has unsaved edits. A workspace without the bundled file list treats its instruments as user files. An unreadable or invalid list prevents the session from listing or changing saved instruments.
+Each row of `instrument.list` says whether the instrument is a bundled original, which is read-only, and whether it is open with unsaved edits. A workspace without the bundled file list treats its instruments as user files. An unreadable or invalid list prevents the session from listing or changing saved instruments.
 
 An update of the app can remove an instrument from a demo. When you open the demo after the update, Caliper compares the folder of that instrument with the list. If the folder holds exactly the listed files, each with its listed digest, the folder is only a copy of bundled files, and Caliper deletes it. The files `.DS_Store`, `Thumbs.db` and `desktop.ini`, which a file browser writes, do not count as changes. Caliper deletes nothing if a file differs, if the folder has an extra file, a link or an entry that Caliper cannot read, or if Caliper cannot check the folder.
 

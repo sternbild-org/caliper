@@ -516,7 +516,7 @@ The ctest entry `caliper_programmable_graphics_acceptance` (`tests/acceptance/pr
 2. It opens a blueprint file of a foreign colleague with an inline piece. The program of that piece has the state `review`.
 3. It starts the run and pauses it while the agent builds. `piece_list` of the library holds `points@1` and the four library modules, and `piece_show` of `points` has a draw file.
 4. `piece_check` accepts both `digit_ring` and `confusion_grid`, and `piece_update` writes them as version 1.
-5. The agent creates the scene panels `digits` and `matrix`, the programs `digit_bars` and `confusion_view`, the loss and accuracy curves, the chart `class_scores` of the per-digit series and an intervention toggle, and sets the layout with `layout_set`. The blueprint holds no entity. After the run resumes, both halves of both programs give the event `compiled`.
+5. The agent creates the scene panels `digits` and `matrix`, the programs `digit_bars` and `confusion_view`, the loss and accuracy curves, the chart `class_scores` of the per-digit series and a button that pauses the run, and sets the layout with `layout_set`. The blueprint holds no entity. After the run resumes, both halves of both programs give the event `compiled`.
 6. `program_read` of `digit_bars` gives the ten digit metrics. Captures of `digits` and `matrix` differ from their empty captures in at least 2,000 pixels.
 7. As training progresses, probe accuracy rises well above uniform chance while the loss falls, and `cursor_set` scrubs between the first kept step and the live step.
 8. `selection_set` on a digit column gives the event `pick` with `digit`, `total`, `correct`, `errors` and `accuracy`. The state `digit` equals the picked digit, and the capture of `matrix` changes.
