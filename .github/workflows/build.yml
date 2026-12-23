@@ -872,10 +872,13 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y build-essential cmake ninja-build git pkg-config \
-            python3-dev zlib1g-dev libcurl4-openssl-dev libssl-dev libgl-dev \
+            python3-dev python3-pip zlib1g-dev libcurl4-openssl-dev libssl-dev libgl-dev \
             libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev \
             libwayland-dev wayland-protocols libxkbcommon-dev \
             libsecret-1-dev gnome-keyring
+          # The offline CLI demos build a local environment with the installer's uv version.
+          uv_version=$(sed -n 's/^UV_VERSION="\([^"]*\)"$/\1/p' tools/install.sh)
+          python3 -m pip install --target "$RUNNER_TEMP/cli-tools" "uv==$uv_version"
       # Cargo.lock fixes the WGSL inputs. Offline builds must use exactly this fetch.
       - name: Fetch the crates of the WGSL compiler
         run: cargo fetch --locked --manifest-path tools/shaders/caliper-wgsl/Cargo.toml
@@ -905,6 +908,7 @@ jobs:
       # GPU or display. Isolate files and disable network access to the model service.
       - name: CPU tests
         run: |
+          export PATH="$RUNNER_TEMP/cli-tools/bin:$PATH"
           job=$(mktemp -d "${RUNNER_TEMP}/caliper-cpu-test.XXXXXX")
           mkdir -p "$RUNNER_TEMP/ctest-junit" "$job/tmp" "$job/data"
           export TMPDIR="$job/tmp" CALIPER_DATA_DIR="$job/data"
