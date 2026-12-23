@@ -90,6 +90,7 @@
 namespace caliper_builder {
 namespace blueprint { struct Blueprint; }
 enum class AppPage;
+struct Error;   // core/error.h
 class Session;
 class RunControl;
 class ModelRunner;
