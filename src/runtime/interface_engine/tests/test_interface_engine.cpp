@@ -18,6 +18,7 @@
 #include <implot_internal.h>
 #include <toml++/toml.hpp>
 
+#include <algorithm>
 #include <array>
 #include <atomic>
 #include <cctype>
@@ -29,10 +30,13 @@
 #include <fstream>
 #include <future>
 #include <limits>
+#include <memory>
+#include <optional>
 #include <set>
 #include <sstream>
 #include <string>
 #include <string_view>
+#include <tuple>
 #include <vector>
 
 namespace {

@@ -17,6 +17,7 @@
 #include <implot3d.h>
 
 #include <cmath>
+#include <cstdint>
 #include <cstdlib>
 #include <string>
 #include <string_view>
