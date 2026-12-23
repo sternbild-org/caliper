@@ -524,9 +524,17 @@ if(TARGET caliper)
     # If the app starts, CALIPER_EXIT_AFTER lets the test check its exit code.
     # A refused run leaves at most the empty data folder. The app and shot
     # resolve the paths in that folder before the renderer starts.
-    set(_no_renderer "the (Metal|Vulkan) renderer could not start \\(CALIPER_TEST_RENDERER_FAIL=1 made its start fail\\), and there is no fallback renderer until the WebGPU fallback through Dawn lands")
+    # The Linux app draws with Vulkan alone, and its texts name no other renderer.
     # (The pattern's "removed." stands for "removed;": a ";" would split the argument.)
-    set(_gl_removed "CALIPER_RENDERER=gl asks for the OpenGL renderer, which was removed. unset it, and Caliper draws with Metal on macOS and Vulkan on Windows")
+    set(_no_renderer "renderer could not start \\(CALIPER_TEST_RENDERER_FAIL=1 made its start fail\\)")
+    set(_gl_removed "CALIPER_RENDERER=gl asks for the OpenGL renderer, which was removed. unset it")
+    if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CALIPER_WITH_VULKAN)
+        set(_no_renderer "the Vulkan ${_no_renderer}\n")
+        string(APPEND _gl_removed " to use Vulkan on Linux\n")
+    else()
+        set(_no_renderer "the (Metal|Vulkan) ${_no_renderer}, and there is no fallback renderer until the WebGPU fallback through Dawn lands")
+        string(APPEND _gl_removed ", and Caliper draws with Metal on macOS and Vulkan on Windows")
+    endif()
     caliper_cli_test(app_no_renderer ARGS "--hidden" EXIT 1 EMPTY_DATA_DIR
         ENV "--unset=CALIPER_RENDERER|CALIPER_TEST_RENDERER_FAIL=1|CALIPER_EXIT_AFTER=2"
         ERROR "caliper: ${_no_renderer}")
