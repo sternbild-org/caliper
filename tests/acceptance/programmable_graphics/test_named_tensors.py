@@ -12,9 +12,9 @@ import caliper
 from caliper import interp
 from caliper import _programs as P
 from caliper._adapter import TORCH
+from caliper._autorelease_mac import autorelease_scope
 from caliper._watch import WatchHandle
 from caliper.interp import _publish
-from caliper.interp._memory import autorelease_scope
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from host_platform import has_cuda_producer  # noqa: E402
