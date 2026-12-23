@@ -1874,7 +1874,7 @@ TEST_CASE("api: caliper shot --api serves every endpoint as a process and stops 
 // (--hidden: no Dock icon, no menu bar, no focus) and Caliper API on, with
 // its data folder, user instruments folder and window size set for the test. A
 // client reads the token from the API file and uses every endpoint; the
-// capture is the frame the hidden window presents, read back on Metal. SIGTERM
+// capture shows only the instrument in the hidden window. SIGTERM
 // closes the app normally. Without a Metal device the app falls back to GL,
 // which cannot read its window back, and the run is reported as skipped.
 namespace {
@@ -1949,8 +1949,8 @@ TEST_CASE("api: the hidden app serves every endpoint through its window and stop
     };
     CHECK(status_of("ai.caliperapp.hello-world") == "READY");
 
-    // A capture: the frame the hidden window presents, at its framebuffer's
-    // size (640 x 400 points, one or two pixels per point), not one colour.
+    // The API file token permits only instrument content. The image keeps the
+    // framebuffer size (640 x 400 points, one or two pixels per point).
     auto capture = [&](std::vector<uint8_t>* px) {
         Response r = http(port, "GET", "/v0/capture.png?token=" + token);
         REQUIRE_MESSAGE(r.status == 200, r.body);
@@ -1964,10 +1964,10 @@ TEST_CASE("api: the hidden app serves every endpoint through its window and stop
             std::memcpy(&c, px->data() + 4 * i, 4);
             colours.insert(c);
         }
-        CHECK(colours.size() > 1);
+        return colours.size();
     };
     std::vector<uint8_t> landing, page;
-    capture(&landing);
+    CHECK(capture(&landing) == 1);  // No instrument is open. Only the background is visible.
 
     // Launch the hello_world fixture: the window then shows its page.
     Response launched = http(port, "POST", "/v0/instruments/ai.caliperapp.hello-world/launch", bearer(token));
@@ -1996,7 +1996,7 @@ TEST_CASE("api: the hidden app serves every endpoint through its window and stop
         });
     };
     REQUIRE(reaches("ai.caliperapp.hello-world", "ACTIVE"));
-    capture(&page);
+    CHECK(capture(&page) > 1);  // The instrument adds visible content.
     CHECK(page.size() == landing.size());
     CHECK(page != landing);
 
