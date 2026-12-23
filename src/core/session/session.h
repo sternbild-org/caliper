@@ -419,9 +419,10 @@ public:
     // The refusals that the app's panels show for the last command that a piece of each panel sent,
     // which page.snapshot carries to the browser's instrument page (page_snapshot.h). The app's
     // instrument page gives them; null gives none. The frame thread sets and reads it.
-    // The run that the app's page waits for, where no run reports it: not started, starting, or failed to start.
+    // The run that the app's page waits for, where no run reports it: not started, starting, or ended before the app
+    // attached to it. `failure` is why that run failed (RunFailure::shared), and empty when it ended with no error.
     enum class PageRunTransition { none, not_started, starting, failed };
-    void set_page_run_transition(PageRunTransition transition);
+    void set_page_run_transition(PageRunTransition transition, std::string failure = {});
     void set_page_notices(std::function<std::map<std::string, SnapshotNotice>()> notices);
     DrawStatusHost* draw_host() const;
 

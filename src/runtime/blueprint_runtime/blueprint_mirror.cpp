@@ -373,6 +373,7 @@ BlueprintMirror::Applied BlueprintMirror::apply(const cb::PageSnapshot& s, bool 
         parts_->run.clear();
         notices_.clear();
         load_state_.clear();
+        load_reason_.clear();
         load_shaders_.reset();
         frame_version_.clear();
     }
@@ -395,7 +396,9 @@ BlueprintMirror::Applied BlueprintMirror::apply(const cb::PageSnapshot& s, bool 
     parts_->history.set(f, same_run_tab);
     parts_->run.set(f);
     notices_ = f.notices;
-    load_state_ = f.load_state == "restart_failed" ? "failed" : f.load_state;
+    load_reason_ = f.load_reason;
+    // The requested run ended before the app attached to it. Without a reason it ended with no error.
+    load_state_ = f.load_state != "restart_failed" ? f.load_state : load_reason_.empty() ? "exited" : "failed";
     load_shaders_ = f.load_shaders;
     // The app's values, except those the person changed here: a pick first, since its `select`
     // writes a state, then the states and the controls, each only when it differs.

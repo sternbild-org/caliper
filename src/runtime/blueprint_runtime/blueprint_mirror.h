@@ -71,8 +71,9 @@ public:
     // The refusals that the app's panels show, by panel, from the last frame.
     const std::map<std::string, caliper_builder::SnapshotNotice>& notices() const { return notices_; }
     // What the loading surfaces of the app's page read besides the run, from the last frame
-    // (PageFrame::load_state and load_shaders).
+    // (PageFrame::load_state, load_reason and load_shaders).
     const std::string& load_state() const { return load_state_; }
+    const std::string& load_reason() const { return load_reason_; }
     const std::optional<caliper::LoadUnits>& load_shaders() const { return load_shaders_; }
 
     BlueprintPanelSource& panels();
@@ -100,7 +101,7 @@ private:
     caliper_builder::ValueStore values_;
     caliper_builder::MemoryWorkspacePieces pieces_;
     std::map<std::string, caliper_builder::SnapshotNotice> notices_;
-    std::string load_state_;
+    std::string load_state_, load_reason_;
     std::optional<caliper::LoadUnits> load_shaders_;
     std::map<caliper_builder::InputKey, std::uint64_t> applied_versions_;
     std::set<caliper_builder::InputKey> local_;

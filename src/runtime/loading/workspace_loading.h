@@ -50,14 +50,18 @@ public:
                        const std::optional<LoadSurface>& status = {});
     LoadSurface report(caliper::LoadStage stage, const LoadFacts& facts, const std::optional<LoadSurface>& status = {});
     bool replacing_run(const RunReadout* run) const;
-    // The app only: run_status() of the run that the session's page waits for (run_load_state()).
+    // The app only: run_status() of the run that the session's page waits for (awaited_run()).
     std::optional<LoadSurface> run_status(caliper_builder::Session& session);
     // The app's note for a demo whose run was not started, such as a changed script; "" for none. While it is
     // set and no run is attached, run_status() gives it as the page notice in the panels' place.
     void set_notice(const std::string& title, const std::string& notice) { notice_title_ = title; notice_ = notice; }
     // The surface of a run that is not started, paused, ended or disconnected, from the state of the run that the page waits
     // for and whether a script is attached.
-    std::optional<LoadSurface> run_status(const std::string& state, bool attached);
+    // `failure` is why a failed run ended.
+    std::optional<LoadSurface> run_status(const std::string& state, bool attached, const std::string& failure = {});
+    // Whether the last run_status() was of a run that failed with no script attached. No source of the page can wait
+    // for that run, thus the panels without data show the same status.
+    bool run_failed() const { return run_failed_; }
     // Whether a blueprint reads a live source, the only case where the page shows the run's status.
     static bool live_sources(const caliper_builder::blueprint::Blueprint& blueprint);
     static void cover(const ImRect& area, const LoadSurface& surface, const InstrumentGuide* guide = nullptr);
@@ -74,6 +78,7 @@ private:
     std::string notice_;
     std::vector<caliper_builder::RunEntry> run_entries_;
     bool starting_ = false;
+    bool run_failed_ = false;
     bool scan_pending_ = false;
     std::optional<std::int64_t> wait_step_;
 };

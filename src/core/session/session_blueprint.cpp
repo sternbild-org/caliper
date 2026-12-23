@@ -1113,13 +1113,14 @@ CommandOutput Session::Impl::panel_data(const CommandContext& ctx) {
     }
     const std::string version = panel_data_version(s, id, revision, generation);
     if (str_arg(args, "known") == version) return CommandOutput::ok(panel_data_unchanged(s, id, version));
-    caliper::RunPhase phase = caliper::RunPhase::none;
-    if (RunControl* rc = run_control.load()) {
-        const RunState rs = rc->state();
-        phase = caliper::run_phase(rs.attached, rs.state);
-    }
-    if (page_run_transition.load() == Session::PageRunTransition::not_started) phase = caliper::RunPhase::not_started;
-    json r = panel_data_result(s, resolve_panel(s, id, *store, options.resolve, &sources, &chain), revision, {}, phase);
+    RunState attached_run;
+    if (RunControl* rc = run_control.load()) attached_run = rc->state();
+    const PageRun awaited = page_run(attached_run);
+    const caliper::RunPhase phase = awaited.state == caliper::kRunNotStarted
+        ? caliper::RunPhase::not_started : caliper::run_phase(attached_run.attached, awaited.state);
+    // No panel waits for a run that failed with no script attached, as on the app's page (ProjectLoading::run_failed()).
+    json r = panel_data_result(s, resolve_panel(s, id, *store, options.resolve, &sources, &chain), revision, {}, phase,
+                               attached_run.attached ? std::string() : awaited.failure);
     if (is_ui) {
         r["version"] = version;
         if (r["data"].is_object()) {

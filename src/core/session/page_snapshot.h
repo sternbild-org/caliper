@@ -97,10 +97,11 @@ struct PageFrame {
     std::optional<RunState> run_state;   // absent without a run control
     nlohmann::json progress;             // RunControl::progress_state(), null when none
     // What the loading surfaces of the app's page read besides run_state (src/runtime/loading/workspace_loading.h):
-    // the state of the run that the page waits for (the attached run's state, or without one the state of
-    // the session's run in the runner's list, or the state that Session::set_page_run_transition() gives), and while the attached script compiles the blueprint's
-    // programs, how many of them it compiled (program_compile_units()).
+    // the state of the run that the page waits for (awaited_run(), or the state that Session::set_page_run_transition()
+    // gives), why that run failed (RunFailure::shared, else empty), and while the attached script compiles the
+    // blueprint's programs, how many of them it compiled (program_compile_units()).
     std::string load_state;
+    std::string load_reason;
     std::optional<caliper::LoadUnits> load_shaders;
     std::map<std::string, SnapshotNotice> notices;
 };

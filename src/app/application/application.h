@@ -291,7 +291,9 @@ private:
     // The run that a press of the page bar's run control asked for, until it is attached or ends. The browser waits
     // for this exact run. An empty ID means the press has not reached the runner.
     std::optional<std::string> page_run_;
-    bool page_run_failed_ = false;
+    // Why that run did not start or failed before it was attached, until the next press or attachment. Empty texts
+    // mean that its script ended with no error.
+    std::optional<caliper_builder::RunFailure> page_run_failure_;
     std::vector<caliper_builder::RunEntry> demo_runs_cache_;
     std::string live_managed_run_;   // existing runner ID for the current attachment
     std::string home_instrument_title_;   // last instrument shown in this workspace

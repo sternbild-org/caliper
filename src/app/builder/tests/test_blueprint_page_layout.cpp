@@ -6,9 +6,13 @@
 #include "app/builder/blueprint_ui_driver.h"
 #include "app/builder/builder_pane.h"
 #include "app/builder/save_prompt.h"
+#include "app/builder/tests/runs_pane_fake_runner.h"
 #include "runtime/instrument_host/instrument_loader.h"
 #include "app/pages/instrument_page.h"
+#include "runtime/live/live_attach.h"
 #include "runtime/live/live_ui_driver.h"
+#include "runtime/loading/loading_run.h"
+#include "runtime/loading/workspace_loading.h"
 #include "runtime/ui/sternbild_fonts.h"
 #include "runtime/ui/sternbild_theme.h"
 
@@ -254,6 +258,50 @@ TEST_CASE("run control: one named control of the page bar starts the first run a
     page.set_run_control({}, false);
     CHECK_FALSE(press());
     CHECK(runs == 2);
+}
+
+TEST_CASE("run status: the page of a session names the failure of its run from the runner's list") {
+    const std::filesystem::path ws = blueprint_test::fresh_dir("run-failure");
+    write_instrument(ws, "board", "Board");
+    PageSession fixture(ws);
+    caliper_builder::Session& session = *fixture.app.session();
+    runs_panel_test::FakeRunner runner;
+    caliper_builder::RunEntry failed;
+    failed.id = "mnist-1";
+    failed.state = "failed";
+    failed.exit_code = 1;
+    failed.exit_failure = "The script ended with exit code 1";
+    failed.last_line = "ModuleNotFoundError: No module named 'torch'";
+    runner.runs = {failed};
+    session.set_model_runner(&runner);
+    ProjectLoading load;
+    const auto status = load.run_status(session);
+    session.set_model_runner(nullptr);
+    REQUIRE(status);
+    CHECK(status->title == "Run Failed");
+    CHECK(status->detail == "ModuleNotFoundError: No module named 'torch'. The output is in runs/mnist-1/output.log.");
+    CHECK(load.run_failed());
+}
+
+TEST_CASE("run status: a panel without data waits for no run after the frame says that the run ended") {
+    struct AttachedRun final : caliper_builder::RunControl {
+        caliper_builder::RunState state() override {
+            caliper_builder::RunState st;
+            st.attached = true;
+            st.state = "running";   // the last state that the script sent
+            return st;
+        }
+        caliper_builder::Error set_param(const std::string&, const nlohmann::json&) override { return {}; }
+        caliper_builder::Error run_action(const std::string&) override { return {}; }
+        caliper_builder::Error pause(caliper_builder::RunPauseOp, std::int64_t) override { return {}; }
+    } run;
+    const caliper_live::Attachment attachment;
+    {
+        LoadingRun frame(&run, attachment, true, false);
+        CHECK(LoadingRun::phase() == caliper::RunPhase::live);
+    }
+    LoadingRun frame(&run, attachment, true, false, "failed", "No data folder.");
+    CHECK(LoadingRun::phase() == caliper::RunPhase::ended);
 }
 
 TEST_CASE("press driver: a refused MNIST launch stops only its own script") {

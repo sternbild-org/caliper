@@ -10,6 +10,7 @@
 #include "app/builder/runs_pane.h"
 #include "app/builder/demo_open.h"
 #include "runtime/loading/load_progress.h"
+#include "runtime/loading/workspace_loading.h"
 #include <core/source_gate.h>
 #include "runtime/blueprint_runtime/blueprint_runtime.h"
 #include "runtime/catalog_providers/metrics_catalog.h"
@@ -1039,6 +1040,23 @@ TEST_CASE("run banners: the page notices offer only what this version has") {
     CHECK(caliper_host::run_action(caliper::kRunNotStarted)->title == "Run Not Started");
     CHECK(caliper_host::run_action(caliper::kRunNotStarted)->detail == "Start the run for live data.");
     CHECK(caliper_host::run_action("finished")->detail == "Scrub the retained steps, or start a new run.");
+}
+
+TEST_CASE("run banners: a failed run shows its reason, and panels without data show it while no script is attached") {
+    caliper_host::ProjectLoading load;
+    auto status = load.run_status("failed", false, "No data folder. The output is in runs/mnist-1/output.log.");
+    REQUIRE(status);
+    CHECK(status->title == "Run Failed");
+    CHECK(status->detail == "No data folder. The output is in runs/mnist-1/output.log.");
+    CHECK(load.run_failed());
+    // The retained steps of an attached run stay on the page.
+    CHECK(load.run_status("failed", true, "No data folder.")->title == "Run Failed");
+    CHECK_FALSE(load.run_failed());
+    // A run that ended with no error keeps its own title.
+    CHECK(load.run_status("exited", false)->title == "Run Ended");
+    CHECK_FALSE(load.run_failed());
+    CHECK(load.run_status(caliper::kRunNotStarted, false)->title == "Run Not Started");
+    CHECK_FALSE(load.run_failed());
 }
 
 TEST_CASE("source gate: a source without data waits for the run, and only a fault or an ended run is unavailable") {
