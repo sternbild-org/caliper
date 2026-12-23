@@ -829,16 +829,19 @@ TEST_CASE("net/ws: a close that waits for queue space keeps its request when the
     reads.until([&] { return Pump::find(reads.cev[0], Type::Closed) != nullptr; });
     blocked.reset();
     closer.join();
-    const auto end = sender.last_close();
-    REQUIRE(end);
-    CHECK(end->conn == conn);
-    REQUIRE(end->requested);
-    CHECK(end->requested->code == kCloseNormal);
-    CHECK(end->requested->reason == CALIPER_NET_BYE_NORMAL);
-    CHECK(end->initiated_here);
-    CHECK(end->peer_close.code == kCloseAbnormal);
-    CHECK(end->delivery == Delivery::Lost);
-    CHECK(end->unsent_bytes > 0);
+    // The two connections can end in either order, thus take the record of the blocked one.
+    Json end;
+    for (const auto& ctl : sender.wait_control(0))
+        if (ctl.kind == "closed" && ctl.conn == conn)
+            REQUIRE(Json::parse(reinterpret_cast<const char*>(ctl.frame.data()), ctl.frame.size(), &end, &err));
+    REQUIRE(end.is_object());
+    int64_t requested = 0, code = 0, unsent = 0;
+    CHECK((end.find("requested_code")->get_i64(&requested) && requested == kCloseNormal));
+    CHECK(end.find("requested_reason")->as_string() == CALIPER_NET_BYE_NORMAL);
+    CHECK(end.find("initiated_here")->as_bool());
+    CHECK((end.find("code")->get_i64(&code) && code == kCloseAbnormal));
+    CHECK(end.find("delivery")->as_string() == "lost");
+    CHECK((end.find("unsent_bytes")->get_i64(&unsent) && unsent > 0));
 }
 
 TEST_CASE("net/ws: refusals reach the client as an HTTP status (token, Host, Origin)") {

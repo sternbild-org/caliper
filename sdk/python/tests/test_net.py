@@ -2871,12 +2871,12 @@ def test_a_pump_pass_takes_only_the_series_values_that_it_found(server, monkeypa
 @pytest.mark.parametrize("mode", ["native"], indirect=True)
 def test_native_close_drains_two_frames_through_one_socket_slot(mode, monkeypatch):
     """The second accepted frame must wait for room before BYE."""
-    data = np.zeros((2048, 2048), np.float32)
+    # Each frame of 15 MiB must fit the smallest control queue, which has 16 MiB.
+    data = np.zeros((1920, 2048), np.float32)
     dv = {"source": "s", "index": {}, "reduce": {}, "budget": {}}
     frames = [w.encode(w.Snapshot(1, "w", seq, seq, w.Kind.HEATMAP, dv, data)) for seq in (1, 2)]
     # Allow the largest WebSocket header and exactly one snapshot.
     monkeypatch.setenv("CALIPER_WS_QUEUE_BYTES", str(max(map(len, frames)) + 14))
-    monkeypatch.setenv("CALIPER_CONTROL_QUEUE_BYTES", str(sum(map(len, frames))))
     server = caliper.serve(port=0)
 
     async def go():
@@ -2886,9 +2886,10 @@ def test_native_close_drains_two_frames_through_one_socket_slot(mode, monkeypatc
             try:
                 for frame in frames:
                     assert server.nio.send(conn["id"], frame)
-                # A listen reply comes from the native event loop. The second
-                # frame stays in the control queue while the first blocks.
-                assert server.nio.listen(server.port) == server.port
+                    # A listen reply comes from the native event loop. Then the
+                    # first frame is in the socket queue and leaves room here.
+                    assert server.nio.listen(server.port) == server.port
+                # The second frame stays in the control queue while the first blocks.
                 assert server.nio.control_bytes(conn["id"]) == len(frames[1])
                 closing = asyncio.create_task(asyncio.to_thread(caliper.close))
                 await asyncio.to_thread(server._ending.wait)
@@ -2931,8 +2932,8 @@ def test_native_close_reports_the_cause_behind_blocked_output(server, monkeypatc
         viewer.expect(lambda m: isinstance(m, w.Views) and m.session == server.session, "attached stream list")
         viewer.expect(lambda m: type(m) is w.Ping, "PING")
         conn, = server.stats()["connections"]
-        # Use the large heatmap from the shutdown case. Confirm backpressure on a later control.
-        data = np.zeros((2048, 2048), np.float32)
+        # The heatmap of 15 MiB fits the smallest control queue and fills the socket. A later control stays behind it.
+        data = np.zeros((1920, 2048), np.float32)
         dv = {"source": "s", "index": {}, "reduce": {}, "budget": {}}
         snapshot = w.encode(w.Snapshot(1, "w", 1, 1, w.Kind.HEATMAP, dv, data))
         assert server.nio.send(conn["id"], snapshot)
