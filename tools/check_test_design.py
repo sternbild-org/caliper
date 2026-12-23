@@ -29,6 +29,45 @@ DRIVERS = {"CALIPER_TEST_UI", "CALIPER_TEST_BLUEPRINT_UI"}
 CPP_DRIVERS = {"kTestUi": "CALIPER_TEST_UI", "kTestBlueprintUi": "CALIPER_TEST_BLUEPRINT_UI"}
 
 
+def pointer_steps(text):
+    """Count the action and target, independent of the number of driver launches."""
+    driver, _, script = text.partition("=")
+    if driver not in DRIVERS:
+        script = text
+    for step in script.split(";"):
+        words = step.split()
+        if len(words) < 2:
+            continue
+        verb, name, *args = words
+        if '"' in name or "'" in name:
+            continue
+        if verb in {"click", "menu", "release"}:
+            # The optional pair is a position. Do not count driver error messages.
+            if args:
+                if len(args) != 2 or name.startswith(("panel:", "ui:")):
+                    continue  # A point inside a panel or plot.
+                try:
+                    for coordinate in args:
+                        float(coordinate)
+                except ValueError:
+                    continue
+        elif verb == "drag":
+            # A whole interpolated point can be a pen sample with no control name.
+            if "to" not in args or name == "{}" or name.startswith(("panel:", "graph:pin:", "graph:node:")):
+                continue
+        elif verb in {"focus", "toggle"}:
+            if args:
+                continue
+        elif verb == "set":
+            # The live driver clicks a parameter before it types the value.
+            if len(args) != 1:
+                continue
+        else:
+            continue
+        if name not in {"canvas", "graph:canvas"}:
+            yield "driver", f"{verb} {name}"
+
+
 def reads(name):
     path = PurePosixPath(name)
     if path.name in SETUP or path.name.startswith("playwright.config.") or name == "tools/sanitize.sh":
@@ -112,12 +151,21 @@ def python_skips(node):
 
 
 def python_cases(name, source):
+    fragments = set()
     for node in ast.walk(ast.parse(source, filename=name)):
         yield from python_skips(node)
+        # Keep the step boundaries across substitutions in a format string.
+        if isinstance(node, ast.JoinedStr):
+            fragments.update(node.values)
+            yield from pointer_steps("".join(
+                part.value if isinstance(part, ast.Constant) else "{}" for part in node.values
+            ))
         if isinstance(node, ast.Name):
             value = node.id
         elif isinstance(node, ast.Constant) and isinstance(node.value, str):
             value = node.value.partition("=")[0]
+            if node not in fragments:
+                yield from pointer_steps(node.value)
         elif isinstance(node, ast.Attribute):
             value = node.attr
         elif isinstance(node, ast.keyword):
@@ -173,12 +221,29 @@ WAIT = re.compile(r"\b(wait\w*|try_\w+_for)\s*\(\s*(?:[^,();]+,\s*)?(" + DURATIO
 DEADLINE = re.compile(r"\bnow\s*\(\s*\)\s*\+\s*(" + DURATION + r")")
 
 
+# A C++ script can span adjacent literals or use a raw string delimiter.
+CPP_STRING = re.compile(r'R"(\w*)\((.*?)\)\1"|' + STRING_LITERAL.pattern, re.DOTALL)
+
+
+def native_strings(source):
+    end, parts = 0, []
+    for match in CPP_STRING.finditer(source):
+        if parts and source[end:match.start()].strip():
+            yield "".join(parts)
+            parts.clear()
+        parts.append(match[2] if match[1] is not None else match[3])
+        end = match.end()
+    if parts:
+        yield "".join(parts)
+
+
 def native_cases(source):
     source = strip_comments(source)
-    for literal in STRING_LITERAL.findall(source):
+    for literal in native_strings(source):
         driver = literal.partition("=")[0]
         if driver in DRIVERS:
             yield "driver", driver
+        yield from pointer_steps(literal)
     for message in BARE_SKIP.findall(source):
         yield "skip", message.strip()
     code = STRING_LITERAL.sub("", source)
@@ -219,6 +284,10 @@ RETRY = re.compile(
 )
 # A CTest timeout of zero disables the timeout.
 LIMIT = re.compile(r"\bTIMEOUT\s+([1-9]\d*)\b|(--limit-s|--timeout)(?:\s+|=)([1-9]\d*(?:\.\d+)?)")
+# Test launchers can assign the whole script in shell, workflow or web setup.
+DRIVER_ASSIGNMENT = re.compile(
+    rf"""\b(?:{"|".join(sorted(DRIVERS))})\b["']?\s*[:=]\s*(['"`])([^\n]*?)\1"""
+)
 
 
 def setup_cases(text):
@@ -228,6 +297,8 @@ def setup_cases(text):
         for driver in DRIVERS:
             for _ in re.finditer(rf"\b{driver}\b", line):
                 yield "driver", driver
+        for _, script in DRIVER_ASSIGNMENT.findall(line):
+            yield from pointer_steps(script)
         for count in re.findall(r"\breruns\s*=\s*([1-9]\d*)", line):
             yield "retry", f"reruns={count}"
         for flag, count in RETRY.findall(line):
@@ -254,6 +325,9 @@ def count(texts):
                 record(name, check, detail)
         elif path.suffix in WEB:
             browser[name] = source
+            for _, script in DRIVER_ASSIGNMENT.findall(strip_comments(source)):
+                for check, detail in pointer_steps(script):
+                    record(name, check, detail)
         elif path.suffix in NATIVE:
             for check, detail in native_cases(source):
                 record(name, check, detail)
