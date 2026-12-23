@@ -8820,7 +8820,7 @@
             "type": "boolean"
           },
           "version": {
-            "description": "The version of this data: 16 hex digits that change when the panel's sources, the blueprint or the catalog change.",
+            "description": "The version of this data: 16 hex digits that change when the panel's sources, the blueprint, the catalog or the state of the run change.",
             "type": "string"
           }
         },

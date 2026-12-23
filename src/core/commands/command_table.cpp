@@ -1433,7 +1433,7 @@ const Row kRows[] = {
       "properties": {
         "panel": {"type": "string", "description": "The panel's id."},
         "primitive": {"type": "string", "description": "The panel's primitive, such as series or table."},
-        "version": {"type": "string", "description": "The version of this data: 16 hex digits that change when the panel's sources, the blueprint or the catalog change."},
+        "version": {"type": "string", "description": "The version of this data: 16 hex digits that change when the panel's sources, the blueprint, the catalog or the state of the run change."},
         "unchanged": {"type": "boolean", "description": "True when known was this version: the data is null and the caller keeps what it has."},
         "error": {"type": ["object", "null"], "additionalProperties": false, "required": ["code", "message", "where"],
           "description": "Why the data could not be read, such as resolve.unavailable for a live source that is not attached; null otherwise.",
