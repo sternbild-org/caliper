@@ -1106,7 +1106,7 @@ TEST_CASE("builder pane: renames reach every reference, and the blueprint's own 
     CHECK(*p.open_blueprint()->blueprint.instrument.title == "Run 42, again");
 }
 
-TEST_CASE("builder pane: an edit applies while a command of another client waits") {
+TEST_CASE("builder pane: the drain applies a gesture after the command of another client") {
     Rig r = rig("pane-waiting-client");
     BuilderPane& p = *r.pane;
     p.select("table:run42_metrics");
@@ -1120,14 +1120,19 @@ TEST_CASE("builder pane: an edit applies while a command of another client waits
     auto agent = queue.submit(std::move(inv));
     const size_t steps = r.steps();
     REQUIRE_MESSAGE(p.add_primitive(blueprint::Primitive::series), p.error().code, ": ", p.error().message);
+    CHECK(r.steps() == steps);
+    CHECK(queue.waiting() == 2);  // One entry for the gesture, after the agent.
+    CHECK(queue.drain(1) == 1);
+    CHECK(agent.get().error.code == "command.needs_approval");
+    CHECK(r.steps() == steps);
+    CHECK(queue.drain() == 1);
+    p.update();
     CHECK(r.steps() == steps + 1);
-    CHECK(queue.waiting() == 1);  // The frame did not run the command of the agent.
     // A second edit cannot overtake the undo that the person made before it.
     REQUIRE(p.undo());
     CHECK_FALSE(p.add_primitive(blueprint::Primitive::table));
     CHECK(p.error().code == "command.busy");
-    CHECK(queue.drain() == 2);
-    CHECK(agent.get().error.code == "command.needs_approval");
+    CHECK(queue.drain() == 1);
     CHECK(r.steps() == steps);
     p.update();
     p.select("table:run42_metrics");  // The undo took the source of the first panel.

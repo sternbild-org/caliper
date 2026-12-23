@@ -151,6 +151,9 @@ public:
         return r;
     }
 
+    std::future<cb::CommandResult> submit_edits(std::vector<cb::CommandInvocation> edits) override {
+        return submit(std::move(edits.front()));   // This port refuses all edits.
+    }
     std::future<cb::CommandResult> submit(cb::CommandInvocation inv) override {
         std::promise<cb::CommandResult> p;
         cb::CommandResult r;

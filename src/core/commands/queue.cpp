@@ -182,6 +182,24 @@ std::future<CommandResult> CommandQueue::submit(CommandInvocation invocation) {
     return enqueue(std::move(item));
 }
 
+std::future<CommandResult> CommandQueue::submit_edits(std::vector<CommandInvocation> edits) {
+    const auto valid = [&](const CommandInvocation& edit) {
+        const auto* descriptor = find_command_descriptor(edit.name);
+        return descriptor && descriptor->mutates && !descriptor->barrier && descriptor->job == JobUse::never &&
+               !edit.group.empty() && edit.group == edits.front().group && edit.origin == edits.front().origin &&
+               (edit.origin == CommandOrigin::builder || edit.origin == CommandOrigin::ui) &&
+               edit.client.empty() && edit.connection.empty() && edit.preview.empty();
+    };
+    if (edits.empty() || !std::all_of(edits.begin(), edits.end(), valid))
+        return ready(CommandResult::failure({}, Error(caliper_codes::kCommandInvalidInvocation,
+                                                     "A gesture needs one group of immediate edits.")));
+    Item item;
+    item.invocation = std::move(edits.front());
+    edits.erase(edits.begin());
+    item.edits = std::move(edits);
+    return enqueue(std::move(item));
+}
+
 std::future<CommandResult> CommandQueue::submit_following(CommandInvocation invocation) {
     Item item;
     item.follow = true;
@@ -271,6 +289,24 @@ std::size_t CommandQueue::drain(std::size_t max) {
             const auto control = item.invocation.stream_control;
             auto result = item.kind == Kind::approve ? registry_.dispatch_approval(item.approval, item.reissue)
                                                      : registry_.dispatch(std::move(item.invocation));
+            for (auto& edit : item.edits) {
+                if (!result.ok) break;
+                const auto origin = edit.origin;
+                const auto undo_group = edit.group;
+                result = registry_.dispatch(std::move(edit));
+                if (result.ok) continue;
+                // No other command can enter between a partial gesture and its rollback.
+                const auto top = registry_.history_state(1).undo;
+                if (!top.empty() && top.front().group == undo_group && top.front().origin == origin) {
+                    CommandInvocation undo;
+                    undo.name = "history.undo";
+                    undo.origin = origin;
+                    undo.expected_history_step = top.front().id;
+                    auto restored = registry_.dispatch(std::move(undo));
+                    if (!restored.ok) result = std::move(restored);
+                }
+                break;
+            }
             end_stream_control(control, result);
             if (item.follow && result.ok && result.result.contains("job"))
                 followers_.emplace(result.result.at("job").get<std::uint64_t>(), std::move(item.promise));

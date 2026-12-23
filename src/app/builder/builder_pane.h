@@ -116,6 +116,9 @@ public:
     virtual caliper_builder::CommandResult run(caliper_builder::CommandInvocation inv) = 0;
     // The app drains the session queue and runs imports and piece usage scans on its worker.
     virtual std::future<caliper_builder::CommandResult> submit(caliper_builder::CommandInvocation inv) = 0;
+    // The queue keeps all commands of a gesture together.
+    virtual std::future<caliper_builder::CommandResult> submit_edits(
+        std::vector<caliper_builder::CommandInvocation> edits) = 0;
     // Only a session can hold the history across worker replies.
     virtual bool history_job_open() const { return false; }
     virtual std::optional<caliper_builder::OpenBlueprint> open_blueprint() const = 0;
@@ -153,6 +156,8 @@ public:
     bool ready() const override;
     caliper_builder::CommandResult run(caliper_builder::CommandInvocation inv) override;
     std::future<caliper_builder::CommandResult> submit(caliper_builder::CommandInvocation inv) override;
+    std::future<caliper_builder::CommandResult> submit_edits(
+        std::vector<caliper_builder::CommandInvocation> edits) override;
     bool history_job_open() const override;
     std::optional<caliper_builder::OpenBlueprint> open_blueprint() const override;
     caliper_builder::blueprint::SourceResolver resolver() const override;
@@ -588,6 +593,7 @@ private:
     PanePlan simulate(std::vector<caliper_builder::CommandInvocation> commands) const;
     caliper_builder::CommandResult send(caliper_builder::CommandInvocation inv, const std::string& group,
                                         const std::string& merge);
+    void finish_plan(const PanePlan& plan);
     void record_sent(const caliper_builder::CommandInvocation& inv);
     bool refuse(caliper_builder::Error e);
     bool blocked();
@@ -677,6 +683,7 @@ private:
     struct PendingInput {
         std::future<caliper_builder::CommandResult> result;
         bool changes_document;
+        std::optional<PanePlan> plan;
     };
     std::deque<PendingInput> inputs_;
     std::vector<Refused> refused_;

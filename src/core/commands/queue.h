@@ -35,6 +35,7 @@
 #include <optional>
 #include <string>
 #include <thread>
+#include <vector>
 
 namespace caliper_builder {
 
@@ -83,6 +84,9 @@ public:
     CommandQueue& operator=(const CommandQueue&) = delete;
 
     std::future<CommandResult> submit(CommandInvocation invocation);
+    // A window gesture with several immediate edits occupies one queue position.
+    // Each edit goes through the registry. A refusal rolls back the gesture.
+    std::future<CommandResult> submit_edits(std::vector<CommandInvocation> edits);
     // A headless owner runs the earlier work first. A frame takes the next turn, but not for its own readback.
     CommandResult invoke(CommandInvocation invocation);
     void bind_to_current_thread(std::function<bool(CommandOrigin)> frame_ready = {});
@@ -135,6 +139,7 @@ private:
     struct Item {
         Kind kind = Kind::invoke;
         CommandInvocation invocation;
+        std::vector<CommandInvocation> edits;
         std::string approval;
         std::promise<CommandResult> promise;
         bool follow = false;

@@ -46,6 +46,13 @@ std::future<CommandResult> SessionBuilderPort::submit(CommandInvocation inv) {
     return result;
 }
 
+std::future<CommandResult> SessionBuilderPort::submit_edits(std::vector<CommandInvocation> edits) {
+    auto& queue = session_.queue();
+    auto result = queue.submit_edits(std::move(edits));
+    if (queue.can_follow_job()) queue.drain();
+    return result;
+}
+
 std::optional<cb::OpenBlueprint> SessionBuilderPort::open_blueprint() const { return session_.open_blueprint(); }
 
 blueprint::SourceResolver SessionBuilderPort::resolver() const { return session_.source_resolver(); }
@@ -652,20 +659,21 @@ bool BuilderPane::run_plan(PanePlan plan, const std::string& merge) {
     }
     const std::string group = in_gesture() ? gesture_group_ : next_group();
     const std::string key = in_gesture() && !merge.empty() ? merge_key(gesture_what_ + "." + merge) : std::string();
-    size_t ran = 0;
-    for (auto& c : plan.commands) {
-        const CommandResult r = send(c, group, plan.commands.size() == 1 ? key : std::string());
-        if (!r.ok) {
-            // A gesture contains only blueprint edits. Its rollback has no worker leg.
-            if (ran > 0) send(invocation("history.undo", json::object()), {}, {});
-            error_ = r.error;
-            reread();
-            return false;
-        }
-        ++ran;
+    if (std::any_of(inputs_.begin(), inputs_.end(), [](const auto& input) { return input.changes_document; }))
+        return refuse(Error(caliper_codes::kCommandBusy, "The previous edit still awaits a reply."));
+    for (auto& edit : plan.commands) {
+        edit.origin = origin_;
+        edit.group = group;
+        if (plan.commands.size() == 1) edit.merge_key = key;
+        record_sent(edit);
     }
-    error_ = {};
-    reread();
+    plan.after.reset();
+    auto reply = port_->submit_edits(plan.commands);
+    inputs_.push_back({std::move(reply), true, std::move(plan)});
+    return finish_inputs();
+}
+
+void BuilderPane::finish_plan(const PanePlan& plan) {
     // A catalog row that the gesture added to the blueprint is selected as the
     // blueprint's source from now on.
     for (const auto& c : plan.commands) {
@@ -677,7 +685,6 @@ bool BuilderPane::run_plan(PanePlan plan, const std::string& merge) {
     }
     if (!plan.focus_panel.empty()) focus_panel(plan.focus_panel);
     if (!plan.focus_source.empty()) focus_source(plan.focus_source);
-    return true;
 }
 
 // ---- making panels ----------------------------------------------------------------------
@@ -1496,7 +1503,7 @@ bool BuilderPane::move_history(const char* name) {
 bool BuilderPane::submit_input(CommandInvocation inv, bool changes_document) {
     // A reply can arrive during draw. Keep each click and key press behind that reply.
     record_sent(inv);
-    inputs_.push_back({port_->submit(std::move(inv)), changes_document});
+    inputs_.push_back({port_->submit(std::move(inv)), changes_document, std::nullopt});
     return finish_inputs();
 }
 
@@ -1506,8 +1513,10 @@ bool BuilderPane::finish_inputs() {
     while (!inputs_.empty() && inputs_.front().result.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
         const auto result = inputs_.front().result.get();
         const bool changed = inputs_.front().changes_document;
+        auto plan = std::move(inputs_.front().plan);
         inputs_.pop_front();
         if (!result.ok) {
+            if (changed) reread();
             ok = refuse(result.error);
             continue;
         }
@@ -1515,6 +1524,7 @@ bool BuilderPane::finish_inputs() {
         // Live values come from the run. Only a document edit replaces the editor text.
         if (!changed) continue;
         reread();
+        if (plan) finish_plan(*plan);
         if (editing_ && !draft_pending_) draft_ = open_ ? open_->text : std::string();
     }
     return ok;
