@@ -412,6 +412,23 @@ TEST_CASE("page.snapshot keeps the displayed instrument while the Builder reads 
     CHECK(before->editor.document->blueprint.instrument.title == "Run 42");
 }
 
+TEST_CASE("a window file does not replace the document or its command notices") {
+    Fixture f("page_snapshot_file");
+    const auto first = f.snapshot(json::object());
+    auto file = std::make_shared<const blueprint::Blueprint>();
+    f.s->show_window_file(file);
+    f.s->note_page_command("rows", "run.pause", Error("run.not_attached", "No script is attached."));
+    f.s->queue().drain();
+    const auto held = f.s->publish_frame();
+    REQUIRE(held->file.frame);
+    CHECK(held->file.frame->notices.empty());
+    CHECK(held->page->notices.count("rows") == 1);
+    CHECK(f.snapshot(json::object()).blueprint_version == first.blueprint_version);
+    file.reset();
+    CHECK_FALSE(f.s->publish_frame()->file.frame);
+    CHECK(held->file.frame->panels.empty());
+}
+
 TEST_CASE("page.snapshot follows a publication until a change, a disconnect or session close") {
     Fixture f("page_snapshot_follow");
     const PageSnapshot first = f.snapshot({{"follow", true}});

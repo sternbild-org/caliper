@@ -291,7 +291,7 @@ struct BlueprintPage::Impl {
     std::shared_future<cb::CommandResult> tab_navigation;
 
     bool tab_request = false;
-    bool from_file = false;   // enter_file(): an instrument's file, not the open blueprint
+    std::shared_ptr<const cb::blueprint::Blueprint> from_file;   // owned by this window until leave()
     // The open blueprint's saved instrument in the workspace (instruments/<id>/), "" while
     // it was never saved: what Open in browser shows.
     std::string saved_id;
@@ -758,6 +758,10 @@ struct BlueprintPage::Impl {
             [](const auto& command) { return command.combined; }), piece_commands.end());
         control_commands.clear();   // The controls of the next session did not send them.
         bound = s;
+        if (s && from_file) {
+            s->show_window_file(from_file);
+            show(*from_file, std::nullopt);
+        }
         source = s ? std::make_unique<SessionPanelSource>(*s) : nullptr;
         runtime->set_source(source.get());
         document.reset();
@@ -803,11 +807,16 @@ struct BlueprintPage::Impl {
     }
 
     void refresh(AppSession& app) {
-        if (from_file || !bound) return;
+        if (!bound) return;
         const auto current = bound->frame_snapshot();
         if (frame == current) return;
         frame = current;
-        if (frame && frame->blueprint != document) select(app, frame->blueprint);
+        if (from_file) {
+            if (frame && frame->file.blueprint && document != frame->file.blueprint) {
+                document = frame->file.blueprint;
+                runtime->set_blueprint(document->resolved);
+            }
+        } else if (frame && frame->blueprint != document) select(app, frame->blueprint);
     }
 
     void select(AppSession& app, std::shared_ptr<const cb::PageBlueprint> open) {
@@ -1147,10 +1156,11 @@ struct BlueprintPage::Impl {
             // The frame snapshot that the session published after the drain of this frame. A blueprint
             // from a file is not the instrument that the session shows.
             const auto snapshot = from_file ? nullptr : frame;
-            const auto* page = snapshot ? snapshot->page.get() : nullptr;
+            const auto* page = from_file && frame ? frame->file.frame.get() : snapshot ? snapshot->page.get() : nullptr;
             const std::optional<cb::RunState> no_run;
             LoadingRun loading_run(page ? page->run_state : no_run);
-            if (snapshot && building()) runtime->set_frame_snapshot(snapshot->editor.blueprint, snapshot->editor.page);
+            if (from_file && frame) runtime->set_frame_snapshot(frame->file.blueprint, frame->file.frame);
+            else if (snapshot && building()) runtime->set_frame_snapshot(snapshot->editor.blueprint, snapshot->editor.page);
             else runtime->set_frame_snapshot(snapshot ? snapshot->blueprint : nullptr, snapshot ? snapshot->page : nullptr);
             if (ses) {
                 runtime->set_instruments(&ses->events(), ses->run_control());
@@ -1592,7 +1602,7 @@ bool BlueprintPage::request_answered(std::string* error, bool* was_new) {
 }
 
 void BlueprintPage::enter(AppSession& session) {
-    impl_->from_file = false;
+    impl_->from_file.reset();
     impl_->bind(session);
     impl_->frame = impl_->bound ? impl_->bound->frame_snapshot() : nullptr;
     impl_->select(session, impl_->bound ? impl_->bound->page_blueprint() : nullptr);
@@ -1606,10 +1616,13 @@ bool BlueprintPage::enter_file(AppSession& session, const std::string& blueprint
     }
     Impl& im = *impl_;
     im.bind(session);
-    im.from_file = true;
+    im.from_file = std::make_shared<const cb::blueprint::Blueprint>(std::move(file.blueprint));
+    if (im.bound) im.bound->show_window_file(im.from_file);
+    im.frame.reset();
+    im.document.reset();
     im.restore_loading = false;
     im.dirty = false;
-    im.show(file.blueprint, std::nullopt);
+    im.show(*im.from_file, std::nullopt);
     im.load.select({}, blueprint_path);
     return true;
 }
@@ -1986,7 +1999,7 @@ void BlueprintPage::leave() {
     impl_->document.reset();
     impl_->frame.reset();
     impl_->has_blueprint = false;
-    impl_->from_file = false;
+    impl_->from_file.reset();
     impl_->instrument_id.clear();
 }
 
@@ -2042,6 +2055,7 @@ void BlueprintPage::shutdown() {
     if (impl_->runtime) impl_->runtime->shutdown_audio();
     impl_->runtime.reset();
     impl_->source.reset();
+    impl_->from_file.reset();
     impl_->frame.reset();
     impl_->document.reset();
     impl_->bound = nullptr;

@@ -43,6 +43,12 @@ struct PageBlueprint {
     std::vector<std::string> text_sources;             // the sources whose kept value a bound text reads
 };
 
+struct PageRead {
+    std::shared_ptr<const PageBlueprint> blueprint;
+    std::shared_ptr<const PageFrame> frame;
+    std::string frame_version;
+};
+
 struct FrameCatalog {
     std::uint64_t revision = 0;
     std::map<std::string, CatalogEntry> entries;
@@ -83,6 +89,7 @@ struct FrameSnapshot {
     std::shared_ptr<const std::vector<JobEvent>> jobs;
     std::shared_ptr<const FrameGraph> graph;
     EditorPage editor;
+    PageRead file;    // A file outside the workspace belongs to this window alone.
     std::shared_ptr<const PreviewPage> preview;
     std::uint64_t edit_version = 0;
     std::shared_ptr<const CommandHistory> history;

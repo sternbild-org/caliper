@@ -183,7 +183,6 @@ struct PageInputs;
 struct PageUpdates;
 struct PageSnapshotCache;   // session_page_snapshot.cpp
 struct PageCursor;
-struct PageRead;
 
 // The blueprint that the window of the app shows: the open one, or while a staged one waits for its
 // check, the one shown before it. `blueprint` points into `doc` and is null when nothing shows.
@@ -366,6 +365,9 @@ struct Session::Impl {
     std::shared_ptr<PageInputs> staged_inputs;
     // Only the local preview.diff selects a page. Closing or replacing that
     // version releases the selection without extending the preview's idle period.
+    std::weak_ptr<const blueprint::Blueprint> window_file;
+    std::shared_ptr<PageSnapshotCache> file_pages;
+    std::shared_ptr<PageInputs> file_inputs;
     std::weak_ptr<const Preview> window_preview;
     std::shared_ptr<PageSnapshotCache> preview_pages;
     std::shared_ptr<PageInputs> preview_inputs;

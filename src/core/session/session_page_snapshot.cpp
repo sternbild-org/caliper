@@ -428,12 +428,6 @@ struct PageCursor {
     std::optional<std::int64_t> step;   // with `own`: the held step, or none for live
 };
 
-struct PageRead {
-    std::shared_ptr<const PageBlueprint> blueprint;
-    std::shared_ptr<const PageFrame> frame;
-    std::string frame_version;
-};
-
 // A saved instrument that the app does not have open, with the same reach as panel.data: its saved
 // blueprint read by view_blueprint(), and each panel resolved by resolve_panel() without the session's
 // values and kept steps, at the default cursor or the page's own held step, as panel.data reads such an
@@ -547,6 +541,13 @@ void Session::Impl::select_document(PageSnapshotCache& c, const ShownDocument& s
         c.panels.clear();
         c.frame.reset();
     }
+}
+
+void Session::show_window_file(std::weak_ptr<const blueprint::Blueprint> file) {
+    impl_->queue->check_sequence();
+    impl_->window_file = std::move(file);
+    impl_->file_pages.reset();
+    impl_->file_inputs.reset();
 }
 
 std::shared_ptr<const PageBlueprint> Session::page_blueprint() {
@@ -693,9 +694,10 @@ PageRead Session::Impl::read_page(PageSnapshotCache& c, const ShownDocument& sho
         m.i64(load_shaders->done);
         m.i64(load_shaders->total);
     }
-    if (notice_document != pb.document || notice_run != run || notice_attachment != run_attachment)
+    const bool local_file = &c == file_pages.get();
+    if (!local_file && (notice_document != pb.document || notice_run != run || notice_attachment != run_attachment))
         page_notices.clear();
-    for (const auto& [panel, n] : page_notices) {
+    if (!local_file) for (const auto& [panel, n] : page_notices) {
         m.str(panel);
         m.str(n.command);
         m.str(n.error.code);
@@ -800,7 +802,7 @@ PageRead Session::Impl::read_page(PageSnapshotCache& c, const ShownDocument& sho
         f.progress = std::move(progress);
         f.load_state = std::move(load_state);
         f.load_shaders = load_shaders;
-        f.notices = page_notices;
+        if (!local_file) f.notices = page_notices;
         c.frame_version = m.hex();
         c.frame = std::make_shared<const PageFrame>(std::move(f));
         c.identity = identity.h;
@@ -1006,6 +1008,20 @@ std::shared_ptr<const FrameSnapshot> Session::Impl::publish_frame() {
                 graph.evaluations.emplace(id, observed_evaluation(history, sources, id));
         }
     }
+    PageRead file;
+    if (auto selected = window_file.lock()) {
+        if (!file_pages) file_pages = std::make_shared<PageSnapshotCache>();
+        auto doc = file_pages->doc;
+        if (!doc) {
+            auto local = std::make_shared<Document>();
+            local->blueprint = *selected;
+            doc = std::move(local);
+        }
+        file = read_page(*file_pages, {doc, &doc->blueprint, {}}, PageCursor{}, file_inputs, &graph);
+    } else {
+        file_pages.reset();
+        file_inputs.reset();
+    }
     auto tray = events->job_snapshot();
     auto approvals = read_approvals();
     auto permissions = read_permissions();
@@ -1026,7 +1042,7 @@ std::shared_ptr<const FrameSnapshot> Session::Impl::publish_frame() {
         palette = std::move(next);
     }
     const std::uint64_t journal_seq = journal ? journal->last_seq() : 0;
-    if (published && published->jobs == tray && published->approvals == approvals &&
+    if (published && published->file.frame == file.frame && published->jobs == tray && published->approvals == approvals &&
         published->permissions == permissions && published->preview == preview &&
         published->editor.document == editor.document && published->editor.page == editor.page &&
         published->history == past && published->history_job_open == moving &&
@@ -1038,6 +1054,7 @@ std::shared_ptr<const FrameSnapshot> Session::Impl::publish_frame() {
     next->journal_seq = journal_seq;
     next->edit_version = published && published->editor.document == editor.document ? published->edit_version : next->sequence;
     next->editor = std::move(editor);
+    next->file = std::move(file);
     next->permissions = std::move(permissions);
     next->approvals = std::move(approvals);
     next->jobs = std::move(tray);
