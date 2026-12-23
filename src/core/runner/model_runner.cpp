@@ -14,6 +14,7 @@
 #include <core/loaders/paths.h>
 #include <core/loaders/python_loader.h>
 #include <core/loaders/tensor.h>
+#include <core/platform/subprocess.h>
 
 #include <algorithm>
 #include <atomic>
@@ -1605,7 +1606,12 @@ void ModelRunner::loop() {
                 // own with another code during a stop failed, as without a stop.
                 const bool clean = (code == 0 || (r.entry.stopping && r.terminated_at.has_value())) && !r.entry.error;
                 if (!clean && !r.entry.error) {
-                    r.entry.exit_failure = "The script ended with exit code " + std::to_string(code);
+                    // ChildProcess gives a signal as its negative number.
+                    const std::string end =
+                        code < 0 ? "did not end by itself but by " +
+                                       cb::acp::ExitStatus{false, -1, static_cast<int>(-code)}.describe()
+                                 : "ended with exit code " + std::to_string(code);
+                    r.entry.exit_failure = "The script " + end;
                     r.entry.error = r.entry.exit_failure + "; run.logs shows its output.";
                     if (code > 0) {   // a signal ends a script at any line, thus its last line gives no reason
                         const auto lines = tail_lines(r.output);

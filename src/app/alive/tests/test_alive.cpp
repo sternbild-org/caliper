@@ -2893,7 +2893,6 @@ TEST_CASE("AliveHost: launch lifecycle, reconnect endpoint, tab marks, and reset
     in.wall_now_ns = 1'765'000'000LL * kNsPerSec;
     in.renderer_name = "metal";
     in.device = &mac_dev;
-    in.app_launch_inflight = true;
     in.managed_run_id = "run-1";
     in.app_launch_owns_managed_run = true;
     in.managed_run_state = "starting";
@@ -2924,7 +2923,6 @@ TEST_CASE("AliveHost: launch lifecycle, reconnect endpoint, tab marks, and reset
     // 2. First step arrives: launch content bar leaves immediately; hidden tab gets unread mark + #351 loss.
     in.steady_now_ns = 13 * kNsPerSec;
     in.wall_now_ns += 3 * kNsPerSec;
-    in.app_launch_inflight = false;
     in.app_launch_owns_managed_run = false;
     in.managed_run_state = "running";
     in.live_pending = false;
@@ -2973,7 +2971,7 @@ TEST_CASE("AliveHost: launch lifecycle, reconnect endpoint, tab marks, and reset
     CHECK(selected_loss_mark.has_snapshot_loss);
     CHECK(selected_loss_mark.loss_tooltip.find("2 snapshots lost") != std::string::npos);
 
-    // Run Again after mnist-1 finished ignores stale ended-run launch.tsv and dead stream step while launch is in flight.
+    // Run Again after mnist-1 finished ignores the step and the end state of the dead stream of mnist-1.
     in.steady_now_ns = 15 * kNsPerSec;
     in.wall_now_ns += 1 * kNsPerSec;
     in.attached = true;
@@ -2986,11 +2984,15 @@ TEST_CASE("AliveHost: launch lifecycle, reconnect endpoint, tab marks, and reset
     CHECK(host.heartbeat().run_state == "finished");
     CHECK(host.heartbeat().step == 4);
 
+    // Frame N: the first frame after the press names mnist-2. Its launch.tsv does not exist yet, and the
+    // stream of mnist-1 is still attached.
+    const fs::path mnist2_launch_tsv = tmp / "mnist2_launch.tsv";
     in.steady_now_ns = 16 * kNsPerSec;
     in.wall_now_ns += 1 * kNsPerSec;
-    in.app_launch_inflight = true;
-    // Frame N: even if demo_runs_cache_ still carries finished mnist-1 and its old launch.tsv,
-    // AliveHost must keep the new launch active and unpoisoned until mnist-2 arrives.
+    in.managed_run_id = "mnist-2";
+    in.app_launch_owns_managed_run = true;
+    in.managed_run_state = "starting";
+    in.load_log_path = mnist2_launch_tsv.string();
     host.sync(in);
     const std::int64_t rerun_launch_start_ns = host.launch_log().launch_start_ns();
     CHECK(host.launch_log().has_launch());
@@ -3000,29 +3002,10 @@ TEST_CASE("AliveHost: launch lifecycle, reconnect endpoint, tab marks, and reset
     CHECK(host.connection().state == ConnectionRouteState::starting);
     CHECK(host.connection().text == "Mac \xC2\xB7 Metal \xC2\xB7 starting");
 
-    // Frame N+1: app_launch_inflight clears after start_demo_run while managed_run_id is still
-    // stale ended mnist-1 and live_url still holds the loopback URL. Launch state must persist.
-    in.steady_now_ns = 17 * kNsPerSec;
-    in.wall_now_ns += 1 * kNsPerSec;
-    in.app_launch_inflight = false;
-    host.sync(in);
-    CHECK(host.launch_log().has_launch());
-    CHECK_FALSE(host.launch_log().first_step_arrived());
-    CHECK(host.launch_log().should_show_content_bar());
-    CHECK(host.launch_log().launch_start_ns() == rerun_launch_start_ns);
-    CHECK(host.heartbeat().run_state == "starting");
-    CHECK(host.connection().state == ConnectionRouteState::starting);
-    CHECK(host.connection().text == "Mac \xC2\xB7 Metal \xC2\xB7 starting");
-
-    // Frame N+2: mnist-2 enters starting and is adopted into the active launch log without reset.
-    const fs::path mnist2_launch_tsv = tmp / "mnist2_launch.tsv";
+    // Frame N+1: the rows of launch.tsv enter the active launch log without a reset.
     write_bytes(mnist2_launch_tsv, "launch.python\tready\t17500000000\t17800000000\t-1\t100\t1\n");
     in.steady_now_ns = 18 * kNsPerSec;
     in.wall_now_ns += 1 * kNsPerSec;
-    in.managed_run_id = "mnist-2";
-    in.app_launch_owns_managed_run = true;
-    in.managed_run_state = "starting";
-    in.load_log_path = mnist2_launch_tsv.string();
     host.sync(in);
     CHECK(host.launch_log().has_launch());
     CHECK_FALSE(host.launch_log().first_step_arrived());
@@ -3033,7 +3016,7 @@ TEST_CASE("AliveHost: launch lifecycle, reconnect endpoint, tab marks, and reset
     CHECK(host.connection().state == ConnectionRouteState::starting);
     CHECK(host.connection().text == "Mac \xC2\xB7 Metal \xC2\xB7 starting");
 
-    // Frame N+3: mnist-2 remains starting after adoption while the old dead mnist-1 stream is still
+    // Frame N+2: mnist-2 remains starting while the old dead mnist-1 stream is still
     // attached; stale step/finished state from mnist-1 must not flip the pill back to ended.
     in.steady_now_ns = 19 * kNsPerSec;
     in.wall_now_ns += 1 * kNsPerSec;
@@ -3158,7 +3141,7 @@ TEST_CASE("AliveHost: launch lifecycle, reconnect endpoint, tab marks, and reset
 
     // Loopback host-boundary and direct-caller isolation: hosts starting with "localhost" or
     // "127.0.0.1" (such as localhost.example.com or 127.0.0.10) are remote streams even when a
-    // direct caller still passes stale managed_run_id/managed_run_state/app_launch_inflight.
+    // direct caller still passes a stale managed_run_id and managed_run_state.
     AliveHostFrameInput lookalike_remote;
     lookalike_remote.steady_now_ns = 25 * kNsPerSec;
     lookalike_remote.wall_now_ns = remote.wall_now_ns + 1 * kNsPerSec;
@@ -3170,7 +3153,6 @@ TEST_CASE("AliveHost: launch lifecycle, reconnect endpoint, tab marks, and reset
     lookalike_remote.producer_alive = true;
     lookalike_remote.managed_run_id = "stale-local";
     lookalike_remote.managed_run_state = "finished";
-    lookalike_remote.app_launch_inflight = true;
     lookalike_remote.load_log_path = stale_launch_tsv.string();
     host.sync(lookalike_remote);
 
@@ -3192,7 +3174,6 @@ TEST_CASE("AliveHost: launch lifecycle, reconnect endpoint, tab marks, and reset
     lookalike_ip_ended.producer_alive = false;
     lookalike_ip_ended.managed_run_id = "stale-local";
     lookalike_ip_ended.managed_run_state = "starting";
-    lookalike_ip_ended.app_launch_inflight = true;
     host.sync(lookalike_ip_ended);
 
     CHECK_FALSE(host.launch_log().has_launch());
@@ -3208,7 +3189,6 @@ TEST_CASE("AliveHost: launch lifecycle, reconnect endpoint, tab marks, and reset
     static_open.wall_now_ns = lookalike_ip_ended.wall_now_ns + 8 * kNsPerSec;
     static_open.renderer_name = "metal";
     static_open.device = &mac_dev;
-    static_open.app_launch_inflight = false;
     host.sync(static_open);
     CHECK_FALSE(host.launch_log().has_launch());
     CHECK(host.heartbeat().run_state == "idle");
@@ -3250,12 +3230,11 @@ TEST_CASE("AliveHost: external local attachment leaves the next managed launch i
     CHECK(host.connection().state == ConnectionRouteState::disconnected);
     CHECK_FALSE(host.launch_log().has_launch());
 
-    in.app_launch_inflight = true;
-    host.sync(in);
-    REQUIRE(host.launch_log().should_show_content_bar());
-    in.app_launch_inflight = false;
     in.app_launch_owns_managed_run = true;
     in.managed_run_id = "managed-child";
+    in.managed_run_state = "starting";
+    host.sync(in);
+    REQUIRE(host.launch_log().should_show_content_bar());
     in.managed_run_state = "running";
     in.attached_managed_run_id = in.managed_run_id;
     in.attached = true;
@@ -3533,7 +3512,6 @@ TEST_CASE("AliveHost: static GPU programs, build-mode overlay suppression, and w
     static_in.renderer_name = "metal";
     static_in.device = &mac_dev;
     static_in.workspace_dir = "/tmp/ws-static-initial";
-    static_in.app_launch_inflight = false;
     static_in.attached = false;
     static_in.program_statuses = {p_wait, p_comp, p_run};
     host.sync(static_in);
@@ -3556,7 +3534,6 @@ TEST_CASE("AliveHost: static GPU programs, build-mode overlay suppression, and w
     run_in.device = &mac_dev;
     run_in.workspace_dir = "/tmp/ws-launched";
     run_in.build_mode = true;
-    run_in.app_launch_inflight = true;
     run_in.app_launch_owns_managed_run = true;
     run_in.managed_run_id = "run-static-gpu-1";
     run_in.managed_run_state = "starting";
@@ -3615,7 +3592,6 @@ TEST_CASE("AliveHost: static GPU programs, build-mode overlay suppression, and w
     run_in.steady_now_ns = 23 * kNsPerSec;
     run_in.wall_now_ns += 1 * kNsPerSec;
     run_in.build_mode = false;
-    run_in.app_launch_inflight = false;
     run_in.app_launch_owns_managed_run = false;
     run_in.managed_run_state = "running";
     run_in.live_pending = false;
@@ -3660,7 +3636,6 @@ TEST_CASE("AliveHost: static GPU programs, build-mode overlay suppression, and w
     switch_in.renderer_name = "metal";
     switch_in.device = &mac_dev;
     switch_in.workspace_dir = "/tmp/ws-static";
-    switch_in.app_launch_inflight = false;
     switch_in.attached = false;
     switch_in.program_statuses = {p_wait, p_comp};
     host.sync(switch_in);
@@ -3686,15 +3661,17 @@ TEST_CASE("AliveHost: terminal outcomes belong to the current launch") {
     CHECK(host.launch_log().stage(LaunchStageKey::first_step).detail == *in.app_launch_without_child);
 
     in.app_launch_without_child.reset();
+    in.app_launch_owns_managed_run = true;
     in.managed_run_id = "old";
-    in.managed_run_state = "exited";
-    in.app_launch_inflight = true;
+    in.managed_run_state = "starting";
     in.steady_now_ns = 12 * kNsPerSec;
     host.sync(in);
     CHECK_FALSE(host.launch_log().ended());
     CHECK(host.launch_log().should_show_content_bar());
 
-    in.app_launch_inflight = false;
+    // The next launch starts no child. Its reason replaces the launch of "old", and a run that another
+    // client started does not take it.
+    in.app_launch_owns_managed_run = false;
     in.managed_run_id = "unrelated";
     in.managed_run_state = "running";
     in.app_launch_without_child = "No Python interpreter was found.";
@@ -3702,7 +3679,7 @@ TEST_CASE("AliveHost: terminal outcomes belong to the current launch") {
     host.sync(in);
     CHECK(host.launch_log().ended());
     CHECK(host.launch_log().stage(LaunchStageKey::first_step).detail == *in.app_launch_without_child);
-    CHECK(host.launch_log().total_elapsed_seconds(20 * kNsPerSec) == doctest::Approx(1.0));
+    CHECK(host.launch_log().launch_start_ns() == 13 * kNsPerSec);
 
     // This child exits before the app has a frame in which it reports starting.
     in.app_launch_without_child.reset();
@@ -3722,66 +3699,50 @@ TEST_CASE("AliveHost: terminal outcomes belong to the current launch") {
     CHECK(host.launch_log().stage(LaunchStageKey::first_step).detail == in.managed_run_error);
 }
 
-TEST_CASE("AliveHost: only the created child can take the provisional launch log") {
+TEST_CASE("AliveHost: the launch log belongs to the run that the person started") {
     AliveHost host;
     AliveHostFrameInput in;
     in.workspace_dir = "/workspace/demo";
-    in.app_launch_inflight = true;
-    in.steady_now_ns = 10 * kNsPerSec;
-    host.sync(in);
-    REQUIRE(host.launch_log().should_show_content_bar());
-
-    in.app_launch_inflight = false;
     in.managed_run_id = "existing";
     in.managed_run_state = "running";
-    in.steady_now_ns = 11 * kNsPerSec;
-    host.sync(in);
-    CHECK(host.launch_log().launch_start_ns() == 10 * kNsPerSec);
     in.app_launch_without_child = "";
+    in.steady_now_ns = 10 * kNsPerSec;
     host.sync(in);
     CHECK_FALSE(host.launch_log().has_launch());
     CHECK_FALSE(host.launch_log().ended());
 
     in.app_launch_without_child.reset();
+    in.steady_now_ns = 11 * kNsPerSec;
     host.sync(in);
     CHECK(host.launch_log().launch_start_ns() == 11 * kNsPerSec);
 
-    host.reset();
+    in.workspace_dir = "/workspace/other";
     in.managed_run_id.clear();
     in.managed_run_state.clear();
-    in.app_launch_inflight = true;
-    host.sync(in);
-    in.workspace_dir = "/workspace/other";
-    in.app_launch_inflight = false;
+    in.steady_now_ns = 12 * kNsPerSec;
     host.sync(in);
     CHECK_FALSE(host.launch_log().has_launch());
     CHECK_FALSE(host.launch_log().ended());
 
-    in.app_launch_inflight = true;
-    host.sync(in);
-    in.workspace_dir = "/workspace/demo";
-    in.steady_now_ns = 12 * kNsPerSec;
-    host.sync(in);
-    REQUIRE(host.launch_log().should_show_content_bar());
-    in.app_launch_inflight = false;
     in.app_launch_owns_managed_run = true;
     in.managed_run_id = "created";
     in.managed_run_state = "starting";
     in.steady_now_ns = 13 * kNsPerSec;
     host.sync(in);
-    CHECK(host.launch_log().launch_start_ns() == 12 * kNsPerSec);
+    REQUIRE(host.launch_log().should_show_content_bar());
+    CHECK(host.launch_log().launch_start_ns() == 13 * kNsPerSec);
 }
 
-TEST_CASE("AliveHost: a workspace change retires an adopted launch before the first step") {
+TEST_CASE("AliveHost: a workspace change retires a launch before the first step") {
     AliveHost host;
     AliveHostFrameInput in;
     in.workspace_dir = "/workspace/first";
     in.steady_now_ns = 10 * kNsPerSec;
-    in.app_launch_inflight = true;
-    host.sync(in);
-    in.app_launch_inflight = false;
     in.app_launch_owns_managed_run = true;
-    in.managed_run_id = in.attached_managed_run_id = "train";
+    in.managed_run_id = "train";
+    in.managed_run_state = "starting";
+    host.sync(in);
+    in.attached_managed_run_id = "train";
     in.managed_run_state = "running";
     in.live_step = 50;
     in.attached = in.producer_alive = true;
@@ -3798,10 +3759,6 @@ TEST_CASE("AliveHost: a workspace change retires an adopted launch before the fi
     in.attached_managed_run_id.clear();
     in.attached = in.producer_alive = false;
     in.live_step.reset();
-    in.app_launch_inflight = true;
-    host.sync(in);
-    CHECK(host.launch_log().launch_start_ns() == in.steady_now_ns);
-    in.app_launch_inflight = false;
     in.app_launch_without_child = "";
     host.sync(in);
     CHECK_FALSE(host.launch_log().has_launch());
@@ -3809,11 +3766,11 @@ TEST_CASE("AliveHost: a workspace change retires an adopted launch before the fi
 
     in.app_launch_without_child.reset();
     in.steady_now_ns = 12 * kNsPerSec;
-    in.app_launch_inflight = true;
-    host.sync(in);
-    in.app_launch_inflight = false;
     in.app_launch_owns_managed_run = true;
-    in.managed_run_id = in.attached_managed_run_id = "train";
+    in.managed_run_id = "train";
+    in.managed_run_state = "starting";
+    host.sync(in);
+    in.attached_managed_run_id = "train";
     in.managed_run_state = "running";
     in.live_step = 7;
     in.attached = in.producer_alive = true;
@@ -3857,7 +3814,6 @@ TEST_CASE("AliveHost: launch.tsv freezes after first step and mid-frame set_host
     tsv_in.renderer_name = "metal";
     tsv_in.device = &mac_dev;
     tsv_in.workspace_dir = (tmp / "ws-tsv").u8string();
-    tsv_in.app_launch_inflight = false;
     tsv_in.managed_run_id = "run-tsv-freeze-1";
     tsv_in.managed_run_state = "running";
     tsv_in.load_log_path = launch_tsv.u8string();
@@ -3949,7 +3905,6 @@ TEST_CASE("AliveHost: launch.tsv freezes after first step and mid-frame set_host
     build_in.device = &mac_dev;
     build_in.workspace_dir = (tmp / "ws-midframe").u8string();
     build_in.build_mode = false;
-    build_in.app_launch_inflight = true;
     build_in.managed_run_id = "run-midframe-build-1";
     build_in.managed_run_state = "starting";
     build_in.attached = true;

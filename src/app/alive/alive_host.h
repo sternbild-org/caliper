@@ -70,7 +70,6 @@ struct AliveHostFrameInput {
     bool build_mode = false;
 
     // Launch and managed run state.
-    bool app_launch_inflight = false;
     // An empty result means the request settled without starting a child.
     std::optional<std::string> app_launch_without_child;
     bool app_launch_owns_managed_run = false;
@@ -168,8 +167,6 @@ private:
 
     bool has_synced_ = false;
     bool build_mode_ = false;
-    bool prev_app_launch_inflight_ = false;
-    bool pending_launch_started_ = false;
     std::optional<std::int64_t> launch_control_baseline_;
     bool prev_attached_ = false;
     bool saw_producer_alive_in_session_ = false;

@@ -644,7 +644,6 @@ def _finish(reader, expected):
 
 
 @pytest.mark.gpu
-@pytest.mark.usefixtures("normal_pressure")
 def test_cuda_reader_claims_and_replacement(cuda_session, cuda_device, posix_exe, monkeypatch):
     import caliper
 
@@ -760,7 +759,6 @@ def test_cuda_reader_survives_producer_death(root, cuda_device, posix_exe):
 
 
 @pytest.mark.gpu
-@pytest.mark.usefixtures("normal_pressure")
 def test_cuda_snapshot_waits_for_writer_stream_and_cpu_claim(cuda_session, cuda_device, cpu_reader, posix_exe):
     from concurrent.futures import ThreadPoolExecutor
 

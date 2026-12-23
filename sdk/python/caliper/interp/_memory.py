@@ -1,4 +1,4 @@
-"""Machine-derived process and accelerator memory guards with OS pressure handling."""
+"""Machine-derived process and accelerator memory guards."""
 from __future__ import annotations
 
 from .. import _device
@@ -20,13 +20,6 @@ from .._machine_budget import (
     _linux_available_memory_bytes,
     interp_host_budget_bytes,
     interp_memory_budget_bytes,
-)
-from .. import _memory_pressure
-from .._memory_pressure import (
-    PressureLevel,
-    parse_pressure_level,
-    sample_pressure,
-    shrink_caches_for_pressure,
 )
 
 try:
@@ -112,24 +105,11 @@ def peak_resident_bytes():
     return int(getattr(info, "peak_wset", info.rss))
 
 
-def _coerce_pressure(value) -> PressureLevel:
-    if isinstance(value, PressureLevel):
-        return value
-    if isinstance(value, str):
-        return parse_pressure_level(value)
-    if isinstance(value, int) and not isinstance(value, bool) and value in (0, 1, 2):
-        return PressureLevel(value)
-    if isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value) and value > 0:
-        # Backward compatibility for existing unit test stubs passing a positive numeric value.
-        return PressureLevel.NORMAL
-    raise ValueError(f"invalid memory pressure value: {value!r}")
-
-
 class MemoryGuard:
-    """Enforce machine-derived memory budgets and OS memory-pressure reactions."""
+    """Enforce machine-derived memory budgets."""
 
     def __init__(self, limit_gb: float | None = None, device=_device.HOST, *, interval=15,
-                 pressure=None, resident=resident_bytes, footprint=physical_footprint,
+                 resident=resident_bytes, footprint=physical_footprint,
                  peak=peak_resident_bytes, driver=None, allocator_memory=None,
                  ram_bytes: int | None = None, gpu_bytes: int | None = None,
                  clock=time.monotonic):
@@ -143,7 +123,6 @@ class MemoryGuard:
 
         self.device = torch.device(device)
         self.interval = interval
-        self.pressure = sample_pressure if pressure is None else pressure
         self.resident = resident
         self.footprint = footprint
         self.peak_reader = peak
@@ -229,10 +208,6 @@ class MemoryGuard:
             self.device_limit = self.limit
 
         self.last = -float("inf")
-        self._pressure_time = -float("inf")
-        self._pressure_level: PressureLevel | None = None
-        self.pressure_level: PressureLevel = PressureLevel.NORMAL
-        self.warnings = 0
         self.peak = 0
         self.current = 0
 
@@ -274,27 +249,6 @@ class MemoryGuard:
             self.peak = max(self.peak, self.current, int(self.peak_reader()))
             measurement = "physical_footprint" if footprint is not None else "rss_plus_driver_fallback"
 
-        need_pressure = (
-            self._pressure_level is None
-            or self._pressure_level >= PressureLevel.WARNING
-            or now - self._pressure_time >= self.interval
-        )
-        if need_pressure:
-            before_shrink = _memory_pressure.shrink_count()
-            level = _coerce_pressure(self.pressure())
-            self._pressure_level = level
-            self._pressure_time = now
-            self.pressure_level = level
-            if level == PressureLevel.WARNING:
-                self.warnings += 1
-                if _memory_pressure.shrink_count() == before_shrink:
-                    shrink_caches_for_pressure()
-            elif level >= PressureLevel.CRITICAL:
-                if _memory_pressure.shrink_count() == before_shrink:
-                    shrink_caches_for_pressure()
-        else:
-            level = self._pressure_level
-
         record = {
             "stage": stage,
             "process_bytes": process,
@@ -303,7 +257,6 @@ class MemoryGuard:
             "peak_memory_bytes": self.peak,
             "driver_bytes": driver,
             "memory_limit_bytes": self.limit,
-            "pressure_level": level.label,
             "measurement": measurement,
         }
         if _device.indexed(self.device):
@@ -325,8 +278,6 @@ class MemoryGuard:
         elif self.peak > self.limit:
             raise CleanStop(f"process or {_device.BUFFER.upper()} allocation exceeds the memory limit")
 
-        if level >= PressureLevel.CRITICAL:
-            raise CleanStop("critical system memory pressure: stopping job cleanly")
         return self.current
 
     def reserve(self, stage, size):
