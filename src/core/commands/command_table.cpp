@@ -1713,8 +1713,15 @@ const Row kRows[] = {
      "Returns the current instrument page as a PNG image.",
      "Caliper App and browsers with a session token receive the whole window. Other clients receive only "
      "the instrument content, without the jobs tray, Activity, chat or approval cards. The queue waits for "
-     "the frame after all earlier commands and before any later command. It changes nothing.",
-     kNoArgs, R"json({"$use": "png"})json", "{}", true, true}, // All clients can read the frame at this barrier.
+     "the frame after all earlier commands and before any later command. The unsettled list names panels "
+     "that still need data or show an earlier result in this frame. The command does not wait for updates.",
+     kNoArgs, R"json({
+      "type": "object", "additionalProperties": false, "required": ["png_base64", "width", "height", "unsettled"],
+      "properties": {
+        "png_base64": {"type": "string", "description": "The PNG image, base64-encoded."},
+        "width": {"type": "integer", "description": "The image width in pixels."},
+        "height": {"type": "integer", "description": "The image height in pixels."},
+        "unsettled": {"type": "array", "items": {"type": "string"}, "description": "IDs of panels that need data or show an earlier result."}}})json", "{}", true, true}, // All clients can read the frame at this barrier.
 
     // control (design/instruments.md)
     {"control.create", true, false, true,

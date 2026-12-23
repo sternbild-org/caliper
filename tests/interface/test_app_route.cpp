@@ -268,7 +268,9 @@ TEST_CASE("app route: an agent builds, opens, renders and captures a dashboard i
     const Http table = http(port, "GET", "/v0/commands", token);
     REQUIRE_MESSAGE(table.status == 200, table.body << p.text);
     CHECK(json::parse(table.body)["commands"].size() > 30);
-    const Image landing = decode(ok(port, token, "capture.frame"));
+    const auto initial = ok(port, token, "capture.frame");
+    CHECK(initial.at("unsettled") == json::array());
+    const Image landing = decode(initial);
     CHECK(landing.colours() == 1);   // The landing screen has no instrument content.
 
     // Import both files, which runs their loaders.

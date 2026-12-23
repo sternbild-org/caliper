@@ -18,6 +18,9 @@
 #include <core/workspace/workspace_files.h>
 #include <core/session/program_host.h>
 #include <core/session/session.h>
+#include <core/session/frame_snapshot.h>
+#include <core/session/page_snapshot.h>
+#include <core/session/shown_panel.h>
 
 #include "caliper/live_net.h"   // the ops and run states of wire protocol 3.1
 #include "runtime/live/live_attach.h"     // RunLink, Controls
@@ -647,6 +650,7 @@ struct AppSession::Impl {
     Capture cap = Capture::none;
     uint32_t cap_w = 0, cap_h = 0;
     std::vector<uint8_t> cap_px;
+    std::vector<std::string> cap_unsettled;
     std::string cap_why;
 
     std::mutex renderer_m;
@@ -872,6 +876,7 @@ struct AppSession::Impl {
             // An unsupported renderer must reach the handler to report its reason.
             if (!hooks.capture_unavailable.empty() || !hooks.request_capture) return true;
             if (cap == Capture::none) {
+                cap_unsettled.clear();
                 cap = Capture::armed;
                 hooks.request_capture(caliper_api::capture_content(cb::command_origin_name(origin)));
             }
@@ -1194,6 +1199,7 @@ struct AppSession::Impl {
 
     struct CapturedImage final : cb::DeferredResult {
         decltype(Hooks::encode_png) encode;
+        std::vector<std::string> unsettled;
         std::vector<uint8_t> pixels;
         uint32_t width, height;
 
@@ -1203,7 +1209,7 @@ struct AppSession::Impl {
                 error = cb::Error(caliper_codes::kCaptureUnavailable, "The frame could not be encoded as a PNG.");
                 return nullptr;
             }
-            return {{"png_base64", base64(png)}, {"width", width}, {"height", height}};
+            return {{"png_base64", base64(png)}, {"width", width}, {"height", height}, {"unsettled", unsettled}};
         }
     };
 
@@ -1214,6 +1220,7 @@ struct AppSession::Impl {
             auto image = std::make_shared<CapturedImage>();
             image->encode = hooks.encode_png;
             image->pixels = std::move(cap_px);
+            image->unsettled = std::move(cap_unsettled);
             image->width = cap_w;
             image->height = cap_h;
             auto result = cb::CommandOutput::ok(json::object());
@@ -1527,6 +1534,21 @@ void AppSession::request_detach(const std::string& attachment) {
 void AppSession::request_instrument_stop(const std::string& id) {
     impl_->requested_stops.insert(id);
     open_for_action();
+}
+
+void AppSession::capture_drawn(bool blueprint) {
+#if CALIPER_WITH_BUILDER
+    auto& im = *impl_;
+    im.cap_unsettled.clear();
+    if (!blueprint || !im.session) return;
+    const auto frame = im.session->frame_snapshot();
+    if (!frame || !frame->page) return;
+    for (const auto& panel : frame->page->shown)
+        if (panel && panel->phase() != caliper_builder::ShownPanel::Phase::settled)
+            im.cap_unsettled.push_back(panel->panel());
+#else
+    (void)blueprint;
+#endif
 }
 
 void AppSession::capture_ready(uint32_t w, uint32_t h, std::vector<uint8_t> rgba) {

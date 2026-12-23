@@ -279,7 +279,11 @@ void CaliperApp::run(const caliper_host::StopRequest& stop) {
         }
         captures_.before_frame(*renderer_, [this](uint64_t t, int status, const std::string& why) {
             capture_error(t, status, why);
-        }, [&capture] { return capture->compose(*ImGui::GetDrawData()); });
+        }, [&capture] { return capture->compose(*ImGui::GetDrawData()); }, [this] {
+            // The GPU can finish on a later frame. Its panel phases belong to this draw.
+            if (captures_.serves(caliper_host::AppSession::kCaptureTicket))
+                session_->capture_drawn(page_ == AppPage::Blueprint);
+        });
         capture.reset();
         if (captures_.page_only()) capture.emplace();
         auto* page_capture = capture ? &*capture : nullptr;

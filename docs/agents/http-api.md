@@ -236,6 +236,8 @@ Both `GET /v0/capture.png` and `capture.frame` return an opaque PNG. Caliper App
 - In the app window, the PNG has the framebuffer resolution. Metal and Linux Vulkan support window capture, including hidden windows ([`--hidden`](../reference/cli.md#hidden-window)). Capture answers 501 with the reason if the renderer lacks window capture support.
 - In windowless mode, the PNG has the size set by `caliper shot --size` (1600 by 1000 by default).
 
+The result of `capture.frame` includes `unsettled`. This list gives the IDs of panels that await data or show their last complete result. The list and the image refer to the same frame. The command does not wait for these panels. The PNG endpoint returns only the image.
+
 A capture answers 504 if no frame draws within 5 seconds.
 
 ### Wire Protocol Stream

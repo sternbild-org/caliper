@@ -650,6 +650,7 @@ TEST_CASE("the frame barrier releases the next edit while the transport encodes 
     CHECK(image.at("png_base64") == b64("RGBA"));
     CHECK(image.at("width") == 1);
     CHECK(image.at("height") == 1);
+    CHECK(image.at("unsettled") == json::array());
     CHECK(encodes == 1);
 }
 

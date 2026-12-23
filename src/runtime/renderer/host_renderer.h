@@ -203,7 +203,8 @@ public:
     // app, api/window_captures.h) -------------------------------------------
     // A whole-window request copies the normal draw. A page request draws
     // only the supplied geometry to a separate target. The renderer calls
-    // the provider after ImGui::Render, on the frame that it copies.
+    // the provider after ImGui::Render, on the frame that it copies. A null
+    // result selects the full window.
     using PageDraw = std::function<ImDrawData*()>;
     enum class WindowCapture { None, Pending, Ready, Failed };
     virtual bool window_capture_supported() const { return false; }

@@ -10406,26 +10406,34 @@
         "additionalProperties": false,
         "properties": {
           "height": {
-            "description": "The image's height in pixels.",
+            "description": "The image height in pixels.",
             "type": "integer"
           },
           "png_base64": {
             "description": "The PNG image, base64-encoded.",
             "type": "string"
           },
+          "unsettled": {
+            "description": "IDs of panels that need data or show an earlier result.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
           "width": {
-            "description": "The image's width in pixels.",
+            "description": "The image width in pixels.",
             "type": "integer"
           }
         },
         "required": [
           "png_base64",
           "width",
-          "height"
+          "height",
+          "unsettled"
         ],
         "type": "object"
       },
-      "summary": "Caliper App and browsers with a session token receive the whole window. Other clients receive only the instrument content, without the jobs tray, Activity, chat or approval cards. The queue waits for the frame after all earlier commands and before any later command. It changes nothing."
+      "summary": "Caliper App and browsers with a session token receive the whole window. Other clients receive only the instrument content, without the jobs tray, Activity, chat or approval cards. The queue waits for the frame after all earlier commands and before any later command. The unsettled list names panels that still need data or show an earlier result in this frame. The command does not wait for updates."
     },
     {
       "agents": true,

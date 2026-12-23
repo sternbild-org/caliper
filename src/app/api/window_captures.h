@@ -21,6 +21,7 @@
 
 #include <deque>
 
+#include <algorithm>
 #include <cstdint>
 #include <functional>
 #include <string>
@@ -43,14 +44,25 @@ public:
 
     // A Capture call taken this frame.
     void add(uint64_t ticket, caliper_api::CaptureContent content) { waiting_.push_back({ticket, content}); }
+    bool serves(uint64_t ticket) const {
+        return std::find(serving_.begin(), serving_.end(), ticket) != serving_.end();
+    }
     bool page_only() const { return !serving_.empty() && content_ == caliper_api::CaptureContent::page; }
     // Calls not answered yet.
     size_t pending() const { return waiting_.size() + serving_.size(); }
 
-    void before_frame(HostRenderer& r, const Fail& fail, HostRenderer::PageDraw page) {
+    void before_frame(HostRenderer& r, const Fail& fail, HostRenderer::PageDraw page,
+                      std::function<void()> selected = {}) {
         if (waiting_.empty() || !serving_.empty()) return;
         const bool restricted = waiting_.front().content == caliper_api::CaptureContent::page;
-        if ((restricted && !page) || !r.window_capture_request(restricted ? std::move(page) : HostRenderer::PageDraw{})) {
+        if (!restricted) page = {};
+        if (selected && (!restricted || page)) {
+            page = [page = std::move(page), selected = std::move(selected)] {
+                selected();
+                return page ? page() : nullptr;
+            };
+        }
+        if ((restricted && !page) || !r.window_capture_request(std::move(page))) {
             for (const auto& t : waiting_) fail(t.id, 501, unsupported(r.name()));
             waiting_.clear();
             return;

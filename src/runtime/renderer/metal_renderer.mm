@@ -611,7 +611,8 @@ public:
         const bool requested = cap_->state.load() == kCapArmed;
         if ((!requested && trace_path_.empty()) || frame_tex_ == nil) return false;
         id<MTLTexture> t = frame_tex_;
-        if (requested && page_draw_) {
+        auto* page = requested && page_draw_ ? page_draw_() : nullptr;
+        if (page) {
             // A simultaneous local trace always records the presented window.
             if (!trace_path_.empty()) copy_texture(t, false, true);
             MTLTextureDescriptor* d = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:t.pixelFormat
@@ -629,7 +630,7 @@ public:
                 cap_->state.store(kCapFailed);
                 return false;
             }
-            draw_ui(frame_cmd_, encoder, page_draw_());
+            draw_ui(frame_cmd_, encoder, page);
             [encoder endEncoding];
             return copy_texture(t, true, false);
         }

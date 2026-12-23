@@ -191,7 +191,7 @@ Frame capture commands render the current application view to a PNG image.
 
 | MCP Tool | Command | Effect | Flags | Arguments | Brief | Summary |
 |---|---|---|---|---|---|---|
-| `capture_frame` | `capture.frame` | `read` | `read-only`, `frame-thread`, `png-image` | None | Returns the current instrument page as a PNG image. | Caliper App and browsers with a session token receive the whole window. Other clients receive only the instrument content, without the jobs tray, Activity, chat or approval cards. The queue waits for the frame after all earlier commands and before any later command. It changes nothing. |
+| `capture_frame` | `capture.frame` | `read` | `read-only`, `frame-thread`, `png-image` | None | Returns the current instrument page as a PNG image. | Caliper App and browsers with a session token receive the whole window. Other clients receive only the instrument content, without the jobs tray, Activity, chat or approval cards. The queue waits for the frame after all earlier commands and before any later command. The unsettled list names panels that still need data or show an earlier result in this frame. The command does not wait for updates. |
 
 ## Blueprint Control Commands
 
