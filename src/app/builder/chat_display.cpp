@@ -9,6 +9,7 @@
 #include "app/builder/layout_rect.h"
 
 #include "runtime/blueprint_runtime/blueprint_runtime.h"
+#include "runtime/ui/control_press.h"
 #include "runtime/ui/sternbild_theme.h"
 
 #include <core/commands/command.h>
@@ -941,11 +942,13 @@ void ChatView::draw(const ImRect& pane_rect, const BlueprintLook& L, const ChatV
         }
         if (text_.capacity() < 64) text_.reserve(64);
         const float ih = std::max(ui_h + 4.0f, inp.GetHeight() - std::round((m.row - ui_h) * 0.5f) * 2.0f + 4.0f);
-        const bool entered = ImGui::InputTextMultiline(
-            "##chat.input", const_cast<char*>(text_.c_str()), text_.capacity() + 1, v2(inp.GetWidth(), ih),
-            ImGuiInputTextFlags_EnterReturnsTrue | ImGuiInputTextFlags_CtrlEnterForNewLine |
-                ImGuiInputTextFlags_CallbackResize | ImGuiInputTextFlags_NoHorizontalScroll,
-            resize_callback, &text_);
+        const bool entered = caliper_ui::ControlPress::item("chat:input", "##chat.input", [&](auto id) {
+            return ImGui::InputTextMultiline(
+                id, const_cast<char*>(text_.c_str()), text_.capacity() + 1, v2(inp.GetWidth(), ih),
+                ImGuiInputTextFlags_EnterReturnsTrue | ImGuiInputTextFlags_CtrlEnterForNewLine |
+                    ImGuiInputTextFlags_CallbackResize | ImGuiInputTextFlags_NoHorizontalScroll,
+                resize_callback, &text_);
+        });
         input_active_ = ImGui::IsItemActive();
         // While the input has the keyboard, Tab is the chat's (Shift-Tab
         // above), not ImGui's tabbing to another widget.
