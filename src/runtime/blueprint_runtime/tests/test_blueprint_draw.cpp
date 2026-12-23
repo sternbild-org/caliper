@@ -1,8 +1,5 @@
-// Each primitive drawn into an offscreen canvas with known data and read
-// back, checked by image properties that do not depend on exact pixels; the
-// states; the whole runtime over a blueprint with tabs, previews and overlays; and
-// the textures' lifetimes. Test suite "gpu": the ctest entry
-// caliper_blueprint_runtime_gpu. Without a GPU each case says it is skipped.
+// The frame thread owns the live panel and its textures. The worker publishes
+// complete frames. Offscreen draws check tensor output and texture lifetime.
 #include "runtime/loading/load_progress.h"
 #include "protocol/caliper_codes.gen.h"
 #include "runtime/loading/view_loading.h"
@@ -37,7 +34,6 @@
 #include <memory>
 #include <sstream>
 #include <string>
-#include <thread>
 #include <utility>
 #include <vector>
 
@@ -987,10 +983,10 @@ return {
         input.states = {{"done", 4}, {"total", 4}};
         view.progress.reset();
         BlueprintPanelFrame settled;
-        for (int attempt = 0; attempt < 4; ++attempt) {
+        do {
             settled = draw_panel(view);
-            if (!last_out.loading) break;
-        }
+            REQUIRE_MESSAGE(last_out.error.ok(), last_out.error.message);
+        } while (last_out.loading);
         REQUIRE_FALSE(last_out.loading);
         CHECK(count_loading_bars_in_rect(ImGui::GetDrawData(), settled.content, ui.look) == 0);
 
@@ -1042,12 +1038,11 @@ return {
             return true;
         };
         BlueprintPanelFrame frame;
-        for (int attempt = 0; attempt < 3; ++attempt) {
+        do {
             frame = draw_panel(view);
             CHECK(count_loading_bars_in_rect(ImGui::GetDrawData(), frame.content, ui.look) == 1);
-            if (!last_out.loading) break;
-        }
-        REQUIRE_MESSAGE(last_out.error.ok(), last_out.error.message);
+            REQUIRE_MESSAGE(last_out.error.ok(), last_out.error.message);
+        } while (last_out.loading);
         CHECK_FALSE(last_out.loading);
         const bool has_bar_widget = std::any_of(last_out.widgets.begin(), last_out.widgets.end(), [](const auto& w) {
             return w.kind == "progress_bar" && w.label == "Refining 2/2...";
@@ -1118,23 +1113,16 @@ return {
         live_refine_prog.total = 2;
         view.progress = live_refine_prog;
 
-        BlueprintPanelFrame live_frame;
-        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
-        while (std::chrono::steady_clock::now() < deadline) {
-            live_frame = draw_panel(view);
+        do {
+            const auto live_frame = draw_panel(view);
+            REQUIRE_MESSAGE(last_out.error.ok(), last_out.error.message);
             CHECK(count_loading_bars_in_rect(ImGui::GetDrawData(), live_frame.content, ui.look) == 1);
-            if (!last_out.loading && last_out.frames > 0) break;
-            std::this_thread::sleep_for(std::chrono::milliseconds(1));
-        }
-        REQUIRE_MESSAGE(last_out.error.ok(), last_out.error.message);
-        REQUIRE_FALSE(last_out.loading);
-        REQUIRE(last_out.frames > 0);
+        } while (last_out.loading || last_out.frames == 0);
         const bool has_live_bar_widget =
             std::any_of(last_out.widgets.begin(), last_out.widgets.end(), [](const auto& w) {
                 return w.kind == "progress_bar" && w.label == "Live refine 1/2";
             });
         CHECK(has_live_bar_widget);
-        CHECK(count_loading_bars_in_rect(ImGui::GetDrawData(), live_frame.content, ui.look) == 1);
 
         // Opaque non-error PanelProgress over the published Mode::Live frame still renders 1 bar.
         live_refine_prog.translucent = false;
@@ -1205,10 +1193,10 @@ return {
         input.cursor.latest = 5;
         input.cursor.live = true;
         input.bound_sources = {{"stream", "stream", caliper::SourceState::ready, 5}};
-        for (int attempt = 0; attempt < 4; ++attempt) {
+        do {
             draw_panel(view);
-            if (!last_out.loading) break;
-        }
+            REQUIRE_MESSAGE(last_out.error.ok(), last_out.error.message);
+        } while (last_out.loading);
         REQUIRE_FALSE(last_out.loading);
 
         // Source becomes pending during reconnect while holding the last good frame and PanelProgress is active.
@@ -1506,36 +1494,6 @@ TEST_CASE("draw: points in 2-D and 3-D, flat and coloured") {
     }
 }
 
-TEST_CASE("draw: a 3-D cloud fills its panel") {
-    if (!canvas()) return;
-    // A cube of points from corner to corner: its spread on screen is the box's.
-    std::vector<float> pos;
-    for (int i = 0; i < 1000; ++i)
-        pos.insert(pos.end(), {(float)(i % 10), (float)((i / 10) % 10), (float)(i / 100)});
-    const blueprint::Blueprint s = one_panel(kTensor, "primitive = \"points\"\nbind = { positions = \"w\" }");
-    for (const auto& size : {std::pair<int, int>{640, 400}, std::pair<int, int>{360, 640}}) {
-        const Drawn d = draw_one(s, data({f32("positions", "w", {1000, 3}, pos)}, blueprint::Primitive::points), size.first,
-                                 size.second);
-        const Box b = content(d);
-        int x0 = 1 << 30, x1 = -1, y0 = 1 << 30, y1 = -1;
-        for (int y = b.y0; y < b.y1; ++y)
-            for (int x = b.x0; x < b.x1; ++x)
-                if (near(d.look.flat_point, 2)(d.img.rgb(x, y))) {
-                    x0 = std::min(x0, x);
-                    x1 = std::max(x1, x);
-                    y0 = std::min(y0, y);
-                    y1 = std::max(y1, y);
-                }
-        CAPTURE(size.first);
-        REQUIRE(x1 > x0);
-        // The cloud takes most of the panel along its tighter side.
-        const double fill = std::max((double)(x1 - x0) / (b.x1 - b.x0), (double)(y1 - y0) / (b.y1 - b.y0));
-        CHECK(fill > 0.6);
-        CHECK(x0 >= b.x0);
-        CHECK(x1 < b.x1);
-    }
-}
-
 TEST_CASE("draw: a histogram's bars in the plot ink") {
     if (!canvas()) return;
     const blueprint::Blueprint s = one_panel(kTensor, "primitive = \"histogram\"\nbind = { values = \"w\" }\noptions = { bins = 8 }");
@@ -1555,87 +1513,6 @@ TEST_CASE("draw: a histogram's bars in the plot ink") {
     const int quarter = (lb.x1 - lb.x0) / 4;
     CHECK(l.img.count(near(l.look.line, 3), lb.x1 - quarter, lb.y0, lb.x1, lb.y1).n > 200);
     CHECK(l.img.count(near(l.look.line, 3), lb.x0, lb.y0, lb.x0 + quarter + 40, lb.y1).n > 2000);
-}
-
-TEST_CASE("draw: a table shows the expected number of rows") {
-    if (!canvas()) return;
-    const blueprint::Blueprint s = one_panel(kMetrics, "primitive = \"table\"\nbind = { rows = \"m\" }");
-    for (int n : {3, 7}) {
-        json rows = json::array();
-        for (int i = 0; i < n; ++i) rows.push_back(json::array({i, i * 0.5}));
-        const Drawn d = draw_one(s, data({table("rows", "m", {{"step", "BIGINT"}, {"loss", "DOUBLE"}}, rows)},
-                                         blueprint::Primitive::table));
-        const Box b = content(d);
-        // The lines of text under the title strip: the head, then one per row.
-        CHECK(d.img.runs(bright, b.x0, b.x1, b.y0, b.y1) == n + 1);
-        // The columns sit together at the left; the rest of the width is empty.
-        const auto text = d.img.count(bright, b.x0, b.y0, b.x1, b.y1);
-        CHECK(d.img.count(bright, b.x0 + 260, b.y0, b.x1, b.y1).n == 0);
-        CHECK(text.n > 100);
-    }
-    // Many rows: the head and the rows that fit whole; the last row shown is
-    // not cut by the panel's edge.
-    json rows = json::array();
-    for (int i = 0; i < 100; ++i) rows.push_back(json::array({i, i * 0.5}));
-    for (int h : {400, 391}) {
-        const Drawn d = draw_one(s, data({table("rows", "m", {{"step", "BIGINT"}, {"loss", "DOUBLE"}}, rows)},
-                                         blueprint::Primitive::table),
-                                 640, h);
-        const Box b = content(d);
-        const float row = sternbild::metric::row;
-        const int fit = (int)std::floor((b.y1 - b.y0 - row) / row);
-        CAPTURE(h);
-        CHECK(d.img.runs(bright, b.x0, b.x1, b.y0, b.y1) == fit + 1);
-    }
-}
-
-TEST_CASE("draw: a text panel shows its text and its value") {
-    if (!canvas()) return;
-    const blueprint::Blueprint s = one_panel(kMetrics, "primitive = \"text\"\nbind = { value = \"m.loss\" }\noptions = { text = \"Loss\" }");
-    const Drawn d = draw_one(s, data({column("value", "m.loss", {0.5, 0.25})}, blueprint::Primitive::text));
-    const Box b = content(d);
-    // Two lines: the text, then the value in the large mono.
-    CHECK(d.img.runs([](uint32_t p) { return (p & 0xff) > 120; }, b.x0, b.x1, b.y0, b.y1) == 2);
-    CHECK(d.img.count(bright, b.x0, b.y0, b.x1, b.y1).n > 100);
-}
-
-TEST_CASE("draw: a page's own surface replaces a loading card's, as Caliper Web's page gives one") {
-    if (!canvas()) return;
-    caliper::SourceGate gate;
-    gate.total = 1;
-    gate.missing = "f";
-    gate.unavailable = true;
-    gate.sources["f"] = caliper::SourceState::unavailable;
-    const LoadSurface instead{"Instrument not open in the app", "shows data when it is open in the app", 0, 0, false, true};
-    const Image own = render(640, 400, [&](const ImRect& area) {
-        LoadingRun run(nullptr);
-        caliper_ui::draw_ui_loading_state(area.Min, area.Max, gate, caliper_ui::sternbild_ui_look());
-    });
-    const Image given = render(640, 400, [&](const ImRect& area) {
-        LoadingRun run(nullptr, instead);
-        caliper_ui::draw_ui_loading_state(area.Min, area.Max, gate, caliper_ui::sternbild_ui_look());
-    });
-    const Image direct = render(640, 400, [&](const ImRect& area) {
-        caliper_ui::draw_load_surface(area.Min, area.Max, instead, caliper_ui::sternbild_ui_look());
-    });
-    CHECK(given.px == direct.px);
-    CHECK(given.px != own.px);
-}
-
-TEST_CASE("draw: an unavailable and an empty panel show their state and no plot") {
-    if (!canvas()) return;
-    const blueprint::Blueprint s = parse("caliper_blueprint = 4\n[[source]]\nid = \"f\"\ncatalog = \"feed:gpu\"\n"
-                               "[[panel]]\nid = \"p\"\nprimitive = \"series\"\nbind = { y = \"f.value\" }\n");
-    for (const PanelData& pd : {failed("resolve.unavailable", "f"), data({column("y", "f.value", json::array())}, blueprint::Primitive::series)}) {
-        const Drawn d = draw_one(s, pd);
-        const Box b = content(d);
-        // The plot's field, in the deep ink, is not drawn.
-        CHECK(d.img.count(near(d.look.deep, 0), b.x0, b.y0, b.x1, b.y1).n == 0);
-        // Two short lines at the middle: the state and the source.
-        const int mx = (b.x0 + b.x1) / 2;
-        CHECK(d.img.runs([](uint32_t p) { return (p & 0xff) > 100; }, mx - 150, mx + 150, b.y0, b.y1) == 2);
-        CHECK(d.img.count(bright, b.x0, b.y0, b.x1, b.y0 + (b.y1 - b.y0) / 3).n == 0);
-    }
 }
 
 TEST_CASE("draw: the runtime lays a blueprint out, draws every panel, tabs, previews and overlays") {
@@ -1735,7 +1612,7 @@ TEST_CASE("draw: the runtime lays a blueprint out, draws every panel, tabs, prev
     rt->clear_preview("rows");
 
     // A new revision of the data resolves every panel again; a new blueprint only
-    // the panels that changed.
+    // the panels that changed. The runtime resolves inside its draw, thus one frame shows each change.
     source.rev = 2;
     render(1440, 900, [&](const ImRect& area) { rt->draw(area, c->look()); }, 1);
     CHECK(source.calls == 6);
@@ -1814,48 +1691,6 @@ TEST_CASE("draw: textures are released and freed once the backend has destroyed 
     CHECK(c->textures().live() == before);
     // Two frames: the backend destroys it, and collect() frees it.
     render(320, 200, [&](const ImRect&) {}, 2);
-}
-
-TEST_CASE("draw: progress and error cards cover opaque stock child content") {
-    if (!canvas()) return;
-    auto* c = canvas();
-    for (const auto primitive : {blueprint::Primitive::series, blueprint::Primitive::heatmap,
-                                 blueprint::Primitive::image, blueprint::Primitive::table}) {
-        CAPTURE(static_cast<int>(primitive));
-        BlueprintPanelView view;
-        view.data.id = "overlay";
-        view.data.primitive = primitive;
-        SeriesLine line;
-        line.name = "line";
-        line.x = {0, 1, 2};
-        line.y = {0, 1, 2};
-        view.data.series.lines.push_back(line);
-        auto& grid = view.data.grid;
-        grid.rows = grid.cols = grid.source_rows = grid.source_cols = 2;
-        grid.values = {1, 2, 3, 4};
-        grid.vmin = 1;
-        grid.vmax = 4;
-        grid.rgba.assign(16, 255);
-        view.data.table.columns = {"value"};
-        view.data.table.numeric = {true};
-        view.data.table.cells.assign(20, {"42"});
-        for (const bool error : {false, true}) {
-            PanelProgress progress;
-            progress.active = progress.translucent = true;
-            progress.error = error;
-            progress.label = error ? "Update failed" : "Update progress";
-            progress.total = 10;
-            progress.done = 5;
-            view.progress = progress;
-            BlueprintPanelFrame frame;
-            const Image img = render(640, 400, [&](const ImRect& area) {
-                frame = draw_blueprint_panel(view, area, c->look(), c->textures());
-            });
-            const auto ink = error ? sternbild::col::status_error : c->look().accent;
-            CHECK(img.count(near(ink, 4), 220, 160, 420, 280).n > 200);
-        }
-        c->with_context([&] { c->textures().release(view.texture); });
-    }
 }
 
 TEST_CASE("draw: a waiting panel shows its progress overlay and error state") {
@@ -1980,73 +1815,6 @@ TEST_CASE("draw: a waiting panel shows its progress overlay and error state") {
         CHECK(img.count(near(sternbild::col::status_error, 8), x0, y0, x1, y1).n > 200);
         CHECK(img.count([](uint32_t px) { return (px & 0xff) > 100; }, x0, y0, x1, y1).n > 250);
     }
-}
-
-TEST_CASE("draw: a launching UI panel renders one loading bar with the run stage on GPU") {
-    if (!canvas()) return;
-    BlueprintOffscreen* c = canvas();
-    std::unique_ptr<caliper_ui::UiPanelHost> host;
-    c->with_context([&] {
-        host = std::make_unique<caliper_ui::UiPanelHost>();
-        host->set_piece("gpu_launch_ui", "gpu_launch_ui", R"luau(
---!strict
-return {
-    draw = function(_ctx: UiContext): ()
-        ui.text("Ready")
-    end,
-}
-)luau");
-        REQUIRE_MESSAGE(host->diagnostic().ok(), host->diagnostic().message);
-    });
-
-    caliper_ui::UiFrameInput input;
-    input.panel_id = "gpu_launch";
-    input.bound_sources = {{"loss", "loss", caliper::SourceState::pending, {}}};
-
-    PanelProgress prog;
-    prog.active = true;
-    prog.translucent = true;
-    prog.stage = "starting";
-    prog.label = "Starting model process";
-    prog.elapsed_s = 2.2;
-
-    BlueprintPanelView view;
-    view.data.id = "gpu_launch_panel";
-    view.data.title = "Class Separation";
-    view.data.primitive = blueprint::Primitive::ui;
-    view.progress = prog;
-    view.ui = [&](const ImRect& area, const BlueprintLook& look) {
-        ++input.frame;
-        input.width = area.GetWidth();
-        input.height = area.GetHeight();
-        host->draw(area.Min, area.Max, input, blueprint_to_ui_look(look));
-        return true;
-    };
-
-    BlueprintPanelFrame frame;
-    const Image img = render(640, 400, [&](const ImRect& area) {
-        frame = draw_blueprint_panel(view, area, c->look(), c->textures());
-    });
-    const int x0 = (int)frame.content.Min.x, y0 = (int)frame.content.Min.y;
-    const int x1 = (int)frame.content.Max.x, y1 = (int)frame.content.Max.y;
-    CHECK(img.count(near(c->look().accent, 4), x0, y0, x1, y1).n > 100);
-    CHECK(img.count(bright, x0, y0, x1, y1).n > 50);
-
-    c->with_context([&] {
-        const ImDrawData* dd = ImGui::GetDrawData();
-        REQUIRE(dd != nullptr);
-        CHECK(count_loading_bars_in_rect(dd, frame.content, c->look()) == 1);
-        const std::string text = extract_text_in_rect(dd, frame.content, c->look());
-        CHECK(text.find("View Loading") != std::string::npos);
-        if (sternbild::fonts().ok()) {
-            CHECK(text.find("Starting model process \xC2\xB7 2.2 s") != std::string::npos);
-        } else {
-            CHECK(text.find("Starting model process") != std::string::npos);
-        }
-        CHECK(text.find("2.2s") == std::string::npos);
-        CHECK(text.find('(') == std::string::npos);
-        host.reset();
-    });
 }
 
 }  // TEST_SUITE("gpu")

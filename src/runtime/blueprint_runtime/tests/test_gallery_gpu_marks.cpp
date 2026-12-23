@@ -21,7 +21,6 @@
 #include <filesystem>
 #include <fstream>
 #include <sstream>
-#include <thread>
 
 #if defined(__APPLE__)
 #include "compute/gfx/metal_backend.h"
@@ -636,10 +635,8 @@ end }
     };
     frame([](ImGuiIO& io) { io.AddMousePosEvent(-100, -100); io.AddMouseButtonEvent(0, false); });
     auto complete_frame = [&] {
-        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
         do {
             frame();
-            REQUIRE(std::chrono::steady_clock::now() < deadline);
         } while (runtime->ui_panel_output("p")->loading);
         REQUIRE_MESSAGE(!runtime->ui_panel_output("p")->empty_state, runtime->ui_panel_output("p")->source_gate.missing);
     };
@@ -647,10 +644,7 @@ end }
     for (int item = 0; item < 2; ++item) {
         const int key = (item + 1) * 10;
         frame([&](ImGuiIO& io) { io.AddMousePosEvent(float(value(item ? "x2" : "x1")), float(value("y"))); });
-        // A ten-second hang guard permits asynchronous GPU completion at any frame rate.
-        const auto hover_deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
-        while (value("hover_key") != key && std::chrono::steady_clock::now() < hover_deadline) {
-            std::this_thread::sleep_for(std::chrono::milliseconds(5));
+        while (value("hover_key") != key) {
             frame();
         }
         CHECK(value("hover_key") == key);
@@ -660,8 +654,7 @@ end }
         CHECK(value("count") == 1);
         CHECK(value(item ? "selected20" : "selected10") == 1);
         CHECK(value(item ? "selected10" : "selected20") == 0);
-        const auto click_deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
-        while (value("hit_key") != key && std::chrono::steady_clock::now() < click_deadline) frame();
+        while (value("hit_key") != key) frame();
         CHECK(value("hit_key") == key);
         CHECK(value("hit_index") == item);
     }

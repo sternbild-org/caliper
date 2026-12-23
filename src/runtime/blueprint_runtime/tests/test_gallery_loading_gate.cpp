@@ -9,7 +9,6 @@
 #include <doctest/doctest.h>
 #include <imgui.h>
 #include <stb_image.h>
-#include <chrono>
 #include <filesystem>
 #include <fstream>
 #include <sstream>
@@ -119,12 +118,9 @@ TEST_CASE("gallery loading gate: complete frames through source arrival and live
         return image;
     };
     auto complete_frame = [&](bool allow_mixed = false) {
-        // The project test policy permits a ten-second hang guard for a missing upload acknowledgment.
-        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
         Image image;
         do {
             image = frame(allow_mixed);
-            REQUIRE(std::chrono::steady_clock::now() < deadline);
         } while (runtime->ui_panel_output("main")->loading);
         return image;
     };
