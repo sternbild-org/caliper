@@ -47,6 +47,8 @@ The folder holds these items:
 
 A managed run ends when its app ends, also after a crash of the app. The next time that Caliper App opens a workspace, it removes the link files and the `api-agent-` files of an app that has ended. The name of each file holds the process ID of that app. If the system gave this ID to another process, the file stays until a later start. The tokens in these files give no right after the app ends.
 
+Do not share one app-data folder between two containers. An app in one container does not see the processes of the other container, thus it can take the files of a running app for the files of an ended app. [Issue #330](https://github.com/sternbild-org/caliper/issues/330) tracks one app for each data folder.
+
 ## Workspace Staging Folder
 
 Caliper uses `instruments/.staging/` inside the workspace for temporary instrument folders. A copy enters the catalog after Caliper publishes both files with one rename. When Caliper renames an instrument, it publishes the new folder before it moves the old folder into staging. An interruption between those moves leaves both instruments readable. To remove an instrument, Caliper moves its folder into staging and deletes it there.
