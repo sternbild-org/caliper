@@ -23,7 +23,7 @@ from conftest import DEVICES, live_views_or_skip
 
 
 @pytest.fixture(scope="module")
-def canvas():
+def canvas(native_window):
     caliper.offscreen(256, 256)
     yield
     caliper.close()
@@ -115,6 +115,7 @@ def test_watch_is_free_when_nothing_is_attached():
 
 
 @pytest.mark.gpu
+@pytest.mark.usefixtures("native_window")
 @pytest.mark.parametrize("device", DEVICES)
 def test_watch_draws_the_gradient_from_a_worker(device):
     from concurrent.futures import ThreadPoolExecutor
