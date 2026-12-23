@@ -10,6 +10,7 @@
 #include "app/pages/recent_workspaces.h"
 #include "app/platform/folder_picker.h"
 #include "app/shell/stderr_line.h"
+#include "app/shell/stop_request.h"
 #include "core/jobs/job_system.h"
 #include "protocol/base/load_log.h"
 #include "protocol/env_gen.h"
@@ -102,7 +103,7 @@ struct CaliperApp::FrameTrace {
     std::uint64_t scene_frames = 0;
 };
 
-void CaliperApp::run(const volatile std::sig_atomic_t& stop_requested) {
+void CaliperApp::run(const caliper_host::StopRequest& stop) {
     FrameTrace trace;
 #ifdef __APPLE__
     std::unique_ptr<caliper_host::DesktopMenu> menu;
@@ -123,7 +124,7 @@ void CaliperApp::run(const volatile std::sig_atomic_t& stop_requested) {
     while (!glfwWindowShouldClose(window_) || loader_->close_processes_for_quit() || recent_updates_pending()) {
         if (exit_after > 0.0 && glfwGetTime() - t0 >= exit_after)
             glfwSetWindowShouldClose(window_, GLFW_TRUE);
-        if (stop_requested) glfwSetWindowShouldClose(window_, GLFW_TRUE);
+        if (stop.requested()) glfwSetWindowShouldClose(window_, GLFW_TRUE);
         if (hidden_) {
             // A safety net: nothing in the app shows the window, but a
             // window that became visible is hidden again at once.
@@ -136,11 +137,12 @@ void CaliperApp::run(const volatile std::sig_atomic_t& stop_requested) {
             trace.current = FrameTrace::FrameTimes{};
             trace.current.top = frame_log_.now_ms();
         }
-        if (page_ == AppPage::Live) {
-            wait_for_live_frame();
+        // No display is certain to pace the frames of a hidden window.
+        if (page_ == AppPage::Live || hidden_) {
+            wait_for_frame_tick();
             if (frame_log_.on()) {
                 trace.current.wait_ms = frame_log_.now_ms() - trace.current.top;
-                trace.current.wait = "live_page_tick";
+                trace.current.wait = hidden_ ? "hidden_window_tick" : "live_page_tick";
             }
         }
         // An attached session: claim and apply the newest completed
@@ -293,11 +295,8 @@ void CaliperApp::run(const volatile std::sig_atomic_t& stop_requested) {
                 trace.current.input_ns = caliper_load::now();
             }
 #endif
-            if (ui_driver_ && (page_ == AppPage::Live || (page_ == AppPage::Blueprint && ui_driver_->blueprint_step())))
-                feed_ui_driver();
-            if (blueprint_ui_ && (page_ == AppPage::Blueprint || page_ == AppPage::Live || page_ == AppPage::Landing ||
-                             page_ == AppPage::Instrument))
-                feed_blueprint_ui();
+            if (ui_driver_) feed_ui_driver();
+            if (blueprint_ui_) feed_blueprint_ui();
         });
         auto zoom = desktop_settings_.zoom();
         zoom_shortcuts(zoom);
@@ -374,6 +373,13 @@ void CaliperApp::run(const volatile std::sig_atomic_t& stop_requested) {
             jobs_tray_.begin_frame(std::move(views), glfwGetTime());
         }
         sync_alive_host();
+
+        const bool draw_live_ui = ui_driver_ && (page_ == AppPage::Live ||
+                                                (page_ == AppPage::Blueprint && ui_driver_->blueprint_step()));
+        if (blueprint_ui_)
+            blueprint_ui_->begin_draw(page_ == AppPage::Blueprint ? "blueprint" :
+                                      page_ == AppPage::Landing ? "landing" :
+                                      page_ == AppPage::Instrument ? "instrument" : "live", *session_);
 
         if (page_ == AppPage::Landing) {
             // The workstation home, identical on every backend. It reads
@@ -687,6 +693,11 @@ void CaliperApp::run(const volatile std::sig_atomic_t& stop_requested) {
             },
             [this](uint64_t t, int status, const std::string& why) { capture_error(t, status, why); });
 
+        // The next input pass must see this draw before a deferred action
+        // or the next drain can change the page or its session.
+        if (draw_live_ui) ui_driver_->finish_draw(live_.core(), live_.controls());
+        if (blueprint_ui_) record_blueprint_ui();
+
         // Deferred Home and Detach of the live page, for the same
         // reason as the instrument teardown below: the views' textures and
         // imports are released only after the frame that drew them has
@@ -801,11 +812,12 @@ std::string CaliperApp::pen_frame(const FrameTrace& trace, int width, int height
 void CaliperApp::start_frame_log() {
     // CALIPER_FRAME_LOG: the columns of each frame's line (kFrameLogHeader), after the frame is
     // rendered. Times are milliseconds of the monotonic clock; frame_ms is the time since the
-    // last frame began, work_ms the time this frame took after its start, wait_ms the live page's
-    // wait for its 60 Hz tick (wait names it), poll_ms the time in glfwPollEvents, drawable_ms the
-    // renderer's wait for the window's drawable and drawable 0 a frame that got none. moves,
-    // buttons, wheel and other count the input events that ImGui handled in this frame, and popup
-    // is 1 while a popup is open, which takes the press that would start a drag elsewhere. The
+    // last frame began, work_ms the time this frame took after its start, wait_ms the wait of the
+    // live page or of a hidden window for the 60 Hz tick (wait names it), poll_ms the time in
+    // glfwPollEvents, drawable_ms the renderer's wait for the window's drawable and drawable 0 a
+    // frame that got none. moves, buttons, wheel and other count the input events that ImGui
+    // handled in this frame, and popup is 1 while a popup is open, which takes the press that
+    // would start a drag elsewhere. The
     // panel columns describe the blueprint page's scene panel that holds a drag, else the one under
     // the pointer: whether it holds a drag, whether a pick waits for its readback, its scene
     // view's frame count, whether it redrew since the last line, its programs' frame count, the

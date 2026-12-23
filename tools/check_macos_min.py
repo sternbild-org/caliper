@@ -20,6 +20,8 @@ import sys
 import tempfile
 import zipfile
 
+# The first word of a Mach-O or universal binary identifies its byte order
+# and layout (mach-o/loader.h and mach-o/fat.h).
 MACHO_MAGICS = {b"\xcf\xfa\xed\xfe", b"\xce\xfa\xed\xfe", b"\xca\xfe\xba\xbe", b"\xfe\xed\xfa\xcf"}
 
 

@@ -101,13 +101,10 @@ endif()
 
 # caliper._netio — the native sender of caliper.serve() (sdk/python/src/_netio.cpp):
 # sockets, the protocol's upgrade checks, encoding and sending on a thread that
-# never takes the GIL. It links only caliper_net (src/protocol/net), no libcaliper;
+# never takes the GIL. It links caliper_net and the device registry, without libcaliper;
 # sdk/python/netio/CMakeLists.txt builds the same module on its own.
 nanobind_add_module(_netio NB_STATIC src/_netio.cpp)
-target_link_libraries(_netio PRIVATE caliper_net)
-if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
-    target_link_libraries(_netio PRIVATE caliper_device ${CMAKE_DL_LIBS})
-endif()
+target_link_libraries(_netio PRIVATE caliper_net caliper_device ${CMAKE_DL_LIBS})
 set_target_properties(_netio PROPERTIES CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON)
 if(APPLE)
     target_link_options(_netio PRIVATE "LINKER:-exported_symbol,_PyInit__netio")

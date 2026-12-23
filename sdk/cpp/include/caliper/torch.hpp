@@ -3,14 +3,14 @@
 //
 // Provides:
 //   - caliper::from_torch(const torch::Tensor&) -> caliper::TensorView
-//     (zero-copy CPU + zero-copy MPS via at::toDLPack, plus lazy CPU staging).
+//     (host pointer, buffer object or device pointer, plus lazy host staging).
 //   - torch::Tensor overloads of show, points, series, histogram, and publish.
 //   - caliper::watch(model[, optimizer], opts) one-line training instrumentation:
 //     forward activation views (<module>.act), optional gradient views
 //     (<module>.<param>.grad), grouped views (weights, activations, gradients),
 //     live:<name> publications, automatic serve(), loss/lr series, live lr
 //     control, pause/step checkpoint at backward end (before optimizer.step()),
-//     torch::mps::commit() GPU sync before programs, and the 3-D `model` scene.
+//     framework queue submission before programs, and the 3-D `model` scene.
 #include <caliper/detail/torch_tensor.hpp>
 #include <torch/csrc/autograd/engine.h>
 
@@ -443,7 +443,7 @@ struct WatchState : public std::enable_shared_from_this<WatchState> {
         }
         if (loss_snap.defined()) {
             try {
-                const double lv = loss_snap.to(torch::kCPU).item<double>();
+                const double lv = loss_snap.to(torch_host()).item<double>();
                 if (std::isfinite(lv)) sess.series(lv, "loss");
             } catch (...) {
             }
@@ -530,7 +530,7 @@ struct WatchState : public std::enable_shared_from_this<WatchState> {
                 try {
                     // Single batched device->CPU transfer for all layers.
                     torch::Tensor stacked =
-                        torch::stack(pending_t).to(torch::kCPU, torch::kFloat64, /*non_blocking=*/false).contiguous();
+                        torch::stack(pending_t).to(torch_host(), torch::kFloat64).contiguous();
                     const double* ptr = stacked.data_ptr<double>();
                     read_vals.assign(ptr, ptr + pending_t.size());
                 } catch (...) {
@@ -913,8 +913,8 @@ inline WatchHandle watch_impl(torch::nn::Module& model, torch::optim::Optimizer*
 
                 // Cache an immutable CPU snapshot for cross-thread subscription reads so pump_thread_
                 // never races with optimizer.step() mutating live parameters.
-                torch::Tensor cpu_snap = flatten_weight_2d(p).to(torch::kCPU, /*non_blocking=*/false).contiguous();
-                if (p.is_cpu()) cpu_snap = cpu_snap.clone();
+                torch::Tensor cpu_snap = flatten_weight_2d(p).to(torch_host()).contiguous();
+                if (cpu_snap.device() == p.device()) cpu_snap = cpu_snap.clone();
                 st->weight_cpu_cache[pname] = from_torch(cpu_snap);
 
                 OfferSource ws;
@@ -1009,10 +1009,8 @@ inline WatchHandle watch_impl(torch::nn::Module& model, torch::optim::Optimizer*
     // reading CALIPER_RUN_LINK_FILE immediately observes them in the initial snapshot.
     if (optimizer != nullptr) {
         sess.enable_programs(true);
-#if defined(__APPLE__)
-        sess.set_pre_program_sync([]() {
-            if (torch::mps::is_available()) torch::mps::commit();
-        });
+#if __has_include(<caliper/detail/torch_submit.hpp>)
+        sess.set_pre_program_sync(detail::submit_torch_writes);
 #endif
         auto& pgroups = optimizer->param_groups();
         if (!pgroups.empty()) {

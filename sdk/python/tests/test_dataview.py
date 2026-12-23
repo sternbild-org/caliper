@@ -27,9 +27,8 @@ import caliper
 from caliper import _dataview as dv
 from caliper import _wire as w
 from caliper._dataview import DataViewError, Offer, SourceSpec
-from conftest import mps_available, requires_mps
+from conftest import DEVICES, requires_mps
 
-DEVICES = ["cpu"] + (["mps"] if mps_available() else [])
 PKG = Path(caliper.__file__).resolve().parent
 
 
@@ -848,6 +847,7 @@ def test_dataview_code_never_reads_back():
     assert _bad_calls(ast.parse((PKG / "_watch.py").read_text())) == []
 
 
+@pytest.mark.gpu
 @requires_mps
 def test_apply_never_waits_for_the_device(fake, mps_hold):
     """Every data view call returns before the native controller releases MPS."""
@@ -880,6 +880,7 @@ def test_apply_never_waits_for_the_device(fake, mps_hold):
     mps_hold(run_all)
 
 
+@pytest.mark.gpu
 @requires_mps
 def test_points_with_cpu_labels_never_wait_for_the_device(mps_hold):
     """plan_points uploads CPU labels for MPS points without waiting behind the
@@ -916,6 +917,7 @@ def test_import_does_not_import_torch():
 # ---------------------------------------------------------------------------
 # timings
 # ---------------------------------------------------------------------------
+@pytest.mark.gpu
 @requires_mps
 def test_apply_timings_on_mps(capsys):
     """Queued cost of apply on the training thread (no sync in the timed region;

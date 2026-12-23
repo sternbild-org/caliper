@@ -68,30 +68,42 @@ enum class DeviceType : uint8_t {
     // END generated device types
 };
 
+namespace detail {
+// The installed sender can inspect a tensor before it loads the optional producer.
+struct DeviceDescriptor {
+    DeviceType type;
+    const char* torch;
+    int dlpack;
+    bool object;
+};
+inline constexpr DeviceDescriptor devices[] = {
+    // BEGIN generated device descriptors
+    {DeviceType::CPU, "cpu", 1, false},
+    {DeviceType::CUDA, "cuda", 2, false},
+    {DeviceType::Metal, "mps", 8, true},
+    // END generated device descriptors
+};
+}  // namespace detail
+
 struct Device {
+    // BEGIN generated device accessors
     DeviceType type = DeviceType::CPU;
     int index = 0;
 
     static Device cpu() noexcept { return Device{DeviceType::CPU, 0}; }
-    static Device metal(int idx = 0) noexcept { return Device{DeviceType::Metal, idx}; }
     static Device cuda(int idx = 0) noexcept { return Device{DeviceType::CUDA, idx}; }
+    static Device metal(int idx = 0) noexcept { return Device{DeviceType::Metal, idx}; }
 
     bool is_cpu() const noexcept { return type == DeviceType::CPU; }
-    bool is_metal() const noexcept { return type == DeviceType::Metal; }
     bool is_cuda() const noexcept { return type == DeviceType::CUDA; }
+    bool is_metal() const noexcept { return type == DeviceType::Metal; }
+    // END generated device accessors
 
-    // The sender can inspect a tensor before the optional producer library loads.
+    bool is_host() const noexcept { return type == Device{}.type; }
+
     bool uses_buffer_object() const noexcept {
-        struct Row { DeviceType kind; bool object; };
-        constexpr Row rows[] = {
-            // BEGIN generated buffer representation
-            {DeviceType::CPU, false},
-            {DeviceType::CUDA, false},
-            {DeviceType::Metal, true},
-            // END generated buffer representation
-        };
-        for (const auto& row : rows)
-            if (row.kind == type) return row.object;
+        for (const auto& row : detail::devices)
+            if (row.type == type) return row.object;
         return false;  // an unknown device cannot supply an object to the producer
     }
 
@@ -106,7 +118,7 @@ struct TensorView {
     DType dtype = DType::F32;
     std::vector<int64_t> shape;
     std::vector<int64_t> strides;            // in elements; empty means C-contiguous
-    Device device = Device::cpu();
+    Device device;
     std::shared_ptr<const void> owner;       // keeps backing storage alive
     std::function<TensorView()> to_cpu;      // optional lazy CPU staging callback for GPU tensors
 
@@ -147,17 +159,17 @@ struct TensorView {
         tv.dtype = dt;
         tv.shape = std::move(shape);
         tv.strides = std::move(strides);
-        tv.device = Device::cpu();
         tv.owner = std::move(owner);
         return tv;
     }
 
-    static TensorView from_metal(void* mtl_buffer, uint64_t byte_offset, DType dt,
+    // BEGIN generated buffer factories
+    static TensorView from_metal(void* buffer, uint64_t byte_offset, DType dt,
                                  std::vector<int64_t> shape, std::vector<int64_t> strides = {},
                                  std::shared_ptr<const void> owner = {},
                                  std::function<TensorView()> to_cpu = {}) {
         TensorView tv;
-        tv.native_handle = mtl_buffer;
+        tv.native_handle = buffer;
         tv.byte_offset = byte_offset;
         tv.dtype = dt;
         tv.shape = std::move(shape);
@@ -167,6 +179,7 @@ struct TensorView {
         tv.to_cpu = std::move(to_cpu);
         return tv;
     }
+    // END generated buffer factories
 
     static TensorView from_vector(const std::vector<float>& v, std::vector<int64_t> shape = {}) {
         if (shape.empty()) shape = {static_cast<int64_t>(v.size())};

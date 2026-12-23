@@ -1,6 +1,8 @@
 """Bounded attribution graph records and fixed device tensor publication."""
 from __future__ import annotations
 
+from .. import _device
+
 from dataclasses import dataclass, field
 import json
 import math
@@ -129,7 +131,7 @@ class Graph:
         completeness_score: float | None = None,
         node_influence: torch.Tensor | None = None,
         tokenizer=None,
-        device="cpu",
+        device=_device.HOST,
         trace_id: str = "trace-1",
         max_nodes: int = LARGE_NODE_CAP,
         max_edges: int = LARGE_EDGE_CAP,
@@ -186,21 +188,21 @@ class Graph:
             raise ValueError(
                 "replacement_score, completeness_score, and node_influence are required when pruned is provided"
             )
-        adj = ct_graph.adjacency_matrix.detach().cpu().float()
-        input_ids = ct_graph.input_tokens.detach().cpu().tolist()
+        adj = ct_graph.adjacency_matrix.detach().to(_device.HOST).float()
+        input_ids = ct_graph.input_tokens.detach().to(_device.HOST).tolist()
         n_tokens = len(input_ids)
         n_layers = int(ct_graph.cfg.n_layers)
         n_logits = len(ct_graph.logit_targets)
-        selected_idx = ct_graph.selected_features.detach().cpu()
-        selected_coords = ct_graph.active_features.detach().cpu()[selected_idx].tolist()
-        raw_acts = ct_graph.activation_values.detach().cpu().float()
+        selected_idx = ct_graph.selected_features.detach().to(_device.HOST)
+        selected_coords = ct_graph.active_features.detach().to(_device.HOST)[selected_idx].tolist()
+        raw_acts = ct_graph.activation_values.detach().to(_device.HOST).float()
         if raw_acts.shape[0] == ct_graph.active_features.shape[0]:
             raw_acts = raw_acts[selected_idx]
         act_vals = raw_acts.tolist()
         n_features = len(selected_coords)
         full_nodes = int(adj.shape[0])
-        infl = node_influence.detach().cpu().float()
-        cum_scores = pruned.cumulative_scores.detach().cpu().float()
+        infl = node_influence.detach().to(_device.HOST).float()
+        cum_scores = pruned.cumulative_scores.detach().to(_device.HOST).float()
 
         tokens = [
             {
@@ -211,7 +213,7 @@ class Graph:
             for pos, tok_id in enumerate(input_ids)
         ]
 
-        logit_probs = ct_graph.logit_probabilities.detach().cpu().float().tolist()
+        logit_probs = ct_graph.logit_probabilities.detach().to(_device.HOST).float().tolist()
         all_nodes: list[dict] = []
         for idx, ((layer, pos, feat), act) in enumerate(zip(selected_coords, act_vals)):
             layer_i, pos_i, feat_i = int(layer), int(pos), int(feat)
@@ -271,10 +273,10 @@ class Graph:
             logit_records.append(rec)
             all_nodes.append(rec)
 
-        keep_mask = pruned.node_mask.detach().cpu().bool().clone()
+        keep_mask = pruned.node_mask.detach().to(_device.HOST).bool().clone()
         raw_kept_nodes = int(keep_mask.sum().item())
         raw_kept_features = int(keep_mask[:n_features].sum().item())
-        edge_mask = pruned.edge_mask.detach().cpu().bool() & (adj != 0) & keep_mask[:, None] & keep_mask[None, :]
+        edge_mask = pruned.edge_mask.detach().to(_device.HOST).bool() & (adj != 0) & keep_mask[:, None] & keep_mask[None, :]
         raw_kept_edges = int(edge_mask.sum().item())
 
         if int(keep_mask.sum().item()) > max_nodes:
@@ -464,7 +466,7 @@ class Tracer:
                 dev = next(model.parameters()).device
                 view = DictionaryView(dictionary, kind=kind, n_model_layers=n_layers, dictionary_id="default", device=dev)
             param = next(model.parameters(), None)
-            dev = param.device if param is not None else torch.device("cpu")
+            dev = param.device if param is not None else torch.device(_device.HOST)
             dt = param.dtype if param is not None and param.is_floating_point() else torch.float32
             backend = Backend(model, tokenizer, view, device=dev, dtype=dt, guard=guard)
         self.backend = backend
