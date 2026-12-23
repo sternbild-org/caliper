@@ -308,6 +308,73 @@ private:
 
 }  // namespace
 
+// The session and a private cursor use the same raw inputs. The cursor and
+// transforms apply after the read. Replacing a document, run or catalog
+// releases all its slots. A late reply cannot populate a replacement slot.
+struct PageInputs {
+    struct Slot {
+        std::uint64_t generation;
+        std::shared_ptr<const PanelInput> data;
+    };
+    std::uint64_t scope = 0;
+    std::uint64_t replies = 0;
+    std::map<std::pair<std::string, std::string>, std::shared_ptr<Slot>> slots;
+
+    static PageInputs& select(std::shared_ptr<PageInputs>& inputs, const Mix& key) {
+        if (!inputs || inputs->scope != key.h) {
+            inputs = std::make_shared<PageInputs>();
+            inputs->scope = key.h;
+        }
+        return *inputs;
+    }
+
+    static std::shared_ptr<const PanelData> resolve(const std::shared_ptr<PageInputs>& inputs, CommandJobs& jobs,
+            const blueprint::Blueprint& bp, const std::string& id, LoaderStore& store, const ResolveLimits& limits,
+            DataSources& sources, const ChainContext& chain) {
+        bool waiting = false;
+        const PanelInputReader read = [&](const std::string& root, const std::string& select, std::uint64_t generation,
+                                     PanelQuery query) -> std::shared_ptr<const PanelInput> {
+            auto& slot = inputs->slots[{root, select}];
+            if (!slot || slot->generation != generation) {
+                slot = std::make_shared<Slot>(Slot{generation, {}});
+                const std::weak_ptr<Slot> target = slot;
+                const std::weak_ptr<PageInputs> page = inputs;
+                auto result = std::make_shared<PanelInput>();
+                auto handle = std::make_shared<LoaderStore>(store.read_handle());
+                jobs.read([target, handle, result, query = std::move(query)](JobControl& control) {
+                    if (!target.expired()) *result = query(*handle, &control);
+                }, [target, page, result](Error error) {
+                    auto owner = page.lock();
+                    auto current = target.lock();
+                    if (!owner || !current) return;
+                    if (error) result->error = std::move(error);
+                    if (!result->error && current->generation != result->generation) {
+                        // The metric moved while the query ran. The next probe reads
+                        // the new generation and makes a new slot for it.
+                        ++owner->replies;
+                        return;
+                    }
+                    current->data = result;
+                    ++owner->replies;
+                });
+            }
+            if (!slot->data) waiting = true;
+            return slot->data;
+        };
+        auto data = resolve_panel(bp, id, store, limits, &sources, &chain, &read);
+        if (waiting) {
+            // A scene can have several entities. Keep every partial result
+            // private until the whole panel is ready.
+            data.slots.clear();
+            data.entities.clear();
+            data.sources.clear();
+            data.error = Error(caliper_codes::kResolveBusy, "The panel data is not ready.", id);
+            data.generation = panel_generation(bp, id, sources, &chain);
+        }
+        return std::make_shared<const PanelData>(std::move(data));
+    }
+};
+
 // What one reading of the shown instrument keeps between frames: the blueprint part of the document
 // that it last read, the data of each panel with the key it was resolved under, so that a panel whose
 // sources, cursor and references did not change is not resolved again, and the last frame with the
@@ -383,6 +450,8 @@ CommandOutput Session::Impl::saved_page_snapshot(const CommandContext& ctx) {
     m.str(workspace_generation);
     m.str(snap.instrument);
     m.u64(revision);
+    auto& inputs = PageInputs::select(saved_inputs, m);
+    m.u64(inputs.replies);
     m.u64(cursor.live);
     m.i64(cursor.step);
     m.u64(page_live);
@@ -394,7 +463,7 @@ CommandOutput Session::Impl::saved_page_snapshot(const CommandContext& ctx) {
         f.workspace_generation = workspace_generation;
         f.catalog_revision = revision;
         for (const blueprint::Panel& p : saved.panels)
-            f.panels.push_back(std::make_shared<const PanelData>(resolve_panel(saved, p.id, *store, options.resolve, &sources, &chain)));
+            f.panels.push_back(PageInputs::resolve(saved_inputs, *jobs, saved, p.id, *store, options.resolve, sources, chain));
         for (const auto& data : f.panels) m.u64(data->generation);
         snap.frame_version = m.hex();
         if (!cursor.live) f.page_step = cursor.step;
@@ -483,6 +552,9 @@ PageRead Session::Impl::read_page(PageSnapshotCache& c, const ShownDocument& sho
     m.str(pb.instrument);
     m.u64(d->id);
     m.u64(revision);
+    Mix input_scope = m;
+    input_scope.str(history.run());
+    auto& inputs = PageInputs::select(page_inputs, input_scope);
     m.u64(retained.h);
     for (const auto& [key, version] : values.version_snapshot()) {
         m.u64(static_cast<std::uint64_t>(key.kind));
@@ -583,6 +655,7 @@ PageRead Session::Impl::read_page(PageSnapshotCache& c, const ShownDocument& sho
     // of each payload that can change with none of them. The frame that the cache holds keeps those
     // payloads alive, thus an equal address is the same payload.
     Mix identity = m;
+    identity.u64(inputs.replies);
     std::vector<std::uint64_t> generations;
     for (const blueprint::Panel& p : bp->panels) {
         generations.push_back(panel_generation(resolved, p.id, sources, &chain));
@@ -618,8 +691,9 @@ PageRead Session::Impl::read_page(PageSnapshotCache& c, const ShownDocument& sho
             return key.h;
         };
         const auto resolve = [&](const std::string& id) {
-            auto data = std::make_shared<const PanelData>(resolve_panel(resolved, id, *store, options.resolve, &sources, &chain));
-            c.panels.insert_or_assign(id, std::make_pair(cache_key(data->generation), data));
+            auto data = PageInputs::resolve(page_inputs, *jobs, resolved, id, *store, options.resolve, sources, chain);
+            if (data->error.code == caliper_codes::kResolveBusy) c.panels.erase(id);
+            else c.panels.insert_or_assign(id, std::make_pair(cache_key(data->generation), data));
             return data;
         };
         std::vector<std::size_t> reused;
@@ -639,7 +713,10 @@ PageRead Session::Impl::read_page(PageSnapshotCache& c, const ShownDocument& sho
                 return generations[i] != panel_generation(resolved, bp->panels[i].id, sources, &chain);
             }))
             for (const auto i : reused) f.panels[i] = resolve(bp->panels[i].id);
-        for (const auto& data : f.panels) m.u64(data->generation);
+        for (const auto& data : f.panels) {
+            m.u64(data->generation);
+            m.u64(data->error.code == caliper_codes::kResolveBusy);
+        }
         if (c.tracks_panels) {
             // A new run or another document replaces the input of each panel: each starts in loading.
             if (c.track_run != run || c.track_document != d->id) {
@@ -702,6 +779,7 @@ std::shared_ptr<const FrameSnapshot> Session::Impl::publish_frame() {
     } else {
         // No instrument shows. The frame and the panel forms of the last one go.
         published_pages.reset();
+        page_inputs.reset();
     }
     const std::uint64_t journal_seq = journal ? journal->last_seq() : 0;
     if (published && published->blueprint == read.blueprint && published->page == read.frame &&

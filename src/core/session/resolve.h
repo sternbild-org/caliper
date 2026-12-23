@@ -54,6 +54,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <list>
 #include <map>
 #include <memory>
@@ -295,6 +296,20 @@ private:
     std::uint64_t reused_ = 0;
 };
 
+// The worker reads one immutable input, before the resolver applies the cursor,
+// transforms and bindings. A frame asks for the result by source and projection.
+// A command without a frame reader runs the same read directly.
+class JobControl;
+struct PanelInput {
+    Error error;
+    TensorData tensor;
+    QueryResult table;
+    std::uint64_t generation = 0;
+};
+using PanelQuery = std::function<PanelInput(LoaderStore&, JobControl*)>;
+using PanelInputReader = std::function<std::shared_ptr<const PanelInput>(
+    const std::string&, const std::string&, std::uint64_t, PanelQuery)>;
+
 // `sources` may be null, and then every served root answers
 // resolve.unavailable.
 // `chain` gives the references their values and the cursor its kept steps
@@ -302,7 +317,7 @@ private:
 // the newest values.
 PanelData resolve_panel(const blueprint::Blueprint& blueprint, std::string_view panel_id, LoaderStore& store,
                         const ResolveLimits& limits = {}, DataSources* sources = nullptr,
-                        const ChainContext* chain = nullptr);
+                        const ChainContext* chain = nullptr, const PanelInputReader* reader = nullptr);
 
 // Resolves a single tensor source by blueprint source ID, bound UI panel slot name,
 // or direct catalog ID (such as "live:eval.input" or "tensor:sample").

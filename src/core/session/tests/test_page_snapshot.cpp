@@ -83,7 +83,15 @@ struct Fixture {
         }
         ok(*s, "blueprint.set_text", {{"text", blueprint::to_toml(parsed.blueprint)}});
     }
+    void finish_reads() {
+        while (s->has_command_jobs()) {
+            s->queue().wait_for_work();
+            s->queue().drain();
+        }
+    }
     PageSnapshot snapshot(json args) {
+        s->publish_frame();
+        finish_reads();
         const json r = ok(*s, "page.snapshot", std::move(args));
         PageSnapshotDecode d = page_snapshot_from_json(json::parse(r.dump()));
         REQUIRE_MESSAGE(d.ok(), d.why);
@@ -509,7 +517,12 @@ TEST_CASE("page.snapshot reads a saved instrument that is not open as panel.data
     Fixture f("page_snapshot_saved");
     ok(*f.s, "state.set", {{"id", "level"}, {"value", 0.75}});
     ok(*f.s, "blueprint.new", {{"title", "Other"}});
-    const PageSnapshot saved = f.snapshot({{"instrument", "run42"}});
+    const auto loading = f.snapshot({{"instrument", "run42"}});
+    REQUIRE(loading.frame);
+    REQUIRE_FALSE(loading.frame->panels.empty());
+    CHECK(loading.frame->panels.front()->error.code == "resolve.busy");
+    f.finish_reads();
+    const PageSnapshot saved = f.snapshot({{"instrument", "run42"}, {"known_frame", loading.frame_version}});
     CHECK_FALSE(saved.open_in_app);
     CHECK(saved.instrument == "run42");
     REQUIRE(saved.blueprint_text);

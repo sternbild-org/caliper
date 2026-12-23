@@ -200,6 +200,13 @@ The catalog, blueprint checks and approval rules read this version without a dat
 The job reads the selected provider and returns the sample in its end event.
 The drain discards a loader sample if the loader catalog changed during the read.
 
+A frame requests a read job for each new table query, stored tensor or metric.
+A read uses its own store handle and needs no resource claim.
+The session and private cursors share the same inputs before the resolver applies the cursor.
+Each reply belongs to one document, run, catalog revision and source generation.
+A later revision cannot use that reply.
+Each panel keeps its previous data during the read or shows the loading bar until the first result.
+
 ### Resource Claims
 
 A resource is a thing that two pieces of work cannot use together.

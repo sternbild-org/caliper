@@ -295,12 +295,20 @@ private:
 // Leave the panel source detached. Only the published frame can supply a ready view.
 const PreparedPanel& prepared_from_frame(BlueprintRuntime& runtime, caliper_builder::Session& session,
                                          const std::string& id) {
-    const auto frame = session.publish_frame();
+    auto frame = session.publish_frame();
     REQUIRE(frame);
     REQUIRE(frame->blueprint);
     REQUIRE(frame->page);
     const auto* shown = caliper_builder::shown_panel(*frame->page, id);
     REQUIRE(shown);
+    while (shown->wait() && shown->wait()->loader_busy) {
+        REQUIRE(session.has_command_jobs());
+        session.queue().wait_for_work();
+        session.queue().drain();
+        frame = session.publish_frame();
+        shown = caliper_builder::shown_panel(*frame->page, id);
+        REQUIRE(shown);
+    }
     REQUIRE(shown->phase() == caliper_builder::ShownPanel::Phase::settled);
     runtime.set_blueprint(frame->blueprint->resolved);
     runtime.set_frame_snapshot(frame->blueprint, frame->page);

@@ -178,6 +178,7 @@ struct PreviewEntry {
     Error conflict;
 };
 
+struct PageInputs;
 struct PageSnapshotCache;   // session_page_snapshot.cpp
 struct PageCursor;
 struct PageRead;
@@ -356,6 +357,7 @@ struct Session::Impl {
     std::shared_ptr<PageSnapshotCache> published_pages;
     std::shared_ptr<const FrameSnapshot> published;
     std::shared_ptr<PageSnapshotCache> page_snapshots;
+    std::shared_ptr<PageInputs> page_inputs, saved_inputs;
     std::function<std::map<std::string, SnapshotNotice>()> page_notices;
     CommandOutput run_cmd(const CommandContext& ctx);
     CommandOutput runner_cmd(const CommandContext& ctx);

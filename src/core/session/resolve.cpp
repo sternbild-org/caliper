@@ -353,8 +353,8 @@ struct HeldEvaluations {
 class PanelResolver {
 public:
     PanelResolver(const blueprint::Blueprint& s, LoaderStore& store, const ResolveLimits& limits, DataSources* sources,
-                  const ChainContext* chain)
-        : blueprint_(s), store_(store), limits_(limits), sources_(sources), chain_(chain ? *chain : ChainContext{}),
+                  const ChainContext* chain, const PanelInputReader* reader)
+        : blueprint_(s), store_(store), limits_(limits), reader_(reader), sources_(sources), chain_(chain ? *chain : ChainContext{}),
           chain_given_(chain != nullptr) {}
 
     PanelData run(std::string_view panel_id) {
@@ -706,7 +706,7 @@ private:
             return Error(caliper_codes::kResolveUnknownColumn,
                          "The source " + data.source + " has no column " + name + ".", data.binding);
         };
-        data.truncated = q->truncated || truncated_.count(chain.path.front()->id) > 0;
+        data.truncated = q->truncated;
         if (*served) data.generation = table_generations_[chain.path.front()->id];
         if (!data.column.empty()) {
             std::size_t c = 0;
@@ -803,9 +803,17 @@ private:
                      std::uint64_t* generation) {
         if (chain.kind == RootKind::served_tensor) return served_tensor_of(chain, steps, out, generation);
         const blueprint::Source& root = *chain.path.front();
-        TensorResult loaded = store_.load_tensor(*root.catalog);
-        if (loaded.error) return loaded.error;
-        out->tensor = std::move(loaded.tensor);
+        auto load = [id = *root.catalog](LoaderStore& store, JobControl*) {
+            auto loaded = store.load_tensor(id);
+            PanelInput input;
+            input.tensor = std::move(loaded.tensor);
+            input.error = std::move(loaded.error);
+            return input;
+        };
+        const auto input = read(root.id, {}, 0, std::move(load));
+        if (!input) return busy(root.id);
+        if (input->error) return input->error;
+        out->tensor = input->tensor;
         *generation = 0;
         return run_steps(steps, 0, *out);
     }
@@ -1008,102 +1016,137 @@ private:
         TensorResult r = apply_transform(rows, along);
         return r.error ? TensorData() : std::move(r.tensor);
     }
+    static Error busy(const std::string& id) {
+        return Error(caliper_codes::kResolveBusy, "The panel data is not ready.", id);
+    }
+
+    std::shared_ptr<const PanelInput> read(const std::string& id, const std::string& projection,
+                                           std::uint64_t generation, PanelQuery query) {
+        if (reader_) return (*reader_)(id, projection, generation, std::move(query));
+        return std::make_shared<const PanelInput>(query(store_, nullptr));
+    }
+
+    static PanelInput table_input(QueryResult q, const ResolveLimits& limits, const std::string& id) {
+        PanelInput input;
+        if (q.error) {
+            Error& err = input.error;
+            err = std::move(q.error);
+            if (err.code.rfind(caliper_codes::kPrefixLoader, 0) == 0 ||
+                err.code.rfind(caliper_codes::kPrefixQuery, 0) == 0) {
+                err.message = "The query of the source " + id + " failed: " + err.message;
+                err.code = err.code == caliper_codes::kQueryTimeout ? caliper_codes::kResolveTimeout
+                                                                    : caliper_codes::kResolveQueryFailed;
+            }
+            err.where = id;
+            return input;
+        }
+        if (!q.columns.empty()) {
+            const auto count = std::max<std::uint64_t>(1, limits.max_cells / q.columns.size());
+            if (q.rows.size() > count) {
+                q.rows.erase(q.rows.begin() + count, q.rows.end());
+                q.truncated = true;
+            }
+        }
+        session_detail::fix_nonfinite(q);
+        input.table = std::move(q);
+        return input;
+    }
+
+    static PanelInput served_table(ServedData data, const ResolveLimits& limits,
+                                   const std::string& id, const std::string& catalog) {
+        PanelInput input;
+        if (data.error) {
+            input.error = std::move(data.error);
+            if (input.error.where.empty()) input.error.where = id;
+        } else if (!data.tabular || !data.rows.is_array()) {
+            input.error = Error(caliper_codes::kResolveNotTabular, "The served source " + catalog + " gave no table.", id);
+        } else {
+            QueryResult q;
+            q.columns = std::move(data.columns);
+            q.rows = std::move(data.rows);
+            q.truncated = data.truncated;
+            input = table_input(std::move(q), limits, id);
+        }
+        input.generation = data.generation;
+        return input;
+    }
+
     Error table_of(const Chain& chain, const QueryResult** out) {
         const blueprint::Source& root = *chain.path.front();
         const auto cached = tables_.find(root.id);
         if (cached != tables_.end()) {
-            *out = &cached->second;
+            *out = &cached->second->table;
             return {};
         }
-        QueryResult q;
-        const std::uint64_t max_rows = std::max<std::uint64_t>(1, limits_.max_rows);
+        std::shared_ptr<const PanelInput> input;
+        const auto max_rows = std::max<std::uint64_t>(1, limits_.max_rows);
         if (chain.kind == RootKind::served_table) {
-            std::shared_ptr<CatalogDataSource> source = sources_->get(chain.catalog_kind);
+            auto source = sources_->get(chain.catalog_kind);
             if (!source)
                 return Error(caliper_codes::kResolveUnavailable,
                              "No data source is registered for the source " + root.id + ".", root.id);
-            ServedRequest request;
-            request.max_rows = std::max<std::uint64_t>(1, limits_.max_rows);
-            request.max_cells = std::max<std::uint64_t>(1, limits_.max_cells);
-            request.max_bytes = limits_.max_tensor_bytes;
-            ServedData data = sources_->read(*root.catalog, request);
-            if (data.error) {
-                Error err = data.error;
-                if (err.where.empty()) err.where = root.id;
-                return err;
-            }
-            if (!data.tabular || !data.rows.is_array())
-                return Error(caliper_codes::kResolveNotTabular,
-                             "The served source " + *root.catalog + " gave no table.", root.id);
-            q.columns = std::move(data.columns);
-            q.rows = std::move(data.rows);
-            q.truncated = data.truncated;
-            table_generations_[root.id] = data.generation;
-        } else if (chain.kind == RootKind::table) {
-            LoaderStore::SourceGet got = store_.describe(*root.catalog);
-            if (got.error)
-                return Error(caliper_codes::kResolveUnknownSource,
-                             "The catalog has no table " + *root.catalog + "; import the file or run its loader.",
-                             root.id);
-            if (got.source.kind != "table")
-                return Error(caliper_codes::kResolveNotTabular,
-                             "The catalog source " + *root.catalog + " is not a table.", root.id);
-            std::string select;
-            std::size_t ncols = got.source.columns ? got.source.columns->size() : 1;
-            if (whole_.count(root.id) || !needed_.count(root.id)) {
-                select = "*";
+            const ServedRequest request{max_rows, std::max<std::uint64_t>(1, limits_.max_cells), limits_.max_tensor_bytes};
+            if (reader_ && chain.catalog_kind == CatalogKind::metric) {
+                input = read(root.id, {}, sources_->generation(*root.catalog),
+                    [source, request, id = root.id, catalog = *root.catalog, limits = limits_](LoaderStore&, JobControl*) {
+                        return served_table(source->read(catalog, request), limits, id, catalog);
+                    });
             } else {
+                input = std::make_shared<const PanelInput>(
+                    served_table(sources_->read(*root.catalog, request), limits_, root.id, *root.catalog));
+            }
+            if (input) table_generations_[root.id] = input->generation;
+        } else {
+            std::string select;
+            std::size_t ncols = 0;
+            if (chain.kind == RootKind::table && !whole_.count(root.id) && needed_.count(root.id)) {
                 for (const auto& c : needed_[root.id]) {
                     if (!select.empty()) select += ", ";
                     select += quote_sql_identifier(c);
+                    ++ncols;
                 }
-                ncols = needed_[root.id].size();
             }
-            const std::uint64_t rows = std::max<std::uint64_t>(
-                1, std::min<std::uint64_t>(max_rows, limits_.max_cells / std::max<std::size_t>(1, ncols)));
-            q = store_.query("SELECT " + select + " FROM " + quote_sql_identifier(got.source.name), rows,
-                             limits_.query_timeout_ms);
-        } else {
-            q = store_.query(*root.sql, max_rows, limits_.query_timeout_ms);
+            input = read(root.id, select, 0, [id = root.id, catalog = root.catalog, sql = root.sql, select, ncols,
+                                               max_rows, limits = limits_](LoaderStore& store, JobControl* control) {
+                if (sql) return table_input(store.query(*sql, max_rows, limits.query_timeout_ms, 0, control), limits, id);
+                const auto got = store.describe(*catalog);
+                PanelInput result;
+                if (got.error) {
+                    result.error = Error(caliper_codes::kResolveUnknownSource,
+                                         "The catalog has no table " + *catalog + "; import the file or run its loader.", id);
+                    return result;
+                }
+                if (got.source.kind != "table") {
+                    result.error = Error(caliper_codes::kResolveNotTabular,
+                                         "The catalog source " + *catalog + " is not a table.", id);
+                    return result;
+                }
+                const auto columns = ncols ? ncols : got.source.columns ? got.source.columns->size() : 1;
+                const auto rows = std::max<std::uint64_t>(
+                    1, std::min<std::uint64_t>(max_rows, limits.max_cells / std::max<std::size_t>(1, columns)));
+                const auto query = "SELECT " + (select.empty() ? "*" : select) + " FROM " + quote_sql_identifier(got.source.name);
+                return table_input(store.query(query, rows, limits.query_timeout_ms, 0, control), limits, id);
+            });
         }
-        if (q.error) {
-            Error err = q.error;
-            if (err.code.rfind(caliper_codes::kPrefixLoader, 0) == 0 ||
-                err.code.rfind(caliper_codes::kPrefixQuery, 0) == 0) {
-                err.message = "The query of the source " + root.id + " failed: " + err.message;
-                err.code = err.code == caliper_codes::kQueryTimeout ? caliper_codes::kResolveTimeout
-                                                                    : caliper_codes::kResolveQueryFailed;
-            }
-            err.where = root.id;
-            return err;
-        }
-        if (!q.columns.empty()) {
-            const std::uint64_t max_rows_by_cells = std::max<std::uint64_t>(1, limits_.max_cells / q.columns.size());
-            if (q.rows.size() > max_rows_by_cells) {
-                json kept = json::array();
-                for (std::size_t r = 0; r < max_rows_by_cells; ++r) kept.push_back(std::move(q.rows[r]));
-                q.rows = std::move(kept);
-                truncated_.insert(root.id);
-            }
-        }
-        session_detail::fix_nonfinite(q);
-        auto [it, inserted] = tables_.emplace(root.id, std::move(q));
-        *out = &it->second;
+        if (!input) return busy(root.id);
+        if (input->error) return input->error;
+        *out = &input->table;
+        tables_.emplace(root.id, std::move(input));
         return {};
     }
 
     const blueprint::Blueprint& blueprint_;
     LoaderStore& store_;
     const ResolveLimits& limits_;
+    const PanelInputReader* reader_;
     DataSources* sources_ = nullptr;
     ChainContext chain_;
     HeldEvaluations held_;
     bool chain_given_ = false;   // a caller's context, not the default one
     std::map<std::string, std::set<std::string>> needed_;  // by tabular root
     std::set<std::string> whole_;                          // tabular roots read whole
-    std::set<std::string> truncated_;                      // cut at max_cells here
     std::map<std::string, std::pair<ChainValue, std::uint64_t>> values_;  // by bound source, with its generation
-    std::map<std::string, QueryResult> tables_;            // by tabular root
+    std::map<std::string, std::shared_ptr<const PanelInput>> tables_;            // by tabular root
     std::map<std::string, std::uint64_t> table_generations_;  // by served tabular root
 };
 
@@ -1141,9 +1184,10 @@ std::uint64_t panel_generation(const blueprint::Blueprint& s, std::string_view p
 }
 
 PanelData resolve_panel(const blueprint::Blueprint& s, std::string_view panel_id, LoaderStore& store,
-                        const ResolveLimits& limits, DataSources* sources, const ChainContext* chain) {
+                        const ResolveLimits& limits, DataSources* sources, const ChainContext* chain,
+                        const PanelInputReader* reader) {
     try {
-        PanelResolver r(s, store, limits, sources, chain);
+        PanelResolver r(s, store, limits, sources, chain, reader);
         return r.run(panel_id);
     } catch (const std::exception& e) {
         PanelData out;
@@ -1201,7 +1245,7 @@ TensorResult resolve_source_tensor(const blueprint::Blueprint* blueprint, std::s
                 }
             }
             if (!source_id.empty()) {
-                PanelResolver r(*blueprint, *store, limits, sources, chain);
+                PanelResolver r(*blueprint, *store, limits, sources, chain, nullptr);
                 return r.run_source(source_id);
             }
         }

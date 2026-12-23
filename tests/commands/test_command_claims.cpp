@@ -5,6 +5,8 @@
 // the worker.
 #include "core/session/tests/helpers.h"
 #include <core/session/frame_snapshot.h>
+#include <core/session/shown_panel.h>
+#include "../support/builder/panel.h"
 
 #include <deque>
 #include <functional>
@@ -205,6 +207,70 @@ TEST_CASE("an undo of an import is a job that holds the history until its reply"
         CHECK(bench.session->store().sources().size() == 1);
         CHECK(bench.history().at("undo").size() == 1);
     }
+}
+
+TEST_CASE("the frame and page.snapshot discard a panel read after its input changes") {
+    Bench bench("frame-query");
+    auto& s = *bench.session;
+    using Phase = ShownPanel::Phase;
+    session_test::ok(s, "blueprint.new");
+    session_test::ok(s, "source.add", {{"id", "points"}, {"sql", "SELECT 1 AS x"}});
+    session_test::ok(s, "panel.create", caliper_test::panel_args("p", "table", {{"rows", "points"}}));
+    const auto first = s.publish_frame();
+    REQUIRE(first->page);
+    REQUIRE(first->page->shown.size() == 1);
+    CHECK(first->page->shown.front()->phase() == Phase::loading);
+    REQUIRE(bench.legs.size() == 1);
+    CHECK(bench.submit("catalog.list").ok);
+    CHECK(s.publish_frame()->page == first->page);
+    auto page = [&] {
+        const auto answer = page_snapshot_from_json(session_test::ok(s, "page.snapshot"));
+        REQUIRE_MESSAGE(answer.ok(), answer.why);
+        REQUIRE(answer.snapshot.frame);
+        REQUIRE(answer.snapshot.frame->shown.size() == 1);
+        return answer.snapshot.frame->shown.front();
+    };
+    CHECK(page()->phase() == Phase::loading);
+    // Change the input after the query, before the drain can adopt its reply.
+    auto stale = std::move(bench.legs.front());
+    bench.legs.pop_front();
+    CommandInvocation edit;
+    edit.name = "source.patch";
+    edit.origin = CommandOrigin::ui;
+    edit.args = {{"id", "points"}, {"patch", {{"sql", "SELECT 2 AS x"}}}};
+    auto edited = s.queue().submit(std::move(edit));
+    stale();
+    s.queue().drain();
+    REQUIRE(edited.get().ok);
+    const auto changed = s.publish_frame();
+    CHECK(changed->page->shown.front()->phase() == Phase::loading);
+    CHECK(page()->phase() == Phase::loading);
+    REQUIRE(bench.legs.size() == 1);
+    bench.run_leg();
+    const auto settled = s.publish_frame();
+    const auto& panel = settled->page->shown.front();
+    REQUIRE(panel->phase() == Phase::settled);
+    REQUIRE(panel->data());
+    REQUIRE(panel->data()->slots.size() == 1);
+    CHECK(panel->data()->slots.front().values == json::array({json::array({2})}));
+    const auto remote = page();
+    REQUIRE(remote->data());
+    CHECK(remote->data()->generation == panel->data()->generation);
+    CHECK(remote->data()->slots.front().values == panel->data()->slots.front().values);
+    CHECK(s.frame_snapshot()->page == settled->page);
+    CHECK(bench.legs.empty());
+    CHECK_FALSE(s.has_command_jobs());
+
+    session_test::ok(s, "source.patch", {{"id", "points"}, {"patch", {{"sql", "SELECT 3 AS x"}}}});
+    const auto held = s.publish_frame();
+    CHECK(held->page->shown.front()->phase() == Phase::held);
+    CHECK(held->page->shown.front()->data() == panel->data());
+    CHECK(page()->phase() == Phase::held);
+    REQUIRE(bench.legs.size() == 1);
+    // Shutdown withdraws an unread input. A late executor has no claim on the session.
+    bench.session.reset();
+    bench.legs.front()();
+    CHECK(panel->data()->slots.front().values == json::array({json::array({2})}));
 }
 
 TEST_CASE("the session publishes a frame while a catalog sample waits on the worker") {
