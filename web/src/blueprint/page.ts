@@ -351,10 +351,9 @@ export class BlueprintPage {
     if (!handle) {
       handle = await this.mount();
       if (this.reads.signal.aborted || !handle) return;
-    } else if (handle.snapshotRequest() !== body) {
-      // A newer view of the cursor needs its own snapshot.
-      return;
     }
+    // The page can have moved its cursor since the request. The reply is still the newest complete data, with its own
+    // step, and the next request asks for the new position.
     const took = handle.applySnapshot(text);
     const info = handle.pageInfo();
     if (!took || !info?.hasBlueprint) {

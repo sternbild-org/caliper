@@ -211,7 +211,8 @@ export function waitForBlueprintDraw(page: Page, request: {
           const ui = state.uiPieces?.[id];
           // An error, Stop or an empty panel ends the piece without a publication.
           if (ui?.errorCard || ui?.stopped || ui?.emptyState) throw new Error(`${id}: ${ui.message || ui.state}`);
-          if (!ui?.published || ui.partialFrame || ui.frames === previous[id]?.frames) complete = false;
+          // A held mark says that the piece still draws an earlier snapshot.
+          if (!ui?.published || ui.partialFrame || ui.heldMark || ui.frames === previous[id]?.frames) complete = false;
         }
         if (complete) return app;
         previous = state.uiPieces ?? {};

@@ -5,10 +5,10 @@ import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import {
-  mockApp, openBlueprint, panelData, snapshot, tensorSlot, VIEWS_FILES, waitForBlueprintDraw, WASM,
+  f64, mockApp, openBlueprint, panelData, snapshot, tensorSlot, VIEWS_FILES, waitForBlueprintDraw, WASM,
   type Json, type MockApp,
 } from './blueprint-mock.js';
-import { attachUiPiece } from './ui-snapshot.js';
+import { attachUiPiece, bindUiFixtureSlots } from './ui-snapshot.js';
 import { REPO } from '../../tests/support/browser/util.js';
 
 const FIXTURE = path.join(REPO, 'tests', 'interface', 'draw_parity', 'dashboard');
@@ -53,7 +53,7 @@ function onlyReads(app: MockApp): void {
 }
 
 async function openProgramPage(
-  page: Page, instrument: string, reply: (args: Json) => Json, width: number, height: number,
+  page: Page, instrument: string, reply: (args: Json) => Json | Promise<Json>, width: number, height: number,
 ): Promise<MockApp> {
   const app: MockApp = { snapshots: { [instrument]: reply }, requests: [] };
   await mockApp(page, app, WASM);
@@ -546,12 +546,14 @@ function probeReply(instrument: string, blueprint: Json, states: Json, history: 
   const steps = history.resources.map((resource) => resource.step);
   const first = steps[0];
   const latest = steps[steps.length - 1];
-  const at = args.cursor_step ?? (args.cursor_step === null || history.live ? latest : history.step);
+  // The app keeps the page cursor within its kept steps (session_page_snapshot.cpp).
+  const pageStep = typeof args.cursor_step === 'number' ? Math.min(Math.max(args.cursor_step, first), latest) : args.cursor_step;
+  const at = pageStep ?? (pageStep === null || history.live ? latest : history.step);
   return unchangedParts(snapshot(instrument, blueprint, {
     frame_version: `${history.version}:${args.cursor_step === undefined ? 'follow' : args.cursor_step}`,
     frame: {
       panels: blueprint.panel.map((panel: Json) => panelData(panel.id, panel.primitive)),
-      states, run: history.run, page_step: args.cursor_step,
+      states, run: history.run, page_step: pageStep,
       cursor: { step: history.step, first, latest, live: history.live, playing: false, speed: 10 },
       kept_steps: stepRuns(steps), resources: [resourceAt('probe/swatch', history.resources, at, keep)],
     },
@@ -1037,9 +1039,9 @@ return { draw = draw }
   history.resources = history.resources.slice(1);
   history.version = 'evicted';
   await checkCursor(20, false, false, 'snapshot');
-  expect(app.requests.slice(beforeEviction).some(
+  await expect.poll(() => app.requests.slice(beforeEviction).some(
     (request) => request.name === 'page.snapshot' && request.args.cursor_step === 20,
-  )).toBe(true);
+  ), { timeout: 0 }).toBe(true);
 
   await clickUiWidget(page, 'scrubber', 'Follow Live');
   await checkCursor(30, true, false, 'snapshot');
@@ -1303,7 +1305,7 @@ return { draw = draw }
       if (ui && state.frames !== frames.at(-1)?.frame) {
         const program = state.programs.find((entry: Json) => entry.id === 'probe');
         frames.push({ frame: state.frames, cursor: state.cursor.step, state: ui.state, shown: ui.shownStep,
-          partial: ui.partialFrame, held: ui.keptLastGoodFrame, resource: program?.draw?.resource_step ?? null });
+          partial: ui.partialFrame, held: ui.heldMark, resource: program?.draw?.resource_step ?? null });
       }
       pending = requestAnimationFrame(sample);
     });
@@ -1353,4 +1355,184 @@ return { draw = draw }
   expect(finalUi.commandsQueued).toBe(0);
   onlyReads(app);
   expect(pageErrors).toEqual([]);
+});
+
+// The page moves its own cursor with the pointer, and the data follows with the replies. The replies wait for events of
+// this test, so that the order of the pointer and the replies is the same in each run.
+test('a drag of the step slider follows the pointer through normal, late and withheld replies', async ({ page }) => {
+  test.setTimeout(0);
+  const retainedSteps = Array.from({ length: 51 }, (_, i) => i + 1);
+  const drawManifest = { ...CHANNEL_PROBE_MANIFEST,
+    resources: CHANNEL_PROBE_MANIFEST.resources.map((resource) => ({ ...resource, keep: retainedSteps.length })),
+  };
+  // The script keeps a value for each step of the cursor, as a chart that keeps its curve does.
+  const uiScript = `--!strict
+local kept, kept_step = -1, -1
+local function draw(ctx: UiContext): ()
+    local cur = cursor.get()
+    local value = sources.tensor("value")
+    local data = if value then value.values[1] else -1
+    if cur.step ~= kept_step then kept, kept_step = data, cur.step end
+    ui.set_next_width(500)
+    local step, changed = ui.slider_int("##step", cur.step, 1, 51)
+    if changed then cursor.set(step) end
+    ui.small_button(string.format("Data %d Label %d Cursor %d Kept %d Handle %d", data, ctx.step or -1, cur.step, kept, step))
+    if scene.begin("shader_vp", 320, 200, { interactive = false, program = "probe" }) then
+        scene.finish()
+    end
+end
+return { draw = draw }
+`;
+  const instId = 'ui_step_slider';
+  const blueprint: Json = {
+    caliper_blueprint: 4,
+    instrument: { title: 'Step Slider' },
+    panel: [{ id: 'scrub', primitive: 'ui', title: 'Scrub' }],
+    layout: 'scrub',
+  };
+  bindUiFixtureSlots(blueprint, 'scrub', ['value']);
+  attachUiPiece(blueprint, 'scrub', uiScript);
+  attachDrawProbe(blueprint, 'scrub', { gain: 1, invert: 0 }, drawManifest);
+  const history: ProbeHistory = {
+    version: 'slider', run: 'slider-run', step: 40, live: false,
+    resources: retainedSteps.map((step) => swatchResource(step, [step / 51, 0, 0, 1])),
+  };
+
+  // Each reply waits for this number of later pointer moves, or for the release of the pointer.
+  let waitMoves = 0;
+  let moves = 0;
+  let open = 0;
+  let inFlight = 0;
+  const waiting: { moves: number; go: () => void }[] = [];
+  const letGo = (all = false) => {
+    for (let i = waiting.length - 1; i >= 0; i--) if (all || waiting[i].moves <= moves) waiting.splice(i, 1)[0].go();
+  };
+  const replied: number[] = [];
+  const app = await openProgramPage(page, instId, async (args) => {
+    inFlight = Math.max(inFlight, ++open);
+    if (waitMoves > 0) await new Promise<void>((go) => { waiting.push({ moves: moves + waitMoves, go }); });
+    open--;
+    const reply = probeReply(instId, blueprint, {}, history, args, retainedSteps.length);
+    const step = args.cursor_step ?? history.step;
+    if (reply.result.frame) {
+      replied.push(step);
+      reply.result.frame.panels = [panelData('scrub', 'ui', [tensorSlot('value', 'value', f64([step]))], {
+        generation: step, sources: [{ source: 'value', slot: 'value', state: 'ready', on_demand: false, step }],
+      })];
+    }
+    return reply;
+  }, 640, 480);
+  await readyPrograms(page, ['probe'], ['scrub']);
+
+  const observer = await page.evaluateHandle(() => {
+    type Frame = { frame: number; script: number; cursor: number; shown: number; drawn: number[]; swatch: number; mark: boolean; partial: boolean };
+    const frames: Frame[] = [];
+    const pixel = document.createElement('canvas').getContext('2d', { willReadFrequently: true })!;
+    // The red of the left half of the scene is 5 for each step.
+    const swatch = (rect: number[]) => {
+      const canvas = document.querySelector('canvas')!;
+      const bounds = canvas.getBoundingClientRect();
+      pixel.drawImage(canvas, (rect[0] + rect[2] / 4) * canvas.width / bounds.width, (rect[1] + rect[3] / 2) * canvas.height / bounds.height,
+        1, 1, 0, 0, 1, 1);
+      return Math.round(pixel.getImageData(0, 0, 1, 1).data[0] / 5);
+    };
+    let pending = requestAnimationFrame(function sample() {
+      const state = (window as any).caliperBlueprint.debugState().page;
+      const ui = state.uiPieces?.scrub;
+      const drawn = ui?.widgets.find((widget: Json) => widget.label.startsWith('Data '))?.label.match(/-?\d+/g).map(Number);
+      if (drawn && state.frames !== frames.at(-1)?.frame)
+        frames.push({ frame: state.frames, script: ui.frames, cursor: state.cursor.step, shown: ui.shownStep, drawn,
+          swatch: swatch(ui.widgets.find((widget: Json) => widget.kind === 'scene').rect), mark: ui.heldMark, partial: ui.partialFrame });
+      pending = requestAnimationFrame(sample);
+    });
+    return { frames, stop: () => cancelAnimationFrame(pending) };
+  });
+  const slider = await page.evaluate(() => {
+    const [x, y, w, h] = (window as any).caliperBlueprint.debugState().page.uiPieces.scrub.widgets
+      .find((widget: Json) => widget.label === '##step').rect;
+    return { x, y: y + h / 2, w };
+  });
+  // SliderBehaviorT of Dear ImGui: a padding of 2, and a grab of one value of the track or of GrabMinSize (8).
+  const grab = Math.max((slider.w - 4) / retainedSteps.length, 8);
+  const at = (step: number) => slider.x + 2 + grab / 2 + (slider.w - 4 - grab) * (step - 1) / (retainedSteps.length - 1);
+  // A script frame that started before the move can still end after it. The frames after that one have read the move.
+  const moveTo = async (step: number, title: string) => {
+    const before = await observer.evaluate(({ frames }) => frames.at(-1)!.script);
+    await page.mouse.move(at(step), slider.y);
+    moves++;
+    letGo();
+    const seen = await page.waitForFunction(({ observed, step, before }) => {
+      const drawn = observed.frames.filter((frame) => frame.script > before).map((frame) => frame.drawn[4]);
+      return (drawn.includes(step) || observed.frames.at(-1)!.script > before + 3) && drawn;
+    }, { observed: observer, step, before }, { timeout: 0 });
+    expect(await seen.jsonValue(), `${title}: handle after the move to step ${step}`).toContain(step);
+  };
+
+  const release = async (step: number) => {
+    await page.mouse.up();
+    waitMoves = 0;
+    letGo(true);
+    await page.waitForFunction(({ observed, step }) => {
+      const last = observed.frames.at(-1)!;
+      return last.shown === step && last.cursor === step && last.drawn.every((drawn) => drawn === step) && !last.mark;
+    }, { observed: observer, step }, { timeout: 0 });
+  };
+
+  try {
+    const from = history.step;
+    for (const [name, wait] of [['normal', 0], ['late', 3], ['withheld', Infinity]] as const) {
+      for (const [to, stride] of [[from - 24, -2], [from, 2]]) {
+        const start = to < from ? from : from - 24;
+        const title = `${name} replies, step ${start} to ${to}`;
+        const begin = await observer.evaluate(({ frames }) => frames.length);
+        const asked = replied.length;
+        await page.mouse.move(at(start), slider.y);
+        await page.mouse.down();
+        waitMoves = wait;
+        for (let step = start + stride; stride < 0 ? step >= to : step <= to; step += stride) {
+          // The handle is at the pointer before the next move, also while the reply waits.
+          await moveTo(step, title);
+        }
+        await release(to);
+
+        const frames = await observer.evaluate(({ frames }, begin) => frames.slice(begin), begin);
+        const shown: number[] = [];
+        let handle = start;
+        for (const frame of frames) {
+          const [data, label, cursor, kept, drawnHandle] = frame.drawn;
+          expect([data, label, cursor, kept, frame.swatch, frame.partial], `${title}: frame ${frame.frame}`)
+            .toEqual([frame.shown, frame.shown, frame.shown, frame.shown, frame.shown, false]);
+          // The frame that moves the handle is drawn before the page asks for the new step.
+          expect(frame.mark || drawnHandle === data || drawnHandle !== handle, `${title}: frame ${frame.frame} states its step`).toBe(true);
+          handle = drawnHandle;
+          if (shown.at(-1) !== data) shown.push(data);
+        }
+        // The panel shows the replies in the order of their requests.
+        const order = [start, ...replied.slice(asked)];
+        let place = 0;
+        for (const step of shown) {
+          place = order.indexOf(step, place);
+          expect(place, `${title}: step ${step} of ${shown} in the order of the requests ${order}`).toBeGreaterThanOrEqual(0);
+        }
+        if (name === 'withheld') expect(shown.length, `${title}: ${shown}`).toBeLessThanOrEqual(3);
+        else expect(shown.length, `${title}: ${shown}`).toBeGreaterThan(3);
+      }
+    }
+    // This run keeps each third step only. The slider ends at the step of the data, and not at its own step.
+    history.version = 'spaced';
+    history.resources = history.resources.filter(({ step }) => step % 3 === 1);
+    await page.waitForFunction((count) => (window as any).caliperBlueprint.debugState().page.cursor.keptSteps.length === count,
+      history.resources.length, { timeout: 0 });
+    await page.mouse.move(at(from), slider.y);
+    await page.mouse.down();
+    waitMoves = Infinity;
+    await moveTo(20, 'spaced steps');
+    await release(19);
+  } finally {
+    letGo(true);
+    await observer.evaluate(({ stop }) => stop());
+    await observer.dispose();
+  }
+  expect(inFlight, 'snapshot requests in flight').toBe(1);
+  onlyReads(app);
 });
