@@ -313,6 +313,40 @@ const PreparedPanel& prepared_from_frame(BlueprintRuntime& runtime, caliper_buil
 
 }  // namespace
 
+TEST_CASE("a scene sends the hit from the displayed frame through the command queue") {
+    const std::string root = fresh_dir("frame-scene");
+    auto session = dashboard_workspace(root + "/workspace", root);
+    ok(*session, "panel.create", caliper_test::panel_args("world", "scene", {{"scene", "live:model"}}));
+    BlueprintTextures textures;
+    BlueprintRuntime runtime(textures);
+    CHECK(prepared_from_frame(runtime, *session, "world").scene == "model");
+    const auto frame = session->publish_frame();
+    std::vector<caliper_builder::CommandInvocation> commands;
+    BlueprintLiveHost host;
+    host.frame = frame->page.get();
+    host.commands = &commands;
+    caliper_builder::Event hit;
+    hit.kind = caliper_builder::EventKind::pick;
+    hit.view = "model";
+    hit.fields = {{"entity", "dots"}, {"index", 4}, {"position", {3.5, 4.5, 5.5}}};
+    record_blueprint_pick("world", hit, host);
+    REQUIRE(commands.size() == 1);
+    CHECK(commands.front().name == "selection.input");
+    CHECK(commands.front().origin == caliper_builder::CommandOrigin::ui);
+    CHECK(commands.front().args.at("view") == "model");
+    CHECK(commands.front().args.at("fields") == hit.fields);
+    ok(*session, commands.front().name, commands.front().args);
+    CHECK(frame->page->picks.empty());
+    const auto next = session->publish_frame();
+    const auto& pick = next->page->picks.at("world");
+    CHECK(pick.index == 4);
+    REQUIRE(pick.position);
+    CHECK((*pick.position)[2] == 5.5);
+    ok(*session, "selection.input", {{"panel", "world"}, {"kind", "select"}, {"fields", {{"entities", json::array()}}}});
+    CHECK(session->publish_frame()->page->picks.empty());
+    CHECK(pick.index == 4);
+}
+
 TEST_CASE("the runtime prepares the image from the published tensor") {
     const std::string root = fresh_dir("frame-image");
     auto session = dashboard_workspace(root + "/workspace", root);

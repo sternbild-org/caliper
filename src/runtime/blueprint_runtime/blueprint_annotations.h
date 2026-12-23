@@ -48,7 +48,7 @@ void draw_panel_overlays(const caliper_builder::blueprint::Panel& panel, const I
 // pick) is left out. The runtime maps them through the scene's data box
 // (apply_annotation_marks() in blueprint_prepare.h).
 std::vector<SceneAnnotationMark> scene_annotation_marks(const caliper_builder::blueprint::Panel& panel,
-                                                        const BlueprintLiveHost& host);
+                                                        const AnnotationInput& host);
 
 // The value of each field of a bound text, by name.
 std::map<std::string, nlohmann::json> blueprint_bound_text_values(const caliper_builder::blueprint::BoundText& text,

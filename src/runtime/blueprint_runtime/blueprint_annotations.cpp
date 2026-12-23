@@ -396,7 +396,7 @@ void draw_panel_overlays(const blueprint::Panel& panel, const ImRect& content, c
     (void)host;
 }
 
-std::vector<SceneAnnotationMark> scene_annotation_marks(const blueprint::Panel& panel, const BlueprintLiveHost& host) {
+std::vector<SceneAnnotationMark> scene_annotation_marks(const blueprint::Panel& panel, const AnnotationInput& host) {
     std::vector<SceneAnnotationMark> out;
     for (const blueprint::Annotation& a : panel.annotations) {
         SceneAnnotationMark m;

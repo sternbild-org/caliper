@@ -468,63 +468,18 @@ cb::CommandResult apply_local_control(const cb::CommandInvocation& command, cb::
 }
 
 void record_blueprint_pick(const std::string& panel, const caliper_builder::Event& pick, BlueprintLiveHost& host) {
-    if (!host.values) return;
-    // The pick's fields: the event's `fields` when the panel gave them, else
-    // the keys of a live view's pick (entity, index, row_id, position).
-    const json& f = pick.fields.contains("fields") && pick.fields["fields"].is_object() ? pick.fields["fields"] : pick.fields;
-    cb::PickFields out;
-    // A whole number of the pick, when it is a finite number of a magnitude
-    // of at most 2^53 - 1, so that the rounding is exact and defined.
-    auto integer = [&](const char* k) -> std::optional<std::int64_t> {
-        const auto it = f.find(k);
-        if (it == f.end() || !it->is_number()) return std::nullopt;
-        const double d = it->get<double>();
-        if (!std::isfinite(d) || std::fabs(d) > 9007199254740991.0) return std::nullopt;
-        return static_cast<std::int64_t>(std::llround(d));
-    };
-    auto number = [&](const char* k) -> std::optional<double> {
-        const auto it = f.find(k);
-        return it != f.end() && it->is_number() ? std::optional<double>(it->get<double>()) : std::nullopt;
-    };
-    if (auto it = f.find("entity"); it != f.end() && it->is_string()) out.entity = it->get<std::string>();
-    out.index = integer("index");
-    out.row_id = integer("row_id");
-    out.row = integer("row");
-    out.column = integer("column");
-    out.step = integer("step");
-    out.value = number("value");
-    if (auto x = number("x"), y = number("y"), z = number("z"); x && y && z) {
-        out.position = std::array<double, 3>{*x, *y, *z};
-    } else if (auto p = f.find("position"); p != f.end() && p->is_array() && p->size() == 3) {
-        bool ok = true;
-        for (const auto& v : *p) ok = ok && v.is_number();
-        if (ok) out.position = std::array<double, 3>{(*p)[0].get<double>(), (*p)[1].get<double>(), (*p)[2].get<double>()};
+    if (host.frame) {
+        if (!host.commands) return;
+        cb::CommandInvocation input;
+        input.name = "selection.input";
+        input.origin = cb::CommandOrigin::ui;
+        input.source_panel = panel;
+        input.args = {{"panel", panel}, {"kind", cb::event_kind_name(pick.kind)}, {"fields", pick.fields}};
+        if (!pick.view.empty()) input.args["view"] = pick.view;
+        host.commands->push_back(std::move(input));
+    } else if (host.values && pick.kind == cb::EventKind::pick) {
+        host.values->record_pick(panel, cb::scene_pick_fields(pick), cb::CommandOrigin::ui, host.events);
     }
-    if (auto a = pick.fields.find("annotation"); a != pick.fields.end() && a->is_string()) out.annotation = a->get<std::string>();
-    // A program's pick (design/programmable-graphics.md, Picking): its id stands as the entity, so
-    // that a select may name the program, and the item map's fields keep their names.
-    if (auto pr = pick.fields.find("program"); pr != pick.fields.end() && pr->is_string()) {
-        out.program = pr->get<std::string>();
-        out.entity = *out.program;
-        if (auto it = pick.fields.find("item"); it != pick.fields.end() && it->is_number_integer() &&
-                                                 it->get<std::int64_t>() >= 0 && it->get<std::int64_t>() <= 0xffffffffll)
-            out.item = static_cast<std::int64_t>(it->get<std::uint64_t>());
-        if (auto st = pick.fields.find("step"); st != pick.fields.end() && st->is_number_integer())
-            out.step = st->get<std::int64_t>();
-        out.index.reset();
-        if (auto ix = pick.fields.find("index"); ix != pick.fields.end() && ix->is_array() && ix->size() == 4) {
-            std::array<std::int64_t, 4> t{-1, -1, -1, -1};
-            for (std::size_t k = 0; k < 4; ++k)
-                if ((*ix)[k].is_number_integer()) t[k] = (*ix)[k].get<std::int64_t>();
-            out.tensor_index = t;
-        }
-        if (f.is_object())
-            for (auto it = f.begin(); it != f.end() && out.program_fields.size() < 64; ++it)
-                if (it.value().is_number() && std::isfinite(it.value().get<double>()))
-                    out.program_fields.emplace_back(it.key(), it.value().get<double>());
-    }
-    // The pick event is in the ring already; the state write adds its own.
-    host.values->record_pick(panel, out, cb::CommandOrigin::ui, host.events);
 }
 
 }  // namespace caliper_host

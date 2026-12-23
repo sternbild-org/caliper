@@ -382,7 +382,8 @@ CommandOutput Session::Impl::interactive_cmd(const CommandContext& ctx) {
                           workspace};
     const std::string& n = ctx.invocation.name;
     if (n == "state.set" || n == "state.get" || n == "control.set") return state_command(ctx, ic);
-    if (n == "selection.set" || n == "selection.get" || n == "annotation.pick") return selection_command(ctx, ic);
+    if (n == "selection.set" || n == "selection.input" || n == "selection.get" || n == "annotation.pick")
+        return selection_command(ctx, ic);
     return cursor_command(ctx, ic);
 }
 
@@ -549,7 +550,7 @@ void Session::Impl::bind_all() {
                              "entity.remove", "annotation.set", "annotation.remove", "camera.save"})
         bind(name, &Impl::blueprint_edit);
     // The session state of instruments (design/instrument-interface.md).
-    for (const char* name : {"state.set", "state.get", "control.set", "annotation.pick", "selection.set",
+    for (const char* name : {"state.set", "state.get", "control.set", "annotation.pick", "selection.input", "selection.set",
                              "selection.get", "cursor.get", "cursor.set", "cursor.step"})
         bind(name, &Impl::interactive_cmd);
     // The programs and interventions (design/gpu-programs.md).

@@ -72,9 +72,7 @@ caliper_builder::CommandResult apply_local_control(const caliper_builder::Comman
                                                    caliper_builder::ValueStore* values,
                                                    caliper_builder::EventSink* events);
 
-// Records a pick of a scene panel in the session's values (the panel's last
-// pick and its `select` write), after the runtime pushed its `pick` event.
-// Defined in blueprint_controls.cpp.
+// The outbox carries the fields of the displayed frame. A private page records its own picks.
 void record_blueprint_pick(const std::string& panel, const caliper_builder::Event& pick, BlueprintLiveHost& host);
 
 // The height that a control of this kind takes in a vertical split: one row

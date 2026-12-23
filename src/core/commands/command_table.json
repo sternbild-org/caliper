@@ -11797,6 +11797,65 @@
       "summary": "Sends one pick event with the annotation id and the position in plot coordinates. The panel keeps its selection."
     },
     {
+      "agents": false,
+      "args": {
+        "additionalProperties": false,
+        "properties": {
+          "fields": {
+            "description": "The event fields from the displayed frame."
+          },
+          "kind": {
+            "description": "The type of selection event.",
+            "enum": [
+              "pick",
+              "select"
+            ],
+            "type": "string"
+          },
+          "panel": {
+            "description": "The panel that received the input.",
+            "maxLength": 64,
+            "minLength": 1,
+            "pattern": "^[a-z][a-z0-9_-]{0,63}$",
+            "type": "string"
+          },
+          "view": {
+            "description": "The name of the stream.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "panel",
+          "kind",
+          "fields"
+        ],
+        "type": "object"
+      },
+      "brief": "Reports the selection from the displayed panel.",
+      "destructive": false,
+      "effect": "change",
+      "examples": [
+        {
+          "fields": {
+            "entity": "terrain",
+            "index": 3
+          },
+          "kind": "pick",
+          "panel": "world"
+        }
+      ],
+      "frame_thread": true,
+      "mutates": false,
+      "name": "selection.input",
+      "result": {
+        "additionalProperties": false,
+        "properties": {},
+        "required": [],
+        "type": "object"
+      },
+      "summary": "Records the fields of a pick from the displayed frame. A later source update cannot change the pick."
+    },
+    {
       "agents": true,
       "args": {
         "additionalProperties": false,

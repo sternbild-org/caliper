@@ -297,6 +297,34 @@ CommandOutput ui_pick(const CommandContext& ctx, InteractiveContext& ic, const s
     return CommandOutput::ok(json{{"fields", all}});
 }
 
+// A click already has its fields. A new frame can replace the source before this drain.
+CommandOutput selection_input(const CommandContext& ctx, InteractiveContext& ic) {
+    const json& args = ctx.invocation.args;
+    Event event;
+    event.panel = str_arg(args, "panel");
+    const auto* panel = ic.blueprint.find_panel(event.panel);
+    if (!panel)
+        return CommandOutput::fail(
+            Error(caliper_codes::kPanelNotFound, "The open blueprint has no panel " + event.panel + ".", "args.panel"));
+    if (panel->primitive != blueprint::Primitive::scene || !args.at("fields").is_object())
+        return CommandOutput::fail(bad_item("Select an item in a scene panel."));
+    event.origin = command_origin_name(ctx.invocation.origin);
+    event.kind = str_arg(args, "kind") == "pick" ? EventKind::pick : EventKind::select;
+    event.view = str_arg(args, "view");
+    event.fields = args.at("fields");
+    if (event.kind == EventKind::pick) {
+        const auto fields = scene_pick_fields(event);
+        if (ic.events) ic.events->push(std::move(event));
+        ic.values.record_pick(panel->id, fields, ctx.invocation.origin, ic.events);
+    } else {
+        if (!event.fields.contains("entities") || !event.fields.at("entities").is_array())
+            return CommandOutput::fail(bad_item("The selection needs a list of entities."));
+        if (event.fields.at("entities").empty()) ic.values.clear_pick(panel->id);
+        if (ic.events) ic.events->push(std::move(event));
+    }
+    return CommandOutput::ok(json::object());
+}
+
 CommandOutput selection_set(const CommandContext& ctx, InteractiveContext& ic) {
     const json& args = ctx.invocation.args;
     const std::string panel_id = str_arg(args, "panel");
@@ -411,6 +439,7 @@ CommandOutput selection_command(const CommandContext& ctx, InteractiveContext& i
     if (!ic.blueprint_open)
         return CommandOutput::fail(Error(caliper_codes::kBlueprintNoOpenBlueprint, "No blueprint is open."));
     if (ctx.invocation.name == "annotation.pick") return annotation_pick(ctx, ic);
+    if (ctx.invocation.name == "selection.input") return selection_input(ctx, ic);
     if (ctx.invocation.name == "selection.set") return selection_set(ctx, ic);
     if (ctx.invocation.name == "selection.get") return selection_get(ctx, ic);
     return CommandOutput::fail(not_implemented(ctx.invocation.name));

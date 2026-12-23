@@ -27,7 +27,7 @@ inline constexpr bool shown_by_snapshot(blueprint::Primitive kind) {
     return kind == blueprint::Primitive::heatmap || kind == blueprint::Primitive::image ||
            kind == blueprint::Primitive::table || kind == blueprint::Primitive::histogram ||
            kind == blueprint::Primitive::series || kind == blueprint::Primitive::points ||
-           kind == blueprint::Primitive::text;
+           kind == blueprint::Primitive::text || kind == blueprint::Primitive::scene;
 }
 
 // What a panel waits for, as the session knows it. The stages of the GPU of one client (upload, first

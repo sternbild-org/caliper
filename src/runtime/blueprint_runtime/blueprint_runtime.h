@@ -637,6 +637,10 @@ private:
     std::shared_ptr<const caliper_builder::ShownPanel> snapshot_panel(const caliper_builder::blueprint::Panel& panel) const;
     // Prepares the view of `e` from its shown panel. A shown panel that the view already has changes nothing.
     void show_from_snapshot(Entry& e, std::shared_ptr<const caliper_builder::ShownPanel> shown);
+    void prepare_scene(Entry& e, const caliper_builder::blueprint::Panel& shown,
+                       const caliper_builder::PanelData& data, const caliper_builder::blueprint::Blueprint* blueprint);
+    const caliper_builder::PageFrame* displayed_frame() const;
+    void scene_input(const caliper_builder::Event& event);
     void prepare(Entry& e, const caliper_builder::PanelData& data, const caliper_builder::blueprint::Blueprint* blueprint = nullptr);
     // Drops a panel's prepared view and kept data; the panel resolves again when it draws.
     void drop_frame(Entry& e);
