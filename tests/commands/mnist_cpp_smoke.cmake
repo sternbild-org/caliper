@@ -26,12 +26,14 @@ file(MAKE_DIRECTORY "${raw_dir}")
 
 # Generate deterministic synthetic MNIST IDX files with official LibTorch counts
 # (60000 train, 10000 test) unless full-sized files already exist in DATA_DIR.
+# An image file is a header of four 32-bit words and one byte for each of 28 by 28 pixels.
+math(EXPR _train_img_bytes "4 * 4 + 60000 * 28 * 28")
 set(_generated_data FALSE)
 set(_train_img_size 0)
 if(EXISTS "${raw_dir}/train-images-idx3-ubyte")
     file(SIZE "${raw_dir}/train-images-idx3-ubyte" _train_img_size)
 endif()
-if(NOT _train_img_size EQUAL 47040016
+if(NOT _train_img_size EQUAL _train_img_bytes
    OR NOT EXISTS "${raw_dir}/train-labels-idx1-ubyte"
    OR NOT EXISTS "${raw_dir}/t10k-images-idx3-ubyte"
    OR NOT EXISTS "${raw_dir}/t10k-labels-idx1-ubyte")
@@ -85,9 +87,8 @@ import struct, sys, zlib
 path = sys.argv[1]
 with open(path, 'rb') as f:
     data = f.read()
-assert len(data) > 64, f'PNG too small: {len(data)} bytes'
 assert data[:8] == b'\\x89PNG\\r\\n\\x1a\\n', f'invalid PNG signature in {path}'
-pos, hdr, idat = 8, None, []
+pos, hdr, idat, tag = 8, None, [], None
 while pos + 12 <= len(data):
     n, tag = struct.unpack('>I4s', data[pos:pos+8])
     payload = data[pos+8:pos+8+n]
@@ -96,6 +97,7 @@ while pos + 12 <= len(data):
     elif tag == b'IDAT':
         idat.append(payload)
     pos += 12 + n
+assert tag == b'IEND' and pos == len(data), f'PNG {path} is cut: its last chunk is {tag}'
 assert hdr is not None, 'missing IHDR'
 w, h, depth, ctype, _, _, interlace = hdr
 assert w > 0 and h > 0 and depth == 8 and ctype in (2, 6) and interlace == 0, f'bad IHDR: {hdr}'
@@ -118,6 +120,8 @@ assert len(distinct) >= 2, f'PNG {path} is uniform (distinct RGB samples: {disti
 print(f'PNG OK {path} {w}x{h} distinct>={len(distinct)}')
 ")
 
+set(steps 3)
+
 # 1. Headless mode (--mode none --steps 3 --print-lr --no-eval) + CALIPER_RUN_LINK_FILE check.
 set(link_file "${run_dir}/run-link.txt")
 execute_process(
@@ -126,7 +130,7 @@ execute_process(
         "CALIPER_MNIST_DATA_DIR=${DATA_DIR}"
         "CALIPER_RUN_LINK_FILE=${link_file}"
         "CALIPER_TEST_NO_WINDOW=1"
-        "${EXE}" --mode none --steps 3 --print-lr --no-eval --device cpu
+        "${EXE}" --mode none --steps ${steps} --print-lr --no-eval --device cpu
     RESULT_VARIABLE rc_none
     OUTPUT_VARIABLE out_none
     ERROR_VARIABLE err_none
@@ -138,8 +142,8 @@ endif()
 if(NOT out_none MATCHES "lr [0-9.eE+-]+ step 1")
     message(FATAL_ERROR "mnist_train --print-lr missing expected 'lr <val> step 1' line")
 endif()
-if(NOT out_none MATCHES "done[ \t]+steps=3[ \t]+")
-    message(FATAL_ERROR "mnist_train --mode none missing expected 'done  steps=3' summary")
+if(NOT out_none MATCHES "done[ \t]+steps=${steps}[ \t]+")
+    message(FATAL_ERROR "mnist_train --mode none missing expected 'done  steps=${steps}' summary")
 endif()
 if(NOT EXISTS "${link_file}")
     message(FATAL_ERROR "CALIPER_RUN_LINK_FILE was not written by Session::serve()")
@@ -157,7 +161,7 @@ if(HAVE_EMBED)
             "CALIPER_DATA_DIR=${run_dir}/app-data-offscreen"
             "CALIPER_MNIST_DATA_DIR=${DATA_DIR}"
             "CALIPER_TEST_NO_WINDOW=1"
-            "${EXE}" --mode offscreen --steps 3 --no-eval --device cpu --width 640 --height 400 --png "${off_png}"
+            "${EXE}" --mode offscreen --steps ${steps} --no-eval --device cpu --width 640 --height 400 --png "${off_png}"
         RESULT_VARIABLE rc_off
         OUTPUT_VARIABLE out_off
         ERROR_VARIABLE err_off
@@ -189,7 +193,7 @@ if(HAVE_EMBED AND APPLE)
             "CALIPER_DATA_DIR=${run_dir}/app-data-window"
             "CALIPER_MNIST_DATA_DIR=${DATA_DIR}"
             "CALIPER_TEST_NO_WINDOW=1"
-            "${EXE}" --mode window --hidden --steps 3 --no-eval --linger 0 --device cpu --width 640 --height 400 --png "${win_png}"
+            "${EXE}" --mode window --hidden --steps ${steps} --no-eval --linger 0 --device cpu --width 640 --height 400 --png "${win_png}"
         RESULT_VARIABLE rc_win
         OUTPUT_VARIABLE out_win
         ERROR_VARIABLE err_win

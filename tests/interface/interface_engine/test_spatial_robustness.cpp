@@ -10,6 +10,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cfloat>
 #include <cmath>
 #include <cstdint>
 #include <cstring>
@@ -232,7 +233,7 @@ TEST_CASE("landscape: the requests carry the key, the half-pixel shifts and the 
     // The second request is sent in the frame that took the first reply.
     for (std::size_t k = 1; k < h.sent.size(); ++k) total_dy += Harness::up_down_count(h.sent[k]);
     CHECK(total_dy == 13);
-    CHECK(h.sent.size() >= 2);
+    CHECK(h.sent.size() == 2);
 }
 
 TEST_CASE("landscape: before the first complete reply the panel draws the digit, its ring and the progress of its job") {
@@ -753,27 +754,31 @@ TEST_CASE("landscape: another digit while the cursor is held sends a request at 
 }
 
 TEST_CASE("landscape: in a 320 by 240 panel no fill or outline leaves the panel, in every colour mode, and the piece raises no error") {
+    const float width = 320.0f, height = 240.0f;
+    // The piece computes in double. The position, the size and their sum are then floats, each rounded by at most half
+    // of FLT_EPSILON of the panel's side.
+    const float round_x = 1.5f * FLT_EPSILON * width, round_y = 1.5f * FLT_EPSILON * height;
     Harness h;
-    h.backend.avail_w = 320.0f;
-    h.backend.avail_h = 240.0f;
-    h.input.width = 320.0f;
-    h.input.height = 240.0f;
+    h.backend.avail_w = width;
+    h.backend.avail_h = height;
+    h.input.width = width;
+    h.input.height = height;
     h.complete({7, 8});
     for (int mode = 1; mode <= 3; ++mode) {
         h.input.states["sr_color"] = mode;
         h.frame();  // REQUIRE inside frame(): the piece raised no error
         CHECK_FALSE(h.last.error.code == "program.ui_error");
         for (const auto& f : h.backend.fills) {
-            CHECK_MESSAGE(f[0] >= -0.01f, "mode " << mode << " fill x " << f[0]);
-            CHECK_MESSAGE(f[1] >= -0.01f, "mode " << mode << " fill y " << f[1]);
-            CHECK_MESSAGE(f[0] + f[2] <= 320.01f, "mode " << mode << " fill right edge " << f[0] + f[2]);
-            CHECK_MESSAGE(f[1] + f[3] <= 240.01f, "mode " << mode << " fill bottom edge " << f[1] + f[3]);
+            CHECK_MESSAGE(f[0] >= -round_x, "mode " << mode << " fill x " << f[0]);
+            CHECK_MESSAGE(f[1] >= -round_y, "mode " << mode << " fill y " << f[1]);
+            CHECK_MESSAGE(f[0] + f[2] <= width + round_x, "mode " << mode << " fill right edge " << f[0] + f[2]);
+            CHECK_MESSAGE(f[1] + f[3] <= height + round_y, "mode " << mode << " fill bottom edge " << f[1] + f[3]);
         }
         for (const auto& o : h.backend.outlines) {
-            CHECK_MESSAGE(o[0] >= -0.01f, "mode " << mode << " outline x " << o[0]);
-            CHECK_MESSAGE(o[1] >= -0.01f, "mode " << mode << " outline y " << o[1]);
-            CHECK_MESSAGE(o[0] + o[2] <= 320.01f, "mode " << mode << " outline right edge " << o[0] + o[2]);
-            CHECK_MESSAGE(o[1] + o[3] <= 240.01f, "mode " << mode << " outline bottom edge " << o[1] + o[3]);
+            CHECK_MESSAGE(o[0] >= -round_x, "mode " << mode << " outline x " << o[0]);
+            CHECK_MESSAGE(o[1] >= -round_y, "mode " << mode << " outline y " << o[1]);
+            CHECK_MESSAGE(o[0] + o[2] <= width + round_x, "mode " << mode << " outline right edge " << o[0] + o[2]);
+            CHECK_MESSAGE(o[1] + o[3] <= height + round_y, "mode " << mode << " outline bottom edge " << o[1] + o[3]);
         }
     }
 }
