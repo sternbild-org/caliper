@@ -51,6 +51,8 @@ TEST_CASE("exportable pool: allocations are pool-backed, registry-resolvable, "
         // a DERIVED tensor inside the scope must also land in the pool:
         t = t.square().contiguous();
     }
+    // The pool unmaps its blocks at destruction. Finish the writes to both tensors first.
+    c10::cuda::getCurrentCUDAStream(t.device().index()).synchronize();
     auto hit = pool.registry().find(t.data_ptr(), t.numel() * sizeof(float));
     REQUIRE_MESSAGE(hit.has_value(),
         "pool-scoped tensor not resolvable in the AllocRegistry — "
