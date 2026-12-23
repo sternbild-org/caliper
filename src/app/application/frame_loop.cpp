@@ -337,6 +337,7 @@ void CaliperApp::run(const caliper_host::StopRequest& stop) {
         const auto latest_demo_run = std::find_if(demo_runs_cache_.rbegin(), demo_runs_cache_.rend(), demo_run);
         const bool starting_demo = !stream_demo_ && latest_demo_run != demo_runs_cache_.rend() &&
             latest_demo_run->state == "starting" && latest_demo_run->id != live_managed_run_;
+        std::shared_ptr<const caliper_builder::FrameSnapshot> window_frame;
         if (auto* s = session_->session()) {
             using Transition = caliper_builder::Session::PageRunTransition;
             if (page_run_again_) {
@@ -359,7 +360,7 @@ void CaliperApp::run(const caliper_host::StopRequest& stop) {
                 : starting_demo ? Transition::starting : Transition::none);
             // Publish after the catalog and run transition. Audio playback supplies its own clock.
             const bool play = page_ == AppPage::Blueprint && !blueprint_page_->audio_playing();
-            s->publish_frame(play ? ImGui::GetIO().DeltaTime : 0);
+            window_frame = s->publish_frame(play ? ImGui::GetIO().DeltaTime : 0);
         }
         caliper_host::LoadingRun run_frame(session_->run_control(), live_, mnist_project, mnist_attachment, starting_demo);
 
@@ -384,7 +385,11 @@ void CaliperApp::run(const caliper_host::StopRequest& stop) {
         // bar and its dock space, so the dock space ends above it.
         // Failures are kept until cleared, see note_failed_jobs.
         {
+#if CALIPER_WITH_BUILDER
+            auto views = workspace_events_.jobs(window_frame ? window_frame->jobs : nullptr);
+#else
             auto views = workspace_events_.jobs();
+#endif
             note_failed_jobs(views);
             jobs_tray_.begin_frame(std::move(views), glfwGetTime());
         }

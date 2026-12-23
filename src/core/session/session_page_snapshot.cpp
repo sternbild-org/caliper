@@ -942,6 +942,7 @@ std::shared_ptr<const FrameSnapshot> Session::Impl::publish_frame() {
         staged_pages.reset();
         staged_inputs.reset();
     }
+    auto tray = events->job_snapshot();
     auto approvals = read_approvals();
     auto permissions = read_permissions();
     auto preview = publish_preview(shown);
@@ -961,7 +962,7 @@ std::shared_ptr<const FrameSnapshot> Session::Impl::publish_frame() {
         palette = std::move(next);
     }
     const std::uint64_t journal_seq = journal ? journal->last_seq() : 0;
-    if (published && published->approvals == approvals &&
+    if (published && published->jobs == tray && published->approvals == approvals &&
         published->permissions == permissions && published->preview == preview &&
         published->editor.document == editor.document && published->editor.page == editor.page &&
         published->history == past && published->history_job_open == moving &&
@@ -975,6 +976,7 @@ std::shared_ptr<const FrameSnapshot> Session::Impl::publish_frame() {
     next->editor = std::move(editor);
     next->permissions = std::move(permissions);
     next->approvals = std::move(approvals);
+    next->jobs = std::move(tray);
     next->preview = std::move(preview);
     next->history = std::move(past);
     next->history_job_open = moving;

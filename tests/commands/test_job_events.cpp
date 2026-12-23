@@ -210,6 +210,8 @@ TEST_CASE("the queue follower and the event record share the query result") {
     const auto& end = read.events.front().end;
     REQUIRE(end);
     CHECK(&answer.result() == &end->result());
+    const auto held_jobs = bench.session->publish_frame()->jobs;
+    REQUIRE(held_jobs->size() == 1);
     auto call = Bench::reader(CommandOrigin::ui);
     call.args = {{"kinds", {"job"}}, {"snapshot", true}};
     auto events = queue.submit(std::move(call));
@@ -217,6 +219,8 @@ TEST_CASE("the queue follower and the event record share the query result") {
     const auto held = events.get();
     REQUIRE(held.deferred);
     bench.session->clear_finished_jobs();
+    CHECK(bench.session->publish_frame()->jobs->empty());
+    CHECK(held_jobs->front().state == JobState::Done);
     const auto wire = json::parse(command_result_text(held));
     CHECK(wire.at("result").at("events").front().at("result") == answer.result());
     CHECK(&answer.result_text() == &end->result_text());

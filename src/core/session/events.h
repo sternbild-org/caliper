@@ -80,6 +80,8 @@ public:
     // State and cursor share one lock. Reads after this cursor cannot miss
     // an update that arrived while the client received its snapshot.
     EventRead snapshot(const EventFilter& filter = {}) const;
+    // Only the fields the local tray reads. A job result stays with its event.
+    std::shared_ptr<const std::vector<JobEvent>> job_snapshot() const;
 
     // The events after `cursor` that match, at most `limit`.
     EventRead read(std::uint64_t cursor, const EventFilter& filter, std::size_t limit) const;

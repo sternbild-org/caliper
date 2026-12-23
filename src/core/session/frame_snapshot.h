@@ -53,6 +53,7 @@ struct FrameCatalog {
 struct OpenBlueprint;
 struct FramePermissions;
 struct FrameApprovals;
+struct JobEvent;
 class CommandHistory;
 
 // A local editor can show a draft before the instrument displays it.
@@ -78,6 +79,7 @@ struct FrameSnapshot {
     // Local window parts. The page writer only receives the displayed instrument.
     std::shared_ptr<const FramePermissions> permissions;
     std::shared_ptr<const FrameApprovals> approvals;
+    std::shared_ptr<const std::vector<JobEvent>> jobs;
     EditorPage editor;
     std::shared_ptr<const PreviewPage> preview;
     std::uint64_t edit_version = 0;

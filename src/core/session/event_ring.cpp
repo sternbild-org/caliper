@@ -129,6 +129,7 @@ struct EventRing::State {
     // Each owner lends its record until it publishes the removal. The ring
     // holds no second list of job values to reconcile after a clear.
     std::set<const Event*> records;
+    std::shared_ptr<const std::vector<JobEvent>> tray;
     std::uint64_t next = 1;      // the seq of the next push
     bool closed = false;
     caliper::BackgroundTasks readers;
@@ -256,6 +257,17 @@ EventRead EventRing::snapshot(const EventFilter& filter) const {
     return out;
 }
 
+std::shared_ptr<const std::vector<JobEvent>> EventRing::job_snapshot() const {
+    std::lock_guard<std::mutex> lock(state_->mutex);
+    if (!state_->tray) {
+        auto jobs = std::make_shared<std::vector<JobEvent>>();
+        for (const auto* record : state_->records)
+            if (record->kind == EventKind::job) jobs->push_back(record->fields.get<JobEvent>());
+        state_->tray = std::move(jobs);
+    }
+    return state_->tray;
+}
+
 std::uint64_t EventRing::push(Event event) {
     return publish(std::move(event), nullptr);
 }
@@ -264,6 +276,7 @@ std::uint64_t EventRing::publish(Event event, Event* record, bool remove) {
     std::uint64_t seq = 0;
     {
         std::lock_guard<std::mutex> lock(state_->mutex);
+        if (record && event.kind == EventKind::job) state_->tray.reset();
         if (remove) state_->records.erase(record);
         if (state_->closed) return 0;
         auto& retained = state_->retained[event.kind];
