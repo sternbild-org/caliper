@@ -189,9 +189,6 @@ struct SeriesCorrections {
 
 // What sync_series() reports of one stamped live series.
 struct SeriesSync {
-    // The memory pressure handler suspended refills (shrink_for_pressure()), so the rings
-    // keep only the values that arrive.
-    bool suspended = false;
     // The first step that a ring keeps when the budget gives it fewer steps than it
     // requests and than the series has; nullopt when no ring is cut short.
     std::optional<std::int64_t> budget_first;
@@ -211,15 +208,6 @@ public:
     // The total byte budget this history shares across sources and published
     // resources.
     std::uint64_t budget_bytes() const;
-
-    // Drops older kept steps and resource versions when OS memory pressure
-    // reaches warning or critical, keeping the cursor step (when held) and
-    // the latest step per ring.
-    // Until resume_after_pressure(), sync_series() does not refill what the
-    // pressure dropped. series_events() still keeps the values that arrive.
-    void shrink_for_pressure();
-    // The pressure returned to normal: the next sync_series() refills each ring.
-    void resume_after_pressure();
 
     // Sets each source's depth and history point from the blueprint, keeps what
     // still fits and clears what changed. A saved instrument's evaluation rings survive
@@ -294,8 +282,7 @@ public:
     // repeats, one value for each step of the current epoch. Entries from
     // `changed_from` on are new or changed since the last call. A ring that
     // already holds the entries before `changed_from` receives the rest. Any
-    // other ring (a new or deeper ring, a ring after memory pressure) receives
-    // all of the content. The call erases nothing: series_events() keeps each
+    // other ring (a new or deeper ring) receives all of the content. The call erases nothing: series_events() keeps each
     // appended value and erases steps that a correction takes away, so this call only refills. `changed_from` ==
     // steps.size() only checks the rings, at the cost of a few lookups.
     // `seen_epoch` is epoch() as the caller read it when it made the content:

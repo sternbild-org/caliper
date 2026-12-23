@@ -820,17 +820,6 @@ TEST_CASE("Decision Boundary offers steps with retained digit metadata for both 
     check(10, 10, 10, 10);
     check(11, 11, 10, 11);
     check(400, 400, 400, 399);
-
-    auto current = s.history().cursor();
-    current.live = true;
-    s.history().set_cursor(current);
-    s.history().shrink_for_pressure();
-    REQUIRE(s.history().at("train_accuracy", 399));
-    REQUIRE(s.history().at("train_loss", 399));
-    CHECK_FALSE(s.history().at("digit_meta", 399));
-    CHECK(s.history().kept_steps() == std::vector<std::int64_t>{400});
-    check(10, 400, 400, 399);
-    check(399, 400, 400, 399);
 }
 
 

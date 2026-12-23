@@ -1367,10 +1367,7 @@ std::map<std::string, std::string> LiveCatalog::keep_steps(
             options_.history->sync_series(id, f->kind, t.steps, t.content, from, epoch);
         if (kept.skipped) return;
         std::string& note = notes[f->name];
-        if (kept.suspended) {
-            note = "The history is unavailable while the system is under memory pressure. The series shows the "
-                   "values that arrive.";
-        } else if (kept.budget_first) {
+        if (kept.budget_first) {
             note = "The history before step " + std::to_string(*kept.budget_first) +
                    " is unavailable, because the history budget keeps fewer steps than the series has.";
         } else if (t.lost_before && kept.first_kept && *kept.first_kept >= *t.lost_before) {

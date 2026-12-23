@@ -38,10 +38,9 @@ struct CommandJobs::Job {
     std::function<void(Error)> read_done;
 };
 
-CommandJobs::CommandJobs(Session::Impl& session, CommandQueue& queue, EventRing& ring, std::function<bool()> critical_pressure, Worker worker,
+CommandJobs::CommandJobs(Session::Impl& session, CommandQueue& queue, EventRing& ring, Worker worker,
                          std::optional<StoreWriter> writer)
-    : session_(session), queue_(queue), ring_(ring), critical_pressure_(std::move(critical_pressure)), worker_(std::move(worker)),
-      writer_(std::move(writer)) {
+    : session_(session), queue_(queue), ring_(ring), worker_(std::move(worker)), writer_(std::move(writer)) {
     queue_.on_close({[this](const DrainToken& token, const End& end) { cancel_all(token, end); },
                      [this] { return active(); }, [this] { join(); }, {}});
 }
@@ -97,23 +96,19 @@ CommandOutput CommandJobs::admit(const DrainToken&, const CommandContext& ctx, c
         job.plan = std::move(plan);
         job.complete = std::move(complete);
         publish(job, JobState::Accepted);
-        auto refuse = [this, &job, &label](const std::string& message) {
+        try {
+            if (!worker_ && !thread_.joinable()) thread_ = std::thread([this] { work(); });
+            if (claims_.admit(number, claims)) advance(job, {}, true);
+        } catch (const std::system_error& e) {
+            withdraw(job);  // The worker did not take the leg, thus a close must not end the job a second time.
             job.plan = {};
             job.gather = {};
             // A queued reply owns the end. Cancellation can still request a stop.
             job.posted = true;
             // Defer even a refusal until the caller can subscribe to the end.
-            queue_.post_reply([this, &job, error = Error(caliper_codes::kCommandFailed, message, label)] {
+            queue_.post_reply([this, &job, error = Error(caliper_codes::kCommandFailed, e.what(), label)] {
                 finish(job, CommandOutput::fail(error));
             });
-        };
-        if (critical_pressure_ && critical_pressure_()) {
-            refuse("The job was refused due to critical system memory pressure.");
-        } else try {
-            if (!worker_ && !thread_.joinable()) thread_ = std::thread([this] { work(); });
-            if (claims_.admit(number, claims)) advance(job, {}, true);
-        } catch (const std::system_error& e) {
-            refuse(e.what());
         }
         return CommandResult::success(id, {{"job", number}});
     };

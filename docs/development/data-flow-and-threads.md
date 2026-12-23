@@ -98,7 +98,6 @@ The edits of the person keep their order: while an earlier workspace change from
 Other calls on the frame must submit the command and return to the renderer.
 
 The drain gives handlers and reply functions a token that identifies its turn.
-The memory pressure monitor posts a request to the queue.
 After each change, the drain gives the state writer one snapshot of the document, previews and history.
 The writer can replace a pending snapshot with a newer one because each snapshot holds the full state.
 The writer can release a snapshot after it writes the data.
