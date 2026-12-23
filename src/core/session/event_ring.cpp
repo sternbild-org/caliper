@@ -472,14 +472,14 @@ CommandResult wait_for_events(CommandQueue& queue, EventRing& ring, CommandInvoc
                           std::chrono::duration_cast<std::chrono::steady_clock::duration>(
                               std::chrono::duration<double>(w.timeout_s));
     CommandResult first = queue.submit(invocation).get();
-    if (!first.ok || w.snapshot || (!w.follow && w.timeout_s <= 0.0) || !first.result.is_object()) return first;
-    const auto events = first.result.find("events");
-    if ((events != first.result.end() && events->is_array() && !events->empty()) ||
-        first.result.value("lost", std::uint64_t(0)) > 0)
+    if (!first.ok || w.snapshot || (!w.follow && w.timeout_s <= 0.0) || !first.result().is_object()) return first;
+    const auto events = first.result().find("events");
+    if ((events != first.result().end() && events->is_array() && !events->empty()) ||
+        first.result().value("lost", std::uint64_t(0)) > 0)
         return first;
     // Wait for a match after everything the first answer looked at, then ask
     // the same question again, which answers at once.
-    const auto cursor = first.result.value("cursor", w.cursor);
+    const auto cursor = first.result().value("cursor", w.cursor);
     if (!ring.wait_if_room(cursor, w.filter, deadline, kMaxEventWaits, cancelled, &queue))
         return CommandResult::failure(
             first.id,

@@ -188,7 +188,7 @@ std::string make_dashboard(caliper_builder::Session& s, const std::string& ws, c
         r = make_files_and_import(s, ws);
     }
     if (!r.ok) return "data.import: " + r.error.code + ": " + r.error.message;
-    if (!r.result.value("refused", json::array()).empty()) return "data.import refused " + r.result["refused"].dump();
+    if (!r.result().value("refused", json::array()).empty()) return "data.import refused " + r.result()["refused"].dump();
     r = invoke(s, "blueprint.new", {{"title", "Run 42"}});
     if (!r.ok) return "blueprint.new: " + r.error.code + ": " + r.error.message;
     r = invoke(s, "blueprint.set_text", {{"text", kDashboard}});

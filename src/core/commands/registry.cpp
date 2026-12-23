@@ -907,7 +907,7 @@ CommandResult CommandRegistry::complete(CommandInvocation& inv, const Entry& ent
             checked->source = std::move(result.deferred);
             checked->schema = schema;
             result.deferred = std::move(checked);
-        } else if (Error err = validate_command_value(schema, result.result, "result")) {
+        } else if (Error err = validate_command_value(schema, result.result(), "result")) {
             err.code = caliper_codes::kCommandInvalidResult;
             return CommandResult::failure(inv.id, err);
         }
@@ -1260,7 +1260,7 @@ CommandResult CommandRegistry::run_history_move(const CommandInvocation& inv, co
     }
     const auto checked = [this, schema = entry.descriptor.job_result](CommandResult result) {
         if (result.ok && options_.check_results)
-            if (Error err = validate_command_value(schema, command_result_value(result), "result")) {
+            if (Error err = validate_command_value(schema, result.result(), "result")) {
                 err.code = caliper_codes::kCommandInvalidResult;
                 return CommandResult::failure(result.id, err);
             }
@@ -1285,7 +1285,7 @@ CommandResult CommandRegistry::run_history_move(const CommandInvocation& inv, co
             std::lock_guard<std::recursive_mutex> lock(mutex_);
             CommandResult result;
             if (JobLeg leg = advance_move(*move, &control, fault, result)) return {std::move(leg), {}};
-            return {{}, result.ok ? CommandOutput::ok(std::move(result.result)) : CommandOutput::fail(result.error)};
+            return {{}, result.ok ? CommandOutput::ok(result.result()) : CommandOutput::fail(result.error)};
         });
     return out.start([this, move, checked](CommandOutput reply) {
         std::lock_guard<std::recursive_mutex> lock(mutex_);

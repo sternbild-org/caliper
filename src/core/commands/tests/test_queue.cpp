@@ -86,7 +86,7 @@ TEST_CASE("invocations submitted from several threads run in order on the draini
         for (int i = 0; i < kEach; ++i) {
             const CommandResult r = futures[t][i].get();
             REQUIRE(r.ok);
-            CHECK(r.result["n"] == t * 1000 + i);
+            CHECK(r.result()["n"] == t * 1000 + i);
         }
         // Each thread's invocations ran in the order it submitted them.
         for (const int n : ran)
@@ -137,7 +137,7 @@ TEST_CASE("an approval request returns its ID before a decision from another thr
     ui.join();
     CHECK(deletes == 0);
     queue.drain();
-    CHECK(answer.get().result.at("deleted") == true);
+    CHECK(answer.get().result().at("deleted") == true);
     CHECK(deletes == 1);
     CHECK(queue.approval_outcome(asked.approval)->ok);
     auto late = queue.deny(asked.approval);

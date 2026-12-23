@@ -628,7 +628,7 @@ struct BundleRead {
         } else {
             submit("loader.describe", {{"id", t.loader}}, [this](CommandResult loader) {
                 if (!loader.ok) return fail(loader.error);
-                g.loader = loader.result;
+                g.loader = loader.result();
                 std::vector<std::string> outputs = g.target.catalog;
                 if (outputs.empty() && g.loader.contains("outputs") && g.loader["outputs"].is_array())
                     for (const json& o : g.loader["outputs"])
@@ -701,7 +701,7 @@ struct BundleRead {
             r.error = described.error.code;
             return;
         }
-        r.entry = described.result.contains("entry") ? described.result["entry"] : described.result;
+        r.entry = described.result().contains("entry") ? described.result()["entry"] : described.result();
         json args{{"id", r.id}};
         const json shape = r.entry.contains("shape") ? r.entry["shape"] : json();
         if (shape.is_array() && !shape.empty()) {
@@ -723,18 +723,18 @@ struct BundleRead {
             args["limit"] = kTableRows;
         }
         submit("catalog.sample", std::move(args), [this, i](CommandResult result) {
-            if (result.ok) g.roots[i].sample = std::move(result.result);
+            if (result.ok) g.roots[i].sample = result.result();
             else g.roots[i].error = result.error.code;
         });
     }
 
     void render(CommandResult rendered) {
-        if (rendered.ok && rendered.result.contains("png_base64") && rendered.result["png_base64"].is_string()) {
-            const std::string& b64 = rendered.result["png_base64"].get_ref<const std::string&>();
+        if (rendered.ok && rendered.result().contains("png_base64") && rendered.result()["png_base64"].is_string()) {
+            const std::string& b64 = rendered.result()["png_base64"].get_ref<const std::string&>();
             if (b64.size() / 4 * 3 <= options.max_image_bytes) {
                 g.png_base64 = b64;
-                g.width = rendered.result.value("width", options.render_width);
-                g.height = rendered.result.value("height", options.render_height);
+                g.width = rendered.result().value("width", options.render_width);
+                g.height = rendered.result().value("height", options.render_height);
             } else {
                 bundle.cuts.push_back("render");
             }

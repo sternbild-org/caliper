@@ -144,8 +144,7 @@ public:
         std::promise<cb::CommandResult> p;
         cb::CommandResult r;
         if (inv.name == "piece.list") {
-            r.ok = true;
-            r.result = piece_list_result_;
+            r = cb::CommandResult::success(inv.id, piece_list_result_);
         } else {
             ++mutating_calls;
             r.ok = false;
@@ -1492,7 +1491,7 @@ SessionGraphRig open_session_rig(const std::string& name, bool with_mnist_pieces
                                        rig.data + "/bad_i32.safetensors"}},
                                      {"run", true}});
         REQUIRE_MESSAGE(imp.ok, imp.error.code << ": " << imp.error.message);
-        REQUIRE(imp.result["refused"].empty());
+        REQUIRE(imp.result()["refused"].empty());
     }
 
     BuilderPane::Options po;

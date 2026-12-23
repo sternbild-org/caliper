@@ -308,8 +308,8 @@ std::size_t CommandQueue::drain(std::size_t max) {
                 break;
             }
             end_stream_control(control, result);
-            if (item.follow && result.ok && result.result.contains("job"))
-                followers_.emplace(result.result.at("job").get<std::uint64_t>(), std::move(item.promise));
+            if (item.follow && result.ok && result.result().contains("job"))
+                followers_.emplace(result.result().at("job").get<std::uint64_t>(), std::move(item.promise));
             else
                 item.promise.set_value(std::move(result));
             break;

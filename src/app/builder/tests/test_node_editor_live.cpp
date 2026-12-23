@@ -1024,7 +1024,7 @@ TEST_CASE("node_editor_live: live rewiring on class_separation copy updates pane
                     pane.error().message);
     CHECK(read.wait_for(std::chrono::seconds(0)) != std::future_status::ready);  // The frame did not run it.
     queue.drain();
-    CHECK(read.get().result.at("data").at("lines").size() == 2);
+    CHECK(read.get().result().at("data").at("lines").size() == 2);
     queue.bind_to_current_thread();
     REQUIRE_MESSAGE(pane.graph_disconnect("source:loss_history", "out", "panel:live_curve", "y"),
                     pane.error().message);
@@ -1038,8 +1038,8 @@ TEST_CASE("node_editor_live: live rewiring on class_separation copy updates pane
     check_panel_last_y(0.7);
     {
         const auto pd_cmd = invoke_ok(session, "panel.data", {{"panel", "live_curve"}});
-        CHECK(pd_cmd.result.value("panel", "") == "live_curve");
-        CHECK(pd_cmd.result["error"].is_null());
+        CHECK(pd_cmd.result().value("panel", "") == "live_curve");
+        CHECK(pd_cmd.result()["error"].is_null());
     }
 
     // Publish advancing step 5 while attached -> newly wired panel streams live step 5 (accuracy == 0.85)!

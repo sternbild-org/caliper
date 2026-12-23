@@ -240,8 +240,7 @@ int run_graph_shot(const std::string& blueprint_path, const std::string& out_fil
             std::promise<cb::CommandResult> p;
             cb::CommandResult r;
             if (inv.name == "piece.list") {
-                r.ok = true;
-                r.result = {{"pieces", json::array()}};
+                r = cb::CommandResult::success(inv.id, {{"pieces", json::array()}});
             }
             p.set_value(std::move(r));
             return p.get_future();

@@ -543,7 +543,7 @@ inline json invoke_ok(caliper_builder::Session& s, const std::string& cmd, const
     inv.origin = caliper_builder::CommandOrigin::ui;
     const caliper_builder::CommandResult r = s.invoke(std::move(inv));
     REQUIRE_MESSAGE(r.ok, cmd << " failed: " << r.error.code << ": " << r.error.message << " (" << r.error.where << ")");
-    return r.result;
+    return r.result();
 }
 
 inline std::unique_ptr<caliper_builder::Session> open_test_session(const std::string& ws_dir,

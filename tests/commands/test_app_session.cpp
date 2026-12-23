@@ -499,7 +499,7 @@ TEST_CASE("app session: a file job leaves the frame free for edits and preserves
         REQUIRE(call(session, inv("panel.create", note_args("A later edit"))).ok);
         const auto scan = call(session, inv("events.wait", {{"snapshot", true}, {"kinds", {"job"}}}));
         REQUIRE(scan.ok);
-        const auto& entries = scan.result.at("events");
+        const auto& entries = scan.result().at("events");
         REQUIRE_FALSE(entries.empty());
         CHECK(entries.back().at("command") == "instrument.save");
         CHECK_FALSE(entries.back().contains("result"));
@@ -558,7 +558,7 @@ TEST_CASE("app session: critical pressure refuses queue workers and leaves the s
 
     const auto failures = call(s, inv("events.wait", {{"snapshot", true}, {"kinds", {"job"}}}));
     REQUIRE(failures.ok);
-    const auto& jobs = failures.result.at("events");
+    const auto& jobs = failures.result().at("events");
     CHECK(std::count_if(jobs.begin(), jobs.end(), [](const auto& job) {
         return job.at("state") == "failed" && (job.at("command") == "piece.list" || job.at("command") == "instrument.save");
     }) == 2);
@@ -592,7 +592,7 @@ TEST_CASE("app session: an approved save reports a worker refusal through the jo
     const auto saved = s.queue().approval_outcome(approval);
     REQUIRE(saved);
     REQUIRE(saved->ok);
-    CHECK(saved->result.contains("job"));
+    CHECK(saved->result().contains("job"));
     CHECK(call(s, inv("blueprint.get")).ok);
     loop.finish();
 }
@@ -814,14 +814,14 @@ TEST_CASE("app session: the host serves app.info, app.instruments, app.launch, c
 
     const cb::CommandResult info = call(s, inv("app.info"));
     REQUIRE(info.ok);
-    CHECK(info.result["host"] == "0.6.0");
-    CHECK(info.result["libtorch"].is_null());
+    CHECK(info.result()["host"] == "0.6.0");
+    CHECK(info.result()["libtorch"].is_null());
     const cb::CommandResult instruments = call(s, inv("app.instruments"));
     REQUIRE(instruments.ok);
-    CHECK(instruments.result["instruments"][0]["id"] == "dev.example.one");
+    CHECK(instruments.result()["instruments"][0]["id"] == "dev.example.one");
     const cb::CommandResult launched = call(s, inv("app.launch", {{"id", "dev.example.one"}}));
     REQUIRE(launched.ok);
-    CHECK(launched.result["status"] == "ACTIVE");
+    CHECK(launched.result()["status"] == "ACTIVE");
     const cb::CommandResult refused = call(s, inv("app.launch", {{"id", "dev.example.bad"}}));
     CHECK(refused.error.code == "app.launch_refused");
     CHECK(refused.error.message.find("too new") != std::string::npos);
@@ -849,7 +849,7 @@ TEST_CASE("app session: the host serves app.info, app.instruments, app.launch, c
     loop.session.set_panel_renderer(fake);
     const cb::CommandResult drawn = call(s, inv("panel.render", {{"id", "note"}, {"width", 320}, {"height", 200}}));
     REQUIRE(drawn.ok);
-    CHECK(drawn.result["width"] == 320);
+    CHECK(drawn.result()["width"] == 320);
     CHECK(fake->panel == "note");
     loop.session.set_panel_renderer(nullptr);
     CHECK(call(s, inv("panel.render", {{"id", "note"}})).error.code == "command.not_available");
@@ -1331,9 +1331,9 @@ TEST_CASE("app session: staged blueprint stays offscreen until blueprint.check p
     // 3. Failing blueprint.check leaves blueprint staged and blueprints_opened == 0.
     const cb::CommandResult bad_check = call(s, inv("blueprint.check", json::object(), cb::CommandOrigin::agent));
     REQUIRE(bad_check.ok);
-    CHECK(bad_check.result["ok"] == false);
-    CHECK(bad_check.result["staged"] == true);
-    CHECK(bad_check.result["revealed"] == false);
+    CHECK(bad_check.result()["ok"] == false);
+    CHECK(bad_check.result()["staged"] == true);
+    CHECK(bad_check.result()["revealed"] == false);
     CHECK(s.open_blueprint_staged());
     CHECK_FALSE(s.displayed_open_blueprint().has_value());
     CHECK(loop.session.blueprints_opened() == 0);
@@ -1342,10 +1342,10 @@ TEST_CASE("app session: staged blueprint stays offscreen until blueprint.check p
     seam->fail_render.store(false);
     const cb::CommandResult good_check = call(s, inv("blueprint.check", json::object(), cb::CommandOrigin::agent));
     REQUIRE(good_check.ok);
-    INFO("good_check=", good_check.result.dump());
-    CHECK(good_check.result["ok"] == true);
-    CHECK(good_check.result["staged"] == false);
-    CHECK(good_check.result["revealed"] == true);
+    INFO("good_check=", good_check.result().dump());
+    CHECK(good_check.result()["ok"] == true);
+    CHECK(good_check.result()["staged"] == false);
+    CHECK(good_check.result()["revealed"] == true);
     CHECK_FALSE(s.open_blueprint_staged());
     REQUIRE(s.displayed_open_blueprint().has_value());
     CHECK(s.displayed_open_blueprint()->blueprint.instrument.title == "Staged Draft");
@@ -1368,8 +1368,8 @@ TEST_CASE("app session: staged blueprint stays offscreen until blueprint.check p
     seam->fail_render.store(false);
     const cb::CommandResult reveal_v2 = call(s, inv("blueprint.check", json::object(), cb::CommandOrigin::agent));
     REQUIRE(reveal_v2.ok);
-    CHECK(reveal_v2.result["ok"] == true);
-    CHECK(reveal_v2.result["revealed"] == true);
+    CHECK(reveal_v2.result()["ok"] == true);
+    CHECK(reveal_v2.result()["revealed"] == true);
     CHECK_FALSE(s.open_blueprint_staged());
     REQUIRE(s.displayed_open_blueprint().has_value());
     CHECK(s.displayed_open_blueprint()->blueprint.instrument.title == "Verified V2");
@@ -1418,9 +1418,9 @@ TEST_CASE("app session: staged blueprint stays offscreen until blueprint.check p
     seam->fail_render.store(false);
     const cb::CommandResult reveal_v3 = call(s, inv("blueprint.check", json::object(), cb::CommandOrigin::agent));
     REQUIRE(reveal_v3.ok);
-    CHECK(reveal_v3.result["ok"] == true);
-    CHECK(reveal_v3.result["staged"] == false);
-    CHECK(reveal_v3.result["revealed"] == true);
+    CHECK(reveal_v3.result()["ok"] == true);
+    CHECK(reveal_v3.result()["staged"] == false);
+    CHECK(reveal_v3.result()["revealed"] == true);
     CHECK_FALSE(s.open_blueprint_staged());
     REQUIRE(s.displayed_open_blueprint().has_value());
     CHECK(s.displayed_open_blueprint()->blueprint.instrument.title == "Staged V3");
@@ -1509,7 +1509,7 @@ TEST_CASE("app session: undo and redo after blueprint.check reveal keep displaye
                 .ok);
     const cb::CommandResult revealed = call(s, inv("blueprint.check", json::object(), cb::CommandOrigin::agent));
     REQUIRE(revealed.ok);
-    REQUIRE(revealed.result["revealed"] == true);
+    REQUIRE(revealed.result()["revealed"] == true);
     CHECK_FALSE(s.open_blueprint_staged());
     REQUIRE(s.displayed_open_blueprint().has_value());
     CHECK(s.displayed_open_blueprint()->blueprint.programs.size() == 1);
@@ -1536,7 +1536,7 @@ TEST_CASE("app session: undo and redo after blueprint.check reveal keep displaye
     REQUIRE(call(s, inv("blueprint.set_text", {{"text", v2_text}, {"staged", true}}, cb::CommandOrigin::agent)).ok);
     const cb::CommandResult revealed_v2 = call(s, inv("blueprint.check", json::object(), cb::CommandOrigin::agent));
     REQUIRE(revealed_v2.ok);
-    REQUIRE(revealed_v2.result["revealed"] == true);
+    REQUIRE(revealed_v2.result()["revealed"] == true);
     CHECK_FALSE(s.open_blueprint_staged());
     REQUIRE(s.displayed_open_blueprint().has_value());
     CHECK(s.displayed_open_blueprint()->blueprint.instrument.title == "Undo Live V2");
@@ -1656,12 +1656,12 @@ TEST_CASE("app session: displayed panel resolution stays on displayed blueprint 
 
     const cb::CommandResult pd_res = call(s, inv("panel.data", {{"panel", "tbl"}}, cb::CommandOrigin::agent));
     REQUIRE_MESSAGE(pd_res.ok, pd_res.error.message);
-    CHECK(pd_res.result["data"]["rows"] == json{{99}});
+    CHECK(pd_res.result()["data"]["rows"] == json{{99}});
 
     // Once revealed, resolve_displayed switches to V2.
     const cb::CommandResult checked = call(s, inv("blueprint.check", json::object(), cb::CommandOrigin::agent));
     REQUIRE(checked.ok);
-    CHECK(checked.result["revealed"] == true);
+    CHECK(checked.result()["revealed"] == true);
     CHECK_FALSE(s.open_blueprint_staged());
     const cb::PanelData after_disp = s.resolve_displayed("tbl");
     REQUIRE_MESSAGE(after_disp.error.ok(), after_disp.error.message);
@@ -1778,9 +1778,9 @@ TEST_CASE("app session: blueprint.check with reveal=false keeps blueprint staged
     const cb::CommandResult dry_check =
         call(s, inv("blueprint.check", {{"reveal", false}}, cb::CommandOrigin::agent));
     REQUIRE(dry_check.ok);
-    CHECK(dry_check.result["ok"] == true);
-    CHECK(dry_check.result["revealed"] == false);
-    CHECK(dry_check.result["staged"] == true);
+    CHECK(dry_check.result()["ok"] == true);
+    CHECK(dry_check.result()["revealed"] == false);
+    CHECK(dry_check.result()["staged"] == true);
     CHECK(s.open_blueprint_staged());
     CHECK_FALSE(s.displayed_open_blueprint().has_value());
     CHECK(loop.session.blueprints_opened() == 0);
@@ -1790,9 +1790,9 @@ TEST_CASE("app session: blueprint.check with reveal=false keeps blueprint staged
                 .ok);
     const cb::CommandResult reveal_check = call(s, inv("blueprint.check", json::object(), cb::CommandOrigin::agent));
     REQUIRE(reveal_check.ok);
-    CHECK(reveal_check.result["ok"] == true);
-    CHECK(reveal_check.result["revealed"] == true);
-    CHECK(reveal_check.result["staged"] == false);
+    CHECK(reveal_check.result()["ok"] == true);
+    CHECK(reveal_check.result()["revealed"] == true);
+    CHECK(reveal_check.result()["staged"] == false);
     CHECK_FALSE(s.open_blueprint_staged());
     const auto displayed = s.displayed_open_blueprint();
     REQUIRE(displayed.has_value());
@@ -1894,26 +1894,26 @@ TEST_CASE("app session: blueprint.check reveals staged blueprint on design warni
     seam->emit_blank_error.store(true);
     const cb::CommandResult both = call(s, inv("blueprint.check", json::object(), cb::CommandOrigin::agent));
     REQUIRE(both.ok);
-    CHECK(both.result["ok"] == false);
-    CHECK(both.result["staged"] == true);
-    CHECK(both.result["revealed"] == false);
-    REQUIRE(both.result["lint"].size() == 2);
-    CHECK(both.result["lint"][0]["code"] == "blueprint.lint_no_continuous_link");
-    CHECK(both.result["lint"][0]["severity"] == "warning");
-    CHECK(both.result["lint"][1]["code"] == "blueprint.lint_empty_render");
-    CHECK(both.result["lint"][1]["severity"] == "error");
+    CHECK(both.result()["ok"] == false);
+    CHECK(both.result()["staged"] == true);
+    CHECK(both.result()["revealed"] == false);
+    REQUIRE(both.result()["lint"].size() == 2);
+    CHECK(both.result()["lint"][0]["code"] == "blueprint.lint_no_continuous_link");
+    CHECK(both.result()["lint"][0]["severity"] == "warning");
+    CHECK(both.result()["lint"][1]["code"] == "blueprint.lint_empty_render");
+    CHECK(both.result()["lint"][1]["severity"] == "error");
 
     // When only the continuous-link warning remains, blueprint.check passes and reveals the blueprint.
     seam->emit_blank_error.store(false);
     const cb::CommandResult warn_only = call(s, inv("blueprint.check", json::object(), cb::CommandOrigin::agent));
     REQUIRE(warn_only.ok);
-    CHECK(warn_only.result["ok"] == true);
-    CHECK(warn_only.result["staged"] == false);
-    CHECK(warn_only.result["revealed"] == true);
-    REQUIRE(warn_only.result["lint"].size() == 1);
-    CHECK(warn_only.result["lint"][0]["code"] == "blueprint.lint_no_continuous_link");
-    CHECK(warn_only.result["lint"][0]["severity"] == "warning");
-    CHECK(warn_only.result["lint"][0]["message"].get<std::string>().find(
+    CHECK(warn_only.result()["ok"] == true);
+    CHECK(warn_only.result()["staged"] == false);
+    CHECK(warn_only.result()["revealed"] == true);
+    REQUIRE(warn_only.result()["lint"].size() == 1);
+    CHECK(warn_only.result()["lint"][0]["code"] == "blueprint.lint_no_continuous_link");
+    CHECK(warn_only.result()["lint"][0]["severity"] == "warning");
+    CHECK(warn_only.result()["lint"][0]["message"].get<std::string>().find(
               "add a slider or the step transport and link it to a view") != std::string::npos);
     CHECK(loop.session.blueprints_opened() == 1);
 
@@ -1929,11 +1929,11 @@ TEST_CASE("app session: blueprint.check reveals staged blueprint on design warni
     seam->panel_frame_ms.store(16.004);
     const cb::CommandResult slow_only = call(s, inv("blueprint.check", json::object(), cb::CommandOrigin::agent));
     REQUIRE(slow_only.ok);
-    CHECK(slow_only.result["ok"] == true);
-    CHECK(slow_only.result["staged"] == false);
-    CHECK(slow_only.result["revealed"] == true);
+    CHECK(slow_only.result()["ok"] == true);
+    CHECK(slow_only.result()["staged"] == false);
+    CHECK(slow_only.result()["revealed"] == true);
     bool saw_slow_warning = false;
-    for (const auto& item : slow_only.result["lint"]) {
+    for (const auto& item : slow_only.result()["lint"]) {
         if (item["code"] == "piece.ui_lint_slow_frame") {
             saw_slow_warning = true;
             CHECK(item["severity"] == "warning");
@@ -1959,24 +1959,24 @@ TEST_CASE("app session: blueprint.check reveals staged blueprint on design warni
     seam->emit_runtime_error.store(true);
     const cb::CommandResult host_error = call(s, inv("blueprint.check", json::object(), cb::CommandOrigin::agent));
     REQUIRE(host_error.ok);
-    CHECK(host_error.result["ok"] == false);
-    CHECK(host_error.result["staged"] == true);
-    CHECK(host_error.result["revealed"] == false);
+    CHECK(host_error.result()["ok"] == false);
+    CHECK(host_error.result()["staged"] == true);
+    CHECK(host_error.result()["revealed"] == false);
     CHECK(s.open_blueprint_staged());
-    CHECK(host_error.result["runtime_errors"] == json::array({"pair: program.ui_error: Draw failed."}));
-    REQUIRE(host_error.result["panels"].size() == 1);
-    CHECK(host_error.result["panels"][0]["runtime_error"] == "program.ui_error: Draw failed.");
-    CHECK(host_error.result["lint"].dump().find("piece.ui_lint_slow_frame") == std::string::npos);
+    CHECK(host_error.result()["runtime_errors"] == json::array({"pair: program.ui_error: Draw failed."}));
+    REQUIRE(host_error.result()["panels"].size() == 1);
+    CHECK(host_error.result()["panels"][0]["runtime_error"] == "program.ui_error: Draw failed.");
+    CHECK(host_error.result()["lint"].dump().find("piece.ui_lint_slow_frame") == std::string::npos);
 
     seam->emit_runtime_error.store(false);
     const cb::CommandResult long_draw = call(s, inv("blueprint.check", json::object(), cb::CommandOrigin::agent));
     REQUIRE(long_draw.ok);
-    CHECK(long_draw.result["ok"] == true);
-    CHECK(long_draw.result["staged"] == false);
-    CHECK(long_draw.result["revealed"] == true);
-    CHECK(long_draw.result["runtime_errors"].empty());
+    CHECK(long_draw.result()["ok"] == true);
+    CHECK(long_draw.result()["staged"] == false);
+    CHECK(long_draw.result()["revealed"] == true);
+    CHECK(long_draw.result()["runtime_errors"].empty());
     bool saw_long_draw = false;
-    for (const auto& item : long_draw.result["lint"]) {
+    for (const auto& item : long_draw.result()["lint"]) {
         if (item["code"] != "piece.ui_lint_slow_frame") continue;
         saw_long_draw = true;
         CHECK(item["severity"] == "warning");
@@ -1999,21 +1999,21 @@ TEST_CASE("app session: blueprint.check reveals staged blueprint on design warni
     seam->emit_loading.store(true);
     const cb::CommandResult loading_draw = call(s, inv("blueprint.check", json::object(), cb::CommandOrigin::agent));
     REQUIRE(loading_draw.ok);
-    CHECK(loading_draw.result["ok"] == false);
-    CHECK(loading_draw.result["staged"] == true);
-    CHECK(loading_draw.result["revealed"] == false);
+    CHECK(loading_draw.result()["ok"] == false);
+    CHECK(loading_draw.result()["staged"] == true);
+    CHECK(loading_draw.result()["revealed"] == false);
     CHECK(s.open_blueprint_staged());
-    CHECK(loading_draw.result["lint"].dump().find("piece.ui_lint_slow_frame") == std::string::npos);
+    CHECK(loading_draw.result()["lint"].dump().find("piece.ui_lint_slow_frame") == std::string::npos);
 
     seam->emit_loading.store(false);
     seam->emit_partial_frame.store(true);
     const cb::CommandResult partial_draw = call(s, inv("blueprint.check", json::object(), cb::CommandOrigin::agent));
     REQUIRE(partial_draw.ok);
-    CHECK(partial_draw.result["ok"] == false);
-    CHECK(partial_draw.result["staged"] == true);
-    CHECK(partial_draw.result["revealed"] == false);
+    CHECK(partial_draw.result()["ok"] == false);
+    CHECK(partial_draw.result()["staged"] == true);
+    CHECK(partial_draw.result()["revealed"] == false);
     CHECK(s.open_blueprint_staged());
-    CHECK(partial_draw.result["lint"].dump().find("piece.ui_lint_slow_frame") == std::string::npos);
+    CHECK(partial_draw.result()["lint"].dump().find("piece.ui_lint_slow_frame") == std::string::npos);
 
     seam->emit_loading.store(false);
     seam->emit_partial_frame.store(false);
@@ -2058,9 +2058,9 @@ TEST_CASE("app session: blueprint.check reveals staged blueprint on design warni
         const cb::CommandResult sub = call(
             s, inv("blueprint.check", {{"text", cb::blueprint::to_toml(bp)}}, cb::CommandOrigin::agent));
         REQUIRE(sub.ok);
-        CHECK(sub.result["ok"] == true);
+        CHECK(sub.result()["ok"] == true);
         bool saw_sub = false;
-        for (const auto& item : sub.result["lint"]) {
+        for (const auto& item : sub.result()["lint"]) {
             if (item["code"] == "piece.ui_lint_slow_frame") {
                 saw_sub = true;
                 CHECK(item["severity"] == "warning");
@@ -2277,7 +2277,7 @@ TEST_CASE("app session: the hidden app runs a command script on its workspace an
     REQUIRE_MESSAGE(again.session != nullptr, again.error.message);
     const cb::CommandResult listed = again.session->follow_job(again.session->invoke(inv("instrument.list")));
     REQUIRE(listed.ok);
-    CHECK(listed.result["instruments"][0]["id"] == "temps-board");
+    CHECK(listed.result()["instruments"][0]["id"] == "temps-board");
 }
 #endif
 
@@ -2636,7 +2636,7 @@ TEST_CASE("app session: Detach from either window ends the current attachment on
     REQUIRE(link.is_attached);
     const auto cursor = s.events().latest();
     browser.args["attachment"] = link.session;
-    REQUIRE(submit(browser).result == json{{"detached", true}, {"end", "normal"}});
+    REQUIRE(submit(browser).result() == json{{"detached", true}, {"end", "normal"}});
     CHECK_FALSE(link.is_attached);
     link.is_attached = true;
     app.frame();
@@ -2674,11 +2674,11 @@ TEST_CASE("app session: the session holds the app's run control, and the run com
 
     cb::CommandResult r = call(s, inv("run.state"));
     REQUIRE(r.ok);
-    CHECK(r.result["script"] == "train.py");
-    CHECK(r.result["params"].size() == 3);
+    CHECK(r.result()["script"] == "train.py");
+    CHECK(r.result()["params"].size() == 3);
     r = call(s, inv("run.set_param", {{"name", "lr"}, {"value", 0.02}}));
     REQUIRE(r.ok);
-    CHECK(r.result["pending"] == true);
+    CHECK(r.result()["pending"] == true);
     r = call(s, inv("run.action", {{"name", "evaluate"}}));
     CHECK(r.error.code == cb::kRunUnknownAction);
 
@@ -2911,14 +2911,14 @@ TEST_CASE("app session: semantic probe metadata survives native commands") {
     command.origin = cb::CommandOrigin::mcp;
     const auto reply = opened.session->invoke(command);
     REQUIRE_MESSAGE(reply.ok, reply.error.message);
-    CHECK(reply.result.at("points") == expected);
+    CHECK(reply.result().at("points") == expected);
     const auto* descriptor = cb::find_command_descriptor(command.name);
     REQUIRE(descriptor);
-    CHECK(cb::validate_command_value(descriptor->result, reply.result).ok());
+    CHECK(cb::validate_command_value(descriptor->result, reply.result()).ok());
     command.args = {{"match", "model.layers.*"}};
     const auto filtered = opened.session->invoke(command);
     REQUIRE(filtered.ok);
-    CHECK(filtered.result.at("points") == json::array({expected[6], expected[7]}));
+    CHECK(filtered.result().at("points") == json::array({expected[6], expected[7]}));
 }
 
 TEST_CASE("app session: the run control reports each applied and each stopped intervention as a run event") {

@@ -1362,19 +1362,19 @@ private:
         if (pages_.reply.wait_for(std::chrono::seconds(0)) != std::future_status::ready) return;
         const auto r = pages_.reply.get();
         if (!r.ok) return void(error_ = "chat get: " + r.error.code + ": " + r.error.message);
-        if (r.result.value("reset", false) && pages_.since)
+        if (r.result().value("reset", false) && pages_.since)
             return void(error_ = "chat get: a later page was a reset");
         auto& read = pages_.read;
-        const auto& entries = r.result.at("items");
+        const auto& entries = r.result().at("items");
         for (const auto& it : entries) read[it["serial"].get<std::uint64_t>()] = it;
-        if (r.result.value("more", false)) {
+        if (r.result().value("more", false)) {
             if (entries.empty() || entries.back().at("stamp").get<std::uint64_t>() <= pages_.since)
                 return void(error_ = "chat get: the next page does not advance");
             pages_.since = entries.back().at("stamp").get<std::uint64_t>();
             return submit();
         }
-        const auto& header = r.result.at("header");
-        const auto stamp = r.result.at("stamp").get<std::uint64_t>();
+        const auto& header = r.result().at("header");
+        const auto stamp = r.result().at("stamp").get<std::uint64_t>();
         const auto& items = pages_.items;
         if (read.size() != items.size())
             return void(error_ = "chat get: read " + std::to_string(read.size()) + " items, the pane has " +

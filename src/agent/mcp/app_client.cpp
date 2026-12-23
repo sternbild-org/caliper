@@ -393,7 +393,7 @@ json AppClient::call(const CommandDescriptor& d, const json& sent, const std::at
         if (err.code == caliper_codes::kCommandInvalidArgs) err = enrich_invalid_args(tool_name, d.args, std::move(err));
         return tool_error_result(err, env.result.approval);
     }
-    return tool_result_from_command(d, env.result.result);
+    return tool_result_from_command(d, env.result.result());
 }
 
 }  // namespace caliper_builder::mcp

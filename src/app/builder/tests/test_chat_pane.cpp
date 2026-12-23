@@ -595,16 +595,16 @@ TEST_CASE("chat pane: the chat commands read and act on the pane's conversation,
     // Before the chat is made: an empty conversation, and nothing to cancel.
     caliper_builder::CommandResult r = invoke(session, "chat.get", json::object());
     REQUIRE(r.ok);
-    CHECK(r.result["header"]["state"] == "none");
-    CHECK(r.result["items"].empty());
-    CHECK(invoke(session, "chat.cancel", json::object()).result["state"] == "none");
+    CHECK(r.result()["header"]["state"] == "none");
+    CHECK(r.result()["items"].empty());
+    CHECK(invoke(session, "chat.cancel", json::object()).result()["state"] == "none");
     CHECK(invoke(session, "chat.answer", {{"item", 1}, {"option", "allow"}}).error.code == "acp.unknown_permission");
 
     // A send makes the chat without opening the pane, and starts the agent;
     // the first message carries the opening context, as the pane's does.
     r = invoke(session, "chat.send", {{"text", "hello"}});
     REQUIRE(r.ok);
-    CHECK(r.result["state"] == "starting");
+    CHECK(r.result()["state"] == "starting");
     CHECK_FALSE(pane.open());
     CHECK(invoke(session, "chat.send", {{"text", "again"}}).error.code == "acp.turn_active");
     REQUIRE(a.run(pane, [&] { return pane.state() == "ready"; }));
@@ -620,16 +620,16 @@ TEST_CASE("chat pane: the chat commands read and act on the pane's conversation,
     // chat.get gives each item as the pane holds it, and after a stamp only what changed.
     r = invoke(session, "chat.get", {{"since", 0}});
     REQUIRE(r.ok);
-    CHECK(r.result["stamp"] == chat->stamp());
-    CHECK(r.result["header"] == chat_header_to_json(chat->header()));
-    REQUIRE(r.result["items"].size() == chat->items().size());
-    for (const json& got : r.result["items"]) {
+    CHECK(r.result()["stamp"] == chat->stamp());
+    CHECK(r.result()["header"] == chat_header_to_json(chat->header()));
+    REQUIRE(r.result()["items"].size() == chat->items().size());
+    for (const json& got : r.result()["items"]) {
         const auto it = std::find_if(chat->items().begin(), chat->items().end(),
                                      [&](const ChatItem& i) { return i.serial == got["serial"].get<std::uint64_t>(); });
         REQUIRE(it != chat->items().end());
         CHECK(got == chat_item_to_json(*it));
     }
-    CHECK(invoke(session, "chat.get", {{"since", chat->stamp()}}).result["items"].empty());
+    CHECK(invoke(session, "chat.get", {{"since", chat->stamp()}}).result()["items"].empty());
 
     // The agent's own permission request, answered by its item's serial.
     REQUIRE(invoke(session, "chat.send", {{"text", "edit"}}).ok);
@@ -642,7 +642,7 @@ TEST_CASE("chat pane: the chat commands read and act on the pane's conversation,
     CHECK(r.error.where == "args.option");
     r = invoke(session, "chat.answer", {{"item", serial}, {"option", "allow"}});
     REQUIRE(r.ok);
-    CHECK(r.result == json{{"item", serial}, {"answer", "Allow"}});
+    CHECK(r.result() == json{{"item", serial}, {"answer", "Allow"}});
     r = invoke(session, "chat.answer", {{"item", serial}, {"option", "allow"}});
     CHECK(r.error.code == "acp.unknown_permission");
     CHECK(r.error.message.find("Allow") != std::string::npos);
@@ -666,7 +666,7 @@ TEST_CASE("chat pane: the chat commands read and act on the pane's conversation,
     const size_t events = chat_events().size(), first = ticks();
     REQUIRE(a.run(pane, [&] { return ticks() >= first + 3; }));
     CHECK(chat_events().size() == events);
-    CHECK(invoke(session, "chat.cancel", json::object()).result["state"] == "cancelling");
+    CHECK(invoke(session, "chat.cancel", json::object()).result()["state"] == "cancelling");
     REQUIRE(a.run(pane, [&] { return pane.state() == "ready"; }));
     a.app.frame();
     pane.frame(a.app);

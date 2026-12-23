@@ -48,12 +48,12 @@ bool InstrumentActions::refresh(AppSession& app) {
             occupied_.clear();
             scan_error_ = list.ok ? "" : list.error.message;
             if (list.ok) {
-                for (const auto& item : list.result.at("instruments")) {
+                for (const auto& item : list.result().at("instruments")) {
                     const auto id = item.at("id").get<std::string>();
                     rows_.emplace(id, LandingScreen::SavedRow{id, item.at("title").get<std::string>(),
                         item.at("origin") == "bundled", item.at("read_only").get<bool>(), item.at("dirty").get<bool>()});
                 }
-                occupied_ = list.result.at("occupied_ids").get<std::set<std::string>>();
+                occupied_ = list.result().at("occupied_ids").get<std::set<std::string>>();
                 listed_ = true;
             }
             journal_ = version;

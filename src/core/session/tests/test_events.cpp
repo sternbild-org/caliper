@@ -292,7 +292,7 @@ TEST_CASE("events: wait_for_events holds its caller, not the frame thread, until
     // A matching event waits: the answer comes at once.
     CommandResult r = wait_for_events(s->queue(), s->events(), wait_call({{"cursor", 0}, {"timeout_s", 30}}));
     REQUIRE(r.ok);
-    CHECK(r.result["events"].size() == 1);
+    CHECK(r.result()["events"].size() == 1);
 
     // No event matches yet, and wait_for_events holds the call while the frame thread runs.
     // The 30 s timeout_s is a hang guard.
@@ -312,15 +312,15 @@ TEST_CASE("events: wait_for_events holds its caller, not the frame thread, until
     REQUIRE(held.wait_for(std::chrono::seconds(10)) == std::future_status::ready);
     r = held.get();
     REQUIRE(r.ok);
-    REQUIRE(r.result["events"].size() == 1);
-    CHECK(r.result["events"][0]["seq"] == 3);
-    CHECK(r.result["cursor"] == 3);
+    REQUIRE(r.result()["events"].size() == 1);
+    CHECK(r.result()["events"][0]["seq"] == 3);
+    CHECK(r.result()["cursor"] == 3);
 
     // timeout_s ends a wait without an event with an empty answer.
     r = wait_for_events(s->queue(), s->events(), wait_call({{"cursor", 3}, {"timeout_s", 0.05}}));
     REQUIRE(r.ok);
-    CHECK(r.result["events"].empty());
-    CHECK(r.result["cursor"] == 3);
+    CHECK(r.result()["events"].empty());
+    CHECK(r.result()["cursor"] == 3);
 }
 
 TEST_CASE("events: a hold taken before a thread starts keeps the session's close waiting until it goes") {
@@ -363,9 +363,9 @@ TEST_CASE("events: session close joins an API reader after its first empty page"
     s.reset();
     const auto got = held.get();
     REQUIRE_MESSAGE(got.ok, got.error.message);
-    REQUIRE(got.result.at("events").size() == 1);
-    CHECK(got.result.at("events").front().at("kind") == "session");
-    CHECK(got.result.at("events").front().at("end") == "shutdown");
+    REQUIRE(got.result().at("events").size() == 1);
+    CHECK(got.result().at("events").front().at("kind") == "session");
+    CHECK(got.result().at("events").front().at("end") == "shutdown");
 }
 
 TEST_CASE("events: wait_for_events holds at most kMaxEventWaits calls and answers one more at once") {
@@ -520,7 +520,7 @@ TEST_CASE("events: an approval ID links a late snapshot to one answer and the co
         const auto decision = answer.get();
         if (state == "cancelled") {
             REQUIRE(decision.ok);
-            CHECK(decision.result.at("approval") == id);
+            CHECK(decision.result().at("approval") == id);
         } else CHECK(decision.error.code == code);
         auto duplicate = s->queue().deny(id);
         s->queue().drain();
@@ -539,7 +539,7 @@ TEST_CASE("events: an approval ID links a late snapshot to one answer and the co
         };
         const auto own = response_for(edit.connection);
         REQUIRE(own.ok);
-        const auto& reply = own.result.at("response");
+        const auto& reply = own.result().at("response");
         CHECK(response_for("second").error.code == "command.not_allowed");
         CHECK(response_for("").error.code == "command.not_allowed");
         CHECK(reply == command_result_to_json(*s->queue().approval_outcome(id)));

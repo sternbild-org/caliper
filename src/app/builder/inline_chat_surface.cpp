@@ -309,7 +309,7 @@ void WidgetSurface::begin_preview(const std::string& id, bool allow_new) {
             enter(WidgetState::failed);
             return;
         }
-        preview_ = r.result.value("id", id);
+        preview_ = r.result().value("id", id);
         edits_ = 0;
         diff_.clear();
         full_diff_.clear();
@@ -427,8 +427,8 @@ void WidgetSurface::finish_turn(const WidgetAgentEvent& e) {
 void WidgetSurface::read_preview(std::optional<WidgetState> next) {
     send(widget_command("preview.diff", {{"id", preview_}}), [this, next](CommandResult r) {
         if (r.ok) {
-            edits_ = r.result.value("edits", 0);
-            full_diff_ = r.result.value("diff", std::string());
+            edits_ = r.result().value("edits", 0);
+            full_diff_ = r.result().value("diff", std::string());
             const auto ps = session_.preview(preview_);
             const auto open = session_.open_blueprint();
             if (!ps.error && open) {

@@ -602,8 +602,8 @@ void RunsPanel::frame(cb::Session* session, cb::ModelRunner* runner, bool busy,
         } else {
             problem_.clear();
             if (pending_name_ == "run.start" || pending_name_ == "run.fork") {
-                if (r.result.contains("run") && r.result["run"].contains("id") && r.result["run"]["id"].is_string())
-                    last_run_ = r.result["run"]["id"].get<std::string>();
+                if (r.result().contains("run") && r.result()["run"].contains("id") && r.result()["run"]["id"].is_string())
+                    last_run_ = r.result()["run"]["id"].get<std::string>();
                 fork_of_.clear();
                 id_edited_ = false;
                 id_.clear();

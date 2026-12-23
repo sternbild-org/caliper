@@ -55,8 +55,8 @@ struct Bench {
     std::uint64_t job(const std::string& name, json args = json::object(), const std::string& group = {}) {
         const auto receipt = submit(name, std::move(args), group);
         REQUIRE_MESSAGE(receipt.ok, receipt.error.message);
-        REQUIRE(receipt.result.contains("job"));
-        return receipt.result.at("job").get<std::uint64_t>();
+        REQUIRE(receipt.result().contains("job"));
+        return receipt.result().at("job").get<std::uint64_t>();
     }
 
     // The states of one job that the ring published, oldest first.
@@ -126,7 +126,7 @@ TEST_CASE("two write jobs on the loader store run in the order of their admissio
     const auto ran = bench.end(second);
     REQUIRE_MESSAGE(ran.ok, ran.error.message);
     // The run saw the loader that the first job committed.
-    CHECK(ran.result.at("outputs").front().at("id") == "table:points");
+    CHECK(ran.result().at("outputs").front().at("id") == "table:points");
     CHECK(bench.states(second) == std::vector<std::string>{"accepted", "started", "done"});
 }
 
@@ -134,10 +134,10 @@ TEST_CASE("a job that is cancelled before its start ends on the drain at once") 
     Bench bench("claims-cancel");
     const auto receipt = bench.submit("loader.create", {{"text", points_recipe}});
     REQUIRE(receipt.ok);
-    const auto first = receipt.result.at("job").get<std::uint64_t>();
+    const auto first = receipt.result().at("job").get<std::uint64_t>();
     const auto second = bench.job("loader.run", {{"id", "points"}});
     SUBCASE("while it waits for its claims") {
-        CHECK(bench.submit("job.cancel", {{"job", second}}).result.at("requested") == true);
+        CHECK(bench.submit("job.cancel", {{"job", second}}).result().at("requested") == true);
         CHECK(bench.states(second) == std::vector<std::string>{"accepted", "cancelled"});
         CHECK(bench.end(second).error.code == "command.cancelled");
         // The holder did not run, and it still completes.
@@ -147,7 +147,7 @@ TEST_CASE("a job that is cancelled before its start ends on the drain at once") 
         CHECK(bench.legs.empty());
     }
     SUBCASE("while its leg waits for a worker") {
-        CHECK(bench.submit("job.cancel", {{"job", first}}).result.at("requested") == true);
+        CHECK(bench.submit("job.cancel", {{"job", first}}).result().at("requested") == true);
         CHECK(bench.states(first) == std::vector<std::string>{"accepted", "cancelled"});
         CHECK(bench.session->store().list().empty());
         // The end of the first job released the writer to the second. The
@@ -185,7 +185,7 @@ TEST_CASE("an undo of an import is a job that holds the history until its reply"
     CHECK_FALSE(bench.session->open_blueprint());
 
     SUBCASE("a cancellation before the commit point leaves the history whole") {
-        CHECK(bench.submit("job.cancel", {{"job", undo}}).result.at("requested") == true);
+        CHECK(bench.submit("job.cancel", {{"job", undo}}).result().at("requested") == true);
         CHECK(bench.end(undo).error.code == "command.cancelled");
         CHECK(bench.history() == before);
         CHECK(bench.session->store().list().size() == 1);
@@ -196,8 +196,8 @@ TEST_CASE("an undo of an import is a job that holds the history until its reply"
         bench.run_leg();
         const auto done = bench.end(undo);
         REQUIRE_MESSAGE(done.ok, done.error.message);
-        CHECK(done.result.at("steps").size() == 1);
-        CHECK(done.result.at("can_redo") == true);
+        CHECK(done.result().at("steps").size() == 1);
+        CHECK(done.result().at("can_redo") == true);
         CHECK(bench.session->store().list().empty());
         CHECK(bench.history().at("undo").empty());
         // The redo is a job for the same reason, and it runs the import again.
@@ -286,7 +286,7 @@ TEST_CASE("the session publishes a frame while a catalog sample waits on the wor
     bench.run_leg();
     const auto end = bench.end(sample);
     REQUIRE_MESSAGE(end.ok, end.error.message);
-    CHECK(end.result.at("rows") == json::array({json::array({1})}));
+    CHECK(end.result().at("rows") == json::array({json::array({1})}));
 }
 
 TEST_CASE("a frame keeps the published catalog until the drain applies a loader deletion") {
@@ -300,7 +300,7 @@ TEST_CASE("a frame keeps the published catalog until the drain applies a loader 
     const auto revision = frame->page->catalog_revision;
     const auto removal = bench.job("loader.delete", {{"id", "points"}});
     REQUIRE(bench.legs.size() == 1);
-    CHECK(bench.submit("catalog.list").result.at("entries").size() == 1);
+    CHECK(bench.submit("catalog.list").result().at("entries").size() == 1);
     CHECK(bench.session->publish_frame()->page->catalog_revision == revision);
     auto remove = std::move(bench.legs.front());
     bench.legs.pop_front();
@@ -310,8 +310,8 @@ TEST_CASE("a frame keeps the published catalog until the drain applies a loader 
     CHECK(bench.session->catalog().describe("table:points").entry.has_value());
     bench.session->queue().drain();
     REQUIRE(bench.end(removal).ok);
-    CHECK(bench.submit("loader.list").result.at("loaders").empty());
-    CHECK(bench.submit("catalog.list").result.at("entries").empty());
+    CHECK(bench.submit("loader.list").result().at("loaders").empty());
+    CHECK(bench.submit("catalog.list").result().at("entries").empty());
     CHECK(bench.session->publish_frame()->page->catalog_revision != revision);
     CHECK(frame->page->catalog_revision == revision);
 }
@@ -380,7 +380,7 @@ TEST_CASE("the close of a session ends a job that waits and completes a job past
     const auto query = bench.job("data.query", {{"sql", "SELECT 1"}});
     auto& queue = bench.session->queue();
 
-    REQUIRE(bench.submit("session.close").result.at("closing") == true);
+    REQUIRE(bench.submit("session.close").result().at("closing") == true);
     // The query ended in the turn of the close. The undo is half made, thus
     // it keeps its leg, and the drain returned without running that leg.
     CHECK(bench.end(query).error.code == "command.cancelled");
@@ -411,7 +411,7 @@ TEST_CASE("an undo of a step with a document record and a loader record moves bo
     // The document record is the first of the move, and the drain applied it
     // at the commit point. The loader record waits for the worker.
     CHECK_FALSE(bench.session->open_blueprint());
-    CHECK(bench.submit("job.cancel", {{"job", undo}}).result.at("requested") == false);
+    CHECK(bench.submit("job.cancel", {{"job", undo}}).result().at("requested") == false);
     CHECK(bench.history().at("undo").size() == 1);
     while (!bench.legs.empty()) bench.run_leg();
     REQUIRE(bench.end(undo).ok);

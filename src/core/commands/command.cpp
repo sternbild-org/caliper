@@ -262,11 +262,16 @@ CommandInvocationParse command_invocation_from_json(const json& v) {
     return out;
 }
 
+const json& CommandResult::result() const {
+    static const json empty = json::object();
+    return payload_ ? *payload_ : empty;
+}
+
 CommandResult CommandResult::success(std::string id, json result) {
     CommandResult r;
     r.id = std::move(id);
     r.ok = true;
-    r.result = std::move(result);
+    r.payload_ = std::make_shared<const json>(std::move(result));
     return r;
 }
 
@@ -290,7 +295,7 @@ CommandResult CommandResult::failure(std::string id, Error error) {
 }
 
 json command_result_value(const CommandResult& r, Error* error) {
-    if (!r.deferred) return r.result;
+    if (!r.deferred) return r.result();
     Error failure;
     try {
         json value = r.deferred->write(failure);
@@ -338,7 +343,7 @@ CommandResultParse command_result_from_json(const json& v) {
             return fail("A result has no field of this name here.", item.key());
     if (r.ok) {
         if (!v.contains("result")) return fail("An ok result carries its result.", "result");
-        r.result = v["result"];
+        r = CommandResult::success(std::move(r.id), v["result"]);
         return out;
     }
     if (!v.contains("error") || !v["error"].is_object()) return fail("A failed result carries its error.", "error");

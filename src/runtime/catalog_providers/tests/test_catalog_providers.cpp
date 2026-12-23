@@ -136,7 +136,7 @@ json ok(Session& s, const std::string& name, json args = json::object()) {
     CommandResult r = run(s, name, std::move(args));
     INFO(name << ": " << r.error.code << " at " << r.error.where << ": " << r.error.message);
     REQUIRE(r.ok);
-    return r.result;
+    return r.result();
 }
 
 // A fake clock for the live catalog's copy policy and rates.

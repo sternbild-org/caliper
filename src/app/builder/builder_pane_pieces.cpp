@@ -54,7 +54,7 @@ bool BuilderPane::finish_piece_command() {
     piece_reply_.reset();
     if (!reply.ok) return refuse(std::move(reply.error));
     if (reading_piece_) {
-        piece_dialog_source_ = std::move(reply.result.at("piece"));
+        piece_dialog_source_ = std::move(reply.result().at("piece"));
         source_ready_ = true;
     } else {
         pieces_dirty_ = true;

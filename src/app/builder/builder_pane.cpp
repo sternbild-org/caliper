@@ -271,14 +271,14 @@ void BuilderPane::update() {
         } else {
             fresh_.clear();
             fresh_loaders_.clear();
-            for (const auto& l : r.result.value("loaders", json::array()))
+            for (const auto& l : r.result().value("loaders", json::array()))
                 for (const auto& o : l.value("outputs", json::array()))
                     if (o.is_string()) {
                         fresh_.push_back(o.get<std::string>());
                         fresh_loaders_[o.get<std::string>()] = l.value("id", std::string());
                     }
             refused_.clear();
-            for (const auto& f : r.result.value("refused", json::array()))
+            for (const auto& f : r.result().value("refused", json::array()))
                 refused_.push_back({f.value("path", ""), f.value("code", caliper_codes::kLoaderRefused), f.value("message", "")});
             if (!refused_.empty()) error_ = Error(refused_[0].code, refused_[0].message, refused_[0].path);
             else error_ = {};
@@ -341,8 +341,8 @@ void BuilderPane::update_piece_list() {
         error_ = std::move(reply.error);
         return;
     }
-    if (pieces_ == reply.result) return;
-    pieces_ = std::move(reply.result);
+    if (pieces_ == reply.result()) return;
+    pieces_ = reply.result();
     ++pieces_revision_;
     rebuild_rows();
     invalidate_caches();

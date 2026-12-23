@@ -344,8 +344,8 @@ void bind_pair(UiFrameInput& input, const Selection& pair) {
 }  // namespace
 
 bool advance_evaluation(cb::CommandInvocation& poll, const Receipt& receipt, const cb::CommandResult& result) {
-    if (result.ok && result.result.value("pending", false)) {
-        poll.args = {{"request_id", result.result.at("request_id")}};
+    if (result.ok && result.result().value("pending", false)) {
+        poll.args = {{"request_id", result.result().at("request_id")}};
         return true;
     }
     if (receipt) {

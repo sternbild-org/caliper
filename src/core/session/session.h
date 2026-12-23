@@ -376,10 +376,6 @@ public:
     // True while an undo or a redo runs as a job. The history does not move
     // for another caller until the end of that job.
     bool history_job_open() const;
-    // The end of a command job from its event record: nothing while the job
-    // runs. A pane of the local window reads it in each frame in place of a
-    // wait. The pane acts for the person, who reads each answer (CommandOwner).
-    std::optional<CommandResult> job_end(std::uint64_t job);
     void clear_finished_jobs();
 
     // Attach and detach hosts on the session thread. Setup precedes the first drain.

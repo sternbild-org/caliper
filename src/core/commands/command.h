@@ -290,7 +290,8 @@ public:
 struct CommandResult {
     std::string id;
     bool ok = false;
-    nlohmann::json result = nlohmann::json::object();  // when ok
+    // The job record and each follower hold the same immutable value.
+    const nlohmann::json& result() const;
     Error error;                                       // when not ok
     std::string approval;                              // with command.needs_approval
     // When ok: the result to write in place of `result` (command_result_to_json()), or null.
@@ -302,6 +303,9 @@ struct CommandResult {
     // job. `error.job` is that job: the caller follows its end event and
     // submits the command again.
     static CommandResult busy(std::string id, std::uint64_t holder, Resource resource);
+
+private:
+    std::shared_ptr<const nlohmann::json> payload_;
 };
 
 // {"id", "ok", "result"} or {"id", "ok", "error"}; a deferred result is written here.

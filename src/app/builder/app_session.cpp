@@ -1297,9 +1297,9 @@ struct AppSession::Impl {
             ++count;
             if (r.deferred) {
                 cb::Error error;
-                r.result = cb::command_result_value(r, &error);
-                r.deferred.reset();
-                if (error) r = cb::CommandResult::failure(r.id, std::move(error));
+                auto value = cb::command_result_value(r, &error);
+                r = error ? cb::CommandResult::failure(r.id, std::move(error))
+                          : cb::CommandResult::success(r.id, std::move(value));
             }
             if (!r.ok) {
                 ++failures;
