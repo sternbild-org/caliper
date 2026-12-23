@@ -365,6 +365,45 @@ TEST_CASE("page.snapshot gives the open instrument and leaves out the parts that
     CHECK(edited.frame);
 }
 
+TEST_CASE("page.snapshot follows a publication until a change, a disconnect or session close") {
+    Fixture f("page_snapshot_follow");
+    const PageSnapshot first = f.snapshot({{"follow", true}});
+    const auto wait = [&](const PageSnapshot& at) {
+        auto result = invoke(*f.s, "page.snapshot", {{"follow", true}, {"known_frame", at.frame_version},
+                                                    {"known_blueprint", at.blueprint_version}});
+        REQUIRE(result.ok);
+        REQUIRE(result.deferred);
+        Error error;
+        CHECK_FALSE(result.deferred->try_write(error));
+        CHECK_FALSE(error);
+        CHECK_FALSE(result.deferred->ready());
+        return result;
+    };
+
+    const auto reader = wait(first);
+    const auto dropped = wait(first);
+    dropped.deferred->cancel();
+    REQUIRE(dropped.deferred->ready());
+    CHECK(command_result_to_json(dropped)["error"]["code"] == "command.shutdown");
+    f.s->publish_frame();
+    CHECK_FALSE(reader.deferred->ready());
+    ok(*f.s, "state.set", {{"id", "level"}, {"value", 0.75}});
+    const auto next = f.s->publish_frame();
+    REQUIRE(reader.deferred->ready());
+    const json answer = command_result_value(reader);
+    CHECK(answer["frame_version"] == next->frame_version);
+    CHECK(answer["frame"]["states"]["level"] == 0.75);
+    CHECK_FALSE(answer.contains("blueprint"));
+
+    const auto held = f.snapshot({{"cursor_step", 5}});
+    const auto same = f.snapshot({{"cursor_step", 5}, {"known_frame", held.frame_version}, {"follow", true}});
+    CHECK_FALSE(same.frame);
+    const auto closing = wait(f.snapshot(json::object()));
+    f.s.reset();
+    REQUIRE(closing.deferred->ready());
+    CHECK(command_result_to_json(closing)["error"]["code"] == "command.shutdown");
+}
+
 TEST_CASE("page.snapshot sends a replacement at the same step for a source used only in bound text") {
     Fixture f("page_snapshot_text");
     ok(*f.s, "blueprint.set_text", {{"text", std::string(kInstrument) + R"toml(
@@ -384,12 +423,20 @@ options = { format = "Loss {loss:.2f}", fields = { loss = "live_scalar" } }
     REQUIRE(first.frame->kept_values.size() == 1);
     CHECK(first.frame->kept_values[0].value.element(0) == 1.75);
 
+    const auto follow = invoke(*f.s, "page.snapshot", {{"follow", true}, {"known_frame", first.frame_version}});
+    REQUIRE(follow.deferred);
+    Error error;
+    CHECK_FALSE(follow.deferred->try_write(error));
+    CHECK_FALSE(error);
+    CHECK_FALSE(follow.deferred->ready());
     history.append("live:metric.scalar", 5, f32_tensor({1}, {0.25f}));
     const PageSnapshot changed = f.snapshot({{"known_blueprint", first.blueprint_version},
                                              {"known_frame", first.frame_version}});
     CHECK_FALSE(changed.blueprint_text);
     CHECK(changed.frame_version != first.frame_version);
     REQUIRE(changed.frame);
+    REQUIRE(follow.deferred->ready());
+    CHECK(command_result_value(follow)["frame_version"] == changed.frame_version);
     CHECK(changed.frame->cursor.step == first.frame->cursor.step);
     CHECK(changed.frame->kept_steps == first.frame->kept_steps);
     REQUIRE(changed.frame->kept_values.size() == 1);

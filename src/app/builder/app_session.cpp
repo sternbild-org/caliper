@@ -1416,7 +1416,7 @@ public:
                 inner_ = caliper_api::ready_command(shutdown_envelope(inv_.id));
             } else if (cb::Session* s = core_->im->ready_session()) {
                 // events.wait: a long poll; page.snapshot: written on the encoder's thread
-                inner_ = caliper_api::session_command(*s, std::move(inv_), &core_->encoder);
+                inner_ = caliper_api::session_command(*s, std::move(inv_), core_->encoder);
             } else {
                 const std::string why = core_->im->open_failure();
                 if (why.empty()) return false;   // still opening

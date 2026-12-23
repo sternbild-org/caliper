@@ -8666,6 +8666,10 @@
               "null"
             ]
           },
+          "follow": {
+            "description": "Wait for a change to known_frame. A private cursor or a saved instrument outside the app answers at once.",
+            "type": "boolean"
+          },
           "instrument": {
             "description": "A saved instrument's id, from instrument.list; the open blueprint when absent.",
             "maxLength": 64,
@@ -23530,6 +23534,10 @@
               "null"
             ]
           },
+          "follow": {
+            "description": "Wait for a change to known_frame. A private cursor or a saved instrument outside the app answers at once.",
+            "type": "boolean"
+          },
           "instrument": {
             "description": "The saved instrument the page shows; the open blueprint when absent. A saved instrument that is not open is read as panel.data reads it.",
             "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$",
@@ -23664,7 +23672,7 @@
         ],
         "type": "object"
       },
-      "summary": "Returns what Caliper Web's instrument page draws, for the instrument that is open in the app: the open blueprint with the workspace pieces it pins, and a frame of every panel's resolved data, the values of its states and controls, each panel's last pick, the cursor and the kept steps, the published resources at the cursor, the run's state and progress, what the loading surfaces read, and the panels' notices. At the app cursor, the optional shown list gives each published panel's phase as loading, settled or held. Each part has a version. Pass the versions you have as known_blueprint and known_frame. The response omits each part that did not change. Omit cursor_step to use the app cursor. An integer reads at the page's held step. Null follows the latest publication. The request leaves the app cursor unchanged. For a saved instrument that is not open, open_in_app is false, and the answer holds its saved blueprint and its panels' data as panel.data reads them, without values, picks, cursor, resources or run. It changes nothing."
+      "summary": "Returns what Caliper Web's instrument page draws, for the instrument that is open in the app: the open blueprint with the workspace pieces it pins, and a frame of every panel's resolved data, the values of its states and controls, each panel's last pick, the cursor and the kept steps, the published resources at the cursor, the run's state and progress, what the loading surfaces read, and the panels' notices. At the app cursor, the optional shown list gives each published panel's phase as loading, settled or held. Each part has a version. Pass the versions you have as known_blueprint and known_frame. The response omits each part that did not change. With follow and known_frame, the request waits for a new frame of the open instrument at the app cursor or for session close. Omit cursor_step to use the app cursor. An integer reads at the page's held step. Null follows the latest publication. The request leaves the app cursor unchanged. For a saved instrument that is not open, open_in_app is false, and the answer holds its saved blueprint and its panels' data as panel.data reads them, without values, picks, cursor, resources or run. It changes nothing."
     },
     {
       "agents": false,

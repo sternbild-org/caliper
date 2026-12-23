@@ -1426,6 +1426,7 @@ const Row kRows[] = {
       "properties": {
         "panel": {"$use": "id", "description": "The panel's id in the blueprint."},
         "instrument": {"$use": "id", "description": "A saved instrument's id, from instrument.list; the open blueprint when absent."},
+        "follow": {"type": "boolean", "description": "Wait for a change to known_frame. A private cursor or a saved instrument outside the app answers at once."},
         "cursor_step": {"type": ["integer", "null"], "minimum": -9007199254740991, "maximum": 9007199254740991, "description": "Read at this viewer's step without moving the app cursor. Null follows the latest publication. Omit to use the app cursor."},
         "known": {"type": "string", "maxLength": 64, "description": "The version of the data you have, from an earlier answer."}}})json",
      R"json({"type": "object", "additionalProperties": false,
@@ -2921,7 +2922,8 @@ CommandDescriptor page_snapshot_descriptor() {
         "cursor, the run's state and progress, what the loading surfaces read, and the panels' notices. "
         "At the app cursor, the optional shown list gives each published panel's phase as loading, settled or held. "
         "Each part has a version. Pass the versions you have as known_blueprint and known_frame. "
-        "The response omits each part that did not change. Omit cursor_step "
+        "The response omits each part that did not change. With follow and known_frame, the request waits "
+        "for a new frame of the open instrument at the app cursor or for session close. Omit cursor_step "
         "to use the app cursor. An integer reads at the page's held step. Null follows the latest publication. "
         "The request leaves the app cursor unchanged. For a "
         "saved instrument that is not open, open_in_app is false, and the answer holds its saved blueprint and its "
@@ -2931,6 +2933,7 @@ CommandDescriptor page_snapshot_descriptor() {
         "instrument": {"type": "string", "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$", "description": "The saved instrument the page shows; the open blueprint when absent. A saved instrument that is not open is read as panel.data reads it."},
         "known_blueprint": {"type": "string", "maxLength": 64, "description": "The version of the blueprint part you have, from an earlier answer."},
         "known_frame": {"type": "string", "maxLength": 64, "description": "The version of the frame part you have, from an earlier answer."},
+        "follow": {"type": "boolean", "description": "Wait for a change to known_frame. A private cursor or a saved instrument outside the app answers at once."},
         "cursor_step": {"type": ["integer", "null"], "minimum": -9007199254740991, "maximum": 9007199254740991, "description": "Read at this page's held step. Null follows the latest publication. Omit to use the app cursor."}}})json");
     d.result = json::parse(R"json({"type": "object", "additionalProperties": false,
       "required": ["instrument", "open_in_app", "blueprint_version", "frame_version"],

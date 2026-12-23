@@ -758,7 +758,7 @@ struct Server::Impl {
         Call::Kind kind = Call::Kind::Instruments;
         uint64_t deadline_ms = 0;
         bool layer = false;              // a command request or an approval lookup
-        bool event_wait = false;  // A disconnect must release even a bounded poll.
+        bool read_wait = false;  // A disconnect must release even a bounded poll.
         bool held = false;               // a command the frame thread handed to the command layer
         std::unique_ptr<PendingCommand> result;   // its answer, once submit() returned
     };
@@ -1165,7 +1165,7 @@ struct Server::Impl {
                 p.kind = call.kind;
                 p.deadline_ms = caliper_net::monotonic_ms() + (uint64_t)opt.frame_timeout_ms;
                 p.layer = to_layer;
-                p.event_wait = to_layer && layer.request.name == "events.wait";
+                p.read_wait = to_layer && (layer.request.name == "events.wait" || layer.request.name == "page.snapshot");
                 if (to_layer) {
                     layer.ticket = ticket;
                     layer_queue.push_back(std::move(layer));
@@ -1512,12 +1512,11 @@ bool Server::start(std::string* err) {
     h.stream_alias = kStreamAlias;
     h.on_request = [p](ConnId c, const HttpRequest& r) { p->on_request(c, r); };
     h.on_disconnect = [this, p](ConnId c) {
-        // Releasing a pending event request wakes its waiter even if this
-        // workspace never produces another matching event.
+        // Release a reader even if the workspace has no more events or frames.
         {
             std::lock_guard<std::mutex> lock(p->mu);
             for (auto it = p->pending.begin(); it != p->pending.end();) {
-                if (it->second.conn != c || !it->second.event_wait) {
+                if (it->second.conn != c || !it->second.read_wait) {
                     ++it;
                     continue;
                 }

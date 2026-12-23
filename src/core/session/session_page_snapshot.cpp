@@ -17,10 +17,12 @@
 #include <core/session/runner_commands.h>
 
 #include <algorithm>
+#include <condition_variable>
 #include <cstdio>
 #include <functional>
 #include <limits>
 #include <map>
+#include <mutex>
 #include <set>
 #include <string_view>
 #include <utility>
@@ -767,6 +769,27 @@ PageRead Session::Impl::read_page(PageSnapshotCache& c, const ShownDocument& sho
     return {c.blueprint, c.frame, c.frame_version};
 }
 
+// The readers own the wait. The last disconnect releases the publication without
+// a trip through the queue. No reader holds this lock during a write.
+struct PageUpdates {
+    std::mutex mutex;
+    std::condition_variable changed;
+    std::shared_ptr<const FrameSnapshot> latest;
+
+    void publish(std::shared_ptr<const FrameSnapshot> frame) {
+        {
+            std::lock_guard<std::mutex> lock(mutex);
+            latest = std::move(frame);
+        }
+        changed.notify_all();
+    }
+};
+
+void Session::Impl::end_page_updates() {
+    if (auto updates = page_updates.lock()) updates->publish(nullptr);
+    page_updates.reset();
+}
+
 std::shared_ptr<const FrameSnapshot> Session::Impl::publish_frame() {
     const ShownDocument shown = shown_document();
     PageRead read;
@@ -791,9 +814,106 @@ std::shared_ptr<const FrameSnapshot> Session::Impl::publish_frame() {
     next->blueprint = std::move(read.blueprint);
     next->page = std::move(read.frame);
     next->frame_version = std::move(read.frame_version);
+    if (!published || published->page != next->page)
+        if (auto updates = page_updates.lock()) updates->publish(next);
     published = std::move(next);
     return published;
 }
+
+namespace {
+
+struct PageRequest {
+    std::string workspace, wanted, known_blueprint, known_frame;
+    PageAudience audience;
+    CommandOutput answer(const PageRead& read) const;
+};
+
+CommandOutput PageRequest::answer(const PageRead& read) const {
+    PageSnapshot snap;
+    snap.instrument = wanted;
+    if (!read.blueprint || (!wanted.empty() && wanted != read.blueprint->instrument))
+        return CommandOutput::ok(page_snapshot_json(snap));
+    snap.open_in_app = true;
+    snap.instrument = read.blueprint->instrument;
+    const PageBlueprint& pb = *read.blueprint;
+    snap.blueprint_version = pb.version;
+    if (pb.has_workspace_pins || known_blueprint != pb.version) snap.blueprint_text = pb.text;
+    snap.frame_version = read.frame_version;
+    const bool has_resources = !read.frame->resources.empty();
+    // The writer adds the resources and the kept values to the version, thus only a frame without
+    // them is known by this version alone.
+    const bool known = !has_resources && read.frame->kept_values.empty() && known_frame == snap.frame_version;
+    if (known && !snap.blueprint_text) return CommandOutput::ok(page_snapshot_json(snap));
+    std::shared_ptr<const blueprint::Blueprint> pinned_blueprint;
+    if (pb.has_workspace_pins || has_resources) pinned_blueprint = pb.blueprint;
+    CommandOutput out = CommandOutput::ok(json::object());
+    // Readers share the publication. Only the writer selects the fields of the caller.
+    out.deferred = std::make_shared<PageSnapshotWrite>(std::move(snap), known ? nullptr : read.frame, workspace,
+                                                       std::move(pinned_blueprint), known_blueprint, known_frame, audience);
+    return out;
+}
+
+// Pin the first publication in queue order. If the client already has that version,
+// wait for another one. Resource visibility and kept tensors affect the wire version
+// only after the encoder checks the pinned programs and reads the tensor bytes.
+class PageFollow final : public DeferredResult {
+public:
+    PageFollow(PageRequest request, std::shared_ptr<PageUpdates> updates, std::shared_ptr<const FrameSnapshot> first)
+        : request_(std::move(request)), updates_(std::move(updates)), first_(std::move(first)) {}
+
+    bool ready() const override {
+        std::lock_guard<std::mutex> lock(updates_->mutex);
+        return available();
+    }
+
+    void cancel() const override {
+        {
+            std::lock_guard<std::mutex> lock(updates_->mutex);
+            cancelled_ = true;
+        }
+        updates_->changed.notify_all();
+    }
+
+    std::optional<json> try_write(Error& error) const override {
+        std::shared_ptr<const FrameSnapshot> frame;
+        {
+            std::lock_guard<std::mutex> lock(updates_->mutex);
+            if (!available()) return std::nullopt;
+            if (cancelled_ || !updates_->latest) {
+                error = Error(caliper_codes::kCommandShutdown, "The session or connection closed before the frame changed.");
+                return json();
+            }
+            frame = first_ ? std::move(first_) : updates_->latest;
+        }
+        auto answer = request_.answer({frame->blueprint, frame->page, frame->frame_version});
+        json value = answer.deferred ? answer.deferred->write(error) : std::move(answer.result);
+        if (error || value.at("frame_version") != request_.known_frame) return value;
+        std::lock_guard<std::mutex> lock(updates_->mutex);
+        seen_ = frame->sequence;
+        return std::nullopt;
+    }
+
+    json write(Error& error) const override {
+        for (;;) {
+            if (auto result = try_write(error)) return std::move(*result);
+            std::unique_lock<std::mutex> lock(updates_->mutex);
+            updates_->changed.wait(lock, [this] { return available(); });
+        }
+    }
+
+private:
+    bool available() const {
+        return cancelled_ || !updates_->latest || first_ || updates_->latest->sequence != seen_;
+    }
+
+    const PageRequest request_;
+    const std::shared_ptr<PageUpdates> updates_;
+    mutable std::shared_ptr<const FrameSnapshot> first_;
+    mutable std::uint64_t seen_ = 0;
+    mutable bool cancelled_ = false;
+};
+
+}  // namespace
 
 CommandOutput Session::Impl::page_snapshot(const CommandContext& ctx) {
     const json& args = ctx.invocation.args;
@@ -803,8 +923,6 @@ CommandOutput Session::Impl::page_snapshot(const CommandContext& ctx) {
     snap.instrument = shown.instrument.value_or(std::string());
     if (!wanted.empty() && (!shown.blueprint || wanted != snap.instrument)) return saved_page_snapshot(ctx);
     if (!shown.blueprint) return CommandOutput::ok(page_snapshot_json(snap));
-    snap.open_in_app = true;
-
     PageCursor page;
     if (const auto requested_step = args.find("cursor_step"); requested_step != args.end()) {
         page.own = requested_step->is_null() || requested_step->is_number_integer();
@@ -820,25 +938,20 @@ CommandOutput Session::Impl::page_snapshot(const CommandContext& ctx) {
         const std::shared_ptr<const FrameSnapshot> snapshot = publish_frame();
         read = {snapshot->blueprint, snapshot->page, snapshot->frame_version};
     }
-    const PageBlueprint& pb = *read.blueprint;
-    snap.blueprint_version = pb.version;
-    const std::string known_blueprint = str_arg(args, "known_blueprint");
-    if (pb.has_workspace_pins || known_blueprint != pb.version) snap.blueprint_text = pb.text;
-    snap.frame_version = read.frame_version;
-    const std::string known_frame = str_arg(args, "known_frame");
-    const bool has_resources = !read.frame->resources.empty();
-    // The writer adds the resources and the kept values to the version, thus only a frame without
-    // them is known by this version alone.
-    const bool known = !has_resources && read.frame->kept_values.empty() && known_frame == snap.frame_version;
-    if (known && !snap.blueprint_text) return CommandOutput::ok(page_snapshot_json(snap));
-    std::shared_ptr<const blueprint::Blueprint> pinned_blueprint;
-    if (pb.has_workspace_pins || has_resources) pinned_blueprint = pb.blueprint;
-    CommandOutput out = CommandOutput::ok(json::object());
-    // Readers share the publication. Only the writer selects the fields of the caller.
     const auto audience = ctx.invocation.origin == CommandOrigin::ui ? PageAudience::person : PageAudience::viewer;
-    out.deferred = std::make_shared<PageSnapshotWrite>(std::move(snap), known ? nullptr : read.frame, workspace,
-                                                       std::move(pinned_blueprint), known_blueprint, known_frame, audience);
-    return out;
+    PageRequest request{workspace, wanted, str_arg(args, "known_blueprint"), str_arg(args, "known_frame"), audience};
+    if (!page.own && args.value("follow", false) && !request.known_frame.empty()) {
+        auto updates = page_updates.lock();
+        if (!updates) {
+            updates = std::make_shared<PageUpdates>();
+            updates->latest = published;
+            page_updates = updates;
+        }
+        CommandOutput out = CommandOutput::ok(json::object());
+        out.deferred = std::make_shared<PageFollow>(std::move(request), std::move(updates), published);
+        return out;
+    }
+    return request.answer(read);
 }
 
 }  // namespace caliper_builder

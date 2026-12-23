@@ -99,7 +99,7 @@ public:
         try {
             RequestInvocation r = request_invocation(std::move(request));
             if (!r.refused.empty()) return ready_command(std::move(r.refused));
-            return session_command(session_, std::move(r.invocation), &encoder_);
+            return session_command(session_, std::move(r.invocation), encoder_);
         } catch (...) {
             return ready_command(refused(request.id, caliper_codes::kCommandHandlerFailed,
                                          "The command could not be handed to the command layer.", ""));
@@ -137,10 +137,10 @@ private:
 
 std::unique_ptr<PendingCommand> session_command(caliper_builder::Session& session,
                                                 caliper_builder::CommandInvocation invocation,
-                                                SnapshotEncoder* encoder) {
-    if (encoder && (invocation.name == "page.snapshot" || invocation.name == "capture.frame")) {
+                                                SnapshotEncoder& encoder) {
+    if (invocation.name == "page.snapshot" || invocation.name == "capture.frame") {
         std::string slot = snapshot_slot(invocation);
-        return encoder->pending(session.queue().submit(std::move(invocation)), std::move(slot));
+        return encoder.pending(session.queue().submit(std::move(invocation)), std::move(slot));
     }
     if (invocation.name != "events.wait") return queued_command(session.queue().submit(std::move(invocation)));
     auto cancelled = std::make_shared<std::atomic<bool>>(false);

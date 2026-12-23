@@ -276,6 +276,11 @@ class DeferredResult {
 public:
     virtual ~DeferredResult() = default;
     virtual nlohmann::json write(Error& error) const = 0;
+    // A follow can wait for another publication. A shared encoder tests readiness before it
+    // takes a slot. If the visible version did not change, try_write releases that slot again.
+    virtual bool ready() const { return true; }
+    virtual std::optional<nlohmann::json> try_write(Error& error) const { return write(error); }
+    virtual void cancel() const {}   // Interrupt a blocking write on a disconnected socket.
 };
 
 struct CommandResult {

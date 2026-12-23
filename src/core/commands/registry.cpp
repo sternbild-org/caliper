@@ -884,13 +884,23 @@ CommandResult CommandRegistry::complete(CommandInvocation& inv, const Entry& ent
                 std::shared_ptr<const DeferredResult> source;
                 json schema;
 
+                bool ready() const override { return source->ready(); }
+                void cancel() const override { source->cancel(); }
+                std::optional<json> try_write(Error& error) const override {
+                    auto value = source->try_write(error);
+                    if (value) check(*value, error);
+                    return value;
+                }
                 json write(Error& error) const override {
                     auto value = source->write(error);
+                    check(value, error);
+                    return value;
+                }
+                void check(const json& value, Error& error) const {
                     if (!error) {
                         error = validate_command_value(schema, value, "result");
                         if (error) error.code = caliper_codes::kCommandInvalidResult;
                     }
-                    return value;
                 }
             };
             auto checked = std::make_shared<Checked>();

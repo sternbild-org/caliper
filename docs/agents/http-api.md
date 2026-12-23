@@ -420,6 +420,8 @@ The optional `frame.workspace_generation` is an opaque identifier for the worksp
 
 [Session-Only Commands](../reference/mcp-commands.md#session-only-commands) lists the arguments. A request reads the open instrument or a named instrument. The page sends the versions that it has, and the response omits each part whose version did not change. The page can also ask for its own held step or for the latest publication. The frame echoes that step as `page_step`. When retained steps exist, the app clamps a held step to the current retained range. The request leaves the app cursor unchanged.
 
+With `follow: true` and a nonempty `known_frame`, the request waits for a different frame version at the app cursor. The wait has no time limit. A session close returns `command.shutdown`. A disconnect ends the wait. A request with `cursor_step` or for a saved instrument outside the app returns at once.
+
 For a saved instrument that is not open in the app, `open_in_app` is false. The response includes the saved blueprint, its pinned workspace pieces, and panel data as `panel.data` reads it. It excludes session values, picks, cursor, kept steps, resources, run data, and notices.
 
 The app frame thread compares versions and resolves panels when their data changes. When nothing changed, the next answer uses the same frame. A separate thread reads the workspace pieces and writes the response as JSON. Each encoder slot holds at most one active write and one waiting write. A newer request for that slot replaces the waiting write, and the replaced request receives the newer answer.
@@ -441,7 +443,7 @@ Requests that read or change app state wait for the app frame thread, which proc
 | Result wait for a held command | Until the command layer replies | The reply includes the result or the reason for refusal |
 | Concurrent TCP connections, stream included | 512 | Connection closes |
 
-Only `events.wait` with `follow: true` omits both deadlines because the duration of a job is unknown.
+The result wait for `events.wait` or `page.snapshot` with `follow: true` can last until the session closes.
 
 Stream bounds match hub bounds ([Hub Setup](../python/stream-links.md#hub-setup)). When the app exits, pending requests receive 503.
 

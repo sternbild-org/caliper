@@ -179,6 +179,7 @@ struct PreviewEntry {
 };
 
 struct PageInputs;
+struct PageUpdates;
 struct PageSnapshotCache;   // session_page_snapshot.cpp
 struct PageCursor;
 struct PageRead;
@@ -354,6 +355,8 @@ struct Session::Impl {
     // The frame snapshot (frame_snapshot.h): the reading of the shown instrument at the cursor of the
     // session, with what it keeps between frames, and the last published object. Session sequence only.
     std::shared_ptr<const FrameSnapshot> publish_frame();
+    std::weak_ptr<PageUpdates> page_updates;
+    void end_page_updates();
     std::shared_ptr<PageSnapshotCache> published_pages;
     std::shared_ptr<const FrameSnapshot> published;
     std::shared_ptr<PageSnapshotCache> page_snapshots;

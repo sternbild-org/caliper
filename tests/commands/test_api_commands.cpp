@@ -801,6 +801,17 @@ TEST_CASE("api commands: page.snapshot answers the browser session and the viewe
                                                        body));
     REQUIRE(viewer.status == 200);
     CHECK(viewer.value()["result"]["frame_version"] == r["frame_version"]);
+    // A held read must leave the encoder and the drain free for a second reader and an edit.
+    const auto held = send_command(port, "page.snapshot", {{"follow", true}, {"known_frame", r["frame_version"]}},
+                                   "ui", "", "");
+    CHECK(command(port, "page.snapshot", json::object(), "ui")["result"]["frame_version"] == r["frame_version"]);
+    REQUIRE(command(port, "panel.patch", {{"id", "note"}, {"patch", {{"title", "New"}}}})["ok"] == true);
+    caliper_test::on_drain(*app.session, [&] { app.session->publish_frame(); });
+    const auto changed = read_response(held);
+    REQUIRE(changed.status == 200);
+    REQUIRE(changed.value()["ok"] == true);
+    CHECK(changed.value()["result"]["frame_version"] != r["frame_version"]);
+    CHECK(changed.value()["result"]["blueprint"]["text"].get<std::string>().find("New") != std::string::npos);
     // An agent is not shown the page's own read.
     CHECK(error_code(command(port, "page.snapshot", json::object(), "mcp")) == "command.not_allowed");
 }

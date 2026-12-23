@@ -537,7 +537,10 @@ std::string page_runtime_request() {
     if (!p.instrument.empty()) args["instrument"] = p.instrument;
     if (!p.waiting) {
         if (!p.mirror.blueprint_version().empty()) args["known_blueprint"] = p.mirror.blueprint_version();
-        if (!p.mirror.frame_version().empty()) args["known_frame"] = p.mirror.frame_version();
+        if (!p.mirror.frame_version().empty()) {
+            args["known_frame"] = p.mirror.frame_version();
+            if (p.person) args["follow"] = true;
+        }
     }
     if (!p.person && !p.drop_override) {
         if (const std::optional<std::int64_t> step = p.mirror.page_step()) args["cursor_step"] = *step;

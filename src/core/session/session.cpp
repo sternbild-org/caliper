@@ -722,6 +722,7 @@ Session::Open Session::open(const std::string& workspace, SessionOptions options
             }});
         // The jobs give the first three close steps. The session states its own end.
         im.queue->close_steps().ended = [raw](const DrainToken&, const End& end) {
+            raw->end_page_updates();
             raw->events->push(session_end_event(end));
         };
         im.registry->bind("session.close", [raw](const CommandContext& ctx) {
