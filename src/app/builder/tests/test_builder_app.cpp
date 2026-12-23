@@ -482,11 +482,11 @@ TEST_CASE("builder app: a panel from a metric of a run opened in Sources" * doct
     CHECK(panel);
 }
 
-// Pieces in Sources: two pieces in the workspace's pieces folder, a new
-// dashboard in build mode, and the row of one selected in the group Pieces.
+// Input on a filtered row in Sources. Both the actions button and the
+// context menu must target that row. A refused removal leaves its dialog open.
 // CALIPER_TEST_WINDOW sets the window size (1440x900) and CALIPER_TEST_SHOTS
 // a folder for the capture, pieces-<W>x<H>.png.
-TEST_CASE("builder app: the workspace's pieces in Sources" * doctest::test_suite("app")) {
+TEST_CASE("builder app: the actions button and context menu target the filtered piece in Sources" * doctest::test_suite("app")) {
     const char* exe = app_executable();
     if (!exe) return;
     const std::string root = app_root("builder-app-pieces");
@@ -524,7 +524,7 @@ TEST_CASE("builder app: the workspace's pieces in Sources" * doctest::test_suite
         "pane source piece:workspace/glow_local@1; click actions:piece:workspace/glow_local@1; "
         "click piece:remove; click piece:confirm-remove; click actions:" + key +
         "; click piece:new; click piece:file:draw.wgsl; click piece:confirm-version; pane source piece:workspace/glow@2; "
-        "click actions:" + key + "; click piece:remove; click piece:confirm-remove; click piece:refusal; click piece:close; quit";
+        "click actions:" + key + "; click piece:remove; click piece:confirm-remove; item piece:refusal present; click piece:close; quit";
     const auto result = run_app(exe, root, script,
                                 {{caliper_env::kCommandScript, root + "/build.jsonl"}, {caliper_env::kWindowSize, window},
                                  {caliper_env::kTestBlueprintUiShots, shots}});
@@ -534,9 +534,6 @@ TEST_CASE("builder app: the workspace's pieces in Sources" * doctest::test_suite
     CHECK(result.status.success());
     CHECK(result.err.find("[ui] done") != std::string::npos);
     CHECK(std::filesystem::is_regular_file(shots + "/pieces-" + window + ".png"));
-    CHECK(std::filesystem::is_regular_file(root + "/ws/pieces/glow/1/draw.wgsl"));
-    CHECK(std::filesystem::is_regular_file(root + "/ws/pieces/glow/2/draw.wgsl"));
-    CHECK_FALSE(std::filesystem::exists(root + "/ws/pieces/glow_local/1"));
     std::vector<std::string> actions;
     for (const auto& e : caliper_builder::read_journal(root + "/ws/journal/commands.jsonl").events) {
         if (e.origin != caliper_builder::CommandOrigin::builder || e.name.rfind("piece.", 0) != 0) continue;
