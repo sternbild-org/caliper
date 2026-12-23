@@ -597,6 +597,48 @@ TEST_CASE("piece.remove reports the detached version, missing version or cancell
     }
 }
 
+TEST_CASE("piece.remove deletes a fork but preserves the version of a saved instrument after an update") {
+    Bench bench("piece-fork-removal");
+    auto& session = *bench.session;
+    using session_test::ok;
+    const json piece{{"name", "glow"},
+                     {"draw", {{"camera", "none"}, {"passes", {{{"kind", "render"}, {"fragment", "shade"}}}}}},
+                     {"files", {{"draw", "@fragment fn shade() -> @location(0) vec4<f32> { return vec4<f32>(1.0); }"}}}};
+    const auto original = ok(session, "piece.update", {{"piece", piece}});
+    const json pin{{"from", "workspace"}, {"name", "glow"}, {"version", original.at("version")}};
+    ok(session, "blueprint.new");
+    ok(session, "panel.create", {{"id", "world"}, {"primitive", "scene"}, {"bind", {{"scene", "live:model"}}}});
+    ok(session, "program.create", {{"id", "field"}, {"panel", "world"}, {"piece", pin}});
+    ok(session, "instrument.save", {{"id", "original"}});
+    ok(session, "instrument.open", {{"id", "original"}});
+
+    auto copy = pin;
+    copy["as"] = "glow_local";
+    const auto fork = ok(session, "piece.copy", copy);
+    const auto removed = bench.job("piece.remove", {{"name", fork.at("name")}, {"version", fork.at("version")}});
+    REQUIRE(removed.ok);
+    CHECK(removed.result.at("removed") == true);
+    const std::filesystem::path workspace(session.workspace());
+    CHECK_FALSE(std::filesystem::exists(workspace / fork.at("path").get<std::string>()));
+
+    // The open program moves to the next version. The saved instrument still pins the first.
+    const auto next = ok(session, "piece.update", {{"piece", piece}, {"base_version", pin.at("version")}});
+    REQUIRE(next.at("version") != pin.at("version"));
+    const auto refused = bench.job("piece.remove", pin);
+    CHECK(refused.error.code == "piece.in_use");
+    const auto listed = bench.job("piece.list", {{"from", "workspace"}});
+    REQUIRE(listed.ok);
+    const auto& versions = listed.result.at("pieces");
+    REQUIRE(versions.size() == 2);
+    CHECK(versions.at(0).at("instruments") == json::array({"original"}));
+    CHECK(versions.at(0).at("pinned_by").empty());
+    CHECK(versions.at(1).at("pinned_by") == json::array({"field"}));
+    for (const auto& version : {original, next}) {
+        const auto file = workspace / version.at("path").get<std::string>() / "draw.wgsl";
+        CHECK(session_test::read_text(file.string()) == piece.at("files").at("draw"));
+    }
+}
+
 TEST_CASE("data.import reports recipes, rejected paths, refusal or cancellation") {
     Bench bench("import-end");
     session_test::write_text(bench.session->workspace() + "/points.csv", "x\n1\n");
@@ -707,6 +749,15 @@ TEST_CASE("instrument.copy reports the affected instrument, missing files or can
         const auto changed = bench.job("instrument.copy", args);
         REQUIRE(changed.ok);
         CHECK(changed.result == json{{"id", "another"}});
+    }
+    SUBCASE("another writer takes the destination after the scan") {
+        const auto scan = bench.job("instrument.list", {{"include_occupied", true}});
+        REQUIRE(scan.ok);
+        REQUIRE(scan.result.at("occupied_ids") == json::array({"draft"}));
+        const auto folder = bench.session->workspace() + "/instruments/another";
+        REQUIRE(std::filesystem::create_directory(folder));
+        CHECK(bench.job("instrument.copy", args).error.code == "instrument.exists");
+        CHECK(std::filesystem::is_empty(folder));
     }
     SUBCASE("missing source") { CHECK_FALSE(bench.job("instrument.copy", {{"from", "missing"}, {"id", "another"}}).ok); }
     SUBCASE("cancel") {

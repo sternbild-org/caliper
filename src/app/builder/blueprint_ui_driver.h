@@ -3,13 +3,16 @@
 // blueprint_ui_driver.h: a testing aid that plays a short script of mouse and key
 // input into the app's blueprint page, and reads back named frames as PNG files,
 // as live/live_ui_driver.h does for the live page. The input goes through
-// ImGui's own event queue, exactly as the platform backend would feed a
+// ImGui's own event queue for gestures and the named control for a press.
+// Pointer input and keys follow the platform path for a
 // person's clicks and keys, so the page and the widget agent's inline surface
 // run their real paths. The app plays a script given in CALIPER_TEST_BLUEPRINT_UI
 // only when its window is hidden (--hidden), and writes the frames into the
 // folder CALIPER_TEST_BLUEPRINT_UI_SHOTS; a normal run never enables it.
 //
 // The script is a list of steps separated by ';':
+//   press <control>      activate a drawn, enabled control by name, with no
+//                        deadline. A field takes focus before the next type.
 //   wait <frames>        nothing for that many frames
 //   focus <panel>        a click in the middle of a shown panel, which focuses it
 //   leave                the pointer leaves the window (no hover is left behind)
@@ -115,6 +118,7 @@
 //   drop <path> ...      files dropped on the window, through the app's drop
 //                        callback's own function (a hidden window receives no
 //                        real drop)
+//   catalog <id>         wait for the entry in the session catalog
 //   pane source <key>    wait until the builder lists that source and no
 //                        import runs
 //   pane focus <panel>   wait until the builder's focused panel is <panel>
@@ -219,7 +223,7 @@
 //                        and ⌘Q make, which asks first when the open blueprint
 //                        has unsaved changes
 //   quit                 close the app
-// A step whose target is not there yet waits for it, up to kPatience frames
+// Except for press and event waits, a missing target waits up to kPatience frames
 // (or the seconds of the last `patience`), then the script stops with an
 // error.
 //
@@ -233,6 +237,7 @@
 #include "app/pages/instrument_page.h"
 #include "app/builder/blueprint_page.h"
 #include "core/stores/export_service.h"
+#include "runtime/ui/control_press.h"
 
 #include <imgui.h>
 #include <imgui_internal.h>
@@ -242,6 +247,7 @@
 #include "app/builder/agent_settings.h"
 #include "app/builder/builder_pane.h"
 
+#include <core/catalog/catalog.h>
 #include <core/session/session.h>
 #endif
 
@@ -343,6 +349,7 @@ public:
         page_items_.clear();
         draw_ = {};
         draw_.command_jobs = app.has_command_jobs();
+        if (!done() && steps_[at_].verb == "press") press_.offer(steps_[at_].arg);
     }
     void remember_page_item(const std::string& name, ImRect rect = {ImGui::GetItemRectMin(), ImGui::GetItemRectMax()}) {
         if (rect.GetWidth() <= 0.0f || rect.GetHeight() <= 0.0f) return;
@@ -394,7 +401,8 @@ public:
     // drain, live poll or chat update can replace what the page showed.
     void finish_draw(BlueprintPage& page, AppSession& app, const JobsTray& tray, ChatPane* chat = nullptr) {
         draw_.complete = true;
-        if (done()) return;
+        draw_.pressed = press_.finish();
+        if (done() || steps_[at_].verb == "press") return;
         draw_.settled = page_ == "blueprint" ? page.layout_settled(save_prompt_) : !tray.layout_pending();
         const Step& s = steps_[at_];
         if (s.verb == "until") {
@@ -437,6 +445,10 @@ public:
                     return widget.kind == "canvas" && widget.label == "digit_pad";
                 });
             }
+        }
+        if (s.verb == "catalog") {
+            // A live page can open before the first source publication.
+            if (auto* session = app.session()) draw_.listed = session->catalog().describe(s.arg).entry.has_value();
         }
         if (s.verb == "pane") {
             if (auto* b = page.builder()) {
@@ -518,6 +530,12 @@ public:
         if (chat && !chat_permission_policy_.empty()) {
             const std::string answered = chat->answer_permission(chat_permission_policy_);
             if (!answered.empty()) log_.push_back("chat permission " + chat_permission_policy_ + " " + answered);
+        }
+        if (steps_[at_].verb == "press") {
+            const auto& name = steps_[at_].arg;
+            if (name.empty()) error_ = "press needs a control name";
+            else if (draw_.pressed) next("pressed " + name);
+            return;
         }
         // After a step of input, frames for the page to act on it and draw
         // its new rectangles, so the next step aims at where things are now.
@@ -1105,8 +1123,12 @@ public:
             }
             return;
         }
-        if (s.verb == "pane") {
+        if (s.verb == "pane" || s.verb == "catalog") {
 #if CALIPER_WITH_BUILDER
+            if (s.verb == "catalog") {
+                if (!draw_.listed) return patience("the catalog has no " + s.arg);
+                return next("catalog " + s.arg);
+            }
             std::stringstream words(s.arg);
             std::string what, arg;
             words >> what >> arg;
@@ -1122,7 +1144,7 @@ public:
                 error_ = "unknown pane step " + what;
             }
 #else
-            error_ = "pane: the builder is not in this build";
+            error_ = s.verb + ": the builder is not in this build";
 #endif
             return;
         }
@@ -1365,7 +1387,7 @@ private:
         const std::string& verb = steps_[at_].verb;
         if (verb == "key" || verb == "type" || verb == "drag" || verb == "release" ||
             verb == "drop" || verb == "select")
-            settle_ = kSettle;
+            settle_ = at_ + 1 < steps_.size() && steps_[at_ + 1].verb == "press" ? 0 : kSettle;
         log_.push_back(what);
         ++at_;
         frames_ = 0;
@@ -1720,7 +1742,9 @@ private:
         return 0;
     }
 
+    caliper_ui::ControlPress press_;
     struct Draw {
+        bool pressed = false;
         bool complete = false, command_jobs = false, settled = false;
         std::optional<int> cards;
         std::optional<std::string> save_name;

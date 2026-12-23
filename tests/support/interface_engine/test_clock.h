@@ -23,10 +23,8 @@ struct ScopedLiveWaitClock {
     caliper_ui::UiLiveWaitClock clock;
     std::chrono::steady_clock::time_point time{};
 
-    explicit ScopedLiveWaitClock(
-        std::chrono::steady_clock::duration await_grace = std::chrono::seconds(5)) {
+    ScopedLiveWaitClock() {
         clock.now = [this] { return time; };
-        clock.await_grace = await_grace;
         caliper_ui::UiLiveWaitClock::current() = &clock;
     }
 
