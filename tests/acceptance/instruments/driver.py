@@ -171,12 +171,9 @@ def run(a):
         sout.wait_for(r"https?://\S+", 120, lambda: script.poll() is None)
 
         app_env = dict(env, CALIPER_TEST_APPROVALS=str(decisions), CALIPER_TEST_UI=UI_SCRIPT)
-        app = subprocess.Popen([a.app, "--hidden", "--url", "-", "--api", "--api-port", "0"], env=app_env,
-                               stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+        app = subprocess.Popen([a.app, "--hidden", "--url", control_link(work / "data", script.pid), "--api", "--api-port", "0"],
+                               env=app_env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
         procs.append(app)
-        # The link holds a token, thus it goes through the pipe and not into the command line.
-        app.stdin.write(control_link(work / "data", script.pid) + "\n")
-        app.stdin.close()
         log = AppLog(app, work)
         api_file = log.wait_for_api(Fail)
         sout.wait_for(r"^lr \S+ step \d+$", 120, lambda: script.poll() is None)   # attached and the loop runs
