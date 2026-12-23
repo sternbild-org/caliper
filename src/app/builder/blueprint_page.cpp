@@ -29,6 +29,7 @@
 #include "app/pages/instrument_page.h"      // begin_page_bar, JobsTray
 #include "app/pages/landing_screen.h"   // draw_host_status_items
 #include "runtime/ui/sternbild_fonts.h"
+#include "runtime/ui/control_press.h"
 #include "runtime/ui/sternbild_theme.h"
 #include "runtime/ui/work_area.h"
 #include "runtime/interface_engine/ui_imgui.h"
@@ -574,7 +575,7 @@ struct BlueprintPage::Impl {
         if (ImGui::BeginChild("##panel.remove.child", x.GetSize(), ImGuiChildFlags_None,
                               ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse |
                                   ImGuiWindowFlags_NoBackground)) {
-            clicked = ImGui::InvisibleButton("##panel.remove", x.GetSize());
+            clicked = caliper_ui::pressed("remove:" + f.id, ImGui::InvisibleButton("##panel.remove", x.GetSize()));
             on_x = ImGui::IsItemHovered();
         }
         ImGui::EndChild();
@@ -596,6 +597,7 @@ struct BlueprintPage::Impl {
             if (on_x) ImGui::SetTooltip("Remove panel");
         }
         if (clicked) remove_request = f.id;
+        if (caliper_ui::ControlPress::take("panel-actions:" + f.id)) menu_request = f.id;
         // A right click opens the menu when it is released without a drag, as the live scene's
         // camera menu does: a right press on a scene panel starts a pan, and a menu opened by that
         // press would take the next press, which then moves no camera.
@@ -640,7 +642,7 @@ struct BlueprintPage::Impl {
             const ImVec2 at = ImGui::GetCursorScreenPos();
             const ImRect r(at, ImVec2(at.x + w, at.y + row));
             const bool ok = can_remove(menu_panel);
-            const bool click = ImGui::InvisibleButton("##panel.menu.remove", r.GetSize());
+            const bool click = caliper_ui::pressed("menu:remove", ImGui::InvisibleButton("##panel.menu.remove", r.GetSize()), ok);
             items["menu:remove"] = r;
             ImDrawList* dl = ImGui::GetWindowDrawList();
             if (ok && ImGui::IsItemHovered()) dl->AddRectFilled(r.Min, r.Max, L.plate_hover);
@@ -896,7 +898,7 @@ struct BlueprintPage::Impl {
     bool draw_bars(const char* renderer_name, JobsTray* tray, bool* command_key) {
         bool home = false;
         if (begin_page_bar()) {
-            if (sternbild::key_button("", "Home")) home = true;
+            if (caliper_ui::pressed("page:home", sternbild::key_button("", "Home"))) home = true;
             items["page:home"] = ImRect(ImGui::GetItemRectMin(), ImGui::GetItemRectMax());
 #ifdef __APPLE__
             const char* key = "\xe2\x8c\x98K";
@@ -948,7 +950,7 @@ struct BlueprintPage::Impl {
 
             const auto draw_actions = [&](bool in_popup) {
                 if (show_run_again) {
-                    if (sternbild::solid_button(kRunAgainLabel)) {
+                    if (caliper_ui::pressed("page:run-again", sternbild::solid_button(kRunAgainLabel))) {
                         if (in_popup) ImGui::CloseCurrentPopup();
                         auto fn = run_again;
                         fn();
@@ -956,7 +958,7 @@ struct BlueprintPage::Impl {
                     items["page:run-again"] = ImRect(ImGui::GetItemRectMin(), ImGui::GetItemRectMax());
                 }
                 if (make) {
-                    if (sternbild::key_button(kNewInstrumentKey, kNewInstrumentLabel)) {
+                    if (caliper_ui::pressed("page:new-instrument", sternbild::key_button(kNewInstrumentKey, kNewInstrumentLabel))) {
                         if (in_popup) ImGui::CloseCurrentPopup();
                         new_instrument();
                     }
@@ -968,7 +970,7 @@ struct BlueprintPage::Impl {
                     const char* note = dirty ? kBrowserNote : nullptr;
                     if (!browser_why.empty()) note = browser_why.c_str();
                     if (!off.empty()) note = off.c_str();
-                    if (sternbild::key_button("", kBrowserLabel, off.empty(), note)) {
+                    if (caliper_ui::pressed("page:browser", sternbild::key_button("", kBrowserLabel, off.empty(), note), off.empty())) {
                         if (in_popup) ImGui::CloseCurrentPopup();
                         open_browser();
                     }
@@ -981,7 +983,7 @@ struct BlueprintPage::Impl {
                     if (chat->draw_toggle() && in_popup) ImGui::CloseCurrentPopup();
                     items["page:chat"] = ImRect(ImGui::GetItemRectMin(), ImGui::GetItemRectMax());
                 }
-                if (sternbild::key_button(key, "Command")) {
+                if (caliper_ui::pressed("page:command", sternbild::key_button(key, "Command"))) {
                     if (in_popup) ImGui::CloseCurrentPopup();
                     *command_key = true;
                 }
@@ -990,7 +992,7 @@ struct BlueprintPage::Impl {
 
             if (compact) {
                 browser_rect[2] = browser_rect[3] = 0.0f;
-                if (sternbild::key_button("", "Actions")) ImGui::OpenPopup("Page actions");
+                if (caliper_ui::pressed("page:actions", sternbild::key_button("", "Actions"))) ImGui::OpenPopup("Page actions");
                 items["page:actions"] = ImRect(ImGui::GetItemRectMin(), ImGui::GetItemRectMax());
                 if (ImGui::BeginPopup("Page actions")) {
                     if (merge_builder) {
@@ -1055,8 +1057,9 @@ struct BlueprintPage::Impl {
         ImGui::SetNextItemWidth(std::clamp(end - ImGui::GetCursorPosX(), 1.0f, kCommandWidth));
         char buf[256];
         std::snprintf(buf, sizeof buf, "%s", command.c_str());
-        const bool entered = ImGui::InputTextWithHint("##blueprint.command", "Panel", buf, sizeof buf,
-                                                      ImGuiInputTextFlags_EnterReturnsTrue);
+        const bool entered = caliper_ui::ControlPress::item("page:command-input", "##blueprint.command", [&](auto id) {
+            return ImGui::InputTextWithHint(id, "Panel", buf, sizeof buf, ImGuiInputTextFlags_EnterReturnsTrue);
+        });
 #ifdef __APPLE__
         sternbild::item_help("\xe2\x8c\x98" "F");
 #else
@@ -1097,7 +1100,7 @@ struct BlueprintPage::Impl {
         ImGui::PopStyleColor();
         ImGui::SetCursorScreenPos(ImVec2(std::floor(area.Min.x + (area.GetWidth() - button.x) * 0.5f),
                                          top + text.y + sternbild::metric::gap));
-        if (sternbild::solid_button(kNewInstrumentLabel)) new_instrument();
+        if (caliper_ui::pressed("empty:new-instrument", sternbild::solid_button(kNewInstrumentLabel))) new_instrument();
         sternbild::item_help(kNewInstrumentKey);
         items["empty:new-instrument"] = ImRect(ImGui::GetItemRectMin(), ImGui::GetItemRectMax());
         ImGui::PopFont();
@@ -1426,7 +1429,8 @@ struct BlueprintPage::Impl {
         bool still_shown = false;
         for (const auto& lp : layout.panels) {
             const ImRect r(ImVec2(lp.rect.x, lp.rect.y), ImVec2(lp.rect.right(), lp.rect.bottom()));
-            if (clicked && r.Contains(mouse)) focused = lp.id;
+            if ((clicked && r.Contains(mouse)) ||
+                caliper_ui::ControlPress::take("panel:" + lp.id, !runtime->page_covered())) focused = lp.id;
             if (lp.id == focused) still_shown = true;
         }
         if (!still_shown) focused.clear();

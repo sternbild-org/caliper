@@ -21,6 +21,7 @@ public:
     void stop();
     void clear();
     bool pressed();
+    bool control_visible() const { return control_frame_ == ImGui::GetFrameCount(); }
     bool busy() const;
     std::optional<bool> compiled() const;
     // A placement lives only across the current display pass. The worker
@@ -75,6 +76,7 @@ private:
         UiPieceReplay pixels;
         UiPieceInput::HitRect pen{};
         UiPanelDrawOutput output;
+        std::string activation;
         std::shared_ptr<UiFrameInput> sources;
         nlohmann::json display_states = nlohmann::json::object();
         std::shared_ptr<const UiSceneProvider::SourceSnapshot> scene;

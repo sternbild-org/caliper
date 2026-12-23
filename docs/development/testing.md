@@ -14,13 +14,30 @@ Tests that span modules use `tests/commands/`, `tests/interface/`, `tests/accept
 
 The design has no shared test executable. Each case of `caliper_tests` belongs to the test target of its module.
 
+### Subjects of Tests
+
+A test proves one of five subjects. A person judges the rest at the demo.
+
+1. **Protocol and file formats.** Check the wire protocol, each command result and its events as a client sees them. Check each file that a later run or another process reads.
+2. **Memory and threads.** Check object lifetimes and access to shared data across threads.
+3. **Approval path.** Check each approval and who can run each command. Check each token, code or link that gives access.
+4. **Instrument numbers.** Compare the numbers that an instrument shows with the tensor.
+5. **Real-model demos.** Check the whole system on the real model.
+
+Judge each case before you change it. Apply these steps in order.
+
+1. **Subject.** Identify the subject. Remove a case that proves none. A person judges the position of a control, the text on a page and the order of tabs at the demo.
+2. **Repeat.** If another test proves the same subject, remove the repeat and name the other test.
+3. **Cheapest form.** Keep only the part that proves the subject. Try a unit test first, then a command-level test. Next, try an app case with `press`. Use a pointer step only when the subject needs it.
+4. **Protected cases.** Remove a test of approval or a file format only if you can name a cheaper test of the same behavior. Apply the same rule to sanitizer tests where the frame thread and the command thread meet. Keep an app case for each path in ASan and TSan unless a cheaper test runs the same two threads.
+
 ### Test Kinds
 
 Each test has one of four kinds, and its kind sets what the test can do:
 
 - **Unit test.** It tests one module and uses only that module and the layers below it. It starts no process, opens no window and uses no network. It writes only to a temporary folder.
 - **Command-level test.** It submits commands to a headless session and waits for the event that proves the result. It includes no app code, opens no window and reads no log text.
-- **Interface test.** It covers only focus, input or pixels, and it states which of the three it covers. It can start the hidden app and use the GPU. It does not test a behavior that a command-level test can prove.
+- **Interface test.** It covers input or pixels where a subject needs them, and it states which of the two it covers. It can start the hidden app and use the GPU. It does not test a behavior that a command-level test can prove.
 - **Real-model acceptance.** It follows the path that a person uses on a real model: the app, the real demo model and the real interface. Synthetic fixtures do not replace it. It has two uses, and both stay. The [real-model gate](#local-real-model-gate) runs it on `main` after each large merge, and before the merge of a pull request that touches it. The [Plan Rules](../roadmap/plan.md#plan-rules) give its second use, the demo at the end of each plan entry.
 
 The package and install checks, such as `caliper_sdk_install`, sit in `install/` under `tests/`.
@@ -37,7 +54,8 @@ These rules apply to every test of the design, and a new or changed test keeps t
 - **Shared fixtures.** Shared fixtures live only in `support/` under `tests/`.
 - **No repeats.** No test repeats another test. A new check extends the existing test of its behavior.
 - **Product code rules.** Tests follow the names, style and file shape rules of product code in [Code Conventions](code-conventions.md#file-shape-unused-code-and-repeated-code). A test file groups the tests for a cohesive area that a maintainer works on as a unit. Each test still proves one behavior.
-- **Deletion.** A change deletes a test only when the test repeats another test or guards no behavior. The pull request says which of the two applies.
+- **Removal.** A change removes a case that proves none of the subjects, or that repeats another test. The pull request has one line for each removed case: the test that proves its subject, or what a person sees at the demo.
+- **Cheapest form.** A test takes the cheapest form that proves its subject: a unit test of the module, then a command-level test, then an app case that activates controls by name, then a pointer step.
 
 ### Skip Reports
 
@@ -60,7 +78,7 @@ The checks in the table hold the design in CI. The last column links to the Plan
 | Boundary checks | A test target includes, imports or links code against the layer order | [Enforced Boundaries](../roadmap/plan.md#enforced-boundaries) |
 | Repeated-code scan | It does not fail. jscpd lists each new repeated block of a pull request for its reviewer. | [One Name per Concept](../roadmap/plan.md#one-name-per-concept) |
 | Retry scan | A workflow or the test setup adds an option that runs a failed test again until it passes | [One Command Path](../roadmap/plan.md#one-command-path) |
-| Interface driver check | A test outside `interface/` under `tests/` uses the scripted interface drivers, `CALIPER_TEST_UI` and `CALIPER_TEST_BLUEPRINT_UI` | [One Command Path](../roadmap/plan.md#one-command-path) |
+| Interface driver check | A test outside `tests/interface/` uses a scripted interface driver or a pointer step on a control | [One Command Path](../roadmap/plan.md#one-command-path) |
 | Skip check | A required suite reports a skip as a pass | [One Command Path](../roadmap/plan.md#one-command-path) |
 
 Parts of the skip check run in CI. The sanitizer jobs fail on a JUnit file in which every test skipped. The acceptance steps of the `macos` job fail on a skip for any reason except a missing Metal device.
@@ -439,7 +457,8 @@ The builder session in the app has its own entries. The entries that start the h
 | `caliper_app_live_entropy` and four `caliper_app_live_*` entries | The case "plot attention entropy per layer while it trains" (`tests/interface/test_app_live.cpp`, macOS), and the landing screen and live page of the hidden app. `caliper-attention-producer` is a test tool with its own hub and no torch. The entries cover stream attach and detach, a second stream, Home from the live page, and dropped files. |
 | `caliper_app_save_new`, `caliper_app_save_open`, `caliper_app_save_close` | The "Save changes to <name>?" question, through the `save` and `close` steps of the input driver. `app.launch` never asks. |
 | `caliper_app_launch_mcp`, `caliper_app_launch_agent`, `caliper_app_launch_reply` | A launch from the origin `mcp` or `agent`, through `POST /v0/instruments/{id}/launch` and `app.launch`. Over unsaved changes it waits on an approval card and answers `PENDING_APPROVAL` until the person decides. |
-| `caliper_widget_surface`, `caliper_widget_surface_gpu`, `caliper_widget_surface_agent`, `caliper_widget_app` | The inline surface of Caliper AI (`src/app/builder/inline_chat_surface.h`), headless, offscreen, with the real `caliper-agent` on a scripted model, and in the hidden app. The agent entry skips without `CALIPER_BUILDER_TEST_PYTHON`. |
+| `caliper_side_chat`, `caliper_side_chat_gpu`, `caliper_chat_pane`, `caliper_side_chat_app` | The side chat suites check agent calls, approvals and access to the API. The hidden app checks the journal, undo, permission files and live sources while the frame thread draws. |
+| `caliper_widget_surface`, `caliper_widget_surface_gpu`, `caliper_widget_surface_agent`, `caliper_widget_app` | The inline surface of Caliper AI (`src/app/builder/inline_chat_surface.h`), headless, offscreen, with the real `caliper-agent` on a scripted model, and in the hidden app. The app checks the preview commit, key isolation and exit at the prompt or preview. The agent entry skips without `CALIPER_BUILDER_TEST_PYTHON`. |
 | `caliper_approval_cards`, `caliper_approval_cards_app` | The approval cards (`src/app/builder/approval_cards.h`): Approve, Deny (`command.denied`), cancellation, conflict and destructive commands, then the same through the real `caliper-mcp` and `CALIPER_TEST_APPROVALS`. |
 | `caliper_builder_pane`, `caliper_builder_pane_gpu`, `caliper_builder_app` | The builder pane (`src/app/builder/builder_pane.h`), headless, offscreen with `caliper-builder-shot`, and as a whole build in the hidden app. |
 
@@ -658,12 +677,15 @@ End every GPU test binary with `CALIPER_GPU_TEST_MAIN()` instead of `DOCTEST_CON
 
 ## Test Hooks
 
-Both scripted UI drivers read each step condition from the last complete draw.
-A drain can finish a command before the next input pass.
-An unrelated job can keep the tray open after the command ends.
-The blueprint driver reads the command job state, the Jobs tray layout and the target rectangle from the same frame.
-It waits for the layout to settle before it moves the pointer.
-If the target moves after that, the driver refuses the press and reports both points.
+Both scripted drivers accept `press <control>`. For example, `press bar:save` activates Save when the page draws it in the enabled state.
+The control handles the press in that draw. An absent or disabled control keeps the step pending without a time limit.
+The step uses no rectangle or pointer event. For a text field, use `press <field>` before `type <text>`. Use `key <chord>` for a keyboard shortcut.
+
+Separate steps with `;`. Wait for a published state, such as `page blueprint`, `pane focus rows` or `state paused`.
+Use `catalog <id>` to wait for a live source in the session catalog.
+Each driver reads the state from the last complete draw because a command can end before the next input pass.
+Keep pointer steps such as `click`, `menu`, `drag` and `select` in interface tests of input.
+A pointer step can depend on layout because the Jobs tray can move a target between draws.
 
 Several test-only environment variables control scripted UI input, approval decisions, Python checks, and frame logging. The user page [Folders and Environment](../reference/folders-and-environment.md) omits these hooks:
 

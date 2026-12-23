@@ -1,3 +1,4 @@
+#include "runtime/ui/control_press.h"
 #include "runtime/interface_engine/ui_imgui_internal.h"
 
 #include "runtime/loading/view_loading.h"
@@ -24,6 +25,18 @@
 
 namespace caliper_ui {
 namespace {
+
+// The panel publishes the Lua label and its space-free alias.
+std::string widget_name(const std::string& panel, const std::string& label) {
+    const auto requested = ControlPress::panel_request(panel);
+    if (requested.empty()) return {};
+    const auto name = "ui:" + panel + ":" + label;
+    if (requested == name) return name;
+    auto slug = label.substr(0, label.find("##"));
+    for (auto& ch : slug)
+        if (ch == ' ' || ch == '\t') ch = '_';
+    return "ui:" + panel + ":" + slug;
+}
 
 constexpr int kTableStyleColorCount = 5;
 
@@ -1195,7 +1208,7 @@ void ImGuiUiBackend::text(std::string_view content, bool muted, bool mono) {
 bool ImGuiUiBackend::button(std::string_view label, float width, float height) {
     before_item();
     const std::string label_str(label);
-    const bool clicked = ImGui::Button(label_str.c_str(), ImVec2(width, height));
+    const bool clicked = pressed(widget_name(panel_id_, label_str), ImGui::Button(label_str.c_str(), ImVec2(width, height)));
     record_last_item("button", label_str);
     return clicked;
 }
@@ -1203,7 +1216,7 @@ bool ImGuiUiBackend::button(std::string_view label, float width, float height) {
 bool ImGuiUiBackend::small_button(std::string_view label) {
     before_item();
     const std::string label_str(label);
-    const bool clicked = ImGui::SmallButton(label_str.c_str());
+    const bool clicked = pressed(widget_name(panel_id_, label_str), ImGui::SmallButton(label_str.c_str()));
     record_last_item("small_button", label_str);
     return clicked;
 }
@@ -1212,7 +1225,8 @@ std::pair<bool, bool> ImGuiUiBackend::checkbox(std::string_view label, bool valu
     before_item();
     const std::string label_str(label);
     bool current = value;
-    const bool changed = ImGui::Checkbox(label_str.c_str(), &current);
+    const bool changed = ControlPress::item(widget_name(panel_id_, label_str), label_str.c_str(),
+                                             [&](auto id) { return ImGui::Checkbox(id, &current); });
     record_last_item("checkbox", label_str);
     return {current, changed};
 }
@@ -1238,7 +1252,7 @@ std::pair<bool, bool> ImGuiUiBackend::toggle(std::string_view label, bool value)
 
     const ImVec2 pos = ImFloor(ImGui::GetCursorScreenPos());
     const char* id_cstr = label_str.empty() ? "##toggle" : raw;
-    const bool clicked = ImGui::InvisibleButton(id_cstr, ImVec2(total_w, h));
+    const bool clicked = pressed(widget_name(panel_id_, label_str), ImGui::InvisibleButton(id_cstr, ImVec2(total_w, h)));
     const bool hovered = ImGui::IsItemHovered();
     const bool next = clicked ? !value : value;
 
@@ -1662,12 +1676,9 @@ std::pair<std::string, bool> ImGuiUiBackend::input_text(
     if (opts.enter_only)
         flags |= ImGuiInputTextFlags_EnterReturnsTrue;
 
-    const bool returned = ImGui::InputTextWithHint(
-        label_str.c_str(),
-        opts.hint.c_str(),
-        buf.data(),
-        buf.size(),
-        flags);
+    const bool returned = ControlPress::item(widget_name(panel_id_, label_str), label_str.c_str(), [&](auto id) {
+        return ImGui::InputTextWithHint(id, opts.hint.c_str(), buf.data(), buf.size(), flags);
+    });
     const bool changed = opts.enter_only
         ? (returned || ImGui::IsItemDeactivatedAfterEdit())
         : returned;
@@ -1691,7 +1702,8 @@ std::pair<int, bool> ImGuiUiBackend::combo(
     const std::string label_str(label);
     const char* preview = items[static_cast<std::size_t>(cur - 1)].c_str();
 
-    if (ImGui::BeginCombo(label_str.c_str(), preview)) {
+    if (ControlPress::item(widget_name(panel_id_, label_str), label_str.c_str(),
+                           [&](auto id) { return ImGui::BeginCombo(id, preview); })) {
         for (int i = 0; i < n; ++i) {
             ImGui::PushID(i);
             const bool selected = (cur == i + 1);
@@ -1810,7 +1822,8 @@ bool ImGuiUiBackend::selectable(std::string_view label, bool selected) {
     const std::string label_str(label);
     const ImGuiSelectableFlags flags =
         (open_table_depth_ > 0) ? ImGuiSelectableFlags_SpanAllColumns : ImGuiSelectableFlags_None;
-    const bool clicked = ImGui::Selectable(label_str.c_str(), selected, flags);
+    const bool clicked = ControlPress::item(widget_name(panel_id_, label_str), label_str.c_str(),
+                                             [&](auto id) { return ImGui::Selectable(id, selected, flags); });
     record_last_item("selectable", label_str);
     return clicked;
 }
