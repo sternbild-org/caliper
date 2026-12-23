@@ -137,20 +137,6 @@ public:
         ++version_;
     }
 
-    cb::CommandResult run(cb::CommandInvocation inv) override {
-        if (inv.name == "catalog.list") {
-            cb::CommandResult r;
-            r.ok = true;
-            r.result = {{"entries", json::array()}, {"truncated", false}};
-            return r;
-        }
-        ++mutating_calls;
-        cb::CommandResult r;
-        r.ok = false;
-        r.error = cb::Error("test.readonly", "Read-only port refused command " + inv.name, "");
-        return r;
-    }
-
     std::future<cb::CommandResult> submit_edits(std::vector<cb::CommandInvocation> edits) override {
         return submit(std::move(edits.front()));   // This port refuses all edits.
     }
@@ -171,7 +157,6 @@ public:
 
     std::optional<cb::OpenBlueprint> open_blueprint() const override { return open_; }
     blueprint::SourceResolver resolver() const override { return {}; }
-    uint64_t catalog_revision() const override { return 1; }
     uint64_t version() const override { return version_; }
     bool can_undo() const override { return false; }
     bool can_redo() const override { return false; }

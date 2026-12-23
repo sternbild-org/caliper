@@ -57,23 +57,25 @@ std::shared_ptr<SessionHost> Session::Impl::current_host() const {
     return host;
 }
 
+blueprint::ResolvedSource FrameCatalog::source(const CatalogEntry& e) {
+    blueprint::ResolvedSource r;
+    r.kind = catalog_kind_name(e.kind);
+    if (e.columns) {
+        r.columns.emplace();
+        for (const auto& c : *e.columns) r.columns->push_back({c.name, c.type});
+    }
+    if (e.dtype) r.dtype = catalog_dtype_name(*e.dtype);
+    r.shape = e.shape;
+    r.wire = e.wire;
+    return r;
+}
+
 blueprint::SourceResolver Session::Impl::resolver() const {
     const Catalog* cat = catalog.get();
     return [cat](const std::string& id) -> std::optional<blueprint::ResolvedSource> {
         CatalogDescribeResult d = cat->describe(id);
         if (d.error || !d.entry) return std::nullopt;
-        const CatalogEntry& e = *d.entry;
-        blueprint::ResolvedSource r;
-        r.kind = catalog_kind_name(e.kind);
-        if (e.columns) {
-            std::vector<blueprint::ResolvedColumn> cols;
-            for (const auto& c : *e.columns) cols.push_back({c.name, c.type});
-            r.columns = std::move(cols);
-        }
-        if (e.dtype) r.dtype = catalog_dtype_name(*e.dtype);
-        r.shape = e.shape;
-        r.wire = e.wire;
-        return r;
+        return FrameCatalog::source(*d.entry);
     };
 }
 

@@ -112,8 +112,6 @@ public:
     // False while the session must be left alone (a long command runs on the
     // app's worker): the pane then sends nothing and computes nothing new.
     virtual bool ready() const { return true; }
-    // Runs one invocation on the calling thread (the frame thread).
-    virtual caliper_builder::CommandResult run(caliper_builder::CommandInvocation inv) = 0;
     // The app drains the session queue and runs imports and piece usage scans on its worker.
     virtual std::future<caliper_builder::CommandResult> submit(caliper_builder::CommandInvocation inv) = 0;
     // The queue keeps all commands of a gesture together.
@@ -123,7 +121,7 @@ public:
     virtual bool history_job_open() const { return false; }
     virtual std::optional<caliper_builder::OpenBlueprint> open_blueprint() const = 0;
     virtual caliper_builder::blueprint::SourceResolver resolver() const = 0;
-    virtual uint64_t catalog_revision() const = 0;
+    virtual std::shared_ptr<const caliper_builder::FrameCatalog> catalog() const { return {}; }
     // Grows when the workspace may have changed from elsewhere; the pane reads
     // the open blueprint again when it moves. The default moves on every call.
     virtual uint64_t version() const;
@@ -147,21 +145,19 @@ private:
     mutable uint64_t calls_ = 0;
 };
 
-// A BuilderPort over a builder Session: run() is Session::invoke(), submit()
-// the session's queue. The caller can supply a readiness check and a version.
+// The pane submits each command to the session queue. The caller can supply a readiness check and a version.
 class SessionBuilderPort : public BuilderPort {
 public:
     SessionBuilderPort(caliper_builder::Session& session, std::function<bool()> busy = {},
                        std::function<uint64_t()> version = {});
     bool ready() const override;
-    caliper_builder::CommandResult run(caliper_builder::CommandInvocation inv) override;
     std::future<caliper_builder::CommandResult> submit(caliper_builder::CommandInvocation inv) override;
     std::future<caliper_builder::CommandResult> submit_edits(
         std::vector<caliper_builder::CommandInvocation> edits) override;
     bool history_job_open() const override;
     std::optional<caliper_builder::OpenBlueprint> open_blueprint() const override;
     caliper_builder::blueprint::SourceResolver resolver() const override;
-    uint64_t catalog_revision() const override;
+    std::shared_ptr<const caliper_builder::FrameCatalog> catalog() const override;
     uint64_t version() const override;
     bool can_undo() const override;
     bool can_redo() const override;
@@ -597,10 +593,6 @@ private:
     bool refuse(caliper_builder::Error e);
     bool blocked();
     void reread();
-    void refresh_catalog();
-    // catalog.list of one kind into catalog_; for metrics, a list that is cut
-    // at the limit is listed again by the next digit of the name.
-    void list_kind(const std::string& kind, const std::string& prefix, int depth);
     // Poll the workspace worker without blocking the frame.
     void update_piece_list();
     bool finish_piece_command();
@@ -641,9 +633,8 @@ private:
 
     std::optional<caliper_builder::OpenBlueprint> open_;
     uint64_t seen_version_ = ~uint64_t(0);
-    uint64_t seen_catalog_ = ~uint64_t(0);
     uint64_t seen_piece_files_ = ~uint64_t(0);
-    nlohmann::json catalog_ = nlohmann::json::array();   // catalog.list's entries
+    std::shared_ptr<const caliper_builder::FrameCatalog> catalog_;
     bool pieces_dirty_ = true, piece_changed_ = false;
     bool reading_piece_ = false, source_ready_ = false;
     std::optional<std::future<caliper_builder::CommandResult>> piece_list_, piece_reply_;

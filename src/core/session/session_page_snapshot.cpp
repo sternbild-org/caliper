@@ -822,6 +822,24 @@ void Session::Impl::end_page_updates() {
     page_updates.reset();
 }
 
+namespace {
+
+void list_sources(FrameCatalog& out, const Catalog& catalog, CatalogKind kind, const std::string& prefix = {}) {
+    auto result = catalog.list({kind, prefix, CatalogSampleLimits::max_list});
+    if (result.error) return;
+    // A metric name starts with the decimal run ID and a slash. Keep the
+    // palette's existing eight levels of subdivision for a truncated list.
+    if (kind == CatalogKind::metric && result.truncated && prefix.size() < 8 &&
+        (prefix.empty() || prefix.back() != '/')) {
+        for (char digit : std::string("0123456789")) list_sources(out, catalog, kind, prefix + digit);
+        if (!prefix.empty()) list_sources(out, catalog, kind, prefix + "/");
+        return;
+    }
+    for (auto& entry : result.entries) out.entries.emplace(entry.id, std::move(entry));
+}
+
+}  // namespace
+
 std::shared_ptr<const FrameSnapshot> Session::Impl::publish_frame() {
     const ShownDocument shown = shown_document();
     PageRead read;
@@ -834,13 +852,24 @@ std::shared_ptr<const FrameSnapshot> Session::Impl::publish_frame() {
         page_inputs.reset();
         page_notices.clear();
     }
+    auto palette = published ? published->catalog : nullptr;
+    const auto revision = read.frame ? read.frame->catalog_revision : catalog->revision();
+    if (!palette || palette->revision != revision) {
+        auto next = std::make_shared<FrameCatalog>();
+        next->revision = revision;
+        for (auto kind : {CatalogKind::table, CatalogKind::tensor, CatalogKind::live,
+                          CatalogKind::feed, CatalogKind::metric, CatalogKind::run})
+            list_sources(*next, *catalog, kind);
+        palette = std::move(next);
+    }
     const std::uint64_t journal_seq = journal ? journal->last_seq() : 0;
-    if (published && published->blueprint == read.blueprint && published->page == read.frame &&
+    if (published && published->catalog == palette && published->blueprint == read.blueprint && published->page == read.frame &&
         published->journal_seq == journal_seq)
         return published;
     auto next = std::make_shared<FrameSnapshot>();
     next->sequence = published ? published->sequence + 1 : 1;
     next->journal_seq = journal_seq;
+    next->catalog = std::move(palette);
     next->blueprint = std::move(read.blueprint);
     next->page = std::move(read.frame);
     next->frame_version = std::move(read.frame_version);

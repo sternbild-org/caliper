@@ -368,6 +368,7 @@ TEST_CASE("builder pane: metrics grouped by run, newest first, the last few unti
     // A reply can arrive between the frame drain and the first read of the new revision.
     auto& queue = r.s->queue();
     queue.bind_to_current_thread([](auto) { return true; });
+    r.s->publish_frame();
     // A second reply can join the queue before the frame drains it.
     bool replied = false;
     queue.post_reply([&replied] { replied = true; });

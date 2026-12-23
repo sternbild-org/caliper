@@ -14,6 +14,8 @@
 // owns nothing that needs the frame thread for its end, because the last reader can be the encoder
 // thread of Caliper API.
 #include <core/blueprint/blueprint.h>
+#include <core/blueprint/validate.h>
+#include <core/catalog/catalog_entry.h>
 #include <core/session/page_snapshot.h>
 
 #include <cstdint>
@@ -41,11 +43,19 @@ struct PageBlueprint {
     std::vector<std::string> text_sources;             // the sources whose kept value a bound text reads
 };
 
+struct FrameCatalog {
+    std::uint64_t revision = 0;
+    std::map<std::string, CatalogEntry> entries;
+    static blueprint::ResolvedSource source(const CatalogEntry& entry);
+};
+
 struct FrameSnapshot {
     // Grows by one with each new object of a session.
     std::uint64_t sequence = 0;
     // The last journal sequence number that the snapshot includes.
     std::uint64_t journal_seq = 0;
+    // The Builder palette and source validation share the entries of this revision.
+    std::shared_ptr<const FrameCatalog> catalog;
     // Null when the window shows no instrument. `page` is null then too.
     std::shared_ptr<const PageBlueprint> blueprint;
     std::shared_ptr<const PageFrame> page;

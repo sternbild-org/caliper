@@ -233,14 +233,6 @@ int run_graph_shot(const std::string& blueprint_path, const std::string& out_fil
             ob.text = cb::blueprint::to_toml(ob.blueprint);
             open_ = std::move(ob);
         }
-        cb::CommandResult run(cb::CommandInvocation inv) override {
-            cb::CommandResult r;
-            if (inv.name == "catalog.list") {
-                r.ok = true;
-                r.result = {{"entries", json::array()}, {"truncated", false}};
-            }
-            return r;
-        }
         std::future<cb::CommandResult> submit_edits(std::vector<cb::CommandInvocation> edits) override {
             return submit(std::move(edits.front()));   // This port refuses all edits.
         }
@@ -256,7 +248,6 @@ int run_graph_shot(const std::string& blueprint_path, const std::string& out_fil
         }
         std::optional<cb::OpenBlueprint> open_blueprint() const override { return open_; }
         cb::blueprint::SourceResolver resolver() const override { return {}; }
-        uint64_t catalog_revision() const override { return 1; }
         uint64_t version() const override { return 1; }
         bool can_undo() const override { return false; }
         bool can_redo() const override { return false; }
