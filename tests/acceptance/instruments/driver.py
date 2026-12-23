@@ -4,7 +4,7 @@
 It starts sdk/python/caliper/examples/mnist.py in app mode, starts the hidden app on the script's control link and caliper-mcp
 as a child over stdio, and sends tests/acceptance/instruments/transcript.jsonl through the MCP tools. It waits on the
 script's output, on events and on published state, never for a fixed time. Without a window and
-without the network. Exit code 0 passes, 77 skips (no app, no torch, no Metal), 1 fails.
+without the network. Exit code 77 means that Caliper Py found no supported GPU.
 
 usage: driver.py --app <caliper> --mcp <caliper-mcp> --python <python> --work <dir>
                  [--capture-dir <dir>] [--transcript <file>] [--limit-s 280]
@@ -26,6 +26,7 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[2]
 sys.path.insert(0, str(HERE.parent))
 from approval import command_answer
+from platforms.desktop import AppLog, MODEL_MODULES, NoGpu, check_gpu
 
 sys.path.append(str(ROOT / "tests" / "support"))
 from process_end import end_processes
@@ -44,10 +45,6 @@ UI_SCRIPT = "panel world; held pick; pick_panel world 0.5 0.27"
 
 
 class Fail(Exception):
-    pass
-
-
-class Skip(Exception):
     pass
 
 
@@ -152,16 +149,15 @@ def run(a):
                 "PYTHONPATH": str(ROOT / "sdk" / "python") + os.pathsep + env.get("PYTHONPATH", "")})
     for exe in (a.app, a.mcp):
         if not exe or not Path(exe).exists():
-            raise Skip(f"{exe or 'a program'} is not built")
-    pre = subprocess.run([a.python, "-c", "import torch, torchvision, caliper, caliper._netio"], env=env,
-                         capture_output=True, text=True)
-    if pre.returncode != 0:
-        raise Skip("torch, torchvision or the native network sender is missing")
+            raise Fail(f"{exe or 'a program'} is not built")
+    check_gpu(a.python, env, Fail, MODEL_MODULES)
+
     decisions = work / "approvals.txt"
     decisions.write_text("\n".join(APPROVALS) + "\n")
     steps = [json.loads(l) for l in Path(a.transcript).read_text().splitlines() if l.strip()]
     procs = []
     result = {}
+    log = None
     try:
         train_script = ROOT / "sdk" / "python" / "caliper" / "examples" / "mnist.py"
         script = subprocess.Popen(
@@ -181,21 +177,9 @@ def run(a):
         # The link holds a token, thus it goes through the pipe and not into the command line.
         app.stdin.write(control_link(work / "data", script.pid) + "\n")
         app.stdin.close()
-        aout = Lines(app.stdout, work / "app.log")
+        log = AppLog(app, work)
+        api_file = log.wait_for_api(Fail)
         sout.wait_for(r"^lr \S+ step \d+$", 120, lambda: script.poll() is None)   # attached and the loop runs
-        api_file = work / "data" / "api.json"
-        end = time.monotonic() + 90
-        while not api_file.exists():
-            for line in aout.lines:
-                m = re.match(r"\[renderer\] (\S+)", line)
-                if m and m.group(1) != "metal":
-                    raise Skip(f"the renderer is {m.group(1)}, not Metal")
-            if app.poll() is not None:
-                raise Fail("the app ended before it wrote its API file: " + str(aout.lines[-5:]))
-            if time.monotonic() > end:
-                raise Fail("the app wrote no API file within 90 seconds")
-            time.sleep(0.05)   # polls published state: the file the app writes when its API listens
-
         mcp = Mcp([a.mcp, "--api-file", str(api_file)], env)
         procs.append(mcp.p)
         mcp.request("server/discover", {})
@@ -253,9 +237,10 @@ def run(a):
                 raise Fail(f"the pick event lacks {k}: {result['pick']}")
         if not isinstance(result["pick"]["index"], int):
             raise Fail(f"the pick event has no item index: {result['pick']}")
-        held = next((i for i, l in enumerate(aout.lines) if "[ui] events.wait is held for pick" in l), None)
-        picked = next((i for i, l in enumerate(aout.lines) if "[ui] pick_panel world" in l), None)
-        result["ui_log"] = [l for l in aout.lines if l.startswith("[ui]")]
+        lines = log.path.read_text(errors="replace").splitlines()
+        held = next((i for i, l in enumerate(lines) if "[ui] events.wait is held for pick" in l), None)
+        picked = next((i for i, l in enumerate(lines) if "[ui] pick_panel world" in l), None)
+        result["ui_log"] = [l for l in lines if l.startswith("[ui]")]
         if held is None or picked is None or picked < held:
             raise Fail(f"events.wait was not held before the pick: {result['ui_log']}")
         return result
@@ -267,7 +252,11 @@ def run(a):
                     p.stdin.close()
             except OSError:
                 pass
-        end_processes(*children)
+        try:
+            end_processes(*children)
+        finally:
+            if log:
+                log.reader.join()
 
 
 def main():
@@ -282,7 +271,7 @@ def main():
     a = ap.parse_args()
     try:
         res = run(a)
-    except Skip as e:
+    except NoGpu as e:
         print(f"caliper_instrument_acceptance skipped: {e}")
         return 1 if os.environ.get("CALIPER_REQUIRE_GPU") == "1" else SKIP
     except Fail as e:

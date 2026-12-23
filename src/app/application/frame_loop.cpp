@@ -264,7 +264,7 @@ void CaliperApp::run(const caliper_host::StopRequest& stop) {
                     s->set_page_run_transition(caliper_builder::Session::PageRunTransition::starting);
                 pending_demo_run_ = current.empty() ? caliper_host::demo_start_instrument(*active_demo_) : current;
                 pending_mnist_script_run_ = active_demo_->id == "mnist" && active_demo_->demo_dir.empty() &&
-                    blueprint_ui_ && blueprint_ui_->take_mnist_launch_click(caliper_host::BlueprintUiDriver::MnistLaunch::again);
+                    blueprint_ui_ && blueprint_ui_->take_mnist_launch(caliper_host::BlueprintUiDriver::MnistLaunch::again);
             });
         } else {
             blueprint_page_->set_run_again({});
@@ -527,7 +527,7 @@ void CaliperApp::run(const caliper_host::StopRequest& stop) {
                 ctx.demos = build_landing_demos();
                 ctx.launch_demo = [this](const std::string& id) {
                     const bool mnist_script = id == "mnist" && blueprint_ui_ &&
-                        blueprint_ui_->take_mnist_launch_click(caliper_host::BlueprintUiDriver::MnistLaunch::initial);
+                        blueprint_ui_->take_mnist_launch(caliper_host::BlueprintUiDriver::MnistLaunch::initial);
                     request_launch_demo(id, {}, true, mnist_script);
                 };
                 ctx.update_demo = [this](const std::string& id) {

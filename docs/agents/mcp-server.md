@@ -102,7 +102,7 @@ An edit you approve after the connection closes gets a separate undo step. An au
 
 `caliper-mcp` validates call arguments against the full command schema before sending anything. It treats a null or empty string on an optional argument as omitted when the schema excludes it, matching the command layer. A `command.invalid_args` error lists allowed property names or the property description sentence and gives the exact `tool_schema` call. Successful calls return the command result as structured content and text, while PNG results (`capture_frame`, `panel_render`, and each panel and replay frame of `blueprint_check`) return as image content blocks.
 
-A tool error sets `isError` to true. The text block gives the code, message and location. An approval request includes the approval ID. If a job holds a resource, `command.busy` includes its [job ID](run-control-and-events.md#command-jobs) in `error.job`. Codes fall into two groups:
+A tool error sets `isError` to true. The text block gives the code, message and location. An approval request includes the approval ID. If a job holds a resource, `command.busy` includes its [job ID](run-control-and-events.md#command-jobs) in `error.job`. Follow the job with `events_wait` and submit the command again after the job ends.
 
 - A denial returns `command.denied`. Command cancellation returns `command.cancelled`. Session closure returns `command.shutdown`.
 - `caliper-mcp` codes, such as `mcp.no_api_file` when the app does not serve Caliper API, `mcp.app_unreachable` when nothing answers on the port in `api.json`, and `mcp.unknown_tool` or `mcp.bad_schema_path` when `tool_schema` receives an unknown tool name or schema path.

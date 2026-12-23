@@ -141,13 +141,6 @@ private:
         auto refuse = [](const std::string& why) {
             return cb::CommandOutput::fail(cb::Error(caliper_codes::kPanelRenderFailed, why));
         };
-#if !defined(__APPLE__)
-        (void)panel;
-        (void)data;
-        (void)width;
-        (void)height;
-        return refuse("The scene of entities draws off screen only with the Metal renderer for now.");
-#else
         std::string why;
         if (!canvas_) canvas_ = BlueprintOffscreen::create(64, 64, 1.0f, &why);
         if (!canvas_) return refuse("The scene cannot be drawn off screen: " + why + ".");
@@ -155,8 +148,9 @@ private:
         std::unique_ptr<caliper_gfx::Backend> owned;
         caliper_gfx::Backend* gfx = nullptr;
         const caliper_gfx::ProgramDesc* programs = nullptr;
-        if (!open || !open(&owned, &gfx, &programs, &why))
-            return refuse("The scene cannot be drawn off screen: no Metal backend.");
+        if (!open) return refuse("The renderer has no offscreen scene backend.");
+        if (!open(&owned, &gfx, &programs, &why))
+            return refuse("The scene cannot be drawn off screen: " + why + ".");
         caliper_live_views::SceneView view(*gfx, programs);
         if (!view.init(&why)) return refuse("The scene cannot be drawn off screen: " + why + ".");
         view.set_box_fit(true);
@@ -181,7 +175,6 @@ private:
         if (!export_encode_png(rgba.data(), uint32_t(width), uint32_t(height), &png.png))
             return refuse("The panel's image could not be encoded as PNG.");
         return panel_render_output(png);
-#endif
     }
 
     std::function<cb::Session*()> session_;
