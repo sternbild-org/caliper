@@ -83,7 +83,7 @@ The checks in the table hold the design in CI. The last column links to the Plan
 | Interface driver check | A test outside `tests/interface/` uses a scripted interface driver or a pointer step on a control | [One Command Path](../roadmap/plan.md#one-command-path) |
 | Skip check | A required suite reports a skip as a pass | [One Command Path](../roadmap/plan.md#one-command-path) |
 
-Parts of the skip check run in CI. The sanitizer jobs fail on a JUnit file in which every test skipped. The acceptance steps of the `macos` job fail on a skip for any reason except a missing Metal device.
+Parts of the skip check run in CI. The sanitizer jobs fail on a JUnit file in which every test skipped. The `macos` job accepts only the [no-GPU report](#local-real-model-gate) from an acceptance driver.
 
 ### Old Tests
 
@@ -185,9 +185,15 @@ The real-model suites are the CTest entries with the label `acceptance`. They ru
 
 A pull request runs the suites that it touches before it merges, on at least one of the two platforms. It touches a suite when it changes what the suite covers: the producer, the live protocol, the renderer, the instruments of the MNIST demo or the app session. When it is not clear that a change leaves a suite alone, the pull request runs that suite. The text of the pull request says which suites ran, on which platform, and which suites did not run. A pull request that touches no suite, such as a documentation change, runs none.
 
-The hosted checks run on each pull request and in the merge queue, and a merge requires them. [Workflow Selection and Merging](ci.md#workflow-selection-and-merging) in CI lists them. For a change to native code, the hosted macOS job starts the real-model suites. The hosted Mac has no GPU for PyTorch MPS, thus each suite that needs MPS reports a skip there. Only `caliper_instrument_acceptance` and `caliper_hosted_runs_acceptance` can pass there, because they need Metal for the app and no MPS for the model. The hosted Windows, Linux and sanitizer jobs run no real-model suite. Thus a pass of the hosted checks does not show that the real-model suites pass.
+The desktop drivers use the device that `caliper.examples.mnist.resolve_device("auto")` selects for the run. The shared helper in `tests/acceptance/platforms/desktop.py` checks the renderer that Caliper App reports at startup. On macOS the model uses PyTorch MPS and the app uses Metal. On Linux the model uses CUDA and the app uses Vulkan. The hidden app needs a desktop session on both platforms.
 
-The real-model suites need a machine with a GPU and a desktop session, although the app window stays hidden. On a Mac, the app does not start when nobody is logged in at the desktop. On Linux, the app needs a desktop session with a display. Some suites accept only Metal and report a skip on Linux, and these suites run on the Mac. The suite `caliper_vulkan_slot_acceptance` needs CUDA and runs on Linux.
+Only a machine without a GPU that a Caliper device adapter supports can skip an entry. When Caliper Py selects the CPU, the driver gives that reason and returns 77 to CTest. With `CALIPER_REQUIRE_GPU=1`, the same result fails the test. A missing dependency, a failed probe or an incorrect or absent renderer report fails the test.
+
+The stock tests use the packaged runtime on macOS. On Linux they use the installed runtime or the test interpreter for a build tree. The offscreen test `caliper_vulkan_slot_acceptance` needs shared GPU slots on Linux. The signed app tests need a staged macOS package or its wheel.
+
+On Linux a hidden window uses immediate presentation when its Vulkan surface supports it. A hidden X11 surface can take a second per frame with FIFO presentation. Visible windows and surfaces without immediate presentation use FIFO. The Spatial Robustness check waits for the grid result at the held model step.
+
+[Hosted checks](ci.md#workflow-selection-and-merging) cannot prove this gate. The hosted Mac lacks a GPU for PyTorch. The hosted Windows, Linux and sanitizer jobs run no real-model suite.
 
 Configure `CALIPER_ACCEPTANCE_PYTHON` with an interpreter that has the test dependencies and native Python modules. Build the WebAssembly views for the browser suites. [Setup and Build](setup-and-build.md) gives these steps. On the Mac, configure the release preset with this command:
 
@@ -212,9 +218,11 @@ CALIPER_REQUIRE_GPU=1 CALIPER_HIDDEN=1 CALIPER_TEST_NO_WINDOW=1 CALIPER_AGENT_OF
   -R '^caliper_(<suite>|<suite>)_acceptance$'
 ```
 
-For the full run on the Mac, replace the `-R` option with `-L '^acceptance$'`. A skip is not a pass in this gate, and this includes a skip for a missing runtime module.
+For a full run on either platform, replace the `-R` option with `-L '^acceptance$'`.
 
 The MNIST instrument suites `caliper_mnist_agent_acceptance`, `caliper_mnist_ui_piece_acceptance` and `caliper_class_separation_acceptance` check real data in their panels and retained sources. Each fixture sets a history capacity of eight steps and fills it before the run pauses. The expected kept count comes from that capacity, and test comments identify the source. This check permits the live path to coalesce updates through its adaptive cadence.
+
+The MNIST agent driver holds the model weights fixed for the three probe reads. The optimizer skips parameters without gradients while the run advances to the next GPU update. The filter ablation must change per-digit accuracy. After the driver clears the intervention, all ten values must match the baseline exactly.
 
 ## Environment Variables
 
@@ -471,7 +479,7 @@ A measured overhead share or throughput is a reported measurement, and no test p
 
 The ctest entry `caliper_instrument_acceptance` (`tests/acceptance/instruments/driver.py`) is the instrument acceptance test. It runs `sdk/python/caliper/examples/mnist.py` with `--mode app` and `--print-lr`, where `caliper.watch` publishes the model graph and optimizer learning rate. It starts the hidden app on the stream of the script and `caliper-mcp` as a child, and it sends `tests/acceptance/instruments/transcript.jsonl` through Caliper MCP tools. The agent creates a blueprint, a scene panel bound to `live:model` and a slider bound to `param:lr`, and it changes `lr` after an approval card. The test then waits for the line of the script that shows the new rate at its next step. Last, a call of `events_wait` for picks must be held, and it must return the pick on `fc1` with the panel id, the entity and the item index.
 
-The test waits on output lines, events and published state, never for a fixed time. The entry needs a Python with torch and torchvision, which `CALIPER_ACCEPTANCE_PYTHON` names (the default is the builder test Python). It also needs the native sender `caliper._netio`, which `tools/build_netio.py` builds into `sdk/python/caliper/`. The driver puts that folder on `PYTHONPATH`. The entry exits with code 77, which ctest reports as skipped, when the app, Metal, torch or the sender is missing.
+The driver waits for output lines, events and published state. It needs PyTorch, torchvision and the native sender `caliper._netio`. The tool `tools/build_netio.py` builds the sender in `sdk/python/caliper/`. The driver puts `sdk/python` on `PYTHONPATH`.
 
 The hidden app takes the input of the test through `CALIPER_TEST_UI` and the decisions on cards through `CALIPER_TEST_APPROVALS`. The app reads both only with `--hidden`. The blueprint page adds three steps to the grammar of `CALIPER_TEST_UI`:
 
@@ -481,13 +489,13 @@ The hidden app takes the input of the test through `CALIPER_TEST_UI` and the dec
 | `held [<kind>]` | Waits until a call of `events.wait` waits on the event ring, for that kind when it is given |
 | `pick_panel <id> <fx> <fy>` | Clicks the panel at the fractions of its width and height, such as `0.5 0.5` |
 
-In CI, the `macos` job builds a Python with torch, torchvision and the native sender, passes it as `CALIPER_ACCEPTANCE_PYTHON`, and runs `caliper_instrument_acceptance` as its own step. That step fails when the test skips because torch or the sender is missing, and it accepts a skip because the runner has no Metal device. The same job builds the WGSL compiler library from source with Rust, builds `caliper._producer`, and runs `caliper_gpu_programs_acceptance` as its own step. That step fails for any skip except a missing Metal device.
+The `macos` job supplies the interpreter through `CALIPER_ACCEPTANCE_PYTHON`. It builds the WGSL compiler and `caliper._producer` for the GPU programs. [CI](ci.md) describes the reports for each entry.
 
 ## Hosted Runs Acceptance
 
 The ctest entry `caliper_hosted_runs_acceptance` (`tests/acceptance/hosted_runs/driver.py`) is the hosted runs acceptance test. It starts the hidden app with no script and `caliper-mcp` as a child. The driver copies `sdk/python/caliper/examples/mnist.py` and `tests/acceptance/hosted_runs/infer.py` into a throwaway workspace and sends `tests/acceptance/hosted_runs/transcript.jsonl` through Caliper MCP tools. The model runner of the app starts and stops the scripts as managed runs. The test also verifies that `run_fork` refuses with `run.fork_unavailable`.
 
-The test waits for events and published state. `tests/CMakeLists.txt` defines it only when the platform is not Windows, `CALIPER_WITH_BUILDER` is on and the Python of the instrument test is set. It has the labels `hosted_runs` and `acceptance`. The default driver limit (`--limit-s`) is 280 seconds. The test runs with the Python that `CALIPER_ACCEPTANCE_PYTHON` names. If the app, Metal, or torch is absent, the test exits with code 77 and CTest reports a skip.
+The test waits for events and published state. It uses the `hosted_runs` and `acceptance` labels. The training and inference scripts use the same device selector.
 
 ## GPU Programs Acceptance
 
@@ -497,7 +505,7 @@ The agent adds a geometry program over the weight `fc1.weight` and a pixels prog
 
 A toggle bound to `intervene:fc1` is clicked through `CALIPER_TEST_BLUEPRINT_UI`, which waits for files that the driver writes. The mean of five losses while the toggle is on must be above three times the mean before it, and the mean after its release must be below half of the mean while it was on. The driver takes the SHA-256 of the app, of `caliper-mcp`, and of each file of Caliper Py before and after, and the lists must be equal. Last, no process that the driver started may be alive, by its pid. The test waits on events and published state, never for a fixed time.
 
-`tests/CMakeLists.txt` defines the entry only when the platform is not Windows, `CALIPER_WITH_BUILDER` is on and the Python of the instrument test is set. It has the labels `gpu_programs` and `acceptance`. The default driver limit (`--limit-s`) is 280 seconds. It exits with code 77, which ctest reports as skipped, with the reason printed, when the app, Metal, torch, numpy, the native network sender `caliper._netio`, the producer module `caliper._producer` or the WGSL compiler library is missing. The producer module needs `CALIPER_BUILD_PYTHON=ON` and its file in `sdk/python/caliper/`, and the compiler library needs `CALIPER_WGSL_FROM_SOURCE=ON`, which needs Rust.
+The entry has the labels `gpu_programs` and `acceptance`. It needs NumPy, the native sender, `caliper._producer` and the WGSL compiler library. Set `CALIPER_BUILD_PYTHON=ON` to build the producer module. Set `CALIPER_WGSL_FROM_SOURCE=ON` to build the compiler library with Rust.
 
 ## Programmable Graphics Tests
 
@@ -526,7 +534,7 @@ The driver waits for the event `compiled` of both halves and checks each step by
 - The `draw` object of the status is `running` with a `resource_step`, and the panel gains at least 2,000 blue pixels against a capture of the empty panel.
 - `selection_set` with `program` and `item` gives the fields of row 5 and a `pick` event. The linked selection then marks the bar, which adds magenta pixels.
 
-The driver writes three captures, `empty`, `drawn` and `picked`, into `piece-path-captures` of the build folder. The entry has the labels `pieces` and `acceptance` and the conditions of the GPU programs test. The default driver limit (`--limit-s`) is 240 seconds. It exits with code 77 only when the machine has no Metal device or the Python modules `caliper._netio` and `caliper._producer` are not built, and its last line names the reason. Anything else that is missing fails it. The Build workflow runs it in a step of its own, which accepts only the skip for a missing Metal device.
+The driver writes `empty`, `drawn` and `picked` to `piece-path-captures` in the build folder. The entry has the labels `pieces` and `acceptance`. It needs the same modules as the [GPU programs test](#gpu-programs-acceptance).
 
 ### Programmable Graphics Acceptance
 
@@ -546,7 +554,7 @@ The ctest entry `caliper_programmable_graphics_acceptance` (`tests/acceptance/pr
 12. The `overhead_share` of each derive half is printed with its target of 0.02. A share above 0.02 gives a warning, and a share above 0.04 fails.
 13. After the run stops, no process that the test started is alive, and the SHA-256 of the files has not changed.
 
-The driver waits for events and published state. The entry has the labels `programmable_graphics` and `acceptance`. The default driver limit (`--limit-s`) is 900 seconds. It exits with code 77, which ctest reports as skipped, with the reason printed, when the app, Metal, torch, torchvision, the native sender or the producer module is missing. The captures go to `tests/programmable_graphics-captures` in the build folder.
+The driver waits for events and published state. The entry has the labels `programmable_graphics` and `acceptance`. It needs torchvision, the native sender and the producer module. The captures go to `tests/programmable_graphics-captures` in the build folder.
 
 ### Draw Parity
 
@@ -582,13 +590,13 @@ Both comparisons apply the same color and alpha rule to interior pixels in each 
 
 ### Dashboard Viewer Acceptance
 
-`caliper_dashboard_viewer_acceptance` opens the app's Viewer link in headless Chromium. The hidden app manages a live run of `sdk/python/caliper/examples/mnist.py` on PyTorch MPS. The dashboard uses the workspace piece `digit_ring` in one scene panel and the inline piece `confusion_grid` in the other.
+`caliper_dashboard_viewer_acceptance` opens the app's Viewer link in headless Chromium. The hidden app manages a live run of `sdk/python/caliper/examples/mnist.py` on the selected GPU. The dashboard uses the workspace piece `digit_ring` in one scene panel and the inline piece `confusion_grid` in the other.
 
 The test runs both browser projects, `webgpu` and `swiftshader`. In each project, both programs must run, and each panel must contain at least 500 pixels that differ from its background. The test counts those pixels in the same task as the module frame. After the app opens another blueprint, the test checks the saved dashboard's banner and panel states.
 
-The driver (`tests/acceptance/programmable_graphics/viewer_driver.py`) needs the app, Caliper MCP, NumPy, PyTorch with MPS, torchvision, and the native sender and producer modules. It also needs Node, the web packages, headless Chromium, and the WebAssembly views in `sdk/python/caliper/_web/`. The driver exits with code 77 when a prerequisite or PyTorch MPS is absent. Broken imports, MPS probe errors, and browser driver errors fail the test.
+The driver (`tests/acceptance/programmable_graphics/viewer_driver.py`) needs the app, Caliper MCP, NumPy, PyTorch, torchvision and the native sender and producer modules. It also needs Node, the web packages, headless Chromium and the WebAssembly views in `sdk/python/caliper/_web/`.
 
-Hosted macOS runners expose no GPU for PyTorch MPS, thus the hosted CI step emits a `notice` on a GPU skip. `CTest summary` lists the skipped test and its reason in both the CI log and the job summary. Any non-GPU prerequisite skip fails the CI step. On a Mac with Metal, set `CALIPER_REQUIRE_GPU=1` to fail any skip:
+The [local real-model gate](#local-real-model-gate) gives the GPU requirements for both browser entries. Use this command for the dashboard viewer.
 
 ```sh
 CALIPER_REQUIRE_GPU=1 ctest --test-dir cmake-build-release \
@@ -597,13 +605,13 @@ CALIPER_REQUIRE_GPU=1 ctest --test-dir cmake-build-release \
 
 ### Browser Session Acceptance
 
-`caliper_browser_session_acceptance` uses the dashboard viewer driver with `--session`. It starts the hidden app and a live MNIST run on PyTorch MPS. It uses the app Open in Browser action for each Chromium project, `webgpu` and `swiftshader`. `CALIPER_TEST_OPEN_URL` supplies each link to the driver.
+`caliper_browser_session_acceptance` uses the dashboard viewer driver with `--session`. It starts the hidden app and a live MNIST run on the selected GPU. It uses the app Open in Browser action for each Chromium project, `webgpu` and `swiftshader`. `CALIPER_TEST_OPEN_URL` supplies each link to the driver.
 
 The test checks one successful launch code exchange and removal of the token from the page address. It checks successful `page.snapshot` reads from origin `ui` and requires the page to send no other command. Each project must draw both programs and show at least 500 non-background pixels in each scene panel.
 
 The final project keeps the same browser tab open while the app opens another blueprint. The test checks the saved dashboard banner and panel states, then requires another successful snapshot in the same session. The driver and browser verifier are `tests/acceptance/programmable_graphics/viewer_driver.py` and `tests/acceptance/programmable_graphics/viewer_page.mjs`.
 
-The entry has the same prerequisites as [Dashboard Viewer Acceptance](#dashboard-viewer-acceptance). It has the labels `programmable_graphics` and `acceptance`. It uses the `gpu` and `mnist` resource locks and sets `TIMEOUT 0`. Missing prerequisites return 77. Set `CALIPER_REQUIRE_GPU=1` to fail a skip on a GPU machine.
+The entry has the same prerequisites as [Dashboard Viewer Acceptance](#dashboard-viewer-acceptance). It has the labels `programmable_graphics` and `acceptance`. It uses the `gpu` and `mnist` resource locks and sets `TIMEOUT 0`.
 
 ```sh
 CALIPER_REQUIRE_GPU=1 ctest --test-dir cmake-build-release \
@@ -616,7 +624,7 @@ The ctest entry `caliper_instrument_building_acceptance` (`tests/acceptance/inst
 
 The driver checks each part by state, events and panel data, not by eye:
 
-- A scene panel holds a terrain from the `surface` operator over `live:fc1.act`. Its row count in `panel_data` rises while the run trains, and the loss is a line entity in the same scene.
+- A scene panel holds a terrain from the `surface` operator over `live:fc1.act`. The row count in `panel_data` increases as the model trains. The command `panel_render` draws the terrain and the loss line offscreen with the native graphics backend.
 - The entry of `live:fc1.act` in `catalog_list` has the warning of the shared cadence, which says how many steps apart the view updates and why.
 - A pick on the terrain through `selection_set` gives a `pick` event with fields and writes the state `sample`. The version and the values of the heatmap that reads the state through a reference change.
 - A narrower `window` range state leaves terrain rows whose `x` values stay inside the window.
@@ -627,9 +635,11 @@ The driver checks each part by state, events and panel data, not by eye:
 - A person's drag changes `lr` in the run, and `intervene_set` and `intervene_clear` ablate `fc1` and release it.
 - A source from `live:fc2.act` with a `surface` step runs as the program `operator.head_surface.0` in the script, draws as an entity and is removed again.
 
-The driver waits on events and published state, never for a fixed time. A terrain row comes with a step that the app keeps, at a pass of the shared cadence, thus the kept steps stand some steps apart. The driver takes that gap from the `x` values of the terrain where a check compares steps. It waits for 40 terrain rows before the checks that need a terrain. It prints the time from the first tool call to the first render of a terrain that has rows. It takes the SHA-256 of the app, of `caliper-mcp`, and of each file of Caliper Py before and after, and the lists must be equal. Last, no process that the driver started may be alive, by its pid.
+The driver reads the step of each terrain row from its `x` value. The shared cadence can change the gap between steps. The second render needs a new row and at least six distinct steps. The narrow window removes the first and last steps. The cursor hold and the step back each remove one more row. Two rows remain for the surface.
 
-`tests/CMakeLists.txt` defines the entry only when the platform is not Windows, `CALIPER_WITH_BUILDER` is on and the Python of the instrument test is set. It has the labels `instrument_building` and `acceptance`. The default driver limit (`--limit-s`) is 540 seconds. It exits with code 77, which ctest reports as skipped, when the app, Metal, torch, torchvision, numpy, the native network sender `caliper._netio` or the producer module `caliper._producer` is missing. The macOS job of the workflow runs it in its own step.
+The driver reports the time from the first tool call to the first render with terrain rows. It compares SHA-256 values for the app, `caliper-mcp`, and each file of Caliper Py before and after the test. It also checks that each child process exits.
+
+The entry has the labels `instrument_building` and `acceptance`. It needs PyTorch, torchvision, NumPy, the native sender `caliper._netio` and the producer module `caliper._producer`.
 
 ## Interpretability Suites
 
@@ -681,6 +691,7 @@ End every GPU test binary with `CALIPER_GPU_TEST_MAIN()` instead of `DOCTEST_CON
 Both scripted drivers accept `press <control>`. For example, `press bar:save` activates Save when the page draws it in the enabled state.
 The control handles the press in that draw. An absent or disabled control keeps the step pending without a time limit.
 The step uses no rectangle or pointer event. For a text field, use `press <field>` before `type <text>`. Use `key <chord>` for a keyboard shortcut.
+If the app refuses a scripted MNIST launch or Run Again, the blueprint driver stops with `MNIST launch refused`.
 
 Separate steps with `;`. Wait for a published state, such as `page blueprint`, `pane focus rows` or `state paused`.
 Use `catalog <id>` to wait for a live source in the session catalog.

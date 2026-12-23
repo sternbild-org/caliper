@@ -56,6 +56,7 @@ public:
     std::vector<Target> images;
     Target color;
     bool direct_copy = true;
+    bool hidden = false;
 
     void init() {
         if (surface) format = surface_format();
@@ -95,8 +96,9 @@ public:
 
     // The caller drains prior use before resize. A zero extent or out-of-date
     // surface defers creation until the host starts another frame.
-    bool resize(VkExtent2D size) {
+    bool resize(VkExtent2D size, bool hide = false) {
         clear();
+        hidden = hide;
         requested = extent = size;
         if (!surface) {
             make_color();
@@ -139,7 +141,10 @@ public:
         info.imageSharingMode = VK_SHARING_MODE_EXCLUSIVE;
         info.preTransform = VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR;
         info.compositeAlpha = VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR;
-        info.presentMode = VK_PRESENT_MODE_FIFO_KHR;
+        // A hidden X11 window has no scanout. The compositor throttled
+        // FIFO to one presentation per second in the hidden MNIST run.
+        // Keep FIFO for every visible window and as the required fallback.
+        info.presentMode = hidden ? hidden_mode : VK_PRESENT_MODE_FIFO_KHR;
         info.clipped = VK_FALSE;  // Capture includes occluded pixels.
         VkSwapchainKHR chain = VK_NULL_HANDLE;
         const auto result = vk.vkCreateSwapchainKHR(d.device, &info, nullptr, &chain);
@@ -246,7 +251,9 @@ private:
     caliper_gfx::VulkanDevice& d;
     const VolkDeviceTable& vk;
 
-    VkFormat surface_format() const {
+    VkPresentModeKHR hidden_mode = VK_PRESENT_MODE_FIFO_KHR;
+
+    VkFormat surface_format() {
         uint32_t n = 0;
         check(vkGetPhysicalDeviceSurfacePresentModesKHR(d.physical, surface, &n, nullptr),
               "vkGetPhysicalDeviceSurfacePresentModesKHR");
@@ -255,6 +262,8 @@ private:
               "vkGetPhysicalDeviceSurfacePresentModesKHR");
         if (std::find(modes.begin(), modes.end(), VK_PRESENT_MODE_FIFO_KHR) == modes.end())
             throw std::runtime_error("The window surface lacks FIFO presentation.");
+        hidden_mode = std::find(modes.begin(), modes.end(), VK_PRESENT_MODE_IMMEDIATE_KHR) != modes.end()
+                          ? VK_PRESENT_MODE_IMMEDIATE_KHR : VK_PRESENT_MODE_FIFO_KHR;
         check(vkGetPhysicalDeviceSurfaceFormatsKHR(d.physical, surface, &n, nullptr),
               "vkGetPhysicalDeviceSurfaceFormatsKHR");
         std::vector<VkSurfaceFormatKHR> formats(n);
