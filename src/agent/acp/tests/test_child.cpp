@@ -5,20 +5,19 @@
 //   spew <n>              writes n bytes to stdout and n bytes to stderr, interleaved
 //   env <name>            prints the variable's value, or <unset>
 //   pwd                   prints its working folder
-//   hang                  sleeps until it is killed
-//   ignore-term           ignores SIGTERM, prints "ready" and sleeps until killed
-//   close-stdin           closes its input, prints "closed" and sleeps for 2 s
+//   hang                  waits until it is killed
+//   ignore-term           ignores SIGTERM, prints "ready" and waits until killed
+//   close-stdin           closes its input, prints "closed" and waits until killed
 //   grandchild <self>     starts `<self> hang` as a child of its own, prints its
-//                         pid and sleeps until killed
+//                         pid and waits until killed
 //   raise-term            ends itself with SIGTERM
-#include <chrono>
+#include <future>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
 #include <iostream>
 #include <string>
-#include <thread>
 
 #ifndef _WIN32
 #include <csignal>
@@ -28,8 +27,8 @@
 
 namespace {
 
-void sleep_forever() {
-    for (;;) std::this_thread::sleep_for(std::chrono::seconds(1));
+void wait_for_signal() {
+    std::promise<void>().get_future().wait();
 }
 
 }  // namespace
@@ -65,17 +64,17 @@ int main(int argc, char** argv) {
         std::cout << std::filesystem::current_path().string();
         return 0;
     }
-    if (mode == "hang") sleep_forever();
+    if (mode == "hang") wait_for_signal();
 #ifndef _WIN32
     if (mode == "ignore-term") {
         std::signal(SIGTERM, SIG_IGN);
         std::cout << "ready" << std::endl;
-        sleep_forever();
+        wait_for_signal();
     }
     if (mode == "close-stdin") {
         close(0);
         std::cout << "closed" << std::endl;
-        std::this_thread::sleep_for(std::chrono::seconds(2));
+        wait_for_signal();
         return 0;
     }
     if (mode == "grandchild" && argc > 2) {
@@ -85,7 +84,7 @@ int main(int argc, char** argv) {
         extern char** environ;
         if (posix_spawn(&pid, argv[2], nullptr, nullptr, child_argv, environ) != 0) return 70;
         std::cout << pid << std::endl;
-        sleep_forever();
+        wait_for_signal();
     }
     if (mode == "raise-term") {
         std::raise(SIGTERM);
