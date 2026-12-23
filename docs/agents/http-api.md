@@ -157,7 +157,7 @@ On success the result is `{"detached":true,"end":"normal"}`.
 The script continues and its history stays available.
 The viewer token and agent clients cannot detach.
 
-A request to start a run from a browser session returns an approval ID and opens a card in the app. The instrument page is read-only and has no control to start the run or approve the card. The session token can approve the card only when the same session requested the start. The Runs panel is hidden. `run.fork` refuses and shows no card. Other cards wait for you in the app. The browser session cannot edit a blueprint or a saved instrument. It cannot write files or workspace data, or run a loader, intervention, or trace.
+A request to start a run from a browser session returns an approval ID and opens a card in the app. The instrument page has no control to start a run or approve a card. A control for the attached script can send `run.set_param`, `run.action` or `run.pause`. Each command includes the context of the control. The page sends the commands in order and shows the reason for a refusal. The session token can approve the card only when the same session requested the start. The Runs panel is hidden. `run.fork` refuses and shows no card. Other cards wait for you in the app. The browser session cannot edit a blueprint or a saved instrument. It cannot write files or workspace data, or run a loader, intervention, or trace.
 
 ### Command Origin
 
