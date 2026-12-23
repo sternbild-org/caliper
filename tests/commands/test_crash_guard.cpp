@@ -490,7 +490,9 @@ TEST_CASE("loader: an exception in initialize() keeps the instance until its wor
     };
     auto finish_job = [&] {
         hold.release.set_value();
-        hold.returned.get_future().get();
+        // Only the thread exit matters. get() also reads the result that
+        // libstdc++ publishes outside TSan's view in its exit handler.
+        hold.returned.get_future().wait();
     };
     setenv("CALIPER_THROWING_WHERE", "initialize-job", 1);
     CHECK_FALSE(start_instrument(loader, i, [&] { return loader.launch(i, *fx.host()); },
