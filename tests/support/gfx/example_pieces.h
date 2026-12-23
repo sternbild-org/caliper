@@ -26,6 +26,7 @@ namespace cs = caliper_builder::blueprint;
 namespace cp = caliper_builder::programs;
 
 inline constexpr std::uint32_t kLayers = 2, kHeads = 4, kTokens = 32, kRepeat = 11;
+inline constexpr std::uint32_t kMaxArcs = 4096;  // the arcs that the resource of the piece holds
 
 inline cs::Layout element(const char* type) {
     cs::Layout l;
@@ -286,7 +287,7 @@ inline cs::Piece ring_arcs() {
     arcs.id = "arcs";
     arcs.layout = fields("Arc", {{"from_token", "u32"}, {"to_token", "u32"}, {"layer", "u32"}, {"head", "u32"},
                                  {"weight", "f32"}, {"score", "f32"}});
-    arcs.count = 4096;
+    arcs.count = kMaxArcs;
     arcs.counted = true;
     labels.id = "labels";
     labels.layout = fields("Label", {{"position", "vec4<f32>"}, {"string", "u32"}});
@@ -485,7 +486,7 @@ inline ArcResources arc_resources(float threshold = 0.05f) {
             for (std::uint32_t i = 0; i < kTokens; ++i)
                 for (std::uint32_t j = 0; j < i; ++j) {
                     const float w = attention(l, h, i, j);
-                    if (w >= threshold && r.arcs.size() < 4096) r.arcs.push_back({j, i, l, h, w, r.heads[l * kHeads + h]});
+                    if (w >= threshold && r.arcs.size() < kMaxArcs) r.arcs.push_back({j, i, l, h, w, r.heads[l * kHeads + h]});
                 }
     for (std::uint32_t t = 0; t < kTokens; ++t) {
         const float a = 6.2831853f * float(t) / float(kTokens);
