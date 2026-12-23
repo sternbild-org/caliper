@@ -4,6 +4,7 @@
 
 #include "protocol/caliper_codes.gen.h"
 #include "compute/live/audio_gate.h"
+#include "core/commands/former_names.gen.h"
 #include "core/names_gen.h"
 #include "protocol/net/control_gate.h"
 #include "protocol/net/json.h"
@@ -239,6 +240,9 @@ Routed route(const std::string& method, const std::string& path) {
         r.route = Route::BlueprintAsset;
     } else if (tail_after(path, kCommandHead, &r.name)) {
         r.route = Route::Command;
+        // Each check after the route knows one name per command.
+        for (const auto& name : caliper_builder::generated::kFormerNames)
+            if (r.name == name.former) r.name = name.name;
     } else if (tail_after(path, kApprovalHead, &r.name)) {
         r.route = Route::Approval;
     } else if (starts_with(path, kLaunchHead) && ends_with(path, kLaunchTail)) {
@@ -547,8 +551,10 @@ Verdict check(const HttpRequest& r, const TokenTable& tokens, bool command_layer
             !(rt == Route::Command && viewer_command(v.routed.name)) &&
             !(rt == Route::Session && r.method == "POST")) {
             v.status = 403;
-            v.message = "the viewer token opens only the blueprint page, its views' files and the commands blueprint.get, "
-                        "instrument.list, its job events and panel.data";
+            v.message = "the viewer token opens only the blueprint page, its views' files, the audio, "
+                        "the exchange of a browser link and these commands: ";
+            for (const char* name : kViewerCommands)
+                v.message += (name == kViewerCommands.front() ? "" : ", ") + std::string(name);
             return v;
         }
     }

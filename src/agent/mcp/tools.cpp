@@ -207,29 +207,8 @@ const json* resolve_schema_path(const json& root, std::string_view schema_path) 
         if (seg.empty() || seg == "." || seg == "..") return nullptr;
         if (!cur->is_object()) return nullptr;
         const std::string key(seg);
-        const auto props = cur->find("properties");
-        if (props != cur->end() && props->is_object() && props->contains(key)) {
-            cur = &(*props)[key];
-        } else if (seg == "items" && cur->contains("items") && (*cur)["items"].is_object()) {
-            cur = &(*cur)["items"];
-        } else if (seg == "additionalProperties" && cur->contains("additionalProperties") &&
-                   (*cur)["additionalProperties"].is_object()) {
-            cur = &(*cur)["additionalProperties"];
-        } else if (cur->contains("items") && (*cur)["items"].is_object()) {
-            const json* item = &(*cur)["items"];
-            while (item->is_object() && !item->contains("properties") && item->contains("items") &&
-                   (*item)["items"].is_object()) {
-                item = &(*item)["items"];
-            }
-            const auto ip = item->is_object() ? item->find("properties") : item->end();
-            if (item->is_object() && ip != item->end() && ip->is_object() && ip->contains(key)) {
-                cur = &(*ip)[key];
-            } else {
-                return nullptr;
-            }
-        } else {
-            return nullptr;
-        }
+        cur = command_schema_child(*cur, key);
+        if (!cur) return nullptr;
         if (dot == std::string_view::npos) break;
         pos = dot + 1;
     }
@@ -243,6 +222,9 @@ json project_schema_node(const json& node, int depth) {
                           "pattern", "minItems", "maxItems", "default"}) {
         if (const auto it = node.find(k); it != node.end()) out[k] = *it;
     }
+    if (node.contains("anyOf"))
+        for (const auto& form : node.at("anyOf"))
+            out["anyOf"].push_back(project_schema_node(form, depth));
     if (const auto props = node.find("properties"); props != node.end() && props->is_object()) {
         if (depth > 0) {
             json p = json::object();
@@ -340,6 +322,9 @@ json tool_input_schema(const CommandDescriptor& d) {
             if (item.value().is_object()) {
                 if (const auto t = item.value().find("type"); t != item.value().end()) {
                     entry["type"] = *t;
+                } else if (item.value().contains("anyOf")) {
+                    for (const auto& form : item.value().at("anyOf"))
+                        entry["anyOf"].push_back(form.contains("type") ? json{{"type", form.at("type")}} : json::object());
                 }
             }
             props[item.key()] = std::move(entry);

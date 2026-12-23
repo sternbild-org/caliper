@@ -4,7 +4,7 @@
 // ChatItem is one item of the conversation as SideChat keeps it, ChatHeader
 // is what the pane's header shows, and ChatSnapshot holds both as plain
 // values that a second window can keep. The JSON forms here are those of the
-// command chat.get (src/core/commands/command_table.cpp), and chat_page()
+// command chat.get (registry/commands.toml), and chat_page()
 // cuts one page of chat.get from a conversation. WidgetDiffLine is one line
 // of the compact diff that a permission item keeps. The builder makes and
 // draws these lines (app/builder/diff_card.h).

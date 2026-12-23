@@ -3,6 +3,7 @@ import { MAX_ACTIONS_PER_FRAME, WebAudioPlayer, isBrowserAudioEnabled,
   type AudioAction, type AudioSourceMeta, type UiAudioInfo } from '../audio/player.js';
 import { COMMAND_HANDLER_FAILED, COMMAND_QUEUE_FULL, COMMAND_SHUTDOWN,
   CONTROL_NOT_FOUND, INSTRUMENT_NOT_FOUND, PANEL_NOT_FOUND } from '../../../sdk/js/codes.gen.js';
+import type { CommandEvent, Commands } from '../../../sdk/js/commands.gen.js';
 import { PRODUCTS } from '../../../sdk/js/names.gen.js';
 import { HTTP_API_PREFIX } from '../../../sdk/js/versions.gen.js';
 import { hasAdapter, LOADER_FILE } from '../../../sdk/js/wasm.js';
@@ -189,7 +190,11 @@ export class BlueprintPage {
     return this.inFlight;
   }
 
-  private command(name: string, body: string): Promise<Response> {
+  /** `args` is the JSON text of the arguments when the instrument build wrote it. */
+  private command(name: 'page.snapshot', args: string): Promise<Response>;
+  private command<N extends keyof Commands>(name: N, args: Commands[N]['args']): Promise<Response>;
+  private command<N extends keyof Commands>(name: N, args: Commands[N]['args'] | string): Promise<Response> {
+    const body = typeof args === 'string' ? args : JSON.stringify(args);
     return fetch(new URL(`/${HTTP_API_PREFIX}/commands/${name}`, this.base), {
       method: 'POST',
       headers: {
@@ -208,7 +213,7 @@ export class BlueprintPage {
     try {
       while (!signal.aborted) {
         const read = cursor === undefined ? { snapshot: true } : { cursor, follow: true };
-        const response = await this.command('events.wait', JSON.stringify({ kinds: ['app'], ...read }));
+        const response = await this.command('events.wait', { kinds: ['app'], ...read });
         if (!response.ok || signal.aborted) break;
         const page = await response.json();
         if (signal.aborted || !page.ok) break;
@@ -232,7 +237,7 @@ export class BlueprintPage {
     if (signal.aborted || !attachment || this.credentials.origin !== 'ui') return;
     this.parts.detach.disabled = true;
     try {
-      const response = await this.command('app.detach', JSON.stringify({ attachment }));
+      const response = await this.command('app.detach', { attachment });
       const reply = await response.json();
       if (signal.aborted || this.attachmentId !== attachment) return;
       if (reply.ok) this.parts.attachment.hidden = true;
@@ -247,11 +252,10 @@ export class BlueprintPage {
   private async listInstruments(): Promise<void> {
     const { list } = this.parts;
     this.showNotice('Instruments');
-    type Listing = { instruments: { id: string; title: string }[] };
-    type JobEvent = { state: string; result?: Listing; code?: string };
+    type Listing = Commands['instrument.list']['value'];
     let listing: Listing;
     try {
-      const response = await this.command('instrument.list', '{}');
+      const response = await this.command('instrument.list', {});
       if (this.reads.signal.aborted) return;
       if (!response.ok) {
         this.showCommandError(`http.${response.status}`);
@@ -263,10 +267,10 @@ export class BlueprintPage {
         return;
       }
       // A fast scan can finish before the browser receives the ID.
-      const job = receipt.result.job;
-      let query = { job, snapshot: true } as { job: number; snapshot?: boolean; cursor?: number; follow?: boolean };
+      const job = (receipt.result as Commands['instrument.list']['result']).job;
+      let query: Commands['events.wait']['args'] = { job, snapshot: true };
       for (;;) {
-        const read = await this.command('events.wait', JSON.stringify(query));
+        const read = await this.command('events.wait', query);
         if (this.reads.signal.aborted) return;
         if (!read.ok) {
           this.showCommandError(`http.${read.status}`);
@@ -277,22 +281,24 @@ export class BlueprintPage {
           this.showCommandError(page.error?.code ?? 'error');
           return;
         }
-        if (page.result.lost) {
+        const wait = page.result as Commands['events.wait']['result'];
+        if (wait.lost) {
           query = { job, snapshot: true };
           continue;
         }
-        const events: JobEvent[] = page.result.events;
-        // Only the owner receives the result or error. The state identifies the end for every reader.
-        const end = events.find(e => e.state === 'done' || e.state === 'failed' || e.state === 'cancelled');
-        if (end?.result) {
-          listing = end.result;
+        const events: CommandEvent[] = wait.events;
+        // The owner of the job states its end one time. Only the owner's connection receives the result or error.
+        const end = events.find(e => e.end);
+        if (end?.end === 'normal' && end.result) {
+          listing = end.result as unknown as Listing;
           break;
         }
-        if (end || !events.length || events.some(e => e.state === 'removed')) {
+        // A job that is not in the tray sends no more events.
+        if (end || events.at(-1)?.state === 'removed' || !events.length) {
           this.showCommandError(end?.code ?? 'error');
           return;
         }
-        query = { job, cursor: page.result.cursor, follow: true };
+        query = { job, cursor: wait.cursor, follow: true };
       }
     } catch {
       if (!this.reads.signal.aborted) this.showOffline();
@@ -318,7 +324,8 @@ export class BlueprintPage {
   private async readSnapshot(): Promise<void> {
     // Validate access before the loader fetches assets. The app session follows the open instrument.
     const instrument = this.snapshotInstrument;
-    const body = this.handle?.snapshotRequest() ?? JSON.stringify(instrument ? { instrument } : {});
+    const request: Commands['page.snapshot']['args'] = instrument ? { instrument } : {};
+    const body = this.handle?.snapshotRequest() ?? JSON.stringify(request);
     let response: Response;
     try {
       this.requests++;
