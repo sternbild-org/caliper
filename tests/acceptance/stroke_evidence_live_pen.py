@@ -44,13 +44,13 @@ def ui_script(comparison, work):
     script = [
         "patience event", "setup until offered", "setup skip cli", "setup install python",
         "setup until done", "setup install feature examples", "setup until done", "setup dismiss",
-        "click section:demos", "click demo:mnist", "click demo-launch:mnist", "page blueprint",
+        "press section:demos", "press demo:mnist", "press demo-launch:mnist", "page blueprint",
         "press page:run",
     ]
     if comparison == "solo":
         script += ["tabs stroke_evidence"]
     else:
-        script += [f"tabs {','.join(STOCK_TABS)}", "tab class_separation", "cards 0", "click tab:stroke_evidence"]
+        script += [f"tabs {','.join(STOCK_TABS)}", "tab class_separation", "cards 0", "press tab:stroke_evidence"]
     script += ["tab stroke_evidence", "pen ready", f"touch {work / 'booted'}"]
     panel = "panel:draw_pad"
     a, b, c = [f"{panel} {x} {y}" for x, y in DRAG_POINTS]
@@ -66,10 +66,10 @@ def ui_script(comparison, work):
             # The scrub capture starts on the next frame. The model evaluates the ink at each newer
             # step, thus a gap would hide a request.
             script += ["pen scrub", f"touch {work / 'scrub-ready'}", f"wait-file {work / 'scrub-done'}",
-                       "pen off", "click ui:draw_pad:Clear", "leave"]
+                       "pen off", "press ui:draw_pad:Clear"]
             if comparison == "stock":
-                script += ["click tab:class_separation", "tab class_separation",
-                           "click tab:stroke_evidence", "tab stroke_evidence", "pen ready"]
+                script += ["press tab:class_separation", "tab class_separation",
+                           "press tab:stroke_evidence", "tab stroke_evidence", "pen ready"]
             script += [f"touch {work / 'finished-ready'}"]
         else:
             script += ["pen off"]
