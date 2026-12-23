@@ -72,7 +72,7 @@ const InstrumentGuide* mnist_instrument_guide(std::string_view id) {
 }
 
 LoadingRun::LoadingRun(cb::RunControl* run, const caliper_live::Attachment& attachment,
-                       bool mnist_project, bool mnist_attachment, std::string_view demo_state)
+                       bool mnist_project, bool mnist_attachment, std::string_view demo_state, std::string failure)
     : LoadingRun(run) {
     desktop_ = true;
     mnist_project_ = mnist_project;
@@ -80,6 +80,7 @@ LoadingRun::LoadingRun(cb::RunControl* run, const caliper_live::Attachment& atta
         auto& incoming = readout_.emplace();
         incoming.state = demo_state;
         incoming.awaiting_attachment = demo_state == "starting";
+        incoming.failure = std::move(failure);
         return;
     }
     if (!attachment.attached()) return;
@@ -91,7 +92,11 @@ LoadingRun::LoadingRun(cb::RunControl* run, const caliper_live::Attachment& atta
     }
     const auto& status = attachment.status();
     if (status.pending) readout.state = "starting";
-    else if (!status.alive && readout.state != "finished") readout.state = "exited";
+    else if (!status.alive && readout.state != "finished") {
+        // A stream only ends. The runner's list says whether its script failed.
+        readout.state = failure.empty() ? "exited" : "failed";
+        readout.failure = std::move(failure);
+    }
     else if (readout.state.empty() || readout.state == "none") readout.state = "connected";
 
     const auto* core = attachment.core();
@@ -141,14 +146,21 @@ std::optional<LoadSurface> ProjectLoading::run_status(cb::Session& session) {
         state = live->state;
         attached = live->attached;
     }
-    if (const auto* frame = LoadingRun::readout(); frame && frame->state != "connected") state = frame->state;
+    std::string failure;
+    if (const auto* frame = LoadingRun::readout(); frame && frame->state != "connected") {
+        state = frame->state;
+        failure = frame->failure;
+    }
     if ((state.empty() || state == "none") && session.model_runner()) {
         const auto run = session.history().run();
         // The frame never waits on the runner: while a start holds its lock, the last list stands.
         if (auto fresh = session.model_runner()->try_list()) run_entries_ = std::move(*fresh);
-        state = cb::run_load_state(state, attached, run, run_entries_);
+        if (const auto* entry = cb::awaited_run(state, attached, run, run_entries_)) {
+            state = entry->state;
+            if (state == "failed") failure = cb::run_failure(*entry).app;
+        }
     }
-    return run_status(state, attached);
+    return run_status(state, attached, failure);
 }
 
 LoadSurface ProjectLoading::report(caliper::LoadStage stage, cb::Session* session,

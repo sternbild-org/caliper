@@ -195,6 +195,7 @@ json page_info(Page& p) {
             {"panelCount", panel_count(p)}, {"sourceCount", blueprint ? blueprint->sources.size() : 0},
             {"progress", p.mirror.open_in_app() ? p.mirror.run().progress_state() : json()},
             {"run", p.mirror.history().run()}, {"loadState", p.starting ? "starting" : p.mirror.load_state()},
+            {"loadReason", p.starting ? "" : p.mirror.load_reason()},
             {"workspaceGeneration", p.mirror.workspace_generation()}, {"replacing", bool(g_replacement)},
             {"terminalCover", g_submitted_terminal}};
     if (caliper_audio::enabled()) {
@@ -693,7 +694,8 @@ void page_runtime_draw() {
             caliper_host::LoadingRun loading_run(&p.mirror.run(), std::move(no_data));
             std::optional<caliper_host::LoadSurface> status;
             if (caliper_host::ProjectLoading::live_sources(*blueprint))
-                status = p.load.run_status(p.mirror.load_state(), p.mirror.run().state().attached);
+                status = p.load.run_status(p.mirror.load_state(), p.mirror.run().state().attached, p.mirror.load_reason());
+            if (status && p.load.run_failed()) loading_run.show_instead(*status);
             const auto draw = caliper_host::draw_instrument(p.runtime, p.load, area, caliper_host::house_blueprint_look(),
                                                            status, {true, p.mirror.load_shaders()}, p.group_loading);
             using Draw = caliper_host::InstrumentDraw;

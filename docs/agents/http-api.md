@@ -402,7 +402,7 @@ A panel with unreadable data answers with the resolver `error`, such as `resolve
 
 The response has two parts. Each part has a version. The blueprint part holds the blueprint and the workspace pieces that its programs pin. The server checks the pinned hash and the review status before it sends a manifest and files. If a check fails, the piece entry gives the error and omits the files.
 
-The frame part holds panel data, state and control values, picks, the cursor, retained steps, and resources at the cursor. It also holds run state, progress, load data, and panel notices. All panels read the same source publication in a frame. Resource data includes only published resources for eligible UI and scene programs and their bound inputs. Audio sample data stays on the audio route.
+The frame part holds panel data, state and control values, picks, the cursor, retained steps, and resources at the cursor. It also holds run state, progress, load data, and panel notices. When the run of the page failed, `load.reason` says how the script ended and gives the location of the output log in the workspace. It never gives a line of the output, because the viewer token cannot call `run.logs`. All panels read the same source publication in a frame. Resource data includes only published resources for eligible UI and scene programs and their bound inputs. Audio sample data stays on the audio route.
 
 The optional `frame.workspace_generation` is an opaque identifier for the workspace session. It stays the same across tab changes and changes when the app opens a new workspace session. The frame version includes this identifier. A frame from an earlier app can omit the identifier. A source or slot with an evaluation can carry `evaluation_id` and `parent_evaluation`.
 

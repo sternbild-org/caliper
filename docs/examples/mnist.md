@@ -31,6 +31,7 @@ MNIST ships in Caliper App under `examples/mnist/`.
 On Home, select **Projects**, then **Launch MNIST**.
 Caliper opens Class Separation, and no run starts. The run bar shows **Run Not Started**.
 Select **Run** in the page bar to start the stock training script. The run bar then shows the state of the run, and the views fill with live data.
+If the script fails, the run bar and the views without data show **Run Failed**. The text gives the last line of the script output and the location of the output log in the workspace. Caliper Web says how the script ended instead of that line. Correct the cause, and then select **Run Again**.
 When the `examples` Python feature is absent, Caliper offers its installation through `caliper setup examples`.
 
 Home shows one question for each instrument. The instrument shows its question and a short instruction while it waits for data.

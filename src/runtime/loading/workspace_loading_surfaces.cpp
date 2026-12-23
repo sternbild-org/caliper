@@ -26,7 +26,8 @@ const char* run_title(std::string_view state) {
     if (state == "paused") return "Run Paused";
     if (state == "stepping") return "Run Stepping";
     if (state == "finished") return "Run Finished";
-    if (state == "exited" || state == "failed") return "Run Ended";
+    if (state == "failed") return caliper::kRunFailedTitle;
+    if (state == "exited") return "Run Ended";
     return "Run Connected";
 }
 
@@ -53,9 +54,12 @@ std::optional<LoadProgress::Durations> ProjectLoading::end(bool complete) {
     return durations;
 }
 
-std::optional<LoadSurface> ProjectLoading::run_status(const std::string& state, bool attached) {
+std::optional<LoadSurface> ProjectLoading::run_status(const std::string& state, bool attached,
+                                                      const std::string& failure) {
     had_attachment_ |= attached;
     starting_ = state == "starting";
+    run_failed_ = state == "failed" && !attached;
+    if (state == "failed" && !failure.empty()) return LoadSurface{caliper::kRunFailedTitle, failure, 0, 0, false, true};
     if (auto action = run_action(state)) return action;
     if (!attached && !notice_.empty() && (state.empty() || state == "none"))
         return LoadSurface{notice_title_, notice_, 0, 0, false, true};

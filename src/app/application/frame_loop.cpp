@@ -254,7 +254,7 @@ void CaliperApp::run(const caliper_host::StopRequest& stop) {
             blueprint_page_->set_run_control([this] {
                 if (!active_demo_ || page_run_) return;
                 page_run_.emplace();
-                page_run_failed_ = false;
+                page_run_failure_.reset();
                 if (auto* s = session_->session())
                     s->set_page_run_transition(caliper_builder::Session::PageRunTransition::starting);
                 pending_mnist_script_run_ = active_demo_->id == "mnist" && active_demo_->demo_dir.empty() &&
@@ -328,7 +328,7 @@ void CaliperApp::run(const caliper_host::StopRequest& stop) {
         const bool starting_demo = !stream_demo_ && latest_demo_run != demo_runs_cache_.rend() &&
             latest_demo_run->state == "starting" && latest_demo_run->id != live_managed_run_;
         // The connection and the history of the workspace hold no run whose state or data the page shows instead.
-        const bool demo_not_started = run_choice == RunChoice::first && !live_.attached() &&
+        const bool demo_not_started = run_choice == RunChoice::first && !page_run_failure_ && !live_.attached() &&
             session_->session()->history().run().empty();
         if (auto* s = session_->session()) {
             using Transition = caliper_builder::Session::PageRunTransition;
@@ -339,20 +339,29 @@ void CaliperApp::run(const caliper_host::StopRequest& stop) {
                 if (entry != demo_runs_cache_.end() &&
                     (entry->state == "failed" || entry->state == "exited" || entry->state == "stopped")) {
                     page_run_.reset();
-                    page_run_failed_ = true;
+                    page_run_failure_ = entry->state == "failed" ? caliper_builder::run_failure(*entry)
+                                                                 : caliper_builder::RunFailure{};
                 } else if (live_.attached() && live_managed_run_ == id && s->history().run() == id) {
                     page_run_.reset();
                 }
             }
             // Opening an instrument can reuse the attached run or start no child.
             // Only a run transition supersedes the snapshot's run state.
-            s->set_page_run_transition(page_run_ ? Transition::starting
+            s->set_page_run_transition(page_run_ || starting_demo ? Transition::starting
                 : demo_not_started ? Transition::not_started
-                : page_run_failed_ ? Transition::failed
-                : starting_demo ? Transition::starting : Transition::none);
+                : page_run_failure_ ? Transition::failed : Transition::none,
+                page_run_failure_ ? page_run_failure_->shared : std::string());
         }
+        // The reason of a failure: of the run that the person asked for, else of the attached run whose script failed.
+        std::string failure = page_run_failure_ ? page_run_failure_->app : std::string();
+        if (!page_run_failure_)
+            for (const auto& run : demo_runs_cache_)
+                if (run.id == live_managed_run_ && run.state == "failed")
+                    failure = caliper_builder::run_failure(run).app;
+        const char* demo_state = starting_demo ? "starting" : demo_not_started ? caliper::kRunNotStarted
+            : !page_run_failure_ ? "" : failure.empty() ? "exited" : "failed";
         caliper_host::LoadingRun run_frame(session_->run_control(), live_, mnist_project, mnist_attachment,
-                                           starting_demo ? "starting" : demo_not_started ? caliper::kRunNotStarted : "");
+                                           demo_state, std::move(failure));
 
         // Publish the complete navigation state after the drain and
         // deferred actions, at the same boundary as the visible frame.
@@ -456,7 +465,8 @@ void CaliperApp::run(const caliper_host::StopRequest& stop) {
                     }
                 }
                 if (const auto* current = caliper_host::LoadingRun::readout()) {
-                    if (!terminal || current->state != "exited")
+                    // An ended run keeps the state of the runner's list. The page can show the failure of a later run.
+                    if (!terminal || (current->state != "exited" && current->state != "failed"))
                         run_preview.state = current->state;
                     if (current->step && *current->step >= 0)
                         run_preview.step = static_cast<std::uint64_t>(*current->step);
@@ -649,7 +659,8 @@ void CaliperApp::run(const caliper_host::StopRequest& stop) {
                 else demo_launch_run_id_ = std::move(started_id);
                 if (page_run_->empty()) {
                     page_run_.reset();
-                    page_run_failed_ = true;
+                    const std::string none = "The run did not start.";
+                    page_run_failure_ = {run_error.empty() ? none : run_error, none};
                 }
                 // Refresh the cached run list immediately so the next frame sees the starting run
                 // and hides the run control without a one-frame flicker.

@@ -673,6 +673,22 @@ std::string run_card_text(const CommandInvocation& inv, const std::string& scrip
     return {};
 }
 
+RunFailure run_failure(const RunEntry& e) {
+    RunFailure out;
+    out.shared = e.exit_failure.empty() ? "The run did not start." : e.exit_failure + ".";
+    out.app = e.exit_failure.empty() && e.error ? *e.error : out.shared;
+    if (!e.last_line.empty()) {
+        out.app = e.last_line;
+        if (const char end = out.app.back(); end != '.' && end != '!' && end != '?') out.app += '.';
+    }
+    if (e.exit_code) {   // without a process there is no output
+        const std::string place = " The output is in runs/" + e.id + "/output.log.";
+        out.app += place;
+        out.shared += place;
+    }
+    return out;
+}
+
 json run_entry_json(const RunEntry& e) {
     json out{{"id", e.id},           {"managed", e.managed},   {"state", e.state},       {"script", e.script},
              {"args", e.args},       {"attached", e.attached}, {"stopping", e.stopping}};

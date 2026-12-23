@@ -48,6 +48,9 @@ enum class RunPhase { none, not_started, live, ended };
 // The state name of RunPhase::not_started. A run reports each other state itself, and only the app knows this one.
 inline constexpr char kRunNotStarted[] = "not_started";
 
+// The title of a run that failed, in the run bar and in each panel that waits for that run.
+inline constexpr char kRunFailedTitle[] = "Run Failed";
+
 // The phase of the run that an attached script gives: an attached run that has not ended is live, also before its
 // first step (state none), and a run that is not attached is none.
 inline RunPhase run_phase(bool attached, std::string_view state) {

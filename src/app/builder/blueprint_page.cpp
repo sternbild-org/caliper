@@ -1184,6 +1184,7 @@ struct BlueprintPage::Impl {
             else if (session) run_status = load.run_status(*session);
             else if (readout && readout->state != "connected") run_status = run_action(readout->state);
             const auto& status = run_status;
+            if (status && session && load.run_failed()) loading_run.show_instead(*status);
             const auto full_area = area;
             // The stored page cover of the instrument scope (BlueprintRuntime::page_covered): while it is
             // covered the panels leave their loading surfaces to one surface for the whole instrument.
