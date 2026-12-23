@@ -50,7 +50,7 @@ def locked_recent(app_path, retry):
         chosen = root / "chosen"
         marker = root / "frame"
         released = root / "released"
-        steps = (f"page landing; landing section projects; press empty:open-project; "
+        steps = (f"page landing; landing section projects; click empty:open-project; "
                  f"landing choose {chosen}; touch {marker}; ")
         if retry:
             steps += f"wait-file {released}; landing recent chosen:OPEN,initial; "
@@ -101,7 +101,7 @@ def main():
         chosen = root / "chosen"
         run(sys.argv[1], root,
             f"page landing; landing section projects; landing recent initial:OPEN; "
-            f"press button:open-project; landing choose {chosen}; "
+            f"click button:open-project; landing choose {chosen}; "
             "landing recent chosen:OPEN,initial; page landing; quit", "--workspace", str(root / "initial"))
         records = json.loads((root / "data/recent-projects.json").read_text())
         assert any(Path(p["path"]) == chosen for p in records["projects"]), records
