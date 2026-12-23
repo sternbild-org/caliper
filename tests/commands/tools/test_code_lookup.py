@@ -2,6 +2,7 @@
 
 import io
 import json
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -46,6 +47,23 @@ class CodeLookupTest(unittest.TestCase):
         self.assertEqual(lookup.build_folder(self.root), self.root / "other")
         with self.assertRaisesRegex(ValueError, "tools/code_lookup.py index"), lookup.session(self.root, "cpp", None):
             self.fail("An empty index cannot supply references")
+
+    def test_typescript_opens_a_source_of_each_project(self):
+        names = ("web/tsconfig.json", "web/src/main.ts", "web/src/page.ts", "js/tsconfig.json", "js/index.ts",
+                 "js/tests/tsconfig.json", "js/tests/index.spec.ts", "tests/support.ts")
+        for name in names:
+            path = self.root / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.touch()
+        subprocess.run(["git", "init", "-q"], cwd=self.root, check=True)
+        subprocess.run(["git", "add", "."], cwd=self.root, check=True)
+        self.assertEqual({p.relative_to(self.root).as_posix() for p in lookup.typescript_files(self.root)},
+                         {"web/src/main.ts", "js/index.ts", "js/tests/index.spec.ts"})
+
+    def test_missing_typescript_names_the_install_command(self):
+        with self.assertRaisesRegex(ValueError, "^Missing node_modules/.bin/tsc. Run npm ci "), \
+                lookup.session(self.root, "typescript", None):
+            self.fail("The server comes from the root npm workspace")
 
     def test_location_round_trip_counts_characters_and_decodes_the_uri(self):
         source = self.root / "source #1.ts"

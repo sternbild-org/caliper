@@ -62,6 +62,20 @@ def cpp_source(root, database):
     raise ValueError("The compilation database has no C++ source under src/")
 
 
+def typescript_files(root):
+    # The server answers only from the projects that hold an opened file. A reference in the tests of
+    # Caliper JS stays out of the result until a file of that project is open.
+    listing = subprocess.check_output(["git", "ls-files", "-z", "--", "*.ts", "*.tsx", "*tsconfig.json"],
+                                      cwd=root, encoding="utf-8")
+    paths = [Path(name) for name in listing.split("\0") if name and (root / name).is_file()]
+    projects = {path.parent: None for path in paths if path.name == "tsconfig.json"}
+    for path in paths:
+        folder = next((parent for parent in path.parents if parent in projects), None)
+        if folder is not None and path.name != "tsconfig.json" and projects[folder] is None:
+            projects[folder] = root / path
+    return [file for file in projects.values() if file]
+
+
 def language_of(path):
     for language, suffixes in LANGUAGES.items():
         if path.suffix.lower() in suffixes:
@@ -151,8 +165,8 @@ class Server:
                     raise RuntimeError(f"{method} failed: {reply['error']['message']}")
                 return reply["result"]
 
-    def start(self, workspace, language, files, wait_for_index):
-        folder = {"uri": workspace.as_uri(), "name": workspace.name}
+    def start(self, root, language, files, wait_for_index):
+        folder = {"uri": root.as_uri(), "name": root.name}
         workspace_caps = {"workspaceFolders": True}
         if language == "typescript":
             # A single query needs no subsequent file changes. Accept watch
@@ -195,7 +209,6 @@ def clangd_environment(folder):
 
 @contextmanager
 def session(root, language, source, threads=None, *, diagnose=False):
-    workspace = root
     wait_for_index = language == "cpp" and not diagnose
     if language == "cpp":
         database = compilation_database(root)
@@ -212,11 +225,12 @@ def session(root, language, source, threads=None, *, diagnose=False):
         command = ["pyright-langserver", "--stdio"]
         files = [source or root / "sdk/python/caliper/__init__.py"]
     else:
-        workspace = root / "web"
-        command = [workspace / "node_modules/.bin/tsc", "--lsp", "--stdio"]
-        # An SDK file alone selects an inferred project without its web callers.
-        files = [workspace / "src/page/main.ts"]
-        if source and source != files[0]:
+        program = root / "node_modules/.bin/tsc"
+        if not program.is_file():
+            raise ValueError("Missing node_modules/.bin/tsc. Run npm ci at the repository root.")
+        command = [program, "--lsp", "--stdio"]
+        files = typescript_files(root)
+        if source and source not in files:
             files.append(source)
 
     with ExitStack() as stack:
@@ -227,7 +241,7 @@ def session(root, language, source, threads=None, *, diagnose=False):
                                                        stdout=subprocess.PIPE, stderr=subprocess.DEVNULL))
         server = Server(process)
         try:
-            capabilities = server.start(workspace, language, files, wait_for_index)
+            capabilities = server.start(root, language, files, wait_for_index)
             yield server, capabilities
             server.request("shutdown")
             server.send(method="exit")
