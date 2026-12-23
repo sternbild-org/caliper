@@ -174,7 +174,7 @@ CC=clang CXX=clang++ tools/sanitize.sh "$PWD" asan build \
 tools/sanitize.sh "$PWD" asan test-cpu
 ```
 
-The `Sanitizers` workflow runs `asan` alongside two parallel ThreadSanitizer shards on macOS. The `tsan-main` shard runs CPU suites and general GPU suites, while `tsan-blueprint` runs serial `blueprint_runtime` suites. After each step, `tools/sanitizer_expectations.py` validates the JUnit file and report folder with `--ctest-exit-code`, `--reports-dir`, and `--require-gpu` on GPU steps. Any sanitizer finding, crash, abort, timeout, or exception fails the job, while `asan` accepts only exact per-case assertion entries in `tools/sanitizer-expectations.txt`.
+The `Sanitizers` workflow runs `asan-all` alongside two parallel ThreadSanitizer shards on macOS. The `tsan-main` shard runs CPU suites and general GPU suites, while `tsan-blueprint` runs serial `blueprint_runtime` suites. After each step, `tools/sanitizer_expectations.py` validates the JUnit file and report folder with `--ctest-exit-code`, `--reports-dir`, and `--require-gpu` on GPU steps. Any sanitizer finding, crash, abort, timeout, or exception fails the job, while the AddressSanitizer jobs accept only exact per-case assertion entries in `tools/sanitizer-expectations.txt`.
 
 On macOS, `tools/sanitizer-suppressions/tsan.txt` suppresses only documented false reports with reproduction proofs, and `tools/sanitizer-suppressions/` never suppresses genuine undefined behavior. Its `race_top` entries classify stale-shadow reports from freed DuckDB blocks and reused `errno` addresses without broad wildcards. On Linux, `tools/sanitizer-suppressions/tsan-linux.txt` has one entry, for the release of a future's shared state inside `libstdc++.so` at thread exit.
 

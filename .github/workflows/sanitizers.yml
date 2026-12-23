@@ -50,7 +50,8 @@ jobs:
 
   # Median of eight hosted runs: 3948 s for TSan, 2587 s for ASan. Split serial blueprint
   # cases from other TSan tests to reduce the longer of the two runs.
-  asan:
+  # The ID of a Mac job is its sanitizer and its shard, as in the name of its artifact.
+  asan-all:
     needs: scope
     # Report failed scope, but leave superseded runs cancelled. Stress replaces the merge suites.
     if: &shard-check ${{ !cancelled() && !inputs.stress && github.event.pull_request.draft != true && needs.scope.outputs.native != 'false' }}
@@ -114,7 +115,7 @@ jobs:
             --reports-dir "cmake-build-$SANITIZER/sanitizer-reports-test-cpu" \
             --ctest-exit-code "$rc"
       # The suites with a GPU label run on the runner's Metal device (Apple Paravirtual device). The blueprint shard
-      # runs the suites with the blueprint_runtime label, the main shard runs the other GPU suites, and asan runs both.
+      # runs the suites with the blueprint_runtime label, the main shard runs the other GPU suites, and asan-all runs both.
       # --require-gpu fails the step if a core GPU suite of the shard skips or lacks native Metal evidence.
       - name: GPU suites
         if: ${{ !cancelled() && steps.build.outcome == 'success' && env.SHARD != 'stress' }}
@@ -199,8 +200,8 @@ jobs:
         with:
           mode: save
 
-  # Match the aarch64 Linux build. These jobs use the CPU only. Each job
-  # reports its own stable name to branch protection, including on drafts.
+  # Match the aarch64 Linux build. These jobs use the CPU only. The required
+  # checks asan and tsan read their results.
   linux-asan:
     needs: scope
     # Linux runners are a separate pool, so a draft runs both Linux jobs, as in Build.
@@ -323,26 +324,48 @@ jobs:
       GPU_STEP: test-stress
     steps: *sanitizer-steps
 
-  # Only TSan needs a separate result because both shards supply one required check.
-  # Report failed or missing shards, but never turn a superseded run into a failure.
-  tsan:
+  # The ruleset of main requires the checks asan and tsan. Each of these two jobs joins the Mac and
+  # Linux results of one sanitizer, thus the ruleset does not name the jobs that run the suites.
+  # Report failed or missing jobs, but never turn a superseded run into a failure.
+  asan:
     # Branch protection counts a skipped job as passed. A skipped job whose name is an expression keeps
-    # the text of the expression as its name. Thus a draft leaves the required check tsan without a
-    # result, and the pull request cannot merge before the native checks of the ready revision end.
-    name: ${{ github.event.pull_request.draft && 'tsan-draft' || 'tsan' }}
-    needs: [scope, tsan-main, tsan-blueprint]
-    if: ${{ !cancelled() && !inputs.stress && github.event.pull_request.draft != true }}
+    # the text of the expression as its name. Thus a draft leaves the required checks asan and tsan
+    # without a result, and the pull request cannot merge before the native checks of the ready
+    # revision end.
+    name: ${{ github.event.pull_request.draft && 'asan-draft' || 'asan' }}
+    needs: [scope, asan-all, linux-asan]
+    if: &required-check ${{ !cancelled() && !inputs.stress && github.event.pull_request.draft != true }}
     runs-on: ubuntu-latest  # This job compares statuses without a native toolchain.
     steps:
-      - name: Require both TSan shards
+      - name: Require the ASan jobs of both systems
+        env:
+          SCOPE: ${{ needs.scope.result }}
+          NATIVE: ${{ needs.scope.outputs.native }}
+          MAC: ${{ needs.asan-all.result }}
+          LINUX: ${{ needs.linux-asan.result }}
+        # Only a positive docs-only result skips both jobs.
+        run: |
+          case "$SCOPE/$NATIVE/$MAC/$LINUX" in
+            success/true/success/success|success/false/skipped/skipped) ;;
+            *) exit 1 ;;
+          esac
+
+  tsan:
+    name: ${{ github.event.pull_request.draft && 'tsan-draft' || 'tsan' }}
+    needs: [scope, tsan-main, tsan-blueprint, linux-tsan]
+    if: *required-check
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require both TSan shards and the Linux job
         env:
           SCOPE: ${{ needs.scope.result }}
           NATIVE: ${{ needs.scope.outputs.native }}
           MAIN: ${{ needs.tsan-main.result }}
           BLUEPRINT: ${{ needs.tsan-blueprint.result }}
-        # Only a positive docs-only result skips both shards.
+          LINUX: ${{ needs.linux-tsan.result }}
+        # Only a positive docs-only result skips the three jobs.
         run: |
-          case "$SCOPE/$NATIVE/$MAIN/$BLUEPRINT" in
-            success/true/success/success|success/false/skipped/skipped) ;;
+          case "$SCOPE/$NATIVE/$MAIN/$BLUEPRINT/$LINUX" in
+            success/true/success/success/success|success/false/skipped/skipped/skipped) ;;
             *) exit 1 ;;
           esac

@@ -16,8 +16,8 @@ matches a listed entry for that test on the exact TEST CASE name and the diagnos
 file:line of an assertion is not a key, because it moves when lines above it change.
 
 Under tsan, the job fails on a sanitizer report, a crash, an abort, a timeout, or an exception. A
-plain failure becomes a warning annotation and does not fail the job, because the macos and asan
-jobs run the same assertions, and an unlisted failure fails them. The expectations file does not
+plain failure becomes a warning annotation and does not fail the job, because the macos job and
+the ASan jobs run the same assertions, and an unlisted failure fails them. The expectations file does not
 apply. A child process that ends on a signal with no report file shows as a plain failure of its
 parent test.
 
@@ -691,7 +691,7 @@ def render(
             "#### Assertion Failures Without a Sanitizer Finding",
             "",
             "These tests failed an assertion with no crash, timeout, or exception, and the suite has no "
-            "sanitizer report. They do not fail the tsan job. The macos and asan jobs run the same "
+            "sanitizer report. They do not fail the TSan jobs. The macos job and the ASan jobs run the same "
             "assertions, and an unlisted failure fails them.",
             "",
             "| Test | Location | Test Case | Assertion |",
