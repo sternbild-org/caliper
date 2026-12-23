@@ -29,11 +29,11 @@ def prepare_workspace(ws: Path) -> None:
     shutil.copy2(demo / "mnist.py", ws / "mnist.py")
 
 
-def morph_replay(work: Path, timeout: int) -> None:
+def morph_replay(work: Path) -> None:
     # Logical panel coordinates from the recorded 1280 x 800 acceptance layout.
     rail = "drag panel:morph_stage .40 230 to panel:morph_stage .78 230 steps 4"
     plot = "click panel:morph_stage .29 .65"
-    steps = [f"patience {timeout}"]
+    steps = ["patience event"]
     for name, gesture in (("rail", rail), ("plot", plot)):
         steps.extend((f"wait-file {work / (name + '-go')}", gesture, "leave", f"touch {work / (name + '-done')}"))
     os.environ["CALIPER_TEST_BLUEPRINT_UI"] = "; ".join(steps)
@@ -417,7 +417,7 @@ if __name__ == "__main__":
     args = build_parser().parse_args()
     args.work = args.work or str(Path(args.capture_dir) / "work")
     Path(args.capture_dir).mkdir(parents=True, exist_ok=True)
-    morph_replay(Path(args.work).resolve(), args.limit_s)
+    morph_replay(Path(args.work).resolve())
     result = run_all(args, driver=drive, prepare_workspace=prepare_workspace)
     (Path(args.capture_dir) / "fix-pr9-results.json").write_text(json.dumps(result, indent=2))
     print(json.dumps(result, indent=2))
