@@ -415,11 +415,11 @@ TEST_CASE("builder app: a workspace scan leaves edits available for undo and Sav
     CHECK(read_text(files + "meter_copy/meter_copy.blueprint.toml").find("Edited Meter") != std::string::npos);
 }
 
-// The browser action writes one line synchronously. The script reports the selected
-// tab after the action, even when the app refuses the handoff.
+// The driver acknowledges the press after the browser action closes the link file.
+// A refused handoff also completes the press and leaves no link to read.
 static std::string browser_link(caliper_test::BlueprintApp& app, const std::string& file, std::ifstream& links) {
     std::string url;
-    if (app.until("[ui] selected project tab run42-dashboard")) {
+    if (app.until("[ui] pressed page:browser")) {
         if (!links.is_open()) links.open(file);
         std::getline(links, url);
     }
@@ -444,7 +444,7 @@ TEST_CASE("builder app: Open in browser gives a browser session's link, with the
     const std::string link_file = root + "/link.txt", done = root + "/done";
     saved_dashboard(root);
     caliper_test::BlueprintApp app(app_options(exe, root,
-        "page blueprint; tab ready run42-dashboard; click page:browser; tab run42-dashboard; wait-file " + done + "; quit",
+        "page blueprint; tab ready run42-dashboard; press page:browser; wait-file " + done + "; quit",
         {{caliper_env::kCommandScript, root + "/build.jsonl"}, {caliper_env::kTestOpenUrl, link_file}}));
     std::ifstream links;
     const auto url = browser_link(app, link_file, links);
@@ -520,7 +520,7 @@ TEST_CASE("builder app: Open in browser gives a browser session's link, with the
 
     // Without the hook a hidden app opens nothing, says so, and starts no API.
     std::filesystem::remove(link_file);
-    const auto refused = run_app(exe, root, "page blueprint; tab ready run42-dashboard; click page:browser; quit",
+    const auto refused = run_app(exe, root, "page blueprint; tab ready run42-dashboard; press page:browser; quit",
                                  {{caliper_env::kCommandScript, root + "/build.jsonl"}});
     INFO(refused.err);
     REQUIRE(refused.error.ok());
@@ -546,8 +546,8 @@ TEST_CASE("builder app: the browser session ends at a new link, at the page's re
     const std::string link_file = root + "/link.txt";
     saved_dashboard(root);
     caliper_test::BlueprintApp app(app_options(exe, root,
-        "page blueprint; tab ready run42-dashboard; click page:browser; tab run42-dashboard; wait-file " + root +
-        "/first; click page:browser; tab run42-dashboard; wait-file " + root +
+        "page blueprint; tab ready run42-dashboard; press page:browser; wait-file " + root +
+        "/first; press page:browser; wait-file " + root +
         "/second; browser back; wait-file " + root + "/back; quit",
         {{caliper_env::kCommandScript, root + "/build.jsonl"}, {caliper_env::kTestOpenUrl, link_file}}));
     // Read one complete line per handoff. The app appends each link to the same file.
@@ -610,7 +610,7 @@ TEST_CASE("builder app: Open in browser stops the API it started when no link is
     const std::string root = app_root("builder-app-browser-refused");
     saved_dashboard(root);
     const auto run = run_app(exe, root,
-                             "page blueprint; tab ready run42-dashboard; click page:browser; files " + root +
+                             "page blueprint; tab ready run42-dashboard; press page:browser; files " + root +
                                  "/data api.json 0; quit",
                              {{caliper_env::kCommandScript, root + "/build.jsonl"},
                               {caliper_env::kTestOpenUrl, root + "/no-such-folder/link.txt"}});
