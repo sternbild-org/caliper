@@ -269,7 +269,8 @@ class _NativeProducer(_Producer):
         q = st.q
         busy = False
         floats, stamps, stamp = [], [], 0
-        while q:
+        # Another thread can add values as fast as this loop takes them. The rest is for the next pass.
+        for _ in range(len(q)):
             item = q[0]
             if isinstance(item, tuple):
                 floats.append(item[0])

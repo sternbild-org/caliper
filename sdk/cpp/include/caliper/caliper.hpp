@@ -552,10 +552,18 @@ private:
 
 // ---- Session ----------------------------------------------------------------
 
+struct CloseRequest {
+    uint16_t code = 0;
+    std::string reason;
+};
+
 struct ConnectionEnd {
     uint64_t connection = 0;
-    std::string reason;
-    bool delivered = false;
+    std::optional<CloseRequest> requested;  // The first close that this side requested.
+    uint16_t code = 0;                      // The close frame of the peer, or 1006 without one.
+    std::string reason;                     // The reason in that frame, or the cause of the end.
+    bool initiated_here = false;            // This side started the close.
+    bool sent = false;                      // The socket took all output through the close frame.
     size_t unsent_bytes = 0;
 };
 
