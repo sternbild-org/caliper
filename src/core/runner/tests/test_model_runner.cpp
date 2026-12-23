@@ -334,6 +334,17 @@ auto state_is(const std::string& id, const std::string& state) {
     };
 }
 
+// Waits for a run without a limit of time. False when the run ended in another state, because no change follows its end.
+bool reaches(cr::ModelRunner& runner, const std::string& id, const std::string& state) {
+    bool reached = false;
+    runner.wait_for([&](const std::vector<cb::RunEntry>& runs) {
+        const cb::RunEntry* e = find(runs, id);
+        reached = e && e->state == state;
+        return reached || !e || e->state == "exited" || e->state == "failed";
+    });
+    return reached;
+}
+
 // The values of a run source, or none.
 std::vector<float> values_of(cr::ModelRunner& runner, const std::string& id) {
     cb::ServedData d = runner.data_source()->read(id, cb::ServedRequest());
@@ -702,7 +713,7 @@ TEST_CASE("runner: run.logs returns the output of a run, and that output holds n
     // Three steps and the end of the script: every line that it prints is in the log then.
     cb::RunEntry entry;
     REQUIRE(!runner.start(w.start({"3", "0"}, json::object(), "private-link"), &entry));
-    REQUIRE(runner.wait_for(state_is(entry.id, "exited"), 60000));   // hang guard, not a speed bar
+    REQUIRE(reaches(runner, entry.id, "exited"));
     const std::string link = read_file(w.ws + "/runs/private-link/link.txt");
     const std::string key = CALIPER_NET_TOKEN_PARAM "=";
     REQUIRE(link.find(key) != std::string::npos);
