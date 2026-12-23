@@ -7,8 +7,8 @@ MNIST demo (``examples/mnist/``):
 1. Launches the built-in MNIST demo from the landing screen, then opens a demo
    instrument from its row there. Each launch opens the instrument and starts no
    run, and ``panel.data`` gives the text that asks for the run.
-2. Presses ``page:run`` (**Run**) and confirms zero review cards, and that the
-   control is absent while ``mnist-1`` is ``running`` and while it is ``paused``.
+2. Draws a digit in Stroke Evidence with no run, then presses ``page:run`` (**Run**) and
+   confirms zero review cards, and that the control is absent while ``mnist-1`` is ``running`` and while it is ``paused``.
 3. Resumes ``mnist-1`` to completion (step 400, ``state == "finished"``) and
    verifies that the control (now **Run Again**) appears in the page bar,
    capturing ``before-run-again.png``.
@@ -17,7 +17,9 @@ MNIST demo (``examples/mnist/``):
    - the control hides while ``mnist-2`` is live;
    - ``runs/mnist-1`` remains on disk and ``mnist-1`` remains in ``run.list``;
    - ``mnist-2`` starts from step 0, becomes attached, and the open instrument
-     follows ``mnist-2`` live, capturing ``after-run-again.png``.
+     follows ``mnist-2`` live, capturing ``after-run-again.png``;
+   - Stroke Evidence still has the digit, and its evidence follows ``mnist-2`` to step 400
+     with no other edit.
 
 Usage:
     python tests/acceptance/demo_run_again.py [<capture_dir>]
@@ -44,6 +46,8 @@ from queue import Empty, Queue
 from threading import Event, Thread
 from typing import BinaryIO
 
+import numpy as np
+
 from class_separation_instrument import (
     AgentSession,
     DEFAULT_DATA_DIR,
@@ -56,6 +60,7 @@ from class_separation_instrument import (
     inspect_png_rgba,
     pids_of,
 )
+from finished_stock import stroke_evidence_result
 from process_end import end_processes
 
 if str(ROOT / "sdk" / "python") not in sys.path:
@@ -277,6 +282,7 @@ def drive(args: argparse.Namespace) -> dict:
         first_run = [f"touch {work / 'demo_open'}", "press page:run"]
         browser_steps = [f"wait-file {browser_gate}", "press page:browser", f"wait-file {restart_gate}"]
         replacement = [f"wait-file {work / 'run2_finished'}"]
+        kept_ink = []
     else:
         # The launch starts no run, and neither does the row of a demo instrument on Home. The press of the control does.
         # The control must stay absent while the first run trains or pauses.
@@ -285,7 +291,10 @@ def drive(args: argparse.Namespace) -> dict:
             "press instrument:decision_boundary", f"landing selected {DEMO_ROW}", "key enter",
             "page blueprint", "tab decision_boundary", "item page:run present", "press tab:class_separation",
             "tab class_separation", "item page:run present", f"touch {work / 'demo_open'}",
-            f"wait-file {work / 'no_run_checked'}", "press page:run",
+            f"wait-file {work / 'no_run_checked'}",
+            # The digit is drawn with no run, and no later step edits it.
+            "tab ready stroke_evidence", "press tab:stroke_evidence", "tab stroke_evidence", "pen ready",
+            "click ui:draw_pad:7", "leave", "press tab:class_separation", "tab class_separation", "press page:run",
             f"wait-file {work / 'run1_running'}", "cards 0", "item page:run absent",
             f"touch {work / 'run1_running_checked'}",
             f"wait-file {work / 'run1_paused'}", "item page:run absent",
@@ -293,6 +302,7 @@ def drive(args: argparse.Namespace) -> dict:
         ]
         browser_steps = []
         replacement = [f"wait-file {work / 'run2_live'}", "cards 0", "item page:run absent"]
+        kept_ink = ["press tab:stroke_evidence", "tab stroke_evidence"]
     ui_steps = [
         "patience event",
         "setup dismiss",
@@ -312,6 +322,7 @@ def drive(args: argparse.Namespace) -> dict:
         f"touch {work / 'run_again_clicked'}",
         *replacement,
         "shot-event after-run-again",
+        *kept_ink,
         f"touch {work / 'run2_captured'}",
         f"wait-file {work / 'end'}",
         "quit",
@@ -541,6 +552,17 @@ def drive(args: argparse.Namespace) -> dict:
         (work / "run2_live").touch()
         wait_marker(work / "run2_captured", app, app_log, "run2_captured", suite_deadline)
 
+        # 6. The digit of the time before run 1 is still on the pad, and the evidence follows run 2 to its last step.
+        first = s.until("evidence of the kept digit in mnist-2", lambda: stroke_evidence_result(s),
+                        limit=remaining_s("evidence of the kept digit"))
+        last = s.until(f"evidence of the kept digit at step {DEMO_STEPS}",
+                       lambda: stroke_evidence_result(s, DEMO_STEPS),
+                       limit=remaining_s("evidence at the last step"))
+        ink = first.values["eval_input"][1]
+        if np.ptp(ink) == 0:
+            raise Fail("Stroke Evidence evaluated an empty pad")
+        np.testing.assert_array_equal(last.values["eval_input"][1], ink, err_msg="The kept digit changed")
+
         (work / "end").touch()
         rc = app.wait()
         if rc != 0:
@@ -573,6 +595,7 @@ def drive(args: argparse.Namespace) -> dict:
             "run1_final_step": run1_done["step"],
             "run2_id": rid2,
             "run2_observed_step": run2_step_observed,
+            "kept_digit_steps": [first.step, last.step],
             "run_list_ids": sorted(all_runs.keys()),
             "run1_folder_kept": (runs_dir / rid1).is_dir(),
             "run2_folder_created": (runs_dir / rid2).is_dir(),
