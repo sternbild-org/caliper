@@ -1951,23 +1951,32 @@ TEST_CASE("api: the hidden app serves every endpoint through its window and stop
 
     // The API file token permits only instrument content. The image keeps the
     // framebuffer size (640 x 400 points, one or two pixels per point).
-    auto capture = [&](std::vector<uint8_t>* px) {
+    auto capture = [&](bool instrument) {
         Response r = http(port, "GET", "/v0/capture.png?token=" + token);
         REQUIRE_MESSAGE(r.status == 200, r.body);
         CHECK(r.headers["content-type"] == "image/png");
         int w = 0, h = 0;
-        REQUIRE(decode_png(r.body, &w, &h, px));
+        std::vector<uint8_t> px;
+        REQUIRE(decode_png(r.body, &w, &h, &px));
         CHECK(((w == 640 && h == 400) || (w == 1280 && h == 800)));
         std::unordered_set<uint32_t> colours;
         for (size_t i = 0; i < (size_t)w * (size_t)h; ++i) {
             uint32_t c;
-            std::memcpy(&c, px->data() + 4 * i, 4);
+            std::memcpy(&c, px.data() + 4 * i, 4);
             colours.insert(c);
         }
-        return colours.size();
+        if (instrument) {
+            CHECK(colours.size() > 1);
+            const auto* center = px.data() + 4 * ((h / 2) * w + w / 2);
+            CHECK(center[0] == 0);
+            CHECK(center[1] == 255);
+            CHECK(center[2] == 0);
+        } else {
+            CHECK(colours.size() == 1);  // Only the background is visible.
+        }
+        return px;
     };
-    std::vector<uint8_t> landing, page;
-    CHECK(capture(&landing) == 1);  // No instrument is open. Only the background is visible.
+    const auto landing = capture(false);
 
     // Launch the hello_world fixture: the window then shows its page.
     Response launched = http(port, "POST", "/v0/instruments/ai.caliperapp.hello-world/launch", bearer(token));
@@ -1996,9 +2005,6 @@ TEST_CASE("api: the hidden app serves every endpoint through its window and stop
         });
     };
     REQUIRE(reaches("ai.caliperapp.hello-world", "ACTIVE"));
-    CHECK(capture(&page) > 1);  // The instrument adds visible content.
-    CHECK(page.size() == landing.size());
-    CHECK(page != landing);
 
     // The stream's handshake on the protocol's path, with the person's token
     // from the start line and with the API file's, which watches it.
@@ -2014,7 +2020,6 @@ TEST_CASE("api: the hidden app serves every endpoint through its window and stop
     CHECK_MESSAGE(viewer_handshake("ws://127.0.0.1:" + std::to_string(port) + "/v3/stream?token=" + token, &role, &why),
                   why);
 
-#ifdef __APPLE__
     // A library fault ends its process. The API reports the fault and accepts a new launch.
     const std::string throwing = "ai.caliperapp.test.throwing";
     const auto launch = [&](const std::string& id) {
@@ -2027,9 +2032,9 @@ TEST_CASE("api: the hidden app serves every endpoint through its window and stop
     REQUIRE(reason == "crashed in frame(): C++ exception: throwing_instrument.frame");
     // Replace only this app's copy. The rebuilt library keeps the descriptor
     // and draws successfully where the original always throws.
-    const auto replacement = fs::path(fixtures) / "replacement.dylib";
-    fs::copy_file(build_dir / "test-rebuilt/libthrowing.dylib", replacement);
-    fs::rename(replacement, fs::path(fixtures) / "libthrowing.dylib");
+    const auto replacement = fs::path(fixtures) / "replacement";
+    fs::copy_file(build_dir / "test-rebuilt" / CALIPER_TEST_THROWING_LIBRARY, replacement);
+    fs::rename(replacement, fs::path(fixtures) / CALIPER_TEST_THROWING_LIBRARY);
     const std::string closing = caliper_api::error_json("The previous instrument process is still closing.");
     Response restart;
     const bool finished = poll_until([&] {
@@ -2044,7 +2049,9 @@ TEST_CASE("api: the hidden app serves every endpoint through its window and stop
     REQUIRE(status->as_string() == "PENDING");
     REQUIRE(reaches(throwing, "ACTIVE"));
     REQUIRE_MESSAGE(p.read_until("The rebuilt instrument drew its first frame."), p.text);
-#endif
+    const auto page = capture(true);
+    CHECK(page.size() == landing.size());
+    CHECK(page != landing);
 
     // SIGTERM closes the hidden window as a click would: the teardown runs, the
     // API file goes, nothing listens, no layout was written.
