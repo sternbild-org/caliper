@@ -218,9 +218,9 @@ TEST_CASE("loader: an initialization refusal keeps the instance until its worker
     loader.scan(CALIPER_TEST_FIXTURES_DIR);
     const int i = loader.find("ai.caliperapp.test.throwing");
     REQUIRE(i >= 0);
-    setenv("CALIPER_THROWING_WHERE", "refused-job", 1);
+    caliper::platform::set_environment("CALIPER_THROWING_WHERE", "refused-job");
     CHECK_FALSE(loader.launch(i, *fx.host()));
-    unsetenv("CALIPER_THROWING_WHERE");
+    caliper::platform::set_environment("CALIPER_THROWING_WHERE", nullptr);
     CHECK(loader.at(i).status == InstrumentStatus::Failed);
     auto destroyed = [&] {
         int n = 0;
@@ -399,10 +399,10 @@ TEST_CASE("loader: an exception in initialize() keeps the instance until its wor
         hold.release.set_value();
         hold.returned.get_future().get();
     };
-    setenv("CALIPER_THROWING_WHERE", "initialize-job", 1);
+    caliper::platform::set_environment("CALIPER_THROWING_WHERE", "initialize-job");
     CHECK_FALSE(start_instrument(loader, i, [&] { return loader.launch(i, *fx.host()); },
                                  [&] { CHECK_FALSE(jobs.close_owner(loader.at(i).jobs)); }));
-    setenv("CALIPER_THROWING_WHERE", "none", 1);
+    caliper::platform::set_environment("CALIPER_THROWING_WHERE", "none");
     REQUIRE(loader.at(i).stale_instance != nullptr);
     SUBCASE("restart") {
         CHECK_FALSE(loader.restart(i, *fx.host()));
@@ -421,7 +421,7 @@ TEST_CASE("loader: an exception in initialize() keeps the instance until its wor
         loader.poll_processes();
         CHECK(destroyed() == 1);
     }
-    unsetenv("CALIPER_THROWING_WHERE");
+    caliper::platform::set_environment("CALIPER_THROWING_WHERE", nullptr);
     loader.close_all();
     g_test_jobs = nullptr;
 }
