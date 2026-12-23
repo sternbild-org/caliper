@@ -14,6 +14,7 @@
 #include "runtime/live/live_controls.h"
 #include "runtime/live/live_views_state.h"
 #include "runtime/ui/sternbild_fonts.h"
+#include "runtime/ui/control_press.h"
 #include "runtime/ui/sternbild_theme.h"
 #include "runtime/ui/work_area.h"
 #include <GLFW/glfw3.h>
@@ -402,9 +403,9 @@ void CaliperApp::draw_live_page() {
     // in parchment, as the jobs tray writes FAILED (bronze stays for focus
     // and selection).
     if (caliper_host::begin_page_bar()) {
-        if (sternbild::key_button("", "Home")) go_back = true;
+        if (caliper_ui::pressed("page:home", sternbild::key_button("", "Home"))) go_back = true;
         if (blueprint_ui_) blueprint_ui_->remember_page_item("page:home");
-        if (sternbild::key_button("", "Detach")) detach = true;
+        if (caliper_ui::pressed("page:detach", sternbild::key_button("", "Detach"))) detach = true;
         if (blueprint_ui_) blueprint_ui_->remember_page_item("page:detach");
 
         const bool show_chat = caliper_host::ChatPane::built();
@@ -427,7 +428,7 @@ void CaliperApp::draw_live_page() {
 #if CALIPER_WITH_BUILDER && defined(__APPLE__)
             if (show_demo) {
                 if (!compact) ImGui::Separator();
-                if (sternbild::word_button("Open MNIST Demo")) {
+                if (caliper_ui::pressed("live:mnist", sternbild::word_button("Open MNIST Demo"))) {
                     if (in_popup) ImGui::CloseCurrentPopup();
                     save_prompt_.ask("open MNIST", [this, session = st.session] {
                         pending_mnist_session_ = session;
@@ -444,7 +445,7 @@ void CaliperApp::draw_live_page() {
             }
         };
         if (compact && ImGui::GetCursorPosX() + chat_width + demo_width > end) {
-            if (sternbild::key_button("", "Actions")) ImGui::OpenPopup("Live actions");
+            if (caliper_ui::pressed("page:actions", sternbild::key_button("", "Actions"))) ImGui::OpenPopup("Live actions");
             if (blueprint_ui_) blueprint_ui_->remember_page_item("page:actions");
             if (ImGui::BeginPopup("Live actions")) {
                 draw_actions(true);

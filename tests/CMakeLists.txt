@@ -201,6 +201,17 @@ if(CALIPER_WITH_BUILDER)
     set_tests_properties(caliper_job_events PROPERTIES TIMEOUT 0 ENVIRONMENT
         "CALIPER_DATA_DIR=${CMAKE_CURRENT_BINARY_DIR}/app-data/caliper_job_events")
 endif()
+# The run bar commands need the session and the hub, with no window or renderer.
+if(CALIPER_WITH_BUILDER AND NOT WIN32)
+    add_executable(caliper_run_controls_tests commands/test_run_controls.cpp)
+    target_link_libraries(caliper_run_controls_tests PRIVATE caliper_builder_test_main
+        caliper_builder_session caliper_net caliper_test_run_marker)
+    target_compile_definitions(caliper_run_controls_tests PRIVATE CALIPER_TEST_SOURCE_ROOT="${CMAKE_SOURCE_DIR}"
+        CALIPER_BUILDER_TEST_TMP="${CMAKE_CURRENT_BINARY_DIR}/test-tmp-run-controls")
+    add_test(NAME caliper_run_controls COMMAND caliper_run_controls_tests)
+    set_tests_properties(caliper_run_controls PROPERTIES TIMEOUT 0 ENVIRONMENT
+        "CALIPER_DATA_DIR=${CMAKE_CURRENT_BINARY_DIR}/app-data/caliper_run_controls")
+endif()
 # What instrument.save writes is what the loader accepts: a builder session saves
 # an instrument and the loader lists and validates it (commands/test_blueprint_instrument_session.cpp).
 if(CALIPER_WITH_BUILDER AND NOT WIN32)
@@ -663,15 +674,13 @@ if(TARGET caliper)
         set_tests_properties(caliper_cli_app_hidden PROPERTIES LABELS "cli;api" TIMEOUT 0 RESOURCE_LOCK gpu
             ENVIRONMENT "${_api_env}"
             SKIP_REGULAR_EXPRESSION "run skipped: no GPU")
-        # The app's live page as a 3.1 viewer (tests/commands/test_net_hub.cpp): the
-        # hidden app attached with --url through an in-process hub, its run bar
-        # clicked by scripted ImGui input, with and without --allow-control.
+        # Only the hidden viewer needs Metal. The run commands have a headless entry.
         if(APPLE)
-            add_test(NAME caliper_app_live_controls
-                     COMMAND caliper_tests "--test-case=app: the hidden app's run bar*")
-            set_tests_properties(caliper_app_live_controls PROPERTIES LABELS "cli;live" TIMEOUT 0 COST 23 RESOURCE_LOCK gpu
-                ENVIRONMENT "${_api_env}"
-                SKIP_REGULAR_EXPRESSION "run skipped: no GPU")
+            add_executable(caliper_live_controls_tests interface/test_live_controls.cpp)
+            target_link_libraries(caliper_live_controls_tests PRIVATE doctest::doctest caliper_net)
+            add_test(NAME caliper_app_live_controls COMMAND caliper_live_controls_tests)
+            set_tests_properties(caliper_app_live_controls PROPERTIES LABELS "cli;live" TIMEOUT 0 RESOURCE_LOCK gpu
+                ENVIRONMENT "${_api_env}" SKIP_RETURN_CODE 77)
         endif()
     endif()
 endif()
@@ -986,6 +995,19 @@ else()
     set_tests_properties(caliper_wgsl_tests PROPERTIES SKIP_REGULAR_EXPRESSION "skipped: no caliper_wgsl library")
 endif()
 set_tests_properties(caliper_wgsl_tests PROPERTIES LABELS "wgsl" TIMEOUT 0)
+
+# caliper_wgsl_host: the CUDA kernels of the same library, compiled for the processor with the
+# address and undefined-behavior sanitizers (tests/commands/wgsl_host/host.py). It runs
+# each program of the set and compares the defined results. Only Linux runs a program as a CUDA
+# kernel, thus only Linux has the entry. No GPU and no CUDA toolkit.
+if(TARGET caliper::wgsl AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    find_package(Python3 COMPONENTS Interpreter REQUIRED)
+    add_test(NAME caliper_wgsl_host
+        COMMAND ${Python3_EXECUTABLE} -I ${CMAKE_SOURCE_DIR}/tests/commands/wgsl_host/host.py
+                $<TARGET_FILE:caliper_wgsl> ${CMAKE_CURRENT_BINARY_DIR}/wgsl-host)
+    set_tests_properties(caliper_wgsl_host PROPERTIES LABELS "wgsl" TIMEOUT 0
+        ENVIRONMENT "CXX=${CMAKE_CXX_COMPILER}")
+endif()
 
 # The instrument acceptance test (design/instruments.md, Acceptance Test): a script whose only
 # Caliper line is caliper.watch(model, optimizer), the hidden app attached to it, and caliper-mcp

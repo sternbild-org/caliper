@@ -34,6 +34,7 @@
 #include "runtime/loading/workspace_loading.h"
 #endif
 #include "runtime/ui/sternbild_fonts.h"
+#include "runtime/ui/control_press.h"
 #include "runtime/ui/sternbild_theme.h"
 #include "runtime/ui/work_area.h"
 #include "runtime/instrument_host/instrument_loader.h"
@@ -1082,11 +1083,11 @@ void LandingScreen::draw_command_bar(int running_jobs) {
     // One focus mark only: the teal rule under the line, not ImGui's nav
     // rectangle that ⌘K's keyboard focus would draw around it.
     ImGui::PushStyleColor(ImGuiCol_NavCursor, IM_COL32_BLACK_TRANS);
-    const bool entered = ImGui::InputTextWithHint(
-        "##command", hint,
-        command_.data(), command_.capacity() + 1,
-        ImGuiInputTextFlags_EnterReturnsTrue | ImGuiInputTextFlags_CallbackResize,
-        grow_string, &command_);
+    const bool entered = caliper_ui::ControlPress::item("command:search", "##command", [&](auto id) {
+        return ImGui::InputTextWithHint(id, hint, command_.data(), command_.capacity() + 1,
+                                        ImGuiInputTextFlags_EnterReturnsTrue | ImGuiInputTextFlags_CallbackResize,
+                                        grow_string, &command_);
+    });
     command_active_ = ImGui::IsItemActive();
     ImGui::PopStyleVar(2);
     ImGui::PopStyleColor(4);
@@ -1159,7 +1160,7 @@ void LandingScreen::draw_command_bar(int running_jobs) {
             }
             ImGui::SameLine(0.0f, metric::pad);
         }
-        if (sternbild::key_button(kLivePageKey, live_label)) pending_show_live_ = true;
+        if (caliper_ui::pressed("command:live", sternbild::key_button(kLivePageKey, live_label))) pending_show_live_ = true;
         remember_item("command:live");
     }
     if (show_jobs) {
@@ -1212,7 +1213,7 @@ void LandingScreen::draw_command_bar(int running_jobs) {
     // ⌘, Agent: the widget agent's settings, the landing's way in to them.
     if (agent_settings_) {
         if (!wrap || agent_action.same_line) ImGui::SameLine(0.0f, agent_action.gap);
-        if (sternbild::key_button(key(kKeyAgent), "Agent")) agent_settings_();
+        if (caliper_ui::pressed("command:agent", sternbild::key_button(key(kKeyAgent), "Agent"))) agent_settings_();
         remember_item("command:agent");
     }
 
@@ -1483,7 +1484,8 @@ void LandingScreen::draw_rail(const Context& ctx, float x0, float y0, float x1, 
         const ImVec2 mx(x1, std::floor(y + kRailRow));
         ImGui::SetCursorScreenPos(mn);
         ImGui::PushID(i);
-        if (ImGui::InvisibleButton("##section", ImVec2(mx.x - mn.x, mx.y - mn.y))) section_ = (Section)i;
+        if (caliper_ui::pressed(std::string("section:") + kSectionIds[i],
+                ImGui::InvisibleButton("##section", ImVec2(mx.x - mn.x, mx.y - mn.y)))) section_ = (Section)i;
         const bool hovered = ImGui::IsItemHovered();
         ImGui::PopID();
         remember_rect(std::string("section:") + kSectionIds[i]);
@@ -1598,14 +1600,14 @@ void LandingScreen::draw_run_preview(const Context& ctx) {
         const char* label = run.instrument.empty() ? "Reopen Workspace" : "Reopen Instrument";
         if (ctx.connect_run) label = "Connect to Run";
         ImGui::PushID(run.id.c_str());
-        if (sternbild::key_button("", label)) {
+        if (caliper_ui::pressed(ctx.connect_run ? "home:connect-run" : "home:reopen-run", sternbild::key_button("", label))) {
             pending_run_action_ = true;
             enter_requested_ = enter_from_command_ = false;
         }
         remember_item(ctx.connect_run ? "home:connect-run" : "home:reopen-run");
         ImGui::PopID();
     } else if (has_live_) {
-        if (sternbild::key_button(kLivePageKey, "Live Page")) {
+        if (caliper_ui::pressed("home:live-page", sternbild::key_button(kLivePageKey, "Live Page"))) {
             pending_show_live_ = true;
             enter_requested_ = enter_from_command_ = false;
         }
@@ -1634,12 +1636,12 @@ void LandingScreen::draw_no_projects(const Context& ctx) {
     remember_rect("empty:sentence");
     const float pair_w = button.x + metric::pad + sternbild::key_button_width("Open Project");
     ImGui::SetCursorScreenPos(ImVec2(std::floor(origin.x + (avail.x - pair_w) * 0.5f), top + text.y + metric::gap));
-    if (sternbild::solid_button("New Project")) new_project_open_ = true;
+    if (caliper_ui::pressed("empty:new-project", sternbild::solid_button("New Project"))) new_project_open_ = true;
     remember_rect("empty:new-project");
     ImGui::SameLine(0.0f, metric::pad);
     const bool can_open_project = static_cast<bool>(ctx.open_project_folder);
-    if (sternbild::key_button(kOpenProjectKey, "Open Project", can_open_project,
-                              can_open_project ? nullptr : "projects are not available in this build"))
+    if (caliper_ui::pressed("empty:open-project", sternbild::key_button(kOpenProjectKey, "Open Project", can_open_project,
+                              can_open_project ? nullptr : "projects are not available in this build"), can_open_project))
         open_dialog_ = true;
     remember_rect("empty:open-project");
     ImGui::PopFont();
@@ -1678,7 +1680,7 @@ void LandingScreen::draw_recent(const Context& ctx, bool overview) {
             if (!first && ImGui::GetItemRectMax().x + metric::gap + width <= text_x1)
                 ImGui::SameLine(0.0f, metric::gap);
             ImGui::BeginDisabled(disabled_reason != nullptr);
-            if (ImGui::Button(label)) {
+            if (caliper_ui::pressed(id, ImGui::Button(label))) {
                 pending = true;
                 enter_requested_ = enter_from_command_ = false;
             }
@@ -1695,14 +1697,16 @@ void LandingScreen::draw_recent(const Context& ctx, bool overview) {
     } else {
         section_heading("Recent Projects", count.c_str(), std::max(1.0f, project_buttons_w_));
         const float bx0 = ImGui::GetCursorScreenPos().x;
-        if (sternbild::solid_button("New Project")) new_project_open_ = true;
+        if (caliper_ui::pressed("button:new-project", sternbild::solid_button("New Project"))) new_project_open_ = true;
         remember_rect("button:new-project");
         ImGui::SameLine(0.0f, metric::pad);
-        if (sternbild::key_button(kOpenProjectKey, "Open Project", !open_refusal, open_refusal))
+        if (caliper_ui::pressed("button:open-project",
+                sternbild::key_button(kOpenProjectKey, "Open Project", !open_refusal, open_refusal), !open_refusal))
             open_dialog_ = true;
         remember_rect("button:open-project");
         ImGui::SameLine(0.0f, metric::pad);
-        if (sternbild::key_button(kAttachSessionKey, "Attach Session", !attach_refusal, attach_refusal))
+        if (caliper_ui::pressed("button:attach-session",
+                sternbild::key_button(kAttachSessionKey, "Attach Session", !attach_refusal, attach_refusal), !attach_refusal))
             open_sessions_ = true;
         remember_rect("button:attach-session");
         project_buttons_w_ = ImGui::GetItemRectMax().x - bx0;
@@ -1743,7 +1747,8 @@ void LandingScreen::draw_recent(const Context& ctx, bool overview) {
             ImGui::PushStyleColor(ImGuiCol_Header, col::selection_surface);
             ImGui::PushStyleColor(ImGuiCol_HeaderHovered, selected ? col::selection_surface : col::plate_hover);
             ImGui::PushStyleColor(ImGuiCol_HeaderActive, selected ? col::selection_surface : col::plate_hover);
-            if (ImGui::Selectable("##recent", selected, ImGuiSelectableFlags_AllowDoubleClick, ImVec2(0.0f, row_h)))
+            if (caliper_ui::pressed("recent:" + row.name,
+                    ImGui::Selectable("##recent", selected, ImGuiSelectableFlags_AllowDoubleClick, ImVec2(0.0f, row_h))))
                 selected_project_ = row.path;
             ImGui::PopStyleColor(3);
             const bool double_clicked = ImGui::IsItemHovered() && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left);
@@ -1752,18 +1757,24 @@ void LandingScreen::draw_recent(const Context& ctx, bool overview) {
             const ImVec2 mn = ImGui::GetItemRectMin(), mx = ImGui::GetItemRectMax();
             // The list's child pushed its own padding; the menu takes the theme's.
             ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, sternbild::menu_padding());
+            if (caliper_ui::pressed("recent-actions:" + row.name, false)) ImGui::OpenPopup("##recent_menu");
             const bool menu_open = ImGui::BeginPopupContextItem("##recent_menu");
             ImGui::PopStyleVar();
             if (menu_open) {
                 selected_project_ = row.path;
-                if (ImGui::MenuItem("Open", nullptr, false, row.exists && ctx.open_project_folder)) open_project(row);
+                const bool can_open = row.exists && ctx.open_project_folder;
+                if (caliper_ui::ControlPress::item("menu:open", "Open",
+                        [&](auto id) { return ImGui::MenuItem(id, nullptr, false, can_open); }, can_open))
+                    open_project(row);
                 remember_item("menu:open");
                 if (ctx.show_in_finder) {
-                    if (ImGui::MenuItem("Show in Finder", nullptr, false, row.exists)) pending_show_in_finder_ = row.path;
+                    if (caliper_ui::ControlPress::item("menu:show-in-finder", "Show in Finder",
+                            [&](auto id) { return ImGui::MenuItem(id, nullptr, false, row.exists); }, row.exists)) pending_show_in_finder_ = row.path;
                     remember_item("menu:show-in-finder");
                 }
                 ImGui::Separator();
-                if (ImGui::MenuItem("Remove from Recent Projects")) pending_remove_recent_ = row.path;
+                if (caliper_ui::ControlPress::item("menu:remove-recent", "Remove from Recent Projects",
+                        [&](auto id) { return ImGui::MenuItem(id); })) pending_remove_recent_ = row.path;
                 remember_item("menu:remove-recent");
                 sternbild::menu_end();
                 ImGui::EndPopup();
@@ -1837,7 +1848,7 @@ void LandingScreen::draw_demos(const Context& ctx) {
         ImGui::TableNextColumn();
         const float cell_x = ImGui::GetCursorPosX();
         bool double_clicked = false;
-        if (teal_row("##demo", selected, &double_clicked)) selected_demo_ = d.id;
+        if (caliper_ui::pressed("demo:" + d.id, teal_row("##demo", selected, &double_clicked))) selected_demo_ = d.id;
         {
             const ImVec2 mn = ImGui::GetItemRectMin();
             const ImVec2 mx = ImGui::GetItemRectMax();
@@ -2012,7 +2023,8 @@ void LandingScreen::draw_sessions(const Context& ctx) {
     const float button_y = ImGui::GetCursorPosY();
     ImGui::BeginDisabled(!can);
     // The attached session's row opens its live page.
-    if (sternbild::primary_button(cur_attached ? "Live Page" : "Attach", ImVec2(0.0f, kPlate), "Enter"))
+    if (caliper_ui::pressed("session:attach",
+            sternbild::primary_button(cur_attached ? "Live Page" : "Attach", ImVec2(0.0f, kPlate), "Enter")))
         attach = true;
     remember_rect("session:attach");
     ImGui::EndDisabled();
@@ -2157,7 +2169,8 @@ void LandingScreen::draw_instruments(const Context& ctx) {
             ImGui::TableNextColumn();
             const float cell_x = ImGui::GetCursorPosX();
             bool double_clicked = false;
-            if (teal_row("##row", selected, &double_clicked)) sel_instrument_ = idx;
+            if (teal_row("##row", selected, &double_clicked) ||
+                (saved && caliper_ui::pressed("instrument:" + saved->id, false))) sel_instrument_ = idx;
             if (saved) remember_item("instrument:" + saved->id);
             if (double_clicked && launchable(e)) pending_launch_ = idx;
 
@@ -2236,14 +2249,15 @@ void LandingScreen::remember_rect(const std::string& name) {
 
 void LandingScreen::draw_file_actions(const SavedRow& row, const Context& ctx) {
     ImGui::SameLine(0.0f, metric::gap);
-    if (sternbild::word_button("Actions")) ImGui::OpenPopup("##instrument_actions");
+    if (caliper_ui::pressed("instrument-actions", sternbild::word_button("Actions"))) ImGui::OpenPopup("##instrument_actions");
     remember_item("instrument-actions");
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, sternbild::menu_padding());
     const bool menu_open = ImGui::BeginPopup("##instrument_actions");
     ImGui::PopStyleVar();
     if (menu_open) {
         auto item = [&](const char* label, const char* name, FileAction action) {
-            if (ImGui::MenuItem(label)) ctx.file_action(action, row.id);
+            if (caliper_ui::ControlPress::item(name, label,
+                    [&](auto id) { return ImGui::MenuItem(id); })) ctx.file_action(action, row.id);
             remember_item(name);
         };
         // As a project tab's menu: an ellipsis on each item that opens a dialog
@@ -2316,7 +2330,8 @@ void LandingScreen::draw_launch_footer(int index, const Context& ctx) {
     const bool ready = launchable(e) && !saved_unavailable(ctx, e);
     const float button_y = ImGui::GetCursorPosY();
     ImGui::BeginDisabled(!ready);
-    if (sternbild::primary_button(saved ? "Open" : "Launch", ImVec2(0.0f, kPlate), "Enter"))
+    if (caliper_ui::pressed("inspector:primary",
+            sternbild::primary_button(saved ? "Open" : "Launch", ImVec2(0.0f, kPlate), "Enter")))
         pending_launch_ = index;
     remember_rect("inspector:primary");
     ImGui::EndDisabled();
@@ -2517,8 +2532,10 @@ void LandingScreen::draw_demo_action(const DemoEntry& entry, const Context& ctx,
     }
 
     ImGui::BeginDisabled(!enabled);
-    const bool pressed = featured ? sternbild::solid_button(label.c_str())
+    const bool native = featured ? sternbild::solid_button(label.c_str())
                                   : sternbild::primary_button(label.c_str(), ImVec2(0.0f, kPlate), shortcut);
+    const bool pressed = caliper_ui::pressed(featured ? "home:demo-action" : "inspector:primary", native) ||
+                         (ready && caliper_ui::pressed("demo-launch:" + demo.id, false));
     remember_item(featured ? "home:demo-action" : "inspector:primary");
     if (ready) remember_item("demo-launch:" + demo.id);
     ImGui::EndDisabled();
@@ -2559,21 +2576,26 @@ void LandingScreen::draw_new_project(const Context& ctx) {
     if (ImGui::IsWindowAppearing()) ImGui::SetKeyboardFocusHere();
     sternbild::label("Name");
     ImGui::SetNextItemWidth(kFormField);
-    if (ImGui::InputText("##name", new_name_.data(), new_name_.capacity() + 1, ImGuiInputTextFlags_CallbackResize,
-                         grow_string, &new_name_))
+    if (caliper_ui::ControlPress::item("new-project:name", "##name", [&](auto id) {
+            return ImGui::InputText(id, new_name_.data(), new_name_.capacity() + 1,
+                                    ImGuiInputTextFlags_CallbackResize, grow_string, &new_name_);
+        }))
         new_error_.clear();
     remember_rect("new-project:name");
     ImGui::Dummy(ImVec2(0.0f, tokens::space::s1));
     sternbild::label("Location");
     const float browse_x = ImGui::GetCursorPosX() + kFormField;
     ImGui::SetNextItemWidth(kFormField);
-    if (ImGui::InputText("##location", new_location_.data(), new_location_.capacity() + 1,
-                         ImGuiInputTextFlags_CallbackResize, grow_string, &new_location_))
+    if (caliper_ui::ControlPress::item("new-project:location", "##location", [&](auto id) {
+            return ImGui::InputText(id, new_location_.data(), new_location_.capacity() + 1,
+                                    ImGuiInputTextFlags_CallbackResize, grow_string, &new_location_);
+        }))
         new_error_.clear();
     remember_rect("new-project:location");
     ImGui::SameLine(0.0f, 0.0f);
     ImGui::SetCursorPosX(browse_x + metric::pad);
-    if (sternbild::key_button("", "Browse") && folder_for_ == FolderFor::none) {
+    if (caliper_ui::pressed("new-project:browse",
+            sternbild::key_button("", "Browse"), folder_for_ == FolderFor::none) && folder_for_ == FolderFor::none) {
         std::error_code ec;
         request_folder(ctx, FolderFor::location,
                        std::filesystem::is_directory(new_location_, ec) ? new_location_ : dialog_start());
@@ -2593,13 +2615,15 @@ void LandingScreen::draw_new_project(const Context& ctx) {
     ImGui::Dummy(ImVec2(0.0f, metric::pad));
     const bool ready = !new_name_.empty() && !new_location_.empty() && ctx.new_project;
     ImGui::BeginDisabled(!ready);
-    const bool create = sternbild::primary_button("Create", ImVec2(0, 0), dialog ? nullptr : "Enter") ||
+    const bool create = caliper_ui::pressed("new-project:create",
+            sternbild::primary_button("Create", ImVec2(0, 0), dialog ? nullptr : "Enter")) ||
                         (!dialog && (ImGui::IsKeyPressed(ImGuiKey_Enter, false) ||
                                      ImGui::IsKeyPressed(ImGuiKey_KeypadEnter, false)));
     remember_rect("new-project:create");
     ImGui::EndDisabled();
     ImGui::SameLine(0.0f, metric::gap);
-    const bool cancel = sternbild::key_button("Esc", "Cancel") || (!dialog && ImGui::IsKeyPressed(ImGuiKey_Escape, false));
+    const bool cancel = caliper_ui::pressed("new-project:cancel",
+            sternbild::key_button("Esc", "Cancel")) || (!dialog && ImGui::IsKeyPressed(ImGuiKey_Escape, false));
     remember_rect("new-project:cancel");
     bool done = cancel;
     if (!cancel && create && ready) {
@@ -2750,7 +2774,8 @@ void LandingScreen::draw_event_log(float room) {
     const ImVec2 at = ImGui::GetCursorScreenPos();
     const float h = ImGui::GetFrameHeight();
     const float w = std::max(1.0f, std::min(ImGui::CalcTextSize(text.c_str()).x, room));
-    if (ImGui::InvisibleButton("##newest_event", ImVec2(w, h))) event_log_open_ = !event_log_open_;
+    if (caliper_ui::pressed("status:event",
+            ImGui::InvisibleButton("##newest_event", ImVec2(w, h)))) event_log_open_ = !event_log_open_;
     remember_rect("status:event");
     const bool hovered = ImGui::IsItemHovered();
     if (newest) ImGui::SetItemTooltip("Event Log");
