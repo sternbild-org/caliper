@@ -1,3 +1,9 @@
+// The first-party Luau modules that each piece reads as globals, such as axis and
+// legend. The Luau text of the modules is in host_modules/.
+//
+// The sources and the bytecode belong to the process and never change after their
+// first use, thus each thread can read them. An error in a module is a fault of the
+// build. The compile step throws it, and the install step raises it as a Luau error.
 #pragma once
 
 #include <string>

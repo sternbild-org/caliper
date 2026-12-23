@@ -7,7 +7,7 @@ on:
     # relies on), the web package, the Python package's assets and the scripts
     # and packaging that handle them, and the colormap's C++ cases.
     # Browser bundles combine elements from sdk/js and pages from web.
-    paths: &web-inputs ['web/**', 'sdk/js/**', 'src/**', 'sdk/c/include/**', 'sdk/instrument/include/**', 'cmake/Dependencies.cmake', 'cmake/SternbildTokens.cmake',
+    paths: &web-inputs ['web/**', 'sdk/js/**', 'src/**', 'sdk/c/include/**', 'sdk/instrument/include/**', 'cmake/Dependencies.cmake', 'cmake/SternbildTokens.cmake', 'cmake/embed_text.cmake',
             'third_party/imgui', 'third_party/implot', 'third_party/implot3d',
             'sdk/python/caliper/**', 'sdk/python/check_web_views.cmake',
             'sdk/python/tests/test_assets.py', 'sdk/python/tests/test_wasm_scripts.py',

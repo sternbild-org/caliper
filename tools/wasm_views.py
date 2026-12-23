@@ -26,8 +26,8 @@ FILES = ("caliper-views-loader.js", "caliper-views.js", "caliper-views.wasm")
 # later commit that changes none of these paths. The Browser views workflow
 # runs when any of them changes, and fetch_wasm.py relies on that.
 INPUTS = ("web/wasm", "src", "sdk/c/include", "sdk/instrument/include", "cmake/Dependencies.cmake",
-          "cmake/SternbildTokens.cmake", "third_party/imgui", "third_party/implot",
-          "third_party/implot3d")
+          "cmake/SternbildTokens.cmake", "cmake/embed_text.cmake", "third_party/imgui",
+          "third_party/implot", "third_party/implot3d")
 
 
 def pinned_emscripten() -> str:

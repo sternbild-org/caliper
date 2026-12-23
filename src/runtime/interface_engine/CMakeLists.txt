@@ -57,6 +57,10 @@ set_target_properties(caliper_ui_vm PROPERTIES
     POSITION_INDEPENDENT_CODE ON
 )
 
+include(luau_text.cmake)
+caliper_ui_luau_text_source(_caliper_ui_luau_text_cpp)
+target_sources(caliper_ui_vm PRIVATE "${_caliper_ui_luau_text_cpp}")
+
 if(CALIPER_WITH_BUILDER)
     # Only session hosts register the checks. An archive can discard a
     # constructor with no other references, so link its object directly.

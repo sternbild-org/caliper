@@ -116,6 +116,9 @@ target_sources(caliper_view_layer PRIVATE
     ${CALIPER_ROOT}/src/runtime/interface_engine/ui_fonts.cpp
     ${CALIPER_ROOT}/src/runtime/interface_engine/ui_input.cpp
     ${CALIPER_ROOT}/src/runtime/interface_engine/ui_replay.cpp)
+include("${CALIPER_ROOT}/src/runtime/interface_engine/luau_text.cmake")
+caliper_ui_luau_text_source(_caliper_ui_luau_text_cpp)
+target_sources(caliper_view_layer PRIVATE "${_caliper_ui_luau_text_cpp}")
 # The theme and the fonts read the design tokens (generated header and font files) that the
 # native build uses, from the one declaration in cmake/SternbildTokens.cmake.
 include("${CALIPER_ROOT}/cmake/SternbildTokens.cmake")
