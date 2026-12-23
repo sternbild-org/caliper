@@ -138,7 +138,7 @@ To reproduce a lane locally, run the same configure, build, and test commands. [
 
 The Build workflow runs `sender` before `linux` for native changes. The `sender` job checks out only `protocol` and `compute` under `src/`. It builds Caliper SDK tests, Caliper C++ and the Caliper Py extensions. CTest checks the native targets. Python imports each extension to check symbol resolution.
 
-The `linux` job uses the `release-notorch` preset on the hosted aarch64 runner (`ubuntu-24.04-arm`). It builds Caliper App and the selected test binaries. The CPU tests cover the command-line parser, metrics, subprocesses, wire fixtures, controls, the secret service and command-line errors. The hosted runner has no GPU. The local Linux gate checks CUDA and Vulkan.
+The `linux` job uses the `release-notorch` preset on the hosted aarch64 runner (`ubuntu-24.04-arm`). It builds Caliper App and the selected test binaries. CTest runs the CLI, platform and machine budget suites because only Linux builds their setup, sensor and pressure fixtures. The other CPU tests cover metrics, subprocesses, wire fixtures, controls, the secret service and command-line errors. The hosted runner has no GPU. The local Linux gate checks CUDA and Vulkan.
 
 ## Sanitizer Workflow
 
