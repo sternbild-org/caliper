@@ -7,10 +7,20 @@ use naga::{
     valid::{FunctionInfo, TypeFlags},
     *,
 };
-use std::{cell::RefCell, collections::BTreeSet, fmt::Write};
+use std::{
+    cell::{Cell, RefCell},
+    collections::BTreeSet,
+    fmt::Write,
+};
 
 type Result<T> = std::result::Result<T, String>;
 type Expr = Handle<Expression>;
+
+// The limits of WGSL, in bytes: the variables of one function, the private
+// variables of one entry, and the workgroup variables of one entry.
+const FUNCTION_BYTES: u64 = 8192;
+const PRIVATE_BYTES: u64 = 8192;
+const WORKGROUP_BYTES: u64 = 16384;
 
 pub(super) fn write(module: &super::Module, name: &str) -> std::result::Result<Vec<u8>, super::Failure> {
     let index = module
@@ -21,12 +31,12 @@ pub(super) fn write(module: &super::Module, name: &str) -> std::result::Result<V
         .ok_or_else(|| super::Failure::new(super::STATUS_ARGUMENT, "The compute entry does not exist."))?;
     let mut writer = Writer {
         module: &module.module,
-        layout: &module.layout,
         span: Span::UNDEFINED,
         out: String::new(),
         calls: BTreeSet::new(),
         reads: RefCell::default(),
         carried: BTreeSet::new(),
+        bytes: Cell::new(0),
     };
     writer.kernel(module, index).map_err(|message| {
         let mut error = super::Failure::new(super::STATUS_TRANSLATION, format!("CUDA: {message}"));
@@ -40,12 +50,12 @@ pub(super) fn write(module: &super::Module, name: &str) -> std::result::Result<V
 
 struct Writer<'a> {
     module: &'a Module,
-    layout: &'a proc::Layouter,
     span: Span,
     out: String,
     calls: BTreeSet<Handle<Function>>,
     reads: RefCell<BTreeSet<Expr>>, // The named values that the text reads.
     carried: BTreeSet<Expr>,        // The values that a loop declares before its body.
+    bytes: Cell<u64>,               // The variables and array values of the open function.
 }
 
 struct Scope<'a> {
@@ -55,6 +65,13 @@ struct Scope<'a> {
 
 fn unsupported<T>(item: impl std::fmt::Debug) -> Result<T> {
     Err(format!("Unsupported compute operation {item:?}."))
+}
+
+fn within(item: &str, bytes: u64, limit: u64) -> Result<()> {
+    if bytes > limit {
+        return Err(format!("{item} exceed {limit} bytes."));
+    }
+    Ok(())
 }
 
 fn scalar(s: Scalar) -> Result<&'static str> {
@@ -254,6 +271,9 @@ impl<'a> Writer<'a> {
     fn value(&self, s: &Scope<'a>, e: Expr) -> Result<String> {
         match s.function.expressions[e] {
             Expression::Literal(_) | Expression::Constant(_) | Expression::ZeroValue(_) => {
+                // The copy of a constant ends with its statement. Thus the
+                // largest copy counts, and not the sum.
+                within("A constant array must not", self.array_bytes(self.resolved(s, e)), FUNCTION_BYTES)?;
                 self.constant(&s.function.expressions, e)
             }
             Expression::FunctionArgument(i) => Ok(format!("a{i}")),
@@ -266,8 +286,30 @@ impl<'a> Writer<'a> {
     }
 
     // The start of the statement that gives a value its name.
-    fn define(&self, e: Expr) -> String {
-        format!("{}e{} = ", if self.carried.contains(&e) { "" } else { "const auto " }, e.index())
+    fn define(&self, s: &Scope<'a>, e: Expr) -> Result<String> {
+        self.reserve(self.array_bytes(self.resolved(s, e)))?;
+        Ok(format!("{}e{} = ", if self.carried.contains(&e) { "" } else { "const auto " }, e.index()))
+    }
+
+    // The compiler keeps a scalar or a vector in registers. An array takes
+    // memory of each invocation, as a variable of the function does.
+    fn array_bytes(&self, inner: &TypeInner) -> u64 {
+        match inner {
+            TypeInner::Array { .. } => u64::from(inner.size(self.module.to_ctx())),
+            TypeInner::Struct { members, .. } => {
+                members.iter().map(|m| self.array_bytes(&self.module.types[m.ty].inner)).sum()
+            }
+            _ => 0,
+        }
+    }
+
+    fn reserve(&self, bytes: u64) -> Result<()> {
+        self.bytes.set(self.bytes.get() + bytes);
+        within("The variables and array values of a function", self.bytes.get(), FUNCTION_BYTES)
+    }
+
+    fn size(&self, ty: Handle<Type>) -> u64 {
+        u64::from(self.module.types[ty].inner.size(self.module.to_ctx()))
     }
 
     fn expression(&self, s: &Scope<'a>, e: Expr) -> Result<Option<String>> {
@@ -408,7 +450,7 @@ impl<'a> Writer<'a> {
                     for e in range.clone() {
                         self.span = s.function.expressions.get_span(e);
                         if let Some(expr) = self.expression(s, e)? {
-                            line!("{}{expr};", self.define(e));
+                            line!("{}{expr};", self.define(s, e)?);
                         }
                     }
                 }
@@ -451,7 +493,7 @@ impl<'a> Writer<'a> {
                     let next = std::mem::replace(&mut self.out, text);
                     let next_reads = self.reads.replace(reads);
 
-                    line!("{{ Rounds rounds; bool first = true;");
+                    line!("{{ Rounds rounds;{}", if next.is_empty() { "" } else { " bool first = true;" });
                     // Continuing can read a value of the body. Declare it before
                     // the loop, because a C++ scope ends with its round.
                     let carried = named(body).into_iter().filter(|e| next_reads.contains(e)).collect::<Vec<_>>();
@@ -489,7 +531,7 @@ impl<'a> Writer<'a> {
                     let p = self.pointer(s, *pointer)?;
                     let v = self.value(s, *value)?;
                     let binding = self.in_buffer(s, *pointer);
-                    let prefix = result.map_or_else(String::new, |r| self.define(r));
+                    let prefix = result.map_or(Ok(String::new()), |r| self.define(s, r))?;
                     let op = match fun {
                         A::Add => "Add",
                         A::Subtract => "Sub",
@@ -518,7 +560,7 @@ impl<'a> Writer<'a> {
                 }
                 Statement::WorkGroupUniformLoad { pointer, result } => {
                     line!("sync_group();");
-                    line!("{}{};", self.define(*result), self.pointer(s, *pointer)?);
+                    line!("{}{};", self.define(s, *result)?, self.pointer(s, *pointer)?);
                     line!("sync_group();");
                 }
                 Statement::Call { function, arguments, result } => {
@@ -527,7 +569,7 @@ impl<'a> Writer<'a> {
                     for &e in arguments {
                         args.push(self.value(s, e)?)
                     }
-                    let prefix = result.map_or_else(String::new, |r| self.define(r));
+                    let prefix = result.map_or(Ok(String::new()), |r| self.define(s, r))?;
                     line!("{prefix}f{}({});", function.index(), args.join(", "));
                 }
                 Statement::Kill
@@ -582,14 +624,10 @@ impl<'a> Writer<'a> {
             None => "void".into(),
         };
         writeln!(self.out, "FN {ret} {name}({}) {{\n{inputs}", args.join(", ")).unwrap();
-        let mut bytes = 0u64;
+        self.bytes.set(0);
         for (h, var) in f.local_variables.iter() {
             self.span = f.local_variables.get_span(h);
-            bytes += u64::from(self.layout[var.ty].size);
-            // WGSL limits the function address space to 8192 bytes per function.
-            if bytes > 8192 {
-                return Err("Function variables exceed 8192 bytes.".into());
-            }
+            self.reserve(self.size(var.ty))?;
             let init = match var.init {
                 Some(e) => self.constant(&f.expressions, e)?,
                 None => "{}".into(),
@@ -610,7 +648,7 @@ impl<'a> Writer<'a> {
         let mut init = String::new();
         let mut shared = String::new();
         let mut clear = String::new();
-        let mut bytes = 0u64;
+        let (mut private, mut workgroup) = (0, 0);
         let mut params = std::collections::BTreeMap::new();
         for (h, g) in self.module.global_variables.iter() {
             if info[h].is_empty() {
@@ -627,11 +665,8 @@ impl<'a> Writer<'a> {
             }
             match g.space {
                 AddressSpace::WorkGroup => {
-                    bytes += u64::from(self.layout[g.ty].size);
-                    // WebGPU maxComputeWorkgroupStorageSize, in bytes.
-                    if bytes > 16384 {
-                        return Err("Workgroup variables exceed 16384 bytes.".into());
-                    }
+                    workgroup += self.size(g.ty);
+                    within("The workgroup variables", workgroup, WORKGROUP_BYTES)?;
                     let ty = self.ty(g.ty)?;
                     writeln!(fields, "    Ref<{ty}> g{n};").unwrap();
                     writeln!(shared, "    SHARED {ty} g{n};").unwrap();
@@ -639,6 +674,8 @@ impl<'a> Writer<'a> {
                     write!(init, ", g{n}").unwrap();
                 }
                 AddressSpace::Private => {
+                    private += self.size(g.ty);
+                    within("The private variables", private, PRIVATE_BYTES)?;
                     writeln!(fields, "    {} g{n};", self.ty(g.ty)?).unwrap();
                     let v = match g.init {
                         Some(e) => self.constant(&self.module.global_expressions, e)?,
@@ -646,6 +683,7 @@ impl<'a> Writer<'a> {
                     };
                     write!(init, ", {v}").unwrap();
                 }
+                AddressSpace::Handle => return Err("A texture or a sampler has no CUDA form.".into()),
                 _ => return unsupported(g.space),
             }
         }
@@ -819,6 +857,34 @@ mod tests {
             "var<workgroup> a:array<u32,4096>;\nvar<workgroup> b:u32;\n@compute @workgroup_size(1) fn run() { a[0]=b; }",
             STATUS_TRANSLATION,
             2,
+        );
+    }
+
+    #[test]
+    fn cuda_limits_the_sum_of_private_variables() {
+        refusal(
+            "var<private> a:array<u32,2048>;\nvar<private> b:u32;\n@compute @workgroup_size(1) fn run() { a[0]=b; }",
+            STATUS_TRANSLATION,
+            2,
+        );
+    }
+
+    #[test]
+    fn cuda_counts_an_array_value_with_the_variables() {
+        // The value of a storage array is a copy in the memory of each invocation.
+        refusal(
+            "@group(0) @binding(0) var<storage, read_write> s:array<u32,2048>;\n@compute @workgroup_size(1) fn run() {\nvar b:u32;\nlet a=s;\ns[b]=a[1]; }",
+            STATUS_TRANSLATION,
+            4,
+        );
+    }
+
+    #[test]
+    fn cuda_limits_a_constant_array() {
+        refusal(
+            "@group(0) @binding(0) var<storage, read_write> s:array<u32>;\n@compute @workgroup_size(1) fn run(@builtin(local_invocation_index) i:u32) {\ns[0]=array<u32,2049>()[i]; }",
+            STATUS_TRANSLATION,
+            3,
         );
     }
 }

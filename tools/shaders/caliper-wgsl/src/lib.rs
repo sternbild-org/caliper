@@ -184,7 +184,6 @@ struct Entry {
 pub struct Module {
     module: naga::Module,
     source: Box<str>, // Naga spans refer to byte offsets in this text.
-    layout: Layouter,
     info: ModuleInfo,
     options: Options,
     resources: Vec<Resource>,
@@ -515,7 +514,7 @@ fn create(source: &[u8], mut options: Options, keep: Option<&str>) -> Result<Mod
         }
         e.workgroup_memory = u32::try_from(bytes).unwrap_or(u32::MAX);
     }
-    Ok(Module { module, source: text.into(), layout: layouter, info, options, resources, entries })
+    Ok(Module { module, source: text.into(), info, options, resources, entries })
 }
 
 fn find_entry(m: &Module, name: *const c_char, stage: i32) -> Result<(ShaderStage, String), Failure> {

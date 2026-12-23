@@ -329,7 +329,14 @@ caliper_wgsl_status caliper_wgsl_translate_spirv(const caliper_wgsl_module* modu
  *  (group, binding) order. Its two uint64_t words are the device address
  *  (aligned to four bytes) and the true byte length of the view. Use
  *  options.entry_point to restrict reflection to this entry. CUDA always
- *  checks bounds. A failed translation returns no text. */
+ *  checks bounds.
+ *
+ *  The writer refuses a texture, a sampler and each operation that it does
+ *  not know, with the place in the source. It also keeps the memory limits of
+ *  WGSL, because CUDA reserves the memory of a kernel for all its threads:
+ *  8192 bytes for the variables and array values of one function, 8192 bytes
+ *  for the private variables, and 16384 bytes for the workgroup variables.
+ *  A failed translation returns no text. */
 caliper_wgsl_status caliper_wgsl_translate_cuda(const caliper_wgsl_module* module, const char* name,
                                                 caliper_wgsl_buffer* cuda, caliper_wgsl_error* error);
 
