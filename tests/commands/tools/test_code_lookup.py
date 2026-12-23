@@ -41,6 +41,18 @@ class CodeLookupTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "cmake --preset release"):
             lookup.index(self.root, 1)
 
+    def test_diagnostics_need_a_source_that_the_configuration_compiles(self):
+        (self.root / ".clangd").write_text("CompileFlags:\n  CompilationDatabase: out\n")
+        (self.root / "out").mkdir()
+        (self.root / "out/compile_commands.json").write_text(
+            json.dumps([{"directory": str(self.root / "out"), "file": "../src/mac.mm"}]))
+        with patch.object(lookup.subprocess, "Popen", side_effect=RuntimeError("clangd starts")):
+            for name, message in [("src/mac.mm", "clangd starts"), ("src/types.h", "clangd starts"),
+                                  ("src/linux.cpp", "src/linux.cpp is not in"), ("src/table.inc", "src/table.inc is not in")]:
+                with self.subTest(name=name), self.assertRaisesRegex(Exception, message), \
+                        lookup.session(self.root, "cpp", self.root / name, diagnose=True):
+                    self.fail("clangd guesses the flags of a source without a compile command")
+
     def test_empty_index_names_the_command_before_startup(self):
         (self.root / ".clangd").write_text("CompileFlags:\n  CompilationDatabase: other\n")
         (self.root / "other/.cache/clangd/index").mkdir(parents=True)

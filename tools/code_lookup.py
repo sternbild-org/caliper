@@ -21,8 +21,9 @@ from urllib.request import url2pathname
 # the same index for a reference query in seven seconds on a shared machine.
 INDEX_THREADS = 6
 LOOKUP_THREADS = 2
+CPP_HEADERS = {".h", ".hh", ".hpp", ".hxx", ".cuh"}
 LANGUAGES = {
-    "cpp": {".c", ".cc", ".cpp", ".cxx", ".cu", ".cuh", ".h", ".hh", ".hpp", ".hxx", ".inc", ".inl", ".m", ".mm"},
+    "cpp": CPP_HEADERS | {".c", ".cc", ".cpp", ".cxx", ".cu", ".inc", ".inl", ".m", ".mm"},
     "python": {".py", ".pyi"},
     "typescript": {".ts", ".tsx", ".mts", ".cts"},
 }
@@ -56,9 +57,13 @@ def compilation_database(root):
     return database
 
 
-def cpp_source(root, database):
+def compiled_sources(database):
     for entry in json.loads(database.read_text(encoding="utf-8")):
-        path = Path(entry["directory"], entry["file"])
+        yield Path(os.path.normpath(Path(entry["directory"], entry["file"])))
+
+
+def cpp_source(root, database):
+    for path in compiled_sources(database):
         if path.is_relative_to(root / "src") and path.suffix == ".cpp" and path.is_file():
             return path
     raise ValueError("The compilation database has no C++ source under src/")
@@ -215,6 +220,11 @@ def session(root, language, source, threads=None, *, diagnose=False):
     if language == "cpp":
         database = compilation_database(root)
         build = database.parent
+        # clangd takes the flags of a header from a source that includes it. For another file without a
+        # command it guesses the flags and reports errors that no build has.
+        if diagnose and source.suffix not in CPP_HEADERS and source not in compiled_sources(database):
+            raise ValueError(f"{source.relative_to(root)} is not in {database.relative_to(root)}. "
+                             "This configuration does not compile it.")
         if wait_for_index and threads is None and not any((build / ".cache/clangd/index").glob("*.idx")):
             raise ValueError("Run python3 tools/code_lookup.py index to create the missing clangd index for this checkout.")
         command = ["clangd", "--background-index=false" if diagnose else "--background-index",
