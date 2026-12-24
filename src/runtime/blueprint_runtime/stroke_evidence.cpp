@@ -51,32 +51,30 @@ cb::Error Controller::notice() const {
 
 std::optional<Bindings> Bindings::from(const cb::blueprint::Blueprint& bp) {
     if (bp.evaluation_owner.empty()) return {};
+    using Versions = std::vector<std::uint32_t>;
     struct Piece {
-        std::uint32_t version;
+        // The versions with these bindings. A saved workspace keeps its pins and its own copies of the pieces.
+        Versions versions;
         std::vector<std::string> slots;
         bool found = false;
     };
+    const bool combined = std::any_of(bp.programs.begin(), bp.programs.end(), [](const auto& program) {
+        return program.piece && program.piece->name == "digit_draw_pad" && program.piece->version > 5;
+    });
     std::map<std::string, Piece> pieces{
-        {"digit_draw_pad", {5, {"eval_input", "eval_probs"}}},
-        {"stroke_evidence", {2, {"eval_reply"}}},
-        {"conv_layer_maps", {3, {"eval_conv1", "eval_conv2", "eval_probs"}}},
-        {"pool_and_channel_detail", {3, {"eval_conv1", "eval_conv2", "eval_pool1", "eval_probs"}}},
-        {"dense_layer_response", {3, {"eval_conv1", "eval_conv2", "eval_pool1", "eval_probs",
-                                      "eval_fc1_pre", "eval_fc1", "eval_fc2"}}},
+        {"digit_draw_pad", {combined ? Versions{6, 7} : Versions{5}, {"eval_input", "eval_probs"}}},
+        {"stroke_evidence", {combined ? Versions{3} : Versions{2}, {"eval_reply"}}},
+        {"conv_layer_maps", {combined ? Versions{4} : Versions{3}, {"eval_conv1", "eval_conv2", "eval_probs"}}},
+        {"pool_and_channel_detail", {combined ? Versions{4} : Versions{3},
+                                     {"eval_conv1", "eval_conv2", "eval_pool1", "eval_probs"}}},
+        {"dense_layer_response", {combined ? Versions{4} : Versions{3},
+                                  {"eval_conv1", "eval_conv2", "eval_pool1", "eval_probs",
+                                   "eval_fc1_pre", "eval_fc1", "eval_fc2"}}},
     };
+    if (combined) pieces.at("stroke_evidence").slots.push_back("eval_reply_legacy");
     Bindings result;
     result.owner = bp.evaluation_owner;
-    // Pad 7 differs from pad 6 only in its texts, and a saved workspace can still pin pad 6.
-    const auto combined = std::find_if(bp.programs.begin(), bp.programs.end(), [](const auto& program) {
-        return program.piece && program.piece->name == "digit_draw_pad" &&
-               (program.piece->version == 6 || program.piece->version == 7);
-    });
-    result.combined = combined != bp.programs.end();
-    if (result.combined) {
-        for (auto& item : pieces) ++item.second.version;
-        pieces.at("digit_draw_pad").version = combined->piece->version;
-        pieces.at("stroke_evidence").slots.push_back("eval_reply_legacy");
-    }
+    result.combined = combined;
     for (const auto& program : bp.programs) {
         if (!program.piece || !program.panel) continue;
         const auto& ref = *program.piece;
@@ -84,7 +82,8 @@ std::optional<Bindings> Bindings::from(const cb::blueprint::Blueprint& bp) {
         if (piece == pieces.end()) continue;
         const auto* panel = bp.find_panel(*program.panel);
         if (piece->second.found || !panel || panel->primitive != cb::blueprint::Primitive::ui ||
-            ref.from != cb::blueprint::PieceFrom::workspace || ref.version != piece->second.version ||
+            ref.from != cb::blueprint::PieceFrom::workspace ||
+            !std::count(piece->second.versions.begin(), piece->second.versions.end(), ref.version) ||
             !result.programs.emplace(panel->id, program.id).second) return {};
         if (ref.name == "digit_draw_pad") result.pad = panel->id;
         if (ref.name == "stroke_evidence") result.evidence = panel->id;
