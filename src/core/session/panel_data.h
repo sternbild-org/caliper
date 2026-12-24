@@ -97,9 +97,10 @@ std::string panel_data_version(const blueprint::Blueprint& blueprint, const std:
 // ({"kind": "empty" | "mismatch", "detail"}), and `data` the primitive's
 // data, null with either.
 // `run` is the phase of the run that supplies the sources (source_gate.h), so that a source without data says
-// whether a run is attached.
+// whether a run is attached. `run_failure` is why the run that the panel waits for failed (RunFailure::shared).
 nlohmann::json panel_data_result(const blueprint::Blueprint& blueprint, const PanelData& data, std::uint64_t catalog_revision,
-                                 const PanelDataLimits& limits = {}, caliper::RunPhase run = caliper::RunPhase::none);
+                                 const PanelDataLimits& limits = {}, caliper::RunPhase run = caliper::RunPhase::none,
+                                 const std::string& run_failure = {});
 
 // The entities of a scene panel (design/instrument-interface.md, Scene
 // Entities): panel_data_result() calls it for a scene panel with entities

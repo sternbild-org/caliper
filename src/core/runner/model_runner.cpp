@@ -1617,7 +1617,15 @@ void ModelRunner::loop() {
                         code < 0 ? "did not end by itself but by " +
                                        cb::acp::ExitStatus{false, -1, static_cast<int>(-code)}.describe()
                                  : "ended with exit code " + std::to_string(code);
-                    r.entry.error = "The script " + end + "; run.logs shows its output.";
+                    r.entry.exit_failure = "The script " + end;
+                    r.entry.error = r.entry.exit_failure + "; run.logs shows its output.";
+                    if (code > 0) {   // a signal ends a script at any line, thus its last line gives no reason
+                        const auto lines = tail_lines(r.output);
+                        const auto last = std::find_if(lines.rbegin(), lines.rend(), [](const std::string& line) {
+                            return line.find_first_not_of(" \t") != std::string::npos;
+                        });
+                        if (last != lines.rend()) r.entry.last_line = *last;
+                    }
                 }
                 set_state(r, clean ? "exited" : "failed");
                 for (const std::string& other : s.order) {   // forks that wait for its checkpoint

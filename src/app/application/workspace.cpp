@@ -78,7 +78,7 @@ void CaliperApp::choose_launch_workspace(const caliper_host::CommandLine& cl) {
 }
 
 // After the session started: the reopened workspace shows, a demo's
-// without starting a run (a run starts only with the person's Launch);
+// without starting a run (a run starts only with the run control of its page);
 // a newest project whose folder is gone leaves the start screen with its
 // row selected and NOT FOUND, and says so in the Event Log.
 void CaliperApp::reopen_at_launch() {
@@ -90,7 +90,6 @@ void CaliperApp::reopen_at_launch() {
 #if CALIPER_WITH_BUILDER
     if (!launch_.demo.empty()) {
         pending_demo_launch_id_ = launch_.demo;
-        demo_without_run_ = true;
         return;
     }
 #endif
@@ -511,12 +510,11 @@ void CaliperApp::after_workspace_close(std::function<void()> open) {
 void CaliperApp::switch_workspace(const std::string& new_workspace, const std::string& from) {
 #if CALIPER_WITH_BUILDER
     save_prompt_.instruments.reset();
-    pending_demo_run_.clear();
     demo_launch_run_id_.clear();
     demo_launch_without_child_.reset();
     pending_mnist_script_run_ = false;
-    page_run_again_.reset();
-    page_run_again_failed_ = false;
+    page_run_.reset();
+    page_run_failure_.reset();
     demo_runs_cache_.clear();
     if (from != "demo") {
         active_demo_.reset();

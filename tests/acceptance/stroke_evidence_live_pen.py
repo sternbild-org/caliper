@@ -45,6 +45,7 @@ def ui_script(comparison, work):
         "patience event", "setup until offered", "setup skip cli", "setup install python",
         "setup until done", "setup install feature examples", "setup until done", "setup dismiss",
         "click section:demos", "click demo:mnist", "click demo-launch:mnist", "page blueprint",
+        "press page:run",
     ]
     if comparison == "solo":
         script += ["tabs stroke_evidence"]

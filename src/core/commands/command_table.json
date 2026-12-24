@@ -9807,7 +9807,7 @@
             "type": "boolean"
           },
           "version": {
-            "description": "The version of this data: 16 hex digits that change when the panel's sources, the blueprint or the catalog change.",
+            "description": "The version of this data: 16 hex digits that change when the panel's sources, the blueprint, the catalog or the state of the run change.",
             "type": "string"
           }
         },
@@ -9823,7 +9823,7 @@
         ],
         "type": "object"
       },
-      "summary": "Returns the data of one panel as Caliper Web draws it: the panel's data after its sources' transforms, within the bounds of what a panel can show (long lines as a min/max envelope, large grids and clouds sampled at a stride, a histogram's bin counts, the first 1,000 rows of a table), with a version. Pass the version you have as known, and the answer is unchanged, with no data, until the panel's sources, the blueprint or the catalog change. It reads a saved instrument with instrument, else the open blueprint. It changes nothing."
+      "summary": "Returns the data of one panel as Caliper Web draws it: the panel's data after its sources' transforms, within the bounds of what a panel can show (long lines as a min/max envelope, large grids and clouds sampled at a stride, a histogram's bin counts, the first 1,000 rows of a table), with a version. Pass the version you have as known, and the answer is unchanged, with no data, until the panel's sources, the blueprint, the catalog or the state of the run change. It reads a saved instrument with instrument, else the open blueprint. It changes nothing."
     },
     {
       "agents": true,
@@ -25206,7 +25206,7 @@
           },
           "frame": {
             "additionalProperties": true,
-            "description": "The frame part, present when known_frame differs. panels: every panel's resolved data, field by field, with arrays of numbers as objects of dtype, shape and base64 (the little-endian bytes). states and controls: values by id. picks: each panel's last pick. cursor: the app cursor. page_step: the request's cursor_step, when present. kept_steps: runs of [first, stride, count]. resources: what each published resource keeps, with its version at the cursor. kept_values: the kept value at the cursor of each source that a bound text reads. run_state and progress: the attached run's, null without one. load: what the app page's loading surfaces read, the state of the run that the page waits for (the attached run's, or else the session's run in the runner's list) and, while the attached script compiles the blueprint's programs, shaders as [compiled, total]. notices: the refusal of the last command that a piece of each panel sent.",
+            "description": "The frame part, present when known_frame differs. panels: every panel's resolved data, field by field, with arrays of numbers as objects of dtype, shape and base64 (the little-endian bytes). states and controls: values by id. picks: each panel's last pick. cursor: the app cursor. page_step: the request's cursor_step, when present. kept_steps: runs of [first, stride, count]. resources: what each published resource keeps, with its version at the cursor. kept_values: the kept value at the cursor of each source that a bound text reads. run_state and progress: the attached run's, null without one. load: what the app page's loading surfaces read, the state of the run that the page waits for (the attached run's, or else the session's run in the runner's list), the reason of a failed one (how its script ended and the place of its output, and empty in each other state) and, while the attached script compiles the blueprint's programs, shaders as [compiled, total]. notices: the refusal of the last command that a piece of each panel sent.",
             "required": [
               "catalog_revision",
               "panels",

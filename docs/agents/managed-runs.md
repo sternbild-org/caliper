@@ -4,7 +4,7 @@ An agent that uses Caliper MCP (`caliper-mcp`) can start a Python script in the 
 
 ## Runs Panel
 
-The Runs panel is hidden. It has no button and no shortcut, and nothing in the app opens it. Caliper App starts the run of the built-in demo by itself when you launch the unchanged demo. When a run needs [review](#review-cards), the approval tray shows its card. Use `run.list` to list the runs.
+The Runs panel is hidden. It has no button and no shortcut, and nothing in the app opens it. Caliper App opens the built-in demo with no run. When you select **Run** in the page bar, the app starts the run of the unchanged demo with no review card. After a run ends, the same control shows **Run Again**. An agent starts a run with `run.start`, and that run needs a review. When a run needs [review](#review-cards), the approval tray shows its card. Use `run.list` to list the runs.
 
 ## Tools
 
@@ -16,7 +16,7 @@ The path of the script is relative to the workspace, because the review card nam
 
 ## Start and State
 
-A managed run can enter the `starting`, `running`, `paused`, `finished`, `exited`, and `failed` states. The runner sends a `run` event of change `runner` each time a run changes state. The agent waits for that event with `events.wait`, or it reads `run.list`. A run enters `running` after its script writes its stream link and the runner connects. A run that ends with exit code 0, or after a stop, enters `exited`. A run that ends with another code or by a signal, or writes no link file within 120 seconds, enters `failed`. For a signal, `error` names the signal and says that the script did not end by itself. The system can send such a signal when the machine has no more memory.
+A managed run can enter the `starting`, `running`, `paused`, `finished`, `exited`, and `failed` states. The runner sends a `run` event of change `runner` each time a run changes state. The agent waits for that event with `events.wait`, or it reads `run.list`. A run enters `running` after its script writes its stream link and the runner connects. A run that ends with exit code 0, or after a stop, enters `exited`. A run that ends with another code or by a signal, or writes no link file within 120 seconds, enters `failed`. For a signal, `error` names the signal and says that the script did not end by itself. The system can send such a signal when the machine has no more memory. When a run fails before the app attaches to it, the instrument page shows **Run Failed** with the reason. For a panel without data, `panel.data` gives the same title in `source_gate`. The detail says how the script ended and gives the location of the output log. Read the output with `run.logs`.
 
 The script that you attached yourself, with `--url` or from the landing screen, shows with the id `user` and `managed` false.
 

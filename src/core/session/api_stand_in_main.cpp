@@ -147,7 +147,7 @@ int main(int argc, char** argv) {
     if (!checkpoint_barrier.empty()) {
         session_options.before_checkpoint_publish = [arm = checkpoint_barrier] {
             if (std::ifstream(arm).good()) {
-                std::ofstream(arm + ".ready").put('1');
+                std::ofstream(arm + ".ready") << "1\n";
                 // The test kills this host while the writer waits at the publication barrier.
                 std::ifstream(arm + ".resume").get();
             }

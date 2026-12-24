@@ -197,8 +197,7 @@ private:
     std::vector<LandingScreen::DemoEntry> build_landing_demos() const;
     void request_install_feature(const std::string& feature_id);
     std::string demo_for_instrument(const caliper_host::InstrumentEntry& entry) const;
-    void request_launch_demo(const std::string& demo_id, const std::string& instrument = {}, bool by_person = true,
-                             bool mnist_script = false);
+    void request_launch_demo(const std::string& demo_id, const std::string& instrument = {}, bool mnist_script = false);
 #ifdef __APPLE__
     bool can_open_live_mnist();
 #endif
@@ -289,17 +288,18 @@ private:
     std::optional<caliper_host::BuiltInDemo> active_demo_;
     caliper_builder::blueprint::Blueprint demo_capture_;
     std::set<std::string> demo_forks_attempted_;
-    std::string pending_demo_run_;
     std::string demo_launch_run_id_;
     std::optional<std::string> demo_launch_without_child_;
     bool pending_mnist_script_run_ = false;
-    // The browser waits for this exact launch. An empty ID means the action has not reached the runner.
-    std::optional<std::string> page_run_again_;
-    bool page_run_again_failed_ = false;
+    // The run that a press of the page bar's run control asked for, until it is attached or ends. The browser waits
+    // for this exact run. An empty ID means the press has not reached the runner.
+    std::optional<std::string> page_run_;
+    // Why that run did not start or failed before it was attached, until the next press or attachment. Empty texts
+    // mean that its script ended with no error.
+    std::optional<caliper_builder::RunFailure> page_run_failure_;
     std::vector<caliper_builder::RunEntry> demo_runs_cache_;
     std::string live_managed_run_;   // existing runner ID for the current attachment
     std::string home_instrument_title_;   // last instrument shown in this workspace
-    bool demo_launch_by_person_ = false;   // the launch that set pending_demo_run_ was the person's own action
     mutable caliper_host::DemoScriptCheck demo_script_check_;
     double demo_refresh_at_ = 0;
     std::vector<caliper_host::BuiltInDemo> builtin_demos_;  // discovered from shipped_examples_dir()
@@ -316,7 +316,6 @@ private:
     std::unique_ptr<RecentUpdates> recent_updates_;
     caliper_host::FolderChooser folder_chooser_;   // the start screen's folder chooser (folder_picker.h)
     caliper_host::LaunchChoice launch_;            // the workspace at launch (choose_launch_workspace)
-    bool demo_without_run_ = false;                // a demo reopened at launch: its run does not start
     std::string recorded_project_;      // the workspace last put on the list (or found to be a demo's)
 #if CALIPER_WITH_BUILDER
     std::optional<caliper_host::StreamAttachRequest> pending_stream_;

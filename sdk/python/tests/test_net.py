@@ -819,6 +819,80 @@ def test_histogram(server, device):
     run(go())
 
 
+def test_a_subscription_during_the_first_call_of_a_series_gets_its_values(server, monkeypatch):
+    """The sender announces a new series while the script is still in its first call. A viewer that
+    subscribes at once gets each value, as a viewer that comes later does."""
+    ring = server.producer.ring
+    wake = ring._wake
+    subscribed = threading.Event()
+
+    def attach(viewer):
+        viewer.send(w.Hello("viewer", [], {"name": "test", "version": "0"}))
+        return viewer.expect(lambda m: isinstance(m, w.Views) and m.session, "the attachment")
+
+    def subscribe(viewer, sub, name):
+        viewer.send(w.Subscribe(sub, name, sub))
+        reply = viewer.expect(lambda m: isinstance(m, w.ViewReply) and m.sub == sub, "the reply")
+        assert reply.error is None
+
+    def values(viewer, name, last):
+        """The values of each series of this viewer, up to the value `last` of the series `name`."""
+        got = collections.defaultdict(list)
+        while last not in got[name]:
+            m = viewer.expect(lambda m: isinstance(m, w.Series), f"values of {name}")
+            got[m.view] += m.values.array().tolist()
+        return got
+
+    caliper.series(0.0, name="mark")
+    with RawViewer(server) as early, RawViewer(server) as late:
+        attach(early)
+        attach(late)
+
+        def subscribe_early():
+            try:
+                early.expect(lambda m: isinstance(m, w.Views) and any(v["name"] == "loss" for v in m.views),
+                             "the new series")
+                subscribe(early, 1, "loss")
+                subscribe(early, 2, "mark")
+            finally:
+                subscribed.set()                      # a failed viewer also releases the script
+
+        def wake_and_hold():
+            wake()
+            if "loss" in ring.views:
+                subscribed.wait()
+
+        monkeypatch.setattr(ring, "_wake", wake_and_hold)
+        with ThreadPoolExecutor(1) as pool:
+            viewer = pool.submit(subscribe_early)
+            caliper.series(1.0, name="loss")
+            viewer.result()
+        # The late viewer proves that the sender holds the value. The mark comes after it, and a viewer gets
+        # the values of its first subscription first.
+        subscribe(late, 1, "loss")
+        assert values(late, "loss", 1.0)["loss"] == [1.0]
+        caliper.series(2.0, name="mark")
+        assert values(early, "mark", 2.0)["loss"] == [1.0]
+
+
+def test_a_series_that_another_thread_removes_in_its_first_call_is_listed_again(server, monkeypatch):
+    """caliper.remove() can run between the entry of a new series and the read of its state."""
+    ring = server.producer.ring
+    wake = ring._wake
+    removed = []
+
+    def wake_and_remove():
+        wake()
+        if "loss" in ring.views and not removed:
+            removed.append(ring.views["loss"])
+            ring.forget("loss")
+
+    monkeypatch.setattr(ring, "_wake", wake_and_remove)
+    caliper.series(1.0, name="loss")
+    assert ring.views["loss"] is not removed[0]
+    assert ring.series["loss"].view is ring.views["loss"] and ring.series["loss"].accepted == 1
+
+
 @pytest.mark.parametrize("device", DEVICES)
 def test_series_backfill_for_a_late_subscriber(server, device):
     # values appended before any viewer connected are retained

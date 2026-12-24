@@ -813,9 +813,11 @@ std::shared_ptr<const FrameSnapshot> Session::frame_snapshot() const {
     return impl_->published;
 }
 
-void Session::set_page_run_transition(PageRunTransition transition) {
+void Session::set_page_run_transition(PageRunTransition transition, std::string failure) {
     impl_->queue->check_sequence();
-    impl_->page_run_transition.store(transition);
+    std::lock_guard<std::mutex> lock(impl_->page_run_mutex);
+    impl_->page_run_transition = transition;
+    impl_->page_run_failure = std::move(failure);
 }
 
 void Session::note_page_command(const std::string& panel, const std::string& command, const Error& error,

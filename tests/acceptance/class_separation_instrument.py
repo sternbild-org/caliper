@@ -596,7 +596,8 @@ def drive(args) -> dict:
             # The position on the slider selects the probe digit.
             f"wait-file {work / 'scan-complete'}; click ui:probe_stage:Probe_Digit 0.35 0.5; leave; "
             f"wait-file {work / 'switch'}; press page:home; page landing; setup dismiss; "
-            f"press section:demos; press demo:mnist; press demo-launch:mnist; page blueprint; touch {work / 'switched'}"
+            f"press section:demos; press demo:mnist; press demo-launch:mnist; page blueprint; "
+            f"press page:run; touch {work / 'switched'}"
         ),
     })
 
@@ -842,7 +843,7 @@ def drive(args) -> dict:
         (work / "switch").touch()
         wait_for_ui(app, ui_events, "[ui] touch switched")
         wait_for_ui(app, ui_events, "[ui] done")
-        # The built-in demo starts its own run in the new workspace, so its entries are expected there. Read them once
+        # The press of Run starts a run of the built-in demo in the new workspace, so its entries are expected there. Read them once
         # that run has published something, and fail on any entry of the old stream (the same live session). A check
         # that read the catalog before the new run published would see nothing and pass whatever the app did.
         def origin_of(entry):

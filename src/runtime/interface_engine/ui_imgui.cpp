@@ -1633,8 +1633,7 @@ void draw_ui_loading_state(ImVec2 rect_min, ImVec2 rect_max,
                            const caliper::LoadStage* work, bool held) {
     const auto* run_stage = caliper_host::ViewLoading::panel_run_stage();
     const bool prefer_run_stage = run_stage != nullptr && (!work || work->id == caliper::LoadStageId::frame);
-    const auto* run = gate.unavailable ? caliper_host::LoadingRun::snapshot() : nullptr;
-    const caliper::RunPhase phase = run ? caliper::run_phase(run->attached, run->state) : caliper::RunPhase::none;
+    const caliper::RunPhase phase = gate.unavailable ? caliper_host::LoadingRun::phase() : caliper::RunPhase::none;
     const bool active_launch =
         gate.unavailable && !gate.fault && phase != caliper::RunPhase::ended && prefer_run_stage && run_stage->active_run;
     if (work) caliper_host::ViewLoading::observe(*work, held);

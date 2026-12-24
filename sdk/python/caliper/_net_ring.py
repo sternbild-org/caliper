@@ -361,6 +361,10 @@ class NetRing:
                     self.series.pop(name, None)
                     old.retained.clear()
                 self.views[name] = v
+                if kind == KIND_SERIES:
+                    # The state enters with the view, in one change of the list. A viewer can subscribe
+                    # as soon as the pump announces the view, and without a state it gets no values.
+                    self.series[name] = SeriesState(name, v)
                 self.views_version += 1
             self.next_due = 0.0
             self._wake()
@@ -800,13 +804,8 @@ class NetRing:
     def tap(self, name: str, value) -> bool:
         """Retain one series call: a number or a tensor of values. Returns True
         while a viewer watches the series."""
-        s = self.series.get(name)
-        if s is None:
-            v = self._view(name, KIND_SERIES, time.perf_counter())
-            with self.lock:
-                v.offer = {"sources": []}
-                v.sig = KIND_SERIES
-                s = self.series[name] = SeriesState(name, v)
+        while (s := self.series.get(name)) is None:     # again when another thread forgets it at once
+            self._view(name, KIND_SERIES, time.perf_counter(), KIND_SERIES, {"sources": []})
         step = getattr(self._immediate, "step", None)
         if step is None:
             step = _run_step()
