@@ -65,6 +65,13 @@ std::string truncate_utf8(std::string_view s, std::size_t max_bytes) {
     return std::string(s.substr(0, end));
 }
 
+template <class T>
+std::string format_value(const char* fmt, T value) {
+    char buf[128];
+    const int n = std::snprintf(buf, sizeof(buf), fmt, value);
+    return n > 0 ? std::string(buf, std::min<std::size_t>(static_cast<std::size_t>(n), sizeof(buf) - 1)) : std::string();
+}
+
 std::string truncate_text_to_width(
     ImFont* font,
     float size,
@@ -214,8 +221,10 @@ void ImGuiUiBackend::group_end() {
     ImGui::EndGroup();
 }
 
-ImGuiUiBackend::FieldRowMetrics ImGuiUiBackend::compute_field_row_metrics(float total_w, bool has_value) const {
+ImGuiUiBackend::FieldRowMetrics ImGuiUiBackend::compute_field_row_metrics(
+    float total_w, std::optional<float> value_w, bool number) const {
     FieldRowMetrics m;
+    const bool has_value = value_w.has_value();
     m.total_w = std::max(1.0f, total_w);
     m.has_value = has_value;
     const float s = (look_.text_scale > 0.0f && std::isfinite(look_.text_scale)) ? look_.text_scale : 1.0f;
@@ -240,6 +249,14 @@ ImGuiUiBackend::FieldRowMetrics ImGuiUiBackend::compute_field_row_metrics(float 
     }
 
     m.label_gap = (m.label_w > 0.0f) ? base_gap : 0.0f;
+    if (const float need = std::ceil(value_w.value_or(0.0f)); need > m.value_w) {
+        // The track gives the width that the value needs, down to its handle and 2 points on each side of it. The label
+        // keeps its width, because the tracks of stacked rows start at one edge. A text of `ui.field_row` can have each
+        // length, thus it takes no more than the normal column.
+        const float room = m.total_w - m.label_w - m.label_gap - base_gap - ImGui::GetStyle().GrabMinSize - 4.0f;
+        if (number) m.value_w = need <= room ? need : 0.0f;
+        else m.value_w = std::max(m.value_w, std::min({need, ref_value_w, room}));
+    }
     m.value_gap = (has_value && m.value_w > 0.0f) ? base_gap : 0.0f;
     const float used_gaps = m.label_gap + m.value_gap;
     m.control_w = std::max(1.0f, m.total_w - m.label_w - m.value_w - used_gaps);
@@ -358,7 +375,8 @@ void ImGuiUiBackend::field_row_begin(std::string_view label, std::optional<std::
     before_item();
     const bool has_value = value_text.has_value();
     const float total_w = consume_field_row_width();
-    const FieldRowMetrics m = compute_field_row_metrics(total_w, has_value);
+    const FieldRowMetrics m = compute_field_row_metrics(
+        total_w, has_value ? std::optional(text_width(*value_text, true)) : std::nullopt, /*number=*/false);
     const ImVec2 origin = ImFloor(ImGui::GetCursorScreenPos());
     const float row_h = ImGui::GetFrameHeight();
 
@@ -1334,7 +1352,8 @@ std::pair<double, bool> ImGuiUiBackend::slider_ex(
 
     const std::string_view vis_label(raw, static_cast<std::size_t>(label_end - raw));
     const float total_w = consume_field_row_width();
-    const FieldRowMetrics m = compute_field_row_metrics(total_w, /*has_value=*/true);
+    const float value_w = std::max(text_width(format_value(fmt, lo), true), text_width(format_value(fmt, hi), true));
+    const FieldRowMetrics m = compute_field_row_metrics(total_w, value_w, /*number=*/true);
     const ImVec2 origin = ImFloor(ImGui::GetCursorScreenPos());
     const float row_h = ImGui::GetFrameHeight();
 
@@ -1372,13 +1391,8 @@ std::pair<double, bool> ImGuiUiBackend::slider_ex(
     const ImVec2 track_max = ImGui::GetItemRectMax();
 
     if (m.value_w > 0.0f) {
-        char val_buf[128];
-        const int n_chars = std::snprintf(val_buf, sizeof(val_buf), fmt, current);
-        const std::string_view val_sv = (n_chars > 0)
-            ? std::string_view(val_buf, std::min<std::size_t>(static_cast<std::size_t>(n_chars), sizeof(val_buf) - 1))
-            : std::string_view();
         const float val_x = ctrl_x + m.control_w + m.value_gap;
-        draw_field_value_column(ImVec2(val_x, origin.y), m.value_w, row_h, val_sv);
+        draw_field_value_column(ImVec2(val_x, origin.y), m.value_w, row_h, format_value(fmt, current));
     }
 
     ImGui::EndGroup();
@@ -1424,7 +1438,8 @@ std::pair<int, bool> ImGuiUiBackend::slider_int_ex(
 
     const std::string_view vis_label(raw, static_cast<std::size_t>(label_end - raw));
     const float total_w = consume_field_row_width();
-    const FieldRowMetrics m = compute_field_row_metrics(total_w, /*has_value=*/true);
+    const float value_w = std::max(text_width(format_value(fmt, lo), true), text_width(format_value(fmt, hi), true));
+    const FieldRowMetrics m = compute_field_row_metrics(total_w, value_w, /*number=*/true);
     const ImVec2 origin = ImFloor(ImGui::GetCursorScreenPos());
     const float row_h = ImGui::GetFrameHeight();
 
@@ -1454,13 +1469,8 @@ std::pair<int, bool> ImGuiUiBackend::slider_int_ex(
     const ImVec2 track_max = ImGui::GetItemRectMax();
 
     if (m.value_w > 0.0f) {
-        char val_buf[128];
-        const int n_chars = std::snprintf(val_buf, sizeof(val_buf), fmt, current);
-        const std::string_view val_sv = (n_chars > 0)
-            ? std::string_view(val_buf, std::min<std::size_t>(static_cast<std::size_t>(n_chars), sizeof(val_buf) - 1))
-            : std::string_view();
         const float val_x = ctrl_x + m.control_w + m.value_gap;
-        draw_field_value_column(ImVec2(val_x, origin.y), m.value_w, row_h, val_sv);
+        draw_field_value_column(ImVec2(val_x, origin.y), m.value_w, row_h, format_value(fmt, current));
     }
 
     ImGui::EndGroup();
@@ -1524,7 +1534,8 @@ std::tuple<double, double, bool> ImGuiUiBackend::range(
 
     const std::string_view vis_label(raw, static_cast<std::size_t>(label_end - raw));
     const float total_w = consume_field_row_width();
-    const FieldRowMetrics m = compute_field_row_metrics(total_w, /*has_value=*/true);
+    const float end_w = std::max(text_width(format_value(fmt, min_v), true), text_width(format_value(fmt, max_v), true));
+    const FieldRowMetrics m = compute_field_row_metrics(total_w, 2.0f * end_w + text_width("..", true), /*number=*/true);
     const ImVec2 origin = ImFloor(ImGui::GetCursorScreenPos());
     const float row_h = ImGui::GetFrameHeight();
 
@@ -1641,11 +1652,7 @@ std::tuple<double, double, bool> ImGuiUiBackend::range(
     }
 
     if (m.value_w > 0.0f) {
-        char lo_buf[64];
-        char hi_buf[64];
-        std::snprintf(lo_buf, sizeof(lo_buf), fmt, next_lo);
-        std::snprintf(hi_buf, sizeof(hi_buf), fmt, next_hi);
-        const std::string val_str = std::string(lo_buf) + ".." + hi_buf;
+        const std::string val_str = format_value(fmt, next_lo) + ".." + format_value(fmt, next_hi);
         const float val_x = ctrl_x + m.control_w + m.value_gap;
         draw_field_value_column(ImVec2(val_x, origin.y), m.value_w, row_h, val_str);
     }

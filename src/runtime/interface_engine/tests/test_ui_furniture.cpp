@@ -18,6 +18,7 @@
 #include <cmath>
 #include <cstdint>
 #include <limits>
+#include <map>
 #include <regex>
 #include <string>
 #include <string_view>
@@ -847,6 +848,66 @@ return {
             }
         }
     }
+}
+
+TEST_CASE("furniture: a narrow row keeps the complete value, and its track does not follow the value") {
+    HeadlessUiContext ui;
+    const caliper_ui::UiLookColors look = caliper_ui::sternbild_ui_look();
+    const std::string script = R"luau(
+--!strict
+return {
+    draw = function(_ctx: UiContext): ()
+        local high = state_typed.bool("high", false)
+        ui.slider("Brush", if high then 12.5 else 1.1, 1.1, 12.5, { format = "%.2f px" })
+        ui.slider_int("Count", if high then 1000000 else 1, 1, 1000000)
+        ui.range("Span", if high then 0.9 else 0.0, 1.0, 0.0, 1.0, { format = "%.2f" })
+        ui.field_row("Row", "12.50 px", function(): ()
+            ui.progress_bar(0.5, "")
+        end)
+    end,
+}
+)luau";
+    caliper_ui::UiPanelHost host;
+    host.set_piece("narrow_values", "sha256:narrow", script);
+    REQUIRE_MESSAGE(host.diagnostic().ok(), host.diagnostic().message);
+    std::uint64_t frame = 0;
+    // The left edge and the right edge of each track.
+    const auto tracks = [&](float width, bool high) {
+        ui.new_frame();
+        ImGui::SetNextWindowPos(ImVec2(0, 0));
+        ImGui::SetNextWindowSize(ImVec2(width, 260));
+        ImGui::Begin("##narrow_values", nullptr, ImGuiWindowFlags_NoDecoration);
+        caliper_ui::UiFrameInput input;
+        input.frame = ++frame;
+        input.flush_padding = true;
+        input.states["high"] = high;
+        const auto out = host.draw(ImVec2(0, 0), ImVec2(width, 260), input, look);
+        ImGui::End();
+        ImGui::Render();
+        REQUIRE_MESSAGE(out.error.ok(), out.error.message);
+        std::map<std::string, std::pair<float, float>> edges;
+        for (const auto& w : out.widgets) edges[w.kind] = {w.rect[0], w.rect[0] + w.rect[2]};
+        return edges;
+    };
+    const auto text_w = [&](const char* text) {
+        return look.mono_font->CalcTextSizeA(look.mono_size, FLT_MAX, 0.0f, text).x;
+    };
+    const std::map<std::string, float> longest{
+        {"slider", text_w("12.50 px")}, {"slider_int", text_w("1000000")}, {"range", text_w("0.90..1.00")},
+        {"progress_bar", text_w("12.50 px")}};
+    for (const float width : {155.0f, 480.0f}) {
+        CAPTURE(width);
+        const auto low = tracks(width, false), high = tracks(width, true);
+        for (const auto& [kind, value_w] : longest) {
+            CAPTURE(kind);
+            constexpr float gap = 8.0f;   // between the track and the value
+            CHECK(low.at(kind).second + gap + value_w <= width);
+            CHECK(low.at(kind).first == low.at("slider").first);
+            CHECK(low.at(kind) == high.at(kind));
+        }
+    }
+    // A row with no room for the complete number gives its place to the track.
+    CHECK(tracks(90.0f, false).at("range").second == doctest::Approx(90.0f).epsilon(0.02));
 }
 
 TEST_CASE("furniture: labeled slider and range preserve item_deactivated_after_edit and Ctrl-click format") {
