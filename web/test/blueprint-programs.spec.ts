@@ -399,6 +399,7 @@ test('removing the last program clears its draw and resources on the shared canv
     };
   }).toEqual({ version: 'removed-program', digitsDraw: false, digitsLabels: 0, digitsFrames: 0, samplesDraw: 'running' });
   await expect(page.locator('canvas')).toBeVisible();
+  await waitForBlueprintDraw(page, { versions: { blueprint: fixture.version, frame: fixture.frameVersion } });
   const empty = await pixels(page, 'digits', undefined, false);
   try {
     expect(await empty.evaluate((image) => {

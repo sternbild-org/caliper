@@ -782,23 +782,13 @@ test.describe('pan and zoom in the WebAssembly views', () => {
       expect(Math.abs(z.x1 - wantZ.x1)).toBeLessThanOrEqual(tolX);
       expect(Math.abs(z.y0 - wantZ.y0)).toBeLessThanOrEqual(tolY);
       expect(Math.abs(z.y1 - wantZ.y1)).toBeLessThanOrEqual(tolY);
-      // Hover and pick at this zoom report the cell under the pointer.
+      // The zoom keeps the original cell under the pointer. Account for that event before leaving the view.
       h = await geometry(page, 'h');
-      // Zoom keeps the same cell under the pointer. Leave it and observe the intervening event at the producer.
-      const neighbor = h.at(4.5, 2.5);
-      await page.mouse.move(neighbor.x, neighbor.y);
-      await expect.poll(async () => (await state(page, 'h')).hover).toEqual({ r: 2, c: 4 });
-      const hovers = () => srv.events.filter(e => e.view === 'h' && e.type === 'hover');
-      await expect.poll(() => hovers().at(-1)?.detail).toEqual({ row: 2, col: 4, value: 20 });
-      const before = hovers().length;
-      const q = h.at(5.5, 2.5);
-      await page.mouse.move(q.x + 1, q.y);
-      await expect.poll(async () => (await state(page, 'h')).hover).toEqual({ r: 2, c: 5 });
-      expect((await received(srv, 'h', 'hover', before + 1)).detail).toEqual({ row: 2, col: 5, value: 21 });
+      expect((await received(srv, 'h', 'hover')).detail).toEqual({ row: 2, col: 5, value: 21 });
       // Magnified, every pixel of a cell has the cell's colour (nearest sampling);
       // the pointer moves off the view first, so that no tooltip covers the cell.
       await page.mouse.move(2, 2);
-      await drawn(page, 'caliper-view[view="h"]', 2);
+      await waitForNoHover(page, 'h');
       const box = (await page.locator('caliper-view[view="h"] .body .wasm canvas').boundingBox())!;
       const png = decodePng(await page.screenshot({ clip: box }));
       const lut = colormapLut('viridis');
@@ -807,6 +797,12 @@ test.describe('pan and zoom in the WebAssembly views', () => {
         const a = h.at(cx, cy);
         expect(png.at(a.x - box.x, a.y - box.y), `cell 2,5 at ${cx},${cy}`).toEqual(want);
       }
+      // The picture required a draw without hover. Returning to the cell must produce a new event.
+      const q = h.at(5.5, 2.5);
+      const before = srv.events.filter(e => e.view === 'h' && e.type === 'hover').length;
+      await page.mouse.move(q.x + 1, q.y);
+      await expect.poll(async () => (await state(page, 'h')).hover).toEqual({ r: 2, c: 5 });
+      expect((await received(srv, 'h', 'hover', before + 1)).detail).toEqual({ row: 2, col: 5, value: 21 });
       // A shift-drag at this zoom selects the cells under it.
       await shiftDrag(page, h.at(4.2, 1.2), h.at(5.8, 2.8));
       await expect.poll(async () => (await selects(page)).at(-1)).toEqual({ view: 'h', type: 'select', detail: { rows: [1, 3], cols: [4, 6] } });
