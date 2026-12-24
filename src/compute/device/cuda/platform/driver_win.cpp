@@ -11,4 +11,6 @@ void* lib_open() {
 void* lib_sym(void* lib, const char* name) {
     return reinterpret_cast<void*>(GetProcAddress(static_cast<HMODULE>(lib), name));
 }
+
+void* open_compiler(const char*) { return nullptr; }
 }  // namespace caliper_host::cudadrv

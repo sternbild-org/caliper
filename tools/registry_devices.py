@@ -33,7 +33,7 @@ def validate(data: dict[str, Any]) -> None:
         if set(row) - {"dlpack_aliases"} != {*seen, "description", "exports"}:
             raise ValueError(f"{where} requires {', '.join(seen)}, description and exports")
         exports = row["exports"]
-        mechanisms = {"HostMemory", "NativeBuffer", "BackendBuffer", "Event", "Stream", "SharedHandle"}
+        mechanisms = {"HostMemory", "NativeBuffer", "DeviceAddress", "Event", "Stream", "SharedHandle"}
         if (not isinstance(exports, list) or not exports or
                 any(not isinstance(key, str) or key not in mechanisms for key in exports)
                 or len(set(exports)) != len(exports)):
@@ -154,7 +154,7 @@ namespace caliper::device {{
 namespace Export {{
 inline constexpr unsigned HostMemory = 1u << 0;
 inline constexpr unsigned NativeBuffer = 1u << 1;
-inline constexpr unsigned BackendBuffer = 1u << 2;
+inline constexpr unsigned DeviceAddress = 1u << 2;
 inline constexpr unsigned Event = 1u << 3;
 inline constexpr unsigned Stream = 1u << 4;
 inline constexpr unsigned SharedHandle = 1u << 5;

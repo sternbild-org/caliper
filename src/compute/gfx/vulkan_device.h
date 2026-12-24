@@ -1,4 +1,4 @@
-// Linux Vulkan device and coherent buffers shared by the producer and the renderer.
+// Linux Vulkan device and coherent buffers of the renderer.
 #pragma once
 
 #include "compute/gfx/gfx.h"
@@ -11,13 +11,6 @@ namespace caliper_gfx {
 
 struct VulkanDevice;
 struct VulkanSurface;
-
-// A retained buffer created on this Vulkan device. The exporting pool owns both handles.
-struct VulkanBufferView {
-    VkDevice device;
-    VkBuffer buffer;
-    uint64_t bytes;
-};
 
 // The device outlives its buffers. The import owner outlives the Vulkan memory.
 struct VulkanBuffer {
@@ -59,7 +52,6 @@ struct VulkanDevice {
 
     bool allocate(VulkanBuffer& out, VkDeviceSize bytes, VkBufferUsageFlags usage, std::string* error);
     bool import_host(VulkanBuffer& out, const ExternalMemory& ext, std::string* error);
-    bool retain_buffer(VulkanBuffer& out, const ExternalMemory& ext, std::string* error);
 
 private:
     friend std::shared_ptr<VulkanDevice> make_vulkan_device(const std::array<uint8_t, VK_UUID_SIZE>&,

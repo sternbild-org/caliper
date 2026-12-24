@@ -370,6 +370,14 @@ struct HostApi {
     CUresult (*cuEventDestroy)(void*) = nullptr;
     CUresult (*cuStreamCreate)(CUstream* stream, unsigned int flags) = nullptr;
     CUresult (*cuStreamDestroy)(CUstream stream) = nullptr;
+    // GPU programs of the producer (cuda_kernels.cpp).
+    CUresult (*cuEventElapsedTime)(float* milliseconds, void* start, void* end) = nullptr;
+    CUresult (*cuModuleLoadData)(CUmodule* mod, const void* image) = nullptr;
+    CUresult (*cuModuleUnload)(CUmodule mod) = nullptr;
+    CUresult (*cuModuleGetFunction)(CUfunction* fn, CUmodule mod, const char* name) = nullptr;
+    CUresult (*cuLaunchKernel)(CUfunction f, unsigned int gx, unsigned int gy, unsigned int gz,
+                               unsigned int bx, unsigned int by, unsigned int bz, unsigned int shared_bytes,
+                               CUstream stream, void** params, void** extra) = nullptr;
     bool ok = false;
     CUresult (*cuInit)(unsigned int flags) = nullptr;
     CUresult (*cuDeviceGet)(CUdevice* dev, int ordinal) = nullptr;

@@ -95,6 +95,16 @@
       "before": [8, [1, 1, 1, 1, 1]],
       "after": {"0": [7, 7, 7, 7, 7, 7, 7, 7]}
     },
+    "bounds.atomic_exchange": {
+      "groups": [1, 1, 1],
+      "before": [8, [1, 1, 1, 1, 1]],
+      "after": {"0": [7, 7, 7, 7, 7, 7, 7, 7]}
+    },
+    "bounds.store_item": {
+      "groups": [1, 1, 1],
+      "before": [8, [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]],
+      "after": {"0": [7, 7, 7, 7, 7, 7, 7, 7]}
+    },
     "bounds.local_array": {
       "groups": [1, 1, 1],
       "before": [8],
@@ -120,11 +130,13 @@
     "blueprint-copy-rows-derive.copy_rows",
     "blueprint-fixture-image.paint",
     "blueprint-fixture-rows.rows",
+    "bounds.atomic_exchange",
     "bounds.atomic_output",
     "bounds.load_input",
     "bounds.load_member",
     "bounds.load_uniform",
     "bounds.local_array",
+    "bounds.store_item",
     "bounds.store_output",
     "boxes-derive-colors-i32.copy_boxes",
     "boxes-derive-colors-u8.copy_boxes",
