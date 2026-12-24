@@ -262,12 +262,19 @@ std::size_t CommandQueue::drain(std::size_t max) {
     }
     struct EndDrain {
         CommandQueue& queue;
+        bool closed = false;  // This drain completed the close.
         ~EndDrain() {
             std::lock_guard<std::mutex> lock(queue.mutex_);
             queue.draining_ = false;
-            if (!queue.shut_) return;
-            queue.work_changed_.notify_all();
-            queue.close_changed_.notify_all();  // Shutdown can now release the job records.
+            // The queue is shut down only when nothing of the close remains.
+            // A thread that sees the flag can release the session, and the
+            // readers already have the end that the owner stated.
+            if (closed) {
+                queue.shut_ = true;
+                queue.owner_ = {};
+                queue.work_changed_.notify_all();
+                queue.close_changed_.notify_all();
+            }
         }
     } end{*this};
     caliper_workspace::WorkspaceLock::NoWait no_wait;
@@ -336,6 +343,7 @@ std::size_t CommandQueue::drain(std::size_t max) {
     // Each accepted job owes its end. The close completes in the drain that finds none open.
     if (steps_.open && steps_.open()) return ran;
     finish_close();
+    end.closed = true;
     return ran;
 }
 
@@ -384,7 +392,7 @@ void CommandQueue::shutdown(End end) {
             work_changed_.notify_one();
         }
         if (!owner) {
-            close_changed_.wait(lock, [&] { return shut_ && !draining_; });
+            close_changed_.wait(lock, [&] { return shut_; });
             return;
         }
     }
@@ -418,15 +426,9 @@ void CommandQueue::finish_close() {
     for (auto& follower : followers) follower.second.set_value(shutdown_result({}));
     if (applied_) applied_(token_);
     registry_.stop_commands();
-    {
-        std::lock_guard<std::mutex> lock(mutex_);
-        shut_ = true;
-    }
-    // The statement follows the last job end. A reader that it wakes finds
-    // the queue shut down, thus no reader waits for an event after this one.
+    // The statement follows the last job end and precedes the shutdown flag,
+    // thus no thread can see a closed queue while the end is not stated.
     if (steps_.ended) steps_.ended(token_, end);
-    std::lock_guard<std::mutex> lock(mutex_);
-    owner_ = {};
 }
 
 std::optional<QueuedItem> CommandQueue::peek() const {
