@@ -638,9 +638,9 @@ declare ui: {
     collapsing_header: (label: string, default_open: boolean?) -> boolean,
     avail_size: () -> (number, number),
 
-    text: (text: string) -> (),
-    text_muted: (text: string) -> (),
-    text_mono: (text: string) -> (),
+    text: (text: string, width: number?) -> (),
+    text_muted: (text: string, width: number?) -> (),
+    text_mono: (text: string, width: number?) -> (),
     button: (label: string, width: number?, height: number?) -> boolean,
     small_button: (label: string) -> boolean,
     checkbox: (label: string, value: boolean) -> (boolean, boolean),

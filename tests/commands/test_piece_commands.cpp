@@ -303,6 +303,17 @@ TEST_CASE("pieces: the memory form of the workspace answers as the folder form")
     pin.version = 3;
     same_answer(resolve_pin(PieceLibrary::builtin(), folder, bp, pin), resolve_pin(PieceLibrary::builtin(), memory, bp, pin));
     CHECK(resolve_pin(PieceLibrary::builtin(), memory, bp, pin).error.code == "piece.missing");
+    CHECK(resolve_pin(PieceLibrary::builtin(), memory, bp, pin).error.message ==
+          "The program pins the piece uv_field version 3 from workspace, and the newest version there is 2. "
+          "Pin version 2 with program.patch, or restore version 3.");
+    const blueprint::PieceRef stock{"panel_text", 1, "sha256:" + std::string(64, 'a'), blueprint::PieceFrom::library};
+    CHECK(resolve_pin(PieceLibrary::builtin(), memory, bp, stock).error.message ==
+          "The program pins the piece panel_text version 1 from library, and the newest version there is 2. "
+          "Pin version 2 with program.patch, or restore version 1.");
+    const blueprint::PieceRef gone{"gone", 1, "sha256:" + std::string(64, 'a'), blueprint::PieceFrom::library};
+    CHECK(resolve_pin(PieceLibrary::builtin(), memory, bp, gone).error.message ==
+          "The program pins the piece gone version 1 from library, which that source lacks; restore it, or pin an "
+          "existing version with program.patch.");
     pin.version = 1;
     same_answer(resolve_pin(PieceLibrary::builtin(), folder, bp, pin), resolve_pin(PieceLibrary::builtin(), memory, bp, pin));
     CHECK(resolve_pin(PieceLibrary::builtin(), memory, bp, pin).error.code == "piece.hash_mismatch");
@@ -968,9 +979,9 @@ TEST_CASE("pieces: piece.check and blueprint.validate pass the MNIST pieces and 
     for (const fs::path& dir : piece_dirs) {
         CAPTURE(dir.string());
         const json r = check_piece_json(caliper_ui::luau_checks(), load_piece_json(dir), false, nullptr);
-        // pool_and_channel_detail 4 declares a tensor input, but it has no derive or draw half to read one, and
+        // pool_and_channel_detail 5 declares a tensor input, but it has no derive or draw half to read one, and
         // piece.check refuses that manifest. The test states the refusal, thus a corrected version fails it here.
-        if (dir.parent_path().filename() == "pool_and_channel_detail" && dir.filename() == "4") {
+        if (dir.parent_path().filename() == "pool_and_channel_detail" && dir.filename() == "5") {
             CHECK(r["ok"] == false);
             REQUIRE(r["messages"].size() == 1);
             CHECK(r["messages"][0]["where"] == "inputs[0].kind");

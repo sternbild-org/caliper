@@ -1,9 +1,8 @@
 --!strict
--- Library component control_transport@1: Sternbild time-cursor transport bar.
+-- Library component control_transport@2: Sternbild time-cursor transport bar.
 -- Renders optional left title, step back, hold/play, step forward, live button,
 -- playback speed selector, step status readout, and paused-run indicator chip.
 
-local ELLIPSIS = utf8.char(8230)
 local DEFAULT_SPEEDS: { number } = { 1, 2, 5, 10, 20, 50, 100, 200, 500, 1000 }
 
 local standalone_step: number = 40
@@ -56,42 +55,6 @@ local function format_speed(speed: number): string
     return string.format("%.1f/s", speed)
 end
 
-local function fit_with_ellipsis(text: string, max_width: number): string
-    if text == "" or max_width <= 0 then
-        return ""
-    end
-    if ui.text_width(text) <= max_width then
-        return text
-    end
-    if ui.text_width(ELLIPSIS) > max_width then
-        return ""
-    end
-    local cuts: { number } = {}
-    local n = #text
-    for i = 1, n - 1 do
-        local next_byte = string.byte(text, i + 1)
-        local cur_byte = string.byte(text, i)
-        if bit32.band(next_byte, 192) ~= 128 and cur_byte ~= 32 then
-            table.insert(cuts, i)
-        end
-    end
-    local lo = 0
-    local hi = #cuts
-    while lo < hi do
-        local mid = math.floor((lo + hi + 1) / 2)
-        local candidate = string.sub(text, 1, cuts[mid]) .. ELLIPSIS
-        if ui.text_width(candidate) <= max_width then
-            lo = mid
-        else
-            hi = mid - 1
-        end
-    end
-    if lo == 0 then
-        return ELLIPSIS
-    end
-    return string.sub(text, 1, cuts[lo]) .. ELLIPSIS
-end
-
 local function draw(ctx: UiContext): ()
     if ctx.width <= 1 or ctx.height <= 1 then
         return
@@ -126,17 +89,9 @@ local function draw(ctx: UiContext): ()
         row_y = math.round(math.max(0, (ctx.height - frame_h) * 0.5))
         local title_want = ui.text_width(title) + 2 * pad
         local title_w = math.min(title_want, math.max(0, ctx.width * 0.35))
-        if title_w > 0 and title ~= "" then
-            local avail_title = math.max(0, title_w - pad)
-            local shown_title = fit_with_ellipsis(title, avail_title)
-            if shown_title ~= "" then
-                local title_y = row_y + (row_h - line_h) * 0.5
-                ui.set_cursor_pos(pad, title_y)
-                ui.text_muted(shown_title)
-                if shown_title ~= title and ui.item_hovered(true) then
-                    ui.tooltip(title)
-                end
-            end
+        if title ~= "" then
+            ui.set_cursor_pos(pad, row_y + (row_h - line_h) * 0.5)
+            ui.text_muted(title, title_w - pad)
         end
         x = pad + title_w
         right_edge = ctx.width - pad
@@ -146,11 +101,9 @@ local function draw(ctx: UiContext): ()
         local rem_w = math.max(1, right_edge - x)
         ui.set_cursor_pos(x, row_y)
         canvas.begin("##no_history", rem_w, math.max(1, row_h))
-        local msg = fit_with_ellipsis("No kept steps in this view", rem_w)
-        if msg ~= "" then
-            local _, mh = canvas.text_size(msg)
-            canvas.text(0, (row_h - mh) * 0.5, msg, theme.faint)
-        end
+        local msg = "No kept steps in this view"
+        local _, mh = canvas.text_size(msg)
+        canvas.text(0, (row_h - mh) * 0.5, msg, theme.faint)
         canvas.finish()
         return
     end
@@ -280,27 +233,24 @@ local function draw(ctx: UiContext): ()
         status_text = prefix .. tostring(math.round(step)) .. " / " .. tostring(math.round(latest))
     end
 
-    local shown_status = fit_with_ellipsis(status_text, rem_w)
     ui.set_cursor_pos(x, row_y)
     canvas.begin("##transport_status", rem_w, math.max(1, row_h))
-    if shown_status ~= "" then
-        local sw, sh = canvas.text_size(shown_status)
-        local ty = (row_h - sh) * 0.5
-        local status_col = if live then theme.text else theme.accent
-        canvas.text(0, ty, shown_status, status_col)
+    local sw, sh = canvas.text_size(status_text)
+    local ty = (row_h - sh) * 0.5
+    local status_col = if live then theme.text else theme.accent
+    canvas.text(0, ty, status_text, status_col)
 
-        if run_paused and shown_status == status_text then
-            local chip = "Run Paused"
-            local cw, ch = canvas.text_size(chip)
-            local chip_x = sw + gap * 3
-            local chip_w = cw + 2 * gap
-            if chip_x + chip_w <= rem_w then
-                local chip_y = math.max(0, ty - 2)
-                local chip_h = math.min(row_h - chip_y, ch + 4)
-                canvas.rounded_rect_filled(chip_x, chip_y, chip_w, chip_h, 3, theme.plate)
-                canvas.rounded_rect(chip_x, chip_y, chip_w, chip_h, 3, theme.rule, theme.rule_width)
-                canvas.text(chip_x + gap, ty, chip, theme.secondary)
-            end
+    if run_paused then
+        local chip = "Run Paused"
+        local cw, ch = canvas.text_size(chip)
+        local chip_x = sw + gap * 3
+        local chip_w = cw + 2 * gap
+        if chip_x + chip_w <= rem_w then
+            local chip_y = math.max(0, ty - 2)
+            local chip_h = math.min(row_h - chip_y, ch + 4)
+            canvas.rounded_rect_filled(chip_x, chip_y, chip_w, chip_h, 3, theme.plate)
+            canvas.rounded_rect(chip_x, chip_y, chip_w, chip_h, 3, theme.rule, theme.rule_width)
+            canvas.text(chip_x + gap, ty, chip, theme.secondary)
         end
     end
     canvas.finish()
