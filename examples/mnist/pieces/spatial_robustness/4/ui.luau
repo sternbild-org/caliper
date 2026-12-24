@@ -67,20 +67,23 @@ for k = 0, ANGLE_COUNT - 1 do
 end
 
 type Chunk = { first: number, last: number } -- the shift indices (0 based) of the up-down values in one request
-type Job = {
+-- The scores of one digit over the 13 by 13 by 31 transforms.
+type Volume = {
 	digit: number,
 	label: number,
 	image: { number },
+	loss: { number },
+	ptrue: { number },
+	pred: { number },
+	step_lo: number,
+	step_hi: number,
+}
+type Job = Volume & {
 	chunk: number,
 	tag: number,
 	generation: number,
 	waiting: boolean,
-	loss: { number },
-	ptrue: { number },
 	probs: { number }, -- all ten class probabilities for each cell, cell * 10 + class + 1
-	pred: { number },
-	step_lo: number,
-	step_hi: number,
 	sent_latest: number,
 }
 type Frame = {
@@ -89,7 +92,7 @@ type Frame = {
 	image: { number },
 	loss: { number },
 	ptrue: { number },
-	probs: { number },
+	probs: { number }?, -- absent in a stored result, which has the class and the loss of each cell only
 	pred: { number },
 	loss_max: number,
 	wrong_total: number, -- the wrong grid points of the 775 of the paper
@@ -97,6 +100,7 @@ type Frame = {
 	strip: { number }, -- the worst loss for each up-down shift
 	step_lo: number,
 	step_hi: number,
+	record: { string }, -- the state sr_land of this result
 }
 
 -- Module state.
@@ -210,12 +214,9 @@ local function transform_image(src: { number }, dx: number, dy: number, degrees:
 	end
 end
 
--- Takes the image of the selected digit from the bound probe pages: eight pages of 64 digits, 784 values each.
-local function load_image(sel: number): ()
-	if sel == image_digit then
-		return
-	end
-	local index = math.floor(sel / PAGE_DIGITS) + 1
+-- Takes the image of a digit from the bound probe pages: eight pages of 64 digits, 784 values each.
+local function copy_image(digit: number, out: { number }): boolean
+	local index = math.floor(digit / PAGE_DIGITS) + 1
 	if pages[index] == nil then
 		local t = sources.tensor("images_" .. (index - 1))
 		if t ~= nil and not t.truncated and #t.values >= PAGE_DIGITS * 784 then
@@ -224,13 +225,19 @@ local function load_image(sel: number): ()
 	end
 	local page = pages[index]
 	if page == nil then
-		return
+		return false
 	end
-	local base = (sel % PAGE_DIGITS) * 784
+	local base = (digit % PAGE_DIGITS) * 784
 	for k = 1, 784 do
-		image_values[k] = page.values[base + k] or 0.0
+		out[k] = page.values[base + k] or 0.0
 	end
-	image_digit = sel
+	return true
+end
+
+local function load_image(sel: number): ()
+	if sel ~= image_digit and copy_image(sel, image_values) then
+		image_digit = sel
+	end
 end
 
 local function label_of(digit: number): number?
@@ -279,8 +286,6 @@ local function send_chunk(current: Job): ()
 	})
 end
 
--- Takes the reply of the request in flight when its tag, shape and values are right, and writes its rows into
--- the arrays of the job.
 -- Writes the rows of one reply into the arrays of a job: the natural digit is row 0, then dx outer, the up-down
 -- shifts from `first` (dy_count of them) in the middle, and the angle inner.
 local function store_rows(current: Job, v: { number }, first: number, dy_count: number): ()
@@ -361,9 +366,9 @@ local function kept_index(count: number, loss_of: (number) -> number, wrong_of: 
 	return kept
 end
 
--- Computed once when the last reply of a job is taken: the loss scale, the wrong grid points of the paper, the
--- worst grid point of the paper, and the worst loss for each up-down shift. The draw reads these values.
-local function finish_job(current: Job): Frame
+-- Computed once when a volume is complete: the loss scale, the wrong grid points of the paper, the worst grid point
+-- of the paper, and the worst loss for each up-down shift. The draw reads these values.
+local function finish_volume(current: Volume, record: { string }): Frame
 	local loss_max = 0.0
 	local strip: { number } = table.create(SHIFT_COUNT, 0.0)
 	for dxi = 0, SHIFT_COUNT - 1 do
@@ -402,7 +407,6 @@ local function finish_job(current: Job): Frame
 		image = current.image,
 		loss = current.loss,
 		ptrue = current.ptrue,
-		probs = current.probs,
 		pred = current.pred,
 		loss_max = math.max(loss_max, 1e-6),
 		wrong_total = wrong_total,
@@ -410,7 +414,38 @@ local function finish_job(current: Job): Frame
 		strip = strip,
 		step_lo = current.step_lo,
 		step_hi = current.step_hi,
+		record = record,
 	}
+end
+
+-- One state holds the landscape on screen, thus a window that cannot evaluate shows the same result. It is a list of
+-- texts: the run, then the tag of the last request with the digit, its label and the two steps, then one text for each
+-- pair of shifts. Such a text has nine characters for each angle: the predicted class, then the float32 bits of the
+-- loss in hexadecimal, which give the exact value of the reply in fewer characters than a decimal number.
+local PAIRS = SHIFT_COUNT * SHIFT_COUNT
+local CELL_CHARS = 9
+local loss_bits = buffer.create(4)
+local function record_of(current: Job, run: string): { string }
+	local record: { string } = {
+		run,
+		string.format("%d %d %d %d %d", current.tag, current.digit, current.label, current.step_lo, current.step_hi),
+	}
+	for pair = 0, PAIRS - 1 do
+		local cells: { string } = table.create(ANGLE_COUNT, "")
+		for k = 1, ANGLE_COUNT do
+			local index = pair * ANGLE_COUNT + k
+			buffer.writef32(loss_bits, 0, current.loss[index])
+			cells[k] = string.format("%d%08x", current.pred[index], buffer.readu32(loss_bits, 0))
+		end
+		record[pair + 3] = table.concat(cells)
+	end
+	return record
+end
+
+local function finish_job(current: Job, run: string): Frame
+	local frame = finish_volume(current, record_of(current, run))
+	frame.probs = current.probs
+	return frame
 end
 
 local function new_job(digit: number, label: number, sent_latest: number): Job
@@ -436,26 +471,54 @@ local function new_job(digit: number, label: number, sent_latest: number): Job
 	}
 end
 
--- A stored result: a panel that cannot evaluate shows the reply that its source holds, when that reply is one
--- whole volume (the natural digit and the 13 by 13 by 31 transforms). It carries no tag, thus it belongs to the
--- digit on screen, and it is read once for each reply.
-local stored_key = ""
-local function take_stored(sel: number, label: number): Frame?
-	local t = sources.tensor("eval_reply")
-	if t == nil or t.truncated then
+-- The stored result of the run on screen, read once for each result. Every client can write a state, thus a record of
+-- another form changes nothing.
+local taken = ""
+local function take_stored(run: string): Frame?
+	local record: any = state.get("sr_land")
+	if type(record) ~= "table" or #record ~= PAIRS + 2 or record[1] ~= run or record[2] == taken then
 		return nil
 	end
-	local key = string.format("%d:%d", sel, t.generation or 0)
-	if key == stored_key then
+	local head = string.split(record[2], " ")
+	local digit, label, step_lo, step_hi = tonumber(head[2]), tonumber(head[3]), tonumber(head[4]), tonumber(head[5])
+	if not digit or not label or not step_lo or not step_hi or digit < 0 or digit >= MAX_DIGITS then
 		return nil
 	end
-	stored_key = key
-	if not reply_fits(t, 1 + SHIFT_COUNT * SHIFT_COUNT * ANGLE_COUNT) then
+	local stored: Volume = {
+		digit = digit,
+		label = label,
+		image = table.create(784, 0.0),
+		loss = table.create(PAIRS * ANGLE_COUNT, 0.0),
+		ptrue = table.create(PAIRS * ANGLE_COUNT, 0.0),
+		pred = table.create(PAIRS * ANGLE_COUNT, 0),
+		step_lo = step_lo,
+		step_hi = step_hi,
+	}
+	if not copy_image(digit, stored.image) then
 		return nil
 	end
-	local current = new_job(sel, label, -1)
-	store_rows(current, t.values, 0, SHIFT_COUNT)
-	return finish_job(current)
+	for pair = 0, PAIRS - 1 do
+		local cells = record[pair + 3]
+		for k = 1, ANGLE_COUNT do
+			local at = (k - 1) * CELL_CHARS
+			local pred = tonumber(string.sub(cells, at + 1, at + 1))
+			local bits = tonumber(string.sub(cells, at + 2, at + CELL_CHARS), 16)
+			if not pred or not bits then
+				return nil
+			end
+			buffer.writeu32(loss_bits, 0, bits)
+			local loss = buffer.readf32(loss_bits, 0)
+			if loss ~= loss or loss == math.huge or loss == -math.huge then
+				return nil
+			end
+			local index = pair * ANGLE_COUNT + k
+			stored.pred[index] = pred
+			stored.loss[index] = loss
+			stored.ptrue[index] = math.exp(-loss)
+		end
+	end
+	taken = record[2]
+	return finish_volume(stored, record)
 end
 
 -- The flattened index of a cell back to its three parts.
@@ -560,7 +623,7 @@ return {
 			last_run = run
 			job, frame_shown = nil, nil
 			last_latest_sent = -1
-			stored_key = ""
+			taken = ""
 		end
 		-- A request gets no reply when the run detaches (run state nil) or before the script of a new attachment
 		-- sends its controls (run state none). Those facts end the job, as a front end of the Jupyter kernel protocol
@@ -589,20 +652,16 @@ return {
 		if running ~= nil then
 			receive_chunk(running)
 			if not running.waiting and running.chunk >= #CHUNKS then
-				frame_shown = finish_job(running)
+				frame_shown = finish_job(running, run)
 				last_latest_sent = running.sent_latest
 				job = nil
 			end
 		end
 
 		local label = label_of(sel)
-		-- Without evaluation the panel shows the stored result of its source, when it holds one.
-		local current_shown = frame_shown
-		if (current_shown == nil or current_shown.digit ~= sel) and not ctx.can_evaluate and image_digit == sel and label ~= nil then
-			local stored = take_stored(sel, label)
-			if stored ~= nil then
-				frame_shown = stored
-			end
+		-- A window that cannot evaluate shows the stored result of the window that can.
+		if not ctx.can_evaluate then
+			frame_shown = take_stored(run) or frame_shown
 		end
 
 		-- From the first frame the digit, its ring and the controls draw, because they belong to the input; until
@@ -669,12 +728,13 @@ return {
 				job = nil
 			end
 		end
-		-- One job is in flight. Refresh when the digit has no result, the selected digit changed, or the live cursor reaches a newer step.
+		-- One job is in flight. Refresh when the digit has no result, the selected digit changed, the live cursor
+		-- reaches a newer step, or the result is a stored one, which has no class scores for another transform.
 		-- A held cursor retains the shown frame. A replacement digit uses the current model.
 		local frame = frame_shown
 		load_draws(if frame ~= nil then frame.digit else sel, ctx.step or cur.step)
 		if job == nil and can_send and image_digit == sel and label ~= nil then
-			if frame == nil or frame.digit ~= sel or (cur.live and cur.latest ~= last_latest_sent) then
+			if frame == nil or frame.digit ~= sel or frame.probs == nil or (cur.live and cur.latest ~= last_latest_sent) then
 				local fresh = new_job(sel, label, cur.latest)
 				job = fresh
 				send_chunk(fresh)
@@ -899,14 +959,20 @@ return {
 			-- when there is none, and once as a small note beside a stored result.
 			canvas.text(if frame == nil then rx else rx + 170, top, "Read-only view: model evaluation is unavailable.", theme.secondary, true)
 		end
+		-- The up-down shifts of this digit's volume that have their scores, for the progress here and in the
+		-- measures panel. A job only moves on to its next request, thus the count never moves back within one job.
+		local pending: Job? = job
+		local done = if ctx.app_evaluates then state_typed.int("sr_land_done", 0)
+			elseif pending ~= nil then CHUNKS[pending.chunk].first
+			elseif frame ~= nil and frame.digit == sel then SHIFT_COUNT
+			else 0
+		local computing = if ctx.can_evaluate then pending ~= nil else ctx.app_evaluates and done < SHIFT_COUNT
 		if frame ~= nil and map_shown then
 			-- The loss landscape at the up-down shift of the cursor: rotation down the rows, left-right shift
 			-- across the columns. While a newer job computes, keep the complete map visible with a thin progress bar.
 			local map_title = string.format("%s at dy %+.1f", COLOR_ITEMS[color_mode], dy)
-			local in_flight: Job? = job
-			if in_flight ~= nil and ctx.can_evaluate then
-				local job_done = CHUNKS[in_flight.chunk].first
-				local prog_txt = string.format("%d/%d", job_done, SHIFT_COUNT)
+			if computing then
+				local prog_txt = string.format("%d/%d", done, SHIFT_COUNT)
 				local prog_w = canvas.text_size(prog_txt, true)
 				local title_w = canvas.text_size(map_title, true)
 				local right_edge = map_x + map_w
@@ -920,7 +986,7 @@ return {
 				end
 				local bar_h = math.min(theme.rule_width * 2, map_y)
 				if bar_h > 0 and map_w > 0 then
-					local frac = clamp(job_done, 0, SHIFT_COUNT) / SHIFT_COUNT
+					local frac = clamp(done, 0, SHIFT_COUNT) / SHIFT_COUNT
 					local fill_w = math.min(map_w, math.max(map_w * frac, theme.space_3))
 					canvas.rect_filled(map_x, map_y - bar_h, map_w, bar_h, theme.plate)
 					canvas.rect_filled(map_x, map_y - bar_h, fill_w, bar_h, theme.status_wait)
@@ -1066,11 +1132,12 @@ return {
 		-- other one. The run comes after the values, thus old values never show with a new run.
 		local evaluates = ctx.can_evaluate
 		local stored_run = state_typed.str("sr_land_run", "")
-		if evaluates and frame ~= nil then
+		local probs = if frame ~= nil then frame.probs else nil
+		if evaluates and frame ~= nil and probs ~= nil then
 			-- The values that the measures panel shows for the transform on screen, with the digit they belong to.
 			state.set("sr_digit", frame.digit)
 			for c = 0, CLASSES - 1 do
-				state.set("sr_score_" .. c, frame.probs[(here - 1) * CLASSES + c + 1])
+				state.set("sr_score_" .. c, probs[(here - 1) * CLASSES + c + 1])
 			end
 			state.set("sr_true", frame.label)
 			state.set("sr_pred", frame.pred[here])
@@ -1082,19 +1149,14 @@ return {
 			state.set("sr_worst_angle", ANGLES[wa + 1])
 			state.set("sr_step_lo", frame.step_lo)
 			state.set("sr_step_hi", frame.step_hi)
+			state.set("sr_land", frame.record)
 			state.set("sr_land_run", run)
 		elseif evaluates and stored_run ~= "" and stored_run ~= run then
 			state.set("sr_digit", -1)
 			state.set("sr_wrong", -1)
+			state.set("sr_land", {})
 			state.set("sr_land_run", "")
 		end
-		-- The up-down shifts of this digit's volume that have their scores, for the progress here and in the
-		-- measures panel. A job only moves on to its next request, thus the count never moves back within one job.
-		local pending: Job? = job
-		local done = if ctx.app_evaluates then state_typed.int("sr_land_done", 0)
-			elseif pending ~= nil then CHUNKS[pending.chunk].first
-			elseif frame ~= nil and frame.digit == sel then SHIFT_COUNT
-			else 0
 		if evaluates then
 			state.set("sr_land_done", done)
 			state.set("sr_land_total", SHIFT_COUNT)
@@ -1106,10 +1168,6 @@ return {
 		if frame == nil and evaluated and map_shown then
 			local origin_y = panel_h - ah
 			ui.set_cursor_pos(map_x, origin_y + map_y)
-			if ctx.app_evaluates and done >= SHIFT_COUNT then
-				ui.text_muted("The app window shows this result.")
-				return
-			end
 			ui.set_next_width(map_w)
 			ui.progress_bar(done / SHIFT_COUNT)
 			ui.set_cursor_pos(map_x, origin_y + map_y + th + gap)

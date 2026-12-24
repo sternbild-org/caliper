@@ -17,7 +17,10 @@ local MUTED_CLASS_ALPHA = 110
 local ABSENT_SWATCH_ALPHA = 34
 
 type ShownMap = {
-    scores: { { number } },
+    scores: { { number } }?, -- the scan of this window that the map comes from, absent for a stored map
+    record: { string }, -- the state shown_map of this map
+    preds: { number }, -- the top class for each position
+    probs: { number }, -- the probability of the true class for each position
     map_w: number,
     map_h: number,
     cover_w: number,
@@ -54,6 +57,8 @@ local last_case = -1
 local last_step = -1
 local map_mode = 1
 local palette = 1
+local next_map = math.random(1, 16777215) -- the identity of the next map in its state, thus a new map differs from the one before
+local taken = ""
 local last_seen_index = 3
 local last_seen_w = 6
 local last_seen_h = 6
@@ -91,6 +96,68 @@ local function image_values(digit: number, x: number, y: number, cover_w: number
         end
     end
     return values
+end
+
+-- One state holds the map on screen, thus a window that cannot evaluate shows the same map. It is a list of texts: the
+-- run, then the identity of the map with the digit, its label, the cover and the step, then one text for each row. Such
+-- a text has nine characters for each position: the top class, then the float32 bits of the probability of the true
+-- class in hexadecimal, which give the exact value of the reply in fewer characters than a decimal number.
+local CELL_CHARS = 9
+local float_bits = buffer.create(4)
+local function store_map(from: { { number } }, run: string, digit: number, label: number, cover_w: number, cover_h: number, step: number): ShownMap
+    local map_w, map_h = 29 - cover_w, 29 - cover_h
+    local record: { string } = { run, string.format("%d %d %d %d %d %d", next_map, digit, label, cover_w, cover_h, step) }
+    next_map += 1
+    local preds: { number } = table.create(map_w * map_h, 0)
+    local probs: { number } = table.create(map_w * map_h, 0.0)
+    for row = 0, map_h - 1 do
+        local cells: { string } = table.create(map_w, "")
+        for col = 1, map_w do
+            local index = row * map_w + col
+            preds[index] = top_class(from[index])
+            probs[index] = from[index][label + 1]
+            buffer.writef32(float_bits, 0, probs[index])
+            cells[col] = string.format("%d%08x", preds[index], buffer.readu32(float_bits, 0))
+        end
+        record[row + 3] = table.concat(cells)
+    end
+    return {
+        scores = from, record = record, preds = preds, probs = probs, map_w = map_w, map_h = map_h, cover_w = cover_w, cover_h = cover_h,
+        lo_x = 0, lo_y = 0, label = label, digit = digit, step = step,
+    }
+end
+
+-- The stored map of the run on screen, read once for each map. Every client can write a state, thus a record of another
+-- form changes nothing.
+local function take_map(run: string): ShownMap?
+    local record: any = state.get("shown_map")
+    if type(record) ~= "table" or #record < 3 or record[1] ~= run or record[2] == taken then return nil end
+    local head = string.split(record[2], " ")
+    local digit, label, step = tonumber(head[2]), tonumber(head[3]), tonumber(head[6])
+    local cover_w, cover_h = tonumber(head[4]), tonumber(head[5])
+    if not digit or not label or not step or not cover_w or not cover_h or label < 0 or label > 9 then return nil end
+    local map_w, map_h = 29 - cover_w, 29 - cover_h
+    if map_w < 2 or map_w > 28 or #record ~= map_h + 2 then return nil end
+    local preds: { number } = table.create(map_w * map_h, 0)
+    local probs: { number } = table.create(map_w * map_h, 0.0)
+    for row = 0, map_h - 1 do
+        for col = 1, map_w do
+            local at = (col - 1) * CELL_CHARS
+            local pred = tonumber(string.sub(record[row + 3], at + 1, at + 1))
+            local bits = tonumber(string.sub(record[row + 3], at + 2, at + CELL_CHARS), 16)
+            if not pred or not bits then return nil end
+            buffer.writeu32(float_bits, 0, bits)
+            local value = buffer.readf32(float_bits, 0)
+            if value ~= value or value < 0 or value > 1 then return nil end
+            local index = row * map_w + col
+            preds[index], probs[index] = pred, value
+        end
+    end
+    taken = record[2]
+    return {
+        scores = nil, record = record, preds = preds, probs = probs, map_w = map_w, map_h = map_h, cover_w = cover_w, cover_h = cover_h,
+        lo_x = 0, lo_y = 0, label = label, digit = digit, step = step,
+    }
 end
 
 local function coordinates(id: number, map_w: number, map_h: number): (number, number)
@@ -246,7 +313,7 @@ local function draw_categorical_map(
         local row_off = r * gw
         for c = 0, gw - 1 do
             local idx = row_off + c + 1
-            local pred = top_class(shown.scores[idx])
+            local pred = shown.preds[idx]
             cat_preds[idx] = pred
             cat_counts[pred + 1] += 1
             if pred ~= true_label then flip_count += 1 end
@@ -310,13 +377,10 @@ local function draw_categorical_map(
         local hy1 = math.max(hy0 + 1, math.floor(dy + ((row_idx + 1) * draw_h) / gh))
         canvas.rect(hx0, hy0, hx1 - hx0, hy1 - hy0, theme.line, theme.rule_width)
         local idx = row_idx * gw + col + 1
-        local s_row = shown.scores[idx]
-        if s_row then
-            local pred = cat_preds[idx]
-            ui.tooltip(string.format("(%+d, %+d)  P(%d)=%.3f  top=%d%s",
-                col + shown.lo_x, row_idx + shown.lo_y, true_label, s_row[true_label + 1], pred,
-                if pred ~= true_label then " (flip)" else ""))
-        end
+        local pred = cat_preds[idx]
+        ui.tooltip(string.format("(%+d, %+d)  P(%d)=%.3f  top=%d%s",
+            col + shown.lo_x, row_idx + shown.lo_y, true_label, shown.probs[idx], pred,
+            if pred ~= true_label then " (flip)" else ""))
         if ptr.clicked then
             clicked_col = col
             clicked_row = row_idx
@@ -442,6 +506,7 @@ return {
         if run ~= last_run then
             last_run = run
             shown_map = nil
+            taken = ""
             epoch = ""
             scores, scores_steps = {}, {}
             pending = nil
@@ -552,10 +617,12 @@ return {
 
             map_mode = ui.segmented("Map", map_mode, MAP_ITEMS)
             ui.same_line(0, theme.space_2)
-            if ui.small_button("Rescan") then
-                rescan_seq += 1
-                state.set("rescan_seq", rescan_seq)
-            end
+            ui.disabled(not ctx.can_evaluate and not ctx.app_evaluates, function()
+                if ui.small_button("Rescan") then
+                    rescan_seq += 1
+                    state.set("rescan_seq", rescan_seq)
+                end
+            end)
             if map_mode == 1 then
                 ui.same_line(0, theme.space_3)
                 local rem_w = ui.avail_size()
@@ -572,7 +639,7 @@ return {
 
         local map_w, map_h = 29 - cover_w, 29 - cover_h
         local total = map_w * map_h
-        -- The scan of the app window, when it evaluates for this one: its count is a state, and only its own memory has the map.
+        -- The scan of the app window, when it evaluates for this one.
         local app_completed = if ctx.app_evaluates then state_typed.int("completed", 0) else nil
         local lo_x, hi_x = 0, 28 - cover_w
         local lo_y, hi_y = 0, 28 - cover_h
@@ -594,19 +661,19 @@ return {
         state.set("probe_count", count)
         local just_completed = false
         if completed == total and (shown_map == nil or shown_map.scores ~= scores) then
-            shown_map = {
-                scores = scores,
-                map_w = map_w,
-                map_h = map_h,
-                cover_w = cover_w,
-                cover_h = cover_h,
-                lo_x = lo_x,
-                lo_y = lo_y,
-                label = label,
-                digit = digit,
-                step = active_step,
-            }
+            shown_map = store_map(scores, run, digit, label, cover_w, cover_h, active_step)
             just_completed = true
+        end
+        if ctx.can_evaluate then
+            -- Every frame writes the map of this run, thus a frame whose writes the host drops loses nothing.
+            local record: any = state.get("shown_map")
+            if shown_map ~= nil then
+                state.set("shown_map", shown_map.record)
+            elseif type(record) == "table" and #record > 0 and record[1] ~= run then
+                state.set("shown_map", {})
+            end
+        else
+            shown_map = take_map(run) or shown_map
         end
         if not just_completed and completed == total and pending == nil and cursor_info.live
             and can_eval
@@ -704,19 +771,17 @@ return {
                 canvas.finish()
                 ui.same_line(0, gap)
                 local done = app_completed or completed
-                if app_completed and done >= total then
-                    ui.text_muted("The app window shows this result.")
-                else
-                    ui.progress_bar(done / total, string.format("%d / %d positions", done, total))
-                end
+                ui.progress_bar(done / total, string.format("%d / %d positions", done, total))
                 return
             end
 
             local prog_opts: CanvasTextOpts = { mono = true, size = theme.small_size, align_x = 1 }
             local prog_txt = ""
             local title_budget = w - second
-            if completed < total and can_eval then
-                prog_txt = string.format("%d/%d", completed, total)
+            local done = app_completed or completed
+            local scanning = done < total and (can_eval or ctx.app_evaluates)
+            if scanning then
+                prog_txt = string.format("%d/%d", done, total)
                 local prog_w, _ = canvas.text_size(prog_txt, prog_opts)
                 title_budget = math.min(w - second, size - prog_w - theme.space_1)
             end
@@ -734,10 +799,10 @@ return {
             if #map_title > 0 then
                 canvas.text(second, 0, map_title, theme.text)
             end
-            if completed < total and can_eval then
+            if scanning then
                 canvas.text(second + size, 0, prog_txt, theme.status_wait, prog_opts)
                 local bar_y = top - theme.space_1
-                local frac = if total > 0 then math.clamp(completed, 0, total) / total else 0
+                local frac = if total > 0 then math.clamp(done, 0, total) / total else 0
                 local fill_w = math.min(size, math.max(size * frac, theme.space_3))
                 canvas.rect_filled(second, bar_y, size, theme.space_1, theme.plate)
                 canvas.rect_filled(second, bar_y, fill_w, theme.space_1, theme.status_wait)
@@ -748,7 +813,7 @@ return {
                 local shown_n = shown.map_w * shown.map_h
                 local map = table.create(shown_n, 0)
                 for i = 1, shown_n do
-                    map[i] = shown.scores[i][shown.label + 1]
+                    map[i] = shown.probs[i]
                 end
                 local cmap = string.lower(PALETTES[palette])
                 local low, high = probability_map(map)
@@ -761,10 +826,10 @@ return {
                     y = math.clamp(hit.row + shown.lo_y, lo_y, hi_y)
                 end
                 if hit.hovered and hit.col and hit.row then
-                    local row = shown.scores[hit.row * shown.map_w + hit.col + 1]
-                    if row then
+                    local index = hit.row * shown.map_w + hit.col + 1
+                    if shown.preds[index] then
                         ui.tooltip(string.format("(%+d, %+d)  P(%d)=%.3f  top=%d",
-                            hit.col + shown.lo_x, hit.row + shown.lo_y, shown.label, row[shown.label + 1], top_class(row)))
+                            hit.col + shown.lo_x, hit.row + shown.lo_y, shown.label, shown.probs[index], shown.preds[index]))
                     end
                 end
                 draw_probability_scale(second, scale_y, size, cmap, low, high)

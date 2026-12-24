@@ -482,19 +482,57 @@ TEST_CASE("probe scan: a panel that cannot evaluate sends nothing and shows no l
     CHECK(p.backend.shows("Read-only view: model evaluation is unavailable."));
 }
 
-TEST_CASE("probe scan: a panel that cannot evaluate measures the stored scan of its source") {
-    Probe p;
-    p.input.can_evaluate = false;
-    // One whole scan: every digit with its nine shifts, as a stored reply holds it.
-    caliper_ui::UiCommandCall whole;
-    whole.buffers["values"] = std::make_shared<const std::vector<std::uint8_t>>(kDigits * 9 * 784 * sizeof(float));
-    whole.args = nlohmann::json{{"tag", 4}};
-    p.input.tensors["eval_reply"] = p.reply(whole, 12);
-    p.frame();
-    p.frame();
-    CHECK(p.sent.empty());
-    CHECK(p.backend.shows("Top-1 Change: 25.0%"));
-    CHECK(p.backend.shows("scanned at step 12"));
+TEST_CASE("probe scan: a window that cannot evaluate shows the measures and the progress of the window that can") {
+    Probe app, page;
+    app.input.run = page.input.run = "first";
+    page.input.can_evaluate = false;
+    page.input.app_evaluates = true;
+    const auto same = [&] {
+        app.frame();
+        page.input.states = app.input.states;
+        page.frame();
+        CHECK(page.sent.empty());
+        CHECK_MESSAGE(page.backend.texts == app.backend.texts, page.backend.all_texts() << " and " << app.backend.all_texts());
+        CHECK(page.backend.bars == app.backend.bars);
+    };
+    same();
+    CHECK(page.backend.shows("Scanning 0 of 512 digits"));
+    app.answer_last(10);
+    same();
+    CHECK(page.backend.shows("Scanning 256 of 512 digits"));
+    app.answer_last(11);
+    same();
+    CHECK(page.backend.shows("Top-1 Change: 25.0%"));
+    CHECK(page.backend.shows("Shifts scanned at steps 10 to 11."));
+
+    // A press on Rescan in the page starts one scan in the app window, and the shown scan stays.
+    const auto before = app.sent.size();
+    app.next_id = 1;
+    page.backend.click_rescan = true;
+    page.frame();
+    page.backend.click_rescan = false;
+    CHECK(app.input.states.value("rescan_seq", 0) == 0);
+    REQUIRE(page.input.states.at("rescan_seq") == 1);
+    app.input.states["rescan_seq"] = 1;
+    same();
+    CHECK(app.sent.size() == before + 1);
+    app.answer_last(11);
+    same();
+    CHECK(page.backend.shows("(256/512)"));
+    app.answer_last(11);
+    same();
+    same();
+    CHECK(app.sent.size() == before + 2);
+    CHECK(page.backend.shows("Shifts scanned at step 11."));
+
+    // Every client can write a state. A record of another form changes nothing, and the result belongs to its run.
+    page.input.states["sr_scan"] = {"first", "x"};
+    page.frame();
+    CHECK(page.backend.shows("Shifts scanned at step 11."));
+    page.input.states = app.input.states;
+    page.input.run = "second";
+    page.frame();
+    CHECK_FALSE(page.backend.shows("Top-1 Change"));
 }
 
 TEST_CASE("probe scan: a read-only view sends nothing") {
@@ -644,6 +682,34 @@ TEST_CASE("grid pass: a change to running in the middle of the pass drops it, an
     p.frame();
     CHECK(grid_count(p) == 6);
     CHECK_FALSE(p.input.states.contains("sr_grid_value"));
+}
+
+TEST_CASE("grid pass: a window that cannot evaluate shows the progress of the pass in whole pages of digits") {
+    Probe app, page;
+    page.input.can_evaluate = false;
+    page.input.app_evaluates = true;
+    app.input.run_state = page.input.run_state = "paused";
+    app.frame();
+    int writes = 0;
+    nlohmann::json last = app.input.states.at("sr_grid_done");
+    CHECK(last == 0);
+    while (app.input.states.value("sr_grid_value", -1.0) < 0) {
+        answer_grid(app, 10);
+        const auto& done = app.input.states.at("sr_grid_done");
+        if (done != last) ++writes;
+        last = done;
+        if (done == 128) {
+            page.input.states = app.input.states;
+            page.frame();
+            CHECK_MESSAGE(page.backend.shows("Scanning 128 of 512 digits on the grid"), page.backend.all_texts());
+        }
+    }
+    CHECK(writes == 512 / 64);
+    page.input.states = app.input.states;
+    page.input.states["sr_acc_grid"] = app.input.states.at("sr_grid_value");   // as the accuracy chart writes it
+    page.frame();
+    CHECK_MESSAGE(page.backend.shows("Grid: 99.4% at step 10"), page.backend.all_texts());
+    CHECK(page.sent.empty());
 }
 
 TEST_CASE("grid pass: a panel that cannot evaluate sends no grid request") {

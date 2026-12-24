@@ -346,10 +346,42 @@ type = "integer"
 default = -1
 
 [[state]]
+id = "sr_land"
+title = "Shown Landscape"
+type = "list"
+default = []
+
+[[state]]
 id = "sr_land_run"
 title = "Landscape Run"
 type = "text"
 default = ""
+
+[[state]]
+id = "sr_scan"
+title = "Shown Shift Measures"
+type = "list"
+default = []
+
+[[state]]
+id = "sr_scan_done"
+title = "Shift Scan Digits Done"
+type = "integer"
+default = -1
+
+[[state]]
+id = "sr_grid_done"
+title = "Grid Pass Digits Done"
+type = "integer"
+default = -1
+
+[[state]]
+id = "rescan_seq"
+title = "Rescan Trigger"
+type = "integer"
+default = 0
+min = 0.0
+max = 1000000.0
 
 [[panel]]
 id = "landscape"
@@ -361,7 +393,7 @@ bind = { images_0 = "images_0", images_1 = "images_1", images_2 = "images_2", im
 id = "landscape_ui"
 title = "Spatial Robustness UI"
 panel = "landscape"
-piece = { from = "workspace", name = "spatial_robustness", version = 4, hash = "sha256:3093ccc90050256cbda87a5f9d12d24333f6efdb8b3a49f93fb056c5014577cf" }
+piece = { from = "workspace", name = "spatial_robustness", version = 4, hash = "sha256:5e746afc88432af8811cc4f3eb951fa5fb29a293188f74e5e159c4b9505078b3" }
 
 [[panel]]
 id = "probe_scores"
@@ -372,7 +404,7 @@ bind = { images_0 = "images_0", images_1 = "images_1", images_2 = "images_2", im
 [[program]]
 id = "probe_scores_ui"
 panel = "probe_scores"
-piece = { from = "workspace", name = "mnist_probe_scores", version = 6, hash = "sha256:d76761e64be4dc3b4e6a9ba5ef64c7d416ee5ef47356067002533f62e2234232" }
+piece = { from = "workspace", name = "mnist_probe_scores", version = 6, hash = "sha256:367f84d95f5e81da1630a3807b0fb325b39473553cc206e5eecb27172ba76174" }
 
 [[panel]]
 id = "robustness_chart"

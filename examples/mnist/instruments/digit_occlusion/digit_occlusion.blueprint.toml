@@ -153,6 +153,12 @@ type = "integer"
 default = 0
 
 [[state]]
+id = "shown_map"
+title = "Shown Map"
+type = "list"
+default = []
+
+[[state]]
 id = "complete_digits"
 type = "integer"
 default = 0
@@ -226,7 +232,7 @@ bind = { loss = "loss", images_0 = "images_0", images_1 = "images_1", images_2 =
 [[program]]
 id = "probe_stage_ui"
 panel = "probe_stage"
-piece = { from = "workspace", name = "mnist_transform_probe", version = 10, hash = "sha256:b77ae45d50c26718f1d13b119bf716773204421525dc35501e6e54bba3891672" }
+piece = { from = "workspace", name = "mnist_transform_probe", version = 10, hash = "sha256:cf7980a917591a0a12caba02a1f3d3cc488c27cf2a2b13d714889e8e18b467d8" }
 
 [[panel]]
 id = "probe_scores"

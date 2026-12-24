@@ -7736,6 +7736,42 @@ TEST_CASE("ui_piece: MNIST occlusion map labels its range and recolors the same 
     CHECK(backend.colors != viridis);
     CHECK(displays("0.984375"));
     CHECK(displays("0.98828125"));
+
+    // A window that cannot evaluate has no reply. It draws the same map from the state of this one.
+    const auto magma = backend.colors;
+    const auto labels = backend.labels;
+    const auto record = input.states.at("shown_map");
+    CHECK(record.size() == 2 + 23);
+    input.tensors.erase("eval_result");
+    input.can_evaluate = false;
+    input.app_evaluates = true;
+    REQUIRE(vm.load(read_text_file(path)));
+    backend.palette = 1;
+    frame();
+    CHECK(backend.colors == viridis);
+    backend.palette = 3;
+    CHECK(frame().commands.empty());
+    CHECK(backend.colors == magma);
+    CHECK(backend.labels == labels);
+    // The next scan of the app window has its progress beside the map.
+    input.states["completed"] = 64;
+    frame();
+    CHECK(displays("64/529"));
+    CHECK(backend.colors == magma);
+    input.states["completed"] = positions;
+    // Every client can write a state. A record of another form changes nothing, and the map belongs to its run.
+    for (const auto& [index, text] : std::vector<std::pair<int, std::string>>{
+             {1, ""}, {1, "2 0 7 6 6"}, {1, "2 0 7 1 1 12"}, {1, "2 0 12 6 6 12"}, {24, "x"}}) {
+        input.states["shown_map"] = record;
+        input.states["shown_map"][1] = "2 0 7 6 6 12";
+        input.states["shown_map"][index] = text;
+        frame();
+        CHECK(backend.colors == magma);
+    }
+    input.states["shown_map"] = record;
+    input.run = "second";
+    frame();
+    CHECK(backend.colors.empty());
 }
 
 TEST_CASE("ui_piece: MNIST probe rejects an older model step after the cover scan restarts") {
@@ -9834,9 +9870,12 @@ TEST_CASE("mnist_transform_probe v9: live training step increments never abort a
             calls.clear();
             texts.clear();
             rect_colors.clear();
+    CHECK(press("mnist_probe_scores", "Rescan").at("rescan_seq") == 1);
             map_images = 0;
         }
         std::pair<float, float> avail_size() override { return {640.0f, 520.0f}; }
+    CHECK(press("mnist_transform_probe", "Rescan").count("rescan_seq") == 0);
+    CHECK(press("mnist_probe_scores", "Rescan").count("rescan_seq") == 0);
         bool area_begin(std::string_view, float, float, float, float, const caliper_ui::UiAreaOptions&) override {
             return true;
         }

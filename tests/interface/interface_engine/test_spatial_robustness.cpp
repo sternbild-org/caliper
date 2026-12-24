@@ -39,6 +39,7 @@ struct Backend final : caliper_ui::UiBackend {
     std::array<float, 4> digit_rect{};
     std::vector<std::array<float, 5>> outlines;  // x, y, w, h, thickness
     std::vector<std::array<float, 4>> fills;
+    std::vector<std::uint32_t> fill_colors;
     std::vector<float> bars;  // the fractions of the progress bars of this frame
 
     void text(std::string_view content, bool, bool) override { texts.emplace_back(content); }
@@ -51,7 +52,10 @@ struct Backend final : caliper_ui::UiBackend {
     void plot_finish() override {}
     std::pair<float, float> avail_size() override { return {avail_w, avail_h}; }
     void progress_bar(float fraction, std::optional<std::string_view>) override { bars.push_back(fraction); }
-    void canvas_rect_filled(float x, float y, float w, float h, std::uint32_t) override { fills.push_back({x, y, w, h}); }
+    void canvas_rect_filled(float x, float y, float w, float h, std::uint32_t color) override {
+        fills.push_back({x, y, w, h});
+        fill_colors.push_back(color);
+    }
     // A fill over most of the panel would dim the content under it.
     bool covers_panel() const {
         return std::any_of(fills.begin(), fills.end(), [&](const std::array<float, 4>& f) {
@@ -140,6 +144,7 @@ struct Harness {
         backend.texts.clear();
         backend.digit.clear();
         backend.fills.clear();
+        backend.fill_colors.clear();
         backend.bars.clear();
         backend.outlines.clear();
         backend.digit_images = 0;
@@ -324,7 +329,7 @@ TEST_CASE("landscape: a new model step keeps the shown frame whole while the nex
 
 TEST_CASE("landscape: a complete job is processed once and later frames draw the cached result") {
     auto source = read_piece();
-    const auto entry = source.find("local function finish_job(current: Job): Frame");
+    const auto entry = source.find("local function finish_job(current: Job, run: string): Frame");
     REQUIRE(entry != std::string::npos);
     const auto line_end = source.find('\n', entry);
     REQUIRE(line_end != std::string::npos);
@@ -456,36 +461,111 @@ TEST_CASE("landscape: a panel that cannot evaluate sends nothing, shows no loadi
     CHECK(h.backend.shows("Digit 0  label 3"));
 }
 
-TEST_CASE("landscape: the page of the app window shows the progress of the scan there and names the window with the result") {
-    Harness h;
-    h.input.can_evaluate = false;
-    h.input.app_evaluates = true;
-    h.input.states["sr_land_done"] = 5;
-    h.frame();
-    CHECK_MESSAGE(h.backend.shows("Scanning 5 of 13 up-down shifts"), h.backend.all_texts());
-    h.input.states["sr_land_done"] = 13;
-    h.frame();
-    CHECK_MESSAGE(h.backend.shows("The app window shows this result."), h.backend.all_texts());
-    CHECK_FALSE(h.backend.shows("Read-only"));
-    CHECK(h.sent.empty());
-    CHECK(h.input.states["sr_land_done"] == 13);
+TEST_CASE("landscape: a window that cannot evaluate draws the result and the progress of the window that can") {
+    Harness app, page;
+    app.input.run = page.input.run = "first";
+    page.input.can_evaluate = false;
+    page.input.app_evaluates = true;
+    // The page has no reply. It has the states of the app window only.
+    const auto same = [&] {
+        app.frame();
+        page.input.states = app.input.states;
+        page.frame();
+        CHECK(page.last.commands.empty());
+        CHECK_MESSAGE(page.backend.texts == app.backend.texts, page.backend.all_texts() << " and " << app.backend.all_texts());
+        CHECK(page.backend.bars == app.backend.bars);
+        CHECK(page.backend.fills == app.backend.fills);
+        CHECK(page.backend.fill_colors == app.backend.fill_colors);
+        CHECK(page.backend.outlines == app.backend.outlines);
+        CHECK(page.backend.digit == app.backend.digit);
+    };
+    same();
+    CHECK(page.backend.shows("Scanning 0 of 13 up-down shifts"));
+    app.answer_last(7);
+    same();
+    CHECK(page.backend.shows("Scanning 7 of 13 up-down shifts"));
+    app.answer_last(7);
+    for (const int color : {1, 2, 3}) {
+        for (const double shift : {0.0, 1.5}) {
+            app.input.states.update({{"sr_color", color}, {"sr_dx", shift}, {"sr_angle", 10}});
+            same();
+            CHECK(page.backend.shows("wrong 55 of 775 grid points  step 7"));
+            CHECK(page.backend.shows(shift > 0 ? "predicted 5 (wrong)" : "predicted 3"));
+        }
+    }
+
+    // The result stays while the next one computes.
+    app.input.cursor.latest = 6;
+    app.frame();
+    app.answer_last(8);
+    same();
+    CHECK(page.backend.shows("7/13"));
+    CHECK(page.backend.shows("step 7"));
+    app.answer_last(8);
+    same();
+    CHECK(page.backend.shows("step 8"));
+
+    // Another digit in the page gets its result from the app window.
+    app.input.states["probe_digit"] = 70;
+    same();
+    app.frame();
+    app.answer_last(9);
+    app.answer_last(9);
+    same();
+    CHECK(page.backend.shows("Digit 70"));
+
+    // Every client can write a state. A record of another form changes nothing and stops no panel.
+    const auto kept = page.input.states;
+    for (const char* text : {"", "x", "1 512 3 7 7", "1 0 3 7"}) {
+        page.input.states = kept;
+        page.input.states["sr_land"][1] = text;
+        page.frame();
+        CHECK(page.backend.shows("Digit 70"));
+    }
+    page.input.states = kept;
+    page.input.states["sr_land"][1] = "1 0 3 7 7";
+    page.input.states["sr_land"][100] = "x";
+    page.frame();
+    CHECK(page.backend.shows("Digit 70"));
+
+    // The result belongs to its run.
+    page.input.states = kept;
+    page.input.run = "second";
+    page.frame();
+    CHECK_FALSE(page.backend.shows("of 775 grid points"));
 }
 
-TEST_CASE("landscape: a panel that cannot evaluate draws the stored volume of its source and notes that evaluation is unavailable") {
-    Harness h;
-    h.input.can_evaluate = false;
-    // One whole volume (the natural digit and 13 by 13 by 31 transforms), as a stored reply or a served fixture holds it.
-    caliper_ui::UiCommandCall whole;
-    whole.args = nlohmann::json{{"tag", 9}, {"expand", {{"affine", {{"dy", std::vector<double>(13, 0.0)}}}}}};
-    h.input.tensors["eval_reply"] = h.reply(whole, 7);
-    h.frame();
-    h.frame();
-    CHECK(h.sent.empty());
-    CHECK(h.backend.shows("wrong 55 of 775 grid points"));
-    CHECK(h.backend.shows("step 7"));
-    CHECK(h.backend.shows("Read-only view: model evaluation is unavailable."));
-    CHECK_FALSE(h.backend.shows("View Loading"));
-    CHECK(h.backend.digit_images == 1);
+TEST_CASE("landscape: a window that starts to evaluate shows the stored result until its own is complete") {
+    Harness app, page;
+    page.input.can_evaluate = false;
+    page.input.app_evaluates = true;
+    app.complete({7, 7});
+    page.input.states = app.input.states;
+    page.frame();
+    page.input.can_evaluate = true;
+    page.input.app_evaluates = false;
+    page.input.cursor.live = false;
+    page.frame();
+    CHECK(page.backend.shows("wrong 55 of 775 grid points  step 7"));
+    REQUIRE(page.sent.size() == 1);
+    CHECK(page.input.states["sr_land"] == app.input.states["sr_land"]);
+    page.answer_last(8);
+    page.answer_last(8);
+    CHECK(page.backend.shows("step 8"));
+    CHECK(page.input.states["sr_land"] != app.input.states["sr_land"]);
+}
+
+TEST_CASE("landscape: a read-only view draws the stored result and notes that evaluation is unavailable") {
+    Harness app, view;
+    app.complete({7, 7});
+    view.input.can_evaluate = false;
+    view.input.states = app.input.states;
+    view.frame();
+    CHECK(view.sent.empty());
+    CHECK(view.backend.shows("wrong 55 of 775 grid points"));
+    CHECK(view.backend.shows("Read-only view: model evaluation is unavailable."));
+    CHECK_FALSE(view.backend.shows("View Loading"));
+    CHECK(view.backend.digit_images == 1);
 }
 
 TEST_CASE("landscape: a read-only view sends nothing") {

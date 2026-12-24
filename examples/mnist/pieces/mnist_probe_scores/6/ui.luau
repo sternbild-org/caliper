@@ -39,7 +39,7 @@ local last_run_state: string? = nil
 local last_run = ""
 local detached = false -- a run was attached and is gone (run state nil after it was not)
 local next_tag = math.random(1, TAG_MAX)
-local rescan_wanted = false
+local scan_seq = 0 -- the presses of Rescan that the newest scan answers
 local normalized_digits: { [number]: buffer } = {}
 local fill_image: buffer? = nil
 local last_digits = 0
@@ -208,7 +208,7 @@ end
 
 -- One scan is in flight at a time. A scan starts when the model has a newer step than the shown scan, with the
 -- newest step at that moment, and it never clears the shown scan.
-local function scan_update(count: number, model_step: number, viewer_only: boolean): ()
+local function scan_update(count: number, model_step: number, rescan_seq: number, viewer_only: boolean): ()
 	scan_receive()
 	local current = scan
 	if current and current.nextreq > #current.reqs then
@@ -221,48 +221,30 @@ local function scan_update(count: number, model_step: number, viewer_only: boole
 	end
 	if scan == nil and pending == nil then
 		local held = shown
-		if held == nil or model_step > held.step_hi or rescan_wanted then
+		if held == nil or model_step > held.step_hi or rescan_seq ~= scan_seq then
 			scan = new_scan(count)
+			scan_seq = rescan_seq
 		end
-		rescan_wanted = false
 	end
 	if scan and not pending then
 		scan_send()
 	end
 end
 
--- A stored scan: a panel that cannot evaluate measures the reply that its source holds, when that reply is one
--- whole scan (every digit with its nine shifts). It is read once for each reply.
-local stored_key = ""
-local function take_stored_scan(count: number): ()
-	local reply = sources.tensor("eval_reply")
-	if reply == nil or reply.truncated then
+-- One state holds the shown scan, thus a window that cannot evaluate shows the same measures. It is a list of two
+-- texts: the run, then the digits, Top-1 Change, Consistency and the two steps. Every client can write a state, thus
+-- a record of another form changes nothing.
+local function take_stored_scan(run: string): ()
+	local record: any = state.get("sr_scan")
+	if type(record) ~= "table" or #record ~= 2 or record[1] ~= run then
 		return
 	end
-	local key = string.format("%d:%d", count, reply.generation or 0)
-	if key == stored_key then
-		return
+	local v = string.split(record[2], " ")
+	local digits, top1, consistency = tonumber(v[1]), tonumber(v[2]), tonumber(v[3])
+	local step_lo, step_hi = tonumber(v[4]), tonumber(v[5])
+	if digits and top1 and consistency and step_lo and step_hi then
+		shown = { step_lo = step_lo, step_hi = step_hi, digits = digits, top1 = top1, consistency = consistency }
 	end
-	stored_key = key
-	local rows = count * 9
-	local v = reply.values
-	if #reply.shape ~= 2 or reply.shape[1] ~= rows or reply.shape[2] ~= REPLY_COLS or #v ~= rows * REPLY_COLS then
-		return
-	end
-	local all_scores: { { number } } = {}
-	for row = 0, rows - 1 do
-		local p = table.create(10, 0.0)
-		for c = 1, 10 do
-			local logp = v[row * REPLY_COLS + 2 + c]
-			if logp ~= logp or logp == math.huge or logp == -math.huge then
-				return
-			end
-			p[c] = math.exp(logp)
-		end
-		all_scores[row + 1] = p
-	end
-	local n, top1, consistency = measure_scan(all_scores, count)
-	shown = { step_lo = v[2], step_hi = v[2], digits = n, top1 = top1, consistency = consistency }
 end
 
 -- One request of the grid pass: the digit of the pass with the affine expansion of the grid. The request gets its
@@ -411,7 +393,7 @@ return {
 		local cur = cursor.get()
 		local model_step = if cur.live then math.max(ctx.step or -1, cur.latest) else cur.latest
 		if count ~= last_digits then
-			last_digits, scan, shown, pending, rescan_wanted = count, nil, nil, nil, false
+			last_digits, scan, shown, pending = count, nil, nil, nil
 		end
 		-- A result belongs to a run, thus the measures and the grid pass of another run go.
 		local run = ctx.run or ""
@@ -419,7 +401,6 @@ return {
 			last_run = run
 			scan, shown, pending, grid_pass = nil, nil, nil, nil
 			grid_step, grid_value, grid_done_step = -1, -1.0, -1
-			stored_key = ""
 		end
 		-- A request gets no reply when the run detaches (run state nil) or before the script of a new attachment
 		-- sends its controls (run state none). Those facts end the scan in flight, as a front end of the Jupyter
@@ -439,7 +420,8 @@ return {
 		end
 		-- Nothing is sent until a script that can answer is there. A host that evaluates with no run at all never had
 		-- a run state and sends as usual.
-		scan_update(count, model_step, not ctx.can_evaluate or detached or run_state == "none")
+		local rescan_seq = state_typed.int("rescan_seq", 0)
+		scan_update(count, model_step, rescan_seq, not ctx.can_evaluate or detached or run_state == "none")
 		grid_update(ctx.run_state, ctx.can_evaluate, count, cur.latest, labels)
 		-- Every frame writes the newest result of this run, so that a frame whose writes the host drops while it holds
 		-- the panel loses nothing. The run comes after the values, thus an old value never shows with a new run. A
@@ -450,8 +432,8 @@ return {
 			state.set("sr_grid_value", grid_value)
 			state.set("sr_grid_run", if grid_value >= 0 then run else "")
 		end
-		if shown == nil and not ctx.can_evaluate then
-			take_stored_scan(count)
+		if not ctx.can_evaluate then
+			take_stored_scan(run)
 		end
 		-- Only a window that evaluates writes the results of the scan. A window without a scan would replace them.
 		if ctx.can_evaluate then
@@ -462,6 +444,17 @@ return {
 			-- The steps of the shown scan, the same numbers as its label.
 			state.set("sr_scan_step_lo", if held_scan then held_scan.step_lo else -1)
 			state.set("sr_scan_step_hi", if held_scan then held_scan.step_hi else -1)
+			local record: any = state.get("sr_scan")
+			if held_scan then
+				state.set("sr_scan", { run, string.format("%d %.17g %.17g %d %d", held_scan.digits, held_scan.top1, held_scan.consistency, held_scan.step_lo, held_scan.step_hi) })
+			elseif type(record) == "table" and #record > 0 and record[1] ~= run then
+				state.set("sr_scan", {})
+			end
+			-- The digits that the scan and the grid pass in flight have, or -1. The grid pass writes one value for each
+			-- page of digits and not for each digit, because each value is an event of the session.
+			local building, pass = scan, grid_pass
+			state.set("sr_scan_done", if building then math.floor(building.done / 9) else -1)
+			state.set("sr_grid_done", if pass then pass.digit - pass.digit % PAGE_DIGITS else -1)
 		end
 
 		local digit = state_typed.int("probe_digit", 0)
@@ -589,19 +582,20 @@ return {
 				grid, shown_grid_step = -1, -1
 			end
 			local shown_grid_digits = if last_digits > 0 then last_digits else count
-			local running_grid = grid_pass
+			local pass = grid_pass
+			local grid_done = if pass ~= nil then pass.digit elseif ctx.app_evaluates then state_typed.int("sr_grid_done", -1) else -1
 			if grid >= 0 then
 				ui.text(if shown_grid_step >= 0
 					then string.format("Grid: %.1f%% at step %d", grid * 100, shown_grid_step)
 					else string.format("Grid: %.1f%%", grid * 100))
-				if running_grid ~= nil then
-					ui.text_muted(string.format("Updating: %d of %d digits", running_grid.digit, count))
+				if grid_done >= 0 then
+					ui.text_muted(string.format("Updating: %d of %d digits", grid_done, count))
 				else
 					ui.text_muted(string.format("%d of %d digits wrong at some point", math.floor((1 - grid) * shown_grid_digits + 0.5), shown_grid_digits))
 				end
-			elseif running_grid ~= nil then
+			elseif grid_done >= 0 then
 				-- The first grid pass before any complete grid accuracy exists: its real progress in whole digits.
-				progress(running_grid.digit, count, "digits on the grid")
+				progress(grid_done, count, "digits on the grid")
 			else
 				-- Before the first pass the grid's second row says when the value comes.
 				ui.text(accuracy_line("Grid", -1))
@@ -612,21 +606,20 @@ return {
 			ui.text_muted("Shift Measures")
 			local held = shown
 			local building = scan
+			local scan_done = if building ~= nil then math.floor(building.done / 9) elseif ctx.app_evaluates then state_typed.int("sr_scan_done", -1) else -1
 			if held then
 				ui.text(string.format("Top-1 Change: %.1f%%", held.top1 * 100))
 				ui.text(string.format("Consistency: %.1f%%", held.consistency * 100))
 				local label_text = if held.step_lo == held.step_hi then string.format("Shifts scanned at step %d.", held.step_hi) else string.format("Shifts scanned at steps %d to %d.", held.step_lo, held.step_hi)
-				if building ~= nil and ctx.can_evaluate then
-					label_text = string.format("%s (%d/%d)", label_text, math.floor(building.done / 9), count)
+				if scan_done >= 0 then
+					label_text = string.format("%s (%d/%d)", label_text, scan_done, count)
 				end
 				ui.text_muted(label_text)
-			elseif ctx.app_evaluates then
-				ui.text_muted("The app window shows this result.")
-			elseif not ctx.can_evaluate then
+			elseif not evaluated then
 				ui.text_muted("Read-only view: model evaluation is unavailable.")
 			else
 				-- The first scan of the one-pixel shifts: its real progress in whole digits.
-				progress(if building then math.floor(building.done / 9) else 0, count, "digits")
+				progress(math.max(0, scan_done), count, "digits")
 			end
 		end)
 		ui.area("shift_right", 0.5, band2_y, 0.5, band2_h, SCROLL, function()
@@ -634,9 +627,12 @@ return {
 			ui.text_muted("Consistency: all 81 shift pairs.")
 			ui.text_muted("Azulay & Weiss (JMLR 2019);")
 			ui.text_muted("Zhang (ICML 2019)")
-			if ui.small_button("Rescan") then
-				rescan_wanted = true
-			end
+			-- The press is a state, thus the window that evaluates starts the scan for a press in any window.
+			ui.disabled(not evaluated, function()
+				if ui.small_button("Rescan") then
+					state.set("rescan_seq", rescan_seq + 1)
+				end
+			end)
 		end)
 	end,
 }
