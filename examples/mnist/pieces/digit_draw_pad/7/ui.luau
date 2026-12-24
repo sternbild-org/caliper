@@ -19,7 +19,6 @@ type StrokeProps = {
     request_full: boolean,
     connected: boolean,
     square: number,
-    submitted: number,
     updating: boolean,
     missing: boolean,
 }
@@ -224,14 +223,6 @@ local function result_scores(result: TensorData?): { number }?
         scores[c] = prob
     end
     return scores
-end
-
--- A browser page shows a result without a count, because only the app window sends evaluations.
-local function evaluation_label(count: number?, step: number?): string
-    local parts = {}
-    if count ~= nil then table.insert(parts, string.format("evaluations %d", count)) end
-    if step ~= nil and step >= 0 then table.insert(parts, string.format("Step %d", step)) end
-    return table.concat(parts, "   ")
 end
 
 return {
@@ -513,10 +504,14 @@ return {
 
         ui.text("Probabilities")
         local step: number? = if probs then sources.tensor_step("eval_result") else nil
-        local evaluations = evaluation_label(if pen then pen.submitted else nil, step)
-        if evaluations ~= "" then
-            ui.same_line()
-            ui.text_muted(evaluations)
+        if step ~= nil and step >= 0 then
+            -- The step tells which weights gave the result. A narrow panel gives it its own line, because the edge of
+            -- the panel can cut a digit.
+            local label = string.format("Step %d", step)
+            if ui.text_width("Probabilities") + theme.space_2 + ui.text_width(label) <= avail_w then
+                ui.same_line(0, theme.space_2)
+            end
+            ui.text_muted(label)
         end
         if missing and probs then ui.text_muted(NO_RESULT) end
 

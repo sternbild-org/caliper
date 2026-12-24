@@ -7625,6 +7625,7 @@ TEST_CASE("ui_piece: Digit Canvas names what it waits for") {
         int marks = 0;
         float width = 320;
         std::pair<float, float> avail_size() override { return {width, 620.0f}; }
+        void same_line(float, float) override { calls.push_back({"same_line"}); }
         void progress_bar(float, std::optional<std::string_view> text) override {
             if (text) labels.emplace_back(*text);
         }
@@ -7638,7 +7639,7 @@ TEST_CASE("ui_piece: Digit Canvas names what it waits for") {
     input.cursor.live = true;
     auto draw = [&](float ink, bool connected) {
         input.props["stroke"] = {{"epoch", 1}, {"revision", ink > 0 ? 1 : 0}, {"gesture", 0}, {"square", 6},
-                                 {"submitted", 0}, {"pixels", std::vector<float>(784, ink)}, {"request_full", false},
+                                 {"submitted", 34}, {"pixels", std::vector<float>(784, ink)}, {"request_full", false},
                                  {"connected", connected}, {"updating", false}, {"missing", false}};
         backend.labels.clear();
         backend.marks = 0;
@@ -7663,29 +7664,40 @@ TEST_CASE("ui_piece: Digit Canvas names what it waits for") {
     CHECK(draw(1, true) == States{"Waiting for a result", "Waiting for probabilities"});
     CHECK(backend.marks == 1);
 
+    // The texts from the title of the probabilities on. A "+" is a text on the line of the text before it.
+    const auto probabilities = [&] {
+        std::string shown;
+        for (std::size_t i = 0; i < backend.calls.size(); ++i) {
+            const auto& call = backend.calls[i];
+            if (call.kind != "text" || (shown.empty() && call.label != "Probabilities")) continue;
+            shown += (shown.empty() ? "" : backend.calls[i - 1].kind == "same_line" ? "+" : "|") + call.label;
+        }
+        return shown;
+    };
+    backend.calls.clear();
+    (void)draw(1, true);
+    CHECK(probabilities() == "Probabilities");
+
     std::vector<double> result(795, 0.0);
     result[0] = 12;
     result[785 + 7] = 1.0;
     input.tensors["eval_result"] = {{1, 795}, "f32", result};
     set_evaluation_id(input, "eval_result", std::string(32, 'a'), {}, 12);
-    CHECK(draw(1, true).empty());
-    CHECK(std::count_if(backend.calls.begin(), backend.calls.end(), [](const auto& call) {
-        return call.kind == "text" && call.label == "evaluations 0   Step 12";
-    }) == 1);
+    for (const float width : {144.0f, 160.0f, 320.0f}) {
+        CAPTURE(width);
+        backend.width = width;
+        backend.calls.clear();
+        CHECK(draw(1, true).empty());
+        CHECK(probabilities() == (width < 188 ? "Probabilities|Step 12" : "Probabilities+Step 12"));
+    }
 
-    // A browser page has the result and no count.
+    // A browser page has no pen, and it shows the same line.
     input.can_evaluate = false;
     input.props.erase("stroke");
     backend.calls.clear();
     ++input.frame;
     REQUIRE(vm.frame(input, backend).ok());
-    const auto counter = [&](const std::string& text) {
-        return std::count_if(backend.calls.begin(), backend.calls.end(), [&](const auto& call) {
-            return call.kind == "text" && call.label.rfind(text, 0) == 0;
-        });
-    };
-    CHECK(counter("Step 12") == 1);
-    CHECK(counter("evaluations") == 0);
+    CHECK(probabilities() == "Probabilities+Step 12");
 }
 
 TEST_CASE("ui_piece: dense_layer_response resets fc2 flow card to p 0% after Clear") {
