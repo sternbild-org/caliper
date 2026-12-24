@@ -42,7 +42,7 @@ The entry point in `src/app/main.cpp` dispatches Caliper CLI in `src/cli/` and s
 | `src/runtime/catalog_providers/` | `caliper_catalog_providers` | Live views, OS feeds and metrics |
 | `src/runtime/blueprint_runtime/` | `caliper_blueprint_runtime`, `caliper-blueprint-shot` | Native blueprint pages and captures |
 | `src/runtime/interface_engine/` | `caliper_ui_vm`, `caliper_ui_vector`, `caliper_ui_imgui` | Luau pieces and draw commands |
-| `src/runtime/ui/` | `caliper_sternbild_ui` | Theme, fonts, dock layout and shared marks |
+| `src/runtime/ui/` | `caliper_sternbild_ui` | Theme, fonts, dock layout, shared marks and the tab row of a window |
 | `src/runtime/loading/` | `caliper`, `caliper_blueprint_runtime`, `caliper_page_runtime` | Load progress, run status and page covers |
 | `src/cli/` | `caliper_cli_setup`, `caliper` | Command line, setup and demos |
 | `src/app/application/` | `caliper` | Class declaration, method definitions and shared helpers for `CaliperApp` |

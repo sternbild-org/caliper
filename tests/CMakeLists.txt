@@ -309,7 +309,8 @@ add_executable(caliper_ui_tests
     interface/interface_engine/test_probe_scan.cpp
     interface/interface_engine/test_spatial_robustness.cpp
     interface/interface_engine/test_robustness_chart.cpp
-    ../src/runtime/ui/tests/test_sternbild_fonts.cpp)
+    ../src/runtime/ui/tests/test_sternbild_fonts.cpp
+    ../src/runtime/ui/tests/test_window_bars.cpp)
 target_compile_definitions(caliper_ui_tests PRIVATE CALIPER_TEST_SOURCE_ROOT="${CMAKE_SOURCE_DIR}")
 target_link_libraries(caliper_ui_tests PRIVATE caliper_ui_imgui caliper_sternbild_ui Luau.VM doctest::doctest
     tomlplusplus::tomlplusplus)

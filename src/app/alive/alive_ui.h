@@ -16,9 +16,6 @@
 
 namespace caliper_alive {
 
-// Zoom scale derived from the current ImGui UI font size relative to Sternbild's base UI size.
-float ui_scale();
-
 // 1. Status-bar heartbeat: Sternbild live diamond (filled teal when running/stepping,
 //    subtle 1 px outer halo only while pulse > 0, outlined teal when starting,
 //    outlined secondary when still) followed by tabular summary text. Clickable so
@@ -35,19 +32,7 @@ ImRect draw_view_freshness_in_header(ImDrawList* dl,
                                      float right_pad = 10.0f);
 ImRect draw_view_freshness_inline(const ViewFreshness& fresh);
 
-// 3. Instrument tab activity marks: small filled teal unread dot (5 px) when hidden
-//    and updated, plus honest warning diamond for lost snapshots with hover tooltip,
-//    placed tight against the tab label.
-float tab_activity_marks_width(const TabMark& mark, float scale = 0.0f);
-void draw_tab_activity_marks_after_label(ImDrawList* dl,
-                                         const ImRect& tab_rect,
-                                         float label_end_x,
-                                         const TabMark& mark,
-                                         float scale = 0.0f);
-void draw_tab_activity_marks_after_label(const ImRect& tab_rect,
-                                         float label_end_x,
-                                         const TabActivityState& state,
-                                         float scale = 1.0f);
+// 3. An instrument tab with the marks of its activity (caliper_ui::draw_tab_marks), and the lost snapshots in a tooltip.
 ImRect draw_instrument_tab_item(const char* id,
                                 const char* label,
                                 const TabMark& mark,

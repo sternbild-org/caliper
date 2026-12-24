@@ -729,7 +729,8 @@ endif()
 add_library(caliper_sternbild_ui STATIC
     src/app/shell/desktop_settings.cpp
     src/runtime/ui/sternbild_theme.cpp
-    src/runtime/ui/sternbild_fonts.cpp)
+    src/runtime/ui/sternbild_fonts.cpp
+    src/runtime/ui/window_bars.cpp)
 target_include_directories(caliper_sternbild_ui PUBLIC ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(caliper_sternbild_ui PUBLIC caliper::ui_stack caliper_app_paths sternbild::tokens)
 target_link_libraries(caliper_sternbild_ui PRIVATE caliper_net caliper_workspace_files)

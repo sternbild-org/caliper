@@ -8,6 +8,7 @@
 #include "compute/live/live_source.h"
 #include "runtime/ui/sternbild_fonts.h"
 #include "runtime/ui/sternbild_theme.h"
+#include "runtime/ui/window_bars.h"
 
 #include <imgui.h>
 #include <imgui_internal.h>
@@ -766,7 +767,8 @@ void render_tab_activity(const ImRect& area, std::vector<std::string>* labels) {
                     rows[i].mark->has_snapshot_loss ? sternbild::col::warning : sternbild::col::secondary,
                     rows[i].status);
         ImGui::PopFont();
-        draw_tab_activity_marks_after_label(dl, rbox, name_x + name_w, *rows[i].mark, 1.0f);
+        caliper_ui::draw_tab_marks(dl, rbox, name_x + name_w,
+                                   {!rows[i].mark->is_active && rows[i].mark->has_unread_data, rows[i].mark->has_snapshot_loss});
         ry += 44.0f;
     }
 

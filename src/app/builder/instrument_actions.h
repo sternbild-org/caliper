@@ -35,6 +35,7 @@ public:
     // project tab's menu: Open as Copy asks "Save changes to <name>?" first,
     // the others open their dialog (draw()).
     void act(LandingScreen::FileAction action, const std::string& id, SavePrompt& prompt);
+    void act(caliper_ui::TabAction action, const std::string& id, SavePrompt& prompt);
     // The workspace's saved instruments with their marks, as last read (one
     // list is started when none was read yet); null before the first list or
     // when it did not read.

@@ -1,0 +1,204 @@
+#include "runtime/ui/window_bars.h"
+
+#include "runtime/ui/control_press.h"
+#include "runtime/ui/sternbild_fonts.h"
+#include "runtime/ui/sternbild_theme.h"
+
+#include <imgui.h>
+
+#include <algorithm>
+#include <cmath>
+
+namespace caliper_ui {
+
+namespace {
+
+constexpr const char* kOriginalNote = "Original. Make a copy to rename or remove it.";
+
+ImRect last_item() { return {ImGui::GetItemRectMin(), ImGui::GetItemRectMax()}; }
+
+// The sizes of the marks at text scale 1, in pixels.
+struct MarkSizes {
+    float gap, dot, diamond;   // the space before a mark, and the half sizes
+
+    MarkSizes() {
+        const float scale = sternbild::ui_scale();
+        gap = std::round(5.0f * scale);
+        dot = std::max(2.0f, 2.5f * scale);
+        diamond = std::max(3.0f, std::round(3.5f * scale));
+    }
+};
+
+void loss_tooltip(const std::string& loss) {
+    if (loss.empty() || !ImGui::BeginItemTooltip()) return;
+    ImGui::PushFont(sternbild::fonts().ui, sternbild::font_size::ui_small);
+    ImGui::PushStyleColor(ImGuiCol_Text, sternbild::col::warning);
+    ImGui::TextUnformatted(loss.data(), loss.data() + loss.size());
+    ImGui::PopStyleColor();
+    ImGui::PopFont();
+    ImGui::EndTooltip();
+}
+
+// The menu of a tab. Each item opens a dialog or asks first, thus each ends with an ellipsis, and Remove stands apart
+// (macOS menus: Finder, Xcode).
+void draw_tab_menu(const WindowTab& tab, TabRowRequest& request, BarItems& items) {
+    const auto item = [&](const char* text, const char* name, TabAction action) {
+        const std::string control = std::string("tab-menu:") + name;
+        if (ControlPress::item(control, text, [](auto id) { return ImGui::MenuItem(id); })) {
+            request.action = action;
+            request.action_id = tab.id;
+        }
+        items[control] = last_item();
+    };
+    item("Open as Copy\xe2\x80\xa6", "open-copy", TabAction::open_copy);
+    item("Duplicate\xe2\x80\xa6", "duplicate", TabAction::duplicate);
+    if (!tab.read_only) {
+        item("Rename\xe2\x80\xa6", "rename", TabAction::rename);
+        ImGui::Separator();
+        item("Remove\xe2\x80\xa6", "remove", TabAction::remove);
+    }
+    sternbild::menu_end();
+}
+
+}  // namespace
+
+float tab_marks_width(const TabMarks& marks) {
+    const MarkSizes size;
+    return (marks.unread ? size.gap + std::ceil(2.0f * size.dot) : 0.0f) +
+           (marks.loss ? size.gap + std::ceil(2.0f * size.diamond) : 0.0f);
+}
+
+void draw_tab_marks(ImDrawList* dl, const ImRect& tab, float label_end_x, const TabMarks& marks) {
+    if (!marks.any() || tab.GetWidth() <= 0.0f || tab.GetHeight() <= 0.0f) return;
+    const MarkSizes size;
+    const float cy = std::floor((tab.Min.y + tab.Max.y) * 0.5f) + 0.5f;
+    float x = std::floor(label_end_x) + size.gap;
+    dl->PushClipRect(tab.Min, tab.Max, true);
+    if (marks.unread) {
+        const float cx = std::floor(x + size.dot) + 0.5f;
+        dl->AddCircleFilled(ImVec2(cx, cy), size.dot, ImGui::GetColorU32(sternbild::col::live_mark), 12);
+        x = cx + size.dot + size.gap;
+    }
+    if (marks.loss) {
+        const float cx = std::floor(x + size.diamond) + 0.5f;
+        sternbild::diamond(dl, ImVec2(cx, cy), size.diamond, ImGui::GetColorU32(sternbild::col::warning), true);
+    }
+    dl->PopClipRect();
+}
+
+std::string TabRow::marks(const std::string& id) const {
+    const auto it = marks_.find(id);
+    return it == marks_.end() ? std::string() : it->second;
+}
+
+TabRowRequest TabRow::draw(const TabRowInput& in, BarItems& items) {
+    marks_.clear();
+    hovered_item_.clear();
+    layout_pending_ = false;
+    // A project with one instrument shows its tab too, as JetBrains, VS Code
+    // and Xcode show a single editor tab, thus the plus is always at hand.
+    if (in.tabs.empty()) {
+        last_ids_.clear();
+        return {};
+    }
+    TabRowRequest request;
+    std::string target, visible;
+    // ImGui selects a tab on a right click, to mark the target of its menu. The
+    // menu does not open the instrument (the tab menu of VS Code acts on its tab
+    // and leaves the editor that shows), thus the row goes back to the
+    // current tab after it.
+    bool menu_click = false;
+    const bool order_changed = !std::equal(in.tabs.begin(), in.tabs.end(), last_ids_.begin(), last_ids_.end(),
+                                           [](const WindowTab& tab, const std::string& id) { return tab.id == id; });
+    if (order_changed || in.current != last_current_) sync_selection_ = true;
+    last_current_ = in.current;
+    sternbild::control_bar_begin();
+    if (ImGui::IsWindowAppearing()) sync_selection_ = true;
+    // The overline marks the visible tab. The row scrolls when tabs overflow.
+    if (ImGui::BeginTabBar("Project instruments", ImGuiTabBarFlags_FittingPolicyScroll |
+                                                      ImGuiTabBarFlags_DrawSelectedOverline)) {
+        // Keep the current tab and its title legible while a load disables the row.
+        constexpr float kDisabledTabAlpha = 0.75f;
+        ImGui::PushStyleVar(ImGuiStyleVar_DisabledAlpha, kDisabledTabAlpha);
+        if (order_changed) {
+            // ImGui retains the old layout when a title change moves an existing tab.
+            auto* bar = ImGui::GetCurrentContext()->CurrentTabBar;
+            while (!bar->Tabs.empty()) ImGui::TabBarRemoveTab(bar, bar->Tabs.back().ID);
+            last_ids_.clear();
+            for (const auto& tab : in.tabs) last_ids_.push_back(tab.id);
+        }
+        for (const auto& tab : in.tabs) {
+            const bool selected = tab.id == in.current;
+            const bool enabled = tab.available && !in.busy;
+            std::string marks = tab.original ? "Original" : "";
+            if (tab.unsaved) marks += marks.empty() ? "unsaved" : " \xc2\xb7 unsaved";
+            marks_[tab.id] = marks;
+            const TabMarks shown{!selected && tab.unread, !tab.loss.empty()};
+            // The marks draw over spaces after the name. ImGui measures the name with them.
+            const std::string label = tab.name + (shown.unread && shown.loss ? "     " : shown.any() ? "   " : "") +
+                                      "###project-tab-" + tab.id;
+            if (selected) ImGui::PushStyleColor(ImGuiCol_TabHovered, sternbild::col::selection_surface);
+            ImGui::BeginDisabled(!enabled);
+            ImGuiTabItemFlags flags = selected && sync_selection_ ? ImGuiTabItemFlags_SetSelected : ImGuiTabItemFlags_None;
+            if (tab.unsaved) flags |= ImGuiTabItemFlags_UnsavedDocument;
+            if (ImGui::BeginTabItem(label.c_str(), nullptr, flags)) {
+                visible = tab.id;
+                ImGui::EndTabItem();
+            }
+            const bool clicked = pressed("tab:" + tab.id, ImGui::IsItemClicked());
+            if (enabled && ImGui::IsItemHovered(ImGuiHoveredFlags_NoNavOverride)) hovered_item_ = "tab:" + tab.id;
+            if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenBlockedByPopup) &&
+                (ImGui::IsMouseClicked(ImGuiMouseButton_Right) || ImGui::IsMouseReleased(ImGuiMouseButton_Right)))
+                menu_click = true;
+            ImGui::EndDisabled();
+            if (selected) ImGui::PopStyleColor();
+            const ImRect rect = last_item();
+            if (rect.GetWidth() > 0 && ImGui::IsItemVisible()) {
+                draw_tab_marks(ImGui::GetWindowDrawList(), rect,
+                               rect.Min.x + ImGui::GetStyle().FramePadding.x + ImGui::CalcTextSize(tab.name.c_str()).x, shown);
+                items["tab:" + tab.id] = rect;
+                if (selected) items["selected-tab:" + tab.id] = rect;
+            }
+            sternbild::item_help(nullptr, !tab.available ? tab.refusal.c_str() : tab.original ? kOriginalNote : nullptr);
+            if (tab.available) loss_tooltip(tab.loss);
+            if (in.file_actions) {
+                ImGui::PushID(tab.id.c_str());
+                if (pressed("tab-actions:" + tab.id, false, enabled)) ImGui::OpenPopup("##tab_menu");
+                if (enabled && ImGui::BeginPopupContextItem("##tab_menu")) {
+                    draw_tab_menu(tab, request, items);
+                    ImGui::EndPopup();
+                }
+                ImGui::PopID();
+            }
+            const bool picked_from_list = !sync_selection_ && visible == tab.id && !in.current.empty();
+            if (enabled && !selected && (clicked || picked_from_list)) target = tab.id;
+        }
+        // New Instrument at the end of the row (VS Code, JetBrains, Chrome).
+        if (in.new_instrument) {
+            ImGui::BeginDisabled(in.busy);
+            if (pressed("tab:new", ImGui::TabItemButton("+", ImGuiTabItemFlags_Trailing | ImGuiTabItemFlags_NoTooltip)))
+                request.new_instrument = true;
+            if (!in.busy && ImGui::IsItemHovered(ImGuiHoveredFlags_NoNavOverride)) hovered_item_ = "tab:new";
+            ImGui::EndDisabled();
+#ifdef __APPLE__
+            sternbild::item_help(in.busy ? nullptr : "F3", "New Instrument");
+#else
+            sternbild::item_help(nullptr, "New Instrument");
+#endif
+            items["tab:new"] = last_item();
+        }
+        ImGui::PopStyleVar();
+        // ImGui lays out new tabs and applies queued selection at the next
+        // TabBarLayout. A scrolling row can still move their rectangles.
+        const auto& bar = *ImGui::GetCurrentContext()->CurrentTabBar;
+        layout_pending_ = bar.TabsAddedNew || bar.NextSelectedTabId || bar.ScrollingAnim != bar.ScrollingTarget;
+        ImGui::EndTabBar();
+    }
+    // Restore the displayed tab while the command or the save question is pending.
+    sync_selection_ = menu_click || !target.empty() || in.busy || (!in.current.empty() && visible != in.current);
+    sternbild::control_bar_end();
+    request.open = target;
+    return request;
+}
+
+}  // namespace caliper_ui

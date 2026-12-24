@@ -1642,7 +1642,7 @@ BlueprintPage::Result BlueprintPage::draw(AppSession& session, const char* rende
     if (prompt && !im.from_file) {
         const bool busy =
             prompt->waiting() || prompt->instruments.active() || im.request.valid() || im.tab_navigation.valid();
-        const ProjectTabs::Request tabs = prompt->instruments.tabs.draw(
+        const caliper_ui::TabRowRequest tabs = prompt->instruments.tabs.draw(
             im.instrument_id, busy, im.items, prompt->instruments.saved_rows(session), im.has_blueprint && im.dirty,
             (bool)im.new_instrument);
         im.clicked_tab = tabs.open;

@@ -3,6 +3,7 @@
 
 #include "runtime/ui/sternbild_fonts.h"
 #include "runtime/ui/sternbild_theme.h"
+#include "runtime/ui/window_bars.h"
 
 #include <algorithm>
 #include <cmath>
@@ -187,7 +188,7 @@ ImRect draw_square_status_plate(const char* id_salt,
     ImGuiWindow* window = ImGui::GetCurrentWindow();
     if (!window || window->SkipItems) return ImRect();
 
-    const float scale = ui_scale();
+    const float scale = sternbild::ui_scale();
     ImFont* face = mono_label ? sternbild::fonts().mono : sternbild::fonts().ui;
     const MeasuredText mt = measure_text(face, sternbild::font_size::ui_small, label_text);
 
@@ -619,14 +620,6 @@ ImRect draw_launch_details_dropdown_window(const ImVec2& pos,
 
 }  // namespace
 
-float ui_scale() {
-    ImGui::PushFont(sternbild::fonts().ui, sternbild::font_size::ui);
-    const float current_size = ImGui::GetFontSize();
-    ImGui::PopFont();
-    const float base = sternbild::font_size::ui > 0.0f ? sternbild::font_size::ui : 15.0f;
-    return std::max(0.5f, current_size / base);
-}
-
 ImRect draw_status_heartbeat(const HeartbeatSnapshot& snap,
                              bool* out_clicked,
                              bool has_launch_log) {
@@ -634,7 +627,7 @@ ImRect draw_status_heartbeat(const HeartbeatSnapshot& snap,
     ImGuiWindow* window = ImGui::GetCurrentWindow();
     if (!window || window->SkipItems) return ImRect();
 
-    const float scale = ui_scale();
+    const float scale = sternbild::ui_scale();
     const bool live_active = (snap.run_state == "running" || snap.run_state == "stepping");
     const bool starting = (snap.run_state == "starting");
     const bool disconnected = (snap.run_state == "disconnected");
@@ -724,7 +717,7 @@ ImRect draw_view_freshness_in_header(ImDrawList* dl,
     const FreshnessSegments segs = build_freshness_segments(fresh);
     if (segs.step_part.empty() && segs.age_suffix.empty()) return ImRect();
 
-    const float scale = ui_scale();
+    const float scale = sternbild::ui_scale();
     const MeasuredText step_mt =
         measure_text(sternbild::fonts().mono, sternbild::font_size::ui_small, segs.step_part);
     const MeasuredText age_mt =
@@ -788,58 +781,6 @@ ImRect draw_view_freshness_inline(const ViewFreshness& fresh) {
     return bb;
 }
 
-float tab_activity_marks_width(const TabMark& mark, float scale) {
-    const bool show_unread = !mark.is_active && mark.has_unread_data;
-    const bool show_loss = mark.has_snapshot_loss;
-    if (!show_unread && !show_loss) return 0.0f;
-
-    const float s = scale > 0.0f ? scale : ui_scale();
-    const float gap = std::round(5.0f * s);
-    const float dot_r = std::max(2.0f, 2.5f * s);
-    const float loss_half = std::max(3.0f, std::round(3.5f * s));
-    float w = 0.0f;
-    if (show_unread) w += gap + std::ceil(dot_r * 2.0f);
-    if (show_loss) w += gap + std::ceil(loss_half * 2.0f);
-    return w;
-}
-
-void draw_tab_activity_marks_after_label(ImDrawList* dl,
-                                         const ImRect& tab_rect,
-                                         float label_end_x,
-                                         const TabMark& mark,
-                                         float scale) {
-    if (!dl || tab_rect.GetWidth() <= 0.0f || tab_rect.GetHeight() <= 0.0f) return;
-    const bool show_unread = !mark.is_active && mark.has_unread_data;
-    const bool show_loss = mark.has_snapshot_loss;
-    if (!show_unread && !show_loss) return;
-
-    const float s = scale > 0.0f ? scale : ui_scale();
-    const float gap = std::round(5.0f * s);
-    const float cy = std::floor((tab_rect.Min.y + tab_rect.Max.y) * 0.5f) + 0.5f;
-    float x = std::floor(label_end_x) + gap;
-
-    dl->PushClipRect(tab_rect.Min, tab_rect.Max, true);
-    if (show_unread) {
-        const float dot_r = std::max(2.0f, 2.5f * s);
-        const float cx = std::floor(x + dot_r) + 0.5f;
-        dl->AddCircleFilled(ImVec2(cx, cy), dot_r, styled_col(sternbild::col::live_mark), 12);
-        x = cx + dot_r + gap;
-    }
-    if (show_loss) {
-        const float loss_half = std::max(3.0f, std::round(3.5f * s));
-        const float cx = std::floor(x + loss_half) + 0.5f;
-        sternbild::diamond(dl, ImVec2(cx, cy), loss_half, styled_col(sternbild::col::warning), true);
-    }
-    dl->PopClipRect();
-}
-
-void draw_tab_activity_marks_after_label(const ImRect& tab_rect,
-                                         float label_end_x,
-                                         const TabActivityState& state,
-                                         float scale) {
-    draw_tab_activity_marks_after_label(ImGui::GetWindowDrawList(), tab_rect, label_end_x, state, scale);
-}
-
 ImRect draw_instrument_tab_item(const char* id,
                                 const char* label,
                                 const TabMark& mark,
@@ -848,11 +789,12 @@ ImRect draw_instrument_tab_item(const char* id,
     ImGuiWindow* window = ImGui::GetCurrentWindow();
     if (!window || window->SkipItems) return ImRect();
 
-    const float scale = ui_scale();
+    const float scale = sternbild::ui_scale();
     const std::string_view text = label ? std::string_view(label) : std::string_view();
     const MeasuredText mt = measure_text(sternbild::fonts().ui, sternbild::font_size::ui_small, text);
 
-    const float marks_w = tab_activity_marks_width(mark, scale);
+    const caliper_ui::TabMarks marks{!mark.is_active && mark.has_unread_data, mark.has_snapshot_loss};
+    const float marks_w = caliper_ui::tab_marks_width(marks);
     const float pad_x = std::round(10.0f * scale);
     const float height = std::floor(std::max(mt.size.y + std::round(8.0f * scale),
                                              std::round(sternbild::metric::pane_header * scale)));
@@ -889,7 +831,7 @@ ImRect draw_instrument_tab_item(const char* id,
     const float label_x = bb.Min.x + pad_x;
     draw_text_sv(dl, mt.font, mt.font_size, ImVec2(label_x, bb.Min.y + text_y_off), label_col, text);
 
-    draw_tab_activity_marks_after_label(dl, bb, label_x + mt.size.x, mark, scale);
+    caliper_ui::draw_tab_marks(dl, bb, label_x + mt.size.x, marks);
 
     if (mark.has_snapshot_loss && !mark.loss_tooltip.empty()) {
         draw_tooltip_text(mark.loss_tooltip, sternbild::col::warning, false);
@@ -932,7 +874,7 @@ ImRect draw_launch_log(LaunchLog& log,
     ImGuiWindow* window = ImGui::GetCurrentWindow();
     if (!window || window->SkipItems) return ImRect();
 
-    const float scale = ui_scale();
+    const float scale = sternbild::ui_scale();
     const float avail_w = ImGui::GetContentRegionAvail().x;
     const float box_w = std::floor(width > 0.0f ? width : std::max(260.0f * scale, avail_w));
     const float bar_h = std::floor(std::round(28.0f * scale));
@@ -972,7 +914,7 @@ ImRect draw_launch_log_overlay(const ImRect& work_area,
     const bool show_dropdown = log.should_show_details_dropdown();
     if (!show_bar && !show_dropdown) return ImRect();
 
-    const float eff_scale = scale > 0.0f ? scale : ui_scale();
+    const float eff_scale = scale > 0.0f ? scale : sternbild::ui_scale();
     const float pad = std::round(12.0f * eff_scale);
     const float bar_h = std::floor(std::round(28.0f * eff_scale));
     const float max_w = std::max(1.0f, work_area.GetWidth() - 2.0f * pad);
@@ -1051,7 +993,7 @@ ImRect draw_view_loading_cover(const ImRect& view_rect,
     ImDrawList* dl = ImGui::GetWindowDrawList();
     if (!dl) return ImRect();
 
-    const float scale = ui_scale();
+    const float scale = sternbild::ui_scale();
     const ImRect rect(ImVec2(std::floor(view_rect.Min.x), std::floor(view_rect.Min.y)),
                       ImVec2(std::floor(view_rect.Max.x), std::floor(view_rect.Max.y)));
 

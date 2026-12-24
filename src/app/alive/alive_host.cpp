@@ -1113,28 +1113,6 @@ void AliveHost::draw_launch_log_overlay(const ImRect& work_area, std::map<std::s
     }
 }
 
-void AliveHost::draw_tab_marks(const ImRect& tab_rect,
-                               float label_end_x,
-                               std::string_view tab_id,
-                               bool is_selected) const {
-    if (!has_synced_) return;
-    const TabMark mark = tab_mark(tab_id, is_selected);
-    draw_tab_activity_marks_after_label(ImGui::GetWindowDrawList(), tab_rect, label_end_x, mark, 0.0f);
-}
-
-void AliveHost::draw_tab_loss_tooltip(std::string_view tab_id, bool is_selected) const {
-    if (!has_synced_) return;
-    const TabMark mark = tab_mark(tab_id, is_selected);
-    if (mark.has_snapshot_loss && !mark.loss_tooltip.empty() && ImGui::BeginItemTooltip()) {
-        ImGui::PushFont(sternbild::fonts().ui, sternbild::font_size::ui_small);
-        ImGui::PushStyleColor(ImGuiCol_Text, sternbild::col::warning);
-        ImGui::TextUnformatted(mark.loss_tooltip.data(), mark.loss_tooltip.data() + mark.loss_tooltip.size());
-        ImGui::PopStyleColor();
-        ImGui::PopFont();
-        ImGui::EndTooltip();
-    }
-}
-
 AliveHost& alive_host() {
     static AliveHost host;
     return host;
@@ -1158,14 +1136,6 @@ void draw_host_launch_log_overlay(const ImRect& work_area, std::map<std::string,
 
 TabMark host_tab_activity(std::string_view tab_id, bool is_selected) {
     return alive_host().tab_mark(tab_id, is_selected);
-}
-
-void draw_host_tab_marks(const ImRect& tab_rect, float label_end_x, std::string_view tab_id, bool is_selected) {
-    alive_host().draw_tab_marks(tab_rect, label_end_x, tab_id, is_selected);
-}
-
-void draw_host_tab_loss_tooltip(std::string_view tab_id, bool is_selected) {
-    alive_host().draw_tab_loss_tooltip(tab_id, is_selected);
 }
 
 }  // namespace caliper_alive

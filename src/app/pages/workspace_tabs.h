@@ -1,23 +1,10 @@
 #pragma once
-// ============================================================================
-// The open project's instrument tabs, at the top of its workspace page: one tab
-// per saved instrument of the workspace, in Projects' order (a demo's parts in
-// the demo's order), and a "+" at the strip's end for New Instrument, as the
-// tab strips of VS Code, JetBrains and Chrome end. A tab's right-click menu
-// holds the instrument's file actions, Open as Copy, Duplicate, Rename and
-// Remove, as JetBrains' editor tab menu holds Rename File and Xcode's
-// navigator menu holds Rename, Duplicate and Delete; a bundled original has no
-// Rename or Remove. A tab whose instrument has unsaved changes shows ImGui's
-// unsaved dot, as Xcode and VS Code mark a changed tab, and an original says
-// so in its tooltip.
-// ============================================================================
+// The open project's instrument tabs, at the top of its workspace page: one tab per saved instrument of the workspace, in
+// Projects' order (a demo's parts in the demo's order). caliper_ui::TabRow draws them.
 
 #include "app/pages/landing_screen.h"
+#include "runtime/ui/window_bars.h"
 
-#include <imgui_internal.h>
-
-#include <map>
-#include <optional>
 #include <string>
 #include <vector>
 
@@ -28,33 +15,21 @@ struct BuiltInDemo;
 
 class ProjectTabs {
 public:
-    // What a person asked for on the strip this frame.
-    struct Request {
-        std::string open;                                  // a tab to open
-        std::optional<LandingScreen::FileAction> action;   // a file action from a tab's menu ...
-        std::string action_id;                             // ... on this instrument
-        bool new_instrument = false;                       // the "+" at the strip's end
-    };
-
     void refresh(const InstrumentLoader& loader, const BuiltInDemo* demo);
-    // The strip, when the project has an instrument: `rows` are the saved
-    // instruments' marks (original, read-only), null while they load;
-    // `current_dirty` says that the open instrument has unsaved changes, the
-    // only one that can; `new_instrument` shows the "+".
-    Request draw(const std::string& current, bool busy, std::map<std::string, ImRect>& items,
-                 const LandingScreen::SavedRows* rows, bool current_dirty, bool new_instrument);
+    // The row, when the project has an instrument. `rows` are the marks of the saved instruments (original, read-only),
+    // null while they load. `current_dirty`: the open instrument has unsaved changes, the only one that can have them.
+    caliper_ui::TabRowRequest draw(const std::string& current, bool busy, caliper_ui::BarItems& items,
+                                   const LandingScreen::SavedRows* rows, bool current_dirty, bool new_instrument);
     // Whether the project has no saved instrument, so its page says so.
     bool empty() const { return tabs_.empty(); }
     // The first tab that opens, "" for none: the one a project opens on when
     // its session had none open.
     std::string first_available() const;
-    // A tab's marks as its strip shows them, "Original", "unsaved" or both
-    // joined by " · ", "" for none (the hidden input driver's `tab marks`).
-    std::string marks(const std::string& id) const;
-    // The visible, enabled tab under the pointer in the last draw.
-    const std::string& hovered_item() const { return hovered_item_; }
-    // A catalog refresh can precede the first draw of the new strip.
-    bool layout_pending() const { return layout_pending_; }
+    // The marks of a tab as the last draw showed them (the hidden input driver's `tab marks`).
+    std::string marks(const std::string& id) const { return row_.marks(id); }
+    const std::string& hovered_item() const { return row_.hovered_item(); }
+    // A catalog refresh can precede the first draw of the new row.
+    bool layout_pending() const { return refreshed_ || row_.layout_pending(); }
     // Whether the strip has a tab of that workspace id, and the tabs' ids in
     // their order, joined by commas (the driver's `tabs`).
     bool has(const std::string& id) const;
@@ -63,22 +38,10 @@ public:
     bool available(const std::string& id) const;
     std::string ids() const;
 
-    // The tab's Original tooltip: what an original is and what it takes to
-    // change it.
-    static constexpr const char* kOriginalNote = "Original. Make a copy to rename or remove it.";
-
 private:
-    struct Tab {
-        std::string id, name, refusal;
-        bool available;
-        bool demo;
-    };
-    std::vector<Tab> tabs_;
-    std::map<std::string, std::string> marks_;   // the last strip's marks, by tab id
-    std::string last_current_, hovered_item_;
-    bool order_changed_ = false;
-    bool layout_pending_ = false;
-    bool sync_selection_ = true;
+    std::vector<caliper_ui::WindowTab> tabs_;
+    caliper_ui::TabRow row_;
+    bool refreshed_ = false;
 };
 
 }  // namespace caliper_host

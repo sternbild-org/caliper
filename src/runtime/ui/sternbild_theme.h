@@ -156,6 +156,9 @@ void  text_tracked(ImDrawList* dl, ImFont* font, float size, ImVec2 pos,
 float text_tracked_width(ImFont* font, float size, const char* text,
                          float tracking_px);
 
+// The text scale of the current ImGui style: the size of the UI face now, relative to its base size.
+float ui_scale();
+
 // ---- Widgets (ImGui cursor flow) -------------------------------------------
 // Label (column heads, field labels, pane captions): the UI face at the small
 // size, `secondary`, uppercase with metric::tracking. Pass the text as written;

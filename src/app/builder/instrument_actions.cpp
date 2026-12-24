@@ -103,6 +103,15 @@ void InstrumentActions::act(Action action, const std::string& id, SavePrompt& pr
     }
 }
 
+void InstrumentActions::act(caliper_ui::TabAction action, const std::string& id, SavePrompt& prompt) {
+    switch (action) {
+        case caliper_ui::TabAction::open_copy: return act(Action::open_copy, id, prompt);
+        case caliper_ui::TabAction::duplicate: return act(Action::duplicate, id, prompt);
+        case caliper_ui::TabAction::rename: return act(Action::rename, id, prompt);
+        case caliper_ui::TabAction::remove: return act(Action::remove, id, prompt);
+    }
+}
+
 const LandingScreen::SavedRows* InstrumentActions::saved_rows(AppSession& app) {
     // The tab strip reads the last list, and starts one only while none was
     // ever read: a list per change of the workspace would keep the session's

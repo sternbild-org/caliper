@@ -613,6 +613,14 @@ float text_tracked_width(ImFont* font, float size, const char* text, float track
     return text_kerned_width(font, size, text, tracking_px, false);
 }
 
+float ui_scale() {
+    ImGui::PushFont(fonts().ui, font_size::ui);
+    const float current_size = ImGui::GetFontSize();
+    ImGui::PopFont();
+    const float base = font_size::ui > 0.0f ? font_size::ui : 15.0f;
+    return std::max(0.5f, current_size / base);
+}
+
 // ---- Widgets --------------------------------------------------------------------
 
 void label(const char* text) { label(text, col::secondary); }
