@@ -1,5 +1,6 @@
 #include "protocol/base/load_log.h"
 #include "runtime/interface_engine/ui_clock.h"
+#include "runtime/interface_engine/ui_params_library.h"
 #include "runtime/interface_engine/ui_pick_value.h"
 #include "runtime/interface_engine/ui_raw_source.h"
 #include "runtime/interface_engine/ui_vm_internal.h"
@@ -452,23 +453,6 @@ int l_state_set(lua_State* state) {
     self->state_bytes_used += 2 * json_native_bytes(value) + key.size();
     self->state_writes.push_back(UiStateWrite{key, std::move(value)});
     return 0;
-}
-
-int l_params_get(lua_State* state) {
-    UiVm::Impl* self = UiVm::Impl::from_state(state);
-    self->require_frame(state);
-    std::size_t len = 0;
-    const char* name = luaL_checklstring(state, 1, &len);
-    const std::string key(name, len);
-    self->record_param_read(key);
-    self->active_backend->area_link_read(UiLinkReadKind::param, key);
-    const auto it = self->active_input->params.find(key);
-    if (it == self->active_input->params.end()) {
-        lua_pushnil(state);
-        return 1;
-    }
-    lua_pushnumber(state, it->second);
-    return 1;
 }
 
 int l_sources_series(lua_State* state) {
@@ -1949,10 +1933,6 @@ int setup_vm_protected(lua_State* state) {
         {"set", &l_state_set},
         {nullptr, nullptr},
     };
-    static const luaL_Reg kParamsFuncs[] = {
-        {"get", &l_params_get},
-        {nullptr, nullptr},
-    };
     static const luaL_Reg kSourcesFuncs[] = {
         {"series", &l_sources_series},
         {"series_bounds", &l_sources_series_bounds},
@@ -1992,7 +1972,7 @@ int setup_vm_protected(lua_State* state) {
     register_plot_canvas_theme_modules(state);
     register_anim_module(state);
     register_table_funcs(state, "state", kStateFuncs);
-    register_table_funcs(state, "params", kParamsFuncs);
+    register_params_library(state);
     register_table_funcs(state, "sources", kSourcesFuncs);
     register_table_funcs(state, "picks", kPicksFuncs);
     register_table_funcs(state, "cursor", kCursorFuncs);

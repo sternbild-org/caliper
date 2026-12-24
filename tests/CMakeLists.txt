@@ -226,6 +226,7 @@ add_executable(caliper_ui_tests
     ../src/runtime/interface_engine/tests/test_ui_pick_value.cpp
     ../src/runtime/interface_engine/tests/test_ui_number_format.cpp
     ../src/runtime/interface_engine/tests/test_ui_image_raster.cpp
+    ../src/runtime/interface_engine/tests/test_ui_params_library.cpp
     ../src/runtime/interface_engine/tests/test_ui_audio.cpp
     ../src/runtime/interface_engine/tests/test_ui_limits_recovery.cpp
     ../src/runtime/interface_engine/tests/test_ui_display_frame_budget.cpp
