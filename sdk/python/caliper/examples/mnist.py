@@ -11,10 +11,10 @@ Caliper views published during training:
   loss              training NLL loss curve (from caliper.watch)
   lr                learning rate curve and live slider (from caliper.watch)
   accuracy          training batch accuracy curve (caliper.series)
-  conv1.filters     32 first-layer 3x3 filters as a mosaic (caliper.show)
-  conv1.act         32 conv1 feature maps on one fixed test digit (caliper.show)
-  embedding         128-d hidden layer projected to 3-D, colored by digit (caliper.points)
-  fc1.weight.hist   distribution of fc1 weights (caliper.histogram)
+  conv1.filters     32 first-layer 3x3 filters as a mosaic (caliper.offer)
+  conv1.act         32 conv1 feature maps on one fixed test digit (caliper.offer)
+  embedding         128-d hidden layer projected to 3-D, colored by digit (caliper.offer)
+  fc1.weight.hist   distribution of fc1 weights (caliper.offer)
 
 Sections marked with `# --8<-- [start:<name>]` are included verbatim in the
 documentation through pymdownx.snippets.
@@ -402,8 +402,9 @@ def train(
     """Run the MNIST training loop and publish live Caliper views."""
     from caliper._publish import publish as publish_tensor
 
+    step = 0
     probe_acts: dict[str, torch.Tensor] = {}
-    capturing = False
+    probe_step = None
     initial_step = caliper._CTL.n
     ring = getattr(caliper._server, "ring", None)
     probe_views = (_CLASS_PROBE_LABELS_VIEW, _CLASS_PROBE_IMAGES_VIEW, _CLASS_PROBE_LOGITS_VIEW)
@@ -430,15 +431,39 @@ def train(
             archive_probe(probe_logits)
 
     def save_conv1(_mod, _inp, out):
-        if capturing:
-            probe_acts["conv1"] = F.relu(out[0].detach())
+        probe_acts["conv1"] = F.relu(out[0].detach())
 
-    def save_hidden(_mod, _inp, out):
-        if capturing:
-            probe_acts["hidden"] = F.relu(out.detach())
+    def save_embedding(_mod, _inp, out):
+        probe_acts["embedding"] = F.relu(out.detach()) @ proj
 
-    h_conv1 = model.conv1.register_forward_hook(save_conv1)
-    h_fc1 = model.fc1.register_forward_hook(save_hidden)
+    def probe() -> dict[str, torch.Tensor]:
+        """The results of the probe digits for the present weights, computed one time for each step."""
+        nonlocal probe_step
+        if probe_step != step:
+            was_training = model.training
+            hooks = (model.conv1.register_forward_hook(save_conv1),
+                     model.fc1.register_forward_hook(save_embedding))
+            model.eval()
+            try:
+                with torch.no_grad():
+                    probe_acts["logits"] = model(probe_x)
+            finally:
+                for hook in hooks:
+                    hook.remove()
+                model.train(was_training)
+            probe_step = step
+        return probe_acts
+
+    # A callable source gives the present state, thus a paused or finished run shows its own step.
+    # --8<-- [start:offers]
+    caliper.offer("conv1.filters", lambda: model.conv1.weight.squeeze(1),
+                  dims=("filter", "height", "width"), data_view={"tile": "filter"}, cmap="rdbu")
+    caliper.offer("fc1.weight.hist", lambda: model.fc1.weight, "histogram", dims=("unit", "input"))
+    caliper.offer("conv1.act", lambda: probe()["conv1"],
+                  dims=("filter", "height", "width"), data_view={"tile": "filter"})
+    caliper.offer("embedding", lambda: probe()["embedding"], "points", dims=("digit",),
+                  labels=probe_y, classes=10)
+    # --8<-- [end:offers]
 
     def publish_probe_tensor(name: str, value: torch.Tensor) -> None:
         if _probe_buffers is None:
@@ -458,19 +483,9 @@ def train(
         publish_probe_tensor("robust.draws", stamp_robust_draws(draws, model_step))
 
     def publish_probe() -> None:
-        nonlocal capturing
-        was_training = model.training
-        model.eval()
-        capturing = True
-        try:
-            with torch.no_grad():
-                probe_out = model(probe_x)
-        finally:
-            capturing = False
-            if was_training:
-                model.train()
-        caliper.show(probe_acts["conv1"], "conv1.act")
-        caliper.points(probe_acts["hidden"] @ proj, probe_y, "embedding", classes=10)
+        probe_out = probe()["logits"]
+        caliper.update("conv1.act")
+        caliper.update("embedding")
         publish_probe_tensor("probe.logits", probe_out)
         archive_probe(probe_out)
         # Keep the initial buffer intact until its first subscriber can receive it.
@@ -486,7 +501,6 @@ def train(
                 if mask.any():
                     caliper.series((preds[mask] == d).float().mean(), f"probe.digit_{d}")
 
-    step = 0
     # The untrained model at step 0, before the first checkpoint: the three accuracy series and the draws exist from
     # the start of the run, while the app still waits for the run's first views.
     publish_robustness(probe_logits)
@@ -494,65 +508,55 @@ def train(
     last_lr: float | None = None
     t0 = time.perf_counter()
     model.train()
-    try:
-        for epoch in range(1, epochs + 1):
-            for data, target in train_loader:
-                data, target = data.to(device), target.to(device)
-                # --8<-- [start:train-step]
-                output = model(data)
-                loss = F.nll_loss(output, target)
-                optimizer.zero_grad(set_to_none=True)
-                loss.backward()
-                accuracy = (output.argmax(dim=1) == target).float().mean()
-                caliper.series(accuracy, "accuracy")
-                optimizer.step()
+    for epoch in range(1, epochs + 1):
+        for data, target in train_loader:
+            data, target = data.to(device), target.to(device)
+            # --8<-- [start:train-step]
+            output = model(data)
+            loss = F.nll_loss(output, target)
+            optimizer.zero_grad(set_to_none=True)
+            loss.backward()
+            accuracy = (output.argmax(dim=1) == target).float().mean()
+            caliper.series(accuracy, "accuracy")
+            optimizer.step()
 
-                step += 1
-                if pending:
-                    joined = [name for name in probe_views if name in pending and ring.selects(name, name)]
-                    if joined:
-                        publish_initial(joined)
-                # --8<-- [start:views]
-                caliper.show(
-                    model.conv1.weight.squeeze(1),
-                    "conv1.filters",
-                    cmap="rdbu",
-                    dims=("filter", "height", "width"),
-                    data_view={"tile": "filter"},
-                )
-                caliper.histogram(model.fc1.weight, "fc1.weight.hist")
-                # A run that holds after this step shows the probe of this step.
-                if (step == 1 or step % probe_every == 0 or (max_steps is not None and step == max_steps)
-                        or caliper._CTL.holds_next()):
-                    publish_probe()
-                # --8<-- [end:views]
-                # --8<-- [end:train-step]
+            step += 1
+            if pending:
+                joined = [name for name in probe_views if name in pending and ring.selects(name, name)]
+                if joined:
+                    publish_initial(joined)
+            # --8<-- [start:views]
+            caliper.update("conv1.filters")
+            caliper.update("fc1.weight.hist")
+            # A run that holds after this step shows the probe of this step.
+            if (step == 1 or step % probe_every == 0 or (max_steps is not None and step == max_steps)
+                    or caliper._CTL.holds_next()):
+                publish_probe()
+            # --8<-- [end:views]
+            # --8<-- [end:train-step]
 
-                if log_every > 0 and step % log_every == 0:
-                    print(f"step {step} loss {loss.item():.6f}", flush=True)
-                if print_lr:
-                    factor = float(lr_factor()) if lr_factor is not None else 1.0
-                    cur_lr = float(optimizer.param_groups[0]["lr"]) * factor
-                    if last_lr is None or abs(cur_lr - last_lr) > 1e-12 * max(1.0, abs(cur_lr)):
-                        print(f"lr {cur_lr:.6g} step {step}", flush=True)
-                        last_lr = cur_lr
+            if log_every > 0 and step % log_every == 0:
+                print(f"step {step} loss {loss.item():.6f}", flush=True)
+            if print_lr:
+                factor = float(lr_factor()) if lr_factor is not None else 1.0
+                cur_lr = float(optimizer.param_groups[0]["lr"]) * factor
+                if last_lr is None or abs(cur_lr - last_lr) > 1e-12 * max(1.0, abs(cur_lr)):
+                    print(f"lr {cur_lr:.6g} step {step}", flush=True)
+                    last_lr = cur_lr
 
-                if max_steps is not None and step >= max_steps:
-                    break
-
-            last_loss = loss.item()
             if max_steps is not None and step >= max_steps:
                 break
-            scheduler.step()
-            test_loss, test_acc = evaluate(model, test_loader, device)
-            print(
-                f"epoch {epoch}/{epochs}  step {step}  train_loss {last_loss:.4f}  "
-                f"test_loss {test_loss:.4f}  test_acc {100.0 * test_acc:.2f}%",
-                flush=True,
-            )
-    finally:
-        h_conv1.remove()
-        h_fc1.remove()
+
+        last_loss = loss.item()
+        if max_steps is not None and step >= max_steps:
+            break
+        scheduler.step()
+        test_loss, test_acc = evaluate(model, test_loader, device)
+        print(
+            f"epoch {epoch}/{epochs}  step {step}  train_loss {last_loss:.4f}  "
+            f"test_loss {test_loss:.4f}  test_acc {100.0 * test_acc:.2f}%",
+            flush=True,
+        )
 
     if not _device.of(device).host:
         _device.backend(device).synchronize()

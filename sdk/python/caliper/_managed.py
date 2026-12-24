@@ -599,6 +599,7 @@ class ManagedRun:
         from ._net import current_server
         server = current_server()
         if server is not None:
+            pkg._CTL._held_data()            # the views stay open in the app and show this step
             try:
                 server._interrupted = self.stopping
                 server.close()

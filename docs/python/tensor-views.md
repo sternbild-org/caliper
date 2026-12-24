@@ -59,6 +59,24 @@ caliper.histogram(model.fc1.weight, "fc1.weight.hist", bins=64)
 
 MPS can compute bin counts on the GPU. The network route copies CUDA inputs to the CPU before it computes the counts. Viewers display the distribution bars with min-max bounds and sample counts.
 
+## Views of a Held Run
+
+A run with viewers sends snapshots only in some of its steps, the [passes](../agents/gpu-programs.md#views-in-the-cadence). When the run pauses, finishes or stops between two passes, a view of `show`, `points` or `histogram` stays at its newest snapshot. This snapshot can be up to N − 1 steps behind the run, where N is the number of steps between two passes. The view shows its own step.
+
+Caliper does not keep the tensor of such a call to read it later. The script can change the values before the run holds, and PyTorch does not always show that change. The version counter of a tensor stays the same after the update of a fused optimizer and after a write through `.data`. The view would then show new values with an old step number.
+
+Offer a source for a view that must be current in a held run. A callable source always gives the present state. Caliper calls it when a snapshot is due, and one more time when the run holds and the viewer has an older step:
+
+```python
+caliper.offer("fc1.weight.hist", lambda: model.fc1.weight, "histogram")
+
+for data, target in loader:
+    train_step(data, target)
+    caliper.update("fc1.weight.hist")
+```
+
+The source can also be a tensor that the script fills itself. This tensor belongs to the step of its last `caliper.update`. The held run shows it with that step. The [MNIST](../examples/mnist.md) script offers its filters, feature maps, embedding and weight histogram as callable sources.
+
 ## Rate Control and Cleanup
 
 Local sessions and asynchronous windows default to 60 Hz. Synchronous offscreen capture defaults to no rate limit on updates. The network server can store series values without a viewer. Pass `rate=` (snapshots per second, or `0` for every call) to change the cadence of one view. Call `caliper.close()` at program exit to flush pending snapshots cleanly. Full signatures and layout rules are in [View Calls](view-calls.md).

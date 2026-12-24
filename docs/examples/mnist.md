@@ -308,10 +308,10 @@ During the agent intervention, watch the confusion matrix diagonal and off-diago
 | `loss` | `caliper.watch` | Negative log-likelihood curve during training. Drops steeply in epoch 1 and levels off over later epochs. |
 | `lr` | `caliper.watch` | Effective learning-rate curve and slider. Decays by `0.7` after each epoch. |
 | `accuracy` | `caliper.series` | Batch accuracy curve during training. Rises past 90 percent early and approaches 99 percent test accuracy. |
-| `conv1.filters` | `caliper.show` | Mosaic of 32 `3x3` first-layer weights (`rdbu`). Random noise turns into oriented edge detectors. |
-| `conv1.act` | `caliper.show` | 32 ReLU feature maps for fixed digit `0`. Separate channels isolate vertical, horizontal, and diagonal strokes. |
-| `embedding` | `caliper.points` | 512 probe digits from `fc1` in 3-D across 10 classes. Mixed points split into distinct digit clusters. |
-| `fc1.weight.hist` | `caliper.histogram` | Distribution of `fc1` weights. Tracks weight spread and stability across all 14 epochs. |
+| `conv1.filters` | `caliper.offer` | Mosaic of 32 `3x3` first-layer weights (`rdbu`). Random noise turns into oriented edge detectors. |
+| `conv1.act` | `caliper.offer` | 32 ReLU feature maps for fixed digit `0`. Separate channels isolate vertical, horizontal, and diagonal strokes. |
+| `embedding` | `caliper.offer` | 512 probe digits from `fc1` in 3-D across 10 classes. Mixed points split into distinct digit clusters. |
+| `fc1.weight.hist` | `caliper.offer` | Distribution of `fc1` weights. Tracks weight spread and stability across all 14 epochs. |
 | Confusion matrix | WGSL compute + `heatmap` | Diagonal shows per-digit recall. Bright off-diagonal cells expose confused pairs such as `4` and `9`. |
 | Misclassified tiles | `image_grid@1` + `scene` | Paginated grid of wrong probe predictions with true and predicted digit labels. |
 | `conv1#3` toggle | `caliper.watch` intervention | Zeros filter `3` during forward passes. Shifts per-digit accuracy and recovers after clearance. |
@@ -335,7 +335,13 @@ The watch publishes the training loss and learning rate. It also lets Caliper Ap
 --8<-- "sdk/python/caliper/examples/mnist.py:watch"
 ```
 
-The training loop uses `caliper.show` for the first convolution's filters and `caliper.histogram` for the first linear layer's weights.
+The script offers four views of the model. Each source is a callable that gives the present state, thus a paused run shows the filters, the weights and the probe results of its own step. The function `probe` computes the results of the probe digits one time for each step.
+
+```python
+--8<-- "sdk/python/caliper/examples/mnist.py:offers"
+```
+
+The training loop updates the filters and the weight histogram in each step, and the probe views with each probe.
 
 ```python
 --8<-- "sdk/python/caliper/examples/mnist.py:views"

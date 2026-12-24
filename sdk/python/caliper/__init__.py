@@ -279,7 +279,7 @@ def _route_attached(r, name: str | None = None) -> bool:
 def _untaken(r, name: str, source) -> None:
     """Route ``r`` took no snapshot of a ``caliper.update`` call of source ``source`` of offered view
     ``name``. The network ring keeps the step of that call, one number for each view and source,
-    which the finish needs (rule G2, ``_send_final_reads``). Nothing else is kept: no tensor, no
+    which a held run needs (rule G2, ``_send_final_reads``). Nothing else is kept: no tensor, no
     clone and no getter call."""
     untaken = getattr(r.ring, "untaken", None)
     if untaken is not None:
@@ -297,9 +297,9 @@ def _took(r, name: str, source) -> None:
 
 
 def _send_final_reads() -> None:
-    """Rule G2, at the end of a run: each network route reads once each offered source that a
-    subscription selects and that the viewer does not hold at the step it belongs to, through the
-    same reduction as a pass, and sends it with that step before the run announces its finished
+    """Rule G2, when a run pauses, finishes or stops: each network route reads once each offered
+    source that a subscription selects and that the viewer does not hold at the step it belongs to,
+    through the same reduction as a pass, and sends it with that step before the run announces its
     state. A tensor source that the script updates with ``caliper.update`` belongs to the step of
     its last update, and goes out when no pass took that update. A callable source, a tensor source
     without updates and the weights of ``watch`` are live state, which belongs to the run's last
@@ -337,10 +337,10 @@ def _send_final_reads() -> None:
                 with ring.immediate_publish(step=None if step < 0 else step):
                     _dv_dispatch(e, src)
             except Exception as ex:             # noqa: BLE001 - the other sources still go out
-                warnings.warn(f"caliper: source {src!r} of view {e.name!r} could not be read at the "
-                              f"finish: {ex!r}", RuntimeWarning, stacklevel=2)
+                warnings.warn(f"caliper: source {src!r} of view {e.name!r} could not be read when "
+                              f"the run held: {ex!r}", RuntimeWarning, stacklevel=2)
         with LOCK:
-            for _, e, src in reads:             # a read at the finish leaves no record behind
+            for _, e, src in reads:             # a read at the hold leaves no record behind
                 untaken.pop((e.name, src), None)
 
 
@@ -407,7 +407,8 @@ def show(t, name: str = "tensor", cmap="viridis", vmin=None, vmax=None, rate=Non
     directly into a shared slot on the source device.
     A route that needs a host copy can delay the call. With `dims` or `data_view`,
     the view shows a data view of `t` instead of the layouts below
-    ([Data Views](data-view-calls.md#data-views)).
+    ([Data Views](data-view-calls.md#data-views)). In a paused run the view can show an earlier
+    step ([Views of a Held Run](tensor-views.md#views-of-a-held-run)).
 
     | Input | Shown as |
     |---|---|
@@ -486,7 +487,8 @@ def points(z, labels=None, name: str = "points", classes=None, cmap="viridis", v
     device when it can write shared slots. Other routes can require a host copy.
     With `dims` or `data_view`, `z` is a source of data views and `labels` follows its kept dimension. Above
     the point budget, points and labels are sampled with a stride. See
-    [Data Views](data-view-calls.md#data-views).
+    [Data Views](data-view-calls.md#data-views). In a paused run the view can show an earlier
+    step ([Views of a Held Run](tensor-views.md#views-of-a-held-run)).
 
     Args:
         z (torch.Tensor): The points, `(N, 2)` or `(N, 3)`. With `dims`, one more leading
@@ -551,7 +553,8 @@ def histogram(t, name: str = "histogram", bins: int = 64, rate=None, *, dims=Non
     Accelerator slots use `index_add_` on the device. On the CPU the plan uses
     `torch.histc`. With `dims` or
     `data_view`, the histogram bins the data view of `t`. See
-    [Data Views](data-view-calls.md#data-views).
+    [Data Views](data-view-calls.md#data-views). In a paused run the view can show an earlier
+    step ([Views of a Held Run](tensor-views.md#views-of-a-held-run)).
 
     Args:
         t (torch.Tensor): The tensor.
@@ -812,7 +815,8 @@ def offer(name: str, sources, kind: str = "heatmap", dims=None, *, data_view=Non
           items=None, **options):
     """Register view `name` with several sources, for tensors that no view call shows.
 
-    Examples are attention maps or the output of a layer on a fixed probe batch. A viewer, or
+    Examples are attention maps or the output of a layer on a fixed probe batch. Use it also for a
+    view that must be current when the run pauses. A viewer, or
     [`set_data_view`][caliper.set_data_view], picks one source and a data view of it. The view takes
     snapshots when the training loop calls [`update`][caliper.update]. A later `offer()` of the same
     name replaces the view.
@@ -890,7 +894,7 @@ def update(name: str | None = None):
 
     After `update`, the content of a tensor source belongs to the step of the call until the next
     `update`, so a script that calls `update` writes that tensor only there. A callable source
-    gives the current state, so at the end of a run it goes out with the last step.
+    gives the current state, so in a paused or ended run it goes out with the last step.
 
     Args:
         name (str | None): The view to update. `None` updates every view that is due.
@@ -1802,8 +1806,11 @@ def step(step=None) -> None:
     calls in it, whatever the rate of the view. The run state goes to each viewer after them, so a
     view that reads `paused` already shows that step ([What a viewer may rely
     on](../reference/run-control-messages.md#what-a-viewer-may-rely-on-when-a-run-pauses)). A pause
-    can also arrive after the views of the step. Each of them then shows its newest snapshot at or
-    before that step.
+    can also arrive after the views of the step. The checkpoint then reads the sources of
+    [`offer`][caliper.offer] again. A tensor that the script passed to a view call cannot be read
+    again. Its view shows the newest snapshot, which can be up to N - 1 steps old, where N is the
+    number of steps between passes ([Views of a Held
+    Run](tensor-views.md#views-of-a-held-run)).
 
     With nothing waiting, a call only counts the step and reads one flag. While the run runs and
     a server is open, the first call after each second also sends the step number to the viewers.
@@ -1855,7 +1862,8 @@ def finish() -> None:
     A viewer gets the data of the final step before the finished state. A view of a value that the
     script passes to `show`, `points` or `histogram`, or that `watch` gets from a hook, keeps the
     step of its newest frame, which in a run without a pace can be up to N - 1 steps before the end,
-    where N is the number of steps between passes.
+    where N is the number of steps between passes ([Views of a Held
+    Run](tensor-views.md#views-of-a-held-run)).
     """
     from . import _managed
     managed = _managed.current()
