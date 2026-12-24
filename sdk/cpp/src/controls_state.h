@@ -137,7 +137,11 @@ public:
     void resume();
     bool paused() const;
     int64_t current_step() const;
-    void step(std::optional<int64_t> step_number, const std::function<void()>& after_step = nullptr);
+    // The checkpoint at the end of a step. A request, a pause and `at_end` get the step of the data that the script
+    // sent, because the count stays as it is.
+    void checkpoint(const std::function<void()>& at_end = nullptr);
+    // The script goes on: the count goes up by one, or to the number of the script.
+    void begin_step(std::optional<int64_t> step_number = std::nullopt);
     void flush_step_if_due(bool force = false);
 
     // Wire message handlers (called on pump thread)
@@ -183,7 +187,7 @@ private:
     ControlsTransportHooks hooks_;
 
     std::string state_ = CALIPER_NET_RUN_NONE;
-    int64_t step_n_ = 0;
+    int64_t step_n_ = 0;  // The step of the run: the one that its newest data carries.
     uint32_t steps_left_ = 0;
     std::optional<std::chrono::steady_clock::time_point> last_step_broadcast_;
     std::optional<int64_t> reported_step_;

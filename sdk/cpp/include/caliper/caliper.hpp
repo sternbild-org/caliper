@@ -718,7 +718,9 @@ public:
     void set_pre_program_sync(std::function<void()> fn);
     Scene scene(const std::string& name, const SceneOptions& opts = {});
     ParamHandle<double> param(const std::string& name, double value, const ParamOptions& opts = {});
-    void step(std::optional<int64_t> step_number = std::nullopt);
+    // The two halves of Session::step(), so that caliper::watch can publish between them.
+    void checkpoint();
+    void begin_step();
 
 private:
     std::shared_ptr<SessionImpl> impl_;

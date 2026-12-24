@@ -450,7 +450,12 @@ struct WatchState : public std::enable_shared_from_this<WatchState> {
         }
 
         // 2. Checkpoint: apply pending params, run queued actions, pause/wait, run GPU programs.
-        sess.step();
+        sess.checkpoint();
+        // The next step begins at the end of this callback, thus `lr` and the scene have the step of the loss.
+        struct BeginStep {
+            SessionLease& session;
+            ~BeginStep() { session.begin_step(); }
+        } begin_step{sess};
 
         if (!active.load(std::memory_order_acquire)) return;
 
