@@ -587,15 +587,12 @@ void AliveHost::sync(const AliveHostFrameInput& in) {
     if (frame) {
         const auto& history = *frame->graph;
         const auto kept = history.last_step;
-        if (awaiting_history_epoch_) {
-            if (history.epoch != baseline_history_epoch_ || !kept) {
-                awaiting_history_epoch_ = false;
-            }
-        }
         const auto attached_run = !in.attached_managed_run_id.empty() ? in.attached_managed_run_id
             : !in.live_url.empty() ? caliper_live::stream_run(in.live_url, live_session) : live_session;
-        history_matches_current_run = !awaiting_history_epoch_ &&
-            (!in.live || (attached && !attached_run.empty() && history.run == attached_run));
+        const bool same_run = attached && !attached_run.empty() && history.run == attached_run;
+        // The epoch stays when the attached run is the one that the history already has.
+        if (same_run || history.epoch != baseline_history_epoch_ || !kept) awaiting_history_epoch_ = false;
+        history_matches_current_run = !awaiting_history_epoch_ && (!in.live || same_run);
         if (attached && producer_alive && history_matches_current_run && kept) {
             if (!has_step || *kept > step) {
                 has_step = true;
