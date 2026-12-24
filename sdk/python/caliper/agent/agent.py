@@ -62,7 +62,9 @@ from . import __version__
 from .acp import AUTH_REQUIRED, INTERNAL_ERROR, INVALID_PARAMS, METHOD_NOT_FOUND, Connection, RpcError
 from .caliper_api import CaliperApi, session_api_file
 from .keyguard import KeyStatus
-from .loop import REVIEW_DESTRUCTIVE_ONLY, REVIEW_BLUEPRINT_CHANGES, SessionState, TurnRunner, build_agent
+from ._session_state import REVIEW_BLUEPRINT_CHANGES, REVIEW_DESTRUCTIVE_ONLY, SessionState
+from ._agent_graph import build_agent
+from .loop import TurnRunner
 from .prompt import WIDGET_SYSTEM_PROMPT
 from .provider import AgentError, Provider, Settings
 from .tools import Command, ToolSpec
@@ -268,7 +270,7 @@ class Agent:
         state = SessionState(id=sid, cwd=cwd.rstrip("/") or "/", settings=Settings(model=model, effort=effort),
                              widget=widget)
         if self._widget_requests:
-            state.widget_max_requests = self._widget_requests
+            state.set_inline_requests(self._widget_requests)
         self._sessions[sid] = Session(state, self._api.with_file(api_file) if api_file is not None else self._api)
         result: dict = {"sessionId": sid, "configOptions": self._config_options(state)}
         if widget is not None:
@@ -287,11 +289,11 @@ class Agent:
         value = params.get("value")
         s = session.state
         if config_id == "model" and value in self._model_ids:
-            s.settings.model = value
+            s.set_model(value)
         elif config_id == "effort" and self._claude and value in EFFORTS:
-            s.settings.effort = value
+            s.set_effort(value)
         elif config_id == "review" and s.widget is None and value in (REVIEW_BLUEPRINT_CHANGES, REVIEW_DESTRUCTIVE_ONLY):
-            s.review = value
+            s.set_review(value)
         else:
             raise RpcError(INVALID_PARAMS, f"Unknown config option or value: {config_id!s:.64}.")
         return {"configOptions": self._config_options(s)}
@@ -364,7 +366,7 @@ class Agent:
         if runner.cancel_requested:
             stop = "cancelled"
         meta: dict = {"usage": runner.usage.as_dict()}
-        outcome = runner.widget_outcome()
+        outcome = runner.inline.outcome()
         if outcome is not None:
             meta["widget"] = outcome
         return {"stopReason": stop, "_meta": {"caliper": meta}}

@@ -137,6 +137,11 @@ CALIPER_WITH_BUILDER = "ON"
 # linked statically into caliper._producer, thus the build needs Rust (cmake/CaliperWgsl.cmake).
 CALIPER_WGSL_FROM_SOURCE = "ON"
 
+[tool.ruff.lint.isort]
+# The SDK and test helpers live under sdk/python and tests/support.
+known-first-party = ["app_wait", "caliper"]
+
+
 [tool.pyright]
 # Caliper Py lives under sdk/python. Its dependencies live in the checkout environment.
 extraPaths = ["sdk/python"]

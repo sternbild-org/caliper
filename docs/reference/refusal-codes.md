@@ -99,24 +99,24 @@ Codes under `agent.*` originate from `sdk/python/caliper/agent/loop.py`.
 
 | Code | Source | Summary |
 |---|---|---|
-| `agent.api_error` | `sdk/python/caliper/agent/loop.py` | The upstream model provider returns an API error to Caliper AI. |
+| `agent.api_error` | `sdk/python/caliper/agent/_provider_errors.py` | The upstream model provider returns an API error to Caliper AI. |
 | `agent.bad_key` | `sdk/python/caliper/agent/agent.py` | The configured provider API key fails Caliper AI key format validation. |
-| `agent.bad_request` | `sdk/python/caliper/agent/loop.py` | The upstream model provider rejects the request from Caliper AI with HTTP 400. |
+| `agent.bad_request` | `sdk/python/caliper/agent/_provider_errors.py` | The upstream model provider rejects the request from Caliper AI with HTTP 400. |
 | `agent.bad_widget` | `sdk/python/caliper/agent/agent.py` | Caliper AI rejects an invalid or incomplete widget session descriptor. |
-| `agent.billing` | `sdk/python/caliper/agent/loop.py` | The model provider refuses the Caliper AI request because of billing or quota limits. |
-| `agent.denied` | `sdk/python/caliper/agent/loop.py` | The user or active permission mode denies a Caliper AI tool call. |
-| `agent.forbidden` | `sdk/python/caliper/agent/loop.py` | The model provider refuses the Caliper AI request with HTTP 403. |
-| `agent.internal` | `sdk/python/caliper/agent/loop.py` | Caliper AI encounters an unexpected internal error during turn execution. |
-| `agent.key_rejected` | `sdk/python/caliper/agent/loop.py` | The model provider rejects the Caliper AI API key with HTTP 401. |
+| `agent.billing` | `sdk/python/caliper/agent/_provider_errors.py` | The model provider refuses the Caliper AI request because of billing or quota limits. |
+| `agent.denied` | `sdk/python/caliper/agent/_tool_review.py` | The user or active permission mode denies a Caliper AI tool call. |
+| `agent.forbidden` | `sdk/python/caliper/agent/_provider_errors.py` | The model provider refuses the Caliper AI request with HTTP 403. |
+| `agent.internal` | `sdk/python/caliper/agent/_provider_errors.py` | Caliper AI encounters an unexpected internal error during turn execution. |
+| `agent.key_rejected` | `sdk/python/caliper/agent/_provider_errors.py` | The model provider rejects the Caliper AI API key with HTTP 401. |
 | `agent.model_error` | `sdk/python/caliper/agent/loop.py` | The upstream model provider emits a stream error event during a Caliper AI turn. |
-| `agent.model_unavailable` | `sdk/python/caliper/agent/loop.py` | The model provider reports with HTTP 404 that the selected model is unavailable. |
+| `agent.model_unavailable` | `sdk/python/caliper/agent/_provider_errors.py` | The model provider reports with HTTP 404 that the selected model is unavailable. |
 | `agent.no_key` | `sdk/python/caliper/agent/agent.py` | Caliper AI finds no API key for a provider that requires one. |
 | `agent.no_session_api_file` | `sdk/python/caliper/agent/agent.py` | Caliper AI finds no session API file for the widget session. |
 | `agent.no_tools` | `sdk/python/caliper/agent/agent.py` | The selected model lacks tool support required by Caliper AI. |
 | `agent.offline` | `sdk/python/caliper/agent/offline.py` | Caliper AI runs in offline mode and refuses network model or probe calls. |
-| `agent.out_of_scope` | `sdk/python/caliper/agent/loop.py` | Caliper AI refuses a command outside the active widget session tool scope. |
-| `agent.request_too_large` | `sdk/python/caliper/agent/loop.py` | The model provider rejects the Caliper AI request payload with HTTP 413. |
-| `agent.retries_exhausted` | `sdk/python/caliper/agent/loop.py` | Caliper AI exhausts the retry budget after repeated transient provider failures. |
+| `agent.out_of_scope` | `sdk/python/caliper/agent/_inline_turn.py` | Caliper AI refuses a command outside the active widget session tool scope. |
+| `agent.request_too_large` | `sdk/python/caliper/agent/_provider_errors.py` | The model provider rejects the Caliper AI request payload with HTTP 413. |
+| `agent.retries_exhausted` | `sdk/python/caliper/agent/_model_request.py` | Caliper AI exhausts the retry budget after repeated transient provider failures. |
 | `agent.stream_interrupted` | `sdk/python/caliper/agent/loop.py` | The upstream model response stream closes before Caliper AI receives a complete reply. |
 
 ### Annotation Commands

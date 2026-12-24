@@ -793,3 +793,45 @@ def test_unknown_methods_and_bad_requests(run_agent):
     sid = agent.start_session()
     response, _ = agent.request("session/prompt", {"sessionId": sid, "prompt": []})
     assert response["error"]["code"] == -32602
+
+
+def test_prompt_turn_imports():
+    from caliper.agent import (
+        _agent_graph,
+        _context_estimate,
+        _provider_errors,
+        _request_context,
+        _session_state,
+        _turn_history,
+        loop,
+    )
+
+    assert loop.RequestSize is _context_estimate.RequestSize
+    assert loop.estimate_prompt_tokens is _context_estimate.estimate_prompt_tokens
+    assert loop.request_size is _context_estimate.request_size
+    assert loop.classify is _provider_errors.classify
+    assert loop.close_tool_calls is _turn_history.close_tool_calls
+    assert loop.SessionState is _session_state.SessionState
+    assert loop.CONTEXT_RESERVE_MAX == _request_context.CONTEXT_RESERVE_MAX
+    assert loop.build_agent is _agent_graph.build_agent
+    assert loop.REFUSAL_TEXT == REFUSAL_TEXT
+
+
+def test_cancel_before_graph_entry():
+    import asyncio
+    from unittest.mock import MagicMock, Mock
+
+    from caliper.agent._session_state import SessionState
+    from caliper.agent.loop import TurnRunner
+    from caliper.agent.provider import Settings
+
+    graph = MagicMock()
+    run = MagicMock()
+    graph.iter.return_value.__aenter__.return_value = run
+    run.all_messages.return_value = []
+    session = SessionState("s", "/", Settings("test", "low"))
+    turn = TurnRunner(Mock(), Mock(), graph, Mock(), {}, session)
+    turn.cancel()
+    asyncio.run(turn.run("Hello"))
+    run.cancel.assert_called_once_with()
+    assert session.turns == 1
