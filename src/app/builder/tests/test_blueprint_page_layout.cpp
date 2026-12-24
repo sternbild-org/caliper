@@ -987,7 +987,7 @@ TEST_CASE("blueprint page: Home cancels a tab open queued by Don't Save") {
     bool home = false;
     const auto draw = [&] {
         ui.frame(app, [&] {
-            prompt.instruments.mark_tabs(app, true, {}, {});
+            prompt.instruments.mark_tabs(app, true, {});
             home = page.draw(app, "headless", nullptr, false, &prompt).home;
             if (!home) page.finish_tab_input(app, prompt);
         });
@@ -1032,6 +1032,141 @@ TEST_CASE("blueprint page: Home cancels a tab open queued by Don't Save") {
     CHECK(prompt.instruments.tabs.marks("meter_copy") == "unsaved");
 }
 
+TEST_CASE("blueprint page: a tab press of the browser asks as the app window does, and only its own question takes the answer") {
+    namespace fs = std::filesystem;
+    namespace cb = caliper_builder;
+    using cb::SaveAnswer;
+    using Shown = cb::SaveQuestion::State;
+    const fs::path ws = blueprint_test::fresh_dir("blueprint-page-tab-browser");
+    write_instrument(ws, "meter", "Meter");
+    write_instrument(ws, "meter-copy", "Meter Copy");
+
+    HeadlessPageUi ui;
+    SavePrompt prompt;
+    BlueprintPage* shown_page = nullptr;
+    AppSession* shown_app = nullptr;
+    AppSession::Hooks hooks;
+    hooks.open_tab = [&](const std::string& id) { return shown_page->open_tab(*shown_app, prompt, id); };
+    hooks.decide_save = [&](const std::string& question, SaveAnswer answer) { return prompt.answer(question, answer); };
+    PageSession fixture(ws, {}, hooks);
+    auto& app = fixture.app;
+    auto& page = fixture.page;
+    shown_page = &page;
+    shown_app = &app;
+    InstrumentLoader loader({}, (ws / "data").string());
+    loader.set_workspace(app.workspace());
+    loader.scan((fs::path(app.workspace()) / "instruments").string());
+    prompt.instruments.set_catalog(loader, nullptr);
+    fixture.open("meter-copy");
+    auto& session = *app.session();
+    const auto draw = [&] {
+        ui.frame(app, [&] {
+            cb::PageProject project;
+            project.tabs_busy = page.tabs_busy(prompt);
+            project.save = prompt.question();
+            prompt.instruments.mark_tabs(app, true, std::move(project));
+            page.draw(app, "headless", nullptr, false, &prompt);
+        });
+    };
+    draw();
+    fixture.finish_jobs();
+    draw();
+    const auto send = [&](const char* name, nlohmann::json args, cb::CommandOrigin origin = cb::CommandOrigin::ui) {
+        cb::CommandInvocation inv;
+        inv.name = name;
+        inv.args = std::move(args);
+        inv.origin = origin;
+        inv.client = "browser";
+        inv.connection = "browser-session";
+        auto reply = session.queue().submit(std::move(inv));
+        app.frame();
+        return reply.get();
+    };
+    const auto press = [&](const char* id) { return send("app.open_tab", {{"id", id}}); };
+    const auto decide = [&](const std::string& question, const char* decision) {
+        return send("app.decide_save", {{"question", question}, {"decision", decision}});
+    };
+    const auto project = [&] {
+        draw();
+        session.publish_frame();
+        const auto request = send("page.snapshot", nlohmann::json::object());
+        const auto snapshot = cb::page_snapshot_from_json(cb::command_result_value(request));
+        REQUIRE_MESSAGE(snapshot.ok(), snapshot.why);
+        REQUIRE(snapshot.snapshot.project);
+        return *snapshot.snapshot.project;
+    };
+    // The question waits for the list of the saved instruments, which a job reads.
+    const auto wait_for_question = [&] {
+        while (!prompt.is_open()) {
+            prompt.frame(app);
+            app.frame();
+            fixture.finish_jobs();
+        }
+    };
+    CHECK_FALSE(project().tabs_busy);
+    CHECK(press("nothing").error.code == "instrument.not_found");
+
+    cb::CommandInvocation edit;
+    edit.name = "blueprint.set_text";
+    edit.args = {{"text", "caliper_blueprint = 4\n[instrument]\ntitle = 'Meter Copy'\ndescription = 'Unsaved'\n"}};
+    REQUIRE(session.invoke(std::move(edit)).ok);
+
+    // The tab of the open instrument keeps its changes and asks nothing.
+    const auto kept = press("meter-copy");
+    REQUIRE_MESSAGE(kept.ok, kept.error.message);
+    prompt.frame(app);
+    CHECK_FALSE(prompt.waiting());
+    CHECK(SavePrompt::state(app) == SavePrompt::Unsaved::yes);
+
+    // No agent presses a tab, and none decides about the changes of the person.
+    REQUIRE(press("meter").ok);
+    wait_for_question();
+    const auto asked = project();
+    CHECK(asked.tabs_busy);
+    REQUIRE(asked.save);
+    CHECK(asked.save->state == Shown::asking);
+    CHECK(asked.save->name == "Meter Copy");
+    for (const auto origin : {cb::CommandOrigin::agent, cb::CommandOrigin::mcp, cb::CommandOrigin::api, cb::CommandOrigin::viewer}) {
+        CHECK(send("app.open_tab", {{"id", "meter"}}, origin).error.code == "command.not_allowed");
+        CHECK(send("app.decide_save", {{"question", asked.save->id}, {"decision", "dont_save"}}, origin).error.code == "command.not_allowed");
+    }
+    CHECK(press("meter").error.code == "command.busy");
+    CHECK(decide("another", "dont_save").error.code == "command.not_available");
+    prompt.frame(app);
+    REQUIRE(project().save);
+    CHECK(project().save->id == asked.save->id);
+
+    REQUIRE(decide(asked.save->id, "cancel").ok);
+    prompt.frame(app);
+    CHECK_FALSE(project().save);
+    CHECK_FALSE(project().tabs_busy);
+    CHECK(page.instrument_id() == "meter-copy");
+    CHECK(SavePrompt::state(app) == SavePrompt::Unsaved::yes);
+
+    // An answer to the question before changes nothing, and Save saves before the next instrument opens.
+    REQUIRE(press("meter").ok);
+    wait_for_question();
+    const auto again = project();
+    REQUIRE(again.save);
+    CHECK(again.save->id != asked.save->id);
+    CHECK(decide(asked.save->id, "dont_save").error.code == "command.not_available");
+    REQUIRE(decide(again.save->id, "save").ok);
+    CHECK(decide(again.save->id, "dont_save").error.code == "command.not_available");
+    while (prompt.waiting()) {
+        prompt.frame(app);
+        app.frame();
+    }
+    fixture.finish_jobs();
+    std::string error;
+    while (!page.request_answered(&error)) app.frame();
+    CHECK(error.empty());
+    REQUIRE(page.take_open(app));
+    CHECK_FALSE(project().save);
+    CHECK(page.instrument_id() == "meter");
+    std::ifstream saved(ws / "instruments" / "meter-copy" / "meter-copy.blueprint.toml");
+    CHECK(std::string(std::istreambuf_iterator<char>(saved), {}).find("Unsaved") != std::string::npos);
+}
+
 TEST_CASE("tab row: a dot marks the data that the app window did not show") {
     namespace fs = std::filesystem;
     const fs::path ws = blueprint_test::fresh_dir("tab-dot-arrival");
@@ -1046,7 +1181,7 @@ TEST_CASE("tab row: a dot marks the data that the app window did not show") {
     SavePrompt prompt;
     prompt.instruments.set_catalog(loader, nullptr);
     fixture.open("board");
-    prompt.instruments.mark_tabs(app, true, {}, {});
+    prompt.instruments.mark_tabs(app, true, {});
     fixture.finish_jobs();
 
     caliper_alive::AliveHostFrameInput in;
@@ -1060,7 +1195,7 @@ TEST_CASE("tab row: a dot marks the data that the app window did not show") {
     const auto frame = [&](std::uint64_t updates) {
         in.live_views = {{"loss", updates, static_cast<std::int64_t>(updates)}};
         caliper_alive::alive_host().sync(in);
-        prompt.instruments.mark_tabs(app, page_drawn, {}, {});
+        prompt.instruments.mark_tabs(app, page_drawn, {});
         app.session()->publish_frame();
         caliper_alive::alive_host().show(in);
         ui.frame([&] { fixture.page.draw(app, "headless", nullptr, false, &prompt); });
@@ -1125,7 +1260,7 @@ TEST_CASE("tab row: the marks in an answer to a browser page belong to the data 
     SavePrompt prompt;
     prompt.instruments.set_catalog(loader, nullptr);
     fixture.open("board");
-    prompt.instruments.mark_tabs(app, true, {}, {});
+    prompt.instruments.mark_tabs(app, true, {});
     fixture.finish_jobs();
     const auto live = std::make_shared<LiveCatalog>();
     REQUIRE(session.data_sources().set(caliper_builder::CatalogKind::live, live));
@@ -1155,7 +1290,7 @@ TEST_CASE("tab row: the marks in an answer to a browser page belong to the data 
         data.step = view.step;
         live->apply(true, "run", {data});
         caliper_alive::alive_host().sync(in);
-        prompt.instruments.mark_tabs(app, true, {}, {});
+        prompt.instruments.mark_tabs(app, true, {});
         session.publish_frame();
         caliper_alive::alive_host().show(in);
     };

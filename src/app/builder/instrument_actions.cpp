@@ -113,8 +113,7 @@ void InstrumentActions::act(caliper_ui::TabAction action, const std::string& id,
     }
 }
 
-void InstrumentActions::mark_tabs(AppSession& app, bool page_drawn, caliper_builder::PageStatus link,
-                                  caliper_builder::PageStatus agent) {
+void InstrumentActions::mark_tabs(AppSession& app, bool page_drawn, caliper_builder::PageProject project) {
     auto* session = app.session();
     if (!session) return;
     const auto shown = session->page_blueprint();
@@ -122,8 +121,11 @@ void InstrumentActions::mark_tabs(AppSession& app, bool page_drawn, caliper_buil
     tabs.mark(saved_rows(app), shown && shown->dirty ? open : std::string(), page_drawn ? &open : nullptr);
     // The status bar of the app window reads the permissions of the same frame (set_host_status_flag()).
     const auto frame = session->frame_snapshot();
-    session->set_page_project({tabs.list(), app.workspace_name(), frame ? allow_all_status(*frame->permissions) : std::string(),
-                               device_info().name, std::move(link), std::move(agent)});
+    project.tabs = tabs.list();
+    project.workspace = app.workspace_name();
+    if (frame) project.allow_all = allow_all_status(*frame->permissions);
+    project.device = device_info().name;
+    session->set_page_project(std::move(project));
 }
 
 const LandingScreen::SavedRows* InstrumentActions::saved_rows(AppSession& app) {

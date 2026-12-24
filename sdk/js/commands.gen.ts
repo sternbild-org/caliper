@@ -2452,6 +2452,14 @@ export interface StatusItem {
   tone: "off" | "idle" | "starting" | "ready" | "working" | "active" | "asking" | "warning" | "error";
 }
 
+export interface PageSnapshotResultSave {
+  id: string;
+  name: string;
+  state: "waiting" | "asking" | "saving" | "naming";
+  copy?: boolean;
+  error?: string;
+}
+
 export interface PageSnapshotResultBlueprintPiecesItem {
   name: string;
   version: number;
@@ -2497,6 +2505,8 @@ export interface PageSnapshotResult {
   device?: string;
   link?: StatusItem;
   agent?: StatusItem;
+  tabs_busy?: boolean;
+  save?: PageSnapshotResultSave;
   blueprint?: PageSnapshotResultBlueprint;
   frame?: PageSnapshotResultFrame;
 }
@@ -2524,6 +2534,23 @@ export interface SelectionInputArgs {
   view?: string;
   fields: unknown;
   instrument?: string;
+}
+
+export interface AppOpenTabArgs {
+  id: string;
+}
+
+export interface AppOpenTabResult {
+  id: string;
+}
+
+export interface AppDecideSaveArgs {
+  question: string;
+  decision: "save" | "dont_save" | "cancel";
+}
+
+export interface AppDecideSaveResult {
+  question: string;
 }
 
 export interface Commands {
@@ -2644,6 +2671,8 @@ export interface Commands {
   'session.close': { args: SessionCloseArgs; result: SessionCloseResult; value: SessionCloseResult };
   'annotation.pick': { args: AnnotationPickArgs; result: Record<string, unknown>; value: Record<string, unknown> };
   'selection.input': { args: SelectionInputArgs; result: Record<string, unknown>; value: Record<string, unknown> };
+  'app.open_tab': { args: AppOpenTabArgs; result: AppOpenTabResult; value: AppOpenTabResult };
+  'app.decide_save': { args: AppDecideSaveArgs; result: AppDecideSaveResult; value: AppDecideSaveResult };
 }
 
 export type CommandName = keyof Commands;

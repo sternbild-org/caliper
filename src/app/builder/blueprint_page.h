@@ -49,6 +49,9 @@
 // a stub that never opens, so the app builds and behaves as before.
 // ============================================================================
 #include "app/api/command_gateway.h"
+#if CALIPER_WITH_BUILDER
+#include <core/error.h>
+#endif
 
 #include <cstdint>
 #include <functional>
@@ -171,6 +174,13 @@ public:
 
     // After all page and overlay inputs have taken focus, apply a tab click.
     void finish_tab_input(AppSession& session, SavePrompt& prompt);
+#if CALIPER_WITH_BUILDER
+    // A press of the person on the tab of an instrument, in this window or in the browser page (app.open_tab). The app
+    // asks about unsaved changes first. Returns why the press does nothing.
+    caliper_builder::Error open_tab(AppSession& session, SavePrompt& prompt, const std::string& id);
+    // No tab takes a press while an instrument opens or while a question or a dialog waits.
+    bool tabs_busy(const SavePrompt& prompt) const;
+#endif
 
     // What ⌘K opens (blueprint_key_action): the inline prompt inside the focused
     // panel, which the widget agent's surface sets, and the page's command

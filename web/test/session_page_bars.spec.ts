@@ -149,7 +149,7 @@ test.describe('Page Bars', () => {
     let app: Json = answer;
     const mock: MockApp = { session: true, requests: [], snapshots: { '': () => app },
       command: async (name, args) => {
-        if (name === 'instrument.open') app = args.id === other ? loading : answer;
+        if (name === 'app.open_tab') app = args.id === other ? loading : answer;
         return { body: { id: 'api-2', ok: true, result: {} } };
       } };
     await mockApp(page, mock);
@@ -168,5 +168,80 @@ test.describe('Page Bars', () => {
     await drawn(page, 'f1');
     const values = mock.requests.filter((r) => r.name === 'control.set').map((r) => r.args.value);
     expect(Math.max(...values)).toBeLessThan(0.7);
+  });
+
+  test('the question about unsaved changes takes one answer, and the tabs wait for it', async ({ page }, info) => {
+    const other = 'digit_occlusion';
+    const tabs = [...project.tabs, { id: other, name: 'Digit Occlusion' }];
+    let completed = 0;
+    let version = 0;
+    let save: Json | undefined;
+    const app = () => {
+      const answer = snapshot(instrument, blueprint, { ...project, tabs, tabs_version: `t${version}`, frame: running,
+        ...(save && { save, tabs_busy: true }) });
+      answer.result.completed = completed;
+      return answer;
+    };
+    const ask = (question?: Json) => {
+      save = question;
+      ++version;
+    };
+    const asking = { id: '7', name: 'Class Separation', state: 'asking' };
+    let hold: Promise<void> | undefined;
+    const mock: MockApp = { session: true, requests: [], snapshots: { '': app }, command: async (name, args) => {
+      if (name === 'app.open_tab') ask(asking);
+      if (name === 'app.decide_save') await hold;
+      if (args.decision === 'save') ask({ ...asking, state: 'naming' });
+      if (args.decision === 'cancel') ask();
+      return { body: { id: 'api-2', ok: true, result: {} }, headers: { 'X-Caliper-Completed': String(++completed) } };
+    } };
+    await mockApp(page, mock);
+    await openBlueprint(page, instrument);
+    await drawn(page, 'f1');
+    const presses = () => mock.requests.filter((r) => r.name.startsWith('app.')).map((r) => [r.name, r.args]);
+    const bars = async () => (await pageState(page)).page.bars;
+    const click = async (name: string) => {
+      const { x, y, w, h } = (await bars())[name];
+      await page.mouse.click(x + w / 2, y + h / 2);
+    };
+    const shown = (name: string, there = true) => page.waitForFunction(([item, wanted]) =>
+      Boolean((window as any).caliperBlueprint.debugState().page.bars[item as string]) === wanted, [name, there] as const, { timeout: 0 });
+    const open = ['app.open_tab', { id: other }];
+    const decide = (decision: string) => ['app.decide_save', { question: '7', decision }];
+
+    await click(`tab:${other}`);
+    await shown('save:save');
+    await page.screenshot({ path: shotPath(info, 'save-question') });
+
+    // The buttons are dim while the answer is on its way, thus a second press sends nothing.
+    let release = () => {};
+    hold = new Promise((next) => { release = next; });
+    await click('save:cancel');
+    await expect.poll(presses).toEqual([open, decide('cancel')]);
+    await click('save:dont-save');
+    await page.keyboard.press('Enter');
+    release();
+    await shown('save:cancel', false);
+    expect(presses()).toEqual([open, decide('cancel')]);
+
+    // Escape cancels and Enter saves, as in the app window.
+    await click(`tab:${other}`);
+    await shown('save:save');
+    await page.keyboard.press('Escape');
+    await shown('save:save', false);
+    await click(`tab:${other}`);
+    await shown('save:save');
+    await page.keyboard.press('Enter');
+    await expect.poll(presses).toEqual([open, decide('cancel'), open, decide('cancel'), open, decide('save')]);
+
+    // The app window asks for the name, thus the page has no button until the question ends.
+    await shown('save:save', false);
+    await page.screenshot({ path: shotPath(info, 'save-question-name') });
+    await click(`tab:${other}`);
+    ask();
+    await expect.poll(async () => (await pageState(page)).page.saveQuestion).toBe(null);
+    expect(presses().length).toBe(6);
+    await click(`tab:${other}`);
+    await expect.poll(() => presses().length).toBe(7);
   });
 });

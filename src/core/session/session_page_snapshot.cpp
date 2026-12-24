@@ -529,6 +529,13 @@ void Session::set_page_project(PageProject project) {
         m.str(status->note);
         m.u64(static_cast<std::uint64_t>(status->tone));
     }
+    m.u64(project.tabs_busy);
+    m.u64(project.save.has_value());
+    if (const auto& save = project.save) {
+        for (const auto* text : {&save->id, &save->name, &save->error}) m.str(*text);
+        m.u64(static_cast<std::uint64_t>(save->state));
+        m.u64(save->copy);
+    }
     for (const PageTab& tab : project.tabs) {
         for (const auto* text : {&tab.id, &tab.name, &tab.refusal, &tab.loss}) m.str(*text);
         m.u64(tab.original);

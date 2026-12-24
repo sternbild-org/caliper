@@ -40,12 +40,21 @@ CommandOutput SessionHost::app_detach(const std::string&) {
     return fail(caliper_codes::kCommandNotAvailable, "This host has no live attachment.");
 }
 
+CommandOutput SessionHost::app_open_tab(const std::string&) {
+    return fail(caliper_codes::kCommandNotAvailable, "This host has no tab.");
+}
+
+CommandOutput SessionHost::app_decide_save(const std::string&, SaveAnswer) {
+    return fail(caliper_codes::kCommandNotAvailable, "This host asks no question.");
+}
+
 CommandOutput SessionHost::app_stop_instrument(const std::string&) {
     return fail(caliper_codes::kCommandNotAvailable, "This host has no instrument process.");
 }
 
 const std::vector<std::string>& session_host_commands() {
     static const std::vector<std::string> names = {"app.info",      "app.instruments", "app.launch", "app.detach", "app.stop_instrument", "panel.render",
+                                                   "app.open_tab", "app.decide_save",
                                                    "blueprint.check", "capture.frame", "camera.get",   "camera.set"};
     return names;
 }
@@ -1177,14 +1186,24 @@ void Session::set_host(std::shared_ptr<SessionHost> host) {
         return h ? h->app_launch(str_arg(ctx.invocation.args, "id"), ctx.invocation)
                  : fail(caliper_codes::kCommandNotBound, "app.launch needs the app.");
     });
-    im.registry->bind("app.detach", [raw](const CommandContext& ctx) {
-        const auto& inv = ctx.invocation;
-        const bool browser = inv.origin == CommandOrigin::ui && inv.client == "browser" && !inv.connection.empty();
-        if (!inv.local_window() && !browser)
-            return fail(caliper_codes::kCommandNotAllowed, "Only the app window or its browser session can detach.", "origin");
-        auto h = raw->current_host();
-        return h ? h->app_detach(str_arg(inv.args, "attachment"))
-                 : fail(caliper_codes::kCommandNotBound, "The command needs the app.");
+    // The controls of the person: the app window and its browser session have them, and no other caller.
+    const auto bind_person = [&](const char* name, auto run) {
+        im.registry->bind(name, [raw, run](const CommandContext& ctx) {
+            const auto& inv = ctx.invocation;
+            const bool browser = inv.origin == CommandOrigin::ui && inv.client == "browser" && !inv.connection.empty();
+            if (!inv.local_window() && !browser)
+                return fail(caliper_codes::kCommandNotAllowed, "Only the app window and its browser session have this control.", "origin");
+            auto h = raw->current_host();
+            return h ? run(*h, inv.args) : fail(caliper_codes::kCommandNotBound, "The command needs the app.");
+        });
+    };
+    bind_person("app.detach", [](SessionHost& h, const json& args) { return h.app_detach(str_arg(args, "attachment")); });
+    bind_person("app.open_tab", [](SessionHost& h, const json& args) { return h.app_open_tab(str_arg(args, "id")); });
+    bind_person("app.decide_save", [](SessionHost& h, const json& args) {
+        const std::string decision = str_arg(args, "decision");
+        return h.app_decide_save(str_arg(args, "question"), decision == "save"        ? SaveAnswer::save
+                                                            : decision == "dont_save" ? SaveAnswer::dont_save
+                                                                                      : SaveAnswer::cancel);
     });
     im.registry->bind("app.stop_instrument", [raw](const CommandContext& ctx) {
         auto h = raw->current_host();

@@ -39,7 +39,7 @@ Each other command from them gets the HTTP status 403.
 | Caller | Commands |
 |---|---|
 | Viewer token | [`blueprint.get`](#blueprintget), [`panel.data`](#paneldata), [`instrument.list`](#instrumentlist), [`capture.frame`](#captureframe), [`events.wait`](#eventswait), [`page.snapshot`](#pagesnapshot) |
-| Browser session | [`app.detach`](#appdetach), [`blueprint.get`](#blueprintget), [`panel.data`](#paneldata), [`instrument.open`](#instrumentopen), [`instrument.list`](#instrumentlist), [`approval.cancel`](#approvalcancel), [`approval.result`](#approvalresult), [`capture.frame`](#captureframe), [`state.set`](#stateset), [`state.get`](#stateget), [`control.set`](#controlset), [`selection.set`](#selectionset), [`selection.get`](#selectionget), [`cursor.get`](#cursorget), [`cursor.set`](#cursorset), [`cursor.step`](#cursorstep), [`run.state`](#runstate), [`run.set_param`](#runset_param), [`run.action`](#runaction), [`run.pause`](#runpause), [`run.list`](#runlist), [`run.start`](#runstart), [`run.fork`](#runfork), [`run.stop`](#runstop), [`run.eval`](#runeval), [`job.cancel`](#jobcancel), [`events.wait`](#eventswait), [`approval.decide`](#approvaldecide), [`page.snapshot`](#pagesnapshot), [`annotation.pick`](#annotationpick), [`selection.input`](#selectioninput) |
+| Browser session | [`app.detach`](#appdetach), [`blueprint.get`](#blueprintget), [`panel.data`](#paneldata), [`instrument.open`](#instrumentopen), [`instrument.list`](#instrumentlist), [`approval.cancel`](#approvalcancel), [`approval.result`](#approvalresult), [`capture.frame`](#captureframe), [`state.set`](#stateset), [`state.get`](#stateget), [`control.set`](#controlset), [`selection.set`](#selectionset), [`selection.get`](#selectionget), [`cursor.get`](#cursorget), [`cursor.set`](#cursorset), [`cursor.step`](#cursorstep), [`run.state`](#runstate), [`run.set_param`](#runset_param), [`run.action`](#runaction), [`run.pause`](#runpause), [`run.list`](#runlist), [`run.start`](#runstart), [`run.fork`](#runfork), [`run.stop`](#runstop), [`run.eval`](#runeval), [`job.cancel`](#jobcancel), [`events.wait`](#eventswait), [`approval.decide`](#approvaldecide), [`page.snapshot`](#pagesnapshot), [`annotation.pick`](#annotationpick), [`selection.input`](#selectioninput), [`app.open_tab`](#appopen_tab), [`app.decide_save`](#appdecide_save) |
 
 ## Common Refusal Codes
 
@@ -49,7 +49,7 @@ Each section lists the codes in the command summary. Other failures are possible
 
 ## Group Summary
 
-The command table defines 117 commands across 34 groups: 104 MCP tools for agents and 13 session-only commands.
+The command table defines 119 commands across 34 groups: 104 MCP tools for agents and 15 session-only commands.
 
 | Group | Prefix | MCP Tools | Effects |
 |---|---|---:|---|
@@ -6219,6 +6219,13 @@ The reply supplies the result directly.
 | `$.agent.text` | Required | string | What the status bar says. |
 | `$.agent.note` | Optional | string | The tooltip of the item. It is absent for an item without one. |
 | `$.agent.tone` | Required | one of `"off"`, `"idle"`, `"starting"`, `"ready"`, `"working"`, `"active"`, `"asking"`, `"warning"`, `"error"` | How the item stands, which its colors show. |
+| `$.tabs_busy` | Optional | boolean | True while the app window takes no press on a tab, because an instrument opens or a dialog waits. It is absent otherwise. |
+| `$.save` | Optional | object | The question about the unsaved changes of the open instrument, which waits for the person. It is absent without a question. |
+| `$.save.id` | Required | string | The identity of the question, which app.decide_save takes. |
+| `$.save.name` | Required | string | The name of the instrument, empty while the question waits for a running command. |
+| `$.save.state` | Required | one of `"waiting"`, `"asking"`, `"saving"`, `"naming"` | waiting: a command runs. asking: the question waits for its answer. saving: the save runs. naming: the app window asks for the name of the instrument. |
+| `$.save.copy` | Optional | boolean | True when the instrument is a bundled original, thus Save makes a copy. |
+| `$.save.error` | Optional | string | Why the last save failed. |
 | `$.blueprint` | Optional | object | The blueprint part, present when known_blueprint differs. |
 | `$.blueprint.text` | Required | string | The open blueprint as canonical JSON text. |
 | `$.blueprint.pieces` | Required | list of object | The workspace pieces that its programs pin, as their folders hold them. |
@@ -6337,3 +6344,60 @@ Records the fields of a pick from the displayed frame. A later source update can
 The reply supplies the result directly.
 
 No fields.
+
+### `app.open_tab`
+
+Presses the tab of an instrument in the app window. The MCP server omits this command.
+
+**Effect** `change`
+
+**Flags** `frame-thread`
+
+**Callers** Person, Browser session
+
+**Summary**
+
+Does what a press on the tab of the instrument in the app window does. If the open instrument has unsaved changes, the app asks about them first. The instrument then opens as instrument.open opens it. Only the app window and its browser session have this command.
+
+**Parameters**
+
+| Key | Presence | Type and Limits | Description |
+|---|---|---|---|
+| `$.id` | Required | string, minLength `1`, maxLength `64`, pattern `"^[a-z][a-z0-9_-]{0,63}$"` | The instrument of the tab. |
+
+**Result**
+
+The reply supplies the result directly.
+
+| Key | Presence | Type and Limits | Description |
+|---|---|---|---|
+| `$.id` | Required | string | The instrument that opens after the question. |
+
+### `app.decide_save`
+
+Answers the question about unsaved changes. The MCP server omits this command.
+
+**Effect** `change`
+
+**Flags** `frame-thread`
+
+**Callers** Person, Browser session
+
+**Summary**
+
+Answers the open question of the app about unsaved changes, as the buttons of the question do. The save field of page.snapshot gives the question. An answer to a question that ended changes nothing. Only the app window and its browser session have this command.
+
+**Parameters**
+
+| Key | Presence | Type and Limits | Description |
+|---|---|---|---|
+| `$.question` | Required | string, minLength `1` | The identity of the question. |
+| `$.decision` | Required | one of `"save"`, `"dont_save"`, `"cancel"` | save saves the changes first. dont_save continues without them. cancel keeps the instrument open. |
+
+**Result**
+
+The reply supplies the result directly.
+
+| Key | Presence | Type and Limits | Description |
+|---|---|---|---|
+| `$.question` | Required | string | The identity of the answered question. |

@@ -570,6 +570,33 @@ constexpr std::array<const char*, 9> kStatusTones = {"off", "idle", "starting", 
                                                      "error"};
 static_assert(kStatusTones.size() == static_cast<std::size_t>(StatusTone::error) + 1);
 
+constexpr std::array<const char*, 4> kSaveStates = {"waiting", "asking", "saving", "naming"};   // of SaveQuestion::State
+
+json save_json(const SaveQuestion& q) {
+    json o = {{"id", q.id}, {"name", q.name}, {"state", kSaveStates[static_cast<std::size_t>(q.state)]}};
+    if (q.copy) o["copy"] = true;
+    if (!q.error.empty()) o["error"] = q.error;
+    return o;
+}
+
+bool save_from(Reader& r, const json& value, const std::string& path, std::optional<SaveQuestion>* out) {
+    const auto it = value.find("save");
+    if (it == value.end()) return true;
+    const std::string sp = path + ".save";
+    std::string state;
+    SaveQuestion q;
+    if (!it->is_object()) return r.fail(sp, "not an object");
+    if (!r.str(*it, "id", sp, &q.id) || !r.str(*it, "name", sp, &q.name) || !r.str(*it, "state", sp, &state) ||
+        (it->contains("copy") && !r.boolean(*it, "copy", sp, &q.copy)) ||
+        (it->contains("error") && !r.str(*it, "error", sp, &q.error)))
+        return false;
+    const auto name = std::find(kSaveStates.begin(), kSaveStates.end(), state);
+    if (name == kSaveStates.end()) return r.fail(sp + ".state", "not a state");
+    q.state = static_cast<SaveQuestion::State>(name - kSaveStates.begin());
+    *out = std::move(q);
+    return true;
+}
+
 json status_json(const PageStatus& status) {
     json o = {{"text", status.text}, {"tone", kStatusTones[static_cast<std::size_t>(status.tone)]}};
     if (!status.note.empty()) o["note"] = status.note;
@@ -611,6 +638,8 @@ json page_snapshot_json(const PageSnapshot& s, const PageFrame* frame, PageAudie
         if (!s.project->device.empty()) o["device"] = s.project->device;
         if (!s.project->link.text.empty()) o["link"] = status_json(s.project->link);
         if (!s.project->agent.text.empty()) o["agent"] = status_json(s.project->agent);
+        if (s.project->tabs_busy) o["tabs_busy"] = true;
+        if (s.project->save) o["save"] = save_json(*s.project->save);
     }
     if (s.blueprint_text) o["blueprint"] = {{"text", *s.blueprint_text}, {"pieces", snapshot_pieces_json(s.pieces)}};
     if (frame) o["frame"] = frame_json(*frame, audience);
@@ -667,7 +696,9 @@ PageSnapshotDecode page_snapshot_from_json(const json& value) {
             if (tabs_from(r, *t, path + ".tabs", &project.tabs) && r.str(value, "workspace", path, &project.workspace) &&
                 (!value.contains("allow_all") || r.str(value, "allow_all", path, &project.allow_all)) &&
                 (!value.contains("device") || r.str(value, "device", path, &project.device)) &&
-                status_from(r, value, "link", path, &project.link) && status_from(r, value, "agent", path, &project.agent))
+                status_from(r, value, "link", path, &project.link) && status_from(r, value, "agent", path, &project.agent) &&
+                (!value.contains("tabs_busy") || r.boolean(value, "tabs_busy", path, &project.tabs_busy)) &&
+                save_from(r, value, path, &project.save))
                 s.project = std::make_shared<const PageProject>(std::move(project));
         }
         if (const auto f = value.find("frame"); r.why.empty() && f != value.end() && !f->is_null()) {

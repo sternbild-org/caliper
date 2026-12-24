@@ -19,10 +19,12 @@
 #include "runtime/loading/workspace_loading.h"
 #include "runtime/embed/embed_core.h"
 #include "runtime/ui/run_heartbeat.h"
+#include "runtime/ui/save_question.h"
 #include "runtime/ui/sternbild_theme.h"
 #include "runtime/ui/window_bars.h"
 #include "runtime/ui/work_area.h"
 #include "runtime/interface_engine/ui_imgui.h"   // draw_ui_loading_state
+#include "runtime/interface_engine/ui_input.h"
 
 #include <core/commands/command.h>
 #include <core/session/page_snapshot.h>
@@ -177,6 +179,13 @@ std::unique_ptr<Page> g_replacement;
 // The project of the app, which only a window of the person gets. It stays while a page of another workspace loads.
 std::shared_ptr<const cb::PageProject> g_project;
 std::string g_project_version;
+// A press on a tab, or an answer to the question about unsaved changes, until a snapshot has its effect. No second one
+// starts before, because the page still shows the state from before the press.
+struct Press {
+    int ticket = 0;
+    std::uint64_t completed = 0;   // the place of its command, 0 before the answer
+};
+std::optional<Press> g_press;
 bool g_submitted_cover = true;
 bool g_submitted_terminal = false;
 
@@ -192,18 +201,23 @@ struct SentCommand {
 std::map<int, SentCommand> g_sent;
 int g_last_ticket = 0;
 
-// Gives the person's control commands of the last draw to the page's host, in click order, and then the pressed tab. The
-// host sends them to the app, one at a time and in this order (web/src/blueprint/connection.ts).
-void send_commands(Page& p, const std::string& pressed_tab) {
+// Gives the person's control commands of the last draw to the page's host, in click order, and then the pressed tab or
+// the answer to the question. The host sends them to the app, one at a time and in this order
+// (web/src/blueprint/connection.ts).
+void send_commands(Page& p, const std::string& pressed_tab, std::optional<cb::SaveAnswer> answer) {
     const std::string& instrument = p.mirror.instrument();
     auto commands = p.runtime.take_control_commands();
-    if (!pressed_tab.empty()) {
-        // The app window opens it, and this page shows the instrument of the app window.
-        cb::CommandInvocation open;
-        open.name = "instrument.open";
-        open.args = {{"id", pressed_tab}};
-        commands.push_back(std::move(open));
-    }
+    const std::size_t controls = commands.size();
+    const auto press = [&](const char* name, json args) {
+        cb::CommandInvocation inv;
+        inv.name = name;
+        inv.args = std::move(args);
+        commands.push_back(std::move(inv));
+    };
+    if (answer) press("app.decide_save", {{"question", g_project->save->id}, {"decision", *answer == cb::SaveAnswer::save ? "save"
+                          : *answer == cb::SaveAnswer::dont_save ? "dont_save" : "cancel"}});
+    // The app window opens it, and this page shows the instrument of the app window.
+    else if (!pressed_tab.empty()) press("app.open_tab", {{"id", pressed_tab}});
     for (cb::CommandInvocation& inv : commands) {
         // The app window can change its instrument before the command arrives, thus each command names the one of its
         // control. A query with request_id reads the reply of an earlier run.eval and takes no other argument.
@@ -223,6 +237,7 @@ void send_commands(Page& p, const std::string& pressed_tab) {
             f($0, UTF8ToString($1), UTF8ToString($2), UTF8ToString($3));
             return 1;
         }, ticket, inv.name.c_str(), args.c_str(), sent_context.c_str());
+        if (taken && &inv >= commands.data() + controls) g_press = Press{ticket};
         if (taken) continue;   // Without a host for commands the control sent nothing.
         g_sent.erase(ticket);
         p.runtime.note_command_answer(inv.source_panel, inv.window_command, nullptr);
@@ -508,7 +523,8 @@ std::string draw_bars(Page& p) {
     if (p.person ? g_project && !has_tab(p.instrument) : true) bar.title = page_title(p);
     caliper_ui::draw_page_bar(bar, items);
     std::string pressed;
-    if (page_runtime_has_tabs()) pressed = p.tab_row.draw({g_project->tabs, p.instrument}, items).open;
+    if (page_runtime_has_tabs())
+        pressed = p.tab_row.draw({g_project->tabs, p.instrument, g_press || g_project->tabs_busy}, items).open;
 
     std::vector<caliper_ui::StatusItem> status = {caliper_ui::renderer_item(p.core->renderer->name())};
     if (g_project && !g_project->device.empty()) status.push_back({StatusFact::device, g_project->device});
@@ -538,6 +554,21 @@ std::string draw_bars(Page& p) {
     return pressed;
 }
 
+json save_question_info() {
+    if (!g_project || !g_project->save) return nullptr;
+    const auto& question = *g_project->save;
+    return {{"id", question.id}, {"name", question.name}, {"naming", question.state == cb::SaveQuestion::State::naming}};
+}
+
+// The question about unsaved changes that the app window asks. Its buttons are dim while an answer is on its way.
+std::optional<cb::SaveQuestion> shown_question() {
+    std::optional<cb::SaveQuestion> question;
+    if (g_project) question = g_project->save;
+    if (question && g_press && question->state == cb::SaveQuestion::State::asking)
+        question->state = cb::SaveQuestion::State::saving;
+    return question;
+}
+
 }  // namespace
 
 void page_runtime_start(CaliperCore* core, const std::string& instrument, bool person) {
@@ -545,6 +576,7 @@ void page_runtime_start(CaliperCore* core, const std::string& instrument, bool p
     g_submitted_cover = true;
     g_submitted_terminal = false;
     g_sent.clear();
+    g_press.reset();
     g_project.reset();
     g_project_version.clear();
     g_page = make_page(core, instrument, person);
@@ -555,6 +587,12 @@ void page_runtime_reply(int ticket, const std::string& envelope_json, std::uint6
     if (it == g_sent.end()) return;
     const SentCommand sent = std::move(it->second);
     g_sent.erase(it);
+    if (g_press && g_press->ticket == ticket) {
+        // A refused command, or one that did not reach the app, has no effect to wait for.
+        const json envelope = json::parse(envelope_json, nullptr, false);
+        if (completed && envelope.is_object() && envelope.value("ok", false)) g_press->completed = completed;
+        else g_press.reset();
+    }
     Page* p = g_page && g_page->serial == sent.page                 ? g_page.get()
               : g_replacement && g_replacement->serial == sent.page ? g_replacement.get()
                                                                     : nullptr;
@@ -583,6 +621,7 @@ void page_runtime_stop() {
     g_replacement.reset();
     g_page.reset();
     g_sent.clear();
+    g_press.reset();
 }
 
 std::string page_runtime_request() {
@@ -639,6 +678,7 @@ bool page_runtime_apply(const std::string& envelope_json, std::string* why) {
         return false;
     }
     const auto& snapshot = decoded.snapshot;
+    if (g_press && g_press->completed && snapshot.completed >= g_press->completed) g_press.reset();
     if (snapshot.project) {
         g_project = snapshot.project;
         g_project_version = snapshot.tabs_version;
@@ -741,6 +781,9 @@ void page_runtime_draw() {
     p.covered = true;
     p.terminal_cover = false;
     const std::string pressed = draw_bars(p);
+    const std::optional<cb::SaveQuestion> question = shown_question();
+    // Escape answers the question and does nothing in the instrument below it.
+    if (question) caliper_ui::UiPieceInput::reserve_escape(*ImGui::GetCurrentContext());
 
     // The instrument over the work area that the bars leave, as the app's blueprint page draws it.
     const ImRect area = caliper_host::work_area();
@@ -817,7 +860,9 @@ void page_runtime_draw() {
     ImGui::PopStyleColor();
     ImGui::PopStyleVar(3);
     if (p.person) {
-        send_commands(p, pressed);
+        auto answer = caliper_ui::draw_save_question(question, &p.bar_items);
+        if (g_press) answer.reset();   // The question of the wait keeps its Cancel, and one press is enough.
+        send_commands(p, pressed, answer);
     } else {
         // A read-only page owns its control values.
         for (const auto& command : p.runtime.take_control_commands())
@@ -941,7 +986,7 @@ std::string page_runtime_stats() {
                   {"refused", p.refused}, {"lastBytes", p.last_bytes}, {"lastDecodeMs", p.last_decode_ms}, {"lastApplyMs", p.last_apply_ms},
                   {"frames", p.frames}, {"drawMs", p.frames ? p.draw_ms_sum / static_cast<double>(p.frames) : 0.0},
                   {"covered", g_submitted_cover}, {"area", css_rect(p.area.Min.x, p.area.Min.y, p.area.GetWidth(), p.area.GetHeight())},
-                  {"bars", std::move(bars)}, {"status", p.status_items},
+                  {"bars", std::move(bars)}, {"status", p.status_items}, {"saveQuestion", save_question_info()},
                   {"panels", std::move(panels)}, {"controls", std::move(controls)}, {"uiPieces", std::move(ui_pieces)}});
     return stats.dump();
 }

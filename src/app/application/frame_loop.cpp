@@ -378,8 +378,12 @@ void CaliperApp::run(const caliper_host::StopRequest& stop) {
                 page_run_failure_ ? page_run_failure_->shared : std::string(),
                 readout ? std::optional(*readout) : std::nullopt);
             const bool page_drawn = page_ == AppPage::Blueprint;
-            save_prompt_.instruments.mark_tabs(*session_, page_drawn, caliper_alive::host_link_status(),
-                                               caliper_alive::host_agent_status());
+            caliper_builder::PageProject project;
+            project.link = caliper_alive::host_link_status();
+            project.agent = caliper_alive::host_agent_status();
+            project.tabs_busy = blueprint_page_->tabs_busy(save_prompt_);
+            project.save = save_prompt_.question();
+            save_prompt_.instruments.mark_tabs(*session_, page_drawn, std::move(project));
             s->set_late_panels(caliper_alive::host_late_panels());
             s->set_app_evaluates(page_drawn && blueprint_page_->draws_panels());
             // Publish after the catalog and run transition. Audio playback supplies its own clock.

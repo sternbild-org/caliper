@@ -25388,6 +25388,44 @@
             ],
             "type": "object"
           },
+          "save": {
+            "additionalProperties": false,
+            "description": "The question about the unsaved changes of the open instrument, which waits for the person. It is absent without a question.",
+            "properties": {
+              "copy": {
+                "description": "True when the instrument is a bundled original, thus Save makes a copy.",
+                "type": "boolean"
+              },
+              "error": {
+                "description": "Why the last save failed.",
+                "type": "string"
+              },
+              "id": {
+                "description": "The identity of the question, which app.decide_save takes.",
+                "type": "string"
+              },
+              "name": {
+                "description": "The name of the instrument, empty while the question waits for a running command.",
+                "type": "string"
+              },
+              "state": {
+                "description": "waiting: a command runs. asking: the question waits for its answer. saving: the save runs. naming: the app window asks for the name of the instrument.",
+                "enum": [
+                  "waiting",
+                  "asking",
+                  "saving",
+                  "naming"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "name",
+              "state"
+            ],
+            "type": "object"
+          },
           "tabs": {
             "description": "The instruments of the project in the order of the tab row, present when known_tabs differs. A viewer gets none.",
             "items": {
@@ -25429,6 +25467,10 @@
               "type": "object"
             },
             "type": "array"
+          },
+          "tabs_busy": {
+            "description": "True while the app window takes no press on a tab, because an instrument opens or a dialog waits. It is absent otherwise.",
+            "type": "boolean"
           },
           "tabs_version": {
             "description": "The version of tabs and of the facts beside it, from workspace to agent: 16 hex digits. It is absent for a viewer, and before the app window listed the project.",
@@ -25626,6 +25668,103 @@
         "type": "object"
       },
       "summary": "Records the fields of a pick from the displayed frame. A later source update cannot change the pick."
+    },
+    {
+      "agents": false,
+      "args": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "description": "The instrument of the tab.",
+            "maxLength": 64,
+            "minLength": 1,
+            "pattern": "^[a-z][a-z0-9_-]{0,63}$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "type": "object"
+      },
+      "brief": "Presses the tab of an instrument in the app window.",
+      "destructive": false,
+      "effect": "change",
+      "examples": [
+        {
+          "id": "decision_boundary"
+        }
+      ],
+      "frame_thread": true,
+      "mutates": false,
+      "name": "app.open_tab",
+      "result": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "description": "The instrument that opens after the question.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "type": "object"
+      },
+      "summary": "Does what a press on the tab of the instrument in the app window does. If the open instrument has unsaved changes, the app asks about them first. The instrument then opens as instrument.open opens it. Only the app window and its browser session have this command."
+    },
+    {
+      "agents": false,
+      "args": {
+        "additionalProperties": false,
+        "properties": {
+          "decision": {
+            "description": "save saves the changes first. dont_save continues without them. cancel keeps the instrument open.",
+            "enum": [
+              "save",
+              "dont_save",
+              "cancel"
+            ],
+            "type": "string"
+          },
+          "question": {
+            "description": "The identity of the question.",
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "question",
+          "decision"
+        ],
+        "type": "object"
+      },
+      "brief": "Answers the question about unsaved changes.",
+      "destructive": false,
+      "effect": "change",
+      "examples": [
+        {
+          "decision": "save",
+          "question": "1"
+        }
+      ],
+      "frame_thread": true,
+      "mutates": false,
+      "name": "app.decide_save",
+      "result": {
+        "additionalProperties": false,
+        "properties": {
+          "question": {
+            "description": "The identity of the answered question.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "question"
+        ],
+        "type": "object"
+      },
+      "summary": "Answers the open question of the app about unsaved changes, as the buttons of the question do. The save field of page.snapshot gives the question. An answer to a question that ended changes nothing. Only the app window and its browser session have this command."
     }
   ],
   "version": 0

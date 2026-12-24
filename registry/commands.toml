@@ -3932,6 +3932,15 @@ result = '''
     "device": {"type": "string", "description": "The accelerator of the computer that runs the app, present with tabs."},
     "link": {"$use": "status_item", "description": "The link of the app with the script, as the status bar of the app window says it: the device, the backend and the route. It is present with tabs."},
     "agent": {"$use": "status_item", "description": "What the agent of the side chat does, as the status bar of the app window says it. It is absent without an agent."},
+    "tabs_busy": {"type": "boolean", "description": "True while the app window takes no press on a tab, because an instrument opens or a dialog waits. It is absent otherwise."},
+    "save": {"type": "object", "additionalProperties": false, "required": ["id", "name", "state"],
+      "description": "The question about the unsaved changes of the open instrument, which waits for the person. It is absent without a question.",
+      "properties": {
+        "id": {"type": "string", "description": "The identity of the question, which app.decide_save takes."},
+        "name": {"type": "string", "description": "The name of the instrument, empty while the question waits for a running command."},
+        "state": {"type": "string", "enum": ["waiting", "asking", "saving", "naming"], "description": "waiting: a command runs. asking: the question waits for its answer. saving: the save runs. naming: the app window asks for the name of the instrument."},
+        "copy": {"type": "boolean", "description": "True when the instrument is a bundled original, thus Save makes a copy."},
+        "error": {"type": "string", "description": "Why the last save failed."}}},
     "blueprint": {"type": "object", "additionalProperties": false, "required": ["text", "pieces"],
       "description": "The blueprint part, present when known_blueprint differs.",
       "properties": {
@@ -4021,3 +4030,49 @@ args = '''
     "instrument": {"$use": "acting_instrument"}}}'''
 result = '''{"type": "object", "additionalProperties": false, "required": [], "properties": {}}'''
 examples = ['''{"panel": "world", "kind": "pick", "fields": {"entity": "terrain", "index": 3}}''']
+
+[[commands]]
+name = "app.open_tab"
+# The tab row is a control of the person, thus no agent has this command. An agent opens an instrument with instrument.open.
+effect = "change"
+callers = ["session"]
+mutates = false
+destructive = false
+frame_thread = true
+agents = false
+brief = "Presses the tab of an instrument in the app window."
+summary = """\
+    Does what a press on the tab of the instrument in the app window does. If the open instrument has unsaved \
+    changes, the app asks about them first. The instrument then opens as instrument.open opens it. Only the app \
+    window and its browser session have this command."""
+args = '''
+{"type": "object", "additionalProperties": false, "required": ["id"],
+  "properties": {"id": {"$use": "id", "description": "The instrument of the tab."}}}'''
+result = '''
+{"type": "object", "additionalProperties": false, "required": ["id"],
+  "properties": {"id": {"type": "string", "description": "The instrument that opens after the question."}}}'''
+examples = ['''{"id": "decision_boundary"}''']
+
+[[commands]]
+name = "app.decide_save"
+# Only the person decides about unsaved changes, thus no agent has this command.
+effect = "change"
+callers = ["session"]
+mutates = false
+destructive = false
+frame_thread = true
+agents = false
+brief = "Answers the question about unsaved changes."
+summary = """\
+    Answers the open question of the app about unsaved changes, as the buttons of the question do. The save field \
+    of page.snapshot gives the question. An answer to a question that ended changes nothing. Only the app window and \
+    its browser session have this command."""
+args = '''
+{"type": "object", "additionalProperties": false, "required": ["question", "decision"],
+  "properties": {
+    "question": {"type": "string", "minLength": 1, "description": "The identity of the question."},
+    "decision": {"type": "string", "enum": ["save", "dont_save", "cancel"], "description": "save saves the changes first. dont_save continues without them. cancel keeps the instrument open."}}}'''
+result = '''
+{"type": "object", "additionalProperties": false, "required": ["question"],
+  "properties": {"question": {"type": "string", "description": "The identity of the answered question."}}}'''
+examples = ['''{"question": "1", "decision": "save"}''']

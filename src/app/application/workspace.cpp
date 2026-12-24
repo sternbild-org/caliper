@@ -259,6 +259,12 @@ void CaliperApp::configure_workspace_session(caliper_host::AppSession::Options s
         return true;
     };
     h.stop_instrument = [this](const std::string& id) { return loader_->stop_process(id); };
+#if CALIPER_WITH_BUILDER
+    h.open_tab = [this](const std::string& id) { return blueprint_page_->open_tab(*session_, save_prompt_, id); };
+    h.decide_save = [this](const std::string& question, caliper_builder::SaveAnswer answer) {
+        return save_prompt_.answer(question, answer);
+    };
+#endif
     h.instruments_json = [this] { return listed_instruments_json(); };
     h.launch = [this](const std::string& id, const caliper_api::CommandSource& source) { return launch_by_id(id, source); };
     if (!renderer_->window_capture_supported())

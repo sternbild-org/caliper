@@ -2496,6 +2496,14 @@ class StatusItem(TypedDict):
     tone: Literal['off', 'idle', 'starting', 'ready', 'working', 'active', 'asking', 'warning', 'error']
 
 
+class PageSnapshotResultSave(TypedDict):
+    id: str
+    name: str
+    state: Literal['waiting', 'asking', 'saving', 'naming']
+    copy: NotRequired[bool]
+    error: NotRequired[str]
+
+
 class PageSnapshotResultBlueprintPiecesItem(TypedDict):
     name: str
     version: int
@@ -2540,6 +2548,8 @@ class PageSnapshotResult(TypedDict):
     device: NotRequired[str]
     link: NotRequired[StatusItem]
     agent: NotRequired[StatusItem]
+    tabs_busy: NotRequired[bool]
+    save: NotRequired[PageSnapshotResultSave]
     blueprint: NotRequired[PageSnapshotResultBlueprint]
     frame: NotRequired[PageSnapshotResultFrame]
 
@@ -2567,6 +2577,23 @@ class SelectionInputArgs(TypedDict):
     view: NotRequired[str]
     fields: Any
     instrument: NotRequired[str]
+
+
+class AppOpenTabArgs(TypedDict):
+    id: str
+
+
+class AppOpenTabResult(TypedDict):
+    id: str
+
+
+class AppDecideSaveArgs(TypedDict):
+    question: str
+    decision: Literal['save', 'dont_save', 'cancel']
+
+
+class AppDecideSaveResult(TypedDict):
+    question: str
 
 
 def app_info() -> Request[AppInfoResult]:
@@ -3152,3 +3179,13 @@ def annotation_pick(*, panel: str, id: str, x: float, y: float, instrument: str 
 def selection_input(*, panel: str, kind: Literal['pick', 'select'], fields: Any, view: str | None = None, instrument: str | None = None) -> Request[dict[str, Any]]:
     """Reports the selection from the displayed panel."""
     return Request("selection.input", _args({"panel": panel, "kind": kind, "fields": fields}, {"view": view, "instrument": instrument}, {}), "never", False)
+
+
+def app_open_tab(*, id: str) -> Request[AppOpenTabResult]:
+    """Presses the tab of an instrument in the app window."""
+    return Request("app.open_tab", _args({"id": id}, {}, {}), "never", False)
+
+
+def app_decide_save(*, question: str, decision: Literal['save', 'dont_save', 'cancel']) -> Request[AppDecideSaveResult]:
+    """Answers the question about unsaved changes."""
+    return Request("app.decide_save", _args({"question": question, "decision": decision}, {}, {}), "never", False)

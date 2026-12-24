@@ -1564,10 +1564,8 @@ BlueprintPage::Result BlueprintPage::draw(AppSession& session, const char* rende
     im.clicked_tab.clear();
     im.no_instruments = prompt && prompt->instruments.tabs.empty();
     if (prompt && !im.from_file) {
-        const bool busy =
-            prompt->waiting() || prompt->instruments.active() || im.request.valid() || im.tab_navigation.valid();
         const caliper_ui::TabRowRequest tabs =
-            prompt->instruments.tabs.draw(im.instrument_id, busy, im.items, (bool)im.new_instrument);
+            prompt->instruments.tabs.draw(im.instrument_id, tabs_busy(*prompt), im.items, (bool)im.new_instrument);
         im.clicked_tab = tabs.open;
         // A tab menu's file action goes through the same actions, dialogs and
         // confirmations as the start screen's Inspector had them.
@@ -1890,11 +1888,21 @@ const std::string& BlueprintPage::focused_panel() const { return impl_->focused;
 void BlueprintPage::focus_panel(const std::string& panel_id) { impl_->focused = panel_id; }
 
 void BlueprintPage::finish_tab_input(AppSession& session, SavePrompt& prompt) {
+    if (impl_->has_blueprint && !impl_->from_file && !impl_->clicked_tab.empty())
+        open_tab(session, prompt, impl_->clicked_tab);
+}
+
+bool BlueprintPage::tabs_busy(const SavePrompt& prompt) const {
+    return prompt.waiting() || prompt.instruments.active() || impl_->request.valid() || impl_->tab_navigation.valid();
+}
+
+cb::Error BlueprintPage::open_tab(AppSession& session, SavePrompt& prompt, const std::string& target) {
     Impl& im = *impl_;
-    if (!im.has_blueprint || im.from_file || prompt.waiting() || prompt.instruments.active() ||
-        im.request.valid() || im.tab_navigation.valid()) return;
-    const auto& target = im.clicked_tab;
-    if (target.empty()) return;
+    const auto& tabs = prompt.instruments.tabs.list();
+    const auto tab = std::find_if(tabs.begin(), tabs.end(), [&](const auto& t) { return t.id == target; });
+    if (tab == tabs.end()) return {caliper_codes::kInstrumentNotFound, "The project has no tab for this instrument.", "args.id"};
+    if (!tab->opens()) return {caliper_codes::kCommandNotAvailable, tab->refusal, "args.id"};
+    if (tabs_busy(prompt)) return {caliper_codes::kCommandBusy, "The app window opens an instrument or waits for an answer."};
     im.tab_choice = std::make_shared<const std::string>(target);
     prompt.ask("open " + target, [this, &session, choice = std::weak_ptr(im.tab_choice)] {
         const auto id = choice.lock();
@@ -1905,7 +1913,8 @@ void BlueprintPage::finish_tab_input(AppSession& session, SavePrompt& prompt) {
         impl_->submit_open(*s, std::move(command), *id);
         impl_->tab_target = *id;
         impl_->tab_navigation = impl_->request;
-    });
+    }, target, [this] { impl_->tab_choice.reset(); });   // An instrument that is open keeps its changes.
+    return {};
 }
 
 void BlueprintPage::leave() {

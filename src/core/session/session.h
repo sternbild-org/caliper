@@ -192,6 +192,9 @@ public:
     virtual CommandOutput app_instruments() = 0;
     virtual CommandOutput app_launch(const std::string& id) = 0;
     virtual CommandOutput app_detach(const std::string& attachment);
+    // The press of the person on the tab of an instrument, and the answer to "Save changes to <name>?" (page_tab.h).
+    virtual CommandOutput app_open_tab(const std::string& id);
+    virtual CommandOutput app_decide_save(const std::string& question, SaveAnswer answer);
     virtual CommandOutput app_stop_instrument(const std::string& id);
     // The same with the origin of the app.launch that asked, so that what the
     // launch does in the workspace (an instrument's instrument.open) is sent from

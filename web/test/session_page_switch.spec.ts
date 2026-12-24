@@ -84,7 +84,7 @@ test.describe('Browser Display Transitions', () => {
       const tab = (await pageState(page)).page.bars[`tab:${id}`];
       await page.mouse.click(tab.x + tab.w / 2, tab.y + tab.h / 2);
     };
-    const opened = () => mock.requests.filter((r) => r.name === 'instrument.open').map((r) => r.args.id);
+    const opened = () => mock.requests.filter((r) => r.name === 'app.open_tab').map((r) => r.args.id);
     await ready('first');
     const canvas = await page.locator('#canvas').elementHandle();
 
@@ -158,7 +158,7 @@ test.describe('Browser Display Transitions', () => {
     const calls = mock.requests.filter((r) => !r.name.startsWith('GET '));
     expect(calls.every((r) => r.headers['x-caliper-origin'] === 'ui')).toBe(true);
     // The page reads the instrument of the app window and has no control of the link with the script.
-    expect(calls.every((r) => r.name === 'instrument.open' ||
+    expect(calls.every((r) => r.name === 'app.open_tab' ||
       r.name === 'page.snapshot' && !('instrument' in r.args) && !('window' in r.args))).toBe(true);
     await page.screenshot({ path: shotPath(info, 'workspace-replacement-drawn') });
   });

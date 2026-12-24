@@ -81,6 +81,7 @@
 #if CALIPER_WITH_BUILDER
 #include <core/commands/registry.h>
 #include <core/session/events.h>
+#include <core/session/page_tab.h>
 #include <core/session/run_control.h>
 #include "runtime/live/live_attach.h"
 
@@ -235,6 +236,12 @@ public:
         std::function<LaunchOutcome(const std::string& id, const caliper_api::CommandSource& source)> launch;
         std::function<bool(const std::string& attachment)> detach;
         std::function<bool(const std::string& id)> stop_instrument;
+#if CALIPER_WITH_BUILDER
+        // A press on the tab of an instrument. It returns why the press does nothing.
+        std::function<caliper_builder::Error(const std::string& id)> open_tab;
+        // An answer to the question about unsaved changes. False for a question that ended.
+        std::function<bool(const std::string& question, caliper_builder::SaveAnswer answer)> decide_save;
+#endif
         // "" when the app can read its frame back; otherwise why it cannot,
         // which capture.frame answers as capture.unavailable.
         std::string capture_unavailable;

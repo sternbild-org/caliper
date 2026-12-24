@@ -1,8 +1,10 @@
 #pragma once
-// What the bars of each window of the person say about the project: its instruments, as the tab row shows them, its name,
-// that agents run commands without a card, the computer, the link with the script and the agent. The app window makes it, and a window of the person in the browser gets
-// it in the snapshot of the session (page_snapshot.h).
+// What each window of the person shows about the project: its instruments, as the tab row shows them, its name, that
+// agents run commands without a card, the computer, the link with the script, the agent, and the open question about
+// unsaved changes. The app window makes it, and a window of the person in the browser gets it in the snapshot of the
+// session (page_snapshot.h).
 
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -43,6 +45,25 @@ struct PageStatus {
     }
 };
 
+// "Save changes to <name>?", which waits for the person before an action replaces the open instrument.
+struct SaveQuestion {
+    enum class State {
+        waiting,   // for a running command, before the app can read the open instrument
+        asking,    // for the answer
+        saving,
+        naming,    // the app window asks for the name of an instrument that has no file of the person
+    };
+    std::string id;      // of this question. An answer names it, thus a late answer changes nothing.
+    std::string name;    // of the instrument, empty while waiting
+    State state = State::asking;
+    bool copy = false;   // the instrument is a bundled original, thus Save makes a copy
+    std::string error;   // why the last save failed, empty for none
+    friend bool operator==(const SaveQuestion& a, const SaveQuestion& b) {
+        return a.id == b.id && a.name == b.name && a.state == b.state && a.copy == b.copy && a.error == b.error;
+    }
+};
+enum class SaveAnswer { save, dont_save, cancel };
+
 struct PageProject {
     std::vector<PageTab> tabs;   // in the order of the tab row
     std::string workspace;       // the name of its folder
@@ -50,9 +71,11 @@ struct PageProject {
     std::string device;          // the accelerator of the computer
     PageStatus link;             // with the script: the device, the backend and the route
     PageStatus agent;            // of the side chat
+    bool tabs_busy = false;      // the app window takes no press on a tab now, because an open or a dialog waits
+    std::optional<SaveQuestion> save;
     friend bool operator==(const PageProject& a, const PageProject& b) {
         return a.tabs == b.tabs && a.workspace == b.workspace && a.allow_all == b.allow_all && a.device == b.device &&
-               a.link == b.link && a.agent == b.agent;
+               a.link == b.link && a.agent == b.agent && a.tabs_busy == b.tabs_busy && a.save == b.save;
     }
 };
 

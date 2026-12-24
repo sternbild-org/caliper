@@ -46,6 +46,7 @@ add_library(caliper_view_layer STATIC
     ${CALIPER_ROOT}/src/runtime/ui/sternbild_theme.cpp
     ${CALIPER_ROOT}/src/runtime/ui/run_heartbeat.cpp
     ${CALIPER_ROOT}/src/runtime/ui/window_bars.cpp
+    ${CALIPER_ROOT}/src/runtime/ui/save_question.cpp
     ${TP}/imgui/imgui.cpp
     ${TP}/imgui/imgui_draw.cpp
     ${TP}/imgui/imgui_tables.cpp
