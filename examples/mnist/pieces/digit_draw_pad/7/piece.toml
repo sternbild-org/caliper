@@ -1,7 +1,7 @@
 name = "digit_draw_pad"
 version = 7
 description = "MNIST drawing canvas with live ink, class probabilities, and one full occlusion request"
-hash = "sha256:1c28b90593d6142967098bcc32b91cce9e21e48515505973daa4e6de2e23d79a"
+hash = "sha256:329aa53e9d9897b0eec4b7b8259468060e0e7c8a623159a0fa408bbe6b60c840"
 
 [ui]
 frame_ms = 8

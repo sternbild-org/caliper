@@ -287,7 +287,7 @@ return {
         -- Reserve the original layout. Process the controls and ink before painting the result.
         local banner_x, banner_y = ui.cursor_pos()
         ui.dummy(w, banner_h)
-        if not can_eval and probs then ui.dummy(w, ui.text_line_height()) end
+        if not can_eval and probs then ui.text_muted(READ_ONLY) end
         ui.spacing()
         local pad_x, pad_y = ui.cursor_pos()
         ui.dummy(pad_size, pad_size)
@@ -507,7 +507,6 @@ return {
         end
         if updating then canvas.rect_filled(1, banner_h - 3, w - 2, 2, theme.status_wait) end
         canvas.finish()
-        if not can_eval and probs then ui.text_muted(READ_ONLY) end
 
         ui.set_cursor_pos(bars_x, bars_y)
         ui.separator()

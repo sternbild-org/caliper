@@ -7873,6 +7873,47 @@ TEST_CASE("ui_piece: the published Stroke Evidence pad records the exact read-on
     }) == 1);
 }
 
+TEST_CASE("ui_piece: the read-only notice of a narrow Digit Canvas ends above the pad") {
+    // A text wraps at the width of the panel, and the next item starts below it.
+    struct ColumnBackend final : RecordingBackend {
+        float width = 160, y = 0, notice_end = 0, pad_top = -1;
+        std::pair<float, float> avail_size() override { return {width, 620.0f}; }
+        std::pair<float, float> cursor_pos() override { return {0, y}; }
+        void set_cursor_pos(float, float to) override { y = to; }
+        void dummy(float, float h) override { y += h; }
+        void text(std::string_view content, bool muted, bool mono) override {
+            RecordingBackend::text(content, muted, mono);
+            y += text_line_height() * std::ceil(static_cast<float>(content.size()) * 7.0f / width);
+            if (content.rfind("Read-only view", 0) == 0) notice_end = y;
+        }
+        caliper_ui::UiCanvasInput canvas_begin(std::string_view id, float w, float h) override {
+            if (id == "digit_pad") pad_top = y;
+            y += h;
+            return RecordingBackend::canvas_begin(id, w, h);
+        }
+    } backend;
+    caliper_ui::UiVm vm;
+    REQUIRE_MESSAGE(vm.load(read_text_file(std::filesystem::path(CALIPER_TEST_SOURCE_ROOT)
+        / "examples/mnist/pieces/digit_draw_pad/7/ui.luau")), vm.diagnostic().message);
+    caliper_ui::UiFrameInput input;
+    input.height = 620;
+    input.can_evaluate = false;
+    std::vector<double> stored(795, 0.0);
+    stored[785 + 3] = 1.0;
+    input.tensors["eval_result"] = {{1, 795}, "f32", stored, false, 1};
+    set_evaluation_id(input, "eval_result", std::string(32, 'a'), {}, 12);
+    for (const float width : {160.0f, 480.0f}) {
+        CAPTURE(width);
+        input.width = backend.width = width;
+        backend.y = 0;
+        ++input.frame;
+        const auto out = vm.frame(input, backend);
+        REQUIRE_MESSAGE(out.ok(), out.error.message);
+        CHECK(backend.notice_end > 0);
+        CHECK(backend.pad_top >= backend.notice_end);
+    }
+}
+
 TEST_CASE("ui_piece: Draw pad and Stroke Evidence in a frozen view send nothing and show the stored result") {
     const auto root = std::filesystem::path(CALIPER_TEST_SOURCE_ROOT) / "examples/mnist/pieces";
     const char* kReadOnly = "Read-only view: model evaluation is unavailable.";
