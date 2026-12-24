@@ -490,10 +490,11 @@ public:
     // The frame calls this after the drain. A new cursor starts with a
     // snapshot because a decision can precede the first frame of a pane.
     std::optional<CommandResult> follow_approval(const std::string& id, std::optional<std::uint64_t>& cursor);
-    // The current values of controls, state, picks and the cursor, and the
-    // kept steps of the open blueprint (design/instrument-interface.md). The
-    // session resets them when the open blueprint changes; the app's blueprint runtime
-    // reads them on the frame thread and the live catalog appends steps.
+    // The current values of controls, state, picks and the cursor of the open
+    // instrument, and the kept steps (design/instrument-interface.md). Each
+    // instrument has its own values, thus a caller takes the reference again
+    // after the open blueprint changed. The app's blueprint runtime reads them
+    // on the frame thread and the live catalog appends steps.
     ValueStore& values();
     StepHistory& history();
 

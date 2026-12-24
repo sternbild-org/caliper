@@ -137,6 +137,7 @@ caliper_builder_add_tests(session KEEP_MAC
         tests/test_entity_commands.cpp
         tests/test_references.cpp
         tests/test_state.cpp
+        tests/test_instrument_state.cpp
         tests/test_step_history.cpp
         tests/test_cursor.cpp
         tests/test_annotation_commands.cpp

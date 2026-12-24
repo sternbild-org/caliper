@@ -488,7 +488,8 @@ CommandOutput Session::Impl::blueprint_check(const CommandContext& ctx) {
         }
     }
 
-    const ChainContext chain = chain_context();
+    const ShownValues values(*working, s);
+    const ChainContext chain = chain_context(values.get());
     std::vector<PanelData> resolved_panels;
     resolved_panels.reserve(s.panels.size());
     blueprint::Blueprint s_draw = s;
@@ -500,7 +501,7 @@ CommandOutput Session::Impl::blueprint_check(const CommandContext& ctx) {
     if (!check_opts.gestures.empty()) {
         check_opts.raw_blueprint = &s;
         std::shared_ptr<StepHistory> hist_clone = history.clone();
-        std::shared_ptr<ValueStore> val_clone = values.clone();
+        std::shared_ptr<ValueStore> val_clone = checking_open ? working->values.clone() : std::make_unique<ValueStore>();
         if (!checking_open) {
             hist_clone->configure(s);
             val_clone->reset(s);
@@ -935,7 +936,9 @@ CommandOutput Session::Impl::instrument_save(const CommandContext& ctx) {
                 owner.edit_document();
                 if (doc->blueprint.instrument.title == draft->blueprint.instrument.title)
                     doc->blueprint.instrument.title = title;
+                const std::string key = working_key(*doc);
                 doc->instrument_id = id;
+                owner.move_instrument_state(key, id);
                 doc->path = path;
                 doc->saved_text = text;
                 doc->saved_file_changed = false;
@@ -1018,7 +1021,7 @@ CommandOutput Session::Impl::panel_data(const CommandContext& ctx) {
         std::lock_guard<std::mutex> lock(doc_mutex);
         const std::string instrument = str_arg(args, "instrument");
         if (doc && (instrument.empty() || doc->instrument_id == instrument)) {
-            in.values = &values;
+            in.values = &working->values;
             in.history = &history;
         }
     }

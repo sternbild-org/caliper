@@ -184,12 +184,61 @@ struct PageUpdates;
 struct PageSnapshotCache;   // session_page_snapshot.cpp
 struct PageCursor;
 
+// What the session holds for one instrument. The values, the controls and the picks are the work of the
+// person: they stay until the instrument goes or the session closes. What a page reads from the instrument
+// ends when no window shows it (leave()).
+struct InstrumentState {
+    explicit InstrumentState(std::string name) : key(std::move(name)) {}
+    std::string key;                                // Session::Impl::working_key()
+    ValueStore values;
+    std::optional<blueprint::Blueprint> blueprint;  // the one that the values were last reset for
+
+    // What a page keeps between two reads (session_page_snapshot.cpp): the page at the cursor of the session,
+    // and the last page that asked for a cursor of its own. Then the refusals that the panels show, with the
+    // document, the run and the attachment that they belong to (Session::note_page_command).
+    std::shared_ptr<PageSnapshotCache> pages, own_pages;
+    std::shared_ptr<PageInputs> inputs;
+    std::map<std::string, SnapshotNotice> notices;
+    std::uint64_t notice_document = 0;
+    std::string notice_run, notice_attachment;
+
+    void reset(const blueprint::Blueprint& now) {
+        blueprint = now;
+        values.reset(now);
+    }
+    void leave() {
+        pages.reset();
+        own_pages.reset();
+        inputs.reset();
+        notices.clear();
+    }
+};
+
+// The values that a reader of `blueprint` gets. They are the values of the state. A staged draft of the
+// same instrument can remove an input that the window still shows, or change its type. The reader then gets
+// the values that fit its blueprint, and the start value of each other input.
+class ShownValues {
+public:
+    ShownValues(const InstrumentState& state, const blueprint::Blueprint& blueprint) : values_(&state.values) {
+        if (values_->fits(blueprint)) return;
+        fitted_ = values_->clone();
+        fitted_->reset(blueprint);
+        values_ = fitted_.get();
+    }
+    const ValueStore& get() const { return *values_; }
+
+private:
+    std::unique_ptr<ValueStore> fitted_;
+    const ValueStore* values_;
+};
+
 // The blueprint that the window of the app shows: the open one, or while a staged one waits for its
 // check, the one shown before it. `blueprint` points into `doc` and is null when nothing shows.
 struct ShownDocument {
     std::shared_ptr<const Document> doc;
     const blueprint::Blueprint* blueprint = nullptr;
     std::optional<std::string> instrument;
+    InstrumentState* state = nullptr;
 };
 
 struct Session::Impl {
@@ -231,13 +280,21 @@ struct Session::Impl {
     std::unique_ptr<CommandRegistry> registry;
     std::unique_ptr<CommandQueue> queue;
     std::unique_ptr<CommandJobs> jobs;
-    // The session state of instruments (design/instrument-interface.md):
-    // the values that references read and the kept steps. reset_instruments()
-    // resets them when the open blueprint changes.
-    ValueStore values;
+    // The kept steps of the project, and the state of each instrument that the
+    // session opened, by key. reset_instruments() selects the states of the open
+    // blueprint and of the window, and it resets one when its blueprint changes.
     StepHistory history;
-    std::optional<blueprint::Blueprint> instrumented;  // the blueprint they were last reset for
-    std::uint64_t instrumented_doc_id = 0;
+    std::map<std::string, std::shared_ptr<InstrumentState>> states;
+    const std::shared_ptr<InstrumentState>& instrument_state(const std::string& key);
+    static std::string working_key(const Document& d);
+    std::string displayed_key(const Document& d) const;
+    void move_instrument_state(const std::string& from, const std::string& to);
+    void drop_instrument_state(const std::string& key);
+    // The states of the open blueprint and of the window. Both change on the drain
+    // thread and under doc_mutex. Neither is null, and they differ only while a
+    // staged draft of another instrument waits. A reader on another thread takes its
+    // own reference under doc_mutex, because a removal can end a state meanwhile.
+    std::shared_ptr<InstrumentState> working = instrument_state({}), window = working;
 
     mutable std::mutex doc_mutex;
     std::shared_ptr<Document> doc;
@@ -372,23 +429,19 @@ struct Session::Impl {
     std::shared_ptr<const FrameSnapshot> publish_frame();
     std::weak_ptr<PageUpdates> page_updates;
     void end_page_updates();
-    std::shared_ptr<PageSnapshotCache> published_pages, staged_pages;
+    std::shared_ptr<PageSnapshotCache> staged_pages;
     std::shared_ptr<PageInputs> staged_inputs;
     // Only the local preview.diff selects a page. Closing or replacing that
     // version releases the selection without extending the preview's idle period.
     std::weak_ptr<const blueprint::Blueprint> window_file;
-    std::shared_ptr<PageSnapshotCache> file_pages;
-    std::shared_ptr<PageInputs> file_inputs;
+    std::unique_ptr<InstrumentState> file;
     std::weak_ptr<const Preview> window_preview;
     std::shared_ptr<PageSnapshotCache> preview_pages;
     std::shared_ptr<PageInputs> preview_inputs;
     std::shared_ptr<const PreviewPage> publish_preview(const ShownDocument& shown, const FrameGraph& graph);
     std::shared_ptr<const FrameSnapshot> published;
-    std::shared_ptr<PageSnapshotCache> page_snapshots, saved_pages;
-    std::shared_ptr<PageInputs> page_inputs, saved_inputs;
-    std::map<std::string, SnapshotNotice> page_notices;
-    std::uint64_t notice_document = 0;
-    std::string notice_run, notice_attachment;
+    std::shared_ptr<PageSnapshotCache> saved_pages;
+    std::shared_ptr<PageInputs> saved_inputs;
     CommandOutput run_cmd(const CommandContext& ctx);
     CommandOutput runner_cmd(const CommandContext& ctx);
     CommandOutput events_wait(const CommandContext& ctx);
@@ -399,7 +452,7 @@ struct Session::Impl {
     CommandOutput resource_cmd(const CommandContext& ctx);
     CommandOutput program_cmd(const CommandContext& ctx);
     CommandOutput interactive_cmd(const CommandContext& ctx);
-    ChainContext chain_context() const;
+    ChainContext chain_context(const ValueStore& values) const;
     void reset_instruments();
     // Rule G3: the raw rings keep the largest depth that a saved instrument of
     // the workspace requests. At open and after each change of the saved instruments.

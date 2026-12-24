@@ -441,6 +441,22 @@ void ValueStore::reset(const blueprint::Blueprint& blueprint, std::uint64_t doc_
     for (const auto& id : m.panels) m.bump(InputKey{InputKey::Kind::selection, id});
 }
 
+bool ValueStore::fits(const blueprint::Blueprint& blueprint) const {
+    std::lock_guard<std::mutex> lock(impl_->mutex);
+    const Impl& m = *impl_;
+    for (const auto& s : blueprint.states) {
+        if (s.id == blueprint::kCursorState) continue;
+        const auto held = m.states.find(s.id);
+        if (held == m.states.end() || held->second.type != s.type ||
+            !blueprint::state_value_problem(s, m.state_values.at(s.id)).empty()) return false;
+    }
+    for (const auto& c : blueprint.controls) {
+        const auto held = m.controls.find(c.id);
+        if (held == m.controls.end() || held->second.kind != c.kind || held->second.bind != c.bind) return false;
+    }
+    return true;
+}
+
 nlohmann::json ValueStore::value(const blueprint::Reference& ref) const {
     std::lock_guard<std::mutex> lock(impl_->mutex);
     json v = impl_->read(ref);
