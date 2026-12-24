@@ -7,7 +7,7 @@ namespace caliper::device {
 
 // The handle describes the allocation that a backend can import. Its kind can
 // differ from the tensor device, e.g. a device tensor on mapped host pages.
-enum class ExternalKind : uint32_t { HostMemory, NativeBuffer, BackendBuffer, NativeTexture, DeviceAddress };
+enum class ExternalKind : uint32_t { HostMemory, NativeBuffer, DeviceAddress, NativeTexture };
 
 struct ExternalSync {
     // A synchronous publisher has no outstanding work for the reader.

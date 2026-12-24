@@ -6,10 +6,10 @@
 namespace {
 struct ProducerDevice {
     caliper::device::NativeDevice device;
-    void forget_output(uint64_t) {}  // the graphics buffer owns its storage
 };
 
 struct NativeShader {
+    static constexpr bool kOwnBindings = false;  // an unused Metal buffer index is valid
     std::string msl;
     void apply(caliper_gfx::ProgramDesc& desc) const { desc.msl = msl.c_str(); }
 };
@@ -17,8 +17,8 @@ struct NativeShader {
 void* native_buffer(caliper_gfx::Backend& backend, caliper_gfx::Buffer buffer) {
     return caliper_gfx::metal_buffer(backend, buffer);
 }
-// Command buffer completion reports device loss after submission.
-bool lost_at_submit(caliper_gfx::Backend&) { return false; }
+constexpr const char* kAfterLoss =
+    "Every program of this runtime stopped; a new runtime can run them again.";
 void retire_backend(std::unique_ptr<caliper_gfx::Backend> backend) {
     caliper_gfx::destroy_metal_backend_without_wait(std::move(backend));
 }
@@ -56,23 +56,18 @@ Buffer output_buffer(caliper_producer* rt, const BufferDesc& bd) {
     return b;
 }
 
-caliper_producer_status prepare_inputs(caliper_producer*, Prog*, PassInputs&, caliper_producer_error*) {
-    // A published shared object needs no cross-queue ownership transfer.
+caliper_producer_status prepare_inputs(caliper_producer*, Prog*, caliper_producer_error*) {
+    // The caller drained the queue of the framework, and Metal keeps the imported buffers.
     return CALIPER_PRODUCER_OK;
 }
 
 #if defined(CALIPER_PRODUCER_HAVE_WGSL)
-caliper_producer_status shader_of(caliper_wgsl_module* mod, const std::string& entry, NativeShader* out,
-                                  caliper_producer_error* error) {
+caliper_producer_status shader_of(ProducerDevice&, caliper_wgsl_module* mod, const std::string& entry,
+                                  NativeShader* out, caliper_producer_error* error) {
     caliper_wgsl_buffer code{};
     caliper_wgsl_error we{};
     const auto status = caliper_wgsl_translate_msl(mod, entry.c_str(), CALIPER_WGSL_STAGE_COMPUTE, &code, &we);
-    if (status != CALIPER_WGSL_OK) {
-        const std::string msg = we.message ? we.message : "The MSL writer refused the program.";
-        const uint32_t line = we.line, column = we.column;
-        caliper_wgsl_error_free(&we);
-        return fail(error, CALIPER_PRODUCER_REFUSED, kCompileFailed, msg, line, column);
-    }
+    if (status != CALIPER_WGSL_OK) return wgsl_refused(we, "The MSL writer refused the program.", error);
     out->msl.assign(reinterpret_cast<const char*>(code.data), code.size);
     caliper_wgsl_buffer_free(&code);
     return CALIPER_PRODUCER_OK;
@@ -196,7 +191,8 @@ caliper_producer_status caliper_producer_prepare(void* device, const char* wgsl,
         uint32_t wg[3] = {1, 1, 1};
         if (caliper_producer_status s = open_module(std::string(wgsl, wgsl_size), entry, &owner, &name, wg, error))
             return s;
-        if (caliper_producer_status s = shader_of(owner.get(), name, &native_shader, error)) return s;
+        ProducerDevice opened{dev};
+        if (caliper_producer_status s = shader_of(opened, owner.get(), name, &native_shader, error)) return s;
         std::string why;
         const char* entries[1] = {name.c_str()};
         if (!metal_precompile(dev.handle.get(), native_shader.msl.c_str(), entries, 1, false, &why))

@@ -15,18 +15,8 @@
 namespace {
 using namespace caliper_producer_linux;
 
-AllocationInfo allocation(uint64_t bytes = 4096) {
-    AllocationInfo info;
-    info.host_base = reinterpret_cast<void*>(uintptr_t(0x10000));
-    info.device_base = 0x20000;
-    info.allocation_bytes = bytes;
-    info.generation = 19;
-    info.device_ordinal = 2;
-    return info;
-}
-
-PoolView tensor(uint32_t dtype = CALIPER_PRODUCER_F32) {
-    PoolView view;
+TensorView tensor(uint32_t dtype = CALIPER_PRODUCER_F32) {
+    TensorView view;
     view.data = 0x20000;
     view.byte_offset = 256;
     view.byte_size = 24;
@@ -38,23 +28,23 @@ PoolView tensor(uint32_t dtype = CALIPER_PRODUCER_F32) {
 }
 }  // namespace
 
-TEST_CASE("CUDA views retain the logical extent and a nonzero binding offset") {
+TEST_CASE("CUDA views give the address and the complete extent of the tensor") {
     ViewRange range;
     std::string error;
     auto view = tensor();
-    REQUIRE(validate_cuda_view(allocation(), view, 256, &range, &error));
-    CHECK(range.byte_offset == 256);
+    REQUIRE(validate_cuda_view(view, 2, &range, &error));
+    CHECK(range.address == 0x20100);
     CHECK(range.logical_bytes == 24);
     CHECK(range.binding_bytes == 24);
     CHECK(range.elements == 6);
 
-    // A contiguous reshape changes the shape and keeps the same allocation range.
+    // A contiguous reshape changes the shape and keeps the same memory.
     view.shape = {3, 2};
     view.strides = {2, 1};
-    REQUIRE(validate_cuda_view(allocation(), view, 256, &range, &error));
+    REQUIRE(validate_cuda_view(view, 2, &range, &error));
     CHECK(range.elements == 6);
     view.strides.clear();
-    CHECK(validate_cuda_view(allocation(), view, 256, &range, &error));
+    CHECK(validate_cuda_view(view, 2, &range, &error));
 }
 
 TEST_CASE("CUDA views reject transposes even when their square shape stays the same") {
@@ -64,87 +54,61 @@ TEST_CASE("CUDA views reject transposes even when their square shape stays the s
     view.shape = {3, 3};
     view.strides = {1, 3};
     view.byte_size = 36;
-    CHECK_FALSE(validate_cuda_view(allocation(), view, 256, &range, &error));
+    CHECK_FALSE(validate_cuda_view(view, 2, &range, &error));
     CHECK(range.logical_bytes == 0);
     view.strides = {3, 1};
-    CHECK(validate_cuda_view(allocation(), view, 256, &range, &error));
+    CHECK(validate_cuda_view(view, 2, &range, &error));
     view.shape = {3, 1, 3};
     view.strides = {3, 100, 1};
-    CHECK(validate_cuda_view(allocation(), view, 256, &range, &error));
+    CHECK(validate_cuda_view(view, 2, &range, &error));
     view.strides[1] = -1;
-    CHECK_FALSE(validate_cuda_view(allocation(), view, 256, &range, &error));
+    CHECK_FALSE(validate_cuda_view(view, 2, &range, &error));
 }
 
-TEST_CASE("CUDA views reject wrong devices, stale generations and invalid element types") {
+TEST_CASE("CUDA views reject another device, an unknown element type and a wrong size") {
     ViewRange range;
     std::string error;
     auto view = tensor();
-    view.generation = 19;
-    CHECK(validate_cuda_view(allocation(), view, 256, &range, &error));
-    view.generation = 18;
-    CHECK_FALSE(validate_cuda_view(allocation(), view, 256, &range, &error));
-    view.generation = 0;
-    view.device_ordinal = 0;
-    CHECK_FALSE(validate_cuda_view(allocation(), view, 256, &range, &error));
-    view.device_ordinal = 2;
+    CHECK_FALSE(validate_cuda_view(view, 0, &range, &error));
     view.dtype = 99;
-    CHECK_FALSE(validate_cuda_view(allocation(), view, 256, &range, &error));
+    CHECK_FALSE(validate_cuda_view(view, 2, &range, &error));
     view.dtype = CALIPER_PRODUCER_F32;
     view.byte_size = 23;
-    CHECK_FALSE(validate_cuda_view(allocation(), view, 256, &range, &error));
-    view.byte_size = 24;
-    view.byte_offset = 4;
-    CHECK_FALSE(validate_cuda_view(allocation(), view, 256, &range, &error));
-    CHECK_FALSE(validate_cuda_view(allocation(), view, 3, &range, &error));
+    CHECK_FALSE(validate_cuda_view(view, 2, &range, &error));
 }
 
-TEST_CASE("CUDA packed views require the final complete shader word") {
+TEST_CASE("CUDA views start at a word and end after a complete word") {
     ViewRange range;
     std::string error;
     auto view = tensor(CALIPER_PRODUCER_U8);
-    view.byte_offset = 0;
     view.byte_size = 3;
     view.shape = {3};
     view.strides = {1};
-    CHECK_FALSE(validate_cuda_view(allocation(3), view, 4, &range, &error));
-    REQUIRE(validate_cuda_view(allocation(4), view, 4, &range, &error));
+    REQUIRE(validate_cuda_view(view, 2, &range, &error));
     CHECK(range.logical_bytes == 3);
     CHECK(range.binding_bytes == 4);
     CHECK(range.elements == 3);
-    view.dtype = CALIPER_PRODUCER_U16;
-    view.byte_size = 6;
-    CHECK_FALSE(validate_cuda_view(allocation(6), view, 4, &range, &error));
-    REQUIRE(validate_cuda_view(allocation(8), view, 4, &range, &error));
-    CHECK(range.binding_bytes == 8);
-    view.byte_offset = 2;
-    CHECK_FALSE(validate_cuda_view(allocation(16), view, 4, &range, &error));
+    view.byte_offset = 257;
+    CHECK_FALSE(validate_cuda_view(view, 2, &range, &error));
+    CHECK(error == "The tensor address is not a multiple of 4 bytes.");
+    CHECK(range.binding_bytes == 0);
 }
 
-TEST_CASE("CUDA views reject shape and address overflow before import") {
+TEST_CASE("CUDA views reject an empty shape and an overflow of the shape or the address") {
     ViewRange range;
     std::string error;
     auto view = tensor();
     view.shape = {std::numeric_limits<int64_t>::max(), 3};
     view.strides.clear();
-    CHECK_FALSE(validate_cuda_view(allocation(), view, 4, &range, &error));
+    CHECK_FALSE(validate_cuda_view(view, 2, &range, &error));
     view = tensor();
     view.shape = {0, 3};
-    CHECK_FALSE(validate_cuda_view(allocation(), view, 4, &range, &error));
+    CHECK_FALSE(validate_cuda_view(view, 2, &range, &error));
     view = tensor();
     view.data = std::numeric_limits<uint64_t>::max() - 15;
-    CHECK_FALSE(validate_cuda_view(allocation(), view, 4, &range, &error));
-    view = tensor();
-    view.byte_offset = 4096;
-    CHECK_FALSE(validate_cuda_view(allocation(), view, 4, &range, &error));
-    view.data = 0x1ffff;
+    CHECK_FALSE(validate_cuda_view(view, 2, &range, &error));
     view.byte_offset = 0;
-    CHECK_FALSE(validate_cuda_view(allocation(), view, 4, &range, &error));
-    auto info = allocation();
-    info.device_base = std::numeric_limits<uint64_t>::max() - 100;
-    CHECK_FALSE(validate_cuda_view(info, tensor(), 4, &range, &error));
-    info = allocation();
-    info.host_base = reinterpret_cast<void*>(std::numeric_limits<uintptr_t>::max() - 100);
-    CHECK_FALSE(validate_cuda_view(info, tensor(), 4, &range, &error));
+    CHECK_FALSE(validate_cuda_view(view, 2, &range, &error));
 }
 
 #ifdef _WIN32

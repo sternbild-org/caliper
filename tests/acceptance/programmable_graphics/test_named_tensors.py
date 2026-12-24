@@ -29,12 +29,6 @@ def native_device(request):
     return torch.device(request.param)
 
 
-def device_tensor(value, device):
-    if device.type == "cuda":
-        return P._stream_empty(tuple(value.shape), dtype=value.dtype, device=device).copy_(value)
-    return value.to(device)
-
-
 @pytest.fixture(autouse=True)
 def clean_registry():
     P.detach()
@@ -206,9 +200,9 @@ def test_named_tensor_reaches_real_derive_and_rebinds_without_cpu_copy(monkeypat
     assert _producer.ABI_VERSION == P.PRODUCER_ABI
     model = torch.nn.Linear(2, 2)
     handle = attach(model)
-    storage = device_tensor(torch.arange(-63, 5, dtype=torch.float32), native_device)
+    storage = torch.arange(-63, 5, dtype=torch.float32, device=native_device)
     tensor = storage[64:]  # A nonzero 256-byte offset, with a four-element logical range.
-    counts = device_tensor(torch.tensor([2, 0, 0, 0], dtype=torch.int32), native_device)
+    counts = torch.tensor([2, 0, 0, 0], dtype=torch.int32, device=native_device)
     def forbidden(*args, **kwargs):
         raise AssertionError("input publication must not copy to CPU")
     with monkeypatch.context() as patch:
@@ -224,7 +218,7 @@ def test_named_tensor_reaches_real_derive_and_rebinds_without_cpu_copy(monkeypat
         program = P._PROGS["published_values"]
         compiled = program.handle
         original_import = program.bound["payload"].handle
-        replacement = device_tensor(tensor + 10, native_device)
+        replacement = tensor + 10
         interp.publish("trace.node_f", replacement)
         assert derive_pass(1) == (24.0, 26.0, 28.0, 30.0)
         assert program.handle == compiled

@@ -3,21 +3,20 @@
 # module caliper._producer links: the graphics layer without a window, the
 # runtime WGSL compiler and the sandbox of caliper_builder_programs.
 #
-# Linux needs both checked WGSL translation and the declaration sandbox.
+# Linux needs both checked WGSL translation and the declaration sandbox. The
+# producer loads the CUDA driver at run time and needs no graphics API.
 # Other configurations keep the unsupported implementation.
-if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CALIPER_WITH_VULKAN
-   AND TARGET caliper::wgsl AND TARGET caliper_builder_programs)
-    set(_producer_vulkan ON)
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND TARGET caliper::wgsl AND TARGET caliper_builder_programs)
+    set(_producer_cuda ON)
 endif()
 if(APPLE)
     add_library(caliper_producer STATIC producer.mm)
     set_source_files_properties(producer.mm PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
     set_target_properties(caliper_producer PROPERTIES OBJCXX_STANDARD 17 OBJCXX_STANDARD_REQUIRED ON)
     target_link_libraries(caliper_producer PUBLIC caliper_gfx "-framework Metal" "-framework Foundation")
-elseif(_producer_vulkan)
-    add_library(caliper_producer STATIC producer_vulkan.cpp ../gfx/vulkan_pool.cpp)
-    target_compile_definitions(caliper_producer PUBLIC CALIPER_PRODUCER_HAVE_VULKAN=1)
-    target_link_libraries(caliper_producer PUBLIC caliper_gfx caliper_device PRIVATE volk::volk)
+elseif(_producer_cuda)
+    add_library(caliper_producer STATIC producer_cuda.cpp)
+    target_link_libraries(caliper_producer PUBLIC caliper_gfx)
 else()
     add_library(caliper_producer STATIC producer.cpp derive.cpp)
 endif()
@@ -64,17 +63,14 @@ if(BUILD_TESTS AND TARGET doctest::doctest)
     endif()
 endif()
 
-if((CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CALIPER_WITH_VULKAN) OR WIN32)
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux" OR WIN32)
     if(TARGET caliper_producer_tests)
         target_sources(caliper_producer_tests PRIVATE ../device/cuda/tests/test_cuda_storage.cpp)
         if(NOT WIN32)   # the Windows package has no producer, thus nothing there loads NVRTC
             target_sources(caliper_producer_tests PRIVATE ../device/cuda/tests/test_cuda_kernels.cpp
                                                           ../gfx/tests/test_cuda_backend.cpp)
         endif()
-        target_link_libraries(caliper_producer_tests PRIVATE caliper_device)
-        if(WIN32)
-            target_link_libraries(caliper_producer_tests PRIVATE caliper_gfx)
-        endif()
+        target_link_libraries(caliper_producer_tests PRIVATE caliper_device caliper_gfx)
     endif()
 endif()
 
@@ -90,12 +86,10 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CALIPER_WITH_VULKAN)
             caliper_gfx caliper_device caliper::wgsl volk::volk)
         option(CALIPER_TEST_VULKAN_CUDA "Run the CUDA and Vulkan device tests" OFF)
         if(CALIPER_TEST_VULKAN_CUDA)
-            if(_producer_vulkan AND TARGET caliper_producer_tests)
-                target_sources(caliper_producer_tests PRIVATE tests/test_producer_vulkan.cpp ../gfx/vulkan_pool.cpp)
-                target_link_libraries(caliper_producer_tests PRIVATE volk::volk)
+            if(_producer_cuda AND TARGET caliper_producer_tests)
+                target_sources(caliper_producer_tests PRIVATE tests/test_producer_cuda.cpp)
                 target_compile_definitions(caliper_producer_tests PRIVATE CALIPER_TEST_CUDA_DEVICE)
-                set_tests_properties(caliper_producer_tests PROPERTIES LABELS "spark" RESOURCE_LOCK gpu
-                    ENVIRONMENT "VK_LAYER_VALIDATE_SYNC=1")
+                set_tests_properties(caliper_producer_tests PROPERTIES LABELS "spark" RESOURCE_LOCK gpu)
             endif()
             add_test(NAME caliper_gfx_vulkan_tests COMMAND caliper_gfx_vulkan_tests)
             set_tests_properties(caliper_gfx_vulkan_tests PROPERTIES LABELS "gfx;spark" TIMEOUT 0 RESOURCE_LOCK gpu

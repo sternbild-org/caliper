@@ -1,18 +1,16 @@
-// The Linux producer on registered CUDA host pages and the matched Vulkan device.
-// These device cases require the compiler, composer, CUDA and Vulkan validation.
+// The producer on CUDA. The inputs are ordinary allocations of the CUDA driver, as a framework makes them.
+// These device cases require the compiler, the composer and a CUDA device.
 #include <doctest/doctest.h>
 
-#include "compute/gfx/vulkan_device.h"
+#include "compute/device/cuda/cuda_context.h"
+#include "compute/device/cuda/cuda_kernels.h"
+#include "compute/device/cuda/cuda_storage.h"
 #include "compute/producer/caliper_producer.h"
 #include "compute/producer/caliper_producer_derive.h"
-#include "compute/gfx/vulkan_pool.h"
-#include "compute/device/cuda/cuda_storage.h"
 #include "compute/producer/producer_linux.h"
-#include "compute/device/cuda/cuda_driver.h"
 
 #include <algorithm>
 #include <array>
-#include <atomic>
 #include <cstdint>
 #include <cstring>
 #include <memory>
@@ -23,6 +21,9 @@
 namespace {
 
 namespace linux_producer = caliper_producer_linux;
+namespace cu = caliper_host::cudadrv;
+using caliper::device::KernelBuffer;
+using caliper::device::KernelStatus;
 
 struct Error {
     caliper_producer_error value{};
@@ -33,103 +34,86 @@ struct Error {
     std::string code() const { return value.code ? value.code : ""; }
 };
 
-struct OrdinaryCudaAllocation {
-    const caliper_host::cudadrv::HostApi* driver = &caliper_host::cudadrv::host_api();
-    caliper_host::cudadrv::CUcontext context = nullptr;
-    caliper_host::cudadrv::CUdeviceptr address = 0;
-    int ordinal = 0;
+// Memory of cuMemAlloc with 64 bytes behind it. A program may change neither the values nor these bytes.
+struct Memory {
+    static constexpr size_t kGuard = 64;
+    const cu::HostApi& driver = cu::host_api();
+    cu::CUcontext context = nullptr;
+    cu::CUdeviceptr address = 0;
+    std::vector<uint8_t> bytes;
 
-    caliper_host::cudadrv::CUresult push(caliper_host::cudadrv::CUcontext ctx) const {
-        return driver && driver->ok ? driver->cuCtxPushCurrent(ctx) : -1;
+    Memory(const void* data, size_t size) : bytes(size + kGuard, 0xa5) {
+        std::memcpy(bytes.data(), data, size);
+        REQUIRE(driver.cuDevicePrimaryCtxRetain(&context, 0) == cu::CUDA_SUCCESS);
+        cu::CurrentContext current(driver, context, nullptr);
+        REQUIRE(driver.cuMemAlloc(&address, bytes.size()) == cu::CUDA_SUCCESS);
+        REQUIRE(driver.cuMemcpyHtoD(address, bytes.data(), bytes.size()) == cu::CUDA_SUCCESS);
     }
-    caliper_host::cudadrv::CUresult pop(caliper_host::cudadrv::CUcontext* out) const {
-        return driver && driver->ok ? driver->cuCtxPopCurrent(out) : -1;
+    ~Memory() {
+        {
+            cu::CurrentContext current(driver, context, nullptr);
+            std::vector<uint8_t> now(bytes.size());
+            CHECK(driver.cuMemcpyDtoH(now.data(), address, now.size()) == cu::CUDA_SUCCESS);
+            CHECK(now == bytes);
+            CHECK(driver.cuMemFree(address) == cu::CUDA_SUCCESS);
+        }
+        driver.cuDevicePrimaryCtxRelease(0);
     }
-
-    explicit OrdinaryCudaAllocation(int device) : ordinal(device) {
-        if (!driver || !driver->ok) return;
-        if (driver->cuDevicePrimaryCtxRetain(&context, ordinal) != caliper_host::cudadrv::CUDA_SUCCESS ||
-            driver->cuCtxPushCurrent(context) != caliper_host::cudadrv::CUDA_SUCCESS) {
-            return;
-        }
-        const caliper_host::cudadrv::CUresult result = driver->cuMemAlloc(&address, 16);
-        caliper_host::cudadrv::CUcontext previous = nullptr;
-        CHECK(driver->cuCtxPopCurrent(&previous) == caliper_host::cudadrv::CUDA_SUCCESS);
-        CHECK(result == caliper_host::cudadrv::CUDA_SUCCESS);
-    }
-    ~OrdinaryCudaAllocation() {
-        if (driver && driver->ok && address &&
-            driver->cuCtxPushCurrent(context) == caliper_host::cudadrv::CUDA_SUCCESS) {
-            CHECK(driver->cuMemFree(address) == caliper_host::cudadrv::CUDA_SUCCESS);
-            caliper_host::cudadrv::CUcontext previous = nullptr;
-            CHECK(driver->cuCtxPopCurrent(&previous) == caliper_host::cudadrv::CUDA_SUCCESS);
-        }
-        if (driver && driver->ok && context) {
-            CHECK(driver->cuDevicePrimaryCtxRelease(ordinal) == caliper_host::cudadrv::CUDA_SUCCESS);
-        }
+    void write(const std::vector<float>& values) {
+        std::memcpy(bytes.data(), values.data(), 4 * values.size());
+        cu::CurrentContext current(driver, context, nullptr);
+        REQUIRE(driver.cuMemcpyHtoD(address, values.data(), 4 * values.size()) == cu::CUDA_SUCCESS);
     }
 };
 
 struct Fixture {
     std::shared_ptr<linux_producer::CudaStorage> storage;
-    std::shared_ptr<caliper_gfx::VulkanDevice> device;
-    std::shared_ptr<std::atomic<unsigned>> validation;
+    std::shared_ptr<caliper::device::CudaKernels> kernels =
+        std::make_shared<caliper::device::CudaKernels>(0, caliper::device::KernelCompiler{});
     caliper_producer* runtime = nullptr;
 
     Fixture() {
         std::string error;
         storage = linux_producer::CudaStorage::create(0, &error);
         REQUIRE_MESSAGE(storage, error);
-        device = caliper_gfx::make_vulkan_device(storage->uuid(), &error, true);
-        REQUIRE_MESSAGE(device, error);
-        validation = device->validation_messages;
         Error e;
-        REQUIRE_MESSAGE(linux_producer::create(storage, device, &runtime, &e.value) == CALIPER_PRODUCER_OK, e.text());
+        REQUIRE_MESSAGE(linux_producer::create(storage, kernels, &runtime, &e.value) == CALIPER_PRODUCER_OK, e.text());
     }
     ~Fixture() {
         caliper_producer_destroy(runtime);
-        device.reset();
         std::string error;
-        if (storage) {
-            CHECK_MESSAGE(storage->collect(&error), error);
-            CHECK_MESSAGE(storage->close(&error), error);
-        }
-        if (validation) CHECK(validation->load() == 0);
+        CHECK_MESSAGE(storage->collect(&error), error);
+        CHECK_MESSAGE(storage->close(&error), error);
     }
     void destroy_runtime() {
         caliper_producer_destroy(runtime);
         runtime = nullptr;
     }
-    template <typename T>
-    std::shared_ptr<caliper::device::Allocation> allocate(const std::vector<T>& values, uint64_t offset = 0) {
-        std::string error;
-        auto allocation = storage->allocate(offset + values.size() * sizeof(T), device->host_alignment, &error);
-        REQUIRE_MESSAGE(allocation, error);
-        REQUIRE_MESSAGE(storage->copy_from_host(allocation, offset, values.data(), values.size() * sizeof(T), &error), error);
-        REQUIRE_MESSAGE(storage->synchronize(&error), error);
-        return allocation;
+    std::shared_ptr<Memory> allocate(const std::vector<float>& values) {
+        return std::make_shared<Memory>(values.data(), 4 * values.size());
     }
-    uint32_t import(const std::shared_ptr<caliper::device::Allocation>& allocation,
-                    std::vector<int64_t> shape, uint64_t offset = 0, const char* name = "weight") {
-        caliper::device::PoolView view;
-        view.data = allocation->info().device_base;
+    static caliper::device::TensorView view(const std::shared_ptr<Memory>& memory, std::vector<int64_t> shape,
+                                            uint64_t offset = 0) {
+        caliper::device::TensorView view;
+        view.data = memory->address;
         view.byte_offset = offset;
-        view.device_ordinal = storage->device_ordinal();
+        view.device_ordinal = 0;
         view.dtype = CALIPER_PRODUCER_F32;
         view.shape = std::move(shape);
         view.byte_size = sizeof(float);
         for (const auto axis : view.shape) view.byte_size *= uint64_t(axis);
-        view.generation = allocation->info().generation;
+        return view;
+    }
+    uint32_t import(const std::shared_ptr<Memory>& memory, std::vector<int64_t> shape, uint64_t offset = 0,
+                    const char* name = "weight") {
         uint32_t handle = 0;
         Error e;
-        REQUIRE_MESSAGE(linux_producer::import_tensor(runtime, name, view, allocation, &handle, &e.value) ==
-                            CALIPER_PRODUCER_OK, e.text());
+        REQUIRE_MESSAGE(linux_producer::import_tensor(runtime, name, view(memory, std::move(shape), offset), memory,
+                                                      &handle, &e.value) == CALIPER_PRODUCER_OK, e.text());
         REQUIRE(handle != 0);
         return handle;
     }
     void run(uint32_t program, int64_t step = 1) {
-        std::string error;
-        REQUIRE_MESSAGE(storage->synchronize(&error), error);
         const caliper_producer_frame frame{step, 0.0, 1};
         caliper_producer_pass pass{};
         Error e;
@@ -265,124 +249,128 @@ struct Piece {
     }
 };
 
-// Each injected wait first completes the real queue work. The test then reports the
-// driver error through the function table, without a fault on the actual device.
-struct FailureInjection {
-    static FailureInjection* active;
-    caliper_gfx::VulkanDevice& device;
-    PFN_vkQueueSubmit submit;
-    PFN_vkWaitForFences wait;
-    PFN_vkGetFenceStatus status;
-    bool fail_submit = false;
-    bool fail_wait = false;
-    bool fail_poll = false;
-    unsigned injected = 0;
-    unsigned submits_after_failure = 0;
+// Records each launch, then runs it or gives the driver error of the test.
+struct Launches {
+    static Launches* active;
+    cu::HostApi& driver;
+    const cu::HostApi real = driver;
+    std::vector<std::vector<KernelBuffer>> arguments;
+    size_t buffers;
+    int launch_result = 0, wait_result = 0;
 
-    explicit FailureInjection(caliper_gfx::VulkanDevice& value)
-        : device(value), submit(value.vk.vkQueueSubmit), wait(value.vk.vkWaitForFences), status(value.vk.vkGetFenceStatus) {
-        REQUIRE(active == nullptr);
+    Launches(Fixture& fixture, size_t buffer_count) : driver(fixture.kernels->driver), buffers(buffer_count) {
         active = this;
-        device.vk.vkQueueSubmit = queue_submit;
-        device.vk.vkWaitForFences = wait_for_fences;
-        device.vk.vkGetFenceStatus = fence_status;
+        driver.cuLaunchKernel = [](cu::CUfunction f, unsigned gx, unsigned gy, unsigned gz, unsigned x, unsigned y,
+                                   unsigned z, unsigned shared, cu::CUstream stream, void** arguments, void** extra) {
+            auto& launches = *active;
+            launches.arguments.emplace_back();
+            for (size_t i = 0; i < launches.buffers; ++i)
+                launches.arguments.back().push_back(*static_cast<const KernelBuffer*>(arguments[i]));
+            return launches.launch_result ? launches.launch_result
+                                          : launches.real.cuLaunchKernel(f, gx, gy, gz, x, y, z, shared, stream,
+                                                                         arguments, extra);
+        };
+        driver.cuStreamSynchronize = [](cu::CUstream stream) {
+            const int result = active->real.cuStreamSynchronize(stream);
+            return active->wait_result ? active->wait_result : result;
+        };
     }
-    ~FailureInjection() {
-        device.vk.vkQueueSubmit = submit;
-        device.vk.vkWaitForFences = wait;
-        device.vk.vkGetFenceStatus = status;
+    ~Launches() {
+        driver = real;
         active = nullptr;
     }
-    static VKAPI_ATTR VkResult VKAPI_CALL queue_submit(VkQueue queue, uint32_t count, const VkSubmitInfo* infos,
-                                                       VkFence fence) {
-        auto& injection = *active;
-        if (injection.injected) ++injection.submits_after_failure;
-        if (injection.fail_submit) {
-            injection.fail_submit = false;
-            ++injection.injected;
-            return VK_ERROR_DEVICE_LOST;
-        }
-        return injection.submit(queue, count, infos, fence);
-    }
-    static VKAPI_ATTR VkResult VKAPI_CALL wait_for_fences(VkDevice device, uint32_t count, const VkFence* fences,
-                                                          VkBool32 all, uint64_t timeout) {
-        auto& injection = *active;
-        const auto result = injection.wait(device, count, fences, all, timeout);
-        if (result == VK_SUCCESS && injection.fail_wait) {
-            injection.fail_wait = false;
-            ++injection.injected;
-            return VK_ERROR_DEVICE_LOST;
-        }
-        return result;
-    }
-    static VKAPI_ATTR VkResult VKAPI_CALL fence_status(VkDevice device, VkFence fence) {
-        if (active->fail_wait) return VK_NOT_READY;
-        if (active->fail_poll) {
-            const auto result = active->wait(device, 1, &fence, VK_TRUE, UINT64_MAX);
-            if (result != VK_SUCCESS) return result;
-            active->fail_poll = false;
-            ++active->injected;
-            return VK_ERROR_DEVICE_LOST;
-        }
-        return active->status(device, fence);
-    }
 };
-FailureInjection* FailureInjection::active = nullptr;
+Launches* Launches::active = nullptr;
+
+constexpr int kLaunchFailed = 719, kIllegalAddress = 700, kNoLaunchResources = 701;  // CUDA_ERROR_* of cuda.h
 
 }  // namespace
 
-TEST_CASE("a Vulkan pool segment returns to CUDA between weight updates") {
+TEST_CASE("a kernel gets the address of an ordinary CUDA tensor and sees each update of its values") {
     Fixture fixture;
-    auto& storage = *fixture.storage;
-    OrdinaryCudaAllocation context(storage.device_ordinal());
-    REQUIRE(context.address != 0);
-    REQUIRE(context.push(context.context) == 0);
-    std::string error;
-    const uint64_t bytes = 2u << 20;
-    auto segment = linux_producer::VulkanPoolSegment::create(fixture.device, storage, bytes, &error);
-    void* previous = nullptr;
-    REQUIRE(context.pop(&previous) == 0);
-    REQUIRE_MESSAGE(segment, error);
-    const auto address = segment->address();
-    auto owner = storage.register_segment(address, bytes, segment, &error);
-    REQUIRE_MESSAGE(owner, error);
-    CHECK_FALSE(storage.register_segment(address + 256, bytes - 256, segment, &error));
-    const auto tensor = fixture.import(owner, {4}, 256);
+    auto memory = fixture.allocate({0, 1, 2, 3, 4});
+    // The start is a word and not a multiple of 256, which a Vulkan binding needed.
+    const auto tensor = fixture.import(memory, {4}, 4);
     const auto program = compile_tensor(fixture, tensor);
-    for (int i = 1; i <= 2; ++i) {
-        const float v = float(i);
-        const std::array<float, 4> weight{v, v, v, v};
-        REQUIRE_MESSAGE(storage.copy_from_host(owner, 256, weight.data(), sizeof(weight), &error), error);
-        fixture.run(program, i);
-        CHECK(fixture.read<float>(output(fixture, program)) == std::vector<float>(4, 2 * v + 1));
+    Launches launches(fixture, 2);
+    fixture.run(program);
+    CHECK(fixture.read<float>(output(fixture, program)) == std::vector<float>{3, 5, 7, 9});
+    memory->write({0, 5, 6, 7, 8});
+    fixture.run(program, 2);
+    CHECK(fixture.read<float>(output(fixture, program)) == std::vector<float>{11, 13, 15, 17});
+    REQUIRE(launches.arguments.size() == 2);
+    for (const auto& arguments : launches.arguments) {
+        CHECK(arguments[0].address == memory->address + 4);
+        CHECK(arguments[0].bytes == 16);
+        CHECK(arguments[1].address == output(fixture, program).device_address);
     }
-    FailureInjection injection(*fixture.device);
-    injection.fail_poll = true;
-    const caliper_producer_frame frame{3, 0.0, 1};
-    caliper_producer_pass pass{};
-    Error failure;
-    CHECK(caliper_producer_run(fixture.runtime, &program, 1, &frame, &pass, &failure.value) ==
-          CALIPER_PRODUCER_DEVICE_LOST);
-    CHECK(failure.code() == "program.device_lost");
-    CHECK(injection.injected == 1);
-    CHECK(injection.submits_after_failure == 0);
+}
+
+TEST_CASE("a kernel that indexes out of range reads zero and changes no byte outside its output") {
+    Fixture fixture;
+    auto memory = fixture.allocate({1, 2, 3, 4});
+    const char* source = R"(
+@group(0) @binding(0) var<storage, read> w: array<f32>;
+@group(0) @binding(1) var<storage, read_write> out: array<f32>;
+@compute @workgroup_size(16)
+fn run(@builtin(global_invocation_id) id: vec3<u32>) { out[id.x] = w[id.x + 2u] + 1.0; }
+)";
+    const auto program = compile_tensor(fixture, fixture.import(memory, {4}), "outside", source);
+    fixture.run(program);
+    CHECK(fixture.read<float>(output(fixture, program)) == std::vector<float>{4, 5, 1, 1});
+    const auto out = output(fixture, program);
+    const auto* bytes = static_cast<const float*>(out.owner->info().host_base);
+    CHECK(std::vector<float>(bytes + 4, bytes + 16) == std::vector<float>(12, 0));
+}
+
+TEST_CASE("a kernel gets the buffers of its own entry point when the source has another one") {
+    Fixture fixture;
+    auto first = fixture.allocate({1, 2, 3, 4}), second = fixture.allocate({5, 6, 7, 8});
+    const char* source = R"(
+@group(0) @binding(0) var<storage, read> w: array<f32>;
+@group(0) @binding(1) var<storage, read> v: array<f32>;
+@group(0) @binding(2) var<storage, read_write> out: array<f32>;
+@compute @workgroup_size(4)
+fn both(@builtin(global_invocation_id) id: vec3<u32>) { out[id.x] = w[id.x] + v[id.x]; }
+@compute @workgroup_size(4)
+fn run(@builtin(global_invocation_id) id: vec3<u32>) { out[id.x] = v[id.x] * 2.0; }
+)";
+    const caliper_producer_input inputs[] = {{"w", fixture.import(first, {4})},
+                                             {"v", fixture.import(second, {4}, 0, "second")}};
+    const int64_t shape[] = {4};
+    caliper_producer_program_desc desc{};
+    desc.id = "entry";
+    desc.wgsl = source;
+    desc.wgsl_size = std::strlen(source);
+    desc.entry = "run";
+    desc.inputs = inputs;
+    desc.input_count = 2;
+    desc.output_kind = CALIPER_PRODUCER_TENSOR;
+    desc.tensor_ndim = 1;
+    desc.tensor_shape = shape;
+    desc.memory_limit_bytes = 64u << 20;
+    uint32_t program = 0;
+    Error error;
+    REQUIRE_MESSAGE(caliper_producer_compile(fixture.runtime, &desc, &program, &error.value) == CALIPER_PRODUCER_OK,
+                    error.text());
+    Launches launches(fixture, 2);
+    fixture.run(program);
+    CHECK(fixture.read<float>(output(fixture, program)) == std::vector<float>{10, 12, 14, 16});
+    CHECK(launches.arguments[0][0].address == second->address);
 }
 
 TEST_CASE("the Linux producer retains each CUDA tensor output across another pass and removal") {
     Fixture fixture;
-    auto input = fixture.allocate<float>({1, 2, 3, 4});
+    auto input = fixture.allocate({1, 2, 3, 4});
     const uint32_t tensor = fixture.import(input, {4});
     const uint32_t program = compile_tensor(fixture, tensor);
     fixture.run(program);
     auto first = output(fixture, program);
     CHECK(fixture.read<float>(first) == std::vector<float>{3, 5, 7, 9});
-    const auto first_generation = first.owner->info().generation;
     std::string error;
-    const std::array<float, 4> replacement{5, 6, 7, 8};
-    REQUIRE_MESSAGE(fixture.storage->copy_from_host(input, 0, replacement.data(), sizeof(replacement), &error), error);
+    input->write({5, 6, 7, 8});
     fixture.run(program, 2);
     auto second = output(fixture, program);
-    CHECK(second.owner->info().generation != first_generation);
     CHECK(second.device_address != first.device_address);
     CHECK(fixture.read<float>(first) == std::vector<float>{3, 5, 7, 9});
     CHECK(fixture.read<float>(second) == std::vector<float>{11, 13, 15, 17});
@@ -519,9 +507,8 @@ fn run(@builtin(global_invocation_id) id: vec3<u32>) { pixels[id.x] = 0xff000000
 
 TEST_CASE("the Linux derive binder refreshes shapes and preserves optional inputs on rebind") {
     Fixture fixture;
-    const uint64_t offset = std::max<uint64_t>(16, fixture.device->properties.limits.minStorageBufferOffsetAlignment);
-    auto allocation = fixture.allocate<float>({1, 2, 3, 4}, offset);
-    const uint32_t initial = fixture.import(allocation, {2, 2}, offset);
+    auto allocation = fixture.allocate({1, 2, 3, 4});
+    const uint32_t initial = fixture.import(allocation, {2, 2});
     Piece piece;
     piece.inputs = {{"weight", initial}, {"extra", 0}};
     piece.types = {"f32", "i32"};
@@ -549,7 +536,7 @@ fn run(@builtin(global_invocation_id) id: vec3<u32>) {
     CHECK(image_metadata.width == 2);
     CHECK(image_metadata.height == 1);
     CHECK(image_metadata.count == 2);
-    auto replacement = fixture.allocate<float>({5, 6, 7, 8});
+    auto replacement = fixture.allocate({5, 6, 7, 8});
     const uint32_t rebound = fixture.import(replacement, {4}, 0, "replacement");
     Error error;
     REQUIRE_MESSAGE(caliper_producer_rebind(fixture.runtime, program, initial, rebound, &error.value) ==
@@ -570,13 +557,8 @@ fn run(@builtin(global_invocation_id) id: vec3<u32>) {
 
 TEST_CASE("the Linux producer refuses invalid views and write bindings before a dispatch") {
     Fixture fixture;
-    auto allocation = fixture.allocate<float>({1, 2, 3, 4});
-    caliper::device::PoolView view;
-    view.data = allocation->info().device_base;
-    view.byte_size = 16;
-    view.device_ordinal = fixture.storage->device_ordinal();
-    view.dtype = CALIPER_PRODUCER_F32;
-    view.shape = {2, 2};
+    auto allocation = fixture.allocate({1, 2, 3, 4});
+    auto view = Fixture::view(allocation, {2, 2});
     view.strides = {1, 2};
     uint32_t handle = 9;
     Error error;
@@ -584,20 +566,24 @@ TEST_CASE("the Linux producer refuses invalid views and write bindings before a 
           CALIPER_PRODUCER_IMPORT_REFUSED);
     CHECK(handle == 0);
     CHECK(error.code() == "program.import_refused");
-    view.shape = {4, 4};
-    view.strides.clear();
+    view = Fixture::view(allocation, {1 << 20, 1 << 20});  // above the size of each device
     CHECK(linux_producer::import_tensor(fixture.runtime, "shape", view, allocation, &handle, &error.value) ==
           CALIPER_PRODUCER_IMPORT_REFUSED);
     CHECK(handle == 0);
-    view.shape = {2, 2};
-    view.strides.clear();
-    view.generation = allocation->info().generation + 1;
-    CHECK(linux_producer::import_tensor(fixture.runtime, "stale", view, allocation, &handle, &error.value) ==
+    CHECK_MESSAGE(error.text().find("exceeds its CUDA allocation") != std::string::npos, error.text());
+    view = Fixture::view(allocation, {2, 2}, 2);
+    CHECK(linux_producer::import_tensor(fixture.runtime, "halfword", view, allocation, &handle, &error.value) ==
           CALIPER_PRODUCER_IMPORT_REFUSED);
+    CHECK_MESSAGE(error.text().find("not a multiple of 4 bytes") != std::string::npos, error.text());
+    view = Fixture::view(allocation, {2, 2});
+    view.data = 4096;
+    CHECK(linux_producer::import_tensor(fixture.runtime, "unknown", view, allocation, &handle, &error.value) ==
+          CALIPER_PRODUCER_IMPORT_REFUSED);
+    CHECK_MESSAGE(error.text().find("does not know the address") != std::string::npos, error.text());
     CHECK(handle == 0);
+    view = Fixture::view(allocation, {2, 2});
     auto capsule = std::make_shared<int>(7);
     std::weak_ptr<int> capsule_lifetime = capsule;
-    view.generation = allocation->info().generation;
     REQUIRE_MESSAGE(linux_producer::import_tensor(fixture.runtime, "retained", view, capsule, &handle, &error.value) ==
                         CALIPER_PRODUCER_OK, error.text());
     capsule.reset();
@@ -636,71 +622,138 @@ TEST_CASE("the Linux producer refuses invalid views and write bindings before a 
     CHECK(fixture.read<float>(output(fixture, valid)) == std::vector<float>{3, 5, 7, 9});
 }
 
-TEST_CASE("the Linux producer refuses an ordinary CUDA allocation without an allocation owner") {
-    Fixture fixture;
-    OrdinaryCudaAllocation allocation(fixture.storage->device_ordinal());
-    REQUIRE(allocation.address != 0);
-    caliper::device::PoolView view;
-    view.data = allocation.address;
-    view.byte_size = 16;
-    view.device_ordinal = fixture.storage->device_ordinal();
-    view.dtype = CALIPER_PRODUCER_F32;
-    view.shape = {4};
-    uint32_t handle = 9;
-    Error error;
-    CHECK(linux_producer::import_tensor(fixture.runtime, "ordinary", view, std::make_shared<int>(1), &handle,
-                                      &error.value) == CALIPER_PRODUCER_IMPORT_REFUSED);
-    CHECK(handle == 0);
-    CHECK(error.code() == "program.import_refused");
-}
-
-TEST_CASE("a Linux producer device loss at submit or wait stops all programs and preserves retained outputs") {
-    for (const bool at_submit : {true, false}) {
-        CAPTURE(at_submit);
+TEST_CASE("a CUDA fault at the launch or at the wait stops all programs and preserves retained outputs") {
+    for (const bool at_launch : {true, false}) {
+        CAPTURE(at_launch);
         Fixture fixture;
-        auto allocation = fixture.allocate<float>({1, 2, 3, 4});
+        auto allocation = fixture.allocate({1, 2, 3, 4});
         const uint32_t tensor = fixture.import(allocation, {4});
         const uint32_t program = compile_tensor(fixture, tensor);
         const uint32_t other = compile_tensor(fixture, tensor, "other");
         fixture.run(program);
         auto previous = output(fixture, program);
+        const caliper_producer_frame frame{2, 0.0, 1};
+        caliper_producer_pass pass{};
+        Error error;
         {
-            FailureInjection injection(*fixture.device);
-            injection.fail_submit = at_submit;
-            injection.fail_wait = !at_submit;
-            const caliper_producer_frame frame{2, 0.0, 1};
-            caliper_producer_pass pass{};
-            Error error;
+            Launches launches(fixture, 2);
+            launches.launch_result = at_launch ? kLaunchFailed : 0;
+            launches.wait_result = kIllegalAddress;  // each call after a fault gives it again
             CHECK(caliper_producer_run(fixture.runtime, &program, 1, &frame, &pass, &error.value) ==
                   CALIPER_PRODUCER_DEVICE_LOST);
-            CHECK(injection.injected == 1);
-            CHECK(error.code() == "program.device_lost");
-            CHECK(pass.ran == 0);
-            for (const uint32_t handle : {program, other}) {
-                caliper_producer_program_status status{};
-                REQUIRE(caliper_producer_read_status(fixture.runtime, handle, &status) == CALIPER_PRODUCER_OK);
-                CHECK(status.state == CALIPER_PRODUCER_STOPPED);
-                CHECK(status.runs == (handle == program ? 1u : 0u));
-                CHECK(status.last_step == (handle == program ? 1 : -1));
-                REQUIRE(status.stop_code);
-                CHECK(std::string(status.stop_code) == "program.device_lost");
-            }
-            linux_producer::Output rejected;
-            CHECK(linux_producer::read_output(fixture.runtime, program, "out", &rejected, &error.value) ==
-                  CALIPER_PRODUCER_DEVICE_LOST);
-            CHECK_FALSE(rejected.owner);
-            CHECK(caliper_producer_run(fixture.runtime, &other, 1, &frame, &pass, &error.value) ==
-                  CALIPER_PRODUCER_DEVICE_LOST);
+            CHECK(launches.arguments.size() == 1);
         }
+        CHECK(error.code() == "program.device_lost");
+        CHECK_MESSAGE(error.text().find("a pass of cuda_tensor: ") != std::string::npos, error.text());
+        CHECK_MESSAGE(error.text().find(at_launch ? "CUDA_ERROR_LAUNCH_FAILED" : "CUDA_ERROR_ILLEGAL_ADDRESS") !=
+                          std::string::npos, error.text());
+        CHECK_MESSAGE(error.text().find("Start the script again to run them.") != std::string::npos, error.text());
+        CHECK(pass.ran == 0);
+        for (const uint32_t handle : {program, other}) {
+            caliper_producer_program_status status{};
+            REQUIRE(caliper_producer_read_status(fixture.runtime, handle, &status) == CALIPER_PRODUCER_OK);
+            CHECK(status.state == CALIPER_PRODUCER_STOPPED);
+            CHECK(status.runs == (handle == program ? 1u : 0u));
+            CHECK(status.last_step == (handle == program ? 1 : -1));
+            REQUIRE(status.stop_code);
+            CHECK(std::string(status.stop_code) == "program.device_lost");
+        }
+        linux_producer::Output rejected;
+        CHECK(linux_producer::read_output(fixture.runtime, program, "out", &rejected, &error.value) ==
+              CALIPER_PRODUCER_DEVICE_LOST);
+        CHECK_FALSE(rejected.owner);
+        CHECK(caliper_producer_run(fixture.runtime, &other, 1, &frame, &pass, &error.value) ==
+              CALIPER_PRODUCER_DEVICE_LOST);
         fixture.destroy_runtime();
         CHECK(fixture.read<float>(previous) == std::vector<float>{3, 5, 7, 9});
-        Error error;
-        REQUIRE_MESSAGE(linux_producer::create(fixture.storage, fixture.device, &fixture.runtime, &error.value) ==
-                            CALIPER_PRODUCER_OK, error.text());
-        const uint32_t recovered_tensor = fixture.import(allocation, {4});
-        const uint32_t recovered = compile_tensor(fixture, recovered_tensor);
-        fixture.run(recovered, 3);
-        CHECK(fixture.read<float>(output(fixture, recovered)) == std::vector<float>{3, 5, 7, 9});
         previous = {};
     }
+}
+
+TEST_CASE("a launch without resources fails one pass and the next pass runs") {
+    Fixture fixture;
+    auto allocation = fixture.allocate({1, 2, 3, 4});
+    const uint32_t program = compile_tensor(fixture, fixture.import(allocation, {4}));
+    {
+        Launches launches(fixture, 2);
+        launches.launch_result = kNoLaunchResources;
+        const caliper_producer_frame frame{1, 0.0, 1};
+        caliper_producer_pass pass{};
+        Error error;
+        CHECK(caliper_producer_run(fixture.runtime, &program, 1, &frame, &pass, &error.value) == CALIPER_PRODUCER_OK);
+        CHECK(pass.failed == 1);
+        CHECK(pass.ran == 0);
+    }
+    caliper_producer_program_status status{};
+    REQUIRE(caliper_producer_read_status(fixture.runtime, program, &status) == CALIPER_PRODUCER_OK);
+    CHECK(status.state != CALIPER_PRODUCER_STOPPED);
+    REQUIRE(status.last_failure);
+    CHECK_MESSAGE(std::string(status.last_failure).find("CUDA_ERROR_LAUNCH_OUT_OF_RESOURCES") != std::string::npos,
+                  status.last_failure);
+    fixture.run(program, 2);
+    CHECK(fixture.read<float>(output(fixture, program)) == std::vector<float>{3, 5, 7, 9});
+}
+
+TEST_CASE("a fault of the script before a pass is a lost device and names no program") {
+    // Forwards each call to the storage of the test until the script breaks the context.
+    struct Faulty final : caliper::device::Storage {
+        std::shared_ptr<Storage> real;
+        bool lost = false;
+        int device_ordinal() const override { return real->device_ordinal(); }
+        const std::array<uint8_t, 16>& uuid() const override { return real->uuid(); }
+        std::shared_ptr<caliper::device::Allocation> allocate(uint64_t n, uint64_t a, std::string* e) override {
+            return real->allocate(n, a, e);
+        }
+        bool resolve(const caliper::device::TensorView& v, caliper::device::ViewRange* r, std::string* e) override {
+            return real->resolve(v, r, e);
+        }
+        bool synchronize(std::string* e) override {
+            if (lost) *e = "cuCtxSynchronize failed with CUDA_ERROR_ILLEGAL_ADDRESS.";
+            return !lost && real->synchronize(e);
+        }
+        bool collect(std::string* e) override { return real->collect(e); }
+        bool close(std::string* e) override { return real->close(e); }
+    };
+    Fixture fixture;
+    fixture.destroy_runtime();
+    auto storage = std::make_shared<Faulty>();
+    storage->real = fixture.storage;
+    Error error;
+    REQUIRE(linux_producer::create(storage, fixture.kernels, &fixture.runtime, &error.value) == CALIPER_PRODUCER_OK);
+    auto allocation = fixture.allocate({1, 2, 3, 4});
+    const uint32_t program = compile_tensor(fixture, fixture.import(allocation, {4}));
+    storage->lost = true;
+    Launches launches(fixture, 2);
+    const caliper_producer_frame frame{1, 0.0, 1};
+    caliper_producer_pass pass{};
+    CHECK(caliper_producer_run(fixture.runtime, &program, 1, &frame, &pass, &error.value) ==
+          CALIPER_PRODUCER_DEVICE_LOST);
+    CHECK_MESSAGE(error.text().find("before a pass started: cuCtxSynchronize failed with CUDA_ERROR_ILLEGAL_ADDRESS.") !=
+                      std::string::npos, error.text());
+    CHECK(error.text().find("cuda_tensor") == std::string::npos);
+    CHECK(launches.arguments.empty());
+}
+
+TEST_CASE("the CUDA compiler decides the refusal of a program") {
+    struct NoCompiler final : caliper::device::Kernels {
+        KernelStatus status = KernelStatus::Unavailable;
+        KernelStatus compile(const std::string&, std::string& error) override {
+            error = "compiler text";
+            return status;
+        }
+        std::shared_ptr<void> load(const std::string&, std::string&) override { return {}; }
+        KernelStatus launch(void*, const std::array<uint32_t, 3>&, uint32_t, const std::vector<KernelBuffer>&,
+                            std::string&) override { return KernelStatus::Refused; }
+        KernelStatus wait(double*, std::string&) override { return KernelStatus::Done; }
+    };
+    auto kernels = std::make_shared<NoCompiler>();
+    Error error;
+    CHECK(linux_producer::prepare(kernels, kTensor, nullptr, &error.value) == CALIPER_PRODUCER_UNSUPPORTED);
+    CHECK(error.text() == "program.unavailable compiler text");
+    kernels->status = KernelStatus::Refused;
+    Error refused;
+    CHECK(linux_producer::prepare(kernels, kTensor, nullptr, &refused.value) == CALIPER_PRODUCER_REFUSED);
+    CHECK(refused.text() == "program.compile_failed compiler text");
+    kernels->status = KernelStatus::Done;
+    CHECK(linux_producer::prepare(kernels, kTensor, nullptr, &refused.value) == CALIPER_PRODUCER_OK);
 }

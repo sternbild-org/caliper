@@ -2,7 +2,7 @@
 //
 // A thin internal layer, namespace caliper_gfx, shaped to WebGPU's model and default limits:
 // buffers, textures, samplers, programs, pipelines, bind groups, draw lists and frames. Each
-// backend (Metal, Vulkan, WebGPU in a browser and on Dawn) implements it once. Nothing of it
+// backend (Metal, Vulkan, CUDA for compute, WebGPU in a browser and on Dawn) implements it once. Nothing of it
 // crosses the ABI. The browser's WebGPU renderer draws through it; the native renderers keep
 // their own paths until each migration step moves a client.
 //
@@ -286,9 +286,8 @@ enum Cap : uint64_t {
     kCapTimestamps         = 1ull << 3,   // GPU time per pass
     kCapImportNativeBuffer = 1ull << 8,   // a native buffer object on this device
     kCapImportHostMemory   = 1ull << 9,   // page-aligned host memory wrapped in place
-    kCapImportBackendBuffer = 1ull << 10, // retained view of a buffer the backend allocated
+    kCapImportDeviceAddress = 1ull << 10, // an address that a kernel reads in place
     kCapImportNativeTexture = 1ull << 11,
-    kCapImportDeviceAddress = 1ull << 12, // an address that a kernel reads in place
     kCapWaitEvent          = 1ull << 13,  // the queue can wait on a producer event value
     kCapDepthWholeCopy     = 1ull << 15,  // a copy from a depth texture covers all of it (WebGPU): no region of it is read
 };
@@ -299,7 +298,6 @@ struct Caps {
     bool imports(ExternalKind kind) const {
         switch (kind) {
             case ExternalKind::NativeBuffer: return has(kCapImportNativeBuffer);
-            case ExternalKind::BackendBuffer: return has(kCapImportBackendBuffer);
             case ExternalKind::DeviceAddress: return has(kCapImportDeviceAddress);
             case ExternalKind::HostMemory: return has(kCapImportHostMemory);
             case ExternalKind::NativeTexture: return has(kCapImportNativeTexture);

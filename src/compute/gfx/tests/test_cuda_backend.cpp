@@ -31,12 +31,7 @@ struct HostStorage final : Storage {
     std::shared_ptr<Allocation> allocate(uint64_t bytes, uint64_t, std::string*) override {
         return std::make_shared<Pages>(bytes);
     }
-    std::unique_ptr<PoolMapping> import_pool(PoolExport, std::string*) override { return nullptr; }
-    std::shared_ptr<Allocation> register_segment(uint64_t, uint64_t, std::shared_ptr<PoolSegment>,
-                                                 std::string*) override {
-        return nullptr;
-    }
-    bool resolve(const PoolView&, std::shared_ptr<void>, uint64_t, PoolImport*, std::string*) override { return false; }
+    bool resolve(const TensorView&, ViewRange*, std::string*) override { return false; }
     bool synchronize(std::string*) override { return true; }
     bool collect(std::string*) override { return true; }
     bool close(std::string*) override { return true; }

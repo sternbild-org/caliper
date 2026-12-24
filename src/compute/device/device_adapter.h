@@ -38,7 +38,7 @@ struct Capabilities {
     // Diagnostics use the native object name when a caller passes a buffer.
     const char* buffer_name = "data pointer";
     const char* device_name = "CPU";
-    bool registered_storage = false;  // object buffers need no allocation registry
+    bool registered_storage = false;  // pages that the host and the device both address
 };
 
 struct Storage;
@@ -65,7 +65,7 @@ struct SegmentSpec {
 };
 
 // DLPack data is the storage base. The binding checks shape and strides and
-// supplies the byte span of the view. A pool can reuse an address across generations.
+// supplies the byte span of the view.
 struct TensorMemory {
     int dlpack;
     int index;
@@ -156,9 +156,9 @@ public:
     // A backend without a matching import needs a host copy. Both buffers
     // must cover the segment's byte span, as in the producer storage calls.
     virtual bool copy_to_host(const Segment&, void* destination, std::string& error) = 0;
-    // Registered pools are optional. Object buffers already carry their owner.
+    // Registered storage is optional. An object buffer needs none.
     virtual std::shared_ptr<Storage> open_storage(int, std::string& error) {
-        error = "This adapter has no registered producer pool.";
+        error = "This adapter has no registered storage.";
         return {};
     }
     virtual std::shared_ptr<Kernels> open_kernels(int, const KernelCompiler&, std::string& error) {

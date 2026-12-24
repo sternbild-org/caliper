@@ -1,33 +1,26 @@
-// Vulkan producer backend. The device adapter owns the registered pages.
-// This backend owns shader translation, buffer bindings and queue submission.
+// The producer on CUDA. Each program is a kernel in the context of the script,
+// and it reads each tensor at its own address. The outputs live in registered
+// pages, which the kernel and the host both address.
+#include "compute/gfx/cuda_backend.h"
 #include "compute/producer/producer_linux.h"
-#include "compute/gfx/vulkan_pool.h"
-#include "compute/gfx/vulkan_backend.h"
-#include "compute/gfx/vulkan_device.h"
-#include <map>
-#include <limits>
 
 namespace {
 struct ProducerDevice {
-    std::shared_ptr<caliper_gfx::VulkanDevice> device;
     std::shared_ptr<caliper::device::Storage> storage;
-    std::map<uint64_t, std::shared_ptr<caliper::device::Allocation>> output_owners;
-    void forget_output(uint64_t id) { output_owners.erase(id); }
+    std::shared_ptr<caliper::device::Kernels> kernels;
 };
 
 struct NativeShader {
-    std::vector<uint32_t> spirv;
-    void apply(caliper_gfx::ProgramDesc& desc) const {
-        desc.spirv = spirv.data();
-        desc.spirv_bytes = uint32_t(spirv.size() * sizeof(uint32_t));
-    }
+    static constexpr bool kOwnBindings = true;  // the kernel has one argument for each buffer that it uses
+    std::string cuda;
+    void apply(caliper_gfx::ProgramDesc& desc) const { desc.cuda = cuda.c_str(); }
 };
 
 void* native_buffer(caliper_gfx::Backend&, caliper_gfx::Buffer) {
     // ABI 6 accepts object buffers only. Linux exports a retained allocation.
     return nullptr;
 }
-bool lost_at_submit(caliper_gfx::Backend& backend) { return caliper_gfx::vulkan_device_lost(backend); }
+using caliper_producer_linux::kAfterLoss;
 void retire_backend(std::unique_ptr<caliper_gfx::Backend> backend) { backend.reset(); }
 }  // namespace
 
@@ -36,36 +29,15 @@ void retire_backend(std::unique_ptr<caliper_gfx::Backend> backend) { backend.res
 
 namespace {
 const char* no_device_message() {
-    return "The runtime has no compatible producer and Vulkan device.";
+    return "The runtime has no CUDA device.";
 }
 
 bool ensure_device(caliper_producer* rt) {
     return rt->be != nullptr;
 }
 
-Buffer make_registered_output(caliper_producer* rt, uint64_t bytes, const char* label) {
-    std::string why;
-    auto owner = rt->storage->allocate(bytes, rt->device->host_alignment, &why);
-    if (!owner) return {};
-    const auto& allocation = owner->info();
-    caliper::device::ExternalMemory ext;
-    ext.kind = ExternalKind::HostMemory;
-    ext.handle = allocation.host_base;
-    ext.size = allocation.allocation_bytes;
-    ext.usage = kStorage;
-    ext.allow_copy = false;
-    ext.transient = false;
-    ext.read_only = false;
-    ext.label = label;
-    ext.owner = owner;
-    auto imported = rt->be->import_buffer(ext);
-    if (!imported.buffer || imported.route != Route::InPlace || imported.bytes_copied != 0) {
-        if (imported.buffer) rt->be->release(imported.buffer);
-        return {};
-    }
-    std::memset(allocation.host_base, 0, size_t(bytes));
-    rt->output_owners.emplace(imported.buffer.id, std::move(owner));
-    return imported.buffer;
+Buffer output_buffer(caliper_producer* rt, const BufferDesc& desc) {
+    return rt->be->create_buffer(desc);  // the storage gives pages of zeros
 }
 
 // A retained output keeps its pages through the caller's final device read. A new run receives
@@ -74,27 +46,24 @@ bool refresh_outputs(caliper_producer* rt, Prog& p, std::string* why) {
     auto next = p.arrays;
     std::vector<size_t> changed;
     auto discard = [&] {
-        for (size_t i : changed) {
-            rt->be->release(next[i].buffer);
-            rt->output_owners.erase(next[i].buffer.id);
-        }
+        for (size_t i : changed) rt->be->release(next[i].buffer);
     };
     for (size_t i = 0; i < next.size(); ++i) {
-        auto it = rt->output_owners.find(next[i].buffer.id);
-        if (it == rt->output_owners.end()) {
-            *why = "The device output allocation owner is missing.";
-            discard();
-            return false;
-        }
-        // The runtime and Vulkan buffer hold the two internal references.
-        if (it->second.use_count() <= 2) continue;
-        Buffer b = make_registered_output(rt, std::max<uint64_t>(16, align4(next[i].bytes)), next[i].name.c_str());
+        // The backend and this call hold the two internal references.
+        const auto pages = cuda_allocation(*rt->be, next[i].buffer);
+        if (pages.use_count() <= 2) continue;
+        BufferDesc desc;
+        desc.size = std::max<uint64_t>(16, align4(next[i].bytes));
+        desc.usage = kStorage | kCopySrc;
+        desc.host_visible = true;
+        desc.label = next[i].name.c_str();
+        const Buffer b = output_buffer(rt, desc);
         if (!b) {
-            *why = "The runtime could not allocate a retained device output.";
+            *why = "The runtime could not allocate a retained device output: " + rt->be->last_error();
             discard();
             return false;
         }
-        std::memcpy(rt->be->mapped(b), rt->be->mapped(next[i].buffer), size_t(next[i].bytes));
+        std::memcpy(rt->be->mapped(b), pages->info().host_base, size_t(next[i].bytes));
         next[i].buffer = b;
         changed.push_back(i);
     }
@@ -108,38 +77,26 @@ bool refresh_outputs(caliper_producer* rt, Prog& p, std::string* why) {
     }
     for (BindGroup g : p.groups) if (g) rt->be->release(g);
     p.groups = std::move(groups);
-    for (size_t i : changed) {
-        rt->be->release(next[i].buffer);
-        rt->output_owners.erase(next[i].buffer.id);
-    }
+    discard();  // after the swap, `next` holds the retained buffers
     return true;
 }
 
-Buffer output_buffer(caliper_producer* rt, const BufferDesc& desc) {
-    return make_registered_output(rt, desc.size, desc.label);
-}
-
-caliper_producer_status prepare_inputs(caliper_producer* rt, Prog* p, PassInputs& inputs,
-                                       caliper_producer_error* error) {
-    auto& be = *rt->be;
-    auto& segments = inputs.segments;
+caliper_producer_status prepare_inputs(caliper_producer* rt, Prog* p, caliper_producer_error* error) {
     std::string reason;
+    // The complete wait covers a write on each stream of the script. It also
+    // returns a fault that the script itself caused, which is not one of the program.
+    if (!rt->storage->synchronize(&reason)) {
+        stop_all(rt, kDeviceLost);
+        return fail(error, CALIPER_PRODUCER_DEVICE_LOST, kDeviceLost,
+                    "The CUDA device failed before a pass started: " + reason + " " + kAfterLoss);
+    }
     for (uint32_t tensor : p->tensors) {
-        Import* im = import_of(rt, tensor);
-        caliper::device::PoolImport validated;
-        if (!im || !im->retained ||
-            !rt->storage->resolve(im->retained->view, im->retained->capsule,
-                                  be.caps().limits.min_storage_buffer_offset_alignment,
-                                  &validated, &reason))
+        const Import* im = import_of(rt, tensor);
+        caliper::device::ViewRange range;
+        if (!im || !rt->storage->resolve(im->retained->view, &range, &reason))
             return fail(error, CALIPER_PRODUCER_IMPORT_REFUSED, kImportRefused,
                         "The device input failed its view check: " + reason);
-        auto* segment = validated.owner->info().segment.get();
-        if (segment && std::find(segments.begin(), segments.end(), segment) == segments.end())
-            segments.push_back(segment);
     }
-    if (!rt->storage->synchronize(&reason))
-        return fail(error, CALIPER_PRODUCER_IMPORT_REFUSED, kImportRefused,
-                    "The device did not complete its input writes: " + reason);
     if (!rt->storage->collect(&reason))
         return fail(error, CALIPER_PRODUCER_REFUSED, kLayerRefused,
                     "The runtime could not retire device output pages: " + reason);
@@ -148,25 +105,21 @@ caliper_producer_status prepare_inputs(caliper_producer* rt, Prog* p, PassInputs
     return CALIPER_PRODUCER_OK;
 }
 
-caliper_producer_status shader_of(caliper_wgsl_module* mod, const std::string& entry, NativeShader* out,
-                                  caliper_producer_error* error) {
-    caliper_wgsl_buffer code{};
+caliper_producer_status shader_of(ProducerDevice& device, caliper_wgsl_module* mod, const std::string& entry,
+                                  NativeShader* out, caliper_producer_error* error) {
+    caliper_wgsl_buffer text{};
     caliper_wgsl_error we{};
-    const auto status = caliper_wgsl_translate_spirv(mod, entry.c_str(), CALIPER_WGSL_STAGE_COMPUTE, &code, &we);
-    if (status != CALIPER_WGSL_OK) {
-        const std::string msg = we.message ? we.message : "The SPIR-V writer refused the program.";
-        const uint32_t line = we.line, column = we.column;
-        caliper_wgsl_error_free(&we);
-        return fail(error, CALIPER_PRODUCER_REFUSED, kCompileFailed, msg, line, column);
+    if (caliper_wgsl_translate_cuda(mod, entry.c_str(), &text, &we) != CALIPER_WGSL_OK)
+        return wgsl_refused(we, "The CUDA writer refused the program.", error);
+    out->cuda.assign(reinterpret_cast<const char*>(text.data), text.size);
+    caliper_wgsl_buffer_free(&text);
+    std::string why;
+    switch (device.kernels->compile(out->cuda, why)) {
+        case caliper::device::KernelStatus::Done: return CALIPER_PRODUCER_OK;
+        case caliper::device::KernelStatus::Unavailable:
+            return fail(error, CALIPER_PRODUCER_UNSUPPORTED, kUnavailable, why);
+        default: return fail(error, CALIPER_PRODUCER_REFUSED, kCompileFailed, why);
     }
-    if (!code.data || code.size == 0 || code.size > UINT32_MAX || code.size % sizeof(uint32_t)) {
-        caliper_wgsl_buffer_free(&code);
-        return fail(error, CALIPER_PRODUCER_REFUSED, kCompileFailed, "The shader writer returned invalid SPIR-V bytes.");
-    }
-    out->spirv.resize(code.size / sizeof(uint32_t));
-    std::memcpy(out->spirv.data(), code.data, code.size);
-    caliper_wgsl_buffer_free(&code);
-    return CALIPER_PRODUCER_OK;
 }
 
 }  // namespace
@@ -222,83 +175,67 @@ caliper_producer_status caliper_producer_read_resource(caliper_producer* rt, uin
 
 namespace caliper_producer_linux {
 
-std::shared_ptr<caliper::device::Allocation> allocate_pool(
-    caliper::device::Storage& storage, const std::shared_ptr<caliper_gfx::VulkanDevice>& device,
-    uint64_t bytes, std::string* error) {
-    auto segment = VulkanPoolSegment::create(device, storage, bytes, error);
-    if (!segment) return {};
-    if (segment->device() != device->device || !segment->address() || segment->size() < bytes ||
-        segment->address() > std::numeric_limits<uint64_t>::max() - segment->size()) {
-        *error = "The pool segment does not match its graphics device or allocation size.";
-        return {};
-    }
-    return storage.register_segment(segment->address(), segment->size(), segment, error);
-}
-
 caliper_producer_status create(std::shared_ptr<caliper::device::Storage> storage,
-                               std::shared_ptr<caliper_gfx::VulkanDevice> device,
+                               std::shared_ptr<caliper::device::Kernels> kernels,
                                caliper_producer** out, caliper_producer_error* error) {
     if (!out) return fail(error, CALIPER_PRODUCER_ARGUMENT, kUnavailable, "The out pointer is NULL.");
     *out = nullptr;
-    if (!storage || !device || storage->uuid() != device->uuid)
-        return fail(error, CALIPER_PRODUCER_IMPORT_REFUSED, kImportRefused,
-                    "The producer and Vulkan device UUIDs must match.");
+    if (!storage || !kernels)
+        return fail(error, CALIPER_PRODUCER_ARGUMENT, kUnavailable, "The producer needs storage and kernels of one device.");
     auto runtime = std::make_unique<caliper_producer>();
-    std::string why;
-    runtime->be = make_vulkan_backend(device, &why);
-    if (!runtime->be)
-        return fail(error, CALIPER_PRODUCER_UNSUPPORTED, kUnavailable, "The Vulkan backend could not start: " + why);
+    runtime->be = make_cuda_backend(storage, kernels);
     runtime->storage = std::move(storage);
-    runtime->device = std::move(device);
+    runtime->kernels = std::move(kernels);
     runtime->created_ms = now_ms();
     *out = runtime.release();
     return CALIPER_PRODUCER_OK;
 }
 
-caliper_producer_status import_tensor(caliper_producer* rt, const char* name, const caliper::device::PoolView& view,
+caliper_producer_status prepare(std::shared_ptr<caliper::device::Kernels> kernels, const std::string& wgsl,
+                                const char* entry, caliper_producer_error* error) {
+    if (wgsl.size() > kSourceBytes)
+        return fail(error, CALIPER_PRODUCER_REFUSED, kTooLarge,
+                    "The source is " + std::to_string(wgsl.size()) + " bytes, above the limit of 65536.");
+    ModuleOwner owner(nullptr, &caliper_wgsl_module_destroy);
+    std::string name;
+    uint32_t wg[3] = {1, 1, 1};
+    if (auto status = open_module(wgsl, entry, &owner, &name, wg, error)) return status;
+    if (auto status = keep_entry(wgsl, name, &owner, error)) return status;
+    ProducerDevice device{nullptr, std::move(kernels)};
+    NativeShader shader;
+    return shader_of(device, owner.get(), name, &shader, error);
+}
+
+caliper_producer_status import_tensor(caliper_producer* rt, const char* name, const caliper::device::TensorView& view,
                                       std::shared_ptr<void> capsule, uint32_t* handle,
                                       caliper_producer_error* error) {
-    if (handle) *handle = 0;
-    if (!rt || !rt->storage || !rt->device || !rt->be || !handle)
-        return fail(error, CALIPER_PRODUCER_ARGUMENT, kImportRefused, "The device runtime or handle pointer is absent.");
+    if (!rt || !handle || !rt->be || !capsule)
+        return fail(error, CALIPER_PRODUCER_ARGUMENT, kImportRefused, "The device runtime, the tensor or the handle pointer is absent.");
+    *handle = 0;
     if (rt->dead) return refuse_dead(rt, error);
-    if (rt->blocked)
-        return fail(error, CALIPER_PRODUCER_REFUSED, kLayerRefused, "The runtime awaits confirmed Vulkan completion.");
-    auto retained = std::make_shared<caliper::device::PoolImport>();
+    auto retained = std::make_shared<caliper::device::TensorImport>();
     std::string why;
-    if (!rt->storage->resolve(view, std::move(capsule),
-                              rt->be->caps().limits.min_storage_buffer_offset_alignment,
-                              retained.get(), &why))
+    if (!rt->storage->resolve(view, &retained->range, &why))
         return fail(error, CALIPER_PRODUCER_IMPORT_REFUSED, kImportRefused, why);
-    const auto& allocation = retained->owner->info();
-    if (allocation.uuid != rt->device->uuid)
-        return fail(error, CALIPER_PRODUCER_IMPORT_REFUSED, kImportRefused, "The tensor is on another producer device.");
+    retained->capsule = std::move(capsule);
+    retained->view = view;
     caliper::device::ExternalMemory ext;
-    if (const auto& segment = allocation.segment) {
-        ext = segment->external();
-        // The graphics backend validates the buffer's device during import.
-    } else {
-        ext.kind = ExternalKind::HostMemory;
-        ext.handle = allocation.host_base;
-    }
-    ext.size = allocation.allocation_bytes;
+    ext.kind = ExternalKind::DeviceAddress;
+    ext.handle = reinterpret_cast<void*>(uintptr_t(retained->range.address));
+    ext.size = retained->range.binding_bytes;
     ext.usage = kStorage;
-    ext.allow_copy = false;
-    ext.transient = false;
-    ext.read_only = true;
+    ext.allow_copy = false;   // in place, or refused: never a copy of a training tensor
+    ext.read_only = true;     // the layer refuses it in a read_write binding
     ext.label = "training tensor";
     ext.owner = retained;
-    auto imported = rt->be->import_buffer(ext);
-    if (!imported.buffer || imported.route != Route::InPlace || imported.bytes_copied != 0) {
-        if (imported.buffer) rt->be->release(imported.buffer);
+    const auto imported = rt->be->import_buffer(ext);
+    if (!imported.buffer)
         return fail(error, CALIPER_PRODUCER_IMPORT_REFUSED, kImportRefused,
-                    "The Vulkan layer refused the device tensor: " + imported.reason);
-    }
+                    "The layer refused the device tensor: " + imported.reason);
     Import im;
     im.live = true;
     im.name = name ? name : "";
     im.buffer = imported.buffer;
-    im.byte_offset = retained->range.byte_offset;
     im.byte_size = retained->range.logical_bytes;
     im.dtype = view.dtype;
     im.ndim = uint32_t(view.shape.size());
@@ -317,10 +254,7 @@ caliper_producer_status read_output(caliper_producer* rt, uint32_t program, cons
     const Prog* p = prog_of(rt, program);
     for (const OutputArray& a : p->arrays) {
         if (a.name != name) continue;
-        const auto it = rt->output_owners.find(a.buffer.id);
-        if (it == rt->output_owners.end())
-            return fail(error, CALIPER_PRODUCER_REFUSED, kOutputMismatch, "The output allocation owner is absent.");
-        output->owner = it->second;
+        output->owner = cuda_allocation(*rt->be, a.buffer);
         output->device_address = output->owner->info().device_base;
         return CALIPER_PRODUCER_OK;
     }

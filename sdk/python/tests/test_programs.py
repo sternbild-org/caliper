@@ -1,7 +1,7 @@
 """The facade of GPU programs (caliper._programs) over the producer runtime (caliper._producer).
 
 The cadence formula and the refusals of a declaration run anywhere. The passes need an MPS device
-and the native module, and they publish through stand-ins of ``caliper.scene`` and
+or Linux with CUDA, and the native module. They publish through stand-ins of ``caliper.scene`` and
 ``caliper.show``, thus no server and no viewer runs. A test that starts ``caliper.watch(model,
 optimizer)`` runs in its own process with the shared-memory session off.
 """
@@ -15,6 +15,7 @@ import re
 import subprocess
 import sys
 import warnings
+from types import SimpleNamespace
 
 import pytest
 import torch
@@ -28,12 +29,14 @@ try:
     NATIVE = True
 except ImportError:
     NATIVE = False
-needs_device = pytest.mark.skipif(not (MPS and NATIVE), reason="needs MPS and caliper._producer")
+CUDA = sys.platform == "linux" and torch.cuda.is_available()
+DEVICE = "mps" if MPS else "cuda" if CUDA else "cpu"
+needs_device = pytest.mark.skipif(not ((MPS and NATIVE) or CUDA), reason="needs MPS or Linux CUDA")
+needs_mps = pytest.mark.skipif(not (MPS and NATIVE), reason="needs MPS and caliper._producer")
 
 NATIVE_DEVICES = [
     pytest.param("mps", marks=(pytest.mark.gpu, pytest.mark.skipif(not MPS, reason="needs a Mac MPS device"))),
-    pytest.param("cuda", marks=(pytest.mark.gpu, pytest.mark.skipif(
-        sys.platform != "linux" or not torch.cuda.is_available(), reason="needs a Linux CUDA device"))),
+    pytest.param("cuda", marks=(pytest.mark.gpu, pytest.mark.skipif(not CUDA, reason="needs a Linux CUDA device"))),
 ]
 
 
@@ -45,20 +48,13 @@ def native_device(request):
     return torch.device(request.param)
 
 
-def _native_tensor(value, device):
-    value = torch.as_tensor(value)
-    if device.type == "cuda":
-        return P._stream_empty(tuple(value.shape), dtype=value.dtype, device=device).copy_(value)
-    return value.to(device)
-
-
 @pytest.fixture
 def native_run(native_device, monkeypatch):
     shown = []
     monkeypatch.setattr(caliper, "show", lambda tensor, name="tensor", **kw: shown.append(tensor))
     monkeypatch.setattr(caliper, "remove", lambda name: None)
     model = torch.nn.Module()
-    model.register_buffer("payload", _native_tensor(torch.arange(16, dtype=torch.float32), native_device))
+    model.register_buffer("payload", torch.arange(16, dtype=torch.float32, device=native_device))
     P.attach(model, None)
     yield model, shown
     P.detach()
@@ -175,7 +171,7 @@ class FakeScene:
 
 @pytest.fixture
 def run(monkeypatch):
-    """A model on MPS attached to the facade, and stand-ins of the publish path."""
+    """A model on the GPU attached to the facade, and stand-ins of the publish path."""
     calls, shown = [], []
     monkeypatch.setattr(P, "SHARE", 1e6)             # N = 1: a pass on each due step
     monkeypatch.setattr(P, "N_MIN", 1)
@@ -183,7 +179,7 @@ def run(monkeypatch):
     monkeypatch.setattr(caliper, "show", lambda t, name="tensor", **kw: shown.append((name, t.clone())))
     monkeypatch.setattr(caliper, "remove", lambda name: shown.append(("removed", name)))
     torch.manual_seed(0)
-    net = Net().to("mps") if MPS else Net()
+    net = Net().to(DEVICE)
     opt = torch.optim.SGD(net.parameters(), lr=0.1)
     P.attach(net, opt)
     yield net, opt, calls, shown
@@ -522,7 +518,7 @@ def test_interpretability_run_skips_training_overhead_and_times_only_program_wor
     controls = _controls.Controls()
     controls.interpretation_service = type("Svc", (), {"owner": object(), "pending": False})()
     monkeypatch.setattr(_controls, "CONTROLS", controls)
-    adapter = type("A", (), {"framework_done": staticmethod(lambda: None)})()
+    adapter = SimpleNamespace(framework_done=lambda: None)
     monkeypatch.setattr(P, "_torch_adapter", lambda: adapter)
     # Long idle and retrace pauses between hosted boundaries must not pollute pass cost or cadence.
     for k in range(60):
@@ -539,7 +535,7 @@ def test_interpretability_run_skips_training_overhead_and_times_only_program_wor
 
 def test_capture_publishes_every_step_without_warmup_or_cadence_gaps(sim, monkeypatch):
     s = sim(cpu=0.30e-3, gpu=0.42e-3, pass_s=2.0e-3)
-    adapter = type("A", (), {"framework_done": staticmethod(lambda: None)})()
+    adapter = SimpleNamespace(framework_done=lambda: None)
     monkeypatch.setattr(P, "_torch_adapter", lambda: adapter)
     published = []
     monkeypatch.setattr(P, "_publish", lambda p, outs: published.append(p.last_step))
@@ -557,8 +553,6 @@ def test_capture_publishes_every_step_without_warmup_or_cadence_gaps(sim, monkey
 
 
 def test_new_pause_at_the_same_step_publishes_a_new_result(sim, monkeypatch):
-    from types import SimpleNamespace
-
     loop = sim(cpu=0.0003, gpu=0.0004, pass_s=0.002)
     adapter = SimpleNamespace(framework_fence=lambda: None)
     controls = SimpleNamespace(wait_paused_fence=lambda event: True, can_run_paused=lambda: True)
@@ -692,12 +686,10 @@ def test_the_runtime_loads_only_at_the_first_program():
 @needs_device
 @pytest.mark.parametrize("resume", [False, True], ids=["seeded", "restored"])
 def test_mnist_initial_probe_can_be_imported_when_the_stream_starts(tmp_path, monkeypatch, resume):
-    from types import SimpleNamespace
-
     from caliper import _controls, _dataview, _managed
     from caliper.examples import mnist
 
-    device = torch.device("mps")
+    device = torch.device(DEVICE)
     inputs = torch.linspace(-0.4, 1.2, 4 * 28 * 28).reshape(4, 1, 28, 28).to(device)
     labels = torch.arange(4, device=device)
     monkeypatch.setattr(mnist, "load_mnist", lambda *_: ([], [], None))
@@ -747,7 +739,7 @@ def test_mnist_initial_probe_can_be_imported_when_the_stream_starts(tmp_path, mo
     monkeypatch.setattr(caliper, "serve", serve)
     monkeypatch.setattr(mnist, "train", train)
     try:
-        assert mnist.main(["--mode", "none", "--device", "mps", "--seed", "1"]) == 0
+        assert mnist.main(["--mode", "none", "--device", DEVICE, "--seed", "1"]) == 0
     finally:
         _dataview.REGISTRY.clear()
         P.detach()
@@ -777,7 +769,7 @@ def test_a_geometry_program_reads_the_weight_in_place_and_publishes_its_points(r
     assert st["last_pass_ms"] is not None and st["last_pass_ms"] >= 0
     kind, path, pos, kw = calls[-1]
     assert kind == "points" and path == "programs/norms"
-    assert pos.shape == (4, 3) and pos.device.type == "mps"
+    assert pos.shape == (4, 3) and pos.device.type == DEVICE
     pos = pos.cpu()
     rows = pos[:, 0].long()
     assert sorted(rows.tolist()) == [0, 1, 2, 3]
@@ -803,9 +795,9 @@ def test_a_geometry_program_reads_the_weight_in_place_and_publishes_its_points(r
 @pytest.mark.gpu
 @needs_device
 def test_the_cadence_measures_a_real_run(monkeypatch):
-    """Without stand-ins for the cadence, a run on MPS measures b and D and sets N from them."""
+    """Without stand-ins for the cadence, a run on the GPU measures b and D and sets N from them."""
     monkeypatch.setattr(caliper, "scene", lambda name="scene", **kw: FakeScene([]))
-    net = Net().to("mps")
+    net = Net().to(DEVICE)
     opt = torch.optim.SGD(net.parameters(), lr=0.1)
     P.attach(net, opt)
     try:
@@ -818,7 +810,8 @@ def test_the_cadence_measures_a_real_run(monkeypatch):
         assert P.N_MIN <= st["every"] <= P._CAD.ceiling
         assert st["overhead_share"] == pytest.approx(
             st["last_cost_ms"] / (P._CAD.n * st["step_ms"]))
-        assert P._STATE["marks"].pending() < P._STATE["marks"].SIZE
+        marks = P._STATE["marks"]                    # only the shared command queue of MPS needs them
+        assert marks.pending() < marks.SIZE if MPS else marks is False
     finally:
         P.detach()
         if P._STATE["rt"] is not None:
@@ -993,7 +986,6 @@ def test_a_producer_module_of_another_abi_is_refused_with_both_versions(monkeypa
 
 def test_a_held_step_run_keeps_the_slow_rate_in_the_status(sim, monkeypatch):
     """After the held step's run at a pause, a slow program's every agrees with its warning."""
-    from types import SimpleNamespace
 
     loop = sim(cpu=0.0003, gpu=0.0004, pass_s=0.002)
     prog = P._PROGS["sim"]
@@ -1133,7 +1125,7 @@ def test_outputs_pass_the_argument_checks_of_the_real_scene_calls(monkeypatch):
     from caliper import _scene
     monkeypatch.setattr(P, "SHARE", 1e6)
     monkeypatch.setattr(P, "N_MIN", 1)
-    net = Net().to("mps")
+    net = Net().to(DEVICE)
     opt = torch.optim.SGD(net.parameters(), lr=0.1)
     P.attach(net, opt)
     try:
@@ -1293,6 +1285,8 @@ def test_a_program_waits_for_the_previous_output_to_drain_before_reusing_its_buf
 class _NoRuntime:
     """A producer module whose runtimes cannot be made, as on a machine that lost its only GPU."""
 
+    SHARES_CONTEXT = False
+
     def Runtime(self):                               # noqa: N802 - the module's class name
         raise RuntimeError("program.unavailable", "This machine has no Metal device.", 0, 0, 5)
 
@@ -1301,7 +1295,7 @@ class _NoRuntime:
 
 
 @pytest.mark.gpu
-@needs_device
+@needs_mps
 def test_a_lost_device_gives_a_new_runtime_and_the_programs_run_again(run):
     net, opt, calls, _ = run
     seen = []
@@ -1434,11 +1428,11 @@ def test_a_long_pass_holds_its_step_until_the_gpu_ends_it_and_the_program_keeps_
             out.append(time.perf_counter() - t)
         return out
 
-    timed(0, 3)                                      # MPS warms up
+    timed(0, 3)                                      # the GPU warms up
     baseline = timed(3, 5)                           # steps without a program
     # Use a probe long enough that first dispatch costs do not dominate the measurement.
     probe_iterations = 10_000_000
-    net.register_buffer("spin", torch.tensor([probe_iterations, 0.0, 0.0, 0.0], device="mps"))
+    net.register_buffer("spin", torch.tensor([probe_iterations, 0.0, 0.0, 0.0], device=DEVICE))
     decl = {"inputs": [{"var": "w", "source": "live:fc.weight"}, {"var": "spin", "source": "live:spin"}],
             "output": {"kind": "geometry", "panel": "p", "part": "points", "max_count": 1,
                        "arrays": ["positions"]},
@@ -1452,7 +1446,7 @@ def test_a_long_pass_holds_its_step_until_the_gpu_ends_it_and_the_program_keeps_
     net.spin[0] = min(2e9, probe_iterations * target_ms / st["last_pass_ms"])
     # Use the stored float32 count and the measured probe time to predict the long pass.
     pass_s = net.spin[0].item() / probe_iterations * st["last_pass_ms"] / 1e3
-    torch.mps.synchronize()
+    getattr(torch, DEVICE).synchronize()
 
     _train(net, opt, 1, first=19999)                  # place the pass at the next checkpoint
     before = timed(20000, 1)                         # the long pass, every 10000 steps: its step waits for it
@@ -1646,8 +1640,6 @@ def test_native_contiguous_reshape_rebinds_and_square_transpose_is_refused(nativ
 @pytest.mark.parametrize("paused", [False, True], ids=["normal", "paused"])
 def test_cuda_writer_stream_finishes_after_refresh_on_first_use_rebind_and_cache_reuse(
         native_run, monkeypatch, paused):
-    from types import SimpleNamespace
-
     model, shown = native_run
     program = _install_copy()
     stream = torch.cuda.Stream(device=model.payload.device)
@@ -1688,7 +1680,7 @@ def test_cuda_writer_stream_finishes_after_refresh_on_first_use_rebind_and_cache
     handles = []
     for step in range(3):
         if step == 1:
-            model.payload = _native_tensor(torch.zeros(16), model.payload.device)
+            model.payload = torch.zeros(16, device=model.payload.device)
         value[0] = float(1 + 4 * step)
         trace.clear()
         if paused:
@@ -1705,8 +1697,6 @@ def test_cuda_writer_stream_finishes_after_refresh_on_first_use_rebind_and_cache
 @pytest.mark.gpu
 @pytest.mark.parametrize("native_device", [NATIVE_DEVICES[1]], indirect=True)
 def test_cuda_pause_cancellation_after_input_completion_withholds_dispatch(native_run, monkeypatch):
-    from types import SimpleNamespace
-
     _model, shown = native_run
     program = _install_copy()
     cancelled = [False]
@@ -1744,110 +1734,165 @@ def test_cuda_outputs_keep_their_values_after_next_pass_removal_and_runtime_clos
     torch.testing.assert_close(second.square().cpu(), torch.full((16,), 49.0))
 
 
+CUDA_ONLY = pytest.mark.parametrize("native_device", [NATIVE_DEVICES[1]], indirect=True)
+
+# One row of the weight, of its gradient and of the output of the layer.
+READ_LAYER = """@group(0) @binding(0) var<storage, read> w: array<f32>;
+@group(0) @binding(1) var<storage, read> g: array<f32>;
+@group(0) @binding(2) var<storage, read> a: array<f32>;
+@group(0) @binding(3) var<storage, read_write> out: array<f32>;
+@compute @workgroup_size(64)
+fn read_layer(@builtin(global_invocation_id) id: vec3<u32>) {
+    let i = id.x;
+    if (i >= 32u) { return; }
+    out[i] = w[i];
+    out[32u + i] = g[i];
+    out[64u + i] = a[i];
+}
+"""
+READ_LAYER_DECL = {"inputs": [{"var": "w", "source": "live:fc.weight"}, {"var": "g", "source": "live:fc.weight.grad"},
+                              {"var": "a", "source": "live:fc.act"}],
+                   "output": {"kind": "tensor", "shape": [3, 32]}, "workgroups": [1, 1, 1]}
+
+
+@pytest.fixture
+def cuda_training(native_device, monkeypatch):
+    """A small training with momentum on ordinary CUDA tensors, and each tensor that a program shows."""
+    shown = []
+    monkeypatch.setattr(caliper, "show", lambda tensor, name="tensor", **kw: shown.append(tensor.cpu()))
+    monkeypatch.setattr(caliper, "remove", lambda name: None)
+    torch.manual_seed(0)
+    net = Net().to(native_device)
+    optimizer = torch.optim.SGD(net.parameters(), lr=0.1, momentum=0.9)
+    inputs = torch.linspace(-1, 1, 8 * 8, device=native_device).reshape(8, 8)
+    targets = torch.linspace(-0.5, 0.5, 8, device=native_device).reshape(8, 1)
+
+    def step(index):
+        optimizer.zero_grad()
+        (net(inputs) - targets).square().mean().backward()
+        P.at_step(index, capture=True)
+        values = [net.fc.weight, net.fc.weight.grad, net.fc(inputs)]
+        read = torch.stack([value.detach().flatten() for value in values]).cpu()
+        optimizer.step()
+        return read
+
+    yield net, optimizer, step, shown
+    P.detach()
+    runtime = P._STATE["rt"]
+    if runtime is not None:
+        runtime.close()
+    P._STATE["rt"] = None
+    P.listeners.clear()
+    P._CAD.reset()
+
+
 @pytest.mark.gpu
-@pytest.mark.parametrize("native_device", [NATIVE_DEVICES[1]], indirect=True)
-def test_ordinary_cuda_allocation_is_refused_without_a_payload_copy(native_run):
+@CUDA_ONLY
+def test_a_cuda_program_reads_the_weight_its_gradient_and_a_layer_output_of_the_default_allocator(cuda_training):
+    net, optimizer, step, shown = cuda_training
+    backend = torch.cuda.memory.get_allocator_backend()
+    P.attach(net, optimizer)
+    assert P.install("layer", READ_LAYER_DECL, READ_LAYER)["state"] == "waiting"
+    program = P._PROGS["layer"]
+    for index in range(3):
+        read = step(index)
+        assert program.state == "running", program.error
+        assert torch.equal(shown[-1], read)
+    checkpoint = io.BytesIO()
+    torch.save({"model": net.state_dict(), "optimizer": optimizer.state_dict()}, checkpoint)
+    step(3)
+    want = step(4)
+    checkpoint.seek(0)
+    saved = torch.load(checkpoint, map_location="cpu", weights_only=True)
+    net.load_state_dict(saved["model"])
+    optimizer.load_state_dict(saved["optimizer"])
+    step(5)
+    assert torch.equal(step(6), want) and torch.equal(shown[-1], want)
+    assert program.runs == 7
+    assert P.stats()["bytes_copied"] == 0
+    assert torch.cuda.memory.get_allocator_backend() == backend
+
+
+@pytest.mark.gpu
+@CUDA_ONLY
+def test_training_gives_the_same_weights_and_keeps_its_cuda_state_with_a_program_in_each_step(cuda_training):
+    import ctypes
+
+    net, optimizer, step, shown = cuda_training
+    start = {"model": {name: value.clone() for name, value in net.state_dict().items()},
+             "optimizer": optimizer.state_dict()}
+    driver = ctypes.CDLL("libcuda.so.1")
+
+    def cuda_state():
+        context, stack = ctypes.c_void_p(), ctypes.c_size_t()
+        assert driver.cuCtxGetCurrent(ctypes.byref(context)) == 0
+        assert driver.cuCtxGetLimit(ctypes.byref(stack), 1) == 0      # CU_LIMIT_STACK_SIZE
+        return (context.value, stack.value, torch.cuda.current_stream(), torch.cuda.memory_allocated(),
+                torch.cuda.get_rng_state().tolist())
+
+    def train():
+        for index in range(50):
+            step(index)
+        torch.cuda.synchronize()
+        gc.collect()
+        return cuda_state(), [value.clone() for value in net.state_dict().values()]
+
+    train()                                                        # the momentum buffers now exist
+    net.load_state_dict(start["model"])
+    for state in optimizer.state.values():
+        state["momentum_buffer"].zero_()
+    state, plain = train()
+    net.load_state_dict(start["model"])
+    for buffers in optimizer.state.values():
+        buffers["momentum_buffer"].zero_()
+    P.attach(net, optimizer)
+    P.install("layer", READ_LAYER_DECL, READ_LAYER)
+    program = P._PROGS["layer"]
+    _, watched = train()
+    assert program.runs == 50 and program.state == "running", program.error
+    assert all(torch.equal(a, b) for a, b in zip(plain, watched, strict=True))
+    P.remove("layer")
+    del plain[:], watched[:]
+    gc.collect()
+    assert cuda_state() == state
+
+
+@pytest.mark.gpu
+@CUDA_ONLY
+def test_a_cuda_view_at_an_odd_address_is_refused(native_run):
     model, shown = native_run
-    model.payload = torch.arange(16, dtype=torch.float32, device="cuda")
+    model.payload = torch.zeros(65, dtype=torch.uint8, device="cuda")[1:]
     declaration = {"inputs": [{"var": "payload", "source": "live:payload"}],
                    "output": {"kind": "tensor", "shape": [16]}}
-    installed = P.install("ordinary", declaration, COPY_TENSOR)
-    assert installed["state"] == "refused", installed
-    assert installed["error"]["code"] == "program.import_refused"
+    installed = P.install("odd", declaration, COPY_TENSOR.replace("payload: array<f32>", "payload: array<u32>")
+                          .replace("= payload[id.x]", "= f32(payload[id.x])"))
+    assert installed["state"] == "refused" and installed["error"]["code"] == "program.import_refused", installed
+    assert "multiple of 4" in installed["error"]["message"]
     P.at_step(0, capture=True)
-    assert not shown and installed["runs"] == 0
+    assert not shown
 
 
 @pytest.mark.gpu
-@pytest.mark.parametrize("native_device", [NATIVE_DEVICES[1]], indirect=True)
-def test_cuda_scoped_pool_reads_actual_weights_through_updates_and_checkpoint_restore(
-        native_device, monkeypatch):
-    from caliper import _producer
-
-    shown = []
-    monkeypatch.setattr(caliper, "show", lambda tensor, name="tensor", **kw: shown.append(tensor))
-    monkeypatch.setattr(caliper, "remove", lambda name: None)
-    allocator_backend = torch.cuda.memory.get_allocator_backend()
-    ordinary_before = torch.empty(16, device=native_device)
-    with pytest.raises(RuntimeError, match="program.import_refused"):
-        _producer.stream_generation(ordinary_before)
-    with torch.random.fork_rng(devices=[]):
-        torch.manual_seed(0)
-        net = Net()
-    initialized = {name: value.detach().clone() for name, value in net.state_dict().items()}
-    with P._stream_pool(native_device):
-        net.to(native_device)
-    for name, value in net.state_dict().items():
-        assert torch.equal(value.cpu(), initialized[name])
-    assert all(_producer.stream_generation(value) > 0 for value in net.parameters())
-    ordinary_after = torch.empty(16, device=native_device)
-    with pytest.raises(RuntimeError, match="program.import_refused"):
-        _producer.stream_generation(ordinary_after)
-    assert torch.cuda.memory.get_allocator_backend() == allocator_backend
-
-    optimizer = torch.optim.SGD(net.parameters(), lr=0.1, momentum=0.9)
-    parameter = net.fc.weight
-    identity = (id(parameter), parameter.data_ptr(), parameter.untyped_storage().data_ptr(),
-                parameter.storage_offset(), _producer.stream_generation(parameter))
-    inputs = torch.linspace(-1, 1, 16 * 8, device=native_device).reshape(16, 8)
-    targets = torch.linspace(-0.5, 0.5, 16, device=native_device).reshape(16, 1)
-    P.attach(net, optimizer)
-    declaration = {"inputs": [{"var": "w", "source": "live:fc.weight"}],
-                   "output": {"kind": "tensor", "shape": [4, 8]}}
-    source = COPY_TENSOR.replace("payload", "w").replace("@workgroup_size(16)", "@workgroup_size(32)")
-    try:
-        installed = P.install("pooled_weight", declaration, source)
-        assert installed["state"] == "compiled", installed
-        program = P._PROGS["pooled_weight"]
-        imported = program.bound["w"].handle
-        counting = P._STATE["rt"] = _Counting(P._STATE["rt"])
-
-        def read_weight(step):
-            assert net.fc.weight is parameter and P._resolve("fc.weight") is parameter
-            assert (id(parameter), parameter.data_ptr(), parameter.untyped_storage().data_ptr(),
-                    parameter.storage_offset(), _producer.stream_generation(parameter)) == identity
-            P.at_step(step, capture=True)
-            assert program.state == "running", program.error
-            assert program.runs == step + 1 and program.bound["w"].handle == imported
-            assert program.bound["w"].key[0] == parameter.untyped_storage().data_ptr()
-            assert torch.equal(shown[-1].cpu(), parameter.detach().cpu())
-            assert counting.programs == 0 and counting.rebinds == 0
-
-        def update():
-            optimizer.zero_grad()
-            (net(inputs) - targets).square().mean().backward()
-            optimizer.step()
-
-        read_weight(0)
-        update()
-        assert not torch.equal(parameter.detach().cpu(), initialized["fc.weight"])
-        read_weight(1)
-        checkpoint = io.BytesIO()
-        torch.save({"model": net.state_dict(), "optimizer": optimizer.state_dict()}, checkpoint)
-        restored_weight = parameter.detach().cpu().clone()
-        update()
-        read_weight(2)
-        expected = {name: value.detach().cpu().clone() for name, value in net.state_dict().items()}
-        checkpoint.seek(0)
-        saved = torch.load(checkpoint, map_location="cpu", weights_only=True)
-        net.load_state_dict(saved["model"])
-        optimizer.load_state_dict(saved["optimizer"])
-        assert torch.equal(parameter.detach().cpu(), restored_weight)
-        read_weight(3)
-        update()
-        read_weight(4)
-        assert all(torch.equal(value.cpu(), expected[name]) for name, value in net.state_dict().items())
-        assert P.stats()["imports_in_place"] == 1 and P.stats()["bytes_copied"] == 0
-        assert torch.cuda.memory.get_allocator_backend() == allocator_backend
-    finally:
-        P.detach()
-        runtime = P._STATE["rt"]
-        if runtime is not None:
-            runtime.close()
-        P._STATE["rt"] = None
-        shown.clear()
-        P.listeners.clear()
-        P._CAD.reset()
-        del optimizer, parameter, net
-        gc.collect()
-        _producer.collect_stream()
+@needs_device
+def test_the_process_of_a_script_loads_no_vulkan_library_for_a_program():
+    code = f"""
+import sys
+sys.path.insert(0, {os.path.dirname(__file__)!r})
+import torch
+import caliper
+import test_programs as T
+from caliper import _programs as P
+shown = []
+caliper.show = lambda tensor, name="tensor", **kw: shown.append(tensor.cpu())
+model = torch.nn.Module()
+model.register_buffer("payload", torch.arange(16, dtype=torch.float32, device=T.DEVICE))
+P.attach(model, None)
+T._install_copy()
+P.at_step(0, capture=True)
+assert torch.equal(shown[-1], torch.arange(16, dtype=torch.float32))
+if sys.platform == "linux":
+    libraries = open("/proc/self/maps").read()
+    assert "libcuda.so" in libraries and "libvulkan" not in libraries, "the script loaded Vulkan"
+"""
+    out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True)
+    assert out.returncode == 0, out.stderr
