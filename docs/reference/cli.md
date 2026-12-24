@@ -27,7 +27,11 @@ usage: caliper [--instruments <dir>]... [--url <link|->] [--api [--api-port <n>]
        caliper --help
 ```
 
-Results go to standard output. Errors go to standard error and start with `caliper:`. Only `shot` opens the metrics, data or artifacts store, in a temporary folder or in `CALIPER_DATA_DIR` (see [`caliper shot`](shot-and-serve-commands.md#caliper-shot)). `list`, `check`, `info`, `new` and `--help` create nothing in the app-data folder. `install` writes only the user instruments folder. `shot` without `CALIPER_DATA_DIR` creates nothing there either.
+Results go to standard output. Errors go to standard error and start with `caliper:`. Only [`caliper shot`](shot-and-serve-commands.md#caliper-shot) opens the metrics, data or artifacts store. It uses a temporary folder unless you set `CALIPER_DATA_DIR`. The commands `info`, `new` and `--help` create nothing in the app-data folder.
+
+The commands `list` and `check` do not create a data folder. If an instrument declares a data schema, these commands read the schema stamp in its data folder. If `data/<id>/` exists, they can create `.caliper-data.lock` there. The lock coordinates readers and writers. The commands leave the stamp unchanged.
+
+The command `install` copies files to the user instruments folder. Its source check can also create the schema lock.
 
 ## App Startup
 
@@ -240,7 +244,7 @@ The Windows build refuses `caliper serve`, `caliper build`, `caliper setup`, `ca
 |---|---|
 | `CALIPER_INSTRUMENT_PATH` | Adds development folders after the `--instruments` folders. A build folder in it stands for its `instruments/` subfolder, as [Build Folders](#build-folders) describes. Read when starting the app, and by `dev`, `list` and `shot`. |
 | `CALIPER_USER_INSTRUMENTS_DIR` | Replaces the user instruments folder, for the app, `dev`, `list`, `install` and `shot`. |
-| `CALIPER_DATA_DIR` | Moves the whole app-data folder: the stores, `imgui.ini`, `data/`, `live/`, `demos/` and, unless `CALIPER_USER_INSTRUMENTS_DIR` is set, the user instruments folder `instruments/`. `check` reads its data-schema stamps there and `install` copies into its `instruments/`. `list`, `check`, `info`, `new`, `demo list` and `--help` create nothing in it, whether it is set or not. `shot` keeps its stores and the instrument's data folder there when it is set, and in a temporary folder when it is not. |
+| `CALIPER_DATA_DIR` | Moves the app-data folder, which includes the stores, `imgui.ini`, `data/`, `live/` and `demos/`. It also moves `instruments/` unless you set `CALIPER_USER_INSTRUMENTS_DIR`. The commands `list` and `check` can create `.caliper-data.lock` only in an existing instrument data folder. The commands `info`, `new`, `demo list` and `--help` create nothing there. If you set this variable, `shot` keeps its stores and the instrument data here. Otherwise, `shot` uses a temporary folder. |
 | `CALIPER_DEMO_CATALOG` | Replaces the bundled demo catalog with the JSON file at the given path, for `demo` and Settings. |
 | `CALIPER_CHROMELESS` | `1` draws the instrument page without the page bar, the status bar and the jobs tray, in the app and in `shot`. |
 | `CALIPER_HUB_FILE` | Replaces the path of the hub file that `serve` writes, `hub.json` in the app-data folder, when it is set and not empty. |
