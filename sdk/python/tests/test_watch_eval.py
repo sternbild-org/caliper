@@ -1195,7 +1195,7 @@ def test_unmodified_mnist_subprocess_paused_eval():
                 assert pause_reply.status == "ok"
                 paused_state = await v.state(lambda m: m.run["state"] == "paused")
                 paused_step = paused_state.run["step"]
-                assert isinstance(paused_step, int) and paused_step >= 1
+                assert paused_step == 0                  # the only update is not done yet
 
                 await v.send(w.Control(1, "interpret", interpretation=_eval_request(digit0)))
                 q1 = await v.expect(w.ControlReply, lambda m: m.request_id == 1)
@@ -1582,9 +1582,9 @@ def test_pace_hold_serves_a_request_before_the_weights_change(eval_env):
     thread = threading.Thread(target=one_step, daemon=True)
     try:
         thread.start()
-        while eval_env.n < 1 and thread.is_alive():
+        while eval_env.state == "none" and thread.is_alive():
             time.sleep(0.01)
-        assert eval_env.n == 1
+        assert eval_env.n == 0                          # no update is finished while the checkpoint holds
         replies = []
         done = threading.Event()
         eval_env.eval_service.submit(_scores_request(torch.ones(1, 4), reply="scores", tag=3),
@@ -1593,7 +1593,7 @@ def test_pace_hold_serves_a_request_before_the_weights_change(eval_env):
             eval_env._update_busy()
             eval_env.cond.notify_all()
         done.wait()
-        assert replies[0][0] == "ok" and replies[0][1]["step"] == 1 and replies[0][1]["tag"] == 3
+        assert replies[0][0] == "ok" and replies[0][1]["step"] == 0 and replies[0][1]["tag"] == 3
         assert not stepped.is_set() and torch.equal(model.head.weight.detach(), weight)
         # A new rate set during the hold does not reach the optimizer once the watch is removed.
         handle._run.lr.set(0.5)

@@ -180,7 +180,8 @@ class Controls(_SelectionMixin, _InterventionsMixin):
         self._send = threading.RLock()
         self.busy = True
         self._idle_version = 0  # Count idle checkpoints because script step numbers can repeat.
-        self.n = 0
+        self.n = 0                   # the step of the run: the one that its newest data carries
+        self._following = None       # in a checkpoint, the number that the script gives to the next step
         self.state = RUN_NONE
         self.steps_left = 0
         self._report_due = False
@@ -222,31 +223,50 @@ class Controls(_SelectionMixin, _InterventionsMixin):
         finally:
             self.lock.acquire()
 
+    def _preparing_source(self) -> bool:
+        return self._iv_model is not None and self._iv_model.executor.preparing_source
+
     def step(self, step=None) -> None:
-        if self._iv_model is not None and self._iv_model.executor.preparing_source:
+        """The checkpoint of the present step, then the begin of the next one."""
+        self.before_step(step)
+        self.begin_step(step)
+
+    def before_step(self, step=None) -> None:
+        """The checkpoint at the end of the present step, whose data the script sent.
+
+        The count stays, thus a run that holds here reports the step of its newest data. ``step`` is
+        the number of the step that begins after the checkpoint. ``None`` is the next number.
+        """
+        if self._preparing_source():
             return
-        prospective = self.n + 1 if step is None else step
-        if (isinstance(prospective, numbers.Integral) and not isinstance(prospective, bool)
-                and (prospective < -1 or prospective >= _INT_EXACT - 1)):
+        following = self.n + 1 if step is None else step
+        if (isinstance(following, numbers.Integral) and not isinstance(following, bool)
+                and not 0 <= following < _INT_EXACT):
             with self.lock:
-                self._check_intervention_step(self._ivs, int(prospective) + 1)
-                if prospective >= _INT_EXACT:
+                self._check_intervention_step(self._ivs, int(following))
+                if following >= _INT_EXACT:
                     meta = self._controls_meta()
-                    meta["run"]["step"] = int(prospective)
+                    meta["run"]["step"] = int(following)
                     _check_controls_budget(meta, ivs=self._ivs)
-                self.n = prospective
-        else:
-            self.n = prospective
         if not self._first_step_logged:
             self._first_step_logged = True
             try:
                 from . import _load_stages
-                step_val = self.n if (isinstance(self.n, numbers.Integral) and not isinstance(self.n, bool)) else 1
-                _load_stages.record_first_step(int(step_val))
+                _load_stages.record_first_step(int(following))
             except Exception:
                 pass
         if self.busy:
-            self.checkpoint()
+            self._following = step
+            try:
+                self.checkpoint()
+            finally:
+                self._following = None
+
+    def begin_step(self, step=None) -> None:
+        """The script goes on: the count goes up by one, or to the number ``step`` of the script."""
+        if self._preparing_source():
+            return
+        self.n = self.n + 1 if step is None else step
 
     def checkpoint(self) -> None:
         publish = False
@@ -273,7 +293,8 @@ class Controls(_SelectionMixin, _InterventionsMixin):
         with self.lock:
             pause = self.state == RUN_PAUSING
         if pause:
-            self._wait()
+            # The programs of this step did not run yet, also when an earlier checkpoint has its number.
+            self._wait(ran=False)
         with self.cond:
             self._update_busy()
             # Only a completed checkpoint can announce idle. The flag can clear before
@@ -436,7 +457,7 @@ class Controls(_SelectionMixin, _InterventionsMixin):
             return False, text
         return True, "" if r is None else _cut(str(r), TEXT_MAX)
 
-    def _wait(self, *, finished_run=None) -> None:
+    def _wait(self, *, finished_run=None, ran=True) -> None:
         held_state = RUN_FINISHED if finished_run is not None else RUN_PAUSED
         with self.lock:
             if finished_run is None and self.state != RUN_PAUSING:
@@ -451,9 +472,9 @@ class Controls(_SelectionMixin, _InterventionsMixin):
         try:
             for route in routes:
                 route._begin_data_wait()
-            # A program that already ran at the held step keeps its output: a pause in the hold of a
-            # paced run comes after the step's programs ran.
-            programs = _programs.PausedPrograms(self.n, preserve_published=True)
+            # With ``ran``, a program that already ran at the held step keeps its output: a pause in
+            # the hold of a paced run comes after the step's programs ran.
+            programs = _programs.PausedPrograms(self.n, preserve_published=ran)
             if finished_run is not None:
                 self._finish_data(programs)
             # Rule G2 at a held state: the programs of the held step run before the state is

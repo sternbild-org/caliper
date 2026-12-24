@@ -3608,7 +3608,7 @@ The reply supplies the result directly.
 | `$.control` | Required | boolean | Whether the app may pause the run, set its parameters and run its actions. |
 | `$.why_not` | Optional | string | When control is false, the reason in one sentence, such as a stream started without control. |
 | `$.state` | Required | one of `"none"`, `"running"`, `"pausing"`, `"paused"`, `"stepping"`, `"finished"` | The run's state: none before the script's first step, then running, pausing (a pause waits for the next step and for the programs of that step to run), paused, stepping or finished at its final step. |
-| `$.step` | Optional | integer or null | The script's step, the count of its caliper.step() calls, or null before the first. |
+| `$.step` | Optional | integer or null | The step of the script's last report, which is the step of its newest data at that time, or null before the first. |
 | `$.steps_left` | Optional | integer or null | While stepping, the steps left before the run pauses again; null otherwise. |
 | `$.params` | Required | list of object, maxItems `64` | The parameters the script registered, in its order. |
 | `$.params[*].name` | Required | string | The parameter's name, as the script registered it with caliper.param. |
@@ -5753,7 +5753,7 @@ The reply supplies the result directly.
 | `$.interventions[*].source_prompt` | Optional | string, minLength `1`, maxLength `4096` | The clean patch source, at most 4096 UTF-8 bytes and 32 model tokens. |
 | `$.interventions[*].source_position` | Optional | integer, minimum `0`, maximum `31` | The one source position, or matching positions when absent. |
 | `$.interventions[*].dictionary` | Optional | string, minLength `1`, maxLength `255` | The configured dictionary identifier for scale or clamp. |
-| `$.interventions[*].since_step` | Required | integer or null | The step the script applied it at, or null while it is pending. |
+| `$.interventions[*].since_step` | Required | integer or null | The first step whose data has the intervention, or null while it is pending. |
 | `$.interventions[*].state` | Required | one of `"pending"`, `"active"`, `"ended"` | pending until the script's next step, active, or ended after until_step. |
 | `$.interventions[*].error` | Optional | string, maxLength `1024` | The execution refusal, when present. |
 | `$.interventions[*].error_code` | Optional | string, maxLength `63` | The structured refusal code, when present. |

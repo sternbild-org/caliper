@@ -14202,7 +14202,7 @@
                 "type": "null"
               }
             ],
-            "description": "The script's step, the count of its caliper.step() calls, or null before the first."
+            "description": "The step of the script's last report, which is the step of its newest data at that time, or null before the first."
           },
           "steps_left": {
             "anyOf": [
@@ -23853,7 +23853,7 @@
                       "type": "null"
                     }
                   ],
-                  "description": "The step the script applied it at, or null while it is pending."
+                  "description": "The first step whose data has the intervention, or null while it is pending."
                 },
                 "source_position": {
                   "description": "The one source position, or matching positions when absent.",

@@ -1783,6 +1783,11 @@ def step(step=None) -> None:
     the actions they asked for in the order they asked, and waits while a viewer has paused the
     run.
 
+    The checkpoint belongs to the step whose data the script sent before the call. The next step
+    begins when the call returns. Thus a run that waits here shows the step of its newest data, and
+    an evaluation that it answers here has the step of the weights. A run is at step 0 before its
+    first call returns.
+
     A waiting `step()` returns in these cases:
 
     - A viewer resumes the run or asks for a number of single steps.
@@ -1804,9 +1809,18 @@ def step(step=None) -> None:
     effect at once. They cannot pause the run, and actions wait for the first checkpoint.
 
     Args:
-        step (int | None): The number of the step, which viewers show where the run paused.
-            `None` counts the calls.
+        step (int | None): The number of the step that begins when the call returns, thus the data
+            after the call has it. `None` adds 1 to the present number.
     """
+    _before_step(step)
+    _CTL.begin_step(step)
+
+
+def _before_step(step=None) -> None:
+    """The checkpoint at the end of the present step: the controls, the wait of a paused run and the
+    GPU programs. The count stays, thus each of them has the step of the data that the script sent.
+    ``Controls.begin_step`` counts when the script goes on. ``step`` is the number that the script
+    gives to the next step."""
     c = _CTL
     service = c.intervention_service
     if service is not None and service.executor.preparing_source:
@@ -1821,10 +1835,10 @@ def step(step=None) -> None:
             or bool(c.queue)
             or (interp_service is not None and interp_service.pending)
         )
-        c.step(step)
+        c.before_step(step)
         control_work = had_work or c.counters["actions_run"] != actions_before
     else:
-        c.step(step)
+        c.before_step(step)
     if _programs.ACTIVE:                                       # GPU programs (caliper._programs)
         _programs.at_step(c.n, control_work=control_work)
 

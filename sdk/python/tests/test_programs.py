@@ -199,10 +199,11 @@ def run(monkeypatch):
 def _train(net, opt, steps, first=0):
     x = torch.randn(16, 8, device=next(net.parameters()).device)
     for i in range(first, first + steps):
+        caliper._CTL.begin_step(i)
         loss = net(x).square().mean()
         opt.zero_grad()
         loss.backward()
-        caliper.step(i)            # the checkpoint of watch(model, optimizer): before the update
+        caliper._before_step()     # the checkpoint of watch(model, optimizer): before the update
         opt.step()
 
 

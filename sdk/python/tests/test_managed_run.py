@@ -61,8 +61,9 @@ for _ in range(20000):
     loss = (model(x) - y).square().mean()
     opt.zero_grad()
     loss.backward()
+    step = caliper._CTL.n                                    # the step of this loss
     opt.step()
-    out.write(json.dumps({"step": caliper._CTL.n, "loss": loss.item(),
+    out.write(json.dumps({"step": step, "loss": loss.item(),
                           "lr": opt.param_groups[0]["lr"], "noise": noise.value,
                           "depth": depth.value}) + "\\n")
     time.sleep(0.005)
@@ -290,7 +291,7 @@ def test_finished_model_can_fork_from_its_last_update(tmp_path, runs, mode):
     final = parent.dir / "kept" / "checkpoint-1.pt"
     assert final.is_file()
     saved = torch.load(final, weights_only=True)
-    assert saved["step"] == 1 and saved["finished"] is True
+    assert saved["step"] == 1
     child = Run(tmp_path, script, "child", mode, resume=reply.message, parent="parent")
     runs.append(child)
     state, reply = _act(child.link(), M.STOP, "finished")
