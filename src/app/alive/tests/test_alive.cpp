@@ -3335,6 +3335,12 @@ TEST_CASE("AliveHost: the late panels of each browser window have the time of th
     in.wall_now_ns += 5 * kNsPerSec;
     turn(host, in);
     CHECK(host.panel_header_freshness("chart")->is_behind);
+    // The thread that receives the stream keeps step 16 before the app copies its view. The panel still shows step 10.
+    session.history().append_view("live:loss", 16, evaluation_packet('a', 16, false, {"reply"}));
+    session.publish_frame();
+    turn(host, in);
+    CHECK(host.panel_header_freshness("chart")->is_behind);
+    CHECK(host.panel_header_freshness("chart")->step_text == "step 10");
     CHECK(host.late_panels().empty());   // no browser window
 
     session.keep_browser_windows("browser");
