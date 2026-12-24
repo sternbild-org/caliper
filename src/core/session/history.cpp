@@ -1039,8 +1039,8 @@ struct StepHistory::Impl {
                 const bool stays = old != before.end() && !old->second.raw_view && matches(old->second);
                 if (stays || (other != released.end() && matches(other->second))) {
                     ring = stays ? std::move(old->second) : other->second;
-                    // A deeper series also needs the earlier steps in the raw ring.
-                    seed = seed && series && plan->requested > ring.plan.requested;
+                    // A deeper source also needs the earlier steps in the raw ring.
+                    seed = seed && plan->requested > ring.plan.requested;
                 } else if (saved != restored.end() && matches(saved->second)) {
                     ring = std::move(saved->second);
                 } else {

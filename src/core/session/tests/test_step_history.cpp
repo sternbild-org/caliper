@@ -523,6 +523,30 @@ TEST_CASE("a live series keeps its newest value at each step only for a source t
     CHECK(at->second.element(0) == doctest::Approx(1.0 / 3));
 }
 
+TEST_CASE("a deeper source takes the earlier steps from the raw view, also from a shorter source of the same chain") {
+    const auto with_depth = [](int depth) {
+        return parse(std::string(kHead) + "[[source]]\nid = \"act\"\ncatalog = \"live:act\"\nhistory = " +
+                     std::to_string(depth) + "\n");
+    };
+    StepHistory h;
+    h.retain_depths({{"live:act", 16}});
+    h.configure(with_depth(16), "deep");
+    for (int step = 1; step <= 10; ++step) h.append_view("live:act", step, filled({1}, float(step)));
+    REQUIRE(h.kept_steps().size() == 10);
+    h.configure(with_depth(4), "short");
+    CHECK(h.kept_steps() == std::vector<std::int64_t>{7, 8, 9, 10});
+    h.configure(with_depth(16), "deep");
+    CHECK(h.kept_steps().size() == 10);
+    REQUIRE(h.at("act", 2));
+    CHECK(h.at("act", 2)->second.element(0) == 2);
+
+    // An edit of the depth in the same instrument.
+    h.configure(with_depth(4), "deep");
+    CHECK(h.kept_steps().size() == 4);
+    h.configure(with_depth(8), "deep");
+    CHECK(h.kept_steps().size() == 8);
+}
+
 TEST_CASE("an explicit run change starts a fresh history and releases the held cursor") {
     const blueprint::Blueprint s = parse(std::string(kHead) +
                                "[[source]]\nid = \"act\"\ncatalog = \"live:act\"\nhistory = 3\n"
