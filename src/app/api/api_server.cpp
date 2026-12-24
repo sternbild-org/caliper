@@ -776,7 +776,9 @@ struct Server::Impl {
         uint64_t deadline_ms = 0;
         bool layer = false;              // a command request or an approval lookup
         bool read_wait = false;  // A disconnect must release even a bounded poll.
-        bool held = false;               // a command the frame thread handed to the command layer
+        // The frame thread took it, and only its owner states the result: a command in the command layer,
+        // or a capture that a frame has or drew.
+        bool held = false;
         std::unique_ptr<PendingCommand> result;   // its answer, once submit() returned
     };
     // A request for the command layer that waits for the frame thread.
@@ -818,11 +820,12 @@ struct Server::Impl {
     };
     // Accessed on the hub thread, or after it joins.
     std::map<ConnId, std::string> connections;
-    size_t held = 0;                     // entries of `pending` with held set
+    size_t held = 0;                     // commands in `pending` with held set
+    std::vector<uint64_t> undrawn;       // captures that a frame gave back, for the next take()
     uint64_t next_ticket = 1;
     bool stopping = false;
     Stats st;
-    // Read without the lock: queue.size(), layer_queue.size() and held.
+    // Read without the lock: the calls for the next take(), layer_queue.size() and held.
     std::atomic<size_t> queued{0}, layer_waiting{0}, held_count{0};
     std::atomic<uint64_t> next_command{1};
 
@@ -854,7 +857,7 @@ struct Server::Impl {
 
     // Under mu: the counters read without the lock.
     void publish_counts() {
-        queued.store(queue.size());
+        queued.store(queue.size() + undrawn.size());
         layer_waiting.store(layer_queue.size());
         held_count.store(held);
     }
@@ -1238,7 +1241,7 @@ struct Server::Impl {
         {
             std::lock_guard<std::mutex> g(mu);
             for (auto it = pending.begin(); it != pending.end();) {
-                // Once the frame takes a command, only its owner can state the result.
+                // Once the frame holds a command or a capture, only its owner can state the result.
                 if (it->second.held || it->second.deadline_ms > now) {
                     ++it;
                     continue;
@@ -1266,7 +1269,7 @@ struct Server::Impl {
         auto it = pending.find(ticket);
         if (it == pending.end()) return false;
         *conn = it->second.conn;
-        if (it->second.held) --held;
+        if (it->second.held && it->second.layer) --held;
         pending.erase(it);
         publish_counts();
         return true;
@@ -1641,6 +1644,16 @@ std::vector<Call> Server::take() {
             it->second.held = true;
             ++m.held;
         }
+        // This frame has each capture whose deadline has not passed.
+        const uint64_t now = caliper_net::monotonic_ms();
+        const auto hold = [&](uint64_t ticket) {
+            const auto it = m.pending.find(ticket);
+            if (it != m.pending.end() && it->second.deadline_ms > now) it->second.held = true;
+        };
+        for (const Call& c : out)
+            if (c.kind == Call::Kind::Capture) hold(c.ticket);
+        for (uint64_t ticket : m.undrawn) hold(ticket);
+        m.undrawn.clear();
         m.publish_counts();
     }
     for (Impl::LayerCall& l : layer) {
@@ -1684,6 +1697,16 @@ void Server::reply_capture(uint64_t ticket, uint32_t w, uint32_t h, std::vector<
         impl_->enc_jobs.push_back({ticket, w, h, std::move(rgba)});
     }
     impl_->enc_cv.notify_one();
+}
+
+void Server::return_capture(uint64_t ticket) {
+    if (!impl_) return;
+    std::lock_guard<std::mutex> g(impl_->mu);
+    const auto it = impl_->pending.find(ticket);
+    if (it == impl_->pending.end()) return;
+    it->second.held = false;
+    impl_->undrawn.push_back(ticket);
+    impl_->publish_counts();
 }
 
 void Server::reply_audio(uint64_t ticket, AudioClip clip) {

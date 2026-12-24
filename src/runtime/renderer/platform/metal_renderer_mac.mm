@@ -573,7 +573,8 @@ public:
     WindowCapture window_capture_poll(std::vector<uint8_t>* rgba, int* w, int* h) override {
         const int s = cap_->state.load();
         if (s == kCapNone) return WindowCapture::None;
-        if (s == kCapArmed || s == kCapCopying) return WindowCapture::Pending;
+        if (s == kCapArmed) return WindowCapture::Armed;
+        if (s == kCapCopying) return WindowCapture::Pending;
         if (s == kCapFailed || cap_buf_ == nil) {
             // The handler wrote the reason before it stored kCapFailed (CaptureShared).
             cap_failure_ = s == kCapFailed ? cap_->failure : "the read-back was ready without its buffer";
