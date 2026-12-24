@@ -227,6 +227,15 @@ private:
             if (name == "app.launch" && args["id"] == "com.example.missing")
                 return answer(200, {{"id", "c-1"}, {"ok", false},
                                     {"error", {{"code", "app.instrument_not_found"}, {"message", "no such instrument"}, {"where", "args.id"}}}});
+            if (name == "capture.frame") {
+                if (capture_501)
+                    return answer(200, {{"id", "c-1"}, {"ok", false},
+                        {"error", {{"code", "capture.unavailable"}, {"message", "The GL renderer cannot capture."},
+                                   {"where", "capture.frame"}}}});
+                return answer(200, {{"id", "c-1"}, {"ok", true}, {"result", {
+                    {"png_base64", detail::base64_encode(tiny_png())}, {"width", 2}, {"height", 3},
+                    {"unsettled", {"plot"}}}}});
+            }
             if (name == hold_command) {
                 if (cancel_held) {
                     cancel_pending.set_value();
@@ -322,7 +331,7 @@ TEST_CASE("a modern session drives every route of the fake API") {
     std::string png;
     REQUIRE(detail::base64_decode(frame["content"][0]["data"].get<std::string>(), &png));
     CHECK(png == tiny_png());
-    CHECK(frame["structuredContent"] == json{{"width", 2}, {"height", 3}});
+    CHECK(frame["structuredContent"] == json{{"width", 2}, {"height", 3}, {"unsettled", {"plot"}}});
     api.capture_501 = true;
     const json no_frame = error_of(child.call(7, "capture_frame", json::object()));
     CHECK(no_frame["code"] == "capture.unavailable");

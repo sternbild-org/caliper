@@ -45,6 +45,7 @@
 #include "core/session/piece_commands.h"
 #include "core/session/piece_library.h"
 #include "core/session/session.h"
+#include "core/session/frame_snapshot.h"
 #include "runtime/blueprint_runtime/blueprint_runtime.h"
 #include <optional>
 #endif
@@ -186,10 +187,15 @@ void CaliperApp::start_session(const caliper_host::CommandLine& cl) {
         auto who_of = [](const std::string& who) {
             return who == "mcp" ? cb::AgentPrincipal::mcp : cb::AgentPrincipal::chat;
         };
-        ph.mode = [this, who_of](const std::string& who) -> std::string {
-            cb::Session* s = session_->session();
-            if (!s) return "ask";
-            return cb::agent_mode_name(s->agent_mode(who_of(who)));
+        const auto permissions = [this]() -> std::shared_ptr<const cb::FramePermissions> {
+            auto* s = session_->session();
+            const auto frame = s ? s->frame_snapshot() : nullptr;
+            return frame ? frame->permissions : nullptr;
+        };
+        ph.mode = [permissions, who_of](const std::string& who) -> std::string {
+            const auto view = permissions();
+            if (!view) return "ask";
+            return cb::agent_mode_name(view->agent_mode(who_of(who)));
         };
         ph.set_mode = [this, who_of](const std::string& who, const std::string& mode) {
             cb::Session* s = session_->session();
@@ -202,14 +208,14 @@ void CaliperApp::start_session(const caliper_host::CommandLine& cl) {
                 return e;
             });
         };
-        ph.rules = [this]() {
+        ph.rules = [permissions]() {
             std::vector<std::pair<std::string, std::string>> out;
-            if (cb::Session* s = session_->session())
-                for (const cb::AgentRule& r : s->saved_agent_rules()) out.push_back({r.agent, r.command});
+            if (const auto view = permissions())
+                for (const cb::AgentRule& r : view->active.rules) out.push_back({r.agent, r.command});
             return out;
         };
-        ph.note = [this]() -> std::string {
-            cb::Session* s = session_->session();
+        ph.note = [permissions]() -> std::string {
+            const auto s = permissions();
             return s ? caliper_host::permission_save_note(*s) : std::string();
         };
         ph.revoke = [this](const std::string& agent, const std::string& command) {
@@ -224,8 +230,8 @@ void CaliperApp::start_session(const caliper_host::CommandLine& cl) {
         agent_settings_.set_permissions(std::move(ph));
         // Every page's status bar says so while Allow all is on, saved
         // and set only in the settings and the side chat's mode menu.
-        set_host_status_flag([this]() -> std::string {
-            cb::Session* s = session_->session();
+        set_host_status_flag([permissions]() -> std::string {
+            const auto s = permissions();
             return s ? caliper_host::allow_all_status(*s) : std::string();
         });
     }
@@ -268,7 +274,9 @@ void CaliperApp::configure_workspace_session(caliper_host::AppSession::Options s
     h.started_library = [this](const std::string& id) { return started_library(id); };
     if (!renderer_->window_capture_supported())
         h.capture_unavailable = caliper_host::WindowCaptures::unsupported(renderer_->name());
-    h.request_capture = [this] { captures_.add(caliper_host::AppSession::kCaptureTicket); };
+    h.request_capture = [this](caliper_api::CaptureContent content) {
+        captures_.add(caliper_host::AppSession::kCaptureTicket, content);
+    };
     h.log = [this](const std::string& e, const std::string& o, const std::string& d) { landing_.log(e, o, d); };
     h.log_own = [this](const std::string& e, const std::string& o, const std::string& d) { landing_.log_own(e, o, d); };
 #if CALIPER_WITH_BUILDER

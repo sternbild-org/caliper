@@ -115,7 +115,7 @@ struct ChatPane::Impl final : caliper_builder::ChatControl {
     ChatPaneSettings settings;
     bool started = false;
     std::unique_ptr<SideChat> chat;
-    std::vector<caliper_builder::PendingApproval> pending;   // as read while the registry was free
+    std::shared_ptr<const caliper_builder::ApprovalList> approvals;
     std::optional<ChatDraft> draft;   // a handoff that came before the chat was made
     caliper_builder::Session* session = nullptr;   // the app's, as of the last frame
     // The permissions file's notice as of its change serial, which no two
@@ -163,9 +163,14 @@ struct ChatPane::Impl final : caliper_builder::ChatControl {
 
     caliper_builder::HistoryStepSummary top_step() const {
         // The history does not move for the chat while a history job is open.
-        if (!session || session->history_job_open()) return {};
-        const auto state = session->registry().history_state(1);
-        return state.undo.empty() ? caliper_builder::HistoryStepSummary{} : state.undo.front();
+        const auto frame = session ? session->frame_snapshot() : nullptr;
+        if (!frame || frame->history_job_open || !frame->history->can_undo()) return {};
+        return caliper_builder::CommandHistory::summarize(frame->history->undo_stack().back());
+    }
+
+    std::shared_ptr<const caliper_builder::FramePermissions> permissions() const {
+        const auto frame = session ? session->frame_snapshot() : nullptr;
+        return frame ? frame->permissions : nullptr;
     }
 
     void save() {
@@ -191,11 +196,13 @@ struct ChatPane::Impl final : caliper_builder::ChatControl {
             o.ollama_offer = current_ollama_agent();
         }
         SideChat::Hooks h;
-        h.pending_approvals = [this] { return pending; };
+        h.pending_approvals = [this] {
+            return approvals ? approvals->pending : std::vector<caliper_builder::PendingApproval>{};
+        };
         h.show_approval = hooks.show_approval;
         h.approval_outcome = [this](const std::string& id) -> std::string {
-            if (!session) return {};
-            const std::optional<caliper_builder::CommandResult> r = session->queue().approval_outcome(id);
+            if (!approvals) return {};
+            const auto r = approvals->outcome(id);
             if (!r) return {};
             if (r->ok) return "approved";
             if (r->error.code == caliper_codes::kCommandDenied) return "denied";
@@ -204,8 +211,8 @@ struct ChatPane::Impl final : caliper_builder::ChatControl {
             return "failed";
         };
         h.reissued_as = [this](const std::string& id) -> std::string {
-            if (!session) return {};
-            const std::optional<caliper_builder::CommandResult> r = session->queue().approval_outcome(id);
+            if (!approvals) return {};
+            const auto r = approvals->outcome(id);
             if (r && r->error.code == caliper_codes::kCommandNeedsApproval && r->approval != id) return r->approval;
             return {};
         };
@@ -217,14 +224,15 @@ struct ChatPane::Impl final : caliper_builder::ChatControl {
         // commands of this chat's token (permissions.h); only the person's
         // own UI changes it, here and in the settings.
         h.permission_mode = [this]() -> std::string {
-            if (!session) return {};
-            return caliper_builder::agent_mode_label(session->agent_mode(caliper_builder::AgentPrincipal::chat));
+            const auto view = permissions();
+            if (!view) return {};
+            return caliper_builder::agent_mode_label(view->active.chat);
         };
         h.permission_note = [this]() -> std::string {
             namespace cb = caliper_builder;
-            if (!session || session->permission_save_error().empty() ||
-                session->saved_agent_mode(cb::AgentPrincipal::chat) != cb::AgentMode::allow_all ||
-                session->agent_mode(cb::AgentPrincipal::chat) == cb::AgentMode::allow_all)
+            const auto view = permissions();
+            if (!view || view->save_error.empty() || view->saved_chat != cb::AgentMode::allow_all ||
+                view->active.chat == cb::AgentMode::allow_all)
                 return {};
             return "Still saved: ending it was not saved, so it returns at the next launch";
         };
@@ -241,10 +249,11 @@ struct ChatPane::Impl final : caliper_builder::ChatControl {
         // The notice of what another writer changed in the permissions file,
         // its buttons and its Dismiss (app_session.h).
         h.permission_notice = [this]() -> std::shared_ptr<const ChatNoticeLines> {
-            if (!session) return nullptr;
-            const std::uint64_t serial = session->permission_change_serial();
+            const auto view = permissions();
+            if (!view) return nullptr;
+            const std::uint64_t serial = view->serial;
             if (serial != notice_serial || !notice) {
-                notice = std::make_shared<const ChatNoticeLines>(caliper_host::permission_notice(*session));
+                notice = std::make_shared<const ChatNoticeLines>(caliper_host::permission_notice(*view));
                 notice_serial = serial;
             }
             return notice;
@@ -268,24 +277,12 @@ struct ChatPane::Impl final : caliper_builder::ChatControl {
             return hooks.set_chat_turn ? hooks.set_chat_turn(agent_file, open) : std::string{};
         };
         h.top_step = [this] { return top_step(); };
-        h.undo_end = [this](std::uint64_t job) -> std::optional<caliper_builder::Error> {
-            if (!session) return caliper_builder::Error(caliper_codes::kCommandShutdown,
-                                                       "The workspace closed before the undo finished.");
-            const auto end = session->job_end(job);
-            if (!end) return std::nullopt;
-            if (!end->ok) log("undo failed", "history.undo", end->error.code);
-            return end->error;
-        };
-        h.undo_step = [this](std::uint64_t id, std::uint64_t* job) {
-            if (!id || top_step().id != id)
-                return caliper_builder::Error(caliper_codes::kHistoryConflict, "The change is no longer the last one.");
+        h.undo_step = [this](std::uint64_t id) {
             caliper_builder::CommandInvocation inv;
             inv.name = "history.undo";
             inv.origin = caliper_builder::CommandOrigin::ui;
-            const auto r = session->invoke(std::move(inv));
-            if (!r.ok) log("undo failed", "history.undo", r.error.code);
-            if (r.ok && r.result.contains("job")) *job = r.result.at("job").get<std::uint64_t>();
-            return r.error;
+            inv.expected_history_step = id;
+            return session->queue().submit_following(std::move(inv));
         };
         h.before_start = [this](ChatEnvironment* env) -> caliper_builder::Error {
             if (!hooks.start_api)
@@ -391,8 +388,8 @@ void ChatPane::frame(AppSession& app) {
     }
     im.session = app.session();
     if (!im.chat) return;
-    // The pending approvals, read only while no long command holds the registry.
-    if (caliper_builder::Session* s = app.session(); s) im.pending = s->registry().pending_approvals();
+    const auto frame = im.session ? im.session->window_frame() : nullptr;
+    im.approvals = frame ? frame->approvals->list : nullptr;
     // The agent's commands that a mode or a rule let run without a card.
     for (const AppSession::Applied& a : app.take_applied())
         if (a.origin == "agent" && !im.agent_file.empty()) im.chat->applied(a.seq, a.name, a.allowed_by);

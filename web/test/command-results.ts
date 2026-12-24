@@ -28,6 +28,7 @@ export function snapshot(instrument: string, blueprint: Json | string, overrides
     open_in_app: true,
     blueprint_version: 'b1',
     frame_version: 'f1',
+    completed: 0,
     blueprint: { text: typeof blueprint === 'string' ? blueprint : JSON.stringify(blueprint), pieces: [] },
     ...result,
     frame: frame === undefined && 'frame' in overrides ? undefined : {

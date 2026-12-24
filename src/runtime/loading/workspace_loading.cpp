@@ -1,5 +1,5 @@
 #if CALIPER_WITH_BUILDER
-// Native project loads read the app session, the run attachment and saved durations.
+// Native project loads read the run attachment and saved durations.
 // The app and Caliper Web share the draw code in project_loading_surfaces.cpp.
 #include "runtime/loading/workspace_loading.h"
 #include "runtime/loading/loading_run.h"
@@ -9,10 +9,6 @@
 #include "runtime/live/live_views_state.h"
 #include <core/blueprint/blueprint.h>
 #include <core/commands/sha256.h>
-#include <core/session/history.h>
-#include <core/session/program_host.h>
-#include <core/session/runner_commands.h>
-#include <core/session/session.h>
 #include <cmath>
 #include <utility>
 
@@ -55,12 +51,6 @@ LoadProgress::Durations last_durations(const std::filesystem::path& file) {
     }
     if (!std::isfinite(std::accumulate(result.begin(), result.end(), 0.0))) return {};
     return result;
-}
-
-std::optional<caliper::LoadUnits> compiler_units(cb::Session& session, const cb::blueprint::Blueprint& blueprint) {
-    const auto* live = LoadingRun::snapshot();
-    if (!live || !live->attached || !session.program_host()) return {};
-    return cb::program_compile_units(session.program_host()->status(), blueprint);
 }
 
 }  // namespace
@@ -132,32 +122,6 @@ bool ProjectLoading::replacing_run(const RunReadout* run) const {
     if (had_attachment_) return true;
     const auto* live = LoadingRun::snapshot();
     return live && live->attached;
-}
-
-std::optional<LoadSurface> ProjectLoading::run_status(cb::Session& session) {
-    std::string state;
-    bool attached = false;
-    if (const auto* live = LoadingRun::snapshot()) {
-        state = live->state;
-        attached = live->attached;
-    }
-    if (const auto* frame = LoadingRun::readout(); frame && frame->state != "connected") state = frame->state;
-    if ((state.empty() || state == "none") && session.model_runner()) {
-        const auto run = session.history().run();
-        // The frame never waits on the runner: while a start holds its lock, the last list stands.
-        if (auto fresh = session.model_runner()->try_list()) run_entries_ = std::move(*fresh);
-        state = cb::run_load_state(state, attached, run, run_entries_);
-    }
-    return run_status(state, attached);
-}
-
-LoadSurface ProjectLoading::report(caliper::LoadStage stage, cb::Session* session,
-                                   const cb::blueprint::Blueprint* blueprint, const std::optional<LoadSurface>& status) {
-    LoadFacts facts;
-    facts.session = session && blueprint;
-    if (facts.session && stage.id == caliper::LoadStageId::sources && !starting_)
-        facts.shaders = compiler_units(*session, *blueprint);
-    return report(std::move(stage), facts, status);
 }
 
 }  // namespace caliper_host

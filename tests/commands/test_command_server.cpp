@@ -372,7 +372,7 @@ TEST_CASE("the server returns an approval ID for each caller origin") {
     REQUIRE(asked["error"]["code"] == "command.needs_approval");
     const auto result = sv.s->queue().approve(asked["error"]["approval"], true).get();
     REQUIRE(result.ok);
-    CHECK(result.result["outputs"][0]["id"] == "table:a");
+    CHECK(result.result()["outputs"][0]["id"] == "table:a");
     const auto denied = post_to(agent, "loader.delete", {{"id", "a"}});
     REQUIRE(denied["error"]["code"] == "command.needs_approval");
     CHECK(sv.s->queue().deny(denied["error"]["approval"]).get().error.code == "command.denied");

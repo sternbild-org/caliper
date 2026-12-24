@@ -1004,6 +1004,13 @@ export interface ReviewStatusResult {
   destructive: boolean;
 }
 
+export interface CaptureFrameResult {
+  png_base64: string;
+  width: number;
+  height: number;
+  unsettled: string[];
+}
+
 export interface ControlOptions {
   min?: number | Reference;
   max?: number | Reference;
@@ -2411,6 +2418,8 @@ export interface PageSnapshotArgs {
   instrument?: string;
   known_blueprint?: string;
   known_frame?: string;
+  follow?: boolean;
+  known_completed?: number;
   cursor_step?: number | null;
 }
 
@@ -2450,6 +2459,7 @@ export interface PageSnapshotResult {
   open_in_app: boolean;
   blueprint_version: string;
   frame_version: string;
+  completed: number;
   blueprint?: PageSnapshotResultBlueprint;
   frame?: PageSnapshotResultFrame;
 }
@@ -2463,6 +2473,20 @@ export interface SessionCloseResult {
   closing: boolean;
 }
 
+export interface AnnotationPickArgs {
+  panel: string;
+  id: string;
+  x: number;
+  y: number;
+}
+
+export interface SelectionInputArgs {
+  panel: string;
+  kind: "pick" | "select";
+  view?: string;
+  fields: unknown;
+}
+
 export interface Commands {
   'app.info': { args: Record<string, never>; result: AppInfoResult; value: AppInfoResult };
   'app.instruments': { args: Record<string, never>; result: AppInstrumentsResult; value: AppInstrumentsResult };
@@ -2471,7 +2495,7 @@ export interface Commands {
   'app.stop_instrument': { args: AppStopInstrumentArgs; result: AppStopInstrumentResult; value: AppStopInstrumentResult };
   'catalog.list': { args: CatalogListArgs; result: CatalogListResult; value: CatalogListResult };
   'catalog.describe': { args: CatalogDescribeArgs; result: CatalogDescribeResult; value: CatalogDescribeResult };
-  'catalog.sample': { args: CatalogSampleArgs; result: CatalogSample; value: CatalogSample };
+  'catalog.sample': { args: CatalogSampleArgs; result: JobReceipt<CatalogSample>; value: CatalogSample };
   'data.query': { args: DataQueryArgs; result: JobReceipt<DataQueryResult>; value: DataQueryResult };
   'data.import': { args: DataImportArgs; result: JobReceipt<DataImportResult>; value: DataImportResult };
   'loader.list': { args: Record<string, never>; result: LoaderListResult; value: LoaderListResult };
@@ -2510,7 +2534,7 @@ export interface Commands {
   'approval.cancel': { args: ApprovalCancelArgs; result: ApprovalCancelResult; value: ApprovalCancelResult };
   'approval.result': { args: ApprovalCancelArgs; result: ApprovalResultResult; value: ApprovalResultResult };
   'review.status': { args: Record<string, never>; result: ReviewStatusResult; value: ReviewStatusResult };
-  'capture.frame': { args: Record<string, never>; result: Png; value: Png };
+  'capture.frame': { args: Record<string, never>; result: CaptureFrameResult; value: CaptureFrameResult };
   'control.create': { args: ControlCreateArgs; result: ControlCreateResult; value: ControlCreateResult };
   'control.patch': { args: ControlPatchArgs; result: ControlPatchResult; value: ControlPatchResult };
   'control.remove': { args: ControlRemoveArgs; result: ControlRemoveResult; value: ControlRemoveResult };
@@ -2579,6 +2603,8 @@ export interface Commands {
   'history.list': { args: HistoryListArgs; result: HistoryListResult; value: HistoryListResult };
   'page.snapshot': { args: PageSnapshotArgs; result: PageSnapshotResult; value: PageSnapshotResult };
   'session.close': { args: SessionCloseArgs; result: SessionCloseResult; value: SessionCloseResult };
+  'annotation.pick': { args: AnnotationPickArgs; result: Record<string, unknown>; value: Record<string, unknown> };
+  'selection.input': { args: SelectionInputArgs; result: Record<string, unknown>; value: Record<string, unknown> };
 }
 
 export type CommandName = keyof Commands;

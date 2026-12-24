@@ -716,7 +716,7 @@ TEST_CASE("runner: run.logs returns the output of a run, and that output holds n
     logs.origin = cb::CommandOrigin::mcp;
     const auto reply = opened.session->invoke(logs);
     REQUIRE_MESSAGE(reply.ok, reply.error.message);
-    const std::string text = reply.result.at("lines").dump();
+    const std::string text = reply.result().at("lines").dump();
     CHECK(text.find("serving private-link") != std::string::npos);
     CHECK(text.find("step 3 loss") != std::string::npos);
     CHECK(text.find(token) == std::string::npos);
@@ -1388,10 +1388,10 @@ TEST_CASE("runner: semantic probe metadata survives the managed connection") {
     command.origin = cb::CommandOrigin::mcp;
     const auto reply = opened.session->invoke(command);
     REQUIRE_MESSAGE(reply.ok, reply.error.message);
-    CHECK(reply.result.at("points") == expected);
+    CHECK(reply.result().at("points") == expected);
     const auto* descriptor = cb::find_command_descriptor(command.name);
     REQUIRE(descriptor);
-    CHECK(cb::validate_command_value(descriptor->result, reply.result).ok());
+    CHECK(cb::validate_command_value(descriptor->result, reply.result()).ok());
 }
 
 TEST_CASE("runner: intervention discriminators survive the managed route") {

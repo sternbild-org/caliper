@@ -43,6 +43,11 @@ bool finite(const cb::TensorData& t) {
 
 }  // namespace
 
+cb::Error Controller::notice() const {
+    if (problem_.empty()) return {};
+    return {caliper_codes::kProgramResourcesUnavailable, problem_, bindings.pad};
+}
+
 std::optional<Bindings> Bindings::from(const cb::blueprint::Blueprint& bp) {
     if (bp.evaluation_owner.empty()) return {};
     struct Piece {
@@ -176,9 +181,35 @@ History::Live History::snapshot(const Pair* pair) const {
     return current;
 }
 
+std::string History::run() const { return frame_ ? frame_->page->run : source_->run(); }
+
+// The person decides if the pen is live. The step is the one of the frame, because the frame has the pair to show.
+cb::CursorState History::cursor() const {
+    if (!frame_) return source_->cursor();
+    auto cursor = frame_->page->cursor;
+    if (cursor.live) cursor.step = cursor.latest;
+    if (asked_) cursor.live = asked_->live;
+    return cursor;
+}
+
+std::optional<cb::RetainedEvaluation> History::read(const std::string& id, std::int64_t step,
+                                                    cb::DataSources* sources) const {
+    if (!frame_) return sources ? sources->read_evaluation(*source_, id, step) : source_->evaluation_at(id, step);
+    const auto& raw = frame_->lanes.at(id).history.raw;
+    const auto end = raw.upper_bound(step);
+    if (end == raw.begin()) return {};
+    const auto item = std::prev(end);
+    return cb::RetainedEvaluation{item->first, static_cast<std::size_t>(std::distance(item, raw.end())), item->second};
+}
+
 bool History::claim(const std::string& run, const Selection& current) {
     auto next = snapshot(current.get());
-    if (!baseline_.claim(source_, run, next)) return false;
+    if (frame_) {
+        const auto& history = frame_->lanes.at(baseline_.scores.catalog).history;
+        if (run != frame_->page->run || !history.can_claim ||
+            (history.accepted && history.accepted->full.catalog != baseline_.full.catalog)) return false;
+        submit_({frame_->epoch, run, baseline_, next, {}});
+    } else if (!baseline_.claim(*source_, run, next)) return false;
     live_ = std::move(next);
     parents_.clear();
     children_.clear();
@@ -188,7 +219,8 @@ bool History::claim(const std::string& run, const Selection& current) {
 
 void History::publish(const std::string& run, const Pair& pair, bool stamped) {
     auto next = snapshot(&pair);
-    baseline_.accept(source_, run, record(pair), next, stamped);
+    if (frame_) submit_({frame_->epoch, run, baseline_, next, record(pair), stamped});
+    else baseline_.accept(*source_, run, record(pair), next, stamped);
     live_ = std::move(next);
 }
 
@@ -198,9 +230,18 @@ void History::accept(Selection pair) {
 }
 
 Selection History::at(std::int64_t cursor, const Selection& current) const {
-    auto held = cb::AcceptedEvaluations::select(source_, baseline_.scores.catalog, cursor);
-    if (held && (!held->pair || held->full != baseline_.full.catalog)) return {};
-    const auto* best = held ? &*held->pair : baseline_.at(cursor);
+    const auto& id = baseline_.scores.catalog;
+    const cb::AcceptedEvaluations::Record* best = nullptr;
+    std::optional<cb::AcceptedEvaluations::Selection> held;
+    if (frame_) {
+        const auto& list = frame_->lanes.at(id).history.accepted;
+        if (list && list->full.catalog != baseline_.full.catalog) return {};
+        best = list ? list->at(cursor) : baseline_.at(cursor);
+    } else {
+        held = cb::AcceptedEvaluations::select(*source_, id, cursor);
+        if (held && (!held->pair || held->full != baseline_.full.catalog)) return {};
+        best = held ? &*held->pair : baseline_.at(cursor);
+    }
     if (!best) return {};
     if (current && current->full->frame.data() == best->full.data() &&
         current->frame.data() == best->scores.data()) return current;
@@ -208,14 +249,14 @@ Selection History::at(std::int64_t cursor, const Selection& current) const {
 }
 
 void History::refresh(const Bindings& bindings, cb::DataSources* sources) {
-    if (cb::AcceptedEvaluations::select(source_, bindings.scores.catalog, -1)) return;
+    if (frame_ ? frame_->lanes.at(bindings.scores.catalog).history.accepted.has_value()
+               : cb::AcceptedEvaluations::select(*source_, bindings.scores.catalog, -1).has_value()) return;
     auto read = [&](const Bindings::Lane& lane, Ring& ring) {
         Ring retained;
         auto cursor = std::numeric_limits<std::int64_t>::max();
         bool changed = false;
         while (retained.size() < lane.depth) {
-            auto item = sources ? sources->read_evaluation(source_, lane.catalog, cursor)
-                                : source_.evaluation_at(lane.catalog, cursor);
+            auto item = this->read(lane.catalog, cursor, sources);
             if (!item || item->rank > lane.depth || item->step < 0 || item->step > cursor) break;
             auto prior = ring.find(item->step);
             changed |= prior == ring.end() || prior->second.data() != item->frame.data();
@@ -339,8 +380,8 @@ void bind_pair(UiFrameInput& input, const Selection& pair) {
 }  // namespace
 
 bool advance_evaluation(cb::CommandInvocation& poll, const Receipt& receipt, const cb::CommandResult& result) {
-    if (result.ok && result.result.value("pending", false)) {
-        poll.args = {{"request_id", result.result.at("request_id")}};
+    if (result.ok && result.result().value("pending", false)) {
+        poll.args = {{"request_id", result.result().at("request_id")}};
         return true;
     }
     if (receipt) {
@@ -412,6 +453,7 @@ void Controller::retire_full() {
 
 void Controller::poll_live(cb::DataSources* sources) {
     const auto route = [&] {
+        if (history_.frame_) return history_.frame_->lanes.at(bindings.full.catalog).route;
         if (!sources) return cb::EvaluationRoute{};
         return cb::evaluation_route(sources, bindings.full.catalog.substr(cb::kOwnedSingleEvalPrefix.size()));
     };
@@ -423,7 +465,7 @@ void Controller::poll_live(cb::DataSources* sources) {
             problem_.clear();
         }
     };
-    if (blocked_ && sources) recover(route());
+    if (blocked_ && (sources || history_.frame_)) recover(route());
     if (!full_) return;
     auto& flight = *full_;
     const auto& receipt = *flight.request.receipt;
@@ -482,15 +524,16 @@ void Controller::poll(std::optional<Flight>& lane, cb::DataSources* sources, flo
     if (!flight.revoked && !flight.frame.valid()) {
         const auto& catalog = child ? bindings.scores.catalog : bindings.full.catalog;
         const auto latest = std::numeric_limits<std::int64_t>::max();
-        auto frame = sources ? sources->read_evaluation(source_, catalog, latest)
-                             : source_.evaluation_at(catalog, latest);
+        auto frame = history_.read(catalog, latest, sources);
         const auto take = [&](const cb::TensorData& packed) {
             if (!packed.valid()) return;
             const auto role = cb::read_evaluation_tensor(packed, child ? "reply" : "single.classification");
             if (role.id == request.evaluation_id) flight.frame = packed;
         };
         if (frame) take(frame->frame);
-        if (!flight.frame.valid() && sources) {
+        if (!flight.frame.valid() && history_.frame_) {
+            take(history_.frame_->lanes.at(catalog).served);
+        } else if (!flight.frame.valid() && sources) {
             const auto served = sources->read(catalog, {});
             if (!served.error && !served.truncated) take(served.tensor);
         }
@@ -607,8 +650,8 @@ bool Controller::begin(cb::DataSources* sources,
     follow.clear();
     edit_.reset();
     invalidated = false;
-    const auto cursor = source_.cursor();
-    const bool moved = !same_cursor(cursor);
+    const auto cursor = history_.cursor();
+    const bool moved = !same_cursor();
     cursor_ = cursor;
     if (moved) {
         ++epoch_;
@@ -657,7 +700,8 @@ bool Controller::begin(cb::DataSources* sources,
     return moved;
 }
 
-bool Controller::same_cursor(const cb::CursorState& cursor) const {
+bool Controller::same_cursor() const {
+    const auto cursor = history_.cursor();
     return cursor.live == cursor_.live && (cursor.live || cursor.step == cursor_.step);
 }
 
@@ -665,6 +709,7 @@ void Controller::prepare(UiFrameInput& input, bool previous, const cb::ValueStor
     const auto& pair = previous ? shown_ : next_;
     const bool request = writable_ && input.can_evaluate && !input.viewer_only && cursor_.live && !pad_stopped_;
     input.source_revision = previous ? current : wanted;
+    input.cursor.live = cursor_.live;
     auto& pen = input.props["stroke"];
     pen = {{"epoch", epoch_}, {"updating", updating() || missing_ || (previous && current != wanted)}, {"missing", missing_}};
     const auto filter = std::find_if(input.bound_sources.begin(), input.bound_sources.end(),
@@ -705,7 +750,8 @@ void Controller::prepare(UiFrameInput& input, bool previous, const cb::ValueStor
     }
 }
 
-void Controller::intake(const UiFrameInput& input, UiPanelDrawOutput& out, int stamp, const cb::ValueStore* store) {
+void Controller::intake(const UiFrameInput& input, UiPanelDrawOutput& out, int stamp, const cb::ValueStore* store,
+                        std::optional<int> target) {
     const bool pad = input.panel_id == bindings.pad;
     if (!bindings.combined && !pad && input.panel_id != bindings.evidence) return;
     auto commands = take_inputs(out.commands, [this](const auto& cmd) {
@@ -722,7 +768,7 @@ void Controller::intake(const UiFrameInput& input, UiPanelDrawOutput& out, int s
         return pad && write.kind == UiCursorWrite::Kind::set && write.live == true &&
                !write.step && !write.speed && write.playing != true;
     });
-    if (!out.error.ok() || !input.props.contains("stroke") || input.run != source_.run() ||
+    if (!out.error.ok() || !input.props.contains("stroke") || input.run != history_.run() ||
         input.cursor.live != cursor_.live ||
         (!cursor_.live && input.cursor.step != cursor_.step)) return;
     const auto& pen = input.props.at("stroke");
@@ -783,6 +829,7 @@ void Controller::intake(const UiFrameInput& input, UiPanelDrawOutput& out, int s
                     if (store && pen.at("target_version") != store->version(target_class)) continue;
                     if (store && !local_target_ && input.states.value("target_class", -1) != store->value(target_class))
                         continue;
+                    if (target && !local_target_ && input.states.value("target_class", -1) != *target) continue;
                     local_target_.reset();
                     writes.push_back(write);
                 } else local_target_ = value;
@@ -865,7 +912,7 @@ void Controller::accept_input(bool followed) {
         previous_ = bindings.combined && has_ink_ && live_;
         if (!has_ink_) {
             live_.reset();
-            if (bindings.combined) history_.claim(source_.run());
+            if (bindings.combined) history_.claim(history_.run());
         } else if (!followed && !bindings.combined) live_ = shown_;
         next_ = shown_;
         wanted = current;

@@ -35,6 +35,7 @@ struct CommandJobs::Job {
     // close of the queue. The first request stands. Only the drain uses it.
     std::optional<End> asked;
     CommandOutput::Finish complete;
+    std::function<void(Error)> read_done;
 };
 
 CommandJobs::CommandJobs(Session::Impl& session, CommandQueue& queue, EventRing& ring, Worker worker,
@@ -167,6 +168,26 @@ void CommandJobs::advance(Job& job, Error fault, bool at_admission) {
     post(job);
 }
 
+void CommandJobs::read(std::function<void(JobControl&)> task, std::function<void(Error)> done) {
+    queue_.check_sequence();
+    if (closing_) {
+        done(Error(caliper_codes::kCommandShutdown, closing_->message));
+        return;
+    }
+    const auto id = next_job_id();
+    auto& job = *jobs_.emplace(id, std::make_unique<Job>()).first->second;
+    job.event.job = id;
+    job.read_done = std::move(done);
+    job.leg = [work = std::move(task)](JobControl& control, StoreWriter*) { work(control); };
+    try {
+        if (!worker_ && !thread_.joinable()) thread_ = std::thread([this] { work(); });
+        post(job);
+    } catch (const std::exception& e) {
+        withdraw(job);
+        finish(job, CommandOutput::fail(Error(caliper_codes::kResolveFailed, e.what())));
+    }
+}
+
 void CommandJobs::post(Job& job) {
     const auto id = job.event.job;
     job.posted = true;
@@ -224,7 +245,7 @@ void CommandJobs::run(std::uint64_t id) {
 Error CommandJobs::run_leg(Job& job, const JobLeg& leg) {
     if (job.control.cancelled()) return Error(caliper_codes::kCommandCancelled, "The job was cancelled.", job.name);
     try {
-        if (!std::exchange(job.started, true)) publish(job, JobState::Started);
+        if (!job.read_done && !std::exchange(job.started, true)) publish(job, JobState::Started);
         leg(job.control, job.writer ? &job.writer->value() : nullptr);
     } catch (const std::exception& e) {
         return Error(caliper_codes::kCommandHandlerFailed, e.what(), job.name);
@@ -241,6 +262,12 @@ void CommandJobs::finish(Job& job, Reply out) {
     if (!job.control.commit())
         out = CommandOutput::fail(Error(caliper_codes::kCommandCancelled,
                                         job.asked ? job.asked->message : "The job was cancelled.", job.name));
+    if (job.read_done) {
+        auto done = std::move(job.read_done);
+        jobs_.erase(job.event.job);
+        done(std::move(out.error));
+        return;
+    }
     // Even a failed file publication can require a refresh of the document.
     if (out.apply) {
         try {
@@ -321,7 +348,7 @@ bool CommandJobs::withdraw(Job& job) {
 bool CommandJobs::allows(std::uint64_t id, const CommandInvocation& caller) const {
     queue_.check_sequence();
     const auto it = jobs_.find(id);
-    return it == jobs_.end() || it->second->owner->allows(caller);
+    return it == jobs_.end() || (it->second->owner && it->second->owner->allows(caller));
 }
 
 bool CommandJobs::cancel(const DrainToken&, std::uint64_t id) {
@@ -360,10 +387,10 @@ void CommandJobs::cancel_all(const DrainToken&, const End& end) {
     }
     std::vector<std::uint64_t> open;
     for (auto& [id, job] : jobs_)
-        if (job->complete) open.push_back(id);
+        if (job->complete || job->read_done) open.push_back(id);
     for (auto id : open) {
         const auto it = jobs_.find(id);
-        if (it == jobs_.end() || !it->second->complete) continue;
+        if (it == jobs_.end() || (!it->second->complete && !it->second->read_done)) continue;
         Job& job = *it->second;
         const bool taken = job.posted;
         // A job past its commit point refuses the request and reports its
@@ -396,11 +423,11 @@ void CommandJobs::join() {
 // Only the drain owner in the process of the session calls it, as the local
 // window of the person does. Thus it reads each end, as the person can.
 CommandResult CommandJobs::follow(CommandResult receipt) {
-    if (!receipt.ok || !receipt.result.contains("job")) return receipt;
+    if (!receipt.ok || !receipt.result().contains("job")) return receipt;
     if (!queue_.can_follow_job())
         return CommandResult::failure(receipt.id, Error(caliper_codes::kCommandWrongThread,
             "Subscribe to the job at submission unless you own a headless drain."));
-    const auto id = receipt.result.at("job").get<std::uint64_t>();
+    const auto id = receipt.result().at("job").get<std::uint64_t>();
     for (;;) {
         auto it = jobs_.find(id);
         if (it == jobs_.end())

@@ -248,6 +248,9 @@ public:
 
     // On the hub thread, reply and keep the socket until its peer closes it.
     bool hold(ConnId c, const std::string& body);
+    // On the hub thread: the end of the client's stream closes the connection of this
+    // request while it waits, and on_disconnect follows (Server::watch_end).
+    void watch_end(ConnId c);
     // Any thread: answers a request that on_request took, with a plain HTTP
     // response after which the connection closes. Ignored once run() ended.
     void respond(ConnId c, int status, std::string content_type, std::string body,

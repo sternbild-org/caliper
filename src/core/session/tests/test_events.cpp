@@ -243,7 +243,7 @@ TEST_CASE("events: wait_for_events holds its caller, not the frame thread, until
     // A matching event waits: the answer comes at once.
     CommandResult r = wait_for_events(s->queue(), s->events(), wait_call({{"cursor", 0}, {"follow", true}}));
     REQUIRE(r.ok);
-    CHECK(r.result["events"].size() == 1);
+    CHECK(r.result()["events"].size() == 1);
 
     // The queue owner must answer another command while the pick reader waits.
     auto held = std::async(std::launch::async, [&] {
@@ -256,19 +256,19 @@ TEST_CASE("events: wait_for_events holds its caller, not the frame thread, until
     CHECK(control.ok);
     CHECK(s->events().waiting(EventKind::pick) == 1);
     s->events().push(make(EventKind::pick, "world", "model"));
-    REQUIRE(control.result.at("events").size() == 1);
-    CHECK(control.result.at("events").front().at("seq") == 2);
+    REQUIRE(control.result().at("events").size() == 1);
+    CHECK(control.result().at("events").front().at("seq") == 2);
     r = held.get();
     REQUIRE(r.ok);
-    REQUIRE(r.result["events"].size() == 1);
-    CHECK(r.result["events"][0]["seq"] == 3);
-    CHECK(r.result["cursor"] == 3);
+    REQUIRE(r.result()["events"].size() == 1);
+    CHECK(r.result()["events"][0]["seq"] == 3);
+    CHECK(r.result()["cursor"] == 3);
 
     // A zero timeout requests the current page without a wait.
     r = wait_for_events(s->queue(), s->events(), wait_call({{"cursor", 3}, {"timeout_s", 0}}));
     REQUIRE(r.ok);
-    CHECK(r.result["events"].empty());
-    CHECK(r.result["cursor"] == 3);
+    CHECK(r.result()["events"].empty());
+    CHECK(r.result()["cursor"] == 3);
 }
 
 TEST_CASE("events: a hold taken before a thread starts keeps the session's close waiting until it goes") {
@@ -307,11 +307,11 @@ TEST_CASE("events: session close joins an API reader after its first empty page"
     s->close();
     CHECK(s->events().waiting() == 0);
     s.reset();
-    const auto got = held.get();
+    const auto got = command_result_from_json(json::parse(held.get())).result;
     REQUIRE_MESSAGE(got.ok, got.error.message);
-    REQUIRE(got.result.at("events").size() == 1);
-    CHECK(got.result.at("events").front().at("kind") == "session");
-    CHECK(got.result.at("events").front().at("end") == "shutdown");
+    REQUIRE(got.result().at("events").size() == 1);
+    CHECK(got.result().at("events").front().at("kind") == "session");
+    CHECK(got.result().at("events").front().at("end") == "shutdown");
 }
 
 TEST_CASE("events: a reader that wakes before the statement of the session end still reads that end") {
@@ -331,10 +331,10 @@ TEST_CASE("events: a reader that wakes before the statement of the session end s
         publish(token, end);
     };
     s->close();
-    const auto got = held.get();
+    const auto got = command_result_from_json(json::parse(held.get())).result;
     REQUIRE_MESSAGE(got.ok, got.error.message);
-    REQUIRE(got.result.at("events").size() == 1);
-    CHECK(got.result.at("events").front().at("kind") == "session");
+    REQUIRE(got.result().at("events").size() == 1);
+    CHECK(got.result().at("events").front().at("kind") == "session");
 }
 
 TEST_CASE("events: a close on another thread keeps the session end that the owner states") {
@@ -502,7 +502,7 @@ TEST_CASE("events: an approval ID links a late snapshot to one answer and the co
         const auto decision = answer.get();
         if (state == "cancelled") {
             REQUIRE(decision.ok);
-            CHECK(decision.result.at("approval") == id);
+            CHECK(decision.result().at("approval") == id);
         } else CHECK(decision.error.code == code);
         auto duplicate = s->queue().deny(id);
         s->queue().drain();
@@ -521,7 +521,7 @@ TEST_CASE("events: an approval ID links a late snapshot to one answer and the co
         };
         const auto own = response_for(edit.connection);
         REQUIRE(own.ok);
-        const auto& reply = own.result.at("response");
+        const auto& reply = own.result().at("response");
         CHECK(response_for("second").error.code == "command.not_allowed");
         CHECK(response_for("").error.code == "command.not_allowed");
         CHECK(reply == command_result_to_json(*s->queue().approval_outcome(id)));

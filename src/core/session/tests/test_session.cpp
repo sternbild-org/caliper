@@ -854,7 +854,7 @@ TEST_CASE("a file job reads the document after the preceding rename has its repl
         queue.drain();
         auto result = reply.get();
         REQUIRE_MESSAGE(result.ok, result.error.message);
-        return result.result;
+        return result.result();
     };
     turn(rename);
     const auto rows = turn(list).at("instruments");
@@ -1208,7 +1208,7 @@ TEST_CASE("running a Python loader asks every origin but the person's own, per i
     const auto approved = f.s->follow_job(f.s->registry().approve(again.approval));
     INFO(approved.error.code << ": " << approved.error.message);
     REQUIRE(approved.ok);
-    CHECK(approved.result["outputs"][0]["id"] == "tensor:py_w");
+    CHECK(approved.result()["outputs"][0]["id"] == "tensor:py_w");
     CHECK(ok(*f.s, "catalog.sample", {{"id", "tensor:py_w"}})["slice"]["values"] == json{1.0, 2.0, 3.0});
     // The same invocation sent again asks again.
     CHECK(invoke(*f.s, "loader.run", {{"id", "py"}}, kMcp).error.code == "command.needs_approval");
@@ -1347,14 +1347,15 @@ TEST_CASE("capture.frame holds the ordered session prefix across submitting thre
     Fixture f("capture-order");
     struct CaptureHost : FakeHost {
         CommandOutput capture_frame() override {
-            return CommandOutput::ok({{"png_base64", "iVBORw0KGgo="}, {"width", 1}, {"height", 1}});
+            return CommandOutput::ok({{"png_base64", "iVBORw0KGgo="}, {"width", 1}, {"height", 1},
+                                      {"unsettled", json::array()}});
         }
     };
     f.s->set_host(std::make_shared<CaptureHost>());
     auto& q = f.s->queue();
     bool ready = false;
     std::vector<std::string> snapshot;
-    q.bind_to_current_thread([&] {
+    q.bind_to_current_thread([&](auto) {
         if (snapshot.empty()) {
             const auto open = f.s->open_blueprint();
             for (const auto& source : open->blueprint.sources)
@@ -1392,7 +1393,7 @@ TEST_CASE("capture.frame holds the ordered session prefix across submitting thre
     std::thread right([&] {
         turn.wait();
         b = add("right");
-        cancel = submit("job.cancel", waiting.result);
+        cancel = submit("job.cancel", waiting.result());
         capture = submit("capture.frame");
         later = add("later");
     });
@@ -1400,13 +1401,13 @@ TEST_CASE("capture.frame holds the ordered session prefix across submitting thre
     right.join();
     CommandInvocation read;
     read.name = "blueprint.get";
-    CHECK(q.invoke(read).result.at("open") == false); // A frame does not pump the backlog.
+    CHECK(q.invoke(read).result().at("open") == false); // A frame does not pump the backlog.
     CHECK(q.drain() == 4); // The blueprint, both earlier edits and the cancellation.
-    REQUIRE(cancel.get().result.at("requested") == true);
+    REQUIRE(cancel.get().result().at("requested") == true);
     REQUIRE(create.get().ok);
     REQUIRE(a.get().ok);
     REQUIRE(b.get().ok);
-    const auto id = waiting.result.at("job").get<std::uint64_t>();
+    const auto id = waiting.result().at("job").get<std::uint64_t>();
     const auto jobs = f.s->events().snapshot({{EventKind::job}, {}, id});
     REQUIRE_FALSE(jobs.events.empty());
     CHECK(jobs.events.back().fields.at("state") == "cancelled");
@@ -1431,7 +1432,7 @@ TEST_CASE("each registered undo record preserves its fields through JSON text") 
         "caliper_loader = 0\n[loader]\nid = \"m\"\n[input]\npath = \"data/metrics.csv\"\n[[output]]\nname = \"m\"\n";
     auto visible = [&] {
         const auto loader = invoke(*f.s, "loader.describe", {{"id", "m"}});
-        return json{ok(*f.s, "blueprint.get"), loader.ok ? loader.result.at("text") : json(nullptr),
+        return json{ok(*f.s, "blueprint.get"), loader.ok ? loader.result().at("text") : json(nullptr),
                     fs::exists(f.ws + "/instruments/copy"), fs::exists(f.ws + "/instruments/moved")};
     };
     std::vector<json> checkpoints{visible()};

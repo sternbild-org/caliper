@@ -159,7 +159,7 @@ TEST_CASE("the flags follow the design page") {
                                 "preview.begin", "preview.diff", "preview.commit", "preview.discard",
                                 "instrument.open", "capture.frame", "control.create", "control.patch",
                                 "control.remove", "state.create", "state.patch", "state.remove", "state.set",
-                                "state.get", "control.set", "selection.set", "selection.get", "entity.set",
+                                "state.get", "control.set", "annotation.pick", "selection.input", "selection.set", "selection.get", "entity.set",
                                 "entity.remove", "annotation.set", "annotation.remove", "cursor.get", "cursor.set",
                                 "cursor.step", "camera.get", "camera.set", "camera.save", "run.state", "run.set_param", "run.action", "run.pause",
                                 "run.list", "run.start", "run.fork", "run.stop", "run.logs", "run.eval",
@@ -237,7 +237,7 @@ TEST_CASE("the catalog's JSON forms pass the catalog commands' result schemas") 
     s.shape = e.shape;
     s.stats = t.stats;
     s.slice = t.slice;
-    const auto tensor_check = cb::validate_command_value(sample->result, cb::catalog_sample_to_json(s), "result");
+    const auto tensor_check = cb::validate_command_value(sample->job_result, cb::catalog_sample_to_json(s), "result");
     CHECK_MESSAGE(tensor_check.ok(), (tensor_check.where + ": " + tensor_check.message));
 
     cb::CatalogSample rows;
@@ -246,7 +246,7 @@ TEST_CASE("the catalog's JSON forms pass the catalog commands' result schemas") 
     rows.columns = std::vector<cb::CatalogColumn>{{"step", "BIGINT"}, {"loss", "DOUBLE"}};
     rows.rows = json::array({json::array({1, 0.5}), json::array({2, "nan"})});
     rows.total_rows = 2;
-    const auto table_check = cb::validate_command_value(sample->result, cb::catalog_sample_to_json(rows), "result");
+    const auto table_check = cb::validate_command_value(sample->job_result, cb::catalog_sample_to_json(rows), "result");
     CHECK_MESSAGE(table_check.ok(), (table_check.where + ": " + table_check.message));
 }
 

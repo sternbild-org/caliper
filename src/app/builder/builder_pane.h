@@ -94,6 +94,8 @@ struct ImRect;
 
 namespace caliper_host {
 
+class PageCapture;
+
 class BlueprintRuntime;
 struct BlueprintLook;
 struct GraphEdge;
@@ -110,15 +112,16 @@ public:
     // False while the session must be left alone (a long command runs on the
     // app's worker): the pane then sends nothing and computes nothing new.
     virtual bool ready() const { return true; }
-    // Runs one invocation on the calling thread (the frame thread).
-    virtual caliper_builder::CommandResult run(caliper_builder::CommandInvocation inv) = 0;
     // The app drains the session queue and runs imports and piece usage scans on its worker.
     virtual std::future<caliper_builder::CommandResult> submit(caliper_builder::CommandInvocation inv) = 0;
+    // The queue keeps all commands of a gesture together.
+    virtual std::future<caliper_builder::CommandResult> submit_edits(
+        std::vector<caliper_builder::CommandInvocation> edits) = 0;
     // Only a session can hold the history across worker replies.
     virtual bool history_job_open() const { return false; }
     virtual std::optional<caliper_builder::OpenBlueprint> open_blueprint() const = 0;
     virtual caliper_builder::blueprint::SourceResolver resolver() const = 0;
-    virtual uint64_t catalog_revision() const = 0;
+    virtual std::shared_ptr<const caliper_builder::FrameCatalog> catalog() const { return {}; }
     // Grows when the workspace may have changed from elsewhere; the pane reads
     // the open blueprint again when it moves. The default moves on every call.
     virtual uint64_t version() const;
@@ -133,8 +136,7 @@ public:
     }
     // Live instrument telemetry snapshot for the Node Editor (read-only;
     // empty when running on a headless mock port without a live Session).
-    virtual NodeEditorLiveSnapshot live_snapshot(NodeEditorLiveCatalogCache* catalog_cache = nullptr) const {
-        (void)catalog_cache;
+    virtual NodeEditorLiveSnapshot live_snapshot() const {
         return {};
     }
 
@@ -142,24 +144,24 @@ private:
     mutable uint64_t calls_ = 0;
 };
 
-// A BuilderPort over a builder Session: run() is Session::invoke(), submit()
-// the session's queue. The caller can supply a readiness check and a version.
+// The pane submits each command to the session queue. The caller can supply a readiness check and a version.
 class SessionBuilderPort : public BuilderPort {
 public:
     SessionBuilderPort(caliper_builder::Session& session, std::function<bool()> busy = {},
                        std::function<uint64_t()> version = {});
     bool ready() const override;
-    caliper_builder::CommandResult run(caliper_builder::CommandInvocation inv) override;
     std::future<caliper_builder::CommandResult> submit(caliper_builder::CommandInvocation inv) override;
+    std::future<caliper_builder::CommandResult> submit_edits(
+        std::vector<caliper_builder::CommandInvocation> edits) override;
     bool history_job_open() const override;
     std::optional<caliper_builder::OpenBlueprint> open_blueprint() const override;
     caliper_builder::blueprint::SourceResolver resolver() const override;
-    uint64_t catalog_revision() const override;
+    std::shared_ptr<const caliper_builder::FrameCatalog> catalog() const override;
     uint64_t version() const override;
     bool can_undo() const override;
     bool can_redo() const override;
     std::vector<std::string> dim_names(const std::string& catalog_id) const override;
-    NodeEditorLiveSnapshot live_snapshot(NodeEditorLiveCatalogCache* catalog_cache = nullptr) const override;
+    NodeEditorLiveSnapshot live_snapshot() const override;
     // Where dim_names() reads the names: the app's live views
     // (AppProviders::dim_names()); none without it.
     void set_dim_names(std::function<std::vector<std::string>(const std::string&)> names) { names_ = std::move(names); }
@@ -170,7 +172,6 @@ private:
     std::function<bool()> busy_;
     std::function<uint64_t()> version_;
     std::function<std::vector<std::string>(const std::string&)> names_;
-    mutable NodeEditorLiveCatalogCache live_catalog_cache_;
 };
 
 // ---- what the pane shows ----------------------------------------------------------------
@@ -351,7 +352,8 @@ public:
     const std::string& selected() const { return selected_; }
     const std::string& selected_column() const { return selected_column_; }
     void select(const std::string& key, const std::string& column = {});
-    bool show_piece_source(const nlohmann::json& pin, nlohmann::json& piece);
+    bool show_piece_source(const nlohmann::json& pin);
+    const nlohmann::json& piece_source() const { return piece_dialog_source_; }
     bool fork_piece(nlohmann::json pin, const std::string& name);
     bool new_piece_version(const nlohmann::json& pin, nlohmann::json piece);
     bool remove_piece(const nlohmann::json& pin);
@@ -534,7 +536,8 @@ public:
     // mode it draws the runtime over the whole area. `focus`, the page's
     // focused panel, is taken when the page changed it since the last call
     // and holds the pane's focused panel after it.
-    void draw(const ImRect& area, BlueprintRuntime& runtime, const BlueprintLook& look, std::string* focus = nullptr);
+    void draw(const ImRect& area, BlueprintRuntime& runtime, const BlueprintLook& look, std::string* focus = nullptr,
+              PageCapture* capture = nullptr);
     // The side chat in the right column's lower part while it is open in
     // build mode: `draw` is called with its rectangle inside the page's
     // window (ChatPane::draw_in()). Closed, or without `draw`, Properties
@@ -555,14 +558,14 @@ public:
 
 private:
     friend struct Draw;
-    void draw_body(const ImRect& area, BlueprintRuntime& runtime, const BlueprintLook& look);
+    void draw_body(const ImRect& area, BlueprintRuntime& runtime, const BlueprintLook& look, PageCapture* capture);
     void draw_graph(const BlueprintRect& rect);
     NodeEditorState* graph_state();
     NodeEditorLiveSnapshot graph_live_snapshot() const;
     bool run_graph_plan(NodeEditPlan plan, const std::string& merge = {});
     void draw_sources(const BlueprintRect& rect);
     void draw_piece_actions();
-    bool run_piece_command(const char* name, nlohmann::json args, nlohmann::json* result = nullptr);
+    bool run_piece_command(const char* name, nlohmann::json args);
     enum class PieceAction { source, fork, version, remove };
     PieceAction piece_action_ = PieceAction::source;
     nlohmann::json piece_menu_pin_, piece_dialog_source_;
@@ -582,19 +585,14 @@ private:
                       const std::string& source = {});
     bool run_plan(PanePlan plan, const std::string& merge = {});
     PanePlan simulate(std::vector<caliper_builder::CommandInvocation> commands) const;
-    caliper_builder::CommandResult send(caliper_builder::CommandInvocation inv, const std::string& group,
-                                        const std::string& merge);
+    void finish_plan(const PanePlan& plan);
     void record_sent(const caliper_builder::CommandInvocation& inv);
     bool refuse(caliper_builder::Error e);
     bool blocked();
     void reread();
-    void refresh_catalog();
-    // catalog.list of one kind into catalog_; for metrics, a list that is cut
-    // at the limit is listed again by the next digit of the name.
-    void list_kind(const std::string& kind, const std::string& prefix, int depth);
     // Poll the workspace worker without blocking the frame.
     void update_piece_list();
-    bool finish_piece_removal();
+    bool finish_piece_command();
     void piece_item(const std::string& name);
     void rebuild_rows();
     void invalidate_caches();
@@ -632,11 +630,11 @@ private:
 
     std::optional<caliper_builder::OpenBlueprint> open_;
     uint64_t seen_version_ = ~uint64_t(0);
-    uint64_t seen_catalog_ = ~uint64_t(0);
     uint64_t seen_piece_files_ = ~uint64_t(0);
-    nlohmann::json catalog_ = nlohmann::json::array();   // catalog.list's entries
-    bool pieces_dirty_ = true, piece_removed_ = false;
-    std::optional<std::future<caliper_builder::CommandResult>> piece_list_, piece_removal_;
+    std::shared_ptr<const caliper_builder::FrameCatalog> catalog_;
+    bool pieces_dirty_ = true, piece_changed_ = false;
+    bool reading_piece_ = false, source_ready_ = false;
+    std::optional<std::future<caliper_builder::CommandResult>> piece_list_, piece_reply_;
     nlohmann::json pieces_;                              // Last successful piece.list result.
     std::uint64_t pieces_revision_ = 0;
     std::vector<PaneSource> rows_;
@@ -673,13 +671,14 @@ private:
     struct PendingInput {
         std::future<caliper_builder::CommandResult> result;
         bool changes_document;
+        std::optional<PanePlan> plan;
     };
     std::deque<PendingInput> inputs_;
     std::vector<Refused> refused_;
 
     caliper_builder::Error error_;
     std::vector<caliper_builder::CommandInvocation> sent_;
-    caliper_builder::CommandOrigin origin_ = caliper_builder::CommandOrigin::builder;   // send()'s
+    caliper_builder::CommandOrigin origin_ = caliper_builder::CommandOrigin::builder;
     std::vector<BlueprintRect> claims_;   // claim_canvas()
 
     // Caches, dropped whenever the open blueprint, the catalog or the selection change.

@@ -9,6 +9,7 @@ Every file a test writes is under pytest's tmp_path.
 
 from __future__ import annotations
 
+import base64
 import difflib
 import json
 import os
@@ -182,6 +183,11 @@ class FakeCaliper:
     def run(self, name: str, args: dict) -> dict:
         if name in self.handlers:
             return self.handlers[name](args)
+        if name == "capture.frame":
+            if self.capture_status != 200:
+                return {"ok": False, "error": {"code": "capture.unavailable", "message": "No capture.", "where": ""}}
+            return {"ok": True, "result": {"png_base64": base64.b64encode(tiny_png(4, 3)).decode(),
+                                           "width": 4, "height": 3, "unsettled": ["plot"]}}
         if name == "blueprint.get":
             return {"ok": True, "result": {"id": "demo", "path": "instruments/demo/demo.blueprint.toml", "dirty": True,
                                            "text": self.blueprint_text, "json": {}}}
@@ -194,7 +200,6 @@ class FakeCaliper:
         if name == "blueprint.set_text":
             return self._edit(args, args["text"], {"id": "demo"})
         if name == "panel.render":
-            import base64
             return {"ok": True, "result": {"png_base64": base64.b64encode(tiny_png(8, 5)).decode(),
                                            "width": 8, "height": 5}}
         if name == "catalog.list":

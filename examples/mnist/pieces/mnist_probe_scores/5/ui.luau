@@ -439,20 +439,23 @@ return {
 		grid_update(ctx.run_state, ctx.can_evaluate, count, cur.latest, labels)
 		-- From the first complete pass on, every frame writes the newest result (or -1 after a new run), so that a
 		-- frame whose writes the host drops while it holds the panel loses nothing. Before it, nothing is written.
-		if grid_published then
+		if ctx.can_evaluate and grid_published then
 			state.set("sr_grid_step", grid_step)
 			state.set("sr_grid_value", grid_value)
 		end
 		if shown == nil and not ctx.can_evaluate then
 			take_stored_scan(count)
 		end
-		-- The size of the probe set and the digits of the shown scan, for checks that the whole scan completed.
-		local held_scan = shown
-		state.set("sr_scan_total", count)
-		state.set("sr_scan_digits", if held_scan then held_scan.digits else 0)
-		-- The steps of the shown scan, the same numbers as its label.
-		state.set("sr_scan_step_lo", if held_scan then held_scan.step_lo else -1)
-		state.set("sr_scan_step_hi", if held_scan then held_scan.step_hi else -1)
+		-- Only a window that evaluates writes the results of the scan. A window without a scan would replace them.
+		if ctx.can_evaluate then
+			-- The size of the probe set and the digits of the shown scan, for checks that the whole scan completed.
+			local held_scan = shown
+			state.set("sr_scan_total", count)
+			state.set("sr_scan_digits", if held_scan then held_scan.digits else 0)
+			-- The steps of the shown scan, the same numbers as its label.
+			state.set("sr_scan_step_lo", if held_scan then held_scan.step_lo else -1)
+			state.set("sr_scan_step_hi", if held_scan then held_scan.step_hi else -1)
+		end
 
 		local digit = state_typed.int("probe_digit", 0)
 		-- Keep the last complete digit scores and measures on screen while a new digit or step recomputes.

@@ -1,5 +1,4 @@
-// node_editor_live.cpp: live telemetry snapshot capture over public
-// caliper_builder::Session APIs and pure formatting helpers (node_editor_live.h).
+// The node editor's view of one published frame and its formatting helpers.
 #include "app/builder/node_editor_live.h"
 
 #include <core/catalog/catalog.h>
@@ -191,27 +190,19 @@ bool NodeEditorLiveSnapshot::has_live_activity() const {
     return false;
 }
 
-NodeEditorLiveSnapshot capture_node_editor_live_snapshot(cb::Session& session,
-                                                         NodeEditorLiveCatalogCache* catalog_cache) {
+NodeEditorLiveSnapshot capture_node_editor_live_snapshot(const cb::FrameSnapshot& frame) {
     NodeEditorLiveSnapshot snap;
     snap.attached = true;
-
-    const std::optional<cb::OpenBlueprint> open = session.open_blueprint();
-
-    // 1. Live Step Cursor & kept history (Session::history())
-    const cb::StepHistory& history = session.history();
-    const cb::CursorState cs = history.cursor();
-    const std::vector<std::int64_t> kept_steps = history.kept_steps();
-    const std::vector<cb::KeptSource> kept_sources = history.kept();
-
+    const auto& graph = *frame.graph;
+    const auto& cs = graph.cursor;
     snap.cursor.step = cs.step;
     snap.cursor.first = cs.first;
     snap.cursor.latest = cs.latest;
     snap.cursor.live = cs.live;
     snap.cursor.playing = cs.playing;
-    snap.cursor.kept_step_count = kept_steps.size();
+    snap.cursor.kept_step_count = graph.kept_steps;
     bool any_source_steps = false;
-    for (const auto& ks : kept_sources) {
+    for (const auto& ks : graph.sources) {
         LiveSourceHistoryInfo hi;
         hi.id = ks.id;
         hi.first = ks.first;
@@ -223,93 +214,23 @@ NodeEditorLiveSnapshot capture_node_editor_live_snapshot(cb::Session& session,
         if (ks.steps > 0) any_source_steps = true;
         snap.source_history[ks.id] = std::move(hi);
     }
-    snap.cursor.has_steps = !kept_steps.empty() || any_source_steps;
+    snap.cursor.has_steps = graph.kept_steps != 0 || any_source_steps;
 
-    // 2. Live Catalog Metadata (Session::catalog())
-    const cb::Catalog& catalog = session.catalog();
-    cb::CatalogFilter live_filter;
-    live_filter.kind = cb::CatalogKind::live;
-    live_filter.limit = cb::CatalogSampleLimits::max_list;
-    const cb::CatalogMergedList live_list = catalog.list(live_filter);
-    for (const auto& entry : live_list.entries) {
-        snap.catalog[entry.id] = make_catalog_info(entry);
-    }
-
-    if (open) {
-        if (catalog_cache) {
-            const std::uint64_t cat_rev = catalog.revision();
-            if (!catalog_cache->valid || catalog_cache->catalog_revision != cat_rev ||
-                catalog_cache->document_id != open->document_id || catalog_cache->blueprint_text != open->text) {
-                catalog_cache->valid = true;
-                catalog_cache->catalog_revision = cat_rev;
-                catalog_cache->document_id = open->document_id;
-                catalog_cache->blueprint_text = open->text;
-                catalog_cache->described.clear();
-            }
-        }
-
-        std::set<std::string> referenced;
+    std::set<std::string> referenced;
+    if (const auto& open = frame.editor.document)
         collect_blueprint_catalog_ids(open->blueprint, referenced);
-        for (const auto& cid : referenced) {
-            if (snap.catalog.count(cid) != 0) continue;
-            const bool is_live_id = cid.rfind("live:", 0) == 0;
-            // Unannounced live: views are absent from the complete live_list; skip
-            // catalog.describe() so LoaderCatalogProvider never queries DuckDB for them.
-            if (is_live_id && !live_list.truncated) continue;
-            if (!is_live_id && catalog_cache) {
-                const auto cached_it = catalog_cache->described.find(cid);
-                if (cached_it != catalog_cache->described.end()) {
-                    if (cached_it->second) snap.catalog[cid] = *cached_it->second;
-                    continue;
-                }
-                const cb::CatalogDescribeResult desc = catalog.describe(cid);
-                std::optional<LiveCatalogInfo> cached_entry;
-                if (!desc.error && desc.entry) {
-                    cached_entry = make_catalog_info(*desc.entry);
-                    snap.catalog[cid] = *cached_entry;
-                }
-                catalog_cache->described.emplace(cid, std::move(cached_entry));
-                continue;
-            }
-            const cb::CatalogDescribeResult desc = catalog.describe(cid);
-            if (!desc.error && desc.entry) {
-                snap.catalog[cid] = make_catalog_info(*desc.entry);
-            }
-        }
+    for (const auto& [id, entry] : frame.catalog->entries)
+        if (entry.kind == cb::CatalogKind::live || referenced.count(id))
+            snap.catalog.emplace(id, make_catalog_info(entry));
 
-        // 3. Live Runtime State & Control Values (Session::values())
-        const cb::ValueStore& values = session.values();
-        for (const auto& st : open->blueprint.states) {
-            blueprint::Reference ref;
-            ref.kind = blueprint::Reference::Kind::state;
-            ref.target = st.id;
-            snap.state_values[st.id] = values.value(ref);
-        }
-        for (const auto& ctl : open->blueprint.controls) {
-            const json cv = values.control_value(ctl.id);
-            if (!cv.is_null()) snap.control_values[ctl.id] = cv;
-        }
-    } else if (catalog_cache) {
-        catalog_cache->clear();
+    if (const auto& page = frame.editor.page) {
+        snap.state_values = page->states;
+        snap.control_values = page->controls;
+        if (page->run_state) snap.run = *page->run_state;
+        snap.attachment = page->run_attachment;
     }
-
-    // 4. Live GPU Program, Piece, and Operator Status (Session::program_host(), Session::draw_host())
-    if (cb::ProgramHost* ph = session.program_host()) {
-        for (const auto& st : ph->status()) {
-            ingest_program_status(snap.programs, st, false);
-        }
-    }
-    if (cb::DrawStatusHost* dh = session.draw_host()) {
-        for (const auto& st : dh->status()) {
-            ingest_program_status(snap.programs, st, true);
-        }
-    }
-
-    // Optional attached run state from public Session::run_control()
-    if (cb::RunControl* rc = session.run_control()) {
-        snap.run = rc->state();
-        snap.attachment = rc->control_session();
-    }
+    for (const auto& program : graph.programs) ingest_program_status(snap.programs, program, false);
+    for (const auto& draw : graph.draws) ingest_program_status(snap.programs, draw, true);
 
     return snap;
 }

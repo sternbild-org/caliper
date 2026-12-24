@@ -199,7 +199,7 @@ export function registerInterpPieceTests(test: typeof import('@playwright/test')
     const snapshot = fs.readFileSync(file, 'utf8');
     const { instrument, open_in_app } = JSON.parse(snapshot).result;
     return (args: Record<string, unknown>) => args.known_blueprint && args.known_frame
-      ? { id: 'unchanged', ok: true, result: { instrument, open_in_app, blueprint_version: args.known_blueprint, frame_version: args.known_frame } }
+      ? { id: 'unchanged', ok: true, result: { instrument, open_in_app, blueprint_version: args.known_blueprint, frame_version: args.known_frame, completed: 0 } }
       : snapshot;
   };
 

@@ -495,10 +495,11 @@ public:
     // for on the frame thread. ----
     bool window_capture_supported() const override { return window_ != nullptr; }
 
-    bool window_capture_request() override {
+    bool window_capture_request(PageDraw page) override {
         if (window_ == nullptr) return false;
         const int s = cap_->state.load();
-        if (s == kCapArmed || s == kCapCopying) return true;   // the next result serves it
+        if (s == kCapArmed || s == kCapCopying) return false;
+        page_draw_ = std::move(page);
         cap_buf_ = nil;
         cap_->failure.clear();   // no completion handler is pending in this state
         enable_readback();
@@ -602,15 +603,8 @@ public:
 
     std::string window_capture_failure() const override { return cap_failure_; }
 
-    // In render(), for an armed capture: blit this frame's drawable into a
-    // shared buffer before it is presented. A drawable still framebuffer-only
-    // (made before the request) leaves the capture armed for the next frame.
-    // Returns true when this frame's command buffer received a capture completion handler.
-    bool copy_for_capture() {
-        const bool requested = cap_->state.load() == kCapArmed;
-        if ((!requested && trace_path_.empty()) || frame_tex_ == nil) return false;
-        id<MTLTexture> t = frame_tex_;
-        if (t.framebufferOnly || t.pixelFormat != MTLPixelFormatBGRA8Unorm) return false;
+    id<MTLBuffer> copy_texture(id<MTLTexture> t, bool requested, bool trace) {
+        if (t.framebufferOnly || t.pixelFormat != MTLPixelFormatBGRA8Unorm) return nil;
         const NSUInteger w = t.width, h = t.height, bpr = w * 4;
         id<MTLBuffer> buf = [device_ newBufferWithLength:bpr * h options:MTLResourceStorageModeShared];
         id<MTLBlitCommandEncoder> blit = buf ? [frame_cmd_ blitCommandEncoder] : nil;
@@ -620,7 +614,7 @@ public:
                     " bytes for the " + std::to_string(w) + "x" + std::to_string(h) + " frame";
                 cap_->state.store(kCapFailed);
             }
-            return false;
+            return nil;
         }
         blit.label = @"window capture";
         [blit copyFromTexture:t
@@ -631,11 +625,47 @@ public:
        destinationBytesPerRow:bpr
      destinationBytesPerImage:bpr * h];
         [blit endEncoding];
-        if (!trace_path_.empty()) trace_readback(buf);
+        if (trace) trace_readback(buf);
+        return buf;
+    }
+
+    // In render(), for an armed capture: blit this frame's drawable into a
+    // shared buffer before it is presented. A drawable still framebuffer-only
+    // (made before the request) leaves the capture armed for the next frame.
+    // Returns true when this frame's command buffer received a capture completion handler.
+    bool copy_for_capture() {
+        const bool requested = cap_->state.load() == kCapArmed;
+        if ((!requested && trace_path_.empty()) || frame_tex_ == nil) return false;
+        id<MTLTexture> t = frame_tex_;
+        auto* page = requested && page_draw_ ? page_draw_() : nullptr;
+        if (page) {
+            // A simultaneous local trace always records the presented window.
+            if (!trace_path_.empty()) copy_texture(t, false, true);
+            MTLTextureDescriptor* d = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:t.pixelFormat
+                                                                                        width:t.width
+                                                                                       height:t.height
+                                                                                    mipmapped:NO];
+            d.storageMode = MTLStorageModePrivate;
+            d.usage = MTLTextureUsageRenderTarget;
+            t = [device_ newTextureWithDescriptor:d];
+            MTLRenderPassDescriptor* pass = [pass_desc_ copy];
+            pass.colorAttachments[0].texture = t;
+            id<MTLRenderCommandEncoder> encoder = t ? [frame_cmd_ renderCommandEncoderWithDescriptor:pass] : nil;
+            if (!encoder) {
+                cap_->failure = "The renderer could not start the instrument capture.";
+                cap_->state.store(kCapFailed);
+                return false;
+            }
+            draw_ui(frame_cmd_, encoder, page);
+            [encoder endEncoding];
+        }
+        // A window capture and its trace share a readback. A page uses a separate texture.
+        id<MTLBuffer> buf = copy_texture(t, requested, !page && !trace_path_.empty());
+        if (!buf) return false;
         if (!requested) return true;
         cap_buf_ = buf;
-        cap_w_ = (int)w;
-        cap_h_ = (int)h;
+        cap_w_ = (int)t.width;
+        cap_h_ = (int)t.height;
         cap_->state.store(kCapCopying);
         std::shared_ptr<CaptureShared> cap = cap_;
         [frame_cmd_ addCompletedHandler:^(id<MTLCommandBuffer> cb) {
@@ -917,8 +947,8 @@ private:
         return font_sampler_ != nil;
     }
 
-    void draw_ui(id<MTLCommandBuffer> buffer, id<MTLRenderCommandEncoder> encoder) {
-        ImDrawData* data = ImGui::GetDrawData();
+    void draw_ui(id<MTLCommandBuffer> buffer, id<MTLRenderCommandEncoder> encoder,
+                 ImDrawData* data = ImGui::GetDrawData()) {
         const auto& platform = ImGui::GetPlatformIO();
         const auto& atlas_textures = ImGui::GetIO().Fonts->TexList;
         struct Binding {
@@ -1257,6 +1287,7 @@ private:
         std::atomic<int> state{kCapNone};
         std::string failure;
     };
+    PageDraw page_draw_;
     std::shared_ptr<CaptureShared> cap_ = std::make_shared<CaptureShared>();
     std::string                  cap_failure_;   // the last failed read-back's reason
     id<MTLBuffer>                cap_buf_ = nil;
