@@ -1206,7 +1206,7 @@ TEST_CASE("programs: a page draws the entities of its own programs in a live sce
     rt->set_live_core([&] { return live.core; });
     rt->set_blueprint(page->resolved);
     rt->set_frame_snapshot(page, frame);
-    const auto draw = [&] { render(600, 400, [&](const ImRect& area) { rt->draw(area, c->look()); }, 2); };
+    const auto draw = [&] { render(600, 400, [&](const ImRect& area) { rt->draw(area, c->look()); }, 1); };
     draw();
     CHECK_FALSE(view->tree().drawable(view->tree().find("shapes/near")));
     REQUIRE(view->tree().drawable(view->tree().find("shapes/near-0123456789ab")));
@@ -1218,9 +1218,12 @@ TEST_CASE("programs: a page draws the entities of its own programs in a live sce
     REQUIRE(points() == caliper_draw::DrawState::running);
     draw();
     REQUIRE(rt->pick_scene("world", 0.5f, 0.5f));
-    do draw();
-    while (rt->has_pending_scene_pick());
-    const std::vector<caliper_builder::CommandInvocation> sent = rt->take_control_commands();
+    // The next draw drops a command that the host did not take, thus the case takes after each draw.
+    std::vector<caliper_builder::CommandInvocation> sent;
+    while (sent.empty()) {
+        draw();
+        sent = rt->take_control_commands();
+    }
     REQUIRE(sent.size() == 1);
     CHECK(sent[0].name == "selection.input");
     CHECK(sent[0].args.at("fields").at("entity") == "shapes/near");
