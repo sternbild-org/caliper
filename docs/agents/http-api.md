@@ -415,7 +415,7 @@ With `follow: true` and a nonempty `known_frame`, the request waits for a differ
 
 For a saved instrument that is not open in the app, `open_in_app` is false. The response includes the saved blueprint, its pinned workspace pieces, and panel data as `panel.data` reads it. It excludes session values, picks, cursor, kept steps, resources, run data, and notices.
 
-The app frame thread compares versions and resolves panels when their data changes. When nothing changed, the next answer uses the same frame. A separate thread reads the workspace pieces and writes the response as JSON. Each encoder slot holds at most one active write and one waiting write. A newer request for that slot replaces the waiting write, and the replaced request receives the newer answer.
+The app frame thread compares versions and resolves panels when their data changes. When nothing changed, the next answer uses the same frame. A separate thread reads the workspace pieces and writes the response as JSON. The thread writes each answer for its own request, in the order in which the app answered the requests. Thus requests of one browser session with different arguments each receive their own answer. The thread writes nothing for a request that ended before its turn.
 
 ## Threads and Limits
 

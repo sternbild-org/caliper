@@ -5,10 +5,10 @@
 
 #include <nlohmann/json.hpp>
 
+#include <algorithm>
 #include <chrono>
 #include <condition_variable>
 #include <deque>
-#include <map>
 #include <mutex>
 #include <thread>
 #include <utility>
@@ -21,21 +21,14 @@ using nlohmann::json;
 
 namespace {
 
-// One deferred result to write, and its text once written. A waiting job that a newer one of the same
-// slot replaced names its successor, whose text answers it.
+// The deferred result of one request, and its text once written. The request owns it.
 struct Job {
     std::shared_ptr<const DeferredResult> deferred;
     std::string text;
     bool done = false;
-    bool parked = false;   // The client already has this publication. No slot while it waits.
+    bool parked = false;   // The client already has this publication. No place in the line while it waits.
     caliper_builder::Error error;
     bool shut_down = false;     // the writer stopped before it was written
-    std::shared_ptr<Job> replaced_by;
-};
-
-struct Slot {
-    std::shared_ptr<Job> running, waiting;
-    bool queued = false;   // in State::ready
 };
 
 std::string dump(const json& value) {
@@ -61,42 +54,28 @@ struct SnapshotEncoder::State {
     std::condition_variable cv;
     bool stop = false;
     std::thread thread;
-    std::map<std::string, Slot> slots;
-    std::deque<std::string> ready;   // slots with a waiting job and none running
+    std::deque<std::shared_ptr<Job>> waiting;   // in the order of the writes; a request takes its job out when it ends
     std::uint64_t writes = 0;
 
-    // Under m: hands a job to `slot`, replacing the job that waits there. The thread starts with the
-    // first job; it ends in shutdown(), which the owner of this state calls while it holds it.
-    void submit(const std::string& slot, const std::shared_ptr<Job>& job) {
+    // Under m. The thread starts with the first job; it ends in shutdown(), which the owner of this
+    // state calls while it holds it.
+    void submit(const std::shared_ptr<Job>& job) {
         if (stop) {
             job->done = job->shut_down = true;
             return;
         }
         if (!thread.joinable()) thread = std::thread([this] { run(); });
-        Slot& s = slots[slot];
-        if (s.waiting) s.waiting->replaced_by = job;
-        s.waiting = job;
-        if (!s.running && !s.queued) {
-            s.queued = true;
-            ready.push_back(slot);
-        }
+        waiting.push_back(job);
         cv.notify_one();
     }
 
     void run() {
         std::unique_lock<std::mutex> lock(m);
         for (;;) {
-            cv.wait(lock, [this] { return stop || !ready.empty(); });
+            cv.wait(lock, [this] { return stop || !waiting.empty(); });
             if (stop) return;
-            const std::string key = ready.front();
-            ready.pop_front();
-            auto it = slots.find(key);
-            if (it == slots.end()) continue;
-            Slot& s = it->second;
-            s.queued = false;
-            if (!s.waiting || s.running) continue;
-            std::shared_ptr<Job> job = std::move(s.waiting);
-            s.running = job;
+            const std::shared_ptr<Job> job = std::move(waiting.front());
+            waiting.pop_front();
             lock.unlock();
             std::string text;
             caliper_builder::Error error;
@@ -115,15 +94,6 @@ struct SnapshotEncoder::State {
                 job->deferred.reset();
                 ++writes;
             }
-            // The slot is still there: only this thread erases slots.
-            Slot& after = slots.at(key);
-            after.running.reset();
-            if (after.waiting) {
-                after.queued = true;
-                ready.push_back(key);
-            } else {
-                slots.erase(key);
-            }
         }
     }
 
@@ -138,15 +108,11 @@ struct SnapshotEncoder::State {
         }
         if (t.joinable()) t.join();
         std::lock_guard<std::mutex> lock(m);
-        for (auto& [key, s] : slots) {
-            for (auto* j : {&s.running, &s.waiting})
-                if (*j && !(*j)->done) {
-                    (*j)->done = (*j)->shut_down = true;
-                    (*j)->deferred.reset();
-                }
+        for (const auto& job : waiting) {
+            job->done = job->shut_down = true;
+            job->deferred.reset();
         }
-        slots.clear();
-        ready.clear();
+        waiting.clear();
     }
 };
 
@@ -154,8 +120,15 @@ namespace {
 
 class EncodedCommand final : public PendingCommand {
 public:
-    EncodedCommand(std::shared_ptr<SnapshotEncoder::State> state, std::future<CommandResult> result, std::string slot)
-        : state_(std::move(state)), result_(std::move(result)), slot_(std::move(slot)) {}
+    EncodedCommand(std::shared_ptr<SnapshotEncoder::State> state, std::future<CommandResult> result)
+        : state_(std::move(state)), result_(std::move(result)) {}
+
+    ~EncodedCommand() override {
+        if (!job_) return;
+        std::lock_guard<std::mutex> lock(state_->m);
+        auto& line = state_->waiting;
+        line.erase(std::remove(line.begin(), line.end(), job_), line.end());
+    }
 
     bool ready() override {
         std::lock_guard<std::mutex> own(m_);
@@ -180,33 +153,30 @@ public:
             job_ = std::make_shared<Job>();
             job_->deferred = std::move(r.deferred);
             std::lock_guard<std::mutex> lock(state_->m);
-            state_->submit(slot_, job_);
+            state_->submit(job_);
         }
         if (answered_) return true;
         std::lock_guard<std::mutex> lock(state_->m);
-        auto& job = current();
-        if (job->parked && (state_->stop || job->deferred->ready())) {
-            job->parked = false;
-            state_->submit(slot_, job);
+        if (job_->parked && (state_->stop || job_->deferred->ready())) {
+            job_->parked = false;
+            state_->submit(job_);
         }
-        return job->done;
+        return job_->done;
     }
 
     std::string envelope() override {
         std::lock_guard<std::mutex> own(m_);
         if (answered_) return std::move(envelope_);
-        std::shared_ptr<Job> job;
         {
             std::lock_guard<std::mutex> lock(state_->m);
-            job = current();
-            if (!job->done) return command_error_json(id_, caliper_codes::kCommandShutdown, "The result is not written yet.", "");
+            if (!job_->done) return command_error_json(id_, caliper_codes::kCommandShutdown, "The result is not written yet.", "");
         }
-        if (job->shut_down)
+        if (job_->shut_down)
             return command_error_json(id_, caliper_codes::kCommandShutdown, "The app closed before the result was written.", "");
-        if (job->error)
-            return command_error_json(id_, job->error.code, job->error.message, job->error.where);
+        if (job_->error)
+            return command_error_json(id_, job_->error.code, job_->error.message, job_->error.where);
         // The envelope of command_result_to_json(), with the written text as its result.
-        return "{\"id\":" + dump(json(id_)) + ",\"ok\":true,\"result\":" + job->text + "}";
+        return "{\"id\":" + dump(json(id_)) + ",\"ok\":true,\"result\":" + job_->text + "}";
     }
 
     std::uint64_t completed() const override {
@@ -215,17 +185,10 @@ public:
     }
 
 private:
-    // Under the state's lock: the job whose text answers this request, following the replacements.
-    const std::shared_ptr<Job>& current() {
-        while (job_->replaced_by) job_ = job_->replaced_by;
-        return job_;
-    }
-
     mutable std::mutex m_;          // ready() and envelope() may come from two threads
     bool answered_ = false;         // envelope_ holds the answer, with no write
     std::shared_ptr<SnapshotEncoder::State> state_;
     std::future<CommandResult> result_;
-    std::string slot_;
     std::string id_;
     std::uint64_t completed_ = 0;
     std::string envelope_;
@@ -238,15 +201,15 @@ SnapshotEncoder::SnapshotEncoder() : state_(std::make_shared<State>()) {}
 
 SnapshotEncoder::~SnapshotEncoder() { shutdown(); }
 
-std::unique_ptr<PendingCommand> SnapshotEncoder::pending(std::future<CommandResult> result, std::string slot) {
-    return std::make_unique<EncodedCommand>(state_, std::move(result), std::move(slot));
+std::unique_ptr<PendingCommand> SnapshotEncoder::pending(std::future<CommandResult> result) {
+    return std::make_unique<EncodedCommand>(state_, std::move(result));
 }
 
 void SnapshotEncoder::shutdown() { state_->shutdown(); }
 
-std::size_t SnapshotEncoder::slots() const {
+std::size_t SnapshotEncoder::waiting() const {
     std::lock_guard<std::mutex> lock(state_->m);
-    return state_->slots.size();
+    return state_->waiting.size();
 }
 
 std::uint64_t SnapshotEncoder::writes() const {
@@ -257,14 +220,6 @@ std::uint64_t SnapshotEncoder::writes() const {
 bool SnapshotEncoder::running() const {
     std::lock_guard<std::mutex> lock(state_->m);
     return state_->thread.joinable();
-}
-
-std::string snapshot_slot(const caliper_builder::CommandInvocation& invocation) {
-    // Each capture is a barrier. A later image cannot answer an earlier request.
-    if (invocation.name == "capture.frame") return "capture:" + invocation.id;
-    // Two follows can name different versions. One cannot answer for the other.
-    if (invocation.args.contains("follow")) return "follow:" + invocation.id;
-    return invocation.client == "browser" ? "browser:" + invocation.connection : "request:" + invocation.id;
 }
 
 }  // namespace caliper_api

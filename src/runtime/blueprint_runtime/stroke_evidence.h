@@ -58,7 +58,11 @@ public:
         : source_(&source), baseline_{group.full, group.scores, {}}, combined_(group.combined) {}
     History(const Bindings& group, Submit submit)
         : submit_(std::move(submit)), baseline_{group.full, group.scores, {}}, combined_(group.combined) {}
-    void bind(std::shared_ptr<const caliper_builder::EvaluationFrame> frame) { frame_ = std::move(frame); }
+    void bind(std::shared_ptr<const caliper_builder::EvaluationFrame> frame,
+              std::optional<caliper_builder::CursorState> asked = {}) {
+        frame_ = std::move(frame);
+        asked_ = std::move(asked);
+    }
     void refresh(const Bindings& bindings, caliper_builder::DataSources* sources = nullptr);
     bool claim(const std::string& run, const Selection& current = {});
     void accept(Selection pair);
@@ -71,6 +75,7 @@ private:
     // published input and a sink for accepted pairs.
     caliper_builder::StepHistorySource* source_ = nullptr;
     std::shared_ptr<const caliper_builder::EvaluationFrame> frame_;
+    std::optional<caliper_builder::CursorState> asked_;
     Submit submit_;
     std::string run() const;
     caliper_builder::CursorState cursor() const;
@@ -107,7 +112,11 @@ public:
         : bindings(std::move(group)), history_(bindings, source) {}
     Controller(Bindings group, History::Submit submit)
         : bindings(std::move(group)), history_(bindings, std::move(submit)) {}
-    void bind(std::shared_ptr<const caliper_builder::EvaluationFrame> frame) { history_.bind(std::move(frame)); }
+    // `asked`: the cursor that the window asked for and that the frame does not include.
+    void bind(std::shared_ptr<const caliper_builder::EvaluationFrame> frame,
+              std::optional<caliper_builder::CursorState> asked = {}) {
+        history_.bind(std::move(frame), std::move(asked));
+    }
     ~Controller();
     const Bindings bindings;
     bool begin(caliper_builder::DataSources* sources,
@@ -141,7 +150,9 @@ public:
     using Placements = std::map<std::string, caliper_ui::UiLivePanel::Placement>;
     bool ready(const Placements& places) const;
     void stage(Placements& places, caliper_builder::DataSources* sources = nullptr);
-    bool same_cursor(const caliper_builder::CursorState& cursor) const;
+    // The cursor did not change since begin(), or since the edit that it took.
+    bool same_cursor() const;
+    bool live() const { return cursor_.live; }
     bool updating() const;
     std::string work_id() const {
         if (bindings.combined) return displayed_id();
