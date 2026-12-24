@@ -407,6 +407,7 @@ These tests need a native window, because it is what they test:
 - `sdk/python/tests/test_window_real.py` presents frames in a visible window. The variable `CALIPER_TEST_NO_WINDOW=1` skips it.
 - `caliper_cpp_embed_tests` presents frames in the view of a host window, which is the window mode of the Caliper C++ view part.
 - `caliper_mouse_latency_tests` sends native mouse events to a hidden window. It sets the activation policy to `NSApplicationActivationPolicyProhibited` around `glfwInit()` (`src/app/platform/background_process.h`), thus it has no Dock icon and no menu bar.
+- `caliper_occluded_window_tests` draws into a native window that never comes on the screen. The window reports the state that the test sets. The test checks that the renderer asks for a drawable only while the window is visible, and that a capture always returns the present frame.
 
 Caliper App also uses the background activation policy with `--hidden` or `CALIPER_HIDDEN=1` ([Hidden Window](../reference/cli.md#hidden-window)). Its hidden window is a native window. On macOS the app needs a login at the screen, and without one it stops at once with a message. The ctest entry `caliper_cli_app_hidden` (`src/app/api/tests/test_api.cpp`) starts the real app this way with `--api`. It uses every endpoint of [Caliper API](../agents/http-api.md) and checks that a capture is a PNG of the hidden framebuffer. It then closes the app with SIGTERM and checks that no process, file, or socket remains. Without a GPU device the entry is skipped.
 

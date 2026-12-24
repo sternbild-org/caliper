@@ -112,11 +112,18 @@ public:
         FrameWaits w;
         w.drawable_ms = drawable_wait_ms_;
         w.drawable = had_drawable_;
+        w.occluded = window_occluded();
+        return w;
+    }
+
+    // 1 while macOS shows no part of the window (other windows cover it, it is in the Dock or the app is hidden), 0 while
+    // it shows a part, and -1 without a window.
+    int window_occluded() const {
         @autoreleasepool {
             NSWindow* win = window_ ? glfwGetCocoaWindow(window_) : nil;
-            if (win != nil) w.occluded = ([win occlusionState] & NSWindowOcclusionStateVisible) ? 0 : 1;
+            if (win == nil) return -1;
+            return ([win occlusionState] & NSWindowOcclusionStateVisible) ? 0 : 1;
         }
-        return w;
     }
     const char* last_device_path() const override { return last_device_path_; }
     CaliperDeviceKind interop_device() const override { return CALIPER_DEV_METAL; }
@@ -388,11 +395,15 @@ public:
     void new_frame_with_input(const std::function<void()>& input) override {
         begin_texture_frame();
         @autoreleasepool {
-            // A hidden window has no display to pace its frames, and its frames share one
+            // Nobody sees the frame of an occluded window, and nextDrawable can wait up to one
+            // second. Such a frame goes to the texture of a hidden window, thus a capture still
+            // gets it, and the app paces it.
+            const bool offscreen = offscreen_ || window_occluded() == 1;
+            // An offscreen frame has no display to pace it, and these frames share one
             // texture: drain the previous submission so at most one frame is in flight while
             // CPU work between frames still overlaps GPU execution. Keep
             // last_submission_ intact so last_frame_submission() still reports it.
-            if (window_ != nullptr && !glfwGetWindowAttrib(window_, GLFW_VISIBLE) && last_submission_ != nil) {
+            if (offscreen && last_submission_ != nil) {
                 [last_submission_ waitUntilCompleted];
             }
             if (inflight_cmds_[inflight_slot_] != nil) {
@@ -403,7 +414,7 @@ public:
             int w = 0, h = 0;
             glfwGetFramebufferSize(window_, &w, &h);
             const auto wait0 = std::chrono::steady_clock::now();
-            if (offscreen_) {
+            if (offscreen) {
                 frame_tex_ = offscreen_frame(w, h);
             } else {
                 if (w > 0 && h > 0)
@@ -473,7 +484,7 @@ public:
         }
     }
 
-    // The target of the frames of a hidden window, at the framebuffer's size and in the
+    // The target of the frames of a hidden or occluded window, at the framebuffer's size and in the
     // layer's format. The next frame waits for the last submission, thus one texture is enough.
     id<MTLTexture> offscreen_frame(int w, int h) {
         if (w <= 0 || h <= 0) return nil;
@@ -1269,7 +1280,7 @@ private:
     id<MTLCommandQueue>         queue_  = nil;
     CAMetalLayer*               layer_  = nil;   // of a window that is visible at the start
     bool                        offscreen_ = false;     // the window is hidden at the start
-    id<MTLTexture>              offscreen_tex_ = nil;   // the frames of a hidden window
+    id<MTLTexture>              offscreen_tex_ = nil;   // the frames of a hidden or occluded window
     id<MTLTexture>              frame_tex_ = nil;       // the target of the current frame
     MTLRenderPassDescriptor*    pass_desc_ = nil;
     id<MTLComputePipelineState> cmap_pipeline_ = nil;

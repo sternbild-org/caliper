@@ -146,12 +146,13 @@ void CaliperApp::run(const caliper_host::StopRequest& stop) {
             trace.current = FrameTrace::FrameTimes{};
             trace.current.top = frame_log_.now_ms();
         }
-        // No display is certain to pace the frames of a hidden window.
-        if (page_ == AppPage::Live || hidden_) {
+        // No display paces the frames of a hidden or occluded window.
+        const bool live = page_ == AppPage::Live;
+        if (live || hidden_ || renderer_->frame_waits().occluded == 1) {
             wait_for_frame_tick();
             if (frame_log_.on()) {
                 trace.current.wait_ms = frame_log_.now_ms() - trace.current.top;
-                trace.current.wait = hidden_ ? "hidden_window_tick" : "live_page_tick";
+                trace.current.wait = hidden_ ? "hidden_window_tick" : live ? "live_page_tick" : "occluded_window_tick";
             }
         }
         // An attached session: claim and apply the newest completed

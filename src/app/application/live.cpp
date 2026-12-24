@@ -331,7 +331,7 @@ void CaliperApp::set_live_title() {
 // instead of drawing at the display's rate (120 Hz on ProMotion), the loop
 // waits out the rest of each 1/60 s for events, so attaching costs the
 // training script's GPU no more than the standalone viewer does. A hidden
-// window waits the same way on every page.
+// or occluded window waits the same way on every page.
 void CaliperApp::wait_for_frame_tick() {
     constexpr double kFrame = 1.0 / 60.0;
     const double next = frame_tick_t_ + kFrame;

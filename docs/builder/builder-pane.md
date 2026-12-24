@@ -132,7 +132,7 @@ Click **Text** to show the blueprint TOML beneath the canvas. Click **Edit** to 
 
 ## Browser Preview
 
-Click **Open in browser** to open the preview in your default browser. Caliper Web opens the instrument of the app window. The page draws an open instrument with its unsaved changes, and the status bar of the app window then says so. The controls of the page act on the same session as the ones of the app window. The button works in build mode and outside it. [Caliper API](../agents/http-api.md#get-v0blueprint)
+Click **Open in browser** to open the preview in your default browser. Caliper Web opens the instrument of the app window. The page draws an open instrument with its unsaved changes, and the status bar of the app window then says so. The controls of the page act on the same session as the ones of the app window. The app continues to run the instrument while other windows cover its window. The button works in build mode and outside it. [Caliper API](../agents/http-api.md#get-v0blueprint)
 
 The page has the tab row of the app window, with the same marks on the tabs. A tab names the instrument, thus the page has no page bar above the row. A viewer link has no tab row, and its page bar shows the title of the instrument. The page and the app window show the same instrument. A tab that you press in the page opens its instrument in the app window, and the page follows each change of the app window. When the app window is on Home, a tab of the page takes it to the instrument. The texts and the controls of the page have the default [Interface Size](../agents/inline-chat-setup.md#settings-access) of the app.
 
