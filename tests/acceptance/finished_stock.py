@@ -876,7 +876,7 @@ def main(args) -> dict:
         s.call("state_set", {"id": "stamp_digit", "value": 7})
         # The pad answers a stamp with -1. After that, the digit stays while another instrument is open.
         s.until("the digit on the pad",
-                lambda: s.call("state_get", {"ids": ["stamp_digit"]})["states"][0]["value"] == -1, 45)
+                lambda: s.call("state_get", {"ids": ["stamp_digit"]})["states"][0]["value"] == -1)
         s.call("instrument_open", {"id": "class_separation"})
         history_step = s.step_n(rid, 12)
         early_values = {}
