@@ -481,6 +481,9 @@ public:
     enum class PageRunTransition { none, not_started, starting, failed };
     void set_page_run_transition(PageRunTransition transition, std::string failure = {},
                                  std::optional<RunReadout> readout = {});
+    // The panels of each shown instrument whose source is behind the run, by instrument ID and panel ID. The app gives
+    // them before each publication (AliveHost::late_panels()).
+    void set_late_panels(std::map<std::string, LatePanels> late);
     // What the bars of the app window say about the project. The frame loop of the app gives it before each publication,
     // and the snapshot gives it to each window of the person.
     void set_page_project(PageProject project);

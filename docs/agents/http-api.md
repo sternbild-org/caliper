@@ -418,6 +418,8 @@ The browser session receives `frame.run_attachment`, which identifies the script
 
 The optional `frame.readout` holds what the run bar of the app window shows. It gives the state of the run and its newest step. For the built-in MNIST demo it also gives the batch accuracy and the loss. Each reading has the step of its measurement. The instrument page draws its run bar from this field. A viewer token gets the state and the step without the readings. The field is absent when the app window shows no run.
 
+The optional `frame.late` names each panel whose live source is behind the run. Each entry has the step of the newest data and `age_ms`, which is the time since that data arrived. The server writes the age when it answers, and time alone makes no new frame version. Thus the page adds only the time since the answer. A viewer token does not get this field.
+
 The optional `frame.workspace_generation` is an opaque identifier for the workspace session. It stays the same across tab changes and changes when the app opens a new workspace session. The frame version includes this identifier. A frame from an earlier app can omit the identifier. A source or slot with an evaluation can carry `evaluation_id` and `parent_evaluation`.
 
 The [page snapshot reference](../reference/mcp-commands.md#pagesnapshot) lists the arguments. A request reads the instrument of the app window or a named instrument. The page sends the versions that it has, and the response omits each part whose version did not change. The page can also ask for its own held step or for the latest publication. The frame echoes that step as `page_step`. When retained steps exist, the app clamps a held step to the current retained range. The request leaves the app cursor unchanged.

@@ -26,9 +26,11 @@
 //               "kept_values": [{"source", "step", "tensor"}], "run_state": state | null,
 //               "progress": progress | null, "load": {"state", "shaders": [done, total] | null},
 //               "notices": {panel: {"command", "code", "message", "where"}},
+//               "late"?: {panel: {"step", "age_ms"}},
 //               "program_entities": {scene: {path: own path}}}}
 //
-// Everything here is written field by field and read back to the same values. Nothing here throws.
+// Everything here is written field by field and read back to the same values, except the time in "late", which a reader
+// has in its own clock. Nothing here throws.
 #include <core/load_stage.h>
 #include <core/loaders/tensor.h>
 #include <core/session/history.h>
@@ -42,6 +44,7 @@
 
 #include <nlohmann/json.hpp>
 
+#include <chrono>
 #include <cstdint>
 #include <map>
 #include <memory>
@@ -83,6 +86,14 @@ struct SnapshotNotice {
     std::string command;                 // the name of the command, or "Program <id>"
     Error error;
 };
+
+// A panel whose source is behind the run, as the freshness rule of the app window finds it.
+struct LatePanel {
+    std::int64_t step = 0;                             // of the newest data of the late source
+    std::chrono::steady_clock::time_point arrived{};   // when that data arrived, without the time of a pause
+    friend bool operator==(const LatePanel& a, const LatePanel& b) { return a.step == b.step && a.arrived == b.arrived; }
+};
+using LatePanels = std::map<std::string, LatePanel>;   // by panel ID
 
 struct PageFrame {
     std::uint64_t catalog_revision = 0;
@@ -127,6 +138,10 @@ struct PageFrame {
     // person's windows get its readings. A viewer gets the state and the step, which run_state has too.
     std::optional<RunReadout> readout;
     std::map<std::string, SnapshotNotice> notices;
+    // Empty in the normal flow of a run. On the wire each entry has its step and the age of the data in the moment of
+    // the answer, because the two machines have their own clocks, and a reader counts on from there. Only the person's
+    // windows get it.
+    LatePanels late;
     ProgramEntities program_entities;    // the entities that a live scene panel hides or gives another path
 };
 

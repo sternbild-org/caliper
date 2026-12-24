@@ -1763,10 +1763,9 @@ std::optional<caliper_alive::PanelHeaderFreshness> displayed_ui_header(
     std::string_view id, const caliper_ui::UiPanelDrawOutput* output) {
     const auto step = displayed_ui_step(output);
     if (!step) return std::nullopt;
-    const std::string text = "step " + std::to_string(*step);
+    auto shown = caliper_alive::panel_step_title(*step);
     auto fresh = caliper_alive::query_panel_header_freshness(id);
-    if (fresh && fresh->step_text == text) return fresh;
-    return caliper_alive::PanelHeaderFreshness{text, {}, false};
+    return fresh && fresh->step_text == shown.step_text ? fresh : shown;
 }
 
 void draw_ui_panel_header(ImDrawList* dl, const ImRect& strip, const BlueprintLook& L, const std::string& title,

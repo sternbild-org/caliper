@@ -505,6 +505,11 @@ PageRead FrameSnapshot::page_of(const std::string& instrument) const {
     return it == pages.end() ? PageRead{} : it->second;
 }
 
+void Session::set_late_panels(std::map<std::string, LatePanels> late) {
+    impl_->queue->check_sequence();
+    impl_->late_panels = std::move(late);
+}
+
 void Session::set_page_project(PageProject project) {
     impl_->queue->check_sequence();
     if (impl_->page_project && *impl_->page_project == project) return;
@@ -715,6 +720,13 @@ PageRead Session::Impl::read_page(PageSnapshotCache& c, const ShownDocument& sho
         m.str(n.error.message);
         m.str(n.error.where);
     }
+    LatePanels late;
+    if (const auto it = late_panels.find(pb.instrument); state && it != late_panels.end()) late = it->second;
+    for (const auto& [panel, at] : late) {
+        m.str(panel);
+        m.i64(at.step);
+        m.i64(at.arrived.time_since_epoch().count());
+    }
     ProgramEntities program_entities;
     if (state) program_entities = programs_in_script(shown.instrument, d->id).entities;
     for (const auto& [scene, paths] : program_entities)
@@ -826,6 +838,7 @@ PageRead Session::Impl::read_page(PageSnapshotCache& c, const ShownDocument& sho
         f.readout = std::move(awaited.readout);
         f.load_shaders = load_shaders;
         f.notices = std::move(notices);
+        f.late = std::move(late);
         f.program_entities = std::move(program_entities);
         c.frame_version = m.hex();
         c.frame = std::make_shared<const PageFrame>(std::move(f));
@@ -999,8 +1012,10 @@ std::shared_ptr<const FrameSnapshot> Session::Impl::publish_frame() {
     for (const auto& [id, page] : browser_pages) {
         auto& [state, doc] = page;
         if (!state->pages) state->pages = std::make_shared<PageSnapshotCache>();
-        pages.emplace(id, read_page(*state->pages, {doc, &doc->blueprint, doc->instrument_id, state.get(), &state->history},
-                                    PageCursor{}, state->inputs, &graph));
+        auto shown_there = read_page(*state->pages, {doc, &doc->blueprint, doc->instrument_id, state.get(), &state->history},
+                                     PageCursor{}, state->inputs, &graph);
+        shown_there.evaluations = evaluations_of(shown_there);
+        pages.emplace(id, std::move(shown_there));
     }
     EditorPage editor;
     if (shown.doc) {
@@ -1078,8 +1093,10 @@ std::shared_ptr<const FrameSnapshot> Session::Impl::publish_frame() {
             return a.first == b.first && a.second.blueprint == b.second.blueprint && a.second.frame == b.second.frame;
         });
     };
+    // An evaluation can change with no change of its page.
+    const bool evaluates = std::any_of(pages.begin(), pages.end(), [](const auto& p) { return p.second.evaluations != nullptr; });
     const std::uint64_t completed = queue->completed();
-    if (published && same_pages() && published->project == page_project && published->file.frame == local.frame && published->jobs == tray && published->approvals == approvals &&
+    if (published && same_pages() && !evaluates && published->project == page_project && published->file.frame == local.frame && published->jobs == tray && published->approvals == approvals &&
         published->permissions == permissions && published->preview == preview &&
         published->editor.document == editor.document && published->editor.page == editor.page &&
         !published->editor.evaluations && !editor.evaluations &&

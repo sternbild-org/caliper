@@ -43,10 +43,14 @@ struct PageBlueprint {
     std::vector<std::string> text_sources;             // the sources whose kept value a bound text reads
 };
 
+struct EvaluationFrame;
+
 struct PageRead {
     std::shared_ptr<const PageBlueprint> blueprint;
     std::shared_ptr<const PageFrame> frame;
     std::string frame_version;
+    // Only for a page of FrameSnapshot::pages, for the freshness rule of the app. The app window has its own in the graph.
+    std::shared_ptr<const EvaluationFrame> evaluations = {};
 };
 
 struct FrameCatalog {
@@ -57,7 +61,6 @@ struct FrameCatalog {
 };
 
 struct OpenBlueprint;
-struct EvaluationFrame;
 struct FramePermissions;
 struct FrameApprovals;
 struct FrameGraph;

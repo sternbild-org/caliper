@@ -148,6 +148,11 @@ json frame_json(const PageFrame& f, PageAudience audience) {
     if (f.readout) o["readout"] = readout_json(*f.readout, audience);
     if (!f.workspace_generation.empty()) o["workspace_generation"] = f.workspace_generation;
     if (audience == PageAudience::person && !f.run_attachment.empty()) o["run_attachment"] = f.run_attachment;
+    if (audience == PageAudience::person)
+        for (const auto& [panel, late] : f.late) {
+            const auto age = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - late.arrived);
+            o["late"][panel] = {{"step", late.step}, {"age_ms", std::max<std::int64_t>(0, age.count())}};
+        }
     if (f.page_step) o["page_step"] = *f.page_step;
     else if (f.page_live) o["page_step"] = nullptr;
     return o;
@@ -308,6 +313,16 @@ bool frame_from(Reader& r, const json& o, const std::string& path, PageFrame* f)
             !r.str(*it, "message", np, &n.error.message) || !r.str(*it, "where", np, &n.error.where))
             return false;
         f->notices[it.key()] = std::move(n);
+    }
+    if (const auto late = o.find("late"); late != o.end()) {
+        if (!late->is_object()) return r.fail(path + ".late", "not an object");
+        for (const auto& [panel, entry] : late->items()) {
+            const std::string lp = path + ".late." + panel;
+            std::int64_t age = 0;
+            if (!entry.is_object()) return r.fail(lp, "not an object");
+            if (!r.integer(entry, "step", lp, &f->late[panel].step) || !r.integer(entry, "age_ms", lp, &age)) return false;
+            f->late[panel].arrived = std::chrono::steady_clock::now() - std::chrono::milliseconds(age);
+        }
     }
     const json* scenes = r.object(o, "program_entities", path);
     if (!scenes) return false;

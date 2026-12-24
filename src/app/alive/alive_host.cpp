@@ -26,6 +26,7 @@
 #include <limits>
 #include <set>
 #include <sstream>
+#include <utility>
 
 #ifdef __APPLE__
 #include <time.h>
@@ -263,6 +264,8 @@ void AliveHost::reset() {
     series_history_updates_.clear();
     eval_watches_.clear();
     last_bound_panel_ids_.clear();
+    late_sources_.clear();
+    late_panels_.clear();
     tab_source_cache_.clear();
     bound_tab_sources_.clear();
 }
@@ -796,172 +799,190 @@ void AliveHost::sync(const AliveHostFrameInput& in) {
         program_every_map[pkey] = std::max<std::int64_t>(program_every_map[pkey], ev);
     }
 
-    auto clear_bound_panels = [&]() {
-        for (const std::string& old_panel_id : last_bound_panel_ids_) {
-            freshness_.bind_panel_sources(old_panel_id, {});
-        }
-        last_bound_panel_ids_.clear();
+    // The pages that a window shows: the one of the app window, and those that only browser windows show. A panel of the
+    // app window is bound by its ID, and a panel of another page by its instrument and its ID. One source has one record
+    // for all of them, and each page has its own cursor and its own evaluations.
+    struct BoundPage {
+        const caliper_builder::PageBlueprint& page;
+        const caliper_builder::EvaluationFrame* evaluations;
+        bool live_cursor;
+        std::string prefix;
     };
+    std::vector<BoundPage> pages;
+    if (attached && frame) {
+        if (frame->blueprint)
+            pages.push_back({*frame->blueprint, frame->graph->evaluations.get(), frame->graph->cursor.live, {}});
+        for (const auto& [id, shown] : frame->pages)
+            if (shown.blueprint)
+                pages.push_back({*shown.blueprint, shown.evaluations.get(), shown.frame->cursor.live, "page:" + id + "/"});
+    }
+    const std::vector<std::string> bound_before = std::exchange(last_bound_panel_ids_, {});
+    for (const BoundPage& shown : pages)
+        for (const auto& panel : shown.page.resolved.panels)
+            if (!panel.id.empty()) last_bound_panel_ids_.push_back(shown.prefix + panel.id);
+    for (const std::string& key : bound_before)
+        if (std::find(last_bound_panel_ids_.begin(), last_bound_panel_ids_.end(), key) == last_bound_panel_ids_.end())
+            freshness_.bind_panel_sources(key, {});
 
-    const bool freshness_active = attached;
-    if (freshness_active && frame) {
+    for (const BoundPage& shown : pages) {
+        const bool app_window = shown.prefix.empty();
         const auto& history = *frame->graph;
-        if (frame->blueprint) {
-            const auto& bp = frame->blueprint->resolved;
-            for (const auto& prog : bp.programs) {
-                if (prog.id.empty() || caliper_builder::blueprint::is_piece_instance(prog)) continue;
-                const std::string pkey = "live:program." + bp.script_id(prog.id);
-                const std::int64_t bp_ev = static_cast<std::int64_t>(prog.limits.every_or_default());
-                program_every_map[pkey] = std::max<std::int64_t>(1, std::max(program_every_map[pkey], bp_ev));
+        const auto& bp = shown.page.resolved;
+        for (const auto& prog : bp.programs) {
+            if (prog.id.empty() || caliper_builder::blueprint::is_piece_instance(prog)) continue;
+            const std::string pkey = "live:program." + bp.script_id(prog.id);
+            const std::int64_t bp_ev = static_cast<std::int64_t>(prog.limits.every_or_default());
+            program_every_map[pkey] = std::max<std::int64_t>(1, std::max(program_every_map[pkey], bp_ev));
+        }
+
+        for (const auto& panel : bp.panels) {
+            const auto root_sources = collect_panel_live_sources(bp, panel);
+            if (root_sources.empty()) {
+                freshness_.bind_panel_sources(shown.prefix + panel.id, {});
+                continue;
             }
 
-            std::vector<std::string> current_panel_ids;
-            current_panel_ids.reserve(bp.panels.size());
-            for (const auto& panel : bp.panels) {
-                if (!panel.id.empty()) current_panel_ids.push_back(panel.id);
-            }
-            for (const std::string& old_panel_id : last_bound_panel_ids_) {
-                if (std::find(current_panel_ids.begin(), current_panel_ids.end(), old_panel_id) ==
-                    current_panel_ids.end()) {
-                    freshness_.bind_panel_sources(old_panel_id, {});
+            bool has_dynamic_source = false;
+            for (const auto& rs : root_sources) {
+                if (!rs.static_history_zero) {
+                    has_dynamic_source = true;
+                    break;
                 }
             }
-            last_bound_panel_ids_ = std::move(current_panel_ids);
 
-            for (const auto& panel : bp.panels) {
-                const auto root_sources = collect_panel_live_sources(bp, panel);
-                if (root_sources.empty()) {
-                    freshness_.bind_panel_sources(panel.id, {});
+            std::vector<std::string> panel_source_keys;
+            panel_source_keys.reserve(root_sources.size());
+            for (const auto& rs : root_sources) {
+                if (has_dynamic_source && rs.static_history_zero) continue;
+
+                // Roles in one owned frame can have different request eligibility.
+                const bool scoped = !rs.evaluation_role.empty();
+                const std::string source_key =
+                    scoped ? "owned:" + rs.wire_catalog_id + "/" + rs.evaluation_role : rs.wire_catalog_id;
+                SourceRhythm rhythm;
+                if (rs.is_on_demand) {
+                    rhythm.kind = SourceUpdateKind::on_demand;
+                    rhythm.declared_every = 1;
+                    const std::string eval_key = eval_lane_key_for_catalog(rs.wire_catalog_id, rs.catalog_id);
+                    const auto* flight = query_eval_in_flight(eval_key);
+                    if (!flight || !flight->id) {
+                        eval_watches_.erase(eval_key);
+                    } else {
+                        EvalRequestWatch& watch = eval_watches_[eval_key];
+                        if (watch.request_id != flight->id) {
+                            watch.request_id = flight->id;
+                            watch.requested_at_step = flight->step.value_or(control_step.value_or(kStampAbsent));
+                        } else if (watch.requested_at_step == kStampAbsent && control_step) {
+                            watch.requested_at_step = *control_step;
+                        }
+                        if (flight->updates(rs.catalog_id, rs.wire_catalog_id)) {
+                            rhythm.request_pending = true;
+                            rhythm.request_step = watch.requested_at_step;
+                        }
+                    }
+                } else {
+                    rhythm.kind = SourceUpdateKind::periodic;
+                    const auto pit = program_every_map.find(rs.wire_catalog_id);
+                    rhythm.declared_every = (pit != program_every_map.end()) ? pit->second : 1;
+                }
+                freshness_.set_source_rhythm(source_key, rhythm);
+
+                ObservedViewStamp& srec = view_stamps_[source_key];
+                if (scoped) {
+                    if (!history_matches_current_run) continue;
+                    if (shown.live_cursor) {
+                        if (!shown.evaluations) continue;
+                        const auto& lanes = shown.evaluations->lanes;
+                        const auto observation = lanes.find(rs.wire_catalog_id);
+                        if (observation == lanes.end()) continue;
+                        const auto tensor = observation->second.visible();
+                        const auto payload = tensor.storage_owner();
+                        if (payload.owner_before(srec.evaluation_payload) ||
+                            srec.evaluation_payload.owner_before(payload)) {
+                            srec.evaluation_payload = payload;
+                            const auto role = caliper_builder::read_evaluation_tensor(tensor, rs.evaluation_role);
+                            if (!role.tensor.valid() || !role.step || *role.step < 0) {
+                                srec.evaluation_id.clear();
+                                freshness_.erase(source_key);
+                            } else if (role.id != srec.evaluation_id || *role.step != srec.step) {
+                                srec.evaluation_id = role.id;
+                                srec.step = *role.step;
+                                // Catalog arrival metadata can belong to a newer, still unaccepted frame.
+                                freshness_.observe_stamp(source_key, ViewStamp{srec.step, wall_now}, wall_now);
+                            }
+                        }
+                    }
+                    panel_source_keys.push_back(source_key);
                     continue;
                 }
 
-                bool has_dynamic_source = false;
-                for (const auto& rs : root_sources) {
-                    if (!rs.static_history_zero) {
-                        has_dynamic_source = true;
-                        break;
+                // Merge StepHistory and Catalog stamps directly into the single canonical
+                // view_stamps_[source_key] entry so wire observations and blueprint queries
+                // never ping-pong or overwrite paused wall-clock shifts across frames.
+                bool canonical_changed = false;
+                // The graph has the kept steps of the instrument of the app window alone.
+                if (app_window && history_matches_current_run && shown.live_cursor) {
+                    std::optional<std::int64_t> hist_step;
+                    const auto observe = [&](const std::string& id) {
+                        const auto it = history.latest.find(id);
+                        if (it != history.latest.end() && (!hist_step || it->second > *hist_step))
+                            hist_step = it->second;
+                    };
+                    for (const auto& sid : rs.source_ids) observe(sid);
+                    if (!hist_step) observe(rs.wire_catalog_id);
+                    if (hist_step.has_value() &&
+                        (srec.step == kStampAbsent || *hist_step > srec.step)) {
+                        srec.step = *hist_step;
+                        srec.wall_ns = wall_now;
+                        canonical_changed = true;
                     }
                 }
-
-                std::vector<std::string> panel_source_keys;
-                panel_source_keys.reserve(root_sources.size());
-                for (const auto& rs : root_sources) {
-                    if (has_dynamic_source && rs.static_history_zero) continue;
-
-                    // Roles in one owned frame can have different request eligibility.
-                    const bool scoped = !rs.evaluation_role.empty();
-                    const std::string source_key =
-                        scoped ? "owned:" + rs.wire_catalog_id + "/" + rs.evaluation_role : rs.wire_catalog_id;
-                    SourceRhythm rhythm;
-                    if (rs.is_on_demand) {
-                        rhythm.kind = SourceUpdateKind::on_demand;
-                        rhythm.declared_every = 1;
-                        const std::string eval_key = eval_lane_key_for_catalog(rs.wire_catalog_id, rs.catalog_id);
-                        const auto* flight = query_eval_in_flight(eval_key);
-                        if (!flight || !flight->id) {
-                            eval_watches_.erase(eval_key);
-                        } else {
-                            EvalRequestWatch& watch = eval_watches_[eval_key];
-                            if (watch.request_id != flight->id) {
-                                watch.request_id = flight->id;
-                                watch.requested_at_step = flight->step.value_or(control_step.value_or(kStampAbsent));
-                            } else if (watch.requested_at_step == kStampAbsent && control_step) {
-                                watch.requested_at_step = *control_step;
-                            }
-                            if (flight->updates(rs.catalog_id, rs.wire_catalog_id)) {
-                                rhythm.request_pending = true;
-                                rhythm.request_step = watch.requested_at_step;
-                            }
-                        }
-                    } else {
-                        rhythm.kind = SourceUpdateKind::periodic;
-                        const auto pit = program_every_map.find(rs.wire_catalog_id);
-                        rhythm.declared_every = (pit != program_every_map.end()) ? pit->second : 1;
-                    }
-                    freshness_.set_source_rhythm(source_key, rhythm);
-
-                    ObservedViewStamp& srec = view_stamps_[source_key];
-                    if (scoped) {
-                        if (!history_matches_current_run) continue;
-                        if (history.cursor.live) {
-                            if (!history.evaluations) continue;
-                            const auto& lanes = history.evaluations->lanes;
-                            const auto observation = lanes.find(rs.wire_catalog_id);
-                            if (observation == lanes.end()) continue;
-                            const auto tensor = observation->second.visible();
-                            const auto payload = tensor.storage_owner();
-                            if (payload.owner_before(srec.evaluation_payload) ||
-                                srec.evaluation_payload.owner_before(payload)) {
-                                srec.evaluation_payload = payload;
-                                const auto role = caliper_builder::read_evaluation_tensor(tensor, rs.evaluation_role);
-                                if (!role.tensor.valid() || !role.step || *role.step < 0) {
-                                    srec.evaluation_id.clear();
-                                    freshness_.erase(source_key);
-                                } else if (role.id != srec.evaluation_id || *role.step != srec.step) {
-                                    srec.evaluation_id = role.id;
-                                    srec.step = *role.step;
-                                    // Catalog arrival metadata can belong to a newer, still unaccepted frame.
-                                    freshness_.observe_stamp(source_key, ViewStamp{srec.step, wall_now}, wall_now);
-                                }
-                            }
-                        }
-                        panel_source_keys.push_back(source_key);
-                        continue;
-                    }
-
-                    // Merge StepHistory and Catalog stamps directly into the single canonical
-                    // view_stamps_[source_key] entry so wire observations and blueprint queries
-                    // never ping-pong or overwrite paused wall-clock shifts across frames.
-                    bool canonical_changed = false;
-                    if (history_matches_current_run && history.cursor.live) {
-                        std::optional<std::int64_t> hist_step;
-                        const auto observe = [&](const std::string& id) {
-                            const auto it = history.latest.find(id);
-                            if (it != history.latest.end() && (!hist_step || it->second > *hist_step))
-                                hist_step = it->second;
-                        };
-                        for (const auto& sid : rs.source_ids) observe(sid);
-                        if (!hist_step) observe(rs.wire_catalog_id);
-                        if (hist_step.has_value() &&
-                            (srec.step == kStampAbsent || *hist_step > srec.step)) {
-                            srec.step = *hist_step;
-                            srec.wall_ns = wall_now;
+                if (srec.wall_ns == kStampAbsent) {
+                    const auto& entries = frame->catalog->entries;
+                    const auto desc = entries.find(rs.wire_catalog_id);
+                    if (desc != entries.end() && desc->second.updated_at) {
+                        if (const auto parsed_ns = parse_utc_iso8601_ns(*desc->second.updated_at)) {
+                            srec.wall_ns = *parsed_ns;
                             canonical_changed = true;
                         }
                     }
-                    if (srec.wall_ns == kStampAbsent) {
-                        const auto& entries = frame->catalog->entries;
-                        const auto desc = entries.find(rs.wire_catalog_id);
-                        if (desc != entries.end() && desc->second.updated_at) {
-                            if (const auto parsed_ns = parse_utc_iso8601_ns(*desc->second.updated_at)) {
-                                srec.wall_ns = *parsed_ns;
-                                canonical_changed = true;
-                            }
-                        }
-                        if (srec.step != kStampAbsent && srec.wall_ns == kStampAbsent) {
-                            srec.wall_ns = wall_now;
-                            canonical_changed = true;
-                        }
+                    if (srec.step != kStampAbsent && srec.wall_ns == kStampAbsent) {
+                        srec.wall_ns = wall_now;
+                        canonical_changed = true;
                     }
-                    if (canonical_changed && (srec.step != kStampAbsent || srec.wall_ns != kStampAbsent)) {
-                        freshness_.observe_stamp(source_key, ViewStamp{srec.step, srec.wall_ns}, wall_now, 1);
-                    }
-                    panel_source_keys.push_back(source_key);
                 }
-
-                freshness_.bind_panel_sources(panel.id, panel_source_keys);
+                if (canonical_changed && (srec.step != kStampAbsent || srec.wall_ns != kStampAbsent)) {
+                    freshness_.observe_stamp(source_key, ViewStamp{srec.step, srec.wall_ns}, wall_now, 1);
+                }
+                panel_source_keys.push_back(source_key);
             }
-        } else {
-            clear_bound_panels();
+
+            freshness_.bind_panel_sources(shown.prefix + panel.id, panel_source_keys);
         }
-        set_panel_header_freshness_fn(&AliveHost::query_singleton_panel_freshness);
-    } else if (freshness_active) {
-        clear_bound_panels();
-        set_panel_header_freshness_fn(&AliveHost::query_singleton_panel_freshness);
-    } else {
-        clear_bound_panels();
-        set_panel_header_freshness_fn(nullptr);
     }
+    set_panel_header_freshness_fn(attached ? &AliveHost::query_singleton_panel_freshness : nullptr);
+
+    // What the browser pages show of a late source. The app window evaluates its own panels in each draw.
+    late_panels_.clear();
+    std::map<std::string, LateSource> late;
+    if (in.session && in.session->has_browser_window())
+        for (const BoundPage& shown : pages)
+            for (const auto& panel : shown.page.resolved.panels) {
+                const std::string key = shown.prefix + panel.id;
+                const ViewFreshness vf = freshness_.evaluate(key, wall_now, run_ctx_);
+                if (!vf.is_behind || vf.step == kStampAbsent || vf.arrived_ns == kStampAbsent) continue;
+                // The distance between the two clocks moves a little in each frame, and each new value is a new version
+                // of the page. Thus data that arrived at one time keeps the first value.
+                LateSource& source = late[key];
+                if (const auto before = late_sources_.find(key);
+                    before != late_sources_.end() && before->second.arrived_ns == vf.arrived_ns)
+                    source = before->second;
+                else
+                    source = {vf.arrived_ns, std::chrono::steady_clock::now() - std::chrono::duration_cast<std::chrono::steady_clock::duration>(
+                        std::chrono::nanoseconds(std::max<std::int64_t>(0, wall_now - vf.arrived_ns)))};
+                late_panels_[shown.page.instrument][panel.id] = {vf.step, source.arrived};
+            }
+    late_sources_ = std::move(late);
 
     // 5. Agent Presence from side chat + pending command approvals.
     const std::vector<caliper_builder::PendingApproval> empty;

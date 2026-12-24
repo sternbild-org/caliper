@@ -3309,6 +3309,81 @@ bind = { y = "loss" }
     fs::remove_all(tmp);
 }
 
+TEST_CASE("AliveHost: the late panels of each browser window have the time of their data") {
+    const fs::path tmp = fresh_test_dir("alive_late_pages");
+    write_bytes(tmp / "caliper.toml", "[workspace]\ntitle = \"Late Pages\"\n");
+    for (const std::string id : {"loss", "accuracy"}) {
+        write_bytes(tmp / "instruments" / id / (id + ".caliper.toml"),
+                    "[instrument]\nid = \"ai.caliperapp." + id + "\"\nname = \"" + id +
+                        "\"\nversion = \"0.1.0\"\nsummary = \"A plot.\"\nkind = \"blueprint\"\nblueprint = \"" + id +
+                        ".blueprint.toml\"\n");
+        write_bytes(tmp / "instruments" / id / (id + ".blueprint.toml"),
+                    "caliper_blueprint = 4\n[instrument]\ntitle = \"" + id + "\"\n[[source]]\nid = \"values\"\ncatalog = \"live:" +
+                        id + "\"\nhistory = 64\n[[panel]]\nid = \"chart\"\nprimitive = \"series\"\nbind = { y = \"values\" }\n");
+    }
+    auto opened = caliper_builder::Session::open(tmp.string(), {});
+    REQUIRE_MESSAGE(opened.error.ok(), opened.error.message);
+    auto& session = *opened.session;
+    caliper_builder::CommandInvocation open;
+    open.name = "instrument.open";
+    open.args = {{"id", "loss"}};
+    open.origin = caliper_builder::CommandOrigin::ui;
+    REQUIRE(session.invoke(open).ok);
+    session.history().select_run("child");
+
+    AliveHost host;
+    AliveHostFrameInput in;
+    in.session = &session;
+    in.workspace_dir = tmp.string();
+    in.steady_now_ns = 50 * kNsPerSec;
+    in.wall_now_ns = 1'765'500'000LL * kNsPerSec;
+    in.attached = in.producer_alive = true;
+    in.live_session = in.managed_run_id = in.attached_managed_run_id = "child";
+    in.managed_run_state = in.live_run_state = "running";
+    in.live_step = 10;
+    in.live_views = {ObservedLiveView{"loss", 1, 10, 0, std::nullopt}, ObservedLiveView{"accuracy", 1, 10, 0, std::nullopt}};
+    host.sync(in);
+    in.live_step = 20;   // the data of both stays behind
+    in.wall_now_ns += 5 * kNsPerSec;
+    host.sync(in);
+    CHECK(host.panel_header_freshness("chart")->is_behind);
+    CHECK(host.late_panels().empty());   // no browser window
+
+    session.keep_browser_windows("browser");
+    caliper_builder::CommandInvocation page;
+    page.name = "page.snapshot";
+    page.args = {{"window", "w1"}, {"instrument", "accuracy"}};
+    page.origin = caliper_builder::CommandOrigin::ui;
+    page.client = page.connection = "browser";
+    REQUIRE(session.invoke(page).ok);
+    REQUIRE(session.has_browser_window());
+    session.publish_frame();
+    const auto before = std::chrono::steady_clock::now();
+    host.sync(in);
+    REQUIRE(host.late_panels().count("accuracy") == 1);
+    const auto late = host.late_panels().at("accuracy").at("chart");
+    CHECK(late.step == 10);
+    CHECK(late.arrived >= before - std::chrono::seconds(5));
+    CHECK(late.arrived <= std::chrono::steady_clock::now() - std::chrono::seconds(5));
+    // The browser can show the instrument of the app window too.
+    CHECK(host.late_panels().at("loss").at("chart").step == 10);
+    // The time of one arrival stays, thus the page gets no new frame while the data gets older.
+    in.wall_now_ns += kNsPerSec;
+    host.sync(in);
+    CHECK(host.late_panels().at("accuracy").at("chart").arrived == late.arrived);
+
+    in.live_views[1] = ObservedLiveView{"accuracy", 2, 20, 0, std::nullopt};
+    host.sync(in);
+    CHECK(host.late_panels().count("accuracy") == 0);
+    CHECK(host.late_panels().count("loss") == 1);
+    in.live_views[0] = ObservedLiveView{"loss", 2, 20, 0, std::nullopt};
+    host.sync(in);
+    CHECK(host.late_panels().empty());
+
+    opened.session.reset();
+    fs::remove_all(tmp);
+}
+
 TEST_CASE("AliveHost: Detach resets tab observations while Home preserves them") {
     AliveHost host;
     const fs::path tmp = fresh_test_dir("alive_detach_tab");

@@ -3,6 +3,7 @@
 #include <imgui.h>
 #include <imgui_internal.h>
 
+#include <chrono>
 #include <cstdint>
 #include <map>
 #include <memory>
@@ -13,6 +14,7 @@
 #include <vector>
 
 #include "runtime/ui/window_bars.h"
+#include <core/session/page_snapshot.h>
 
 #if defined(CALIPER_WITH_ALIVE) && CALIPER_WITH_ALIVE
 
@@ -134,6 +136,10 @@ public:
 
     std::optional<PanelHeaderFreshness> panel_header_freshness(std::string_view panel_id) const;
 
+    // The panels whose source is behind the run, by instrument and panel, for the pages of the browser session. Empty
+    // while no browser window shows an instrument. The frame loop gives them to the session (Session::set_late_panels).
+    const std::map<std::string, caliper_builder::LatePanels>& late_panels() const { return late_panels_; }
+
     // The run and the connection, then the agent when `with_agent` is true, for the status bar of this frame.
     std::vector<caliper_ui::StatusItem> status_items(bool with_agent);
     void draw_launch_log_overlay(const ImRect& work_area, std::map<std::string, ImRect>* items = nullptr);
@@ -150,6 +156,11 @@ private:
     struct EvalRequestWatch {
         std::uint32_t request_id = 0;
         std::int64_t requested_at_step = kStampAbsent;
+    };
+
+    struct LateSource {
+        std::int64_t arrived_ns = kStampAbsent;             // ViewFreshness::arrived_ns
+        std::chrono::steady_clock::time_point arrived{};    // the same time in the clock of the encoder of Caliper API
     };
 
     struct CachedTabSources {
@@ -186,7 +197,9 @@ private:
     std::map<std::string, ObservedViewStamp, std::less<>> view_stamps_;
     std::map<std::string, std::uint64_t, std::less<>> series_history_updates_;
     std::map<std::string, EvalRequestWatch> eval_watches_;
-    std::vector<std::string> last_bound_panel_ids_;
+    std::vector<std::string> last_bound_panel_ids_;   // the keys of the bound panels
+    std::map<std::string, LateSource> late_sources_;   // by the key of the bound panel
+    std::map<std::string, caliper_builder::LatePanels> late_panels_;
     std::map<std::tuple<std::string, std::string, std::string>, CachedTabSources> tab_source_cache_;
     std::map<std::string, std::vector<std::string>> bound_tab_sources_;
 };
@@ -197,6 +210,7 @@ void set_host_build_mode(bool build_mode);
 std::vector<caliper_ui::StatusItem> host_alive_status_items(bool with_agent);
 void draw_host_launch_log_overlay(const ImRect& work_area, std::map<std::string, ImRect>* items = nullptr);
 TabActivity host_tab_activity(std::string_view tab_id);
+inline const std::map<std::string, caliper_builder::LatePanels>& host_late_panels() { return alive_host().late_panels(); }
 
 }  // namespace caliper_alive
 
@@ -213,6 +227,7 @@ inline void set_host_build_mode(bool) {}
 inline std::vector<caliper_ui::StatusItem> host_alive_status_items(bool) { return {}; }
 inline void draw_host_launch_log_overlay(const ImRect&, std::map<std::string, ImRect>* = nullptr) {}
 inline TabActivity host_tab_activity(std::string_view) { return {}; }
+inline std::map<std::string, caliper_builder::LatePanels> host_late_panels() { return {}; }
 
 }  // namespace caliper_alive
 

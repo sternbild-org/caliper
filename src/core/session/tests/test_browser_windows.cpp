@@ -292,6 +292,35 @@ TEST_CASE("browser window: a window of the person gets the project and follows i
     CHECK(b.read({{"window", "w1"}, {"instrument", "loss"}}).tabs_version == page.tabs_version);
 }
 
+TEST_CASE("browser window: a window of the person gets the step and the age of its late data") {
+    Browser b("browser-window-late");
+    EvalRun run;
+    b.s->set_run_control(&run);
+    const PageSnapshot fresh = b.read({{"window", "w1"}, {"instrument", "loss"}});
+    CHECK(fresh.frame->late.empty());
+
+    const auto arrived = std::chrono::steady_clock::now() - std::chrono::seconds(5);
+    b.s->set_late_panels({{"loss", {{"chart", {12, arrived}}}}, {"scores", {{"chart", {40, arrived}}}}});
+    const PageSnapshot late = b.read({{"window", "w1"}, {"instrument", "loss"}});
+    CHECK(late.frame_version != fresh.frame_version);
+    REQUIRE(late.frame->late.size() == 1);   // the late panels of its own instrument alone
+    CHECK(late.frame->late.at("chart").step == 12);
+    CHECK(late.frame->late.at("chart").arrived >= arrived);
+    // The age is of the answer. A reader adds the time since the answer.
+    const json answer = command_result_value(b.request({{"window", "w1"}, {"instrument", "loss"}}));
+    CHECK(answer["frame"]["late"]["chart"]["age_ms"].get<std::int64_t>() >= 5000);
+    // Time alone makes no new frame.
+    b.s->set_late_panels({{"loss", {{"chart", {12, arrived}}}}});
+    CHECK(b.read({{"window", "w1"}, {"instrument", "loss"}}).frame_version == late.frame_version);
+
+    const json linked = command_result_value(b.request({{"instrument", "loss"}}, CommandOrigin::viewer));
+    REQUIRE(linked["frame"].is_object());
+    CHECK_FALSE(linked["frame"].contains("late"));
+
+    b.s->set_late_panels({});
+    CHECK(b.read({{"window", "w1"}, {"instrument", "loss"}}).frame->late.empty());
+}
+
 TEST_CASE("browser window: two windows with one instrument share its state") {
     Browser b("browser-window-shared");
     b.read({{"window", "w1"}, {"instrument", "scores"}});
