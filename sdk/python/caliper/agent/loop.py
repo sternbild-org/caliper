@@ -222,6 +222,10 @@ class AcpSink:
         self.started_calls: dict[str, str] = {}   # tool call id -> tool name, as shown in the pane
         self.open_calls: set[str] = set()         # shown and not yet completed or failed
         self.shown = False                        # whether this request has shown anything
+        self.reply_text = False                   # whether this turn sent reply text
+
+    def begin_request(self) -> None:
+        self.shown = False
 
     def update(self, update: dict) -> None:
         self._conn.notify("session/update", {"sessionId": self._sid, "update": update})
@@ -250,7 +254,7 @@ class AcpSink:
         self.shown = True
         self.started_calls[call_id] = name
         self.open_calls.add(call_id)
-        update = {"sessionUpdate": "tool_call", "toolCallId": call_id, "title": name, "name": name,
+        update: dict = {"sessionUpdate": "tool_call", "toolCallId": call_id, "title": name, "name": name,
                   "kind": "other", "status": "pending"}
         if command:
             update["_meta"] = {"caliper": {"command": command}}
@@ -270,6 +274,38 @@ class AcpSink:
     def fail_open_calls(self, reason: str, keep: set[str] | None = None) -> None:
         for call_id in sorted(self.open_calls - (keep or set())):
             self.finish(call_id, "failed", [text_content(reason)])
+
+    def on_model_event(self, event: Any, tools: dict[str, ToolSpec]) -> None:
+        if isinstance(event, PartStartEvent):
+            part = event.part
+            if isinstance(part, TextPart):
+                if part.content:
+                    self.reply_text = True
+                    self.message(part.content)
+            elif isinstance(part, ThinkingPart):
+                if part.content:
+                    self.thought(part.content)
+            elif isinstance(part, ToolCallPart):
+                spec = tools.get(part.tool_name)
+                self.tool_started(part.tool_call_id, part.tool_name, spec.command.name if spec is not None else "")
+            elif isinstance(part, CompactionPart):
+                self.status("compaction", "The earlier conversation was summarized to make room.")
+        elif isinstance(event, PartDeltaEvent):
+            delta = event.delta
+            if isinstance(delta, TextPartDelta) and delta.content_delta:
+                self.reply_text = True
+                self.message(delta.content_delta)
+            elif isinstance(delta, ThinkingPartDelta) and delta.content_delta:
+                self.thought(delta.content_delta)
+
+    def on_tool_event(self, event: Any) -> None:
+        if isinstance(event, FunctionToolResultEvent):
+            part = event.part
+            if part.tool_call_id in self.open_calls:
+                # A call that never reached the toolset: an unknown tool, or an
+                # input that is not a JSON object.
+                text = part.model_response_str(wrap_if_error=False)
+                self.finish(part.tool_call_id, "failed", [text_content(_pane_text(scrub(text)))])
 
 
 def text_content(text: str) -> dict:
@@ -334,7 +370,6 @@ class TurnRunner:
         self.widget_edit_names: list[str] = []   # the commands of those edits, in order
         self.handoff_info: dict | None = None
         self.limit_reached = False
-        self._reply_text = False   # the turn sent the pane a reply's text
 
     # ---- cancellation ------------------------------------------------------------------------------
 
@@ -387,10 +422,10 @@ class TurnRunner:
                     run.cancel()
                 async for node in run:
                     if Agent.is_model_request_node(node):
-                        self._sink.shown = False
+                        self._sink.begin_request()
                         async with node.stream(run.ctx) as stream:
                             async for event in stream:
-                                self._on_model_event(event)
+                                self._sink.on_model_event(event, self._tools)
                     elif Agent.is_call_tools_node(node):
                         stop = self._on_reply(node.model_response, model_id)
                         if stop == "refusal":
@@ -402,7 +437,7 @@ class TurnRunner:
                             return "max_tokens"
                         async with node.stream(run.ctx) as tool_stream:
                             async for event in tool_stream:
-                                self._on_tool_event(event)
+                                self._sink.on_tool_event(event)
                         if self.handoff_info is not None:
                             break  # the request goes to the side chat; no further request
                 messages = run.all_messages()
@@ -432,7 +467,7 @@ class TurnRunner:
                 self._sink.status("limit", text, max_requests=s.widget_max_requests,
                                   max_tool_calls=WIDGET_MAX_TOOL_CALLS, edits=list(self.widget_edit_names),
                                   next=pending[0] if pending else None)
-                self._sink.message(("\n\n" if self._sink_has_text() else "") + text)
+                self._sink.message(("\n\n" if self._sink.reply_text else "") + text)
             else:
                 self._sink.status("limit", f"The turn stopped after {MAX_REQUESTS_PER_TURN} model requests.")
             return "max_turn_requests"
@@ -477,9 +512,6 @@ class TurnRunner:
                                                     "Not run: the turn failed.")
         self._sink.fail_open_calls("Not run: the turn failed.")
 
-    def _sink_has_text(self) -> bool:
-        return self._reply_text
-
     def check_context(self, request_context: Any) -> None:
         """Raises ContextFull when the request would not fit the context length the server was asked for."""
         s = self.session
@@ -508,30 +540,6 @@ class TurnRunner:
 
     # ---- model events -----------------------------------------------------------------------------
 
-    def _on_model_event(self, event: Any) -> None:
-        sink = self._sink
-        if isinstance(event, PartStartEvent):
-            part = event.part
-            if isinstance(part, TextPart):
-                if part.content:
-                    self._reply_text = True
-                    sink.message(part.content)
-            elif isinstance(part, ThinkingPart):
-                if part.content:
-                    sink.thought(part.content)
-            elif isinstance(part, ToolCallPart):
-                spec = self._tools.get(part.tool_name)
-                sink.tool_started(part.tool_call_id, part.tool_name, spec.command.name if spec is not None else "")
-            elif isinstance(part, CompactionPart):
-                sink.status("compaction", "The earlier conversation was summarized to make room.")
-        elif isinstance(event, PartDeltaEvent):
-            delta = event.delta
-            if isinstance(delta, TextPartDelta) and delta.content_delta:
-                self._reply_text = True
-                sink.message(delta.content_delta)
-            elif isinstance(delta, ThinkingPartDelta) and delta.content_delta:
-                sink.thought(delta.content_delta)
-
     def _on_reply(self, response: ModelResponse, model_id: str) -> str | None:
         """Accounts for a finished reply and says whether the turn stops before its tools."""
         input_tokens = self.usage.record(response, model_id, self._usage_log, self.session.id, self.session.turns)
@@ -549,15 +557,6 @@ class TurnRunner:
             self._sink.fail_open_calls("Not run: the reply was cut off at the output limit.")
             return "max_tokens"
         return None
-
-    def _on_tool_event(self, event: Any) -> None:
-        if isinstance(event, FunctionToolResultEvent):
-            part = event.part
-            if part.tool_call_id in self._sink.open_calls:
-                # A call that never reached the toolset: an unknown tool, or an
-                # input that is not a JSON object.
-                text = part.model_response_str(wrap_if_error=False)
-                self._sink.finish(part.tool_call_id, "failed", [text_content(_pane_text(scrub(text)))])
 
     # ---- retries -----------------------------------------------------------------------------------
 
