@@ -9377,6 +9377,29 @@ return {
         end)
     end,
 }
+TEST_CASE("ui.disabled dims a segmented control as each other control") {
+    const auto draw = [](const std::string& disabled) {
+        return draw_disabled_button(R"luau(
+--!strict
+return {
+    draw = function(_ctx: UiContext): ()
+        ui.disabled()luau" + disabled + R"luau(, function(): ()
+            local _i, _c = ui.segmented("##tool", 1, { "Draw", "Erase" })
+        end)
+    end,
+}
+)luau", false, false);
+    };
+    const caliper_ui::UiLookColors look = caliper_ui::sternbild_ui_look();
+    const DisabledDraw enabled = draw("false"), disabled = draw("true");
+    CHECK_FALSE(enabled.error_card);
+    CHECK_FALSE(disabled.error_card);
+    for (const ImU32 ink : {look.text, look.ground, look.plate}) {
+        CHECK(enabled.colors.count(ink) > 0);
+        CHECK(disabled.colors.count(ink) == 0);
+    }
+}
+
 )luau";
     const DisabledDraw out = draw_disabled_button(src, true, false);
     CHECK(out.error_card);
