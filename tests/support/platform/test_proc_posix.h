@@ -63,6 +63,29 @@ auto end_process(Process& process) {
     return status;
 }
 
+// Reads one line of a process that keeps running, without its newline. macOS does not always report
+// the end of the file to the reader of a named pipe after the writer closes it, thus the newline
+// ends the read. The end of the file also ends it: a writer that exits early gives a short line.
+inline std::string read_line(int input) {
+    std::string line;
+    char c = 0;
+    for (;;) {
+        const ssize_t n = ::read(input, &c, 1);
+        if (n < 0 && errno == EINTR) continue;
+        if (n <= 0 || c == '\n') return line;
+        line += c;
+    }
+}
+
+// The same for the named pipe at `path`: opens it, reads one line and closes it.
+inline std::string read_line(const std::string& path) {
+    const int input = ::open(path.c_str(), O_RDONLY | O_CLOEXEC);
+    if (input < 0) return {};
+    std::string line = read_line(input);
+    ::close(input);
+    return line;
+}
+
 }  // namespace caliper_test
 
 struct Proc {

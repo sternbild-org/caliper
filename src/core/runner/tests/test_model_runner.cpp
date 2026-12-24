@@ -847,7 +847,7 @@ TEST_CASE("runner: a script that ends with another code than 0 during a stop fai
            "quit_file = os.path.join(run_dir, 'quit')\nos.mkfifo(quit_file)\n"
            "with open(os.path.join(run_dir, 'link.tmp'), 'w') as f:\n    f.write(server.url)\n"
            "os.replace(os.path.join(run_dir, 'link.tmp'), os.environ['" << caliper_env::kRunLinkFile << "'])\n"
-           "with open(quit_file) as f:\n    f.read()\n"
+           "with open(quit_file) as f:\n    f.readline()\n"
            "sys.exit(3)\n";
     cr::ModelRunner& runner = t.runner;
     for (const std::string id : {"quits", "ignores"}) {
@@ -864,7 +864,7 @@ TEST_CASE("runner: a script that ends with another code than 0 during a stop fai
     cb::RunEntry stopped;
     REQUIRE(!runner.stop("quits", 60, &stopped));
     CHECK(stopped.stopping);
-    std::ofstream(t.w.ws + "/runs/quits/quit") << "now";
+    std::ofstream(t.w.ws + "/runs/quits/quit") << "now\n";
     REQUIRE(runner.wait_for(state_is("quits", "failed")));
     // The runner ends a script that reaches no checkpoint after the limit: a stop, not a failure.
     REQUIRE(!runner.stop("ignores", 1, &stopped));

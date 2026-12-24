@@ -103,12 +103,12 @@ TEST_CASE("a host killed during a checkpoint restores the last complete document
         Host host(ws, root + "/api", barrier);
         checkpoint = read_text(manifest);
         REQUIRE(json::parse(checkpoint).at("undo").size() == 1);
-        // The checkpoint barrier writes one byte before the writer can rename the manifest.
+        // The checkpoint barrier writes one line before the writer can rename the manifest.
         REQUIRE(::mkfifo((barrier + ".ready").c_str(), 0600) == 0);
         REQUIRE(::mkfifo((barrier + ".resume").c_str(), 0600) == 0);
         write_text(barrier, "armed");
         host.ok_call("source.add", {{"id", "rows"}, {"sql", "SELECT 1"}});
-        REQUIRE(read_text(barrier + ".ready") == "1");
+        REQUIRE(caliper_test::read_line(barrier + ".ready") == "1");
         host.ok_call("source.add", {{"id", "other"}, {"sql", "SELECT 2"}});
         CHECK(read_text(manifest) == checkpoint);
         REQUIRE(::kill(static_cast<pid_t>(host.process->pid()), SIGKILL) == 0);

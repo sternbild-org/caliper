@@ -194,7 +194,7 @@ if pid_file:
         raise SystemExit(0)
     signal.signal(signal.SIGTERM, stop)
     with open(pid_file, "w") as out:
-        out.write(str(os.getpid()))
+        out.write(f"{os.getpid()}\n")
     signal.pause()
 gate = os.environ.get("FAKE_PROBE_GATE", "")
 deadline = time.monotonic() + 600
@@ -1376,7 +1376,7 @@ TEST_CASE("agent settings: shutdown asks the feature install to stop") {
     REQUIRE(s.has_python_features());
 
     REQUIRE(s.install_feature("torch"));
-    const long pid = std::stol(read_text(pid_file.string()));
+    const long pid = std::stol(caliper_test::read_line(pid_file.string()));
     REQUIRE(alive(pid));
     s.shutdown();
     CHECK_FALSE(s.features_busy());
@@ -2238,7 +2238,7 @@ TEST_CASE("agent settings: shutdown asks the demo subprocess to stop") {
     REQUIRE(s.has_demos());
 
     REQUIRE(s.install_demo("fixture-ext"));
-    const long pid = std::stol(read_text(pid_file.string()));
+    const long pid = std::stol(caliper_test::read_line(pid_file.string()));
     REQUIRE(alive(pid));
     s.shutdown();
     CHECK_FALSE(s.demos_busy());
@@ -2609,7 +2609,7 @@ TEST_CASE("agent settings: the probe's child ends when the app shuts the setting
         s->set_model("local-model");
         s->probe(true);
         REQUIRE(s->busy());
-        const long pid = std::stol(read_text(pid_file));
+        const long pid = std::stol(caliper_test::read_line(pid_file));
         REQUIRE(alive(pid));
         if (destroy) s.reset();
         else s->shutdown();
