@@ -25405,7 +25405,7 @@
                 "type": "string"
               },
               "name": {
-                "description": "The name of the instrument, empty while the question waits for a running command.",
+                "description": "The name of the instrument, empty while the question waits for the workspace to open.",
                 "type": "string"
               },
               "state": {

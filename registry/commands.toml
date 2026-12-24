@@ -3937,7 +3937,7 @@ result = '''
       "description": "The question about the unsaved changes of the open instrument, which waits for the person. It is absent without a question.",
       "properties": {
         "id": {"type": "string", "description": "The identity of the question, which app.decide_save takes."},
-        "name": {"type": "string", "description": "The name of the instrument, empty while the question waits for a running command."},
+        "name": {"type": "string", "description": "The name of the instrument, empty while the question waits for the workspace to open."},
         "state": {"type": "string", "enum": ["waiting", "asking", "saving", "naming"], "description": "waiting: a command runs. asking: the question waits for its answer. saving: the save runs. naming: the app window asks for the name of the instrument."},
         "copy": {"type": "boolean", "description": "True when the instrument is a bundled original, thus Save makes a copy."},
         "error": {"type": "string", "description": "Why the last save failed."}}},

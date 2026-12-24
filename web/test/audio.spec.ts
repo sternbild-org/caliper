@@ -10,7 +10,7 @@ import { test, expect, type Page } from '@playwright/test';
 import fs from 'node:fs';
 import path from 'node:path';
 import { f32, mockApp, ORIGIN, PAGE_CANVAS, pageState, panelData, snapshot, tensorSlot, TOKEN, VIEWS_FILES, WASM,
-  type Json, type MockApp } from './blueprint-mock.js';
+  waitForBlueprintDraw, type Json, type MockApp } from './blueprint-mock.js';
 import { attachUiPiece, stateDeclarations } from './ui-snapshot.js';
 import { appSideMissing, installAudioContextCounter } from '../../tests/support/browser/util.js';
 
@@ -131,7 +131,9 @@ return {
         local avail_w, _avail_h = ui.avail_size()
         local cw: number = math.max(360.0, avail_w)
         local ch: number = 180.0
-        local _inp = canvas.begin("speech_timeline", cw, ch)
+        local inp = canvas.begin("speech_timeline", cw, ch)
+        state.set("timeline_hovered", inp.hovered)
+        if inp.hovered then state.set("timeline_x", inp.x) end
         canvas.rect_filled(0.0, 0.0, cw, ch, theme.deep)
 
         local track_x0: number = 24.0
@@ -154,6 +156,7 @@ return {
             max_x = track_x1,
             radius = 24.0,
         })
+        state.set("seeking", drag.active)
         if drag.changed and dur > 0.0 then
             local target_frac: number = math.clamp((next_x - track_x0) / track_w, 0.0, 1.0)
             audio.seek(target_frac * dur)
@@ -393,7 +396,7 @@ async function canvasOrigin(page: Page): Promise<{ left: number; top: number }> 
   return { left: r.x, top: r.y };
 }
 
-async function pacedButtonClick(page: Page, panelId: string, label: string): Promise<UiStats> {
+async function clickButton(page: Page, panelId: string, label: string): Promise<void> {
   const before = await waitUiStats(
     page,
     panelId,
@@ -404,12 +407,8 @@ async function pacedButtonClick(page: Page, panelId: string, label: string): Pro
   const x = box.left + btn.rect[0] + btn.rect[2] * 0.5;
   const y = box.top + btn.rect[1] + btn.rect[3] * 0.5;
 
-  await page.mouse.move(x, y);
-  const hovered = await waitUiStats(page, panelId, (s) => s.frames > before.frames);
-  await page.mouse.down();
-  const pressed = await waitUiStats(page, panelId, (s) => s.frames > hovered.frames);
-  await page.mouse.up();
-  return waitUiStats(page, panelId, (s) => s.frames > pressed.frames);
+  // The caller waits for the action of the button. A held draw can finish with the old input.
+  await page.mouse.click(x, y);
 }
 
 test.describe('browser WebAudio playback and Luau audio bridge', () => {
@@ -527,14 +526,7 @@ end }
     expect(stop).toBeDefined();
     const [x, y, w, h] = stop!.rect;
     const box = await canvasOrigin(page);
-    const nextFrame = () => page.evaluate(() => new Promise<void>((done) => {
-      requestAnimationFrame(() => requestAnimationFrame(() => done()));
-    }));
-    await page.mouse.move(box.left + x + w / 2, box.top + y + h / 2);
-    await nextFrame();
-    await page.mouse.down();
-    await nextFrame();
-    await page.mouse.up();
+    await page.mouse.click(box.left + x + w / 2, box.top + y + h / 2);
     await waitUiStats(page, 'speech', (s) => s.state === 'stopped');
     expect(await position()).toBe(0.25);
   });
@@ -587,18 +579,18 @@ end }
     await expect.poll(() => harness.audioRequests.length, { timeout: 0 }).toBe(1);
     const facts = () => page.evaluate(() => {
       const { audio, page } = (window as any).caliperBlueprint.debugState();
-      return { playing: audio.playing, latest: page.cursor.latest, pending: page.snapshotPending, frames: page.frames };
+      return { playing: audio.playing, latest: page.cursor.latest, pending: page.snapshotPending };
     });
     // The page gives a new snapshot to its player after the next draw.
     const drawn = async () => {
-      const { frames } = await facts();
-      await expect.poll(async () => (await facts()).frames, { timeout: 0 }).toBeGreaterThan(frames + 1);
+      // The first reply deliberately leaves the snapshot for the pinned cursor pending.
+      await waitForBlueprintDraw(page, { allowPending: true });
       return facts();
     };
 
     holding = true;
     const live = await next();   // a request from before Play
-    await pacedButtonClick(page, 'speech', 'Play');
+    await clickButton(page, 'speech', 'Play');
     await expect.poll(async () => (await facts()).playing, { timeout: 0 }).toBe(true);
     harness.setAvailableSteps([1, 2]);
     live();
@@ -651,7 +643,7 @@ end }
       panelId: 'speech',
       script: SPEECH_STAGE_SCRIPT,
       states: { audio_playing: false, audio_pos: 0, audio_duration: 0, audio_rate: 0, audio_channels: 0,
-        cursor_live: true, cursor_step: 0 },
+        cursor_live: true, cursor_step: 0, timeline_hovered: false, timeline_x: -1, seeking: false },
       sessionAudio: true,
       clips: [clip1, clip2],
       initialSteps: [1],
@@ -697,7 +689,7 @@ end }
     expect(await contexts.count()).toBe(1);
 
     // 2. Click Play with a real pointer click: audio.playing() == true, live cursor pins, playhead advances monotonically.
-    await pacedButtonClick(page, 'speech', 'Play');
+    await clickButton(page, 'speech', 'Play');
 
     const playing1 = await waitUiStats(
       page,
@@ -728,7 +720,7 @@ end }
     expect(playing2.stateValues.cursor_step).toBe(1);
 
     // 3. Pause holds playhead steady, then intra-clip canvas.drag seek jumps audio.position() to target timestamp.
-    await pacedButtonClick(page, 'speech', 'Pause');
+    await clickButton(page, 'speech', 'Pause');
     const paused = await waitUiStats(
       page,
       'speech',
@@ -736,14 +728,9 @@ end }
     );
     const pausedPos = Number(paused.stateValues.audio_pos);
     expect(pausedPos).toBeGreaterThan(0.02);
-    // A held draw exposes only Stop. Read the timeline from a complete frame.
-    const steady = await waitUiStats(page, 'speech',
-      (s) => s.state === 'ready' && s.frames >= paused.frames + 3);
-    expect(steady.stateValues.audio_playing).toBe(false);
-    expect(Math.abs(Number(steady.stateValues.audio_pos) - pausedPos)).toBeLessThan(1e-4);
 
     // Drag the time_cursor handle to 60% of the 3.0 s clip (~1.80 s).
-    const tl = steady.widgets.find((w) => w.kind === 'canvas' && w.label === 'speech_timeline');
+    const tl = paused.widgets.find((w) => w.kind === 'canvas' && w.label === 'speech_timeline');
     expect(tl, 'speech_timeline canvas widget reported').toBeDefined();
     const box = await canvasOrigin(page);
     // The script draws the track in units of the draw.
@@ -758,21 +745,27 @@ end }
     const dragY = box.top + tl!.rect[1] + trackY;
 
     await page.mouse.move(startX, dragY);
-    const f0 = await waitUiStats(page, 'speech', (s) => s.frames > steady.frames);
+    // The move from Pause to the timeline gives a separate reading before any seek.
+    const steady = await waitUiStats(page, 'speech', (s) => s.state === 'ready' && s.stateValues.timeline_hovered === true);
+    expect(steady.stateValues.audio_playing).toBe(false);
+    expect(Math.abs(Number(steady.stateValues.audio_pos) - pausedPos)).toBeLessThan(1e-4);
     await page.mouse.down();
-    const f1 = await waitUiStats(page, 'speech', (s) => s.frames > f0.frames);
+    await waitUiStats(page, 'speech', (s) => s.stateValues.seeking === true);
     await page.mouse.move(targetX, dragY, { steps: 6 });
-    const f2 = await waitUiStats(page, 'speech', (s) => s.frames > f1.frames + 1);
+    // Dear ImGui floors mouse coordinates to whole pixels before the canvas reads them in units of the draw.
+    const targetPx = Math.floor(targetX - box.left) - tl!.rect[0];
+    await waitUiStats(page, 'speech', (s) =>
+      s.stateValues.seeking === true && Math.abs(Number(s.stateValues.timeline_x) * unit - targetPx) < 0.5);
     await page.mouse.up();
     const afterDrag = await waitUiStats(
       page,
       'speech',
-      (s) => s.frames > f2.frames && Math.abs(Number(s.stateValues.audio_pos) - 1.8) < 0.25,
+      (s) => s.stateValues.seeking === false && Math.abs(Number(s.stateValues.audio_pos) - 1.8) < 0.25,
     );
     expect(Math.abs(Number(afterDrag.stateValues.audio_pos) - 1.8)).toBeLessThan(0.25);
 
     // Resume playback from scrubbed timestamp, then switch outer step cursor to Step 2.
-    await pacedButtonClick(page, 'speech', 'Play');
+    await clickButton(page, 'speech', 'Play');
     await waitUiStats(
       page,
       'speech',
@@ -780,7 +773,7 @@ end }
     );
 
     // 4. Step cursor change (step 1 -> step 2) fetches /v0/audio?step=2, pauses playback, and resets playhead to 0.0.
-    await pacedButtonClick(page, 'speech', 'Step 2');
+    await clickButton(page, 'speech', 'Step 2');
     const atStep2 = await waitUiStats(
       page,
       'speech',

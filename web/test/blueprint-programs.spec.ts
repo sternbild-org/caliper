@@ -400,6 +400,7 @@ test('removing the last program clears its draw and resources on the shared canv
     };
   }).toEqual({ version: 'removed-program', digitsDraw: false, digitsLabels: 0, digitsFrames: 0, samplesDraw: 'running' });
   await expect(page.locator('canvas')).toBeVisible();
+  await waitForBlueprintDraw(page, { versions: { blueprint: fixture.version, frame: fixture.frameVersion } });
   const empty = await pixels(page, 'digits', undefined, false);
   try {
     expect(await empty.evaluate((image) => {
@@ -709,14 +710,15 @@ async function expectCursor(
   { after, playing = false, shownStep = null }: { after?: number; playing?: boolean; shownStep?: number | null } = {},
 ): Promise<Json> {
   // The scene can advance while a suspended piece exposes only Stop. All panels must publish together.
-  const { page: state } = await waitForBlueprintDraw(page, { pieces: panels, after });
+  const label = cursorLabel(step, live, playing);
+  const { page: state } = await waitForBlueprintDraw(page, { pieces: panels, label, after });
   // The probe draws the resource at the cursor. Each script labels that same cursor.
   expect(state.cursor).toMatchObject({ step, live, playing });
   expect(state.programs.find((program: Json) => program.id === 'probe')?.draw?.resource_step).toBe(step);
   for (const id of panels) {
     expect(state.uiPieces[id]).toMatchObject({ shownStep, errorCard: false });
     expect(state.uiPieces[id].widgets).toEqual(expect.arrayContaining([
-      expect.objectContaining({ label: cursorLabel(step, live, playing) }),
+      expect.objectContaining({ label }),
     ]));
   }
   return state;
@@ -765,9 +767,10 @@ return { draw = draw }
   await readyPrograms(page, ['probe'], ['ctrl']);
 
   // Initial: red * 0.5 => (~128, 0, 0).
-  await expect.poll(async () => sampleSceneRgb(page, 'view', 0.25, 0.5))
-    .toEqual([expect.any(Number), expect.any(Number), expect.any(Number)]);
+  const initial = await waitForBlueprintDraw(page, { pieces: ['ctrl'] });
+  expect(initial.page.programs.find((p: Json) => p.id === 'probe').params).toMatchObject({ gain: 0.5, invert: 0 });
   const rgb0 = await sampleSceneRgb(page, 'view', 0.25, 0.5);
+  expect(rgb0).toEqual([expect.any(Number), expect.any(Number), expect.any(Number)]);
   expect(rgb0[0]).toBeGreaterThan(100);
   expect(rgb0[0]).toBeLessThan(160);
   expect(rgb0[1]).toBeLessThan(15);

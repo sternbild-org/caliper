@@ -79,19 +79,17 @@ export async function pageStats(page: Page): Promise<Json> {
   return inUnits(await page.evaluate(() => JSON.parse(((globalThis as any).M.caliperStats ?? {}).page ?? '{}')));
 }
 
-/** Waits until the module has drawn `n` more frames. */
-export async function moreFrames(page: Page, n: number): Promise<void> {
-  const start = await page.evaluate(() => ((globalThis as any).M.caliperStats ?? {}).frames ?? 0);
-  await page.waitForFunction(([s, k]) => (((globalThis as any).M.caliperStats ?? {}).frames ?? 0) >= s + k, [start, n]);
-}
-
 /**
  * Sizes the canvas so that the instrument's area is `w` by `h` units: the bars keep their heights. The app tools draw one
  * pixel for each unit. The page draws at the default Interface Size of the app, thus the display gets the density that
  * gives the canvas one pixel for each unit too.
  */
 export async function sizeArea(page: Page, w: number, h: number): Promise<void> {
-  await moreFrames(page, 2);
+  await page.waitForFunction(() => {
+    const stats = (globalThis as any).M.caliperStats;
+    const s = JSON.parse(stats?.page ?? '{}');
+    return s.framesApplied > 0 && s.area?.[3] > 0;
+  });
   const { unit, area } = await pageStats(page);
   const box = await page.locator('#c').boundingBox();
   const bars = (box?.height ?? 0) / unit - area[3];
@@ -106,8 +104,10 @@ export async function sizeArea(page: Page, w: number, h: number): Promise<void> 
 
 type Draws = Record<string, { step: number; draws: number; instances: number }>;
 
-/** Read the pixels and diagnostics from the same published draw: the next one, or the next one that has the target. */
-export async function capturePageFrame(page: Page, target: { draws: Draws } | { panel: string } | null, width: number, height: number) {
+/** Read the pixels and diagnostics from the same published draw. */
+export async function capturePageFrame(
+  page: Page, target: { draws: Draws } | { panel: string } | { covered: boolean }, width: number, height: number,
+) {
   const shot = await page.evaluate(({ target, width, height }) => new Promise<{ pixels: string; stats: Json }>((resolve, reject) => {
     const stats = (globalThis as any).M.caliperStats;
     const source = document.querySelector<HTMLCanvasElement>('#c')!;
@@ -133,8 +133,8 @@ export async function capturePageFrame(page: Page, target: { draws: Draws } | { 
         const frame = last.frames as number;
         if (frame === previousFrame) return;
         let matched: boolean;
-        if (!target) {
-          matched = true;
+        if ('covered' in target) {
+          matched = last.covered === target.covered;
         } else if ('panel' in target) {
           // A held draw reuses the picture but does not issue new widget or canvas calls.
           const piece = last.uiPieces?.[target.panel];

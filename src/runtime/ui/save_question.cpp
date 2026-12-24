@@ -38,8 +38,8 @@ std::optional<SaveAnswer> draw_content(const SaveQuestion& question, BarItems* i
     const auto pressed = [](ImGuiKey key) { return ImGui::IsKeyPressed(key, false); };
     std::optional<SaveAnswer> answer;
     if (question.state == SaveQuestion::State::waiting) {
-        // The app cannot read the open instrument while a command runs. Cancel drops the action that asks.
-        line("Waiting for the running command");
+        // The app cannot read the open instrument before the workspace is open. Cancel drops the action that asks.
+        line("Waiting for the workspace to open");
         if (placed("save:cancel", sternbild::key_button("Esc", "Cancel")) || pressed(ImGuiKey_Escape)) answer = SaveAnswer::cancel;
         return answer;
     }

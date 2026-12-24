@@ -252,7 +252,7 @@ async function waitUiStats(
   page: Page,
   panelId: string,
   opts: {
-    minFrames: number;
+    minFrames?: number;
     expectState?: string;
     expectErrorCard?: boolean;
     expectCodes?: string[];
@@ -270,14 +270,14 @@ async function waitUiStats(
         const ui: UiStats | undefined = facts?.uiPieces?.[panelId as string];
         if (!ui) return false;
         const o = opts as {
-          minFrames: number;
+          minFrames?: number;
           expectState?: string;
           expectErrorCard?: boolean;
           expectCodes?: string[];
           expectClicks?: number;
           expectStates?: Record<string, unknown>;
         };
-        if (Number(ui.frames ?? 0) < o.minFrames) return false;
+        if (o.minFrames !== undefined && Number(ui.frames ?? 0) < o.minFrames) return false;
         if (o.expectState !== undefined && ui.state !== o.expectState) return false;
         if (o.expectErrorCard !== undefined && Boolean(ui.errorCard) !== o.expectErrorCard) return false;
         if (o.expectCodes !== undefined && !o.expectCodes.includes(ui.code)) return false;
@@ -302,29 +302,6 @@ async function waitUiStats(
     const diag = await page.evaluate(() => (window as any).caliperBlueprint?.debugState?.() ?? null).catch(() => null);
     throw new Error(`${e}; state=${JSON.stringify(diag)?.slice(0, 3000)}; console=${consoleLines.slice(-20).join(' | ')}`);
   }
-}
-
-async function pacedClick(
-  page: Page,
-  panelId: string,
-  x: number,
-  y: number,
-  consoleLines: string[],
-  opts?: { shift?: boolean },
-): Promise<UiStats> {
-  const cur = await waitUiStats(page, panelId, { minFrames: 1, expectErrorCard: false }, consoleLines);
-  await page.mouse.move(x, y);
-  const hovered = await waitUiStats(page, panelId, { minFrames: cur.frames + 1, expectErrorCard: false }, consoleLines);
-  if (opts?.shift) await page.keyboard.down('Shift');
-  await page.mouse.down();
-  const pressed = await waitUiStats(page, panelId, { minFrames: hovered.frames + 1, expectErrorCard: false }, consoleLines);
-  await page.mouse.up();
-  const released = await waitUiStats(page, panelId, { minFrames: pressed.frames + 1, expectErrorCard: false }, consoleLines);
-  if (opts?.shift) {
-    await page.keyboard.up('Shift');
-    return waitUiStats(page, panelId, { minFrames: released.frames + 1, expectErrorCard: false }, consoleLines);
-  }
-  return released;
 }
 
 test.describe('Session UI Pieces', () => {
@@ -511,8 +488,10 @@ end }`;
     expect(swapped.states.drawn_step).toBe(2);
     expect(swapped.partialFrame).toBe(false);
     sources[1].step = 2;
+    // Only this reply carries the left tensor for step 2. The ready count and shown step stay the same.
+    tensors.left.values = [2];
     ++panel.generation;
-    const aligned = await waitGate('ready', 3, 2);
+    const aligned = await waitGate('ready', 3, 2, 2);
     expect(aligned.states.drawn_step).toBe(2);
     sources[1].state = 'unavailable';
     ++panel.generation;
@@ -823,6 +802,10 @@ end }
       expect(c.codes, `${c.id}: error code`).toContain(stats.code);
       if (c.message) expect(stats.message, `${c.id}: error message`).toContain(c.message);
 
+      await page.waitForFunction(() => {
+        const facts = (window as any).caliperBlueprint.debugState().page;
+        return !facts.covered && facts.uiPieces.panel?.errorCard;
+      });
       const clip = await clipPanel(page, 'panel');
       const px = decodePng(await page.screenshot({ clip })).data;
       // Sternbild statusError is #ff664d = (255, 102, 77).
@@ -884,15 +867,7 @@ end`;
 
     async function clickControl(page: Page, stats: UiStats, label: string) {
       const { x, y } = await widgetCenter(page, stats, 'button', label);
-      const nextFrame = () => page.evaluate(() => new Promise<void>((resolve) => {
-        requestAnimationFrame(() => requestAnimationFrame(() => resolve()));
-      }));
-      // Pace input with browser frames. Held and Stopped do not advance the piece frame count.
-      await page.mouse.move(x, y);
-      await nextFrame();
-      await page.mouse.down();
-      await nextFrame();
-      await page.mouse.up();
+      await page.mouse.click(x, y);
     }
 
     test('Finite Module Completion Across Browser Frames', async ({ page }) => {
@@ -1345,6 +1320,7 @@ local function draw(ctx: UiContext): ()
     ui.row(function(): ()
         ui.scroll("outer_scroll", 270, 124, function(): ()
             local box, inp = canvas.reserve("pad", 220, 96)
+            state.set("pad_hovered", inp.hovered)
             if inp.active ~= prev_active then
                 prev_active = inp.active
                 state.set("drag_active", inp.active)
@@ -1442,6 +1418,11 @@ local function draw(ctx: UiContext): ()
             })
         end
 
+        local pointer_x, _ = plot.plot_to_pixels(plot.mouse_pos())
+        local plot_x = math.floor(pointer_x + 0.5)
+        state.set("plot_x", plot_x)
+        -- ImPlot takes the drag from the canvas after the press.
+        if canvas.input().pressed then state.set("plot_press_x", plot_x) end
         local next_thresh, drag_changed = plot.drag_line_x("thresh", cur_thresh, {
             color = theme.accent,
             thickness = 2.0,
@@ -1520,6 +1501,9 @@ return { draw = draw }
         pad_clicks: 0,
         pad_wheel: 0,
         pad_shift: false,
+        pad_hovered: false,
+        plot_x: -1,
+        plot_press_x: -1,
         drag_active: false,
         release_count: 0,
         outside_seen: false,
@@ -1548,7 +1532,6 @@ return { draw = draw }
     await openBlueprint(page, 'ui_interact_standalone');
 
     // The script records the plot points when ctx.frame is 2 or more, after Dear ImGui has measured the new window.
-    // Dear ImGui takes input on the next frame, thus each later wait asks for a newer frame than the one before it.
     await page.waitForFunction(() => {
       const facts = (window as any).caliperBlueprint?.debugState()?.page;
       const ui = facts?.uiPieces?.interact;
@@ -1579,10 +1562,9 @@ return { draw = draw }
     expect(outsideY).toBeLessThan(canvasBox.top - 10);
 
     await page.mouse.move(padCenterX, padCenterY);
-    const beforeDrag = await waitUiStats(page, 'interact', { minFrames: initial.frames + 1, expectErrorCard: false }, consoleLines);
+    await waitUiStats(page, 'interact', { expectErrorCard: false, expectStates: { pad_hovered: true } }, consoleLines);
     await page.mouse.down();
     const whileActive = await waitUiStats(page, 'interact', {
-      minFrames: beforeDrag.frames + 1,
       expectErrorCard: false,
       expectStates: { drag_active: true },
     }, consoleLines);
@@ -1590,7 +1572,6 @@ return { draw = draw }
 
     await page.mouse.move(outsideX, outsideY, { steps: 4 });
     const whileOutside = await waitUiStats(page, 'interact', {
-      minFrames: whileActive.frames + 1,
       expectErrorCard: false,
       expectStates: { drag_active: true, outside_seen: true },
     }, consoleLines);
@@ -1598,7 +1579,6 @@ return { draw = draw }
 
     await page.mouse.up();
     const afterOutsideDrag = await waitUiStats(page, 'interact', {
-      minFrames: whileOutside.frames + 1,
       expectErrorCard: false,
       expectStates: { drag_active: false, release_count: 1 },
     }, consoleLines);
@@ -1610,19 +1590,19 @@ return { draw = draw }
     const { unit } = canvasBox;
     const padClickX = canvasBox.left + padW!.rect[0] + 150 * unit;
     const padClickY = canvasBox.top + padW!.rect[1] + 60 * unit;
-    await pacedClick(page, 'interact', padClickX, padClickY, consoleLines, { shift: true });
+    await page.keyboard.down('Shift');
+    await page.mouse.click(padClickX, padClickY);
     const afterShiftClick = await waitUiStats(page, 'interact', {
-      minFrames: afterOutsideDrag.frames + 2,
       expectErrorCard: false,
       expectStates: { pad_clicks: 1, pad_shift: true, pad_x: 150, pad_y: 60 },
     }, consoleLines);
     expect(afterShiftClick.states.pad_shift).toBe(true);
+    await page.keyboard.up('Shift');
 
     // 3. Wheel scroll over pad inside ui.scroll: pad captures wheel, outer ui.scroll does NOT scroll.
     const padTopBeforeWheel = afterShiftClick.widgets.find((w) => w.kind === 'canvas' && w.label === 'pad')!.rect[1];
     await page.mouse.wheel(0, 200);
     const afterWheel = await waitUiStats(page, 'interact', {
-      minFrames: afterShiftClick.frames + 1,
       expectErrorCard: false,
       expectStates: { pad_wheel: -2 },
     }, consoleLines);
@@ -1632,20 +1612,20 @@ return { draw = draw }
     // 4. Click 28x28 ui.image at center of texel (14, 10) -> selected_tex = 10 * 28 + 14 = 294.
     const digClickX = canvasBox.left + digitW!.rect[0] + 43 * unit;
     const digClickY = canvasBox.top + digitW!.rect[1] + 31 * unit;
-    await pacedClick(page, 'interact', digClickX, digClickY, consoleLines);
+    await page.mouse.click(digClickX, digClickY);
     const afterDigit = await waitUiStats(page, 'interact', {
-      minFrames: afterWheel.frames + 2,
       expectErrorCard: false,
       expectStates: { selected_tex: 294 },
     }, consoleLines);
     expect(afterDigit.states.selected_tex).toBe(294);
+    // The next click requires a new script input. The outer area must still hold its position.
+    expect(afterDigit.widgets.find(w => w.kind === 'canvas' && w.label === 'pad')!.rect[1]).toBe(padTopBeforeWheel);
 
     // 5. Click cell (row = 1, col = 2) in Confusion plot -> picked_cell = 6.
     const cellPx = Number(initial.states.cell_px) * unit;
     const cellPy = Number(initial.states.cell_py) * unit;
-    await pacedClick(page, 'interact', canvasBox.left + cellPx, canvasBox.top + cellPy, consoleLines);
+    await page.mouse.click(canvasBox.left + cellPx, canvasBox.top + cellPy);
     const afterPlotClick = await waitUiStats(page, 'interact', {
-      minFrames: afterDigit.frames + 2,
       expectErrorCard: false,
       expectStates: { picked_cell: 6 },
     }, consoleLines);
@@ -1656,11 +1636,15 @@ return { draw = draw }
     const threshPy = Number(initial.states.thresh_py) * unit;
     const threshTargetPx = Number(initial.states.thresh_target_px) * unit;
     await page.mouse.move(canvasBox.left + threshPx, canvasBox.top + threshPy);
-    const beforeThreshDrag = await waitUiStats(page, 'interact', { minFrames: afterPlotClick.frames + 1, expectErrorCard: false }, consoleLines);
+    const waitPlot = (expectStates: States) =>
+      waitUiStats(page, 'interact', { expectErrorCard: false, expectStates }, consoleLines);
+    // Dear ImGui floors the mouse to whole pixels, and the script reads it in units of the draw.
+    const plotX = (px: number) => Math.floor((Math.floor(canvasBox.left + px) - canvasBox.left) / unit + 0.5);
+    await waitPlot({ plot_x: plotX(threshPx) });
     await page.mouse.down();
-    const threshHeld = await waitUiStats(page, 'interact', { minFrames: beforeThreshDrag.frames + 1, expectErrorCard: false }, consoleLines);
+    await waitPlot({ plot_press_x: plotX(threshPx) });
     await page.mouse.move(canvasBox.left + threshTargetPx, canvasBox.top + threshPy, { steps: 6 });
-    await waitUiStats(page, 'interact', { minFrames: threshHeld.frames + 2, expectErrorCard: false }, consoleLines);
+    await waitPlot({ plot_x: plotX(threshTargetPx) });
     await page.mouse.up();
 
     // The drag goes from x = 1.5 to x = 2.8. A value above 2.2 shows that the line moved more than half of that path.
@@ -1669,7 +1653,7 @@ return { draw = draw }
       const ui = facts?.uiPieces?.interact;
       return Boolean(ui) && !ui.errorCard && facts.states.thresh > 2.2;
     }, null, { polling: 'raf' });
-    const afterThreshDrag = await waitUiStats(page, 'interact', { minFrames: 1, expectErrorCard: false }, consoleLines);
+    const afterThreshDrag = await waitUiStats(page, 'interact', { expectErrorCard: false }, consoleLines);
     expect(Number(afterThreshDrag.states.thresh)).toBeGreaterThan(2.2);
     expect(afterThreshDrag.errorCard).toBe(false);
 
@@ -1775,6 +1759,8 @@ local function draw(_ctx: UiContext): ()
 
     local live = canvas.hit()
     local done = canvas.finish()
+    state.set("over_knob", done == "knob")
+    state.set("dragging_knob", dragging_knob)
     if live ~= done then
         error("canvas.hit() diverged from canvas.finish()")
     end
@@ -1800,6 +1786,8 @@ return { draw = draw }
     const vector = uiFixture('ui_vector_standalone', 'vec', 'Vector Surface', vectorScript, {
       knob_x: 60,
       knob_y: 40,
+      over_knob: false,
+      dragging_knob: false,
       picked_shape: 'none',
       drag_done: 0,
       drag_dx: 0,
@@ -1823,18 +1811,16 @@ return { draw = draw }
     const at = (x: number, y: number) => [left + vecW!.rect[0] + x * unit, top + vecW!.rect[1] + y * unit] as const;
 
     // 1. Click center of evenodd hole (70, 70): misses donut_ring and hits back_plate underneath.
-    await pacedClick(page, 'vec', ...at(70, 70), consoleLines);
+    await page.mouse.click(...at(70, 70));
     const afterHole = await waitUiStats(page, 'vec', {
-      minFrames: init.frames + 2,
       expectErrorCard: false,
       expectStates: { picked_shape: 'back_plate' },
     }, consoleLines);
     expect(afterHole.states.picked_shape).toBe('back_plate');
 
     // 2. Click on filled rim of donut_ring (30, 30): hits donut_ring.
-    await pacedClick(page, 'vec', ...at(30, 30), consoleLines);
+    await page.mouse.click(...at(30, 30));
     const afterRim = await waitUiStats(page, 'vec', {
-      minFrames: afterHole.frames + 2,
       expectErrorCard: false,
       expectStates: { picked_shape: 'donut_ring' },
     }, consoleLines);
@@ -1842,18 +1828,16 @@ return { draw = draw }
 
     // 3. Drag knob inside translate(140, 20) + scale(2.0): canvas (260, 100) -> (310, 130) (+50, +30 units = +25, +15 local).
     await page.mouse.move(...at(260, 100));
-    const hoveredKnob = await waitUiStats(page, 'vec', { minFrames: afterRim.frames + 2, expectErrorCard: false }, consoleLines);
+    await waitUiStats(page, 'vec', { expectErrorCard: false, expectStates: { over_knob: true } }, consoleLines);
     await page.mouse.down();
-    const pressedKnob = await waitUiStats(page, 'vec', { minFrames: hoveredKnob.frames + 2, expectErrorCard: false }, consoleLines);
+    await waitUiStats(page, 'vec', { expectErrorCard: false, expectStates: { dragging_knob: true } }, consoleLines);
     await page.mouse.move(...at(310, 130), { steps: 5 });
-    const draggedKnob = await waitUiStats(page, 'vec', {
-      minFrames: pressedKnob.frames + 2,
+    await waitUiStats(page, 'vec', {
       expectErrorCard: false,
       expectStates: { knob_x: 85, knob_y: 55 },
     }, consoleLines);
     await page.mouse.up();
     const afterKnob = await waitUiStats(page, 'vec', {
-      minFrames: draggedKnob.frames + 2,
       expectErrorCard: false,
       expectStates: { knob_x: 85, knob_y: 55, drag_done: 1, drag_dx: 25, drag_dy: 15 },
     }, consoleLines);

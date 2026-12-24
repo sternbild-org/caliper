@@ -6222,7 +6222,7 @@ The reply supplies the result directly.
 | `$.tabs_busy` | Optional | boolean | True while the app window takes no press on a tab, because an instrument opens or a dialog waits. It is absent otherwise. |
 | `$.save` | Optional | object | The question about the unsaved changes of the open instrument, which waits for the person. It is absent without a question. |
 | `$.save.id` | Required | string | The identity of the question, which app.decide_save takes. |
-| `$.save.name` | Required | string | The name of the instrument, empty while the question waits for a running command. |
+| `$.save.name` | Required | string | The name of the instrument, empty while the question waits for the workspace to open. |
 | `$.save.state` | Required | one of `"waiting"`, `"asking"`, `"saving"`, `"naming"` | waiting: a command runs. asking: the question waits for its answer. saving: the save runs. naming: the app window asks for the name of the instrument. |
 | `$.save.copy` | Optional | boolean | True when the instrument is a bundled original, thus Save makes a copy. |
 | `$.save.error` | Optional | string | Why the last save failed. |

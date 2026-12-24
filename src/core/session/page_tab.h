@@ -48,7 +48,7 @@ struct PageStatus {
 // "Save changes to <name>?", which waits for the person before an action replaces the open instrument.
 struct SaveQuestion {
     enum class State {
-        waiting,   // for a running command, before the app can read the open instrument
+        waiting,   // for the workspace to open, before the app can read the open instrument
         asking,    // for the answer
         saving,
         naming,    // the app window asks for the name of an instrument that has no file of the person

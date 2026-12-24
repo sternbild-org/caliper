@@ -680,16 +680,18 @@ if(APPLE)
     target_include_directories(caliper_gfx_tests PRIVATE ${CMAKE_SOURCE_DIR}/third_party/stb)
     set_source_files_properties(interface/gfx/gfx_layer.cpp PROPERTIES
         COMPILE_OPTIONS "-x;objective-c++;-fobjc-arc")
-    target_link_libraries(caliper_gfx_tests PRIVATE caliper_scene)
     # The scene view's rows: scenes from wire protocol 3.2 messages, applied to the live views'
     # scene view (src/runtime/live/live_scene.cpp, compiled in here as libcaliper compiles it).
-    target_sources(caliper_gfx_tests PRIVATE interface/gfx/gfx_scene_view.cpp interface/gfx/gfx_scene_piece_form.cpp
-        ${CALIPER_SCENE_VIEW_SOURCES})
-    target_link_libraries(caliper_gfx_tests PRIVATE caliper_net)
-    target_compile_definitions(caliper_gfx_tests PRIVATE CALIPER_TEST_SOURCE_ROOT="${CMAKE_SOURCE_DIR}")
-    set_source_files_properties(interface/gfx/gfx_scene_view.cpp interface/gfx/gfx_scene_piece_form.cpp PROPERTIES
-        COMPILE_OPTIONS "-x;objective-c++;-fobjc-arc")
-    set_source_files_properties(interface/gfx/gfx_scene_view.cpp PROPERTIES COMPILE_DEFINITIONS "CALIPER_MATCH_SUITE=\"scene_view\"")
+    # A scene view draws its shapes with the library pieces, which only a build with the builder part has.
+    if(CALIPER_WITH_BUILDER)
+        target_sources(caliper_gfx_tests PRIVATE interface/gfx/gfx_scene_view.cpp interface/gfx/gfx_scene_piece_form.cpp
+            ${CALIPER_SCENE_VIEW_SOURCES})
+        target_link_libraries(caliper_gfx_tests PRIVATE caliper_scene caliper_net)
+        target_compile_definitions(caliper_gfx_tests PRIVATE CALIPER_TEST_SOURCE_ROOT="${CMAKE_SOURCE_DIR}")
+        set_source_files_properties(interface/gfx/gfx_scene_view.cpp interface/gfx/gfx_scene_piece_form.cpp PROPERTIES
+            COMPILE_OPTIONS "-x;objective-c++;-fobjc-arc")
+        set_source_files_properties(interface/gfx/gfx_scene_view.cpp PROPERTIES COMPILE_DEFINITIONS "CALIPER_MATCH_SUITE=\"scene_view\"")
+    endif()
     # The colormap by keys through the layer: the texture path's compute form and the points'
     # vertex stage, from layer and imported buffers, against map_f32_to_rgba8.
     target_sources(caliper_gfx_tests PRIVATE interface/gfx/gfx_colormap.cpp)
@@ -936,7 +938,9 @@ set_tests_properties(caliper_live_views_tests PROPERTIES TIMEOUT 0 SKIP_RETURN_C
 
 # caliper_gfx_views_tests — the graphics suite's rows of the live views drawn by an offscreen core
 # (tests/interface/gfx/gfx_points_view.mm), with saved PNG references under tests/match_references.
-# Labelled gfx with caliper_gfx_tests.
+# Labelled gfx with caliper_gfx_tests. The points view draws with the library pieces, which only a build with
+# the builder part has.
+if(CALIPER_WITH_BUILDER)
 add_executable(caliper_gfx_views_tests interface/gfx/gfx_points_view.mm)
 target_link_libraries(caliper_gfx_views_tests PRIVATE caliper_test_support libcaliper caliper::sdk)
 target_include_directories(caliper_gfx_views_tests PRIVATE ${CMAKE_SOURCE_DIR}/src
@@ -948,6 +952,7 @@ set_source_files_properties(interface/gfx/gfx_points_view.mm PROPERTIES COMPILE_
 add_test(NAME caliper_gfx_views_tests COMMAND caliper_gfx_views_tests --test-suite-exclude=nightly)
 set_tests_properties(caliper_gfx_views_tests PROPERTIES LABELS "gfx" TIMEOUT 0 SKIP_RETURN_CODE 77 COST 25 RESOURCE_LOCK gpu ENVIRONMENT
     "CALIPER_DATA_DIR=${CMAKE_CURRENT_BINARY_DIR}/app-data/caliper_gfx_views_tests;CALIPER_MATCH_REFERENCES=${CMAKE_SOURCE_DIR}/tests/support/match_references")
+endif()
 endif()  # APPLE (live tests)
 
 # The instrument acceptance test (design/instruments.md, Acceptance Test): a script whose only
@@ -974,6 +979,20 @@ if(NOT WIN32 AND CALIPER_WITH_BUILDER)
         set_tests_properties(caliper_instrument_acceptance PROPERTIES LABELS "instruments;acceptance" TIMEOUT 0
             SKIP_RETURN_CODE 77 RESOURCE_LOCK "gpu;mnist")
     endif()
+endif()
+
+# The scene tests of Caliper Py: a script serves a scene, and the hidden app of this build draws it and sends
+# picks. Each file has one case. pytest ends a run that skipped its case with exit code 0, thus the reason that
+# test_scene_app.py gives for a missing Metal device marks the entry as not run. Each other cause fails it.
+# With -qq the last line of the output is this reason, which tools/ctest_summary.py reads.
+if(APPLE AND _acceptance_python)
+    foreach(_scene_test scene_app scene_pieces_app scene_events)
+        add_test(NAME caliper_${_scene_test}_py COMMAND "${_acceptance_python}" -m pytest -qq -rs -p no:cacheprovider
+            "${CMAKE_SOURCE_DIR}/sdk/python/tests/test_${_scene_test}.py")
+        set_tests_properties(caliper_${_scene_test}_py PROPERTIES LABELS "live" TIMEOUT 0 RESOURCE_LOCK gpu
+            ENVIRONMENT "PYTHONPATH=${CMAKE_SOURCE_DIR}/sdk/python;CALIPER_TEST_CALIPER_EXE=$<TARGET_FILE:caliper>"
+            SKIP_REGULAR_EXPRESSION "SKIPPED .* no Metal device")
+    endforeach()
 endif()
 
 # The acceptance test of instrument building (design/instrument-interface.md, Acceptance Test): the hidden app with
@@ -1109,13 +1128,10 @@ if(NOT WIN32 AND CALIPER_WITH_BUILDER AND _acceptance_python)
     # The M17 demo script (docs/builder/saved-instruments.md): a copy of Class Separation with a hand
     # edit and two agent turns, undo history across a clean SIGTERM restart, save, rename and remove,
     # and the C++ MNIST instrument in its own host process ended from outside.
-    # Use the Class Separation driver's 240 s limit for test work. The 300 s CTest cap also covers
-    # Python startup and process cleanup.
     add_test(NAME caliper_m17_demo_acceptance COMMAND "${_acceptance_python}"
         "${CMAKE_SOURCE_DIR}/tests/acceptance/m17_demo.py"
         --app "$<TARGET_FILE:caliper>" --mcp "$<TARGET_FILE:caliper-mcp>" --python "${_acceptance_python}"
-        --work "${CMAKE_CURRENT_BINARY_DIR}/m17-demo-work" --instruments "${CMAKE_BINARY_DIR}/instruments"
-        --limit-s 240)
+        --work "${CMAKE_CURRENT_BINARY_DIR}/m17-demo-work" --instruments "${CMAKE_BINARY_DIR}/instruments")
     set_tests_properties(caliper_m17_demo_acceptance PROPERTIES LABELS "mnist;acceptance" TIMEOUT 0
         SKIP_RETURN_CODE 77 RESOURCE_LOCK "gpu;mnist")
 
@@ -1269,7 +1285,8 @@ unset(_cpp_probe_extra)
 foreach(_mixed_test caliper_ui_tests caliper_ui_soak_tests)
     caliper_nightly_cases(${_mixed_test})
 endforeach()
-if(APPLE)
+# Each nightly case of the two graphics programs draws with the library pieces.
+if(APPLE AND CALIPER_WITH_BUILDER)
     caliper_nightly_cases(caliper_gfx_tests)
     caliper_nightly_cases(caliper_gfx_views_tests)
 endif()

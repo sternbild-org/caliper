@@ -59,7 +59,6 @@ KIND_SCENE = int(_wire.Kind.SCENE)
 _CMAPS = dict(LIVE_COLORMAPS)
 DEFAULT_RATE_HZ = 60.0
 PART_ORDER = {p: i for i, p in enumerate(_wire.PARTS)}
-PRIMITIVES = tuple(p for p in _wire.PARTS if p != _wire.PART_CAMERA)
 IMAGE_FORMS = {b"\x89PNG\r\n\x1a\n": _wire.FORMAT_PNG, b"\xff\xd8\xff": _wire.FORMAT_JPEG}
 # The 16 colours that categorical points draw with (caliper_scene::kPalette):
 # a class id without a colour of its own takes colour id mod 16.

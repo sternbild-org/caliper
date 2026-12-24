@@ -29,7 +29,7 @@ MNIST demo (``examples/mnist/``):
 Usage:
     python tests/acceptance/demo_run_again.py [<capture_dir>]
         [--app <caliper>] [--mcp <caliper-mcp>] [--python <python>]
-        [--data-dir <mnist_cache>] [--work <work_dir>] [--limit-s 240] [--ctest] [--browser]
+        [--data-dir <mnist_cache>] [--work <work_dir>] [--ctest] [--browser]
 
 Browser mode has no failed run. It keeps the Open in Browser document through Run Again and waits for
 the replacement run's finished event. Then it opens each instrument from the tabs of the page and from the
@@ -48,10 +48,9 @@ import time
 from collections.abc import Callable
 from contextlib import ExitStack
 from pathlib import Path
-from platforms.desktop import NoGpu, check_gpu, check_renderer
+from platforms.desktop import AppLog, NoGpu, check_gpu, check_renderer
 from queue import Empty, Queue
 from threading import Event, Thread
-from typing import BinaryIO
 
 import numpy as np
 
@@ -95,42 +94,12 @@ from caliper._env_gen import (  # noqa: E402
 
 # Named bounds from existing acceptance suites and demo manifests (examples/mnist/demo.toml --steps 400).
 SKIP_CODE = 77                  # tests/CMakeLists.txt SKIP_RETURN_CODE 77
-SUITE_LIMIT_S = 240.0           # tests/acceptance/class_separation_instrument.py --limit-s 240
 DEMO_STEPS = 400                # examples/mnist/demo.toml --steps 400
 DEMO_ROW = "ai.caliperapp.decision-boundary"   # examples/mnist/instruments/decision_boundary/decision_boundary.caliper.toml
 
 
-def check_mnist_launch_refusal(log: BinaryIO) -> None:
-    while True:
-        offset = log.tell()
-        line = log.readline()
-        if not line.endswith(b"\n"):
-            log.seek(offset)
-            return
-        if line.rstrip(b"\r\n") == b"[ui] stopped: MNIST launch refused":
-            raise Fail("MNIST launch refused. See app.log.")
-
-
-def wait_marker(path: Path, app: subprocess.Popen, app_log: Path, what: str, deadline: float,
-                *, launch_log: BinaryIO | None = None) -> None:
-    while True:
-        if launch_log is not None:
-            check_mnist_launch_refusal(launch_log)
-        if path.exists():
-            return
-        if app.poll() is not None:
-            tail = app_log.read_text(encoding="utf-8", errors="replace")[-1600:] if app_log.exists() else ""
-            raise Fail(f"app exited ({app.returncode}) while waiting for {what}:\n{tail}")
-        if time.monotonic() > deadline:
-            tail = app_log.read_text(encoding="utf-8", errors="replace")[-1600:] if app_log.exists() else ""
-            raise Fail(f"exceeded suite budget waiting for {what}:\n{tail}")
-        time.sleep(0.05)
-
-
-def native_running_run(s: AgentSession, launch_log: BinaryIO, previous: str | None = None) -> dict | None:
-    check_mnist_launch_refusal(launch_log)
+def native_running_run(s: AgentSession, previous: str | None = None) -> dict | None:
     runs = s.runs()
-    check_mnist_launch_refusal(launch_log)
     return next(
         (r for r in runs.values() if (previous is None or r["id"] != previous)
          and r.get("managed") and r.get("attached") and r.get("state") == "running" and (r.get("step") or 0) >= 2),
@@ -150,24 +119,7 @@ def check_ui_panel_ready(s: AgentSession, panel: str) -> dict:
     return data
 
 
-def wait_for_finished_event(s: AgentSession, run: str) -> dict:
-    cursor = s.cursor
-    while True:
-        reply = s.call("events_wait", {"cursor": cursor, "kinds": ["run"]})
-        cursor = reply["cursor"]
-        for event in reply["events"]:
-            if event.get("change") != "runner" or event.get("run") != run:
-                continue
-            if event.get("state") == "finished":
-                return event
-            if event.get("state") in ("failed", "exited", "stopped"):
-                raise Fail(f"Replacement run ended without finishing: {event}")
-        if reply.get("lost") and not reply.get("more") and s.runs().get(run, {}).get("state") == "finished":
-            raise Fail(f"The finished event for {run} left the event ring")
-
-
-def browser_outcome(handoffs, *, block=True):
-    event = handoffs.get(block=block)
+def browser_outcome(event):
     if isinstance(event, Exception):
         raise Fail(str(event)) from event
     if event is None:
@@ -185,7 +137,7 @@ def browser_run_events(s: AgentSession, run: str, handoffs, clicked: Path | None
     while True:
         try:
             while True:
-                event = browser_outcome(handoffs, block=False)
+                event = browser_outcome(handoffs.get(block=False))
                 if isinstance(event, dict):
                     raise Fail("The browser finished before the driver sent the replacement run events")
                 if clicked and event == f"[ui] touch {clicked.name}".encode():
@@ -367,20 +319,12 @@ def drive(args: argparse.Namespace) -> dict:
     app: subprocess.Popen | None = None
     mcp: McpClient | None = None
     pids: set[int] = set()
-    app_fh = app_log.open("wb")
-    launch_log = None
+    app_fh = app_log.open("wb") if args.browser else None
     browser_scope = ExitStack()
     api_reader = log_reader = None
     browser_readers = []
     browser_result = None
     transcript = (work / "transcript.jsonl").open("w", encoding="utf-8")
-    suite_deadline = float("inf") if args.browser else time.monotonic() + args.limit_s
-
-    def remaining_s(what: str) -> float:
-        rem = suite_deadline - time.monotonic()
-        if rem <= 0:
-            raise Fail(f"exceeded suite budget ({args.limit_s:g} s) before {what}")
-        return rem
 
     def read_browser(browser, mode):
         def read():
@@ -394,7 +338,7 @@ def drive(args: argparse.Namespace) -> dict:
 
     def browser_reply():
         while True:
-            outcome = browser_outcome(handoffs)
+            outcome = browser_outcome(viewer.handed(handoffs, "the browser evidence"))
             if isinstance(outcome, dict):
                 return outcome
 
@@ -402,8 +346,9 @@ def drive(args: argparse.Namespace) -> dict:
         app = subprocess.Popen(
             [str(app_exe), "--hidden", "--api", "--api-port", "0"],
             env=app_env,
-            stdout=subprocess.PIPE if args.browser else app_fh,
+            stdout=subprocess.PIPE,
             stderr=subprocess.PIPE if args.browser else subprocess.STDOUT,
+            text=not args.browser,
         )
         if args.browser:
             handoffs = Queue()
@@ -421,11 +366,12 @@ def drive(args: argparse.Namespace) -> dict:
             check_renderer(app_log.read_text(errors="replace"), Fail)
             mcp = McpClient([str(mcp_exe), "--api-file", str(api_file)], app_env)
             mcp.request("initialize", {})
-            s = AgentSession(mcp, approvals, transcript)
+            s = AgentSession(mcp, approvals, transcript, app)
             first = browser_run_events(s, "mnist-1", handoffs)
             (work / "run1_finished").touch()
             url = viewer.open_in_browser(handoffs, browser_gate, browser_link, "class_separation")
-            with viewer.browser_page(url, "webgpu", "run-again", session=True, captures=capture_dir) as browser:
+            with viewer.browser_page(url, "webgpu", "run-again", work / "browser-run-again.log",
+                                     session=True, captures=capture_dir) as browser:
                 viewer.send(browser, "mnist-1")
                 read_browser(browser, "before Run Again")
                 before = browser_reply()
@@ -457,7 +403,8 @@ def drive(args: argparse.Namespace) -> dict:
             viewer.wait_for_marker(handoffs, work / "run2_captured")
             s.call("instrument_open", {"id": "stroke_evidence"})
             viewer_url = json.loads(api_file.read_text())["blueprint_url"] + "&instrument=stroke_evidence"
-            with viewer.browser_page(viewer_url, "webgpu", "read-only", captures=capture_dir) as pinned:
+            with viewer.browser_page(viewer_url, "webgpu", "read-only", work / "browser-read-only.log",
+                                     captures=capture_dir) as pinned:
                 read_browser(pinned, "read-only Stroke Evidence")
                 read_only = browser_reply()
             browser_result = {"before": before, "first_events": first, "after": after, "tabs": tabs,
@@ -471,16 +418,17 @@ def drive(args: argparse.Namespace) -> dict:
                 raise Fail("UI script did not finish cleanly")
             return {"run1_id": "mnist-1", "run2_id": "mnist-2", "browser": browser_result}
 
-        launch_log = app_log.open("rb")
-        wait_marker(api_file, app, app_log, "api.json", suite_deadline, launch_log=launch_log)
+        log = AppLog(app, work)
+        log_reader = log.reader
+        log.wait_for_api(Fail)
 
-        # 1. Both launches of the person opened the demo, and neither started a run.
-        wait_marker(work / "demo_open", app, app_log, "demo_open", suite_deadline, launch_log=launch_log)
-        check_renderer(app_log.read_text(errors="replace"), Fail)
+        # 1. Both launches of the person opened the demo, and neither started a run. The workspace switch closes the
+        # previous command queue. Only connect after the switch.
+        log.wait_for_line("[ui] touch demo_open", Fail)
 
         mcp = McpClient([str(mcp_exe), "--api-file", str(api_file)], app_env)
         mcp.request("initialize", {})
-        s = AgentSession(mcp, approvals, transcript)
+        s = AgentSession(mcp, approvals, transcript, app, log)
         if (runs := s.runs()) or (runs_dir.is_dir() and any(runs_dir.iterdir())):
             raise Fail(f"a launch of the demo started a run: {runs or list(runs_dir.iterdir())}")
         gate = s.call("panel_data", {"panel": "class_projection"})["source_gate"]
@@ -489,47 +437,41 @@ def drive(args: argparse.Namespace) -> dict:
         (work / "no_run_checked").touch()
 
         # 2. The script of the first run fails before the app attaches to it. The page names the failure.
-        lost = "mnist-1"
+        s.run = lost = "mnist-1"
         failed = s.until(f"{lost} failed", lambda: (lambda r: r if r and r["state"] == "failed" else None)(s.runs().get(lost)),
-                         limit=remaining_s(f"{lost} failed"))
+                         trains=True)
+        s.run = None
         why = f"The script ended with exit code {failed['exit_code']}. The output is in runs/{lost}/output.log."
         gate = s.until("the failure in the panel",
                        lambda: (lambda g: g if g["title"] == "Run Failed" else None)(
-                           s.call("panel_data", {"panel": "class_projection"})["source_gate"]),
-                       limit=remaining_s("the failure in the panel"))
+                           s.call("panel_data", {"panel": "class_projection"})["source_gate"]))
         if gate["detail"] != why:
             raise Fail(f"the panel does not name the failure: {gate}")
         (work / "run_failed").touch()
-        wait_marker(work / "failed_run_shown", app, app_log, "failed_run_shown", suite_deadline, launch_log=launch_log)
+        s.until("the UI script reaches failed_run_shown", (work / "failed_run_shown").is_file)
         script_data.unlink()
         script_data.symlink_to(data_dir, target_is_directory=True)
         (work / "data_restored").touch()
 
         # 3. The next press starts a run. While it is live (running), the control must be absent.
-        run1 = s.until(
-            "mnist-2 running",
-            lambda: native_running_run(s, launch_log, lost),
-            limit=remaining_s("mnist-2 running"),
-        )
-        rid1 = run1["id"]
+        s.run = "mnist-2"
+        rid1 = s.until("mnist-2 running", lambda: native_running_run(s, lost), trains=True)["id"]
         if rid1 != "mnist-2":
             raise Fail(f"expected the run id 'mnist-2' after the failed run, got {rid1!r}")
         pids.update(pids_of(demo_ws / "mnist.py"))
         (work / "run1_running").touch()
-        wait_marker(work / "run1_running_checked", app, app_log, "run1_running_checked", suite_deadline)
+        s.until("the UI script reaches run1_running_checked", (work / "run1_running_checked").is_file, trains=True)
 
         # The run is paused: the control must stay absent.
         s.call("run_pause", {"op": "pause", "run": rid1})
-        s.until(f"{rid1} paused", lambda: s.runs().get(rid1, {}).get("state") == "paused",
-                limit=remaining_s(f"{rid1} paused"))
+        s.until(f"{rid1} paused", lambda: s.runs().get(rid1, {}).get("state") == "paused", trains=True)
         (work / "run1_paused").touch()
-        wait_marker(work / "run1_paused_checked", app, app_log, "run1_paused_checked", suite_deadline)
+        s.until("the UI script reaches run1_paused_checked", (work / "run1_paused_checked").is_file)
 
         # The digit is older than the failed run, and the paused model gives it its first evidence.
         # Before the tab changes, the open instrument has no pad.
-        wait_marker(work / "digit_shown", app, app_log, "digit_shown", suite_deadline)
-        digit = s.until("evidence of the digit in the paused run", lambda: stroke_evidence_result(s),
-                        limit=remaining_s("evidence of the digit"))
+        s.until("the UI script reaches digit_shown", (work / "digit_shown").is_file)
+        digit = s.until("evidence of the digit in the paused run", lambda: stroke_evidence_result(s))
         ink = digit.values["eval_input"][1]
         if np.ptp(ink) == 0:
             raise Fail("Stroke Evidence evaluated an empty pad")
@@ -542,7 +484,6 @@ def drive(args: argparse.Namespace) -> dict:
             lambda: (lambda r: r if r and r.get("state") == "finished" and r.get("step") == DEMO_STEPS else None)(
                 s.runs().get(rid1)
             ),
-            limit=remaining_s(f"{rid1} finished"),
         )
         s.until(
             f"class_separation ready at step {DEMO_STEPS}",
@@ -550,18 +491,13 @@ def drive(args: argparse.Namespace) -> dict:
                 not ((s.call("panel_data", {"panel": p}).get("data") or {}).get("loading"))
                 for p in ("class_projection", "digit_inspector")
             ),
-            limit=remaining_s("class_separation ready"),
         )
         (work / "run1_finished").touch()
-        wait_marker(work / "run_again_clicked", app, app_log, "run_again_clicked", suite_deadline, launch_log=launch_log)
+        s.until("the UI script reaches run_again_clicked", (work / "run_again_clicked").is_file)
 
         # 5. The next run starts from step 0, hides Run Again, preserves the earlier run, and becomes the followed run.
-        run2 = s.until(
-            "mnist-3 running and attached",
-            lambda: native_running_run(s, launch_log, rid1),
-            limit=remaining_s("mnist-3 running"),
-        )
-        rid2 = run2["id"]
+        s.run = "mnist-3"
+        rid2 = s.until("mnist-3 running and attached", lambda: native_running_run(s, rid1), trains=True)["id"]
         if rid2 != "mnist-3":
             raise Fail(f"expected the run id 'mnist-3' after Run Again, got {rid2!r}")
         pids.update(pids_of(demo_ws / "mnist.py"))
@@ -584,8 +520,7 @@ def drive(args: argparse.Namespace) -> dict:
                     return None
             return cursor_reply
 
-        run2_cursor = s.until(f"instrument following {rid2} from step 0", run2_followed,
-                              limit=remaining_s(f"instrument following {rid2}"))
+        run2_cursor = s.until(f"instrument following {rid2} from step 0", run2_followed, trains=True)
         run2_step_observed = run2_cursor["cursor"]["step"]
         if run2_step_observed >= DEMO_STEPS:
             raise Fail(f"expected instrument cursor on {rid2} below step {DEMO_STEPS}, got {run2_cursor}")
@@ -604,11 +539,10 @@ def drive(args: argparse.Namespace) -> dict:
         check_ui_panel_ready(s, "digit_inspector")
 
         (work / "run2_live").touch()
-        wait_marker(work / "run2_captured", app, app_log, "run2_captured", suite_deadline)
+        s.until("the UI script reaches run2_captured", (work / "run2_captured").is_file)
 
         # 6. The digit is still on the pad, and its evidence follows the new run to its last step.
-        last = s.until(f"evidence of the digit at step {DEMO_STEPS}", lambda: stroke_evidence_result(s, DEMO_STEPS),
-                       limit=remaining_s("evidence at the last step"))
+        last = s.until(f"evidence of the digit at step {DEMO_STEPS}", lambda: stroke_evidence_result(s, DEMO_STEPS))
         np.testing.assert_array_equal(last.values["eval_input"][1], ink, err_msg="The digit changed")
 
         (work / "end").touch()
@@ -652,8 +586,6 @@ def drive(args: argparse.Namespace) -> dict:
         }
     finally:
         primary_exc = sys.exc_info()[0]
-        if launch_log is not None:
-            launch_log.close()
         browser_scope.__exit__(*sys.exc_info())
         browser_link.unlink(missing_ok=True)
         try:
@@ -673,7 +605,8 @@ def drive(args: argparse.Namespace) -> dict:
             api_reader.join()
         if log_reader:
             log_reader.join()
-        app_fh.close()
+        if app_fh:
+            app_fh.close()
         for reader in browser_readers:
             reader.join()
         try:
@@ -695,7 +628,6 @@ def main() -> int:
     ap.add_argument("--python", default=sys.executable)
     ap.add_argument("--data-dir", default=str(DEFAULT_DATA_DIR))
     ap.add_argument("--work", default=str(ROOT / "build" / "demo-run-again-work"))
-    ap.add_argument("--limit-s", type=float, default=SUITE_LIMIT_S)
     ap.add_argument("--ctest", action="store_true")
     ap.add_argument("--browser", action="store_true")
     args = ap.parse_args()

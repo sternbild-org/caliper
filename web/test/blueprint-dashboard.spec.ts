@@ -91,6 +91,7 @@ test('the dashboard fills the instrument area above its read-only control row', 
   expect(px.at(x + Math.round(w * 0.75), y + Math.round(h * 0.7)).slice(0, 3)).toEqual([...TOKENS.ground]);
   expect(px.at(x + 2, control.rect.y + 3).slice(0, 3)).toEqual([...TOKENS.ground]);
   await clickCanvas(page, control.rect);
+  await page.waitForRequest(request => request.url().endsWith('/page.snapshot'));
   expect(app.requests.filter((r) => !r.name.startsWith('GET ')).map((r) => r.name)).toContain('page.snapshot');
   expect(app.requests.every((r) => r.name === 'page.snapshot' || r.name.startsWith('GET '))).toBe(true);
 });

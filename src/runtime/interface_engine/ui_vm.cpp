@@ -59,7 +59,6 @@ constexpr int kTypeFunctionHeapLimitBytes = 4 * 1024 * 1024;
 constexpr int kMaxJsonNestingDepth = 32;
 constexpr int kCmdArgsMaxDepth = 8;
 constexpr std::size_t kCmdArgsMaxContainerEntries = 256;
-constexpr std::size_t kCmdArgsMaxTotalScalars = limits::kCmdArrayValuesMax + kCmdArgsMaxContainerEntries;
 constexpr std::size_t kCmdArgsMaxTables = kCmdArgsMaxContainerEntries;
 constexpr std::size_t kCmdNameMaxBytes = 64;
 constexpr std::size_t kPickAnnotationMaxBytes = 256;
@@ -115,7 +114,6 @@ struct CmdJsonBudget {
     std::size_t max_array_values = limits::kCmdArrayValuesMax;
     std::size_t max_total_scalars = limits::kCmdArrayValuesMax + kCmdArgsMaxContainerEntries;
     std::size_t max_buffer_bytes = limits::kCmdBufferBytesMax;
-    std::size_t peak_array_values = 0;
     std::size_t buffer_bytes = 0;
     UiVm::Impl* owner = nullptr;
     std::map<std::string, std::shared_ptr<const std::vector<std::uint8_t>>>* buffers = nullptr;
@@ -2029,8 +2027,6 @@ int l_cmd_run(lua_State* state) {
         budget.owner = self;
         budget.buffers = &buffers;
         args = lua_table_to_cmd_json(state, 2, 1, ancestors, budget);
-        if (budget.peak_array_values > self->cmd_array_values_max_used)
-            self->cmd_array_values_max_used = budget.peak_array_values;
         self->cmd_buffer_bytes_used = budget.buffer_bytes;
     }
 
@@ -2313,12 +2309,6 @@ std::size_t ui_raw_dtype_size(UiRawDType dtype) {
 
 bool ui_raw_dtype_is_float(UiRawDType dtype) {
     return dtype == UiRawDType::f16 || dtype == UiRawDType::f32 || dtype == UiRawDType::f64;
-}
-
-bool ui_raw_dtype_is_signed(UiRawDType dtype) {
-    return dtype == UiRawDType::i8 || dtype == UiRawDType::i16 ||
-           dtype == UiRawDType::i32 || dtype == UiRawDType::i64 ||
-           ui_raw_dtype_is_float(dtype);
 }
 
 double ui_raw_read_scalar(const std::uint8_t* ptr, UiRawDType dtype) {
