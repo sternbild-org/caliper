@@ -16,10 +16,7 @@
 #include <cstdint>
 #include <cstdlib>
 #include <string>
-#ifdef _WIN32
-#define setenv(k, v, overwrite) _putenv_s(k, v)
-#define unsetenv(k) _putenv_s(k, "")
-#endif
+#include "protocol/platform/process.h"
 using namespace caliper_host;
 
 namespace {
@@ -169,7 +166,7 @@ TEST_CASE("ui recovery: an instrument's half-finished UI is unwound and the next
     // One frame as main.cpp runs it: checkpoint, the instrument's guarded
     // frame() fails, recover, the host draws on. Then a whole next frame.
     auto fail_mid_frame_and_recover = [&](const char* where, FaultKind kind) {
-        setenv("CALIPER_THROWING_WHERE", where, 1);
+        caliper::platform::set_environment("CALIPER_THROWING_WHERE", where);
         InstrumentLoader L(caps, CALIPER_TEST_DATA_ROOT);
         L.scan(CALIPER_TEST_FIXTURES_DIR);
         const int i = find_throwing(L);
@@ -246,7 +243,7 @@ TEST_CASE("ui recovery: an instrument's half-finished UI is unwound and the next
         host_plots();
         ui.end_frame();
         CHECK_MESSAGE(errors.n == 0, errors.first);
-        unsetenv("CALIPER_THROWING_WHERE");
+        caliper::platform::set_environment("CALIPER_THROWING_WHERE", nullptr);
     };
 
     SUBCASE("after a C++ exception") {
@@ -259,7 +256,7 @@ TEST_CASE("ui recovery: an instrument's half-finished UI is unwound and the next
         // The control: the same fault, no recovery. The host's next window
         // opens inside the instrument's half-built one, and ImGui finds the
         // instrument's leftovers at the end of the frame.
-        setenv("CALIPER_THROWING_WHERE", "frame-imgui", 1);
+        caliper::platform::set_environment("CALIPER_THROWING_WHERE", "frame-imgui");
         InstrumentLoader L(caps, CALIPER_TEST_DATA_ROOT);
         L.scan(CALIPER_TEST_FIXTURES_DIR);
         const int i = find_throwing(L);
@@ -281,7 +278,7 @@ TEST_CASE("ui recovery: an instrument's half-finished UI is unwound and the next
         ui.implot->CurrentItems = nullptr;
         ui.implot3d->CurrentPlot = nullptr;
         ui.implot3d->CurrentItems = nullptr;
-        unsetenv("CALIPER_THROWING_WHERE");
+        caliper::platform::set_environment("CALIPER_THROWING_WHERE", nullptr);
     }
     SUBCASE("a checkpoint with nothing left open costs nothing to recover") {
         ui.new_frame();

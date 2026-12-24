@@ -3,6 +3,7 @@
 // called here (touching the login keychain could show a system prompt); the
 // Linux store's tests use a private Secret Service
 // (test_secret_service_store.cpp).
+#include "protocol/platform/process.h"
 #include <agent/sidecar/key_store.h>
 
 #include <doctest/doctest.h>
@@ -277,12 +278,7 @@ TEST_CASE("a key is placed in a child's environment and nothing that could redir
 
 namespace {
 void set_parent_env(const char* name, const char* value) {
-#ifdef _WIN32
-    _putenv_s(name, value ? value : "");
-#else
-    if (value) setenv(name, value, 1);
-    else unsetenv(name);
-#endif
+    caliper::platform::set_environment(name, value);
 }
 }  // namespace
 
@@ -359,8 +355,4 @@ TEST_CASE("the system store exists on every platform") {
     // keystore.unsupported.
     std::unique_ptr<KeyStore> store = make_system_key_store();
     REQUIRE(store != nullptr);
-#if !defined(__APPLE__) && !defined(CALIPER_WITH_SECRET_SERVICE)
-    CHECK(store->has(kAnthropicProvider).error.code == "keystore.unsupported");
-    CHECK(store->set(kAnthropicProvider, kKey).code == "keystore.unsupported");
-#endif
 }

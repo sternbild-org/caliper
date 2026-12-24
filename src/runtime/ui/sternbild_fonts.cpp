@@ -4,6 +4,7 @@
 // ============================================================================
 
 #include "runtime/ui/sternbild_fonts.h"
+#include "runtime/ui/platform/symbol_face.h"
 #include "protocol/base/app_paths.h"
 #include "protocol/env_gen.h"
 
@@ -519,23 +520,6 @@ ImFont* add_face(ImFontAtlas* atlas, const FaceFile& face, const std::string& pa
     std::snprintf(cfg.Name, sizeof(cfg.Name), "%s",
                   fs::path(path).filename().string().c_str());
     return atlas->AddFontFromMemoryTTF(face.data, face.size, size, &cfg);
-}
-
-// Plex Sans Condensed and Source Code Pro lack the macOS key glyphs the landing
-// puts in key hints: U+2318 (command), U+23CE (return), U+21E7 (shift). A
-// system face merged behind each supplies them. Only macOS is covered; other
-// platforms get no fallback and should spell those keys out.
-std::string find_symbol_face() {
-#ifdef __APPLE__
-    for (const char* path : {"/System/Library/Fonts/Apple Symbols.ttf",
-                             "/System/Library/Fonts/Supplemental/Apple Symbols.ttf",
-                             "/System/Library/Fonts/Menlo.ttc"}) {
-        if (is_file(path)) return path;
-    }
-    std::cerr << "[fonts] neither Apple Symbols nor Menlo found; U+2318, U+23CE"
-                 " and U+21E7 will not render" << std::endl;
-#endif
-    return {};
 }
 
 // Merges the symbol face into the font added last, so it must directly follow

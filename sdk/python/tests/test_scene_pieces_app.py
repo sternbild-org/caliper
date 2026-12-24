@@ -5,18 +5,18 @@ from __future__ import annotations
 
 import os
 import shutil
-import sys
 import tempfile
 
 import numpy as np
 import pytest
+from _platform import has_viewer
 import torch
 
 import caliper
 from caliper import _scene, _net_scene, _wire
 
 EXE = os.environ.get("CALIPER_TEST_CALIPER_EXE", "")
-pytestmark = pytest.mark.skipif(sys.platform != "darwin" or not EXE or not os.path.exists(EXE),
+pytestmark = pytest.mark.skipif(not has_viewer or not EXE or not os.path.exists(EXE),
                                 reason="needs the Caliper app (CALIPER_TEST_CALIPER_EXE) on macOS")
 pytest.importorskip("websockets")
 from test_scene_app import App, Subscriber, Where, keep, read_png  # noqa: E402

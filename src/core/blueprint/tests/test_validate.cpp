@@ -1,5 +1,6 @@
 // Validation: the fixtures, shape propagation through `from` and transforms,
 // the slot rules, the layout, the warnings and every error code.
+#include "support/builder/format_checks.h"
 #include <ostream>
 #include <string>
 
@@ -17,11 +18,11 @@ namespace {
 // A blueprint around a body of sources and panels, with an instrument table.
 std::string blueprint_text(const std::string& body) { return "caliper_blueprint = 4\n[instrument]\n" + body; }
 
-cs::ValidationReport check(const std::string& body) { return cs::check_toml(blueprint_text(body), fixture_resolver()); }
+cs::ValidationReport check(const std::string& body) { return cs::check_toml(caliper_test::format_checks, blueprint_text(body), fixture_resolver()); }
 
 // The same, with root keys (such as `layout = "p"`) before the first table.
 cs::ValidationReport check_root(const std::string& root, const std::string& body) {
-    return cs::check_toml("caliper_blueprint = 4\n" + root + "\n[instrument]\n" + body, fixture_resolver());
+    return cs::check_toml(caliper_test::format_checks, "caliper_blueprint = 4\n" + root + "\n[instrument]\n" + body, fixture_resolver());
 }
 
 // A tabs node nested `levels` times around the panel p.
@@ -54,15 +55,15 @@ const cs::SourceInfo& info(const cs::ValidationReport& r, const std::string& id)
 TEST_CASE("every valid fixture validates with and without a resolver") {
     for (const std::string& name : valid_fixtures()) {
         CAPTURE(name);
-        auto bare = cs::check_toml(fixture(name));
+        auto bare = cs::check_toml(caliper_test::format_checks, fixture(name));
         CHECK_MESSAGE(bare.diagnostics.empty(), dump(bare.diagnostics));
-        auto resolved = cs::check_toml(fixture(name), fixture_resolver());
+        auto resolved = cs::check_toml(caliper_test::format_checks, fixture(name), fixture_resolver());
         CHECK_MESSAGE(resolved.diagnostics.empty(), dump(resolved.diagnostics));
     }
 }
 
 TEST_CASE("shapes propagate through from and the transforms") {
-    auto e = cs::check_toml(fixture("attention-entropy.blueprint.toml"), fixture_resolver());
+    auto e = cs::check_toml(caliper_test::format_checks, fixture("attention-entropy.blueprint.toml"), fixture_resolver());
     REQUIRE(e.ok());
     CHECK(info(e, "attn").shape == std::optional<std::vector<std::int64_t>>({12, 12, 64, 64}));
     CHECK(info(e, "entropy").kind == cs::DataKind::tensor);
@@ -72,13 +73,13 @@ TEST_CASE("shapes propagate through from and the transforms") {
     CHECK(info(e, "loss").kind == cs::DataKind::tabular);
     CHECK_FALSE(info(e, "loss").columns.has_value());
 
-    auto d = cs::check_toml(fixture("dashboard.blueprint.toml"), fixture_resolver());
+    auto d = cs::check_toml(caliper_test::format_checks, fixture("dashboard.blueprint.toml"), fixture_resolver());
     REQUIRE(d.ok());
     CHECK(info(d, "attn").shape == std::optional<std::vector<std::int64_t>>({64, 64}));
     CHECK(info(d, "attn").dtype == "f32");  // f16 reduced to f32
     CHECK(info(d, "metrics").columns->size() == 5);
 
-    auto p = cs::check_toml(fixture("every-primitive.blueprint.toml"), fixture_resolver());
+    auto p = cs::check_toml(caliper_test::format_checks, fixture("every-primitive.blueprint.toml"), fixture_resolver());
     REQUIRE(p.ok());
     // acts [32, 128, 768] f64: slice 0:-1:2 of 32 gives 16, then the norm over axes 0 and -1.
     CHECK(info(p, "acts").shape == std::optional<std::vector<std::int64_t>>({128}));
@@ -144,7 +145,7 @@ TEST_CASE("transforms that do not fit the shape are refused") {
     CHECK(has(tab.diagnostics, "blueprint.bad_transform", "source[0].transform[0]"));
     CHECK_FALSE(has(tab.diagnostics, "blueprint.bad_transform", "source[0].transform[1]"));
     // Without a resolver the shape is not known, so only the shape-free rules apply.
-    auto bare = cs::check_toml(blueprint_text(std::string(kAttn) + "  [[source.transform]]\n  op = \"slice\"\n  axis = 7\n"
+    auto bare = cs::check_toml(caliper_test::format_checks, blueprint_text(std::string(kAttn) + "  [[source.transform]]\n  op = \"slice\"\n  axis = 7\n"
                                                               "  index = 100\n"));
     CHECK_FALSE(has(bare.diagnostics, "blueprint.bad_transform"));
 }
@@ -283,7 +284,7 @@ TEST_CASE("warnings leave a blueprint valid") {
         r.wire = false;
         return r;
     };
-    auto r = cs::check_toml(fixture("attention-entropy.blueprint.toml"), offline);
+    auto r = cs::check_toml(caliper_test::format_checks, fixture("attention-entropy.blueprint.toml"), offline);
     CHECK(r.ok());
     CHECK(has(r.diagnostics, "blueprint.not_portable", "source[0].catalog"));
     const cs::Diagnostic* d = find(r.diagnostics, "blueprint.not_portable");
@@ -306,7 +307,7 @@ TEST_CASE("a resolver that throws is reported, and one that contradicts the id i
     cs::SourceResolver throwing = [](const std::string&) -> std::optional<cs::ResolvedSource> {
         throw std::runtime_error("catalog offline");
     };
-    auto r = cs::check_toml(fixture("dashboard.blueprint.toml"), throwing);
+    auto r = cs::check_toml(caliper_test::format_checks, fixture("dashboard.blueprint.toml"), throwing);
     CHECK(has(r.diagnostics, "blueprint.internal", "source[0].catalog"));
 
     cs::SourceResolver liar = [](const std::string&) -> std::optional<cs::ResolvedSource> {
@@ -316,7 +317,7 @@ TEST_CASE("a resolver that throws is reported, and one that contradicts the id i
         s.wire = true;
         return s;
     };
-    auto l = cs::check_toml(blueprint_text(std::string(kAttn) + panel("p", "histogram", "values = \"a\"")), liar);
+    auto l = cs::check_toml(caliper_test::format_checks, blueprint_text(std::string(kAttn) + panel("p", "histogram", "values = \"a\"")), liar);
     CHECK(l.ok());
     CHECK(info(l, "a").kind == cs::DataKind::tensor);
     CHECK_FALSE(info(l, "a").columns.has_value());
@@ -347,7 +348,7 @@ TEST_CASE("validation checks a blueprint built in code") {
     root.children[0].title = "a panel node has no title";
     s.layout = root;
     s.x = json::array();
-    auto r = cs::validate(s);
+    auto r = cs::validate(caliper_test::format_checks, s);
     CHECK(has(r.diagnostics, "blueprint.bad_value", "instrument.title"));
     CHECK(has(r.diagnostics, "blueprint.unknown_key", "source[0].transform[0].fn"));
     CHECK(has(r.diagnostics, "blueprint.wrong_type", "panel[0].bind.values"));
@@ -358,7 +359,7 @@ TEST_CASE("validation checks a blueprint built in code") {
 
     cs::Blueprint later;
     later.version = 5;
-    auto v = cs::validate(later);
+    auto v = cs::validate(caliper_test::format_checks, later);
     REQUIRE(v.diagnostics.size() == 1);
     CHECK(v.diagnostics[0].code == "blueprint.unsupported_version");
 }
@@ -411,16 +412,16 @@ TEST_CASE("every documented code is reported at least once") {
         a + m + hist + "[layout]\ntabs = [\"p\"]\n" + panel("q", "histogram", "values = \"a\""),  // unused, unplaced
     };
     for (const std::string& body : bodies) note(check(body).diagnostics);
-    note(cs::check_toml("caliper_blueprint = = 2").diagnostics);                       // syntax
-    note(cs::check_toml(std::string(cs::limits::kTextBytes + 1, '#')).diagnostics);  // too_large
-    note(cs::check_toml("caliper_blueprint = 5\n").diagnostics);                       // unsupported_version
+    note(cs::check_toml(caliper_test::format_checks, "caliper_blueprint = = 2").diagnostics);                       // syntax
+    note(cs::check_toml(caliper_test::format_checks, std::string(cs::limits::kTextBytes + 1, '#')).diagnostics);  // too_large
+    note(cs::check_toml(caliper_test::format_checks, "caliper_blueprint = 5\n").diagnostics);                       // unsupported_version
     {
         cs::Blueprint s;
         cs::Source src;
         src.id = "Bad";
         src.catalog = "tensor:a";
         s.sources.push_back(src);
-        note(cs::validate(s).diagnostics);  // bad_id
+        note(cs::validate(caliper_test::format_checks, s).diagnostics);  // bad_id
     }
     {
         std::string many;
@@ -435,17 +436,17 @@ TEST_CASE("every documented code is reported at least once") {
             r.wire = false;
             return r;
         };
-        note(cs::check_toml(blueprint_text(a + hist), no_wire).diagnostics);  // not_portable
+        note(cs::check_toml(caliper_test::format_checks, blueprint_text(a + hist), no_wire).diagnostics);  // not_portable
         cs::SourceResolver throwing = [](const std::string&) -> std::optional<cs::ResolvedSource> {
             throw std::runtime_error("offline");
         };
-        note(cs::check_toml(blueprint_text(a + hist), throwing).diagnostics);  // internal
+        note(cs::check_toml(caliper_test::format_checks, blueprint_text(a + hist), throwing).diagnostics);  // internal
     }
     {
         auto base = cs::parse_toml(blueprint_text(a + hist));
         REQUIRE(base.ok());
-        note(cs::patch_panel(base.blueprint, "nope", json::object()).diagnostics);           // not_found
-        note(cs::patch_panel(base.blueprint, "p", json{{"id", "renamed"}}).diagnostics);    // bad_patch
+        note(cs::patch_panel(caliper_test::format_checks, base.blueprint, "nope", json::object()).diagnostics);           // not_found
+        note(cs::patch_panel(caliper_test::format_checks, base.blueprint, "p", json{{"id", "renamed"}}).diagnostics);    // bad_patch
     }
 
     const std::vector<std::string> documented = {
@@ -514,7 +515,7 @@ namespace {
 
 // A version 4 blueprint around a body of panels, controls and a layout.
 cs::ValidationReport check_v2(const std::string& body, const cs::SourceResolver& resolver = fixture_resolver()) {
-    return cs::check_toml("caliper_blueprint = 4\n" + body, resolver);
+    return cs::check_toml(caliper_test::format_checks, "caliper_blueprint = 4\n" + body, resolver);
 }
 
 std::string control(const std::string& id, const std::string& kind, const std::string& bind,
@@ -529,17 +530,17 @@ const char* kScene = "[[panel]]\nid = \"w\"\nprimitive = \"scene\"\nbind = { sce
 }  // namespace
 
 TEST_CASE("the instruments fixture is valid, and a scene the script does not send is a warning") {
-    auto known = cs::check_toml(fixture("instruments.blueprint.toml"), [](const std::string& id) {
+    auto known = cs::check_toml(caliper_test::format_checks, fixture("instruments.blueprint.toml"), [](const std::string& id) {
         std::optional<cs::ResolvedSource> r;
         if (id == "live:model") r = cs::ResolvedSource{"live", std::nullopt, "", std::nullopt, false};
         return r;
     });
     CHECK_MESSAGE(known.ok(), dump(known.diagnostics));
     CHECK(known.diagnostics.empty());
-    auto offline = cs::check_toml(fixture("instruments.blueprint.toml"), fixture_resolver());
+    auto offline = cs::check_toml(caliper_test::format_checks, fixture("instruments.blueprint.toml"), fixture_resolver());
     CHECK(offline.ok());
     CHECK(has(offline.diagnostics, "blueprint.unresolved_source", "panel[0].bind.scene"));
-    CHECK(cs::check_toml(fixture("instruments.blueprint.toml")).diagnostics.empty());
+    CHECK(cs::check_toml(caliper_test::format_checks, fixture("instruments.blueprint.toml")).diagnostics.empty());
 }
 
 TEST_CASE("the control error codes") {
@@ -648,7 +649,7 @@ TEST_CASE("a Blueprint with a retired or unsupported version fails validation wi
         CAPTURE(bad_version);
         cs::Blueprint s = parsed.blueprint;
         s.version = bad_version;
-        auto r = cs::validate(s);
+        auto r = cs::validate(caliper_test::format_checks, s);
         REQUIRE(r.diagnostics.size() == 1);
         CHECK(r.diagnostics[0].code == "blueprint.unsupported_version");
     }

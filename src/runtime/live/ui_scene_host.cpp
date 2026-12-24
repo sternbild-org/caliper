@@ -1997,11 +1997,7 @@ void UiSceneHost::set_pre_render_writes_ex_hook(PreRenderWritesExHook fn) {
 
 void UiSceneHost::set_key_spaces(const std::map<std::string, caliper_ui::UiKeySpaceSnapshot>* spaces) {
 #if defined(CALIPER_HAVE_DRAW)
-#ifdef __EMSCRIPTEN__
-    // The VM already flushed the draw if it released this view. A second
-    // flush from the browser controller could publish a newer GPU copy.
-    if (!spaces && !impl_->key_spaces) return;
-#endif
+    if (!spaces && !caliper_draw::KeyMasks::flush_on_release(impl_->key_spaces != nullptr)) return;
     // The VM clears this borrowed pointer at frame exit. Flush its final writes first.
     if (!spaces) {
         try {

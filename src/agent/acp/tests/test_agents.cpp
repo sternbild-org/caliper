@@ -96,14 +96,3 @@ TEST_CASE("event_to_json gives each kind its type") {
     CHECK(j["tool_call"]["content"][0]["old_text"].is_null());
     CHECK(j["tool_call"]["content"][0]["new_text"] == "b");
 }
-
-#ifdef _WIN32
-TEST_CASE("spawning is refused on Windows with a clear error") {
-    caliper_builder::Error e;
-    SpawnOptions so;
-    so.argv = {"cmd.exe"};
-    CHECK(Process::spawn(so, &e) == nullptr);
-    CHECK(e.code == "process.unsupported");
-    CHECK(make_pipe_channel_pair().error.code == "process.unsupported");
-}
-#endif

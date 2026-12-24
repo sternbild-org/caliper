@@ -4,6 +4,7 @@
 // generation of a panel and the cheap probe that predicts it, the cache that
 // runs a chain's transforms once per generation, columns of a served table,
 // a source that went away, a tensor past the limit, and the registry's rules.
+#include "support/builder/format_checks.h"
 #include <core/catalog/memory_provider.h>
 #include <core/blueprint/format.h>
 #include <core/session/evaluation_scope.h>
@@ -451,7 +452,7 @@ TEST_CASE("a served tensor past the session's limit is refused, and so is a tens
     SessionOptions options;
     options.registry.check_results = true;
     options.resolve.max_tensor_bytes = 64;
-    auto opened = Session::open(fresh_dir("served-limit") + "/workspace", options);
+    auto opened = Session::open(caliper_test::format_checks, fresh_dir("served-limit") + "/workspace", options);
     REQUIRE(opened.error.ok());
     Session& s = *opened.session;
     auto live = std::make_shared<FakeSource>();

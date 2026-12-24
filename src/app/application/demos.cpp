@@ -8,6 +8,7 @@
 #include "app/builder/demo_open.h"
 #include "app/pages/landing_screen.h"
 #include "app/pages/workspace_restore.h"
+#include "app/platform/desktop.h"
 #include "app/shell/demo_workspace.h"
 #include "app/shell/stream_attach.h"
 #include "cli/cli_demo.h"
@@ -19,6 +20,7 @@
 #include "protocol/base/app_paths.h"
 #include "protocol/env_gen.h"
 #include "runtime/instrument_host/instrument_loader.h"
+#include "runtime/live/live_views_state.h"
 #include <atomic>
 #include <chrono>
 #include <cstddef>
@@ -34,11 +36,6 @@
 #include <thread>
 #include <utility>
 #include <vector>
-#endif
-#if defined(__APPLE__) && CALIPER_WITH_BUILDER
-#include "runtime/embed/embed_core.h"
-#include "runtime/live/live_net_source.h"
-#include "runtime/live/live_views_state.h"
 #endif
 
 namespace caliper_app {
@@ -428,7 +425,6 @@ void CaliperApp::request_launch_demo(const std::string& demo_id, const std::stri
     });
 }
 
-#ifdef __APPLE__
 bool CaliperApp::can_open_live_mnist() {
     const auto& st = live_.status();
     if (live_url_.empty() || !st.alive || st.pending || st.session.empty() ||
@@ -436,14 +432,12 @@ bool CaliperApp::can_open_live_mnist() {
     const auto* demo = find_builtin_demo("mnist");
     if (!demo || !demo->demo_dir.empty()) return false;
     auto* core = live_.core();
-    auto* net = dynamic_cast<caliper_live::NetSource*>(caliper_live_stream(core));
-    return net && net->programs_ready(nullptr) && net->supports_interpretation() &&
+    return caliper_host::supports_live_interpretation(core) &&
            caliper_live_views::find(core, "probe.class_separation.images") &&
            caliper_live_views::find(core, "probe.class_separation.labels") &&
            caliper_live_views::find(core, "probe.class_separation.logits") &&
            runner_->run_for_stream(live_url_).empty();
 }
-#endif
 
 void CaliperApp::launch_builtin_demo_now(const std::string& demo_id, const std::string& instrument,
                                          const std::string& stream, bool mnist_script) {

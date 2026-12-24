@@ -1,3 +1,4 @@
+#include "runtime/interface_engine/luau_checks.h"
 #include "app/builder/demo_open.h"
 #include "runtime/instrument_host/instrument_loader.h"
 #include "core/workspace/workspace_files.h"
@@ -81,7 +82,7 @@ bool prepare_demo_launch(BuiltInDemo& demo, const std::string& workspace,
                                                     program.piece->name, program.piece->version);
                         if (piece.error) { *error = piece.error.message; return false; }
                         if (!demo.runs.empty()) {
-                            const auto checked = cb::check_piece_json(cb::blueprint::to_json(piece.piece), false, nullptr);
+                            const auto checked = cb::check_piece_json(caliper_ui::luau_checks(), cb::blueprint::to_json(piece.piece), false, nullptr);
                             if (!checked.value("ok", false)) {
                                 *error = "The demo piece failed validation: " + program.piece->name + ". " + checked.dump();
                                 return false;

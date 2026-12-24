@@ -7,6 +7,7 @@
 // (an edit of that panel, previewed in it). Each session's tool scope is the
 // one the scope rule in inline_chat_scopes.json gives, read through the session
 // library, not written here; and the runtime's selection gives its rows.
+#include "runtime/interface_engine/luau_checks.h"
 #include "app/builder/inline_chat_agent.h"
 #include "app/builder/inline_chat_surface.h"
 #include "runtime/blueprint_runtime/blueprint_prepare.h"
@@ -101,7 +102,7 @@ struct Rig {
         } else {
             write_parquet(root + "/data/validation.parquet",
                           "SELECT range AS step, 0.5 + 0.1 * cos(range / 7.0) AS val_loss FROM range(50)");
-            auto opened = caliper_builder::Session::open(ws);
+            auto opened = caliper_builder::Session::open(caliper_ui::luau_checks(), ws);
             REQUIRE(opened.error.ok());
             s = std::move(opened.session);
             ok(*s, "data.import", {{"paths", {root + "/data/validation.parquet"}}, {"run", true}});

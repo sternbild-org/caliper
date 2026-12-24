@@ -1,0 +1,24 @@
+"""Host contracts for tests that must also run before the first SDK import."""
+import os
+import sys
+
+if sys.platform == "linux":
+    from . import records_linux as records
+else:
+    from . import records_legacy as records
+
+if os.name == "posix":
+    from . import permissions_posix as permissions
+else:
+    from . import permissions_win as permissions
+
+if sys.platform == "darwin":
+    from .footprint_mac import footprint_mb
+else:
+    from .footprint_other import footprint_mb
+
+# The native viewer and scene app fixtures use Metal. Shared CUDA slots require Linux.
+has_viewer = sys.platform == "darwin"
+has_cuda_slots = sys.platform == "linux"
+# The harness uses POSIX process groups, waitpid, symlinks and shell scripts.
+posix_processes = os.name == "posix"

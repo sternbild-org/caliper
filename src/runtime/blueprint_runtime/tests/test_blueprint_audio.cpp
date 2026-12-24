@@ -7,6 +7,7 @@
 #include "runtime/blueprint_runtime/blueprint_prepare.h"
 #include "runtime/blueprint_runtime/blueprint_runtime.h"
 #include "runtime/blueprint_runtime/tests/blueprint_test_data.h"
+#include "../../../../tests/support/scoped_env.h"
 #include "protocol/env_gen.h"
 
 #include <core/blueprint/format.h>
@@ -138,7 +139,7 @@ struct HeadlessRuntimeContext {
 TEST_SUITE("blueprint_audio") {
 
 TEST_CASE("prepare_ui keeps PCM out of Luau tensors/series and gates UiAudioInfo metadata") {
-    EnvGuard audio_env(caliper_env::kAudio);
+    caliper_test::ScopedEnv audio_env(caliper_env::kAudio);
 
     const blueprint::Blueprint bp =
         one_panel("[[source]]\nid = \"speech_audio\"\ncatalog = \"live:speech_audio\"",
@@ -154,7 +155,7 @@ TEST_CASE("prepare_ui keeps PCM out of Luau tensors/series and gates UiAudioInfo
     PanelData d = data({s}, blueprint::Primitive::ui);
 
     // Off by default: still skips tensors/series (zero PCM in Luau), and audio clips stay empty.
-    audio_env.unset();
+    audio_env.set(nullptr);
     const PreparedPanel p_off = prepare_panel(bp, bp.panels[0], d);
     CHECK(p_off.ui.raw_sources.count("speech_audio") == 1);
     CHECK(p_off.ui.tensors.empty());
@@ -178,8 +179,8 @@ TEST_CASE("prepare_ui keeps PCM out of Luau tensors/series and gates UiAudioInfo
 }
 
 TEST_CASE("BlueprintRuntime pins live StepHistory on play, suppresses tick_transport, and pauses+reloads on step change") {
-    EnvGuard audio_env(caliper_env::kAudio);
-    EnvGuard backend_env(caliper_env::kAudioBackend);
+    caliper_test::ScopedEnv audio_env(caliper_env::kAudio);
+    caliper_test::ScopedEnv backend_env(caliper_env::kAudioBackend);
     audio_env.set("1");
     backend_env.set("null");
 

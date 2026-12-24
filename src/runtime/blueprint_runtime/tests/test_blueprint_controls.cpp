@@ -8,6 +8,7 @@
 #include "runtime/blueprint_runtime/blueprint_live_host.h"
 #include "runtime/blueprint_runtime/blueprint_annotations.h"
 #include "runtime/blueprint_runtime/blueprint_shortcuts.h"
+#include "runtime/interface_engine/luau_checks.h"
 
 #include <core/session/frame_snapshot.h>
 #include <core/session/history.h>
@@ -108,7 +109,7 @@ struct Ui {
     std::unique_ptr<cb::Session> session;
     std::vector<cb::CommandInvocation> commands;   // what the runtime collects for its host
     void attach(BlueprintLiveHost& host) {
-        auto opened = cb::Session::open(blueprint_test::fresh_dir("run-controls"));
+        auto opened = cb::Session::open(caliper_ui::luau_checks(), blueprint_test::fresh_dir("run-controls"));
         REQUIRE_MESSAGE(opened.error.ok(), opened.error.message);
         session = std::move(opened.session);
         session->set_run_control(host.run);

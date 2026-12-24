@@ -4,14 +4,14 @@ function(caliper_interp_piece_targets)
     endif()
     set(_dir "${CMAKE_SOURCE_DIR}/tests/interface/interp_pieces")
     add_executable(caliper_interp_piece_contracts "${_dir}/test_contracts.cpp")
-    target_link_libraries(caliper_interp_piece_contracts PRIVATE caliper_builder_session doctest::doctest)
+    target_link_libraries(caliper_interp_piece_contracts PRIVATE caliper_builder_session caliper_ui_vm caliper_test_support)
     target_compile_features(caliper_interp_piece_contracts PRIVATE cxx_std_17)
     add_test(NAME caliper_interp_piece_contracts COMMAND caliper_interp_piece_contracts)
     set_tests_properties(caliper_interp_piece_contracts PROPERTIES LABELS "pieces;interp" TIMEOUT 0)
     caliper_headless_test(caliper_interp_piece_contracts)
     if(TARGET caliper_draw)
         add_executable(caliper_interp_hover_tests "${_dir}/test_hover.cpp")
-        target_link_libraries(caliper_interp_hover_tests PRIVATE caliper_draw caliper_builder_blueprint doctest::doctest)
+        target_link_libraries(caliper_interp_hover_tests PRIVATE caliper_draw caliper_builder_blueprint caliper_test_support)
         target_compile_features(caliper_interp_hover_tests PRIVATE cxx_std_17)
         add_test(NAME caliper_interp_hover_tests COMMAND caliper_interp_hover_tests)
         set_tests_properties(caliper_interp_hover_tests PROPERTIES LABELS "pieces;interp;cpu" TIMEOUT 0)
@@ -23,7 +23,7 @@ function(caliper_interp_piece_targets)
         target_include_directories(caliper_interp_piece_gpu PRIVATE
             "${CMAKE_SOURCE_DIR}/src" "${CMAKE_SOURCE_DIR}/third_party/stb")
         target_link_libraries(caliper_interp_piece_gpu PRIVATE caliper_draw caliper_scene caliper_net caliper_blueprint_runtime
-            caliper_tensor_bridge caliper_producer caliper::sdk caliper_builder_blueprint doctest::doctest
+            caliper_tensor_bridge caliper_producer caliper::sdk caliper_builder_blueprint caliper_test_support
             "-framework Metal" "-framework MetalPerformanceShaders" "-framework Foundation")
         set_source_files_properties(${_gpu_cases} PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
         set_target_properties(caliper_interp_piece_gpu PROPERTIES

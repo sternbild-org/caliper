@@ -15,6 +15,7 @@ import threading
 import types
 
 import pytest
+from _platform import posix_processes
 
 pytest.importorskip("torch")
 
@@ -144,7 +145,7 @@ def _linked_run(tmp_path):
     return run, real
 
 
-@pytest.mark.skipif(os.name != "posix", reason="symbolic links need POSIX here")
+@pytest.mark.skipif(not posix_processes, reason="symbolic links need POSIX here")
 def test_a_kept_folder_that_is_a_link_raises(tmp_path):
     """The keep of a folder that is a symbolic link raises OSError and writes nothing."""
     _, real = _linked_run(tmp_path)
@@ -154,7 +155,7 @@ def test_a_kept_folder_that_is_a_link_raises(tmp_path):
     assert list(real.iterdir()) == []
 
 
-@pytest.mark.skipif(os.name != "posix", reason="symbolic links need POSIX here")
+@pytest.mark.skipif(not posix_processes, reason="symbolic links need POSIX here")
 def test_the_run_turns_a_keep_error_into_a_warning(tmp_path, monkeypatch):
     """ManagedRun._keep sets kept.off and warns with a RuntimeWarning when the keep raises."""
     run, real = _linked_run(tmp_path)

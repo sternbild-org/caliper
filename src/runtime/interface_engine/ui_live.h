@@ -1,29 +1,28 @@
 #pragma once
 
 #include "runtime/interface_engine/ui_clock.h"
+#include "runtime/interface_engine/ui_imgui.h"
 #include "runtime/interface_engine/ui_input.h"
 #include "runtime/interface_engine/ui_replay.h"
-#include "runtime/interface_engine/ui_service.h"
 #include "runtime/interface_engine/ui_snapshot_filter.h"
 
-#include <future>
 #include <optional>
 
 namespace caliper_ui {
 
+class LiveWorker;
 // All members except the generation belong to the display thread.
 class UiLivePanel {
 public:
-    explicit UiLivePanel(UiPieceInput& router) : input_(router) {}
-    ~UiLivePanel();
-    void set_provider(UiSceneProvider* provider);
-    void load(const std::string& id, const std::string& source, const UiFrameLimits& limits, bool restart = false);
-    void stop();
-    void clear();
-    bool pressed();
-    bool control_visible() const { return control_frame_ == ImGui::GetFrameCount(); }
-    bool busy() const;
-    std::optional<bool> compiled() const;
+    virtual ~UiLivePanel() = default;
+    virtual void set_provider(UiSceneProvider* provider) = 0;
+    virtual void load(const std::string& id, const std::string& source, const UiFrameLimits& limits, bool restart = false) = 0;
+    virtual void stop() = 0;
+    virtual void clear() = 0;
+    virtual bool pressed() = 0;
+    virtual bool control_visible() const = 0;
+    virtual bool busy() const = 0;
+    virtual std::optional<bool> compiled() const = 0;
     // A placement lives only across the current display pass. The worker
     // receives a snapshot, never a reference to this decision or its callbacks.
     struct Placement {
@@ -43,7 +42,8 @@ public:
 
     private:
         friend class UiLivePanel;
-        UiLivePanel* panel = nullptr;
+        friend class LiveWorker;
+        LiveWorker* panel = nullptr;
         std::uint64_t* frame_count = nullptr;
         UiPieceReplay::Anchor anchor;
         enum class Fallback { none, current, previous };
@@ -60,78 +60,19 @@ public:
     static UiPanelDrawOutput draw_linked(UiPanelHost& host, ImVec2 min, ImVec2 max, const UiFrameInput& input,
                                          const UiLookColors& look, Placement& placement,
                                          UiLiveFrameBudget* display_budget = nullptr);
-    bool ready_to_publish() const;
-    bool kick(ImVec2 min, ImVec2 max, const UiFrameInput& input, const UiLookColors& look);
-    UiPanelDrawOutput draw(ImVec2 min, ImVec2 max, const UiFrameInput& input, const UiLookColors& look,
-                           UiLiveFrameBudget* display_budget = nullptr, Placement* placement = nullptr);
+    virtual bool ready_to_publish() const = 0;
+    virtual bool kick(ImVec2 min, ImVec2 max, const UiFrameInput& input, const UiLookColors& look) = 0;
+    virtual UiPanelDrawOutput draw(ImVec2 min, ImVec2 max, const UiFrameInput& input, const UiLookColors& look,
+                           UiLiveFrameBudget* display_budget = nullptr, Placement* placement = nullptr) = 0;
 
     UiDiagnostic diagnostic;
     std::size_t current_memory_bytes = 0;
     std::size_t peak_memory_bytes = 0;
     bool stopped = false;
-
-private:
-    struct Generation;
-    struct Frame {
-        UiPieceReplay pixels;
-        UiPieceInput::HitRect pen{};
-        UiPanelDrawOutput output;
-        std::string activation;
-        std::shared_ptr<UiFrameInput> sources;
-        nlohmann::json display_states = nlohmann::json::object();
-        std::shared_ptr<const UiSceneProvider::SourceSnapshot> scene;
-        std::set<std::string> state_reads;
-        std::set<std::string> param_reads;
-        std::set<std::string> key_space_reads;
-        std::set<std::string> mutated_mask_spaces;
-        std::uint64_t dismissal = 0;
-    };
-    struct PendingScan {
-        caliper::LoadStage stage{caliper::LoadStageId::scan, {}};
-        UiFrameInput source;
-        nlohmann::json display_states = nlohmann::json::object();
-        std::vector<UiStateWrite> state_writes;
-        std::vector<UiCommandCall> commands;
-        std::set<std::string> state_reads;
-        std::set<std::string> param_reads;
-        std::set<std::string> key_space_reads;
-    };
-
-    void cancel(std::exception_ptr failure = {});
-    void finish_masks(bool commit);
-    void dispatch(const UiPieceContextScope& parent, const ImGuiViewport& viewport, const ImRect& body_clip,
-                  ImVec2 min, ImVec2 max, const UiLookColors& look, UiFrameInput input, bool retained);
-    void receive(ImGuiContext& display, UiPanelDrawOutput& out, Placement* placement);
-    void discard();
-    void promote(ImVec2 min, const ImRect& surface, const UiFrameInput& now, UiPanelDrawOutput& out);
-    UiPiecePopup project(const UiPieceReplay& pixels, ImVec2 min, const ImRect& surface, bool publish);
-    void control(ImVec2 min, ImVec2 max, const UiLookColors& look, UiPanelDrawOutput& out);
-
-    UiPieceInput& input_;
-    UiSceneProvider* provider_ = nullptr;
-    std::shared_ptr<Generation> worker_;
-    std::future<void> thread_;
-    UiImageTexturePool images_;
-    std::map<ImTextureData*, ImTextureData*> bindings_;
-    std::string id_;
-    UiFrameLimits limits_;
-    UiClock::Clock::time_point start_;
-    ImRect button_;
-    int control_frame_ = -1;
-    int linked_frame_ = -1;
-    int start_frame_ = -1;
-    std::chrono::duration<double, std::milli> wait_left_{};
-    std::uint64_t frames_ = 0;
-    std::uint64_t dismissal_ = 0;
-    Frame shown_;
-    Frame candidate_;
-    std::function<bool()> uploads_;
-    bool mask_open_ = false;
-    bool retry_ = false;
-    bool queued_action_ = false;
-    bool drawing_action_ = false;
-    UiStagedScan scan_;
-    std::optional<PendingScan> pending_scan_;
+    virtual void cancel_action() = 0;
+    virtual const UiFrameInput* displayed_frame(int frame) const = 0;
 };
 
+// A null worker selects cooperative execution on the display thread.
+std::unique_ptr<UiLivePanel> make_live_worker(UiPieceInput& input);
 } // namespace caliper_ui

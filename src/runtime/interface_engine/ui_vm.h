@@ -119,13 +119,11 @@ public:
 
 private:
     void begin_frame(const UiFrameInput& input, UiBackend& backend);
-#ifdef __EMSCRIPTEN__
     friend class UiPanelHost;
     void slice_until(double deadline_ms, double late_slice_ms);
     void begin_browser_slice();
     bool suspended() const;
     bool resume_module();
-#endif
     std::unique_ptr<Impl> impl_;
 };
 

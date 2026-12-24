@@ -119,6 +119,7 @@
 #include <core/session/runner_commands.h>
 #include <core/session/values.h>
 #include <core/blueprint/blueprint.h>
+#include "core/blueprint/luau_checks.h"
 #include <core/blueprint/validate.h>
 
 #include <nlohmann/json.hpp>
@@ -394,7 +395,7 @@ public:
         std::unique_ptr<Session> session;
     };
     // Opens the workspace folder, creating it and its layout when missing.
-    static Open open(const std::string& workspace, SessionOptions options = {});
+    static Open open(LuauChecks checks, const std::string& workspace, SessionOptions options = {});
 
     ~Session();
     Session(const Session&) = delete;
@@ -635,7 +636,7 @@ public:
     struct Impl;
 
 private:
-    Session();
+    explicit Session(LuauChecks checks);
     std::unique_ptr<Impl> impl_;
 };
 
@@ -651,6 +652,6 @@ struct BlueprintReplay {
     std::vector<std::uint64_t> applied;  // the journal seqs applied
     std::vector<std::string> problems;   // lines the reader skipped
 };
-BlueprintReplay replay_blueprint_journal(const std::string& workspace);
+BlueprintReplay replay_blueprint_journal(LuauChecks checks, const std::string& workspace);
 
 }  // namespace caliper_builder

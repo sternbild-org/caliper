@@ -90,7 +90,7 @@ std::vector<blueprint::Diagnostic> check_panel_cameras(const PieceLibrary& libra
 // piece.ui_lint_* warnings from the blueprint's UI panels as Severity::warning
 // diagnostics. blueprint.validate appends these warnings so agents see them
 // before applying a blueprint.
-std::vector<blueprint::Diagnostic> lint_blueprint_ui(const PieceLibrary& library, const std::string& workspace,
+std::vector<blueprint::Diagnostic> lint_blueprint_ui(const LuauChecks& checks, const PieceLibrary& library, const std::string& workspace,
                                                      const blueprint::Blueprint& blueprint);
 
 // Completes program.create and program.patch of an instance, after the edit
@@ -109,7 +109,7 @@ Error complete_instance(const PieceLibrary& library, const std::string& workspac
 // composed and compiled when the composer and the compiler are in this
 // build. The result has the keys of piece.check; `piece` gets the decoded
 // piece. A composer that is not built yet gives a warning and no pass.
-nlohmann::json check_piece_json(const nlohmann::json& piece_json, bool headers, blueprint::Piece* piece);
+nlohmann::json check_piece_json(const LuauChecks& checks, const nlohmann::json& piece_json, bool headers, blueprint::Piece* piece);
 
 // The workspace edit of piece.save: the inline piece `name` at `version`
 // (its newest when absent) checked and written to the workspace, removed
@@ -121,19 +121,19 @@ struct PieceSave {
     blueprint::Blueprint after;
     nlohmann::json result = nlohmann::json::object();
 };
-PieceSave save_inline_piece(const std::string& workspace, const blueprint::Blueprint& blueprint, const nlohmann::json& args,
+PieceSave save_inline_piece(const LuauChecks& checks, const std::string& workspace, const blueprint::Blueprint& blueprint, const nlohmann::json& args,
                             bool dry);
 
 // Write the version after validation. With base_version, move matching workspace pins in after.
-CommandOutput update_workspace_piece(const nlohmann::json& args, const std::string& workspace, const PieceLibrary& library,
+CommandOutput update_workspace_piece(const LuauChecks& checks, const nlohmann::json& args, const std::string& workspace, const PieceLibrary& library,
                                      blueprint::Blueprint& after, const blueprint::SourceResolver& resolver);
 
 // Answers one piece command by the invocation's name. `blueprint` is a copy of the
 // open blueprint, or empty without one; `workspace` is the workspace folder.
 // piece.save is answered by the session, which installs the blueprint of
 // save_inline_piece() as one undo step. Defined in piece_commands.cpp.
-CommandOutput piece_command(const CommandContext& context, const blueprint::Blueprint& blueprint, const std::string& workspace);
-CommandOutput piece_command(const CommandContext& context, const blueprint::Blueprint& blueprint, const std::string& workspace,
+CommandOutput piece_command(const LuauChecks& checks, const CommandContext& context, const blueprint::Blueprint& blueprint, const std::string& workspace);
+CommandOutput piece_command(const LuauChecks& checks, const CommandContext& context, const blueprint::Blueprint& blueprint, const std::string& workspace,
                             const PieceLibrary& library, bool retained_by_history = false, JobControl* control = nullptr);
 
 }  // namespace caliper_builder
