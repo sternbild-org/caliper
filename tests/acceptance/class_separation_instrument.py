@@ -481,7 +481,8 @@ def check_probe_history(s: AgentSession, data_dir: Path, frame_log: Path, *,
                     raise Fail(f"native frame {fields[0]} has no panel diagnostics")
                 if all(panel in panels and panels[panel]["cursor_step"] == target and
                        not panels[panel]["cursor_live"] and
-                       not any(panels[panel][flag] for flag in ("loading", "empty", "partial", "held"))
+                       not any(panels[panel][flag] for flag in
+                               ("loading", "empty", "partial", "held", "marked_other_step"))
                        for panel in expected_steps):
                     for panel, expected in expected_steps.items():
                         if panels[panel]["error_card"] or panels[panel]["shown_step"] != expected:

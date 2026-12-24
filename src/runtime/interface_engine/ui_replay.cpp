@@ -80,26 +80,31 @@ const FrameTextures* find_frame_textures(const ImGuiContext& context) {
     return nullptr;
 }
 
-bool capture_operation(const ImGuiPlatformIO& platform, Command& command) {
-    const ImDrawCallback callback = command.draw.UserCallback;
+RendererOp renderer_op(const ImGuiPlatformIO& platform, ImDrawCallback callback) {
     if (!callback)
-        return true;
-    if (command.draw.UserCallbackData || command.draw.UserCallbackDataSize)
-        return false;
-
+        return RendererOp::None;
     if (callback == platform.DrawCallback_ResetRenderState
 #ifndef IMGUI_DISABLE_OBSOLETE_FUNCTIONS
         || callback == ImDrawCallback_ResetRenderState
 #endif
-    ) {
-        command.op = RendererOp::Reset;
-    } else if (callback == platform.DrawCallback_SetSamplerNearest) {
-        command.op = RendererOp::Nearest;
-    } else if (callback == platform.DrawCallback_SetSamplerLinear) {
-        command.op = RendererOp::Linear;
-    } else {
+    )
+        return RendererOp::Reset;
+    if (callback == platform.DrawCallback_SetSamplerNearest)
+        return RendererOp::Nearest;
+    if (callback == platform.DrawCallback_SetSamplerLinear)
+        return RendererOp::Linear;
+    return RendererOp::None;
+}
+
+bool capture_operation(const ImGuiPlatformIO& platform, Command& command) {
+    if (!command.draw.UserCallback)
+        return true;
+    if (command.draw.UserCallbackData || command.draw.UserCallbackDataSize)
         return false;
-    }
+
+    command.op = renderer_op(platform, command.draw.UserCallback);
+    if (command.op == RendererOp::None)
+        return false;
     command.draw.UserCallback = nullptr;
     command.draw.TexRef = {};
     return true;
@@ -116,6 +121,10 @@ ImDrawCallback replay_operation(const ImGuiPlatformIO& platform, RendererOp op) 
 }
 
 }  // namespace
+
+bool sets_renderer_state(ImDrawCallback callback) {
+    return renderer_op(ImGui::GetPlatformIO(), callback) != RendererOp::None;
+}
 
 struct UiPieceReplayData {
     std::weak_ptr<Destination> destination;

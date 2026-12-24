@@ -62,6 +62,8 @@
 #include "app/platform/desktop_menu.h"
 #endif
 
+namespace caliper_host { class PageCapture; }
+
 namespace caliper_app {
 
 // An empty detail gives the product name. The caller owns the title.
@@ -219,7 +221,7 @@ private:
     void leave_live_page();
     void set_live_title();
     void wait_for_frame_tick();
-    void draw_live_page();
+    void draw_live_page(caliper_host::PageCapture* capture);
     std::string live_display_text(const std::string& text, const std::string& fallback) const;
     void note_control_lines();
     void tap_live_events();

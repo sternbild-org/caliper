@@ -1849,6 +1849,7 @@ std::string BlueprintPage::source_frame_json() const {
             value["empty"] = frame->empty_state;
             value["partial"] = frame->partial_frame;
             value["held"] = frame->kept_last_good_frame;
+            value["marked_other_step"] = frame->marked_other_step;
             value["error_card"] = frame->error_card;
             for (const auto& widget : frame->widgets) {
                 if (widget.kind != "scene") continue;

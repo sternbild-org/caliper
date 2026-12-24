@@ -2659,7 +2659,7 @@ Returns the current instrument page as a PNG image. The MCP tool is `capture_fra
 
 **Summary**
 
-Caliper App and browsers with a browser access token receive the whole window. Other clients receive only the instrument content, without the jobs tray, Activity, chat or approval cards. The queue waits for the frame after all earlier commands and before any later command. The unsettled list names panels that still need data or show an earlier result in this frame. The command does not wait for updates.
+Caliper App and browsers with a browser access token receive the whole window. Other clients receive only the content of the page, without the jobs tray, Activity, chat or approval cards. The queue waits for the frame after all earlier commands and before any later command. The unsettled list names panels that still need data or show an earlier result in this frame. The command does not wait for updates.
 
 **Parameters**
 
