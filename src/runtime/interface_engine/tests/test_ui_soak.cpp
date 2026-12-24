@@ -548,8 +548,8 @@ std::string probed_morph_source(bool probe_recompute = false) {
     };
     replace_once("class_bars.draw(0, 0, cw, bars_h,", "observe_bars(0, 0, cw, bars_h,");
     replace_once("ui.progress_bar(rows / SCAN_ROWS_MAX,", "observe_progress(rows / SCAN_ROWS_MAX,");
-    replace_once("\tscored_step = result.values[1]\n",
-                 "\tscored_step = result.values[1]\n\tstate.set(\"test_scored_alpha\", alpha)\n");
+    replace_once("\tscored_step = step\n",
+                 "\tscored_step = step\n\tstate.set(\"test_scored_alpha\", alpha)\n");
     replace_once("\tcurve_step = work_curve_step\n\tcurve_version += 1\n",
                  "\tcurve_step = work_curve_step\n\tcurve_version += 1\n"
                  "\tstate.set(\"test_samples\", #samples)\n\tstate.set(\"test_curve_step\", curve_step)\n");
@@ -1599,8 +1599,8 @@ TEST_CASE("Decision Boundary v5 keeps the previous complete curve, filmstrip, an
     };
     replace_once("class_bars.draw(0, 0, cw, bars_h,", "observe_bars(0, 0, cw, bars_h,");
     replace_once("ui.progress_bar(rows / SCAN_ROWS_MAX,", "observe_progress(rows / SCAN_ROWS_MAX,");
-    replace_once("\tscored_step = result.values[1]\n",
-                 "\tscored_step = result.values[1]\n\tstate.set(\"test_scored_alpha\", alpha)\n");
+    replace_once("\tscored_step = step\n",
+                 "\tscored_step = step\n\tstate.set(\"test_scored_alpha\", alpha)\n");
     replace_once("\tcurve_step = work_curve_step\n\tcurve_version += 1\n",
                  "\tcurve_step = work_curve_step\n\tcurve_version += 1\n"
                  "\tstate.set(\"test_samples\", #samples)\n\tstate.set(\"test_curve_step\", curve_step)\n");

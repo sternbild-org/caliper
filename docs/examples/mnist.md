@@ -222,7 +222,7 @@ The stage evaluates the curve through read-only `run.eval` with no review cards.
 
 The stage accepts a reply when every echoed input row equals the row that it sent. While a new digit pair, mode, or rescan runs, the previous complete curve, filmstrip, and bars stay on screen beside a thin progress bar. When the sweep finishes, the new result replaces the previous result in one frame. A change of alpha keeps the last scored prediction and bars until the next score replaces them. A read-only view and a held cursor send no request. A held cursor shows the stored replies that match the input.
 
-The app stores the curve on screen with its crossings as one state, and both panels of each window read it. A read-only view thus shows the same curve and the same crossing as the app window, also while the next sweep runs.
+The app stores the curve on screen with its crossings and its score of the blend as one state, and both panels of each window read it. A read-only view thus shows the same curve, crossing and score as the app window, also while the next sweep runs.
 
 ![Decision Boundary shows the blend of 4 and 9 and the class crossing at step 400.](../assets/readme/decision-boundary.webp)
 
