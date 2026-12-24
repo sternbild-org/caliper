@@ -1,5 +1,5 @@
 #include "compute/device/cuda/cuda_storage.h"
-#include "compute/device/cuda/cuda_driver.h"
+#include "compute/device/cuda/cuda_context.h"
 
 #include <algorithm>
 #include <cstdlib>
@@ -51,32 +51,8 @@ uint32_t element_bytes(uint32_t dtype) {
 }
 
 namespace cu = caliper_host::cudadrv;
-
-bool cuda_ok(const cu::HostApi& driver, cu::CUresult result, const char* operation, std::string* error) {
-    if (result == cu::CUDA_SUCCESS) return true;
-    const char* name = nullptr;
-    driver.cuGetErrorName(result, &name);
-    return fail(error, std::string(operation) + " failed with " +
-                       (name ? name : std::to_string(result)) + ".");
-}
-
-class CurrentContext {
-public:
-    CurrentContext(const cu::HostApi& driver, cu::CUcontext context, std::string* error) : driver_(driver) {
-        active_ = cuda_ok(driver_, driver_.cuCtxPushCurrent(context), "cuCtxPushCurrent", error);
-    }
-    ~CurrentContext() {
-        if (active_) {
-            cu::CUcontext previous = nullptr;
-            driver_.cuCtxPopCurrent(&previous);
-        }
-    }
-    explicit operator bool() const { return active_; }
-
-private:
-    const cu::HostApi& driver_;
-    bool active_ = false;
-};
+using cu::CurrentContext;
+using cu::cuda_ok;
 
 }  // namespace
 
