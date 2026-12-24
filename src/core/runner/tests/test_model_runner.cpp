@@ -715,7 +715,6 @@ TEST_CASE("runner: the control link of a run is in no log and in no file of the 
     cr::ModelRunner::Options o;
     o.workspace = w.ws;
     o.python = w.python;
-    o.start_limit_s = 60.0;
     cr::ModelRunner runner(o);
     auto opened = cb::Session::open(w.ws);
     REQUIRE(opened.session);
@@ -858,7 +857,6 @@ TEST_CASE("runner: a stream of another process on the port of a run is not the s
     cr::ModelRunner::Options o;
     o.workspace = w.ws;
     o.python = w.python;
-    o.start_limit_s = 60.0;
     cr::ModelRunner runner(o);
     runner.set_app_control(&app);
     cb::RunStartRequest request;
