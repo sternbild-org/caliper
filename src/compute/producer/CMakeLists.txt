@@ -40,13 +40,9 @@ endif()
 if(BUILD_TESTS AND TARGET doctest::doctest)
     add_executable(caliper_producer_tests tests/test_producer.cpp
                                           tests/test_producer_derive.cpp)
-    # These integration cases read the operator shaders from core.
-    if(CALIPER_BUILD_core)
-        target_sources(caliper_producer_tests PRIVATE tests/test_producer_operators.cpp)
-        if(APPLE)
-            # The native operator cases use shared Metal buffers.
-            target_sources(caliper_producer_tests PRIVATE tests/platform/test_producer_operators_mac.cpp)
-        endif()
+    # The native operator cases read the shaders from core and use shared Metal buffers.
+    if(CALIPER_BUILD_core AND APPLE)
+        target_sources(caliper_producer_tests PRIVATE tests/platform/test_producer_operators_mac.cpp)
     endif()
     target_link_libraries(caliper_producer_tests PRIVATE caliper_producer caliper_test_support)
     set_target_properties(caliper_producer_tests PROPERTIES CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON)
@@ -62,9 +58,14 @@ if(BUILD_TESTS AND TARGET doctest::doctest)
             target_compile_definitions(caliper_producer_tests PRIVATE CALIPER_PRODUCER_HAVE_LIB_MODULES=1)
         endif()
     endif()
-    add_test(NAME caliper_producer_tests COMMAND caliper_producer_tests)
-    # Runs calibrated long Metal compute passes to trip the 50 ms watchdog and checks reaper timing.
+    add_test(NAME caliper_producer_tests COMMAND caliper_producer_tests --test-suite-exclude=gpu)
     set_tests_properties(caliper_producer_tests PROPERTIES TIMEOUT 0 RUN_SERIAL TRUE)
+    if(APPLE)
+        # Runs calibrated long Metal compute passes to trip the 50 ms watchdog and checks reaper timing.
+        add_test(NAME caliper_producer_gpu_tests COMMAND caliper_producer_tests --test-suite=gpu)
+        set_tests_properties(caliper_producer_gpu_tests PROPERTIES LABELS gpu TIMEOUT 0 RUN_SERIAL TRUE
+            RESOURCE_LOCK gpu SKIP_RETURN_CODE 77)
+    endif()
 endif()
 
 if((CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CALIPER_WITH_VULKAN) OR WIN32)

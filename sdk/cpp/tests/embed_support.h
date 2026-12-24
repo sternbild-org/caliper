@@ -5,7 +5,6 @@
 #include <caliper/services/metrics_v1.h>
 
 #include <array>
-#include <chrono>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -15,8 +14,8 @@
 #include <fstream>
 #include <iostream>
 #include <mutex>
+#include <stdexcept>
 #include <string>
-#include <thread>
 #include <vector>
 
 namespace fs = std::filesystem;
@@ -48,17 +47,6 @@ fs::path fresh_scratch_dir(const std::string& name) {
 uint32_t read_be32(const uint8_t* p) {
     return (static_cast<uint32_t>(p[0]) << 24) | (static_cast<uint32_t>(p[1]) << 16) |
            (static_cast<uint32_t>(p[2]) << 8) | static_cast<uint32_t>(p[3]);
-}
-
-int count_bright_pixels(const caliper::embed::RgbaImage& img) {
-    int n = 0;
-    for (size_t i = 0; i + 3u < img.pixels.size(); i += 4u) {
-        uint8_t m = img.pixels[i];
-        if (img.pixels[i + 1u] > m) m = img.pixels[i + 1u];
-        if (img.pixels[i + 2u] > m) m = img.pixels[i + 2u];
-        if (m > 80u) ++n;
-    }
-    return n;
 }
 
 bool has_nonzero_rgb(const caliper::embed::RgbaImage& img) {

@@ -7,6 +7,7 @@
 #include "support/builder/format_checks.h"
 #include <core/commands/command.h>
 #include <core/commands/command_table.h>
+#include <core/platform/subprocess.h>
 #include <core/commands/schema.h>
 #include <core/session/session.h>
 #include <core/blueprint/format.h>
@@ -114,7 +115,7 @@ inline json ok(caliper_builder::Session& s, const std::string& name, json args =
 inline std::string err(caliper_builder::Session& s, const std::string& name, json args = json::object(),
                        caliper_builder::CommandOrigin origin = caliper_builder::CommandOrigin::ui) {
     auto r = invoke(s, name, std::move(args), origin);
-    INFO(name << " answered " << (r.ok ? r.result.dump() : r.error.message));
+    INFO(name << " answered " << (r.ok ? r.result().dump() : r.error.message));
     CHECK_FALSE(r.ok);
     return r.error.code;
 }

@@ -125,7 +125,7 @@ if(BUILD_TESTS AND TARGET doctest::doctest)
     # Headless: the layout and the prepared data, no GPU.
     add_test(NAME caliper_blueprint_runtime COMMAND caliper_blueprint_runtime_tests --test-suite-exclude=gpu,gpu_nightly)
     # Offscreen: each primitive drawn and read back, the states, panel.render through a fake host,
-    # and caliper-blueprint-shot over a workspace run in three CTest suites.
+    # and caliper-blueprint-shot over a workspace run in three CTest suites. Without a canvas they exit with 77.
     add_test(NAME caliper_blueprint_runtime_gpu
         COMMAND caliper_blueprint_runtime_tests --test-suite=gpu
             --source-file-exclude=*test_gallery_*,*test_gesture_replay_gallery.cpp)
@@ -142,17 +142,17 @@ if(BUILD_TESTS AND TARGET doctest::doctest)
         caliper_blueprint_runtime_gpu_gallery
         caliper_blueprint_runtime_gpu_exemplars
         PROPERTIES LABELS "builder;blueprint_runtime" TIMEOUT 0)
-    set_tests_properties(caliper_blueprint_runtime PROPERTIES COST 25 RESOURCE_LOCK gpu ENVIRONMENT
+    set_tests_properties(caliper_blueprint_runtime PROPERTIES COST 25 ENVIRONMENT
         "CALIPER_DATA_DIR=${CMAKE_CURRENT_BINARY_DIR}/app-data/caliper_blueprint_runtime")
-    set_tests_properties(caliper_blueprint_runtime_gpu PROPERTIES RUN_SERIAL TRUE RESOURCE_LOCK gpu ENVIRONMENT
+    set_tests_properties(caliper_blueprint_runtime_gpu PROPERTIES RUN_SERIAL TRUE RESOURCE_LOCK gpu SKIP_RETURN_CODE 77 ENVIRONMENT
         "CALIPER_DATA_DIR=${CMAKE_CURRENT_BINARY_DIR}/app-data/caliper_blueprint_runtime_gpu")
-    set_tests_properties(caliper_blueprint_runtime_gpu_gallery PROPERTIES RUN_SERIAL TRUE RESOURCE_LOCK gpu ENVIRONMENT
+    set_tests_properties(caliper_blueprint_runtime_gpu_gallery PROPERTIES RUN_SERIAL TRUE RESOURCE_LOCK gpu SKIP_RETURN_CODE 77 ENVIRONMENT
         "CALIPER_DATA_DIR=${CMAKE_CURRENT_BINARY_DIR}/app-data/caliper_blueprint_runtime_gpu_gallery")
-    set_tests_properties(caliper_blueprint_runtime_gpu_exemplars PROPERTIES RUN_SERIAL TRUE RESOURCE_LOCK gpu ENVIRONMENT
+    set_tests_properties(caliper_blueprint_runtime_gpu_exemplars PROPERTIES RUN_SERIAL TRUE RESOURCE_LOCK gpu SKIP_RETURN_CODE 77 ENVIRONMENT
         "CALIPER_DATA_DIR=${CMAKE_CURRENT_BINARY_DIR}/app-data/caliper_blueprint_runtime_gpu_exemplars")
     # Reference-image bounds run in the nightly lane.
     add_test(NAME caliper_blueprint_runtime_gpu_nightly COMMAND caliper_blueprint_runtime_tests --test-suite=gpu_nightly)
     set_tests_properties(caliper_blueprint_runtime_gpu_nightly PROPERTIES
-        LABELS "builder;blueprint_runtime;nightly" TIMEOUT 0 RESOURCE_LOCK gpu ENVIRONMENT
+        LABELS "builder;blueprint_runtime;nightly" TIMEOUT 0 RESOURCE_LOCK gpu SKIP_RETURN_CODE 77 ENVIRONMENT
         "CALIPER_DATA_DIR=${CMAKE_CURRENT_BINARY_DIR}/app-data/caliper_blueprint_runtime_gpu_nightly")
 endif()

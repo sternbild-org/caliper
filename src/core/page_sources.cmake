@@ -32,5 +32,6 @@ set(CALIPER_PAGE_STATE
     ${_core_dir}/session/piece_library.cpp
     ${_core_dir}/session/resolve_served.cpp
     ${_core_dir}/session/run_control.cpp
+    ${_core_dir}/session/shown_panel.cpp
     ${_core_dir}/session/values.cpp)
 unset(_core_dir)

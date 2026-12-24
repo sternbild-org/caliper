@@ -6,7 +6,6 @@ from __future__ import annotations
 import os
 import shutil
 import tempfile
-import time
 
 import numpy as np
 import pytest
@@ -51,19 +50,15 @@ def log_scene(scene) -> int:
 def attach(url, tmp, name, api_port):
     app = App(url, os.path.join(tmp, name), f"where {SCENE}; wait 60; where {SCENE}; wait 400",
               api_port=api_port)
-    renderer = app.wait_for(lambda l: l.startswith("[renderer] "), 60)  # hang guard
+    renderer = app.wait_for(lambda l: l.startswith("[renderer] "))
     if renderer is None or "metal" not in renderer:
         app.close()
         pytest.skip(f"the app has no Metal renderer here ({renderer})")
-    lines = []
-    end = time.monotonic() + 60  # hang guard
-    while time.monotonic() < end and len(lines) < 2:
-        lines = [l for l in app.lines if l.startswith(f"[ui] where {SCENE} ")]
-        time.sleep(0.05)
-    assert len(lines) == 2, "\n".join(app.lines[-40:])
-    where = Where(lines[1])
-    fields = lines[1].split()
-    assert "scale_bar" in fields, lines[1]
+    line = app.wait_for(lambda l: l.startswith(f"[ui] where {SCENE} "), count=2)
+    assert line is not None, "\n".join(app.lines[-40:])
+    where = Where(line)
+    fields = line.split()
+    assert "scale_bar" in fields, line
     start = fields.index("scale_bar") + 1
     where.scale_bar = tuple(float(v) for v in fields[start:start + 4])
     return app, where
@@ -76,16 +71,15 @@ def area_of(png, where):
     return img[ay:ay + ah, ax:ax + aw]
 
 
-def stable(app, where, timeout=30.0):  # hang guard: stops a stuck test, not a speed bar
+def stable(app, where):
     """The scene view's area once two captures in a row agree (the frames have every batch)."""
-    end, last = time.monotonic() + timeout, None
-    while time.monotonic() < end:
+    last = None
+    while True:
         png = app.capture()
         a = area_of(png, where)
         if last is not None and np.array_equal(a, last[1]):
             return png, a
         last = (png, a)
-    raise AssertionError("the scene view did not settle")
 
 
 def test_the_piece_form_draws_as_the_per_shape_parts(monkeypatch):
@@ -98,11 +92,9 @@ def test_the_piece_form_draws_as_the_per_shape_parts(monkeypatch):
         scene = caliper.scene(SCENE, up="+z", units="")
         sub = Subscriber(s.stream_url)
         sub.start()
-        assert sub.ready.wait(10), "the websockets viewer did not subscribe"  # hang guard
+        sub.wait_for()
         log_scene(scene)
-        end = time.monotonic() + 10  # hang guard
-        while time.monotonic() < end and {"cloud", "ring", "blocks", "rig/rgb", "rig/grey"} - {p for p, _ in sub.updates}:
-            time.sleep(0.05)
+        sub.wait_for("cloud", "ring", "blocks", "rig/rgb", "rig/grey")
 
         frames = {}
         # The start screen draws the port digits, which affect how ImGui packs the scene labels.
@@ -146,8 +138,7 @@ def test_the_piece_form_draws_as_the_per_shape_parts(monkeypatch):
         assert differ == 0
     finally:
         if sub:
-            sub.stop.set()
-            sub.join(5)
+            sub.close()
         s.close()
         for name in list(_scene.SCENES):
             caliper.remove(name)

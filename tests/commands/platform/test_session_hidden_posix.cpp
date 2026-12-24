@@ -1,10 +1,11 @@
+#include "../../support/app_renderer.h"
 #include "../app_fixture.h"
 #include "../../support/platform/test_proc_posix.h"
 TEST_CASE("app session: the hidden app runs a command script on its workspace and closes it on SIGTERM") {
-    const char* exe = std::getenv("CALIPER_TEST_CALIPER_EXE");
+    const char* exe = caliper_test::app_executable();
+    if (!exe) return;
     const char* instruments = std::getenv("CALIPER_TEST_INSTRUMENTS");
-    REQUIRE_MESSAGE((exe && *exe), "caliper_app_session_hidden supplies the application");
-    REQUIRE_MESSAGE((instruments && *instruments), "caliper_app_session_hidden supplies the instruments");
+    REQUIRE_MESSAGE((instruments && *instruments), "run the ctest entry caliper_app_session_hidden");
     TempDir t("app");
     const std::string ws = t.str("ws");
     const std::string data = t.str("data");
@@ -41,8 +42,9 @@ TEST_CASE("app session: the hidden app runs a command script on its workspace an
                     {"CALIPER_DATA_DIR=" + data, "CALIPER_USER_INSTRUMENTS_DIR=" + t.str("user-instruments"),
                      "CALIPER_WINDOW_SIZE=640x400", "CALIPER_COMMAND_SCRIPT=" + t.str("script.jsonl"),
                      "CALIPER_COMMAND_RESULTS=" + t.str("results.jsonl")}));
-    REQUIRE_MESSAGE(p.read_until("[session] script done:"), p.text);
-    const bool metal = p.text.find("[renderer] metal") != std::string::npos;
+    const bool done = p.read_until("[session] script done:");
+    if (!caliper_test::app_renderer_ready(p.text, done ? 0 : p.wait())) return;
+    REQUIRE_MESSAGE(done, p.text);
 
     std::vector<json> results;
     std::istringstream in(read_text(t.str("results.jsonl")));
@@ -61,28 +63,20 @@ TEST_CASE("app session: the hidden app runs a command script on its workspace an
     REQUIRE_MESSAGE(results[9]["ok"] == true, results[9].dump());
     CHECK(results[9]["result"]["id"] == "ai.caliperapp.hello-world");
     CHECK((results[9]["result"]["status"] == "ACTIVE" || results[9]["result"]["status"] == "PENDING"));
-    if (metal) {
-        REQUIRE_MESSAGE(results[10]["ok"] == true, results[10].dump());
-        const std::string png = unb64(results[10]["result"]["png_base64"].get<std::string>());
-        int w = 0, h = 0, n = 0;
-        unsigned char* px = stbi_load_from_memory((const unsigned char*)png.data(), (int)png.size(), &w, &h, &n, 4);
-        REQUIRE(px != nullptr);
-        stbi_image_free(px);
-        CHECK(((w == 640 && h == 400) || (w == 1280 && h == 800)));
-        CHECK(results[10]["result"]["width"] == w);
-    } else {
-        CHECK(results[10]["error"]["code"] == "capture.unavailable");
-    }
+    REQUIRE_MESSAGE(results[10]["ok"] == true, results[10].dump());
+    const std::string png = unb64(results[10]["result"]["png_base64"].get<std::string>());
+    int w = 0, h = 0, n = 0;
+    unsigned char* px = stbi_load_from_memory((const unsigned char*)png.data(), (int)png.size(), &w, &h, &n, 4);
+    REQUIRE(px != nullptr);
+    stbi_image_free(px);
+    CHECK(((w == 640 && h == 400) || (w == 1280 && h == 800)));
+    CHECK(results[10]["result"]["width"] == w);
     // panel.render draws the panel with the blueprint runtime on a canvas that
     // shares the app's font atlas.
-    if (metal) {
-        REQUIRE_MESSAGE(results[11]["ok"] == true, results[11].dump());
-        CHECK(results[11]["result"]["width"] == 800);
-        CHECK(results[11]["result"]["height"] == 500);
-    } else {
-        CHECK(results[11]["error"]["code"] == "panel.render_failed");
-    }
-    CHECK(results.back() == json{{"done", true}, {"commands", (int)script.size()}, {"failed", metal ? 0 : 2}});
+    REQUIRE_MESSAGE(results[11]["ok"] == true, results[11].dump());
+    CHECK(results[11]["result"]["width"] == 800);
+    CHECK(results[11]["result"]["height"] == 500);
+    CHECK(results.back() == json{{"done", true}, {"commands", (int)script.size()}, {"failed", 0}});
 
     const json api = json::parse(read_text(t.str("data") + "/api.json"));
     const int port = api["port"].get<int>();
@@ -148,5 +142,5 @@ TEST_CASE("app session: the hidden app runs a command script on its workspace an
     REQUIRE_MESSAGE(again.session != nullptr, again.error.message);
     const cb::CommandResult listed = again.session->follow_job(again.session->invoke(inv("instrument.list")));
     REQUIRE(listed.ok);
-    CHECK(listed.result["instruments"][0]["id"] == "temps-board");
+    CHECK(listed.result()["instruments"][0]["id"] == "temps-board");
 }

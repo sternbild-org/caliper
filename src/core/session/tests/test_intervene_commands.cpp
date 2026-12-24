@@ -121,7 +121,7 @@ TEST_CASE("interpretation: one approval admits a request and polling cannot subm
     const auto approved = session->registry().approve(requested.approval);
     REQUIRE(approved.ok);
     REQUIRE(run.interpretations.size() == 1);
-    const auto id = approved.result["request_id"];
+    const auto id = approved.result()["request_id"];
     CHECK(ok(*session, "trace.run", {{"request_id", id}}, CommandOrigin::mcp)["pending"] == true);
     CHECK(ok(*session, "trace.run", {{"request_id", id}}, CommandOrigin::agent)["pending"] == true);
     CHECK(session->registry().pending_approvals().empty());
@@ -185,7 +185,7 @@ TEST_CASE("interpretation: run.eval encodes float32 chunks, validates inputs, an
         const CommandResult r = invoke(*session, "run.eval", args, CommandOrigin::mcp);
         REQUIRE_MESSAGE(r.ok, r.error.code << ": " << r.error.message);
         CHECK(session->registry().pending_approvals().empty());
-        CHECK(r.result["pending"] == true);
+        CHECK(r.result()["pending"] == true);
         REQUIRE(run.interpretations.size() == 1);
         CHECK(run.interpretations.back()["shape"] == json::array({1, 1, 2, 2}));
         REQUIRE(run.interpretations.back()["data_b64"].is_array());
@@ -195,10 +195,10 @@ TEST_CASE("interpretation: run.eval encodes float32 chunks, validates inputs, an
         CHECK(run.interpretations.back()["data_b64"][0] == "AAAAAAAAAD8AAAA/AACAPw==");
 
         // Poll retained request_id without submitting new work.
-        const auto id = r.result["request_id"];
+        const auto id = r.result()["request_id"];
         const CommandResult polled = invoke(*session, "run.eval", {{"request_id", id}}, CommandOrigin::mcp);
         REQUIRE(polled.ok);
-        CHECK(polled.result["request_id"] == id);
+        CHECK(polled.result()["request_id"] == id);
         CHECK(run.interpretations.size() == 1);
     }
 
@@ -454,7 +454,7 @@ TEST_CASE("interpretation: source slots use the caller panel and reject ambiguit
     session.set_run_control(nullptr);
 }
 
-TEST_CASE("interpretation: run.eval and intervene.set accept 3x512x512 buffer or source slot with tiny CommandJournal cost") {
+TEST_CASE("interpretation: run.eval and intervene.set journal metadata without the tensor values") {
     const std::string dir = fresh_dir("run_eval_large_journal");
     SessionOptions opts;
     opts.journal.include_read_only = true;
@@ -482,11 +482,7 @@ TEST_CASE("interpretation: run.eval and intervene.set accept 3x512x512 buffer or
     buf_inv.origin = CommandOrigin::agent;
     buf_inv.client = "piece";
 
-    const auto t0 = std::chrono::steady_clock::now();
     const CommandResult buf_res = session->registry().invoke(buf_inv);
-    const double buf_ms = std::chrono::duration<double, std::milli>(
-                              std::chrono::steady_clock::now() - t0)
-                              .count();
     REQUIRE_MESSAGE(buf_res.ok, buf_res.error.code << ": " << buf_res.error.message);
     REQUIRE(run.interpretations.size() == 1);
     CHECK(run.interpretations.back() == json{{"shape", {3, 512, 512}}, {"section", "input"}});
@@ -618,26 +614,22 @@ TEST_CASE("interpretation: run.eval and intervene.set accept 3x512x512 buffer or
         CHECK(r_both.error.code == "command.invalid_args");
     }
 
-    // 4. Inspect CommandJournal file: every recorded line (including 3 MiB buffer ok/err and early rejections) is < 512 B!
+    // Check the journal payload for successful calls and refusals, including early validation failures.
     const std::string journal_path = dir + "/workspace/journal/commands.jsonl";
     std::ifstream jf(journal_path);
     REQUIRE(jf.good());
     std::string line;
-    std::size_t max_line_bytes = 0;
     std::size_t eval_lines = 0;
     while (std::getline(jf, line)) {
         if (line.empty()) continue;
-        if (line.size() > max_line_bytes) max_line_bytes = line.size();
         const json entry = json::parse(line);
         if (entry.value("name", "") == "run.eval") {
             ++eval_lines;
-            CHECK(entry["args"].dump().size() < 256u);
+            CHECK_FALSE(entry["args"].contains("buffer"));
             CHECK_FALSE(entry["args"].contains("values"));
             CHECK_FALSE(entry["args"].contains("data_b64"));
         }
     }
     CHECK(eval_lines == 7);
-    CHECK(max_line_bytes < 512u);
-    MESSAGE("3x512x512 run.eval buffer invoke+journal: " << buf_ms << " ms, max journal line: " << max_line_bytes << " B");
     session->set_run_control(nullptr);
 }

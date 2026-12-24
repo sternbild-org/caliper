@@ -29,7 +29,7 @@ caliper_builder::acp::RunResult run_shot(const std::vector<std::string>& args) {
     o.argv = {CALIPER_BLUEPRINT_SHOT_EXE};
     o.argv.insert(o.argv.end(), args.begin(), args.end());
     caliper_builder::acp::RunLimits lim;
-    lim.timeout_ms = 120000;
+    lim.timeout_ms = -1;   // run_process waits for the child to exit.
     return caliper_builder::acp::run_process(o, lim);
 }
 
@@ -57,9 +57,10 @@ std::string find_caliper_exe() {
     }
     fs::path dir = fs::path(CALIPER_BLUEPRINT_SHOT_EXE).parent_path();
     const char* exe_name = "caliper" CALIPER_EXECUTABLE_SUFFIX;
-    for (int depth = 0; depth < 6 && !dir.empty(); ++depth) {
+    while (!dir.empty()) {
         const fs::path candidate = dir / exe_name;
         if (fs::is_regular_file(candidate, ec)) return candidate.string();
+        if (dir == dir.root_path()) break;
         dir = dir.parent_path();
     }
     return {};
@@ -73,7 +74,7 @@ caliper_builder::acp::RunResult run_caliper_shot(const std::string& caliper_exe,
     o.env_remove = {"CALIPER_WORKSPACE"};
     o.env = {{"CALIPER_DATA_DIR", data_dir}, {"CALIPER_AGENT_OFFLINE", "1"}};
     caliper_builder::acp::RunLimits lim;
-    lim.timeout_ms = 120000;
+    lim.timeout_ms = -1;   // run_process waits for the child to exit.
     return caliper_builder::acp::run_process(o, lim);
 }
 

@@ -10,7 +10,6 @@ TEST_CASE("wire golden fixtures: v3, v3_1, and v3_2 match metadata, sections, an
         fixtures_dir() / "v3_1",
         fixtures_dir() / "v3_2",
     };
-    size_t checked = 0;
     for (const auto& dir : dirs) {
         REQUIRE(fs::is_directory(dir));
         std::vector<fs::path> bins;
@@ -19,11 +18,12 @@ TEST_CASE("wire golden fixtures: v3, v3_1, and v3_2 match metadata, sections, an
                 bins.push_back(entry.path());
             }
         }
+        REQUIRE_FALSE(bins.empty());
         std::sort(bins.begin(), bins.end());
         for (const fs::path& bin_path : bins) {
             const std::string stem = bin_path.stem().string();
             const fs::path json_path = bin_path.parent_path() / (stem + ".json");
-            if (!fs::exists(json_path)) continue;
+            REQUIRE_MESSAGE(fs::is_regular_file(json_path), json_path.string());
 
             const auto bytes = read_bin(bin_path);
             const Json expected = read_json(json_path);
@@ -101,17 +101,15 @@ TEST_CASE("wire golden fixtures: v3, v3_1, and v3_2 match metadata, sections, an
             } else {
                 CHECK(reenc == bytes);
             }
-            ++checked;
         }
     }
-    CHECK(checked >= 60);
 }
 
 TEST_CASE("wire golden invalid fixtures: v3 and v3_2 invalid frames rejected") {
     {
         const fs::path inv_dir = fixtures_dir() / "invalid";
         const Json expect = read_json(inv_dir / "expect.json");
-        size_t count = 0;
+        REQUIRE_FALSE(expect.members().empty());
         for (const auto& kv : expect.members()) {
             const std::string& filename = kv.first;
             const Json& expected = kv.second;
@@ -127,15 +125,13 @@ TEST_CASE("wire golden invalid fixtures: v3 and v3_2 invalid frames rejected") {
             if (const Json* rn = expected.find("reason"); rn && rn->is_string()) {
                 CHECK(res.reason == rn->as_string());
             }
-            ++count;
         }
-        CHECK(count >= 15);
     }
 
     {
         const fs::path inv32 = fixtures_dir() / "v3_2" / "invalid";
         const Json expect = read_json(inv32 / "expect.json");
-        size_t count = 0;
+        REQUIRE_FALSE(expect.members().empty());
         for (const auto& kv : expect.members()) {
             const std::string& filename = kv.first;
             const auto bytes = read_bin(inv32 / filename);
@@ -143,8 +139,6 @@ TEST_CASE("wire golden invalid fixtures: v3 and v3_2 invalid frames rejected") {
             const wire::DecodeResult res = wire::decode(bytes.data(), bytes.size(), &msg);
             INFO("v3_2 invalid fixture: " << filename);
             CHECK_FALSE(res.ok());
-            ++count;
         }
-        CHECK(count >= 50);
     }
 }

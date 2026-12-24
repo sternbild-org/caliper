@@ -13,7 +13,7 @@ CW, CH = 320, 240
 
 
 @pytest.fixture(scope="module", autouse=True)
-def canvas():
+def canvas(native_window):
     yield caliper.offscreen(CW, CH)
     caliper.close()
 

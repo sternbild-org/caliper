@@ -11,6 +11,7 @@
 // header of the stand-in's server.
 #include "support/builder/format_checks.h"
 #include <core/session/command_server.h>
+#include <core/session/frame_snapshot.h>
 #include <core/session/session.h>
 
 #include <core/commands/journal.h>
@@ -50,13 +51,13 @@ json ok_in(Session& s, const std::string& preview, const std::string& name, json
     const CommandResult r = in_preview(s, preview, name, std::move(args), origin);
     INFO(name << ": " << r.error.code << " at " << r.error.where << ": " << r.error.message);
     REQUIRE(r.ok);
-    return r.result;
+    return r.result();
 }
 
 std::string err_in(Session& s, const std::string& preview, const std::string& name, json args,
                    CommandOrigin origin = kAgent) {
     const CommandResult r = in_preview(s, preview, name, std::move(args), origin);
-    INFO(name << " answered " << (r.ok ? r.result.dump() : r.error.message));
+    INFO(name << " answered " << (r.ok ? r.result().dump() : r.error.message));
     CHECK_FALSE(r.ok);
     return r.error.code;
 }

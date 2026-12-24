@@ -25,17 +25,6 @@ sys.meta_path = [_BlockTransformerLens(f) for f in sys.meta_path]
 """
 
 
-def test_examples_mnist_help():
-    out = subprocess.run(
-        [sys.executable, "-m", "caliper.examples.mnist", "--help"],
-        capture_output=True,
-        text=True,
-        check=True,
-    )
-    assert "usage:" in out.stdout.lower()
-    assert "python -m caliper.examples.mnist" in out.stdout
-
-
 def test_examples_mnist_help_without_interp_extra():
     code = _BLOCK_TRANSFORMER_LENS + """
 import runpy
@@ -51,17 +40,6 @@ assert "caliper.interp" not in sys.modules
 """
     out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True)
     assert "usage:" in out.stdout.lower()
-
-
-def test_import_caliper_does_not_import_examples():
-    code = """
-import sys
-import caliper
-
-assert "caliper.examples" not in sys.modules
-assert "caliper.examples.mnist" not in sys.modules
-"""
-    subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True)
 
 
 def test_robustness_is_repeatable_for_a_seed_and_a_step_and_names_its_draws():

@@ -53,7 +53,7 @@ TEST_CASE("the queue reads a former name before it checks the frame barrier") {
     }).ok());
     CommandQueue queue(registry);
     bool drawn = false;
-    queue.bind_to_current_thread([&] { return drawn; });
+    queue.bind_to_current_thread([&](CommandOrigin) { return drawn; });
     // A capture has a barrier, thus the thread that draws the frame cannot wait for it.
     CHECK(queue.invoke(inv("frame.capture")).error.code == "capture.unavailable");
     auto reply = queue.submit(inv("frame.capture"));

@@ -4,6 +4,7 @@ caliper_fetch_doctest()
 add_subdirectory(tests/support)
 add_library(caliper_builder_test_main STATIC tests/support/builder/test_main.cpp)
 target_link_libraries(caliper_builder_test_main PUBLIC caliper_test_support)
+target_include_directories(caliper_builder_test_main PRIVATE ${PROJECT_SOURCE_DIR}/src)
 
 function(caliper_module_tests module)
     cmake_parse_arguments(ARG "KEEP_MAC" "" "SOURCES;LIBS" ${ARGN})
@@ -16,7 +17,7 @@ function(caliper_module_tests module)
     target_compile_definitions(${target} PRIVATE CALIPER_TEST_SOURCE_ROOT="${PROJECT_SOURCE_DIR}")
     # Nightly cases have their own lane. A private data folder keeps each
     # executable out of the user's stores. Zero disables the CTest deadline.
-    add_test(NAME ${target} COMMAND ${target} --test-suite-exclude=nightly)
+    add_test(NAME ${target} COMMAND ${target} --test-suite-exclude=nightly,gpu)
     set_tests_properties(${target} PROPERTIES TIMEOUT 0 LABELS module
         ENVIRONMENT "CALIPER_DATA_DIR=${CMAKE_CURRENT_BINARY_DIR}/app-data/${target}")
     if(ARG_KEEP_MAC)
@@ -24,6 +25,14 @@ function(caliper_module_tests module)
     else()
         caliper_headless_test(${target})
     endif()
+endfunction()
+
+# Device cases share the module executable. Only their entry needs a GPU.
+function(caliper_module_gpu_cases target)
+    add_test(NAME ${target}_gpu COMMAND ${target} --test-suite=gpu)
+    set_tests_properties(${target}_gpu PROPERTIES LABELS gpu TIMEOUT 0 RESOURCE_LOCK gpu SKIP_RETURN_CODE 77
+        ENVIRONMENT "CALIPER_DATA_DIR=${CMAKE_CURRENT_BINARY_DIR}/app-data/${target}_gpu")
+    caliper_headless_test(${target} KEEP_MAC TESTS ${target}_gpu)
 endfunction()
 
 # A mixed binary keeps its behavior cases in the merge lane.

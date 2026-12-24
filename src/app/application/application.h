@@ -84,7 +84,8 @@ public:
 private:
     struct FrameTrace;
 #if CALIPER_WITH_BUILDER
-    std::string pen_frame(const FrameTrace& trace, int width, int height, std::int64_t submit_ns);
+    std::string pen_frame(const FrameTrace& trace, const caliper_builder::PageFrame* page,
+                          int width, int height, std::int64_t submit_ns);
 #endif
     void start_frame_log();
     void log_frame(FrameTrace& trace);

@@ -35,9 +35,11 @@ SessionBuilderPort::SessionBuilderPort(cb::Session& session, std::function<bool(
                                        std::function<uint64_t()> version)
     : session_(session), busy_(std::move(busy)), version_(std::move(version)) {}
 
-bool SessionBuilderPort::ready() const { return !busy_ || !busy_(); }
-
-CommandResult SessionBuilderPort::run(CommandInvocation inv) { return session_.invoke(std::move(inv)); }
+bool SessionBuilderPort::ready() const {
+    // Construction can precede the first publication. The pane needs the
+    // document and its piece files together before it requests a list.
+    return (!busy_ || !busy_()) && (session_.queue().can_follow_job() || session_.frame_snapshot());
+}
 
 std::future<CommandResult> SessionBuilderPort::submit(CommandInvocation inv) {
     auto& queue = session_.queue();
@@ -47,31 +49,56 @@ std::future<CommandResult> SessionBuilderPort::submit(CommandInvocation inv) {
     return result;
 }
 
-std::optional<cb::OpenBlueprint> SessionBuilderPort::open_blueprint() const { return session_.open_blueprint(); }
+std::future<CommandResult> SessionBuilderPort::submit_edits(std::vector<CommandInvocation> edits) {
+    auto& queue = session_.queue();
+    auto result = queue.submit_edits(std::move(edits));
+    if (queue.can_follow_job()) queue.drain();
+    return result;
+}
 
-blueprint::SourceResolver SessionBuilderPort::resolver() const { return session_.source_resolver(); }
+std::optional<cb::OpenBlueprint> SessionBuilderPort::open_blueprint() const {
+    const auto frame = session_.window_frame();
+    if (!frame || !frame->editor.document) return std::nullopt;
+    return *frame->editor.document;
+}
 
-uint64_t SessionBuilderPort::catalog_revision() const { return session_.catalog().revision(); }
+blueprint::SourceResolver SessionBuilderPort::resolver() const {
+    return cb::FrameCatalog::resolver(catalog());
+}
 
-uint64_t SessionBuilderPort::version() const { return version_ ? version_() : BuilderPort::version(); }
+std::shared_ptr<const cb::FrameCatalog> SessionBuilderPort::catalog() const {
+    const auto frame = session_.window_frame();
+    return frame ? frame->catalog : nullptr;
+}
 
-bool SessionBuilderPort::history_job_open() const { return session_.history_job_open(); }
+uint64_t SessionBuilderPort::version() const {
+    if (version_) return version_();
+    const auto frame = session_.window_frame();
+    return frame ? frame->edit_version : 0;
+}
 
-// The history does not move for a second caller while a history job is open.
+bool SessionBuilderPort::history_job_open() const {
+    const auto frame = session_.window_frame();
+    return frame && frame->history_job_open;
+}
+
 bool SessionBuilderPort::can_undo() const {
-    return !session_.history_job_open() && session_.registry().history_state(1).can_undo;
+    const auto frame = session_.window_frame();
+    return frame && !frame->history_job_open && frame->history->can_undo();
 }
 
 bool SessionBuilderPort::can_redo() const {
-    return !session_.history_job_open() && session_.registry().history_state(1).can_redo;
+    const auto frame = session_.window_frame();
+    return frame && !frame->history_job_open && frame->history->can_redo();
 }
 
 std::vector<std::string> SessionBuilderPort::dim_names(const std::string& catalog_id) const {
     return names_ ? names_(catalog_id) : std::vector<std::string>();
 }
 
-NodeEditorLiveSnapshot SessionBuilderPort::live_snapshot(NodeEditorLiveCatalogCache* catalog_cache) const {
-    return capture_node_editor_live_snapshot(session_, catalog_cache ? catalog_cache : &live_catalog_cache_);
+NodeEditorLiveSnapshot SessionBuilderPort::live_snapshot() const {
+    const auto frame = session_.window_frame();
+    return frame ? capture_node_editor_live_snapshot(*frame) : NodeEditorLiveSnapshot{};
 }
 
 // ---- rows -------------------------------------------------------------------------------
@@ -136,28 +163,26 @@ CommandInvocation invocation(const std::string& name, json args) {
     return inv;
 }
 
-PaneSource::Group group_of_kind(const std::string& kind) {
-    if (kind == "tensor") return PaneSource::Group::tensor;
-    if (kind == "live") return PaneSource::Group::live;
-    if (kind == "feed") return PaneSource::Group::feed;
-    if (kind == "metric") return PaneSource::Group::metric;
+PaneSource::Group group_of_kind(cb::CatalogKind kind) {
+    if (kind == cb::CatalogKind::tensor) return PaneSource::Group::tensor;
+    if (kind == cb::CatalogKind::live) return PaneSource::Group::live;
+    if (kind == cb::CatalogKind::feed) return PaneSource::Group::feed;
+    if (kind == cb::CatalogKind::metric) return PaneSource::Group::metric;
     return PaneSource::Group::table;
 }
 
-PaneShape shape_of_entry(const json& e) {
+PaneShape shape_of_entry(const cb::CatalogEntry& e) {
     PaneShape s;
-    if (e.contains("columns") && e["columns"].is_array()) {
+    if (e.columns) {
         s.known = true;
         s.tabular = true;
-        for (const auto& c : e["columns"]) {
-            const std::string name = c.value("name", ""), type = c.value("type", "");
-            s.columns.push_back({name, type, pane_type_numeric(type)});
-        }
-        if (e.contains("rows") && e["rows"].is_number_integer()) s.rows = e["rows"].get<int64_t>();
-    } else if (e.contains("shape") && e["shape"].is_array()) {
+        for (const auto& c : *e.columns)
+            s.columns.push_back({c.name, c.type, pane_type_numeric(c.type)});
+        if (e.rows) s.rows = *e.rows;
+    } else if (e.shape) {
         s.known = true;
-        for (const auto& d : e["shape"]) s.dims.push_back(d.is_number_integer() ? d.get<int64_t>() : -1);
-        if (e.contains("dtype") && e["dtype"].is_string()) s.dtype = e["dtype"].get<std::string>();
+        s.dims = *e.shape;
+        if (e.dtype) s.dtype = cb::catalog_dtype_name(*e.dtype);
     }
     return s;
 }
@@ -259,26 +284,27 @@ void BuilderPane::update() {
         } else {
             fresh_.clear();
             fresh_loaders_.clear();
-            for (const auto& l : r.result.value("loaders", json::array()))
+            for (const auto& l : r.result().value("loaders", json::array()))
                 for (const auto& o : l.value("outputs", json::array()))
                     if (o.is_string()) {
                         fresh_.push_back(o.get<std::string>());
                         fresh_loaders_[o.get<std::string>()] = l.value("id", std::string());
                     }
             refused_.clear();
-            for (const auto& f : r.result.value("refused", json::array()))
+            for (const auto& f : r.result().value("refused", json::array()))
                 refused_.push_back({f.value("path", ""), f.value("code", caliper_codes::kLoaderRefused), f.value("message", "")});
             if (!refused_.empty()) error_ = Error(refused_[0].code, refused_[0].message, refused_[0].path);
             else error_ = {};
-            refresh_catalog();
             if (!fresh_.empty()) select(fresh_.front());
         }
     }
-    finish_piece_removal();
-    const uint64_t rev = port_->catalog_revision();
-    if (rev != seen_catalog_) {
-        seen_catalog_ = rev;
-        refresh_catalog();
+    finish_piece_command();
+    if (auto catalog = port_->catalog(); catalog != catalog_) {
+        catalog_ = std::move(catalog);
+        invalidate_caches();
+        if (open_) blueprint_shapes_ = pane_source_shapes(open_->blueprint, port_->resolver());
+        rebuild_rows();
+        if (!fresh_.empty() && selected_.empty()) select(fresh_.front());
     }
     const uint64_t v = port_->version();
     if (v != seen_version_) {
@@ -309,34 +335,6 @@ bool BuilderPane::open_file_prompt() {
     return true;
 }
 
-void BuilderPane::refresh_catalog() {
-    // One list per kind, so that hundreds of metrics never crowd the tables
-    // and tensors out of one list cut at its limit.
-    catalog_ = json::array();
-    for (const char* kind : {"table", "tensor", "live", "feed", "metric", "run"}) list_kind(kind, "", 0);
-    rebuild_rows();
-    invalidate_caches();
-}
-
-void BuilderPane::list_kind(const std::string& kind, const std::string& prefix, int depth) {
-    json args = {{"kind", kind}, {"limit", 1000}};
-    if (!prefix.empty()) args["prefix"] = prefix;
-    auto query = invocation("catalog.list", std::move(args));
-    query.view_refresh = true;
-    const CommandResult r = port_->run(std::move(query));
-    if (!r.ok) return;
-    // A metric's name is "<run id>/<tag>": a list cut at the limit is listed
-    // again by the next character, a digit or the '/' that ends the run id,
-    // which reaches every metric in a few calls per thousand.
-    if (kind == "metric" && r.result.value("truncated", false) && depth < 8 &&
-        (prefix.empty() || prefix.back() != '/')) {
-        for (char c : std::string("0123456789")) list_kind(kind, prefix + c, depth + 1);
-        if (!prefix.empty()) list_kind(kind, prefix + "/", depth + 1);
-        return;
-    }
-    for (auto& e : r.result.value("entries", json::array())) catalog_.push_back(std::move(e));
-}
-
 void BuilderPane::update_piece_list() {
     if (piece_list_ && pieces_dirty_) {
         if (piece_list_->wait_for(std::chrono::seconds(0)) != std::future_status::ready) return;
@@ -356,8 +354,8 @@ void BuilderPane::update_piece_list() {
         error_ = std::move(reply.error);
         return;
     }
-    if (pieces_ == reply.result) return;
-    pieces_ = std::move(reply.result);
+    if (pieces_ == reply.result()) return;
+    pieces_ = reply.result();
     ++pieces_revision_;
     rebuild_rows();
     invalidate_caches();
@@ -407,28 +405,28 @@ void BuilderPane::rebuild_rows() {
             const auto it = blueprint_shapes_.find(src.id);
             if (it != blueprint_shapes_.end()) r.shape = it->second;
             // A table's rows, from its catalog entry.
-            if (r.shape.tabular && src.catalog && src.transforms.empty() && !src.from)
-                for (const auto& e : catalog_)
-                    if (e.value("id", "") == *src.catalog) r.shape.rows = shape_of_entry(e).rows;
+            if (r.shape.tabular && src.catalog && src.transforms.empty() && !src.from && catalog_) {
+                const auto it = catalog_->entries.find(*src.catalog);
+                if (it != catalog_->entries.end() && it->second.rows) r.shape.rows = *it->second.rows;
+            }
             r.shape_text = pane_shape_text(r.shape);
             rows_.push_back(std::move(r));
         }
     }
     std::vector<PaneSource> cat;
-    for (const auto& e : catalog_) {
+    if (catalog_) for (const auto& [id, e] : catalog_->entries) {
         PaneSource r;
-        r.key = e.value("id", "");
-        r.group = group_of_kind(e.value("kind", "table"));
-        r.name = e.value("name", r.key);
-        r.catalog = r.key;
+        r.key = id;
+        r.group = group_of_kind(e.kind);
+        r.name = e.name;
+        r.catalog = id;
         r.shape = shape_of_entry(e);
         r.shape_text = pane_shape_text(r.shape);
         if (r.group == PaneSource::Group::metric) {
-            const json o = e.value("origin", json::object());
-            if (o.contains("run") && o["run"].is_number_integer()) r.run = o["run"].get<std::int64_t>();
-            r.run_name = o.contains("run_name") && o["run_name"].is_string() ? o["run_name"].get<std::string>() : "";
-            r.experiment = o.contains("experiment") && o["experiment"].is_string() ? o["experiment"].get<std::string>() : "";
-            r.tag = o.contains("tag") && o["tag"].is_string() ? o["tag"].get<std::string>() : r.name;
+            r.run = e.origin.run.value_or(-1);
+            r.run_name = e.origin.run_name.value_or("");
+            r.experiment = e.origin.experiment.value_or("");
+            r.tag = e.origin.tag.value_or(r.name);
         }
         if (s)
             for (const auto& src : s->sources)
@@ -613,14 +611,6 @@ void BuilderPane::record_sent(const CommandInvocation& inv) {
     if (sent_.size() > 256) sent_.erase(sent_.begin());
 }
 
-CommandResult BuilderPane::send(CommandInvocation inv, const std::string& group, const std::string& merge) {
-    inv.origin = origin_;
-    inv.group = group;
-    inv.merge_key = merge;
-    record_sent(inv);
-    return port_->run(std::move(inv));
-}
-
 PanePlan BuilderPane::simulate(std::vector<CommandInvocation> commands) const {
     PanePlan plan;
     plan.commands = std::move(commands);
@@ -653,20 +643,21 @@ bool BuilderPane::run_plan(PanePlan plan, const std::string& merge) {
     }
     const std::string group = in_gesture() ? gesture_group_ : next_group();
     const std::string key = in_gesture() && !merge.empty() ? merge_key(gesture_what_ + "." + merge) : std::string();
-    size_t ran = 0;
-    for (auto& c : plan.commands) {
-        const CommandResult r = send(c, group, plan.commands.size() == 1 ? key : std::string());
-        if (!r.ok) {
-            // A gesture contains only blueprint edits. Its rollback has no worker leg.
-            if (ran > 0) send(invocation("history.undo", json::object()), {}, {});
-            error_ = r.error;
-            reread();
-            return false;
-        }
-        ++ran;
+    if (std::any_of(inputs_.begin(), inputs_.end(), [](const auto& input) { return input.changes_document; }))
+        return refuse(Error(caliper_codes::kCommandBusy, "The previous edit still awaits a reply."));
+    for (auto& edit : plan.commands) {
+        edit.origin = origin_;
+        edit.group = group;
+        if (plan.commands.size() == 1) edit.merge_key = key;
+        record_sent(edit);
     }
-    error_ = {};
-    reread();
+    plan.after.reset();
+    auto reply = port_->submit_edits(plan.commands);
+    inputs_.push_back({std::move(reply), true, std::move(plan)});
+    return finish_inputs();
+}
+
+void BuilderPane::finish_plan(const PanePlan& plan) {
     // A catalog row that the gesture added to the blueprint is selected as the
     // blueprint's source from now on.
     for (const auto& c : plan.commands) {
@@ -678,7 +669,6 @@ bool BuilderPane::run_plan(PanePlan plan, const std::string& merge) {
     }
     if (!plan.focus_panel.empty()) focus_panel(plan.focus_panel);
     if (!plan.focus_source.empty()) focus_source(plan.focus_source);
-    return true;
 }
 
 // ---- making panels ----------------------------------------------------------------------
@@ -1497,7 +1487,7 @@ bool BuilderPane::move_history(const char* name) {
 bool BuilderPane::submit_input(CommandInvocation inv, bool changes_document) {
     // A reply can arrive during draw. Keep each click and key press behind that reply.
     record_sent(inv);
-    inputs_.push_back({port_->submit(std::move(inv)), changes_document});
+    inputs_.push_back({port_->submit(std::move(inv)), changes_document, std::nullopt});
     return finish_inputs();
 }
 
@@ -1507,8 +1497,10 @@ bool BuilderPane::finish_inputs() {
     while (!inputs_.empty() && inputs_.front().result.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
         const auto result = inputs_.front().result.get();
         const bool changed = inputs_.front().changes_document;
+        auto plan = std::move(inputs_.front().plan);
         inputs_.pop_front();
         if (!result.ok) {
+            if (changed) reread();
             ok = refuse(result.error);
             continue;
         }
@@ -1516,6 +1508,7 @@ bool BuilderPane::finish_inputs() {
         // Live values come from the run. Only a document edit replaces the editor text.
         if (!changed) continue;
         reread();
+        if (plan) finish_plan(*plan);
         if (editing_ && !draft_pending_) draft_ = open_ ? open_->text : std::string();
     }
     return ok;

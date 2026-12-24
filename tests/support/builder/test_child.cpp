@@ -5,14 +5,13 @@
 //   spew <n>              writes n bytes to stdout and n bytes to stderr, interleaved
 //   env <name>            prints the variable's value, or <unset>
 //   pwd                   prints its working folder
-//   hang                  sleeps until it is killed
-//   ignore-term           ignores SIGTERM, prints "ready" and sleeps until killed
-//   close-stdin           closes its input, prints "closed" and waits for termination
+//   hang                  waits until it is killed
+//   ignore-term           ignores SIGTERM, prints "ready" and waits until killed
+//   close-stdin           closes its input, prints "closed" and waits until killed
 //   grandchild <self>     starts `<self> hang` as a child of its own, prints its
-//                         pid and sleeps until killed
+//                         pid and waits until killed
 //   raise-term            ends itself with SIGTERM
-#include <condition_variable>
-#include <mutex>
+#include <future>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -23,12 +22,8 @@
 #include "../platform/child.h"
 
 
-[[noreturn]] void wait_for_termination() {
-    // The parent terminates the child after it verifies pipe closure or signal handling.
-    std::mutex mutex;
-    std::unique_lock lock(mutex);
-    std::condition_variable event;
-    for (;;) event.wait(lock);
+void wait_for_signal() {
+    std::promise<void>().get_future().wait();
 }
 
 
@@ -63,6 +58,6 @@ int main(int argc, char** argv) {
         std::cout << std::filesystem::current_path().string();
         return 0;
     }
-    if (mode == "hang") wait_for_termination();
+    if (mode == "hang") wait_for_signal();
     return child_process_mode(mode, argc, argv);
 }

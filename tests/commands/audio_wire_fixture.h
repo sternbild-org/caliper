@@ -1,5 +1,5 @@
 #pragma once
-#include <doctest/doctest.h>
+#include "../support/gpu_skip.h"
 
 #include "compute/live/audio_gate.h"
 #include "caliper/live_net.h"
@@ -10,7 +10,6 @@
 
 #include <algorithm>
 #include <atomic>
-#include <chrono>
 #include <cmath>
 #include <cstdint>
 #include <cstdlib>

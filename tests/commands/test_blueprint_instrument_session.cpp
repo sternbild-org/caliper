@@ -44,7 +44,7 @@ json run(caliper_builder::Session& s, const std::string& name, json args = json:
     auto r = s.follow_job(s.invoke(std::move(inv)));
     INFO(name << ": " << r.error.code << " at " << r.error.where << ": " << r.error.message);
     REQUIRE(r.ok);
-    return r.result;
+    return r.result();
 }
 
 int entry_of(const InstrumentLoader& L, const std::string& id) {

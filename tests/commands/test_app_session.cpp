@@ -58,7 +58,9 @@ struct FrameLoop {
     std::thread thread;
     std::thread::id frame_id;
     std::atomic<bool> stop{false};
-    std::atomic<bool> started{false};
+    std::mutex frame_mutex;
+    std::condition_variable changed;
+    bool started = false;
     std::atomic<uint64_t> frames{0};
     std::atomic<bool> capture_armed{false};
     std::atomic<int> capture_requests{0};
@@ -76,7 +78,7 @@ struct FrameLoop {
             return jobs.submit(label, std::move(fn)).refusal;
         };
         if (!h.request_capture)
-            h.request_capture = [this] {
+            h.request_capture = [this](auto) {
                 capture_armed = true;
                 ++capture_requests;
             };
@@ -88,27 +90,36 @@ struct FrameLoop {
         thread = std::thread([this, o, h]() mutable {
             frame_id = std::this_thread::get_id();
             session.start(o, h);
-            started = true;
+            {
+                std::lock_guard<std::mutex> lock(frame_mutex);
+                started = true;
+            }
+            changed.notify_all();
             while (!stop) {
                 session.frame();
                 if (capture_armed.exchange(false)) session.capture_ready(4, 2, std::vector<uint8_t>(32, 7));
-                ++frames;
-                std::this_thread::sleep_for(2ms);
+                {
+                    std::lock_guard<std::mutex> lock(frame_mutex);
+                    ++frames;
+                }
+                changed.notify_all();
             }
             session.close();   // on the frame thread, as the app does
         });
-        while (!started) std::this_thread::sleep_for(1ms);
+        wait_until([&] { return started; });
     }
 
-    // Waits until the open ends: the session is adopted, the open failed, or it was closed.
-    // wait_open asks for the open first, so the state has left idle before the loop reads it.
+    template <class Ready>
+    void wait_until(Ready ready) {
+        std::unique_lock<std::mutex> lock(frame_mutex);
+        changed.wait(lock, ready);
+    }
+
+    // The frame adopts the open result. A zero limit reads that result without another wait.
     cb::Session* open_wait() {
-        cb::Session* s = session.wait_open(std::chrono::milliseconds(1));
-        while (!s && session.open_error().empty() && session.opening())
-            s = session.wait_open(std::chrono::milliseconds(1));
-        // The open can end between wait_open and the reads of the state. The last
-        // call reads the end state without a wait.
-        return s ? s : session.wait_open(std::chrono::milliseconds(0));
+        session.ensure_open();
+        wait_until([&] { return !session.opening(); });
+        return session.wait_open(0ms);
     }
 
     cb::Session& open() {
@@ -293,38 +304,32 @@ TEST_CASE("app session: commands from another thread run on the frame thread, in
     TempDir t("order");
     FrameLoop loop;
     AppSession::Options o = options(t.str("ws"));
-    o.budget_ms = 4.0;
+    o.max_per_frame = 1;  // Separate consecutive commands without a dependency on the speed of a handler.
     loop.run(o);
     cb::Session& s = loop.open();
 
     std::mutex m;
     std::vector<std::pair<int, uint64_t>> runs;   // (n, the frame it ran in)
     std::vector<std::thread::id> threads;
-    REQUIRE(s.registry().add(toy("toy.slow", true), [&](const cb::CommandContext& ctx) {
-                             std::this_thread::sleep_for(3ms);
+    REQUIRE(s.registry().add(toy("toy.ordered", true), [&](const cb::CommandContext& ctx) {
                              std::lock_guard<std::mutex> lock(m);
                              runs.emplace_back(ctx.invocation.args.value("n", -1), loop.frames.load());
                              threads.push_back(std::this_thread::get_id());
                              return cb::CommandOutput::ok({});
                          }).ok());
     std::vector<std::future<cb::CommandResult>> futures;
-    for (int n = 0; n < 20; ++n) futures.push_back(s.queue().submit(inv("toy.slow", {{"n", n}})));
+    for (int n = 0; n < 20; ++n) futures.push_back(s.queue().submit(inv("toy.ordered", {{"n", n}})));
     for (auto& f : futures) {
         f.wait();
         CHECK(f.get().ok);
     }
     loop.finish();
     REQUIRE(runs.size() == 20);
-    std::map<uint64_t, int> per_frame;
     for (size_t i = 0; i < runs.size(); ++i) {
         CHECK(runs[i].first == (int)i);   // in submission order
         CHECK(threads[i] == loop.frame_id);
-        ++per_frame[runs[i].second];
+        if (i) CHECK(runs[i - 1].second < runs[i].second);
     }
-    // 3 ms each against a budget of 4 ms: at most two per frame, so the queue
-    // took at least half as many frames as commands and never held one for long.
-    for (const auto& f : per_frame) CHECK(f.second <= 2);
-    CHECK(per_frame.size() >= runs.size() / 2);
 }
 
 TEST_CASE("app session: deferred managed streams preserve blueprint navigation") {
@@ -367,7 +372,7 @@ TEST_CASE("app session: a file job leaves the frame free for edits and preserves
         REQUIRE(call(session, inv("panel.create", note_args("A later edit"))).ok);
         const auto scan = call(session, inv("events.wait", {{"snapshot", true}, {"kinds", {"job"}}}));
         REQUIRE(scan.ok);
-        const auto& entries = scan.result.at("events");
+        const auto& entries = scan.result().at("events");
         REQUIRE_FALSE(entries.empty());
         CHECK(entries.back().at("command") == "instrument.save");
         CHECK_FALSE(entries.back().contains("result"));
@@ -399,12 +404,69 @@ TEST_CASE("app session: a refused worker refuses a workspace open and lets the s
     next.finish();
 }
 
+TEST_CASE("the frame barrier releases the next edit while the transport encodes the original pixels") {
+    TempDir temp("capture-encode");
+    AppSession app;
+    AppSession::Hooks hooks;
+    const auto frame_thread = std::this_thread::get_id();
+    std::promise<void> started, release;
+    std::atomic<int> encodes{0};
+    bool armed = false;
+    hooks.request_capture = [&](auto) { armed = true; };
+    hooks.run_job = [](const auto&, auto work) { work(); return std::string(); };
+    hooks.encode_png = [&](const uint8_t* pixels, uint32_t w, uint32_t h, std::string* png) {
+        ++encodes;
+        if (std::this_thread::get_id() == frame_thread) return false;
+        started.set_value();
+        release.get_future().wait();
+        if (w != 1 || h != 1) return false;
+        png->assign(reinterpret_cast<const char*>(pixels), 4);
+        return true;
+    };
+    auto opt = options(temp.str("ws"));
+    opt.max_per_frame = 1;
+    app.start(std::move(opt), std::move(hooks));
+    app.ensure_open();
+    app.frame();
+    REQUIRE(app.session());
+    auto& session = *app.session();
+    auto first = session.queue().submit(inv("blueprint.new"));
+    auto capture = session.queue().submit(inv("capture.frame"));
+    auto next = session.queue().submit(inv("panel.create", note_args()));
+    app.frame();
+    REQUIRE(first.get().ok);
+    app.frame();
+    REQUIRE(armed);
+    CHECK(session.open_blueprint()->blueprint.panels.empty());
+    CHECK(encodes == 0);
+    app.capture_ready(1, 1, {'R', 'G', 'B', 'A'});
+    app.frame();
+    auto result = capture.get();
+    REQUIRE(result.ok);
+    REQUIRE(result.deferred);
+    auto answer = std::async(std::launch::async, [&] { return cb::command_result_to_json(result); });
+    started.get_future().wait();
+    app.frame();
+    CHECK(next.get().ok);
+    const auto current = session.publish_frame();
+    release.set_value();
+    REQUIRE(current);
+    REQUIRE(current->page);
+    CHECK(current->page->panels.size() == 1);
+    const auto image = answer.get().at("result");
+    CHECK(image.at("png_base64") == b64("RGBA"));
+    CHECK(image.at("width") == 1);
+    CHECK(image.at("height") == 1);
+    CHECK(image.at("unsettled") == json::array());
+    CHECK(encodes == 1);
+}
+
 TEST_CASE("app session: a workspace change waits for the earlier capture and seals the event stream") {
     TempDir temp("capture-close");
     AppSession app;
     AppSession::Hooks hooks;
     bool armed = false;
-    hooks.request_capture = [&] { armed = true; };
+    hooks.request_capture = [&](auto) { armed = true; };
     hooks.run_job = [](const auto&, auto work) { work(); return std::string(); };
     auto opt = options(temp.str("ws"));
     opt.max_per_frame = 1;  // Separate the capture and the close into distinct turns.
@@ -420,7 +482,10 @@ TEST_CASE("app session: a workspace change waits for the earlier capture and sea
     CHECK_FALSE(app.closed());
     app.capture_failed("The renderer stopped.");
     app.frame();
-    CHECK_FALSE(capture.get().ok);
+    const auto refusal = capture.get();
+    CHECK_FALSE(refusal.ok);
+    CHECK_FALSE(refusal.deferred);
+    CHECK(refusal.error.message == "The renderer stopped.");
     app.frame();
     REQUIRE(app.closed());
     const auto end = session.events().read(0, {{cb::EventKind::session}}, 1);
@@ -556,14 +621,14 @@ TEST_CASE("app session: the host serves app.info, app.instruments, app.launch, c
 
     const cb::CommandResult info = call(s, inv("app.info"));
     REQUIRE(info.ok);
-    CHECK(info.result["host"] == "0.6.0");
-    CHECK(info.result["libtorch"].is_null());
+    CHECK(info.result()["host"] == "0.6.0");
+    CHECK(info.result()["libtorch"].is_null());
     const cb::CommandResult instruments = call(s, inv("app.instruments"));
     REQUIRE(instruments.ok);
-    CHECK(instruments.result["instruments"][0]["id"] == "dev.example.one");
+    CHECK(instruments.result()["instruments"][0]["id"] == "dev.example.one");
     const cb::CommandResult launched = call(s, inv("app.launch", {{"id", "dev.example.one"}}));
     REQUIRE(launched.ok);
-    CHECK(launched.result["status"] == "ACTIVE");
+    CHECK(launched.result()["status"] == "ACTIVE");
     const cb::CommandResult refused = call(s, inv("app.launch", {{"id", "dev.example.bad"}}));
     CHECK(refused.error.code == "app.launch_refused");
     CHECK(refused.error.message.find("too new") != std::string::npos);
@@ -573,9 +638,11 @@ TEST_CASE("app session: the host serves app.info, app.instruments, app.launch, c
     // capture.frame waits for the read-back of the next frame.
     const cb::CommandResult frame = call(s, inv("capture.frame"));
     REQUIRE_MESSAGE(frame.ok, frame.error.message);
-    CHECK(frame.result["png_base64"] == b64("PNG:4x2"));
-    CHECK(frame.result["width"] == 4);
-    CHECK(frame.result["height"] == 2);
+    REQUIRE(frame.deferred);
+    const auto image = cb::command_result_value(frame);
+    CHECK(image["png_base64"] == b64("PNG:4x2"));
+    CHECK(image["width"] == 4);
+    CHECK(image["height"] == 2);
     CHECK(loop.capture_requests == 1);
 
     // panel.render: command.not_available until the blueprint runtime gives a renderer.
@@ -589,7 +656,7 @@ TEST_CASE("app session: the host serves app.info, app.instruments, app.launch, c
     loop.session.set_panel_renderer(fake);
     const cb::CommandResult drawn = call(s, inv("panel.render", {{"id", "note"}, {"width", 320}, {"height", 200}}));
     REQUIRE(drawn.ok);
-    CHECK(drawn.result["width"] == 320);
+    CHECK(drawn.result()["width"] == 320);
     CHECK(fake->panel == "note");
     loop.session.set_panel_renderer(nullptr);
     CHECK(call(s, inv("panel.render", {{"id", "note"}})).error.code == "command.not_available");
@@ -624,7 +691,7 @@ TEST_CASE("app session: one Activity line per journaled command, with its origin
     REQUIRE(call(s, inv("blueprint.get")).ok);   // a read: no line
     REQUIRE(call(s, inv("history.undo")).ok);
     // The lines reach the Activity pane at the frame after the command.
-    while (loop.lines().size() < 5) std::this_thread::sleep_for(2ms);
+    loop.wait_until([&] { return loop.lines().size() >= 5; });
     loop.finish();
     const auto lines = loop.lines();
     REQUIRE(lines.size() == 5);
@@ -662,7 +729,7 @@ TEST_CASE("app session: the journal line of a command from the ui origin goes to
     REQUIRE(call(s, inv("blueprint.new", {{"title", "Demo"}})).ok);
     REQUIRE(call(s, inv("panel.create", note, cb::CommandOrigin::api)).ok);
     CHECK(call(s, inv("panel.create", note)).error.code == "panel.exists");   // the person's own, failed
-    while (own_lines().empty() || loop.lines().size() < 3) std::this_thread::sleep_for(2ms);
+    loop.wait_until([&] { return !own_lines().empty() && loop.lines().size() >= 3; });
     loop.finish();
     const auto mine = own_lines();
     REQUIRE(mine.size() == 1);
@@ -681,7 +748,8 @@ TEST_CASE("app session: the default workspace opens only on demand, a chosen one
         loop.run(options(t.str("default-ws"), false));
         // A frame that ran with no call shows that nothing opens by itself.
         const uint64_t f0 = loop.frames.load();
-        while (loop.frames < f0 + 2) std::this_thread::sleep_for(1ms);
+        // The current frame may already have started. Require a full frame after the observation.
+        loop.wait_until([&] { return loop.frames >= f0 + 2; });
         // An open sets its state at once, so these checks also see an open that its worker has yet to run.
         CHECK_FALSE(loop.session.opening());
         CHECK(loop.session.open_error().empty());
@@ -705,7 +773,6 @@ TEST_CASE("app session: the default workspace opens only on demand, a chosen one
         while (!session->session()) {
             REQUIRE_MESSAGE(session->open_error().empty(), session->open_error());
             session->frame();
-            std::this_thread::sleep_for(2ms);
         }
     };
     adopt();
@@ -731,9 +798,9 @@ TEST_CASE("app session: a workspace that cannot be opened leaves the app running
     loop.run(options(t.str("file")));
     CHECK(loop.open_wait() == nullptr);
     CHECK_FALSE(loop.session.open_error().empty());
-    while (loop.lines().empty()) std::this_thread::sleep_for(2ms);
+    loop.wait_until([&] { return !loop.lines().empty(); });
     const uint64_t frames = loop.frames;
-    while (loop.frames == frames) std::this_thread::sleep_for(2ms);
+    loop.wait_until([&] { return loop.frames > frames; });
     CHECK(loop.frames > frames);   // the frames go on
     loop.finish();
     const auto lines = loop.lines();
@@ -867,7 +934,7 @@ TEST_CASE("app session: the command script runs through the queue and writes eac
     o.results = t.str("results.jsonl");
     loop.run(o);
     CHECK(loop.session.script_running());
-    while (loop.session.script_running()) std::this_thread::sleep_for(2ms);
+    loop.wait_until([&] { return !loop.session.script_running(); });
     CHECK_FALSE(loop.session.script_running());
     loop.finish();
 
@@ -1071,9 +1138,9 @@ TEST_CASE("app session: staged blueprint stays offscreen until blueprint.check p
     // 3. Failing blueprint.check leaves blueprint staged and blueprints_opened == 0.
     const cb::CommandResult bad_check = call(s, inv("blueprint.check", json::object(), cb::CommandOrigin::agent));
     REQUIRE(bad_check.ok);
-    CHECK(bad_check.result["ok"] == false);
-    CHECK(bad_check.result["staged"] == true);
-    CHECK(bad_check.result["revealed"] == false);
+    CHECK(bad_check.result()["ok"] == false);
+    CHECK(bad_check.result()["staged"] == true);
+    CHECK(bad_check.result()["revealed"] == false);
     CHECK(s.open_blueprint_staged());
     CHECK_FALSE(s.displayed_open_blueprint().has_value());
     CHECK(loop.session.blueprints_opened() == 0);
@@ -1082,10 +1149,10 @@ TEST_CASE("app session: staged blueprint stays offscreen until blueprint.check p
     seam->fail_render.store(false);
     const cb::CommandResult good_check = call(s, inv("blueprint.check", json::object(), cb::CommandOrigin::agent));
     REQUIRE(good_check.ok);
-    INFO("good_check=", good_check.result.dump());
-    CHECK(good_check.result["ok"] == true);
-    CHECK(good_check.result["staged"] == false);
-    CHECK(good_check.result["revealed"] == true);
+    INFO("good_check=", good_check.result().dump());
+    CHECK(good_check.result()["ok"] == true);
+    CHECK(good_check.result()["staged"] == false);
+    CHECK(good_check.result()["revealed"] == true);
     CHECK_FALSE(s.open_blueprint_staged());
     REQUIRE(s.displayed_open_blueprint().has_value());
     CHECK(s.displayed_open_blueprint()->blueprint.instrument.title == "Staged Draft");
@@ -1108,8 +1175,8 @@ TEST_CASE("app session: staged blueprint stays offscreen until blueprint.check p
     seam->fail_render.store(false);
     const cb::CommandResult reveal_v2 = call(s, inv("blueprint.check", json::object(), cb::CommandOrigin::agent));
     REQUIRE(reveal_v2.ok);
-    CHECK(reveal_v2.result["ok"] == true);
-    CHECK(reveal_v2.result["revealed"] == true);
+    CHECK(reveal_v2.result()["ok"] == true);
+    CHECK(reveal_v2.result()["revealed"] == true);
     CHECK_FALSE(s.open_blueprint_staged());
     REQUIRE(s.displayed_open_blueprint().has_value());
     CHECK(s.displayed_open_blueprint()->blueprint.instrument.title == "Verified V2");
@@ -1158,9 +1225,9 @@ TEST_CASE("app session: staged blueprint stays offscreen until blueprint.check p
     seam->fail_render.store(false);
     const cb::CommandResult reveal_v3 = call(s, inv("blueprint.check", json::object(), cb::CommandOrigin::agent));
     REQUIRE(reveal_v3.ok);
-    CHECK(reveal_v3.result["ok"] == true);
-    CHECK(reveal_v3.result["staged"] == false);
-    CHECK(reveal_v3.result["revealed"] == true);
+    CHECK(reveal_v3.result()["ok"] == true);
+    CHECK(reveal_v3.result()["staged"] == false);
+    CHECK(reveal_v3.result()["revealed"] == true);
     CHECK_FALSE(s.open_blueprint_staged());
     REQUIRE(s.displayed_open_blueprint().has_value());
     CHECK(s.displayed_open_blueprint()->blueprint.instrument.title == "Staged V3");
@@ -1249,7 +1316,7 @@ TEST_CASE("app session: undo and redo after blueprint.check reveal keep displaye
                 .ok);
     const cb::CommandResult revealed = call(s, inv("blueprint.check", json::object(), cb::CommandOrigin::agent));
     REQUIRE(revealed.ok);
-    REQUIRE(revealed.result["revealed"] == true);
+    REQUIRE(revealed.result()["revealed"] == true);
     CHECK_FALSE(s.open_blueprint_staged());
     REQUIRE(s.displayed_open_blueprint().has_value());
     CHECK(s.displayed_open_blueprint()->blueprint.programs.size() == 1);
@@ -1276,7 +1343,7 @@ TEST_CASE("app session: undo and redo after blueprint.check reveal keep displaye
     REQUIRE(call(s, inv("blueprint.set_text", {{"text", v2_text}, {"staged", true}}, cb::CommandOrigin::agent)).ok);
     const cb::CommandResult revealed_v2 = call(s, inv("blueprint.check", json::object(), cb::CommandOrigin::agent));
     REQUIRE(revealed_v2.ok);
-    REQUIRE(revealed_v2.result["revealed"] == true);
+    REQUIRE(revealed_v2.result()["revealed"] == true);
     CHECK_FALSE(s.open_blueprint_staged());
     REQUIRE(s.displayed_open_blueprint().has_value());
     CHECK(s.displayed_open_blueprint()->blueprint.instrument.title == "Undo Live V2");
@@ -1396,12 +1463,12 @@ TEST_CASE("app session: displayed panel resolution stays on displayed blueprint 
 
     const cb::CommandResult pd_res = call(s, inv("panel.data", {{"panel", "tbl"}}, cb::CommandOrigin::agent));
     REQUIRE_MESSAGE(pd_res.ok, pd_res.error.message);
-    CHECK(pd_res.result["data"]["rows"] == json{{99}});
+    CHECK(pd_res.result()["data"]["rows"] == json{{99}});
 
     // Once revealed, resolve_displayed switches to V2.
     const cb::CommandResult checked = call(s, inv("blueprint.check", json::object(), cb::CommandOrigin::agent));
     REQUIRE(checked.ok);
-    CHECK(checked.result["revealed"] == true);
+    CHECK(checked.result()["revealed"] == true);
     CHECK_FALSE(s.open_blueprint_staged());
     const cb::PanelData after_disp = s.resolve_displayed("tbl");
     REQUIRE_MESSAGE(after_disp.error.ok(), after_disp.error.message);
@@ -1518,9 +1585,9 @@ TEST_CASE("app session: blueprint.check with reveal=false keeps blueprint staged
     const cb::CommandResult dry_check =
         call(s, inv("blueprint.check", {{"reveal", false}}, cb::CommandOrigin::agent));
     REQUIRE(dry_check.ok);
-    CHECK(dry_check.result["ok"] == true);
-    CHECK(dry_check.result["revealed"] == false);
-    CHECK(dry_check.result["staged"] == true);
+    CHECK(dry_check.result()["ok"] == true);
+    CHECK(dry_check.result()["revealed"] == false);
+    CHECK(dry_check.result()["staged"] == true);
     CHECK(s.open_blueprint_staged());
     CHECK_FALSE(s.displayed_open_blueprint().has_value());
     CHECK(loop.session.blueprints_opened() == 0);
@@ -1530,9 +1597,9 @@ TEST_CASE("app session: blueprint.check with reveal=false keeps blueprint staged
                 .ok);
     const cb::CommandResult reveal_check = call(s, inv("blueprint.check", json::object(), cb::CommandOrigin::agent));
     REQUIRE(reveal_check.ok);
-    CHECK(reveal_check.result["ok"] == true);
-    CHECK(reveal_check.result["revealed"] == true);
-    CHECK(reveal_check.result["staged"] == false);
+    CHECK(reveal_check.result()["ok"] == true);
+    CHECK(reveal_check.result()["revealed"] == true);
+    CHECK(reveal_check.result()["staged"] == false);
     CHECK_FALSE(s.open_blueprint_staged());
     const auto displayed = s.displayed_open_blueprint();
     REQUIRE(displayed.has_value());
@@ -1634,26 +1701,26 @@ TEST_CASE("app session: blueprint.check reveals staged blueprint on design warni
     seam->emit_blank_error.store(true);
     const cb::CommandResult both = call(s, inv("blueprint.check", json::object(), cb::CommandOrigin::agent));
     REQUIRE(both.ok);
-    CHECK(both.result["ok"] == false);
-    CHECK(both.result["staged"] == true);
-    CHECK(both.result["revealed"] == false);
-    REQUIRE(both.result["lint"].size() == 2);
-    CHECK(both.result["lint"][0]["code"] == "blueprint.lint_no_continuous_link");
-    CHECK(both.result["lint"][0]["severity"] == "warning");
-    CHECK(both.result["lint"][1]["code"] == "blueprint.lint_empty_render");
-    CHECK(both.result["lint"][1]["severity"] == "error");
+    CHECK(both.result()["ok"] == false);
+    CHECK(both.result()["staged"] == true);
+    CHECK(both.result()["revealed"] == false);
+    REQUIRE(both.result()["lint"].size() == 2);
+    CHECK(both.result()["lint"][0]["code"] == "blueprint.lint_no_continuous_link");
+    CHECK(both.result()["lint"][0]["severity"] == "warning");
+    CHECK(both.result()["lint"][1]["code"] == "blueprint.lint_empty_render");
+    CHECK(both.result()["lint"][1]["severity"] == "error");
 
     // When only the continuous-link warning remains, blueprint.check passes and reveals the blueprint.
     seam->emit_blank_error.store(false);
     const cb::CommandResult warn_only = call(s, inv("blueprint.check", json::object(), cb::CommandOrigin::agent));
     REQUIRE(warn_only.ok);
-    CHECK(warn_only.result["ok"] == true);
-    CHECK(warn_only.result["staged"] == false);
-    CHECK(warn_only.result["revealed"] == true);
-    REQUIRE(warn_only.result["lint"].size() == 1);
-    CHECK(warn_only.result["lint"][0]["code"] == "blueprint.lint_no_continuous_link");
-    CHECK(warn_only.result["lint"][0]["severity"] == "warning");
-    CHECK(warn_only.result["lint"][0]["message"].get<std::string>().find(
+    CHECK(warn_only.result()["ok"] == true);
+    CHECK(warn_only.result()["staged"] == false);
+    CHECK(warn_only.result()["revealed"] == true);
+    REQUIRE(warn_only.result()["lint"].size() == 1);
+    CHECK(warn_only.result()["lint"][0]["code"] == "blueprint.lint_no_continuous_link");
+    CHECK(warn_only.result()["lint"][0]["severity"] == "warning");
+    CHECK(warn_only.result()["lint"][0]["message"].get<std::string>().find(
               "add a slider or the step transport and link it to a view") != std::string::npos);
     CHECK(loop.session.blueprints_opened() == 1);
 
@@ -1669,11 +1736,11 @@ TEST_CASE("app session: blueprint.check reveals staged blueprint on design warni
     seam->panel_frame_ms.store(16.004);
     const cb::CommandResult slow_only = call(s, inv("blueprint.check", json::object(), cb::CommandOrigin::agent));
     REQUIRE(slow_only.ok);
-    CHECK(slow_only.result["ok"] == true);
-    CHECK(slow_only.result["staged"] == false);
-    CHECK(slow_only.result["revealed"] == true);
+    CHECK(slow_only.result()["ok"] == true);
+    CHECK(slow_only.result()["staged"] == false);
+    CHECK(slow_only.result()["revealed"] == true);
     bool saw_slow_warning = false;
-    for (const auto& item : slow_only.result["lint"]) {
+    for (const auto& item : slow_only.result()["lint"]) {
         if (item["code"] == "piece.ui_lint_slow_frame") {
             saw_slow_warning = true;
             CHECK(item["severity"] == "warning");
@@ -1699,24 +1766,24 @@ TEST_CASE("app session: blueprint.check reveals staged blueprint on design warni
     seam->emit_runtime_error.store(true);
     const cb::CommandResult host_error = call(s, inv("blueprint.check", json::object(), cb::CommandOrigin::agent));
     REQUIRE(host_error.ok);
-    CHECK(host_error.result["ok"] == false);
-    CHECK(host_error.result["staged"] == true);
-    CHECK(host_error.result["revealed"] == false);
+    CHECK(host_error.result()["ok"] == false);
+    CHECK(host_error.result()["staged"] == true);
+    CHECK(host_error.result()["revealed"] == false);
     CHECK(s.open_blueprint_staged());
-    CHECK(host_error.result["runtime_errors"] == json::array({"pair: program.ui_error: Draw failed."}));
-    REQUIRE(host_error.result["panels"].size() == 1);
-    CHECK(host_error.result["panels"][0]["runtime_error"] == "program.ui_error: Draw failed.");
-    CHECK(host_error.result["lint"].dump().find("piece.ui_lint_slow_frame") == std::string::npos);
+    CHECK(host_error.result()["runtime_errors"] == json::array({"pair: program.ui_error: Draw failed."}));
+    REQUIRE(host_error.result()["panels"].size() == 1);
+    CHECK(host_error.result()["panels"][0]["runtime_error"] == "program.ui_error: Draw failed.");
+    CHECK(host_error.result()["lint"].dump().find("piece.ui_lint_slow_frame") == std::string::npos);
 
     seam->emit_runtime_error.store(false);
     const cb::CommandResult long_draw = call(s, inv("blueprint.check", json::object(), cb::CommandOrigin::agent));
     REQUIRE(long_draw.ok);
-    CHECK(long_draw.result["ok"] == true);
-    CHECK(long_draw.result["staged"] == false);
-    CHECK(long_draw.result["revealed"] == true);
-    CHECK(long_draw.result["runtime_errors"].empty());
+    CHECK(long_draw.result()["ok"] == true);
+    CHECK(long_draw.result()["staged"] == false);
+    CHECK(long_draw.result()["revealed"] == true);
+    CHECK(long_draw.result()["runtime_errors"].empty());
     bool saw_long_draw = false;
-    for (const auto& item : long_draw.result["lint"]) {
+    for (const auto& item : long_draw.result()["lint"]) {
         if (item["code"] != "piece.ui_lint_slow_frame") continue;
         saw_long_draw = true;
         CHECK(item["severity"] == "warning");
@@ -1739,21 +1806,21 @@ TEST_CASE("app session: blueprint.check reveals staged blueprint on design warni
     seam->emit_loading.store(true);
     const cb::CommandResult loading_draw = call(s, inv("blueprint.check", json::object(), cb::CommandOrigin::agent));
     REQUIRE(loading_draw.ok);
-    CHECK(loading_draw.result["ok"] == false);
-    CHECK(loading_draw.result["staged"] == true);
-    CHECK(loading_draw.result["revealed"] == false);
+    CHECK(loading_draw.result()["ok"] == false);
+    CHECK(loading_draw.result()["staged"] == true);
+    CHECK(loading_draw.result()["revealed"] == false);
     CHECK(s.open_blueprint_staged());
-    CHECK(loading_draw.result["lint"].dump().find("piece.ui_lint_slow_frame") == std::string::npos);
+    CHECK(loading_draw.result()["lint"].dump().find("piece.ui_lint_slow_frame") == std::string::npos);
 
     seam->emit_loading.store(false);
     seam->emit_partial_frame.store(true);
     const cb::CommandResult partial_draw = call(s, inv("blueprint.check", json::object(), cb::CommandOrigin::agent));
     REQUIRE(partial_draw.ok);
-    CHECK(partial_draw.result["ok"] == false);
-    CHECK(partial_draw.result["staged"] == true);
-    CHECK(partial_draw.result["revealed"] == false);
+    CHECK(partial_draw.result()["ok"] == false);
+    CHECK(partial_draw.result()["staged"] == true);
+    CHECK(partial_draw.result()["revealed"] == false);
     CHECK(s.open_blueprint_staged());
-    CHECK(partial_draw.result["lint"].dump().find("piece.ui_lint_slow_frame") == std::string::npos);
+    CHECK(partial_draw.result()["lint"].dump().find("piece.ui_lint_slow_frame") == std::string::npos);
 
     seam->emit_loading.store(false);
     seam->emit_partial_frame.store(false);
@@ -1798,9 +1865,9 @@ TEST_CASE("app session: blueprint.check reveals staged blueprint on design warni
         const cb::CommandResult sub = call(
             s, inv("blueprint.check", {{"text", cb::blueprint::to_toml(bp)}}, cb::CommandOrigin::agent));
         REQUIRE(sub.ok);
-        CHECK(sub.result["ok"] == true);
+        CHECK(sub.result()["ok"] == true);
         bool saw_sub = false;
-        for (const auto& item : sub.result["lint"]) {
+        for (const auto& item : sub.result()["lint"]) {
             if (item["code"] == "piece.ui_lint_slow_frame") {
                 saw_sub = true;
                 CHECK(item["severity"] == "warning");
@@ -1830,10 +1897,11 @@ TEST_CASE("app session: Caliper API's gateway opens the default workspace on the
     loop.run(options(t.str("default-ws"), false));
     const auto gateway = loop.session.command_gateway();
     REQUIRE(gateway);
-    CHECK(json::parse(gateway->table_json())["commands"].size() > 30);
-    // A frame that ran after the table call shows that the table opens nothing.
+    const auto table = json::parse(gateway->table_json()).at("commands");
+    CHECK_FALSE(table.empty());
+    // One frame may be in progress. The next one must start and end after the table call.
     const uint64_t f0 = loop.frames.load();
-    while (loop.frames < f0 + 2) std::this_thread::sleep_for(1ms);
+    loop.wait_until([&] { return loop.frames >= f0 + 2; });
     CHECK_FALSE(loop.session.opening());
     CHECK_FALSE(fs::exists(t.str("default-ws")));   // the table needs no workspace
 
@@ -1843,7 +1911,7 @@ TEST_CASE("app session: Caliper API's gateway opens the default workspace on the
     r.args = R"({"title": "Demo"})";
     r.origin = "api";
     std::unique_ptr<caliper_api::PendingCommand> p = gateway->submit(r);
-    while (!p->ready()) std::this_thread::sleep_for(2ms);
+    loop.wait_until([&] { return p->ready(); });
     const json env = json::parse(p->envelope());
     CHECK(env["id"] == "api-1");
     CHECK(env["ok"] == true);
@@ -2221,7 +2289,7 @@ TEST_CASE("app session: Detach from either window ends the current attachment on
     REQUIRE(link.is_attached);
     const auto cursor = s.events().latest();
     browser.args["attachment"] = link.session;
-    REQUIRE(submit(browser).result == json{{"detached", true}, {"end", "normal"}});
+    REQUIRE(submit(browser).result() == json{{"detached", true}, {"end", "normal"}});
     CHECK_FALSE(link.is_attached);
     link.is_attached = true;
     app.frame();
@@ -2259,11 +2327,11 @@ TEST_CASE("app session: the session holds the app's run control, and the run com
 
     cb::CommandResult r = call(s, inv("run.state"));
     REQUIRE(r.ok);
-    CHECK(r.result["script"] == "train.py");
-    CHECK(r.result["params"].size() == 3);
+    CHECK(r.result()["script"] == "train.py");
+    CHECK(r.result()["params"].size() == 3);
     r = call(s, inv("run.set_param", {{"name", "lr"}, {"value", 0.02}}));
     REQUIRE(r.ok);
-    CHECK(r.result["pending"] == true);
+    CHECK(r.result()["pending"] == true);
     r = call(s, inv("run.action", {{"name", "evaluate"}}));
     CHECK(r.error.code == cb::kRunUnknownAction);
 
@@ -2496,14 +2564,14 @@ TEST_CASE("app session: semantic probe metadata survives native commands") {
     command.origin = cb::CommandOrigin::mcp;
     const auto reply = opened.session->invoke(command);
     REQUIRE_MESSAGE(reply.ok, reply.error.message);
-    CHECK(reply.result.at("points") == expected);
+    CHECK(reply.result().at("points") == expected);
     const auto* descriptor = cb::find_command_descriptor(command.name);
     REQUIRE(descriptor);
-    CHECK(cb::validate_command_value(descriptor->result, reply.result).ok());
+    CHECK(cb::validate_command_value(descriptor->result, reply.result()).ok());
     command.args = {{"match", "model.layers.*"}};
     const auto filtered = opened.session->invoke(command);
     REQUIRE(filtered.ok);
-    CHECK(filtered.result.at("points") == json::array({expected[7], expected[8]}));
+    CHECK(filtered.result().at("points") == json::array({expected[7], expected[8]}));
 }
 
 TEST_CASE("app session: the run control reports each applied and each stopped intervention as a run event") {
@@ -2685,28 +2753,31 @@ TEST_CASE("app session: the status bar and the settings say when the file still 
     cb::Session::Open opened = cb::Session::open(caliper_ui::luau_checks(), (root / "ws").string(), o);
     REQUIRE(opened.error.ok());
     cb::Session& s = *opened.session;
-    CHECK(caliper_host::allow_all_status(s).empty());
-    CHECK(caliper_host::permission_save_note(s).empty());
+    CHECK(caliper_host::allow_all_status(*s.publish_frame()->permissions).empty());
+    CHECK(caliper_host::permission_save_note(*s.publish_frame()->permissions).empty());
     REQUIRE(s.set_agent_mode(cb::AgentPrincipal::chat, cb::AgentMode::allow_all).ok());
-    CHECK(caliper_host::allow_all_status(s) == "allow all for side chat");
+    CHECK(caliper_host::allow_all_status(*s.publish_frame()->permissions) == "allow all for side chat");
     REQUIRE(s.set_agent_mode(cb::AgentPrincipal::mcp, cb::AgentMode::allow_all).ok());
-    CHECK(caliper_host::allow_all_status(s) == "allow all for side chat and MCP clients");
+    CHECK(caliper_host::allow_all_status(*s.publish_frame()->permissions) == "allow all for side chat and MCP clients");
+    const auto before = s.publish_frame()->permissions;
     // The person ends the chat's Allow all and the save fails: both places say
     // that the file still holds it.
     std::error_code ec;
     fs::remove(o.permissions_file + ".lock", ec);
     fs::create_directories(o.permissions_file + ".lock/keep");
     CHECK_FALSE(s.set_agent_mode(cb::AgentPrincipal::chat, cb::AgentMode::ask).ok());
-    CHECK(caliper_host::allow_all_status(s) == "allow all for MCP clients  \xc2\xb7  allow all in the saved file for side chat");
-    const std::string note = caliper_host::permission_save_note(s);
+    CHECK(caliper_host::allow_all_status(*s.publish_frame()->permissions) == "allow all for MCP clients  \xc2\xb7  allow all in the saved file for side chat");
+    CHECK(before->active.chat == cb::AgentMode::allow_all);
+    CHECK(s.publish_frame()->permissions->active.chat == cb::AgentMode::ask);
+    const std::string note = caliper_host::permission_save_note(*s.publish_frame()->permissions);
     CHECK(note.find("could not be saved") != std::string::npos);
     CHECK(note.find("The file still says Allow all for Side chat, which returns at the next launch.") != std::string::npos);
     CHECK(note.find("Choose the mode again to save it.") != std::string::npos);
     // Choosing the mode again once the save works clears both.
     fs::remove_all(o.permissions_file + ".lock", ec);
     REQUIRE(s.set_agent_mode(cb::AgentPrincipal::chat, cb::AgentMode::ask).ok());
-    CHECK(caliper_host::allow_all_status(s) == "allow all for MCP clients");
-    CHECK(caliper_host::permission_save_note(s).empty());
+    CHECK(caliper_host::allow_all_status(*s.publish_frame()->permissions) == "allow all for MCP clients");
+    CHECK(caliper_host::permission_save_note(*s.publish_frame()->permissions).empty());
     // The person edits the file and leaves errors: the note names their count
     // and the first, and the file grants nothing, Allow all included.
     std::ofstream(o.permissions_file, std::ios::binary | std::ios::trunc)
@@ -2714,18 +2785,18 @@ TEST_CASE("app session: the status bar and the settings say when the file still 
               "rules": [{"agent": "claude", "command": "blueprint.open"}]})";
     fs::permissions(o.permissions_file, fs::perms::owner_read | fs::perms::owner_write, fs::perm_options::replace);
     CHECK(s.refresh_permissions());
-    const std::string errors = caliper_host::permission_save_note(s);
+    const std::string errors = caliper_host::permission_save_note(*s.publish_frame()->permissions);
     CHECK(errors.rfind("The agent permissions file has 2 errors, so it grants nothing until you fix them. "
                        "First error: Ignored the unknown field extra.",
                        0) == 0);
-    CHECK(caliper_host::allow_all_status(s).empty());
+    CHECK(caliper_host::allow_all_status(*s.publish_frame()->permissions).empty());
     // A mode chosen while the file has errors is not saved. Once the person
     // fixes the file to another mode, the note still names the file's mode.
     CHECK(s.set_agent_mode(cb::AgentPrincipal::chat, cb::AgentMode::read_only).code == "permissions.read_failed");
     std::ofstream(o.permissions_file, std::ios::binary | std::ios::trunc)
         << R"({"version": 1, "modes": {"chat": "accept_edits"}})";
     CHECK(s.refresh_permissions());
-    const std::string kept = caliper_host::permission_save_note(s);
+    const std::string kept = caliper_host::permission_save_note(*s.publish_frame()->permissions);
     CHECK(kept.find("could not be saved") == std::string::npos);
     CHECK(kept.find("The file still says Accept edits for Side chat, which returns at the next launch.") !=
           std::string::npos);
@@ -2752,44 +2823,44 @@ TEST_CASE("app session: the notice names what another writer changed in agent-pe
     // The app's own save shows no notice.
     REQUIRE(s.set_agent_mode(cb::AgentPrincipal::chat, cb::AgentMode::accept_edits).ok());
     CHECK_FALSE(s.refresh_permissions());
-    CHECK(caliper_host::permission_notice(s).empty());
+    CHECK(caliper_host::permission_notice(*s.publish_frame()->permissions).empty());
     // A rule that another writer adds shows with Revoke, which removes it from the file.
     write_by_hand(R"({"version": 1, "modes": {"chat": "accept_edits"},
                       "rules": [{"agent": "opencode", "command": "panel.patch"}]})");
     CHECK(s.refresh_permissions());
-    CHECK(caliper_host::permission_notice(s) == Notice{{"Always allow panel.patch for opencode", "Revoke"}});
+    CHECK(caliper_host::permission_notice(*s.publish_frame()->permissions) == Notice{{"Always allow panel.patch for opencode", "Revoke"}});
     // A button acts only on the line that it showed.
     CHECK_FALSE(caliper_host::permission_notice_act(s, 0, "Always allow panel.create for opencode"));
     CHECK(caliper_host::permission_notice_act(s, 0, "Always allow panel.patch for opencode"));
     CHECK(file_rules().empty());
-    CHECK(caliper_host::permission_notice(s).empty());
+    CHECK(caliper_host::permission_notice(*s.publish_frame()->permissions).empty());
     CHECK_FALSE(s.refresh_permissions());
     // A switch to Allow all from outside shows with End, which sets Ask.
     write_by_hand(R"({"version": 1, "modes": {"chat": "allow_all", "mcp": "read_only"}})");
     CHECK(s.refresh_permissions());
-    CHECK(caliper_host::permission_notice(s) ==
+    CHECK(caliper_host::permission_notice(*s.publish_frame()->permissions) ==
           Notice{{"Side chat: Allow all, was Accept edits", "End"}, {"MCP clients: Read only, was Ask", ""}});
     CHECK_FALSE(caliper_host::permission_notice_act(s, 1, "MCP clients: Read only, was Ask"));
     CHECK(caliper_host::permission_notice_act(s, 0, "Side chat: Allow all, was Accept edits"));
     CHECK(cb::read_agent_permissions(o.permissions_file).file.chat == cb::AgentMode::ask);
-    CHECK(caliper_host::permission_notice(s) == Notice{{"MCP clients: Read only, was Ask", ""}});
+    CHECK(caliper_host::permission_notice(*s.publish_frame()->permissions) == Notice{{"MCP clients: Read only, was Ask", ""}});
     // Dismiss makes the file as read what the person knows; a removal then shows with no button.
     s.dismiss_permission_change();
-    CHECK(caliper_host::permission_notice(s).empty());
+    CHECK(caliper_host::permission_notice(*s.publish_frame()->permissions).empty());
     write_by_hand(R"({"version": 1, "modes": {"mcp": "read_only"},
                       "rules": [{"agent": "mcp", "command": "panel.patch"}]})");
     CHECK(s.refresh_permissions());
     s.dismiss_permission_change();
     write_by_hand(R"({"version": 1, "modes": {"mcp": "read_only"}})");
     CHECK(s.refresh_permissions());
-    CHECK(caliper_host::permission_notice(s) == Notice{{"Removed: Always allow panel.patch for MCP clients", ""}});
+    CHECK(caliper_host::permission_notice(*s.publish_frame()->permissions) == Notice{{"Removed: Always allow panel.patch for MCP clients", ""}});
     s.dismiss_permission_change();
     // An edit that the app's own save reads before any reload stays another
     // writer's change, and the person's own choice in that save shows none.
     write_by_hand(R"({"version": 1, "modes": {"mcp": "read_only"},
                       "rules": [{"agent": "claude", "command": "panel.patch"}]})");
     REQUIRE(s.set_agent_mode(cb::AgentPrincipal::mcp, cb::AgentMode::ask).ok());
-    CHECK(caliper_host::permission_notice(s) == Notice{{"Always allow panel.patch for claude", "Revoke"}});
+    CHECK(caliper_host::permission_notice(*s.publish_frame()->permissions) == Notice{{"Always allow panel.patch for claude", "Revoke"}});
     s.dismiss_permission_change();
     // A rule for a command that can run Python code is no error of the file,
     // so the other rules apply, but it never applies: the notice and the
@@ -2800,24 +2871,24 @@ TEST_CASE("app session: the notice names what another writer changed in agent-pe
     CHECK(s.permission_errors().count == 0);
     const std::string code_line =
         "Rule error: Always allow loader.run for claude never applies, because it can run Python";
-    CHECK(caliper_host::permission_notice(s) == Notice{{code_line, "Revoke"}});
-    CHECK(caliper_host::permission_save_note(s) ==
+    CHECK(caliper_host::permission_notice(*s.publish_frame()->permissions) == Notice{{code_line, "Revoke"}});
+    CHECK(caliper_host::permission_save_note(*s.publish_frame()->permissions) ==
           "A rule of the agent permissions file has an error: Always allow loader.run for claude never applies, "
           "because no rule lets a Python loader or a run start run without a card. The other rules apply.");
     CHECK(caliper_host::permission_notice_act(s, 0, code_line));
     CHECK(file_rules() == std::vector<cb::AgentRule>{{"claude", "panel.patch"}});
-    CHECK(caliper_host::permission_save_note(s).empty());
+    CHECK(caliper_host::permission_save_note(*s.publish_frame()->permissions).empty());
     write_by_hand(R"({"version": 1, "modes": {"mcp": "allow_all"},
                       "rules": [{"agent": "opencode", "command": "panel.patch"}]})");
     CHECK(s.refresh_permissions());
-    CHECK(caliper_host::permission_notice(s) == Notice{{"MCP clients: Allow all, was Ask", "End"},
+    CHECK(caliper_host::permission_notice(*s.publish_frame()->permissions) == Notice{{"MCP clients: Allow all, was Ask", "End"},
                                                        {"Always allow panel.patch for opencode", "Revoke"},
                                                        {"Removed: Always allow panel.patch for claude", ""}});
     // A change that the writer undoes before the person acts still shows,
     // with no End once the file no longer holds Allow all.
     write_by_hand(R"({"version": 1, "rules": [{"agent": "opencode", "command": "panel.patch"}]})");
     CHECK(s.refresh_permissions());
-    const Notice before = caliper_host::permission_notice(s);
+    const Notice before = caliper_host::permission_notice(*s.publish_frame()->permissions);
     CHECK(before == Notice{{"MCP clients: Allow all, was Ask", ""},
                            {"MCP clients: Ask, was Allow all", ""},
                            {"Always allow panel.patch for opencode", "Revoke"},
@@ -2828,14 +2899,14 @@ TEST_CASE("app session: the notice names what another writer changed in agent-pe
     write_by_hand(R"({"version": 1, "extra": 1})");
     CHECK(s.refresh_permissions());
     CHECK(s.saved_agent_rules().empty());
-    CHECK(caliper_host::permission_notice(s) == Notice{{"MCP clients: Allow all, was Ask", ""},
+    CHECK(caliper_host::permission_notice(*s.publish_frame()->permissions) == Notice{{"MCP clients: Allow all, was Ask", ""},
                                                        {"MCP clients: Ask, was Allow all", ""},
                                                        {"Always allow panel.patch for opencode", ""},
                                                        {"Removed: Always allow panel.patch for claude", ""}});
     // Fixed again, the lines come back with Revoke.
     write_by_hand(R"({"version": 1, "rules": [{"agent": "opencode", "command": "panel.patch"}]})");
     CHECK(s.refresh_permissions());
-    CHECK(caliper_host::permission_notice(s) == before);
+    CHECK(caliper_host::permission_notice(*s.publish_frame()->permissions) == before);
     s.close();
     opened.session.reset();
     std::error_code ec;

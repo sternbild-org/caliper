@@ -5,13 +5,14 @@
 // the blueprint page. The real caliper-mcp then sends panel.create through an MCP
 // tool call. The test reads the ID, decides the card in the hidden app
 // through CALIPER_TEST_APPROVALS and follows approval events. POSIX
-// only; without a Metal device the case says it is skipped.
+// only; without a GPU device the case says it is skipped.
 #include <doctest/doctest.h>
 
 
 #include "protocol/env_gen.h"
 #include "mcp_child.h"
 #include "blueprint_test_workspace.h"
+#include "../../../../tests/support/app_renderer.h"
 #include "../../../../tests/support/platform/test_proc_posix.h"
 
 #include <nlohmann/json.hpp>
@@ -43,11 +44,8 @@ void decide(const std::string& path, const std::string& line) {
 
 TEST_SUITE("app") {
 TEST_CASE("approval cards: an outside agent's panel.create over MCP waits in the hidden app, is approved and lands") {
-    const char* exe = std::getenv(caliper_env::kTestCaliperExe);
-    if (!exe || !*exe) {
-        MESSAGE(caliper_env::kTestCaliperExe << " is not set: run the ctest entry caliper_approval_cards_app");
-        return;
-    }
+    const char* exe = caliper_test::app_executable();
+    if (!exe) return;
     const std::string root = blueprint_test::fresh_dir("cards-app");
     const std::string ws = root + "/ws", data = root + "/data";
     blueprint_test::write_parquet(root + "/inputs/temps.parquet",
@@ -79,15 +77,9 @@ TEST_CASE("approval cards: an outside agent's panel.create over MCP waits in the
                      std::string(caliper_env::kCommandScript) + "=" + root + "/build.jsonl",
                      std::string(caliper_env::kCommandResults) + "=" + root + "/build-results.jsonl",
                      std::string(caliper_env::kTestApprovals) + "=" + decisions}));
-    REQUIRE_MESSAGE(p.read_until("[api] Caliper API on "), p.text);
-    if (p.text.find("[renderer] metal") == std::string::npos) {
-        const char* require = std::getenv(caliper_env::kRequireGpu);
-        REQUIRE_MESSAGE(!(require && std::string(require) == "1"), p.text);
-        MESSAGE("caliper --hidden --api: run skipped: no GPU (no Metal device)");
-        p.stop();
-        p.wait();
-        return;
-    }
+    const bool served = p.read_until("[api] Caliper API on ");
+    if (!caliper_test::app_renderer_ready(p.text, served ? 0 : p.wait())) return;
+    REQUIRE_MESSAGE(served, p.text);
     // The script line ends with its counts. A failed command does not end the app, thus the test
     // reads the whole line and then checks the counts.
     REQUIRE_MESSAGE(p.read_until("[session] script done: "), p.text);

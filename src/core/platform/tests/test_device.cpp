@@ -1,9 +1,10 @@
-#include <doctest/doctest.h>
+#include "../../../../tests/support/gpu_skip.h"
 #include "core/platform/device_query.h"
 #include "compute/device/cuda/cuda_driver.h"
 using namespace caliper_host;
 
-TEST_CASE("device: detection is stable and sane on this machine") {
+TEST_CASE("device: detection is stable and sane on this machine" * doctest::test_suite("gpu")) {
+    if (caliper_test::force_no_gpu()) CALIPER_SKIP_NO_GPU("no device");
     const DeviceInfo& a = device_info();
     const DeviceInfo& b = device_info();
     CHECK(&a == &b);                       // detect-once, cached

@@ -63,4 +63,10 @@ nlohmann::json state_initial_value(const StateVar& state);
 // when it fits. Defined in state.cpp.
 std::string state_value_problem(const StateVar& s, const nlohmann::json& v);
 
+// A value in the form that its state type keeps: an integer as an integer.
+nlohmann::json state_value_form(StateType type, const nlohmann::json& v);
+
+// Two values are the same value: equal JSON, or equal numbers.
+bool same_value(const nlohmann::json& a, const nlohmann::json& b);
+
 }  // namespace caliper_builder::blueprint

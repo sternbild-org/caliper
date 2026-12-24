@@ -1,6 +1,5 @@
-// The instruments of the blueprint runtime (design/instruments.md) without a
-// window: the events of a scene panel's picks and selections, and the test
-// seam that asks for a pick.
+// Scene events identify the selected panel and entity. A local scene view
+// applies the wire camera and entity filters on the frame thread.
 #include "protocol/env_gen.h"
 #include "runtime/blueprint_runtime/blueprint_runtime.h"
 #include "runtime/live/live_views_scene.h"   // scene_path_matches

@@ -137,13 +137,9 @@ TEST_CASE("embed/views: METAL f32 at a nonzero byte_offset is zero-copy "
     CHECK(view_readback(core, "act", W, H) == map_ref(fwd, W, H, 1, 0.25f, 0.75f));
 
     // Without WAIT_GPU the call returns before the GPU read; the readback
-    // (same-queue) still observes it. Report both timings for the record.
-    const double waited_ms = vi.last_update_ms;
+    // (same-queue) still observes it.
     vd.flags = CALIPER_VIEW_FLAG_RAW;
     REQUIRE(caliper_core_view_tensor(core, &vd) == 1);
-    vi = view_info(core, "act");
-    MESSAGE("METAL f32 64x48 update: WAIT_GPU " << waited_ms << " ms, no-wait "
-            << vi.last_update_ms << " ms");
     CHECK(view_readback(core, "act", W, H) == map_ref(fwd, W, H, 1, 0.25f, 0.75f));
 
     // Shape change -> recreate (creates == 2), still zero-copy.
@@ -193,12 +189,13 @@ TEST_CASE("embed/views: METAL (H,W,4) u8 image takes blit-imported; readback == 
     CHECK(view_readback(core, "image", W, H) == img);
 
     // A windowed (non-RAW) view composites without fault.
-    for (int i = 0; i < 2; ++i) caliper_core_frame(core);
+    caliper_core_frame(core);   // ImGui measures a new window before its first visible draw.
+    caliper_core_frame(core);
 
     caliper_core_shutdown(core);
     mt.release(buf);
 }
-TEST_CASE("embed/views: measured cost at 1024x1024 f32 (CPU-staged vs METAL zero-copy)") {
+TEST_CASE("embed/views: a Metal import and a staged CPU update yield identical bytes") {
     MetalRT mt;
     if (!mt.ok()) CALIPER_SKIP_NO_GPU("no Metal device");
     CaliperCoreDesc d = base_desc();
@@ -207,37 +204,29 @@ TEST_CASE("embed/views: measured cost at 1024x1024 f32 (CPU-staged vs METAL zero
     CaliperCanvasDesc c = offscreen_desc(64, 64);
     if (caliper_test::force_no_gpu() ||
         !caliper_core_attach_canvas(core, nullptr, &c)) {
-        CALIPER_NOTE_NO_GPU("no embeddable GPU (1024x1024 cost case): "
+        CALIPER_NOTE_NO_GPU("no embeddable GPU: "
                 << caliper_core_last_error(core));
         caliper_core_shutdown(core);
         return;
     }
-    const int N = 1024;
+    // Use the canvas width and a ramp through both ends of the color map.
+    const int N = c.width;
     std::vector<float> v((size_t)N * N);
-    for (size_t i = 0; i < v.size(); ++i) v[i] = (float)(i % 977) / 976.0f;
+    for (size_t i = 0; i < v.size(); ++i) v[i] = float(i) / float(v.size() - 1);
     void* buf = mt.new_buffer(v.data(), v.size() * sizeof(float));
     REQUIRE(buf != nullptr);
     CaliperTensor tc = make_tensor(v.data(), CALIPER_DT_F32, {N, N}, CALIPER_DEV_CPU);
     CaliperTensor tm = make_tensor(buf, CALIPER_DT_F32, {N, N}, CALIPER_DEV_METAL);
     PanelDesc dc = make_view("cpu", &tc, 0);
     PanelDesc dm = make_view("metal", &tm, CALIPER_VIEW_FLAG_WAIT_GPU);
-    REQUIRE(caliper_core_view_tensor(core, &dc) == 1);   // creates
+    REQUIRE(caliper_core_view_tensor(core, &dc) == 1);
     REQUIRE(caliper_core_view_tensor(core, &dm) == 1);
-    double cpu_ms = 0, metal_ms = 0;
-    const int reps = 20;
-    for (int i = 0; i < reps; ++i) {
-        REQUIRE(caliper_core_view_tensor(core, &dc) == 1);
-        cpu_ms += view_info(core, "cpu").last_update_ms;
-        REQUIRE(caliper_core_view_tensor(core, &dm) == 1);
-        metal_ms += view_info(core, "metal").last_update_ms;
-    }
     CaliperViewInfo vi = view_info(core, "metal");
     CHECK(std::string(vi.path) == "compute-imported");
     CHECK(vi.imported == 1);
-    MESSAGE("1024x1024 f32 update, mean of " << reps << ": cpu-staged "
-            << cpu_ms / reps << " ms, metal compute-imported + WAIT_GPU "
-            << metal_ms / reps << " ms");
-    CHECK(view_readback(core, "metal", N, N) == view_readback(core, "cpu", N, N));
+    const auto cpu = view_readback(core, "cpu", N, N);
+    REQUIRE(cpu.size() == v.size() * 4);   // One RGBA8 pixel per tensor element.
+    CHECK(view_readback(core, "metal", N, N) == cpu);
     caliper_core_shutdown(core);
     mt.release(buf);
 }

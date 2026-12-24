@@ -25,7 +25,6 @@ import shutil
 import subprocess
 import tempfile
 import threading
-import time
 
 import numpy as np
 import pytest
@@ -34,6 +33,7 @@ from _platform import has_viewer
 import caliper
 from caliper import _scene
 from process_end import end_processes
+from test_scene_app import AppLog
 
 EXE = os.environ.get("CALIPER_TEST_CALIPER_EXE", "")
 pytestmark = pytest.mark.skipif(not has_viewer or not EXE or not os.path.exists(EXE),
@@ -44,37 +44,21 @@ UI = ("hover world 0.5 0.5; wait 10; pick world 0.5 0.5; wait 10; "
       "rect world 0.45 0.45 0.55 0.55; wait 10; wait 400")
 
 
-class App:
+class App(AppLog):
     """The app, hidden, attached to the script's stream, playing the UI driver's steps."""
 
-    def __init__(self, url, data, ui):
+    def __init__(self, url, data, ui, events):
         env = dict(os.environ, CALIPER_DATA_DIR=os.path.join(data, "data"),
                    CALIPER_USER_INSTRUMENTS_DIR=os.path.join(data, "user"), CALIPER_TEST_UI=ui)
         os.makedirs(env["CALIPER_DATA_DIR"])
         os.makedirs(env["CALIPER_USER_INSTRUMENTS_DIR"])
         self.p = subprocess.Popen([EXE, "--hidden", "--url", url], env=env,
                                   stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
-        self.lines: list[str] = []
-        self.reader = threading.Thread(target=self._read, daemon=True)
-        self.reader.start()
-
-    def _read(self):
-        for line in self.p.stderr:
-            self.lines.append(line.rstrip("\n"))
-
-    def wait_for(self, pred, timeout=60.0):  # hang guard: stops a stuck test, not a speed bar
-        end = time.monotonic() + timeout
-        while time.monotonic() < end:
-            for line in list(self.lines):
-                if pred(line):
-                    return line
-            if self.p.poll() is not None:
-                break
-            time.sleep(0.05)
-        return None
+        self.read_output(events)
 
     def close(self):
         end_processes(self.p)
+        self.reader.join()
         return self.p.returncode
 
 
@@ -88,25 +72,26 @@ def test_picks_hovers_and_selections_in_the_apps_scene_view_reach_the_script(mon
         scene = caliper.scene("world", up="+z", units="m")
         positions = np.array([[-1.0, 0.0, 0.0], [0.0, 0.0, 0.0], [1.0, 0.0, 0.0]], np.float32)
         assert scene.points("cloud", positions, radii=RADIUS, colors=(255, 80, 80), static=True)
-        s.events()
+        got: dict[str, dict] = {}
+        events = threading.Condition()
 
-        app = App(s.stream_url, tmp, UI)
-        renderer = app.wait_for(lambda l: l.startswith("[renderer] "), 60)  # hang guard
+        @s.on_event
+        def receive(event):
+            if event["view"] == "world":
+                with events:
+                    got.setdefault(event["type"], event)
+                    events.notify_all()
+
+        app = App(s.stream_url, tmp, UI, events)
+        renderer = app.wait_for(lambda l: l.startswith("[renderer] "))
         if renderer is None or "metal" not in renderer:
             pytest.skip(f"the app has no Metal renderer here ({renderer})")
 
-        # The first event of each type from the scene view; the driver's log says where it is.
-        got: dict[str, dict] = {}
-        end = time.monotonic() + 60  # hang guard
-        while time.monotonic() < end and not {"hover", "pick", "select"} <= got.keys():
-            for ev in s.events():
-                if ev["view"] == "world":
-                    got.setdefault(ev["type"], ev)
-            if app.p.poll() is not None:
-                break
-            time.sleep(0.05)
-        log = "\n".join(l for l in app.lines if l.startswith("[ui]") or "error" in l.lower())
-        assert {"hover", "pick", "select"} <= got.keys(), f"events {sorted(got)}; the app said:\n{log}"
+        # A closed app cannot send another event.
+        expected = {"hover", "pick", "select"}
+        with events:
+            events.wait_for(lambda: app.ended or expected <= got.keys())
+            assert expected <= got.keys(), (got.keys(), app.lines[-40:])
 
         # The hover and the pick: the middle point, index 1, its row id the index (no payload axes),
         # and a position on its disc around the origin.

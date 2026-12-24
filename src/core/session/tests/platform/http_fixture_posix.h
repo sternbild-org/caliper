@@ -9,6 +9,24 @@
 
 namespace session_test {
 
+// The stand-in host reports API publication on stderr and each approval on stdout.
+inline std::string host_line(caliper_builder::acp::Process& host, bool diagnostic = false) {
+    std::string line;
+    for (;;) {
+        char byte;
+        std::size_t got;
+        const auto status = diagnostic ? host.read_stderr(&byte, 1, &got, -1) : host.read_stdout(&byte, 1, &got, -1);
+        REQUIRE(status == caliper_builder::acp::IoStatus::ok);
+        if (byte == '\n') return line;
+        line += byte;
+    }
+}
+
+inline void wait_for_api_file(caliper_builder::acp::Process& host, const std::string& path) {
+    while (host_line(host, true).find(path) == std::string::npos) {}
+    REQUIRE(fs::exists(path));
+}
+
 struct HttpReply {
     int status = 0;
     std::string head;

@@ -103,7 +103,6 @@ TEST_CASE("Concurrent first show calls share the view epoch and obey the rate li
     bool remove = false;
     bool declare_first = true;
     bool throttled = false;
-    bool wait_for_interval = false;
     SUBCASE("Both calls publish at an unlimited rate") {}
     SUBCASE("The later publication inherits the first publication's rate limit") {
         opts.rate_hz.reset();
@@ -111,10 +110,16 @@ TEST_CASE("Concurrent first show calls share the view epoch and obey the rate li
         first_opts.rate_hz = std::numeric_limits<double>::min();
         throttled = true;
     }
-    SUBCASE("Both calls publish after the default rate interval") {
-        opts.rate_hz.reset();
-        first_opts.rate_hz.reset();
-        wait_for_interval = true;
+    SUBCASE("The default rate allows the next publication at the interval boundary") {
+        caliper::detail::ViewRecord view;
+        // The sender measures the default interval in whole nanoseconds.
+        const auto interval = static_cast<uint64_t>(1'000'000'000 / caliper::kDefaultRateHz);
+        view.last_emit_ns = interval;
+        CHECK_FALSE(rate_limited(view, std::nullopt, view.last_emit_ns));
+        view.seq = 1;
+        CHECK(rate_limited(view, std::nullopt, view.last_emit_ns + interval - 1));
+        CHECK_FALSE(rate_limited(view, std::nullopt, view.last_emit_ns + interval));
+        return;
     }
     SUBCASE("Remove cancels a call before declaration") {
         remove = true;
@@ -162,11 +167,6 @@ TEST_CASE("Concurrent first show calls share the view epoch and obey the rate li
     if (remove) {
         sess.remove("grid");
         if (declare_first) CHECK(sess.show(host, "grid", first_opts));
-    }
-    if (wait_for_interval) {
-        // The product measures the rate interval on the steady clock. A slow host only adds to the interval.
-        const auto interval = std::chrono::duration<double>(1.0 / caliper::kDefaultRateHz);
-        std::this_thread::sleep_for(std::chrono::ceil<std::chrono::milliseconds>(interval));
     }
     release();
     CHECK(shown.get() == (!remove && !throttled));

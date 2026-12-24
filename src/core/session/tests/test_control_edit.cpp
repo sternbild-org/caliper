@@ -1,8 +1,4 @@
-// Tests of the control commands of blueprint version 1 (design/instruments.md,
-// Control Commands and Control Layout): the layout steps of control.create,
-// the commands' own refusals, and, once the blueprint library reads and validates
-// version 1, the edits through the session with their diff, review, dry run
-// and undo.
+// Control edits, saved split ratios, refusals, review and undo.
 #include "support/builder/format_checks.h"
 #include "core/session/tests/helpers.h"
 
@@ -18,7 +14,7 @@ using nlohmann::json;
 using blueprint::LayoutNode;
 
 namespace caliper_builder::control_layout {
-// Defined in control_edit.cpp; no header declares them.
+// control_edit.cpp defines these functions without a header declaration.
 std::optional<blueprint::LayoutNode> layout_with_controls(const blueprint::Blueprint& s);
 blueprint::LayoutNode add_to_control_row(std::optional<blueprint::LayoutNode> layout, const blueprint::Blueprint& s, const std::string& id);
 }  // namespace caliper_builder::control_layout

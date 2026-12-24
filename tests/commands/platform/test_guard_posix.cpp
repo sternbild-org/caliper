@@ -103,23 +103,22 @@ TEST_CASE("guard: a host-internal job that faults still takes the process down")
     // JobSystem::submit() is the host's own path and stays unguarded on
     // purpose: a host bug must fail loudly, not become a failed job. A forked
     // child arms the guard (so its handlers are in place and chaining), then
-    // faults in an unguarded job; it must die BY THE SIGNAL. Exit code 3 would
-    // mean the fault was swallowed into a failed job.
+    // faults in an unguarded job. Exit code 3 would mean the guard caught it.
     pid_t pid = fork();
     REQUIRE(pid >= 0);
     if (pid == 0) {
+        if (FILE* sink = std::fopen("/dev/null", "w")) {
+            dup2(fileno(sink), 1);
+            dup2(fileno(sink), 2);
+        }
         arm_child_guard();
         JobSystem js;
-        // The worker can exit normally only if the signal did not end the child.
-        std::promise<void> done;
-        auto result = done.get_future();
-        uint64_t id = js.submit("host-internal", [](void* user, const CaliperJobControl*) {
-            static_cast<std::promise<void>*>(user)->set_value_at_thread_exit();
+        uint64_t id = js.submit("host-internal", [](void*, const CaliperJobControl*) {
             volatile int* p = nullptr;
             *p = 1;
-        }, &done);
-        if (id && !js.failed(id)) result.wait();
-        _exit(3);
+        }, nullptr);
+        js.cancel_all_and_join(true);
+        _exit(js.failed(id) ? 3 : 0);                // not reached
     }
     int status = 0;
     REQUIRE(waitpid(pid, &status, 0) == pid);

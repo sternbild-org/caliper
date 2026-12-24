@@ -65,7 +65,7 @@ void write_chunks(FakeConnection& c, const std::string& body, int parts, int int
     const std::size_t chunk_size = (body.size() + static_cast<std::size_t>(parts) - 1) / static_cast<std::size_t>(parts);
     std::size_t offset = 0;
     for (int i = 0; i < parts && offset < body.size(); ++i) {
-        c.sleep_ms(interval_ms);
+        if (c.wait_closed(interval_ms)) return;
         const std::size_t take = std::min(chunk_size, body.size() - offset);
         if (!c.write(body.substr(offset, take))) return;
         offset += take;
@@ -114,7 +114,7 @@ TEST_CASE("AppClient streams responses past silence limit and reports mcp.timeou
         }
         if (req.target == "/v0/mcp/connection") {
             handshake.set_value();
-            while (!c.peer_closed()) c.sleep_ms(10);
+            c.wait_closed();
             return;
         }
         if (req.method == "GET" && req.target == "/v0/commands") {
@@ -123,7 +123,7 @@ TEST_CASE("AppClient streams responses past silence limit and reports mcp.timeou
         }
         if (req.method == "GET" && req.target == "/v0/info") {
             if (stall_info.load()) {
-                c.sleep_ms(2000);
+                c.wait_closed();
                 return;
             }
             write_chunks(c, info_body, 20, 35);
@@ -152,12 +152,12 @@ TEST_CASE("AppClient streams responses past silence limit and reports mcp.timeou
     opts.table_timeout_ms = 450;
     AppClient client(opts, [](const std::string&) {});
 
-    // Streamed command table (> 250 ms across 7 chunks, > 120 ms silence limit) succeeds.
+    // Twenty chunks, 35 ms apart, span more than the 450 ms silence interval.
     const auto table = client.table();
     REQUIRE(table != nullptr);
     CHECK(table->source == "app");
 
-    // Streamed app.info response (> 250 ms across 7 chunks, > 120 ms silence limit) succeeds.
+    // Twenty chunks, 35 ms apart, span more than the 450 ms silence interval.
     const json ok_result = client.call(*info, json::object());
     REQUIRE_MESSAGE(ok_result.value("isError", true) == false, ok_result.dump());
     CHECK(ok_result["structuredContent"] == info_payload);
@@ -180,7 +180,7 @@ TEST_CASE("AppClient streams responses past silence limit and reports mcp.timeou
     held_options.api_file = api_path.string();
     AppClient held(held_options, {});
     auto call = std::async(std::launch::async, [&] { return held.call(*info, json::object()); });
-    REQUIRE(handshake.get_future().wait_for(std::chrono::seconds(10)) == std::future_status::ready);
+    handshake.get_future().get();
     held.close_connection();
     const json closed = call.get();
     CHECK(json::parse(closed.at("content").at(0).at("text").get<std::string>()).at("error").at("code") == "mcp.cancelled");

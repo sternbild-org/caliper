@@ -401,6 +401,7 @@ CommandOutput Session::Impl::preview_diff(const CommandContext& ctx) {
     if (!doc) return no_open_blueprint();
     const Preview* p = nullptr;
     if (Error e = use_preview(str_arg(ctx.invocation.args, "id"), "args.id", &p)) return CommandOutput::fail(e);
+    if (ctx.invocation.preview_in_window) window_preview = previews.at(p->id).version;
     const std::string label = blueprint_label();
     std::vector<blueprint::Diagnostic> diags = blueprint::validate(checks, p->shadow, resolver()).diagnostics;
     for (blueprint::Diagnostic& d : lint_blueprint_ui(checks, PieceLibrary::builtin(), workspace, p->shadow)) {
@@ -429,6 +430,7 @@ CommandOutput Session::Impl::preview_commit(const CommandContext& ctx) {
     if (!doc) return no_open_blueprint();
     const Preview* p = nullptr;
     if (Error e = use_preview(str_arg(ctx.invocation.args, "id"), "args.id", &p)) return CommandOutput::fail(e);
+    if (ctx.invocation.preview_in_window) window_preview = previews.at(p->id).version;
     const std::string label = blueprint_label();
     std::vector<blueprint::Diagnostic> diags = blueprint::validate(checks, p->shadow, resolver()).diagnostics;
     for (blueprint::Diagnostic& d : lint_blueprint_ui(checks, PieceLibrary::builtin(), workspace, p->shadow)) {

@@ -23,7 +23,7 @@
 
 #include <doctest/doctest.h>
 
-#include <chrono>
+#include "../../../../tests/support/platform/test_proc_posix.h"
 #include <cstdio>
 #include <map>
 #include <thread>
@@ -36,6 +36,19 @@ using namespace session_test;
 using nlohmann::json;
 
 namespace {
+
+// The host reports the path after it writes the API file.
+void await_api(acp::Process& host, const std::string& file) {
+    std::string startup;
+    while (startup.find(file) == std::string::npos) {
+        char buf[4096];
+        std::size_t n = 0;
+        REQUIRE_MESSAGE(host.read_stderr(buf, sizeof buf, &n, -1) == acp::IoStatus::ok, startup);
+        startup.append(buf, n);
+    }
+    REQUIRE(fs::exists(file));
+}
+
 
 const char* const kFakeKey = "sk-ant-api03-TESTONLY-e2e-0123456789abcdefABCDEF-fakeAA";
 
@@ -129,19 +142,18 @@ TEST_CASE("the BYOK agent builds the dashboard through caliper-builder-host") {
     Error spawn_error;
     std::unique_ptr<acp::Process> host = acp::Process::spawn(host_options, &spawn_error);
     REQUIRE_MESSAGE(host, spawn_error.message);
+    const std::string api_file = root + "/api/api.json";
+    await_api(*host, api_file);
     std::string host_out;
     std::thread host_reader([&] {
         char buf[16384];
         for (;;) {
             std::size_t got = 0;
-            const acp::IoStatus st = host->read_stdout(buf, sizeof buf, &got, 200);
+            const acp::IoStatus st = host->read_stdout(buf, sizeof buf, &got, -1);
             if (st == acp::IoStatus::ok) host_out.append(buf, got);
             else if (st != acp::IoStatus::timeout) break;
         }
     });
-    const std::string api_file = root + "/api/api.json";
-    for (int i = 0; i < 400 && !fs::exists(api_file); ++i) std::this_thread::sleep_for(std::chrono::milliseconds(25));
-    REQUIRE(fs::exists(api_file));
 
     const std::string builder = CALIPER_TEST_SOURCE_ROOT;
     const std::string python_dir = (fs::path(builder) / "sdk" / "python").lexically_normal().string();
@@ -157,14 +169,13 @@ TEST_CASE("the BYOK agent builds the dashboard through caliper-builder-host") {
                     "--env", "PYTHONDONTWRITEBYTECODE=1",
                     "--env", "CALIPER_AGENT_OFFLINE=1",  // no model server off loopback (offline.py)
                     "--prompt", "Build the run 42 dashboard from the files in data, and save it.",
-                    "--permission", "allow",
-                    "--timeout", "150"};
+                    "--permission", "allow"};
     harness.env_remove = {"ANTHROPIC_BASE_URL", "ANTHROPIC_AUTH_TOKEN", "CALIPER_DATA_DIR"};
     acp::RunLimits limits;
-    limits.timeout_ms = 180000;
+    limits.timeout_ms = -1;
     const acp::RunResult run = acp::run_process(harness, limits);
     REQUIRE_MESSAGE(run.error.ok(), run.error.message);
-    const acp::ExitStatus host_status = host->terminate(10000);
+    const acp::ExitStatus host_status = caliper_test::end_process(*host);
     host_reader.join();
     INFO("harness stdout tail: " << run.out.substr(run.out.size() > 6000 ? run.out.size() - 6000 : 0));
     INFO("harness stderr tail: " << run.err.substr(run.err.size() > 3000 ? run.err.size() - 3000 : 0));
@@ -475,19 +486,18 @@ TEST_CASE("the BYOK agent builds the MNIST training-control UI piece instrument 
     Error spawn_error;
     std::unique_ptr<acp::Process> host = acp::Process::spawn(host_options, &spawn_error);
     REQUIRE_MESSAGE(host, spawn_error.message);
+    const std::string api_file = root + "/api/api.json";
+    await_api(*host, api_file);
     std::string host_out;
     std::thread host_reader([&] {
         char buf[16384];
         for (;;) {
             std::size_t got = 0;
-            const acp::IoStatus st = host->read_stdout(buf, sizeof buf, &got, 200);
+            const acp::IoStatus st = host->read_stdout(buf, sizeof buf, &got, -1);
             if (st == acp::IoStatus::ok) host_out.append(buf, got);
             else if (st != acp::IoStatus::timeout) break;
         }
     });
-    const std::string api_file = root + "/api/api.json";
-    for (int i = 0; i < 400 && !fs::exists(api_file); ++i) std::this_thread::sleep_for(std::chrono::milliseconds(25));
-    REQUIRE(fs::exists(api_file));
 
     const std::string builder = CALIPER_TEST_SOURCE_ROOT;
     const std::string python_dir = (fs::path(builder) / "sdk" / "python").lexically_normal().string();
@@ -503,14 +513,13 @@ TEST_CASE("the BYOK agent builds the MNIST training-control UI piece instrument 
                     "--env", "PYTHONDONTWRITEBYTECODE=1",
                     "--env", "CALIPER_AGENT_OFFLINE=1",
                     "--prompt", "Build the MNIST training-control UI piece instrument and save it.",
-                    "--permission", "allow",
-                    "--timeout", "150"};
+                    "--permission", "allow"};
     harness.env_remove = {"ANTHROPIC_BASE_URL", "ANTHROPIC_AUTH_TOKEN", "CALIPER_DATA_DIR"};
     acp::RunLimits limits;
-    limits.timeout_ms = 180000;
+    limits.timeout_ms = -1;
     const acp::RunResult run = acp::run_process(harness, limits);
     REQUIRE_MESSAGE(run.error.ok(), run.error.message);
-    const acp::ExitStatus host_status = host->terminate(10000);
+    const acp::ExitStatus host_status = caliper_test::end_process(*host);
     host_reader.join();
     INFO("harness stdout tail: " << run.out.substr(run.out.size() > 6000 ? run.out.size() - 6000 : 0));
     INFO("harness stderr tail: " << run.err.substr(run.err.size() > 3000 ? run.err.size() - 3000 : 0));

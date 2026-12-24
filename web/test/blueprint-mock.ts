@@ -23,6 +23,8 @@ export interface MockApp {
   instruments?: Record<string, string>;
   session?: boolean;
   beforeSnapshot?: (args: Json) => number | 'abort' | undefined;
+  /** The answer of a command that the page of the person sends. */
+  command?: (name: string, args: Json) => Promise<{ body: Envelope; headers?: Record<string, string> }>;
 }
 
 export function f64(values: ArrayLike<number>, shape?: number[]): Json {
@@ -108,6 +110,10 @@ export async function mockApp(page: Page, app: MockApp, assets = WASM): Promise<
           error: { code: 'instrument.not_found', message: 'No such instrument.', where: 'args.instrument' } });
       }
       return reply(200, typeof response === 'function' ? await response(args) : response);
+    }
+    if (app.session && app.command) {
+      const { body, headers: answered } = await app.command(name, args);
+      return route.fulfill({ status: 200, json: body, headers: answered });
     }
     return reply(403, { error: 'the viewer token opens only the blueprint page' });
   });
@@ -198,7 +204,8 @@ export function waitForBlueprintDraw(page: Page, request: {
 
         // A cover can report the new versions with the previous panel notices.
         // A pending answer or staged replacement still describes the previous instrument.
-        let complete = submitted && state.answer === 'ok' && !state.replacing && !state.covered &&
+        // A panel also draws while the snapshot for the page cursor is on its way.
+        let complete = submitted && state.answer === 'ok' && !state.replacing && !state.covered && !state.snapshotPending &&
           (!versions || (state.blueprintVersion === versions.blueprint && state.frameVersion === versions.frame)) &&
           (after === undefined || state.framesApplied > after);
 
@@ -235,7 +242,7 @@ export async function settled(page: Page, panels: number): Promise<PageState> {
       const phase = state.page.panels[id]?.phase;
       return phase === 1 || phase === 2;
     });
-  }, panels, { timeout: 15_000 });
+  }, panels);
   await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
   return pageState(page);
 }

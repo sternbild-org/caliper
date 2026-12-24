@@ -15,9 +15,7 @@
 
 #include <doctest/doctest.h>
 
-#include <chrono>
 #include <cmath>
-#include <thread>
 
 #include "core/commands/tests/agent_exposure.h"
 #include "core/session/tests/helpers.h"

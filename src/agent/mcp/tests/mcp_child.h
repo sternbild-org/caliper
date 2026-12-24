@@ -3,6 +3,7 @@
 // message by message and its standard error collected on a thread, for the
 // process tests and the acceptance test of the MCP route. POSIX only.
 #include <core/platform/subprocess.h>
+#include "../../../../tests/support/platform/test_proc_posix.h"
 
 #include <doctest/doctest.h>
 
@@ -10,13 +11,11 @@
 
 #include <algorithm>
 #include <atomic>
-#include <chrono>
 #include <memory>
 #include <mutex>
 #include <string>
 #include <thread>
 #include <vector>
-#include "../../../../tests/support/test_wait.h"
 
 namespace caliper_builder::mcp::test {
 
@@ -26,7 +25,6 @@ using acp::IoStatus;
 using acp::Process;
 using acp::SpawnOptions;
 using nlohmann::json;
-using McpClock = std::chrono::steady_clock;
 
 inline json modern_meta() {
     return {{"io.modelcontextprotocol/protocolVersion", "2026-07-28"},
@@ -62,24 +60,18 @@ public:
         });
     }
     ~McpChild() {
-        if (proc_) proc_->terminate(2000);
+        if (proc_) caliper_test::end_process(*proc_);
         stop_ = true;
         if (err_thread_.joinable()) err_thread_.join();
     }
 
     void send_raw(const std::string& bytes) {
-        // Hang guard: stops a stuck stdin write, not a speed bar.
-        REQUIRE(proc_->write_stdin_all(bytes.data(), bytes.size(), 10000) == IoStatus::ok);
+        REQUIRE(proc_->write_stdin_all(bytes.data(), bytes.size(), -1) == IoStatus::ok);
     }
     void send(const json& j) { send_raw(j.dump() + "\n"); }
 
-    // The next message, or null when none comes in time or stdout ends.
-    // Hang guard: timeout_ms stops a stuck read, not a speed bar.
-    json next(int timeout_ms) { return next_within(caliper_test::scaled_wait(timeout_ms)); }
-
-    // next() with a bound that is already scaled (the time that await() has left).
-    json next_within(int timeout_ms) {
-        const auto end = McpClock::now() + std::chrono::milliseconds(timeout_ms);
+    // Return null at the end of the stream.
+    json next() {
         for (;;) {
             const auto nl = buf_.find('\n');
             if (nl != std::string::npos) {
@@ -92,24 +84,18 @@ public:
                 CHECK(j["jsonrpc"] == "2.0");
                 return j;
             }
-            const auto left = std::chrono::duration_cast<std::chrono::milliseconds>(end - McpClock::now()).count();
-            if (left <= 0) return nullptr;
             char b[65536];
             std::size_t got = 0;
-            const IoStatus st = proc_->read_stdout(b, sizeof b, &got, int(std::min<long long>(left, 100)));
+            const IoStatus st = proc_->read_stdout(b, sizeof b, &got, -1);
             if (st == IoStatus::ok) buf_.append(b, got);
             else if (st == IoStatus::eof || st == IoStatus::error) return nullptr;
         }
     }
 
     // The response with this id; other messages are kept in `notes`.
-    // Hang guard: timeout_ms stops a stuck response wait, not a speed bar.
-    json await(const json& id, int timeout_ms = 20000) {
-        const auto end = McpClock::now() + std::chrono::milliseconds(caliper_test::scaled_wait(timeout_ms));
+    json await(const json& id) {
         for (;;) {
-            const auto left = std::chrono::duration_cast<std::chrono::milliseconds>(end - McpClock::now()).count();
-            REQUIRE_MESSAGE(left > 0, "no response with id " << id.dump());
-            json m = next_within(int(left));
+            json m = next();
             REQUIRE_MESSAGE(!m.is_null(), "stdout ended before the response with id " << id.dump());
             if (m.contains("id") && m["id"] == id && !m.contains("method")) return m;
             notes.push_back(std::move(m));
@@ -129,19 +115,15 @@ public:
     }
 
     // Closes stdin, reads what is left on stdout and waits for the exit.
-    // Hang guard: timeout_ms stops a stuck child exit, not a speed bar.
-    ExitStatus finish(int timeout_ms = 10000) {
+    ExitStatus finish() {
         proc_->close_stdin();
-        const auto end = McpClock::now() + std::chrono::milliseconds(caliper_test::scaled_wait(timeout_ms));
         for (;;) {
-            const auto left = std::chrono::duration_cast<std::chrono::milliseconds>(end - McpClock::now()).count();
-            if (left <= 0) break;
-            json m = next_within(int(left));
+            json m = next();
             if (m.is_null()) break;
             notes.push_back(std::move(m));
         }
         ExitStatus st;
-        REQUIRE(proc_->wait_for(timeout_ms, &st));
+        REQUIRE(proc_->wait_for(-1, &st));
         stop_ = true;
         if (err_thread_.joinable()) err_thread_.join();
         return st;

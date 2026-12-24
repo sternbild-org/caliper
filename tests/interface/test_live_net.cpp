@@ -772,7 +772,7 @@ TEST_CASE("live/net: an orderly hub restart waits for a new producer") {
     std::string no_gpu;
     CoreGuard guard{net_core(64, 64, &no_gpu)};
     auto* core = guard.core;
-    REQUIRE_MESSAGE(core, no_gpu);
+    if (!core) CALIPER_SKIP_NO_GPU("no offscreen canvas: " << no_gpu);
     FakeProducer producer;
     caliper_alive::AliveHost host;
     caliper_alive::AliveHostFrameInput in;

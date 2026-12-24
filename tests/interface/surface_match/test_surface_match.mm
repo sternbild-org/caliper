@@ -615,7 +615,14 @@ struct DeriveDecl {
     std::vector<caliper_producer_param> params;
     std::vector<const char*> param_types;
 
+    double time_ms;
+    std::uint64_t memory_bytes;
+
     DeriveDecl(const cs::Piece& piece, std::uint32_t height, std::uint32_t values) {
+        REQUIRE(piece.derive);
+        // The producer ABI uses zero for no time limit. GPU Programs specifies 64 MiB by default.
+        time_ms = piece.derive->time_ms.value_or(0.0);
+        memory_bytes = std::uint64_t(piece.derive->memory_mb.value_or(64)) << 20;
         const cp::Resolved resolved = cp::resolve_imports(piece);
         REQUIRE(resolved.verdict.ok());
         wgsl = resolved.files.at("derive.wgsl");
@@ -659,8 +666,8 @@ struct DeriveDecl {
         d.params = params.data();
         d.param_types = param_types.data();
         d.param_count = params.size();
-        d.time_limit_ms = 50.0;
-        d.memory_limit_bytes = 64ull << 20;
+        d.time_limit_ms = time_ms;
+        d.memory_limit_bytes = memory_bytes;
         return d;
     }
 };

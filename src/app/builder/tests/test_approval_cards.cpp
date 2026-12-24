@@ -165,6 +165,8 @@ TEST_CASE("approval cards: an mcp blueprint edit waits as a card with its diff, 
     CHECK(r.activity.size() == 1);
 
     // Approve goes through the queue; the decision runs at the next drain.
+    const auto before = r.s->frame_snapshot()->approvals->list;
+    REQUIRE(before->pending.size() == 1);
     CHECK(r.cards->approve(c.id));
     CHECK(r.only().state == ApprovalState::deciding);
     CHECK_FALSE(r.cards->approve(c.id));
@@ -176,6 +178,12 @@ TEST_CASE("approval cards: an mcp blueprint edit waits as a card with its diff, 
     CHECK_MESSAGE(res.ok, res.error.code);
     CHECK(r.y_log() == false);
     CHECK(r.only().state == ApprovalState::approved);
+    const auto after = r.s->frame_snapshot()->approvals->list;
+    CHECK(after->pending.empty());
+    REQUIRE(after->outcome(r.only().id));
+    CHECK(after->outcome(r.only().id)->ok);
+    CHECK_FALSE(before->outcome(r.only().id));
+    CHECK(before->pending.front().approval == r.only().id);
     CHECK(r.cards->waiting() == 0);
     CHECK(r.cards->card_for_panel("curves") == nullptr);
     REQUIRE(r.activity.size() == 2);

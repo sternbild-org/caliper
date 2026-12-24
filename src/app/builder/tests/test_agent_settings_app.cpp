@@ -19,17 +19,12 @@ namespace acp = caliper_builder::acp;
 
 TEST_CASE("agent settings app: a model change revokes agent access until the next prompt" *
           doctest::test_suite("app")) {
-    const char* exe = std::getenv(caliper_env::kTestCaliperExe);
-    if (!exe || !*exe) {
-        std::printf("caliper_agent_settings_app skipped: needs %s\n", caliper_env::kTestCaliperExe);
-        return;
-    }
+    const char* exe = caliper_test::app_executable();
+    if (!exe) return;
     if (std::string(CALIPER_BUILDER_TEST_PYTHON).empty()) {
         std::printf("caliper_agent_settings_app skipped: inline chat needs CALIPER_BUILDER_TEST_PYTHON\n");
         return;
     }
-    if (caliper_test::force_no_gpu())
-        CALIPER_SKIP_NO_GPU("no device by request of " << std::string(caliper_env::kTestForceNoGpu));
     const char* offline = std::getenv(caliper_env::kAgentOffline);
     REQUIRE_MESSAGE((offline && std::string(offline) == "1"), "run this test through ctest, which sets the switch");
     const std::string root = fresh_dir("agent-settings-change");

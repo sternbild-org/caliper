@@ -44,7 +44,9 @@ int main(int argc, char** argv) {
         std::cerr << "sess.show failed\n";
         return 1;
     }
-    if (!sess.series(2.0, "loss") || !sess.series(1.0, "loss") || !sess.series(0.5, "loss")) {
+    std::vector<float> loss = {2.0f, 1.0f, 0.5f};
+    for (float value : loss) {
+        if (sess.series(value, "loss")) continue;
         std::cerr << "sess.series failed\n";
         return 1;
     }
@@ -71,12 +73,12 @@ int main(int argc, char** argv) {
         return 1;
     }
 
-    if (!supply_views(core, sess, hm_tv, hm_w, hm_h)) {
+    if (!supply_views(core, sess, hm_tv, hm_w, hm_h, loss)) {
         sess.close();
         return 1;
     }
 
-    if (!core.render_png(out_png, 3)) {
+    if (!core.render_png(out_png, 1)) {
         std::cerr << "core.render_png failed: " << core.last_error() << "\n";
         release_views(core);
         sess.close();

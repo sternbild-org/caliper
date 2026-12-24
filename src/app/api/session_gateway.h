@@ -72,12 +72,12 @@ std::unique_ptr<PendingCommand> queued_command(std::future<caliper_builder::Comm
 // long poll, which wait_for_events() serves on a thread of its own (the
 // session's close() waits until that thread has left it), and every other
 // command through the session's queue. Call it while the session is open.
-// With `encoder`, page.snapshot's deferred result is written on the encoder's thread
-// (snapshot_encoder.h), in the slot of the invocation's browser session.
+// The encoder writes snapshots and captures. A follow releases its slot
+// until another publication is available.
 class SnapshotEncoder;
 std::unique_ptr<PendingCommand> session_command(caliper_builder::Session& session,
                                                 caliper_builder::CommandInvocation invocation,
-                                                SnapshotEncoder* encoder = nullptr);
+                                                SnapshotEncoder& encoder);
 
 // The body of GET /v0/approvals/{id}, from the queue's outcome of the
 // approval and the registry's pending approvals.

@@ -3,6 +3,7 @@
 #include "runtime/interface_engine/luau_checks.h"
 #include "runtime/blueprint_runtime/blueprint_offscreen.h"
 #include "runtime/blueprint_runtime/blueprint_runtime.h"
+#include "runtime/blueprint_runtime/tests/blueprint_test_source.h"
 
 #include "runtime/blueprint_runtime/tests/blueprint_test_canvas.h"
 #include "runtime/blueprint_runtime/tests/blueprint_test_workspace.h"
@@ -176,7 +177,7 @@ json invoke_ok(caliper_builder::Session& s, const std::string& cmd, const json& 
     inv.origin = caliper_builder::CommandOrigin::ui;
     const caliper_builder::CommandResult r = s.invoke(std::move(inv));
     REQUIRE_MESSAGE(r.ok, cmd << " failed: " << r.error.code << ": " << r.error.message << " (" << r.error.where << ")");
-    return r.result;
+    return r.result();
 }
 
 std::unique_ptr<caliper_builder::Session> open_test_session(const std::string& ws_dir) {
@@ -242,8 +243,6 @@ void verify_or_update_furniture_png(const fs::path& ref_path, const std::string&
     REQUIRE_MESSAGE(decode_png_rgba(actual_png, &aw, &ah, &actual_rgba), "failed to decode rendered PNG");
     CHECK(aw == expected_w);
     CHECK(ah == expected_h);
-    CHECK_MESSAGE(actual_png.size() < 150u * 1024u,
-                  ref_path.filename().string() << " PNG size " << actual_png.size() << " exceeds 150 KB cap");
 
     if (update_mode) {
         write_binary_file(ref_path, actual_png);
@@ -261,6 +260,7 @@ void verify_or_update_furniture_png(const fs::path& ref_path, const std::string&
     REQUIRE(rh == expected_h);
     const double diff = image_diff_ratio(ref_rgba, actual_rgba, 4);
     INFO("furniture_gallery=" << ref_path.string() << " diff_ratio=" << diff);
+    // tests/support/gallery/manifest.json sets tolerance_ratio for the reference image.
     CHECK(diff <= 0.005);
 }
 

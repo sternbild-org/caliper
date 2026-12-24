@@ -29,7 +29,6 @@ using caliper_builder::JournalEvent;
 using caliper_builder::RegistryOptions;
 using caliper_builder::UndoRecord;
 using nlohmann::json;
-using namespace std::chrono_literals;
 namespace cb = caliper_builder;
 namespace fs = std::filesystem;
 
@@ -146,22 +145,9 @@ CommandInvocation inv(const std::string& name, json args, CommandOrigin origin, 
     return i;
 }
 
-// Drains on this thread until every future is ready.
-void drain_until_ready(CommandQueue& queue, const std::vector<std::future<CommandResult>*>& futures) {
-    // Hang guard: the spin bound stops a stuck wait for futures, not a speed bar.
-    for (int spin = 0; spin < 200000; ++spin) {
-        queue.drain();
-        bool all = true;
-        for (const auto* f : futures) all = all && f->wait_for(0s) == std::future_status::ready;
-        if (all) return;
-        std::this_thread::yield();
-    }
-    FAIL("the futures did not complete");
-}
-
 CommandResult run(CommandQueue& queue, CommandInvocation i) {
     auto f = queue.submit(std::move(i));
-    drain_until_ready(queue, {&f});
+    queue.drain();
     return f.get();
 }
 
@@ -195,7 +181,6 @@ TEST_CASE("a worked session: two threads, a group, a drag, a failure, an approva
     std::shared_future<void> ui_done_f = ui_done.get_future().share();
     std::vector<std::future<CommandResult>> ui_futures;
     std::vector<std::future<CommandResult>> agent_futures;
-    std::atomic<int> published{0};
     std::thread ui([&] {
         ui_futures.push_back(queue.submit(inv("doc.add_panel", {{"id", "heat"}, {"title", "Entropy"}}, CommandOrigin::ui)));
         ui_futures.push_back(queue.submit(inv("doc.add_panel", {{"id", "loss"}, {"title", "Loss"}}, CommandOrigin::ui)));
@@ -204,7 +189,6 @@ TEST_CASE("a worked session: two threads, a group, a drag, a failure, an approva
             ui_futures.push_back(queue.submit(inv("doc.set_ratio", {{"id", "heat"}, {"ratio", 0.30 + 0.03 * k}},
                                                   CommandOrigin::builder, {}, "slider:heat/ratio")));
         ui_done.set_value();
-        published.fetch_add(1, std::memory_order_release);
     });
     std::thread agent([&] {
         ui_done_f.wait();
@@ -217,24 +201,12 @@ TEST_CASE("a worked session: two threads, a group, a drag, a failure, an approva
         agent_futures.push_back(queue.submit(inv("doc.set_ratio", {{"id", "ghost"}, {"ratio", 0.5}}, CommandOrigin::agent)));
         // A destructive command from an outside agent waits for approval.
         agent_futures.push_back(queue.submit(inv("doc.remove_panel", {{"id", "loss"}}, CommandOrigin::mcp)));
-        published.fetch_add(1, std::memory_order_release);
     });
 
-    // Drain until everything but the approval has completed.
-    // Hang guard: the spin bound stops a stuck wait for futures, not a speed bar.
-    for (int spin = 0; spin < 200000; ++spin) {
+    // The last command requests approval. Its card proves that the owner took both batches.
+    while (registry.pending_approvals().empty()) {
+        queue.wait_for_work();
         queue.drain();
-        bool done = published.load(std::memory_order_acquire) == 2;
-        if (done) {
-            done = ui_futures.size() == 13 && agent_futures.size() == 5;
-        }
-        if (done) {
-            for (auto& f : ui_futures) done = done && f.wait_for(0s) == std::future_status::ready;
-            for (std::size_t i = 0; i + 1 < agent_futures.size(); ++i)
-                done = done && agent_futures[i].wait_for(0s) == std::future_status::ready;
-        }
-        if (done && registry.pending_approvals().size() == 1) break;
-        std::this_thread::yield();
     }
     ui.join();
     agent.join();
@@ -262,7 +234,7 @@ TEST_CASE("a worked session: two threads, a group, a drag, a failure, an approva
     std::thread person([&] { approver = queue.approve(pending[0].approval); });
     person.join();
     CHECK(removal.approval == pending[0].approval);
-    drain_until_ready(queue, {&approver});
+    queue.drain();
     REQUIRE(queue.approval_outcome(removal.approval));
     CHECK(queue.approval_outcome(removal.approval)->ok);
     CHECK(approver.get().ok);
@@ -292,7 +264,7 @@ TEST_CASE("a worked session: two threads, a group, a drag, a failure, an approva
     // Undo the agent's group as one step.
     const CommandResult group_undo = run(queue, inv("history.undo", json::object(), CommandOrigin::ui));
     REQUIRE(group_undo.ok);
-    CHECK(group_undo.result["steps"][0]["group"] == "turn-1");
+    CHECK(group_undo.result()["steps"][0]["group"] == "turn-1");
     CHECK_FALSE(doc["panels"].contains("mean"));
     CHECK_FALSE(doc["panels"].contains("hist"));
     // Redo it as one step.

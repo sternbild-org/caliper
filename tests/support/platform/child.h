@@ -1,5 +1,5 @@
 #pragma once
 #include <string>
 
-[[noreturn]] void wait_for_termination();
+void wait_for_signal();
 int child_process_mode(const std::string& mode, int argc, char** argv);

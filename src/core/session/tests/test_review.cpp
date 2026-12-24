@@ -47,7 +47,7 @@ TEST_CASE("an agent's blueprint edit waits for the person's review with its diff
     // Approved: it runs, is journaled under the agent and becomes a step.
     const CommandResult approved = f.s->registry().approve(parked.approval);
     REQUIRE(approved.ok);
-    CHECK(approved.result["diff"] == diff);
+    CHECK(approved.result()["diff"] == diff);
     CHECK(f.title() == std::optional<std::string>("From the agent"));
     JournalRead read = f.journal();
     REQUIRE(read.events.size() == lines + 1);

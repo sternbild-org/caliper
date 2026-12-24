@@ -1,3 +1,4 @@
+#include "platform/test_proc_posix.h"
 #include "core/session/tests/acceptance_fixture.h"
 #include "core/session/tests/platform/http_fixture_posix.h"
 #include <csignal>
@@ -7,30 +8,9 @@
 
 namespace {
 
-// Reads one line of the host's standard output.
-std::string read_line(acp::Process& p, std::string& pending, int timeout_ms) {
-    const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(caliper_test::scaled_wait(timeout_ms));
-    for (;;) {
-        const auto eol = pending.find('\n');
-        if (eol != std::string::npos) {
-            std::string line = pending.substr(0, eol);
-            pending.erase(0, eol + 1);
-            return line;
-        }
-        const auto left = std::chrono::duration_cast<std::chrono::milliseconds>(deadline - std::chrono::steady_clock::now());
-        if (left.count() <= 0) return {};
-        char buf[4096];
-        std::size_t got = 0;
-        const acp::IoStatus st = p.read_stdout(buf, sizeof buf, &got, static_cast<int>(left.count()));
-        if (st == acp::IoStatus::ok) pending.append(buf, got);
-        else if (st != acp::IoStatus::timeout) return {};
-    }
-}
-
 struct Host {
     std::unique_ptr<acp::Process> process;
     std::string api_file;
-    std::string pending;
     int port = 0;
     std::string token;
     HeldSocket connection;  // The host answers only the connection that sent a command.
@@ -43,8 +23,7 @@ struct Host {
         process = acp::Process::spawn(so, &e);
         REQUIRE_MESSAGE(process, e.message);
         api_file = api_dir + "/api.json";
-        for (int i = 0; i < 400 && !fs::exists(api_file); ++i) std::this_thread::sleep_for(std::chrono::milliseconds(25));
-        REQUIRE(fs::exists(api_file));
+        wait_for_api_file(*process, api_file);
         const json api = json::parse(read_text(api_file));
         port = api["port"].get<int>();
         token = api["token"].get<std::string>();
@@ -93,13 +72,13 @@ struct Host {
     json call_with_approval(const std::string& name, const json& args, const std::string& decision) {
         const auto env = call(name, args);
         REQUIRE(env["error"]["code"] == "command.needs_approval");
-        const auto announced = json::parse(read_line(*process, pending, 20000));
+        const auto announced = json::parse(host_line(*process));
         CHECK(announced["name"] == name);
         CHECK(announced["origin"] == "mcp");
         REQUIRE(announced["approval"] == env["error"]["approval"]);
         const auto snapshot = ok_call("events.wait", {{"snapshot", true}, {"kinds", {"approval"}}});
         const std::string text = decision + " " + announced["approval"].get<std::string>() + "\n";
-        CHECK(process->write_stdin_all(text.data(), text.size(), 5000) == acp::IoStatus::ok);
+        CHECK(process->write_stdin_all(text.data(), text.size(), -1) == acp::IoStatus::ok);
         const auto page = ok_call("events.wait", {{"cursor", snapshot["cursor"]}, {"kinds", {"approval"}}, {"follow", true}});
         REQUIRE(page["events"].size() == 1);
         CHECK(page["events"][0]["approval"] == announced["approval"]);
@@ -116,27 +95,25 @@ TEST_CASE("a host killed during a checkpoint restores the last complete document
     const std::string barrier = root + "/before-rename";
     std::string checkpoint;
     {
+        Host initial(ws, root + "/initial-api");
+        initial.ok_call("blueprint.new", {{"title", "Checkpoint"}});
+        REQUIRE(caliper_test::end_process(*initial.process).success());
+    }
+    {
         Host host(ws, root + "/api", barrier);
-        host.ok_call("blueprint.new", {{"title", "Checkpoint"}});
-        auto wait_for = [](auto ready) {
-            const auto end = std::chrono::steady_clock::now() + std::chrono::seconds(caliper_test::scaled_wait(20));  // hang guard
-            while (!ready()) {
-                if (std::chrono::steady_clock::now() >= end) return false;
-                std::this_thread::yield();
-            }
-            return true;
-        };
-        REQUIRE(wait_for([&] { return fs::exists(manifest); }));
         checkpoint = read_text(manifest);
         REQUIRE(json::parse(checkpoint).at("undo").size() == 1);
+        // The checkpoint barrier writes one byte before the writer can rename the manifest.
+        REQUIRE(::mkfifo((barrier + ".ready").c_str(), 0600) == 0);
+        REQUIRE(::mkfifo((barrier + ".resume").c_str(), 0600) == 0);
         write_text(barrier, "armed");
         host.ok_call("source.add", {{"id", "rows"}, {"sql", "SELECT 1"}});
-        REQUIRE(wait_for([&] { return fs::exists(barrier + ".ready"); }));
+        REQUIRE(read_text(barrier + ".ready") == "1");
         host.ok_call("source.add", {{"id", "other"}, {"sql", "SELECT 2"}});
         CHECK(read_text(manifest) == checkpoint);
         REQUIRE(::kill(static_cast<pid_t>(host.process->pid()), SIGKILL) == 0);
         acp::ExitStatus status;
-        REQUIRE(host.process->wait_for(20000, &status));
+        REQUIRE(host.process->wait_for(-1, &status));
         CHECK(status.signal == SIGKILL);
     }
     REQUIRE(read_text(manifest) == checkpoint);
@@ -214,7 +191,7 @@ TEST_CASE("acceptance over HTTP: the same dashboard through caliper-builder-host
         CHECK(overwritten["ok"] == true);
 
         // SIGTERM stops the host cleanly and removes its API file.
-        const acp::ExitStatus status = host.process->terminate(10000);
+        const acp::ExitStatus status = caliper_test::end_process(*host.process);
         CHECK(status.exited);
         CHECK(status.code == 0);
         CHECK(!fs::exists(host.api_file));

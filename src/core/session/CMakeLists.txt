@@ -135,6 +135,7 @@ caliper_builder_add_tests(session KEEP_MAC
         tests/test_panel_data_viewer.cpp
         tests/test_panel_snapshot.cpp
         tests/test_page_snapshot.cpp
+        tests/test_shown_panel.cpp
         tests/test_served_sources.cpp
         tests/test_acceptance.cpp
         tests/test_agent_modes.cpp
@@ -163,6 +164,7 @@ if(TARGET caliper_builder_session_tests)
             tests/platform/test_review_posix.cpp tests/platform/test_runner_commands_posix.cpp
             tests/platform/test_session_posix.cpp)
     endif()
+    target_include_directories(caliper_builder_session_tests PRIVATE "${CMAKE_SOURCE_DIR}/tests/support")
     target_compile_definitions(caliper-builder-host PRIVATE CALIPER_TEST_CHECKPOINT)
     set_tests_properties(builder_session PROPERTIES COST 25)
     # The HTTP acceptance test runs the stand-in host as a child process.

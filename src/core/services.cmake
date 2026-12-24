@@ -86,6 +86,7 @@ if(BUILD_TESTS)
     caliper_nightly_cases(caliper_jobs_tests)
     caliper_module_tests(platform KEEP_MAC SOURCES src/core/platform/tests/test_device.cpp
         LIBS caliper_platform caliper_stores)
+    caliper_module_gpu_cases(caliper_platform_tests)
     if(APPLE)
         target_sources(caliper_platform_tests PRIVATE src/core/platform/tests/test_device_mac.cpp)
     else()

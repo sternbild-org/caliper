@@ -23,6 +23,7 @@
 #include <core/operators/operators.h>
 #include <compute/programs/pieces.h>
 #include <core/session/session.h>
+#include <core/session/frame_snapshot.h>
 #include <core/blueprint/format.h>
 
 #include <stb_image.h>
@@ -36,6 +37,7 @@
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
+#include <future>
 #include <map>
 #include <mutex>
 #include <optional>

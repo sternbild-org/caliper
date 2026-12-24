@@ -66,6 +66,7 @@ endif()
 # The shared memory cases use POSIX file descriptors and the live client.
 if(TARGET caliper_live_posix)
     target_link_libraries(caliper_audio_wire_tests PRIVATE caliper_live_posix)
+    caliper_module_gpu_cases(caliper_audio_wire_tests)
     target_sources(caliper_audio_wire_tests PRIVATE commands/platform/test_audio_shm_posix.cpp)
     if(APPLE)
         target_sources(caliper_audio_wire_tests PRIVATE commands/platform/audio_shm_mac.cpp)
@@ -91,6 +92,8 @@ if(NOT WIN32)
         target_sources(caliper_api_tests PRIVATE ../src/app/api/tests/platform/fixtures_linux.cpp)
     endif()
     target_include_directories(caliper_api_tests PRIVATE ${THIRD_PARTY_DIR}/stb)
+    target_compile_definitions(caliper_api_tests PRIVATE CALIPER_TEST_THROWING_LIBRARY="$<TARGET_FILE_NAME:rebuilt_throwing_instrument>")
+    add_dependencies(caliper_api_tests rebuilt_throwing_instrument)
     set_tests_properties(caliper_api_tests caliper_hub_tests PROPERTIES RUN_SERIAL TRUE)
     caliper_nightly_cases(caliper_hub_tests)
     # The process tests start the app with the example instruments.
@@ -331,7 +334,7 @@ if(APPLE)
         OBJCXX_STANDARD 17 OBJCXX_STANDARD_REQUIRED ON)
     add_test(NAME caliper_colormap_gpu_exhaustive COMMAND caliper_colormap_gpu_exhaustive)
     set_tests_properties(caliper_colormap_gpu_exhaustive PROPERTIES LABELS "slow;nightly" SKIP_RETURN_CODE 77 TIMEOUT 0
-        RUN_SERIAL TRUE)
+        RUN_SERIAL TRUE RESOURCE_LOCK gpu)
 endif()
 
 # Browser and native tests compare the same colormap vectors.
@@ -468,9 +471,17 @@ if(TARGET caliper)
     # If the app starts, CALIPER_EXIT_AFTER lets the test check its exit code.
     # A refused run leaves at most the empty data folder. The app and shot
     # resolve the paths in that folder before the renderer starts.
-    set(_no_renderer "the (Metal|Vulkan) renderer could not start \\(CALIPER_TEST_RENDERER_FAIL=1 made its start fail\\), and there is no fallback renderer until the WebGPU fallback through Dawn lands")
+    # The Linux app draws with Vulkan alone, and its texts name no other renderer.
     # (The pattern's "removed." stands for "removed;": a ";" would split the argument.)
-    set(_gl_removed "CALIPER_RENDERER=gl asks for the OpenGL renderer, which was removed. unset it, and Caliper draws with Metal on macOS and Vulkan on Windows")
+    set(_no_renderer "renderer could not start \\(CALIPER_TEST_RENDERER_FAIL=1 made its start fail\\)")
+    set(_gl_removed "CALIPER_RENDERER=gl asks for the OpenGL renderer, which was removed. unset it")
+    if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CALIPER_WITH_VULKAN)
+        set(_no_renderer "the Vulkan ${_no_renderer}\n")
+        string(APPEND _gl_removed " to use Vulkan on Linux\n")
+    else()
+        set(_no_renderer "the (Metal|Vulkan) ${_no_renderer}, and there is no fallback renderer until the WebGPU fallback through Dawn lands")
+        string(APPEND _gl_removed ", and Caliper draws with Metal on macOS and Vulkan on Windows")
+    endif()
     caliper_cli_test(app_no_renderer ARGS "--hidden" EXIT 1 EMPTY_DATA_DIR
         ENV "--unset=CALIPER_RENDERER|CALIPER_TEST_RENDERER_FAIL=1|CALIPER_EXIT_AFTER=2"
         ERROR "caliper: ${_no_renderer}")
@@ -608,12 +619,12 @@ if(TARGET caliper)
         # The real app with its window never shown (--hidden, the mechanism of
         # tests/support/glfw_background.h) and Caliper API: every endpoint, the capture
         # of the hidden window's frame, the stream on /v3/stream, and a normal
-        # close on SIGTERM. Skipped without a Metal device.
+        # close on SIGTERM. Skipped without a GPU device.
         add_test(NAME caliper_cli_app_hidden
                  COMMAND caliper_api_tests "--test-case=api: the hidden app serves*")
         set_tests_properties(caliper_cli_app_hidden PROPERTIES LABELS "cli;api" TIMEOUT 0 RESOURCE_LOCK gpu
             ENVIRONMENT "${_api_env}"
-            SKIP_REGULAR_EXPRESSION "run skipped: no GPU")
+            SKIP_RETURN_CODE 77)
         # Only the hidden viewer needs Metal. The run commands have a headless entry.
         if(APPLE)
             add_executable(caliper_live_controls_tests interface/test_live_controls.cpp)
@@ -1175,7 +1186,8 @@ endforeach()
 
 # Built-in demo discovery, workspace materialization, the start screen's missing-feature
 # offer and its recent projects (src/app/shell/demo_workspace.h, src/app/pages/landing_screen.h,
-# src/app/pages/recent_workspaces.h), headless with no GPU.
+# src/app/pages/recent_workspaces.h), headless. The status bar of the start screen names the
+# device of the machine, thus the entry holds the lock gpu.
 add_executable(caliper_demo_workspace_tests
     support/test_main.cpp
     commands/test_demo_workspace.cpp
@@ -1199,6 +1211,7 @@ add_test(NAME caliper_demo_workspace_tests COMMAND caliper_demo_workspace_tests)
 set_tests_properties(caliper_demo_workspace_tests PROPERTIES
     LABELS "unit;landing"
     TIMEOUT 0
+    RESOURCE_LOCK gpu
     ENVIRONMENT "CALIPER_DATA_DIR=${CMAKE_CURRENT_BINARY_DIR}/app-data/caliper_demo_workspace_tests")
 caliper_headless_test(caliper_demo_workspace_tests)
 

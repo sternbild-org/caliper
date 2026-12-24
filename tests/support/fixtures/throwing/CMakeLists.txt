@@ -19,7 +19,7 @@ add_custom_command(TARGET throwing_instrument POST_BUILD
         ${CMAKE_CURRENT_SOURCE_DIR}/throwing.caliper.toml
         ${CMAKE_BINARY_DIR}/test-instruments/throwing.caliper.toml)
 
-if(APPLE)
+if(UNIX)
     add_library(rebuilt_throwing_instrument SHARED throwing_instrument.cpp)
     target_link_libraries(rebuilt_throwing_instrument PRIVATE caliper::sdk caliper::ui_stack)
     target_compile_definitions(rebuilt_throwing_instrument PRIVATE CALIPER_THROWING_REBUILT=1)

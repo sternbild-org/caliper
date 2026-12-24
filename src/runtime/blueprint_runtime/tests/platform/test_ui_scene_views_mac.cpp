@@ -25,14 +25,12 @@
 #include <doctest/doctest.h>
 #include <imgui.h>
 
-#include <chrono>
 #include <cmath>
 #include <cstdint>
 #include <cstring>
 #include <memory>
 #include <sstream>
 #include <string>
-#include <thread>
 #include <variant>
 #include <vector>
 
@@ -279,8 +277,9 @@ return {
     CHECK(green.n > 150);
     CHECK(blue.n > 150);
 
-    CHECK(read_state_num(values, "local_px") == doctest::Approx(160.0).epsilon(1.0));
-    CHECK(read_state_num(values, "local_py") == doctest::Approx(160.0).epsilon(1.0));
+    // The margin of 1e-3 px covers float rounding.
+    CHECK(std::fabs(read_state_num(values, "local_px") - 160.0) <= 1e-3);
+    CHECK(std::fabs(read_state_num(values, "local_py") - 160.0) <= 1e-3);
     const float click_px = static_cast<float>(read_state_num(values, "click_px"));
     const float click_py = static_cast<float>(read_state_num(values, "click_py"));
     REQUIRE(click_px > 160.0f);
@@ -297,9 +296,8 @@ return {
     c->with_context([&] { ImGui::GetIO().AddMouseButtonEvent(ImGuiMouseButton_Left, false); });
     render_runtime_frame(c, *rt, 420, 420);
 
-    // Allow async Metal pick readback to complete over a few frames.
-    for (int i = 0; i < 8 && read_state_num(values, "pick_hits") < 1.0; ++i) {
-        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    // The worker publishes the pick after the Metal readback.
+    while (read_state_num(values, "pick_hits") == 0.0) {
         render_runtime_frame(c, *rt, 420, 420);
     }
 
@@ -483,10 +481,7 @@ return {
     Image f1 = render_runtime_frame(c, *rt, 400, 400);
     auto out1 = rt->ui_panel_output("main");
     REQUIRE(out1.has_value());
-    // The project test policy permits a ten-second hang guard for a missing upload acknowledgment.
-    const auto upload_deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
     while (out1->loading) {
-        REQUIRE(std::chrono::steady_clock::now() < upload_deadline);
         f1 = render_runtime_frame(c, *rt, 400, 400);
         out1 = rt->ui_panel_output("main");
         REQUIRE(out1.has_value());
@@ -548,8 +543,7 @@ return {
     c->with_context([&] { ImGui::GetIO().AddMouseButtonEvent(ImGuiMouseButton_Left, false); });
     render_runtime_frame(c, *rt, 400, 400);
 
-    for (int i = 0; i < 8 && read_state_num(values, "prog_hits") < 1.0; ++i) {
-        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    while (read_state_num(values, "prog_hits") == 0.0) {
         render_runtime_frame(c, *rt, 400, 400);
     }
 
@@ -656,15 +650,16 @@ return {
 
     double dx_off = 0.0, dy_off = 0.0, cx_off = 0.0, cy_off = 0.0;
     run_drag_case(/*interactive=*/false, &dx_off, &dy_off, &cx_off, &cy_off);
-    CHECK(dx_off == doctest::Approx(80.0).epsilon(1.0));
-    CHECK(dy_off == doctest::Approx(40.0).epsilon(1.0));
+    // Dear ImGui keeps whole mouse positions, thus the drag is exactly the motion of the pointer.
+    CHECK(dx_off == 80.0);
+    CHECK(dy_off == 40.0);
     CHECK(cx_off == doctest::Approx(0.0).epsilon(1e-6));
     CHECK(cy_off == doctest::Approx(0.0).epsilon(1e-6));
 
     double dx_on = 0.0, dy_on = 0.0, cx_on = 0.0, cy_on = 0.0;
     run_drag_case(/*interactive=*/true, &dx_on, &dy_on, &cx_on, &cy_on);
-    CHECK(dx_on == doctest::Approx(80.0).epsilon(1.0));
-    CHECK(dy_on == doctest::Approx(40.0).epsilon(1.0));
+    CHECK(dx_on == 80.0);
+    CHECK(dy_on == 40.0);
     CHECK(std::fabs(cx_on) > 0.2);
     CHECK(std::fabs(cy_on) > 0.1);
 }
@@ -802,10 +797,7 @@ return {
         render_runtime_frame(c, *rt, 400, 400);
         CHECK(read_state_num(values, "committed") == (rt->ui_panel_output("main")->loading ? 0 : 1));
         CHECK(history.cursor().speed == (rt->ui_panel_output("main")->loading ? original_speed : 2));
-        // The project test policy permits a ten-second hang guard for a missing upload acknowledgment.
-        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
         while (rt->ui_panel_output("main")->loading) {
-            REQUIRE(std::chrono::steady_clock::now() < deadline);
             render_runtime_frame(c, *rt, 400, 400);
         }
         CHECK_FALSE(rt->ui_panel_output("main")->loading);
@@ -815,9 +807,7 @@ return {
     } else if (gated && unequal) {
         // Sources at different steps (pts@2, vals@1) are complete at their own cadences.
         Image ready_img = img;
-        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
         while (rt->ui_panel_output("main")->loading) {
-            REQUIRE(std::chrono::steady_clock::now() < deadline);
             ready_img = render_runtime_frame(c, *rt, 400, 400);
         }
         const auto ready_out = rt->ui_panel_output("main");
@@ -950,10 +940,11 @@ return {
     // Viewport-local handle projection for (0.3, 0.25) in 260x220 (aspect = 260/220, half_height = 1.0):
     const double expect_hx = (0.3 / (260.0 / 220.0) + 1.0) * 0.5 * 260.0;
     const double expect_hy = (1.0 - 0.25) * 0.5 * 220.0;
-    CHECK(hx == doctest::Approx(expect_hx).epsilon(1.0));
-    CHECK(hy == doctest::Approx(expect_hy).epsilon(1.0));
-    CHECK(g1[8] == doctest::Approx(0.3).epsilon(0.01));
-    CHECK(g1[9] == doctest::Approx(0.25).epsilon(0.01));
+    // The margins of 1e-3 px and 1e-5 world units (110 px each) cover float rounding.
+    CHECK(std::fabs(hx - expect_hx) <= 1e-3);
+    CHECK(std::fabs(hy - expect_hy) <= 1e-3);
+    CHECK(std::fabs(g1[8] - 0.3) <= 1e-5);
+    CHECK(std::fabs(g1[9] - 0.25) <= 1e-5);
 
     // Verify scene.draw_rect(20, 20, 120, 80, yellow, 3.0) drew visible border pixels at (rx+20..rx+140, ry+20..ry+100)
     // and left the interior unfilled.
@@ -966,9 +957,11 @@ return {
     const int bx1 = static_cast<int>(std::ceil(rx + 144.0f));
     const int by1 = static_cast<int>(std::ceil(ry + 104.0f));
     const auto border = f1.count(is_yellow, bx0, by0, bx1, by1);
-    CHECK(border.n > 400);
-    CHECK(border.cx == doctest::Approx(rx + 80.0).epsilon(2.5));
-    CHECK(border.cy == doctest::Approx(ry + 60.0).epsilon(2.5));
+    // The border is 3 px wide, thus each of its four sides fills at least two full rows or columns.
+    CHECK(border.n >= 2 * (2 * 117 + 2 * 77));
+    // A pixel (x, y) has its center at x + 0.5, and the smoothed edge can add one row or column on one side.
+    CHECK(std::fabs(border.cx + 0.5 - (rx + 80.0)) <= 1.0);
+    CHECK(std::fabs(border.cy + 0.5 - (ry + 60.0)) <= 1.0);
     const auto interior = f1.count(
         is_yellow,
         static_cast<int>(rx + 35.0f),
@@ -983,17 +976,19 @@ return {
         return r > 180 && b > 180 && g < 90;
     };
     const auto handle_px = f1.count(is_magenta);
-    CHECK(handle_px.n > 120);
-    CHECK(handle_px.cx == doctest::Approx(rx + hx).epsilon(2.5));
-    CHECK(handle_px.cy == doctest::Approx(ry + hy).epsilon(2.5));
+    // The disc has a radius of 9 px. A disc of 8 px lies inside its smoothed edge and covers 201 pixels.
+    CHECK(handle_px.n >= 201);
+    CHECK(std::fabs(handle_px.cx + 0.5 - (rx + hx)) <= 1.0);
+    CHECK(std::fabs(handle_px.cy + 0.5 - (ry + hy)) <= 1.0);
 
     // Move mouse to the screen position of the handle and confirm SceneInput.x/y matches viewport-local (hx, hy),
     // then press and drag the handle by (-40, +30) px without moving the camera.
     c->with_context([&] { ImGui::GetIO().AddMousePosEvent(rx + hx, ry + hy); });
     render_runtime_frame(c, *rt, 420, 420);
     const std::vector<double> g2 = read_geom();
-    CHECK(g2[4] == doctest::Approx(hx).epsilon(1.0));
-    CHECK(g2[5] == doctest::Approx(hy).epsilon(1.0));
+    // Dear ImGui keeps whole mouse positions, thus the pointer is less than one pixel from the handle.
+    CHECK(std::fabs(g2[4] - hx) < 1.0);
+    CHECK(std::fabs(g2[5] - hy) < 1.0);
 
     c->with_context([&] { ImGui::GetIO().AddMouseButtonEvent(ImGuiMouseButton_Left, true); });
     render_runtime_frame(c, *rt, 420, 420);
@@ -1007,8 +1002,9 @@ return {
     const double moved_y = g3[7];
     const double expect_moved_x = (((hx - 40.0) / 260.0) * 2.0 - 1.0) * (260.0 / 220.0);
     const double expect_moved_y = 1.0 - ((hy + 30.0) / 220.0) * 2.0;
-    CHECK(moved_x == doctest::Approx(expect_moved_x).epsilon(0.03));
-    CHECK(moved_y == doctest::Approx(expect_moved_y).epsilon(0.03));
+    // One pixel is 2 / 220 world units.
+    CHECK(std::fabs(moved_x - expect_moved_x) < 2.0 / 220.0);
+    CHECK(std::fabs(moved_y - expect_moved_y) < 2.0 / 220.0);
 
     caliper_live_views::SceneView* sv = rt->ui_viewport_scene("main", "offset_vp");
     REQUIRE(sv != nullptr);
@@ -1120,8 +1116,9 @@ return {
     REQUIRE(pr.size() == 12);
 
     // Target (0, 0, 0) projects to viewport-local center (150, 150).
-    CHECK(pr[0] == doctest::Approx(150.0).epsilon(1.0));
-    CHECK(pr[1] == doctest::Approx(150.0).epsilon(1.0));
+    // The margin of 1e-3 px covers float rounding.
+    CHECK(std::fabs(pr[0] - 150.0) <= 1e-3);
+    CHECK(std::fabs(pr[1] - 150.0) <= 1e-3);
     // Non-origin 3-D points project away from center and unproject back onto their z planes.
     CHECK(std::fabs(pr[2] - 150.0) > 10.0);
     CHECK(std::fabs(pr[3] - 150.0) > 5.0);
@@ -1136,8 +1133,7 @@ return {
     const float hsx = static_cast<float>(pr[10]);
     const float hsy = static_cast<float>(pr[11]);
     c->with_context([&] { ImGui::GetIO().AddMousePosEvent(hsx, hsy); });
-    for (int i = 0; i < 10 && read_state_num(values, "has_hover") < 0.5; ++i) {
-        std::this_thread::sleep_for(std::chrono::milliseconds(40));
+    while (read_state_num(values, "has_hover") == 0.0) {
         render_runtime_frame(c, *rt, 420, 420);
     }
 

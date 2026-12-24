@@ -17,6 +17,7 @@
 #include <doctest/doctest.h>
 
 #include <chrono>
+#include <mutex>
 #include <set>
 #include <thread>
 

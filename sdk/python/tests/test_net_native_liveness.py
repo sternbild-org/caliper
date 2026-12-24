@@ -317,13 +317,13 @@ async def gil_probe_hub():
             if not done.done():
                 done.set_exception(exc)
 
-    async with serve(hub, "127.0.0.1", 0, ping_interval=None, close_timeout=1, open_timeout=None) as server:
+    async with serve(hub, "127.0.0.1", 0, ping_interval=None, close_timeout=None, open_timeout=None) as server:
         print(server.sockets[0].getsockname()[1], flush=True)
         await done
 
 
 async def gil_probe_viewer(url):
-    async with connect(url, ping_interval=None, close_timeout=1, open_timeout=None) as ws:
+    async with connect(url, ping_interval=None, close_timeout=None, open_timeout=None) as ws:
         await ws.send(w.encode(w.Hello("viewer", CAPS)))
         await receive(ws, w.Views)
         print("ready", flush=True)

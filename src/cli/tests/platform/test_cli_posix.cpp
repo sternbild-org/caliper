@@ -42,7 +42,7 @@ struct HubClient {
     bool open = false, closed = false;
     uint16_t code = 0;
     void poll() {
-        for (auto& e : c.poll(5)) {
+        for (auto& e : c.poll(-1)) {
             using T = caliper_net::Event::Type;
             if (e.type == T::Open) open = true;
             if (e.type == T::Closed) {
@@ -61,9 +61,8 @@ struct HubClient {
             if (auto* p = std::get_if<T>(&m)) return p;
         return nullptr;
     }
-    bool until(const std::function<bool()>& f, int ms = 5000) {
-        const auto end = std::chrono::steady_clock::now() + std::chrono::milliseconds(caliper_test::scaled_wait(ms));
-        while (!f() && std::chrono::steady_clock::now() < end) poll();
+    bool until(const std::function<bool()>& f) {
+        while (!closed && !f()) poll();
         return f();
     }
     void send(const caliper_net::wire::Message& m) {

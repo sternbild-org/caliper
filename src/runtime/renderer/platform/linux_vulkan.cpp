@@ -218,7 +218,9 @@ struct Rendering {
         info.DescriptorPoolSize = IMGUI_IMPL_VULKAN_MINIMUM_SAMPLED_IMAGE_POOL_SIZE +
                                   kMaxCachedSourceTextures + kDesktopTextures;
         info.MinImageCount = linux_vk::kMinImageCount;
-        info.ImageCount = kMaxFramesInFlight;
+        // Each desktop submission can render both the instrument and the window.
+        // The ImGui backend rotates its buffers on every render pass.
+        info.ImageCount = window ? 2 * kMaxFramesInFlight : kMaxFramesInFlight;
         info.PipelineInfoMain.RenderPass = targets.pass;
         info.PipelineInfoMain.MSAASamples = VK_SAMPLE_COUNT_1_BIT;
         // Stop the backend at the failing call, before it uses the output handle.
@@ -312,13 +314,13 @@ struct Rendering {
             }
     }
 
-    void submit(ImDrawData* data, bool copy) {
+    void submit(ImDrawData* data, bool copy, ImDrawData* page = nullptr) {
         if (gpu::vulkan_device_lost(*graphics)) check(VK_ERROR_DEVICE_LOST, "Vulkan graphics");
         auto& frame = next();
         auto cmd = frame.command;
         auto& vk = d.vk;
         const Target* acquired = window ? &targets.images[image_index] : nullptr;
-        const bool via_color = !window || (copy && !targets.direct_copy);
+        const bool via_color = !window || (copy && !page && !targets.direct_copy);
         const Target& target = via_color ? targets.color : *acquired;
         check(vk.vkResetCommandPool(d.device, frame.pool, 0), "vkResetCommandPool");
         VkCommandBufferBeginInfo begin{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
@@ -326,15 +328,23 @@ struct Rendering {
         check(vk.vkBeginCommandBuffer(cmd, &begin), "vkBeginCommandBuffer");
         VkRenderPassBeginInfo pass{VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO};
         pass.renderPass = targets.pass;
-        pass.framebuffer = target.framebuffer;
         pass.renderArea.extent = targets.extent;
         const VkClearValue clear{{{0.05f, 0.05f, 0.08f, 1.0f}}};  // C1 desktop background
         pass.clearValueCount = 1;
         pass.pClearValues = &clear;
-        vk.vkCmdBeginRenderPass(cmd, &pass, VK_SUBPASS_CONTENTS_INLINE);
-        if (data) draw(data, cmd);
-        vk.vkCmdEndRenderPass(cmd);
-        targets.finish(cmd, target, acquired, copy ? readback.bytes.buffer : VK_NULL_HANDLE);
+        auto render = [&](const Target& output, ImDrawData* geometry) {
+            pass.framebuffer = output.framebuffer;
+            vk.vkCmdBeginRenderPass(cmd, &pass, VK_SUBPASS_CONTENTS_INLINE);
+            if (geometry) draw(geometry, cmd);
+            vk.vkCmdEndRenderPass(cmd);
+        };
+        if (page) {
+            targets.prepare_page();
+            render(targets.color, page);
+            targets.finish(cmd, targets.color, nullptr, readback.bytes.buffer);
+        }
+        render(target, data);
+        targets.finish(cmd, target, acquired, copy && !page ? readback.bytes.buffer : VK_NULL_HANDLE);
         check(vk.vkEndCommandBuffer(cmd), "vkEndCommandBuffer");
         VkSubmitInfo work{VK_STRUCTURE_TYPE_SUBMIT_INFO};
         work.commandBufferCount = 1;
@@ -579,7 +589,7 @@ public:
                 capture_ = WindowCapture::Failed;
                 copy = false;
             }
-            r_->submit(drawable ? data : nullptr, copy);
+            r_->submit(drawable ? data : nullptr, copy, copy && page_draw_ ? page_draw_() : nullptr);
             r_->present();
         } catch (const std::exception& e) {
             stop(e.what());
@@ -589,13 +599,12 @@ public:
 
     bool window_capture_supported() const override { return r_ && r_->window; }
 
-    bool window_capture_request() override {
-        if (!window_capture_supported()) return false;
-        if (capture_ == WindowCapture::None) {
-            capture_failure_ = failure_;
-            capture_ = failure_.empty() ? WindowCapture::Pending : WindowCapture::Failed;
-            r_->readback.serial = 0;
-        }
+    bool window_capture_request(PageDraw page) override {
+        if (!window_capture_supported() || capture_ != WindowCapture::None) return false;
+        page_draw_ = std::move(page);
+        capture_failure_ = failure_;
+        capture_ = failure_.empty() ? WindowCapture::Pending : WindowCapture::Failed;
+        r_->readback.serial = 0;
         return true;
     }
 
@@ -701,6 +710,7 @@ private:
     std::shared_ptr<gpu::Backend> window_graphics_;
     std::unique_ptr<Rendering> r_;
     FrameWaits waits_;
+    PageDraw page_draw_;
     WindowCapture capture_ = WindowCapture::None;
     std::string failure_, capture_failure_;
 

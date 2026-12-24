@@ -143,12 +143,12 @@ CommandResult send(Session& s, const std::string& name, json args, CommandOrigin
 // the person, and returns the result.
 json approved(Session& s, const std::string& name, json args, CommandOrigin origin = CommandOrigin::ui) {
     const CommandResult r = send(s, name, std::move(args), origin, "");
-    INFO(name << " answered " << (r.ok ? r.result.dump() : r.error.code + ": " + r.error.message));
+    INFO(name << " answered " << (r.ok ? r.result().dump() : r.error.code + ": " + r.error.message));
     REQUIRE(r.error.code == "command.needs_approval");
     const CommandResult done = s.registry().approve(r.approval);
     INFO(name << " after approval: " << done.error.code << ": " << done.error.message);
     REQUIRE(done.ok);
-    return done.result;
+    return done.result();
 }
 
 // A managed run that runs, as the fake runner lists it.

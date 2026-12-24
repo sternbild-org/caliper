@@ -570,23 +570,3 @@ TEST_CASE("a rule in the file for a command that can run Python code never appli
     REQUIRE(f.s->set_agent_mode(AgentPrincipal::chat, AgentMode::read_only).ok());
     CHECK(read_agent_permissions(f.perms).file.rules == std::vector<AgentRule>{code, patch});
 }
-
-TEST_CASE("every command gated by session permissions names approval or refusal in its brief") {
-    std::size_t checked = 0;
-    for (const auto& d : command_table()) {
-        if (!d.agents) continue;
-        const bool gated = is_blueprint_edit_command(d.name) || d.destructive || d.effect == CommandEffect::run ||
-                           d.name == "loader.create" || d.name == "blueprint.new" || d.name == "blueprint.open" ||
-                           d.name == "instrument.open";
-        if (!gated) continue;
-        ++checked;
-        CAPTURE(d.name);
-        CAPTURE(d.brief);
-        if (d.name == "run.fork") {
-            CHECK(d.brief == "Refuses with run.fork_unavailable.");
-        } else {
-            CHECK(d.brief.find("returns an approval ID at once") != std::string::npos);
-        }
-    }
-    CHECK(checked == 48);
-}

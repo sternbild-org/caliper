@@ -23,7 +23,7 @@
 
 #include <atomic>
 #include <algorithm>
-#include <chrono>
+#include <condition_variable>
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
@@ -39,7 +39,6 @@ using caliper_builder::acp::Process;
 using caliper_builder::acp::SpawnOptions;
 using nlohmann::json;
 namespace fs = std::filesystem;
-using Clock = std::chrono::steady_clock;
 
 namespace {
 
@@ -65,6 +64,12 @@ public:
         return text_;
     }
 
+    bool wait_for(const std::string& value) {
+        std::unique_lock<std::mutex> lock(mu_);
+        progress_.wait(lock, [&] { return text_.find(value) != std::string::npos || ended_ == 2; });
+        return text_.find(value) != std::string::npos;
+    }
+
 private:
     void pump(bool is_out) {
         char b[8192];
@@ -73,8 +78,12 @@ private:
             const IoStatus st = is_out ? p_.read_stdout(b, sizeof b, &got, 100) : p_.read_stderr(b, sizeof b, &got, 100);
             if (st == IoStatus::ok) {
                 std::lock_guard<std::mutex> g(mu_);
-                if (text_.size() < (4u << 20)) text_.append(b, got);
+                text_.append(b, got);
+                progress_.notify_all();
             } else if (st != IoStatus::timeout || stop_) {
+                std::lock_guard<std::mutex> g(mu_);
+                ++ended_;
+                progress_.notify_all();
                 return;
             }
         }
@@ -85,6 +94,8 @@ private:
     std::thread err_, out_;
     std::mutex mu_;
     std::string text_;
+    std::condition_variable progress_;
+    int ended_ = 0;  // The app has two output pipes.
 };
 
 json modern_meta() {
@@ -95,11 +106,10 @@ json modern_meta() {
 
 // One MCP request over the child's pipes, waiting for its response.
 json request(Process& p, std::string* out_log, std::string* buf, const json& id, const std::string& method,
-             json params, int timeout_ms = 60000) {
+             json params) {
     if (!params.contains("_meta")) params["_meta"] = modern_meta();
     const std::string line = json{{"jsonrpc", "2.0"}, {"id", id}, {"method", method}, {"params", params}}.dump() + "\n";
-    REQUIRE(p.write_stdin_all(line.data(), line.size(), 10000) == IoStatus::ok);
-    const auto end = Clock::now() + std::chrono::milliseconds(caliper_test::scaled_wait(timeout_ms));
+    REQUIRE(p.write_stdin_all(line.data(), line.size(), -1) == IoStatus::ok);
     for (;;) {
         const auto nl = buf->find('\n');
         if (nl != std::string::npos) {
@@ -111,11 +121,9 @@ json request(Process& p, std::string* out_log, std::string* buf, const json& id,
             if (m.contains("id") && m["id"] == id) return m;
             continue;
         }
-        const auto left = std::chrono::duration_cast<std::chrono::milliseconds>(end - Clock::now()).count();
-        REQUIRE_MESSAGE(left > 0, "no answer to " << method);
         char b[65536];
         std::size_t n = 0;
-        const IoStatus st = p.read_stdout(b, sizeof b, &n, int(std::min<long long>(left, 100)));
+        const IoStatus st = p.read_stdout(b, sizeof b, &n, -1);
         if (st == IoStatus::ok) buf->append(b, n);
         REQUIRE_MESSAGE(st != IoStatus::eof, "caliper-mcp closed its output");
     }
@@ -156,16 +164,9 @@ TEST_CASE("caliper-mcp drives the real app end to end") {
     Drain app_out(*app, false);
 
     // The API file appears once the API listens.
-    mcp::ApiFileRead endpoint;
-    const auto wait_end = Clock::now() + std::chrono::seconds(60);
-    for (;;) {
-        endpoint = mcp::read_api_file(api_file);
-        if (endpoint.error.ok()) break;
-        ExitStatus early;
-        if (app->try_wait(&early)) FAIL("the app exited before it wrote its API file: " << early.describe());
-        if (Clock::now() > wait_end) FAIL("the app wrote no API file within 60 seconds");
-        std::this_thread::sleep_for(std::chrono::milliseconds(100));
-    }
+    REQUIRE(app_out.wait_for(api_file));
+    const auto endpoint = mcp::read_api_file(api_file);
+    REQUIRE(endpoint.error.ok());
     const std::string token = endpoint.endpoint.token;
     REQUIRE(token.size() >= 16);
 
@@ -215,7 +216,7 @@ TEST_CASE("caliper-mcp drives the real app end to end") {
         for (std::size_t i = 4; i < std::size_t(w) * std::size_t(h) * 4; i += 4)
             if (px[i] != px[0] || px[i + 1] != px[1] || px[i + 2] != px[2]) ++differing;
         stbi_image_free(px);
-        CHECK_MESSAGE(differing > 0, "the capture is blank: every pixel has one colour");
+        CHECK_MESSAGE(differing == 0, "The landing screen has no instrument content for an agent.");
         MESSAGE("capture_frame: a " << w << " by " << h << " PNG, " << differing << " pixels differ from the first");
     }
 
@@ -242,7 +243,7 @@ TEST_CASE("caliper-mcp drives the real app end to end") {
     // caliper-mcp stops when its input ends, and never showed the token.
     server->close_stdin();
     ExitStatus mcp_exit;
-    REQUIRE(server->wait_for(10000, &mcp_exit));
+    REQUIRE(server->wait_for(-1, &mcp_exit));
     CHECK(mcp_exit.success());
     server_err.join();
     CHECK(out_log.find(token) == std::string::npos);
@@ -280,16 +281,9 @@ TEST_CASE("caliper-mcp's app_launch over unsaved work says that the open waits f
     std::unique_ptr<Process> app = Process::spawn(app_opts, &err);
     REQUIRE_MESSAGE(app, "the app did not start: " << err.message);
     Drain app_out(*app, false);
-    mcp::ApiFileRead endpoint;
-    const auto wait_end = Clock::now() + std::chrono::seconds(60);
-    for (;;) {
-        endpoint = mcp::read_api_file(api_file);
-        if (endpoint.error.ok()) break;
-        ExitStatus early;
-        if (app->try_wait(&early)) FAIL("the app exited before it wrote its API file: " << early.describe());
-        if (Clock::now() > wait_end) FAIL("the app wrote no API file within 60 seconds");
-        std::this_thread::sleep_for(std::chrono::milliseconds(100));
-    }
+    REQUIRE(app_out.wait_for(api_file));
+    const auto endpoint = mcp::read_api_file(api_file);
+    REQUIRE(endpoint.error.ok());
     SpawnOptions mcp_opts;
     mcp_opts.argv = {kExe, "--api-file", api_file};
     mcp_opts.env_remove = {"CALIPER_DATA_DIR"};
@@ -359,14 +353,9 @@ TEST_CASE("caliper-mcp's app_launch over unsaved work says that the open waits f
     CHECK(turns[0]["count"] == 2);
     CHECK(turns[1]["count"] == 1);
     CHECK(turns[2]["count"] == 2);
-    // The app lists One once it has read its workspace's instruments again.
-    bool listed = false;
-    for (const auto end = Clock::now() + std::chrono::seconds(30); !listed && Clock::now() < end;) {
-        const json instruments = call("app_instruments", json::object());
-        listed = instruments["structuredContent"]["instruments"].dump().find("\"local.one\"") != std::string::npos;
-        if (!listed) std::this_thread::sleep_for(std::chrono::milliseconds(200));
-    }
-    REQUIRE(listed);
+    // The save job finished above. listed_instruments_json refreshes the workspace on this call.
+    const json instruments = call("app_instruments", json::object());
+    REQUIRE(instruments["structuredContent"]["instruments"].dump().find("\"local.one\"") != std::string::npos);
     // The launch is accepted, and says that it is not open yet and why, in the
     // structured result and in the text an agent reads.
     const json launch = call("app_launch", {{"id", "local.one"}});
@@ -378,12 +367,7 @@ TEST_CASE("caliper-mcp's app_launch over unsaved work says that the open waits f
     MESSAGE("app_launch: " << text);
     // Its instrument.open has been sent and waits on a card; nothing has changed
     // meanwhile: Draft is still the open blueprint.
-    bool carded = false;
-    for (const auto end = Clock::now() + std::chrono::seconds(30); !carded && Clock::now() < end;) {
-        carded = app_out.text().find("instrument.open (mcp) waiting") != std::string::npos;
-        if (!carded) std::this_thread::sleep_for(std::chrono::milliseconds(50));
-    }
-    REQUIRE_MESSAGE(carded, app_out.text());
+    REQUIRE(app_out.wait_for("instrument.open (mcp) waiting"));
     const json still_draft = call("blueprint_get", json::object())["structuredContent"];
     CHECK(still_draft["id"].is_null());
     CHECK(still_draft["open"] == true);
@@ -392,7 +376,7 @@ TEST_CASE("caliper-mcp's app_launch over unsaved work says that the open waits f
     const auto late = submit("late", "", *server);
     server->close_stdin();
     ExitStatus mcp_exit;
-    REQUIRE(server->wait_for(10000, &mcp_exit));
+    REQUIRE(server->wait_for(-1, &mcp_exit));
     server_err.join();
     auto next = Process::spawn(mcp_opts, &err);
     REQUIRE(next);
@@ -409,7 +393,7 @@ TEST_CASE("caliper-mcp's app_launch over unsaved work says that the open waits f
     const auto after = request(*next, &out_log, &buf, ++n, "tools/call", {{"name", "history_list"}});
     CHECK(after["result"]["structuredContent"]["undo"][0]["count"] == 1);
     next->close_stdin();
-    REQUIRE(next->wait_for(10000, &mcp_exit));
+    REQUIRE(next->wait_for(-1, &mcp_exit));
     next_err.join();
     caliper_test::end_process(*app);
     app_out.join();

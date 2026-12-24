@@ -87,6 +87,7 @@ if(BUILD_TESTS AND NOT TARGET caliper_builder_test_main)
     add_subdirectory(../../tests/support test_support)
     add_library(caliper_builder_test_main STATIC ../../tests/support/builder/test_main.cpp)
     target_link_libraries(caliper_builder_test_main PUBLIC caliper_test_support)
+    target_include_directories(caliper_builder_test_main PRIVATE ${_caliper_repo_root}/src)
 endif()
 
 function(caliper_builder_add_tests module)

@@ -55,7 +55,6 @@ CaliperCanvasDesc offscreen_desc(int w, int h) {
     return c;
 }
 
-// A frame is "drawn" if some pixel is markedly brighter than the ~(13,13,20)
 CaliperTensor make_tensor(void* data, CaliperDType dt, std::vector<int64_t> shape,
                           CaliperDeviceKind dev) {
     CaliperTensor t{};

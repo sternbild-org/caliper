@@ -116,6 +116,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <functional>
+#include <future>
 #include <map>
 #include <memory>
 #include <optional>
@@ -351,12 +352,8 @@ public:
         // The HTTP server binds the open turn to this chat's token.
         std::function<std::string(bool open)> set_turn;
         std::function<caliper_builder::HistoryStepSummary()> top_step;
-        // Starts the undo of the top step, or gives the refusal. A step with
-        // a loader change or a saved instrument change runs as a job, and
-        // `*job` then gets its ID. undo_end gives the end of that job: nothing
-        // while it runs, then its error, which is empty after a success.
-        std::function<caliper_builder::Error(std::uint64_t step_id, std::uint64_t* job)> undo_step;
-        std::function<std::optional<caliper_builder::Error>(std::uint64_t job)> undo_end;
+        // The future carries a refusal or the final result, including a worker reply.
+        std::function<std::future<caliper_builder::CommandResult>(std::uint64_t step)> undo_step;
     };
 
     SideChat(Options options, Hooks hooks = {});
@@ -513,9 +510,7 @@ private:
 
     Options options_;
     Hooks hooks_;
-    // An undo that runs as a job, and the commands of its step. The items
-    // show "undone" only after the end of the job.
-    std::uint64_t undo_job_ = 0;
+    std::future<caliper_builder::CommandResult> undo_;
     std::vector<std::uint64_t> undo_seqs_;
     void mark_undone(const std::vector<std::uint64_t>& seqs);
     std::vector<ChatAgent> agents_;

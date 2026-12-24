@@ -3,11 +3,9 @@
 #include "app/api/api_server.h"
 #include "protocol/net/hub.h"
 #include "protocol/net/net_sender.h"
-#include "../../support/test_wait.h"
 #include <arpa/inet.h>
 #include <netinet/in.h>
 #include <sys/socket.h>
-#include <sys/time.h>
 #include <unistd.h>
 
 namespace {
@@ -79,7 +77,7 @@ struct WsPeer {
         c.send(b.data(), b.size());
     }
 
-    void poll(int ms = 5) {
+    void poll(int ms) {
         for (auto& e : c.poll(ms)) {
             using T = caliper_net::Event::Type;
             if (e.type == T::Open && !open) {
@@ -124,15 +122,15 @@ struct WsPeer {
     }
 };
 
-bool pump_until(std::vector<WsPeer*> peers, const std::function<bool()>& cond, int timeout_ms = 5000) {
-    const auto end = std::chrono::steady_clock::now() +
-                     std::chrono::milliseconds(caliper_test::scaled_wait(timeout_ms));
-    while (std::chrono::steady_clock::now() < end) {
-        for (WsPeer* p : peers) p->poll(5);
-        if (cond()) return true;
-        std::this_thread::sleep_for(std::chrono::milliseconds(2));
+bool pump_until(std::vector<WsPeer*> peers, const std::function<bool()>& cond) {
+    // Each peer owns its own writes. No peer can block the others while they share this thread.
+    while (!cond()) {
+        for (WsPeer* peer : peers) {
+            if (peer->closed) return false;
+            peer->poll(peers.size() == 1 ? -1 : 0);
+        }
     }
-    return cond();
+    return true;
 }
 
 // ---- Raw HTTP helpers (matching src/app/api/tests/platform/test_api_posix.cpp) -------------------------
@@ -177,8 +175,6 @@ HttpResp http_req(uint16_t port, const std::string& method, const std::string& t
         ::close(fd);
         return {};
     }
-    timeval tv{10, 0};
-    setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof tv);
     const std::string h = host.empty() ? "127.0.0.1:" + std::to_string(port) : host;
     const std::string request = method + " " + target + " HTTP/1.1\r\nHost: " + h + "\r\n" + extra + "\r\n" + body;
     ::send(fd, request.data(), request.size(), 0);
@@ -368,8 +364,11 @@ TEST_CASE("audio hub: allow_audio=true forwards bit-exact audio and hides from n
         wire::Attach pa;
         pa.session = "prod-no-audio-cap";
         viewer2.send(pa);
-        REQUIRE(pump_until({&plain_producer, &viewer2},
-                           [&] { return viewer2.last<wire::Views>() != nullptr && viewer2.last<wire::Views>()->views.size() > 0; }));
+        // The viewer can receive the default producer's catalog before the explicit attachment.
+        REQUIRE(pump_until({&plain_producer, &viewer2}, [&] {
+            const auto* catalog = viewer2.last<wire::Views>();
+            return catalog && catalog->session == pa.session && catalog->views.size() > 0;
+        }));
         REQUIRE(viewer2.last<wire::Views>()->views.size() == 1);
         CHECK(viewer2.last<wire::Views>()->views.at(0).find("name")->as_string() == "loss");
 

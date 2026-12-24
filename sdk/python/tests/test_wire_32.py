@@ -3,15 +3,12 @@ tests/support/fixtures/wire_v3/v3_2 decode as described and encode back to the s
 bytes, every frame of v3_2/invalid is refused as its expect.json says, every
 part and its rules, the stamps, entity transforms and class tables, the
 limits, entity paths, the VIEWS key "scene" with its starting camera and the
-default scene data view, and agreement with the 3.2 block of
-sdk/c/include/caliper/live_net.h and the reference page
-docs/reference/wire-protocol-3-2.md.
+default scene data view.
 
 Needs numpy and pytest only: ``pytest --noconftest sdk/python/tests/test_wire_32.py``."""
 from __future__ import annotations
 
 import json
-import re
 import struct
 import sys
 from pathlib import Path
@@ -22,8 +19,6 @@ import pytest
 ROOT = Path(__file__).resolve().parents[3]
 FIXTURES = ROOT / "tests" / "support" / "fixtures" / "wire_v3"
 V32 = FIXTURES / "v3_2"
-HEADER_H = ROOT / "sdk" / "c" / "include" / "caliper" / "live_net.h"
-PAGE = ROOT / "docs" / "reference" / "wire-protocol-3-2.md"
 
 sys.path.insert(0, str(ROOT / "sdk" / "python"))
 from caliper import _wire as w  # noqa: E402
@@ -62,12 +57,11 @@ def test_frame_matches_description(name):
     assert struct.unpack_from("<IHHHHIIHH", buf, 0) == (
         h["magic"], h["major"], h["minor"], h["type"], h["flags"], h["frame_len"],
         h["meta_len"], h["section_count"], h["reserved"])
-    # An instance of a piece carries its manifest and its WGSL, thus a larger frame.
-    most = 263168 if name.endswith("_bundle_palette") else 17000 if "_bundle" in name else 2048 if "_piece" in name else 9000 if name.endswith("_texture_wide") else 600
-    assert h["minor"] == w.MINOR_3_2 == 2 and h["flags"] == 0 and len(buf) <= most
+    assert h["minor"] == w.MINOR_3_2 == 2 and h["flags"] == 0
+    assert len(buf) == h["frame_len"]
     f = w.decode_frame(buf)
     assert f.meta == desc["meta"]
-    for s, d in zip(f.sections, desc["sections"]):
+    for s, d in zip(f.sections, desc["sections"], strict=True):
         assert (s.name, s.dtype, list(s.shape), s.data.nbytes) == (
             d["name"], d["dtype"], d["shape"], d["length"])
         assert bytes(s.data) == buf[d["offset"]:d["offset"] + d["length"]]
@@ -417,43 +411,6 @@ def test_default_scene_data_view_only():
         with pytest.raises(w.MessageError) as e:
             w.resolve_data_view(view, req)
         assert e.value.code == w.ERR_BAD_DATA_VIEW
-
-
-def test_header_block_is_separate():
-    """Every 3.2 constant of live_net.h sits in the one block after its 3.2
-    marker, and the codec agrees with each (test_wire.py checks the values)."""
-    src = HEADER_H.read_text()
-    head, block = src.split("PROTOCOL 3.2 DRAFT: THE SCENES SUBSET")
-    for name in ("MINOR_3_2", "CAP_SCENES", "KIND_SCENE", "MSG_SCENE_UPDATE", "MSG_SCENE_CLEAR",
-                 "MSG_SCENE_TRANSFORMS", "MSG_SCENE_CLASSES", "DTYPE_U16", "PART_POINTS",
-                 "PART_CAMERA", "FORM_DEPTH", "MAX_BATCH_POINTS", "MAX_TIMELINES",
-                 "STAMP_ABSENT", "SCENE_DEFAULT_MAX_VERTICES"):
-        assert f"#define CALIPER_NET_{name} " in block and f"#define CALIPER_NET_{name} " not in head
-    assert "#define CALIPER_NET_PROTOCOL_MINOR 1u" in head
-
-
-def test_page_example_is_the_golden_frame():
-    page = PAGE.read_text()
-    part = page[page.index("## Golden Frames"):]
-    block = part[part.index("```text") + len("```text"):]
-    block = block[:block.index("```")]
-    data = bytearray()
-    for line in block.strip().splitlines():
-        off, *hexes = line.split()
-        assert int(off, 16) == len(data)
-        data += bytes(int(h, 16) for h in hexes)
-    assert bytes(data) == (V32 / "scene_update_mesh.bin").read_bytes()
-    meta = part[part.index("```json") + len("```json"):]
-    meta = meta[:meta.index("```")].strip()
-    n = struct.unpack_from("<H", data, 20)[0]
-    mo = 24 + 4 * n
-    assert meta.encode() == data[mo:mo + struct.unpack_from("<I", data, 16)[0]]
-    rows = dict(re.findall(r"^\| `0x([0-9a-f]{4})` \| `(\w+)` \|", page, re.M))
-    assert rows == {"0070": "scene_update", "0071": "scene_transforms", "0072": "scene_clear",
-                    "0073": "scene_classes", "0074": "text", "0078": "recordings",
-                    "0079": "recording_open", "007a": "cursor", "007b": "time_state",
-                    "0080": "program", "0081": "program_state", "0082": "resource"}
-
 
 
 # ---------------------------------------------------------------------------

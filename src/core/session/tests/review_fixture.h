@@ -18,9 +18,7 @@
 #include <doctest/doctest.h>
 
 #include <atomic>
-#include <chrono>
 #include <map>
-#include <thread>
 
 #include "core/session/tests/helpers.h"
 #include "support/test_wait.h"

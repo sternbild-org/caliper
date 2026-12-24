@@ -87,6 +87,6 @@ TEST_CASE("SQL refuses a link outside the workspace") {
     QueryResult r;
     // A symbolic link inside the workspace that points outside it.
     std::filesystem::create_symlink(outside, f.ws + "/link.csv");
-    r = f.db->query("SELECT * FROM read_csv(" + sql_literal(f.ws + "/link.csv") + ")", 10, 5000);
+    r = f.db->query("SELECT * FROM read_csv(" + sql_literal(f.ws + "/link.csv") + ")", 10, 0);
     CHECK(r.error.code == "loader.path_not_allowed");
 }

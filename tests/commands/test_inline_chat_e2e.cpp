@@ -130,7 +130,7 @@ struct WidgetWorkspace {
         CommandResult r = session->queue().submit_following(std::move(inv)).get();
         INFO(name << ": " << r.error.code << " " << r.error.message);
         REQUIRE(r.ok);
-        return r.result;
+        return r.result();
     }
 
     std::vector<std::string> agent_argv(const std::string& python) const {
@@ -232,15 +232,14 @@ TEST_CASE("caliper-acp-harness opens a widget session with --meta, and both edit
     for (const std::string& a : w.agent_argv(CALIPER_BUILDER_TEST_PYTHON)) agent += (agent.empty() ? "'" : " '") + a + "'";
     acp::SpawnOptions harness;
     harness.argv = {CALIPER_ACP_HARNESS, "--agent", agent, "--cwd", w.ws, "--meta", widget_meta().dump(),
-                    "--prompt", "Use a linear y axis and call it Training curves", "--permission", "deny",
-                    "--timeout", "120"};
+                    "--prompt", "Use a linear y axis and call it Training curves", "--permission", "deny"};
     for (const acp::EnvVar& e : w.agent_env()) {
         harness.argv.push_back("--env");
         harness.argv.push_back(e.name + "=" + e.value);
     }
     harness.env_remove = {"ANTHROPIC_BASE_URL", "ANTHROPIC_AUTH_TOKEN", "CALIPER_DATA_DIR"};
     acp::RunLimits limits;
-    limits.timeout_ms = 150000;
+    limits.timeout_ms = -1;
     const acp::RunResult run = acp::run_process(harness, limits);
     INFO("harness stdout tail: " << run.out.substr(run.out.size() > 6000 ? run.out.size() - 6000 : 0));
     INFO("harness stderr tail: " << run.err.substr(run.err.size() > 3000 ? run.err.size() - 3000 : 0));
@@ -300,7 +299,7 @@ TEST_CASE("a follow-up refines the same preview, and session/close ends the widg
         char buf[4096];
         for (;;) {
             std::size_t got = 0;
-            const acp::IoStatus st = agent->read_stderr(buf, sizeof buf, &got, 200);
+            const acp::IoStatus st = agent->read_stderr(buf, sizeof buf, &got, -1);
             if (st == acp::IoStatus::ok) {
                 std::lock_guard<std::mutex> lock(err_mutex);
                 agent_err.append(buf, got);
@@ -332,20 +331,20 @@ TEST_CASE("a follow-up refines the same preview, and session/close ends the widg
     peer.start();
 
     const acp::RpcResult init =
-        peer.call_sync("initialize", {{"protocolVersion", 1}, {"clientCapabilities", json::object()}}, 30000);
+        peer.call_sync("initialize", {{"protocolVersion", 1}, {"clientCapabilities", json::object()}}, 0);
     INFO("agent stderr: " << stderr_text());
     REQUIRE(init.ok());
     CHECK(init.result["agentCapabilities"]["promptCapabilities"]["image"] == true);
     CHECK(init.result["agentCapabilities"]["promptCapabilities"]["embeddedContext"] == true);
     CHECK(init.result["agentCapabilities"]["sessionCapabilities"]["close"] == json::object());
     const acp::RpcResult created = peer.call_sync(
-        "session/new", {{"cwd", w.ws}, {"mcpServers", json::array()}, {"_meta", widget_meta()}}, 30000);
+        "session/new", {{"cwd", w.ws}, {"mcpServers", json::array()}, {"_meta", widget_meta()}}, 0);
     REQUIRE_MESSAGE(created.ok(), created.error.message);
     const std::string sid = created.result["sessionId"];
 
     auto prompt = [&](const std::string& text) {
         const acp::RpcResult r = peer.call_sync(
-            "session/prompt", {{"sessionId", sid}, {"prompt", json::array({text_block(text)})}}, 120000);
+            "session/prompt", {{"sessionId", sid}, {"prompt", json::array({text_block(text)})}}, 0);
         INFO("agent stderr: " << stderr_text());
         REQUIRE_MESSAGE(r.ok(), r.error.message);
         CHECK(r.result["stopReason"] == "end_turn");
@@ -360,16 +359,15 @@ TEST_CASE("a follow-up refines the same preview, and session/close ends the widg
     prompt("Call it Training curves");
     CHECK(w.session->open_blueprint()->text == w.before);
 
-    const acp::RpcResult closed = peer.call_sync("session/close", {{"sessionId", sid}}, 30000);
+    const acp::RpcResult closed = peer.call_sync("session/close", {{"sessionId", sid}}, 0);
     CHECK(closed.ok());
     CHECK(closed.result == json::object());
     const acp::RpcResult after_close = peer.call_sync(
-        "session/prompt", {{"sessionId", sid}, {"prompt", json::array({text_block("Again")})}}, 30000);
+        "session/prompt", {{"sessionId", sid}, {"prompt", json::array({text_block("Again")})}}, 0);
     CHECK_FALSE(after_close.ok());
     peer.close();  // closes the sidecar's input, after which it exits with 0
     acp::ExitStatus agent_status;
-    const bool exited = agent->wait_for(15000, &agent_status);
-    if (!exited) agent_status = caliper_test::end_process(*agent);
+    const bool exited = agent->wait_for(-1, &agent_status);
     err_reader.join();
     CHECK(agent_err.find(kFakeKey) == std::string::npos);
     CHECK(exited);

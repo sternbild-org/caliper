@@ -48,7 +48,7 @@ def main():
         chosen = root / "chosen"
         run(sys.argv[1], root,
             f"page landing; landing section projects; landing recent initial:OPEN; "
-            f"click button:open-project; landing choose {chosen}; "
+            f"press button:open-project; landing choose {chosen}; "
             "landing recent chosen:OPEN,initial; page landing; quit", "--workspace", str(root / "initial"))
         records = json.loads((root / "data/recent-projects.json").read_text())
         assert any(Path(p["path"]) == chosen for p in records["projects"]), records

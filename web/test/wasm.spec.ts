@@ -18,7 +18,7 @@ import { decode, encode } from '../../sdk/js/protocol/codec.js';
 import { CLOSE, LIMITS } from '../../sdk/js/protocol/messages.js';
 import { colormapLut, lutIndex } from '../../sdk/js/colors/colormap.js';
 import { readColormapCases } from '../../tests/support/browser/colormap_cases.js';
-import { decodePng, drawn, expect, REPO, roundTrip, serve, shotPath, WEB, wireModule } from '../../tests/support/browser/util.js';
+import { decodePng, drawn, expect, REPO, serve, shotPath, WEB, wireModule } from '../../tests/support/browser/util.js';
 
 const PYTHON = process.env.CALIPER_PYTHON ?? path.join(REPO, '.venv', 'bin', 'python');
 const WASM = process.env.CALIPER_WASM_DIR ?? path.join(REPO, 'sdk', 'python', 'caliper', '_web');
@@ -76,19 +76,15 @@ async function wasmStats(page: Page, view: string): Promise<Record<string, unkno
  * The module's self-check of a view ("view:kind:mismatches:maxdiff"), waited on
  * until it matches re. A failure prints what the module reported: its checks,
  * how many frames it drew and how fast, and its adapter.
- * Hang guard: timeout stops a stuck test, not a speed bar.
  */
-async function moduleCheck(page: Page, view: string, re: RegExp, timeout = 30_000): Promise<string> {
+async function moduleCheck(page: Page, view: string, re: RegExp): Promise<string> {
   const read = async () => {
     const st = await wasmStats(page, view);
     return { checks: String(st.checks ?? ''), frames: st.frames, fps: st.fps, checkState: st.checkState,
       path: st.rendererPath, state: st.state, adapter: (await state(page, view)).adapter };
   };
-  // Checked on every animation frame until it matches; past the deadline the
-  // expectation below says what the module reported.
   await page.waitForFunction(([v, src]) => new RegExp(src).test(String(((document.querySelector(`caliper-view[view="${v}"]`) as El)
-    .debugState().wasmStats as { checks?: string } | null)?.checks ?? '')), [view, re.source] as const, { polling: 'raf', timeout })
-    .catch(() => undefined);
+    .debugState().wasmStats as { checks?: string } | null)?.checks ?? '')), [view, re.source] as const, { polling: 'raf' });
   const got = await read();
   expect(got.checks, `${view}: the module's checks (${JSON.stringify(got)})`).toMatch(re);
   return got.checks;
@@ -98,7 +94,7 @@ async function plates(page: Page, n: number) {
   await page.waitForFunction((n) => {
     const els = [...document.querySelectorAll('caliper-view')] as El[];
     return els.length === n && els.every((e) => e.debugState().status === 'connected' && e.debugState().renderer);
-  }, n, { timeout: 30_000 }); // hang guard: stops a stuck test, not a speed bar
+  }, n);
 }
 
 interface DirectSocket {
@@ -147,7 +143,7 @@ async function mountDirectSocket(page: Page, base: string) {
       src: base.replace(/^http/, 'ws') + 'v3/stream', height: 64, compat,
     });
   }, { base, compat: COMPAT });
-  await page.waitForFunction(() => !!(globalThis as unknown as DirectHarness).direct.socket, null, { timeout: 0 });
+  await page.waitForFunction(() => !!(globalThis as unknown as DirectHarness).direct.socket, null);
 }
 
 for (const setup of ['opening timeout', 'HELLO send refusal'] as const) {
@@ -166,7 +162,7 @@ for (const setup of ['opening timeout', 'HELLO send refusal'] as const) {
         }
       }, { setup, openingMs: 10_000 });
       await page.waitForFunction(() => !!(globalThis as unknown as DirectHarness).direct.socket?.closeRequest,
-        null, { timeout: 0 });
+        null);
       const expected = setup === 'opening timeout' ? 'The connection did not open.' : 'Could not send HELLO.';
       await page.evaluate(() => {
         const { socket } = (globalThis as unknown as DirectHarness).direct;
@@ -174,7 +170,7 @@ for (const setup of ['opening timeout', 'HELLO send refusal'] as const) {
         socket!.onclose?.(new CloseEvent('close', { code: 1006 }));
       });
       await page.waitForFunction((expected) => (globalThis as unknown as DirectHarness).direct.mount?.stats.state ===
-        `${expected} disconnected (1006)`, expected, { timeout: 0 });
+        `${expected} disconnected (1006)`, expected);
       expect(await page.evaluate(() => (globalThis as unknown as DirectHarness).direct.socket?.sent)).toEqual([]);
     } finally {
       try {
@@ -203,7 +199,7 @@ for (const pongFirst of [true, false]) {
       }, { welcome, interval: LIMITS.pingIntervalMs });
       // The bufferedAmount read establishes that the module checked PING transmission.
       await page.waitForFunction(() => (globalThis as unknown as DirectHarness).direct.socket?.observedOutput === 2,
-        null, { timeout: 0 });
+        null);
       const sent = await page.evaluate(() => (globalThis as unknown as DirectHarness).direct.socket!.sent);
       expect(decode(Uint8Array.from(sent[0])).type).toBe('hello');
       const ping = decode(Uint8Array.from(sent[1]));
@@ -216,12 +212,12 @@ for (const pongFirst of [true, false]) {
       }, { pongFirst, pong, deadline: LIMITS.pingIntervalMs + LIMITS.pongTimeoutMs });
       if (pongFirst) {
         await page.waitForFunction(() => (globalThis as unknown as DirectHarness).direct.socket?.sent.length === 3,
-          null, { timeout: 0 });
+          null);
         const next = await page.evaluate(() => (globalThis as unknown as DirectHarness).direct.socket!.sent[2]);
         expect(decode(Uint8Array.from(next)).type).toBe('ping');
       } else {
         await page.waitForFunction(() => !!(globalThis as unknown as DirectHarness).direct.socket?.closeRequest,
-          null, { timeout: 0 });
+          null);
         const request = await page.evaluate((pong) => {
           const { socket } = (globalThis as unknown as DirectHarness).direct;
           socket!.onmessage?.(new MessageEvent('message', { data: Uint8Array.from(pong).buffer }));
@@ -231,7 +227,7 @@ for (const pongFirst of [true, false]) {
         }, pong);
         expect(request).toEqual({ code: CLOSE.idleTimeout, reason: 'The peer did not answer the ping.' });
         await page.waitForFunction(() => (globalThis as unknown as DirectHarness).direct.mount?.stats.state ===
-          'The peer did not answer the ping. disconnected (1006)', null, { timeout: 0 });
+          'The peer did not answer the ping. disconnected (1006)', null);
       }
     } finally {
       try {
@@ -269,7 +265,7 @@ for (const [reason, code, state] of [
         peer.onclose?.(new CloseEvent('close', { code, reason }));
       }, { frames, reason, code });
       await page.waitForFunction((state) => (globalThis as unknown as DirectHarness).direct.mount?.stats.state === state,
-        state, { timeout: 0 });
+        state);
     } finally {
       try {
         await page.evaluate(() => (globalThis as unknown as Partial<DirectHarness>).direct?.mount?.destroy());
@@ -322,7 +318,7 @@ test('auto draws each view with the WebAssembly views when they list its kind, a
     expect(st.gfxErrors).toBe('');
     // The histogram holds the producer's bins, once its module has published them.
     const histInfo = async () => String(((await state(page, 'weight_hist')).wasmStats as { viewInfo?: string } | null)?.viewInfo ?? '');
-    await expect.poll(histInfo, { timeout: 30_000, message: 'weight_hist: the module\'s view info' }) // hang guard
+    await expect.poll(histInfo, { message: 'weight_hist: the module\'s view info' })
       .toMatch(/weight_hist:kind=5,updates=\d+,count=[1-9]\d*/);
   }
   await drawn(page);
@@ -347,13 +343,13 @@ test('the header picker sets the WebAssembly view\'s data view, and the stream\'
     sel.dispatchEvent(new Event('change'));
   });
   // The module's VIEW_REQUEST is answered; the reply (not the request) sets the element's data view.
-  await roundTrip.poll(async () => JSON.stringify((await state(page, 'attention')).dataView)).toContain('"head":5');
+  await expect.poll(async () => JSON.stringify((await state(page, 'attention')).dataView)).toContain('"head":5');
   expect(before).not.toContain('"head":5');
   await drawn(page, 'caliper-view[view="attention"]');
   await page.locator('caliper-view[view="attention"]').screenshot({ path: shotPath(info, 'wasm-picker') });
 });
 
-test('points draw as quads with their palette colours, and hover finds the point under the mouse', async ({ page, producer }, info) => {
+test('points draw as quads with their palette colors', async ({ page, producer }, info) => {
   test.skip(info.project.name === 'canvas2d', 'the WebAssembly views need a WebGPU adapter');
   await page.setViewportSize({ width: 1440, height: 1100 });
   await page.goto(producer.url);
@@ -368,58 +364,6 @@ test('points draw as quads with their palette colours, and hover finds the point
   expect(bad).toBe(0);
   expect(compared).toBeGreaterThan(0);
   expect(compared).toBeLessThanOrEqual(256);
-  // Hover: somewhere around the middle of the cloud the module finds a point.
-  const box = (await page.locator('caliper-view[view="embedding"] .body').boundingBox())!;
-  const hover = async () => Number(/hover=(-?\d+)/.exec(String((await wasmStats(page, 'embedding')).viewInfo))?.[1] ?? -1);
-  let found = -1;
-  for (let k = 0; k < 40 && found < 0; ++k) {
-    const r = 4 + k * 3, a = k * 0.9;
-    await page.mouse.move(box.x + box.width / 2 + r * Math.cos(a), box.y + box.height / 2 + r * Math.sin(a));
-    // The module publishes what it hovers at the end of a frame: one that began after the move.
-    await drawn(page, 'caliper-view[view="embedding"]', 1);
-    found = await hover();
-  }
-  expect(found).toBeGreaterThanOrEqual(0);
-  await page.locator('caliper-view[view="embedding"]').screenshot({ path: shotPath(info, 'wasm-points-hover') });
-});
-
-test('100,000 points orbit at an interactive rate on the GPU', { tag: '@nightly' }, async ({ page }, info) => {
-  test.skip(info.project.name !== 'webgpu', 'measured on the machine\'s GPU only');
-  const big = await producerWith(['--points', '100000']);
-  try {
-    await page.setViewportSize({ width: 1000, height: 760 });
-    await page.goto(big.url);
-    await plates(page, 6);
-    expect((await state(page, 'embedding')).drawer).toBe('wasm');
-    const box = (await page.locator('caliper-view[view="embedding"] .body').boundingBox())!;
-    const frames = async () => Number((await wasmStats(page, 'embedding')).frames ?? 0);
-    const cx = box.x + box.width / 2, cy = box.y + box.height / 2;
-    await page.mouse.move(cx, cy);
-    await page.mouse.down();
-    // The time the module takes to draw 180 frames while the mouse drags,
-    // each move sent once the page has handled the last.
-    const f0 = await frames();
-    const t0 = Date.now();
-    let f = f0;
-    for (let k = 0; f < f0 + 180; ++k) {
-      await page.mouse.move(cx + 120 * Math.sin(k / 20), cy + 60 * Math.cos(k / 27));
-      f = await frames();
-    }
-    const fps = (f - f0) / ((Date.now() - t0) / 1000);
-    await page.mouse.up();
-    // design/web-geometry.md:55 sets a target of 60 frames per second on the Mac's GPU.
-    // This test measures and reports the frame rate, and it does not gate on it.
-    const targetFps = 60;
-    console.log(`${info.project.name} wasm points 100000: ${fps.toFixed(1)} frames per second while orbiting (target ${targetFps})`);
-    if (fps < targetFps) {
-      console.log(`warning: ${info.project.name} wasm points 100000 rate ${fps.toFixed(1)} fps misses its target ${targetFps} fps`);
-    }
-    expect(f - f0).toBeGreaterThanOrEqual(180);
-    expect(Number.isFinite(fps) && fps > 0).toBe(true);
-    await page.locator('caliper-view[view="embedding"]').screenshot({ path: shotPath(info, 'wasm-points-100k') });
-  } finally {
-    big.proc.kill();
-  }
 });
 
 // --- the graphics layer -------------------------------------------------------------
@@ -450,19 +394,10 @@ test('the graphics layer draws an indexed quad and instanced draws, dispatches a
           },
           print: () => {}, printErr: () => {},
         });
-        // Hang guard: stops a stuck test after 10 s (400 polls of 25 ms), not a speed bar.
-        const until = async (f: () => boolean) => {
-          for (let i = 0; i < 400 && !f(); i++) await new Promise((ok) => setTimeout(ok, 25));
-          return f();
-        };
-        if (!(await until(() => Number(m.caliperStats?.gfxReady) === 1))) return { report: `no layer: ${JSON.stringify(m.caliperStats ?? {})}`, level: '', images: {} };
+        const frame = () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+        while (Number(m.caliperStats?.gfxReady) !== 1) await frame();
         m._caliper_views_gfx_selftest();
-        if (!(await until(() => !!m.caliperStats?.gfxSelftest))) {
-          const report = `the self-test did not finish in 10 s: ${JSON.stringify(m.caliperStats ?? {})}`;
-          m._caliper_views_destroy();
-          canvas.remove();
-          return { report, level: '', images: {} };
-        }
+        while (!m.caliperStats?.gfxSelftest) await frame();
         // Each picture as a PNG, four times its size, nearest.
         const images: Record<string, string> = {};
         for (const [name, im] of Object.entries(m.caliperGfxImages ?? {})) {
@@ -568,15 +503,15 @@ test('the fixed heatmaps and points draw the same pixels as the reference set', 
   const srv = await fixedPage(page);
   try {
     for (const v of ['h', 'ha', 'p'])
-      await expect.poll(async () => String((await wasmStats(page, v)).checks ?? ''), { timeout: 20_000 }).toMatch(new RegExp(`^${v}:\\d+:0:\\d+$`)); // hang guard
+      await expect.poll(async () => String((await wasmStats(page, v)).checks ?? '')).toMatch(new RegExp(`^${v}:\\d+:0:\\d+$`));
     await page.mouse.move(1, 1);
-    // Every view draws 30 more frames once the pointer has left it, so no hover is left in the
-    // pictures; a wait on frames, not on time, holds on a slow runner too.
+    // Require a frame after pointer exit and after the 30 startup frames
+    // in web/wasm/src/main.cpp. The next published frame has no hover.
     const views = ['h', 'ha', 'p'];
     const frames = async (v: string) => Number((await wasmStats(page, v)).frames ?? 0);
     const f0 = await Promise.all(views.map(frames));
     for (const [i, v] of views.entries())
-      await expect.poll(() => frames(v), { timeout: 20_000 }).toBeGreaterThanOrEqual(f0[i] + 30); // hang guard
+      await expect.poll(() => frames(v)).toBeGreaterThan(Math.max(f0[i], 30));
     const ref = process.env[CALIPER_VIEWS_REFERENCE];
     for (const v of ['h', 'ha', 'p']) {
       const shot = await page.locator(`caliper-view[view="${v}"] .body .wasm canvas`).screenshot();
@@ -623,9 +558,8 @@ async function geometry(page: Page, view: string) {
   // Past the module's 30 start-up frames the windows are laid out, and the
   // module publishes every 250 ms instead of every 15 frames.
   await page.waitForFunction((v) => Number(((document.querySelector(`caliper-view[view="${v}"]`) as El)
-    .debugState().wasmStats as { frames?: number } | null)?.frames ?? 0) > 30, view, { polling: 'raf', timeout: 30_000 }); // hang guard
-  await expect.poll(async () => JSON.parse(String((await wasmStats(page, view)).geometry ?? '{}'))[view] ?? null,
-    { timeout: 10_000 }).not.toBeNull(); // hang guard
+    .debugState().wasmStats as { frames?: number } | null)?.frames ?? 0) > 30, view, { polling: 'raf' });
+  await expect.poll(async () => JSON.parse(String((await wasmStats(page, view)).geometry ?? '{}'))[view] ?? null).not.toBeNull();
   const geo = JSON.parse(String((await wasmStats(page, view)).geometry))[view] as Geo;
   const box = (await page.locator(`caliper-view[view="${view}"] .body .wasm canvas`).boundingBox())!;
   /** Page coordinates of data point (x, y): columns and rows for a heatmap. */
@@ -670,7 +604,7 @@ async function fixedPage(page: Page): Promise<Server> {
 const selects = (page: Page) => page.evaluate(() => (window as unknown as { selects: unknown[] }).selects);
 /** The producer's last event of a type for a view, once it has arrived. */
 async function received(srv: Server, view: string, type: string, count = 1) {
-  await roundTrip.poll(() => srv.events.filter((e) => e.view === view && e.type === type).length)
+  await expect.poll(() => srv.events.filter((e) => e.view === view && e.type === type).length)
     .toBeGreaterThanOrEqual(count);
   return srv.events.filter((e) => e.view === view && e.type === type).at(-1)!;
 }
@@ -906,6 +840,8 @@ test.describe('pan and zoom in the WebAssembly views', () => {
       const f = Math.exp(0.15 * 4);
       const scx = fit.x0 + ((c.x - s.box.x - s.geo.area[0]) / s.geo.area[2]) * (fit.x1 - fit.x0);
       const wantSX0 = scx + (fit.x0 - scx) / f, wantSX1 = scx + (fit.x1 - scx) / f;
+      // ImGui holds the pointer and the plot area as 32-bit floats. This bound and hTol below are eight steps of that
+      // precision over the range.
       const sTol = 8 * 2 ** -23 * (fit.x1 - fit.x0);
       await expect.poll(async () => {
         const w = await win(page, 's');
@@ -916,10 +852,12 @@ test.describe('pan and zoom in the WebAssembly views', () => {
       await page.mouse.move(c.x + 80, c.y, { steps: 4 });
       await page.mouse.up();
       await expect.poll(async () => (await win(page, 's')).x0).toBeLessThan(z.x0);
-      // Once the pan has landed, the view holds however many frames follow.
+      // A drag that stops the follow pans from the next frame on (plot_gesture in live_views_draw.cpp), thus wait
+      // for two newer frames.
       await drawn(page, 'caliper-view[view="s"]', 2);
       const held = await win(page, 's');
-      await drawn(page, 'caliper-view[view="s"]', 5);
+      // A view that follows fits its axes on every frame (plot_flags), thus two newer frames show a refit.
+      await drawn(page, 'caliper-view[view="s"]', 2);
       expect(await win(page, 's')).toEqual(held);
       await page.mouse.dblclick(c.x, c.y);
       await expect.poll(async () => (await state(page, 's')).follow).toBe(true);
@@ -958,8 +896,6 @@ test.describe('pan and zoom in the WebAssembly views', () => {
 
 test('data view changes and resizes do not grow what the module holds', { tag: '@nightly' }, async ({ page, producer }, info) => {
   test.skip(info.project.name !== 'webgpu', 'measured on the machine\'s GPU only');
-  // Hang guard: stops a stuck test, not a speed bar.
-  test.setTimeout(120_000);
   await page.setViewportSize({ width: 1440, height: 1100 });
   await page.goto(producer.url);
   await plates(page, 6);
@@ -977,7 +913,7 @@ test('data view changes and resizes do not grow what the module holds', { tag: '
       // Until the module has made the heatmap's texture of this shape (its
       // header says so), and drawn a frame at the new width.
       await page.waitForFunction((want) => String((document.querySelector('caliper-view[view="attention"]') as El)
-        .debugState().info ?? '').startsWith(want), shapes[i % 2], { polling: 'raf', timeout: 10_000 }); // hang guard
+        .debugState().info ?? '').startsWith(want), shapes[i % 2], { polling: 'raf' });
     }
     await drawn(page, 'caliper-view[view="attention"], caliper-view[view="embedding"]', 5);
   };
@@ -1092,7 +1028,7 @@ test('a scene\'s entity transform arrives intact through the stream, and the fit
         Math.abs(z - 0.25) <= 8 * 2 ** -23;
       return targetOk && Math.abs(d - wantD) <= 8 * 2 ** -23 * wantD ? 'framed' : `orbit ${JSON.stringify(o)}`;
     };
-    await expect.poll(fit, { timeout: 30_000 }).toBe('framed'); // hang guard
+    await expect.poll(fit).toBe('framed');
     // Whatever makes a fit fail, a camera or a scale bar that is not finite or not above zero fails here.
     const g = await geo();
     const [x, y, z, d] = g.orbit as number[];

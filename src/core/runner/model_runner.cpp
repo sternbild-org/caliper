@@ -1440,8 +1440,14 @@ bool ModelRunner::wait_for(const std::function<bool(const std::vector<cb::RunEnt
         }
         // Without the lock: `done` may read the runner, such as its sources.
         if (done(entries)) return true;
+        if (timeout_ms < 0 && std::all_of(entries.begin(), entries.end(), [](const auto& run) {
+                return finished(run.state);
+            })) return false;
         std::unique_lock<std::mutex> lock(s.m);
-        if (!s.changed.wait_until(lock, until, [&] { return s.changes != seen; })) {
+        const auto changed = [&] { return s.changes != seen; };
+        if (timeout_ms < 0) {
+            s.changed.wait(lock, changed);
+        } else if (!s.changed.wait_until(lock, until, changed)) {
             lock.unlock();
             entries.clear();
             return done(list());

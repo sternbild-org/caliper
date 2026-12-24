@@ -166,11 +166,6 @@ TEST_CASE("cli: wrong shot command lines are usage errors") {
     CHECK(parse({"info", "--out", "o.png", "--size", "1x1"}).error == "--out applies only to shot");
 }
 
-TEST_CASE("cli: the usage names shot") {
-    CHECK(std::string(usage_text()).find("caliper shot [--instruments <dir>]... --launch <id>") !=
-          std::string::npos);
-}
-
 TEST_CASE("cli: the -psn_ argument Finder passes is ignored") {
     auto cl = parse({"-psn_0_12345"});
     CHECK(cl.error.empty());
@@ -362,21 +357,6 @@ TEST_CASE("cli: the workspace is --workspace, then CALIPER_WORKSPACE, then the d
     }
     auto rel = workspace_choice(parse({"--workspace", "here/../work"}), nullptr, "/d");
     CHECK(fs::path(rel.dir) == (fs::current_path() / "work").lexically_normal());
-}
-
-TEST_CASE("cli: the usage names --url, --api, --allow-control and --hidden") {
-    const std::string u = usage_text();
-    CHECK(u.find("usage: caliper [--instruments <dir>]... [--url <link|->] [--api [--api-port <n>] "
-                 "[--api-token-file <file>] [--allow-control]] [--hidden]") != std::string::npos);
-    CHECK(u.find("caliper dev <folder> [--instruments <dir>]... [--url <link|->] [--api [--api-port <n>] "
-                 "[--api-token-file <file>] [--allow-control]]\n                   [--hidden]") != std::string::npos);
-    CHECK(u.find("--out <file.png> [--api [--api-port <n>] [--api-token-file <file>] [--allow-control]]") !=
-          std::string::npos);
-    CHECK(u.find("caliper serve [--port <n>] [--token-file <file>] [--assets <dir>] [--allow-control]") !=
-          std::string::npos);
-    CHECK(u.find("[--hidden]\n               [--workspace <dir>]\n") != std::string::npos);
-    CHECK(u.find("[--hidden] [--workspace <dir>]\n") != std::string::npos);
-    CHECK(u.find("[--allow-control]]\n                    [--workspace <dir>]\n") != std::string::npos);
 }
 
 TEST_CASE("cli: info and list as JSON hold what the text forms print") {

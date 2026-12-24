@@ -227,6 +227,7 @@ CommandResult CommandRegistry::finish_approval(const Parked& card, ApprovalState
 CommandResult CommandRegistry::store_answer(const Parked& card, CommandResult result) {
     // Decision and publication share the registry lock. Keep the answers
     // for every card that can close in one batch.
+    approvals_.reset();
     answers_.push_back({card.approval, CommandOwner(card.invocation), result});
     while (answers_.size() > options_.max_pending) answers_.pop_front();
     return result;
@@ -284,6 +285,21 @@ std::vector<PendingApproval> CommandRegistry::pending_approvals() const {
                                       p.requested_at, p.content.review});
     }
     return out;
+}
+
+std::shared_ptr<const ApprovalList> CommandRegistry::approval_snapshot() const {
+    std::lock_guard<std::recursive_mutex> lock(mutex_);
+    if (approvals_) return approvals_;
+    auto list = std::make_shared<ApprovalList>();
+    list->pending = pending_approvals();
+    for (const auto& answer : answers_) {
+        auto& status = list->decisions[answer.id];
+        status.ok = answer.result.ok;
+        status.error = answer.result.error;
+        status.approval = answer.result.approval;
+    }
+    approvals_ = std::move(list);
+    return approvals_;
 }
 
 void CommandRegistry::restore_history(std::vector<HistoryStep> undo, std::vector<HistoryStep> redo) {
@@ -565,6 +581,7 @@ CommandResult CommandRegistry::park(const CommandInvocation& inv, const Entry& e
         inv.id, Error(caliper_codes::kCommandNeedsApproval,
                       inv.name + " needs the person's approval. Read the approval event with events.wait for the decision."));
     r.approval = parked.approval;
+    approvals_.reset();
     pending_.push_back(std::move(parked));
     if (observer_) pending_.back().publication = observer_(r.approval, inv);
     return r;
@@ -599,6 +616,7 @@ CommandResult CommandRegistry::dispatch_approval(const std::string& approval_id,
                                       Error(caliper_codes::kCommandWrongThread,
                                             it->invocation.name + " runs only on the app's frame thread.", "name"));
     Parked parked = std::move(*it);
+    approvals_.reset();
     pending_.erase(it);
     const Entry& entry = cmd->second;
     bool holds = true;
@@ -659,6 +677,7 @@ CommandResult CommandRegistry::decide(const std::string& approval_id, ApprovalSt
         return CommandResult::failure(
             "", Error(caliper_codes::kCommandUnknownApproval, "No invocation waits for approval under this id.", approval_id));
     Parked parked = std::move(*it);
+    approvals_.reset();
     pending_.erase(it);
     // Only a refusal by the person enters the journal. A cancellation does
     // not decide the permission or apply any part of the command.
@@ -786,11 +805,46 @@ CommandResult CommandRegistry::complete(CommandInvocation& inv, const Entry& ent
         result.deferred = std::move(out.deferred);
     }
     const auto& schema = entry.descriptor.job_result.is_null() ? entry.descriptor.result : entry.descriptor.job_result;
-    if (result.ok && options_.check_results)
-        if (Error err = validate_command_value(schema, command_result_value(result), "result")) {
+    if (result.ok && options_.check_results) {
+        if (result.deferred) {
+            // Validation belongs to the writer too. A drain must never encode a frame.
+            struct Checked final : DeferredResult {
+                std::shared_ptr<const DeferredResult> source;
+                json schema;
+
+                bool ready() const override { return source->ready(); }
+                void cancel() const override { source->cancel(); }
+                std::optional<json> try_write(Error& error) const override {
+                    auto value = source->try_write(error);
+                    if (value) check(*value, error);
+                    return value;
+                }
+                json write(Error& error) const override {
+                    auto value = source->write(error);
+                    check(value, error);
+                    return value;
+                }
+                std::string write_text(Error& error) const override {
+                    auto text = source->write_text(error);
+                    if (!error) check(json::parse(text), error);
+                    return text;
+                }
+                void check(const json& value, Error& error) const {
+                    if (!error) {
+                        error = validate_command_value(schema, value, "result");
+                        if (error) error.code = caliper_codes::kCommandInvalidResult;
+                    }
+                }
+            };
+            auto checked = std::make_shared<Checked>();
+            checked->source = std::move(result.deferred);
+            checked->schema = schema;
+            result.deferred = std::move(checked);
+        } else if (Error err = validate_command_value(schema, result.result(), "result")) {
             err.code = caliper_codes::kCommandInvalidResult;
             return CommandResult::failure(inv.id, err);
         }
+    }
     return result;
 }
 
@@ -1105,6 +1159,12 @@ JobLeg CommandRegistry::advance_move(Move& m, JobControl* control, const Error& 
 CommandResult CommandRegistry::run_history_move(const CommandInvocation& inv, const Entry& entry, bool undo,
                                                 const std::vector<std::uint64_t>& expected) {
     const auto& stack = undo ? history_.undo_stack() : history_.redo_stack();
+    if ((inv.expected_history_step && (stack.empty() || stack.back().id != *inv.expected_history_step)) ||
+        (!inv.expected_history_group.empty() &&
+         (stack.empty() || stack.back().origin != inv.origin || stack.back().group != inv.expected_history_group ||
+          stack.back().count() != 1)))
+        return CommandResult::failure(inv.id, Error(caliper_codes::kHistoryConflict,
+                                                   "The change is no longer the last one."));
     // An approved history command checks that the steps it was approved for
     // are still the ones on top.
     for (std::size_t i = 0; i < expected.size(); ++i)
@@ -1133,7 +1193,7 @@ CommandResult CommandRegistry::run_history_move(const CommandInvocation& inv, co
     }
     const auto checked = [this, schema = entry.descriptor.job_result](CommandResult result) {
         if (result.ok && options_.check_results)
-            if (Error err = validate_command_value(schema, command_result_value(result), "result")) {
+            if (Error err = validate_command_value(schema, result.result(), "result")) {
                 err.code = caliper_codes::kCommandInvalidResult;
                 return CommandResult::failure(result.id, err);
             }
@@ -1158,7 +1218,7 @@ CommandResult CommandRegistry::run_history_move(const CommandInvocation& inv, co
             std::lock_guard<std::recursive_mutex> lock(mutex_);
             CommandResult result;
             if (JobLeg leg = advance_move(*move, &control, fault, result)) return {std::move(leg), {}};
-            return {{}, result.ok ? CommandOutput::ok(std::move(result.result)) : CommandOutput::fail(result.error)};
+            return {{}, result.ok ? CommandOutput::ok(result.result()) : CommandOutput::fail(result.error)};
         });
     return out.start([this, move, checked](CommandOutput reply) {
         std::lock_guard<std::recursive_mutex> lock(mutex_);

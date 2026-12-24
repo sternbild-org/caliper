@@ -188,6 +188,18 @@ public:
 using ApprovalRecord = std::unique_ptr<ApprovalPublication>;
 using ApprovalObserver = std::function<ApprovalRecord(const std::string&, const CommandInvocation&)>;
 
+// A local window can see every pending review. It needs the disposition
+// of a closed review, but the caller keeps the command output.
+struct ApprovalList {
+    std::vector<PendingApproval> pending;
+    std::map<std::string, CommandResult> decisions;
+    std::optional<CommandResult> outcome(const std::string& id) const {
+        const auto it = decisions.find(id);
+        if (it == decisions.end()) return std::nullopt;
+        return it->second;
+    }
+};
+
 class CommandRegistry {
 public:
     explicit CommandRegistry(RegistryOptions options = {});
@@ -244,6 +256,7 @@ public:
     std::optional<CommandResult> approval_outcome(const std::string& approval_id) const;
     CommandOutput approval_result(const std::string& id, const CommandInvocation& caller) const;
     std::vector<PendingApproval> pending_approvals() const;
+    std::shared_ptr<const ApprovalList> approval_snapshot() const;
 
     // The last error from writing the journal; commands do not fail for it.
     Error journal_error() const;
@@ -328,6 +341,7 @@ private:
     std::map<std::string, UndoBinding, std::less<>> undo_handlers_;
     std::vector<std::string> order_;
     std::vector<Parked> pending_;
+    mutable std::shared_ptr<const ApprovalList> approvals_;
     struct Answer {
         std::string id;
         CommandOwner owner;

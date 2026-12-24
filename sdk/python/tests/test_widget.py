@@ -10,9 +10,7 @@ import json
 import os
 import subprocess
 import sys
-import time
 import types
-import urllib.request
 from pathlib import Path
 
 import pytest
@@ -183,52 +181,49 @@ def test_missing_widget_module_names_the_build_command(tmp_path):
 # the widget in a real JupyterLab, driven by headless Chromium
 # ---------------------------------------------------------------------------
 # The widget in JupyterLab under headless Chromium, through the harness in
-# tests/support/headless: the first cell starts caliper.serve() and a thread that shows
-# a 4-D tensor with named dims 30 times a second (a thread, so the kernel stays
-# idle and traits can travel while the view updates); the second shows it with
-# caliper.widget().
+# tests/support/headless. Publish each new tensor from the kernel after the
+# browser draws the previous one. The widget reports the picker and selection
+# events to callbacks in that same kernel.
 CELL_PRODUCER = (
-    "import json, os, threading, time\n"
-    "from pathlib import Path\n"
-    "import torch\n"
-    "import caliper\n\n"
+    "import os\nfrom pathlib import Path\n"
     f"OUT = Path(os.environ[{CALIPER_E2E_OUT!r}])\n"
-    r"""server = caliper.serve()
+    """import json
+import threading
+import torch
+import caliper
+
+server = caliper.serve()
+subscribed = threading.Event()
+changed = server.ring.changed
+
+def on_change():
+    changed()
+    if server.ring.selects("heat", "heat"):
+        subscribed.set()
+
+server.ring.changed = on_change
 g = torch.Generator().manual_seed(0)
-base = torch.rand(2, 3, 24, 32, generator=g)
 
-def reported(fn):
-    # The producer thread and the widget callbacks run outside a cell: their errors go to error.txt,
-    # which the test reads while it waits.
-    def call(*args):
-        try:
-            return fn(*args)
-        except BaseException:
-            import traceback
-            (OUT / "error.txt").write_text(traceback.format_exc())
-            raise
-    return call
+caliper.offer("heat", lambda: torch.rand(2, 3, 24, 32, generator=g),
+              dims=("layer", "head", "query", "key"),
+              data_view={"index": {"layer": 0, "head": 0}})
 
-@reported
 def produce():
-    step = 0
-    while True:
-        step += 1
-        x = base + 0.5 * torch.sin(torch.tensor(step / 10.0)) * torch.rand(2, 3, 24, 32)
-        caliper.show(x, "heat", dims=("layer", "head", "query", "key"),
-                     data_view={"index": {"layer": 0, "head": 0}})
-        time.sleep(1 / 30)
-
-threading.Thread(target=produce, daemon=True).start()
+    caliper.update("heat")
 """)
 
-CELL_WIDGET = r"""
+CELL_WIDGET = """
 w = caliper.widget("heat")
-w.on_select(reported(lambda sel: (OUT / "selection.json").write_text(json.dumps(sel))))
-w.observe(reported(lambda change: (OUT / "data_view.json").write_text(json.dumps(change["new"]))),
-          names="data_view")
+w.on_select(lambda sel: (OUT / "selection.json").write_text(json.dumps(sel)))
+
+def on_data_view(change):
+    (OUT / "data_view.json").write_text(json.dumps(change["new"]))
+    produce()
+
+w.observe(on_data_view, names="data_view")
 w
 """
+
 
 STATE_JS = """() => { const v = __caliperHarness.deepQueryAll('caliper-view')[0];
                      return v ? v.debugState() : null; }"""
@@ -244,30 +239,6 @@ def notebook(*cells: str) -> dict:
     }
 
 
-def kernel_check(nb, out):
-    """Raise when the notebook can no longer give what a test waits for: a cell raised, the kernel
-    died, the server exited, or the producer thread or a widget callback failed (error.txt)."""
-    def check():
-        nb.raise_errors()
-        error = out / "error.txt"
-        if error.exists():
-            raise AssertionError(f"the kernel's producer or callback failed:\n{error.read_text()}")
-    return check
-
-
-def wait_for(check, fn):
-    """Wait until ``fn()`` gives a value; ``check()`` raises when the value can no longer come."""
-    while True:
-        check()
-        try:
-            v = fn()
-            if v:
-                return v
-        except OSError:
-            pass
-        time.sleep(0.2)
-
-
 def changed(png1: bytes, png2: bytes) -> bool:
     import io
     from PIL import Image, ImageChops
@@ -278,11 +249,12 @@ def changed(png1: bytes, png2: bytes) -> bool:
 
 @pytest.mark.skipif(not posix_processes, reason="the harness manages POSIX process groups")
 @needs_anywidget
-@pytest.mark.parametrize("mode", ["metal", "canvas2d"])
+# Chromium uses Metal on macOS and the software WebGPU adapter on Linux.
+@pytest.mark.parametrize("mode", ["metal" if sys.platform == "darwin" else "swiftshader", "canvas2d"])
 def test_widget_draws_in_jupyterlab(tmp_path, mode):
     """The widget draws a real view of caliper.serve() inside its cell, keeps
     updating, takes the data view chosen in its picker or set from Python, and
-    reports selections and data views back to Python. "metal" draws with the
+    reports selections and data views back to Python. The WebGPU mode draws with the
     WebAssembly views on WebGPU, or with the element's own views when the
     package has no WebAssembly views (tools/build_wasm.py and
     tools/fetch_wasm.py put them there); "canvas2d" with the element's own
@@ -293,7 +265,7 @@ def test_widget_draws_in_jupyterlab(tmp_path, mode):
         sys.path.insert(0, str(REPO))
     from tests.support.headless.notebook import notebook_session
     from tests.support.headless.screenshot import png_stats
-    from tests.support.headless.views import drawn, snapshots_pass
+    from tests.support.headless.views import RECEIVED, drawn, received
     shots = Path(os.environ.get(CALIPER_TEST_ARTIFACTS) or tmp_path / "shots")
     shots.mkdir(parents=True, exist_ok=True)
     out = tmp_path / "out"
@@ -304,25 +276,29 @@ def test_widget_draws_in_jupyterlab(tmp_path, mode):
                                                        os.environ.get("PYTHONPATH")])),
            CALIPER_E2E_OUT: str(out), CALIPER_SESSION: "0"}
     with notebook_session(path, env=env, mode=mode, viewport=(1100, 900)) as nb:
-        check = kernel_check(nb, out)
+        # An offer lists the view before a viewer attaches. Publish after subscription.
+        nb.wait("() => !!__caliperHarness.deepQueryAll('caliper-view')[0]")
+        nb.execute("subscribed.wait()\nproduce()")
         nb.wait("() => { const v = __caliperHarness.deepQueryAll('caliper-view')[0];"
                 " return !!v && v.debugState().status === 'connected'; }")
         state = nb.page.evaluate(STATE_JS)
         views = not _assets.missing_views()
-        if mode == "metal" and not views:
-            print(f"the WebAssembly views are not in {_assets.asset_dir()}: the metal mode checks "
+        if mode != "canvas2d" and not views:
+            print(f"the WebAssembly views are not in {_assets.asset_dir()}: the WebGPU mode checks "
                   "the TypeScript views, which draw with Canvas 2D")
-        want = "wasm" if mode == "metal" and views else "canvas2d"
+        want = "wasm" if mode != "canvas2d" and views else "canvas2d"
         assert state["renderer"] == want, state
         view = nb.page.locator(".jp-OutputArea-output caliper-view")
         area = view.locator("canvas:visible").first
         cell = nb.page.locator(".jp-CodeCell").filter(has=view)
         cell.scroll_into_view_if_needed()
         name = nb.page.evaluate("() => __caliperHarness.deepQueryAll('caliper-view')[0].getAttribute('view')")
-        drawn(nb.page, name, check=check)
+        drawn(nb.page, name, check=nb.raise_errors)
         first = area.screenshot()
-        snapshots_pass(nb.page, name, 3, check=check)     # the stream goes on
-        drawn(nb.page, name, check=check)
+        before = received(nb.page, name)
+        nb.execute("produce()")
+        nb.wait(f"() => ({RECEIVED})(({STATE_JS})()) > {before}")
+        drawn(nb.page, name, check=nb.raise_errors)
         second = area.screenshot()
         cell.screenshot(path=shots / f"widget-{mode}-cell.png")
         assert png_stats(first).nonblank(), png_stats(first).to_dict()
@@ -341,11 +317,12 @@ def test_widget_draws_in_jupyterlab(tmp_path, mode):
         view.locator('select[data-dim="layer"]').select_option("i:1")
         view.locator('select[data-dim="head"]').select_option("i:2")
         want = {"layer": 1, "head": 2}
-        got = wait_for(check, lambda: json.loads((out / "data_view.json").read_text() or "{}")
-                       .get("index") == want and (out / "data_view.json").read_text())
-        assert json.loads(got)["source"] == "heat"
         nb.wait("() => { const s = (" + STATE_JS + ")();"
                 " return s.dataView.index.layer === 1 && s.dataView.index.head === 2; }")
+
+        got = json.loads(nb.execute("print(json.dumps(w.data_view))"))
+        assert json.loads((out / "data_view.json").read_text()) == got
+        assert got["source"] == "heat" and got["index"] == want
 
         # Set from Python: the widget requests it, the picker shows it.
         nb.execute('w.data_view = {"index": {"layer": 0, "head": 1}}')
@@ -359,6 +336,5 @@ def test_widget_draws_in_jupyterlab(tmp_path, mode):
         sel = {"view": "heat", "type": "select", "detail": {"rows": [3, 9], "cols": [0, 4]}}
         view.evaluate("(el, d) => el.dispatchEvent(new CustomEvent('caliper-select',"
                       " {detail: d, bubbles: true, composed: true}))", sel)
-        got = wait_for(check, lambda: (out / "selection.json").read_text())
-        assert json.loads(got) == sel
         assert json.loads(nb.execute("print(json.dumps(w.selection))")) == sel
+        assert json.loads((out / "selection.json").read_text()) == sel

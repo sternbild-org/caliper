@@ -1,8 +1,7 @@
 #pragma once
 #include "protocol/platform/process.h"
 #include "protocol/platform/paths.h"
-// Unit and headless UI tests for built-in demo discovery, workspace
-// materialization, and start-screen missing-feature offer / launch flow.
+// Demo discovery, receipts, workspace updates, and the offer and launch flow of the start screen.
 #include <doctest/doctest.h>
 
 #include "protocol/base/app_paths.h"
@@ -14,15 +13,9 @@
 #include "protocol/base/sha256.h"
 #include "../support/headless_landing_ui.h"
 #include "app/pages/landing_screen.h"
-#include "runtime/ui/sternbild_fonts.h"
-#include "runtime/ui/sternbild_theme.h"
-
-#include <imgui.h>
-#include <imgui_internal.h>
 
 #include <algorithm>
 #include <atomic>
-#include <chrono>
 #include <future>
 #include <filesystem>
 #include <fstream>

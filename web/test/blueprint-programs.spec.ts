@@ -5,10 +5,10 @@ import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import {
-  mockApp, openBlueprint, panelData, snapshot, tensorSlot, VIEWS_FILES, waitForBlueprintDraw, WASM,
+  f64, mockApp, openBlueprint, panelData, snapshot, tensorSlot, VIEWS_FILES, waitForBlueprintDraw, WASM,
   type Json, type MockApp,
 } from './blueprint-mock.js';
-import { attachUiPiece } from './ui-snapshot.js';
+import { attachUiPiece, bindUiFixtureSlots } from './ui-snapshot.js';
 import { REPO } from '../../tests/support/browser/util.js';
 
 const FIXTURE = path.join(REPO, 'tests', 'interface', 'draw_parity', 'dashboard');
@@ -53,9 +53,11 @@ function onlyReads(app: MockApp): void {
 }
 
 async function openProgramPage(
-  page: Page, instrument: string, reply: (args: Json) => Json, width: number, height: number,
+  page: Page, instrument: string, reply: (args: Json) => Json | Promise<Json>, width: number, height: number,
+  command?: MockApp['command'],
 ): Promise<MockApp> {
-  const app: MockApp = { snapshots: { [instrument]: reply }, requests: [] };
+  // The page of the person follows the open instrument and names none.
+  const app: MockApp = { snapshots: { [command ? '' : instrument]: reply }, requests: [], session: Boolean(command), command };
   await mockApp(page, app, WASM);
   await page.setViewportSize({ width, height });
   await openBlueprint(page, instrument);
@@ -63,7 +65,7 @@ async function openProgramPage(
   await expect.poll(async () => {
     await facts(page, true);
     return canvas.count();
-  }, { timeout: 0, message: 'the instrument page mounts one canvas' }).toBe(1);
+  }, { message: 'the instrument page mounts one canvas' }).toBe(1);
   return app;
 }
 
@@ -102,7 +104,7 @@ async function readyPrograms(page: Page, ids: string[], panels: string[] = []): 
         return ui?.state === 'ready' && ui.frames >= 2;
       }),
     };
-  }, { timeout: 0 }).toEqual({
+  }).toEqual({
     programs: ids.map(() => true), ui: panels.map(() => true),
   });
 }
@@ -240,7 +242,6 @@ async function pixels(page: Page, panel: string, scene?: string, requireProgram 
 }
 
 test.describe(() => {
-  test.describe.configure({ timeout: 0 });
   test('a digit pick reports its fields, updates local state and highlights the column with zero HTTP writes', verifyDigitPick);
 });
 
@@ -250,8 +251,8 @@ async function verifyDigitPick({ page }: { page: Page }): Promise<void> {
   // The programs' text tables give their labels: the ring's digits and the grid's predictions, drawn over each scene.
   const labels = async (panel: string) => ((await facts(page, true)).panels?.[panel]?.labels ?? [])
     .map((label: Json) => label.text);
-  await expect.poll(async () => (await labels('digits')).length, { timeout: 0 }).toBeGreaterThan(0);
-  await expect.poll(async () => (await labels('samples')).length, { timeout: 0 }).toBeGreaterThan(0);
+  await expect.poll(async () => (await labels('digits')).length).toBeGreaterThan(0);
+  await expect.poll(async () => (await labels('samples')).length).toBeGreaterThan(0);
   expect(await labels('digits')).toContain('Digit 0');
 
   // Wait for column pixels as well as the program state, then keep that image as the baseline.
@@ -289,7 +290,7 @@ async function verifyDigitPick({ page }: { page: Page }): Promise<void> {
       } finally {
         if (!keep) await image.dispose();
       }
-    }, { timeout: 0, message: 'the digits canvas contains its rendered columns' }).toBeGreaterThan(0);
+    }, { message: 'the digits canvas contains its rendered columns' }).toBeGreaterThan(0);
     if (!before) throw new Error('no baseline capture of the rendered columns');
     const baseline = before;
     const { left, top, scaleX, scaleY } = await baseline.evaluate(({ left, top, scaleX, scaleY }) => ({
@@ -304,7 +305,7 @@ async function verifyDigitPick({ page }: { page: Page }): Promise<void> {
       const gesture = state.panels?.digits?.sceneGesture;
       if (!gesture || gesture.down !== down || gesture.pickPending) return null;
       return { pick: state.picks?.digits ?? null };
-    }, down, { timeout: 0 });
+    }, down);
 
     for (const [x, y] of chosen) {
       await page.mouse.move(left + (x + 0.5) / scaleX, top + (y + 0.5) / scaleY);
@@ -330,7 +331,7 @@ async function verifyDigitPick({ page }: { page: Page }): Promise<void> {
     await expect.poll(async () => {
       const grid = (await facts(page, true)).programs.find((program: Json) => program.id === 'probe_grid');
       return grid?.params;
-    }, { timeout: 0 }).toMatchObject({ page: fields.digit, only_errors: fields.has_errors });
+    }).toMatchObject({ page: fields.digit, only_errors: fields.has_errors });
 
     // The picked column draws highlighted: the selection reaches the ring's program, and only the highlight changes
     // its picture (its data and params stay), in the warm gold colour of the piece's selected columns.
@@ -355,7 +356,7 @@ async function verifyDigitPick({ page }: { page: Page }): Promise<void> {
       } finally {
         await after.dispose();
       }
-    }, { timeout: 0, message: 'the picked column is drawn in its highlight colour' }).toBeGreaterThan(20);
+    }, { message: 'the picked column is drawn in its highlight colour' }).toBeGreaterThan(20);
     console.log(`pick: item ${pick.item} digit ${fields.digit} errors ${fields.errors}; ` +
       `highlight: ${changed} pixels changed, ${warm} in the highlight colour`);
 
@@ -367,15 +368,15 @@ async function verifyDigitPick({ page }: { page: Page }): Promise<void> {
 }
 
 test('a panel view_camera starts the scene camera with its angles, target and distance, as in the app', async ({ page }) => {
-  test.setTimeout(120_000);
   await openRecorded(page, (blueprint) => {
     const digits = blueprint.panel.find((p: Json) => p.id === 'digits');
     digits.options.view_camera = { azimuth: 40, elevation: 25, target: [0.5, 1, -0.5], distance: 7 };
   });
   const deg = Math.PI / 180;
-  await expect.poll(async () => (await facts(page)).panels?.digits?.sceneOrbit, { timeout: 10_000 })
+  await expect.poll(async () => (await facts(page)).panels?.digits?.sceneOrbit)
     .toEqual([0.5, 1, -0.5, 7, expect.any(Number), expect.any(Number)]);
   const orbit = (await facts(page)).panels.digits.sceneOrbit as number[];
+  // blueprint_entities.cpp turns the degrees into radians in double precision, thus nine decimal places agree.
   expect(orbit[4]).toBeCloseTo(40 * deg, 9);
   expect(orbit[5]).toBeCloseTo(25 * deg, 9);
 });
@@ -448,7 +449,7 @@ test('a resource replacement at the same step changes the dashboard pixels', asy
       } finally {
         await after.dispose();
       }
-    }, { timeout: 10_000 }).toBeGreaterThan(100);
+    }).toBeGreaterThan(100);
   } finally {
     await before.dispose();
   }
@@ -546,12 +547,14 @@ function probeReply(instrument: string, blueprint: Json, states: Json, history: 
   const steps = history.resources.map((resource) => resource.step);
   const first = steps[0];
   const latest = steps[steps.length - 1];
-  const at = args.cursor_step ?? (args.cursor_step === null || history.live ? latest : history.step);
+  // The app keeps the page cursor within its kept steps (session_page_snapshot.cpp).
+  const pageStep = typeof args.cursor_step === 'number' ? Math.min(Math.max(args.cursor_step, first), latest) : args.cursor_step;
+  const at = pageStep ?? (pageStep === null || history.live ? latest : history.step);
   return unchangedParts(snapshot(instrument, blueprint, {
     frame_version: `${history.version}:${args.cursor_step === undefined ? 'follow' : args.cursor_step}`,
     frame: {
       panels: blueprint.panel.map((panel: Json) => panelData(panel.id, panel.primitive)),
-      states, run: history.run, page_step: args.cursor_step,
+      states, run: history.run, page_step: pageStep,
       cursor: { step: history.step, first, latest, live: history.live, playing: false, speed: 10 },
       kept_steps: stepRuns(steps), resources: [resourceAt('probe/swatch', history.resources, at, keep)],
     },
@@ -559,7 +562,6 @@ function probeReply(instrument: string, blueprint: Json, states: Json, history: 
 }
 
 test('a finished workspace with a busy panel keeps the accepted programs until its instrument draws', async ({ page }) => {
-  test.setTimeout(0);
   const makeBlueprint = (program: string) => {
     const blueprint: Json = {
       caliper_blueprint: 4,
@@ -597,7 +599,7 @@ test('a finished workspace with a busy panel keeps the accepted programs until i
       return app?.page.frameVersion === `${wanted}:follow` && !app.page.covered &&
         app.page.programs.some((program: Json) => program.draw?.state === 'running') &&
         !(document.querySelector('#drawing') as HTMLElement).inert;
-    }, version, { timeout: 0 });
+    }, version);
   };
   await active('accepted');
   await page.evaluate(() => (window as any).caliperBlueprint.setLayoutLocked(true));
@@ -625,7 +627,7 @@ test('a finished workspace with a busy panel keeps the accepted programs until i
     };
   });
   const staged = async () => {
-    const observed = await page.waitForFunction(() => (window as any).stagedDraw, null, { timeout: 0 });
+    const observed = await page.waitForFunction(() => (window as any).stagedDraw, null);
     const state = await observed.jsonValue();
     await observed.dispose();
     expect(state.page.workspaceGeneration).toBe('a');
@@ -642,7 +644,7 @@ test('a finished workspace with a busy panel keeps the accepted programs until i
       pending.result.frame.panels.pop();
       return pending;
     };
-    await page.waitForFunction(() => (window as any).caliperBlueprint.debugState().page.covered, null, { timeout: 0 });
+    await page.waitForFunction(() => (window as any).caliperBlueprint.debugState().page.covered, null);
     await watchStagedDraw();
     answer = (args) => reply('b', 'busy', true, args);
     await staged();
@@ -724,7 +726,6 @@ async function expectCursor(
 }
 
 test('page-local UI state.set updates WGSL numeric and boolean params on the next frame with zero HTTP writes', async ({ page }) => {
-  test.setTimeout(120_000);
   const pageErrors: string[] = [];
   page.on('pageerror', (e) => pageErrors.push(e.message));
 
@@ -767,7 +768,7 @@ return { draw = draw }
   await readyPrograms(page, ['probe'], ['ctrl']);
 
   // Initial: red * 0.5 => (~128, 0, 0).
-  await expect.poll(async () => sampleSceneRgb(page, 'view', 0.25, 0.5), { timeout: 10_000 })
+  await expect.poll(async () => sampleSceneRgb(page, 'view', 0.25, 0.5))
     .toEqual([expect.any(Number), expect.any(Number), expect.any(Number)]);
   const rgb0 = await sampleSceneRgb(page, 'view', 0.25, 0.5);
   expect(rgb0[0]).toBeGreaterThan(100);
@@ -780,7 +781,7 @@ return { draw = draw }
   await expect.poll(async () => {
     const state = await facts(page);
     return [state.states?.gain, state.programs?.find((program: Json) => program.id === 'probe')?.params?.gain];
-  }, { timeout: 10_000 }).toEqual([1, 1]);
+  }).toEqual([1, 1]);
 
   const rgbGain = await sampleSceneRgb(page, 'view', 0.25, 0.5);
   expect(rgbGain[0]).toBeGreaterThan(235);
@@ -792,7 +793,7 @@ return { draw = draw }
   await expect.poll(async () => {
     const state = await facts(page);
     return [state.states?.invert, state.programs?.find((program: Json) => program.id === 'probe')?.params?.invert];
-  }, { timeout: 10_000 }).toEqual([true, 1]);
+  }).toEqual([true, 1]);
 
   const rgbInv = await sampleSceneRgb(page, 'view', 0.25, 0.5);
   expect(rgbInv[0]).toBeLessThan(15);
@@ -806,7 +807,6 @@ return { draw = draw }
 
 test('page-local UI cursor.set, cursor.step, and cursor.follow scrub retained shader resources with zero HTTP writes', async ({ page }) => {
   // Luau can suspend a draw across browser refreshes. Only publication or failure ends the cursor wait.
-  test.setTimeout(0);
   const pageErrors: string[] = [];
   page.on('pageerror', (e) => pageErrors.push(e.message));
 
@@ -926,7 +926,6 @@ return { draw = draw }
 
 test('page-local cursor.set({ playing = true }), live resume after cursor.follow(), and run restart update UI and WGSL { state: cursor }', async ({ page }) => {
   // Luau can suspend a draw across browser refreshes. Only publication or failure ends the wait.
-  test.setTimeout(0);
   const pageErrors: string[] = [];
   page.on('pageerror', (e) => pageErrors.push(e.message));
 
@@ -1037,9 +1036,9 @@ return { draw = draw }
   history.resources = history.resources.slice(1);
   history.version = 'evicted';
   await checkCursor(20, false, false, 'snapshot');
-  expect(app.requests.slice(beforeEviction).some(
+  await expect.poll(() => app.requests.slice(beforeEviction).some(
     (request) => request.name === 'page.snapshot' && request.args.cursor_step === 20,
-  )).toBe(true);
+  ), { timeout: 0 }).toBe(true);
 
   await clickUiWidget(page, 'scrubber', 'Follow Live');
   await checkCursor(30, true, false, 'snapshot');
@@ -1082,7 +1081,6 @@ return { draw = draw }
 // ---- Embedded GPU scene views inside UI panels (scene.* and [draw] programs on ui panels) ----
 
 test('embedded scene.points, scene.lines, scene.draw_* overlay, and GPU click inp.pick work inside a UI panel', async ({ page }) => {
-  test.setTimeout(120_000);
   // Keep GPU readback pending across frames, as on a busy software adapter.
   await page.addInitScript(() => {
     const buffer = (globalThis as any).GPUBuffer;
@@ -1163,25 +1161,25 @@ return { draw = draw }
   await expect.poll(async () => {
     const [r, g, b] = await sampleSceneRgb(page, 'viewer', 0.5, 0.5, 'tour', false);
     return r > 180 && g < 90 && b < 90;
-  }, { timeout: 15_000, message: 'red GPU points@1 disc at viewport center' }).toBe(true);
+  }, { message: 'red GPU points@1 disc at viewport center' }).toBe(true);
 
   // 2. Right side (world 0.65, 0 -> fracX = (0.65 / (4/3) + 1) / 2 = 0.74375): green GPU lines@1 segment.
   await expect.poll(async () => {
     const [r, g, b] = await sampleSceneRgb(page, 'viewer', 0.74375, 0.5, 'tour', false);
     return g > 160 && r < 100 && b < 110;
-  }, { timeout: 10_000, message: 'green GPU lines@1 segment at world (0.65, 0)' }).toBe(true);
+  }, { message: 'green GPU lines@1 segment at world (0.65, 0)' }).toBe(true);
 
   // 3. Left side (world -0.5, 0 -> fracX = (-0.5 / (4/3) + 1) / 2 = 0.3125): blue scene.draw_circle_filled overlay.
   await expect.poll(async () => {
     const [r, g, b] = await sampleSceneRgb(page, 'viewer', 0.3125, 0.5, 'tour', false);
     return b > 180 && r < 90 && g > 70 && g < 170;
-  }, { timeout: 10_000, message: 'blue scene.draw_circle_filled overlay at world (-0.5, 0)' }).toBe(true);
+  }, { message: 'blue scene.draw_circle_filled overlay at world (-0.5, 0)' }).toBe(true);
 
   // 3b. Top-left viewport-local border (x=52/320=0.1625, y=12/240=0.05): yellow scene.draw_rect border pixels.
   await expect.poll(async () => {
     const [r, g, b] = await sampleSceneRgb(page, 'viewer', 52 / 320, 12 / 240, 'tour', false);
     return r > 200 && g > 170 && b < 80;
-  }, { timeout: 10_000, message: 'yellow scene.draw_rect border pixels at viewport-local (52, 12)' }).toBe(true);
+  }, { message: 'yellow scene.draw_rect border pixels at viewport-local (52, 12)' }).toBe(true);
 
   // 4. Click viewport center -> WebGPU FramePick resolves inp.pick (index == 0, entity == "pts").
   await clickUiWidget(page, 'viewer', 'tour', 'scene');
@@ -1191,7 +1189,7 @@ return { draw = draw }
       values: state.states,
       widget: state.uiPieces?.viewer?.widgets?.find((item: Json) => item.label === 'Pick pts:0')?.label,
     };
-  }, { timeout: 15_000 }).toMatchObject({ values: { picked_idx: 0, picked_ent: 'pts' }, widget: 'Pick pts:0' });
+  }).toMatchObject({ values: { picked_idx: 0, picked_ent: 'pts' }, widget: 'Pick pts:0' });
 
   const finalUi = (await facts(page)).uiPieces.viewer;
   expect(finalUi.errorCard).toBe(false);
@@ -1200,9 +1198,15 @@ return { draw = draw }
   expect(pageErrors).toEqual([]);
 });
 
+// An instrument with one panel that draws a script.
+function uiPanelBlueprint(id: string, title: string, script: string): Json {
+  const blueprint: Json = { caliper_blueprint: 4, instrument: { title }, panel: [{ id, primitive: 'ui', title }], layout: id };
+  attachUiPiece(blueprint, id, script);
+  return blueprint;
+}
+
 test('embedded [draw] program targeting a UI panel responds immediately to local state.set and cursor.set', async ({ page }) => {
   // Luau can suspend a draw across browser refreshes. Only publication or failure ends the cursor wait.
-  test.setTimeout(0);
   const pageErrors: string[] = [];
   page.on('pageerror', (e) => pageErrors.push(e.message));
 
@@ -1246,14 +1250,8 @@ return { draw = draw }
 `;
 
   const instId = 'ui_embedded_draw_program';
-  const blueprint: Json = {
-    caliper_blueprint: 4,
-    instrument: { title: 'UI Embedded Draw Program' },
-    state: [{ id: 'gain', type: 'number', default: 0.5, min: 0, max: 1 }],
-    panel: [{ id: 'combo', primitive: 'ui', title: 'Combo Panel' }],
-    layout: 'combo',
-  };
-  attachUiPiece(blueprint, 'combo', uiScript);
+  const blueprint = uiPanelBlueprint('combo', 'Combo Panel', uiScript);
+  blueprint.state = [{ id: 'gain', type: 'number', default: 0.5, min: 0, max: 1 }];
   attachDrawProbe(blueprint, 'combo', { gain: { state: 'gain', default: 0.5 }, invert: 0 }, drawManifest);
   const history: ProbeHistory = {
     version: 'embedded', run: 'embedded-run', step: 20, live: false,
@@ -1268,19 +1266,19 @@ return { draw = draw }
   await expect.poll(async () => {
     const [r, g, b] = await sampleSceneRgb(page, 'combo', 0.25, 0.5, 'shader_vp');
     return r > 100 && r < 160 && g < 15 && b < 15;
-  }, { timeout: 10_000, message: 'initial embedded shader renders red * 0.5' }).toBe(true);
+  }, { message: 'initial embedded shader renders red * 0.5' }).toBe(true);
 
   // 1. Click "Max Gain" -> state.set("gain", 1.0) updates embedded WebGPU shader pixels to full red (~255, 0, 0).
   await clickUiWidget(page, 'combo', 'Max Gain');
   await expect.poll(async () => {
     const state = await facts(page);
     return [state.states?.gain, state.programs?.find((program: Json) => program.id === 'probe')?.params?.gain];
-  }, { timeout: 10_000 }).toEqual([1, 1]);
+  }).toEqual([1, 1]);
 
   await expect.poll(async () => {
     const [r, g, b] = await sampleSceneRgb(page, 'combo', 0.25, 0.5, 'shader_vp');
     return r > 235 && g < 15 && b < 15;
-  }, { timeout: 10_000, message: 'state.set(gain, 1.0) updates embedded shader pixels to full red' }).toBe(true);
+  }, { message: 'state.set(gain, 1.0) updates embedded shader pixels to full red' }).toBe(true);
 
   // 2. Click "Step 10" -> same-WASM-instance cursor.set(10) scrubs embedded shader immediately to green (~0, 255, 0).
   // Take the count before input. The embedded probe must show the resource at the requested step.
@@ -1291,7 +1289,7 @@ return { draw = draw }
   await expect.poll(async () => {
     const [r, g, b] = await sampleSceneRgb(page, 'combo', 0.25, 0.5, 'shader_vp');
     return r < 15 && g > 235 && b < 15;
-  }, { timeout: 10_000, message: 'cursor.set(10) scrubs embedded shader pixels to green' }).toBe(true);
+  }, { message: 'cursor.set(10) scrubs embedded shader pixels to green' }).toBe(true);
 
   // Observe the module's own facts on every animation frame across each scrub.
   const observer = await page.evaluateHandle(() => {
@@ -1303,7 +1301,7 @@ return { draw = draw }
       if (ui && state.frames !== frames.at(-1)?.frame) {
         const program = state.programs.find((entry: Json) => entry.id === 'probe');
         frames.push({ frame: state.frames, cursor: state.cursor.step, state: ui.state, shown: ui.shownStep,
-          partial: ui.partialFrame, held: ui.keptLastGoodFrame, resource: program?.draw?.resource_step ?? null });
+          partial: ui.partialFrame, held: ui.heldMark, resource: program?.draw?.resource_step ?? null });
       }
       pending = requestAnimationFrame(sample);
     });
@@ -1318,7 +1316,7 @@ return { draw = draw }
       await clickUiWidget(page, 'combo', action);
       const complete = await page.waitForFunction(({ observed, requested, afterFrame }) => observed.frames.find((entry) =>
         entry.frame > afterFrame && entry.cursor === requested && entry.state === 'ready' && entry.shown === requested)?.frame,
-      { observed: observer, requested, afterFrame }, { timeout: 10_000 });
+      { observed: observer, requested, afterFrame });
       const throughFrame = await complete.jsonValue() as number;
       await complete.dispose();
       const frames = await observer.evaluate(({ frames }, { afterFrame, throughFrame }) =>
@@ -1353,4 +1351,323 @@ return { draw = draw }
   expect(finalUi.commandsQueued).toBe(0);
   onlyReads(app);
   expect(pageErrors).toEqual([]);
+});
+
+// The data follows the pointer with the replies. The page of a viewer moves its own cursor and asks for the step. The page
+// of the person sends its step to the app, whose next frame has it. The replies wait for events of this test, so that the
+// order of the pointer and the replies is the same in each run.
+for (const person of [false, true]) test(`a drag of the step slider follows the pointer through normal, late and withheld replies ${
+  person ? 'in the page of the person' : 'in the page of a viewer'}`, async ({ page }) => {
+  test.setTimeout(0);
+  const retainedSteps = Array.from({ length: 51 }, (_, i) => i + 1);
+  const drawManifest = { ...CHANNEL_PROBE_MANIFEST,
+    resources: CHANNEL_PROBE_MANIFEST.resources.map((resource) => ({ ...resource, keep: retainedSteps.length })),
+  };
+  // The script keeps a value for each step of the cursor, as a chart that keeps its curve does.
+  const uiScript = `--!strict
+local kept, kept_step = -1, -1
+local function draw(ctx: UiContext): ()
+    local cur = cursor.get()
+    local value = sources.tensor("value")
+    local data = if value then value.values[1] else -1
+    if cur.step ~= kept_step then kept, kept_step = data, cur.step end
+    ui.set_next_width(500)
+    local step, changed = ui.slider_int("##step", cur.step, 1, 51)
+    if changed then cursor.set(step) end
+    ui.small_button(string.format("Data %d Label %d Cursor %d Kept %d Handle %d", data, ctx.step or -1, cur.step, kept, step))
+    if scene.begin("shader_vp", 320, 200, { interactive = false, program = "probe" }) then
+        scene.finish()
+    end
+end
+return { draw = draw }
+`;
+  const instId = 'ui_step_slider';
+  const blueprint = uiPanelBlueprint('scrub', 'Step Slider', uiScript);
+  bindUiFixtureSlots(blueprint, 'scrub', ['value']);
+  attachDrawProbe(blueprint, 'scrub', { gain: 1, invert: 0 }, drawManifest);
+  const history: ProbeHistory = {
+    version: 'slider', run: 'slider-run', step: 40, live: false,
+    resources: retainedSteps.map((step) => swatchResource(step, [step / 51, 0, 0, 1])),
+  };
+
+  // Each reply waits for this number of later pointer moves, or for the release of the pointer.
+  let waitMoves = 0;
+  let moves = 0;
+  let open = 0;
+  let inFlight = 0;
+  const waiting: { moves: number; go: () => void }[] = [];
+  const letGo = (all = false) => {
+    for (let i = waiting.length - 1; i >= 0; i--) if (all || waiting[i].moves <= moves) waiting.splice(i, 1)[0].go();
+  };
+  const replied: number[] = [];
+  const late = async () => {
+    if (waitMoves > 0) await new Promise<void>((go) => { waiting.push({ moves: moves + waitMoves, go }); });
+  };
+  // The app of the person: it counts the completed commands, and a new number answers a held request.
+  let number = 0, sending = 0, sent = 0, mostSending = 0;
+  let answerHeld = () => {};
+  let changed: Promise<void>;
+  const publish = () => {
+    answerHeld();
+    changed = new Promise((resolve) => { answerHeld = resolve; });
+  };
+  publish();
+  const complete = async (name: string, args: Json) => {
+    if (name !== 'cursor.set') return { body: { id: name, ok: false, error: { code: 'test', message: name, where: '' } } };
+    mostSending = Math.max(mostSending, ++sending);
+    sent++;
+    const steps = history.resources.map((resource) => resource.step);
+    history.step = steps.reduce((best, step) => Math.abs(step - args.step) < Math.abs(best - args.step) ? step : best);
+    const answered = String(++number);
+    publish();
+    await late();
+    sending--;
+    return { body: { id: name, ok: true, result: { cursor: { step: history.step } } }, headers: { 'X-Caliper-Completed': answered } };
+  };
+  const app = await openProgramPage(page, instId, async (args) => {
+    inFlight = Math.max(inFlight, ++open);
+    const version = () => `${history.version}:follow:${history.step}`;
+    if (person && args.follow && args.known_frame === version() && args.known_completed === number) await changed;
+    const now = { ...history }, published = { version: version(), number };
+    await late();
+    open--;
+    const reply = probeReply(instId, blueprint, {}, now, person ? {} : args, retainedSteps.length);
+    const step = args.cursor_step ?? now.step;
+    if (person) {
+      Object.assign(reply.result, { frame_version: published.version, completed: published.number });
+      unchangedParts(reply, args);
+    }
+    if (reply.result.frame) {
+      replied.push(step);
+      reply.result.frame.panels = [panelData('scrub', 'ui', [tensorSlot('value', 'value', f64([step]))], {
+        generation: step, sources: [{ source: 'value', slot: 'value', state: 'ready', on_demand: false, step }],
+      })];
+    }
+    return reply;
+  }, 640, 480, person ? complete : undefined);
+  await readyPrograms(page, ['probe'], ['scrub']);
+
+  const observer = await page.evaluateHandle(() => {
+    type Frame = { frame: number; script: number; cursor: number; shown: number; drawn: number[]; swatch: number; mark: boolean; partial: boolean };
+    const frames: Frame[] = [];
+    // The last pointer move that the page received, with the number of script frames at that time.
+    const move = { x: -1, script: 0 };
+    addEventListener('pointermove', ({ clientX }) => {
+      Object.assign(move, { x: clientX, script: (window as any).caliperBlueprint.debugState().page.uiPieces.scrub.frames });
+    }, true);
+    const pixel = document.createElement('canvas').getContext('2d', { willReadFrequently: true })!;
+    // The red of the left half of the scene is 5 for each step.
+    const swatch = (rect: number[]) => {
+      const canvas = document.querySelector('canvas')!;
+      const bounds = canvas.getBoundingClientRect();
+      pixel.drawImage(canvas, (rect[0] + rect[2] / 4) * canvas.width / bounds.width, (rect[1] + rect[3] / 2) * canvas.height / bounds.height,
+        1, 1, 0, 0, 1, 1);
+      return Math.round(pixel.getImageData(0, 0, 1, 1).data[0] / 5);
+    };
+    let pending = requestAnimationFrame(function sample() {
+      const state = (window as any).caliperBlueprint.debugState().page;
+      const ui = state.uiPieces?.scrub;
+      const drawn = ui?.widgets.find((widget: Json) => widget.label.startsWith('Data '))?.label.match(/-?\d+/g).map(Number);
+      if (drawn && state.frames !== frames.at(-1)?.frame)
+        frames.push({ frame: state.frames, script: ui.frames, cursor: state.cursor.step, shown: ui.shownStep, drawn,
+          swatch: swatch(ui.widgets.find((widget: Json) => widget.kind === 'scene').rect), mark: ui.heldMark, partial: ui.partialFrame });
+      pending = requestAnimationFrame(sample);
+    });
+    return { frames, move, stop: () => cancelAnimationFrame(pending) };
+  });
+  const slider = await page.evaluate(() => {
+    const [x, y, w, h] = (window as any).caliperBlueprint.debugState().page.uiPieces.scrub.widgets
+      .find((widget: Json) => widget.label === '##step').rect;
+    return { x, y: y + h / 2, w };
+  });
+  // SliderBehaviorT of Dear ImGui: a padding of 2, and a grab of one value of the track or of GrabMinSize (8).
+  const grab = Math.max((slider.w - 4) / retainedSteps.length, 8);
+  const at = (step: number) => slider.x + 2 + grab / 2 + (slider.w - 4 - grab) * (step - 1) / (retainedSteps.length - 1);
+  // A script frame that started before the page received the move can still end after it. The next one has read the move.
+  const moveTo = async (step: number, title: string) => {
+    await page.mouse.move(at(step), slider.y);
+    moves++;
+    letGo();
+    const seen = await page.waitForFunction(({ observed: { frames, move }, x }) =>
+      Math.abs(move.x - x) < 1 && frames.find((frame) => frame.script > move.script + 1),
+    { observed: observer, x: at(step) }, { timeout: 0 });
+    expect((await seen.jsonValue() as { drawn: number[] }).drawn[4], `${title}: handle after the move to step ${step}`).toBe(step);
+  };
+
+  const release = async (step: number) => {
+    await page.mouse.up();
+    waitMoves = 0;
+    letGo(true);
+    await page.waitForFunction(({ observed, step }) => {
+      const last = observed.frames.at(-1)!;
+      return last.shown === step && last.cursor === step && last.drawn.every((drawn) => drawn === step) && !last.mark;
+    }, { observed: observer, step }, { timeout: 0 });
+  };
+
+  try {
+    const from = history.step;
+    for (const [name, wait] of [['normal', 0], ['late', 3], ['withheld', Infinity]] as const) {
+      for (const [to, stride] of [[from - 24, -2], [from, 2]]) {
+        const start = to < from ? from : from - 24;
+        const title = `${name} replies, step ${start} to ${to}`;
+        const begin = await observer.evaluate(({ frames }) => frames.length);
+        const asked = replied.length, before = sent;
+        await page.mouse.move(at(start), slider.y);
+        await page.mouse.down();
+        waitMoves = wait;
+        for (let step = start + stride; stride < 0 ? step >= to : step <= to; step += stride) {
+          // The handle is at the pointer before the next move, also while the reply waits.
+          await moveTo(step, title);
+        }
+        await release(to);
+
+        const frames = await observer.evaluate(({ frames }, begin) => frames.slice(begin), begin);
+        const shown: number[] = [];
+        let handle = start;
+        for (const frame of frames) {
+          const [data, label, cursor, kept, drawnHandle] = frame.drawn;
+          expect([data, label, cursor, kept, frame.swatch, frame.partial], `${title}: frame ${frame.frame}`)
+            .toEqual([frame.shown, frame.shown, frame.shown, frame.shown, frame.shown, false]);
+          // The frame that moves the handle is drawn before the page asks for the new step.
+          expect(frame.mark || drawnHandle === data || drawnHandle !== handle, `${title}: frame ${frame.frame} states its step`).toBe(true);
+          handle = drawnHandle;
+          if (shown.at(-1) !== data) shown.push(data);
+        }
+        // The panel shows the replies in the order of their requests.
+        const order = [start, ...replied.slice(asked)];
+        let place = 0;
+        for (const step of shown) {
+          place = order.indexOf(step, place);
+          expect(place, `${title}: step ${step} of ${shown} in the order of the requests ${order}`).toBeGreaterThanOrEqual(0);
+        }
+        if (name === 'withheld') expect(shown.length, `${title}: ${shown}`).toBeLessThanOrEqual(3);
+        else expect(shown.length, `${title}: ${shown}`).toBeGreaterThan(3);
+        // While an answer waits, one newest step waits behind it, and no list of steps grows.
+        if (person && name === 'withheld') expect(sent - before, `${title}: commands`).toBeLessThanOrEqual(2);
+      }
+    }
+    // This run keeps each third step only. The slider ends at the step of the data, and not at its own step.
+    history.version = 'spaced';
+    history.resources = history.resources.filter(({ step }) => step % 3 === 1);
+    publish();
+    await page.waitForFunction((count) => (window as any).caliperBlueprint.debugState().page.cursor.keptSteps.length === count,
+      history.resources.length, { timeout: 0 });
+    await page.mouse.move(at(from), slider.y);
+    await page.mouse.down();
+    waitMoves = Infinity;
+    await moveTo(20, 'spaced steps');
+    await release(19);
+    // The nearest kept step is the shown one, thus no new frame comes. The slider still returns to it.
+    await page.mouse.move(at(19), slider.y);
+    await page.mouse.down();
+    waitMoves = Infinity;
+    await moveTo(20, 'spaced steps, shown step');
+    await release(19);
+  } finally {
+    letGo(true);
+    await observer.evaluate(({ stop }) => stop());
+    await observer.dispose();
+  }
+  expect(inFlight, 'snapshot requests in flight').toBe(1);
+  if (person) expect(mostSending, 'cursor commands in flight').toBe(1);
+  else onlyReads(app);
+});
+
+test('a drag of the step slider shows each complete result of a script that needs several display frames', async ({ page }) => {
+  test.setTimeout(0);
+  const retainedSteps = Array.from({ length: 51 }, (_, i) => i + 1);
+  // The loop needs more than one display frame. The number of the draw shows a complete result that never came to the page.
+  const uiScript = `--!strict
+local draws = 0
+local function draw(_ctx: UiContext): ()
+    local value = sources.tensor("value")
+    local data = if value then value.values[1] else -1
+    ui.set_next_width(500)
+    local step, changed = ui.slider_int("##step", cursor.get().step, 1, 51)
+    if changed then cursor.set(step) end
+    local total = 0
+    for _i = 1, 2000000 do
+        total += 1
+    end
+    draws += 1
+    ui.small_button(string.format("Draw %d Data %d Handle %d", draws, data, step))
+end
+return { draw = draw }
+`;
+  const instId = 'ui_slow_step_slider';
+  const blueprint = uiPanelBlueprint('slow', 'Slow Step Slider', uiScript);
+  bindUiFixtureSlots(blueprint, 'slow', ['value']);
+  const history: ProbeHistory = {
+    version: 'slow', run: 'slow-run', step: 40, live: false,
+    resources: retainedSteps.map((step) => swatchResource(step, [step / 51, 0, 0, 1])),
+  };
+  const replied: number[] = [];
+  let pressed = false;
+  const app = await openProgramPage(page, instId, async (args) => {
+    // During the drag, each reply arrives while the script draws an earlier step.
+    if (pressed) {
+      await page.waitForFunction(() => (window as any).caliperBlueprint.debugState().page.uiPieces.slow.state === 'held', undefined, { timeout: 0 });
+    }
+    const reply = probeReply(instId, blueprint, {}, { ...history }, args, retainedSteps.length);
+    if (reply.result.frame) {
+      const step = args.cursor_step ?? history.step;
+      replied.push(step);
+      reply.result.frame.panels = [panelData('slow', 'ui', [tensorSlot('value', 'value', f64([step]))], {
+        generation: step, sources: [{ source: 'value', slot: 'value', state: 'ready', on_demand: false, step }],
+      })];
+    }
+    return reply;
+  }, 640, 480);
+  await page.waitForFunction(() => (window as any).caliperBlueprint?.debugState().page?.uiPieces?.slow?.frames > 0, undefined, { timeout: 0 });
+
+  const observer = await page.evaluateHandle(() => {
+    type Result = { draw: number; data: number; handle: number };
+    const results: Result[] = [];
+    const seen = { slider: [] as number[], met: 0, snapshots: 0, held: false, mark: false };
+    let pending = requestAnimationFrame(function sample() {
+      const state = (window as any).caliperBlueprint.debugState().page;
+      const ui = state.uiPieces.slow;
+      const slider = ui.widgets.find((widget: Json) => widget.label === '##step');
+      const label = ui.widgets.find((widget: Json) => widget.label.startsWith('Draw '))?.label;
+      const held = ui.state === 'held';
+      if (held && seen.held && state.snapshots !== seen.snapshots) seen.met++;
+      Object.assign(seen, { held, mark: ui.heldMark, snapshots: state.snapshots, slider: slider?.rect ?? seen.slider });
+      if (label) {
+        const [draw, data, handle] = label.match(/-?\d+/g).map(Number);
+        if (draw !== results.at(-1)?.draw) results.push({ draw, data, handle });
+      }
+      pending = requestAnimationFrame(sample);
+    });
+    return { results, seen, stop: () => cancelAnimationFrame(pending) };
+  });
+  try {
+    const [x, y, w, h] = await (await page.waitForFunction(({ seen }) => seen.slider.length && seen.slider, observer, { timeout: 0 })).jsonValue() as number[];
+    // SliderBehaviorT of Dear ImGui: a padding of 2, and a grab of one value of the track or of GrabMinSize (8).
+    const grab = Math.max((w - 4) / retainedSteps.length, 8);
+    const at = (step: number) => x + 2 + grab / 2 + (w - 4 - grab) * (step - 1) / (retainedSteps.length - 1);
+    await page.mouse.move(at(40), y + h / 2);
+    await page.mouse.down();
+    pressed = true;
+    const last = 32;
+    for (let step = 38; step >= last; step -= 2) {
+      await page.mouse.move(at(step), y + h / 2);
+      await page.waitForFunction(({ observed, step }) => observed.results.at(-1)?.handle === step, { observed: observer, step }, { timeout: 0 });
+    }
+    pressed = false;
+    await page.mouse.up();
+    await page.waitForFunction(({ observed: { results, seen }, last }) => {
+      const result = results.at(-1)!;
+      return result.data === last && result.handle === last && !seen.mark;
+    }, { observed: observer, last }, { timeout: 0 });
+
+    const { results, met } = await observer.evaluate(({ results, seen }) => ({ results, met: seen.met }));
+    expect(met, 'replies that arrived during a draw').toBeGreaterThan(0);
+    expect(results.map(({ draw }) => draw), 'complete draws on the page').toEqual(results.map((_, i) => results[0].draw + i));
+    // The panel shows the replies in the order of their requests.
+    expect([...new Set(results.map(({ data }) => data))]).toEqual([...new Set(replied)]);
+  } finally {
+    await observer.evaluate(({ stop }) => stop());
+    await observer.dispose();
+  }
+  onlyReads(app);
 });

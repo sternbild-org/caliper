@@ -5,6 +5,7 @@
 
 #include <core/commands/journal.h>
 #include <doctest/doctest.h>
+#include "../../../../tests/support/app_renderer.h"
 #include "../../../../tests/support/scripted_app.h"
 
 #include <cstdlib>
@@ -38,9 +39,10 @@ json linear_steps() {
 
 // The same saved workspace and sidecar serve the commit and both exits.
 bool run_widget(const std::string& root, const std::string& script, bool terminate_on_done) {
-    const char* exe = std::getenv("CALIPER_TEST_CALIPER_EXE");
-    if (!exe || !*exe || std::string(CALIPER_BUILDER_TEST_PYTHON).empty()) {
-        std::printf("caliper_widget_app skipped: needs CALIPER_TEST_CALIPER_EXE and CALIPER_BUILDER_TEST_PYTHON\n");
+    const char* exe = caliper_test::app_executable();
+    if (!exe) return false;
+    if (std::string(CALIPER_BUILDER_TEST_PYTHON).empty()) {
+        std::printf("caliper_widget_app skipped: needs CALIPER_BUILDER_TEST_PYTHON\n");
         return false;
     }
     const auto ws = root + "/ws";
@@ -61,10 +63,7 @@ bool run_widget(const std::string& root, const std::string& script, bool termina
                        std::string("ANTHROPIC_API_KEY=") + fake_key, "ANTHROPIC_BASE_URL=", "ANTHROPIC_AUTH_TOKEN=",
                        "CALIPER_TEST_BLUEPRINT_UI=" + script}));
     const int code = caliper_test::script_exit(app, terminate_on_done);
-    if (app.text.find("[renderer] metal") == std::string::npos) {
-        std::printf("caliper_widget_app skipped: no Metal device\n");
-        return false;
-    }
+    if (!caliper_test::app_renderer_ready(app.text, code)) return false;
     REQUIRE(app.text.find("[ui] done") != std::string::npos);
     REQUIRE(code == 0);   // Proc returns -1 if a signal killed the process.
     return true;

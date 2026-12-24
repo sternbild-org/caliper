@@ -11,7 +11,6 @@
 #include <caliper/fixture_host.h>
 #include <caliper/services/jobs_v1.h>
 #include <atomic>
-#include <chrono>
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
@@ -20,7 +19,6 @@
 #include <stdexcept>
 #include <string>
 #include <thread>
-#include "../support/test_wait.h"
 using namespace caliper_host;
 
 static bool names_a_fault(const std::string& fault) {
@@ -49,15 +47,4 @@ inline bool skip_deliberate_fault() {
         return true;
     }
     return false;
-}
-
-// Hang guard: stops a stuck test, not a speed bar.
-inline bool wait_for(const std::function<bool()>& pred, int ms) {
-    const auto until = std::chrono::steady_clock::now() +
-                       std::chrono::milliseconds(caliper_test::scaled_wait(ms));
-    while (std::chrono::steady_clock::now() < until) {
-        if (pred()) return true;
-        std::this_thread::sleep_for(std::chrono::milliseconds(1));
-    }
-    return pred();
 }

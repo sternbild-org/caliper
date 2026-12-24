@@ -396,7 +396,15 @@ TEST_CASE("connect() streams views and 3.2 piece scenes through caliper_net::Hub
     caliper::ConnectOptions conn_opts;
     conn_opts.script = "hub_producer";
     sess.connect(hub_ws, conn_opts);
-    REQUIRE(sess.wait_connected(std::numeric_limits<int>::max()));  // the wait ends when the hub accepts
+    // The hub's session list identifies this producer before the viewer subscribes.
+    caliper_test::TestViewer viewer;
+    REQUIRE(viewer.connect(hub_ws));
+
+    wire::Sessions sessions;
+    REQUIRE(viewer.wait_for<wire::Sessions>(
+        &sessions, [&](const wire::Sessions& s) { return !s.list.empty(); }));
+    const std::string sid = sessions.list[0].identity.id;
+    CHECK(sid == sess.session_id());
 
     std::vector<float> mat = {7.0f, 8.0f, 9.0f, 10.0f};
     caliper::ShowOptions show_now;
@@ -407,15 +415,6 @@ TEST_CASE("connect() streams views and 3.2 piece scenes through caliper_net::Hub
     caliper::ScenePointsOptions sp_now;
     sp_now.rate_hz = 0.0;
     sc.points("cloud", caliper::TensorView::from_vector(pts, {2, 3}), sp_now);
-
-    caliper_test::TestViewer viewer;
-    REQUIRE(viewer.connect(hub_ws));
-
-    wire::Sessions sessions;
-    REQUIRE(viewer.wait_for<wire::Sessions>(
-        &sessions, [&](const wire::Sessions& s) { return !s.list.empty(); }));
-    const std::string sid = sessions.list[0].identity.id;
-    CHECK(sid == sess.session_id());
 
     wire::Attach att;
     att.session = sid;

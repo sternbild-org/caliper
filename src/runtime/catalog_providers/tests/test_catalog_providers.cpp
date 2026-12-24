@@ -30,7 +30,6 @@
 
 #include "runtime/live/live_views_state.h"   // set_payload_map: a tiled heatmap's payload axes
 
-#include <chrono>
 #include <cmath>
 #include <cstring>
 #include <filesystem>
@@ -130,14 +129,14 @@ CommandResult run(Session& s, const std::string& name, json args = json::object(
     inv.name = name;
     inv.args = std::move(args);
     inv.origin = CommandOrigin::ui;
-    return s.invoke(std::move(inv));
+    return s.follow_job(s.invoke(std::move(inv)));
 }
 
 json ok(Session& s, const std::string& name, json args = json::object()) {
     CommandResult r = run(s, name, std::move(args));
     INFO(name << ": " << r.error.code << " at " << r.error.where << ": " << r.error.message);
     REQUIRE(r.ok);
-    return r.result;
+    return r.result();
 }
 
 // A fake clock for the live catalog's copy policy and rates.
@@ -350,23 +349,20 @@ TEST_CASE("catalog/metrics: the summary's thread picks up new series on its own"
     TempDir dir("caliper-catalog-metrics-thread");
     MetricsStore store;
     REQUIRE(store.open((dir.path / "metrics.duckdb").string()));
-    MetricsCatalog cat(store, {10, true});
+    MetricsCatalog cat(store);
+    const auto empty = cat.revision();
     const std::uint64_t run = store.begin_run("exp", "a");
     store.scalar(run, "loss", 0, 1.0);
     const std::string id = "metric:" + std::to_string(run) + "/loss";
-    bool seen = false;
-    for (int i = 0; i < 300 && !seen; ++i) {
-        seen = cat.describe(id).entry.has_value();
-        if (!seen) std::this_thread::sleep_for(std::chrono::milliseconds(10));
-    }
-    CHECK(seen);
-    store.close();   // the summary empties itself once the store is closed
-    bool gone = false;
-    for (int i = 0; i < 300 && !gone; ++i) {
-        gone = !cat.describe(id).entry.has_value();
-        if (!gone) std::this_thread::sleep_for(std::chrono::milliseconds(10));
-    }
-    CHECK(gone);
+    // The catalog advances its revision when the set of series changes.
+    // This store has one writer and one series.
+    while (cat.revision() == empty) std::this_thread::yield();
+    REQUIRE(cat.describe(id).entry.has_value());
+
+    const auto published = cat.revision();
+    store.close();
+    while (cat.revision() == published) std::this_thread::yield();
+    CHECK_FALSE(cat.describe(id).entry.has_value());
 }
 
 // ---- feed ---------------------------------------------------------------------

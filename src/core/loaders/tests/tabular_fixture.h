@@ -62,7 +62,7 @@ struct Fixture {
     }
 
     json all(const std::string& sql) {
-        QueryResult r = db->query(sql, 1000, 5000);
+        QueryResult r = db->query(sql, 1000, 0);
         REQUIRE_MESSAGE(r.error.ok(), r.error.code << ": " << r.error.message);
         return r.rows;
     }

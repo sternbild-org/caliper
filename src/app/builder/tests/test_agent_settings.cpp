@@ -33,6 +33,7 @@
 #include <sstream>
 #include <thread>
 #include <tuple>
+#include "../../../../tests/support/gpu_skip.h"
 #include "../../../../tests/support/test_wait.h"
 #include "../../../../tests/support/platform/test_proc_posix.h"
 
@@ -2810,10 +2811,8 @@ TEST_CASE("agent settings: caliper-agent-settings-shot draws the Claude preset a
         acp::RunLimits limits;
         limits.timeout_ms = 120000;
         const acp::RunResult run = acp::run_process(o, limits);
-        if (run.out.empty() && run.err.find("cannot draw offscreen") != std::string::npos) {
-            MESSAGE("caliper_agent_settings_gpu skipped: no offscreen canvas");
-            return;
-        }
+        if (run.out.empty() && run.err.find("cannot draw offscreen") != std::string::npos)
+            CALIPER_SKIP_NO_GPU("no offscreen canvas");
         REQUIRE_MESSAGE(run.status.success(), run.err);
         const json j = json::parse(run.out);
         CHECK(j["key"] == (scenario == "key-set" ? "set" : "not set"));
@@ -2843,10 +2842,8 @@ TEST_CASE("agent settings: caliper-agent-settings-shot draws the cache note of a
     acp::RunLimits limits;
     limits.timeout_ms = 240000;
     const acp::RunResult run = acp::run_process(o, limits);
-    if (run.out.empty() && run.err.find("cannot draw offscreen") != std::string::npos) {
-        MESSAGE("caliper_agent_settings_gpu skipped: no offscreen canvas");
-        return;
-    }
+    if (run.out.empty() && run.err.find("cannot draw offscreen") != std::string::npos)
+        CALIPER_SKIP_NO_GPU("no offscreen canvas");
     REQUIRE_MESSAGE(run.status.success(), run.err);
     const json j = json::parse(run.out);
     CHECK(j["cache_note"] == "Context cache about 18 GB");
@@ -2876,10 +2873,8 @@ TEST_CASE("agent settings: caliper-agent-settings-shot draws the Demos scenarios
         acp::RunLimits limits;
         limits.timeout_ms = 120000;
         const acp::RunResult run = acp::run_process(o, limits);
-        if (run.out.empty() && run.err.find("cannot draw offscreen") != std::string::npos) {
-            MESSAGE("caliper_agent_settings_gpu skipped: no offscreen canvas");
-            return;
-        }
+        if (run.out.empty() && run.err.find("cannot draw offscreen") != std::string::npos)
+            CALIPER_SKIP_NO_GPU("no offscreen canvas");
         REQUIRE_MESSAGE(run.status.success(), run.err);
         const json j = json::parse(run.out);
         CHECK(j["scenario"] == scenario);

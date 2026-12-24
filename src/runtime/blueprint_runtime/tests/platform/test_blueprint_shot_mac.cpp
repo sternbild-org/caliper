@@ -73,15 +73,10 @@ TEST_CASE("caliper-blueprint-shot renders UI piece GPU scene.begin + scene.point
     CHECK(img.w == 480);
     CHECK(img.h == 420);
     CHECK(img.count(near(sternbild::col::status_error, 4)).n == 0);
-    const auto red = img.count([](uint32_t rgb) {
-        const int r = int(rgb & 0xff), g = int((rgb >> 8) & 0xff), b = int((rgb >> 16) & 0xff);
-        return r > 180 && g < 80 && b < 80;
-    });
-    const auto green = img.count([](uint32_t rgb) {
-        const int r = int(rgb & 0xff), g = int((rgb >> 8) & 0xff), b = int((rgb >> 16) & 0xff);
-        return g > 170 && r < 90 && b < 110;
-    });
-    CHECK(red.n > 300);
-    CHECK(green.n > 300);
+    // The point and overlay specify these opaque colors in kPieceLuau.
+    const auto red = img.count(near(IM_COL32(240, 30, 30, 255), 0));
+    const auto green = img.count(near(IM_COL32(30, 230, 70, 255), 0));
+    CHECK(red.n > 0);
+    CHECK(green.n > 0);
 }
 }

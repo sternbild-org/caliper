@@ -6,9 +6,10 @@
 #include "compute/live/live_source.h"
 #include <unistd.h>
 
-TEST_SUITE("audio") {
+TEST_SUITE("gpu") {
 TEST_CASE("audio shm: ShmSource skips CALIPER_LIVE_KIND_AUDIO when CALIPER_AUDIO is off") {
-    auto dev = audio_reader_device();
+    std::shared_ptr<void> dev;
+    if (!audio_reader_device(dev)) CALIPER_SKIP_NO_GPU("no Metal device");
     void* dev_ptr = dev.get();
     caliper_test::ScopedEnv env(caliper_env::kAudio);
     const std::string session = "aud-" + std::to_string(getpid());
@@ -131,4 +132,4 @@ TEST_CASE("audio shm: ShmSource skips CALIPER_LIVE_KIND_AUDIO when CALIPER_AUDIO
         CHECK(std::memcmp(got, pcm.data(), pcm.size() * sizeof(float)) == 0);
     }
 }
-}  // TEST_SUITE("audio")
+}  // TEST_SUITE("gpu")

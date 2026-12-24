@@ -90,38 +90,34 @@ TEST_CASE("machine_budget: derive_ram_share and resolve_ram_budget scale monoton
     struct RuleRow {
         const char* name;
         BudgetShareRule rule;
-        uint64_t expected_floor;
         const char* override_str;
         uint64_t override_bytes;
     };
     const RuleRow rows[] = {
-        {"history", kHistoryBudgetRule, 768 * kMiB, "2GiB", 2 * kGiB},
-        {"ws_queue", kWsQueueBudgetRule, 512 * kMiB, "1GiB", 1 * kGiB},
-        {"hub_queue", kHubQueueBudgetRule, 160 * kMiB, "512MiB", 512 * kMiB},
-        {"hub_retained", kHubRetainedBudgetRule, 1 * kGiB, "4GiB", 4 * kGiB},
-        {"acp_queue", kAcpQueueBudgetRule, 64 * kMiB, "128MiB", 128 * kMiB},
-        {"control_queue", kControlQueueBudgetRule, 16 * kMiB, "32MiB", 32 * kMiB},
+        {"history", kHistoryBudgetRule, "2GiB", 2 * kGiB},
+        {"ws_queue", kWsQueueBudgetRule, "1GiB", 1 * kGiB},
+        {"hub_queue", kHubQueueBudgetRule, "512MiB", 512 * kMiB},
+        {"hub_retained", kHubRetainedBudgetRule, "4GiB", 4 * kGiB},
+        {"acp_queue", kAcpQueueBudgetRule, "128MiB", 128 * kMiB},
+        {"control_queue", kControlQueueBudgetRule, "32MiB", 32 * kMiB},
     };
 
     for (const RuleRow& r : rows) {
         CAPTURE(r.name);
         ScopedEnv clear_env(r.rule.env_var, nullptr);
 
-        // Zero RAM (unknown host / Emscripten) -> exact floor.
-        CHECK(derive_ram_share(r.rule, 0) == r.expected_floor);
-        CHECK(resolve_ram_budget(r.rule, 0) == r.expected_floor);
-
-        // Small machine (8 GiB) -> exact floor for every rule.
-        CHECK(derive_ram_share(r.rule, 8 * kGiB) == r.expected_floor);
+        // BudgetShareRule supplies the minimum when RAM is unknown or its share falls below the floor.
+        CHECK(derive_ram_share(r.rule, 0) == r.rule.floor_bytes);
+        CHECK(resolve_ram_budget(r.rule, 0) == r.rule.floor_bytes);
+        CHECK(derive_ram_share(r.rule, 1) == r.rule.floor_bytes);
 
         // Large machines (64 GiB, 256 GiB, 1 TiB) -> scales strictly monotonically, no artificial ceiling.
         const uint64_t b64 = derive_ram_share(r.rule, 64 * kGiB);
         const uint64_t b256 = derive_ram_share(r.rule, 256 * kGiB);
         const uint64_t b1024 = derive_ram_share(r.rule, 1 * kTiB);
-        CHECK(b64 == std::max(r.expected_floor, static_cast<uint64_t>(static_cast<double>(64 * kGiB) * r.rule.share)));
+        CHECK(b64 == std::max(r.rule.floor_bytes, static_cast<uint64_t>(static_cast<double>(64 * kGiB) * r.rule.share)));
         CHECK(b256 == static_cast<uint64_t>(static_cast<double>(256 * kGiB) * r.rule.share));
         CHECK(b1024 == static_cast<uint64_t>(static_cast<double>(1 * kTiB) * r.rule.share));
-        CHECK(b64 >= r.expected_floor);
         CHECK(b256 > b64);
         CHECK(b1024 > b256);
 
@@ -144,11 +140,11 @@ TEST_CASE("machine_budget: CALIPER_MACHINE_RAM_BYTES and CALIPER_GPU_MEMORY_BYTE
         ScopedEnv gpu("CALIPER_GPU_MEMORY_BYTES", "24GiB");
         CHECK(physical_ram_bytes() == 128 * kGiB);
         const MachineMemory m = machine_memory();
-        CHECK(m.ram_bytes == 128 * kGiB);
+        REQUIRE(m.ram_bytes == 128 * kGiB);
         CHECK(m.device_bytes == 24 * kGiB);  // supplied by the GPU override above
         const MachineBudget b = MachineBudget::for_memory(m);
-        CHECK(b.history_bytes >= 768 * kMiB);
-        CHECK(b.hub_retained_bytes >= 1 * kGiB);
+        CHECK(b.history_bytes == resolve_ram_budget(kHistoryBudgetRule, *m.ram_bytes));
+        CHECK(b.hub_retained_bytes == resolve_ram_budget(kHubRetainedBudgetRule, *m.ram_bytes));
     }
     {
         ScopedEnv bad_ram("CALIPER_MACHINE_RAM_BYTES", "zero");

@@ -318,7 +318,7 @@ TEST_CASE("builder pane: an undo of an import shows its outcome at the end of it
         // Submit as a frame and dispatch only the input. Even a fast reply
         // must wait for the next drain while we check the busy pane.
         auto& queue = r.s->queue();
-        queue.bind_to_current_thread([] { return true; });
+        queue.bind_to_current_thread([](auto) { return true; });
         REQUIRE((p.*move)());
         REQUIRE(queue.drain(1) == 1);
         queue.bind_to_current_thread();  // The fixture follows piece jobs during update.
@@ -368,7 +368,8 @@ TEST_CASE("builder pane: metrics grouped by run, newest first, the last few unti
     BuilderPane& p = *r.pane;
     // A reply can arrive between the frame drain and the first read of the new revision.
     auto& queue = r.s->queue();
-    queue.bind_to_current_thread([] { return true; });
+    queue.bind_to_current_thread([](auto) { return true; });
+    r.s->publish_frame();
     // A second reply can join the queue before the frame drains it.
     bool replied = false;
     queue.post_reply([&replied] { replied = true; });
@@ -557,7 +558,7 @@ TEST_CASE("builder pane: the dashboard by hand, one undo step per gesture, equal
 
     // A worker reply between the frame drain and the key must not swallow Undo.
     auto& queue = r.s->queue();
-    queue.bind_to_current_thread([] { return true; });
+    queue.bind_to_current_thread([](auto) { return true; });
     queue.post_reply([] {});
     const size_t steps = r.steps();
     REQUIRE(r.pane->undo());
@@ -1107,12 +1108,12 @@ TEST_CASE("builder pane: renames reach every reference, and the blueprint's own 
     CHECK(*p.open_blueprint()->blueprint.instrument.title == "Run 42, again");
 }
 
-TEST_CASE("builder pane: an edit applies while a command of another client waits") {
+TEST_CASE("builder pane: the drain applies a gesture after the command of another client") {
     Rig r = rig("pane-waiting-client");
     BuilderPane& p = *r.pane;
     p.select("table:run42_metrics");
     auto& queue = r.s->queue();
-    queue.bind_to_current_thread([] { return true; });
+    queue.bind_to_current_thread([](auto) { return true; });
     // The server submits the edit of an agent on the frame thread, and a capture can hold it there.
     cb::CommandInvocation inv;
     inv.name = "source.add";
@@ -1121,15 +1122,25 @@ TEST_CASE("builder pane: an edit applies while a command of another client waits
     auto agent = queue.submit(std::move(inv));
     const size_t steps = r.steps();
     REQUIRE_MESSAGE(p.add_primitive(blueprint::Primitive::series), p.error().code, ": ", p.error().message);
+    CHECK(r.steps() == steps);
+    CHECK(queue.waiting() == 2);  // One entry for the gesture, after the agent.
+    CHECK(queue.drain(1) == 1);
+    CHECK(agent.get().error.code == "command.needs_approval");
+    CHECK(r.steps() == steps);
+    queue.drain();
     CHECK(r.steps() == steps + 1);
-    CHECK(queue.waiting() == 1);  // The frame did not run the command of the agent.
+    // The new panel starts a read of its data, and the pane starts a list of the pieces. Their replies can
+    // come in each later drain.
+    r.s->publish_frame();
+    p.update();
+    CHECK(r.steps() == steps + 1);
     // A second edit cannot overtake the undo that the person made before it.
     REQUIRE(p.undo());
     CHECK_FALSE(p.add_primitive(blueprint::Primitive::table));
     CHECK(p.error().code == "command.busy");
-    CHECK(queue.drain() == 2);
-    CHECK(agent.get().error.code == "command.needs_approval");
+    queue.drain();
     CHECK(r.steps() == steps);
+    r.s->publish_frame();
     p.update();
     p.select("table:run42_metrics");  // The undo took the source of the first panel.
     CHECK(p.add_primitive(blueprint::Primitive::table));
@@ -1421,8 +1432,8 @@ TEST_CASE("builder pane: piece actions preserve the saved source and move the op
     const std::string key = "piece:workspace/glow@1";
     REQUIRE(pane.find_source(key));
     const auto pin = pane.find_source(key)->piece;
-    json piece;
-    REQUIRE(pane.show_piece_source(pin, piece));
+    REQUIRE(pane.show_piece_source(pin));
+    json piece = pane.piece_source();
     CHECK(pane.sent().back().name == "piece.show");
     const std::string original = piece["files"]["draw"];
     REQUIRE(pane.fork_piece(pin, "other_glow"));
@@ -1459,13 +1470,11 @@ TEST_CASE("builder pane: piece actions preserve the saved source and move the op
     CHECK_FALSE(pane.remove_piece(pin));
     CHECK(pane.error().code == "piece.in_use");
     CHECK(pane.error().message.find("original") != std::string::npos);
-    json unchanged;
-    REQUIRE(pane.show_piece_source(pin, unchanged));
-    CHECK(unchanged["files"]["draw"] == original);
+    REQUIRE(pane.show_piece_source(pin));
+    CHECK(pane.piece_source()["files"]["draw"] == original);
     REQUIRE(pane.find_source("piece:workspace/glow@2"));
-    json updated;
-    REQUIRE(pane.show_piece_source(pane.find_source("piece:workspace/glow@2")->piece, updated));
-    CHECK(updated["files"]["draw"] == piece["files"]["draw"]);
+    REQUIRE(pane.show_piece_source(pane.find_source("piece:workspace/glow@2")->piece));
+    CHECK(pane.piece_source()["files"]["draw"] == piece["files"]["draw"]);
 }
 
 TEST_CASE("builder pane: non-closable panels and Lock Layout refuse close and layout edits") {

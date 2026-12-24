@@ -102,6 +102,31 @@ struct UiPlot3DStore {
     ~UiPlot3DStore() { if (context) ImPlot3D::DestroyContext(context); }
 };
 
+// The values that the person gave to the sliders that move the cursor, while the page waits for the reply for that
+// cursor. The script passes the value of the shown step until then, and a slider draws and returns the value of the
+// person.
+struct UiSliderEdits {
+    struct Edit {
+        double value;
+        bool published = false;                  // the script moved the cursor in the frame of the edit
+        std::optional<std::int64_t> page_step;   // the page cursor after the edit
+    };
+    std::map<ImGuiID, Edit> edits;
+
+    void publish() {
+        for (auto& [id, edit] : edits) edit.published = true;
+    }
+    // An edit ends with the reply for its cursor, and when something else moves the cursor.
+    void next_frame(std::optional<std::int64_t> page_step) {
+        for (auto it = edits.begin(); it != edits.end();) {
+            auto& edit = it->second;
+            if (!edit.page_step) edit.page_step = page_step;
+            const bool waits = edit.published && page_step && edit.page_step == page_step;
+            it = waits ? std::next(it) : edits.erase(it);
+        }
+    }
+};
+
 struct UiPlotItemAppearance {
     ImGuiID id;
     ImU32 color;
@@ -183,6 +208,16 @@ public:
     // rule_faint, no fill), as sternbild::key_button does, and not with the style alpha. Other pieces keep the alpha.
     void set_control_chrome(bool on) { control_chrome_ = on; }
     void set_table_font(ImFont* font) { table_font_ = font; }
+    // Draws a slider at the value of the person while the reply for its cursor is on its way.
+    template <class Value, class Draw>
+    bool draw_slider(ImGuiID id, Value& value, Draw draw) {
+        if (!slider_edits) return draw();
+        auto& edits = slider_edits->edits;
+        if (const auto edit = edits.find(id); edit != edits.end()) value = static_cast<Value>(edit->second.value);
+        const bool changed = draw();
+        if (changed) edits[id] = {static_cast<double>(value)};
+        return changed;
+    }
     void disabled_begin(bool disabled) override;
     void disabled_end() override;
     void set_cursor_pos(float x, float y) override;
@@ -306,6 +341,7 @@ public:
         const UiPlotSpec& spec) override;
     void plot_scatter3d_source(std::string_view label, const UiPlotSourcePoints& pts, const UiPlot3DOptions& opts) override;
     UiPlot3DStore* plot3d_store = nullptr;
+    UiSliderEdits* slider_edits = nullptr;
     std::vector<UiPlot3DView> plots3d;
     void plot_scatter_source(
         std::string_view label,
