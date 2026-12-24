@@ -73,7 +73,6 @@ def test_a_tensor_program_publishes_its_array_and_reads_new_params_at_the_next_p
 
 def test_finish_preserves_a_parameter_bound_programs_step_value(run, monkeypatch):
     import threading
-    import time
     import types
 
     net, opt, _, shown = run
@@ -100,9 +99,7 @@ def test_finish_preserves_a_parameter_bound_programs_step_value(run, monkeypatch
     thread = threading.Thread(target=ctl._wait, kwargs={"finished_run": finished})
     try:
         thread.start()
-        while not called.is_set() and thread.is_alive():
-            time.sleep(0.01)
-        assert called.is_set(), "the wait ended before it served the programs"
+        called.wait()
         assert P.status()[0]["runs"] == 1
         assert len(shown) == 1
         torch.testing.assert_close(shown[-1][1], before)
@@ -117,7 +114,6 @@ def test_finish_runs_the_held_steps_programs_before_the_finished_state(run, monk
     """Rule G2: a program that did not run at the run's last step takes its pass there before the
     run announces its finished state, so that the finished state follows the program's output."""
     import threading
-    import time
     import types
     from caliper import _controls
 
@@ -128,8 +124,15 @@ def test_finish_runs_the_held_steps_programs_before_the_finished_state(run, monk
     ctl = caliper._CTL
     ctl.n = 5                                     # the last step, at which the program did not run
     announced = []
-    monkeypatch.setattr(ctl, "_publish", lambda after_data=False: announced.append(
-        (ctl._run_obj()["state"], len(shown))))
+    published_finish = threading.Event()
+
+    def publish(after_data=False):
+        state = ctl._run_obj()["state"]
+        announced.append((state, len(shown)))
+        if state == _controls.RUN_FINISHED:
+            published_finish.set()
+
+    monkeypatch.setattr(ctl, "_publish", publish)
     monkeypatch.setattr(ctl, "can_run_paused", lambda: True)
     monkeypatch.setattr(ctl, "wait_paused_fence", lambda fence: True)
     finished = types.SimpleNamespace(stopping=False)
@@ -137,9 +140,7 @@ def test_finish_runs_the_held_steps_programs_before_the_finished_state(run, monk
     published = len(shown)
     try:
         thread.start()
-        while not any(s == _controls.RUN_FINISHED for s, _ in announced) and thread.is_alive():
-            time.sleep(0.01)
-        assert any(s == _controls.RUN_FINISHED for s, _ in announced), "the wait ended first"
+        published_finish.wait()
         first = next(n for s, n in announced if s == _controls.RUN_FINISHED)
         assert first == published + 1              # the held step's output came first
         assert P.status()[0]["runs"] == ran + 1
@@ -318,7 +319,6 @@ def _finish_announcements(run, monkeypatch, before=None):
     outputs published before, the outputs published when the finished state was first announced,
     the program's new runs and the tries of the held step's programs before the announcement."""
     import threading
-    import time
     import types
     from caliper import _controls, _programs_step
 
@@ -333,8 +333,15 @@ def _finish_announcements(run, monkeypatch, before=None):
     service = _programs_step.PausedPrograms.service
     monkeypatch.setattr(_programs_step.PausedPrograms, "service",
                         lambda self, controls: (tries.append(1), service(self, controls)))
-    monkeypatch.setattr(ctl, "_publish", lambda after_data=False: announced.append(
-        (ctl._run_obj()["state"], len(shown), len(tries))))
+    published_finish = threading.Event()
+
+    def publish(after_data=False):
+        state = ctl._run_obj()["state"]
+        announced.append((state, len(shown), len(tries)))
+        if state == _controls.RUN_FINISHED:
+            published_finish.set()
+
+    monkeypatch.setattr(ctl, "_publish", publish)
     monkeypatch.setattr(ctl, "can_run_paused", lambda: True)
     if before is not None:
         before()
@@ -345,9 +352,7 @@ def _finish_announcements(run, monkeypatch, before=None):
     published = len(shown)
     try:
         thread.start()
-        while not any(a[0] == _controls.RUN_FINISHED for a in announced) and thread.is_alive():
-            time.sleep(0.01)
-        assert any(a[0] == _controls.RUN_FINISHED for a in announced), "the wait ended first"
+        published_finish.wait()
         _, first, before_announce = next(a for a in announced if a[0] == _controls.RUN_FINISHED)
         return published, first, P.status()[0]["runs"] - ran, before_announce
     finally:

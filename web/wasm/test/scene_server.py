@@ -4,17 +4,14 @@ headless check of a scene in the browser (scene.mjs).
 The scene "landscape" (3-D, +z up) holds a static box of segments at its root,
 a mesh over a 41 x 41 grid coloured through viridis on the range -4 to 2, a
 line strip down the bowl's far wall and a red marker at its end, all from CPU
-tensors. The script logs the stamped batches again every 0.25 s, as a training
-loop does, so a viewer that attaches at any moment draws them. It prints
+tensors. The producer retains these batches for the first subscriber. It prints
 "READY <page link>" once it serves, and on the line "update" from its standard
-input it shifts the surface's values by 2.5, which recolours it; it ends when
+input it shifts the surface's values by 2.5, which recolors it. The script ends when
 its standard input closes. Run with Caliper LIB on PYTHONPATH."""
 from __future__ import annotations
 
 import os
 import sys
-import threading
-import time
 
 import torch
 
@@ -52,22 +49,19 @@ def main():
     t = torch.linspace(0.0, 1.0, 30)
     x, y = -0.9 + 0.3 * t, 0.9 - 0.35 * t
     path = torch.stack([x, y, height(x, y) + 0.04], -1)
-    shift = [0.0]
-    done = threading.Event()
 
-    def commands():
-        for line in sys.stdin:
-            if line.strip() == "update":
-                shift[0] = 2.5
-        done.set()
-    threading.Thread(target=commands, daemon=True).start()
+    # The viewer subscribes after READY. The producer retains a static batch until its replacement.
+    def publish(shift):
+        positions, tri, values = surface(shift)
+        scene.mesh("surface", positions, tri, values=values, cmap="viridis", vmin=-4.0, vmax=2.0, static=True)
+
+    publish(0.0)
+    scene.lines("path", path, strip_lengths=[len(path)], colors=(235, 235, 235), width=3.0, static=True)
+    scene.points("current", path[-1:], colors=(255, 80, 80), static=True)
     print("READY", s.url, flush=True)
-    while not done.is_set():
-        positions, tri, values = surface(shift[0])
-        scene.mesh("surface", positions, tri, values=values, cmap="viridis", vmin=-4.0, vmax=2.0)
-        scene.lines("path", path, strip_lengths=[len(path)], colors=(235, 235, 235), width=3.0)
-        scene.points("current", path[-1:], colors=(255, 80, 80))
-        time.sleep(0.25)
+    for line in sys.stdin:
+        if line.strip() == "update":
+            publish(2.5)
     s.close()
 
 

@@ -15,6 +15,7 @@
 #include "protocol/net/json.h"
 #include "protocol/net/wire.h"
 #include "protocol/net/ws.h"
+#include "../../../../tests/support/app_renderer.h"
 #include "../../../../tests/support/test_proc.h"
 #include "../../../../tests/support/test_temp.h"
 
@@ -629,6 +630,8 @@ struct FakePending final : caliper_api::PendingCommand {
     std::string text;
     bool ready() override { return release->load(); }
     std::string envelope() override { return text; }
+    std::uint64_t completed() const override { return number; }
+    std::uint64_t number = 0;
 };
 
 // Records what reaches the command layer and answers each command with its
@@ -655,6 +658,7 @@ struct FakeGateway final : caliper_api::CommandGateway {
         env.set("result", result);
         p->text = env.dump();
         std::lock_guard<std::mutex> g(mu);
+        p->number = r.name == "events.wait" ? 0 : requests.size() + 1;
         requests.push_back(std::move(r));
         threads.push_back(std::this_thread::get_id());
         return p;
@@ -1366,6 +1370,19 @@ TEST_CASE("api: each token stands for a connection of its own, which no request 
     CHECK(std::set<std::string>(seen.begin(), seen.end()).size() == seen.size());
 }
 
+TEST_CASE("api: the answer of a command carries its number beside the envelope") {
+    FakeApp app(caliper_api::Options{});
+    auto gw = std::make_shared<FakeGateway>();
+    app.server->set_command_gateway(gw);
+    Response set = post_command(app.port(), "state.set", "{}");
+    CHECK(set.status == 200);
+    CHECK(set.headers["x-caliper-completed"] == "1");
+    CHECK(set.body.find("completed") == std::string::npos);
+    // A command with no number has no header.
+    CHECK(post_command(app.port(), "events.wait", "{}").headers.count("x-caliper-completed") == 0);
+    app.server->set_command_gateway(nullptr);
+}
+
 TEST_CASE("api: the command endpoints hand requests to the gateway on the frame thread, with every refusal") {
     caliper_api::Options o;
     o.mcp_token = "api_mcp_token-0123456789abcdefghij";
@@ -1878,8 +1895,8 @@ TEST_CASE("api: caliper shot --api serves every endpoint as a process and stops 
 // its data folder, user instruments folder and window size set for the test. A
 // client reads the token from the API file and uses every endpoint; the
 // capture shows only the instrument in the hidden window. SIGTERM
-// closes the app normally. Without a Metal device the app falls back to GL,
-// which cannot read its window back, and the run is reported as skipped.
+// closes the app normally. Without a GPU device the app does not start, and the
+// run is reported as skipped.
 namespace {
 bool decode_png(const std::string& body, int* w, int* h, std::vector<uint8_t>* px) {
     int n = 0;
@@ -1898,6 +1915,7 @@ TEST_CASE("api: the hidden app serves every endpoint through its window and stop
         MESSAGE("CALIPER_TEST_CALIPER_EXE or CALIPER_TEST_INSTRUMENTS is not set: run the ctest entry caliper_cli_app_hidden");
         return;
     }
+    if (!caliper_test::app_executable()) return;
     TempDir t("app-hidden");
     const std::string data = t.str("data");
     fs::create_directories(t.str("user-instruments"));
@@ -1909,17 +1927,9 @@ TEST_CASE("api: the hidden app serves every endpoint through its window and stop
                           "--api", "--api-port", "0"},
                     {"CALIPER_DATA_DIR=" + data, "CALIPER_USER_INSTRUMENTS_DIR=" + t.str("user-instruments"),
                      "CALIPER_WINDOW_SIZE=640x400", std::string(caliper_env::kThrowingWhere) + "=frame"}));
-    while (p.text.find("[api] Caliper API on ") == std::string::npos && !p.eof && !p.exited()) {
-        p.read_some(20);
-    }
-    p.read_some(0);
-    REQUIRE_MESSAGE(p.text.find("[api] Caliper API on ") != std::string::npos, p.text);
-    if (p.text.find("[renderer] metal") == std::string::npos) {
-        const char* require = std::getenv("CALIPER_REQUIRE_GPU");
-        REQUIRE_MESSAGE(!(require && std::string(require) == "1"), p.text);
-        MESSAGE("caliper --hidden --api: run skipped: no GPU (no Metal device)");
-        return;
-    }
+    const bool served = p.read_until("[api] Caliper API on ");
+    if (!caliper_test::app_renderer_ready(p.text, served ? 0 : p.wait())) return;
+    REQUIRE_MESSAGE(served, p.text);
     // Never shown, never focused, no Dock icon or menu bar.
     CHECK_MESSAGE(p.text.find("[hidden] the window is not shown (visible 0, focused 0, background policy 1") !=
                       std::string::npos,
@@ -2080,6 +2090,7 @@ TEST_CASE("api: the hidden app serves with a relative --api-token-file from anot
         MESSAGE("CALIPER_TEST_CALIPER_EXE is not set: run the ctest entry caliper_cli_app_hidden");
         return;
     }
+    if (!caliper_test::app_executable()) return;
 #ifdef __APPLE__
     const fs::path app = fs::path(exe).parent_path() / "Caliper.app" / "Contents" / "MacOS" / "caliper";
 #else
@@ -2106,14 +2117,8 @@ TEST_CASE("api: the hidden app serves with a relative --api-token-file from anot
            p.text.find("[api] not started") == std::string::npos && !p.eof && !p.exited()) {
         p.read_some(20);
     }
-    p.read_some(0);
+    if (!caliper_test::app_renderer_ready(p.text, p.eof || p.exited() ? p.wait() : 0)) return;
     REQUIRE_MESSAGE(p.text.find("[api] Caliper API on ") != std::string::npos, p.text);
-    if (p.text.find("[renderer] metal") == std::string::npos) {
-        const char* require = std::getenv("CALIPER_REQUIRE_GPU");
-        REQUIRE_MESSAGE(!(require && std::string(require) == "1"), p.text);
-        MESSAGE("caliper --hidden --api: run skipped: no GPU (no Metal device)");
-        return;
-    }
     // The start line names the file by its absolute path from the starting
     // folder, as the operating system reports that folder.
     const std::string file = (fs::canonical(t.path) / "api-token").lexically_normal().string();

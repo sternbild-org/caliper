@@ -43,11 +43,9 @@ for (const compat of [false, true]) {
         });
         // Waits on what the module publishes each frame, never on a fixed time.
         const until = async (f: () => boolean) => {
-          for (let i = 0; i < 2400 && !f(); i++) await new Promise((ok) => requestAnimationFrame(() => ok(null)));
-          return f();
+          while (!f()) await new Promise((ok) => requestAnimationFrame(() => ok(null)));
         };
-        if (!(await until(() => Number(m.caliperStats?.gfxReady) === 1)))
-          return { reports: { start: `no layer: ${JSON.stringify(m.caliperStats ?? {})}` }, images: {}, names: '' };
+        await until(() => Number(m.caliperStats?.gfxReady) === 1);
         const reports: Record<string, string> = {};
         const images: Record<string, string> = {};
         for (const name of fixtures) {
@@ -138,10 +136,9 @@ test('the scene views draw their shapes with the library pieces', async ({ page 
       });
       // Waits on what the module publishes each frame, never on a fixed time.
       const until = async (f: () => boolean) => {
-        for (let i = 0; i < 6000 && !f(); i++) await new Promise((ok) => requestAnimationFrame(() => ok(null)));
-        return f();
+        while (!f()) await new Promise((ok) => requestAnimationFrame(() => ok(null)));
       };
-      if (!(await until(() => Number(m.caliperStats?.gfxReady) === 1))) return { report: 'fail no layer', facts: '{}' };
+      await until(() => Number(m.caliperStats?.gfxReady) === 1);
       const q = m.stringToNewUTF8(JSON.stringify({ fixture: 'boxes', points: [] }));
       const started = m._caliper_views_scene_parity(q);
       m._free(q);

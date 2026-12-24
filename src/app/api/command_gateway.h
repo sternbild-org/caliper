@@ -78,6 +78,9 @@ public:
     // {"id", "ok", "error": {"code", "message", "where"[, "approval"]}}.
     // Called once, after ready() returned true.
     virtual std::string envelope() = 0;
+    // The number of the command in the order in which the session completed its commands
+    // (CommandResult::completed), after envelope(). Zero for none.
+    virtual std::uint64_t completed() const = 0;
 };
 
 // A result envelope that fails with `code`: {"id", "ok": false, "error":

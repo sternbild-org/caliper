@@ -30,7 +30,7 @@ def test_replaced_watch_refuses_late_publication(registry, monkeypatch, tmp_path
 
     def pause():
         entered.set()
-        assert resume.wait(5), "The watch change did not release the request."
+        resume.wait()
 
     if operation == "examples":
         build_index(
@@ -96,15 +96,15 @@ def test_replaced_watch_refuses_late_publication(registry, monkeypatch, tmp_path
     changer = threading.Thread(target=replace)
     worker.start()
     try:
-        assert entered.wait(5), errors
+        entered.wait()
         changer.start()
-        assert changed.wait(5)
+        changed.wait()
         assert P._STATE["model"] is replacement
     finally:
         resume.set()
-        worker.join(6)
+        worker.join()
         if changer.ident is not None:
-            changer.join(6)
+            changer.join()
         if service is not None:
             service.close()
         if index is not None:

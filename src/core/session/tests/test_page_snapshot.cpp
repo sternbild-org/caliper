@@ -395,6 +395,9 @@ TEST_CASE("page.snapshot keeps a piece refusal until its next reply or a new run
     const auto refused = f.snapshot({{"known_frame", before.frame_version}});
     REQUIRE(refused.frame);
     CHECK(refused.frame->notices.at("rows").command == "run.pause");
+    // A value that the piece writes in each draw ends only a refusal of the same command.
+    f.s->note_page_command("rows", "state.set", {}, true);
+    CHECK(f.snapshot(json::object()).frame->notices.at("rows").command == "run.pause");
     f.s->note_page_command("rows", "run.pause", {});
     const auto cleared = f.snapshot({{"known_frame", refused.frame_version}});
     REQUIRE(cleared.frame);
@@ -476,6 +479,63 @@ TEST_CASE("page.snapshot follows a publication until a change, a disconnect or s
     f.s.reset();
     REQUIRE(closing.deferred->ready());
     CHECK(command_result_to_json(closing)["error"]["code"] == "command.shutdown");
+}
+
+TEST_CASE("page.snapshot with known_completed answers after a command that changes nothing on the page") {
+    Fixture f("page_snapshot_completed");
+    ok(*f.s, "state.set", {{"id", "level"}, {"value", 0.75}});
+    const PageSnapshot first = f.snapshot(json::object());
+    CHECK(first.completed == f.s->queue().completed());
+    const auto follow = [&](std::uint64_t known) {
+        auto result = invoke(*f.s, "page.snapshot", {{"follow", true}, {"known_frame", first.frame_version},
+                                                    {"known_blueprint", first.blueprint_version},
+                                                    {"known_completed", known}});
+        REQUIRE(result.deferred);
+        return result;
+    };
+    const auto held = follow(first.completed);
+    // A client that does not state its number waits for a change of the page.
+    const auto plain = invoke(*f.s, "page.snapshot", {{"follow", true}, {"known_frame", first.frame_version},
+                                                      {"known_blueprint", first.blueprint_version}});
+    REQUIRE(plain.deferred);
+    Error error;
+    CHECK_FALSE(held.deferred->try_write(error));
+    CHECK_FALSE(plain.deferred->try_write(error));
+    // A read does not end the wait.
+    ok(*f.s, "blueprint.get");
+    f.s->publish_frame();
+    CHECK_FALSE(held.deferred->ready());
+
+    const auto same = f.s->frame_snapshot()->page;
+    const auto result = invoke(*f.s, "state.set", {{"id", "level"}, {"value", 0.75}});
+    CHECK(result.completed == first.completed + 1);
+    CHECK_FALSE(held.deferred->ready());   // The frame that includes the command is not published yet.
+    const auto next = f.s->publish_frame();
+    CHECK(next->page == same);
+    CHECK(next->completed >= result.completed);
+    REQUIRE(held.deferred->ready());
+    const auto answer = page_snapshot_from_json(command_result_value(held));
+    REQUIRE_MESSAGE(answer.ok(), answer.why);
+    CHECK(answer.snapshot.completed == result.completed);
+    CHECK(answer.snapshot.open_in_app);
+    CHECK(answer.snapshot.frame_version == first.frame_version);
+    CHECK(answer.snapshot.blueprint_version == first.blueprint_version);
+    CHECK_FALSE(answer.snapshot.frame);
+    CHECK_FALSE(answer.snapshot.blueprint_text);
+    CHECK_FALSE(plain.deferred->ready());
+
+    // The next request states the old number when the command ended before it. It answers at once.
+    const auto late = follow(first.completed);
+    REQUIRE(late.deferred->ready());
+    CHECK(command_result_value(late)["completed"] == result.completed);
+    const auto waits = follow(result.completed);
+    CHECK_FALSE(waits.deferred->try_write(error));
+    // A change of the page answers both forms.
+    ok(*f.s, "state.set", {{"id", "level"}, {"value", 0.5}});
+    f.s->publish_frame();
+    REQUIRE(waits.deferred->ready());
+    REQUIRE(plain.deferred->ready());
+    CHECK(command_result_value(waits)["frame"]["states"]["level"] == 0.5);
 }
 
 TEST_CASE("page.snapshot sends a replacement at the same step for a source used only in bound text") {
