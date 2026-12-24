@@ -26,29 +26,26 @@ struct WorkspaceEvents {
 #endif
     }
 
-    std::vector<JobSystem::JobView> jobs() const {
-        auto& system = host_job_system();
 #if CALIPER_WITH_BUILDER
+    std::vector<JobSystem::JobView> jobs(std::shared_ptr<const std::vector<caliper_builder::JobEvent>> tray = {}) const {
         using caliper_builder::JobState;
-        // Reap thread handles separately. Only the event stream supplies
-        // tray data, including jobs that ended between frames.
-        system.reap_finished();
-        const auto snapshot = ring->snapshot({{caliper_builder::EventKind::job}, {}});
+        host_job_system().reap_finished();
+        // Host jobs also run before a session opens and during teardown.
+        if (!tray) tray = ring->job_snapshot();
         std::vector<JobSystem::JobView> views;
-        for (const auto& event : snapshot.events) {
-            auto job = event.fields.get<caliper_builder::JobEvent>();
+        views.reserve(tray->size());
+        for (const auto& job : *tray) {
             const bool failed = job.state == JobState::Failed;
             const bool cancelled = job.state == JobState::Cancelled;
-            views.push_back({job.job, std::move(job.label), job.progress, std::move(failed ? job.reason : job.message),
+            views.push_back({job.job, job.label, job.progress, failed ? job.reason : job.message,
                              !failed && !cancelled && job.state != JobState::Done, failed, cancelled});
         }
         JobSystem::order_views(views);
         return views;
-#else
-        // A build without a command layer has no session event stream.
-        return system.views();
-#endif
     }
+#else
+    std::vector<JobSystem::JobView> jobs() const { return host_job_system().views(); }
+#endif
 };
 
 }  // namespace caliper_host

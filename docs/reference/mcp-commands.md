@@ -38,8 +38,8 @@ Each other command from them gets the HTTP status 403.
 
 | Caller | Commands |
 |---|---|
-| Viewer token | [`blueprint.get`](#blueprintget), [`panel.data`](#paneldata), [`instrument.list`](#instrumentlist), [`events.wait`](#eventswait), [`page.snapshot`](#pagesnapshot) |
-| Browser session | [`app.detach`](#appdetach), [`blueprint.get`](#blueprintget), [`panel.data`](#paneldata), [`instrument.open`](#instrumentopen), [`instrument.list`](#instrumentlist), [`approval.cancel`](#approvalcancel), [`approval.result`](#approvalresult), [`state.set`](#stateset), [`state.get`](#stateget), [`control.set`](#controlset), [`selection.set`](#selectionset), [`selection.get`](#selectionget), [`cursor.get`](#cursorget), [`cursor.set`](#cursorset), [`cursor.step`](#cursorstep), [`run.state`](#runstate), [`run.set_param`](#runset_param), [`run.action`](#runaction), [`run.pause`](#runpause), [`run.list`](#runlist), [`run.start`](#runstart), [`run.fork`](#runfork), [`run.stop`](#runstop), [`run.eval`](#runeval), [`job.cancel`](#jobcancel), [`events.wait`](#eventswait), [`approval.decide`](#approvaldecide), [`page.snapshot`](#pagesnapshot) |
+| Viewer token | [`blueprint.get`](#blueprintget), [`panel.data`](#paneldata), [`instrument.list`](#instrumentlist), [`capture.frame`](#captureframe), [`events.wait`](#eventswait), [`page.snapshot`](#pagesnapshot) |
+| Browser session | [`app.detach`](#appdetach), [`blueprint.get`](#blueprintget), [`panel.data`](#paneldata), [`instrument.open`](#instrumentopen), [`instrument.list`](#instrumentlist), [`approval.cancel`](#approvalcancel), [`approval.result`](#approvalresult), [`capture.frame`](#captureframe), [`state.set`](#stateset), [`state.get`](#stateget), [`control.set`](#controlset), [`selection.set`](#selectionset), [`selection.get`](#selectionget), [`cursor.get`](#cursorget), [`cursor.set`](#cursorset), [`cursor.step`](#cursorstep), [`run.state`](#runstate), [`run.set_param`](#runset_param), [`run.action`](#runaction), [`run.pause`](#runpause), [`run.list`](#runlist), [`run.start`](#runstart), [`run.fork`](#runfork), [`run.stop`](#runstop), [`run.eval`](#runeval), [`job.cancel`](#jobcancel), [`events.wait`](#eventswait), [`approval.decide`](#approvaldecide), [`page.snapshot`](#pagesnapshot), [`annotation.pick`](#annotationpick), [`selection.input`](#selectioninput) |
 
 ## Common Refusal Codes
 
@@ -49,7 +49,7 @@ Each section lists the codes in the command summary. Other failures are possible
 
 ## Group Summary
 
-The command table defines 115 commands across 34 groups: 104 MCP tools for agents and 11 session-only commands.
+The command table defines 117 commands across 34 groups: 104 MCP tools for agents and 13 session-only commands.
 
 | Group | Prefix | MCP Tools | Effects |
 |---|---|---:|---|
@@ -70,7 +70,7 @@ The command table defines 115 commands across 34 groups: 104 MCP tools for agent
 | State Variable Commands | `state.*` | 5 | `change`, `edit`, `read` |
 | Selection Commands | `selection.*` | 2 | `change`, `read` |
 | Scene Entity Commands | `entity.*` | 2 | `edit` |
-| Annotation Commands | `annotation.*` | 2 | `edit` |
+| Annotation Commands | `annotation.*` | 2 | `change`, `edit` |
 | Step Cursor Commands | `cursor.*` | 3 | `change`, `read` |
 | Camera Commands | `camera.*` | 3 | `change`, `edit`, `read` |
 | Run Control and Managed Run Commands | `run.*` | 10 | `read`, `run` |
@@ -356,13 +356,13 @@ Reads sample rows or tensor slice values and summary statistics from a catalog s
 
 **Effect** `read`
 
-**Flags** `read-only`
+**Flags** `read-only`, `job`
 
 **Callers** Person, Agent
 
 **Summary**
 
-Shows a little of a source's data, to learn what it holds before binding it. A table, feed or metric gives up to limit rows (20 by default). A tensor or live view gives its statistics (min, max, mean, standard deviation and the count of non-finite values) and a box of its values, at most 64 per axis and 4096 in all, placed with start and count. The id comes from catalog.list. It changes nothing.
+Returns a job ID. Follow job events with events.wait for the result or failure. Shows a little of a source's data, to learn what it holds before binding it. A table, feed or metric gives up to limit rows (20 by default). A tensor or live view gives its statistics (min, max, mean, standard deviation and the count of non-finite values) and a box of its values, at most 64 per axis and 4096 in all, placed with start and count. The id comes from catalog.list. It changes nothing.
 
 **Parameters**
 
@@ -377,7 +377,7 @@ Shows a little of a source's data, to learn what it holds before binding it. A t
 
 **Result**
 
-The reply supplies the result directly.
+The reply gives a job ID. The job event supplies these fields.
 
 | Key | Presence | Type and Limits | Description |
 |---|---|---|---|
@@ -2649,17 +2649,17 @@ Frame capture commands render the current application view to a PNG image.
 
 ### `capture.frame`
 
-Captures the current Caliper App window frame and returns it as a PNG image. The MCP tool is `capture_frame`.
+Returns the current instrument page as a PNG image. The MCP tool is `capture_frame`.
 
 **Effect** `read`
 
 **Flags** `read-only`, `frame-thread`, `barrier`, `png-image`
 
-**Callers** Person, Agent
+**Callers** Person, Agent, Viewer token, Browser session
 
 **Summary**
 
-Returns the whole window as a PNG image. The queue waits for the frame after all earlier commands and before any later command. It changes nothing.
+Caliper App and browsers with a browser access token receive the whole window. Other clients receive only the content of the page, without the jobs tray, Activity, chat or approval cards. The queue waits for the frame after all earlier commands and before any later command. The unsettled list names panels that still need data or show an earlier result in this frame. The command does not wait for updates.
 
 **Parameters**
 
@@ -2672,8 +2672,9 @@ The reply supplies the result directly.
 | Key | Presence | Type and Limits | Description |
 |---|---|---|---|
 | `$.png_base64` | Required | string | The PNG image, base64-encoded. |
-| `$.width` | Required | integer | The image's width in pixels. |
-| `$.height` | Required | integer | The image's height in pixels. |
+| `$.width` | Required | integer | The image width in pixels. |
+| `$.height` | Required | integer | The image height in pixels. |
+| `$.unsettled` | Required | list of string | IDs of panels that need data or show an earlier result. |
 
 ## Blueprint Control Commands
 
@@ -6162,7 +6163,7 @@ Reads the instrument snapshot used by Caliper Web. The MCP server omits this com
 
 **Summary**
 
-Returns what Caliper Web's instrument page draws, for the instrument that is open in the app: the open blueprint with the workspace pieces it pins, and a frame of every panel's resolved data, the values of its states and controls, each panel's last pick, the cursor and the kept steps, the published resources at the cursor, the run's state and progress, what the loading surfaces read, and the panels' notices. Each part has a version; pass the versions you have as known_blueprint and known_frame, and a part that did not change is left out. Omit cursor_step to use the app cursor. An integer reads at the page's held step. Null follows the latest publication. The request leaves the app cursor unchanged. For a saved instrument that is not open, open_in_app is false, and the answer holds its saved blueprint and its panels' data as panel.data reads them, without values, picks, cursor, resources or run. It changes nothing.
+Returns what Caliper Web's instrument page draws, for the instrument that is open in the app: the open blueprint with the workspace pieces it pins, and a frame of every panel's resolved data, the values of its states and controls, each panel's last pick, the cursor and the kept steps, the published resources at the cursor, the run's state and progress, what the loading surfaces read, and the panels' notices. For each panel, the shown list gives the display phase as loading, settled or held. Each part has a version. Pass the versions you have as known_blueprint and known_frame. The response omits each part that did not change. With follow and known_frame, the request waits for a new frame of the open instrument at the app cursor or for session close. With known_completed too, it also answers after each later command, without the frame part when the frame is equal. Omit cursor_step to use the app cursor. An integer reads at the page's held step. Null follows the latest publication. The request leaves the app cursor unchanged. For a saved instrument that is not open, open_in_app is false, and the answer holds its saved blueprint and its panels' data as panel.data reads them, without values, picks, cursor, resources or run. It changes nothing.
 
 **Parameters**
 
@@ -6171,6 +6172,8 @@ Returns what Caliper Web's instrument page draws, for the instrument that is ope
 | `$.instrument` | Optional | string, pattern `"^[a-z0-9][a-z0-9_-]{0,63}$"` | The saved instrument the page shows; the open blueprint when absent. A saved instrument that is not open is read as panel.data reads it. |
 | `$.known_blueprint` | Optional | string, maxLength `64` | The version of the blueprint part you have, from an earlier answer. |
 | `$.known_frame` | Optional | string, maxLength `64` | The version of the frame part you have, from an earlier answer. |
+| `$.follow` | Optional | boolean | Wait for a change to known_frame. A private cursor or a saved instrument outside the app answers at once. |
+| `$.known_completed` | Optional | integer, minimum `0`, maximum `9007199254740991` | The completed field of your last answer. With follow, the request also answers when the session completed a later command. |
 | `$.cursor_step` | Optional | integer, minimum `-9007199254740991`, maximum `9007199254740991` or null | Read at this page's held step. Null follows the latest publication. Omit to use the app cursor. |
 
 **Result**
@@ -6183,6 +6186,7 @@ The reply supplies the result directly.
 | `$.open_in_app` | Required | boolean | Whether the instrument asked for is the one open in the app. When false, the frame holds only the panels' data, as panel.data reads a saved instrument. |
 | `$.blueprint_version` | Required | string | The version of the blueprint part: 16 hex digits, empty when no blueprint is open. |
 | `$.frame_version` | Required | string | The version of the frame part: 16 hex digits, empty when no blueprint is open. |
+| `$.completed` | Required | integer, minimum `0` | The number of the last completed command that the answer includes. The queue counts each command except reads, and the response header X-Caliper-Completed of a command gives its number. |
 | `$.blueprint` | Optional | object | The blueprint part, present when known_blueprint differs. |
 | `$.blueprint.text` | Required | string | The open blueprint as canonical JSON text. |
 | `$.blueprint.pieces` | Required | list of object | The workspace pieces that its programs pin, as their folders hold them. |
@@ -6240,3 +6244,61 @@ The reply supplies the result directly.
 | Key | Presence | Type and Limits | Description |
 |---|---|---|---|
 | `$.closing` | Required | boolean | True when this command started the close. False when a close was already in progress. |
+
+### `annotation.pick`
+
+Reports a click on a plot annotation. The MCP server omits this command.
+
+**Effect** `change`
+
+**Flags** `frame-thread`
+
+**Callers** Person, Browser session
+
+**Summary**
+
+Sends one pick event with the annotation id and the position in plot coordinates. The panel keeps its selection.
+
+**Parameters**
+
+| Key | Presence | Type and Limits | Description |
+|---|---|---|---|
+| `$.panel` | Required | string, minLength `1`, maxLength `64`, pattern `"^[a-z][a-z0-9_-]{0,63}$"` | The panel that contains the annotation. |
+| `$.id` | Required | string, minLength `1`, maxLength `64`, pattern `"^[a-z][a-z0-9_-]{0,63}$"` | The annotation that the person clicked. |
+| `$.x` | Required | number | The horizontal position in data units. |
+| `$.y` | Required | number | The vertical position in data units. |
+
+**Result**
+
+The reply supplies the result directly.
+
+No fields.
+
+### `selection.input`
+
+Reports the selection from the displayed panel. The MCP server omits this command.
+
+**Effect** `change`
+
+**Flags** `frame-thread`
+
+**Callers** Person, Browser session
+
+**Summary**
+
+Records the fields of a pick from the displayed frame. A later source update cannot change the pick.
+
+**Parameters**
+
+| Key | Presence | Type and Limits | Description |
+|---|---|---|---|
+| `$.panel` | Required | string, minLength `1`, maxLength `64`, pattern `"^[a-z][a-z0-9_-]{0,63}$"` | The panel that received the input. |
+| `$.kind` | Required | one of `"pick"`, `"select"` | The type of selection event. |
+| `$.view` | Optional | string | The name of the stream. |
+| `$.fields` | Required | any value | The event fields from the displayed frame. |
+
+**Result**
+
+The reply supplies the result directly.
+
+No fields.

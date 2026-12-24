@@ -52,7 +52,7 @@
 
 #include <core/commands/command.h>
 #include <core/error.h>
-#include <core/session/resolve.h>
+#include <core/session/frame_snapshot.h>
 #include <core/session/session.h>
 #include <core/blueprint/blueprint.h>
 
@@ -61,6 +61,7 @@
 #include <chrono>
 #include <cstdint>
 #include <functional>
+#include <future>
 #include <memory>
 #include <optional>
 #include <set>
@@ -85,12 +86,14 @@ public:
     virtual ~WidgetSession() = default;
     // A surface can defer work until its session is ready.
     virtual bool ready() const { return true; }
-    virtual caliper_builder::CommandResult run(const std::string& name, nlohmann::json args) = 0;
-    virtual std::optional<caliper_builder::OpenBlueprint> open_blueprint() const = 0;
-    virtual caliper_builder::PreviewState preview(const std::string& id) const = 0;
-    virtual caliper_builder::PanelData resolve(const std::string& panel, const std::string& preview) const = 0;
+    virtual std::future<caliper_builder::CommandResult> submit(caliper_builder::CommandInvocation inv) = 0;
+    virtual std::shared_ptr<const caliper_builder::FrameSnapshot> frame() const = 0;
+    std::shared_ptr<const caliper_builder::OpenBlueprint> open_blueprint() const {
+        const auto current = frame();
+        return current ? current->editor.document : nullptr;
+    }
     // The context bundle for a session's first prompt; an empty one by default.
-    virtual caliper_builder::ContextBundle bundle(const WidgetTarget& target, const std::string& preview) {
+    virtual caliper_builder::ContextBundleRead bundle(const WidgetTarget& target, const std::string& preview) {
         (void)target;
         (void)preview;
         return {};
@@ -102,12 +105,10 @@ class SessionWidgetSession : public WidgetSession {
 public:
     explicit SessionWidgetSession(caliper_builder::Session& session, std::function<bool()> busy = {});
     bool ready() const override;
-    caliper_builder::CommandResult run(const std::string& name, nlohmann::json args) override;
-    std::optional<caliper_builder::OpenBlueprint> open_blueprint() const override;
-    caliper_builder::PreviewState preview(const std::string& id) const override;
-    caliper_builder::PanelData resolve(const std::string& panel, const std::string& preview) const override;
-    // build_context_bundle() from the ui origin, read on the preview.
-    caliper_builder::ContextBundle bundle(const WidgetTarget& target, const std::string& preview) override;
+    std::future<caliper_builder::CommandResult> submit(caliper_builder::CommandInvocation inv) override;
+    std::shared_ptr<const caliper_builder::FrameSnapshot> frame() const override;
+    // The read starts on the preview. The next updates receive the result.
+    caliper_builder::ContextBundleRead bundle(const WidgetTarget& target, const std::string& preview) override;
     caliper_builder::ContextBundleOptions bundle_options;   // the model's context length and vision
 
 private:
@@ -120,13 +121,12 @@ private:
 class WidgetPreviewSink {
 public:
     virtual ~WidgetPreviewSink() = default;
-    virtual void show(const caliper_builder::blueprint::Panel& panel, const caliper_builder::PanelData& data,
-                      const caliper_builder::blueprint::Blueprint& blueprint) = 0;
+    virtual void show(const caliper_builder::blueprint::Panel& panel, const caliper_builder::PreviewPage& preview) = 0;
     virtual void clear(const std::string& panel) = 0;
     // The whole blueprint of a preview that adds, removes or moves panels, the
     // added ones marked; cleared by clear_blueprint().
-    virtual void show_blueprint(const caliper_builder::blueprint::Blueprint& blueprint, const std::set<std::string>& added) {
-        (void)blueprint;
+    virtual void show_blueprint(const caliper_builder::PreviewPage& preview, const std::set<std::string>& added) {
+        (void)preview;
         (void)added;
     }
     virtual void clear_blueprint() {}
@@ -282,12 +282,15 @@ public:
     void focus_input() { focus_input_ = true; }
 
 private:
-    bool ensure_preview();
+    using Completion = std::function<void(caliper_builder::CommandResult)>;
+    void send(caliper_builder::CommandInvocation inv, Completion done);
+    void finish_command();
+    void begin_preview(const std::string& id, bool allow_new);
     void begin_turn(const std::string& text);
     void on_agent(const WidgetAgentEvent& e);
     void finish_turn(const WidgetAgentEvent& e);
-    bool read_preview();
-    void show_preview();
+    void read_preview(std::optional<WidgetState> next = {});
+    void show_preview(const caliper_builder::FrameSnapshot& frame);
     void clear_shown();
     std::string reply_body() const;
     int reply_lines(float card_width, bool row) const;
@@ -295,8 +298,7 @@ private:
     WidgetLayout layout_in(const WidgetRect& panel, float strip, bool row) const;
     void draw_block(const WidgetRect& panel, float strip, const ImRect& band, bool row);
     void drop_preview();
-    std::uint64_t top_undo_step(std::string* label);
-    std::uint64_t undo_own_step(std::uint64_t step);  // the step while it waits for its turn, else 0
+    void discard_pending();
     void end_session();
     void reset_turn();
     void enter(WidgetState s);
@@ -325,6 +327,7 @@ private:
     bool session_open_ = false;     // the agent has a session on preview_
     bool fresh_session_ = false;    // the next submit starts a new agent session
     bool pending_commit_ = false;
+    caliper_builder::ContextBundleRead pending_bundle_;
     std::string pending_turn_;      // a prompt that waits for the session
     std::vector<std::string> pending_discards_;   // previews to discard once the session is free
     std::chrono::steady_clock::time_point applied_at_{};
@@ -337,13 +340,14 @@ private:
     std::unique_ptr<BlueprintLook> look_;   // the look of the last frame()
     std::string focused_;
     bool focus_input_ = false;
+    std::shared_ptr<const caliper_builder::PreviewPage> shown_;
     std::string shown_panel_;       // the panel the sink shows a preview in
     bool shown_blueprint_ = false;       // the sink shows the whole blueprint's preview
-    // The undo step of the blueprint.new the preview needed (history.list's id
-    // right after it), which a discard undoes while it is the top step; 0 for
-    // none. pending_undo_: that step, once the session is free again.
-    std::uint64_t created_step_ = 0;
-    std::uint64_t pending_undo_ = 0;
+    std::future<caliper_builder::CommandResult> command_;
+    Completion complete_;
+    std::string opening_;
+    std::string starter_;   // The group of the temporary blueprint for a dropped file.
+    std::string pending_undo_;
     mutable bool reply_overflow_ = false;   // an answer longer than its card's lines: Text shows it all
     struct Sink;
     std::unique_ptr<WidgetPreviewSink> runtime_sink_;

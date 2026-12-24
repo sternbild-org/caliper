@@ -66,6 +66,8 @@ struct CaliperCore;       // embed/embed_core.h: the core whose live views hold 
 
 namespace caliper_host {
 
+class PageCapture;
+
 class AgentSettings;
 class AppSession;
 class SavePrompt;
@@ -165,7 +167,7 @@ public:
     // `escape`: Escape was pressed and nothing else of the app takes it.
     // ImGui can close a popup before draw(), so include the previous frame's state.
     Result draw(AppSession& session, const char* renderer_name, JobsTray* tray, bool escape = false,
-                SavePrompt* prompt = nullptr, bool popup_open_prev = false);
+                SavePrompt* prompt = nullptr, bool popup_open_prev = false, PageCapture* capture = nullptr);
 
     // After all page and overlay inputs have taken focus, apply a tab click.
     void finish_tab_input(AppSession& session, SavePrompt& prompt);
@@ -258,10 +260,13 @@ public:
     bool scene_probe(const std::string& panel_id, ScenePanelProbe* probe);
     // The scene panel that holds a drag, else the one under (x, y) in window points; "" for none.
     std::string scene_panel_at(float x, float y) const;
-    // Per-panel cursor and source readiness for the existing frame log.
+    // Per-panel cursor and source readiness for the existing frame log. `held` says that the panel kept its last
+    // body and published no new one. `marked_other_step` says that the panel marks its frame, kept or published,
+    // as one of another step than the step of the cursor.
     std::string source_frame_json() const;
     // Borrowed for the hidden driver's log of this draw only.
     const BlueprintRuntime* stroke_runtime() const;
+    bool audio_playing() const;
     // For the hidden app's input driver: a named rectangle of the page's own
     // ("page:browser"), in window points, as the last frame drew it.
     bool item_rect(const std::string& name, float rect[4]) const;

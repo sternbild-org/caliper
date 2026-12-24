@@ -611,7 +611,7 @@ void SideChat::applied(std::uint64_t seq, const std::string& command, const std:
 
 int SideChat::undoable_turn() const {
     // No second undo while one runs as a job.
-    if (!hooks_.top_step || undo_job_) return 0;
+    if (!hooks_.top_step || undo_.valid()) return 0;
     const auto top = hooks_.top_step();
     if (top.agent_turn.empty()) return 0;
     for (const auto& item : items_)
@@ -626,19 +626,10 @@ bool SideChat::undo_turn(int turn) {
         return item.kind == ChatItem::Kind::person && item.turn == turn;
     });
     if (top.agent_turn.empty() || prompt == items_.end() || prompt->history_turn != top.agent_turn ||
-        undo_job_)
+        undo_.valid())
         return false;
-    std::uint64_t job = 0;
-    if (const Error refused = hooks_.undo_step(top.id, &job)) {
-        notice("UNDO FAILED", refused);
-        return false;
-    }
-    if (job && hooks_.undo_end) {
-        undo_job_ = job;
-        undo_seqs_ = top.seqs;
-        return true;
-    }
-    mark_undone(top.seqs);
+    undo_ = hooks_.undo_step(top.id);
+    undo_seqs_ = top.seqs;
     return true;
 }
 
@@ -829,14 +820,12 @@ Error SideChat::answer_item(std::uint64_t serial, const std::string& option_id, 
 
 void SideChat::update() {
     finish_start();
-    if (undo_job_)
-        if (const auto end = hooks_.undo_end(undo_job_)) {
-            undo_job_ = 0;
-            // A failed undo leaves the items as they are, as a refusal does.
-            if (end->ok()) mark_undone(undo_seqs_);
-            else notice("UNDO FAILED", *end);
-            undo_seqs_.clear();
-        }
+    if (undo_.valid() && undo_.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
+        const auto result = undo_.get();
+        if (result.ok) mark_undone(undo_seqs_);
+        else notice("UNDO FAILED", result.error);
+        undo_seqs_.clear();
+    }
     if (client_ && state_ != ChatState::starting) {
         acp::AcpEvent e;
         for (int n = 0; n < 1024 && client_ && client_->poll(&e); ++n) on_event(e);

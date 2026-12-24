@@ -26,10 +26,18 @@
 #include <optional>
 #include <cstdint>
 #include <string>
+#include <string_view>
 
 namespace caliper_net { class ControlGate; class Json; }
 
 namespace caliper_api {
+
+// Only the local UI and an authenticated browser session have the UI origin.
+enum class CaptureContent { page, window };
+
+inline CaptureContent capture_content(std::string_view origin) {
+    return origin == "ui" ? CaptureContent::window : CaptureContent::page;
+}
 
 // The caller of a command, also carried through a deferred instrument launch.
 struct CommandSource {
@@ -47,6 +55,12 @@ struct CommandRequest : CommandSource {
     std::string name;          // the command's name, from the path
     std::string args;          // the body: JSON text whose value is an object, at most 1 MiB
     std::string preview;       // from X-Caliper-Preview: a stacked preview's id; "" for none
+    // The interface context of a control that the person changed in the
+    // browser window (api_server.h, THE COMMAND LAYER). The server takes it
+    // from the browser access token only.
+    std::string source_panel;
+    bool parameter_drag = false;
+    std::optional<std::string> control_attachment;
     // Only the stream hub can reserve a route to a viewer's producer (net/control_gate.h).
     std::shared_ptr<caliper_net::ControlGate> stream_control;
 };
@@ -64,6 +78,9 @@ public:
     // {"id", "ok", "error": {"code", "message", "where"[, "approval"]}}.
     // Called once, after ready() returned true.
     virtual std::string envelope() = 0;
+    // The number of the command in the order in which the session completed its commands
+    // (CommandResult::completed), after envelope(). Zero for none.
+    virtual std::uint64_t completed() const = 0;
 };
 
 // A result envelope that fails with `code`: {"id", "ok": false, "error":

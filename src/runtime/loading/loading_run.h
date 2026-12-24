@@ -32,6 +32,11 @@ class LoadingRun {
 public:
     explicit LoadingRun(caliper_builder::RunControl* run, std::optional<LoadSurface> instead = {})
         : run_(run), instead_(std::move(instead)), previous_(current_) { current_ = this; }
+    // A published page borrows the state for this draw. The enclosing desktop
+    // scope still owns the demo readout and the project guide.
+    explicit LoadingRun(const std::optional<caliper_builder::RunState>& state) : LoadingRun(nullptr) {
+        if (state) published_ = &*state;
+    }
     LoadingRun(caliper_builder::RunControl* run, const caliper_live::Attachment& attachment,
                bool mnist_project, bool mnist_attachment, bool starting_demo = false);
     ~LoadingRun() { current_ = previous_; }
@@ -46,7 +51,7 @@ public:
     static const LoadSurface* instead() { return current_ && current_->instead_ ? &*current_->instead_ : nullptr; }
 
     static const caliper_builder::RunState* snapshot() {
-        if (!current_ || !current_->run_) return nullptr;
+        if (!current_ || !current_->run_) return current_ ? current_->published_ : nullptr;
         auto* scope = desktop_frame();
         if (!scope || scope->run_ != current_->run_) scope = current_;
         if (!scope->state_) scope->state_ = scope->run_->state();
@@ -71,6 +76,7 @@ private:
     }
 
     caliper_builder::RunControl* run_;
+    const caliper_builder::RunState* published_ = nullptr;
     std::optional<LoadSurface> instead_;
     LoadingRun* previous_;
     std::optional<caliper_builder::RunState> state_;

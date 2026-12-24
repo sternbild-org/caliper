@@ -28,8 +28,9 @@ public:
     // Register the host placeholder even when the script does not draw.
     void observe(ImGuiContext& host, ImGuiWindow& child, ImVec2 content_origin);
 
-    // Mark a frame without a script and process popup dismissal before replay.
-    void collect_hold(ImGuiContext& host, ImGuiContext& piece);
+    // Process popup dismissal on a display frame without a script. All other input of the shown frame waits for
+    // the next script frame, and a press continues. release() ends a press when its content leaves the display.
+    void dismiss_popups(ImGuiContext& host, ImGuiContext& piece);
 
     // The display may inspect only accepted hit data while the producer draws.
     void collect_live(ImGuiContext& host, bool clipped);

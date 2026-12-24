@@ -19,6 +19,7 @@
 #include <core/session/values.h>
 
 #include <core/session/history.h>
+#include <core/session/page_snapshot.h>
 #include <core/blueprint/state.h>
 
 #include <algorithm>
@@ -34,40 +35,9 @@ namespace {
 using json = nlohmann::json;
 using blueprint::ControlKind;
 using blueprint::ControlTarget;
+using blueprint::same_value;
+using blueprint::state_value_form;
 using blueprint::StateType;
-
-// A whole number of a magnitude of at most 2^53 - 1, which a double and an
-// int64_t both keep exactly.
-bool integral(const json& v) {
-    if (v.is_number_unsigned()) return v.get<std::uint64_t>() <= 9007199254740991ULL;
-    if (v.is_number_integer()) {
-        const std::int64_t i = v.get<std::int64_t>();
-        return i >= -9007199254740991LL && i <= 9007199254740991LL;
-    }
-    if (!v.is_number_float()) return false;
-    const double d = v.get<double>();
-    return std::isfinite(d) && std::floor(d) == d && std::fabs(d) <= 9007199254740991.0;
-}
-
-// Two values are the same value: equal JSON, or equal numbers.
-bool same_value(const json& a, const json& b) {
-    if (a.is_number() && b.is_number()) return a.get<double>() == b.get<double>();
-    if (a.is_array() && b.is_array() && a.size() == b.size()) {
-        for (std::size_t i = 0; i < a.size(); ++i)
-            if (!same_value(a[i], b[i])) return false;
-        return true;
-    }
-    return a == b;
-}
-
-// A value in the form its state type keeps: an integer as an integer.
-json normalized(StateType type, const json& v) {
-    if (type == StateType::integer && integral(v)) return json(static_cast<std::int64_t>(v.get<double>()));
-    if (type == StateType::number && v.is_number()) return json(v.get<double>());
-    if (type == StateType::range && v.is_array() && v.size() == 2 && v[0].is_number() && v[1].is_number())
-        return json::array({v[0].get<double>(), v[1].get<double>()});
-    return v;
-}
 
 std::optional<ControlTarget> target_of(const blueprint::Control& c) { return blueprint::parse_control_target(c.bind); }
 
@@ -182,7 +152,48 @@ json pick_field(const PickFields& fields, const std::string& name) {
     return it == all.end() ? json() : *it;
 }
 
+json pair_field(const json& v, const std::optional<std::string>& field) {
+    if (!field) return v;
+    if (!v.is_array() || v.size() != 2) return nullptr;
+    if (*field == "lo") return v[0];
+    if (*field == "hi") return v[1];
+    return nullptr;
+}
+
+// A frame stores the resolved value of each control. The live store first follows
+// its state binding. Both paths use the same rules for fields and missing values.
+template <class ControlValue>
+json reference_value(const blueprint::Reference& ref, const CursorState& cursor,
+                     const std::map<std::string, json>& states, const std::map<std::string, PickFields>& picks,
+                     ControlValue control) {
+    switch (ref.kind) {
+        case blueprint::Reference::Kind::state: {
+            if (ref.target == blueprint::kCursorState) return cursor_field(cursor, ref.field.value_or("step"));
+            const auto v = states.find(ref.target);
+            return v == states.end() ? json() : pair_field(v->second, ref.field);
+        }
+        case blueprint::Reference::Kind::control: return pair_field(control(ref.target), ref.field);
+        case blueprint::Reference::Kind::selection: {
+            const auto p = picks.find(ref.target);
+            if (p == picks.end()) return nullptr;
+            if (ref.entity && p->second.entity != *ref.entity) return nullptr;
+            if (!ref.field) return pick_fields_json(p->second);
+            return pick_field(p->second, *ref.field);
+        }
+    }
+    return nullptr;
+}
+
 }  // namespace
+
+json frame_value(const PageFrame& frame, const blueprint::Reference& ref) { return frame_value(frame, ref, frame.states); }
+
+json frame_value(const PageFrame& frame, const blueprint::Reference& ref, const std::map<std::string, json>& states) {
+    return reference_value(ref, frame.cursor, states, frame.picks, [&](const std::string& id) {
+        const auto it = frame.controls.find(id);
+        return it == frame.controls.end() ? json() : it->second;
+    });
+}
 
 struct ValueStore::Impl {
     mutable std::mutex mutex;
@@ -244,32 +255,9 @@ struct ValueStore::Impl {
         return v->second;
     }
 
-    static json pair_field(const json& v, const std::optional<std::string>& field) {
-        if (!field) return v;
-        if (!v.is_array() || v.size() != 2) return nullptr;
-        if (*field == "lo") return v[0];
-        if (*field == "hi") return v[1];
-        return nullptr;
-    }
-
     // The value `ref` reads, without its default.
     json read(const blueprint::Reference& ref) const {
-        switch (ref.kind) {
-            case blueprint::Reference::Kind::state: {
-                if (ref.target == blueprint::kCursorState) return cursor_field(cursor, ref.field.value_or("step"));
-                const auto v = state_values.find(ref.target);
-                return v == state_values.end() ? json() : pair_field(v->second, ref.field);
-            }
-            case blueprint::Reference::Kind::control: return pair_field(control_now(ref.target), ref.field);
-            case blueprint::Reference::Kind::selection: {
-                const auto p = picks.find(ref.target);
-                if (p == picks.end()) return nullptr;
-                if (ref.entity && p->second.entity != *ref.entity) return nullptr;
-                if (!ref.field) return pick_fields_json(p->second);
-                return pick_field(p->second, *ref.field);
-            }
-        }
-        return nullptr;
+        return reference_value(ref, cursor, state_values, picks, [&](const std::string& id) { return control_now(id); });
     }
 
     // ---- writing ---------------------------------------------------------------
@@ -303,7 +291,7 @@ struct ValueStore::Impl {
     std::optional<Event> store_state(const std::string& id, const json& value, const std::string& writer,
                                      CommandOrigin origin, bool preview = false) {
         const blueprint::StateVar& s = states.at(id);
-        const json now = normalized(s.type, value);
+        const json now = state_value_form(s.type, value);
         const auto same = [&now](const json& v) { return same_value(v, now) && v.type() == now.type(); };
         json& slot = state_values[id];
         json previous = slot;
@@ -383,7 +371,7 @@ void ValueStore::reset(const blueprint::Blueprint& blueprint, std::uint64_t doc_
                 if (const auto before = old_stated.find(s.id); before != old_stated.end()) m.stated.insert(*before);
             }
         }
-        m.state_values[s.id] = normalized(s.type, v);
+        m.state_values[s.id] = state_value_form(s.type, v);
     }
     for (const auto& c : blueprint.controls) {
         m.controls.emplace(c.id, c);
@@ -487,7 +475,7 @@ Error ValueStore::set_control(const std::string& id, const nlohmann::json& value
         const auto st = m.control_states.find(id);
         if (st != m.control_states.end()) {
             const blueprint::StateVar& s = m.states.at(st->second);
-            fitted = normalized(s.type, s.type == StateType::integer && fitted.is_number()
+            fitted = state_value_form(s.type, s.type == StateType::integer && fitted.is_number()
                                             ? json(std::round(fitted.get<double>()))
                                             : fitted);
             const std::string why = blueprint::state_value_problem(s, fitted);
@@ -518,6 +506,105 @@ Error ValueStore::set_control(const std::string& id, const nlohmann::json& value
 nlohmann::json ValueStore::control_value(const std::string& id) const {
     std::lock_guard<std::mutex> lock(impl_->mutex);
     return impl_->control_now(id);
+}
+
+PickFields ui_pick_fields(const std::string& panel_id, const nlohmann::json& f) {
+    PickFields out;
+    out.entity = panel_id;
+    if (!f.is_object()) return out;
+    auto opt_int = [&](const char* k) -> std::optional<std::int64_t> {
+        const auto it = f.find(k);
+        if (it == f.end() || !it->is_number()) return std::nullopt;
+        const double d = it->get<double>();
+        if (!std::isfinite(d) || std::fabs(d) > 9007199254740991.0) return std::nullopt;
+        return static_cast<std::int64_t>(std::llround(d));
+    };
+    auto opt_num = [&](const char* k) -> std::optional<double> {
+        const auto it = f.find(k);
+        if (it == f.end() || !it->is_number()) return std::nullopt;
+        const double d = it->get<double>();
+        if (!std::isfinite(d)) return std::nullopt;
+        return d;
+    };
+    if (const auto it = f.find("entity"); it != f.end() && it->is_string()) out.entity = it->get<std::string>();
+    out.index = opt_int("index");
+    out.row_id = opt_int("row_id");
+    out.row = opt_int("row");
+    out.column = opt_int("column");
+    out.step = opt_int("step");
+    out.value = opt_num("value");
+    const auto x = opt_num("x");
+    const auto y = opt_num("y");
+    const auto z = opt_num("z");
+    if (x || y || z) out.position = std::array<double, 3>{x.value_or(0.0), y.value_or(0.0), z.value_or(0.0)};
+    if (const auto it = f.find("annotation"); it != f.end() && it->is_string())
+        out.annotation = it->get<std::string>();
+    if (const auto it = f.find("fields"); it != f.end() && it->is_object() && !it->empty()) {
+        for (auto fit = it->begin(); fit != it->end() && out.program_fields.size() < 32; ++fit) {
+            if (fit.value().is_number() && std::isfinite(fit.value().get<double>()))
+                out.program_fields.emplace_back(fit.key(), fit.value().get<double>());
+        }
+        if (!out.program_fields.empty()) out.program = out.entity.empty() ? panel_id : out.entity;
+    }
+    return out;
+}
+
+PickFields scene_pick_fields(const Event& pick) {
+    // The pick's fields: the event's `fields` when the panel gave them, else
+    // the keys of a live view's pick (entity, index, row_id, position).
+    const json& f = pick.fields.contains("fields") && pick.fields["fields"].is_object() ? pick.fields["fields"] : pick.fields;
+    PickFields out;
+    // A whole number of the pick, when it is a finite number of a magnitude
+    // of at most 2^53 - 1, so that the rounding is exact and defined.
+    auto integer = [&](const char* k) -> std::optional<std::int64_t> {
+        const auto it = f.find(k);
+        if (it == f.end() || !it->is_number()) return std::nullopt;
+        const double d = it->get<double>();
+        if (!std::isfinite(d) || std::fabs(d) > 9007199254740991.0) return std::nullopt;
+        return static_cast<std::int64_t>(std::llround(d));
+    };
+    auto number = [&](const char* k) -> std::optional<double> {
+        const auto it = f.find(k);
+        return it != f.end() && it->is_number() ? std::optional<double>(it->get<double>()) : std::nullopt;
+    };
+    if (auto it = f.find("entity"); it != f.end() && it->is_string()) out.entity = it->get<std::string>();
+    out.index = integer("index");
+    out.row_id = integer("row_id");
+    out.row = integer("row");
+    out.column = integer("column");
+    out.step = integer("step");
+    out.value = number("value");
+    if (auto x = number("x"), y = number("y"), z = number("z"); x && y && z) {
+        out.position = std::array<double, 3>{*x, *y, *z};
+    } else if (auto p = f.find("position"); p != f.end() && p->is_array() && p->size() == 3) {
+        bool ok = true;
+        for (const auto& v : *p) ok = ok && v.is_number();
+        if (ok) out.position = std::array<double, 3>{(*p)[0].get<double>(), (*p)[1].get<double>(), (*p)[2].get<double>()};
+    }
+    if (auto a = pick.fields.find("annotation"); a != pick.fields.end() && a->is_string()) out.annotation = a->get<std::string>();
+    // A program's pick (design/programmable-graphics.md, Picking): its id stands as the entity, so
+    // that a select may name the program, and the item map's fields keep their names.
+    if (auto pr = pick.fields.find("program"); pr != pick.fields.end() && pr->is_string()) {
+        out.program = pr->get<std::string>();
+        out.entity = *out.program;
+        if (auto it = pick.fields.find("item"); it != pick.fields.end() && it->is_number_integer() &&
+                                                 it->get<std::int64_t>() >= 0 && it->get<std::int64_t>() <= 0xffffffffll)
+            out.item = static_cast<std::int64_t>(it->get<std::uint64_t>());
+        if (auto st = pick.fields.find("step"); st != pick.fields.end() && st->is_number_integer())
+            out.step = st->get<std::int64_t>();
+        out.index.reset();
+        if (auto ix = pick.fields.find("index"); ix != pick.fields.end() && ix->is_array() && ix->size() == 4) {
+            std::array<std::int64_t, 4> t{-1, -1, -1, -1};
+            for (std::size_t k = 0; k < 4; ++k)
+                if ((*ix)[k].is_number_integer()) t[k] = (*ix)[k].get<std::int64_t>();
+            out.tensor_index = t;
+        }
+        if (f.is_object())
+            for (auto it = f.begin(); it != f.end() && out.program_fields.size() < 64; ++it)
+                if (it.value().is_number() && std::isfinite(it.value().get<double>()))
+                    out.program_fields.emplace_back(it.key(), it.value().get<double>());
+    }
+    return out;
 }
 
 void ValueStore::record_pick(const std::string& panel, const PickFields& fields, CommandOrigin origin,

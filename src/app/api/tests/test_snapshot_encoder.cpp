@@ -41,7 +41,7 @@ struct Gate {
 class HeldResult final : public DeferredResult {
 public:
     HeldResult(Gate& gate, int n) : gate_(gate), n_(n) {}
-    json write() const override {
+    json write(caliper_builder::Error&) const override {
         std::unique_lock<std::mutex> lock(gate_.m);
         ++gate_.started;
         gate_.cv.notify_all();
@@ -73,6 +73,28 @@ json answer(PendingCommand& p) {
 }
 
 }  // namespace
+
+TEST_CASE("capture barriers from one browser retain their own images") {
+    Gate gate;
+    SnapshotEncoder encoder;
+    caliper_builder::CommandInvocation invocation;
+    invocation.client = "browser";
+    invocation.connection = "page";
+    invocation.name = "capture.frame";
+    auto capture = [&](int n) {
+        invocation.id = std::to_string(n);
+        return request(encoder, caliper_api::snapshot_slot(invocation), invocation.id,
+                       std::make_shared<HeldResult>(gate, n));
+    };
+    auto a = capture(1);
+    gate.wait_started(1);
+    auto b = capture(2);
+    auto c = capture(3);
+    gate.release();
+    CHECK(answer(*a)["result"]["n"] == 1);
+    CHECK(answer(*b)["result"]["n"] == 2);
+    CHECK(answer(*c)["result"]["n"] == 3);
+}
 
 TEST_CASE("snapshot encoder: one write runs for each session, and a newer result replaces the waiting one") {
     Gate gate;

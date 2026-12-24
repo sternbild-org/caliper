@@ -215,6 +215,12 @@ struct CommandInvocation {
     // A local file action can open its copy only while the original document
     // is still open. Zero expects an empty workspace. Never serialized.
     std::optional<std::uint64_t> expected_document;
+    // An Undo button for a specific change names the step it showed.
+    std::optional<std::uint64_t> expected_history_step;
+    // A local caller can cancel a queued edit before it knows the step number.
+    std::string expected_history_group;
+    // Local request from the inline widget. Never read from the wire.
+    bool preview_in_window = false;
     // A desktop tab switch belongs to the page that asked for it. Home
     // releases the choice before a queued open can replace the document.
     // Never serialized.
@@ -227,6 +233,9 @@ struct CommandInvocation {
 
     // A local slider streams intermediate values. Release commits the edit once.
     bool parameter_drag = false;
+    // The number that a window gave its own command, for BlueprintRuntime::note_command_answer(). Zero for
+    // none. Never serialized.
+    std::uint64_t window_command = 0;
 
     // A browser also uses the UI origin, but its connection has an identity.
     bool local_window() const {
@@ -268,23 +277,35 @@ struct CommandInvocationParse {
 CommandInvocationParse command_invocation_from_json(const nlohmann::json& value);
 
 // A result that its handler hands over as an immutable object, to be written as JSON later and off
-// the frame thread by whoever needs its text (page.snapshot, whose answer holds the whole state of
-// the browser's instrument page). write() may run on any thread, more than once, and touches only
-// the object itself, never the session.
+// the frame thread. The writer owns the page data or the captured pixels. It can run more than
+// once, on any thread, and never touches the session. An encode error belongs to this request.
 class DeferredResult {
 public:
     virtual ~DeferredResult() = default;
-    virtual nlohmann::json write() const = 0;
+    virtual nlohmann::json write(Error& error) const = 0;
+    // An event page can append the shared text of each completed job.
+    virtual std::string write_text(Error& error) const;
+    // A follow can wait for another publication. A shared encoder tests readiness before it
+    // takes a slot. If the visible version did not change, try_write releases that slot again.
+    virtual bool ready() const { return true; }
+    virtual std::optional<nlohmann::json> try_write(Error& error) const { return write(error); }
+    virtual void cancel() const {}   // Interrupt a blocking write on a disconnected socket.
 };
 
 struct CommandResult {
     std::string id;
     bool ok = false;
-    nlohmann::json result = nlohmann::json::object();  // when ok
+    // The job record and each follower hold the same immutable value.
+    const nlohmann::json& result() const;
+    const std::string& result_text() const;   // The transport encodes a job result once.
     Error error;                                       // when not ok
     std::string approval;                              // with command.needs_approval
     // When ok: the result to write in place of `result` (command_result_to_json()), or null.
     std::shared_ptr<const DeferredResult> deferred;
+    // The queue counts each command that it completes, but not a read. A frame includes this command when
+    // FrameSnapshot::completed is not smaller. Zero for a read and for a command that did not reach the queue.
+    // Caliper API gives it in the response header X-Caliper-Completed, never in the envelope.
+    std::uint64_t completed = 0;
 
     static CommandResult success(std::string id, nlohmann::json result);
     static CommandResult failure(std::string id, Error error);
@@ -292,12 +313,17 @@ struct CommandResult {
     // job. `error.job` is that job: the caller follows its end event and
     // submits the command again.
     static CommandResult busy(std::string id, std::uint64_t holder, Resource resource);
+
+private:
+    struct Payload;
+    std::shared_ptr<const Payload> payload_;
 };
 
 // {"id", "ok", "result"} or {"id", "ok", "error"}; a deferred result is written here.
 nlohmann::json command_result_to_json(const CommandResult& result);
+std::string command_result_text(const CommandResult& result);
 // The result's value: its deferred result written, else `result`.
-nlohmann::json command_result_value(const CommandResult& result);
+nlohmann::json command_result_value(const CommandResult& result, Error* error = nullptr);
 
 struct CommandResultParse {
     CommandResult result;

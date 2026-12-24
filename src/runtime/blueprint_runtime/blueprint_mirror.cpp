@@ -5,9 +5,9 @@
 #include "core/names_gen.h"
 
 #include <core/blueprint/format.h>
+#include <core/session/shown_panel.h>
 
 #include <algorithm>
-#include <functional>
 #include <utility>
 
 namespace caliper_host {
@@ -20,26 +20,25 @@ namespace {
 
 class MirrorHistory;
 
-// A retained evaluation can replace the value at a held step without changing
-// the source generation. Mix only the evaluation bindings this panel received.
-std::uint64_t display_generation(const cb::PanelData& panel) {
-    std::uint64_t generation = panel.generation;
-    std::size_t binding = 0;
-    const auto mix = [&](std::uint64_t value) {
-        generation ^= value + 0x9e3779b97f4a7c15ull + (generation << 6) + (generation >> 2);
-    };
-    const auto evaluation = [&](const auto& source) {
-        ++binding;
-        if (source.evaluation_id.empty() && source.parent_evaluation.empty()) return;
-        mix(binding);
-        mix(std::hash<std::string>{}(source.evaluation_id));
-        mix(std::hash<std::string>{}(source.parent_evaluation));
-    };
-    for (const auto& source : panel.sources) evaluation(source);
-    for (const auto& slot : panel.slots) evaluation(slot);
-    for (const auto& entity : panel.entities)
-        for (const auto& slot : entity.slots) evaluation(slot);
-    return generation;
+// Decoding gives every panel a new address. Keep the previous payload when
+// the catalog and the bindings still identify it. The phase, wait, options
+// and notice always come from the new publication.
+std::shared_ptr<const cb::PageFrame> decoded_frame(const cb::PageFrame& frame, const cb::PageFrame* previous) {
+    auto next = std::make_shared<cb::PageFrame>(frame);
+    if (!previous || previous->catalog_revision != frame.catalog_revision) return next;
+    for (auto& panel : next->shown) {
+        if (!panel || !panel->data()) continue;
+        const auto* old = cb::shown_panel(*previous, panel->panel());
+        if (!old || !old->data() || old->data()->error || panel->data()->error ||
+            display_generation(*old->data()) != display_generation(*panel->data())) continue;
+        for (auto& resolved : next->panels)
+            if (resolved == panel->data()) resolved = old->data();
+        auto value = panel->wait()
+                         ? cb::ShownPanel::held(old->data(), panel->options(), panel->notice(), *panel->wait())
+                         : cb::ShownPanel::settled(old->data(), panel->options(), panel->notice());
+        panel = std::make_shared<const cb::ShownPanel>(std::move(value));
+    }
+    return next;
 }
 
 // Each panel's data from the last frame. A panel that no frame gave yet waits, as a session's panel
@@ -213,14 +212,16 @@ private:
 
 bool MirrorPanels::frame_held() const { return history_.frame_held(); }
 
-// The app's run as the snapshot shows it. The page sends no command to the app, so every request is
-// refused, and the controls bound to the run show that they cannot act here, in the words of the page
-// that this one replaces.
+// The app's run as the snapshot shows it. A control sends its command to the app through the page's
+// host (blueprint_live_host.h), never through this run control, so every request is refused. In a page
+// that is not the person's own window, the controls bound to the run show that they cannot act here,
+// in the words of the page that this one replaces.
 class MirrorRun final : public cb::RunControl {
 public:
+    bool person = false;
     cb::RunState state() override {
         cb::RunState s = state_.value_or(cb::RunState{});
-        if (s.attached) {
+        if (s.attached && !person) {
             s.control = false;
             s.why_not = std::string(caliper_names::kProductWebTitle) + " only reads: use " +
                         std::string(caliper_names::kProductAppTitle) + " to change this control.";
@@ -231,13 +232,17 @@ public:
     cb::Error run_action(const std::string&) override { return refused(); }
     cb::Error pause(cb::RunPauseOp, std::int64_t) override { return refused(); }
     nlohmann::json progress_state() override { return progress_; }
+    // The attachment of the run that the frame shows (PageFrame::run_attachment).
+    std::string control_session() const override { return attachment_; }
 
     void set(const cb::PageFrame& f) {
         state_ = f.run_state;
+        attachment_ = f.run_attachment;
         progress_ = f.progress;
     }
     void clear() {
         state_.reset();
+        attachment_.clear();
         progress_ = nullptr;
     }
 
@@ -246,6 +251,7 @@ private:
         return cb::Error(caliper_codes::kCommandNotAvailable, "The browser page shows the run; the app controls it.", "");
     }
     std::optional<cb::RunState> state_;
+    std::string attachment_;
     nlohmann::json progress_;
 };
 
@@ -274,6 +280,7 @@ BlueprintPanelSource& BlueprintMirror::panels() { return parts_->panels; }
 cb::StepHistorySource& BlueprintMirror::history() { return parts_->history; }
 cb::RunControl& BlueprintMirror::run() { return parts_->run; }
 cb::EventSink& BlueprintMirror::events() { return parts_->events; }
+void BlueprintMirror::set_person_window(bool person) { parts_->run.person = person; }
 std::optional<std::int64_t> BlueprintMirror::page_step() const { return parts_->history.page_step(); }
 bool BlueprintMirror::page_live() const { return parts_->history.page_live(); }
 
@@ -326,7 +333,9 @@ BlueprintMirror::Applied BlueprintMirror::apply(const cb::PageSnapshot& s, bool 
                 });
             out.drop_override = reset_cursor && (s.frame->page_step || s.frame->page_live);
             out.pending |= out.drop_override;
-            if ((workspace_changed || run_changed) && blueprint_ && s.open_in_app && s.frame->load_state != "failed" &&
+            // Older hosts send only resolved data. A published page already states each phase.
+            if (s.frame->shown.empty() && (workspace_changed || run_changed) && blueprint_ && s.open_in_app &&
+                s.frame->load_state != "failed" &&
                 s.frame->load_state != "exited" && s.frame->load_state != "stopped") {
                 out.pending |= std::any_of(s.frame->panels.begin(), s.frame->panels.end(), [](const auto& data) {
                     if (!data) return false;
@@ -363,6 +372,7 @@ BlueprintMirror::Applied BlueprintMirror::apply(const cb::PageSnapshot& s, bool 
         out.blueprint = true;
     }
     if (out.scope || out.blueprint) {
+        frame_ = {};
         // An open instrument and its saved copy can have identical blueprint text.
         // Give each a separate document so that omitted values start at their defaults.
         if (blueprint_) values_.reset(*blueprint_, ++document_id_);
@@ -388,16 +398,31 @@ BlueprintMirror::Applied BlueprintMirror::apply(const cb::PageSnapshot& s, bool 
     }
     if (!s.frame) return out;
     const cb::PageFrame& f = *s.frame;
-    if (reset_cursor) parts_->history.clear_override();
+    if (blueprint_) {
+        if (!frame_.blueprint || frame_.blueprint->version != blueprint_version_) {
+            auto page = std::make_shared<cb::PageBlueprint>();
+            page->document = document_id_;
+            page->instrument = instrument_;
+            page->version = blueprint_version_;
+            page->blueprint = std::make_shared<const blueprint::Blueprint>(*blueprint_);
+            page->resolved = *blueprint_;
+            frame_.blueprint = std::move(page);
+            frame_.page.reset();
+        }
+        frame_.page = decoded_frame(f, frame_.page.get());
+        frame_.frame_version = s.frame_version;
+        ++frame_.sequence;
+    }
+    if (reset_cursor || parts_->run.person) parts_->history.clear_override();
     if (!f.workspace_generation.empty()) workspace_generation_ = f.workspace_generation;
-    note_local_changes();
+    if (!parts_->run.person) note_local_changes();
     parts_->panels.set(f);
     parts_->history.set(f, same_run_tab);
     parts_->run.set(f);
     notices_ = f.notices;
     load_state_ = f.load_state == "restart_failed" ? "failed" : f.load_state;
     load_shaders_ = f.load_shaders;
-    // The app's values, except those the person changed here: a pick first, since its `select`
+    // Preserve the local values of a viewer. Apply a pick first, because its `select`
     // writes a state, then the states and the controls, each only when it differs.
     const auto local = [this](cb::InputKey::Kind kind, const std::string& id) { return local_.count({kind, id}) != 0; };
     for (const blueprint::Panel& p : blueprint_->panels) {
