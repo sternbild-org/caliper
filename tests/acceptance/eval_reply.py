@@ -201,12 +201,7 @@ def main(args) -> dict:
     work.mkdir(parents=True)
     captures = Path(args.capture_dir).resolve()
     captures.mkdir(parents=True, exist_ok=True)
-    # An offline run places uv's own CPython 3.12 in the app's runtime Python folder before the first-launch
-    # setup, which then finds it instead of downloading it. The report records which way the setup went.
     args.app, args.mcp = staged_app(args, work)
-    runtime_python = ("placed before setup (offline run)" if (work / "data" / "python").is_dir()
-                      else "installed by the first-launch setup")
-    print(f"runtime Python: {runtime_python}", flush=True)
     replies = []
     with stock_session(args, work, captures) as (s, run, _):
         rid = run["id"]
@@ -237,8 +232,8 @@ def main(args) -> dict:
                            lambda: (lambda r: r if r["state"] == "finished" else None)(s.runs()[rid]))
         for tag, kind in ((5, "occlude"), (6, "affine")):
             replies.append(check_reply(s, kind, tag, finished["step"], conv1)[0])
-        results = {"run": rid, "runtime_python": runtime_python, "paused_step": paused_step,
-                   "finished_step": finished.get("step"), "replies": replies, "keyed": keyed}
+        results = {"run": rid, "paused_step": paused_step, "finished_step": finished["step"],
+                   "replies": replies, "keyed": keyed}
         (captures / "results.json").write_text(json.dumps(results, indent=2))
         return results
 
