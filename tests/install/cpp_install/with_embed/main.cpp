@@ -1,10 +1,8 @@
 #include <caliper/embed.hpp>
 #include <caliper/services/metrics_v1.h>
 
-#include <chrono>
 #include <iostream>
 #include <string>
-#include <thread>
 #include <vector>
 
 int main(int argc, char** argv) {
@@ -45,7 +43,9 @@ int main(int argc, char** argv) {
         std::cerr << "sess.show failed\n";
         return 1;
     }
-    if (!sess.series(2.0, "loss") || !sess.series(1.0, "loss") || !sess.series(0.5, "loss")) {
+    std::vector<float> loss = {2.0f, 1.0f, 0.5f};
+    for (float value : loss) {
+        if (sess.series(value, "loss")) continue;
         std::cerr << "sess.series failed\n";
         return 1;
     }
@@ -79,21 +79,15 @@ int main(int argc, char** argv) {
         return 1;
     }
 
-    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
-    bool arrived = false;
-    while (std::chrono::steady_clock::now() < deadline) {
+    // The sender publishes one heatmap and all samples before the core attaches.
+    std::vector<float> received;
+    do {
         core.frame();
-        const auto loss_vals = core.live_view_values("loss");
-        const auto hm_info = core.live_view_info("hm");
-        if (core.live_view_count() >= 2 && loss_vals.size() >= 3u && hm_info.has_value() &&
-            hm_info->width == hm_w && hm_info->height == hm_h) {
-            arrived = true;
-            break;
-        }
-        std::this_thread::sleep_for(std::chrono::milliseconds(10));
-    }
-    if (!arrived) {
-        std::cerr << "timed out waiting for streamed heatmap and series views\n";
+        received = core.live_view_values("loss");
+    } while (core.live_view_count() < 2 || received.size() < loss.size());
+    const auto info = core.live_view_info("hm");
+    if (!info || info->width != hm_w || info->height != hm_h || received != loss) {
+        std::cerr << "received different heatmap dimensions or series values\n";
         core.detach();
         sess.close();
         return 1;
@@ -104,15 +98,14 @@ int main(int argc, char** argv) {
         sess.close();
         return 1;
     }
-    std::vector<float> loss_vec = {2.0f, 1.0f, 0.5f};
-    if (!core.show_series("loss", caliper::TensorView::from_vector(loss_vec))) {
+    if (!core.show_series("loss", caliper::TensorView::from_vector(loss))) {
         std::cerr << "core.show_series failed: " << core.last_error() << "\n";
         sess.close();
         return 1;
     }
 #endif
 
-    if (!core.render_png(out_png, 3)) {
+    if (!core.render_png(out_png, 1)) {
         std::cerr << "core.render_png failed: " << core.last_error() << "\n";
 #if defined(__APPLE__)
         core.detach();

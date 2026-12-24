@@ -410,6 +410,12 @@ public:
     // sends each one to its command path and gives the result to note_command_result() with the id of
     // the control (source_panel), so that the control can show a refusal.
     std::vector<caliper_builder::CommandInvocation> take_control_commands();
+    // The window keeps what its own commands asked for until a frame includes them (asked_values.h). The host
+    // gives the number of each frame that it shows (FrameSnapshot::completed) before the draw, and the answer
+    // of each command that has a window_command. Null: no answer came, or the host dropped the command.
+    void frame_includes(std::uint64_t completed);
+    void note_command_answer(const std::string& panel_id, std::uint64_t command,
+                             const caliper_builder::CommandResult* answer);
     // The session's values and kept steps (design/instrument-interface.md),
     // which the controls, the shortcuts, the transport and the annotations
     // read. Either may be null; neither is owned.
@@ -537,6 +543,8 @@ public:
     // the scope changes. While it is covered the page shows one loading surface for the instrument;
     // once it is open, a panel that enters Loading shows its own surface and the others keep theirs.
     bool page_covered() const;
+    // Whether a visible panel of the published page has no complete data yet. The page does not open during this wait.
+    bool waiting_for_sources() const;
     // The notice that the panel's title strip showed at its last draw, as drawn; empty when none.
     std::string panel_notice(const std::string& panel_id) const;
 #ifndef __EMSCRIPTEN__
@@ -580,9 +588,11 @@ public:
     // The result of a command that a piece or a control of `panel_id` sent, on the frame thread: a refusal
     // shows as the panel's notice, or as the tooltip in which a disabled control gives its reason, until a
     // later command of that panel succeeds, the blueprint closes or the run changes;
-    // command.needs_approval changes nothing.
+    // command.needs_approval changes nothing. A piece can write a value in each draw, thus a successful
+    // `piece_write` (a command that has a window_command) ends only a refusal of the same command.
     void note_command_result(const std::string& panel_id, const std::string& command,
-                             const caliper_builder::CommandResult& result, std::uint64_t generation);
+                             const caliper_builder::CommandResult& result, std::uint64_t generation,
+                             bool piece_write = false);
     // The command and error behind each panel's command notice, including linked watch problems.
     // page.snapshot carries these refusals from the frame thread to Caliper Web.
     std::map<std::string, std::pair<std::string, caliper_builder::Error>> command_refusals() const;

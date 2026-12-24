@@ -778,7 +778,7 @@ TEST_CASE("live/net: an orderly hub restart waits for a new producer") {
     std::string no_gpu;
     CoreGuard guard{net_core(64, 64, &no_gpu)};
     auto* core = guard.core;
-    REQUIRE_MESSAGE(core, no_gpu);
+    if (!core) CALIPER_SKIP_NO_GPU("no offscreen canvas: " << no_gpu);
     FakeProducer producer;
     caliper_alive::AliveHost host;
     caliper_alive::AliveHostFrameInput in;
@@ -874,7 +874,7 @@ TEST_CASE("live/net: the run bar and the status bar show the newest step of the 
             caliper_host::core_destroy_ui_context();
         }
     } offscreen;
-    REQUIRE_MESSAGE(offscreen.ok, offscreen.why);
+    if (!offscreen.ok) CALIPER_SKIP_NO_GPU("no offscreen canvas: " << offscreen.why);
 
     FakeProducer producer;
     producer.script31 = true;

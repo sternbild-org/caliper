@@ -32,10 +32,8 @@ public:
     explicit FakeConnection(int fd, const std::atomic<bool>* stopping) : fd_(fd), stopping_(stopping) {}
     // Writes all of `bytes`; false when the peer has gone.
     bool write(const std::string& bytes);
-    // Waits, returning early when the server stops.
-    void sleep_ms(int ms);
-    // True when the client has closed its end (checked without blocking).
-    bool peer_closed();
+    // A stream can send its next chunk when its interval ends. A silent peer waits for EOF.
+    bool wait_closed(int interval_ms = -1);
 
 private:
     int fd_;

@@ -70,6 +70,19 @@ std::string number_text(double d) {
     return j.dump();
 }
 
+// A whole number of a magnitude of at most 2^53 - 1, which a double and an
+// int64_t both keep exactly.
+bool integral(const nlohmann::json& v) {
+    if (v.is_number_unsigned()) return v.get<std::uint64_t>() <= 9007199254740991ULL;
+    if (v.is_number_integer()) {
+        const std::int64_t i = v.get<std::int64_t>();
+        return i >= -9007199254740991LL && i <= 9007199254740991LL;
+    }
+    if (!v.is_number_float()) return false;
+    const double d = v.get<double>();
+    return std::isfinite(d) && std::floor(d) == d && std::fabs(d) <= 9007199254740991.0;
+}
+
 std::string bounds_problem(const StateVar& s, double d) {
     if (s.min && d < *s.min) return "is below the minimum " + number_text(*s.min);
     if (s.max && d > *s.max) return "is above the maximum " + number_text(*s.max);
@@ -113,6 +126,24 @@ std::string state_value_problem(const StateVar& s, const nlohmann::json& v) {
             return {};
     }
     return {};
+}
+
+nlohmann::json state_value_form(StateType type, const nlohmann::json& v) {
+    if (type == StateType::integer && integral(v)) return static_cast<std::int64_t>(v.get<double>());
+    if (type == StateType::number && v.is_number()) return v.get<double>();
+    if (type == StateType::range && v.is_array() && v.size() == 2 && v[0].is_number() && v[1].is_number())
+        return nlohmann::json::array({v[0].get<double>(), v[1].get<double>()});
+    return v;
+}
+
+bool same_value(const nlohmann::json& a, const nlohmann::json& b) {
+    if (a.is_number() && b.is_number()) return a.get<double>() == b.get<double>();
+    if (a.is_array() && b.is_array() && a.size() == b.size()) {
+        for (std::size_t i = 0; i < a.size(); ++i)
+            if (!same_value(a[i], b[i])) return false;
+        return true;
+    }
+    return a == b;
 }
 
 }  // namespace caliper_builder::blueprint

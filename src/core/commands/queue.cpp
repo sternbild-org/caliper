@@ -303,6 +303,8 @@ std::size_t CommandQueue::drain(std::size_t max) {
             // A replacement card still needs consent. Only an accepted job
             // can replace a local subscriber's receipt with its end.
             const auto control = item.invocation.stream_control;
+            const auto* descriptor = item.kind == Kind::invoke ? find_command_descriptor(item.invocation.name) : nullptr;
+            const bool read = descriptor && descriptor->effect == CommandEffect::read;
             auto result = item.kind == Kind::approve ? registry_.dispatch_approval(item.approval, item.reissue)
                                                      : registry_.dispatch(std::move(item.invocation));
             for (auto& edit : item.edits) {
@@ -323,6 +325,7 @@ std::size_t CommandQueue::drain(std::size_t max) {
                 }
                 break;
             }
+            if (!read) result.completed = ++completed_;
             end_stream_control(control, result);
             if (item.follow && result.ok && result.result().contains("job"))
                 followers_.emplace(result.result().at("job").get<std::uint64_t>(), std::move(item.promise));

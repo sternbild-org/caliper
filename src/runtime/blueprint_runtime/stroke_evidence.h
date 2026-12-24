@@ -76,7 +76,6 @@ private:
     caliper_builder::CursorState cursor() const;
     std::optional<caliper_builder::RetainedEvaluation> read(const std::string& id, std::int64_t step,
                                                             caliper_builder::DataSources* sources) const;
-    std::uint64_t target_version(const caliper_builder::ValueStore* store) const;
     using Ring = std::map<std::int64_t, caliper_builder::TensorData>;
     Ring parents_, children_;
     caliper_builder::AcceptedEvaluations baseline_;
@@ -115,8 +114,9 @@ public:
                int square, bool writable, bool pad_stopped, bool evidence_stopped, float dt);
     void prepare(caliper_ui::UiFrameInput& input, bool previous,
                  const caliper_builder::ValueStore* store = nullptr) const;
+    // `target` is the target class of the window in this draw, for a page that has no value store.
     void intake(const caliper_ui::UiFrameInput& input, caliper_ui::UiPanelDrawOutput& out, int stamp,
-                const caliper_builder::ValueStore* store = nullptr);
+                const caliper_builder::ValueStore* store = nullptr, std::optional<int> target = {});
     void accept_input(bool followed);
     void fail(const std::string& panel);
     std::optional<Request> submit(const std::string& panel);

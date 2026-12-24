@@ -20,6 +20,7 @@
 #include <deque>
 #include <functional>
 #include <future>
+#include <mutex>
 #include <set>
 #include <thread>
 
@@ -1638,21 +1639,22 @@ TEST_CASE("session recovery reports damaged checkpoints and keeps valid work") {
     SUBCASE("a compacted blueprint group survives a restart") {
         SessionOptions options;
         options.registry.history.max_merged = 1;  // Make two grouped edits exceed the keyed merge limit.
+        std::promise<void> first_write;
+        std::once_flag first_only;
+        options.before_checkpoint_publish = [&] {
+            std::call_once(first_only, [&] { first_write.set_value(); });
+        };
         f.reopen(options);
         const auto before = f.s->open_blueprint()->text;
         ok(*f.s, "source.add", {{"id", "one"}, {"sql", "SELECT 1"}}, kUi, "sources");
         const auto first = f.s->registry().history_snapshot();
-        const auto manifest = f.ws + "/session/state.json";
-        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(20);  // Hang guard.
-        while (json::parse(read_text(manifest)).at("undo").back().at("group") != "sources") {
-            REQUIRE(std::chrono::steady_clock::now() < deadline);
-            std::this_thread::sleep_for(std::chrono::milliseconds(10));
-        }
+        // The writer took the first group. The next edit cannot replace that pending request.
+        first_write.get_future().get();
         ok(*f.s, "source.add", {{"id", "two"}, {"sql", "SELECT 2"}}, kUi, "sources");
         CHECK(first.undo_stack().back().count() == 1);
         const auto after = f.s->open_blueprint()->text;
         const auto bytes = f.s->registry().history_snapshot().bytes();
-        f.reopen(options);
+        f.reopen();
         const auto restored = f.s->registry().history_snapshot();
         REQUIRE(restored.can_undo());
         CHECK(restored.undo_stack().back().records.size() == 1);
@@ -1669,7 +1671,7 @@ TEST_CASE("session recovery reports damaged checkpoints and keeps valid work") {
         SessionOptions options;
         options.before_checkpoint_publish = [&] {
             reached.set_value();
-            gate.wait_for(std::chrono::seconds(20));  // hang guard
+            gate.wait();
         };
         f.s.reset();
         f.s = open_session(f.ws, options);
@@ -1679,7 +1681,7 @@ TEST_CASE("session recovery reports damaged checkpoints and keeps valid work") {
         add.args = {{"id", "rows"}, {"sql", "SELECT 1"}};
         auto reply = f.s->queue().submit(add);
         CHECK(f.s->queue().drain() == 1);
-        CHECK(reached.get_future().wait_for(std::chrono::seconds(20)) == std::future_status::ready);
+        reached.get_future().get();
         CHECK(reply.wait_for(std::chrono::seconds(0)) == std::future_status::ready);
         CHECK(f.s->open_blueprint()->blueprint.find_source("rows") != nullptr);
         release.set_value();
@@ -1700,17 +1702,13 @@ TEST_CASE("session recovery reports damaged checkpoints and keeps valid work") {
         fs::create_directory(manifest);
         const json args = {{"text", "caliper_blueprint = 4\n[instrument]\ntitle = 'Retry'\n"}};
         ok(*f.s, "blueprint.set_text", args);
-        REQUIRE(reported.wait_for(std::chrono::seconds(20)) == std::future_status::ready);
         CHECK(reported.get().code == caliper_codes::kSessionStateWrite);
         CHECK(f.s->open_blueprint()->text.find("Retry") != std::string::npos);
         fs::remove(manifest);
         fs::rename(previous, manifest);
         ok(*f.s, "blueprint.set_text", args);  // The identical edit must retry the failed write.
-        const auto end = std::chrono::steady_clock::now() + std::chrono::seconds(20);
-        while (json::parse(read_text(manifest.string())).at("undo").size() != 2) {
-            REQUIRE(std::chrono::steady_clock::now() < end);
-            std::this_thread::sleep_for(std::chrono::milliseconds(10));
-        }
+        f.s.reset();  // Join the writer before inspecting its last publication.
+        CHECK(json::parse(read_text(manifest.string())).at("undo").size() == 2);
         f.reopen();
         CHECK(f.s->open_blueprint()->text.find("Retry") != std::string::npos);
         return;

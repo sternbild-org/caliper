@@ -35,40 +35,9 @@ namespace {
 using json = nlohmann::json;
 using blueprint::ControlKind;
 using blueprint::ControlTarget;
+using blueprint::same_value;
+using blueprint::state_value_form;
 using blueprint::StateType;
-
-// A whole number of a magnitude of at most 2^53 - 1, which a double and an
-// int64_t both keep exactly.
-bool integral(const json& v) {
-    if (v.is_number_unsigned()) return v.get<std::uint64_t>() <= 9007199254740991ULL;
-    if (v.is_number_integer()) {
-        const std::int64_t i = v.get<std::int64_t>();
-        return i >= -9007199254740991LL && i <= 9007199254740991LL;
-    }
-    if (!v.is_number_float()) return false;
-    const double d = v.get<double>();
-    return std::isfinite(d) && std::floor(d) == d && std::fabs(d) <= 9007199254740991.0;
-}
-
-// Two values are the same value: equal JSON, or equal numbers.
-bool same_value(const json& a, const json& b) {
-    if (a.is_number() && b.is_number()) return a.get<double>() == b.get<double>();
-    if (a.is_array() && b.is_array() && a.size() == b.size()) {
-        for (std::size_t i = 0; i < a.size(); ++i)
-            if (!same_value(a[i], b[i])) return false;
-        return true;
-    }
-    return a == b;
-}
-
-// A value in the form its state type keeps: an integer as an integer.
-json normalized(StateType type, const json& v) {
-    if (type == StateType::integer && integral(v)) return json(static_cast<std::int64_t>(v.get<double>()));
-    if (type == StateType::number && v.is_number()) return json(v.get<double>());
-    if (type == StateType::range && v.is_array() && v.size() == 2 && v[0].is_number() && v[1].is_number())
-        return json::array({v[0].get<double>(), v[1].get<double>()});
-    return v;
-}
 
 std::optional<ControlTarget> target_of(const blueprint::Control& c) { return blueprint::parse_control_target(c.bind); }
 
@@ -217,8 +186,10 @@ json reference_value(const blueprint::Reference& ref, const CursorState& cursor,
 
 }  // namespace
 
-json frame_value(const PageFrame& frame, const blueprint::Reference& ref) {
-    return reference_value(ref, frame.cursor, frame.states, frame.picks, [&](const std::string& id) {
+json frame_value(const PageFrame& frame, const blueprint::Reference& ref) { return frame_value(frame, ref, frame.states); }
+
+json frame_value(const PageFrame& frame, const blueprint::Reference& ref, const std::map<std::string, json>& states) {
+    return reference_value(ref, frame.cursor, states, frame.picks, [&](const std::string& id) {
         const auto it = frame.controls.find(id);
         return it == frame.controls.end() ? json() : it->second;
     });
@@ -320,7 +291,7 @@ struct ValueStore::Impl {
     std::optional<Event> store_state(const std::string& id, const json& value, const std::string& writer,
                                      CommandOrigin origin, bool preview = false) {
         const blueprint::StateVar& s = states.at(id);
-        const json now = normalized(s.type, value);
+        const json now = state_value_form(s.type, value);
         const auto same = [&now](const json& v) { return same_value(v, now) && v.type() == now.type(); };
         json& slot = state_values[id];
         json previous = slot;
@@ -400,7 +371,7 @@ void ValueStore::reset(const blueprint::Blueprint& blueprint, std::uint64_t doc_
                 if (const auto before = old_stated.find(s.id); before != old_stated.end()) m.stated.insert(*before);
             }
         }
-        m.state_values[s.id] = normalized(s.type, v);
+        m.state_values[s.id] = state_value_form(s.type, v);
     }
     for (const auto& c : blueprint.controls) {
         m.controls.emplace(c.id, c);
@@ -504,7 +475,7 @@ Error ValueStore::set_control(const std::string& id, const nlohmann::json& value
         const auto st = m.control_states.find(id);
         if (st != m.control_states.end()) {
             const blueprint::StateVar& s = m.states.at(st->second);
-            fitted = normalized(s.type, s.type == StateType::integer && fitted.is_number()
+            fitted = state_value_form(s.type, s.type == StateType::integer && fitted.is_number()
                                             ? json(std::round(fitted.get<double>()))
                                             : fitted);
             const std::string why = blueprint::state_value_problem(s, fitted);

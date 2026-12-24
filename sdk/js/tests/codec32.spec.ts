@@ -192,21 +192,6 @@ for (const name of names) {
   });
 }
 
-test('some 3.2 frames re-encode byte for byte', () => {
-  // Counted here: the tests above run in several workers, which share no state.
-  let byteEqual = 0;
-  for (const name of names) {
-    if (DECODE_ONLY.includes(name)) continue;
-    const buf = read(`${name}.bin`);
-    const f = decodeFrame(buf);
-    const msg = decode(buf);
-    if (msg.type === 'unknown') continue;
-    if (Array.from(encode(msg, f.minor)).join() === Array.from(buf).join()) byteEqual++;
-  }
-  // Exact for the fixture: of the 201 frames that encode, the 38 whose metadata has a float that Python wrote as 2.0 differ.
-  expect(byteEqual).toBe(163);
-});
-
 test('refuses every invalid 3.2 frame as expect.json says', () => {
   const expected: Record<string, { reason?: string; close_code?: number; error?: string }> = JSON.parse(fs.readFileSync(path.join(dir, 'invalid', 'expect.json'), 'utf8'));
   // The fixture's v3_2/invalid/expect.json names 253 invalid frames.

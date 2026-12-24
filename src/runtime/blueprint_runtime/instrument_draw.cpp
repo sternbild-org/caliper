@@ -30,8 +30,11 @@ InstrumentDraw draw_instrument(BlueprintRuntime& runtime, ProjectLoading& load, 
     };
     if (!window.building && (runtime.page_covered() || (group_panel_loading && (waiting || pending_ui())))) {
         // A panel can wait for its first frame before it reports a specific stage.
-        const caliper::LoadStage stage =
+        caliper::LoadStage stage =
             loading.stage().value_or(caliper::LoadStage{caliper::LoadStageId::frame, "Waiting for the first frame"});
+        // A panel with a busy loader has no source states to report. Its page still waits for sources.
+        if (stage.id == caliper::LoadStageId::frame && runtime.waiting_for_sources())
+            stage = {caliper::LoadStageId::sources, "Receiving sources"};
         const LoadSurface surface = load.report(stage, facts, status);
         // A stopped run replaces the status strip. A pause can still allow evaluation.
         const bool replace_strip = surface.stopped && !window.readout && !window.guide;
