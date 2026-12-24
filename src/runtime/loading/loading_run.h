@@ -54,20 +54,21 @@ public:
     LoadingRun(const LoadingRun&) = delete;
     LoadingRun& operator=(const LoadingRun&) = delete;
 
-    // The state of the page's run, with or without an attached script.
+    // The state of the page's run, with or without an attached script. A script that ended without a last message keeps
+    // its old state. The frame's readout and the page know of that end.
     static std::string_view state() {
+        if (const auto* frame = readout()) return frame->state;
+        if (current_ && !current_->page_state_.empty()) return current_->page_state_;
         const auto* run = snapshot();
-        if (run && run->attached) return run->state;
-        return current_ ? std::string_view(current_->page_state_) : std::string_view();
+        return run ? std::string_view(run->state) : std::string_view();
+    }
+    static bool attached() {
+        const auto* run = snapshot();
+        return run && run->attached;
     }
 
     // What the page's run means for a source without data.
-    static caliper::RunPhase phase() {
-        const auto* frame = readout();
-        const auto* run = snapshot();
-        // A script that ended without a last message keeps its old state. Only the frame's readout knows of that end.
-        return caliper::run_phase(run && run->attached, frame ? frame->state : state());
-    }
+    static caliper::RunPhase phase() { return caliper::run_phase(attached(), state()); }
 
     // The page's own status in place of each loading card, as for a run that failed before it sent data.
     void show_instead(LoadSurface surface) { instead_ = std::move(surface); }

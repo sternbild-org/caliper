@@ -767,7 +767,7 @@ void page_runtime_draw() {
             if (p.mirror.load_state() == caliper::kRunNotStarted) {
                 caliper::SourceGate gate;
                 gate.unavailable = true;
-                no_data = {caliper::source_gate_title(gate, caliper::RunPhase::not_started), kSelectRunInApp, 0, 0, false, true};
+                no_data = {caliper::source_gate_title(gate), kSelectRunInApp, 0, 0, false, true};
             }
             caliper_host::LoadingRun loading_run(&p.mirror.run(), p.mirror.load_state(), std::move(no_data));
             std::optional<caliper_host::LoadSurface> status;

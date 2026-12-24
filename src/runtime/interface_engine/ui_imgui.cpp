@@ -1647,26 +1647,15 @@ void draw_ui_loading_state(ImVec2 rect_min, ImVec2 rect_max,
         caliper_host::ViewLoading::note_panel_loading_surface();
         return;
     }
-    // The gate has the text for a run that the person did not start yet, and for a fault that no run corrects.
-    if (const auto state = caliper_host::LoadingRun::state();
-        !caliper_host::ViewLoading::project() && !gate.fault && state != caliper::kRunNotStarted) {
-        if (const auto action = caliper_host::run_action(state)) {
-            draw_load_surface(rect_min, rect_max, *action, look);
-            return;
-        }
+    // A run that starts can compile the panel's programs, and the panel then shows that work.
+    const auto text = caliper::panel_wait_text(gate, caliper_host::LoadingRun::attached(), caliper_host::LoadingRun::state());
+    if (text && (text->run || !active_launch)) {
+        draw_load_surface(rect_min, rect_max, {text->title, text->detail, 0, 0, false, true}, look);
+        return;
     }
-    if (gate.unavailable) {
-        // The page's run decides what a source without data means: a run to wait for, or a run that ended without it.
-        if (!active_launch) {
-            draw_load_surface(rect_min, rect_max,
-                              {caliper::source_gate_title(gate, phase), caliper::source_gate_detail(gate, phase), 0, 0, false, true},
-                              look);
-            return;
-        }
-        if (caliper_host::ViewLoading::project()) {
-            caliper_host::ViewLoading::note_panel_loading_surface();
-            return;
-        }
+    if (gate.unavailable && caliper_host::ViewLoading::project()) {
+        caliper_host::ViewLoading::note_panel_loading_surface();
+        return;
     }
     // Standalone gates (including WebAssembly mounts) live in their panel's ImGui window.
     ImGuiStorage* store = ImGui::GetStateStorage();

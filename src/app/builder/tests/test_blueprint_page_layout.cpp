@@ -382,7 +382,7 @@ std::string drawn_words(const ImRect& area) {
     return words;
 }
 
-TEST_CASE("run status: the state of the run gives the text of a panel without data, with or without an attached script") {
+TEST_CASE("run status: a panel without data and panel.data give the text of the run, with or without an attached script") {
     const auto ws = blueprint_test::fresh_dir("detached-run");
     write_live_panel(ws, "loss");
     HeadlessPageUi ui;
@@ -394,7 +394,18 @@ TEST_CASE("run status: the state of the run gives the text of a panel without da
     auto* const detached = session.run_control();   // no script is attached
     AttachedRun attached;
     const caliper_live::Attachment attachment;
-    // The words in the panel without their spaces, for the only run of the app's list. No state gives a list without a run.
+    // The words in the panel without their spaces.
+    const auto draw = [&] {
+        LoadingRun run(session.run_control(), attachment, false, false);
+        // The first draw of a text can grow the glyph atlas.
+        for (int i = 0; i < 2; ++i)
+            ui.frame(fixture.app, [&] { fixture.page.draw(fixture.app, "headless", nullptr); });
+        float bounds[4];
+        REQUIRE(fixture.page.item_rect("panel:loss", bounds));
+        const ImRect area(bounds[0], bounds[1], bounds[0] + bounds[2], bounds[1] + bounds[3]);
+        return drawn_words(area);
+    };
+    // The words for the only run of the app's list. No state gives a list without a run.
     const auto panel = [&](const char* state, bool is_attached) {
         caliper_builder::RunEntry entry;
         entry.id = "mnist-1";
@@ -405,14 +416,23 @@ TEST_CASE("run status: the state of the run gives the text of a panel without da
             runner.runs = {entry};
         }
         session.set_run_control(is_attached ? &attached : detached);
-        LoadingRun run(session.run_control(), attachment, false, false);
-        // The first draw of a text can grow the glyph atlas.
-        for (int i = 0; i < 2; ++i)
-            ui.frame(fixture.app, [&] { fixture.page.draw(fixture.app, "headless", nullptr); });
-        float bounds[4];
-        REQUIRE(fixture.page.item_rect("panel:loss", bounds));
-        const ImRect area(bounds[0], bounds[1], bounds[0] + bounds[2], bounds[1] + bounds[3]);
-        return drawn_words(area);
+        return draw();
+    };
+    const auto answer = [&](const std::string& known = {}) {
+        caliper_builder::CommandInvocation request;
+        request.name = "panel.data";
+        request.args = {{"panel", "loss"}, {"known", known}};
+        auto pending = session.queue().submit(std::move(request));
+        const auto out = fixture.answer(pending);
+        REQUIRE(out.ok);
+        return out.result();
+    };
+    // The same words as in the drawn panel, below its title.
+    const auto words = [&] {
+        const auto gate = answer()["source_gate"];
+        std::string out = "loss" + gate["title"].get<std::string>() + gate["detail"].get<std::string>();
+        out.erase(std::remove(out.begin(), out.end(), ' '), out.end());
+        return out;
     };
     const std::pair<std::string, std::string> texts[] = {
         {"running", "lossWaitingforDataNodataforthesourcelossyet."},
@@ -420,12 +440,28 @@ TEST_CASE("run status: the state of the run gives the text of a panel without da
         {"finished", "lossRunFinishedScrubtheretainedsteps,orstartanewrun."},
         {"exited", "lossRunEndedOpenaretainedstep,orstarttherunagain."},
     };
-    for (const auto& [state, words] : texts) {
-        CAPTURE(state);
-        CHECK(panel(state.c_str(), true) == words);
-        CHECK(panel(state.c_str(), false) == words);
-    }
+    for (const auto& [state, text] : texts)
+        for (const bool is_attached : {true, false}) {
+            CAPTURE(state);
+            CAPTURE(is_attached);
+            CHECK(panel(state.c_str(), is_attached) == text);
+            CHECK(words() == text);
+        }
     CHECK(panel(nullptr, false) == "lossWaitingforDataRunyourscriptwithPython,andCaliperAppattachestoit.");
+    CHECK(words() == "lossWaitingforDataRunyourscriptwithPython,andCaliperAppattachestoit.");
+    // A script that ended without a last message keeps its old state, and the list of the app has the end.
+    panel("running", true);
+    runner.runs[0].state = "exited";
+    CHECK(draw() == texts[3].second);
+    CHECK(words() == texts[3].second);
+    // A pause gives a new answer to a caller that has the last one.
+    panel("running", true);
+    const std::string version = answer()["version"];
+    CHECK(answer(version)["unchanged"] == true);
+    panel("paused", true);
+    const auto paused = answer(version);
+    CHECK(paused["unchanged"] == false);
+    CHECK(paused["source_gate"]["title"] == "Run Paused");
     session.set_run_control(detached);
     session.set_model_runner(nullptr);
 }

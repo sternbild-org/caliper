@@ -831,7 +831,7 @@ TEST_CASE("page.snapshot gives the state of the run that the page's loading surf
     f.s->set_run_control(nullptr);
 }
 
-TEST_CASE("panel.data: a run of the app gives the text of its phase when no script is attached, as after a detach") {
+TEST_CASE("panel.data: a run of the app gives the text of its state when no script is attached, as after a detach") {
     Fixture f("panel_data_detached_run");
     ok(*f.s, "blueprint.set_text", {{"text", live_instrument()}});
     ScriptRun run;   // no script is attached
@@ -848,15 +848,20 @@ TEST_CASE("panel.data: a run of the app gives the text of its phase when no scri
     };
     RunEntry entry;
     entry.id = "train-1";
-    for (const char* state : {"starting", "running", "paused"}) {
+    for (const char* state : {"starting", "running"}) {
         entry.state = state;
         runner.runs = {entry};
         CHECK(shown() == std::pair{std::string(state), Text{"Waiting for Data", "No data for the source loss yet."}});
     }
-    for (const char* state : {"finished", "exited"}) {
+    const std::pair<std::string, Text> stopped[] = {
+        {"paused", {"Run Paused", "Resume the run for more steps."}},
+        {"finished", {"Run Finished", "Scrub the retained steps, or start a new run."}},
+        {"exited", {"Run Ended", "Open a retained step, or start the run again."}},
+    };
+    for (const auto& [state, text] : stopped) {
         entry.state = state;
         runner.runs = {entry};
-        CHECK(shown() == std::pair{std::string(state), Text{"Source Unavailable", "No data for the source loss."}});
+        CHECK(shown() == std::pair{state, text});
     }
     // A project with no run of the app: the shipped demo has its own control, and another script is started by the person.
     runner.runs.clear();
@@ -905,7 +910,7 @@ TEST_CASE("page.snapshot and panel.data give why the awaited run failed, and no 
     CHECK(gate() == std::pair<std::string, std::string>{"Run Failed", why});
     f.s->set_page_run_transition(Session::PageRunTransition::failed);
     CHECK(load() == std::pair<std::string, std::string>{"restart_failed", ""});
-    CHECK(gate().first == "Source Unavailable");
+    CHECK(gate().first == "Run Ended");
     f.s->set_page_run_transition(Session::PageRunTransition::none);
     f.s->set_model_runner(nullptr);
     f.s->set_run_control(nullptr);
@@ -963,13 +968,13 @@ TEST_CASE("page.snapshot: an attached script that ended without a last message h
     entry.exit_code = 0;
     entry.state = "exited";
     CHECK(load() == std::pair<std::string, std::string>{"exited", ""});
-    CHECK(title() == "Source Unavailable");
+    CHECK(title() == "Run Ended");
     entry.exit_code = 3;
     entry.exit_failure = "The script ended with exit code 3";
     entry.state = "failed";
     CHECK(load() == std::pair<std::string, std::string>{
         "failed", "The script ended with exit code 3. The output is in runs/train-1/output.log."});
-    CHECK(title() == "Source Unavailable");
+    CHECK(title() == "Run Failed");
     // The script reported its end itself, and that state stands.
     run.st.state = "finished";
     CHECK(load() == std::pair<std::string, std::string>{"finished", ""});

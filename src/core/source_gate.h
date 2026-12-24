@@ -99,10 +99,10 @@ inline SourceGate source_gate(const std::vector<BoundSource>& sources, std::opti
 }
 
 // A source without data yet waits for the run: "Waiting for Data" before a run starts, and while the run goes on.
-// "Source Unavailable" stays for a fault and for a run that ended without the source.
-inline const char* source_gate_title(const SourceGate& gate, RunPhase phase = RunPhase::none) {
+// "Source Unavailable" stays for a fault. A run that does not go on has its own text (run_state_text()).
+inline const char* source_gate_title(const SourceGate& gate) {
     if (!gate.unavailable) return "View Loading";
-    return gate.fault || phase == RunPhase::ended ? "Source Unavailable" : "Waiting for Data";
+    return gate.fault ? "Source Unavailable" : "Waiting for Data";
 }
 
 inline LoadStage source_load_stage(const SourceGate& gate) {
@@ -114,7 +114,7 @@ inline LoadStage source_load_stage(const SourceGate& gate) {
 
 inline std::string source_gate_detail(const SourceGate& gate, RunPhase phase = RunPhase::none) {
     if (gate.unavailable) {
-        if (gate.fault || phase == RunPhase::ended) return "No data for the source " + gate.missing + ".";
+        if (gate.fault) return "No data for the source " + gate.missing + ".";
         if (phase == RunPhase::live) return "No data for the source " + gate.missing + " yet.";
         // The app owns the run of the shipped demo, and the page bar has the control that starts it.
         if (phase == RunPhase::not_started) return "Select Run, and the views fill with live data.";
@@ -122,6 +122,33 @@ inline std::string source_gate_detail(const SourceGate& gate, RunPhase phase = R
     }
     if (gate.complete()) return std::to_string(gate.ready) + " of " + std::to_string(gate.total) + " sources are ready.";
     return source_load_stage(gate).description();
+}
+
+struct WaitText {
+    std::string title;
+    std::string detail;
+    bool run = false;   // the state of the run gives the text, not the gate
+};
+
+// The text for a run that does not go on, with the next step for the person.
+inline std::optional<WaitText> run_state_text(std::string_view state) {
+    if (state == kRunNotStarted) return WaitText{"Run Not Started", "Start the run for live data.", true};
+    if (state == "paused") return WaitText{"Run Paused", "Resume the run for more steps.", true};
+    if (state == "finished") return WaitText{"Run Finished", "Scrub the retained steps, or start a new run.", true};
+    if (state == "exited" || state == "failed")
+        return WaitText{state == "failed" ? kRunFailedTitle : "Run Ended",
+                        "Open a retained step, or start the run again.", true};
+    return {};
+}
+
+// The text of a panel that waits for its sources, on the page and in the answer of panel.data. It is empty while the
+// sources come: the page then shows the progress of the load. No run corrects a fault, and before the first run of the
+// shipped demo the gate names the control that starts it, thus the gate gives both texts.
+inline std::optional<WaitText> panel_wait_text(const SourceGate& gate, bool attached, std::string_view state) {
+    if (!gate.fault && state != kRunNotStarted)
+        if (auto text = run_state_text(state)) return text;
+    if (!gate.unavailable) return {};
+    return WaitText{source_gate_title(gate), source_gate_detail(gate, run_phase(attached, state))};
 }
 
 }  // namespace caliper
