@@ -1001,7 +1001,7 @@ names = [
     "EmbedViewOptions", "view_tensor", "remove_view", "view_info", "view_readback", "view_remove",
     "HAVE_VIEWS", "VIEW_FLAG_RAW", "VIEW_FLAG_WAIT_GPU",
     "CALIPER_VIEWS_DEBUG", "CALIPER_VIEWS_REFERENCE", "CALIPER_VIEWS_COMPAT",
-    "CALIPER_REQUIRE_WEB_VIEWS", "CALIPER_GFX_SCENE_VIEW_BENCH",
+    "CALIPER_REQUIRE_WEB_VIEWS",
     "live_view_resize_hysteresis_px", "live_view_max_target_px", "live_view_hover_budget",
     "live_view_click_slop_px",
     "###caliper.view.",

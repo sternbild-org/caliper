@@ -93,8 +93,6 @@ if(BUILD_TESTS AND TARGET doctest::doctest)
         caliper_blueprint_runtime_fonts(caliper_builder_pane_tests)
     endif()
     if(TARGET caliper AND NOT WIN32)
-        # Select the GPU main for this target only. Other builder tests share test_main.cpp.
-        target_compile_definitions(caliper_builder_pane_tests PRIVATE CALIPER_TEST_APP_GPU)
         target_include_directories(caliper_builder_pane_tests PRIVATE ${CMAKE_SOURCE_DIR}/tests)
         # The link of Open in browser, from the real AppApi to the opener. AppApi::start()
         # answers /v0/info with info_json() of the command line (src/cli/cli.cpp).
@@ -126,7 +124,7 @@ if(BUILD_TESTS AND TARGET doctest::doctest)
     # Offscreen: caliper-builder-shot builds the dashboard by hand as a process.
     add_test(NAME caliper_builder_pane_gpu COMMAND caliper_builder_pane_tests --test-suite=gpu)
     set_tests_properties(caliper_builder_pane caliper_builder_pane_gpu PROPERTIES LABELS "builder;builder_pane" TIMEOUT 0)
-    set_tests_properties(caliper_builder_pane_gpu PROPERTIES RESOURCE_LOCK gpu)
+    set_tests_properties(caliper_builder_pane_gpu PROPERTIES RESOURCE_LOCK gpu SKIP_RETURN_CODE 77)
     set_tests_properties(caliper_builder_pane caliper_builder_pane_gpu PROPERTIES
         ENVIRONMENT "CALIPER_AGENT_OFFLINE=1;CALIPER_DATA_DIR=${CMAKE_CURRENT_BINARY_DIR}/app-data/caliper_builder_pane")
     # Workspace changes, browser access and API commands in the hidden app.

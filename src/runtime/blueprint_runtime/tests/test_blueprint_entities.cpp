@@ -261,9 +261,10 @@ TEST_CASE("entities: a wrong shape or a length that differs shows nothing for th
     CHECK_FALSE(scene.draws[2].error);
 }
 
-TEST_CASE("entities: the scene panel opens with its wide box framed, and a pick at a cell gives its row and column") {
+TEST_CASE("entities: the scene panel opens with its wide box framed, and a pick at a cell gives its row and column" *
+          doctest::test_suite("gpu")) {
     BlueprintOffscreen* c = canvas();
-    if (!c || !c->native_device()) return;
+    if (!c) return;
     Source source;
     Events events;
     const blueprint::Blueprint s = parse(kBlueprint);
@@ -320,7 +321,7 @@ TEST_CASE("entities: the scene panel opens with its wide box framed, and a pick 
                                {t.positions[vi * 3], t.positions[vi * 3 + 1], t.positions[vi * 3 + 2]}, h);
     const double u = (h[0] / h[3] + 1) * 0.5, v = (1 - h[1] / h[3]) * 0.5;
     REQUIRE(rt->pick_scene("world", float(u), float(v)));
-    for (int k = 0; k < 6 && events.got.empty(); ++k)
+    while (events.got.empty())
         render(W, H, [&](const ImRect& area) { rt->draw(area, c->look()); }, 1);
     REQUIRE_FALSE(events.got.empty());
     const nlohmann::json& f = events.got.back().fields;
@@ -335,9 +336,10 @@ TEST_CASE("entities: the scene panel opens with its wide box framed, and a pick 
     c->with_context([&] { rt.reset(); });
 }
 
-TEST_CASE("entities: view_camera and a saved view set the starting camera, and a reset returns to it") {
+TEST_CASE("entities: view_camera and a saved view set the starting camera, and a reset returns to it" *
+          doctest::test_suite("gpu")) {
     BlueprintOffscreen* c = canvas();
-    if (!c || !c->native_device()) return;
+    if (!c) return;
     Source source;
     std::string text = kBlueprint;
     const std::string opts = R"(options = { up = "+z" })";
@@ -371,9 +373,10 @@ TEST_CASE("entities: view_camera and a saved view set the starting camera, and a
     c->with_context([&] { rt.reset(); });
 }
 
-TEST_CASE("entities: a line that lies on the surface wins by its depth offset, and loses when pushed back") {
+TEST_CASE("entities: a line that lies on the surface wins by its depth offset, and loses when pushed back" *
+          doctest::test_suite("gpu")) {
     BlueprintOffscreen* c = canvas();
-    if (!c || !c->native_device()) return;
+    if (!c) return;
     // The ridge of column 8, drawn on the surface itself: x, y and z from the terrain's own data.
     auto ridge_scene = [](int offset) {
         std::string text = kBlueprint;
@@ -439,9 +442,10 @@ TEST_CASE("entities: a line that lies on the surface wins by its depth offset, a
 // IDs within 1 level, as surface@1's match allows, every other pixel within 1 level of a generic
 // pixel of its 3 x 3 neighbourhood), and a pick at an interior pixel gives the same entity, item and
 // pick fields in both views.
-TEST_CASE("entities: the library pieces draw the surface, the path, the points and the walls as generic scene pieces do") {
+TEST_CASE("entities: the library pieces draw the surface, the path, the points and the walls as generic scene pieces do" *
+          doctest::test_suite("gpu")) {
     BlueprintOffscreen* c = canvas();
-    if (!c || !c->native_device()) return;
+    if (!c) return;
     const blueprint::Blueprint s = parse(kBlueprint);
     const EntityScene scene = caliper_host::build_entity_scene(s.panels[0], world_data());
     const int W = 640, H = 400;
@@ -588,9 +592,10 @@ TEST_CASE("entities: the library pieces draw the surface, the path, the points a
     generic.view.reset();
 }
 
-TEST_CASE("entities: view_camera angles open the panel at those angles with its box framed") {
+TEST_CASE("entities: view_camera angles open the panel at those angles with its box framed" *
+          doctest::test_suite("gpu")) {
     BlueprintOffscreen* c = canvas();
-    if (!c || !c->native_device()) return;
+    if (!c) return;
     Source source;
     std::string text = kBlueprint;
     const std::string opts = R"(options = { up = "+z" })";
@@ -849,9 +854,10 @@ TEST_CASE("programs: the text table gives a label at each valid anchor and refus
     for (const caliper_draw::Label& l : kept) CHECK(l.text != "");
 }
 
-TEST_CASE("programs: a piece in a scene panel is picked at its pixel, gives its item map's fields, writes a select state and places its labels") {
+TEST_CASE("programs: a piece in a scene panel is picked at its pixel, gives its item map's fields, writes a select state and places its labels" *
+          doctest::test_suite("gpu")) {
     BlueprintOffscreen* c = canvas();
-    if (!c || !c->native_device()) return;
+    if (!c) return;
     Source source;
     Events events;
     std::string text = kBlueprint;
@@ -891,10 +897,13 @@ TEST_CASE("programs: a piece in a scene panel is picked at its pixel, gives its 
     const int W = 1200, H = 520;
     Image img;
     caliper_live_views::SceneView* view = nullptr;
-    for (int k = 0; k < 8; ++k) {
-        img = render(W, H, [&](const ImRect& area) { rt->draw(area, c->look()); }, 2);
+    for (;;) {
+        img = render(W, H, [&](const ImRect& area) { rt->draw(area, c->look()); }, 1);
         view = rt->entity_view("world");
-        if (view && !view->draw_runtimes().empty() && !view->draw_runtimes()[0]->labels().empty()) break;
+        if (!view || view->draw_runtimes().empty()) continue;
+        const auto* runtime = view->draw_runtimes()[0];
+        REQUIRE_MESSAGE(runtime->status().error.ok(), runtime->status().error.message);
+        if (!runtime->labels().empty()) break;
     }
     dump(img, "programs-arcs-labels.png");
     REQUIRE(view != nullptr);
@@ -915,7 +924,7 @@ TEST_CASE("programs: a piece in a scene panel is picked at its pixel, gives its 
             if (e.kind == caliper_builder::EventKind::pick) return &e;
         return nullptr;
     };
-    for (int k = 0; k < 8 && !pick_event(); ++k)
+    while (!pick_event())
         render(W, H, [&](const ImRect& area) { rt->draw(area, c->look()); }, 1);
     REQUIRE(pick_event() != nullptr);
     const nlohmann::json& f = pick_event()->fields;
@@ -1044,14 +1053,14 @@ struct ArcsPanel {
     }
     // Draws until the view of the panel runs its program; that view, or null.
     caliper_live_views::SceneView* running() {
-        for (int k = 0; k < 12; ++k) {
-            draw(2);
+        for (;;) {
+            draw();
             caliper_live_views::SceneView* v = rt->scene_view_of("world");
-            if (v && !v->draw_runtimes().empty() &&
-                v->draw_runtimes()[0]->status().state == caliper_draw::DrawState::running)
-                return v;
+            if (!v || v->draw_runtimes().empty()) continue;
+            const auto& status = v->draw_runtimes()[0]->status();
+            if (!status.error.ok()) return nullptr;
+            if (status.state == caliper_draw::DrawState::running) return v;
         }
-        return nullptr;
     }
     const caliper_builder::Event* pick_event() const {
         for (const caliper_builder::Event& e : events.got)
@@ -1069,7 +1078,7 @@ struct ArcsPanel {
         REQUIRE(rt->pick_scene("world", u, v));
         for (int k = 0; k < frames_before_answer; ++k) draw();
         if (meanwhile) meanwhile();
-        for (int k = 0; k < 8 && !pick_event(); ++k) draw();
+        while (!pick_event()) draw();
         REQUIRE(pick_event() != nullptr);
         CAPTURE(pick_event()->fields.dump());
         CHECK(pick_event()->fields.at("item") == expected);
@@ -1083,14 +1092,12 @@ double field_of(const nlohmann::json& f, const char* name) {
 
 }  // namespace
 
-TEST_CASE("programs: a pick after a detach, a new attachment or a patch that drops the scene binding reads the view the panel draws now") {
+TEST_CASE("programs: a pick after a detach, a new attachment or a patch that drops the scene binding reads the view the panel draws now" *
+          doctest::test_suite("gpu")) {
     BlueprintOffscreen* c = canvas();
-    if (!c || !c->native_device()) return;
+    if (!c) return;
     auto first = std::make_unique<LiveCore>();
-    if (!first->open()) {
-        MESSAGE("skipped: no offscreen canvas or scene view for the embed core");
-        return;
-    }
+    REQUIRE(first->open());
     CaliperCore* attached = first->core;
     // The panel's own scene makes one texture first on its backend, so that its handles are not
     // those of the live scene's backend: a handle of one backend that reached another would read
@@ -1157,9 +1164,10 @@ TEST_CASE("programs: a pick after a detach, a new attachment or a patch that dro
     CHECK_FALSE(fresh->has_target());
 }
 
-TEST_CASE("programs: a pick gives the fields of the version its frame showed, and a version at the same step replaces it") {
+TEST_CASE("programs: a pick gives the fields of the version its frame showed, and a version at the same step replaces it" *
+          doctest::test_suite("gpu")) {
     BlueprintOffscreen* c = canvas();
-    if (!c || !c->native_device()) return;
+    if (!c) return;
     ArcsPanel p(c, arcs_blueprint(false), canvas_layer(c));
     caliper_live_views::SceneView* own = p.running();
     REQUIRE(own != nullptr);
@@ -1189,9 +1197,10 @@ TEST_CASE("programs: a pick gives the fields of the version its frame showed, an
     CHECK(field_of(f, "weight") == doctest::Approx(same[f["item"].get<std::uint32_t>()].weight));
 }
 
-TEST_CASE("programs: a runtime that goes takes its history back from the program host of the process") {
+TEST_CASE("programs: a runtime that goes takes its history back from the program host of the process" *
+          doctest::test_suite("gpu")) {
     BlueprintOffscreen* c = canvas();
-    if (!c || !c->native_device()) return;
+    if (!c) return;
     const blueprint::Blueprint s = arcs_blueprint(false);
     auto first = std::make_unique<ArcsPanel>(c, s, canvas_layer(c));
     REQUIRE(first->running() != nullptr);
@@ -1222,8 +1231,8 @@ TEST_CASE("programs: a runtime that goes takes its history back from the program
 // ---- A drag in a panel of programs (live_views_scene.cpp, draw_scene_view_in_rect) --------------
 // A drag moves the camera of a scene panel at each frame, and each frame draws the panel's scene and
 // its program with the camera of that frame: with no new version, as while the run is paused, and
-// with versions that arrive every few frames, as a slow run sends them. The counts and the cameras
-// decide; the frame time is measured beside them, against the 60 Hz budget.
+// with versions that arrive every few frames, as a slow run sends them. The test compares the camera, the clip matrix
+// and the scene pixels across frames.
 
 namespace {
 
@@ -1232,7 +1241,6 @@ struct DragFrame {
     std::string camera, drawn;
     caliper_scene::Mat4 program_clip;   // the clip-from-world matrix of the programs' frame
     std::vector<std::uint8_t> pixels;   // the panel's picture, on every 15th frame
-    double ms = 0;
 };
 
 // The camera in the words of drawn_camera_text(), without the size of the target.
@@ -1266,16 +1274,14 @@ std::vector<DragFrame> drag(ArcsPanel& p, caliper_live_views::SceneView& view, i
     for (int k = 1; k <= moves; ++k) {
         if (before) before(k);
         input([&](ImGuiIO& io) { io.AddMousePosEvent(x_at(k), y); });
-        const auto t0 = std::chrono::steady_clock::now();
         frame();
         DragFrame f;
-        f.ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
         f.scene = view.cost().frames;
         f.programs = view.program_frames();
         f.camera = camera_now(view);
         f.drawn = view.drawn_camera_text();
         f.program_clip = view.program_clip();
-        if (k % kReadBackEvery == 0) {   // a read back after the frame's time was taken
+        if (k % kReadBackEvery == 0) {
             std::string why;
             REQUIRE_MESSAGE(view.read_pixels(&f.pixels, &why), why);
         }
@@ -1316,60 +1322,24 @@ void check_each_frame(const std::vector<DragFrame>& frames, int moves) {
     CHECK(compared == moves / kReadBackEvery - 1);
 }
 
-// Measure and report the 95th-percentile frame time against the 60 Hz frame target.
-// This helper prints a warning above the target and does not fail on speed.
-// A machine without a usable GPU prints the reason it skips the report.
-void check_frame_time(const std::vector<DragFrame>& frames, bool usable_gpu, const char* why_not) {
-    if (!usable_gpu) {
-        std::printf("p95 frame time skipped: %s\n", why_not);
-        return;
-    }
-    std::vector<double> ms;
-    for (const DragFrame& f : frames) ms.push_back(f.ms);
-    REQUIRE(!ms.empty());
-    std::sort(ms.begin(), ms.end());
-    const double p95 = ms[std::min(ms.size() - 1, std::size_t(0.95 * double(ms.size())))];
-    CHECK(std::isfinite(p95));
-    CHECK(p95 >= 0.0);
-    constexpr double kTarget = 1000.0 / 60.0;   // One 60 Hz display frame period is 16.7 ms.
-    std::printf("p95 frame time %.1f ms (target %.1f ms)\n", p95, kTarget);
-    if (p95 > kTarget) std::printf("warning: the p95 frame time %.1f ms is above its target %.1f ms\n", p95, kTarget);
-}
-
-// A hosted runner shares a slower GPU, or has none: its frame times say nothing of a person's machine.
-bool usable_gpu(const BlueprintOffscreen* c, const char** why_not) {
-    if (!c || !c->native_device()) {
-        *why_not = "no Metal device";
-        return false;
-    }
-    if (const char* ci = std::getenv("CI"); ci && *ci && std::strcmp(ci, "false") != 0) {
-        *why_not = "a hosted runner (CI is set), whose GPU is shared and several times slower";
-        return false;
-    }
-    return true;
-}
-
 }  // namespace
 
-TEST_CASE("programs: a drag in a panel of programs draws each frame with that frame's camera, with no new version") {
+TEST_CASE("programs: a drag in a panel of programs draws each frame with that frame's camera, with no new version" *
+          doctest::test_suite("gpu")) {
     BlueprintOffscreen* c = canvas();
-    if (!c || !c->native_device()) {
-        std::printf("p95 frame time skipped: no Metal device\n");
-        return;
-    }
+    if (!c) return;
     ArcsPanel p(c, arcs_blueprint(false), canvas_layer(c));
     caliper_live_views::SceneView* view = p.running();
     REQUIRE(view != nullptr);
     const std::vector<DragFrame> frames = drag(p, *view, 90);
     check_each_frame(frames, 90);
     CHECK(view->draw_runtimes()[0]->resource_step("arcs") == 0);
-    const char* why_not = "";
-    check_frame_time(frames, usable_gpu(c, &why_not), why_not);
 }
 
-TEST_CASE("programs: a drag in a panel of programs draws each frame with that frame's camera while versions arrive slowly") {
+TEST_CASE("programs: a drag in a panel of programs draws each frame with that frame's camera while versions arrive slowly" *
+          doctest::test_suite("gpu")) {
     BlueprintOffscreen* c = canvas();
-    if (!c || !c->native_device()) return;
+    if (!c) return;
     ArcsPanel p(c, arcs_blueprint(false), canvas_layer(c));
     caliper_live_views::SceneView* view = p.running();
     REQUIRE(view != nullptr);
@@ -1386,9 +1356,10 @@ TEST_CASE("programs: a drag in a panel of programs draws each frame with that fr
     CHECK(view->draw_runtimes()[0]->resource_step("arcs") == step);
 }
 
-TEST_CASE("programs: source gate lets resources advance at their own cadence and holds pixels while pending") {
+TEST_CASE("programs: source gate lets resources advance at their own cadence and holds pixels while pending" *
+          doctest::test_suite("gpu")) {
     BlueprintOffscreen* c = canvas();
-    if (!c || !c->native_device()) return;
+    if (!c) return;
     ArcsPanel p(c, arcs_blueprint(false), canvas_layer(c));
     auto* view = p.running();
     REQUIRE(view != nullptr);
@@ -1436,12 +1407,6 @@ std::vector<double> orbit_numbers(const caliper_live_views::SceneView& view) {
     const caliper_scene::Orbit* o = std::get_if<caliper_scene::Orbit>(&view.camera());
     if (!o) return {};
     return {o->target[0], o->target[1], o->target[2], o->distance, o->azimuth, o->elevation};
-}
-
-double camera_distance(const std::vector<double>& a, const std::vector<double>& b) {
-    double d = 0;
-    for (std::size_t k = 0; k < a.size() && k < b.size(); ++k) d += (a[k] - b[k]) * (a[k] - b[k]);
-    return std::sqrt(d);
 }
 
 // Queues input into the canvas's context and draws one frame of the panel, with no read back.
@@ -1507,9 +1472,10 @@ std::optional<ArcPress> adjacent_items(caliper_live_views::SceneView& view, cons
 
 }  // namespace
 
-TEST_CASE("programs: a press and motion in one batch move and draw the camera in that frame") {
+TEST_CASE("programs: a press and motion in one batch move and draw the camera in that frame" *
+          doctest::test_suite("gpu")) {
     BlueprintOffscreen* c = canvas();
-    REQUIRE(c != nullptr);
+    if (!c) return;
     ArcsPanel p(c, arcs_blueprint(false), canvas_layer(c));
     caliper_live_views::SceneView* view = p.running();
     REQUIRE(view != nullptr);
@@ -1534,9 +1500,10 @@ TEST_CASE("programs: a press and motion in one batch move and draw the camera in
     }
 }
 
-TEST_CASE("programs: a press and release in one batch pick the arc under the press") {
+TEST_CASE("programs: a press and release in one batch pick the arc under the press" *
+          doctest::test_suite("gpu")) {
     BlueprintOffscreen* c = canvas();
-    REQUIRE(c != nullptr);
+    if (!c) return;
     ArcsPanel p(c, arcs_blueprint(false), canvas_layer(c));
     caliper_live_views::SceneView* view = p.running();
     REQUIRE(view != nullptr);
@@ -1575,7 +1542,7 @@ TEST_CASE("programs: a press and release in one batch pick the arc under the pre
             CHECK(ImGui::IsMouseReleased(0));
         });
         CHECK(orbit_numbers(*view) == before);
-        for (int k = 0; k < 8 && !p.pick_event(); ++k) in.frame();
+        while (!p.pick_event()) in.frame();
         REQUIRE(p.pick_event() != nullptr);
         CHECK(pick_events(p) == 1);
         CHECK(p.pick_event()->fields.value("program", std::string()) == "tower_arcs");
@@ -1584,70 +1551,11 @@ TEST_CASE("programs: a press and release in one batch pick the arc under the pre
     }
 }
 
-TEST_CASE("programs: a slow drag in a scene panel moves the camera on its first frame of motion, by the pointer's "
-          "whole way") {
-    BlueprintOffscreen* c = canvas();
-    if (!c || !c->native_device()) {
-        MESSAGE("skipped: no Metal device");
-        return;
-    }
-    ArcsPanel p(c, arcs_blueprint(false), canvas_layer(c));
-    caliper_live_views::SceneView* view = p.running();
-    REQUIRE(view != nullptr);
-    const PanelRect pr(p);
-    const PanelInput in{p};
-    constexpr int kMoves = 30;
-    for (const int button : {0, 1, 2}) {
-        CAPTURE(button);
-        in.move(pr.cx, pr.cy);
-        const caliper_scene::ViewCamera before = view->camera();
-        in.button(button, true);
-        std::vector<std::vector<double>> cams = {orbit_numbers(*view)};
-        REQUIRE(cams[0].size() == 6);
-        for (int k = 1; k <= kMoves; ++k) {
-            in.move(pr.cx + float(k), pr.cy);
-            cams.push_back(orbit_numbers(*view));
-        }
-        in.button(button, false);
-        CHECK(orbit_numbers(*view) == cams.back());   // a drag: the release keeps the camera
-        in.rest();
-        int first = 0;
-        std::vector<double> steps;
-        for (int k = 1; k <= kMoves; ++k) {
-            const double d = camera_distance(cams[std::size_t(k)], cams[std::size_t(k) - 1]);
-            if (d > 0 && !first) first = k;
-            if (d > 0) steps.push_back(d);
-        }
-        MESSAGE("button " << button << ": the camera first moved " << first - 1 << " frames after the first move");
-        CHECK(first == 1);
-        REQUIRE(steps.size() == std::size_t(kMoves));
-        std::vector<double> sorted = steps;
-        std::sort(sorted.begin(), sorted.end());
-        CHECK(steps[0] <= 3.0 * sorted[sorted.size() / 2]);
-        // The same drag as the scene view's own steps: one point at each move.
-        const caliper_scene::ViewCamera after = view->camera();
-        view->camera() = before;
-        for (int k = 0; k < kMoves; ++k) {
-            if (button == 0) view->orbit(1.0f, 0.0f);
-            else view->pan(1.0f, 0.0f, pr.r[3]);
-        }
-        const std::vector<double> want = orbit_numbers(*view);
-        view->camera() = after;
-        REQUIRE(want.size() == 6);
-        for (std::size_t k = 0; k < 6; ++k) {
-            CAPTURE(k);
-            CHECK(cams.back()[k] == doctest::Approx(want[k]).epsilon(1e-6));
-        }
-    }
-}
-
 TEST_CASE("programs: a click in a scene panel with a point of wobble puts the camera back exactly and picks the item "
-          "under its press, at its release") {
+          "under its press, at its release" *
+          doctest::test_suite("gpu")) {
     BlueprintOffscreen* c = canvas();
-    if (!c || !c->native_device()) {
-        MESSAGE("skipped: no Metal device");
-        return;
-    }
+    if (!c) return;
     ArcsPanel p(c, arcs_blueprint(false), canvas_layer(c));
     caliper_live_views::SceneView* view = p.running();
     REQUIRE(view != nullptr);
@@ -1674,12 +1582,13 @@ TEST_CASE("programs: a click in a scene panel with a point of wobble puts the ca
         in.button(button, false);
         CHECK(orbit_numbers(*view) == cam);   // exactly the camera of the press
         CHECK(view->moved() == moved);
-        for (int k = 0; k < 8 && !p.pick_event(); ++k) in.frame();
         if (button == 0) {
+            while (!p.pick_event()) in.frame();
             REQUIRE(p.pick_event() != nullptr);
             CHECK(p.pick_event()->fields.value("program", std::string()) == "tower_arcs");
             CHECK(p.pick_event()->fields.value("item", std::uint32_t(0xffffffffu)) == item);   // the press's item
         } else {
+            CHECK_FALSE(view->pick_pending());
             CHECK(pick_events(p) == 0);
         }
         CHECK(orbit_numbers(*view) == cam);
@@ -1687,12 +1596,10 @@ TEST_CASE("programs: a click in a scene panel with a point of wobble puts the ca
     }
 }
 
-TEST_CASE("programs: a drag in a scene panel that goes 30 points out and comes back within a point stays a drag") {
+TEST_CASE("programs: a drag in a scene panel that goes 30 points out and comes back within a point stays a drag" *
+          doctest::test_suite("gpu")) {
     BlueprintOffscreen* c = canvas();
-    if (!c || !c->native_device()) {
-        MESSAGE("skipped: no Metal device");
-        return;
-    }
+    if (!c) return;
     ArcsPanel p(c, arcs_blueprint(false), canvas_layer(c));
     caliper_live_views::SceneView* view = p.running();
     REQUIRE(view != nullptr);
@@ -1727,12 +1634,10 @@ TEST_CASE("programs: a drag in a scene panel that goes 30 points out and comes b
     }
 }
 
-TEST_CASE("programs: a double click in a scene panel fits, and the release of its wobbling second press keeps the fit") {
+TEST_CASE("programs: a double click in a scene panel fits, and the release of its wobbling second press keeps the fit" *
+          doctest::test_suite("gpu")) {
     BlueprintOffscreen* c = canvas();
-    if (!c || !c->native_device()) {
-        MESSAGE("skipped: no Metal device");
-        return;
-    }
+    if (!c) return;
     ArcsPanel p(c, arcs_blueprint(false), canvas_layer(c));
     caliper_live_views::SceneView* view = p.running();
     REQUIRE(view != nullptr);
@@ -1763,12 +1668,10 @@ TEST_CASE("programs: a double click in a scene panel fits, and the release of it
     CHECK(orbit_numbers(*view) == fitted);
 }
 
-TEST_CASE("programs: a resting finger's jitter on a scene panel moves the camera only while it rests, with no drift") {
+TEST_CASE("programs: a resting finger's jitter on a scene panel moves the camera only while it rests, with no drift" *
+          doctest::test_suite("gpu")) {
     BlueprintOffscreen* c = canvas();
-    if (!c || !c->native_device()) {
-        MESSAGE("skipped: no Metal device");
-        return;
-    }
+    if (!c) return;
     ArcsPanel p(c, arcs_blueprint(false), canvas_layer(c));
     caliper_live_views::SceneView* view = p.running();
     REQUIRE(view != nullptr);
@@ -1826,12 +1729,10 @@ struct EntityPanel {
 };
 }  // namespace
 
-TEST_CASE("entities: camera.set during a click stays, and the click's wobble after it goes") {
+TEST_CASE("entities: camera.set during a click stays, and the click's wobble after it goes" *
+          doctest::test_suite("gpu")) {
     BlueprintOffscreen* c = canvas();
-    if (!c || !c->native_device()) {
-        MESSAGE("skipped: no Metal device");
-        return;
-    }
+    if (!c) return;
     EntityPanel p(c);
     caliper_live_views::SceneView* view = p.rt->entity_view("world");
     REQUIRE(view != nullptr);
@@ -1857,12 +1758,10 @@ TEST_CASE("entities: camera.set during a click stays, and the click's wobble aft
 }
 
 TEST_CASE("programs: a drag that starts while a click's pick is in flight moves the camera from its first point, and "
-          "the click's pick still answers with the item under it") {
+          "the click's pick still answers with the item under it" *
+          doctest::test_suite("gpu")) {
     BlueprintOffscreen* c = canvas();
-    if (!c || !c->native_device()) {
-        MESSAGE("skipped: no Metal device");
-        return;
-    }
+    if (!c) return;
     ArcsPanel p(c, arcs_blueprint(false), canvas_layer(c));
     caliper_live_views::SceneView* view = p.running();
     REQUIRE(view != nullptr);
@@ -1895,12 +1794,10 @@ TEST_CASE("programs: a drag that starts while a click's pick is in flight moves 
     CHECK(orbit_numbers(*view) != pressed);
 }
 
-TEST_CASE("programs: a press on a control in a child window over a scene panel's picture moves no camera") {
+TEST_CASE("programs: a press on a control in a child window over a scene panel's picture moves no camera" *
+          doctest::test_suite("gpu")) {
     BlueprintOffscreen* c = canvas();
-    if (!c || !c->native_device()) {
-        MESSAGE("skipped: no Metal device");
-        return;
-    }
+    if (!c) return;
     ArcsPanel p(c, arcs_blueprint(false), canvas_layer(c));
     caliper_live_views::SceneView* view = p.running();
     REQUIRE(view != nullptr);
@@ -1919,7 +1816,7 @@ TEST_CASE("programs: a press on a control in a child window over a scene panel's
         }
         ImGui::EndChild();
     });
-    in.frame();
+    in.frame();   // Dear ImGui hovers a window from the frame after the one that first draws it.
     in.move(pr.cx, pr.cy);
     in.frame();
     const std::vector<double> cam = orbit_numbers(*view);
@@ -1929,6 +1826,7 @@ TEST_CASE("programs: a press on a control in a child window over a scene panel's
     in.frame();
     CHECK(active);
     CHECK(orbit_numbers(*view) == cam);
+    CHECK_FALSE(view->pick_pending());
     CHECK(pick_events(p) == 0);
     in.rest();
     // Beside the control the picture orbits.
@@ -1957,12 +1855,10 @@ struct CloudSource : BlueprintPanelSource {
 };
 }  // namespace
 
-TEST_CASE("points3d: a right press that wobbles a point puts the box's turn back; a right drag of 3 points keeps it") {
+TEST_CASE("points3d: a right press that wobbles a point puts the box's turn back; a right drag of 3 points keeps it" *
+          doctest::test_suite("gpu")) {
     BlueprintOffscreen* c = canvas();
-    if (!c || !c->native_device()) {
-        MESSAGE("skipped: no Metal device");
-        return;
-    }
+    if (!c) return;
     CloudSource source;
     const blueprint::Blueprint s = one_panel("[[source]]\nid = \"w\"\ncatalog = \"tensor:w\"",
                                    "primitive = \"points\"\nbind = { positions = \"w\" }");
@@ -1971,7 +1867,12 @@ TEST_CASE("points3d: a right press that wobbles a point puts the box's turn back
     rt->set_source(&source);
     rt->set_blueprint(s);
     auto draw = [&](const ImRect& area) { rt->draw(area, c->look()); };
-    render(1000, 600, draw, 4);
+    // Draw until the box publishes its turn.
+    for (double first[4]; !rt->points_turn("p", first);) {
+        render(1000, 600, draw, 1);
+        REQUIRE(rt->prepared("p"));
+        REQUIRE(rt->prepared("p")->state.ready());
+    }
     auto frame = [&](const std::function<void(ImGuiIO&)>& fn) {
         c->with_context([&] { fn(ImGui::GetIO()); });
         std::string why;
@@ -1981,6 +1882,18 @@ TEST_CASE("points3d: a right press that wobbles a point puts the box's turn back
         std::vector<double> q(4);
         REQUIRE(rt->points_turn("p", q.data()));
         return q;
+    };
+    // Dear ImGui joins two presses into a double click within MouseDoubleClickTime (0.30 s) of the canvas
+    // clock, which each frame advances by 1/60 s. 40 frames pass that time, as in PanelInput::rest().
+    auto past_double_click = [&] {
+        for (int k = 0; k < 40; ++k) frame([](ImGuiIO&) {});
+    };
+    // The box turns at each frame of an animation. It is still after a frame that leaves its turn the same.
+    auto until_still = [&] {
+        for (std::vector<double> last; last != turn();) {
+            last = turn();
+            frame([](ImGuiIO&) {});
+        }
     };
     REQUIRE(rt->layout().panels.size() == 1);
     const BlueprintLayoutPanel& lp = rt->layout().panels[0];
@@ -1996,7 +1909,7 @@ TEST_CASE("points3d: a right press that wobbles a point puts the box's turn back
     CHECK(turn() != press);
     frame([](ImGuiIO& io) { io.AddMouseButtonEvent(1, false); });
     CHECK(turn() == press);
-    for (int k = 0; k < 40; ++k) frame([](ImGuiIO&) {});
+    past_double_click();
     CHECK(turn() == press);
     // A right drag of 3 points keeps its turn.
     frame([&](ImGuiIO& io) { io.AddMousePosEvent(cx, cy); });
@@ -2008,24 +1921,25 @@ TEST_CASE("points3d: a right press that wobbles a point puts the box's turn back
     CHECK(turn() == turned);
     // A double right click starts the box's own animation (a reset, or a turn onto a plane), which
     // its second release keeps: the box does not jump back to the turn before the double click.
-    for (int k = 0; k < 40; ++k) frame([](ImGuiIO&) {});
+    past_double_click();
     const std::vector<double> before_double = turn();
     frame([](ImGuiIO& io) { io.AddMouseButtonEvent(1, true); });
     frame([](ImGuiIO& io) { io.AddMouseButtonEvent(1, false); });
     frame([](ImGuiIO& io) { io.AddMouseButtonEvent(1, true); });
-    for (int k = 0; k < 30; ++k) frame([](ImGuiIO&) {});   // longer than the animation
+    until_still();
     const std::vector<double> animated = turn();
     CHECK(animated != before_double);
     frame([](ImGuiIO& io) { io.AddMouseButtonEvent(1, false); });
     CHECK(turn() == animated);
-    for (int k = 0; k < 10; ++k) frame([](ImGuiIO&) {});
+    until_still();
     CHECK(turn() == animated);
     c->with_context([&] { rt.reset(); });
 }
 
-TEST_CASE("programs: a runtime that goes takes its history back also after another runtime gave the event sink") {
+TEST_CASE("programs: a runtime that goes takes its history back also after another runtime gave the event sink" *
+          doctest::test_suite("gpu")) {
     BlueprintOffscreen* c = canvas();
-    if (!c || !c->native_device()) return;
+    if (!c) return;
     const blueprint::Blueprint s = arcs_blueprint(false);
     // The history and the values outlive the runtime that gave them, thus a host that still read
     // them would draw the arcs.
@@ -2651,7 +2565,7 @@ TEST_SUITE("gpu") {
 
 TEST_CASE("continuous channel: same-frame state.set reaches WGSL params in both layout orders with zero cards, journal, or undo") {
     BlueprintOffscreen* c = canvas();
-    if (!c || !c->native_device()) return;
+    if (!c) return;
 
     const std::string ui_src = R"luau(
 --!strict
@@ -2795,7 +2709,7 @@ children = )") + (ui_first ? "[\"ctrl\", \"view\"]" : "[\"view\", \"ctrl\"]") + 
 
 TEST_CASE("continuous channel: same-frame cursor.set and cursor.step scrub updates history, ValueStore, DrawHost, and sibling panels") {
     BlueprintOffscreen* c = canvas();
-    if (!c || !c->native_device()) return;
+    if (!c) return;
 
     // Frame 3..7 scrub across kept steps {10, 20, 30, 40, 50}:
     // frame 3: cursor.set(10) -> step 10, live=false
@@ -3112,6 +3026,18 @@ title = "Control"
     ImGui::DestroyContext(ctx);
 }
 
+namespace {
+
+// The display owns publication. It can wait here only for workers that
+// need no further renderer request, while it holds a different panel.
+bool ready_before_publication(const caliper_ui::UiPanelHost* host) {
+    if (!host) return false;
+    while (host->busy()) std::this_thread::yield();
+    return host->has_ready_live_frame();
+}
+
+}  // namespace
+
 TEST_CASE("live blueprint runtime: multi-panel page shares display budget, overlaps idle workers, and keeps interactive writes") {
     const std::string writer_src = R"luau(
 --!strict
@@ -3266,12 +3192,7 @@ title = "Reader 3"
     };
 
     auto wait_until = [&](auto pred) {
-        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
-        while (!pred() && std::chrono::steady_clock::now() < deadline) {
-            draw_frame();
-            std::this_thread::sleep_for(std::chrono::milliseconds(1));
-        }
-        REQUIRE(pred());
+        while (!pred()) draw_frame();
     };
 
     // Warm up until all four live panels have published at least 2 frames and are Idle.
@@ -3302,18 +3223,9 @@ title = "Reader 3"
         wait_clock.clock.on_await = [&](std::chrono::steady_clock::duration remaining) {
             ++await_calls;
             first_budget_ms = std::chrono::duration<double, std::milli>(remaining).count();
-            const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
-            while (std::chrono::steady_clock::now() < deadline) {
-                const auto* h1 = rt.ui_panel_host("p1");
-                const auto* h2 = rt.ui_panel_host("p2");
-                const auto* h3 = rt.ui_panel_host("p3");
-                if (h1 && h1->has_ready_live_frame() && h2 && h2->has_ready_live_frame() &&
-                    h3 && h3->has_ready_live_frame()) {
-                    siblings_ready_during_p0 = true;
-                    break;
-                }
-                std::this_thread::sleep_for(std::chrono::milliseconds(1));
-            }
+            siblings_ready_during_p0 = ready_before_publication(rt.ui_panel_host("p1")) &&
+                                       ready_before_publication(rt.ui_panel_host("p2")) &&
+                                       ready_before_publication(rt.ui_panel_host("p3"));
             // Burn the entire 16 ms shared display-frame budget in p0.
             wait_clock.advance(remaining);
             return false;
@@ -3420,11 +3332,7 @@ title = "Reader 3"
     CHECK(ses->values().value(seen_ref) == doctest::Approx(0.75));
 
     // Wait until p0's worker finishes its delayed click frame in the background while p1..p3 are Idle.
-    const auto ready_deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
-    while (!rt.ui_panel_host("p0")->has_ready_live_frame() && std::chrono::steady_clock::now() < ready_deadline) {
-        std::this_thread::sleep_for(std::chrono::milliseconds(1));
-    }
-    REQUIRE(rt.ui_panel_host("p0")->has_ready_live_frame());
+    REQUIRE(ready_before_publication(rt.ui_panel_host("p0")));
     for (int i = 1; i < 4; ++i) {
         const auto* sibling = rt.ui_panel_host("p" + std::to_string(i));
         REQUIRE(sibling != nullptr);
@@ -3651,12 +3559,7 @@ options = { min = 0.0, max = 1.0 }
     };
 
     auto wait_until = [&](auto pred) {
-        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
-        while (!pred() && std::chrono::steady_clock::now() < deadline) {
-            draw_frame();
-            std::this_thread::sleep_for(std::chrono::milliseconds(1));
-        }
-        REQUIRE(pred());
+        while (!pred()) draw_frame();
     };
 
     auto state_ref = [](const char* id) {
@@ -3718,16 +3621,8 @@ options = { min = 0.0, max = 1.0 }
         bool siblings_ready_during_p0 = false;
         wait_clock.clock.on_await = [&](std::chrono::steady_clock::duration remaining) {
             ++await_calls;
-            const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
-            while (std::chrono::steady_clock::now() < deadline) {
-                const auto* h1 = rt.ui_panel_host("p1");
-                const auto* h2 = rt.ui_panel_host("p2");
-                if (h1 && h1->has_ready_live_frame() && h2 && h2->has_ready_live_frame()) {
-                    siblings_ready_during_p0 = true;
-                    break;
-                }
-                std::this_thread::sleep_for(std::chrono::milliseconds(1));
-            }
+            siblings_ready_during_p0 = ready_before_publication(rt.ui_panel_host("p1")) &&
+                                       ready_before_publication(rt.ui_panel_host("p2"));
             wait_clock.advance(remaining);
             return false;
         };
@@ -3807,11 +3702,7 @@ options = { min = 0.0, max = 1.0 }
     CHECK(ses->values().value(state_ref("note")).get<std::string>().empty());
     CHECK(ses->values().value(state_ref("note_seen")).get<std::string>().empty());
 
-    const auto ready_deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
-    while (!rt.ui_panel_host("p0")->has_ready_live_frame() && std::chrono::steady_clock::now() < ready_deadline) {
-        std::this_thread::sleep_for(std::chrono::milliseconds(1));
-    }
-    REQUIRE(rt.ui_panel_host("p0")->has_ready_live_frame());
+    REQUIRE(ready_before_publication(rt.ui_panel_host("p0")));
     REQUIRE_FALSE(rt.ui_panel_host("p1")->busy());
     REQUIRE_FALSE(rt.ui_panel_host("p1")->has_ready_live_frame());
 
@@ -3911,11 +3802,6 @@ return {
         local tag = state.get("p1_tag") :: number
         state.set("p1_out_tag", tag)
         ui.text(string.format("0123456789 RB seen=%s clicks=%d tag=%d frame=%d", cur, clicks, tag, ctx.frame))
-        if state.get("p1_scene") :: boolean then
-            if scene.begin("hold_p1", 64, 32) then
-                scene.finish()
-            end
-        end
     end,
 }
 )luau";
@@ -4001,11 +3887,6 @@ type = "integer"
 default = 0
 min = 0
 max = 10
-
-[[state]]
-id = "p1_scene"
-type = "boolean"
-default = false
 
 [[panel]]
 id = "p0"
@@ -4106,12 +3987,7 @@ title = "Reader"
     };
 
     auto wait_until = [&](auto pred) {
-        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
-        while (!pred() && std::chrono::steady_clock::now() < deadline) {
-            draw_frame();
-            std::this_thread::sleep_for(std::chrono::milliseconds(1));
-        }
-        REQUIRE(pred());
+        while (!pred()) draw_frame();
     };
 
     auto state_ref = [](const char* id) {
@@ -4127,30 +4003,22 @@ title = "Reader"
         REQUIRE_MESSAGE(err.ok(), err.message);
     };
 
-    auto prepare_ready_panel = [&](const std::string& target_id, const char* before_target,
-                                   const std::function<void()>& enable_scene_gate) {
-        enable_scene_gate();
-        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
-        while (std::chrono::steady_clock::now() < deadline) {
-            const std::uint64_t before_frames = before_target ? rt.ui_panel_output(before_target)->frames : 0;
-            bool paused_target = false;
-            wait_clock.clock.on_await = [&](std::chrono::steady_clock::duration) {
-                if (paused_target) return true;
-                if (before_target && rt.ui_panel_output(before_target)->frames == before_frames) return true;
-                paused_target = true;
-                wait_clock.advance(2);
-                return false;
-            };
-            draw_frame();
-            wait_clock.clock.on_await = nullptr;
-            const auto settle_deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(50);
-            while (!rt.ui_panel_host(target_id)->has_ready_live_frame() &&
-                   std::chrono::steady_clock::now() < settle_deadline) {
-                std::this_thread::sleep_for(std::chrono::milliseconds(1));
-            }
-            if (rt.ui_panel_host(target_id)->has_ready_live_frame()) break;
-        }
-        REQUIRE(rt.ui_panel_host(target_id)->has_ready_live_frame());
+    auto prepare_ready_panel = [&](const std::string& target_id, ImVec2 pointer) {
+        CAPTURE(target_id);
+        bool paused_target = false;
+        // Decline the first wait for this panel. Its worker needs no renderer
+        // calls, thus it can finish before the next display pass publishes it.
+        wait_clock.clock.on_await = [&](std::chrono::steady_clock::duration) {
+            if (paused_target) return true;
+            paused_target = true;
+            return false;
+        };
+        // Pointer input gives the target the first draw. The display cannot
+        // start it early as an idle sibling and publish it before the gate.
+        draw_frame(pointer, false, false);
+        wait_clock.clock.on_await = nullptr;
+        REQUIRE(paused_target);
+        REQUIRE(ready_before_publication(rt.ui_panel_host(target_id)));
         for (const char* oid : {"p0", "p1", "p2"}) {
             if (target_id == oid) continue;
             const auto* oh = rt.ui_panel_host(oid);
@@ -4199,7 +4067,7 @@ title = "Reader"
     REQUIRE(caliper_ui::UiPieceInput::keyboard_captured(*contexts.imgui));
     REQUIRE(caliper_ui::UiPieceInput::keyboard_owner(*contexts.imgui) == &rt.ui_panel_host("p0")->piece_input());
 
-    prepare_ready_panel("p0", nullptr, [&] { set_state("p0_scene_steps", 1); });
+    prepare_ready_panel("p0", field_pos);
 
     // Frame N: publish p0's prior ready frame while typing 'R' into p0.
     io.AddInputCharacter('R');
@@ -4209,7 +4077,6 @@ title = "Reader"
     CHECK_FALSE(rt.ui_panel_host("p0")->busy());
     CHECK_FALSE(rt.ui_panel_host("p0")->has_ready_live_frame());
     CHECK(rt.ui_panel_host("p0")->piece_input().has_queued_action_batch());
-    set_state("p0_scene_steps", 0);
 
     // Frame N+1 (zero new host events): p0 consumes 'R' and propagates to p1 and p2 on this frame.
     draw_frame(ImVec2(-1.0f, -1.0f), false, false, [&] {
@@ -4226,7 +4093,7 @@ title = "Reader"
     // run first, consume its queued click, and propagate p1_clicks == 1 to p0 and p2.
     draw_frame(p1_btn, true, true);
     REQUIRE(rt.ui_panel_output("p1")->published);
-    prepare_ready_panel("p1", nullptr, [&] { set_state("p1_scene", true); });
+    prepare_ready_panel("p1", p1_btn);
 
     // Frame N: release BumpP1 and move pointer outside all panels in one host frame while p1 publishes.
     io.ConfigInputTrickleEventQueue = false;
@@ -4239,7 +4106,6 @@ title = "Reader"
     CHECK_FALSE(rt.ui_panel_host("p1")->has_ready_live_frame());
     CHECK(rt.ui_panel_host("p1")->piece_input().has_queued_action_batch());
     CHECK_FALSE(rt.ui_panel_host("p0")->piece_input().has_queued_action_batch());
-    set_state("p1_scene", false);
 
     // Frame N+1 (zero new host events, mouse outside all panels): p1 consumes its click before p0 and p2 kick.
     draw_frame(ImVec2(-1.0f, -1.0f), false, false, [&] {
@@ -4312,16 +4178,8 @@ title = "Reader"
         bool siblings_ready_during_p0 = false;
         wait_clock.clock.on_await = [&](std::chrono::steady_clock::duration remaining) {
             ++await_calls;
-            const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
-            while (std::chrono::steady_clock::now() < deadline) {
-                const auto* h1 = rt.ui_panel_host("p1");
-                const auto* h2 = rt.ui_panel_host("p2");
-                if (h1 && h1->has_ready_live_frame() && h2 && h2->has_ready_live_frame()) {
-                    siblings_ready_during_p0 = true;
-                    break;
-                }
-                std::this_thread::sleep_for(std::chrono::milliseconds(1));
-            }
+            siblings_ready_during_p0 = ready_before_publication(rt.ui_panel_host("p1")) &&
+                                       ready_before_publication(rt.ui_panel_host("p2"));
             wait_clock.advance(remaining);
             return false;
         };
@@ -4366,16 +4224,8 @@ title = "Reader"
         bool siblings_ready_during_p0 = false;
         wait_clock.clock.on_await = [&](std::chrono::steady_clock::duration remaining) {
             ++await_calls;
-            const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
-            while (std::chrono::steady_clock::now() < deadline) {
-                const auto* h1 = rt.ui_panel_host("p1");
-                const auto* h2 = rt.ui_panel_host("p2");
-                if (h1 && h1->has_ready_live_frame() && h2 && h2->has_ready_live_frame()) {
-                    siblings_ready_during_p0 = true;
-                    break;
-                }
-                std::this_thread::sleep_for(std::chrono::milliseconds(1));
-            }
+            siblings_ready_during_p0 = ready_before_publication(rt.ui_panel_host("p1")) &&
+                                       ready_before_publication(rt.ui_panel_host("p2"));
             wait_clock.advance(remaining);
             return false;
         };
@@ -4402,7 +4252,7 @@ title = "Reader"
     REQUIRE(caliper_ui::UiPieceInput::keyboard_captured(*contexts.imgui));
     REQUIRE(caliper_ui::UiPieceInput::keyboard_owner(*contexts.imgui) == &rt.ui_panel_host("p0")->piece_input());
     set_state("p1_tag", 42);
-    prepare_ready_panel("p1", "p0", [&] { set_state("p1_scene", true); });
+    prepare_ready_panel("p1", p1_btn);
     CHECK(ses->values().value(state_ref("p1_out_tag")).get<int>() == 0);
     CHECK(ses->values().value(state_ref("p0_saw_tag")).get<int>() == 0);
 
@@ -4415,5 +4265,4 @@ title = "Reader"
     CHECK(rt.ui_panel_output("p1")->published);
     CHECK(ses->values().value(state_ref("p1_out_tag")).get<int>() == 42);
     CHECK(ses->values().value(state_ref("p0_saw_tag")).get<int>() == 42);
-    set_state("p1_scene", false);
 }

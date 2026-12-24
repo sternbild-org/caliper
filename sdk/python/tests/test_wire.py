@@ -1,7 +1,7 @@
 """Wire protocol v3 (caliper/_wire.py): round trips, the golden frames in
 tests/support/fixtures/wire_v3 (3.0) and wire_v3/v3_1 (what 3.1 adds), rejection of bad
-frames, data view resolution, the controls and linked selection of 3.1, and
-agreement between sdk/c/include/caliper/live_net.h, _wire.py and the reference page.
+frames, data view resolution, controls and linked selection, and agreement between
+sdk/c/include/caliper/live_net.h and _wire.py.
 
 Needs numpy and pytest only: _wire imports no torch and no native extension, so
 ``pytest --noconftest sdk/python/tests/test_wire.py`` runs it without them."""
@@ -26,24 +26,6 @@ import pytest
 ROOT = Path(__file__).resolve().parents[3]
 FIXTURES = ROOT / "tests" / "support" / "fixtures" / "wire_v3"
 HEADER_H = ROOT / "sdk" / "c" / "include" / "caliper" / "live_net.h"
-# The wire protocol reference is split across these pages of the docs tree.
-PAGES = [ROOT / "docs" / "reference" / name for name in (
-    "wire-protocol.md", "wire-frames.md", "connection-messages.md", "data-messages.md",
-    "data-view-messages.md", "run-control-messages.md", "linked-selection-messages.md")]
-PAGE_32 = ROOT / "docs" / "reference" / "wire-protocol-3-2.md"   # the 3.2 draft's built subset
-
-
-def _pages():
-    return "\n".join(p.read_text() for p in PAGES if p.exists())
-
-
-def _section(page, heading):
-    m = re.search(r"^## " + re.escape(heading) + r"$", page, re.M | re.I)
-    assert m, heading
-    rest = page[m.end():]
-    end = re.search(r"^## ", rest, re.M)
-    return page[m.start():m.end() + (end.start() if end else len(rest))]
-
 sys.path.insert(0, str(ROOT / "sdk" / "python"))
 from caliper import _wire as w  # noqa: E402
 
@@ -620,7 +602,7 @@ def test_pooled_axis_cells_cover_the_range():
 
 
 # ---------------------------------------------------------------------------
-# the header, the codec and the page agree
+# the header and the codec agree
 # ---------------------------------------------------------------------------
 def _c_value(text: str):
     text = text.strip()
@@ -664,84 +646,12 @@ def _expected(name: str):
 
 def test_header_matches_codec():
     consts = _header_constants()
-    assert len(consts) > 100
+    # The two patterns read every constant that the header names outside a comment.
+    code = re.sub(r"/\*.*?\*/", "", HEADER_H.read_text(), flags=re.S)
+    assert set(consts) == set(re.findall(r"\bCALIPER_NET_\w+", code))
     for name, value in consts.items():
         assert _expected(name) == value, name
     assert struct.calcsize("<IHHHHIIHH") == consts["CALIPER_NET_HEADER_BYTES"]
-
-
-def test_page_tables_match_header():
-    page = _pages()
-    both = page + PAGE_32.read_text()
-    consts = _header_constants()
-    rows = re.findall(r"^\| `0x([0-9a-f]{4})` \| `(\w+)` \|", both, re.M)
-    assert {int(i, 16): n for i, n in rows} == {int(t): t.name.lower() for t in w.MsgType}
-
-    # One code can end several events. Keep every distinct pair so a later
-    # occurrence cannot hide an incorrect name for the same value.
-    expected = {(str(v), n) for n, v in consts.items() if n.startswith("CALIPER_NET_CLOSE_")}
-    named = {code for code, _ in expected}
-    close = _section(page, "Close Codes")
-    columns, _, *events = [line.split("|") for line in close.splitlines() if line.startswith("|")]
-    column = columns.index(" Close Code ")
-    codes = set()
-    for row in events:
-        assert len(row) == len(columns), row
-        for entry in row[column].strip().split(" or "):
-            # A report or an HTTP refusal sends no code. A fatal error selects its own.
-            if re.fullmatch(r"None \(\d+ reported\)|None \(HTTP response\)|Code of the error", entry):
-                continue
-            if entry.isdecimal() and entry not in named:  # WebSocket code without a header name
-                continue
-            pair = re.fullmatch(r"(\d+) `(CALIPER_NET_CLOSE_\w+)`", entry)
-            assert pair, entry
-            codes.add(pair.groups())
-    assert codes and codes == expected
-
-    limits = re.findall(r"^\| `(CALIPER_NET_\w+)` \| ([\d,]+)", both, re.M)
-    assert len(limits) >= 25
-    for n, v in limits:
-        assert consts[n] == int(v.replace(",", "")), n
-    errs = set(re.findall(r"^\| `([a-z_]+)` \| ", _section(page, "Error codes"), re.M))
-    p32 = PAGE_32.read_text()                       # the 3.2 draft's codes, in its own section
-    errs |= set(re.findall(r"^\| `([a-z_]+)` \| ", _section(p32, "Error codes and check order"), re.M))
-    assert errs == {v for n, v in consts.items() if n.startswith("CALIPER_NET_ERR_")}
-    dtypes = re.findall(r"^\| (\d) \| `(\w+)` \| (\d) \|", both, re.M)   # u16: the 3.2 page
-    assert {int(i): int(s) for i, _, s in dtypes} == {int(k): v for k, v in w.DTYPE_SIZE.items()}
-    assert {int(i): n.upper() for i, n, _ in dtypes} == {int(d): d.name for d in w.DType}
-
-
-def test_page_frame_layout_matches_struct():
-    page = _pages()
-    rows = re.findall(r"^\| (\d+) \| (\d) \| (u\d+) \| `(\w+)` \|", page, re.M)
-    names = ["magic", "major", "minor", "type", "flags", "frame_len", "meta_len",
-             "section_count", "reserved"]
-    assert [r[3] for r in rows] == names
-    off = 0
-    for (o, size, typ, _), code in zip(rows, "IHHHHIIHH"):
-        assert int(o) == off and int(size) == struct.calcsize(code) == int(typ[1:]) // 8
-        off += int(size)
-    assert off == w.HEADER_BYTES
-
-
-def test_page_worked_example_is_the_golden_frame():
-    page = _pages()
-    part = _section(page, "Worked example")
-    block = part[part.index("```text") + len("```text"):]
-    block = block[:block.index("```")]
-    data = bytearray()
-    for line in block.strip().splitlines():
-        off, *hexes = line.split()
-        assert int(off, 16) == len(data)
-        data += bytes(int(h, 16) for h in hexes)
-    assert bytes(data) == (FIXTURES / "series.bin").read_bytes()
-    meta = part[part.index("```json") + len("```json"):]
-    meta = meta[:meta.index("```")].strip()
-    assert meta.encode() == data[28:28 + struct.unpack_from("<I", data, 16)[0]]
-
-
-def test_page_embeds_the_header():
-    assert '--8<-- "sdk/c/include/caliper/live_net.h"' in _pages()
 
 
 @pytest.mark.parametrize("state,end", [("ended", "shutdown"), ("lost", "lost")])

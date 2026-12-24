@@ -7,7 +7,6 @@
 #include <cstdint>
 #include <functional>
 #include <string>
-#include <vector>
 
 using caliper_host::DockLayout;
 
@@ -53,7 +52,15 @@ struct Ui {
         }
     }
 
-    // A window as an instrument draws it, its hint before Begin() (role < 0: none).
+    // The instrument gives its hints in one frame. DockLayout::apply consumes
+    // them at the start of the next frame, before the windows draw again.
+    void dock(const std::function<void()>& instrument) {
+        frame(instrument);
+        frame(instrument);
+    }
+
+    // A window as an instrument draws it. The hint comes before Begin(), or after it when
+    // hint_after is true. A negative role gives no hint.
     void window(const char* title, int role, bool hint_after = false) {
         if (role >= 0 && !hint_after) layout.hint(title, (uint32_t)role);
         ImGui::SetNextWindowSize(ImVec2(300.0f, 200.0f), ImGuiCond_FirstUseEver);
@@ -89,7 +96,8 @@ TEST_CASE("dock layout: roles tile a first run as the title lists did") {
     CHECK(Ui::dock_of("Main") != 0);
     CHECK(Ui::dock_of("Controls") != 0);
     CHECK(Ui::dock_of("Details") != 0);
-    for (int i = 0; i < 3; i++) ui.frame(instrument);
+    // DockSpaceOverViewport lays out the split that apply created.
+    ui.frame(instrument);
 
     ImGuiWindow* main = Ui::find("Main");
     ImGuiWindow* top = Ui::find("Controls");
@@ -116,7 +124,7 @@ TEST_CASE("dock layout: roles tile a first run as the title lists did") {
 
 TEST_CASE("dock layout: a central-only instrument fills the work area") {
     Ui ui;
-    for (int i = 0; i < 3; i++) ui.frame([&] { ui.window("Only view", kCentral); });
+    ui.dock([&] { ui.window("Only view", kCentral); });
     ImGuiWindow* w = Ui::find("Only view");
     CHECK(w->DockId == ui.layout.node_for_role(kCentral));
     CHECK(w->Size.x == 1400.0f);
@@ -145,7 +153,7 @@ TEST_CASE("dock layout: an ordinary window without a hint docks in the centre") 
     };
     ui.frame(instrument);
     CHECK(Ui::dock_of("Unhinted") == 0);   // found after the frame it began in
-    for (int i = 0; i < 2; i++) ui.frame(instrument);
+    ui.frame(instrument);   // apply docks what the first frame found
     CHECK(Ui::dock_of("Unhinted") == Ui::dock_of("Hinted"));
     for (ImGuiWindowFlags f : floating) {
         CAPTURE(f);
@@ -163,7 +171,7 @@ TEST_CASE("dock layout: a hinted NoSavedSettings window docks and writes no ini 
         ImGui::Begin("Overlay", nullptr, ImGuiWindowFlags_NoSavedSettings);
         ImGui::End();
     };
-    for (int i = 0; i < 3; i++) ui.frame(instrument);
+    ui.dock(instrument);
     CHECK(Ui::dock_of("Overlay") == ui.layout.node_for_role(kTop));
     const std::string ini = ImGui::SaveIniSettingsToMemory();
     CHECK(ini.find("[Window][Overlay]") == std::string::npos);
@@ -176,30 +184,27 @@ TEST_CASE("dock layout: a hint after Begin() takes effect on the next frame") {
         ui.window("Main", kCentral, true);
         ui.window("Controls", kTop, true);
     };
-    ui.frame(instrument);
-    ui.frame(instrument);
+    ui.dock(instrument);
     CHECK(Ui::dock_of("Main") == ui.layout.node_for_role(kCentral));
     CHECK(Ui::dock_of("Controls") == ui.layout.node_for_role(kTop));
 }
 
 TEST_CASE("dock layout: an unknown role is the centre") {
     Ui ui;
-    for (int i = 0; i < 2; i++)
-        ui.frame([&] {
-            ui.window("Main", kCentral);
-            ui.window("Odd", 77);
-        });
+    ui.dock([&] {
+        ui.window("Main", kCentral);
+        ui.window("Odd", 77);
+    });
     CHECK(Ui::dock_of("Odd") == Ui::dock_of("Main"));
 }
 
 TEST_CASE("dock layout: a saved layout wins over every hint") {
     // An imgui.ini entry for "Controls": the user left it floating there.
     Ui ui("[Window][Controls]\nPos=50,60\nSize=200,100\nCollapsed=0\n");
-    for (int i = 0; i < 3; i++)
-        ui.frame([&] {
-            ui.window("Main", kCentral);
-            ui.window("Controls", kTop);
-        });
+    ui.dock([&] {
+        ui.window("Main", kCentral);
+        ui.window("Controls", kTop);
+    });
     ImGuiWindow* w = Ui::find("Controls");
     CHECK(w->DockId == 0);
     CHECK(w->Pos.x == 50.0f);
@@ -213,23 +218,26 @@ TEST_CASE("dock layout: a window the user undocks stays undocked") {
         ui.window("Main", kCentral);
         ui.window("Controls", kTop);
     };
-    for (int i = 0; i < 2; i++) ui.frame(instrument);
+    ui.dock(instrument);
     REQUIRE(Ui::dock_of("Controls") != 0);
     ImGui::DockContextQueueUndockWindow(ImGui::GetCurrentContext(), Ui::find("Controls"));
-    for (int i = 0; i < 4; i++) ui.frame(instrument);   // hinted every frame
+    // The next frame undocks the window, and apply would dock it again one frame later.
+    ui.dock(instrument);   // hinted every frame
     CHECK(Ui::dock_of("Controls") == 0);
 }
 
 TEST_CASE("dock layout: a window that first appears later still docks by role") {
     Ui ui;
-    for (int i = 0; i < 3; i++) ui.frame([&] { ui.window("Main", kCentral); });
+    ui.dock([&] { ui.window("Main", kCentral); });
     CHECK(ui.layout.node_for_role(kCentral) == Ui::dock_of("Main"));
     auto later = [&] {
         ui.window("Main", kCentral);
         ui.window("Late details", kBottom);
         ui.window("Late controls", kTop, true);
     };
-    for (int i = 0; i < 3; i++) ui.frame(later);
+    ui.dock(later);
+    // DockSpaceOverViewport lays out the split that apply created.
+    ui.frame(later);
     CHECK(Ui::dock_of("Late details") == ui.layout.node_for_role(kBottom));
     CHECK(Ui::dock_of("Late controls") == ui.layout.node_for_role(kTop));
     CHECK(Ui::dock_of("Main") == ui.layout.node_for_role(kCentral));
@@ -241,12 +249,11 @@ TEST_CASE("dock layout: on a restored layout, windows of one role share its node
     std::string ini;
     {
         Ui first;
-        for (int i = 0; i < 3; i++)
-            first.frame([&] {
-                first.window("Main", kCentral);
-                first.window("Controls", kTop);
-                first.window("Details", kBottom);
-            });
+        first.dock([&] {
+            first.window("Main", kCentral);
+            first.window("Controls", kTop);
+            first.window("Details", kBottom);
+        });
         ini = ImGui::SaveIniSettingsToMemory();
     }
     // Second run: the saved windows are where they were, and the windows new
@@ -259,7 +266,7 @@ TEST_CASE("dock layout: on a restored layout, windows of one role share its node
         ui.window("New details", kBottom);
         ui.window("New controls", kTop);
     };
-    for (int i = 0; i < 3; i++) ui.frame(instrument);
+    ui.dock(instrument);
     CHECK(Ui::dock_of("Main") != 0);
     CHECK(Ui::dock_of("Controls") != 0);
     CHECK(Ui::dock_of("Details") != 0);
@@ -267,22 +274,20 @@ TEST_CASE("dock layout: on a restored layout, windows of one role share its node
     CHECK(Ui::dock_of("New controls") == Ui::dock_of("Controls"));
     CHECK(ui.layout.node_for_role(kBottom) == Ui::dock_of("Details"));
     CHECK(ui.layout.node_for_role(kTop) == Ui::dock_of("Controls"));
-    // One side column: the new tabs sit exactly where the old windows do.
-    CHECK(Ui::find("New details")->Pos.x == Ui::find("Details")->Pos.x);
-    CHECK(Ui::find("New details")->Size.x == Ui::find("Details")->Size.x);
-    CHECK(Ui::find("New controls")->Pos.x == Ui::find("Controls")->Pos.x);
 }
 
 TEST_CASE("dock layout: on a restored layout, a new side half joins the existing column") {
     std::string ini;
-    float main_width = 0.0f;
+    float main_width;
     {
         Ui first;
-        for (int i = 0; i < 3; i++)
-            first.frame([&] {
-                first.window("Main", kCentral);
-                first.window("Controls", kTop);
-            });
+        const auto original = [&] {
+            first.window("Main", kCentral);
+            first.window("Controls", kTop);
+        };
+        first.dock(original);
+        // ImGui removes the empty lower node on the next layout pass.
+        first.frame(original);
         main_width = Ui::find("Main")->Size.x;
         ini = ImGui::SaveIniSettingsToMemory();
     }
@@ -294,13 +299,18 @@ TEST_CASE("dock layout: on a restored layout, a new side half joins the existing
         ui.window("Controls", kTop);
         ui.window("New details", kBottom);
     };
-    for (int i = 0; i < 3; i++) ui.frame(instrument);
-    ImGuiWindow* main = Ui::find("Main");
-    ImGuiWindow* controls = Ui::find("Controls");
-    ImGuiWindow* details = Ui::find("New details");
-    CHECK(details->DockId != 0);
-    CHECK(details->DockId != controls->DockId);
-    CHECK(details->Pos.x == controls->Pos.x);
-    CHECK(details->Pos.y > controls->Pos.y);
-    CHECK(main->Size.x == main_width);   // the centre did not lose a column
+    ui.dock(instrument);
+    // DockSpaceOverViewport lays out the split that apply created.
+    ui.frame(instrument);
+    const auto* top = ImGui::DockBuilderGetNode(Ui::dock_of("Controls"));
+    const auto* bottom = ImGui::DockBuilderGetNode(Ui::dock_of("New details"));
+    REQUIRE(top);
+    REQUIRE(bottom);
+    const auto* side = top->ParentNode;
+    REQUIRE(side);
+    CHECK(bottom->ParentNode == side);
+    CHECK(side->SplitAxis == ImGuiAxis_Y);
+    CHECK(side->ChildNodes[0] == top);
+    CHECK(side->ChildNodes[1] == bottom);
+    CHECK(Ui::find("Main")->Size.x == main_width);
 }

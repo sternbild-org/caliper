@@ -12,7 +12,7 @@
 #   4. when WITH_EMBED is ON (macOS and Windows), build and run Consumer 2
 #      (`with_embed`) out of tree with COMPONENTS Embed, stream a heatmap and
 #      series into an offscreen 320x240 Caliper::Embed core, export a PNG via
-#      render_png, and verify the PNG file exists and is > 100 bytes (skipping
+#      render_png, and verify the PNG signature and dimensions (skipping
 #      cleanly on GPU-less runners unless CALIPER_REQUIRE_GPU=1).
 cmake_minimum_required(VERSION 3.18)
 
@@ -466,15 +466,13 @@ if(WITH_EMBED)
         if(NOT EXISTS "${embed_png}")
             message(FATAL_ERROR "with_embed did not create ${embed_png}")
         endif()
-        file(SIZE "${embed_png}" png_size)
-        if(NOT png_size GREATER 100)
-            message(FATAL_ERROR "with_embed PNG ${embed_png} is too small (${png_size} bytes)")
+        # The PNG signature precedes the 13-byte IHDR chunk. Its first fields are
+        # the big-endian width and height of the 320 by 240 offscreen canvas.
+        file(READ "${embed_png}" header LIMIT 24 HEX)
+        if(NOT header STREQUAL "89504e470d0a1a0a0000000d4948445200000140000000f0")
+            message(FATAL_ERROR "with_embed PNG ${embed_png} has an invalid header or dimensions (${header})")
         endif()
-        file(READ "${embed_png}" png_magic LIMIT 8 HEX)
-        if(NOT png_magic STREQUAL "89504e470d0a1a0a")
-            message(FATAL_ERROR "with_embed output ${embed_png} lacks PNG signature (got ${png_magic})")
-        endif()
-        message(STATUS "with_embed PNG verified: ${embed_png} (${png_size} bytes)")
+        message(STATUS "with_embed PNG verified: ${embed_png}")
     elseif(out MATCHES "attach_canvas failed" AND NOT "$ENV{CALIPER_REQUIRE_GPU}" STREQUAL "1")
         message(STATUS "cpp install proof: OK up to the build; headless run skipped: no GPU")
         return()
