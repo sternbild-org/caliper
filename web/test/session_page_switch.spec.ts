@@ -30,6 +30,14 @@ async function waitForDraw(page: Page, version: string, covered: boolean, inert 
   }, [version, covered, inert]);
 }
 
+/** The bars above the panels, the first panel and the second panel, each as an image of the full width. */
+async function rows(page: Page) {
+  const { first, second } = (await pageState(page)).page.panels;
+  const { width } = page.viewportSize()!;
+  const row = (y: number, height: number) => page.screenshot({ clip: { x: 0, y, width, height }, timeout: 0 });
+  return { bar: await row(0, first.rect.y), view: await row(first.rect.y, first.rect.h), other: await row(second.rect.y, second.rect.h) };
+}
+
 test.describe('Browser Display Transitions', () => {
   test.beforeEach(({}, info) => test.skip(info.project.name !== 'swiftshader', 'requires the WebGPU module'));
 
@@ -186,10 +194,7 @@ test.describe('Browser Display Transitions', () => {
     const draw = async (version: string) => {
       await waitForDraw(page, version, false);
       await page.screenshot({ path: shotPath(info, `failed-run-${version}`), timeout: 0 });
-      // The run bar is the first row under the page bar. The view without data fills the upper half below its title.
-      const { width, height } = page.viewportSize()!;
-      const part = (y: number, h: number) => page.screenshot({ clip: { x: 0, y, width, height: h }, timeout: 0 });
-      return { bar: await part(28, 22), view: await part(80, height / 2 - 80), other: await part(height / 2 + 50, 100) };
+      return rows(page);
     };
     const first = await draw('code-1');
     answer = reply('code-2', 'failed', code(2));
@@ -213,13 +218,10 @@ test.describe('Browser Display Transitions', () => {
     let answer = reply('live', 'running', { state: 'running', ...at(12) });
     await mockApp(page, { session: true, snapshots: { [instrument]: () => answer }, requests: [] });
     await openBlueprint(page, instrument);
-    const { width, height } = page.viewportSize()!;
-    // The run bar is the first row under the page bar. The second panel is in the lower half.
-    const row = (y: number, h: number) => page.screenshot({ clip: { x: 0, y, width, height: h }, timeout: 0 });
     const draw = async (version: string, covered = false) => {
       await waitForDraw(page, version, covered);
       await page.screenshot({ path: shotPath(info, `run-bar-${version}`), timeout: 0 });
-      return { bar: await row(28, 22), other: await row(height / 2 + 50, 100) };
+      return rows(page);
     };
     const shown = async () => (await pageState(page)).page.readout;
 
@@ -248,7 +250,7 @@ test.describe('Browser Display Transitions', () => {
     await page.waitForFunction(() => (window as any).caliperBlueprint.debugState().page.readout?.state === 'starting',
       null, { timeout: 0 });
     await page.screenshot({ path: shotPath(info, 'run-bar-starting'), timeout: 0 });
-    expect((await row(28, 22)).equals(finished.bar)).toBe(false);
+    expect((await rows(page)).bar.equals(finished.bar)).toBe(false);
   });
 
   test('Run Again keeps input disabled until the first complete UI draw', async ({ page }) => {
