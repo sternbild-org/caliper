@@ -183,15 +183,15 @@ jobs:
           echo "This runner has $(sysctl -n hw.ncpu) cores."
           # The nightly parity cases use the app. The merge lane also checks the elements.
           npm run test:browser ${{ inputs.nightly && '--workspace web' || '--workspaces' }} -- ${{ inputs.nightly && '--grep @nightly' || '--grep-invert @nightly' }} --project=swiftshader --reporter=list,html,"$GITHUB_WORKSPACE/web/check-results.mjs" --trace=retain-on-failure --output=test-results/swiftshader
+      # Each @nightly case needs WebGPU or the GPU of the machine, thus the nightly lane has no case for Canvas 2D.
       - name: Test the web package on Canvas 2D
-        if: ${{ !cancelled() && steps.web-build.outcome == 'success' }}
+        if: ${{ !cancelled() && !inputs.nightly && steps.web-build.outcome == 'success' }}
         env:
           PLAYWRIGHT_HTML_OPEN: never
           PLAYWRIGHT_HTML_OUTPUT_DIR: playwright-report/canvas2d
         run: |
           echo "This runner has $(sysctl -n hw.ncpu) cores."
-          # The nightly parity cases use the app. The merge lane also checks the elements.
-          npm run test:browser ${{ inputs.nightly && '--workspace web' || '--workspaces' }} -- ${{ inputs.nightly && '--grep @nightly' || '--grep-invert @nightly' }} --project=canvas2d --reporter=list,html,"$GITHUB_WORKSPACE/web/check-results.mjs" --trace=retain-on-failure --output=test-results/canvas2d
+          npm run test:browser --workspaces -- --grep-invert @nightly --project=canvas2d --reporter=list,html,"$GITHUB_WORKSPACE/web/check-results.mjs" --trace=retain-on-failure --output=test-results/canvas2d
       # A test failure does not affect the bundle inputs. !cancelled() allows the comparison
       # after a failure but respects cancellation. --no-install requires a successful npm ci at the root.
       - if: ${{ !cancelled() && steps.web-deps.outcome == 'success' }}

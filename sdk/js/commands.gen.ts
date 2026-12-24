@@ -2418,6 +2418,7 @@ export interface PageSnapshotArgs {
   known_blueprint?: string;
   known_frame?: string;
   follow?: boolean;
+  known_completed?: number;
   cursor_step?: number | null;
 }
 
@@ -2457,6 +2458,7 @@ export interface PageSnapshotResult {
   open_in_app: boolean;
   blueprint_version: string;
   frame_version: string;
+  completed: number;
   blueprint?: PageSnapshotResultBlueprint;
   frame?: PageSnapshotResultFrame;
 }

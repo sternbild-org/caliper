@@ -18,7 +18,6 @@
 // Each case compares interior colors and edge neighborhoods with that reference.
 //
 //   CALIPER_GFX_POINTS_CASES=<substring>   runs only the cases whose names contain it
-//   CALIPER_GFX_POINTS_BENCH=1             runs the timing row (draw cost by count)
 #define DOCTEST_CONFIG_IMPLEMENT
 #include "protocol/env_gen.h"
 #include "../../support/gpu_skip.h"
@@ -55,7 +54,6 @@
 #import <Metal/Metal.h>
 
 #include <algorithm>
-#include <chrono>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
@@ -425,7 +423,7 @@ bool draw_case(const Case& c, Result* out, const After& after = {}) {
     core.frames(3);
     // A payload that the CPU cannot read reaches points@1 after its readback: frames until it drew.
     if (caliper_live_views::View* kv = caliper_live_views::find(core.core, name); kv && kv->points && kv->points->scene)
-        for (int f = 0; f < 600 && kv->points->scene->pending(); ++f) core.frames(1);
+        while (kv->points->scene->pending()) core.frames(1);
     CaliperLiveViewInfo vi{};
     vi.struct_size = sizeof vi;
     REQUIRE(caliper_core_live_view_info(core.core, name, &vi) == 1);
@@ -692,7 +690,7 @@ void gestures(Core& core, const char* name, Result* out) {
     // The picture with the selection drawn.
     core.frames(2);
     if (caliper_live_views::View* kv = caliper_live_views::find(core.core, name); kv && kv->points && kv->points->scene)
-        for (int f = 0; f < 600 && kv->points->scene->pending(); ++f) core.frames(1);
+        while (kv->points->scene->pending()) core.frames(1);
     out->after_rgba.assign((size_t)out->width * out->height * 4, 0);
     REQUIRE(caliper_core_live_view_readback(core.core, name, out->after_rgba.data(), out->after_rgba.size()) == 1);
     caliper_live_views::set_event_sink(core.core, {});
@@ -866,53 +864,6 @@ fragment float4 fs(P in [[stage_in]]) { return float4(1.0); }
     CHECK_MESSAGE(whole_differ == 0, whole_differ, " sprites of whole or half sizes differ from the exact square, the first ",
                   whole_first);
     CHECK_MESSAGE(beyond == 0, beyond, " pixels of fractional sprites differ farther than ", e, " px from the edge");
-}
-
-TEST_CASE("gfx/Metal points view: timing — a redraw by count") {
-    if (!std::getenv(caliper_env::kGfxPointsBench)) return;
-    setenv(caliper_env::kMetalStats, "1", 1);
-    for (const uint64_t n : {100000ull, 1000000ull, 4000000ull}) {
-        Core core;
-        if (!core.gpu) CALIPER_SKIP_NO_GPU("no embeddable Metal GPU");
-        id<MTLDevice> dev = (__bridge id<MTLDevice>)core.core->renderer->native_device();
-        Case c;
-        c.n = n;
-        c.seed = 21;
-        c.colour = Colour::Values;
-        c.auto_range = true;
-        Payload p = make_payload(c, 0, 0);
-        id<MTLBuffer> pbuf = metal_buffer(dev, p.pos, 0, false), abuf = metal_buffer(dev, p.aux, 0, false);
-        CaliperTensor tp = tensor((__bridge void*)pbuf, {(int64_t)n, 3}, CALIPER_DEV_METAL);
-        CaliperTensor ta = tensor((__bridge void*)abuf, {(int64_t)n}, CALIPER_DEV_METAL);
-        CaliperLiveSnapshot s{};
-        s.struct_size = sizeof s;
-        s.name = "bench";
-        s.kind = CALIPER_LIVE_KIND_POINTS;
-        s.data = &tp;
-        s.aux = &ta;
-        s.points_dims = 3;
-        s.stats = p.stats;
-        s.stats_count = 8;
-        s.flags = CALIPER_LIVE_APPLY_AUTO_VMIN | CALIPER_LIVE_APPLY_AUTO_VMAX;
-        std::vector<double> cpu;
-        caliper_host::HostRenderer::FrameStats fs{};
-        for (int f = 0; f < 140; ++f) {
-            s.seq = (uint64_t)f + 1;
-            REQUIRE(caliper_core_live_apply(core.core, &s) == 1);
-            core.frames(1);
-            if (f == 19) caliper_stats::frame_stats(core.core, &fs, true);   // 20 frames of warm-up
-            if (f >= 20) cpu.push_back(caliper_live_views::find(core.core, "bench")->draw_cpu_ms);
-        }
-        REQUIRE(caliper_stats::frame_stats(core.core, &fs, true));
-        std::sort(cpu.begin(), cpu.end());
-        const auto q = [&](double f) { return cpu[(size_t)(f * (double)(cpu.size() - 1))]; };
-        double load[3] = {0, 0, 0};
-        getloadavg(load, 3);
-        std::printf("[points-view-bench] %llu points: draw cpu ms p50 %.4f p99 %.4f; draw gpu ms p50 %.4f p99 %.4f (%llu); "
-                    "frame ms p50 %.2f p99 %.2f; load %.2f\n",
-                    (unsigned long long)n, q(0.5), q(0.99), fs.draw_gpu_ms_p50, fs.draw_gpu_ms_p99,
-                    (unsigned long long)fs.draw_gpu_n, fs.frame_ms_p50, fs.frame_ms_p99, load[0]);
-    }
 }
 
 CALIPER_GPU_TEST_MAIN()

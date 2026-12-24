@@ -311,7 +311,7 @@ These checks also cover independent mounts and access from another origin. The P
 
 The first step runs the `swiftshader` project on the SwiftShader WebGPU software adapter, one test at a time. It excludes the `codec`, `controls` and `e2e` specifications in CI. The other specifications cover WebAssembly views, renderer selection, fallback, 3-D points, colormap shaders, linked selection and pixel readback.
 
-The second step runs the `canvas2d` project with WebGPU off and two workers. It includes the protocol tests. Both projects apply the selected lane filter. The job also checks the committed bundles and runs the Python asset and WebAssembly script tests.
+Outside the nightly lane, the second step runs the `canvas2d` project with WebGPU off and two workers. It includes the protocol tests. The nightly lane has no second step, because each nightly case needs WebGPU or the GPU of the machine. The job also checks the committed bundles and runs the Python asset and WebAssembly script tests.
 
 `tests/support/browser/playwright.ts` applies this split when `CI` is set. Outside CI the SwiftShader exclusions do not apply. The `webgpu` project uses the local GPU. The nightly macOS job selects it for the WebAssembly memory test. The `audio` project selects only the audio specification. Failed runs upload Playwright HTML reports, screenshots, and traces in `browser-views-report`.
 

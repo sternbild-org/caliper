@@ -14,7 +14,6 @@ import asyncio
 import hashlib
 import sys
 import threading
-import time
 
 import numpy as np
 import pytest
@@ -859,7 +858,7 @@ def watching(monkeypatch):
     NP.disable()
 
 
-async def _collect(url, caps, until, frames):
+async def _collect(url, caps, until, frames, attached):
     """A viewer that announces ``caps`` and keeps each frame in ``frames`` until ``until(frames)`` or a
     cancellation. It then aborts the connection, because no check reads the reply to a close."""
     from websockets.asyncio.client import connect
@@ -869,6 +868,8 @@ async def _collect(url, caps, until, frames):
         await ws.send(w.encode(w.Hello("viewer", list(caps), {"name": "test", "version": "0"})))
         while not until(frames):
             frames.append(w.decode_frame(await ws.recv()))
+            if frames[-1].type == w.MsgType.PROGRAM_STATE:
+                attached()
     finally:
         ws.transport.abort()
         await ws.wait_closed()
@@ -888,7 +889,7 @@ def test_both_senders_relay_the_draw_half_and_send_resources_to_viewers_with_res
 
     def train():
         i = 0
-        while not stop.is_set() and i < 20000:
+        while not stop.is_set():
             _train(model, opt, 10, first=i)
             i += 10
 
@@ -899,12 +900,22 @@ def test_both_senders_relay_the_draw_half_and_send_resources_to_viewers_with_res
                  if f.type == P.RESOURCE_TYPE and f.meta["resource"] == "arcs"]
         return bool(steps) and steps[-1] > steps[0]
 
+    trainer = threading.Thread(target=train, daemon=True)
+    viewers = set()
+
+    def attached(viewer):
+        viewers.add(viewer)
+        if len(viewers) == 2 and not trainer.is_alive():
+            _install()
+            trainer.start()
+
     async def both():
         other = []
         with_res = asyncio.ensure_future(
-            _collect(server.stream_url, caps + [w.CAP_RESOURCES], arcs_advanced, []))
+            _collect(server.stream_url, caps + [w.CAP_RESOURCES], arcs_advanced, [], lambda: attached("resources")))
         # The viewer without resources reads until the other viewer has its frames, or until it fails.
-        without = asyncio.ensure_future(_collect(server.stream_url, caps, lambda fs: False, other))
+        without = asyncio.ensure_future(
+            _collect(server.stream_url, caps, lambda fs: False, other, lambda: attached("plain")))
         await asyncio.wait({with_res, without}, return_when=asyncio.FIRST_COMPLETED)
         without.cancel()
         try:
@@ -913,29 +924,11 @@ def test_both_senders_relay_the_draw_half_and_send_resources_to_viewers_with_res
             pass
         return await with_res, other
 
-    trainer = None
-    starter = None
     try:
-        def start():
-            nonlocal trainer
-            # The viewer with resources is attached before the install, thus the install relays to it.
-            while len([ln for c in P._controls_ports() for ln in P._resource_links(c)]) < 1:
-                if stop.is_set():
-                    return
-                time.sleep(0.01)
-            if stop.is_set():
-                return
-            _install()
-            trainer = threading.Thread(target=train, daemon=True)
-            trainer.start()
-        starter = threading.Thread(target=start, daemon=True)
-        starter.start()
         got, other = asyncio.run(both())
     finally:
         stop.set()
-        if starter is not None:
-            starter.join()
-        if trainer is not None:
+        if trainer.is_alive():
             trainer.join()
         P.detach()
         rt = P._STATE["rt"]
@@ -966,11 +959,28 @@ class _Reader(threading.Thread):
         self.programs = []                           # (id, op) of each draw declaration
         self.parts = w.SplitResources()
         self.closed = None
-        self.ready = threading.Event()
-        self.stop = threading.Event()
+        self.progress = threading.Condition()
+        self.ready = False
+        self.done = False
 
     def run(self):
-        asyncio.run(self._read())
+        try:
+            asyncio.run(self._read())
+        finally:
+            with self.progress:
+                self.done = True
+                self.progress.notify_all()
+
+    def stop(self):
+        with self.progress:
+            if not self.done and self.ready and not self.loop.is_closed():
+                self.loop.call_soon_threadsafe(self.ws.transport.abort)
+        self.join()
+
+    def wait_for(self, condition):
+        with self.progress:
+            self.progress.wait_for(lambda: self.done or condition())
+            assert not self.done, f"resource stream ended with {self.closed}"
 
     async def _read(self):
         from websockets.asyncio.client import connect
@@ -978,15 +988,14 @@ class _Reader(threading.Thread):
         caps = [w.CAP_CONTROLS, w.CAP_SELECTION, w.CAP_PROGRAMS, w.CAP_RESOURCES]
         try:
             async with connect(self.url, max_size=None, compression=None, ping_interval=None,
-                               open_timeout=None, close_timeout=1) as ws:
+                               open_timeout=None, close_timeout=None) as ws:
                 await ws.send(w.encode(w.Hello("viewer", caps, {"name": "test", "version": "0"})))
-                while not self.stop.is_set():
-                    try:
-                        f = w.decode_frame(await asyncio.wait_for(ws.recv(), 0.05))
-                    except asyncio.TimeoutError:
-                        continue
+                self.loop = asyncio.get_running_loop()
+                self.ws = ws
+                while True:
+                    f = w.decode_frame(await ws.recv())
                     if f.type == w.MsgType.PROGRAM_STATE:
-                        self.ready.set()
+                        self.ready = True
                     if f.type == w.MsgType.PROGRAM:
                         self.programs.append((f.meta["id"], f.meta["op"]))
                     if f.type == P.RESOURCE_TYPE:
@@ -995,14 +1004,10 @@ class _Reader(threading.Thread):
                         if r is not None:
                             self.wholes.append((r.program, r.step, len(r.data),
                                                 hashlib.sha256(r.data).hexdigest()))
+                    with self.progress:
+                        self.progress.notify_all()
         except ConnectionClosed as e:
             self.closed = e.rcvd.code if e.rcvd is not None else -1
-
-
-def _wait(cond, what):
-    """Wait until ``cond()`` is true. ``what`` names the event for a reader of the test."""
-    while not cond():
-        time.sleep(0.01)
 
 
 def test_both_senders_carry_a_version_in_parts_to_a_viewer_whole(server, watching, monkeypatch):
@@ -1011,10 +1016,7 @@ def test_both_senders_carry_a_version_in_parts_to_a_viewer_whole(server, watchin
     reader = _Reader(server.stream_url)
     reader.start()
     try:
-        _wait(lambda: not reader.is_alive() or [
-            ln for c in P._controls_ports() if c.server is server for ln in P._resource_links(c)],
-              "the viewer attaches")
-        assert reader.is_alive(), reader.closed
+        reader.wait_for(lambda: reader.ready)
         monkeypatch.setattr(P, "_OUTBOX", {})
         p = _piece_program("big", ["big"], monkeypatch)
         p.kind = "piece"
@@ -1023,16 +1025,13 @@ def test_both_senders_carry_a_version_in_parts_to_a_viewer_whole(server, watchin
         for step in (1, 2):
             p.last_step = step
             P._publish_pass([(p, P._resource_frames(rt, p))])
-            _wait(lambda: P._pump() is None and (reader.closed is not None or
-                                                  any(x[1] == step for x in reader.wholes)),
-                  f"the viewer puts the version of step {step} together")
-            assert reader.closed is None, f"the server closed the viewer with {reader.closed}"
+            # Each received part frees space for the next part in the sender queue.
+            reader.wait_for(lambda: P._pump() is None and any(x[1] == step for x in reader.wholes))
         assert [x[:3] for x in reader.wholes] == [("big", 1, len(data)), ("big", 2, len(data))]
         assert reader.wholes[1][3] == hashlib.sha256(data).hexdigest()
         assert len(reader.got) == 10 and reader.parts.dropped == reader.parts.discarded == 0
     finally:
-        reader.stop.set()
-        reader.join()
+        reader.stop()
 
 
 def _check_two_programs_share_admission(server, monkeypatch, payload_bytes, *, bounded=False):
@@ -1041,13 +1040,10 @@ def _check_two_programs_share_admission(server, monkeypatch, payload_bytes, *, b
     reader = _Reader(server.stream_url)
     reader.start()
     try:
-        _wait(lambda: reader.ready.is_set() or reader.closed is not None or not reader.is_alive(),
-              "the viewer receives its initial program state")
-        assert reader.closed is None, f"the server closed the viewer before initial state with {reader.closed}"
-        assert reader.ready.is_set(), "the viewer reader ended before initial program state"
+        reader.wait_for(lambda: reader.ready)
         ctl, = [c for c in P._controls_ports() if c.server is server]
         link, = P._resource_links(ctl)
-        _wait(lambda: P._backlog(ctl, link) == 0, "the initial control frames leave the queue")
+        reader.wait_for(lambda: P._backlog(ctl, link) == 0)
         gate = threading.Lock()
         flush = ctl.flush
 
@@ -1081,11 +1077,10 @@ def _check_two_programs_share_admission(server, monkeypatch, payload_bytes, *, b
                 assert unsent == frame_bytes + (draw_bytes if step == 1 else 0)
                 assert unsent <= P._backlog(ctl, link) <= budget
                 assert [p.skipped for p in progs] == [step // 2, (step + 1) // 2]
-            _wait(lambda: reader.closed is not None or not reader.is_alive() or (
-                any(s == step for _p, s, _n, _sha in reader.wholes) and P._backlog(ctl, link) == 0),
-                f"the viewer gets the whole version of step {step} and the queue drains")
-            assert reader.closed is None, f"the server closed the viewer with {reader.closed}"
-            assert reader.is_alive(), "the viewer reader ended before resource completion"
+            # State updates can follow the resource in the same queue. Each received
+            # frame wakes the reader, including those after the complete version.
+            reader.wait_for(lambda: any(s == step for _p, s, _n, _sha in reader.wholes)
+                            and P._backlog(ctl, link) == 0)
         expected = [("a", 1), ("b", 2), ("a", 3), ("b", 4)]
         assert reader.got == expected
         assert reader.programs == [("a", "set"), ("b", "set")]
@@ -1093,8 +1088,7 @@ def _check_two_programs_share_admission(server, monkeypatch, payload_bytes, *, b
         assert reader.parts.dropped == reader.parts.discarded == 0
         assert [p.skipped for p in progs] == [2, 2]
     finally:
-        reader.stop.set()
-        reader.join()
+        reader.stop()
 
 
 def test_two_programs_of_one_chunk_each_reach_one_viewer_in_turn(server, watching, monkeypatch):

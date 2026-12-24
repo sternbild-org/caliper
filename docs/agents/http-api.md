@@ -279,6 +279,8 @@ Caliper MCP sends a private token for each connection and a turn hint when the c
 
 The response carries the command layer result envelope with HTTP 200 whether the command succeeded or failed. The server assigns each invocation an id, `api-<n>`.
 
+The session numbers each command that it completes, except a command with the effect `read`. The response header `X-Caliper-Completed` gives this number, also when the command failed. The field `completed` of [`page.snapshot`](#page-snapshot) gives the last number that a page includes. A client thus knows that a page includes its own command when that field is not smaller than the header. A command that did not reach the session has no header.
+
 For a command with a `job_result` schema, the result can contain a job ID. A history command can also complete immediately.
 For example, `instrument.list` returns `{"id":"api-9","ok":true,"result":{"job":12}}`.
 Read [job events](run-control-and-events.md#command-jobs) for the instruments or the reason for failure.
@@ -409,7 +411,7 @@ The optional `frame.workspace_generation` is an opaque identifier for the worksp
 
 The [page snapshot reference](../reference/mcp-commands.md#pagesnapshot) lists the arguments. A request reads the open instrument or a named instrument. The page sends the versions that it has, and the response omits each part whose version did not change. The page can also ask for its own held step or for the latest publication. The frame echoes that step as `page_step`. When retained steps exist, the app clamps a held step to the current retained range. The request leaves the app cursor unchanged.
 
-With `follow: true` and a nonempty `known_frame`, the request waits for a different frame version at the app cursor. The wait has no time limit. A session close returns `command.shutdown`. A disconnect ends the wait. A request with `cursor_step` or for a saved instrument outside the app returns at once.
+With `follow: true` and a nonempty `known_frame`, the request waits for a different frame version at the app cursor. The wait has no time limit. A session close returns `command.shutdown`. A disconnect ends the wait. A client that sends the field `completed` of its last answer as `known_completed` also gets an answer after each later command. When the command changed nothing on the page, that answer has the new number and no frame part. A request with `cursor_step` or for a saved instrument outside the app returns at once.
 
 For a saved instrument that is not open in the app, `open_in_app` is false. The response includes the saved blueprint, its pinned workspace pieces, and panel data as `panel.data` reads it. It excludes session values, picks, cursor, kept steps, resources, run data, and notices.
 
@@ -432,7 +434,7 @@ Requests that read or change app state wait for the app frame thread, which proc
 | Result wait for a held command | Until the command layer replies | The reply includes the result or the reason for refusal |
 | Concurrent TCP connections, stream included | 512 | Connection closes |
 
-The result wait for `events.wait` or `page.snapshot` with `follow: true` can last until the session closes.
+The result wait for `events.wait` or `page.snapshot` with `follow: true` can last until the session closes. When the client closes its connection during this wait, the request ends and its place is free again. A client that closes only its sending side during this wait ends the request also. Each connection carries one request, thus Caliper drops bytes that arrive during this wait.
 
 Stream bounds match hub bounds ([Hub Setup](../python/stream-links.md#hub-setup)). When the app exits, pending requests receive 503.
 

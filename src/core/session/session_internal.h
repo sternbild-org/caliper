@@ -459,6 +459,7 @@ struct Session::Impl {
     std::shared_ptr<PageSnapshotCache> preview_pages;
     std::shared_ptr<PageInputs> preview_inputs;
     std::shared_ptr<const PreviewPage> publish_preview(const ShownDocument& shown, const FrameGraph& graph);
+    std::shared_ptr<const EvaluationFrame> evaluations_of(const PageRead& page);
     std::shared_ptr<const FrameSnapshot> published;
     std::shared_ptr<PageSnapshotCache> saved_pages;
     std::shared_ptr<PageInputs> saved_inputs;
