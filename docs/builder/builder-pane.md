@@ -134,7 +134,7 @@ Click **Text** to show the blueprint TOML beneath the canvas. Click **Edit** to 
 
 Click **Open in browser** to open the preview in your default browser. Caliper Web draws the blueprint on display in the app, including unsaved changes. App run controls are disabled. The browser keeps its history cursor, layout changes and picks local. The button works in build mode and outside it. [Caliper API](../agents/http-api.md#get-v0blueprint)
 
-The page shows the run bar of the app window above the panels. The bar gives the state of the run and its newest step. For the MNIST demo it also gives the batch accuracy and the loss. While a new run starts, the bar shows Starting Run. Each panel title shows the step of its data, as in the app window. The page does not show the age of a late source.
+The page shows the run bar of the app window above the panels. The bar gives the state of the run and its newest step. For the MNIST demo it also gives the batch accuracy and the loss. While a new run starts, the bar shows Starting Run. Each panel title shows the step of its data as in the app window ([Host Loading Gate](../development/piece-interfaces.md#host-loading-gate)). The page does not show the age of a late source.
 
 The browser session follows the open instrument. When you change tabs or start a new run, the page shows a cover until the instrument is ready. During a temporary connection loss, the page dims the last view and disables input. Input returns after the browser draws a valid snapshot. The button is disabled, with the reason in its tooltip, for a blueprint that was never saved and for an instrument written as a blueprint found outside the workspace.
 

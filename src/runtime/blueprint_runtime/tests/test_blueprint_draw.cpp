@@ -19,6 +19,10 @@
 #include "runtime/blueprint_runtime/tests/blueprint_test_canvas.h"
 #include "runtime/blueprint_runtime/tests/blueprint_test_data.h"
 
+#include <compute/programs/pieces.h>
+#include <core/session/history.h>
+#include <core/session/run_control.h>
+#include <core/session/values.h>
 #include <doctest/doctest.h>
 
 #include <imgui_internal.h>
@@ -34,6 +38,7 @@
 #include <fstream>
 #include <functional>
 #include <limits>
+#include <map>
 #include <memory>
 #include <sstream>
 #include <string>
@@ -487,6 +492,154 @@ TEST_CASE("blueprint panel title text leaves room for Remove panel") {
         CHECK(tab.header.GetHeight() == 0.0f);
         CHECK_FALSE(tab.header_has_notice);
     });
+}
+
+TEST_CASE("the title of a UI panel states the step of the data that it shows in each state of the run and the cursor") {
+    namespace cb = caliper_builder;
+    blueprint::Blueprint bp = blueprint_test::parse(R"(caliper_blueprint = 4
+[[source]]
+id = "scores"
+catalog = "live:scores"
+[[panel]]
+id = "strip"
+primitive = "ui"
+title = "Scores"
+bind = { values = "scores" }
+[[panel]]
+id = "tab"
+primitive = "ui"
+title = "Scores"
+bind = { values = "scores" }
+[[panel]]
+id = "other"
+primitive = "ui"
+title = "Other"
+[layout]
+split = "vertical"
+children = ["strip", { tabs = ["tab", "other"] }]
+)");
+    blueprint::Piece piece;
+    piece.name = "scores_piece";
+    piece.version = 1;
+    piece.ui = blueprint::Ui{16.0};
+    piece.files["ui.luau"] = "return { draw = function(_ctx: UiContext) ui.text('Ready') end }";
+    piece.hash = cb::programs::piece_hash(piece);
+    bp.pieces.push_back(piece);
+    for (const char* panel : {"strip", "tab"}) {
+        blueprint::Program program;
+        program.id = std::string("program_") + panel;
+        program.panel = panel;
+        program.piece = blueprint::PieceRef{piece.name, piece.version, piece.hash, blueprint::PieceFrom::inline_piece};
+        bp.programs.push_back(std::move(program));
+    }
+
+    struct Run final : cb::RunControl {
+        std::string now;
+        cb::RunState state() override {
+            cb::RunState st;
+            st.attached = !now.empty();
+            st.state = now;
+            return st;
+        }
+        cb::Error set_param(const std::string&, const nlohmann::json&) override { return {}; }
+        cb::Error run_action(const std::string&) override { return {}; }
+        cb::Error pause(cb::RunPauseOp, std::int64_t) override { return {}; }
+    } run;
+    struct Scores final : BlueprintPanelSource {
+        std::optional<std::int64_t> step;
+        caliper::SourceState state = caliper::SourceState::ready;
+        std::uint64_t rev = 1;
+        cb::PanelData resolve(const blueprint::Blueprint&, std::string_view panel) override {
+            auto out = blueprint_test::data({}, blueprint::Primitive::ui, std::string(panel));
+            out.sources = {{"scores", "values", state, step}};
+            out.generation = rev;
+            return out;
+        }
+        std::uint64_t revision() const override { return rev; }
+    } source;
+    cb::StepHistory history(8);
+    history.configure(bp);
+    for (const std::int64_t step : {10, 30}) {
+        const auto value = cb::TensorData::allocate(cb::DType::f32, {1});
+        REQUIRE(value.error.ok());
+        history.append_view("live:scores", step, value.tensor);
+    }
+    cb::ValueStore values;
+    values.reset(bp);
+
+    HeadlessDrawUi ui;
+    BlueprintRuntime rt(*ui.textures, /*live_pieces=*/true);
+    rt.set_source(&source);
+    rt.set_instruments(nullptr, &run);
+    rt.set_instrument_state(&values, &history);
+    rt.set_blueprint(bp);
+    const auto show = [&](const char* state, std::optional<std::int64_t> held, std::optional<std::int64_t> step) {
+        run.now = state;
+        cb::CursorState cursor = history.cursor();
+        cursor.live = !held;
+        if (held) cursor.step = *held;
+        history.set_cursor(cursor);
+        source.step = step;
+        ++source.rev;
+    };
+    // The text of the title strip and of the tab bar after a draw that `ready` accepts.
+    const auto titles = [&](const auto& ready) {
+        for (;;) {
+            ui.frame([&](const ImRect& area) { rt.draw(area, ui.look); });
+            bool done = true;
+            for (const char* panel : {"strip", "tab"}) {
+                const auto out = rt.ui_panel_output(panel);
+                REQUIRE((!out || out->error.ok()));
+                done = done && out && ready(panel, *out);
+            }
+            if (done) break;
+            std::this_thread::yield();
+        }
+        const auto* data = ImGui::GetDrawData();
+        const auto& links = rt.last_draw_links();
+        const ImRect panel = links.panel_rects.at("strip"), content = links.panel_content_rects.at("strip");
+        const auto& bar = rt.layout().tabs.front().bar;
+        return std::pair{extract_text_in_rect(data, ImRect(panel.Min, ImVec2(panel.Max.x, content.Min.y)), ui.look),
+                         extract_text_in_rect(data, ImRect(ImVec2(bar.x, bar.y), ImVec2(bar.right(), bar.bottom())), ui.look)};
+    };
+    const auto shows = [&](std::optional<std::int64_t> step) {
+        return titles([step](const std::string&, const auto& out) {
+            return (out.published || out.kept_last_good_frame) && out.source_gate.complete() && out.shown_step == step;
+        });
+    };
+    const auto has = [](const std::string& text, const char* part) { return text.find(part) != std::string::npos; };
+
+    // No data of a step, thus no step in the title.
+    show("", {}, {});
+    auto text = shows({});
+    CHECK(has(text.first, "Scores"));
+    CHECK_FALSE(has(text.first, "step"));
+    CHECK_FALSE(has(text.second, "step"));
+    for (const char* state : {"running", "finished"}) {
+        CAPTURE(state);
+        show(state, {}, 30);
+        text = shows(30);
+        CHECK(has(text.first, "step 30"));
+        CHECK(has(text.second, "step 30"));
+        show(state, 10, 10);
+        text = shows(10);
+        CHECK(has(text.first, "step 10"));
+        CHECK(has(text.second, "step 10"));
+        // The cursor moves and the data of its step is not here yet. The title keeps the step of the kept frame.
+        show(state, 30, {});
+        source.state = caliper::SourceState::pending;
+        std::map<std::string, std::uint64_t> drawn;
+        for (const char* panel : {"strip", "tab"}) drawn[panel] = rt.ui_panel_output(panel)->frames;
+        text = titles([&](const std::string& panel, const auto& out) { return out.frames > drawn.at(panel) + 1; });
+        CHECK_FALSE(rt.data_step("strip"));
+        CHECK(has(text.first, "step 10"));
+        CHECK_FALSE(has(text.first, "30"));
+        CHECK(has(text.second, "step 10"));
+        CHECK_FALSE(has(text.second, "30"));
+        source.state = caliper::SourceState::ready;
+    }
+    rt.set_instruments(nullptr, nullptr);
+    rt.set_instrument_state(nullptr, nullptr);
 }
 
 #ifndef __EMSCRIPTEN__

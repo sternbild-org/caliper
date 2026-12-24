@@ -945,11 +945,11 @@ test('each panel title shows the step of its data', async ({ page }, info) => {
   attachUiPiece(blueprint, 'legend', piece);
   const source = (id: string, slot: string, step?: number) =>
     ({ source: `live:${id}`, slot, state: 'ready', on_demand: false, ...(step === undefined ? {} : { step }) });
-  const at = (version: string, step?: number) => (args: Json) => unchangedParts(snapshot(instrument, blueprint, {
+  const at = (version: string, step?: number, live = true) => (args: Json) => unchangedParts(snapshot(instrument, blueprint, {
     frame_version: version,
     frame: {
       run: 'run-1', run_state: { state: 'running', attached: true, control: false, params: [], actions: [] },
-      cursor: { step: step ?? 0, first: 0, latest: step ?? 0, live: true, playing: false, speed: 1 },
+      cursor: { step: step ?? 0, first: 0, latest: live ? step ?? 0 : 20, live, playing: false, speed: 1 },
       panels: [
         // New data has a new generation. The page keeps the prepared panel of an equal one.
         panelData('curve', 'series', [columnSlot('x', 'loss.step', 'BIGINT', [1, 2]), columnSlot('y', 'loss.value', 'DOUBLE', [2, 1])],
@@ -988,6 +988,11 @@ test('each panel title shows the step of its data', async ({ page }, info) => {
   expect(second.evidence).not.toBe(first.evidence);
   expect(second.curve).not.toBe(first.curve);
   expect(second.legend).toBe(none.legend);
+  // The cursor of the app window is held at the same step, and the run goes on.
+  reply = at('held', 13, false);
+  const held = await drawn('held', 13);
+  expect(held.evidence).toBe(second.evidence);
+  expect(held.legend).toBe(none.legend);
 });
 
 test('page-local cursor.set({ playing = true }), live resume after cursor.follow(), and run restart update UI and WGSL { state: cursor }', async ({ page }) => {

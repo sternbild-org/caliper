@@ -1739,6 +1739,8 @@ std::optional<std::int64_t> displayed_ui_step(const caliper_ui::UiPanelDrawOutpu
     return output && (output->published || output->kept_last_good_frame) ? output->shown_step : std::nullopt;
 }
 
+// The step of the frame that the piece shows, in each state of the cursor and of the run. The age of a late source comes
+// from the freshness records, when they have the same step.
 std::optional<caliper_alive::PanelHeaderFreshness> displayed_ui_header(
     std::string_view id, const caliper_ui::UiPanelDrawOutput* output) {
     const auto step = displayed_ui_step(output);
@@ -4238,13 +4240,12 @@ void BlueprintRuntime::draw_tabs(const BlueprintLayoutTabs& t, const BlueprintLo
         const std::string clean_info = caliper_alive::sanitize_view_header_info(e->view.data.info);
         std::optional<caliper_alive::PanelHeaderFreshness> fresh;
         const auto* frame = displayed_frame();
-        if ((frame ? frame->cursor.live : history_ && history_->frame_cursor().live) &&
-            !blueprint_preview_ && pv == previews_.end()) {
+        if (!blueprint_preview_ && pv == previews_.end()) {
             if (ui_states_->live && e->view.data.primitive == blueprint::Primitive::ui) {
                 const auto output = ui_states_->outputs.find(lp.id);
                 if (drawn_pieces.count(lp.id) && output != ui_states_->outputs.end())
                     fresh = displayed_ui_header(lp.id, &output->second);
-            } else if (!e->view.held_sources)
+            } else if ((frame ? frame->cursor.live : history_ && history_->frame_cursor().live) && !e->view.held_sources)
                 fresh = caliper_alive::query_panel_header_freshness(e->view.data.id);
         }
         const float right = b.x - std::round(8.0f * s);
@@ -4539,7 +4540,6 @@ void BlueprintRuntime::draw(const ImRect& area, const BlueprintLook& L) {
         ImDrawList* list;
         ImRect strip, clip;
         std::string panel, title, info;
-        bool live;
     };
     std::vector<DeferredUiInfo> deferred_ui_info;
     auto panel_uses_live_source = [&](const blueprint::Panel& p) -> bool {
@@ -5288,7 +5288,7 @@ void BlueprintRuntime::draw(const ImRect& area, const BlueprintLook& L) {
                 auto* list = ImGui::GetWindowDrawList();
                 if (ui_states_->live) {
                     deferred_ui_info.push_back({list, f.header_text, ImGui::GetCurrentWindow()->ClipRect,
-                                                lp.id, e.view.data.title, e.view.data.info, e.view.live_header});
+                                                lp.id, e.view.data.title, e.view.data.info});
                 } else {
                     const auto* output = drawn_pieces.count(lp.id) ? &ui_states_->outputs.at(lp.id) : nullptr;
                     const auto fresh = e.view.live_header && !e.view.held_sources
@@ -5785,7 +5785,7 @@ void BlueprintRuntime::draw(const ImRect& area, const BlueprintLook& L) {
         const auto* output = drawn_pieces.count(header.panel) && it != ui_states_->outputs.end()
             ? &it->second : nullptr;
         header.list->PushClipRect(header.clip.Min, header.clip.Max);
-        const auto fresh = header.live ? displayed_ui_header(header.panel, output) : std::nullopt;
+        const auto fresh = blueprint_preview_ ? std::nullopt : displayed_ui_header(header.panel, output);
         draw_ui_panel_header(header.list, header.strip, L, header.title, header.info, output, fresh);
         header.list->PopClipRect();
     }
