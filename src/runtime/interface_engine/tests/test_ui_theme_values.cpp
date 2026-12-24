@@ -8,7 +8,7 @@
 
 namespace caliper_ui {
 
-TEST_CASE("the host scale applies to theme spacing and leaves explicit colors intact") {
+TEST_CASE("the text scale changes theme spacing and preserves explicit colors") {
     UiLookColors look;
     look.text_scale = 2;
     look.accent = sternbild::col::focus;
@@ -19,7 +19,7 @@ TEST_CASE("the host scale applies to theme spacing and leaves explicit colors in
     CHECK(tokens.ground == sternbild::col::ground);
 }
 
-TEST_CASE("the host and the piece agree through the first repeated series color") {
+TEST_CASE("Caliper App and the piece agree through the first repeated series color") {
     // Five theme colors precede the sixteen entries of the scene palette.
     for (std::size_t index = 0; index <= 5 + 16 + 1; ++index)
         CHECK(theme_series_color(index) == evaluate_ui_series_color(index));

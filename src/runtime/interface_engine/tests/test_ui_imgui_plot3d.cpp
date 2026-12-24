@@ -5,7 +5,7 @@
 #include <imgui.h>
 #include <implot3d.h>
 
-TEST_CASE("a 3-D point plot copies the host style and keeps its own context") {
+TEST_CASE("a 3-D point plot copies the parent style and keeps its own context") {
     auto* previous_ui = ImGui::GetCurrentContext();
     auto* ui = ImGui::CreateContext();
     ImGui::SetCurrentContext(ui);
