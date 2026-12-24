@@ -12,6 +12,7 @@
 #include <doctest/doctest.h>
 
 #include "core/loaders/tests/test_util.h"
+#include "../../../../tests/support/test_proc.h"
 
 #include <cerrno>
 #include <cmath>
@@ -710,14 +711,16 @@ def load(path, out):
         std::ofstream(ready) << 0 << '\n';
         return result;
     });
-    std::ifstream channel(ready);
-    pid_t child = 0;
-    channel >> child;
+    // The pipe stays open until the job ended, thus the last write of the job finds a reader.
+    const int channel = ::open(ready.c_str(), O_RDONLY | O_CLOEXEC);
+    REQUIRE(channel >= 0);
+    const pid_t child = std::atoi(caliper_test::read_line(channel).c_str());
     REQUIRE(child > 0);
     const bool accepted = control.cancel();
     if (!accepted) ::kill(child, SIGTERM);
     CHECK(accepted);
     CHECK_FALSE(run.get().error);
+    ::close(channel);
     CHECK(control.cancelled());
     CHECK(w.store->get("wait").record.last_status != "error");
 }
