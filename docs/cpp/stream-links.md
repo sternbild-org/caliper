@@ -47,6 +47,8 @@ The server binds exclusively to `127.0.0.1` and makes a random 16-byte hex token
 
 The token of a link decides what a viewer may do. `session.url()`, `session.stream_url()` and `session.token()` give the right to watch. A viewer with this right receives the views and the state of the run, and it can select. An agent can read the output of a program, thus these names never give more.
 
+Each viewer reads the script name, the view names and the parameters, thus do not put a link or token into a name or value.
+
 A viewer needs the control token to pause the run, change parameters, run actions or install GPU programs. The session gives this token in two ways:
 
 - **Private file:** set `CALIPER_RUN_LINK_FILE` to a path before you start the program. `serve()` writes the link with the control token into this file with mode `0600`. Pass the content of the file to [`caliper --url -`](#viewer-attachment).

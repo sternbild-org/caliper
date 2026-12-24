@@ -45,6 +45,8 @@ The token of a link decides what a viewer may do.
 - **Right to watch:** the printed link, `server.url`, `server.stream_url` and `server.token` give this right. The viewer receives the views and the state of the run, and it can select. Its run controls are disabled.
 - **Right to control:** the viewer can also pause the run, change parameters, run actions and install GPU programs. Caliper writes this link only into private files.
 
+Each viewer reads the script name, the view names and the parameters, thus do not put a link or token into a name or value.
+
 An agent can read the output of a script, thus no public name of the server gives the control token. Select the script in **Sessions** of Caliper App to control a run on this computer. The app reads the control link from the stream file. A page or a program of your own can read the same link from the key `stream_url` of that file. Keep this link out of each log and each shared file.
 
 To give the link a file of your own, set `CALIPER_RUN_LINK_FILE` to a path in an existing folder before you start the script. `caliper.serve()` then writes the link with the right to control into this file with mode `0600`, and it prints nothing. Use this form when the output of the script goes into a log.
