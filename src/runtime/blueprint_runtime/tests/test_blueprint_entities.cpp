@@ -2522,6 +2522,7 @@ primitive = "ui"
         std::future<caliper_builder::CommandResult> result;
     };
     std::vector<Waiting> waiting;
+    ImVec2 area = io.DisplaySize;
     // One frame of a window: the queue runs at most `budget` commands, the session publishes, the window reads its
     // answers and draws, and its commands go to the queue. Returns the commands of this draw.
     const auto frame = [&](std::size_t budget = 100) {
@@ -2544,7 +2545,7 @@ primitive = "ui"
         ImGui::SetNextWindowPos(ImVec2(0.0f, 0.0f));
         ImGui::SetNextWindowSize(io.DisplaySize);
         ImGui::Begin("##own_states", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoSavedSettings);
-        rt.draw(ImRect(ImVec2(0.0f, 0.0f), io.DisplaySize), caliper_host::BlueprintLook{});
+        rt.draw(ImRect(ImVec2(0.0f, 0.0f), area), caliper_host::BlueprintLook{});
         ImGui::End();
         ImGui::Render();
         Sent sent;
@@ -2620,6 +2621,11 @@ primitive = "ui"
     waiting.clear();
     CHECK(frame(0).empty());
     CHECK(value("steady") == 6);
+    CHECK(frame(0).empty());
+    // A draw with no room for the piece has no output of it, thus it does not end the refusal.
+    area = {4.0f, 4.0f};
+    for (int i = 0; i < 2; ++i) CHECK(frame(0).empty());
+    area = io.DisplaySize;
     CHECK(frame(0).empty());
     ses->queue().drain();   // The command of the window runs after all in this session, thus set the value back.
     other("steady", 6);

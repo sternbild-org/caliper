@@ -2930,9 +2930,12 @@ struct BlueprintRuntime::UiPanelStates {
     AskedValues asked;
     // A state write that the session did not take, by state ID. A piece can repeat its write in each draw. The
     // window sends it again after a draw without it, with another value, or over another value of the frame.
+    // Only a draw in which the panel gave an output shows that its write ended, and only after the whole draw,
+    // because one panel can give its writes in several steps.
     struct RefusedWrite {
         std::string panel;
         nlohmann::json value, frame;
+        bool drawn = false, repeated = false;   // in the last draw
     };
     std::map<std::string, RefusedWrite> refused_writes;
     void drop_asked() {
@@ -4448,6 +4451,10 @@ void BlueprintRuntime::draw(const ImRect& area, const BlueprintLook& L) {
     // A command that no host took asks for nothing.
     for (const auto& command : ui_states_->control_commands) ui_states_->asked.answer(command.window_command, {});
     ui_states_->control_commands.clear();
+    for (auto it = ui_states_->refused_writes.begin(); it != ui_states_->refused_writes.end();) {
+        const bool drawn = std::exchange(it->second.drawn, false), repeated = std::exchange(it->second.repeated, false);
+        it = drawn && !repeated ? ui_states_->refused_writes.erase(it) : std::next(it);
+    }
     ui_states_->pending_foreign_approvals.clear();
     ui_states_->foreign_approve_rects.clear();
     ui_states_->last_draw_links = DrawLinkEvents{};
@@ -4720,8 +4727,6 @@ void BlueprintRuntime::draw(const ImRect& area, const BlueprintLook& L) {
             if (const auto* state = shown.find_state(w.id); state && blueprint::state_value_problem(*state, w.value).empty())
                 last[w.id] = &w;
         auto& refused = ui_states_->refused_writes;
-        for (auto it = refused.begin(); it != refused.end();)
-            it = it->second.panel == panel && !last.count(it->first) ? refused.erase(it) : std::next(it);
         const auto& frame = instruments.frame->states;
         for (const auto& w : writes) {
             const auto& id = w.id;
@@ -4735,7 +4740,8 @@ void BlueprintRuntime::draw(const ImRect& area, const BlueprintLook& L) {
             const auto* own = ui_states_->asked.asked(AskedValues::state(id));
             if (same(own ? *own : now, w.value)) continue;
             if (const auto it = refused.find(id); it != refused.end()) {
-                if (same(it->second.value, w.value) && same(it->second.frame, now)) continue;
+                it->second.repeated = same(it->second.value, w.value) && same(it->second.frame, now);
+                if (it->second.repeated) continue;
                 refused.erase(it);
             }
             auto value = blueprint::state_value_form(type, w.value);
@@ -4781,6 +4787,7 @@ void BlueprintRuntime::draw(const ImRect& area, const BlueprintLook& L) {
         }
         if (!panel_preview && accepted) {
             if (instruments.frame) {
+                for (auto& [id, refused] : ui_states_->refused_writes) refused.drawn |= refused.panel == panel_id;
                 submit_states(panel_id, out.state_writes);
             } else if (values_ != nullptr) {
                 if (apply_ui_state_writes(&shown, out.state_writes, values_, events_) && out_changed)

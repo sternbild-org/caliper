@@ -1630,6 +1630,45 @@ TEST_CASE("Live Stroke Evidence shares the watch refusal and recovery with the v
     CHECK(cleared.frame->notices.at(sibling).error.message == sibling_problem);
 }
 
+TEST_CASE("Live Stroke Evidence sends a refused state one time") {
+    auto opened = exemplar_test::open_test_session(blueprint_test::fresh_dir("stroke-refused-state"), true);
+    auto& session = *opened;
+    exemplar_test::invoke_ok(session, "blueprint.new");
+    exemplar_test::invoke_ok(session, "blueprint.set_text", {{"text", instrument_text()}});
+    // The controller has no result, thus it writes an empty ID in each draw.
+    exemplar_test::invoke_ok(session, "state.set", {{"id", "draw_evaluation"}, {"value", "other"}});
+
+    Surface surface;
+    ImGui::GetIO().DisplaySize = {2400, 1300};
+    caliper_host::BlueprintTextures textures;
+    caliper_host::BlueprintRuntime runtime(textures, true);
+    runtime.set_isolated(CALIPER_EXAMPLES_DIR "/mnist", true);
+    const auto refused = cb::CommandResult::failure("", cb::Error("command.busy", "The session is busy."));
+    std::vector<nlohmann::json> sent;
+    const auto draw = [&] {
+        const auto frame = session.publish_frame();
+        if (runtime.blueprint_generation() == 0) runtime.set_blueprint(frame->blueprint->resolved);
+        runtime.set_frame_snapshot(frame->blueprint, frame->page);
+        runtime.frame_includes(frame->completed);
+        runtime.set_evaluations(frame->graph->evaluations, [](cb::EvaluationChange) {});
+        surface.frame([&] {
+            runtime.draw(ImRect({0, 0}, ImGui::GetIO().DisplaySize), {});
+            return true;
+        });
+        REQUIRE(runtime.stroke_controller());
+        for (const auto& command : runtime.take_control_commands()) {
+            REQUIRE(command.name == "state.set");
+            sent.push_back(command.args);
+            runtime.note_command_answer(command.source_panel, command.window_command, &refused);
+        }
+    };
+    draw();
+    CHECK(sent == std::vector<nlohmann::json>{{{"id", "draw_evaluation"}, {"value", ""}}});
+    sent.clear();
+    for (int i = 0; i < 10; ++i) draw();
+    CHECK(sent.empty());
+}
+
 struct Upload final : UiSceneProvider {
     bool ready = false, visited = false;
     int commits = 0, rollbacks = 0;
