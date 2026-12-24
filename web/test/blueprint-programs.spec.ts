@@ -965,14 +965,33 @@ test('each panel title shows the step of its data', async ({ page }, info) => {
     // A suspended piece can still publish its frame of the previous data.
     await page.waitForFunction((step) => (window as any).caliperBlueprint.debugState().page.uiPieces?.evidence?.shownStep === step,
       step, { timeout: 0 });
-    const { page: state } = await waitForBlueprintDraw(page, { versions: { blueprint: 'b1', frame: version }, pieces: ['evidence', 'legend'] });
-    const title = async (id: string) => {
-      const { x, y, w: width } = state.panels[id].rect;
-      return (await page.screenshot({ clip: { x, y, width, height: state.panels[id].contentRect.y - y }, timeout: 0 })).toString('base64');
-    };
-    expect(state.uiPieces.evidence.shownStep).toBe(step);
+    await waitForBlueprintDraw(page, { versions: { blueprint: 'b1', frame: version } });
+    // The title of a held draw shows its time and Stop in place of the step, and each draw can be held on a slow computer.
+    // Thus the pixels of each title come from the canvas in an animation frame in which the script of its panel is complete.
+    const titles = await page.evaluate((step) => new Promise<Record<string, string>>((resolve) => {
+      const debugState = () => (window as any).caliperBlueprint.debugState().page;
+      const before = debugState().frames;
+      const titles: Record<string, string> = {};
+      requestAnimationFrame(function sample() {
+        const { frames, panels, uiPieces } = debugState();
+        const canvas = document.querySelector('canvas')!;
+        const scale = canvas.width / canvas.getBoundingClientRect().width;
+        for (const id of ['curve', 'evidence', 'legend']) {
+          const ui = uiPieces[id];
+          if (frames === before || titles[id] || (ui && (ui.state !== 'ready' || ui.shownStep !== (id === 'evidence' ? step : null)))) continue;
+          const { x, y, w } = panels[id].rect;
+          const copy = document.createElement('canvas');
+          copy.width = Math.round(w * scale);
+          copy.height = Math.round((panels[id].contentRect.y - y) * scale);
+          copy.getContext('2d')!.drawImage(canvas, -Math.round(x * scale), -Math.round(y * scale));
+          titles[id] = copy.toDataURL();
+        }
+        if (Object.keys(titles).length === 3) resolve(titles);
+        else requestAnimationFrame(sample);
+      });
+    }), step);
     await page.screenshot({ path: shotPath(info, `title-steps-${version}`), timeout: 0 });
-    return { curve: await title('curve'), evidence: await title('evidence'), legend: await title('legend') };
+    return titles;
   };
 
   // Data without a step states none, as the panel without data.

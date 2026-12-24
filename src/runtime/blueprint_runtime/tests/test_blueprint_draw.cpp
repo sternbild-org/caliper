@@ -641,7 +641,8 @@ children = ["strip", { tabs = ["tab", "other"] }]
         ++source.rev;
     };
     float page_width = ImGui::GetIO().DisplaySize.x;
-    // The text of the title strip and of the tab bar after a draw that `ready` accepts.
+    // The text of the title strip and of the tab bar after a draw that `ready` accepts. The strip of a held script shows its
+    // time and Stop in place of the step, and each draw can be held on a slow computer. Thus its script must be complete.
     const auto titles = [&](const auto& ready) {
         for (;;) {
             ui.frame([&](const ImRect& area) {
@@ -651,7 +652,7 @@ children = ["strip", { tabs = ["tab", "other"] }]
             for (const char* panel : {"strip", "tab"}) {
                 const auto out = rt.ui_panel_output(panel);
                 REQUIRE((!out || out->error.ok()));
-                done = done && out && ready(panel, *out);
+                done = done && out && ready(panel, *out) && !(panel == std::string_view("strip") && out->running);
             }
             if (done) break;
             std::this_thread::yield();
