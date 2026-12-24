@@ -22,6 +22,9 @@ import threading
 import tomllib
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from platforms.desktop import NoGpu, check_gpu, check_renderer
+
 
 # Saved tab ids and instrument manifest ids from examples/mnist/instruments.
 TABS = {
@@ -71,8 +74,9 @@ class NativeLog:
             if line is None:
                 raise Failure(f"Caliper closed its log before {event}")
             if isinstance(line, str):
-                if line.startswith("[renderer] ") and line != "[renderer] vulkan":
-                    raise Failure(f"Expected native Vulkan. Caliper reported {line}")
+                if line.startswith("[renderer] "):
+                    check_renderer(line, Failure)
+                    line = "renderer ready"
                 if line.startswith("[api] not started:"):
                     raise Failure(line)
                 if line.startswith("[api] Caliper API on "):
@@ -140,7 +144,7 @@ class DesktopApi:
         return png
 
 
-def finished_cuda_run(api, workspace, spec):
+def finished_run(api, workspace, spec, expected):
     def finished():
         for run in api.call("run.list")["runs"]:
             if not run["managed"] or run["script"] != spec["script"] or run["args"] != spec["args"]:
@@ -164,12 +168,12 @@ def finished_cuda_run(api, workspace, spec):
         if path.is_file():
             with path.open(errors="replace") as log:
                 for line in log:
-                    if re.match(r"^device cuda(?::\d+)?, torch .+, mode app$", line):
+                    if re.match(rf"^device {re.escape(expected)}(?::\d+)?, torch .+, mode app$", line):
                         device = line.strip()
                     if line.startswith(f"done  steps={step} "):
                         done = True
     if not device or not step or not done:
-        raise Failure("The managed MNIST log did not confirm CUDA training through the final step")
+        raise Failure("The managed MNIST log did not confirm GPU training through the final step")
     return {"id": run["id"], "step": step, "device": device}
 
 
@@ -205,7 +209,7 @@ def check_labels(data, labels):
 def check_held_run(api, step):
     run = api.call("run.state")
     if not run["attached"] or run["state"] != "finished" or run["step"] != step:
-        raise Failure(f"Expected the attached CUDA run at its finished step {step}: {run['state']} at {run['step']}")
+        raise Failure(f"Expected the attached GPU run at its finished step {step}: {run['state']} at {run['step']}")
 
 
 def check_panels(api, native, tab, labels, step):
@@ -261,11 +265,11 @@ def check_panels(api, native, tab, labels, step):
         tensor_values(data, slot)
 
 
-def drive(api, native, workspace, spec, labels, captures):
+def drive(api, native, workspace, spec, labels, captures, device):
     print("In Caliper, open Demos, select MNIST, and click Launch.", flush=True)
     native.wait(("viewer.draw", "class_separation"))
     print("Waiting for the managed MNIST run to finish training.", flush=True)
-    run = finished_cuda_run(api, workspace, spec)
+    run = finished_run(api, workspace, spec, device)
     for tab, (_, title) in TABS.items():
         print(f"Checking {title} at step {run['step']}.", flush=True)
         if tab != "class_separation":
@@ -327,6 +331,11 @@ def main():
         env.pop(name, None)
     env.update(CALIPER_DATA_DIR=str(data), CALIPER_USER_INSTRUMENTS_DIR=str(work / "instruments"),
                CALIPER_MNIST_DATA_DIR=str(mnist_data), CALIPER_AGENT_OFFLINE="1", CALIPER_LOAD_LOG="/dev/stderr")
+    try:
+        device = check_gpu(resources / "venv/bin/python", env, Failure)
+    except NoGpu as error:
+        print(f"Linux desktop acceptance skipped: {error}")
+        return 1 if os.environ.get("CALIPER_REQUIRE_GPU") == "1" else 77
     print(f"Acceptance files are in {work}", flush=True)
     token = secrets.token_urlsafe()
     with tempfile.NamedTemporaryFile(mode="w", dir=work) as token_file:
@@ -337,10 +346,10 @@ def main():
                                 text=True, errors="replace")
         native = NativeLog(proc.stdout, work / "caliper.log")
         try:
-            native.wait("[renderer] vulkan")
+            native.wait("renderer ready")
             native.wait("api ready")
             api = DesktopApi(data / "api.json", proc.pid, token)
-            run = drive(api, native, workspace, manifest["run"], labels, captures)
+            run = drive(api, native, workspace, manifest["run"], labels, captures, device)
         except Exception as error:
             print(f"Linux desktop acceptance failed: {error}", file=sys.stderr, flush=True)
             return 1
