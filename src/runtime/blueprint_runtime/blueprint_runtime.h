@@ -3,14 +3,9 @@
 // look, from the data the builder session resolves (design/blueprint-format.md,
 // design/builder-session.md, Resolving a panel's data).
 //
-// A caller hands BlueprintRuntime a blueprint and a source of resolved panel data, and
-// calls draw() on the frame thread inside a window that covers the area. The
-// runtime lays the blueprint's layout tree out as plain rectangles
-// (blueprint_layout.h), resolves each panel's data when the blueprint or the source's
-// revision changes, makes it ready to draw within bounds (blueprint_prepare.h),
-// and draws each panel through its built-in stock UI piece (panel_<primitive>@1
-// for series, heatmap, points, histogram, table, image, text, and scene). A panel
-// whose data is not there shows a short state in its place.
+// A session window draws the published page. A local replay can supply its
+// own panel data and values. The runtime lays out the blueprint, prepares
+// the panel data within bounds and draws the stock pieces in the window.
 //
 // The live views' look carries over: a series' single line and a
 // histogram's bars in parchment, a heatmap and an image drawn as a texture
@@ -31,15 +26,14 @@
 //   - set_overlay() is called for every panel after its content, inside the
 //     panel's own rectangle, for a prompt row or a diff card in that band.
 //
-// Threads: everything here runs on the frame thread, where the ImGui context
-// is. resolve() of the source runs there too, when the blueprint or the data
-// changed; nothing else is resolved per frame.
+// The frame thread owns the runtime and its ImGui context.
 #include "runtime/audio/audio_engine.h"
 #include "runtime/blueprint_runtime/blueprint_layout.h"
 #include "runtime/blueprint_runtime/blueprint_prepare.h"
 #include "runtime/interface_engine/ui_imgui.h"
 
 #include <core/commands/command.h>
+#include <core/session/frame_snapshot.h>
 #include <core/session/resolve.h>
 #include <core/blueprint/blueprint.h>
 #include <core/session/program_host.h>
@@ -69,13 +63,14 @@ struct ProgramDesc;
 }  // namespace caliper_gfx
 
 namespace caliper_builder {
-class Session;
 class EventSink;
 class RunControl;
 struct CommandInvocation;
 struct Event;
 class ValueStore;
 class StepHistorySource;
+struct EvaluationFrame;
+struct EvaluationChange;
 class DrawStatusHost;
 class WorkspacePieces;
 }
@@ -202,22 +197,6 @@ public:
     }
 };
 
-// A source over a builder session: the open blueprint's panels through
-// Session::resolve(), any other blueprint's through resolve_panel() over the
-// session's store with its limits, and the catalog's revision.
-class SessionPanelSource : public BlueprintPanelSource {
-public:
-    explicit SessionPanelSource(caliper_builder::Session& session, caliper_builder::ResolveLimits limits = {});
-    caliper_builder::PanelData resolve(const caliper_builder::blueprint::Blueprint& blueprint, std::string_view panel_id) override;
-    caliper_builder::DataSources* frame_sources() override;
-    uint64_t revision() const override;
-    uint64_t generation(const caliper_builder::blueprint::Blueprint& blueprint, std::string_view panel_id) override;
-
-private:
-    caliper_builder::Session& session_;
-    caliper_builder::ResolveLimits limits_;
-};
-
 // One panel ready to draw: its data and the texture of a heatmap or image.
 // A selection on one panel (design/widget-agent.md, On a selection): a range
 // of x, such as steps, on a series panel, or a rectangle of a 2-D points
@@ -261,6 +240,13 @@ struct PanelProgress {
     bool translucent = false;
 };
 
+// A draw can submit a command. It cannot edit the published values or reach the session.
+struct BlueprintFrameInput {
+    const caliper_builder::blueprint::Blueprint& blueprint;
+    const caliper_builder::PageFrame& frame;
+    std::vector<caliper_builder::CommandInvocation>& commands;
+};
+
 struct BlueprintPanelView {
     caliper::SourceGate source_gate;
     bool held_sources = false;
@@ -302,6 +288,7 @@ struct BlueprintPanelView {
     // panel draws inside its plot. Null: none drawn.
     const caliper_builder::blueprint::Panel* blueprint_panel = nullptr;
     const BlueprintLiveHost* instruments = nullptr;
+    const BlueprintFrameInput* published = nullptr;
 };
 
 // Draws one prepared panel into `rect` of the current window: the title
@@ -355,6 +342,10 @@ public:
 
     // Where the data comes from; null shows every panel as "No data source".
     void set_source(BlueprintPanelSource* source);
+    // Every panel reads the published form. A viewer or replay can use its own
+    // cursor and control values while it displays those same immutable payloads.
+    void set_frame_snapshot(std::shared_ptr<const caliper_builder::PageBlueprint> blueprint,
+                            std::shared_ptr<const caliper_builder::PageFrame> frame, bool local_input = false);
     // Resolve every panel again on the next draw.
     void invalidate();
     // The same instrument now displays data from another scope. Keep its local layout and values.
@@ -371,6 +362,7 @@ public:
     // free under its strip (called with the frame's id, rect, header and
     // preview before its content is drawn; 0 keeps none), and a callback
     // after each panel's content.
+    void set_preview(const caliper_builder::blueprint::Panel& panel, const caliper_builder::PreviewPage& preview);
     void set_preview(const caliper_builder::blueprint::Panel& panel, const caliper_builder::PanelData& data,
                      const caliper_builder::blueprint::Blueprint* blueprint = nullptr);
     void clear_preview(const std::string& panel_id);
@@ -380,7 +372,7 @@ public:
     // clear_blueprint_preview(). The panels of `added`, and any whose fragment
     // differs from the blueprint's, are resolved and drawn from the preview, the
     // added ones in a dashed bronze frame; the others keep their data.
-    void set_blueprint_preview(const caliper_builder::blueprint::Blueprint& blueprint, std::set<std::string> added);
+    void set_blueprint_preview(const caliper_builder::PreviewPage& preview, std::set<std::string> added);
     void clear_blueprint_preview();
     bool has_blueprint_preview() const { return blueprint_preview_.has_value(); }
     // The selection: one at a time, on one panel shown.
@@ -418,6 +410,14 @@ public:
     // sends each one to its command path and gives the result to note_command_result() with the id of
     // the control (source_panel), so that the control can show a refusal.
     std::vector<caliper_builder::CommandInvocation> take_control_commands();
+    // The window keeps what its own commands asked for until a frame includes them (asked_values.h). The host
+    // gives the number of each frame that it shows (FrameSnapshot::completed) before the draw, and the answer
+    // of each command that has a window_command. Null: no answer came, or the host dropped the command.
+    void frame_includes(std::uint64_t completed);
+    void note_command_answer(const std::string& panel_id, std::uint64_t command,
+                             const caliper_builder::CommandResult* answer);
+    // The cursor that this window asked for, until the shown frame includes the request.
+    std::optional<caliper_builder::CursorState> asked_cursor() const;
     // The session's values and kept steps (design/instrument-interface.md),
     // which the controls, the shortcuts, the transport and the annotations
     // read. Either may be null; neither is owned.
@@ -543,9 +543,14 @@ public:
     // the scope changes. While it is covered the page shows one loading surface for the instrument;
     // once it is open, a panel that enters Loading shows its own surface and the others keep theirs.
     bool page_covered() const;
+    // Whether a visible panel of the published page has no complete data yet. The page does not open during this wait.
+    bool waiting_for_sources() const;
     // The notice that the panel's title strip showed at its last draw, as drawn; empty when none.
     std::string panel_notice(const std::string& panel_id) const;
 #ifndef __EMSCRIPTEN__
+    // The native coordinator commits a group only after every replay is in place.
+    void set_evaluations(std::shared_ptr<const caliper_builder::EvaluationFrame> frame,
+                         std::function<void(caliper_builder::EvaluationChange)> submit);
     // The page admits only the controller's current request. Frame probes
     // borrow the actual installed replay for this display frame.
     stroke::Controller* stroke_controller();
@@ -583,9 +588,11 @@ public:
     // The result of a command that a piece or a control of `panel_id` sent, on the frame thread: a refusal
     // shows as the panel's notice, or as the tooltip in which a disabled control gives its reason, until a
     // later command of that panel succeeds, the blueprint closes or the run changes;
-    // command.needs_approval changes nothing.
+    // command.needs_approval changes nothing. A piece can write a value in each draw, thus a successful
+    // `piece_write` (a command that has a window_command) ends only a refusal of the same command.
     void note_command_result(const std::string& panel_id, const std::string& command,
-                             const caliper_builder::CommandResult& result, std::uint64_t generation);
+                             const caliper_builder::CommandResult& result, std::uint64_t generation,
+                             bool piece_write = false);
     // The command and error behind each panel's command notice, including linked watch problems.
     // page.snapshot carries these refusals from the frame thread to Caliper Web.
     std::map<std::string, std::pair<std::string, caliper_builder::Error>> command_refusals() const;
@@ -614,7 +621,20 @@ private:
         // The last data that no reference stopped with a value out of range;
         // the panel and each entity keep it while a reference gives such a value.
         std::optional<caliper_builder::PanelData> last_good;
+        // The shown panel of the frame snapshot that the view was prepared from, for a moved kind.
+        std::shared_ptr<const caliper_builder::ShownPanel> shown;
     };
+    // The shown panel of the frame snapshot for `panel`, or null when the panel reads the panel source.
+    std::shared_ptr<const caliper_builder::ShownPanel> snapshot_panel(const caliper_builder::blueprint::Panel& panel) const;
+    // Prepares the view of `e` from its shown panel. A shown panel that the view already has changes nothing.
+    void show_from_snapshot(Entry& e, std::shared_ptr<const caliper_builder::ShownPanel> shown,
+                            const caliper_builder::blueprint::Blueprint& blueprint);
+    Entry& preview_entry(const caliper_builder::blueprint::Panel& panel);
+    void prepare_scene(Entry& e, const caliper_builder::blueprint::Panel& shown,
+                       const caliper_builder::PanelData& data, const caliper_builder::blueprint::Blueprint* blueprint);
+    const caliper_builder::PageFrame* displayed_frame() const;
+    std::string run_attachment() const;
+    void scene_input(const caliper_builder::Event& event);
     void prepare(Entry& e, const caliper_builder::PanelData& data, const caliper_builder::blueprint::Blueprint* blueprint = nullptr);
     // Drops a panel's prepared view and kept data; the panel resolves again when it draws.
     void drop_frame(Entry& e);
@@ -653,9 +673,17 @@ private:
     std::optional<caliper_builder::blueprint::Blueprint> blueprint_;
     BlueprintPanelSource* source_ = nullptr;
     uint64_t revision_ = 0;
+    std::shared_ptr<const caliper_builder::PageBlueprint> page_blueprint_;
+    std::shared_ptr<const caliper_builder::PageFrame> page_frame_;
+    // Whether blueprint_ is the blueprint of page_blueprint_, compared when one of the two changes.
+    bool page_matches_ = false;
+    bool local_input_ = false;
+    void match_page();
     PrepareLimits limits_;
     std::map<std::string, Entry> entries_;
     std::map<std::string, Entry> previews_;
+    std::map<std::string, std::shared_ptr<const caliper_builder::ShownPanel>> preview_panels_;
+    std::shared_ptr<const caliper_builder::PageFrame> preview_frame_;
     // The blueprint that each preview was shown with, so that a preview resolves again in a new scope.
     std::map<std::string, caliper_builder::blueprint::Blueprint> preview_blueprints_;
     std::optional<caliper_builder::blueprint::Blueprint> blueprint_preview_;

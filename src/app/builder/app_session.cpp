@@ -16,6 +16,9 @@
 #include <core/workspace/workspace_files.h>
 #include <core/session/program_host.h>
 #include <core/session/session.h>
+#include <core/session/frame_snapshot.h>
+#include <core/session/page_snapshot.h>
+#include <core/session/shown_panel.h>
 
 #include "caliper/live_net.h"   // the ops and run states of wire protocol 3.1
 #include "runtime/live/live_attach.h"     // RunLink, Controls
@@ -655,6 +658,7 @@ struct AppSession::Impl {
     Capture cap = Capture::none;
     uint32_t cap_w = 0, cap_h = 0;
     std::vector<uint8_t> cap_px;
+    std::vector<std::string> cap_unsettled;
     std::string cap_why;
 
     std::mutex renderer_m;
@@ -805,12 +809,13 @@ struct AppSession::Impl {
             return;
         }
         if (!s) return;
-        s->queue().bind_to_current_thread([this] {
+        s->queue().bind_to_current_thread([this](cb::CommandOrigin origin) {
             // An unsupported renderer must reach the handler to report its reason.
             if (!hooks.capture_unavailable.empty() || !hooks.request_capture) return true;
             if (cap == Capture::none) {
+                cap_unsettled.clear();
                 cap = Capture::armed;
-                hooks.request_capture();
+                hooks.request_capture(caliper_api::capture_content(cb::command_origin_name(origin)));
             }
             return cap != Capture::armed;
         });
@@ -834,7 +839,7 @@ struct AppSession::Impl {
         say("workspace " + opt.workspace + " (" + opt.from + ") opened in " + took);
         log("workspace", shown_path(opt.workspace), opt.from);
         // Said once where it shows in every run, also one with no status bar.
-        if (const std::string allow_all = allow_all_status(*raw); !allow_all.empty()) {
+        if (const std::string allow_all = allow_all_status(*raw->permission_snapshot()); !allow_all.empty()) {
             say(allow_all + ", as saved in agent-permissions.json");
             log("allow all", allow_all, "");
         }
@@ -848,7 +853,7 @@ struct AppSession::Impl {
     // all while it is on, and the count of errors while the file has any.
     void say_permissions_reloaded(const cb::Session& s) {
         std::string detail = "reloaded";
-        if (const std::string allow_all = allow_all_status(s); !allow_all.empty()) detail += ", " + allow_all;
+        if (const std::string allow_all = allow_all_status(*s.permission_snapshot()); !allow_all.empty()) detail += ", " + allow_all;
         if (const std::size_t n = s.permission_errors().count; n > 0)
             detail += ", " + std::to_string(n) + (n == 1 ? " error" : " errors") + ", so it grants nothing";
         say("agent-permissions.json " + detail);
@@ -1127,16 +1132,35 @@ struct AppSession::Impl {
         return seam(name, args);
     }
 
+    struct CapturedImage final : cb::DeferredResult {
+        decltype(Hooks::encode_png) encode;
+        std::vector<std::string> unsettled;
+        std::vector<uint8_t> pixels;
+        uint32_t width, height;
+
+        json write(cb::Error& error) const override {
+            std::string png;
+            if (!encode || !encode(pixels.data(), width, height, &png)) {
+                error = cb::Error(caliper_codes::kCaptureUnavailable, "The frame could not be encoded as a PNG.");
+                return nullptr;
+            }
+            return {{"png_base64", base64(png)}, {"width", width}, {"height", height}, {"unsettled", unsettled}};
+        }
+    };
+
     cb::CommandOutput capture_frame() {
         const Capture c = cap;
         cap = Capture::none;
         if (c == Capture::ready) {
-            std::string png;
-            const std::vector<uint8_t> px = std::move(cap_px);
-            cap_px.clear();
-            if (!hooks.encode_png || !hooks.encode_png(px.data(), cap_w, cap_h, &png))
-                return failed(caliper_codes::kCaptureUnavailable, "The frame could not be encoded as a PNG.");
-            return cb::CommandOutput::ok({{"png_base64", base64(png)}, {"width", cap_w}, {"height", cap_h}});
+            auto image = std::make_shared<CapturedImage>();
+            image->encode = hooks.encode_png;
+            image->pixels = std::move(cap_px);
+            image->unsettled = std::move(cap_unsettled);
+            image->width = cap_w;
+            image->height = cap_h;
+            auto result = cb::CommandOutput::ok(json::object());
+            result.deferred = std::move(image);
+            return result;
         }
         if (c == Capture::failed) return failed(caliper_codes::kCaptureUnavailable, cap_why);
         if (!hooks.capture_unavailable.empty()) return failed(caliper_codes::kCaptureUnavailable, hooks.capture_unavailable);
@@ -1206,6 +1230,12 @@ struct AppSession::Impl {
                 }
             }
             ++count;
+            if (r.deferred) {
+                cb::Error error;
+                auto value = cb::command_result_value(r, &error);
+                r = error ? cb::CommandResult::failure(r.id, std::move(error))
+                          : cb::CommandResult::success(r.id, std::move(value));
+            }
             if (!r.ok) {
                 ++failures;
                 say("script line " + std::to_string(line_no) + ": " + name + ": " + r.error.code + ": " +
@@ -1320,7 +1350,7 @@ public:
                 inner_ = caliper_api::ready_command(shutdown_envelope(inv_.id));
             } else if (cb::Session* s = core_->im->ready_session()) {
                 // events.wait: a long poll; page.snapshot: written on the encoder's thread
-                inner_ = caliper_api::session_command(*s, std::move(inv_), &core_->encoder);
+                inner_ = caliper_api::session_command(*s, std::move(inv_), core_->encoder);
             } else {
                 const std::string why = core_->im->open_failure();
                 if (why.empty()) return false;   // still opening
@@ -1336,8 +1366,13 @@ public:
         return inner_ ? inner_->envelope() : shutdown_envelope(inv_.id);
     }
 
+    std::uint64_t completed() const override {
+        std::lock_guard<std::mutex> lock(m_);
+        return inner_ ? inner_->completed() : 0;
+    }
+
 private:
-    std::mutex m_;
+    mutable std::mutex m_;
     std::shared_ptr<GatewayCore> core_;
     cb::CommandInvocation inv_;
     std::unique_ptr<caliper_api::PendingCommand> inner_;
@@ -1438,6 +1473,17 @@ void AppSession::request_detach(const std::string& attachment) {
 void AppSession::request_instrument_stop(const std::string& id) {
     impl_->requested_stops.insert(id);
     open_for_action();
+}
+
+void AppSession::capture_drawn(bool blueprint) {
+    auto& im = *impl_;
+    im.cap_unsettled.clear();
+    if (!blueprint || !im.session) return;
+    const auto frame = im.session->frame_snapshot();
+    if (!frame || !frame->page) return;
+    for (const auto& panel : frame->page->shown)
+        if (panel && panel->phase() != caliper_builder::ShownPanel::Phase::settled)
+            im.cap_unsettled.push_back(panel->panel());
 }
 
 void AppSession::capture_ready(uint32_t w, uint32_t h, std::vector<uint8_t> rgba) {
@@ -1709,7 +1755,7 @@ std::vector<std::pair<std::string, std::string>> notice_lines(const caliper_buil
 
 }  // namespace
 
-std::string allow_all_status(const caliper_builder::Session& s) {
+std::string allow_all_status(const caliper_builder::FramePermissions& s) {
     namespace cb = caliper_builder;
     std::vector<std::string> on, kept;
     for (const auto& who : {std::pair<cb::AgentPrincipal, const char*>{cb::AgentPrincipal::chat, "side chat"},
@@ -1724,19 +1770,19 @@ std::string allow_all_status(const caliper_builder::Session& s) {
     return out;
 }
 
-std::string permission_save_note(const caliper_builder::Session& s) {
+std::string permission_save_note(const caliper_builder::FramePermissions& s) {
     namespace cb = caliper_builder;
     // The count and the first error only: the note is measured on each
     // frame, and a reload shows the next error at once after each fix.
     std::string errors;
-    if (const cb::PermissionErrors e = s.permission_errors(); e.count > 0) {
+    if (const auto& e = s.errors; e.count > 0) {
         errors = "The agent permissions file has " + std::to_string(e.count) + (e.count == 1 ? " error" : " errors") +
                  ", so it grants nothing until you fix them. First error: " + e.first;
         if (errors.back() != '.') errors += '.';
     }
     // Rules that the file holds for a command that can start code: no
     // error of the file, but none of them applies (permissions.h).
-    if (const cb::PermissionCodeRules code = s.permission_code_rules(); code.count > 0)
+    if (const auto& code = s.code_rules; code.count > 0)
         errors += std::string(errors.empty() ? "" : " ") +
                   (code.count == 1 ? std::string("A rule of the agent permissions file has an error: ")
                                    : std::to_string(code.count) +
@@ -1744,7 +1790,7 @@ std::string permission_save_note(const caliper_builder::Session& s) {
                   "Always allow " + rule_words(code.first) +
                   " never applies, because no rule lets a Python loader, a run start or an instrument library run "
                   "without a card. The other rules apply.";
-    std::string save = s.permission_save_error();
+    std::string save = s.save_error;
     if (!save.empty() && save.back() != '.') save += '.';
     // A mode in use that the file does not hold: after a failed save, and
     // also once a reload cleared the message of a save that errors refused.
@@ -1763,8 +1809,8 @@ std::string permission_save_note(const caliper_builder::Session& s) {
     return out;
 }
 
-std::vector<std::pair<std::string, std::string>> permission_notice(const caliper_builder::Session& s) {
-    return notice_lines(s.permission_change());
+std::vector<std::pair<std::string, std::string>> permission_notice(const caliper_builder::FramePermissions& s) {
+    return notice_lines(s.change);
 }
 
 caliper_builder::Error permission_notice_act(caliper_builder::Session& s, std::size_t line, const std::string& text) {
@@ -1818,6 +1864,7 @@ void AppSession::request_instrument_stop(const std::string& id) {
     // This build has no command registry.
     if (impl_->stop_instrument) impl_->stop_instrument(id);
 }
+void AppSession::capture_drawn(bool) {}
 void AppSession::capture_ready(uint32_t, uint32_t, std::vector<uint8_t>) {}
 void AppSession::capture_failed(const std::string&) {}
 void AppSession::begin_close(caliper_builder::End) {}

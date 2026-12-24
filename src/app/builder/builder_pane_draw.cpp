@@ -2,6 +2,7 @@
 // the frame thread in the house style: the Sources and Primitives palettes,
 // Properties, the blueprint text strip and the canvas's overlays, with the mouse
 // and the keys turned into the pane's gestures.
+#include "app/pages/page_capture.h"
 #include "app/builder/builder_pane.h"
 #include "app/builder/node_editor_draw.h"
 #include "app/builder/node_editor_edit.h"
@@ -124,7 +125,6 @@ struct BuilderPane::Draw {
     float strip_px = 0.0f;
     bool canvas_hovered = false;
     NodeEditorState graph;
-    NodeEditorLiveCatalogCache live_catalog_cache;
     NodeEditorLiveSnapshot live_snapshot;
 
     const std::string& item(const std::string& name, const ImRect& r) {
@@ -549,13 +549,15 @@ std::string plan_key(const DragPayload& d, const DropHit& h) {
 
 }  // namespace
 
-void BuilderPane::draw(const ImRect& area, BlueprintRuntime& runtime, const BlueprintLook& look, std::string* focus) {
+void BuilderPane::draw(const ImRect& area, BlueprintRuntime& runtime, const BlueprintLook& look, std::string* focus,
+                       PageCapture* capture) {
     if (focus && *focus != synced_focus_) focus_panel(*focus);   // the page changed it
-    draw_body(area, runtime, look);
+    draw_body(area, runtime, look, capture);
     if (focus) *focus = synced_focus_ = focus_panel_;
 }
 
-void BuilderPane::draw_body(const ImRect& area, BlueprintRuntime& runtime, const BlueprintLook& look) {
+void BuilderPane::draw_body(const ImRect& area, BlueprintRuntime& runtime, const BlueprintLook& look,
+                            PageCapture* capture) {
     if (!draw_) draw_ = std::make_unique<Draw>();
     Draw& d = *draw_;
     d.look = look;
@@ -573,6 +575,7 @@ void BuilderPane::draw_body(const ImRect& area, BlueprintRuntime& runtime, const
     // An empty canvas says how to start in build mode (canvas_hint()).
     runtime.set_empty_hint(canvas_hint());
     if (!build_) {
+        PageCapture::Scope content(capture);
         runtime.draw(area, look);
         return;
     }
@@ -586,10 +589,9 @@ void BuilderPane::draw_body(const ImRect& area, BlueprintRuntime& runtime, const
         size_t edge_count = 0;
         const bool has_saved_layout = open_ && blueprint_has_node_editor_layout(open_->blueprint);
         if (graph_mode() && port_->ready()) {
-            d.live_snapshot = port_->live_snapshot(&d.live_catalog_cache);
+            d.live_snapshot = port_->live_snapshot();
         } else {
             d.live_snapshot = NodeEditorLiveSnapshot{};
-            d.live_catalog_cache.clear();
         }
         if (graph_mode() && open_) {
             d.graph.ensure_projected(open_->blueprint, open_->text, &pieces_, pieces_revision_, look.text_scale,
@@ -619,12 +621,16 @@ void BuilderPane::draw_body(const ImRect& area, BlueprintRuntime& runtime, const
     if (graph_mode()) {
         claims_.clear();
         d.item("canvas", rr(canvas));
+        PageCapture::Scope content(capture);
         draw_graph(canvas);
     } else {
     // ---- the canvas: the runtime's own drawing; the page's controls over
     // its panels claim their rectangles while it draws (claim_canvas()).
     claims_.clear();
-    runtime.draw(rr(canvas), look);
+    {
+        PageCapture::Scope content(capture);
+        runtime.draw(rr(canvas), look);
+    }
     const BlueprintLayout& lay = runtime.layout();
     for (const auto& p : lay.panels) {
         if (caliper_ui::ControlPress::take(d.item("panel:" + p.id, rr(p.rect)))) focus_panel(p.id);
@@ -910,13 +916,13 @@ NodeEditorState* BuilderPane::graph_state() {
 }
 
 NodeEditorLiveSnapshot BuilderPane::graph_live_snapshot() const {
-    return port_->live_snapshot(draw_ ? &draw_->live_catalog_cache : nullptr);
+    return port_->live_snapshot();
 }
 
 // ---- Sources ------------------------------------------------------------------------------
 
 void BuilderPane::draw_sources(const BlueprintRect& rect) {
-    if (piece_list_ || piece_removal_) {
+    if (piece_list_ || piece_reply_) {
         const auto gate = caliper::source_gate({{"Workspace pieces", "", caliper::SourceState::pending, {}}});
         const ImRect area = rr(rect);
         caliper_ui::draw_ui_loading_state(area.Min, area.Max, gate, caliper_ui::sternbild_ui_look());
@@ -1106,7 +1112,7 @@ void BuilderPane::draw_sources(const BlueprintRect& rect) {
                 const float actions_x = rowr.Max.x - row;
                 ImGui::InvisibleButton("##row", v2(piece ? std::max(1.0f, w - row) : w, row));
                 const bool hovered = ImGui::IsItemHovered();
-                if (piece && hovered && ImGui::IsMouseReleased(ImGuiMouseButton_Right)) {
+                if (piece && !piece_reply_ && hovered && ImGui::IsMouseReleased(ImGuiMouseButton_Right)) {
                     piece_menu_pin_ = r->piece;
                     open_piece_menu = true;
                 }
@@ -1156,7 +1162,7 @@ void BuilderPane::draw_sources(const BlueprintRect& rect) {
                     const ImRect button(v2(actions_x, rowr.Min.y), rowr.Max);
                     ImGui::PushID(r->key.c_str());
                     if (caliper_ui::pressed(d.item("actions:" + r->key, button),
-                            button_at(L, "##actions", button, "…", true, false, nullptr, "Piece actions"))) {
+                            button_at(L, "##actions", button, "…", !piece_reply_, false, nullptr, "Piece actions"))) {
                         piece_menu_pin_ = r->piece;
                         open_piece_menu = true;
                     }

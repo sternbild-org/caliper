@@ -498,13 +498,6 @@ class CaliperApi:
             return self._plain(await self._send("GET", f"{_API_PREFIX}/info"))
         if command == "app.instruments":
             return self._plain(await self._send("GET", f"{_API_PREFIX}/instruments"))
-        if command == "capture.frame":
-            response = await self._send("GET", f"{_API_PREFIX}/capture.png")
-            if response.status_code == 200:
-                return _with_image({}, response.content)
-            return self._plain(response, {501: CAPTURE_UNAVAILABLE, 504: CAPTURE_TIMEOUT,
-                                          503: CAPTURE_UNAVAILABLE})
-
         body = json.dumps(args, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
         if len(body) > MAX_ARGS_BYTES:
             return _error(COMMAND_INVALID_ARGS,
@@ -515,6 +508,12 @@ class CaliperApi:
         if preview:
             headers["X-Caliper-Preview"] = preview
         response = await self._send("POST", f"{_API_PREFIX}/commands/{quote(command, safe='.')}", body=body, headers=headers)
+        if command == "capture.frame" and response.status_code == 404:
+            response = await self._send("GET", f"{_API_PREFIX}/capture.png")
+            if response.status_code == 200:
+                return _with_image({}, response.content)
+            return self._plain(response, {501: CAPTURE_UNAVAILABLE, 504: CAPTURE_TIMEOUT,
+                                          503: CAPTURE_UNAVAILABLE})
         if response.status_code == 404:
             return _error(CALIPER_NO_COMMAND_LAYER,
                           f"{PRODUCT_TITLES['app']} has no command layer yet ({PRODUCT_TITLES['http_api']} answered 404), "

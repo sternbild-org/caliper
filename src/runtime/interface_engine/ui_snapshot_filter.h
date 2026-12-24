@@ -22,6 +22,7 @@ struct UiDispatchSnapshot {
     const nlohmann::json& selections;
     std::string_view run;
     std::optional<std::int64_t> cursor_step;
+    std::optional<std::int64_t> source_step = {};
 };
 
 struct UiStagedScan {
@@ -35,6 +36,7 @@ struct UiStagedScan {
     bool has_origin = false;
     std::string origin_run;
     std::optional<std::int64_t> origin_cursor_step;
+    std::optional<std::int64_t> origin_source_step;
     // Per-dependency display baselines recorded on first touch across scan stages.
     std::map<std::string, std::optional<nlohmann::json>> state_baselines;
     std::map<std::string, std::optional<double>> param_baselines;
@@ -42,6 +44,8 @@ struct UiStagedScan {
     std::map<std::string, std::size_t> key_space_baseline_stage;
 
     bool active() const { return has_origin || (writes.is_object() && !writes.empty()); }
+    // The stages of a scan read one step. A stage that starts with data of another step starts the scan again.
+    bool reads(std::optional<std::int64_t> source_step) const { return !has_origin || origin_source_step == source_step; }
     bool has_writes() const { return writes.is_object() && !writes.empty(); }
 
     void clear() {
@@ -49,6 +53,7 @@ struct UiStagedScan {
         has_origin = false;
         origin_run.clear();
         origin_cursor_step.reset();
+        origin_source_step.reset();
         state_baselines.clear();
         param_baselines.clear();
         key_space_stage_snapshots.clear();
@@ -64,6 +69,7 @@ struct UiStagedScan {
             has_origin = true;
             origin_run = std::string(stage_before.run);
             origin_cursor_step = stage_before.cursor_step;
+            origin_source_step = stage_before.source_step;
         }
         const auto record_state = [&](const std::string& id) {
             if (state_baselines.find(id) != state_baselines.end()) return;
@@ -106,17 +112,26 @@ struct UiSnapshotFilterResult {
     std::set<std::string> skipped_mask_spaces;
 };
 
+// The step that bounds the sources, or none for a live run.
 inline std::optional<std::int64_t> ui_cursor_step(const UiFrameInput& input) {
     return input.cursor.live ? std::nullopt : std::optional<std::int64_t>(input.cursor.step);
 }
 
+// The step that the page asks for. A write of the cursor is stale when this step changed, and not when data arrived.
+inline std::optional<std::int64_t> ui_page_step(const UiFrameInput& input) {
+    const auto& cursor = input.page_cursor ? *input.page_cursor : input.cursor;
+    return cursor.live ? std::nullopt : std::optional<std::int64_t>(cursor.step);
+}
+
 inline UiDispatchSnapshot make_dispatch_snapshot(const UiFrameInput& input) {
-    return {input.states, input.params, input.key_spaces, input.selections, input.run, ui_cursor_step(input)};
+    return {input.states, input.params, input.key_spaces, input.selections, input.run, ui_page_step(input),
+            ui_cursor_step(input)};
 }
 
 inline UiDispatchSnapshot make_dispatch_snapshot(const UiFrameInput& input,
                                                  const nlohmann::json& display_states) {
-    return {display_states, input.params, input.key_spaces, input.selections, input.run, ui_cursor_step(input)};
+    return {display_states, input.params, input.key_spaces, input.selections, input.run, ui_page_step(input),
+            ui_cursor_step(input)};
 }
 
 inline bool state_key_changed(const nlohmann::json& before_states,

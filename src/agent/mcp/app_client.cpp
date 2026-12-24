@@ -287,15 +287,16 @@ json AppClient::call(const CommandDescriptor& d, const json& sent, const std::at
     } else if (d.name == "app.instruments") {
         route = Route::instruments;
         req.target = "/" CALIPER_VERSION_HTTP_API_PREFIX "/instruments";
-    } else if (d.name == "capture.frame") {
-        route = Route::capture;
-        req.target = "/" CALIPER_VERSION_HTTP_API_PREFIX "/capture.png";
     } else {
         auto answer = post(d.name, args, cancel, turn_id);
-        if (answer.ok) return tool_result_from_command(d, answer.result);
+        if (answer.ok) return tool_result_from_command(d, answer.result());
         if (answer.error.code == caliper_codes::kCommandInvalidArgs)
             answer.error = enrich_invalid_args(tool_name, d.args, std::move(answer.error));
-        return tool_error_result(answer.error, answer.approval);
+        // Only a host without commands supplies a bare PNG.
+        if (d.name != "capture.frame" || answer.error.code != caliper_codes::kMcpNoCommandLayer)
+            return tool_error_result(answer.error, answer.approval);
+        route = Route::capture;
+        req.target = "/" CALIPER_VERSION_HTTP_API_PREFIX "/capture.png";
     }
 
     Sent s = send(req, limits, cancel);
@@ -306,9 +307,7 @@ json AppClient::call(const CommandDescriptor& d, const json& sent, const std::at
     if (route == Route::capture) {
         if (r.status == 501)
             return tool_error_result({caliper_codes::kCaptureUnavailable,
-                                      "The app cannot capture its frame on this renderer: it reads its window back "
-                                      "only on Metal, and answers 501 on the GL and Vulkan renderers (" +
-                                          server_message(r) + ").",
+                                      "The renderer cannot capture this frame. " + server_message(r),
                                       "GET /" CALIPER_VERSION_HTTP_API_PREFIX "/capture.png"});
         if (r.status != 200)
             return tool_error_result(status_error(r, "GET /" CALIPER_VERSION_HTTP_API_PREFIX "/capture.png"));

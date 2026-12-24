@@ -1,5 +1,6 @@
 // Windowless app entry point for caliper shot. The frame thread owns the
 // session and offscreen canvas. A launch or capture error fails the command.
+#include "app/pages/page_capture.h"
 #include "app/shell/shot.h"
 
 #include "protocol/caliper_codes.gen.h"
@@ -10,6 +11,7 @@
 #include "app/platform/background_process.h"
 #if CALIPER_WITH_BUILDER
 #include "runtime/blueprint_runtime/blueprint_runtime.h"
+#include <core/session/session.h>
 #endif
 #include "app/builder/app_hooks.h"
 #include "app/builder/workspace_events.h"
@@ -318,7 +320,10 @@ int run_shot(const CommandLine& cl) {
     // command line, drained where the API's calls are taken. Its capture.frame
     // reads back the canvas at the end of the frame drawn next. Without
     // CALIPER_DATA_DIR the default workspace is under the temporary root.
-    bool capture_wanted = false;
+    using caliper_api::CaptureContent;
+    std::optional<CaptureContent> capture_wanted;
+    std::vector<uint64_t> window_requests, page_requests;
+    bool page_only = false;
     s.session = std::make_unique<AppSession>();
     {
         AppSession::Hooks h = app_session_hooks();
@@ -328,7 +333,7 @@ int run_shot(const CommandLine& cl) {
             const int i = loader.find(want);
             return i < 0 ? std::nullopt : started_library(loader.at(i), i == current);
         };
-        h.request_capture = [&] { capture_wanted = true; };
+        h.request_capture = [&](CaptureContent content) { capture_wanted = content; };
         auto options = app_session_options(cl, /*scripts_allowed=*/true);
 #if CALIPER_WITH_BUILDER
         // A headless capture can serve the same event requests as the window.
@@ -398,19 +403,21 @@ int run_shot(const CommandLine& cl) {
     // A command script keeps the frames coming until it is done, and a blueprint
     // page until it has opened and settled.
     for (int f = 0; (f < cl.frames || s.session->script_running() || blueprint_waiting ||
-                     (on_blueprint && blueprint_frames < kBlueprintSettle)) &&
-                    alive && !(stop && stop->request().requested());
+                     (on_blueprint && blueprint_frames < kBlueprintSettle) ||
+                     !page_requests.empty() || !window_requests.empty() || page_only) &&
+                    alive && (page_only || !(stop && stop->request().requested()));
          ++f) {
         // The API's calls of this frame: the instruments now, before the
         // frame is drawn, and captures once it is rendered. take() also hands
         // the commands to the session, a launch with them.
-        std::vector<uint64_t> captures;
-        if (s.api) {
+        if (s.api && !(stop && stop->request().requested())) {
             for (const caliper_api::Call& c : s.api->take()) {
                 if (c.kind == caliper_api::Call::Kind::Instruments) {
                     s.api->reply(c.ticket, 200, instruments_json(loader));
                 } else if (c.kind == caliper_api::Call::Kind::Capture) {
-                    captures.push_back(c.ticket);
+                    auto& requests = caliper_api::capture_content(c.origin) == CaptureContent::window
+                        ? window_requests : page_requests;
+                    requests.push_back(c.ticket);
                 } else {
                     s.api->reply_error(c.ticket, 404, "a headless shot serves no audio clip");
                 }
@@ -470,31 +477,53 @@ int run_shot(const CommandLine& cl) {
         fi.time_sec = now;
         fi.delta_sec = dt;
 
+        // A canvas has one target. A command barrier chooses this draw. Other
+        // requests wait for their own view. The final file uses a complete draw.
+        page_only = capture_wanted ? *capture_wanted == CaptureContent::page
+                                   : !page_only && !page_requests.empty();
+        auto& captures = page_only ? page_requests : window_requests;
+        std::optional<PageCapture> capture;
+        if (page_only) capture.emplace();
+        auto* content = capture ? &*capture : nullptr;
         s.renderer->canvas_new_frame();
 #if CALIPER_WITH_BUILDER
+        auto* session = s.session->session();
+        const auto frame = session ? session->publish_frame() : nullptr;
+        auto views = workspace_events.jobs(frame ? frame->jobs : nullptr);
         // A capture has an instrument page but no live attachment.
         workspace_events.ring->publish_frame(caliper_builder::AppEvent{
             on_blueprint ? caliper_builder::AppPage::Blueprint : caliper_builder::AppPage::Instrument,
             fs::path(s.session->workspace()).filename().string(),
             on_blueprint ? blueprint_page.instrument_id() : loader.at(current).manifest.id, false, {}, {}});
-#endif
+#else
         auto views = workspace_events.jobs();
+#endif
         tray.note_failures(views);
         tray.begin_frame(std::move(views), now);
         if (on_blueprint) {
-            blueprint_page.draw(*s.session, s.renderer->name(), &tray);
+            blueprint_page.draw(*s.session, s.renderer->name(), &tray, false, nullptr, false, content);
             ++blueprint_frames;
         } else {
             const InstrumentPage::Result r =
-                page.draw(loader, current, fi, s.renderer->name(), chromeless, &tray);
+                page.draw(loader, current, fi, s.renderer->name(), chromeless, &tray, content);
             alive = r.alive;
         }
-        s.renderer->canvas_render();
+        if (capture) {
+            ImGui::Render();
+            auto* data = ImGui::GetDrawData();
+            auto* page = capture->compose(*data);
+            std::swap(*data, *page);
+            s.renderer->canvas_render();
+            std::swap(*data, *page);
+        } else {
+            s.renderer->canvas_render();
+        }
         ++frames;
 
         // The session's capture: this frame, read back as the image is, opaque.
         if (capture_wanted) {
-            capture_wanted = false;
+            capture_wanted.reset();
+            s.session->capture_drawn(on_blueprint);
             std::vector<uint8_t> px((size_t)W * (size_t)H * 4);
             if (s.renderer->canvas_read_pixels(px.data(), W * 4)) {
                 for (size_t i = 3; i < px.size(); i += 4) px[i] = 255;
@@ -520,6 +549,7 @@ int run_shot(const CommandLine& cl) {
                     s.api->reply_capture(captures[i], (uint32_t)W, (uint32_t)H,
                                          i + 1 == captures.size() ? std::move(px) : px);
             }
+            captures.clear();
         }
     }
     stop.reset();

@@ -217,7 +217,7 @@ TEST_CASE("caliper-mcp drives the real app end to end") {
         for (std::size_t i = 4; i < std::size_t(w) * std::size_t(h) * 4; i += 4)
             if (px[i] != px[0] || px[i + 1] != px[1] || px[i + 2] != px[2]) ++differing;
         stbi_image_free(px);
-        CHECK_MESSAGE(differing > 0, "the capture is blank: every pixel has one colour");
+        CHECK_MESSAGE(differing == 0, "The landing screen has no instrument content for an agent.");
         MESSAGE("capture_frame: a " << w << " by " << h << " PNG, " << differing << " pixels differ from the first");
     }
 

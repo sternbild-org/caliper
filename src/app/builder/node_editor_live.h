@@ -1,7 +1,5 @@
 #pragma once
-// node_editor_live.h: read-only live instrument telemetry snapshot for the M19
-// Node Editor, collected solely through public caliper_builder::Session APIs
-// (design/node-editor.md).
+// The node editor reads the telemetry of the published frame (design/node-editor.md).
 #include <core/blueprint/blueprint.h>
 #include <core/session/history.h>
 #include <core/session/run_control.h>
@@ -16,7 +14,7 @@
 #include <vector>
 
 namespace caliper_builder {
-class Session;
+struct FrameSnapshot;
 }
 
 namespace caliper_host {
@@ -96,27 +94,7 @@ struct NodeEditorLiveSnapshot {
     bool has_live_activity() const;
 };
 
-struct NodeEditorLiveCatalogCache {
-    bool valid = false;
-    std::uint64_t catalog_revision = 0;
-    std::uint64_t document_id = 0;
-    std::string blueprint_text;
-    std::map<std::string, std::optional<LiveCatalogInfo>> described;
-
-    void clear() {
-        valid = false;
-        catalog_revision = 0;
-        document_id = 0;
-        blueprint_text.clear();
-        described.clear();
-    }
-};
-
-// Collects a live telemetry snapshot solely through public caliper_builder::Session APIs.
-// When `catalog_cache` is non-null, non-live catalog.describe() lookups are cached until
-// catalog.revision() or the open blueprint changes.
-NodeEditorLiveSnapshot capture_node_editor_live_snapshot(
-    caliper_builder::Session& session, NodeEditorLiveCatalogCache* catalog_cache = nullptr);
+NodeEditorLiveSnapshot capture_node_editor_live_snapshot(const caliper_builder::FrameSnapshot& frame);
 
 // Safe exact integer bounds matching ValueStore ([-2^53 + 1, 2^53 - 1]).
 constexpr std::int64_t kLiveSafeIntMin = -9007199254740991LL;

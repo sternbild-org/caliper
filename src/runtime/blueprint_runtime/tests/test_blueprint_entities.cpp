@@ -10,9 +10,11 @@
 #include <doctest/doctest.h>
 
 #include "protocol/env_gen.h"
+#include "runtime/blueprint_runtime/asked_values.h"
 #include "runtime/blueprint_runtime/blueprint_entities.h"
 #include "runtime/blueprint_runtime/blueprint_offscreen.h"
 #include "runtime/blueprint_runtime/blueprint_runtime.h"
+#include "runtime/blueprint_runtime/tests/blueprint_test_source.h"
 #include "runtime/blueprint_runtime/component_kit.h"
 #include "runtime/interface_engine/ui_imgui_internal.h"
 #include "runtime/interface_engine/ui_input.h"
@@ -2331,6 +2333,232 @@ bind = { reply = "reply" }
 
     ses->set_run_control(nullptr);
     ImGui::DestroyContext(ctx);
+}
+
+TEST_CASE("own commands: only the newest command of a key ends its asked value") {
+    caliper_host::AskedValues asked;
+    const auto key = caliper_host::AskedValues::state("level");
+    asked.record(key, 1, 1);
+    asked.record(key, 2, 2);
+    // The page replaced the first command before it was sent, thus it has no answer.
+    CHECK_FALSE(asked.answer(1, std::nullopt));
+    REQUIRE(asked.asked(key));
+    CHECK(*asked.asked(key) == 2);
+    // The answer can come before the frame.
+    CHECK_FALSE(asked.answer(2, 7));
+    asked.show(6);
+    CHECK(asked.asked(key));
+    asked.show(7);
+    CHECK_FALSE(asked.asked(key));
+    // Or after it.
+    asked.record(key, 3, 3);
+    CHECK_FALSE(asked.answer(3, 7));
+    CHECK_FALSE(asked.asked(key));
+    asked.record(key, 4, 4);
+    const auto refused = asked.answer(4, std::nullopt);
+    REQUIRE(refused);
+    CHECK(refused->first == key);
+    CHECK(refused->second == 4);
+    CHECK_FALSE(asked.asked(key));
+}
+
+TEST_CASE("own commands: a window keeps the state that it asked for until a frame includes the command") {
+    // The state "mode" is the input of the test. The piece writes "steady" in each draw, as a piece with results does.
+    const blueprint::Piece piece = make_inline_ui_piece("own_states", R"luau(
+--!strict
+local turns = 0
+return {
+    draw = function(_ctx: UiContext): ()
+        local mode = state.get("mode")
+        local level = state.get("level")
+        if mode ~= 3 then
+            state.set("steady", 1)
+        end
+        state.set("kept", state.get("kept"))
+        if mode == 1 then
+            state.set("level", 0.25)
+            state.set("level", 0.75)
+            state.set("level", "wrong")
+        elseif mode == 2 then
+            turns += 1
+            state.set("level", if turns == 1 then 1 else 0)
+        end
+        -- The blueprint has no such state, thus this write only shows the test what the piece reads.
+        state.set("seen", level)
+    end,
+}
+)luau");
+    auto opened = caliper_builder::Session::open(fresh_dir("own-states"), {});
+    REQUIRE_MESSAGE(opened.error.ok(), opened.error.message);
+    const auto ses = std::move(opened.session);
+    blueprint::Blueprint bp = parse(R"(caliper_blueprint = 4
+[[state]]
+id = "mode"
+type = "integer"
+default = 0
+[[state]]
+id = "steady"
+type = "integer"
+default = 0
+[[state]]
+id = "kept"
+type = "integer"
+default = 75
+[[state]]
+id = "level"
+type = "number"
+default = 0.5
+min = 0.0
+max = 1.0
+[[panel]]
+id = "main"
+primitive = "ui"
+)");
+    bp.pieces.push_back(piece);
+    blueprint::Program prog;
+    prog.id = "p_main";
+    prog.panel = "main";
+    prog.piece = blueprint::PieceRef{piece.name, piece.version, piece.hash, blueprint::PieceFrom::inline_piece};
+    bp.programs.push_back(prog);
+    ok(*ses, "blueprint.new");
+    ok(*ses, "blueprint.set_text", {{"text", blueprint::to_toml(bp)}});
+
+    std::unique_ptr<ImGuiContext, void (*)(ImGuiContext*)> ctx(ImGui::CreateContext(), ImGui::DestroyContext);
+    ImGuiIO& io = ImGui::GetIO();
+    io.IniFilename = io.LogFilename = nullptr;
+    io.DisplaySize = ImVec2(640.0f, 200.0f);
+    io.DeltaTime = 1.0f / 60.0f;
+    unsigned char* font_px = nullptr;
+    int font_w = 0, font_h = 0;
+    io.Fonts->GetTexDataAsRGBA32(&font_px, &font_w, &font_h);
+    caliper_host::BlueprintTextures textures;
+    BlueprintRuntime rt(textures);
+
+    using Sent = std::vector<std::pair<std::string, nlohmann::json>>;
+    struct Waiting {
+        std::string panel;
+        std::uint64_t command = 0;
+        std::future<caliper_builder::CommandResult> result;
+    };
+    std::vector<Waiting> waiting;
+    ImVec2 area = io.DisplaySize;
+    // One frame of a window: the queue runs at most `budget` commands, the session publishes, the window reads its
+    // answers and draws, and its commands go to the queue. Returns the commands of this draw.
+    const auto frame = [&](std::size_t budget = 100) {
+        ses->queue().drain(budget);
+        const auto shown = ses->publish_frame();
+        if (rt.blueprint_generation() == 0) rt.set_blueprint(shown->blueprint->resolved);
+        rt.set_frame_snapshot(shown->blueprint, shown->page);
+        rt.frame_includes(shown->completed);
+        for (auto it = waiting.begin(); it != waiting.end();) {
+            if (it->result.wait_for(std::chrono::seconds(0)) != std::future_status::ready) {
+                ++it;
+                continue;
+            }
+            const auto result = it->result.get();
+            CHECK_MESSAGE(result.ok, result.error.message);
+            rt.note_command_answer(it->panel, it->command, &result);
+            it = waiting.erase(it);
+        }
+        ImGui::NewFrame();
+        ImGui::SetNextWindowPos(ImVec2(0.0f, 0.0f));
+        ImGui::SetNextWindowSize(io.DisplaySize);
+        ImGui::Begin("##own_states", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoSavedSettings);
+        rt.draw(ImRect(ImVec2(0.0f, 0.0f), area), caliper_host::BlueprintLook{});
+        ImGui::End();
+        ImGui::Render();
+        Sent sent;
+        for (auto& command : rt.take_control_commands()) {
+            REQUIRE(command.name == "state.set");
+            CHECK(command.window_command > 0);
+            sent.emplace_back(command.args.at("id"), command.args.at("value"));
+            const auto id = command.window_command;
+            const auto panel = command.source_panel;
+            waiting.push_back({panel, id, ses->queue().submit(std::move(command))});
+        }
+        return sent;
+    };
+    const auto value = [&](const char* id) { return ses->frame_snapshot()->page->states.at(id); };
+    const auto seen = [&] {
+        const auto out = rt.ui_panel_output("main");
+        REQUIRE(out);
+        REQUIRE_MESSAGE(out->error.ok(), out->error.message);
+        REQUIRE(!out->state_writes.empty());
+        REQUIRE(out->state_writes.back().id == "seen");
+        return out->state_writes.back().value;
+    };
+    // Another caller of the session.
+    const auto other = [&](const char* id, const nlohmann::json& to) {
+        caliper_builder::CommandInvocation set;
+        set.name = "state.set";
+        set.origin = caliper_builder::CommandOrigin::api;
+        set.args = {{"id", id}, {"value", to}};
+        return ses->queue().submit(std::move(set));
+    };
+
+    // The first draw sends its value one time, also while no frame includes the command.
+    CHECK(frame() == Sent{{"steady", 1}});
+    for (int i = 0; i < 3; ++i) CHECK(frame(0).empty());
+    CHECK(value("steady") == 0);
+    for (int i = 0; i < 3; ++i) CHECK(frame().empty());
+    CHECK(value("steady") == 1);
+
+    // The last valid write of a draw counts, and the next draws read it before the session has it.
+    other("mode", 1);
+    CHECK(frame() == Sent{{"level", 0.75}});
+    CHECK(seen() == 0.5);
+    CHECK(frame(0).empty());
+    CHECK(value("level") == 0.5);
+    CHECK(seen() == 0.75);
+    CHECK(frame().empty());
+    CHECK(value("level") == 0.75);
+
+    // A window that asks for 1 and then for 0 ends at 0. The answer of the first command does not end the second.
+    other("mode", 2);
+    CHECK(frame() == Sent{{"level", 1.0}});
+    CHECK(frame(0) == Sent{{"level", 0.0}});
+    CHECK(frame(1).empty());
+    CHECK(value("level") == 1.0);
+    CHECK(seen() == 0.0);
+    CHECK(frame().empty());
+    CHECK(value("level") == 0.0);
+    CHECK(seen() == 0.0);
+
+    // The value of another caller shows, and a piece that asks for its own value again sends one command.
+    other("steady", 5);
+    CHECK(frame() == Sent{{"steady", 1}});
+    CHECK(value("steady") == 5);
+    CHECK(frame().empty());
+    CHECK(value("steady") == 1);
+
+    // A client sets a value after the frame, and the piece then writes back the older value that it read.
+    other("kept", 76);
+    CHECK(frame(0).empty());
+    CHECK(value("kept") == 75);
+    for (int i = 0; i < 3; ++i) CHECK(frame().empty());
+    CHECK(value("kept") == 76);
+
+    // A refused value is not sent again in each draw. A draw without the write ends the refusal.
+    other("steady", 6);
+    CHECK(frame() == Sent{{"steady", 1}});
+    const auto refused = caliper_builder::CommandResult::failure("", caliper_builder::Error("command.busy", "The session is busy."));
+    REQUIRE(waiting.size() == 1);
+    rt.note_command_answer("main", waiting[0].command, &refused);
+    waiting.clear();
+    CHECK(frame(0).empty());
+    CHECK(value("steady") == 6);
+    CHECK(frame(0).empty());
+    // A draw with no room for the piece has no output of it, thus it does not end the refusal.
+    area = {4.0f, 4.0f};
+    for (int i = 0; i < 2; ++i) CHECK(frame(0).empty());
+    area = io.DisplaySize;
+    CHECK(frame(0).empty());
+    ses->queue().drain();   // The command of the window runs after all in this session, thus set the value back.
+    other("steady", 6);
+    other("mode", 3);
+    CHECK(frame().empty());
+    other("mode", 0);
+    CHECK(frame() == Sent{{"steady", 1}});
 }
 
 TEST_SUITE("gpu") {

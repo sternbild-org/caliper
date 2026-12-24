@@ -83,6 +83,21 @@ struct Host {
         const std::string line = decision + " " + approval["approval"].get<std::string>() + "\n";
         REQUIRE(process->write_stdin_all(line.data(), line.size(), -1) == acp::IoStatus::ok);
     }
+
+    void stop() {
+        const acp::ExitStatus status = process->terminate(10000);
+        if (!status.success()) {
+            std::string errors;
+            char buffer[4096];
+            std::size_t size = 0;
+            while (process->read_stderr(buffer, sizeof buffer, &size, -1) == acp::IoStatus::ok)
+                errors.append(buffer, size);
+            MESSAGE("The stand-in host ended with signal " << status.signal << " and exit code " << status.code
+                                                          << ".\nStandard error follows.\n" << errors);
+        }
+        CHECK(status.exited);
+        CHECK(status.code == 0);
+    }
 };
 
 // The commands that build a blueprint from nothing, item by item, with the
@@ -279,9 +294,7 @@ TEST_CASE("acceptance over MCP: an outside agent builds the dashboard through ca
     CHECK(child.all_out().find(token) == std::string::npos);
     CHECK(child.all_err().find(token) == std::string::npos);
 
-    const acp::ExitStatus status = host.process->terminate(10000);
-    CHECK(status.exited);
-    CHECK(status.code == 0);
+    host.stop();
     CHECK(!fs::exists(host.api_file));
 
     // The same server under the origin agent, as the app's agent pane runs it,
@@ -298,6 +311,6 @@ TEST_CASE("acceptance over MCP: an outside agent builds the dashboard through ca
         CHECK(pane.finish().success());
         CHECK(pane.all_out().find(agent_token) == std::string::npos);
         CHECK(pane.all_err().find(agent_token) == std::string::npos);
-        CHECK(agent_host.process->terminate(10000).code == 0);
+        agent_host.stop();
     }
 }

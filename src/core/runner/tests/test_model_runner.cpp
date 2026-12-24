@@ -751,7 +751,7 @@ TEST_CASE("runner: the control link of a run is in no log and in no file of the 
         logs.origin = cb::CommandOrigin::mcp;
         const auto reply = opened.session->invoke(logs);
         REQUIRE_MESSAGE(reply.ok, reply.error.message);
-        return reply.result.at("lines").get<std::vector<std::string>>();
+        return reply.result().at("lines").get<std::vector<std::string>>();
     };
     std::string watch;
     for (const std::string& line : logged())
@@ -1574,10 +1574,10 @@ TEST_CASE("runner: semantic probe metadata survives the managed connection") {
     command.origin = cb::CommandOrigin::mcp;
     const auto reply = opened.session->invoke(command);
     REQUIRE_MESSAGE(reply.ok, reply.error.message);
-    CHECK(reply.result.at("points") == expected);
+    CHECK(reply.result().at("points") == expected);
     const auto* descriptor = cb::find_command_descriptor(command.name);
     REQUIRE(descriptor);
-    CHECK(cb::validate_command_value(descriptor->result, reply.result).ok());
+    CHECK(cb::validate_command_value(descriptor->result, reply.result()).ok());
 }
 
 TEST_CASE("runner: intervention discriminators survive the managed route") {

@@ -91,7 +91,7 @@ void CaliperApp::serve_api() {
                 api_.reply(c.ticket, 200, listed_instruments_json());
                 break;
             case caliper_api::Call::Kind::Capture:
-                captures_.add(c.ticket);
+                captures_.add(c.ticket, caliper_api::capture_content(c.origin));
                 break;
             case caliper_api::Call::Kind::Audio:
                 api_audio(c);

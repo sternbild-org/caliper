@@ -111,7 +111,7 @@ cb::CommandResult follow(cb::mcp::AppClient& client, const cb::CommandDescriptor
         for (;;) {
             auto page = client.post("events.wait", query);
             if (!page.ok) return page;
-            const auto& result = page.result;
+            const auto& result = page.result();
             if (result.at("lost") != 0) {
                 query = snapshot;
                 continue;
@@ -124,18 +124,18 @@ cb::CommandResult follow(cb::mcp::AppClient& client, const cb::CommandDescriptor
         }
         auto reply = client.post("approval.result", {{"approval", id}});
         if (!reply.ok) return reply;
-        auto parsed = cb::command_result_from_json(reply.result.at("response"));
+        auto parsed = cb::command_result_from_json(reply.result().at("response"));
         if (parsed.error) return cb::CommandResult::failure({}, parsed.error);
         answer = std::move(parsed.result);
     }
-    if (!answer.ok || d.job == cb::JobUse::never || !answer.result.contains("job")) return answer;
-    const auto job = answer.result.at("job");
+    if (!answer.ok || d.job == cb::JobUse::never || !answer.result().contains("job")) return answer;
+    const auto job = answer.result().at("job");
     const json snapshot = {{"job", job}, {"snapshot", true}};
     auto query = snapshot;
     for (;;) {
         auto page = client.post("events.wait", query);
         if (!page.ok) return page;
-        const auto& result = page.result;
+        const auto& result = page.result();
         if (result.at("lost") != 0) {
             query = snapshot;
             continue;
@@ -208,7 +208,7 @@ int run_command(const CommandLine& cl, const CliContext& ctx, std::ostream& out,
             if (!answer.approval.empty()) err << answer.approval << ' ';
             return fail(answer.error);
         }
-        out << answer.result.dump() << '\n';
+        out << answer.result().dump() << '\n';
         return 0;
     } catch (const json::exception&) {
         return fail({caliper_codes::kMcpBadResponse, "Invalid command response."});

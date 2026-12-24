@@ -226,7 +226,7 @@ TEST_CASE("a handler that starts a job for a row with an immediate result gets a
     CHECK(refused.error.code == "command.handler_failed");
     CHECK(started == 0);
     // The same handler on a job row returns its receipt.
-    CHECK(r.invoke(inv("toy.job")).result == json{{"job", 1}});
+    CHECK(r.invoke(inv("toy.job")).result() == json{{"job", 1}});
 }
 
 TEST_CASE("a follow-up that starts a job is refused and leaves no change") {
@@ -290,10 +290,10 @@ TEST_CASE("undo and redo by record kind, and the redo rule") {
 
     auto undone = r.invoke(inv("history.undo", {{"steps", 2}}));
     REQUIRE(undone.ok);
-    CHECK(undone.result["steps"].size() == 2);
-    CHECK(undone.result["steps"][0]["label"] == "toy.set");
+    CHECK(undone.result()["steps"].size() == 2);
+    CHECK(undone.result()["steps"][0]["label"] == "toy.set");
     CHECK(s.values == std::map<std::string, int>{{"a", 1}});
-    CHECK(undone.result["can_redo"] == true);
+    CHECK(undone.result()["can_redo"] == true);
 
     REQUIRE(r.invoke(inv("history.redo")).ok);
     CHECK(s.values["a"] == 2);
@@ -304,15 +304,15 @@ TEST_CASE("undo and redo by record kind, and the redo rule") {
     // Asking for more steps than there are undoes what there is.
     const auto all = r.invoke(inv("history.undo", {{"steps", 100}}));
     REQUIRE(all.ok);
-    CHECK(all.result["steps"].size() == 3);
+    CHECK(all.result()["steps"].size() == 3);
     CHECK(s.values.empty());
     CHECK(r.invoke(inv("history.undo")).error.code == "history.nothing_to_undo");
     CHECK(r.invoke(inv("history.undo", {{"steps", 0}})).error.code == "command.invalid_args");
 
     const auto list = r.invoke(inv("history.list"));
     REQUIRE(list.ok);
-    CHECK(list.result["undo"].empty());
-    CHECK(list.result["redo"].size() == 3);
+    CHECK(list.result()["undo"].empty());
+    CHECK(list.result()["redo"].size() == 3);
 }
 
 TEST_CASE("commands with one merge key merge within the window into one record") {
@@ -800,7 +800,7 @@ TEST_CASE("a handler's follow-ups run as one new step, journaled after it, and r
     REQUIRE(r.invoke(inv("toy.set", {{"key", "z"}, {"value", 9}}, CommandOrigin::agent, "batch")).ok);
     const CommandResult done = r.invoke(inv("toy.batch", {{"value", 10}}));
     REQUIRE(done.ok);
-    CHECK(done.result == json{{"batched", 3}});
+    CHECK(done.result() == json{{"batched", 3}});
     CHECK(s.values["a"] == 10);
     CHECK(s.values["c"] == 12);
     REQUIRE(state(r).undo.size() == 2);

@@ -73,6 +73,19 @@ void cursor_tick(double seconds, CursorState* cursor, double* play) {
     c.step = (std::int64_t)next;
 }
 
+CursorState cursor_wanted(CursorState cursor, const nlohmann::json& args) {
+    const auto has = [&](const char* key, auto is) { return args.contains(key) && (args[key].*is)(); };
+    const bool step = has("step", &nlohmann::json::is_number_integer);
+    const bool playing = has("playing", &nlohmann::json::is_boolean);
+    if (has("speed", &nlohmann::json::is_number)) cursor.speed = args["speed"].get<double>();
+    if (step) cursor.step = args["step"].get<std::int64_t>();
+    if (playing) cursor.playing = args["playing"].get<bool>();
+    if (step || (playing && cursor.playing)) cursor.live = false;
+    if (has("live", &nlohmann::json::is_boolean)) cursor.live = args["live"].get<bool>();
+    if (cursor.live) cursor.playing = false;
+    return cursor;
+}
+
 nlohmann::json cursor_json(const CursorState& c) {
     return {{"step", c.step},       {"first", c.first},     {"latest", c.latest},
             {"live", c.live},       {"playing", c.playing}, {"speed", c.speed}};

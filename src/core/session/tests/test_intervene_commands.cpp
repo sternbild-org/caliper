@@ -374,7 +374,7 @@ TEST_CASE("interpretation: one approval admits a request and polling cannot subm
     const auto approved = session->registry().approve(requested.approval);
     REQUIRE(approved.ok);
     REQUIRE(run.interpretations.size() == 1);
-    const auto id = approved.result["request_id"];
+    const auto id = approved.result()["request_id"];
     CHECK(ok(*session, "trace.run", {{"request_id", id}}, CommandOrigin::mcp)["pending"] == true);
     CHECK(ok(*session, "trace.run", {{"request_id", id}}, CommandOrigin::agent)["pending"] == true);
     CHECK(session->registry().pending_approvals().empty());
@@ -438,7 +438,7 @@ TEST_CASE("interpretation: run.eval encodes float32 chunks, validates inputs, an
         const CommandResult r = invoke(*session, "run.eval", args, CommandOrigin::mcp);
         REQUIRE_MESSAGE(r.ok, r.error.code << ": " << r.error.message);
         CHECK(session->registry().pending_approvals().empty());
-        CHECK(r.result["pending"] == true);
+        CHECK(r.result()["pending"] == true);
         REQUIRE(run.interpretations.size() == 1);
         CHECK(run.interpretations.back()["shape"] == json::array({1, 1, 2, 2}));
         REQUIRE(run.interpretations.back()["data_b64"].is_array());
@@ -448,10 +448,10 @@ TEST_CASE("interpretation: run.eval encodes float32 chunks, validates inputs, an
         CHECK(run.interpretations.back()["data_b64"][0] == "AAAAAAAAAD8AAAA/AACAPw==");
 
         // Poll retained request_id without submitting new work.
-        const auto id = r.result["request_id"];
+        const auto id = r.result()["request_id"];
         const CommandResult polled = invoke(*session, "run.eval", {{"request_id", id}}, CommandOrigin::mcp);
         REQUIRE(polled.ok);
-        CHECK(polled.result["request_id"] == id);
+        CHECK(polled.result()["request_id"] == id);
         CHECK(run.interpretations.size() == 1);
     }
 

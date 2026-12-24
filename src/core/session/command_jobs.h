@@ -62,6 +62,9 @@ public:
             return make_work(gather(turn, owner, request, args...), function);
         });
     }
+    // A read for a frame takes no claim and has no command receipt or tray entry.
+    // The worker owns the input. Only the drain calls done, also on shutdown.
+    void read(std::function<void(JobControl&)> work, std::function<void(Error)> done);
     // Whether `caller` can cancel this job (CommandOwner). An unknown job
     // refuses nobody, because cancel() then does nothing.
     bool allows(std::uint64_t id, const CommandInvocation& caller) const;
