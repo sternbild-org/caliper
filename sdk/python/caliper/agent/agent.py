@@ -67,7 +67,7 @@ from .prompt import WIDGET_SYSTEM_PROMPT
 from .provider import AgentError, Provider, Settings
 from .tools import Command, ToolSpec
 from .toolset import HandoffToolset
-from .inline_chat import ScopeRule, WidgetError, parse_widget_meta, prompt_content, widget_tools
+from .inline_chat import WIDGET_MAX_REQUESTS, ScopeRule, WidgetError, parse_widget_meta, prompt_content, widget_tools
 
 log = logging.getLogger("caliper.agent.agent")
 
@@ -266,9 +266,7 @@ class Agent:
                                            "(--api-file with an absolute path), so this agent cannot reach Caliper "
                                            "with the session's own token.", {"code": AGENT_NO_SESSION_API_FILE})
         state = SessionState(id=sid, cwd=cwd.rstrip("/") or "/", settings=Settings(model=model, effort=effort),
-                             widget=widget)
-        if self._widget_requests:
-            state.widget_max_requests = self._widget_requests
+                             widget=widget, widget_max_requests=self._widget_requests or WIDGET_MAX_REQUESTS)
         self._sessions[sid] = Session(state, self._api.with_file(api_file) if api_file is not None else self._api)
         result: dict = {"sessionId": sid, "configOptions": self._config_options(state)}
         if widget is not None:
@@ -287,11 +285,11 @@ class Agent:
         value = params.get("value")
         s = session.state
         if config_id == "model" and value in self._model_ids:
-            s.settings.model = value
+            s.set_model(value)
         elif config_id == "effort" and self._claude and value in EFFORTS:
-            s.settings.effort = value
+            s.set_effort(value)
         elif config_id == "review" and s.widget is None and value in (REVIEW_BLUEPRINT_CHANGES, REVIEW_DESTRUCTIVE_ONLY):
-            s.review = value
+            s.set_review(value)
         else:
             raise RpcError(INVALID_PARAMS, f"Unknown config option or value: {config_id!s:.64}.")
         return {"configOptions": self._config_options(s)}

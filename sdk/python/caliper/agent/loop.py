@@ -177,10 +177,49 @@ class SessionState:
     widget: WidgetSpec | None = None
     # The context check: the prompt tokens of the last reply as the server
     # counted them, with the size of the request they were for.
-    last_prompt: tuple[int, "RequestSize"] | None = None
-    pending_request: "RequestSize | None" = None
+    last_prompt: tuple[int, RequestSize] | None = None
+    pending_request: RequestSize | None = None
     # The model requests a widget prompt may make (WIDGET_MAX_REQUESTS, or --widget-requests).
     widget_max_requests: int = WIDGET_MAX_REQUESTS
+
+    @property
+    def role(self) -> str:
+        return "widget" if self.widget is not None else "general"
+
+    def set_model(self, model: str) -> None:
+        self.settings.model = model
+
+    def set_effort(self, effort: str) -> None:
+        self.settings.effort = effort
+
+    def set_review(self, mode: str) -> None:
+        self.review = mode
+
+    def disable_strict(self) -> None:
+        self.strict = False
+
+    def begin_turn(self) -> str:
+        """Start the next command group on the event loop."""
+        self.turns += 1
+        return f"{self.id}-t{self.turns}"
+
+    def prompt(self, content: Any) -> Any:
+        if self.context_block:
+            return [self.context_block, *(content if isinstance(content, list) else [content])]
+        return content
+
+    def keep(self, messages: list[ModelMessage]) -> None:
+        self.history = messages
+
+    def close_calls(self, messages: list[ModelMessage], reason: str) -> None:
+        self.history = close_tool_calls(messages, reason)
+
+    def prepare_request(self, size: RequestSize) -> None:
+        self.pending_request = size
+
+    def count_prompt(self, input_tokens: int) -> None:
+        if input_tokens > 0 and self.pending_request is not None:
+            self.last_prompt = (input_tokens, self.pending_request)
 
 
 @dataclass
@@ -393,8 +432,7 @@ class TurnRunner:
         `prompt` is the user prompt as Pydantic AI takes it: a string, or a list of
         strings and images (widget.prompt_content)."""
         s = self.session
-        s.turns += 1
-        self._group = f"{s.id}-t{s.turns}"
+        self._group = s.begin_turn()
         self._app_review = None
         self._edit_bases.clear()
         self._task = asyncio.current_task()
@@ -404,12 +442,9 @@ class TurnRunner:
             self._say_no_tools(model_id)
             return "end_turn"
         before = list(s.history)
-        if s.context_block:
-            user_prompt: Any = [s.context_block, *(prompt if isinstance(prompt, list) else [prompt])]
-        else:
-            user_prompt = prompt
+        user_prompt = s.prompt(prompt)
         messages: list[ModelMessage] = before
-        settings = self._provider.model_settings(s.settings, strict=s.strict, role=self.role)
+        settings = self._provider.model_settings(s.settings, strict=s.strict, role=self.session.role)
         if s.widget is not None:
             limits = UsageLimits(request_limit=s.widget_max_requests, tool_calls_limit=WIDGET_MAX_TOOL_CALLS)
             settings = {**settings, "max_tokens": min(int(settings.get("max_tokens") or WIDGET_MAX_TOKENS),
@@ -437,10 +472,10 @@ class TurnRunner:
                     elif Agent.is_call_tools_node(node):
                         stop = self._on_reply(node.model_response, model_id)
                         if stop == "refusal":
-                            s.history = before  # the prompt and everything after it leave the history
+                            s.keep(before)  # the prompt and everything after it leave the history
                             return "refusal"
                         if stop == "max_tokens":
-                            s.history = close_tool_calls(run.all_messages(),
+                            s.close_calls(run.all_messages(),
                                                          "Not run: the reply was cut off at the output limit.")
                             return "max_tokens"
                         async with node.stream(run.ctx) as tool_stream:
@@ -449,23 +484,23 @@ class TurnRunner:
                         if self.handoff_info is not None:
                             break  # the request goes to the side chat; no further request
                 messages = run.all_messages()
-            s.history = messages
+            s.keep(messages)
             return "end_turn"
         except RunCancelled as exc:
-            s.history = close_tool_calls(without_unfinished_reply(exc.all_messages()),
+            s.close_calls(without_unfinished_reply(exc.all_messages()),
                                          "Cancelled by the user before it finished.")
             self._sink.fail_open_calls("Cancelled.")
             return "cancelled"
         except asyncio.CancelledError:
             if self._run is not None:
-                s.history = close_tool_calls(without_unfinished_reply(self._run.all_messages()),
+                s.close_calls(without_unfinished_reply(self._run.all_messages()),
                                              "Cancelled by the user before it finished.")
             self._sink.fail_open_calls("Cancelled.")
             return "cancelled"
         except UsageLimitExceeded:
             sent = without_unfinished_reply(self._run.all_messages())
             pending = unrun_commands(sent, self._tools)
-            s.history = close_tool_calls(sent, "Not run: the turn reached its limit of model requests.")
+            s.close_calls(sent, "Not run: the turn reached its limit of model requests.")
             self._sink.fail_open_calls("Not run: the turn reached its limit.")
             self.limit_reached = True
             if s.widget is not None:
@@ -480,14 +515,14 @@ class TurnRunner:
                 self._sink.status("limit", f"The turn stopped after {MAX_REQUESTS_PER_TURN} model requests.")
             return "max_turn_requests"
         except _NoTools:
-            s.history = before
+            s.keep(before)
             self._sink.fail_open_calls("Not run.")
             self._say_no_tools(model_id)
             return "end_turn"
         except _ContextFull as exc:
             # Nothing was sent: the turn keeps what ran, with every open call closed.
             sent = self._run.all_messages() if self._run is not None else before
-            s.history = close_tool_calls(without_unfinished_reply(sent),
+            s.close_calls(without_unfinished_reply(sent),
                                          "Not run: the conversation no longer fits the model's context.")
             self._sink.fail_open_calls("Not run: the conversation no longer fits the model's context.")
             self.limit_reached = True
@@ -516,24 +551,20 @@ class TurnRunner:
 
     def _keep_failed_turn(self) -> None:
         if self._run is not None:
-            self.session.history = close_tool_calls(without_unfinished_reply(self._run.all_messages()),
+            self.session.close_calls(without_unfinished_reply(self._run.all_messages()),
                                                     "Not run: the turn failed.")
         self._sink.fail_open_calls("Not run: the turn failed.")
 
     def _sink_has_text(self) -> bool:
         return self._reply_text
 
-    @property
-    def role(self) -> str:
-        return "widget" if self.session.widget is not None else "general"
-
     def check_context(self, request_context: Any) -> None:
         """Raises _ContextFull when the request would not fit the context length the server was asked for."""
         s = self.session
         limit_of = getattr(self._provider, "context_length", None)
-        limit = limit_of(s.settings.model, self.role) if callable(limit_of) else None
+        limit = limit_of(s.settings.model, self.session.role) if callable(limit_of) else None
         size = request_size(request_context.messages, request_context.model_request_parameters.function_tools)
-        s.pending_request = size
+        s.prepare_request(size)
         if not limit:
             return
         estimate = estimate_prompt_tokens(size, s.last_prompt)
@@ -550,12 +581,12 @@ class TurnRunner:
 
     def _say_context_full(self, model_id: str, exc: _ContextFull) -> None:
         limit = exc.limit
-        where = (f"{PRODUCT_TITLES['agent']} settings" if self.role == "widget"
+        where = (f"{PRODUCT_TITLES['agent']} settings" if self.session.role == "widget"
                  else f"{PROGRAM_AGENT}'s command line (--context-length)")
         kv = (getattr(self._provider, "native", None) or {}).get("kv_bytes_per_token")
         cost = (f"; {2 * limit:,} tokens would take about {limit * kv / 1e9:.1f} GB more memory for this model"
                 if isinstance(kv, int) and kv > 0 else ", which takes more memory")
-        start = "Close the prompt and ask again" if self.role == "widget" else "Start a new chat"
+        start = "Close the prompt and ask again" if self.session.role == "widget" else "Start a new chat"
         text = (f"The conversation no longer fits the model's context of {limit:,} tokens, so the next request "
                 f"was not sent. {start}, or raise the context length in {where}{cost}.")
         self._sink.status("context_full", text, model=model_id, context_length=limit, estimate=exc.estimate)
@@ -596,9 +627,7 @@ class TurnRunner:
     def _on_reply(self, response: ModelResponse, model_id: str) -> str | None:
         """Accounts for a finished reply and says whether the turn stops before its tools."""
         input_tokens = self.usage.record(response, model_id, self._usage_log, self.session.id, self.session.turns)
-        if input_tokens > 0 and self.session.pending_request is not None:
-            # What the server counted for the request this reply answers.
-            self.session.last_prompt = (input_tokens, self.session.pending_request)
+        self.session.count_prompt(input_tokens)
         details = response.provider_details or {}
         if response.finish_reason == "content_filter":
             self._sink.fail_open_calls("Not run: the model declined the request.")
@@ -638,7 +667,7 @@ class TurnRunner:
                 isinstance(m, ModelResponse) for m in request_context.messages):
             # Only before the first reply: later it would change the tools under
             # thinking blocks that were made with them.
-            s.strict = False
+            s.disable_strict()
             self._sink.status("strict_off", f"{provider.name} refused the strict tool schemas; this session "
                                             "continues without strict mode, and Caliper still checks every input.")
             raise RetryModelRequest()
@@ -870,7 +899,7 @@ class TurnRunner:
         kinds = {o["optionId"]: o["kind"] for o in options}
         kind = kinds.get(outcome.get("optionId"))
         if kind == "allow_always":
-            self.session.review = REVIEW_DESTRUCTIVE_ONLY
+            self.session.set_review(REVIEW_DESTRUCTIVE_ONLY)
             return "allowed"
         if kind == "allow_once":
             return "allowed"
