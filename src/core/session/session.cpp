@@ -368,24 +368,72 @@ CommandOutput Session::Impl::program_cmd(const CommandContext& ctx) {
     return program_command(ctx, open, program_host.load(), draw_host.load(), workspace);
 }
 
-// The commands of design/instrument-interface.md that change or read
-// session state (interactive_commands.h). They run on a copy of the open
-// blueprint, without the document's lock.
-CommandOutput Session::Impl::interactive_cmd(const CommandContext& ctx) {
-    blueprint::Blueprint open;
-    bool is_open = false;
+Error Session::Impl::command_target(const std::string& instrument, CommandTarget* out) {
     {
         std::lock_guard<std::mutex> lock(doc_mutex);
-        if (doc) {
-            open = doc->blueprint;
-            is_open = true;
+        if (instrument.empty() || (doc && doc->instrument_id == instrument)) {
+            if (doc) {
+                out->instrument = doc->instrument_id;
+                out->blueprint = doc->blueprint;
+                out->document = doc->id;
+            }
+            out->state = working;
+            out->history = &working->open_history();
+            out->shown = true;
+            return {};
         }
     }
+    out->shown = shown_page(instrument).blueprint != nullptr;
+    std::shared_ptr<const Document> saved;
+    if (!out->shown)
+        if (Error e = load_saved(instrument, &saved)) return e;
+    out->state = instrument_state(instrument);
+    if (saved) {
+        const auto now = evaluation_blueprint(saved->blueprint, instrument, saved->id);
+        if (!out->state->is_for(now)) out->state->reset(now);
+    }
+    out->instrument = instrument;
+    out->blueprint = out->state->blueprint;
+    out->history = &out->state->history;
+    return {};
+}
+
+namespace {
+
+// The IDs of panels, states and controls are unique only inside one instrument, thus each of their events
+// names it.
+class InstrumentEvents final : public EventSink {
+public:
+    InstrumentEvents(EventSink& to, const std::optional<std::string>& instrument) : to_(to), instrument_(instrument) {}
+    std::uint64_t push(Event event) override {
+        const bool named = event.kind == EventKind::pick || event.kind == EventKind::select ||
+                           event.kind == EventKind::control || event.kind == EventKind::state;
+        if (named && instrument_) event.fields["instrument"] = *instrument_;
+        return to_.push(std::move(event));
+    }
+
+private:
+    EventSink& to_;
+    const std::optional<std::string>& instrument_;
+};
+
+}  // namespace
+
+// The commands of design/instrument-interface.md that change or read
+// session state (interactive_commands.h). They run on a copy of the
+// blueprint, without the document's lock.
+CommandOutput Session::Impl::interactive_cmd(const CommandContext& ctx) {
+    const std::string wanted = str_arg(ctx.invocation.args, "instrument");
+    CommandTarget target;
+    if (Error e = command_target(wanted, &target)) return CommandOutput::fail(e);
     const std::string& n = ctx.invocation.name;
-    // The cursor moves over the steps that the window shows. The other commands read the open blueprint.
+    // The cursor moves over the steps that a window shows. The other commands read the open blueprint.
     const bool moves_cursor = n == "cursor.get" || n == "cursor.set" || n == "cursor.step";
-    InteractiveContext ic{open, is_open, working->values, moves_cursor ? window->history : working->open_history(),
-                          events.get(), store.get(), &sources, options.resolve, workspace};
+    if (moves_cursor) target.history = wanted.empty() ? &window->history : &target.state->history;
+    static const blueprint::Blueprint none;
+    InstrumentEvents named(*events, target.instrument);
+    InteractiveContext ic{target.blueprint ? *target.blueprint : none, target.blueprint.has_value(), target.state->values,
+                          *target.history, &named, store.get(), &sources, options.resolve, workspace};
     if (n == "state.set" || n == "state.get" || n == "control.set") {
         CommandOutput out = state_command(ctx, ic);
         // The range of the window can read an input that the staged edit does not have.
@@ -621,15 +669,12 @@ CommandOutput Session::Impl::interpretation_cmd(const CommandContext& ctx) {
         return fail(caliper_codes::kInterpretRefused, "The evaluation run is no longer open.");
     if (!ctx.invocation.evaluation_owner.empty() && ctx.invocation.args.contains("request_id"))
         return interpretation_command(ctx, control, nullptr);
+    CommandTarget target;
+    if (Error e = command_target(str_arg(ctx.invocation.args, "instrument"), &target)) return CommandOutput::fail(e);
+    if (!target.shown) return fail(caliper_codes::kInterpretRefused, "The source instrument is no longer open.");
+    const bool is_open = target.blueprint.has_value();
     blueprint::Blueprint open;
-    bool is_open = false;
-    {
-        std::lock_guard<std::mutex> lock(doc_mutex);
-        if (doc) {
-            open = evaluation_blueprint(doc->blueprint, doc->instrument_id, doc->id);
-            is_open = true;
-        }
-    }
+    if (is_open) open = evaluation_blueprint(std::move(*target.blueprint), target.instrument, target.document);
     const auto arg_values = ctx.invocation.args.find("values");
     const bool has_source = ctx.invocation.args.contains("source") ||
                             (arg_values != ctx.invocation.args.end() && arg_values->contains("source"));
@@ -641,8 +686,8 @@ CommandOutput Session::Impl::interpretation_cmd(const CommandContext& ctx) {
     if (!ctx.invocation.evaluation_owner.empty() && (has_source || stroke) &&
         open.evaluation_owner != ctx.invocation.evaluation_owner)
         return fail(caliper_codes::kInterpretRefused, "The source instrument is no longer open.");
-    const ShownValues values(*working, open);
-    const ChainContext chain = chain_context(working->open_history(), values);
+    const ShownValues values(*target.state, open);
+    const ChainContext chain = chain_context(*target.history, values);
     CommandSourceContext src{is_open ? &open : nullptr, store.get(), &sources, &chain, options.resolve};
     return interpretation_command(ctx, control, &src);
 }

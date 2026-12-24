@@ -2897,6 +2897,7 @@ Sets the value of a control that binds value or a state, as a person's edit does
 |---|---|---|---|
 | `$.id` | Required | string, minLength `1`, maxLength `64`, pattern `"^[a-z][a-z0-9_-]{0,63}$"` | The control's id in the open blueprint. |
 | `$.value` | Required | any value | The new numeric value for a slider control. |
+| `$.instrument` | Optional | string, minLength `1`, maxLength `64`, pattern `"^[a-z][a-z0-9_-]{0,63}$"` | The saved instrument on which the command acts, by its id. The open blueprint when absent. |
 
 **Result**
 
@@ -3058,6 +3059,7 @@ Sets the current value of a state variable, as a person's edit of a control does
 |---|---|---|---|
 | `$.id` | Required | string, minLength `1`, maxLength `64`, pattern `"^[a-z][a-z0-9_-]{0,63}$"` | The state variable's id. |
 | `$.value` | Required | any value | The new value, a JSON value of the variable's type. |
+| `$.instrument` | Optional | string, minLength `1`, maxLength `64`, pattern `"^[a-z][a-z0-9_-]{0,63}$"` | The saved instrument on which the command acts, by its id. The open blueprint when absent. |
 
 **Result**
 
@@ -3088,6 +3090,7 @@ Returns the state variables of the open blueprint: each one's id, type, current 
 |---|---|---|---|
 | `$.ids` | Optional | list of string, minItems `1`, maxItems `256` | Only these state variables; every variable when absent. |
 | `$.ids[*]` | Each item | string, minLength `1`, maxLength `64`, pattern `"^[a-z][a-z0-9_-]{0,63}$"` |  |
+| `$.instrument` | Optional | string, minLength `1`, maxLength `64`, pattern `"^[a-z][a-z0-9_-]{0,63}$"` | The saved instrument on which the command acts, by its id. The open blueprint when absent. |
 
 **Result**
 
@@ -3131,6 +3134,7 @@ Makes a pick in a panel: the entity and the item at index, a program that draws 
 | `$.program` | Optional | string, minLength `1`, maxLength `64`, pattern `"^[a-z][a-z0-9_-]{0,63}$"` | A program of the panel whose item to pick, in place of an entity. |
 | `$.item` | Optional | integer, minimum `0`, maximum `4294967295` | The element of the program's item map to pick, at the cursor. |
 | `$.clear` | Optional | boolean | Whether to clear the selection of the panel; false when absent. |
+| `$.instrument` | Optional | string, minLength `1`, maxLength `64`, pattern `"^[a-z][a-z0-9_-]{0,63}$"` | The saved instrument on which the command acts, by its id. The open blueprint when absent. |
 
 **Result**
 
@@ -3159,6 +3163,7 @@ Returns the pick fields of the last pick in a panel, or null when the panel has 
 | Key | Presence | Type and Limits | Description |
 |---|---|---|---|
 | `$.panel` | Required | string, minLength `1`, maxLength `64`, pattern `"^[a-z][a-z0-9_-]{0,63}$"` | The panel's id in the open blueprint. |
+| `$.instrument` | Optional | string, minLength `1`, maxLength `64`, pattern `"^[a-z][a-z0-9_-]{0,63}$"` | The saved instrument on which the command acts, by its id. The open blueprint when absent. |
 
 **Result**
 
@@ -3352,7 +3357,9 @@ Returns the cursor, which chooses the step that the panels show, and each source
 
 **Parameters**
 
-No fields.
+| Key | Presence | Type and Limits | Description |
+|---|---|---|---|
+| `$.instrument` | Optional | string, minLength `1`, maxLength `64`, pattern `"^[a-z][a-z0-9_-]{0,63}$"` | The saved instrument whose kept steps give the range. The one of the app window when absent. |
 
 **Result**
 
@@ -3402,6 +3409,7 @@ Moves the cursor, sets whether it follows the newest step (live), whether it pla
 | `$.live` | Optional | boolean | Whether the cursor follows the newest step. |
 | `$.playing` | Optional | boolean | Whether the cursor plays forward. |
 | `$.speed` | Optional | number, minimum `0.1`, maximum `1000` | The play speed in steps per second, from 0.1 to 1000. |
+| `$.instrument` | Optional | string, minLength `1`, maxLength `64`, pattern `"^[a-z][a-z0-9_-]{0,63}$"` | The saved instrument whose kept steps give the range and the next step. The one of the app window when absent. The cursor stays one for the session. |
 
 **Result**
 
@@ -3436,6 +3444,7 @@ Moves the cursor by count kept steps, forward when count is above 0 and back whe
 | Key | Presence | Type and Limits | Description |
 |---|---|---|---|
 | `$.count` | Required | integer, minimum `-1000`, maximum `1000` | How many kept steps to move, from -1000 to 1000 and not 0. |
+| `$.instrument` | Optional | string, minLength `1`, maxLength `64`, pattern `"^[a-z][a-z0-9_-]{0,63}$"` | The saved instrument whose kept steps give the range and the next step. The one of the app window when absent. The cursor stays one for the session. |
 
 **Result**
 
@@ -3999,6 +4008,7 @@ Evaluates a bounded input tensor on the attached watched model under torch.no_gr
 | `$.expand.affine.dy` | Required | list of number, minItems `1`, maxItems `512` | Translations in pixels; positive moves down. |
 | `$.expand.affine.angles` | Required | list of number, minItems `1`, maxItems `512` | Rotations about the center in degrees; positive turns counterclockwise as displayed. |
 | `$.expand.affine.fill` | Required | number | Values are in model input space: what the training script gives the model after its own normalization. Gives the fill value of samples outside the input. |
+| `$.instrument` | Optional | string, minLength `1`, maxLength `64`, pattern `"^[a-z][a-z0-9_-]{0,63}$"` | The shown instrument whose sources a source name reads. The open blueprint when absent. |
 
 **Result**
 
@@ -4117,7 +4127,7 @@ The reply supplies the result directly.
 | `$.events[*].script` | Optional | string | run with change attach: the attached script's name. |
 | `$.events[*].command` | Optional | string | Blueprint, approval or job command, such as panel.create. |
 | `$.events[*].event` | Optional | one of `"do"`, `"undo"`, `"redo"` | blueprint: whether the command was done, undone or redone. |
-| `$.events[*].instrument` | Optional | string | Instrument ID of the open blueprint or app page. Empty outside an instrument. |
+| `$.events[*].instrument` | Optional | string | Instrument ID of the open blueprint or app page. Empty outside an instrument. For pick, select, control and state: the instrument of the panel or input. Absent for an unsaved blueprint, a run control and a view outside an instrument. |
 | `$.events[*].approval` | Optional | string | approval: the approval's id. |
 | `$.events[*].target` | Optional | string | approval of a run command: the parameter or the action it names. |
 | `$.events[*].run` | Optional | string | Managed run ID. Empty on an app page without a managed run. |
@@ -6266,6 +6276,7 @@ Sends one pick event with the annotation id and the position in plot coordinates
 | `$.id` | Required | string, minLength `1`, maxLength `64`, pattern `"^[a-z][a-z0-9_-]{0,63}$"` | The annotation that the person clicked. |
 | `$.x` | Required | number | The horizontal position in data units. |
 | `$.y` | Required | number | The vertical position in data units. |
+| `$.instrument` | Optional | string, minLength `1`, maxLength `64`, pattern `"^[a-z][a-z0-9_-]{0,63}$"` | The saved instrument on which the command acts, by its id. The open blueprint when absent. |
 
 **Result**
 
@@ -6295,6 +6306,7 @@ Records the fields of a pick from the displayed frame. A later source update can
 | `$.kind` | Required | one of `"pick"`, `"select"` | The type of selection event. |
 | `$.view` | Optional | string | The name of the stream. |
 | `$.fields` | Required | any value | The event fields from the displayed frame. |
+| `$.instrument` | Optional | string, minLength `1`, maxLength `64`, pattern `"^[a-z][a-z0-9_-]{0,63}$"` | The saved instrument on which the command acts, by its id. The open blueprint when absent. |
 
 **Result**
 

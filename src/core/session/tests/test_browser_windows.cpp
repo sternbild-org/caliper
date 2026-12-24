@@ -8,6 +8,7 @@
 
 #include <core/session/frame_snapshot.h>
 #include <core/session/history.h>
+#include <core/session/run_control.h>
 #include <core/session/session.h>
 
 #include "core/session/tests/helpers.h"
@@ -24,6 +25,31 @@ std::string instrument(const std::string& title, const std::string& source, doub
            "\nmin = 0.0\nmax = 1.0\n[[panel]]\nid = \"chart\"\nprimitive = \"series\"\nbind = { y = \"data\" }\n";
 }
 
+// Two instruments with the same input and panel IDs. Only the start values differ.
+std::string inputs(const std::string& title, double level) {
+    return "caliper_blueprint = 4\n[instrument]\ntitle = \"" + title + "\"\n[[state]]\nid = \"level\"\ntype = \"number\"\n"
+           "default = " + std::to_string(level) + "\nmin = 0.0\nmax = 1.0\n[[control]]\nid = \"gain\"\nkind = \"slider\"\n"
+           "bind = \"value\"\noptions = { min = 0, max = 10, value = 2 }\n[[panel]]\nid = \"world\"\nprimitive = \"scene\"\n"
+           "bind = { scene = \"live:model\" }\n";
+}
+
+// A run that keeps the arguments of each evaluation.
+struct EvalRun final : RunControl {
+    std::vector<json> asked;
+    RunState state() override {
+        RunState run;
+        run.attached = run.control = true;
+        return run;
+    }
+    Error set_param(const std::string&, const json&) override { return {}; }
+    Error run_action(const std::string&) override { return {}; }
+    Error pause(RunPauseOp, std::int64_t) override { return {}; }
+    CommandOutput interpret(const std::string&, const json& params, std::uint32_t) override {
+        asked.push_back(params);
+        return CommandOutput::ok({{"request_id", 1}, {"pending", true}, {"result", nullptr}});
+    }
+};
+
 TensorData one_value(float value) {
     std::vector<std::uint8_t> bytes(sizeof value);
     std::memcpy(bytes.data(), &value, sizeof value);
@@ -31,6 +57,16 @@ TensorData one_value(float value) {
     REQUIRE(r.error.ok());
     return r.tensor;
 }
+
+struct LiveValues final : CatalogDataSource {
+    std::uint64_t generation(const std::string&) override { return 1; }
+    ServedData read(const std::string& id, const ServedRequest&) override {
+        ServedData out;
+        out.generation = 1;
+        out.tensor = one_value(id == "live:loss" ? 1.0f : 3.0f);
+        return out;
+    }
+};
 
 struct Browser {
     std::unique_ptr<Session> s;
@@ -260,4 +296,82 @@ TEST_CASE("browser window: an unknown instrument is refused and makes no window"
     CHECK_FALSE(result.ok);
     CHECK(result.error.code == caliper_codes::kInstrumentNotFound);
     CHECK_FALSE(b.s->has_browser_window());
+}
+
+TEST_CASE("browser window: a command and its events name their instrument") {
+    Browser b("browser-window-commands");
+    b.save("first", inputs("First", 0.25));
+    b.save("second", inputs("Second", 0.5));
+    b.read({{"window", "w1"}, {"instrument", "first"}});
+    REQUIRE(b.s->publish_frame()->blueprint->instrument == "second");
+    const auto start = b.s->events().read(0, {}, 1000).cursor;
+
+    ok(*b.s, "state.set", {{"id", "level"}, {"value", 0.75}, {"instrument", "first"}});
+    ok(*b.s, "control.set", {{"id", "gain"}, {"value", 7}, {"instrument", "first"}});
+    ok(*b.s, "selection.input", {{"panel", "world"}, {"kind", "pick"}, {"fields", {{"entity", "land"}}}, {"instrument", "first"}});
+    ok(*b.s, "state.set", {{"id", "level"}, {"value", 1.0}});
+
+    const auto frame = b.s->publish_frame();
+    const PageFrame& first = *frame->page_of("first").frame;
+    CHECK(first.states.at("level") == 0.75);
+    CHECK(first.controls.at("gain") == 7);
+    CHECK(first.picks.at("world").entity == "land");
+    CHECK(frame->page->states.at("level") == 1.0);
+    CHECK(frame->page->controls.at("gain") == 2);
+    CHECK(frame->page->picks.empty());
+    CHECK(ok(*b.s, "state.get", {{"ids", {"level"}}, {"instrument", "first"}})["states"].at(0)["value"] == 0.75);
+    CHECK(ok(*b.s, "selection.get", {{"panel", "world"}, {"instrument", "first"}})["fields"]["entity"] == "land");
+    CHECK(ok(*b.s, "selection.get", {{"panel", "world"}})["fields"].is_null());
+
+    std::vector<std::pair<EventKind, std::string>> named;
+    for (const Event& e : b.s->events().read(start, {}, 1000).events)
+        if (e.fields.contains("instrument") && e.kind != EventKind::blueprint)
+            named.emplace_back(e.kind, e.fields["instrument"].get<std::string>());
+    CHECK(named == std::vector<std::pair<EventKind, std::string>>{{EventKind::state, "first"}, {EventKind::control, "first"},
+                                                                 {EventKind::pick, "first"}, {EventKind::state, "second"}});
+}
+
+TEST_CASE("browser window: a command keeps its work in an instrument that no window shows") {
+    Browser b("browser-window-kept");
+    b.save("first", inputs("First", 0.25));
+    b.save("second", inputs("Second", 0.5));
+    ok(*b.s, "state.set", {{"id", "level"}, {"value", 0.75}, {"instrument", "first"}});
+    ok(*b.s, "control.set", {{"id", "gain"}, {"value", 7}, {"instrument", "first"}});
+    CHECK(b.s->publish_frame()->pages.empty());
+    b.open("first");
+    CHECK(b.s->publish_frame()->page->states.at("level") == 0.75);
+    CHECK(b.s->publish_frame()->page->controls.at("gain") == 7);
+    CHECK(err(*b.s, "state.set", {{"id", "level"}, {"value", 0.75}, {"instrument", "absent"}}) ==
+          caliper_codes::kInstrumentNotFound);
+}
+
+TEST_CASE("browser window: the cursor moves over the steps of the named instrument") {
+    Browser b("browser-window-cursor");
+    b.s->history().append_view("live:loss", 5, one_value(5));
+    b.read({{"window", "w1"}, {"instrument", "loss"}});
+    // The app window keeps the steps 2 and 3, and the browser window keeps 1 and 5. The cursor is one step.
+    const auto step = [&](json args) { return ok(*b.s, "cursor.step", std::move(args))["cursor"]["step"]; };
+    CHECK(ok(*b.s, "cursor.set", {{"step", 1}, {"instrument", "loss"}})["cursor"]["step"] == 1);
+    CHECK(step({{"count", 1}, {"instrument", "loss"}}) == 5);
+    CHECK(step({{"count", -1}}) == 3);
+    CHECK(step({{"count", -1}, {"instrument", "loss"}}) == 1);
+    const auto frame = b.s->publish_frame();
+    CHECK(frame->page->cursor.step == 2);   // the first step that it can show
+    CHECK(frame->page_of("loss").frame->cursor.step == 1);
+}
+
+TEST_CASE("browser window: an evaluation reads the sources of the named instrument") {
+    Browser b("browser-window-eval");
+    EvalRun run;
+    b.s->set_run_control(&run);
+    b.s->data_sources().set(CatalogKind::live, std::make_shared<LiveValues>());
+    const json args = {{"source", "data"}, {"shape", {1}}, {"instrument", "loss"}};
+    CHECK(err(*b.s, "run.eval", args) == caliper_codes::kInterpretRefused);
+    b.read({{"window", "w1"}, {"instrument", "loss"}});
+    ok(*b.s, "run.eval", args);
+    ok(*b.s, "run.eval", {{"source", "data"}, {"shape", {1}}});
+    // The script gets the bytes of 1.0 and 3.0, and not the name of the instrument.
+    CHECK(run.asked == std::vector<json>{{{"data_b64", {"AACAPw=="}}, {"shape", {1}}},
+                                         {{"data_b64", {"AABAQA=="}}, {"shape", {1}}}});
+    b.s->set_run_control(nullptr);
 }

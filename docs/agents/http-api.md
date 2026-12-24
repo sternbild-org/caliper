@@ -419,6 +419,8 @@ The page stops to show its instrument in these cases:
 - It names another instrument with the same `window`.
 - The browser session ends.
 
+A command of such a page names the same instrument in `instrument` ([Instrument of a Command](scene-and-state-tools.md#instrument-of-a-command)). A command without it acts on the open blueprint of Caliper App. `run.eval` with `instrument` reads a source of that instrument. It gives `interpret.refused` when no window shows the instrument, because the result goes to the window.
+
 A viewer link cannot select an instrument for the session, and `window` changes nothing for it. The reason is that a shown instrument uses the memory and the work of the app.
 
 The field `displayed` is true when a window shows the instrument. For a saved instrument that no window shows, `displayed` is false. The response includes the saved blueprint, its pinned workspace pieces, and panel data as `panel.data` reads it. It excludes session values, picks, cursor, kept steps, resources, run data, and notices.

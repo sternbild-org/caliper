@@ -10,14 +10,14 @@ view = { anyOf = [{ type = "string" }, { type = "null" }], description = "Stream
 origin = { type = "string", enum = ["ui", "builder", "agent", "mcp", "api", "viewer", "script"], description = "Source of the event. The app reports host state as ui." }
 
 [kinds]
-pick = ["entity", "primitive", "index", "row_id", "position", "pixel", "fields", "program", "item", "annotation"]
-select = ["entities", "truncated"]
-control = ["control", "bind", "value", "key"]
+pick = ["entity", "primitive", "index", "row_id", "position", "pixel", "fields", "program", "item", "annotation", "instrument"]
+select = ["entities", "truncated", "instrument"]
+control = ["control", "bind", "value", "key", "instrument"]
 run = ["change", "state", "step", "name", "value", "status", "text", "attached", "script", "run", "parent", "exit_code", "end", "error", "point", "op"]
 blueprint = ["command", "event", "instrument"]
 approval = ["approval", "command", "state", "target", "reason", "replacement"]
 program = ["program", "change", "host", "half", "pass", "code", "message", "line", "column"]
-state = ["state", "value", "previous", "writer"]
+state = ["state", "value", "previous", "writer", "instrument"]
 cursor = ["change", "step", "first", "latest", "playing", "speed"]
 chat = ["state", "stamp"]
 
@@ -114,7 +114,7 @@ attached = { type = "boolean", description = "True while a live source is attach
 script = { type = "string", description = "run with change attach: the attached script's name." }
 command = { type = "string", description = "Blueprint, approval or job command, such as panel.create." }
 event = { type = "string", enum = ["do", "undo", "redo"], description = "blueprint: whether the command was done, undone or redone." }
-instrument = { type = "string", description = "Instrument ID of the open blueprint or app page. Empty outside an instrument." }
+instrument = { type = "string", description = "Instrument ID of the open blueprint or app page. Empty outside an instrument. For pick, select, control and state: the instrument of the panel or input. Absent for an unsaved blueprint, a run control and a view outside an instrument." }
 approval = { type = "string", description = "approval: the approval's id." }
 target = { type = "string", description = "approval of a run command: the parameter or the action it names." }
 run = { type = "string", description = "Managed run ID. Empty on an app page without a managed run." }

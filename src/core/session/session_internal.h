@@ -501,6 +501,17 @@ struct Session::Impl {
     CommandOutput piece_save(const CommandContext& ctx);
     CommandOutput resource_cmd(const CommandContext& ctx);
     CommandOutput program_cmd(const CommandContext& ctx);
+    // The instrument on which an interactive command acts, with its blueprint, its values and its steps. An
+    // empty ID names the open blueprint. An instrument that no window shows gives its kept values and no steps.
+    struct CommandTarget {
+        std::optional<std::string> instrument;
+        std::optional<blueprint::Blueprint> blueprint;   // empty when nothing is open
+        std::uint64_t document = 0;
+        std::shared_ptr<InstrumentState> state;
+        InstrumentHistory* history = nullptr;
+        bool shown = false;
+    };
+    Error command_target(const std::string& instrument, CommandTarget* out);
     CommandOutput interactive_cmd(const CommandContext& ctx);
     static ChainContext chain_context(const InstrumentHistory& history, const ShownValues& values);
     void reset_instruments();

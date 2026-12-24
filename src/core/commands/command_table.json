@@ -12703,6 +12703,13 @@
             "pattern": "^[a-z][a-z0-9_-]{0,63}$",
             "type": "string"
           },
+          "instrument": {
+            "description": "The saved instrument on which the command acts, by its id. The open blueprint when absent.",
+            "maxLength": 64,
+            "minLength": 1,
+            "pattern": "^[a-z][a-z0-9_-]{0,63}$",
+            "type": "string"
+          },
           "value": {
             "description": "The new value, a JSON value of the variable's type."
           }
@@ -12759,6 +12766,13 @@
             "maxItems": 256,
             "minItems": 1,
             "type": "array"
+          },
+          "instrument": {
+            "description": "The saved instrument on which the command acts, by its id. The open blueprint when absent.",
+            "maxLength": 64,
+            "minLength": 1,
+            "pattern": "^[a-z][a-z0-9_-]{0,63}$",
+            "type": "string"
           }
         },
         "required": [],
@@ -12847,6 +12861,13 @@
             "pattern": "^[a-z][a-z0-9_-]{0,63}$",
             "type": "string"
           },
+          "instrument": {
+            "description": "The saved instrument on which the command acts, by its id. The open blueprint when absent.",
+            "maxLength": 64,
+            "minLength": 1,
+            "pattern": "^[a-z][a-z0-9_-]{0,63}$",
+            "type": "string"
+          },
           "value": {
             "description": "The new numeric value for a slider control."
           }
@@ -12903,6 +12924,13 @@
             "description": "The item's index in the entity.",
             "minimum": 0,
             "type": "integer"
+          },
+          "instrument": {
+            "description": "The saved instrument on which the command acts, by its id. The open blueprint when absent.",
+            "maxLength": 64,
+            "minLength": 1,
+            "pattern": "^[a-z][a-z0-9_-]{0,63}$",
+            "type": "string"
           },
           "item": {
             "description": "The element of the program's item map to pick, at the cursor.",
@@ -12962,6 +12990,13 @@
       "args": {
         "additionalProperties": false,
         "properties": {
+          "instrument": {
+            "description": "The saved instrument on which the command acts, by its id. The open blueprint when absent.",
+            "maxLength": 64,
+            "minLength": 1,
+            "pattern": "^[a-z][a-z0-9_-]{0,63}$",
+            "type": "string"
+          },
           "panel": {
             "description": "The panel's id in the open blueprint.",
             "maxLength": 64,
@@ -13389,7 +13424,15 @@
       "agents": true,
       "args": {
         "additionalProperties": false,
-        "properties": {},
+        "properties": {
+          "instrument": {
+            "description": "The saved instrument whose kept steps give the range. The one of the app window when absent.",
+            "maxLength": 64,
+            "minLength": 1,
+            "pattern": "^[a-z][a-z0-9_-]{0,63}$",
+            "type": "string"
+          }
+        },
         "required": [],
         "type": "object"
       },
@@ -13513,6 +13556,13 @@
       "args": {
         "additionalProperties": false,
         "properties": {
+          "instrument": {
+            "description": "The saved instrument whose kept steps give the range and the next step. The one of the app window when absent. The cursor stays one for the session.",
+            "maxLength": 64,
+            "minLength": 1,
+            "pattern": "^[a-z][a-z0-9_-]{0,63}$",
+            "type": "string"
+          },
           "live": {
             "description": "Whether the cursor follows the newest step.",
             "type": "boolean"
@@ -13607,6 +13657,13 @@
             "maximum": 1000,
             "minimum": -1000,
             "type": "integer"
+          },
+          "instrument": {
+            "description": "The saved instrument whose kept steps give the range and the next step. The one of the app window when absent. The cursor stays one for the session.",
+            "maxLength": 64,
+            "minLength": 1,
+            "pattern": "^[a-z][a-z0-9_-]{0,63}$",
+            "type": "string"
           }
         },
         "required": [
@@ -15615,6 +15672,13 @@
             "required": [],
             "type": "object"
           },
+          "instrument": {
+            "description": "The shown instrument whose sources a source name reads. The open blueprint when absent.",
+            "maxLength": 64,
+            "minLength": 1,
+            "pattern": "^[a-z][a-z0-9_-]{0,63}$",
+            "type": "string"
+          },
           "key": {
             "description": "With reply scores, the requester of the request, such as one panel, never one request: its reply is the view eval.reply.<key>, and a newer request replaces only the waiting request of the same key. A view name, [A-Za-z0-9_][A-Za-z0-9_.-]*, of 1 to 52 bytes, so that eval.reply.<key> fits the 63-byte view name limit; an empty key is refused. Without a key the reply is eval.reply.",
             "maxLength": 52,
@@ -16089,7 +16153,7 @@
                   "description": "Batch index or tensor indices from the item map. A missing coordinate has the sentinel -1."
                 },
                 "instrument": {
-                  "description": "Instrument ID of the open blueprint or app page. Empty outside an instrument.",
+                  "description": "Instrument ID of the open blueprint or app page. Empty outside an instrument. For pick, select, control and state: the instrument of the panel or input. Absent for an unsaved blueprint, a run control and a view outside an instrument.",
                   "type": "string"
                 },
                 "item": {
@@ -25300,6 +25364,13 @@
             "pattern": "^[a-z][a-z0-9_-]{0,63}$",
             "type": "string"
           },
+          "instrument": {
+            "description": "The saved instrument on which the command acts, by its id. The open blueprint when absent.",
+            "maxLength": 64,
+            "minLength": 1,
+            "pattern": "^[a-z][a-z0-9_-]{0,63}$",
+            "type": "string"
+          },
           "panel": {
             "description": "The panel that contains the annotation.",
             "maxLength": 64,
@@ -25353,6 +25424,13 @@
         "properties": {
           "fields": {
             "description": "The event fields from the displayed frame."
+          },
+          "instrument": {
+            "description": "The saved instrument on which the command acts, by its id. The open blueprint when absent.",
+            "maxLength": 64,
+            "minLength": 1,
+            "pattern": "^[a-z][a-z0-9_-]{0,63}$",
+            "type": "string"
           },
           "kind": {
             "description": "The type of selection event.",
