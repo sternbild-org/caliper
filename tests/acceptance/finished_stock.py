@@ -40,7 +40,7 @@ def evaluate(s: Session, values: list[float], shape: list[int] | None = None) ->
         if reply.get("pending"):
             reply = s.call("run_eval", {"request_id": reply["request_id"]})
         return reply.get("result")
-    return s.until("direct run.eval", done, 45)
+    return s.until("direct run.eval", done)
 
 
 def check_direct_evaluation(s: Session, name: str, values: list[float], probabilities: np.ndarray,
@@ -49,26 +49,21 @@ def check_direct_evaluation(s: Session, name: str, values: list[float], probabil
     if direct["step"] != 400 or direct["prediction"] != prediction:
         raise Fail(f"{name} and direct evaluation differ: {prediction} vs {direct}")
 
-    observed = None
+    seen = {"expected": probabilities.tolist(), "direct": direct}
 
     def published_probabilities():
-        nonlocal observed
         try:
             sample = s.call("catalog_sample", {"id": "live:eval.probs", "start": [0, 0], "count": [1, 10]})
             values = np.asarray(sample["slice"]["values"], dtype=np.float32)
-            observed = values.reshape(-1).tolist()
+            seen["observed"] = values.reshape(-1).tolist()
             if values.size == 10 and np.allclose(values.reshape(1, 10)[0], probabilities,
                                                 rtol=0, atol=1e-6):
                 return True
         except (Fail, KeyError, TypeError) as sample_error:
-            observed = f"{type(sample_error).__name__}: {sample_error}"
+            seen["observed"] = f"{type(sample_error).__name__}: {sample_error}"
         return None
 
-    try:
-        s.until(f"{name} direct eval.probs source", published_probabilities, 45)
-    except Fail as error:
-        raise Fail(f"{error}; expected={probabilities.tolist()}; observed={observed}; "
-                   f"direct={direct}") from error
+    s.until(f"{name} direct eval.probs source", published_probabilities, seen=seen)
 
 
 @dataclass
@@ -154,9 +149,7 @@ def stroke_evidence_result(s: Session, expected_step: int | None = None) -> Stro
 
 
 def wait_stroke_evidence_result(s: Session, expected_step: int | None = None) -> StrokeEvidenceResult:
-    while (result := stroke_evidence_result(s, expected_step)) is None:
-        s.pace()
-    return result
+    return s.until("complete Stroke Evidence result", lambda: stroke_evidence_result(s, expected_step))
 
 
 def tensor_value(data: dict, name: str) -> tuple[tuple[int, ...], np.ndarray]:
@@ -196,7 +189,7 @@ def check_morph_newest(s: Session, held_step: int, captures: Path) -> None:
     before = cursor_position()
     if before != (False, held_step):
         raise Fail(f"Decision Boundary cursor moved before the newest reply check: {before}")
-    held, live, evaluation_id = s.until("same newest Decision Boundary reply at live and held cursors", matching_replies, 45)
+    held, live, evaluation_id = s.until("same newest Decision Boundary reply at live and held cursors", matching_replies)
     after = cursor_position()
     if after != before:
         raise Fail(f"Decision Boundary live lookup changed the held cursor from {before} to {after}")
@@ -373,7 +366,7 @@ def check_class_logits(s: Session, held_step: int, paused: dict, held: dict) -> 
 def check_occlusion_map(s: Session) -> None:
     s.call("cursor_set", {"live": True})
     s.until("occlusion live scan before direct validation", lambda: s.call("state_get", {"ids": ["completed"]})
-            ["states"][0]["value"] == 529, 180)
+            ["states"][0]["value"] == 529)
     data = s.call("panel_data", {"panel": "probe_stage"})["data"]
     pages = [tensor_value(data, key)[1] for key in sorted(data["tensors"]) if key.startswith("images_")]
     bank = np.concatenate(pages).reshape(512, 28, 28)
@@ -389,7 +382,7 @@ def check_occlusion_map(s: Session) -> None:
             })["states"]}
             return (got["cover_width"] == cover_w and got["cover_height"] == cover_h
                     and got["cover_index"] == expected_index and got["completed"] == total)
-        s.until(f"occlusion {cover_w}x{cover_h} scan ({total} positions)", cover_ready, 180)
+        s.until(f"occlusion {cover_w}x{cover_h} scan ({total} positions)", cover_ready)
 
         expected = np.empty((total, 10), dtype=np.float32)
         for first in range(0, total, 32):
@@ -419,7 +412,7 @@ def check_occlusion_map(s: Session) -> None:
                     return None
                 return rows.tolist()
 
-            reply = s.until(f"direct occlusion {cover_w}x{cover_h} batch {first}", matching, 45)
+            reply = s.until(f"direct occlusion {cover_w}x{cover_h} batch {first}", matching)
             rows = np.asarray(reply, dtype=np.float32)
             expected[first:first + count] = rows[:, 785:]
 
@@ -434,7 +427,7 @@ def check_occlusion_map(s: Session) -> None:
                 observed = states
                 return states if states["score_case"] == case + 1 and states["score_step"] == 400 else None
             try:
-                states = s.until(f"occlusion {cover_w}x{cover_h} map value {case}", selected, 45)
+                states = s.until(f"occlusion {cover_w}x{cover_h} map value {case}", selected)
             except Fail as error:
                 raise Fail(f"{error}; observed={json.dumps(observed)}") from error
             shown = np.array([states[f"score_{i}"] for i in range(10)])
@@ -459,7 +452,7 @@ def check_occlusion_map(s: Session) -> None:
             "ids": ["cover_width", "cover_height", "cover_index", "completed"],
         })["states"]}
         return got["cover_width"] == 6 and got["cover_height"] == 6 and got["cover_index"] == 3 and got["completed"] == 529
-    s.until("occlusion restored default 6x6 scan", restored, 180)
+    s.until("occlusion restored default 6x6 scan", restored)
 
 
 def complete_frame(s: Session, name: str, panel: str, gesture: dict) -> dict:
@@ -540,7 +533,7 @@ def drive(s: Session, run: dict, run_dir: Path, captures: Path, history_step: in
         def ready():
             data = s.call("panel_data", {"panel": panel}).get("data") or {}
             return data if all(k in data.get("tensors", {}) for k in required) else None
-        s.until(f"{name} complete model data", ready, 90)
+        s.until(f"{name} complete model data", ready)
         stroke_result = None
         if name == "stroke_evidence":
             stroke_result = wait_stroke_evidence_result(s, 400)
@@ -550,14 +543,14 @@ def drive(s: Session, run: dict, run_dir: Path, captures: Path, history_step: in
                 tensor = data.get("tensors", {}).get("eval_result")
                 return (data.get("states", {}).get("flip_alpha", -1) >= -.25
                         and tensor is not None and tensor.get("shape") == [1, 795])
-            s.until("Decision Boundary sweep and live scores", final_decision_boundary_ready, 90)
+            s.until("Decision Boundary sweep and live scores", final_decision_boundary_ready)
         spatial = None
         if name == "spatial_robustness":
             s.call("cursor_set", {"live": True})
             spatial = wait_spatial_measurements(s, 400)
         if name == "digit_occlusion":
             s.until(f"{name} complete scan", lambda: s.call("state_get", {"ids": ["completed"]})
-                    ["states"][0]["value"] == 23 * 23, 180)
+                    ["states"][0]["value"] == 23 * 23)
         if name == "class_separation":
             def final_accuracy_ready():
                 cursor = s.call("cursor_get", {})
@@ -573,7 +566,7 @@ def drive(s: Session, run: dict, run_dir: Path, captures: Path, history_step: in
                 return (any(source.get("last") == 399 for source in accuracy)
                         and any(source.get("last") == 399 for source in loss))
             try:
-                s.until("Class Separation final accuracy and loss flush", final_accuracy_ready, 45)
+                s.until("Class Separation final accuracy and loss flush", final_accuracy_ready)
             except Fail as error:
                 live = s.call("catalog_sample", {"id": "live:accuracy", "start": [0], "count": [1]})
                 kept = s.call("catalog_sample", {"id": f"run:{rid}/accuracy", "start": [0], "count": [1]})
@@ -591,7 +584,7 @@ def drive(s: Session, run: dict, run_dir: Path, captures: Path, history_step: in
                                                        and int(values["accuracy_x"][1][-1]) == 399
                                                        and values["loss_x"][1].size > 0
                                                        and int(values["loss_x"][1][-1]) == 399) else None)
-                    (values_snapshot(s, "class_separation")), 45)
+                    (values_snapshot(s, "class_separation")))
         final_values = stroke_result.values if stroke_result is not None else values_snapshot(s, name)
         direct_input = direct_prediction = None
         if name == "class_separation":
@@ -650,10 +643,10 @@ def drive(s: Session, run: dict, run_dir: Path, captures: Path, history_step: in
                 raise Fail(f"{name} did not scrub: {held}")
             held_step = held["step"]
             s.until(f"{name} cursor at {held_step}",
-                    lambda: s.call("cursor_get", {})["cursor"].get("step") == held_step, 45)
+                    lambda: s.call("cursor_get", {})["cursor"].get("step") == held_step)
             s.until(f"{name} historical frame", lambda: all(
                 not ((s.call("panel_data", {"panel": p["id"]}).get("data") or {}).get("loading"))
-                for p in s.call("blueprint_get")["json"]["panel"]), 45)
+                for p in s.call("blueprint_get")["json"]["panel"]))
             history_capture = s.capture(f"finished-{name}-history")
             replay = complete_frame(s, name, panel, gesture)
             if name in ("stroke_evidence", "spatial_robustness"):
@@ -721,21 +714,21 @@ def drive(s: Session, run: dict, run_dir: Path, captures: Path, history_step: in
     if list(s.runs()) != [rid]:
         raise Fail(f"run_fork started an unexpected run: {list(s.runs())}")
     s.call("run_stop", {"run": rid})
-    s.until("parent stopped", lambda: s.runs()[rid]["state"] == "exited", 45)
+    s.until_exited(rid)
     return results
 
 
 def early_finish_drive(s: Session, run: dict, run_dir: Path, captures: Path) -> dict:
     rid = run["id"]
     records = [{"time": time.time(), "run": run}]
-    deadline = time.monotonic() + 180
-    while time.monotonic() < deadline:
-        current = s.runs()[rid]
-        records.append({"time": time.time(), "run": current})
-        if current["state"] in ("finished", "exited", "failed"):
-            break
-        s.pace(.1)
-    if current["state"] != "finished" or current.get("step") != 400:
+
+    def finished():
+        records.append({"time": time.time(), "run": s.runs()[rid]})
+        return records[-1]["run"]["state"] == "finished"
+
+    s.until("the early packaged run is finished", finished)
+    current = records[-1]["run"]
+    if current.get("step") != 400:
         raise Fail(f"early packaged run did not stay finished: {current}")
     output = (run_dir / "output.log").read_text()
     if "done  steps=400" not in output:
@@ -811,7 +804,7 @@ def wait_stock_run(s: Session, runs_dir: Path) -> dict:
 
 
 @contextmanager
-def stock_session(args, work: Path, captures: Path):
+def stock_session(args, work: Path, captures: Path, frame_log: Path | None = None):
     approvals = work / "approvals.txt"
     approvals.touch()
     env = os.environ.copy()
@@ -827,8 +820,8 @@ def stock_session(args, work: Path, captures: Path):
                CALIPER_WINDOW_SIZE="1440x900",
                CALIPER_MNIST_DATA_DIR=str(Path(args.data_dir).expanduser()),
                CALIPER_TEST_APPROVALS=str(approvals), CALIPER_TEST_BLUEPRINT_UI=ui)
-    if not args.early_finish:
-        env["CALIPER_FRAME_LOG"] = str(work / "frames.tsv")
+    if frame_log is not None:
+        env["CALIPER_FRAME_LOG"] = str(frame_log)
     app_log = work / "app.log"
     api = work / "data/api.json"
     with (work / "transcript.jsonl").open("w") as transcript, ThreadPoolExecutor() as tasks:
@@ -840,7 +833,7 @@ def stock_session(args, work: Path, captures: Path):
             app_done = tasks.submit(stock_app_log, app, app_log, opened)
             before_app_exit(opened, app_done, app_log)
             mcp = Mcp([str(mcp_path), "--api-file", str(api)], env)
-            s = Session(mcp, approvals, captures, transcript)
+            s = Session(mcp, approvals, captures, transcript, app)
             runs_dir = work / "data/demos/mnist/workspace/runs"
 
             def start():
@@ -848,6 +841,7 @@ def stock_session(args, work: Path, captures: Path):
                 return wait_stock_run(s, runs_dir)
 
             run = before_app_exit(tasks.submit(start), app_done, app_log)
+            s.run = run["id"]
             print(f"Stock run {run['id']} attached at event cursor {s.cursor}", flush=True)
             (work / "started").touch()  # The UI script checks that the launch needs no approval.
             yield s, run, runs_dir / run["id"]
@@ -868,23 +862,19 @@ def main(args) -> dict:
     captures = Path(args.capture_dir).resolve()
     captures.mkdir(parents=True, exist_ok=True)
     frame_log = work / "frames.tsv"
-    with stock_session(args, work, captures) as (s, run, run_dir):
+    with stock_session(args, work, captures, None if args.early_finish else frame_log) as (s, run, run_dir):
         rid = run["id"]
         if args.early_finish:
             results = {"early_finished": early_finish_drive(s, run, run_dir, captures)}
             (captures / "results.json").write_text(json.dumps(results, indent=2))
             return results
-        s.until("first stock checkpoint", lambda: s.run_step(rid) >= 1, 45)
+        s.until("first stock checkpoint", lambda: s.run_step(rid) >= 1, trains=True)
+        # The stock run does not wait for this driver, thus the driver holds it before it opens an instrument.
+        left_step = s.hold(rid)
         s.call("instrument_open", {"id": "stroke_evidence"})
         s.call("state_set", {"id": "stamp_digit", "value": 7})
         s.call("instrument_open", {"id": "class_separation"})
-        left_step = s.run_step(rid)
-        s.until("training after Class Separation closed", lambda: s.run_step(rid) >= left_step + 12, 45)
-        if s.runs()[rid]["state"] != "running":
-            raise Fail("stock run finished before the instrument-switch pause")
-        s.call("run_pause", {"op": "pause", "run": rid})
-        s.until("early stock pause", lambda: s.runs()[rid]["state"] == "paused", 45)
-        history_step = s.run_step(rid)
+        history_step = s.step_n(rid, 12)
         early_values = {}
         for instrument in ("class_separation", "stroke_evidence", "decision_boundary", "digit_occlusion", "spatial_robustness"):
             s.call("instrument_open", {"id": instrument})
@@ -898,10 +888,10 @@ def main(args) -> dict:
                     tensor = data.get("tensors", {}).get("eval_result")
                     return (data.get("states", {}).get("flip_alpha", -1) >= -.25
                             and tensor is not None and tensor.get("shape") == [1, 795])
-                s.until("early Decision Boundary sweep and live scores", early_decision_boundary_ready, 90)
+                s.until("early Decision Boundary sweep and live scores", early_decision_boundary_ready)
             if instrument == "digit_occlusion":
                 s.until(f"early {instrument} scan", lambda: s.call("state_get", {"ids": ["completed"]})
-                        ["states"][0]["value"] == 23 * 23, 180)
+                        ["states"][0]["value"] == 23 * 23)
             if instrument == "spatial_robustness":
                 wait_spatial_measurements(s, history_step)
                 # Take the same kept draw snapshot that the finished replay will read.
@@ -913,30 +903,27 @@ def main(args) -> dict:
             if instrument == "spatial_robustness":
                 s.call("cursor_set", {"live": True})
         s.call("instrument_open", {"id": "class_separation"})
+        seen = {"wanted": history_step - 1}
+
         def reopened_history():
             values = values_snapshot(s, "class_separation")
             steps = values["accuracy_x"][1]
+            seen["steps"] = steps[-10:].tolist()
             return values if steps.size and int(steps[-1]) == history_step - 1 else None
-        try:
-            early_values["class_separation"] = s.until("reopened Class Separation reaches the pause", reopened_history, 45)
-        except Fail as error:
-            values = values_snapshot(s, "class_separation")
-            steps = values["accuracy_x"][1]
-            cursor = s.call("cursor_get", {})
-            raise Fail(f"{error}; wanted={history_step}; steps={steps[-10:]}; "
-                       f"cursor={json.dumps(cursor)[:1800]}") from error
+
+        early_values["class_separation"] = s.until("reopened Class Separation reaches the pause", reopened_history,
+                                                   seen=seen)
         if early_values["class_separation"]["accuracy_x"][1][-1] <= left_step:
             raise Fail("reopened Class Separation retained only the pre-switch step")
         s.call("run_pause", {"op": "resume", "run": rid})
-        run = s.until("stock finished state", lambda: (lambda r: r if r["state"] in ("finished", "exited", "failed") else None)
-                      (s.runs()[rid]), 180)
-        if run["state"] == "finished" and run["step"] == 400:
+        run = s.until("stock run finished", lambda: (lambda r: r if r["state"] == "finished" else None)(s.runs()[rid]))
+        if run["step"] == 400:
             s.log_step("scrub finished Class Separation forward and back")
             def final_class_history():
                 sources = {source["id"]: source["last"] for source in s.call("cursor_get")["sources"]}
                 return sources.get("accuracy") == 399 and sources.get("loss") == 399 and sources.get("probe_logits") == 400
 
-            s.until("Class Separation final history", final_class_history, 45)
+            s.until("Class Separation final history", final_class_history)
             kept = check_probe_history(s, Path(args.data_dir).expanduser(), frame_log, finished_step=400)
             (captures / "finished-class-history.json").write_text(json.dumps({
                 "first": kept[0], "last": kept[-1], "steps": len(kept), "visits": 2 * len(kept) - 1,
