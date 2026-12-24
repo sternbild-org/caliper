@@ -847,7 +847,14 @@ private:
             const ChainStep& w = steps[*window];
             blueprint::Transform literal;
             if (Error err = literal_step(w, &literal)) return err;
-            if (Error err = apply_window(literal, *w.source, chain_, &v.tensor, &v.steps)) {
+            // A live window ends at the step of the copy that each other source of the frame reads. The thread that
+            // receives the data can already have a newer step in the history.
+            ChainContext end = chain_;
+            if (chain_.cursor_live && chain.kind == RootKind::served_tensor && sources_ && sources_->get(chain.catalog_kind)) {
+                const ServedData copy = sources_->read(chain.catalog, {});
+                if (!copy.error && copy.step) end.cursor_step = *copy.step;
+            }
+            if (Error err = apply_window(literal, *w.source, end, &v.tensor, &v.steps)) {
                 if (err.where.empty()) err.where = step_where(w);
                 if (err.code == caliper_codes::kResolveUnavailable && chain.kind == RootKind::served_tensor &&
                     chain_.history && sources_ && waiting_is_declared_program(blueprint_, chain.catalog)) {

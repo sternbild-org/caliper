@@ -499,8 +499,9 @@ function recordAnswers(page) {
 }
 
 /**
- * Two facts of each answer: a newer copy of a source comes with a newer version of the tab, which gives the tab its dot,
- * and the age in a panel title belongs to a step that the panel shows.
+ * Three facts of each answer: a newer copy of a source comes with a newer version of the tab, which gives the tab its
+ * dot, the age in a panel title belongs to a step that the panel shows, and the trail of the probe, which is a window over
+ * its logits, ends at the step of the logits.
  */
 function checkArrivals(answers, instrument) {
   let version;
@@ -517,6 +518,11 @@ function checkArrivals(answers, instrument) {
         steps[panel] = sources.map((source) => source.step);
         // A slot with steps has a window over the kept steps. The others have the copy of their source.
         for (const slot of slots) if (!slot.steps && slot.snapshot_step !== undefined) copies[slot.source] = slot.snapshot_step;
+      }
+      for (const { panel, sources } of frame.panels) {
+        const step = (name) => sources.find(({ source }) => source === name)?.step;
+        if (step('digit_trajectory') !== step('probe_logits'))
+          throw new Error(`A window ends at another step than its source: ${JSON.stringify({ panel, sources })}`);
       }
       const shown = { run: frame.run, copies };
       const rose = before.run === shown.run
