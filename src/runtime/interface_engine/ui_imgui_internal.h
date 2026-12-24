@@ -262,7 +262,10 @@ public:
     bool collapsing_header(std::string_view label, bool default_open) override;
     std::pair<float, float> avail_size() override;
 
-    void text(std::string_view content, bool muted, bool mono) override;
+    void text(std::string_view content, bool muted, bool mono) override { draw_text_item(content, muted, mono, {}); }
+    void text_within(std::string_view content, bool muted, bool mono, float width) override {
+        draw_text_item(content, muted, mono, width);
+    }
     bool button(std::string_view label, float width, float height) override;
     bool small_button(std::string_view label) override;
     std::pair<bool, bool> checkbox(std::string_view label, bool value) override;
@@ -758,6 +761,7 @@ public:
     void clear_last_field_item() { last_field_item_ = {}; }
     void record_last_item(const char* kind, const std::string& label);
     void record_rect_item(const char* kind, const std::string& label, ImVec2 rmin, ImVec2 rmax);
+    void draw_text_item(std::string_view content, bool muted, bool mono, std::optional<float> width);
     void record_text_item(
         std::string_view text,
         float x0,
@@ -941,7 +945,11 @@ public:
         FieldRowMetrics metrics{};
     };
 
-    FieldRowMetrics compute_field_row_metrics(float total_w, bool has_value) const;
+    // `value_w` is the width of the longest value text, and none without a value column. A cut number reads as
+    // another number, thus a `number` shows complete or does not show. With fixed decimals, one of the two ends of a
+    // slider has the longest text. The width must not follow the present value, because a drag reads the value from
+    // the position in the track. A format with %g can give a longer text between the ends, and the row then cuts it.
+    FieldRowMetrics compute_field_row_metrics(float total_w, std::optional<float> value_w, bool number) const;
     float consume_field_row_width() const;
     void draw_field_label_column(ImVec2 origin, float label_w, float row_h, std::string_view vis_label);
     void draw_field_value_column(ImVec2 origin, float value_w, float row_h, std::string_view value_text);

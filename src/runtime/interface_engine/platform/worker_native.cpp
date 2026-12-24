@@ -556,7 +556,10 @@ void LiveWorker::receive(ImGuiContext& display, UiPanelDrawOutput& out, Placemen
     }
     // An input edge belongs to the successful invocation, even when its
     // image cannot be used. Remove it before checking the replay.
-    if (placement && placement->intake) placement->intake(input, result);
+    // A press is complete when its edit is taken. A discarded picture has no
+    // publication, and the driver would then press the same control again.
+    if (placement && placement->intake && placement->intake(input, result))
+        ControlPress::acknowledge(std::exchange(job.activation, {}));
     result.source_gate = caliper::source_gate(input.bound_sources, cursor_step(input));
     if (!result.missing_sources.empty()) {
         result.source_gate.total += result.missing_sources.size();

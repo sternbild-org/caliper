@@ -473,6 +473,8 @@ public:
 
     // Core Phase 1 methods (kept pure virtual for existing RecordingBackend subclasses).
     virtual void text(std::string_view content, bool muted, bool mono) = 0;
+    // A text without wrapping that ends at `width`, or at the visible edge when that is nearer.
+    virtual void text_within(std::string_view content, bool muted, bool mono, float /*width*/) { text(content, muted, mono); }
     virtual bool button(std::string_view label, float width, float height) = 0;
     virtual std::pair<double, bool> slider(std::string_view label, double value, double min_v, double max_v) = 0;
     virtual std::pair<bool, bool> checkbox(std::string_view label, bool value) = 0;

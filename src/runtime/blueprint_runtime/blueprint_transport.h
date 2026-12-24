@@ -11,7 +11,7 @@
 namespace caliper_host {
 
 // Draws a control of the kind `transport` into `rect` via the stock
-// control_transport@1 UI piece. Returns true when the person moved the cursor
+// control_transport@2 UI piece. Returns true when the person moved the cursor
 // in this frame. When `show_title` is true, renders the row's left title column
 // and standard control padding.
 bool draw_transport_control(const caliper_builder::blueprint::Control& control, const ImRect& rect, const BlueprintLook& look,

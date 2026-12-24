@@ -17,8 +17,8 @@ type StrokeProps = {
     backup: { number }?,
     retained_input: { number }?,
     request_full: boolean,
+    connected: boolean,
     square: number,
-    submitted: number,
     updating: boolean,
     missing: boolean,
 }
@@ -40,6 +40,11 @@ local epoch: number? = nil
 local dragging = false
 local READ_ONLY = "Read-only view: model evaluation is unavailable."
 local NO_RESULT = "No result at this step"
+-- These texts appear with the first ink. A new glyph holds a frame until its upload, thus the empty pad
+-- measures each text in its font, and that ink appears in its own frame.
+local WAIT_RUN = "Waiting for a run"
+local WAIT_RESULT = "Waiting for a result"
+local WAIT_PROBABILITIES = "Waiting for probabilities"
 
 local function canvas_is_empty(): boolean
     for i = 1, 784 do
@@ -220,13 +225,6 @@ local function result_scores(result: TensorData?): { number }?
     return scores
 end
 
-local function evaluation_label(count: number, step: number?): string
-    if step ~= nil and step >= 0 then
-        return string.format("evals %d   Step %d", count, step)
-    end
-    return string.format("evals %d", count)
-end
-
 return {
     draw = function(ctx: UiContext): ()
         local pen: StrokeProps? = ctx.props and ctx.props.stroke
@@ -280,7 +278,7 @@ return {
         -- Reserve the original layout. Process the controls and ink before painting the result.
         local banner_x, banner_y = ui.cursor_pos()
         ui.dummy(w, banner_h)
-        if not can_eval and probs then ui.dummy(w, ui.text_line_height()) end
+        if not can_eval and probs then ui.text_muted(READ_ONLY) end
         ui.spacing()
         local pad_x, pad_y = ui.cursor_pos()
         ui.dummy(pad_size, pad_size)
@@ -434,6 +432,8 @@ return {
 
         local updating = probs ~= nil and pen and pen.updating == true
         local missing = pen and pen.missing
+        local has_ink = can_eval and not canvas_is_empty()
+        local connected = pen ~= nil and pen.connected
         local top_digit = -1
         local top_prob = 0.0
         local second_prob = 0.0
@@ -456,48 +456,64 @@ return {
         canvas.rect(0, 0, w, banner_h, theme.rule, 1.0)
         if probs and top_digit >= 0 then
             canvas.circle_filled(12, 23, 4.0, theme.status_run)
-            canvas.text(24, 14, "PREDICTION", theme.secondary, { size = theme.small_size, align_y = 0.5 })
-            local pred_w = canvas.text_size("PREDICTION", { size = theme.small_size })
-            local top_left_w = pred_w
-            if missing or updating then
-                local status = if missing then "Previous" else "Updating"
-                local upd_w = canvas.text_size(status, { size = theme.small_size })
-                canvas.text(24 + pred_w + theme.space_2, 14, status, theme.secondary, { size = theme.small_size, align_y = 0.5 })
-                top_left_w = pred_w + theme.space_2 + upd_w
-            end
-            local margin_text = string.format("margin +%.1f%%", (top_prob - second_prob) * 100.0)
-            canvas.text(24, 33, margin_text, theme.faint, { mono = true, size = theme.small_size, align_y = 0.5 })
-            -- The digit and the percentage keep their place right of the margin text at every width: they shrink
-            -- together if the measured widths do not fit.
+            -- The digit and the percentage are the result, thus they get their width first. They become smaller only when
+            -- the card has no room for them alone.
             local digit_text = string.format("%d", top_digit)
             local pct_text = string.format("%5.1f%%", top_prob * 100.0)
-            local margin_w = canvas.text_size(margin_text, { mono = true, size = theme.small_size })
-            local left_w = math.max(margin_w, top_left_w)
-            local room = math.max(24, w - 24 - left_w - 8 - 10)
             local digit_w = canvas.text_size(digit_text, { mono = true, size = 28 })
             local pct_w = canvas.text_size(pct_text, { mono = true, size = 18 })
-            local scale = math.min(1.0, room / (digit_w + 8 + pct_w))
-            local digit_size = math.max(10, math.floor(28 * scale))
-            local pct_size = math.max(10, math.floor(18 * scale))
+            local result_w = digit_w + 8 + pct_w
+            local scale = math.min(1.0, (w - 24 - 10) / result_w)
+            local digit_size = math.max(theme.small_size, math.floor(28 * scale))
+            local pct_size = math.max(theme.small_size, math.floor(18 * scale))
             local pct_right = w - 10
+            -- The words on the left show when the rest of the card has room for them. The state of the result says more
+            -- than its label, thus it stays longer.
+            local left_room = w - 24 - 8 - result_w - 10
+            local status = if missing then "Previous" elseif updating then "Updating" else nil
+            for _, words in { if status then "PREDICTION  " .. status else "PREDICTION", status or "" } do
+                if canvas.text_size(words, { size = theme.small_size }) <= left_room then
+                    canvas.text(24, 14, words, theme.secondary, { size = theme.small_size, align_y = 0.5 })
+                    break
+                end
+            end
+            local margin_text = string.format("margin +%.1f%%", (top_prob - second_prob) * 100.0)
+            if canvas.text_size(margin_text, { mono = true, size = theme.small_size }) <= left_room then
+                canvas.text(24, 33, margin_text, theme.faint, { mono = true, size = theme.small_size, align_y = 0.5 })
+            end
             local digit_right = pct_right - canvas.text_size(pct_text, { mono = true, size = pct_size }) - 8
             canvas.text(digit_right, 23, digit_text, theme.accent, { mono = true, size = digit_size, align_x = 1.0, align_y = 0.5 })
             canvas.text(pct_right, 23, pct_text, theme.text, { mono = true, size = pct_size, align_x = 1.0, align_y = 0.5 })
-        elseif missing or can_eval then
+        elseif missing or has_ink then
             canvas.circle_filled(12, 23, 4.0, theme.status_wait)
-            canvas.text(24, 23, if missing then NO_RESULT else "Awaiting eval", theme.secondary, { align_y = 0.5 })
+            local wait = if missing then NO_RESULT elseif connected then WAIT_RESULT else WAIT_RUN
+            canvas.text(24, 23, wait, theme.secondary, { align_y = 0.5 })
+        elseif can_eval then
+            -- An empty pad waits for the person, thus it has no wait mark.
+            local hint = "Draw a digit or select a stamp"
+            -- A box that is too narrow for the text keeps its first part.
+            if 12 + canvas.text_size(hint) > w then hint = "Draw a digit" end
+            canvas.text(12, 23, hint, theme.secondary, { align_y = 0.5 })
+            canvas.text_size(WAIT_RUN)
+            canvas.text_size(WAIT_RESULT)
         end
         if updating then canvas.rect_filled(1, banner_h - 3, w - 2, 2, theme.status_wait) end
         canvas.finish()
-        if not can_eval and probs then ui.text_muted(READ_ONLY) end
 
         ui.set_cursor_pos(bars_x, bars_y)
         ui.separator()
 
         ui.text("Probabilities")
-        ui.same_line()
         local step: number? = if probs then sources.tensor_step("eval_result") else nil
-        ui.text_muted(evaluation_label(if pen then pen.submitted else 0, step))
+        if step ~= nil and step >= 0 then
+            -- The step tells which weights gave the result. A narrow panel gives it its own line, because the edge of
+            -- the panel can cut a digit.
+            local label = string.format("Step %d", step)
+            if ui.text_width("Probabilities") + theme.space_2 + ui.text_width(label) <= avail_w then
+                ui.same_line(0, theme.space_2)
+            end
+            ui.text_muted(label)
+        end
         if missing and probs then ui.text_muted(NO_RESULT) end
 
         local _, rem_h = ui.avail_size()
@@ -509,8 +525,10 @@ return {
             canvas.finish()
         elseif not can_eval then
             ui.text_muted(READ_ONLY)
+        elseif has_ink and not missing then
+            ui.progress_bar(0, WAIT_PROBABILITIES)
         elseif not missing then
-            ui.progress_bar(0, "Waiting for probabilities")
+            ui.text_width(WAIT_PROBABILITIES)
         end
     end,
 }

@@ -11,8 +11,8 @@ from unittest.mock import Mock, call
 from stroke_evidence_live_pen import STOCK_ARGS, WINDOW_SIZE, ui_script, wait_stock_run
 from stroke_evidence_proof import (
     DRAG_POINTS, DRAG_STEPS, LUT, RELEASE_POINT, SERIES, SLOTS, THEME, Marks, ProofError, centered_ink,
-    bar_pixels, check_display, check_lane, check_release_ink, expected_pointer, map_pixels, motion_pair,
-    pad_replay, stroke_events,
+    bar_pixels, check_display, check_lane, check_live_result, check_release_ink, expected_pointer, map_pixels,
+    motion_pair, pad_replay, stroke_events,
 )
 
 
@@ -240,6 +240,16 @@ class MotionProofTests(unittest.TestCase):
         with self.assertRaisesRegex(ProofError, "cleared live pad"):
             pad_replay(display(1, 1, 0))
 
+    def test_the_return_to_live_keeps_one_result_until_the_newest_one_is_ready(self):
+        # The live ink has the revision 92, and its newest shown result is of step 77.
+        newest = 77
+        for shown, revision, expected in ((("held", 73), 91, 77), (("held", 73), 91, 77), (("next", 81), 92, 81)):
+            newest = check_live_result("held", shown, revision, newest, 92)
+            self.assertEqual(newest, expected)
+        for shown, revision in ((("held", 73), 91), (("older", 80), 92), (("other", 82), 91)):
+            with self.subTest(shown=shown), self.assertRaisesRegex(ProofError, "newest result of the live ink"):
+                check_live_result("next", shown, revision, newest, 92)
+
     def test_distinct_activations_can_quantize_to_the_same_colors(self):
         before = result_frame(5, 1, Readback(1), {})
         after = result_frame(15, 1, Readback(1), {}, background=0.25 / 255)
@@ -277,19 +287,21 @@ class MotionProofTests(unittest.TestCase):
         self.assertEqual(list(submitted), ["zeta", "alpha"])
         self.assertEqual(list(shown), ["zeta", "alpha"])
 
-    def test_stock_return_cannot_count_the_retained_training_result(self):
-        retained = display(1, 3, 2, shown="training", step=25)
-        frames = [display(2, 0, 0, shown="training", step=25),
-                  display(3, 1, 1, request("first", 1), shown="training", step=25),
-                  display(4, 1, 1, shown="first")]
-        _, submitted, shown = check_lane(frames, 0, retained=retained)
-        self.assertEqual(list(submitted), ["first"])
-        self.assertEqual(list(shown), ["first"])
+    def test_the_same_ink_needs_a_newer_model_step(self):
+        def again(step):
+            return [*lane(), display(7, 3, 3, request("beta", 3), shown="alpha"),
+                    display(8, 3, 3, shown="beta", step=step)]
+
+        _, submitted, shown = check_lane(again(401), 0)
+        self.assertEqual(list(submitted), ["zeta", "alpha", "beta"])
+        self.assertEqual(list(shown), ["zeta", "alpha", "beta"])
+        for step in (399, 400):
+            with self.subTest(step=step), self.assertRaisesRegex(ProofError, "without a newer model step"):
+                check_lane(again(step), 0)
+
+    def test_a_cleared_pad_shows_no_result(self):
         with self.assertRaisesRegex(ProofError, "submitted order"):
-            check_lane(frames, 0)
-        frames[1] = display(3, 1, 1, request("first", 1), shown="training", step=26)
-        with self.assertRaisesRegex(ProofError, "changed its model step"):
-            check_lane(frames, 0, retained=retained)
+            check_lane([display(1, 0, 0, shown="training", step=25)], 0)
 
     def test_mixed_renderer_frame_between_images(self):
         frames = lane()

@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <limits>
 #include <map>
 #include <memory>
 #include <regex>
@@ -261,11 +262,13 @@ StrippedLuau strip_luau_comments_and_strings(std::string_view src) {
 
 }  // namespace
 
-const LibraryUiComponent* find_library_ui_component(std::string_view name, std::uint32_t version) {
-    if (name.empty() || version == 0) return nullptr;
+const LibraryUiComponent* find_library_ui_component(std::string_view name, std::optional<std::uint32_t> version) {
     const auto& cache = builtin_ui_components();
-    const auto it = cache.find(ComponentKey{std::string(name), version});
-    if (it == cache.end()) return nullptr;
+    // The versions of a name follow each other in the order of the keys, the newest last.
+    auto it = cache.upper_bound(ComponentKey{std::string(name), version.value_or(std::numeric_limits<std::uint32_t>::max())});
+    if (it == cache.begin()) return nullptr;
+    --it;
+    if (it->first.first != name || (version && it->first.second != *version)) return nullptr;
     return &it->second;
 }
 

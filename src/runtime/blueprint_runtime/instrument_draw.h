@@ -19,7 +19,6 @@ class ViewLoading;
 struct InstrumentWindow {
     const RunReadout* readout = nullptr;
     const InstrumentGuide* guide = nullptr;
-    const char* hint = nullptr;
     bool building = false;
     std::function<void(const ImRect&, const ViewLoading&)> content;
     std::function<void(bool)> finish;

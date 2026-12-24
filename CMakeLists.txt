@@ -393,10 +393,17 @@ if(CALIPER_WITH_TORCH)
         CALIPER_HOST_TORCH_VERSION="${CALIPER_TORCH_VERSION}")
 endif()
 
+# The placement of labels and the cut of a text. The interface engine cuts its texts with it and must not
+# link the graphics layer, thus it is a library of its own.
+add_library(caliper_label_layout STATIC ${CALIPER_LABEL_SOURCES})
+target_include_directories(caliper_label_layout PUBLIC ${CMAKE_SOURCE_DIR}/src)
+set_target_properties(caliper_label_layout PROPERTIES
+    CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON POSITION_INDEPENDENT_CODE ON)
+
 # The scene store, transforms, cameras, labels, and frame picks. Library pieces draw the batches.
 add_library(caliper_scene STATIC ${CALIPER_SCENE_SOURCES})
 target_include_directories(caliper_scene PUBLIC ${CMAKE_SOURCE_DIR}/src)
-target_link_libraries(caliper_scene PUBLIC caliper_gfx caliper::sdk)
+target_link_libraries(caliper_scene PUBLIC caliper_gfx caliper_label_layout caliper::sdk)
 set_target_properties(caliper_scene PROPERTIES
     CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON POSITION_INDEPENDENT_CODE ON)
 # No floating-point contraction: the scene core composes cameras and normal matrices in double, and
@@ -404,6 +411,7 @@ set_target_properties(caliper_scene PROPERTIES
 # which has none. Camera matrices use the same floating-point rules on each backend.
 if(NOT MSVC)
     target_compile_options(caliper_scene PRIVATE -ffp-contract=off)
+    target_compile_options(caliper_label_layout PRIVATE -ffp-contract=off)
 endif()
 
 # ============================================================================

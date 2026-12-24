@@ -1184,10 +1184,6 @@ struct BlueprintPage::Impl {
             InstrumentWindow window;
             window.readout = readout;
             window.guide = guide;
-            // Before the first run of the demo no model answers a drawing, thus the bar asks only for the run.
-            const bool not_started = readout && readout->state == caliper::kRunNotStarted;
-            if (guide && !not_started && !building() && instrument_id == "stroke_evidence")
-                window.hint = "Draw a digit in Digit Canvas or select a stamp.";
             window.building = building();
             window.finish = [&](bool complete) { load.finish(complete); };
             window.content = [&](const ImRect& area, const ViewLoading& loading) {

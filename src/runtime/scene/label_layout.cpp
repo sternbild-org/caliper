@@ -142,17 +142,44 @@ std::vector<LabelRect> pinned_label_slots(const std::vector<LabelBox>& boxes, co
     return slots;
 }
 
+namespace {
+
+// True when the first letter or digit of `part` is a letter.
+bool is_word(std::string_view part) {
+    for (std::size_t i = 0; i < part.size(); ++i) {
+        const auto c = static_cast<unsigned char>(part[i]);
+        if (c >= '0' && c <= '9') return false;
+        if ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')) return true;
+        if (c < 0xC0) continue;   // an ASCII sign, or the rest of a character
+        const auto next = i + 1 < part.size() ? static_cast<unsigned char>(part[i + 1]) : 0;
+        // The signs outside ASCII: U+0080 to U+00BF, the two signs U+00D7 and U+00F7 for "times" and "divided by",
+        // and U+2000 to U+2BFF with the punctuation, the arrows and the mathematical signs.
+        if (c == 0xC2 || (c == 0xC3 && (next == 0x97 || next == 0xB7)) || (c == 0xE2 && next < 0xB0)) continue;
+        return true;
+    }
+    return false;
+}
+
+}  // namespace
+
 std::string fit_with_ellipsis(std::string_view text, float width,
                               const std::function<float(std::string_view)>& width_of) {
     if (!width_of || !(width >= 0.0f)) return {};
     if (width_of(text) <= width) return std::string(text);
     const std::string_view ell(kTextEllipsis);
     if (width_of(ell) > width) return {};
-    // The places where a prefix may end: before each character that starts a
-    // UTF-8 sequence, and not after a space.
-    std::vector<std::size_t> ends;
-    for (std::size_t i = 1; i < text.size(); ++i)
-        if ((static_cast<unsigned char>(text[i]) & 0xC0) != 0x80 && text[i - 1] != ' ') ends.push_back(i);
+    // The places where a prefix may end: in and after a word before each
+    // character that starts a UTF-8 sequence, and after each other part.
+    struct End { std::size_t at; bool word; };
+    std::vector<End> ends;
+    for (std::size_t from = 0; from < text.size();) {
+        if (text[from] == ' ') { ++from; continue; }
+        const std::size_t to = std::min(text.find(' ', from), text.size());
+        const bool word = is_word(text.substr(from, to - from));
+        for (std::size_t i = word ? from + 1 : to; i <= to && i < text.size(); ++i)
+            if ((static_cast<unsigned char>(text[i]) & 0xC0) != 0x80) ends.push_back({i, word});
+        from = to;
+    }
     // Prefix widths grow with their length, thus a binary search finds the
     // longest prefix that fits with its ellipsis.
     std::string best;
@@ -160,7 +187,8 @@ std::string fit_with_ellipsis(std::string_view text, float width,
     std::size_t lo = 0, hi = ends.size();
     while (lo < hi) {
         const std::size_t mid = lo + (hi - lo) / 2;
-        probe.assign(text.substr(0, ends[mid]));
+        probe.assign(text.substr(0, ends[mid].at));
+        if (!ends[mid].word) probe.push_back(' ');
         probe.append(ell);
         if (width_of(probe) <= width) {
             best = probe;

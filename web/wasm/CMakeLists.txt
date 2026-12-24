@@ -68,7 +68,7 @@ target_include_directories(caliper_view_layer PUBLIC
 # and what they draw through: the scene core over the graphics layer's WebGPU backend, which the
 # renderer owns.
 #
-target_sources(caliper_view_layer PRIVATE ${CALIPER_SCENE_SOURCES}
+target_sources(caliper_view_layer PRIVATE ${CALIPER_LABEL_SOURCES} ${CALIPER_SCENE_SOURCES}
     ${CALIPER_ROOT}/src/runtime/live/ui_scene_host.cpp)
 
 # The draw half of pieces (design/programmable-graphics.md): the same render

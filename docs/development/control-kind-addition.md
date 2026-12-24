@@ -8,9 +8,9 @@ Track 1 (`blueprint::ControlKind` in `src/core/blueprint/control.h`) is frozen a
 
 In `src/runtime/blueprint_runtime/blueprint_controls.cpp` and `src/runtime/blueprint_runtime/blueprint_transport.cpp`, each active control lowers to its built-in stock Luau piece under `src/compute/programs/library/pieces/`:
 
-- `slider` lowers to `control_slider@1`.
+- `slider` lowers to `control_slider@2`.
 - `button` lowers to `control_button@1`.
-- `transport` lowers to `control_transport@1`.
+- `transport` lowers to `control_transport@2`.
 
 To build new interactive controls, write a `primitive = "ui"` panel with `ui.luau` instead of extending `blueprint::ControlKind` ([UI Pieces](piece-interfaces.md#layout-and-widgets)). All interactive widgets (`ui.slider`, `ui.slider_int`, `ui.range`, `ui.toggle`, `ui.checkbox`, `ui.button`, `ui.combo`, `ui.input_text`, `ui.segmented`, and `ui.text_mono`) stay available inside UI pieces.
 

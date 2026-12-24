@@ -91,8 +91,23 @@ local function scale_width(): number
     return theme.space_3 + theme.space_2 + label_w + theme.space_1
 end
 
+-- In a narrow panel, the step has no room beside the probability and gets its own line. The longest texts give the
+-- form, thus the panel does not move with a result.
+local function header_height(w: number): (number, boolean)
+    local value_w = canvas.text_size("0   100.0%", { mono = true, size = theme.ui_size })
+    local step_w = canvas.text_size("Step unknown   6 px", { mono = true, size = theme.small_size })
+    local narrow = value_w + step_w + theme.space_2 * 3 > w
+    return theme.row_height * (if narrow then 3 else 2), narrow
+end
+
+-- The long text, or the short one when the head has no room for the long one.
+local function fitting(long: string, short: string, w: number): string
+    local long_w = canvas.text_size(long, { mono = true, size = theme.small_size })
+    return if long_w + theme.space_2 * 2 <= w then long else short
+end
+
 local function draw_header(w: number, record: Shown?, target: number, pinned: boolean, updating: boolean, note: string): ()
-    local h = theme.row_height * 2
+    local h, narrow = header_height(w)
     canvas.begin("header", w, h)
     canvas.rect_filled(0, 0, w, h, theme.plate)
     canvas.rect(0, 0, w, h, theme.rule, 1.0)
@@ -101,17 +116,24 @@ local function draw_header(w: number, record: Shown?, target: number, pinned: bo
         canvas.finish()
         return
     end
-    canvas.text(theme.space_2, h * 0.28, "PREDICTION", theme.secondary, { size = theme.small_size, align_y = 0.5 })
-    canvas.text(theme.space_2, h * 0.72,
+    -- The first and the second line of a head with two lines. A third line has the same distance.
+    local y1, y2 = theme.row_height * 0.56, theme.row_height * 1.44
+    local label_w = canvas.text_size("PREDICTION", { size = theme.small_size })
+    local target_text = string.format("Target %d", target)
+    if pinned then target_text = fitting(target_text .. " pinned", target_text, w) end
+    local target_w = canvas.text_size(target_text, { mono = true, size = theme.small_size })
+    if label_w + target_w + theme.space_2 * 3 <= w then
+        canvas.text(theme.space_2, y1, "PREDICTION", theme.secondary, { size = theme.small_size, align_y = 0.5 })
+    end
+    canvas.text(theme.space_2, y2,
         string.format("%d   %.1f%%", record.pred, record.probs[record.pred + 1] * 100.0),
         theme.accent, { mono = true, size = theme.ui_size, align_y = 0.5 })
     local step_text = if record.step >= 0 then string.format("Step %d", record.step) else "Step unknown"
-    step_text ..= string.format("   %d px", record.size)
-    canvas.text(w - theme.space_2, h * 0.28,
-        string.format("Target %d%s", target, if pinned then " pinned" else ""),
-        theme.text, { mono = true, size = theme.small_size, align_x = 1.0, align_y = 0.5 })
-    canvas.text(w - theme.space_2, h * 0.72, step_text,
-        theme.faint, { mono = true, size = theme.small_size, align_x = 1.0, align_y = 0.5 })
+    canvas.text(w - theme.space_2, y1, target_text, theme.text,
+        { mono = true, size = theme.small_size, align_x = 1.0, align_y = 0.5 })
+    step_text = fitting(step_text .. string.format("   %d px", record.size), step_text, w)
+    canvas.text(if narrow then theme.space_2 else w - theme.space_2, if narrow then 2 * y2 - y1 else y2, step_text,
+        theme.faint, { mono = true, size = theme.small_size, align_x = if narrow then 0.0 else 1.0, align_y = 0.5 })
     if updating then canvas.rect_filled(1, h - 3, w - 2, 2, theme.status_wait) end
     canvas.finish()
 end
@@ -312,7 +334,9 @@ return {
 
         local avail_w, avail_h = ui.avail_size()
         local w = math.max(160, math.floor(avail_w))
-        local header_h = theme.row_height * 2
+        -- The piece keeps a width of 160, and a narrower panel cuts its right edge. The head has the width of the panel.
+        local header_w = math.max(1, math.floor(avail_w))
+        local header_h = header_height(header_w)
         local previous_note = missing and record ~= nil
         local controls_h = theme.row_height + theme.space_2 + (if previous_note then ui.text_line_height() else 0)
         local bars_min = theme.row_height * 5
@@ -331,7 +355,7 @@ return {
         if previous_note then ui.text_muted("Previous result. " .. NO_RESULT) end
         ui.spacing()
         local header_x, header_y = ui.cursor_pos()
-        ui.dummy(w, header_h)
+        ui.dummy(header_w, header_h)
         ui.spacing()
         local map_x, map_y = ui.cursor_pos()
         ui.dummy(size, size)
@@ -347,7 +371,7 @@ return {
             end
         end
         ui.set_cursor_pos(header_x, header_y)
-        draw_header(w, record, target, pinned, updating, note)
+        draw_header(header_w, record, target, pinned, updating, note)
         ui.set_cursor_pos(map_x, map_y)
         draw_map(size, record, target, note)
         ui.same_line(0, gap)

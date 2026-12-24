@@ -165,40 +165,69 @@ return {
         local w = math.max(180, math.floor(aw) - 2)
         local h = math.max(200, math.floor(ah))
 
-        local flow_h = 68
-        local f_inp = canvas.begin("layer_flow", w, flow_h)
-        canvas.rect_filled(0, 0, w, flow_h, theme.ground)
-
+        -- A cut shape or a cut value reads as another one. When a card has no room for its longest text, the layers are
+        -- the rows of a list. "act 100%" is the longest value, thus the form does not change with a result.
+        local small = { mono = true, size = theme.small_size }
+        local value_w, line_h = canvas.text_size("act 100%", small)
+        local name_w, shape_w = 0, 0
+        for _, st in stats do
+            name_w = math.max(name_w, (canvas.text_size(st.name, small)))
+            shape_w = math.max(shape_w, (canvas.text_size(st.shape, small)))
+        end
+        local pad = 6
         local arrow_w = 14
-        local card_w = math.max(28, (w - arrow_w * 4) / 5.0)
+        local card_w = (w - arrow_w * 4) / 5.0
+        local is_list = card_w < math.max(name_w, shape_w, value_w) + pad * 2
+        local row_h = math.ceil(line_h) + 2
+        local card_h = 68
+        local flow_h = if is_list then row_h * 5 else card_h
+        -- The piece keeps a width of 180, and a narrower panel cuts its right edge. The list has the width of the panel,
+        -- and without room for all three texts the shape goes, because the value is the result.
+        local flow_w = if is_list then math.max(1, math.min(w, math.floor(aw))) else w
+        local has_shape = not is_list or name_w + shape_w + value_w + pad * 4 <= flow_w
+
+        local f_inp = canvas.begin("layer_flow", flow_w, flow_h)
+        canvas.rect_filled(0, 0, flow_w, flow_h, theme.ground)
+        local text_opts: CanvasTextOpts = { mono = true, size = theme.small_size, align_y = if is_list then 0.5 else 0.0 }
         for i = 1, 5 do
             local st = stats[i]
-            local x = (i - 1) * (card_w + arrow_w)
+            local x = if is_list then 0 else (i - 1) * (card_w + arrow_w)
+            local y = if is_list then (i - 1) * row_h else 0
+            local item_w = if is_list then flow_w else card_w
+            local item_h = if is_list then row_h else flow_h
             local is_sel = st.selectable and (sel_layer == st.name)
             local card_id = "card_" .. st.name
             local is_hov = (f_inp.hit == card_id)
             local bg = if is_hov then theme.plate_hover else theme.plate
             local border = if is_sel then theme.accent elseif is_hov then theme.text else theme.rule
 
-            canvas.rect_filled(x, 0, card_w, flow_h, bg, { id = card_id })
-            canvas.rect(x, 0, card_w, flow_h, border, if is_sel then 1.5 else 1.0)
+            canvas.rect_filled(x, y, item_w, item_h, bg, { id = card_id })
+            if not is_list then
+                canvas.rect(x, y, item_w, item_h, border, if is_sel then 1.5 else 1.0)
+            elseif is_sel or is_hov then
+                -- Inside the row, because the next row covers its lower edge.
+                canvas.rect(x + 1, y + 1, item_w - 2, item_h - 2, border, 1.0)
+            end
 
+            local shape_x = if is_list then x + pad + name_w + pad else x + pad
+            local value_x = if is_list then shape_x + (if has_shape then shape_w + pad else 0) else x + pad
+            local mid_y = y + row_h * 0.5
             local name_col = if is_sel then theme.accent else theme.text
-            canvas.text(x + 6, 6, st.name, name_col, { mono = true, size = theme.small_size })
-            canvas.text(x + 6, 20, st.shape, theme.faint, { mono = true, size = theme.small_size })
+            canvas.text(x + pad, if is_list then mid_y else 6, st.name, name_col, text_opts)
+            if has_shape then canvas.text(shape_x, if is_list then mid_y else 20, st.shape, theme.faint, text_opts) end
 
             local metric_str = if i == 5 then string.format("p %.0f%%", st.active_pct) else string.format("act %.0f%%", st.active_pct)
-            canvas.text(x + 6, 36, metric_str, theme.secondary, { mono = true, size = theme.small_size })
+            canvas.text(value_x, if is_list then mid_y else 36, metric_str, theme.secondary, text_opts)
 
-            local bar_x = x + 6
-            local bar_w = math.max(8, card_w - 12)
-            local bar_y = flow_h - 12
+            local bar_x = if is_list then value_x + value_w + pad else x + pad
+            local bar_w = math.max(0, x + item_w - pad - bar_x)
+            local bar_y = if is_list then mid_y - 3 else flow_h - 12
             canvas.rect_filled(bar_x, bar_y, bar_w, 6, theme.deep)
             local fill_frac = math.clamp(st.active_pct / 100.0, 0.0, 1.0)
             local fill_col = if is_sel or i == 5 then theme.accent else theme.line
             canvas.rect_filled(bar_x, bar_y, bar_w * fill_frac, 6, fill_col)
 
-            if i < 5 then
+            if i < 5 and not is_list then
                 local ax0 = x + card_w + 2
                 local ax1 = x + card_w + arrow_w - 3
                 local ay = flow_h * 0.5
@@ -216,7 +245,9 @@ return {
         ui.spacing()
 
         local signed_mode = (act_mode == "signed")
-        local fc1_h = math.clamp(math.floor(h * 0.22), 40, 96)
+        -- The rows take their extra height from this map, thus the list needs a scroll bar at no height where the cards
+        -- need none. The map has 8 rows.
+        local fc1_h = math.max(8, math.clamp(math.floor(h * 0.22), 40, 96) - (flow_h - card_h))
 
         ui.text("fc1")
         ui.same_line()

@@ -38,6 +38,34 @@ TEST_CASE("a panel places at most 512 labels, the first in priority") {
     CHECK_FALSE(placed[0].shown);
 }
 
+TEST_CASE("a cut text shows each number and each sign whole or not at all") {
+    // One unit of width for each character.
+    const auto characters = [](std::string_view t) {
+        return (float)std::count_if(t.begin(), t.end(), [](char c) { return ((unsigned char)c & 0xC0) != 0x80; });
+    };
+    const std::string ell = kTextEllipsis;
+    const auto fit = [&](std::string_view text, float width) { return fit_with_ellipsis(text, width, characters); };
+    for (const char* number : {"21.3%", "(40%)", "32x26x26", "#00/31", "4->9", "-0.5", "\xC2\xB1""0.5", "\xE2\x89\x88""12"}) {
+        CAPTURE(number);
+        const float width = characters(number);
+        CHECK(fit(number, width) == number);
+        for (float w = 1; w < width; ++w) CHECK(fit(number, w) == ell);
+        // A space before the ellipsis shows that the number is whole.
+        const std::string line = std::string(number) + " of the units";
+        CHECK(fit(line, width + 1) == ell);
+        CHECK(fit(line, width + 2) == number + (" " + ell));
+        CHECK(fit(line, width + 3) == number + (" o" + ell));
+    }
+    CHECK(fit("active 21.3%", 11) == "active" + ell);
+    CHECK(fit("active 21.3%", 6) == "activ" + ell);
+    CHECK(fit("4 -> 9 (p)", 5) == "4 " + ell);   // not "4 -", which is another sign
+    CHECK(fit("4 -> 9 (p)", 6) == "4 -> " + ell);
+    // A name with a digit in it is a word.
+    CHECK(fit("mnist-10", 7) == "mnist-" + ell);
+    CHECK(fit("conv1", 4) == "con" + ell);
+    CHECK(fit("\xCE\xB1lpha", 4) == "\xCE\xB1lp" + ell);
+}
+
 TEST_CASE("a cut text of 1,024 bytes takes few measures and gives what a search from the end gives") {
     std::string text;
     Lcg g{7};

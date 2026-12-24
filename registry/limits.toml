@@ -3030,7 +3030,7 @@ class = "input_safety"
 value = 1000000000000000
 copies = [
     { file = "src/core/blueprint/validate.cpp", pattern = 'constexpr double kSliderLimit = 1e15;' },
-    { file = "src/compute/programs/library/pieces/control_slider/1/ui.luau", pattern = 'local SLIDER_LIMIT = 1e15' },
+    { file = "src/compute/programs/library/pieces/control_slider/2/ui.luau", pattern = 'local SLIDER_LIMIT = 1e15' },
 ]
 
 [limit.blueprint_bound_text_max_chars]

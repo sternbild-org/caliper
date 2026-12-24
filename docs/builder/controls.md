@@ -6,9 +6,9 @@ A control is a widget in the blueprint that acts on one target. [Blueprint Forma
 
 | Kind | Bind | Options | Value | Stock Piece |
 |---|---|---|---|---|
-| `slider` | `param:<name>`, `value`, or `state:<id>` of a number or an integer | `min`, `max`, `step`, `log`, `value` | Number | `control_slider@1` |
+| `slider` | `param:<name>`, `value`, or `state:<id>` of a number or an integer | `min`, `max`, `step`, `log`, `value` | Number | `control_slider@2` |
 | `button` | `action:<name>` or `run:pause` | None | None | `control_button@1` |
-| `transport` | `cursor` | `speed`, `keys` | The cursor | `control_transport@1` |
+| `transport` | `cursor` | `speed`, `keys` | The cursor | `control_transport@2` |
 
 A control bound to a state shows the value of the state, thus `state.set` moves it too. Each `[[control]]` table accepts `closable = false` to prevent close commands (`control.not_closable`). When `[instrument]` sets `layout_locked = true`, every control stays non-closable until the layout unlocks (`layout.locked`).
 

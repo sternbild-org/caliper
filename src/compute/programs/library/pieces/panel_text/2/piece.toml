@@ -1,6 +1,6 @@
-# Library piece panel_text@1: static and bound text readout panel in the Sternbild look.
+# Library piece panel_text@2: static and bound text readout panel in the Sternbild look.
 name = "panel_text"
-version = 1
+version = 2
 description = "Text and KPI readout panel displaying static notes, formatted live values, or per-frame bound text"
 
 [ui]
