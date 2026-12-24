@@ -442,7 +442,7 @@ Requests that read or change app state wait for the app frame thread, which proc
 | Result wait for a held command | Until the command layer replies | The reply includes the result or the reason for refusal |
 | Concurrent TCP connections, stream included | 512 | Connection closes |
 
-The result wait for `events.wait` or `page.snapshot` with `follow: true` can last until the session closes.
+The result wait for `events.wait` or `page.snapshot` with `follow: true` can last until the session closes. When the client closes its connection during this wait, the request ends and its place is free again. A client that closes only its sending side during this wait ends the request also.
 
 Stream bounds match hub bounds ([Hub Setup](../python/stream-links.md#hub-setup)). When the app exits, pending requests receive 503.
 

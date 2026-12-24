@@ -493,9 +493,28 @@ public:
         if (phase_ == Phase::ReadHead || phase_ == Phase::ReadBody || phase_ == Phase::Held || phase_ == Phase::AwaitUpgrade ||
             phase_ == Phase::Open || phase_ == Phase::Closing)
             ev |= POLLIN;
+        if (phase_ == Phase::Decide && watch_end_) ev |= POLLIN;
         if (!out_.empty()) ev |= POLLOUT;
         return ev;
     }
+
+    // Looks at the next byte without a read (Server::watch_end). Data stays in the socket, and the
+    // connection then asks for no event, thus the data cannot wake each round.
+    void look_for_end(std::vector<Event>& ev) {
+        uint8_t next = 0;
+        const auto r = ::recv(fd_, (char*)&next, 1, MSG_PEEK);
+        if (r == 0) {
+            die(ev, kCloseAbnormal, "the peer closed the connection");
+            return;
+        }
+        if (r > 0) {
+            watch_end_ = false;
+            return;
+        }
+        const int e = cnet_errno();
+        if (!CNET_INTR(e) && !CNET_WOULDBLOCK(e)) die(ev, kCloseAbnormal, "recv: " + sock_error_text(e), sock_error_text(e));
+    }
+    void watch_end() { watch_end_ = phase_ == Phase::Decide; }
 
     // ---- client setup -----------------------------------------------------------
     void client_start(const WsUrl& u, const std::string& origin,
@@ -537,6 +556,7 @@ public:
             if (phase_ == Phase::Decide || phase_ == Phase::Flush) {
                 // Not reading: only notice that the peer went away.
                 if (revents & (POLLHUP | POLLERR)) die(ev, kCloseAbnormal, "the peer closed the connection");
+                else if (phase_ == Phase::Decide && watch_end_) look_for_end(ev);
             } else {
                 read_some(ev);
             }
@@ -1384,6 +1404,7 @@ private:
     bool reading_ = false;   // inside read_some()
     std::weak_ptr<InputReceipt> input_receipt_;
     bool http_output_ = false;
+    bool watch_end_ = false;   // Decide: ask poll(2) for the end of the peer's stream
 
     // close
     bool close_sent_ = false, close_received_ = false, initiated_here_ = false;
@@ -1410,9 +1431,9 @@ std::vector<short> wait_round(Waker* waker, intptr_t listen_fd, bool listen_read
         pollfd_t p{};
 #ifdef _WIN32
         // WSAPoll asks for one or more requested events in every entry, so a
-        // connection that asks for none (a request waiting for its answer)
-        // is left out of the round there; poll(2) takes it and reports a
-        // hang-up.
+        // connection that asks for none (a request waiting for its answer,
+        // without watch_end) is left out of the round there. poll(2) takes it
+        // and can report a reset, but not a peer that only ended its stream.
         if (events == 0) fd = CNET_BAD_SOCKET;
 #endif
         p.fd = fd;
@@ -1570,6 +1591,10 @@ bool Server::respond(ConnId c, int status, const std::string& content_type, cons
                      const std::vector<std::pair<std::string, std::string>>& extra, bool hold) {
     Conn* k = find(c);
     return k && k->respond(status, content_type, body, extra, hold);
+}
+
+void Server::watch_end(ConnId c) {
+    if (Conn* k = find(c)) k->watch_end();
 }
 
 bool Server::reject(ConnId c, int status) {
