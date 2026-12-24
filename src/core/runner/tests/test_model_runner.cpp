@@ -2537,14 +2537,23 @@ TEST_CASE("runner: the interpreter that a card names is the one that the start r
         cb::RunStartRequest request = w.start({});
         request.id = "named";
         request.reviewed_interpreter = chosen;
-        request.reviewed_interpreter_identity = cb::run_interpreter_identity(chosen.path);
-        REQUIRE_FALSE(request.reviewed_interpreter_identity.empty());
+        request.reviewed_identity = cb::run_start_identity(chosen.path, request.script_path);
+        REQUIRE_FALSE(request.reviewed_identity.empty());
         cb::RunEntry entry;
         REQUIRE(!runner.start(request, &entry));
         REQUIRE(runner.wait_for(state_is(entry.id, "exited")));
         CHECK(read_file(marker) == venv_python + "\n");
 
-        // Replace the interpreter file at the same path. The existing review cannot start it.
+        // Another program at the path of the script. The existing review cannot start it.
+        std::ofstream(request.script_path) << "print('another program')\n";
+        fs::remove(marker);
+        request.id = "changed-script";
+        CHECK(runner.start(request, &entry).code == caliper_codes::kHistoryConflict);
+        CHECK_FALSE(fs::exists(w.ws + "/runs/changed-script"));
+        CHECK_FALSE(fs::exists(marker));
+
+        // Replace the interpreter file at the same path. The review of the new script cannot start it.
+        request.reviewed_identity = cb::run_start_identity(chosen.path, request.script_path);
         const std::string updated = w.ws + "/updated-interpreter";
         std::ofstream(updated) << "#!/bin/sh\nexit 0\n";
         fs::permissions(updated, fs::perms::owner_all);

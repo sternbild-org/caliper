@@ -589,7 +589,7 @@ void RunsPanel::frame(cb::Session* session, cb::ModelRunner* runner, bool busy,
         answer = session_->follow_approval(approval_, approval_cursor_);
     if (answer && !answer->approval.empty()) {
         if (!approval_.empty())
-            problem_ = "The Python interpreter changed before the run started. Review the updated card.";
+            problem_ = "The Python interpreter or the script changed before the run started. Review the updated card.";
         forget_card();
         approval_ = answer->approval;
         answer.reset();

@@ -752,6 +752,38 @@ TEST_CASE("runner commands: stale run.start approval never launches after switch
     REQUIRE(f.runner.starts.size() == 1);
 }
 
+TEST_CASE("runner commands: an approval of run.start holds only for the script as it was when the card opened") {
+    Fixture f("runner_reviewed_script");
+    const RunInterpreter choice{f.ws + "/python-a", "workspace"};
+    write_text(choice.path, "# Interpreter fixture\n");
+    f.runner.interp = choice;
+    CommandInvocation inv;
+    inv.name = "run.start";
+    inv.args = {{"script", "scripts/train.py"}};
+    inv.origin = CommandOrigin::mcp;
+    // An unchanged script starts after its card.
+    std::future<CommandResult> first = f.s->queue().submit(inv);
+    f.s->queue().drain();
+    f.s->queue().approve(f.s->registry().pending_approvals().at(0).approval);
+    f.s->queue().drain();
+    CHECK(f.runner.starts.size() == 1);
+    // Another program at the same path needs a new card.
+    std::future<CommandResult> held = f.s->queue().submit(inv);
+    f.s->queue().drain();
+    const std::string id = f.s->registry().pending_approvals().at(0).approval;
+    write_text(f.ws + "/scripts/train.py", "print('another program')\n");
+    f.s->queue().approve(id);
+    f.s->queue().drain();
+    const auto outcome = f.s->queue().approval_outcome(id);
+    REQUIRE(outcome);
+    CHECK(outcome->error.code == caliper_codes::kCommandNeedsApproval);
+    CHECK(f.runner.starts.size() == 1);
+    const auto waiting = f.s->registry().pending_approvals();
+    REQUIRE(waiting.size() == 1);
+    CHECK(waiting[0].approval == outcome->approval);
+    CHECK(waiting[0].approval != id);
+}
+
 TEST_CASE("runner commands: pending start review holds only the selected interpreter") {
     Fixture f("runner_pending_review_json");
     const RunInterpreter choice{"/ws/.venv/bin/python", "workspace"};

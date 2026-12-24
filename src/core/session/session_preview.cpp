@@ -81,12 +81,16 @@ ApprovalContent Session::Impl::parked_review(const CommandInvocation& inv) {
         ModelRunner* runner = model_runner.load();
         if (!runner) return ApprovalContent(nullptr, [] { return false; });
         const RunInterpreter choice = runner->interpreter();
-        const std::string identity = run_interpreter_identity(choice.path);
+        const auto files = [this, args = inv.args, interpreter = choice.path] {
+            return run_start_identity(interpreter, run_script_path(args, workspace));
+        };
+        const std::string identity = files();
         ApprovalContent content({{"interpreter", {{"path", choice.path}, {"source", choice.source}}}},
-                                [this, choice, identity] {
+                                [this, inv, choice, files, identity] {
             ModelRunner* current = model_runner.load();
-            return current && (choice.path.empty() || !identity.empty()) && current->interpreter() == choice &&
-                   run_interpreter_identity(choice.path) == identity;
+            // The handler refuses a script that cannot start and states why.
+            if (current && runner_precheck(inv, current, workspace)) return true;
+            return current && !identity.empty() && current->interpreter() == choice && files() == identity;
         });
         content.digest = identity;
         return content;

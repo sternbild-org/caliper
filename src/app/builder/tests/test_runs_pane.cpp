@@ -1207,7 +1207,7 @@ TEST_CASE("runs panel: review card keeps its bound interpreter and invalidates w
         CHECK(panel.card().find(cb::run_card_field_text(changed.path)) != std::string::npos);
         const std::string expected_source = cb::run_interpreter_source_text(changed.source);
         if (!expected_source.empty()) CHECK(panel.card().find(expected_source) != std::string::npos);
-        CHECK(panel.problem() == "The Python interpreter changed before the run started. Review the updated card.");
+        CHECK(panel.problem() == "The Python interpreter or the script changed before the run started. Review the updated card.");
 
         // Approving the updated card starts the run with reviewed_interpreter matching the new choice.
         REQUIRE(panel.approve());

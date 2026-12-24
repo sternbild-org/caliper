@@ -2007,7 +2007,7 @@ copies = [
 ]
 
 [entries."history.conflict"]
-summary = "The workspace or blueprint state changes after command preparation or approval, or `run.start` cannot use the reviewed Python interpreter."
+summary = "The workspace or blueprint state changes after command preparation or approval, or `run.start` cannot use the reviewed Python interpreter or script."
 source = "src/core/commands/registry.cpp"
 status = "active"
 copies = [

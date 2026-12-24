@@ -1159,21 +1159,21 @@ cb::Error ModelRunner::start(const cb::RunStartRequest& request, cb::RunEntry* o
     const auto& reviewed = request.reviewed_interpreter;
     std::string py_error;
     const std::string python = reviewed ? reviewed->path : runner_python(s.options, &py_error, request.shipped);
-    const auto interpreter_changed = [&] {
+    const auto review_changed = [&] {
         try {
-            return (!python.empty() && request.reviewed_interpreter_identity.empty()) ||
+            return request.reviewed_identity.empty() ||
                    runner_interpreter(s.options, &py_error, request.shipped) != *reviewed ||
-                   cb::run_interpreter_identity(python) != request.reviewed_interpreter_identity;
+                   cb::run_start_identity(python, request.script_path) != request.reviewed_identity;
         } catch (const fs::filesystem_error&) {
             return true;
         }
     };
     const auto conflict = [] {
         return fail(caliper_codes::kHistoryConflict,
-                    "The Python interpreter changed before launch. Review the run again.");
+                    "The Python interpreter or the script changed before launch. Review the run again.");
     };
     if (python.empty()) {
-        if (reviewed && interpreter_changed()) return conflict();
+        if (reviewed && review_changed()) return conflict();
         return fail(cb::kRunStartFailed, py_error.empty() ? "No Python interpreter was found." : py_error);
     }
     std::vector<cb::Event> events;
@@ -1222,7 +1222,7 @@ cb::Error ModelRunner::start(const cb::RunStartRequest& request, cb::RunEntry* o
         bool changed = false;
         if (reviewed) {
             spec.check_program = [&] {
-                changed = interpreter_changed();
+                changed = review_changed();
                 return !changed;
             };
         }
