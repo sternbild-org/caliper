@@ -27,8 +27,9 @@
 //              the view, and a double click follows again.
 //   HEATMAP / IMAGE  windows of the v1.2 views; this file draws their image
 //              with pan (a drag), zoom about the pointer (the wheel) and a fit
-//              (a double click). Pause is in the header. CALIPER_VIEWS_DEBUG=1
-//              adds telemetry below the image in a window with a header.
+//              (a double click). Pause is in the header. The debug setting
+//              (views_debug) adds telemetry below the image in a window with
+//              a header.
 //
 // The gestures are the browser element's (sdk/js/views), in the app and in
 // the browser alike, and only the plot area takes them, so a drag there never

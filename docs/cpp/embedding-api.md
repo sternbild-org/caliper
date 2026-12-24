@@ -196,7 +196,7 @@ Every view function except `caliper_core_colormap_lut` is **frame-thread only**.
 
 The header `caliper/live_views.h` builds on this section. `caliper_core_live_apply` takes a `CaliperLiveSnapshot` of one of five kinds (heatmap, image, points, series, histogram) and keeps a typed view of that name. A sixth kind, scene (6), belongs to the Caliper Net wire protocol `version 3.2` draft and is not applied as a snapshot: `caliper_core_live_apply` refuses it. A stream attached with `caliper_core_live_attach_url` opens and feeds a scene view itself, which `caliper_core_live_view_info` (path `copied-from-host`) and `caliper_core_live_view_readback` then answer for. Heatmap and image live views draw through the tensor view of the same name, so `caliper_core_view_info`, `_readback`, `_count`, and `_remove` keep working for them. The header documents the payload contract for each kind in `CaliperLiveSnapshot`, the claim rule that `caliper_core_live_view_read_done` reports for each kind, and the pause flag of each core. The header `caliper/live.h` defines the shared-memory session protocol, with the client and viewer C interface that feeds it from another process. Both work on macOS with Metal only. The design is in [Live Streaming](../python/live-streaming.md).
 
-An audio view has no texture for `caliper_core_live_view_readback`. Only series and histogram views support `caliper_core_live_view_values`.
+The readback call refuses an audio view, because an audio view has no texture. The values call copies the values of a series or histogram view and refuses each other kind.
 
 All typed live-view calls run on the frame thread, between frames and after `attach_canvas`. `caliper_core_shutdown` destroys the views.
 

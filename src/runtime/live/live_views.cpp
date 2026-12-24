@@ -1156,13 +1156,11 @@ extern "C" int caliper_core_live_view_readback(CaliperCore* core, const char* na
         std::memcpy(buf, px.data(), px.size());
         return 1;
     }
-    if (v->kind == kKindAudio) {
-        core->fail(std::string("live_view_readback('") + name + "'): an audio view has no texture");
-        return 0;
-    }
     if (v->kind != CALIPER_LIVE_KIND_POINTS) {
-        core->fail(std::string("live_view_readback('") + name + "'): a " + kind_name(v->kind) +
-                   " view has no texture; use caliper_core_live_view_values");
+        const std::string why = v->kind == kKindAudio
+            ? "an audio view has no texture"
+            : std::string("a ") + kind_name(v->kind) + " view has no texture; use caliper_core_live_view_values";
+        core->fail(std::string("live_view_readback('") + name + "'): " + why);
         return 0;
     }
     PointsScene* ps = v->points ? v->points->scene.get() : nullptr;

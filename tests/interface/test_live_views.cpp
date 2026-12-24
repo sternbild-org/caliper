@@ -1201,10 +1201,9 @@ TEST_CASE("audio readback reports no texture without a referral to the values ca
     audio.borrow_host(&sample, sizeof sample);
     REQUIRE(caliper_live_views::audio_apply(c.core, "sound", audio, nullptr));
 
-    uint32_t pixel;
-    CHECK_FALSE(caliper_core_live_view_readback(c.core, "sound", &pixel, sizeof pixel));
+    CHECK(readback(c.core, "sound", 1, 1).empty());
     CHECK(has(c.err(), "an audio view has no texture"));
-    CHECK_FALSE(has(c.err(), "caliper_core_live_view_values"));
+    CHECK_FALSE(has(c.err(), "; use "));
 }
 
 TEST_CASE("live_views/gates: every refusal is specific; nothing is created") {
