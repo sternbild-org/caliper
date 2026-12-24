@@ -46,15 +46,17 @@ struct ArtifactStore::Impl {
     // Caller holds mu. Resolve a digest-or-name to a digest; empty if unknown.
     std::string resolve(const std::string& key) {
         if (!opened) return {};
-        auto stmt = con->Prepare(
-            "SELECT digest FROM artifacts WHERE digest = $1 OR name = $1 "
-            "ORDER BY ts DESC LIMIT 1");
-        if (stmt->HasError()) return {};
-        auto r = stmt->Execute(key.c_str());
-        if (!r || r->HasError()) return {};
-        auto chunk = r->Fetch();
-        if (!chunk || chunk->size() == 0) return {};
-        return chunk->GetValue(0, 0).ToString();
+        // A digest identifies the bytes. Only a name can change over time.
+        for (const char* query : {"SELECT digest FROM artifacts WHERE digest = $1 LIMIT 1",
+                                  "SELECT digest FROM artifacts WHERE name = $1 ORDER BY ts DESC LIMIT 1"}) {
+            auto stmt = con->Prepare(query);
+            if (stmt->HasError()) return {};
+            auto r = stmt->Execute(key.c_str());
+            if (!r || r->HasError()) return {};
+            auto chunk = r->Fetch();
+            if (chunk && chunk->size()) return chunk->GetValue(0, 0).ToString();
+        }
+        return {};
     }
 };
 
