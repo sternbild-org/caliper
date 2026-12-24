@@ -283,6 +283,40 @@ def test_fork_resumes_with_a_changed_parameter(tmp_path, runs, mode):
 
 
 @pytest.mark.parametrize("mode", MODES)
+def test_serve_writes_its_link_into_the_link_file_and_prints_nothing(tmp_path, monkeypatch, capfd, mode):
+    """Caliper C++: "serve() writes the control link to CALIPER_RUN_LINK_FILE atomically, and its public names
+    only watch" in sdk/cpp/tests/test_cpp_sending.cpp."""
+    monkeypatch.setenv("CALIPER_NETIO", "1" if mode == "native" else "0")
+    for name in M._VARS:
+        monkeypatch.delenv(name, raising=False)
+    link = tmp_path / "link"
+    monkeypatch.setenv(M.ENV_LINK, str(link))
+    with caliper.serve() as server:
+        written = link.read_text() == server._control_url
+        assert written                   # a failure message holds no link
+        if sys.platform != "win32":
+            assert stat.S_IMODE(link.stat().st_mode) == 0o600
+        assert [p.name for p in tmp_path.iterdir()] == ["link"]
+        port, tokens = str(server.port), (server.token, server._control_token)
+    out, err = capfd.readouterr()        # the complete output of the process, also of native code
+    assert out == ""
+    assert not any(secret in err for secret in (*tokens, f"127.0.0.1:{port}"))
+
+
+@pytest.mark.parametrize("mode", MODES)
+def test_serve_closes_when_it_cannot_write_its_link_file(tmp_path, monkeypatch, capfd, mode):
+    monkeypatch.setenv("CALIPER_NETIO", "1" if mode == "native" else "0")
+    for name in M._VARS:
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv(M.ENV_LINK, str(tmp_path / "missing" / "link"))
+    with pytest.raises(FileNotFoundError):
+        caliper.serve()
+    assert caliper._net.current_server() is None
+    out, err = capfd.readouterr()
+    assert "token=" not in out + err
+
+
+@pytest.mark.parametrize("mode", MODES)
 @pytest.mark.parametrize("managed", [False, True])
 def test_serve_prints_its_link_only_outside_a_managed_run(tmp_path, monkeypatch, capsys, mode, managed):
     monkeypatch.setenv("CALIPER_NETIO", "1" if mode == "native" else "0")

@@ -30,7 +30,7 @@ import caliper
 server = caliper.serve()
 ```
 
-The server binds to `127.0.0.1` on an available port (or a specific `port=`), makes two random tokens, and prints the Caliper Web link `http://127.0.0.1:<port>/?token=<token>`. This link gives the [right to watch](#rights-of-a-link). In a [managed run](../agents/managed-runs.md#logs-and-files), it prints no link. Pass `control=False` to refuse control to every viewer. Call `server.close()` or `caliper.close()` to send the last samples before BYE and the close frame. A value that another thread gives after the start of the close does not enter the stream.
+The server binds to `127.0.0.1` on an available port (or a specific `port=`), makes two random tokens, and prints the Caliper Web link `http://127.0.0.1:<port>/?token=<token>`. This link gives the [right to watch](#rights-of-a-link). It prints nothing when [`CALIPER_RUN_LINK_FILE`](#rights-of-a-link) names a file for the link, or in a [managed run](../agents/managed-runs.md#logs-and-files). Pass `control=False` to refuse control to every viewer. Call `server.close()` or `caliper.close()` to send the last samples before BYE and the close frame. A value that another thread gives after the start of the close does not enter the stream.
 
 An orderly close waits for socket output and the peer close or a link failure. Blocked output with no progress for 60 seconds, or a close frame with no answer for 10 seconds, is a link failure. To interrupt a close, call `server.abort()` from another thread. Abort discards queued output and never waits for the viewer. The first request sets the reason. A second stop interrupts the wait.
 
@@ -46,6 +46,8 @@ The token of a link decides what a viewer may do.
 - **Right to control:** the viewer can also pause the run, change parameters, run actions and install GPU programs. Caliper writes this link only into private files.
 
 An agent can read the output of a script, thus no public name of the server gives the control token. Select the script in **Sessions** of Caliper App to control a run on this computer. The app reads the control link from the stream file. A page or a program of your own can read the same link from the key `stream_url` of that file. Keep this link out of each log and each shared file.
+
+To give the link a file of your own, set `CALIPER_RUN_LINK_FILE` to a path in an existing folder before you start the script. `caliper.serve()` then writes the link with the right to control into this file with mode `0600`, and it prints nothing. Use this form when the output of the script goes into a log.
 
 The file mode protects this link from other users of the computer. It does not protect the link from an agent that has its own file access and runs as you.
 

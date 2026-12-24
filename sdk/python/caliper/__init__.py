@@ -1694,9 +1694,10 @@ def serve(port: int = 0, *, control: bool = True):
     can select, and it changes nothing in the run. A second call while the server runs returns the
     same server. [`close`][caliper.close] stops it.
 
-    The output of a [managed run](../agents/managed-runs.md) is a log, thus `serve` prints no link
-    there. [`watch`][caliper.watch] writes a link with the right to control the run into the private
-    file that `CALIPER_RUN_LINK_FILE` names.
+    When `CALIPER_RUN_LINK_FILE` names a file, `serve` prints nothing. It writes a link with the right
+    to control the run into that file, which only you can read (mode 0600). The output of a
+    [managed run](../agents/managed-runs.md) is a log, thus `serve` prints no link there, and
+    [`watch`][caliper.watch] writes the file.
 
     The server listens on 127.0.0.1 only and makes two new random tokens, one to watch the run and
     one to control it. While it listens, it writes a JSON file in the `streams/` subfolder of the

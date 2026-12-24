@@ -7,7 +7,7 @@ is Caliper-specific:
 |---|---|
 | ``CALIPER_RUN_ID`` | The run's id, unique in the workspace |
 | ``CALIPER_RUN_DIR`` | An existing folder for the run's files; a managed run is one where it is set |
-| ``CALIPER_RUN_LINK_FILE`` | The file that receives the stream link of ``caliper.serve()`` |
+| ``CALIPER_RUN_LINK_FILE`` | The file that receives the stream link of ``caliper.serve()``, also of a run that no app manages |
 | ``CALIPER_RUN_PARAMS`` | Optional JSON object of parameter name to value |
 | ``CALIPER_RUN_RESUME`` | Optional checkpoint file to load before the first step (a fork) |
 | ``CALIPER_RUN_PARENT`` | Optional id of the parent run (a fork) |

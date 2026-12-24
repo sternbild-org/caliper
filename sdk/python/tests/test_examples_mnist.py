@@ -154,8 +154,8 @@ def test_mnist_offers_the_untrained_probe_before_the_first_update(monkeypatch):
     assert not torch.equal(snapshots["probe.class_separation.logits"][0], snapshots["probe.class_separation.logits"][1])
 
 
-@pytest.mark.parametrize("managed", [False, True])
-def test_app_mode_names_the_link_only_outside_a_managed_run(tmp_path, monkeypatch, capsys, managed):
+@pytest.mark.parametrize("private", [(), ("CALIPER_RUN_LINK_FILE",), ("CALIPER_RUN_DIR", "CALIPER_RUN_LINK_FILE")])
+def test_app_mode_names_the_link_only_without_a_link_file(tmp_path, monkeypatch, capsys, private):
     """The output of a managed run is a log for other readers. Its link file holds the link."""
     import torch
 
@@ -170,17 +170,16 @@ def test_app_mode_names_the_link_only_outside_a_managed_run(tmp_path, monkeypatc
     for name in _managed._VARS:
         monkeypatch.delenv(name, raising=False)
     link = tmp_path / "link"
-    if managed:
-        monkeypatch.setenv(_managed.ENV_DIR, str(tmp_path))
-        monkeypatch.setenv(_managed.ENV_LINK, str(link))
+    for name in private:
+        monkeypatch.setenv(name, str(link if name == _managed.ENV_LINK else tmp_path))
 
     # No app attaches and the wait is zero, so the example prints how to attach and ends with 3.
     assert mnist.main(["--mode", "app", "--wait", "0", "--device", "cpu"]) == 3
     out, err = capsys.readouterr()
     assert "open this script's row" in out
-    assert ("token=" in out) is not managed
+    assert ("token=" in out) is not bool(private)
     assert "token=" not in err
-    assert link.exists() is managed
+    assert link.exists() is bool(private)
 
 
 def _run_cuda_mnist(case):

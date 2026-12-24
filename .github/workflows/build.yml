@@ -304,6 +304,7 @@ jobs:
         name: Canonical MNIST example
         env:
           CALIPER_DATA_DIR: ${{ runner.temp }}/mnist-example-data
+          CALIPER_RUN_LINK_FILE: ${{ runner.temp }}/mnist-example-link   # the output of this step is a log
         run: |
           set -euo pipefail
           mkdir -p "$CALIPER_DATA_DIR"

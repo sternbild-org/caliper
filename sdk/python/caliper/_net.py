@@ -62,6 +62,7 @@ from ._env_gen import (
     CALIPER_HUB_FILE,
     CALIPER_HUB_URL,
     CALIPER_NETIO,
+    CALIPER_RUN_LINK_FILE,
 )
 from ._machine_budget import control_queue_bytes
 from ._names_gen import PRODUCT_TITLES
@@ -2423,9 +2424,17 @@ def serve(port: int = 0, control: bool = True) -> NetServer:
         s._stream_file = sf
         s.producer.stream_file = sf
         sf.write()
-    # The output of a managed run is a log that run.logs returns to agents, thus the link of the run
-    # goes only into its private link file (caliper._managed).
-    if not managed:
+    # A token goes to standard output only when the script has no private file for its link. The
+    # output of a managed run is a log that run.logs returns to agents, and watch() writes its link
+    # file (caliper._managed), because the app attaches as soon as the file is there.
+    link_file = os.environ.get(CALIPER_RUN_LINK_FILE)
+    if not managed and link_file:
+        try:
+            _managed._write(link_file, s._control_url.encode("utf-8"))
+        except BaseException:
+            s.close()        # nothing names this server
+            raise
+    elif not managed:
         print(s.url, flush=True)
     from ._assets import note_missing_views
     note_missing_views()

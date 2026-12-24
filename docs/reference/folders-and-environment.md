@@ -110,7 +110,7 @@ The `caliper` executable reads these. The first six are development hooks.
 | `CALIPER_RUN_PYTHON` | `path` | Unset | Sets the Python interpreter that the model runner in Caliper App uses for managed runs. |
 | `CALIPER_RUN_ID` | `string` | Unset | Carries the unique workspace run id from the model runner in Caliper App to a managed run. |
 | `CALIPER_RUN_DIR` | `path` | Unset | Carries the folder path of a managed run from Caliper App to Caliper Py and Caliper C++. |
-| `CALIPER_RUN_LINK_FILE` | `path` | Unset | Sets the file path where a managed run writes the stream link of `caliper.serve()` or `Session::serve()`. This link has the right to control the run. |
+| `CALIPER_RUN_LINK_FILE` | `path` | Unset | Sets the file path where `caliper.serve()` or `Session::serve()` writes the stream link of the run. This link has the right to control the run. With the variable, `caliper.serve()` prints nothing. Without it, `caliper.serve()` prints a link that only watches, and a managed run prints no link. |
 | `CALIPER_RUN_APP_PID` | `int` | Unset | Carries the process id of Caliper App. The managed run exits if Caliper App stops. |
 | `CALIPER_RUN_PROMPT` | `string` | Unset | Carries the initial prompt text from the model runner in Caliper App to a managed inference run. |
 | `CALIPER_RUN_PARAMS` | `string` | Unset | Carries a JSON object of parameter overrides from Caliper App to a managed run. |

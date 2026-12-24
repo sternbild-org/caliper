@@ -7,7 +7,6 @@ import json
 import math
 import os
 import pathlib
-import re
 import statistics
 import struct
 import subprocess
@@ -1152,28 +1151,27 @@ def test_unmodified_mnist_subprocess_paused_eval(tmp_path):
     )
 
     lines: list[str] = []
-    links: list[str] = []
-    url_ready = threading.Event()
-    url_re = re.compile(r"http://127\.0\.0\.1:\d+/\?token=[^\s]+")
+    serving: list[str] = []
+    started = threading.Event()
 
     def _read_stdout():
         assert proc.stdout is not None
         for line in proc.stdout:
             lines.append(line)
-            if url_re.search(line):
-                links.append(line)
-                url_ready.set()
-        url_ready.set()  # EOF also ends the wait for a link.
+            if line.startswith("stream "):
+                serving.append(line)
+                started.set()
+        started.set()  # EOF also ends the wait for the stream.
 
     reader = threading.Thread(target=_read_stdout, daemon=True)
     reader.start()
 
     try:
-        url_ready.wait()
-        if not links:
-            pytest.fail(f"mnist subprocess closed stdout before its link:\n{''.join(lines)}")
+        started.wait()
+        if not serving:
+            pytest.fail(f"mnist subprocess closed stdout before its stream:\n{''.join(lines)}")
 
-        # The printed link only watches. The script wrote its control link into the stream file before it.
+        # The script wrote its control link into the stream file before it named the stream.
         record, = (tmp_path / "streams").glob("*.json")
         stream_url = json.loads(record.read_text())["stream_url"]
 
