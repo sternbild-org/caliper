@@ -502,6 +502,8 @@ A piece can read `ctx.run_state` to learn what the attached run does now. The fi
 
 A piece can read `ctx.run` to learn which run the frame shows. The field holds the name of the run whose history the frame uses, or an empty text when no run gave data yet. The name changes when another run starts or attaches, also before the first step of that run. It stays the same when the connection to a run is lost and comes back, and when the script of the run ends.
 
+At a new attachment to a stream, Caliper App learns the session only from the server. Until then the shown run stays when it is a session of the same address, thus its steps and its results stay on screen. When the server names the same session, nothing changes. When it names another session, the name changes, and a piece then shows no result of the old run. A server without a session names none, and Caliper App goes on with the steps that it showed before. An attachment to another address changes the name at once.
+
 The bar advances from reported units. If a piece discovers another source, the count changes and the bar holds its previous fill until the new ratio exceeds it. A stage without a total shows a moving mark and elapsed time. A counted stage also shows them when its ratio cannot advance the held fill. Time alone adds no fill.
 
 For each saved instrument, the app uses the stage durations from its last complete cold load on this machine. If the previous load has no duration for a stage, its own measured fraction can advance the bar. The app reads that record once per selection and stores new durations in its local data folder. A canceled load or a wait over retained content keeps the previous record.
