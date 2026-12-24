@@ -19,7 +19,7 @@ Drives the hidden Caliper app exclusively through ``caliper-mcp`` on a managed r
 Usage:
     python tests/acceptance/agent_instrument.py [<capture_dir>]
         [--app <caliper>] [--mcp <caliper-mcp>] [--python <python>]
-        [--data-dir <mnist_cache>] [--work <work_dir>] [--limit-s 300] [--ctest]
+        [--data-dir <mnist_cache>] [--work <work_dir>] [--ctest]
 
 Exit codes:
     0   passed
@@ -33,11 +33,9 @@ import argparse
 import base64
 import json
 import os
-import signal
 import struct
 import subprocess
 import sys
-import time
 import zlib
 from pathlib import Path
 
@@ -48,6 +46,7 @@ from mnist_history import HISTORY_STEPS, check_kept_steps, history_ready
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.append(str(ROOT / "tests" / "support"))
 from api_start import api_args
+from app_wait import AppWaits
 from process_end import end_processes
 if str(ROOT / "sdk" / "python") not in sys.path:
     sys.path.insert(0, str(ROOT / "sdk" / "python"))
@@ -155,6 +154,7 @@ class Mcp:
             stderr=subprocess.DEVNULL, text=True, env=env,
         )
         self.n = 0
+        self.last_answer: tuple[str, dict] | None = None   # the newest tool and its answer
 
     def request(self, method: str, params: dict) -> dict:
         self.n += 1
@@ -174,7 +174,9 @@ class Mcp:
         r = self.request("tools/call", {"name": tool, "arguments": arguments})
         if "result" not in r:
             raise Fail(f"{tool}: {r}")
-        return command_answer(self.request, r["result"])
+        answer = command_answer(self.request, r["result"])
+        self.last_answer = tool, answer
+        return answer
 
 
 def alive(pid: int) -> bool:
@@ -250,14 +252,14 @@ def decode_f32(arr_obj: dict) -> list[float]:
     return list(struct.unpack(f"<{len(raw) // 4}f", raw))
 
 
-class Session:
-    def __init__(self, mcp: Mcp, approvals: Path, capture_dir: Path, transcript):
-        self.mcp = mcp
+class Session(AppWaits):
+    failure = Fail
+
+    def __init__(self, mcp: Mcp, approvals: Path, capture_dir: Path, transcript, process=None, app_log=None):
+        super().__init__(mcp, process, app_log)
         self.approvals = approvals
         self.capture_dir = capture_dir
         self.transcript = transcript
-        self.cursor = 0
-        self.events: list[dict] = []
         self.images: dict[str, object] = {}
         self.captures: dict[str, str] = {}
         self.step_no = 0
@@ -280,32 +282,8 @@ class Session:
             raise Fail(f"{tool} failed: {json.dumps(r)[:800]}")
         return r.get("structuredContent", {}) if not r.get("isError") else r
 
-    def pace(self, seconds: float = 0.5) -> None:
-        b = self.call("events_wait", {"cursor": self.cursor, "timeout_s": seconds})
-        self.cursor = b.get("cursor", self.cursor)
-        self.events.extend(b.get("events", []))
-
-    def until(self, what: str, pred, limit: float = 90.0):
-        end = time.monotonic() + limit
-        while True:
-            val = pred()
-            if val:
-                return val
-            if time.monotonic() > end:
-                raise Fail(f"{what}: timed out after {limit:.0f} s")
-            self.pace(0.5)
-
-    def wait_event(self, what: str, match: dict, limit: float = 90.0) -> dict:
-        def find():
-            for ev in self.events:
-                if all(ev.get(k) == v for k, v in match.items()):
-                    return ev
-            return None
-
-        return self.until(what, find, limit)
-
-    def runs(self) -> dict[str, dict]:
-        return {r["id"]: r for r in self.call("run_list", {}).get("runs", [])}
+    def read(self, tool: str, args: dict) -> dict:
+        return self.call(tool, args)
 
     def run_step(self, run_id: str) -> int:
         return int(self.call("run_state", {"run": run_id}).get("step") or 0)
@@ -337,6 +315,12 @@ class Session:
         summary = {"total": int(s_el[0]), "errors": int(s_el[1]), "shown": int(s_el[2]), "page": int(s_el[3])}
         return int(s_body["step"]), summary, list(t_body["elements"])
 
+    def hold(self, run_id: str) -> int:
+        """Pause a run that trains and return the step that it holds."""
+        self.call("run_pause", {"op": "pause", "run": run_id})
+        self.until(f"the pause of {run_id}", lambda: self.runs()[run_id]["state"] == "paused", trains=True)
+        return self.run_step(run_id)
+
     def step_n(self, run_id: str, count: int) -> int:
         """Advance a paused run by ``count`` steps and wait until it pauses again."""
         prev = self.run_step(run_id)
@@ -345,7 +329,7 @@ class Session:
         self.until(
             f"step {count} past {prev}",
             lambda t=target: self.run_step(run_id) >= t and self.runs()[run_id]["state"] == "paused",
-            90,
+            trains=True,
         )
         return self.run_step(run_id)
 
@@ -424,16 +408,16 @@ def drive(s: Session, data_dir: Path, ws: Path, pids: set[int]) -> dict:
             "--data-dir", str(data_dir),
         ],
     })
-    run_id = started["run"]["id"]
+    s.run = run_id = started["run"]["id"]
     s.until(
         "MNIST run running and attached",
         lambda: (lambda r: r and r["state"] == "running" and r.get("attached"))(s.runs().get(run_id)),
-        120,
+        trains=True,
     )
     pids.update(pids_of(ws / "train.py"))
-    s.until("first MNIST step", lambda: s.run_step(run_id) >= 1, 90)
+    s.until("first MNIST step", lambda: s.run_step(run_id) >= 1, trains=True)
     s.call("run_pause", {"op": "pause", "run": run_id})
-    s.until("MNIST run paused", lambda: s.runs()[run_id]["state"] == "paused", 60)
+    s.until("MNIST run paused", lambda: s.runs()[run_id]["state"] == "paused", trains=True)
 
     # 2. Verify library piece image_grid@1 and per-filter intervention points from caliper.watch.
     s.log_step("verify image_grid@1 library piece and conv1 filter intervention points")
@@ -496,26 +480,22 @@ def drive(s: Session, data_dir: Path, ws: Path, pids: set[int]) -> dict:
     # 4. Resume training so both GPU programs compile and MNIST trains past step 80.
     s.log_step(f"resume training until programs compile and step reaches {TRAIN_STEPS_BEFORE_PAUSE}")
     s.call("run_pause", {"op": "resume", "run": run_id})
-    s.wait_event("confusion compiled", {"kind": "program", "program": "confusion", "change": "compiled"}, 90)
-    s.wait_event(
+    s.event("confusion compiled", {"kind": "program", "program": "confusion", "change": "compiled"})
+    s.event(
         "misclassified_grid derive compiled",
         {"kind": "program", "program": "misclassified_grid", "change": "compiled", "half": "derive"},
-        90,
     )
-    s.wait_event(
+    s.event(
         "misclassified_grid draw compiled",
         {"kind": "program", "program": "misclassified_grid", "change": "compiled", "half": "draw"},
-        90,
     )
     s.until(
         "live:program.confusion in catalog",
         lambda: not s.call("catalog_describe", {"id": "live:program.confusion"}, allow_error=True).get("isError"),
-        60,
     )
     s.until(
         "live:accuracy in catalog",
         lambda: not s.call("catalog_describe", {"id": "live:accuracy"}, allow_error=True).get("isError"),
-        60,
     )
 
     # Wire the confusion heatmap panel, accuracy series panel, controls, and clean 1280x800 layout.
@@ -566,10 +546,10 @@ def drive(s: Session, data_dir: Path, ws: Path, pids: set[int]) -> dict:
     s.until(
         f"training reaches step {TRAIN_STEPS_BEFORE_PAUSE} and fills accuracy history",
         lambda: s.run_step(run_id) >= TRAIN_STEPS_BEFORE_PAUSE and history_ready(s, "acc_raw"),
-        120,
+        trains=True,
     )
     s.call("run_pause", {"op": "pause", "run": run_id})
-    s.until("run paused after training", lambda: s.runs()[run_id]["state"] == "paused", 60)
+    s.until("run paused after training", lambda: s.runs()[run_id]["state"] == "paused", trains=True)
 
     # A positive learning rate still changes the weights between probe reads.
     # Apply the switch before the baseline, then advance only to publish and draw.
@@ -679,7 +659,7 @@ def drive(s: Session, data_dir: Path, ws: Path, pids: set[int]) -> dict:
     # 8. Stop the managed run cleanly.
     s.log_step("stop managed run")
     s.call("run_stop", {"run": run_id})
-    s.until("MNIST run exited", lambda: s.runs()[run_id]["state"] == "exited", 90)
+    s.until_exited(run_id)
 
     result.update({
         "run_id": run_id,
@@ -717,8 +697,6 @@ def drive(s: Session, data_dir: Path, ws: Path, pids: set[int]) -> dict:
 
 
 def run_all(a: argparse.Namespace, driver=drive, prepare_workspace=None, *, train_script=TRAIN_SCRIPT) -> dict:
-    signal.signal(signal.SIGALRM, lambda *_: (_ for _ in ()).throw(Fail("over the time limit")))
-    signal.alarm(a.limit_s)
     for exe in (a.app, a.mcp):
         if not exe or not Path(exe).is_file():
             raise Fail(f"{exe or 'caliper / caliper-mcp'} is not built")
@@ -778,10 +756,9 @@ def run_all(a: argparse.Namespace, driver=drive, prepare_workspace=None, *, trai
         own_pids.add(mcp.p.pid)
         mcp.request("server/discover", {})
 
-        sess = Session(mcp, approvals, Path(a.capture_dir).resolve(), transcript)
+        sess = Session(mcp, approvals, Path(a.capture_dir).resolve(), transcript, app, log)
         return driver(sess, data_dir, ws, child_pids)
     finally:
-        signal.alarm(0)
         transcript.close()
         for p in reversed(procs):
             try:
@@ -811,7 +788,6 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument("--python", default=sys.executable, help="Python executable with torch and torchvision")
     ap.add_argument("--data-dir", default=str(DEFAULT_DATA_DIR), help="MNIST dataset cache folder")
     ap.add_argument("--work", default=None, help="scratch work directory (default: <capture_dir>/work)")
-    ap.add_argument("--limit-s", type=int, default=300, help="overall timeout in seconds")
     ap.add_argument("--ctest", action="store_true",
                     help="emit CTest pass/skip lines and exit 77 when skipped")
     ap.add_argument("--keep-work", action="store_true", help="keep the work directory after exit")

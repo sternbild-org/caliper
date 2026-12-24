@@ -28,7 +28,7 @@ import time
 import numpy as np
 
 from agent_instrument import Fail, Mcp, ROOT, Session
-from platforms.desktop import NoGpu, check_gpu, check_renderer
+from platforms.desktop import AppLog, NoGpu, check_gpu
 from class_separation_instrument import DEFAULT_DATA_DIR, EXAMPLE_DIR, find_built
 from mnist_exemplars import decode_values
 from api_start import api_args
@@ -63,8 +63,6 @@ PAUSE_AFTER_STEP = LONG_RUN_STEPS // 2
 # Run 2 has the steps and the probe interval of examples/mnist/demo.toml.
 STOCK_RUN_STEPS = 400
 STOCK_RUN_PROBE_EVERY = 2
-# The wait for a run to train to a step or to its end: the guard of the Class Separation CTest entry.
-TRAIN_WAIT_S = 300.0
 
 
 def copy_mnist_workspace(dst: Path) -> None:
@@ -98,8 +96,11 @@ def read_series(s: Session, panel: str, slots: tuple[str, ...]) -> dict[str, tup
 def check_chart(s: Session, phase: str, panel: str, slots: tuple[str, ...], *, last: int | None = None,
                 at_least: int | None = None, every: int | None = None) -> dict[str, dict]:
     """Waits until each line of `panel` reaches its last step, then requires every recorded step from 0."""
+    seen = {"expected": {"last": last, "at_least": at_least}}
+
     def ready():
         lines = read_series(s, panel, slots)
+        seen["last steps"] = {slot: x[-1:].tolist() for slot, (x, _) in (lines or {}).items()}
         if lines is None:
             return None
         for x, _ in lines.values():
@@ -107,7 +108,7 @@ def check_chart(s: Session, phase: str, panel: str, slots: tuple[str, ...], *, l
                 return None
         return lines
 
-    lines = s.until(f"{phase}: {panel} reaches its last step", ready)
+    lines = s.until(f"{phase}: {panel} reaches its last step", ready, seen=seen)
     out: dict[str, dict] = {}
     for slot, (x, y) in lines.items():
         label = f"{phase}/{panel}/{slot}"
@@ -136,6 +137,7 @@ def check_kept(label: str, before: dict[str, dict], after: dict[str, dict]) -> N
 def check_class_separation(s: Session, phase: str, every: int, through: int, *, last: int) -> dict[str, dict]:
     result = check_chart(s, phase, "digit_inspector", ("accuracy", "loss"), last=last)
     expected = probe_steps(through, every)
+    seen = {}
 
     def trajectory():
         data = s.call("panel_data", {"panel": "digit_inspector"}).get("data") or {}
@@ -144,11 +146,12 @@ def check_class_separation(s: Session, phase: str, every: int, through: int, *, 
         if data.get("loading") or "steps" not in trace or "logits" not in tensors:
             return None
         steps = decode_values(trace["steps"])
+        seen["last step"] = steps[-1:].tolist()
         if not steps.size or steps[-1] < through:
             return None
         return steps, trace, tensors["logits"]
 
-    steps, trace, logits = s.until(f"{phase}: Digit Trace reaches step {through}", trajectory)
+    steps, trace, logits = s.until(f"{phase}: Digit Trace reaches step {through}", trajectory, seen=seen)
     # A pause can land on the checkpoint before or after that batch publishes its probe.
     if last + 1 > through and steps[-1] == last + 1 and (last + 1) % every == 0:
         through = last + 1
@@ -180,8 +183,6 @@ class AppHarness:
         (self.root / "user").mkdir(parents=True, exist_ok=True)
         self.approvals = self.root / "approvals.txt"
         self.approvals.write_text("", encoding="utf-8")
-        self.app_log = self.root / "app.log"
-        self.app_fh = self.app_log.open("w", encoding="utf-8")
         self.transcript = (self.root / "transcript.jsonl").open("w", encoding="utf-8")
         self.env = dict(base_env)
         self.env.update({
@@ -195,23 +196,17 @@ class AppHarness:
             CALIPER_TEST_APPROVALS: str(self.approvals),
         })
         cmd = [app_exe, "--hidden", *api_args(self.root / "api-token"), "--workspace", str(workspace)]
-        self.app = subprocess.Popen(cmd, env=self.env, stdout=self.app_fh, stderr=subprocess.STDOUT)
+        self.app = subprocess.Popen(cmd, env=self.env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+        self.log = AppLog(self.app, self.root)
         self.mcp: Mcp | None = None
         self.session: Session | None = None
         self.closed = False
 
-    def connect(self, mcp_exe: str, deadline: float) -> Session:
-        api_file = self.root / "data" / "api.json"
-        while not api_file.is_file():
-            if self.app.poll() is not None:
-                raise Fail(f"app exited early ({self.app.returncode}):\n{self.app_log.read_text()[-1600:]}")
-            if time.monotonic() > deadline:
-                raise Fail(f"timed out waiting for {api_file}:\n{self.app_log.read_text()[-1600:]}")
-            time.sleep(0.05)
-        check_renderer(self.app_log.read_text(errors="replace"), Fail)
+    def connect(self, mcp_exe: str) -> Session:
+        api_file = self.log.wait_for_api(Fail)
         self.mcp = Mcp([mcp_exe, "--api-file", str(api_file)], self.env)
         self.mcp.request("server/discover", {})
-        self.session = Session(self.mcp, self.approvals, self.captures, self.transcript)
+        self.session = Session(self.mcp, self.approvals, self.captures, self.transcript, self.app, self.log)
         return self.session
 
     def close(self) -> None:
@@ -227,7 +222,7 @@ class AppHarness:
             try:
                 end_processes(self.mcp.p if self.mcp is not None else None, self.app)
             finally:
-                self.app_fh.close()
+                self.log.reader.join()
 
         if not owned:
             return
@@ -269,7 +264,7 @@ def running_children(owned: dict[int, str]) -> list[int]:
 
 def start_mnist_run(s: Session, data_dir: Path, *, steps: int, probe_every: int) -> str:
     args = ["--steps", str(steps), "--probe-every", str(probe_every), "--seed", "1", "--data-dir", str(data_dir)]
-    rid = s.call("run_start", {"script": "mnist.py", "args": args})["run"]["id"]
+    s.run = rid = s.call("run_start", {"script": "mnist.py", "args": args})["run"]["id"]
     s.until(f"{rid} attached",
             lambda: (lambda r: r if r and r.get("attached") and r.get("state") in ("running", "finished") else None)(
                 s.runs().get(rid)))
@@ -279,7 +274,7 @@ def start_mnist_run(s: Session, data_dir: Path, *, steps: int, probe_every: int)
 def wait_finished(s: Session, rid: str, steps: int) -> None:
     s.until(f"{rid} finished at step {steps}",
             lambda: (lambda r: r if r and r.get("state") == "finished" and r.get("step") == steps else None)(
-                s.runs().get(rid)), TRAIN_WAIT_S)
+                s.runs().get(rid)))
 
 
 def set_depth(s: Session, source: str, depth: int) -> None:
@@ -326,15 +321,15 @@ def drive(args: argparse.Namespace) -> dict:
 
     app = AppHarness(str(app_exe), base_env, work / "app", workspace, captures)
     try:
-        s = app.connect(str(mcp_exe), time.monotonic() + args.start_limit_s)
+        s = app.connect(str(mcp_exe))
 
         # Run 1. Spatial Robustness is open before the run starts.
         s.call("instrument_open", {"id": "spatial_robustness"})
         run1 = start_mnist_run(s, data_dir, steps=LONG_RUN_STEPS, probe_every=LONG_RUN_PROBE_EVERY)
         s.until(f"run 1 passes step {PAUSE_AFTER_STEP}",
-                lambda: (s.runs().get(run1, {}).get("step") or 0) >= PAUSE_AFTER_STEP, TRAIN_WAIT_S)
+                lambda: (s.runs().get(run1, {}).get("step") or 0) >= PAUSE_AFTER_STEP, trains=True)
         s.call("run_pause", {"op": "pause", "run": run1})
-        s.until("run 1 paused", lambda: s.runs().get(run1, {}).get("state") == "paused")
+        s.until("run 1 paused", lambda: s.runs().get(run1, {}).get("state") == "paused", trains=True)
         paused = int(s.runs()[run1]["step"])
         if not PAUSE_AFTER_STEP <= paused < LONG_RUN_STEPS:
             raise Fail(f"run 1 paused at step {paused}, outside its training")
@@ -413,8 +408,6 @@ def main() -> int:
     ap.add_argument("--python", default=sys.executable)
     ap.add_argument("--data-dir", default=str(DEFAULT_DATA_DIR))
     ap.add_argument("--work", default=str(ROOT / "build" / "chart-history-work"))
-    # The wait for the app's API file: the default of Session.until in agent_instrument.py.
-    ap.add_argument("--start-limit-s", type=float, default=90.0)
     ap.add_argument("--ctest", action="store_true")
     args = ap.parse_args()
 

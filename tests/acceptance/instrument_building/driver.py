@@ -14,7 +14,7 @@ to <work>/result.json, also after a failure. The test runs without a window and 
 Exit code 0 passes, 77 skips, 1 fails.
 
 usage: driver.py --app <caliper> --mcp <caliper-mcp> --python <python> --work <dir>
-                 [--capture-dir <dir>] [--stop-after <step letter or name>] [--limit-s 540]
+                 [--capture-dir <dir>] [--stop-after <step letter or name>]
 """
 import argparse
 import base64
@@ -24,7 +24,6 @@ import importlib.util
 import json
 import os
 import re
-import signal
 import struct
 import subprocess
 import sys
@@ -39,6 +38,7 @@ from platforms.desktop import AppLog, NoGpu, check_gpu
 
 sys.path.append(str(ROOT / "tests" / "support"))
 from api_start import api_args
+from app_wait import AppWaits
 from process_end import end_processes
 SKIP = 77
 META = {"io.modelcontextprotocol/protocolVersion": "2026-07-28",
@@ -78,6 +78,7 @@ class Mcp:
         self.p = subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                   stderr=subprocess.DEVNULL, text=True, env=env)
         self.n = 0
+        self.last_answer = None   # the newest tool and its answer
         self.first_call = None   # time.monotonic() of the first tool call
 
     def request(self, method, params):
@@ -99,7 +100,8 @@ class Mcp:
         r = self.request("tools/call", {"name": tool, "arguments": arguments})
         if "result" not in r:
             raise Fail(f"{tool}: protocol answer without a result: {json.dumps(r)[:600]}")
-        return command_answer(self.request, r["result"])
+        self.last_answer = tool, command_answer(self.request, r["result"])
+        return self.last_answer[1]
 
 
 def alive(pid):
@@ -183,21 +185,21 @@ def find_entity(node, path):
     return None
 
 
-class Test:
-    def __init__(self, mcp, ws, work, capture_dir, args):
-        self.mcp = mcp
+class Test(AppWaits):
+    failure = Fail
+    pace_s = 1
+
+    def __init__(self, mcp, ws, work, capture_dir, args, process, app_log):
+        super().__init__(mcp, process, app_log)
         self.ws = ws
         self.work = work
         self.capture_dir = capture_dir
         self.args = args
         self.cur = "start"
-        self.cursor = 0           # event cursor
-        self.events = []
         self.sent = collections.Counter()
         self.pids = set()
         self.procs = {}           # name -> Popen, for step o
         self.shots = 0
-        self.run = None
         self.loss_id = None
         self.toggle_point = None
         self.res = {"steps": {}}
@@ -234,35 +236,15 @@ class Test:
         return body
 
     # -- waits on events and on published state ----------------------------------------------------------
-    def pace(self, seconds):
-        b = self.answer("events_wait", {"cursor": self.cursor, "timeout_s": seconds})
-        self.cursor = b.get("cursor", self.cursor)
-        self.events.extend(b.get("events", []))
+    def read(self, tool, args):
+        return self.answer(tool, args)
 
-    def until(self, what, pred, limit=60):
-        end = time.monotonic() + limit
-        while True:
-            v = pred()
-            if v:
-                return v
-            if time.monotonic() > end:
-                raise Fail(f"step {self.cur}: {what}: not reached within {limit} s")
-            self.pace(1)
+    def until(self, what, fact, *, trains=False, seen=None):
+        return super().until(f"step {self.cur}: {what}", fact, trains=trains, seen=seen)
 
     def mark(self):
         """A position in the event list: event(since=mark) ignores earlier events."""
         return len(self.events)
-
-    def event(self, what, match, since=0, limit=60):
-        def find():
-            for e in self.events[since:]:
-                if all(e.get(k) == v for k, v in match.items()):
-                    return e
-            return None
-        return self.until(f"event {what} {match}", find, limit)
-
-    def runs(self):
-        return {r["id"]: r for r in self.answer("run_list", {}).get("runs", [])}
 
     def run_step(self):
         return self.answer("run_state", {"run": self.run}).get("step") or 0
@@ -360,14 +342,14 @@ class Test:
         self.res["run"] = self.run
         self.until("the run is running and attached",
                    lambda: (lambda x: x and x["state"] == "running" and x.get("attached"))(self.runs().get(self.run)),
-                   120)
+                   trains=True)
         found = pids_of(self.ws / "train.py")
         if not found:
             raise Fail(f"step {self.cur}: no process runs train.py")
         self.pids.update(found)
         self.res["train_pids"] = sorted(self.pids)
-        first = self.until("a first step", self.run_step, 60)
-        self.until("the step grows", lambda: self.run_step() > first, 60)
+        first = self.until("a first step", self.run_step, trains=True)
+        self.until("the step grows", lambda: self.run_step() > first, trains=True)
         self.res["steps"]["run_first"], self.res["steps"]["run_later"] = first, self.run_step()
         seen = []
 
@@ -379,7 +361,7 @@ class Test:
                 seen.append(shape)
             return by if shape == [64, 128] else None
         try:
-            by_id = self.until(f"{ACT_ID} lists as (64, 128)", tiled, 60)
+            by_id = self.until(f"{ACT_ID} lists as (64, 128)", tiled)
         finally:
             self.res["act_shapes_seen"] = seen
             print(f"  shapes of {ACT_ID} seen: {seen}")
@@ -510,7 +492,7 @@ class Test:
         def terrain_rows():
             t = self.terrain()
             return t if t["rows"] > 0 else None
-        first = self.until("the terrain has rows", terrain_rows, 120)
+        first = self.until("the terrain has rows", terrain_rows, trains=True)
         early_png = self.render("world")
         t_render = time.monotonic() - self.mcp.first_call
         print(f"  seconds from the first tool call to the first render of a non-empty terrain: {t_render:.2f}")
@@ -520,13 +502,14 @@ class Test:
         self.capture("terrain-early", early_png)
         # A new row must come after the first render. The narrow window drops both ends.
         # The hold and the step back each drop one more row. Two rows must remain for a surface.
-        while True:
+        seen = {}
+
+        def grown():
             full = self.terrain()
-            if full["rows"] > first["rows"] and len(set(full["x"])) >= 6 and max(full["x"]) > l1:
-                break
-            if self.runs().get(self.run, {}).get("state") != "running":
-                raise Fail(f"step {self.cur}: the run stopped with terrain steps {full['x']}")
-            self.pace(1)
+            seen["terrain steps"] = full["x"]
+            return full["rows"] > first["rows"] and len(set(full["x"])) >= 6 and max(full["x"]) > l1
+
+        self.until("the terrain has a new row and six steps", grown, trains=True, seen=seen)
         later_png = self.render("world")
         later = self.terrain()
         l2 = self.cursor_now()["latest"]
@@ -553,7 +536,7 @@ class Test:
             entries = {e["id"]: e for e in self.answer("catalog_list", {"limit": 1000}).get("entries", [])}
             notes = [w for w in entries.get(ACT_ID, {}).get("warnings", []) if w.startswith("Updates ")]
             return notes[0] if notes else None
-        note = self.until(f"catalog_list gives {ACT_ID} the warning of the shared cadence", cadence_note, 60)
+        note = self.until(f"catalog_list gives {ACT_ID} the warning of the shared cadence", cadence_note, trains=True)
         self.res["cadence_note"] = note
         every = re.search(r"every (\d+) steps", note)
         budget = note.startswith("Updates every ") and "keep to 2 % of the training time" in note
@@ -579,7 +562,7 @@ class Test:
         def inside():
             t = self.terrain()
             return t if t["x"] and min(t["x"]) >= lo and max(t["x"]) <= hi else None
-        t = self.until(f"terrain x values inside [{lo}, {hi}]", inside, 60)
+        t = self.until(f"terrain x values inside [{lo}, {hi}]", inside)
         if t["rows"] >= before:
             raise Fail(f"step {self.cur}: the narrow window left {t['rows']} rows, the wide one had {before}")
         self.res["window_terrain"] = {"rows": t["rows"], "before_rows": before, "x_min": min(t["x"]),
@@ -604,11 +587,11 @@ class Test:
         index = (rows // 2) * 64 + 20   # the middle row of the window, unit 20
         r = self.answer("selection_set", {"panel": "world", "entity": "terrain", "index": index})
         self.res["pick_fields"] = r.get("fields")
-        pick = self.event("pick on world", {"kind": "pick", "panel": "world"}, m)
+        pick = self.event("pick on world", {"kind": "pick", "panel": "world"}, since=m)
         fields = pick.get("fields") or {}
         if fields.get("column") != 20 or fields.get("entity") != "terrain":
             raise Fail(f"step {self.cur}: the pick event has the fields {json.dumps(fields)[:600]}, not column 20")
-        state = self.event("state unit", {"kind": "state", "state": "unit"}, m)
+        state = self.event("state unit", {"kind": "state", "state": "unit"}, since=m)
         if state.get("value") != 20:
             raise Fail(f"step {self.cur}: the unit event holds {state.get('value')}, not 20")
         self.res["pick_event"], self.res["unit_event"] = pick, state
@@ -616,7 +599,7 @@ class Test:
         if unit.get("value") != 20 or "options.select" not in " ".join(map(str, unit.get("writers", []))):
             raise Fail(f"step {self.cur}: state_get gives the unit {json.dumps(unit)[:400]}")
         after = self.until("the detail panel changes", lambda: (lambda d: d if d["version"] != before["version"]
-                                                                else None)(self.detail()), 30)
+                                                                else None)(self.detail()))
         if after["values"] == before["values"]:
             raise Fail(f"step {self.cur}: the picked unit left the values of detail unchanged")
         if (after["rows"], after["cols"]) != (16, 2):
@@ -656,7 +639,7 @@ class Test:
             d, w = self.detail(), self.terrain()
             return (d, w) if d["version"] != live["detail"]["version"] and w["version"] != live["world"]["version"] \
                 else None
-        d, w = self.until("detail and world change at the held step", at_step, 30)
+        d, w = self.until("detail and world change at the held step", at_step)
         # A scene's terrain is a window, so its data states the window that ends at the held step; the heatmap
         # detail is one value and states the step of that value. Both agree on the held step, and the terrain's
         # newest row is that step.
@@ -680,9 +663,9 @@ class Test:
         if stepped.get("live") or stepped.get("step") is None or stepped["step"] >= step:
             raise Fail(f"step {self.cur}: cursor_step -1 gave {json.dumps(stepped)}, not a step before {step}")
         d2 = self.until("detail changes one step back", lambda: (lambda x: x if x["version"] != d["version"]
-                                                                  else None)(self.detail()), 30)
+                                                                  else None)(self.detail()))
         w2 = self.until("world changes one step back", lambda: (lambda x: x if x["version"] != w["version"]
-                                                                 else None)(self.terrain()), 30)
+                                                                 else None)(self.terrain()))
         wc2 = self.pdata("world")["data"].get("cursor") or {}
         dc2 = (self.pdata("detail").get("data") or {}).get("cursor") or {}
         newest = max(w2["x"]) if w2["x"] else None
@@ -742,7 +725,7 @@ class Test:
         if not c.get("live"):
             raise Fail(f"step {self.cur}: cursor_set live gave {json.dumps(c)}")
         self.until("the detail follows the run again", lambda: (self.pdata("detail").get("data") or {}).get("cursor", {})
-                   .get("step") is None, 30)
+                   .get("step") is None)
         # The window goes back to the whole run, so that the last point of trace is the newest one. The bound
         # value of the picked token is the newest one again too.
 
@@ -762,7 +745,7 @@ class Test:
                     and any(abs(y - value) <= 1e-4 * max(1.0, abs(value)) for y in ys[-4:]):
                 return {"step": xs[-1], "value": value}
             return None
-        self.res["bound_text_live"] = self.until("the bound value is the newest one", newest, 30)
+        self.res["bound_text_live"] = self.until("the bound value is the newest one", newest)
         self.res["live_cursor"] = c
 
     def step_l_modes(self):
@@ -771,20 +754,20 @@ class Test:
         d0 = self.detail()
         m = self.mark()
         self.answer("state_set", {"id": "measure", "value": "zscore"})
-        self.event("state measure", {"kind": "state", "state": "measure", "value": "zscore"}, m)
+        self.event("state measure", {"kind": "state", "state": "measure", "value": "zscore"}, since=m)
         d1 = self.until("detail follows the measure", lambda: (lambda d: d if d["version"] != d0["version"] else None)(
-            self.detail()), 30)
+            self.detail()))
         if d1["values"] == d0["values"]:
             raise Fail(f"step {self.cur}: the measure zscore left the values of detail unchanged")
         self.res["detail_version_measure"] = [d0["version"], d1["version"]]
         self.answer("cursor_set", {"step": max(self.terrain()["x"]), "live": False})
-        self.until("world holds the step", lambda: (self.pdata("world")["data"].get("cursor") or {}).get("window"), 30)
+        self.until("world holds the step", lambda: (self.pdata("world")["data"].get("cursor") or {}).get("window"))
         viridis = self.render("world")
         v0 = self.pdata("world").get("version")
         m = self.mark()
         self.answer("state_set", {"id": "palette", "value": "magma"})
-        self.event("state palette", {"kind": "state", "state": "palette", "value": "magma"}, m)
-        self.until("world follows the palette", lambda: self.pdata("world").get("version") != v0, 30)
+        self.event("state palette", {"kind": "state", "state": "palette", "value": "magma"}, since=m)
+        self.until("world follows the palette", lambda: self.pdata("world").get("version") != v0)
         magma = self.render("world")
         changed = pixel_difference(viridis, magma)
         self.res["palette"] = {"world_versions": [v0, self.pdata("world").get("version")], "pixels_changed": changed}
@@ -866,20 +849,19 @@ class Test:
                         and abs(p["value"] - before["lr"]) > 1e-9 * max(1.0, abs(before["lr"])):
                     return p
             return None
-        # Waits for the run to report a changed lr; 90 s is only a deadline, the loop returns as soon as it holds.
-        self.res["lr_after"] = self.until("the run took a new lr from the slider", took_lr, 90)
+        self.res["lr_after"] = self.until("the run took a new lr from the slider", took_lr, trains=True)
         self.capture("lr-dragged")
         m = self.mark()
         self.answer("intervene_set", {"point": self.toggle_point, "op": "ablate"})
         on = self.event("the ablation applied", {"kind": "run", "change": "intervene", "point": self.toggle_point,
-                                                 "op": "ablate"}, m, 90)
+                                                 "op": "ablate"}, since=m, trains=True)
         self.res["toggle_on_event"] = on
         self.capture("toggle-on")
         m = self.mark()
         self.answer("intervene_clear", {"point": self.toggle_point})
         self.res["toggle_off_event"] = self.event("the ablation cleared", {"kind": "run", "change": "intervene",
                                                                          "point": self.toggle_point, "op": None},
-                                                  m, 90)
+                                                  since=m, trains=True)
         (self.work / "script_done").write_text("")
 
     def step_o_operator(self):
@@ -895,19 +877,14 @@ class Test:
                         and p.get("host") == "script" and p.get("state") == "running" and (p.get("runs") or 0) >= 1:
                     return p
             return None
-        # Waits for the operator program to run in the script; 90 s is only a deadline, it returns when it runs.
-        try:
-            self.res["operator_status"] = self.until("operator.head_surface.0 runs in the script", listed, 90)
-        except Fail as e:
-            progs = self.answer("program_status", {}).get("programs", [])
-            raise Fail(f"{e}; programs: {json.dumps(progs)[:800]}")
+        self.res["operator_status"] = self.until("operator.head_surface.0 runs in the script", listed, trains=True)
         # The script's pooled grid feeds the source: the entity head resolves to a surface.
         def fed():
             for ent in (self.pdata("world").get("data") or {}).get("entities", []):
                 if ent.get("path") == "head" and ent.get("slots") and not ent.get("error"):
                     return ent
             return None
-        head = self.until("the entity head draws the operator's output", fed, 60)
+        head = self.until("the entity head draws the operator's output", fed)
         self.res["operator_entity"] = {s["slot"]: s.get("shape") for s in head["slots"]}
         self.save("operator-head", self.render("world"))
         self.edit("entity_remove", {"panel": "world", "path": "head"})
@@ -916,9 +893,8 @@ class Test:
     def step_p_stop(self):
         """run_stop, the exit of the run, no live pid of the script, then app and mcp stop by their pids."""
         self.answer("run_stop", {"run": self.run})
-        # Waits for the run to report "exited"; 90 s is only a deadline, it returns as soon as the state holds.
-        self.until("the run is exited", lambda: self.runs().get(self.run, {}).get("state") == "exited", 90)
-        self.until("no pid of the script is alive", lambda: not [p for p in sorted(self.pids) if alive(p)], 60)
+        self.until_exited(self.run)
+        self.until("no pid of the script is alive", lambda: not [p for p in sorted(self.pids) if alive(p)])
         self.res["train_pids_gone"] = sorted(self.pids)
         for name in ("mcp", "app"):
             p = self.procs[name]
@@ -975,10 +951,6 @@ class Test:
 
 
 def run(a):
-    signal.signal(signal.SIGALRM, lambda *_: (_ for _ in ()).throw(Fail("over the time limit")))
-    # The alarm fires at least 60 s before the ctest TIMEOUT of 600 s (tests/CMakeLists.txt), so the cleanup
-    # in the finally block below (stop the app, caliper-mcp and the script) ends before ctest kills the test.
-    signal.alarm(a.limit_s)
     work = Path(a.work).resolve()
     for exe in (a.app, a.mcp):
         if not exe or not Path(exe).exists():
@@ -1024,7 +996,7 @@ def run(a):
         mcp = Mcp([a.mcp, "--api-file", str(api_file)], env)
         procs["mcp"] = mcp.p
         mcp.request("server/discover", {})
-        test = Test(mcp, ws, work, capture_dir, a)
+        test = Test(mcp, ws, work, capture_dir, a, app, log)
         test.procs = procs
         test.go(a.stop_after)
         return test.res
@@ -1064,7 +1036,6 @@ def main():
     ap.add_argument("--work", required=True)
     ap.add_argument("--capture-dir")
     ap.add_argument("--stop-after", help="a step letter or name: a, b, ... or start, run, ...")
-    ap.add_argument("--limit-s", type=int, default=540)
     a = ap.parse_args()
     try:
         res = run(a)

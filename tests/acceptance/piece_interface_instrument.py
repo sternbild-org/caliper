@@ -30,7 +30,7 @@ Usage:
     python tests/acceptance/piece_interface_instrument.py [<capture_dir>]
         [--app <caliper>] [--mcp <caliper-mcp>] [--python <python>]
         [--data-dir <mnist_cache>] [--work <work_dir>] [--projects swiftshader]
-        [--require-web] [--limit-s 300] [--ctest]
+        [--require-web] [--ctest]
 """
 from __future__ import annotations
 
@@ -45,7 +45,7 @@ import sys
 import time
 import zlib
 from pathlib import Path
-from platforms.desktop import NoGpu, check_gpu, check_renderer
+from platforms.desktop import AppLog, BrowserLog, NoGpu, check_gpu
 
 from approval import command_answer
 from mnist_history import HISTORY_STEPS, check_kept_steps, check_ui_data, history_ready
@@ -54,6 +54,7 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 sys.path.append(str(ROOT / "tests" / "support"))
 from api_start import api_args
+from app_wait import AppWaits
 from process_end import end_processes
 if str(ROOT / "sdk" / "python") not in sys.path:
     sys.path.insert(0, str(ROOT / "sdk" / "python"))
@@ -1221,6 +1222,7 @@ class McpClient:
             stderr=subprocess.DEVNULL, text=True, env=env,
         )
         self.n = 0
+        self.last_answer = None   # the newest tool and its answer
 
     def request(self, method: str, params: dict) -> dict:
         self.n += 1
@@ -1240,16 +1242,18 @@ class McpClient:
         r = self.request("tools/call", {"name": tool, "arguments": arguments})
         if "result" not in r:
             raise Fail(f"{tool}: {r}")
-        return command_answer(self.request, r["result"])
+        self.last_answer = tool, command_answer(self.request, r["result"])
+        return self.last_answer[1]
 
 
-class AgentSession:
-    def __init__(self, mcp: McpClient, approvals: Path, transcript):
-        self.mcp = mcp
+class AgentSession(AppWaits):
+    failure = Fail
+    pace_s = 0.25
+
+    def __init__(self, mcp: McpClient, approvals: Path, transcript, process: subprocess.Popen, app_log: AppLog):
+        super().__init__(mcp, process, app_log)
         self.approvals = approvals
         self.transcript = transcript
-        self.cursor = 0
-        self.events: list[dict] = []
 
     def call(self, tool: str, args: dict | None = None, *, allow_error: bool = False) -> dict:
         args = args or {}
@@ -1269,39 +1273,8 @@ class AgentSession:
         with open(self.approvals, "a", encoding="utf-8") as f:
             f.write(f"approve {command_name} agent\n")
 
-    def pace(self, seconds: float = 0.25) -> None:
-        b = self.call("events_wait", {"cursor": self.cursor, "timeout_s": seconds})
-        self.cursor = b.get("cursor", self.cursor)
-        self.events.extend(b.get("events", []))
-
-    def until(self, what: str, pred, limit: float = 90.0):
-        end = time.monotonic() + limit
-        while True:
-            val = pred()
-            if val:
-                return val
-            if time.monotonic() > end:
-                raise Fail(f"{what}: timed out after {limit:.0f} s")
-            self.pace(0.25)
-
-    def wait_file(self, what: str, path: Path, app: subprocess.Popen, app_log: Path, limit: float = 90.0) -> None:
-        end = time.monotonic() + limit
-        while not path.exists():
-            if app.poll() is not None:
-                tail = app_log.read_text(errors="replace")[-1600:] if app_log.exists() else ""
-                raise Fail(f"{what}: caliper exited ({app.returncode}) before {path.name}; log:\n{tail}")
-            if app_log.exists():
-                txt = app_log.read_text(errors="replace")
-                if "[ui] stopped:" in txt:
-                    tail = txt[-1600:]
-                    raise Fail(f"{what}: BlueprintUiDriver stopped with error:\n{tail}")
-            if time.monotonic() > end:
-                tail = app_log.read_text(errors="replace")[-1600:] if app_log.exists() else ""
-                raise Fail(f"{what}: timed out waiting for {path.name}; log:\n{tail}")
-            time.sleep(0.05)
-
-    def runs(self) -> dict[str, dict]:
-        return {r["id"]: r for r in self.call("run_list", {}).get("runs", [])}
+    def read(self, tool: str, args: dict) -> dict:
+        return self.call(tool, args)
 
     def run_step(self, run_id: str) -> int:
         return int(self.call("run_state", {"run": run_id}).get("step") or 0)
@@ -1322,8 +1295,8 @@ def check_web_available(require_web: bool) -> bool:
     return False
 
 
-def run_web_viewer(url: str, project: str, shot_path: Path) -> dict:
-    proc = subprocess.run(
+def run_web_viewer(s: AgentSession, url: str, project: str, shot_path: Path, log_path: Path) -> dict:
+    proc = subprocess.Popen(
         [
             "node",
             str(HERE / "piece_interface_viewer.mjs"),
@@ -1332,14 +1305,16 @@ def run_web_viewer(url: str, project: str, shot_path: Path) -> dict:
             "--project", project,
             "--shot", str(shot_path),
         ],
-        capture_output=True,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
         text=True,
-        timeout=240,
     )
-    lines = [ln for ln in proc.stdout.splitlines() if ln.startswith("{")]
-    if not lines:
-        raise Fail(f"piece_interface_viewer.mjs produced no JSON output (exit {proc.returncode}): {proc.stderr[-1200:]}")
-    out = json.loads(lines[-1])
+    log = BrowserLog(proc, log_path)
+    try:
+        out = s.until(f"the result of the browser page ({project})", lambda: log.next_result(Fail), seen=log.seen)
+    finally:
+        end_processes(proc)
+        log.reader.join()
     if out.get("error"):
         raise Fail(f"Caliper Web ({project}) failed: {out['error']}; state={json.dumps(out.get('state'))[:1200]}; console={out.get('console')}")
     return out
@@ -1441,7 +1416,6 @@ def drive(args) -> dict:
 
     approvals = work / "approvals.txt"
     approvals.write_text("", encoding="utf-8")
-    app_log = work / "app.log"
 
     app_env = dict(env)
     app_env.update({
@@ -1461,31 +1435,20 @@ def drive(args) -> dict:
     procs: list[subprocess.Popen] = []
     pids: set[int] = set()
     transcript = open(work / "transcript.jsonl", "w", encoding="utf-8")
-    alog_fh = open(app_log, "w", encoding="utf-8")
+    app_log: AppLog | None = None
     try:
-        # The UI driver reads diagnostics from stderr.
         app = subprocess.Popen(
             [app_exe, "--hidden", *api_args(work / "api-token")],
-            env=app_env, stdout=subprocess.DEVNULL, stderr=alog_fh, text=True,
+            env=app_env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
         )
         procs.append(app)
 
-        api_file = work / "data" / "api.json"
-        deadline = time.monotonic() + 90.0
-        while not api_file.exists():
-            if app.poll() is not None:
-                alog_fh.flush()
-                log_txt = app_log.read_text(errors="replace")
-                raise Fail(f"caliper exited early ({app.returncode}):\n{log_txt[-1200:]}")
-            if time.monotonic() > deadline:
-                raise Fail("caliper wrote no api.json within 90 s")
-            time.sleep(0.05)
-
-        check_renderer(app_log.read_text(errors="replace"), Fail)
+        app_log = AppLog(app, work)
+        api_file = app_log.wait_for_api(Fail)
         mcp = McpClient([mcp_exe, "--api-file", str(api_file)], env)
         procs.append(mcp.p)
         mcp.request("server/discover", {})
-        s = AgentSession(mcp, approvals, transcript)
+        s = AgentSession(mcp, approvals, transcript, app, app_log)
 
         # 1. Start canonical mnist.py via caliper-mcp and build the direct-interaction UI piece instrument.
         s.call("blueprint_new", {"title": "MNIST Training Control"})
@@ -1502,11 +1465,10 @@ def drive(args) -> dict:
                 "--data-dir", str(data_dir),
             ],
         })
-        run_id = started["run"]["id"]
+        s.run = run_id = started["run"]["id"]
         s.until(
             "MNIST run running and attached",
             lambda: (lambda r: r and r["state"] == "running" and r.get("attached"))(s.runs().get(run_id)),
-            120.0,
         )
         pids.update(pids_of(ws / "mnist.py"))
 
@@ -1514,7 +1476,6 @@ def drive(args) -> dict:
             s.until(
                 f"{cat_id} in catalog",
                 lambda cid=cat_id: not s.call("catalog_describe", {"id": cid}, allow_error=True).get("isError"),
-                90.0,
             )
 
         # Check and publish both UI pieces strictly through caliper-mcp.
@@ -1593,7 +1554,6 @@ def drive(args) -> dict:
             s.until(
                 f"{prog_cat} in catalog",
                 lambda cid=prog_cat: not s.call("catalog_describe", {"id": cid}, allow_error=True).get("isError"),
-                90.0,
             )
 
         s.call("source_add", {"id": "loss_raw", "catalog": "live:loss", "history": HISTORY_STEPS})
@@ -1653,7 +1613,7 @@ def drive(args) -> dict:
         s.until(
             "training reaches step 35 and fills loss history",
             lambda: s.run_step(run_id) >= 35 and history_ready(s, "loss_raw"),
-            120.0,
+            trains=True,
         )
         s.call("instrument_save", {"id": "mnist_ui_control", "overwrite": True})
 
@@ -1661,42 +1621,43 @@ def drive(args) -> dict:
         g_ready.write_text("ok\n", encoding="utf-8")
 
         # 2a. Pause via cmd.run -> review card -> approve -> paused
-        s.wait_file("Pause review card shown", g_pause_card, app, app_log)
+        s.until("Pause review card shown", g_pause_card.is_file)
         review_shot_src = ui_shots / "app_review_card.png"
         if not review_shot_src.is_file():
             raise Fail("app_review_card.png was not written when Pause review card was shown")
         s.approve_ui_piece_cmd("run.pause")
-        s.until("MNIST run paused via UI piece cmd.run", lambda: s.runs()[run_id]["state"] == "paused", 60.0)
+        s.until("MNIST run paused via UI piece cmd.run", lambda: s.runs()[run_id]["state"] == "paused")
         paused_step = s.run_step(run_id)
         g_pause_done.write_text("ok\n", encoding="utf-8")
 
         # 2b. Step via cmd.run -> review card -> approve -> +1 step and paused
-        s.wait_file("Step review card shown", g_step_card, app, app_log)
+        s.until("Step review card shown", g_step_card.is_file)
         s.approve_ui_piece_cmd("run.pause")
         s.until(
             f"MNIST run stepped past {paused_step} and paused",
             lambda: s.run_step(run_id) >= paused_step + 1 and s.runs()[run_id]["state"] == "paused",
-            60.0,
+            trains=True,
         )
         stepped_step = s.run_step(run_id)
         g_step_done.write_text("ok\n", encoding="utf-8")
 
         # 2c. Learning-rate preset (0.25) + Apply LR via cmd.run -> review card -> approve
-        s.wait_file("Apply LR review card shown", g_lr_card, app, app_log)
+        s.until("Apply LR review card shown", g_lr_card.is_file)
         s.approve_ui_piece_cmd("run.set_param")
         s.call("run_pause", {"op": "step", "count": 1, "run": run_id})
-        s.until(
-            "MNIST run applied lr=0.25",
-            lambda: any(
-                re.search(r"\blr 0\.25\b", ln.get("text", "") if isinstance(ln, dict) else str(ln))
-                for ln in s.call("run_logs", {"run": run_id}).get("lines", [])
-            ),
-            60.0,
-        )
+        seen: dict = {}
+
+        def lr_applied() -> bool:
+            lines = s.call("run_logs", {"run": run_id}).get("lines", [])
+            seen["last lines of the run"] = lines[-5:]
+            return any(re.search(r"\blr 0\.25\b", ln.get("text", "") if isinstance(ln, dict) else str(ln))
+                       for ln in lines)
+
+        s.until("MNIST run applied lr=0.25", lr_applied, trains=True, seen=seen)
         g_lr_done.write_text("ok\n", encoding="utf-8")
 
         # 2d. Direct click on a 10x10 confusion-matrix cell + mid-interaction screenshot (with active hover readout!)
-        s.wait_file("Confusion matrix cell clicked", g_cm_done, app, app_log)
+        s.until("Confusion matrix cell clicked", g_cm_done.is_file)
         inter_shot_src = ui_shots / "app_interaction.png"
         if not inter_shot_src.is_file():
             raise Fail("app_interaction.png was not written during confusion matrix interaction")
@@ -1720,7 +1681,7 @@ def drive(args) -> dict:
         g_bar_go.write_text("ok\n", encoding="utf-8")
 
         # 2e. Direct click on a per-class accuracy bar -> selects that class (selected_pred == -1) + settled screenshot
-        s.wait_file("Per-class accuracy bar clicked", g_bar_done, app, app_log)
+        s.until("Per-class accuracy bar clicked", g_bar_done.is_file)
         app_shot_src = ui_shots / "app_instrument.png"
         if not app_shot_src.is_file():
             raise Fail("app_instrument.png was not written")
@@ -1740,17 +1701,17 @@ def drive(args) -> dict:
         # 2f. Press Resume via cmd.run -> review card -> approve -> running & advancing
         resume_base_step = s.run_step(run_id)
         g_resume_go.write_text("ok\n", encoding="utf-8")
-        s.wait_file("Resume review card shown", g_resume_card, app, app_log)
+        s.until("Resume review card shown", g_resume_card.is_file)
         s.approve_ui_piece_cmd("run.pause")
         s.until(
             f"MNIST run resumed and advanced past {resume_base_step + 3}",
             lambda: s.runs()[run_id]["state"] == "running" and s.run_step(run_id) >= resume_base_step + 3,
-            60.0,
+            trains=True,
         )
 
         # Pause cleanly and re-save so Caliper Web views steady live tensors & series.
         s.call("run_pause", {"op": "pause", "run": run_id})
-        s.until("MNIST run paused for Web verification", lambda: s.runs()[run_id]["state"] == "paused", 60.0)
+        s.until("MNIST run paused for Web verification", lambda: s.runs()[run_id]["state"] == "paused")
         s.call("instrument_save", {"id": "mnist_ui_control", "overwrite": True})
         g_all_done.write_text("ok\n", encoding="utf-8")
 
@@ -1766,8 +1727,7 @@ def drive(args) -> dict:
             if sw < 1280 or sh < 800 or scols < 4:
                 raise Fail(f"invalid screenshot {shot_dst.name}: {sw}x{sh}, colors={scols}")
 
-        alog_fh.flush()
-        log_txt = app_log.read_text(errors="replace")
+        log_txt = app_log.path.read_text(errors="replace")
         if "[approval]" not in log_txt or "run.pause (agent) approved" not in log_txt or "run.set_param (agent) approved" not in log_txt:
             raise Fail(f"app log missing expected UI piece cmd.run approval records:\n{log_txt[-1500:]}")
 
@@ -1795,7 +1755,7 @@ def drive(args) -> dict:
                     if idx_p == 0
                     else capture_dir / f"mnist_ui_piece_web_{project}.png"
                 )
-                wres = run_web_viewer(viewer_url, project, web_shot)
+                wres = run_web_viewer(s, viewer_url, project, web_shot, work / f"browser-{project}.log")
                 if wres.get("writeCommands") != []:
                     raise Fail(f"Caliper Web ({project}) expected zero write commands: {wres}")
                 viewer_pause = wres.get("viewerPause") or {}
@@ -1841,16 +1801,17 @@ def drive(args) -> dict:
                           "digit_samples": ("confusion", "digit_bank", "digit_meta")}, Fail)
         summary["history"] = check_kept_steps(s, "loss_raw", Fail)
         s.call("run_stop", {"run": run_id})
-        s.until("MNIST run stopped", lambda: s.runs()[run_id]["state"] in ("stopped", "exited"), 60.0)
+        s.until_exited(run_id)
         return summary
     finally:
         transcript.close()
         try:
             end_processes(*reversed(procs))
         finally:
-            alog_fh.close()
             left = [pid for pid in pids if alive(pid)]
             end_processes(*left)
+            if app_log:
+                app_log.reader.join()
             if left:
                 raise Fail(f"MNIST child process survived shutdown: {left}")
 
@@ -1865,17 +1826,13 @@ def main() -> int:
     ap.add_argument("--work", default=str(ROOT / "build" / "ui-piece-instrument-work"))
     ap.add_argument("--projects", default="swiftshader")
     ap.add_argument("--require-web", action="store_true")
-    ap.add_argument("--limit-s", type=float, default=300.0)
     ap.add_argument("--ctest", action="store_true")
     args = ap.parse_args()
 
     t0 = time.monotonic()
     try:
         summary = drive(args)
-        elapsed = time.monotonic() - t0
-        if elapsed > args.limit_s:
-            raise Fail(f"acceptance run took {elapsed:.1f} s > {args.limit_s:.0f} s")
-        summary["elapsed_s"] = round(elapsed, 2)
+        summary["elapsed_s"] = round(time.monotonic() - t0, 2)
     except NoGpu as exc:
         print(f"caliper_mnist_ui_piece_acceptance skipped: {exc}", flush=True)
         return 1 if os.environ.get("CALIPER_REQUIRE_GPU") == "1" else (77 if args.ctest else 2)

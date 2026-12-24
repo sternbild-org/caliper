@@ -155,7 +155,10 @@ On macOS, the wheel includes `_native`, `_live`, `_netio`, `_producer`, and `cal
 
 The Linux wheel includes `_netio` for network streams, `_live` for local sessions, and `_producer` for headless GPU programs. It also includes the Python modules, the MNIST example, the Caliper JS bundles, and the agent's JSON data files. Both wheels include the optional WebAssembly views when those files are present at build time.
 
-Use `tools/build_netio.py` to build `caliper._netio` on its own during work on `caliper.serve()` or `src/protocol/net/`. The script configures `sdk/python/netio/CMakeLists.txt`, compiles `sdk/python/src/_netio.cpp` and `caliper_net` in seconds without DuckDB, and copies `_netio` into `sdk/python/caliper/` and any installed package. Pass `--asan` for an AddressSanitizer debug build.
+Use `tools/build_netio.py` to build `caliper._netio` on its own for `caliper.serve()` or `src/protocol/net/`.
+The script configures `sdk/python/netio/CMakeLists.txt` and builds the sender and its device adapter without DuckDB.
+It copies `_netio` into `sdk/python/caliper/` and any installed package.
+The [sanitizer builds](testing.md#sanitizers-and-thread-safety) run the wire and socket tests in `caliper_net_tests`.
 
 ```sh
 .venv/bin/python tools/build_netio.py
@@ -163,13 +166,13 @@ Use `tools/build_netio.py` to build `caliper._netio` on its own during work on `
 
 `pyproject.toml` builds wheels through `scikit-build-core` in a persistent `build/{wheel_tag}` directory. It configures with `CALIPER_WITH_BUILDER=ON`, `CALIPER_WITH_TORCH=OFF`, and `BUILD_TESTS=OFF`. The Linux wheel also sets `CALIPER_WITH_SECRET_SERVICE=OFF`. Its modules have no key store, thus the wheel needs no libsecret headers. The Linux build also needs `CALIPER_WITH_VULKAN=ON` and the WGSL compiler. Both are on by default for this wheel. On macOS, the build also compiles DuckDB and the dependencies of the Metal extensions.
 
-On macOS, run `tools/py_stage.sh` to stage the extensions and `caliper-viewer` from a CMake build directory. The script creates symlinks to `sdk/python/caliper/*.py` and the binaries inside `<build-dir>/py/caliper`.
+On macOS, run `tools/py_stage.sh` after you build the extensions and `caliper-viewer`. The script installs the CMake component `python` into `<build-dir>/py`. It links the Python source files, JSON data and web assets from `sdk/python/caliper` into the package. Run the script again after you rebuild a binary or add a module.
 
 ```sh
 cmake --preset release-notorch -DCALIPER_BUILD_PYTHON=ON -DPython_EXECUTABLE="$PWD/.venv/bin/python"
 cmake --build --preset release-notorch --target _native _live _netio _producer caliper-viewer
 tools/py_stage.sh cmake-build-notorch
-PYTHONPATH=cmake-build-notorch/py .venv/bin/python -c "import caliper"
+PYTHONPATH=cmake-build-notorch/py .venv/bin/python -c "import caliper.examples.mnist, caliper._netio, caliper._producer"
 ```
 
 When you need `_producer` beside a full `release` build, configure a second persistent folder (`cmake-build-python`). Pass `-DCALIPER_WITH_TORCH=OFF`, `-DCALIPER_BUILD_PYTHON=ON`, and `-DCALIPER_WGSL_LIBRARY="$PWD/cmake-build-release/caliper-wgsl/source/lib/libcaliper_wgsl.a"`. That separate directory leaves `cmake-build-release` untouched, avoids a second Cargo build of `caliper_wgsl`, and preserves DuckDB objects across builds. Copy `_producer`, `_native`, and `_live` into `sdk/python/caliper/` beside `_netio` to test with `PYTHONPATH=sdk/python`. See [Caliper Py Reference](../python/caliper-lib-api.md) and [Testing](testing.md) for Python test commands.

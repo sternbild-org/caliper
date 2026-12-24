@@ -7,13 +7,13 @@ import json
 import math
 import os
 import pathlib
+import queue
 import statistics
 import struct
 import subprocess
 import sys
 import threading
 import time
-import types
 
 import numpy as np
 import pytest
@@ -1545,6 +1545,56 @@ def test_scores_reply_reaches_a_late_subscriber_while_paused(eval_env):
         eval_env._release()
         if thread.is_alive():
             thread.join()
+        handle.remove()
+
+
+def test_a_training_loop_answers_a_scores_request_before_its_next_update(eval_env):
+    torch.manual_seed(5)
+    model = _RecordingClassifier(4, 3)
+    optimizer = torch.optim.SGD(model.parameters(), lr=0.5)
+    handle = caliper.watch(model, optimizer, activations=False, groups=False)
+    turns = queue.SimpleQueue()                             # one item lets the loop make one update, None ends it
+    updated = queue.SimpleQueue()                           # the step of each complete update
+    expected = {}                                           # step -> the scores of the weights before its update
+    x, target = torch.rand(1, 4), torch.tensor([2])
+
+    def loop():
+        step = 0
+        while turns.get():
+            step += 1
+            with torch.no_grad():
+                expected[step] = torch.log_softmax(model.head(x), 1)
+            optimizer.zero_grad(set_to_none=True)
+            F.cross_entropy(model(x), target).backward()
+            optimizer.step()
+            updated.put(step)
+
+    async def go():
+        async with Viewer(caliper._server, EVAL_CAPS) as v:
+            turns.put(True)
+            await v.state(lambda m: m.run["state"] == "running")
+            for tag, step in ((1, 2), (2, 3)):
+                assert await asyncio.to_thread(updated.get) == step - 1
+                request = _scores_request(x, reply="scores", tag=tag)
+                await v.send(w.Control(40 + tag, "interpret", interpretation=request))
+                # The run has the request before it begins the next step.
+                await v.expect(w.ControlReply, lambda m: m.request_id == 40 + tag and m.status == "queued")
+                turns.put(True)
+                reply = await v.expect(w.ControlReply, lambda m: m.request_id == 40 + tag)
+                assert reply.status == "ok", reply.error
+                assert reply.result["tag"] == tag and reply.result["step"] == step
+                scores = _publish._TENSORS["eval.reply"][:, 2:]
+                np.testing.assert_allclose(scores.numpy(), expected[step].numpy(), rtol=0, atol=1e-6)
+            assert {m.run["state"] for m in v.seen if isinstance(m, w.Controls)} <= {"none", "running"}
+
+    thread = threading.Thread(target=loop, daemon=True)
+    thread.start()
+    try:
+        run(go())
+        assert not torch.allclose(expected[2], expected[3], atol=1e-3)
+    finally:
+        turns.put(None)
+        thread.join()
         handle.remove()
 
 

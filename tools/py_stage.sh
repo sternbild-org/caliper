@@ -1,16 +1,17 @@
 #!/bin/sh
-# Stage an importable `caliper` package from a CMake build tree without
-# installing a wheel: <build-dir>/py/caliper = symlinks to sdk/python/caliper/*.py
-# plus the built extension modules and the viewer binary.
+# Stage the Python package without a wheel. Source edits stay visible through links.
 #   tools/py_stage.sh cmake-build-X   then   PYTHONPATH=cmake-build-X/py python ...
-set -e
+set -eu
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-BUILD="$(cd "$1" && pwd)"
+BUILD="$(cd "${1:?expected a CMake build directory}" && pwd)"
 PKG="$BUILD/py/caliper"
-rm -rf "$PKG" && mkdir -p "$PKG/bin"
-for f in "$ROOT"/sdk/python/caliper/*.py; do ln -sf "$f" "$PKG/$(basename "$f")"; done
-for so in "$BUILD"/sdk/python/_native*.so "$BUILD"/sdk/python/_live*.so; do
-    [ -e "$so" ] && ln -sf "$so" "$PKG/$(basename "$so")"
+rm -rf "$PKG"
+cmake --install "$BUILD" --prefix "$BUILD/py" --component python
+
+cd "$ROOT/sdk/python/caliper"
+ln -s "$PWD/_web" "$PKG/_web"
+find . -path ./_web -prune -o -type f \( -name '*.py' -o -name '*.json' \) -print |
+while IFS= read -r file; do
+    mkdir -p "$PKG/${file%/*}"
+    ln -s "$PWD/$file" "$PKG/$file"
 done
-if [ -e "$BUILD/caliper-viewer" ]; then ln -sf "$BUILD/caliper-viewer" "$PKG/bin/caliper-viewer"; fi
-echo "staged $PKG:"; ls "$PKG" "$PKG/bin"

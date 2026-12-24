@@ -89,7 +89,7 @@ Parts of the skip check run in CI. The sanitizer jobs fail on a JUnit file in wh
 
 An old test can fail by its own check with no relation to a change. Such a failure does not stop that change, because a pull request has one result. The contributor records the test and its failure line and runs the job again one time. The fault then gets its own pull request directly after the change. That pull request fixes the cause in the product, or it rewrites the test under this design. No person or agent runs a job again and again until it passes. A sanitizer report is different, and the rule in [Test Rules](#test-rules) holds for it.
 
-Older tests carry time limits. The acceptance drivers take a limit (`--limit-s`), and the Playwright configuration stops a test after 60 seconds. Some native waits scale with `CALIPER_TEST_TIMEOUT_SCALE`. These limits are the present state, and none of them has a recorded source. [One Command Path](../roadmap/plan.md#one-command-path) is the Plan entry that replaces or rewrites the old tests under this design.
+Older tests carry time limits. The Playwright configuration stops a test after 60 seconds, and some native waits scale with `CALIPER_TEST_TIMEOUT_SCALE`. These limits are the present state, and none of them has a recorded source. [One Command Path](../roadmap/plan.md#one-command-path) is the Plan entry that replaces or rewrites the old tests under this design.
 
 ## Test Rules
 
@@ -113,6 +113,7 @@ These rules apply to every new and changed test, together with the [Design Rules
 | Builder suites | `src/core/*/tests/`, `src/compute/programs/tests/`, `src/agent/*/tests/` | `ctest --test-dir cmake-build-release -R '^builder_'` | Runs when `CALIPER_WITH_BUILDER=ON`. |
 | Caliper AI Python | `src/agent/sidecar/tests/` | `ctest --test-dir cmake-build-release -R '^builder_agent_py$'` | Uses `CALIPER_BUILDER_TEST_PYTHON` with agent test extras. |
 | Caliper Py | `sdk/python/tests/` | `PYTHONPATH=sdk/python pytest -q sdk/python/tests -m "not gpu and not window and not notebook and not timing" --strict-markers` | Omit `-m` on a local macOS Metal host. |
+| Scenes in the hidden app | `sdk/python/tests/test_scene_app.py`, `test_scene_pieces_app.py`, `test_scene_events.py` | `ctest --test-dir cmake-build-release -R '^caliper_scene_.*_py$'` | macOS only. Runs `caliper_scene_app_py`, `caliper_scene_pieces_app_py` and `caliper_scene_events_py` with the app of the build folder and `CALIPER_ACCEPTANCE_PYTHON`. Without a Metal device each entry reports not run. |
 | Interpretability fixtures | `tests/commands/interp/` | `PYTHONPATH=sdk/python pytest -q tests/commands/interp -m "not local_model and not gpu" --strict-markers` | 19 `test_*.py` suites for probes, leases, service, and sidecar RPC. |
 | Interpretability pieces | `tests/interface/interp_pieces/` | `ctest --test-dir cmake-build-release -L interp` | Runs `caliper_interp_piece_contracts`, `caliper_interp_hover_tests`, and `caliper_interp_piece_gpu`. |
 | Inference entry contract | `src/core/runner/tests/test_inference_entry.py` | `pytest -q src/core/runner/tests/test_inference_entry.py` | CPU subprocess checks for `caliper.interp._entry` prompt isolation. |
@@ -221,6 +222,8 @@ Run `python -m pytest sdk/python/tests tests/acceptance tests/commands/interp -m
 The real-model suites are the CTest entries with the label `acceptance`. They run on `main` after each large merge, on a Mac with Metal and on a Linux machine with CUDA. When a suite fails on `main`, contributors fix the cause at once, before other work merges on top.
 
 A pull request runs the suites that it touches before it merges, on at least one of the two platforms. It touches a suite when it changes what the suite covers: the producer, the live protocol, the renderer, the instruments of the MNIST demo or the app session. When it is not clear that a change leaves a suite alone, the pull request runs that suite. The text of the pull request says which suites ran, on which platform, and which suites did not run. A pull request that touches no suite, such as a documentation change, runs none.
+
+The drivers wait with `AppWaits` in `tests/support/app_wait.py`. A wait ends when the expected state arrives, when the run fails, when the UI script stops or when the app ends. It has no time limit. If a wait continues, a notice on the standard error output names the wait, its last state and the last event of the app. The notice fails nothing, and the person who started the suite decides on the end. The notice of a wait for a browser page names the last step of the page. The files `browser-*.log` in the work folder of the entry hold all its steps and console messages.
 
 The desktop drivers use the device that `caliper.examples.mnist.resolve_device("auto")` selects for the run. The shared helper in `tests/acceptance/platforms/desktop.py` checks the renderer that Caliper App reports at startup. On macOS the model uses PyTorch MPS and the app uses Metal. On Linux the model uses CUDA and the app uses Vulkan. The hidden app needs a desktop session on both platforms.
 

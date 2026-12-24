@@ -17,7 +17,7 @@ Set CALIPER_REQUIRE_GPU=1 to fail when a prerequisite is missing.
 usage: viewer_driver.py --app <caliper> --mcp <caliper-mcp> --python <python> --work <dir> [--projects webgpu,swiftshader] [--session]
 """
 import argparse
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 import importlib.util
 import json
 import os
@@ -25,14 +25,14 @@ import shutil
 import subprocess
 import sys
 from pathlib import Path
-from queue import Queue
+from queue import Empty, Queue
 from threading import Event, Thread
 from urllib.parse import parse_qs, urlsplit
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[2]
 sys.path.insert(0, str(HERE.parent))
-from platforms.desktop import NoGpu, check_gpu, check_renderer
+from platforms.desktop import BrowserLog, NoGpu, check_gpu, check_renderer
 sys.path.append(str(ROOT / "tests" / "support"))
 from api_start import api_args
 SKIP = 77
@@ -40,20 +40,22 @@ _spec = importlib.util.spec_from_file_location("programmable_graphics_driver", H
 d = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(d)
 gp, Fail = d.gp, d.Fail
+from app_wait import NOTICE_S, wait
 
 NOT_OPEN = "The app does not have this instrument open. It shows data when the instrument is open in the app."
 
 
-def send(p, message):
+def send(page, message):
     try:
-        p.stdin.write(message + "\n")
-        p.stdin.flush()
+        page.process.stdin.write(message + "\n")
+        page.process.stdin.flush()
     except BrokenPipeError:
         raise Fail("the browser verifier closed its input") from None
 
 
 @contextmanager
-def browser_page(url, project, mode, session=False, captures=None):
+def browser_page(url, project, mode, log, session=False, captures=None):
+    """The BrowserLog of the verifier on `url`. The file `log` keeps its output."""
     cmd = ["node", str(HERE / "viewer_page.mjs"), "--web", str(ROOT / "web"),
            "--project", project, "--mode", mode]
     if session:
@@ -62,10 +64,11 @@ def browser_page(url, project, mode, session=False, captures=None):
         cmd.extend(("--captures", str(captures)))
     # The link goes through the pipe. It must not appear in command lines or logs.
     with subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                          stderr=subprocess.DEVNULL, text=True) as p:
+                          stderr=subprocess.STDOUT, text=True) as p:
+        page = BrowserLog(p, log)
         try:
-            send(p, url)
-            yield p
+            send(page, url)
+            yield page
         finally:
             if sys.exc_info()[0] is not None and p.poll() is None:
                 p.terminate()
@@ -74,15 +77,18 @@ def browser_page(url, project, mode, session=False, captures=None):
             except BrokenPipeError:
                 pass
             p.wait()
+            page.reader.join()
             if p.returncode != 0 and sys.exc_info()[0] is None:
                 raise Fail(f"the browser verifier failed ({project}/{mode}, exit {p.returncode})")
 
 
-def page_result(p, project, mode):
-    try:
-        result = json.loads(p.stdout.readline())
-    except json.JSONDecodeError:
-        raise Fail(f"the browser verifier gave no result ({project}/{mode}, exit {p.poll()})") from None
+def page_result(page, project, mode, waits=None):
+    """The next result of the page. Without `waits` the caller watches the app and the run itself."""
+    what = f"the result of the browser page ({project}/{mode})"
+    if waits:
+        result = waits.until(what, lambda: page.next_result(Fail), seen=page.seen)
+    else:
+        result = page.wait_for(what, lambda: page.next_result(Fail), Fail)
     if result.get("error"):
         raise Fail(f"{project}/{mode}: {result['error']}; state {result.get('state')}; console {result.get('console')}")
     return result
@@ -116,8 +122,19 @@ def drain_app_log(stderr, log, handoffs, api_outcome, watch_runs=False):
         handoffs.put(None)
 
 
+def handed(handoffs, what):
+    """The next item of `handoffs`. The end of the app log puts None there, thus the end of the app ends the wait."""
+    items = []
+
+    def news():
+        with suppress(Empty):
+            items.append(handoffs.get(timeout=NOTICE_S))
+
+    return wait(what, lambda: items, news, lambda: "app.log has the last step of the UI script")[0]
+
+
 def ui_event(handoffs, action):
-    line = handoffs.get()
+    line = handed(handoffs, action)
     if line is None:
         raise Fail(f"the app closed its log before {action}")
     if line.startswith(b"[ui] stopped") or line == b"[ui] done":
@@ -187,37 +204,6 @@ def check_not_open(got):
     return got
 
 
-class ViewerCheck(gp.Check):
-    def until(self, what, pred, limit=None):
-        # An empty long poll does not decide success or failure.
-        while True:
-            value = pred()
-            if value:
-                return value
-            if self.process.poll() is not None:
-                raise Fail(f"The app exited before {what}")
-            if self.run:
-                run = self.runs().get(self.run)
-                if run and run["state"] in {"failed", "stopped", "exited"}:
-                    raise Fail(f"The run {run['state']} before {what}")
-            batch = self.mcp.body("events_wait", {"cursor": self.cursor})
-            self.cursor = batch.get("cursor", self.cursor)
-            self.events.extend(batch.get("events", []))
-
-    def compiled(self, program, half):
-        """The compiled event of one half of a program. Its refused or stopped event ends the wait as a failure."""
-        def outcome():
-            for e in self.events:
-                if e.get("kind") != "program" or e.get("program") != program:
-                    continue
-                if e.get("change") == "compiled" and e.get("half") == half:
-                    return e
-                if e.get("change") in ("refused", "stopped") and e.get("half") in (half, None):
-                    raise Fail(f"{program} {half} {e['change']}: {e.get('code')} {e.get('message')}")
-            return None
-        return self.until(f"{program} {half} compiled", outcome)
-
-
 def build(r, c, device):
     r.step("start the MNIST run and pause it")
     r.call("blueprint_new", {"title": "Viewer Check"})
@@ -227,11 +213,11 @@ def build(r, c, device):
     })
     c.run = c.until("a run", lambda: next(iter(c.runs()), None))
     c.until("the run is running and attached",
-            lambda: (lambda x: x and x["state"] == "running" and x.get("attached"))(c.runs().get(c.run)))
+            lambda: (lambda x: x and x["state"] == "running" and x.get("attached"))(c.runs().get(c.run)), trains=True)
     c.pids.update(gp.pids_of(c.ws / d.SCRIPT))
-    c.until("the first step of the run", lambda: r.run_step(c.run) >= 1)
+    c.until("the first step of the run", lambda: r.run_step(c.run) >= 1, trains=True)
     r.call("run_pause", {"op": "pause", "run": c.run})
-    c.until("the run paused", lambda: (c.runs().get(c.run) or {}).get("state") == "paused")
+    c.until("the run paused", lambda: (c.runs().get(c.run) or {}).get("state") == "paused", trains=True)
 
     r.step("a workspace piece and an inline piece in two scene panels, saved")
     ring = d.piece_args(d.PIECES_DIR / "digit_ring")
@@ -263,7 +249,8 @@ def build(r, c, device):
     r.call("run_pause", {"op": "resume", "run": c.run})
     for prog in ("digit_bars", "confusion_view"):
         for half in ("derive", "draw"):
-            c.compiled(prog, half)
+            c.event(f"{prog} {half} compiled",
+                    {"kind": "program", "program": prog, "change": "compiled", "half": half})
     c.until("a metrics version", lambda: (lambda b: b if b.get("count") == 10 else None)(r.read("metrics", 10)))
     return saved.get("id", "viewer_check")
 
@@ -340,8 +327,7 @@ def run(a):
         mcp = gp.Mcp([a.mcp, "--api-file", str(api_file)], env)
         procs.append(mcp.p)
         mcp.request("server/discover", {})
-        c = ViewerCheck(mcp, ws, work, work / "captures", HERE)
-        c.process = app
+        c = gp.Check(mcp, ws, work, work / "captures", HERE, app)
         r = d.Run(c, approvals, transcript)
         saved_id = build(r, c, device)
         check_renderer((work / "app.log").read_text(errors="replace"), Fail)
@@ -358,19 +344,20 @@ def run(a):
             keep_open = a.session and i == len(projects) - 1
             if a.session:
                 url = open_in_browser(handoffs, gates[i], link_file, saved_id)
-            with browser_page(url, project, "session" if keep_open else "programs", a.session, work) as page:
-                result[project] = check_programs(project, page_result(page, project, "programs"))
+            with browser_page(url, project, "session" if keep_open else "programs",
+                              work / f"browser-{project}.log", a.session, work) as page:
+                result[project] = check_programs(project, page_result(page, project, "programs", c))
                 if keep_open:
                     r.step("the open browser session follows the replacement instrument")
                     tab_gate.touch()
                     wait_for_marker(handoffs, work / "replacement-selected")
                     send(page, "viewer_replacement")
-                    result["replacement"] = page_result(page, project, "replacement")
+                    result["replacement"] = page_result(page, project, "replacement", c)
         if not a.session:
             r.step("a saved dashboard that the app does not have open says so")
             r.call("blueprint_new", {"title": "Elsewhere"})
-            with browser_page(url, projects[0], "not-open") as page:
-                result["not_open"] = check_not_open(page_result(page, projects[0], "not-open"))
+            with browser_page(url, projects[0], "not-open", work / "browser-not-open.log") as page:
+                result["not_open"] = check_not_open(page_result(page, projects[0], "not-open", c))
         return result
     finally:
         transcript.close()

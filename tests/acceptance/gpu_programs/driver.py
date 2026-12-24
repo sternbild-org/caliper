@@ -8,7 +8,7 @@ tensors. The driver waits on events and on published state, never for a fixed ti
 and without the network. Exit code 77 means that Caliper Py found no supported GPU.
 
 usage: driver.py --app <caliper> --mcp <caliper-mcp> --python <python> --work <dir>
-                 [--capture-dir <dir>] [--transcript <file>] [--limit-s 280]
+                 [--capture-dir <dir>] [--transcript <file>]
 """
 import argparse
 import base64
@@ -17,11 +17,9 @@ import importlib.util
 import json
 import os
 import re
-import signal
 import struct
 import subprocess
 import sys
-import time
 import zlib
 from pathlib import Path
 
@@ -33,6 +31,7 @@ from platforms.desktop import AppLog, NoGpu, check_gpu
 
 sys.path.append(str(ROOT / "tests" / "support"))
 from api_start import api_args
+from app_wait import AppWaits
 from process_end import end_processes
 SKIP = 77
 # Shared overhead target helpers. Each call prints the measured share with its target, prints a
@@ -62,6 +61,7 @@ class Mcp:
         self.p = subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                   stderr=subprocess.DEVNULL, text=True, env=env)
         self.n = 0
+        self.last_answer = None   # the newest tool and its answer
 
     def request(self, method, params):
         self.n += 1
@@ -80,7 +80,8 @@ class Mcp:
         r = self.request("tools/call", {"name": tool, "arguments": arguments})
         if "result" not in r:
             raise Fail(f"{tool}: {r}")
-        return command_answer(self.request, r["result"])
+        self.last_answer = tool, command_answer(self.request, r["result"])
+        return self.last_answer[1]
 
     def body(self, tool, arguments):
         r = self.call(tool, arguments)
@@ -172,51 +173,26 @@ def decode_png(data):
     return out.reshape(h, w, bpp)
 
 
-class Check:
+class Check(AppWaits):
     """One run of the transcript: the connection, the event cursor, the captures and the pids seen."""
 
-    def __init__(self, mcp, ws, work, capture_dir, programs_dir):
-        self.mcp = mcp
+    failure = Fail
+    pace_s = 1
+
+    def __init__(self, mcp, ws, work, capture_dir, programs_dir, process=None, app_log=None):
+        super().__init__(mcp, process, app_log)
         self.ws = ws
         self.work = work
         self.capture_dir = Path(capture_dir) if capture_dir else work / "captures"
         self.programs_dir = programs_dir
-        self.cursor = 0
-        self.events = []
         self.pids = set()
         self.images = {}
         self.hashes = {}
         self.result = {}
-        self.run = None
 
     # -- waits on events and on published state -------------------------------------------------------
-    def pace(self, seconds):
-        """Waits for an event, at most the time: the pace of a poll of published state."""
-        b = self.mcp.body("events_wait", {"cursor": self.cursor, "timeout_s": seconds})
-        self.cursor = b.get("cursor", self.cursor)
-        self.events.extend(b.get("events", []))
-
-    def until(self, what, pred, limit=60):
-        end = time.monotonic() + limit
-        while True:
-            v = pred()
-            if v:
-                return v
-            if time.monotonic() > end:
-                raise Fail(f"{what}: not reached within {limit} s")
-            self.pace(1)
-
-    def event(self, what, match, limit=60):
-        """The first event, seen or to come, whose fields hold every key of `match`."""
-        def find():
-            for e in self.events:
-                if all(e.get(k) == v for k, v in match.items()):
-                    return e
-            return None
-        return self.until(what, find, limit)
-
-    def runs(self):
-        return {r["id"]: r for r in self.mcp.body("run_list", {}).get("runs", [])}
+    def read(self, tool, args):
+        return self.mcp.body(tool, args)
 
     def step_of_run(self):
         return self.mcp.body("run_state", {"run": self.run}).get("step") or 0
@@ -237,18 +213,20 @@ class Check:
                 out.append((int(m.group(1)), float(m.group(2))))
         return out
 
-    def loss_after(self, step, count=5, limit=60):
+    def loss_after(self, step, count=5):
         """The first `count` losses that the run printed after `step`, once it printed them."""
-        def enough():
-            got = [x for x in self.losses() if x[0] > step]
-            return got[:count] if len(got) >= count else None
-        return self.until(f"{count} losses after step {step}", enough, limit)
+        seen = {}
 
-    def passes(self, pid, more, limit=60):
+        def enough():
+            got = seen["losses"] = [x for x in self.losses() if x[0] > step]
+            return got[:count] if len(got) >= count else None
+        return self.until(f"{count} losses after step {step}", enough, trains=True, seen=seen)
+
+    def passes(self, pid, more):
         """Waits until the program ran `more` passes after now, so that the app has its newest output."""
         first = (self.status(pid) or {}).get("runs") or 0
         return self.until(f"{more} more passes of {pid}",
-                          lambda: ((self.status(pid) or {}).get("runs") or 0) >= first + more, limit)
+                          lambda: ((self.status(pid) or {}).get("runs") or 0) >= first + more, trains=True)
 
     # -- captures ---------------------------------------------------------------------------------------
     def capture(self, name, panel=None):
@@ -303,17 +281,17 @@ class Check:
             raise Fail(f"intervene_points lacks {w['point']}: {names[:20]}")
         min_step = w.get("min_step", 0)
         if min_step > 0:
-            self.until(f"run reaches step {min_step} before ablation", lambda: self.step_of_run() >= min_step, 90)
+            self.until(f"run reaches step {min_step} before ablation", lambda: self.step_of_run() >= min_step, trains=True)
         base = self.loss_after(self.step_of_run(), 5)
         m.body("intervene_set", {"point": w["point"], "op": "ablate"})
         on = self.event("the ablation applied", {"kind": "run", "change": "intervene", "point": w["point"],
-                                                  "op": "ablate"})
+                                                  "op": "ablate"}, trains=True)
         on_step = on.get("step") or self.step_of_run()
         during = self.loss_after(on_step + 10, 5)
         self.capture(w["capture"])
         m.body("intervene_clear", {"point": w["point"]})
         off = self.event("the ablation cleared", {"kind": "run", "change": "intervene", "point": w["point"],
-                                                   "op": None})
+                                                   "op": None}, trains=True)
         off_step = off.get("step") or self.step_of_run()
         after = self.loss_after(off_step + 30, 5)
         mean = lambda xs: sum(v for _, v in xs) / len(xs)
@@ -360,11 +338,11 @@ class Check:
             self.run = s["wait_attached"]["run"]
             self.until("the run is running and attached",
                        lambda: (lambda r: r and r["state"] == "running" and r.get("attached"))(
-                           self.runs().get(self.run)), 120)
+                           self.runs().get(self.run)), trains=True)
             return
         if "steps_grow" in s:
-            first = self.until("a first step", self.step_of_run, 60)
-            self.until("the step grows", lambda: self.step_of_run() > first, 60)
+            first = self.until("a first step", self.step_of_run, trains=True)
+            self.until("the step grows", lambda: self.step_of_run() > first, trains=True)
             self.result[name] = {"first": first, "later": self.step_of_run()}
             return
         if "record_pids" in s:
@@ -378,22 +356,18 @@ class Check:
             w = s["wait_program"]
             st = self.until(f"{w['id']} is {w['states']}",
                             lambda: (lambda x: x if x and x.get("state") in w["states"] and
-                                     (x.get("runs") or 0) >= w["runs"] else None)(self.status(w["id"])), 90)
+                                     (x.get("runs") or 0) >= w["runs"] else None)(self.status(w["id"])), trains=True)
             self.result[name] = st
             return
         if "wait_event" in s:
-            try:
-                self.result[name] = self.event(name, s["wait_event"], s.get("limit_s", 30))
-            except Fail as e:
-                seen = [ev for ev in self.events if ev.get("kind") == "program"][-8:]
-                raise Fail(f"{e}; the last program events {seen}") from e
+            self.result[name] = self.event(name, s["wait_event"])
             return
         if "wait_draw" in s:
             pid = s["wait_draw"]["id"]
             self.result[name] = self.until(
                 f"the draw half of {pid} runs with a resource version",
                 lambda: (lambda d: d if d.get("state") == "running" and d.get("resource_step") is not None
-                         else None)((self.status(pid) or {}).get("draw") or {}), 60)
+                         else None)((self.status(pid) or {}).get("draw") or {}))
             return
         if "piece_budget" in s:
             # Both halves of an instance inside their budgets: the derive half runs at the shared cadence
@@ -422,13 +396,13 @@ class Check:
             return
         if "wait_catalog" in s:
             self.until(f"{s['wait_catalog']} is in the catalog",
-                       lambda: not m.call("catalog_describe", {"id": s["wait_catalog"]}).get("isError"), 60)
+                       lambda: not m.call("catalog_describe", {"id": s["wait_catalog"]}).get("isError"))
             return
         if "wait_panel_data" in s:
             def has_data():
                 r = m.call("panel_data", {"panel": s["wait_panel_data"]["panel"]})
                 return bool(((r.get("structuredContent") or {}).get("data") or {})) and not r.get("isError")
-            self.until("the image panel has data", has_data, 60)
+            self.until("the image panel has data", has_data)
             return
         if "capture" in s:
             self.capture(s["capture"], s.get("panel"))
@@ -473,7 +447,7 @@ class Check:
                 raise Fail(f"program_create {w['id']} answered an error: {json.dumps(r)[:600]}")
             ev = self.event("the slow program runs at a lower rate",
                             {"kind": "program", "program": w["id"], "change": "warned",
-                             "code": "program.slow_pass"}, 120)
+                             "code": "program.slow_pass"}, trains=True)
             st = self.status(w["id"])
             warning = (st or {}).get("warning") or {}
             if not st or st.get("state") != "running" or st.get("error"):
@@ -484,8 +458,8 @@ class Check:
                 raise Fail(f"the every of {w['id']} did not rise above its every_min: {st}")
             runs, at = st.get("runs") or 0, self.step_of_run()
             self.until("the slow program keeps drawing",
-                       lambda: ((self.status(w["id"]) or {}).get("runs") or 0) > runs, 120)
-            self.until("training goes on", lambda: self.step_of_run() > at + w["steps_after"], 60)
+                       lambda: ((self.status(w["id"]) or {}).get("runs") or 0) > runs, trains=True)
+            self.until("training goes on", lambda: self.step_of_run() > at + w["steps_after"], trains=True)
             stops = [e for e in self.events if e.get("kind") == "program" and e.get("program") == w["id"]
                      and e.get("change") == "stopped"]
             later = self.status(w["id"]) or {}
@@ -510,23 +484,13 @@ class Check:
             if not mem or mem <= 0 or (limit and mem > limit):
                 raise Fail(f"{name}: memory in use {mem!r} against the limit {limit!r}")
             if "share_target" in w:
-                # The measured overhead share settles once the cadence adapts after earlier stops or
-                # slow cycles. The driver waits through the settle_s window for overhead_share to
-                # reach target (0.04, docs/agents/gpu-programs.md:100), with settle_s + 30 as a hang
-                # guard on self.until. It then reports the share through targets.overhead_share,
-                # which warns on a miss and fails only if overhead_share is missing or invalid, and
-                # records the status fields in self.result[name].
-                last, target = {}, w["share_target"]
-                end = time.monotonic() + w.get("settle_s", 90)
-
-                def settled():
-                    last["st"] = self.status(w["id"]) or {}
-                    share = last["st"].get("overhead_share")
-                    return (isinstance(share, (int, float)) and 0 <= share <= target) or time.monotonic() > end
-                self.until(f"the overhead share of {w['id']} reaches its target {target}", settled,
-                           w.get("settle_s", 90) + 30)  # hang guard
-                st = last["st"]
-                failure = targets.overhead_share(w["id"], st.get("overhead_share"), target)
+                # The share comes from the last nine cycles between two passes (docs/agents/gpu-programs.md,
+                # Cadence). The first of these ten passes closes the open cycle, thus the nine cycles all come
+                # after this step. targets.overhead_share warns on a miss and fails only on a missing or
+                # invalid share.
+                self.passes(w["id"], 10)
+                st = self.status(w["id"]) or {}
+                failure = targets.overhead_share(w["id"], st.get("overhead_share"), w["share_target"])
                 if failure:
                     raise Fail(f"{name}: {failure}; last status {json.dumps(st)[:600]}")
             self.result[name] = {k: st.get(k) for k in ("every", "last_pass_ms", "last_cost_ms", "step_ms",
@@ -536,13 +500,11 @@ class Check:
         if "toggle" in s:
             self.toggle(s["toggle"])
             return
-        if "wait_state" in s:
-            w = s["wait_state"]
-            self.until(f"run {w['run']} is {w['states']}",
-                       lambda: (self.runs().get(w["run"]) or {}).get("state") in w["states"], 90)
+        if "wait_exited" in s:
+            self.until_exited(s["wait_exited"])
             return
         if "no_children" in s:
-            self.until("no child process is left", lambda: not [p for p in sorted(self.pids) if alive(p)], 60)
+            self.until("no child process is left", lambda: not [p for p in sorted(self.pids) if alive(p)])
             return
         args = self.with_wgsl(s, dict(s.get("arguments", {})))
         r = m.call(s["tool"], args)
@@ -562,8 +524,6 @@ class Check:
 
 
 def run(a):
-    signal.signal(signal.SIGALRM, lambda *_: (_ for _ in ()).throw(Fail("over the time limit")))
-    signal.alarm(a.limit_s)
     work = Path(a.work).resolve()
     for exe in (a.app, a.mcp):
         if not exe or not Path(exe).exists():
@@ -605,7 +565,7 @@ def run(a):
         mcp = Mcp([a.mcp, "--api-file", str(api_file)], env)
         procs.append(mcp.p)
         mcp.request("server/discover", {})
-        check = Check(mcp, ws, work, a.capture_dir, HERE)
+        check = Check(mcp, ws, work, a.capture_dir, HERE, app, log)
         check.app, check.mcp_path = a.app, a.mcp
         own.update(p.pid for p in procs)   # the app and caliper-mcp end too
         check.result["processes"] = sorted(own)
@@ -641,7 +601,6 @@ def main():
     ap.add_argument("--work", required=True)
     ap.add_argument("--capture-dir")
     ap.add_argument("--transcript", default=str(HERE / "transcript.jsonl"))
-    ap.add_argument("--limit-s", type=int, default=280)
     a = ap.parse_args()
     try:
         res = run(a)

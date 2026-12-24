@@ -7,29 +7,26 @@ script's output, on events and on published state, never for a fixed time. Witho
 without the network. Exit code 77 means that Caliper Py found no supported GPU.
 
 usage: driver.py --app <caliper> --mcp <caliper-mcp> --python <python> --work <dir>
-                 [--capture-dir <dir>] [--transcript <file>] [--limit-s 280]
+                 [--capture-dir <dir>] [--transcript <file>]
 """
 import argparse
 import base64
 import json
 import os
-import queue
 import re
-import signal
 import subprocess
 import sys
-import threading
-import time
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[2]
 sys.path.insert(0, str(HERE.parent))
 from approval import command_answer
-from platforms.desktop import AppLog, MODEL_MODULES, NoGpu, check_gpu
+from platforms.desktop import AppLog, MODEL_MODULES, NoGpu, ProcessLog, check_gpu
 
 sys.path.append(str(ROOT / "tests" / "support"))
 from api_start import api_args, give_link
+from app_wait import AppWaits
 from process_end import end_processes
 SKIP = 77
 META = {"io.modelcontextprotocol/protocolVersion": "2026-07-28",
@@ -49,54 +46,12 @@ class Fail(Exception):
     pass
 
 
-class Lines:
-    """A child's output on a thread: every line kept, and a queue for waits."""
-
-    def __init__(self, stream, path):
-        self.q = queue.Queue()
-        self.lines = []
-        self.path = path
-        self.t = threading.Thread(target=self._pump, args=(stream,), daemon=True)
-        self.t.start()
-
-    def _pump(self, stream):
-        with open(self.path, "w") as f:
-            for raw in stream:
-                line = raw.rstrip("\n")
-                f.write(line + "\n")
-                f.flush()
-                self.lines.append(line)
-                self.q.put(line)
-
-    def wait_for(self, pattern, timeout, alive):
-        """The first line that matches the regular expression, from the lines read so far."""
-        rx = re.compile(pattern)
-        end = time.monotonic() + timeout
-        seen = 0
-        while True:
-            while seen < len(self.lines):
-                m = rx.search(self.lines[seen])
-                seen += 1
-                if m:
-                    return m
-            left = end - time.monotonic()
-            if left <= 0:
-                raise Fail(f"no output line matches {pattern!r}; last lines: {self.lines[-5:]}")
-            if not alive():
-                if seen >= len(self.lines):
-                    raise Fail(f"the process ended before a line matched {pattern!r}: {self.lines[-5:]}")
-                continue
-            try:
-                self.q.get(timeout=min(left, 0.5))
-            except queue.Empty:
-                pass
-
-
 class Mcp:
     def __init__(self, argv, env):
         self.p = subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                   stderr=subprocess.DEVNULL, text=True, env=env)
         self.n = 0
+        self.last_answer = None   # the newest tool and its answer
 
     def request(self, method, params):
         self.n += 1
@@ -115,7 +70,40 @@ class Mcp:
         r = self.request("tools/call", {"name": tool, "arguments": arguments})
         if "result" not in r:
             raise Fail(f"{tool}: {r}")
-        return command_answer(self.request, r["result"])
+        self.last_answer = tool, command_answer(self.request, r["result"])
+        return self.last_answer[1]
+
+
+class Check(AppWaits):
+    """The waits of the driver. The script runs outside the app, thus its process gives the state of the run."""
+
+    failure = Fail
+
+    def __init__(self, mcp, process, app_log, script, script_log):
+        super().__init__(mcp, process, app_log)
+        self.run = "script"
+        self.script = script
+        self.script_log = script_log
+
+    def read(self, tool, args):
+        r = self.mcp.call(tool, args)
+        if r.get("isError"):
+            raise Fail(f"{tool} answered an error: {json.dumps(r)[:600]}")
+        return r.get("structuredContent", {})
+
+    def runs(self):
+        return {self.run: {"state": "running" if self.script.poll() is None else "exited"}}
+
+    def printed(self, pattern):
+        """The first line of the script that matches the regular expression."""
+        seen = {}
+
+        def found():
+            lines = list(self.script_log.lines)
+            seen["last lines of the script"] = lines[-5:]
+            return next((m for line in lines if (m := re.search(pattern, line))), None)
+
+        return self.until(f"a line of the script that matches {pattern!r}", found, seen=seen)
 
 
 def control_link(data, pid):
@@ -127,13 +115,7 @@ def control_link(data, pid):
     raise Fail(f"no stream file names the script {pid}")
 
 
-def matches(event, want):
-    return all(event.get(k) == v for k, v in want.items())
-
-
 def run(a):
-    signal.signal(signal.SIGALRM, lambda *_: (_ for _ in ()).throw(Fail("over the time limit")))
-    signal.alarm(a.limit_s)
     work = Path(a.work).resolve()
     if work.exists():
         subprocess.run(["rm", "-rf", str(work)], check=True)
@@ -167,9 +149,10 @@ def run(a):
             env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
         )
         procs.append(script)
-        sout = Lines(script.stdout, work / "script.log")
+        script_log = ProcessLog(script, work / "script.log")
         # The script writes its stream file before it prints its link.
-        sout.wait_for(r"https?://\S+", 120, lambda: script.poll() is None)
+        script_log.wait_for("the link of the script", lambda: any(
+            re.search(r"https?://\S+", line) for line in script_log.lines), Fail)
 
         app_env = dict(env, CALIPER_TEST_APPROVALS=str(decisions), CALIPER_TEST_UI=UI_SCRIPT)
         app = subprocess.Popen([a.app, "--hidden", "--url", "-", *api_args(work / "api-token")], env=app_env,
@@ -178,11 +161,11 @@ def run(a):
         give_link(app, control_link(work / "data", script.pid))
         log = AppLog(app, work)
         api_file = log.wait_for_api(Fail)
-        sout.wait_for(r"^lr \S+ step \d+$", 120, lambda: script.poll() is None)   # attached and the loop runs
         mcp = Mcp([a.mcp, "--api-file", str(api_file)], env)
         procs.append(mcp.p)
         mcp.request("server/discover", {})
-        cursor = 0
+        check = Check(mcp, app, log, script, script_log)
+        check.printed(r"^lr \S+ step \d+$")   # attached and the loop runs
         for s in steps:
             name = s["step"]
             if "capture" in s:
@@ -198,14 +181,13 @@ def run(a):
                 continue
             if "script_prints" in s:
                 want = s["script_prints"]["lr"]
-                m = sout.wait_for(rf"^lr {want:g} step (\d+)$", 60,
-                                  lambda: script.poll() is None)
+                m = check.printed(rf"^lr {want:g} step (\d+)$")
                 result["lr_at_next_step"] = want
                 result["lr_step"] = int(m.group(1))
                 continue
             args = dict(s.get("arguments", {}))
             if s["tool"] == "events_wait" and "cursor" not in args:
-                args["cursor"] = cursor
+                args["cursor"] = check.cursor
             if "approve" in s:
                 pass   # the decision line is already in the decisions file, read when the card waits
             r = mcp.call(s["tool"], args)
@@ -217,18 +199,8 @@ def run(a):
                     raise Fail(f"{name}: {k} is {body.get(k)!r}, expected {v!r}")
             result.setdefault("ok_steps", []).append(name)
             if s["tool"] == "events_wait":
-                found = None
-                end = time.monotonic() + 60
-                while True:
-                    cursor = body["cursor"]
-                    found = next((e for e in body["events"] if matches(e, s["until"])), None)
-                    if found or time.monotonic() > end:
-                        break
-                    args["cursor"] = cursor
-                    body = mcp.call("events_wait", args).get("structuredContent", {})
-                if not found:
-                    raise Fail(f"{name}: no event matches {s['until']}")
-                result[name] = found
+                # The call of the transcript above is the one that the app holds. The wait reads the events again.
+                result[name] = check.event(name, s["until"])
         if "pick" not in result:
             raise Fail("the transcript gave no pick event")
         for k in ("panel", "entity", "primitive", "index", "row_id", "position"):
@@ -266,7 +238,6 @@ def main():
     ap.add_argument("--work", required=True)
     ap.add_argument("--capture-dir")
     ap.add_argument("--transcript", default=str(HERE / "transcript.jsonl"))
-    ap.add_argument("--limit-s", type=int, default=280)
     a = ap.parse_args()
     try:
         res = run(a)
