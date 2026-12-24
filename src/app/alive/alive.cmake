@@ -78,7 +78,8 @@ if(BUILD_TESTS AND TARGET doctest::doctest)
         add_test(NAME caliper_launch_stages_py
             COMMAND "${_alive_python}" -m pytest "${CMAKE_SOURCE_DIR}/sdk/python/tests/test_load_stages.py" -q
                 -o "cache_dir=${CMAKE_CURRENT_BINARY_DIR}/pytest-cache-launch-stages")
-        set_tests_properties(caliper_launch_stages_py PROPERTIES LABELS "builder" TIMEOUT 0
+        # The conftest.py of these tests asks Torch for Metal, which opens the device.
+        set_tests_properties(caliper_launch_stages_py PROPERTIES LABELS "builder" TIMEOUT 0 RESOURCE_LOCK gpu
             ENVIRONMENT "PYTHONPATH=${CMAKE_SOURCE_DIR}/sdk/python;CALIPER_AGENT_OFFLINE=1")
     endif()
 endif()
