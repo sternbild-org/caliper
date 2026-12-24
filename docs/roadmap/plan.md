@@ -393,7 +393,7 @@ The first group made `builder_graph.cpp` and `cursor.cpp`, but their split is no
 | Input | Read Follows |
 |---|---|
 | `src/runtime/interface_engine/ui_imgui.cpp` | Platform Conditions |
-| `src/runtime/renderer/vulkan_renderer.cpp` | Platform Conditions |
+| `src/runtime/renderer/platform/vulkan_renderer_win.cpp` | Platform Conditions |
 | `src/cli/cli_demo.cpp` | Platform Conditions |
 | `src/protocol/net/ws.cpp` | Platform Conditions |
 | `src/compute/live/live_run.cpp` | Platform Conditions |

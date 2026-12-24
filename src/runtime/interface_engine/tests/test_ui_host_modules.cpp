@@ -2,7 +2,7 @@
 // the functions of the modules in a piece.
 #include "runtime/interface_engine/ui_host_modules.h"
 
-#include "../../../../tests/support/test_env.h"
+#include "../../../../tests/support/scoped_env.h"
 #include "compute/live/audio_gate.h"
 #include "protocol/env_gen.h"
 #include "runtime/interface_engine/ui_vm.h"
