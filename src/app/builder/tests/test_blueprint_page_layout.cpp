@@ -655,7 +655,7 @@ static caliper_builder::TensorData evaluation_reply(char name, int step) {
     return blueprint_test::f32("", "", {1, static_cast<std::int64_t>(data.size())}, data).tensor;
 }
 
-TEST_CASE("blueprint page: Build keeps the ink and the result of Stroke Evidence, and a draft has its own") {
+TEST_CASE("blueprint page: Build keeps the pad and the result of Stroke Evidence") {
     const std::filesystem::path ws = blueprint_test::fresh_dir("page-stroke-build");
     const std::filesystem::path demo = CALIPER_EXAMPLES_DIR "/mnist";
     for (const char* part : {"pieces", "instruments/stroke_evidence"}) {
@@ -681,15 +681,19 @@ TEST_CASE("blueprint page: Build keeps the ink and the result of Stroke Evidence
     while (pen->displayed_id().empty()) pen = draw();
 
     // The square of the pad is at the top of its panel.
-    BlueprintUiDriver driver("drag panel:" + pad + " .4 .2 to panel:" + pad + " .6 .25", "");
-    while (!driver.done() || !driver.released()) {
-        driver.feed(page);
-        driver.begin_draw("blueprint", fixture.app);
-        draw();
-        driver.finish_draw(page, fixture.app, {});
-    }
-    REQUIRE_MESSAGE(driver.error().empty(), driver.error());
-    pen = draw();
+    const std::string stroke = "drag panel:" + pad + " .4 .2 to panel:" + pad + " .6 .25";
+    const auto play = [&](const std::string& step) {
+        BlueprintUiDriver driver(step, "");
+        while (!driver.done() || !driver.released()) {
+            driver.feed(page);
+            driver.begin_draw("blueprint", fixture.app);
+            draw();
+            driver.finish_draw(page, fixture.app, {});
+        }
+        REQUIRE_MESSAGE(driver.error().empty(), driver.error());
+        return draw();
+    };
+    pen = play(stroke);
     const auto revision = pen->revision();
     const auto ink = pen->pixels();
     REQUIRE(*std::max_element(ink.begin(), ink.end()) > 0);
@@ -703,20 +707,30 @@ TEST_CASE("blueprint page: Build keeps the ink and the result of Stroke Evidence
         CHECK(pen->displayed_id() == result);
     }
 
-    // Build draws the draft, whose evaluations have other names. The page still shows the instrument.
-    const std::string text = blueprint_test::read_text((demo / "instruments/stroke_evidence/stroke_evidence.blueprint.toml").string());
-    blueprint_test::ok(session, "blueprint.new", {{"title", "Draft"}, {"staged", true}});
-    blueprint_test::ok(session, "blueprint.set_text", {{"text", text}, {"staged", true}});
-    do pen = draw();
-    while (!page.stroke_runtime()->stroke_frame(pad));
-    CHECK(pen->bindings.full.catalog != catalog);
-    CHECK(pen->pixels() == std::vector<float>(784));
-    CHECK(pen->displayed_id().empty());
-    page.builder()->set_build_mode(false);
-    pen = draw();
-    CHECK(pen->bindings.full.catalog == catalog);
-    while (pen->displayed_id().empty()) pen = draw();
-    CHECK(pen->displayed_id() == result);
+    SUBCASE("A person draws in Build") {
+        CHECK(play("click ui:" + pad + ":Clear")->pixels() == std::vector<float>(784));
+        const auto drawn = play(stroke)->pixels();
+        CHECK(*std::max_element(drawn.begin(), drawn.end()) > 0);
+        page.builder()->set_build_mode(false);
+        draw();
+        CHECK(draw()->pixels() == drawn);
+    }
+    SUBCASE("A draft has its own ink and result") {
+        // Build draws the draft, whose evaluations have other names. The page still shows the instrument.
+        const std::string text = blueprint_test::read_text((demo / "instruments/stroke_evidence/stroke_evidence.blueprint.toml").string());
+        blueprint_test::ok(session, "blueprint.new", {{"title", "Draft"}, {"staged", true}});
+        blueprint_test::ok(session, "blueprint.set_text", {{"text", text}, {"staged", true}});
+        do pen = draw();
+        while (!page.stroke_runtime()->stroke_frame(pad));
+        CHECK(pen->bindings.full.catalog != catalog);
+        CHECK(pen->pixels() == std::vector<float>(784));
+        CHECK(pen->displayed_id().empty());
+        page.builder()->set_build_mode(false);
+        pen = draw();
+        CHECK(pen->bindings.full.catalog == catalog);
+        while (pen->displayed_id().empty()) pen = draw();
+        CHECK(pen->displayed_id() == result);
+    }
     set_program_workspace({});
 }
 
