@@ -11,6 +11,9 @@
 #include <core/session/session.h>
 
 #include "core/session/tests/helpers.h"
+#include "../../../../tests/support/gfx/example_pieces.h"   // a piece with a published resource
+
+#include <compute/programs/pieces.h>
 
 using namespace caliper_builder;
 using namespace session_test;
@@ -56,6 +59,12 @@ id = "world"
 primitive = "scene"
 bind = { scene = "live:model" }
 )toml";
+
+blueprint::Blueprint parsed(const std::string& text) {
+    blueprint::ParseResult result = blueprint::parse_toml(text);
+    REQUIRE_MESSAGE(result.ok(), text);
+    return std::move(result.blueprint);
+}
 
 // A host whose offscreen check finds no fault, thus a staged edit appears.
 class CheckHost : public SessionHost {
@@ -358,6 +367,40 @@ TEST_CASE("instrument state: the window and a staged draft each read the cursor 
     CHECK(p.s->history().cursor().step == 2);
     CHECK(p.s->open_history().cursor().step == 7);
     CHECK(ok(*p.s, "cursor.step", {{"count", 1}})["cursor"]["step"] == 3);
+}
+
+TEST_CASE("instrument state: program.read takes its default step from the open draft and not from the window") {
+    Project p("instrument-state-program-read");
+    p.save("deep", with_source(kDash, "act", "live:act", 16));
+    for (int step = 1; step <= 10; ++step) p.s->history().append_view("live:act", step, one_value(float(step)));
+    blueprint::Blueprint draft = parsed(with_source(kOther, "act", "live:act", 4));
+    blueprint::Piece piece = caliper_test_pieces::ring_arcs();
+    piece.hash = programs::piece_hash(piece);
+    draft.pieces.push_back(piece);
+    blueprint::Program program;
+    program.id = "tower";
+    program.panel = "world";
+    blueprint::PieceRef pin;
+    pin.name = piece.name;
+    pin.version = piece.version;
+    pin.hash = piece.hash;
+    pin.from = blueprint::PieceFrom::inline_piece;
+    program.piece = pin;
+    draft.programs.push_back(program);
+    ok(*p.s, "blueprint.new", {{"title", "Draft"}, {"staged", true}});
+    ok(*p.s, "blueprint.set_text", {{"text", blueprint::to_toml(draft)}});
+    for (int step = 7; step <= 10; ++step) {
+        ResourceVersion v;
+        v.step = step;
+        v.count = 1;
+        v.stride = 24;
+        v.bytes = std::make_shared<std::vector<std::uint8_t>>(24);
+        p.s->history().append_resource("tower", "arcs", 4, {}, v);
+    }
+    // The window holds step 2. The draft keeps the steps from 7.
+    ok(*p.s, "cursor.set", {{"step", 2}});
+    CHECK(ok(*p.s, "cursor.get")["cursor"]["step"] == 2);
+    CHECK(ok(*p.s, "program.read", {{"id", "tower"}, {"resource", "arcs"}})["step"] == 7);
 }
 
 TEST_CASE("instrument state: the window has the values and the sources of a staged draft that a check shows") {
