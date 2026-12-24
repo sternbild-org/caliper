@@ -11,6 +11,7 @@
 #include <atomic>
 #include <chrono>
 #include <future>
+#include <mutex>
 #include <regex>
 #include <thread>
 
@@ -357,18 +358,30 @@ TEST_CASE("events: a close on another thread keeps the session end that the owne
 
 TEST_CASE("events: wait_for_events holds at most kMaxEventWaits calls and answers one more at once") {
     auto s = open_session(fresh_dir("events-bound") + "/workspace");
-    std::vector<std::future<CommandResult>> held;
     s->queue().start_headless();
-    for (std::size_t i = 0; i < kMaxEventWaits; ++i)
-        held.push_back(std::async(std::launch::async, [&] {
-            return wait_for_events(s->queue(), s->events(), wait_call({{"cursor", 0}, {"follow", true}}));
+
+    // Before the pick, only a full ring can answer a follow request. Any caller can be the one it refuses.
+    std::promise<std::size_t> first;
+    std::once_flag answered;
+    std::vector<std::future<CommandResult>> calls;
+    for (std::size_t i = 0; i <= kMaxEventWaits; ++i)
+        calls.push_back(std::async(std::launch::async, [&, i] {
+            auto reply = wait_for_events(s->queue(), s->events(), wait_call({{"cursor", 0}, {"follow", true}}));
+            std::call_once(answered, [&] { first.set_value(i); });
+            return reply;
         }));
-    while (s->events().waiting() < kMaxEventWaits) std::this_thread::yield();
-    const auto over = wait_for_events(s->queue(), s->events(), wait_call({{"cursor", 0}, {"follow", true}}));
+    const auto refused = first.get_future().get();
+    const auto over = calls[refused].get();
     const auto now = wait_for_events(s->queue(), s->events(), wait_call({{"cursor", 0}, {"timeout_s", 0}}));
     CHECK(s->events().waiting() == kMaxEventWaits);
     s->events().push(make(EventKind::pick));
-    for (auto& f : held) CHECK(f.get().ok);
+    for (std::size_t i = 0; i < calls.size(); ++i) {
+        if (i == refused) continue;
+        const auto reply = calls[i].get();
+        REQUIRE_MESSAGE(reply.ok, reply.error.message);
+        REQUIRE(reply.result().at("events").size() == 1);
+        CHECK(reply.result().at("events").front().at("kind") == "pick");
+    }
     REQUIRE_FALSE(over.ok);
     CHECK(over.error.code == kEventsTooManyWaits);
     CHECK(over.error.where == "timeout_s");
