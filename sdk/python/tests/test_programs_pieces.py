@@ -646,14 +646,16 @@ SURFACE = Path(__file__).resolve().parents[3] / "src/compute/programs/library/pi
 
 @pytest.mark.gpu
 @needs_device
-def test_the_surface_piece_of_the_library_gives_the_rows_of_a_live_weight_and_the_training_continues(attached):
+@pytest.mark.parametrize("params, block", [({}, 1), ({"max_cells": 256, "pool": 1}, 4)], ids=["each cell", "max pool"])
+def test_the_surface_piece_of_the_library_gives_the_rows_of_a_live_weight_and_the_training_continues(
+        attached, params, block):
     model, opt, ctl = attached
     heights = {}
     opt.register_step_pre_hook(
         lambda *_: heights.update({len(heights): (model.lin.weight.detach().clone(), model.lin.weight.grad.clone())}))
     item = P.install_piece("terrain", piece={**PIN, "name": "surface", "from": "library"},
                            manifest=tomllib.loads((SURFACE / "piece.toml").read_text()),
-                           bind={"height": "live:lin.weight", "values": "live:lin.weight.grad"},
+                           bind={"height": "live:lin.weight", "values": "live:lin.weight.grad"}, params=params,
                            derive=(SURFACE / "derive.wgsl").read_text())
     assert item["state"] in ("compiled", "waiting"), item["error"]
     program = P._PROGS["terrain"]
@@ -666,12 +668,13 @@ def test_the_surface_piece_of_the_library_gives_the_rows_of_a_live_weight_and_th
                     + [(n, "<i4") for n in ("row", "column", "step")] + [("cols", "<u4")])
     frames = _resources(ctl, "cells")
     assert len(frames) == program.runs
+    index = np.arange(0, 64, block) + block // 2     # the middle row or column of each block
     for frame in frames:
-        cells = np.frombuffer(bytes(frame.section(w.SECTION_RESOURCE).data), cell).reshape(64, 64)
-        height, values = heights[frame.meta["step"]]
-        np.testing.assert_array_equal(cells["z"], height.cpu().numpy())
-        np.testing.assert_array_equal(cells["value"], values.cpu().numpy())
-        assert (cells["row"] == np.arange(64)[:, None]).all() and (cells["column"] == np.arange(64)).all()
+        cells = np.frombuffer(bytes(frame.section(w.SECTION_RESOURCE).data), cell).reshape(len(index), len(index))
+        for name, tensor in zip(("z", "value"), heights[frame.meta["step"]], strict=True):
+            pooled = torch.nn.functional.max_pool2d(tensor.cpu()[None], block)[0]
+            np.testing.assert_array_equal(cells[name], pooled.numpy())
+        assert (cells["row"] == index[:, None]).all() and (cells["column"] == index).all()
 
 
 @pytest.mark.gpu
