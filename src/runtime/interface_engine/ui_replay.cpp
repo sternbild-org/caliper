@@ -15,7 +15,6 @@ namespace {
 
 
 enum class Layer { Body, Popup, Tooltip };
-enum class RendererOp { None, Reset, Nearest, Linear };
 
 struct Command {
     ImDrawCmd draw;
@@ -80,22 +79,6 @@ const FrameTextures* find_frame_textures(const ImGuiContext& context) {
     return nullptr;
 }
 
-RendererOp renderer_op(const ImGuiPlatformIO& platform, ImDrawCallback callback) {
-    if (!callback)
-        return RendererOp::None;
-    if (callback == platform.DrawCallback_ResetRenderState
-#ifndef IMGUI_DISABLE_OBSOLETE_FUNCTIONS
-        || callback == ImDrawCallback_ResetRenderState
-#endif
-    )
-        return RendererOp::Reset;
-    if (callback == platform.DrawCallback_SetSamplerNearest)
-        return RendererOp::Nearest;
-    if (callback == platform.DrawCallback_SetSamplerLinear)
-        return RendererOp::Linear;
-    return RendererOp::None;
-}
-
 bool capture_operation(const ImGuiPlatformIO& platform, Command& command) {
     if (!command.draw.UserCallback)
         return true;
@@ -121,10 +104,6 @@ ImDrawCallback replay_operation(const ImGuiPlatformIO& platform, RendererOp op) 
 }
 
 }  // namespace
-
-bool sets_renderer_state(ImDrawCallback callback) {
-    return renderer_op(ImGui::GetPlatformIO(), callback) != RendererOp::None;
-}
 
 struct UiPieceReplayData {
     std::weak_ptr<Destination> destination;
