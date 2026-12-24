@@ -27,8 +27,24 @@ struct UiReplayCapture {
     std::vector<const ImDrawList*> controls;
 };
 
-// Whether a draw callback only sets the state of the renderer, such as the filter of the next images.
-bool sets_renderer_state(ImDrawCallback callback);
+// The draw callbacks that only set the state of the renderer, such as the filter of the next images.
+// An app without the builder does not link the interface engine, but its page capture needs this table.
+enum class RendererOp { None, Reset, Nearest, Linear };
+inline RendererOp renderer_op(const ImGuiPlatformIO& platform, ImDrawCallback callback) {
+    if (!callback)
+        return RendererOp::None;
+    if (callback == platform.DrawCallback_ResetRenderState
+#ifndef IMGUI_DISABLE_OBSOLETE_FUNCTIONS
+        || callback == ImDrawCallback_ResetRenderState
+#endif
+    )
+        return RendererOp::Reset;
+    if (callback == platform.DrawCallback_SetSamplerNearest)
+        return RendererOp::Nearest;
+    if (callback == platform.DrawCallback_SetSamplerLinear)
+        return RendererOp::Linear;
+    return RendererOp::None;
+}
 
 class UiPieceReplay {
 public:
