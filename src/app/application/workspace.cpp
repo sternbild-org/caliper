@@ -272,6 +272,12 @@ void CaliperApp::configure_workspace_session(caliper_host::AppSession::Options s
     h.instruments_json = [this] { return listed_instruments_json(); };
     h.launch = [this](const std::string& id, const caliper_api::CommandSource& source) { return launch_by_id(id, source); };
     h.started_library = [this](const std::string& id) { return started_library(id); };
+#if CALIPER_WITH_BUILDER
+    h.shipped_run = [this](const std::string& script, const std::vector<std::string>& args) {
+        return active_demo_ && !stream_demo_ &&
+               caliper_host::is_shipped_run(*active_demo_, workspace_dir_, script, args);
+    };
+#endif
     if (!renderer_->window_capture_supported())
         h.capture_unavailable = caliper_host::WindowCaptures::unsupported(renderer_->name());
     h.request_capture = [this](caliper_api::CaptureContent content) {

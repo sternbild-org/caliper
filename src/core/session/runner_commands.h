@@ -193,8 +193,9 @@ struct RunStartRequest {
     std::vector<std::string> args;
     nlohmann::json params = nlohmann::json::object();
     std::string id;              // empty: the runner chooses one from the script's name
-    // The app's own start of a script that it shipped, unchanged: the runner then picks the interpreter without
-    // the workspace and keeps the workspace off the import path. Commands never set it.
+    // The start of a script that the app shipped, unchanged: the runner then picks the interpreter without the
+    // workspace and keeps the workspace off the import path. The press in the app window sets it, and so does the
+    // press in the browser page of the person after the card (SessionHost::shipped_run()). No other command sets it.
     bool shipped = false;
     // The interpreter named on the review card when run.start went through approval; empty for
     // unreviewed internal, shipped, or Allow all starts. When set, ModelRunner::start() refuses
@@ -265,8 +266,11 @@ public:
         return {};
     }
     // The interpreter that a start would use now, the one choice that start() itself makes, so that a card
-    // never names another interpreter than the one that runs.
-    virtual RunInterpreter interpreter() { return {}; }
+    // never names another interpreter than the one that runs. `shipped` is RunStartRequest::shipped.
+    virtual RunInterpreter interpreter(bool shipped) {
+        (void)shipped;
+        return {};
+    }
 };
 
 // The handler of run.list, run.start, run.fork, run.stop and run.logs, by the

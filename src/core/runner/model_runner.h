@@ -83,7 +83,7 @@ public:
     caliper_builder::Error logs(const std::string& run, int lines, std::vector<std::string>* out) override;
     caliper_builder::RunControl* control_of(const std::string& run, caliper_builder::Error* error) override;
     std::vector<caliper_builder::InterventionPoint> intervention_points(const std::string& run) override;
-    caliper_builder::RunInterpreter interpreter() override;
+    caliper_builder::RunInterpreter interpreter(bool shipped) override;
 
     // Frame thread, once per frame: whether the app is attached and the
     // stream link it shows ("" for none, or for a session that is not a

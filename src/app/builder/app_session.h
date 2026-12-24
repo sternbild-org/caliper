@@ -245,6 +245,9 @@ public:
         // when it starts no code (SessionHost::started_library()). Without this
         // hook each launch of an agent needs a card.
         std::function<std::optional<std::string>(const std::string& id)> started_library;
+        // Whether a run start is the run of the open demo that the app shipped, unchanged
+        // (SessionHost::shipped_run()). Without this hook no start is.
+        std::function<bool(const std::string& script, const std::vector<std::string>& args)> shipped_run;
         std::function<bool(const std::string& id)> stop_instrument;
         // "" when the app can read its frame back; otherwise why it cannot,
         // which capture.frame answers as capture.unavailable.

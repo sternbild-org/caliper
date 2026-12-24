@@ -2533,7 +2533,7 @@ TEST_CASE("runner: the interpreter that a card names is the one that the start r
     {
         cr::ModelRunner runner(options);
         struct Guard { cr::ModelRunner& runner; ~Guard() { runner.shutdown(); } } guard{runner};
-        CHECK(runner.interpreter().path == chosen.path);   // the runner's own answer is the same choice
+        CHECK(runner.interpreter(false).path == chosen.path);   // the runner's own answer is the same choice
         cb::RunStartRequest request = w.start({});
         request.id = "named";
         request.reviewed_interpreter = chosen;

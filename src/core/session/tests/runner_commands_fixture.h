@@ -60,7 +60,8 @@ struct FakeRunner final : ModelRunner {
     std::vector<InterventionPoint> points;   // what intervention_points() lists for every run
     std::vector<std::string> points_asked;
     RunInterpreter interp;
-    RunInterpreter interpreter() override { return interp; }
+    RunInterpreter shipped_interp;   // of a start of the app's own script
+    RunInterpreter interpreter(bool shipped) override { return shipped ? shipped_interp : interp; }
 
     std::vector<RunEntry> list() override { return runs; }
     Error start(const RunStartRequest& r, RunEntry* out) override {

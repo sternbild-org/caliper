@@ -564,7 +564,7 @@ struct StartRecorder final : caliper_builder::ModelRunner {
     std::vector<caliper_builder::RunStartRequest> starts;
     std::vector<caliper_builder::RunForkRequest> forks;
     caliper_builder::RunInterpreter interp;
-    caliper_builder::RunInterpreter interpreter() override {
+    caliper_builder::RunInterpreter interpreter(bool) override {
         std::lock_guard<std::mutex> g(mu);
         return interp;
     }
