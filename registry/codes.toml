@@ -746,10 +746,10 @@ copies = [
 
 [entries."agent.retries_exhausted"]
 summary = "Caliper AI exhausts the retry budget after repeated transient provider failures."
-source = "sdk/python/caliper/agent/loop.py"
+source = "sdk/python/caliper/agent/_model_request.py"
 status = "active"
 copies = [
-    { file = "sdk/python/caliper/agent/loop.py", pattern = '\bAGENT_RETRIES_EXHAUSTED\b' },
+    { file = "sdk/python/caliper/agent/_model_request.py", pattern = '\bAGENT_RETRIES_EXHAUSTED\b' },
 ]
 
 [entries."agent.stream_interrupted"]

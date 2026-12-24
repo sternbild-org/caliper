@@ -9,8 +9,8 @@ from pydantic_ai import RetryModelRequest
 from pydantic_ai.exceptions import ModelHTTPError
 
 from caliper._codes_gen import AGENT_BAD_REQUEST
+from caliper.agent._model_request import ModelRequest
 from caliper.agent._session_state import SessionState
-from caliper.agent.loop import ModelRequest
 from caliper.agent.provider import AgentError, Settings
 
 

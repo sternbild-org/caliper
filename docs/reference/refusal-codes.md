@@ -117,7 +117,7 @@ Codes under `agent.*` originate from `sdk/python/caliper/agent/loop.py`.
 | `agent.offline` | `sdk/python/caliper/agent/offline.py` | Caliper AI runs in offline mode and refuses network model or probe calls. |
 | `agent.out_of_scope` | `sdk/python/caliper/agent/loop.py` | Caliper AI refuses a command outside the active widget session tool scope. |
 | `agent.request_too_large` | `sdk/python/caliper/agent/_provider_errors.py` | The model provider rejects the Caliper AI request payload with HTTP 413. |
-| `agent.retries_exhausted` | `sdk/python/caliper/agent/loop.py` | Caliper AI exhausts the retry budget after repeated transient provider failures. |
+| `agent.retries_exhausted` | `sdk/python/caliper/agent/_model_request.py` | Caliper AI exhausts the retry budget after repeated transient provider failures. |
 | `agent.stream_interrupted` | `sdk/python/caliper/agent/loop.py` | The upstream model response stream closes before Caliper AI receives a complete reply. |
 
 ### Annotation Commands
