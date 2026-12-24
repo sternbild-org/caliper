@@ -953,8 +953,6 @@ std::shared_ptr<const EvaluationFrame> Session::Impl::evaluations_of(const PageR
     if (!next) return nullptr;
     next->page = page.frame;
     next->epoch = history.epoch();
-    for (const auto& [key, version] : values.version_snapshot())
-        if (key.kind == InputKey::Kind::state) next->state_versions.emplace(key.id, version);
     return next;
 }
 

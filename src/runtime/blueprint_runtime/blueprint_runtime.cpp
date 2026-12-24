@@ -5270,9 +5270,10 @@ void BlueprintRuntime::draw(const ImRect& area, const BlueprintLook& L) {
                     if (linked && pen->bindings.programs.at(panel_id) == prog->id) {
                         auto& place = placements[panel_id];
                         place.current = pen->current;
-                        place.intake = [this, pen, stamp = input.states.value("stamp_digit", -1)](
-                                           const auto& frame, auto& result) {
-                            pen->intake(frame, result, stamp, values_);
+                        place.intake = [this, pen, stamp = input.states.value("stamp_digit", -1),
+                                        target = input.states.value("target_class", -1)](const auto& frame, auto& result) {
+                            // A page with no store compares with the value that its window has in this draw.
+                            pen->intake(frame, result, stamp, values_, values_ ? std::nullopt : std::optional(target));
                         };
                         place.controls = [this, pen](auto& frame, const auto* visible) {
                             pen->prepare(frame, true, values_);

@@ -1354,6 +1354,45 @@ TEST_CASE("Stroke Evidence accepts integral controls once and keeps viewer actio
     CHECK(pen.writes.empty());
 }
 
+TEST_CASE("Stroke Evidence compares a target class with the value that its window asked for") {
+    Pen p;
+    auto& pen = p.control.emplace(p.group, [](cb::EvaluationChange) {});
+    auto page = std::make_shared<cb::PageFrame>();
+    page->run = p.history.run();
+    page->cursor = p.history.cursor();
+    page->states = {{"target_class", -1}};
+    auto frame = std::make_shared<cb::EvaluationFrame>();
+    frame->page = page;
+    frame->epoch = p.history.epoch();
+    for (const auto& name : {p.group.full.catalog, p.group.scores.catalog})
+        frame->lanes[name].history = cb::AcceptedEvaluations::snapshot(p.history, name);
+    pen.bind(frame);
+    p.begin();
+    std::shared_ptr<cb::EvaluationFrame> arrives;
+    // A press on `value` in a picture that shows the target `shown`. The window has the target `now`.
+    const auto press = [&](int shown, int now, int value) {
+        auto input = p.input(p.group.evidence);
+        input.states["target_class"] = shown;
+        UiPanelDrawOutput out;
+        out.state_writes = {{"target_class", value}};
+        if (arrives) pen.bind(arrives);
+        pen.intake(input, out, -1, nullptr, now);
+        return !std::exchange(pen.writes, {}).empty();
+    };
+    CHECK(press(-1, -1, 3));
+    // The command of the first press waits, thus the published frame still has the value -1.
+    CHECK(press(3, 3, 5));
+    // The picture is older than the first press.
+    CHECK_FALSE(press(-1, 3, 5));
+    // The frame with the first press arrives between the draw of the picture and the intake of the second press.
+    auto next = std::make_shared<cb::EvaluationFrame>(*frame);
+    auto later = std::make_shared<cb::PageFrame>(*page);
+    later->states["target_class"] = 3;
+    next->page = later;
+    arrives = next;
+    CHECK(press(3, 3, 5));
+}
+
 TEST_CASE("Stroke Evidence stops the progress bar when only the stopped panel needs scores") {
     Pen p;
     auto& pen = *p.control;
