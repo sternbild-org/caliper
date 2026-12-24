@@ -126,12 +126,6 @@ Error check_command_descriptor(const CommandDescriptor& d) {
     return {};
 }
 
-json job_receipt_schema() {
-    // IDs start above zero because zero means there is no job to follow.
-    return json::parse(R"json({"type":"object","additionalProperties":false,"required":["job"],
-        "properties":{"job":{"type":"integer","minimum":1,"description":"Positive ID of the accepted job. Use this ID to follow its events."}}})json");
-}
-
 json command_descriptor_to_json(const CommandDescriptor& d) {
     json out{{"name", d.name},
                 {"brief", d.brief},
