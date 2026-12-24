@@ -341,12 +341,6 @@ def drive(args: argparse.Namespace) -> dict:
     transcript = (work / "transcript.jsonl").open("w", encoding="utf-8")
     suite_deadline = float("inf") if args.browser else time.monotonic() + args.limit_s
 
-    def remaining_s(what: str) -> float:
-        rem = suite_deadline - time.monotonic()
-        if rem <= 0:
-            raise Fail(f"exceeded suite budget ({args.limit_s:g} s) before {what}")
-        return rem
-
     def read_browser(browser, mode):
         def read():
             try:
@@ -386,7 +380,7 @@ def drive(args: argparse.Namespace) -> dict:
             check_renderer(app_log.read_text(errors="replace"), Fail)
             mcp = McpClient([str(mcp_exe), "--api-file", str(api_file)], app_env)
             mcp.request("initialize", {})
-            s = AgentSession(mcp, approvals, transcript)
+            s = AgentSession(mcp, approvals, transcript, app)
             first = browser_run_events(s, "mnist-1", handoffs)
             (work / "run1_finished").touch()
             url = viewer.open_in_browser(handoffs, browser_gate, browser_link, "class_separation")
@@ -432,15 +426,14 @@ def drive(args: argparse.Namespace) -> dict:
 
         mcp = McpClient([str(mcp_exe), "--api-file", str(api_file)], app_env)
         mcp.request("initialize", {})
-        s = AgentSession(mcp, approvals, transcript)
+        s = AgentSession(mcp, approvals, transcript, app)
 
         # 1. Run 1 live (running): Run Again must be absent.
         run1 = s.until(
             "mnist-1 running",
             lambda: native_running_run(s, launch_log),
-            limit=remaining_s("mnist-1 running"),
         )
-        rid1 = run1["id"]
+        s.run = rid1 = run1["id"]
         if rid1 != "mnist-1":
             raise Fail(f"expected first built-in demo run id 'mnist-1', got {rid1!r}")
         pids.update(pids_of(demo_ws / "mnist.py"))
@@ -449,8 +442,7 @@ def drive(args: argparse.Namespace) -> dict:
 
         # 2. Run 1 paused: Run Again must stay absent.
         s.call("run_pause", {"op": "pause", "run": rid1})
-        s.until("mnist-1 paused", lambda: s.runs().get(rid1, {}).get("state") == "paused",
-                limit=remaining_s("mnist-1 paused"))
+        s.until("mnist-1 paused", lambda: s.runs().get(rid1, {}).get("state") == "paused", trains=True)
         (work / "run1_paused").touch()
         wait_marker(work / "run1_paused_checked", app, app_log, "run1_paused_checked", suite_deadline)
 
@@ -461,7 +453,6 @@ def drive(args: argparse.Namespace) -> dict:
             lambda: (lambda r: r if r and r.get("state") == "finished" and r.get("step") == DEMO_STEPS else None)(
                 s.runs().get(rid1)
             ),
-            limit=remaining_s("mnist-1 finished"),
         )
         s.until(
             f"class_separation ready at step {DEMO_STEPS}",
@@ -469,18 +460,17 @@ def drive(args: argparse.Namespace) -> dict:
                 not ((s.call("panel_data", {"panel": p}).get("data") or {}).get("loading"))
                 for p in ("class_projection", "digit_inspector")
             ),
-            limit=remaining_s("class_separation ready"),
         )
         (work / "run1_finished").touch()
         wait_marker(work / "run_again_clicked", app, app_log, "run_again_clicked", suite_deadline, launch_log=launch_log)
 
         # 4. Run 2 starts from step 0, hides Run Again, preserves mnist-1, and becomes the followed run.
+        s.run = None
         run2 = s.until(
             "mnist-2 running and attached",
             lambda: native_running_run(s, launch_log, rid1),
-            limit=remaining_s("mnist-2 running"),
         )
-        rid2 = run2["id"]
+        s.run = rid2 = run2["id"]
         if rid2 != "mnist-2":
             raise Fail(f"expected second built-in demo run id 'mnist-2', got {rid2!r}")
         pids.update(pids_of(demo_ws / "mnist.py"))
@@ -503,8 +493,7 @@ def drive(args: argparse.Namespace) -> dict:
                     return None
             return cursor_reply
 
-        run2_cursor = s.until("instrument following mnist-2 from step 0", run2_followed,
-                              limit=remaining_s("instrument following mnist-2"))
+        run2_cursor = s.until("instrument following mnist-2 from step 0", run2_followed, trains=True)
         run2_step_observed = run2_cursor["cursor"]["step"]
         if run2_step_observed >= DEMO_STEPS:
             raise Fail(f"expected instrument cursor on mnist-2 below step {DEMO_STEPS}, got {run2_cursor}")

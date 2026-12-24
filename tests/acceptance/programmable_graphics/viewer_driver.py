@@ -185,37 +185,6 @@ def check_not_open(got):
     return got
 
 
-class ViewerCheck(gp.Check):
-    def until(self, what, pred, limit=None):
-        # An empty long poll does not decide success or failure.
-        while True:
-            value = pred()
-            if value:
-                return value
-            if self.process.poll() is not None:
-                raise Fail(f"The app exited before {what}")
-            if self.run:
-                run = self.runs().get(self.run)
-                if run and run["state"] in {"failed", "stopped", "exited"}:
-                    raise Fail(f"The run {run['state']} before {what}")
-            batch = self.mcp.body("events_wait", {"cursor": self.cursor})
-            self.cursor = batch.get("cursor", self.cursor)
-            self.events.extend(batch.get("events", []))
-
-    def compiled(self, program, half):
-        """The compiled event of one half of a program. Its refused or stopped event ends the wait as a failure."""
-        def outcome():
-            for e in self.events:
-                if e.get("kind") != "program" or e.get("program") != program:
-                    continue
-                if e.get("change") == "compiled" and e.get("half") == half:
-                    return e
-                if e.get("change") in ("refused", "stopped") and e.get("half") in (half, None):
-                    raise Fail(f"{program} {half} {e['change']}: {e.get('code')} {e.get('message')}")
-            return None
-        return self.until(f"{program} {half} compiled", outcome)
-
-
 def build(r, c, device):
     r.step("start the MNIST run and pause it")
     r.call("blueprint_new", {"title": "Viewer Check"})
@@ -225,11 +194,11 @@ def build(r, c, device):
     })
     c.run = c.until("a run", lambda: next(iter(c.runs()), None))
     c.until("the run is running and attached",
-            lambda: (lambda x: x and x["state"] == "running" and x.get("attached"))(c.runs().get(c.run)))
+            lambda: (lambda x: x and x["state"] == "running" and x.get("attached"))(c.runs().get(c.run)), trains=True)
     c.pids.update(gp.pids_of(c.ws / d.SCRIPT))
-    c.until("the first step of the run", lambda: r.run_step(c.run) >= 1)
+    c.until("the first step of the run", lambda: r.run_step(c.run) >= 1, trains=True)
     r.call("run_pause", {"op": "pause", "run": c.run})
-    c.until("the run paused", lambda: (c.runs().get(c.run) or {}).get("state") == "paused")
+    c.until("the run paused", lambda: (c.runs().get(c.run) or {}).get("state") == "paused", trains=True)
 
     r.step("a workspace piece and an inline piece in two scene panels, saved")
     ring = d.piece_args(d.PIECES_DIR / "digit_ring")
@@ -261,7 +230,8 @@ def build(r, c, device):
     r.call("run_pause", {"op": "resume", "run": c.run})
     for prog in ("digit_bars", "confusion_view"):
         for half in ("derive", "draw"):
-            c.compiled(prog, half)
+            c.event(f"{prog} {half} compiled",
+                    {"kind": "program", "program": prog, "change": "compiled", "half": half})
     c.until("a metrics version", lambda: (lambda b: b if b.get("count") == 10 else None)(r.read("metrics", 10)))
     return saved.get("id", "viewer_check")
 
@@ -338,8 +308,7 @@ def run(a):
         mcp = gp.Mcp([a.mcp, "--api-file", str(api_file)], env)
         procs.append(mcp.p)
         mcp.request("server/discover", {})
-        c = ViewerCheck(mcp, ws, work, work / "captures", HERE)
-        c.process = app
+        c = gp.Check(mcp, ws, work, work / "captures", HERE, app)
         r = d.Run(c, approvals, transcript)
         saved_id = build(r, c, device)
         check_renderer((work / "app.log").read_text(errors="replace"), Fail)

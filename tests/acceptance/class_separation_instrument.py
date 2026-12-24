@@ -49,6 +49,7 @@ from mnist_exemplars import decode_values
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 sys.path.append(str(ROOT / "tests" / "support"))
+from app_wait import AppWaits
 from process_end import end_processes
 if str(ROOT / "sdk" / "python") not in sys.path:
     sys.path.insert(0, str(ROOT / "sdk" / "python"))
@@ -262,6 +263,7 @@ class McpClient:
             stderr=subprocess.DEVNULL, text=True, env=env,
         )
         self.n = 0
+        self.last_answer: tuple[str, dict] | None = None   # the newest tool and its answer
 
     def request(self, method: str, params: dict) -> dict:
         self.n += 1
@@ -281,7 +283,9 @@ class McpClient:
         r = self.request("tools/call", {"name": tool, "arguments": arguments})
         if "result" not in r:
             raise Fail(f"{tool}: {r}")
-        return command_answer(self.request, r["result"])
+        answer = command_answer(self.request, r["result"])
+        self.last_answer = tool, answer
+        return answer
 
     def close(self) -> None:
         if self.p.stdin is not None:
@@ -296,12 +300,14 @@ class McpClient:
                 pass
 
 
-class AgentSession:
-    def __init__(self, mcp: McpClient, approvals: Path, transcript):
-        self.mcp = mcp
+class AgentSession(AppWaits):
+    failure = Fail
+    pace_s = 0.2
+
+    def __init__(self, mcp: McpClient, approvals: Path, transcript, process=None):
+        super().__init__(mcp, process)
         self.approvals = approvals
         self.transcript = transcript
-        self.cursor = 0
 
     def call_raw(self, tool: str, args: dict | None = None, *, allow_error: bool = False) -> dict:
         args = args or {}
@@ -321,22 +327,8 @@ class AgentSession:
         r = self.call_raw(tool, args, allow_error=allow_error)
         return r.get("structuredContent", {}) if not r.get("isError") else r
 
-    def pace(self, seconds: float = 0.2) -> None:
-        b = self.call("events_wait", {"cursor": self.cursor, "timeout_s": seconds})
-        self.cursor = b.get("cursor", self.cursor)
-
-    def until(self, what: str, pred, limit: float = 90.0):
-        end = time.monotonic() + limit
-        while True:
-            val = pred()
-            if val:
-                return val
-            if time.monotonic() > end:
-                raise Fail(f"{what}: timed out after {limit:.0f} s")
-            self.pace(0.2)
-
-    def runs(self) -> dict[str, dict]:
-        return {r["id"]: r for r in self.call("run_list", {}).get("runs", [])}
+    def read(self, tool: str, args: dict) -> dict:
+        return self.call(tool, args)
 
     def run_step(self, run_id: str) -> int:
         return int(self.call("run_state", {"run": run_id}).get("step") or 0)
@@ -621,7 +613,7 @@ def drive(args) -> dict:
         mcp = McpClient([mcp_exe, "--api-file", str(api_file)], env)
         procs.append(mcp.p)
         mcp.request("server/discover", {})
-        s = AgentSession(mcp, approvals, transcript)
+        s = AgentSession(mcp, approvals, transcript, app)
 
         # 1. Open Class Separation before the run starts so step zero enters its shipped history.
         opened = s.call("instrument_open", {"id": "class_separation"})
@@ -641,14 +633,13 @@ def drive(args) -> dict:
                 "--data-dir", str(data_dir),
             ],
         })
-        run_id = started["run"]["id"]
+        s.run = run_id = started["run"]["id"]
         pids.update(pids_of(ws / "mnist.py"))
         s.until(
             "MNIST run attached",
             lambda: (lambda r: r and r["state"] in ("running", "exited") and (r.get("attached") or r["state"] == "exited"))(
                 s.runs().get(run_id)
             ),
-            90.0,
         )
         pids.update(pids_of(ws / "mnist.py"))
 
@@ -683,7 +674,7 @@ def drive(args) -> dict:
                 return (cur, p_steps)
             return None
 
-        cur_before, initial_kept_steps = s.until("probe_logits populates StepHistory", history_populated, 90.0)
+        cur_before, initial_kept_steps = s.until("probe_logits populates StepHistory", history_populated, trains=True)
 
         # Pause the run cleanly if still running so scrubbing inspects steady historical steps.
         if s.runs().get(run_id, {}).get("state") == "running":
@@ -691,7 +682,7 @@ def drive(args) -> dict:
             s.until(
                 "MNIST run paused",
                 lambda: s.runs().get(run_id, {}).get("state") in ("paused", "exited"),
-                45.0,
+                trains=True,
             )
 
         check_ui_data(s, {"class_projection": ("logits", "labels"),
@@ -820,18 +811,20 @@ def drive(args) -> dict:
         if stamps != expected:
             raise Fail(f"expected probe snapshots at paused step {paused_step}, got {stamps}")
         (work / "scan-complete").touch()
-        s.until("visible probe slider responds to a click", lambda:
-                s.call("state_get", {"ids": ["probe_digit"]})["states"][0]["value"] > 0)
+
+        def slider_moved():
+            # The script writes no line for the click, thus a line here says that it or the app stopped.
+            if not ui_events.empty():
+                wait_for_ui(app, ui_events, "the click on the probe slider")
+            return s.call("state_get", {"ids": ["probe_digit"]})["states"][0]["value"] > 0
+
+        s.until("visible probe slider responds to a click", slider_moved)
         if s.runs()[run_id]["state"] != "paused" or s.run_step(run_id) != paused_step:
             raise Fail("the run advanced during the paused instrument switch")
 
         if s.runs().get(run_id, {}).get("state") in ("running", "paused"):
             s.call("run_stop", {"run": run_id})
-            s.until(
-                "MNIST run stopped",
-                lambda: s.runs().get(run_id, {}).get("state") in ("stopped", "exited"),
-                45.0,
-            )
+            s.until_exited(run_id)
 
         # The ended stream still serves its last data until the workspace changes.
         before_switch = s.call("catalog_list", {"kind": "live"})["entries"]
@@ -849,12 +842,14 @@ def drive(args) -> dict:
         old_sessions = {origin_of(e).get("session") for e in before_switch} - {None}
         if not old_sessions:
             raise Fail("the old stream's live entries name no session, so a carried entry cannot be told")
-        # The wait ends on the first live entry of the new run, with this script's own bound for a first publication.
+        # The demo gives its first run this ID, and the new workspace has its own event stream.
+        s.run, s.cursor = "mnist-1", 0
+
         def new_stream():
             entries = s.call("catalog_list", {"kind": "live"})["entries"]
             sessions = {origin_of(e).get("session") for e in entries} - {None}
             return (entries, sessions) if sessions else None
-        after, new_sessions = s.until("the new workspace's run published a live entry", new_stream, 90.0)
+        after, new_sessions = s.until("the new workspace's run published a live entry", new_stream)
         carried = [e for e in after if origin_of(e).get("session") in old_sessions]
         if carried:
             raise Fail(f"the new workspace published the previous stream: {carried}")

@@ -29,10 +29,11 @@ def test_api_file_already_exists_when_driver_checks_renderer(tmp_path, monkeypat
     api = tmp_path / "data/api.json"
     api.parent.mkdir()
     api.touch()
-    app = SimpleNamespace(stdout=StringIO(f"[renderer] {renderer}\n[api] Caliper API on loopback\n"))
+    app = SimpleNamespace(stdout=StringIO(f"[renderer] {renderer}\n[api] Caliper API on loopback\n[ui] stopped: no control\n"))
     log = desktop.AppLog(app, tmp_path)
     log.reader.join()
     assert log.wait_for_api(RuntimeError) == api
+    assert log.ui_stopped == "[ui] stopped: no control"
 
 
 @pytest.mark.parametrize("log", ["", "[renderer] unknown"])

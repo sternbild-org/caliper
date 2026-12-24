@@ -69,6 +69,7 @@ class AppLog:
         self.path = work / "app.log"
         self.api_file = work / "data" / "api.json"
         self.started = Event()
+        self.ui_stopped = None   # the line of a UI script that stopped before its end
         self.reader = Thread(target=self._read, args=(app.stdout,))
         self.reader.start()
 
@@ -84,6 +85,8 @@ class AppLog:
                     log.flush()
                     if line.startswith("[api] not started:"):
                         self.started.set()
+                    if line.startswith("[ui] stopped"):
+                        self.ui_stopped = line.strip()
         finally:
             self.started.set()
 

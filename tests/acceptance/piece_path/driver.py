@@ -125,9 +125,9 @@ def steps(c, result):
     m = c.mcp
     m.body("blueprint_new", {"title": "Piece Path"})
     m.body("run_start", {"script": "train.py", "args": ["--probe-every", "50", "--pace", "0.005"]})
-    c.run = c.until("a run", lambda: next(iter(c.runs()), None), 60)
+    c.run = c.until("a run", lambda: next(iter(c.runs()), None))
     c.until("the run is running and attached",
-            lambda: (lambda r: r and r["state"] == "running" and r.get("attached"))(c.runs().get(c.run)), 120)
+            lambda: (lambda r: r and r["state"] == "running" and r.get("attached"))(c.runs().get(c.run)), trains=True)
     c.pids.update(gp.pids_of(c.ws / "train.py"))
 
     # A scene panel of the run's live scene, captured before any program draws in it.
@@ -136,7 +136,7 @@ def steps(c, result):
     def scene_data():
         r = m.call("panel_data", {"panel": "world"})
         return not r.get("isError") and bool((r.get("structuredContent") or {}).get("data"))
-    c.until("the scene panel has its scene", scene_data, 60)
+    c.until("the scene panel has its scene", scene_data)
     c.capture("empty")
 
     # The piece goes into the workspace; the program pins it with its hash, binds the live weight
@@ -147,14 +147,10 @@ def steps(c, result):
                               "piece": {"name": "row_norms", "from": "workspace"},
                               "bind": {"w": "live:fc1.weight"}, "panel": "world"})
     for half, host in (("derive", "script"), ("draw", "viewer")):
-        try:
-            c.event(f"the {half} half compiled in the {host}",
-                    {"kind": "program", "program": "norms", "change": "compiled", "host": host, "half": half}, 90)
-        except Fail as e:
-            seen = [ev for ev in c.events if ev.get("kind") == "program"]
-            raise Fail(f"{e}; status {c.status('norms')}; program events {seen}") from e
+        c.event(f"the {half} half compiled in the {host}",
+                {"kind": "program", "program": "norms", "change": "compiled", "host": host, "half": half})
     st = c.until("norms runs", lambda: (lambda x: x if x and x.get("state") == "running" and
-                                         (x.get("runs") or 0) >= 2 else None)(c.status("norms")), 90)
+                                         (x.get("runs") or 0) >= 2 else None)(c.status("norms")), trains=True)
     if st.get("kind") != "piece" or st.get("host") != "script":
         raise Fail(f"the status of norms is not a piece in the script: {st}")
     if st.get("sha256") != piece_hash.removeprefix("sha256:"):
@@ -168,10 +164,10 @@ def steps(c, result):
         r = m.call("program_read", {"id": "norms", "resource": "norms", "count": ROWS})
         b = r.get("structuredContent") or {}
         return b if not r.get("isError") and b.get("count") else None
-    first = c.until("a version of norms in the step history", read, 60)
+    first = c.until("a version of norms in the step history", read, trains=True)
     check_elements(first)
     later = c.until("a later version of norms",
-                    lambda: (lambda b: b if b and b["step"] > first["step"] else None)(read()), 60)
+                    lambda: (lambda b: b if b and b["step"] > first["step"] else None)(read()), trains=True)
     check_elements(later)
     if later["kept"]["versions"] < 2:
         raise Fail(f"the history keeps {later['kept']['versions']} versions of norms")
@@ -186,7 +182,7 @@ def steps(c, result):
     # The draw half draws the bars of the newest version in the panel.
     drawn = c.until("the draw half runs with a resource version",
                     lambda: (lambda d: d if d.get("state") == "running" and d.get("resource_step") is not None
-                             else None)((c.status("norms") or {}).get("draw") or {}), 60)
+                             else None)((c.status("norms") or {}).get("draw") or {}))
     result["draw"] = {k: drawn.get(k) for k in ("state", "frame_ms", "memory_bytes", "resource_step")}
     c.capture("drawn")
     bars = blue(c, "drawn") - blue(c, "empty")
@@ -200,16 +196,16 @@ def steps(c, result):
     picked = m.body("selection_set", {"panel": "world", "program": "norms", "item": 5})["fields"]
     if picked.get("program") != "norms" or picked.get("item") != 5 or picked.get("row") != 5:
         raise Fail(f"selection_set gave the fields {picked}")
-    c.event("the pick event", {"kind": "pick", "program": "norms", "item": 5}, 30)
+    c.event("the pick event", {"kind": "pick", "program": "norms", "item": 5})
 
     def marked():
         c.capture("picked")
         return magenta(c, "picked") or None
-    result["pick"] = {"fields": picked, "marked_pixels": c.until("the picked bar is marked", marked, 30),
+    result["pick"] = {"fields": picked, "marked_pixels": c.until("the picked bar is marked", marked),
                       "bar_pixels": bars, "captures": c.result.get("captures")}
 
     m.body("run_stop", {"run": c.run})
-    c.until("the run stopped", lambda: (c.runs().get(c.run) or {}).get("state") not in ("running", "starting"), 60)
+    c.until_exited(c.run)
 
 
 def run(a):
@@ -257,7 +253,7 @@ def run(a):
         mcp = gp.Mcp([a.mcp, "--api-file", str(api_file)], env)
         procs.append(mcp.p)
         mcp.request("server/discover", {})
-        c = gp.Check(mcp, ws, work, a.capture_dir or work / "captures", HERE)
+        c = gp.Check(mcp, ws, work, a.capture_dir or work / "captures", HERE, app, log)
         own.update(p.pid for p in procs)
         steps(c, result)
         return result

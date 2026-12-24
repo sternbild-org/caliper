@@ -29,11 +29,11 @@ def prepare_workspace(ws: Path) -> None:
     shutil.copy2(demo / "mnist.py", ws / "mnist.py")
 
 
-def morph_replay(work: Path, timeout: int) -> None:
+def morph_replay(work: Path) -> None:
     # Logical panel coordinates from the recorded 1280 x 800 acceptance layout.
     rail = "drag panel:morph_stage .40 230 to panel:morph_stage .78 230 steps 4"
     plot = "click panel:morph_stage .29 .65"
-    steps = [f"patience {timeout}"]
+    steps = ["patience event"]
     for name, gesture in (("rail", rail), ("plot", plot)):
         steps.extend((f"wait-file {work / (name + '-go')}", gesture, "leave", f"touch {work / (name + '-done')}"))
     os.environ["CALIPER_TEST_BLUEPRINT_UI"] = "; ".join(steps)
@@ -94,7 +94,7 @@ def check_morph_scores(s: Session, ws: Path, paused_step: int) -> None:
         return fill
 
     alpha = state["morph_alpha"]
-    _, scores = s.until("Decision Boundary initial scores", lambda: matching_scores(alpha), 30)
+    _, scores = s.until("Decision Boundary initial scores", lambda: matching_scores(alpha))
     previous_bars = capture("decision-boundary-initial", alpha)
     check_bars(previous_bars, scores)
 
@@ -103,16 +103,16 @@ def check_morph_scores(s: Session, ws: Path, paused_step: int) -> None:
         os.kill(pid, signal.SIGSTOP)
         try:
             s.until("MNIST child stopped", lambda: subprocess.check_output(
-                ["ps", "-o", "state=", "-p", str(pid)], text=True).strip().startswith("T"), 10)
+                ["ps", "-o", "state=", "-p", str(pid)], text=True).strip().startswith("T"))
             (work / (name + "-go")).touch()
-            s.until(f"Decision Boundary {name} gesture", (work / (name + "-done")).is_file, 30)
+            s.until(f"Decision Boundary {name} gesture", (work / (name + "-done")).is_file)
             alpha = panel()["states"]["morph_alpha"]
             assert alpha != previous_alpha and matching_scores(alpha) is None
             bars = capture(f"decision-boundary-{name}-pending", alpha)
             np.testing.assert_array_equal(bars, previous_bars)
         finally:
             os.kill(pid, signal.SIGCONT)
-        reply_step, scores = s.until(f"Decision Boundary {name} scores", lambda: matching_scores(alpha), 30)
+        reply_step, scores = s.until(f"Decision Boundary {name} scores", lambda: matching_scores(alpha))
         assert reply_step == paused_step
         previous_bars = capture(f"decision-boundary-{name}-settled", alpha)
         fill = check_bars(previous_bars, scores)
@@ -122,9 +122,9 @@ def check_morph_scores(s: Session, ws: Path, paused_step: int) -> None:
     os.kill(pid, signal.SIGSTOP)
     try:
         s.until("MNIST child stopped", lambda: subprocess.check_output(
-            ["ps", "-o", "state=", "-p", str(pid)], text=True).strip().startswith("T"), 10)
+            ["ps", "-o", "state=", "-p", str(pid)], text=True).strip().startswith("T"))
         s.call("state_set", {"id": "digit_b", "value": next_slot_b})
-        s.until("Decision Boundary pair state update", lambda: panel()["states"].get("digit_b") == next_slot_b, 30)
+        s.until("Decision Boundary pair state update", lambda: panel()["states"].get("digit_b") == next_slot_b)
         s.pace(2)
         assert matching_scores(alpha, new_right) is None
         assert panel()["states"].get("flip_alpha", -1.0) >= -0.25
@@ -134,13 +134,13 @@ def check_morph_scores(s: Session, ws: Path, paused_step: int) -> None:
         np.testing.assert_array_equal(bars, previous_bars)
     finally:
         os.kill(pid, signal.SIGCONT)
-    reply_step, pair_scores = s.until("Decision Boundary new pair scores", lambda: matching_scores(alpha, new_right), 30)
+    reply_step, pair_scores = s.until("Decision Boundary new pair scores", lambda: matching_scores(alpha, new_right))
     assert reply_step == paused_step
     settled_pair_bars = capture("decision-boundary-pair-settled", alpha, new_right)
     check_bars(settled_pair_bars, pair_scores)
     # Restore digit_b so subsequent checks see the configured default pair.
     s.call("state_set", {"id": "digit_b", "value": state["digit_b"]})
-    s.until("Decision Boundary restored pair scores", lambda: matching_scores(alpha, right), 30)
+    s.until("Decision Boundary restored pair scores", lambda: matching_scores(alpha, right))
 
 
 def check_probe_recompute(s: Session, ws: Path, name: str, panel: str, scan_complete) -> None:
@@ -178,13 +178,13 @@ def check_probe_recompute(s: Session, ws: Path, name: str, panel: str, scan_comp
     os.kill(pid, signal.SIGSTOP)
     try:
         s.until("MNIST child stopped", lambda: subprocess.check_output(
-            ["ps", "-o", "state=", "-p", str(pid)], text=True).strip().startswith("T"), 10)
+            ["ps", "-o", "state=", "-p", str(pid)], text=True).strip().startswith("T"))
         s.call("state_set", {"id": "probe_digit", "value": 511})
         if name == "spatial_robustness":
             s.until("Spatial Robustness pending digit change", lambda: (
                 (d := s.call("panel_data", {"panel": panel})["data"]["states"]).get("probe_digit") == 511
                 and d.get("sr_land_done") == 0
-            ), 30)
+            ))
             s.pace(3)
             states = s.call("panel_data", {"panel": panel})["data"]["states"]
             assert states.get("sr_digit") == 0 and states.get("sr_wrong", -1) >= 0
@@ -193,7 +193,7 @@ def check_probe_recompute(s: Session, ws: Path, name: str, panel: str, scan_comp
             s.until("Digit Occlusion pending digit change", lambda: (
                 (d := s.call("panel_data", {"panel": panel})["data"]["states"]).get("probe_digit") == 511
                 and d.get("completed") == 0
-            ), 30)
+            ))
             s.pace(3)
             states = s.call("panel_data", {"panel": panel})["data"]["states"]
             assert states.get("retained") is True and states.get("score_step", -1) >= 0
@@ -213,7 +213,7 @@ def check_probe_recompute(s: Session, ws: Path, name: str, panel: str, scan_comp
     finally:
         os.kill(pid, signal.SIGCONT)
 
-    s.until("last probe digit", lambda: scan_complete(511), 120)
+    s.until("last probe digit", lambda: scan_complete(511))
     s.pace(2)
     settled = capture_rgb(f"{name}-recompute-settled")
     assert not np.array_equal(crop(settled, map_box), before_map), (
@@ -254,16 +254,16 @@ def check_morph_frames(s: Session, replay: list[dict]) -> dict:
 def drive(s: Session, data_dir: Path, ws: Path, pids: set[int]) -> dict:
     CARDS.add("instrument_open")
     s.call("instrument_open", {"id": "class_separation"})
-    run = s.call("run_start", {
+    s.run = run = s.call("run_start", {
         "script": "mnist.py",
         "args": ["--mode", "app", "--lr", "0.1", "--probe-every", "2",
                  "--steps", "1000", "--seed", "1", "--pace", "0.05", "--data-dir", str(data_dir)],
     })["run"]["id"]
-    s.until("attached MNIST run", lambda: s.runs().get(run, {}).get("attached"), 120)
+    s.until("attached MNIST run", lambda: s.runs().get(run, {}).get("attached"), trains=True)
     pids.update(pids_of(ws / "mnist.py"))
-    s.until("first MNIST step", lambda: s.run_step(run) >= 1)
+    s.until("first MNIST step", lambda: s.run_step(run) >= 1, trains=True)
     s.call("run_pause", {"op": "pause", "run": run})
-    s.until("initial pause", lambda: s.runs()[run]["state"] == "paused")
+    s.until("initial pause", lambda: s.runs()[run]["state"] == "paused", trains=True)
     results = {}
     specs = [
         ("class_separation", "class_projection", .7943925234, .4669867947, .8273925234, .4959867947),
@@ -281,7 +281,7 @@ def drive(s: Session, data_dir: Path, ws: Path, pids: set[int]) -> dict:
                 s.call("state_set", {"id": "stamp_digit", "value": 7})
             before = s.run_step(run)
             s.call("run_pause", {"op": "resume", "run": run})
-            s.until("probe publications", lambda: s.run_step(run) >= before + 24)
+            s.until("probe publications", lambda: s.run_step(run) >= before + 24, trains=True)
             required = {
                 "class_separation": ["labels", "logits", "trajectory"],
                 "stroke_evidence": ["eval_conv1", "eval_conv2", "eval_probs"],
@@ -294,12 +294,12 @@ def drive(s: Session, data_dir: Path, ws: Path, pids: set[int]) -> dict:
                     detail = s.call("panel_data", {"panel": "digit_inspector"}).get("data") or {}
                     ready = ready and all(k in detail.get("tensors", {}) for k in ["image_top", "image_bot"])
                 return ready
-            s.until("compiled and streamed sources", sources_ready, 60)
+            s.until("compiled and streamed sources", sources_ready)
             if name == "class_separation":
                 ready_step = s.run_step(run)
-                s.until("history after bridge startup", lambda: s.run_step(run) >= ready_step + 24)
+                s.until("history after bridge startup", lambda: s.run_step(run) >= ready_step + 24, trains=True)
             s.call("run_pause", {"op": "pause", "run": run})
-            s.until("paused model", lambda: s.runs()[run]["state"] == "paused")
+            s.until("paused model", lambda: s.runs()[run]["state"] == "paused", trains=True)
             if name == "class_separation":
                 def accuracy_curve():
                     data = s.call("panel_data", {"panel": "digit_inspector"})["data"]
@@ -318,7 +318,7 @@ def drive(s: Session, data_dir: Path, ws: Path, pids: set[int]) -> dict:
                     data = s.call("panel_data", {"panel": panel}).get("data") or {}
                     tensors = data.get("tensors", {})
                     return data if "labels" in tensors and any(k.startswith("images") for k in tensors) else None
-                data = s.until("real probe catalog data", data_ready, 60)
+                data = s.until("real probe catalog data", data_ready)
                 tensors = data["tensors"]
                 labels = (data_dir / "MNIST/raw/t10k-labels-idx1-ubyte").read_bytes()[8:520]
                 np.testing.assert_array_equal(decode_values(tensors["labels"]["values"]), list(labels))
@@ -341,23 +341,21 @@ def drive(s: Session, data_dir: Path, ws: Path, pids: set[int]) -> dict:
                         return (got["sr_wrong"] >= 0 and got["sr_digit"] == got["probe_digit"] == requested
                                 and got["sr_scan_digits"] == got["sr_scan_total"] == 512)
                     return s.call("state_get", {"ids": ["completed"]})["states"][0]["value"] == expected
-                s.until("complete probe scan", scan_complete, 120)
+                s.until("complete probe scan", scan_complete)
                 # Exercise the last digit through the same serialized source pages and prove non-blanking recompute.
                 check_probe_recompute(s, ws, name, panel, scan_complete)
             if name == "decision_boundary":
+                seen = {}
+
                 def decision_boundary_ready():
                     data = s.call("panel_data", {"panel": panel}).get("data") or {}
-                    tensor = data.get("tensors", {}).get("eval_result")
+                    tensors = data.get("tensors", {})
+                    seen.update(states=data.get("states"), ui_piece=data.get("ui_piece"),
+                                sources={key: value.get("shape") for key, value in tensors.items()})
+                    tensor = tensors.get("eval_result")
                     return (data.get("states", {}).get("flip_alpha", -1) >= -.25
                             and tensor is not None and tensor["shape"] == [1, 795])
-                try:
-                    s.until("Decision Boundary sweep and live scores", decision_boundary_ready, 90)
-                except Fail as error:
-                    data = s.call("panel_data", {"panel": panel}).get("data") or {}
-                    shapes = {key: tensor.get("shape") for key, tensor in data.get("tensors", {}).items()}
-                    capture = s.capture("decision-boundary-readiness-failure")
-                    raise Fail(f"{error}. States {data.get('states')}, sources {shapes}, "
-                               f"UI piece {data.get('ui_piece')}, capture {capture}") from error
+                s.until("Decision Boundary sweep and live scores", decision_boundary_ready, seen=seen)
                 check_morph_scores(s, ws, s.run_step(run))
             gestures = [{"op": "drag", "panel": panel, "fx": x, "fy": y,
                          "fx2": x2, "fy2": y2, "frames": 4, "expect_linked_change": True}]
@@ -399,7 +397,7 @@ def drive(s: Session, data_dir: Path, ws: Path, pids: set[int]) -> dict:
                 s.call("cursor_set", {"live": True})
                 s.pace(1)
             elif name in ("digit_occlusion", "spatial_robustness"):
-                s.until("probe scores after replay", lambda: scan_complete(511), 120)
+                s.until("probe scores after replay", lambda: scan_complete(511))
             capture = s.capture(f"fix-pr9-{name}")
             blueprint = s.call("blueprint_get")["json"]
             panels = {p["id"]: s.call("panel_data", {"panel": p["id"]}) for p in blueprint["panel"]}
@@ -409,7 +407,7 @@ def drive(s: Session, data_dir: Path, ws: Path, pids: set[int]) -> dict:
                              "capture": capture}
     finally:
         s.call("run_stop", {"run": run})
-        s.until("MNIST exit", lambda: s.runs()[run]["state"] == "exited", 90)
+        s.until_exited(run)
     return results
 
 
@@ -417,7 +415,7 @@ if __name__ == "__main__":
     args = build_parser().parse_args()
     args.work = args.work or str(Path(args.capture_dir) / "work")
     Path(args.capture_dir).mkdir(parents=True, exist_ok=True)
-    morph_replay(Path(args.work).resolve(), args.limit_s)
+    morph_replay(Path(args.work).resolve())
     result = run_all(args, driver=drive, prepare_workspace=prepare_workspace)
     (Path(args.capture_dir) / "fix-pr9-results.json").write_text(json.dumps(result, indent=2))
     print(json.dumps(result, indent=2))
