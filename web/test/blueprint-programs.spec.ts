@@ -54,8 +54,10 @@ function onlyReads(app: MockApp): void {
 
 async function openProgramPage(
   page: Page, instrument: string, reply: (args: Json) => Json | Promise<Json>, width: number, height: number,
+  command?: MockApp['command'],
 ): Promise<MockApp> {
-  const app: MockApp = { snapshots: { [instrument]: reply }, requests: [] };
+  // The page of the person follows the open instrument and names none.
+  const app: MockApp = { snapshots: { [command ? '' : instrument]: reply }, requests: [], session: Boolean(command), command };
   await mockApp(page, app, WASM);
   await page.setViewportSize({ width, height });
   await openBlueprint(page, instrument);
@@ -1358,9 +1360,11 @@ return { draw = draw }
   expect(pageErrors).toEqual([]);
 });
 
-// The page moves its own cursor with the pointer, and the data follows with the replies. The replies wait for events of
-// this test, so that the order of the pointer and the replies is the same in each run.
-test('a drag of the step slider follows the pointer through normal, late and withheld replies', async ({ page }) => {
+// The data follows the pointer with the replies. The page of a viewer moves its own cursor and asks for the step. The page
+// of the person sends its step to the app, whose next frame has it. The replies wait for events of this test, so that the
+// order of the pointer and the replies is the same in each run.
+for (const person of [false, true]) test(`a drag of the step slider follows the pointer through normal, late and withheld replies ${
+  person ? 'in the page of the person' : 'in the page of a viewer'}`, async ({ page }) => {
   test.setTimeout(0);
   const retainedSteps = Array.from({ length: 51 }, (_, i) => i + 1);
   const drawManifest = { ...CHANNEL_PROBE_MANIFEST,
@@ -1403,12 +1407,43 @@ return { draw = draw }
     for (let i = waiting.length - 1; i >= 0; i--) if (all || waiting[i].moves <= moves) waiting.splice(i, 1)[0].go();
   };
   const replied: number[] = [];
+  const late = async () => {
+    if (waitMoves > 0) await new Promise<void>((go) => { waiting.push({ moves: moves + waitMoves, go }); });
+  };
+  // The app of the person: it counts the completed commands, and a new number answers a held request.
+  let number = 0, sending = 0, sent = 0, mostSending = 0;
+  let answerHeld = () => {};
+  let changed: Promise<void>;
+  const publish = () => {
+    answerHeld();
+    changed = new Promise((resolve) => { answerHeld = resolve; });
+  };
+  publish();
+  const complete = async (name: string, args: Json) => {
+    if (name !== 'cursor.set') return { body: { id: name, ok: false, error: { code: 'test', message: name, where: '' } } };
+    mostSending = Math.max(mostSending, ++sending);
+    sent++;
+    const steps = history.resources.map((resource) => resource.step);
+    history.step = steps.reduce((best, step) => Math.abs(step - args.step) < Math.abs(best - args.step) ? step : best);
+    const answered = String(++number);
+    publish();
+    await late();
+    sending--;
+    return { body: { id: name, ok: true, result: { cursor: { step: history.step } } }, headers: { 'X-Caliper-Completed': answered } };
+  };
   const app = await openProgramPage(page, instId, async (args) => {
     inFlight = Math.max(inFlight, ++open);
-    if (waitMoves > 0) await new Promise<void>((go) => { waiting.push({ moves: moves + waitMoves, go }); });
+    const version = () => `${history.version}:follow:${history.step}`;
+    if (person && args.follow && args.known_frame === version() && args.known_completed === number) await changed;
+    const now = { ...history }, published = { version: version(), number };
+    await late();
     open--;
-    const reply = probeReply(instId, blueprint, {}, history, args, retainedSteps.length);
-    const step = args.cursor_step ?? history.step;
+    const reply = probeReply(instId, blueprint, {}, now, person ? {} : args, retainedSteps.length);
+    const step = args.cursor_step ?? now.step;
+    if (person) {
+      Object.assign(reply.result, { frame_version: published.version, completed: published.number });
+      unchangedParts(reply, args);
+    }
     if (reply.result.frame) {
       replied.push(step);
       reply.result.frame.panels = [panelData('scrub', 'ui', [tensorSlot('value', 'value', f64([step]))], {
@@ -1416,7 +1451,7 @@ return { draw = draw }
       })];
     }
     return reply;
-  }, 640, 480);
+  }, 640, 480, person ? complete : undefined);
   await readyPrograms(page, ['probe'], ['scrub']);
 
   const observer = await page.evaluateHandle(() => {
@@ -1483,7 +1518,7 @@ return { draw = draw }
         const start = to < from ? from : from - 24;
         const title = `${name} replies, step ${start} to ${to}`;
         const begin = await observer.evaluate(({ frames }) => frames.length);
-        const asked = replied.length;
+        const asked = replied.length, before = sent;
         await page.mouse.move(at(start), slider.y);
         await page.mouse.down();
         waitMoves = wait;
@@ -1514,11 +1549,14 @@ return { draw = draw }
         }
         if (name === 'withheld') expect(shown.length, `${title}: ${shown}`).toBeLessThanOrEqual(3);
         else expect(shown.length, `${title}: ${shown}`).toBeGreaterThan(3);
+        // While an answer waits, one newest step waits behind it, and no list of steps grows.
+        if (person && name === 'withheld') expect(sent - before, `${title}: commands`).toBeLessThanOrEqual(2);
       }
     }
     // This run keeps each third step only. The slider ends at the step of the data, and not at its own step.
     history.version = 'spaced';
     history.resources = history.resources.filter(({ step }) => step % 3 === 1);
+    publish();
     await page.waitForFunction((count) => (window as any).caliperBlueprint.debugState().page.cursor.keptSteps.length === count,
       history.resources.length, { timeout: 0 });
     await page.mouse.move(at(from), slider.y);
@@ -1526,11 +1564,18 @@ return { draw = draw }
     waitMoves = Infinity;
     await moveTo(20, 'spaced steps');
     await release(19);
+    // The nearest kept step is the shown one, thus no new frame comes. The slider still returns to it.
+    await page.mouse.move(at(19), slider.y);
+    await page.mouse.down();
+    waitMoves = Infinity;
+    await moveTo(20, 'spaced steps, shown step');
+    await release(19);
   } finally {
     letGo(true);
     await observer.evaluate(({ stop }) => stop());
     await observer.dispose();
   }
   expect(inFlight, 'snapshot requests in flight').toBe(1);
-  onlyReads(app);
+  if (person) expect(mostSending, 'cursor commands in flight').toBe(1);
+  else onlyReads(app);
 });

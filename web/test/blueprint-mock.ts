@@ -23,6 +23,8 @@ export interface MockApp {
   instruments?: Record<string, string>;
   session?: boolean;
   beforeSnapshot?: (args: Json) => number | 'abort' | undefined;
+  /** The answer of a command that the page of the person sends. */
+  command?: (name: string, args: Json) => Promise<{ body: Envelope; headers?: Record<string, string> }>;
 }
 
 export function f64(values: ArrayLike<number>, shape?: number[]): Json {
@@ -108,6 +110,10 @@ export async function mockApp(page: Page, app: MockApp, assets = WASM): Promise<
           error: { code: 'instrument.not_found', message: 'No such instrument.', where: 'args.instrument' } });
       }
       return reply(200, typeof response === 'function' ? await response(args) : response);
+    }
+    if (app.session && app.command) {
+      const { body, headers: answered } = await app.command(name, args);
+      return route.fulfill({ status: 200, json: body, headers: answered });
     }
     return reply(403, { error: 'the viewer token opens only the blueprint page' });
   });
