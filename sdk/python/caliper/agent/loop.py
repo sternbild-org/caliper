@@ -494,12 +494,11 @@ class TurnRunner:
         """Raises _ContextFull when the request would not fit the context length the server was asked for."""
         s = self.session
         limit_of = getattr(self._provider, "context_length", None)
-        limit = limit_of(s.settings.model, self.session.role) if callable(limit_of) else None
+        limit: Any = limit_of(s.settings.model, s.role) if callable(limit_of) else None
         size = request_size(request_context.messages, request_context.model_request_parameters.function_tools)
-        s.prepare_request(size)
-        if not limit:
+        estimate = s.context.estimate(size, limit)
+        if estimate is None:
             return
-        estimate = estimate_prompt_tokens(size, s.last_prompt)
         # The least reply worth asking for; the request asks for no more than the
         # context leaves after the prompt, so a reply cannot run past its end.
         room = limit - estimate
@@ -559,7 +558,7 @@ class TurnRunner:
     def _on_reply(self, response: ModelResponse, model_id: str) -> str | None:
         """Accounts for a finished reply and says whether the turn stops before its tools."""
         input_tokens = self.usage.record(response, model_id, self._usage_log, self.session.id, self.session.turns)
-        self.session.count_prompt(input_tokens)
+        self.session.context.count_prompt(input_tokens)
         details = response.provider_details or {}
         if response.finish_reason == "content_filter":
             self._sink.fail_open_calls("Not run: the model declined the request.")
