@@ -661,7 +661,11 @@ int run_serve(const CommandLine& cl, const CliContext& ctx, std::ostream& out,
             hub_text.clear();
         }
     }
-    out << "viewers   " << hub.viewer_url() << "\n";
+    // A token goes to standard output only when the person gave no file for it.
+    out << "viewers   ";
+    if (cl.token_file.empty()) out << hub.viewer_url() << "\n";
+    else if (!hub_text.empty()) out << "http://127.0.0.1:" << hub.port() << "/ (the link is url in " << ctx.hub_file << ")\n";
+    else out << "http://127.0.0.1:" << hub.port() << "/ (the token is in " << cl.token_file << ")\n";
     out << "producers " << hub.stream_url();
     if (!hub_text.empty()) out << " (address and token in " << ctx.hub_file << ")";
     out << "\n";

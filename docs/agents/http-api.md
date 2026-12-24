@@ -74,7 +74,7 @@ A relative `<file>` starts from the working folder of the command. The app reads
 
 The option requires `--api`. If the file is missing, holds no valid token, or other users can read it, the app starts without the HTTP interface. It then writes the reason to standard error and to Activity, as for a busy port, and `caliper shot` exits with 1. The app still makes a new viewer token for `blueprint_url` in each run.
 
-Do not give the same file to `--api-token-file` and to `caliper serve --token-file`. `caliper serve` prints its token on its `viewers` line and writes it to `hub.json`, which producers read.
+Do not give the same file to `--api-token-file` and to `caliper serve --token-file`. `caliper serve` writes its token to `hub.json`, which producers read.
 
 ### App Startup
 

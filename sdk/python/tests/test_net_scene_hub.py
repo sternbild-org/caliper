@@ -26,6 +26,7 @@ import numpy as np
 import pytest
 import torch
 
+from api_start import new_token_file
 import caliper
 from caliper import _net_scene, _scene_pieces, _wire as w
 
@@ -49,7 +50,8 @@ class _Url:
 def hub(tmp_path, monkeypatch):
     hub_file = tmp_path / "hub.json"
     env = dict(os.environ, CALIPER_HUB_FILE=str(hub_file), CALIPER_AGENT_OFFLINE="1")
-    with subprocess.Popen([EXE, "serve", "--port", "0"], env=env, stdout=subprocess.PIPE,
+    token_file = new_token_file(tmp_path / "hub-token")
+    with subprocess.Popen([EXE, "serve", "--port", "0", "--token-file", token_file], env=env, stdout=subprocess.PIPE,
                           stderr=subprocess.DEVNULL) as proc:
         try:
             # The CLI prints this line after it writes the hub file.

@@ -1502,13 +1502,13 @@ TEST_CASE("cli: caliper serve runs as a process, serves, stops on SIGTERM and le
     Proc p;
     REQUIRE(p.start(exe, {"serve", "--port", "0", "--token-file", t.str("token")}, {"CALIPER_HUB_FILE=" + hub_file}));
     REQUIRE_MESSAGE(p.read_until("stop with Ctrl-C"), p.text);
-    // viewers   http://127.0.0.1:<port>/?token=<token>
+    // viewers   http://127.0.0.1:<port>/ (the link is url in <hub file>)
     const std::string tag = "viewers   http://127.0.0.1:";
     const size_t at = p.text.find(tag);
     REQUIRE(at != std::string::npos);
     const int port = std::atoi(p.text.c_str() + at + tag.size());
     REQUIRE(port > 0);
-    CHECK(p.text.find("http://127.0.0.1:" + std::to_string(port) + "/?token=" + token + "\n") != std::string::npos);
+    CHECK(p.text.find(tag + std::to_string(port) + "/ (the link is url in " + hub_file + ")\n") != std::string::npos);
     CHECK(p.text.find("producers ws://127.0.0.1:" + std::to_string(port) + "/v3/stream") != std::string::npos);
     // The hub file: owner only, with the address and the token.
     REQUIRE(fs::exists(hub_file));
@@ -1517,6 +1517,7 @@ TEST_CASE("cli: caliper serve runs as a process, serves, stops on SIGTERM and le
     const std::string hub_text((std::istreambuf_iterator<char>(hf)), std::istreambuf_iterator<char>());
     CHECK(hub_text.find("\"token\":\"" + token + "\"") != std::string::npos);
     CHECK(hub_text.find("\"port\":" + std::to_string(port)) != std::string::npos);
+    CHECK(nlohmann::json::parse(hub_text).at("url") == "http://127.0.0.1:" + std::to_string(port) + "/?token=" + token);
 
     const std::string url = "ws://127.0.0.1:" + std::to_string(port) + "/v3/stream?token=" + token;
     std::string err;
@@ -1551,7 +1552,7 @@ TEST_CASE("cli: caliper serve runs as a process, serves, stops on SIGTERM and le
     CHECK(producer.code == CALIPER_NET_CLOSE_GOING_AWAY);
     CHECK(p.wait() == 0);
     CHECK(p.text.find("hub stopped") != std::string::npos);
-    CHECK(p.text.find(token, p.text.find("producers")) == std::string::npos);   // the log never repeats it
+    CHECK(p.text.find(token) == std::string::npos);   // the token of a file goes to no output
 
     // Nothing left: no hub file, nothing listening on the port.
     CHECK_FALSE(fs::exists(hub_file));
@@ -1572,6 +1573,37 @@ TEST_CASE("cli: caliper serve runs as a process, serves, stops on SIGTERM and le
     CHECK(q.wait() == 1);
     CHECK(q.text.find("chmod 600") != std::string::npos);
     CHECK_FALSE(fs::exists(hub_file));
+
+    // Without a hub file, the viewers line names the token file.
+    fs::permissions(t.str("token"), fs::perms::owner_read | fs::perms::owner_write);
+    Proc r;
+    REQUIRE(r.start(exe, {"serve", "--port", "0", "--token-file", t.str("token")},
+                    {"CALIPER_HUB_FILE=" + t.str("token") + "/hub.json"}));   // no folder has this name
+    REQUIRE_MESSAGE(r.read_until("stop with Ctrl-C"), r.text);
+    CHECK(r.text.find("/ (the token is in " + t.str("token") + ")\n") != std::string::npos);
+    r.stop();
+    CHECK(r.wait() == 0);
+    CHECK(r.text.find(token) == std::string::npos);
+}
+
+TEST_CASE("cli: caliper serve runs as a process without a token file and prints the viewer link once") {
+    const char* exe = std::getenv("CALIPER_TEST_CALIPER_EXE");
+    if (!exe || !*exe) {
+        MESSAGE("CALIPER_TEST_CALIPER_EXE is not set: run the ctest entry caliper_cli_serve");
+        return;
+    }
+    TempDir t("serve-own-token");
+    Proc p;
+    REQUIRE(p.start(exe, {"serve", "--port", "0"}, {"CALIPER_HUB_FILE=" + t.str("hub.json")}));
+    // A failure message never holds the output of this process, which has a token.
+    REQUIRE(p.read_until("stop with Ctrl-C"));
+    std::ifstream file(t.str("hub.json"));
+    const auto hub = nlohmann::json::parse(file);
+    const std::string token = hub.at("token");
+    CHECK(p.text.find("viewers   " + hub.at("url").get<std::string>() + "\n") != std::string::npos);
+    p.stop();
+    CHECK(p.wait() == 0);
+    CHECK(p.text.find(token, p.text.find(token) + 1) == std::string::npos);
 }
 #endif
 

@@ -33,10 +33,10 @@ chmod 600 ~/.caliper-hub-token
 caliper serve --port 7340 --token-file ~/.caliper-hub-token --assets "$ASSETS" --allow-control
 ```
 
-The hub prints the browser URL and writes `hub.json` (mode `0600`) in the app-data folder, or at `$CALIPER_HUB_FILE` when set:
+The hub prints its address and writes `hub.json` (mode `0600`) in the app-data folder, or at `$CALIPER_HUB_FILE` when set. With `--token-file`, the browser URL is only in that file, as `url`:
 
 ```text
-viewers   http://127.0.0.1:7340/?token=<token>
+viewers   http://127.0.0.1:7340/ (the link is url in <hub file>)
 producers ws://127.0.0.1:7340/v3/stream (address and token in <hub file>)
 ```
 
@@ -58,7 +58,7 @@ for step in range(100):
 caliper.close()
 ```
 
-Open the printed `viewers` link (`http://127.0.0.1:7340/?token=<token>`) in a browser. When the hub holds one live session, the viewer page attaches to it automatically. When multiple scripts connect at once, append `&session=<session-id>` to the page URL or to `src` to pick one session.
+Open the viewer link (`http://127.0.0.1:7340/?token=<token>`) in a browser. It is `url` in the hub file, and the hub prints it when it started without `--token-file`. When the hub holds one live session, the viewer page attaches to it automatically. When multiple scripts connect at once, append `&session=<session-id>` to the page URL or to `src` to pick one session.
 
 If a script states its end, the hub retains that session in state `ended` for 24 hours (up to 32 ended sessions). A script that goes away without a stated end gets the state `lost` and the same retention. Browser viewers keep their last drawn views. New tabs still inspect retained series curves (up to `1,048,576` values per series) and the latest watched data views. See [Network Streams](../python/stream-links.md#hub-setup) for memory budgets, eviction order, and backpressure rules.
 
@@ -70,7 +70,7 @@ To watch a remote Linux machine with CUDA or NVIDIA GB10, start `caliper serve` 
 ssh -L 7340:127.0.0.1:7340 <user>@<host>
 ```
 
-Use `<port>:127.0.0.1:<port>` when the remote hub or `caliper.serve()` listens on a different port. Then open the printed `http://127.0.0.1:<port>/?token=<token>` link in Caliper Web inside your local browser. The browser reaches the remote hub through local loopback, so every `Host` and `Origin` rule passes unchanged. SSH encrypts all stream traffic between both machines while the hub remains closed to external network connections.
+Use `<port>:127.0.0.1:<port>` when the remote hub or `caliper.serve()` listens on a different port. Then open the viewer link `http://127.0.0.1:<port>/?token=<token>` in Caliper Web inside your local browser. The browser reaches the remote hub through local loopback, so every `Host` and `Origin` rule passes unchanged. SSH encrypts all stream traffic between both machines while the hub remains closed to external network connections.
 
 ## Static File and Origin Rules
 
