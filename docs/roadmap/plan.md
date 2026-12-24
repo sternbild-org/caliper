@@ -197,7 +197,7 @@ This input starts with Text Regions and Value Controls, because these two rows d
 | Pick Writes | `ui_pick_writes` | Working picks, hover runs and pending writes | Piece | Owner First |
 | `picks` Library | `ui_picks_library` | None. It writes a guard counter today. | Piece | Owner First |
 | `cmd` Library | `ui_cmd_library` | Command queue of the frame. It writes guard flags and counters today. | Piece | Owner First |
-| `cursor` Library | `ui_cursor_library` | Cursor of the frame. The row ends a mutable `thread_local` variable at namespace level. | Piece | Owner First |
+| `cursor` Library | `ui_cursor_library` (done) | Cursor of the frame. The row ends a mutable `thread_local` variable at namespace level. | Piece | Owner First |
 | UI VM | `ui_vm` | Luau handles, borrowed input and borrowed backend. The row ends two lists that reset each field by hand. | Piece | Center |
 
 The script `tools/generate_piece_reference.py` reads the colormap names from `ui_colormap.cpp`.

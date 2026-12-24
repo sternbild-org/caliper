@@ -118,7 +118,7 @@ The headers in `src/runtime/interface_engine/` separate frame data from the draw
 
 `ui_params_library` gives a piece access to frame parameters and records each read.
 
-Each VM owns the cursor of its current frame. `UiCursorLibrary` combines the writes across slices of one draw.
+`ui_cursor_library` keeps the cursor of one VM and combines its writes across slices of one draw.
 
 `ui_point_source` decodes coordinates, colors and sizes for point plots. `ui_theme_values` resolves the theme colors and metrics for a piece. `ui_imgui_plot3d` owns the 3-D plot context and tracks pointer presses. `ui_imgui_canvas` keeps the canvas bounds, clip rectangle and image count. `ui_text_regions` assigns text regions to windows and surfaces and tracks scroll depth. `ui_imgui_controls` draws the value controls and shares the item strip between tabs and segments.
 

@@ -1,7 +1,8 @@
 // A backend can run another VM before the first piece finishes its draw.
-#include "runtime/interface_engine/ui_vm.h"
+#include "runtime/interface_engine/ui_cursor_library.h"
 
 #include "runtime/interface_engine/ui_frame.h"
+#include "runtime/interface_engine/ui_vm.h"
 #include "../../../../tests/support/interface_engine/test_backend.h"
 
 #include <doctest/doctest.h>
