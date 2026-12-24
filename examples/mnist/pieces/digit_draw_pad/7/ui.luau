@@ -456,30 +456,31 @@ return {
         canvas.rect(0, 0, w, banner_h, theme.rule, 1.0)
         if probs and top_digit >= 0 then
             canvas.circle_filled(12, 23, 4.0, theme.status_run)
-            canvas.text(24, 14, "PREDICTION", theme.secondary, { size = theme.small_size, align_y = 0.5 })
-            local pred_w = canvas.text_size("PREDICTION", { size = theme.small_size })
-            local top_left_w = pred_w
-            if missing or updating then
-                local status = if missing then "Previous" else "Updating"
-                local upd_w = canvas.text_size(status, { size = theme.small_size })
-                canvas.text(24 + pred_w + theme.space_2, 14, status, theme.secondary, { size = theme.small_size, align_y = 0.5 })
-                top_left_w = pred_w + theme.space_2 + upd_w
-            end
-            local margin_text = string.format("margin +%.1f%%", (top_prob - second_prob) * 100.0)
-            canvas.text(24, 33, margin_text, theme.faint, { mono = true, size = theme.small_size, align_y = 0.5 })
-            -- The digit and the percentage keep their place right of the margin text at every width: they shrink
-            -- together if the measured widths do not fit.
+            -- The digit and the percentage are the result, thus they get their width first. They become smaller only when
+            -- the card has no room for them alone.
             local digit_text = string.format("%d", top_digit)
             local pct_text = string.format("%5.1f%%", top_prob * 100.0)
-            local margin_w = canvas.text_size(margin_text, { mono = true, size = theme.small_size })
-            local left_w = math.max(margin_w, top_left_w)
-            local room = math.max(24, w - 24 - left_w - 8 - 10)
             local digit_w = canvas.text_size(digit_text, { mono = true, size = 28 })
             local pct_w = canvas.text_size(pct_text, { mono = true, size = 18 })
-            local scale = math.min(1.0, room / (digit_w + 8 + pct_w))
-            local digit_size = math.max(10, math.floor(28 * scale))
-            local pct_size = math.max(10, math.floor(18 * scale))
+            local result_w = digit_w + 8 + pct_w
+            local scale = math.min(1.0, (w - 24 - 10) / result_w)
+            local digit_size = math.max(theme.small_size, math.floor(28 * scale))
+            local pct_size = math.max(theme.small_size, math.floor(18 * scale))
             local pct_right = w - 10
+            -- The words on the left show when the rest of the card has room for them. The state of the result says more
+            -- than its label, thus it stays longer.
+            local left_room = w - 24 - 8 - result_w - 10
+            local status = if missing then "Previous" elseif updating then "Updating" else nil
+            for _, words in { if status then "PREDICTION  " .. status else "PREDICTION", status or "" } do
+                if canvas.text_size(words, { size = theme.small_size }) <= left_room then
+                    canvas.text(24, 14, words, theme.secondary, { size = theme.small_size, align_y = 0.5 })
+                    break
+                end
+            end
+            local margin_text = string.format("margin +%.1f%%", (top_prob - second_prob) * 100.0)
+            if canvas.text_size(margin_text, { mono = true, size = theme.small_size }) <= left_room then
+                canvas.text(24, 33, margin_text, theme.faint, { mono = true, size = theme.small_size, align_y = 0.5 })
+            end
             local digit_right = pct_right - canvas.text_size(pct_text, { mono = true, size = pct_size }) - 8
             canvas.text(digit_right, 23, digit_text, theme.accent, { mono = true, size = digit_size, align_x = 1.0, align_y = 0.5 })
             canvas.text(pct_right, 23, pct_text, theme.text, { mono = true, size = pct_size, align_x = 1.0, align_y = 0.5 })

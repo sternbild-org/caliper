@@ -7700,6 +7700,75 @@ TEST_CASE("ui_piece: Digit Canvas names what it waits for") {
     CHECK(probabilities() == "Probabilities+Step 12");
 }
 
+TEST_CASE("ui_piece: Digit Canvas keeps the size of the prediction in a narrow card") {
+    const auto path = std::filesystem::path(CALIPER_TEST_SOURCE_ROOT)
+        / "examples/mnist/pieces/digit_draw_pad/7/ui.luau";
+    caliper_ui::UiVm vm;
+    REQUIRE_MESSAGE(vm.load(read_text_file(path)), vm.diagnostic().message);
+    struct CardBackend final : RecordingBackend {
+        struct Text { std::string text; float left, right, top, bottom, size; };
+        std::string surface;
+        std::vector<Text> texts;
+        float width = 320;
+        std::pair<float, float> avail_size() override { return {width, 620.0f}; }
+        caliper_ui::UiCanvasInput canvas_begin(std::string_view id, float w, float h) override {
+            surface = id;
+            return RecordingBackend::canvas_begin(id, w, h);
+        }
+        bool canvas_text_ex(float x, float y, std::string_view text, std::uint32_t,
+                            const caliper_ui::UiCanvasTextOptions& opts, bool, std::string*) override {
+            if (surface != "pred_banner" || text.empty()) return true;
+            const auto [w, h] = canvas_text_size(text, opts);
+            const float left = x - w * opts.align_x, top = y - h * opts.align_y;
+            texts.push_back({std::string(text), left, left + w, top, top + h, opts.size});
+            return true;
+        }
+    } backend;
+    caliper_ui::UiFrameInput input;
+    input.width = 480;
+    input.height = 620;
+    input.can_evaluate = true;
+    input.cursor.live = true;
+    std::vector<double> result(795, 0.0);
+    result[0] = 12;
+    result[785 + 7] = 1.0;
+    input.tensors["eval_result"] = {{1, 795}, "f32", result};
+    set_evaluation_id(input, "eval_result", std::string(32, 'a'), {}, 12);
+    for (const bool updating : {false, true})
+        // 144 and 153 points: a window of 800 by 600 points, and Build in a window of 1440 by 900 points.
+        for (const float width : {120.0f, 144.0f, 153.0f, 200.0f, 230.0f, 260.0f, 320.0f}) {
+            CAPTURE(updating);
+            CAPTURE(width);
+            input.props["stroke"] = {{"epoch", 1}, {"revision", 1}, {"gesture", 0}, {"square", 6}, {"submitted", 1},
+                                     {"pixels", std::vector<float>(784, 1.0f)}, {"request_full", false},
+                                     {"connected", true}, {"updating", updating}, {"missing", false}};
+            backend.width = width;
+            backend.texts.clear();
+            ++input.frame;
+            const auto out = vm.frame(input, backend);
+            REQUIRE_MESSAGE(out.ok(), out.error.message);
+            const auto& texts = backend.texts;
+            const auto size = [&](const std::string& text) {
+                const auto at = std::find_if(texts.begin(), texts.end(), [&](const auto& t) { return t.text == text; });
+                return at == texts.end() ? 0.0f : at->size;
+            };
+            CHECK(size("7") >= (width < 144 ? 24 : 28));
+            CHECK(size("100.0%") >= (width < 144 ? 16 : 18));
+            if (width == 320) {
+                CHECK(size(updating ? "PREDICTION  Updating" : "PREDICTION") > 0);
+                CHECK(size("margin +100.0%") > 0);
+            }
+            for (std::size_t i = 0; i < texts.size(); ++i) {
+                CAPTURE(texts[i].text);
+                CHECK(texts[i].left >= 0);
+                CHECK(texts[i].right <= width);
+                for (std::size_t j = 0; j < i; ++j)
+                    CHECK((texts[i].left >= texts[j].right || texts[j].left >= texts[i].right ||
+                           texts[i].top >= texts[j].bottom || texts[j].top >= texts[i].bottom));
+            }
+        }
+}
+
 TEST_CASE("ui_piece: dense_layer_response resets fc2 flow card to p 0% after Clear") {
     const auto path = std::filesystem::path(CALIPER_TEST_SOURCE_ROOT)
         / "examples/mnist/pieces/dense_layer_response/4/ui.luau";
