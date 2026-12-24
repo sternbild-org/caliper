@@ -744,7 +744,6 @@ public:
 
     UiThemeTokens theme_tokens() const override;
     std::uint32_t theme_series_color(std::size_t index_1based) const override;
-    bool theme_colormap(std::string_view name, double t, std::uint32_t* out_rgba) const override;
 
     // Shared helpers implemented in ui_imgui.cpp and ui_imgui_graphics.cpp
     void finish_open_canvas_for_imgui();

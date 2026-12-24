@@ -1,12 +1,12 @@
 #include "runtime/interface_engine/ui_imgui_internal.h"
 #include "runtime/interface_engine/ui_affine.h"
 #include "runtime/interface_engine/ui_point_source.h"
+#include "runtime/interface_engine/ui_theme_values.h"
 #include "runtime/interface_engine/ui_vector_path.h"
 #include "runtime/scene/camera_defaults.h"
 #include "runtime/scene/label_layout.h"
 #include <implot3d_internal.h>
 
-#include "runtime/scene/scene_palette.h"
 #include "runtime/ui/sternbild_fonts.h"
 #include "runtime/ui/sternbild_theme.h"
 #include "runtime/ui/ui_recovery.h"
@@ -3526,63 +3526,12 @@ void ImGuiUiBackend::scene_abort() {
         scene_provider_->abort_viewport();
 }
 
-// ---- Theme tokens & colormaps ----------------------------------------------
-
 UiThemeTokens ImGuiUiBackend::theme_tokens() const {
-    UiThemeTokens tok;
-    const float scale = (look_.text_scale > 0.0f) ? look_.text_scale : 1.0f;
-
-    tok.ground = look_.ground ? look_.ground : sternbild::col::ground;
-    tok.deep = look_.deep ? look_.deep : sternbild::col::deep;
-    tok.plate = look_.plate ? look_.plate : sternbild::col::plate;
-    tok.plate_hover = look_.plate_hover ? look_.plate_hover : sternbild::col::plate_hover;
-    tok.rule = look_.rule ? look_.rule : sternbild::col::rule;
-    tok.rule_faint = look_.rule_faint ? look_.rule_faint : sternbild::col::rule_faint;
-    tok.text = look_.text ? look_.text : sternbild::col::parchment;
-    tok.secondary = look_.secondary ? look_.secondary : sternbild::col::secondary;
-    tok.faint = look_.faint ? look_.faint : sternbild::col::faint;
-    tok.accent = look_.accent ? look_.accent : sternbild::col::bronze;
-    tok.focus = sternbild::col::focus;
-    tok.line = look_.line ? look_.line : sternbild::col::parchment;
-    tok.flat_point = look_.flat_point ? look_.flat_point : sternbild::col::flat_point;
-    tok.warning = sternbild::col::warning;
-    tok.status_error = sternbild::col::status_error;
-    tok.error_text = sternbild::col::error_text;
-    tok.status_run = sternbild::col::status_run;
-    tok.status_wait = sternbild::col::status_wait;
-
-    tok.ui_size = look_.ui_size > 0.0f ? look_.ui_size : sternbild::font_size::ui;
-    tok.small_size = look_.small_size > 0.0f ? look_.small_size : sternbild::font_size::ui_small;
-    tok.mono_size = look_.mono_size > 0.0f ? look_.mono_size : sternbild::font_size::mono;
-    tok.text_scale = scale;
-    tok.row_height = sternbild::metric::row * scale;
-    tok.pad = sternbild::metric::pad * scale;
-    tok.gap = sternbild::metric::gap * scale;
-    tok.space_1 = sternbild::tokens::space::s1 * scale;
-    tok.space_2 = sternbild::tokens::space::s2 * scale;
-    tok.space_3 = sternbild::tokens::space::s3 * scale;
-    tok.rule_width = sternbild::tokens::rule::width;
-    return tok;
+    return caliper_ui::theme_tokens(look_);
 }
 
 std::uint32_t ImGuiUiBackend::theme_series_color(std::size_t index_1based) const {
-    static constexpr std::uint32_t kHouse[5] = {
-        sternbild::col::vehicle,
-        sternbild::col::dog,
-        sternbild::col::bird,
-        sternbild::col::cat,
-        sternbild::col::other,
-    };
-    static constexpr std::uint32_t kPalette[16] = CALIPER_SCENE_PALETTE_INIT;
-    const std::size_t idx = index_1based > 0 ? (index_1based - 1) : 0;
-    return idx < 5 ? kHouse[idx] : kPalette[(idx - 5) % 16];
-}
-
-bool ImGuiUiBackend::theme_colormap(
-    std::string_view name,
-    double t,
-    std::uint32_t* out_rgba) const {
-    return evaluate_ui_colormap(name, t, out_rgba);
+    return caliper_ui::theme_series_color(index_1based);
 }
 
 }  // namespace caliper_ui

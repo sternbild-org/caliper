@@ -230,6 +230,7 @@ add_executable(caliper_ui_tests
     ../src/runtime/interface_engine/tests/test_ui_gestures.cpp
     ../src/runtime/interface_engine/tests/test_ui_furniture.cpp
     ../src/runtime/interface_engine/tests/test_ui_host_modules.cpp
+    ../src/runtime/interface_engine/tests/test_ui_theme_values.cpp
     ../src/runtime/interface_engine/tests/test_ui_point_source.cpp
     ../src/runtime/interface_engine/tests/test_ui_linked_picks.cpp
     interface/interface_engine/test_probe_scan.cpp
