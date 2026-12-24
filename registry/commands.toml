@@ -3082,7 +3082,7 @@ args = '''
 result = '''
 {"type": "object", "additionalProperties": false, "required": ["events", "cursor", "lost", "more"],
   "properties": {
-    "events": {"type": "array", "items": {"$use": "event"}, "description": "Matching events in sequence order. The limit applies to changes because a snapshot must be complete."},
+    "events": {"type": "array", "items": {"$use": "event"}, "description": "Matching events in sequence order. The limit does not apply to a snapshot or to an answer with the session event, because each must be complete."},
     "cursor": {"type": "integer", "minimum": 0, "description": "The cursor to pass to the next call: past every event this call looked at, matching or not."},
     "lost": {"type": "integer", "minimum": 0, "description": "Number of discarded sequence positions after the cursor through the last eviction of a requested kind. Zero means no history loss."},
     "more": {"type": "boolean", "description": "Whether more matching events wait after cursor, beyond limit."}}}'''
@@ -3903,10 +3903,11 @@ frame_thread = false
 agents = false
 brief = "Closes the session of the open workspace."
 summary = """\
-    Starts the close of the session. Each later command answers command.shutdown. Each open job gets a cancel \
-    request and publishes its end with the end reason shutdown, or its real outcome if it was past its last \
-    cancellation point. After the last job end the session publishes one session event with the end reason, as \
-    its last event. Only the app window and the owner of the session can close it."""
+    Starts the close of the session. Each later command answers command.shutdown, except a read of events that \
+    still come. Each open job gets a cancel request and publishes its end with the end reason shutdown, or its \
+    real outcome if it was past its last cancellation point. After the last job end the session publishes one \
+    session event with the end reason, as its last event. Only the app window and the owner of the session can \
+    close it."""
 args = '''
 {"type": "object", "additionalProperties": false, "required": [],
   "properties": {

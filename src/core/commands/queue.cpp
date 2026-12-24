@@ -152,7 +152,7 @@ std::future<CommandResult> CommandQueue::enqueue(Item item, std::size_t* positio
         owner_ = std::this_thread::get_id();
         *position = next ? 1 : items_.size();  // Stop at this call even if another client submits during the drain.
     }
-    changed_.notify_one();
+    work_changed_.notify_one();
     return f;
 }
 
@@ -199,13 +199,13 @@ void CommandQueue::post_reply(std::function<void()> reply) {
     item.kind = Kind::reply;
     item.reply = std::move(reply);
     items_.push_back(std::move(item));
-    changed_.notify_one();
+    work_changed_.notify_one();
 }
 
 void CommandQueue::wait_for_work() {
     std::unique_lock<std::mutex> lock(mutex_);
     // A close in progress is not work. Its next step is a reply or the end.
-    changed_.wait(lock, [&] { return shut_ || !items_.empty(); });
+    work_changed_.wait(lock, [&] { return shut_ || !items_.empty(); });
 }
 
 void CommandQueue::job_ended(std::uint64_t job, const CommandResult& result) {
@@ -239,10 +239,19 @@ std::size_t CommandQueue::drain(std::size_t max) {
     }
     struct EndDrain {
         CommandQueue& queue;
+        bool closed = false;  // This drain completed the close.
         ~EndDrain() {
             std::lock_guard<std::mutex> lock(queue.mutex_);
             queue.draining_ = false;
-            queue.changed_.notify_all();  // Shutdown can now release the job records.
+            // The queue is shut down only when nothing of the close remains.
+            // A thread that sees the flag can release the session, and the
+            // readers already have the end that the owner stated.
+            if (closed) {
+                queue.shut_ = true;
+                queue.owner_ = {};
+                queue.work_changed_.notify_all();
+                queue.close_changed_.notify_all();
+            }
         }
     } end{*this};
     caliper_workspace::WorkspaceLock::NoWait no_wait;
@@ -292,6 +301,7 @@ std::size_t CommandQueue::drain(std::size_t max) {
     // Each accepted job owes its end. The close completes in the drain that finds none open.
     if (steps_.open && steps_.open()) return ran;
     finish_close();
+    end.closed = true;
     return ran;
 }
 
@@ -314,7 +324,6 @@ void CommandQueue::start_close(End end) {
         std::deque<Item> replies;
         for (auto& item : items_) (item.kind == Kind::reply ? replies : refused_).push_back(std::move(item));
         items_.swap(replies);
-        changed_.notify_all();
     }
     if (steps_.cancel) steps_.cancel(token_, end);
 }
@@ -338,19 +347,17 @@ void CommandQueue::shutdown(End end) {
             item.kind = Kind::close;
             item.end = std::move(end);
             items_.push_front(std::move(item));
-            changed_.notify_all();
+            work_changed_.notify_one();
         }
         if (!owner) {
-            changed_.wait(lock, [&] { return shut_ && !draining_; });
+            close_changed_.wait(lock, [&] { return shut_; });
             return;
         }
     }
     for (;;) {
         drain();
-        std::unique_lock<std::mutex> lock(mutex_);
-        if (shut_) return;
-        // The next step is the reply of a worker.
-        changed_.wait(lock, [&] { return shut_ || !items_.empty(); });
+        if (is_shut_down()) return;
+        wait_for_work();  // The next step is the reply of a worker.
     }
 }
 
@@ -377,15 +384,9 @@ void CommandQueue::finish_close() {
     for (auto& follower : followers) follower.second.set_value(shutdown_result({}));
     if (applied_) applied_(token_);
     registry_.stop_commands();
-    {
-        std::lock_guard<std::mutex> lock(mutex_);
-        shut_ = true;
-    }
-    // The statement follows the last job end. A reader that it wakes finds
-    // the queue shut down, thus no reader waits for an event after this one.
+    // The statement follows the last job end and precedes the shutdown flag,
+    // thus no thread can see a closed queue while the end is not stated.
     if (steps_.ended) steps_.ended(token_, end);
-    std::lock_guard<std::mutex> lock(mutex_);
-    owner_ = {};
 }
 
 std::optional<QueuedItem> CommandQueue::peek() const {

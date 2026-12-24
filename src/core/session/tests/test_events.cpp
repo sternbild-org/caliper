@@ -314,6 +314,47 @@ TEST_CASE("events: session close joins an API reader after its first empty page"
     CHECK(got.result.at("events").front().at("end") == "shutdown");
 }
 
+TEST_CASE("events: a reader that wakes before the statement of the session end still reads that end") {
+    auto s = open_session(fresh_dir("events-close-wake") + "/workspace");
+    auto held = s->events().read_async(s->queue(), wait_call({{"kinds", {"session"}}, {"follow", true}}),
+                                       std::make_shared<std::atomic<bool>>(false));
+    s->queue().wait_for_work();
+    REQUIRE(s->queue().drain() == 1);
+    while (s->events().waiting() == 0) std::this_thread::yield();   // the reader is held
+    auto& steps = s->queue().close_steps();
+    steps.ended = [&, publish = std::move(steps.ended)](const DrainToken& token, const End& end) {
+        // An event of another kind wakes the reader while the ring has no end.
+        s->events().push(make(EventKind::pick));
+        // The queue is shut down only after this step. In the opposite order
+        // the reader can leave now, and the end waits until it has its answer.
+        if (s->queue().is_shut_down()) held.wait();
+        publish(token, end);
+    };
+    s->close();
+    const auto got = held.get();
+    REQUIRE_MESSAGE(got.ok, got.error.message);
+    REQUIRE(got.result.at("events").size() == 1);
+    CHECK(got.result.at("events").front().at("kind") == "session");
+}
+
+TEST_CASE("events: a close on another thread keeps the session end that the owner states") {
+    auto s = open_session(fresh_dir("events-close-foreign") + "/workspace");
+    std::future<void> closed;
+    auto& steps = s->queue().close_steps();
+    steps.ended = [&, publish = std::move(steps.ended)](const DrainToken& token, const End& end) {
+        closed = std::async(std::launch::async, [&] { s->close(); });
+        // The queue is shut down only after this step. In the opposite order
+        // the other thread can close the ring now, and it then takes no event.
+        if (s->queue().is_shut_down()) closed.wait();
+        publish(token, end);
+    };
+    s->queue().shutdown(End(EndReason::normal, "The person closed the workspace."));
+    closed.get();
+    const auto ends = ring_events(*s, EventKind::session);
+    REQUIRE(ends.size() == 1);
+    CHECK(ends.front().at("reason") == "The person closed the workspace.");
+}
+
 TEST_CASE("events: wait_for_events holds at most kMaxEventWaits calls and answers one more at once") {
     auto s = open_session(fresh_dir("events-bound") + "/workspace");
     std::vector<std::future<CommandResult>> held;
