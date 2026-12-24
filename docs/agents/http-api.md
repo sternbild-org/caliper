@@ -133,7 +133,7 @@ Every other route and command is refused with 403, and the stream refuses all th
 - The page unloads for good, a reload included, and sends `DELETE /v0/session`. A page that the browser keeps in its back-forward cache keeps the session.
 - The code of its link comes to `POST /v0/session` a second time within the code's 60 seconds. After that time, the code is only refused, thus an old link in a browser history ends no session.
 
-A command that waited for the frame thread when the session ended is refused with 401. A page that vanishes without an unload keeps the session until one of the other cases, but its token was in that page's memory only. A reloaded page shows Access refused, and it says to open the page again with Open in browser. The app has no control that takes the page back from the browser.
+A command that waited for the frame thread when the session ended is refused with 401. A page that vanishes without an unload keeps the session until one of the other cases, but its token was in that page's memory only. After a reload, the address of the page holds no token. The page then shows Access refused, and it says to open the page again with Open in browser. The app has no control that takes the page back from the browser.
 
 The browser session token runs the commands that match what the app's own UI writes or reads. [Command Callers](../reference/mcp-commands.md#command-callers) lists them from the command table.
 
@@ -365,6 +365,8 @@ A code that is used, older than 60 seconds or replaced by a newer link answers 4
 
 Serves the Caliper Web instrument page. The page reads `token` and `instrument` from `/v0/blueprint?token=<token>&instrument=<id>`. A launch code is exchanged at `POST /v0/session` before the page reads data. Without an instrument id, the page uses `instrument.list` to show links to saved instruments. The response restricts its content security policy to the server origin and permits WebAssembly execution. It also sets `Referrer-Policy: no-referrer`.
 
+A request with a missing, wrong, used or expired token gets the same page with the status 401. The page is a file of the build and holds no data of the app. The app refuses its reads too, and the page shows Access refused.
+
 The page uses the app blueprint runtime compiled to WebAssembly. One WebGPU canvas draws the instrument, including its layout and pieces. The page reads its instrument through `page.snapshot`. It uses a local mirror of the session, and local picks and other local changes do not change the app session. The [Page Snapshot](#page-snapshot) section describes the response.
 
 The app serves three module files beside the page. Their requests use the viewer token or the browser session asset token in the query. Your session token can also read them.
@@ -448,7 +450,7 @@ The [nginx HTTP core documentation](https://nginx.org/en/docs/http/ngx_http_core
 
 ## Errors
 
-The HTTP interface answers errors with a JSON object `{"error": "<what went wrong>"}`. A refused launch also gives the `code` of the command, and `approval` while the launch waits for your card.
+The HTTP interface answers errors with a JSON object `{"error": "<what went wrong>"}`. A refused launch also gives the `code` of the command, and `approval` while the launch waits for your card. Only a refused token for `GET /v0/blueprint` gets the [page](#get-v0blueprint) instead.
 
 | Status | Condition |
 |---|---|
