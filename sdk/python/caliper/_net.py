@@ -1000,6 +1000,7 @@ class Link:
             return
         self.closed = True
         self.drop_all()
+        self.p.close_events(self.id)
         if self.attached:
             self.attached = False
             self.p.attached_changed(-1)
@@ -1022,6 +1023,9 @@ class _Producer:
         self._events_lock = threading.Lock()
         self._event_seq = 0
         self.events: dict[int, collections.deque[tuple[int, dict]]] = {}
+        self.closed_events: collections.deque[tuple[int, dict]] = collections.deque(
+            maxlen=_wire.MAX_QUEUED_EVENTS
+        )
         self.handlers: list[Callable] = []
         self._event_q: queue.SimpleQueue | None = None
         self.counters = collections.Counter()
@@ -1212,6 +1216,18 @@ class _Producer:
             q.put(ev)
         if msg.type == _wire.EVENT_SELECT and self.controls is not None:
             self.controls.on_select(link, msg)
+
+    def close_events(self, conn_id: int) -> None:
+        with self._events_lock:
+            conn_q = self.events.pop(conn_id, None)
+            if not conn_q:
+                return
+            if not self.closed_events or conn_q[0][0] > self.closed_events[-1][0]:
+                self.closed_events.extend(conn_q)
+                return
+            merged = sorted((*self.closed_events, *conn_q), key=lambda item: item[0])
+            self.closed_events.clear()
+            self.closed_events.extend(merged)
 
     # -- the pump -----------------------------------------------------------------
     def pump_once(self) -> bool:
@@ -2150,8 +2166,9 @@ class NetServer:
 
         The functions run on a thread named `caliper.events`, never on the training thread. An
         exception in one becomes a `RuntimeWarning` and does not stop the others. The server keeps
-        at most 256 unread events per connection for `events()` and drops the oldest event of a
-        full connection queue.
+        at most 256 unread events per open connection for `events()`. When a connection closes, its
+        unread events move into one shared queue of 256 events. A full queue drops its oldest event
+        by arrival order.
 
         Args:
             fn (Callable[[dict], object]): The function to call with each event.
@@ -2204,23 +2221,25 @@ class NetServer:
     def events(self) -> list[dict]:
         """Return the unread events of all connections in arrival order and clear them.
 
-        The call never blocks. The server keeps at most 256 unread events per connection and drops
-        the oldest event of a full connection queue. Events of a closed connection stay until this
-        call reads them.
+        The call never blocks. The server keeps at most 256 unread events per open connection. When
+        a connection closes, its unread events move into one shared queue of 256 events. A full
+        queue drops its oldest event by arrival order.
 
         Returns:
             list[dict]: The events, in the form that `on_event` describes.
         """
         p = self.producer
         with p._events_lock:
-            if not p.events:
+            if not p.events and not p.closed_events:
                 return []
-            if len(p.events) == 1:
-                conn_q = next(iter(p.events.values()))
-                p.events.clear()
-                return [ev for _, ev in conn_q]
-            items = [item for conn_q in p.events.values() for item in conn_q]
+            queues = list(p.events.values())
+            if p.closed_events:
+                queues.append(list(p.closed_events))
+                p.closed_events.clear()
             p.events.clear()
+        if len(queues) == 1:
+            return [ev for _, ev in queues[0]]
+        items = [item for conn_q in queues for item in conn_q]
         items.sort(key=lambda item: item[0])
         return [ev for _, ev in items]
 

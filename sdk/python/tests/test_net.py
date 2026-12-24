@@ -1461,6 +1461,141 @@ def test_closed_connection_events_stay_until_read(server, monkeypatch):
         arrival.close()
 
 
+class _CloseCounter:
+    """Wait for producer connections to finish closing."""
+
+    def __init__(self, server, monkeypatch):
+        self._lock = threading.Lock()
+        self._closed = 0
+        self._waiters: list[tuple[int, asyncio.AbstractEventLoop, asyncio.Event]] = []
+        orig_close = _net.Link.close
+
+        def record_close(link):
+            orig_close(link)
+            if link.p is not server.producer:
+                return
+            with self._lock:
+                self._closed += 1
+                ready = [waiter for waiter in self._waiters if self._closed >= waiter[0]]
+                self._waiters = [waiter for waiter in self._waiters if self._closed < waiter[0]]
+            for _, loop, ev in ready:
+                loop.call_soon_threadsafe(ev.set)
+
+        monkeypatch.setattr(_net.Link, "close", record_close)
+
+    async def wait(self, count: int) -> None:
+        ready = asyncio.Event()
+        loop = asyncio.get_running_loop()
+        with self._lock:
+            if self._closed >= count:
+                return
+            self._waiters.append((count, loop, ready))
+        await ready.wait()
+
+
+def test_closed_connection_events_capped_at_one_queue(server, monkeypatch):
+    arrival = _EventArrival(server)
+    closes = _CloseCounter(server, monkeypatch)
+    limit = w.MAX_QUEUED_EVENTS
+
+    async def go():
+        per_conn = limit // 4
+        conn_count = 8
+        sent = []
+        for idx in range(conn_count):
+            who = f"c{idx}"
+            async with Client(server) as client:
+                await client.expect(w.Views)
+                await _send_events(client, arrival, who, 0, per_conn)
+            await closes.wait(idx + 1)
+            sent.extend((who, step) for step in range(per_conn))
+        assert not server.producer.links
+        evs = server.events()
+        assert len(evs) == limit
+        assert [(e["detail"]["who"], e["detail"]["step"]) for e in evs] == sent[-limit:]
+        assert server.events() == []
+        assert not server.producer.events
+
+        # Out-of-arrival-order close still drops the oldest events by arrival order.
+        batch = (limit * 3) // 8
+        async with Client(server) as early:
+            await early.expect(w.Views)
+            async with Client(server) as late:
+                await late.expect(w.Views)
+                await _send_events(early, arrival, "early", 0, batch)
+                await _send_events(late, arrival, "late", 0, batch)
+                await _send_events(early, arrival, "early", batch, 2 * batch)
+                await _send_events(late, arrival, "late", batch, 2 * batch)
+            await closes.wait(conn_count + 1)
+        await closes.wait(conn_count + 2)
+        assert not server.producer.links
+        out_of_order = (
+            [("early", step) for step in range(batch)]
+            + [("late", step) for step in range(batch)]
+            + [("early", step) for step in range(batch, 2 * batch)]
+            + [("late", step) for step in range(batch, 2 * batch)]
+        )
+        evs = server.events()
+        assert len(evs) == limit
+        assert [(e["detail"]["who"], e["detail"]["step"]) for e in evs] == out_of_order[-limit:]
+        assert server.events() == []
+        assert not server.producer.events
+    try:
+        run(go())
+    finally:
+        arrival.close()
+
+
+def test_closed_connection_events_interleave_with_open_connections(server, monkeypatch):
+    arrival = _EventArrival(server)
+    closes = _CloseCounter(server, monkeypatch)
+    limit = w.MAX_QUEUED_EVENTS
+
+    async def go():
+        c1_count = (limit * 3) // 4
+        c2_count = limit // 2
+        async with Client(server) as open_c:
+            await open_c.expect(w.Views)
+            await open_c.send(w.Event("v", "hover", {"who": "open", "step": 0}))
+            await arrival.wait("open", 0)
+
+            async with Client(server) as c1:
+                await c1.expect(w.Views)
+                await _send_events(c1, arrival, "c1", 0, c1_count)
+            await closes.wait(count=1)
+
+            await open_c.send(w.Event("v", "hover", {"who": "open", "step": 1}))
+            await arrival.wait("open", 1)
+
+            async with Client(server) as c2:
+                await c2.expect(w.Views)
+                await _send_events(c2, arrival, "c2", 0, c2_count)
+            await closes.wait(count=2)
+
+            await open_c.send(w.Event("v", "hover", {"who": "open", "step": 2}))
+            await arrival.wait("open", 2)
+
+            assert len(server.producer.links) == 1
+            evs = server.events()
+            dropped = c1_count + c2_count - limit
+            expected = (
+                [("open", 0)]
+                + [("c1", step) for step in range(dropped, c1_count)]
+                + [("open", 1)]
+                + [("c2", step) for step in range(c2_count)]
+                + [("open", 2)]
+            )
+            assert [(e["detail"]["who"], e["detail"]["step"]) for e in evs] == expected
+            assert server.events() == []
+        await closes.wait(count=3)
+        assert not server.producer.links
+        assert not server.producer.events
+    try:
+        run(go())
+    finally:
+        arrival.close()
+
+
 # ---------------------------------------------------------------------------
 # shutdown
 # ---------------------------------------------------------------------------
