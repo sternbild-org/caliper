@@ -158,7 +158,7 @@ The first five inputs are in the runtime layer, in the module `interface_engine`
 | 3-D Point Plot | `ui_imgui_plot3d` (done) | Plot context and presses | Piece | Owner First |
 | Open Draw Surface | `ui_draw_surface` | Vector surface, its kind, saved hit, canvas input and two mode flags | Piece | Owner First |
 | Plot | `ui_imgui_plot` | Open plot, its style, pan flags and saved input map. The row ends two copies of the pick report. | Piece | Owner First |
-| Canvas | `ui_imgui_canvas` | Canvas rectangles and image count. The row ends two copies of the open function. | Piece | Owner First |
+| Canvas | `ui_imgui_canvas` (done) | Canvas rectangles and image count | Piece | Owner First |
 | Scene Viewport | `ui_imgui_scene` | Open scene, its rectangles, fallback camera and staged bytes | Piece | Owner First |
 | ImGui Backend | `ui_imgui_internal.h`, `ui_imgui.cpp`, `test_ui_imgui.cpp` | Last mark pick. The row follows Platform Conditions. | Piece | Move |
 
