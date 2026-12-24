@@ -1871,7 +1871,7 @@ return {
 				end
 			end
 
-			local drag_a, dragged = plot.drag_line_x(1, cur_alpha, { color = theme.text, thickness = 2.0 })
+			local drag_a, dragged = plot.drag_line_x(1, cur_alpha, { color = theme.text, thickness = 2.0, delayed = true })
 			if dragged then
 				playing = false
 				state.set("morph_alpha", math.clamp(drag_a, 0.0, 1.0))
