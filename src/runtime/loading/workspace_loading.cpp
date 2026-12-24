@@ -62,14 +62,15 @@ const InstrumentGuide* mnist_instrument_guide(std::string_view id) {
 }
 
 LoadingRun::LoadingRun(cb::RunControl* run, const caliper_live::Attachment& attachment,
-                       bool mnist_project, bool mnist_attachment, bool starting_demo)
+                       bool mnist_project, bool mnist_attachment, std::string_view demo_state, std::string failure)
     : LoadingRun(run) {
     desktop_ = true;
     mnist_project_ = mnist_project;
-    if (starting_demo) {
+    if (!demo_state.empty()) {
         auto& incoming = readout_.emplace();
-        incoming.state = "starting";
-        incoming.awaiting_attachment = true;
+        incoming.state = demo_state;
+        incoming.awaiting_attachment = demo_state == "starting";
+        incoming.failure = std::move(failure);
         return;
     }
     if (!attachment.attached()) return;
@@ -81,7 +82,11 @@ LoadingRun::LoadingRun(cb::RunControl* run, const caliper_live::Attachment& atta
     }
     const auto& status = attachment.status();
     if (status.pending) readout.state = "starting";
-    else if (!status.alive && readout.state != "finished") readout.state = "exited";
+    else if (!status.alive && readout.state != "finished") {
+        // A stream only ends. The runner's list says whether its script failed.
+        readout.state = failure.empty() ? "exited" : "failed";
+        readout.failure = std::move(failure);
+    }
     else if (readout.state.empty() || readout.state == "none") readout.state = "connected";
 
     const auto* core = attachment.core();

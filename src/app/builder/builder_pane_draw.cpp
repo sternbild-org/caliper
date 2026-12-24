@@ -414,7 +414,6 @@ void BuilderPane::page_bar(float max_width, bool in_popup) {
     float width = kBarGap * static_cast<float>(items.size() - 1);
     for (const auto& item : items) width += sternbild::key_button_width(item.label);
     const bool compact = width > max_width;
-    const float bar_end = ImGui::GetCursorPosX() + max_width;
     const auto draw_item = [&](const BarItem& it, bool in_popup) {
         bool enabled = true, on = false;
         const char* detail = nullptr;
@@ -461,15 +460,13 @@ void BuilderPane::page_bar(float max_width, bool in_popup) {
             draw_item(items[i], false);
         }
     }
-    // The last refusal or failure: its code, with the message in its tooltip.
-    if (!compact && build_ && error_ && error_.code != caliper_codes::kBuilderNothing &&
-        ImGui::GetCursorPosX() + 14.0f + ImGui::CalcTextSize(error_.code.c_str()).x <= bar_end) {
-        ImGui::SameLine(0.0f, 14.0f);
-        ImGui::PushStyleColor(ImGuiCol_Text, sternbild::col::faint);
-        ImGui::TextUnformatted(error_.code.c_str());
-        ImGui::PopStyleColor();
-        if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", error_.message.c_str());
-    }
+}
+
+bool BuilderPane::error_status_item() const {
+    if (!build_ || !error_ || error_.code == caliper_codes::kBuilderNothing) return false;
+    sternbild::status_item(error_.code.c_str());
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", error_.message.c_str());
+    return true;
 }
 
 bool BuilderPane::keys(bool escape) {

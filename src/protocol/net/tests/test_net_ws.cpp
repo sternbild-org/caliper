@@ -12,7 +12,6 @@
 #include "test_env.h"
 
 #include <atomic>
-#include <chrono>
 #include <cstring>
 #include <functional>
 #include <iterator>
@@ -36,6 +35,7 @@ using raw_sock = SOCKET;
 #  define RAW_SHUT_WR SD_SEND
 #  define raw_close closesocket
 #else
+#  include "protocol/net/tests/socket_reset.h"
 #  include <arpa/inet.h>
 #  include <netinet/in.h>
 #  include <netinet/tcp.h>
@@ -126,7 +126,7 @@ struct Pump {
         clients.push_back(c);
         cev.emplace_back();
     }
-    void once(int server_wait_ms = 1) {
+    void once(int server_wait_ms = 0) {   // Both peers share this thread. Neither can wait for the other.
         if (server) {
             auto e = server->poll(server_wait_ms);
             for (auto& x : e) sev.push_back(std::move(x));
@@ -1061,6 +1061,82 @@ TEST_CASE("net/ws: plain HTTP is answered with a body; bad and oversized heads a
     REQUIRE(p.until([&] { return server.connections() == 0; }));
 }
 
+TEST_CASE("net/ws: a watched request ends with its client, and another request waits for its answer") {
+    Server server;
+    std::string err;
+    REQUIRE(server.listen(0, &err));
+    Pump p(&server);
+    const auto request = [&](Raw& peer) {
+        const size_t before = p.sev.size();
+        peer.send_all("GET /wait HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n");
+        REQUIRE(p.until([&] { return p.sev.size() > before; }));
+        REQUIRE(p.sev.back().type == Type::Request);
+        return p.sev.back().conn;
+    };
+    const auto end_stream = [](Raw& peer) { REQUIRE(::shutdown(peer.fd, RAW_SHUT_WR) == 0); };
+
+    SUBCASE("the end of the stream closes a watched connection") {
+        Raw peer(server.port());
+        const ConnId c = request(peer);
+        server.watch_end(c);
+        end_stream(peer);
+        REQUIRE(p.until([&] { return p.sev.back().type == Type::Closed; }));
+        CHECK(p.sev.back().conn == c);
+        CHECK(server.connections() == 0);
+    }
+    SUBCASE("a connection without the watch still gets its answer after the end of the stream") {
+        Raw plain(server.port()), watched(server.port());
+        const ConnId a = request(plain);
+        end_stream(plain);
+        // The end of the later stream is seen, thus the server had the earlier one before it.
+        server.watch_end(request(watched));
+        end_stream(watched);
+        REQUIRE(p.until([&] { return p.sev.back().type == Type::Closed; }));
+        CHECK(p.sev.back().conn != a);
+        REQUIRE(server.respond(a, 200, "text/plain", "answer"));
+        std::string got;
+        REQUIRE(p.until([&] { return (got += plain.recv_some()).find("answer") != std::string::npos; }));
+    }
+    SUBCASE("more data is dropped, wakes no later round, and ends neither the watch nor the answer") {
+        Raw peer(server.port()), answered(server.port());
+        const ConnId c = request(peer), a = request(answered);
+        for (const auto& [raw, id] : {std::pair{&peer, c}, std::pair{&answered, a}}) {
+            server.watch_end(id);
+            raw->send_all("more");
+            CHECK(server.poll(-1).empty());   // The data wakes this round only.
+        }
+        std::atomic<bool> woken{false};
+        std::thread waker([&] {
+            woken = true;
+            server.wake();
+        });
+        int rounds = 0;
+        do {
+            CHECK(server.poll(-1).empty());
+            ++rounds;
+        } while (!woken);
+        waker.join();
+        CHECK(rounds == 1);
+        REQUIRE(server.respond(a, 200, "text/plain", "answer"));
+        std::string got;
+        REQUIRE(p.until([&] { return (got += answered.recv_some()).find("answer") != std::string::npos; }));
+        end_stream(peer);
+        REQUIRE(p.until([&] { return p.sev.back().type == Type::Closed && p.sev.back().conn == c; }));
+    }
+    SUBCASE("a connection that stays open after its answer ends at its next byte") {
+        Raw peer(server.port());
+        const ConnId c = request(peer);
+        REQUIRE(server.respond(c, 200, "text/plain", "answer", {}, /*hold=*/true));
+        std::string got;
+        REQUIRE(p.until([&] { return (got += peer.recv_some()).find("answer") != std::string::npos; }));
+        CHECK(server.connections() == 1);
+        peer.send_all("GET /second HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n");
+        REQUIRE(p.until([&] { return p.sev.back().type == Type::Closed; }));
+        CHECK(p.sev.back().conn == c);
+        CHECK(server.connections() == 0);
+    }
+}
+
 TEST_CASE("net/ws: many connections at once") {
     Server server;
     std::string err;
@@ -1145,7 +1221,6 @@ TEST_CASE("net/ws: a slow reader never blocks the sender; back-pressure is visib
     // 64 MiB to each: the sends and polls return at once although the slow
     // client reads nothing (the kernel buffers fill, the queue holds the rest).
     const auto chunk = std::make_shared<const Bytes>(pattern(256 * 1024, 4));
-    const auto t0 = std::chrono::steady_clock::now();
     size_t max_queued = 0;
     for (int i = 0; i < 256; ++i) {
         REQUIRE(server.send(slow_id, chunk));
@@ -1153,10 +1228,6 @@ TEST_CASE("net/ws: a slow reader never blocks the sender; back-pressure is visib
         p.once(0);
         max_queued = std::max(max_queued, server.queued_bytes(slow_id));
     }
-    const double send_ms =
-        std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
-    MESSAGE("queued 256 x 256 KiB to a silent and a reading client in " << send_ms << " ms; the silent one's "
-            "queue peaked at " << (max_queued >> 20) << " MiB");
     // The loop ended, which proves that no send blocked: the silent client
     // never reads, thus a blocking send would never return. Loopback TCP holds
     // at most the sender's and the receiver's socket buffers, which macOS
@@ -1581,12 +1652,10 @@ struct ResetPeer {
         sfd = ::accept(lfd, nullptr, nullptr);   // the system completes the TCP handshake
         ::close(lfd);
         REQUIRE(sfd >= 0);
-        timeval tv{0, 20000};
-        setsockopt(sfd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof tv);
         std::string head;
         REQUIRE(p.until([&] {
             char buf[4096];
-            const ssize_t r = ::recv(sfd, buf, sizeof buf, 0);
+            const ssize_t r = ::recv(sfd, buf, sizeof buf, MSG_DONTWAIT);
             if (r > 0) head.append(buf, (size_t)r);
             return head.find("\r\n\r\n") != std::string::npos;
         }));
@@ -1607,12 +1676,13 @@ struct ResetPeer {
         REQUIRE(c.send("unread", 6, true));
         REQUIRE(p.until([&] {
             char peek[16];
-            return ::recv(sfd, peek, sizeof peek, MSG_PEEK) > 0;
+            return ::recv(sfd, peek, sizeof peek, MSG_PEEK | MSG_DONTWAIT) > 0;
         }));
         sockaddr_in remote{};
         len = sizeof remote;
         REQUIRE(::getpeername(sfd, (sockaddr*)&remote, &len) == 0);
-        for (int fd = 0; fd < 4096 && cfd < 0; ++fd) {
+        const long limit = ::sysconf(_SC_OPEN_MAX);
+        for (int fd = 0; fd < limit && cfd < 0; ++fd) {
             sockaddr_in mine{}, theirs{};
             socklen_t ml = sizeof mine, tl = sizeof theirs;
             if (fd == sfd || ::getsockname(fd, (sockaddr*)&mine, &ml) != 0 || mine.sin_family != AF_INET) continue;
@@ -1628,12 +1698,7 @@ struct ResetPeer {
         REQUIRE(::send(sfd, frames.data(), frames.size(), 0) == (ssize_t)frames.size());
         ::close(sfd);
         sfd = -1;
-        bool reset = false;
-        while (!reset) {
-            pollfd pf{cfd, POLLIN | POLLOUT, 0};
-            reset = ::poll(&pf, 1, 0) == 1 && (pf.revents & POLLHUP);
-            if (!reset) std::this_thread::sleep_for(std::chrono::milliseconds(1));
-        }
+        REQUIRE(caliper_test::wait_for_reset(cfd));
     }
     // Queues a write, polls until Closed and returns the client's events.
     const std::vector<Event>& write_and_close() {

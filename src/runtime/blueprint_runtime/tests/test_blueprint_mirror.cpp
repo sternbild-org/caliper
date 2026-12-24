@@ -180,6 +180,20 @@ TEST_CASE("mirror: the panels, history and run control answer from the snapshot"
     CHECK(m.load_shaders()->total == 5);
 }
 
+TEST_CASE("mirror: a requested run that ended before its attachment failed only when the frame gives a reason") {
+    BlueprintMirror m;
+    cb::PageSnapshot s = snapshot(kInstrument, 50);
+    s.frame->load_state = "restart_failed";
+    s.frame->load_reason = "The run did not start.";
+    REQUIRE(m.apply(s).why.empty());
+    CHECK(m.load_state() == "failed");
+    CHECK(m.load_reason() == "The run did not start.");
+    s.frame->load_reason.clear();
+    REQUIRE(m.apply(s).why.empty());
+    CHECK(m.load_state() == "exited");
+    CHECK(m.load_reason().empty());
+}
+
 TEST_CASE("mirror: playback ends at the live edge while the app cursor stays held") {
     BlueprintMirror m;
     cb::PageSnapshot initial = snapshot(kInstrument, 50);
@@ -544,6 +558,9 @@ TEST_CASE("mirror: the app's runtime keeps the refusals behind its notices, whic
     CHECK(refusals.at("p").first == "run.eval");
     CHECK(refusals.at("p").second.code == "run.not_attached");
     CHECK(refusals.at("p").second.message == "No script is attached.");
+    // A value that the piece writes in each draw ends only a refusal of the same command.
+    rt.note_command_result("p", "state.set", cb::CommandResult::success("", json::object()), gen, true);
+    CHECK(rt.command_refusals().count("p") == 1);
     // A request that waits for approval changes nothing; a later success clears the refusal.
     rt.note_command_result("p", "run.eval", cb::CommandResult::failure("", cb::Error("command.needs_approval", "", "")), gen);
     CHECK(rt.command_refusals().count("p") == 1);

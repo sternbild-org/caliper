@@ -279,6 +279,8 @@ Caliper MCP sends a private token for each connection and a turn hint when the c
 
 The response carries the command layer result envelope with HTTP 200 whether the command succeeded or failed. The server assigns each invocation an id, `api-<n>`.
 
+The session numbers each command that it completes, except a command with the effect `read`. The response header `X-Caliper-Completed` gives this number, also when the command failed. The field `completed` of [`page.snapshot`](#page-snapshot) gives the last number that a page includes. A client thus knows that a page includes its own command when that field is not smaller than the header. A command that did not reach the session has no header.
+
 For a command with a `job_result` schema, the result can contain a job ID. A history command can also complete immediately.
 For example, `instrument.list` returns `{"id":"api-9","ok":true,"result":{"job":12}}`.
 Read [job events](run-control-and-events.md#command-jobs) for the instruments or the reason for failure.
@@ -385,7 +387,7 @@ A control answers `primitive: "control"` with `data` containing `id`, `kind`, `t
 
 A scene panel also includes `programs`, one entry per piece instance targeting that panel. Each entry holds `id`, `title`, `piece` (`name`, `version`, `from`), `state`, `error`, `instance`, `params`, and `resources`. In state `ready`, `instance` holds the wire `PROGRAM` fields: pin hash, manifest, `bind`, current `params`, panel, segments, `common`, `derive`, and `draw`. `resources` holds the newest kept version of each published resource at the session cursor as `{resource, step, version, count, stride, width, height, format, elements, base64}`. Closed saved instruments receive no resources. Library, workspace, and inline pieces travel identically without exposing file paths. Foreign blueprint programs without a reviewed hash keep state `review` and error `program.needs_review` with no files, while missing or hash-mismatched pieces report `refused` with no files. One response holds at most 64 programs and 32 MiB of resources. The panel `version` tracks programs and resource updates, thus `known` still returns `unchanged` while idle.
 
-Numeric arrays travel as `{"dtype": "f32" | "f64", "shape", "base64"}` using little-endian bytes in base64, while tables, cells, and counts travel as JSON. Passing a previous `version` as `known` returns `unchanged` with no payload until sources, blueprint, or catalog change. The app resolves panel data again when its inputs change.
+Numeric arrays travel as `{"dtype": "f32" | "f64", "shape", "base64"}` using little-endian bytes in base64, while tables, cells, and counts travel as JSON. Passing a previous `version` as `known` returns `unchanged` with no payload until the sources, the blueprint, the catalog, or the state of the run change. The app resolves panel data again when its inputs change.
 
 ```json
 {"id":"api-12","ok":true,"result":{"bounds":[],"data":{"bound_sources":[],"lines":[{"binding":"metrics.loss","count":200,"name":"loss","last":0.12,"row":null,"x":{"base64":"...","dtype":"f64","shape":[200]},"y":{"base64":"...","dtype":"f64","shape":[200]}}],"steps":200,"x_index":false,"x_name":"step"},"error":null,"panel":"curves","primitive":"series","state":null,"unchanged":false,"version":"3f2a9c0b5d17e640"}}
@@ -399,7 +401,7 @@ A panel with unreadable data answers with the resolver `error`, such as `resolve
 
 The response has two parts. Each part has a version. The blueprint part holds the blueprint and the workspace pieces that its programs pin. The server checks the pinned hash and the review status before it sends a manifest and files. If a check fails, the piece entry gives the error and omits the files.
 
-The frame part holds panel data, state and control values, picks, the cursor, retained steps, and resources at the cursor. It also holds run state, progress, load data, and panel notices. All panels read the same source publication in a frame. Resource data includes only published resources for eligible UI and scene programs and their bound inputs. Audio sample data stays on the audio route.
+The frame part holds panel data, state and control values, picks, the cursor, retained steps, and resources at the cursor. It also holds run state, progress, load data, and panel notices. When the run of the page failed, `load.reason` says how the script ended and gives the location of the output log in the workspace. It never gives a line of the output, because the viewer token cannot call `run.logs`. All panels read the same source publication in a frame. Resource data includes only published resources for eligible UI and scene programs and their bound inputs. Audio sample data stays on the audio route.
 
 For the open instrument at the app cursor, the frame is the frame snapshot that the app window draws. The snapshot includes the effects of commands and job replies that the session applied before the request in queue order. A job that still runs contributes its result only after the session applies its reply. Such a frame has the optional list `shown`. Each entry gives the phase of a panel as `loading`, `settled` or `held`. A `loading` entry has no data, and its `wait` names the bound sources with their states. A `settled` entry has complete data or an explicit state. A `held` entry has the last shown data and the `wait` for newer data. The field `data` is the index of the entry in `panels`, and `own` carries the data when it is older than the entry in `panels`. The list includes each kind of panel. A private cursor and a saved instrument outside the app have their own panel phases.
 
@@ -409,7 +411,7 @@ The optional `frame.workspace_generation` is an opaque identifier for the worksp
 
 The [page snapshot reference](../reference/mcp-commands.md#pagesnapshot) lists the arguments. A request reads the open instrument or a named instrument. The page sends the versions that it has, and the response omits each part whose version did not change. The page can also ask for its own held step or for the latest publication. The frame echoes that step as `page_step`. When retained steps exist, the app clamps a held step to the current retained range. The request leaves the app cursor unchanged.
 
-With `follow: true` and a nonempty `known_frame`, the request waits for a different frame version at the app cursor. The wait has no time limit. A session close returns `command.shutdown`. A disconnect ends the wait. A request with `cursor_step` or for a saved instrument outside the app returns at once.
+With `follow: true` and a nonempty `known_frame`, the request waits for a different frame version at the app cursor. The wait has no time limit. A session close returns `command.shutdown`. A disconnect ends the wait. A client that sends the field `completed` of its last answer as `known_completed` also gets an answer after each later command. When the command changed nothing on the page, that answer has the new number and no frame part. A request with `cursor_step` or for a saved instrument outside the app returns at once.
 
 For a saved instrument that is not open in the app, `open_in_app` is false. The response includes the saved blueprint, its pinned workspace pieces, and panel data as `panel.data` reads it. It excludes session values, picks, cursor, kept steps, resources, run data, and notices.
 
@@ -432,7 +434,7 @@ Requests that read or change app state wait for the app frame thread, which proc
 | Result wait for a held command | Until the command layer replies | The reply includes the result or the reason for refusal |
 | Concurrent TCP connections, stream included | 512 | Connection closes |
 
-The result wait for `events.wait` or `page.snapshot` with `follow: true` can last until the session closes.
+The result wait for `events.wait` or `page.snapshot` with `follow: true` can last until the session closes. When the client closes its connection during this wait, the request ends and its place is free again. A client that closes only its sending side during this wait ends the request also. Each connection carries one request, thus Caliper drops bytes that arrive during this wait.
 
 Stream bounds match hub bounds ([Hub Setup](../python/stream-links.md#hub-setup)). When the app exits, pending requests receive 503.
 

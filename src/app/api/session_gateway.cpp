@@ -15,6 +15,7 @@
 #include <future>
 #include <memory>
 #include <string>
+#include <type_traits>
 #include <utility>
 
 namespace caliper_api {
@@ -51,6 +52,7 @@ public:
     explicit ReadyCommand(std::string text) : text_(std::move(text)) {}
     bool ready() override { return true; }
     std::string envelope() override { return std::move(text_); }
+    std::uint64_t completed() const override { return 0; }
 
 private:
     std::string text_;
@@ -74,16 +76,20 @@ public:
     }
     std::string envelope() override {
         try {
-            return envelope_text(f_.get());
+            Reply reply = f_.get();
+            if constexpr (std::is_same_v<Reply, CommandResult>) completed_ = reply.completed;
+            return envelope_text(std::move(reply));
         } catch (...) {
             return command_error_json("", caliper_codes::kCommandShutdown, "The command layer went away before this completed.",
                                       "");
         }
     }
+    std::uint64_t completed() const override { return completed_; }
 
 private:
     std::future<Reply> f_;
     std::function<void()> cancel_;
+    std::uint64_t completed_ = 0;
 };
 
 std::string refused(const std::string& id, const char* code, const char* message, const char* where) {

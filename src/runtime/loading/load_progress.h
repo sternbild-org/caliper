@@ -1,6 +1,6 @@
 #pragma once
 
-#include <core/load_stage.h>
+#include <core/source_gate.h>
 
 #include <array>
 #include <chrono>
@@ -22,11 +22,14 @@ struct LoadSurface {
 };
 
 inline std::optional<LoadSurface> run_action(std::string_view state) {
+    if (state == caliper::kRunNotStarted)
+        return LoadSurface{"Run Not Started", "Start the run for live data.", 0, 0, false, true};
     if (state == "paused") return LoadSurface{"Run Paused", "Resume the run for more steps.", 0, 0, false, true, true};
     if (state == "finished")
         return LoadSurface{"Run Finished", "Scrub the retained steps, or start a new run.", 0, 0, false, true, true};
     if (state == "exited" || state == "failed")
-        return LoadSurface{"Run Ended", "Open a retained step, or start the run again.", 0, 0, false, true};
+        return LoadSurface{state == "failed" ? caliper::kRunFailedTitle : "Run Ended",
+                           "Open a retained step, or start the run again.", 0, 0, false, true};
     return {};
 }
 

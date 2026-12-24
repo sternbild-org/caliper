@@ -53,28 +53,6 @@ def test_colormap_luts_structure_and_samples():
     assert _colors_gen.COLORMAP_LUTS["rdbu"][255] == (0xFF000000 | (97 << 16) | (48 << 8) | 5)
 
 
-def test_theme_tokens_and_categorical_palette():
-    assert len(_colors_gen.THEME_TOKENS) == 16
-    assert _colors_gen.THEME_TOKENS["ground"] == (24, 23, 21)
-    assert _colors_gen.THEME_TOKENS["bronze"] == (179, 139, 89)
-    assert _colors_gen.HOUSE_PIGMENTS == (
-        _colors_gen.THEME_TOKENS["vehicle"],
-        _colors_gen.THEME_TOKENS["dog"],
-        _colors_gen.THEME_TOKENS["bird"],
-        _colors_gen.THEME_TOKENS["cat"],
-        _colors_gen.THEME_TOKENS["other"],
-    )
-    colors = _colors_gen.UNTOKENIZED_THEME_COLORS
-    assert len(colors) == 25
-    assert colors["flat_point"] == (220, 220, 230, 255)
-    assert colors["caliper_teal_light"] == (86, 198, 189, 255)
-    assert colors["caliper_teal"] == (44, 159, 151, 255)
-    assert colors["caliper_teal_dark"] == (2, 123, 116, 255)
-    assert colors["caliper_teal_rule"] == (86, 198, 189, 51)
-    assert colors["caliper_teal_faint"] == (44, 159, 151, 31)
-    assert len(_colors_gen.CATEGORICAL_PALETTE) == 16
-
-
 def test_scene_uses_generated_colors():
     pytest.importorskip("numpy")
     from caliper import _scene

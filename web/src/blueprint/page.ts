@@ -63,7 +63,7 @@ interface SessionHandle {
   pageAction(action: PageAction): CloseResult;
   setPageConnection(state: Connection): void;
   setPageInputEnabled(enabled: boolean): void;
-  pageReply(ticket: number, envelope: string): void;
+  pageReply(ticket: number, envelope: string, completed: number): void;
   feedUiAudio(info: UiAudioInfo): boolean;
   destroy(): void;
 }
@@ -216,9 +216,9 @@ export class BlueprintPage {
     } catch {
       context = {};
     }
-    void this.connection.submit(name, argsJson, context).then((envelope) => {
+    void this.connection.submit(name, argsJson, context).then(({ envelope, completed }) => {
       // A ticket belongs to the module that gave it.
-      if (this.handle === handle) handle?.pageReply(ticket, envelope);
+      if (this.handle === handle) handle?.pageReply(ticket, envelope, completed);
     });
   }
 

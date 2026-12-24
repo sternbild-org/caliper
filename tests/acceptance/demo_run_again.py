@@ -4,25 +4,32 @@
 Drives the real hidden Caliper App and ``caliper-mcp`` on the shipped built-in
 MNIST demo (``examples/mnist/``):
 
-1. Launches the built-in MNIST demo from the landing screen (direct start #302),
-   confirming zero review cards and that ``page:run-again`` is absent while
-   ``mnist-1`` is ``running`` and while it is ``paused``.
-2. Resumes ``mnist-1`` to completion (step 400, ``state == "finished"``) and
-   verifies that ``Run Again`` (``page:run-again``) appears in the page bar,
+1. Launches the built-in MNIST demo from the landing screen, then opens a demo
+   instrument from its row there. Each launch opens the instrument and starts no
+   run, and ``panel.data`` gives the text that asks for the run.
+2. Presses ``page:run`` (**Run**) while a file stands in the place of the data
+   folder, thus the script of ``mnist-1`` fails before the app attaches to it.
+   Checks the text of the failure in ``panel.data``, that the control is there
+   again, and captures ``failed-run.png``.
+3. Puts the data folder back, presses ``page:run`` and confirms zero review
+   cards, and that the control is absent while ``mnist-2`` is ``running`` and
+   while it is ``paused``.
+4. Resumes ``mnist-2`` to completion (step 400, ``state == "finished"``) and
+   verifies that the control (now **Run Again**) appears in the page bar,
    capturing ``before-run-again.png``.
-3. Presses ``page:run-again`` and verifies:
+5. Presses ``page:run`` and verifies:
    - zero approval cards appear (``cards 0``);
-   - ``page:run-again`` hides while ``mnist-2`` is live;
-   - ``runs/mnist-1`` remains on disk and ``mnist-1`` remains in ``run.list``;
-   - ``mnist-2`` starts from step 0, becomes attached, and the open instrument
-     follows ``mnist-2`` live, capturing ``after-run-again.png``.
+   - the control hides while ``mnist-3`` is live;
+   - ``runs/mnist-2`` remains on disk and ``mnist-2`` remains in ``run.list``;
+   - ``mnist-3`` starts from step 0, becomes attached, and the open instrument
+     follows ``mnist-3`` live, capturing ``after-run-again.png``.
 
 Usage:
     python tests/acceptance/demo_run_again.py [<capture_dir>]
         [--app <caliper>] [--mcp <caliper-mcp>] [--python <python>]
         [--data-dir <mnist_cache>] [--work <work_dir>] [--limit-s 240] [--ctest] [--browser]
 
-Browser mode keeps the Open in Browser document through Run Again and waits for
+Browser mode has no failed run. It keeps the Open in Browser document through Run Again and waits for
 the replacement run's finished event. It also captures the pinned Stroke Evidence viewer.
 """
 from __future__ import annotations
@@ -83,6 +90,7 @@ from caliper._env_gen import (  # noqa: E402
 SKIP_CODE = 77                  # tests/CMakeLists.txt SKIP_RETURN_CODE 77
 SUITE_LIMIT_S = 240.0           # tests/acceptance/class_separation_instrument.py --limit-s 240
 DEMO_STEPS = 400                # examples/mnist/demo.toml --steps 400
+DEMO_ROW = "ai.caliperapp.decision-boundary"   # examples/mnist/instruments/decision_boundary/decision_boundary.caliper.toml
 
 
 def check_mnist_launch_refusal(log: BinaryIO) -> None:
@@ -109,19 +117,6 @@ def wait_marker(path: Path, app: subprocess.Popen, app_log: Path, what: str, dea
         if time.monotonic() > deadline:
             tail = app_log.read_text(encoding="utf-8", errors="replace")[-1600:] if app_log.exists() else ""
             raise Fail(f"exceeded suite budget waiting for {what}:\n{tail}")
-        time.sleep(0.05)
-
-
-def wait_for_native_run_folder(runs_dir: Path, app: subprocess.Popen, app_log: Path,
-                               deadline: float, launch_log: BinaryIO) -> None:
-    while True:
-        check_mnist_launch_refusal(launch_log)
-        if runs_dir.is_dir() and any(runs_dir.iterdir()):
-            return
-        if app.poll() is not None:
-            raise Fail(f"app exited ({app.returncode}) before starting mnist-1:\n{app_log.read_text()[-1600:]}")
-        if time.monotonic() > deadline:
-            raise Fail(f"exceeded suite budget waiting for mnist-1 run folder:\n{app_log.read_text()[-1600:]}")
         time.sleep(0.05)
 
 
@@ -260,7 +255,7 @@ def drive(args: argparse.Namespace) -> dict:
     (work / "user").mkdir()
     capture_dir = Path(args.capture_dir).resolve()
     capture_dir.mkdir(parents=True, exist_ok=True)
-    for png in ("before-run-again.png", "after-run-again.png"):
+    for png in ("failed-run.png", "before-run-again.png", "after-run-again.png"):
         (capture_dir / png).unlink(missing_ok=True)
 
     approvals = work / "approvals.txt"
@@ -271,19 +266,27 @@ def drive(args: argparse.Namespace) -> dict:
     restart_gate = work / "restart-after-browser"
     browser_link = work / "browser-link"
     if args.browser:
-        first_run = [f"touch {work / 'demo_open'}"]
+        first_run = [f"touch {work / 'demo_open'}", "press page:run"]
         browser_steps = [f"wait-file {browser_gate}", "press page:browser", f"wait-file {restart_gate}"]
         replacement = [f"wait-file {work / 'run2_finished'}"]
     else:
-        # Run Again must stay absent while the first run trains or pauses.
+        # The launch starts no run, and neither does the row of a demo instrument on Home. The press of the control does.
+        # The control must stay absent while the first run trains or pauses.
         first_run = [
-            f"wait-file {work / 'run1_running'}", "cards 0", "item page:run-again absent",
+            "item page:run present", "press page:home", "page landing", "press section:instruments",
+            "press instrument:decision_boundary", f"landing selected {DEMO_ROW}", "key enter",
+            "page blueprint", "tab decision_boundary", "item page:run present", "press tab:class_separation",
+            "tab class_separation", "item page:run present", f"touch {work / 'demo_open'}",
+            f"wait-file {work / 'no_run_checked'}", "press page:run",
+            f"wait-file {work / 'run_failed'}", "item page:run present", "shot-event failed-run",
+            f"touch {work / 'failed_run_shown'}", f"wait-file {work / 'data_restored'}", "press page:run",
+            f"wait-file {work / 'run1_running'}", "cards 0", "item page:run absent",
             f"touch {work / 'run1_running_checked'}",
-            f"wait-file {work / 'run1_paused'}", "item page:run-again absent",
+            f"wait-file {work / 'run1_paused'}", "item page:run absent",
             f"touch {work / 'run1_paused_checked'}",
         ]
         browser_steps = []
-        replacement = [f"wait-file {work / 'run2_live'}", "cards 0", "item page:run-again absent"]
+        replacement = [f"wait-file {work / 'run2_live'}", "cards 0", "item page:run absent"]
     ui_steps = [
         "patience event",
         "setup dismiss",
@@ -295,11 +298,11 @@ def drive(args: argparse.Namespace) -> dict:
         *first_run,
         # Capture the available action after the first run ends.
         f"wait-file {work / 'run1_finished'}",
-        "item page:run-again present",
+        "item page:run present",
         "shot-event before-run-again",
         *browser_steps,
-        "press page:run-again",
-        *(() if args.browser else ("item page:run-again absent", "cards 0")),
+        "press page:run",
+        *(() if args.browser else ("item page:run absent", "cards 0")),
         f"touch {work / 'run_again_clicked'}",
         *replacement,
         "shot-event after-run-again",
@@ -307,6 +310,11 @@ def drive(args: argparse.Namespace) -> dict:
         f"wait-file {work / 'end'}",
         "quit",
     ]
+
+    # The script makes its data folder before it opens the stream, and a file in that place stops it there.
+    script_data = data_dir if args.browser else work / "mnist"
+    if not args.browser:
+        script_data.write_text("", encoding="utf-8")
 
     app_env = dict(env)
     app_env.update({
@@ -318,7 +326,7 @@ def drive(args: argparse.Namespace) -> dict:
         CALIPER_USER_INSTRUMENTS_DIR: str(work / "user"),
         CALIPER_WINDOW_SIZE: "1440x900",
         CALIPER_RUN_PYTHON: args.python,
-        CALIPER_MNIST_DATA_DIR: str(data_dir),
+        CALIPER_MNIST_DATA_DIR: str(script_data),
         CALIPER_TEST_APPROVALS: str(approvals),
         CALIPER_TEST_BLUEPRINT_UI: "; ".join(ui_steps),
         CALIPER_TEST_BLUEPRINT_UI_SHOTS: str(capture_dir),
@@ -426,42 +434,65 @@ def drive(args: argparse.Namespace) -> dict:
         launch_log = app_log.open("rb")
         wait_marker(api_file, app, app_log, "api.json", suite_deadline, launch_log=launch_log)
 
-        # Wait until the built-in demo launch switches the workspace and starts run 1 before attaching MCP.
-        wait_for_native_run_folder(runs_dir, app, app_log, suite_deadline, launch_log)
+        # 1. Both launches of the person opened the demo, and neither started a run.
+        wait_marker(work / "demo_open", app, app_log, "demo_open", suite_deadline, launch_log=launch_log)
         check_renderer(app_log.read_text(errors="replace"), Fail)
 
         mcp = McpClient([str(mcp_exe), "--api-file", str(api_file)], app_env)
         mcp.request("initialize", {})
         s = AgentSession(mcp, approvals, transcript)
+        if (runs := s.runs()) or (runs_dir.is_dir() and any(runs_dir.iterdir())):
+            raise Fail(f"a launch of the demo started a run: {runs or list(runs_dir.iterdir())}")
+        gate = s.call("panel_data", {"panel": "class_projection"})["source_gate"]
+        if (gate["title"], gate["detail"]) != ("Waiting for Data", "Select Run, and the views fill with live data."):
+            raise Fail(f"the panel does not ask for the run: {gate}")
+        (work / "no_run_checked").touch()
 
-        # 1. Run 1 live (running): Run Again must be absent.
+        # 2. The script of the first run fails before the app attaches to it. The page names the failure.
+        lost = "mnist-1"
+        failed = s.until(f"{lost} failed", lambda: (lambda r: r if r and r["state"] == "failed" else None)(s.runs().get(lost)),
+                         limit=remaining_s(f"{lost} failed"))
+        why = f"The script ended with exit code {failed['exit_code']}. The output is in runs/{lost}/output.log."
+        gate = s.until("the failure in the panel",
+                       lambda: (lambda g: g if g["title"] == "Run Failed" else None)(
+                           s.call("panel_data", {"panel": "class_projection"})["source_gate"]),
+                       limit=remaining_s("the failure in the panel"))
+        if gate["detail"] != why:
+            raise Fail(f"the panel does not name the failure: {gate}")
+        (work / "run_failed").touch()
+        wait_marker(work / "failed_run_shown", app, app_log, "failed_run_shown", suite_deadline, launch_log=launch_log)
+        script_data.unlink()
+        script_data.symlink_to(data_dir, target_is_directory=True)
+        (work / "data_restored").touch()
+
+        # 3. The next press starts a run. While it is live (running), the control must be absent.
         run1 = s.until(
-            "mnist-1 running",
-            lambda: native_running_run(s, launch_log),
-            limit=remaining_s("mnist-1 running"),
+            "mnist-2 running",
+            lambda: native_running_run(s, launch_log, lost),
+            limit=remaining_s("mnist-2 running"),
         )
         rid1 = run1["id"]
-        if rid1 != "mnist-1":
-            raise Fail(f"expected first built-in demo run id 'mnist-1', got {rid1!r}")
+        if rid1 != "mnist-2":
+            raise Fail(f"expected the run id 'mnist-2' after the failed run, got {rid1!r}")
         pids.update(pids_of(demo_ws / "mnist.py"))
         (work / "run1_running").touch()
         wait_marker(work / "run1_running_checked", app, app_log, "run1_running_checked", suite_deadline)
 
-        # 2. Run 1 paused: Run Again must stay absent.
+        # The run is paused: the control must stay absent.
         s.call("run_pause", {"op": "pause", "run": rid1})
-        s.until("mnist-1 paused", lambda: s.runs().get(rid1, {}).get("state") == "paused",
-                limit=remaining_s("mnist-1 paused"))
+        s.until(f"{rid1} paused", lambda: s.runs().get(rid1, {}).get("state") == "paused",
+                limit=remaining_s(f"{rid1} paused"))
         (work / "run1_paused").touch()
         wait_marker(work / "run1_paused_checked", app, app_log, "run1_paused_checked", suite_deadline)
 
-        # 3. Resume run 1 to finished (step 400), then capture before-run-again.png and press Run Again.
+        # 4. Resume the run to finished (step 400), then capture before-run-again.png and press Run Again.
         s.call("run_pause", {"op": "resume", "run": rid1})
         run1_done = s.until(
-            f"mnist-1 finished at step {DEMO_STEPS}",
+            f"{rid1} finished at step {DEMO_STEPS}",
             lambda: (lambda r: r if r and r.get("state") == "finished" and r.get("step") == DEMO_STEPS else None)(
                 s.runs().get(rid1)
             ),
-            limit=remaining_s("mnist-1 finished"),
+            limit=remaining_s(f"{rid1} finished"),
         )
         s.until(
             f"class_separation ready at step {DEMO_STEPS}",
@@ -474,15 +505,15 @@ def drive(args: argparse.Namespace) -> dict:
         (work / "run1_finished").touch()
         wait_marker(work / "run_again_clicked", app, app_log, "run_again_clicked", suite_deadline, launch_log=launch_log)
 
-        # 4. Run 2 starts from step 0, hides Run Again, preserves mnist-1, and becomes the followed run.
+        # 5. The next run starts from step 0, hides Run Again, preserves the earlier run, and becomes the followed run.
         run2 = s.until(
-            "mnist-2 running and attached",
+            "mnist-3 running and attached",
             lambda: native_running_run(s, launch_log, rid1),
-            limit=remaining_s("mnist-2 running"),
+            limit=remaining_s("mnist-3 running"),
         )
         rid2 = run2["id"]
-        if rid2 != "mnist-2":
-            raise Fail(f"expected second built-in demo run id 'mnist-2', got {rid2!r}")
+        if rid2 != "mnist-3":
+            raise Fail(f"expected the run id 'mnist-3' after Run Again, got {rid2!r}")
         pids.update(pids_of(demo_ws / "mnist.py"))
 
         def run2_followed():
@@ -503,11 +534,11 @@ def drive(args: argparse.Namespace) -> dict:
                     return None
             return cursor_reply
 
-        run2_cursor = s.until("instrument following mnist-2 from step 0", run2_followed,
-                              limit=remaining_s("instrument following mnist-2"))
+        run2_cursor = s.until(f"instrument following {rid2} from step 0", run2_followed,
+                              limit=remaining_s(f"instrument following {rid2}"))
         run2_step_observed = run2_cursor["cursor"]["step"]
         if run2_step_observed >= DEMO_STEPS:
-            raise Fail(f"expected instrument cursor on mnist-2 below step {DEMO_STEPS}, got {run2_cursor}")
+            raise Fail(f"expected instrument cursor on {rid2} below step {DEMO_STEPS}, got {run2_cursor}")
 
         all_runs = s.runs()
         if rid1 not in all_runs:
@@ -537,7 +568,7 @@ def drive(args: argparse.Namespace) -> dict:
             raise Fail(f"UI script did not finish cleanly:\n{log_text[-1600:]}")
 
         captures_info = {}
-        for name in ("before-run-again", "after-run-again"):
+        for name in ("failed-run", "before-run-again", "after-run-again"):
             shot_path = capture_dir / f"{name}.png"
             if not shot_path.is_file():
                 raise Fail(f"missing capture {shot_path}")
@@ -553,6 +584,7 @@ def drive(args: argparse.Namespace) -> dict:
             }
 
         return {
+            "failed_run": {"id": lost, "exit_code": failed["exit_code"]},
             "run1_id": rid1,
             "run1_final_step": run1_done["step"],
             "run2_id": rid2,

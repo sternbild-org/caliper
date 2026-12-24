@@ -1997,7 +1997,7 @@ Reads the resolved plot, table, scene, or UI data of one blueprint panel. The MC
 
 **Summary**
 
-Returns the data of one panel as Caliper Web draws it: the panel's data after its sources' transforms, within the bounds of what a panel can show (long lines as a min/max envelope, large grids and clouds sampled at a stride, a histogram's bin counts, the first 1,000 rows of a table), with a version. Pass the version you have as known, and the answer is unchanged, with no data, until the panel's sources, the blueprint or the catalog change. It reads a saved instrument with instrument, else the open blueprint. It changes nothing.
+Returns the data of one panel as Caliper Web draws it: the panel's data after its sources' transforms, within the bounds of what a panel can show (long lines as a min/max envelope, large grids and clouds sampled at a stride, a histogram's bin counts, the first 1,000 rows of a table), with a version. Pass the version you have as known, and the answer is unchanged, with no data, until the panel's sources, the blueprint, the catalog or the state of the run change. It reads a saved instrument with instrument, else the open blueprint. It changes nothing.
 
 **Parameters**
 
@@ -2016,7 +2016,7 @@ The reply supplies the result directly.
 |---|---|---|---|
 | `$.panel` | Required | string | The panel's id. |
 | `$.primitive` | Required | string | The panel's primitive, such as series or table. |
-| `$.version` | Required | string | The version of this data: 16 hex digits that change when the panel's sources, the blueprint or the catalog change. |
+| `$.version` | Required | string | The version of this data: 16 hex digits that change when the panel's sources, the blueprint, the catalog or the state of the run change. |
 | `$.unchanged` | Required | boolean | True when known was this version: the data is null and the caller keeps what it has. |
 | `$.error` | Required | object or null | Why the data could not be read, such as resolve.unavailable for a live source that is not attached; null otherwise. |
 | `$.error.code` | Required | string | A stable code, such as resolve.unavailable or resolve.unknown_column. |
@@ -6163,7 +6163,7 @@ Reads the instrument snapshot used by Caliper Web. The MCP server omits this com
 
 **Summary**
 
-Returns what Caliper Web's instrument page draws, for the instrument that is open in the app: the open blueprint with the workspace pieces it pins, and a frame of every panel's resolved data, the values of its states and controls, each panel's last pick, the cursor and the kept steps, the published resources at the cursor, the run's state and progress, what the loading surfaces read, and the panels' notices. For each panel, the shown list gives the display phase as loading, settled or held. Each part has a version. Pass the versions you have as known_blueprint and known_frame. The response omits each part that did not change. With follow and known_frame, the request waits for a new frame of the open instrument at the app cursor or for session close. Omit cursor_step to use the app cursor. An integer reads at the page's held step. Null follows the latest publication. The request leaves the app cursor unchanged. For a saved instrument that is not open, open_in_app is false, and the answer holds its saved blueprint and its panels' data as panel.data reads them, without values, picks, cursor, resources or run. It changes nothing.
+Returns what Caliper Web's instrument page draws, for the instrument that is open in the app: the open blueprint with the workspace pieces it pins, and a frame of every panel's resolved data, the values of its states and controls, each panel's last pick, the cursor and the kept steps, the published resources at the cursor, the run's state and progress, what the loading surfaces read, and the panels' notices. For each panel, the shown list gives the display phase as loading, settled or held. Each part has a version. Pass the versions you have as known_blueprint and known_frame. The response omits each part that did not change. With follow and known_frame, the request waits for a new frame of the open instrument at the app cursor or for session close. With known_completed too, it also answers after each later command, without the frame part when the frame is equal. Omit cursor_step to use the app cursor. An integer reads at the page's held step. Null follows the latest publication. The request leaves the app cursor unchanged. For a saved instrument that is not open, open_in_app is false, and the answer holds its saved blueprint and its panels' data as panel.data reads them, without values, picks, cursor, resources or run. It changes nothing.
 
 **Parameters**
 
@@ -6173,6 +6173,7 @@ Returns what Caliper Web's instrument page draws, for the instrument that is ope
 | `$.known_blueprint` | Optional | string, maxLength `64` | The version of the blueprint part you have, from an earlier answer. |
 | `$.known_frame` | Optional | string, maxLength `64` | The version of the frame part you have, from an earlier answer. |
 | `$.follow` | Optional | boolean | Wait for a change to known_frame. A private cursor or a saved instrument outside the app answers at once. |
+| `$.known_completed` | Optional | integer, minimum `0`, maximum `9007199254740991` | The completed field of your last answer. With follow, the request also answers when the session completed a later command. |
 | `$.cursor_step` | Optional | integer, minimum `-9007199254740991`, maximum `9007199254740991` or null | Read at this page's held step. Null follows the latest publication. Omit to use the app cursor. |
 
 **Result**
@@ -6185,6 +6186,7 @@ The reply supplies the result directly.
 | `$.open_in_app` | Required | boolean | Whether the instrument asked for is the one open in the app. When false, the frame holds only the panels' data, as panel.data reads a saved instrument. |
 | `$.blueprint_version` | Required | string | The version of the blueprint part: 16 hex digits, empty when no blueprint is open. |
 | `$.frame_version` | Required | string | The version of the frame part: 16 hex digits, empty when no blueprint is open. |
+| `$.completed` | Required | integer, minimum `0` | The number of the last completed command that the answer includes. The queue counts each command except reads, and the response header X-Caliper-Completed of a command gives its number. |
 | `$.blueprint` | Optional | object | The blueprint part, present when known_blueprint differs. |
 | `$.blueprint.text` | Required | string | The open blueprint as canonical JSON text. |
 | `$.blueprint.pieces` | Required | list of object | The workspace pieces that its programs pin, as their folders hold them. |
@@ -6194,7 +6196,7 @@ The reply supplies the result directly.
 | `$.blueprint.pieces[*].files` | Required | object | The piece's files by name. |
 | `$.blueprint.pieces[*].files.*` | Optional | string |  |
 | `$.blueprint.pieces[*].error` | Optional | object | Why the folder's version cannot be read, as the app finds it; the piece is then left out. |
-| `$.frame` | Optional | object | The frame part, present when known_frame differs. panels: every panel's resolved data, field by field, with arrays of numbers as objects of dtype, shape and base64 (the little-endian bytes). states and controls: values by id. picks: each panel's last pick. cursor: the app cursor. page_step: the request's cursor_step, when present. kept_steps: runs of &#91;first, stride, count&#93;. resources: what each published resource keeps, with its version at the cursor. kept_values: the kept value at the cursor of each source that a bound text reads. run_state and progress: the attached run's, null without one. load: what the app page's loading surfaces read, the state of the run that the page waits for (the attached run's, or else the session's run in the runner's list) and, while the attached script compiles the blueprint's programs, shaders as &#91;compiled, total&#93;. notices: the refusal of the last command that a piece of each panel sent. |
+| `$.frame` | Optional | object | The frame part, present when known_frame differs. panels: every panel's resolved data, field by field, with arrays of numbers as objects of dtype, shape and base64 (the little-endian bytes). states and controls: values by id. picks: each panel's last pick. cursor: the app cursor. page_step: the request's cursor_step, when present. kept_steps: runs of &#91;first, stride, count&#93;. resources: what each published resource keeps, with its version at the cursor. kept_values: the kept value at the cursor of each source that a bound text reads. run_state and progress: the attached run's, null without one. load: what the app page's loading surfaces read, the state of the run that the page waits for (the attached run's, or else the session's run in the runner's list), the reason of a failed one (how its script ended and the place of its output, and empty in each other state) and, while the attached script compiles the blueprint's programs, shaders as &#91;compiled, total&#93;. notices: the refusal of the last command that a piece of each panel sent. |
 | `$.frame.catalog_revision` | Required | any value |  |
 | `$.frame.panels` | Required | any value |  |
 | `$.frame.states` | Required | any value |  |

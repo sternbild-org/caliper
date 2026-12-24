@@ -1,19 +1,29 @@
 // The headless page shares its draw with the script driver and the session
 // queue. A command result can arrive between a draw and the next input.
+#include "blueprint_test_data.h"
 #include "blueprint_test_workspace.h"
+#include "app/alive/alive_host.h"
 #include "app/builder/app_session.h"
 #include "app/builder/blueprint_page.h"
 #include "app/builder/blueprint_ui_driver.h"
 #include "app/builder/builder_pane.h"
 #include "app/builder/save_prompt.h"
+#include "app/builder/tests/runs_pane_fake_runner.h"
 #include "runtime/instrument_host/instrument_loader.h"
 #include "app/pages/instrument_page.h"
+#include "runtime/live/live_attach.h"
 #include "app/pages/page_capture.h"
+#include "runtime/blueprint_runtime/blueprint_runtime.h"
+#include "runtime/blueprint_runtime/stroke_evidence.h"
 #include "app/builder/workspace_events.h"
 #include "runtime/live/live_ui_driver.h"
+#include "runtime/loading/loading_run.h"
+#include "runtime/loading/workspace_loading.h"
 #include "runtime/ui/sternbild_fonts.h"
 #include "runtime/ui/sternbild_theme.h"
 
+#include <compute/programs/pieces.h>
+#include <core/session/history.h>
 #include <core/session/session.h>
 #include "core/workspace/workspace_files.h"
 
@@ -22,6 +32,7 @@
 #include <imgui.h>
 #include <imgui_internal.h>
 
+#include <algorithm>
 #include <filesystem>
 #include <fstream>
 #include <functional>
@@ -166,6 +177,13 @@ void write_instrument(const std::filesystem::path& ws, const std::string& id, co
         << "caliper_blueprint = 4\n[instrument]\ntitle = '" << title << "'\n";
 }
 
+void write_live_panel(const std::filesystem::path& ws, const std::string& id) {
+    write_instrument(ws, "board", "Board");
+    std::ofstream(ws / "instruments/board/board.blueprint.toml", std::ios::app)
+        << "[[panel]]\nid = '" << id << "'\nprimitive = 'series'\nbind = { y = 'loss' }\n"
+           "[[source]]\nid = 'loss'\ncatalog = 'live:loss'\n";
+}
+
 void write_text_panel(const std::filesystem::path& ws, const std::string& id) {
     write_instrument(ws, "board", "Board");
     std::ofstream(ws / "instruments/board/board.blueprint.toml", std::ios::app)
@@ -248,6 +266,81 @@ TEST_CASE("a second connection captures only the instrument while the tray shows
     CHECK(result.get().ok);
 }
 
+TEST_CASE("a second connection reads why a run failed, and no line of its output") {
+    namespace cb = caliper_builder;
+    const auto ws = blueprint_test::fresh_dir("capture-failed-run");
+    write_live_panel(ws, "loss");
+    HeadlessPageUi ui;
+    std::optional<caliper_api::CaptureContent> requested;
+    AppSession::Hooks hooks;
+    hooks.request_capture = [&](auto content) { requested = content; };
+    PageSession fixture(ws, {}, std::move(hooks));
+    fixture.open("board");
+    auto& session = *fixture.app.session();
+    runs_panel_test::FakeRunner runner;
+    session.set_model_runner(&runner);
+    const auto submit = [&](const char* name) {
+        cb::CommandInvocation request;
+        request.origin = cb::CommandOrigin::mcp;
+        request.connection = "second";
+        request.name = name;
+        auto result = session.queue().submit(std::move(request));
+        fixture.app.frame();
+        return result;
+    };
+    // The triangles of the window, and those of the capture that the second connection gets.
+    struct Picture { std::vector<float> window, content; };
+    const auto flat = [](const ImDrawData& data) {
+        std::vector<float> out;
+        for (const auto* list : data.CmdLists)
+            for (const auto& cmd : list->CmdBuffer)
+                for (unsigned i = 0; i < cmd.ElemCount; ++i) {
+                    const auto& v = list->VtxBuffer[cmd.VtxOffset + list->IdxBuffer[cmd.IdxOffset + i]];
+                    out.insert(out.end(), {v.pos.x, v.pos.y, v.uv.x, v.uv.y});
+                }
+        return out;
+    };
+    const caliper_live::Attachment attachment;
+    const auto draw = [&](const std::string& last_line, int code) {
+        cb::RunEntry failed;
+        failed.id = "mnist-1";
+        failed.state = "failed";
+        failed.exit_code = code;
+        failed.exit_failure = "The script ended with exit code " + std::to_string(code);
+        failed.error = failed.exit_failure + "; run.logs shows its output.";
+        failed.last_line = last_line;
+        runner.runs = {failed};
+        LoadingRun run(session.run_control(), attachment, true, false, "failed", cb::run_failure(failed).app);
+        Picture picture;
+        // The first draw of a text can grow the glyph atlas.
+        for (int i = 0; i < 2; ++i) {
+            PageCapture capture;
+            ui.frame(fixture.app, [&] { fixture.page.draw(fixture.app, "headless", nullptr, false, nullptr, false, &capture); });
+            picture.window = flat(*ImGui::GetDrawData());
+            picture.content = flat(*capture.compose(*ImGui::GetDrawData()));
+        }
+        return picture;
+    };
+    // Both lines have the same letters, thus only their order can change the picture.
+    draw("private marker", 2);
+    const Picture first = draw("private marker", 1), second = draw("marker private", 1), other = draw("private marker", 2);
+    REQUIRE_FALSE(first.content.empty());
+    CHECK(first.window != second.window);     // the run bar gives the last line
+    CHECK(first.content == second.content);
+    CHECK(first.content != other.content);    // the panel gives how the script ended
+
+    auto capture = submit("capture.frame");
+    CHECK(requested == caliper_api::CaptureContent::page);
+    fixture.app.capture_ready(1, 1, {0, 0, 0, 255});
+    fixture.app.frame();
+    CHECK(capture.get().ok);
+    const auto list = submit("run.list").get();
+    REQUIRE(list.ok);
+    CHECK(list.result().dump().find("exit code 2") != std::string::npos);
+    CHECK(list.result().dump().find("private marker") == std::string::npos);
+    session.set_model_runner(nullptr);
+}
+
 TEST_CASE("press driver: Home fires once on an enabled draw without pointer input") {
     HeadlessPageUi ui;
     PageSession fixture(blueprint_test::fresh_dir("press-home"));
@@ -298,6 +391,187 @@ TEST_CASE("press driver: Home fires once on an enabled draw without pointer inpu
     CHECK(homes == 1);
 }
 
+TEST_CASE("run control: one named control of the page bar starts the first run and a new run") {
+    const std::filesystem::path ws = blueprint_test::fresh_dir("run-control");
+    write_instrument(ws, "board", "Board");
+    HeadlessPageUi ui;
+    PageSession fixture(ws);
+    fixture.open("board");
+    auto& page = fixture.page;
+    int runs = 0;
+    float rect[4] = {};
+    const auto press = [&] {
+        BlueprintUiDriver driver("press page:run", "");
+        driver.begin_draw("blueprint", fixture.app);
+        ui.frame(fixture.app, [&] { page.draw(fixture.app, "headless", nullptr); });
+        driver.finish_draw(page, fixture.app, {});
+        driver.feed(page);
+        CHECK_MESSAGE(driver.error().empty(), driver.error());
+        return driver.done();
+    };
+    CHECK_FALSE(press());   // no run to start: no control
+    CHECK_FALSE(page.item_rect("page:run", rect));
+
+    page.set_run_control([&] { ++runs; }, false);
+    ui.frame(fixture.app, [&] { page.draw(fixture.app, "headless", nullptr); });
+    CHECK(page.item_rect("page:run", rect));
+    CHECK(runs == 0);   // the draw starts no run
+    CHECK(press());
+    CHECK(runs == 1);
+    REQUIRE(page.item_rect("page:run", rect));
+    const float right = rect[0] + rect[2], run_width = rect[2];
+
+    page.set_run_control([&] { ++runs; }, true);
+    CHECK(press());
+    CHECK(runs == 2);
+    REQUIRE(page.item_rect("page:run", rect));
+    CHECK(rect[0] + rect[2] == doctest::Approx(right));   // the same place, with the longer label
+    CHECK(rect[2] > run_width);
+
+    page.set_run_control({}, false);
+    CHECK_FALSE(press());
+    CHECK(runs == 2);
+}
+
+TEST_CASE("page bar: it names the page only when no tab does") {
+    const std::filesystem::path ws = blueprint_test::fresh_dir("page-title");
+    write_instrument(ws, "board", "Board");
+    HeadlessPageUi ui;
+    PageSession fixture(ws);
+    auto& app = fixture.app;
+    auto& page = fixture.page;
+    InstrumentLoader loader({}, (ws / "data").string());
+    loader.set_workspace(app.workspace());
+    loader.scan((ws / "instruments").string());
+    SavePrompt prompt;
+    prompt.instruments.set_catalog(loader, nullptr);
+    fixture.open("board");
+    float rect[4] = {};
+    const auto draw = [&](SavePrompt* tabs) {
+        ui.frame(app, [&] { page.draw(app, "headless", nullptr, false, tabs); });
+    };
+
+    draw(&prompt);   // the strip lays out a new tab in the next frame
+    draw(&prompt);
+    CHECK(page.item_rect("selected-tab:board", rect));
+    CHECK_FALSE(page.item_rect("page:title", rect));
+    draw(nullptr);   // a page with no tab row
+    CHECK(page.item_rect("page:title", rect));
+
+    // A new instrument has no tab before its first save.
+    REQUIRE(page.request_new(app, "Untitled"));
+    app.frame();
+    REQUIRE(page.request_answered(nullptr));
+    REQUIRE(page.take_new());
+    page.enter(app);
+    draw(&prompt);
+    CHECK(page.item_rect("tab:board", rect));
+    CHECK_FALSE(page.item_rect("selected-tab:board", rect));
+    CHECK(page.item_rect("page:title", rect));
+}
+
+TEST_CASE("status bar: it shows what the agent does") {
+    const std::filesystem::path ws = blueprint_test::fresh_dir("agent-item");
+    write_instrument(ws, "board", "Board");
+    HeadlessPageUi ui;
+    PageSession fixture(ws);
+    fixture.open("board");
+    struct Chat final : ChatReadout {
+        ChatHeader head;
+        std::vector<ChatItem> list;
+        ChatHeader header() const override { return head; }
+        const std::vector<ChatItem>& items() const override { return list; }
+    } chat;
+    caliper_alive::AliveHostFrameInput in;
+    in.side_chat = &chat;
+    const auto draw = [&] {
+        caliper_alive::alive_host().sync(in);
+        ui.frame(fixture.app, [&] { fixture.page.draw(fixture.app, "headless", nullptr); });
+    };
+    float rect[4] = {};
+    chat.head.state = "no_agent";
+    draw();
+    CHECK_FALSE(fixture.page.item_rect("alive:agent-presence", rect));
+
+    chat.head.agent = "Agent";
+    chat.head.state = "ready";
+    draw();
+    REQUIRE(fixture.page.item_rect("alive:agent-presence", rect));
+    CHECK(rect[1] >= ImGui::GetIO().DisplaySize.y - sternbild::metric::status_bar);
+    caliper_alive::alive_host().reset();
+}
+
+TEST_CASE("status bar: it shows the code of a refused builder change in build mode") {
+    const std::filesystem::path ws = blueprint_test::fresh_dir("builder-error-item");
+    write_text_panel(ws, "note");
+    HeadlessPageUi ui;
+    PageSession fixture(ws);
+    fixture.open("board");
+    auto& page = fixture.page;
+    float rect[4] = {};
+    const auto draw = [&] { ui.frame(fixture.app, [&] { page.draw(fixture.app, "headless", nullptr); }); };
+    page.builder()->set_build_mode(true);
+    draw();
+    CHECK_FALSE(page.item_rect("status:builder-error", rect));
+
+    CHECK_FALSE(page.builder()->remove_panel("absent"));
+    draw();
+    REQUIRE(page.item_rect("status:builder-error", rect));
+    CHECK(rect[1] >= ImGui::GetIO().DisplaySize.y - sternbild::metric::status_bar);
+    page.builder()->set_build_mode(false);
+    draw();
+    CHECK_FALSE(page.item_rect("status:builder-error", rect));
+}
+
+TEST_CASE("run status: the published frame gives how the run of the runner's list failed") {
+    const std::filesystem::path ws = blueprint_test::fresh_dir("run-failure");
+    write_instrument(ws, "board", "Board");
+    HeadlessPageUi ui;
+    PageSession fixture(ws);
+    fixture.open("board");
+    caliper_builder::Session& session = *fixture.app.session();
+    runs_panel_test::FakeRunner runner;
+    caliper_builder::RunEntry failed;
+    failed.id = "mnist-1";
+    failed.state = "failed";
+    failed.exit_code = 1;
+    failed.exit_failure = "The script ended with exit code 1";
+    failed.last_line = "ModuleNotFoundError: No module named 'torch'";
+    runner.runs = {failed};
+    session.set_model_runner(&runner);
+    const auto frame = session.publish_frame();
+    session.set_model_runner(nullptr);
+    REQUIRE(frame);
+    REQUIRE(frame->page);
+    ProjectLoading load;
+    const auto status = load.run_status(frame->page->load_state, false, frame->page->load_reason);
+    REQUIRE(status);
+    CHECK(status->title == "Run Failed");
+    CHECK(status->detail == "The script ended with exit code 1. The output is in runs/mnist-1/output.log.");
+    CHECK(load.run_failed());
+}
+
+TEST_CASE("run status: a panel without data waits for no run after the frame says that the run ended") {
+    struct AttachedRun final : caliper_builder::RunControl {
+        caliper_builder::RunState state() override {
+            caliper_builder::RunState st;
+            st.attached = true;
+            st.state = "running";   // the last state that the script sent
+            return st;
+        }
+        caliper_builder::Error set_param(const std::string&, const nlohmann::json&) override { return {}; }
+        caliper_builder::Error run_action(const std::string&) override { return {}; }
+        caliper_builder::Error pause(caliper_builder::RunPauseOp, std::int64_t) override { return {}; }
+    } run;
+    const caliper_live::Attachment attachment;
+    {
+        LoadingRun frame(&run, attachment, true, false);
+        CHECK(LoadingRun::phase() == caliper::RunPhase::live);
+    }
+    LoadingRun frame(&run, attachment, true, false, "failed", "No data folder.");
+    CHECK(LoadingRun::phase() == caliper::RunPhase::ended);
+}
+
 TEST_CASE("press driver: a refused MNIST launch stops only its own script") {
     using Launch = BlueprintUiDriver::MnistLaunch;
     HeadlessPageUi ui;
@@ -322,8 +596,8 @@ TEST_CASE("press driver: a refused MNIST launch stops only its own script") {
         CHECK(driver.error() == "MNIST launch refused");
         CHECK(ui.ctx->InputEventsNextEventId == first);
     };
-    SUBCASE("Launch") { refuse(Launch::initial, Launch::again, "landing", "demo-launch:mnist"); }
-    SUBCASE("Run Again") { refuse(Launch::again, Launch::initial, "blueprint", "page:run-again"); }
+    SUBCASE("Launch") { refuse(Launch::open, Launch::run, "landing", "demo-launch:mnist"); }
+    SUBCASE("Run") { refuse(Launch::run, Launch::open, "blueprint", "page:run"); }
 }
 
 TEST_CASE("worker driver: only command jobs in the last draw determine busy") {
@@ -568,6 +842,161 @@ TEST_CASE("blueprint page: Home cancels a tab open queued by Don't Save") {
     draw();
     CHECK(page.instrument_id() == "meter_copy");
     CHECK(prompt.instruments.tabs.marks("meter_copy") == "unsaved");
+}
+
+TEST_CASE("blueprint page: a value that a piece writes does not end the refusal of its command") {
+    namespace blueprint = caliper_builder::blueprint;
+    blueprint::Piece piece;
+    piece.name = "refused_command";
+    piece.version = 1;
+    piece.ui = blueprint::Ui{16.0};
+    piece.files["ui.luau"] = R"luau(
+--!strict
+local draws = 0
+return {
+    draw = function(_ctx: UiContext): ()
+        draws += 1
+        if draws == 1 then
+            cmd.run("panel.data", { panel = "nowhere" })
+        end
+        state.set("draws", draws)
+    end,
+}
+)luau";
+    piece.hash = caliper_builder::programs::piece_hash(piece);
+    auto parsed = blueprint::parse_toml(R"(caliper_blueprint = 4
+[[state]]
+id = "draws"
+type = "integer"
+default = 0
+[[panel]]
+id = "main"
+primitive = "ui"
+)");
+    REQUIRE(parsed.ok());
+    auto& board = parsed.blueprint;
+    board.pieces.push_back(piece);
+    blueprint::Program program;
+    program.id = "p_main";
+    program.panel = "main";
+    program.piece = blueprint::PieceRef{piece.name, piece.version, piece.hash, blueprint::PieceFrom::inline_piece};
+    board.programs.push_back(program);
+    const std::filesystem::path ws = blueprint_test::fresh_dir("page-piece-notice");
+    write_instrument(ws, "board", "Board");
+    std::ofstream(ws / "instruments/board/board.blueprint.toml") << blueprint::to_toml(board);
+    HeadlessPageUi ui;
+    PageSession fixture(ws);
+    fixture.open("board");
+    auto& page = fixture.page;
+    const auto draw = [&] {
+        fixture.app.frame();
+        ui.frame(fixture.app, [&] { page.draw(fixture.app, "headless", nullptr); });
+        return fixture.app.session()->frame_snapshot()->page->states.at("draws").get<int>();
+    };
+    // The queue refuses the command of the first draw before it takes the values of the later draws.
+    while (draw() < 10) {}
+    CHECK(page.stroke_runtime()->panel_notice("main").find("panel.data was refused") == 0);
+}
+
+// The reply of one evaluation, in the form that the wrapper of the model sends.
+static caliper_builder::TensorData evaluation_reply(char name, int step) {
+    const auto views = nlohmann::json::array({
+        {"input", {28, 28}}, {"classification", {1, 795}}, {"probs", {1, 10}}, {"conv1.act", {32, 26, 26}},
+        {"conv2.act", {64, 24, 24}}, {"dropout1.act", {64, 12, 12}}, {"fc1.act", {1, 128}},
+        {"dropout2.act", {1, 128}}, {"fc2.act", {1, 10}}, {"occlusion", {530, 12}}});
+    const std::string header = nlohmann::json{{"format", "instrument_eval/1"}, {"single", true},
+        {"id", std::string(32, name)}, {"step", step}, {"views", views}}.dump();
+    std::vector<float> data{static_cast<float>(header.size())};
+    data.insert(data.end(), header.begin(), header.end());
+    std::vector<float> values(784 + 795 + 10 + 32 * 26 * 26 + 64 * 24 * 24 + 64 * 12 * 12 + 256 + 10);
+    values[784] = static_cast<float>(step);
+    std::fill_n(values.begin() + 784 + 785, 20, 0.1f);
+    data.insert(data.end(), values.begin(), values.end());
+    for (int row = 0; row < 530; ++row) {
+        data.push_back(1);
+        data.push_back(static_cast<float>(step));
+        data.insert(data.end(), 10, -2.302585f);
+    }
+    return blueprint_test::f32("", "", {1, static_cast<std::int64_t>(data.size())}, data).tensor;
+}
+
+TEST_CASE("blueprint page: Build keeps the pad and the result of Stroke Evidence") {
+    const std::filesystem::path ws = blueprint_test::fresh_dir("page-stroke-build");
+    const std::filesystem::path demo = CALIPER_EXAMPLES_DIR "/mnist";
+    for (const char* part : {"pieces", "instruments/stroke_evidence"}) {
+        std::filesystem::create_directories((ws / part).parent_path());
+        std::filesystem::copy(demo / part, ws / part, std::filesystem::copy_options::recursive);
+    }
+    HeadlessPageUi ui;
+    set_program_workspace([ws] { return ws.string(); });
+    PageSession fixture(ws);
+    fixture.open("stroke_evidence");
+    auto& session = *fixture.app.session();
+    auto& page = fixture.page;
+    const auto draw = [&] {
+        fixture.app.frame();
+        ui.frame(fixture.app, [&] { page.draw(fixture.app, "headless", nullptr); });
+        const auto* pen = page.stroke_runtime()->stroke_controller();
+        REQUIRE(pen);
+        return pen;
+    };
+    const auto* pen = draw();
+    const std::string pad = pen->bindings.pad, catalog = pen->bindings.full.catalog, result(32, 'a');
+    session.history().append_view(catalog, 5, evaluation_reply('a', 5));
+    while (pen->displayed_id().empty()) pen = draw();
+
+    // The square of the pad is at the top of its panel.
+    const std::string stroke = "drag panel:" + pad + " .4 .2 to panel:" + pad + " .6 .25";
+    const auto play = [&](const std::string& step) {
+        BlueprintUiDriver driver(step, "");
+        while (!driver.done() || !driver.released()) {
+            driver.feed(page);
+            driver.begin_draw("blueprint", fixture.app);
+            draw();
+            driver.finish_draw(page, fixture.app, {});
+        }
+        REQUIRE_MESSAGE(driver.error().empty(), driver.error());
+        return draw();
+    };
+    pen = play(stroke);
+    const auto revision = pen->revision();
+    const auto ink = pen->pixels();
+    REQUIRE(*std::max_element(ink.begin(), ink.end()) > 0);
+    for (const bool build : {true, false, true}) {
+        CAPTURE(build);
+        page.builder()->set_build_mode(build);
+        draw();
+        pen = draw();
+        CHECK(pen->revision() == revision);
+        CHECK(pen->pixels() == ink);
+        CHECK(pen->displayed_id() == result);
+    }
+
+    SUBCASE("A person draws in Build") {
+        CHECK(play("click ui:" + pad + ":Clear")->pixels() == std::vector<float>(784));
+        const auto drawn = play(stroke)->pixels();
+        CHECK(*std::max_element(drawn.begin(), drawn.end()) > 0);
+        page.builder()->set_build_mode(false);
+        draw();
+        CHECK(draw()->pixels() == drawn);
+    }
+    SUBCASE("A draft has its own ink and result") {
+        // Build draws the draft, whose evaluations have other names. The page still shows the instrument.
+        const std::string text = blueprint_test::read_text((demo / "instruments/stroke_evidence/stroke_evidence.blueprint.toml").string());
+        blueprint_test::ok(session, "blueprint.new", {{"title", "Draft"}, {"staged", true}});
+        blueprint_test::ok(session, "blueprint.set_text", {{"text", text}, {"staged", true}});
+        do pen = draw();
+        while (!page.stroke_runtime()->stroke_frame(pad));
+        CHECK(pen->bindings.full.catalog != catalog);
+        CHECK(pen->pixels() == std::vector<float>(784));
+        CHECK(pen->displayed_id().empty());
+        page.builder()->set_build_mode(false);
+        pen = draw();
+        CHECK(pen->bindings.full.catalog == catalog);
+        while (pen->displayed_id().empty()) pen = draw();
+        CHECK(pen->displayed_id() == result);
+    }
+    set_program_workspace({});
 }
 
 TEST_CASE("blueprint page: a press that leaves a field keeps its edit while an agent reads") {

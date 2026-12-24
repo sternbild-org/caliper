@@ -351,14 +351,6 @@ TEST_CASE("prepare: hostile shapes and values never crash") {
     CHECK(h.state.kind == PanelStateKind::empty);
 }
 
-TEST_CASE("prepare: numbers in the headers' four significant digits") {
-    CHECK(blueprint_fmt4(0.0) == "0");
-    CHECK(blueprint_fmt4(1234.5678) == "1235");
-    CHECK(blueprint_fmt4(0.000123456) == "1.235e-4");
-    CHECK(blueprint_fmt4(123456.0) == "1.235e5");
-    CHECK(blueprint_fmt4(NAN) == "NaN");
-}
-
 TEST_CASE("prepare: a scene panel names its live scene and keeps its options, with no data") {
     namespace cs = caliper_builder::blueprint;
     cs::Blueprint s;

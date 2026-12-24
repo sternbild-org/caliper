@@ -1056,7 +1056,10 @@ return {
 				canvas.circle(cx, cy, math.max(3, cell_w * 0.3), if draw.wrong then theme.series_color(DRAW_WRONG_SERIES) else theme.text, if k == draws_worst then 2.5 else 1.2)
 			end
 		end
-		if frame ~= nil then
+		-- Only a window that evaluates writes the results. A window without them would replace the results of the
+		-- other one.
+		local evaluates = ctx.can_evaluate
+		if evaluates and frame ~= nil then
 			-- The values that the measures panel shows for the transform on screen, with the digit they belong to.
 			state.set("sr_digit", frame.digit)
 			for c = 0, CLASSES - 1 do
@@ -1072,7 +1075,7 @@ return {
 			state.set("sr_worst_angle", ANGLES[wa + 1])
 			state.set("sr_step_lo", frame.step_lo)
 			state.set("sr_step_hi", frame.step_hi)
-		else
+		elseif evaluates then
 			-- No result of this digit yet: the measures panel shows none of the old digit's values.
 			state.set("sr_digit", -1)
 			state.set("sr_wrong", -1)
@@ -1081,8 +1084,10 @@ return {
 		-- measures panel. A job only moves on to its next request, thus the count never moves back within one job.
 		local pending: Job? = job
 		local done = if pending ~= nil then CHUNKS[pending.chunk].first elseif frame ~= nil and frame.digit == sel then SHIFT_COUNT else 0
-		state.set("sr_land_done", done)
-		state.set("sr_land_total", SHIFT_COUNT)
+		if evaluates then
+			state.set("sr_land_done", done)
+			state.set("sr_land_total", SHIFT_COUNT)
+		end
 		canvas.finish()
 		-- Until the first complete frame of this digit, the landscape area shows the standard progress bar with the
 		-- real fraction and one line with the counts. The canvas starts below the controls, thus its origin is the

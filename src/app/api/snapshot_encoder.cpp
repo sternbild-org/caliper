@@ -144,6 +144,7 @@ public:
                 return true;
             }
             id_ = r.id;
+            completed_ = r.completed;
             if (!r.ok || !r.deferred) {
                 envelope_ = envelope_text(r);
                 answered_ = true;
@@ -178,12 +179,18 @@ public:
         return "{\"id\":" + dump(json(id_)) + ",\"ok\":true,\"result\":" + job_->text + "}";
     }
 
+    std::uint64_t completed() const override {
+        std::lock_guard<std::mutex> own(m_);
+        return completed_;
+    }
+
 private:
-    std::mutex m_;                  // ready() and envelope() may come from two threads
+    mutable std::mutex m_;          // ready() and envelope() may come from two threads
     bool answered_ = false;         // envelope_ holds the answer, with no write
     std::shared_ptr<SnapshotEncoder::State> state_;
     std::future<CommandResult> result_;
     std::string id_;
+    std::uint64_t completed_ = 0;
     std::string envelope_;
     std::shared_ptr<Job> job_;
 };

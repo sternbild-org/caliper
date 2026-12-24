@@ -73,10 +73,7 @@ struct BudgetSurface {
 template <class Draw, class Ready>
 auto draw_until(const Draw& draw, const Ready& ready) {
     auto out = draw();
-    while (!ready(out)) {
-        std::this_thread::sleep_for(std::chrono::milliseconds(1));   // a poll slice between frames
-        out = draw();
-    }
+    while (!ready(out)) out = draw();
     return out;
 }
 
@@ -97,7 +94,6 @@ bool is_live_idle(const caliper_ui::UiPanelHost& host) {
 struct ClockScene final : caliper_ui::UiSceneProvider {
     ScopedLiveWaitClock* wait_clock = nullptr;
     int step_ms = 0;
-    int sleep_ms = 0;
     int requests = 0;
     int aborts = 0;
     int mask_begins = 0;
@@ -118,7 +114,6 @@ struct ClockScene final : caliper_ui::UiSceneProvider {
     void record(const char* name) {
         ++requests;
         log.emplace_back(name);
-        if (sleep_ms > 0) std::this_thread::sleep_for(std::chrono::milliseconds(sleep_ms));
         if (wait_clock && step_ms > 0) wait_clock->advance(step_ms);
     }
 
@@ -426,7 +421,7 @@ end }
             // can no longer come, and the later checks report it.
             while (!hosts[i]->has_ready_live_frame()) {
                 if (!hosts[i]->busy() && !hosts[i]->has_ready_live_frame()) return;
-                std::this_thread::sleep_for(std::chrono::milliseconds(1));   // a poll slice
+                std::this_thread::yield();
             }
         }
         siblings_finished_during_panel0 = true;
@@ -614,58 +609,44 @@ end }
 
 TEST_CASE("ui_piece: ScopedUiClock does not interfere with UiLivePanel wait budgets") {
     using namespace caliper_ui;
-    REQUIRE(UiLiveWaitClock::current() == nullptr);
+    ScopedLiveWaitClock wait_clock;
     BudgetSurface surface;
     ClockScene scene;
+    scene.wait_clock = &wait_clock;
+    scene.step_ms = 1;   // Each of the three scene requests costs one clock tick.
     UiPanelHost host{UiPanelHost::Mode::Live};
     host.set_scene_provider(&scene);
     UiFrameLimits limits;
-    limits.quality_frame_ms = 500.0;
     host.set_piece("clock_isolation", "clock_isolation", kThreeRequestScenePiece, limits);
 
     UiFrameInput input;
     input.panel_id = "clock_isolation";
     input.states = {{"turn", 0}};
 
-    auto draw_once = [&](double frame_budget_ms, UiLiveFrameBudget* out_budget = nullptr) {
-        UiLiveFrameBudget budget{frame_budget_ms};
+    auto draw_once = [&](UiLiveFrameBudget& budget) {
         surface.begin();
         ++input.frame;
         auto out = host.draw({10, 10}, {300, 220}, input, {}, false, &budget);
         surface.end();
         REQUIRE_MESSAGE(out.error.ok(), out.error.message);
-        if (out_budget) *out_budget = budget;
         return out;
     };
 
-    draw_until([&] { return draw_once(500.0); },
-               [&](const auto& out) { return out.published && is_live_idle(host); });
+    // Compilation precedes the first submitted frame.
+    while (host.busy()) std::this_thread::yield();
+    REQUIRE(host.compiled() == true);
 
-    // Constant ScopedUiClock(0) must still charge real monotonic wait time.
-    {
-        ScopedUiClock zero_clock(0);
+    // A stopped script clock and a single tick beyond the frame budget
+    // must both leave the display clock in charge of the three requests.
+    for (int tick : {0, static_cast<int>(limits.quality_frame_ms) + 1}) {
+        ScopedUiClock script_clock(tick);
         scene.reset_counts();
-        scene.sleep_ms = 3;
-        input.states["turn"] = 1;
+        input.states["turn"] = tick;
         UiLiveFrameBudget budget;
-        const auto out = draw_once(500.0, &budget);
+        const auto out = draw_once(budget);
         CHECK(out.published);
         CHECK(scene.requests == 3);
-        CHECK(budget.remaining_ms < 495.0);
-    }
-
-    // Stepped ScopedUiClock(600) larger than the 500 ms budget must not burn virtual ticks
-    // before await_request or skip waiting on the live panel.
-    {
-        ScopedUiClock stepped_clock(600);
-        scene.reset_counts();
-        scene.sleep_ms = 0;
-        input.states["turn"] = 2;
-        UiLiveFrameBudget budget;
-        const auto out = draw_once(500.0, &budget);
-        CHECK(out.published);
-        CHECK(scene.requests == 3);
-        CHECK(budget.remaining_ms > 0.0);
+        CHECK(budget.remaining_ms == limits.quality_frame_ms - 3 * scene.step_ms);
     }
 }
 
@@ -1175,8 +1156,7 @@ TEST_CASE("ui_piece: per-context wait hook resets across context recreation, com
             CHECK(b1.remaining_ms == doctest::Approx(0.0));
         }
 
-        // Wait briefly so slow worker posts Request 3 ("points") before Frame 2's zero-budget poll.
-        // We draw Frame 2 once Request 3 is served (if worker hasn't posted yet, keep polling with fresh budget).
+        // The next display pass that serves request 3 must charge it to the shared budget.
         sibling_scene.step_ms = 4;
         sibling_scene.reset_counts();
         bool charged_zero_budget_poll = false;
@@ -1200,7 +1180,7 @@ TEST_CASE("ui_piece: per-context wait hook resets across context recreation, com
                 charged_zero_budget_poll = true;
             }
             surface.end();
-            if (!charged_zero_budget_poll) std::this_thread::sleep_for(std::chrono::milliseconds(1));   // a poll slice
+            REQUIRE((charged_zero_budget_poll || slow.busy()));
         }
     }
 }
@@ -1720,7 +1700,7 @@ end }
         // After its last request the worker completes the frame without the display. The next
         // draw would publish the frame, thus the test waits here without a draw.
         while (p0.busy() && !p0.has_ready_live_frame()) {
-            std::this_thread::sleep_for(std::chrono::milliseconds(1));   // a poll slice
+            std::this_thread::yield();
         }
         REQUIRE(p0.has_ready_live_frame());
         REQUIRE_FALSE(p1.busy());

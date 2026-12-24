@@ -109,10 +109,11 @@ struct PageFrame {
     std::string run_attachment;
     nlohmann::json progress;             // RunControl::progress_state(), null when none
     // What the loading surfaces of the app's page read besides run_state (src/runtime/loading/workspace_loading.h):
-    // the state of the run that the page waits for (the attached run's state, or without one the state of
-    // the session's run in the runner's list), and while the attached script compiles the blueprint's
-    // programs, how many of them it compiled (program_compile_units()).
+    // the state of the run that the page waits for (awaited_run(), or the state that Session::set_page_run_transition()
+    // gives), why that run failed (RunFailure::shared, else empty), and while the attached script compiles the
+    // blueprint's programs, how many of them it compiled (program_compile_units()).
     std::string load_state;
+    std::string load_reason;
     std::optional<caliper::LoadUnits> load_shaders;
     std::map<std::string, SnapshotNotice> notices;
 };
@@ -122,12 +123,16 @@ const ShownPanel* shown_panel(const PageFrame& frame, std::string_view panel);
 
 // The value of a reference in the published frame, before the reference default.
 nlohmann::json frame_value(const PageFrame& frame, const blueprint::Reference& ref);
+// The same reading with `states` in place of the states of the frame: a window reads its own asked values.
+nlohmann::json frame_value(const PageFrame& frame, const blueprint::Reference& ref,
+                           const std::map<std::string, nlohmann::json>& states);
 
 struct PageSnapshot {
     std::string instrument;
     bool open_in_app = false;
     std::string blueprint_version;
     std::string frame_version;
+    std::uint64_t completed = 0;   // FrameSnapshot::completed
     // The blueprint part: present when the page's version differs.
     std::optional<std::string> blueprint_text;   // blueprint::to_snapshot_text()
     std::vector<SnapshotPiece> pieces;

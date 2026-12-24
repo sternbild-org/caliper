@@ -7,6 +7,7 @@
 #include "core/workspace/workspace_files.h"
 #include "protocol/env_gen.h"
 #include "protocol/net/sha1.h"
+#include "../support/app_renderer.h"
 #include "../support/test_proc.h"
 #include "../support/test_temp.h"
 #include "../support/mcp_connection.h"
@@ -138,10 +139,10 @@ struct Env {
 
 Env test_env() {
     Env e;
-    const char* exe = std::getenv(caliper_env::kTestCaliperExe);
+    const char* exe = caliper_test::app_executable();
     const char* producer = std::getenv(caliper_env::kTestProducerExe);
     const char* instruments = std::getenv(caliper_env::kTestInstruments);
-    if (!exe || !*exe || !producer || !*producer || !instruments || !*instruments) return e;
+    if (!exe || !producer || !*producer || !instruments || !*instruments) return e;
     e.exe = exe;
     e.producer = producer;
     e.instruments = instruments;
@@ -219,13 +220,10 @@ std::vector<std::string> app_env(const Env& env, const TempDir& t, const std::st
             std::string(caliper_env::kTestBlueprintUi) + "=" + script};
 }
 
-// Skips the case without Metal; true when it runs.
+// Skips the case without a Metal device; true when it runs.
 bool has_metal(Proc& app) {
-    app.read_until("[renderer] ");
-    app.read_until("\n");
-    if (app.text.find("[renderer] metal") != std::string::npos) return true;
-    MESSAGE("caliper --hidden: run skipped: no GPU (no Metal device)");
-    return false;
+    const bool started = app.read_until("[renderer] metal\n");
+    return caliper_test::app_renderer_ready(app.text, started ? 0 : app.wait());
 }
 
 // Waits until `pred` holds, reading the app's output meanwhile. False when the app ended or its
@@ -242,6 +240,21 @@ bool eventually(Proc& app, F pred) {
         }
         app.read_some(50);
     }
+}
+
+// Waits until the entropy source has an update time other than `before`, and returns that time.
+// The catalog holds null until the first value arrives. Returns `before` when the app ended first.
+std::string next_update(Proc& app, uint16_t port, const std::string& token, const std::string& before) {
+    std::string at;
+    const bool changed = eventually(app, [&] {
+        const auto live = live_entries(port, token);
+        if (!live.count("live:attn.entropy")) return false;
+        const json& updated = live.at("live:attn.entropy").at("updated_at");
+        if (updated.is_null()) return false;
+        at = updated.get<std::string>();
+        return at != before;
+    });
+    return changed ? at : before;
 }
 
 // The input script's "[ui] stopped: <why>" line, or "" while it has not stopped.
@@ -314,7 +327,7 @@ TEST_CASE("app live: the stream stays attached across Home and the blueprint pag
     Proc producer;
     const std::string link = start_producer(producer, env);
     const std::string script =
-        "patience event;page live;press page:home;page landing;touch " + t.str("home") +
+        "patience event;page live;item live:state present;press page:home;page landing;touch " + t.str("home") +
         ";wait-file " + t.str("blueprint-ready") + ";page blueprint;press page:home;page landing;touch " +
         t.str("home2") + ";wait-file " + t.str("back") +
         ";page blueprint;press page:home;page landing;key f5;page live;press page:detach;page landing;touch " +
@@ -339,18 +352,9 @@ TEST_CASE("app live: the stream stays attached across Home and the blueprint pag
     // Home from the live page: the stream stays attached, and its sources stay
     // in the catalog and keep arriving on the landing screen.
     script_touches(app, t.str("home"));
-    std::string updated;
-    REQUIRE(eventually(app, [&] {
-        const auto live = live_entries(port, token);
-        if (!live.count("live:attn.entropy")) return false;
-        updated = live.at("live:attn.entropy").value("updated_at", std::string());
-        return !updated.empty();
-    }));
-    CHECK(eventually(app, [&] {
-        const auto live = live_entries(port, token);
-        return live.count("live:attn.entropy") &&
-               live.at("live:attn.entropy").value("updated_at", std::string()) != updated;
-    }));
+    const std::string updated = next_update(app, port, token, "");
+    REQUIRE_FALSE(updated.empty());
+    CHECK(next_update(app, port, token, updated) != updated);
     CHECK(app.text.find("[live] detached") == std::string::npos);
 
     // A blueprint over a live source, opened on the blueprint page, then Home and back:
@@ -1362,8 +1366,7 @@ TEST_CASE("app live: attention entropy per layer, from a live stream, on the blu
     };
     open_entropy();
     check_png(ok(port, token, "capture.frame"));
-    const auto updated = ok(port, token, "catalog.describe", {{"id", "live:attn.entropy"}})
-                             .at("entry").at("updated_at").get<std::string>();
+    const std::string updated = next_update(app, port, token, "");
     REQUIRE_FALSE(updated.empty());
 
     // Launching another instrument keeps the stream attached: only Detach on the
@@ -1377,12 +1380,7 @@ TEST_CASE("app live: attention entropy per layer, from a live stream, on the blu
             return entry["id"] == "ai.caliperapp.hello-world" && entry["status"] == "ACTIVE";
         });
     }));
-    CHECK(eventually(app, [&] {
-        const auto e = live_entries(port, token);
-        if (!e.count("live:attn.entropy")) return false;
-        const auto stamp = e.at("live:attn.entropy").value("updated_at", std::string());
-        return !stamp.empty() && stamp != updated;
-    }));
+    CHECK(next_update(app, port, token, updated) != updated);
     CHECK(app.text.find("[live] detached") == std::string::npos);
     open_entropy();
     check_png(ok(port, token, "panel.render", {{"id", "heads"}}));
