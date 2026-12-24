@@ -426,6 +426,43 @@ TEST_CASE("run control: one named control of the page bar starts the first run a
     CHECK(runs == 2);
 }
 
+TEST_CASE("page bar: it names the page only when no tab does") {
+    const std::filesystem::path ws = blueprint_test::fresh_dir("page-title");
+    write_instrument(ws, "board", "Board");
+    HeadlessPageUi ui;
+    PageSession fixture(ws);
+    auto& app = fixture.app;
+    auto& page = fixture.page;
+    InstrumentLoader loader({}, (ws / "data").string());
+    loader.set_workspace(app.workspace());
+    loader.scan((ws / "instruments").string());
+    SavePrompt prompt;
+    prompt.instruments.set_catalog(loader, nullptr);
+    fixture.open("board");
+    float rect[4] = {};
+    const auto draw = [&](SavePrompt* tabs) {
+        ui.frame(app, [&] { page.draw(app, "headless", nullptr, false, tabs); });
+    };
+
+    draw(&prompt);   // the strip lays out a new tab in the next frame
+    draw(&prompt);
+    CHECK(page.item_rect("selected-tab:board", rect));
+    CHECK_FALSE(page.item_rect("page:title", rect));
+    draw(nullptr);   // a page with no tab row
+    CHECK(page.item_rect("page:title", rect));
+
+    // A new instrument has no tab before its first save.
+    REQUIRE(page.request_new(app, "Untitled"));
+    app.frame();
+    REQUIRE(page.request_answered(nullptr));
+    REQUIRE(page.take_new());
+    page.enter(app);
+    draw(&prompt);
+    CHECK(page.item_rect("tab:board", rect));
+    CHECK_FALSE(page.item_rect("selected-tab:board", rect));
+    CHECK(page.item_rect("page:title", rect));
+}
+
 TEST_CASE("run status: the published frame gives how the run of the runner's list failed") {
     const std::filesystem::path ws = blueprint_test::fresh_dir("run-failure");
     write_instrument(ws, "board", "Board");

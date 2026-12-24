@@ -884,8 +884,9 @@ struct BlueprintPage::Impl {
         sources = blueprint.sources.size();
     }
 
-    // `command_key`: the page bar's ⌘K Command was clicked this frame.
-    bool draw_bars(const char* renderer_name, JobsTray* tray, bool* command_key) {
+    // `tab_names_page`: the tab row has the open instrument's tab. `command_key`: the page bar's ⌘K Command was
+    // clicked this frame.
+    bool draw_bars(const char* renderer_name, JobsTray* tray, bool tab_names_page, bool* command_key) {
         bool home = false;
         if (begin_page_bar()) {
             if (caliper_ui::pressed("page:home", sternbild::key_button("", "Home"))) home = true;
@@ -922,10 +923,11 @@ struct BlueprintPage::Impl {
             const float builder_space = merge_builder ? 0.0f : builder_width;
             const float right = end - (compact ? overflow_width : actions_width);
             const char* name = has_blueprint ? title.c_str() : project_name.c_str();
-            if (!command_open && ImGui::GetCursorPosX() + ImGui::CalcTextSize(name).x + 3.0f * gap < right - builder_space) {
+            if (!tab_names_page && !command_open && ImGui::GetCursorPosX() + ImGui::CalcTextSize(name).x + 3.0f * gap < right - builder_space) {
                 ImGui::Separator();
                 ImGui::PushStyleColor(ImGuiCol_Text, sternbild::col::secondary);
                 ImGui::TextUnformatted(name);
+                items["page:title"] = ImRect(ImGui::GetItemRectMin(), ImGui::GetItemRectMax());
                 ImGui::PopStyleColor();
             }
             if (command_open) {
@@ -1630,7 +1632,9 @@ BlueprintPage::Result BlueprintPage::draw(AppSession& session, const char* rende
     im.items.clear();
     im.browser_rect[2] = 0.0f;
     if (im.builder) im.builder->clear_item_rects();
-    r.home = im.draw_bars(renderer_name, tray, &clicked_command);
+    const bool tab_names_page =
+        prompt && !im.from_file && im.has_blueprint && prompt->instruments.tabs.has(im.instrument_id);
+    r.home = im.draw_bars(renderer_name, tray, tab_names_page, &clicked_command);
     im.clicked_tab.clear();
     im.no_instruments = prompt && prompt->instruments.tabs.empty();
     if (prompt && !im.from_file) {

@@ -3,10 +3,10 @@
 // blueprint_page.h: the blueprint page of the app and of `caliper shot`
 // (design/builder-session.md, The blueprint page). It draws the builder session's
 // open blueprint with the blueprint runtime (blueprint_runtime/blueprint_runtime.h) in the work
-// area that the host's strips leave: the page bar with Home and the blueprint's
-// title where an instrument's name goes, the status bar with the machine and the
-// page's facts (the workspace, the number of panels and of sources), and the
-// jobs tray's strip above the status bar while it is open.
+// area that the host's strips leave: the page bar with Home, and with the
+// blueprint's title when no tab names it, the status bar with the machine and
+// the page's facts (the workspace, the number of panels and of sources), and
+// the jobs tray's strip above the status bar while it is open.
 //
 // When it opens. Every instrument.open that succeeds, from any origin (the
 // person's UI, a command script, Caliper API, an agent over MCP), and every
@@ -33,9 +33,9 @@
 // and draws in the house faces the app loaded.
 //
 // Build mode (builder_pane.h, design/builder-pane.md). The page owns one
-// BuilderPane over the session. Build in the page bar, after the title,
-// turns it on for the open blueprint: the pane lays the page out with
-// layout_blueprint_page() (blueprint_page_layout.h), draws the runtime on its canvas,
+// BuilderPane over the session. Build in the page bar turns it on for the open
+// blueprint: the pane lays the page out with layout_blueprint_page()
+// (blueprint_page_layout.h), draws the runtime on its canvas,
 // Sources and Primitives at the left, Properties at the right with the side
 // chat under it while the chat is open, and the blueprint text under the canvas,
 // and its other items (Text, ⌘Z Undo, ⇧⌘Z Redo, ⌘S Save) follow Build in
