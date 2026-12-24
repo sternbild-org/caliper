@@ -213,6 +213,9 @@ struct InstrumentState {
     std::uint64_t notice_document = 0;
     std::string notice_run, notice_attachment;
 
+    bool is_for(const blueprint::Blueprint& bp) const {
+        return blueprint && *blueprint == bp && blueprint->evaluation_owner == bp.evaluation_owner;
+    }
     void reset(const blueprint::Blueprint& now) {
         blueprint = now;
         values.reset(now);
@@ -243,12 +246,13 @@ private:
     const ValueStore* values_;
 };
 
-// The blueprint that the window of the app shows: the open one, or while a staged one waits for its
-// check, the one shown before it. `blueprint` points into `doc` and is null when nothing shows.
+// The blueprint that a window shows. For the window of the app it is the open one, or while a staged one waits
+// for its check, the one shown before it. `blueprint` points into `doc` and is null when nothing shows.
 struct ShownDocument {
     std::shared_ptr<const Document> doc;
     const blueprint::Blueprint* blueprint = nullptr;
     std::optional<std::string> instrument;
+    // Null for a saved instrument that no window shows. Its page has no values, steps, resources or run.
     InstrumentState* state = nullptr;
     InstrumentHistory* history = nullptr;   // the step history as this blueprint reads it
 };
@@ -304,6 +308,29 @@ struct Session::Impl {
     std::string displayed_key(const Document& d) const;
     void move_instrument_state(const std::string& from, const std::string& to);
     void drop_instrument_state(const std::string& key);
+    // The windows of the browser session, by connection and window ID, and the instrument that each one shows:
+    // an ID, or empty for the instrument of the app window. A window ends when its held request closes without
+    // an answer (`closed`), or with its browser session (keep_browser_windows()). No rule uses a time.
+    struct BrowserWindow {
+        std::string instrument;
+        std::shared_ptr<const std::atomic<bool>> closed;
+    };
+    std::map<std::pair<std::string, std::string>, BrowserWindow> browser_windows;
+    // The saved instruments that only browser windows show, by ID. select_browser_pages() makes them equal
+    // to browser_windows, and it reads a saved file again after a change of the saved instruments.
+    struct BrowserPage {
+        std::shared_ptr<InstrumentState> state;
+        std::shared_ptr<const Document> doc;
+    };
+    std::map<std::string, BrowserPage> browser_pages;
+    bool saved_files_changed = false;
+    Error load_saved(const std::string& instrument, std::shared_ptr<const Document>* doc);
+    bool select_browser_pages(const std::shared_ptr<InstrumentState>& open, const std::string& app_key);
+    void end_closed_windows();
+    // Each change of the saved instruments, with the depths that they request (rule G3).
+    void saved_instruments_changed(std::map<std::string, std::int64_t> depths);
+    // Each state that a window shows or edits, the one of the app window first.
+    std::vector<std::shared_ptr<InstrumentState>> shown_states() const;
     // Gives the shown instruments to the step history, the one of the window first, and ends the
     // evaluations of the states that ended.
     void show_instruments();
@@ -438,8 +465,9 @@ struct Session::Impl {
     // page.snapshot (session_page_snapshot.cpp), with what it keeps between snapshots and the
     // panel notices of the instrument page (Session::note_page_command).
     CommandOutput page_snapshot(const CommandContext& ctx);
-    CommandOutput saved_page_snapshot(const CommandContext& ctx);
     ShownDocument shown_document();
+    // The document and the state of `instrument` when a window shows it. An empty ID names the app window.
+    ShownDocument shown_page(const std::string& instrument);
     void select_document(PageSnapshotCache& cache, const ShownDocument& shown);
     PageRead read_page(PageSnapshotCache& cache, const ShownDocument& shown, const PageCursor& page,
                        std::shared_ptr<PageInputs>& slots, const FrameGraph* graph = nullptr);
@@ -460,8 +488,10 @@ struct Session::Impl {
     std::shared_ptr<PageInputs> preview_inputs;
     std::shared_ptr<const PreviewPage> publish_preview(const ShownDocument& shown, const FrameGraph& graph);
     std::shared_ptr<const FrameSnapshot> published;
+    // The last saved instrument that a reader asked for and that no window shows.
     std::shared_ptr<PageSnapshotCache> saved_pages;
     std::shared_ptr<PageInputs> saved_inputs;
+    std::shared_ptr<const Document> saved_doc;
     CommandOutput run_cmd(const CommandContext& ctx);
     CommandOutput runner_cmd(const CommandContext& ctx);
     CommandOutput events_wait(const CommandContext& ctx);

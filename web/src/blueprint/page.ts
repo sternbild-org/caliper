@@ -38,7 +38,7 @@ interface PageInfo {
   hasBlueprint: boolean;
   instrument: string;
   title: string;
-  openInApp: boolean;
+  displayed: boolean;
   layoutLocked: boolean;
   panelCount: number;
   sourceCount: number;
@@ -154,7 +154,7 @@ export class BlueprintPage {
 
   debugState() {
     const info = this.handle?.pageInfo() ?? this.info;
-    const notOpen = info?.hasBlueprint === true && !info.openInApp;
+    const notOpen = info?.hasBlueprint === true && !info.displayed;
     const lastPage = this.lastStats.page;
     const page = this.handle?.pageStats() ?? (typeof lastPage === 'string' ? JSON.parse(lastPage) as Record<string, unknown> : {});
     return {
@@ -394,7 +394,7 @@ export class BlueprintPage {
     this.validAnswer = true;
     this.publishInfo = true;
     const previous = this.info;
-    if (info.replacing || !previous || previous.instrument !== info.instrument || previous.openInApp !== info.openInApp ||
+    if (info.replacing || !previous || previous.instrument !== info.instrument || previous.displayed !== info.displayed ||
         previous.workspaceGeneration !== info.workspaceGeneration || previous.run !== info.run)
       this.enableInput(false);
     this.showDrawing();

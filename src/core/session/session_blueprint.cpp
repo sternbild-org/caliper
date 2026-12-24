@@ -948,8 +948,7 @@ CommandOutput Session::Impl::instrument_save(const CommandContext& ctx) {
                 if (!doc->staged) doc->display_working();
                 owner.refresh_previews();
             }
-            owner.history.retain_depths(std::move(depths));
-            if (owner.options.on_instruments_changed) owner.options.on_instruments_changed();
+            owner.saved_instruments_changed(std::move(depths));
         };
         return out;
     }, doc->id, overwrite);

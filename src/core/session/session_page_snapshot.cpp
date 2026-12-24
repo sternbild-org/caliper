@@ -18,6 +18,7 @@
 #include <core/session/runner_commands.h>
 
 #include <algorithm>
+#include <atomic>
 #include <condition_variable>
 #include <cstdio>
 #include <functional>
@@ -425,81 +426,6 @@ struct PageCursor {
     std::optional<std::int64_t> step;   // with `own`: the held step, or none for live
 };
 
-// A saved instrument that the app does not have open, with the same reach as panel.data: its saved
-// blueprint read by view_blueprint(), and each panel resolved by resolve_panel() without the session's
-// values and kept steps, at the default cursor or the page's own held step, as panel.data reads such an
-// instrument. No values, picks, cursor, kept steps, resources, run or notices: those belong to the open
-// instrument. The pieces that it pins travel as they do for the open one.
-CommandOutput Session::Impl::saved_page_snapshot(const CommandContext& ctx) {
-    const json& args = ctx.invocation.args;
-    PageSnapshot snap;
-    snap.instrument = str_arg(args, "instrument");
-    blueprint::Blueprint saved;
-    if (Error e = view_blueprint(snap.instrument, std::string(), &saved)) return CommandOutput::fail(e);
-    CursorState cursor;
-    const auto requested_step = args.find("cursor_step");
-    const bool page_live = requested_step != args.end() && requested_step->is_null();
-    if (requested_step != args.end() && requested_step->is_number_integer()) {
-        cursor.live = false;
-        cursor.step = requested_step->get<std::int64_t>();
-    }
-    const ChainContext chain{nullptr, nullptr, cursor.step, cursor.live};
-    std::string text = blueprint::to_snapshot_text(saved);
-    Mix b;
-    b.str(text);
-    snap.blueprint_version = b.hex();
-    const std::string known_blueprint = str_arg(args, "known_blueprint");
-    const bool pinned = has_workspace_pins(saved);
-    if (pinned || known_blueprint != snap.blueprint_version) snap.blueprint_text = std::move(text);
-    // Resolve each panel against the same publication as its generation.
-    const DataSources::Frame frame(sources);
-    const std::uint64_t revision = catalog->revision();
-    const std::string known_frame = str_arg(args, "known_frame");
-    Mix m;
-    m.str(snap.blueprint_version);
-    m.str(workspace_generation);
-    m.str(snap.instrument);
-    m.u64(revision);
-    auto& inputs = PageInputs::select(saved_inputs, m);
-    m.u64(inputs.replies);
-    m.u64(cursor.live);
-    m.i64(cursor.step);
-    m.u64(page_live);
-    Mix probe = m;
-    for (const blueprint::Panel& p : saved.panels) probe.u64(panel_generation(saved, p.id, sources, &chain));
-    if (!saved_pages) saved_pages = std::make_shared<PageSnapshotCache>();
-    auto& cache = *saved_pages;
-    if (!cache.frame || cache.identity != probe.h) {
-        PageFrame f;
-        f.workspace_generation = workspace_generation;
-        f.catalog_revision = revision;
-        for (const blueprint::Panel& p : saved.panels)
-            f.panels.push_back(PageInputs::resolve(saved_inputs, *jobs, saved, p.id, *store, options.resolve, sources, chain));
-        for (const auto& data : f.panels) m.u64(data->generation);
-        // A feed can pin a newer generation on its first read.
-        cache.identity = m.h;
-        if (!cursor.live) f.page_step = cursor.step;
-        f.page_live = page_live;
-        b.str(snap.instrument);
-        b.u64(cursor.live);
-        b.i64(cursor.step);
-        b.u64(page_live);
-        cache.show(f, saved, chain, b.h, m);
-        cache.frame_version = m.hex();
-        cache.frame = std::make_shared<const PageFrame>(std::move(f));
-    }
-    snap.frame_version = cache.frame_version;
-    const bool known = known_frame == snap.frame_version;
-    if (known && !snap.blueprint_text) return CommandOutput::ok(page_snapshot_json(snap));
-    std::shared_ptr<const blueprint::Blueprint> pinned_blueprint;
-    if (pinned) pinned_blueprint = std::make_shared<const blueprint::Blueprint>(std::move(saved));
-    CommandOutput out = CommandOutput::ok(json::object());
-    out.deferred = std::make_shared<PageSnapshotWrite>(std::move(snap), known ? nullptr : cache.frame, workspace,
-                                                       std::move(pinned_blueprint), known_blueprint, known_frame,
-                                                       PageAudience::viewer);
-    return out;
-}
-
 Session::Impl::PageRun Session::Impl::page_run(const RunState& attached_run) {
     PageRun out;
     out.state = attached_run.state;
@@ -563,6 +489,21 @@ void Session::Impl::select_document(PageSnapshotCache& c, const ShownDocument& s
     }
 }
 
+ShownDocument Session::Impl::shown_page(const std::string& instrument) {
+    const ShownDocument app = shown_document();
+    if (instrument.empty() || (app.blueprint && app.instrument == instrument)) return app;
+    const auto page = browser_pages.find(instrument);
+    if (page == browser_pages.end()) return {};
+    const auto& [state, doc] = page->second;
+    return {doc, &doc->blueprint, doc->instrument_id, state.get(), &state->history};
+}
+
+PageRead FrameSnapshot::page_of(const std::string& instrument) const {
+    if (blueprint && (instrument.empty() || blueprint->instrument == instrument)) return {blueprint, page, frame_version};
+    const auto it = pages.find(instrument);
+    return it == pages.end() ? PageRead{} : it->second;
+}
+
 void Session::show_window_file(std::weak_ptr<const blueprint::Blueprint> file) {
     impl_->queue->check_sequence();
     impl_->window_file = std::move(file);
@@ -587,7 +528,9 @@ std::shared_ptr<const PageBlueprint> Session::page_blueprint() {
 }
 
 // One reading of an instrument with its state, at `page`. A reading in which nothing changed
-// since the last one of `c` gives the frame of that one, the same object.
+// since the last one of `c` gives the frame of that one, the same object. A saved instrument that no window
+// shows has no state. It has the reach of panel.data: its blueprint and the data of its panels at the default
+// cursor or at the step of the page, and no value, pick, kept step, resource, run or notice.
 PageRead Session::Impl::read_page(PageSnapshotCache& c, const ShownDocument& shown, const PageCursor& page,
                                   std::shared_ptr<PageInputs>& slots, const FrameGraph* graph) {
     const std::shared_ptr<const Document>& d = shown.doc;
@@ -597,23 +540,24 @@ PageRead Session::Impl::read_page(PageSnapshotCache& c, const ShownDocument& sho
 
     // The frame's version: everything that the frame holds, read without resolving anything.
     const blueprint::Blueprint& resolved = pb.resolved;
-    InstrumentState& state = *shown.state;
-    const ShownValues shown_values(state, *bp);
-    const ValueStore& values = shown_values.get();
-    const InstrumentHistory& steps = *shown.history;
-    const CursorState cursor = steps.cursor();
-    std::vector<std::int64_t> kept = steps.kept_steps();
+    InstrumentState* const state = shown.state;
+    std::optional<ShownValues> shown_values;
+    if (state) shown_values.emplace(*state, *bp);
+    const ValueStore* const values = state ? &shown_values->get() : nullptr;
+    const InstrumentHistory* const steps = state ? shown.history : nullptr;
+    const CursorState cursor = steps ? steps->cursor() : CursorState{};
+    std::vector<std::int64_t> kept = steps ? steps->kept_steps() : std::vector<std::int64_t>{};
     const bool page_live = page.own && !page.step;
     std::optional<std::int64_t> page_step;
     if (page.own && page.step) page_step = kept.empty() ? *page.step : std::clamp(*page.step, cursor.first, cursor.latest);
-    const ChainContext chain{&values, &steps, page_step.value_or(page_live ? cursor.latest : cursor.step),
+    const ChainContext chain{values, steps, page_step.value_or(page_live ? cursor.latest : cursor.step),
                              page_live || (!page_step && cursor.live)};
     const std::int64_t at_step = chain.cursor_live ? std::numeric_limits<std::int64_t>::max() : chain.cursor_step;
     // Resolve each panel against the same publication as its generation.
     const DataSources::Frame frame(sources);
     const std::uint64_t revision = catalog->revision();
     Mix retained;
-    if (!chain.cursor_live) {
+    if (steps && !chain.cursor_live) {
         // A retained evaluation can change without a catalog generation change.
         std::set<std::string> seen;
         for (const blueprint::Source& source : resolved.sources) {
@@ -631,15 +575,17 @@ PageRead Session::Impl::read_page(PageSnapshotCache& c, const ShownDocument& sho
     m.str(pb.instrument);
     m.u64(d->id);
     m.u64(revision);
+    const std::string run = steps ? history.run() : std::string();
     Mix input_scope = m;
-    input_scope.str(history.run());
+    input_scope.str(run);
     auto& inputs = PageInputs::select(slots, input_scope);
     m.u64(retained.h);
-    for (const auto& [key, version] : values.version_snapshot()) {
-        m.u64(static_cast<std::uint64_t>(key.kind));
-        m.str(key.id);
-        m.u64(version);
-    }
+    if (values)
+        for (const auto& [key, version] : values->version_snapshot()) {
+            m.u64(static_cast<std::uint64_t>(key.kind));
+            m.str(key.id);
+            m.u64(version);
+        }
     m.i64(cursor.step);
     m.i64(cursor.first);
     m.i64(cursor.latest);
@@ -650,19 +596,20 @@ PageRead Session::Impl::read_page(PageSnapshotCache& c, const ShownDocument& sho
     m.u64(page_live);
     m.u64(kept.size());
     for (const std::int64_t step : kept) m.i64(step);
-    const std::string run = history.run();
     m.str(run);
     std::vector<SnapshotResource> resources;
     ResourceFrames resource_frames;
-    for (auto& [kept, version] : history.resources_at(pb.program_pins, at_step, resource_frames))
-        resources.push_back({std::move(kept), std::move(version)});
+    if (steps)
+        for (auto& [kept, version] : history.resources_at(pb.program_pins, at_step, resource_frames))
+            resources.push_back({std::move(kept), std::move(version)});
     std::vector<SnapshotKeptValue> text_values;
     // A label can name an evaluation with no history. Its newest reply applies even at a held cursor.
-    for (const std::string& source : pb.text_sources)
-        if (auto v = kept_value_at(steps, &resolved, source, chain.cursor_step, &sources);
-            v && v->second.sample_rate_hz() == 0)
-            text_values.push_back({source, v->first, std::move(v->second)});
-    RunControl* control = run_control.load();
+    if (steps)
+        for (const std::string& source : pb.text_sources)
+            if (auto v = kept_value_at(*steps, &resolved, source, chain.cursor_step, &sources);
+                v && v->second.sample_rate_hz() == 0)
+                text_values.push_back({source, v->first, std::move(v->second)});
+    RunControl* const control = state ? run_control.load() : nullptr;
     std::optional<RunState> run_state;
     std::string run_attachment;
     json progress;
@@ -706,7 +653,7 @@ PageRead Session::Impl::read_page(PageSnapshotCache& c, const ShownDocument& sho
         }
         m.u64(c.run_version);
     }
-    PageRun awaited = page_run(run_state.value_or(RunState{}));
+    PageRun awaited = state ? page_run(run_state.value_or(RunState{})) : PageRun{};
     // An old run can itself have failed. Only this state describes the requested launch.
     std::string load_state = awaited.requested ? "restart_failed" : std::move(awaited.state);
     m.str(load_state);
@@ -716,9 +663,12 @@ PageRead Session::Impl::read_page(PageSnapshotCache& c, const ShownDocument& sho
         m.i64(load_shaders->done);
         m.i64(load_shaders->total);
     }
-    if (state.notice_document != pb.document || state.notice_run != run || state.notice_attachment != run_attachment)
-        state.notices.clear();
-    for (const auto& [panel, n] : state.notices) {
+    if (state && (state->notice_document != pb.document || state->notice_run != run ||
+                  state->notice_attachment != run_attachment))
+        state->notices.clear();
+    static const std::map<std::string, SnapshotNotice> no_notices;
+    const auto& notices = state ? state->notices : no_notices;
+    for (const auto& [panel, n] : notices) {
         m.str(panel);
         m.str(n.command);
         m.str(n.error.code);
@@ -800,16 +750,18 @@ PageRead Session::Impl::read_page(PageSnapshotCache& c, const ShownDocument& sho
             scope.i64(chain.cursor_step);
         }
         c.show(f, *bp, chain, scope.h, m);
-        for (const blueprint::StateVar& sv : bp->states) {
-            blueprint::Reference ref;
-            ref.kind = blueprint::Reference::Kind::state;
-            ref.target = sv.id;
-            f.states[sv.id] = values.value(ref);
+        if (values) {
+            for (const blueprint::StateVar& sv : bp->states) {
+                blueprint::Reference ref;
+                ref.kind = blueprint::Reference::Kind::state;
+                ref.target = sv.id;
+                f.states[sv.id] = values->value(ref);
+            }
+            for (const blueprint::Control& ctl : bp->controls)
+                if (json v = values->control_value(ctl.id); !v.is_null()) f.controls[ctl.id] = std::move(v);
+            for (const blueprint::Panel& p : bp->panels)
+                if (std::optional<PickFields> pick = values->last_pick(p.id)) f.picks[p.id] = std::move(*pick);
         }
-        for (const blueprint::Control& ctl : bp->controls)
-            if (json v = values.control_value(ctl.id); !v.is_null()) f.controls[ctl.id] = std::move(v);
-        for (const blueprint::Panel& p : bp->panels)
-            if (std::optional<PickFields> pick = values.last_pick(p.id)) f.picks[p.id] = std::move(*pick);
         f.run = run;
         f.cursor = cursor;
         f.page_step = page_step;
@@ -824,7 +776,7 @@ PageRead Session::Impl::read_page(PageSnapshotCache& c, const ShownDocument& sho
         f.load_state = std::move(load_state);
         f.load_reason = std::move(awaited.failure);
         f.load_shaders = load_shaders;
-        f.notices = state.notices;
+        f.notices = notices;
         c.frame_version = m.hex();
         c.frame = std::make_shared<const PageFrame>(std::move(f));
         c.identity = identity.h;
@@ -956,6 +908,7 @@ bool same_graph(const FrameGraph& a, const FrameGraph& b) {
 }  // namespace
 
 std::shared_ptr<const FrameSnapshot> Session::Impl::publish_frame() {
+    end_closed_windows();
     FrameGraph graph;
     graph.epoch = history.epoch();
     graph.run = history.run();
@@ -970,6 +923,13 @@ std::shared_ptr<const FrameSnapshot> Session::Impl::publish_frame() {
     } else {
         // No instrument shows. The frame and the panel forms of the last one go.
         window->leave();
+    }
+    std::map<std::string, PageRead> pages;
+    for (const auto& [id, page] : browser_pages) {
+        auto& [state, doc] = page;
+        if (!state->pages) state->pages = std::make_shared<PageSnapshotCache>();
+        pages.emplace(id, read_page(*state->pages, {doc, &doc->blueprint, doc->instrument_id, state.get(), &state->history},
+                                    PageCursor{}, state->inputs, &graph));
     }
     EditorPage editor;
     if (shown.doc) {
@@ -1061,7 +1021,13 @@ std::shared_ptr<const FrameSnapshot> Session::Impl::publish_frame() {
         palette = std::move(next);
     }
     const std::uint64_t journal_seq = journal ? journal->last_seq() : 0;
-    if (published && published->file.frame == local.frame && published->jobs == tray && published->approvals == approvals &&
+    const auto same_pages = [&] {
+        return std::equal(pages.begin(), pages.end(), published->pages.begin(), published->pages.end(),
+                          [](const auto& a, const auto& b) {
+            return a.first == b.first && a.second.blueprint == b.second.blueprint && a.second.frame == b.second.frame;
+        });
+    };
+    if (published && same_pages() && published->file.frame == local.frame && published->jobs == tray && published->approvals == approvals &&
         published->permissions == permissions && published->preview == preview &&
         published->editor.document == editor.document && published->editor.page == editor.page &&
         published->history == past && published->history_job_open == moving &&
@@ -1085,7 +1051,9 @@ std::shared_ptr<const FrameSnapshot> Session::Impl::publish_frame() {
     next->blueprint = std::move(read.blueprint);
     next->page = std::move(read.frame);
     next->frame_version = std::move(read.frame_version);
-    if (!published || published->page != next->page)
+    const bool pages_changed = !published || published->page != next->page || !same_pages();
+    next->pages = std::move(pages);
+    if (pages_changed)
         if (auto updates = page_updates.lock()) updates->publish(next);
     published = std::move(next);
     return published;
@@ -1096,15 +1064,15 @@ namespace {
 struct PageRequest {
     std::string workspace, wanted, known_blueprint, known_frame;
     PageAudience audience;
-    CommandOutput answer(const PageRead& read) const;
+    // `shown`: a window shows the instrument, thus the answer has its values, its steps and the run.
+    CommandOutput answer(const PageRead& read, bool shown) const;
 };
 
-CommandOutput PageRequest::answer(const PageRead& read) const {
+CommandOutput PageRequest::answer(const PageRead& read, bool shown) const {
     PageSnapshot snap;
     snap.instrument = wanted;
-    if (!read.blueprint || (!wanted.empty() && wanted != read.blueprint->instrument))
-        return CommandOutput::ok(page_snapshot_json(snap));
-    snap.open_in_app = true;
+    if (!read.blueprint) return CommandOutput::ok(page_snapshot_json(snap));
+    snap.displayed = shown;
     snap.instrument = read.blueprint->instrument;
     const PageBlueprint& pb = *read.blueprint;
     snap.blueprint_version = pb.version;
@@ -1125,12 +1093,18 @@ CommandOutput PageRequest::answer(const PageRead& read) const {
 }
 
 // Pin the first publication in queue order. If the client already has that version,
-// wait for another one. Resource visibility and kept tensors affect the wire version
+// wait for another frame of its instrument. Resource visibility and kept tensors affect the wire version
 // only after the encoder checks the pinned programs and reads the tensor bytes.
 class PageFollow final : public DeferredResult {
 public:
-    PageFollow(PageRequest request, std::shared_ptr<PageUpdates> updates, std::shared_ptr<const FrameSnapshot> first)
-        : request_(std::move(request)), updates_(std::move(updates)), first_(std::move(first)) {}
+    PageFollow(PageRequest request, std::shared_ptr<PageUpdates> updates, std::shared_ptr<const FrameSnapshot> first,
+               std::shared_ptr<std::atomic<bool>> closed)
+        : request_(std::move(request)), updates_(std::move(updates)), first_(std::move(first)), closed_(std::move(closed)) {}
+
+    // The last holder is the connection of the request, or the writer of its answer.
+    ~PageFollow() override {
+        if (!answered_) *closed_ = true;
+    }
 
     bool ready() const override {
         std::lock_guard<std::mutex> lock(updates_->mutex);
@@ -1146,7 +1120,7 @@ public:
     }
 
     std::optional<json> try_write(Error& error) const override {
-        std::shared_ptr<const FrameSnapshot> frame;
+        PageRead read;
         {
             std::lock_guard<std::mutex> lock(updates_->mutex);
             if (!available()) return std::nullopt;
@@ -1154,13 +1128,16 @@ public:
                 error = Error(caliper_codes::kCommandShutdown, "The session or connection closed before the frame changed.");
                 return json();
             }
-            frame = first_ ? std::move(first_) : updates_->latest;
+            read = (first_ ? std::exchange(first_, nullptr) : updates_->latest)->page_of(request_.wanted);
         }
-        auto answer = request_.answer({frame->blueprint, frame->page, frame->frame_version});
+        auto answer = request_.answer(read, true);
         json value = answer.deferred ? answer.deferred->write(error) : std::move(answer.result);
-        if (error || value.at("frame_version") != request_.known_frame) return value;
+        if (error || value.at("frame_version") != request_.known_frame) {
+            answered_ = true;
+            return value;
+        }
         std::lock_guard<std::mutex> lock(updates_->mutex);
-        seen_ = frame->sequence;
+        seen_ = std::move(read.frame);
         return std::nullopt;
     }
 
@@ -1174,55 +1151,91 @@ public:
 
 private:
     bool available() const {
-        return cancelled_ || !updates_->latest || first_ || updates_->latest->sequence != seen_;
+        return cancelled_ || !updates_->latest || first_ || updates_->latest->page_of(request_.wanted).frame != seen_;
     }
 
     const PageRequest request_;
     const std::shared_ptr<PageUpdates> updates_;
     mutable std::shared_ptr<const FrameSnapshot> first_;
-    mutable std::uint64_t seen_ = 0;
+    mutable std::shared_ptr<const PageFrame> seen_;
+    const std::shared_ptr<std::atomic<bool>> closed_;
     mutable bool cancelled_ = false;
+    mutable std::atomic<bool> answered_{false};
 };
 
 }  // namespace
 
 CommandOutput Session::Impl::page_snapshot(const CommandContext& ctx) {
     const json& args = ctx.invocation.args;
-    const ShownDocument shown = shown_document();
-    PageSnapshot snap;
     const std::string wanted = str_arg(args, "instrument");
-    snap.instrument = shown.instrument.value_or(std::string());
-    if (!wanted.empty() && (!shown.blueprint || wanted != snap.instrument)) return saved_page_snapshot(ctx);
-    if (!shown.blueprint) return CommandOutput::ok(page_snapshot_json(snap));
+    const bool person = ctx.invocation.origin == CommandOrigin::ui;
+    const auto audience = person ? PageAudience::person : PageAudience::viewer;
+    const PageRequest request{workspace, wanted, str_arg(args, "known_blueprint"), str_arg(args, "known_frame"), audience};
+    const auto closed = std::make_shared<std::atomic<bool>>(false);
+
+    // Only the browser session has windows. A shown instrument runs its programs in the script, thus a
+    // window of a viewer link would be a new right.
+    if (const std::string name = str_arg(args, "window"); person && !name.empty() && !ctx.invocation.connection.empty()) {
+        std::shared_ptr<const Document> saved;
+        if (!shown_page(wanted).blueprint && !wanted.empty())
+            if (Error e = load_saved(wanted, &saved)) return CommandOutput::fail(e);
+        BrowserWindow& browser = browser_windows[{ctx.invocation.connection, name}];
+        const bool selects = browser.instrument != wanted;
+        browser = {wanted, closed};
+        // A page that has nothing yet gets the file as it is now, also after a change outside the session.
+        const bool loads = request.known_blueprint.empty() && !wanted.empty();
+        saved_files_changed = saved_files_changed || loads;
+        if (selects || saved || loads) reset_instruments();
+    }
+
     PageCursor page;
     if (const auto requested_step = args.find("cursor_step"); requested_step != args.end()) {
         page.own = requested_step->is_null() || requested_step->is_number_integer();
         if (requested_step->is_number_integer()) page.step = requested_step->get<std::int64_t>();
     }
-    PageRead read;
+    const ShownDocument shown = shown_page(wanted);
+    if (!shown.blueprint) {
+        if (wanted.empty()) return request.answer({}, false);
+        if (Error e = load_saved(wanted, &saved_doc)) return CommandOutput::fail(e);
+        if (!saved_pages) saved_pages = std::make_shared<PageSnapshotCache>();
+        const ShownDocument saved{saved_doc, &saved_doc->blueprint, wanted};
+        return request.answer(read_page(*saved_pages, saved, page, saved_inputs), false);
+    }
     if (page.own) {
-        // A page with its own cursor shows another frame than the window of the app.
-        if (!window->own_pages) window->own_pages = std::make_shared<PageSnapshotCache>();
-        read = read_page(*window->own_pages, shown, page, window->inputs);
-    } else {
-        // The snapshot that the window draws, brought up to this place in the queue order.
-        const std::shared_ptr<const FrameSnapshot> snapshot = publish_frame();
-        read = {snapshot->blueprint, snapshot->page, snapshot->frame_version};
+        // A page with its own cursor shows another frame than a window of the person.
+        auto& own = shown.state->own_pages;
+        if (!own) own = std::make_shared<PageSnapshotCache>();
+        return request.answer(read_page(*own, shown, page, shown.state->inputs), true);
     }
-    const auto audience = ctx.invocation.origin == CommandOrigin::ui ? PageAudience::person : PageAudience::viewer;
-    PageRequest request{workspace, wanted, str_arg(args, "known_blueprint"), str_arg(args, "known_frame"), audience};
-    if (!page.own && args.value("follow", false) && !request.known_frame.empty()) {
-        auto updates = page_updates.lock();
-        if (!updates) {
-            updates = std::make_shared<PageUpdates>();
-            updates->latest = published;
-            page_updates = updates;
-        }
-        CommandOutput out = CommandOutput::ok(json::object());
-        out.deferred = std::make_shared<PageFollow>(std::move(request), std::move(updates), published);
-        return out;
+    // The snapshot that the window draws, brought up to this place in the queue order.
+    const std::shared_ptr<const FrameSnapshot> snapshot = publish_frame();
+    if (!args.value("follow", false) || request.known_frame.empty()) return request.answer(snapshot->page_of(wanted), true);
+    auto updates = page_updates.lock();
+    if (!updates) {
+        updates = std::make_shared<PageUpdates>();
+        updates->latest = published;
+        page_updates = updates;
     }
-    return request.answer(read);
+    CommandOutput out = CommandOutput::ok(json::object());
+    out.deferred = std::make_shared<PageFollow>(request, std::move(updates), snapshot, closed);
+    return out;
+}
+
+void Session::keep_browser_windows(const std::string& connection) {
+    impl_->queue->check_sequence();
+    auto& windows = impl_->browser_windows;
+    bool ended = false;
+    for (auto it = windows.begin(); it != windows.end();) {
+        const bool keep = it->first.first == connection;
+        it = keep ? std::next(it) : windows.erase(it);
+        ended = ended || !keep;
+    }
+    if (ended) impl_->reset_instruments();
+}
+
+bool Session::has_browser_window() const {
+    impl_->queue->check_sequence();
+    return !impl_->browser_windows.empty();
 }
 
 }  // namespace caliper_builder

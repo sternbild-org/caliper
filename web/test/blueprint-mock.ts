@@ -127,7 +127,7 @@ export interface PageState {
   hasBlueprint?: boolean;
   instrument: string;
   title: string;
-  openInApp?: boolean;
+  displayed?: boolean;
   banner: string;
   notOpen: boolean;
   layoutLocked?: boolean;

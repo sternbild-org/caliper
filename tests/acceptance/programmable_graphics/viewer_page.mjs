@@ -201,7 +201,7 @@ async function readPrograms(page, out, session, instrument) {
     out.counts = await page.evaluate(({ instrument, scope }) =>
       window.__panelPixels.measureSubmitted(['digits', 'matrix'], (state) => {
         const drawing = document.querySelector('#drawing');
-        if (state.status !== 'connected' || state.answer !== 'ok' || !state.openInApp || state.disconnected ||
+        if (state.status !== 'connected' || state.answer !== 'ok' || !state.displayed || state.disconnected ||
             state.replacing || state.page.covered || drawing?.inert !== false ||
             drawing.classList.contains('quiet')) return false;
         if (state.page.instrument !== instrument || state.page.run !== scope.run ||
@@ -263,20 +263,20 @@ function watchSession(page) {
     if (path === '/v0/commands/page.snapshot' && response.status() === 200 &&
         request.headers()['x-caliper-origin'] === 'ui') snapshots++;
   });
-  return async (instrument, openInApp) => {
+  return async (instrument, displayed) => {
     const facts = await page.evaluate(() => {
       const s = window.caliperBlueprint.debugState();
       return {
         linkRemoved: !new URLSearchParams(location.search).has('token'),
         connected: s.status === 'connected' && s.answer === 'ok',
         instrument: s.instrument,
-        openInApp: s.openInApp,
+        displayed: s.displayed,
       };
     });
     if (exchangeStatus.length !== 1 || exchangeStatus[0] !== 200 || !facts.linkRemoved || !snapshots) {
       throw new Error('Open in Browser did not exchange the launch code for a live browser session');
     }
-    if (!facts.connected || facts.instrument !== instrument || facts.openInApp !== openInApp) {
+    if (!facts.connected || facts.instrument !== instrument || facts.displayed !== displayed) {
       throw new Error('The browser session did not stay connected to the requested instrument');
     }
     if (navigations !== 1) throw new Error('The browser session changed documents');
@@ -425,7 +425,7 @@ function installRunAgainTrace({ instrument, original }) {
       const evidence = {
         snapshot: row.snapshot, finished: row.load === 'finished', originalRun: row.run === original,
         visible: row.visible, inert: row.inert, covered: row.covered, instrumentMatches: row.instrument === instrument,
-        generationPresent: !!row.generation, framePresent: !!row.frame, open: s.openInApp === true,
+        generationPresent: !!row.generation, framePresent: !!row.frame, open: s.displayed === true,
         answerOk: row.answer === 'ok', connected: row.connection === 'connected' && !row.disconnected, pieces,
       };
       trace.beforeEvidence.rejected = evidence;
@@ -538,7 +538,7 @@ async function runAgain(page, boundary, instrument, original, messages, emit, ve
     const envelope = response.ok() && await verify(response.json());
     if (!envelope?.ok) throw new Error('The first post-action snapshot was refused');
     const frame = envelope.result?.frame;
-    if (!envelope.result?.open_in_app || envelope.result.instrument !== instrument ||
+    if (!envelope.result?.displayed || envelope.result.instrument !== instrument ||
         frame?.workspace_generation !== before.generation ||
         (frame.run !== launch.run && (frame.run !== original || frame.load?.state !== 'starting')))
       throw new Error('The first post-action snapshot did not carry the pending or replacement run');
@@ -608,7 +608,7 @@ async function readOnlyPad(page, instrument, captures, writes, verify) {
     const read = (canvas, s) => {
       const drawing = document.querySelector('#drawing');
       const area = s?.page.panels?.draw_pad?.contentRect;
-      if (s?.page.instrument !== 'stroke_evidence' || !s.openInApp || s.status !== 'connected' ||
+      if (s?.page.instrument !== 'stroke_evidence' || !s.displayed || s.status !== 'connected' ||
           s.answer !== 'ok' || s.disconnected || s.replacing || s.page.covered || drawing?.inert !== false ||
           drawing.classList.contains('quiet') || !s.page.uiPieces?.draw_pad?.published || !area?.w || !area.h) return;
       const { workspaceGeneration, run } = s.page;

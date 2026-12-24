@@ -194,9 +194,9 @@ export function registerInterpPieceTests(test: typeof import('@playwright/test')
     if (!fs.existsSync(file) || !VIEWS_FILES.every((f) => fs.existsSync(path.join(wasm, f))))
       appSideMissing(info, 'the native page snapshot or the WebAssembly views are absent');
     const snapshot = fs.readFileSync(file, 'utf8');
-    const { instrument, open_in_app } = JSON.parse(snapshot).result;
+    const { instrument, displayed } = JSON.parse(snapshot).result;
     return (args: Record<string, unknown>) => args.known_blueprint && args.known_frame
-      ? { id: 'unchanged', ok: true, result: { instrument, open_in_app, blueprint_version: args.known_blueprint, frame_version: args.known_frame } }
+      ? { id: 'unchanged', ok: true, result: { instrument, displayed, blueprint_version: args.known_blueprint, frame_version: args.known_frame } }
       : snapshot;
   };
 

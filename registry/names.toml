@@ -714,6 +714,13 @@ source = "Decided vocabulary. `caliper_builder::Session` and `session/state.json
 status = "active"
 copies = []
 
+[terms.shown_instrument]
+term = "shown instrument"
+summary = "An instrument that the app window or a page of the browser session shows. The session keeps its steps and publishes its page with each frame."
+source = "src/core/session/frame_snapshot.h holds the page of each shown instrument."
+status = "active"
+copies = []
+
 [terms.shown_panel]
 term = "shown panel"
 summary = "A panel in a frame snapshot. It waits for data, shows complete data or an explicit state, or holds the last complete data during an update."

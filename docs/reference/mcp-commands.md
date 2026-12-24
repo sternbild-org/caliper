@@ -6163,16 +6163,17 @@ Reads the instrument snapshot used by Caliper Web. The MCP server omits this com
 
 **Summary**
 
-Returns what Caliper Web's instrument page draws, for the instrument that is open in the app: the open blueprint with the workspace pieces it pins, and a frame of every panel's resolved data, the values of its states and controls, each panel's last pick, the cursor and the kept steps, the published resources at the cursor, the run's state and progress, what the loading surfaces read, and the panels' notices. For each panel, the shown list gives the display phase as loading, settled or held. Each part has a version. Pass the versions you have as known_blueprint and known_frame. The response omits each part that did not change. With follow and known_frame, the request waits for a new frame of the open instrument at the app cursor or for session close. Omit cursor_step to use the app cursor. An integer reads at the page's held step. Null follows the latest publication. The request leaves the app cursor unchanged. For a saved instrument that is not open, open_in_app is false, and the answer holds its saved blueprint and its panels' data as panel.data reads them, without values, picks, cursor, resources or run. It changes nothing.
+Returns what Caliper Web's instrument page draws, for the instrument that a window shows: its blueprint with the workspace pieces it pins, and a frame of every panel's resolved data, the values of its states and controls, each panel's last pick, the cursor and the kept steps, the published resources at the cursor, the run's state and progress, what the loading surfaces read, and the panels' notices. For each panel, the shown list gives the display phase as loading, settled or held. Each part has a version. Pass the versions you have as known_blueprint and known_frame. The response omits each part that did not change. With follow and known_frame, the request waits for a new frame of the shown instrument at the app cursor or for session close. Omit cursor_step to use the app cursor. An integer reads at the page's held step. Null follows the latest publication. The request leaves the app cursor unchanged. A window is the app window or a page of the browser session that names itself with window. Such a page selects its instrument with instrument, and the session then keeps its steps, runs its programs and publishes it with each frame. For a saved instrument that no window shows, displayed is false, and the answer holds its saved blueprint and its panels' data as panel.data reads them, without values, picks, cursor, resources or run. It changes nothing in the project.
 
 **Parameters**
 
 | Key | Presence | Type and Limits | Description |
 |---|---|---|---|
-| `$.instrument` | Optional | string, pattern `"^[a-z0-9][a-z0-9_-]{0,63}$"` | The saved instrument the page shows; the open blueprint when absent. A saved instrument that is not open is read as panel.data reads it. |
+| `$.instrument` | Optional | string, pattern `"^[a-z0-9][a-z0-9_-]{0,63}$"` | The saved instrument the page shows; the one of the app window when absent. A saved instrument that no window shows is read as panel.data reads it. |
+| `$.window` | Optional | string, pattern `"^[a-z0-9][a-z0-9_-]{0,63}$"` | The ID that a page of the browser session gives itself. The page then is a window that shows instrument until its waiting request closes, it names another instrument, or the browser session ends. Another caller has no window, and this argument changes nothing for it. |
 | `$.known_blueprint` | Optional | string, maxLength `64` | The version of the blueprint part you have, from an earlier answer. |
 | `$.known_frame` | Optional | string, maxLength `64` | The version of the frame part you have, from an earlier answer. |
-| `$.follow` | Optional | boolean | Wait for a change to known_frame. A private cursor or a saved instrument outside the app answers at once. |
+| `$.follow` | Optional | boolean | Wait for a change to known_frame. A private cursor or a saved instrument that no window shows answers at once. |
 | `$.cursor_step` | Optional | integer, minimum `-9007199254740991`, maximum `9007199254740991` or null | Read at this page's held step. Null follows the latest publication. Omit to use the app cursor. |
 
 **Result**
@@ -6182,7 +6183,7 @@ The reply supplies the result directly.
 | Key | Presence | Type and Limits | Description |
 |---|---|---|---|
 | `$.instrument` | Required | string | The open instrument's id; empty for an unsaved blueprint. |
-| `$.open_in_app` | Required | boolean | Whether the instrument asked for is the one open in the app. When false, the frame holds only the panels' data, as panel.data reads a saved instrument. |
+| `$.displayed` | Required | boolean | Whether a window shows the instrument asked for. When false, the frame holds only the panels' data, as panel.data reads a saved instrument. |
 | `$.blueprint_version` | Required | string | The version of the blueprint part: 16 hex digits, empty when no blueprint is open. |
 | `$.frame_version` | Required | string | The version of the frame part: 16 hex digits, empty when no blueprint is open. |
 | `$.blueprint` | Optional | object | The blueprint part, present when known_blueprint differs. |

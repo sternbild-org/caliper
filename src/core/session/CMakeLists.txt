@@ -128,6 +128,7 @@ caliper_builder_add_tests(session KEEP_MAC
         tests/test_panel_data_viewer.cpp
         tests/test_panel_snapshot.cpp
         tests/test_page_snapshot.cpp
+        tests/test_browser_windows.cpp
         tests/test_shown_panel.cpp
         tests/test_served_sources.cpp
         "${_caliper_repo_root}/tests/commands/test_command_server.cpp"

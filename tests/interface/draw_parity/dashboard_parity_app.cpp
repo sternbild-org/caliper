@@ -443,7 +443,7 @@ int main(int argc, char** argv) {
                            caliper_builder::RunControl* run) {
         caliper_builder::PageSnapshot snap;
         snap.instrument = "mnist_parity";
-        snap.open_in_app = true;
+        snap.displayed = true;
         snap.blueprint_version = "fixture";
         snap.frame_version = "fixture";
         snap.blueprint_text = blueprint::to_snapshot_text(s);

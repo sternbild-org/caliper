@@ -64,7 +64,7 @@ public:
     const caliper_builder::FrameSnapshot& frame_snapshot() const { return frame_; }
     const std::string& instrument() const { return instrument_; }
     const std::string& workspace_generation() const { return workspace_generation_; }
-    bool open_in_app() const { return open_in_app_; }
+    bool displayed() const { return displayed_; }
     // The versions that the next request names as known_blueprint and known_frame.
     const std::string& blueprint_version() const { return blueprint_version_; }
     const std::string& frame_version() const { return frame_version_; }
@@ -104,7 +104,7 @@ private:
     caliper_builder::FrameSnapshot frame_;
     std::optional<caliper_builder::blueprint::Blueprint> blueprint_;
     std::string instrument_, workspace_generation_;
-    bool open_in_app_ = false;
+    bool displayed_ = false;
     std::string blueprint_version_, frame_version_;
     std::uint64_t document_id_ = 0;
     caliper_builder::ValueStore values_;

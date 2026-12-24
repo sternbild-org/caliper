@@ -473,7 +473,7 @@ json page_snapshot_json(const PageSnapshot& s) {
 
 json page_snapshot_json(const PageSnapshot& s, const PageFrame* frame, PageAudience audience) {
     json o = {{"instrument", s.instrument},
-              {"open_in_app", s.open_in_app},
+              {"displayed", s.displayed},
               {"blueprint_version", s.blueprint_version},
               {"frame_version", s.frame_version}};
     if (s.blueprint_text) o["blueprint"] = {{"text", *s.blueprint_text}, {"pieces", snapshot_pieces_json(s.pieces)}};
@@ -490,7 +490,7 @@ PageSnapshotDecode page_snapshot_from_json(const json& value) {
         out.why = "snapshot: not an object";
         return out;
     }
-    if (r.str(value, "instrument", path, &s.instrument) && r.boolean(value, "open_in_app", path, &s.open_in_app) &&
+    if (r.str(value, "instrument", path, &s.instrument) && r.boolean(value, "displayed", path, &s.displayed) &&
         r.str(value, "blueprint_version", path, &s.blueprint_version) &&
         r.str(value, "frame_version", path, &s.frame_version)) {
         if (const auto b = value.find("blueprint"); b != value.end() && !b->is_null()) {

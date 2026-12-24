@@ -173,7 +173,7 @@ TEST_CASE("page snapshot: UI audio keeps its description and leaves samples on t
 TEST_CASE("page snapshot: every part of a snapshot reads back to the same values") {
     PageSnapshot s;
     s.instrument = "run42";
-    s.open_in_app = true;
+    s.displayed = true;
     s.blueprint_version = "0123456789abcdef";
     s.frame_version = "fedcba9876543210";
     s.blueprint_text = "{\"caliper_blueprint\":4}";
@@ -258,7 +258,7 @@ TEST_CASE("page snapshot: every part of a snapshot reads back to the same values
     REQUIRE_MESSAGE(d.ok(), d.why);
     const PageSnapshot& b = d.snapshot;
     CHECK(b.instrument == s.instrument);
-    CHECK(b.open_in_app);
+    CHECK(b.displayed);
     CHECK(b.blueprint_version == s.blueprint_version);
     CHECK(b.frame_version == s.frame_version);
     CHECK(b.blueprint_text == s.blueprint_text);
@@ -316,7 +316,7 @@ TEST_CASE("page snapshot: every part of a snapshot reads back to the same values
 TEST_CASE("page.snapshot gives the open instrument and leaves out the parts that the page has") {
     Fixture f("page_snapshot_parts");
     const PageSnapshot first = f.snapshot({{"instrument", "run42"}});
-    CHECK(first.open_in_app);
+    CHECK(first.displayed);
     CHECK(first.instrument == "run42");
     CHECK(first.blueprint_version.size() == 16);
     CHECK(first.frame_version.size() == 16);
@@ -655,7 +655,7 @@ TEST_CASE("page.snapshot reads a saved instrument that is not open as panel.data
     CHECK(loading.frame->waiting_for_sources({"curves"}));
     f.finish_reads();
     const PageSnapshot saved = f.snapshot({{"instrument", "run42"}, {"known_frame", loading.frame_version}});
-    CHECK_FALSE(saved.open_in_app);
+    CHECK_FALSE(saved.displayed);
     CHECK(saved.instrument == "run42");
     REQUIRE(saved.blueprint_text);
     const blueprint::ParseResult parsed = blueprint::from_snapshot_text(*saved.blueprint_text);
@@ -702,7 +702,7 @@ TEST_CASE("page.snapshot reads a saved instrument that is not open as panel.data
     // A session with no blueprint open and none named.
     auto bare = open_session(fresh_dir("page_snapshot_none") + "/workspace");
     const json none = ok(*bare, "page.snapshot");
-    CHECK(none["open_in_app"] == false);
+    CHECK(none["displayed"] == false);
     CHECK_FALSE(none.contains("frame"));
     CHECK_FALSE(none.contains("blueprint"));
 }
@@ -1148,7 +1148,7 @@ TEST_CASE("page.snapshot versions distinguish workspaces with the same run and i
     ok(*first.s, "instrument.open", {{"id", "other"}});
     const auto tab = first.snapshot(json::object());
     REQUIRE(tab.frame);
-    CHECK(tab.open_in_app);
+    CHECK(tab.displayed);
     CHECK(tab.instrument == "other");
     CHECK(tab.frame->run == before.frame->run);
     CHECK(tab.frame->workspace_generation == before.frame->workspace_generation);

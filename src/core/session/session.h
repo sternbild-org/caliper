@@ -468,6 +468,11 @@ public:
     void show_window_file(std::weak_ptr<const blueprint::Blueprint> file);
     // A window reads the publication. A headless owner without a frame loop publishes on demand.
     std::shared_ptr<const FrameSnapshot> window_frame();
+    // The browser session shows its own windows beside the app window (page.snapshot with `window`). Its owner
+    // gives the connection of the present browser session in each frame, or an empty text without one. The
+    // windows of each other connection end. has_browser_window() tells whether one shows an instrument.
+    void keep_browser_windows(const std::string& connection);
+    bool has_browser_window() const;
     // Navigation needs the title before the live catalog update. It prepares only
     // the document part of the next frame, without a publication or a panel read.
     std::shared_ptr<const PageBlueprint> page_blueprint();

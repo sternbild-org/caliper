@@ -44,7 +44,7 @@ bind = { y = "m.loss" }
 cb::PageSnapshot snapshot(const std::string& toml, std::int64_t latest) {
     cb::PageSnapshot s;
     s.instrument = "run42";
-    s.open_in_app = true;
+    s.displayed = true;
     s.blueprint_version = "b1";
     s.frame_version = "f" + std::to_string(latest);
     s.blueprint_text = blueprint::to_snapshot_text(parse(toml));
@@ -391,11 +391,11 @@ TEST_CASE("mirror: the pieces that the blueprint pins answer as the folder form,
 
     cb::PageSnapshot gone;
     gone.instrument = "run42";
-    gone.open_in_app = false;
+    gone.displayed = false;
     const BlueprintMirror::Applied a = m.apply(std::move(gone));
     CHECK(a.blueprint);
     CHECK_FALSE(m.blueprint());
-    CHECK_FALSE(m.open_in_app());
+    CHECK_FALSE(m.displayed());
     CHECK(m.frame_version().empty());
     CHECK(m.notices().empty());
     CHECK(m.pieces().find("broken", 1).error.code == "piece.not_found");
@@ -441,7 +441,7 @@ TEST_CASE("mirror: the saved copy drops app values even when it uses the same bl
 TEST_CASE("mirror: an unchanged saved instrument keeps its blueprint and frame") {
     BlueprintMirror m;
     cb::PageSnapshot saved = snapshot(kInstrument, 50);
-    saved.open_in_app = false;
+    saved.displayed = false;
     cb::PageFrame saved_frame;
     saved_frame.catalog_revision = saved.frame->catalog_revision;
     saved_frame.panels = std::move(saved.frame->panels);
@@ -457,7 +457,7 @@ TEST_CASE("mirror: an unchanged saved instrument keeps its blueprint and frame")
     REQUIRE(same.why.empty());
     CHECK_FALSE(same.blueprint);
     CHECK_FALSE(same.frame);
-    CHECK_FALSE(m.open_in_app());
+    CHECK_FALSE(m.displayed());
     CHECK(m.blueprint_version() == "b1");
     CHECK(m.frame_version() == "f50");
     REQUIRE(m.blueprint());

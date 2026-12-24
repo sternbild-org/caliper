@@ -892,7 +892,7 @@ json page_snapshot_answer(const blueprint::Blueprint& bp, const PanelData& resol
                           const caliper_builder::StepHistory& history) {
     caliper_builder::PageSnapshot snap;
     snap.instrument = "ui_parity";
-    snap.open_in_app = true;
+    snap.displayed = true;
     snap.blueprint_version = "fixture";
     snap.frame_version = "fixture";
     snap.blueprint_text = blueprint::to_snapshot_text(bp);

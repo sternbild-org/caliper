@@ -2459,6 +2459,7 @@ class HistoryListResult(TypedDict):
 
 class PageSnapshotArgs(TypedDict):
     instrument: NotRequired[str]
+    window: NotRequired[str]
     known_blueprint: NotRequired[str]
     known_frame: NotRequired[str]
     follow: NotRequired[bool]
@@ -2497,7 +2498,7 @@ class PageSnapshotResultFrame(TypedDict):
 
 class PageSnapshotResult(TypedDict):
     instrument: str
-    open_in_app: bool
+    displayed: bool
     blueprint_version: str
     frame_version: str
     blueprint: NotRequired[PageSnapshotResultBlueprint]
@@ -3092,9 +3093,9 @@ def history_list(*, limit: int | None = None) -> Request[HistoryListResult]:
     return Request("history.list", _args({}, {"limit": limit}, {}), "never", False)
 
 
-def page_snapshot(*, instrument: str | None = None, known_blueprint: str | None = None, known_frame: str | None = None, follow: bool | None = None, cursor_step: int | None | Unset = UNSET) -> Request[PageSnapshotResult]:
+def page_snapshot(*, instrument: str | None = None, window: str | None = None, known_blueprint: str | None = None, known_frame: str | None = None, follow: bool | None = None, cursor_step: int | None | Unset = UNSET) -> Request[PageSnapshotResult]:
     """Reads the instrument snapshot used by Caliper Web."""
-    return Request("page.snapshot", _args({}, {"instrument": instrument, "known_blueprint": known_blueprint, "known_frame": known_frame, "follow": follow}, {"cursor_step": cursor_step}), "never", False)
+    return Request("page.snapshot", _args({}, {"instrument": instrument, "window": window, "known_blueprint": known_blueprint, "known_frame": known_frame, "follow": follow}, {"cursor_step": cursor_step}), "never", False)
 
 
 def session_close(*, end: Literal['normal', 'shutdown'] | None = None, reason: str | None = None) -> Request[SessionCloseResult]:

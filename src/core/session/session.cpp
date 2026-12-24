@@ -458,10 +458,19 @@ void Session::Impl::drop_instrument_state(const std::string& key) {
     states.erase(it);
 }
 
+std::vector<std::shared_ptr<InstrumentState>> Session::Impl::shown_states() const {
+    std::vector<std::shared_ptr<InstrumentState>> out;
+    const auto add = [&](const std::shared_ptr<InstrumentState>& state) {
+        if (state && std::find(out.begin(), out.end(), state) == out.end()) out.push_back(state);
+    };
+    for (const auto& state : {window, working, file}) add(state);
+    for (const auto& [_, page] : browser_pages) add(page.state);
+    return out;
+}
+
 void Session::Impl::show_instruments() {
     std::vector<HistoryInstrument> shown;
-    for (const auto& state : {window, working, file}) {
-        if (!state || std::any_of(shown.begin(), shown.end(), [&](const auto& s) { return s.key == state->part; })) continue;
+    for (const auto& state : shown_states()) {
         const std::shared_ptr<const ValueStore> values(state, &state->values);
         if (!state->shown) {
             shown.push_back({state->part, state->blueprint.value_or(blueprint::Blueprint{}), values});
@@ -478,8 +487,81 @@ void Session::Impl::show_instruments() {
 }
 
 void Session::Impl::share_cursor() {
-    for (const auto& state : {window, working, file})
-        if (state) state->values.set_cursor(state->history.cursor());
+    for (const auto& state : shown_states()) state->values.set_cursor(state->history.cursor());
+}
+
+void Session::Impl::saved_instruments_changed(std::map<std::string, std::int64_t> depths) {
+    history.retain_depths(std::move(depths));
+    saved_files_changed = true;
+    if (options.on_instruments_changed) options.on_instruments_changed();
+}
+
+// The saved blueprint of an instrument as a document. An equal blueprint keeps the document that `doc` holds,
+// because each cache of a page belongs to one document.
+Error Session::Impl::load_saved(const std::string& instrument, std::shared_ptr<const Document>* doc) {
+    LoadedBlueprint loaded = load_instrument(instrument, {});
+    if (loaded.error) return Error(loaded.error.code, loaded.error.message, "args.instrument");
+    if (*doc && (*doc)->instrument_id == instrument && (*doc)->blueprint == loaded.blueprint) return {};
+    auto next = std::make_shared<Document>();
+    {
+        std::lock_guard<std::mutex> lock(doc_mutex);
+        next->id = next_doc++;
+    }
+    next->saved_text = blueprint::to_toml(loaded.blueprint);
+    next->blueprint = std::move(loaded.blueprint);
+    next->instrument_id = instrument;
+    next->path = std::move(loaded.path);
+    *doc = std::move(next);
+    return {};
+}
+
+// Makes the pages of the browser windows equal to what the windows name. The app window has its own page, thus
+// a browser window with the same instrument (`app_key`) shares it. `open` is the state of the open blueprint,
+// which reset_instruments() resets. Returns whether the shown instruments changed.
+bool Session::Impl::select_browser_pages(const std::shared_ptr<InstrumentState>& open, const std::string& app_key) {
+    std::set<std::string> wanted;
+    for (const auto& [_, browser] : browser_windows)
+        if (!browser.instrument.empty() && browser.instrument != app_key) wanted.insert(browser.instrument);
+    bool changed = false;
+    const bool reload = std::exchange(saved_files_changed, false);
+    for (auto it = browser_pages.begin(); it != browser_pages.end();) {
+        auto& [id, page] = *it;
+        const auto state = states.find(id);
+        const bool same = state != states.end() && state->second == page.state;
+        if (wanted.count(id) && same && (!reload || !load_saved(id, &page.doc))) {
+            ++it;
+            continue;
+        }
+        page.state->leave();
+        it = browser_pages.erase(it);
+        changed = true;
+    }
+    for (const std::string& id : wanted) {
+        BrowserPage& page = browser_pages[id];
+        if (!page.doc && load_saved(id, &page.doc)) {
+            browser_pages.erase(id);   // The instrument went. Its windows get an answer without a page.
+            continue;
+        }
+        if (!page.state) {
+            page.state = instrument_state(id);
+            changed = true;
+        }
+        const auto saved = evaluation_blueprint(page.doc->blueprint, id, page.doc->id);
+        if (page.state == open || page.state->is_for(saved)) continue;
+        page.state->reset(saved);
+        changed = true;
+    }
+    return changed;
+}
+
+void Session::Impl::end_closed_windows() {
+    bool ended = false;
+    for (auto it = browser_windows.begin(); it != browser_windows.end();) {
+        const bool closed = it->second.closed && *it->second.closed;
+        it = closed ? browser_windows.erase(it) : std::next(it);
+        ended = ended || closed;
+    }
+    if (ended) reset_instruments();
 }
 
 // Selects the states of the open blueprint and of the window, and resets each one whose blueprint is not the
@@ -498,20 +580,22 @@ void Session::Impl::reset_instruments() {
                 displayed = evaluation_blueprint(*doc->displayed_blueprint, doc->displayed_instrument_id, doc->id);
         }
     }
-    const auto same = [](const InstrumentState& state, const blueprint::Blueprint& bp) {
-        return state.blueprint && *state.blueprint == bp && state.blueprint->evaluation_owner == bp.evaluation_owner;
-    };
     const std::shared_ptr<InstrumentState> next = instrument_state(key);
     const std::shared_ptr<InstrumentState> shown = shown_key != key ? instrument_state(shown_key) : next;
-    // A staged edit of the instrument that the window shows.
     std::optional<blueprint::Blueprint> before_edit;
-    if (shown == next && displayed && !(*displayed == now)) before_edit = std::move(displayed);
-    bool changed = working != next || window != shown || !ended_parts.empty();
-    if (!same(*next, now)) {
+    const bool browser_changed = select_browser_pages(next, shown_key);
+    // A staged edit of an instrument that a window shows.
+    if (const auto page = browser_pages.find(key); shown != next && page != browser_pages.end())
+        before_edit = evaluation_blueprint(page->second.doc->blueprint, key, page->second.doc->id);
+    else if (shown == next)
+        before_edit = displayed;
+    if (before_edit && *before_edit == now) before_edit.reset();
+    bool changed = browser_changed || working != next || window != shown || !ended_parts.empty();
+    if (!next->is_for(now)) {
         next->reset(now);
         changed = true;
     }
-    if (shown != next && !same(*shown, *displayed)) {
+    if (shown != next && !shown->is_for(*displayed)) {
         shown->reset(*displayed);
         changed = true;
     }

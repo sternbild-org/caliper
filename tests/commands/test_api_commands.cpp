@@ -20,6 +20,7 @@
 
 #include <core/commands/command_table.h>
 #include <core/session/runner_commands.h>
+#include <core/session/frame_snapshot.h>
 #include <core/session/session.h>
 
 #include <nlohmann/json.hpp>
@@ -776,7 +777,7 @@ TEST_CASE("api commands: page.snapshot answers the browser session and the viewe
     const json first = command(port, "page.snapshot", {{"instrument", "dash"}}, "ui");
     REQUIRE(first["ok"] == true);
     const json& r = first["result"];
-    CHECK(r["open_in_app"] == true);
+    CHECK(r["displayed"] == true);
     CHECK(r["instrument"] == "dash");
     CHECK(r["blueprint"]["text"].get<std::string>().find("\"note\"") != std::string::npos);
     REQUIRE(r["frame"]["panels"].size() == 1);
@@ -814,6 +815,37 @@ TEST_CASE("api commands: page.snapshot answers the browser session and the viewe
     CHECK(changed.value()["result"]["blueprint"]["text"].get<std::string>().find("New") != std::string::npos);
     // An agent is not shown the page's own read.
     CHECK(error_code(command(port, "page.snapshot", json::object(), "mcp")) == "command.not_allowed");
+}
+
+TEST_CASE("api commands: a page of the browser session shows its own instrument until the session ends") {
+    SessionApp app;
+    const uint16_t port = app.port();
+    for (const char* title : {"Dash", "Notes"}) {
+        REQUIRE(command(port, "blueprint.new", {{"title", title}})["ok"] == true);
+        REQUIRE(command(port, "panel.create", {{"id", "note"}, {"primitive", "text"}, {"options", {{"text", title}}}})["ok"] == true);
+        REQUIRE(command(port, "instrument.save", json::object())["ok"] == true);
+    }
+    const std::string token = open_browser_session(app);
+    // The frame loop of the app: the windows of the present browser session stay, and the frame is published.
+    const auto frame = [&] {
+        std::shared_ptr<const caliper_builder::FrameSnapshot> out;
+        caliper_test::on_drain(*app.session, [&] {
+            app.session->keep_browser_windows(app.server->browser_connection());
+            out = app.session->publish_frame();
+        });
+        return out;
+    };
+    const json answer = command(port, "page.snapshot", {{"window", "w1"}, {"instrument", "dash"}}, "ui");
+    REQUIRE(answer["ok"] == true);
+    CHECK(answer["result"]["displayed"] == true);
+    const auto shown = frame();
+    CHECK(shown->blueprint->instrument == "notes");
+    CHECK(shown->pages.count("dash"));
+
+    const Response ended = read_response(
+        send_request(port, "DELETE", "/v0/session", "Authorization: Bearer " + token + "\r\nContent-Length: 0\r\n"));
+    REQUIRE(ended.status < 300);
+    CHECK(frame()->pages.empty());
 }
 
 TEST_CASE("api commands: approval.decide from the browser session approves and denies a parked run start") {

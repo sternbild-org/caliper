@@ -2415,6 +2415,7 @@ export interface HistoryListResult {
 
 export interface PageSnapshotArgs {
   instrument?: string;
+  window?: string;
   known_blueprint?: string;
   known_frame?: string;
   follow?: boolean;
@@ -2454,7 +2455,7 @@ export interface PageSnapshotResultFrame {
 
 export interface PageSnapshotResult {
   instrument: string;
-  open_in_app: boolean;
+  displayed: boolean;
   blueprint_version: string;
   frame_version: string;
   blueprint?: PageSnapshotResultBlueprint;

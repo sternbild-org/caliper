@@ -12,7 +12,7 @@
 //     values that bound texts read, the run's state and progress, what the loading surfaces read, and
 //     the panels' notices.
 //
-//   {"instrument", "open_in_app", "blueprint_version", "frame_version",
+//   {"instrument", "displayed", "blueprint_version", "frame_version",
 //    "blueprint"?: {"text", "pieces": [{"name", "version", "manifest", "files": {"<file>": text}, "error"?}]},
 //    "frame"?: {"catalog_revision", "panels": [panel], "shown"?: [shown panel], "states": {id: value}, "controls": {id: value},
 //               "picks": {panel: pick}, "run": "<run>", "cursor": cursor, "page_step"?: step | null,
@@ -126,7 +126,7 @@ nlohmann::json frame_value(const PageFrame& frame, const blueprint::Reference& r
 
 struct PageSnapshot {
     std::string instrument;
-    bool open_in_app = false;
+    bool displayed = false;
     std::string blueprint_version;
     std::string frame_version;
     // The blueprint part: present when the page's version differs.
