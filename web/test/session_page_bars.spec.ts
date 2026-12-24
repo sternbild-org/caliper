@@ -37,13 +37,16 @@ test.describe('Page Bars', () => {
   test.beforeEach(({}, info) => test.skip(info.project.name !== 'swiftshader', 'requires the WebGPU module'));
 
   test('the status bar has the items of the app window, and a viewer link has no fact of the project', async ({ page, context }, info) => {
-    const answer = snapshot(instrument, blueprint, { ...project, allow_all: 'all agents: allowed', frame: running });
+    const answer = snapshot(instrument, blueprint, { ...project, allow_all: 'allow all for MCP clients', frame: running });
     const mock: MockApp = { session: true, snapshots: { [instrument]: answer }, requests: [] };
     await mockApp(page, mock);
     await openBlueprint(page, instrument);
     const person = await drawn(page, 'f1');
-    expect(person.page.status).toEqual(['WEBGPU', 'all agents: allowed', 'connected', 'running · step 12 · 41.7 steps/s',
+    expect(person.page.status).toEqual(['WEBGPU', 'allow all for MCP clients', 'connected', 'running · step 12 · 41.7 steps/s',
       'workspace digits', '2 panels', '1 source', 'unsaved']);
+    // From the top, as in the app window: the page bar, the tab row, the run bar and the panels.
+    const { bars } = person.page;
+    expect(bars['tab:' + instrument].y).toBeGreaterThanOrEqual(bars['bar:lock'].y + bars['bar:lock'].h);
     await page.screenshot({ path: shotPath(info, 'bars-person') });
 
     const link = await context.newPage();
@@ -64,9 +67,9 @@ test.describe('Page Bars', () => {
     await expect.poll(async () => (await pageState(page)).page.status).toEqual(['WEBGPU', 'connected',
       'running · step 12 · 41.7 steps/s', 'workspace digits', '2 panels', '1 source', 'layout locked', 'unsaved']);
     // The project alone changes: the person saves, and "Allow all" goes on.
-    answer = snapshot(instrument, blueprint, { ...project, tabs_version: 't2', allow_all: 'all agents: allowed',
+    answer = snapshot(instrument, blueprint, { ...project, tabs_version: 't2', allow_all: 'allow all for MCP clients',
       tabs: [{ id: instrument, name: 'Class Separation', data_version: 1 }], frame: running });
-    await expect.poll(async () => (await pageState(page)).page.status).toEqual(['WEBGPU', 'all agents: allowed', 'connected',
+    await expect.poll(async () => (await pageState(page)).page.status).toEqual(['WEBGPU', 'allow all for MCP clients', 'connected',
       'running · step 12 · 41.7 steps/s', 'workspace digits', '2 panels', '1 source', 'layout locked']);
   });
 

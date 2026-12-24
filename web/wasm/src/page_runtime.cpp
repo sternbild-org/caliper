@@ -619,8 +619,6 @@ std::string draw_bars(Page& p) {
     auto& items = p.bar_items;
     items.clear();
     p.status_items.clear();
-    std::string pressed;
-    if (page_runtime_has_tabs()) pressed = p.tab_row.draw({g_project->tabs, p.instrument}, items).open;
     const std::optional<bp::Blueprint>& blueprint = p.mirror.blueprint();
     // After a tab press the window still has the page of the instrument before, below the cover.
     const bool current = blueprint && (!p.person || p.mirror.instrument() == p.instrument);
@@ -632,6 +630,8 @@ std::string draw_bars(Page& p) {
         if (caliper_ui::draw_bar_action(lock, items[lock.name])) p.layout->locked = !p.layout->locked;
     }};
     caliper_ui::draw_page_bar(bar, items);
+    std::string pressed;
+    if (page_runtime_has_tabs()) pressed = p.tab_row.draw({g_project->tabs, p.instrument}, items).open;
 
     std::vector<caliper_ui::StatusItem> status = {caliper_ui::renderer_item(p.core->renderer->name())};
     if (g_project && !g_project->allow_all.empty()) status.push_back(caliper_ui::allow_all_item(g_project->allow_all));
