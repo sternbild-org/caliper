@@ -338,7 +338,7 @@ Build, Sanitizers and the wheel job request a save after the last successful com
 
 The shards of `asan-all` request a save of the same key on `main`, and the shards of `tsan-all` do the same with their key. The first save stores the archive. A later save step of this key passes and gives no annotation. Its log has the line `Failed to save: Unable to reserve cache with key`. The shards hold the same objects, thus their order does not matter.
 
-The `macos-debug` job has its own archive and saves it after the debug build. Thus a failed debug build does not prevent the save of the release objects. A new archive name has no archive until the first successful build on `main`. Each build before that compiles every object.
+The `macos-debug` job has its own archive and saves it after the debug build. Thus a failed debug build does not prevent the save of the release objects. A new archive name has no archive until the first successful build on `main`. Each build before that compiles every object. For `macos-debug` this took 32 minutes in run 51662765477.
 
 The `macos-release` job builds the Python modules before its save, and the `windows` job builds the SDK instrument. The Windows step also runs the fixture test. The `macos-long` job builds no Python modules, thus it saves no archive. An archive without these objects would make the next push compile them again.
 
@@ -362,7 +362,7 @@ The archives `tsan-main` and `tsan-blueprint` of the older jobs have no reader. 
 
 **Cache scope.** The `main-cache` action selects a read-only restore outside trusted runs. The `native-sources` action calls the archive and submodule actions before configure and after success. Other branches can read caches from the default branch. Thus only trusted pushes to `main` can save a compiler archive. Pull requests, merge groups and manual runs can only restore it.
 
-**Limit of the compiler cache.** At its limit, `sccache` removes the object with the oldest use, and the same build can need that object later. Thus the limit holds the restored objects and a full set of new ones. The `macos-debug` job needs the most space. Hosted builds of December 22, 2026 had 1019 MiB of debug objects. Two sets need 2038 MiB. A limit of 2 GiB leaves only 10 MiB for new code, thus the limit is 3 GiB. All jobs use this limit.
+**Limit of the compiler cache.** At its limit, `sccache` removes the object with the oldest use, and the same build can need that object later. Thus the limit holds the restored objects and a full set of new ones. The `macos-debug` job needs the most space. Its first hosted build (run 51662765477) had 1074 MiB of objects. Two sets need 2148 MiB, which is more than 2 GiB, thus the limit is 3 GiB. All jobs use this limit.
 
 **Size and eviction.** Before a save, `save-compiler-cache` removes each object that the job did not use. Without this step, each archive keeps the objects of old commits until it reaches the limit. The step prints the count and the size of the objects that stay. The repository can keep 20 GB of caches. GitHub evicts the entries with the oldest use when the caches exceed this limit.
 
