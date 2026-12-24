@@ -1140,7 +1140,7 @@ TEST_CASE("api: a refused request for the page gets the page with the status 401
     CHECK(app.server->session_open());
     // The other routes, and a build without the page, keep the JSON error.
     CHECK(http(port, "GET", "/v0/info").headers.at("content-type") == "application/json");
-    CHECK(http(port, "GET", "/v0/blueprint/caliper-views.js").headers.at("content-type") == "application/json");
+    CHECK(http(port, "GET", page + "/" + caliper_api::kBlueprintAssets[0]).headers.at("content-type") == "application/json");
     FakeApp without;
     const Response none = http(without.port(), "GET", page);
     CHECK(none.status == 401);
