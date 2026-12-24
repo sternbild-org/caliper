@@ -13,6 +13,8 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import threading
+import tomllib
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -637,6 +639,39 @@ def test_an_optional_tensor_input_left_unbound_reads_as_empty_and_a_required_one
         assert item["error"]["code"] == "piece.bad_binding"
     finally:
         P.remove("strict")
+
+
+SURFACE = Path(__file__).resolve().parents[3] / "src/compute/programs/library/pieces/surface/1"
+
+
+@pytest.mark.gpu
+@needs_device
+def test_the_surface_piece_of_the_library_gives_the_rows_of_a_live_weight_and_the_training_continues(attached):
+    model, opt, ctl = attached
+    heights = {}
+    opt.register_step_pre_hook(
+        lambda *_: heights.update({len(heights): (model.lin.weight.detach().clone(), model.lin.weight.grad.clone())}))
+    item = P.install_piece("terrain", piece={**PIN, "name": "surface", "from": "library"},
+                           manifest=tomllib.loads((SURFACE / "piece.toml").read_text()),
+                           bind={"height": "live:lin.weight", "values": "live:lin.weight.grad"},
+                           derive=(SURFACE / "derive.wgsl").read_text())
+    assert item["state"] in ("compiled", "waiting"), item["error"]
+    program = P._PROGS["terrain"]
+    step = 0
+    while program.runs < 2:                          # the second pass shows that the script went on
+        _train(model, opt, 1, first=step)
+        assert program.state in ("compiled", "waiting", "running"), program.error
+        step += 1
+    cell = np.dtype([(n, "<f4") for n in ("x", "y", "z", "value")]
+                    + [(n, "<i4") for n in ("row", "column", "step")] + [("cols", "<u4")])
+    frames = _resources(ctl, "cells")
+    assert len(frames) == program.runs
+    for frame in frames:
+        cells = np.frombuffer(bytes(frame.section(w.SECTION_RESOURCE).data), cell).reshape(64, 64)
+        height, values = heights[frame.meta["step"]]
+        np.testing.assert_array_equal(cells["z"], height.cpu().numpy())
+        np.testing.assert_array_equal(cells["value"], values.cpu().numpy())
+        assert (cells["row"] == np.arange(64)[:, None]).all() and (cells["column"] == np.arange(64)).all()
 
 
 @pytest.mark.gpu
