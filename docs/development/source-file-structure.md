@@ -305,6 +305,7 @@ A tool checks a rule where a tool can decide it. A person judges the rest in the
 | No new OS, GPU or browser condition in shared code | The platform check of [CI](ci.md#source-boundaries) |
 | Each source file belongs to a target | The target check of [CI](ci.md#unused-code) |
 | Python layers | Import Linter |
+| Import order in new Python files | Ruff (I) |
 | TypeScript boundaries | ESLint `import/no-restricted-paths` |
 | Luau strict mode and piece rules | The strict check of a piece |
 | WGSL validity | The naga driver and the WGSL library |

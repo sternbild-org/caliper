@@ -7016,11 +7016,11 @@ status = "active"
 class = "tuning"
 derive = { rule = "derived", instructions = 3.5, tools = 3.4, text = 1.6, image_tokens = 350, template_tokens = 200 }
 copies = [
-    { file = "sdk/python/caliper/agent/loop.py", pattern = '^CHARS_PER_TOKEN_INSTRUCTIONS = 3\.5$' },
-    { file = "sdk/python/caliper/agent/loop.py", pattern = '^CHARS_PER_TOKEN_TOOLS = 3\.4$' },
-    { file = "sdk/python/caliper/agent/loop.py", pattern = '^CHARS_PER_TOKEN_TEXT = 1\.6$' },
-    { file = "sdk/python/caliper/agent/loop.py", pattern = '^IMAGE_TOKENS = 350$' },
-    { file = "sdk/python/caliper/agent/loop.py", pattern = '^TEMPLATE_TOKENS = 200$' },
+    { file = "sdk/python/caliper/agent/_context_estimate.py", pattern = '^CHARS_PER_TOKEN_INSTRUCTIONS = 3\.5$' },
+    { file = "sdk/python/caliper/agent/_context_estimate.py", pattern = '^CHARS_PER_TOKEN_TOOLS = 3\.4$' },
+    { file = "sdk/python/caliper/agent/_context_estimate.py", pattern = '^CHARS_PER_TOKEN_TEXT = 1\.6$' },
+    { file = "sdk/python/caliper/agent/_context_estimate.py", pattern = '^IMAGE_TOKENS = 350$' },
+    { file = "sdk/python/caliper/agent/_context_estimate.py", pattern = '^TEMPLATE_TOKENS = 200$' },
 ]
 
 [limit.agent_widget_turn_requests]
