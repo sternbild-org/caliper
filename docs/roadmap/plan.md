@@ -153,7 +153,7 @@ The first five inputs are in the runtime layer, in the module `interface_engine`
 
 | Component | Files | State It Owns | Thread | Step |
 |---|---|---|---|---|
-| Plot Point Decoding | `ui_point_source` | None | Any | Move |
+| Plot Point Decoding | `ui_point_source` (done) | None | Any | Move |
 | Theme Values | `ui_theme_values` | None | Any | Move |
 | 3-D Point Plot | `ui_imgui_plot3d` | Plot context and presses. `ui_context.h` also makes and destroys the context today. | Piece | Owner First |
 | Open Draw Surface | `ui_draw_surface` | Vector surface, its kind, saved hit, canvas input and two mode flags | Piece | Owner First |
