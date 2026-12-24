@@ -1631,8 +1631,7 @@ void draw_ui_loading_state(ImVec2 rect_min, ImVec2 rect_max,
                            const caliper::LoadStage* work, bool held) {
     const auto* run_stage = caliper_host::ViewLoading::panel_run_stage();
     const bool prefer_run_stage = run_stage != nullptr && (!work || work->id == caliper::LoadStageId::frame);
-    const auto* run = gate.unavailable ? caliper_host::LoadingRun::snapshot() : nullptr;
-    const caliper::RunPhase phase = run ? caliper::run_phase(run->attached, run->state) : caliper::RunPhase::none;
+    const caliper::RunPhase phase = gate.unavailable ? caliper_host::LoadingRun::phase() : caliper::RunPhase::none;
     const bool active_launch =
         gate.unavailable && !gate.fault && phase != caliper::RunPhase::ended && prefer_run_stage && run_stage->active_run;
     if (work) caliper_host::ViewLoading::observe(*work, held);
@@ -1761,6 +1760,27 @@ void draw_ui_held_mark(ImVec2 rect_min, ImVec2 rect_max, std::int64_t shown_step
     const ImVec4 clip(a.x, a.y, b.x - pad_x, b.y);
     dl->AddText(font, size, ImVec2(a.x + 2.0f * pad_x + 2.0f * dot, a.y + pad_y),
                 look.secondary ? look.secondary : sternbild::col::secondary, text.c_str(), nullptr, 0.0f, &clip);
+    dl->PopClipRect();
+}
+
+void mark_ui_other_step(UiPanelDrawOutput& out, const UiFrameInput& input, const caliper::SourceGate& gate,
+                        std::optional<std::int64_t> drawn_step, const ImRect& content, const ImRect& clip,
+                        const UiLookColors& look, ImDrawList* dl) {
+    if (!out.shown_step) return;
+    if (!input.page_cursor) {
+        const auto step = ui_cursor_step(input);
+        // A frame that was drawn for this cursor can have older data, when its sources have no newer step.
+        if (!step || step == out.shown_step ||
+            (step == drawn_step && gate.complete() && gate.step == out.shown_step)) return;
+    }
+    out.held_mark = out.marked_other_step = true;
+    // Complete sources of an earlier snapshot still wait for the snapshot of the cursor.
+    out.held_stage = input.page_cursor && gate.complete()
+        ? caliper::LoadStage{caliper::LoadStageId::sources, "Receiving sources"}
+        : caliper::source_load_stage(gate);
+    if (input.held_mark_in_chrome) return;
+    dl->PushClipRect(clip.Min, clip.Max, false);
+    draw_ui_held_mark(content.Min, content.Max, *out.shown_step, out.held_stage, look, dl);
     dl->PopClipRect();
 }
 
@@ -3188,21 +3208,11 @@ UiPanelDrawOutput UiPanelHost::draw(
     };
     out.source_gate = check_sources();
     out.shown_step = impl_->shown_step;
-    // A frame of another step is marked from its first frame when a placed cursor asks for another
-    // step. While a live run is followed the frame stays unmarked: a newer step that is
-    // still arriving is the normal flow, and sources of mixed cadence would toggle a mark per step.
-    auto mark_other_step = [&](const caliper::SourceGate& gate) {
-        if (!impl_->shown_step || !(input.page_cursor ||
-            (source_step && *source_step != *impl_->shown_step))) return;
-        out.held_mark = true;
-        // Complete sources of an earlier snapshot still wait for the snapshot of the cursor.
-        out.held_stage = input.page_cursor && gate.complete()
-            ? caliper::LoadStage{caliper::LoadStageId::sources, "Receiving sources"}
-            : caliper::source_load_stage(gate);
-        if (input.held_mark_in_chrome) return;
-        host_dl->PushClipRect(body_clip.Min, body_clip.Max, false);
-        draw_ui_held_mark(content_min, content_max, *impl_->shown_step, out.held_stage, look, host_dl);
-        host_dl->PopClipRect();
+    auto mark_other_step = [&](const caliper::SourceGate& gate, std::optional<std::int64_t> drawn_step) {
+        mark_ui_other_step(out, input, gate, drawn_step, {content_min, content_max}, body_clip, look, host_dl);
+    };
+    auto shown_cursor_step = [&] {
+        return impl_->shown_input ? ui_cursor_step(*impl_->shown_input) : std::nullopt;
     };
     auto hold_frame = [&](const caliper::LoadStage* scan = nullptr) {
         out.kept_last_good_frame = !out.source_gate.unavailable &&
@@ -3238,7 +3248,7 @@ UiPanelDrawOutput UiPanelHost::draw(
                     draw_ui_held_mark(content_min, content_max, *impl_->shown_step, out.held_stage, look, host_dl);
                 host_dl->PopClipRect();
             } else {
-                mark_other_step(out.source_gate);
+                mark_other_step(out.source_gate, shown_cursor_step());
             }
         }
         finish_child_scope();
@@ -3338,8 +3348,7 @@ UiPanelDrawOutput UiPanelHost::draw(
             present(impl_->last_good_frame, true);
             if (!impl_->last_good_frame.cacheable()) impl_->last_good_frame.clear();
             // The cursor or its snapshot can move on while the frame waits.
-            if (input.page_cursor || !current_gate.complete() || current_gate.step != impl_->shown_step)
-                mark_other_step(current_gate);
+            mark_other_step(current_gate, shown_cursor_step());
             finish_child_scope();
             out.frames = ++impl_->frames;
             out.published = browser != nullptr;
@@ -3796,8 +3805,7 @@ UiPanelDrawOutput UiPanelHost::draw(
         host_dl->PopClipRect();
     }
 
-    if (waiting_gate) mark_other_step(*waiting_gate);
-    else if (input.page_cursor || frame.source_step != source_step) mark_other_step(out.source_gate);
+    mark_other_step(waiting_gate ? *waiting_gate : out.source_gate, frame.source_step);
 
     finish_child_scope();
     impl_->image_pool.end_frame(/*keep_existing_pins=*/false, /*pin_used=*/cacheable);

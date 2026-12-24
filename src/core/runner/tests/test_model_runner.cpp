@@ -886,13 +886,53 @@ TEST_CASE("runner: a script that ends with another code than 0 during a stop fai
     CHECK(runner.running_pids().empty());
 }
 
+TEST_CASE("runner: a script that fails before it opens its stream leaves the last line of its output for the app only") {
+    if (std::string(CALIPER_RUNNER_TEST_PYTHON).empty()) {
+        MESSAGE("skipped: the build names no Python that imports Caliper Py");
+        return;
+    }
+    Events events;
+    StandIn t("runner_failure_text");
+    // An uncaught exit with a text writes it as the last line and gives the code 1. A silent exit writes nothing.
+    std::ofstream(t.w.ws + "/scripts/speaks.py")
+        << "import sys\nprint('reading the data', flush=True)\nsys.exit('The data folder is a file\\n  ')\n";
+    std::ofstream(t.w.ws + "/scripts/silent.py") << "import sys\nsys.exit(4)\n";
+    cr::ModelRunner& runner = t.runner;
+    runner.set_event_sink(&events);
+    for (const std::string id : {"speaks", "silent"}) {
+        cb::RunStartRequest r;
+        r.script = "scripts/" + id + ".py";
+        r.script_path = t.w.ws + "/" + r.script;
+        r.id = id;
+        cb::RunEntry e;
+        REQUIRE(!runner.start(r, &e));
+        REQUIRE(runner.wait_for(state_is(id, "failed"), 60000));
+    }
+    const std::vector<cb::RunEntry> runs = runner.list();
+    const cb::RunEntry* speaks = find(runs, "speaks");
+    const cb::RunEntry* silent = find(runs, "silent");
+    REQUIRE(speaks);
+    REQUIRE(silent);
+    CHECK(cb::run_failure(*speaks).app == "The data folder is a file. The output is in runs/speaks/output.log.");
+    CHECK(cb::run_failure(*speaks).shared ==
+          "The script ended with exit code 1. The output is in runs/speaks/output.log.");
+    CHECK(cb::run_entry_json(*speaks).dump().find("data folder") == std::string::npos);
+    CHECK(cb::run_failure(*silent).app == "The script ended with exit code 4. The output is in runs/silent/output.log.");
+    CHECK(cb::run_failure(*silent).app == cb::run_failure(*silent).shared);
+    runner.shutdown();   // no event follows
+    REQUIRE_FALSE(events.states("speaks").empty());
+    CHECK(events.states("speaks").back() == "failed");
+    for (const cb::Event& event : events.events) CHECK(event.fields.dump().find("data folder") == std::string::npos);
+}
+
 TEST_CASE("runner: a run that a signal ends names the signal and says that the script did not end by itself") {
     if (std::string(CALIPER_RUNNER_TEST_PYTHON).empty()) {
         MESSAGE("skipped: the build names no Python that imports Caliper Py");
         return;
     }
     StandIn t("runner_signal_end");
-    std::ofstream(t.w.ws + "/scripts/killed.py") << "import os, signal\nos.kill(os.getpid(), signal.SIGKILL)\n";
+    std::ofstream(t.w.ws + "/scripts/killed.py")
+        << "import os, signal\nprint('step 12', flush=True)\nos.kill(os.getpid(), signal.SIGKILL)\n";
     cb::RunStartRequest r;
     r.script_path = t.w.ws + "/scripts/killed.py";
     r.script = "scripts/killed.py";
@@ -908,6 +948,10 @@ TEST_CASE("runner: a run that a signal ends names the signal and says that the s
     REQUIRE(killed->error);
     CHECK(*killed->error == "The script did not end by itself but by signal " + std::to_string(SIGKILL) +
                                 "; run.logs shows its output.");
+    CHECK(killed->last_line.empty());
+    CHECK(cb::run_failure(*killed).app == "The script did not end by itself but by signal " + std::to_string(SIGKILL) +
+                                             ". The output is in runs/killed/output.log.");
+    CHECK(cb::run_failure(*killed).app == cb::run_failure(*killed).shared);
 }
 
 TEST_CASE("runner: a fork starts when its parent exits in the pass of its checkpoint reply") {

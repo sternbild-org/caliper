@@ -472,8 +472,10 @@ public:
     // Navigation needs the title before the live catalog update. It prepares only
     // the document part of the next frame, without a publication or a panel read.
     std::shared_ptr<const PageBlueprint> page_blueprint();
-    enum class PageRunTransition { none, starting, failed };
-    void set_page_run_transition(PageRunTransition transition);
+    // The run that the app's page waits for, where no run reports it: not started, starting, or ended before the app
+    // attached to it. `failure` is why that run failed (RunFailure::shared), and empty when it ended with no error.
+    enum class PageRunTransition { none, not_started, starting, failed };
+    void set_page_run_transition(PageRunTransition transition, std::string failure = {});
     // The final reply of a piece command sets or clears its panel notice. A piece can write a value in each
     // draw, thus a successful `piece_write` clears only a refusal of the same command.
     void note_page_command(const std::string& panel, const std::string& command, const Error& error,

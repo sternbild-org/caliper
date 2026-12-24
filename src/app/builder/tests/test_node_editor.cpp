@@ -9,6 +9,7 @@
 #include "app/builder/node_editor_edit.h"
 #include "app/builder/node_editor_layout.h"
 #include "app/builder/node_editor_model.h"
+#include "app/pages/page_capture.h"
 
 #include "runtime/blueprint_runtime/blueprint_runtime.h"
 #include "protocol/env_gen.h"
@@ -215,7 +216,7 @@ struct HeadlessImGui {
         ImGui::SetCurrentContext(prev);
     }
 
-    void draw_frame(BuilderPane& pane, bool run_keys = false) {
+    void draw_frame(BuilderPane& pane, bool run_keys = false, PageCapture* capture = nullptr) {
         ImGuiIO& io = ImGui::GetIO();
         ImGui::NewFrame();
         if (run_keys) pane.keys(false);
@@ -225,7 +226,7 @@ struct HeadlessImGui {
         ImGui::Begin("##headless_builder_pane", nullptr,
                      ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings |
                          ImGuiWindowFlags_NoScrollWithMouse);
-        pane.draw(area, *runtime, look);
+        pane.draw(area, *runtime, look, nullptr, capture);
         ImGui::End();
         ImGui::Render();
     }
@@ -267,6 +268,30 @@ TEST_CASE("node_editor: Graph is available in Build mode by default") {
     CHECK(pane.graph_mode());
     CHECK(pane.item_rect("graph:canvas", &graph_canvas));
     CHECK(pane.sent().empty());
+}
+
+TEST_CASE("node_editor: a page capture has the graph and not the rest of Build") {
+    ScopedEnvVar unset_gate(caliper_env::kNodeEditor, std::nullopt);
+    BuilderPane pane(std::make_unique<ReadOnlyMemoryPort>(parse_file(mnist_path("class_separation"))));
+    pane.set_build_mode(true);
+    pane.set_graph_mode(true);
+    HeadlessImGui ui;
+    ui.draw_frame(pane);
+    PageCapture capture;
+    ui.draw_frame(pane, false, &capture);
+    BlueprintRect r;
+    REQUIRE(pane.item_rect("graph:canvas", &r));
+    // The edge of a shape can pass the canvas by one pixel.
+    const ImRect canvas(r.x - 1, r.y - 1, r.right() + 1, r.bottom() + 1);
+    int graph = 0, rest = 0;
+    for (const auto* list : capture.compose(*ImGui::GetDrawData())->CmdLists)
+        for (const auto& cmd : list->CmdBuffer) {
+            const bool clipped = canvas.Contains(ImRect(cmd.ClipRect));
+            for (unsigned i = cmd.IdxOffset; i < cmd.IdxOffset + cmd.ElemCount; ++i)
+                ++(clipped || canvas.Contains(list->VtxBuffer[cmd.VtxOffset + list->IdxBuffer[i]].pos) ? graph : rest);
+        }
+    CHECK(graph > 0);
+    CHECK(rest == 0);
 }
 
 TEST_CASE("node_editor: explicit CALIPER_NODE_EDITOR gate and option precedence") {

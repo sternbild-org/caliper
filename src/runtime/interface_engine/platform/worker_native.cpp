@@ -8,6 +8,7 @@
 #include "runtime/ui/sternbild_fonts.h"
 #include "runtime/ui/ui_recovery.h"
 #include "runtime/interface_engine/ui_context.h"
+#include "runtime/interface_engine/ui_imgui_internal.h"
 #include "runtime/interface_engine/ui_snapshot_filter.h"
 
 #include <algorithm>
@@ -927,6 +928,7 @@ UiPanelDrawOutput LiveWorker::draw(ImVec2 min, ImVec2 max, const UiFrameInput& i
         bindings.insert(bindings.end(), panel.begin(), panel.end());
     }
     out.source_gate = caliper::source_gate(bindings, cursor_step(input));
+    const auto window_gate = out.source_gate;
     const auto generation = worker_;
     const auto action_waits = [&] { return queued_action_ || input_.pending_action(); };
     if (placement && candidate_.sources &&
@@ -1151,6 +1153,11 @@ UiPanelDrawOutput LiveWorker::draw(ImVec2 min, ImVec2 max, const UiFrameInput& i
     }
     if (out.published && !shown_.pixels.retainable()) shown_.pixels.clear();
     if (out.slow_frame) draw_ui_slow_frame_mark(min, max, out.frame_ms, look, anchor->DrawList);
+    // A stage of a scan and a running draw have their own marks, and linked panels mark their pair.
+    const bool scan_mark = out.held_mark;
+    if (!placement && !hidden && !stopped && !scan_mark && !out.running && !out.error_card && !out.empty_state &&
+        shown_.sources)
+        mark_ui_other_step(out, input, window_gate, cursor_step(*shown_.sources), {min, max}, clip, look, anchor->DrawList);
 
     // A draw that was refused or became stale in this frame leaves the piece
     // idle. Do not post a second draw before the caller applies the effects
@@ -1164,9 +1171,9 @@ UiPanelDrawOutput LiveWorker::draw(ImVec2 min, ImVec2 max, const UiFrameInput& i
     if (out.error_card) draw_ui_error_card(min, max, out.error, look);
     else if (out.loading && !out.empty_state) {
         const caliper::LoadStage stage{caliper::LoadStageId::frame, "Waiting for the first frame"};
-        if (out.kept_last_good_frame && !out.held_mark)
+        if (out.kept_last_good_frame && !scan_mark)
             caliper_host::ViewLoading::observe(out.source_gate, true);
-        else draw_ui_loading_state(min, max, out.source_gate, look, out.held_mark ? &out.held_stage : &stage,
+        else draw_ui_loading_state(min, max, out.source_gate, look, scan_mark ? &out.held_stage : &stage,
                                    out.kept_last_good_frame);
     } else if (out.empty_state) draw_ui_loading_state(min, max, out.source_gate, look);
     if (!hidden && (out.running || out.stopped)) {

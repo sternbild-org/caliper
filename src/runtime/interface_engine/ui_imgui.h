@@ -163,6 +163,8 @@ struct UiPanelDrawOutput {
     double elapsed_ms = 0.0;
     // The retained frame shows another step than the requested one, and its plate says so.
     bool held_mark = false;
+    // The mark names a complete frame of another step than the step of the cursor (mark_ui_other_step).
+    bool marked_other_step = false;
     caliper::LoadStage held_stage{caliper::LoadStageId::sources, {}};
     bool retried_after_gc = false;
     bool recovered_after_gc = false;

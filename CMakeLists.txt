@@ -1245,6 +1245,7 @@ if(TARGET caliper_builder_session)
             # Each entry selects a group of hidden app cases that share a fixture.
             foreach(_case IN ITEMS
                     "live_entropy|app live: attention entropy per layer*"
+                    "live_capture|app live: a capture for a script*"
                     "live_f4_stream|app live: F4 lists a caliper.serve() stream*"
                     "live_home_keeps|app live: the stream stays attached*"
                     "live_second_stream|app live: a second *"

@@ -218,7 +218,16 @@ If a library launch returns HTTP `409` with `{"error":"The previous instrument p
 
 ### `GET /v0/capture.png`
 
-Both `GET /v0/capture.png` and `capture.frame` return an opaque PNG. Caliper App and a browser with the browser access token receive the whole window. The API token for scripts permits an instrument capture only. Each other client receives only the instrument content. The image excludes the jobs tray, Activity, chat and approval cards. If no instrument is visible, the image has only the background color.
+Both `GET /v0/capture.png` and `capture.frame` return an opaque PNG. Caliper App and a browser with the browser access token receive the whole window. Each other client receives only the content of the page, and this includes a script with the API token. The image excludes the page bar, the status bar, the jobs tray, Activity, chat and approval cards. The rest of the image has the background color.
+
+| Page | Content in the Image |
+|---|---|
+| Landing screen | None |
+| Live page | The views of the attached script, their tabs and the details of the selection |
+| Blueprint page | The panels and controls. In build mode, the canvas or the graph |
+| Instrument page | The windows of the instrument |
+
+The image excludes the loading cover of the page and the focus frame of a panel.
 
 - In the app window, the PNG has the framebuffer resolution. Metal and Linux Vulkan support window capture, including hidden windows ([`--hidden`](../reference/cli.md#hidden-window)). Capture answers 501 with the reason if the renderer lacks window capture support.
 - In windowless mode, the PNG has the size set by `caliper shot --size` (1600 by 1000 by default).
@@ -387,7 +396,7 @@ A control answers `primitive: "control"` with `data` containing `id`, `kind`, `t
 
 A scene panel also includes `programs`, one entry per piece instance targeting that panel. Each entry holds `id`, `title`, `piece` (`name`, `version`, `from`), `state`, `error`, `instance`, `params`, and `resources`. In state `ready`, `instance` holds the wire `PROGRAM` fields: pin hash, manifest, `bind`, current `params`, panel, segments, `common`, `derive`, and `draw`. `resources` holds the newest kept version of each published resource at the session cursor as `{resource, step, version, count, stride, width, height, format, elements, base64}`. Closed saved instruments receive no resources. Library, workspace, and inline pieces travel identically without exposing file paths. Foreign blueprint programs without a reviewed hash keep state `review` and error `program.needs_review` with no files, while missing or hash-mismatched pieces report `refused` with no files. One response holds at most 64 programs and 32 MiB of resources. The panel `version` tracks programs and resource updates, thus `known` still returns `unchanged` while idle.
 
-Numeric arrays travel as `{"dtype": "f32" | "f64", "shape", "base64"}` using little-endian bytes in base64, while tables, cells, and counts travel as JSON. Passing a previous `version` as `known` returns `unchanged` with no payload until sources, blueprint, or catalog change. The app resolves panel data again when its inputs change.
+Numeric arrays travel as `{"dtype": "f32" | "f64", "shape", "base64"}` using little-endian bytes in base64, while tables, cells, and counts travel as JSON. Passing a previous `version` as `known` returns `unchanged` with no payload until the sources, the blueprint, the catalog, or the state of the run change. The app resolves panel data again when its inputs change.
 
 ```json
 {"id":"api-12","ok":true,"result":{"bounds":[],"data":{"bound_sources":[],"lines":[{"binding":"metrics.loss","count":200,"name":"loss","last":0.12,"row":null,"x":{"base64":"...","dtype":"f64","shape":[200]},"y":{"base64":"...","dtype":"f64","shape":[200]}}],"steps":200,"x_index":false,"x_name":"step"},"error":null,"panel":"curves","primitive":"series","state":null,"unchanged":false,"version":"3f2a9c0b5d17e640"}}
@@ -401,7 +410,7 @@ A panel with unreadable data answers with the resolver `error`, such as `resolve
 
 The response has two parts. Each part has a version. The blueprint part holds the blueprint and the workspace pieces that its programs pin. The server checks the pinned hash and the review status before it sends a manifest and files. If a check fails, the piece entry gives the error and omits the files.
 
-The frame part holds panel data, state and control values, picks, the cursor, retained steps, and resources at the cursor. It also holds run state, progress, load data, and panel notices. All panels read the same source publication in a frame. Resource data includes only published resources for eligible UI and scene programs and their bound inputs. Audio sample data stays on the audio route.
+The frame part holds panel data, state and control values, picks, the cursor, retained steps, and resources at the cursor. It also holds run state, progress, load data, and panel notices. When the run of the page failed, `load.reason` says how the script ended and gives the location of the output log in the workspace. It never gives a line of the output, because the viewer token cannot call `run.logs`. All panels read the same source publication in a frame. Resource data includes only published resources for eligible UI and scene programs and their bound inputs. Audio sample data stays on the audio route.
 
 For the open instrument at the app cursor, the frame is the frame snapshot that the app window draws. The snapshot includes the effects of commands and job replies that the session applied before the request in queue order. A job that still runs contributes its result only after the session applies its reply. Such a frame has the optional list `shown`. Each entry gives the phase of a panel as `loading`, `settled` or `held`. A `loading` entry has no data, and its `wait` names the bound sources with their states. A `settled` entry has complete data or an explicit state. A `held` entry has the last shown data and the `wait` for newer data. The field `data` is the index of the entry in `panels`, and `own` carries the data when it is older than the entry in `panels`. The list includes each kind of panel. A private cursor and a saved instrument outside the app have their own panel phases.
 

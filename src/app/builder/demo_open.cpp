@@ -140,26 +140,26 @@ bool shipped_run_script_unchanged(const BuiltInDemo& demo, const std::string& wo
     return !ec && canonical == root / script && shipped == local;
 }
 
-bool start_demo_run(const BuiltInDemo& demo, const std::string& workspace, cb::ModelRunner& runner,
-                    bool by_person, std::string* error, std::string* started_id, std::string* selected_id) {
+void start_demo_run(const BuiltInDemo& demo, const std::string& workspace, cb::ModelRunner& runner,
+                    std::string* error, std::string* started_id, std::string* selected_id) {
     if (started_id) started_id->clear();
     if (selected_id) selected_id->clear();
-    if (!demo.demo_dir.empty() || demo.run_script.empty() || !by_person) return true;
+    if (!demo.demo_dir.empty() || demo.run_script.empty()) return;
     for (const auto& run : runner.list()) {
         if (run.managed && run.script == demo.run_script && run.args == demo.run_args &&
             (run.state == "starting" || run.state == "running" || run.state == "paused")) {
             if (selected_id) *selected_id = run.id;
-            return true;   // the instrument shows that run, and a second one would race it
+            return;   // the instrument shows that run, and a second one would race it
         }
     }
-    if (!shipped_run_script_unchanged(demo, workspace)) return true;
+    if (!shipped_run_script_unchanged(demo, workspace)) return;
     cb::RunStartRequest request;
     request.script = demo.run_script;
     std::error_code canonical_ec;
     const fs::path root = fs::canonical(fs::u8path(workspace), canonical_ec);
     if (canonical_ec) {
         if (error) *error = "The demo workspace cannot be read: " + canonical_ec.message();
-        return true;
+        return;
     }
     request.script_path = (root / fs::u8path(demo.run_script)).u8string();
     request.args = demo.run_args;
@@ -169,7 +169,6 @@ bool start_demo_run(const BuiltInDemo& demo, const std::string& workspace, cb::M
     if (failure && error) *error = failure.message;
     if (!failure && selected_id) *selected_id = started.id;
     if (!failure && started_id) *started_id = std::move(started.id);
-    return true;
 }
 
 bool DemoScriptCheck::changed(const BuiltInDemo& demo, const std::string& workspace) {
@@ -210,22 +209,18 @@ std::string DemoScriptCheck::notice_title(const BuiltInDemo& demo) {
     return demo.demo_dir.empty() ? "Demo Script Changed" : "Demo Not Started";
 }
 
-bool can_run_demo_again(const BuiltInDemo& demo, const std::string& workspace,
-                        const std::vector<cb::RunEntry>& runs, DemoScriptCheck& script_check) {
-    if (!demo.demo_dir.empty() || demo.run_script.empty() || workspace.empty()) return false;
+DemoRunChoice demo_run_choice(const BuiltInDemo& demo, const std::string& workspace,
+                              const std::vector<cb::RunEntry>& runs, DemoScriptCheck& script_check) {
+    if (!demo.demo_dir.empty() || demo.run_script.empty() || workspace.empty()) return DemoRunChoice::none;
     std::error_code ec;
-    if (!fs::is_directory(fs::u8path(workspace), ec)) return false;
-    if (script_check.changed(demo, workspace)) return false;
-    bool has_ended_demo_run = false;
-    for (const auto& run : runs) {
-        if (run.state == "starting" || run.state == "running" || run.state == "paused" || run.state == "stepping")
-            return false;
-        if (run.managed && run.script == demo.run_script && run.args == demo.run_args &&
-            (run.state == "finished" || run.state == "failed" || run.state == "stopped" || run.state == "exited")) {
-            has_ended_demo_run = true;
-        }
-    }
-    return has_ended_demo_run;
+    if (!fs::is_directory(fs::u8path(workspace), ec)) return DemoRunChoice::none;
+    if (script_check.changed(demo, workspace)) return DemoRunChoice::none;
+    // The page shows an ended run of any script, thus the control offers the demo's run again.
+    const bool all_ended = std::all_of(runs.begin(), runs.end(), [](const cb::RunEntry& run) {
+        return run.state == "finished" || run.state == "failed" || run.state == "stopped" || run.state == "exited";
+    });
+    if (!all_ended) return DemoRunChoice::none;
+    return runs.empty() ? DemoRunChoice::first : DemoRunChoice::again;
 }
 
 std::string advance_demo_forks(const BuiltInDemo& demo, cb::ModelRunner& runner,

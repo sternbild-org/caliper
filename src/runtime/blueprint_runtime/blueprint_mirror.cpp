@@ -383,6 +383,7 @@ BlueprintMirror::Applied BlueprintMirror::apply(const cb::PageSnapshot& s, bool 
         parts_->run.clear();
         notices_.clear();
         load_state_.clear();
+        load_reason_.clear();
         load_shaders_.reset();
         frame_version_.clear();
     }
@@ -420,7 +421,9 @@ BlueprintMirror::Applied BlueprintMirror::apply(const cb::PageSnapshot& s, bool 
     parts_->history.set(f, same_run_tab);
     parts_->run.set(f);
     notices_ = f.notices;
-    load_state_ = f.load_state == "restart_failed" ? "failed" : f.load_state;
+    load_reason_ = f.load_reason;
+    // The requested run ended before the app attached to it. Without a reason it ended with no error.
+    load_state_ = f.load_state != "restart_failed" ? f.load_state : load_reason_.empty() ? "exited" : "failed";
     load_shaders_ = f.load_shaders;
     // Preserve the local values of a viewer. Apply a pick first, because its `select`
     // writes a state, then the states and the controls, each only when it differs.
