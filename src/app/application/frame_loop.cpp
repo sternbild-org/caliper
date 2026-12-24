@@ -553,7 +553,7 @@ void CaliperApp::run(const caliper_host::StopRequest& stop) {
 #endif
             landing_.draw(ctx);
         } else if (page_ == AppPage::Live) {
-            draw_live_page();
+            draw_live_page(page_capture);
         } else if (page_ == AppPage::Blueprint) {
             // Home goes back to the landing after the frame is rendered.
             bool go_back = false;
