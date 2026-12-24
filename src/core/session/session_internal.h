@@ -185,12 +185,78 @@ struct PageUpdates;
 struct PageSnapshotCache;   // session_page_snapshot.cpp
 struct PageCursor;
 
-// The blueprint that the window of the app shows: the open one, or while a staged one waits for its
-// check, the one shown before it. `blueprint` points into `doc` and is null when nothing shows.
+// What the session holds for one instrument. The values, the controls and the picks are the work of the
+// person: they stay until the instrument goes or the session closes. What a page reads from the instrument
+// ends when no window shows it (leave()).
+struct InstrumentState {
+    // `part` names the instrument in the step history. It is never used again, and a rename does not change it.
+    InstrumentState(std::string name, StepHistory& steps, std::uint64_t part)
+        : key(std::move(name)), part(std::to_string(part)), history(steps, this->part), edit_history(steps, this->part, true) {}
+    std::string key;                                // Session::Impl::working_key()
+    const std::string part;
+    InstrumentHistory history;                      // the step history as this instrument reads it
+    ValueStore values;
+    std::optional<blueprint::Blueprint> blueprint;  // the one that the values were last reset for
+
+    // While a staged edit of this instrument waits: the blueprint that the window shows, and the step history
+    // as the edit reads it. `blueprint` is then the edit. The work of the person is one for both, and each
+    // blueprint reads its own sources. Under doc_mutex, because a worker can resolve a panel.
+    std::optional<blueprint::Blueprint> shown;
+    InstrumentHistory edit_history;
+    InstrumentHistory& open_history() { return shown ? edit_history : history; }
+
+    // What a page keeps between two reads (session_page_snapshot.cpp): the page at the cursor of the session,
+    // and the last page that asked for a cursor of its own. Then the refusals that the panels show, with the
+    // document, the run and the attachment that they belong to (Session::note_page_command).
+    std::shared_ptr<PageSnapshotCache> pages, own_pages;
+    std::shared_ptr<PageInputs> inputs;
+    std::map<std::string, SnapshotNotice> notices;
+    std::uint64_t notice_document = 0;
+    std::string notice_run, notice_attachment;
+
+    bool is_for(const blueprint::Blueprint& bp) const {
+        return blueprint && *blueprint == bp && blueprint->evaluation_owner == bp.evaluation_owner &&
+               blueprint->script_ids == bp.script_ids;
+    }
+    void reset(const blueprint::Blueprint& now) {
+        blueprint = now;
+        values.reset(now);
+    }
+    void leave() {
+        pages.reset();
+        own_pages.reset();
+        inputs.reset();
+        notices.clear();
+    }
+};
+
+// The values that a reader of `blueprint` gets. They are the values of the state. A staged draft of the
+// same instrument can remove an input that the window still shows, or change its type. The reader then gets
+// the values that fit its blueprint, and the start value of each other input.
+class ShownValues {
+public:
+    ShownValues(const InstrumentState& state, const blueprint::Blueprint& blueprint) : values_(&state.values) {
+        if (values_->fits(blueprint)) return;
+        fitted_ = values_->clone();
+        fitted_->reset(blueprint);
+        values_ = fitted_.get();
+    }
+    const ValueStore& get() const { return *values_; }
+
+private:
+    std::unique_ptr<ValueStore> fitted_;
+    const ValueStore* values_;
+};
+
+// The blueprint that a window shows. For the window of the app it is the open one, or while a staged one waits
+// for its check, the one shown before it. `blueprint` points into `doc` and is null when nothing shows.
 struct ShownDocument {
     std::shared_ptr<const Document> doc;
     const blueprint::Blueprint* blueprint = nullptr;
     std::optional<std::string> instrument;
+    // Null for a saved instrument that no window shows. Its page has no values, steps, resources or run.
+    InstrumentState* state = nullptr;
+    InstrumentHistory* history = nullptr;   // the step history as this blueprint reads it
 };
 
 struct Session::Impl {
@@ -205,10 +271,15 @@ struct Session::Impl {
     std::atomic<ChatControl*> chat_control{nullptr};
     std::atomic<ProgramHost*> program_host{nullptr};
     std::atomic<DrawStatusHost*> draw_host{nullptr};
-    // What the program host was last given (reconcile_hosts()).
-    std::optional<blueprint::Blueprint> reconciled;
-    ProgramHost* reconciled_program_host = nullptr;
+    // What the program host was last given (show_programs()), and what it gave the programs in the script,
+    // by the key of the instrument state. Under script_programs_mutex, because each thread scopes a blueprint.
+    std::optional<std::vector<HostedInstrument>> hosted;
+    ProgramHost* hosted_by = nullptr;
     std::atomic<bool> hosts_dirty{false};
+    mutable std::mutex script_programs_mutex;
+    ShownPrograms script_programs;
+    std::string open_state_key;                     // of the open blueprint
+    ScriptPrograms programs_in_script(const std::optional<std::string>& instrument, std::uint64_t document) const;
     std::string workspace;
     std::string workspace_generation;
     // What set_page_run_transition() gave, and the runner's last list, under page_run_mutex. A read never waits on the
@@ -216,14 +287,20 @@ struct Session::Impl {
     std::mutex page_run_mutex;
     Session::PageRunTransition page_run_transition = Session::PageRunTransition::none;
     std::string page_run_failure;
+    std::optional<RunReadout> page_run_readout;
     std::vector<RunEntry> page_run_entries;
     // The state of the run that the app's page waits for, as its loading surfaces read it, and for a failed run the
     // reason that each reader may have. `requested` marks a run that a press asked for and that the app did not attach to.
     struct PageRun {
         std::string state, failure;
         bool requested = false;
+        std::optional<RunReadout> readout;
     };
     PageRun page_run(const RunState& attached_run);
+    std::shared_ptr<const PageProject> page_project;   // what set_page_project() gave, on the session sequence
+    std::string page_tabs_version;
+    std::map<std::string, LatePanels> late_panels;     // what set_late_panels() gave, on the session sequence
+    bool app_evaluates = false;                        // what set_app_evaluates() gave, on the session sequence
     SessionOptions options;
     std::unique_ptr<caliper_workspace::WorkspaceLock> checkpoint_owner;
     std::unique_ptr<LoaderStore> store;
@@ -236,14 +313,52 @@ struct Session::Impl {
     std::unique_ptr<CommandRegistry> registry;
     std::unique_ptr<CommandQueue> queue;
     std::unique_ptr<CommandJobs> jobs;
-    // The session state of instruments (design/instrument-interface.md):
-    // the values that references read, the readers of each input and the
-    // kept steps. reconcile_hosts() resets them when the open blueprint changes.
-    ValueStore values;
+    // The kept steps of the project, and the state of each instrument that the
+    // session opened, by key. reset_instruments() selects the states of the open
+    // blueprint and of the window, and it resets one when its blueprint changes.
     StepHistory history;
-    DependencyIndex deps;
-    std::optional<blueprint::Blueprint> instrumented;  // the blueprint they were last reset for
-    std::uint64_t instrumented_doc_id = 0;
+    std::map<std::string, std::shared_ptr<InstrumentState>> states;
+    std::uint64_t parts = 0;                        // the instrument states made so far
+    std::vector<std::string> ended_parts;           // of the states that ended since show_instruments()
+    const std::shared_ptr<InstrumentState>& instrument_state(const std::string& key);
+    static std::string working_key(const Document& d);
+    std::string displayed_key(const Document& d) const;
+    void move_instrument_state(const std::string& from, const std::string& to);
+    void drop_instrument_state(const std::string& key);
+    // The windows of the browser session, by connection and window ID, and the instrument that each one shows:
+    // an ID, or empty for the instrument of the app window. A window ends when its held request closes without
+    // an answer (`closed`), or with its browser session (keep_browser_windows()). No rule uses a time.
+    struct BrowserWindow {
+        std::string instrument;
+        std::shared_ptr<const std::atomic<bool>> closed;
+    };
+    std::map<std::pair<std::string, std::string>, BrowserWindow> browser_windows;
+    // The saved instruments that only browser windows show, by ID. select_browser_pages() makes them equal
+    // to browser_windows, and it reads a saved file again after a change of the saved instruments.
+    struct BrowserPage {
+        std::shared_ptr<InstrumentState> state;
+        std::shared_ptr<const Document> doc;
+    };
+    std::map<std::string, BrowserPage> browser_pages;
+    bool saved_files_changed = false;
+    Error load_saved(const std::string& instrument, std::shared_ptr<const Document>* doc);
+    bool select_browser_pages(const std::string& app_key);
+    bool reset_browser_pages(const std::shared_ptr<InstrumentState>& open);
+    void end_closed_windows();
+    // Each change of the saved instruments, with the depths that they request (rule G3).
+    void saved_instruments_changed(std::map<std::string, std::int64_t> depths);
+    // Each state that a window shows or edits, the one of the app window first.
+    std::vector<std::shared_ptr<InstrumentState>> shown_states() const;
+    // Gives the shown instruments to the step history, the one of the window first, and ends the
+    // evaluations of the states that ended.
+    void show_instruments();
+    // Gives each shown instrument the cursor as it reads it.
+    void share_cursor();
+    // The states of the open blueprint and of the window. Both change on the drain
+    // thread and under doc_mutex. Neither is null, and they differ only while a
+    // staged draft of another instrument waits. A reader on another thread takes its
+    // own reference under doc_mutex, because a removal can end a state meanwhile.
+    std::shared_ptr<InstrumentState> working = instrument_state({}), window = working;
 
     mutable std::mutex doc_mutex;
     std::shared_ptr<Document> doc;
@@ -350,7 +465,8 @@ struct Session::Impl {
 
     // ---- shared helpers and app commands (session.cpp) ----
     std::shared_ptr<SessionHost> current_host() const;
-    blueprint::SourceResolver resolver() const;
+    // The catalog as an instrument reads it. Without an ID, the open blueprint reads it.
+    blueprint::SourceResolver resolver(const std::string& instrument = {}) const;
     std::string rel(const std::filesystem::path& p) const;
     std::filesystem::path ws() const;
     std::string blueprint_label() const;
@@ -371,8 +487,9 @@ struct Session::Impl {
     // page.snapshot (session_page_snapshot.cpp), with what it keeps between snapshots and the
     // panel notices of the instrument page (Session::note_page_command).
     CommandOutput page_snapshot(const CommandContext& ctx);
-    CommandOutput saved_page_snapshot(const CommandContext& ctx);
     ShownDocument shown_document();
+    // The document and the state of `instrument` when a window shows it. An empty ID names the app window.
+    ShownDocument shown_page(const std::string& instrument);
     void select_document(PageSnapshotCache& cache, const ShownDocument& shown);
     PageRead read_page(PageSnapshotCache& cache, const ShownDocument& shown, const PageCursor& page,
                        std::shared_ptr<PageInputs>& slots, const FrameGraph* graph = nullptr);
@@ -381,24 +498,23 @@ struct Session::Impl {
     std::shared_ptr<const FrameSnapshot> publish_frame();
     std::weak_ptr<PageUpdates> page_updates;
     void end_page_updates();
-    std::shared_ptr<PageSnapshotCache> published_pages, staged_pages;
+    std::shared_ptr<PageSnapshotCache> staged_pages;
     std::shared_ptr<PageInputs> staged_inputs;
     // Only the local preview.diff selects a page. Closing or replacing that
     // version releases the selection without extending the preview's idle period.
     std::weak_ptr<const blueprint::Blueprint> window_file;
-    std::shared_ptr<PageSnapshotCache> file_pages;
-    std::shared_ptr<PageInputs> file_inputs;
+    std::shared_ptr<InstrumentState> file;
+    void close_window_file();
     std::weak_ptr<const Preview> window_preview;
     std::shared_ptr<PageSnapshotCache> preview_pages;
     std::shared_ptr<PageInputs> preview_inputs;
     std::shared_ptr<const PreviewPage> publish_preview(const ShownDocument& shown, const FrameGraph& graph);
     std::shared_ptr<const EvaluationFrame> evaluations_of(const PageRead& page);
     std::shared_ptr<const FrameSnapshot> published;
-    std::shared_ptr<PageSnapshotCache> page_snapshots, saved_pages;
-    std::shared_ptr<PageInputs> page_inputs, saved_inputs;
-    std::map<std::string, SnapshotNotice> page_notices;
-    std::uint64_t notice_document = 0;
-    std::string notice_run, notice_attachment;
+    // The last saved instrument that a reader asked for and that no window shows.
+    std::shared_ptr<PageSnapshotCache> saved_pages;
+    std::shared_ptr<PageInputs> saved_inputs;
+    std::shared_ptr<const Document> saved_doc;
     CommandOutput run_cmd(const CommandContext& ctx);
     CommandOutput runner_cmd(const CommandContext& ctx);
     CommandOutput events_wait(const CommandContext& ctx);
@@ -408,18 +524,28 @@ struct Session::Impl {
     CommandOutput piece_save(const CommandContext& ctx);
     CommandOutput resource_cmd(const CommandContext& ctx);
     CommandOutput program_cmd(const CommandContext& ctx);
+    // The instrument on which an interactive command acts, with its blueprint, its values and its steps. An
+    // empty ID names the open blueprint. An instrument that no window shows gives its kept values and no steps.
+    struct CommandTarget {
+        std::optional<std::string> instrument;
+        std::optional<blueprint::Blueprint> blueprint;   // empty when nothing is open
+        std::uint64_t document = 0;
+        std::shared_ptr<InstrumentState> state;
+        InstrumentHistory* history = nullptr;
+        bool shown = false;
+    };
+    Error command_target(const std::string& instrument, CommandTarget* out);
     CommandOutput interactive_cmd(const CommandContext& ctx);
-    ChainContext chain_context() const;
+    static ChainContext chain_context(const InstrumentHistory& history, const ShownValues& values);
     void reset_instruments();
-    // Rule G3: the raw rings keep the largest depth that a saved instrument of
-    // the workspace requests. At open and after each change of the saved instruments.
+    // The blueprint with what it reads as this instrument: its own evaluations, and its programs under
+    // their IDs in the script.
     blueprint::Blueprint evaluation_blueprint(blueprint::Blueprint bp, const std::optional<std::string>& instrument,
                                               std::uint64_t document_id) const;
     CommandOutput interpretation_cmd(const CommandContext& ctx);
     CommandOutput intervene_cmd(const CommandContext& ctx);
     std::string open_instrument_id() const;
-    void reconcile_hosts();
-    void reconcile_hosts_on_frame();
+    void show_programs(const std::shared_ptr<InstrumentState>& open);
     void bind_all();
 
     // ---- catalog, data and loaders (session_catalog.cpp) ----
@@ -453,6 +579,7 @@ struct Session::Impl {
     CommandOutput blueprint_validate(const CommandContext& ctx);
     CommandOutput blueprint_check(const CommandContext& ctx);
     BlueprintEdit edit_blueprint(const blueprint::Blueprint& s, const std::string& name, nlohmann::json& args);
+    Error use_own_program_ids(nlohmann::json& args) const;
     CommandOutput blueprint_edit(const CommandContext& ctx);
     CommandOutput provenance_approve(const CommandContext& ctx);
     CommandOutput instrument_save(const CommandContext& ctx);

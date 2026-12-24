@@ -2391,8 +2391,7 @@ struct UiPanelHost::Impl {
 
         double deadline();
         bool pressed() const;
-        void control(ImVec2 min, ImVec2 max, const UiLookColors& look, UiPanelDrawOutput& out,
-                     std::optional<float> close_left = {});
+        void control(ImVec2 min, ImVec2 max, const UiLookColors& look, UiPanelDrawOutput& out);
     };
     std::unique_ptr<Browser> browser;
     void discard_browser_work();
@@ -2753,8 +2752,7 @@ bool UiPanelHost::Impl::Browser::pressed() const {
     return true;
 }
 
-void UiPanelHost::Impl::Browser::control(ImVec2 min, ImVec2 max, const UiLookColors& look, UiPanelDrawOutput& out,
-                                         std::optional<float> close_left) {
+void UiPanelHost::Impl::Browser::control(ImVec2 min, ImVec2 max, const UiLookColors& look, UiPanelDrawOutput& out) {
     out.running = out.held_mark = !stopped;
     out.stopped = stopped;
     if (!stopped) out.elapsed_ms = caliper_ui::elapsed_ms() - started_ms;
@@ -2767,13 +2765,6 @@ void UiPanelHost::Impl::Browser::control(ImVec2 min, ImVec2 max, const UiLookCol
     const float pad = style.FramePadding.x;
     const float height = ImGui::GetFrameHeight();
     const float width = ImGui::CalcTextSize(action).x + 2 * pad;
-    if (close_left) {
-        const float right = std::min(max.x, *close_left);
-        if (right - min.x >= width + pad) {
-            max.x = right;
-            out.browser_close_reserved = true;
-        }
-    }
     const float left = std::max(min.x, max.x - width - pad);
     const float top = min.y + std::max(0.f, (std::min(max.y - min.y, height + 2 * pad) - height) / 2);
     button = ImRect(left, top, std::min(max.x, left + width), top + height);
@@ -3155,20 +3146,14 @@ UiPanelDrawOutput UiPanelHost::draw(
             return;
         }
         auto bounds = body_clip;
-        std::optional<float> close_left;
         const auto& panel = *ImGui::GetCurrentWindow();
         if (content_min.y - panel.Pos.y >= ImGui::GetFrameHeight()) {
             ImRect strip(panel.Pos, ImVec2(panel.Pos.x + panel.Size.x, content_min.y));
-            // Close occupies a square at the right edge of the unclipped title strip.
-            const float close_x = strip.Max.x - strip.GetHeight();
             strip.ClipWith(panel.OuterRectClipped);
-            if (strip.GetHeight() >= ImGui::GetFrameHeight()) {
-                bounds = strip;
-                close_left = close_x;
-            }
+            if (strip.GetHeight() >= ImGui::GetFrameHeight()) bounds = strip;
         }
         if (!host_child->Hidden && bounds.GetWidth() > 0.0f && bounds.GetHeight() > 0.0f)
-            browser->control(bounds.Min, bounds.Max, look, out, close_left);
+            browser->control(bounds.Min, bounds.Max, look, out);
         else {
             browser->control_frame = -1;
             out.running = out.held_mark = !browser->stopped;

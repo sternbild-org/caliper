@@ -239,12 +239,11 @@ TEST_CASE("chat pane: the Chat button and the column that leaves the canvas the 
     // Press and release the page bar control. The canvas takes the width back.
     ImVec2 toggle_center;
     const auto draw_toggle = [&] {
-        ImGui::Begin("Page controls");
-        pane.draw_toggle();
-        const auto min = ImGui::GetItemRectMin();
-        const auto max = ImGui::GetItemRectMax();
-        toggle_center = ImVec2((min.x + max.x) * 0.5f, (min.y + max.y) * 0.5f);
-        ImGui::End();
+        caliper_ui::PageBarInput bar;
+        bar.actions = {pane.bar_action()};
+        caliper_ui::BarItems items;
+        if (caliper_ui::draw_page_bar(bar, items).action == "page:chat") pane.toggle();
+        toggle_center = items.at("page:chat").GetCenter();
     };
     ui.frame(draw_toggle);
     ImGuiIO& io = ImGui::GetIO();

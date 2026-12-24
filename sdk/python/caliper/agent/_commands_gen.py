@@ -1179,6 +1179,7 @@ class StateRemoveResult(TypedDict):
 class StateSetArgs(TypedDict):
     id: str
     value: Any
+    instrument: NotRequired[str]
 
 
 class StateSetResult(TypedDict):
@@ -1188,6 +1189,7 @@ class StateSetResult(TypedDict):
 
 class StateGetArgs(TypedDict):
     ids: NotRequired[list[str]]
+    instrument: NotRequired[str]
 
 
 class StateGetResultStatesItem(TypedDict):
@@ -1206,6 +1208,7 @@ class StateGetResult(TypedDict):
 class ControlSetArgs(TypedDict):
     id: str
     value: Any
+    instrument: NotRequired[str]
 
 
 class ControlSetResult(TypedDict):
@@ -1219,6 +1222,7 @@ class SelectionSetArgs(TypedDict):
     program: NotRequired[str]
     item: NotRequired[int]
     clear: NotRequired[bool]
+    instrument: NotRequired[str]
 
 
 class SelectionSetResult(TypedDict):
@@ -1227,6 +1231,7 @@ class SelectionSetResult(TypedDict):
 
 class SelectionGetArgs(TypedDict):
     panel: str
+    instrument: NotRequired[str]
 
 
 class EntitySetArgs(TypedDict):
@@ -1260,6 +1265,10 @@ class AnnotationRemoveArgs(TypedDict):
     dry_run: NotRequired[bool]
 
 
+class CursorGetArgs(TypedDict):
+    instrument: NotRequired[str]
+
+
 class CursorState(TypedDict):
     step: int
     first: int
@@ -1289,6 +1298,7 @@ class CursorSetArgs(TypedDict):
     live: NotRequired[bool]
     playing: NotRequired[bool]
     speed: NotRequired[float]
+    instrument: NotRequired[str]
 
 
 class CursorSetResult(TypedDict):
@@ -1297,6 +1307,7 @@ class CursorSetResult(TypedDict):
 
 class CursorStepArgs(TypedDict):
     count: int
+    instrument: NotRequired[str]
 
 
 class CameraGetArgs(TypedDict):
@@ -1521,6 +1532,7 @@ class RunEvalArgs(TypedDict):
     tag: NotRequired[int]
     key: NotRequired[str]
     expand: NotRequired[RunEvalArgsExpand]
+    instrument: NotRequired[str]
 
 
 class RunEvalResult(TypedDict):
@@ -2460,11 +2472,37 @@ class HistoryListResult(TypedDict):
 
 class PageSnapshotArgs(TypedDict):
     instrument: NotRequired[str]
+    window: NotRequired[str]
     known_blueprint: NotRequired[str]
     known_frame: NotRequired[str]
     follow: NotRequired[bool]
     known_completed: NotRequired[int]
+    known_tabs: NotRequired[str]
     cursor_step: NotRequired[int | None]
+
+
+class PageSnapshotResultTabsItem(TypedDict):
+    id: str
+    name: str
+    refusal: NotRequired[str]
+    original: NotRequired[bool]
+    unsaved: NotRequired[bool]
+    unread: NotRequired[bool]
+    loss: NotRequired[str]
+
+
+class StatusItem(TypedDict):
+    text: str
+    note: NotRequired[str]
+    tone: Literal['off', 'idle', 'starting', 'ready', 'working', 'active', 'asking', 'warning', 'error']
+
+
+class PageSnapshotResultSave(TypedDict):
+    id: str
+    name: str
+    state: Literal['waiting', 'asking', 'saving', 'naming']
+    copy: NotRequired[bool]
+    error: NotRequired[str]
 
 
 class PageSnapshotResultBlueprintPiecesItem(TypedDict):
@@ -2495,14 +2533,24 @@ class PageSnapshotResultFrame(TypedDict):
     progress: Any
     load: Any
     notices: Any
+    program_entities: Any
 
 
 class PageSnapshotResult(TypedDict):
     instrument: str
-    open_in_app: bool
+    displayed: bool
     blueprint_version: str
     frame_version: str
     completed: int
+    tabs_version: NotRequired[str]
+    tabs: NotRequired[list[PageSnapshotResultTabsItem]]
+    workspace: NotRequired[str]
+    allow_all: NotRequired[str]
+    device: NotRequired[str]
+    link: NotRequired[StatusItem]
+    agent: NotRequired[StatusItem]
+    tabs_busy: NotRequired[bool]
+    save: NotRequired[PageSnapshotResultSave]
     blueprint: NotRequired[PageSnapshotResultBlueprint]
     frame: NotRequired[PageSnapshotResultFrame]
 
@@ -2521,6 +2569,7 @@ class AnnotationPickArgs(TypedDict):
     id: str
     x: float
     y: float
+    instrument: NotRequired[str]
 
 
 class SelectionInputArgs(TypedDict):
@@ -2528,6 +2577,24 @@ class SelectionInputArgs(TypedDict):
     kind: Literal['pick', 'select']
     view: NotRequired[str]
     fields: Any
+    instrument: NotRequired[str]
+
+
+class AppOpenTabArgs(TypedDict):
+    id: str
+
+
+class AppOpenTabResult(TypedDict):
+    id: str
+
+
+class AppDecideSaveArgs(TypedDict):
+    question: str
+    decision: Literal['save', 'dont_save', 'cancel']
+
+
+class AppDecideSaveResult(TypedDict):
+    question: str
 
 
 def app_info() -> Request[AppInfoResult]:
@@ -2795,29 +2862,29 @@ def state_remove(*, id: str, dry_run: bool | None = None) -> Request[StateRemove
     return Request("state.remove", _args({"id": id}, {"dry_run": dry_run}, {}), "never", True)
 
 
-def state_set(*, id: str, value: Any) -> Request[StateSetResult]:
+def state_set(*, id: str, value: Any, instrument: str | None = None) -> Request[StateSetResult]:
     """Sets the current session value of a shared state variable in the active blueprint."""
-    return Request("state.set", _args({"id": id, "value": value}, {}, {}), "never", False)
+    return Request("state.set", _args({"id": id, "value": value}, {"instrument": instrument}, {}), "never", False)
 
 
-def state_get(*, ids: list[str] | None = None) -> Request[StateGetResult]:
+def state_get(*, ids: list[str] | None = None, instrument: str | None = None) -> Request[StateGetResult]:
     """Reads the current values, defaults, writers, and readers of blueprint state variables."""
-    return Request("state.get", _args({}, {"ids": ids}, {}), "never", False)
+    return Request("state.get", _args({}, {"ids": ids, "instrument": instrument}, {}), "never", False)
 
 
-def control_set(*, id: str, value: Any) -> Request[ControlSetResult]:
+def control_set(*, id: str, value: Any, instrument: str | None = None) -> Request[ControlSetResult]:
     """Sets the current session value of a slider control bound to a value or state."""
-    return Request("control.set", _args({"id": id, "value": value}, {}, {}), "never", False)
+    return Request("control.set", _args({"id": id, "value": value}, {"instrument": instrument}, {}), "never", False)
 
 
-def selection_set(*, panel: str, entity: str | None = None, index: int | None = None, program: str | None = None, item: int | None = None, clear: bool | None = None) -> Request[SelectionSetResult]:
+def selection_set(*, panel: str, entity: str | None = None, index: int | None = None, program: str | None = None, item: int | None = None, clear: bool | None = None, instrument: str | None = None) -> Request[SelectionSetResult]:
     """Selects or clears an entity item or piece item in a blueprint panel."""
-    return Request("selection.set", _args({"panel": panel}, {"entity": entity, "index": index, "program": program, "item": item, "clear": clear}, {}), "never", False)
+    return Request("selection.set", _args({"panel": panel}, {"entity": entity, "index": index, "program": program, "item": item, "clear": clear, "instrument": instrument}, {}), "never", False)
 
 
-def selection_get(*, panel: str) -> Request[SelectionSetResult]:
+def selection_get(*, panel: str, instrument: str | None = None) -> Request[SelectionSetResult]:
     """Returns the picked item fields of the current selection in a blueprint panel."""
-    return Request("selection.get", _args({"panel": panel}, {}, {}), "never", False)
+    return Request("selection.get", _args({"panel": panel}, {"instrument": instrument}, {}), "never", False)
 
 
 def entity_set(*, panel: str, entity: Any, dry_run: bool | None = None) -> Request[EntitySetResult]:
@@ -2840,19 +2907,19 @@ def annotation_remove(*, panel: str, id: str, dry_run: bool | None = None) -> Re
     return Request("annotation.remove", _args({"panel": panel, "id": id}, {"dry_run": dry_run}, {}), "never", True)
 
 
-def cursor_get() -> Request[CursorGetResult]:
+def cursor_get(*, instrument: str | None = None) -> Request[CursorGetResult]:
     """Returns the step history cursor position, playback state, and retained source ranges."""
-    return Request("cursor.get", _args({}, {}, {}), "never", False)
+    return Request("cursor.get", _args({}, {"instrument": instrument}, {}), "never", False)
 
 
-def cursor_set(*, step: int | None = None, live: bool | None = None, playing: bool | None = None, speed: float | None = None) -> Request[CursorSetResult]:
+def cursor_set(*, step: int | None = None, live: bool | None = None, playing: bool | None = None, speed: float | None = None, instrument: str | None = None) -> Request[CursorSetResult]:
     """Moves the step history cursor or updates live follow, playback, and speed."""
-    return Request("cursor.set", _args({}, {"step": step, "live": live, "playing": playing, "speed": speed}, {}), "never", False)
+    return Request("cursor.set", _args({}, {"step": step, "live": live, "playing": playing, "speed": speed, "instrument": instrument}, {}), "never", False)
 
 
-def cursor_step(*, count: int) -> Request[CursorSetResult]:
+def cursor_step(*, count: int, instrument: str | None = None) -> Request[CursorSetResult]:
     """Advances or rewinds the step history cursor by a signed step count."""
-    return Request("cursor.step", _args({"count": count}, {}, {}), "never", False)
+    return Request("cursor.step", _args({"count": count}, {"instrument": instrument}, {}), "never", False)
 
 
 def camera_get(*, panel: str) -> Request[CameraGetResult]:
@@ -2915,9 +2982,9 @@ def run_logs(*, run: str, lines: int | None = None) -> Request[RunLogsResult]:
     return Request("run.logs", _args({"run": run}, {"lines": lines}, {}), "never", False)
 
 
-def run_eval(*, values: list[float] | RunEvalArgsValues | None = None, source: str | None = None, shape: list[int] | None = None, request_id: int | None = None, reply: Literal['full', 'scores'] | None = None, tag: int | None = None, key: str | None = None, expand: RunEvalArgsExpand | None = None) -> Request[RunEvalResult]:
+def run_eval(*, values: list[float] | RunEvalArgsValues | None = None, source: str | None = None, shape: list[int] | None = None, request_id: int | None = None, reply: Literal['full', 'scores'] | None = None, tag: int | None = None, key: str | None = None, expand: RunEvalArgsExpand | None = None, instrument: str | None = None) -> Request[RunEvalResult]:
     """Evaluates a tensor in model input space or an occlusion or affine batch on the model."""
-    return Request("run.eval", _args({}, {"values": values, "source": source, "shape": shape, "request_id": request_id, "reply": reply, "tag": tag, "key": key, "expand": expand}, {}), "never", False)
+    return Request("run.eval", _args({}, {"values": values, "source": source, "shape": shape, "request_id": request_id, "reply": reply, "tag": tag, "key": key, "expand": expand, "instrument": instrument}, {}), "never", False)
 
 
 def job_cancel(*, job: int) -> Request[JobCancelResult]:
@@ -3095,9 +3162,9 @@ def history_list(*, limit: int | None = None) -> Request[HistoryListResult]:
     return Request("history.list", _args({}, {"limit": limit}, {}), "never", False)
 
 
-def page_snapshot(*, instrument: str | None = None, known_blueprint: str | None = None, known_frame: str | None = None, follow: bool | None = None, known_completed: int | None = None, cursor_step: int | None | Unset = UNSET) -> Request[PageSnapshotResult]:
+def page_snapshot(*, instrument: str | None = None, window: str | None = None, known_blueprint: str | None = None, known_frame: str | None = None, follow: bool | None = None, known_completed: int | None = None, known_tabs: str | None = None, cursor_step: int | None | Unset = UNSET) -> Request[PageSnapshotResult]:
     """Reads the instrument snapshot used by Caliper Web."""
-    return Request("page.snapshot", _args({}, {"instrument": instrument, "known_blueprint": known_blueprint, "known_frame": known_frame, "follow": follow, "known_completed": known_completed}, {"cursor_step": cursor_step}), "never", False)
+    return Request("page.snapshot", _args({}, {"instrument": instrument, "window": window, "known_blueprint": known_blueprint, "known_frame": known_frame, "follow": follow, "known_completed": known_completed, "known_tabs": known_tabs}, {"cursor_step": cursor_step}), "never", False)
 
 
 def session_close(*, end: Literal['normal', 'shutdown'] | None = None, reason: str | None = None) -> Request[SessionCloseResult]:
@@ -3105,11 +3172,21 @@ def session_close(*, end: Literal['normal', 'shutdown'] | None = None, reason: s
     return Request("session.close", _args({}, {"end": end, "reason": reason}, {}), "never", False)
 
 
-def annotation_pick(*, panel: str, id: str, x: float, y: float) -> Request[dict[str, Any]]:
+def annotation_pick(*, panel: str, id: str, x: float, y: float, instrument: str | None = None) -> Request[dict[str, Any]]:
     """Reports a click on a plot annotation."""
-    return Request("annotation.pick", _args({"panel": panel, "id": id, "x": x, "y": y}, {}, {}), "never", False)
+    return Request("annotation.pick", _args({"panel": panel, "id": id, "x": x, "y": y}, {"instrument": instrument}, {}), "never", False)
 
 
-def selection_input(*, panel: str, kind: Literal['pick', 'select'], fields: Any, view: str | None = None) -> Request[dict[str, Any]]:
+def selection_input(*, panel: str, kind: Literal['pick', 'select'], fields: Any, view: str | None = None, instrument: str | None = None) -> Request[dict[str, Any]]:
     """Reports the selection from the displayed panel."""
-    return Request("selection.input", _args({"panel": panel, "kind": kind, "fields": fields}, {"view": view}, {}), "never", False)
+    return Request("selection.input", _args({"panel": panel, "kind": kind, "fields": fields}, {"view": view, "instrument": instrument}, {}), "never", False)
+
+
+def app_open_tab(*, id: str) -> Request[AppOpenTabResult]:
+    """Presses the tab of an instrument in the app window."""
+    return Request("app.open_tab", _args({"id": id}, {}, {}), "never", False)
+
+
+def app_decide_save(*, question: str, decision: Literal['save', 'dont_save', 'cancel']) -> Request[AppDecideSaveResult]:
+    """Answers the question about unsaved changes."""
+    return Request("app.decide_save", _args({"question": question, "decision": decision}, {}, {}), "never", False)

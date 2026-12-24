@@ -32,10 +32,38 @@ These rules apply to the text of the interface. [Documentation](code-conventions
 
 An instrument or live page has bars around its panels. Each bar has one purpose, and a new item goes into the bar with its purpose.
 
-- **Page bar.** It holds the buttons that are core to the app, such as Home, Build, Run, Chat and Command. It also holds the name of the page when no tab names it. It shows no reading of the run, the data or the agent.
-- **Tab row.** It holds the instruments of the project and the choice between them. It holds no control of the run.
+- **Page bar.** It holds the buttons that are core to the app, such as Home, Build, Run, Chat and Command. It also holds the name of the page when no tab names it. A page bar without an item does not draw. It shows no reading of the run, the data or the agent.
+- **Tab row.** It holds the instruments of the project and the choice between them. The browser page has the same row, and both windows have the same choice. It holds no control of the run.
 - **Run bar.** It holds the state of the run, its last readings and its controls. It holds no instruction for an instrument, because the panel that takes the input shows it.
 - **Status bar.** It holds facts about the machine, the connection, the session, the run, the page and the agent, in short form. A click on the run opens its launch log. It holds no control of the run.
+
+In a narrow window, each item of the status bar shows whole or not at all, because a cut item can state another fact. The facts that do not change while a person works go first, and the items that ask the person to act go last. The fact that agents run commands without a card goes after all other items, because it tells the person what an agent does without a question. The items keep their places in the bar, and they go in this order:
+
+1. The count of the sources, or of the views on the Live page
+2. The count of the panels
+3. The workspace, or the process of the script on the Live page
+4. The renderer
+5. The device
+6. The fact that the layout is locked
+7. The address of Caliper API with the open instrument
+8. The note that the browser page also shows the unsaved changes
+9. The measurements of a page, such as the frame rate of the Live page or the count of jobs
+10. The agent
+11. The connection with the script
+12. The connection of a browser page with the app
+13. The fact that the instrument has unsaved changes
+14. The run, or the session of the Live page
+15. The notice that a demo does not start or that the page is slow
+16. The code of a refused change in build mode
+17. The fact that agents run commands without a card
+
+Home has another form. Its status bar shows the newest event at the left and the facts of the machine at the right.
+
+The step of a run is the step that its newest data carries. A checkpoint holds the run at that step, and the step goes up only when the script goes on. A script that runs reports its step at most one time each second, thus the app raises that report to the newest step of the data that it received. The run bar, the status bar, the loading cards, Home and the run bar of the browser page show this one value. The Training Steps control of an instrument shows a different fact, which is the newest kept step of the history.
+
+The app also counts the rate of the steps one time for each frame, from the newest arrivals of this step. The page bar and the status bar of the browser page use the code of the app window in `src/runtime/ui/window_bars.h`. The status bar of the page gets the device, the connection with the script and the agent from the app window as text, and only the page of the person gets them. It reads the rate from the snapshot, because the page gets the steps at another time and would show another rate. Data can arrive between two frames, thus each published frame raises the step to the newest kept step that it holds, and both windows show the step of the frame.
+
+The title of a panel and a reading in the run bar show the step of their own data. The step that ends in a hold takes one snapshot of each view that the script calls in it. Thus a paused run, its newest loss and those views have the same step. The step of a finished run is the number of its updates, and its newest loss has a step that is one lower, because no batch measured the final model.
 
 ## Behavior
 

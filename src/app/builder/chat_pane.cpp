@@ -7,7 +7,6 @@
 #include "protocol/caliper_codes.gen.h"
 #include "runtime/blueprint_runtime/blueprint_runtime.h"
 #include "core/names_gen.h"
-#include "runtime/ui/control_press.h"
 #include "runtime/ui/sternbild_theme.h"
 #include "runtime/ui/work_area.h"
 
@@ -408,18 +407,10 @@ void ChatPane::set_open(bool open) {
     if (open && im.chat) im.chat->focus_input();
 }
 
-float ChatPane::toggle_width() {
-    return sternbild::key_button_width("Chat");
-}
-
-bool ChatPane::draw_toggle() {
-    const bool was_open = open();
-    const bool clicked = caliper_ui::pressed("page:chat", sternbild::key_button("", "Chat"));
-    if (clicked) toggle();
-    if (was_open)   // the pane is open: the toggle is outlined in bronze
-        ImGui::GetWindowDrawList()->AddRect(ImGui::GetItemRectMin(), ImGui::GetItemRectMax(), sternbild::col::bronze, 0.0f,
-                                            0, 1.0f);
-    return clicked;
+caliper_ui::BarAction ChatPane::bar_action() const {
+    caliper_ui::BarAction action{"page:chat", "Chat"};
+    action.on = open();
+    return action;
 }
 
 void ChatPane::draw_column() {
@@ -570,8 +561,7 @@ void ChatPane::start(Options, Hooks) {}
 void ChatPane::frame(AppSession&) {}
 bool ChatPane::open() const { return false; }
 void ChatPane::set_open(bool) {}
-bool ChatPane::draw_toggle() { return false; }
-float ChatPane::toggle_width() { return 0.0f; }
+caliper_ui::BarAction ChatPane::bar_action() const { return {}; }
 void ChatPane::draw_column() {}
 void ChatPane::draw_in(float, float, float, float) {}
 std::string ChatPane::state() const { return "none"; }

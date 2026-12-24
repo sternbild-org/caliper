@@ -84,14 +84,14 @@ A call can also ask for a snapshot of the [pending approvals, jobs and app state
 <!-- BEGIN generated event kinds -->
 | Kind | Cause | Fields |
 |---|---|---|
-| `pick` | A click on an item of a scene, or `selection.set` | `entity`, `primitive`, `index`, `row_id`, `position`, `pixel`, `fields`, `program`, `item`, `annotation` |
-| `select` | A selection in a scene, made or cleared | `entities`, `truncated` |
-| `control` | The session accepted a run control, a person completed an edit or `control.set` set a value | `control`, `bind`, `value`, `key` |
+| `pick` | A click on an item of a scene, or `selection.set` | `entity`, `primitive`, `index`, `row_id`, `position`, `pixel`, `fields`, `program`, `item`, `annotation`, `instrument` |
+| `select` | A selection in a scene, made or cleared | `entities`, `truncated`, `instrument` |
+| `control` | The session accepted a run control, a person completed an edit or `control.set` set a value | `control`, `bind`, `value`, `key`, `instrument` |
 | `run` | The attached script changed | `change`, `state`, `step`, `name`, `value`, `status`, `text`, `attached`, `script`, `run`, `parent`, `exit_code`, `end`, `error`, `point`, `op` |
 | `blueprint` | A command changed the open blueprint | `command`, `event`, `instrument` |
 | `approval` | A command requests approval or its card closes | `approval`, `command`, `state`, `target`, `reason`, `replacement` |
-| `program` | A program changed its state or issued a warning ([GPU Programs](gpu-programs.md#program-events)) | `program`, `change`, `host`, `half`, `pass`, `code`, `message`, `line`, `column` |
-| `state` | A state variable changed | `state`, `value`, `previous`, `writer` |
+| `program` | A program changed its state or issued a warning ([GPU Programs](gpu-programs.md#program-events)) | `program`, `change`, `host`, `half`, `pass`, `code`, `message`, `line`, `column`, `instrument` |
+| `state` | A state variable changed | `state`, `value`, `previous`, `writer`, `instrument` |
 | `cursor` | The time cursor changed | `change`, `step`, `first`, `latest`, `playing`, `speed` |
 | `chat` | An item of the side chat conversation appeared or changed its status, or the header of the chat changed ([Conversation Commands](side-chat.md#conversation-commands)) | `state`, `stamp` |
 | `job` | The job system reports a change | `job`, `label`, `state`, `progress`, `message`, `reason`, `end`, `command`, `result`, `code`, `where` |
@@ -105,6 +105,8 @@ A terminal `run` event with `change` equal to `runner` includes `end`. A success
 A pick in a scene panel has the panel id in `panel` and the name of the scene in `view`. A pick or a selection in a live view outside a blueprint has `panel` null. A selection with an empty list of entities means that the selection was cleared.
 
 The key `fields` of a `pick` event holds the pick fields of the item, such as `row`, `column`, `x`, `y`, `z`, `value` and `step` for a surface ([Pick Fields](../builder/scene-entities.md#pick-fields)). The key `annotation` is set when the pick hit a label or a marker. A move of the cursor by play or by a new live step adds no event.
+
+A `pick`, `select`, `control` or `state` event names in `instrument` the instrument of its panel, control or state, because two shown instruments can use the same IDs. The key is absent for a blueprint without a saved instrument, for a parameter, action or pause of the run, and for a stream outside a blueprint.
 
 A `control` event is one event for each finished edit. A slider sends each value to the script while you drag it, but the ring gets only the last value, at the end of the drag or typed entry. A button gives one event for each click. The session also reports each accepted parameter, action or pause command from an agent, an outside client or a viewer.
 

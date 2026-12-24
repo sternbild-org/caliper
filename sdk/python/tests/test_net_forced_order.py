@@ -214,7 +214,7 @@ def test_attach_snapshot_supersedes_pending_controls(server, ctl, monkeypatch):
     monkeypatch.setattr(ctl, "_arm_report", lambda: None)
 
     def attach(link):
-        ctl.step(1)  # The first step publishes the new run.
+        ctl.step(1)  # The first checkpoint publishes the new run, which is at step 0.
         ctl.step(2)  # An ordinary step only advances the count.
         on_attach(link)
 
@@ -223,7 +223,7 @@ def test_attach_snapshot_supersedes_pending_controls(server, ctl, monkeypatch):
             await first.expect(w.Controls)
             monkeypatch.setattr(port, "on_attach", attach)
             async with test_net_controls.Viewer(server) as late:
-                assert (await first.expect(w.Controls)).run["step"] == 1
+                assert (await first.expect(w.Controls)).run["step"] == 0
                 await late.expect(w.Controls)
                 # The server answers this request after the flush, without a state change.
                 reply = await late.control("set", name="missing", value=1)

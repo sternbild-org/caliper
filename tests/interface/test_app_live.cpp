@@ -160,9 +160,9 @@ Env test_env() {
 
 // A producer: its hub's stream link (with its token) once it listens.
 // `stream_dir`, when not empty, is where it writes its stream file.
-std::string start_producer(Proc& p, const Env& env, const std::string& stream_dir = {}) {
+std::string start_producer(Proc& p, const Env& env, const std::string& stream_dir = {},
+                           std::vector<std::string> args = {}) {
     // Use the producer's default tensor dimensions, also checked in the live catalog.
-    std::vector<std::string> args;
     if (!stream_dir.empty()) {
         args.push_back("--stream-file");
         args.push_back(stream_dir);
@@ -540,6 +540,66 @@ TEST_CASE("app live: a second stream replaces the first; a stream that ends whil
                   app.text.substr(ended_at == std::string::npos ? 0 : ended_at));
     first.stop();
     CHECK(first.wait() == 0);
+}
+
+TEST_CASE("app live: a second session of the same hub is a run of its own, and it starts without the kept steps of the "
+          "first") {
+    const Env env = test_env();
+    if (!env.ok) return;
+    TempDir t("hub-sessions");
+    fs::create_directories(t.str("data"));
+    fs::create_directories(t.str("user-instruments"));
+    // The steps of the first session start at 1. Those of the second session start far above every step that the first
+    // one reaches here, thus a lower step in the second run is a step of the first session.
+    constexpr std::int64_t second_start = 1'000'000;
+    Proc first, second;
+    const std::string hub = start_producer(first, env, {}, {"--first-step", "1"});
+    const std::string link = start_producer(second, env, {}, {"--hub", hub, "--first-step", std::to_string(second_start)});
+    const auto session = [](const Proc& p) { return "attention-" + std::to_string(p.pid); };
+    // The person enters the link of the second session on the page of the sessions.
+    const std::string script = "patience event;wait-file " + t.str("ready") +
+                               ";press page:home;page landing;key f4;press session:link;type " + link + ";key enter";
+    Proc app;
+    REQUIRE(app.start(env.exe,
+                      caliper_test::with_api(t.path, {"--hidden", "--instruments", env.instruments, "--url",
+                                                      hub + "&session=" + session(first), "--workspace", t.str("ws")}),
+                      app_env(env, t, script)));
+    if (!has_metal(app)) {
+        app.stop();
+        app.wait();
+        return;
+    }
+    REQUIRE_MESSAGE(app.read_until("[api] Instruments in a browser"), app.text);
+    const uint16_t port = json::parse(std::ifstream(t.str("data/api.json")), nullptr, false)["port"].get<uint16_t>();
+    const std::string token = caliper_test::api_token(t.path);
+    ok(port, token, "blueprint.new", {{"title", "Two Streams"}});
+    ok(port, token, "source.add", {{"id", "entropy"}, {"catalog", "live:attn.entropy"}, {"history", 65536}});
+    ok(port, token, "panel.create", {{"id", "heads"}, {"primitive", "heatmap"}, {"bind", {{"values", "entropy"}}}});
+    ok(port, token, "instrument.save");
+    // The kept steps of the source once its last one is at least `step`.
+    json kept;
+    const auto keeps = [&](std::int64_t step) {
+        return eventually(app, [&] {
+            const json cursor = ok(port, token, "cursor.get");
+            for (const auto& source : cursor["sources"])
+                if (source["id"] == "entropy") kept = source;
+            return kept.is_object() && kept["last"].get<std::int64_t>() >= step;
+        });
+    };
+    REQUIRE_MESSAGE(keeps(1), app.text);
+    CHECK(kept["last"].get<std::int64_t>() < second_start);
+
+    REQUIRE(std::ofstream(t.str("ready")).good());
+    REQUIRE_MESSAGE(keeps(second_start), app.text);
+    CHECK(live_entries(port, token).at("live:attn")["origin"]["session"] == session(second));
+    CHECK_MESSAGE(kept["first"].get<std::int64_t>() >= second_start, kept.dump());
+
+    app.stop();
+    CHECK_MESSAGE(app.wait() == 0, app.text);
+    for (Proc* producer : {&second, &first}) {
+        producer->stop();
+        CHECK(producer->wait() == 0);
+    }
 }
 
 TEST_CASE("app live: a second attach that fails leaves the attached stream attached") {

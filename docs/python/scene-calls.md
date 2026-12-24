@@ -101,7 +101,8 @@ scene. The producer retains the newest completed batch of each part for the view
 Each batch, an entity path and part, has its own rate limit
 (`rate`, else the scene's, else 60 per second), and a viewer's `max_rate`
 applies to each entity part of its subscription, the newest batch replacing
-one still waiting.
+one still waiting. The step that ends in a hold of the run takes one batch of
+each part at any rate.
 
 ## Cameras, Entity Transforms, Class Table and Clears
 

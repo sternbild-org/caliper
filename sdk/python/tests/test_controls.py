@@ -478,7 +478,7 @@ def test_a_flood_of_values_from_several_threads(ctl, timers):
         report = pool.submit(caliper.step)
         wait_for_controls_idle(ctl, after=before)
         report.result()
-    assert t.controls()[-1]["run"]["step"] == ctl.n
+    assert t.controls()[-1]["run"]["step"] == ctl.n - 1      # the checkpoint reports, then the next step begins
     assert ctl._npending == 0 and not ctl._report_due and not ctl.busy
 
 
@@ -629,9 +629,9 @@ def test_step_from_running_pauses_after_that_many_checkpoints(ctl, fast):
         pending = next(m["run"] for m in t.controls() if m["run"]["state"] == "pausing")
         paused = t.controls()[-1]["run"]
         assert stepping["steps_left"] == 4
-        assert paused["step"] - stepping["step"] == 4
+        assert paused["step"] - stepping["step"] == 3    # the request came in the first of the four steps
         assert pending["step"] == paused["step"]
-        assert ctl.n - before_n == 4
+        assert ctl.n - before_n == 3
         assert loop.count - before_count == 3            # 3 returned; the 4th paused in step()
 
 
@@ -654,7 +654,7 @@ def test_run_report_worker_retires_and_restarts(ctl, monkeypatch):
     first = report_step()
     second = report_step()
     assert second is not first
-    assert [m["run"]["step"] for m in transport.controls()] == [1, 2]
+    assert [m["run"]["step"] for m in transport.controls()] == [0, 1]
 
 
 def test_timer_worker_keeps_work_added_during_the_last_callback(ctl):
@@ -694,13 +694,13 @@ def test_a_running_run_reports_the_step_of_its_latest_checkpoint(ctl, timers, fa
     end = time.monotonic()
     # No CONTROLS per step: the first checkpoint sends one and arms one report RUN_REPORT_S later
     # (caliper/_controls.py, _arm_report).
-    assert [m["run"] for m in t.controls()] == [{"state": "running", "step": 1}]
+    assert [m["run"] for m in t.controls()] == [{"state": "running", "step": 0}]
     assert [fn for _, fn, _ in timers] == [ctl._report]
     due = fire(timers, ctl._report)
     assert start + C.RUN_REPORT_S <= due <= end + C.RUN_REPORT_S
     assert ctl.busy and len(t.controls()) == 1          # the report goes out at the next checkpoint
     caliper.step()
-    assert len(t.controls()) == 2 and t.controls()[-1]["run"] == {"state": "running", "step": ctl.n}
+    assert len(t.controls()) == 2 and t.controls()[-1]["run"] == {"state": "running", "step": 50}
     assert ctl.n == 51 and not ctl.busy
     with Loop() as loop:                                 # a paused run stands at its step
         control(r, "pause")

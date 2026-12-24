@@ -24,9 +24,9 @@ Error apply_window(const blueprint::Transform& step, const blueprint::Source& so
     if (!ctx.history)
         return Error(caliper_codes::kResolveUnavailable,
                      "The app keeps no steps here, so the window over " + kept_by + " has no values.", where);
-    // The window never holds a step after the cursor; a live cursor stands at
-    // the newest step.
-    const std::int64_t cursor = ctx.cursor_live ? ctx.history->cursor().latest : ctx.cursor_step;
+    // The window never holds a step after the cursor. The caller read the cursor one time, because the history can
+    // receive a newer step at any time.
+    const std::int64_t cursor = ctx.cursor_step;
     std::int64_t lo = step.start.value_or(std::numeric_limits<std::int64_t>::min());
     std::int64_t hi = step.stop ? std::min(*step.stop, cursor) : cursor;
     std::vector<std::pair<std::int64_t, TensorData>> values = ctx.history->window(kept_by, lo, hi);

@@ -10,6 +10,7 @@ import path from 'node:path';
 import zlib from 'node:zlib';
 import { ColorStats, DELTA_E_JND, pixelDeltaE, sameColor } from './color.js';
 import { REPO } from '../../tests/support/browser/util.js';
+import { inUnits, onePixelPerUnit } from './page-units.js';
 
 export type Json = Record<string, any>;
 
@@ -73,35 +74,36 @@ export async function applySnapshot(page: Page, envelope: string): Promise<void>
   expect(took, "the module page takes the app's answer").toBe(1);
 }
 
-/** The module page's own facts (Module.caliperStats.page). */
+/** The module page's own facts (Module.caliperStats.page), with its places in units. */
 export async function pageStats(page: Page): Promise<Json> {
-  return page.evaluate(() => JSON.parse(((globalThis as any).M.caliperStats ?? {}).page ?? '{}'));
+  return inUnits(await page.evaluate(() => JSON.parse(((globalThis as any).M.caliperStats ?? {}).page ?? '{}')));
 }
 
-/** Sizes the canvas so that the instrument's area is `w` by `h`: the bars keep their heights. */
+/**
+ * Sizes the canvas so that the instrument's area is `w` by `h` units: the bars keep their heights. The app tools draw one
+ * pixel for each unit. The page draws at the default Interface Size of the app, thus the display gets the density that
+ * gives the canvas one pixel for each unit too.
+ */
 export async function sizeArea(page: Page, w: number, h: number): Promise<void> {
   await page.waitForFunction(() => {
-    const stats = (globalThis as any).M.caliperStats;
-    const s = JSON.parse(stats?.page ?? '{}');
+    const s = JSON.parse((globalThis as any).M.caliperStats?.page ?? '{}');
     return s.framesApplied > 0 && s.area?.[3] > 0;
   });
-  const st = await pageStats(page);
+  const { unit, area } = await pageStats(page);
   const box = await page.locator('#c').boundingBox();
-  const bars = (box?.height ?? 0) - st.area[3];
+  const bars = (box?.height ?? 0) / unit - area[3];
+  await onePixelPerUnit(page, unit);
   await page.evaluate(([cw, ch]) => {
     const c = document.getElementById('c') as HTMLCanvasElement;
     c.style.width = `${cw}px`;
     c.style.height = `${ch}px`;
-  }, [w, h + bars]);
-  await page.waitForFunction(([aw, ah]) => {
-    const s = JSON.parse(((globalThis as any).M.caliperStats ?? {}).page ?? '{}');
-    return s.area && s.area[2] === aw && s.area[3] === ah;
-  }, [w, h]);
+  }, [w * unit, (h + bars) * unit]);
+  await expect.poll(async () => (await pageStats(page)).area.slice(2)).toEqual([w, h]);
 }
 
 type Draws = Record<string, { step: number; draws: number; instances: number }>;
 
-/** Read the pixels and diagnostics from the same published draw. */
+/** Read the pixels and diagnostics from the same published draw, the next one that has the target. */
 export async function capturePageFrame(
   page: Page, target: { draws: Draws } | { panel: string } | { covered: boolean }, width: number, height: number,
 ) {
@@ -156,7 +158,7 @@ export async function capturePageFrame(
         previousFrame = frame;
         if (!matched) return;
 
-        const [x, y] = last.area.map(Math.round);
+        const [x, y] = last.area.map((place: number) => Math.round(place / last.unit));
         ctx.clearRect(0, 0, width, height);
         ctx.drawImage(source, x, y, width, height, 0, 0, width, height);
         const rgba = ctx.getImageData(0, 0, width, height).data;
@@ -168,7 +170,7 @@ export async function capturePageFrame(
       },
     });
   }), { target, width, height });
-  return { web: new Uint8Array(Buffer.from(shot.pixels, 'base64')), stats: shot.stats };
+  return { web: new Uint8Array(Buffer.from(shot.pixels, 'base64')), stats: inUnits(shot.stats) };
 }
 
 export function encodePng(width: number, height: number, rgba: Uint8Array): Buffer {

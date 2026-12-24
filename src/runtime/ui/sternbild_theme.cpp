@@ -72,6 +72,7 @@ struct StatusLine {
     ImGuiID window = 0;
 };
 thread_local StatusLine g_status_line;
+constexpr const char* kStatusSeparator = "\xC2\xB7";
 
 // Colour through the style alpha, as ImGui's own widgets do, so BeginDisabled
 // (DisabledAlpha) and window fades apply to the house widgets too.
@@ -611,6 +612,14 @@ void text_tracked(ImDrawList* dl, ImFont* font, float size, ImVec2 pos, ImU32 c,
 
 float text_tracked_width(ImFont* font, float size, const char* text, float tracking_px) {
     return text_kerned_width(font, size, text, tracking_px, false);
+}
+
+float ui_scale() {
+    ImGui::PushFont(fonts().ui, font_size::ui);
+    const float current_size = ImGui::GetFontSize();
+    ImGui::PopFont();
+    const float base = font_size::ui > 0.0f ? font_size::ui : 15.0f;
+    return std::max(0.5f, current_size / base);
 }
 
 // ---- Widgets --------------------------------------------------------------------
@@ -1203,22 +1212,33 @@ void control_bar_begin() {
 
 void control_bar_end() { ImGui::End(); }
 
-void status_item(const char* text, ImU32 c) {
+void status_item_next() {
     const int frame = ImGui::GetFrameCount();
     const ImGuiID window = ImGui::GetCurrentWindowRead()->ID;
     const bool first = g_status_line.frame != frame || g_status_line.window != window;
     g_status_line = StatusLine{frame, window};
-
+    if (first) return;
+    // Items stand metric::gap apart with the faint middle dot centred in
+    // the gap.
     ImGui::PushFont(fonts().ui, font_size::ui_small);
-    if (!first) {
-        // Items stand metric::gap apart with the faint middle dot centred in
-        // the gap.
-        ImGui::SameLine(0.0f, metric::gap * 0.5f);
-        ImGui::PushStyleColor(ImGuiCol_Text, col::faint);
-        ImGui::TextUnformatted("\xC2\xB7");
-        ImGui::PopStyleColor();
-        ImGui::SameLine(0.0f, metric::gap * 0.5f);
-    }
+    ImGui::SameLine(0.0f, metric::gap * 0.5f);
+    ImGui::PushStyleColor(ImGuiCol_Text, col::faint);
+    ImGui::TextUnformatted(kStatusSeparator);
+    ImGui::PopStyleColor();
+    ImGui::SameLine(0.0f, metric::gap * 0.5f);
+    ImGui::PopFont();
+}
+
+float status_separator_width() {
+    ImGui::PushFont(fonts().ui, font_size::ui_small);
+    const float dot = ImGui::CalcTextSize(kStatusSeparator).x;
+    ImGui::PopFont();
+    return metric::gap + dot;
+}
+
+void status_item(const char* text, ImU32 c) {
+    status_item_next();
+    ImGui::PushFont(fonts().ui, font_size::ui_small);
     ImGui::PushStyleColor(ImGuiCol_Text, c);
     ImGui::TextUnformatted(text);
     ImGui::PopStyleColor();

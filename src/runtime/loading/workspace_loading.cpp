@@ -9,6 +9,7 @@
 #include "runtime/live/live_views_state.h"
 #include <core/blueprint/blueprint.h>
 #include <core/commands/sha256.h>
+#include <algorithm>
 #include <cmath>
 #include <utility>
 
@@ -53,6 +54,17 @@ LoadProgress::Durations last_durations(const std::filesystem::path& file) {
     return result;
 }
 
+// The step of the attached run: the step of the last control report, raised to the newest step of the live views.
+// A running script sends this report at most one time each second (RUN_REPORT_S in _controls.py), and its views bring
+// newer steps between two reports. A script can also count a step before its views arrive, or without a view.
+std::optional<std::int64_t> attached_step(const cb::RunState* run, const CaliperCore* core) {
+    std::int64_t newest = run && run->step ? *run->step : -1;
+    if (core && core->live_views)
+        for (const auto& view : core->live_views->views)
+            if (view) newest = std::max(newest, view->step);   // INT64_MIN for a view without a step
+    return newest >= 0 ? std::optional(newest) : std::nullopt;
+}
+
 }  // namespace
 
 const InstrumentGuide* mnist_instrument_guide(std::string_view id) {
@@ -62,34 +74,39 @@ const InstrumentGuide* mnist_instrument_guide(std::string_view id) {
 }
 
 LoadingRun::LoadingRun(cb::RunControl* run, const caliper_live::Attachment& attachment,
-                       bool mnist_project, bool mnist_attachment, std::string_view demo_state, std::string failure)
+                       bool mnist_project, bool mnist_attachment, std::string_view demo_state, std::string failure,
+                       StepRate* rate)
     : LoadingRun(run) {
-    desktop_ = true;
+    frame_ = true;
     mnist_project_ = mnist_project;
+    const auto* core = attachment.core();
+    const auto& status = attachment.status();
+    if (attachment.attached()) step_ = attached_step(snapshot(), core);
+    if (rate) {
+        const auto* live = attachment.attached() && status.alive && !status.pending ? snapshot() : nullptr;
+        rate_ = rate->update(live && (live->state == "running" || live->state == "stepping"), step_, StepRate::Clock::now());
+    }
     if (!demo_state.empty()) {
         auto& incoming = readout_.emplace();
         incoming.state = demo_state;
         incoming.awaiting_attachment = demo_state == "starting";
-        incoming.failure = std::move(failure);
+        failure_ = std::move(failure);
         return;
     }
     if (!attachment.attached()) return;
 
     auto& readout = readout_.emplace();
-    if (const auto* state = snapshot()) {
-        readout.state = state->state;
-        if (state->step && *state->step >= 0) readout.step = state->step;
-    }
-    const auto& status = attachment.status();
+    if (const auto* state = snapshot()) readout.state = state->state;
+    readout.step = step_;
+    readout.rate = rate_;
     if (status.pending) readout.state = "starting";
     else if (!status.alive && readout.state != "finished") {
         // A stream only ends. The runner's list says whether its script failed.
         readout.state = failure.empty() ? "exited" : "failed";
-        readout.failure = std::move(failure);
+        failure_ = std::move(failure);
     }
     else if (readout.state.empty() || readout.state == "none") readout.state = "connected";
 
-    const auto* core = attachment.core();
     if (!mnist_attachment || !core || !core->live_views) return;
     for (const auto& view : core->live_views->views) {
         if (!view || view->kind != CALIPER_LIVE_KIND_SERIES || view->values.empty()) continue;
@@ -121,7 +138,7 @@ void ProjectLoading::finish(bool complete) {
     caliper_workspace::write_regular(caliper::app_data_dir(), file_, values.dump());
 }
 
-bool ProjectLoading::replacing_run(const RunReadout* run) const {
+bool ProjectLoading::replacing_run(const cb::RunReadout* run) const {
     if (!run || !run->awaiting_attachment) return false;
     // A detach can leave retained panels. A first launch with no prior run keeps its normal load stages.
     if (had_attachment_) return true;

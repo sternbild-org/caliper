@@ -139,12 +139,13 @@ void CaliperApp::run(const caliper_host::StopRequest& stop) {
             trace.current = FrameTrace::FrameTimes{};
             trace.current.top = frame_log_.now_ms();
         }
-        // No display is certain to pace the frames of a hidden window.
-        if (page_ == AppPage::Live || hidden_) {
+        // No display paces the frames of a hidden or occluded window.
+        const bool live = page_ == AppPage::Live;
+        if (live || hidden_ || renderer_->frame_waits().occluded == 1) {
             wait_for_frame_tick();
             if (frame_log_.on()) {
                 trace.current.wait_ms = frame_log_.now_ms() - trace.current.top;
-                trace.current.wait = hidden_ ? "hidden_window_tick" : "live_page_tick";
+                trace.current.wait = hidden_ ? "hidden_window_tick" : live ? "live_page_tick" : "occluded_window_tick";
             }
         }
         // An attached session: claim and apply the newest completed
@@ -329,9 +330,7 @@ void CaliperApp::run(const caliper_host::StopRequest& stop) {
         // The connection and the history of the workspace hold no run whose state or data the page shows instead.
         const bool demo_not_started = run_choice == RunChoice::first && !page_run_failure_ && !live_.attached() &&
             session_->session()->history().run().empty();
-        std::shared_ptr<const caliper_builder::FrameSnapshot> window_frame;
         if (auto* s = session_->session()) {
-            using Transition = caliper_builder::Session::PageRunTransition;
             if (page_run_ && !page_run_->empty()) {
                 const auto& id = *page_run_;
                 const auto entry = std::find_if(demo_runs_cache_.begin(), demo_runs_cache_.end(),
@@ -345,15 +344,6 @@ void CaliperApp::run(const caliper_host::StopRequest& stop) {
                     page_run_.reset();
                 }
             }
-            // Opening an instrument can reuse the attached run or start no child.
-            // Only a run transition supersedes the snapshot's run state.
-            s->set_page_run_transition(page_run_ || starting_demo ? Transition::starting
-                : demo_not_started ? Transition::not_started
-                : page_run_failure_ ? Transition::failed : Transition::none,
-                page_run_failure_ ? page_run_failure_->shared : std::string());
-            // Publish after the catalog and run transition. Audio playback supplies its own clock.
-            const bool play = page_ == AppPage::Blueprint && !blueprint_page_->audio_playing();
-            window_frame = s->publish_frame(play ? ImGui::GetIO().DeltaTime : 0);
         }
         // The reason of a failure: of the run that the person asked for, else of the attached run whose script failed.
         std::string failure = page_run_failure_ ? page_run_failure_->app : std::string();
@@ -364,7 +354,38 @@ void CaliperApp::run(const caliper_host::StopRequest& stop) {
         const char* demo_state = starting_demo ? "starting" : demo_not_started ? caliper::kRunNotStarted
             : !page_run_failure_ ? "" : failure.empty() ? "exited" : "failed";
         caliper_host::LoadingRun run_frame(session_->run_control(), live_, mnist_project, mnist_attachment,
-                                           demo_state, std::move(failure));
+                                           demo_state, std::move(failure), &step_rate_);
+        // The providers copied the data of this frame. A command of the next frame that publishes before them has this
+        // data and what follows from it here: the marks of the tabs and the late panels.
+        sync_alive_host();
+        std::shared_ptr<const caliper_builder::FrameSnapshot> window_frame;
+        if (auto* s = session_->session()) {
+            using Transition = caliper_builder::Session::PageRunTransition;
+            // Opening an instrument can reuse the attached run or start no child.
+            // Only a run transition supersedes the snapshot's run state.
+            const auto* readout = caliper_host::LoadingRun::readout();
+            s->set_page_run_transition(page_run_ || starting_demo ? Transition::starting
+                : demo_not_started ? Transition::not_started
+                : page_run_failure_ ? Transition::failed : Transition::none,
+                page_run_failure_ ? page_run_failure_->shared : std::string(),
+                readout ? std::optional(*readout) : std::nullopt);
+            const bool page_drawn = page_ == AppPage::Blueprint;
+            caliper_builder::PageProject project;
+            project.link = caliper_alive::host_link_status();
+            project.agent = caliper_alive::host_agent_status();
+            project.tabs_busy = blueprint_page_->tabs_busy(save_prompt_);
+            project.save = save_prompt_.question();
+            save_prompt_.instruments.mark_tabs(*session_, page_drawn, std::move(project));
+            s->set_late_panels(caliper_alive::host_late_panels());
+            s->set_app_evaluates(page_drawn && blueprint_page_->draws_panels());
+            // Publish after the catalog and run transition. Audio playback supplies its own clock.
+            // Play goes on while a window shows an instrument: the app window or one of the browser session.
+            s->keep_browser_windows(api_.browser_connection());
+            const bool shows = page_drawn || s->has_browser_window();
+            const bool play = shows && !blueprint_page_->audio_playing();
+            window_frame = s->publish_frame(play ? ImGui::GetIO().DeltaTime : 0);
+            if (window_frame && window_frame->page) run_frame.show_step_of(window_frame->page->readout);
+        }
 
         // Publish the complete navigation state after the drain and
         // deferred actions, at the same boundary as the visible frame.
@@ -395,7 +416,7 @@ void CaliperApp::run(const caliper_host::StopRequest& stop) {
             note_failed_jobs(views);
             jobs_tray_.begin_frame(std::move(views), glfwGetTime());
         }
-        sync_alive_host();
+        show_alive_host();
 
         const bool draw_live_ui = ui_driver_ && (page_ == AppPage::Live ||
                                                 (page_ == AppPage::Blueprint && ui_driver_->blueprint_step()));
@@ -479,7 +500,7 @@ void CaliperApp::run(const caliper_host::StopRequest& stop) {
                         run_preview.state = current->state;
                     if (current->step && *current->step >= 0)
                         run_preview.step = static_cast<std::uint64_t>(*current->step);
-                    auto sample = [](const std::optional<caliper_host::RunSample>& source)
+                    auto sample = [](const std::optional<caliper_builder::RunSample>& source)
                         -> std::optional<LandingScreen::RunPreview::Sample> {
                         if (!source) return std::nullopt;
                         LandingScreen::RunPreview::Sample result{source->value, {}};
@@ -597,7 +618,8 @@ void CaliperApp::run(const caliper_host::StopRequest& stop) {
             const caliper_host::InstrumentPage::Result page = page_view_.draw(
                 *loader_, active_instrument_, fi, renderer_->name(), chromeless_,
                 &jobs_tray_, page_capture);
-            if (blueprint_ui_) blueprint_ui_->remember_page_item("page:home", page.home_rect);
+            if (blueprint_ui_)
+                for (const auto& [name, rect] : page.items) blueprint_ui_->remember_page_item(name, rect);
             if (page.home) go_back = true;
 
             if (!page.alive) {            // quarantined mid-frame
@@ -925,6 +947,7 @@ void CaliperApp::sync_alive_host() {
     in.device = &caliper_host::device_info();
     in.workspace_dir = workspace_dir_;
     in.build_mode = (page_ == AppPage::Blueprint && blueprint_page_ && blueprint_page_->build_mode());
+    in.copies = providers_.live_views();
     // A remote producer is already up. No local launch or log belongs to this session.
     in.attached_managed_run_id = live_managed_run_;
     const bool external_stream =
@@ -1023,6 +1046,8 @@ void CaliperApp::sync_alive_host() {
 
     in.live = &live_;
     in.live_url = live_url_;
+    in.live_step = caliper_host::LoadingRun::step();
+    in.live_rate = caliper_host::LoadingRun::rate();
     if (live_.attached() && !live_url_.empty())
         in.read_network_attachment(live_.core());
     in.session = session_ ? session_->session() : nullptr;
@@ -1036,11 +1061,25 @@ void CaliperApp::sync_alive_host() {
             }
         }
     }
-    in.active_tab_id = blueprint_page_ ? blueprint_page_->instrument_id() : std::string();
+    in.browser_page = !api_.browser_connection().empty();
+    const auto frame = in.session ? in.session->frame_snapshot() : nullptr;
+    in.program_statuses = frame ? frame->graph->programs : program_host_.status();
+    caliper_alive::alive_host().sync(in);
+#endif
+}
+
+void CaliperApp::show_alive_host() {
+#if CALIPER_WITH_BUILDER && defined(CALIPER_WITH_ALIVE) && CALIPER_WITH_ALIVE
+    caliper_alive::ShownFrameInput in;
+    in.session = session_ ? session_->session() : nullptr;
+    in.live = &live_;
+    in.live_url = live_url_;
+    in.live_step = caliper_host::LoadingRun::step();
+    in.attached_managed_run_id = live_managed_run_;
     const auto frame = in.session ? in.session->frame_snapshot() : nullptr;
     in.program_statuses = frame ? frame->graph->programs : program_host_.status();
     in.side_chat = chat_ ? caliper_host::chat_pane_chat(*chat_) : nullptr;
-    caliper_alive::alive_host().sync(in);
+    caliper_alive::alive_host().show(in);
 #endif
 }
 

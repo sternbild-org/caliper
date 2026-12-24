@@ -237,7 +237,8 @@ add_executable(caliper_ui_tests
     interface/interface_engine/test_probe_scan.cpp
     interface/interface_engine/test_spatial_robustness.cpp
     interface/interface_engine/test_robustness_chart.cpp
-    ../src/runtime/ui/tests/test_sternbild_fonts.cpp)
+    ../src/runtime/ui/tests/test_sternbild_fonts.cpp
+    ../src/runtime/ui/tests/test_window_bars.cpp)
 # The host diagnostic crosses the boundary from the manifest to the compiler.
 if(TARGET caliper_programs)
     target_link_libraries(caliper_ui_tests PRIVATE caliper_programs)
@@ -312,6 +313,14 @@ if(APPLE)
         CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON OBJCXX_STANDARD 17 OBJCXX_STANDARD_REQUIRED ON)
     add_test(NAME caliper_mouse_latency_tests COMMAND caliper_mouse_latency_tests)
     set_tests_properties(caliper_mouse_latency_tests PROPERTIES TIMEOUT 0 RESOURCE_LOCK gpu)
+
+    add_executable(caliper_occluded_window_tests interface/test_occluded_window_mac.mm)
+    target_link_libraries(caliper_occluded_window_tests PRIVATE caliper_background libcaliper imgui_backends glfw)
+    set_source_files_properties(interface/test_occluded_window_mac.mm PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
+    set_target_properties(caliper_occluded_window_tests PROPERTIES
+        CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON OBJCXX_STANDARD 17 OBJCXX_STANDARD_REQUIRED ON)
+    add_test(NAME caliper_occluded_window_tests COMMAND caliper_occluded_window_tests)
+    set_tests_properties(caliper_occluded_window_tests PROPERTIES TIMEOUT 0 RESOURCE_LOCK gpu)
 endif()
 
 # The colormap by keys against map_f32_to_rgba8 for all 2^32 inputs on each boundary range,

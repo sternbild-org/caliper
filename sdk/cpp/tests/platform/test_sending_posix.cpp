@@ -11,6 +11,25 @@
 
 using Run = caliper::Session;
 
+namespace {
+
+// The thread of the script in a case. At the end of the case, also after a failed check, the viewers and the run close
+// before the join, because the run can hold the thread at a step.
+struct ScriptThread {
+    Run& run;
+    std::vector<caliper_test::TestViewer*> viewers;
+    std::thread thread;
+    std::atomic<bool>* stop = nullptr;
+    ~ScriptThread() {
+        if (stop) stop->store(true);
+        for (auto* viewer : viewers) viewer->close();
+        run.close();
+        if (thread.joinable()) thread.join();
+    }
+};
+
+}  // namespace
+
 bool network_viewer_starts_training();
 
 void check_link_access(const std::filesystem::path& link_file) {
@@ -486,18 +505,7 @@ TEST_CASE("run controls: disconnect releases the last upstream route and retains
     std::mutex mu;
     std::condition_variable cv;
     bool returned = false;
-    struct TrainerGuard {
-        Run& session;
-        caliper_test::TestViewer& hub_viewer;
-        caliper_test::TestViewer& local_viewer;
-        std::thread thread;
-        ~TrainerGuard() {
-            hub_viewer.close();
-            local_viewer.close();
-            session.close();
-            if (thread.joinable()) thread.join();
-        }
-    } trainer{session, hub_viewer, local_viewer, std::thread([&] {
+    ScriptThread trainer{session, {&hub_viewer, &local_viewer}, std::thread([&] {
         session.step(2);
         std::lock_guard<std::mutex> lock(mu);
         returned = true;
@@ -1004,32 +1012,18 @@ TEST_CASE("run controls: param validation, checkpoint timing, actions, pause/ste
         std::mutex step_mu;
         std::condition_variable step_cv;
         caliper_test::TestViewer reconnected_viewer;
-        struct TrainerGuard {
-            std::atomic<bool>& stop;
-            Run& session;
-            caliper_test::TestViewer& viewer;
-            caliper_test::TestViewer& reconnected_viewer;
-            std::thread t;
-            ~TrainerGuard() {
-                stop.store(true);
-                viewer.close();
-                reconnected_viewer.close();
-                // Session close stops the control pump and releases a paused step.
-                session.close();
-                t.join();
+        ScriptThread trainer{sess, {&viewer, &reconnected_viewer}, std::thread([&]() {
+            while (!stop_train.load()) {
+                in_step.store(true, std::memory_order_release);
+                sess.step();
+                in_step.store(false, std::memory_order_release);
+                {
+                    std::lock_guard<std::mutex> lk(step_mu);
+                    steps_done.fetch_add(1, std::memory_order_release);
+                }
+                step_cv.notify_all();
             }
-        } trainer{stop_train, sess, viewer, reconnected_viewer, std::thread([&]() {
-                      while (!stop_train.load()) {
-                          in_step.store(true, std::memory_order_release);
-                          sess.step();
-                          in_step.store(false, std::memory_order_release);
-                          {
-                              std::lock_guard<std::mutex> lk(step_mu);
-                              steps_done.fetch_add(1, std::memory_order_release);
-                          }
-                          step_cv.notify_all();
-                      }
-                  })};
+        }), &stop_train};
 
         auto accept = [&](caliper_test::TestViewer& peer, const wire::Control& control) {
             REQUIRE(peer.send(control));
@@ -1505,7 +1499,95 @@ TEST_CASE("show() reconciles stale subscriber data_view on rank/shape change wit
     sess.close();
 }
 
-TEST_CASE("regression: ControlsState::step() periodically broadcasts run.step and flushes trailing steps") {
+TEST_CASE("run controls: a held run has the step of its newest data") {
+    // The script calls step() first or last in its loop, or gives the number of the step. In each case the data that it
+    // sent before the checkpoint has the step at which the run holds. The rate of the picture allows one snapshot, but
+    // the step that ends in a hold takes one more.
+    enum class Loop { First, Last, Numbered };
+    Loop loop = Loop::First;
+    SUBCASE("step() is the first call") {}
+    SUBCASE("step() is the last call") { loop = Loop::Last; }
+    SUBCASE("The script numbers its steps") { loop = Loop::Numbered; }
+    constexpr int64_t kSteps = 8, kPause = 3;
+
+    Run sess;
+    caliper::ServeOptions so;
+    so.port = 0;
+    sess.serve(so);
+    caliper_test::TestViewer viewer;
+    REQUIRE(viewer.connect(sess.stream_url()));
+
+    const std::array<float, 4> pixels{1, 2, 3, 4};
+    caliper::ShowOptions picture;
+    picture.rate_hz = 0.001;
+
+    ScriptThread script{sess, {&viewer}, std::thread([&] {
+        for (int64_t i = 0; i < kSteps; ++i) {
+            if (loop == Loop::First) sess.step();
+            if (loop == Loop::Numbered) sess.step(i);
+            sess.series(1.0, "value");
+            sess.show(caliper::TensorView::from_cpu(pixels.data(), caliper::DType::F32, {2, 2}), "picture",
+                      picture);
+            if (sess.current_step() == kPause) sess.pause();
+            if (loop == Loop::Last) sess.step();
+        }
+    })};
+
+    // A row of stamps holds the step and the time of a value.
+    auto step_of = [](const wire::Section& stamps, size_t at) {
+        REQUIRE(stamps.size >= at + 2 * sizeof(int64_t));
+        int64_t step = 0;
+        std::memcpy(&step, stamps.data + at, sizeof(step));
+        return step;
+    };
+    auto newest = [&](const wire::Series& series) {
+        REQUIRE(series.stamps.has_value());
+        return step_of(*series.stamps, series.stamps->size - 2 * sizeof(int64_t));
+    };
+    auto held_at = [&](int64_t step) {
+        wire::Controls held;
+        REQUIRE(viewer.wait_for<wire::Controls>(&held, [&](const wire::Controls& c) {
+            return caliper_test::controls_run_state(c) == CALIPER_NET_RUN_PAUSED &&
+                   caliper_test::controls_run_step(c).value_or(-1) >= step;
+        }));
+        CHECK(caliper_test::controls_run_step(held) == step);
+    };
+    held_at(kPause);
+    wire::Subscribe subscribe;
+    subscribe.sub = 1;
+    subscribe.view = "value";
+    subscribe.request_id = 1;
+    REQUIRE(viewer.send(subscribe));
+    subscribe.sub = 2;
+    subscribe.view = "picture";
+    subscribe.request_id = 2;
+    subscribe.max_rate = 0.001;
+    REQUIRE(viewer.send(subscribe));
+    uint64_t total = 0;
+    for (int64_t step = kPause; step <= kPause + 2; ++step) {
+        if (step > kPause) {
+            wire::Control one;
+            one.request_id = static_cast<uint32_t>(step);
+            one.op = CALIPER_NET_OP_STEP;
+            one.count = 1;
+            REQUIRE(viewer.send(one));
+            held_at(step);
+        }
+        wire::Series series;
+        std::shared_ptr<const caliper_net::Bytes> raw;
+        REQUIRE(viewer.wait_for<wire::Series>(&series, [&](const wire::Series& s) { return s.total > total; }, &raw));
+        total = series.total;
+        CHECK(newest(series) == step);
+        if (step == kPause) continue;
+        wire::Snapshot snapshot;
+        REQUIRE(viewer.wait_for<wire::Snapshot>(&snapshot, [&](const wire::Snapshot& s) {
+            return s.stamp && step_of(*s.stamp, 0) >= step;
+        }, &raw));
+        CHECK(step_of(*snapshot.stamp, 0) == step);
+    }
+}
+
+TEST_CASE("regression: step() periodically broadcasts run.step and flushes trailing steps") {
     Run sess;
     caliper::ServeOptions so;
     so.port = 0;
@@ -1522,7 +1604,7 @@ TEST_CASE("regression: ControlsState::step() periodically broadcasts run.step an
     CHECK(caliper_test::controls_run_state(init_ctl) == CALIPER_NET_RUN_NONE);
     CHECK_FALSE(caliper_test::controls_run_step(init_ctl).has_value());
 
-    int64_t last_step = 0;
+    int64_t last_step = -1;  // The first checkpoint reports step 0, before the first step.
     auto check_step = [&](const wire::Controls& ctl, int64_t target) {
         REQUIRE(caliper_test::controls_run_state(ctl) == CALIPER_NET_RUN_RUNNING);
         const auto step = caliper_test::controls_run_step(ctl);

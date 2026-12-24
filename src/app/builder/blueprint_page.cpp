@@ -29,8 +29,8 @@
 #include "runtime/loading/load_frame.h"
 #include "runtime/loading/view_loading.h"
 #include "runtime/loading/workspace_loading.h"
-#include "app/pages/instrument_page.h"      // begin_page_bar, JobsTray
-#include "app/pages/landing_screen.h"   // draw_host_status_items
+#include "app/pages/instrument_page.h"      // JobsTray
+#include "app/pages/landing_screen.h"   // host_status_items
 #include "runtime/ui/sternbild_fonts.h"
 #include "runtime/ui/control_press.h"
 #include "runtime/ui/sternbild_theme.h"
@@ -81,7 +81,7 @@ bool any_popup_open() {
 }
 constexpr const char* kRunLabel = "Run";
 constexpr const char* kRunAgainLabel = "Run Again";
-constexpr const char* kBrowserNote = "the browser shows the open instrument";
+constexpr const char* kBrowserNote = "the browser also shows the unsaved changes";
 
 // panel.render through the runtime's offscreen renderer. A scene panel with entities draws its
 // scene alone, as the page opens it (its starting camera and the box fit), into a scene view on
@@ -92,7 +92,7 @@ public:
     cb::CommandOutput render_panel(const cb::blueprint::Blueprint& blueprint, const cb::PanelData& data, int width,
                                    int height) override {
         cb::Session* s = session_ ? session_() : nullptr;
-        renderer_.set_instrument_state(s ? &s->values() : nullptr, s ? &s->history() : nullptr,
+        renderer_.set_instrument_state(s ? &s->values() : nullptr, s ? &s->open_history() : nullptr,
                                        s ? &s->data_sources() : nullptr);
         renderer_.set_workspace(s ? s->workspace() : std::string());
         const cb::blueprint::Panel* p = blueprint.find_panel(data.panel);
@@ -107,7 +107,7 @@ public:
     cb::CommandOutput check_blueprint(const cb::blueprint::Blueprint& blueprint, const std::vector<cb::PanelData>& panels,
                                       int width, int height, const cb::BlueprintCheckOptions& options) override {
         cb::Session* s = session_ ? session_() : nullptr;
-        renderer_.set_instrument_state(s ? &s->values() : nullptr, s ? &s->history() : nullptr,
+        renderer_.set_instrument_state(s ? &s->values() : nullptr, s ? &s->open_history() : nullptr,
                                        s ? &s->data_sources() : nullptr);
         renderer_.set_workspace(s ? s->workspace() : std::string());
         return blueprint_check_output(renderer_.check_blueprint(blueprint, panels, width, height, options));
@@ -141,7 +141,7 @@ private:
         BlueprintLiveHost host;
         cb::Session* s = session_ ? session_() : nullptr;
         host.values = s ? &s->values() : nullptr;
-        host.history = s ? &s->history() : nullptr;
+        host.history = s ? &s->open_history() : nullptr;
         std::vector<std::string> marks;
         apply_annotation_marks(view, scene, scene_annotation_marks(panel, host), &marks);
         std::vector<uint8_t> rgba;
@@ -159,14 +159,6 @@ private:
     OffscreenPanelRenderer renderer_;
     std::unique_ptr<BlueprintOffscreen> canvas_;   // its device draws the scenes of entities
 };
-
-// The folder's own name, which the status bar shows for the workspace.
-std::string folder_name(const std::string& path) {
-    std::filesystem::path p(path);
-    if (!p.has_filename()) p = p.parent_path();
-    const std::string name = p.filename().string();
-    return name.empty() ? path : name;
-}
 
 }  // namespace
 
@@ -289,7 +281,6 @@ struct BlueprintPage::Impl {
     // The open blueprint's saved instrument in the workspace (instruments/<id>/), "" while
     // it was never saved: what Open in browser shows.
     std::string saved_id;
-    float browser_rect[4] = {0, 0, 0, 0};   // the button, as the last frame drew it
     // The page's named rectangles for the input driver (item_rect()), as the
     // last frame drew them: "panel:<id>", "remove:<id>" (the × on a panel's
     // strip) and "menu:remove" (Remove panel in a panel's menu).
@@ -323,7 +314,8 @@ struct BlueprintPage::Impl {
     std::function<std::string(const std::string&)> open_in_browser;
     std::string browser_why;
     std::string browser_given;   // the saved instrument whose link went out
-    std::string status_note;     // a fact of the app that the status bar says beside the page's own
+    // A fact of the app beside the page's own: the status bar shows its title, with the text as the tooltip.
+    std::string status_title, status_note;
     // The names of a catalog source's dims, for the builder's Properties.
     std::function<std::vector<std::string>(const std::string&)> dim_names;
     ApiFiles api_files;         // the sidecar's own API file
@@ -724,7 +716,7 @@ struct BlueprintPage::Impl {
                 return camera_command(name, args);
             });
         this->app = &app;
-        if (workspace.empty()) workspace = folder_name(app.workspace());
+        if (workspace.empty()) workspace = app.workspace_name();
         cb::Session* s = app.session();
         if (s == bound) return;
         runtime->set_instruments(s ? &s->events() : nullptr, nullptr);
@@ -819,7 +811,7 @@ struct BlueprintPage::Impl {
             dirty = false;
             return;
         }
-        if (app.activate_restored_document(open->resolved)) restore_loading = true;
+        if (app.activate_restored_document()) restore_loading = true;
         const auto& id = open->instrument;
         if (caliper_load::file && !id.empty() && (new_open || !has_blueprint || id != instrument_id))
             load_frame().begin(id);
@@ -851,8 +843,7 @@ struct BlueprintPage::Impl {
         browser_why = open_in_browser(saved_id);
         if (browser_why.empty()) browser_given = saved_id;
     }
-    // The saved instrument identifies the link. The app session follows the displayed blueprint,
-    // including unsaved changes.
+    // The page of the link draws the open blueprint while the app window has it, thus also its unsaved changes.
     std::string browser_note() const {
         return dirty && !saved_id.empty() && browser_given == saved_id ? kBrowserNote : std::string();
     }
@@ -887,136 +878,60 @@ struct BlueprintPage::Impl {
     // `tab_names_page`: the tab row has the open instrument's tab. `command_key`: the page bar's ⌘K Command was
     // clicked this frame.
     bool draw_bars(const char* renderer_name, JobsTray* tray, bool tab_names_page, bool* command_key) {
-        bool home = false;
-        if (begin_page_bar()) {
-            if (caliper_ui::pressed("page:home", sternbild::key_button("", "Home"))) home = true;
-            items["page:home"] = ImRect(ImGui::GetItemRectMin(), ImGui::GetItemRectMax());
-            const char* key = shortcuts::kKeyCommand.symbol;
+        caliper_ui::PageBarInput bar;
+        bar.leading = {{"page:home", "Home"}};
+        if (!tab_names_page) bar.title = has_blueprint ? title : project_name;
+        if (command_open) {
             const float gap = ImGui::GetStyle().ItemSpacing.x;
-            const bool browser = open_in_browser && has_blueprint;
-            const bool make = new_instrument && !from_file;
-            const bool show_run = run && has_blueprint && !from_file;
-            const bool show_builder = builder && has_blueprint && !from_file;
-            const float end = ImGui::GetWindowContentRegionMax().x - sternbild::metric::pad;
-            const float actions_width = sternbild::key_button_width("Command")
-                + (chat ? ChatPane::toggle_width() + gap : 0.0f)
-                + (browser ? sternbild::key_button_width(kBrowserLabel) + gap : 0.0f)
-                + (make ? sternbild::key_button_width(kNewInstrumentLabel) + gap : 0.0f)
-                + (show_run ? sternbild::solid_button_size(run_label).x + gap : 0.0f);
-            const float builder_width = show_builder ? BuilderPane::compact_bar_width() + 2.0f * gap : 0.0f;
-            const float overflow_width = sternbild::key_button_width("Actions");
-            float command_prefix = 0.0f;
-            if (command_open) {
-                ImGui::PushFont(sternbild::fonts().mono, sternbild::font_size::mono);
-                command_prefix = ImGui::CalcTextSize(kCommandPrompt).x + 2.0f * gap + 1.0f;
-                ImGui::PopFont();
-            }
-            const float room = end - ImGui::GetCursorPosX();
-            const float command_space = command_open ? command_prefix + kCommandWidth + gap : 0.0f;
-            const bool compact = room < actions_width + builder_width + command_space;
-            const bool merge_builder = show_builder && compact &&
-                room < overflow_width + builder_width + command_space;
-            const float builder_space = merge_builder ? 0.0f : builder_width;
-            const float right = end - (compact ? overflow_width : actions_width);
-            const char* name = has_blueprint ? title.c_str() : project_name.c_str();
-            if (!tab_names_page && !command_open && ImGui::GetCursorPosX() + ImGui::CalcTextSize(name).x + 3.0f * gap < right - builder_space) {
-                ImGui::Separator();
-                ImGui::PushStyleColor(ImGuiCol_Text, sternbild::col::secondary);
-                ImGui::TextUnformatted(name);
-                items["page:title"] = ImRect(ImGui::GetItemRectMin(), ImGui::GetItemRectMax());
-                ImGui::PopStyleColor();
-            }
-            if (command_open) {
-                draw_command_input(right - builder_space - gap);
-            }
-            if (show_builder && !merge_builder) {
-                ImGui::Separator();
-                builder->page_bar(right - ImGui::GetCursorPosX() - gap);
-            }
-            if (right > ImGui::GetCursorPosX()) ImGui::SetCursorPosX(right);
-
-            const auto draw_actions = [&](bool in_popup) {
-                if (show_run) {
-                    if (caliper_ui::pressed("page:run", sternbild::solid_button(run_label))) {
-                        if (in_popup) ImGui::CloseCurrentPopup();
-                        auto fn = run;
-                        fn();
-                    }
-                    items["page:run"] = ImRect(ImGui::GetItemRectMin(), ImGui::GetItemRectMax());
-                }
-                if (make) {
-                    if (caliper_ui::pressed("page:new-instrument", sternbild::key_button(kNewInstrumentKey, kNewInstrumentLabel))) {
-                        if (in_popup) ImGui::CloseCurrentPopup();
-                        new_instrument();
-                    }
-                    items["page:new-instrument"] = ImRect(ImGui::GetItemRectMin(), ImGui::GetItemRectMax());
-                }
-                browser_rect[2] = browser_rect[3] = 0.0f;
-                if (browser) {
-                    const std::string off = browser_disabled();
-                    const char* note = dirty ? kBrowserNote : nullptr;
-                    if (!browser_why.empty()) note = browser_why.c_str();
-                    if (!off.empty()) note = off.c_str();
-                    if (caliper_ui::pressed("page:browser", sternbild::key_button("", kBrowserLabel, off.empty(), note), off.empty())) {
-                        if (in_popup) ImGui::CloseCurrentPopup();
-                        open_browser();
-                    }
-                    const ImVec2 a = ImGui::GetItemRectMin(), b = ImGui::GetItemRectMax();
-                    browser_rect[0] = a.x, browser_rect[1] = a.y;
-                    browser_rect[2] = b.x - a.x;
-                    browser_rect[3] = b.y - a.y;
-                }
-                if (chat) {
-                    if (chat->draw_toggle() && in_popup) ImGui::CloseCurrentPopup();
-                    items["page:chat"] = ImRect(ImGui::GetItemRectMin(), ImGui::GetItemRectMax());
-                }
-                if (caliper_ui::pressed("page:command", sternbild::key_button(key, "Command"))) {
-                    if (in_popup) ImGui::CloseCurrentPopup();
-                    *command_key = true;
-                }
-                items["page:command"] = ImRect(ImGui::GetItemRectMin(), ImGui::GetItemRectMax());
-            };
-
-            if (compact) {
-                browser_rect[2] = browser_rect[3] = 0.0f;
-                if (caliper_ui::pressed("page:actions", sternbild::key_button("", "Actions"))) ImGui::OpenPopup("Page actions");
-                items["page:actions"] = ImRect(ImGui::GetItemRectMin(), ImGui::GetItemRectMax());
-                if (ImGui::BeginPopup("Page actions")) {
-                    if (merge_builder) {
-                        builder->page_bar(0.0f, true);
-                        ImGui::Separator();
-                    }
-                    draw_actions(true);
-                    ImGui::EndPopup();
-                }
-            } else {
-                draw_actions(false);
-            }
-            if (merge_builder && !ImGui::IsPopupOpen("Page actions")) builder->clear_page_bar_items();
-            ImGui::EndMainMenuBar();
+            ImGui::PushFont(sternbild::fonts().mono, sternbild::font_size::mono);
+            const float prompt_width = ImGui::CalcTextSize(kCommandPrompt).x + 2.0f * gap + 1.0f;
+            ImGui::PopFont();
+            bar.command_input = {prompt_width + kCommandWidth, [this](float room, bool) { draw_command_input(room); }};
+        }
+        if (builder && has_blueprint && !from_file)
+            bar.group = {BuilderPane::compact_bar_width(), [this](float room, bool in_popup) { builder->page_bar(room, in_popup); }};
+        if (run && has_blueprint && !from_file) {
+            bar.actions.push_back({"page:run", run_label});
+            bar.actions.back().primary = true;
+        }
+        if (new_instrument && !from_file) bar.actions.push_back({"page:new-instrument", kNewInstrumentLabel, kNewInstrumentKey});
+        if (open_in_browser && has_blueprint) {
+            const std::string off = browser_disabled();
+            bar.actions.push_back({"page:browser", kBrowserLabel, "",
+                                   !off.empty() ? off : !browser_why.empty() ? browser_why : dirty ? kBrowserNote : "", off.empty()});
+        }
+        if (chat) bar.actions.push_back(chat->bar_action());
+        bar.actions.push_back({"page:command", "Command", shortcuts::kKeyCommand.symbol});
+        const caliper_ui::PageBarRequest request = caliper_ui::draw_page_bar(bar, items);
+        if (request.group_hidden) builder->clear_page_bar_items();
+        const bool home = request.action == "page:home";
+        if (request.action == "page:run") {
+            auto fn = run;
+            fn();
+        } else if (request.action == "page:new-instrument") {
+            new_instrument();
+        } else if (request.action == "page:browser") {
+            open_browser();
+        } else if (request.action == "page:chat") {
+            chat->toggle();
+        } else if (request.action == "page:command") {
+            *command_key = true;
         }
         // The status bar: the machine, then the page's facts.
-        sternbild::status_bar_begin();
-        ::draw_host_status_items(renderer_name);
-        caliper_alive::draw_host_alive_status_items(&items);
-        caliper_alive::draw_host_agent_status_item(&items);
-        {
-            char text[96];
-            std::snprintf(text, sizeof text, "workspace %s", workspace.c_str());
-            sternbild::status_item(text);
-            if (has_blueprint) {
-                std::snprintf(text, sizeof text, panels == 1 ? "%zu panel" : "%zu panels", panels);
-                sternbild::status_item(text);
-                std::snprintf(text, sizeof text, sources == 1 ? "%zu source" : "%zu sources", sources);
-                sternbild::status_item(text);
-                if (layout_locked) sternbild::status_item("layout locked");
-                if (dirty) sternbild::status_item("unsaved");
-                if (building() && builder->error_status_item())
-                    items["status:builder-error"] = ImRect(ImGui::GetItemRectMin(), ImGui::GetItemRectMax());
-                if (const std::string note = browser_note(); !note.empty()) sternbild::status_item(note.c_str());
-            }
-            if (!status_note.empty()) sternbild::status_item(status_note.c_str());
+        using caliper_ui::StatusFact;
+        std::vector<caliper_ui::StatusItem> status = ::host_status_items(renderer_name);
+        for (auto& item : caliper_alive::host_alive_status_items(true)) status.push_back(std::move(item));
+        caliper_ui::InstrumentFacts facts{workspace};
+        if (has_blueprint) facts.shown = {panels, sources, layout_locked, dirty};
+        caliper_ui::add_instrument_items(status, facts);
+        if (has_blueprint) {
+            if (building())
+                if (auto refusal = builder->error_status_item()) status.push_back(std::move(*refusal));
+            if (const std::string note = browser_note(); !note.empty()) status.push_back({StatusFact::browser, note});
         }
+        if (!status_note.empty()) status.push_back({StatusFact::notice, status_title, status_note, "status:note"});
+        sternbild::status_bar_begin();
+        caliper_ui::draw_status_items(status, items);
         sternbild::status_bar_end();
         // The jobs tray's strip above the status bar while it is open (and
         // the approval cards' above it), then the side chat's column at the
@@ -1032,8 +947,8 @@ struct BlueprintPage::Impl {
     // bronze prompt mark before it. Typing focuses the first panel whose
     // title holds the words; Enter opens its prompt; Escape closes the line.
     bool command_entered = false;
-    void draw_command_input(float end) {
-        ImGui::Separator();
+    void draw_command_input(float room) {
+        const float end = ImGui::GetCursorPosX() + room;
         ImGui::PushFont(sternbild::fonts().mono, sternbild::font_size::mono);
         ImGui::PushStyleColor(ImGuiCol_Text, sternbild::col::bronze);
         ImGui::TextUnformatted(kCommandPrompt);
@@ -1172,13 +1087,13 @@ struct BlueprintPage::Impl {
             }
             if (!live_sources || building() || !page) run_status.reset();
             else {
-                const bool from_readout = readout && readout->state != "connected";
-                const std::string& state = from_readout ? readout->state : page->load_state;
+                const std::string& state = ProjectLoading::shown_state(readout, page->load_state);
+                const bool from_readout = &state != &page->load_state;
                 const bool attached = page->run_state && page->run_state->attached;
                 // Each client can capture the panels, thus they show only the reason that each reader may have.
                 const auto shared = load.run_status(state, attached, page->load_reason);
                 if (shared && load.run_failed()) loading_run.show_instead(*shared);
-                run_status = load.run_status(state, attached, from_readout ? readout->failure : page->load_reason);
+                run_status = load.run_status(state, attached, from_readout ? LoadingRun::failure() : page->load_reason);
             }
             const bool page_cover = !building() && runtime->page_covered();
             InstrumentWindow window;
@@ -1609,7 +1524,6 @@ BlueprintPage::Result BlueprintPage::draw(AppSession& session, const char* rende
     // The hidden driver must not see an old popup, bar or skipped pane.
     im.layout_settled = false;
     im.items.clear();
-    im.browser_rect[2] = 0.0f;
     if (im.builder) im.builder->clear_item_rects();
     const bool tab_names_page =
         prompt && !im.from_file && im.has_blueprint && prompt->instruments.tabs.has(im.instrument_id);
@@ -1617,11 +1531,8 @@ BlueprintPage::Result BlueprintPage::draw(AppSession& session, const char* rende
     im.clicked_tab.clear();
     im.no_instruments = prompt && prompt->instruments.tabs.empty();
     if (prompt && !im.from_file) {
-        const bool busy =
-            prompt->waiting() || prompt->instruments.active() || im.request.valid() || im.tab_navigation.valid();
-        const ProjectTabs::Request tabs = prompt->instruments.tabs.draw(
-            im.instrument_id, busy, im.items, prompt->instruments.saved_rows(session), im.has_blueprint && im.dirty,
-            (bool)im.new_instrument);
+        const caliper_ui::TabRowRequest tabs =
+            prompt->instruments.tabs.draw(im.instrument_id, tabs_busy(*prompt), im.items, (bool)im.new_instrument);
         im.clicked_tab = tabs.open;
         // A tab menu's file action goes through the same actions, dialogs and
         // confirmations as the start screen's Inspector had them.
@@ -1726,6 +1637,7 @@ BlueprintPage::Result BlueprintPage::draw(AppSession& session, const char* rende
 }
 
 bool BlueprintPage::build_mode() const { return impl_->building(); }
+bool BlueprintPage::draws_panels() const { return !impl_->from_file && !(impl_->building() && impl_->builder->graph_mode()); }
 
 void BlueprintPage::set_build_mode(bool on) {
     if (impl_->builder && !impl_->from_file) impl_->builder->set_build_mode(on);
@@ -1851,6 +1763,7 @@ std::string BlueprintPage::source_frame_json() const {
 std::string BlueprintPage::browser_note() const { return impl_->browser_note(); }
 
 void BlueprintPage::set_status_note(const std::string& note, const std::string& title) {
+    impl_->status_title = title;
     impl_->status_note = note;
     impl_->load.set_notice(title, note);   // the page notice in the panels' place, as for a run that is not there
 }
@@ -1862,13 +1775,10 @@ bool BlueprintPage::layout_settled(const SavePrompt* prompt) const {
 
 bool BlueprintPage::item_rect(const std::string& name, float rect[4]) const {
     const Impl& im = *impl_;
-    if (const auto it = im.items.find(name); it != im.items.end()) {
-        rect[0] = it->second.Min.x, rect[1] = it->second.Min.y;
-        rect[2] = it->second.GetWidth(), rect[3] = it->second.GetHeight();
-        return true;
-    }
-    if (name != "page:browser" || im.browser_rect[2] <= 0.0f) return false;
-    for (int i = 0; i < 4; ++i) rect[i] = im.browser_rect[i];
+    const auto it = im.items.find(name);
+    if (it == im.items.end()) return false;
+    rect[0] = it->second.Min.x, rect[1] = it->second.Min.y;
+    rect[2] = it->second.GetWidth(), rect[3] = it->second.GetHeight();
     return true;
 }
 
@@ -1942,11 +1852,21 @@ const std::string& BlueprintPage::focused_panel() const { return impl_->focused;
 void BlueprintPage::focus_panel(const std::string& panel_id) { impl_->focused = panel_id; }
 
 void BlueprintPage::finish_tab_input(AppSession& session, SavePrompt& prompt) {
+    if (impl_->has_blueprint && !impl_->from_file && !impl_->clicked_tab.empty())
+        open_tab(session, prompt, impl_->clicked_tab);
+}
+
+bool BlueprintPage::tabs_busy(const SavePrompt& prompt) const {
+    return prompt.waiting() || prompt.instruments.active() || impl_->request.valid() || impl_->tab_navigation.valid();
+}
+
+cb::Error BlueprintPage::open_tab(AppSession& session, SavePrompt& prompt, const std::string& target) {
     Impl& im = *impl_;
-    if (!im.has_blueprint || im.from_file || prompt.waiting() || prompt.instruments.active() ||
-        im.request.valid() || im.tab_navigation.valid()) return;
-    const auto& target = im.clicked_tab;
-    if (target.empty()) return;
+    const auto& tabs = prompt.instruments.tabs.list();
+    const auto tab = std::find_if(tabs.begin(), tabs.end(), [&](const auto& t) { return t.id == target; });
+    if (tab == tabs.end()) return {caliper_codes::kInstrumentNotFound, "The project has no tab for this instrument.", "args.id"};
+    if (!tab->opens()) return {caliper_codes::kCommandNotAvailable, tab->refusal, "args.id"};
+    if (tabs_busy(prompt)) return {caliper_codes::kCommandBusy, "The app window opens an instrument or waits for an answer."};
     im.tab_choice = std::make_shared<const std::string>(target);
     prompt.ask("open " + target, [this, &session, choice = std::weak_ptr(im.tab_choice)] {
         const auto id = choice.lock();
@@ -1957,7 +1877,8 @@ void BlueprintPage::finish_tab_input(AppSession& session, SavePrompt& prompt) {
         impl_->submit_open(*s, std::move(command), *id);
         impl_->tab_target = *id;
         impl_->tab_navigation = impl_->request;
-    });
+    }, target, [this] { impl_->tab_choice.reset(); });   // An instrument that is open keeps its changes.
+    return {};
 }
 
 void BlueprintPage::leave() {
@@ -2067,6 +1988,7 @@ void BlueprintPage::enter(AppSession&) {}
 BlueprintPage::Result BlueprintPage::draw(AppSession&, const char*, JobsTray*, bool, SavePrompt*, bool, PageCapture*) { return {}; }
 void BlueprintPage::set_seams(Seams) {}
 bool BlueprintPage::build_mode() const { return false; }
+bool BlueprintPage::draws_panels() const { return false; }
 void BlueprintPage::set_build_mode(bool) {}
 bool BlueprintPage::drop_files(AppSession&, const std::vector<std::string>&, std::string* why) {
     if (why) *why = "the builder is not in this build";

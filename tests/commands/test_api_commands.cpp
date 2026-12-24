@@ -21,6 +21,7 @@
 
 #include <core/commands/command_table.h>
 #include <core/session/runner_commands.h>
+#include <core/session/frame_snapshot.h>
 #include <core/session/session.h>
 
 #include <nlohmann/json.hpp>
@@ -309,6 +310,11 @@ void save_one_instrument(uint16_t port) {
     REQUIRE(saved["ok"] == true);
 }
 
+// The arguments of panel.create for a text panel.
+json note(const std::string& text) {
+    return {{"id", "note"}, {"primitive", "text"}, {"options", {{"text", text}}}};
+}
+
 }  // namespace
 
 TEST_CASE("api commands: the table, a read, blueprint edits and undo over a real session") {
@@ -481,8 +487,7 @@ TEST_CASE("api commands: the viewer token opens the blueprint page and runs its 
                                           body));
     };
     REQUIRE(command(port, "blueprint.new", {{"title", "Dash"}})["ok"] == true);
-    REQUIRE(command(port, "panel.create", {{"id", "note"}, {"primitive", "text"}, {"options", {{"text", "Hi"}}}})["ok"] ==
-            true);
+    REQUIRE(command(port, "panel.create", note("Hi"))["ok"] == true);
     REQUIRE(command(port, "instrument.save", json::object())["ok"] == true);
     CHECK(app.server->blueprint_url() == "http://127.0.0.1:" + std::to_string(port) + "/v0/blueprint?token=" + o.viewer_token);
 
@@ -608,12 +613,17 @@ struct StartRecorder final : caliper_builder::ModelRunner {
     }
 };
 
+// The start (POST with a launch code) or the end (DELETE with its token) of a browser session.
+Response session_request(uint16_t port, const std::string& method, const std::string& token) {
+    return read_response(
+        send_request(port, method, "/v0/session", "Authorization: Bearer " + token + "\r\nContent-Length: 0\r\n"));
+}
+
 // The page's exchange of a new launch code, as Open in Browser's link gives
 // it; the browser session token, which token_for("ui") then gives.
 std::string open_browser_session(SessionApp& app) {
     const std::string code = app.server->issue_launch_code();
-    const Response r = read_response(
-        send_request(app.port(), "POST", "/v0/session", "Authorization: Bearer " + code + "\r\nContent-Length: 0\r\n"));
+    const Response r = session_request(app.port(), "POST", code);
     REQUIRE(r.status == 200);
     g_session_token = r.value()["token"].get<std::string>();
     return g_session_token;
@@ -631,7 +641,7 @@ TEST_CASE("api commands: the browser session runs the person's instrument page, 
     SessionApp app;
     const uint16_t port = app.port();
     REQUIRE(command(port, "blueprint.new", {{"title", "Dash"}})["ok"] == true);
-    REQUIRE(command(port, "panel.create", {{"id", "note"}, {"primitive", "text"}, {"options", {{"text", "Hi"}}}})["ok"] == true);
+    REQUIRE(command(port, "panel.create", note("Hi"))["ok"] == true);
     REQUIRE(command(port, "instrument.save", json::object())["ok"] == true);
     open_browser_session(app);
     // One command of each family reaches the command layer as the person's own:
@@ -646,6 +656,8 @@ TEST_CASE("api commands: the browser session runs the person's instrument page, 
              {"selection.get", json::object()},
              {"run.state", json::object()},
              {"app.detach", json::object()},
+             {"app.open_tab", {{"id", "dash"}}},
+             {"app.decide_save", {{"question", "1"}, {"decision", "cancel"}}},
              {"run.list", json::object()},
              {"approval.decide", {{"approval", "ap-404"}, {"decision", "deny"}}}}) {
         CAPTURE(name);
@@ -751,13 +763,13 @@ TEST_CASE("api commands: page.snapshot answers the browser session and the viewe
     SessionApp app(o);
     const uint16_t port = app.port();
     REQUIRE(command(port, "blueprint.new", {{"title", "Dash"}})["ok"] == true);
-    REQUIRE(command(port, "panel.create", {{"id", "note"}, {"primitive", "text"}, {"options", {{"text", "Hi"}}}})["ok"] == true);
+    REQUIRE(command(port, "panel.create", note("Hi"))["ok"] == true);
     REQUIRE(command(port, "instrument.save", json::object())["ok"] == true);
     open_browser_session(app);
     const json first = command(port, "page.snapshot", {{"instrument", "dash"}}, "ui");
     REQUIRE(first["ok"] == true);
     const json& r = first["result"];
-    CHECK(r["open_in_app"] == true);
+    CHECK(r["displayed"] == true);
     CHECK(r["instrument"] == "dash");
     CHECK(r["blueprint"]["text"].get<std::string>().find("\"note\"") != std::string::npos);
     REQUIRE(r["frame"]["panels"].size() == 1);
@@ -795,6 +807,48 @@ TEST_CASE("api commands: page.snapshot answers the browser session and the viewe
     CHECK(changed.value()["result"]["blueprint"]["text"].get<std::string>().find("New") != std::string::npos);
     // An agent is not shown the page's own read.
     CHECK(error_code(command(port, "page.snapshot", json::object(), "mcp")) == "command.not_allowed");
+}
+
+TEST_CASE("api commands: a page of the browser session shows its own instrument until it closes") {
+    SessionApp app;
+    const uint16_t port = app.port();
+    for (const char* title : {"Dash", "Notes"}) {
+        REQUIRE(command(port, "blueprint.new", {{"title", title}})["ok"] == true);
+        REQUIRE(command(port, "panel.create", note(title))["ok"] == true);
+        REQUIRE(command(port, "instrument.save", json::object())["ok"] == true);
+    }
+    const std::string token = open_browser_session(app);
+    // The frame loop of the app: the windows of the present browser session stay, and the frame is published.
+    const auto frame = [&] {
+        std::shared_ptr<const caliper_builder::FrameSnapshot> out;
+        caliper_test::on_drain(*app.session, [&] {
+            app.session->keep_browser_windows(app.server->browser_connection());
+            out = app.session->publish_frame();
+        });
+        return out;
+    };
+    const auto choose = [&] {
+        const json answer = command(port, "page.snapshot", {{"window", "w1"}, {"instrument", "dash"}}, "ui");
+        REQUIRE(answer["ok"] == true);
+        CHECK(answer["result"]["displayed"] == true);
+        const auto shown = frame();
+        CHECK(shown->blueprint->instrument == "notes");
+        REQUIRE(shown->pages.count("dash"));
+        return answer["result"]["frame_version"];
+    };
+
+    const int held = send_command(port, "page.snapshot", {{"window", "w1"}, {"instrument", "dash"}, {"follow", true},
+                                                          {"known_frame", choose()}}, "ui", "", "");
+    // The answer of a later command shows that the session has the waiting request.
+    REQUIRE(command(port, "cursor.get", json::object(), "ui")["ok"] == true);
+    CHECK(frame()->pages.count("dash"));
+    ::close(held);
+    while (frame()->pages.count("dash")) std::this_thread::yield();
+
+    choose();
+    const Response ended = session_request(port, "DELETE", token);
+    REQUIRE(ended.status < 300);
+    CHECK(frame()->pages.empty());
 }
 
 TEST_CASE("api commands: approval.decide from the browser session approves and denies a parked run start") {

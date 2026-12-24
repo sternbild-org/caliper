@@ -197,7 +197,7 @@ class SceneState:
         self.transforms: dict = {}        # path -> Transform, retained
         self.classes: Classes | None = None
         self.kinds: dict = {}             # path -> the parts it holds (a camera excludes primitives)
-        self.last: dict = {}              # (path, part) -> perf_counter of its last snapshot
+        self.last: dict = {}              # (path, part) -> (perf_counter, step) of its last snapshot
         self.batches: set = set()         # (path, part) logged so far
         self.entities: set = set()        # paths logged so far
         self.counters: dict = {}
@@ -1786,11 +1786,13 @@ def _log(st: SceneState, path: str, spec: _Spec, static: bool, iv) -> bool:
         if not watching:
             st.count("unwatched")
             return False
-        now = time.perf_counter()
-        if now - st.last.get(key, -math.inf) < (st.interval if iv is None else iv):
+        now, step = time.perf_counter(), _run_step()
+        last, last_step = st.last.get(key, (-math.inf, None))
+        # The step that ends in a hold takes one snapshot at any rate, as the views do (NetRing.open_pass).
+        if now - last < (st.interval if iv is None else iv) and not (_holds_next() and step != last_step):
             st.count("rate_limited")
             return False
-        st.last[key] = now
+        st.last[key] = (now, step)
     b = _snapshot(st, path, spec, static)
     b.step = _run_step()
     if static:
@@ -1804,6 +1806,11 @@ def _log(st: SceneState, path: str, spec: _Spec, static: bool, iv) -> bool:
 def _run_step():
     from ._net_ring import _run_step as run_step
     return run_step()
+
+
+def _holds_next() -> bool:
+    from ._net_ring import _run_controls
+    return _run_controls().holds_next()
 
 
 def _stride(count: int, size: int, device):

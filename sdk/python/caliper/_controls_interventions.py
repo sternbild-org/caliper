@@ -219,8 +219,11 @@ class Interventions:
                 raise InterventionError("the intervention service is no longer attached")
             self._restore_records(records, restore_active=restore_active)
 
-    def apply_overrides(self, specifications) -> None:
-        """Apply explicit fork overrides before the first forward pass."""
+    def apply_overrides(self, specifications, *, step=None) -> None:
+        """Apply explicit fork overrides before the first forward pass.
+
+        ``step`` is the step of that pass. ``None`` is the present step, which the script runs now.
+        """
         from ._intervention_protocol import InterventionError
         if not isinstance(specifications, list) or len(specifications) > MAX_INTERVENTIONS:
             raise InterventionError("invalid intervention overrides")
@@ -232,7 +235,8 @@ class Interventions:
             records = {intervention_key(record["specification"]): record
                        for record in self._state_dict()["interventions"]}
             keys = set()
-            step = self._ctl._next_step()
+            if step is None:
+                step = self._ctl._present_step()
             for request in specifications:
                 with self._ctl._outside_lock():
                     spec = self.executor.validate(request)
@@ -491,8 +495,17 @@ class _InterventionsMixin:
                 raise ValueError("intervention since_step must be in 0 .. 2**53 - 1")
 
     def _next_step(self) -> int:
+        """The step that begins after the next checkpoint, where a change of an intervention applies."""
+        given = self._following
+        n = self.n if given is None else given
+        if not isinstance(n, numbers.Integral) or isinstance(n, bool):
+            return 1
+        return int(n) + 1 if given is None else int(n)
+
+    def _present_step(self) -> int:
+        """The step that the script runs now, as the stamp of its data gives it."""
         n = self.n
-        return int(n) + 1 if isinstance(n, numbers.Integral) and not isinstance(n, bool) else 1
+        return int(n) if isinstance(n, numbers.Integral) and not isinstance(n, bool) else 0
 
     def _controllers_due(self):
         from . import _controls as _mod

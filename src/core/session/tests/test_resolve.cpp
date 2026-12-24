@@ -216,6 +216,33 @@ public:
     std::uint64_t gen = 0;
 };
 
+// The live views of a run as the app holds them: the newest copy of each
+// view, and each snapshot also kept in the step history, as LiveCatalog does.
+struct LiveRun final : public CatalogDataSource {
+    std::map<std::string, ServedData> newest;
+    StepHistory* history = nullptr;
+    std::uint64_t serial = 0;
+    std::uint64_t generation(const std::string& id) override {
+        const auto it = newest.find(id);
+        return it == newest.end() ? 0 : it->second.generation;
+    }
+    ServedData read(const std::string& id, const ServedRequest&) override {
+        const auto it = newest.find(id);
+        if (it != newest.end()) return it->second;
+        ServedData missing;
+        missing.error = Error("resolve.unavailable", "No data for " + id + ".");
+        return missing;
+    }
+    void publish(const std::string& id, std::int64_t step, const TensorData& value) {
+        ServedData d;
+        d.tensor = value;
+        d.step = step;
+        d.generation = ++serial;
+        newest[id] = d;
+        history->append_view(id, step, value);
+    }
+};
+
 TensorData row(float v, std::int64_t n = 2) {
     TensorResult r = TensorData::allocate(DType::f32, {n});
     REQUIRE(r.error.ok());
@@ -455,20 +482,25 @@ TEST_CASE("the loading gate resolves a live history window and a slower snapshot
     auto parsed = blueprint::parse_toml(kCursorBlueprint);
     REQUIRE(parsed.ok());
     auto& bp = parsed.blueprint;
+    blueprint::Source slow;
+    slow.id = "slow";
+    slow.catalog = "live:slow";
+    bp.sources.push_back(slow);
     blueprint::Panel pair;
     pair.id = "pair";
     pair.primitive = blueprint::Primitive::ui;
-    pair.bind["latest"] = blueprint::SlotValue{{"act"}, false};
+    pair.bind["latest"] = blueprint::SlotValue{{"slow"}, false};
     pair.bind["window"] = blueprint::SlotValue{{"recent"}, false};
     bp.panels.push_back(pair);
-    auto live = std::make_shared<LiveFake>();
-    live->stamp = 20;
-    live->put(row(20));
-    DataSources sources;
-    sources.set(CatalogKind::live, live);
     StepHistory history;
     history.configure(bp);
-    for (int step : {10, 20, 30}) history.append("live:act", step, row(float(step)));
+    // Two views of one run: the slower one has no data after step 20.
+    auto live = std::make_shared<LiveRun>();
+    live->history = &history;
+    live->publish("live:slow", 20, row(20));
+    for (int step : {10, 20, 30}) live->publish("live:act", step, row(float(step)));
+    DataSources sources;
+    sources.set(CatalogKind::live, live);
     ChainContext at_live{nullptr, &history, 30, true};
     const auto data = resolve_panel(bp, "pair", *opened.store, {}, &sources, &at_live);
     REQUIRE(data.error.ok());
@@ -751,33 +783,6 @@ TEST_CASE("the loading gate accepts mixed cadences, holds pending sources, and s
 
 namespace {
 
-// The live views of a run as the app holds them: the newest copy of each
-// view, and each snapshot also kept in the step history, as LiveCatalog does.
-struct LiveRun final : public CatalogDataSource {
-    std::map<std::string, ServedData> newest;
-    StepHistory* history = nullptr;
-    std::uint64_t serial = 0;
-    std::uint64_t generation(const std::string& id) override {
-        const auto it = newest.find(id);
-        return it == newest.end() ? 0 : it->second.generation;
-    }
-    ServedData read(const std::string& id, const ServedRequest&) override {
-        const auto it = newest.find(id);
-        if (it != newest.end()) return it->second;
-        ServedData missing;
-        missing.error = Error("resolve.unavailable", "No data for " + id + ".");
-        return missing;
-    }
-    void publish(const std::string& id, std::int64_t step, const TensorData& value) {
-        ServedData d;
-        d.tensor = value;
-        d.step = step;
-        d.generation = ++serial;
-        newest[id] = d;
-        history->append_view(id, step, value);
-    }
-};
-
 // A scores reply of one row: the tag, the model step and two scores.
 TensorData scores_reply(float tag, float step) {
     TensorResult r = TensorData::allocate(DType::f32, {1, 4});
@@ -822,6 +827,51 @@ const SlotData* slot_named(const PanelData& d, const std::string& name) {
 }
 
 }  // namespace
+
+// The thread that receives a stream keeps a step in the history before the app copies the view of that step.
+TEST_CASE("a live window ends at the step of the copy that its panel shows") {
+    StoreOpen opened = LoaderStore::open(fresh_dir("resolve-live-window"));
+    REQUIRE(opened.error.ok());
+    const blueprint::ParseResult parsed = blueprint::parse_toml(std::string() + R"(caliper_blueprint = 4
+[[source]]
+id = "logits"
+catalog = "live:logits"
+history = 64
+[[source]]
+id = "trail"
+from = "logits"
+  [[source.transform]]
+  op = "window"
+)" + panel_text("axes", "ui", "logits = \"logits\", trail = \"trail\""));
+    REQUIRE(parsed.ok());
+    StepHistory history;
+    history.configure(parsed.blueprint);
+    auto live = std::make_shared<LiveRun>();
+    live->history = &history;
+    DataSources sources;
+    sources.set(CatalogKind::live, live);
+    const auto steps = [&] {
+        const CursorState cursor = history.cursor();
+        const ChainContext now{nullptr, &history, cursor.step, cursor.live};
+        const PanelData d = resolve_panel(parsed.blueprint, "axes", *opened.store, {}, &sources, &now);
+        std::map<std::string, std::int64_t> out;
+        for (const caliper::BoundSource& b : d.sources) out[b.slot] = b.step.value_or(-1);
+        out["title"] = caliper::source_gate(d.sources).step.value_or(-1);
+        return out;
+    };
+    const auto all = [](std::int64_t step) {
+        return std::map<std::string, std::int64_t>{{"logits", step}, {"trail", step}, {"title", step}};
+    };
+    live->publish("live:logits", 76, row(0.5f));
+    live->publish("live:logits", 84, row(1.0f));
+    history.append_view("live:logits", 92, row(2.0f));
+    CHECK(steps() == all(84));
+    live->publish("live:logits", 92, row(2.0f));
+    CHECK(steps() == all(92));
+    // A held cursor reads the kept steps alone.
+    history.set_cursor({80, 0, 0, false});
+    CHECK(steps() == all(76));
+}
 
 // An evaluation answers the present model, so a panel reads the newest reply
 // of an evaluation source that states no history at a held cursor: a piece

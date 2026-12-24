@@ -100,7 +100,7 @@ Session::Impl::Content Session::Impl::content_of(const CommandInvocation& inv) {
             if (first_blueprint_error(diagnostics)) return out;
         } else {
             LoadedBlueprint loaded = inv.name == "blueprint.open" ? load_blueprint_file(str_arg(inv.args, "path"), resolver())
-                                                        : load_instrument(str_arg(inv.args, "id"), resolver());
+                                                        : load_instrument(str_arg(inv.args, "id"), resolver(str_arg(inv.args, "id")));
             if (loaded.error) return out;
             next = std::move(loaded.blueprint);
             diagnostics = std::move(loaded.diagnostics);

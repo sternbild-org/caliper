@@ -426,6 +426,8 @@ public:
     void end_session(const std::string& why);
     // True while a browser access token is valid.
     bool session_open() const;
+    // The connection of the live browser session, or "" for none.
+    std::string browser_connection() const;
     std::string base_url() const;      // http://127.0.0.1:<port>/v0
     std::string stream_url() const;    // ws://127.0.0.1:<port>/v3/stream (no token)
     // http://127.0.0.1:<port>/v0/blueprint?token=<viewer token>, "" without a
@@ -473,8 +475,6 @@ private:
     void end_session_of(const std::string& token, const std::string& why);
     // Ends the browser session when `code` is the used code it came from.
     void end_session_at_reuse(const std::string& code);
-    // The connection of the live browser session, or "" for none.
-    std::string browser_connection() const;
     uint64_t now_ms() const;
     bool audio_active() const;
     // Under issued_mu_: a new random token that no other token equals.

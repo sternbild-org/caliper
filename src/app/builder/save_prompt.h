@@ -24,9 +24,8 @@
 // its button does; a hidden app's SIGTERM and the driver's `quit` close the
 // window directly and never ask.
 //
-// Drawn in the house style: a modal over the page, the question in the UI
-// face, Save as the primary plate, Cancel as an outlined button, Don't Save
-// as a word button. Enter saves and Esc cancels.
+// runtime/ui/save_question.h draws the modal here and in the browser page. The
+// browser page answers with app.decide_save, which names the question.
 //
 // Header-only; frame thread. ask() and answer() may be called inside or
 // outside the ImGui frame; frame() runs between two frames, so `go` (a
@@ -35,17 +34,15 @@
 #include "app/builder/app_session.h"
 #include "app/shell/stderr_line.h"
 #include "app/builder/instrument_actions.h"
-#include "runtime/ui/sternbild_fonts.h"
-#include "runtime/ui/sternbild_theme.h"
+#include "runtime/ui/save_question.h"
 
-#include <imgui.h>
+#include <core/session/page_tab.h>
 
 #if CALIPER_WITH_BUILDER
 #include <core/commands/command.h>
 #include <core/session/session.h>
 #endif
 
-#include <algorithm>
 #include <chrono>
 #include <cstdint>
 #include <functional>
@@ -103,6 +100,9 @@ public:
         keep_ = std::move(keep);
         resume_workspace_ = resume_workspace;
         error_.clear();
+        pending_.reset();
+        original_id_.clear();
+        ++serial_;
         state_ = State::checking;
         return true;
     }
@@ -138,19 +138,22 @@ public:
     // The continuation can use this identity for work it queues.
     std::uint64_t document_id() const { return document_id_; }
 
-    // The answer, as a click on its button: "save", "dont-save" or "cancel".
-    // False when no question is open, a save runs, or the answer is unknown.
-    bool answer(const std::string& a) {
-        if ((state_ == State::checking || waiting_for_worker()) && a == "cancel") {
-            pending_ = Answer::cancel;
-            return true;
-        }
-        if (state_ != State::asking) return false;
-        if (a == "save") pending_ = Answer::save;
-        else if (a == "dont-save") pending_ = Answer::dont_save;
-        else if (a == "cancel") pending_ = Answer::cancel;
-        else return false;
+    // The answer, as a press on its button. False when no question is open, a save runs, or the question has an answer.
+    // While the question waits for the workspace, only Cancel is an answer.
+    bool answer(caliper_builder::SaveAnswer a) {
+        const bool takes = state_ == State::asking || ((state_ == State::checking || waiting_for_worker()) && a == Answer::cancel);
+        if (!takes || pending_) return false;
+        pending_ = a;
         return true;
+    }
+    // The answer to the question with this identity. False for a question that ended.
+    bool answer(const std::string& question, caliper_builder::SaveAnswer a) {
+        return question == std::to_string(serial_) && answer(a);
+    }
+    // The words of the hidden input driver: "save", "dont-save" or "cancel".
+    bool answer(const std::string& word) {
+        return word == "save" ? answer(Answer::save) : word == "dont-save" ? answer(Answer::dont_save)
+             : word == "cancel" && answer(Answer::cancel);
     }
 
     // Between two frames: decides a waiting check, acts on the answer, reads
@@ -163,7 +166,7 @@ public:
         }
         if (state_ == State::checking || waiting_for_worker()) {
             if (pending_ == Answer::cancel) {
-                pending_ = Answer::none;
+                pending_.reset();
                 cancel();
                 return;
             }
@@ -194,9 +197,8 @@ public:
             state_ = State::asking;
             say("save changes", "Save changes to " + name_ + "? waiting for Save, Don't Save or Cancel (" + what_ + ")");
         }
-        if (state_ == State::asking && pending_ != Answer::none) {
-            const Answer a = pending_;
-            pending_ = Answer::none;
+        if (state_ == State::asking && pending_) {
+            const Answer a = *std::exchange(pending_, {});
             if (a == Answer::cancel || !same_document(app)) {
                 cancel();
             } else if (a == Answer::dont_save) {
@@ -245,67 +247,28 @@ public:
 #endif
     }
 
-    // Inside the ImGui frame, after the page: the modal question while open.
+    // The question as each window of the person shows it, the browser page too (PageProject::save). Empty while nothing
+    // asks.
+    std::optional<caliper_builder::SaveQuestion> question() const {
+        using Shown = caliper_builder::SaveQuestion::State;
+        if (waiting_for_worker()) return caliper_builder::SaveQuestion{std::to_string(serial_), {}, Shown::waiting, false, {}};
+        if (!is_open() && state_ != State::copying) return {};
+        return caliper_builder::SaveQuestion{std::to_string(serial_), name_, state_ == State::asking ? Shown::asking
+                                                 : state_ == State::saving ? Shown::saving : Shown::naming,
+                                             !original_id_.empty(), error_};
+    }
+
+    // Inside the ImGui frame, after the page: the modal question while open. The dialog of the instrument actions asks
+    // for a name in this window, thus the question itself does not draw then.
     void draw() {
-        static const char* const kId = "##save_changes";
-        if (!is_open() && !waiting_for_worker()) return;
-        if (!ImGui::IsPopupOpen(kId)) ImGui::OpenPopup(kId);
-        const ImGuiViewport* vp = ImGui::GetMainViewport();
-        ImGui::SetNextWindowPos(ImVec2(vp->WorkPos.x + vp->WorkSize.x * 0.5f, vp->WorkPos.y + vp->WorkSize.y * 0.4f),
-                                ImGuiCond_Always, ImVec2(0.5f, 0.5f));
-        ImGui::PushStyleColor(ImGuiCol_ModalWindowDimBg, sternbild::to_vec4(sternbild::with_alpha(sternbild::col::deep, 150)));
-        ImGui::PushStyleColor(ImGuiCol_PopupBg, sternbild::to_vec4(sternbild::col::plate));
-        ImGui::PushStyleColor(ImGuiCol_Border, sternbild::to_vec4(sternbild::col::rule));
-        ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(sternbild::metric::gap, sternbild::metric::gap));
-        ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 1.0f);
-        const ImGuiWindowFlags flags = ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize |
-                                       ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings |
-                                       ImGuiWindowFlags_AlwaysAutoResize;
-        if (ImGui::BeginPopupModal(kId, nullptr, flags)) {
-            if (sternbild::fonts().ui) ImGui::PushFont(sternbild::fonts().ui, sternbild::font_size::ui);
-            if (waiting_for_worker()) {
-                const char* waiting = "Waiting for the workspace to open";
-                ImGui::TextUnformatted(waiting);
-                ImGui::Dummy(ImVec2(std::max(360.0f, ImGui::CalcTextSize(waiting).x), sternbild::metric::pad));
-                if (sternbild::key_button("Esc", "Cancel") || ImGui::IsKeyPressed(ImGuiKey_Escape, false))
-                    answer("cancel");
-                if (sternbild::fonts().ui) ImGui::PopFont();
-                ImGui::EndPopup();
-                ImGui::PopStyleVar(2);
-                ImGui::PopStyleColor(3);
-                return;
-            }
-            const std::string question = "Save changes to " + name_ + "?";
-            ImGui::TextUnformatted(question.c_str());
-            ImGui::Dummy(ImVec2(std::max(360.0f, ImGui::CalcTextSize(question.c_str()).x), sternbild::metric::pad));
-            const bool asking = state_ == State::asking;
-            ImGui::BeginDisabled(!asking);
-            if (sternbild::primary_button(original_id_.empty() ? "Save" : "Save as Copy", ImVec2(0.0f, 24.0f), "Enter")) answer("save");
-            ImGui::SameLine(0.0f, sternbild::metric::gap);
-            if (sternbild::key_button("Esc", "Cancel")) answer("cancel");
-            ImGui::SameLine(0.0f, sternbild::metric::gap);
-            if (sternbild::word_button("Don't Save")) answer("dont-save");
-            ImGui::EndDisabled();
-            if (asking && (ImGui::IsKeyPressed(ImGuiKey_Enter, false) || ImGui::IsKeyPressed(ImGuiKey_KeypadEnter, false)))
-                answer("save");
-            if (asking && ImGui::IsKeyPressed(ImGuiKey_Escape, false)) answer("cancel");
-            if (pending_ != Answer::none) ImGui::CloseCurrentPopup();
-            if (!error_.empty()) {
-                ImGui::Dummy(ImVec2(0.0f, sternbild::metric::pad * 0.5f));
-                ImGui::PushStyleColor(ImGuiCol_Text, sternbild::col::faint);
-                ImGui::TextUnformatted(error_.c_str());
-                ImGui::PopStyleColor();
-            }
-            if (sternbild::fonts().ui) ImGui::PopFont();
-            ImGui::EndPopup();
-        }
-        ImGui::PopStyleVar(2);
-        ImGui::PopStyleColor(3);
+        auto shown = question();
+        if (shown && shown->state == caliper_builder::SaveQuestion::State::naming) shown.reset();
+        if (const auto a = caliper_ui::draw_save_question(shown)) answer(*a);
     }
 
 private:
     enum class State { idle, checking, opening, asking, saving, copying, copied };
-    enum class Answer { none, save, dont_save, cancel };
+    using Answer = caliper_builder::SaveAnswer;
 
     void wait_for_workspace() {
         if (waiting_for_worker()) return;
@@ -357,7 +320,8 @@ private:
     }
 
     State state_ = State::idle;
-    Answer pending_ = Answer::none;
+    std::optional<Answer> pending_;
+    std::uint64_t serial_ = 0;   // of the last question
     std::uint64_t document_id_ = 0;
     std::string what_, name_, error_, keep_id_, original_id_;
     bool untitled_ = false;   // the open blueprint was never saved: Save asks for its name

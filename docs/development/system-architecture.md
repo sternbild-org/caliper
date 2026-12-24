@@ -120,7 +120,7 @@ Every state change of a workspace or of the app is a command. A command has a na
 
 One queue, `CommandQueue`, holds the commands in order, and one thread drains it. The drain thread is the frame thread, because that thread owns the window, ImGui and the GPU resources. A headless session drains the same queue without a window. A slow command checks its arguments on the drain thread, starts a job and returns. When the job ends, its result goes into the queue as a reply item, and the drain thread applies it. Thus no job changes the session, and the frame never skips it.
 
-The Builder canvas reads the open blueprint, history and panel data from the frame. A staged draft has its own page. The window and `page.snapshot` keep the displayed instrument until the draft passes its checks. When the draft and the displayed instrument match, the Builder uses the same page.
+The Builder canvas reads the open blueprint, history and panel data from the frame. A staged draft has its own page. Each window and `page.snapshot` keep the displayed instrument until the draft passes its checks. When the draft and the displayed instrument match, the Builder uses the same page.
 
 Inline chat requests a private preview page with the diff. The publication resolves its panels with the same rules as the displayed page. A read of this frame does not extend the idle period of the preview.
 

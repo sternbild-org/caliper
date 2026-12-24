@@ -318,7 +318,7 @@ class TorchAdapter:
         torch.save(out, buf)
         return buf.getvalue()
 
-    def restore(self, data: bytes, model, optimizer=None) -> dict:
+    def restore(self, data: bytes, model, optimizer=None, *, check=None) -> dict:
         """Load the bytes of [`state`][caliper._adapter.TorchAdapter.state] into ``model`` and
         ``optimizer``, and return the extra fields.
 
@@ -332,6 +332,8 @@ class TorchAdapter:
             data (bytes): The bytes of ``state``, for example the content of a checkpoint file.
             model (torch.nn.Module): The model, with the same parameter names and shapes.
             optimizer (torch.optim.Optimizer | None): The optimizer, or ``None``.
+            check (Callable[[dict], None] | None): Gets the extra fields before any state loads.
+                When it raises, the model and the optimizer stay as they are.
 
         Returns:
             dict: The extra fields that ``state`` was given.
@@ -347,6 +349,9 @@ class TorchAdapter:
             raise ValueError("the data is not a state of TorchAdapter.state")
         adapter_only = bool(got.pop(_ADAPTER_ONLY, False))
         model_state = got.pop(_MODEL)
+        opt = got.pop(_OPTIMIZER, None)
+        if check is not None:
+            check(got)
         if adapter_only:
             trainable_keys = {name for name, p in model.named_parameters() if p.requires_grad}
             if not isinstance(model_state, dict) or set(model_state.keys()) != trainable_keys:
@@ -357,7 +362,6 @@ class TorchAdapter:
                                    + ", ".join(incompatible.unexpected_keys))
         else:
             model.load_state_dict(model_state)
-        opt = got.pop(_OPTIMIZER, None)
         if optimizer is not None and opt is not None:
             optimizer.load_state_dict(opt)
         return got

@@ -129,7 +129,7 @@ void draw_hint(const std::string& label_in, const std::string& hint_in, const Im
 
 // The held mark in a panel's title strip, right aligned after the title: a wait dot, the step of the
 // frame that the panel keeps, and the current stage. A narrow strip drops the stage's counts first,
-// then the stage. Native callers can fit the full step separately when the mark has no room.
+// then the stage. The caller fits the full step separately when the mark has no room.
 bool draw_held_title_mark(ImDrawList* dl, const ImRect& header, const std::string& title, std::optional<std::int64_t> step,
                           const caliper::LoadStage& stage, const BlueprintLook& L) {
     const float s = L.text_scale, pad = std::round(8.0f * s), dot = std::round(3.0f * s);
@@ -145,8 +145,6 @@ bool draw_held_title_mark(ImDrawList* dl, const ImRect& header, const std::strin
                 break;
             }
         }
-        // Immediate titles clip the step. Deferred titles can recalculate the available width.
-        if (text.empty() && sliced_frames()) text = head;
     } else {
         const std::string desc = stage.description();
         for (const std::string& candidate : {desc, stage.label}) {
@@ -1673,11 +1671,12 @@ BlueprintPanelBands blueprint_panel_bands(const ImRect& rect, const BlueprintLoo
 }
 
 
+// The name of the panel at the left of its strip. `keep` is the width that the name leaves free at the right.
 float draw_panel_title(ImDrawList* dl, const ImRect& strip, const BlueprintLook& L, const std::string& title,
-                       bool preview = false) {
+                       bool preview = false, float keep = 0.0f) {
     const float s = L.text_scale, pad = std::round(8.0f * s);
     const float tag_w = preview ? preview_tag_width(L) + std::round(12.0f * s) : 0.0f;
-    const float avail = strip.GetWidth() - 2.0f * pad - tag_w;
+    const float avail = strip.GetWidth() - 2.0f * pad - tag_w - keep;
     const std::string visible = fit_text(L.ui, L.ui_size, title, avail);
     const ImVec2 ts = text_size(L.ui, L.ui_size, visible);
     if (!visible.empty())
@@ -1692,59 +1691,66 @@ float draw_panel_title(ImDrawList* dl, const ImRect& strip, const BlueprintLook&
     return end;
 }
 
+// The width of the step in a title, 0 for a title with no step, and null when `room` cannot show the whole step. A cut
+// step states another step ("step 4..." for step 400), thus a title shows its step whole or not at all.
+std::optional<float> whole_step_width(const BlueprintLook& L,
+                                      const std::optional<caliper_alive::PanelHeaderFreshness>& fresh, float room) {
+    if (!fresh || fresh->step_text.empty()) return 0.0f;
+    const float width = text_size(L.mono, L.mono_size, fresh->step_text).x;
+    return width <= room ? std::optional(width) : std::nullopt;
+}
+
+// The right part of a title: the step of the shown data, then the age of a late source and the info of the panel, which
+// give way before the step does. The caller has room for the step (whole_step_width).
 void draw_panel_header_info(ImDrawList* dl, const ImRect& rect, const BlueprintLook& L, std::string_view raw_info,
                             const std::optional<caliper_alive::PanelHeaderFreshness>& fresh) {
-    const float hh = rect.GetHeight();
-    const std::string clean_info = caliper_alive::sanitize_view_header_info(raw_info);
-    const float avail_w = rect.GetWidth();
-    if (fresh && !fresh->step_text.empty() && avail_w > 0.0f) {
-        std::string tail;
-        if (fresh->is_behind && !fresh->age_text.empty()) tail += " \xC2\xB7 " + fresh->age_text;
-        if (!clean_info.empty()) tail += " \xC2\xB7 " + clean_info;
-        const ImVec2 step_sz = text_size(L.mono, L.mono_size, fresh->step_text);
-        const ImU32 step_col = fresh->is_behind ? sternbild::col::primary_action : L.faint;
-        if (step_sz.x <= avail_w) {
-            const std::string fit_tail =
-                tail.empty() ? std::string() : fit_text(L.mono, L.mono_size, tail, avail_w - step_sz.x);
-            const ImVec2 tail_sz =
-                fit_tail.empty() ? ImVec2(0.0f, 0.0f) : text_size(L.mono, L.mono_size, fit_tail);
-            const float draw_x = rect.Max.x - (step_sz.x + tail_sz.x);
-            text_at(dl, L.mono, L.mono_size, ImVec2(draw_x, rect.Min.y + (hh - step_sz.y) * 0.5f),
-                    step_col, fresh->step_text);
-            if (!fit_tail.empty()) {
-                text_at(dl, L.mono, L.mono_size,
-                        ImVec2(draw_x + step_sz.x, rect.Min.y + (hh - tail_sz.y) * 0.5f), L.faint, fit_tail);
-            }
-        } else {
-            const std::string fit_step = fit_text(L.mono, L.mono_size, fresh->step_text, avail_w);
-            if (!fit_step.empty()) {
-                const ImVec2 is = text_size(L.mono, L.mono_size, fit_step);
-                text_at(dl, L.mono, L.mono_size, ImVec2(rect.Max.x - is.x, rect.Min.y + (hh - is.y) * 0.5f),
-                        step_col, fit_step);
-            }
-        }
-    } else if (!clean_info.empty()) {
-        const std::string info = fit_text(L.mono, L.mono_size, clean_info, avail_w);
-        if (!info.empty()) {
-            const ImVec2 is = text_size(L.mono, L.mono_size, info);
-            text_at(dl, L.mono, L.mono_size, ImVec2(rect.Max.x - is.x, rect.Min.y + (hh - is.y) * 0.5f),
-                    L.faint, info);
-        }
-    }
+    const auto put = [&](float x, ImU32 color, const std::string& text) {
+        const float height = text_size(L.mono, L.mono_size, text).y;
+        text_at(dl, L.mono, L.mono_size, ImVec2(x, rect.Min.y + (rect.GetHeight() - height) * 0.5f), color, text);
+    };
+    const auto width = [&](const std::string& text) { return text_size(L.mono, L.mono_size, text).x; };
+    const std::string separator = " \xC2\xB7 ";
+    const std::string step = fresh ? fresh->step_text : std::string();
+    std::string tail = caliper_alive::sanitize_view_header_info(raw_info);
+    if (!step.empty() && fresh->is_behind && !fresh->age_text.empty())
+        tail = fresh->age_text + (tail.empty() ? "" : separator + tail);
+    // The separator stays whole, because an ellipsis at the step would read as a cut step.
+    const float taken = step.empty() ? 0.0f : width(step) + width(separator);
+    tail = fit_text(L.mono, L.mono_size, tail, rect.GetWidth() - taken);
+    if (!step.empty() && !tail.empty()) tail = separator + tail;
+    const float tail_x = rect.Max.x - (tail.empty() ? 0.0f : width(tail));
+    if (!step.empty())
+        put(tail_x - width(step), fresh->is_behind ? sternbild::col::primary_action : L.faint, step);
+    if (!tail.empty()) put(tail_x, L.faint, tail);
+}
+
+// A title strip: the name at the left and the step with its text at the right. When they do not fit, the text after the
+// step gives way first, then the name, and then the step goes.
+void draw_title_strip(ImDrawList* dl, const ImRect& strip, const BlueprintLook& L, const std::string& title,
+                      std::string_view info, const std::optional<caliper_alive::PanelHeaderFreshness>& fresh,
+                      bool preview = false) {
+    const float pad = std::round(8.0f * L.text_scale), gap = 14.0f * L.text_scale;
+    const auto step = whole_step_width(L, fresh, strip.GetWidth() - 2.0f * pad);
+    const float end = draw_panel_title(dl, strip, L, title, preview, step.value_or(0.0f) > 0.0f ? *step + gap : 0.0f);
+    if (!step) return;
+    const float right = strip.Max.x - pad;
+    draw_panel_header_info(dl, ImRect(ImVec2(std::min(end + gap, right - *step), strip.Min.y), ImVec2(right, strip.Max.y)),
+                           L, info, fresh);
 }
 
 std::optional<std::int64_t> displayed_ui_step(const caliper_ui::UiPanelDrawOutput* output) {
     return output && (output->published || output->kept_last_good_frame) ? output->shown_step : std::nullopt;
 }
 
-[[maybe_unused]] std::optional<caliper_alive::PanelHeaderFreshness> displayed_ui_header(
+// The step of the frame that the piece shows, in each state of the cursor and of the run. The age of a late source comes
+// from the freshness records, when they have the same step.
+std::optional<caliper_alive::PanelHeaderFreshness> displayed_ui_header(
     std::string_view id, const caliper_ui::UiPanelDrawOutput* output) {
     const auto step = displayed_ui_step(output);
     if (!step) return std::nullopt;
-    const std::string text = "step " + std::to_string(*step);
+    auto shown = caliper_alive::panel_step_title(*step);
     auto fresh = caliper_alive::query_panel_header_freshness(id);
-    if (fresh && fresh->step_text == text) return fresh;
-    return caliper_alive::PanelHeaderFreshness{text, {}, false};
+    return fresh && fresh->step_text == shown.step_text ? fresh : shown;
 }
 
 void draw_ui_panel_header(ImDrawList* dl, const ImRect& strip, const BlueprintLook& L, const std::string& title,
@@ -1755,9 +1761,7 @@ void draw_ui_panel_header(ImDrawList* dl, const ImRect& strip, const BlueprintLo
         return;
     }
     dl->PushClipRect(strip.Min, strip.Max, true);
-    const float left = draw_panel_title(dl, strip, L, title) + 14.0f * L.text_scale;
-    const float right = strip.Max.x - std::round(8.0f * L.text_scale);
-    draw_panel_header_info(dl, ImRect(ImVec2(left, strip.Min.y), ImVec2(right, strip.Max.y)), L, info, fresh);
+    draw_title_strip(dl, strip, L, title, info, fresh);
     dl->PopClipRect();
 }
 
@@ -1820,7 +1824,7 @@ BlueprintPanelFrame draw_blueprint_panel(BlueprintPanelView& view, const ImRect&
         dl->AddRectFilled(ImVec2(rect.Min.x, f.header.Max.y - 1.0f), ImVec2(rect.Max.x, f.header.Max.y),
                           view.preview ? L.accent : L.rule_faint);
     }
-    // A notice and a preview keep their normal title. Other native UI
+    // A notice and a preview keep their normal title. Other UI
     // strips wait for the drawn output even when the early title would fill them.
     const PanelState& notice = view.data.notice.ready() ? view.command_notice : view.data.notice;
     f.header_has_notice = hh > 0.0f && view.data.state.ready() && !notice.ready();
@@ -1828,9 +1832,9 @@ BlueprintPanelFrame draw_blueprint_panel(BlueprintPanelView& view, const ImRect&
                            !f.header_has_notice && !view.preview;
     if (hh > 0.0f && !f.ui_header_deferred) {
         if (reserved) dl->PushClipRect(f.header_text.Min, f.header_text.Max, true);
-        const float left = draw_panel_title(dl, f.header_text, L, view.data.title, view.preview) + 14.0f * s;
-        const float right = f.header_text.Max.x - pad;
         if (f.header_has_notice) {
+            const float left = draw_panel_title(dl, f.header_text, L, view.data.title, view.preview) + 14.0f * s;
+            const float right = f.header_text.Max.x - pad;
             const std::string line = notice.label + "  " + notice.detail;
             f.notice = fit_text(L.mono, L.mono_size, line, right - left);
             if (!f.notice.empty()) {
@@ -1841,8 +1845,9 @@ BlueprintPanelFrame draw_blueprint_panel(BlueprintPanelView& view, const ImRect&
         } else if (view.data.state.ready()) {
             const auto fresh = view.live_header && !view.held_sources && !view.preview
                 ? caliper_alive::query_panel_header_freshness(view.data.id) : std::nullopt;
-            draw_panel_header_info(dl, ImRect(ImVec2(left, rect.Min.y), ImVec2(right, f.header.Max.y)),
-                                   L, view.data.info, fresh);
+            draw_title_strip(dl, f.header_text, L, view.data.title, view.data.info, fresh, view.preview);
+        } else {
+            draw_panel_title(dl, f.header_text, L, view.data.title, view.preview);
         }
         if (reserved) dl->PopClipRect();
     }
@@ -1966,9 +1971,17 @@ BlueprintPanelFrame draw_blueprint_panel(BlueprintPanelView& view, const ImRect&
 // ---- the runtime ------------------------------------------------------------------------
 
 bool blueprint_scene_event(const char* type, const std::string& panel_id, const std::string& scene,
-                      const std::string& detail, caliper_builder::Event* out) {
+                      const std::string& detail, const caliper_live_views::ProgramPaths& paths,
+                      caliper_builder::Event* out) {
     nlohmann::json fields = nlohmann::json::parse(detail, nullptr, false);
     if (!out || !fields.is_object()) return false;
+    const auto own_path = [&](nlohmann::json& item) {
+        if (item.is_object() && item.contains("entity") && item["entity"].is_string())
+            item["entity"] = caliper_live_views::blueprint_path(paths, item["entity"].get<std::string>());
+    };
+    own_path(fields);
+    if (fields.contains("entities") && fields["entities"].is_array())
+        for (nlohmann::json& item : fields["entities"]) own_path(item);
     caliper_builder::Event ev;
     ev.kind = std::strcmp(type, "pick") == 0 ? caliper_builder::EventKind::pick : caliper_builder::EventKind::select;
     ev.panel = panel_id;
@@ -3095,21 +3108,31 @@ BlueprintRuntime::BlueprintRuntime(BlueprintTextures& textures, bool live_pieces
         [this](const std::string& scene_panel_id) -> caliper_live_views::UiSceneHost::BorrowedScene {
             auto* view = scene_view_of(scene_panel_id);
             const auto& shown = blueprint_preview_ ? *blueprint_preview_ : *blueprint_;
+            caliper_live_views::ProgramPaths paths;
+            if (const auto* panel = shown.find_panel(scene_panel_id); view && panel && !own_scene(*panel)) {
+                const auto bound = panel->bind.find(blueprint::kSceneSlot);
+                paths = program_paths(*blueprint::live_scene_name(bound->second.bindings.front()));
+                const blueprint::SceneOptions& options = panel->options.scene;
+                caliper_live_views::set_scene_filter(*view, paths, options.include, options.exclude);
+            }
             if (const auto* frame = displayed_frame()) {
                 if (const auto* panel = caliper_builder::shown_panel(*frame, scene_panel_id)) {
                     const auto& sources = panel->wait() ? panel->wait()->sources : panel->data()->sources;
-                    return {view, ui_states_->active_program_host().host.feed(scene_panel_id), sources};
+                    return {view, ui_states_->active_program_host().host.feed(scene_panel_id), sources, paths};
                 }
             }
             const auto data = source_ ? source_->resolve(shown, scene_panel_id) : caliper_builder::PanelData{};
-            return {view, ui_states_->active_program_host().host.feed(scene_panel_id), data.sources};
+            return {view, ui_states_->active_program_host().host.feed(scene_panel_id), data.sources, paths};
         };
     ui_states_->resolve_borrowed_scene = resolve_borrowed_scene;
     ui_states_->scene_host.set_panel_scene_resolver(std::move(resolve_borrowed_scene));
     ui_states_->scene_host.set_live_scene_resolver(
-        [this](const std::string& live_name) -> caliper_live_views::SceneView* {
+        [this](const std::string& live_name) -> caliper_live_views::UiSceneHost::BorrowedScene {
             CaliperCore* core = core_ ? core_() : nullptr;
-            return core ? caliper_live_views::scene_view(core, live_name.c_str()) : nullptr;
+            auto* view = core ? caliper_live_views::scene_view(core, live_name.c_str()) : nullptr;
+            auto paths = program_paths(live_name);
+            if (view) caliper_live_views::set_scene_filter(*view, paths, {}, {});
+            return {view, nullptr, {}, std::move(paths)};
         });
     ui_states_->scene_host.set_before_draw_hook([this]() {
         give_program_cursor(ui_states_->active_program_host(), history_, displayed_frame());
@@ -3315,6 +3338,14 @@ const caliper_builder::PageFrame* BlueprintRuntime::displayed_frame() const {
     return page_matches_ ? page_frame_.get() : nullptr;
 }
 
+caliper_live_views::ProgramPaths BlueprintRuntime::program_paths(const std::string& scene) const {
+    // Also for a viewer that has its own step and values (local_input_): the script runs the same programs.
+    const auto* frame = blueprint_preview_ ? preview_frame_.get() : page_matches_ ? page_frame_.get() : nullptr;
+    if (!frame) return {};
+    const auto paths = frame->program_entities.find(scene);
+    return paths == frame->program_entities.end() ? caliper_live_views::ProgramPaths{} : paths->second;
+}
+
 std::string BlueprintRuntime::run_attachment() const {
     if (const auto* frame = displayed_frame()) return frame->run_attachment;
     return run_ ? run_->control_session() : std::string{};
@@ -3420,9 +3451,10 @@ void BlueprintRuntime::bind_scene(Entry& e) {
             }
         }
         caliper_live_views::SceneRectOptions so = o;
-        auto sink = [this, &panel, &scene](const char* type, const std::string& detail) {
+        so.program_paths = program_paths(scene);
+        auto sink = [this, &panel, &scene, &so](const char* type, const std::string& detail) {
             caliper_builder::Event ev;
-            if (blueprint_scene_event(type, panel, scene, detail, &ev)) scene_input(ev);
+            if (blueprint_scene_event(type, panel, scene, detail, so.program_paths, &ev)) scene_input(ev);
         };
         return caliper_live_views::draw_scene_in_rect(core, scene, id.c_str(), content.Min, content.GetSize(), so,
                                                       panel_state, sink) == caliper_live_views::SceneRectResult::drawn;
@@ -3464,7 +3496,7 @@ void BlueprintRuntime::bind_entity_scene(Entry& e) {
         const std::string id = "##blueprint.entities." + panel;
         auto sink = [this, &panel, &ep](const char* type, const std::string& detail) {
             caliper_builder::Event ev;
-            if (!blueprint_scene_event(type, panel, "", detail, &ev)) return;
+            if (!blueprint_scene_event(type, panel, "", detail, {}, &ev)) return;
             const bool pick = ev.kind == caliper_builder::EventKind::pick;
             const bool cleared = ev.kind == caliper_builder::EventKind::select &&
                                  ev.fields.value("entities", nlohmann::json::array()).empty();
@@ -4052,6 +4084,11 @@ const PreparedPanel* BlueprintRuntime::prepared(const std::string& panel_id) con
     return it == entries_.end() || it->second.stale ? nullptr : &it->second.view.data;
 }
 
+std::optional<std::int64_t> BlueprintRuntime::data_step(const std::string& panel_id) const {
+    const auto it = entries_.find(panel_id);
+    return it == entries_.end() || it->second.view.held_sources ? std::nullopt : it->second.view.source_gate.step;
+}
+
 const caliper_ui::UiPanelHost* BlueprintRuntime::ui_panel_host(const std::string& panel_id) const {
     const auto it = ui_states_->hosts.find(panel_id);
     return it == ui_states_->hosts.end() ? nullptr : it->second.get();
@@ -4250,7 +4287,7 @@ void BlueprintRuntime::flush_ui_state_writes() {
 }
 
 void BlueprintRuntime::draw_tabs(const BlueprintLayoutTabs& t, const BlueprintLook& L,
-                                 [[maybe_unused]] const std::set<std::string>& drawn_native_pieces) {
+                                 const std::set<std::string>& drawn_pieces) {
     ImDrawList* dl = ImGui::GetWindowDrawList();
     const ImVec2 a(t.bar.x, t.bar.y), b(t.bar.right(), t.bar.bottom());
     dl->AddRectFilled(a, b, L.ground);
@@ -4299,54 +4336,20 @@ void BlueprintRuntime::draw_tabs(const BlueprintLayoutTabs& t, const BlueprintLo
             left += preview_tag_width(L) + 14.0f * s;
         }
         if (!e->view.data.state.ready()) break;
-        const std::string clean_info = caliper_alive::sanitize_view_header_info(e->view.data.info);
         std::optional<caliper_alive::PanelHeaderFreshness> fresh;
         const auto* frame = displayed_frame();
-        if ((frame ? frame->cursor.live : history_ && history_->frame_cursor().live) &&
-            !blueprint_preview_ && pv == previews_.end()) {
-            if (!sliced_frames() && ui_states_->live && e->view.data.primitive == blueprint::Primitive::ui) {
+        if (!blueprint_preview_ && pv == previews_.end()) {
+            if (ui_states_->live && e->view.data.primitive == blueprint::Primitive::ui) {
                 const auto output = ui_states_->outputs.find(lp.id);
-                if (drawn_native_pieces.count(lp.id) && output != ui_states_->outputs.end())
+                if (drawn_pieces.count(lp.id) && output != ui_states_->outputs.end())
                     fresh = displayed_ui_header(lp.id, &output->second);
-            } else
-            if (!e->view.held_sources)
+            } else if ((frame ? frame->cursor.live : history_ && history_->frame_cursor().live) && !e->view.held_sources)
                 fresh = caliper_alive::query_panel_header_freshness(e->view.data.id);
         }
+        // The names of the tabs are controls, thus they keep their width, and the step goes when the rest has no room.
         const float right = b.x - std::round(8.0f * s);
-        const float avail_w = right - left;
-        if (fresh && !fresh->step_text.empty() && avail_w > 0.0f) {
-            std::string tail;
-            if (fresh->is_behind && !fresh->age_text.empty()) tail += " \xC2\xB7 " + fresh->age_text;
-            if (!clean_info.empty()) tail += " \xC2\xB7 " + clean_info;
-            const ImVec2 step_sz = text_size(L.mono, L.mono_size, fresh->step_text);
-            const ImU32 step_col = fresh->is_behind ? sternbild::col::primary_action : L.faint;
-            if (step_sz.x <= avail_w) {
-                const std::string fit_tail =
-                    tail.empty() ? std::string() : fit_text(L.mono, L.mono_size, tail, avail_w - step_sz.x);
-                const ImVec2 tail_sz =
-                    fit_tail.empty() ? ImVec2(0.0f, 0.0f) : text_size(L.mono, L.mono_size, fit_tail);
-                const float draw_x = right - (step_sz.x + tail_sz.x);
-                text_at(dl, L.mono, L.mono_size, ImVec2(draw_x, a.y + (t.bar.h - step_sz.y) * 0.5f),
-                        step_col, fresh->step_text);
-                if (!fit_tail.empty()) {
-                    text_at(dl, L.mono, L.mono_size,
-                            ImVec2(draw_x + step_sz.x, a.y + (t.bar.h - tail_sz.y) * 0.5f), L.faint, fit_tail);
-                }
-            } else {
-                const std::string fit_step = fit_text(L.mono, L.mono_size, fresh->step_text, avail_w);
-                if (!fit_step.empty()) {
-                    const ImVec2 is = text_size(L.mono, L.mono_size, fit_step);
-                    text_at(dl, L.mono, L.mono_size, ImVec2(right - is.x, a.y + (t.bar.h - is.y) * 0.5f),
-                            step_col, fit_step);
-                }
-            }
-            break;
-        }
-        if (clean_info.empty()) break;
-        const std::string info = fit_text(L.mono, L.mono_size, clean_info, avail_w);
-        if (info.empty()) break;
-        const ImVec2 is = text_size(L.mono, L.mono_size, info);
-        text_at(dl, L.mono, L.mono_size, ImVec2(right - is.x, a.y + (t.bar.h - is.y) * 0.5f), L.faint, info);
+        if (whole_step_width(L, fresh, right - left))
+            draw_panel_header_info(dl, ImRect(ImVec2(left, a.y), ImVec2(right, b.y)), L, e->view.data.info, fresh);
         break;
     }
 }
@@ -4543,9 +4546,8 @@ void BlueprintRuntime::draw(const ImRect& area, const BlueprintLook& L) {
         tick_transport(instruments, ImGui::GetIO().DeltaTime);
     }
     give_program_cursor(ui_states_->active_program_host(), history_, displayed_frame());
-    const auto root = layout_override_ ? *layout_override_ : caliper_builder::effective_layout(shown);
+    const auto root = caliper_builder::effective_layout(shown);
     if (!root) {
-        if (layout_override_) layout_ = {};
         open_page();   // no data panel draws
         dl->AddRectFilled(area.Min, area.Max, L.ground);
         if (empty_hint_.empty()) draw_state({PanelStateKind::empty, "No panels", shown.instrument.title.value_or("")}, area, L);
@@ -4603,12 +4605,11 @@ void BlueprintRuntime::draw(const ImRect& area, const BlueprintLook& L) {
         }) : 0;
 
     std::vector<std::string> live_compiles;
-    std::set<std::string> drawn_native_pieces;
+    std::set<std::string> drawn_pieces;
     struct DeferredUiInfo {
         ImDrawList* list;
         ImRect strip, clip;
         std::string panel, title, info;
-        bool live;
     };
     std::vector<DeferredUiInfo> deferred_ui_info;
     auto panel_uses_live_source = [&](const blueprint::Panel& p) -> bool {
@@ -4720,6 +4721,8 @@ void BlueprintRuntime::draw(const ImRect& area, const BlueprintLook& L) {
             &prior_implicit_hovers, instruments.frame ? page_frame_ : nullptr, window_states(),
             instruments.window_cursor());
         input.can_evaluate = ui_states_->can_evaluate;
+        const auto* frame = displayed_frame();
+        input.app_evaluates = !input.can_evaluate && frame && frame->app_evaluates;
         input.run_state = ui_states_->run_state;
         input.run = displayed_run;
         input.held_mark_in_chrome = title_strip;
@@ -5134,14 +5137,13 @@ void BlueprintRuntime::draw(const ImRect& area, const BlueprintLook& L) {
             e.view.instruments = e.view.published ? nullptr : &instruments;
             e.view.live_header = !blueprint_preview_ && (e.view.published ? e.view.published->frame.cursor.live :
                                                          history_ && history_->frame_cursor().live);
-            e.view.defer_ui_header = !sliced_frames() && e.view.data.primitive == blueprint::Primitive::ui;
+            e.view.defer_ui_header = e.view.data.primitive == blueprint::Primitive::ui;
             if (e.view.data.primitive == blueprint::Primitive::ui) {
                 e.view.ui = [this, &shown, &instruments,
 #if CALIPER_WITH_BUILDER
                              pen, linked, &placements, &pad_last,
 #endif
-                             &drawn_native_pieces,
-                             panel_id = lp.id, panel_preview = e.view.preview, &ui_data = e.view.data.ui,
+                             &drawn_pieces, panel_id = lp.id, panel_preview = e.view.preview, &ui_data = e.view.data.ui,
                              title_strip = e.view.show_title, out_changed, out_cursor_changed, &live_display_budget,
                              &ui_panel_cache_key, &make_panel_ui_frame_input, &apply_panel_output, &live_compiles](
                                 const ImRect& content, const BlueprintLook& look) -> bool {
@@ -5352,7 +5354,7 @@ void BlueprintRuntime::draw(const ImRect& area, const BlueprintLook& L) {
                     apply_panel_output(panel_id, prog->id, ui_data, input, out, panel_preview,
                                        out_changed, out_cursor_changed);
                     ui_states_->outputs[panel_id] = std::move(out);
-                    if (!sliced_frames()) drawn_native_pieces.insert(panel_id);
+                    drawn_pieces.insert(panel_id);
                     return true;
                 };
             }
@@ -5388,19 +5390,14 @@ void BlueprintRuntime::draw(const ImRect& area, const BlueprintLook& L) {
                 auto* list = ImGui::GetWindowDrawList();
                 if (ui_states_->live) {
                     deferred_ui_info.push_back({list, f.header_text, ImGui::GetCurrentWindow()->ClipRect,
-                                                lp.id, e.view.data.title, e.view.data.info, e.view.live_header});
+                                                lp.id, e.view.data.title, e.view.data.info});
                 } else {
-                    const auto* output = drawn_native_pieces.count(lp.id) ? &ui_states_->outputs.at(lp.id) : nullptr;
+                    const auto* output = drawn_pieces.count(lp.id) ? &ui_states_->outputs.at(lp.id) : nullptr;
                     const auto fresh = e.view.live_header && !e.view.held_sources
                         ? caliper_alive::query_panel_header_freshness(lp.id) : std::nullopt;
                     draw_ui_panel_header(list, f.header_text, L, e.view.data.title, e.view.data.info, output, fresh);
                 }
             }
-            if (sliced_frames() && e.view.data.primitive == blueprint::Primitive::ui &&
-                f.header.GetHeight() > 0.0f && !f.header_has_notice)
-                if (const auto uo = ui_panel_output(lp.id); uo && uo->held_mark && !uo->running)
-                    draw_held_title_mark(ImGui::GetWindowDrawList(), f.header_text, e.view.data.title,
-                                         displayed_ui_step(&*uo), uo->held_stage, L);
             if (stock) ui_states_->scene_host.set_key_spaces(nullptr);
             e.view.key_spaces = nullptr;
             e.view.scene_provider = nullptr;
@@ -5876,14 +5873,14 @@ void BlueprintRuntime::draw(const ImRect& area, const BlueprintLook& L) {
 
     for (const auto& header : deferred_ui_info) {
         const auto it = ui_states_->outputs.find(header.panel);
-        const auto* output = drawn_native_pieces.count(header.panel) && it != ui_states_->outputs.end()
+        const auto* output = drawn_pieces.count(header.panel) && it != ui_states_->outputs.end()
             ? &it->second : nullptr;
         header.list->PushClipRect(header.clip.Min, header.clip.Max);
-        const auto fresh = header.live ? displayed_ui_header(header.panel, output) : std::nullopt;
+        const auto fresh = blueprint_preview_ ? std::nullopt : displayed_ui_header(header.panel, output);
         draw_ui_panel_header(header.list, header.strip, L, header.title, header.info, output, fresh);
         header.list->PopClipRect();
     }
-    for (const auto& t : layout_.tabs) draw_tabs(t, L, drawn_native_pieces);
+    for (const auto& t : layout_.tabs) draw_tabs(t, L, drawn_pieces);
 
     // Pass 2: draw all non-UI panels (and controls when not already drawn in Pass 0)
     // with updated values, cursor, and resolved data.

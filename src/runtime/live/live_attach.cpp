@@ -24,6 +24,11 @@ constexpr uint64_t kStatsNs = 1000ull * 1000 * 1000;    // fps / latency over th
 
 // ---- row text ------------------------------------------------------------------
 
+std::string stream_run(const std::string& link, const std::string& session) {
+    const auto address = link.substr(0, link.find('?'));
+    return session.empty() ? address : address + "?session=" + session;
+}
+
 std::string state_text(const SessionEntry& e) {
     if (!e.stream_url.empty()) return "stream";   // caliper.serve(), listed while its server listens
     switch (session_state(e)) {

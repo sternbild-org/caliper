@@ -4,6 +4,7 @@ import {
   rng, settled, snapshot, tensorSlot, type Json, type MockApp,
 } from './blueprint-mock.js';
 import { DELTA_E_JND, deltaEab } from './color.js';
+import { inUnits } from './page-units.js';
 import { CATEGORICAL, HOUSE_PIGMENTS, TOKENS } from '../../sdk/js/colors/palette.gen.js';
 
 test.beforeEach(({}, info) => test.skip(info.project.name !== 'swiftshader', 'the production page uses the software WebGPU adapter here'));
@@ -75,14 +76,16 @@ test('the dashboard fills the instrument area above its read-only control row', 
   const { app, s } = await open(page);
   const [x, y, w, h] = s.page.area;
   const control = s.page.controls.ablate;
-  expect(control).toMatchObject({
+  const { area, controls, panels } = inUnits(s.page);
+  const [right, bottom] = [Math.round(area[0] + area[2]), Math.round(area[1] + area[3])];
+  expect(controls.ablate).toMatchObject({
     kind: 'button', text: 'Ablate Filter conv1#3', enabled: false,
     why: 'Caliper Web only reads: use Caliper App to change this control.',
-    rect: { x, y: y + h - 30, w, h: 30 },
+    rect: { x: area[0], y: bottom - 30, w: right - area[0], h: 30 },
   });
   for (const id of ['samples', 'acc_curve']) {
-    const rect = s.page.panels[id].rect;
-    expect(rect.y + rect.h + 1).toBe(control.rect.y);
+    const { rect } = panels[id];
+    expect(rect.y + rect.h + 1).toBe(controls.ablate.rect.y);
   }
   const px = await canvasPixels(page);
   expect(px.at(x + Math.round(w * 0.75), y + Math.round(h * 0.7)).slice(0, 3)).toEqual([...TOKENS.ground]);
@@ -112,18 +115,18 @@ test('the chart draws the eight named series and the next palette color goes to 
 });
 
 test('a saved dashboard distinguishes Not Open from an offline source', async ({ page }) => {
-  let openInApp = false;
+  let displayed = false;
   const instrument = 'mnist_dashboard';
   const offline = panelData('class_scores', 'series', [], { error: {
     code: 'resolve.unavailable', message: 'The live source live:probe.logits is not attached.', where: 'digit_0',
   } });
   const panels = mnistPanels().map((panel) => panel.panel === 'class_scores' ? offline : panel);
   const app: MockApp = { snapshots: { [instrument]: (args) => {
-    const frameVersion = openInApp ? 'f2' : 'f1';
+    const frameVersion = displayed ? 'f2' : 'f1';
     return snapshot(instrument, MNIST_DASHBOARD, {
       ...(args.known_blueprint === 'b1' ? { blueprint: undefined } : {}),
-      open_in_app: openInApp, frame_version: frameVersion,
-      frame: args.known_frame === frameVersion && openInApp ? undefined : { panels },
+      displayed, frame_version: frameVersion,
+      frame: args.known_frame === frameVersion && displayed ? undefined : { panels },
     });
   } }, requests: [] };
   await mockApp(page, app);
@@ -139,7 +142,8 @@ test('a saved dashboard distinguishes Not Open from an offline source', async ({
   const right = left + width;
   expect(bottom).toBeGreaterThan(top);
   const pixels = await canvasPixels(page);
-  expect(pixels.at(Math.floor(right) - 1, Math.floor((top + bottom) / 2)).slice(0, 3)).toEqual([...TOKENS.plate]);
+  // A window of Dear ImGui has a whole number of units, thus a part of a unit can stay free at the right edge.
+  expect(pixels.at(Math.floor(right - before.page.unit) - 1, Math.floor((top + bottom) / 2)).slice(0, 3)).toEqual([...TOKENS.plate]);
 
   // ImGui blends glyph coverage over the plate. Measure the visible ink in fully covered pixel equivalents.
   const [plateRed, plateGreen, plateBlue] = TOKENS.plate;
@@ -158,7 +162,7 @@ test('a saved dashboard distinguishes Not Open from an offline source', async ({
   // This strip holds the banner. Its text has more than 50 letters and each letter covers at least one pixel.
   expect(inkCoverage).toBeGreaterThan(50);
 
-  openInApp = true;
+  displayed = true;
   await expect.poll(state).toBe('Source offline');
   const after = await pageState(page);
   expect(after.notOpen).toBe(false);

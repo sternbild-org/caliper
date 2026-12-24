@@ -115,6 +115,12 @@ type = "text"
 default = "probs"
 choices = ["probs", "logits"]
 
+[[state]]
+id = "observed_steps"
+title = "Observed Probe Steps"
+type = "list"
+default = []
+
 [[panel]]
 id = "class_projection"
 primitive = "ui"
@@ -143,7 +149,7 @@ bind = "run:pause"
 [[program]]
 id = "class_axes_ui"
 title = "Class-Axis Projection UI"
-piece = { from = "workspace", hash = "sha256:57de7051135a32950ba3a6aecef29dcd388a4b5757d0b4fc12dbaea831356b99", name = "mnist_class_axes", version = 8 }
+piece = { from = "workspace", hash = "sha256:780e23fd504c1de2790962549c9dbb7076133ad09ca5883e043ee602fb726c3f", name = "mnist_class_axes", version = 9 }
 panel = "class_projection"
 
 [[program]]

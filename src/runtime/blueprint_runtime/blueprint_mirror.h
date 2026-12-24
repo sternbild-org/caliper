@@ -64,7 +64,7 @@ public:
     const caliper_builder::FrameSnapshot& frame_snapshot() const { return frame_; }
     const std::string& instrument() const { return instrument_; }
     const std::string& workspace_generation() const { return workspace_generation_; }
-    bool open_in_app() const { return open_in_app_; }
+    bool displayed() const { return displayed_; }
     // The versions that the next request names as known_blueprint and known_frame.
     const std::string& blueprint_version() const { return blueprint_version_; }
     const std::string& frame_version() const { return frame_version_; }
@@ -79,6 +79,8 @@ public:
     const std::string& load_state() const { return load_state_; }
     const std::string& load_reason() const { return load_reason_; }
     const std::optional<caliper::LoadUnits>& load_shaders() const { return load_shaders_; }
+    // The run bar of the app window (PageFrame::readout).
+    const std::optional<caliper_builder::RunReadout>& readout() const { return readout_; }
 
     BlueprintPanelSource& panels();
     caliper_builder::ValueStore& values() { return values_; }
@@ -104,7 +106,7 @@ private:
     caliper_builder::FrameSnapshot frame_;
     std::optional<caliper_builder::blueprint::Blueprint> blueprint_;
     std::string instrument_, workspace_generation_;
-    bool open_in_app_ = false;
+    bool displayed_ = false;
     std::string blueprint_version_, frame_version_;
     std::uint64_t document_id_ = 0;
     caliper_builder::ValueStore values_;
@@ -112,6 +114,7 @@ private:
     std::map<std::string, caliper_builder::SnapshotNotice> notices_;
     std::string load_state_, load_reason_;
     std::optional<caliper::LoadUnits> load_shaders_;
+    std::optional<caliper_builder::RunReadout> readout_;
     std::map<caliper_builder::InputKey, std::uint64_t> applied_versions_;
     std::set<caliper_builder::InputKey> local_;
 };

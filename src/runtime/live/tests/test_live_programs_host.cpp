@@ -17,6 +17,7 @@
 #include <core/session/program_host.h>
 
 #include "../../../../tests/support/gfx/example_pieces.h"
+#include "../../../../tests/support/program_link.h"
 
 #include <memory>
 #include <string>
@@ -25,25 +26,6 @@
 namespace {
 
 namespace cb = caliper_builder;
-
-struct Link final : caliper_live::ProgramLink {
-    uint32_t next = 1;
-    std::vector<caliper_net::wire::Program> sent;
-    std::vector<caliper_live::ProgramAnswer> answers;
-    bool attached = true;
-    bool ready() override { return attached; }
-    uint64_t epoch() override { return 1; }
-    uint32_t send(caliper_net::wire::Program m) override {
-        m.request_id = next++;
-        sent.push_back(std::move(m));
-        return sent.back().request_id;
-    }
-    std::vector<caliper_live::ProgramAnswer> take() override {
-        std::vector<caliper_live::ProgramAnswer> out;
-        out.swap(answers);
-        return out;
-    }
-};
 
 cb::blueprint::Program pixels(const std::string& id) {
     cb::blueprint::Program p;
@@ -130,7 +112,7 @@ TEST_CASE("live/programs: UI-only pins skip script dispatch and retain pin valid
     add(mixed);
 
     caliper_live::AppProgramHost host;
-    host.reconcile(blueprint);
+    show_instrument(host, blueprint);
     cb::CommandInvocation invocation;
     invocation.name = "program.status";
     const auto* descriptor = cb::find_command_descriptor(invocation.name);
@@ -149,10 +131,10 @@ TEST_CASE("live/programs: UI-only pins skip script dispatch and retain pin valid
     CHECK(host.status()[1].id == "mixed_gpu_ui");
 
     blueprint.provenance.foreign = true;
-    host.reconcile(blueprint);
+    show_instrument(host, blueprint);
     CHECK(inspect()[0]["state"] == "review");
     blueprint.programs[0].piece->hash.clear();
-    host.reconcile(blueprint);
+    show_instrument(host, blueprint);
     CHECK(inspect()[0]["error"]["code"] == "blueprint.missing_key");
 }
 
@@ -162,8 +144,8 @@ TEST_CASE("live/programs: a detached run cannot leave a derive error on restored
     const auto wanted = caliper_live::AppProgramHost::wanted_program(blueprint, blueprint.programs[0]);
     caliper_live::AppProgramHost host;
     cb::EventRing ring;
-    Link link;
-    host.reconcile(blueprint);
+    RecordingProgramLink link;
+    show_instrument(host, blueprint);
     host.pump(link, &ring);
     link.answers.push_back(answer({script_item(wanted, "refused", "program.unknown_input")}));
     host.pump(link, &ring);
@@ -174,7 +156,7 @@ TEST_CASE("live/programs: a detached run cannot leave a derive error on restored
     // Fine-Tune lacks the capture's inputs. Its error ends with that stream.
     link.attached = false;
     host.pump(link, &ring);
-    host.reconcile(blueprint);
+    show_instrument(host, blueprint);
     const auto status = host.status();
     REQUIRE(status.size() == 1);
     CHECK(status[0].host == "none");
@@ -190,8 +172,8 @@ TEST_CASE("live/programs: program.status carries the script's cadence, and over_
     const auto image = caliper_live::AppProgramHost::wanted_program(blueprint, blueprint.programs[1]);
     caliper_live::AppProgramHost host;
     cb::EventRing ring;
-    Link link;
-    host.reconcile(blueprint);
+    RecordingProgramLink link;
+    show_instrument(host, blueprint);
     host.pump(link, &ring);
     REQUIRE(link.sent.size() == 2);
 
@@ -276,8 +258,8 @@ TEST_CASE("live/programs: a params change sends only values, and a value outside
     const auto wanted = caliper_live::AppProgramHost::wanted_program(blueprint, blueprint.programs[0]);
     caliper_live::AppProgramHost host;
     cb::EventRing ring;
-    Link link;
-    host.reconcile(blueprint);
+    RecordingProgramLink link;
+    show_instrument(host, blueprint);
     host.pump(link, &ring);
     REQUIRE(link.sent.size() == 1);
     CHECK(link.sent[0].op == CALIPER_NET_PROGRAM_SET);
@@ -361,7 +343,7 @@ TEST_CASE("live/programs: only a resource that the pinned piece publishes, in it
     instance.bind = {{"attn0", "live:0.attn"}, {"attn1", "live:1.attn"}};
     blueprint.programs = {instance};
     caliper_live::AppProgramHost host;
-    host.reconcile(blueprint);
+    show_instrument(host, blueprint);
     cb::StepHistory history;
     history.configure(blueprint);
     auto resource = [](const std::string& program, const std::string& name, uint32_t count, uint32_t stride,
@@ -401,7 +383,7 @@ TEST_CASE("live/programs: only a resource that the pinned piece publishes, in it
     // resources survive page changes, and still share the history budget.
     history.retain_programs(blueprint.programs);
     host.set_capture_blueprint(blueprint);
-    host.reconcile({});
+    show_instrument(host, {});
     history.configure({});
     for (int step = 11; step <= 51; ++step) {
         link.incoming = {resource("tower", "heads", 8, 4, step)};
@@ -459,7 +441,7 @@ TEST_CASE("live/programs: a texture's version reaches the history with its forma
     instance.bind = {{"attn0", "live:0.attn"}, {"attn1", "live:1.attn"}};
     blueprint.programs = {instance};
     caliper_live::AppProgramHost host;
-    host.reconcile(blueprint);
+    show_instrument(host, blueprint);
     cb::StepHistory history;
     history.configure(blueprint);
     auto texture = [](uint32_t w, uint32_t h, uint32_t words, const char* format, int64_t step) {
@@ -521,7 +503,7 @@ TEST_CASE("live/programs: a texture's version reaches the history with its forma
 // review, without an error and without an event.
 TEST_CASE("live/programs: a foreign blueprint's programs and pieces wait for a review of their hash before they go out") {
     struct PieceLink final : caliper_live::ProgramLink {
-        Link inner;
+        RecordingProgramLink inner;
         bool ready() override { return true; }
         uint64_t epoch() override { return 1; }
         uint32_t send(caliper_net::wire::Program m) override { return inner.send(std::move(m)); }
@@ -550,7 +532,7 @@ TEST_CASE("live/programs: a foreign blueprint's programs and pieces wait for a r
     caliper_live::AppProgramHost host;
     cb::EventRing ring;
     PieceLink link;
-    host.reconcile(blueprint);
+    show_instrument(host, blueprint);
     host.pump(link, &ring);
     CHECK(link.inner.sent.empty());
     auto st = host.status();
@@ -566,14 +548,14 @@ TEST_CASE("live/programs: a foreign blueprint's programs and pieces wait for a r
     // A review of another hash for the target does not count.
     blueprint.provenance.reviewed = {{"program:heat", std::string(64, '0')},
                                 {"program:field", cb::programs::sha256_hex(blueprint.programs[0].wgsl)}};
-    host.reconcile(blueprint);
+    show_instrument(host, blueprint);
     host.pump(link, &ring);
     CHECK(link.inner.sent.empty());
 
     // The reviewed hashes let both go out: the source's for heat, the piece's for the instance.
     blueprint.provenance.reviewed = {{"program:heat", cb::programs::sha256_hex(blueprint.programs[0].wgsl)},
                                 {"program:field", field_hash.substr(field_hash.find(':') + 1)}};
-    host.reconcile(blueprint);
+    show_instrument(host, blueprint);
     host.pump(link, &ring);
     REQUIRE(link.inner.sent.size() == 2);
     CHECK(link.inner.sent[0].id == "heat");
@@ -584,7 +566,7 @@ TEST_CASE("live/programs: a foreign blueprint's programs and pieces wait for a r
 
     // A changed source of a reviewed program waits again, and the script removes the old one.
     blueprint.programs[0].wgsl += "\n// changed";
-    host.reconcile(blueprint);
+    show_instrument(host, blueprint);
     host.pump(link, &ring);
     CHECK(host.status()[0].state == "review");
     CHECK(link.inner.sent.back().op == CALIPER_NET_PROGRAM_REMOVE);
@@ -598,7 +580,7 @@ TEST_CASE("live/programs: a foreign blueprint's programs and pieces wait for a r
 // out.
 TEST_CASE("live/programs: a pin without a hash is a missing key, not a hash mismatch") {
     struct PieceLink final : caliper_live::ProgramLink {
-        Link inner;
+        RecordingProgramLink inner;
         bool ready() override { return true; }
         uint64_t epoch() override { return 1; }
         uint32_t send(caliper_net::wire::Program m) override { return inner.send(std::move(m)); }
@@ -623,7 +605,7 @@ TEST_CASE("live/programs: a pin without a hash is a missing key, not a hash mism
     caliper_live::AppProgramHost host;
     cb::EventRing ring;
     PieceLink link;
-    host.reconcile(blueprint);
+    show_instrument(host, blueprint);
     host.pump(link, &ring);
     CHECK(link.inner.sent.empty());
     auto st = host.status();
@@ -634,7 +616,7 @@ TEST_CASE("live/programs: a pin without a hash is a missing key, not a hash mism
     CHECK(st[0].error->message.find("no hash") != std::string::npos);
 
     blueprint.programs[0].piece->hash = field.hash;
-    host.reconcile(blueprint);
+    show_instrument(host, blueprint);
     host.pump(link, &ring);
     REQUIRE(link.inner.sent.size() == 1);
     CHECK(link.inner.sent[0].id == "field");

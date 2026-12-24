@@ -49,6 +49,12 @@ A variable that a reference, a control or a pick uses cannot be removed. The var
 
 `cursor_set` moves the cursor to a step, follows the newest step, or plays. A step outside the kept steps goes to the nearest kept step, and the answer gives the step that the cursor took. `cursor_step` moves the cursor over a number of kept steps, forward or back. A held cursor changes `panel_data`: its `data.cursor` states the step or the window, and the version changes. [Step Cursor Commands](../reference/mcp-commands.md#step-cursor-commands) lists the arguments.
 
+## Instrument of a Command
+
+The state, selection, control and cursor commands act on the open blueprint. Each one accepts the ID of a saved instrument in `instrument` and then acts on that instrument. A browser window can show it while Caliper App shows another one. The IDs of panels, controls and states are unique only inside one instrument, thus the events of these commands name their instrument too.
+
+When no window shows the named instrument, the state, control and selection commands change the values that Caliper keeps for it, and the next window that opens it shows them. The cursor is one step for the session. A cursor command with `instrument` uses the kept steps of that instrument, and each window shows the cursor inside its own kept steps. An unknown ID gives `instrument.not_found`.
+
 ## Annotation Commands
 
 The annotation is a table with an `id`, a `kind` and the keys of that [kind](../builder/annotations.md#annotation-table). `annotation_set` creates it or replaces the annotation with the same id, and `annotation_remove` removes it. [Annotation Commands](../reference/mcp-commands.md#annotation-commands) lists the arguments.

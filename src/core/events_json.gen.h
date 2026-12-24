@@ -8,14 +8,14 @@ namespace caliper_builder {
 
 inline const std::vector<const char*>& event_keys(EventKind kind) {
     static const std::vector<const char*> keys[] = {
-        {"entity", "primitive", "index", "row_id", "position", "pixel", "fields", "program", "item", "annotation"},
-        {"entities", "truncated"},
-        {"control", "bind", "value", "key"},
+        {"entity", "primitive", "index", "row_id", "position", "pixel", "fields", "program", "item", "annotation", "instrument"},
+        {"entities", "truncated", "instrument"},
+        {"control", "bind", "value", "key", "instrument"},
         {"change", "state", "step", "name", "value", "status", "text", "attached", "script", "run", "parent", "exit_code", "end", "error", "point", "op"},
         {"command", "event", "instrument"},
         {"approval", "command", "state", "target", "reason", "replacement"},
-        {"program", "change", "host", "half", "pass", "code", "message", "line", "column"},
-        {"state", "value", "previous", "writer"},
+        {"program", "change", "host", "half", "pass", "code", "message", "line", "column", "instrument"},
+        {"state", "value", "previous", "writer", "instrument"},
         {"change", "step", "first", "latest", "playing", "speed"},
         {"state", "stamp"},
         {"job", "label", "state", "progress", "message", "reason", "end", "command", "result", "code", "where"},
@@ -302,7 +302,7 @@ inline constexpr char kEventSchema[] = R"json(
     },
     "instrument": {
       "type": "string",
-      "description": "Instrument ID of the open blueprint or app page. Empty outside an instrument."
+      "description": "Instrument ID of the open blueprint or app page. Empty outside an instrument. For pick, select, control and state: the instrument of the panel or input. For program: the instrument that has the program, and a program that instruments share gives one event for each. Absent for an unsaved blueprint, a run control and a view outside an instrument."
     },
     "approval": {
       "type": "string",

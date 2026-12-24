@@ -6,6 +6,7 @@ import {
   mockApp, openBlueprint, pageState, panelData, rng, settled, shownPanels, snapshot, tableSlot, tensorSlot,
   waitForBlueprintDraw, type Json, type MockApp,
 } from './blueprint-mock.js';
+import { inUnits } from './page-units.js';
 import { instrumentList } from './command-results.js';
 import { REPO, shotPath } from '../../tests/support/browser/util.js';
 import { HOUSE_PIGMENTS, TOKENS } from '../../sdk/js/colors/palette.gen.js';
@@ -86,16 +87,24 @@ test.describe('WebGPU Instrument Page', () => {
       ['attention', 'Mean attention of layer 0', '48×48  0 … 1'],
       ['rows', 'run42_metrics', '1,000 of 4,000 rows'],
     ]);
-    const [left, top, w, h] = s.page.area;
-    const split = Math.round((h - 1) * 0.65);
-    expect(s.page.layout.map((p: Json) => p.rect)).toEqual([
-      { x: 0, y: 0, w: 720, h: split }, { x: 721, y: 0, w: 719, h: split },
+    // The page draws at the default Interface Size of the app (sternbild::DesktopZoom), which is larger than one CSS pixel
+    // for each unit. The place of the pointer in the next tests has the same factor.
+    expect(s.page.unit).toBeGreaterThan(1);
+    const { area: [left, top, w, areaHeight], layout } = inUnits(s.page);
+    // blueprint_layout.cpp rounds the edges of the area to whole units.
+    const h = Math.round(top + areaHeight) - top;
+    const half = Math.round((w - 1) / 2), split = Math.round((h - 1) * 0.65);
+    expect(layout.map((p: Json) => p.rect)).toEqual([
+      { x: 0, y: 0, w: half, h: split }, { x: half + 1, y: 0, w: w - half - 1, h: split },
       { x: 0, y: split + 1, w, h: h - split - 1 },
     ]);
     const px = await canvasPixels(page);
-    expect(px.at(left + 720, top + 250).slice(0, 3)).toEqual([...TOKENS.rule]);
-    expect(px.at(left + 300, top + split).slice(0, 3)).toEqual([...TOKENS.rule]);
-    expect(px.at(left + 400, top + 3).slice(0, 3)).toEqual([...TOKENS.plate]);
+    // The first pixel with its center in the unit at this place of the area.
+    const at = (x: number, y: number) =>
+      px.at(Math.ceil((left + x) * s.page.unit - 0.5), Math.ceil((top + y) * s.page.unit - 0.5)).slice(0, 3);
+    expect(at(half, 210)).toEqual([...TOKENS.rule]);
+    expect(at(250, split)).toEqual([...TOKENS.rule]);
+    expect(at(330, 3)).toEqual([...TOKENS.plate]);
     const [series, heat] = shownPanels(s);
     // One cell of the 48 by 48 map has the value 1 and 1,128 cells have the value 0. A cell covers more than 20
     // pixels here. A line crosses its plot, which is more than 500 pixels wide.
@@ -192,9 +201,10 @@ test.describe('WebGPU Instrument Page', () => {
     await mockApp(page, { snapshots: { st: snapshot('st', blueprint, { frame: { panels } }) }, requests: [] });
     await openBlueprint(page, 'st');
     const s = await settled(page, 4);
-    const heights = s.page.layout.map((leaf: Json) => leaf.rect.h);
-    expect(heights.reduce((a: number, b: number) => a + b, 0) + 3).toBe(s.page.area[3]);
-    // blueprint_layout.cpp rounds the running edges to whole pixels, thus equal shares differ by one pixel at most.
+    const { area: [, top, , h], layout } = inUnits(s.page);
+    const heights = layout.map((leaf: Json) => leaf.rect.h);
+    expect(heights.reduce((a: number, b: number) => a + b, 0) + 3).toBe(Math.round(top + h) - top);
+    // blueprint_layout.cpp rounds the running edges to whole units, thus equal shares differ by one unit at most.
     expect(Math.max(...heights) - Math.min(...heights)).toBeLessThanOrEqual(1);
     expect(shownPanels(s).map((p) => [p.title, p.state])).toEqual([
       ['run/attn', 'Source offline'], ['step', 'No data'], ['d', 'Mismatched data'], ['run42_metrics', 'Query error'],
@@ -202,76 +212,11 @@ test.describe('WebGPU Instrument Page', () => {
     await openBlueprint(page, 'gone');
     await expect(page.getByRole('heading', { name: 'Missing instrument' })).toBeVisible();
     expect(shownPanels(await pageState(page))).toEqual([]);
-    await expect(page.locator('#status')).toHaveText('connected');
-  });
-
-  test('Lock Layout and panel close operate locally on the canvas', async ({ page }) => {
-    const errors = noErrors(page);
-    const blueprint = {
-      caliper_blueprint: 4,
-      instrument: { title: 'Locked View', layout_locked: false },
-      panel: [
-        { id: 'fixed', primitive: 'text', title: 'Fixed', closable: false, options: { text: 'Cannot close' } },
-        { id: 'temp', primitive: 'text', title: 'Temporary', options: { text: 'Can close' } },
-      ],
-      control: [{ id: 'gain', kind: 'slider', title: 'Gain', closable: false, bind: 'value', options: { min: 0, max: 1 } }],
-      layout: { split: 'vertical', children: [{ split: 'horizontal', children: ['fixed', 'temp'] }, 'gain'] },
-    };
-    let title = blueprint.instrument.title;
-    let version = 'b1';
-    let frameVersion = 'f1';
-    const panels = [panelData('fixed', 'text'), panelData('temp', 'text')];
-    const app: MockApp = { snapshots: { 'locked-view': (args) => snapshot('locked-view', {
-      ...blueprint, instrument: { ...blueprint.instrument, title },
-    }, {
-      blueprint_version: version, frame_version: frameVersion,
-      ...(args.known_blueprint === version ? { blueprint: undefined } : {}),
-      frame: args.known_frame === frameVersion && args.known_blueprint === version ? undefined : { panels },
-    }) }, requests: [] };
-    await mockApp(page, app);
-    await page.setViewportSize({ width: 1200, height: 700 });
-    await openBlueprint(page, 'locked-view');
-    await settled(page, 2);
-    await expect.poll(async () => (await pageState(page)).page.panels.temp.closeButton).toBeDefined();
-    const s = await pageState(page);
-    expect(s.layoutLocked).toBe(false);
-    expect(s.page.panels.fixed).toMatchObject({ closable: false });
-    expect(s.page.panels.temp.closable).toBe(true);
-    expect(s.page.panels.fixed.closeButton).toBeUndefined();
-    expect(s.page.panels.temp.closeButton).toBeDefined();
-    expect(s.page.controls.gain.closable).toBe(false);
-
-    const close = (id: string, action: 'closePanel' | 'closeControl') =>
-      page.evaluate(([id, action]) => (window as any).caliperBlueprint[action](id), [id, action]);
-    expect(await close('fixed', 'closePanel')).toMatchObject({ ok: false, error: { code: 'panel.not_closable' } });
-    expect(await close('gain', 'closeControl')).toMatchObject({ ok: false, error: { code: 'control.not_closable' } });
-    await clickCanvas(page, s.page.layoutLockButton);
-    await expect.poll(async () => (await pageState(page)).layoutLocked).toBe(true);
-    await expect.poll(async () => (await pageState(page)).page.panels.temp.closable).toBe(false);
-    await expect.poll(async () => (await pageState(page)).page.panels.temp.closeButton).toBeUndefined();
-    expect(await close('temp', 'closePanel')).toMatchObject({ ok: false, error: { code: 'layout.locked' } });
-
-    frameVersion = 'f2';
-    await expect.poll(async () => (await pageState(page)).page.frameVersion).toBe('f2');
-    expect((await pageState(page)).layoutLocked).toBe(true);
-    await clickCanvas(page, s.page.layoutLockButton);
-    await expect.poll(async () => (await pageState(page)).layoutLocked).toBe(false);
-    await expect.poll(async () => (await pageState(page)).page.panels.temp.closeButton).toBeDefined();
-    await clickCanvas(page, (await pageState(page)).page.panels.temp.closeButton);
-    await expect.poll(async () => shownPanels(await pageState(page)).map((p) => p.id)).toEqual(['fixed']);
-    frameVersion = 'f3';
-    await expect.poll(async () => (await pageState(page)).page.frameVersion).toBe('f3');
-    expect(shownPanels(await pageState(page)).map((p) => p.id)).toEqual(['fixed']);
-
-    await clickCanvas(page, s.page.layoutLockButton);
-    await expect.poll(async () => (await pageState(page)).layoutLocked).toBe(true);
-    title = 'Updated View';
-    version = 'b2';
-    await expect.poll(async () => shownPanels(await pageState(page)).map((p) => p.id)).toEqual(['fixed', 'temp']);
-    await expect(page).toHaveTitle('Updated View · Caliper Web');
-    expect((await pageState(page)).layoutLocked).toBe(false);
-    expect(app.requests.every((r) => r.name === 'page.snapshot' || r.name.startsWith('GET '))).toBe(true);
-    expect(errors).toEqual([]);
+    const status = page.locator('#status');
+    await expect(status).toHaveText('connected');
+    // Beside a notice, the HTML status bar has the height of the drawn one.
+    const [, areaTop, , areaHeight] = s.page.area;
+    expect((await status.boundingBox())!.height).toBeCloseTo(page.viewportSize()!.height - areaTop - areaHeight, 1);
   });
 
   for (const [title, fault] of [
@@ -502,7 +447,7 @@ test.describe('WebGPU Instrument Page', () => {
     await expectNotices('', 'run.stop was refused  Stop unavailable.');
 
     answer = snapshot(instrument, edited, { blueprint_version: 'b3', frame_version: 'f5',
-      open_in_app: false, frame: { panels: frame.panels },
+      displayed: false, frame: { panels: frame.panels },
     });
     const saved = await expectNotices('', '');
     expect(saved.notOpen).toBe(true);
@@ -640,7 +585,6 @@ test.describe('HTML Page States', () => {
     await expect(links.nth(1)).toHaveAttribute('href', `${ORIGIN}/v0/blueprint?token=${TOKEN}&instrument=run42-dashboard`);
     await expect(page.locator(PAGE_CANVAS)).toHaveCount(0);
     expect(app.requests.map((r) => r.name)).toEqual(['instrument.list', 'events.wait']);
-    await expect(page.locator('#attachment')).toBeHidden();
     expect(app.requests[1].args).toEqual({ job: 1, snapshot: true });
   });
 
@@ -660,33 +604,6 @@ test.describe('HTML Page States', () => {
       route.fulfill({ json: route.request().postDataJSON().snapshot ? started : events }));
     await page.goto(`${ORIGIN}/v0/blueprint?token=${TOKEN}`);
     await expect(page.getByRole('heading', { name: 'No blueprint' })).toBeVisible();
-  });
-
-  test('Detach submits the attachment from the browser session', async ({ page }) => {
-    await mockApp(page, { session: true, snapshots: {}, requests: [] });
-    let release!: () => void;
-    const detached = new Promise<void>(resolve => { release = resolve; });
-    await page.route(`${ORIGIN}/v0/commands/events.wait`, async route => {
-      const query = route.request().postDataJSON();
-      if (query.job) return route.fallback();
-      if (query.follow) {
-        await detached;
-        return route.fulfill({ status: 401 });
-      }
-      await route.fulfill({ json: { ok: true, result: { cursor: 1, lost: 0,
-        events: [{ kind: 'app', attached: true, attachment: 'sample' }] } } });
-    });
-    await page.route(`${ORIGIN}/v0/commands/app.detach`, route =>
-      route.fulfill({ json: { ok: true, result: { detached: true, end: 'normal' } } }));
-    await page.goto(`${ORIGIN}/v0/blueprint?token=${TOKEN}`);
-    const sent = page.waitForRequest(`${ORIGIN}/v0/commands/app.detach`);
-    await page.getByRole('button', { name: 'Detach' }).click();
-    const request = await sent;
-    expect(request.postDataJSON()).toEqual({ attachment: 'sample' });
-    expect(request.headers().authorization).toBe(`Bearer ${TOKEN}`);
-    expect(request.headers()['x-caliper-origin']).toBe('ui');
-    await expect(page.locator('#attachment')).toBeHidden();
-    release();
   });
 
   test('a refused token draws nothing of the instrument', async ({ page }) => {

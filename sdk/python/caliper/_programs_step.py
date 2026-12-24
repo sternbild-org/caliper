@@ -220,28 +220,31 @@ def _at_step(step: int, *, control_work: bool = False, capture: bool = False) ->
         # Under a library pace, the next step's view calls come after the hold of this checkpoint,
         # thus a view's rate is judged at that time.
         calls_t = now + cad.pace if paced else now
+        # The run holds after the next step: that step is a pass for each view, whatever the views cost
+        # and whatever their own rates are, so that the held run shows its own step and not an older one.
+        holds = _controls.CONTROLS.holds_next()
         # Under a pace with N above 1, a due pass runs at the step that the window rule places.
         if cad.due(nxt) and cad.place(nxt):          # the decision for the next step
             if any(_mod._every_ok(p, nxt) and
                    (not inference or p.kind != "piece" or _inference_work(p, links, ready=True))
                    for p in live) or \
-                    (ring is not None and ring.wants_pass(calls_t)):
+                    (ring is not None and ring.wants_pass(calls_t, whole=holds)):
                 cad.passed(nxt)
                 state["pass"] = nxt
                 state["pass_budget"] = True
                 if ring is not None:
                     ring.cadence = _mod._views_status(ring, False)
-                    ring.open_pass(nxt)
-        elif ring is not None and (_mod._floor_due(ring, now) or _mod._last_single_step()) and \
-                ring.wants_pass(calls_t):
+                    ring.open_pass(nxt, whole=holds)
+        elif ring is not None and (_mod._floor_due(ring, now) or holds) and \
+                ring.wants_pass(calls_t, whole=holds):
             # The floor: a pass of the views alone, which the cadence does not count, because
-            # their own work is cheap, or because the run pauses after the next step; the
+            # their own work is cheap, or because the run holds after the next step; the
             # programs keep to N.
             state["pass"] = nxt
             state["pass_budget"] = False
             state["floor"] += 1
             ring.cadence = _mod._views_status(ring, True)
-            ring.open_pass(nxt)
+            ring.open_pass(nxt, whole=holds)
         if not interp:
             if not state["dense"]:                   # the loop waits by itself: the clock times it
                 done = [(step, now, now)]

@@ -217,7 +217,8 @@ return {
           return px[at] > px[at + 1] + 10 && px[at + 1] > px[at + 2] + 20;
         };
         const gpu = [state.front, state.side].map((encoded: string) => {
-          const coordinates = encoded.split(',').map(Number);
+          // The script gives units of the draw.
+          const coordinates = encoded.split(',').map((place) => Number(place) * facts.unit);
           return [0, 1, 2].map(i => goldAt(coordinates[2 * i], coordinates[2 * i + 1]));
         });
         const cpu = [false, false];

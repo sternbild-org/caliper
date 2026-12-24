@@ -18,9 +18,9 @@ In a managed run, ``caliper.watch(model, optimizer)`` and ``caliper.watch(model)
 things, in this order:
 
 1. ``prepare``: start the server if it is not started, and load ``CALIPER_RUN_RESUME`` into the
-   model and the optimizer. The step count then continues from the checkpoint: the first
-   checkpoint of the fork has the step of the file, so the fork redoes that step with its own
-   parameter values, as a value that a viewer sets at a checkpoint applies to that same step.
+   model and the optimizer. The step of the run then is the step of the file, which counts the
+   finished updates of the saved model. The first forward pass of the fork has that step, thus the
+   fork goes on from the model that the views of the parent showed at that step.
 2. The parameter values of the checkpoint and then of ``CALIPER_RUN_PARAMS`` apply to every
    parameter that is registered (``caliper._controls`` asks ``value`` at each registration, also
    for parameters that the script registers later). A value is checked and clamped like a value
@@ -42,7 +42,8 @@ before the weights change, and returns the path. The file is a ``torch.save`` di
 (``caliper._adapter.TorchAdapter.state``). ``caliper.stop`` makes the hook of that checkpoint
 send what is pending, close the stream server and raise ``SystemExit(0)`` before the weights
 change. The stop also ends a pause. After the last run state, samples and action replies,
-the sender reports the stop with BYE ``cancelled`` and close code 1001.
+the sender reports the stop with BYE ``cancelled`` and close code 1001. A file of another version is
+refused before any state loads (``_inference_checkpoint.check_version``).
 
 A managed run does not outlive the app that started it. On POSIX, ``import caliper`` in a process
 with ``CALIPER_RUN_APP_PID`` imports this module and starts a daemon thread (``watch_parent``), and
@@ -63,8 +64,7 @@ of the kept checkpoints stays within ``KEEP_SHARE`` of the run's wall clock. Whe
 doubles, thus the kept checkpoints span the whole run evenly, as the kept versions of a resource
 do. They hold at most ``KEEP_BYTES`` together: a run whose checkpoint is too large for two keeps
 only its first during training. ``ManagedRun.finish`` writes the final kept checkpoint after the
-last update, even when regular keeping stopped. That checkpoint records ``finished`` and resumes
-at the next step.
+last update, even when regular keeping stopped.
 """
 from __future__ import annotations
 
@@ -89,7 +89,13 @@ from ._env_gen import (
     CALIPER_RUN_PARENT,
     CALIPER_RUN_RESUME,
 )
-from ._inference_checkpoint import CHECKPOINT_BYTES, CHECKPOINT_FORMAT, checkpoint_metadata
+from ._inference_checkpoint import (
+    CHECKPOINT_BYTES,
+    CHECKPOINT_FORMAT,
+    CHECKPOINT_VERSION,
+    check_version,
+    checkpoint_metadata,
+)
 from ._machine_budget import keep_bytes
 
 __all__ = ["ManagedRun", "current", "value", "NONE"]
@@ -110,8 +116,6 @@ STOP = "caliper.stop"
 """The action that ends the script at its checkpoint."""
 FORMAT = "caliper.checkpoint"
 """The ``format`` field of a checkpoint file."""
-VERSION = 1
-"""The ``version`` field of a checkpoint file."""
 # How often the run checks that the app that started it still runs, and the exit code when it
 # does not.
 PARENT_POLL_S = 0.5
@@ -400,19 +404,17 @@ class ManagedRun:
             extra = json.loads(data)
             if not checkpoint_metadata(extra):
                 raise ValueError("inference checkpoint contains invalid metadata")
+            check_version(extra, self.resume)
             self.inference.load_checkpoint(extra, params=self.params)
         else:
             if optimizer is not None and not hasattr(optimizer, "load_state_dict"):
                 optimizer = None             # watch() refuses it after this
-            extra = TORCH.restore(data, model, optimizer)
-            if extra.get("format") != FORMAT:
-                raise ValueError(f"{self.resume} is not a checkpoint of a managed run")
+            extra = TORCH.restore(data, model, optimizer, check=self._check_file)
             self._restored_interventions = extra.get("interventions", NONE)
         step = int(extra.get("step") or 0)
         self.step = step
         ctl = pkg._CTL
-        # A finished checkpoint includes the last optimizer update.
-        ctl.n = step if extra.get("finished") is True else max(step - 1, 0)
+        ctl.n = step                     # the file has the state of this step
         saved = extra.get("params")
         self.values = {**(saved if isinstance(saved, dict) else {}), **self.params}
         with ctl.lock:
@@ -420,6 +422,11 @@ class ManagedRun:
         for p, v in registered:
             _set(p, v)
         print(f"caliper: run {self.id} resumes from {self.resume} at step {step}", flush=True)
+
+    def _check_file(self, extra: dict) -> None:
+        if extra.get("format") != FORMAT:
+            raise ValueError(f"{self.resume} is not a checkpoint of a managed run")
+        check_version(extra, self.resume)
 
     # -- watch(): after the hooks ----------------------------------------------------
     def attach(self, handle, model, optimizer) -> None:
@@ -467,15 +474,13 @@ class ManagedRun:
             params = {n: p.value for n, p in ctl.params.items()}
             if self.inference is not None:
                 params["prompt"] = self.inference.checkpoint_prompt
-        extra = {"format": FORMAT, "version": VERSION, "run": self.id, "parent": self.parent,
+        extra = {"format": FORMAT, "version": CHECKPOINT_VERSION, "run": self.id, "parent": self.parent,
                  "step": step, "params": params}
         if self.inference is not None:
             extra.update(self.inference.state_dict(), format=CHECKPOINT_FORMAT)
             if not checkpoint_metadata(extra):
                 raise ValueError("inference checkpoint exceeds the metadata limits")
             return json.dumps(extra, ensure_ascii=False, allow_nan=False).encode("utf-8")
-        if ctl.state == RUN_FINISHED:
-            extra["finished"] = True
         interventions = getattr(ctl, "intervention_service", None)
         if interventions is not None and interventions.model is model:
             extra["interventions"] = interventions.state_dict()
@@ -543,7 +548,10 @@ class ManagedRun:
             error = "the script watches no model with caliper.watch(model, optimizer)"
         else:
             try:
-                service.apply_overrides(self.interventions)
+                # A hosted run applies them before its first boundary, where its next step begins.
+                ctl = self._pkg._CTL
+                service.apply_overrides(self.interventions, step=ctl._next_step() if self.inference is not None
+                                        else ctl._present_step())
             except InterventionError as exc:
                 error = str(exc)
                 cause = exc
