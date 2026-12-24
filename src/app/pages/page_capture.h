@@ -62,8 +62,13 @@ public:
             auto allowed = [&](unsigned i) { return i < visible.size() && visible[i]; };
             List copy(list->CloneOutput());
             copy->CmdBuffer.resize(0);
+            bool drawn = false;
             for (const auto& cmd : list->CmdBuffer) {
-                if (cmd.UserCallback) continue;
+                if (cmd.UserCallback) {
+                    // The filter of an image is a callback. Another callback can draw outside the page.
+                    if (caliper_ui::sets_renderer_state(cmd.UserCallback)) copy->CmdBuffer.push_back(cmd);
+                    continue;
+                }
                 ImDrawCmd run = cmd;
                 run.ElemCount = 0;
                 for (unsigned i = cmd.IdxOffset; i + 2 < cmd.IdxOffset + cmd.ElemCount; i += 3) {
@@ -72,6 +77,7 @@ public:
                         allowed(cmd.VtxOffset + triangle[2])) {
                         if (!run.ElemCount) run.IdxOffset = i;
                         run.ElemCount += 3;
+                        drawn = true;
                     } else if (run.ElemCount) {
                         copy->CmdBuffer.push_back(run);
                         run.ElemCount = 0;
@@ -79,7 +85,7 @@ public:
                 }
                 if (run.ElemCount) copy->CmdBuffer.push_back(run);
             }
-            if (copy->CmdBuffer.empty()) continue;
+            if (!drawn) continue;
             add(copy.get());
             lists_.push_back(std::move(copy));
         }

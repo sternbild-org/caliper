@@ -257,6 +257,36 @@ TEST_CASE("a second connection captures only the instrument while the tray shows
     CHECK(result.get().ok);
 }
 
+TEST_CASE("a page capture keeps the filter of an image and drops the callbacks that can draw") {
+    HeadlessPageUi ui;
+    const ImDrawCallback nearest = [](const ImDrawList*, const ImDrawCmd*) { FAIL("no renderer"); };
+    const ImDrawCallback linear = [](const ImDrawList*, const ImDrawCmd*) { FAIL("no renderer in this test"); };
+    const ImDrawCallback draws = [](const ImDrawList*, const ImDrawCmd*) { FAIL("a callback that draws"); };
+    ImGui::GetPlatformIO().DrawCallback_SetSamplerNearest = nearest;
+    ImGui::GetPlatformIO().DrawCallback_SetSamplerLinear = linear;
+    constexpr ImTextureID image = 7;
+    PageCapture capture;
+    ui.frame([&] {
+        auto* dl = ImGui::GetBackgroundDrawList();
+        {
+            PageCapture::Scope content(&capture);
+            dl->AddCallback(nearest, nullptr);
+            dl->AddImage(image, {10, 10}, {90, 90});
+            dl->AddCallback(linear, nullptr);
+            dl->AddCallback(draws, nullptr);
+        }
+        // This list has no part of the page.
+        ImGui::GetForegroundDrawList()->AddCallback(nearest, nullptr);
+    });
+    const auto* page = capture.compose(*ImGui::GetDrawData());
+    REQUIRE(page->CmdLists.Size == 1);
+    const auto& commands = page->CmdLists[0]->CmdBuffer;
+    REQUIRE(commands.Size == 3);
+    CHECK(commands[0].UserCallback == nearest);
+    CHECK(commands[1].TexRef.GetTexID() == image);
+    CHECK(commands[2].UserCallback == linear);
+}
+
 TEST_CASE("press driver: Home fires once on an enabled draw without pointer input") {
     HeadlessPageUi ui;
     PageSession fixture(blueprint_test::fresh_dir("press-home"));
