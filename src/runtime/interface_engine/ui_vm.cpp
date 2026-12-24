@@ -1558,274 +1558,6 @@ int l_picks_version(lua_State* state) {
     return 1;
 }
 
-using CursorFrameState = UiVm::Impl::CursorFrameState;
-
-UiCursorWrite fold_working_cursor(const UiCursorInfo& cur) {
-    UiCursorWrite out;
-    out.kind = UiCursorWrite::Kind::set;
-    out.live = cur.live;
-    out.playing = cur.playing;
-    out.speed = cur.speed;
-    if (!cur.live && cur.has_history)
-        out.step = cur.step;
-    return out;
-}
-
-void record_cursor_write(CursorFrameState* cf, UiCursorWrite w) {
-    const auto current = fold_working_cursor(cf->working_cursor);
-    const auto& previous = cf->area_cursor;
-    if (current.step != previous.step || current.live != previous.live ||
-        current.playing != previous.playing || current.speed != previous.speed)
-        cf->owner->active_backend->area_link_write();
-    cf->area_cursor = current;
-    ++cf->write_count;
-    if (cf->write_count == 1) {
-        cf->folded_write = std::move(w);
-    } else {
-        cf->folded_write = fold_working_cursor(cf->working_cursor);
-    }
-}
-
-thread_local CursorFrameState* t_active_cursor_frame = nullptr;
-
-CursorFrameState* require_cursor_frame(lua_State* state, UiVm::Impl* self) {
-    self->require_frame(state);
-    CursorFrameState* cf = t_active_cursor_frame;
-    if (!cf || cf->owner != self)
-        luaL_error(state, "UI piece host API may only be called inside draw(ctx)");
-    return cf;
-}
-
-std::int64_t snap_cursor_step(const std::vector<std::int64_t>& steps, std::int64_t step) {
-    if (steps.empty())
-        return step;
-    const auto hi = std::lower_bound(steps.begin(), steps.end(), step);
-    if (hi == steps.end())
-        return steps.back();
-    if (*hi == step || hi == steps.begin())
-        return *hi;
-    const std::int64_t below = *(hi - 1);
-    const std::uint64_t down = static_cast<std::uint64_t>(step) - static_cast<std::uint64_t>(below);
-    const std::uint64_t up = static_cast<std::uint64_t>(*hi) - static_cast<std::uint64_t>(step);
-    return down <= up ? below : *hi;
-}
-
-int l_cursor_get(lua_State* state) {
-    UiVm::Impl* self = UiVm::Impl::from_state(state);
-    CursorFrameState* cf = require_cursor_frame(state, self);
-    self->active_backend->area_link_read(UiLinkReadKind::cursor);
-    const UiCursorInfo& cur = cf->working_cursor;
-
-    lua_createtable(state, 0, 8);
-    lua_pushnumber(state, static_cast<double>(cur.step));
-    lua_setfield(state, -2, "step");
-    lua_pushnumber(state, static_cast<double>(cur.first));
-    lua_setfield(state, -2, "first");
-    lua_pushnumber(state, static_cast<double>(cur.latest));
-    lua_setfield(state, -2, "latest");
-    lua_pushboolean(state, cur.live ? 1 : 0);
-    lua_setfield(state, -2, "live");
-    lua_pushboolean(state, cur.playing ? 1 : 0);
-    lua_setfield(state, -2, "playing");
-    lua_pushnumber(state, cur.speed);
-    lua_setfield(state, -2, "speed");
-    lua_pushboolean(state, cur.has_history ? 1 : 0);
-    lua_setfield(state, -2, "has_history");
-
-    const std::size_t nsteps = std::min<std::size_t>(cur.steps.size(), self->limits.max_resource_elements);
-    const std::size_t start = cur.steps.size() - nsteps;
-    lua_createtable(state, static_cast<int>(nsteps), 0);
-    for (std::size_t i = 0; i < nsteps; ++i) {
-        lua_pushnumber(state, static_cast<double>(cur.steps[start + i]));
-        lua_rawseti(state, -2, static_cast<int>(i) + 1);
-    }
-    lua_setreadonly(state, -1, 1);
-    lua_setfield(state, -2, "steps");
-
-    lua_setreadonly(state, -1, 1);
-    return 1;
-}
-
-int l_cursor_set(lua_State* state) {
-    UiVm::Impl* self = UiVm::Impl::from_state(state);
-    CursorFrameState* cf = require_cursor_frame(state, self);
-
-    UiCursorWrite w;
-    w.kind = UiCursorWrite::Kind::set;
-
-    const int t = lua_type(state, 1);
-    if (t == LUA_TNUMBER) {
-        const double d = lua_tonumber(state, 1);
-        if (!std::isfinite(d) || std::fabs(d) > limits::kMaxSafeInt)
-            luaL_argerror(state, 1, "cursor step must be a finite number");
-        w.step = static_cast<std::int64_t>(std::llround(d));
-        w.live = false;
-        w.playing = false;
-    } else if (t == LUA_TTABLE) {
-        const int tbl = lua_absindex(state, 1);
-        lua_pushnil(state);
-        while (lua_next(state, tbl) != 0) {
-            if (lua_type(state, -2) != LUA_TSTRING) {
-                lua_pop(state, 2);
-                luaL_error(state, "cursor.set options keys must be strings");
-            }
-            std::size_t klen = 0;
-            const char* k = lua_tolstring(state, -2, &klen);
-            const std::string_view key(k, klen);
-            if (key == "step") {
-                if (lua_type(state, -1) != LUA_TNUMBER) {
-                    lua_pop(state, 2);
-                    luaL_error(state, "cursor.set field 'step' must be a finite number");
-                }
-                const double d = lua_tonumber(state, -1);
-                if (!std::isfinite(d) || std::fabs(d) > limits::kMaxSafeInt) {
-                    lua_pop(state, 2);
-                    luaL_error(state, "cursor.set field 'step' must be a finite number");
-                }
-                w.step = static_cast<std::int64_t>(std::llround(d));
-            } else if (key == "live") {
-                if (lua_type(state, -1) != LUA_TBOOLEAN) {
-                    lua_pop(state, 2);
-                    luaL_error(state, "cursor.set field 'live' must be a boolean");
-                }
-                w.live = (lua_toboolean(state, -1) != 0);
-            } else if (key == "playing") {
-                if (lua_type(state, -1) != LUA_TBOOLEAN) {
-                    lua_pop(state, 2);
-                    luaL_error(state, "cursor.set field 'playing' must be a boolean");
-                }
-                w.playing = (lua_toboolean(state, -1) != 0);
-            } else if (key == "speed") {
-                if (lua_type(state, -1) != LUA_TNUMBER) {
-                    lua_pop(state, 2);
-                    luaL_error(state, "cursor.set field 'speed' must be a finite positive number");
-                }
-                const double d = lua_tonumber(state, -1);
-                if (!std::isfinite(d) || d <= 0.0) {
-                    lua_pop(state, 2);
-                    luaL_error(state, "cursor.set field 'speed' must be a finite positive number");
-                }
-                w.speed = d;
-            } else {
-                const std::string unknown(key);
-                lua_pop(state, 2);
-                luaL_error(state, "cursor.set unknown option '%s'", unknown.c_str());
-            }
-            lua_pop(state, 1);
-        }
-        if (w.step.has_value() && !w.live.has_value()) {
-            w.live = false;
-            if (!w.playing.has_value())
-                w.playing = false;
-        } else if (w.playing.value_or(false) && !w.live.has_value()) {
-            w.live = false;
-        }
-        if (w.live.value_or(false))
-            w.playing = false;
-    } else {
-        luaL_argerror(state, 1, "expected finite number or CursorSetOpts table");
-    }
-
-    if (!w.step && !w.live && !w.playing && !w.speed)
-        return 0;
-
-    UiCursorInfo& cur = cf->working_cursor;
-    double next_speed = cur.speed;
-    if (w.speed)
-        next_speed = std::clamp(*w.speed, 0.1, 1000.0);
-    bool want_live = cur.live;
-    bool want_playing = cur.playing;
-    if (w.step && !w.live.has_value()) {
-        want_live = false;
-        if (!w.playing.has_value())
-            want_playing = false;
-    } else if (w.playing && *w.playing && !w.live.has_value()) {
-        want_live = false;
-    }
-    if (w.playing)
-        want_playing = *w.playing;
-    if (w.live)
-        want_live = *w.live;
-    if (want_live)
-        want_playing = false;
-
-    const bool holds_or_moves =
-        w.step.has_value() || w.playing.has_value() || (w.live.has_value() && !*w.live);
-    if (holds_or_moves && !want_live && !cur.has_history)
-        return 0;
-
-    cur.speed = next_speed;
-    if (want_live) {
-        cur.live = true;
-        cur.playing = false;
-        cur.step = cur.latest;
-    } else {
-        cur.live = false;
-        cur.playing = want_playing;
-        if (w.step)
-            cur.step = snap_cursor_step(cur.steps, *w.step);
-    }
-
-    record_cursor_write(cf, std::move(w));
-    return 0;
-}
-
-int l_cursor_step(lua_State* state) {
-    UiVm::Impl* self = UiVm::Impl::from_state(state);
-    CursorFrameState* cf = require_cursor_frame(state, self);
-
-    if (lua_type(state, 1) != LUA_TNUMBER)
-        luaL_argerror(state, 1, "expected finite number");
-    const double raw = lua_tonumber(state, 1);
-    if (!std::isfinite(raw))
-        luaL_argerror(state, 1, "cursor step delta must be a finite number");
-
-    const std::int64_t d = static_cast<std::int64_t>(std::trunc(std::clamp(raw, -1000.0, 1000.0)));
-    if (d == 0)
-        return 0;
-
-    UiCursorInfo& cur = cf->working_cursor;
-    if (!cur.has_history || cur.steps.empty())
-        return 0;
-
-    const std::int64_t n = static_cast<std::int64_t>(cur.steps.size());
-    std::int64_t target = 0;
-    if (d < 0) {
-        const std::int64_t lo = std::lower_bound(cur.steps.begin(), cur.steps.end(), cur.step) - cur.steps.begin();
-        target = lo + d;
-    } else {
-        const std::int64_t up = std::upper_bound(cur.steps.begin(), cur.steps.end(), cur.step) - cur.steps.begin();
-        target = up + d - 1;
-    }
-    target = std::clamp<std::int64_t>(target, 0, n - 1);
-    cur.live = false;
-    cur.playing = false;
-    cur.step = cur.steps[static_cast<std::size_t>(target)];
-
-    UiCursorWrite w;
-    w.kind = UiCursorWrite::Kind::step_delta;
-    w.delta = d;
-    record_cursor_write(cf, std::move(w));
-    return 0;
-}
-
-int l_cursor_follow(lua_State* state) {
-    UiVm::Impl* self = UiVm::Impl::from_state(state);
-    CursorFrameState* cf = require_cursor_frame(state, self);
-
-    UiCursorInfo& cur = cf->working_cursor;
-    cur.live = true;
-    cur.playing = false;
-    cur.step = cur.latest;
-
-    UiCursorWrite w;
-    w.kind = UiCursorWrite::Kind::set;
-    w.live = true;
-    w.playing = false;
-    record_cursor_write(cf, std::move(w));
-    return 0;
-}
-
 std::string next_evaluation_id() {
     static const std::uint64_t prefix = [] {
         std::random_device random;
@@ -1956,13 +1688,6 @@ int setup_vm_protected(lua_State* state) {
         {"is_selected", &l_picks_is_selected},
         {nullptr, nullptr},
     };
-    static const luaL_Reg kCursorFuncs[] = {
-        {"get", &l_cursor_get},
-        {"set", &l_cursor_set},
-        {"step", &l_cursor_step},
-        {"follow", &l_cursor_follow},
-        {nullptr, nullptr},
-    };
     static const luaL_Reg kCmdFuncs[] = {
         {"run", &l_cmd_run},
         {nullptr, nullptr},
@@ -1975,7 +1700,7 @@ int setup_vm_protected(lua_State* state) {
     register_params_library(state);
     register_table_funcs(state, "sources", kSourcesFuncs);
     register_table_funcs(state, "picks", kPicksFuncs);
-    register_table_funcs(state, "cursor", kCursorFuncs);
+    UiCursorLibrary::register_library(state);
     register_table_funcs(state, "cmd", kCmdFuncs);
 
     install_host_modules(state);
@@ -2076,6 +1801,292 @@ int setup_slice_thread(lua_State* state) {
 }
 
 }  // namespace
+
+namespace {
+
+UiCursorWrite fold_working_cursor(const UiCursorInfo& cur) {
+    UiCursorWrite out;
+    out.kind = UiCursorWrite::Kind::set;
+    out.live = cur.live;
+    out.playing = cur.playing;
+    out.speed = cur.speed;
+    if (!cur.live && cur.has_history)
+        out.step = cur.step;
+    return out;
+}
+
+std::int64_t snap_cursor_step(const std::vector<std::int64_t>& steps, std::int64_t step) {
+    if (steps.empty())
+        return step;
+    const auto hi = std::lower_bound(steps.begin(), steps.end(), step);
+    if (hi == steps.end())
+        return steps.back();
+    if (*hi == step || hi == steps.begin())
+        return *hi;
+    const std::int64_t below = *(hi - 1);
+    const std::uint64_t down = static_cast<std::uint64_t>(step) - static_cast<std::uint64_t>(below);
+    const std::uint64_t up = static_cast<std::uint64_t>(*hi) - static_cast<std::uint64_t>(step);
+    return down <= up ? below : *hi;
+}
+
+}  // namespace
+
+void UiCursorLibrary::register_library(lua_State* state) {
+    static const luaL_Reg kCursorFuncs[] = {
+        {"get", &l_cursor_get},
+        {"set", &l_cursor_set},
+        {"step", &l_cursor_step},
+        {"follow", &l_cursor_follow},
+        {nullptr, nullptr},
+    };
+    register_table_funcs(state, "cursor", kCursorFuncs);
+}
+
+void UiCursorLibrary::reset() {
+    *this = {};
+}
+
+void UiCursorLibrary::begin_frame(const UiCursorInfo& input, std::size_t step_limit) {
+    working_cursor_ = input;
+    area_cursor_ = fold_working_cursor(input);
+    if (working_cursor_.steps.size() > step_limit) {
+        const std::size_t drop = working_cursor_.steps.size() - step_limit;
+        working_cursor_.steps.erase(
+            working_cursor_.steps.begin(),
+            working_cursor_.steps.begin() + static_cast<std::ptrdiff_t>(drop));
+    }
+}
+
+void UiCursorLibrary::append_write(std::vector<UiCursorWrite>& writes) const {
+    if (folded_write_)
+        writes.push_back(*folded_write_);
+}
+
+void UiCursorLibrary::record_write(UiBackend& backend, UiCursorWrite write) {
+    const auto current = fold_working_cursor(working_cursor_);
+    if (current.step != area_cursor_.step || current.live != area_cursor_.live ||
+        current.playing != area_cursor_.playing || current.speed != area_cursor_.speed)
+        backend.area_link_write();
+    area_cursor_ = current;
+    // Keep a single delta for the host. A sequence needs the final absolute position.
+    folded_write_ = folded_write_ ? current : std::move(write);
+}
+
+int UiCursorLibrary::l_cursor_get(lua_State* state) {
+    UiVm::Impl* self = UiVm::Impl::from_state(state);
+    self->require_frame(state);
+    self->active_backend->area_link_read(UiLinkReadKind::cursor);
+    const UiCursorInfo& cur = self->cursor.working_cursor_;
+
+    lua_createtable(state, 0, 8);
+    lua_pushnumber(state, static_cast<double>(cur.step));
+    lua_setfield(state, -2, "step");
+    lua_pushnumber(state, static_cast<double>(cur.first));
+    lua_setfield(state, -2, "first");
+    lua_pushnumber(state, static_cast<double>(cur.latest));
+    lua_setfield(state, -2, "latest");
+    lua_pushboolean(state, cur.live ? 1 : 0);
+    lua_setfield(state, -2, "live");
+    lua_pushboolean(state, cur.playing ? 1 : 0);
+    lua_setfield(state, -2, "playing");
+    lua_pushnumber(state, cur.speed);
+    lua_setfield(state, -2, "speed");
+    lua_pushboolean(state, cur.has_history ? 1 : 0);
+    lua_setfield(state, -2, "has_history");
+
+    const std::size_t nsteps = std::min<std::size_t>(cur.steps.size(), self->limits.max_resource_elements);
+    const std::size_t start = cur.steps.size() - nsteps;
+    lua_createtable(state, static_cast<int>(nsteps), 0);
+    for (std::size_t i = 0; i < nsteps; ++i) {
+        lua_pushnumber(state, static_cast<double>(cur.steps[start + i]));
+        lua_rawseti(state, -2, static_cast<int>(i) + 1);
+    }
+    lua_setreadonly(state, -1, 1);
+    lua_setfield(state, -2, "steps");
+
+    lua_setreadonly(state, -1, 1);
+    return 1;
+}
+
+int UiCursorLibrary::l_cursor_set(lua_State* state) {
+    UiVm::Impl* self = UiVm::Impl::from_state(state);
+    self->require_frame(state);
+
+    UiCursorWrite w;
+    w.kind = UiCursorWrite::Kind::set;
+
+    const int t = lua_type(state, 1);
+    if (t == LUA_TNUMBER) {
+        const double d = lua_tonumber(state, 1);
+        if (!std::isfinite(d) || std::fabs(d) > limits::kMaxSafeInt)
+            luaL_argerror(state, 1, "cursor step must be a finite number");
+        w.step = static_cast<std::int64_t>(std::llround(d));
+        w.live = false;
+        w.playing = false;
+    } else if (t == LUA_TTABLE) {
+        const int tbl = lua_absindex(state, 1);
+        lua_pushnil(state);
+        while (lua_next(state, tbl) != 0) {
+            if (lua_type(state, -2) != LUA_TSTRING) {
+                lua_pop(state, 2);
+                luaL_error(state, "cursor.set options keys must be strings");
+            }
+            std::size_t klen = 0;
+            const char* k = lua_tolstring(state, -2, &klen);
+            const std::string_view key(k, klen);
+            if (key == "step") {
+                if (lua_type(state, -1) != LUA_TNUMBER) {
+                    lua_pop(state, 2);
+                    luaL_error(state, "cursor.set field 'step' must be a finite number");
+                }
+                const double d = lua_tonumber(state, -1);
+                if (!std::isfinite(d) || std::fabs(d) > limits::kMaxSafeInt) {
+                    lua_pop(state, 2);
+                    luaL_error(state, "cursor.set field 'step' must be a finite number");
+                }
+                w.step = static_cast<std::int64_t>(std::llround(d));
+            } else if (key == "live") {
+                if (lua_type(state, -1) != LUA_TBOOLEAN) {
+                    lua_pop(state, 2);
+                    luaL_error(state, "cursor.set field 'live' must be a boolean");
+                }
+                w.live = (lua_toboolean(state, -1) != 0);
+            } else if (key == "playing") {
+                if (lua_type(state, -1) != LUA_TBOOLEAN) {
+                    lua_pop(state, 2);
+                    luaL_error(state, "cursor.set field 'playing' must be a boolean");
+                }
+                w.playing = (lua_toboolean(state, -1) != 0);
+            } else if (key == "speed") {
+                if (lua_type(state, -1) != LUA_TNUMBER) {
+                    lua_pop(state, 2);
+                    luaL_error(state, "cursor.set field 'speed' must be a finite positive number");
+                }
+                const double d = lua_tonumber(state, -1);
+                if (!std::isfinite(d) || d <= 0.0) {
+                    lua_pop(state, 2);
+                    luaL_error(state, "cursor.set field 'speed' must be a finite positive number");
+                }
+                w.speed = d;
+            } else {
+                const std::string unknown(key);
+                lua_pop(state, 2);
+                luaL_error(state, "cursor.set unknown option '%s'", unknown.c_str());
+            }
+            lua_pop(state, 1);
+        }
+        if (w.step.has_value() && !w.live.has_value()) {
+            w.live = false;
+            if (!w.playing.has_value())
+                w.playing = false;
+        } else if (w.playing.value_or(false) && !w.live.has_value()) {
+            w.live = false;
+        }
+        if (w.live.value_or(false))
+            w.playing = false;
+    } else {
+        luaL_argerror(state, 1, "expected finite number or CursorSetOpts table");
+    }
+
+    if (!w.step && !w.live && !w.playing && !w.speed)
+        return 0;
+
+    UiCursorInfo& cur = self->cursor.working_cursor_;
+    double next_speed = cur.speed;
+    if (w.speed)
+        next_speed = std::clamp(*w.speed, 0.1, 1000.0);
+    bool want_live = cur.live;
+    bool want_playing = cur.playing;
+    if (w.step && !w.live.has_value()) {
+        want_live = false;
+        if (!w.playing.has_value())
+            want_playing = false;
+    } else if (w.playing && *w.playing && !w.live.has_value()) {
+        want_live = false;
+    }
+    if (w.playing)
+        want_playing = *w.playing;
+    if (w.live)
+        want_live = *w.live;
+    if (want_live)
+        want_playing = false;
+
+    const bool holds_or_moves =
+        w.step.has_value() || w.playing.has_value() || (w.live.has_value() && !*w.live);
+    if (holds_or_moves && !want_live && !cur.has_history)
+        return 0;
+
+    cur.speed = next_speed;
+    if (want_live) {
+        cur.live = true;
+        cur.playing = false;
+        cur.step = cur.latest;
+    } else {
+        cur.live = false;
+        cur.playing = want_playing;
+        if (w.step)
+            cur.step = snap_cursor_step(cur.steps, *w.step);
+    }
+
+    self->cursor.record_write(*self->active_backend, std::move(w));
+    return 0;
+}
+
+int UiCursorLibrary::l_cursor_step(lua_State* state) {
+    UiVm::Impl* self = UiVm::Impl::from_state(state);
+    self->require_frame(state);
+
+    if (lua_type(state, 1) != LUA_TNUMBER)
+        luaL_argerror(state, 1, "expected finite number");
+    const double raw = lua_tonumber(state, 1);
+    if (!std::isfinite(raw))
+        luaL_argerror(state, 1, "cursor step delta must be a finite number");
+
+    const std::int64_t d = static_cast<std::int64_t>(std::trunc(std::clamp(raw, -1000.0, 1000.0)));
+    if (d == 0)
+        return 0;
+
+    UiCursorInfo& cur = self->cursor.working_cursor_;
+    if (!cur.has_history || cur.steps.empty())
+        return 0;
+
+    const std::int64_t n = static_cast<std::int64_t>(cur.steps.size());
+    std::int64_t target = 0;
+    if (d < 0) {
+        const std::int64_t lo = std::lower_bound(cur.steps.begin(), cur.steps.end(), cur.step) - cur.steps.begin();
+        target = lo + d;
+    } else {
+        const std::int64_t up = std::upper_bound(cur.steps.begin(), cur.steps.end(), cur.step) - cur.steps.begin();
+        target = up + d - 1;
+    }
+    target = std::clamp<std::int64_t>(target, 0, n - 1);
+    cur.live = false;
+    cur.playing = false;
+    cur.step = cur.steps[static_cast<std::size_t>(target)];
+
+    UiCursorWrite w;
+    w.kind = UiCursorWrite::Kind::step_delta;
+    w.delta = d;
+    self->cursor.record_write(*self->active_backend, std::move(w));
+    return 0;
+}
+
+int UiCursorLibrary::l_cursor_follow(lua_State* state) {
+    UiVm::Impl* self = UiVm::Impl::from_state(state);
+    self->require_frame(state);
+
+    UiCursorInfo& cur = self->cursor.working_cursor_;
+    cur.live = true;
+    cur.playing = false;
+    cur.step = cur.latest;
+
+    UiCursorWrite w;
+    w.kind = UiCursorWrite::Kind::set;
+    w.live = true;
+    w.playing = false;
+    self->cursor.record_write(*self->active_backend, std::move(w));
+    return 0;
+}
 
 void push_json_value(lua_State* L, const nlohmann::json& v, int depth, bool freeze) {
     if (depth > kMaxJsonNestingDepth || v.is_null()) {
@@ -3164,10 +3175,7 @@ void UiVm::Impl::notify_scene_pre_render() {
     if (!active_backend)
         return;
     std::vector<UiCursorWrite> cws;
-    if (t_active_cursor_frame && t_active_cursor_frame->owner == this &&
-        t_active_cursor_frame->folded_write.has_value()) {
-        cws.push_back(*t_active_cursor_frame->folded_write);
-    }
+    cursor.append_write(cws);
     active_backend->scene_pre_render_ex(state_writes, pending_pick_writes, pending_hover_writes, cws);
     active_implicit_hover_runs.clear();
 }
@@ -3570,10 +3578,9 @@ UiFrameResult UiVm::frame(const UiFrameInput& input, UiBackend& backend) {
     // Only a sliced draw can carry state across a yield. Synchronous draws start clean.
     const bool resume = suspended();
     if (!resume) {
-        impl_->cursor = {};
+        impl_->cursor.reset();
         impl_->audio = {};
     }
-    auto& cursor_frame = impl_->cursor;
     auto& audio_state = impl_->audio;
     if (!resume && !backend.begin_key_mask_frame()) {
         out.error.code = caliper_codes::kProgramUiError;
@@ -3599,28 +3606,15 @@ UiFrameResult UiVm::frame(const UiFrameInput& input, UiBackend& backend) {
     if (!resume) {
         begin_frame(input, backend);
         audio_state = {impl_.get(), input.audio, {}};
-        cursor_frame = {};
-        cursor_frame.owner = impl_.get();
-        cursor_frame.working_cursor = input.cursor;
-        cursor_frame.area_cursor = fold_working_cursor(input.cursor);
-        if (cursor_frame.working_cursor.steps.size() > impl_->limits.max_resource_elements) {
-            const std::size_t drop = cursor_frame.working_cursor.steps.size() - impl_->limits.max_resource_elements;
-            cursor_frame.working_cursor.steps.erase(
-                cursor_frame.working_cursor.steps.begin(),
-                cursor_frame.working_cursor.steps.begin() + static_cast<std::ptrdiff_t>(drop));
-        }
+        impl_->cursor.begin_frame(input.cursor, impl_->limits.max_resource_elements);
     }
-    CursorFrameState* const prev_cursor_frame = t_active_cursor_frame;
-    t_active_cursor_frame = &cursor_frame;
 
     const int base_top = resume ? 0 : lua_gettop(impl_->T);
 
     struct FrameCleanup {
         Impl* impl;
         int top;
-        CursorFrameState* prev_cursor;
         ~FrameCleanup() {
-            t_active_cursor_frame = prev_cursor;
             if (impl->L)
                 lua_callbacks(impl->L)->interrupt = nullptr;
             if (impl->T) {
@@ -3633,7 +3627,7 @@ UiFrameResult UiVm::frame(const UiFrameInput& input, UiBackend& backend) {
             impl->active_input = nullptr;
             impl->active_backend = nullptr;
         }
-    } cleanup{impl_.get(), base_top, prev_cursor_frame};
+    } cleanup{impl_.get(), base_top};
 
     ScopedUiAudioFrame audio_frame(audio_state);
 
@@ -3872,8 +3866,7 @@ UiFrameResult UiVm::frame(const UiFrameInput& input, UiBackend& backend) {
     out.hover_pick = std::move(impl_->pending_hover_pick);
     out.hover_writes = std::move(impl_->pending_hover_writes);
     out.cursor_writes.clear();
-    if (cursor_frame.folded_write.has_value())
-        out.cursor_writes.push_back(std::move(*cursor_frame.folded_write));
+    impl_->cursor.append_write(out.cursor_writes);
     out.audio_actions = audio_frame.take_actions();
     out.scan = std::move(impl_->pending_scan);
     out.commands = std::move(impl_->pending_commands);
