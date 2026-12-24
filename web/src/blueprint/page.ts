@@ -42,6 +42,8 @@ interface PageInfo {
   replacing?: boolean;
   terminalCover?: boolean;
   run?: string;
+  /** The snapshots that the page has, with one that waits for its draw. */
+  snapshots: number;
   /** The CSS pixels of one unit of the draw. */
   unit: number;
 }
@@ -150,6 +152,10 @@ export class BlueprintPage {
     return this.handle?.stats ?? this.lastStats;
   }
 
+  /**
+   * The state for tests. `page` is what the last submitted draw shows. The other fields are of the newest snapshot, which
+   * can wait for its draw.
+   */
   debugState() {
     const info = this.handle?.pageInfo() ?? this.info;
     const notOpen = info?.hasBlueprint === true && !info.displayed;

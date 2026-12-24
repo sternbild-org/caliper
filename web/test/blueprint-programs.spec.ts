@@ -615,7 +615,7 @@ test('a finished workspace with a busy panel keeps the accepted programs until i
     let staged = false;
     GPUCanvasContext.prototype.getCurrentTexture = function () {
       const texture = acquire.call(this);
-      staged = this.canvas === document.querySelector('#canvas') && browser.caliperBlueprint.debugState().page.replacing;
+      staged = this.canvas === document.querySelector('#canvas') && browser.caliperBlueprint.debugState().replacing;
       return texture;
     };
     GPUQueue.prototype.submit = function (commands) {

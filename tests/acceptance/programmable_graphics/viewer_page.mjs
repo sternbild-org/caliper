@@ -39,6 +39,12 @@ export function installPanelPixelProbe({ rectKey, tolerance, submittedDraws = fa
   let submittedCanvas;
   let readSubmission;
 
+  // The page keeps the state of its last draw from the first read on. This read comes before any step of a test.
+  const readState = () => {
+    if (window.caliperBlueprint?.debugState().page.covered === undefined) raf(readState);
+  };
+  readState();
+
   if (submittedDraws && typeof GPUCanvasContext !== 'undefined') {
     // Follow the canvas attachment through the command buffer. The scene
     // programs can submit offscreen work even when the page draw skips.
@@ -595,7 +601,7 @@ async function runAgain(page, boundary, instrument, original, messages, emit, ve
     step('wait for the next snapshot request');
     const request = await verify(boundary.armed);
     const baseline = await page.evaluate(() => {
-      const version = window.caliperBlueprint.debugState().page.snapshots;
+      const version = window.caliperBlueprint.debugState().snapshots;
       window.caliperRunAgainTrace.baseline = version;
       return version;
     });
@@ -623,7 +629,7 @@ async function runAgain(page, boundary, instrument, original, messages, emit, ve
     const first = await verify(Promise.race([
       traceResult('first'),
       boundary.next.then(async () => {
-        if (await page.evaluate(() => window.caliperBlueprint.debugState().page.snapshots) <= baseline)
+        if (await page.evaluate(() => window.caliperBlueprint.debugState().snapshots) <= baseline)
           throw new Error('The browser did not apply the first post-action snapshot');
         return traceResult('first');
       }),

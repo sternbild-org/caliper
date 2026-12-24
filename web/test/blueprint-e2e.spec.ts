@@ -30,7 +30,7 @@ import {
   CALIPER_TEST_OPEN_URL,
   CALIPER_WINDOW_SIZE,
 } from '../../sdk/js/env.gen.js';
-import { PAGE_CANVAS, pageState, saveQuestion, settled, shownPanels, type Json } from './blueprint-mock.js';
+import { PAGE_CANVAS, pageState, readStateFromStart, saveQuestion, settled, shownPanels, type Json } from './blueprint-mock.js';
 import { inUnits } from './page-units.js';
 import { REPO, WEB } from '../../tests/support/browser/util.js';
 
@@ -162,6 +162,7 @@ test('a saved instrument opens in the browser from the running app', async ({ pa
     const errors: string[] = [];
     page.on('pageerror', (e) => errors.push(e.message));
     await page.setViewportSize({ width: 1440, height: 900 });
+    await readStateFromStart(page);
     await page.goto(`${app.blueprintUrl}&instrument=run42-dashboard`);
     const s = await settled(page, 3);
     expect(s.status).toBe('connected');
@@ -256,6 +257,7 @@ test('the page saves a new instrument, and the app window asks for its name', as
       return text.endsWith('\n') ? text.trim() : undefined;
     });
     await page.setViewportSize({ width: 1440, height: 900 });
+    await readStateFromStart(page);
     await page.goto(link);
     await settled(page, 3);
 

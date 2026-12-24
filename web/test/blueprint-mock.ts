@@ -65,8 +65,17 @@ export function rng(seed: number): () => number {
   };
 }
 
+/** The page keeps the state of its last draw from the first read on. This read comes before any step of a test. */
+export const readStateFromStart = (page: Page) => page.addInitScript(() => {
+  const read = () => {
+    if ((window as any).caliperBlueprint?.debugState().page.covered === undefined) requestAnimationFrame(read);
+  };
+  read();
+});
+
 export async function mockApp(page: Page, app: MockApp, assets = WASM): Promise<void> {
   const html = fs.readFileSync(path.join(WEB, 'dist', 'blueprint.html'), 'utf8');
+  await readStateFromStart(page);
   await page.route(`${ORIGIN}/**`, async (route) => {
     const req = route.request();
     const url = new URL(req.url());
@@ -146,6 +155,9 @@ export interface PageState {
   requests: number;
   disconnected: boolean;
   workspaceGeneration?: string;
+  /** The snapshots that the page has, with one that waits for its draw. */
+  snapshots?: number;
+  /** What the last submitted draw shows. */
   page: Json;
 }
 

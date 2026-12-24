@@ -396,7 +396,7 @@ end }`);
     answer = shown('recovered');
     await page.waitForFunction(() => {
       const app = window as any;
-      return app.fixtureSurface.skipped && app.caliperBlueprint.debugState().page.frameVersion === 'recovered';
+      return app.fixtureSurface.skipped && app.caliperBlueprint.debugState().answer === 'ok';
     }, null);
     // The recovery body was applied, but its draw has not reached the queue.
     expect((await pageState(page)).disconnected).toBe(true);

@@ -190,6 +190,10 @@ std::optional<Press> g_press;
 std::uint64_t g_completed = 0;   // the last command that a snapshot of the app includes
 bool g_submitted_cover = true;
 bool g_submitted_terminal = false;
+// The state of the last submitted draw, while a snapshot, an answer or the connection waits for the next draw. Only a test
+// reads the state between two draws, thus the page keeps nothing before the first such read.
+bool g_state_read = false;
+std::optional<std::string> g_drawn_state;
 
 Page& drawing_page() { return g_replacement ? *g_replacement : *g_page; }
 
@@ -282,7 +286,7 @@ json page_info(Page& p) {
             {"run", p.mirror.history().run()}, {"loadState", p.starting ? "starting" : p.mirror.load_state()},
             {"loadReason", p.starting ? "" : p.mirror.load_reason()}, {"readout", readout_info(p)},
             {"workspaceGeneration", p.mirror.workspace_generation()}, {"replacing", bool(g_replacement)},
-            {"terminalCover", g_submitted_terminal}, {"unit", input_unit_size().x}};
+            {"terminalCover", g_submitted_terminal}, {"unit", input_unit_size().x}, {"snapshots", p.snapshots}};
     if (caliper_audio::enabled()) {
         const auto cur = p.runtime.asked_cursor().value_or(p.mirror.history().cursor());
         info["snapshotPending"] = snapshot_pending(p);
@@ -576,12 +580,20 @@ json save_question_info(const Page& p) {
             {"naming", p.question->state == State::naming}};
 }
 
+std::string page_state();
+
+// Before each change of the page from outside its draw.
+void keep_drawn_state() {
+    if (g_state_read && !g_drawn_state) g_drawn_state = page_state();
+}
+
 }  // namespace
 
 void page_runtime_start(CaliperCore* core, const std::string& instrument, bool person) {
     caliper_alive::set_panel_header_freshness_fn(&data_panel_step);
     g_submitted_cover = true;
     g_submitted_terminal = false;
+    g_drawn_state.reset();
     g_sent.clear();
     g_press.reset();
     g_completed = 0;
@@ -593,6 +605,7 @@ void page_runtime_start(CaliperCore* core, const std::string& instrument, bool p
 void page_runtime_reply(int ticket, const std::string& envelope_json, std::uint64_t completed) {
     const auto it = g_sent.find(ticket);
     if (it == g_sent.end()) return;
+    keep_drawn_state();
     const SentCommand sent = std::move(it->second);
     g_sent.erase(it);
     if (g_press && g_press->ticket == ticket) {
@@ -662,6 +675,7 @@ bool page_runtime_apply(const std::string& envelope_json, std::string* why) {
         *why = "the page has not started";
         return false;
     }
+    keep_drawn_state();
     Page& accepted = *g_page;
     const double t0 = emscripten_get_now();
     accepted.answer = "invalid";
@@ -886,8 +900,9 @@ void page_runtime_draw() {
     ++p.frames;
 }
 
-std::string page_runtime_stats() {
-    if (!g_page) return "{}";
+namespace {
+
+std::string page_state() {
     Page& p = *g_page;
     json stats = page_info(p);
     json panels = json::object(), controls = json::object(), ui_pieces = json::object();
@@ -991,7 +1006,7 @@ std::string page_runtime_stats() {
                   {"cursor", std::move(cursor)}, {"programs", program_stats(p, drawn_programs)},
                   {"layout", std::move(layout)}, {"tabs", std::move(tabs)},
                   {"blueprintVersion", p.mirror.blueprint_version()}, {"frameVersion", p.mirror.frame_version()},
-                  {"snapshots", p.snapshots}, {"framesApplied", p.frames_applied}, {"blueprints", p.blueprints},
+                  {"framesApplied", p.frames_applied}, {"blueprints", p.blueprints},
                   {"snapshotPending", snapshot_pending(p)},
                   {"refused", p.refused}, {"lastBytes", p.last_bytes}, {"lastDecodeMs", p.last_decode_ms}, {"lastApplyMs", p.last_apply_ms},
                   {"frames", p.frames}, {"drawMs", p.frames ? p.draw_ms_sum / static_cast<double>(p.frames) : 0.0},
@@ -1002,10 +1017,15 @@ std::string page_runtime_stats() {
     return stats.dump();
 }
 
+}  // namespace
+
+std::string page_runtime_stats() { return !g_page ? "{}" : g_drawn_state ? *g_drawn_state : page_state(); }
+
 // The pieces of the last snapshot, for the runtime's workspace pieces below; null before the start.
 const caliper_builder::MemoryWorkspacePieces* page_pieces() { return g_page ? &drawing_page().mirror.pieces() : nullptr; }
 
 bool page_runtime_submitted() {
+    g_drawn_state.reset();
     Page& drawn = drawing_page();
     g_submitted_cover = drawn.covered;
     g_submitted_terminal = drawn.covered && drawn.terminal_cover;
@@ -1028,6 +1048,7 @@ std::string page_runtime_info() { return g_page ? page_info(*g_page).dump() : "{
 
 void page_runtime_connection(int state) {
     if (g_page && state >= static_cast<int>(Connection::connecting) && state <= static_cast<int>(Connection::offline)) {
+        keep_drawn_state();
         g_page->connection = static_cast<Connection>(state);
         drawing_page().connection = g_page->connection;
         if (g_replacement && g_page->connection == Connection::offline) g_replacement->waiting = true;
@@ -1094,6 +1115,7 @@ EMSCRIPTEN_KEEPALIVE char* caliper_views_page_info() {
 }
 
 EMSCRIPTEN_KEEPALIVE char* caliper_views_page_stats() {
+    caliper_web::g_state_read = true;
     return copy_to_js(caliper_web::page_runtime_stats());
 }
 

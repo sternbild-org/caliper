@@ -34,6 +34,30 @@ async function drawn(page: Page, version: string) {
   return pageState(page);
 }
 
+/** Stops the draws of the page. Returns the function that starts them again. */
+async function holdDraws(page: Page) {
+  await page.evaluate(() => {
+    const draw = window.requestAnimationFrame;
+    const held: FrameRequestCallback[] = [];
+    window.requestAnimationFrame = (next) => held.push(next);
+    Object.assign(window, { heldDraws: () => held.length, drawAgain: () => {
+      window.requestAnimationFrame = draw;
+      for (const next of held) draw(next);
+    } });
+  });
+  // The draw that the browser already had runs first, and it asks for the next one.
+  await expect.poll(() => page.evaluate(() => (window as any).heldDraws())).toBe(1);
+  return () => page.evaluate(() => (window as any).drawAgain());
+}
+
+/** The state of the page after the snapshot of the read on its way arrived, while the draws are stopped. */
+async function undrawnState(page: Page, answer: () => void) {
+  const { snapshots } = await pageState(page);
+  answer();
+  await expect.poll(async () => (await pageState(page)).snapshots).toBe(snapshots! + 1);
+  return pageState(page);
+}
+
 test.describe('Page Bars', () => {
   test.beforeEach(({}, info) => test.skip(info.project.name !== 'swiftshader', 'requires the WebGPU module'));
 
@@ -306,29 +330,40 @@ test.describe('Page Bars', () => {
     await page.mouse.click(tab.x + tab.w / 2, tab.y + tab.h / 2);
     await saveQuestion(page, 'asking');
 
-    // The page draws nothing from here, thus the snapshot of the read on its way arrives without its draw.
     await expect.poll(() => mock.requests.some((r) => r.name === 'page.snapshot' && r.args.known_completed === 1)).toBe(true);
-    await page.evaluate(() => {
-      const draw = window.requestAnimationFrame;
-      const held: FrameRequestCallback[] = [];
-      window.requestAnimationFrame = (next) => held.push(next);
-      Object.assign(window, { heldDraws: () => held.length, drawAgain: () => {
-        window.requestAnimationFrame = draw;
-        for (const next of held) draw(next);
-      } });
-    });
-    // The draw that the browser already had runs first, and it asks for the next one.
-    await expect.poll(() => page.evaluate(() => (window as any).heldDraws())).toBe(1);
-    const { snapshots } = (await pageState(page)).page;
+    const draw = await holdDraws(page);
     [completed, state] = [2, 'naming'];
-    answer();
-    await expect.poll(async () => (await pageState(page)).page.snapshots).toBe(snapshots + 1);
-    const before = (await pageState(page)).page;
-    expect(before.saveQuestion).toMatchObject({ asking: true, naming: false });
-    expect(before.bars['save:save']).toBeDefined();
+    const before = await undrawnState(page, answer);
+    expect(before.page.saveQuestion).toMatchObject({ asking: true, naming: false });
+    expect(before.page.bars['save:save']).toBeDefined();
 
-    await page.evaluate(() => (window as any).drawAgain());
+    await draw();
     await saveQuestion(page, 'naming');
     expect((await pageState(page)).page.bars['save:save']).toBeUndefined();
+  });
+
+  test('the page state has the instrument of the last draw until the next draw', async ({ page }) => {
+    const other = 'digit_occlusion';
+    const tabs = [...project.tabs, { id: other, name: 'Digit Occlusion' }];
+    let shown = instrument;
+    let answer = () => {};
+    const opened = new Promise<void>((next) => { answer = next; });
+    const mock: MockApp = { session: true, requests: [], snapshots: { '': async (args) => {
+      if (args.known_frame) await opened;
+      return snapshot(shown, blueprint, { ...project, tabs, frame: running });
+    } } };
+    await mockApp(page, mock);
+    await openBlueprint(page, instrument);
+    await drawn(page, 'f1');
+    await expect.poll(() => mock.requests.some((r) => r.name === 'page.snapshot' && r.args.known_frame)).toBe(true);
+
+    const draw = await holdDraws(page);
+    shown = other;
+    const before = await undrawnState(page, answer);
+    expect(before.instrument).toBe(other);
+    expect(before.page).toMatchObject({ instrument, covered: false });
+
+    await draw();
+    await expect.poll(async () => (await pageState(page)).page).toMatchObject({ instrument: other, covered: false });
   });
 });
