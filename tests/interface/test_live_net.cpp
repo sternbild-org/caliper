@@ -112,6 +112,7 @@ public:
     std::map<std::string, int> subscribes;    // view -> SUBSCRIBEs received for it
     std::vector<uint32_t> unsubscribed;       // the subs of the UNSUBSCRIBEs received
     std::vector<float> series;                // the retained values of "loss"
+    std::vector<int64_t> series_steps;        // and the steps of those that append() got with one
     std::vector<std::string> errors;          // ERROR codes the viewer sent
     std::vector<uint16_t> closes;             // close codes of ended connections
     std::vector<std::string> byes;            // BYE reasons the viewer sent
@@ -356,6 +357,7 @@ public:
     void append(const std::vector<float>& v, const std::vector<int64_t>& steps = {}) {
         const uint64_t start = series.size();
         series.insert(series.end(), v.begin(), v.end());
+        series_steps.insert(series_steps.end(), steps.begin(), steps.end());
         send_series(start, v, steps);
     }
 
@@ -622,7 +624,8 @@ private:
                 rep.error.set("code", CALIPER_NET_ERR_BAD_REQUEST);
             }
             send(rep);
-            if (s->view == "loss" && !series.empty()) send_series(0, series);   // the backfill
+            if (s->view == "loss" && !series.empty())   // the backfill, with the steps when each value has one
+                send_series(0, series, series_steps.size() == series.size() ? series_steps : std::vector<int64_t>{});
         } else if (auto* un = std::get_if<wire::Unsubscribe>(&m)) {
             unsubscribed.push_back(un->sub);   // sub_of keeps it: what is in flight still goes
         } else if (auto* p = std::get_if<wire::Ping>(&m)) {
@@ -917,9 +920,10 @@ TEST_CASE("live/net: the run bar and the status bar show the newest step of the 
         host.sync(in);
         return host.heartbeat().has_step ? std::optional(host.heartbeat().step) : std::nullopt;
     };
+    int connection = 1;
     const auto check_step = [&](std::int64_t step) {
         CAPTURE(step);
-        REQUIRE(producer.fence(1));
+        REQUIRE(producer.fence(connection));
         attachment.poll();
         const LoadingRun frame(&script, attachment, true, true);
         const auto* run_bar = LoadingRun::readout();
@@ -940,6 +944,19 @@ TEST_CASE("live/net: the run bar and the status bar show the newest step of the 
         CHECK_FALSE(LoadingRun::readout()->step);
         CHECK(status_bar() == 96);
     }
+    {
+        // A new attachment to the same run gets the data that the script kept, and its report still has step 85 (#477).
+        attachment.detach();
+        const LoadingRun frame(&script, attachment, true, true);
+        CHECK_FALSE(status_bar());
+    }
+    auto again = std::make_shared<std::promise<void>>();
+    auto second_hello = again->get_future();
+    producer.call([&](FakeProducer& f) { f.hello_answered = again; });
+    REQUIRE_MESSAGE(attachment.attach_url(offscreen.renderer.get(), producer.url(), &err), err);
+    second_hello.get();
+    connection = 2;
+    CHECK(check_step(96) == 96);
 
     // The next report is newer than the data.
     const auto report = [&](std::int64_t step, const char* state) {

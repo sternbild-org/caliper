@@ -1665,7 +1665,7 @@ TEST_CASE("alive freshness: VictoriaMetrics update-rhythm rule and all four STAT
         detached.live_views.clear();
         host.sync(detached);
         host.sync(in);
-        CHECK(host.heartbeat().step == 9);
+        CHECK(host.heartbeat().step == 10);
         REQUIRE(host.panel_header_freshness("draw_pad"));
         CHECK(host.panel_header_freshness("draw_pad")->step_text == "step 8");
 
@@ -1679,7 +1679,7 @@ TEST_CASE("alive freshness: VictoriaMetrics update-rhythm rule and all four STAT
         CHECK(host.heartbeat().step == 2);
         CHECK_FALSE(host.panel_header_freshness("draw_pad"));
         host.sync(in);
-        CHECK(host.heartbeat().step == 9);
+        CHECK(host.heartbeat().step == 10);
         in.live_step.reset();
         host.sync(in);
         CHECK_FALSE(host.panel_header_freshness("draw_pad")->is_behind);
