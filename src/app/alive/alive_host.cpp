@@ -2,7 +2,6 @@
 
 #include "app/alive/alive_ui.h"
 #include "runtime/embed/embed_core.h"
-#include "runtime/instrument_host/host_services.h"
 #include "runtime/live/live_attach.h"
 #include "runtime/live/live_controls.h"
 #include "runtime/live/live_views_state.h"
@@ -220,16 +219,6 @@ void draw_status_separator_dot() {
     ImGui::SameLine(0.0f, sternbild::metric::gap * 0.5f);
 }
 
-float estimate_sparkline_width(const SparklineModel& model, float scale) {
-    const std::string fallback = "Loss --";
-    const std::string_view readout = !model.readout_text.empty() ? std::string_view(model.readout_text)
-                                                                 : std::string_view(fallback);
-    ImGui::PushFont(sternbild::fonts().mono, sternbild::font_size::ui_small);
-    const float text_w = ImGui::CalcTextSize(readout.data(), readout.data() + readout.size()).x;
-    ImGui::PopFont();
-    return std::ceil(std::round(96.0f * scale) + std::round(6.0f * scale) + text_w + std::round(16.0f * scale));
-}
-
 float estimate_presence_width(const AgentPresenceSnapshot& presence, float scale) {
     ImGui::PushFont(sternbild::fonts().ui, sternbild::font_size::ui_small);
     const float text_w =
@@ -283,11 +272,6 @@ void AliveHost::reset() {
     last_workspace_dir_.clear();
     last_managed_run_id_.clear();
     last_live_session_.clear();
-    last_sparkline_tag_.clear();
-    last_sparkline_updates_ = 0;
-    last_sparkline_count_ = 0;
-    last_store_sparkline_poll_ns_ = 0;
-    last_store_sparkline_run_id_.clear();
 
     heartbeat_.reset();
     heartbeat_snap_ = {};
@@ -295,7 +279,6 @@ void AliveHost::reset() {
     freshness_.clear();
     run_ctx_ = {};
     tabs_.clear();
-    sparkline_ = {};
     presence_ = {};
     launch_log_.reset("MPS");
     view_stamps_.clear();
@@ -501,10 +484,6 @@ void AliveHost::sync(const AliveHostFrameInput& in) {
         series_history_updates_.clear();
         eval_watches_.clear();
         last_bound_panel_ids_.clear();
-        sparkline_ = {};
-        last_sparkline_tag_.clear();
-        last_sparkline_updates_ = 0;
-        last_sparkline_count_ = 0;
     };
 
     const bool workspace_changed = !last_workspace_dir_.empty() && !in.workspace_dir.empty() &&
@@ -572,11 +551,6 @@ void AliveHost::sync(const AliveHostFrameInput& in) {
             series_history_updates_.clear();
             eval_watches_.clear();
             last_bound_panel_ids_.clear();
-            sparkline_ = {};
-            last_sparkline_tag_.clear();
-            last_sparkline_updates_ = 0;
-            last_sparkline_count_ = 0;
-            last_store_sparkline_run_id_.clear();
         }
     }
     if (!in.workspace_dir.empty()) {
@@ -1060,56 +1034,7 @@ void AliveHost::sync(const AliveHostFrameInput& in) {
         set_panel_header_freshness_fn(nullptr);
     }
 
-    // 5. Run Sparkline from live loss series (or throttled fallback to host MetricsStore).
-    bool updated_live_sparkline = false;
-    if (core && core->live_views) {
-        std::vector<std::string> series_names;
-        for (const auto& v : core->live_views->views) {
-            if (!v || v->kind != CALIPER_LIVE_KIND_SERIES || v->values.empty()) continue;
-            series_names.push_back(v->name);
-        }
-        if (const auto chosen_tag = select_loss_tag(series_names)) {
-            for (const auto& v : core->live_views->views) {
-                if (!v || v->kind != CALIPER_LIVE_KIND_SERIES || v->name != *chosen_tag) continue;
-                updated_live_sparkline = true;
-                if (v->name != last_sparkline_tag_ || v->updates != last_sparkline_updates_ ||
-                    v->values.size() != last_sparkline_count_) {
-                    std::vector<std::int64_t> steps;
-                    if (caliper_live::Source* src = caliper_live_stream(core)) {
-                        src->series_steps(v->name, v->first, v->values.size(), &steps);
-                    }
-                    const std::int64_t* step_ptr = (steps.size() == v->values.size()) ? steps.data() : nullptr;
-                    sparkline_ = build_run_sparkline(v->name, v->values.data(), step_ptr, v->values.size());
-                    last_sparkline_tag_ = v->name;
-                    last_sparkline_updates_ = v->updates;
-                    last_sparkline_count_ = v->values.size();
-                }
-                break;
-            }
-        }
-    }
-    if (!updated_live_sparkline) {
-        if (!attached && !eff_managed_id.empty()) {
-            constexpr std::int64_t kStorePollIntervalNs = 1'000'000'000LL;
-            if (eff_managed_id != last_store_sparkline_run_id_ ||
-                steady_now - last_store_sparkline_poll_ns_ >= kStorePollIntervalNs) {
-                last_store_sparkline_run_id_ = eff_managed_id;
-                last_store_sparkline_poll_ns_ = steady_now;
-                auto from_store =
-                    build_run_sparkline_from_store(caliper_host::host_metrics_store(), eff_managed_id);
-                if (from_store.has_data) {
-                    sparkline_ = std::move(from_store);
-                }
-            }
-        } else if (!attached && eff_managed_id.empty()) {
-            sparkline_ = {};
-            last_sparkline_tag_.clear();
-            last_sparkline_updates_ = 0;
-            last_sparkline_count_ = 0;
-        }
-    }
-
-    // 6. Agent Presence from side chat + pending command approvals.
+    // 5. Agent Presence from side chat + pending command approvals.
     const std::vector<caliper_builder::PendingApproval> empty;
     const auto& pending_approvals = frame ? frame->approvals->list->pending : empty;
     if (in.side_chat) {
@@ -1150,17 +1075,6 @@ std::optional<PanelHeaderFreshness> AliveHost::panel_header_freshness(std::strin
 void AliveHost::draw_header_items(float right_edge_x, std::map<std::string, ImRect>* items) {
     if (!has_synced_) return;
     const float scale = ui_scale();
-
-    if (sparkline_.has_data) {
-        const float avail = right_edge_x - ImGui::GetCursorPosX() - sternbild::metric::pad;
-        if (avail >= estimate_sparkline_width(sparkline_, scale)) {
-            ImGui::Separator();
-            const ImRect bb = draw_run_sparkline(sparkline_);
-            if (items && bb.GetWidth() > 0.0f && bb.GetHeight() > 0.0f) {
-                (*items)["alive:sparkline"] = bb;
-            }
-        }
-    }
 
     if (presence_.kind != AgentActivityKind::none && !presence_.text.empty()) {
         const float avail = right_edge_x - ImGui::GetCursorPosX() - sternbild::metric::pad;

@@ -6,7 +6,6 @@
 #include "runtime/blueprint_runtime/blueprint_offscreen.h"
 #include "core/stores/export_service.h"
 #include "compute/live/live_source.h"
-#include "core/stores/metrics_store.h"
 #include "runtime/ui/sternbild_fonts.h"
 #include "runtime/ui/sternbild_theme.h"
 
@@ -43,7 +42,7 @@ struct ScenarioDef {
 };
 
 constexpr ScenarioDef kScenarios[] = {
-    {"heartbeat-live", "01-heartbeat-and-sparkline-live.png"},
+    {"heartbeat-live", "01-heartbeat-live.png"},
     {"connection-routes", "02-connection-routes.png"},
     {"freshness", "03-freshness-active-vs-stalled.png"},
     {"tab-activity", "04-tab-activity-and-loss.png"},
@@ -180,8 +179,14 @@ void draw_class_separation_plot(ImDrawList* dl, const ImRect& body, int step_see
     dl->PopClipRect();
 }
 
-// Loss curve plot backed directly by SparklineModel vertices from MetricsStore.
-void draw_loss_curve_plot(ImDrawList* dl, const ImRect& body, const SparklineModel& model) {
+// The loss values of the mock Training Loss panel, one for each step from step 1.
+struct LossCurve {
+    std::vector<float> values;
+    std::string readout;
+    std::string caption;
+};
+
+void draw_loss_curve_plot(ImDrawList* dl, const ImRect& body, const LossCurve& curve) {
     const float pad = 14.0f;
     const ImRect well(ImVec2(std::floor(body.Min.x + pad), std::floor(body.Min.y + pad)),
                       ImVec2(std::floor(body.Max.x - pad), std::floor(body.Max.y - pad)));
@@ -201,39 +206,29 @@ void draw_loss_curve_plot(ImDrawList* dl, const ImRect& body, const SparklineMod
     const float iw = std::max(1.0f, well.GetWidth() - 2.0f * inset_x);
     const float ih = std::max(1.0f, well.GetHeight() - 2.0f * inset_y);
 
-    std::vector<ImVec2> seg;
-    seg.reserve(model.vertices.size());
-    ImVec2 last_pt(well.Min.x + inset_x, well.Min.y + inset_y + ih * 0.5f);
-    for (const SparklineVertex& v : model.vertices) {
-        if (v.segment_break) {
-            if (seg.size() >= 2) {
-                dl->AddPolyline(seg.data(), static_cast<int>(seg.size()), sternbild::col::plot_highlight,
-                                ImDrawFlags_None, 2.0f);
-            } else if (seg.size() == 1) {
-                dl->AddCircleFilled(seg[0], 2.5f, sternbild::col::plot_highlight, 8);
-            }
-            seg.clear();
+    if (curve.values.size() >= 2) {
+        const auto [low, high] = std::minmax_element(curve.values.begin(), curve.values.end());
+        const float range = std::max(1.0e-6f, *high - *low);
+        std::vector<ImVec2> points;
+        points.reserve(curve.values.size());
+        for (std::size_t i = 0; i < curve.values.size(); ++i) {
+            const float x = static_cast<float>(i) / static_cast<float>(curve.values.size() - 1);
+            const float y = (curve.values[i] - *low) / range;
+            points.emplace_back(well.Min.x + inset_x + x * iw, well.Min.y + inset_y + (1.0f - y) * ih);
         }
-        last_pt = ImVec2(well.Min.x + inset_x + v.norm_x * iw,
-                         well.Min.y + inset_y + (1.0f - v.norm_y) * ih);
-        seg.push_back(last_pt);
-    }
-    if (seg.size() >= 2) {
-        dl->AddPolyline(seg.data(), static_cast<int>(seg.size()), sternbild::col::plot_highlight,
+        dl->AddPolyline(points.data(), static_cast<int>(points.size()), sternbild::col::plot_highlight,
                         ImDrawFlags_None, 2.0f);
-    }
-    if (!model.vertices.empty()) {
-        dl->AddCircleFilled(last_pt, 4.0f, sternbild::col::plot_highlight, 12);
+        dl->AddCircleFilled(points.back(), 4.0f, sternbild::col::plot_highlight, 12);
     }
 
     ImGui::PushFont(sternbild::fonts().mono, sternbild::font_size::ui_small);
-    const ImVec2 ro_sz = ImGui::CalcTextSize(model.readout_text.c_str());
+    const ImVec2 ro_sz = ImGui::CalcTextSize(curve.readout.c_str());
     dl->AddText(ImGui::GetFont(), ImGui::GetFontSize(),
                 ImVec2(std::floor(well.Max.x - ro_sz.x - 12.0f), well.Min.y + 8.0f),
-                sternbild::col::parchment, model.readout_text.c_str());
+                sternbild::col::parchment, curve.readout.c_str());
     dl->AddText(ImGui::GetFont(), ImGui::GetFontSize(),
                 ImVec2(well.Min.x + 12.0f, well.Max.y - ImGui::GetFontSize() - 6.0f),
-                sternbild::col::secondary, model.tooltip_text.c_str());
+                sternbild::col::secondary, curve.caption.c_str());
     ImGui::PopFont();
     dl->PopClipRect();
 }
@@ -279,23 +274,21 @@ void draw_probe_heatmap(ImDrawList* dl, const ImRect& body, int step_val) {
     dl->PopClipRect();
 }
 
-// Real DuckDB-backed MetricsStore loss series ending at Loss 0.184 on step 148.
-SparklineModel build_real_mnist_sparkline(int total_steps = 148) {
-    MetricsStore store;
-    if (!store.open(":memory:")) {
-        return {};
-    }
-    const std::uint64_t run_id = store.begin_run("mnist", "mnist-live");
-    for (int step = 1; step <= total_steps; ++step) {
-        const double t = static_cast<double>(step - 1) / std::max(1.0, static_cast<double>(total_steps - 1));
+// A loss series that ends at Loss 0.184 on step 148, the step of the other mock panels.
+LossCurve make_loss_curve_148() {
+    constexpr int kSteps = 148;
+    LossCurve curve;
+    curve.values.reserve(kSteps);
+    for (int step = 1; step <= kSteps; ++step) {
+        const double t = static_cast<double>(step - 1) / static_cast<double>(kSteps - 1);
         double loss = 0.184 + 2.08 * std::exp(-4.1 * t) + 0.045 * std::sin(static_cast<double>(step) * 0.28) * (1.0 - t);
-        if (step == 62) loss += 0.28;  // Real spike preserved by min-max downsampling.
-        if (step == total_steps) loss = 0.184;
-        store.scalar(run_id, "train/loss", step, loss);
+        if (step == 62) loss += 0.28;
+        if (step == kSteps) loss = 0.184;
+        curve.values.push_back(static_cast<float>(loss));
     }
-    SparklineModel model = build_run_sparkline_from_store(store, run_id, 96);
-    store.close();
-    return model;
+    curve.readout = "Loss 0.184";
+    curve.caption = "train/loss \xC2\xB7 step 148";
+    return curve;
 }
 
 HeartbeatSnapshot make_live_heartbeat_148() {
@@ -418,7 +411,6 @@ AgentPresenceSnapshot make_agent_idle() {
 }
 
 struct ShellConfig {
-    const SparklineModel* header_sparkline = nullptr;
     const AgentPresenceSnapshot* header_presence = nullptr;
     const HeartbeatSnapshot* status_heartbeat = nullptr;
     bool status_has_launch_log = false;
@@ -438,7 +430,7 @@ void record_label(std::vector<std::string>* out, std::string_view label) {
 // Draws the Sternbild workstation frame (command bar, control/tab bar, bottom status bar)
 // and returns the remaining tiled workspace rect.
 ImRect draw_workstation_shell(const ImRect& canvas_area, const ShellConfig& cfg) {
-    // 1. Top command bar (masthead + name-only controls + optional header sparkline/presence).
+    // 1. Top command bar (masthead + name-only controls + optional agent presence).
     sternbild::command_bar_begin();
     ImGui::BringWindowToDisplayFront(ImGui::GetCurrentWindow());
     sternbild::masthead();
@@ -454,38 +446,17 @@ ImRect draw_workstation_shell(const ImRect& canvas_area, const ShellConfig& cfg)
     record_label(cfg.visible_labels, "Chat");
     record_label(cfg.visible_labels, "Command");
 
-    // Measure right-aligned header cluster left-to-right: sparkline then agent presence.
-    const bool has_spark = cfg.header_sparkline && cfg.header_sparkline->has_data;
-    const bool has_pres = cfg.header_presence && cfg.header_presence->kind != AgentActivityKind::none &&
-                          !cfg.header_presence->text.empty();
-    float spark_w = 0.0f;
-    float pres_w = 0.0f;
-    if (has_spark) {
-        ImGui::PushFont(sternbild::fonts().mono, sternbild::font_size::ui_small);
-        spark_w = std::ceil(96.0f + 6.0f + ImGui::CalcTextSize(cfg.header_sparkline->readout_text.c_str()).x);
-        ImGui::PopFont();
-    }
-    if (has_pres) {
+    // The agent presence at the right end.
+    if (cfg.header_presence && cfg.header_presence->kind != AgentActivityKind::none &&
+        !cfg.header_presence->text.empty()) {
         ImGui::PushFont(sternbild::fonts().ui, sternbild::font_size::ui_small);
-        pres_w = std::ceil(ImGui::CalcTextSize(cfg.header_presence->text.c_str()).x + 32.0f);
+        const float width = std::ceil(ImGui::CalcTextSize(cfg.header_presence->text.c_str()).x + 32.0f);
         ImGui::PopFont();
-    }
-    const float cluster_gap = (has_spark && has_pres) ? 12.0f : 0.0f;
-    const float cluster_w = spark_w + cluster_gap + pres_w;
-    if (cluster_w > 0.0f) {
         ImGui::SameLine();
-        const float start_x = std::max(ImGui::GetCursorPosX() + 16.0f,
-                                       ImGui::GetWindowWidth() - 12.0f - cluster_w);
+        const float start_x = std::max(ImGui::GetCursorPosX() + 16.0f, ImGui::GetWindowWidth() - 12.0f - width);
         ImGui::SetCursorPosX(std::floor(start_x));
-        if (has_spark) {
-            draw_run_sparkline(*cfg.header_sparkline);
-            record_label(cfg.visible_labels, cfg.header_sparkline->readout_text);
-        }
-        if (has_pres) {
-            if (has_spark) ImGui::SameLine(0.0f, cluster_gap);
-            draw_agent_presence(*cfg.header_presence);
-            record_label(cfg.visible_labels, cfg.header_presence->text);
-        }
+        draw_agent_presence(*cfg.header_presence);
+        record_label(cfg.visible_labels, cfg.header_presence->text);
     }
     sternbild::command_bar_end();
 
@@ -541,15 +512,14 @@ std::vector<std::pair<std::string, TabMark>> default_clean_tabs() {
     };
 }
 
-// ---- Scenario 1: Heartbeat & Sparkline Live (with paused comparison) --------
-void render_heartbeat_live(const ImRect& area, const SparklineModel& spark, std::vector<std::string>* labels) {
+// ---- Scenario 1: Heartbeat Live (with paused comparison) --------------------
+void render_heartbeat_live(const ImRect& area, const LossCurve& loss, std::vector<std::string>* labels) {
     const HeartbeatSnapshot live_hb = make_live_heartbeat_148();
     const HeartbeatSnapshot paused_hb = make_paused_heartbeat_148();
     const ConnectionPillModel pill = make_local_metal_pill();
     const AgentPresenceSnapshot idle = make_agent_idle();
 
     ShellConfig shell;
-    shell.header_sparkline = &spark;
     shell.header_presence = &idle;
     shell.status_heartbeat = &live_hb;
     shell.status_pill = &pill;
@@ -577,11 +547,11 @@ void render_heartbeat_live(const ImRect& area, const SparklineModel& spark, std:
     draw_class_separation_plot(dl, left_body, 148);
     record_label(labels, left_f.header_text);
 
-    // Top-right pane: Training Loss from real MetricsStore.
+    // Top-right pane: Training Loss.
     const ImRect right_hdr(ImVec2(split_x + 1.0f, work.Min.y), ImVec2(work.Max.x, work.Min.y + hdr_h));
     const ImRect right_body(ImVec2(split_x + 1.0f, right_hdr.Max.y), ImVec2(work.Max.x, split_y));
     draw_pane_header_bar(dl, right_hdr, "Training Loss", "train/loss", false, &right_f);
-    draw_loss_curve_plot(dl, right_body, spark);
+    draw_loss_curve_plot(dl, right_body, loss);
     sternbild::rule_v(dl, split_x, work.Min.y, split_y, sternbild::col::rule);
 
     // Lower comparison strip: active pulse vs paused settled state.
@@ -615,14 +585,13 @@ void render_heartbeat_live(const ImRect& area, const SparklineModel& spark, std:
 }
 
 // ---- Scenario 2: Connection Routes ------------------------------------------
-void render_connection_routes(const ImRect& area, const SparklineModel& spark, std::vector<std::string>* labels) {
+void render_connection_routes(const ImRect& area, std::vector<std::string>* labels) {
     const HeartbeatSnapshot live_hb = make_live_heartbeat_148();
     const ConnectionPillModel gb10 = make_gb10_live_pill();
     const ConnectionPillModel mac_local = make_local_metal_pill();
     const ConnectionPillModel reconnecting = make_reconnecting_pill();
 
     ShellConfig shell;
-    shell.header_sparkline = &spark;
     shell.status_heartbeat = &live_hb;
     shell.status_pill = &gb10;
     shell.tabs = default_clean_tabs();
@@ -681,12 +650,11 @@ void render_connection_routes(const ImRect& area, const SparklineModel& spark, s
 }
 
 // ---- Scenario 3: Per-View Freshness (Active vs Stalled) ---------------------
-void render_freshness(const ImRect& area, const SparklineModel& spark, std::vector<std::string>* labels) {
+void render_freshness(const ImRect& area, std::vector<std::string>* labels) {
     const HeartbeatSnapshot live_hb = make_live_heartbeat_148();
     const ConnectionPillModel pill = make_local_metal_pill();
 
     ShellConfig shell;
-    shell.header_sparkline = &spark;
     shell.status_heartbeat = &live_hb;
     shell.status_pill = &pill;
     shell.tabs = default_clean_tabs();
@@ -723,7 +691,7 @@ void render_freshness(const ImRect& area, const SparklineModel& spark, std::vect
 }
 
 // ---- Scenario 4: Tab Activity & Lost Snapshots ------------------------------
-void render_tab_activity(const ImRect& area, const SparklineModel& spark, std::vector<std::string>* labels) {
+void render_tab_activity(const ImRect& area, std::vector<std::string>* labels) {
     const HeartbeatSnapshot live_hb = make_live_heartbeat_148();
     const ConnectionPillModel pill = make_local_metal_pill();
 
@@ -751,7 +719,6 @@ void render_tab_activity(const ImRect& area, const SparklineModel& spark, std::v
 
     std::vector<ImRect> tab_rects;
     ShellConfig shell;
-    shell.header_sparkline = &spark;
     shell.status_heartbeat = &live_hb;
     shell.status_pill = &pill;
     shell.tabs = {
@@ -834,7 +801,7 @@ void render_tab_activity(const ImRect& area, const SparklineModel& spark, std::v
 }
 
 // ---- Scenario 5: Agent Presence ---------------------------------------------
-void render_agent_presence(const ImRect& area, const SparklineModel& spark, std::vector<std::string>* labels) {
+void render_agent_presence(const ImRect& area, std::vector<std::string>* labels) {
     const HeartbeatSnapshot live_hb = make_live_heartbeat_148();
     const ConnectionPillModel pill = make_local_metal_pill();
 
@@ -843,7 +810,6 @@ void render_agent_presence(const ImRect& area, const SparklineModel& spark, std:
     const AgentPresenceSnapshot idle = make_agent_idle();
 
     ShellConfig shell;
-    shell.header_sparkline = &spark;
     shell.header_presence = &running;
     shell.status_heartbeat = &live_hb;
     shell.status_pill = &pill;
@@ -1007,7 +973,7 @@ void render_launch_first_macos(const ImRect& area, std::vector<std::string>* lab
 }
 
 // ---- Scenario 7: Launch Log Details Open (Floating Over Unmoved Views) ------
-void render_launch_details(const ImRect& area, const SparklineModel& spark, std::vector<std::string>* labels) {
+void render_launch_details(const ImRect& area, const LossCurve& loss, std::vector<std::string>* labels) {
     LaunchLog log;
     log.note_launch_started(kBaseMonoNs, "MPS");
     log.ingest_tsv_line("launch.python\tready\t10000000000\t10180000000\t-1\t4201\t1");
@@ -1027,7 +993,6 @@ void render_launch_details(const ImRect& area, const SparklineModel& spark, std:
     const ConnectionPillModel pill = make_local_metal_pill();
 
     ShellConfig shell;
-    shell.header_sparkline = &spark;
     shell.status_heartbeat = &live_hb;
     shell.status_has_launch_log = log.has_launch();
     shell.status_pill = &pill;
@@ -1066,17 +1031,16 @@ void render_launch_details(const ImRect& area, const SparklineModel& spark, std:
 
     const ImRect right_hdr(ImVec2(split_x + 1.0f, panes_y), ImVec2(work.Max.x, panes_y + hdr_h));
     draw_pane_header_bar(dl, right_hdr, "Training Loss", "train/loss", false, &f148);
-    draw_loss_curve_plot(dl, ImRect(ImVec2(split_x + 1.0f, right_hdr.Max.y), ImVec2(work.Max.x, work.Max.y)), spark);
+    draw_loss_curve_plot(dl, ImRect(ImVec2(split_x + 1.0f, right_hdr.Max.y), ImVec2(work.Max.x, work.Max.y)), loss);
     sternbild::rule_v(dl, split_x, panes_y, work.Max.y, sternbild::col::rule);
 }
 
 // ---- Scenario 8: View Loading Reason Lines (3 covered + 1 revealed) ---------
-void render_reason_lines(const ImRect& area, const SparklineModel& spark, std::vector<std::string>* labels) {
+void render_reason_lines(const ImRect& area, const LossCurve& loss, std::vector<std::string>* labels) {
     const HeartbeatSnapshot live_hb = make_live_heartbeat_148();
     const ConnectionPillModel pill = make_local_metal_pill();
 
     ShellConfig shell;
-    shell.header_sparkline = &spark;
     shell.status_heartbeat = &live_hb;
     shell.status_pill = &pill;
     shell.tabs = default_clean_tabs();
@@ -1136,7 +1100,7 @@ void render_reason_lines(const ImRect& area, const SparklineModel& spark, std::v
     const ViewFreshness ready_f = fresh.evaluate("loss_ready", kBaseWallNs, run_148);
     const ImRect q3_hdr(q3.Min, ImVec2(q3.Max.x, q3.Min.y + hdr_h));
     draw_pane_header_bar(dl, q3_hdr, "Training Loss", "ready", true, &ready_f);
-    draw_loss_curve_plot(dl, ImRect(ImVec2(q3.Min.x, q3_hdr.Max.y), q3.Max), spark);
+    draw_loss_curve_plot(dl, ImRect(ImVec2(q3.Min.x, q3_hdr.Max.y), q3.Max), loss);
     draw_view_loading_cover(q3, g_ready, "Training Loss");
     record_label(labels, ready_f.header_text);
 
@@ -1146,21 +1110,21 @@ void render_reason_lines(const ImRect& area, const SparklineModel& spark, std::v
 
 void draw_scenario(const std::string& scenario,
                    const ImRect& area,
-                   const SparklineModel& spark,
+                   const LossCurve& loss,
                    std::vector<std::string>* labels) {
-    if (scenario == "heartbeat-live") render_heartbeat_live(area, spark, labels);
-    else if (scenario == "connection-routes") render_connection_routes(area, spark, labels);
-    else if (scenario == "freshness") render_freshness(area, spark, labels);
-    else if (scenario == "tab-activity") render_tab_activity(area, spark, labels);
-    else if (scenario == "agent-presence") render_agent_presence(area, spark, labels);
+    if (scenario == "heartbeat-live") render_heartbeat_live(area, loss, labels);
+    else if (scenario == "connection-routes") render_connection_routes(area, labels);
+    else if (scenario == "freshness") render_freshness(area, labels);
+    else if (scenario == "tab-activity") render_tab_activity(area, labels);
+    else if (scenario == "agent-presence") render_agent_presence(area, labels);
     else if (scenario == "launch-first-macos") render_launch_first_macos(area, labels);
-    else if (scenario == "launch-details") render_launch_details(area, spark, labels);
-    else if (scenario == "reason-lines") render_reason_lines(area, spark, labels);
+    else if (scenario == "launch-details") render_launch_details(area, loss, labels);
+    else if (scenario == "reason-lines") render_reason_lines(area, loss, labels);
 }
 
 bool capture_one(BlueprintOffscreen& canvas,
                  const std::string& scenario,
-                 const SparklineModel& spark,
+                 const LossCurve& loss,
                  const std::string& out_path,
                  int width,
                  int height,
@@ -1171,7 +1135,7 @@ bool capture_one(BlueprintOffscreen& canvas,
     std::vector<std::uint8_t> rgba;
     const auto draw = [&](const ImRect& area) {
         labels.clear();
-        draw_scenario(scenario, area, spark, &labels);
+        draw_scenario(scenario, area, loss, &labels);
     };
     // These stills draw synthetic state. The normal capture completes at
     // pixel readback. An explicit frame option remains available for manual use.
@@ -1251,7 +1215,7 @@ int main(int argc, char** argv) {
         return 0;
     }
 
-    const SparklineModel mnist_spark = build_real_mnist_sparkline(148);
+    const LossCurve loss = make_loss_curve_148();
     if (batch_mode) {
         std::error_code ec;
         fs::create_directories(fs::u8path(all_dir), ec);
@@ -1259,7 +1223,7 @@ int main(int argc, char** argv) {
         for (const auto& def : kScenarios) {
             const std::string file = (fs::u8path(all_dir) / def.filename).u8string();
             json entry;
-            if (!capture_one(*canvas, def.name, mnist_spark, file, width, height, frames, &entry, &why)) {
+            if (!capture_one(*canvas, def.name, loss, file, width, height, frames, &entry, &why)) {
                 return fail(why);
             }
             shots.push_back(std::move(entry));
@@ -1277,7 +1241,7 @@ int main(int argc, char** argv) {
     }
 
     json summary;
-    if (!capture_one(*canvas, scenario, mnist_spark, out_path, width, height, frames, &summary, &why)) {
+    if (!capture_one(*canvas, scenario, loss, out_path, width, height, frames, &summary, &why)) {
         return fail(why);
     }
     canvas.reset();

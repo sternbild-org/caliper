@@ -20,7 +20,6 @@
 #include "app/alive/heartbeat.h"
 #include "app/alive/load_log.h"
 #include "app/alive/reason_line.h"
-#include "app/alive/run_sparkline.h"
 #include "app/alive/tab_activity.h"
 #include "runtime/blueprint_runtime/view_header_format.h"
 #include "core/platform/device_query.h"
@@ -125,7 +124,6 @@ public:
 
     const HeartbeatSnapshot& heartbeat() const { return heartbeat_snap_; }
     const ConnectionPillModel& connection() const { return connection_pill_; }
-    const SparklineModel& sparkline() const { return sparkline_; }
     const AgentPresenceSnapshot& agent_presence() const { return presence_; }
     LaunchLog& launch_log() { return launch_log_; }
     const LaunchLog& launch_log() const { return launch_log_; }
@@ -178,11 +176,6 @@ private:
     std::string last_workspace_dir_;
     std::string last_managed_run_id_;
     std::string last_live_session_;
-    std::string last_sparkline_tag_;
-    std::uint64_t last_sparkline_updates_ = 0;
-    std::size_t last_sparkline_count_ = 0;
-    std::int64_t last_store_sparkline_poll_ns_ = 0;
-    std::string last_store_sparkline_run_id_;
 
     HeartbeatTracker heartbeat_;
     HeartbeatSnapshot heartbeat_snap_;
@@ -190,7 +183,6 @@ private:
     FreshnessTracker freshness_;
     FreshnessRunContext run_ctx_;
     TabActivityTracker tabs_;
-    SparklineModel sparkline_;
     AgentPresenceSnapshot presence_;
     LaunchLog launch_log_;
 
