@@ -11,8 +11,6 @@ import {
 import { attachUiPiece, bindUiFixtureSlots, stateDeclarations } from './ui-snapshot.js';
 import { appSideMissing, decodePng, REPO } from '../../tests/support/browser/util.js';
 
-const WAIT_MS = 90_000;
-
 interface UiStats {
   state: string;
   code: string;
@@ -291,7 +289,7 @@ async function waitUiStats(
       },
       [panelId, { ...opts, expectState }] as const,
       // The next animation frame can already show Held for a new draw.
-      { timeout: WAIT_MS, polling: expectState === 'ready' ? 'raf' : 100 },
+      { polling: 'raf' },
     );
     try {
       return await match.jsonValue() as UiStats;
@@ -384,7 +382,6 @@ test.describe('Session UI Pieces', () => {
     const name = c.name;
     test(`${name} ${c.panel} displays from its served sources without write commands`, async ({ page }, info) => {
       test.skip(info.project.name === 'canvas2d', 'UI pieces draw with WebGPU');
-      test.setTimeout(120_000);
       const source = fs.readFileSync(path.join(REPO, `examples/mnist/pieces/${c.piece}/ui.luau`), 'utf8');
       const fixtureDir = process.env.CALIPER_EXEMPLAR_LIVE_DIR;
       const expected = Object.fromEntries(Object.entries(c.expectStates).map(([id]) => [id, -1]));
@@ -437,7 +434,6 @@ test.describe('Session UI Pieces', () => {
 
   test('source gate accepts mixed cadences and a cold evaluation binding', async ({ page }, info) => {
     test.skip(info.project.name === 'canvas2d', 'UI pieces draw with WebGPU');
-    test.setTimeout(120_000);
     const script = `--!strict
 return { draw = function(ctx: UiContext): ()
     local evaluation = sources.tensor("probs")
@@ -474,7 +470,7 @@ end }`;
         const s = facts?.uiPieces?.pair;
         return s?.state === state && s.sourcesReady === ready && s.shownStep === shown &&
           (leftValue === undefined || facts.states.left_value === leftValue) ? { ...s, states: facts.states } : null;
-      }, [state, ready, shown, leftValue], { timeout: WAIT_MS });
+      }, [state, ready, shown, leftValue]);
       try {
         return await match.jsonValue();
       } finally {
@@ -580,7 +576,6 @@ end }`;
 
   test('a recorded evaluation keeps its reply while a scrub is in flight', async ({ page }, info) => {
     test.skip(info.project.name === 'canvas2d', 'UI pieces draw with WebGPU');
-    test.setTimeout(120_000);
     const script = `--!strict
 return { draw = function(ctx: UiContext): ()
     local recorded = sources.tensor("recorded")
@@ -649,7 +644,7 @@ end }`;
     await page.waitForFunction(() => {
       const s = (window as any).caliperBlueprint?.debugState();
       return s?.state === 'WebGPU unavailable';
-    }, null, { timeout: 15_000 });
+    }, null);
     expect((await pageState(page)).state).toBe('WebGPU unavailable');
     expect(mock.requests.some((r) => r.name.startsWith('GET caliper-views'))).toBe(false);
     expect(errors).toEqual([]);
@@ -660,7 +655,6 @@ end }`;
     if (!VIEWS_FILES.every((f) => fs.existsSync(path.join(WASM, f)))) {
       appSideMissing(info, `needs the WebAssembly views in ${WASM}`);
     }
-    test.setTimeout(120_000);
 
     const pageErrors: string[] = [];
     const consoleLines: string[] = [];
@@ -724,6 +718,8 @@ end }
       await mockApp(page, mock, WASM);
       await page.setViewportSize({ width: 800, height: 600 });
       await openBlueprint(page, 'ui_text_resize');
+      // Dear ImGui measures a new window on its first frame and takes input on the next frame. Thus the first wait
+      // asks for a later frame, and each wait after an input asks for a newer frame than the one before it.
       const before = await waitUiStats(page, panel, { minFrames: 3, expectErrorCard: false }, consoleLines);
       const input = before.widgets.find((widget) => widget.kind === 'input_text' && widget.label === 'Filter');
       expect(input).toBeDefined();
@@ -779,7 +775,6 @@ end }
     if (!VIEWS_FILES.every((f) => fs.existsSync(path.join(WASM, f)))) {
       appSideMissing(info, `needs the WebAssembly views in ${WASM}`);
     }
-    test.setTimeout(180_000);
 
     const pageErrors: string[] = [];
     const consoleLines: string[] = [];
@@ -854,8 +849,6 @@ end`;
       if (!VIEWS_FILES.every((f) => fs.existsSync(path.join(WASM, f)))) {
         appSideMissing(info, `needs the WebAssembly views in ${WASM}`);
       }
-      // The Playwright runner enforces this hang guard outside the page.
-      test.setTimeout(120_000);
       await page.setViewportSize({ width: 800, height: 600 });
     });
 
@@ -996,14 +989,14 @@ end }
       fixture.panels[panel].boundSources = [{ source: 'input', slot: 'input', state: 'ready', step }];
       const { mock, pageErrors } = await openPiece(page, fixture, async (args) => {
         if (args.known_blueprint !== 'b1' || fixture.frameVersion) return;
-        await page.waitForFunction(() => (window as any).__boundDrawObservation?.held, null, { timeout: WAIT_MS });
+        await page.waitForFunction(() => (window as any).__boundDrawObservation?.held, null);
         fixture.states.probe_x = editedProbeX;
         fixture.frameVersion = 2;
       });
       const match = await page.waitForFunction(() => {
         const observed = (window as any).__boundDrawObservation;
         return observed?.first ? observed : false;
-      }, undefined, { timeout: WAIT_MS });
+      }, undefined);
       const { held, premature, edit, first } = await match.jsonValue() as DrawObservation;
       await match.dispose();
       expect(held, 'Held before the first bound frame').toBe(true);
@@ -1141,7 +1134,6 @@ end }
     if (!VIEWS_FILES.every((f) => fs.existsSync(path.join(WASM, f)))) {
       appSideMissing(info, `needs the WebAssembly views in ${WASM}`);
     }
-    test.setTimeout(120_000);
 
     const pageErrors: string[] = [];
     const consoleLines: string[] = [];
@@ -1252,7 +1244,7 @@ return { draw = draw }
     await page.mouse.click(box.left + btn!.rect[0] + btn!.rect[2] * 0.5, box.top + btn!.rect[1] + btn!.rect[3] * 0.5, { delay: 40 });
     await page.mouse.move(1, 1);
 
-    await expect.poll(async () => (await pageState(page)).page.states.follower_pick, { timeout: WAIT_MS }).toBe(5);
+    await expect.poll(async () => (await pageState(page)).page.states.follower_pick).toBe(5);
     const { page: finalState } = await pageState(page);
     expect(finalState.states.selected_score).toBe(0.75);
     expect(finalState.uiPieces.inspector.errorCard).toBe(false);
@@ -1325,7 +1317,6 @@ return { draw = draw }
     if (!VIEWS_FILES.every((f) => fs.existsSync(path.join(WASM, f)))) {
       appSideMissing(info, `needs the WebAssembly views in ${WASM}`);
     }
-    test.setTimeout(180_000);
 
     const pageErrors: string[] = [];
     const consoleLines: string[] = [];
@@ -1566,12 +1557,14 @@ return { draw = draw }
     });
     await openBlueprint(page, 'ui_interact_standalone');
 
+    // The script records the plot points when ctx.frame is 2 or more, after Dear ImGui has measured the new window.
+    // Dear ImGui takes input on the next frame, thus each later wait asks for a newer frame than the one before it.
     await page.waitForFunction(() => {
       const facts = (window as any).caliperBlueprint?.debugState()?.page;
       const ui = facts?.uiPieces?.interact;
       return Boolean(ui) && !ui.errorCard && ui.frames >= 4 && facts.states.cell_px > 0 &&
         facts.states.thresh_px > 0 && facts.states.thresh_target_px > facts.states.thresh_px;
-    }, null, { timeout: WAIT_MS, polling: 100 });
+    }, null, { polling: 'raf' });
 
     const initial = await waitUiStats(page, 'interact', { minFrames: 4, expectErrorCard: false }, consoleLines);
     expect(initial.errorCard).toBe(false);
@@ -1585,6 +1578,7 @@ return { draw = draw }
     expect(plotW, 'Confusion plot widget reported').toBeDefined();
 
     const canvasBox = await canvasOrigin(page);
+    // The added style moves the canvas 42 px down, thus the release point at y = 10 is above the canvas.
     expect(canvasBox.top).toBeGreaterThan(30);
 
     // 1. Drag starting inside pad canvas, moving completely outside <canvas>, and releasing outside.
@@ -1678,11 +1672,12 @@ return { draw = draw }
     await waitUiStats(page, 'interact', { minFrames: threshHeld.frames + 2, expectErrorCard: false }, consoleLines);
     await page.mouse.up();
 
+    // The drag goes from x = 1.5 to x = 2.8. A value above 2.2 shows that the line moved more than half of that path.
     await page.waitForFunction(() => {
       const facts = (window as any).caliperBlueprint?.debugState()?.page;
       const ui = facts?.uiPieces?.interact;
       return Boolean(ui) && !ui.errorCard && facts.states.thresh > 2.2;
-    }, null, { timeout: WAIT_MS, polling: 100 });
+    }, null, { polling: 'raf' });
     const afterThreshDrag = await waitUiStats(page, 'interact', { minFrames: 1, expectErrorCard: false }, consoleLines);
     expect(Number(afterThreshDrag.states.thresh)).toBeGreaterThan(2.2);
     expect(afterThreshDrag.errorCard).toBe(false);
@@ -1706,7 +1701,6 @@ return { draw = draw }
     if (!VIEWS_FILES.every((f) => fs.existsSync(path.join(WASM, f)))) {
       appSideMissing(info, `needs the WebAssembly views in ${WASM}`);
     }
-    test.setTimeout(180_000);
 
     const pageErrors: string[] = [];
     const consoleLines: string[] = [];

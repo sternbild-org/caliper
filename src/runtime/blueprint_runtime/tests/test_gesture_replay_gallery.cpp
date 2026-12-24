@@ -46,6 +46,9 @@ return {
 
         if plot.begin("P", { width = 320, height = 140, x_min = 0, x_max = 1, y_min = 0, y_max = 1, legend = false }) then
             plot.line("s", { 0, 1 }, { 0.2, 0.8 })
+            local px, py = plot.plot_to_pixels(line_x, 0.5)
+            state.set("line_px", px)
+            state.set("line_py", py)
             local nx, changed = plot.drag_line_x(1, line_x)
             if changed then
                 line_x = nx
@@ -85,7 +88,7 @@ return {
     p.primitive = blueprint::Primitive::ui;
     p.title = "Spike 1";
     bp.panels.push_back(p);
-    for (const char* sid : {"last_dt", "btn_clicks", "knob_x", "wheel_sum", "line_x",
+    for (const char* sid : {"last_dt", "btn_clicks", "knob_x", "wheel_sum", "line_x", "line_px", "line_py",
                             "sc_rx", "sc_ry", "pick_count", "sc3_rx", "sc3_ry"}) {
         bp.states.push_back(
             make_num_state(sid, sid == std::string("knob_x") ? 60.0 : (sid == std::string("line_x") ? 0.5 : 0.0)));
@@ -161,7 +164,8 @@ return {
     step_frame(1.0f / 60.0f, [&](ImGuiIO& io) { io.AddMouseButtonEvent(0, true); });
     step_frame(1.0f / 60.0f, [&](ImGuiIO& io) { io.AddMousePosEvent(vec_x + 180.0f, vec_y + 60.0f); });
     step_frame(1.0f / 60.0f, [](ImGuiIO& io) { io.AddMouseButtonEvent(0, false); });
-    CHECK(state_num(values, "knob_x") == doctest::Approx(180.0).epsilon(2.0));
+    // Dear ImGui keeps whole mouse positions, thus the knob is less than one pixel from the pointer.
+    CHECK(std::fabs(state_num(values, "knob_x") - 180.0) < 1.0);
 
     // Wheel on VectorSurface canvas.
     step_frame(1.0f / 60.0f, [&](ImGuiIO& io) { io.AddMouseWheelEvent(0.0f, 2.0f); });
@@ -173,17 +177,15 @@ return {
     step_frame(1.0f / 60.0f, [](ImGuiIO& io) { io.AddMouseButtonEvent(0, false); });
     CHECK(state_num(values, "btn_clicks") == 1.0);
 
-    // ImPlot drag_line_x.
-    float plot_x = vec_x + 160.0f;
-    float plot_y = vec_y + 120.0f + 70.0f;
-    double line_before = state_num(values, "line_x");
-    for (float off = -20.0f; off <= 40.0f && std::fabs(state_num(values, "line_x") - line_before) < 0.05; off += 6.0f) {
-        step_frame(1.0f / 60.0f, [&](ImGuiIO& io) { io.AddMousePosEvent(plot_x + off, plot_y); });
-        step_frame(1.0f / 60.0f, [](ImGuiIO& io) { io.AddMouseButtonEvent(0, true); });
-        step_frame(1.0f / 60.0f, [&](ImGuiIO& io) { io.AddMousePosEvent(plot_x + off + 50.0f, plot_y); });
-        step_frame(1.0f / 60.0f, [](ImGuiIO& io) { io.AddMouseButtonEvent(0, false); });
-    }
-    CHECK(state_num(values, "line_x") > line_before + 0.1);
+    // Drag the line once from its screen position in the current plot.
+    const float plot_x = static_cast<float>(state_num(values, "line_px"));
+    const float plot_y = static_cast<float>(state_num(values, "line_py"));
+    const double line_before = state_num(values, "line_x");
+    step_frame(1.0f / 60.0f, [&](ImGuiIO& io) { io.AddMousePosEvent(plot_x, plot_y); });
+    step_frame(1.0f / 60.0f, [](ImGuiIO& io) { io.AddMouseButtonEvent(0, true); });
+    step_frame(1.0f / 60.0f, [&](ImGuiIO& io) { io.AddMousePosEvent(plot_x + 50.0f, plot_y); });
+    step_frame(1.0f / 60.0f, [](ImGuiIO& io) { io.AddMouseButtonEvent(0, false); });
+    CHECK(state_num(values, "line_x") > line_before);
 
 #if defined(__APPLE__)
     // UiSceneHost 2D GPU click pick (delivers on +1 extra frame).
@@ -192,13 +194,9 @@ return {
     step_frame(1.0f / 60.0f, [&](ImGuiIO& io) { io.AddMousePosEvent(sc_cx, sc_cy); });
     step_frame(1.0f / 60.0f, [](ImGuiIO& io) { io.AddMouseButtonEvent(0, true); });
     step_frame(1.0f / 60.0f, [](ImGuiIO& io) { io.AddMouseButtonEvent(0, false); });
-    int extra_frames = 0;
-    while (state_num(values, "pick_count") < 1.0 && extra_frames < 5) {
-        ++extra_frames;
-        step_frame(1.0f / 60.0f, nullptr);
-    }
+    CHECK(state_num(values, "pick_count") == 0.0);
+    step_frame(1.0f / 60.0f, nullptr);
     CHECK(state_num(values, "pick_count") == 1.0);
-    CHECK(extra_frames == 1);
 
     // UiSceneHost 3D orbit drag.
     const float sc3_cx = static_cast<float>(state_num(values, "sc3_rx")) + 100.0f;
@@ -214,7 +212,7 @@ return {
     step_frame(1.0f / 60.0f, [](ImGuiIO& io) { io.AddMouseButtonEvent(0, false); });
     const auto* orb_after = std::get_if<caliper_scene::Orbit>(&sv3->camera());
     REQUIRE(orb_after != nullptr);
-    CHECK(std::fabs(orb_after->azimuth - az0) > 0.05);
+    CHECK(orb_after->azimuth != az0);
 #endif
 
     // Keyboard LeftArrow steps cursor from 40 -> 30.

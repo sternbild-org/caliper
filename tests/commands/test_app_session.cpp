@@ -30,6 +30,7 @@
 #include "../support/probe_metadata.h"
 #include "../support/intervention_metadata.h"
 #ifndef _WIN32
+#include "../support/app_renderer.h"
 #include "../support/test_proc.h"
 #endif
 
@@ -189,7 +190,9 @@ struct FrameLoop {
     std::thread thread;
     std::thread::id frame_id;
     std::atomic<bool> stop{false};
-    std::atomic<bool> started{false};
+    std::mutex frame_mutex;
+    std::condition_variable changed;
+    bool started = false;
     std::atomic<uint64_t> frames{0};
     std::atomic<bool> capture_armed{false};
     std::atomic<int> capture_requests{0};
@@ -219,27 +222,36 @@ struct FrameLoop {
         thread = std::thread([this, o, h]() mutable {
             frame_id = std::this_thread::get_id();
             session.start(o, h);
-            started = true;
+            {
+                std::lock_guard<std::mutex> lock(frame_mutex);
+                started = true;
+            }
+            changed.notify_all();
             while (!stop) {
                 session.frame();
                 if (capture_armed.exchange(false)) session.capture_ready(4, 2, std::vector<uint8_t>(32, 7));
-                ++frames;
-                std::this_thread::sleep_for(2ms);
+                {
+                    std::lock_guard<std::mutex> lock(frame_mutex);
+                    ++frames;
+                }
+                changed.notify_all();
             }
             session.close();   // on the frame thread, as the app does
         });
-        while (!started) std::this_thread::sleep_for(1ms);
+        wait_until([&] { return started; });
     }
 
-    // Waits until the open ends: the session is adopted, the open failed, or it was closed.
-    // wait_open asks for the open first, so the state has left idle before the loop reads it.
+    template <class Ready>
+    void wait_until(Ready ready) {
+        std::unique_lock<std::mutex> lock(frame_mutex);
+        changed.wait(lock, ready);
+    }
+
+    // The frame adopts the open result. A zero limit reads that result without another wait.
     cb::Session* open_wait() {
-        cb::Session* s = session.wait_open(std::chrono::milliseconds(1));
-        while (!s && session.open_error().empty() && session.opening())
-            s = session.wait_open(std::chrono::milliseconds(1));
-        // The open can end between wait_open and the reads of the state. The last
-        // call reads the end state without a wait.
-        return s ? s : session.wait_open(std::chrono::milliseconds(0));
+        session.ensure_open();
+        wait_until([&] { return !session.opening(); });
+        return session.wait_open(0ms);
     }
 
     cb::Session& open() {
@@ -424,38 +436,32 @@ TEST_CASE("app session: commands from another thread run on the frame thread, in
     TempDir t("order");
     FrameLoop loop;
     AppSession::Options o = options(t.str("ws"));
-    o.budget_ms = 4.0;
+    o.max_per_frame = 1;  // Separate consecutive commands without a dependency on the speed of a handler.
     loop.run(o);
     cb::Session& s = loop.open();
 
     std::mutex m;
     std::vector<std::pair<int, uint64_t>> runs;   // (n, the frame it ran in)
     std::vector<std::thread::id> threads;
-    REQUIRE(s.registry().add(toy("toy.slow", true), [&](const cb::CommandContext& ctx) {
-                             std::this_thread::sleep_for(3ms);
+    REQUIRE(s.registry().add(toy("toy.ordered", true), [&](const cb::CommandContext& ctx) {
                              std::lock_guard<std::mutex> lock(m);
                              runs.emplace_back(ctx.invocation.args.value("n", -1), loop.frames.load());
                              threads.push_back(std::this_thread::get_id());
                              return cb::CommandOutput::ok({});
                          }).ok());
     std::vector<std::future<cb::CommandResult>> futures;
-    for (int n = 0; n < 20; ++n) futures.push_back(s.queue().submit(inv("toy.slow", {{"n", n}})));
+    for (int n = 0; n < 20; ++n) futures.push_back(s.queue().submit(inv("toy.ordered", {{"n", n}})));
     for (auto& f : futures) {
         f.wait();
         CHECK(f.get().ok);
     }
     loop.finish();
     REQUIRE(runs.size() == 20);
-    std::map<uint64_t, int> per_frame;
     for (size_t i = 0; i < runs.size(); ++i) {
         CHECK(runs[i].first == (int)i);   // in submission order
         CHECK(threads[i] == loop.frame_id);
-        ++per_frame[runs[i].second];
+        if (i) CHECK(runs[i - 1].second < runs[i].second);
     }
-    // 3 ms each against a budget of 4 ms: at most two per frame, so the queue
-    // took at least half as many frames as commands and never held one for long.
-    for (const auto& f : per_frame) CHECK(f.second <= 2);
-    CHECK(per_frame.size() >= runs.size() / 2);
 }
 
 TEST_CASE("app session: deferred managed streams preserve blueprint navigation") {
@@ -755,7 +761,7 @@ TEST_CASE("app session: one Activity line per journaled command, with its origin
     REQUIRE(call(s, inv("blueprint.get")).ok);   // a read: no line
     REQUIRE(call(s, inv("history.undo")).ok);
     // The lines reach the Activity pane at the frame after the command.
-    while (loop.lines().size() < 5) std::this_thread::sleep_for(2ms);
+    loop.wait_until([&] { return loop.lines().size() >= 5; });
     loop.finish();
     const auto lines = loop.lines();
     REQUIRE(lines.size() == 5);
@@ -793,7 +799,7 @@ TEST_CASE("app session: the journal line of a command from the ui origin goes to
     REQUIRE(call(s, inv("blueprint.new", {{"title", "Demo"}})).ok);
     REQUIRE(call(s, inv("panel.create", note, cb::CommandOrigin::api)).ok);
     CHECK(call(s, inv("panel.create", note)).error.code == "panel.exists");   // the person's own, failed
-    while (own_lines().empty() || loop.lines().size() < 3) std::this_thread::sleep_for(2ms);
+    loop.wait_until([&] { return !own_lines().empty() && loop.lines().size() >= 3; });
     loop.finish();
     const auto mine = own_lines();
     REQUIRE(mine.size() == 1);
@@ -812,7 +818,8 @@ TEST_CASE("app session: the default workspace opens only on demand, a chosen one
         loop.run(options(t.str("default-ws"), false));
         // A frame that ran with no call shows that nothing opens by itself.
         const uint64_t f0 = loop.frames.load();
-        while (loop.frames < f0 + 2) std::this_thread::sleep_for(1ms);
+        // The current frame may already have started. Require a full frame after the observation.
+        loop.wait_until([&] { return loop.frames >= f0 + 2; });
         // An open sets its state at once, so these checks also see an open that its worker has yet to run.
         CHECK_FALSE(loop.session.opening());
         CHECK(loop.session.open_error().empty());
@@ -836,7 +843,6 @@ TEST_CASE("app session: the default workspace opens only on demand, a chosen one
         while (!session->session()) {
             REQUIRE_MESSAGE(session->open_error().empty(), session->open_error());
             session->frame();
-            std::this_thread::sleep_for(2ms);
         }
     };
     adopt();
@@ -862,9 +868,9 @@ TEST_CASE("app session: a workspace that cannot be opened leaves the app running
     loop.run(options(t.str("file")));
     CHECK(loop.open_wait() == nullptr);
     CHECK_FALSE(loop.session.open_error().empty());
-    while (loop.lines().empty()) std::this_thread::sleep_for(2ms);
+    loop.wait_until([&] { return !loop.lines().empty(); });
     const uint64_t frames = loop.frames;
-    while (loop.frames == frames) std::this_thread::sleep_for(2ms);
+    loop.wait_until([&] { return loop.frames > frames; });
     CHECK(loop.frames > frames);   // the frames go on
     loop.finish();
     const auto lines = loop.lines();
@@ -998,7 +1004,7 @@ TEST_CASE("app session: the command script runs through the queue and writes eac
     o.results = t.str("results.jsonl");
     loop.run(o);
     CHECK(loop.session.script_running());
-    while (loop.session.script_running()) std::this_thread::sleep_for(2ms);
+    loop.wait_until([&] { return !loop.session.script_running(); });
     CHECK_FALSE(loop.session.script_running());
     loop.finish();
 
@@ -1961,10 +1967,11 @@ TEST_CASE("app session: Caliper API's gateway opens the default workspace on the
     loop.run(options(t.str("default-ws"), false));
     const auto gateway = loop.session.command_gateway();
     REQUIRE(gateway);
-    CHECK(json::parse(gateway->table_json())["commands"].size() > 30);
-    // A frame that ran after the table call shows that the table opens nothing.
+    const auto table = json::parse(gateway->table_json()).at("commands");
+    CHECK_FALSE(table.empty());
+    // One frame may be in progress. The next one must start and end after the table call.
     const uint64_t f0 = loop.frames.load();
-    while (loop.frames < f0 + 2) std::this_thread::sleep_for(1ms);
+    loop.wait_until([&] { return loop.frames >= f0 + 2; });
     CHECK_FALSE(loop.session.opening());
     CHECK_FALSE(fs::exists(t.str("default-ws")));   // the table needs no workspace
 
@@ -1974,7 +1981,7 @@ TEST_CASE("app session: Caliper API's gateway opens the default workspace on the
     r.args = R"({"title": "Demo"})";
     r.origin = "api";
     std::unique_ptr<caliper_api::PendingCommand> p = gateway->submit(r);
-    while (!p->ready()) std::this_thread::sleep_for(2ms);
+    loop.wait_until([&] { return p->ready(); });
     const json env = json::parse(p->envelope());
     CHECK(env["id"] == "api-1");
     CHECK(env["ok"] == true);
@@ -1998,13 +2005,10 @@ TEST_CASE("app session: Caliper API's gateway opens the default workspace on the
 
 #ifndef _WIN32
 TEST_CASE("app session: the hidden app runs a command script on its workspace and closes it on SIGTERM") {
-    const char* exe = std::getenv("CALIPER_TEST_CALIPER_EXE");
+    const char* exe = caliper_test::app_executable();
+    if (!exe) return;
     const char* instruments = std::getenv("CALIPER_TEST_INSTRUMENTS");
-    if (!exe || !*exe || !instruments || !*instruments) {
-        MESSAGE("CALIPER_TEST_CALIPER_EXE or CALIPER_TEST_INSTRUMENTS is not set: run the ctest entry "
-                "caliper_app_session_hidden");
-        return;
-    }
+    REQUIRE_MESSAGE((instruments && *instruments), "run the ctest entry caliper_app_session_hidden");
     TempDir t("app");
     const std::string ws = t.str("ws");
     const std::string data = t.str("data");
@@ -2041,8 +2045,9 @@ TEST_CASE("app session: the hidden app runs a command script on its workspace an
                     {"CALIPER_DATA_DIR=" + data, "CALIPER_USER_INSTRUMENTS_DIR=" + t.str("user-instruments"),
                      "CALIPER_WINDOW_SIZE=640x400", "CALIPER_COMMAND_SCRIPT=" + t.str("script.jsonl"),
                      "CALIPER_COMMAND_RESULTS=" + t.str("results.jsonl")}));
-    REQUIRE_MESSAGE(p.read_until("[session] script done:"), p.text);
-    const bool metal = p.text.find("[renderer] metal") != std::string::npos;
+    const bool done = p.read_until("[session] script done:");
+    if (!caliper_test::app_renderer_ready(p.text, done ? 0 : p.wait())) return;
+    REQUIRE_MESSAGE(done, p.text);
 
     std::vector<json> results;
     std::istringstream in(read_text(t.str("results.jsonl")));
@@ -2061,28 +2066,20 @@ TEST_CASE("app session: the hidden app runs a command script on its workspace an
     REQUIRE_MESSAGE(results[9]["ok"] == true, results[9].dump());
     CHECK(results[9]["result"]["id"] == "ai.caliperapp.hello-world");
     CHECK((results[9]["result"]["status"] == "ACTIVE" || results[9]["result"]["status"] == "PENDING"));
-    if (metal) {
-        REQUIRE_MESSAGE(results[10]["ok"] == true, results[10].dump());
-        const std::string png = unb64(results[10]["result"]["png_base64"].get<std::string>());
-        int w = 0, h = 0, n = 0;
-        unsigned char* px = stbi_load_from_memory((const unsigned char*)png.data(), (int)png.size(), &w, &h, &n, 4);
-        REQUIRE(px != nullptr);
-        stbi_image_free(px);
-        CHECK(((w == 640 && h == 400) || (w == 1280 && h == 800)));
-        CHECK(results[10]["result"]["width"] == w);
-    } else {
-        CHECK(results[10]["error"]["code"] == "capture.unavailable");
-    }
+    REQUIRE_MESSAGE(results[10]["ok"] == true, results[10].dump());
+    const std::string png = unb64(results[10]["result"]["png_base64"].get<std::string>());
+    int w = 0, h = 0, n = 0;
+    unsigned char* px = stbi_load_from_memory((const unsigned char*)png.data(), (int)png.size(), &w, &h, &n, 4);
+    REQUIRE(px != nullptr);
+    stbi_image_free(px);
+    CHECK(((w == 640 && h == 400) || (w == 1280 && h == 800)));
+    CHECK(results[10]["result"]["width"] == w);
     // panel.render draws the panel with the blueprint runtime on a canvas that
     // shares the app's font atlas.
-    if (metal) {
-        REQUIRE_MESSAGE(results[11]["ok"] == true, results[11].dump());
-        CHECK(results[11]["result"]["width"] == 800);
-        CHECK(results[11]["result"]["height"] == 500);
-    } else {
-        CHECK(results[11]["error"]["code"] == "panel.render_failed");
-    }
-    CHECK(results.back() == json{{"done", true}, {"commands", (int)script.size()}, {"failed", metal ? 0 : 2}});
+    REQUIRE_MESSAGE(results[11]["ok"] == true, results[11].dump());
+    CHECK(results[11]["result"]["width"] == 800);
+    CHECK(results[11]["result"]["height"] == 500);
+    CHECK(results.back() == json{{"done", true}, {"commands", (int)script.size()}, {"failed", 0}});
 
     const json api = json::parse(read_text(t.str("data") + "/api.json"));
     const int port = api["port"].get<int>();

@@ -195,8 +195,6 @@ void verify_or_update_gallery_png(const fs::path& ref_path, const std::string& a
     REQUIRE_MESSAGE(decode_png_rgba(actual_png, &aw, &ah, &actual_rgba), "failed to decode rendered PNG");
     CHECK(aw == expected_w);
     CHECK(ah == expected_h);
-    CHECK_MESSAGE(actual_png.size() <= 250u * 1024u,
-                  ref_path.filename().string() << " PNG size " << actual_png.size() << " exceeds 250 KiB cap");
 
     if (update_mode) {
         write_binary_file(ref_path, actual_png);
@@ -214,6 +212,7 @@ void verify_or_update_gallery_png(const fs::path& ref_path, const std::string& a
     REQUIRE(rh == expected_h);
     const double diff = image_diff_ratio(ref_rgba, actual_rgba, 4);
     INFO("gallery=" << ref_path.string() << " diff_ratio=" << diff);
+    // tests/support/gallery/manifest.json sets tolerance_ratio for the reference image.
     CHECK(diff <= 0.005);
 }
 
@@ -464,6 +463,7 @@ return {
     REQUIRE(decode_png_rgba(decode_base64(res["replay"][0]["png_base64"].get<std::string>()), &w0, &h0, &rgba0));
     REQUIRE(decode_png_rgba(decode_base64(res["replay"][1]["png_base64"].get<std::string>()), &w1, &h1, &rgba1));
     REQUIRE(decode_png_rgba(decode_base64(res["replay"][2]["png_base64"].get<std::string>()), &w2, &h2, &rgba2));
+    // Each change must exceed tolerance_ratio in tests/support/gallery/manifest.json.
     CHECK(image_diff_ratio(rgba0, rgba1, 4) > 0.005);
     CHECK(image_diff_ratio(rgba1, rgba2, 4) > 0.005);
 

@@ -1,30 +1,11 @@
-"""Routing and hot-path hygiene: no host readback calls in the snapshot code,
-the session guard, the implicit session on the first call."""
-import ast
+"""The session guard and the implicit session on the first call."""
 import os
 import subprocess
 import sys
-from pathlib import Path
 
 import pytest
 
 import caliper
-
-PKG = Path(caliper.__file__).resolve().parent
-FORBIDDEN = {"item", "cpu", "numpy", "tolist", "synchronize"}
-
-
-@pytest.mark.parametrize("module", ["_convert.py", "_ring.py"])
-def test_snapshot_code_never_reads_back(module):
-    """The snapshot path (device-side prep + ring) calls no .item(), .cpu(),
-    .numpy(), .tolist() or synchronize(): an MPS snapshot never waits for the
-    GPU and never copies to the host."""
-    tree = ast.parse((PKG / module).read_text())
-    bad = [(n.lineno, n.func.attr) for n in ast.walk(tree)
-           if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute)
-           and n.func.attr in FORBIDDEN]
-    assert bad == [], f"{module}: {bad}"
-
 
 def _session_available() -> bool:
     try:

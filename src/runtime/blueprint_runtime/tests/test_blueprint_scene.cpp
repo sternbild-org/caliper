@@ -1,6 +1,5 @@
-// The instruments of the blueprint runtime (design/instruments.md) without a
-// window: the events of a scene panel's picks and selections, and the test
-// seam that asks for a pick.
+// Scene events identify the selected panel and entity. A local scene view
+// applies the wire camera and entity filters on the frame thread.
 #include "protocol/env_gen.h"
 #include "runtime/blueprint_runtime/blueprint_runtime.h"
 #include "runtime/live/live_views_scene.h"   // scene_path_matches
@@ -87,10 +86,6 @@ TEST_CASE("scene panel: include and exclude patterns match a path by segments, w
 #include "core/stores/export_service.h"
 #if defined(__APPLE__)
 #include "compute/gfx/metal_backend.h"
-#include "runtime/live/scene_overlays.h"
-#include "runtime/scene/labels.h"
-#include "runtime/ui/sternbild_theme.h"
-#include <tuple>
 #include "gpu/shaders/generated/programs_metal.h"
 #endif
 #include "runtime/live/live_scene.h"
@@ -178,90 +173,10 @@ void keep_picture(caliper_live_views::SceneView& v, const char* name) {
 
 }  // namespace
 
-TEST_CASE("scene view: the same scene label has identical pixels after different text" * doctest::test_suite("gpu")) {
-    auto* c = blueprint_test::canvas();
-    if (!c) return;
-    REQUIRE(c->look().ui);
-    // Use the desktop zoom on a 2x display. At x = 16 the first pixel center
-    // lies within half a texel of the left edge of the UI face's f.
-    const auto desktop = [](ImGuiIO& io) {
-        io.DisplaySize = ImVec2(io.DisplaySize.x / 2, io.DisplaySize.y / 2);
-        io.DisplayFramebufferScale = ImVec2(2, 2);
-        sternbild::DesktopZoom{}.apply(io);
-    };
-    REQUIRE(c->resize(1280, 800));  // The test canvas at 2x.
-    struct Sample {
-        int x, y;
-        std::vector<ImU32> mask;
-        std::vector<std::tuple<float, float, float, float, ImU32>> vertices;
-        std::vector<uint8_t> pixels;
-    };
-    const auto draw = [&](const std::string& before) {
-        // Start each history with the same empty glyph cache, even in the full suite.
-        c->with_context([] {
-            ImFontAtlas* atlas = ImGui::GetIO().Fonts;
-            for (ImFont* font : atlas->Fonts) font->ClearOutputData();
-            atlas->CompactCache();
-        });
-        std::string why;
-        const float dt = ImGuiIO{}.DeltaTime;
-        const auto history = [&](const ImRect&) {
-            ImGui::GetWindowDrawList()->AddText(ImVec2(0, 0), c->look().text, before.c_str());
-        };
-        REQUIRE_MESSAGE(c->render_step(dt, desktop, history, nullptr, &why), why);
-        Sample result{};
-        const auto label = [&](const ImRect& area) {
-            REQUIRE(ImGui::GetFont() == c->look().ui);
-            std::vector<caliper_scene::LabelAnchor> labels(1);
-            labels.front().text = "f";
-            labels.front().pin = 1;  // Pin the start of the label to the sample position.
-            labels.front().x = 16;
-            labels.front().y = area.GetCenter().y;
-            caliper_live_views::SceneOverlayInput in;
-            in.draw = ImGui::GetForegroundDrawList();
-            in.labels = &labels;
-            in.ink = c->look().text;
-            caliper_live_views::draw_scene_overlays(in);
-            const auto* glyph = ImGui::GetFontBaked()->FindGlyphNoFallback('f');
-            REQUIRE(glyph);
-            REQUIRE(glyph->Visible);
-            auto* tex = ImGui::GetIO().Fonts->TexData;
-            REQUIRE(tex->Format == ImTextureFormat_RGBA32);
-            result.x = int(glyph->U0 * tex->Width);
-            result.y = int(glyph->V0 * tex->Height);
-            for (int y = result.y; y < glyph->V1 * tex->Height; ++y)
-                for (int x = result.x; x < glyph->U1 * tex->Width; ++x)
-                    result.mask.push_back(*static_cast<const ImU32*>(tex->GetPixelsAt(x, y)));
-            // Compare the submitted quad in screen and glyph coordinates.
-            for (const auto& v : in.draw->VtxBuffer)
-                result.vertices.emplace_back(v.pos.x, v.pos.y, v.uv.x * tex->Width - result.x,
-                                             v.uv.y * tex->Height - result.y, v.col);
-            REQUIRE(result.vertices.size() == 4);  // One visible glyph.
-            REQUIRE(in.draw->VtxBuffer.front().uv.x == glyph->U0);
-            REQUIRE(in.draw->VtxBuffer.front().uv.y == glyph->V0);
-        };
-        REQUIRE_MESSAGE(c->render_step(dt, desktop, label, &result.pixels, &why), why);
-        std::vector<uint8_t> blank;
-        REQUIRE_MESSAGE(c->render_step(dt, desktop, [](const ImRect&) {}, &blank, &why), why);
-        REQUIRE(result.pixels != blank);
-        MESSAGE("f at (", result.x, ", ", result.y, ")");
-        return result;
-    };
-    // The alphabet omits f. With the bundled UI face, the extra digits move
-    // the next glyph from the interior to the left edge of the atlas.
-    const std::string alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdeghijklmnopqrstuvwxyz";
-    const auto inside = draw(alphabet);
-    const auto edge = draw(alphabet + "012");
-    REQUIRE(inside.x > 0);
-    REQUIRE(edge.x == 0);
-    REQUIRE(inside.mask == edge.mask);
-    REQUIRE(inside.vertices == edge.vertices);
-    CHECK(inside.pixels == edge.pixels);
-}
-
-TEST_CASE("scene view: a late viewer fits the parts as they arrive until the person moves the camera") {
+TEST_CASE("scene view: a late viewer fits the parts as they arrive until the person moves the camera" *
+          doctest::test_suite("gpu")) {
     BlueprintOffscreen* c = blueprint_test::canvas();
-    if (!c || !c->native_device()) return;
+    if (!c) return;
     OwnedView o = make_view(c, "+y");
     caliper_live_views::SceneView& v = *o.view;
     std::vector<float> first, second, third;
@@ -291,9 +206,10 @@ TEST_CASE("scene view: a late viewer fits the parts as they arrive until the per
     CHECK(all_inside(v, {first, second, third}));
 }
 
-TEST_CASE("scene view: view_camera from the scene's description opens the view and a reset returns to it") {
+TEST_CASE("scene view: view_camera from the scene's description opens the view and a reset returns to it" *
+          doctest::test_suite("gpu")) {
     BlueprintOffscreen* c = blueprint_test::canvas();
-    if (!c || !c->native_device()) return;
+    if (!c) return;
     OwnedView o = make_view(c, "+z");
     caliper_live_views::SceneView& v = *o.view;
     wire::SceneView info;
@@ -336,9 +252,10 @@ TEST_CASE("scene view: view_camera from the scene's description opens the view a
     REQUIRE(v.render(400, 300, 1.0f, 0xff161616u, &why));
     CHECK(std::get<caliper_scene::Orbit>(v.camera()).distance == 4.0);
 }
-TEST_CASE("scene panel: a panel bound to a live scene opens on its view_camera and draws its axes mark") {
+TEST_CASE("scene panel: a panel bound to a live scene opens on its view_camera and draws its axes mark" *
+          doctest::test_suite("gpu")) {
     BlueprintOffscreen* c = blueprint_test::canvas();
-    if (!c || !c->native_device()) return;
+    if (!c) return;
     OwnedView o = make_view(c, "+z");
     caliper_live_views::SceneView& v = *o.view;
     std::vector<float> pts;
@@ -384,9 +301,10 @@ TEST_CASE("scene panel: a panel bound to a live scene opens on its view_camera a
     CHECK(red(before) == 0);
     CHECK(red(after) > 0);
 }
-TEST_CASE("scene panel: a live scene panel's include and exclude leave entities out of the view, and the app's window keeps them") {
+TEST_CASE("scene panel: a live scene panel's include and exclude leave entities out of the view, and the app's window keeps them" *
+          doctest::test_suite("gpu")) {
     BlueprintOffscreen* c = blueprint_test::canvas();
-    if (!c || !c->native_device()) return;
+    if (!c) return;
     OwnedView o = make_view(c, "+z");
     caliper_live_views::SceneView& v = *o.view;
     std::vector<float> a, b, d;

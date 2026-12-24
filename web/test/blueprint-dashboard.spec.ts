@@ -154,6 +154,7 @@ test('a saved dashboard distinguishes Not Open from an offline source', async ({
       if (deltaEab(red, green, blue, red, expectedGreen, expectedBlue) <= DELTA_E_JND) inkCoverage += coverage;
     }
   }
+  // This strip holds the banner. Its text has more than 50 letters and each letter covers at least one pixel.
   expect(inkCoverage).toBeGreaterThan(50);
 
   openInApp = true;

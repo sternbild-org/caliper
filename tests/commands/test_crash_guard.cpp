@@ -8,11 +8,9 @@
 #include "core/jobs/job_system.h"
 #include "protocol/net/json.h"
 #include "../support/test_temp.h"
-#include "../support/test_proc.h"
 #include <caliper/fixture_host.h>
 #include <caliper/services/jobs_v1.h>
 #include <atomic>
-#include <chrono>
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
@@ -22,7 +20,6 @@
 #include <stdexcept>
 #include <string>
 #include <thread>
-#include "../support/test_wait.h"
 #ifdef _WIN32
 // POSIX setenv/unsetenv don't exist on MSVC; _putenv_s with "" removes.
 #define setenv(k, v, overwrite) _putenv_s(k, v)
@@ -249,22 +246,23 @@ TEST_CASE("guard: exception thrown by an instrument quarantines it, host survive
 }
 
 namespace {
-// Hang guard: stops a stuck test, not a speed bar.
-bool wait_for(const std::function<bool()>& pred, int ms) {
-    const auto until = std::chrono::steady_clock::now() +
-                       std::chrono::milliseconds(caliper_test::scaled_wait(ms));
-    while (std::chrono::steady_clock::now() < until) {
-        if (pred()) return true;
-        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+// The fixture submits one job at a time. Its owner publishes the outcome after it records the fault.
+struct JobResult : caliper_builder::JobEventSink {
+    using State = caliper_builder::JobState;
+    struct Record : caliper_builder::JobPublication {
+        std::promise<State> result;
+        void report(const caliper_builder::JobEvent& event) override {
+            if (event.state == State::Done || event.state == State::Failed || event.state == State::Cancelled)
+                result.set_value(event.state);
+        }
+    };
+    std::future<State> end;
+    std::unique_ptr<caliper_builder::JobPublication> track_job() override {
+        auto record = std::make_unique<Record>();
+        end = record->result.get_future();
+        return record;
     }
-    return pred();
-}
-bool all_finished(JobSystem& js) {
-    auto vs = js.views();
-    for (auto& v : vs)
-        if (v.running) return false;
-    return !vs.empty();
-}
+};
 
 // caliper.jobs.v1 over a test-owned JobSystem: host_services.cpp's thunks
 // minus the process-wide store. C tables carry no user data, hence the static.
@@ -342,6 +340,8 @@ TEST_CASE("guard: a fault in an instrument's background job quarantines the inst
     // around that frame(), so the fault is pinned on the instrument, which is
     // quarantined before its next call — exactly like a fault in frame().
     JobSystem js;
+    auto job = std::make_shared<JobResult>();
+    js.set_events(job);
     g_test_jobs = &js;
     caliper::testing::FixtureHost fx;
     fx.provide(CALIPER_JOBS_V1, &kTestJobs);
@@ -357,7 +357,7 @@ TEST_CASE("guard: a fault in an instrument's background job quarantines the inst
         REQUIRE(i >= 0);
         REQUIRE(L.launch(i, *fx.host()));
         CHECK(L.frame(i, fi));                       // submits; frame is fine
-        REQUIRE(wait_for([&] { return all_finished(js); }, 2000));
+        REQUIRE(job->end.get() == JobResult::State::Failed);
         CHECK(js.views().front().failed);
         CHECK(L.at(i).status == InstrumentStatus::Active);   // not yet: next call
         return i;
@@ -394,7 +394,8 @@ TEST_CASE("guard: a fault in an instrument's background job quarantines the inst
     uint64_t id = js.submit("after", [](void* u, const CaliperJobControl*) {
         static_cast<std::atomic<bool>*>(u)->store(true);
     }, &ran);
-    CHECK(wait_for([&] { return !js.is_running(id); }, 2000));
+    CHECK(job->end.get() == JobResult::State::Done);
+    CHECK_FALSE(js.is_running(id));
     CHECK(ran.load());
     g_test_jobs = nullptr;
 }
@@ -528,6 +529,8 @@ TEST_CASE("loader: restart is offered after a C++ exception, refused after a sig
     // quarantine by signal abandons it and restart() refuses, since memory
     // the old instance may have corrupted is still this process's.
     JobSystem js;
+    auto job = std::make_shared<JobResult>();
+    js.set_events(job);
     g_test_jobs = &js;
     caliper::testing::FixtureHost fx;
     fx.provide(CALIPER_JOBS_V1, &kTestJobs);
@@ -605,7 +608,7 @@ TEST_CASE("loader: restart is offered after a C++ exception, refused after a sig
         const int i = launch_in(L, "job");
         REQUIRE(L.launch(i, *fx.host()));
         CHECK(L.frame(i, fi));                       // submits the job
-        REQUIRE(wait_for([&] { return all_finished(js); }, 2000));
+        REQUIRE(job->end.get() == JobResult::State::Failed);
         CHECK_FALSE(L.frame(i, fi));                 // quarantined here
         CHECK(L.at(i).fault_kind == FaultKind::Exception);
         CHECK(L.restartable(i));
@@ -631,7 +634,7 @@ TEST_CASE("loader: restart is offered after a C++ exception, refused after a sig
         const int i = launch_in(L, "job-fault");
         REQUIRE(L.launch(i, *fx.host()));
         CHECK(L.frame(i, fi));
-        REQUIRE(wait_for([&] { return all_finished(js); }, 2000));
+        REQUIRE(job->end.get() == JobResult::State::Failed);
         CHECK_FALSE(L.frame(i, fi));
         CHECK(L.at(i).fault_kind == FaultKind::Signal);
         refused(L, i);
@@ -736,22 +739,20 @@ TEST_CASE("guard: concurrent guarded calls keep the guard armed for each other")
     sigaction(SIGSEGV, &displacer, &saved_segv);
     sigaction(SIGBUS, &displacer, &saved_bus);
 #endif
-    std::atomic<bool> b_in{false}, a_in{false}, b_done{false};
+    std::promise<void> b_in, a_in;
     std::thread b([&] {
         (void)guarded_call([&] {
-            b_in.store(true);
-            while (!a_in.load()) std::this_thread::yield();
+            b_in.set_value();
+            a_in.get_future().get();
         });
-        b_done.store(true);                          // B's guard has exited
     });
-    REQUIRE(wait_for([&] { return b_in.load(); }, 2000));
+    b_in.get_future().get();
     auto r = guarded_call([&] {
-        a_in.store(true);
-        while (!b_done.load()) std::this_thread::yield();
+        a_in.set_value();
+        b.join();  // B must leave its guard before A faults.
         volatile int* p = nullptr;
         *p = 1;                                      // A faults after B left
     });
-    b.join();
 #ifndef _WIN32
     sigaction(SIGSEGV, &saved_segv, nullptr);
     sigaction(SIGBUS, &saved_bus, nullptr);
@@ -827,9 +828,7 @@ TEST_CASE("guard: a host-internal job that faults still takes the process down")
     // JobSystem::submit() is the host's own path and stays unguarded on
     // purpose: a host bug must fail loudly, not become a failed job. A forked
     // child arms the guard (so its handlers are in place and chaining), then
-    // faults in an unguarded job; it must die BY THE SIGNAL. Exit code 3 would
-    // mean the fault was swallowed into a failed job. Bounded wait: a hung
-    // child is ended and reported, never waited on forever.
+    // faults in an unguarded job. Exit code 3 would mean the guard caught it.
     pid_t pid = fork();
     REQUIRE(pid >= 0);
     if (pid == 0) {
@@ -844,17 +843,11 @@ TEST_CASE("guard: a host-internal job that faults still takes the process down")
             volatile int* p = nullptr;
             *p = 1;
         }, nullptr);
-        (void)wait_for([&] { return !js.is_running(id); }, 5000);
+        js.cancel_all_and_join(true);
         _exit(js.failed(id) ? 3 : 0);                // not reached
     }
     int status = 0;
-    pid_t got = 0;
-    const bool exited = wait_for([&] {
-        got = waitpid(pid, &status, WNOHANG);
-        return got == pid;
-    }, 20000);
-    if (!exited) { caliper_test::end_child(pid); waitpid(pid, &status, 0); }
-    REQUIRE(exited);
+    REQUIRE(waitpid(pid, &status, 0) == pid);
     CHECK(WIFSIGNALED(status));
     CHECK(expected_termination_signal(status));
 }

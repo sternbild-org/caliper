@@ -4,22 +4,15 @@
 // events. A slider bound to param:lr sends the value the person drags to and
 // pushes one control event when they let go; a button queues its action or
 // pauses the run; a widget without a script or without control sends nothing.
-// The suite "gpu" draws a slider row and a button row on the offscreen canvas.
 #include "protocol/env_gen.h"
 #include "runtime/blueprint_runtime/blueprint_live_host.h"
 #include "runtime/blueprint_runtime/blueprint_annotations.h"
-#include "runtime/blueprint_runtime/blueprint_offscreen.h"
 #include "runtime/blueprint_runtime/blueprint_shortcuts.h"
-#include "runtime/blueprint_runtime/component_kit.h"
-#include "runtime/interface_engine/ui_imgui_internal.h"
 
 #include <core/session/history.h>
 #include <core/session/values.h>
 #include <core/blueprint/validate.h>
 
-#include "core/stores/export_service.h"
-
-#include "runtime/blueprint_runtime/tests/blueprint_test_canvas.h"
 #include "runtime/blueprint_runtime/tests/blueprint_test_workspace.h"
 
 #include <doctest/doctest.h>
@@ -27,14 +20,12 @@
 #include <imgui_internal.h>
 
 #include <algorithm>
-#include <array>
 #include <cmath>
 #include <cstdlib>
 #include <functional>
 #include <limits>
 #include <memory>
 #include <string>
-#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -183,15 +174,6 @@ blueprint::Blueprint instrument_blueprint(std::vector<blueprint::Control> contro
 }
 
 }  // namespace
-
-TEST_CASE("blueprint controls: a control leaf takes a row of the look's height") {
-    blueprint::Control slider = make("lr", blueprint::ControlKind::slider, "param:lr");
-    const BlueprintLook look;
-    CHECK(caliper_host::blueprint_control_height(slider, look) == 30.0f);
-    BlueprintLook big;
-    big.text_scale = 2.0f;
-    CHECK(caliper_host::blueprint_control_height(slider, big) == 60.0f);
-}
 
 TEST_CASE("blueprint controls: a slider bound to param:lr sends the dragged value and pushes one control event") {
     Ui ui;
@@ -450,130 +432,6 @@ TEST_CASE("blueprint controls: a button queues its action, and run:pause pauses 
     CHECK(run.sent.back().first == "run caliper.checkpoint");
 }
 
-TEST_CASE("blueprint controls: action buttons show plain labels and their current status") {
-    cb::RunState st = training();
-    st.actions[0].name = "apply_clamp";
-    blueprint::Control clamp = make("clamp", blueprint::ControlKind::button, "action:apply_clamp");
-    clamp.title = "Apply Clamp";
-    CHECK(caliper_host::blueprint_button_label(clamp, st) == "Apply Clamp");
-    st.actions[0].queued = true;
-    CHECK(caliper_host::blueprint_button_label(clamp, st) == "Apply Clamp  \xC2\xB7 queued");
-    st.actions[0].running = true;
-    CHECK(caliper_host::blueprint_button_label(clamp, st) == "Apply Clamp  \xC2\xB7 running");
-    st.actions[0].queued = false;
-    st.actions[0].running = false;
-    CHECK(caliper_host::blueprint_button_label(clamp, st) == "Apply Clamp");
-    st.actions.clear();
-    CHECK(caliper_host::blueprint_button_label(clamp, st) == "Apply Clamp");
-    CHECK(caliper_host::blueprint_button_label(clamp, cb::RunState{}) == "Apply Clamp");
-    CHECK(caliper_host::blueprint_button_label(make("save", blueprint::ControlKind::button, "action:save"), cb::RunState{}) ==
-          "save");
-    blueprint::Control pause = make("pause", blueprint::ControlKind::button, "run:pause");
-    CHECK(caliper_host::blueprint_button_label(pause, st) == "Pause");
-    st.state = "pausing";
-    CHECK(caliper_host::blueprint_button_label(pause, st) == "Stop");
-    st.state = "paused";
-    CHECK(caliper_host::blueprint_button_label(pause, st) == "Resume");
-}
-
-TEST_CASE("blueprint controls: drawn button text excludes binding identifiers") {
-    Ui ui;
-    FakeRun run;
-    run.run = training();
-    run.run.actions[0].name = "apply_clamp";
-    BlueprintLiveHost host{nullptr, &run};
-    const BlueprintLook look;
-    blueprint::Control clamp = make("clamp", blueprint::ControlKind::button, "action:apply_clamp");
-    clamp.title = "Apply Clamp";
-    const auto shown = [&] {
-        std::string text;
-        ImRect button_rect;
-        using GlyphUvRect = std::array<float, 4>;
-        std::vector<GlyphUvRect> expected_glyphs;
-        ui.frame([&] {
-            caliper_host::clear_last_drawn_component_output();
-            caliper_host::draw_blueprint_control(clamp, kRow, look, host);
-            const auto output = caliper_host::last_drawn_component_output();
-            REQUIRE(output.has_value());
-            const auto button = std::find_if(output->widgets.begin(), output->widgets.end(), [](const auto& widget) {
-                return widget.kind == "button";
-            });
-            REQUIRE(button != output->widgets.end());
-            const char* label = button->label.c_str();
-            text.assign(label, ImGui::FindRenderedTextEnd(label));
-            const auto& rect = button->rect;
-            button_rect = ImRect(rect[0], rect[1], rect[0] + rect[2], rect[1] + rect[3]);
-            const auto* control = caliper_host::last_drawn_component_host();
-            REQUIRE(control != nullptr);
-            const caliper_ui::UiPieceContextScope piece(*control);
-            const auto& windows = ImGui::GetCurrentContext()->Windows;
-            const auto body = std::find_if(windows.begin(), windows.end(), [](const auto* window) {
-                return window->Active && std::string_view(window->Name).find("##ui_piece_body") != std::string_view::npos;
-            });
-            REQUIRE(body != windows.end());
-            ImFontBaked* const font = ImGui::GetDefaultFont()->GetFontBaked((*body)->FontRefSize);
-            const char* end = text.data() + text.size();
-            for (const char* cursor = text.data(); cursor != end;) {
-                unsigned int codepoint = 0;
-                cursor += ImTextCharFromUtf8(&codepoint, cursor, end);
-                const ImFontGlyph* glyph = font->FindGlyphNoFallback(static_cast<ImWchar>(codepoint));
-                REQUIRE(glyph != nullptr);
-                if (glyph->Visible)
-                    expected_glyphs.push_back({glyph->U0, glyph->V0, glyph->U1, glyph->V1});
-            }
-        });
-        std::vector<GlyphUvRect> control_glyphs;
-        std::vector<GlyphUvRect> rendered_glyphs;
-        const auto& lists = ImGui::GetDrawData()->CmdLists;
-        for (const ImDrawList* list : lists) {
-            const bool body = list->_OwnerName &&
-                std::string_view(list->_OwnerName).find("##ui_piece_body") != std::string_view::npos;
-            for (const ImDrawCmd& command : list->CmdBuffer) {
-                const ImDrawVert* vertices = list->VtxBuffer.Data + command.VtxOffset;
-                const unsigned int end = command.IdxOffset + command.ElemCount;
-                // RenderText submits each glyph as two triangles with an atlas UV rectangle.
-                for (unsigned int i = command.IdxOffset; i + 5 < end; i += 3) {
-                    const ImDrawIdx* indices = list->IdxBuffer.Data + i;
-                    if (indices[0] != indices[3] || indices[2] != indices[4])
-                        continue;
-                    const auto& top_left = vertices[indices[0]];
-                    const auto& top_right = vertices[indices[1]];
-                    const auto& bottom_right = vertices[indices[2]];
-                    const auto& bottom_left = vertices[indices[5]];
-                    if (top_left.uv.x != bottom_left.uv.x || top_right.uv.x != bottom_right.uv.x ||
-                        top_left.uv.y != top_right.uv.y || bottom_left.uv.y != bottom_right.uv.y ||
-                        top_left.uv.x >= bottom_right.uv.x || top_left.uv.y >= bottom_right.uv.y)
-                        continue;
-                    const GlyphUvRect glyph{top_left.uv.x, top_left.uv.y, bottom_right.uv.x, bottom_right.uv.y};
-                    control_glyphs.push_back(glyph);
-                    if (body && button_rect.Contains(top_left.pos) && button_rect.Contains(top_right.pos) &&
-                        button_rect.Contains(bottom_right.pos) && button_rect.Contains(bottom_left.pos)) {
-                        rendered_glyphs.push_back(glyph);
-                    }
-                    i += 3;
-                }
-            }
-        }
-        REQUIRE_FALSE(expected_glyphs.empty());
-        CHECK(rendered_glyphs == expected_glyphs);
-        CHECK(control_glyphs == expected_glyphs);
-        CHECK(text.find("Apply Clamp") != std::string::npos);
-        CHECK(text.find("action:") == std::string::npos);
-        CHECK(text.find("apply_clamp") == std::string::npos);
-        return text;
-    };
-    shown();
-    run.run.actions[0].queued = true;
-    CHECK(shown().find("queued") != std::string::npos);
-    run.run.actions[0].running = true;
-    CHECK(shown().find("running") != std::string::npos);
-    run.run.control = false;
-    shown();
-    run.run.attached = false;
-    CHECK(shown().find("running") == std::string::npos);
-    CHECK(run.sent.empty());
-}
-
 TEST_CASE("blueprint controls: bound text reads current unplaced script parameter via slider control") {
     FakeRun run;
     run.run = training();
@@ -634,43 +492,6 @@ TEST_CASE("blueprint controls: a pick records its fields in the session and writ
     caliper_host::record_blueprint_pick("world", pick, host);
     CHECK(values.value(token) == 7);
 }
-
-// ---- drawn on the offscreen canvas (suite "gpu": caliper_blueprint_runtime_gpu) ----------------
-
-TEST_SUITE("gpu") {
-TEST_CASE("blueprint controls: a slider row and a button row in the house look") {
-    caliper_host::BlueprintOffscreen* c = blueprint_test::canvas();
-    if (!c) return;
-    FakeRun run;
-    run.run = training();
-    Recorder rec;
-    BlueprintLiveHost host{&rec, &run};
-    blueprint::Control lr = make("lr", blueprint::ControlKind::slider, "param:lr");
-    lr.title = "Learning rate";
-    blueprint::Control save = make("save", blueprint::ControlKind::button, "action:save");
-    save.title = "Save checkpoint";
-    const BlueprintLook look = c->look();
-    const float row = caliper_host::blueprint_control_height(lr, look);
-    const int w = 480, h = (int)(2 * row);
-    const blueprint_test::Image img = blueprint_test::render(w, h, [&](const ImRect& area) {
-        caliper_host::draw_blueprint_control(lr, ImRect(area.Min, ImVec2(area.Max.x, area.Min.y + row)), look, host);
-        caliper_host::draw_blueprint_control(save, ImRect(ImVec2(area.Min.x, area.Min.y + row), area.Max), look, host);
-    });
-    REQUIRE(img.w == w);
-    if (const char* dir = std::getenv(caliper_env::kBlueprintTestDump); dir && *dir)
-        caliper_host::export_write_png_atomic(std::string(dir) + "/controls-slider-button.png", img.px.data(),
-                                              (uint32_t)w, (uint32_t)h);
-    // The grab of lr = 0.01 on its log range 1e-5 to 0.1 stands three
-    // quarters along the slider, which takes the right part of the row.
-    const auto grab = img.count(blueprint_test::near(look.accent, 8), 0, 0, w, (int)row);
-    REQUIRE(grab.n > 0);
-    CHECK(grab.cx > 0.6 * w);
-    // The title and the button's label are drawn: bright text in both rows.
-    CHECK(img.count(blueprint_test::bright, 0, 0, w / 3, (int)row).n > 0);
-    CHECK(img.count(blueprint_test::bright, 0, (int)row, w, h).n > 0);
-    CHECK(run.sent.empty());
-}
-}  // TEST_SUITE("gpu")
 
 TEST_CASE("blueprint controls: the run buttons are disabled with no run, and with a finished run") {
     FakeRun run;

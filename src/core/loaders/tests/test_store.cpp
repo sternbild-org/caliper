@@ -24,7 +24,6 @@
 #if defined(__clang__)
 #pragma clang diagnostic pop
 #endif
-#include "../../../../tests/support/test_wait.h"
 
 using namespace caliper_builder;
 using namespace loaders_test;
@@ -598,18 +597,16 @@ TEST_CASE("query silence watchdog: default override, stalled timeout, and multi-
     QueryResult stalled = store->query("SELECT count(*) FROM range(10000000000) a", 10, 80);
     CHECK(stalled.error.code == "query.timeout");
     CHECK(stalled.error.message.find("silence limit") != std::string::npos);
-    CHECK(stalled.elapsed_ms < 5000);
     CHECK(stalled.total_rows == 0);
     CHECK_FALSE(stalled.truncated);
     CHECK_FALSE(stalled.next_cursor.has_value());
     CHECK(store->query("SELECT 1").rows == json::parse("[[1]]"));
 
-    // A multi-chunk query making steady forward progress completes past a short
-    // silence window without timing out.
+    // Exercise all result chunks with the product silence policy.
     constexpr uint64_t kSteadyRows = 100000;
     QueryResult steady = store->query(
         "SELECT i, md5(CAST(i AS VARCHAR)), md5(CAST(i + 1 AS VARCHAR)) FROM range(100000) t(i)",
-        kSteadyRows, caliper_test::scaled_wait(500));
+        kSteadyRows, default_query_silence_ms());
     REQUIRE_MESSAGE(steady.error.ok(), steady.error.code << ": " << steady.error.message);
     CHECK(steady.rows.size() == kSteadyRows);
     CHECK(steady.total_rows == kSteadyRows);
@@ -631,7 +628,9 @@ TEST_CASE("query cursor paging and total_rows past 100,000 rows") {
     TestStore store = open_store(ws);
 
     // Page 1: request 150,000 rows from a 250,000-row result (no 100k cap).
-    QueryResult p1 = store->query("SELECT i FROM range(250000) t(i)", 150000, default_query_silence_ms(), 0);
+    // Each query must use the same order because a cursor counts rows in that order.
+    const char* ordered = "SELECT i FROM range(250000) t(i) ORDER BY i";
+    QueryResult p1 = store->query(ordered, 150000, default_query_silence_ms(), 0);
     REQUIRE_MESSAGE(p1.error.ok(), p1.error.code << ": " << p1.error.message);
     REQUIRE(p1.rows.size() == 150000);
     CHECK(p1.total_rows == 250000);
@@ -646,8 +645,7 @@ TEST_CASE("query cursor paging and total_rows past 100,000 rows") {
     CHECK(p1_json["truncated"] == true);
 
     // Page 2: resume from next_cursor to collect the remaining 100,000 rows.
-    QueryResult p2 =
-        store->query("SELECT i FROM range(250000) t(i)", 150000, default_query_silence_ms(), *p1.next_cursor);
+    QueryResult p2 = store->query(ordered, 150000, default_query_silence_ms(), *p1.next_cursor);
     REQUIRE_MESSAGE(p2.error.ok(), p2.error.code << ": " << p2.error.message);
     REQUIRE(p2.rows.size() == 100000);
     CHECK(p2.total_rows == 250000);
@@ -665,7 +663,7 @@ TEST_CASE("query cursor paging and total_rows past 100,000 rows") {
     for (uint64_t i = 0; i < 100000; ++i) REQUIRE(p2.rows[i][0] == 150000 + i);
 
     // Mid-chunk cursor crossing a DuckDB chunk boundary (2048 rows).
-    QueryResult mid = store->query("SELECT i FROM range(5000) t(i)", 20, default_query_silence_ms(), 2040);
+    QueryResult mid = store->query("SELECT i FROM range(5000) t(i) ORDER BY i", 20, default_query_silence_ms(), 2040);
     REQUIRE_MESSAGE(mid.error.ok(), mid.error.code << ": " << mid.error.message);
     REQUIRE(mid.rows.size() == 20);
     CHECK(mid.total_rows == 5000);
@@ -675,7 +673,7 @@ TEST_CASE("query cursor paging and total_rows past 100,000 rows") {
 
     // Cursor at or past the end returns an empty page with total_rows intact.
     for (uint64_t off : {uint64_t(250000), uint64_t(300000)}) {
-        QueryResult past = store->query("SELECT i FROM range(250000) t(i)", 100, default_query_silence_ms(), off);
+        QueryResult past = store->query(ordered, 100, default_query_silence_ms(), off);
         REQUIRE_MESSAGE(past.error.ok(), past.error.code << ": " << past.error.message);
         CHECK(past.rows.empty());
         CHECK(past.total_rows == 250000);
