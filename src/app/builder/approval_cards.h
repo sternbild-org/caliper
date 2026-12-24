@@ -35,12 +35,12 @@
 //   - ApprovalCards reads the session snapshot and follows approval events.
 //     It gets private details only when the registry is free, and it writes
 //     an Activity line for each request and answer.
-//   - layout_approval_strip(): the strip and its cards as plain rectangles,
-//     computed without ImGui from text widths the caller measures, with
-//     minimums that grow with the text scale.
-//   - ApprovalTray, the app's part: the strip drawn with ImGui in the house
-//     style, and the panel mark. The side chat will draw the same cards in
-//     its pane, so nothing here depends on a page.
+//   - The strip (runtime/blueprint_runtime/approval_strip.h), which each window
+//     of a session draws: its cards as plain rectangles, computed without ImGui
+//     from text widths the caller measures, with minimums that grow with the
+//     text scale, and the strip and the panel mark drawn in the house style.
+//   - ApprovalTray, the app's part, which joins the two. The side chat will
+//     draw the same cards in its pane, so nothing here depends on a page.
 //
 // A test-only way to decide: a hidden app (--hidden) whose environment names
 // a file in CALIPER_TEST_APPROVALS reads decisions from it, one line each,
@@ -117,8 +117,7 @@ private:
 
 #if CALIPER_WITH_BUILDER
 
-#include "app/builder/diff_card.h"
-#include "app/builder/inline_chat_surface.h"   // WidgetRect, WidgetMeasure, WidgetFont
+#include "runtime/blueprint_runtime/approval_strip.h"
 
 #include <core/commands/approval.h>
 #include <core/commands/command.h>
@@ -133,6 +132,7 @@ private:
 
 namespace caliper_builder {
 struct OpenBlueprint;   // session/session.h
+struct RunInterpreter;  // session/runner_commands.h
 }  // namespace caliper_builder
 
 namespace caliper_host {
@@ -168,41 +168,10 @@ std::string approval_loss(const caliper_builder::CommandInvocation& invocation,
 std::string approval_run_text(const caliper_builder::CommandInvocation& invocation, const std::string& script,
                               const caliper_builder::RunInterpreter* interpreter = nullptr);
 
-enum class ApprovalState { waiting, deciding, approved, denied, conflict, failed, withdrawn };
-const char* approval_state_tag(ApprovalState state);   // "APPROVED", ...; "" while waiting
-
-struct ApprovalCard {
-    std::string id;       // the approval id
-    std::string name;     // the command
-    std::string origin;   // the origin's name: agent, mcp, api
-    std::string who, what, loss;
-    std::string detail;                   // full unclipped detail text shown in the Details popup when !review
-    std::vector<std::string> body_lines;  // explicit lines shown in the card body when !review (interpreter first for run.start)
-    bool review = false;                  // the pending approval carries a diff review
-    std::vector<WidgetDiffLine> diff;     // the compact diff of the review
-    std::string full_diff;                // its unified diff of the canonical TOML
-    std::vector<std::string> warnings;    // the validator's warnings and a rule that was not saved, "code: message"
-    std::vector<std::string> panels;      // the open blueprint's panels the edit changes or removes
-    ApprovalState state = ApprovalState::waiting;
-    // The card offers Allow once, Allow always for this session and Always
-    // allow <command> (Session::approval_offers_rules()).
-    bool rules = false;
-    caliper_builder::CommandInvocation invocation;   // the parked call, whose command a rule names
-    std::string rule;                     // its rule key (permission_rule_key()): "run.set_param:lr"
-    std::string error;                    // conflict, failed: the command's error code
-    double decided_at = 0.0;              // when the card learnt its outcome
-};
-
 // The compact lines of a unified diff of canonical TOML, for a review whose
 // edit no longer applies to the open blueprint: a removed and an added line of the
 // same key pair up as a change.
 std::vector<WidgetDiffLine> approval_diff_from_unified(const std::string& diff, size_t max_value = 40);
-
-// Wraps `text` into lines whose widths measured by `measure_width` fit within
-// `max_width`, breaking at spaces first and on UTF-8 codepoint boundaries when
-// a single token exceeds `max_width`. Preserves every non-break character.
-std::vector<std::string> wrap_card_text(const std::string& text, float max_width,
-                                        const std::function<float(const std::string&)>& measure_width);
 
 // ---- where the cards come from -------------------------------------------------------------
 
@@ -246,7 +215,7 @@ private:
 
 // ---- the logic ----------------------------------------------------------------------------
 
-class ApprovalCards {
+class ApprovalCards final : public ApprovalCardList {
 public:
     struct Hooks {
         std::function<void(const std::string& event, const std::string& object, const std::string& detail)> log;
@@ -269,21 +238,10 @@ public:
     // Drops every card, without Activity lines (the session closed).
     void clear();
 
-    // The person's decisions, through the session's queue; false when the
-    // card is not waiting.
-    bool approve(const std::string& id);
-    bool deny(const std::string& id);
-    // Allow always for this session (`saved` false) or Always allow (true):
-    // the rule is added for the card's own command through the session, then
-    // the card is approved. False when the card is not waiting or offers no rule.
-    bool allow_always(const std::string& id, bool saved);
-
-    // The waiting cards, oldest first, then the decided ones still kept.
-    const std::vector<ApprovalCard>& cards() const { return cards_; }
-    const ApprovalCard* find(const std::string& id) const;
-    size_t waiting() const;   // waiting or deciding
-    // The oldest waiting card whose edit changes the panel, for its mark.
-    const ApprovalCard* card_for_panel(const std::string& panel_id) const;
+    // The person's decisions, through the session's queue.
+    bool approve(const std::string& id) override;
+    bool deny(const std::string& id) override;
+    bool allow_always(const std::string& id, bool saved) override;
 
 private:
     void read_pending(ApprovalSource& s, double now);
@@ -297,116 +255,12 @@ private:
     caliper_builder::Session* session_ = nullptr;
     std::unique_ptr<ApprovalSource> owned_;   // sync(): the session's form
     ApprovalSource* source_ = nullptr;
-    std::vector<ApprovalCard> cards_;
     std::map<std::string, std::future<caliper_builder::CommandResult>> decisions_made_;
     // The decisions file: its path, how much was read, and the lines not
     // applied yet because no card matched.
     std::string decisions_path_;
     std::uintmax_t decisions_read_ = 0;
     std::deque<std::string> decisions_waiting_;
-};
-
-// ---- the layout ---------------------------------------------------------------------------
-
-// The sizes of the strip, which grow with the text scale.
-struct ApprovalLayoutMetrics {
-    float line = 20;          // a header, diff, warning or outcome line
-    float pad = 8;            // around the strip's content and inside a card
-    float gap = 6;            // between cards, between rows and between buttons
-    float button = 22;        // a button's height
-    float button_pad = 10;    // inside a button, left and right
-    float min_card = 340;     // the narrowest card before the next folds into "+N"
-    float max_card = 620;     // the widest card
-    int max_diff_lines = 4;   // compact lines before the rest fold into "+N"
-    float max_share = 0.4f;   // of the window's height, the most the strip takes
-    static ApprovalLayoutMetrics for_text_scale(float s);
-};
-
-// What one card needs, for the layout.
-struct ApprovalCardShape {
-    std::string who;          // the origin as a noun, drawn as a tag
-    bool review = false;      // diff lines and the Diff button
-    int diff_lines = 0;
-    bool warnings = false;
-    std::vector<std::string> warning_texts; // full warning lines for wrapped layout sizing
-    bool decided = false;     // an outcome line and no buttons
-    bool rules = false;       // a row of the two rule answers above the buttons
-    std::string what_command; // the rule key a rule names, for the rule labels (permission_rule_key())
-    bool details = false;     // full details popup button ("Details") when !review
-    int body_lines = 1;       // body lines when !review (1 by default; multi-line for run.start)
-};
-
-struct ApprovalLayoutInput {
-    float width = 0;          // the strip's width: the window's
-    float window_h = 0;       // the window's height
-    float max_height = 0;     // a lower bound than max_share, or 0 (ApprovalStripHeight)
-    float fill_height = 0;    // a strip kept taller than it needs: the cards fill it, or 0
-    int waiting = 0;          // the count beside the label when more than one waits
-    std::vector<ApprovalCardShape> cards;   // in order, oldest first
-};
-
-struct ApprovalCardLayout {
-    WidgetRect card;          // the card's well
-    WidgetRect who;           // the origin's tag
-    WidgetRect what;          // the command and its target
-    WidgetRect body;          // the compact diff, the loss or the outcome
-    int diff_shown = 0;       // compact lines shown; the rest fold into "+N"
-    bool diff_folded = false;
-    WidgetRect warnings;      // empty when none or no room
-    WidgetRect approve, deny, diff;   // the buttons; empty when decided (diff: Diff for review, Details for detail card)
-    WidgetRect session, always;       // the rule answers, a row above; empty without rules
-};
-
-struct ApprovalStripLayout {
-    float height = 0;          // the strip's height; 0 with no card
-    WidgetRect label;          // "Approvals", with the count under it; empty when there is no room
-    WidgetRect count;          // the count; empty with one card waiting
-    WidgetRect more;           // "+N", the cards that do not fit; empty when all fit
-    int hidden = 0;
-    std::vector<ApprovalCardLayout> cards;   // the shown cards, oldest first
-};
-
-// Lays the strip out in (0, 0, width, height). Across: the label, then as
-// many cards as fit at their minimum width side by side, the rest folded
-// into "+N" at the right end; as the window narrows the label goes first,
-// and one card always shows. Down: one row for the header, the body, a row
-// for the warnings when a shown card has any, and the buttons; the strip
-// takes at most max_share of the window's height, and as it shrinks the
-// compact lines past the first fold, then the warnings row goes.
-ApprovalStripLayout layout_approval_strip(const ApprovalLayoutInput& in, const ApprovalLayoutMetrics& m,
-                                          const WidgetMeasure& measure);
-
-// The labels of a card's answers: "Approve" or, with rules, "Allow once";
-// "Allow always for this session"; "Always allow <command>". A rule key with
-// a target names it (design/instruments.md, Approval Card): for
-// "run.set_param:lr", "Allow changes of lr for this session" and "Always
-// allow changes of lr"; for "run.action:save", "Allow action save for this
-// session" and "Always allow action save"; for "intervene.set:head",
-// "Allow interventions on head for this session"; for
-// "intervene.clear:head", "Always allow clearing the interventions on head".
-const char* approval_approve_label(bool rules);
-const char* approval_session_label();
-std::string approval_session_label(const std::string& rule);
-std::string approval_always_label(const std::string& rule);
-
-// The label of the detail popup button ("Diff", "Details", or "" when none).
-const char* approval_detail_label(bool review, bool details);
-
-// The layout input of the cards for a window.
-ApprovalLayoutInput approval_layout_input(const ApprovalCards& cards, float width, float window_h);
-
-// The strip's height while it is open: a taller one is taken after it has
-// been asked for during JobsTrayPresence::kOpenDelay, a lower one after
-// kCloseDelay, so the panes move only after the strips' usual delays.
-class ApprovalStripHeight {
-public:
-    float update(double now, bool open, float need);
-    float height() const { return height_; }
-
-private:
-    float height_ = 0;
-    float asked_ = 0;
-    double asked_since_ = -1.0;
 };
 
 }  // namespace caliper_host

@@ -6,6 +6,7 @@
 #include "app/builder/approval_cards.h"
 
 #include "runtime/blueprint_runtime/blueprint_runtime.h"
+#include "runtime/blueprint_runtime/diff_card.h"
 #include "blueprint_test_workspace.h"
 #include "app/builder/tests/runs_pane_fake_runner.h"
 #include "../../../../tests/support/library_host.h"

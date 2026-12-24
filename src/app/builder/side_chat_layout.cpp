@@ -2,7 +2,7 @@
 // computation for the side chat's view (chat_display.h), without ImGui.
 #include "app/builder/chat_display.h"
 #include "app/builder/side_chat_internal.h"
-#include "app/builder/layout_rect.h"
+#include "runtime/blueprint_runtime/layout_rect.h"
 
 #include <algorithm>
 #include <cmath>
