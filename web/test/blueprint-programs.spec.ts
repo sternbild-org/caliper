@@ -1422,6 +1422,11 @@ return { draw = draw }
   const observer = await page.evaluateHandle(() => {
     type Frame = { frame: number; script: number; cursor: number; shown: number; drawn: number[]; swatch: number; mark: boolean; partial: boolean };
     const frames: Frame[] = [];
+    // The last pointer move that the page received, with the number of script frames at that time.
+    const move = { x: -1, script: 0 };
+    addEventListener('pointermove', ({ clientX }) => {
+      Object.assign(move, { x: clientX, script: (window as any).caliperBlueprint.debugState().page.uiPieces.scrub.frames });
+    }, true);
     const pixel = document.createElement('canvas').getContext('2d', { willReadFrequently: true })!;
     // The red of the left half of the scene is 5 for each step.
     const swatch = (rect: number[]) => {
@@ -1440,10 +1445,8 @@ return { draw = draw }
           swatch: swatch(ui.widgets.find((widget: Json) => widget.kind === 'scene').rect), mark: ui.heldMark, partial: ui.partialFrame });
       pending = requestAnimationFrame(sample);
     });
-    return { frames, stop: () => cancelAnimationFrame(pending) };
+    return { frames, move, stop: () => cancelAnimationFrame(pending) };
   });
-  // Each step below compares with a recorded frame, thus the first one must exist.
-  await page.waitForFunction((observed) => observed.frames.length > 0, observer, { timeout: 0 });
   const slider = await page.evaluate(() => {
     const [x, y, w, h] = (window as any).caliperBlueprint.debugState().page.uiPieces.scrub.widgets
       .find((widget: Json) => widget.label === '##step').rect;
@@ -1452,17 +1455,15 @@ return { draw = draw }
   // SliderBehaviorT of Dear ImGui: a padding of 2, and a grab of one value of the track or of GrabMinSize (8).
   const grab = Math.max((slider.w - 4) / retainedSteps.length, 8);
   const at = (step: number) => slider.x + 2 + grab / 2 + (slider.w - 4 - grab) * (step - 1) / (retainedSteps.length - 1);
-  // A script frame that started before the move can still end after it. The frames after that one have read the move.
+  // A script frame that started before the page received the move can still end after it. The next one has read the move.
   const moveTo = async (step: number, title: string) => {
-    const before = await observer.evaluate(({ frames }) => frames.at(-1)!.script);
     await page.mouse.move(at(step), slider.y);
     moves++;
     letGo();
-    const seen = await page.waitForFunction(({ observed, step, before }) => {
-      const drawn = observed.frames.filter((frame) => frame.script > before).map((frame) => frame.drawn[4]);
-      return (drawn.includes(step) || observed.frames.at(-1)!.script > before + 3) && drawn;
-    }, { observed: observer, step, before }, { timeout: 0 });
-    expect(await seen.jsonValue(), `${title}: handle after the move to step ${step}`).toContain(step);
+    const seen = await page.waitForFunction(({ observed: { frames, move }, x }) =>
+      Math.abs(move.x - x) < 1 && frames.find((frame) => frame.script > move.script + 1),
+    { observed: observer, x: at(step) }, { timeout: 0 });
+    expect((await seen.jsonValue() as { drawn: number[] }).drawn[4], `${title}: handle after the move to step ${step}`).toBe(step);
   };
 
   const release = async (step: number) => {

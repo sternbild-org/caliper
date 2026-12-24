@@ -198,7 +198,8 @@ export function waitForBlueprintDraw(page: Page, request: {
 
         // A cover can report the new versions with the previous panel notices.
         // A pending answer or staged replacement still describes the previous instrument.
-        let complete = submitted && state.answer === 'ok' && !state.replacing && !state.covered &&
+        // A panel also draws while the snapshot for the page cursor is on its way.
+        let complete = submitted && state.answer === 'ok' && !state.replacing && !state.covered && !state.snapshotPending &&
           (!versions || (state.blueprintVersion === versions.blueprint && state.frameVersion === versions.frame)) &&
           (after === undefined || state.framesApplied > after);
 
@@ -211,8 +212,7 @@ export function waitForBlueprintDraw(page: Page, request: {
           const ui = state.uiPieces?.[id];
           // An error, Stop or an empty panel ends the piece without a publication.
           if (ui?.errorCard || ui?.stopped || ui?.emptyState) throw new Error(`${id}: ${ui.message || ui.state}`);
-          // A held mark says that the piece still draws an earlier snapshot.
-          if (!ui?.published || ui.partialFrame || ui.heldMark || ui.frames === previous[id]?.frames) complete = false;
+          if (!ui?.published || ui.partialFrame || ui.frames === previous[id]?.frames) complete = false;
         }
         if (complete) return app;
         previous = state.uiPieces ?? {};
