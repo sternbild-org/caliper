@@ -92,10 +92,14 @@ A change is sent as CONTROL. The control then shows the value it asked for, mark
 |---|---|
 | `source` | A stream client to read from instead of the socket named by `src` |
 | `controls` | The latest CONTROLS of the session, or null |
-| `setParam(name, value)` | Sets a parameter and resolves with the reply, which includes the value after clamping, or with null |
+| `setParam(name, value)` | Sets a parameter and resolves with the reply of the producer, or with null. See [Parameter Replies](#parameter-replies) |
 | `runAction(name)` | Runs an action and resolves with its result after the reply `queued`, or with null |
 | `pause()`, `resume()`, `step(n = 1)` | As on `caliper-view` |
 | `debugState()` | Read-only state for tests |
+
+### Parameter Replies
+
+Each parameter edit receives one result. Caliper JS sends edits for one parameter at most 30 times per second. When a newer edit replaces an unsent edit inside that delay, the replaced edit receives the reply of the newer edit. That reply carries the value that the producer applied. If the connection closes while an edit waits unsent, that edit ends with the same `not_attached` error reply as a sent edit.
 
 ### Events
 

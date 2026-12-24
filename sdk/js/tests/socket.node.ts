@@ -4,7 +4,7 @@ import { RECONNECT_BASE_MS, RECONNECT_CAP_MS, SocketClient } from '../client/soc
 import type { ConnectionState } from '../client/stream.js';
 import { sendControl } from '../controls/run.js';
 import { decode, encode, MessageError } from '../protocol/codec.js';
-import { CAP, CAP_AUDIO, CLOSE, KIND_AUDIO, LIMITS, type ControlMsg, type ControlReplyMsg, type InterpretationRequest, type Message, type SnapshotMsg } from '../protocol/messages.js';
+import { CAP, CAP_AUDIO, CLOSE, KIND_AUDIO, LIMITS, LIMITS_31, type ControlMsg, type ControlReplyMsg, type InterpretationRequest, type Message, type SnapshotMsg } from '../protocol/messages.js';
 
 // Exercise the public client through encoded peer frames without a network.
 class PeerSocket {
@@ -967,4 +967,153 @@ test('Socket Retains Intervention Points Across Compact Controls and Resets on S
   });
   assert.deepEqual(current()?.interventions?.points, []);
   assert.deepEqual(seen.at(-1), { step: 1, points: 0, active: 0 });
+});
+
+test('Socket Delivers the Replaced Parameter Edit Reply to Every Coalesced Call', async (t) => {
+  const timers = withFakeTimers(t);
+  let now = 1000;
+  t.mock.method(performance, 'now', () => now);
+  const { client, peer } = connected(t);
+  const gap = 1000 / LIMITS_31.controlRateHz;
+
+  const settled: Array<ControlReplyMsg | null | undefined> = [undefined, undefined, undefined];
+  const calls: ControlReplyMsg[][] = [[], [], []];
+  const edits = [0.01, 0.02, 0.03];
+  const before = peer.sent.length;
+  for (let i = 0; i < edits.length; i++) {
+    if (i > 0) now += gap / 4;
+    void sendControl(client, { op: 'set', name: 'lr', value: edits[i] }, (r) => calls[i].push(r))
+      .then((r) => { settled[i] = r; });
+  }
+
+  assert.equal(peer.sent.length, before + 1);
+  const firstSent = peer.sent.at(-1);
+  if (firstSent?.type !== 'control') assert.fail('Expected first set control');
+  assert.equal(firstSent.op, 'set');
+  assert.equal(firstSent.name, 'lr');
+  assert.equal(firstSent.value, 0.01);
+  assert.equal(timers.timeouts.size, 1);
+
+  const firstReply: ControlReplyMsg = {
+    type: 'control_reply', request_id: firstSent.request_id, op: 'set', name: 'lr', status: 'ok', value: 0.01,
+  };
+  peer.receive(firstReply);
+
+  now = 1000 + gap;
+  timers.fireNextTimeout();
+  assert.equal(peer.sent.length, before + 2);
+  const lastSent = peer.sent.at(-1);
+  if (lastSent?.type !== 'control') assert.fail('Expected coalesced set control');
+  assert.equal(lastSent.op, 'set');
+  assert.equal(lastSent.name, 'lr');
+  assert.equal(lastSent.value, 0.03);
+
+  const clampedReply: ControlReplyMsg = {
+    type: 'control_reply', request_id: lastSent.request_id, op: 'set', name: 'lr', status: 'ok', value: 0.025,
+  };
+  peer.receive(clampedReply);
+  await Promise.resolve();
+
+  const replyFields = (r: ControlReplyMsg | null | undefined) => r && {
+    type: r.type, request_id: r.request_id, op: r.op, name: r.name, status: r.status, value: r.value,
+  };
+  assert.deepEqual(settled.map((r) => r?.status ?? 'pending'), ['ok', 'ok', 'ok']);
+  assert.deepEqual(replyFields(settled[0]), firstReply);
+  assert.deepEqual(replyFields(settled[1]), clampedReply);
+  assert.deepEqual(replyFields(settled[2]), clampedReply);
+  assert.strictEqual(settled[1], settled[2]);
+  assert.deepEqual(calls.map((list) => list.length), [1, 1, 1]);
+
+  // Three edits queued inside one send delay all receive the final edit reply.
+  const waveSettled: Array<ControlReplyMsg | null | undefined> = [undefined, undefined, undefined];
+  const waveEdits = [0.04, 0.05, 0.06];
+  for (let i = 0; i < waveEdits.length; i++) {
+    now += gap / 5;
+    void sendControl(client, { op: 'set', name: 'lr', value: waveEdits[i] })
+      .then((r) => { waveSettled[i] = r; });
+  }
+  assert.equal(timers.timeouts.size, 1);
+  now += gap;
+  timers.fireNextTimeout();
+  const waveSent = peer.sent.at(-1);
+  if (waveSent?.type !== 'control') assert.fail('Expected second coalesced set control');
+  assert.equal(waveSent.value, 0.06);
+  const waveReply: ControlReplyMsg = {
+    type: 'control_reply', request_id: waveSent.request_id, op: 'set', name: 'lr', status: 'ok', value: 0.06,
+  };
+  peer.receive(waveReply);
+  await Promise.resolve();
+  assert.deepEqual(waveSettled.map((r) => r?.status ?? 'pending'), ['ok', 'ok', 'ok']);
+  for (const reply of waveSettled) assert.deepEqual(replyFields(reply), waveReply);
+  assert.strictEqual(waveSettled[0], waveSettled[2]);
+  assert.strictEqual(waveSettled[1], waveSettled[2]);
+});
+
+test('Socket Ends Unsent Coalesced Parameter Edits With the Same Error on Disconnect', async (t) => {
+  const timers = withFakeTimers(t);
+  let now = 1000;
+  t.mock.method(performance, 'now', () => now);
+  const { client, peer, session } = connected(t);
+  const gap = 1000 / LIMITS_31.controlRateHz;
+
+  const settled: Array<ControlReplyMsg | null | undefined> = [undefined, undefined, undefined];
+  const calls: ControlReplyMsg[][] = [[], [], []];
+  const edits = [0.01, 0.02, 0.03];
+  for (let i = 0; i < edits.length; i++) {
+    if (i > 0) now += gap / 4;
+    void sendControl(client, { op: 'set', name: 'lr', value: edits[i] }, (r) => calls[i].push(r))
+      .then((r) => { settled[i] = r; });
+  }
+  assert.equal(timers.timeouts.size, 1);
+  const firstSent = peer.sent.at(-1);
+  if (firstSent?.type !== 'control') assert.fail('Expected first set control');
+
+  peer.finishClose(1006);
+  await Promise.resolve();
+
+  assert.deepEqual(settled.map((r) => r?.status ?? 'pending'), ['error', 'error', 'error']);
+  assert.equal(settled[0]?.request_id, firstSent.request_id);
+  assert.equal(settled[1]?.request_id, 0);
+  assert.equal(settled[2]?.request_id, 0);
+  for (const reply of settled) {
+    assert.equal(reply?.op, 'set');
+    assert.equal(reply?.name, 'lr');
+    assert.equal(reply?.status, 'error');
+    assert.deepEqual(reply?.error, settled[0]?.error);
+    assert.equal(reply?.error?.code, 'not_attached');
+  }
+  assert.deepEqual(calls.map((list) => list.length), [1, 1, 1]);
+
+  // Reconnect and check that edits waiting when the socket enters closing before onclose also settle once.
+  client.retryNow();
+  const next = PeerSocket.current;
+  next.onopen?.();
+  next.receive({ type: 'welcome', role: 'hub', capabilities: [...caps], control: true, minor: 2, session });
+  next.receive({ type: 'sessions', sessions: [session] });
+  next.receive({ type: 'views', session: session.id, views: [] });
+  next.receive({ type: 'controls', run: { state: 'running' }, params: [], actions: [] });
+
+  now += gap * 2;
+  const closingSettled: Array<ControlReplyMsg | null | undefined> = [undefined, undefined, undefined];
+  const closingCalls: ControlReplyMsg[][] = [[], [], []];
+  for (let i = 0; i < edits.length; i++) {
+    if (i > 0) now += gap / 4;
+    void sendControl(client, { op: 'set', name: 'lr', value: edits[i] }, (r) => closingCalls[i].push(r))
+      .then((r) => { closingSettled[i] = r; });
+  }
+  next.holdClose = true;
+  next.close(1006);
+  now += gap;
+  timers.fireNextTimeout();
+  next.finishClose(1006);
+  await Promise.resolve();
+
+  assert.deepEqual(closingSettled.map((r) => r?.status ?? 'pending'), ['error', 'error', 'error']);
+  for (const reply of closingSettled) {
+    assert.equal(reply?.op, 'set');
+    assert.equal(reply?.name, 'lr');
+    assert.deepEqual(reply?.error, closingSettled[0]?.error);
+    assert.equal(reply?.error?.code, 'not_attached');
+  }
+  assert.deepEqual(closingCalls.map((list) => list.length), [1, 1, 1]);
 });
