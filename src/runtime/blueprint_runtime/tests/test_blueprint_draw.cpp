@@ -686,14 +686,15 @@ children = ["strip", { tabs = ["tab", "other"] }]
         text = shows(10);
         CHECK(has(text.first, "step 10"));
         CHECK(has(text.second, "step 10"));
-        // The cursor moves and the data of its step is not here yet. The title keeps the step of the kept frame.
+        // The cursor moves and the data of its step is not here yet. The titles keep the step of the kept frame, and the
+        // strip marks it as another step than the step of the cursor.
         show(state, 30, {});
         source.state = caliper::SourceState::pending;
         std::map<std::string, std::uint64_t> drawn;
         for (const char* panel : {"strip", "tab"}) drawn[panel] = rt.ui_panel_output(panel)->frames;
         text = titles([&](const std::string& panel, const auto& out) { return out.frames > drawn.at(panel) + 1; });
         CHECK_FALSE(rt.data_step("strip"));
-        CHECK(has(text.first, "step 10"));
+        CHECK(has(text.first, "Step 10"));
         CHECK_FALSE(has(text.first, "30"));
         CHECK(has(text.second, "step 10"));
         CHECK_FALSE(has(text.second, "30"));
