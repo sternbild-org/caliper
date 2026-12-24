@@ -35,6 +35,7 @@
 #include <core/load_stage.h>
 #include <core/loaders/tensor.h>
 #include <core/session/history.h>
+#include <core/session/late_panel.h>
 #include <core/session/page_tab.h>
 #include <core/session/panel_data.h>
 #include <core/session/program_host.h>
@@ -45,7 +46,6 @@
 
 #include <nlohmann/json.hpp>
 
-#include <chrono>
 #include <cstdint>
 #include <map>
 #include <memory>
@@ -87,14 +87,6 @@ struct SnapshotNotice {
     std::string command;                 // the name of the command, or "Program <id>"
     Error error;
 };
-
-// A panel whose source is behind the run, as the freshness rule of the app window finds it.
-struct LatePanel {
-    std::int64_t step = 0;                             // of the newest data of the late source
-    std::chrono::steady_clock::time_point arrived{};   // when that data arrived, without the time of a pause
-    friend bool operator==(const LatePanel& a, const LatePanel& b) { return a.step == b.step && a.arrived == b.arrived; }
-};
-using LatePanels = std::map<std::string, LatePanel>;   // by panel ID
 
 struct PageFrame {
     std::uint64_t catalog_revision = 0;

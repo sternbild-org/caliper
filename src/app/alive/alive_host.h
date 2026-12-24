@@ -15,7 +15,7 @@
 
 #include "runtime/ui/run_heartbeat.h"
 #include "runtime/ui/window_bars.h"
-#include <core/session/page_snapshot.h>
+#include <core/session/late_panel.h>
 
 #if defined(CALIPER_WITH_ALIVE) && CALIPER_WITH_ALIVE
 
