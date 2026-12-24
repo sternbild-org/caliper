@@ -910,7 +910,7 @@ bool same_graph(const FrameGraph& a, const FrameGraph& b) {
     if (a.last_step != b.last_step || a.latest != b.latest || a.evaluations || b.evaluations) return false;
     const auto& u = a.cursor;
     const auto& v = b.cursor;
-    if (a.run != b.run || a.epoch != b.epoch || a.kept_steps != b.kept_steps ||
+    if (a.run != b.run || a.kept_steps != b.kept_steps ||
         u.step != v.step || u.first != v.first || u.latest != v.latest || u.live != v.live ||
         u.playing != v.playing || u.speed != v.speed) return false;
     return std::equal(a.sources.begin(), a.sources.end(), b.sources.begin(), b.sources.end(),
@@ -947,7 +947,6 @@ std::shared_ptr<const EvaluationFrame> Session::Impl::evaluations_of(const PageR
 std::shared_ptr<const FrameSnapshot> Session::Impl::publish_frame() {
     end_closed_windows();
     FrameGraph graph;
-    graph.epoch = history.epoch();
     graph.run = history.run();
     graph.sources = working->open_history().kept(&graph.latest);
     if (auto* host = program_host.load()) graph.programs = host->status();
