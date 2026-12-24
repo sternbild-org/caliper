@@ -79,8 +79,6 @@ constexpr float kCommandWidth = 240.0f;
 bool any_popup_open() {
     return ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel);
 }
-constexpr const char* kRunLabel = "Run";
-constexpr const char* kRunAgainLabel = "Run Again";
 constexpr const char* kBrowserNote = "the browser also shows the unsaved changes";
 
 // panel.render through the runtime's offscreen renderer. A scene panel with entities draws its
@@ -270,7 +268,7 @@ struct BlueprintPage::Impl {
     std::string clicked_tab, tab_target;
     std::function<void()> new_instrument;   // set_new_instrument()
     std::function<void()> run;              // set_run_control()
-    const char* run_label = kRunLabel;
+    bool run_again = false;
     cb::PageStop stop;                      // set_run_stop()
     std::function<void()> stop_run;
     std::string project_name;               // set_project_name()
@@ -893,8 +891,7 @@ struct BlueprintPage::Impl {
         if (builder && has_blueprint && !from_file)
             bar.group = {BuilderPane::compact_bar_width(), [this](float room, bool in_popup) { builder->page_bar(room, in_popup); }};
         if (run && has_blueprint && !from_file) {
-            bar.actions.push_back({"page:run", run_label});
-            bar.actions.back().primary = bar.actions.back().takes_turns = true;
+            bar.actions.push_back(caliper_ui::run_action(run_again));
         } else if (const auto action = caliper_ui::stop_action(stop); action && has_blueprint && !from_file) {
             bar.actions.push_back(*action);
         }
@@ -1694,7 +1691,7 @@ void BlueprintPage::set_new_instrument(std::function<void()> make) { impl_->new_
 
 void BlueprintPage::set_run_control(std::function<void()> run, bool again) {
     impl_->run = std::move(run);
-    impl_->run_label = again ? kRunAgainLabel : kRunLabel;
+    impl_->run_again = again;
 }
 
 void BlueprintPage::set_run_stop(cb::PageStop stop, std::function<void()> press) {

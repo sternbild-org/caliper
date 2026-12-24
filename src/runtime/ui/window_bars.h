@@ -86,6 +86,8 @@ bool draw_bar_action(const BarAction& action, ImRect& place);
 float bar_action_width(const BarAction& action);
 // Lock Layout. Only a window that shows an instrument has it enabled.
 BarAction lock_layout_action(bool locked, bool enabled);
+// Run, or Run Again after a run ended, "page:run". Its press starts the run of PageRun.
+BarAction run_action(bool again);
 // Stop in the place of Run, "page:stop". Its press submits run.stop for PageStop::run.
 std::optional<BarAction> stop_action(const caliper_builder::PageStop& stop);
 

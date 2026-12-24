@@ -6,7 +6,8 @@
 // its cards from an ApprovalCardList and gives the person's decisions back to
 // it, so it knows no session and no connection. The app's list is
 // ApprovalCards (app/builder/approval_cards.h), over the session's pending
-// approvals.
+// approvals. The list of a browser page is PageApprovalCards
+// (page_approval_cards.h), over the snapshot of the session.
 //
 // Built only with CALIPER_WITH_BUILDER. The drawing runs on the frame thread
 // inside an ImGui frame; the layout needs no window.

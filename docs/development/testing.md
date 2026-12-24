@@ -682,7 +682,7 @@ CALIPER_REQUIRE_GPU=1 ctest --test-dir cmake-build-release \
 
 `caliper_browser_run_again_acceptance` (`tests/acceptance/demo_run_again.py --browser`) uses the MNIST demo of the app and the page of **Open in browser**. The page stays open while the app starts a second run with **Run Again**. The page keeps its cover until the first complete frame of that run. In each frame of the run, the step in the run bar of the page is not below the newest kept step. Each answer to the page with newer data also has a newer version of the tab, and the age of a panel belongs to a step that the panel shows. The trail of the probe ends at the step of its logits.
 
-Then the test presses each tab of the page, and the app window must open its instrument. After that, the app window opens each instrument, and the page must follow. For each instrument, both windows must have the same run, step and range of kept steps. At the end, the app starts a third run, and the test presses **Stop** in the page. The script must end by itself.
+Then the test presses each tab of the page, and the app window must open its instrument. After that, the app window opens each instrument, and the page must follow. For each instrument, both windows must have the same run, step and range of kept steps. At the end, the test presses **Run Again** in the page and approves the card there. The card must name the Python of the app, and the third run must have the arguments of the second one. Then the test presses **Stop** in the page, and the script must end by itself.
 
 ## Instrument Building Acceptance
 

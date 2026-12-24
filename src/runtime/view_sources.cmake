@@ -93,6 +93,7 @@ set(CALIPER_PAGE_SOURCES
     ${_page}/component_kit.cpp
     ${_page}/diff_card.cpp
     ${_page}/instrument_draw.cpp
+    ${_page}/page_approval_cards.cpp
     ${_runtime_dir}/loading/workspace_loading_surfaces.cpp)
 unset(_engine)
 unset(_runtime_dir)

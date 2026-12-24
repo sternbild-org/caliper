@@ -39,7 +39,8 @@ Usage:
 Browser mode has no failed run. It keeps the Open in Browser document through Run Again and waits for
 the replacement run's finished event. Then it opens each instrument from the tabs of the page and from the
 app window. The other window follows, and both must have the same run and the same kept steps. It also captures
-the pinned Stroke Evidence viewer. At the end the app starts a third run, and **Stop** of the page ends it.
+the pinned Stroke Evidence viewer. At the end **Run Again** of the page asks for a third run with a card, the person
+approves it in the page, and **Stop** of the page ends that run.
 """
 from __future__ import annotations
 
@@ -266,8 +267,8 @@ def drive(args: argparse.Namespace) -> dict:
         browser_steps = [f"wait-file {browser_gate}", "press page:browser", f"wait-file {restart_gate}"]
         replacement = [f"wait-file {work / 'run2_finished'}"]
         kept_ink = []
-        # The page presses Stop of the third run.
-        stop = [f"wait-file {work / 'run3_wanted'}", "press page:run", "item page:stop present", "item page:run present"]
+        # The page starts the third run and stops it.
+        stop = ["item page:stop present", "item page:run present"]
     else:
         # The launch starts no run, and neither does the row of a demo instrument on Home. The press of the control does.
         # The control must stay absent while the first run trains or pauses.
@@ -436,14 +437,21 @@ def drive(args: argparse.Namespace) -> dict:
                                          captures=capture_dir) as pinned:
                     read_browser(pinned, "read-only Stroke Evidence")
                     read_only = browser_reply()
-                (work / "run3_wanted").touch()
+                read_browser(browser, "Run Again of the page")
+                viewer.send(browser, json.dumps({"id": "mnist-3", "by": "run"}))
+                started = browser_reply()
+                # The card names the Python that the press in the app window takes.
+                if args.python not in "\n".join(started["card"]["lines"]):
+                    raise Fail(f"the card of the page does not name the Python of the app: {started}")
+                if s.runs()["mnist-3"]["args"] != s.runs()["mnist-2"]["args"]:
+                    raise Fail(f"the page started another run than the app window: {s.runs()}")
                 read_browser(browser, "Stop of the page")
                 viewer.send(browser, json.dumps({"id": "mnist-3", "by": "stop"}))
                 stopped = browser_reply()
                 viewer.send(browser, "end")
             check_stopped(s.runs()["mnist-3"])
             browser_result = {"before": before, "first_events": first, "after": after, "tabs": tabs,
-                              "finished_event": second["finish"], "viewer": read_only, "stopped": stopped}
+                              "finished_event": second["finish"], "viewer": read_only, "started": started, "stopped": stopped}
             (capture_dir / "browser-run-again.json").write_text(json.dumps(browser_result, indent=2) + "\n")
             (work / "end").touch()
             if app.wait() != 0:

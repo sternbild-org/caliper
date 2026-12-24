@@ -232,8 +232,9 @@ TEST_CASE("page bar: Stop names its run and takes one press") {
 TEST_CASE("page bar: a double click on Run does not press the Stop that takes its place") {
     BarsUi ui;
     PageBarInput bar;
-    BarAction run{"page:run", "Run"};
-    run.primary = run.takes_turns = true;
+    const BarAction run = run_action(false);
+    CHECK(run.label == "Run");
+    CHECK(run_action(true).label == "Run Again");
     const auto draw = [&] { return ui.frame([&] { return draw_page_bar(bar, ui.items); }).action; };
     ImVec2 at;
     const auto click = [&] {
@@ -269,6 +270,11 @@ TEST_CASE("page bar: a double click on Run does not press the Stop that takes it
     CHECK(click().empty());
     later();
     CHECK(click() == "page:run");
+
+    // A page shows the control dim while an earlier press waits.
+    later();
+    bar.actions[0].enabled = false;
+    CHECK(click().empty());
 }
 
 TEST_CASE("page bar: a bar without an item takes no space") {

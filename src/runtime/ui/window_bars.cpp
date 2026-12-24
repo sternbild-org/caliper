@@ -205,9 +205,16 @@ TabRowRequest TabRow::draw(const TabRowInput& in, BarItems& items) {
 }
 
 bool draw_bar_action(const BarAction& a, ImRect& place) {
-    const bool native = a.primary ? sternbild::solid_button(a.label.c_str())
-                                  : sternbild::key_button(a.key.c_str(), a.label.c_str(), a.enabled,
-                                                          a.note.empty() ? nullptr : a.note.c_str());
+    const char* note = a.note.empty() ? nullptr : a.note.c_str();
+    bool native = false;
+    if (a.primary) {
+        ImGui::BeginDisabled(!a.enabled);
+        native = sternbild::solid_button(a.label.c_str());
+        ImGui::EndDisabled();
+        sternbild::item_help(nullptr, note);
+    } else {
+        native = sternbild::key_button(a.key.c_str(), a.label.c_str(), a.enabled, note);
+    }
     const bool second_click = a.takes_turns && ImGui::IsMouseReleased(ImGuiMouseButton_Left) &&
                               ImGui::GetIO().MouseClickedLastCount[ImGuiMouseButton_Left] > 1;
     const bool now = pressed(a.name, native && !second_click, a.enabled);
@@ -225,6 +232,12 @@ BarAction lock_layout_action(bool locked, bool enabled) {
     if (enabled) action.note = locked ? "Layout is locked. Click to unlock." : "Lock layout and prevent closing components";
     action.enabled = enabled;
     action.on = locked;
+    return action;
+}
+
+BarAction run_action(bool again) {
+    BarAction action{"page:run", again ? "Run Again" : "Run"};
+    action.primary = action.takes_turns = true;
     return action;
 }
 
