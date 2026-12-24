@@ -153,22 +153,6 @@ caliper_builder::acp::RunResult run_app(const std::string& exe, const std::strin
     return caliper_test::BlueprintApp(o).finish();
 }
 
-// Direct runs can omit the app. A required GPU run must exercise it.
-// The device control in Testing, GPU Tests, applies before any child starts.
-const char* app_executable() {
-    const char* exe = std::getenv(caliper_env::kTestCaliperExe);
-    if (!exe || !*exe) {
-        REQUIRE_MESSAGE(!caliper_test::require_gpu(), "missing " << std::string(caliper_env::kTestCaliperExe));
-        MESSAGE("caliper_builder_app skipped: needs " << std::string(caliper_env::kTestCaliperExe));
-        return nullptr;
-    }
-    if (caliper_test::force_no_gpu()) {
-        CALIPER_NOTE_NO_GPU("no device by request of " << std::string(caliper_env::kTestForceNoGpu));
-        return nullptr;
-    }
-    return exe;
-}
-
 std::string app_root(const std::string& name) {
     const std::string root = fresh_dir(name);
     for (const auto& d : {root + "/data", root + "/apps", root + "/ws"})
@@ -339,7 +323,7 @@ TEST_CASE("builder app: the browser's opener gets only the standard descriptors"
 
 TEST_CASE("builder app: Cancel leaves the proposed project off disk and out of recent projects" *
           doctest::test_suite("app")) {
-    const char* exe = app_executable();
+    const char* exe = caliper_test::app_executable();
     if (!exe) return;
     const std::string root = app_root("recent-projects");
     const auto run = run_app(exe, root,
@@ -361,7 +345,7 @@ TEST_CASE("builder app: Cancel leaves the proposed project off disk and out of r
 }
 
 TEST_CASE("builder app: a workspace scan leaves edits available for undo and Save as Copy" * doctest::test_suite("app")) {
-    const char* exe = app_executable();
+    const char* exe = caliper_test::app_executable();
     if (!exe) return;
     const std::string root = app_root("save-under-lock");
     caliper_host::BuiltInDemo demo;
@@ -436,7 +420,7 @@ static std::string browser_link(caliper_test::BlueprintApp& app, const std::stri
 // Without the hook, a hidden app refuses, says so, and starts nothing.
 TEST_CASE("builder app: Open in browser gives a browser session's link, with the API it starts, to the test hook" *
           doctest::test_suite("app")) {
-    const char* exe = app_executable();
+    const char* exe = caliper_test::app_executable();
     if (!exe) return;
     const char* offline = std::getenv(caliper_env::kAgentOffline);
     REQUIRE_MESSAGE((offline && std::string(offline) == "1"), "run this test through ctest, which sets the switch");
@@ -537,7 +521,7 @@ TEST_CASE("builder app: Open in browser gives a browser session's link, with the
 // and quit takes the API with it. Each ended token is refused at once.
 TEST_CASE("builder app: the browser session ends at a new link, at the page's return to the app and at quit" *
           doctest::test_suite("app")) {
-    const char* exe = app_executable();
+    const char* exe = caliper_test::app_executable();
     if (!exe) return;
     const char* offline = std::getenv(caliper_env::kAgentOffline);
     REQUIRE_MESSAGE((offline && std::string(offline) == "1"), "run this test through ctest, which sets the switch");
@@ -602,7 +586,7 @@ TEST_CASE("builder app: the browser session ends at a new link, at the page's re
 // alone started, and its API file goes with it, while the app runs on.
 TEST_CASE("builder app: Open in browser stops the API it started when no link is handed over" *
           doctest::test_suite("app")) {
-    const char* exe = app_executable();
+    const char* exe = caliper_test::app_executable();
     if (!exe) return;
     const std::string root = app_root("builder-app-browser-refused");
     saved_dashboard(root);
@@ -626,7 +610,7 @@ TEST_CASE("builder app: Open in browser stops the API it started when no link is
 // already ACTIVE.
 TEST_CASE("builder app: an agent's instrument.open of the dashboard on screen keeps its row ACTIVE" *
           doctest::test_suite("app")) {
-    const char* exe = app_executable();
+    const char* exe = caliper_test::app_executable();
     if (!exe) return;
     const std::string root = app_root("builder-app-active");
     saved_dashboard(root);

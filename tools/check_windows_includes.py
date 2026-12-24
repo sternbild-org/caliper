@@ -16,6 +16,8 @@ that this script writes:
   as empty files, and the headers the Windows build generates or fetches
   (volk, the Vulkan headers, the SPIR-V headers, and zlib, which the core
   build provides there), as empty files;
+- the headers of CPython that nanobind includes, as empty files with the
+  version of the language, because the Mac's own pyconfig.h describes a Mac;
 - every macOS-only or POSIX-only header that MSVC lacks (unistd.h, libproc.h,
   pthread.h, dlfcn.h, sys/mman.h, sys/socket.h, mach/..., ...), as a file
   whose only line is an #error.
@@ -28,7 +30,8 @@ preprocessed output, on the Windows path only, for identifiers that MSVC's
 headers do not declare although the headers exist (sigaction, kill, SIGKILL,
 O_CLOEXEC, S_ISDIR, clock_gettime, M_PI without _USE_MATH_DEFINES, ...) and
 for GCC and Clang extensions MSVC does not have (__attribute__, __builtin_*,
-__atomic_*).
+__atomic_*). A function that the first-party code of the unit declares itself,
+such as the member Server::poll(int), is not the POSIX function of that name.
 
 The translation units are those of the macOS build's compile_commands.json,
 minus the macOS-only ones and plus the Windows-only ones, as CMakeLists.txt,
@@ -146,7 +149,9 @@ INSTRUMENT_DONORS = ["examples/hello_world/hello_world.cpp"]
 # Standalone example instruments checked in addition to any already in compile_commands.json.
 EXAMPLE_INSTRUMENTS = ("examples/hello_world", "examples/mnist")
 EXTRA_DEFINES = ["WIN32", "_WINDOWS", "_MBCS", "VK_USE_PLATFORM_WIN32_KHR", "IMGUI_IMPL_VULKAN_USE_VOLK"]
-MACOS_DEFINES = {"CALIPER_HAVE_METAL"}
+# Definitions that the CMake files set only for macOS.
+MACOS_DEFINES = {"CALIPER_HAVE_METAL", "CALIPER_CPP_LOCAL_MAPPING", "CALIPER_CPP_PRODUCER_DYLIB",
+                 "CALIPER_CPP_ARC4RANDOM"}
 
 # ---- the stand-in headers -----------------------------------------------------------------
 CXX_STD = """algorithm any array atomic barrier bit bitset charconv chrono codecvt compare complex
@@ -183,6 +188,8 @@ GL/gl.h GL/glu.h powerbase.h windowsx.h""".split()
 WINDOWS_GENERATED = """volk.h vulkan/vulkan.h vulkan/vulkan_core.h vulkan/vulkan_win32.h
 vulkan/vk_platform.h colormap_spv.h cmap_direct_ptx.h
 zlib.h""".split()   # zlib.h: the core build provides zlib on Windows (ZLIB::ZLIB)
+# The CPython headers that nanobind includes.
+PYTHON = "Python.h frameobject.h pythread.h datetime.h".split()
 # macOS-only or POSIX-only headers that MSVC lacks.
 POISON = """unistd.h libproc.h pthread.h sched.h semaphore.h dlfcn.h spawn.h poll.h netdb.h dirent.h
 libgen.h pwd.h grp.h termios.h execinfo.h xlocale.h crt_externs.h copyfile.h strings.h fnmatch.h
@@ -223,8 +230,10 @@ M_E M_LOG2E M_LOG10E M_LN2 M_LN10 M_PI M_PI_2 M_PI_4 M_1_PI M_2_PI M_2_SQRTPI M_
 # (MSVC's math.h defines the M_ constants only with _USE_MATH_DEFINES, as the stand-in does.)
 
 
-# What the preprocessor needs from the empty standard headers, as MSVC on x64 (LLP64) defines it.
+# What the preprocessor needs from the empty standard headers, as MSVC on x64 (LLP64) defines it,
+# and from Python.h: the version that the Windows lane builds the modules for.
 STD_MACROS = {
+    "Python.h": "#define PY_VERSION_HEX 0x030C0000\n",
     "climits": "limits.h", "limits.h": """#pragma once
 #define CHAR_BIT 8
 #define SCHAR_MIN (-128)
@@ -282,7 +291,7 @@ STD_MACROS = {
 
 def write_standins(base: str) -> list[str]:
     dirs = []
-    for name, files, text in (("std", CXX_STD + C_AND_CRT, ""),
+    for name, files, text in (("std", CXX_STD + C_AND_CRT + PYTHON, ""),
                               ("windows", WINDOWS_SDK + WINDOWS_GENERATED, ""),
                               ("poison", POISON, None)):
         d = os.path.join(base, name)
@@ -302,8 +311,8 @@ def write_standins(base: str) -> list[str]:
 # ---- the commands -------------------------------------------------------------------------
 def first_party(path: str) -> bool:
     rel = os.path.relpath(path, ROOT)
-    parts = rel.split(os.sep)
-    return not rel.startswith("..") and "third_party" not in parts and "_deps" not in parts
+    # _deps holds what CMake downloads, and site-packages what a Python environment in the checkout holds.
+    return not rel.startswith("..") and not {"third_party", "_deps", "site-packages"} & set(rel.split(os.sep))
 
 
 def flags_of(entry: dict, build: str) -> tuple[list[str], str]:
@@ -314,7 +323,10 @@ def flags_of(entry: dict, build: str) -> tuple[list[str], str]:
     while i < len(args):
         a = args[i]
         if a in ("-I", "-isystem", "-iquote") and i + 1 < len(args):
-            if args[i + 1].startswith(ROOT) or args[i + 1].startswith(build):
+            # The LibTorch headers can live in the shared dependency cache.
+            # Keep both Torch include roots, but omit the macOS SDK headers.
+            path = args[i + 1]
+            if path.startswith((ROOT, build)) or os.path.isdir(os.path.join(path, "torch")):
                 out += [a, args[i + 1]]
             i += 2
             continue
@@ -378,36 +390,34 @@ def translation_units(build: str) -> list[tuple[str, list[str], str]]:
 INCLUDED_FROM = re.compile(r"^In file included from (.+?):(\d+):")
 DIAG = re.compile(r"^(.+?):(\d+):\d+: (fatal error|error): (.*)$")
 LINEMARK = re.compile(r'^# (\d+) "(.*)"')
-TOKENS = re.compile(r'"(?:\\.|[^"\\])*"|\'(?:\\.|[^\'\\])*\'|[A-Za-z_][A-Za-z_0-9]*|->|::|\S')
+TOKENS = re.compile(r'"(?:\\.|[^"\\])*"|\'(?:\\.|[^\'\\])*\'|[A-Za-z_][A-Za-z_0-9]*|->|::|&&|\S')
 SUSPECT_SET = set(SUSPECT)
 # A function name counts only where it is called as a free function: not after
 # '.', '->' or 'X::', and not where a type or a name precedes it (a declaration).
 NOT_A_CALL_AFTER = {".", "->", ">", "*", "&", "~"}
-# Sites read and found harmless: file, identifier and a piece of the source line.
-REVIEWED = {
-    ("src/protocol/net/ws.cpp", "poll", "ev = poll((int)"),   # Server::poll, called inside the class
-    # caliper_gfx::Backend::poll(), with no arguments, called inside the class
-    # (src/compute/gfx/gfx.h); POSIX poll takes three.
-    ("src/compute/gfx/core.cpp", "poll", "poll();"),
-    ("src/compute/gfx/recording_backend.cpp", "poll", "poll();"),
-}
-
 
 def rel_of(path: str) -> str:
     return os.path.relpath(path, ROOT)
 
 
-def reviewed(path: str, lineno: int, ident: str) -> bool:
-    try:
-        with open(path, errors="replace") as fh:
-            text = fh.read().splitlines()[lineno - 1]
-    except (OSError, IndexError):
-        return False
-    return any(f == rel_of(path) and i == ident and piece in text for f, i, piece in REVIEWED)
+def arguments(tokens: list[str], k: int) -> int:
+    """How many arguments, or parameters, stand between the parenthesis at tokens[k] and its end."""
+    depth = commas = 0
+    for i in range(k, len(tokens)):
+        if tokens[i] in ("(", "[", "{"):
+            depth += 1
+        elif tokens[i] in (")", "]", "}"):
+            depth -= 1
+            if depth == 0:
+                return commas + (i > k + 1)
+        elif tokens[i] == "," and depth == 1:
+            commas += 1
+    return commas
 
 
-def scan_line(tokens: list[str]) -> list[str]:
-    hits = []
+def scan(tokens: list[str]) -> list[int]:
+    """The indexes of the suspect identifiers in the first-party tokens of one unit."""
+    hits, calls, declared = [], [], {}
     for k, t in enumerate(tokens):
         if t not in SUSPECT_SET:
             continue
@@ -417,16 +427,18 @@ def scan_line(tokens: list[str]) -> list[str]:
             continue
         if prev == "::" and (prev2[:1].isalnum() or prev2[:1] == "_" or prev2 == ">"):
             continue   # qualified: std::getline, Server::poll
-        function_like = t[:1].islower() and not t.startswith("__")
-        if function_like:
-            nxt = tokens[k + 1] if k + 1 < len(tokens) else ""
-            if nxt != "(":
-                continue
+        if not t[:1].islower() or t.startswith("__"):
+            hits.append(k)
+        elif tokens[k + 1:k + 2] == ["("]:
+            count = arguments(tokens, k + 1)
             if prev in NOT_A_CALL_AFTER or (prev[:1].isalnum() or prev[:1] == "_") and prev not in (
                     "return", "else", "do", "case", "throw", "co_return", "co_await"):
-                continue
-        hits.append(t)
-    return hits
+                declared[t] = max(count, declared.get(t, 0))
+            else:
+                calls.append((k, count, prev == "::"))
+    # An unqualified call that fits a first-party declaration calls that function.
+    hits += [k for k, count, is_global in calls if is_global or count > declared.get(tokens[k], -1)]
+    return sorted(hits)
 
 
 def check(unit, standins, keep):
@@ -452,7 +464,7 @@ def check(unit, standins, keep):
         if not line.startswith(" "):
             chain = []
     # What first-party files contribute on the Windows path.
-    current, lineno, seen = None, 0, set()
+    current, lineno, seen, tokens, places = None, 0, set(), [], []
     for line in r.stdout.splitlines():
         m = LINEMARK.match(line)
         if m:
@@ -461,12 +473,13 @@ def check(unit, standins, keep):
         lineno += 1
         if not current or not first_party(current) or not os.path.isabs(current):
             continue
-        for ident in scan_line(TOKENS.findall(line)):
-            key = (rel_of(current), ident)
-            if (key, lineno) in seen or reviewed(current, lineno, ident):
-                continue
-            seen.add((key, lineno))
-            findings.append(("identifier", f"{ident} at {rel_of(current)}:{lineno}"))
+        found = TOKENS.findall(line)
+        tokens += found
+        places += [f"{rel_of(current)}:{lineno}"] * len(found)
+    for k in scan(tokens):
+        if (tokens[k], places[k]) not in seen:
+            seen.add((tokens[k], places[k]))
+            findings.append(("identifier", f"{tokens[k]} at {places[k]}"))
     if keep:
         with open(os.path.join(keep, rel.replace("/", "__") + ".i"), "w") as fh:
             fh.write(r.stdout)

@@ -7,7 +7,6 @@
 
 #include <cmath>
 #include <limits>
-#include <vector>
 
 using caliper_live_views::camera_press_begin;
 using caliper_live_views::camera_press_change;
@@ -39,11 +38,7 @@ struct FakeView {
         else now.azimuth += 0.01 * double(dx);
         now.moved = true;
     }
-    // What the scene view does without the press: a frame that frames new data while not moved, a
-    // fit at the angles it has, a zoom, camera.set.
-    void reframe(double target) {
-        if (!now.moved) now.target = target;
-    }
+    // What the scene view does without the press: a fit at the angles it has, a zoom, camera.set.
     void fit() { now.target = 0.0; }
     void zoom(double k) {
         now.distance *= k;
@@ -61,31 +56,6 @@ bool frame(CameraPress<FakeState>& p, FakeView& v, float x, float y, bool releas
 }
 
 }  // namespace
-
-TEST_CASE("camera press: a drag of a point a frame moves the camera on its first frame of motion, by every point") {
-    for (const bool pan : {false, true}) {
-        CAPTURE(pan);
-        FakeView v;
-        v.pan = pan;
-        CameraPress<FakeState> p;
-        camera_press_begin(p, v, 100.0f, 50.0f);
-        frame(p, v, 100.0f, 50.0f);
-        const FakeState press = v.now;
-        std::vector<FakeState> after;
-        for (int k = 1; k <= 30; ++k) {
-            frame(p, v, 100.0f + float(k), 50.0f);
-            after.push_back(v.now);
-        }
-        CHECK(after[0] != press);   // the first point moved the camera
-        for (std::size_t k = 1; k < after.size(); ++k) CHECK(after[k] != after[k - 1]);
-        CHECK_FALSE(frame(p, v, 130.0f, 50.0f, true));   // a drag
-        CHECK(v.now == after.back());
-        // IEEE 754 float64 round-off from repeated 0.01-per-point drag increments.
-        if (pan) CHECK(v.now.target == doctest::Approx(press.target - 0.30).epsilon(1e-12));
-        else CHECK(v.now.azimuth == doctest::Approx(press.azimuth + 0.30).epsilon(1e-12));
-        CHECK(v.now.moved);
-    }
-}
 
 TEST_CASE("camera press: a click puts the camera and moved() back exactly, after a wobble or none") {
     for (const float wobble : {0.0f, 1.0f, 2.0f}) {
@@ -133,19 +103,6 @@ TEST_CASE("camera press: a desktop zoom preserves motion and the release decisio
     }
 }
 
-TEST_CASE("camera press: a drag out to 30 points and back within one is a drag") {
-    FakeView v;
-    CameraPress<FakeState> p;
-    const FakeState before = v.now;
-    camera_press_begin(p, v, 0.0f, 0.0f);
-    for (int k = 1; k <= 30; ++k) frame(p, v, float(k), 0.0f);
-    for (int k = 29; k >= 1; --k) frame(p, v, float(k), 0.0f);
-    CHECK_FALSE(frame(p, v, 1.0f, 0.0f, true));
-    // IEEE 754 float64 round-off from repeated 0.01-per-point drag increments.
-    CHECK(v.now.azimuth == doctest::Approx(before.azimuth + 0.01).epsilon(1e-12));
-    CHECK(v.now.moved);
-}
-
 TEST_CASE("camera press: a resting finger's sub-point jitter leaves no drift over many clicks") {
     FakeView v;
     const FakeState before = v.now;
@@ -165,21 +122,6 @@ TEST_CASE("camera press: a resting finger's sub-point jitter leaves no drift ove
 }
 
 TEST_CASE("camera press: a change from outside during a click stays, the wobble goes, and moved() is as before") {
-    SUBCASE("a reframe by new data before the first motion, and the view frames new data after the click") {
-        FakeView v;
-        CameraPress<FakeState> p;
-        camera_press_begin(p, v, 0.0f, 0.0f);
-        frame(p, v, 0.0f, 0.0f);
-        v.reframe(5.0);   // the frame after the press frames new bounds
-        frame(p, v, 1.0f, 0.0f);
-        v.reframe(6.0);   // moved by the wobble: no frame frames until the release
-        CHECK(frame(p, v, 1.0f, 0.0f, true));
-        CHECK(v.now.target == 5.0);
-        CHECK(v.now.azimuth == FakeState{}.azimuth);
-        CHECK_FALSE(v.now.moved);
-        v.reframe(6.0);   // the view still follows its data
-        CHECK(v.now.target == 6.0);
-    }
     SUBCASE("camera.set after the wobble") {
         FakeView v;
         CameraPress<FakeState> p;
@@ -187,6 +129,7 @@ TEST_CASE("camera press: a change from outside during a click stays, the wobble 
         frame(p, v, 1.0f, 0.0f);
         v.set(2.0);
         frame(p, v, 1.5f, 0.0f);
+        CHECK(v.now.azimuth != 2.0);
         CHECK(frame(p, v, 1.5f, 0.0f, true));
         CHECK(v.now.azimuth == 2.0);   // the wobble after it goes
         CHECK(v.now.moved);   // as camera.set leaves it

@@ -219,6 +219,7 @@ class AppBundleTest(unittest.TestCase):
         self.assertEqual(info.get("CFBundleDisplayName"), "Caliper")
         self.assertEqual(info.get("CFBundleIconFile"), "Caliper")
         self.assertEqual(info.get("CFBundlePackageType"), "APPL")
+        # cmake/CaliperMacOSTarget.cmake sets the minimum for the bundle and its executables.
         self.assertEqual(info.get("LSMinimumSystemVersion"), "14.0")
         self.assertIs(info.get("NSHighResolutionCapable"), True)
         self.assertIs(info.get("NSSupportsAutomaticGraphicsSwitching"), True)
@@ -285,7 +286,6 @@ class AppBundleTest(unittest.TestCase):
             env=env,
             capture_output=True,
             text=True,
-            timeout=30,
             check=False,
         )
         self.assertEqual(info_proc.returncode, 0, _format_cmd_failure(info_cmd, info_proc))
@@ -299,7 +299,6 @@ class AppBundleTest(unittest.TestCase):
             env=env,
             capture_output=True,
             text=True,
-            timeout=30,
             check=False,
         )
         self.assertEqual(list_proc.returncode, 0, _format_cmd_failure(list_cmd, list_proc))
@@ -312,7 +311,6 @@ class AppBundleTest(unittest.TestCase):
             env=env,
             capture_output=True,
             text=True,
-            timeout=30,
             check=False,
         )
         self.assertEqual(mcp_proc.returncode, 0, _format_cmd_failure(mcp_cmd, mcp_proc))
@@ -332,7 +330,6 @@ class AppBundleTest(unittest.TestCase):
             env=env,
             capture_output=True,
             text=True,
-            timeout=60,
             check=False,
         )
         combined = f"{proc.stdout}\n{proc.stderr}"

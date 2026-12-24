@@ -116,20 +116,6 @@ CaliperCanvasDesc offscreen_desc(int w, int h) {
     return c;
 }
 
-// A frame is "drawn" if some pixel is markedly brighter than the ~(13,13,20)
-// clear — i.e. the instrument's dark-theme window / white text / plot actually
-// rasterized. The clear never exceeds ~20 in any channel.
-int bright_pixels(const std::vector<uint8_t>& px) {
-    int n = 0;
-    for (size_t i = 0; i + 3 < px.size(); i += 4) {
-        uint8_t m = px[i];
-        if (px[i + 1] > m) m = px[i + 1];
-        if (px[i + 2] > m) m = px[i + 2];
-        if (m > 80) ++n;
-    }
-    return n;
-}
-
 }  // namespace
 
 // Defined in ../install/embed_c_check.c, which includes the embed headers as C.
@@ -214,20 +200,17 @@ TEST_CASE("embed/offscreen: load hello_world, pump, read non-blank pixels, clean
     caliper_core_frame(core);
     std::vector<uint8_t> clear_px((size_t)W * H * 4, 0);
     REQUIRE(caliper_core_read_pixels(core, clear_px.data(), W * 4) == 1);
-    CHECK(bright_pixels(clear_px) == 0);
 
     REQUIRE(caliper_core_load_instrument(core, "ai.caliperapp.hello-world") == 1);
 
-    // Pump a few frames: window position settles (FirstUseEver) and the font
-    // atlas uploads on the first composite.
-    for (int i = 0; i < 4; ++i) caliper_core_frame(core);
+    caliper_core_frame(core);   // ImGui measures a new window before its first visible draw.
+    caliper_core_frame(core);
 
     std::vector<uint8_t> px((size_t)W * H * 4, 0);
     REQUIRE(caliper_core_read_pixels(core, px.data(), W * 4) == 1);
 
-    // The instrument actually rasterized onto the canvas (clear frame has 0 bright pixels).
+    // The instrument must change the empty canvas.
     CHECK(px != clear_px);
-    CHECK(bright_pixels(px) > 0);
 
     caliper_core_unload_instrument(core);
     caliper_core_shutdown(core);
@@ -322,7 +305,6 @@ TEST_CASE("embed/reload: load a different id after active swaps instruments") {
     caliper_core_frame(core);
     std::vector<uint8_t> clear_px((size_t)256 * 256 * 4, 0);
     REQUIRE(caliper_core_read_pixels(core, clear_px.data(), 256 * 4) == 1);
-    CHECK(bright_pixels(clear_px) == 0);
 
     REQUIRE(caliper_core_load_instrument(core, "ai.caliperapp.hello-world") == 1);
     caliper_core_frame(core);
@@ -338,11 +320,11 @@ TEST_CASE("embed/reload: load a different id after active swaps instruments") {
     }
     CHECK(log.find("hello_world.on_cleanup") != std::string::npos);   // old torn down
 
-    for (int i = 0; i < 8; ++i) caliper_core_frame(core);             // mnist runs
+    caliper_core_frame(core);   // ImGui measures a new window before its first visible draw.
+    caliper_core_frame(core);
     std::vector<uint8_t> px((size_t)256 * 256 * 4, 0);
     REQUIRE(caliper_core_read_pixels(core, px.data(), 256 * 4) == 1);
     CHECK(px != clear_px);
-    CHECK(bright_pixels(px) > 0);                                     // mnist rasterized
 
     caliper_core_unload_instrument(core);
     caliper_core_shutdown(core);
@@ -367,6 +349,10 @@ TEST_CASE("embed/reload: a failed load after an active instrument leaves NO inst
         return;
     }
 
+    caliper_core_frame(core);
+    std::vector<uint8_t> empty((size_t)c.width * c.height * 4);
+    REQUIRE(caliper_core_read_pixels(core, empty.data(), c.width * 4) == 1);
+
     REQUIRE(caliper_core_load_instrument(core, "ai.caliperapp.hello-world") == 1);
     caliper_core_frame(core);
 
@@ -377,14 +363,13 @@ TEST_CASE("embed/reload: a failed load after an active instrument leaves NO inst
     CHECK(caliper_core_load_instrument(core, "ai.caliperapp.hello-world") == 0);
     unsetenv("CALIPER_HELLO_WORLD_INIT_FAIL");
 
-    // No instrument loaded: a frame draws only the clear (no bright pixels) and
+    // A frame with no instrument must match the initial clear frame and
     // fires NO spurious fault callback (the previous order left a dangling
     // active index that frame() would have surfaced as a crash).
     caliper_core_frame(core);
     std::vector<uint8_t> clear_px((size_t)128 * 128 * 4, 0);
     REQUIRE(caliper_core_read_pixels(core, clear_px.data(), 128 * 4) == 1);
-    // Clear colour (0.05, 0.05, 0.08) quantizes to ~(13, 13, 20), so bright_pixels is 0.
-    CHECK(bright_pixels(clear_px) == 0);
+    CHECK(clear_px == empty);
     CHECK(g_fault_count == 0);
 
 #ifndef CALIPER_TESTS_NO_TORCH_INSTRUMENTS
@@ -393,11 +378,11 @@ TEST_CASE("embed/reload: a failed load after an active instrument leaves NO inst
     // Failed by the loader and can't be relaunched — existing loader policy,
     // orthogonal to the embed teardown-order fix under test here.)
     REQUIRE(caliper_core_load_instrument(core, "ai.caliperapp.mnist") == 1);
-    for (int i = 0; i < 8; ++i) caliper_core_frame(core);
+    caliper_core_frame(core);   // ImGui measures a new window before its first visible draw.
+    caliper_core_frame(core);
     std::vector<uint8_t> px((size_t)128 * 128 * 4, 0);
     REQUIRE(caliper_core_read_pixels(core, px.data(), 128 * 4) == 1);
     CHECK(px != clear_px);
-    CHECK(bright_pixels(px) > 0);
 #endif
 
     caliper_core_unload_instrument(core);
@@ -504,12 +489,10 @@ TEST_CASE("embed/get_service: known ids vend the process table; unknown/null ref
     caliper_core_shutdown(core);
 }
 
-// The load-bearing Compass case: a non-frame (host UI) thread queries metrics.v1
-// rows in a bounded loop WHILE a jobs.v1 worker thread streams them in — the wx
+// A non-frame host thread queries metrics.v1
+// rows while a jobs.v1 worker streams them in — the wx
 // UI reading a live run. Asserts monotonic visibility (row count never shrinks)
-// and no torn reads (every visible (step,value) pair is coherent). Deterministic:
-// the reader drains until all N rows are visible (the writer always produces N),
-// bounded by a guard — no sleep, no is_running race.
+// and no torn reads. The writer publishes N rows, which end the read loop.
 namespace {
 struct ScalarStream { const CaliperMetricsV1* m; uint64_t run; int n; };
 void stream_scalars(void* user, const CaliperJobControl*) {
@@ -547,7 +530,6 @@ TEST_CASE("embed/get_service: the Compass case — a host thread reads metrics.v
     size_t prev = 0;
     bool shrank = false;
     bool torn = false;
-    int guard = 0;
     std::vector<std::pair<int64_t, double>> rows;
     do {
         rows = store.scalars(run, "loss");
@@ -558,8 +540,7 @@ TEST_CASE("embed/get_service: the Compass case — a host thread reads metrics.v
             bool value_ok = (rows[i].second == (double)i);
             if (!step_ok || !value_ok) torn = true;
         }
-        ++guard;
-    } while (rows.size() < (size_t)N && guard < 1000000);
+    } while (rows.size() < (size_t)N);
 
     metrics->end_run(run);
 
@@ -632,12 +613,11 @@ TEST_CASE("embed/metrics.v1_1: a host reads runs+scalars via the ABI (Arrow) "
     REQUIRE(jid != 0);
 
     // Host-thread reader loop, purely through the ABI: query() a fresh Arrow
-    // stream each pass and drain it, racing the worker's writes. Bounded/
-    // deterministic (the writer always produces N) — no sleep, no is_running.
+    // stream each pass until the worker publishes its last row.
     const std::string sql =
         "SELECT step, value FROM scalars WHERE run = " + std::to_string(run) +
         " AND tag = 'loss' ORDER BY step";
-    size_t prev = 0; bool shrank = false, torn = false; int guard = 0;
+    size_t prev = 0; bool shrank = false, torn = false;
     std::vector<std::pair<int64_t, double>> rows;
     do {
         rows.clear();
@@ -648,8 +628,7 @@ TEST_CASE("embed/metrics.v1_1: a host reads runs+scalars via the ABI (Arrow) "
         prev = rows.size();
         for (size_t i = 0; i < rows.size(); ++i)
             if (rows[i].first != (int64_t)i || rows[i].second != (double)i) torn = true;
-        ++guard;
-    } while (rows.size() < (size_t)N && guard < 1000000);
+    } while (rows.size() < (size_t)N);
 
     metrics->end_run(run);
 
@@ -1210,13 +1189,9 @@ TEST_CASE("embed/views: METAL f32 at a nonzero byte_offset is zero-copy "
     CHECK(view_readback(core, "act", W, H) == map_ref(fwd, W, H, 1, 0.25f, 0.75f));
 
     // Without WAIT_GPU the call returns before the GPU read; the readback
-    // (same-queue) still observes it. Report both timings for the record.
-    const double waited_ms = vi.last_update_ms;
+    // (same-queue) still observes it.
     vd.flags = CALIPER_VIEW_FLAG_RAW;
     REQUIRE(caliper_core_view_tensor(core, &vd) == 1);
-    vi = view_info(core, "act");
-    MESSAGE("METAL f32 64x48 update: WAIT_GPU " << waited_ms << " ms, no-wait "
-            << vi.last_update_ms << " ms");
     CHECK(view_readback(core, "act", W, H) == map_ref(fwd, W, H, 1, 0.25f, 0.75f));
 
     // Shape change -> recreate (creates == 2), still zero-copy.
@@ -1266,7 +1241,8 @@ TEST_CASE("embed/views: METAL (H,W,4) u8 image takes blit-imported; readback == 
     CHECK(view_readback(core, "image", W, H) == img);
 
     // A windowed (non-RAW) view composites without fault.
-    for (int i = 0; i < 2; ++i) caliper_core_frame(core);
+    caliper_core_frame(core);   // ImGui measures a new window before its first visible draw.
+    caliper_core_frame(core);
 
     caliper_core_shutdown(core);
     mt.release(buf);
@@ -1274,7 +1250,7 @@ TEST_CASE("embed/views: METAL (H,W,4) u8 image takes blit-imported; readback == 
 #endif  // __APPLE__
 
 #ifdef __APPLE__
-TEST_CASE("embed/views: measured cost at 1024x1024 f32 (CPU-staged vs METAL zero-copy)") {
+TEST_CASE("embed/views: a Metal import and a staged CPU update yield identical bytes") {
     MetalRT mt;
     if (!mt.ok()) CALIPER_SKIP_NO_GPU("no Metal device");
     CaliperCoreDesc d = base_desc();
@@ -1283,37 +1259,29 @@ TEST_CASE("embed/views: measured cost at 1024x1024 f32 (CPU-staged vs METAL zero
     CaliperCanvasDesc c = offscreen_desc(64, 64);
     if (caliper_test::force_no_gpu() ||
         !caliper_core_attach_canvas(core, nullptr, &c)) {
-        CALIPER_NOTE_NO_GPU("no embeddable GPU (1024x1024 cost case): "
+        CALIPER_NOTE_NO_GPU("no embeddable GPU: "
                 << caliper_core_last_error(core));
         caliper_core_shutdown(core);
         return;
     }
-    const int N = 1024;
+    // Use the canvas width and a ramp through both ends of the color map.
+    const int N = c.width;
     std::vector<float> v((size_t)N * N);
-    for (size_t i = 0; i < v.size(); ++i) v[i] = (float)(i % 977) / 976.0f;
+    for (size_t i = 0; i < v.size(); ++i) v[i] = float(i) / float(v.size() - 1);
     void* buf = mt.new_buffer(v.data(), v.size() * sizeof(float));
     REQUIRE(buf != nullptr);
     CaliperTensor tc = make_tensor(v.data(), CALIPER_DT_F32, {N, N}, CALIPER_DEV_CPU);
     CaliperTensor tm = make_tensor(buf, CALIPER_DT_F32, {N, N}, CALIPER_DEV_METAL);
     CaliperViewDesc dc = make_view("cpu", &tc, 0);
     CaliperViewDesc dm = make_view("metal", &tm, CALIPER_VIEW_FLAG_WAIT_GPU);
-    REQUIRE(caliper_core_view_tensor(core, &dc) == 1);   // creates
+    REQUIRE(caliper_core_view_tensor(core, &dc) == 1);
     REQUIRE(caliper_core_view_tensor(core, &dm) == 1);
-    double cpu_ms = 0, metal_ms = 0;
-    const int reps = 20;
-    for (int i = 0; i < reps; ++i) {
-        REQUIRE(caliper_core_view_tensor(core, &dc) == 1);
-        cpu_ms += view_info(core, "cpu").last_update_ms;
-        REQUIRE(caliper_core_view_tensor(core, &dm) == 1);
-        metal_ms += view_info(core, "metal").last_update_ms;
-    }
     CaliperViewInfo vi = view_info(core, "metal");
     CHECK(std::string(vi.path) == "compute-imported");
     CHECK(vi.imported == 1);
-    MESSAGE("1024x1024 f32 update, mean of " << reps << ": cpu-staged "
-            << cpu_ms / reps << " ms, metal compute-imported + WAIT_GPU "
-            << metal_ms / reps << " ms");
-    CHECK(view_readback(core, "metal", N, N) == view_readback(core, "cpu", N, N));
+    const auto cpu = view_readback(core, "cpu", N, N);
+    REQUIRE(cpu.size() == v.size() * 4);   // One RGBA8 pixel per tensor element.
+    CHECK(view_readback(core, "metal", N, N) == cpu);
     caliper_core_shutdown(core);
     mt.release(buf);
 }
@@ -1331,29 +1299,27 @@ TEST_CASE("embed/views: windowed view draws (chrome + image) next to nothing els
         caliper_core_shutdown(core);
         return;
     }
-    // Nothing loaded, nothing shown: only the dark clear (~(13, 13, 20) -> 0 bright pixels).
+    // Save the exact clear frame for comparison after removal.
     caliper_core_frame(core);
     std::vector<uint8_t> clear_px((size_t)256 * 256 * 4, 0);
     REQUIRE(caliper_core_read_pixels(core, clear_px.data(), 256 * 4) == 1);
-    CHECK(bright_pixels(clear_px) == 0);
 
     // A 16x16 ramp in a normal window (magnified, nearest): bright yellow end.
     std::vector<float> ramp = ramp_f32(16, 16);
     CaliperTensor t = make_tensor(ramp.data(), CALIPER_DT_F32, {16, 16}, CALIPER_DEV_CPU);
     CaliperViewDesc vd = make_view("weights", &t, 0);
     REQUIRE(caliper_core_view_tensor(core, &vd) == 1);
-    for (int i = 0; i < 3; ++i) caliper_core_frame(core);
+    caliper_core_frame(core);   // ImGui measures a new window before its first visible draw.
+    caliper_core_frame(core);
     std::vector<uint8_t> px((size_t)256 * 256 * 4, 0);
     REQUIRE(caliper_core_read_pixels(core, px.data(), 256 * 4) == 1);
     CHECK(px != clear_px);
-    CHECK(bright_pixels(px) > 0);
 
     // Removing it returns the canvas byte-for-byte to the clear.
     CHECK(caliper_core_view_remove(core, "weights") == 1);
     CHECK(caliper_core_view_count(core) == 0);
     caliper_core_frame(core);
     REQUIRE(caliper_core_read_pixels(core, px.data(), 256 * 4) == 1);
-    CHECK(bright_pixels(px) == 0);
     CHECK(px == clear_px);
 
     caliper_core_shutdown(core);

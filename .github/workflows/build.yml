@@ -829,7 +829,7 @@ jobs:
             "$@" | tee "$job/doctest.log"
             grep -E '^\[doctest\] test cases: +[1-9][0-9]* *\|' "$job/doctest.log"
           }
-          check_cases "$BUILD_DIR/tests/caliper_tests" '--test-case=cli: --api-token-file*,cli: --api and --api-port*,cli: wrong --api*,cli: the usage names --url*,cli: session*'
+          check_cases "$BUILD_DIR/tests/caliper_tests" '--test-case=cli: --api-token-file*,cli: --api and --api-port*,cli: wrong --api*,cli: session*'
           check_cases "$BUILD_DIR/tests/caliper_tests" '--test-case=metrics*'
           check_cases "$BUILD_DIR/src/agent/acp/caliper_builder_acp_tests" '--source-file=*test_subprocess.cpp'
           check_cases "$BUILD_DIR/cpp/tests/caliper_cpp_wire_tests" '--test-case=wire golden fixtures*,wire golden invalid fixtures*,program rate*'

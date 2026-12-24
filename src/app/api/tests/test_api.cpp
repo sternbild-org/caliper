@@ -15,6 +15,7 @@
 #include "protocol/net/json.h"
 #include "protocol/net/wire.h"
 #include "protocol/net/ws.h"
+#include "../../../../tests/support/app_renderer.h"
 #include "../../../../tests/support/test_proc.h"
 #include "../../../../tests/support/test_temp.h"
 
@@ -1823,9 +1824,9 @@ TEST_CASE("api: caliper shot --api serves every endpoint as a process and stops 
 // (--hidden: no Dock icon, no menu bar, no focus) and Caliper API on, with
 // its data folder, user instruments folder and window size set for the test. A
 // client reads the token from the API file and uses every endpoint; the
-// capture is the frame the hidden window presents, read back on Metal. SIGTERM
-// closes the app normally. Without a Metal device the app falls back to GL,
-// which cannot read its window back, and the run is reported as skipped.
+// capture is the frame the hidden window presents, read back on the GPU. SIGTERM
+// closes the app normally. Without a GPU device the app does not start, and the
+// run is reported as skipped.
 namespace {
 bool decode_png(const std::string& body, int* w, int* h, std::vector<uint8_t>* px) {
     int n = 0;
@@ -1844,6 +1845,7 @@ TEST_CASE("api: the hidden app serves every endpoint through its window and stop
         MESSAGE("CALIPER_TEST_CALIPER_EXE or CALIPER_TEST_INSTRUMENTS is not set: run the ctest entry caliper_cli_app_hidden");
         return;
     }
+    if (!caliper_test::app_executable()) return;
     TempDir t("app-hidden");
     const std::string data = t.str("data");
     fs::create_directories(t.str("user-instruments"));
@@ -1855,17 +1857,9 @@ TEST_CASE("api: the hidden app serves every endpoint through its window and stop
                           "--api", "--api-port", "0"},
                     {"CALIPER_DATA_DIR=" + data, "CALIPER_USER_INSTRUMENTS_DIR=" + t.str("user-instruments"),
                      "CALIPER_WINDOW_SIZE=640x400", std::string(caliper_env::kThrowingWhere) + "=frame"}));
-    while (p.text.find("[api] Caliper API on ") == std::string::npos && !p.eof && !p.exited()) {
-        p.read_some(20);
-    }
-    p.read_some(0);
-    REQUIRE_MESSAGE(p.text.find("[api] Caliper API on ") != std::string::npos, p.text);
-    if (p.text.find("[renderer] metal") == std::string::npos) {
-        const char* require = std::getenv("CALIPER_REQUIRE_GPU");
-        REQUIRE_MESSAGE(!(require && std::string(require) == "1"), p.text);
-        MESSAGE("caliper --hidden --api: run skipped: no GPU (no Metal device)");
-        return;
-    }
+    const bool served = p.read_until("[api] Caliper API on ");
+    if (!caliper_test::app_renderer_ready(p.text, served ? 0 : p.wait())) return;
+    REQUIRE_MESSAGE(served, p.text);
     // Never shown, never focused, no Dock icon or menu bar.
     CHECK_MESSAGE(p.text.find("[hidden] the window is not shown (visible 0, focused 0, background policy 1") !=
                       std::string::npos,
@@ -2019,6 +2013,7 @@ TEST_CASE("api: the hidden app serves with a relative --api-token-file from anot
         MESSAGE("CALIPER_TEST_CALIPER_EXE is not set: run the ctest entry caliper_cli_app_hidden");
         return;
     }
+    if (!caliper_test::app_executable()) return;
 #ifdef __APPLE__
     const fs::path app = fs::path(exe).parent_path() / "Caliper.app" / "Contents" / "MacOS" / "caliper";
 #else
@@ -2045,14 +2040,8 @@ TEST_CASE("api: the hidden app serves with a relative --api-token-file from anot
            p.text.find("[api] not started") == std::string::npos && !p.eof && !p.exited()) {
         p.read_some(20);
     }
-    p.read_some(0);
+    if (!caliper_test::app_renderer_ready(p.text, p.eof || p.exited() ? p.wait() : 0)) return;
     REQUIRE_MESSAGE(p.text.find("[api] Caliper API on ") != std::string::npos, p.text);
-    if (p.text.find("[renderer] metal") == std::string::npos) {
-        const char* require = std::getenv("CALIPER_REQUIRE_GPU");
-        REQUIRE_MESSAGE(!(require && std::string(require) == "1"), p.text);
-        MESSAGE("caliper --hidden --api: run skipped: no GPU (no Metal device)");
-        return;
-    }
     // The start line names the file by its absolute path from the starting
     // folder, as the operating system reports that folder.
     const std::string file = (fs::canonical(t.path) / "api-token").lexically_normal().string();

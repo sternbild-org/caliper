@@ -1,6 +1,7 @@
 // test_ui_audio.cpp: Strict Luau `audio` global gating, type checking, frozen
 // sandbox, intra-frame mirror, seek validation/coalescing, action cap, viewer_only
 // allowance, and UiLivePanel worker-thread cancellation safety.
+#include "../../../../tests/support/interface_engine/test_clock.h"
 #include <doctest/doctest.h>
 
 #include "compute/live/audio_gate.h"
@@ -15,8 +16,8 @@
 #include <implot.h>
 #include <implot3d.h>
 
-#include <chrono>
 #include <cmath>
+#include <cstdint>
 #include <cstdlib>
 #include <string>
 #include <string_view>
@@ -407,78 +408,45 @@ return {
 
     caliper_ui::UiFrameInput input = make_audio_input("speech_audio", 16000, 2, 64000);
     caliper_ui::UiLookColors look;
+    // Drive the display through load and publication. The display services
+    // the worker, and only a published frame can transfer audio actions.
+    ScopedLiveWaitClock display;
     caliper_ui::UiPanelDrawOutput published_out;
-    bool got_published = false;
-
-    std::uint64_t frame_idx = 0;
-    while (!got_published) {
-        input.frame = ++frame_idx;
+    do {
+        ++input.frame;
         surface.begin();
-        const caliper_ui::UiPanelDrawOutput out = host.draw({0, 0}, {400, 240}, input, look);
+        published_out = host.draw({0, 0}, {400, 240}, input, look);
         surface.end();
-        // A failed load or draw shows the error card on every frame: the frame can no longer come.
-        REQUIRE_MESSAGE(!out.error_card, out.error.message);
-        if (out.published) {
-            published_out = out;
-            got_published = true;
-        } else {
-            std::this_thread::sleep_for(std::chrono::milliseconds(10));   // a poll slice between frames
-        }
-    }
+        REQUIRE_MESSAGE(published_out.error.ok(), published_out.error.message);
+        REQUIRE_FALSE(published_out.stopped);
+    } while (!published_out.published);
     REQUIRE(published_out.audio_actions.size() == 2);
     CHECK(published_out.audio_actions[0].kind == caliper_ui::UiAudioAction::Kind::play);
     CHECK(published_out.audio_actions[0].source == "speech_audio");
     CHECK(published_out.audio_actions[1].kind == caliper_ui::UiAudioAction::Kind::seek);
     CHECK(published_out.audio_actions[1].seconds == doctest::Approx(1.75));
 
-    // Cancelled / Stop frame must never emit audio_actions.
-    caliper_ui::UiPanelHost stop_host(caliper_ui::UiPanelHost::Mode::Live);
-    const std::string slow_src = R"luau(
---!strict
-return {
-    draw = function(_ctx: UiContext): ()
-        audio.play("speech_audio")
-        local acc = 0
-        for i = 1, 50000000 do
-            acc += i % 7
-        end
-        ui.text(tostring(acc))
-    end,
-}
-)luau";
-    stop_host.set_piece("audio_stop_panel", "audio_stop_panel_v1", slow_src);
-    REQUIRE_MESSAGE(stop_host.diagnostic().ok(), stop_host.diagnostic().message);
+    // With no display wait the frame stays with the worker. Stop it after
+    // the actions are ready and before the display can apply them.
+    caliper_ui::UiLiveFrameBudget no_wait{0.0};
+    ++input.frame;
+    surface.begin();
+    const auto pending = host.draw({0, 0}, {400, 240}, input, look, false, &no_wait);
+    surface.end();
+    REQUIRE_MESSAGE(pending.error.ok(), pending.error.message);
+    CHECK_FALSE(pending.published);
+    CHECK(pending.audio_actions.empty());
+    while (host.busy()) std::this_thread::yield();
+    REQUIRE(host.has_ready_live_frame());
+    host.stop();
+    REQUIRE(host.stopped());
 
-    // Wait for worker VM load to finish and dispatch the slow frame before calling stop().
-    caliper_ui::UiFrameInput stop_in = make_audio_input("speech_audio", 16000, 1, 64000);
-    std::uint64_t stop_frame = 0;
-    for (;;) {
-        stop_in.frame = ++stop_frame;
-        surface.begin();
-        const caliper_ui::UiPanelDrawOutput out = stop_host.draw({0, 0}, {400, 240}, stop_in, look);
-        surface.end();
-        REQUIRE_MESSAGE(!out.error_card, out.error.message);
-        if (stop_host.busy() || out.running) {
-            stop_host.stop();
-            break;
-        }
-        if (out.published) {
-            break;
-        }
-        std::this_thread::sleep_for(std::chrono::milliseconds(5));   // a poll slice between frames
-    }
-    stop_host.stop();
-    CHECK(stop_host.stopped());
-
-    // After Stop, drawing must never publish audio_actions from the cancelled frame.
-    for (int frame = 0; frame < 5; ++frame) {
-        stop_in.frame = static_cast<std::uint64_t>(100 + frame);
-        surface.begin();
-        const caliper_ui::UiPanelDrawOutput out = stop_host.draw({0, 0}, {400, 240}, stop_in, look);
-        surface.end();
-        CHECK_FALSE(out.published);
-        CHECK(out.audio_actions.empty());
-    }
+    ++input.frame;
+    surface.begin();
+    const auto stopped = host.draw({0, 0}, {400, 240}, input, look);
+    surface.end();
+    CHECK_FALSE(stopped.published);
+    CHECK(stopped.audio_actions.empty());
 }
 
 }  // TEST_SUITE("ui_audio")

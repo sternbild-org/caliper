@@ -21,6 +21,7 @@ namespace fs = std::filesystem;
 using nlohmann::json;
 
 #ifndef _WIN32
+#include "../../../../tests/support/app_renderer.h"
 #include "../../../../tests/support/scripted_app.h"
 
 namespace {
@@ -87,11 +88,8 @@ struct ChatApp {
     }
 
     bool run(const std::string& steps, const std::vector<std::string>& extra = {}) {
-        const char* exe = std::getenv(caliper_env::kTestCaliperExe);
-        if (!exe || !*exe) {
-            std::printf("caliper_side_chat_app skipped: needs %s\n", caliper_env::kTestCaliperExe);
-            return false;
-        }
+        const char* exe = caliper_test::app_executable();
+        if (!exe) return false;
         std::vector<std::string> args = {"--hidden", "--workspace", ws.string()};
         args.insert(args.end(), extra.begin(), extra.end());
         std::vector<std::string> env = {
@@ -109,10 +107,7 @@ struct ChatApp {
         env.push_back(std::string(caliper_env::kTestBlueprintUi) + "=" + script + steps);
         REQUIRE(child.start(exe, args, env));
         const int code = caliper_test::script_exit(child);
-        if (child.text.find("[renderer] metal") == std::string::npos) {
-            std::printf("caliper_side_chat_app skipped: no Metal device\n");
-            return false;
-        }
+        if (!caliper_test::app_renderer_ready(child.text, code)) return false;
         REQUIRE(code == 0);
         REQUIRE(child.text.find("[ui] done") != std::string::npos);
         return true;
@@ -225,14 +220,12 @@ TEST_CASE("chat app: the agent needs approval for a panel and loses private API 
 
 TEST_CASE("chat app: plot attention entropy per layer while it trains, from the in-app chat (the agent is a script)" *
           doctest::test_suite("app")) {
-    const char* exe = std::getenv(caliper_env::kTestCaliperExe);
     const char* producer_exe = std::getenv(caliper_env::kTestProducerExe);
     const char* instruments = std::getenv(caliper_env::kTestInstruments);
-    if (!exe || !*exe || !producer_exe || !*producer_exe || !instruments || !*instruments) {
-        std::printf("caliper_side_chat_app skipped: needs %s, %s and %s\n", caliper_env::kTestCaliperExe,
-                    caliper_env::kTestProducerExe, caliper_env::kTestInstruments);
-        return;
-    }
+    if (!producer_exe || !*producer_exe || !instruments || !*instruments)
+        CALIPER_SKIP_NOT_APPLICABLE("the live case needs " << std::string(caliper_env::kTestProducerExe) << " and "
+                                    << std::string(caliper_env::kTestInstruments) << ", which only macOS sets");
+    if (!caliper_test::app_executable()) return;
     ChatApp app("chat-live");
     app.stub();
     // Use the six layers of the live attention producer. It publishes one

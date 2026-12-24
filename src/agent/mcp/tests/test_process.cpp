@@ -20,6 +20,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <future>
 #include <chrono>
 #include <filesystem>
 #include <fstream>
@@ -44,7 +45,6 @@ using caliper_builder::mcp::test::McpChild;
 using caliper_builder::mcp::test::modern_meta;
 using nlohmann::json;
 namespace fs = std::filesystem;
-using Clock = std::chrono::steady_clock;
 
 namespace {
 
@@ -104,9 +104,11 @@ public:
     std::atomic<bool> command_layer{true};
     std::atomic<bool> capture_501{false};
     std::atomic<bool> deny_held{false};
-    // Hang guard: caps a held API call on cancel or timeout, and sets the default hold.
-    std::atomic<int> hold_ms{1500};
-    std::atomic<bool> held_peer_closed{false};
+    std::promise<void> held;
+    std::promise<void> approve;
+    std::atomic<bool> cancel_held{false};
+    std::promise<void> cancel_pending;
+    std::promise<bool> held_peer_closed;
     std::string hold_command;
     std::string expected_origin = "mcp";
 
@@ -228,18 +230,16 @@ private:
                 return answer(200, {{"id", "c-1"}, {"ok", false},
                                     {"error", {{"code", "command.unknown"}, {"message", "no such command"}, {"where", ""}}}});
             if (name == hold_command) {
-                // Held while the person decides, as the app holds an agent's call.
-                const auto end = Clock::now() + std::chrono::milliseconds(hold_ms.load());
-                while (Clock::now() < end) {
-                    if (c.peer_closed()) {
-                        held_peer_closed = true;
-                        return;
-                    }
-                    c.sleep_ms(20);
+                if (cancel_held) {
+                    cancel_pending.set_value();
+                    held_peer_closed.set_value(c.wait_closed());
+                    return;
                 }
                 if (deny_held)
                     return answer(200, {{"id", "c-1"}, {"ok", false},
                                         {"error", {{"code", "command.denied"}, {"message", "The person denied it."}, {"where", ""}}}});
+                held.set_value();
+                approve.get_future().get();
             }
             return answer(200, {{"id", "c-1"}, {"ok", true}, {"result", sample_of(name)}});
         }
@@ -371,25 +371,20 @@ TEST_CASE("a slow command permits concurrent requests and cancellation") {
     const std::string tool = command_tool_name(held->name);
     FakeApi api("held");
     api.hold_command = held->name;
-    api.hold_ms = 1500;
     api.start();
     McpChild child({"--api-file", api.api_file()});
 
     // A slow response leaves the server free to process a ping and a duplicate ID.
     json meta = modern_meta();
-    const auto t0 = Clock::now();
     child.send({{"jsonrpc", "2.0"}, {"id", "held"}, {"method", "tools/call"},
                 {"params", {{"name", tool}, {"arguments", held->examples[0]}, {"_meta", meta}}}});
-    std::this_thread::sleep_for(std::chrono::milliseconds(200));
+    api.held.get_future().get();
     const json pong = child.request("ping", "ping", json::object());
     CHECK(pong["result"]["resultType"] == "complete");
-    // The API holds the call hold_ms after it arrives, which came after t0: a
-    // ping that waited for it would come after the hold.
-    CHECK(Clock::now() - t0 < std::chrono::milliseconds(api.hold_ms.load()));
     const json dup = child.request("held", "ping", json::object());
     CHECK(dup["error"]["code"] == -32600);
+    api.approve.set_value();
     const json approved = child.await("held");
-    CHECK(Clock::now() - t0 >= std::chrono::milliseconds(api.hold_ms.load()));
     CHECK(approved["result"]["isError"] == false);
     CHECK(approved["result"]["structuredContent"] == test::sample_for_schema(held->result));
 
@@ -399,22 +394,17 @@ TEST_CASE("a slow command permits concurrent requests and cancellation") {
     api.deny_held = false;
 
     // Cancelled: no answer, and the held connection is closed.
-    api.hold_ms = 8000;
+    api.cancel_held = true;
     child.send({{"jsonrpc", "2.0"}, {"id", "gone"}, {"method", "tools/call"},
                 {"params", {{"name", tool}, {"arguments", held->examples[0]}, {"_meta", meta}}}});
-    std::this_thread::sleep_for(std::chrono::milliseconds(300));
+    api.cancel_pending.get_future().get();
     child.send({{"jsonrpc", "2.0"}, {"method", "notifications/cancelled"},
                 {"params", {{"requestId", "gone"}, {"reason", "the user stopped it"}}}});
-    const auto t1 = Clock::now();
-    // Hang guard: stops a stuck poll for peer close, not a speed bar.
-    while (!api.held_peer_closed && Clock::now() - t1 < std::chrono::seconds(3))
-        std::this_thread::sleep_for(std::chrono::milliseconds(20));
-    CHECK(api.held_peer_closed);
+    CHECK(api.held_peer_closed.get_future().get());
     CHECK(child.request("after-cancel", "ping", json::object()).contains("result"));
-    for (json m = child.next(500); !m.is_null(); m = child.next(500)) CHECK(m.value("id", json()) != "gone");
-    for (const auto& m : child.notes) CHECK(m.value("id", json()) != "gone");
-
     const ExitStatus st = child.finish();
+    // At EOF no late reply can follow the cancellation.
+    for (const auto& m : child.notes) CHECK(m.value("id", json()) != "gone");
     CHECK(st.success());
     check_no_token(child, api);
 }
@@ -434,7 +424,7 @@ TEST_CASE("the app restarting, a stale token, a changed table and an app without
     child.send({{"jsonrpc", "2.0"}, {"method", "notifications/initialized"}});
     child.send({{"jsonrpc", "2.0"}, {"id", "sub"}, {"method", "subscriptions/listen"},
                 {"params", {{"notifications", {{"toolsListChanged", true}}}, {"_meta", modern_meta()}}}});
-    const json ack = child.next(5000);
+    const json ack = child.next();
     CHECK(ack["method"] == "notifications/subscriptions/acknowledged");
     CHECK(ack["params"]["_meta"]["io.modelcontextprotocol/subscriptionId"] == "sub");
 
@@ -517,7 +507,7 @@ TEST_CASE("--origin is mcp or agent, and agent is sent as X-Caliper-Origin") {
     so.argv = {CALIPER_MCP_EXE, "--origin", "ui"};
     acp::RunLimits limits;
     // Hang guard: stops a stuck subprocess check, not a speed bar.
-    limits.timeout_ms = 10000;
+    limits.timeout_ms = -1;
     const acp::RunResult bad = acp::run_process(so, limits);
     REQUIRE(bad.error.ok());
     CHECK(bad.status.exited);
@@ -551,18 +541,18 @@ TEST_CASE("hostile input over the pipe and a closed stdin") {
     const CommandDescriptor* held = pick([](const CommandDescriptor& c) { return c.destructive; });
     REQUIRE(held);
     api.hold_command = held->name;
-    api.hold_ms = 20000;
+    api.cancel_held = true;
     api.start();
     McpChild child({"--api-file", api.api_file()});
 
     child.send_raw("this is not json\n");
-    json m = child.next(5000);
+    json m = child.next();
     CHECK(m["error"]["code"] == -32700);
     CHECK_FALSE(m.contains("id"));
     child.send_raw(std::string("{\"a\":\0}\n", 8));
-    CHECK(child.next(5000)["error"]["code"] == -32700);
+    CHECK(child.next()["error"]["code"] == -32700);
     child.send_raw(std::string(9u << 20, ' ') + "{}\n");
-    m = child.next(10000);
+    m = child.next();
     CHECK(m["error"]["code"] == -32600);
     CHECK(m["error"]["message"].get<std::string>().find("longer than") != std::string::npos);
     child.send_raw("{\"jsonrpc\":\"2.0\",\"id\":\"crlf\",\"method\":\"ping\"}\r\n");
@@ -570,15 +560,12 @@ TEST_CASE("hostile input over the pipe and a closed stdin") {
 
     // stdin closes while a call is held: the server stops within its grace
     // period and answers the call with mcp.cancelled.
-    const auto t0 = Clock::now();
     child.send({{"jsonrpc", "2.0"}, {"id", "held"}, {"method", "tools/call"},
                 {"params", {{"name", command_tool_name(held->name)}, {"arguments", held->examples[0]}, {"_meta", modern_meta()}}}});
-    std::this_thread::sleep_for(std::chrono::milliseconds(300));
-    const ExitStatus st = child.finish(10000);
+    api.cancel_pending.get_future().get();
+    const ExitStatus st = child.finish();
     CHECK(st.success());
-    // The API holds the call hold_ms after it arrives, which came after t0:
-    // a server that waited for the held call would end after the whole hold.
-    CHECK(Clock::now() - t0 < std::chrono::milliseconds(api.hold_ms.load()));
+    CHECK(api.held_peer_closed.get_future().get());
     bool answered = false;
     for (const auto& n : child.notes)
         if (n.value("id", json()) == "held") {

@@ -9,13 +9,8 @@
 // (failed) and one that the runner ends after the limit (stopped), a script
 // that a signal ends, a fork whose parent exits just after its checkpoint
 // reply, the end of the child's whole process group, the size limit and the
-// mode of output.log, and no child left at the end. Every wait waits on the runner's state, never on a
-// fixed sleep, and every child is ended by its own process id, also when a
-// check fails. Where a slow machine could change the order of two events, a
-// gate holds the runner's passes (PassGate) and forces the order.
-// Every wait timeout in this file (runner.wait_for, PassGate,
-// and the poll loops) is a hang guard that stops a stuck test, not a speed
-// bar.
+// mode of output.log and child exit. PassGate fixes the order of the
+// runner's passes and the child's publications when both threads can act.
 #include "protocol/base/app_paths.h"
 #include "protocol/caliper_codes.gen.h"
 #include "protocol/env_gen.h"
@@ -37,7 +32,6 @@
 
 #include <algorithm>
 #include <cerrno>
-#include <chrono>
 #include <cmath>
 #include <condition_variable>
 #include <csignal>
@@ -53,9 +47,11 @@
 
 #include <arpa/inet.h>
 #include <netinet/in.h>
+#include "protocol/net/tests/socket_reset.h"
 #include <signal.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
+#include <sys/wait.h>
 #include <unistd.h>
 #include "../../../../tests/support/test_proc.h"
 #include "../../../../tests/support/test_wait.h"
@@ -85,7 +81,7 @@ TEST_CASE("runner: native interpretation validation and protocol errors need no 
     const auto pump = [&] {
         const auto state_before = connection.state();
         const bool first_change = connection.poll(0);
-        for (auto& event : server.poll(5)) {
+        for (auto& event : server.poll(0)) {
             if (event.type == caliper_net::Event::Type::Request) REQUIRE(server.accept(event.conn));
             if (event.type != caliper_net::Event::Type::Message) continue;
             peer = event.conn;
@@ -101,14 +97,12 @@ TEST_CASE("runner: native interpretation validation and protocol errors need no 
             } else if (auto* control = std::get_if<wire::Control>(&message)) received.push_back(*control);
             else if (auto* reply = std::get_if<wire::Pong>(&message)) pong = reply->nonce;
         }
-        const bool last_change = connection.poll(5);
+        const bool last_change = connection.poll(0);
         if (state_before != cr::RunConnection::State::closed && connection.state() == cr::RunConnection::State::closed)
             closure_announced = first_change || last_change;
     };
-    // Hang guard: stops a stuck loopback exchange, not a speed bar.
     const auto until = [&](const std::function<bool()>& ready) {
-        for (unsigned i = 0; i < 200 && !ready(); ++i) pump();
-        REQUIRE(ready());
+        while (!ready()) pump();
     };
     until([&] { return !connection.session().empty(); });
     CHECK(connection.send_control(CALIPER_NET_OP_SET, "prompt", json(std::string("\xc3\x28", 2)), 0, &why) == 0);
@@ -326,7 +320,6 @@ const cb::RunEntry* find(const std::vector<cb::RunEntry>& runs, const std::strin
     return nullptr;
 }
 
-// Predicate for runner.wait_for. Every caller timeout is a hang guard, not a speed bar.
 auto state_is(const std::string& id, const std::string& state) {
     return [id, state](const std::vector<cb::RunEntry>& runs) {
         const cb::RunEntry* e = find(runs, id);
@@ -361,18 +354,13 @@ struct PassGate {
         cv.notify_all();
         cv.wait(lock, [&] { return close_at == 0 || passes < close_at; });
     }
-    // Holds the runner's thread before its next pass, and returns once it waits.
-    bool hold(int timeout_ms) { return let_through(timeout_ms); }
-    // Lets exactly one pass of the held runner run, and returns once the
-    // runner's thread waits before the next one.
-    bool step(int timeout_ms) { return let_through(timeout_ms); }
-    // Hang guard: timeout_ms stops a stuck gate wait, not a speed bar.
-    bool let_through(int timeout_ms) {
+    // Hold at the next pass. From a hold this advances exactly one pass.
+    void hold_next() {
         std::unique_lock<std::mutex> lock(m);
         const std::uint64_t before = holds;
         close_at = passes + 1;
         cv.notify_all();
-        return cv.wait_for(lock, std::chrono::milliseconds(timeout_ms), [&] { return holds > before; });
+        cv.wait(lock, [&] { return holds > before; });
     }
     void open() {
         std::lock_guard<std::mutex> lock(m);
@@ -486,7 +474,7 @@ TEST_CASE("runner: demo environment overrides inherited caches and preserves the
     request.script_path = w.ws + "/" + request.script;
     cb::RunEntry entry;
     REQUIRE(!runner.start(request, &entry));
-    REQUIRE(runner.wait_for(state_is(entry.id, "exited"), 15000));
+    REQUIRE(runner.wait_for(state_is(entry.id, "exited")));
     const auto output = json::parse(read_file(w.ws + "/runs/environment/output.log"));
     CHECK(output["HF_HOME"] == w.ws + "/models/huggingface");
     CHECK(output["TORCH_HOME"] == w.ws + "/models/torch");
@@ -531,7 +519,7 @@ TEST_CASE("runner: a start that writes no link fails at the start limit, and its
     REQUIRE(wait_for_child_stop(pids.front()));
     REQUIRE(::kill(pids.front(), SIGCONT) == 0);
     gate.open();
-    REQUIRE(runner.wait_for(state_is("silent-1", "failed"), 20000));   // hang guard
+    REQUIRE(runner.wait_for(state_is("silent-1", "failed")));
     CHECK(runner.frame(false, "", &awaiting_attachment).empty());
     CHECK_FALSE(awaiting_attachment);
     const cb::RunEntry got = runner.list().at(0);
@@ -563,7 +551,6 @@ TEST_CASE("runner: a managed run starts, forks from a checkpoint with a lower lr
     cr::ModelRunner::Options o;
     o.workspace = w.ws;
     o.python = w.python;
-    o.start_limit_s = 60.0;
     cr::ModelRunner runner(o);
     Events events;
     runner.set_event_sink(&events);
@@ -575,7 +562,7 @@ TEST_CASE("runner: a managed run starts, forks from a checkpoint with a lower lr
     cb::RunEntry base;
     REQUIRE(!runner.start(w.start({"100000", "0.01"}, json{{"lr", 0.05}}, "base"), &base));
     CHECK(base.state == "starting");
-    REQUIRE(runner.wait_for(state_is("base", "running"), 60000));   // hang guard: stops a stuck run, not a speed bar
+    REQUIRE(runner.wait_for(state_is("base", "running")));
     // The app attaches to the new run at its next frame.
     std::string link = runner.frame(false, "");
     CHECK(link.rfind("http://127.0.0.1:", 0) == 0);
@@ -583,7 +570,8 @@ TEST_CASE("runner: a managed run starts, forks from a checkpoint with a lower lr
     CHECK(runner.list().at(0).attached);
 
     // Its loss is a run source, and it grows.
-    REQUIRE(runner.wait_for([&](const auto&) { return values_of(runner, "run:base/loss").size() >= 20; }, 60000));
+    // The checkpoint comparison needs the parent's first loss.
+    REQUIRE(runner.wait_for([&](const auto&) { return !values_of(runner, "run:base/loss").empty(); }));
     cb::CatalogFilter filter;
     filter.kind = cb::CatalogKind::run;
     const cb::CatalogListResult listed = runner.catalog_provider()->list(filter);
@@ -616,12 +604,12 @@ TEST_CASE("runner: a managed run starts, forks from a checkpoint with a lower lr
     REQUIRE(!runner.fork(fr, &fork));
     CHECK(fork.id == "stand-in-run-1");
     CHECK(fork.parent == std::optional<std::string>("base"));
-    REQUIRE(runner.wait_for(state_is(fork.id, "running"), 60000));
+    REQUIRE(runner.wait_for(state_is(fork.id, "running")));
     REQUIRE(runner.wait_for([&](const auto&) {
-        std::size_t real = 0;
-        for (float v : values_of(runner, "run:" + fork.id + "/loss")) real += std::isnan(v) ? 0 : 1;
-        return real >= 5;
-    }, 60000));
+        for (float v : values_of(runner, "run:" + fork.id + "/loss"))
+            if (!std::isnan(v)) return true;
+        return false;
+    }));
     // The fork resumed at the checkpoint's step: its first loss continues the
     // parent's at the lower rate, below the parent's first loss.
     const std::vector<std::string> checkpoints = [&] {
@@ -653,8 +641,8 @@ TEST_CASE("runner: a managed run starts, forks from a checkpoint with a lower lr
     REQUIRE(!runner.stop("base", 30, &stopped));
     CHECK(stopped.stopping);
     REQUIRE(!runner.stop(fork.id, 30, &stopped));
-    REQUIRE(runner.wait_for(state_is("base", "exited"), 60000));
-    REQUIRE(runner.wait_for(state_is(fork.id, "exited"), 60000));
+    REQUIRE(runner.wait_for(state_is("base", "exited")));
+    REQUIRE(runner.wait_for(state_is(fork.id, "exited")));
     for (const auto& e : runner.list()) {
         REQUIRE(e.exit_code);
         CHECK(*e.exit_code == 0);
@@ -717,12 +705,11 @@ namespace {
 struct StandIn {
     Workspace w;
     cr::ModelRunner runner;
-    explicit StandIn(const std::string& name, double start_limit_s = 60.0, std::function<void()> before_pass = {})
+    explicit StandIn(const std::string& name, std::function<void()> before_pass = {})
         : w(name), runner([&] {
               cr::ModelRunner::Options o;
               o.workspace = w.ws;
               o.python = w.python;
-              o.start_limit_s = start_limit_s;
               o.before_pass = std::move(before_pass);
               return o;
           }()) {}
@@ -803,12 +790,18 @@ TEST_CASE("runner: a stop ends a fork that waits for its checkpoint, and the che
         MESSAGE("skipped: the build names no Python that imports Caliper LIB");
         return;
     }
-    StandIn t("runner_stop_waiting_fork");
+    PassGate gate;
+    StandIn t("runner_stop_waiting_fork", [&] { gate.before_pass(); });
+    struct Release {
+        PassGate& gate;
+        ~Release() { gate.open(); }
+    } release{gate};
     cr::ModelRunner& runner = t.runner;
     cb::RunEntry base;
-    // One step a second, so that the fork waits for the checkpoint.
-    REQUIRE(!runner.start(t.w.start({"100000", "1.0"}, json::object(), "base"), &base));
-    REQUIRE(runner.wait_for(state_is("base", "running"), 60000));
+    REQUIRE(!runner.start(t.w.start({"100000", "0"}, json::object(), "base"), &base));
+    REQUIRE(runner.wait_for(state_is("base", "running")));
+    // Stop the fork before the runner can send its request to the parent.
+    gate.hold_next();
     cb::RunForkRequest fr;
     fr.parent = "base";
     cb::RunEntry fork;
@@ -818,17 +811,18 @@ TEST_CASE("runner: a stop ends a fork that waits for its checkpoint, and the che
     REQUIRE(!runner.stop(fork.id, 10, &stopped));
     CHECK(stopped.state == "exited");
     CHECK(stopped.stopping);
-    // The parent saves the checkpoint at its next step and goes on; the fork
-    // stays ended and starts no process.
+    gate.open();
+    // The parent publishes a complete JSON file by rename before it replies.
     const std::string checkpoint_dir = t.w.ws + "/runs/base";
     REQUIRE(runner.wait_for([&](const auto&) {
         for (const auto& f : fs::directory_iterator(checkpoint_dir))
-            if (f.path().filename().u8string().rfind("checkpoint-", 0) == 0) return values_of(runner, "run:base/loss").size() >= 4;
+            if (f.path().extension() == ".json" && f.path().filename().u8string().rfind("checkpoint-", 0) == 0)
+                return true;
         return false;
-    }, 60000));
+    }));
     CHECK(runner.running_pids().size() == 1);
     REQUIRE(!runner.stop("base", 30, &stopped));
-    REQUIRE(runner.wait_for(state_is("base", "exited"), 60000));
+    REQUIRE(runner.wait_for(state_is("base", "exited")));
     // The parent's end read every reply that it sent, so the checkpoint's
     // reply has been handled here, also on a slow machine: it started nothing.
     const std::vector<cb::RunEntry> runs = runner.list();
@@ -845,13 +839,14 @@ TEST_CASE("runner: a script that ends with another code than 0 during a stop fai
         return;
     }
     StandIn t("runner_stop_outcomes");
-    // A script that serves without a checkpoint, and ends with 3 when the file quit is in its folder.
+    // The script publishes the link after it creates its pipe. Only the first child gets a quit message.
     std::ofstream(t.w.ws + "/scripts/quits.py")
-        << "import os, sys, time\nimport caliper\nserver = caliper.serve()\n"
+        << "import os, sys\nimport caliper\nserver = caliper.serve()\n"
            "run_dir = os.environ['" << caliper_env::kRunDir << "']\n"
+           "quit_file = os.path.join(run_dir, 'quit')\nos.mkfifo(quit_file)\n"
            "with open(os.path.join(run_dir, 'link.tmp'), 'w') as f:\n    f.write(server.url)\n"
            "os.replace(os.path.join(run_dir, 'link.tmp'), os.environ['" << caliper_env::kRunLinkFile << "'])\n"
-           "while not os.path.exists(os.path.join(run_dir, 'quit')):\n    time.sleep(0.02)\n"
+           "with open(quit_file) as f:\n    f.read()\n"
            "sys.exit(3)\n";
     cr::ModelRunner& runner = t.runner;
     for (const std::string id : {"quits", "ignores"}) {
@@ -862,17 +857,17 @@ TEST_CASE("runner: a script that ends with another code than 0 during a stop fai
         cb::RunEntry e;
         REQUIRE(!runner.start(r, &e));
     }
-    REQUIRE(runner.wait_for(state_is("quits", "running"), 60000));
-    REQUIRE(runner.wait_for(state_is("ignores", "running"), 60000));
+    REQUIRE(runner.wait_for(state_is("quits", "running")));
+    REQUIRE(runner.wait_for(state_is("ignores", "running")));
     // The stop waits for a checkpoint that never comes, and the script ends on its own with 3.
     cb::RunEntry stopped;
     REQUIRE(!runner.stop("quits", 60, &stopped));
     CHECK(stopped.stopping);
     std::ofstream(t.w.ws + "/runs/quits/quit") << "now";
-    REQUIRE(runner.wait_for(state_is("quits", "failed"), 60000));
+    REQUIRE(runner.wait_for(state_is("quits", "failed")));
     // The runner ends a script that reaches no checkpoint after the limit: a stop, not a failure.
     REQUIRE(!runner.stop("ignores", 1, &stopped));
-    REQUIRE(runner.wait_for(state_is("ignores", "exited"), 60000));
+    REQUIRE(runner.wait_for(state_is("ignores", "exited")));
     const std::vector<cb::RunEntry> runs = runner.list();
     const cb::RunEntry* quits = find(runs, "quits");
     const cb::RunEntry* ignores = find(runs, "ignores");
@@ -903,7 +898,7 @@ TEST_CASE("runner: a run that a signal ends names the signal and says that the s
     r.id = "killed";
     cb::RunEntry e;
     REQUIRE(!t.runner.start(r, &e));
-    REQUIRE(t.runner.wait_for(state_is("killed", "failed"), 60000));
+    REQUIRE(t.runner.wait_for(state_is("killed", "failed")));
     const std::vector<cb::RunEntry> runs = t.runner.list();
     const cb::RunEntry* killed = find(runs, "killed");
     REQUIRE(killed);
@@ -920,7 +915,7 @@ TEST_CASE("runner: a fork starts when its parent exits in the pass of its checkp
         return;
     }
     PassGate gate;
-    StandIn t("runner_fork_parent_exits", 60.0, [&] { gate.before_pass(); });
+    StandIn t("runner_fork_parent_exits", [&] { gate.before_pass(); });
     struct Opener {
         PassGate& g;
         ~Opener() { g.open(); }   // before the runner's shutdown, also when a check fails
@@ -928,7 +923,7 @@ TEST_CASE("runner: a fork starts when its parent exits in the pass of its checkp
     cr::ModelRunner& runner = t.runner;
     cb::RunEntry base;
     REQUIRE(!runner.start(t.w.start({"100000", "0.02", "exit-after-checkpoint"}, json::object(), "base"), &base));
-    REQUIRE(runner.wait_for(state_is("base", "running"), 60000));
+    REQUIRE(runner.wait_for(state_is("base", "running")));
     cb::RunForkRequest fr;
     fr.parent = "base";
     fr.params = json{{"lr", 0.01}};
@@ -937,16 +932,15 @@ TEST_CASE("runner: a fork starts when its parent exits in the pass of its checkp
     // request, then the runner reads nothing until the parent has replied,
     // closed its stream and ended. The runner is held before the fork, so
     // that no pass can run between the request and the hold.
-    REQUIRE(gate.hold(60000));
+    gate.hold_next();
+    const auto pids = runner.running_pids();
+    REQUIRE(pids.size() == 1);
     REQUIRE(!runner.fork(fr, &fork));
-    REQUIRE(gate.step(60000));
-    bool ended = false;
-    // Hang guard: polls up to 60 s for the parent process to exit.
-    for (int i = 0; i < 3000 && !ended; ++i) {
-        ended = runner.running_pids().empty();
-        if (!ended) std::this_thread::sleep_for(std::chrono::milliseconds(20));
-    }
-    REQUIRE(ended);
+    gate.hold_next();
+    // Leave the exit status for the runner when it resumes.
+    siginfo_t ended{};
+    REQUIRE(::waitid(P_PID, pids.front(), &ended, WEXITED | WNOWAIT) == 0);
+    REQUIRE(ended.si_code == CLD_EXITED);
     {
         const std::vector<cb::RunEntry> held = runner.list();
         const cb::RunEntry* f = find(held, fork.id);
@@ -968,7 +962,8 @@ TEST_CASE("runner: a fork starts when its parent exits in the pass of its checkp
         const int port = std::atoi(link.c_str() + colon + 10);
         REQUIRE(port > 0);
         int sock = -1;
-        for (int fd = 0; fd < 4096 && sock < 0; ++fd) {
+        const long limit = ::sysconf(_SC_OPEN_MAX);
+        for (int fd = 0; fd < limit && sock < 0; ++fd) {
             sockaddr_in theirs{};
             socklen_t tl = sizeof theirs;
             if (::getpeername(fd, (sockaddr*)&theirs, &tl) == 0 && theirs.sin_family == AF_INET &&
@@ -982,13 +977,11 @@ TEST_CASE("runner: a fork starts when its parent exits in the pass of its checkp
         const int flags = 0;   // Apple: the runner's socket has SO_NOSIGPIPE
 #endif
         const unsigned char ping[] = {0x89, 0x80, 0, 0, 0, 0};   // a masked ping with no payload
-        bool reset = false;
-        // Hang guard: polls up to 5 s for the closed peer socket to report reset.
-        for (int i = 0; i < 5000 && !reset; ++i) {
-            reset = ::send(sock, ping, sizeof ping, flags) < 0 && (errno == EPIPE || errno == ECONNRESET);
-            if (!reset) std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        if (::send(sock, ping, sizeof ping, flags) < 0) {
+            REQUIRE((errno == EPIPE || errno == ECONNRESET));
+        } else {
+            REQUIRE(caliper_test::wait_for_reset(sock));
         }
-        REQUIRE(reset);
         cb::Error ce;
         cb::RunControl* control = runner.control_of("base", &ce);
         REQUIRE(control);
@@ -998,8 +991,8 @@ TEST_CASE("runner: a fork starts when its parent exits in the pass of its checkp
     REQUIRE(runner.wait_for([&](const std::vector<cb::RunEntry>& runs) {
         const cb::RunEntry* f = find(runs, fork.id);
         return f && f->state != "starting";
-    }, 60000));
-    REQUIRE(runner.wait_for(state_is("base", "exited"), 60000));
+    }));
+    REQUIRE(runner.wait_for(state_is("base", "exited")));
     const std::vector<cb::RunEntry> runs = runner.list();
     const cb::RunEntry* f = find(runs, fork.id);
     REQUIRE(f);
@@ -1015,7 +1008,7 @@ TEST_CASE("runner: a fork starts when its parent exits in the pass of its checkp
     CHECK(app_pid);
     cb::RunEntry stopped;
     REQUIRE(!runner.stop(fork.id, 30, &stopped));
-    REQUIRE(runner.wait_for(state_is(fork.id, "exited"), 60000));
+    REQUIRE(runner.wait_for(state_is(fork.id, "exited")));
     CHECK(runner.running_pids().empty());
 }
 
@@ -1153,16 +1146,16 @@ print('at exit', flush=True)
 
 namespace {
 
-// Starts the stand-in `base` at a pace of 0.02 seconds and waits until its step is at least `step`.
-// The 60000 ms timeouts are hang guards, not speed bars.
-void start_parent_at(StandIn& t, std::uint64_t step) {
+// The fixture keeps step 1 and each fifth step. A fork at 17 must see 15 and the next checkpoint, 20.
+void start_parent(StandIn& t) {
     cb::RunEntry base;
     REQUIRE(!t.runner.start(t.w.start({"100000", "0.02"}, json::object(), "base"), &base));
-    REQUIRE(t.runner.wait_for(state_is("base", "running"), 60000));
-    REQUIRE(t.runner.wait_for([&](const std::vector<cb::RunEntry>& runs) {
-        const cb::RunEntry* e = find(runs, "base");
-        return e && e->step && *e->step >= step;
-    }, 60000));
+    REQUIRE(t.runner.wait_for(state_is("base", "running")));
+    const auto kept = fs::path(t.w.ws) / "runs/base/kept";
+    REQUIRE(t.runner.wait_for([&](const auto&) {
+        return fs::is_regular_file(kept / "checkpoint-1.json") && fs::is_regular_file(kept / "checkpoint-15.json") &&
+               fs::is_regular_file(kept / "checkpoint-20.json");
+    }));
 }
 
 json one_ablate() {
@@ -1182,7 +1175,7 @@ TEST_CASE("runner: a fork with a step starts at once from the newest kept checkp
     }
     StandIn t("runner_fork_at_step");
     cr::ModelRunner& runner = t.runner;
-    start_parent_at(t, 30);
+    start_parent(t);
     cb::RunForkRequest fr;
     fr.parent = "base";
     fr.step = 17;
@@ -1196,16 +1189,14 @@ TEST_CASE("runner: a fork with a step starts at once from the newest kept checkp
     SUBCASE("exact fork resumes the checkpoint at its real step") { fr.step = 15; }
     REQUIRE(!runner.fork(fr, &fork));
     CHECK(fork.parent == std::optional<std::string>("base"));
-    REQUIRE(runner.wait_for(state_is(fork.id, "running"), 60000));
+    REQUIRE(runner.wait_for(state_is(fork.id, "running")));
     CHECK(fs::is_regular_file(t.w.ws + "/runs/" + fork.id + "/resume-15.json"));
     // The loss source starts after 15 NaN values, as the step of the kept checkpoint.
     REQUIRE(runner.wait_for([&](const auto&) {
-        std::size_t real = 0;
-        for (float v : values_of(runner, "run:" + fork.id + "/loss")) real += std::isnan(v) ? 0 : 1;
-        return real >= 3;
-    }, 60000));
+        return values_of(runner, "run:" + fork.id + "/loss").size() > 15;
+    }));
     const std::vector<float> forked = values_of(runner, "run:" + fork.id + "/loss");
-    REQUIRE(forked.size() >= 15 + 3);   // the 15 NaN values and the three the wait above saw
+    REQUIRE(forked.size() > 15);
     for (std::size_t i = 0; i < 15; ++i) CHECK(std::isnan(forked[i]));
     CHECK_FALSE(std::isnan(forked[15]));
     std::vector<std::string> lines;
@@ -1215,8 +1206,8 @@ TEST_CASE("runner: a fork with a step starts at once from the newest kept checkp
     cb::RunEntry stopped;
     REQUIRE(!runner.stop(fork.id, 30, &stopped));
     REQUIRE(!runner.stop("base", 30, &stopped));
-    REQUIRE(runner.wait_for(state_is(fork.id, "exited"), 60000));
-    REQUIRE(runner.wait_for(state_is("base", "exited"), 60000));
+    REQUIRE(runner.wait_for(state_is(fork.id, "exited")));
+    REQUIRE(runner.wait_for(state_is("base", "exited")));
     CHECK(runner.running_pids().empty());
 }
 
@@ -1227,7 +1218,7 @@ TEST_CASE("runner: a fork before the oldest kept checkpoint or with an until_ste
     }
     StandIn t("runner_fork_refused");
     cr::ModelRunner& runner = t.runner;
-    start_parent_at(t, 30);
+    start_parent(t);
     cb::RunEntry out;
     cb::RunForkRequest fr;
     fr.parent = "base";
@@ -1249,7 +1240,7 @@ TEST_CASE("runner: a fork before the oldest kept checkpoint or with an until_ste
     CHECK(folders == 1);
     cb::RunEntry stopped;
     REQUIRE(!runner.stop("base", 30, &stopped));
-    REQUIRE(runner.wait_for(state_is("base", "exited"), 60000));
+    REQUIRE(runner.wait_for(state_is("base", "exited")));
     CHECK(runner.running_pids().empty());
 }
 
@@ -1260,7 +1251,7 @@ TEST_CASE("runner: a symbolic link among the kept checkpoints is never used for 
     }
     StandIn t("runner_fork_symlink");
     cr::ModelRunner& runner = t.runner;
-    start_parent_at(t, 30);
+    start_parent(t);
     const std::string real = t.w.ws + "/runs/base/other-checkpoint.json";
     {
         std::ofstream f(real);
@@ -1274,7 +1265,7 @@ TEST_CASE("runner: a symbolic link among the kept checkpoints is never used for 
     fr.step = 17;
     cb::RunEntry fork;
     REQUIRE(!runner.fork(fr, &fork));
-    REQUIRE(runner.wait_for(state_is(fork.id, "running"), 60000));
+    REQUIRE(runner.wait_for(state_is(fork.id, "running")));
     CHECK(fs::is_regular_file(t.w.ws + "/runs/" + fork.id + "/resume-15.json"));
     CHECK_FALSE(fs::exists(t.w.ws + "/runs/" + fork.id + "/resume-16.json"));
     std::vector<std::string> lines;
@@ -1283,8 +1274,8 @@ TEST_CASE("runner: a symbolic link among the kept checkpoints is never used for 
     cb::RunEntry stopped;
     REQUIRE(!runner.stop(fork.id, 30, &stopped));
     REQUIRE(!runner.stop("base", 30, &stopped));
-    REQUIRE(runner.wait_for(state_is(fork.id, "exited"), 60000));
-    REQUIRE(runner.wait_for(state_is("base", "exited"), 60000));
+    REQUIRE(runner.wait_for(state_is(fork.id, "exited")));
+    REQUIRE(runner.wait_for(state_is("base", "exited")));
     CHECK(runner.running_pids().empty());
 }
 
@@ -1310,7 +1301,9 @@ TEST_CASE("runner: semantic probe metadata survives the managed connection") {
               "caliper.action('caliper.stop', done.set)\n"
               "server = caliper.serve(control=True)\n"
               "Path(os.environ['" << caliper_env::kRunLinkFile << "']).write_text(server.url)\n"
-              "while not done.wait(0.01):\n"
+              "while not done.is_set():\n"
+              "    with CONTROLS.cond:\n"
+              "        CONTROLS.cond.wait_for(lambda: CONTROLS.queue)\n"
               "    caliper.step()\n"
               "caliper.close()\n"
               "_net_programs.disable()\n";
@@ -1322,11 +1315,11 @@ TEST_CASE("runner: semantic probe metadata survives the managed connection") {
     struct Guard { cr::ModelRunner& runner; ~Guard() { runner.shutdown(); } } guard{runner};
     cb::RunEntry entry;
     REQUIRE(!runner.start(workspace.start({}, json::object(), "probe-metadata"), &entry));
-    REQUIRE(runner.wait_for(state_is(entry.id, "running"), 30000));   // hang guard
+    REQUIRE(runner.wait_for(state_is(entry.id, "running")));
     cb::Error error;
     auto* control = runner.control_of(entry.id, &error);
     REQUIRE(control);
-    REQUIRE(runner.wait_for([&](const auto&) { return control->intervention_points().size() == expected.size(); }, 30000));
+    REQUIRE(runner.wait_for([&](const auto&) { return control->intervention_points().size() == expected.size(); }));
     CHECK(runner.intervention_points(entry.id).size() == expected.size());
     auto opened = cb::Session::open(workspace.ws);
     REQUIRE(opened.session);
@@ -1350,19 +1343,17 @@ TEST_CASE("runner: intervention discriminators survive the managed route") {
     REQUIRE(server.listen(0, &why));
     Workspace workspace("intervention-discriminators");
     REQUIRE(!workspace.python.empty());
-    // This bounded child supplies only the process contract. The native fixture serves the wire.
+    // The child supplies the process contract. The native fixture serves the wire.
     std::ofstream script(workspace.ws + "/scripts/discriminator_fixture.py");
     script << "import os, threading\nfrom pathlib import Path\n"
               "print('fixture_pid=' + str(os.getpid()), flush=True)\n"
               "Path(os.environ['" << caliper_env::kRunLinkFile << "']).write_text('ws://127.0.0.1:"
            << server.port() << "/v3/stream?token=native_fixture_0123456789')\n"
-              "threading.Event().wait(60)\n";
+              "threading.Event().wait()\n";
     script.close();
     cr::ModelRunner::Options options;
     options.workspace = workspace.ws;
     options.python = workspace.python;
-    options.start_limit_s = 10;
-    options.kill_grace_s = 0.1;
     cr::ModelRunner runner(options);
     struct ExitEvidence {
         cr::ModelRunner& runner;
@@ -1384,7 +1375,7 @@ TEST_CASE("runner: intervention discriminators survive the managed route") {
     REQUIRE(runner.start(request, &entry).ok());
     std::vector<wire::Control> received;
     const auto pump = [&] {
-        for (auto& event : server.poll(5)) {
+        for (auto& event : server.poll(0)) {
             if (event.type == caliper_net::Event::Type::Request) REQUIRE(server.accept(event.conn));
             if (event.type != caliper_net::Event::Type::Message) continue;
             wire::Message message;
@@ -1408,10 +1399,7 @@ TEST_CASE("runner: intervention discriminators survive the managed route") {
         }
     };
     const auto until = [&](const std::function<bool()>& ready) {
-        // Hang guard: stops a stuck wire exchange, not a speed bar.
-        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
-        while (!ready() && std::chrono::steady_clock::now() < deadline) pump();
-        REQUIRE(ready());
+        while (!ready()) pump();
     };
     cb::RunControl* control = nullptr;
     until([&] {
@@ -1451,9 +1439,8 @@ server = caliper.serve(control=True)
 Path(os.environ[")PY" << caliper_env::kRunLinkFile << R"PY("]).write_text(server.url)
 while True:
     with CONTROLS.cond:
-        CONTROLS.cond.wait_for(lambda: service.pending, timeout=1)
-    if service.pending:
-        caliper.step()
+        CONTROLS.cond.wait_for(lambda: service.pending)
+    caliper.step()
 )PY";
     script.close();
     cr::ModelRunner::Options options;
@@ -1463,18 +1450,18 @@ while True:
     struct Guard { cr::ModelRunner& runner; ~Guard() { runner.shutdown(); } } guard{runner};
     cb::RunEntry entry;
     REQUIRE(!runner.start(w.start({}, json::object(), "interpretation"), &entry));
-    REQUIRE(runner.wait_for(state_is(entry.id, "running"), 30000));   // hang guard
+    REQUIRE(runner.wait_for(state_is(entry.id, "running")));
     cb::Error error;
     auto* control = runner.control_of(entry.id, &error);
     REQUIRE(control);
-    REQUIRE(runner.wait_for([&](const auto&) { return control->state().control; }, 30000));
+    REQUIRE(runner.wait_for([&](const auto&) { return control->state().control; }));
     auto output = control->interpret("trace.status", json::object(), 0);
     REQUIRE(!output.error);
     const auto request = output.result.at("request_id").get<std::uint32_t>();
     REQUIRE(runner.wait_for([&](const auto&) {
         output = control->interpret("trace.status", json::object(), request);
         return output.error || !output.result.at("pending").get<bool>();
-    }, 30000));
+    }));
     REQUIRE(!output.error);
     CHECK(output.result.at("result").at("state") == "idle");
     output = control->interpret("feature.dictionary", json::object(), 0);
@@ -1483,7 +1470,7 @@ while True:
     REQUIRE(runner.wait_for([&](const auto&) {
         output = control->interpret("feature.dictionary", json::object(), missing);
         return static_cast<bool>(output.error);
-    }, 30000));
+    }));
     CHECK(output.error.code == "interpret.missing_dictionary");
     CHECK(control->interpret("trace.read", json::object(), request).error.code == "interpret.unknown_request");
 }
@@ -1530,11 +1517,11 @@ threading.Event().wait()
     struct Guard { cr::ModelRunner& runner; ~Guard() { runner.shutdown(); } } guard{runner};
     cb::RunEntry entry;
     REQUIRE(!runner.start(w.start({}, json::object(), "interpretation-replies"), &entry));
-    REQUIRE(runner.wait_for(state_is(entry.id, "running"), 30000));   // hang guard
+    REQUIRE(runner.wait_for(state_is(entry.id, "running")));
     cb::Error error;
     auto* control = runner.control_of(entry.id, &error);
     REQUIRE(control);
-    REQUIRE(runner.wait_for([&](const auto&) { return control->state().control; }, 30000));
+    REQUIRE(runner.wait_for([&](const auto&) { return control->state().control; }));
     std::vector<std::pair<std::string, std::uint32_t>> requests;
     for (const auto* method : {"trace.status", "feature.dictionary", "trace.read"}) {
         auto output = control->interpret(method, json::object(), 0);
@@ -1544,7 +1531,7 @@ threading.Event().wait()
         REQUIRE(runner.wait_for([&](const auto&) {
             output = control->interpret(method, json::object(), request);
             return output.error || !output.result.at("pending").get<bool>();
-        }, 30000));
+        }));
     }
     // The third reply fences the late frames for the first two requests.
     auto success = control->interpret(requests[0].first, json::object(), requests[0].second);
@@ -1596,7 +1583,6 @@ TEST_CASE("runner: native inference keeps prompts out of arguments and excludes 
     environment.set(caliper_env::kRunPython, "");
     cr::ModelRunner::Options options;
     options.workspace = w.ws;
-    if (check_fork) options.start_limit_s = 60;
     cr::ModelRunner runner(options);
     struct Guard { cr::ModelRunner& runner; ~Guard() { runner.shutdown(); } } guard{runner};
     cb::RunStartRequest request;
@@ -1611,20 +1597,25 @@ TEST_CASE("runner: native inference keeps prompts out of arguments and excludes 
         std::ofstream(hold) << "held";
         environment.set(caliper_env::kTestInferenceHold, hold);
     }
-    const auto wait_for_output = [&](const std::string& id) {
-        // Hang guard: stops a stuck inference probe, not a speed bar.
-        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(caliper_test::scaled_wait(15));
-        do {
-            if (runner.wait_for([&](const auto&) {
-                    const auto output = read_file(w.ws + "/runs/" + id + "/output.log");
-                    return !output.empty() && output.back() == '\n';
-                }, 20)) return true;
-        } while (std::chrono::steady_clock::now() < deadline);
-        return false;
-    };
     cb::RunEntry entry;
     REQUIRE(!runner.start(request, &entry));
-    REQUIRE(wait_for_output(entry.id));
+    // Fork while the parent is live. Child exit commits the complete output of each probe.
+    cb::RunEntry child_entry;
+    cb::RunForkRequest fork;
+    if (check_fork) {
+        const auto kept = fs::path(w.ws) / "runs" / entry.id / "kept";
+        fs::create_directory(kept);
+        std::ofstream(kept / "checkpoint-3.json") << "{}";
+        fork.parent = entry.id;
+        fork.step = 3;
+        fork.params = {{"prompt", "fork parameter override"}};
+        fork.interventions = one_ablate();
+        const auto fork_error = runner.fork(fork, &child_entry);
+        REQUIRE_MESSAGE(!fork_error, fork_error.code << ": " << fork_error.message);
+        fs::remove(hold);
+        REQUIRE(runner.wait_for(state_is(child_entry.id, "exited")));
+    }
+    REQUIRE(runner.wait_for(state_is(entry.id, "exited")));
     const auto observed = json::parse(read_file(w.ws + "/runs/" + entry.id + "/output.log"));
     CHECK(observed.at("prompt_sha256") == "014352fd1b6ffba4ae7b72f3282b141b682998315ed1cfb7d38dc7e51d693bc5");
     CHECK(observed.at("model") == request.model);
@@ -1644,18 +1635,6 @@ TEST_CASE("runner: native inference keeps prompts out of arguments and excludes 
         CHECK(observed.at(key).dump().find("--prompt") == std::string::npos);
     }
     if (check_fork) {
-        const auto kept = fs::path(w.ws) / "runs" / entry.id / "kept";
-        fs::create_directory(kept);
-        std::ofstream(kept / "checkpoint-3.json") << "{}";
-        cb::RunForkRequest fork;
-        fork.parent = entry.id;
-        fork.step = 3;
-        fork.params = {{"prompt", "fork parameter override"}};
-        fork.interventions = one_ablate();
-        cb::RunEntry child_entry;
-        const auto fork_error = runner.fork(fork, &child_entry);
-        REQUIRE_MESSAGE(!fork_error, fork_error.code << ": " << fork_error.message);
-        REQUIRE(wait_for_output(child_entry.id));
         const auto forked = json::parse(read_file(w.ws + "/runs/" + child_entry.id + "/output.log"));
         CHECK(forked.at("original_argv") == observed.at("original_argv"));
         CHECK(forked.at("prompt_sha256") == observed.at("prompt_sha256"));
@@ -1664,10 +1643,7 @@ TEST_CASE("runner: native inference keeps prompts out of arguments and excludes 
         CHECK(forked.at("parent") == entry.id);
         CHECK(forked.at("resume") == w.ws + "/runs/" + child_entry.id + "/resume-3.json");
         CHECK(forked.at("interventions") == fork.interventions);
-        fs::remove(hold);
-        REQUIRE(runner.wait_for(state_is(child_entry.id, "exited"), 15000));   // hang guard
     }
-    REQUIRE(runner.wait_for(state_is(entry.id, "exited"), 15000));
     CHECK(runner.running_pids().empty());
 
     if (check_fork) return;
@@ -1675,7 +1651,7 @@ TEST_CASE("runner: native inference keeps prompts out of arguments and excludes 
     script.script = "script_probe.py";
     script.script_path = w.ws + "/script_probe.py";
     REQUIRE(!runner.start(script, &entry));
-    REQUIRE(runner.wait_for(state_is(entry.id, "exited"), 15000));
+    REQUIRE(runner.wait_for(state_is(entry.id, "exited")));
     const auto ordinary = json::parse(read_file(w.ws + "/runs/" + entry.id + "/output.log"));
     CHECK(ordinary.at("argv") == script.args);
     CHECK(ordinary.at("value") == "script path retained");
@@ -1739,7 +1715,7 @@ TEST_CASE("runner: RunConnection subscribes to heatmap and image views and keeps
     };
     const auto pump = [&] {
         connection.poll(0);
-        for (auto& event : server.poll(5)) {
+        for (auto& event : server.poll(0)) {
             if (event.type == caliper_net::Event::Type::Request) REQUIRE(server.accept(event.conn));
             if (event.type != caliper_net::Event::Type::Message) continue;
             peer = event.conn;
@@ -1764,12 +1740,10 @@ TEST_CASE("runner: RunConnection subscribes to heatmap and image views and keeps
                 pong = reply->nonce;
             }
         }
-        connection.poll(5);
+        connection.poll(0);
     };
     const auto until = [&](const std::function<bool()>& ready) {
-        // Hang guard: stops a stuck loopback exchange, not a speed bar.
-        for (unsigned i = 0; i < 200 && !ready(); ++i) pump();
-        REQUIRE(ready());
+        while (!ready()) pump();
     };
     const auto sync_wire = [&](std::uint32_t nonce) {
         send(wire::Ping{nonce});
@@ -1948,7 +1922,6 @@ TEST_CASE("runner: heatmap and image views expose latest, steps, and history acr
     std::ofstream script(w.ws + "/scripts/multi_views.py");
     script << R"PY(import json
 import os
-import time
 import torch
 import caliper
 
@@ -1986,7 +1959,7 @@ def main() -> None:
         f.write(server.url)
     os.replace(link_file + ".tmp", link_file)
 
-    for _ in range(10000):
+    while True:
         state["step"] += 1
         caliper.step(state["step"])
         if state["stop"]:
@@ -2003,7 +1976,7 @@ def main() -> None:
         px[..., 2] = (s * 3) & 0xFF
         px[..., 3] = 255
         caliper.show(px, name="sample", rate=0)
-        time.sleep(0.05)
+        caliper.flush()
 
 
 if __name__ == "__main__":
@@ -2014,7 +1987,6 @@ if __name__ == "__main__":
     cr::ModelRunner::Options o;
     o.workspace = w.ws;
     o.python = w.python;
-    o.start_limit_s = 60.0;
     cr::ModelRunner runner(o);
     struct Guard {
         cr::ModelRunner& r;
@@ -2028,15 +2000,16 @@ if __name__ == "__main__":
     start_req.id = "parent";
     cb::RunEntry parent;
     REQUIRE(!runner.start(start_req, &parent));
-    REQUIRE(runner.wait_for(state_is("parent", "running"), 60000));   // hang guard
+    REQUIRE(runner.wait_for(state_is("parent", "running")));
 
     auto has_steps = [&](const std::string& id, std::uint64_t want) {
         cb::ServedData d = runner.data_source()->read(id, cb::ServedRequest());
         return !d.error && d.tensor.valid() && d.tensor.numel() >= want;
     };
+    // Two distinct steps establish the order and the change in the stamped history.
     REQUIRE(runner.wait_for([&](const auto&) {
-        return has_steps("run:parent/lora_norms/steps", 3) && has_steps("run:parent/sample/steps", 3);
-    }, 60000));
+        return has_steps("run:parent/lora_norms/steps", 2) && has_steps("run:parent/sample/steps", 2);
+    }));
 
     cb::RunForkRequest fork_req;
     fork_req.parent = "parent";
@@ -2044,10 +2017,10 @@ if __name__ == "__main__":
     fork_req.id = "child";
     cb::RunEntry child;
     REQUIRE(!runner.fork(fork_req, &child));
-    REQUIRE(runner.wait_for(state_is("child", "running"), 60000));
+    REQUIRE(runner.wait_for(state_is("child", "running")));
     REQUIRE(runner.wait_for([&](const auto&) {
         return has_steps("run:child/lora_norms/steps", 2) && has_steps("run:child/sample/steps", 2);
-    }, 60000));
+    }));
 
     // Verify catalog entries for both parent and fork simultaneously.
     cb::CatalogFilter filter;
@@ -2185,16 +2158,12 @@ if __name__ == "__main__":
     cb::RunEntry stopped;
     REQUIRE(!runner.stop("parent", 30, &stopped));
     REQUIRE(!runner.stop("child", 30, &stopped));
-    REQUIRE(runner.wait_for(state_is("parent", "exited"), 60000));
-    REQUIRE(runner.wait_for(state_is("child", "exited"), 60000));
+    REQUIRE(runner.wait_for(state_is("parent", "exited")));
+    REQUIRE(runner.wait_for(state_is("child", "exited")));
     CHECK(runner.running_pids().empty());
 
     verify_run_views("parent", 1);
     verify_run_views("child", 2);
-}
-
-namespace {
-constexpr int kChildExitHangGuardMs = 15000;
 }
 
 TEST_CASE("runner: a shipped start takes the interpreter and the import path from the app, not the workspace") {
@@ -2236,7 +2205,7 @@ TEST_CASE("runner: a shipped start takes the interpreter and the import path fro
         request.shipped = shipped;
         cb::RunEntry entry;
         REQUIRE(!runner.start(request, &entry));
-        REQUIRE(runner.wait_for(state_is(entry.id, "exited"), kChildExitHangGuardMs));
+        REQUIRE(runner.wait_for(state_is(entry.id, "exited")));
         const auto seen = json::parse(read_file(w.ws + "/runs/" + entry.id + "/output.log"));
         CHECK(seen.at("found") == !shipped);
         CHECK(seen.at("safe_path") == shipped);
@@ -2283,7 +2252,7 @@ TEST_CASE("runner: the interpreter that a card names is the one that the start r
         REQUIRE_FALSE(request.reviewed_interpreter_identity.empty());
         cb::RunEntry entry;
         REQUIRE(!runner.start(request, &entry));
-        REQUIRE(runner.wait_for(state_is(entry.id, "exited"), kChildExitHangGuardMs));
+        REQUIRE(runner.wait_for(state_is(entry.id, "exited")));
         CHECK(read_file(marker) == venv_python + "\n");
 
         // Replace the interpreter file at the same path. The existing review cannot start it.
@@ -2394,7 +2363,7 @@ TEST_CASE("runner: RunConnection retains intervention points across compact CONT
     };
     const auto pump = [&] {
         connection.poll(0);
-        for (auto& event : server.poll(5)) {
+        for (auto& event : server.poll(0)) {
             if (event.type == caliper_net::Event::Type::Request) REQUIRE(server.accept(event.conn));
             if (event.type != caliper_net::Event::Type::Message) continue;
             peer = event.conn;
@@ -2413,11 +2382,10 @@ TEST_CASE("runner: RunConnection retains intervention points across compact CONT
                 send(views);
             }
         }
-        connection.poll(5);
+        connection.poll(0);
     };
     const auto until = [&](const std::function<bool()>& ready) {
-        for (unsigned i = 0; i < 200 && !ready(); ++i) pump();
-        REQUIRE(ready());
+        while (!ready()) pump();
     };
     until([&] { return connection.session() == "session-a"; });
 
