@@ -469,24 +469,24 @@ TEST_CASE("approval cards: a new panel's card lists its keys, and the origins re
 
     CommandInvocation inv;
     inv.origin = CommandOrigin::agent;
-    CHECK(approval_who(inv) == "Side chat");
+    CHECK(caliper_builder::approval_who(inv) == "Side chat");
     inv.preview = "widget-1";
-    CHECK(approval_who(inv) == "Caliper AI");
+    CHECK(caliper_builder::approval_who(inv) == "Caliper AI");
     inv.origin = CommandOrigin::api;
-    CHECK(approval_who(inv) == "Caliper API");
+    CHECK(caliper_builder::approval_who(inv) == "Caliper API");
     // The app's own UI, and its browser page (client browser) by the product's name.
     CommandInvocation person;
     person.origin = CommandOrigin::ui;
-    CHECK(approval_who(person) == "App");
+    CHECK(caliper_builder::approval_who(person) == "App");
     person.client = "browser";
-    CHECK(approval_who(person) == "Caliper Web");
+    CHECK(caliper_builder::approval_who(person) == "Caliper Web");
     inv.name = "history.undo";
     inv.args = {{"steps", 2}};
-    CHECK(approval_what(inv, nullptr) == "history.undo \xC2\xB7 2 steps");
-    CHECK(approval_loss(inv) == "2 steps undone");
+    CHECK(caliper_builder::approval_what(inv, nullptr) == "history.undo \xC2\xB7 2 steps");
+    CHECK(caliper_builder::approval_loss(inv) == "2 steps undone");
     inv.name = "loader.run";
     inv.args = {{"id", "rows"}};
-    CHECK(approval_loss(inv) == "Tables of loader rows replaced");
+    CHECK(caliper_builder::approval_loss(inv) == "Tables of loader rows replaced");
 }
 
 TEST_CASE("approval cards: nothing is read while a long command holds the registry") {
@@ -779,21 +779,21 @@ TEST_CASE("approval cards: a run command's card states the change and the script
     set.name = "run.set_param";
     set.args = {{"name", "lr"}, {"value", 0.001}};
     set.origin = CommandOrigin::mcp;
-    CHECK(approval_what(set, nullptr) == "run.set_param \xC2\xB7 lr");
-    CHECK(approval_run_text(set, "train.py") == "Set parameter lr to 0.001 in train.py. The change applies at the next step.");
+    CHECK(caliper_builder::approval_what(set, nullptr) == "run.set_param \xC2\xB7 lr");
+    CHECK(caliper_builder::approval_run_text(set, "train.py") == "Set parameter lr to 0.001 in train.py. The change applies at the next step.");
     CommandInvocation act;
     act.name = "run.action";
     act.args = {{"name", "save"}};
-    CHECK(approval_run_text(act, "train.py") == "Run action save in train.py at the next step.");
+    CHECK(caliper_builder::approval_run_text(act, "train.py") == "Run action save in train.py at the next step.");
     CommandInvocation p;
     p.name = "run.pause";
     p.args = {{"op", "pause"}};
-    CHECK(approval_run_text(p, "train.py") == "Pause train.py at the next step.");
+    CHECK(caliper_builder::approval_run_text(p, "train.py") == "Pause train.py at the next step.");
     p.args = {{"op", "resume"}};
-    CHECK(approval_run_text(p, "") == "Resume the attached script.");
+    CHECK(caliper_builder::approval_run_text(p, "") == "Resume the attached script.");
     p.args = {{"op", "step"}, {"count", 5}};
-    CHECK(approval_run_text(p, "train.py") == "Run 5 steps of train.py, then pause.");
-    CHECK(approval_run_text(act, "x").size() > 0);
+    CHECK(caliper_builder::approval_run_text(p, "train.py") == "Run 5 steps of train.py, then pause.");
+    CHECK(caliper_builder::approval_run_text(act, "x").size() > 0);
     CHECK(approval_always_label("run.set_param:lr") == "Always allow changes of lr");
     CHECK(approval_session_label("run.set_param:lr") == "Allow changes of lr for this session");
     CHECK(approval_always_label("run.action:save") == "Always allow action save");
@@ -806,11 +806,11 @@ TEST_CASE("approval cards: an intervention's card states the point and the scrip
     set.name = "intervene.set";
     set.args = {{"point", "head"}, {"op", "ablate"}};
     set.origin = CommandOrigin::mcp;
-    CHECK(approval_run_text(set, "train.py") == "Ablate head in train.py from the next step.");
+    CHECK(caliper_builder::approval_run_text(set, "train.py") == "Ablate head in train.py from the next step.");
     CommandInvocation clear;
     clear.name = "intervene.clear";
     clear.args = {{"all", true}};
-    CHECK(approval_run_text(clear, "") == "Clear every intervention in the attached script at the next step.");
+    CHECK(caliper_builder::approval_run_text(clear, "") == "Clear every intervention in the attached script at the next step.");
     CHECK(approval_session_label("intervene.set:head") == "Allow interventions on head for this session");
 }
 
@@ -821,38 +821,38 @@ TEST_CASE("approval cards: a start, a fork and a stop of a managed run state the
     start.args = {{"script", "scripts/train.py"},
                   {"args", {"--epochs", "5"}},
                   {"params", json::array({{{"name", "lr"}, {"value", 0.01}}, {{"name", "opt"}, {"value", "adam"}}})}};
-    CHECK(approval_what(start, nullptr) == "run.start \xC2\xB7 scripts/train.py");
-    CHECK(approval_run_text(start, "") ==
+    CHECK(caliper_builder::approval_what(start, nullptr) == "run.start \xC2\xB7 scripts/train.py");
+    CHECK(caliper_builder::approval_run_text(start, "") ==
           "Start scripts/train.py as a new managed run, with the arguments --epochs 5 and the parameters lr=0.01 "
           "opt=adam. The script runs as Python code on this computer.");
     start.args = {{"script", "train.py"}, {"id", "base"}};
-    CHECK(approval_run_text(start, "") ==
+    CHECK(caliper_builder::approval_run_text(start, "") ==
           "Start train.py as the managed run base, with no arguments and no parameters. The script runs as Python code "
           "on this computer.");
     CommandInvocation fork;
     fork.name = "run.fork";
     fork.args = {{"run", "base"}, {"params", json::array({{{"name", "lr"}, {"value", 0.001}}})}};
-    CHECK(approval_what(fork, nullptr) == "run.fork \xC2\xB7 base");
-    CHECK(approval_run_text(fork, "train.py") ==
+    CHECK(caliper_builder::approval_what(fork, nullptr) == "run.fork \xC2\xB7 base");
+    CHECK(caliper_builder::approval_run_text(fork, "train.py") ==
           "Fork the run base at its next checkpoint, with the parameters lr=0.001. The fork runs train.py as Python "
           "code beside its parent.");
     fork.args = {{"run", "base"}};
-    CHECK(approval_run_text(fork, "") ==
+    CHECK(caliper_builder::approval_run_text(fork, "") ==
           "Fork the run base at its next checkpoint, with no changed parameters. The fork runs its script as Python "
           "code beside its parent.");
     CommandInvocation stop;
     stop.name = "run.stop";
     stop.args = {{"run", "base"}};
-    CHECK(approval_run_text(stop, "") == "Stop the run base at its next checkpoint, and end its process after 10 seconds.");
+    CHECK(caliper_builder::approval_run_text(stop, "") == "Stop the run base at its next checkpoint, and end its process after 10 seconds.");
     stop.args = {{"run", "base"}, {"kill_after_s", 2.5}};
-    CHECK(approval_run_text(stop, "") == "Stop the run base at its next checkpoint, and end its process after 2.5 seconds.");
+    CHECK(caliper_builder::approval_run_text(stop, "") == "Stop the run base at its next checkpoint, and end its process after 2.5 seconds.");
 }
 
 TEST_CASE("approval cards: the card of run.start names the interpreter and who chose it") {
     CommandInvocation start;
     start.name = "run.start";
     start.args = json{{"script", "train.py"}};
-    const auto text = [&](const caliper_builder::RunInterpreter& interpreter) { return approval_run_text(start, "", &interpreter); };
+    const auto text = [&](const caliper_builder::RunInterpreter& interpreter) { return caliper_builder::approval_run_text(start, "", &interpreter); };
     const std::string tail = "The script runs as Python code on this computer.";
     CHECK(text({"/app/python/bin/python", "managed"}).find(tail + " It runs with the Python at "
           "/app/python/bin/python. Caliper chose its managed Python.") != std::string::npos);
@@ -866,7 +866,7 @@ TEST_CASE("approval cards: the card of run.start names the interpreter and who c
           "environment variable CALIPER_RUN_PYTHON chose it.") != std::string::npos);
     CHECK(text({"/opt/py/bin/python", "option"}).find("It runs with the Python at /opt/py/bin/python. "
           "The app option for the run Python chose it.") != std::string::npos);
-    CHECK(text({}) == approval_run_text(start, "") + " No Python interpreter was found.");
+    CHECK(text({}) == caliper_builder::approval_run_text(start, "") + " No Python interpreter was found.");
 }
 
 TEST_CASE("approval cards: the card of app.launch names the instrument and its library file") {

@@ -132,41 +132,11 @@ private:
 
 namespace caliper_builder {
 struct OpenBlueprint;   // session/session.h
-struct RunInterpreter;  // session/runner_commands.h
 }  // namespace caliper_builder
 
 namespace caliper_host {
 
 // ---- one card -----------------------------------------------------------------------------
-
-// The origin as a noun: "MCP agent", "Side chat", "Widget agent" (the agent
-// origin with a stacked preview, which only the widget agent sends), "API",
-// "Builder" or "App".
-std::string approval_who(const caliper_builder::CommandInvocation& invocation);
-// The command and its target: "panel.patch · Loss and accuracy", with a
-// panel's title from `open` when it has one, a source's, loader's or
-// instrument's id, "layout", a file's name, or the number of steps.
-std::string approval_what(const caliper_builder::CommandInvocation& invocation, const caliper_builder::OpenBlueprint* open);
-// What a destructive command loses, as a noun phrase: "Instrument
-// run42-dashboard overwritten" (the open blueprint's instrument when the call names
-// none), "Loader rows deleted", "Tables of loader rows replaced", "2 steps
-// undone"; "" for a command that loses nothing.
-std::string approval_loss(const caliper_builder::CommandInvocation& invocation,
-                          const caliper_builder::OpenBlueprint* open = nullptr);
-// The card text of a run command (design/instruments.md, Approval Card): the
-// change in one line and the running script it acts on, such as "Set
-// parameter lr to 0.001 in train.py. The change applies at the next step.";
-// "the attached script" when `script` is empty. For the model runner's
-// run.start, run.fork and run.stop (design/hosted-runs.md, Review Card): the
-// script, its arguments and its parameters; the parent and the parameters of
-// a fork, with `script` the parent's; the run and the limit of a stop. For
-// intervene.set and intervene.clear (design/gpu-programs.md, Intervention
-// Effect): "Ablate blocks.0.attn#3 in train.py from the next step.", "Clear
-// the interventions on blocks.0.attn#3 in train.py at the next step." and,
-// with all true, "Clear every intervention in train.py at the next step."
-// "" for any other command.
-std::string approval_run_text(const caliper_builder::CommandInvocation& invocation, const std::string& script,
-                              const caliper_builder::RunInterpreter* interpreter = nullptr);
 
 // The compact lines of a unified diff of canonical TOML, for a review whose
 // edit no longer applies to the open blueprint: a removed and an added line of the

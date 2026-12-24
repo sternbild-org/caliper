@@ -15,6 +15,7 @@
 #include "runtime/blueprint_runtime/layout_rect.h"
 
 #include <core/commands/command.h>
+#include <core/session/approval_card.h>
 
 #include <functional>
 #include <memory>
@@ -28,13 +29,10 @@ namespace caliper_host {
 enum class ApprovalState { waiting, deciding, approved, denied, conflict, failed, withdrawn };
 const char* approval_state_tag(ApprovalState state);   // "APPROVED", ...; "" while waiting
 
-struct ApprovalCard {
+struct ApprovalCard : caliper_builder::ApprovalCardText {
     std::string id;       // the approval id
     std::string name;     // the command
     std::string origin;   // the origin's name: agent, mcp, api
-    std::string who, what, loss;
-    std::string detail;                   // full unclipped detail text shown in the Details popup when !review
-    std::vector<std::string> body_lines;  // explicit lines shown in the card body when !review (interpreter first for run.start)
     bool review = false;                  // the pending approval carries a diff review
     std::vector<WidgetDiffLine> diff;     // the compact diff of the review
     std::string full_diff;                // its unified diff of the canonical TOML
