@@ -20,7 +20,8 @@ while they keep running; built-in library pieces get no hard stop or budget warn
 interpretability runs skip the training-overhead cadence and time only program work. A pass is
 waited for until the GPU ends it; a pass that the driver ends is a failed pass
 (``program.pass_failed``), and a lost device (``program.device_lost``) moves every program to a new
-runtime. It gives each geometry output to the
+runtime. After a CUDA fault every program stops, because the script lost the same context. A pass is
+left out while CUDA records a graph. It gives each geometry output to the
 publish path of ``caliper.scene`` and each pixels output to ``caliper.show`` as the live view
 ``program.<id>``. A tensor output, the f32 array ``out`` that the program writes, goes to
 ``caliper.show`` as the same live view, in the declared shape, and :func:`set_params` gives new
@@ -398,6 +399,8 @@ def _producer_module():
                            f"The producer runtime caliper._producer has ABI {have}, and this caliper library "
                            f"needs ABI {PRODUCER_ABI}: its native modules come from another build. Install "
                            "caliper again, or build its native modules from this source.")
+        if _producer.SHARES_CONTEXT:
+            _producer.set_compiler(*_device.kernel_compiler())
         _STATE["mod"] = _producer
     return _STATE["mod"]
 
@@ -798,7 +801,12 @@ def _stop_all(code: str, message: str) -> list:
 def _recover_lost(message: str) -> list:
     """A lost device: the runtime and its imports go, and the live programs compile again on a new
     runtime at their next pass, with the same ids and pins, and the error ``program.device_lost``
-    until then. When no new runtime can be made, every program stops with that code."""
+    until then. When no new runtime can be made, every program stops with that code. A runtime in
+    the context of the framework is such a case, because the script lost the same context."""
+    if _producer_module().SHARES_CONTEXT:
+        # The next call of the framework fails too. This line names the program that caused it.
+        print(f"caliper: {message}", file=sys.stderr, flush=True)
+        return _stop_all(PROGRAM_DEVICE_LOST, message)
     live = [p for p in _PROGS.values() if p.state in ("waiting", "compiled", "running")]
     rt = _STATE["rt"]
     _STATE["rt"] = None

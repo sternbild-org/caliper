@@ -518,7 +518,7 @@ def test_interpretability_run_skips_training_overhead_and_times_only_program_wor
     controls = _controls.Controls()
     controls.interpretation_service = type("Svc", (), {"owner": object(), "pending": False})()
     monkeypatch.setattr(_controls, "CONTROLS", controls)
-    adapter = SimpleNamespace(framework_done=lambda: None)
+    adapter = SimpleNamespace(framework_done=lambda: None, recording=lambda: False)
     monkeypatch.setattr(P, "_torch_adapter", lambda: adapter)
     # Long idle and retrace pauses between hosted boundaries must not pollute pass cost or cadence.
     for k in range(60):
@@ -535,7 +535,7 @@ def test_interpretability_run_skips_training_overhead_and_times_only_program_wor
 
 def test_capture_publishes_every_step_without_warmup_or_cadence_gaps(sim, monkeypatch):
     s = sim(cpu=0.30e-3, gpu=0.42e-3, pass_s=2.0e-3)
-    adapter = SimpleNamespace(framework_done=lambda: None)
+    adapter = SimpleNamespace(framework_done=lambda: None, recording=lambda: False)
     monkeypatch.setattr(P, "_torch_adapter", lambda: adapter)
     published = []
     monkeypatch.setattr(P, "_publish", lambda p, outs: published.append(p.last_step))
@@ -554,7 +554,7 @@ def test_capture_publishes_every_step_without_warmup_or_cadence_gaps(sim, monkey
 
 def test_new_pause_at_the_same_step_publishes_a_new_result(sim, monkeypatch):
     loop = sim(cpu=0.0003, gpu=0.0004, pass_s=0.002)
-    adapter = SimpleNamespace(framework_fence=lambda: None)
+    adapter = SimpleNamespace(framework_fence=lambda: None, recording=lambda: False)
     controls = SimpleNamespace(wait_paused_fence=lambda event: True, can_run_paused=lambda: True)
     monkeypatch.setattr(P, "_torch_adapter", lambda: adapter)
     seen = []
@@ -994,7 +994,7 @@ def test_a_held_step_run_keeps_the_slow_rate_in_the_status(sim, monkeypatch):
     loop.train(400)
     item = P.status()[0]
     assert item["warning"] is not None and item["warning"]["code"] == "program.slow_pass", item
-    adapter = SimpleNamespace(framework_fence=lambda: None)
+    adapter = SimpleNamespace(framework_fence=lambda: None, recording=lambda: False)
     controls = SimpleNamespace(wait_paused_fence=lambda event: True, can_run_paused=lambda: True)
     monkeypatch.setattr(P, "_torch_adapter", lambda: adapter)
     monkeypatch.setattr(P, "_publish_output", lambda p, outs: None)
@@ -1859,6 +1859,31 @@ def test_training_gives_the_same_weights_and_keeps_its_cuda_state_with_a_program
 
 @pytest.mark.gpu
 @CUDA_ONLY
+@pytest.mark.parametrize("paused", [False, True], ids=["step", "paused"])
+def test_a_program_skips_its_pass_while_cuda_records_a_graph(native_run, paused):
+    model, shown = native_run
+    program = _install_copy()
+    controls = SimpleNamespace(wait_paused_fence=lambda event: True, can_run_paused=lambda: True)
+
+    def reach(step):
+        if paused:
+            P.PausedPrograms(step).service(controls)
+        else:
+            P.at_step(step, capture=True)
+
+    graph = torch.cuda.CUDAGraph()
+    with torch.cuda.graph(graph):
+        model.payload.add_(1)
+        reach(0)
+    assert program.runs == 0 and program.error is None and not shown
+    graph.replay()
+    reach(1)
+    assert program.runs == 1, program.error
+    torch.testing.assert_close(shown[-1].cpu(), torch.arange(1, 17, dtype=torch.float32))
+
+
+@pytest.mark.gpu
+@CUDA_ONLY
 def test_a_cuda_view_at_an_odd_address_is_refused(native_run):
     model, shown = native_run
     model.payload = torch.zeros(65, dtype=torch.uint8, device="cuda")[1:]
@@ -1870,6 +1895,24 @@ def test_a_cuda_view_at_an_odd_address_is_refused(native_run):
     assert "multiple of 4" in installed["error"]["message"]
     P.at_step(0, capture=True)
     assert not shown
+
+
+@pytest.mark.gpu
+@CUDA_ONLY
+def test_a_cuda_fault_stops_every_program_and_names_the_one_that_ran(native_run, capfd):
+    _model, shown = native_run
+    first, second = _install_copy(), None
+    declaration = {"inputs": [{"var": "payload", "source": "live:payload"}],
+                   "output": {"kind": "tensor", "shape": [16]}}
+    P.install("other", declaration, COPY_TENSOR)
+    second = P._PROGS["other"]
+    lost = P._STATE["rt"] = _LosesDevice(P._STATE["rt"])
+    P.at_step(0, capture=True)
+    for program in (first, second):
+        assert program.state == "stopped" and program.error["code"] == "program.device_lost"
+    assert P._STATE["rt"] in (None, lost) and not P.ACTIVE and not shown
+    lines = [line for line in capfd.readouterr().err.splitlines() if line.startswith("caliper: ")]
+    assert lines == ["caliper: The GPU device was lost during a pass of p."]
 
 
 @pytest.mark.gpu
@@ -1896,3 +1939,54 @@ if sys.platform == "linux":
 """
     out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True)
     assert out.returncode == 0, out.stderr
+
+
+@pytest.mark.gpu
+@pytest.mark.skipif(not CUDA, reason="needs a Linux CUDA device")
+def test_an_absent_compiler_is_named_and_the_training_continues():
+    # No such version exists, thus neither the package nor the system has the library.
+    code = f"""
+import sys
+sys.path.insert(0, {os.path.dirname(__file__)!r})
+import torch
+import test_programs as T
+from caliper import _device, _programs as P
+_device.kernel_compiler = lambda: ("", 999)
+net = T.Net().to("cuda")
+optimizer = torch.optim.SGD(net.parameters(), lr=0.1)
+P.attach(net, optimizer)
+program = P.install("layer", T.READ_LAYER_DECL, T.READ_LAYER)
+before = net.fc.weight.clone()
+T._train(net, optimizer, 3)
+error = program["error"] or P._PROGS["layer"].error
+assert error["code"] == "program.unavailable", error
+assert "Install the package `nvidia-cuda-nvrtc`" in error["message"], error
+assert not torch.equal(net.fc.weight, before)
+"""
+    out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True)
+    assert out.returncode == 0, out.stderr
+
+
+def test_the_compiler_of_the_programs_comes_from_the_packages_of_pytorch(monkeypatch, tmp_path):
+    from importlib import metadata
+
+    from caliper import _device
+
+    library = tmp_path / "nvidia/cu13/lib/libnvrtc.so.13"
+    files = {"nvidia-cuda-nvrtc": [library.with_name("libnvrtc-builtins.so.13.2"), library]}
+
+    def listed(package):
+        if package not in files:
+            raise metadata.PackageNotFoundError(package)
+        return [SimpleNamespace(name=path.name, locate=lambda path=path: path) for path in files[package]]
+
+    monkeypatch.setattr(metadata, "files", listed)
+    monkeypatch.setattr(torch.version, "cuda", "13.2")
+    assert _device.kernel_compiler() == (str(library), 13)
+    files["nvidia-cuda-nvrtc-cu12"] = [library.with_name("libnvrtc.so.12")]
+    monkeypatch.setattr(torch.version, "cuda", "12.8")
+    assert _device.kernel_compiler() == (str(library.with_name("libnvrtc.so.12")), 12)
+    files.clear()
+    assert _device.kernel_compiler() == ("", 12)
+    monkeypatch.setattr(torch.version, "cuda", None)
+    assert _device.kernel_compiler() == ("", 0)

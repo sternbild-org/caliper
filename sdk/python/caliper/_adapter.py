@@ -133,6 +133,13 @@ class TorchAdapter:
             return StepMarks(_device.backend(name).Event)
         return None
 
+    def recording(self) -> bool:
+        """Whether the framework records its work into a graph, during which the device takes no other work."""
+        name = _device.preferred()
+        capturing = None if name == _device.HOST else getattr(
+            _device.backend(name), "is_current_stream_capturing", None)
+        return bool(capturing and capturing())
+
     def save_rng(self, model_tensors, device):
         """Keep evaluation from changing the training generators."""
         import torch
