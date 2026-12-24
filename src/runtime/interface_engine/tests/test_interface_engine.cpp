@@ -7096,7 +7096,7 @@ TEST_CASE("ui_piece: Draw layer panels state the step of the shown result and ke
     struct Panel { const char* piece; const char* version; std::vector<std::pair<const char*, std::int64_t>> sources; };
     const Panel panels[] = {
         {"conv_layer_maps", "4", {{"eval_conv1", 21632}, {"eval_conv2", 36864}, {"eval_probs", 10}}},
-        {"pool_and_channel_detail", "4", {{"eval_pool1", 9216}, {"eval_conv1", 21632}, {"eval_conv2", 36864},
+        {"pool_and_channel_detail", "5", {{"eval_pool1", 9216}, {"eval_conv1", 21632}, {"eval_conv2", 36864},
                                             {"conv1_filters", 288}, {"eval_probs", 10}}},
         {"dense_layer_response", "5", {{"eval_conv1", 21632}, {"eval_conv2", 36864}, {"eval_pool1", 9216},
                                          {"eval_fc1", 128}, {"eval_fc1_pre", 128}, {"eval_fc2", 10}, {"eval_probs", 10}}},
@@ -7988,7 +7988,7 @@ TEST_CASE("ui_piece: Draw pad and Stroke Evidence in a frozen view send nothing 
         CHECK(has_text(backend, kReadOnly));
     }
     // Frozen layer panels show the read-only notice without waiting text.
-    for (const auto* piece : {"conv_layer_maps/4/ui.luau", "pool_and_channel_detail/4/ui.luau", "dense_layer_response/5/ui.luau"}) {
+    for (const auto* piece : {"conv_layer_maps/4/ui.luau", "pool_and_channel_detail/5/ui.luau", "dense_layer_response/5/ui.luau"}) {
         caliper_ui::UiVm vm;
         REQUIRE_MESSAGE(vm.load(read_text_file(root / piece)), vm.diagnostic().message);
         RecordingBackend backend;

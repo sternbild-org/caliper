@@ -17,6 +17,9 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <filesystem>
+#include <fstream>
+#include <iterator>
 #include <limits>
 #include <map>
 #include <regex>
@@ -1068,6 +1071,50 @@ TEST_CASE("furniture: a canvas text at the edge of its canvas cuts a word and ke
     CHECK(in_area.shown == cut);
     REQUIRE(in_area.out.clipped_text.size() == 1);
     CHECK(in_area.out.clipped_text[0].find('"' + line + '"') == 0);
+}
+
+TEST_CASE("ui_piece: pool_and_channel_detail shows the active share of a channel in the narrow panel of Build") {
+    HeadlessUiContext ui;
+    const caliper_ui::UiLookColors look = caliper_ui::sternbild_ui_look();
+    std::ifstream file(std::filesystem::path(CALIPER_TEST_SOURCE_ROOT) /
+                       "examples/mnist/pieces/pool_and_channel_detail/5/ui.luau");
+    caliper_ui::UiPanelHost host;
+    host.set_piece("detail", "sha256:detail", std::string(std::istreambuf_iterator<char>(file), {}));
+    REQUIRE_MESSAGE(host.diagnostic().ok(), host.diagnostic().message);
+    caliper_ui::UiFrameInput input;
+    input.flush_padding = true;
+    input.cursor.live = true;
+    input.states = {{"selected_layer", "conv1"}, {"selected_channel", 2}};
+    input.props = {{"stroke", {{"updating", false}, {"missing", false}, {"filter", true}}}};
+    // Each unit is active, thus the share has its longest text.
+    const std::pair<const char*, std::int64_t> sources[] = {
+        {"eval_result", 795}, {"eval_probs", 10}, {"eval_pool1", 9216}, {"eval_conv1", 21632}, {"eval_conv2", 36864}, {"conv1_filters", 288}};
+    for (const auto& [slot, count] : sources) {
+        input.tensors[slot] = {{count}, "f32", std::vector<double>(static_cast<std::size_t>(count), 0.5)};
+        input.bound_sources.push_back({slot, slot, caliper::SourceState::ready, 400, true, false, std::string(32, 'a'), {}});
+    }
+    input.tensors["eval_result"].shape = {1, 795};
+    // At 1440 by 900 points, Build gives 128 points to the canvas of the texts.
+    constexpr float build = 128.0f;
+    bool at_build = false;
+    for (float width = 240; width <= 480; ++width) {
+        CAPTURE(width);
+        ui.new_frame();
+        ImGui::SetNextWindowPos(ImVec2(0, 0));
+        ImGui::SetNextWindowSize(ImVec2(width, 340));
+        ImGui::Begin("##detail", nullptr, ImGuiWindowFlags_NoDecoration);
+        ++input.frame;
+        const auto out = host.draw(ImVec2(0, 0), ImVec2(width, 340), input, look);
+        ImGui::End();
+        ImGui::Render();
+        REQUIRE_MESSAGE(out.error.ok(), out.error.message);
+        const auto meta = std::find_if(out.widgets.begin(), out.widgets.end(), [](const auto& w) { return w.label == "ch_meta"; });
+        REQUIRE(meta != out.widgets.end());
+        if (meta->rect[2] < build) continue;
+        at_build |= meta->rect[2] == build;
+        for (const auto& text : out.clipped_text) CHECK_MESSAGE(text.find("act") == std::string::npos, text);
+    }
+    CHECK(at_build);
 }
 
 TEST_CASE("furniture: a narrow row keeps the complete value, and its track does not follow the value") {

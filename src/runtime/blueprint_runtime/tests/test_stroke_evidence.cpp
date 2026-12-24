@@ -156,6 +156,10 @@ TEST_CASE("Live Stroke Evidence selects one complete publication or an older leg
     CHECK(accepts("stroke_evidence", 3));
     CHECK(accepts("stroke_evidence", 4));
     CHECK_FALSE(accepts("stroke_evidence", 5));
+    CHECK_FALSE(accepts("pool_and_channel_detail", 3));
+    CHECK(accepts("pool_and_channel_detail", 4));
+    CHECK(accepts("pool_and_channel_detail", 5));
+    CHECK_FALSE(accepts("pool_and_channel_detail", 6));
     auto mixed = bp;
     const auto evidence_version = std::exchange(mixed.programs.back().piece->version, 2);
     CHECK_FALSE(Bindings::from(mixed));
