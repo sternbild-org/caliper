@@ -37,6 +37,27 @@ An instrument or live page has bars around its panels. Each bar has one purpose,
 - **Run bar.** It holds the state of the run, its last readings and its controls.
 - **Status bar.** It holds facts about the machine, the connection, the session, the run, the page and the agent, in short form. A click on the run opens its launch log. It holds no control of the run.
 
+In a narrow window, each item of the status bar shows whole or not at all, because a cut item can state another fact. The facts that do not change while a person works go first, and the items that ask the person to act go last. The items keep their places in the bar, and they go in this order:
+
+1. The count of the sources, or of the views on the Live page
+2. The count of the panels
+3. The workspace, or the process of the script on the Live page
+4. The renderer
+5. The device
+6. The fact that the layout is locked
+7. The address of Caliper API with the open instrument
+8. The note on what the browser page shows
+9. The measurements of a page, such as the frame rate of the Live page or the count of jobs
+10. The agent
+11. The connection
+12. The fact that the instrument has unsaved changes
+13. The run, or the session of the Live page
+14. The fact that agents run commands without a card
+15. The notice that a demo does not start or that the page is slow
+16. The code of a refused change in build mode
+
+Home has another form. Its status bar shows the newest event at the left and the facts of the machine at the right.
+
 The step of a run is the step that the script counted last, raised to the newest step of the data that the app received. The run bar, the status bar, the loading cards, Home and the run bar of the browser page show this one value. The Training Steps control of an instrument shows a different fact, which is the newest kept step of the history. In a paused or finished run, the app keeps the last value of a series with one value for each step at the step of the run, thus Training Steps shows the same step as the bars.
 
 The title of a panel and a reading in the run bar show the step of their own data. In a paused run the views of the script have a lower step than the run, because a script counts a step before it publishes the views of the step.

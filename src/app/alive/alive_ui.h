@@ -23,6 +23,7 @@ namespace caliper_alive {
 ImRect draw_status_heartbeat(const HeartbeatSnapshot& snap,
                              bool* out_clicked = nullptr,
                              bool has_launch_log = false);
+float status_heartbeat_width(const HeartbeatSnapshot& snap);
 
 // 2. Per-view freshness: tabular mono "step N" when caught up or paused, and gold
 //    "step N" + secondary " · updated K s ago" when behind the active run step.
@@ -41,11 +42,13 @@ ImRect draw_instrument_tab_item(const char* id,
 // 4. Agent presence: 1 px square-cornered status plate when kind != none, colored
 //    by activity role without decorative animation.
 ImRect draw_agent_presence(const AgentPresenceSnapshot& presence);
+float agent_presence_width(const AgentPresenceSnapshot& presence);
 
 // 5. Connection pill: 1 px square-cornered route plate showing device, backend,
 //    and route state ("Mac · Metal · local", "GB10 · CUDA · live",
 //    "GB10 · CUDA · reconnecting…", "Mac · Metal · starting").
 ImRect draw_connection_pill(const ConnectionPillModel& pill);
+float connection_pill_width(const ConnectionPillModel& pill);
 
 // 6. Launch log: single-line launch summary bar with name-only "Details" button.
 //    Reserves only the 1-line bar height; when Details is open, renders the 5-stage

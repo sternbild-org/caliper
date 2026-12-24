@@ -180,6 +180,22 @@ RolePalette connection_role_palette(ConnectionRouteState state) {
     }
 }
 
+// The sizes of a status plate with its text.
+struct PlateSizes {
+    MeasuredText text;
+    float pad_x, diamond_half, mark_slot, gap, width;
+
+    PlateSizes(std::string_view label, bool mono) {
+        const float scale = sternbild::ui_scale();
+        text = measure_text(mono ? sternbild::fonts().mono : sternbild::fonts().ui, sternbild::font_size::ui_small, label);
+        pad_x = std::round(8.0f * scale);
+        diamond_half = std::max(2.5f, std::round(3.5f * scale));
+        mark_slot = std::round(diamond_half * 2.0f);
+        gap = std::round(6.0f * scale);
+        width = std::ceil(pad_x + mark_slot + gap + text.size.x + pad_x);
+    }
+};
+
 ImRect draw_square_status_plate(const char* id_salt,
                                 std::string_view label_text,
                                 std::string_view tooltip_text,
@@ -189,15 +205,9 @@ ImRect draw_square_status_plate(const char* id_salt,
     if (!window || window->SkipItems) return ImRect();
 
     const float scale = sternbild::ui_scale();
-    ImFont* face = mono_label ? sternbild::fonts().mono : sternbild::fonts().ui;
-    const MeasuredText mt = measure_text(face, sternbild::font_size::ui_small, label_text);
-
-    const float pad_x = std::round(8.0f * scale);
-    const float diamond_half = std::max(2.5f, std::round(3.5f * scale));
-    const float mark_slot = std::round(diamond_half * 2.0f);
-    const float gap = std::round(6.0f * scale);
+    const PlateSizes sizes(label_text, mono_label);
+    const auto& [mt, pad_x, diamond_half, mark_slot, gap, width] = sizes;
     const float height = std::floor(std::max(mt.size.y + std::round(5.0f * scale), std::round(18.0f * scale)));
-    const float width = std::ceil(pad_x + mark_slot + gap + mt.size.x + pad_x);
     const float text_offset_y = std::floor((height - mt.size.y) * 0.5f);
     const float drop = std::max(0.0f, window->DC.CurrLineTextBaseOffset - text_offset_y);
 
@@ -620,6 +630,37 @@ ImRect draw_launch_details_dropdown_window(const ImVec2& pos,
 
 }  // namespace
 
+namespace {
+
+// The text of the run in the status bar and its sizes with the mark before it.
+struct HeartbeatSizes {
+    std::string text;
+    MeasuredText measured;
+    float pad_x, half, outer_half, mark_box, gap, width;
+
+    explicit HeartbeatSizes(const HeartbeatSnapshot& snap) {
+        const float scale = sternbild::ui_scale();
+        text = !snap.summary_text.empty() ? snap.summary_text : snap.run_state.empty() ? "idle" : snap.run_state;
+        measured = measure_text(sternbild::fonts().mono, sternbild::font_size::ui_small, text);
+        pad_x = std::round(4.0f * scale);
+        half = std::max(3.0f, std::round(3.5f * scale));
+        outer_half = half + std::max(2.0f, std::round(2.5f * scale));
+        mark_box = std::ceil(outer_half * 2.0f + 2.0f);
+        gap = std::round(6.0f * scale);
+        width = std::ceil(pad_x + mark_box + gap + measured.size.x + pad_x);
+    }
+};
+
+std::string_view connection_label(const ConnectionPillModel& pill) {
+    return !pill.text.empty() ? std::string_view(pill.text) : std::string_view("Host \xC2\xB7 CPU \xC2\xB7 offline");
+}
+
+}  // namespace
+
+float status_heartbeat_width(const HeartbeatSnapshot& snap) { return HeartbeatSizes(snap).width; }
+float agent_presence_width(const AgentPresenceSnapshot& presence) { return PlateSizes(presence.text, false).width; }
+float connection_pill_width(const ConnectionPillModel& pill) { return PlateSizes(connection_label(pill), false).width; }
+
 ImRect draw_status_heartbeat(const HeartbeatSnapshot& snap,
                              bool* out_clicked,
                              bool has_launch_log) {
@@ -631,19 +672,9 @@ ImRect draw_status_heartbeat(const HeartbeatSnapshot& snap,
     const bool live_active = (snap.run_state == "running" || snap.run_state == "stepping");
     const bool starting = (snap.run_state == "starting");
     const bool disconnected = (snap.run_state == "disconnected");
-    const std::string fallback = snap.run_state.empty() ? std::string("idle") : snap.run_state;
-    const std::string_view text = !snap.summary_text.empty() ? std::string_view(snap.summary_text)
-                                                             : std::string_view(fallback);
-
-    const MeasuredText mt = measure_text(sternbild::fonts().mono, sternbild::font_size::ui_small, text);
-
-    const float pad_x = std::round(4.0f * scale);
-    const float half = std::max(3.0f, std::round(3.5f * scale));
-    const float outer_half = half + std::max(2.0f, std::round(2.5f * scale));
-    const float mark_box = std::ceil(outer_half * 2.0f + 2.0f);
-    const float gap = std::round(6.0f * scale);
+    const HeartbeatSizes sizes(snap);
+    const auto& [text, mt, pad_x, half, outer_half, mark_box, gap, width] = sizes;
     const float height = std::ceil(std::max(mt.size.y + std::round(2.0f * scale), mark_box));
-    const float width = std::ceil(pad_x + mark_box + gap + mt.size.x + pad_x);
     const float text_offset_y = std::floor((height - mt.size.y) * 0.5f);
     const float drop = std::max(0.0f, window->DC.CurrLineTextBaseOffset - text_offset_y);
 
@@ -855,10 +886,8 @@ ImRect draw_agent_presence(const AgentPresenceSnapshot& presence) {
 }
 
 ImRect draw_connection_pill(const ConnectionPillModel& pill) {
-    const std::string fallback = "Host \xC2\xB7 CPU \xC2\xB7 offline";
-    const std::string_view label = !pill.text.empty() ? std::string_view(pill.text) : std::string_view(fallback);
     return draw_square_status_plate("##alive_connection_pill",
-                                    label,
+                                    connection_label(pill),
                                     pill.tooltip,
                                     connection_role_palette(pill.state),
                                     false);

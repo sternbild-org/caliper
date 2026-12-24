@@ -272,4 +272,43 @@ PageBarRequest draw_page_bar(const PageBarInput& in, BarItems& items) {
     return out;
 }
 
+void draw_status_items(const std::vector<StatusItem>& items, BarItems& drawn) {
+    ImGui::PushFont(sternbild::fonts().ui, sternbild::font_size::ui_small);
+    const float separator = sternbild::status_separator_width();
+    std::vector<float> widths;
+    std::vector<std::size_t> order;   // of the items that go, the first one first
+    float room = ImGui::GetContentRegionAvail().x + separator;
+    for (std::size_t i = 0; i < items.size(); ++i) {
+        widths.push_back(separator + (items[i].draw ? items[i].width : ImGui::CalcTextSize(items[i].text.c_str()).x));
+        room -= widths.back();
+        order.push_back(items.size() - 1 - i);
+    }
+    ImGui::PopFont();
+    std::stable_sort(order.begin(), order.end(), [&](std::size_t a, std::size_t b) { return items[a].fact < items[b].fact; });
+    std::vector<bool> shown(items.size(), true);
+    for (std::size_t i = 0; i < order.size() && room < 0.0f; ++i) {
+        shown[order[i]] = false;
+        room += widths[order[i]];
+    }
+    for (std::size_t i = 0; i < items.size(); ++i) {
+        if (!shown[i]) continue;
+        const StatusItem& item = items[i];
+        ImRect rect;
+        if (item.draw) {
+            sternbild::status_item_next();
+            rect = item.draw();
+        } else {
+            sternbild::status_item(item.text.c_str(), item.color);
+            rect = last_item();
+            if (!item.note.empty() && ImGui::BeginItemTooltip()) {
+                ImGui::PushTextWrapPos(ImGui::GetFontSize() * 35.0f);   // the width of a tooltip in the ImGui demo
+                ImGui::TextUnformatted(item.note.c_str());
+                ImGui::PopTextWrapPos();
+                ImGui::EndTooltip();
+            }
+        }
+        if (!item.name.empty()) drawn[item.name] = rect;
+    }
+}
+
 }  // namespace caliper_ui

@@ -252,3 +252,44 @@ TEST_CASE("page bar: a narrow bar has its actions in one menu, and then the grou
     CHECK_FALSE(request.group_hidden);
     CHECK(ui.drawn("page:command"));
 }
+
+TEST_CASE("status bar: each item shows whole or not at all, and the items go in the order of their facts") {
+    BarsUi ui;
+    const auto text = [](StatusFact fact, const char* shown) { return StatusItem{fact, shown, {}, shown}; };
+    StatusItem run{StatusFact::run, {}, {}, "run"};
+    run.width = 120.0f;
+    run.draw = [] {
+        ImGui::Button("Run", ImVec2(120.0f, 0.0f));
+        return ImRect(ImGui::GetItemRectMin(), ImGui::GetItemRectMax());
+    };
+    // The places in the bar are the ones of an instrument.
+    const std::vector<StatusItem> items = {
+        text(StatusFact::renderer, "METAL"), text(StatusFact::device, "Device"), text(StatusFact::address, "api 127.0.0.1:1"), run,
+        text(StatusFact::connection, "local"), text(StatusFact::workspace, "workspace"), text(StatusFact::panels, "2 panels"),
+        text(StatusFact::sources, "11 sources"), text(StatusFact::unsaved, "unsaved"), text(StatusFact::refusal, "refused")};
+    const std::vector<std::string> order = {"11 sources", "2 panels", "workspace", "METAL", "Device",
+                                            "api 127.0.0.1:1", "local", "unsaved", "run", "refused"};
+    std::size_t gone = 0;
+    for (float width = 1200.0f; width >= 20.0f; width -= 10.0f) {
+        CAPTURE(width);
+        ImGui::GetIO().DisplaySize.x = width;
+        ui.frame([&] {
+            sternbild::status_bar_begin();
+            draw_status_items(items, ui.items);
+            sternbild::status_bar_end();
+            return 0;
+        });
+        const std::size_t before = gone;
+        gone = order.size() - ui.items.size();
+        CHECK(gone >= before);
+        for (std::size_t i = 0; i < order.size(); ++i) CHECK(ui.drawn(order[i]) == (i >= gone));
+        float end = 0.0f;   // of the item before
+        for (const StatusItem& item : items) {
+            if (!ui.drawn(item.name)) continue;
+            CHECK(ui.items[item.name].Min.x > end);
+            end = ui.items[item.name].Max.x;
+        }
+        CHECK(end <= width);
+    }
+    CHECK(gone == order.size());
+}

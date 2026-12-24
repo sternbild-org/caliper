@@ -462,11 +462,9 @@ void BuilderPane::page_bar(float max_width, bool in_popup) {
     }
 }
 
-bool BuilderPane::error_status_item() const {
-    if (!build_ || !error_ || error_.code == caliper_codes::kBuilderNothing) return false;
-    sternbild::status_item(error_.code.c_str());
-    if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", error_.message.c_str());
-    return true;
+std::optional<caliper_ui::StatusItem> BuilderPane::error_status_item() const {
+    if (!build_ || !error_ || error_.code == caliper_codes::kBuilderNothing) return std::nullopt;
+    return caliper_ui::StatusItem{caliper_ui::StatusFact::refusal, error_.code, error_.message, "status:builder-error"};
 }
 
 bool BuilderPane::keys(bool escape) {

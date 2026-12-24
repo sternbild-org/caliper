@@ -1,7 +1,10 @@
 #pragma once
-// The tab row and the page bar at the top of a window. Each window that has them draws them with this code.
+// The tab row and the page bar at the top of a window, and the items of the status bar at its bottom. Each window that
+// has them draws them with this code.
 // The input is plain data: each window reads it from its own state or from the frame snapshot. The output is the one
 // request of the draw, and the caller runs it. A caller draws only the actions that it can run.
+
+#include "runtime/ui/sternbild_theme.h"
 
 #include <imgui_internal.h>
 
@@ -105,5 +108,40 @@ struct PageBarRequest {
 };
 
 PageBarRequest draw_page_bar(const PageBarInput& input, BarItems& items);
+
+// What an item of the status bar says, in the order in which the items go when the bar is narrow. The facts that do not
+// change while a person works go first. The items that ask the person to act go last.
+enum class StatusFact {
+    sources,       // or the views of the Live page
+    panels,
+    workspace,     // or the process of the script on the Live page
+    renderer,
+    device,
+    layout,        // the layout is locked, which the page bar also shows
+    address,       // of Caliper API
+    browser,       // what the browser page shows
+    measurement,   // of the page, such as the frame rate or the count of jobs
+    agent,
+    connection,
+    unsaved,
+    run,           // or the session of the Live page
+    permission,    // agents run commands without a card
+    notice,        // why something on the page does not start or is slow
+    refusal,
+};
+
+struct StatusItem {
+    StatusFact fact;
+    std::string text;
+    std::string note = {};       // its tooltip
+    std::string name = {};       // of the control or the item, as "status:builder-error", empty when nothing reads its place
+    ImU32 color = sternbild::col::secondary;
+    float width = 0.0f;          // of an item that its owner draws ...
+    std::function<ImRect()> draw = {};   // ... in place of the text
+};
+
+// Draws the items in their order in one status bar. Each item shows whole or not at all, because a cut fact can state
+// another one. The place of an item does not depend on StatusFact.
+void draw_status_items(const std::vector<StatusItem>& items, BarItems& drawn);
 
 }  // namespace caliper_ui

@@ -1,7 +1,7 @@
 #include "app/pages/page_capture.h"
 #include "app/pages/instrument_page.h"
 
-#include "app/pages/landing_screen.h"   // draw_host_status_items
+#include "app/pages/landing_screen.h"   // host_status_items
 #include "runtime/ui/sternbild_theme.h"
 #include "runtime/ui/ui_recovery.h"
 #include "runtime/instrument_host/host_services.h"
@@ -101,19 +101,15 @@ void InstrumentPage::draw_bars(const InstrumentLoader& loader, int instrument,
     // the machine is always in the same place; facts only, as there (Home is
     // in the page bar above). Like the menu bar it is a viewport side bar,
     // drawn before the dock space that fills what it leaves.
+    using caliper_ui::StatusFact;
+    std::vector<caliper_ui::StatusItem> status = host_status_items(renderer_name);
+    status.push_back({StatusFact::measurement, running == 0   ? std::string("no jobs")
+                                               : running == 1 ? std::string("1 job running")
+                                                              : std::to_string(running) + " jobs running"});
+    if (watchdog_.flagged())
+        status.push_back({StatusFact::notice, "slow: long work belongs in background jobs", {}, {}, sternbild::col::bronze});
     sternbild::status_bar_begin();
-    ::draw_host_status_items(renderer_name);
-    {
-        char jobs[48];
-        if (running == 0)
-            std::snprintf(jobs, sizeof jobs, "no jobs");
-        else
-            std::snprintf(jobs, sizeof jobs,
-                          running == 1 ? "%d job running" : "%d jobs running", running);
-        sternbild::status_item(jobs);
-        if (watchdog_.flagged())
-            sternbild::status_item("slow: long work belongs in background jobs", sternbild::col::bronze);
-    }
+    caliper_ui::draw_status_items(status, result.items);
     sternbild::status_bar_end();
 }
 

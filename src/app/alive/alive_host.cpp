@@ -35,7 +35,6 @@ namespace caliper_alive {
 
 namespace {
 
-constexpr const char* kDotSep = "\xC2\xB7";
 
 std::string to_lower_ascii(std::string_view text) {
     std::string out;
@@ -209,14 +208,6 @@ std::vector<std::string> extract_blueprint_live_sources(const caliper_builder::b
     }
     const auto& chosen = dynamic_keys.empty() ? all_keys : dynamic_keys;
     return std::vector<std::string>(chosen.begin(), chosen.end());
-}
-
-void draw_status_separator_dot() {
-    ImGui::SameLine(0.0f, sternbild::metric::gap * 0.5f);
-    ImGui::PushStyleColor(ImGuiCol_Text, sternbild::col::faint);
-    ImGui::TextUnformatted(kDotSep);
-    ImGui::PopStyleColor();
-    ImGui::SameLine(0.0f, sternbild::metric::gap * 0.5f);
 }
 
 }  // namespace
@@ -1034,35 +1025,28 @@ std::optional<PanelHeaderFreshness> AliveHost::panel_header_freshness(std::strin
     return out;
 }
 
-void AliveHost::draw_agent_status_item(std::map<std::string, ImRect>* items) {
-    if (!has_synced_ || presence_.kind == AgentActivityKind::none || presence_.text.empty()) return;
-
-    draw_status_separator_dot();
-    const ImRect bb = draw_agent_presence(presence_);
-    if (items && bb.GetWidth() > 0.0f && bb.GetHeight() > 0.0f) {
-        (*items)["alive:agent-presence"] = bb;
+std::vector<caliper_ui::StatusItem> AliveHost::status_items(bool with_agent) {
+    if (!has_synced_) return {};
+    using caliper_ui::StatusFact;
+    std::vector<caliper_ui::StatusItem> items;
+    items.push_back({StatusFact::run, {}, {}, "alive:status-heartbeat"});
+    items.back().width = status_heartbeat_width(heartbeat_snap_);
+    items.back().draw = [this] {
+        bool clicked = false;
+        const bool has_log = launch_log_.has_launch();
+        const ImRect rect = draw_status_heartbeat(heartbeat_snap_, &clicked, has_log);
+        if (clicked && has_log) launch_log_.toggle_details();
+        return rect;
+    };
+    items.push_back({StatusFact::connection, {}, {}, "alive:connection-pill"});
+    items.back().width = connection_pill_width(connection_pill_);
+    items.back().draw = [this] { return draw_connection_pill(connection_pill_); };
+    if (with_agent && presence_.kind != AgentActivityKind::none && !presence_.text.empty()) {
+        items.push_back({StatusFact::agent, {}, {}, "alive:agent-presence"});
+        items.back().width = agent_presence_width(presence_);
+        items.back().draw = [this] { return draw_agent_presence(presence_); };
     }
-}
-
-void AliveHost::draw_status_items(std::map<std::string, ImRect>* items) {
-    if (!has_synced_) return;
-
-    draw_status_separator_dot();
-    bool clicked = false;
-    const bool has_log = launch_log_.has_launch();
-    const ImRect hb_bb = draw_status_heartbeat(heartbeat_snap_, &clicked, has_log);
-    if (clicked && has_log) {
-        launch_log_.toggle_details();
-    }
-    if (items && hb_bb.GetWidth() > 0.0f && hb_bb.GetHeight() > 0.0f) {
-        (*items)["alive:status-heartbeat"] = hb_bb;
-    }
-
-    draw_status_separator_dot();
-    const ImRect pill_bb = draw_connection_pill(connection_pill_);
-    if (items && pill_bb.GetWidth() > 0.0f && pill_bb.GetHeight() > 0.0f) {
-        (*items)["alive:connection-pill"] = pill_bb;
-    }
+    return items;
 }
 
 void AliveHost::draw_launch_log_overlay(const ImRect& work_area, std::map<std::string, ImRect>* items) {
@@ -1092,12 +1076,8 @@ void set_host_build_mode(bool build_mode) {
     alive_host().set_build_mode(build_mode);
 }
 
-void draw_host_agent_status_item(std::map<std::string, ImRect>* items) {
-    alive_host().draw_agent_status_item(items);
-}
-
-void draw_host_alive_status_items(std::map<std::string, ImRect>* items) {
-    alive_host().draw_status_items(items);
+std::vector<caliper_ui::StatusItem> host_alive_status_items(bool with_agent) {
+    return alive_host().status_items(with_agent);
 }
 
 void draw_host_launch_log_overlay(const ImRect& work_area, std::map<std::string, ImRect>* items) {

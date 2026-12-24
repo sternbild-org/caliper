@@ -12,6 +12,8 @@
 #include <tuple>
 #include <vector>
 
+#include "runtime/ui/window_bars.h"
+
 #if defined(CALIPER_WITH_ALIVE) && CALIPER_WITH_ALIVE
 
 #include "app/alive/agent_presence.h"
@@ -134,8 +136,8 @@ public:
     TabMark tab_mark(std::string_view tab_id, bool is_selected) const;
     std::optional<PanelHeaderFreshness> panel_header_freshness(std::string_view panel_id) const;
 
-    void draw_status_items(std::map<std::string, ImRect>* items = nullptr);
-    void draw_agent_status_item(std::map<std::string, ImRect>* items = nullptr);
+    // The run and the connection, then the agent when `with_agent` is true, for the status bar of this frame.
+    std::vector<caliper_ui::StatusItem> status_items(bool with_agent);
     void draw_launch_log_overlay(const ImRect& work_area, std::map<std::string, ImRect>* items = nullptr);
 
 private:
@@ -196,8 +198,7 @@ private:
 AliveHost& alive_host();
 
 void set_host_build_mode(bool build_mode);
-void draw_host_agent_status_item(std::map<std::string, ImRect>* items = nullptr);
-void draw_host_alive_status_items(std::map<std::string, ImRect>* items = nullptr);
+std::vector<caliper_ui::StatusItem> host_alive_status_items(bool with_agent);
 void draw_host_launch_log_overlay(const ImRect& work_area, std::map<std::string, ImRect>* items = nullptr);
 TabMark host_tab_activity(std::string_view tab_id, bool is_selected);
 
@@ -217,8 +218,7 @@ struct TabMark {
 };
 
 inline void set_host_build_mode(bool) {}
-inline void draw_host_agent_status_item(std::map<std::string, ImRect>* = nullptr) {}
-inline void draw_host_alive_status_items(std::map<std::string, ImRect>* = nullptr) {}
+inline std::vector<caliper_ui::StatusItem> host_alive_status_items(bool) { return {}; }
 inline void draw_host_launch_log_overlay(const ImRect&, std::map<std::string, ImRect>* = nullptr) {}
 inline TabMark host_tab_activity(std::string_view tab_id, bool is_selected) {
     TabMark mark;

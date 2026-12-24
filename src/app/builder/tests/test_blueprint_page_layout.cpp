@@ -34,8 +34,8 @@
 #include <thread>
 #include <vector>
 
-// BlueprintPage::draw_bars() writes the host status bar via draw_host_status_items() (normally in landing_screen.cpp).
-void draw_host_status_items(const char*) {}
+// BlueprintPage::draw_bars() asks for the items that every page shares (normally from landing_screen.cpp).
+std::vector<caliper_ui::StatusItem> host_status_items(const char*) { return {}; }
 
 // The headless target does not draw Landing. The Live script uses its page items.
 bool LandingScreen::item_rect(const std::string&, float[4]) const {

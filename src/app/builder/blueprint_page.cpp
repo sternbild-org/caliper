@@ -29,7 +29,7 @@
 #include "runtime/loading/view_loading.h"
 #include "runtime/loading/workspace_loading.h"
 #include "app/pages/instrument_page.h"      // JobsTray
-#include "app/pages/landing_screen.h"   // draw_host_status_items
+#include "app/pages/landing_screen.h"   // host_status_items
 #include "runtime/ui/sternbild_fonts.h"
 #include "runtime/ui/control_press.h"
 #include "runtime/ui/sternbild_theme.h"
@@ -931,27 +931,22 @@ struct BlueprintPage::Impl {
             *command_key = true;
         }
         // The status bar: the machine, then the page's facts.
-        sternbild::status_bar_begin();
-        ::draw_host_status_items(renderer_name);
-        caliper_alive::draw_host_alive_status_items(&items);
-        caliper_alive::draw_host_agent_status_item(&items);
-        {
-            char text[96];
-            std::snprintf(text, sizeof text, "workspace %s", workspace.c_str());
-            sternbild::status_item(text);
-            if (has_blueprint) {
-                std::snprintf(text, sizeof text, panels == 1 ? "%zu panel" : "%zu panels", panels);
-                sternbild::status_item(text);
-                std::snprintf(text, sizeof text, sources == 1 ? "%zu source" : "%zu sources", sources);
-                sternbild::status_item(text);
-                if (layout_locked) sternbild::status_item("layout locked");
-                if (dirty) sternbild::status_item("unsaved");
-                if (building() && builder->error_status_item())
-                    items["status:builder-error"] = ImRect(ImGui::GetItemRectMin(), ImGui::GetItemRectMax());
-                if (const std::string note = browser_note(); !note.empty()) sternbild::status_item(note.c_str());
-            }
-            if (!status_note.empty()) sternbild::status_item(status_note.c_str());
+        using caliper_ui::StatusFact;
+        std::vector<caliper_ui::StatusItem> status = ::host_status_items(renderer_name);
+        for (auto& item : caliper_alive::host_alive_status_items(true)) status.push_back(std::move(item));
+        status.push_back({StatusFact::workspace, "workspace " + workspace});
+        if (has_blueprint) {
+            status.push_back({StatusFact::panels, std::to_string(panels) + (panels == 1 ? " panel" : " panels")});
+            status.push_back({StatusFact::sources, std::to_string(sources) + (sources == 1 ? " source" : " sources")});
+            if (layout_locked) status.push_back({StatusFact::layout, "layout locked"});
+            if (dirty) status.push_back({StatusFact::unsaved, "unsaved"});
+            if (building())
+                if (auto refusal = builder->error_status_item()) status.push_back(std::move(*refusal));
+            if (const std::string note = browser_note(); !note.empty()) status.push_back({StatusFact::browser, note});
         }
+        if (!status_note.empty()) status.push_back({StatusFact::notice, status_note});
+        sternbild::status_bar_begin();
+        caliper_ui::draw_status_items(status, items);
         sternbild::status_bar_end();
         // The jobs tray's strip above the status bar while it is open (and
         // the approval cards' above it), then the side chat's column at the
