@@ -1,4 +1,5 @@
 #define DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN
+#include "runtime/interface_engine/luau_checks.h"
 #include <doctest/doctest.h>
 #include "../../support/test_notice.h"
 #include <algorithm>
@@ -9,7 +10,7 @@
 TEST_CASE("graph passes piece.check with the frozen shapes and budgets") {
     namespace cp = caliper_builder::programs;
     const auto piece = interp_pieces::load("attribution_graph");
-    const auto checked = caliper_builder::check_piece_json(caliper_builder::blueprint::to_json(piece), false, nullptr);
+    const auto checked = caliper_builder::check_piece_json(caliper_ui::luau_checks(), caliper_builder::blueprint::to_json(piece), false, nullptr);
     REQUIRE_MESSAGE(checked.at("ok").get<bool>(), checked.dump(2));
     REQUIRE(piece.derive);
     REQUIRE(piece.draw);
@@ -72,7 +73,7 @@ TEST_CASE("example, output, and recovery pieces compile within their budgets") {
     for (const std::string name : {"token_strip", "logit_bars", "heat_grid"}) {
         CAPTURE(name);
         const auto piece = interp_pieces::load(name);
-        const auto checked = caliper_builder::check_piece_json(caliper_builder::blueprint::to_json(piece), false, nullptr);
+        const auto checked = caliper_builder::check_piece_json(caliper_ui::luau_checks(), caliper_builder::blueprint::to_json(piece), false, nullptr);
         REQUIRE_MESSAGE(checked.at("ok").get<bool>(), checked.dump(2));
         REQUIRE(piece.derive); REQUIRE(piece.draw);
         // Piece limits from docs/reference/piece-format.md (Derive Table Keys, Quantitative Limits):

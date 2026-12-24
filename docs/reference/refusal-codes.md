@@ -24,7 +24,7 @@ Each active prefix below groups related codes by subsystem and names its primary
 | `catalog.*` | Data Catalog Providers | `src/core/catalog/catalog.cpp` | The data catalog emits these codes for provider registration, identifier syntax, lookup, and sample errors. |
 | `chat.*` | Side Chat Startup | `src/app/builder/side_chat_agents.cpp` | Caliper App emits these codes when side chat lacks a workspace, agent, MCP binary, or HTTP API. |
 | `command.*` | Command Layer Dispatch | `src/core/commands/registry.cpp` | The command registry emits these codes for envelope, schema, permission, approval, queue, and handler failures. |
-| `conformance.*` | Agent Conformance Harness | `src/agent/sidecar/conformance/conformance_main.cpp` | The conformance harness emits these codes when a tested agent exits early or misses a deadline. |
+| `conformance.*` | Agent Conformance Harness | `tests/commands/conformance_main.cpp` | The conformance harness emits these codes when a tested agent exits early or misses a deadline. |
 | `control.*` | Interactive Controls | `src/core/session/control_edit.cpp` | The session layer and Caliper Web emit these codes for control edits, removal, lookup, and value refusals. |
 | `cursor.*` | Time Cursor Navigation | `src/core/session/cursor_commands.cpp` | The session layer emits this code when no source keeps step history for time cursor motion. |
 | `data.*` | Workspace Data Queries | `src/core/session/session_catalog.cpp` | The session layer emits these codes for workspace DuckDB SQL validation, timeout, and query failures. |
@@ -54,7 +54,7 @@ Each active prefix below groups related codes by subsystem and names its primary
 | `run.*` | Managed and Live Runs | `src/core/session/run_control.h` | The run control layer emits these codes for script attachment, parameters, actions, and managed run lifecycle refusals. |
 | `scene.*` | Scene Piece Rendering | `src/runtime/draw/scene_pieces.cpp` | The scene draw layer emits these codes when built-in library pieces reject entity inputs or stop on errors. |
 | `selection.*` | Selection Commands | `src/core/session/selection_commands.cpp` | The session layer emits this code when a selection command receives malformed or out-of-bounds item entries. |
-| `server.*` | Standalone Command Server | `src/core/session/command_server.cpp` | The standalone command server emits these codes for startup options, sockets, port conflicts, and platform limits. |
+| `server.*` | Standalone Command Server | `src/core/session/platform/command_server_posix.cpp` | The standalone command server emits these codes for startup options, sockets, port conflicts, and platform limits. |
 | `session.*` | Builder Sessions | `src/core/session/session.cpp` | The builder session emits these codes for workspace setup, file I/O, size caps, and protected settings refusals. |
 | `source.*` | Blueprint Sources | `src/core/session/blueprint_edit.cpp` | The session layer emits these codes for blueprint source creation, updates, dependency checks, and lookup refusals. |
 | `state.*` | Blueprint State Variables | `src/core/session/state_commands.cpp` | The session layer emits these codes for state variable creation, updates, removal, lookup, and value checks. |
@@ -137,7 +137,7 @@ Codes under `app.*` originate from `src/app/application/instruments.cpp`.
 | `app.launch_failed` | `src/app/application/instruments.cpp` | Caliper App fails to validate or start the requested instrument at launch. |
 | `app.launch_refused` | `src/app/application/instruments.cpp` | The instrument status prevents launch, or the previous host for this instrument still needs cleanup. |
 | `app.instrument_process_result_limit` | `src/core/stores/arrow_budget.h` | A table result exceeds the instrument service byte budget. |
-| `app.instrument_process_service` | `src/runtime/instrument_process/surface.mm` | The library requires a service that the instrument process cannot supply. |
+| `app.instrument_process_service` | `src/runtime/instrument_process/platform/surface_mac.mm` | The library requires a service that the instrument process cannot supply. |
 
 ### Blueprint Format and Validation
 
@@ -324,12 +324,12 @@ Codes under `command.*` originate from `src/core/commands/registry.cpp`.
 
 ### Agent Conformance Harness
 
-Codes under `conformance.*` originate from `src/agent/sidecar/conformance/conformance_main.cpp`.
+Codes under `conformance.*` originate from `tests/commands/conformance_main.cpp`.
 
 | Code | Source | Summary |
 |---|---|---|
-| `conformance.agent_ended` | `src/agent/sidecar/conformance/conformance_main.cpp` | The tested agent exits or stops before the conformance task completes. |
-| `conformance.timeout` | `src/agent/sidecar/conformance/conformance_main.cpp` | The tested agent does not complete the conformance task within the configured timeout. |
+| `conformance.agent_ended` | `tests/commands/conformance_main.cpp` | The tested agent exits or stops before the conformance task completes. |
+| `conformance.timeout` | `tests/commands/conformance_main.cpp` | The tested agent does not complete the conformance task within the configured timeout. |
 
 ### Interactive Controls
 
@@ -404,18 +404,18 @@ Codes under `http.*` originate from `src/agent/mcp/loopback_http.cpp`.
 | Code | Source | Summary |
 |---|---|---|
 | `http.bad_request` | `src/agent/mcp/loopback_http.cpp` | The loopback HTTP client receives an invalid port, path, method, or header argument. |
-| `http.bad_response` | `src/agent/mcp/loopback_http.cpp` | The loopback HTTP server returns a malformed status line, transfer coding, or truncated body. |
-| `http.cancelled` | `src/agent/mcp/loopback_http.cpp` | The caller cancels the active loopback HTTP request before completion. |
-| `http.connect_failed` | `src/agent/mcp/loopback_http.cpp` | The loopback HTTP client fails to create or connect a TCP socket. |
-| `http.connect_refused` | `src/agent/mcp/loopback_http.cpp` | No server accepts TCP connections on the loopback HTTP port. |
-| `http.connect_timeout` | `src/agent/mcp/loopback_http.cpp` | The TCP connection attempt to the loopback HTTP server exceeds the timeout. |
-| `http.io_error` | `src/agent/mcp/loopback_http.cpp` | The loopback HTTP socket encounters a poll, read, write, or peer reset error. |
-| `http.read_timeout` | `src/agent/mcp/loopback_http.cpp` | The loopback HTTP response stalls past the read watchdog timeout. |
-| `http.redirect` | `src/agent/mcp/loopback_http.cpp` | The loopback HTTP server returns a 3xx redirect that the client refuses to follow. |
+| `http.bad_response` | `src/agent/mcp/platform/transport_posix.cpp` | The loopback HTTP server returns a malformed status line, transfer coding, or truncated body. |
+| `http.cancelled` | `src/agent/mcp/platform/transport_posix.cpp` | The caller cancels the active loopback HTTP request before completion. |
+| `http.connect_failed` | `src/agent/mcp/platform/transport_posix.cpp` | The loopback HTTP client fails to create or connect a TCP socket. |
+| `http.connect_refused` | `src/agent/mcp/platform/transport_posix.cpp` | No server accepts TCP connections on the loopback HTTP port. |
+| `http.connect_timeout` | `src/agent/mcp/platform/transport_posix.cpp` | The TCP connection attempt to the loopback HTTP server exceeds the timeout. |
+| `http.io_error` | `src/agent/mcp/platform/transport_posix.cpp` | The loopback HTTP socket encounters a poll, read, write, or peer reset error. |
+| `http.read_timeout` | `src/agent/mcp/platform/transport_posix.cpp` | The loopback HTTP response stalls past the read watchdog timeout. |
+| `http.redirect` | `src/agent/mcp/platform/transport_posix.cpp` | The loopback HTTP server returns a 3xx redirect that the client refuses to follow. |
 | `http.refused_host` | `src/agent/mcp/loopback_http.cpp` | The caller asks the loopback HTTP client to connect to a host outside `127.0.0.1`. |
-| `http.timeout` | `src/agent/mcp/loopback_http.cpp` | The total loopback HTTP request deadline elapses before the response finishes. |
-| `http.too_large` | `src/agent/mcp/loopback_http.cpp` | The loopback HTTP response headers or body exceed configured size limits. |
-| `http.unsupported` | `src/agent/mcp/loopback_http.cpp` | This platform build omits the loopback HTTP client implementation. |
+| `http.timeout` | `src/agent/mcp/platform/transport_posix.cpp` | The total loopback HTTP request deadline elapses before the response finishes. |
+| `http.too_large` | `src/agent/mcp/platform/transport_posix.cpp` | The loopback HTTP response headers or body exceed configured size limits. |
+| `http.unsupported` | `src/agent/mcp/platform/transport_win.cpp` | This platform build omits the loopback HTTP client implementation. |
 
 ### Workspace Instruments
 
@@ -500,7 +500,7 @@ Codes under `keystore.*` originate from `src/agent/sidecar/key_store.cpp`.
 | `keystore.failed` | `src/agent/sidecar/key_store.cpp` | The OS keychain or key helper fails to store, read, or delete a secret. |
 | `keystore.no_key_needed` | `src/agent/sidecar/key_store.cpp` | The selected local provider preset requires no API key. |
 | `keystore.not_found` | `src/agent/sidecar/key_store.cpp` | The key store holds no API key for the requested model provider. |
-| `keystore.unsupported` | `src/agent/sidecar/key_store.cpp` | The system has no credential store that Caliper supports, or on Linux no libsecret or Secret Service answers. |
+| `keystore.unsupported` | `src/agent/sidecar/platform/store_unsupported.cpp` | The system has no credential store that Caliper supports, or on Linux no libsecret or Secret Service answers. |
 
 ### Blueprint Layout Editing
 
@@ -615,7 +615,7 @@ Codes under `permissions.*` originate from `src/core/commands/permissions.cpp`.
 | Code | Source | Summary |
 |---|---|---|
 | `permissions.changed` | `src/core/session/session_permissions.cpp` | A window action names a permission rule or a notice line that is no longer in force. |
-| `permissions.lock_failed` | `src/core/commands/permissions.cpp` | The permissions store fails to acquire the lock on the agent permissions file. |
+| `permissions.lock_failed` | `src/core/commands/platform/command_files_posix.cpp` | The permissions store fails to acquire the lock on the agent permissions file. |
 | `permissions.no_principal` | `src/core/session/session_permissions.cpp` | A permission mode change names a principal outside side chat and Caliper MCP. |
 | `permissions.no_rule` | `src/core/session/session_permissions.cpp` | The approval request cannot form a reusable permission rule and requires a per-card decision. |
 | `permissions.read_failed` | `src/core/session/session_permissions.cpp` | The session layer fails to read the persisted agent permissions file before an update. |
@@ -696,9 +696,9 @@ Codes under `process.*` originate from `src/core/platform/subprocess.cpp`.
 | Code | Source | Summary |
 |---|---|---|
 | `process.bad_argument` | `src/core/platform/subprocess.cpp` | Subprocess launch receives an empty argument list, invalid environment entry, or bad option. |
-| `process.not_found` | `src/core/platform/subprocess.cpp` | The subprocess runner finds no requested executable on disk or on `PATH`. |
-| `process.spawn_failed` | `src/core/platform/subprocess.cpp` | The OS fails to create pipes or spawn the child process. |
-| `process.unsupported` | `src/core/platform/subprocess.cpp` | This platform build omits subprocess launch or pipe support. |
+| `process.not_found` | `src/core/platform/subprocess_posix.cpp` | The subprocess runner finds no requested executable on disk or on `PATH`. |
+| `process.spawn_failed` | `src/core/platform/subprocess_posix.cpp` | The OS fails to create pipes or spawn the child process. |
+| `process.unsupported` | `src/core/platform/subprocess_win.cpp` | This platform build omits subprocess launch or pipe support. |
 
 ### GPU Programs
 
@@ -846,16 +846,16 @@ Codes under `selection.*` originate from `src/core/session/selection_commands.cp
 
 ### Standalone Command Server
 
-Codes under `server.*` originate from `src/core/session/command_server.cpp`.
+Codes under `server.*` originate from `src/core/session/platform/command_server_posix.cpp`.
 
 | Code | Source | Summary |
 |---|---|---|
-| `server.bad_origin` | `src/core/session/command_server.cpp` | The standalone command server receives an invalid default origin at setup. |
-| `server.io` | `src/core/session/command_server.cpp` | The standalone command server fails to create the wake pipe, socket, or `api.json` file. |
-| `server.no_token` | `src/core/session/command_server.cpp` | The standalone command server refuses to start without an authentication token. |
-| `server.port_taken` | `src/core/session/command_server.cpp` | The standalone command server fails to bind because another process uses the loopback port. |
-| `server.started` | `src/core/session/command_server.cpp` | The caller tries to start a standalone command server that already runs. |
-| `server.unsupported` | `src/core/session/command_server.cpp` | This platform build omits the standalone command server implementation. |
+| `server.bad_origin` | `src/core/session/platform/command_server_posix.cpp` | The standalone command server receives an invalid default origin at setup. |
+| `server.io` | `src/core/session/platform/command_server_posix.cpp` | The standalone command server fails to create the wake pipe, socket, or `api.json` file. |
+| `server.no_token` | `src/core/session/platform/command_server_posix.cpp` | The standalone command server refuses to start without an authentication token. |
+| `server.port_taken` | `src/core/session/platform/command_server_posix.cpp` | The standalone command server fails to bind because another process uses the loopback port. |
+| `server.started` | `src/core/session/platform/command_server_posix.cpp` | The caller tries to start a standalone command server that already runs. |
+| `server.unsupported` | `src/core/session/platform/command_server_win.cpp` | This platform build omits the standalone command server implementation. |
 
 ### Builder Sessions
 

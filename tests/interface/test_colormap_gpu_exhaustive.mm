@@ -21,7 +21,7 @@
 #include "compute/gfx/metal_backend.h"
 #include "gpu/shaders/generated/programs_metal.h"
 #include "../support/shaders/colormap_cases.h"
-#include "runtime/tensor_bridge/tensor_bridge.h"
+#include "gpu/colormaps/colormap_ref.h"
 
 #import <Metal/Metal.h>
 

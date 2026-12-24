@@ -73,7 +73,7 @@
 //                        cards 0 fails at once if any card waits
 //   click <item> [fx fy] a click on a named rectangle such as "page:home",
 //                        "page:detach" on the live page, a control on the blueprint page
-//                        (BlueprintPage::item_rect: "page:browser", "page:run-again") or of the
+//                        (BlueprintPage::item_rect: "page:browser", "page:run") or of the
 //                        builder pane (BuilderPane::item_rect:
 //                        "source:table:metrics", "run:12" (a run of
 //                        metrics in Sources), "runs:all" (its Show all),
@@ -104,7 +104,7 @@
 //                        above 1 is points from the item's left or top edge,
 //                        so that a drag of n points moves one point a frame)
 //   release [item fx fy] lets go of a held drag, optionally at a new point
-//   pen ready            waits for a live Digit Canvas replay
+//   pen ready            waits for a live Digit Canvas replay without a cover
 //   pen live|finished|scrub|off
 //                        labels a display interval for Metal readback
 //   selection <path>     writes the page's selection as JSON to <path>
@@ -324,10 +324,10 @@ public:
     }
     void shot_failed(const std::string& why) { error_ = "shot failed: " + why; }
 
-    enum class MnistLaunch { initial, again };
+    enum class MnistLaunch { open, run };
     bool take_mnist_launch(MnistLaunch action) {
         // A named press reaches the launch callback without a mouse release.
-        const auto name = action == MnistLaunch::initial ? "demo-launch:mnist" : "page:run-again";
+        const auto name = action == MnistLaunch::open ? "demo-launch:mnist" : "page:run";
         if (press_.take_accepted(name)) return true;
         if (!mnist_click_ || mnist_click_->action != action || !mnist_click_->release_event ||
             !ImGui::GetIO().MouseReleased[ImGuiMouseButton_Left]) return false;
@@ -442,13 +442,11 @@ public:
             }
         }
         if (s.verb == "pen" && s.arg == "ready") {
+            // The page names the pad only when no cover lies over the instrument.
             const auto* runtime = page.stroke_runtime();
-            if (runtime && runtime->stroke_frame("draw_pad")) {
-                const auto pad = runtime->ui_panel_output("draw_pad");
-                draw_.pad_ready = pad && std::any_of(pad->widgets.begin(), pad->widgets.end(), [](const auto& widget) {
-                    return widget.kind == "canvas" && widget.label == "digit_pad";
-                });
-            }
+            float pad[4];
+            draw_.pad_ready = runtime && runtime->stroke_frame("draw_pad") &&
+                              page.item_rect("ui:draw_pad:digit_pad", pad);
         }
         if (s.verb == "catalog") {
             // A live page can open before the first source publication.
@@ -806,8 +804,8 @@ public:
             io.AddMouseButtonEvent(0, true);
             mnist_click_.reset();
             if (ctx.InputEventsNextEventId != event) {
-                if (page_ == "landing" && name == "demo-launch:mnist") mnist_click_ = MnistClick{MnistLaunch::initial};
-                if (page_ == "blueprint" && name == "page:run-again") mnist_click_ = MnistClick{MnistLaunch::again};
+                if (page_ == "landing" && name == "demo-launch:mnist") mnist_click_ = MnistClick{MnistLaunch::open};
+                if (page_ == "blueprint" && name == "page:run") mnist_click_ = MnistClick{MnistLaunch::run};
             }
             mouse_down_ = true;
             return record_edge(before_press, true);

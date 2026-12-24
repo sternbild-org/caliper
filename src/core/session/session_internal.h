@@ -194,6 +194,10 @@ struct ShownDocument {
 };
 
 struct Session::Impl {
+    explicit Impl(LuauChecks provider_checks) : checks(provider_checks) {}
+    // The function references remain valid across asynchronous command work.
+    const LuauChecks checks;
+
     // Declared first, so that it outlives the journal that feeds it.
     std::shared_ptr<EventRing> events;
     std::atomic<RunControl*> run_control{nullptr};
@@ -207,7 +211,19 @@ struct Session::Impl {
     std::atomic<bool> hosts_dirty{false};
     std::string workspace;
     std::string workspace_generation;
-    std::atomic<Session::PageRunTransition> page_run_transition{Session::PageRunTransition::none};
+    // What set_page_run_transition() gave, and the runner's last list, under page_run_mutex. A read never waits on the
+    // runner, thus while a start holds its lock the last list stands.
+    std::mutex page_run_mutex;
+    Session::PageRunTransition page_run_transition = Session::PageRunTransition::none;
+    std::string page_run_failure;
+    std::vector<RunEntry> page_run_entries;
+    // The state of the run that the app's page waits for, as its loading surfaces read it, and for a failed run the
+    // reason that each reader may have. `requested` marks a run that a press asked for and that the app did not attach to.
+    struct PageRun {
+        std::string state, failure;
+        bool requested = false;
+    };
+    PageRun page_run(const RunState& attached_run);
     SessionOptions options;
     std::unique_ptr<caliper_workspace::WorkspaceLock> checkpoint_owner;
     std::unique_ptr<LoaderStore> store;

@@ -5,6 +5,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+from _platform import has_cuda_slots
 
 
 _BLOCK_TRANSFORMER_LENS = """
@@ -255,7 +256,7 @@ def _run_cuda_mnist(case):
 def managed_cuda_mnist(tmp_path, request):
     import torch
 
-    if sys.platform != "linux" or not torch.cuda.is_available():
+    if not has_cuda_slots or not torch.cuda.is_available():
         pytest.skip("requires Linux CUDA")
 
     from caliper.examples import mnist

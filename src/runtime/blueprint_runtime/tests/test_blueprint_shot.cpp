@@ -1,90 +1,7 @@
 // caliper-blueprint-shot as a process: a workspace with a Parquet file and a
 // safetensors file, the dashboard of dashboard.blueprint.toml built through
 // commands and saved as an instrument, then drawn by the harness into a PNG.
-#include <stb_image.h>
-
-#include "runtime/blueprint_runtime/blueprint_prepare.h"
-#include "runtime/ui/sternbild_theme.h"
-
-#include "runtime/blueprint_runtime/tests/blueprint_test_canvas.h"
-#include "runtime/blueprint_runtime/tests/blueprint_test_workspace.h"
-
-#include <core/platform/subprocess.h>
-#include <compute/programs/pieces.h>
-#include <core/session/piece_commands.h>
-
-#include <doctest/doctest.h>
-
-#include <cstdlib>
-#include <filesystem>
-#include <fstream>
-
-using namespace caliper_host;
-using namespace blueprint_test;
-using nlohmann::json;
-
-namespace {
-
-caliper_builder::acp::RunResult run_shot(const std::vector<std::string>& args) {
-    caliper_builder::acp::SpawnOptions o;
-    o.argv = {CALIPER_BLUEPRINT_SHOT_EXE};
-    o.argv.insert(o.argv.end(), args.begin(), args.end());
-    caliper_builder::acp::RunLimits lim;
-    lim.timeout_ms = -1;   // run_process waits for the child to exit.
-    return caliper_builder::acp::run_process(o, lim);
-}
-
-Image load(const std::string& path) {
-    Image img;
-    int ch = 0;
-    unsigned char* px = stbi_load(path.c_str(), &img.w, &img.h, &ch, 4);
-    REQUIRE_MESSAGE(px, path);
-    img.px.assign(px, px + (size_t)img.w * img.h * 4);
-    stbi_image_free(px);
-    return img;
-}
-
-void write_text_file(const fs::path& path, const std::string& content) {
-    fs::create_directories(path.parent_path());
-    std::ofstream out(path, std::ios::binary | std::ios::trunc);
-    REQUIRE_MESSAGE(out.good(), path.string());
-    out << content;
-}
-
-std::string find_caliper_exe() {
-    std::error_code ec;
-    if (const char* env = std::getenv("CALIPER_TEST_CALIPER_EXE"); env && *env) {
-        if (fs::is_regular_file(env, ec)) return env;
-    }
-    fs::path dir = fs::path(CALIPER_BLUEPRINT_SHOT_EXE).parent_path();
-    const char* exe_name =
-#ifdef _WIN32
-        "caliper.exe";
-#else
-        "caliper";
-#endif
-    while (!dir.empty()) {
-        const fs::path candidate = dir / exe_name;
-        if (fs::is_regular_file(candidate, ec)) return candidate.string();
-        if (dir == dir.root_path()) break;
-        dir = dir.parent_path();
-    }
-    return {};
-}
-
-caliper_builder::acp::RunResult run_caliper_shot(const std::string& caliper_exe, const std::vector<std::string>& args,
-                                                 const std::string& data_dir) {
-    caliper_builder::acp::SpawnOptions o;
-    o.argv = {caliper_exe};
-    o.argv.insert(o.argv.end(), args.begin(), args.end());
-    o.env_remove = {"CALIPER_WORKSPACE"};
-    o.env = {{"CALIPER_DATA_DIR", data_dir}, {"CALIPER_AGENT_OFFLINE", "1"}};
-    caliper_builder::acp::RunLimits lim;
-    lim.timeout_ms = -1;   // run_process waits for the child to exit.
-    return caliper_builder::acp::run_process(o, lim);
-}
-
-}  // namespace
+#include "runtime/blueprint_runtime/tests/blueprint_shot_support.h"
 
 TEST_CASE("caliper-blueprint-shot: the command line's refusals") {
     auto r = run_shot({});
@@ -197,7 +114,7 @@ TEST_CASE("caliper-blueprint-shot and caliper shot render workspace UI pieces wi
         "panel = \"badge\"\n";
 
     {
-        auto opened = caliper_builder::Session::open(ws.string());
+        auto opened = caliper_builder::Session::open(caliper_ui::luau_checks(), ws.string());
         REQUIRE_MESSAGE(opened.error.ok(), opened.error.message);
         auto& s = *opened.session;
         ok(s, "blueprint.new");
@@ -334,86 +251,5 @@ TEST_CASE("caliper-blueprint-shot renders signal_gain_explorer, mnist_dashboard 
     CHECK(gt_img.count(bright).n > 0);
 }
 
-#if defined(__APPLE__)
-TEST_CASE("caliper-blueprint-shot renders UI piece GPU scene.begin + scene.points + overlay") {
-    if (!canvas()) return;
-    const std::string root = fresh_dir("shot-ui-scene-view");
-    const fs::path ws = fs::path(root) / "workspace";
-    fs::create_directories(ws);
-
-    constexpr const char* kPieceToml =
-        "name = \"shot_gpu_scene\"\n"
-        "version = 1\n"
-        "description = \"UI piece with GPU scene.begin viewport.\"\n"
-        "\n"
-        "[ui]\n"
-        "frame_ms = 4.0\n";
-    constexpr const char* kPieceLuau =
-        "--!strict\n"
-        "local function draw(_ctx: UiContext): ()\n"
-        "    if scene.begin(\"vp\", 320, 320, { center_x = 0.0, center_y = 0.0, half_height = 1.0, y_down = false, interactive = false }) then\n"
-        "        scene.points(\"dots\", {\n"
-        "            xs = { 0.0 },\n"
-        "            ys = { 0.0 },\n"
-        "            color = theme.rgba(240, 30, 30, 255),\n"
-        "            size = 44.0,\n"
-        "        })\n"
-        "        local px, py = scene.world_to_pixels(0.5, 0.5)\n"
-        "        scene.draw_circle_filled(px, py, 16.0, theme.rgba(30, 230, 70, 255))\n"
-        "        scene.finish()\n"
-        "    end\n"
-        "end\n"
-        "return { draw = draw }\n";
-
-    write_text_file(ws / "pieces" / "shot_gpu_scene" / "1" / "piece.toml", kPieceToml);
-    write_text_file(ws / "pieces" / "shot_gpu_scene" / "1" / "ui.luau", kPieceLuau);
-
-    const caliper_builder::FoundPiece found = caliper_builder::find_piece(
-        caliper_builder::PieceLibrary::builtin(), ws.string(), caliper_builder::blueprint::Blueprint{},
-        caliper_builder::blueprint::PieceFrom::workspace, "shot_gpu_scene", 1);
-    REQUIRE_MESSAGE(found.error.ok(), found.error.code << ": " << found.error.message);
-    const std::string hash = caliper_builder::programs::piece_hash(found.piece);
-
-    const std::string bp_toml =
-        "caliper_blueprint = 4\n"
-        "\n"
-        "[instrument]\n"
-        "title = \"UI Scene Shot\"\n"
-        "\n"
-        "[[panel]]\n"
-        "id = \"main\"\n"
-        "primitive = \"ui\"\n"
-        "title = \"GPU View\"\n"
-        "\n"
-        "[[program]]\n"
-        "id = \"gpu_ui\"\n"
-        "title = \"GPU View\"\n"
-        "piece = { name = \"shot_gpu_scene\", version = 1, from = \"workspace\", hash = \"" +
-        hash +
-        "\" }\n"
-        "panel = \"main\"\n"
-        "\n"
-        "[layout]\n"
-        "panel = \"main\"\n";
-
-    const fs::path bp_file = ws / "ui_scene.blueprint.toml";
-    write_text_file(bp_file, bp_toml);
-
-    const std::string out_png = root + "/ui-scene.png";
-    const auto r = run_shot({"--blueprint", bp_file.string(), "--size", "480x420", "--frames", "2", "--out", out_png});
-    INFO(r.err);
-    REQUIRE(r.status.success());
-
-    const Image img = load(out_png);
-    CHECK(img.w == 480);
-    CHECK(img.h == 420);
-    CHECK(img.count(near(sternbild::col::status_error, 4)).n == 0);
-    // The point and overlay specify these opaque colors in kPieceLuau.
-    const auto red = img.count(near(IM_COL32(240, 30, 30, 255), 0));
-    const auto green = img.count(near(IM_COL32(30, 230, 70, 255), 0));
-    CHECK(red.n > 0);
-    CHECK(green.n > 0);
-}
-#endif
 
 }  // TEST_SUITE("gpu")

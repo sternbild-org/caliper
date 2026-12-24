@@ -29,7 +29,7 @@ double number_member(const json& object, const char* key, double fallback) {
 
 // camera.save: writes the view into the panel's saved views, replacing a view
 // of the same name in place or appending it.
-BlueprintEdit camera_save(const blueprint::Blueprint& s, const json& args, const blueprint::SourceResolver& resolver) {
+BlueprintEdit camera_save(const LuauChecks& checks, const blueprint::Blueprint& s, const json& args, const blueprint::SourceResolver& resolver) {
     const auto pit = args.find("panel");
     const std::string id = pit != args.end() && pit->is_string() ? pit->get<std::string>() : std::string();
     const auto nit = args.find("name");
@@ -73,7 +73,7 @@ BlueprintEdit camera_save(const blueprint::Blueprint& s, const json& args, const
     if (!replaced) panel->options.views.push_back(std::move(view));
 
     BlueprintEdit out;
-    blueprint::ValidationReport report = blueprint::validate(next, resolver);
+    blueprint::ValidationReport report = blueprint::validate(checks, next, resolver);
     if (Error err = first_blueprint_error(report.diagnostics)) {
         out.error = std::move(err);
         return out;
@@ -89,9 +89,9 @@ BlueprintEdit camera_save(const blueprint::Blueprint& s, const json& args, const
 
 // Runs camera.save on a copy of the blueprint; any other name answers
 // command.not_implemented.
-BlueprintEdit apply_camera_edit(const blueprint::Blueprint& blueprint, std::string_view name, const nlohmann::json& args,
+BlueprintEdit apply_camera_edit(const LuauChecks& checks, const blueprint::Blueprint& blueprint, std::string_view name, const nlohmann::json& args,
                           const blueprint::SourceResolver& resolver) {
-    if (name == "camera.save") return camera_save(blueprint, args, resolver);
+    if (name == "camera.save") return camera_save(checks, blueprint, args, resolver);
     return refuse_with(not_implemented(name));
 }
 

@@ -1,5 +1,6 @@
 // The blueprint tests of kept steps, the window step and the transport control
 // (design/instrument-interface.md, Time Transport).
+#include "support/builder/format_checks.h"
 #include <doctest/doctest.h>
 
 #include <core/blueprint/format.h>
@@ -13,7 +14,7 @@ namespace {
 
 const char* kHead = "caliper_blueprint = 4\n";
 
-cs::ValidationReport check(const std::string& body) { return cs::check_toml(std::string(kHead) + body, fixture_resolver()); }
+cs::ValidationReport check(const std::string& body) { return cs::check_toml(caliper_test::format_checks, std::string(kHead) + body, fixture_resolver()); }
 
 const std::string kLive = "[[source]]\nid = \"act\"\ncatalog = \"live:attn.weights\"\n";
 

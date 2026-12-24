@@ -10,6 +10,7 @@ import sys
 import threading
 
 import pytest
+from _platform import posix_processes
 
 from caliper import _controls, _wire as w
 
@@ -329,7 +330,7 @@ async def gil_probe_viewer(url):
         await gil_probe(ws)
 
 
-@pytest.mark.skipif(os.name != "posix", reason="The GIL probe uses POSIX waitpid.")
+@pytest.mark.skipif(not posix_processes, reason="The GIL probe uses POSIX waitpid.")
 @pytest.mark.parametrize("upstream", [False, True], ids=["direct-viewer", "hub"])
 def test_native_heartbeats_do_not_need_the_gil(upstream):
     nio = nio_module.Server(-1 if upstream else 0, "t" * 32, "c" * 32, json.dumps(IDENTITY), "{}", [], 4, 16,

@@ -46,12 +46,12 @@ The live page of Caliper App has four parts.
 
 | Part | Shows |
 |---|---|
-| Bar | **Home**, **Detach**, the script name and its state |
+| Page bar | **Home**, **Detach** and the script name |
 | Run bar | For a stream only: run state, Pause or Resume, Step, parameters and actions |
 | Views | One window for each view on a grid |
-| Status bar | Backend and GPU, pid of the script, number of views, frame rate, and session timing |
+| Status bar | Backend and GPU, state of the session, pid of the script, number of views, frame rate, and session timing |
 
-The state in the bar is a filled, breathing diamond and `live` while the script runs. It is `waiting for the session to start` before that, and an outlined diamond and `SESSION ENDED` after the script stops. The grid fills the page and lays itself out again when the page narrows. The layout of the windows that you move, resize or dock is kept in `imgui.ini`.
+The state in the status bar is a filled, breathing diamond and `live` while the script runs. It is `waiting for the session to start` before that, and an outlined diamond and `SESSION ENDED` after the script stops. The grid fills the page and lays itself out again when the page narrows. The layout of the windows that you move, resize or dock is kept in `imgui.ini`.
 
 For a named script, the window title is `Caliper App - <script> (pid <pid>)`. A stream can supply a session name or address in place of the script name. The app adds ` - session ended` after the script stops. The page draws at up to 60 fps, as Caliper Viewer does, for each display refresh rate. Activity on the landing screen logs `attached`, `session ended` and `detached` with the script and its pid. It logs `attach failed` with the reason when a session refuses the app, because one more viewer holds it, it closed, or the renderer is not Metal.
 
@@ -168,7 +168,7 @@ When the script gives details for the space, such as a few fields of each select
 
 ## Session End
 
-The viewer keeps its last frames on the screen when the script stops. In Caliper Viewer, the title gets "session ended", and the status window shows "SESSION ENDED" until you detach or close it. Caliper App shows `SESSION ENDED` in the bar of its live page, `session ended` in its status bar and title, and a `session ended` row in Activity. With shared memory, a killed script, with SIGKILL or a crash, looks the same in the viewer and in the app. A network stream that loses its script without a stated end keeps its last frames and waits for the script.
+The viewer keeps its last frames on the screen when the script stops. In Caliper Viewer, the title gets "session ended", and the status window shows "SESSION ENDED" until you detach or close it. Caliper App shows `SESSION ENDED` in the status bar of its live page, `session ended` in its title, and a `session ended` row in Activity. With shared memory, a killed script, with SIGKILL or a crash, looks the same in the viewer and in the app. A network stream that loses its script without a stated end keeps its last frames and waits for the script.
 
 The app stays attached to the ended session on any page until you detach or attach a different session. Then the landing command bar shows an outlined diamond and `SESSION ENDED` beside the script. The `live:` sources of the session keep their last data, and thus a blueprint over them shows the last values of the run.
 

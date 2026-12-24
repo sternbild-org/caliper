@@ -104,6 +104,7 @@ json frame_json(const PageFrame& f, PageAudience audience) {
               {"run_state", f.run_state ? run_state_snapshot_json(*f.run_state, audience) : json()},
               {"progress", f.progress},
               {"load", {{"state", f.load_state},
+                        {"reason", f.load_reason},
                         {"shaders", f.load_shaders ? json::array({f.load_shaders->done, f.load_shaders->total}) : json()}}},
               {"notices", std::move(notices)}};
     if (!f.shown.empty()) {
@@ -241,6 +242,8 @@ bool frame_from(Reader& r, const json& o, const std::string& path, PageFrame* f)
     f->progress = *progress;
     const json* load = r.object(o, "load", path);
     if (!load || !r.str(*load, "state", path + ".load", &f->load_state)) return false;
+    // A frame of an earlier app has no reason.
+    if (load->contains("reason") && !r.str(*load, "reason", path + ".load", &f->load_reason)) return false;
     const json* shaders = r.field(*load, "shaders", path + ".load");
     if (!shaders) return false;
     if (!shaders->is_null()) {

@@ -820,7 +820,7 @@ def stock_session(args, work: Path, captures: Path):
     ui = "; ".join([
         "patience event", *setup, "setup dismiss",
         "press section:demos", "press demo:mnist", "press demo-launch:mnist",
-        "page blueprint", "tab class_separation", f"wait-file {work / 'started'}", "cards 0",
+        "page blueprint", "tab class_separation", "press page:run", f"wait-file {work / 'started'}", "cards 0",
         f"wait-file {work / 'finished'}", f"wait-file {work / 'end'}", "quit",
     ])
     env.update(CALIPER_AGENT_OFFLINE="1", CALIPER_HIDDEN="1", CALIPER_TEST_NO_WINDOW="1",

@@ -264,7 +264,7 @@ def check_panels(api, native, tab, labels, step):
 
 
 def drive(api, native, workspace, spec, labels, captures, device):
-    print("In Caliper, open Demos, select MNIST, and click Launch.", flush=True)
+    print("In Caliper, open Demos, select MNIST, and click Launch. Then click Run in the page bar.", flush=True)
     native.wait(("viewer.draw", "class_separation"))
     print("Waiting for the managed MNIST run to finish training.", flush=True)
     run = finished_run(api, workspace, spec, device)

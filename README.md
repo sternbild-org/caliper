@@ -124,7 +124,7 @@ Use Caliper App and Caliper CLI from a build of current `main` for these demos.
 
 ### MNIST
 
-On Home, select **Demos**, then select **MNIST**. With the private Python environment, select **Install Examples** if it appears and wait for setup to finish. Select **Launch** in the Inspector. Caliper App opens Class Separation in the demo workspace and starts the unchanged bundled script. If the app reopens the demo at startup, select **Launch** on Home to start a run. After the run finishes, select **Run Again** in the instrument header to start a new run.
+On Home, select **Demos**, then select **MNIST**. With the private Python environment, select **Install Examples** if it appears and wait for setup to finish. Select **Launch** in the Inspector. Caliper App opens Class Separation in the demo workspace, and no run starts. Select **Run** in the page bar to start the unchanged bundled script. After the run finishes, the same control shows **Run Again** and starts a new run.
 
 For a source build, use a Python environment with Caliper Py from current `main` and the `caliper[examples]` dependencies. Set `CALIPER_RUN_PYTHON` to that interpreter when you start Caliper App from the repository root. See [Caliper Py Extensions and Caliper Viewer](docs/development/setup-and-build.md#caliper-py-extensions-and-caliper-viewer).
 

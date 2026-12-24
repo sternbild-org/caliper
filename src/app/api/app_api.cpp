@@ -19,23 +19,9 @@
 #include <iostream>
 #include <string>
 #include <vector>
-#ifdef _WIN32
-#include <process.h>   // _getpid
-#else
-#include <unistd.h>    // getpid
-#endif
+#include "protocol/platform/process.h"
 
 namespace caliper_host {
-
-bool api_wanted(const CommandLine& cl) {
-    if (cl.api) return true;
-#ifdef _WIN32
-    return false;   // CALIPER_API is ignored on Windows (cli.h, windows_unavailable)
-#else
-    const char* v = std::getenv(caliper_env::kApi);
-    return v && std::strcmp(v, "1") == 0;
-#endif
-}
 
 namespace {
 
@@ -135,11 +121,7 @@ bool AppApi::start(const CommandLine& cl, const std::string& capture_unavailable
 }
 
 std::string AppApi::file_json(const std::string& token) const {
-#ifdef _WIN32
-    const long pid = (long)_getpid();
-#else
-    const long pid = (long)getpid();
-#endif
+    const long pid = caliper::platform::process_id();
     caliper_net::Json j = caliper_net::Json::object();
     j.set("version", 1);
     if (token == server_->mcp_token()) j.set("mcp_connection", true);
@@ -157,11 +139,7 @@ std::string AppApi::issue_agent_file(std::string* why, const std::string& client
         if (why) *why = std::string(caliper_names::kProductHttpApiTitle) + " is not running";
         return {};
     }
-#ifdef _WIN32
-    const long pid = (long)_getpid();
-#else
-    const long pid = (long)getpid();
-#endif
+    const long pid = caliper::platform::process_id();
     AgentFile f;
     f.token = server_->issue_token("agent", client);
     if (f.token.empty()) {

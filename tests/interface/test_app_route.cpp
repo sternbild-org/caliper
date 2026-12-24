@@ -17,7 +17,7 @@
 #include "parquet_writer.h"
 #include "../support/api_start.h"
 #include "../support/app_renderer.h"
-#include "../support/test_proc.h"
+#include "../support/platform/test_proc_posix.h"
 #include "../support/test_temp.h"
 #include "../support/test_wait.h"
 

@@ -649,11 +649,9 @@ def drive(a) -> dict:
             raise Fail(f"bundled original {bp_rel} changed on disk after refused overwrite")
         report["original_overwrite_refused"] = refused_code
 
-        # Stop any run that demo-launch:mnist started before closing the install session cleanly.
-        for rid, info in mcp.runs().items():
-            if info.get("state") not in ("exited", "failed"):
-                approve(approvals, "approve run.stop mcp")
-                mcp.call("run_stop", {"run": rid}, allow_error=True)
+        # The launch of the demo starts no run, thus the install session closes with none.
+        if runs := mcp.runs():
+            raise Fail(f"the launch of the demo started a run: {runs}")
         mcp.close()
         mcp = None
         report["install_exit"] = install_app.close()

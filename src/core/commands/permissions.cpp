@@ -7,7 +7,6 @@
 
 #include <algorithm>
 #include <atomic>
-#include <cerrno>
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
@@ -16,15 +15,8 @@
 #include <system_error>
 #include <unordered_set>
 
-#ifdef _WIN32
-#include <process.h>
-#endif
-#ifndef _WIN32
-#include <fcntl.h>
-#include <sys/file.h>
-#include <sys/stat.h>
-#include <unistd.h>
-#endif
+#include "core/commands/platform/command_files.h"
+#include "protocol/platform/process.h"
 
 namespace caliper_builder {
 
@@ -33,21 +25,6 @@ namespace {
 using nlohmann::json;
 namespace fs = std::filesystem;
 
-#ifndef _WIN32
-void stamp_of(const struct stat& st, AgentPermissionsStamp& out) {
-    out.exists = true;
-    out.size = static_cast<long long>(st.st_size);
-    out.dev = static_cast<unsigned long long>(st.st_dev);
-    out.ino = static_cast<unsigned long long>(st.st_ino);
-    out.mode = static_cast<unsigned long>(st.st_mode & 07777);
-    out.uid = static_cast<long long>(st.st_uid);
-#ifdef __APPLE__
-    out.mtime_ns = static_cast<long long>(st.st_mtimespec.tv_sec) * 1000000000LL + st.st_mtimespec.tv_nsec;
-#else
-    out.mtime_ns = static_cast<long long>(st.st_mtim.tv_sec) * 1000000000LL + st.st_mtim.tv_nsec;
-#endif
-}
-#endif
 
 constexpr std::size_t kMaxFileBytes = std::size_t(1) << 20;  // far more than any person's rules
 constexpr std::size_t kMaxRules = 4096;
@@ -218,15 +195,10 @@ bool rule_command_allowed(std::string_view command) {
 }
 
 AgentPermissionsRead read_agent_permissions(const std::string& path) {
-#ifndef _WIN32
-    return read_agent_permissions(path, static_cast<long>(::geteuid()));
-#else
-    return read_agent_permissions(path, -1);
-#endif
+    return read_agent_permissions(path, command_files::current_owner());
 }
 
 AgentPermissionsRead read_agent_permissions(const std::string& path, long owner) {
-    (void)owner;
     AgentPermissionsRead out;
     std::error_code ec;
     const fs::path p = fs::u8path(path);
@@ -254,14 +226,14 @@ AgentPermissionsRead read_agent_permissions(const std::string& path, long owner)
     const bool exists = fs::exists(p, ec);
     if (ec) return unreadable();
     if (!exists) return out;
-#ifndef _WIN32
-    struct stat st {};
-    if (::stat(p.c_str(), &st) != 0) return unreadable();
-    if (st.st_mode & (S_IWGRP | S_IWOTH))
+    switch (command_files::check_access(p, owner)) {
+    case command_files::Access::unreadable: return unreadable();
+    case command_files::Access::writable_by_others:
         return give_up("The agent permissions file may be written by others, so it grants nothing.");
-    if (static_cast<long>(st.st_uid) != owner)
+    case command_files::Access::wrong_owner:
         return give_up("The agent permissions file belongs to another user, so it grants nothing.");
-#endif
+    case command_files::Access::allowed: break;
+    }
     const auto size = fs::file_size(p, ec);
     if (ec) return unreadable();
     if (size > kMaxFileBytes) return give_up("The agent permissions file is too large, so it grants nothing.");
@@ -380,23 +352,6 @@ AgentPermissionsRead read_agent_permissions(const std::string& path, long owner)
     return out;
 }
 
-AgentPermissionsStamp agent_permissions_stamp(const std::string& path) {
-    AgentPermissionsStamp out;
-#ifndef _WIN32
-    struct stat st {};
-    if (::stat(fs::u8path(path).c_str(), &st) != 0) return out;
-    stamp_of(st, out);
-#else
-    std::error_code ec;
-    const fs::path p = fs::u8path(path);
-    out.exists = fs::exists(p, ec);
-    if (out.exists) {
-        out.size = static_cast<long long>(fs::file_size(p, ec));
-        out.mtime_ns = static_cast<long long>(fs::last_write_time(p, ec).time_since_epoch().count());
-    }
-#endif
-    return out;
-}
 
 std::string agent_permissions_text(const AgentPermissionsFile& file) {
     json rules = json::array();
@@ -433,83 +388,20 @@ Error write_agent_permissions(const std::string& path, const AgentPermissionsFil
     if (!p.parent_path().empty()) fs::create_directories(p.parent_path(), ec);
     // A temporary name of this process, so that two apps never share one.
     static std::atomic<unsigned> counter{0};
-#ifndef _WIN32
-    const long pid = static_cast<long>(::getpid());
-#else
-    const long pid = static_cast<long>(_getpid());
-#endif
+    const long pid = caliper::platform::process_id();
     fs::path tmp = p;
     tmp += ".tmp-" + std::to_string(pid) + "-" + std::to_string(counter++);
     auto failed = [&](const std::string& why) {
         fs::remove(tmp, ec);
         return Error(caliper_codes::kPermissionsWriteFailed, "The agent permissions could not be saved: " + why, path);
     };
-#ifndef _WIN32
-    const int fd = ::open(tmp.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_TRUNC, 0600);
-    if (fd < 0) return failed("the temporary file cannot be made");
-    std::size_t done = 0;
-    while (done < text.size()) {
-        const ssize_t n = ::write(fd, text.data() + done, text.size() - done);
-        if (n <= 0) {
-            ::close(fd);
-            return failed("the temporary file cannot be written");
-        }
-        done += static_cast<std::size_t>(n);
-    }
-    ::fchmod(fd, 0600);
-    // The rename keeps the file's identity, size and modification time.
     AgentPermissionsStamp stamp;
-    if (struct stat st {}; ::fstat(fd, &st) == 0) stamp_of(st, stamp);
-    if (::close(fd) != 0) return failed("the temporary file cannot be closed");
-#else
-    {
-        std::ofstream f(tmp, std::ios::binary | std::ios::trunc);
-        f << text;
-        if (!f) return failed("the temporary file cannot be written");
-    }
-#endif
+    auto error = command_files::write_temp(tmp, text, stamp);
+    if (!error.empty()) return failed(error);
     fs::rename(tmp, p, ec);
     if (ec) return failed(ec.message());
-#ifndef _WIN32
-    if (written) *written = stamp;
-#else
-    if (written) *written = agent_permissions_stamp(path);
-#endif
+    if (written) *written = command_files::published_stamp(path, stamp);
     return {};
-}
-
-AgentPermissionsLock::AgentPermissionsLock(const std::string& path) {
-#ifndef _WIN32
-    const std::string lock = path + ".lock";
-    std::error_code ec;
-    const fs::path parent = fs::u8path(path).parent_path();
-    if (!parent.empty()) fs::create_directories(parent, ec);
-    fd_ = ::open(lock.c_str(), O_RDWR | O_CREAT | O_CLOEXEC | O_NOFOLLOW, 0600);
-    if (fd_ < 0) {
-        error_ = Error(caliper_codes::kPermissionsLockFailed, "The agent permissions could not be saved: their lock file cannot be opened.",
-                       lock);
-        return;
-    }
-    // Settings save on the frame thread. Another process can hold the lock indefinitely.
-    if (::flock(fd_, LOCK_EX | LOCK_NB) != 0) {
-        const bool busy = errno == EWOULDBLOCK;
-        ::close(fd_);
-        fd_ = -1;
-        error_ = busy ? Error(caliper_codes::kCommandBusy, "Another process holds the permissions file.", lock)
-                      : Error(caliper_codes::kPermissionsLockFailed, "The permissions lock cannot be taken.", lock);
-    }
-#else
-    (void)path;
-#endif
-}
-
-AgentPermissionsLock::~AgentPermissionsLock() {
-#ifndef _WIN32
-    if (fd_ >= 0) {
-        ::flock(fd_, LOCK_UN);
-        ::close(fd_);
-    }
-#endif
 }
 
 }  // namespace caliper_builder

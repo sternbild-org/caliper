@@ -41,6 +41,7 @@
 // It prints one JSON object: the files with their states, the chat's items
 // as {kind, text, command, status}, the open blueprint's panels, and whether the
 // journal recorded panel.create from the origin agent.
+#include "runtime/interface_engine/luau_checks.h"
 #include "app/builder/side_chat.h"
 #include "runtime/blueprint_runtime/blueprint_offscreen.h"
 #include "runtime/blueprint_runtime/blueprint_runtime.h"
@@ -258,7 +259,7 @@ int main(int argc, char** argv) {
     // The session, with the review of the agent's blueprint edits as asked.
     caliper_builder::SessionOptions so;
     so.review.agent = review == "on";
-    auto opened = caliper_builder::Session::open(workspace, so);
+    auto opened = caliper_builder::Session::open(caliper_ui::luau_checks(), workspace, so);
     if (opened.error) return fail("cannot open the workspace " + workspace + ": " + opened.error.message);
     std::unique_ptr<caliper_builder::Session> session = std::move(opened.session);
     session->registry().set_frame_thread(std::this_thread::get_id());

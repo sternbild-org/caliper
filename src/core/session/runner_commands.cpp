@@ -23,15 +23,6 @@
 #include <system_error>
 #include <utility>
 
-#ifdef _WIN32
-#ifndef NOMINMAX
-#define NOMINMAX
-#endif
-#include <windows.h>
-#else
-#include <sys/stat.h>
-#endif
-
 namespace caliper_builder {
 
 namespace {
@@ -559,40 +550,6 @@ std::string run_interpreter_source_text(const std::string& source) {
     return {};
 }
 
-std::string run_interpreter_identity(const std::string& path) {
-    if (path.empty()) return {};
-#ifdef _WIN32
-    HANDLE file = CreateFileW(fs::u8path(path).c_str(), FILE_READ_ATTRIBUTES,
-                              FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING,
-                              FILE_FLAG_BACKUP_SEMANTICS, nullptr);
-    if (file == INVALID_HANDLE_VALUE) return {};
-    BY_HANDLE_FILE_INFORMATION info{};
-    FILE_BASIC_INFO basic{};
-    const bool ok = GetFileInformationByHandle(file, &info) &&
-                    GetFileInformationByHandleEx(file, FileBasicInfo, &basic, sizeof(basic));
-    CloseHandle(file);
-    if (!ok) return {};
-    return std::to_string(info.dwVolumeSerialNumber) + ":" + std::to_string(info.nFileIndexHigh) + ":" +
-           std::to_string(info.nFileIndexLow) + ":" + std::to_string(info.dwFileAttributes) + ":" +
-           std::to_string(info.nFileSizeHigh) + ":" + std::to_string(info.nFileSizeLow) + ":" +
-           std::to_string(info.ftLastWriteTime.dwHighDateTime) + ":" + std::to_string(info.ftLastWriteTime.dwLowDateTime) +
-           ":" + std::to_string(basic.ChangeTime.QuadPart);
-#else
-    struct stat st {};
-    if (::stat(path.c_str(), &st) != 0) return {};
-#ifdef __APPLE__
-    const auto modified = st.st_mtimespec;
-    const auto changed = st.st_ctimespec;
-#else
-    const auto modified = st.st_mtim;
-    const auto changed = st.st_ctim;
-#endif
-    return std::to_string(st.st_dev) + ":" + std::to_string(st.st_ino) + ":" + std::to_string(st.st_mode) + ":" +
-           std::to_string(st.st_size) + ":" + std::to_string(modified.tv_sec) + ":" + std::to_string(modified.tv_nsec) +
-           ":" + std::to_string(changed.tv_sec) + ":" + std::to_string(changed.tv_nsec);
-#endif
-}
-
 std::optional<RunInterpreter> run_review_interpreter(const json& review) {
     const auto it = review.find("interpreter");
     if (it == review.end() || !it->is_object()) return std::nullopt;
@@ -671,6 +628,22 @@ std::string run_card_text(const CommandInvocation& inv, const std::string& scrip
                secs + (secs == "1" ? " second." : " seconds.");
     }
     return {};
+}
+
+RunFailure run_failure(const RunEntry& e) {
+    RunFailure out;
+    out.shared = e.exit_failure.empty() ? "The run did not start." : e.exit_failure + ".";
+    out.app = e.exit_failure.empty() && e.error ? *e.error : out.shared;
+    if (!e.last_line.empty()) {
+        out.app = e.last_line;
+        if (const char end = out.app.back(); end != '.' && end != '!' && end != '?') out.app += '.';
+    }
+    if (e.exit_code) {   // without a process there is no output
+        const std::string place = " The output is in runs/" + e.id + "/output.log.";
+        out.app += place;
+        out.shared += place;
+    }
+    return out;
 }
 
 json run_entry_json(const RunEntry& e) {

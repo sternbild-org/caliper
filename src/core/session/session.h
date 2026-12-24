@@ -119,6 +119,7 @@
 #include <core/session/runner_commands.h>
 #include <core/session/values.h>
 #include <core/blueprint/blueprint.h>
+#include "core/blueprint/luau_checks.h"
 #include <core/blueprint/validate.h>
 
 #include <nlohmann/json.hpp>
@@ -403,7 +404,7 @@ public:
         std::unique_ptr<Session> session;
     };
     // Opens the workspace folder, creating it and its layout when missing.
-    static Open open(const std::string& workspace, SessionOptions options = {});
+    static Open open(LuauChecks checks, const std::string& workspace, SessionOptions options = {});
 
     ~Session();
     Session(const Session&) = delete;
@@ -414,7 +415,7 @@ public:
 
     CommandRegistry& registry();
     CommandQueue& queue();
-    enum class WindowAction { set_mode, add_rule, remove_rule, run_again, attach, home, show, clear_jobs };
+    enum class WindowAction { set_mode, add_rule, remove_rule, run, attach, home, show, clear_jobs };
     // A local window supplies the work itself. A caller with a command name cannot invoke it.
     // A rule carries its approval ID. A stream carries the link only in memory.
     std::future<CommandResult> submit_window_action(WindowAction action, std::function<Error()> apply,
@@ -486,8 +487,10 @@ public:
     // Navigation needs the title before the live catalog update. It prepares only
     // the document part of the next frame, without a publication or a panel read.
     std::shared_ptr<const PageBlueprint> page_blueprint();
-    enum class PageRunTransition { none, starting, failed };
-    void set_page_run_transition(PageRunTransition transition);
+    // The run that the app's page waits for, where no run reports it: not started, starting, or ended before the app
+    // attached to it. `failure` is why that run failed (RunFailure::shared), and empty when it ended with no error.
+    enum class PageRunTransition { none, not_started, starting, failed };
+    void set_page_run_transition(PageRunTransition transition, std::string failure = {});
     // The final reply of a piece command sets or clears its panel notice. A piece can write a value in each
     // draw, thus a successful `piece_write` clears only a refusal of the same command.
     void note_page_command(const std::string& panel, const std::string& command, const Error& error,
@@ -649,7 +652,7 @@ public:
     struct Impl;
 
 private:
-    Session();
+    explicit Session(LuauChecks checks);
     std::unique_ptr<Impl> impl_;
 };
 
@@ -665,6 +668,6 @@ struct BlueprintReplay {
     std::vector<std::uint64_t> applied;  // the journal seqs applied
     std::vector<std::string> problems;   // lines the reader skipped
 };
-BlueprintReplay replay_blueprint_journal(const std::string& workspace);
+BlueprintReplay replay_blueprint_journal(LuauChecks checks, const std::string& workspace);
 
 }  // namespace caliper_builder

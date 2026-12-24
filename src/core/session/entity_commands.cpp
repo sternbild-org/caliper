@@ -31,9 +31,9 @@ BlueprintEdit refuse_with(Error err) {
 
 // Validates the edited blueprint: the first error refuses the edit, and the
 // warnings stay with the result.
-BlueprintEdit finish_edit(blueprint::Blueprint next, const blueprint::SourceResolver& resolver, json result) {
+BlueprintEdit finish_edit(const LuauChecks& checks, blueprint::Blueprint next, const blueprint::SourceResolver& resolver, json result) {
     BlueprintEdit out;
-    blueprint::ValidationReport report = blueprint::validate(next, resolver);
+    blueprint::ValidationReport report = blueprint::validate(checks, next, resolver);
     if (Error err = first_blueprint_error(report.diagnostics)) {
         out.error = std::move(err);
         return out;
@@ -64,7 +64,7 @@ std::size_t panel_index(const blueprint::Blueprint& s, const std::string& id) {
 }
 
 // entity.set: replaces the entity of the same path in place, or appends it.
-BlueprintEdit entity_set(const blueprint::Blueprint& s, const json& args, const blueprint::SourceResolver& resolver) {
+BlueprintEdit entity_set(const LuauChecks& checks, const blueprint::Blueprint& s, const json& args, const blueprint::SourceResolver& resolver) {
     const std::string id = text_arg(args, "panel");
     if (Error e = find_scene_panel(s, id)) return refuse_with(std::move(e));
     const auto it = args.find("entity");
@@ -85,11 +85,11 @@ BlueprintEdit entity_set(const blueprint::Blueprint& s, const json& args, const 
             break;
         }
     if (!replaced) panel.entities.push_back(std::move(decoded.value));
-    return finish_edit(std::move(next), resolver, json{{"panel", id}});
+    return finish_edit(checks, std::move(next), resolver, json{{"panel", id}});
 }
 
 // entity.remove: takes out the entity of the path, or refuses with entity.not_found.
-BlueprintEdit entity_remove(const blueprint::Blueprint& s, const json& args, const blueprint::SourceResolver& resolver) {
+BlueprintEdit entity_remove(const LuauChecks& checks, const blueprint::Blueprint& s, const json& args, const blueprint::SourceResolver& resolver) {
     const std::string id = text_arg(args, "panel");
     const std::string path = text_arg(args, "path");
     if (Error e = find_scene_panel(s, id)) return refuse_with(std::move(e));
@@ -98,7 +98,7 @@ BlueprintEdit entity_remove(const blueprint::Blueprint& s, const json& args, con
     for (std::size_t i = 0; i < panel.entities.size(); ++i)
         if (panel.entities[i].path == path) {
             panel.entities.erase(panel.entities.begin() + static_cast<std::ptrdiff_t>(i));
-            return finish_edit(std::move(next), resolver, json{{"panel", id}});
+            return finish_edit(checks, std::move(next), resolver, json{{"panel", id}});
         }
     return refuse_with(
         Error(caliper_codes::kEntityNotFound, "The panel " + id + " has no entity " + path + ".", "args.path"));
@@ -108,10 +108,10 @@ BlueprintEdit entity_remove(const blueprint::Blueprint& s, const json& args, con
 
 // Runs entity.set or entity.remove on a copy of the blueprint; any other name
 // answers command.not_implemented.
-BlueprintEdit apply_entity_edit(const blueprint::Blueprint& blueprint, std::string_view name, const nlohmann::json& args,
+BlueprintEdit apply_entity_edit(const LuauChecks& checks, const blueprint::Blueprint& blueprint, std::string_view name, const nlohmann::json& args,
                           const blueprint::SourceResolver& resolver) {
-    if (name == "entity.set") return entity_set(blueprint, args, resolver);
-    if (name == "entity.remove") return entity_remove(blueprint, args, resolver);
+    if (name == "entity.set") return entity_set(checks, blueprint, args, resolver);
+    if (name == "entity.remove") return entity_remove(checks, blueprint, args, resolver);
     return refuse_with(not_implemented(name));
 }
 

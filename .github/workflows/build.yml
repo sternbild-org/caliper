@@ -775,8 +775,61 @@ jobs:
         with:
           mode: save
 
-  linux:
+  sender:
+    # The required Linux check uses the same native scope for both builds.
     needs: scope
+    if: ${{ !cancelled() && !inputs.nightly && needs.scope.outputs.native == 'true' }}
+    # Ubuntu 24.04 supplies Python 3.12 for the native bindings. Arm64
+    # exercises the architecture of the Linux producer.
+    runs-on: ubuntu-24.04-arm
+    steps:
+      # Checkout v7 supports sparse checkout on hosted runners. Keep the
+      # upper layers absent even from the compiler's include search path.
+      # The compute fixture reads registry/devices.toml to add its test device.
+      - uses: actions/checkout@v7
+        with:
+          sparse-checkout: |
+            cmake
+            registry
+            src/protocol
+            src/compute
+            sdk
+            tests/support
+            tests/install
+            examples/mnist
+            tools/shaders
+            third_party/imgui
+            third_party/implot
+            third_party/implot3d
+      # The instrument wrappers use all three UI contexts, even headless.
+      - run: git submodule update --init third_party/imgui third_party/implot third_party/implot3d
+      - name: Sender Dependencies
+        run: |
+          # The preset uses Ninja. The wheel build requirements in
+          # pyproject.toml supply the nanobind version for the extensions.
+          sudo apt-get update
+          sudo apt-get install -y ninja-build python3-dev python3-venv
+          python3 -m venv .venv
+          .venv/bin/python - <<'PY'
+          import subprocess, sys, tomllib
+          with open("pyproject.toml", "rb") as project:
+              requirements = tomllib.load(project)["build-system"]["requires"]
+          subprocess.check_call([sys.executable, "-m", "pip", "install", *requirements])
+          PY
+      - name: Protocol, Compute and SDK Tests
+        run: |
+          # Hosted runners have no GPU. The torch-free preset builds WGSL
+          # from source and the CPU tests exercise the wire and sender.
+          . .venv/bin/activate
+          cmake --preset release-notorch -DCALIPER_TOP_LAYER=compute -DCALIPER_BUILD_PYTHON=ON
+          cmake --build --preset release-notorch
+          ctest --preset release-notorch --no-tests=error
+          # Import the extension files directly to detect unresolved symbols
+          # without the optional training packages.
+          PYTHONPATH=cmake-build-notorch/sdk/python python -c 'import _live, _netio, _producer'
+
+  linux:
+    needs: [scope, sender]
     # Only a positive docs-only result can skip a required build. Never report a cancelled run.
     if: ${{ !cancelled() && !inputs.nightly && needs.scope.outputs.native != 'false' }}
     # Match the aarch64 package ABI. Hosted runners have no CUDA or Vulkan device.
@@ -784,13 +837,19 @@ jobs:
     env:
       BUILD_DIR: build/linux
     steps:
-      - if: needs.scope.result != 'success'
+      - if: needs.scope.result != 'success' || needs.sender.result != 'success'
         run: exit 1
       - uses: actions/checkout@v7
       - uses: ./.github/actions/native-sources
         with:
           mode: restore
       - uses: ./.github/actions/linux-dependencies
+      - name: Install the offline CLI tool
+        run: |
+          sudo apt-get install -y python3-pip
+          # The offline CLI demos build a local environment with the installer's uv version.
+          uv_version=$(sed -n 's/^UV_VERSION="\([^"]*\)"$/\1/p' tools/install.sh)
+          python3 -m pip install --target "$RUNNER_TEMP/cli-tools" "uv==$uv_version"
       # The linux prefix also matches linux-asan and linux-tsan. Their
       # instrumented objects cannot serve the release build.
       - id: sccache
@@ -805,12 +864,13 @@ jobs:
           cmake --preset release-notorch -B "$BUILD_DIR" \
             -DCMAKE_C_COMPILER_LAUNCHER=sccache -DCMAKE_CXX_COMPILER_LAUNCHER=sccache
           grep -E '^(CALIPER_WITH_TORCH|CALIPER_WITH_BUILDER|USE_CUDA):' "$BUILD_DIR/CMakeCache.txt"
-      # The app link, the fast unit suite, and the builder and Caliper C++ test binaries of the selections below.
+      # The app link, the module suites, and the builder and Caliper C++ test binaries of the selections below.
       - name: Build
         env: *offline
         run: >-
-          cmake --build "$BUILD_DIR" --target caliper caliper_tests
-          caliper_builder_acp_tests caliper_cpp_wire_tests caliper_cpp_controls_tests
+          cmake --build "$BUILD_DIR" --target caliper caliper_cli_tests caliper_stores_tests
+          caliper_platform_tests caliper_machine_budget_tests
+          caliper_builder_subprocess_tests caliper_cpp_wire_tests caliper_cpp_controls_tests
           caliper_builder_agent_secret_service_tests caliper_thread_stacks_tests caliper_wgsl_tests
       # Save after compilation because later test failures leave valid objects.
       - uses: ./.github/actions/save-compiler-cache
@@ -821,6 +881,7 @@ jobs:
       # files and disable network access to the model service.
       - name: CPU tests
         run: |
+          export PATH="$RUNNER_TEMP/cli-tools/bin:$PATH"
           job=$(mktemp -d "${RUNNER_TEMP}/caliper-cpu-test.XXXXXX")
           mkdir -p "$RUNNER_TEMP/ctest-junit" "$job/tmp" "$job/data"
           export TMPDIR="$job/tmp" CALIPER_DATA_DIR="$job/data"
@@ -831,9 +892,10 @@ jobs:
             "$@" | tee "$job/doctest.log"
             grep -E '^\[doctest\] test cases: +[1-9][0-9]* *\|' "$job/doctest.log"
           }
-          check_cases "$BUILD_DIR/tests/caliper_tests" '--test-case=cli: --api-token-file*,cli: --api and --api-port*,cli: wrong --api*,cli: session*'
-          check_cases "$BUILD_DIR/tests/caliper_tests" '--test-case=metrics*'
-          check_cases "$BUILD_DIR/src/agent/acp/caliper_builder_acp_tests" '--source-file=*test_subprocess.cpp'
+          # Only Linux builds the setup, sensor and pressure fixtures in these suites.
+          ctest --test-dir "$BUILD_DIR" --no-tests=error --output-on-failure --output-junit "$RUNNER_TEMP/ctest-junit/modules.xml" -R '^caliper_(cli|platform|machine_budget)_tests$'
+          check_cases "$BUILD_DIR/caliper_stores_tests" '--test-case=metrics*'
+          check_cases "$BUILD_DIR/src/core/caliper_builder_subprocess_tests" '--source-file=*test_subprocess.cpp'
           check_cases "$BUILD_DIR/cpp/tests/caliper_cpp_wire_tests" '--test-case=wire golden fixtures*,wire golden invalid fixtures*,program rate*'
           ctest --test-dir "$BUILD_DIR" --no-tests=error --output-on-failure --output-junit "$RUNNER_TEMP/ctest-junit/controls.xml" -R '^caliper_cpp_controls_tests$'
           ctest --test-dir "$BUILD_DIR" --no-tests=error --output-on-failure --output-junit "$RUNNER_TEMP/ctest-junit/stacks.xml" -R '^caliper_thread_stacks$'

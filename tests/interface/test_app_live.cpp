@@ -9,7 +9,7 @@
 #include "protocol/net/sha1.h"
 #include "../support/api_start.h"
 #include "../support/app_renderer.h"
-#include "../support/test_proc.h"
+#include "../support/platform/test_proc_posix.h"
 #include "../support/test_temp.h"
 #include "../support/mcp_connection.h"
 #include "../support/test_wait.h"
@@ -322,7 +322,7 @@ TEST_CASE("app live: the stream stays attached across Home and the blueprint pag
     Proc producer;
     const std::string link = start_producer(producer, env);
     const std::string script =
-        "patience event;page live;press page:home;page landing;touch " + t.str("home") +
+        "patience event;page live;item live:state present;press page:home;page landing;touch " + t.str("home") +
         ";wait-file " + t.str("blueprint-ready") + ";page blueprint;press page:home;page landing;touch " +
         t.str("home2") + ";wait-file " + t.str("back") +
         ";page blueprint;press page:home;page landing;key f5;page live;press page:detach;page landing;touch " +

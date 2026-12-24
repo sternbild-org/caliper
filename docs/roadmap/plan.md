@@ -126,7 +126,7 @@ The first group uses existing targets. The other cuts follow the changes to the 
 | Later | `src/runtime/live/ui_scene_host.cpp` | Viewports and overlays in `ui_scene_host.cpp`, source textures in `ui_scene_textures.cpp`, picks and gestures in `ui_scene_picks.cpp` |
 | Later | `src/runtime/live/live_views_draw.cpp` | View chrome and selection in `live_views_draw.cpp`, image and heatmap draw in `live_images.cpp`, numeric plots in `live_plots.cpp` |
 | Later | `src/runtime/live/live_net_source.mm` | Connection and stream state in `live_net_source.mm`, message and event dispatch in `live_net_messages.mm` |
-| Later | `src/runtime/renderer/vulkan_renderer.cpp` | Frame submission and swap chain in `vulkan_renderer.cpp`, external textures and copies in `vulkan_textures.cpp` |
+| Later | `src/runtime/renderer/platform/vulkan_renderer_win.cpp` | Frame submission and swap chain in `vulkan_renderer_win.cpp`, external textures and copies in `vulkan_textures.cpp` |
 | Later | `src/cli/cli_demo.cpp` | Command dispatch and reports in `cli_demo.cpp`, catalog in `demo_catalog.cpp`, environment and downloads in `demo_install.cpp` |
 | Later | `src/app/pages/landing_screen.cpp` | Page layout and navigation in `landing_screen.cpp`, demo launch and progress in `landing_demos.cpp` |
 | Later | `src/app/builder/agent_settings.cpp` | Settings state and persistence in `agent_settings.cpp`, provider probes in `agent_probes.cpp`, forms and dialogs in `agent_settings_draw.cpp` |

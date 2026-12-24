@@ -3,6 +3,7 @@
 // --instruments command line, and the choice between copies of one id.
 #include <doctest/doctest.h>
 #include "runtime/instrument_host/instrument_loader.h"
+#include "protocol/platform/process.h"
 #include "cli/cli.h"
 #include "../support/test_temp.h"
 #include <caliper/fixture_host.h>
@@ -15,15 +16,6 @@ using namespace caliper_host;
 
 namespace {
 
-std::string lib_name(const std::string& stem) {
-#ifdef _WIN32
-    return stem + ".dll";
-#elif defined(__APPLE__)
-    return "lib" + stem + ".dylib";
-#else
-    return "lib" + stem + ".so";
-#endif
-}
 
 HostCaps caps() { return HostCaps{4, "0.6.0", {"caliper.ui.v1", "caliper.log.v1"}}; }
 
@@ -48,14 +40,14 @@ void fake_instrument(const fs::path& dir, const std::string& stem, const std::st
     std::ofstream(dir / (stem + ".caliper.toml")) <<
         "[instrument]\nid=\"" << id << "\"\nname=\"Example\"\nversion=\"" << version <<
         "\"\n[compat]\nabi_epoch=4\n" << extra;
-    std::ofstream(dir / lib_name(stem)) << "never opened";
+    std::ofstream(dir / instrument_library_name(stem)) << "never opened";
 }
 
 // The hello_world fixture's library under `stem`, with its own manifest.
 void hello_world_instrument(const fs::path& dir, const std::string& stem) {
     fs::create_directories(dir);
-    fs::copy_file(fs::path(CALIPER_TEST_INSTRUMENTS_DIR) / lib_name("hello_world"),
-                  dir / lib_name(stem), fs::copy_options::overwrite_existing);
+    fs::copy_file(fs::path(CALIPER_TEST_INSTRUMENTS_DIR) / instrument_library_name("hello_world"),
+                  dir / instrument_library_name(stem), fs::copy_options::overwrite_existing);
     std::ofstream(dir / (stem + ".caliper.toml")) <<
         "[instrument]\nid=\"ai.caliperapp.hello-world\"\nname=\"Hello World\"\nversion=\"0.1.0\"\n"
         "[compat]\nabi_epoch=4\n[services]\nrequired=[\"caliper.ui.v1\"]\n";
@@ -71,7 +63,7 @@ int entry_in(const InstrumentLoader& L, const std::string& id, const fs::path& f
 std::string join(const std::vector<std::string>& parts) {
     std::string out;
     for (size_t i = 0; i < parts.size(); i++) {
-        if (i) out += kInstrumentPathSeparator;
+        if (i) out += caliper::platform::path_list_separator();
         out += parts[i];
     }
     return out;
@@ -84,15 +76,8 @@ TEST_CASE("search: CALIPER_INSTRUMENT_PATH splits on the platform separator") {
     CHECK(split_instrument_path(join({"a"})) == std::vector<std::string>{"a"});
     CHECK(split_instrument_path(join({"a", "b", "", "c"})) ==
           std::vector<std::string>{"a", "b", "c"});
-    const std::string sep(1, kInstrumentPathSeparator);
+    const std::string sep(1, caliper::platform::path_list_separator());
     CHECK(split_instrument_path(sep + "a" + sep) == std::vector<std::string>{"a"});
-#ifdef _WIN32
-    CHECK(kInstrumentPathSeparator == ';');
-    // A drive letter's colon is part of the folder on Windows.
-    CHECK(split_instrument_path("C:\\a;D:\\b") == std::vector<std::string>{"C:\\a", "D:\\b"});
-#else
-    CHECK(kInstrumentPathSeparator == ':');
-#endif
 }
 
 TEST_CASE("search: development paths, then the user folder, then the shipped one") {
@@ -284,7 +269,7 @@ TEST_CASE("copies: probe opens, checks and creates without initializing") {
     std::ofstream(t.path / "a" / "liar.caliper.toml") <<   // descriptor disagrees
         "[instrument]\nid=\"ai.caliperapp.test.liar\"\nname=\"Liar\"\nversion=\"0.1.0\"\n"
         "[compat]\nabi_epoch=4\n";
-    fs::copy_file(t.path / "a" / lib_name("hello_world"), t.path / "a" / lib_name("liar"));
+    fs::copy_file(t.path / "a" / instrument_library_name("hello_world"), t.path / "a" / instrument_library_name("liar"));
     InstrumentLoader L(caps(), t.str("data"));
     L.scan(t.str("a"));
     const int hello = L.find("ai.caliperapp.hello-world");

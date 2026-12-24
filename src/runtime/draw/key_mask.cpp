@@ -283,14 +283,8 @@ void KeyMasks::finish_frame(bool commit) {
     frame_active_ = false;
 }
 
-void KeyMasks::poll(std::uint64_t frame) {
-    frame_ = frame;
-#ifdef __EMSCRIPTEN__
-    // The browser can complete a copy between two slices of one draw.
-    // Keep the same snapshot for the script and its CPU highlights until
-    // merge_key_masks polls for the next draw. GPU writes still proceed.
-    if (frame_active_) return;
-#endif
+void KeyMasks::collect_readbacks() {
+    const auto frame = frame_;
     // One complete frame lets new views acquire their tokens before retirement.
     for (auto it = spaces_.begin(); it != spaces_.end();) {
         auto& space = it->second;

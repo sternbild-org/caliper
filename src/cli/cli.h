@@ -99,6 +99,7 @@
 #include <utility>
 
 namespace caliper_host {
+bool input_is_terminal();
 
 struct CommandLine {
     enum class Command { Run, Help, Dev, List, Check, Install, New, Build, Info, Shot, Serve, Setup, Demo, Session };

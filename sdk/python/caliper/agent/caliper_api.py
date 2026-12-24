@@ -70,6 +70,7 @@ from .._codes_gen import (
     PREFIX_CALIPER,
 )
 from .._env_gen import CALIPER_DATA_DIR
+from .._platform import host
 from .._names_gen import PRODUCT_TITLES
 from .._versions_gen import HTTP_API_PREFIX
 from . import _commands_gen as commands
@@ -146,14 +147,8 @@ def default_api_file(environ: dict | None = None) -> Path:
     data_dir = env.get(CALIPER_DATA_DIR, "")
     if data_dir:
         return Path(data_dir) / "api.json"
-    home = Path.home()
-    if sys.platform == "darwin":
-        return home / "Library" / "Application Support" / "Caliper" / "api.json"
-    if sys.platform.startswith("win"):
-        appdata = env.get("APPDATA", "")
-        return (Path(appdata) if appdata else Path("caliper-data")) / "Caliper" / "api.json"
-    xdg = env.get("XDG_DATA_HOME", "")
-    return (Path(xdg) / "caliper" if xdg else home / ".local" / "share" / "caliper") / "api.json"
+    folder = host().app_folder(Path.home(), env, lambda: "caliper-data")
+    return Path(folder) / "api.json"
 
 
 def parse_api_file(data: bytes) -> Endpoint:

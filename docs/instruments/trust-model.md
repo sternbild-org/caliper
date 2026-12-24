@@ -69,7 +69,7 @@ On macOS, process exit unmaps the instrument library. Restart maps the current f
 
 ## Frame Watchdog
 
-The frame watchdog applies to in-process instrument pages. The instrument host times each `frame()` call. When a call exceeds the budget of about 250 ms for three consecutive frames, the instrument bar shows `slow: long work belongs in background jobs`. The flag stays until the instrument relaunches. The instrument continues to run, and the instrument host tears nothing down.
+The frame watchdog applies to in-process instrument pages. The instrument host times each `frame()` call. When a call exceeds the budget of about 250 ms for three consecutive frames, the status bar shows `slow: long work belongs in background jobs`. The flag stays until the instrument relaunches. The instrument continues to run, and the instrument host tears nothing down.
 
 The macOS app cannot time a call inside another process from its own frame loop. A delayed frame instead leaves the app responsive and exposes Stop.
 

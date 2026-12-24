@@ -51,6 +51,9 @@
 
 namespace caliper_host {
 
+// Reject commands that need an unavailable host service before the app starts.
+bool check_startup(const CommandLine& cl);
+
 // True when the command line asks for the API (--api) or CALIPER_API is 1.
 // On Windows, where main() refuses --api, CALIPER_API is ignored.
 bool api_wanted(const CommandLine& cl);

@@ -23,12 +23,12 @@ import math
 import os
 import shutil
 import subprocess
-import sys
 import tempfile
 import threading
 
 import numpy as np
 import pytest
+from _platform import has_viewer
 
 from api_start import give_link
 import caliper
@@ -37,7 +37,7 @@ from process_end import end_processes
 from test_scene_app import AppLog
 
 EXE = os.environ.get("CALIPER_TEST_CALIPER_EXE", "")
-pytestmark = pytest.mark.skipif(sys.platform != "darwin" or not EXE or not os.path.exists(EXE),
+pytestmark = pytest.mark.skipif(not has_viewer or not EXE or not os.path.exists(EXE),
                                 reason="needs the Caliper app (CALIPER_TEST_CALIPER_EXE) on macOS")
 
 RADIUS = 0.12

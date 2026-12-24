@@ -4,6 +4,7 @@
 // schemas, and the result forms pass the result schemas. Values that the blueprint
 // library refuses and that the schema subset can express are refused by the
 // table too.
+#include "support/builder/format_checks.h"
 #include <core/commands/command_table.h>
 #include <core/commands/schema.h>
 #include <core/session/blueprint_edit.h>
@@ -64,7 +65,7 @@ TEST_CASE("every source, panel and layout of every valid fixture passes the tabl
         const std::string name = fixture;
         CAPTURE(name);
         const blueprint::Blueprint s = parse_fixture(name);
-        REQUIRE(blueprint::validate(s).ok());
+        REQUIRE(blueprint::validate(caliper_test::format_checks, s).ok());
         for (const auto& src : s.sources) {
             CAPTURE(src.id);
             const json args = source_command_args(src);
@@ -242,7 +243,7 @@ TEST_CASE("command_table.json carries the aligned schemas") {
 
 TEST_CASE("every program of the programs fixture passes the table's schemas") {
     const blueprint::Blueprint s = parse_fixture("programs.blueprint.toml");
-    REQUIRE(blueprint::validate(s).ok());
+    REQUIRE(blueprint::validate(caliper_test::format_checks, s).ok());
     REQUIRE_FALSE(s.programs.empty());
     for (const blueprint::Program& p : s.programs) {
         CAPTURE(p.id);

@@ -4,7 +4,7 @@
 #include "../support/api_start.h"
 #include "../support/app_renderer.h"
 #include "../support/net_hub.h"
-#include "../support/test_proc.h"
+#include "../support/platform/test_proc_posix.h"
 #include "../support/test_temp.h"
 
 CALIPER_GPU_TEST_MAIN()

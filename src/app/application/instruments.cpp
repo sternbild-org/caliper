@@ -106,25 +106,14 @@ void CaliperApp::note_blueprint_instruments() {
             mnist_script_open_inflight_ = std::exchange(pending_mnist_script_open_, false) && submitted;
             if (!submitted) {
                 demo_open_inflight_ = false;
-#if CALIPER_WITH_BUILDER
-                pending_demo_run_.clear();
-                pending_mnist_script_run_ = false;
-#endif
             }
             pending_blueprint_open_.clear();
         } else if (const std::string open_error = session_->open_error(); !open_error.empty()) {
             landing_.log("launch failed", pending_blueprint_open_, open_error);
-#if CALIPER_WITH_BUILDER
-            if (demo_open_inflight_ && demo_launch_by_person_ && !pending_demo_run_.empty())
-                demo_launch_without_child_ = open_error;
-#endif
             pending_blueprint_open_.clear();
             demo_open_inflight_ = false;
 #if CALIPER_WITH_BUILDER
-            if (pending_mnist_script_open_ && pending_mnist_script_run_ && blueprint_ui_)
-                blueprint_ui_->mnist_launch_refused();
-            pending_demo_run_.clear();
-            pending_mnist_script_run_ = false;
+            if (pending_mnist_script_open_ && blueprint_ui_) blueprint_ui_->mnist_launch_refused();
 #endif
             pending_mnist_script_open_ = false;
         } else {
@@ -403,8 +392,7 @@ void CaliperApp::request_new_instrument() {
 bool CaliperApp::launch_blueprint_instrument(int idx, std::string* why, const caliper_api::CommandSource& source) {
 #if CALIPER_WITH_BUILDER
     if (const auto demo = demo_for_instrument(loader_->at(idx)); !demo.empty()) {
-        request_launch_demo(demo, std::filesystem::path(loader_->at(idx).folder).filename().string(),
-                            source.origin == "ui");
+        request_launch_demo(demo, std::filesystem::path(loader_->at(idx).folder).filename().string());
         return true;
     }
 #endif
@@ -442,27 +430,16 @@ void CaliperApp::note_blueprint_open_answers() {
     bool was_new = false;
     while (blueprint_page_->request_answered(&error, &was_new)) {
         const bool mnist_script = !was_new && std::exchange(mnist_script_open_inflight_, false);
-#if CALIPER_WITH_BUILDER
-        if (!error.empty() && !was_new &&
-            (mnist_script || (demo_open_inflight_ && demo_launch_by_person_ && !pending_demo_run_.empty())))
-            demo_launch_without_child_ = error;
-#endif
         if (!was_new && (!mnist_script || pending_blueprint_open_.empty())) demo_open_inflight_ = false;
         if (error.empty()) continue;
         landing_.log(was_new ? "new failed" : "launch failed", was_new ? "blueprint.new" : "instrument.open", error);
 #if CALIPER_WITH_BUILDER
-        if (!was_new) {
-            if (mnist_script && blueprint_ui_) {
-                // Queue and registry failures use command.*. A stale document
-                // returns history.conflict before instrument.open calls the loader.
-                const auto code = std::string_view(error).substr(0, error.find(':'));
-                if (code.rfind("command.", 0) != 0 && code != caliper_codes::kHistoryConflict)
-                    blueprint_ui_->mnist_launch_refused();
-            }
-            if (!mnist_script || pending_mnist_script_run_) {
-                pending_demo_run_.clear();
-                pending_mnist_script_run_ = false;
-            }
+        if (mnist_script && blueprint_ui_) {
+            // Queue and registry failures use command.*. A stale document
+            // returns history.conflict before instrument.open calls the loader.
+            const auto code = std::string_view(error).substr(0, error.find(':'));
+            if (code.rfind("command.", 0) != 0 && code != caliper_codes::kHistoryConflict)
+                blueprint_ui_->mnist_launch_refused();
         }
 #endif
         if (was_new) {

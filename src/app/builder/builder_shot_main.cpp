@@ -34,6 +34,7 @@
 // It prints one JSON object: the files written, the open blueprint's canonical
 // text at the end, the commands the pane sent with their origins and
 // groups, and the undo steps before and after the two undos.
+#include "runtime/interface_engine/luau_checks.h"
 #include "app/builder/builder_pane.h"
 #include "runtime/blueprint_runtime/blueprint_offscreen.h"
 #include "runtime/blueprint_runtime/blueprint_runtime.h"
@@ -311,6 +312,7 @@ int run_graph_shot(const std::string& blueprint_path, const std::string& out_fil
                 sternbild::status_item(text);
                 std::snprintf(text, sizeof text, "%zu programs", open->blueprint.programs.size());
                 sternbild::status_item(text);
+                pane.error_status_item();
             }
         }
         sternbild::status_bar_end();
@@ -394,7 +396,7 @@ int main(int argc, char** argv) {
     std::uint64_t version = 0;
     cb::SessionOptions options;
     options.journal.on_append = [&](const cb::JournalEvent& e) { version = e.seq; };
-    auto opened = cb::Session::open(workspace, options);
+    auto opened = cb::Session::open(caliper_ui::luau_checks(), workspace, options);
     if (opened.error) return fail("cannot open the workspace " + workspace + ": " + opened.error.message);
     std::unique_ptr<cb::Session> session = std::move(opened.session);
     {
@@ -486,6 +488,7 @@ int main(int argc, char** argv) {
                               open->blueprint.sources.size());
                 sternbild::status_item(text);
                 if (open->dirty) sternbild::status_item("unsaved");
+                pane.error_status_item();
             }
         }
         sternbild::status_bar_end();

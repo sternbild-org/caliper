@@ -180,6 +180,20 @@ TEST_CASE("mirror: the panels, history and run control answer from the snapshot"
     CHECK(m.load_shaders()->total == 5);
 }
 
+TEST_CASE("mirror: a requested run that ended before its attachment failed only when the frame gives a reason") {
+    BlueprintMirror m;
+    cb::PageSnapshot s = snapshot(kInstrument, 50);
+    s.frame->load_state = "restart_failed";
+    s.frame->load_reason = "The run did not start.";
+    REQUIRE(m.apply(s).why.empty());
+    CHECK(m.load_state() == "failed");
+    CHECK(m.load_reason() == "The run did not start.");
+    s.frame->load_reason.clear();
+    REQUIRE(m.apply(s).why.empty());
+    CHECK(m.load_state() == "exited");
+    CHECK(m.load_reason().empty());
+}
+
 TEST_CASE("mirror: playback ends at the live edge while the app cursor stays held") {
     BlueprintMirror m;
     cb::PageSnapshot initial = snapshot(kInstrument, 50);

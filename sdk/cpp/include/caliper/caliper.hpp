@@ -16,7 +16,9 @@
 #include <type_traits>
 #include <vector>
 
-#if defined(_WIN32)
+// The header also serves clients without CMake. MSVC provides declspec as
+// a keyword. GCC on a DLL target provides the corresponding macro.
+#if defined(_MSC_VER) || defined(__declspec)
 #  if defined(CALIPER_CPP_EXPORTS)
 #    define CALIPER_CPP_API __declspec(dllexport)
 #    define CALIPER_CPP_EXTERN_TEMPLATE_API

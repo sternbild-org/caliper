@@ -232,7 +232,8 @@ def test_parse_cgroup_memory_max_and_linux_ram_cap(monkeypatch):
     monkeypatch.delenv("CALIPER_INTERP_MEMORY_BUDGET", raising=False)
     monkeypatch.setattr(budget.os, "sysconf", lambda name: -1)
     monkeypatch.setattr(budget, "_psutil_physical_ram_bytes", lambda: 0)
-    monkeypatch.setattr(budget, "_linux_cgroup_dirs", lambda: ())
+    from caliper._platform import system_linux
+    monkeypatch.setattr(system_linux, "_linux_cgroup_dirs", lambda: ())
     assert budget.interp_host_budget_bytes() == 1 << 30
     assert budget.interp_host_budget_bytes(0) == 0
 

@@ -53,12 +53,12 @@ TEST CASE:  api: hidden app restart
     <system-out>[doctest] doctest version is "2.4.11"
 [doctest] run with "--help" for options
 ===============================================================================
-../../../src/protocol/net/tests/test_net_ws.cpp:1091:
+../../../src/protocol/net/tests/platform/test_net_ws_posix.cpp:1091:
 TEST CASE:  net/ws: read budget
 
-../../../src/protocol/net/tests/test_net_ws.cpp:1049: FATAL ERROR: REQUIRE( reset ) is NOT correct!
+../../../src/protocol/net/tests/platform/test_net_ws_posix.cpp:1049: FATAL ERROR: REQUIRE( reset ) is NOT correct!
   values: REQUIRE( false )
-../tests/commands/test_net_hub.cpp:77: ERROR: CHECK( x ) is NOT correct!
+../tests/commands/platform/test_hub_app_mac.cpp:77: ERROR: CHECK( x ) is NOT correct!
   values: CHECK( false )
 
 ===============================================================================
@@ -256,7 +256,7 @@ class SanitizerExpectationsTest(unittest.TestCase):
         self.assertEqual([t for t, _ in accepted], ["app_hidden"])
         self.assertEqual(annotated, [])
         self.assertEqual({t for t, _ in rejected}, {"big_suite", "other"})
-        self.assertIn("tests/commands/test_net_hub.cpp:77", dict(rejected)["big_suite"])
+        self.assertIn("tests/commands/platform/test_hub_app_mac.cpp:77", dict(rejected)["big_suite"])
 
     def test_tsan_ignores_the_list_and_annotates_every_plain_failure(self):
         accepted, annotated, rejected = self.run_judge("tsan", JUNIT)
@@ -481,7 +481,7 @@ FOOTER</system-out>
         # Passing test with 1 KiB CTest truncation must fail both judge() and main().
         passing_truncated = f"""<?xml version="1.0" encoding="UTF-8"?>
 <testsuite name="(empty)" tests="1" failures="0" disabled="0" skipped="0" hostname="" time="2.0" timestamp="2026-12-09T00:00:00">
-  <testcase name="caliper_tests" classname="caliper_tests" time="2.0" status="run">
+  <testcase name="caliper_hub_tests" classname="caliper_hub_tests" time="2.0" status="run">
     <properties/>
     <system-out>[doctest] doctest version is "2.4.11"
 [jobs] job #1 "thrower-int" fail...
@@ -492,7 +492,7 @@ FOOTER</system-out>
 """
         accepted, _, rejected = self.run_judge("asan", passing_truncated)
         self.assertEqual(accepted, [])
-        self.assertEqual(dict(rejected)["caliper_tests"], "passed with truncated CTest output")
+        self.assertEqual(dict(rejected)["caliper_hub_tests"], "passed with truncated CTest output")
         with tempfile.TemporaryDirectory() as tmp:
             e_path = Path(tmp, "e.txt")
             j_path = Path(tmp, "j.xml")

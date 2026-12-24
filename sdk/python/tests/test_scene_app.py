@@ -26,7 +26,6 @@ import os
 import shutil
 import struct
 import subprocess
-import sys
 import tempfile
 import threading
 import urllib.request
@@ -34,6 +33,7 @@ import zlib
 
 import numpy as np
 import pytest
+from _platform import has_viewer
 import torch
 
 from api_start import api_args, give_link
@@ -51,7 +51,7 @@ from caliper._env_gen import (
 )
 
 EXE = os.environ.get(CALIPER_TEST_CALIPER_EXE, "")
-pytestmark = pytest.mark.skipif(sys.platform != "darwin" or not EXE or not os.path.exists(EXE),
+pytestmark = pytest.mark.skipif(not has_viewer or not EXE or not os.path.exists(EXE),
                                 reason=f"needs the Caliper app ({CALIPER_TEST_CALIPER_EXE}) on macOS")
 websockets = pytest.importorskip("websockets")
 from websockets.sync.client import connect  # noqa: E402

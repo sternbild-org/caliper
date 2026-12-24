@@ -17,6 +17,11 @@ if(NOT EXISTS "${CALIPER_EMBED_SHARED_LIB}")
 endif()
 
 add_executable(with_embed main.cpp)
+if(APPLE)
+    target_sources(with_embed PRIVATE platform/views_mac.cpp)
+else()
+    target_sources(with_embed PRIVATE platform/views_win.cpp)
+endif()
 target_link_libraries(with_embed PRIVATE Caliper::Embed)
 
 if(WIN32)

@@ -23,7 +23,7 @@ void request_demo_workspace(SavePrompt& prompt, const std::string& current, cons
 }
 
 void open_demo_document(SavePrompt& prompt, const BuiltInDemo& demo, const std::string& requested,
-                        DemoNavigation navigation, std::function<std::string()> resume) {
+                        DemoNavigation navigation, std::function<void()> resume) {
     // An explicit instrument takes precedence over the demo's start instrument.
     const auto part = requested.empty() ? demo_start_instrument(demo) : requested;
     prompt.ask("open " + demo.title, [navigation, part] {
@@ -31,14 +31,7 @@ void open_demo_document(SavePrompt& prompt, const BuiltInDemo& demo, const std::
         navigation.source = {"ui"};  // The person requested the switch in the app.
         navigation.pending_mnist_script_open = navigation.mnist_script_launch;
         navigation.opening = true;
-        navigation.pending_run = part;
-        navigation.pending_mnist_script_run = navigation.mnist_script_launch;
-    }, part, [navigation, resume = std::move(resume), fallback = demo_start_instrument(demo)] {
-        // A restored workspace can have no open instrument.
-        const std::string id = resume();
-        navigation.pending_run = id.empty() ? fallback : id;
-        navigation.pending_mnist_script_run = navigation.mnist_script_launch;
-    }, requested.empty());
+    }, part, std::move(resume), requested.empty());
 }
 
 }  // namespace caliper_host

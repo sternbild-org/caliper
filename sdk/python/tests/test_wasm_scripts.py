@@ -18,6 +18,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 import pytest
+from _platform import posix_processes, permissions
 
 REPO = Path(__file__).resolve().parents[3]
 SCRIPTS = REPO / "tools"
@@ -27,7 +28,7 @@ sys.path.insert(0, str(SCRIPTS))
 import wasm_views  # noqa: E402
 
 PIN = wasm_views.pinned_emscripten()
-posix_only = pytest.mark.skipif(sys.platform == "win32", reason="the stand-in tools are shell scripts")
+posix_only = pytest.mark.skipif(not posix_processes, reason="the stand-in tools are shell scripts")
 
 
 def good_files(tag: str = "a") -> dict[str, bytes]:
@@ -68,8 +69,7 @@ def test_install_replaces_each_file_whole(tmp_path):
     assert kept.read_text() == "kept"
     for name, data in good_files("2").items():
         assert (out / name).read_bytes() == data
-        if sys.platform != "win32":  # Windows chmod only controls the read-only flag.
-            assert stat.S_IMODE((out / name).stat().st_mode) == ordinary_mode
+        permissions.check_mode(out / name, ordinary_mode)
 
 
 # ---- build_wasm.py ---------------------------------------------------------------

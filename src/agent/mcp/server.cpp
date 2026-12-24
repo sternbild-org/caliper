@@ -21,15 +21,7 @@
 #include <string>
 #include <thread>
 
-#ifdef _WIN32
-#include <fcntl.h>
-#include <io.h>
-#include <stdio.h>
-#else
-#include <cerrno>
-#include <csignal>
-#include <unistd.h>
-#endif
+#include "agent/mcp/platform/stdio.h"
 
 #ifndef CALIPER_MCP_VERSION
 #define CALIPER_MCP_VERSION "0.1.0"
@@ -754,43 +746,17 @@ namespace {
 bool write_all(int fd, const std::string& data) {
     std::size_t done = 0;
     while (done < data.size()) {
-#ifdef _WIN32
-        const int n = _write(fd, data.data() + done, unsigned(std::min<std::size_t>(data.size() - done, 1u << 30)));
+        const long n = write_some(fd, data.data() + done, data.size() - done);
         if (n <= 0) return false;
-#else
-        const ssize_t n = ::write(fd, data.data() + done, data.size() - done);
-        if (n < 0) {
-            if (errno == EINTR) continue;
-            return false;
-        }
-        if (n == 0) return false;
-#endif
         done += std::size_t(n);
     }
     return true;
 }
 
-long read_some(int fd, char* buffer, std::size_t size) {
-#ifdef _WIN32
-    return _read(fd, buffer, unsigned(size));
-#else
-    for (;;) {
-        const ssize_t n = ::read(fd, buffer, size);
-        if (n < 0 && errno == EINTR) continue;
-        return long(n);
-    }
-#endif
-}
-
 }  // namespace
 
 int run_stdio_server(const ServerOptions& options) {
-#ifdef _WIN32
-    _setmode(_fileno(stdin), _O_BINARY);
-    _setmode(_fileno(stdout), _O_BINARY);
-#else
-    std::signal(SIGPIPE, SIG_IGN);
-#endif
+    prepare_stdio();
     std::mutex err_mu;
     auto log = [&err_mu](const std::string& line) {
         std::lock_guard<std::mutex> g(err_mu);
