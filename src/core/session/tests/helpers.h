@@ -67,6 +67,11 @@ inline caliper_builder::blueprint::Blueprint parse_fixture(const std::string& na
     return parsed.blueprint;
 }
 
+// The blueprint text of one panel. `bind` is the content of its table.
+inline std::string panel_text(const std::string& id, const std::string& kind, const std::string& bind) {
+    return "[[panel]]\nid = \"" + id + "\"\nprimitive = \"" + kind + "\"\nbind = { " + bind + " }\n";
+}
+
 // Writes a safetensors file of one f32 tensor.
 inline void write_safetensors_f32(const std::string& path, const std::string& name, const std::vector<int64_t>& shape,
                                   const std::vector<float>& values) {

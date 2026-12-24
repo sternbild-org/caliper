@@ -8,6 +8,7 @@
 #include <core/session/values.h>
 #include <core/blueprint/format.h>
 
+#include "core/session/tests/helpers.h"
 #include "protocol/env_gen.h"
 
 #include <cstdlib>
@@ -604,11 +605,7 @@ history = 8
 id = "path"
 from = "late"
 transform = [{ op = "window", steps = 8 }]
-[[panel]]
-id = "chart"
-primitive = "ui"
-bind = { path = "path" }
-)");
+)" + session_test::panel_text("chart", "ui", "path = \"path\""));
     StepHistory h;
     InstrumentHistory a(h, "a"), b(h, "b"), c(h, "c");
     h.show({{"a", deep, {}}, {"b", shallow, {}}, {"c", waiting, {}}});
