@@ -8,8 +8,6 @@
 // Compiled as Objective-C++ with ARC on Apple.
 //
 // CALIPER_GFX_CAPTURE_DIR=<folder> writes PNG captures of the rows' readbacks there.
-// CALIPER_GFX_LAYER_BENCH=1 runs the encode-time row (1,000 draws a frame, recording backend
-// and Metal); without it that row returns at once.
 #include <doctest/doctest.h>
 #include "protocol/env_gen.h"
 #include "support/gpu_skip.h"
@@ -33,7 +31,6 @@
 #pragma clang diagnostic pop
 
 #include <algorithm>
-#include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -804,93 +801,6 @@ TEST_CASE("gfx/Metal layer: a queued texture write reads only the rows the calle
     const size_t d = first_diff(got, want.data(), want.size());
     CHECK_MESSAGE(d == SIZE_MAX, "the texture differs from the rows written at byte ", d);
     munmap(mem, 2 * page);
-}
-
-// The layer's CPU encode time for a draw list of 1,000 draws, on the recording backend and on
-// Metal: building the list (a uniform slice and a record per draw) and submitting it
-// (validation, the arena upload, encoding and commit). Opt-in, because timing needs a quiet
-// machine: CALIPER_GFX_LAYER_BENCH=1.
-TEST_CASE("gfx/Metal layer: timing — CPU encode time of 1,000 draws") {
-    if (std::getenv(caliper_env::kGfxLayerBench) == nullptr) return;
-    std::unique_ptr<Backend> metal = metal_layer();
-    if (!metal) CALIPER_SKIP_NO_GPU("no Metal device");
-    auto run = [](Backend& gfx, const char* name) {
-        const int W = 64, H = 64, kDraws = 1000, kWarm = 50, kFrames = 400;
-        Texture color = gfx.create_texture({W, H, Format::RGBA8Unorm, kRenderTarget});
-        Texture ids = gfx.create_texture({W, H, Format::RG32Uint, kRenderTarget});
-        Program program = gfx.create_program(test_program());
-        RenderPipelineDesc pd;
-        pd.program = program;
-        pd.vertex_entry = "vs_quad";
-        pd.fragment_entry = "fs_quad";
-        pd.vertex_layout_count = 1;
-        pd.vertex_layouts[0].stride = 8;
-        pd.vertex_layouts[0].attribute_count = 1;
-        pd.vertex_layouts[0].attributes[0] = {0, VertexFormat::F32x2, 0};
-        pd.id_target = true;
-        Pipeline pipe = gfx.create_render_pipeline(pd);
-        BindGroupDesc bd;
-        bd.program = program;
-        bd.group = 1;
-        bd.entry_count = 1;
-        bd.entries[0].binding = 0;
-        bd.entries[0].buffer = kArena;
-        BindGroup group = gfx.create_bind_group(bd);
-        Buffer corners = gfx.create_buffer({sizeof kCorners, kVertex | kCopyDst});
-        gfx.write_buffer(corners, 0, kCorners, sizeof kCorners);
-        RenderTarget tg;
-        tg.color = color;
-        tg.id = ids;
-        std::vector<double> build_ms, submit_ms;
-        DrawList list;
-        for (int frame = 0; frame < kWarm + kFrames; ++frame) {
-            const auto t0 = std::chrono::steady_clock::now();
-            list.reset(tg);
-            list.reserve(kDraws, size_t(kDraws) * 256);
-            for (int i = 0; i < kDraws; ++i) {
-                Quad q{};
-                const int x = i % 32, y = (i / 32) % 32;
-                pixel_rect(x * 2, y * 2, x * 2 + 2, y * 2 + 2, W, H, q.rect);
-                q.rgba = 0xff000000u | uint32_t(i * 2654435761u >> 8);
-                q.pick_id = 1;
-                q.item = uint32_t(i);
-                DrawRecord r;
-                r.pipeline = pipe;
-                r.groups[1] = group;
-                r.dynamic_offsets[0] = list.uniform(&q, sizeof q);
-                r.vertex[0] = {corners, 0};
-                r.count = 6;
-                list.draw(r);
-            }
-            const auto t1 = std::chrono::steady_clock::now();
-            Frame f;
-            f.render(std::move(list));
-            const Serial s = gfx.submit(std::move(f));
-            const auto t2 = std::chrono::steady_clock::now();
-            REQUIRE_MESSAGE(s != 0, gfx.last_error());
-            gfx.wait(s);                                 // outside the timed region
-            list = DrawList();
-            if (frame >= kWarm) {
-                build_ms.push_back(std::chrono::duration<double, std::milli>(t1 - t0).count());
-                submit_ms.push_back(std::chrono::duration<double, std::milli>(t2 - t1).count());
-            }
-        }
-        auto pct = [](std::vector<double> v, double p) {
-            std::sort(v.begin(), v.end());
-            return v[size_t(p * (v.size() - 1))];
-        };
-        double load[3] = {};
-        getloadavg(load, 3);
-        std::printf("[gfx-layer-bench] backend %s, %d draws a frame, %zu frames: build median %.3f ms p95 %.3f ms; "
-                    "submit (validate + encode + commit) median %.3f ms p95 %.3f ms; per draw %.1f ns; load %.2f\n",
-                    name, kDraws, submit_ms.size(), pct(build_ms, 0.5), pct(build_ms, 0.95), pct(submit_ms, 0.5),
-                    pct(submit_ms, 0.95), (pct(build_ms, 0.5) + pct(submit_ms, 0.5)) * 1e6 / kDraws, load[0]);
-        std::fflush(stdout);
-    };
-    RecordingBackend recording;
-    recording.set_keep_frames(false);
-    run(recording, "recording");
-    run(*metal, "metal");
 }
 
 #endif  // CALIPER_HAVE_METAL

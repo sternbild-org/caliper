@@ -4082,7 +4082,7 @@ The reply supplies the result directly.
 
 | Key | Presence | Type and Limits | Description |
 |---|---|---|---|
-| `$.events` | Required | list of object | Matching events in sequence order. The limit applies to changes because a snapshot must be complete. |
+| `$.events` | Required | list of object | Matching events in sequence order. The limit does not apply to a snapshot or to an answer with the session event, because each must be complete. |
 | `$.events[*].seq` | Required | integer, minimum `1` | Event number. Zero marks the cursor before the first event. |
 | `$.events[*].time` | Required | string | UTC time in ISO 8601 format with milliseconds. |
 | `$.events[*].kind` | Required | one of `"pick"`, `"select"`, `"control"`, `"run"`, `"blueprint"`, `"approval"`, `"program"`, `"state"`, `"cursor"`, `"chat"`, `"job"`, `"app"`, `"session"`, `"window"` | What happened. |
@@ -6223,7 +6223,7 @@ Closes the session of the open workspace. The MCP server omits this command.
 
 **Summary**
 
-Starts the close of the session. Each later command answers command.shutdown. Each open job gets a cancel request and publishes its end with the end reason shutdown, or its real outcome if it was past its last cancellation point. After the last job end the session publishes one session event with the end reason, as its last event. Only the app window and the owner of the session can close it.
+Starts the close of the session. Each later command answers command.shutdown, except a read of events that still come. Each open job gets a cancel request and publishes its end with the end reason shutdown, or its real outcome if it was past its last cancellation point. After the last job end the session publishes one session event with the end reason, as its last event. Only the app window and the owner of the session can close it.
 
 #### Codes in the Command Summary
 

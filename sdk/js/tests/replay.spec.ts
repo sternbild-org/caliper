@@ -253,9 +253,9 @@ function differingPixels(a: Buffer, b: Buffer): number {
   return diff;
 }
 
-/** Waits until every child <caliper-view> inside <caliper-replay> has drawn at least minFrames WASM frames. Timeout is a hang guard that stops a stuck test, not a speed bar. */
-async function waitReplayLive(page: Page, minFrames = 32, timeout = 90_000): Promise<Record<string, unknown>> {
-  await page.waitForFunction((minF) => {
+/** web/wasm/src/main.cpp reserves the first 30 frames for startup and uploads. */
+async function waitReplayLive(page: Page): Promise<Record<string, unknown>> {
+  await page.waitForFunction(() => {
     const el = document.querySelector('caliper-replay') as (HTMLElement & { debugState(): Record<string, unknown> }) | null;
     if (!el) return false;
     const s = el.debugState();
@@ -263,15 +263,15 @@ async function waitReplayLive(page: Page, minFrames = 32, timeout = 90_000): Pro
     const views = s.views as { drawer?: string; renderer?: string; wasmReady?: boolean; wasmStats?: { frames?: number; updates?: number; error?: string } }[];
     return views.length > 0 && views.every((v) =>
       v.drawer === 'wasm' && v.renderer === 'wasm' && v.wasmReady === true &&
-      Number(v.wasmStats?.updates ?? 0) >= 1 && Number(v.wasmStats?.frames ?? 0) >= minF &&
+      Number(v.wasmStats?.updates ?? 0) >= 1 && Number(v.wasmStats?.frames ?? 0) > 30 &&
       !v.wasmStats?.error,
     );
-  }, minFrames, { timeout, polling: 100 });
+  }, null, { polling: 'raf' });
   return page.evaluate(() => (document.querySelector('caliper-replay') as HTMLElement & { debugState(): Record<string, unknown> }).debugState());
 }
 
-/** Waits until every child WASM view advances by at least one update and draws a fresh frame after a scrub. Timeout is a hang guard that stops a stuck test, not a speed bar. */
-async function waitReplayStepDrawn(page: Page, prevUpdates: number[], prevFrames: number[], timeout = 60_000): Promise<Record<string, unknown>> {
+/** Waits until every child WASM view advances by at least one update and draws a fresh frame after a scrub. */
+async function waitReplayStepDrawn(page: Page, prevUpdates: number[], prevFrames: number[]): Promise<Record<string, unknown>> {
   await page.waitForFunction(([u0, f0]) => {
     const el = document.querySelector('caliper-replay') as HTMLElement & { debugState(): Record<string, unknown> };
     const views = el.debugState().views as { wasmStats?: { updates?: number; frames?: number } }[];
@@ -279,13 +279,11 @@ async function waitReplayStepDrawn(page: Page, prevUpdates: number[], prevFrames
       Number(v.wasmStats?.updates ?? 0) > (u0 as number[])[i] &&
       Number(v.wasmStats?.frames ?? 0) >= (f0 as number[])[i] + 2,
     );
-  }, [prevUpdates, prevFrames] as const, { timeout, polling: 100 });
+  }, [prevUpdates, prevFrames] as const, { polling: 'raf' });
   return page.evaluate(() => (document.querySelector('caliper-replay') as HTMLElement & { debugState(): Record<string, unknown> }).debugState());
 }
 
 test('docs embed replays the recorded MNIST run via static files and WASM on WebGPU, or shows static fallback without WebGPU', async ({ page }, info) => {
-  // Hang guard: stops a stuck test, not a speed bar.
-  test.setTimeout(180_000);
   test.skip(!WASM_FILES.every((f) => fs.existsSync(path.join(WASM_DIR, f))), `needs WebAssembly views in ${WASM_DIR}`);
 
   const hasMnist = fs.existsSync(MNIST_RECORDING);
@@ -333,11 +331,11 @@ test('docs embed replays the recorded MNIST run via static files and WASM on Web
       await page.waitForFunction(() => {
         const el = document.querySelector('caliper-replay') as (HTMLElement & { debugState(): Record<string, unknown> }) | null;
         return el?.debugState().mode === 'fallback';
-      }, null, { timeout: 15_000 }); // hang guard
+      }, null);
       await page.waitForFunction(() => {
         const el = document.querySelector('caliper-replay')!;
         return (el.shadowRoot!.querySelector('.fallback-img') as HTMLImageElement).complete;
-      }, null, { timeout: 15_000 }); // hang guard
+      }, null);
       const state = await page.evaluate(() => {
         const el = document.querySelector('caliper-replay') as HTMLElement & { debugState(): Record<string, unknown> };
         const img = el.shadowRoot!.querySelector('.fallback-img') as HTMLImageElement;
@@ -488,7 +486,8 @@ test('docs embed replays the recorded MNIST run via static files and WASM on Web
     });
     // Play from the last step starts again at the first step.
     expect(startIndex).toBe(0);
-    await page.waitForFunction(() => (window as unknown as { frameCount: number }).frameCount >= 10, null, { timeout: 30_000 }); // hang guard
+    // Check the first advance and the next one that playback schedules itself.
+    await page.waitForFunction(() => (window as unknown as { frameCount: number }).frameCount >= 2, null);
     const played = await page.evaluate(() => {
       const w = window as unknown as { frameCount: number; frameId: number };
       const el = document.querySelector('caliper-replay') as HTMLElement & { debugState(): Record<string, unknown> };
@@ -506,8 +505,8 @@ test('docs embed replays the recorded MNIST run via static files and WASM on Web
     await page.evaluate(() => (document.querySelector('caliper-replay')!.shadowRoot!.querySelector('.play') as HTMLButtonElement).click());
     await page.waitForFunction((target) => {
       const el = document.querySelector('caliper-replay') as HTMLElement & { debugState(): Record<string, unknown> };
-      return Number(el.debugState().stepIndex) >= target;
-    }, played.stepIndex + 5, { timeout: 30_000 }); // hang guard
+      return Number(el.debugState().stepIndex) > target;
+    }, played.stepIndex);
     const beforeReset = await page.evaluate(() => (document.querySelector('caliper-replay') as HTMLElement & { debugState(): Record<string, unknown> }).debugState());
     expect(beforeReset.playing).toBe(true);
     expect(Number(beforeReset.stepIndex)).toBeGreaterThan(played.stepIndex);
@@ -522,8 +521,7 @@ test('docs embed replays the recorded MNIST run via static files and WASM on Web
       view: v.view, info: v.info, window: v.kind === 'series' ? v.window : undefined,
     }));
     await expect.poll(async () => viewFacts(await page.evaluate(() =>
-      (document.querySelector('caliper-replay') as HTMLElement & { debugState(): Record<string, unknown> }).debugState())),
-    { timeout: 15_000 }).toEqual(viewFacts(firstState)); // hang guard
+      (document.querySelector('caliper-replay') as HTMLElement & { debugState(): Record<string, unknown> }).debugState()))).toEqual(viewFacts(firstState));
     // The load state, which Reset returned to above, holds one loss value. resetState itself can
     // carry a header line from before the reset, as the views report their lines after drawing.
     if (hasMnist) expect(lossInfo(firstState)).toMatch(/^1 steps /);
@@ -551,18 +549,16 @@ test('docs embed replays the recorded MNIST run via static files and WASM on Web
       const wheel = async (name: string) => {
         const c = await centre(name);
         await page.mouse.move(c.x, c.y);
-        await expect.poll(async () => { await page.mouse.wheel(0, -240); return lookOf(await debugNow(), name).window; },
-          { timeout: 15_000 }).not.toEqual(lookOf(firstState, name).window); // hang guard
+        await page.mouse.wheel(0, -240);
+        await expect.poll(async () => lookOf(await debugNow(), name).window).not.toEqual(lookOf(firstState, name).window);
       };
       const drag = async (name: string, field: 'camera' | 'window') => {
         const c = await centre(name);
-        await expect.poll(async () => {
-          await page.mouse.move(c.x, c.y);
-          await page.mouse.down();
-          for (let i = 1; i <= 6; i++) await page.mouse.move(c.x + 12 * i, c.y + 4 * i);
-          await page.mouse.up();
-          return lookOf(await debugNow(), name)[field];
-        }, { timeout: 15_000 }).not.toEqual(lookOf(firstState, name)[field]); // hang guard
+        await page.mouse.move(c.x, c.y);
+        await page.mouse.down();
+        await page.mouse.move(c.x + 72, c.y + 24, { steps: 6 });
+        await page.mouse.up();
+        await expect.poll(async () => lookOf(await debugNow(), name)[field]).not.toEqual(lookOf(firstState, name)[field]);
       };
       await wheel('loss');
       await wheel('conv1.filters');
@@ -576,7 +572,7 @@ test('docs embed replays the recorded MNIST run via static files and WASM on Web
       saveShot(info, 'replay-mnist-moved', shotMoved);
 
       await page.evaluate(() => (document.querySelector('caliper-replay')!.shadowRoot!.querySelector('.reset') as HTMLButtonElement).click());
-      await expect.poll(async () => looks(await debugNow()), { timeout: 15_000 }).toEqual(loadLooks); // hang guard
+      await expect.poll(async () => looks(await debugNow())).toEqual(loadLooks);
       const shotViewsReset = await page.locator('caliper-replay').screenshot();
       saveShot(info, 'replay-mnist-views-reset', shotViewsReset);
     }
@@ -607,7 +603,7 @@ test('docs embed falls back to the static screenshot and text when WebAssembly v
     await page.goto(`${site.origin}/index.html`);
     await page.waitForFunction(() => [...document.querySelectorAll('caliper-replay')].every((el) =>
       (el as HTMLElement & { debugState(): Record<string, unknown> }).debugState().mode === 'fallback'),
-    null, { timeout: 15_000 }); // hang guard
+    null);
     const debugOf = (id: string) => page.evaluate((i) =>
       (document.getElementById(i) as HTMLElement & { debugState(): Record<string, unknown> }).debugState(), id);
     const custom = await debugOf('custom');
@@ -623,6 +619,7 @@ test('docs embed falls back to the static screenshot and text when WebAssembly v
     expect(errors).toEqual([]);
     const shot = await page.locator('#custom').screenshot();
     saveShot(info, 'replay-missing-wasm-fallback', shot);
+    // A blank picture has one color.
     expect(distinctColors(shot)).toBeGreaterThan(1);
   } finally {
     site.close();
@@ -655,7 +652,7 @@ test('docs embed notice says when the browser has no WebGPU or the page is not a
     ]) {
       await page.goto(`${site.origin}/index.html?${query}`);
       await page.waitForFunction(() => (document.querySelector('caliper-replay') as (HTMLElement & { debugState(): Record<string, unknown> }) | null)
-        ?.debugState().mode === 'fallback', null, { timeout: 15_000 }); // hang guard
+        ?.debugState().mode === 'fallback', null);
       const dbg = await page.evaluate(() => (document.querySelector('caliper-replay') as HTMLElement & { debugState(): Record<string, unknown> }).debugState());
       expect(dbg.reason).toBe(reason);
       expect(dbg.fallbackText).toBe(`${text} The image below is a static screenshot of the replay.`);
@@ -667,8 +664,6 @@ test('docs embed notice says when the browser has no WebGPU or the page is not a
 });
 
 test('<caliper-view> takes a static recording src with a scrubber only when the recording has multiple steps', async ({ page }, info) => {
-  // Hang guard: stops a stuck test, not a speed bar.
-  test.setTimeout(120_000);
   test.skip(info.project.name !== 'canvas2d' && !WASM_FILES.every((f) => fs.existsSync(path.join(WASM_DIR, f))), `needs WebAssembly views in ${WASM_DIR}`);
 
   const multi = syntheticRecording([0, 10, 30]);
@@ -695,7 +690,7 @@ test('<caliper-view> takes a static recording src with a scrubber only when the 
       const b = document.getElementById('single') as (HTMLElement & { debugState(): Record<string, unknown> }) | null;
       return a?.debugState().status === 'connected' && b?.debugState().status === 'connected' &&
         !!a.debugState().renderer && !!b.debugState().renderer;
-    }, null, { timeout: 60_000 }); // hang guard
+    }, null);
 
     const res = await page.evaluate(() => {
       const a = document.getElementById('multi') as HTMLElement & { debugState(): Record<string, unknown> };
@@ -742,7 +737,6 @@ test('<caliper-view> takes a static recording src with a scrubber only when the 
 });
 
 test('docs embed holds the loading bar until all WebGPU views are ready and reveals whole', async ({ page }, info) => {
-  test.setTimeout(120_000);
   test.skip(info.project.name === 'canvas2d', 'requires WebGPU');
   test.skip(!WASM_FILES.every((f) => fs.existsSync(path.join(WASM_DIR, f))), `needs WebAssembly views in ${WASM_DIR}`);
 
@@ -796,7 +790,7 @@ test('docs embed holds the loading bar until all WebGPU views are ready and reve
       const el = document.querySelector('caliper-replay') as (HTMLElement & { debugState(): Record<string, unknown> }) | null;
       const s = el?.debugState();
       return !!s && s.mode === 'loading' && Number(s.loadingReady) >= 1 && s.loadingTotal === 6;
-    }, null, { timeout: 30_000 });
+    }, null);
     const mid = await page.evaluate(() => {
       const el = document.querySelector('caliper-replay') as HTMLElement & { debugState(): Record<string, unknown> };
       const root = el.shadowRoot!;
@@ -815,10 +809,12 @@ test('docs embed holds the loading bar until all WebGPU views are ready and reve
     expect(mid.debug.scrubberVisible).toBe(false);
     expect(mid.title).toBe('View Loading');
     expect(mid.detail).toBe('1 of 6 ready');
+    // The module is one of the six parts, so the bar is at 100 / 6 = 16.67 percent or
+    // more (updateLoadingUi in sdk/js/docs-embed.ts).
     expect(parseFloat(mid.fillWidth)).toBeGreaterThan(16);
 
     releaseRec();
-    const live = await waitReplayLive(page, 2);
+    const live = await waitReplayLive(page);
     expect(live.mode).toBe('live');
     expect(live.loadingVisible).toBe(false);
     expect(live.stageHidden).toBe(false);

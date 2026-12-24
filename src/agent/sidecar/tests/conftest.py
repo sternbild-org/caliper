@@ -18,7 +18,6 @@ import struct
 import subprocess
 import sys
 import threading
-import time
 import zlib
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -26,7 +25,6 @@ from typing import Any, Callable
 
 import pytest
 
-from process_end import end_processes
 
 
 class _LoopbackHTTPServer(ThreadingHTTPServer):
@@ -324,7 +322,7 @@ class AgentProcess:
     def notify(self, method: str, params: dict) -> None:
         self.send({"jsonrpc": "2.0", "method": method, "params": params})
 
-    def request(self, method: str, params: dict, *, timeout: float = 30.0,
+    def request(self, method: str, params: dict, *,
                 on_permission: Callable[[dict], dict] | None = None,
                 on_update: Callable[[dict], None] | None = None) -> tuple[dict, list[dict]]:
         """Sends a request; returns its response and the updates seen meanwhile.
@@ -336,15 +334,8 @@ class AgentProcess:
         self.next_id += 1
         self.send({"jsonrpc": "2.0", "id": rpc_id, "method": method, "params": params})
         updates: list[dict] = []
-        deadline = time.monotonic() + timeout
         while True:
-            remaining = deadline - time.monotonic()
-            if remaining <= 0:
-                raise TimeoutError(f"no answer to {method} within {timeout} s")
-            try:
-                msg = self.inbox.get(timeout=remaining)
-            except queue.Empty:
-                continue
+            msg = self.inbox.get()
             if msg is None:
                 raise EOFError(f"the agent closed its output during {method}; stderr: {self.stderr()}")
             if msg.get("id") == rpc_id and ("result" in msg or "error" in msg):
@@ -381,12 +372,7 @@ class AgentProcess:
             self.proc.stdin.close()
         except OSError:
             pass
-        try:
-            code = self.proc.wait(timeout=10)
-        except subprocess.TimeoutExpired:
-            end_processes(self.proc)
-            code = self.proc.returncode
-        return code
+        return self.proc.wait()
 
     def all_output(self) -> str:
         return "".join(self.lines) + self.stderr()

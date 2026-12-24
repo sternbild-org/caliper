@@ -3,10 +3,8 @@ from contextlib import ExitStack
 import json
 import os
 from pathlib import Path
-import selectors
 import subprocess
 import threading
-import time
 
 import pytest
 import caliper
@@ -36,7 +34,7 @@ def test_offline_command_sidecar(actual, tmp_path, monkeypatch):
         try:
             while not done.is_set():
                 with controls.cond:
-                    controls.cond.wait_for(lambda: actual.pending or done.is_set(), timeout=5)  # hang guard
+                    controls.cond.wait_for(lambda: actual.pending or done.is_set())
                 if actual.pending:
                     controls.step()
         except BaseException as exc:
@@ -49,7 +47,7 @@ def test_offline_command_sidecar(actual, tmp_path, monkeypatch):
         with controls.cond:
             controls.cond.notify_all()
         if worker.ident is not None:
-            worker.join(10)  # hang guard
+            worker.join()
             assert not worker.is_alive(), "The fixture boundary thread did not stop."
 
     def stop_process(process):
@@ -75,13 +73,8 @@ def test_offline_command_sidecar(actual, tmp_path, monkeypatch):
         host_process = subprocess.Popen([host, server._control_stream_url, str(tmp_path / "workspace"), str(tmp_path / "api")],
                                         stdout=subprocess.PIPE, stderr=log, text=True)
         cleanup.callback(stop_process, host_process)
-        def line_from(process):
-            with selectors.DefaultSelector() as selector:
-                selector.register(process.stdout, selectors.EVENT_READ)
-                assert selector.select(30), (tmp_path / "host.log").read_text()  # hang guard
-            return process.stdout.readline()
 
-        assert line_from(host_process).strip() == "ready"
+        assert host_process.stdout.readline().strip() == "ready"
         sidecar = subprocess.Popen([mcp, "--api-file", str(tmp_path / "api" / "api.json")],
                                    stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=log, text=True)
         cleanup.callback(stop_process, sidecar)
@@ -97,7 +90,7 @@ def test_offline_command_sidecar(actual, tmp_path, monkeypatch):
                                            "params": {"_meta": meta, "name": name.replace(".", "_"), "arguments": params}}) + "\n")
             sidecar.stdin.flush()
             while True:
-                line = line_from(sidecar)
+                line = sidecar.stdout.readline()
                 assert line, (tmp_path / "host.log").read_text()
                 message = json.loads(line)
                 if message.get("id") == counter:
@@ -161,9 +154,7 @@ def test_offline_command_sidecar(actual, tmp_path, monkeypatch):
         actual.index = None
         actual.tracer = None
         reply = tool("feature.dictionary", {})
-        deadline = time.monotonic() + 30  # hang guard
         while not reply.get("isError"):
-            assert time.monotonic() < deadline
             assert reply["structuredContent"]["pending"]
             reply = tool("feature.dictionary", {"request_id": reply["structuredContent"]["request_id"]})
         error = json.loads(reply["content"][0]["text"])["error"]

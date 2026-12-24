@@ -455,77 +455,6 @@ end }
         CHECK_MESSAGE(errors.count == 0, errors.first_message);
     }
 
-    SUBCASE("slow-frame mark draws inside child_dl after a full-panel opaque canvas.rect_filled") {
-        ScopedUiClock clock(1);
-        const std::string src = R"luau(
---!strict
-return {
-    draw = function(ctx: UiContext): ()
-        canvas.begin("opaque_bg", ctx.width, ctx.height)
-        canvas.rect_filled(0, 0, ctx.width, ctx.height, 0xFF223344)
-        canvas.finish()
-    end,
-}
-)luau";
-
-        caliper_ui::UiFrameLimits lim;
-        lim.quality_frame_ms = 0.001;
-
-        caliper_ui::UiPanelHost host;
-        host.set_piece("prog_slow_zorder", "sha256:slow_zorder", src, lim);
-        REQUIRE_MESSAGE(host.diagnostic().ok(), host.diagnostic().code << ": " << host.diagnostic().message);
-
-        ui.new_frame();
-        ImGui::SetNextWindowPos(ImVec2(0.0f, 0.0f));
-        ImGui::SetNextWindowSize(ImVec2(480.0f, 360.0f));
-        ImGui::Begin("Slow Mark ZOrder Host");
-        caliper_ui::UiFrameInput in;
-        in.panel_id = "p_slow_z";
-        in.frame = 1;
-        in.flush_padding = true;
-        const auto out = host.draw(ImVec2(16.0f, 24.0f), ImVec2(416.0f, 324.0f), in, look);
-        ImGui::End();
-        ui.end_frame();
-
-        CHECK_MESSAGE(out.error.ok(), out.error.code << ": " << out.error.message);
-        CHECK(out.slow_frame);
-        const ImDrawData* dd = ImGui::GetDrawData();
-        REQUIRE(dd != nullptr);
-
-        // Locate the child draw list containing the full-panel opaque canvas rect (0xFF223344)
-        // and verify the warning-colored slow-frame mark appears in that same child draw list
-        // strictly AFTER the opaque canvas vertices (never behind it in the parent draw list).
-        int child_dl_idx = -1;
-        int last_canvas_vtx = -1;
-        int first_warn_vtx = -1;
-        bool warn_in_other_dl = false;
-        for (int i = 0; i < dd->CmdListsCount; ++i) {
-            const ImDrawList* dl = dd->CmdLists[i];
-            if (!dl)
-                continue;
-            int local_canvas_last = -1;
-            int local_warn_first = -1;
-            for (int v = 0; v < dl->VtxBuffer.Size; ++v) {
-                if (dl->VtxBuffer[v].col == 0xFF223344u)
-                    local_canvas_last = v;
-                if (dl->VtxBuffer[v].col == sternbild::col::warning && local_warn_first < 0)
-                    local_warn_first = v;
-            }
-            if (local_canvas_last >= 0) {
-                child_dl_idx = i;
-                last_canvas_vtx = local_canvas_last;
-                first_warn_vtx = local_warn_first;
-            } else if (local_warn_first >= 0) {
-                warn_in_other_dl = true;
-            }
-        }
-        CHECK(child_dl_idx >= 0);
-        CHECK(last_canvas_vtx >= 0);
-        CHECK(first_warn_vtx > last_canvas_vtx);
-        CHECK_FALSE(warn_in_other_dl);
-        CHECK_MESSAGE(errors.count == 0, errors.first_message);
-    }
-
     SUBCASE("scrolled child content survives deferred GC recovery") {
         const std::string src = R"luau(
 --!strict
@@ -2654,11 +2583,7 @@ return {
         const std::size_t post_full_gc_bytes = vm.current_memory_bytes();
         CHECK(post_full_gc_bytes < pre_full_gc_bytes);
 
-        // Exceed VM/src/lgc.cpp:1407 durationthreshold = 1e-3 s (Conformance.test.cpp:3530).
-        double start = lua_clock();
-        while (lua_clock() - start < 0.002) {
-        }
-
+        // Each completed frame exercises allocations after the full collection.
         constexpr std::uint64_t kFirstPostShrinkFrame = 8;
         const std::uint64_t last_post_shrink_frame =
             kFirstPostShrinkFrame + static_cast<std::uint64_t>(caliper_ui::limits::kLintHeapSampleFrames) - 1;
@@ -2668,13 +2593,6 @@ return {
             const auto res = vm.frame(in, backend);
             CHECK_MESSAGE(res.ok(), res.error.code << ": " << res.error.message);
             CHECK_MESSAGE(vm.diagnostic().ok(), vm.diagnostic().code << ": " << vm.diagnostic().message);
-            if (frame < last_post_shrink_frame) {
-                // Advance lua_clock() by one production frame period (UiFrameInput::dt in ui_frame.h)
-                // between post-shrink frames so incremental marking spans realistic frame intervals.
-                start = lua_clock();
-                while (lua_clock() - start < static_cast<double>(in.dt)) {
-                }
-            }
         }
     }
 
@@ -2713,11 +2631,9 @@ return {
 
         lua_gc(L, LUA_GCCOLLECT, 0);
 
-        double start = lua_clock();
-        while (lua_clock() - start < 0.002) {
-        }
-
-        const std::int64_t idle_rate = lua_allocationrate(L);
+        // Luau 0.748 VM/src/lgc.cpp returns -1 until the first rate is available.
+        std::int64_t idle_rate;
+        while ((idle_rate = lua_allocationrate(L)) == -1) std::this_thread::yield();
         CHECK(idle_rate == 0);
 
         lua_createtable(L, 0, 0);

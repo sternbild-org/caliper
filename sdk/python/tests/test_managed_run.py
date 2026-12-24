@@ -19,7 +19,6 @@ import pathlib
 import stat
 import subprocess
 import sys
-import time
 import types
 import urllib.parse
 
@@ -40,7 +39,8 @@ from test_net_controls import CAPS, MODES, Viewer, run  # noqa: E402
 PYTHONPATH = str(pathlib.Path(caliper.__file__).parent.parent)
 
 TRAIN_SETUP = """
-import json, sys, time
+import json, sys
+events, sys.stdout = sys.stdout, sys.stderr
 import torch
 import caliper
 
@@ -53,11 +53,12 @@ y = x.sum(1, keepdim=True).sin()
 noise = caliper.param("noise", 0.0, min=0.0, max=1.0)    # before watch()
 caliper.watch(model, opt)
 depth = caliper.param("depth", 1, min=1, max=8)          # after watch()
+print("ready", file=events, flush=True)
 """
 
-TRAIN = TRAIN_SETUP + """
+STEP = TRAIN_SETUP + """
 out = open(sys.argv[1], "a", buffering=1)
-for _ in range(20000):
+def train_step():
     loss = (model(x) - y).square().mean()
     opt.zero_grad()
     loss.backward()
@@ -65,11 +66,21 @@ for _ in range(20000):
     out.write(json.dumps({"step": caliper._CTL.n, "loss": loss.item(),
                           "lr": opt.param_groups[0]["lr"], "noise": noise.value,
                           "depth": depth.value}) + "\\n")
-    time.sleep(0.005)
+    print("step", file=events, flush=True)
+"""
+
+TRAIN = STEP + """
+while True:
+    # The fork compares the update at the checkpoint and the one after it.
+    train_step()
+    train_step()
+    with caliper._CTL.cond:
+        caliper._CTL.cond.wait_for(lambda: caliper._CTL.queue)
 """
 
 INFER = """
-import time
+import sys
+events, sys.stdout = sys.stdout, sys.stderr
 import torch
 import caliper
 
@@ -78,9 +89,12 @@ model = torch.nn.Sequential(torch.nn.Linear(8, 4), torch.nn.ReLU())
 caliper.watch(model)
 x = torch.randn(16, 8)
 with torch.no_grad():
-    for _ in range(20000):
+    model(x)
+    print("ready", file=events, flush=True)
+    while True:
+        with caliper._CTL.cond:
+            caliper._CTL.cond.wait_for(lambda: caliper._CTL.queue)
         model(x)
-        time.sleep(0.005)
 """
 
 
@@ -138,7 +152,7 @@ class Run:
             env["CALIPER_RUN_PARENT"] = parent
         self.log = open(self.dir / "output.log", "wb")
         self.proc = subprocess.Popen([sys.executable, str(src), str(self.steps)], env=env,
-                                     stdout=self.log, stderr=subprocess.STDOUT)
+                                     stdout=subprocess.PIPE, stderr=self.log)
 
     def output(self) -> str:
         return (self.dir / "output.log").read_text(errors="replace")
@@ -148,8 +162,7 @@ class Run:
             got = fn()
             if got:
                 return got
-            assert self.proc.poll() is None, f"the script ended before {what}:\n{self.output()}"
-            time.sleep(0.02)
+            assert self.proc.stdout.readline(), f"the script ended before {what}:\n{self.output()}"
 
     def link(self) -> str:
         return self.wait_for(lambda: self.link_file.exists() and self.link_file.read_text(),
@@ -168,6 +181,7 @@ class Run:
         try:
             end_processes(self.proc)
         finally:
+            self.proc.stdout.close()
             self.log.close()
 
 
@@ -230,6 +244,7 @@ def test_fork_resumes_with_a_changed_parameter(tmp_path, runs, mode):
     first = parent.line_at(1)
     assert first["lr"] == 0.02 and first["noise"] == 0.5 and first["depth"] == 3
 
+    parent.line_at(2)
     state, done = _act(link, M.CHECKPOINT)
     params = {p["name"]: p["value"] for p in state.params}
     assert params == {"noise": 0.5, "lr": 0.02, "depth": 3}   # before, inside and after watch()
@@ -295,12 +310,12 @@ def test_mnist_waits_for_a_processed_app_attachment(monkeypatch):
         link.attached = True
     monkeypatch.setattr(mnist.time, "sleep", sleep)
     assert mnist.wait_for_app(math.inf)          # no limit: the attachment ends the wait
-    assert slept == [0.05]
+    assert len(slept) == 1  # The first check saw the transport only. The next saw the link.
 
 
 @pytest.mark.parametrize("mode", MODES)
 def test_finished_model_can_fork_from_its_last_update(tmp_path, runs, mode):
-    script = TRAIN.replace("range(20000)", "range(1)") + "\ncaliper.finish()"
+    script = STEP + "\ntrain_step()\ncaliper.finish()"
     parent = Run(tmp_path, script, "parent", mode)
     runs.append(parent)
     state, reply = _act(parent.link(), M.CHECKPOINT, "finished")
@@ -429,13 +444,12 @@ def test_values_that_do_not_fit_warn_or_clamp(tmp_path, monkeypatch):
 
 
 LAUNCH = """
-import os, subprocess, sys, time
+import os, subprocess, sys
 script, steps, log, link, alive = sys.argv[1:6]
 # The child keeps the write end of the test's pipe open until it exits.
-child = subprocess.Popen([sys.executable, script, steps], stdout=open(log, "wb"),
-                         stderr=subprocess.STDOUT, pass_fds=(int(alive),))
-while not os.path.exists(link) and child.poll() is None:
-    time.sleep(0.02)
+child = subprocess.Popen([sys.executable, script, steps], stdout=subprocess.PIPE,
+                         stderr=open(log, "wb"), pass_fds=(int(alive),))
+assert child.stdout.readline() and os.path.exists(link)
 os._exit(0)                       # as in a crash of the app: nothing ends the child
 """
 
@@ -447,7 +461,7 @@ def test_a_run_ends_when_the_process_that_started_it_ends(tmp_path):
     run_dir = tmp_path / "runs" / "orphan"
     run_dir.mkdir(parents=True)
     script, launch = tmp_path / "script.py", tmp_path / "launch.py"
-    script.write_text(TRAIN)
+    script.write_text(TRAIN_SETUP + "\nimport threading\nthreading.Event().wait()\n")
     launch.write_text(LAUNCH)
     log, link = run_dir / "output.log", run_dir / "link"
     env = dict(os.environ, PYTHONPATH=PYTHONPATH, CALIPER_SESSION="0", CALIPER_NETIO="0",
@@ -479,7 +493,7 @@ def test_a_run_ends_when_its_app_ended_before_the_import(tmp_path):
     run_dir = tmp_path / "runs" / "early"
     run_dir.mkdir(parents=True)
     script = tmp_path / "script.py"
-    script.write_text("import time\nimport caliper\ncaliper.param('lr', 0.1)\ntime.sleep(60)\n")
+    script.write_text("import threading\nimport caliper\ncaliper.param('lr', 0.1)\nthreading.Event().wait()\n")
     env = dict(os.environ, PYTHONPATH=PYTHONPATH, CALIPER_SESSION="0", CALIPER_NETIO="0",
                CALIPER_RUN_ID="early", CALIPER_RUN_DIR=str(run_dir),
                CALIPER_RUN_LINK_FILE=str(run_dir / "link"), CALIPER_RUN_APP_PID=str(gone.pid))
@@ -502,7 +516,7 @@ def test_import_caliper_alone_ends_a_run_whose_app_ended(tmp_path):
     run_dir = tmp_path / "runs" / "bare"
     run_dir.mkdir(parents=True)
     script = tmp_path / "script.py"
-    script.write_text("import time\nimport caliper\ntime.sleep(60)\n")
+    script.write_text("import threading\nimport caliper\nthreading.Event().wait()\n")
     env = dict(os.environ, PYTHONPATH=PYTHONPATH, CALIPER_SESSION="0", CALIPER_NETIO="0",
                CALIPER_RUN_ID="bare", CALIPER_RUN_DIR=str(run_dir),
                CALIPER_RUN_LINK_FILE=str(run_dir / "link"), CALIPER_RUN_APP_PID=str(gone.pid))

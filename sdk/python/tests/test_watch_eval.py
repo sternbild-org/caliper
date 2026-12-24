@@ -580,6 +580,7 @@ def test_paused_eval_immediate_snapshots_and_mnist_net(eval_env):
     assert server is not None
 
     stop = threading.Event()
+    progress = threading.Condition()
     train_steps = 0
 
     def loop():
@@ -592,8 +593,9 @@ def test_paused_eval_immediate_snapshots_and_mnist_net(eval_env):
             optimizer.zero_grad(set_to_none=True)
             loss.backward()
             optimizer.step()
-            train_steps += 1
-            time.sleep(0.002)
+            with progress:
+                train_steps += 1
+                progress.notify_all()
 
     thread = threading.Thread(target=loop, daemon=True)
 
@@ -713,7 +715,7 @@ def test_paused_eval_immediate_snapshots_and_mnist_net(eval_env):
             assert unsup.status == "error" and unsup.error["code"] == "interpret.unsupported"
 
             assert (await v.control("resume")).status == "ok"
-            await until(lambda: train_steps > steps_at_pause + 2)
+            await until(progress, lambda: train_steps > steps_at_pause + 2)
 
     try:
         run(go())
@@ -783,7 +785,7 @@ def test_native_handshake_tracks_watch_eval_capability(monkeypatch):
     server = NativeServer(port=0)
 
     def announced():
-        with connect(server.stream_url, open_timeout=None, close_timeout=1, compression=None) as ws:
+        with connect(server.stream_url, open_timeout=None, close_timeout=None, compression=None) as ws:
             ws.send(w.encode(w.Hello("viewer", EVAL_CAPS, {"name": "test", "version": "0"})))
             welcome = w.decode(ws.recv())
             assert isinstance(welcome, w.Welcome)
@@ -996,6 +998,7 @@ def test_native_server_paused_eval_roundtrip(monkeypatch):
     assert type(server).__name__ == "NativeServer"
 
     stop = threading.Event()
+    progress = threading.Condition()
     train_steps = 0
 
     def loop():
@@ -1007,8 +1010,9 @@ def test_native_server_paused_eval_roundtrip(monkeypatch):
             optimizer.zero_grad(set_to_none=True)
             loss.backward()
             optimizer.step()
-            train_steps += 1
-            time.sleep(0.002)
+            with progress:
+                train_steps += 1
+                progress.notify_all()
 
     thread = threading.Thread(target=loop, daemon=True)
 
@@ -1074,7 +1078,7 @@ def test_native_server_paused_eval_roundtrip(monkeypatch):
             assert owner.n == paused_step and train_steps == steps_at_pause
 
             assert (await v.control("resume")).status == "ok"
-            await until(lambda: train_steps > steps_at_pause + 1)
+            await until(progress, lambda: train_steps > steps_at_pause + 1)
 
     try:
         run(go())
@@ -1148,6 +1152,7 @@ def test_unmodified_mnist_subprocess_paused_eval(tmp_path):
     )
 
     lines: list[str] = []
+    links: list[str] = []
     url_ready = threading.Event()
     url_re = re.compile(r"http://127\.0\.0\.1:\d+/\?token=[^\s]+")
 
@@ -1156,17 +1161,17 @@ def test_unmodified_mnist_subprocess_paused_eval(tmp_path):
         for line in proc.stdout:
             lines.append(line)
             if url_re.search(line):
+                links.append(line)
                 url_ready.set()
+        url_ready.set()  # EOF also ends the wait for a link.
 
     reader = threading.Thread(target=_read_stdout, daemon=True)
     reader.start()
 
     try:
-        while not url_ready.is_set():
-            if proc.poll() is not None:
-                reader.join()
-                pytest.fail(f"mnist subprocess exited early ({proc.returncode}):\n{''.join(lines)}")
-            url_ready.wait(0.05)
+        url_ready.wait()
+        if not links:
+            pytest.fail(f"mnist subprocess closed stdout before its link:\n{''.join(lines)}")
 
         # The printed link only watches. The script wrote its control link into the stream file before it.
         record, = (tmp_path / "streams").glob("*.json")
@@ -1489,6 +1494,7 @@ def test_scores_reply_reaches_a_late_subscriber_while_paused(eval_env):
     handle = caliper.watch(model, optimizer, activations=False, groups=False)
     server = caliper._server
     stop = threading.Event()
+    progress = threading.Condition()
 
     def loop():
         while not stop.is_set():
@@ -1559,7 +1565,7 @@ def test_a_watch_that_fails_to_serve_leaves_no_pace(eval_env, monkeypatch):
     assert _programs._CAD.pace == 0.0
 
 
-def test_pace_hold_serves_a_request_before_the_weights_change(eval_env):
+def test_pace_hold_serves_a_request_before_the_weights_change(eval_env, monkeypatch):
     model = _RecordingClassifier(4, 2)
     optimizer = torch.optim.SGD(model.parameters(), lr=0.1)
     with pytest.raises(ValueError):
@@ -1570,6 +1576,14 @@ def test_pace_hold_serves_a_request_before_the_weights_change(eval_env):
     handle = caliper.watch(model, optimizer, activations=False, groups=False, scene=False, pace=3600.0)
     assert _programs._CAD.pace == 3600.0               # the cadence's base step time
     stepped = threading.Event()
+    entered = threading.Event()
+    hold = eval_env.hold
+
+    def announce_hold(*args, **kwargs):
+        entered.set()
+        return hold(*args, **kwargs)
+
+    monkeypatch.setattr(eval_env, "hold", announce_hold)
     weight = model.head.weight.detach().clone()
 
     def one_step():
@@ -1580,8 +1594,7 @@ def test_pace_hold_serves_a_request_before_the_weights_change(eval_env):
     thread = threading.Thread(target=one_step, daemon=True)
     try:
         thread.start()
-        while eval_env.n < 1 and thread.is_alive():
-            time.sleep(0.01)
+        entered.wait()
         assert eval_env.n == 1
         replies = []
         done = threading.Event()
@@ -2253,7 +2266,7 @@ def test_late_eval_reply_keeps_its_wire_step(eval_env, evaluated_step):
             async def evaluate(request_id, tag, step):
                 await viewer.send(w.Control(request_id, "interpret", interpretation=_keyed(x, "cached", tag)))
                 await viewer.expect(w.ControlReply, lambda m: m.request_id == request_id and m.status == "queued")
-                await until(lambda: service.pending)
+                await until(eval_env.cond, lambda: service.pending)
                 assert service.step(eval_env.n) == 1
                 reply = await viewer.expect(w.ControlReply, lambda m: m.request_id == request_id)
                 assert reply.status == "ok", reply.error
@@ -2271,7 +2284,7 @@ def test_late_eval_reply_keeps_its_wire_step(eval_env, evaluated_step):
             caliper.step(21)
             await viewer.send(w.Subscribe(1, view, 301, max_rate=1000.0))
             assert (await viewer.expect(w.ViewReply, lambda m: m.sub == 1)).error is None
-            await until(lambda: service.pending)
+            await until(eval_env.cond, lambda: service.pending)
             assert service.step(eval_env.n) == 0
             await check_snapshot(101, evaluated_step)
 
@@ -2308,7 +2321,7 @@ def test_full_eval_snapshots_are_replayed_only_by_the_service(eval_env):
             evaluate(x, 4)
             await viewer.expect(w.Views, lambda m: any(entry["name"] == view for entry in m.views))
             await subscribe(viewer)
-            await until(lambda: service.pending)
+            await until(eval_env.cond, lambda: service.pending)
             assert service.step(5) == 0
             cached = await viewer.expect(w.Snapshot, lambda m: m.sub == 1)
             assert not server.ring.views[view].retained
@@ -2338,6 +2351,7 @@ def test_keyed_replies_reach_late_subscribers_of_each_view_while_paused(eval_env
     handle = caliper.watch(model, optimizer, activations=False, groups=False)
     server = caliper._server
     stop = threading.Event()
+    progress = threading.Condition()
 
     def loop():
         while not stop.is_set():

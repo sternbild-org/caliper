@@ -7,6 +7,7 @@
 
 #include <caliper/caliper.hpp>
 
+#include "run_impl.h"
 #include "caliper/live_net.h"
 #include "protocol/net/json.h"
 #include "protocol/net/wire.h"
@@ -18,7 +19,6 @@
 
 #include <array>
 #include <atomic>
-#include <chrono>
 #include <climits>
 #include <cmath>
 #include <condition_variable>
@@ -33,6 +33,7 @@
 #include <memory>
 #include <mutex>
 #include <optional>
+#include <stdexcept>
 #include <string>
 #include <thread>
 #include <tuple>
@@ -464,7 +465,15 @@ TEST_CASE("connect() streams views and 3.2 piece scenes through caliper_net::Hub
     caliper::ConnectOptions conn_opts;
     conn_opts.script = "hub_producer";
     sess.connect(hub_ws, conn_opts);
-    REQUIRE(sess.wait_connected(std::numeric_limits<int>::max()));  // the wait ends when the hub accepts
+    // The hub's session list identifies this producer before the viewer subscribes.
+    caliper_test::TestViewer viewer;
+    REQUIRE(viewer.connect(hub_ws));
+
+    wire::Sessions sessions;
+    REQUIRE(viewer.wait_for<wire::Sessions>(
+        &sessions, [&](const wire::Sessions& s) { return !s.list.empty(); }));
+    const std::string sid = sessions.list[0].identity.id;
+    CHECK(sid == sess.session_id());
 
     std::vector<float> mat = {7.0f, 8.0f, 9.0f, 10.0f};
     caliper::ShowOptions show_now;
@@ -475,15 +484,6 @@ TEST_CASE("connect() streams views and 3.2 piece scenes through caliper_net::Hub
     caliper::ScenePointsOptions sp_now;
     sp_now.rate_hz = 0.0;
     sc.points("cloud", caliper::TensorView::from_vector(pts, {2, 3}), sp_now);
-
-    caliper_test::TestViewer viewer;
-    REQUIRE(viewer.connect(hub_ws));
-
-    wire::Sessions sessions;
-    REQUIRE(viewer.wait_for<wire::Sessions>(
-        &sessions, [&](const wire::Sessions& s) { return !s.list.empty(); }));
-    const std::string sid = sessions.list[0].identity.id;
-    CHECK(sid == sess.session_id());
 
     wire::Attach att;
     att.session = sid;
@@ -1560,7 +1560,6 @@ TEST_CASE("Concurrent first show calls share the view epoch and obey the rate li
     bool remove = false;
     bool declare_first = true;
     bool throttled = false;
-    bool wait_for_interval = false;
     SUBCASE("Both calls publish at an unlimited rate") {}
     SUBCASE("The later publication inherits the first publication's rate limit") {
         opts.rate_hz.reset();
@@ -1568,10 +1567,16 @@ TEST_CASE("Concurrent first show calls share the view epoch and obey the rate li
         first_opts.rate_hz = std::numeric_limits<double>::min();
         throttled = true;
     }
-    SUBCASE("Both calls publish after the default rate interval") {
-        opts.rate_hz.reset();
-        first_opts.rate_hz.reset();
-        wait_for_interval = true;
+    SUBCASE("The default rate allows the next publication at the interval boundary") {
+        caliper::detail::ViewRecord view;
+        // The sender measures the default interval in whole nanoseconds.
+        const auto interval = static_cast<uint64_t>(1'000'000'000 / caliper::kDefaultRateHz);
+        view.last_emit_ns = interval;
+        CHECK_FALSE(rate_limited(view, std::nullopt, view.last_emit_ns));
+        view.seq = 1;
+        CHECK(rate_limited(view, std::nullopt, view.last_emit_ns + interval - 1));
+        CHECK_FALSE(rate_limited(view, std::nullopt, view.last_emit_ns + interval));
+        return;
     }
     SUBCASE("Remove cancels a call before declaration") {
         remove = true;
@@ -1619,11 +1624,6 @@ TEST_CASE("Concurrent first show calls share the view epoch and obey the rate li
     if (remove) {
         sess.remove("grid");
         if (declare_first) CHECK(sess.show(host, "grid", first_opts));
-    }
-    if (wait_for_interval) {
-        // The product measures the rate interval on the steady clock. A slow host only adds to the interval.
-        const auto interval = std::chrono::duration<double>(1.0 / caliper::kDefaultRateHz);
-        std::this_thread::sleep_for(std::chrono::ceil<std::chrono::milliseconds>(interval));
     }
     release();
     CHECK(shown.get() == (!remove && !throttled));

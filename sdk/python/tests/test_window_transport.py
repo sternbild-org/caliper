@@ -15,7 +15,7 @@ from conftest import live_views_or_skip, reference_heatmap, requires_mps
 
 
 @pytest.fixture(scope="module")
-def win():
+def win(native_window):
     w = caliper.window(512, 512, offscreen=True)
     yield w
     caliper.close()

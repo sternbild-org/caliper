@@ -22,8 +22,8 @@ Views:
                slowly (--points N, --dims 2 or 3)
 
 Usage:
-  python stream_server.py --site <build dir> [--port 0] [--rate 60]
-                          [--heat 256x192] [--seconds N]
+  python stream_server.py --site <build dir> [--port 0]
+                          [--heat 256x192]
 It prints one line "READY <port> <token>" when it listens, and "EVENT ..."
 for every viewer event. It never binds anything but 127.0.0.1.
 """
@@ -158,19 +158,11 @@ class Session:
         self.total += STEPS_PER_TICK
 
 
-class Viewer:
-    """One viewer connection: its subscriptions and what it was last sent."""
-
-    def __init__(self):
-        self.subs: dict[int, dict] = {}   # sub -> {"view", "data_view", "sent_total"}
-
-
-async def serve_viewer(ws, session: Session, rate: float):
-    viewer = Viewer()
+async def serve_viewer(ws, session: Session):
+    subscriptions = {}
     try:
-        # Hang guard: stops a stuck handshake wait, not a speed bar.
-        hello = w.decode(await asyncio.wait_for(ws.recv(), 10))
-    except (asyncio.TimeoutError, ConnectionClosed):
+        hello = w.decode(await ws.recv())
+    except ConnectionClosed:
         return
     if not isinstance(hello, w.Hello) or hello.role != "viewer":
         await ws.close(w.CLOSE_ROLE_REFUSED)
@@ -181,100 +173,63 @@ async def serve_viewer(ws, session: Session, rate: float):
                                         "views": len(session.views)}])))
     await ws.send(w.encode(w.Views(list(session.views), session.id)))
 
-    async def receive():
-        async for raw in ws:
-            msg = w.decode(raw)
-            if isinstance(msg, w.Subscribe):
-                view = session.view(msg.view)
+    async def publish(sub_id, name, dv):
+        stamp = time.monotonic_ns()
+        if name == "loss":
+            await ws.send(w.encode(w.Series(sub_id, name, 0, session.total, stamp, session.series)))
+            return
+        session.seq[name] += 1
+        if name == "activations":
+            layer = dv.get("index", {}).get("layer", 0)
+            data = session.heatmap(layer if isinstance(layer, int) else 0)
+            snap = w.Snapshot(sub_id, name, session.seq[name], stamp, int(w.Kind.HEATMAP),
+                              dv, data, colormap=0, flags=3,
+                              stats=[float(data.min()), float(data.max())])
+        elif name == "histogram":
+            snap = w.Snapshot(sub_id, name, session.seq[name], stamp, int(w.Kind.HISTOGRAM),
+                              dv, session.histogram(), stats=[-4.0, 4.0])
+        elif name == "edges":
+            vmin, vmax = (1.0, -1.0) if session.seq[name] % 2 else (-3.0, 5.0)
+            snap = w.Snapshot(sub_id, name, session.seq[name], stamp, int(w.Kind.HEATMAP),
+                              dv, session.edges(vmin, vmax), colormap=1,
+                              flags=0, vmin=vmin, vmax=vmax)
+        elif name == "embedding":
+            data, stats = session.points()
+            snap = w.Snapshot(sub_id, name, session.seq[name], stamp, int(w.Kind.POINTS),
+                              dv, data, aux=session.labels, stats=stats,
+                              points_dims=session.dims, label_count=8)
+        elif name == "image":
+            snap = w.Snapshot(sub_id, name, session.seq[name], stamp, int(w.Kind.IMAGE),
+                              dv, session.image())
+        else:
+            return
+        await ws.send(w.encode(snap))
+
+    async for raw in ws:
+        msg = w.decode(raw)
+        if isinstance(msg, (w.Subscribe, w.ViewRequest)):
+            view = session.view(msg.view)
+            try:
+                if isinstance(msg, w.ViewRequest) and subscriptions.get(msg.sub) != msg.view:
+                    raise w.MessageError("unknown_subscription", f"no subscription {msg.sub}")
                 if view is None:
-                    await ws.send(w.encode(w.ViewReply(msg.request_id, msg.sub, msg.view, error={
-                        "code": "unknown_view", "message": f"no view {msg.view!r}"})))
-                    continue
-                try:
-                    dv = w.resolve_data_view(view, msg.data_view, retain=RETAIN)
-                except w.MessageError as e:
-                    await ws.send(w.encode(w.ViewReply(msg.request_id, msg.sub, msg.view, error={
-                        "code": e.code, "message": str(e)})))
-                    continue
-                viewer.subs[msg.sub] = {"view": msg.view, "data_view": dv,
-                                        "sent_total": max(0, session.total - len(session.series))}
-                await ws.send(w.encode(w.ViewReply(msg.request_id, msg.sub, msg.view, dv)))
-            elif isinstance(msg, w.ViewRequest):
-                sub = viewer.subs.get(msg.sub)
-                view = session.view(msg.view)
-                try:
-                    if sub is None or view is None:
-                        raise w.MessageError("unknown_subscription", f"no subscription {msg.sub}")
-                    dv = w.resolve_data_view(view, msg.data_view, retain=RETAIN)
-                except w.MessageError as e:
-                    await ws.send(w.encode(w.ViewReply(msg.request_id, msg.sub, msg.view, error={
-                        "code": e.code, "message": str(e)})))
-                    continue
-                sub["data_view"] = dv
-                await ws.send(w.encode(w.ViewReply(msg.request_id, msg.sub, msg.view, dv)))
-            elif isinstance(msg, w.Unsubscribe):
-                viewer.subs.pop(msg.sub, None)
-            elif isinstance(msg, w.Ping):
-                await ws.send(w.encode(w.Pong(msg.nonce)))
-            elif isinstance(msg, w.Event):
-                print("EVENT", msg.view, msg.type, msg.detail, flush=True)
-            elif isinstance(msg, w.Bye):
-                return
-
-    async def send_loop():
-        period = 1.0 / rate
-        while True:
-            t = time.monotonic()
-            stamp = time.monotonic_ns()
-            for sub_id, sub in list(viewer.subs.items()):
-                name = sub["view"]
-                if name == "loss":
-                    lo = max(sub["sent_total"], session.total - len(session.series))
-                    if lo < session.total:
-                        vals = session.series[len(session.series) - (session.total - lo):]
-                        for i in range(0, len(vals), 65536):
-                            chunk = vals[i:i + 65536]
-                            await ws.send(w.encode(w.Series(sub_id, name, lo + i, session.total, stamp, chunk)))
-                        sub["sent_total"] = session.total
-                    continue
-                session.seq[name] += 1
-                if name == "activations":
-                    layer = sub["data_view"].get("index", {}).get("layer", 0)
-                    data = session.heatmap(layer if isinstance(layer, int) else 0)
-                    snap = w.Snapshot(sub_id, name, session.seq[name], stamp, int(w.Kind.HEATMAP),
-                                      sub["data_view"], data, colormap=0, flags=3,
-                                      stats=[float(data.min()), float(data.max())])
-                elif name == "histogram":
-                    snap = w.Snapshot(sub_id, name, session.seq[name], stamp, int(w.Kind.HISTOGRAM),
-                                      sub["data_view"], session.histogram(), stats=[-4.0, 4.0])
-                elif name == "edges":
-                    vmin, vmax = (1.0, -1.0) if session.seq[name] % 2 else (-3.0, 5.0)
-                    snap = w.Snapshot(sub_id, name, session.seq[name], stamp, int(w.Kind.HEATMAP),
-                                      sub["data_view"], session.edges(vmin, vmax), colormap=1,
-                                      flags=0, vmin=vmin, vmax=vmax)
-                elif name == "embedding":
-                    data, stats = session.points()
-                    snap = w.Snapshot(sub_id, name, session.seq[name], stamp, int(w.Kind.POINTS),
-                                      sub["data_view"], data, aux=session.labels, stats=stats,
-                                      points_dims=session.dims, label_count=8)
-                elif name == "image":
-                    snap = w.Snapshot(sub_id, name, session.seq[name], stamp, int(w.Kind.IMAGE),
-                                      sub["data_view"], session.image())
-                else:
-                    continue
-                await ws.send(w.encode(snap))
-            await asyncio.sleep(max(0.0, period - (time.monotonic() - t)))
-
-    recv_task = asyncio.create_task(receive())
-    send_task = asyncio.create_task(send_loop())
-    try:
-        done, _ = await asyncio.wait({recv_task, send_task}, return_when=asyncio.FIRST_COMPLETED)
-        for t in done:
-            if t.exception() and not isinstance(t.exception(), ConnectionClosed):
-                print("viewer error:", repr(t.exception()), file=sys.stderr, flush=True)
-    finally:
-        recv_task.cancel()
-        send_task.cancel()
+                    raise w.MessageError("unknown_view", f"no view {msg.view!r}")
+                dv = w.resolve_data_view(view, msg.data_view, retain=RETAIN)
+            except w.MessageError as e:
+                await ws.send(w.encode(w.ViewReply(msg.request_id, msg.sub, msg.view, error={
+                    "code": e.code, "message": str(e)})))
+                continue
+            subscriptions[msg.sub] = msg.view
+            await ws.send(w.encode(w.ViewReply(msg.request_id, msg.sub, msg.view, dv)))
+            await publish(msg.sub, msg.view, dv)
+        elif isinstance(msg, w.Unsubscribe):
+            subscriptions.pop(msg.sub, None)
+        elif isinstance(msg, w.Ping):
+            await ws.send(w.encode(w.Pong(msg.nonce)))
+        elif isinstance(msg, w.Event):
+            print("EVENT", msg.view, msg.type, msg.detail, flush=True)
+        elif isinstance(msg, w.Bye):
+            return
 
 
 def make_request_handler(site: Path | None, token: str, pages: Path | None = None):
@@ -310,9 +265,7 @@ async def main() -> None:
     ap.add_argument("--site", type=Path, default=None)
     ap.add_argument("--pages", type=Path, default=HERE / "pages")
     ap.add_argument("--port", type=int, default=0)
-    ap.add_argument("--rate", type=float, default=60.0)
     ap.add_argument("--heat", default="256x192")
-    ap.add_argument("--seconds", type=float, default=0.0)
     ap.add_argument("--token", default=None)
     ap.add_argument("--points", type=int, default=4000)
     ap.add_argument("--dims", type=int, default=3, choices=(2, 3))
@@ -321,24 +274,16 @@ async def main() -> None:
     token = args.token or secrets.token_urlsafe(16)
     session = Session(heat_w, heat_h, args.points, args.dims)
 
-    async def ticker():   # the producer appends to the series whether or not anyone watches
-        while True:
-            session.append_series()
-            await asyncio.sleep(1.0 / args.rate)
+    session.append_series()
 
     async def handler(ws):
-        await serve_viewer(ws, session, args.rate)
+        await serve_viewer(ws, session)
 
     async with serve(handler, "127.0.0.1", args.port, process_request=make_request_handler(args.site, token, args.pages),
                      compression=None, max_size=w.MAX_FRAME_BYTES, ping_interval=None) as server:
         port = server.sockets[0].getsockname()[1]
         print("READY", port, token, flush=True)
-        tick = asyncio.create_task(ticker())
-        if args.seconds > 0:
-            await asyncio.sleep(args.seconds)
-        else:
-            await asyncio.Future()
-        tick.cancel()
+        await server.serve_forever()
 
 
 if __name__ == "__main__":

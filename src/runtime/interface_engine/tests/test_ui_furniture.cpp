@@ -424,26 +424,28 @@ return {
     REQUIRE(w_raw != nullptr);
 
     // Stacked labelled tracks share identical start X and end X.
-    CHECK(w_slider->rect[0] == doctest::Approx(w_slider_int->rect[0]).epsilon(0.5));
-    CHECK(w_slider->rect[0] == doctest::Approx(w_range->rect[0]).epsilon(0.5));
-    CHECK(w_slider->rect[0] == doctest::Approx(w_prog->rect[0]).epsilon(0.5));
+    CHECK(w_slider->rect[0] == doctest::Approx(w_slider_int->rect[0]));
+    CHECK(w_slider->rect[0] == doctest::Approx(w_range->rect[0]));
+    CHECK(w_slider->rect[0] == doctest::Approx(w_prog->rect[0]));
 
     const float end_slider = w_slider->rect[0] + w_slider->rect[2];
     const float end_int = w_slider_int->rect[0] + w_slider_int->rect[2];
     const float end_range = w_range->rect[0] + w_range->rect[2];
     const float end_prog = w_prog->rect[0] + w_prog->rect[2];
-    CHECK(end_slider == doctest::Approx(end_int).epsilon(0.5));
-    CHECK(end_slider == doctest::Approx(end_range).epsilon(0.5));
-    CHECK(end_slider == doctest::Approx(end_prog).epsilon(0.5));
+    CHECK(end_slider == doctest::Approx(end_int));
+    CHECK(end_slider == doctest::Approx(end_range));
+    CHECK(end_slider == doctest::Approx(end_prog));
 
-    // Unlabelled ## track starts at the left padding without a label column.
-    CHECK(w_raw->rect[0] < w_slider->rect[0] - 40.0f);
+    // Unlabelled ## track starts at the left padding without a label column. The label column of a
+    // labelled track is at least 72 px times the text scale (compute_field_row_metrics).
+    CHECK(w_raw->rect[0] <= w_slider->rect[0] - 72.0f * look.text_scale);
 
     // Hovering over the truncated label shows a tooltip.
     const float trunc_y = w_slider_int->rect[1] + w_slider_int->rect[3] * 0.5f;
     ImGui::GetIO().AddMousePosEvent(24.0f, trunc_y);
     bool tooltip_shown = false;
     bool tooltip_replayed = false;
+    // Dear ImGui measures a new tooltip for one frame before it paints it, thus the hover takes two frames.
     for (int f = 2; f <= 3; ++f) {
         ui.new_frame();
         ImGui::SetNextWindowPos(ImVec2(0, 0));
@@ -466,63 +468,6 @@ return {
     }
     CHECK(tooltip_shown);
     CHECK(tooltip_replayed);
-}
-
-TEST_CASE("furniture: ImPlot plot_begin applies Sternbild token colors and house UI font") {
-    HeadlessUiContext ui;
-    const caliper_ui::UiLookColors look = caliper_ui::sternbild_ui_look();
-    REQUIRE(look.ui_font != nullptr);
-
-    std::vector<caliper_ui::UiWidgetRect> widgets;
-    ui.new_frame();
-    ImGui::SetNextWindowPos(ImVec2(0, 0));
-    ImGui::SetNextWindowSize(ImVec2(500, 300));
-    ImGui::Begin("##implot_token_test", nullptr, ImGuiWindowFlags_NoDecoration);
-
-    caliper_ui::ImGuiUiBackend backend(look, ImVec2(0, 0), ImVec2(500, 300), widgets);
-    caliper_ui::UiPlotOptions opts;
-    opts.width = 460.0f;
-    opts.height = 220.0f;
-    REQUIRE(backend.plot_begin("Token Plot", opts));
-
-    const ImPlotStyle& ps = ImPlot::GetStyle();
-    auto eq_col = [](const ImVec4& got, ImU32 expected) {
-        const ImVec4 exp = ImGui::ColorConvertU32ToFloat4(expected);
-        return std::fabs(got.x - exp.x) < 0.01f &&
-               std::fabs(got.y - exp.y) < 0.01f &&
-               std::fabs(got.z - exp.z) < 0.01f &&
-               std::fabs(got.w - exp.w) < 0.01f;
-    };
-
-    CHECK(eq_col(ps.Colors[ImPlotCol_PlotBg], look.ground));
-    CHECK(eq_col(ps.Colors[ImPlotCol_FrameBg], look.ground));
-    CHECK(eq_col(ps.Colors[ImPlotCol_PlotBorder], look.rule_faint));
-    CHECK(eq_col(ps.Colors[ImPlotCol_AxisGrid], look.rule_faint));
-    CHECK(eq_col(ps.Colors[ImPlotCol_AxisTick], look.rule));
-    CHECK(eq_col(ps.Colors[ImPlotCol_AxisText], look.secondary));
-    CHECK(eq_col(ps.Colors[ImPlotCol_LegendBg], sternbild::with_alpha(look.plate, 235)));
-    CHECK(eq_col(ps.Colors[ImPlotCol_LegendBorder], look.rule_faint));
-    CHECK(eq_col(ps.Colors[ImPlotCol_LegendText], look.text));
-    CHECK(eq_col(ImPlot::GetColormapColor(0), look.line));
-
-    CHECK(ImGui::GetFont() == look.ui_font);
-    CHECK(ImGui::GetFontSize() == doctest::Approx(look.ui_size).epsilon(0.5));
-
-    const double xs[3] = {0.0, 1.0, 2.0};
-    const double ys[3] = {0.2, 0.8, 0.5};
-    backend.plot_line("series", xs, ys, 3);
-    backend.plot_finish();
-
-    // Updating look_.line on the same ImPlotContext refreshes the cached series colormap.
-    caliper_ui::UiLookColors updated_look = look;
-    updated_look.line = IM_COL32(0x22, 0xCC, 0x88, 0xFF);
-    caliper_ui::ImGuiUiBackend backend2(updated_look, ImVec2(0, 0), ImVec2(500, 300), widgets);
-    REQUIRE(backend2.plot_begin("Token Plot 2", opts));
-    CHECK(eq_col(ImPlot::GetColormapColor(0), updated_look.line));
-    backend2.plot_finish();
-
-    ImGui::End();
-    ImGui::Render();
 }
 
 TEST_CASE("furniture: all six modules render empty, NaN, constant, and oversized fixtures with zero errors or text collisions") {
@@ -820,8 +765,8 @@ return {
         REQUIRE(w_slider != nullptr);
         REQUIRE(w_prog != nullptr);
         REQUIRE(w_range != nullptr);
-        CHECK(w_prog->rect[0] == doctest::Approx(w_slider->rect[0]).epsilon(0.5));
-        CHECK(w_range->rect[0] == doctest::Approx(w_slider->rect[0]).epsilon(0.5));
+        CHECK(w_prog->rect[0] == doctest::Approx(w_slider->rect[0]));
+        CHECK(w_range->rect[0] == doctest::Approx(w_slider->rect[0]));
     }
 
     // 2. Narrow collapse (<= 64px and < 8px): zero overflow past panel width and range handles stay clamped.

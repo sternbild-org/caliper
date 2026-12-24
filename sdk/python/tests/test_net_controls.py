@@ -12,7 +12,6 @@ from __future__ import annotations
 import asyncio
 import math
 import threading
-import time
 import timeit
 from concurrent.futures import ThreadPoolExecutor
 
@@ -133,11 +132,12 @@ class Viewer:
 class Loop:
     """A training loop on a thread: caliper.step(), then ``body(i)``."""
 
-    def __init__(self, body=None, delay=0.002):
+    def __init__(self, body=None):
         self.count = 0
         self.stop = False
         self.body = body
-        self.delay = delay
+        self.progress = threading.Condition()
+        self.turn = threading.Event()
         self.error = None
         self.thread = threading.Thread(target=self._run, daemon=True)
 
@@ -147,31 +147,43 @@ class Loop:
                 caliper.step()
                 if self.body is not None:
                     self.body(self.count)
-                self.count += 1
-                time.sleep(self.delay)
+                with self.progress:
+                    self.count += 1
+                    self.progress.notify_all()
+                # Give the viewer a turn between updates, even for an empty training step.
+                self.turn.clear()
+                if not self.stop:
+                    self.viewer.call_soon_threadsafe(self.turn.set)
+                    self.turn.wait()
         except BaseException as e:            # noqa: BLE001
-            self.error = e
+            with self.progress:
+                self.error = e
+                self.progress.notify_all()
 
     def __enter__(self):
+        self.viewer = asyncio.get_running_loop()
         self.thread.start()
         return self
 
     def __exit__(self, *exc):
         self.stop = True
+        self.turn.set()
         caliper._CTL._release()
         self.thread.join()
         assert self.error is None, self.error
 
-    def alive(self) -> bool:
-        """True while the loop thread runs. A loop that ended fails the wait with its error."""
-        assert self.thread.is_alive(), f"the loop ended: {self.error!r}"
-        return True
+    async def until(self, fn):
+        await until(self.progress, lambda: self.error is not None or fn())
+        assert self.error is None, self.error
 
 
-async def until(fn):
-    """Waits until ``fn()`` is true. The shared pytest notice reports a long wait."""
-    while not fn():
-        await asyncio.sleep(0.01)
+async def until(condition, fn):
+    def wait():
+        with condition:
+            condition.wait_for(fn)
+
+    await asyncio.to_thread(wait)
+
 
 
 # ---------------------------------------------------------------------------
@@ -310,9 +322,12 @@ def test_without_a_checkpoint(server, ctl, monkeypatch):
 
 
 def test_pause_step_and_resume_a_training_loop(server, ctl):
+    advance = threading.Event()
+    advance.set()
+
     async def go():
         async with Viewer(server) as v:
-            with Loop() as loop:
+            with Loop(body=lambda _: advance.wait()) as loop:
                 await v.state(lambda m: m.run["state"] == "running")
                 assert (await v.control("pause")).status == "ok"
                 # The loop thread announces "paused" after it holds in caliper.step(). An advance in
@@ -320,13 +335,18 @@ def test_pause_step_and_resume_a_training_loop(server, ctl):
                 paused = await v.state(lambda m: m.run["state"] == "paused")
                 n = loop.count
                 assert paused.run["step"] == ctl.n
-                assert (await v.control("step", count=3)).status == "ok"
-                await v.state(lambda m: m.run["state"] == "stepping")
+                # Keep the first update in progress until the viewer sees the stepping state.
+                advance.clear()
+                try:
+                    assert (await v.control("step", count=3)).status == "ok"
+                    await v.state(lambda m: m.run["state"] == "stepping")
+                finally:
+                    advance.set()
                 again = await v.state(lambda m: m.run["state"] == "paused")
                 assert loop.count == n + 3 and again.run["step"] == paused.run["step"] + 3
                 assert (await v.control("resume")).status == "ok"
                 await v.state(lambda m: m.run["state"] == "running")
-                await until(lambda: loop.alive() and loop.count > n + 3)    # it steps again past where it held
+                await loop.until(lambda: loop.count > n + 3)    # it steps again past where it held
     run(go())
 
 
@@ -336,12 +356,12 @@ def test_values_are_clamped_echoed_and_used(server, ctl):
 
     async def go():
         async with Viewer(server) as v:
-            with Loop(body=lambda i: used.append(lr.value)):
+            with Loop(body=lambda i: used.append(lr.value)) as loop:
                 await v.state(lambda m: m.run["state"] == "running")
                 r = await v.control("set", name="lr", value=0.5)
                 assert r.status == "ok" and r.value == 0.1         # clamped, as applied
                 await v.state(lambda m: m.params[0]["value"] == 0.1 and "pending" not in m.params[0])
-                await until(lambda: used and used[-1] == 0.1)
+                await loop.until(lambda: used and used[-1] == 0.1)
                 r = await v.control("set", name="lr", value="fast")
                 assert r.error["code"] == w.ERR_BAD_VALUE
                 r = await v.control("set", name="nope", value=1)
@@ -352,9 +372,11 @@ def test_values_are_clamped_echoed_and_used(server, ctl):
 
 def test_actions_reply_twice_and_report_errors(server, ctl):
     ran = []
+    finish = threading.Event()
 
     def save():
         ran.append(threading.current_thread().name)
+        finish.wait()
         return "saved ckpt.pt"
 
     caliper.action("save checkpoint", save)
@@ -364,8 +386,12 @@ def test_actions_reply_twice_and_report_errors(server, ctl):
         async with Viewer(server) as v:
             with Loop() as loop:
                 await v.state(lambda m: m.run["state"] == "running")
-                r = await v.control("run", name="save checkpoint")
-                assert r.status == "queued"
+                try:
+                    r = await v.control("run", name="save checkpoint")
+                    assert r.status == "queued"
+                    await v.state(lambda m: any(a["running"] or a["queued"] for a in m.actions))
+                finally:
+                    finish.set()
                 done = await v.expect(w.ControlReply, lambda m: m.request_id == r.request_id)
                 assert done.status == "ok" and done.message == "saved ckpt.pt"
                 assert ran == [loop.thread.name]
@@ -377,9 +403,6 @@ def test_actions_reply_twice_and_report_errors(server, ctl):
                     failed = await v.expect(w.ControlReply, lambda m: m.request_id == r.request_id)
                 assert failed.error["code"] == w.ERR_ACTION_FAILED
                 assert "ZeroDivisionError" in failed.error["message"]
-                busy = [m for m in v.seen if isinstance(m, w.Controls)
-                        and any(a["running"] or a["queued"] for a in m.actions)]
-                assert busy                                       # every viewer sees it busy
     run(go())
 
 
@@ -389,7 +412,7 @@ def test_a_flood_of_requests(server, ctl):
 
     async def go():
         async with Viewer(server) as v:
-            with Loop():
+            with Loop() as loop:
                 await v.state(lambda m: m.run["state"] == "running")
                 for i in range(n):
                     await v.send(w.Control(i + 1, "set", name="p", value=i))
@@ -400,7 +423,7 @@ def test_a_flood_of_requests(server, ctl):
                 assert statuses <= {"ok", "error"}
                 assert all(r.error["code"] == w.ERR_LIMIT for r in replies if r.status == "error")
                 last_ok = max(r.value for r in replies if r.status == "ok")
-                await until(lambda: p.value == last_ok and p.pending is None)
+                await loop.until(lambda: p.value == last_ok and p.pending is None)
                 await v.send(w.Ping(9))
                 await v.expect(w.Pong, lambda m: m.nonce == 9)
                 controls = sum(isinstance(m, w.Controls) for m in v.seen)
@@ -488,7 +511,7 @@ def test_a_paused_run_shows_its_last_step(server, ctl):
 
     async def go():
         async with Viewer(server) as v:
-            with Loop(body=body, delay=0.0005) as loop:
+            with Loop(body=body) as loop:
                 await v.expect(w.Views, lambda m: {"loss", "z"} <= {x["name"] for x in m.views})
                 await v.send(w.Subscribe(1, "loss", 1))
                 await v.send(w.Subscribe(2, "z", 2))
@@ -703,7 +726,7 @@ def test_close_releases_a_paused_run(make_server, ctl):
                 await v.state(lambda m: m.run["state"] == "paused")
                 n = loop.count
                 await asyncio.to_thread(s.close)
-                await until(lambda: loop.alive() and loop.count > n)        # the released loop steps again
+                await loop.until(lambda: loop.count > n)        # the released loop steps again
     run(go())
 
 
@@ -948,13 +971,13 @@ def test_a_shown_value_keeps_the_step_of_its_newest_frame(server, ctl, monkeypat
 
     async def go():
         async with Viewer(server, caps=CAPS + [w.CAP_TIMELINES, w.CAP_FINISHED_RUNS]) as v:
-            with Loop(body=body, delay=0.0005) as loop:
+            with Loop(body=body) as loop:
                 await v.expect(w.Views, lambda m: "h" in {x["name"] for x in m.views})
                 await v.send(w.Subscribe(1, "h", 1))
                 await v.expect(w.Snapshot, lambda m: m.view == "h")
                 passing.clear()
                 start = loop.count
-                await until(lambda: loop.alive() and loop.count > start + 5)       # calls that no pass took
+                await loop.until(lambda: loop.count > start + 5)       # calls that no pass took
             thread.start()
             done = await v.state(lambda m: m.run["state"] == "finished")
             # The finished state follows the data of the run (rule G2), thus every frame of h comes
@@ -998,15 +1021,15 @@ def _finish_after_untaken_calls(server, ctl, monkeypatch, names, call, after, vi
 
     async def go():
         async with Viewer(server, caps=CAPS + [w.CAP_TIMELINES, w.CAP_FINISHED_RUNS]) as v:
-            with Loop(body=body, delay=0.0005) as loop:
+            with Loop(body=body) as loop:
                 await v.expect(w.Views, lambda m: set(names) <= {x["name"] for x in m.views})
                 for k, name in enumerate(names, 1):
                     await v.send(w.Subscribe(k, name, k))
-                await until(lambda: all(server.ring.views[n].groups for n in names))
+                    assert (await v.expect(w.ViewReply, lambda m: m.sub == k)).error is None
                 start = loop.count
-                await until(lambda: loop.alive() and loop.count > start + 5)
+                await loop.until(lambda: loop.count > start + 5)
                 calling.clear()
-                await until(lambda: loop.alive() and ctl.n > called[0] + 2)       # steps after the last calls
+                await loop.until(lambda: ctl.n > called[0] + 2)       # steps after the last calls
             out["step"] = called[0]
             after()
             if viewer is not None:
@@ -1130,7 +1153,7 @@ def test_a_skipped_call_runs_no_getter_and_no_clone(server, ctl, monkeypatch):
             await v.expect(w.Views, lambda m: {"h", "o", "b"} <= {x["name"] for x in m.views})
             for k, name in enumerate(("h", "o", "b"), 1):
                 await v.send(w.Subscribe(k, name, k))
-            await until(lambda: all(server.ring.views[n].groups for n in ("h", "o", "b")))
+                assert (await v.expect(w.ViewReply, lambda m: m.sub == k)).error is None
             before = reads[0]
             monkeypatch.setattr(torch.Tensor, "clone", counting_clone)
             try:
@@ -1157,18 +1180,21 @@ def test_an_unsubscribe_during_the_finish_does_not_stop_it(server, ctl, monkeypa
     from caliper import _dataview
 
     box = {}
+    unsubscribed = threading.Event()
+    changed = server.ring.changed
 
-    def first():                    # read at the finish: the viewer unsubscribes from b meanwhile
+    def on_change():
+        changed()
+        if box.get("done") and not server.ring.views["b"].groups:
+            unsubscribed.set()
+
+    monkeypatch.setattr(server.ring, "changed", on_change)
+
+    def first():                    # The viewer unsubscribes from b during the final read.
         if "v" in box and not box.get("done"):
             box["done"] = True
-            sent = asyncio.run_coroutine_threadsafe(box["v"].send(w.Unsubscribe(2)), box["loop"])
-            # A failed check closes the viewer's loop before it runs the send. The read then goes on.
-            while not sent.done() and not box["loop"].is_closed():
-                time.sleep(0.005)
-            if sent.done():
-                sent.result()
-                while server.ring.views["b"].groups:      # the server has the unsubscription
-                    time.sleep(0.005)
+            asyncio.run_coroutine_threadsafe(box["v"].send(w.Unsubscribe(2)), box["loop"]).result()
+            unsubscribed.wait()
         return torch.full((4, 4), float(ctl.n))
 
     caliper.offer("a", first, dims=("row", "col"))
@@ -1244,7 +1270,7 @@ def test_a_view_offered_before_the_server_keeps_the_first_step(make_server, ctl)
         async with Viewer(server, caps=CAPS + [w.CAP_TIMELINES]) as v:
             await v.expect(w.Views, lambda m: "probe" in {x["name"] for x in m.views})
             await v.send(w.Subscribe(1, "probe", 1))
-            await until(lambda: bool(server.ring.views["probe"].groups))
+            assert (await v.expect(w.ViewReply, lambda m: m.sub == 1)).error is None
             # A newer snapshot can replace an unsent one. Make only the first update.
             await asyncio.to_thread(first_update)
             first = await v.expect(w.Snapshot, lambda m: m.view == "probe")
@@ -1272,20 +1298,37 @@ def test_mnist_retains_step_zero_until_the_first_probe_subscription(server, ctl,
 
     views = ["probe.class_separation.logits", "probe.class_separation.labels", "probe.class_separation.images"]
 
+    # Hold the fourth step before the next probe. This puts two probe intervals
+    # between the initial snapshot and the subscriptions, regardless of network speed.
+    ready = threading.Event()
+    subscribed = threading.Event()
+    show = caliper.show
+
+    def show_filters(*args, **kwargs):
+        if ctl.n == 4:
+            ready.set()
+            subscribed.wait()
+        return show(*args, **kwargs)
+
+    monkeypatch.setattr(caliper, "show", show_filters)
+
     async def go():
         async with Viewer(server, caps=CAPS + [w.CAP_TIMELINES]) as v:
             training = asyncio.create_task(asyncio.to_thread(mnist.main, [
                 "--mode", "app", "--device", "cpu", "--seed", "1", "--steps", "40",
-                "--probe-every", "2", "--pace", "0.025", "--wait", "inf",
+                "--probe-every", "2", "--wait", "inf",
             ]))
+            training.add_done_callback(lambda _: ready.set())
             try:
                 await v.expect(w.Views, lambda m: set(views) <= {e["name"] for e in m.views})
-                await until(lambda: ctl.n >= 4 or training.done())
+                await asyncio.to_thread(ready.wait)
                 if training.done():
                     training.result()                    # the training raised before step 4
                 assert ctl.n >= 4
                 for sub, name in enumerate(views, 1):
                     await v.send(w.Subscribe(sub, name, sub))
+                    assert (await v.expect(w.ViewReply, lambda m: m.sub == sub)).error is None
+                subscribed.set()
                 for name in views:
                     snap = await v.expect(w.Snapshot, lambda m: m.view == name)
                     assert snap.stamp.array().tolist()[0] == 0, name
@@ -1301,6 +1344,7 @@ def test_mnist_retains_step_zero_until_the_first_probe_subscription(server, ctl,
                 assert trained.stamp.array().tolist()[0] >= 4
                 assert not torch.equal(torch.from_numpy(trained.data.array().copy()), untrained)
             finally:
+                subscribed.set()
                 assert await training == 0
 
     try:

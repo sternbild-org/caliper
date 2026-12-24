@@ -3,11 +3,10 @@
 // diagnostic lines and can act at a checkpoint. A second reader drains stdout
 // separately because the browser tests check which stream received a value.
 // A stopped script leaves the app open. End it on a stop or an early test exit.
-#include "gpu_skip.h"
+#include "app_renderer.h"
 #include "test_proc.h"
 
 #include "core/platform/subprocess.h"
-#include "runtime/embed/core_lifecycle.h"
 
 #include <cstdio>
 #include <memory>
@@ -17,22 +16,6 @@
 #include <utility>
 
 namespace caliper_test {
-
-// The app and test link the same core. Ask it which backend the child must
-// report. Selection alone cannot show that the child started the renderer.
-inline bool app_renderer_ready(const std::string& log, int code) {
-    std::string why;
-    const auto renderer = caliper_host::core_select_renderer(&why);
-    REQUIRE_MESSAGE(renderer, why);
-    const std::string backend = renderer->name();
-    const auto start = caliper_test::app_renderer_start(log, code, backend);
-    if (start == caliper_test::AppRendererStart::no_device) {
-        CALIPER_NOTE_NO_GPU("no device for " << backend);
-        return false;
-    }
-    REQUIRE_MESSAGE(start == caliper_test::AppRendererStart::started, "expected [renderer] " << backend);
-    return true;
-}
 
 class BlueprintApp {
     // A diagnostic signal can interrupt either unbounded read. The process

@@ -2,6 +2,7 @@
 the offscreen core at the size that module needs; views are removed after every
 test so tests do not see each other's state."""
 import os
+import sys
 
 os.environ["CALIPER_TEST_UI_CLOCK"] = "1"
 
@@ -71,8 +72,16 @@ def pytest_collection_modifyitems(items):
             item.add_marker(pytest.mark.serial)
 
 
+@pytest.fixture(scope="session")
+def native_window():
+    """The window and the offscreen canvas need `caliper._native`. A fixture or a case that opens
+    one names this fixture, and it skips where sdk/python/CMakeLists.txt does not build the module."""
+    if sys.platform != "darwin":
+        pytest.skip("caliper.window() and caliper.offscreen() need caliper._native, which only macOS builds")
+
+
 @pytest.fixture(scope="module")
-def offscreen256():
+def offscreen256(native_window):
     caliper.offscreen(256, 256)
     yield
     caliper.close()
