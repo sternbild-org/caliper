@@ -30,6 +30,9 @@ type StepSummary = {
 	min_b: number,
 }
 
+-- One fact of a probe step for the caption, one bit each: the centroids of a pair are apart, or a class has its accuracy.
+local FACTS = { d49 = 1, d58 = 2, d35 = 4, class1 = 8, class0 = 16, class7 = 32 }
+
 type OutlierChip = {
 	idx: number,
 	true_lbl: number,
@@ -282,9 +285,17 @@ for c = 1, 10 do
 end
 local data_ver = 0
 
--- Lightweight per-step empirical separation history (keyed by cur_info.step)
-local step_summaries: { [number]: StepSummary } = {}
+-- The facts of each probe step that a window saw, for the first step that a fact holds from. One state holds them with
+-- their run, thus a window that opens later has the early steps. It is a list of texts: the run, then the steps in
+-- order, each with its facts. 64 steps with at most 9 digits and their facts stay below the 1,024 bytes of a state text.
+local STEPS_PER_TEXT = 64
+local RECORD_TEXTS = 256
+local step_facts: { [number]: number } = {}
 local observed_steps: { number } = {}
+local facts_record: { string }? = nil -- the state observed_steps of these steps, absent after a new step
+local taken_record = ""
+local last_run: string? = nil
+local last_summary: StepSummary? = nil
 local cached_caption_line1 = "Waiting for MNIST probe batch..."
 local cached_outlier_chips: { OutlierChip } = {}
 
@@ -319,12 +330,13 @@ local function centroid_dist(a: number, b: number): number
 	return math.sqrt(sq)
 end
 
-local function record_step_summary(step: number, summary: StepSummary): ()
-	if step <= 0 then
+local function record_step(step: number, facts: number): ()
+	if step <= 0 or step_facts[step] == facts then
 		return
 	end
-	local existed = step_summaries[step] ~= nil
-	step_summaries[step] = summary
+	local existed = step_facts[step] ~= nil
+	step_facts[step] = facts
+	facts_record = nil
 	if not existed then
 		local n = #observed_steps
 		local ins = n + 1
@@ -336,7 +348,73 @@ local function record_step_summary(step: number, summary: StepSummary): ()
 	end
 end
 
-local function sustained_step_up_to(cur_step: number, pred: (StepSummary) -> boolean): number?
+local function facts_of(summary: StepSummary): number
+	local facts = 0
+	local function add(bit: number, value: number)
+		if value >= 0.80 then
+			facts += bit
+		end
+	end
+	add(FACTS.d49, summary.d49)
+	add(FACTS.d58, summary.d58)
+	add(FACTS.d35, summary.d35)
+	add(FACTS.class1, summary.class_acc[2])
+	add(FACTS.class0, summary.class_acc[1])
+	add(FACTS.class7, summary.class_acc[8])
+	return facts
+end
+
+-- The first steps have the facts that the caption names, thus a run with more steps than the list holds keeps its first
+-- ones.
+local function steps_record(run: string): { string }
+	local record: { string } = { run }
+	for first = 1, #observed_steps, STEPS_PER_TEXT do
+		if #record == RECORD_TEXTS then
+			break
+		end
+		local words: { string } = {}
+		for k = first, math.min(first + STEPS_PER_TEXT - 1, #observed_steps) do
+			words[#words + 1] = string.format("%d %d", observed_steps[k], step_facts[observed_steps[k]])
+		end
+		record[#record + 1] = table.concat(words, " ")
+	end
+	return record
+end
+
+-- Only a window that evaluates writes a result, thus the windows do not replace the steps of each other.
+local function store_steps(run: string): ()
+	local record = facts_record or steps_record(run)
+	facts_record = record
+	state.set("observed_steps", record)
+end
+
+-- Takes the stored steps of the run on screen: a window that evaluates adds them to its own, and each other window
+-- replaces its own with them. Every client can write a state, thus a text of another form adds nothing.
+local function take_steps(run: string, replace: boolean): boolean
+	local record: any = state.get("observed_steps")
+	if type(record) ~= "table" or #record < 2 or record[1] ~= run then
+		return false
+	end
+	local text = table.concat(record, " ", 2)
+	if text == taken_record then
+		return false
+	end
+	taken_record = text
+	if replace then
+		table.clear(step_facts)
+		table.clear(observed_steps)
+	end
+	local words = string.split(text, " ")
+	for k = 1, #words - 1, 2 do
+		local step, facts = tonumber(words[k]), tonumber(words[k + 1])
+		if step and facts and step >= 1 and facts >= 0 and facts < 64 then
+			record_step(math.floor(step), math.floor(facts))
+		end
+	end
+	return true
+end
+
+local function sustained_step_up_to(cur_step: number, fact: number): number?
 	local end_idx = 0
 	for k = 1, #observed_steps do
 		if observed_steps[k] <= cur_step then
@@ -348,18 +426,12 @@ local function sustained_step_up_to(cur_step: number, pred: (StepSummary) -> boo
 	if end_idx < 4 or observed_steps[1] > 20 then
 		return nil
 	end
-	local latest = step_summaries[observed_steps[end_idx]]
-	if latest == nil or not pred(latest) then
-		return nil
-	end
-	local first_ok = latest.step
-	for k = end_idx - 1, 1, -1 do
-		local s = step_summaries[observed_steps[k]]
-		if s ~= nil and pred(s) then
-			first_ok = s.step
-		else
+	local first_ok: number? = nil
+	for k = end_idx, 1, -1 do
+		if bit32.band(step_facts[observed_steps[k]], fact) == 0 then
 			break
 		end
+		first_ok = observed_steps[k]
 	end
 	return first_ok
 end
@@ -375,25 +447,13 @@ local function format_pair_status(name: string, dist: number, sep_step: number?)
 end
 
 local function rebuild_caption(cur_step: number, summary: StepSummary, n: number): ()
-	local s_d49 = sustained_step_up_to(cur_step, function(s: StepSummary): boolean
-		return s.d49 >= 0.80
-	end)
-	local s_d58 = sustained_step_up_to(cur_step, function(s: StepSummary): boolean
-		return s.d58 >= 0.80
-	end)
-	local s_d35 = sustained_step_up_to(cur_step, function(s: StepSummary): boolean
-		return s.d35 >= 0.80
-	end)
+	local s_d49 = sustained_step_up_to(cur_step, FACTS.d49)
+	local s_d58 = sustained_step_up_to(cur_step, FACTS.d58)
+	local s_d35 = sustained_step_up_to(cur_step, FACTS.d35)
 
-	local s_c1 = sustained_step_up_to(cur_step, function(s: StepSummary): boolean
-		return s.class_acc[2] >= 0.80
-	end)
-	local s_c0 = sustained_step_up_to(cur_step, function(s: StepSummary): boolean
-		return s.class_acc[1] >= 0.80
-	end)
-	local s_c7 = sustained_step_up_to(cur_step, function(s: StepSummary): boolean
-		return s.class_acc[8] >= 0.80
-	end)
+	local s_c1 = sustained_step_up_to(cur_step, FACTS.class1)
+	local s_c0 = sustained_step_up_to(cur_step, FACTS.class0)
+	local s_c7 = sustained_step_up_to(cur_step, FACTS.class7)
 
 	local phase_str: string
 	if summary.center_pct >= 50.0 then
@@ -705,7 +765,8 @@ local function recompute_step_cache(logits: { number }, n: number, cur_step: num
 		min_a = min_a,
 		min_b = min_b,
 	}
-	record_step_summary(cur_step, summary)
+	last_summary = summary
+	record_step(cur_step, facts_of(summary))
 	rebuild_caption(cur_step, summary, n)
 	data_ver += 1
 end
@@ -899,8 +960,11 @@ return {
 		probe_elapsed = math.min(probe_elapsed + dt, TRANSITION_SECONDS)
 
 		local probe_step = sources.tensor_step("logits")
-		-- Reset every result of the old run when the step numbers restart in the same session.
-		if (cur_info.latest > 0 or probe_step == 0) and cur_info.latest < last_latest_step then
+		-- Reset every result of the old run when another run is on screen, or when the step numbers restart in one run.
+		local run = ctx.run or ""
+		local other_run = last_run ~= nil and last_run ~= run
+		last_run = run
+		if other_run or ((cur_info.latest > 0 or probe_step == 0) and cur_info.latest < last_latest_step) then
 			labels_loaded = false
 			cached_n = 0
 			have_frame = false
@@ -915,8 +979,11 @@ return {
 			awaiting_traj = false
 			traj_digit = -1
 			traj_visible = false
-			table.clear(step_summaries)
+			table.clear(step_facts)
 			table.clear(observed_steps)
+			facts_record = nil
+			taken_record = ""
+			last_summary = nil
 			cached_caption_line1 = "Waiting for MNIST probe batch..."
 			table.clear(cached_outlier_chips)
 			table.clear(proj_err_indices)
@@ -977,6 +1044,16 @@ return {
 				cached_probe_label = if probe_step ~= nil then "Probe " .. tostring(probe_step) else "Probe —"
 				frame_loaded = true
 			end
+		end
+
+		-- A window that evaluates continues the steps that another script of this panel saw before it.
+		local new_steps = (not ctx.can_evaluate or #observed_steps <= 1) and take_steps(run, not ctx.can_evaluate)
+		local shown_summary = last_summary
+		if new_steps and shown_summary ~= nil then
+			rebuild_caption(last_logits_step, shown_summary, cached_n)
+		end
+		if ctx.can_evaluate and #observed_steps > 0 then
+			store_steps(run)
 		end
 
 		-- Use the observed probe interval up to the half-second blend of the Grand Tour reference.
