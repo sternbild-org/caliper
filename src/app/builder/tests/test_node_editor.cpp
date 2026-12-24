@@ -376,7 +376,7 @@ TEST_CASE("node_editor: graph projection and layout on all five MNIST blueprints
         check_unique_imnodes_ids(g);
         CHECK(g.count_category(NodeCategory::catalog) == 5);
         CHECK(g.count_category(NodeCategory::source) == 11);
-        CHECK(g.count_category(NodeCategory::state) == 4);  // 3 declared + state:cursor
+        CHECK(g.count_category(NodeCategory::state) == 5);  // 4 declared + state:cursor
         CHECK(g.count_category(NodeCategory::control) == 2);
         CHECK(g.count_category(NodeCategory::piece) == 2);
         CHECK(g.count_category(NodeCategory::panel) == 2);
@@ -432,7 +432,7 @@ TEST_CASE("node_editor: graph projection and layout on all five MNIST blueprints
         CHECK(g.count_category(NodeCategory::program) == 9);
         CHECK(g.count_category(NodeCategory::piece) == 2);
         CHECK(g.count_category(NodeCategory::panel) == 2);
-        CHECK(g.count_category(NodeCategory::state) == 30);
+        CHECK(g.count_category(NodeCategory::state) == 32);
         CHECK(g.count_edges(EdgeKind::live_bridge) == 9);
         CHECK(g.find_node("catalog:live:program.probe_images_0") == nullptr);
 
@@ -449,7 +449,7 @@ TEST_CASE("node_editor: graph projection and layout on all five MNIST blueprints
         CHECK(g.count_category(NodeCategory::piece) == 3);
         CHECK(g.count_category(NodeCategory::panel) == 3);
         CHECK(g.count_category(NodeCategory::control) == 2);
-        CHECK(g.count_category(NodeCategory::state) == 41);  // 40 declared + state:cursor
+        CHECK(g.count_category(NodeCategory::state) == 46);  // 45 declared + state:cursor
         CHECK(g.count_edges(EdgeKind::live_bridge) == 10);
         CHECK(g.count_edges(EdgeKind::source_chain) == 3);
         CHECK(g.has_edge("program:robust_draws", "out", "source:robust_draws", "in"));
