@@ -831,6 +831,43 @@ TEST_CASE("page.snapshot gives the state of the run that the page's loading surf
     f.s->set_run_control(nullptr);
 }
 
+TEST_CASE("panel.data: a run of the app gives the text of its phase when no script is attached, as after a detach") {
+    Fixture f("panel_data_detached_run");
+    ok(*f.s, "blueprint.set_text", {{"text", live_instrument()}});
+    ScriptRun run;   // no script is attached
+    ListedRuns runner;
+    f.s->set_run_control(&run);
+    f.s->set_model_runner(&runner);
+    using Text = std::pair<std::string, std::string>;
+    // The state of the line above the panels, and the text of a panel without data.
+    const auto shown = [&] {
+        const PageSnapshot snap = f.snapshot(json::object());
+        REQUIRE(snap.frame);
+        const json gate = ok(*f.s, "panel.data", {{"panel", "curves"}})["source_gate"];
+        return std::pair{snap.frame->load_state, Text{gate["title"].get<std::string>(), gate["detail"].get<std::string>()}};
+    };
+    RunEntry entry;
+    entry.id = "train-1";
+    for (const char* state : {"starting", "running", "paused"}) {
+        entry.state = state;
+        runner.runs = {entry};
+        CHECK(shown() == std::pair{std::string(state), Text{"Waiting for Data", "No data for the source loss yet."}});
+    }
+    for (const char* state : {"finished", "exited"}) {
+        entry.state = state;
+        runner.runs = {entry};
+        CHECK(shown() == std::pair{std::string(state), Text{"Source Unavailable", "No data for the source loss."}});
+    }
+    // A project with no run of the app: the shipped demo has its own control, and another script is started by the person.
+    runner.runs.clear();
+    CHECK(shown().second == Text{"Waiting for Data", "Run your script with Python, and Caliper App attaches to it."});
+    f.s->set_page_run_transition(Session::PageRunTransition::not_started);
+    CHECK(shown().second == Text{"Waiting for Data", "Select Run, and the views fill with live data."});
+    f.s->set_page_run_transition(Session::PageRunTransition::none);
+    f.s->set_model_runner(nullptr);
+    f.s->set_run_control(nullptr);
+}
+
 TEST_CASE("page.snapshot and panel.data give why the awaited run failed, and no line of its output") {
     Fixture f("page_snapshot_failure");
     ok(*f.s, "blueprint.set_text", {{"text", live_instrument()}});
@@ -868,7 +905,7 @@ TEST_CASE("page.snapshot and panel.data give why the awaited run failed, and no 
     CHECK(gate() == std::pair<std::string, std::string>{"Run Failed", why});
     f.s->set_page_run_transition(Session::PageRunTransition::failed);
     CHECK(load() == std::pair<std::string, std::string>{"restart_failed", ""});
-    CHECK(gate().first == "Waiting for Data");
+    CHECK(gate().first == "Source Unavailable");
     f.s->set_page_run_transition(Session::PageRunTransition::none);
     f.s->set_model_runner(nullptr);
     f.s->set_run_control(nullptr);

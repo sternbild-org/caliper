@@ -746,7 +746,7 @@ void page_runtime_draw() {
             // A saved instrument that the app does not have open: the banner of the page that this one
             // replaces, in the same words, over the panels' data as panel.data reads it. A panel without
             // data shows that page's state of such a panel, in its words, not a source's.
-            caliper_host::LoadingRun loading_run(&p.mirror.run(),
+            caliper_host::LoadingRun loading_run(&p.mirror.run(), p.mirror.load_state(),
                 caliper_host::LoadSurface{kInstrumentNotOpen, "shows data when it is open in the app",
                                           0, 0, false, true});
             ImRect shown = area;
@@ -769,7 +769,7 @@ void page_runtime_draw() {
                 gate.unavailable = true;
                 no_data = {caliper::source_gate_title(gate, caliper::RunPhase::not_started), kSelectRunInApp, 0, 0, false, true};
             }
-            caliper_host::LoadingRun loading_run(&p.mirror.run(), std::move(no_data));
+            caliper_host::LoadingRun loading_run(&p.mirror.run(), p.mirror.load_state(), std::move(no_data));
             std::optional<caliper_host::LoadSurface> status;
             if (caliper_host::ProjectLoading::live_sources(*blueprint))
                 status = p.load.run_status(p.mirror.load_state(), p.mirror.run().state().attached, p.mirror.load_reason());

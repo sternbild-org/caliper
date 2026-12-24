@@ -192,6 +192,15 @@ void write_instrument(const std::filesystem::path& ws, const std::string& id, co
         << "caliper_blueprint = 4\n[instrument]\ntitle = '" << title << "'\n";
 }
 
+struct AttachedRun final : caliper_builder::RunControl {
+    caliper_builder::RunState st;
+    AttachedRun() { st.attached = true; }
+    caliper_builder::RunState state() override { return st; }
+    caliper_builder::Error set_param(const std::string&, const nlohmann::json&) override { return {}; }
+    caliper_builder::Error run_action(const std::string&) override { return {}; }
+    caliper_builder::Error pause(caliper_builder::RunPauseOp, std::int64_t) override { return {}; }
+};
+
 void write_live_panel(const std::filesystem::path& ws, const std::string& id) {
     write_instrument(ws, "board", "Board");
     std::ofstream(ws / "instruments/board/board.blueprint.toml", std::ios::app)
@@ -350,6 +359,74 @@ TEST_CASE("a second connection reads why a run failed, and no line of its output
     REQUIRE(list.ok);
     CHECK(list.result().dump().find("exit code 2") != std::string::npos);
     CHECK(list.result().dump().find("private marker") == std::string::npos);
+    session.set_model_runner(nullptr);
+}
+
+// The letters that the last frame drew in `area`, without the spaces.
+std::string drawn_words(const ImRect& area) {
+    const auto letter = [](const ImDrawVert& from, const ImDrawVert& to) {
+        auto& pool = ImGui::GetIO().Fonts->Builder->BakedPool;
+        for (int k = 0; k < pool.Size; ++k)
+            for (const auto& glyph : pool[k].Glyphs)
+                if (glyph.Visible && glyph.U0 == from.uv.x && glyph.V0 == from.uv.y && glyph.U1 == to.uv.x && glyph.V1 == to.uv.y)
+                    return std::string(1, static_cast<char>(glyph.Codepoint));
+        return std::string();
+    };
+    std::string words;
+    for (const auto* list : ImGui::GetDrawData()->CmdLists)
+        for (const auto& cmd : list->CmdBuffer)
+            for (unsigned i = 0; i + 2 < cmd.ElemCount; i += 3) {   // a glyph has two triangles, the first with both corners
+                const auto at = [&](unsigned k) { return list->VtxBuffer[cmd.VtxOffset + list->IdxBuffer[cmd.IdxOffset + k]]; };
+                if (area.Contains(at(i).pos)) words += letter(at(i), at(i + 2));
+            }
+    return words;
+}
+
+TEST_CASE("run status: the state of the run gives the text of a panel without data, with or without an attached script") {
+    const auto ws = blueprint_test::fresh_dir("detached-run");
+    write_live_panel(ws, "loss");
+    HeadlessPageUi ui;
+    PageSession fixture(ws);
+    fixture.open("board");
+    auto& session = *fixture.app.session();
+    runs_panel_test::FakeRunner runner;
+    session.set_model_runner(&runner);
+    auto* const detached = session.run_control();   // no script is attached
+    AttachedRun attached;
+    const caliper_live::Attachment attachment;
+    // The words in the panel without their spaces, for the only run of the app's list. No state gives a list without a run.
+    const auto panel = [&](const char* state, bool is_attached) {
+        caliper_builder::RunEntry entry;
+        entry.id = "mnist-1";
+        entry.attached = is_attached;
+        runner.runs.clear();
+        if (state) {
+            entry.state = attached.st.state = state;
+            runner.runs = {entry};
+        }
+        session.set_run_control(is_attached ? &attached : detached);
+        LoadingRun run(session.run_control(), attachment, false, false);
+        // The first draw of a text can grow the glyph atlas.
+        for (int i = 0; i < 2; ++i)
+            ui.frame(fixture.app, [&] { fixture.page.draw(fixture.app, "headless", nullptr); });
+        float bounds[4];
+        REQUIRE(fixture.page.item_rect("panel:loss", bounds));
+        const ImRect area(bounds[0], bounds[1], bounds[0] + bounds[2], bounds[1] + bounds[3]);
+        return drawn_words(area);
+    };
+    const std::pair<std::string, std::string> texts[] = {
+        {"running", "lossWaitingforDataNodataforthesourcelossyet."},
+        {"paused", "lossRunPausedResumetherunformoresteps."},
+        {"finished", "lossRunFinishedScrubtheretainedsteps,orstartanewrun."},
+        {"exited", "lossRunEndedOpenaretainedstep,orstarttherunagain."},
+    };
+    for (const auto& [state, words] : texts) {
+        CAPTURE(state);
+        CHECK(panel(state.c_str(), true) == words);
+        CHECK(panel(state.c_str(), false) == words);
+    }
+    CHECK(panel(nullptr, false) == "lossWaitingforDataRunyourscriptwithPython,andCaliperAppattachestoit.");
+    session.set_run_control(detached);
     session.set_model_runner(nullptr);
 }
 
@@ -641,17 +718,8 @@ TEST_CASE("run status: the published frame gives how the run of the runner's lis
 }
 
 TEST_CASE("run status: a panel without data waits for no run after the frame says that the run ended") {
-    struct AttachedRun final : caliper_builder::RunControl {
-        caliper_builder::RunState state() override {
-            caliper_builder::RunState st;
-            st.attached = true;
-            st.state = "running";   // the last state that the script sent
-            return st;
-        }
-        caliper_builder::Error set_param(const std::string&, const nlohmann::json&) override { return {}; }
-        caliper_builder::Error run_action(const std::string&) override { return {}; }
-        caliper_builder::Error pause(caliper_builder::RunPauseOp, std::int64_t) override { return {}; }
-    } run;
+    AttachedRun run;
+    run.st.state = "running";   // the last state that the script sent
     const caliper_live::Attachment attachment;
     {
         LoadingRun frame(&run, attachment, true, false);

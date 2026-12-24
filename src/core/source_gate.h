@@ -40,9 +40,9 @@ inline bool mentions_on_demand_catalog(std::string_view text) {
     return text.find(kOnDemandCatalogPrefix) != std::string_view::npos;
 }
 
-// What the page knows of the run that supplies the sources: no run attached, the run of the shipped demo that the
-// person did not start yet, a run that goes on (starting, running or paused), or a run that ended (finished, exited
-// or failed).
+// What the page knows of the run that supplies the sources: no run of the app and no attached script, the run of the
+// shipped demo that the person did not start yet, a run that goes on (starting, running or paused), or a run that
+// ended (finished, exited or failed).
 enum class RunPhase { none, not_started, live, ended };
 
 // The state name of RunPhase::not_started. A run reports each other state itself, and only the app knows this one.
@@ -51,12 +51,12 @@ inline constexpr char kRunNotStarted[] = "not_started";
 // The title of a run that failed, in the run bar and in each panel that waits for that run.
 inline constexpr char kRunFailedTitle[] = "Run Failed";
 
-// The phase of the run that an attached script gives: an attached run that has not ended is live, also before its
-// first step (state none), and a run that is not attached is none.
+// The phase of the run whose `state` the page shows. A run of the app keeps its phase when the app is not attached to
+// it. An attached script that has not ended is live, also before its first step (state none).
 inline RunPhase run_phase(bool attached, std::string_view state) {
-    if (!attached) return RunPhase::none;
+    if (state == kRunNotStarted) return RunPhase::not_started;
     if (state == "finished" || state == "exited" || state == "failed") return RunPhase::ended;
-    return RunPhase::live;
+    return attached || !(state.empty() || state == "none") ? RunPhase::live : RunPhase::none;
 }
 
 struct SourceGate {

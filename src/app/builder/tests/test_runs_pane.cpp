@@ -990,14 +990,18 @@ TEST_CASE("source gate: a source without data waits for the run, and only a faul
         CHECK(caliper::source_gate_detail(gate, phase).find("Start the run") == std::string::npos);
 }
 
-TEST_CASE("source gate: an attached run that has not ended is live, also before its first step") {
+TEST_CASE("source gate: the state of the run gives its phase, also when the app is not attached to it") {
     using caliper::RunPhase;
+    // No run of the app and no attached script.
     CHECK(caliper::run_phase(false, "") == RunPhase::none);
-    CHECK(caliper::run_phase(false, "running") == RunPhase::none);
+    CHECK(caliper::run_phase(false, "none") == RunPhase::none);
+    CHECK(caliper::run_phase(false, caliper::kRunNotStarted) == RunPhase::not_started);
     CHECK(caliper::run_phase(true, "none") == RunPhase::live);   // an attached run before its first step
     CHECK(caliper::run_phase(true, "") == RunPhase::live);
-    for (const char* state : {"starting", "running", "paused"}) CHECK(caliper::run_phase(true, state) == RunPhase::live);
-    for (const char* state : {"finished", "exited", "failed"}) CHECK(caliper::run_phase(true, state) == RunPhase::ended);
+    for (const bool attached : {true, false}) {
+        for (const char* state : {"starting", "running", "paused"}) CHECK(caliper::run_phase(attached, state) == RunPhase::live);
+        for (const char* state : {"finished", "exited", "failed"}) CHECK(caliper::run_phase(attached, state) == RunPhase::ended);
+    }
 }
 
 TEST_CASE("demo launch: the installed demo notice has its own page title") {

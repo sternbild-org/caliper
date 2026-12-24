@@ -1117,8 +1117,7 @@ CommandOutput Session::Impl::panel_data(const CommandContext& ctx) {
     RunState attached_run;
     if (RunControl* rc = run_control.load()) attached_run = rc->state();
     const PageRun awaited = page_run(attached_run);
-    const caliper::RunPhase phase = awaited.state == caliper::kRunNotStarted
-        ? caliper::RunPhase::not_started : caliper::run_phase(attached_run.attached, awaited.state);
+    const caliper::RunPhase phase = caliper::run_phase(attached_run.attached, awaited.state);
     // No panel waits for a run that failed with no script attached, as on the app's page (ProjectLoading::run_failed()).
     const std::string failure = attached_run.attached ? std::string() : awaited.failure;
     // The source gate of the reply says what the panel waits for, thus the run goes into the version with the data.

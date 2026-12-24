@@ -1138,7 +1138,7 @@ struct BlueprintPage::Impl {
             const auto snapshot = from_file ? nullptr : frame;
             const auto* page = from_file && frame ? frame->file.frame.get() : snapshot ? snapshot->page.get() : nullptr;
             const std::optional<cb::RunState> no_run;
-            LoadingRun loading_run(page ? page->run_state : no_run);
+            LoadingRun loading_run(page ? page->run_state : no_run, page ? page->load_state : std::string());
             if (from_file && frame) runtime->set_frame_snapshot(frame->file.blueprint, frame->file.frame);
             else if (snapshot && building()) runtime->set_frame_snapshot(snapshot->editor.blueprint, snapshot->editor.page);
             else runtime->set_frame_snapshot(snapshot ? snapshot->blueprint : nullptr, snapshot ? snapshot->page : nullptr);
