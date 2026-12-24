@@ -9,6 +9,7 @@ type MorphSample = {
 	pred: number,
 	fc1_cos_a: number,
 	fc1_cos_b: number,
+	fc1_speed: number, -- the change of the fc1 vector from the sample before, for each unit of alpha
 	fc1_vec: { number }?,
 }
 
@@ -87,11 +88,13 @@ local curve_version = 0
 local curve_exact = false
 local recomputing_curve = false
 local last_run_state: string? = nil
+local last_run = ""
 local last_live_latest = -1
 local detached = false
 local shown_slot_a = -1
 local shown_slot_b = -1
 local shown_mode = ""
+local taken_scan = ""
 local adopt_generation = -1
 local adopt_result: TensorData? = nil
 
@@ -434,11 +437,12 @@ local function reply_matches(result: TensorData, req: Request): boolean
 	return true
 end
 
-local function score_live(result: TensorData, alpha: number): ()
+-- The probabilities of the ten classes start after `base` in `values`.
+local function score_live(step: number, alpha: number, values: { number }, base: number): ()
 	local top1, p1, top2, p2 = 0, -1.0, 1, -1.0
 	local ent = 0.0
 	for c = 1, 10 do
-		local p = result.values[785 + c]
+		local p = values[base + c]
 		live_probs[c] = p
 		-- For a softmax, log probability differences equal logit differences.
 		live_logits[c] = math.log(math.max(p, 1e-38))
@@ -456,7 +460,7 @@ local function score_live(result: TensorData, alpha: number): ()
 	logit_gap = live_logits[top1 + 1] - live_logits[top2 + 1]
 	entropy = ent
 	scored_alpha = alpha
-	scored_step = result.values[1]
+	scored_step = step
 	scored_matches_active = true
 end
 
@@ -515,6 +519,15 @@ local function recompute_work_cosines_and_flips(): ()
 			s.fc1_cos_a = cosine_sim(s.fc1_vec, work_fc1_a_vec)
 			s.fc1_cos_b = cosine_sim(s.fc1_vec, work_fc1_b_vec)
 		end
+		local before = if i > 1 then work_samples[i - 1] else nil
+		if before and before.fc1_vec and s.fc1_vec and s.a - before.a > 1e-5 then
+			local sq = 0.0
+			for j = 1, 128 do
+				local d = s.fc1_vec[j] - before.fc1_vec[j]
+				sq += d * d
+			end
+			s.fc1_speed = math.sqrt(sq) / (s.a - before.a)
+		end
 		local sp = s.probs[s.pred + 1] or 0.0
 		if sp < lowest_p then
 			lowest_p = sp
@@ -559,7 +572,8 @@ local function recompute_work_cosines_and_flips(): ()
 end
 
 -- Only a window that evaluates writes the results of a scan. A window without them would replace the results of
--- the other one. The choice of a flip is an input, thus each window writes it.
+-- the other one. The choice of a flip is an input, thus each window writes it. The run comes after the values, thus
+-- an old flip never shows with a new run.
 local evaluates = false
 local function publish_flip_states(): ()
 	state.set("flip_count", #flips)
@@ -577,6 +591,43 @@ local function publish_flip_states(): ()
 		state.set("flip_prob", 0.0)
 		state.set("flip_slope", 0.0)
 	end
+	state.set("flip_run", last_run)
+end
+
+-- One state holds the scan on screen, thus each panel of each window shows one curve with its own flips. It is a list
+-- of texts: the run, then the step, the number of flips, the two digits and the mode, then each flip and each sample, then
+-- the score of the blend on screen.
+local function store_scan(): ()
+	local record: { string } = {
+		last_run,
+		string.format("%d %d %d %d %s", curve_step, #flips, shown_slot_a, shown_slot_b, shown_mode),
+	}
+	for _, f in flips do
+		record[#record + 1] = string.format("%.9g %d %d %.9g %.9g", f.alpha, f.from_c, f.to_c, f.prob, f.slope)
+	end
+	for _, s in samples do
+		local words = { string.format("%.9g %.9g %.9g %.9g", s.a, s.fc1_cos_a, s.fc1_cos_b, s.fc1_speed) }
+		for c = 1, 10 do
+			words[c + 1] = string.format("%.9g", s.logits[c])
+		end
+		record[#record + 1] = table.concat(words, " ")
+	end
+	if scored_matches_active then
+		local words = { string.format("%.17g %d", scored_alpha, scored_step) }
+		for c = 1, 10 do
+			words[c + 1] = string.format("%.9g", live_probs[c])
+		end
+		record[#record + 1] = table.concat(words, " ")
+	end
+	state.set("flip_scan", record)
+end
+
+local function numbers_of(text: string): { number }
+	local out: { number } = {}
+	for _, word in string.split(text, " ") do
+		out[#out + 1] = tonumber(word) or 0 / 0
+	end
+	return out
 end
 
 local function build_refinement_alphas(n_points: number): { number }
@@ -656,6 +707,7 @@ local function take_work_curve(result: TensorData, req: Request, ep: TensorData,
 			pred = best_c,
 			fc1_cos_a = 0.0,
 			fc1_cos_b = 0.0,
+			fc1_speed = 0.0,
 			fc1_vec = fc1_v,
 		}
 	end
@@ -715,12 +767,16 @@ local function promote_staged_filmstrip(): ()
 	staging_film_ready = false
 end
 
-local function commit_work_curve(): ()
+local function commit_work_curve(stored: boolean): ()
 	samples = work_samples
 	flips = work_flips
 	min_conf_alpha = work_min_conf_alpha
-	if shown_slot_a ~= active_slot_a or shown_slot_b ~= active_slot_b or shown_mode ~= active_mode or selected_flip_idx > #flips then
+	local other_pair = shown_slot_a ~= active_slot_a or shown_slot_b ~= active_slot_b or shown_mode ~= active_mode
+	if (other_pair and not stored) or selected_flip_idx > #flips then
 		selected_flip_idx = 1
+		if evaluates and not stored then
+			state.set("flip_choice", 1)
+		end
 	end
 	curve_step = work_curve_step
 	curve_version += 1
@@ -739,10 +795,79 @@ local function commit_work_curve(): ()
 	if staging_film_ready then
 		promote_staged_filmstrip()
 	end
-	if evaluates then
+	if evaluates and not stored then
 		publish_flip_states()
+		store_scan()
 	end
 	show_flip_image(active_mode)
+end
+
+-- Shows the stored scan of the run on screen. Every client can write a state, thus a text of another form changes nothing.
+local function take_stored_scan(): ()
+	local record: any = state.get("flip_scan")
+	if type(record) ~= "table" or #record < 2 or record[1] ~= last_run then
+		return
+	end
+	local head = string.split(record[2], " ")
+	local step, n_flips, slot_a, slot_b = tonumber(head[1]), tonumber(head[2]), tonumber(head[3]), tonumber(head[4])
+	if not step or not n_flips or not slot_a or not slot_b or #record < 2 + n_flips + 2 then
+		return
+	end
+	local name = table.concat(record, "\n", 1, 2 + n_flips)
+	if name == taken_scan then
+		return
+	end
+	local stored_flips: { FlipPoint } = {}
+	for i = 1, n_flips do
+		local v = numbers_of(record[2 + i])
+		if #v ~= 5 then
+			return
+		end
+		stored_flips[i] = { alpha = v[1], from_c = v[2], to_c = v[3], prob = v[4], slope = v[5], lo = v[1], hi = v[1] }
+	end
+	local stored_samples: { MorphSample } = {}
+	local score: { number }? = nil
+	for i = 3 + n_flips, #record do
+		local v = numbers_of(record[i])
+		if #v == 12 and i == #record then
+			score = v
+			break
+		elseif #v ~= 14 then
+			return
+		end
+		local logits = table.move(v, 5, 14, 1, {})
+		local best = 1
+		for c = 2, 10 do
+			if logits[c] > logits[best] then
+				best = c
+			end
+		end
+		local total = 0.0
+		local probs: { number } = table.create(10, 0.0)
+		for c = 1, 10 do
+			probs[c] = math.exp(logits[c] - logits[best])
+			total += probs[c]
+		end
+		for c = 1, 10 do
+			probs[c] /= total
+		end
+		stored_samples[#stored_samples + 1] = {
+			a = v[1], probs = probs, logits = logits, pred = best - 1, fc1_cos_a = v[2], fc1_cos_b = v[3], fc1_speed = v[4], fc1_vec = nil,
+		}
+	end
+	taken_scan = name
+	work_samples = stored_samples
+	recompute_work_cosines_and_flips()
+	work_flips = stored_flips
+	work_curve_step = step
+	commit_work_curve(true)
+	curve_exact = true
+	shown_slot_a, shown_slot_b, shown_mode = slot_a, slot_b, head[5] or ""
+	-- A single reply after the scan can have a newer score.
+	if score and (score[2] >= scored_step or score[1] ~= scored_alpha) then
+		score_live(score[2], score[1], score, 2)
+		scored_matches_active = slot_a == active_slot_a and slot_b == active_slot_b and shown_mode == active_mode
+	end
 end
 
 local function finish_scan(): ()
@@ -782,7 +907,7 @@ end
 local function accept_reply(result: TensorData, req: Request): boolean
 	if req.rows == 1 then
 		if not recomputing_curve then
-			score_live(result, req.live_alpha)
+			score_live(result.values[1], req.live_alpha, result.values, 785)
 		end
 		return true
 	end
@@ -795,13 +920,14 @@ local function accept_reply(result: TensorData, req: Request): boolean
 	take_work_curve(result, req, ep, eo, ef)
 	advance_scan(req.stage)
 	if not recomputing_curve or scan_stage == 4 then
-		score_live(result, req.live_alpha)
-		commit_work_curve()
+		score_live(result.values[1], req.live_alpha, result.values, 785)
+		commit_work_curve(false)
 	end
 	return true
 end
 
--- A stored reply of this input: one row at the live alpha, or a coarse sweep. It is read, never requested.
+-- A stored reply of this input: one row at the live alpha, or a coarse sweep. It is read, never requested. A window that
+-- cannot evaluate takes only the one row, because the sweep can belong to a scan that did not end.
 local function adopt_stored(result: TensorData): boolean
 	local rows = result.shape[1]
 	if result.truncated or #result.shape ~= 2 or result.shape[2] ~= 795 or rows == nil or rows < 1
@@ -809,7 +935,7 @@ local function adopt_stored(result: TensorData): boolean
 		return true
 	end
 	local coarse = coarse_alphas()
-	if rows >= COARSE_COUNT + 1 and not prepare_rows(coarse) then
+	if evaluates and rows >= COARSE_COUNT + 1 and not prepare_rows(coarse) then
 		return false
 	end
 	local v = result.values
@@ -830,8 +956,8 @@ local function adopt_stored(result: TensorData): boolean
 	for p = 1, 784 do
 		buffer.writef32(live_row, (p - 1) * 4, row_scratch[p])
 	end
-	local live_ok = row_equals(0, live_row)
-	local curve_ok = rows >= COARSE_COUNT + 1
+	local live_ok = (evaluates or rows == 1) and row_equals(0, live_row)
+	local curve_ok = evaluates and rows >= COARSE_COUNT + 1
 	if curve_ok then
 		for k = 1, COARSE_COUNT do
 			if not row_equals(k, row_cache[alpha_key(coarse[k])] :: buffer) then
@@ -841,7 +967,7 @@ local function adopt_stored(result: TensorData): boolean
 		end
 	end
 	if live_ok then
-		score_live(result, last_cur_alpha)
+		score_live(step, last_cur_alpha, v, 785)
 	end
 	if curve_ok then
 		local ep = sources.tensor("eval_probs")
@@ -853,7 +979,7 @@ local function adopt_stored(result: TensorData): boolean
 				result_generation = 0, step = step, waited = 0, matched = true, matched_generation = 0, retired = false,
 			}
 			take_work_curve(result, req_like, ep, eo, ef)
-			commit_work_curve()
+			commit_work_curve(false)
 		end
 	end
 	return true
@@ -944,24 +1070,8 @@ local function plot_cache_for(plot_mode: number, active_flip: FlipPoint?, ta: nu
 		for i = 1, n do
 			built.y_ca[i] = samples[i].fc1_cos_a
 			built.y_cb[i] = samples[i].fc1_cos_b
-			built.y_spd[i] = 0.0
-			if i > 1 then
-				local v0 = samples[i - 1].fc1_vec
-				local v1 = samples[i].fc1_vec
-				local da = samples[i].a - samples[i - 1].a
-				if v0 and v1 and da > 1e-5 then
-					local sq = 0.0
-					for j = 1, 128 do
-						local d = v1[j] - v0[j]
-						sq += d * d
-					end
-					local spd = math.sqrt(sq) / da
-					built.y_spd[i] = spd
-					if spd > max_spd then
-						max_spd = spd
-					end
-				end
-			end
+			built.y_spd[i] = samples[i].fc1_speed
+			max_spd = math.max(max_spd, samples[i].fc1_speed)
 		end
 		built.y_spd[1] = built.y_spd[2] or 0.0
 		for i = 1, n do
@@ -1003,6 +1113,52 @@ return {
 		-- A read-only view and a held cursor ask for nothing. They show the stored replies.
 		local evaluable = ctx.can_evaluate
 		evaluates = evaluable
+		selected_flip_idx = state_typed.int("flip_choice", 1, 1, 4)
+
+		-- A result belongs to a run, thus the curve and the flips of another run go, also stored ones that another
+		-- window wrote.
+		local run = ctx.run or ""
+		if run ~= last_run then
+			last_run = run
+			request = nil
+			prep = nil
+			samples = {}
+			flips = {}
+			work_samples = {}
+			work_flips = {}
+			taken_scan = ""
+			flip_img_alpha = -1.0
+			scored_alpha = -1.0
+			scored_step = -1
+			scored_matches_active = false
+			curve_step = -1
+			work_curve_step = -1
+			curve_version += 1
+			curve_exact = false
+			recomputing_curve = false
+			shown_has_film = false
+			staging_film_ready = false
+			shown_slot_a = -1
+			shown_slot_b = -1
+			shown_mode = ""
+			active_slot_a = -1
+			active_slot_b = -1
+			active_mode = ""
+			active_rescan = -1
+			live_due = false
+			last_live_latest = -1
+		end
+		local stored_run = state_typed.str("flip_run", "")
+		if evaluable and stored_run ~= "" and stored_run ~= run then
+			state.set("flip_alpha", -1.0)
+			state.set("flip_count", 0)
+			state.set("flip_from", -1)
+			state.set("flip_to", -1)
+			state.set("flip_prob", 0.0)
+			state.set("flip_slope", 0.0)
+			state.set("flip_run", "")
+			state.set("flip_scan", {})
+		end
 
 		local run_state = ctx.run_state
 		if run_state ~= last_run_state then
@@ -1018,33 +1174,6 @@ return {
 					work_curve_step = -1
 				end
 				detached = false
-			end
-			if run_state == "none" then
-				samples = {}
-				flips = {}
-				work_samples = {}
-				work_flips = {}
-				selected_flip_idx = 1
-				flip_img_alpha = -1.0
-				scored_alpha = -1.0
-				scored_step = -1
-				scored_matches_active = false
-				curve_step = -1
-				work_curve_step = -1
-				curve_version += 1
-				curve_exact = false
-				recomputing_curve = false
-				shown_has_film = false
-				staging_film_ready = false
-				shown_slot_a = -1
-				shown_slot_b = -1
-				shown_mode = ""
-				active_slot_a = -1
-				active_slot_b = -1
-				active_mode = ""
-				active_rescan = -1
-				live_due = false
-				last_live_latest = -1
 			end
 			last_run_state = run_state
 		end
@@ -1077,7 +1206,6 @@ return {
 		if pair_changed then
 			-- Keep the previous complete curve, flip chimera, filmstrip and probability bars on screen while
 			-- the new input prepares and scans, then replace them in one frame when the scan finishes.
-			local has_prior = (#samples >= 2) or (scored_alpha >= 0)
 			local input_altered = (slot_a ~= active_slot_a) or (slot_b ~= active_slot_b) or (mode ~= active_mode)
 			active_slot_a = slot_a
 			active_slot_b = slot_b
@@ -1117,19 +1245,19 @@ return {
 			adopt_generation = -1
 			adopt_result = nil
 			restart_scan()
-			if evaluable and not has_prior then
-				state.set("flip_alpha", -1.0)
-				state.set("flip_count", 0)
-				state.set("flip_from", -1)
-				state.set("flip_to", -1)
-				state.set("flip_prob", 0.0)
-				state.set("flip_slope", 0.0)
-			end
 		else
 			if cur_alpha ~= last_cur_alpha then
 				write_morphed(cur_alpha, mode, img_cur, 0, false)
 				last_cur_alpha = cur_alpha
 				adopt_generation = -1
+			end
+
+			-- The stored scan is the scan on screen. A window that evaluates starts with it and replaces it with its own.
+			if not evaluable then
+				take_stored_scan()
+			elseif #samples == 0 then
+				take_stored_scan()
+				recomputing_curve = #samples >= 2 and scan_stage <= 3
 			end
 
 			local retry_next_frame = false
@@ -1591,6 +1719,7 @@ return {
 				local flbl = string.format("Flip %d: %.3f (%d->%d)", fi, f.alpha, f.from_c, f.to_c)
 				if ui.small_button(flbl) then
 					selected_flip_idx = fi
+					state.set("flip_choice", fi)
 					publish_flip_states()
 					playing = false
 					state.set("morph_alpha", f.alpha)

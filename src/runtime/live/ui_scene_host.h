@@ -36,6 +36,7 @@ public:
         SceneView* view = nullptr;
         caliper_draw::DrawFeed* feed = nullptr;
         std::vector<caliper::BoundSource> sources;
+        std::map<std::string, std::string> program_paths;   // of a live scene: ProgramPaths (live_views_scene.h)
     };
 
     using BackendOpener = std::function<bool(
@@ -43,7 +44,7 @@ public:
         const caliper_gfx::ProgramDesc** out_programs)>;
     using DrawFeedResolver = std::function<caliper_draw::DrawFeed*(const std::string& panel_id)>;
     using PanelSceneResolver = std::function<BorrowedScene(const std::string& scene_panel_id)>;
-    using LiveSceneResolver = std::function<SceneView*(const std::string& live_scene_name)>;
+    using LiveSceneResolver = std::function<BorrowedScene(const std::string& live_scene_name)>;
     using BeforeDrawHook = std::function<void()>;
     using PreRenderWritesHook = std::function<void(
         const std::string& panel_id,

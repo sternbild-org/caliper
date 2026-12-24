@@ -201,6 +201,19 @@ struct SeriesSync {
     bool skipped = false;
 };
 
+// One instrument that a window shows (StepHistory::show()). `key` names it in the session.
+// With `edit`, the blueprint is a staged edit of the instrument `key`, which comes before it
+// in the list. The edit has its own rings only for the sources that it changes. It reads the
+// other sources from the instrument, thus it adds nothing to the budget for them.
+struct HistoryInstrument {
+    std::string key;
+    blueprint::Blueprint blueprint;
+    std::shared_ptr<const ValueStore> values;
+    bool edit = false;
+};
+
+class InstrumentHistory;
+
 class StepHistory : public StepHistorySource {
 public:
     explicit StepHistory(std::uint64_t budget_bytes = history_budget_bytes());
@@ -212,13 +225,21 @@ public:
     // resources.
     std::uint64_t budget_bytes() const;
 
-    // Sets each source's depth and history point from the blueprint, keeps what
-    // still fits and clears what changed. A saved instrument's evaluation rings survive
-    // another saved instrument opening, without mixing their source shapes. Other
-    // source rings rebuild from the raw snapshots kept while the instrument was closed.
-    // The versions of a resource of a program that the blueprint no longer has, or
-    // that pins another piece, are dropped.
-    // When supplied, values must outlive this history. Copies keep the resolved range.
+    // The instruments that windows show. The first one is the instrument of the app
+    // window: the reads of this class are its reads, and its transport sets the speed.
+    // InstrumentHistory reads for each other one. Two instruments can use one source ID.
+    // Each source gets its depth and history point from its blueprint, keeps what still
+    // fits and clears what changed. The evaluation rings of an instrument with a key stay
+    // when no window shows it, and the budget drops them first. Other source rings
+    // rebuild from the raw snapshots kept while the instrument was closed.
+    // The versions of a resource of a program that no shown blueprint has, or
+    // that pins another piece, are dropped. Copies keep the resolved cursor range.
+    void show(std::vector<HistoryInstrument> instruments);
+    // The key of the instrument of the app window.
+    std::string instrument() const;
+    // The evaluation rings of an instrument that no window shows end, in each run.
+    void forget(const std::string& instrument);
+    // Shows one instrument. When supplied, values must outlive this history.
     void configure(const blueprint::Blueprint& blueprint, const std::string& instrument_id = {},
                    const ValueStore* values = nullptr);
     // Compute programs that serve other instruments of this workspace keep
@@ -308,14 +329,12 @@ public:
     // Thus the kept versions span the whole run evenly.
     void append_resource(const std::string& program, const std::string& resource, std::uint32_t keep,
                          std::vector<ResourceField> fields, ResourceVersion version);
-    // The newest kept version of "<program>/<resource>" at or before `step`.
+    // The newest kept version of "<program>/<resource>" at or before `step`. This read and the next two
+    // have the program IDs of the instrument, and append_resource() has the ones of the script.
     std::optional<ResourceVersion> resource_at(const std::string& key, std::int64_t step) const override;
     std::vector<ResourceVersion> resource_versions(const std::string& key) const override;
     // What each resource keeps, by key.
     std::vector<KeptResource> kept_resources() const override;
-    // Capture the metadata and version at the cursor together for the given program pins.
-    std::vector<std::pair<KeptResource, ResourceVersion>> resources_at(
-        const std::map<std::string, std::string>& pins, std::int64_t step, ResourceFrames& frames) const;
 
     // The newest kept value of `source` at or before `step`.
     std::optional<std::pair<std::int64_t, TensorData>> at(const std::string& source, std::int64_t step) const override;
@@ -329,6 +348,9 @@ public:
     // A required UI window limits the range to steps all timed bindings can serve.
     std::vector<std::int64_t> kept_steps() const override;
 
+    // The session has one wanted step, with live, play and speed. A cursor command, play
+    // or a new run changes it. Each instrument reads it within the steps that it can
+    // serve, and a read changes nothing.
     CursorState cursor() const override;
     // Moves the cursor as cursor.set does; a step outside the kept steps
     // goes to the nearest kept step. Returns the cursor it took.
@@ -340,12 +362,15 @@ public:
     void tick(double seconds) override;
 
     // Clones kept step rings, resource rings, and cursor state into an isolated
-    // StepHistory (used by non-mutating offscreen gesture replay).
+    // StepHistory (used by non-mutating offscreen gesture replay). With `instrument`,
+    // the copy has that shown instrument as the one of its app window.
     std::unique_ptr<StepHistory> clone() const;
+    std::unique_ptr<StepHistory> clone(const std::string& instrument) const;
     std::unique_ptr<StepHistorySource> copy() const override;
 
 private:
     friend struct AcceptedEvaluations;
+    friend class InstrumentHistory;
 
     void append_to(const std::string& catalog_id, std::int64_t step, const TensorData& value,
                    bool declared_only, bool retain_view = false,
@@ -353,6 +378,42 @@ private:
 
     struct Impl;
     std::unique_ptr<Impl> impl_;
+};
+
+// The step history as one shown instrument reads it: its own sources, and the data that
+// all instruments share. An instrument that no window shows reads the shared data only.
+class InstrumentHistory final : public StepHistorySource {
+public:
+    // With `edit`, the reader reads as the staged edit of the instrument `key`.
+    InstrumentHistory(StepHistory& history, const std::string& key, bool edit = false);
+    StepHistory& history() const { return history_; }
+    // The name of the part that it reads, for StepHistory::clone().
+    const std::string& key() const { return key_; }
+
+    std::string run() const override { return history_.run(); }
+    std::optional<ResourceVersion> resource_at(const std::string& key, std::int64_t step) const override;
+    std::vector<ResourceVersion> resource_versions(const std::string& key) const override;
+    std::vector<KeptResource> kept_resources() const override;
+    // Capture the metadata and version at the cursor together for the given program pins.
+    std::vector<std::pair<KeptResource, ResourceVersion>> resources_at(
+        const std::map<std::string, std::string>& pins, std::int64_t step, ResourceFrames& frames) const;
+    std::optional<std::pair<std::int64_t, TensorData>> at(const std::string& source, std::int64_t step) const override;
+    std::optional<RetainedEvaluation> evaluation_at(const std::string& catalog, std::int64_t step) const override {
+        return history_.evaluation_at(catalog, step);
+    }
+    std::vector<std::pair<std::int64_t, TensorData>> window(const std::string& source, std::int64_t lo,
+                                                            std::int64_t hi) const override;
+    std::vector<KeptSource> kept(std::map<std::string, std::int64_t>* latest = nullptr) const;
+    std::vector<std::int64_t> kept_steps() const override;
+    CursorState cursor() const override;
+    CursorState set_cursor(const CursorState& wanted) override;
+    CursorState step_cursor(std::int64_t count) override;
+    void tick(double seconds) override { history_.tick(seconds); }
+    std::unique_ptr<StepHistorySource> copy() const override { return history_.clone(key_); }
+
+private:
+    StepHistory& history_;
+    const std::string key_;
 };
 
 }  // namespace caliper_builder

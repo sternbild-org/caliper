@@ -52,7 +52,7 @@ Click a tab to open its instrument. Right-click a tab for **Open as Copy…**, *
 
 Click **New Instrument** in the page bar or **+** at the end of the tabs. On macOS, **File > New Instrument** also has the F3 shortcut. The new instrument opens in build mode. When the open instrument has unsaved changes, the app asks to save them first.
 
-The run continues when you switch tabs. Caliper uses the same workspace and run approval. If the current instrument has unsaved changes, choose **Save**, **Don't Save**, or **Cancel**. For an original instrument, choose **Save as Copy** to keep the changes. Caliper App shows a loading bar while the new view waits for data. Choose **Home** to leave the project.
+The run continues when you switch tabs. Caliper uses the same workspace and run approval. Each instrument keeps its state values, control values, and picks until you remove it, close the project, or quit Caliper App ([State and References](state-and-references.md#state-table)). If the current instrument has unsaved changes, choose **Save**, **Don't Save**, or **Cancel**. For an original instrument, choose **Save as Copy** to keep the changes. Caliper App shows a loading bar while the new view waits for data. Choose **Home** to leave the project.
 
 ## Blueprint Page
 

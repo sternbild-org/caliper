@@ -48,6 +48,7 @@ local rescan_seq = 0
 local last_scan_model_step = -1
 local last_latest = -1
 local last_run_state: string? = nil
+local last_run = ""
 local detached = false
 local last_scores: { number } = {}
 local last_case = -1
@@ -169,24 +170,29 @@ local function send(
     cmd.run("run.eval", { shape = { #ids, 1, 28, 28 }, values = request })
 end
 
--- Only a window that evaluates writes the results. A window without them would replace the results of the other one.
-local function publish(evaluates: boolean, selected: number, label: number, digit: number, cover_w: number, cover_h: number): ()
+-- Only a window that evaluates writes the results. It writes the run of the scores after the scores, thus old scores
+-- never show with a new run. The panels show scores only when their run is the run on screen.
+local function publish(evaluates: boolean, run: string, selected: number, label: number, digit: number, cover_w: number, cover_h: number): ()
     local p = scores[selected]
     if p then
         local actual_step = scores_steps[selected] or state_typed.int("scan_step", 0)
         last_scores, last_case, last_step = p, selected, actual_step
     end
     if not evaluates then return end
+    state.set("completed", completed)
+    local has_scores = #last_scores == 10
+    local stored_run = state_typed.str("score_run", "")
+    if not has_scores and (stored_run == "" or stored_run == run) then return end
     if p then
         state.set("score_label", label)
         state.set("score_origin", string.format("Probe %d / Class %d / %dx%d px / Step %d",
             digit, label, cover_w, cover_h, last_step))
     end
-    state.set("retained", p == nil and #last_scores == 10)
+    state.set("retained", p == nil and has_scores)
     state.set("score_case", last_case)
     state.set("score_step", last_step)
-    state.set("completed", completed)
     for c = 0, 9 do state.set("score_" .. c, last_scores[c + 1] or -1) end
+    state.set("score_run", if has_scores then run else "")
 end
 
 local function probability_map(map: { number }): (number, number)
@@ -432,12 +438,31 @@ return {
         local model_step = if cursor_info.live
             then math.max(ctx.step or -1, cursor_info.latest, if loss and loss.x_max then loss.x_max + 1 else -1)
             else cursor_info.latest
+        -- A result belongs to a run, thus the scan and the scores of another run go.
+        local run = ctx.run or ""
+        if run ~= last_run then
+            last_run = run
+            shown_map = nil
+            epoch = ""
+            scores, scores_steps = {}, {}
+            pending = nil
+            next_case, completed = 1, 0
+            scan_min_step = -1
+            scan_step_lo, scan_step_hi = math.huge, -1
+            last_scores = {}
+            last_case, last_step = -1, -1
+            last_scan_model_step = -1
+            last_latest = -1
+        end
+        -- The run state none also shows after a new attachment to the same run, until its script sends its controls.
+        -- Thus it ends only the scan that waits for a reply.
         local run_state = ctx.run_state
         if run_state ~= last_run_state then
             if run_state == nil or run_state == "none" then
                 pending = nil
                 next_case = 1
                 if shown_map == nil or shown_map.scores ~= scores then
+                    epoch = ""
                     scores, scores_steps = {}, {}
                     completed = 0
                     scan_min_step = -1
@@ -452,19 +477,6 @@ return {
                     epoch = ""
                 end
                 detached = false
-            end
-            if run_state == "none" then
-                shown_map = nil
-                epoch = ""
-                scores, scores_steps = {}, {}
-                pending = nil
-                next_case, completed = 1, 0
-                scan_min_step = -1
-                scan_step_lo, scan_step_hi = math.huge, -1
-                last_scores = {}
-                last_case, last_step = -1, -1
-                last_scan_model_step = -1
-                last_latest = -1
             end
             last_run_state = run_state
         end
@@ -765,7 +777,7 @@ return {
         last_seen_index, last_seen_w, last_seen_h = choice, cover_w, cover_h
 
         local selected = (y - lo_y) * map_w + (x - lo_x) + 1
-        publish(ctx.can_evaluate, selected, label, digit, cover_w, cover_h)
+        publish(ctx.can_evaluate, run, selected, label, digit, cover_w, cover_h)
         ui.area("method", 0, 1 - method_h, 1, method_h, function()
             local mw = ui.avail_size()
             local line1 = "Zeiler & Fergus (ECCV 2014), Sec. 4.2, Captum Occlusion"

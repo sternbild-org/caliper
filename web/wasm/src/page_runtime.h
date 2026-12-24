@@ -1,5 +1,5 @@
 // page_runtime.h: the instrument page of Caliper Web (caliperConfig.feed "session"). The app's own
-// BlueprintRuntime (src/runtime/blueprint_runtime) draws the instrument that is open in the app, over the
+// BlueprintRuntime (src/runtime/blueprint_runtime) draws the instrument that this window shows, over the
 // whole canvas, from the snapshots of the app's session that the page applies (the command
 // page.snapshot). The page draws nothing of its own in the instrument's area.
 #pragma once

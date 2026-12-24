@@ -1987,9 +1987,17 @@ BlueprintPanelFrame draw_blueprint_panel(BlueprintPanelView& view, const ImRect&
 // ---- the runtime ------------------------------------------------------------------------
 
 bool blueprint_scene_event(const char* type, const std::string& panel_id, const std::string& scene,
-                      const std::string& detail, caliper_builder::Event* out) {
+                      const std::string& detail, const caliper_live_views::ProgramPaths& paths,
+                      caliper_builder::Event* out) {
     nlohmann::json fields = nlohmann::json::parse(detail, nullptr, false);
     if (!out || !fields.is_object()) return false;
+    const auto own_path = [&](nlohmann::json& item) {
+        if (item.is_object() && item.contains("entity") && item["entity"].is_string())
+            item["entity"] = caliper_live_views::blueprint_path(paths, item["entity"].get<std::string>());
+    };
+    own_path(fields);
+    if (fields.contains("entities") && fields["entities"].is_array())
+        for (nlohmann::json& item : fields["entities"]) own_path(item);
     caliper_builder::Event ev;
     ev.kind = std::strcmp(type, "pick") == 0 ? caliper_builder::EventKind::pick : caliper_builder::EventKind::select;
     ev.panel = panel_id;
@@ -3119,23 +3127,33 @@ BlueprintRuntime::BlueprintRuntime(BlueprintTextures& textures, bool live_pieces
         [this](const std::string& scene_panel_id) -> caliper_live_views::UiSceneHost::BorrowedScene {
             auto* view = scene_view_of(scene_panel_id);
             const auto& shown = blueprint_preview_ ? *blueprint_preview_ : *blueprint_;
+            caliper_live_views::ProgramPaths paths;
+            if (const auto* panel = shown.find_panel(scene_panel_id); view && panel && !own_scene(*panel)) {
+                const auto bound = panel->bind.find(blueprint::kSceneSlot);
+                paths = program_paths(*blueprint::live_scene_name(bound->second.bindings.front()));
+                const blueprint::SceneOptions& options = panel->options.scene;
+                caliper_live_views::set_scene_filter(*view, paths, options.include, options.exclude);
+            }
             if (const auto* frame = displayed_frame()) {
                 if (const auto* panel = caliper_builder::shown_panel(*frame, scene_panel_id)) {
                     const auto& sources = panel->wait() ? panel->wait()->sources : panel->data()->sources;
-                    return {view, ui_states_->active_program_host().host.feed(scene_panel_id), sources};
+                    return {view, ui_states_->active_program_host().host.feed(scene_panel_id), sources, paths};
                 }
             }
             const auto data = source_ ? source_->resolve(shown, scene_panel_id) : caliper_builder::PanelData{};
-            return {view, ui_states_->active_program_host().host.feed(scene_panel_id), data.sources};
+            return {view, ui_states_->active_program_host().host.feed(scene_panel_id), data.sources, paths};
         };
 #ifdef __EMSCRIPTEN__
     ui_states_->resolve_borrowed_scene = resolve_borrowed_scene;
 #endif
     ui_states_->scene_host.set_panel_scene_resolver(std::move(resolve_borrowed_scene));
     ui_states_->scene_host.set_live_scene_resolver(
-        [this](const std::string& live_name) -> caliper_live_views::SceneView* {
+        [this](const std::string& live_name) -> caliper_live_views::UiSceneHost::BorrowedScene {
             CaliperCore* core = core_ ? core_() : nullptr;
-            return core ? caliper_live_views::scene_view(core, live_name.c_str()) : nullptr;
+            auto* view = core ? caliper_live_views::scene_view(core, live_name.c_str()) : nullptr;
+            auto paths = program_paths(live_name);
+            if (view) caliper_live_views::set_scene_filter(*view, paths, {}, {});
+            return {view, nullptr, {}, std::move(paths)};
         });
     ui_states_->scene_host.set_before_draw_hook([this]() {
         give_program_cursor(ui_states_->active_program_host(), history_, displayed_frame());
@@ -3341,6 +3359,14 @@ const caliper_builder::PageFrame* BlueprintRuntime::displayed_frame() const {
     return page_matches_ ? page_frame_.get() : nullptr;
 }
 
+caliper_live_views::ProgramPaths BlueprintRuntime::program_paths(const std::string& scene) const {
+    // Also for a viewer that has its own step and values (local_input_): the script runs the same programs.
+    const auto* frame = blueprint_preview_ ? preview_frame_.get() : page_matches_ ? page_frame_.get() : nullptr;
+    if (!frame) return {};
+    const auto paths = frame->program_entities.find(scene);
+    return paths == frame->program_entities.end() ? caliper_live_views::ProgramPaths{} : paths->second;
+}
+
 std::string BlueprintRuntime::run_attachment() const {
     if (const auto* frame = displayed_frame()) return frame->run_attachment;
     return run_ ? run_->control_session() : std::string{};
@@ -3446,9 +3472,10 @@ void BlueprintRuntime::bind_scene(Entry& e) {
             }
         }
         caliper_live_views::SceneRectOptions so = o;
-        auto sink = [this, &panel, &scene](const char* type, const std::string& detail) {
+        so.program_paths = program_paths(scene);
+        auto sink = [this, &panel, &scene, &so](const char* type, const std::string& detail) {
             caliper_builder::Event ev;
-            if (blueprint_scene_event(type, panel, scene, detail, &ev)) scene_input(ev);
+            if (blueprint_scene_event(type, panel, scene, detail, so.program_paths, &ev)) scene_input(ev);
         };
         return caliper_live_views::draw_scene_in_rect(core, scene, id.c_str(), content.Min, content.GetSize(), so,
                                                       panel_state, sink) == caliper_live_views::SceneRectResult::drawn;
@@ -3490,7 +3517,7 @@ void BlueprintRuntime::bind_entity_scene(Entry& e) {
         const std::string id = "##blueprint.entities." + panel;
         auto sink = [this, &panel, &ep](const char* type, const std::string& detail) {
             caliper_builder::Event ev;
-            if (!blueprint_scene_event(type, panel, "", detail, &ev)) return;
+            if (!blueprint_scene_event(type, panel, "", detail, {}, &ev)) return;
             const bool pick = ev.kind == caliper_builder::EventKind::pick;
             const bool cleared = ev.kind == caliper_builder::EventKind::select &&
                                  ev.fields.value("entities", nlohmann::json::array()).empty();

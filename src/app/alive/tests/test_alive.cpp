@@ -1182,6 +1182,7 @@ TEST_CASE("alive freshness: VictoriaMetrics update-rhythm rule and all four STAT
     in.live_session = "sess-freshness-1";
     in.live_run_state = "running";
     in.session = session.get();
+    session->history().select_run(in.live_session);
 
     // ---- Case 1: Decision Boundary (limits.every = 5) ----
     open_instrument("decision_boundary");
@@ -1581,7 +1582,8 @@ TEST_CASE("alive freshness: VictoriaMetrics update-rhythm rule and all four STAT
 
         // The public view and raw owned view can advance before the pen accepts a role.
         host.reset();
-        session->history().select_run("owned-freshness");
+        in.live_session = "owned-freshness";
+        session->history().select_run(in.live_session);
         in.managed_run_id.clear();
         in.managed_run_state.clear();
         in.live_views = {ObservedLiveView{"eval.single.input", 1, 8, 0, std::nullopt}};
@@ -1653,6 +1655,31 @@ TEST_CASE("alive freshness: VictoriaMetrics update-rhythm rule and all four STAT
         REQUIRE(advanced);
         CHECK(advanced->step_text == "step 8");
         CHECK(advanced->age_text == "updated 0 s ago");
+
+        // A new attachment to the same run follows its kept steps again.
+        auto detached = in;
+        detached.attached = detached.producer_alive = false;
+        detached.live_session.clear();
+        detached.live_run_state.clear();
+        detached.live_step.reset();
+        detached.live_views.clear();
+        host.sync(detached);
+        host.sync(in);
+        CHECK(host.heartbeat().step == 9);
+        REQUIRE(host.panel_header_freshness("draw_pad"));
+        CHECK(host.panel_header_freshness("draw_pad")->step_text == "step 8");
+
+        // Another run shows no step of this one while the history still has it.
+        auto other = in;
+        other.live_session = "sess-freshness-2";
+        other.live_step = 2;
+        other.live_views.clear();
+        host.sync(detached);
+        host.sync(other);
+        CHECK(host.heartbeat().step == 2);
+        CHECK_FALSE(host.panel_header_freshness("draw_pad"));
+        host.sync(in);
+        CHECK(host.heartbeat().step == 9);
         in.live_step.reset();
         host.sync(in);
         CHECK_FALSE(host.panel_header_freshness("draw_pad")->is_behind);

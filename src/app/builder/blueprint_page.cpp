@@ -95,7 +95,7 @@ public:
     cb::CommandOutput render_panel(const cb::blueprint::Blueprint& blueprint, const cb::PanelData& data, int width,
                                    int height) override {
         cb::Session* s = session_ ? session_() : nullptr;
-        renderer_.set_instrument_state(s ? &s->values() : nullptr, s ? &s->history() : nullptr,
+        renderer_.set_instrument_state(s ? &s->values() : nullptr, s ? &s->open_history() : nullptr,
                                        s ? &s->data_sources() : nullptr);
         renderer_.set_workspace(s ? s->workspace() : std::string());
         const cb::blueprint::Panel* p = blueprint.find_panel(data.panel);
@@ -110,7 +110,7 @@ public:
     cb::CommandOutput check_blueprint(const cb::blueprint::Blueprint& blueprint, const std::vector<cb::PanelData>& panels,
                                       int width, int height, const cb::BlueprintCheckOptions& options) override {
         cb::Session* s = session_ ? session_() : nullptr;
-        renderer_.set_instrument_state(s ? &s->values() : nullptr, s ? &s->history() : nullptr,
+        renderer_.set_instrument_state(s ? &s->values() : nullptr, s ? &s->open_history() : nullptr,
                                        s ? &s->data_sources() : nullptr);
         renderer_.set_workspace(s ? s->workspace() : std::string());
         return blueprint_check_output(renderer_.check_blueprint(blueprint, panels, width, height, options));
@@ -144,7 +144,7 @@ private:
         BlueprintLiveHost host;
         cb::Session* s = session_ ? session_() : nullptr;
         host.values = s ? &s->values() : nullptr;
-        host.history = s ? &s->history() : nullptr;
+        host.history = s ? &s->open_history() : nullptr;
         std::vector<std::string> marks;
         apply_annotation_marks(view, scene, scene_annotation_marks(panel, host), &marks);
         std::vector<uint8_t> rgba;
@@ -822,7 +822,7 @@ struct BlueprintPage::Impl {
             dirty = false;
             return;
         }
-        if (app.activate_restored_document(open->resolved)) restore_loading = true;
+        if (app.activate_restored_document()) restore_loading = true;
         const auto& id = open->instrument;
         if (caliper_load::file && !id.empty() && (new_open || !has_blueprint || id != instrument_id))
             load_frame().begin(id);

@@ -147,9 +147,15 @@ end
 return {
     draw = function(ctx: UiContext): ()
         local avail_w, avail_h = ui.avail_size()
-        local flip_a = state_typed.number("flip_alpha", -1.0)
-        local flip_n = state_typed.int("flip_count", 0)
-        local summary_extra = if flip_n > 0 and flip_a >= 0 then 2 * (theme.row_height + theme.space_1) else 0
+        -- The flip of the scan that the stage shows (store_scan() of morph_boundary_stage gives the form). The scan belongs to
+        -- the run that evaluated it. For another run the panel shows that none is known.
+        local scan: any = state.get("flip_scan")
+        local has_scan = type(scan) == "table" and #scan >= 2 and scan[1] == (ctx.run or "")
+        local flip_n = if has_scan then tonumber(string.split(scan[2], " ")[2]) or 0 else 0
+        local choice = state_typed.int("flip_choice", 1, 1, 4)
+        local flip = if flip_n > 0 then string.split(scan[2 + (if choice <= flip_n then choice else 1)] or "", " ") else {}
+        local flip_a = tonumber(flip[1]) or -1.0
+        local summary_extra = if flip_a >= 0 then 2 * (theme.row_height + theme.space_1) else 0
         local max_cell = math.clamp((avail_h - 400 - summary_extra) / 4, 28, 68)
 
         -- Cache the fixed 80-digit probe atlas once to avoid re-decoding 62,720 floats every frame.
@@ -287,20 +293,18 @@ return {
         ui.separator()
 
         -- Section 4: Boundary Summary & Live Run Telemetry
-        local flip_f = state_typed.int("flip_from", -1)
-        local flip_t = state_typed.int("flip_to", -1)
-        local flip_p = state_typed.number("flip_prob", 0.0)
-        local flip_s = state_typed.number("flip_slope", 0.0)
+        local flip_f, flip_t = tonumber(flip[2]) or -1, tonumber(flip[3]) or -1
+        local flip_p, flip_s = tonumber(flip[4]) or 0.0, tonumber(flip[5]) or 0.0
 
         ui.text(string.format("Boundary %.3f", state_typed.number("morph_alpha", 0.48)))
-        if flip_n > 0 and flip_a >= 0.0 then
+        if flip_a >= 0.0 then
             ui.same_line()
             ui.text_mono(string.format("alpha* %.4f  (%d -> %d)", flip_a, flip_f, flip_t))
             ui.text_mono(string.format("p* %.1f%%   |dp/da| %.2f   flips %d", flip_p * 100.0, flip_s, flip_n))
             if ui.button("Jump to Flip alpha*", math.max(avail_w, 120), 22) then
                 state.set("morph_alpha", flip_a)
             end
-        elseif flip_n == 0 and flip_a < -0.5 then
+        elseif not has_scan then
             ui.same_line()
             ui.text_muted("Scanning...")
         else

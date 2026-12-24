@@ -83,7 +83,7 @@ json program_status_json(const ProgramStatus& s) {
     return out;
 }
 
-void push_program_event(EventSink& sink, const ProgramStatus& s, std::string_view change) {
+void push_program_event(EventSink& sink, const ProgramStatus& s, std::string_view change, const std::string& instrument) {
     Event e;
     e.kind = EventKind::program;
     e.panel = s.panel;
@@ -94,6 +94,7 @@ void push_program_event(EventSink& sink, const ProgramStatus& s, std::string_vie
             ? std::nullopt
             : (change == "warned" ? (s.warning ? s.warning : (s.draw ? s.draw->warning : std::nullopt))
                                   : (s.error ? s.error : (s.draw ? s.draw->error : std::nullopt)));
+    if (!instrument.empty()) e.fields["instrument"] = instrument;
     if (diag) {
         e.fields["code"] = diag->code;
         e.fields["message"] = diag->message;

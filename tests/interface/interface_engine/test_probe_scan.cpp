@@ -87,7 +87,7 @@ struct Probe {
     int next_id = 1;  // first position of the next request that a reply answers
 
     explicit Probe(bool observe_measures = false) {
-        auto source = read_file(std::filesystem::path(CALIPER_TEST_SOURCE_ROOT) / "examples/mnist/pieces/mnist_probe_scores/5/ui.luau");
+        auto source = read_file(std::filesystem::path(CALIPER_TEST_SOURCE_ROOT) / "examples/mnist/pieces/mnist_probe_scores/6/ui.luau");
         if (observe_measures) {
             const auto entry = source.find("local function measure_scan(");
             REQUIRE(entry != std::string::npos);
@@ -434,10 +434,33 @@ TEST_CASE("probe scan: a new run before its first step drops the shown scan and 
     p.complete_first_scan(10, 11);
     p.frame();
     REQUIRE(p.backend.shows("Top-1 Change: 25.0%"));
-    p.input.run_state = "none";
+    p.input.run_state = "none";  // the state of each new attachment until the script sends its controls
+    p.frame();
+    CHECK(p.backend.shows("Top-1 Change: 25.0%"));
+    p.input.run = "second";
     p.frame();
     CHECK_MESSAGE(!p.backend.shows("Top-1 Change"), p.backend.all_texts());
     CHECK_MESSAGE(p.backend.shows("Scanning 0 of 512 digits"), p.backend.all_texts());
+}
+
+TEST_CASE("probe scores: the scores of a digit and the grid accuracy show only for the run that they belong to") {
+    // Each panel is a window whose script starts with the stored states of the run "first".
+    for (const std::string run : {"first", "second"}) {
+        CAPTURE(run);
+        Probe p;
+        p.input.run = run;
+        p.input.can_evaluate = false;
+        for (const char* stored : {"sr_land_run", "sr_grid_run"}) p.input.states[stored] = "first";
+        p.input.states["sr_wrong"] = 55;
+        p.input.states["sr_pred"] = 4;
+        p.input.states["sr_acc_grid"] = 0.75;
+        p.input.states["sr_grid_step"] = 8;
+        p.frame();
+        const bool own = run == "first";
+        CHECK_MESSAGE(p.backend.shows("Wrong grid points: 55 of 775") == own, p.backend.all_texts());
+        CHECK_MESSAGE(p.backend.shows("Predicted 4") == own, p.backend.all_texts());
+        CHECK_MESSAGE(p.backend.shows("Grid: 75.0% at step 8") == own, p.backend.all_texts());
+    }
 }
 
 TEST_CASE("probe scan: a panel that cannot evaluate sends nothing and shows no loading text") {

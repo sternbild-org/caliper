@@ -247,9 +247,9 @@ bool snapshot_pending(Page& p) { return p.mirror.panels().frame_held() || p.runt
 json page_info(Page& p) {
     const auto& blueprint = p.mirror.blueprint();
     json info{{"answer", p.answer}, {"hasBlueprint", blueprint.has_value()}, {"instrument", p.mirror.instrument()},
-            {"title", page_title(p)}, {"openInApp", p.mirror.open_in_app()}, {"layoutLocked", p.layout_locked},
+            {"title", page_title(p)}, {"displayed", p.mirror.displayed()}, {"layoutLocked", p.layout_locked},
             {"panelCount", panel_count(p)}, {"sourceCount", blueprint ? blueprint->sources.size() : 0},
-            {"progress", p.mirror.open_in_app() ? p.mirror.run().progress_state() : json()},
+            {"progress", p.mirror.displayed() ? p.mirror.run().progress_state() : json()},
             {"run", p.mirror.history().run()}, {"loadState", p.starting ? "starting" : p.mirror.load_state()},
             {"loadReason", p.starting ? "" : p.mirror.load_reason()}, {"readout", readout_info(p)},
             {"workspaceGeneration", p.mirror.workspace_generation()}, {"replacing", bool(g_replacement)},
@@ -260,7 +260,7 @@ json page_info(Page& p) {
         info["audioStep"] = cur.live ? cur.latest : cur.step;
         info["audioRun"] = p.mirror.history().run();
         auto& sources = info["audioSources"] = json::object();
-        if (p.mirror.open_in_app() && blueprint) {
+        if (p.mirror.displayed() && blueprint) {
             for (const auto& panel : blueprint->panels) {
                 auto it = p.audio.panels.find(panel.id);
                 if (it == p.audio.panels.end() || p.closed.count(panel.id)) continue;
@@ -317,7 +317,7 @@ json close_leaf(Page& p, const std::string& id, bool control) {
 void draw_close_button(Page& p, const caliper_host::BlueprintPanelFrame& frame) {
     const auto* panel = p.mirror.blueprint()->find_panel(frame.id);
     if (!panel || p.layout_locked || !panel->closable.value_or(true) ||
-        (p.mirror.open_in_app() && p.runtime.page_covered())) return;
+        (p.mirror.displayed() && p.runtime.page_covered())) return;
     // A narrow or headerless panel gives its only available button to Stop or Restart.
     if (const auto ui = p.runtime.ui_panel_output(frame.id);
         ui && (ui->running || ui->stopped) && !ui->browser_close_reserved) return;
@@ -622,14 +622,14 @@ bool page_runtime_apply(const std::string& envelope_json, std::string* why) {
     }
     const auto& snapshot = decoded.snapshot;
     const auto* frame = snapshot.frame ? &*snapshot.frame : nullptr;
-    const bool starting = snapshot.open_in_app && frame && frame->load_state == "starting";
+    const bool starting = snapshot.displayed && frame && frame->load_state == "starting";
     const bool restart_failed = frame && frame->load_state == "restart_failed";
-    const bool temporarily_empty = accepted.instrument.empty() && snapshot.instrument.empty() && !snapshot.open_in_app &&
+    const bool temporarily_empty = accepted.instrument.empty() && snapshot.instrument.empty() && !snapshot.displayed &&
         !frame && snapshot.blueprint_version.empty() && snapshot.frame_version.empty();
     const bool old_run = !frame || (frame->run == accepted.mirror.history().run() &&
         (frame->workspace_generation.empty() || frame->workspace_generation == accepted.mirror.workspace_generation()));
     if (accepted.mirror.blueprint() && (starting || temporarily_empty ||
-        (accepted.starting && old_run && !restart_failed && snapshot.open_in_app))) {
+        (accepted.starting && old_run && !restart_failed && snapshot.displayed))) {
         g_replacement.reset();
         accepted.waiting = true;
         accepted.starting |= starting;
@@ -640,7 +640,7 @@ bool page_runtime_apply(const std::string& envelope_json, std::string* why) {
     if (g_replacement && frame && frame->workspace_generation != g_replacement->mirror.workspace_generation())
         g_replacement.reset();
 
-    const bool was_open = drawing_page().mirror.open_in_app();
+    const bool was_open = drawing_page().mirror.displayed();
     const bool had_blueprint = accepted.mirror.blueprint().has_value();
     Page* target = &drawing_page();
     auto applied = target->mirror.apply(snapshot, target == &accepted);
@@ -701,7 +701,7 @@ bool page_runtime_apply(const std::string& envelope_json, std::string* why) {
     p.runtime.frame_includes(p.completed);
     if (applied.frame) ++p.frames_applied;
     if (applied.frame || applied.reload_pieces) sync_notices(p, p.mirror.notices());
-    if (caliper_audio::enabled() && (applied.frame || was_open != p.mirror.open_in_app()))
+    if (caliper_audio::enabled() && (applied.frame || was_open != p.mirror.displayed()))
         p.audio.bind(frame ? frame->audio_sources : std::map<std::string, cb::PanelAudioSources>{});
     p.last_decode_ms = t1 - t0;
     p.last_apply_ms = emscripten_get_now() - t1;
@@ -741,7 +741,7 @@ void page_runtime_draw() {
         sternbild::status_item((std::to_string(sources) + (sources == 1 ? " source" : " sources")).c_str());
         if (p.layout_locked) sternbild::status_item("layout locked");
     }
-    if (p.mirror.open_in_app()) {
+    if (p.mirror.displayed()) {
         const std::string progress = cb::format_progress_status(p.mirror.run().progress_state());
         if (!progress.empty()) sternbild::status_item(progress.c_str());
     }
@@ -772,7 +772,7 @@ void page_runtime_draw() {
                 p.load.strip(shown, nullptr, &incoming);
             }
             p.load.cover(shown, p.load.report(stage, caliper_host::LoadFacts{}));
-        } else if (blueprint && !p.mirror.open_in_app()) {
+        } else if (blueprint && !p.mirror.displayed()) {
             // A saved instrument that the app does not have open: the banner of the page that this one
             // replaces, in the same words, over the panels' data as panel.data reads it. A panel without
             // data shows that page's state of such a panel, in its words, not a source's.
@@ -886,7 +886,7 @@ std::string page_runtime_stats() {
                 const bool scene = panel.primitive == bp::Primitive::scene;
                 if (scene) add_scene_stats(p, panel.id, item, drawn_programs);
                 const bool offline = prepared && prepared->state.kind == caliper_host::PanelStateKind::offline;
-                if (!p.mirror.open_in_app() && (offline || (scene && !item.contains("sceneRect"))))
+                if (!p.mirror.displayed() && (offline || (scene && !item.contains("sceneRect"))))
                     item["state"] = kInstrumentNotOpen;
             }
             if (panel.primitive == bp::Primitive::ui) {

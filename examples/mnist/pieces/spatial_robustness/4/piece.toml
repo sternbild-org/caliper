@@ -1,7 +1,7 @@
 name = "spatial_robustness"
-version = 3
+version = 4
 description = "Loss landscape of one MNIST test digit over left-right shift and rotation on a half-pixel grid, keeping the previous complete map on screen during rescans"
-hash = "sha256:651d0f15afde2b7f1696055e010a1e6ab87f26bf40266f84f475a7f18aa662c9"
+hash = "sha256:54d5f4a39d9ae919aad196667908ccc413476385a5bc51f4d5fc1d079d91f4df"
 
 [ui]
 frame_ms = 16

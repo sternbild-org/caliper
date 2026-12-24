@@ -486,7 +486,7 @@ test.describe('WebGPU Instrument Page', () => {
     await expectNotices('', 'run.stop was refused  Stop unavailable.');
 
     answer = snapshot(instrument, edited, { blueprint_version: 'b3', frame_version: 'f5',
-      open_in_app: false, frame: { panels: frame.panels },
+      displayed: false, frame: { panels: frame.panels },
     });
     const saved = await expectNotices('', '');
     expect(saved.notOpen).toBe(true);

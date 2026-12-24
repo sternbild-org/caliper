@@ -7,7 +7,8 @@
 // sooner, so that the entropy falls layer by layer and over the steps.
 //
 //   caliper-attention-producer [--layers 6] [--heads 8] [--tokens 64] [--hz 8]
-//                              [--stream-file <data dir>]
+//                              [--stream-file <data dir>] [--hub <link>]
+//                              [--first-step <n>]
 //
 // It prints `[producer] hub <link>` once its hub listens; the app attaches to
 // that link with --url. With --stream-file it also writes the stream file
@@ -16,7 +17,11 @@
 // list (F4) lists the stream, and removes it when it stops. After SIGTERM or
 // SIGINT the producer says goodbye to its hub, and then the hub stops. The
 // goodbye ends the session. The stop of a hub alone does not, because a hub
-// can start again. Its views:
+// can start again. With --hub the producer has no hub of its own and writes no
+// stream file. It joins the hub of the link as one more session, and the
+// printed link names that session with `session=<id>`. With --first-step the
+// stream lists its steps, which start at that number, thus the app keeps the
+// step of each snapshot. Its views:
 //
 //   attn          heatmap of the source attn [layer, head, query, key], whose
 //                 default data view reduces the heads by their mean on the
@@ -34,6 +39,7 @@
 #include "protocol/net/ws.h"
 
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cmath>
 #include <csignal>
@@ -41,6 +47,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <map>
+#include <memory>
 #include <random>
 #include <string>
 #include <thread>
@@ -143,7 +150,9 @@ struct Model {
 
 class Producer {
 public:
-    Producer(const Model& m) : model_(m) {}
+    Producer(const Model& m, bool lists_steps) : model_(m), lists_steps_(lists_steps) {}
+
+    static std::string session() { return "attention-" + std::to_string((long)getpid()); }
 
     bool connect(const std::string& url) {
         std::string err;
@@ -181,6 +190,7 @@ public:
     // Everything of one step to the open subscriptions.
     void publish(uint64_t step) {
         ++seq_;
+        stamp_ = {(int64_t)step, (int64_t)mono_ns()};
         const int L = model_.L, H = model_.H, T = model_.T;
         std::vector<float> layer_mean((size_t)L, 0.0f);
         for (int l = 0; l < L; ++l) {
@@ -215,7 +225,6 @@ public:
                 send_series(sub, s.view, l, series_[l].size() - 1, series_[l].size());
             }
         }
-        (void)step;
     }
 
 private:
@@ -233,7 +242,7 @@ private:
         wire::Hello h;
         h.role = CALIPER_NET_ROLE_PRODUCER;
         wire::Identity id;
-        id.id = "attention-" + std::to_string((long)getpid());
+        id.id = session();
         id.script = "attention_train.py";
         id.pid = (uint64_t)getpid();
         id.start_unix_ms = (uint64_t)std::chrono::duration_cast<std::chrono::milliseconds>(
@@ -308,6 +317,11 @@ private:
         if (std::get_if<wire::Welcome>(&msg)) {
             wire::Views v;
             v.views = views();
+            if (lists_steps_) {
+                v.timelines = Json::array();
+                v.timelines.push(obj({{"name", Json("step")}, {"kind", Json(CALIPER_NET_TIMELINE_SEQUENCE)}}));
+                v.timelines.push(obj({{"name", Json("time")}, {"kind", Json(CALIPER_NET_TIMELINE_TIME)}}));
+            }
             send(v);
         } else if (auto* s = std::get_if<wire::Subscribe>(&msg)) {
             wire::ViewReply r;
@@ -353,6 +367,8 @@ private:
         snap.view = s.view;
         snap.seq = seq_;
         snap.stamp_ns = mono_ns();
+        if (lists_steps_)
+            snap.stamp = wire::Section::make("stamp", CALIPER_NET_DTYPE_I64, {2}, stamp_.data(), sizeof stamp_);
         snap.kind = CALIPER_NET_KIND_HEATMAP;
         snap.data_view = s.resolved;
         snap.colormap = CALIPER_NET_COLORMAP_MAGMA;
@@ -377,6 +393,8 @@ private:
     }
 
     const Model& model_;
+    const bool lists_steps_;
+    std::array<int64_t, 2> stamp_{};   // the step and the time of the newest snapshots, whose sections point here
     caliper_net::Client client_;
     bool closed_ = false;
     uint64_t seq_ = 0;
@@ -403,7 +421,7 @@ std::string write_stream_file(const std::string& dir, uint16_t port, const std::
     Json f = obj({{"version", Json(1)},
                   {"pid", Json((int64_t)getpid())},
                   {"host", Json(std::string(host))},
-                  {"session", Json("attention-" + std::to_string((long)getpid()))},
+                  {"session", Json(Producer::session())},
                   {"script", Json("attention_train.py")},
                   {"start_unix_ms", Json(now)},
                   {"port", Json((int64_t)port)},
@@ -430,7 +448,8 @@ std::string write_stream_file(const std::string& dir, uint16_t port, const std::
 int main(int argc, char** argv) {
     Model model;
     double hz = 8.0;
-    std::string stream_dir;
+    std::string stream_dir, joined;
+    uint64_t first_step = 0;
     for (int i = 1; i + 1 < argc; i += 2) {
         const std::string a = argv[i];
         if (a == "--layers") model.L = std::max(1, std::min(32, std::atoi(argv[i + 1])));
@@ -438,9 +457,11 @@ int main(int argc, char** argv) {
         else if (a == "--tokens") model.T = std::max(2, std::min(256, std::atoi(argv[i + 1])));
         else if (a == "--hz") hz = std::max(0.5, std::min(60.0, std::atof(argv[i + 1])));
         else if (a == "--stream-file") stream_dir = argv[i + 1];
+        else if (a == "--hub") joined = argv[i + 1];
+        else if (a == "--first-step") first_step = std::strtoull(argv[i + 1], nullptr, 10);
         else {
             std::fprintf(stderr, "usage: caliper-attention-producer [--layers N] [--heads N] [--tokens N] [--hz F] "
-                                 "[--stream-file DIR]\n");
+                                 "[--stream-file DIR] [--hub LINK] [--first-step N]\n");
             return 2;
         }
     }
@@ -448,32 +469,38 @@ int main(int argc, char** argv) {
     std::signal(SIGINT, on_signal);
 
     // The hub, on a thread of its own, with a token of this run.
-    caliper_net::HubOptions o;
-    std::random_device rd;
-    char token[33];
-    std::snprintf(token, sizeof token, "%08x%08x%08x%08x", rd(), rd(), rd(), rd());
-    o.token = token;
-    caliper_net::Hub hub(o);
-    std::string err;
-    if (!hub.listen(&err)) {
-        std::fprintf(stderr, "[producer] the hub cannot listen: %s\n", err.c_str());
-        return 1;
+    std::unique_ptr<caliper_net::Hub> hub;
+    std::thread hub_thread;
+    std::string url = joined;
+    if (joined.empty()) {
+        caliper_net::HubOptions o;
+        std::random_device rd;
+        char token[33];
+        std::snprintf(token, sizeof token, "%08x%08x%08x%08x", rd(), rd(), rd(), rd());
+        o.token = token;
+        hub = std::make_unique<caliper_net::Hub>(o);
+        std::string err;
+        if (!hub->listen(&err)) {
+            std::fprintf(stderr, "[producer] the hub cannot listen: %s\n", err.c_str());
+            return 1;
+        }
+        hub_thread = std::thread([&] { hub->run(); });
+        url = "ws://127.0.0.1:" + std::to_string(hub->port()) + "/v3/stream?token=" + token;
     }
-    std::thread hub_thread([&] { hub.run(); });
-    const std::string url = "ws://127.0.0.1:" + std::to_string(hub.port()) + "/v3/stream?token=" + token;
 
-    Producer p(model);
+    Producer p(model, first_step != 0);
     std::string stream_file;
     int rc = 0;
     if (!p.connect(url)) {
         rc = 1;
     } else {
-        if (!stream_dir.empty()) stream_file = write_stream_file(stream_dir, hub.port(), url, model);
+        if (!joined.empty()) url += "&session=" + Producer::session();
+        if (hub && !stream_dir.empty()) stream_file = write_stream_file(stream_dir, hub->port(), url, model);
         std::printf("[producer] hub %s\n", url.c_str());
         std::fflush(stdout);
         const auto period = std::chrono::nanoseconds((int64_t)(1e9 / hz));
         auto next = std::chrono::steady_clock::now();
-        uint64_t step = 0;
+        uint64_t step = first_step ? first_step - 1 : 0;
         while (!g_stop && !p.closed()) {
             // The poll returns at an event of the connection or when the next step is due. A stop signal ends the
             // loop at the latest then.
@@ -491,7 +518,9 @@ int main(int argc, char** argv) {
         p.finish();
     }
     if (!stream_file.empty()) ::unlink(stream_file.c_str());
-    hub.stop();
-    hub_thread.join();
+    if (hub) {
+        hub->stop();
+        hub_thread.join();
+    }
     return rc;
 }

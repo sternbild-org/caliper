@@ -105,6 +105,10 @@ struct FrameSnapshot {
     std::shared_ptr<const PageFrame> page;
     // The version of `page` as page.snapshot gives it, before the parts that only its writer adds.
     std::string frame_version;
+    // The page of each other instrument that a browser window shows, by instrument ID.
+    std::map<std::string, PageRead> pages;
+    // The page of `instrument`, or of the app window for an empty ID. Empty when no window shows it.
+    PageRead page_of(const std::string& instrument) const;
 };
 
 }  // namespace caliper_builder

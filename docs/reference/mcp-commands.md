@@ -2897,6 +2897,7 @@ Sets the value of a control that binds value or a state, as a person's edit does
 |---|---|---|---|
 | `$.id` | Required | string, minLength `1`, maxLength `64`, pattern `"^[a-z][a-z0-9_-]{0,63}$"` | The control's id in the open blueprint. |
 | `$.value` | Required | any value | The new numeric value for a slider control. |
+| `$.instrument` | Optional | string, minLength `1`, maxLength `64`, pattern `"^[a-z][a-z0-9_-]{0,63}$"` | The saved instrument on which the command acts, by its id. The open blueprint when absent. |
 
 **Result**
 
@@ -3058,6 +3059,7 @@ Sets the current value of a state variable, as a person's edit of a control does
 |---|---|---|---|
 | `$.id` | Required | string, minLength `1`, maxLength `64`, pattern `"^[a-z][a-z0-9_-]{0,63}$"` | The state variable's id. |
 | `$.value` | Required | any value | The new value, a JSON value of the variable's type. |
+| `$.instrument` | Optional | string, minLength `1`, maxLength `64`, pattern `"^[a-z][a-z0-9_-]{0,63}$"` | The saved instrument on which the command acts, by its id. The open blueprint when absent. |
 
 **Result**
 
@@ -3088,6 +3090,7 @@ Returns the state variables of the open blueprint: each one's id, type, current 
 |---|---|---|---|
 | `$.ids` | Optional | list of string, minItems `1`, maxItems `256` | Only these state variables; every variable when absent. |
 | `$.ids[*]` | Each item | string, minLength `1`, maxLength `64`, pattern `"^[a-z][a-z0-9_-]{0,63}$"` |  |
+| `$.instrument` | Optional | string, minLength `1`, maxLength `64`, pattern `"^[a-z][a-z0-9_-]{0,63}$"` | The saved instrument on which the command acts, by its id. The open blueprint when absent. |
 
 **Result**
 
@@ -3131,6 +3134,7 @@ Makes a pick in a panel: the entity and the item at index, a program that draws 
 | `$.program` | Optional | string, minLength `1`, maxLength `64`, pattern `"^[a-z][a-z0-9_-]{0,63}$"` | A program of the panel whose item to pick, in place of an entity. |
 | `$.item` | Optional | integer, minimum `0`, maximum `4294967295` | The element of the program's item map to pick, at the cursor. |
 | `$.clear` | Optional | boolean | Whether to clear the selection of the panel; false when absent. |
+| `$.instrument` | Optional | string, minLength `1`, maxLength `64`, pattern `"^[a-z][a-z0-9_-]{0,63}$"` | The saved instrument on which the command acts, by its id. The open blueprint when absent. |
 
 **Result**
 
@@ -3159,6 +3163,7 @@ Returns the pick fields of the last pick in a panel, or null when the panel has 
 | Key | Presence | Type and Limits | Description |
 |---|---|---|---|
 | `$.panel` | Required | string, minLength `1`, maxLength `64`, pattern `"^[a-z][a-z0-9_-]{0,63}$"` | The panel's id in the open blueprint. |
+| `$.instrument` | Optional | string, minLength `1`, maxLength `64`, pattern `"^[a-z][a-z0-9_-]{0,63}$"` | The saved instrument on which the command acts, by its id. The open blueprint when absent. |
 
 **Result**
 
@@ -3352,7 +3357,9 @@ Returns the cursor, which chooses the step that the panels show, and each source
 
 **Parameters**
 
-No fields.
+| Key | Presence | Type and Limits | Description |
+|---|---|---|---|
+| `$.instrument` | Optional | string, minLength `1`, maxLength `64`, pattern `"^[a-z][a-z0-9_-]{0,63}$"` | The saved instrument whose kept steps give the range. The one of the app window when absent. |
 
 **Result**
 
@@ -3402,6 +3409,7 @@ Moves the cursor, sets whether it follows the newest step (live), whether it pla
 | `$.live` | Optional | boolean | Whether the cursor follows the newest step. |
 | `$.playing` | Optional | boolean | Whether the cursor plays forward. |
 | `$.speed` | Optional | number, minimum `0.1`, maximum `1000` | The play speed in steps per second, from 0.1 to 1000. |
+| `$.instrument` | Optional | string, minLength `1`, maxLength `64`, pattern `"^[a-z][a-z0-9_-]{0,63}$"` | The saved instrument whose kept steps give the range and the next step. The one of the app window when absent. The cursor stays one for the session. |
 
 **Result**
 
@@ -3436,6 +3444,7 @@ Moves the cursor by count kept steps, forward when count is above 0 and back whe
 | Key | Presence | Type and Limits | Description |
 |---|---|---|---|
 | `$.count` | Required | integer, minimum `-1000`, maximum `1000` | How many kept steps to move, from -1000 to 1000 and not 0. |
+| `$.instrument` | Optional | string, minLength `1`, maxLength `64`, pattern `"^[a-z][a-z0-9_-]{0,63}$"` | The saved instrument whose kept steps give the range and the next step. The one of the app window when absent. The cursor stays one for the session. |
 
 **Result**
 
@@ -3999,6 +4008,7 @@ Evaluates a bounded input tensor on the attached watched model under torch.no_gr
 | `$.expand.affine.dy` | Required | list of number, minItems `1`, maxItems `512` | Translations in pixels; positive moves down. |
 | `$.expand.affine.angles` | Required | list of number, minItems `1`, maxItems `512` | Rotations about the center in degrees; positive turns counterclockwise as displayed. |
 | `$.expand.affine.fill` | Required | number | Values are in model input space: what the training script gives the model after its own normalization. Gives the fill value of samples outside the input. |
+| `$.instrument` | Optional | string, minLength `1`, maxLength `64`, pattern `"^[a-z][a-z0-9_-]{0,63}$"` | The shown instrument whose sources a source name reads. The open blueprint when absent. |
 
 **Result**
 
@@ -4117,7 +4127,7 @@ The reply supplies the result directly.
 | `$.events[*].script` | Optional | string | run with change attach: the attached script's name. |
 | `$.events[*].command` | Optional | string | Blueprint, approval or job command, such as panel.create. |
 | `$.events[*].event` | Optional | one of `"do"`, `"undo"`, `"redo"` | blueprint: whether the command was done, undone or redone. |
-| `$.events[*].instrument` | Optional | string | Instrument ID of the open blueprint or app page. Empty outside an instrument. |
+| `$.events[*].instrument` | Optional | string | Instrument ID of the open blueprint or app page. Empty outside an instrument. For pick, select, control and state: the instrument of the panel or input. For program: the instrument that has the program, and a program that instruments share gives one event for each. Absent for an unsaved blueprint, a run control and a view outside an instrument. |
 | `$.events[*].approval` | Optional | string | approval: the approval's id. |
 | `$.events[*].target` | Optional | string | approval of a run command: the parameter or the action it names. |
 | `$.events[*].run` | Optional | string | Managed run ID. Empty on an app page without a managed run. |
@@ -6163,16 +6173,17 @@ Reads the instrument snapshot used by Caliper Web. The MCP server omits this com
 
 **Summary**
 
-Returns what Caliper Web's instrument page draws, for the instrument that is open in the app: the open blueprint with the workspace pieces it pins, and a frame of every panel's resolved data, the values of its states and controls, each panel's last pick, the cursor and the kept steps, the published resources at the cursor, the run's state and progress, what the loading surfaces read, and the panels' notices. For each panel, the shown list gives the display phase as loading, settled or held. Each part has a version. Pass the versions you have as known_blueprint and known_frame. The response omits each part that did not change. With follow and known_frame, the request waits for a new frame of the open instrument at the app cursor or for session close. With known_completed too, it also answers after each later command, without the frame part when the frame is equal. Omit cursor_step to use the app cursor. An integer reads at the page's held step. Null follows the latest publication. The request leaves the app cursor unchanged. For a saved instrument that is not open, open_in_app is false, and the answer holds its saved blueprint and its panels' data as panel.data reads them, without values, picks, cursor, resources or run. It changes nothing.
+Returns what Caliper Web's instrument page draws, for the instrument that a window shows: its blueprint with the workspace pieces it pins, and a frame of every panel's resolved data, the values of its states and controls, each panel's last pick, the cursor and the kept steps, the published resources at the cursor, the run's state and progress, what the loading surfaces read, and the panels' notices. For each panel, the shown list gives the display phase as loading, settled or held. Each part has a version. Pass the versions you have as known_blueprint and known_frame. The response omits each part that did not change. With follow and known_frame, the request waits for a new frame of the shown instrument at the app cursor or for session close. With known_completed too, it also answers after each later command, without the frame part when the frame is equal. Omit cursor_step to use the app cursor. An integer reads at the page's held step. Null follows the latest publication. The request leaves the app cursor unchanged. A window is the app window or a page of the browser session that names itself with window. Such a page selects its instrument with instrument, and the session then keeps its steps, runs its programs and publishes it with each frame. For a saved instrument that no window shows, displayed is false, and the answer holds its saved blueprint and its panels' data as panel.data reads them, without values, picks, cursor, resources or run. It changes nothing in the project.
 
 **Parameters**
 
 | Key | Presence | Type and Limits | Description |
 |---|---|---|---|
-| `$.instrument` | Optional | string, pattern `"^[a-z0-9][a-z0-9_-]{0,63}$"` | The saved instrument the page shows; the open blueprint when absent. A saved instrument that is not open is read as panel.data reads it. |
+| `$.instrument` | Optional | string, pattern `"^[a-z0-9][a-z0-9_-]{0,63}$"` | The saved instrument the page shows; the one of the app window when absent. A saved instrument that no window shows is read as panel.data reads it. |
+| `$.window` | Optional | string, pattern `"^[a-z0-9][a-z0-9_-]{0,63}$"` | The ID that a page of the browser session gives itself. The page then is a window that shows instrument until its waiting request closes, it names another instrument, or the browser session ends. Another caller has no window, and this argument changes nothing for it. |
 | `$.known_blueprint` | Optional | string, maxLength `64` | The version of the blueprint part you have, from an earlier answer. |
 | `$.known_frame` | Optional | string, maxLength `64` | The version of the frame part you have, from an earlier answer. |
-| `$.follow` | Optional | boolean | Wait for a change to known_frame. A private cursor or a saved instrument outside the app answers at once. |
+| `$.follow` | Optional | boolean | Wait for a change to known_frame. A private cursor or a saved instrument that no window shows answers at once. |
 | `$.known_completed` | Optional | integer, minimum `0`, maximum `9007199254740991` | The completed field of your last answer. With follow, the request also answers when the session completed a later command. |
 | `$.cursor_step` | Optional | integer, minimum `-9007199254740991`, maximum `9007199254740991` or null | Read at this page's held step. Null follows the latest publication. Omit to use the app cursor. |
 
@@ -6183,7 +6194,7 @@ The reply supplies the result directly.
 | Key | Presence | Type and Limits | Description |
 |---|---|---|---|
 | `$.instrument` | Required | string | The open instrument's id; empty for an unsaved blueprint. |
-| `$.open_in_app` | Required | boolean | Whether the instrument asked for is the one open in the app. When false, the frame holds only the panels' data, as panel.data reads a saved instrument. |
+| `$.displayed` | Required | boolean | Whether a window shows the instrument asked for. When false, the frame holds only the panels' data, as panel.data reads a saved instrument. |
 | `$.blueprint_version` | Required | string | The version of the blueprint part: 16 hex digits, empty when no blueprint is open. |
 | `$.frame_version` | Required | string | The version of the frame part: 16 hex digits, empty when no blueprint is open. |
 | `$.completed` | Required | integer, minimum `0` | The number of the last completed command that the answer includes. The queue counts each command except reads, and the response header X-Caliper-Completed of a command gives its number. |
@@ -6196,7 +6207,7 @@ The reply supplies the result directly.
 | `$.blueprint.pieces[*].files` | Required | object | The piece's files by name. |
 | `$.blueprint.pieces[*].files.*` | Optional | string |  |
 | `$.blueprint.pieces[*].error` | Optional | object | Why the folder's version cannot be read, as the app finds it; the piece is then left out. |
-| `$.frame` | Optional | object | The frame part, present when known_frame differs. panels: every panel's resolved data, field by field, with arrays of numbers as objects of dtype, shape and base64 (the little-endian bytes). states and controls: values by id. picks: each panel's last pick. cursor: the app cursor. page_step: the request's cursor_step, when present. kept_steps: runs of &#91;first, stride, count&#93;. resources: what each published resource keeps, with its version at the cursor. kept_values: the kept value at the cursor of each source that a bound text reads. run_state: the last report of the attached script, as run.state gives it, null without one. progress: the attached run's, null without one. load: what the app page's loading surfaces read, the state of the run that the page waits for (the attached run's, or else the session's run in the runner's list), the reason of a failed one (how its script ended and the place of its output, and empty in each other state) and, while the attached script compiles the blueprint's programs, shaders as &#91;compiled, total&#93;. readout: what the run bar of the app window shows, the state of the run, its newest step and, for the built-in MNIST demo, the batch accuracy and the loss, each with the step of its measurement. It is absent without a run in the app window, and a viewer gets no accuracy and no loss. notices: the refusal of the last command that a piece of each panel sent. |
+| `$.frame` | Optional | object | The frame part, present when known_frame differs. panels: every panel's resolved data, field by field, with arrays of numbers as objects of dtype, shape and base64 (the little-endian bytes). states and controls: values by id. picks: each panel's last pick. cursor: the app cursor. page_step: the request's cursor_step, when present. kept_steps: runs of &#91;first, stride, count&#93;. resources: what each published resource keeps, with its version at the cursor. kept_values: the kept value at the cursor of each source that a bound text reads. run_state: the last report of the attached script, as run.state gives it, null without one. progress: the attached run's, null without one. load: what the app page's loading surfaces read, the state of the run that the page waits for (the attached run's, or else the session's run in the runner's list), the reason of a failed one (how its script ended and the place of its output, and empty in each other state) and, while the attached script compiles the blueprint's programs, shaders as &#91;compiled, total&#93;. readout: what the run bar of the app window shows, the state of the run, its newest step and, for the built-in MNIST demo, the batch accuracy and the loss, each with the step of its measurement. It is absent without a run in the app window, and a viewer gets no accuracy and no loss. notices: for each panel, the refusal of the last command that its piece sent, or else the reason why the script refused a program that it reads, with the program in command. program_entities: for each live scene, the entities of GPU programs that a panel does not take under their path in the script. The key is the path in the script. A value with text is the path that the entity has in the blueprint of this instrument. An empty value marks an entity that a program of another shown instrument draws, and no panel of this instrument draws it. |
 | `$.frame.catalog_revision` | Required | any value |  |
 | `$.frame.panels` | Required | any value |  |
 | `$.frame.states` | Required | any value |  |
@@ -6211,6 +6222,7 @@ The reply supplies the result directly.
 | `$.frame.progress` | Required | any value |  |
 | `$.frame.load` | Required | any value |  |
 | `$.frame.notices` | Required | any value |  |
+| `$.frame.program_entities` | Required | any value |  |
 
 ### `session.close`
 
@@ -6267,6 +6279,7 @@ Sends one pick event with the annotation id and the position in plot coordinates
 | `$.id` | Required | string, minLength `1`, maxLength `64`, pattern `"^[a-z][a-z0-9_-]{0,63}$"` | The annotation that the person clicked. |
 | `$.x` | Required | number | The horizontal position in data units. |
 | `$.y` | Required | number | The vertical position in data units. |
+| `$.instrument` | Optional | string, minLength `1`, maxLength `64`, pattern `"^[a-z][a-z0-9_-]{0,63}$"` | The saved instrument on which the command acts, by its id. The open blueprint when absent. |
 
 **Result**
 
@@ -6296,6 +6309,7 @@ Records the fields of a pick from the displayed frame. A later source update can
 | `$.kind` | Required | one of `"pick"`, `"select"` | The type of selection event. |
 | `$.view` | Optional | string | The name of the stream. |
 | `$.fields` | Required | any value | The event fields from the displayed frame. |
+| `$.instrument` | Optional | string, minLength `1`, maxLength `64`, pattern `"^[a-z][a-z0-9_-]{0,63}$"` | The saved instrument on which the command acts, by its id. The open blueprint when absent. |
 
 **Result**
 

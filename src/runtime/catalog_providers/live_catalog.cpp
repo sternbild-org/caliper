@@ -433,6 +433,33 @@ struct LiveCatalog::Evaluations {
     }
 };
 
+void LiveCatalog::connect(caliper_live::Retention& sink, const std::string& run, const std::string& stream) {
+    reset_probe();
+    // The shown run can be the session that answers here. It stays until the server names another one.
+    auto first = options_.history ? options_.history->run() : run;
+    if (stream.empty() || caliper_live::stream_run(first, {}) != run) first = run;
+    if (options_.history) options_.history->select_run(first);
+    connect_evaluations(sink, first);
+    sink.session = [this, stream, records = evaluations_](const std::string& session, std::optional<std::size_t> rows,
+                                                          const std::map<std::string, std::uint64_t>& series_ids) {
+        if (!stream.empty()) {
+            const auto name = caliper_live::stream_run(stream, session);
+            if (options_.history) options_.history->select_run(name);
+            std::lock_guard<std::mutex> lock(records->mutex);
+            records->run = name;
+        }
+        set_probe_offer(session, rows, series_ids);
+    };
+    sink.snapshot = [this](const std::string& name, const caliper_live::Snapshot& snapshot) {
+        retain_snapshot(name, snapshot);
+    };
+    sink.series = [this](const std::string& session, const std::string& name, std::uint64_t view_id,
+                         std::uint64_t start, std::uint64_t, const std::vector<float>& values,
+                         const std::vector<std::int64_t>& steps) {
+        retain_column(session, name, view_id, start, values, steps);
+    };
+}
+
 void LiveCatalog::connect_evaluations(caliper_live::Retention& sink, const std::string& run) {
     auto records = std::make_shared<Evaluations>();
     records->run = run;

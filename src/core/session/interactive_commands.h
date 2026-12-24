@@ -54,7 +54,7 @@ struct InteractiveContext {
     const blueprint::Blueprint& blueprint;
     bool blueprint_open = false;
     ValueStore& values;
-    StepHistory& history;
+    InstrumentHistory& history;
     EventSink* events = nullptr;
     // selection.set resolves the panel to find the picked item's fields.
     LoaderStore* store = nullptr;

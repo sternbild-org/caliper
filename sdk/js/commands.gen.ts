@@ -1144,6 +1144,7 @@ export interface StateRemoveResult {
 export interface StateSetArgs {
   id: string;
   value: unknown;
+  instrument?: string;
 }
 
 export interface StateSetResult {
@@ -1153,6 +1154,7 @@ export interface StateSetResult {
 
 export interface StateGetArgs {
   ids?: string[];
+  instrument?: string;
 }
 
 export interface StateGetResultStatesItem {
@@ -1171,6 +1173,7 @@ export interface StateGetResult {
 export interface ControlSetArgs {
   id: string;
   value: unknown;
+  instrument?: string;
 }
 
 export interface ControlSetResult {
@@ -1184,6 +1187,7 @@ export interface SelectionSetArgs {
   program?: string;
   item?: number;
   clear?: boolean;
+  instrument?: string;
 }
 
 export interface SelectionSetResult {
@@ -1192,6 +1196,7 @@ export interface SelectionSetResult {
 
 export interface SelectionGetArgs {
   panel: string;
+  instrument?: string;
 }
 
 export interface EntitySetArgs {
@@ -1225,6 +1230,10 @@ export interface AnnotationRemoveArgs {
   dry_run?: boolean;
 }
 
+export interface CursorGetArgs {
+  instrument?: string;
+}
+
 export interface CursorState {
   step: number;
   first: number;
@@ -1254,6 +1263,7 @@ export interface CursorSetArgs {
   live?: boolean;
   playing?: boolean;
   speed?: number;
+  instrument?: string;
 }
 
 export interface CursorSetResult {
@@ -1262,6 +1272,7 @@ export interface CursorSetResult {
 
 export interface CursorStepArgs {
   count: number;
+  instrument?: string;
 }
 
 export interface CameraGetArgs {
@@ -1486,6 +1497,7 @@ export interface RunEvalArgs {
   tag?: number;
   key?: string;
   expand?: RunEvalArgsExpand;
+  instrument?: string;
 }
 
 export interface RunEvalResult {
@@ -2415,6 +2427,7 @@ export interface HistoryListResult {
 
 export interface PageSnapshotArgs {
   instrument?: string;
+  window?: string;
   known_blueprint?: string;
   known_frame?: string;
   follow?: boolean;
@@ -2450,12 +2463,13 @@ export interface PageSnapshotResultFrame {
   progress: unknown;
   load: unknown;
   notices: unknown;
+  program_entities: unknown;
   [key: string]: unknown;
 }
 
 export interface PageSnapshotResult {
   instrument: string;
-  open_in_app: boolean;
+  displayed: boolean;
   blueprint_version: string;
   frame_version: string;
   completed: number;
@@ -2477,6 +2491,7 @@ export interface AnnotationPickArgs {
   id: string;
   x: number;
   y: number;
+  instrument?: string;
 }
 
 export interface SelectionInputArgs {
@@ -2484,6 +2499,7 @@ export interface SelectionInputArgs {
   kind: "pick" | "select";
   view?: string;
   fields: unknown;
+  instrument?: string;
 }
 
 export interface Commands {
@@ -2549,7 +2565,7 @@ export interface Commands {
   'entity.remove': { args: EntityRemoveArgs; result: EntitySetResult; value: EntitySetResult };
   'annotation.set': { args: AnnotationSetArgs; result: EntitySetResult; value: EntitySetResult };
   'annotation.remove': { args: AnnotationRemoveArgs; result: EntitySetResult; value: EntitySetResult };
-  'cursor.get': { args: Record<string, never>; result: CursorGetResult; value: CursorGetResult };
+  'cursor.get': { args: CursorGetArgs; result: CursorGetResult; value: CursorGetResult };
   'cursor.set': { args: CursorSetArgs; result: CursorSetResult; value: CursorSetResult };
   'cursor.step': { args: CursorStepArgs; result: CursorSetResult; value: CursorSetResult };
   'camera.get': { args: CameraGetArgs; result: CameraGetResult; value: CameraGetResult };

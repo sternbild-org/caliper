@@ -12,7 +12,7 @@ An evaluation view (`live:eval.*`) retains only its newest snapshot.
 An active source can request more steps through `history`.
 When an instrument opens, its source receives the retained snapshots with its transforms and depth limit.
 An evaluation source (`live:eval.*`) with no `history` or `history = 0` keeps no steps and always shows its newest reply.
-Each saved instrument recovers the rings of its evaluation sources with positive `history` after another instrument opens.
+Each instrument recovers the rings of its evaluation sources with positive `history` after another instrument opens. A removal of the instrument ends these rings.
 Other sources rebuild from raw snapshots and include the steps kept while the instrument was closed.
 This keeps evaluations with different batch shapes separate without making training history stale.
 An ended run retains this history until detachment or a workspace change.
@@ -45,7 +45,7 @@ While the script calls `caliper.step()` in Caliper Py, a live source updates onl
 | Reset | A managed run has separate history. A new blueprint or changed chain reads retained live snapshots to fill its source history. |
 
 When a finished demo instrument reopens, Caliper restores its run history and published resources.
-Inactive instrument rings share the same source budget, and the oldest rings leave first when the data exceeds it.
+Inactive instrument rings share the same source budget. When the data exceeds it, these rings leave before an inactive run does, the oldest rings first.
 Inactive runs share the same total budget and resource limit with the active run.
 When that data exceeds either limit, Caliper evicts the oldest inactive run.
 Caliper retains at most 16 inactive runs.
@@ -60,7 +60,7 @@ A chart over a stamped series shows the recorded scalar values from step 0 (the 
 
 A step identifies a sample within a run. A late sample can fill a gap or replace a value at the same step. It does not remove later steps from this source or any other source. In a stamped series, a value without a stamp has no position in the step history. Caliper trims the history of each source to its depth after each group of samples.
 
-The sender identifies the run. The history changes when the owner selects another run or replaces the attachment. A script that starts a new run must give it a new identity. A smaller step on the same attachment cannot state the end of a run.
+The sender identifies the run. The history changes when the owner selects another run or replaces the attachment. A script that starts a new run must give it a new identity. A smaller step on the same attachment cannot state the end of a run. Behind a stream link, the session names the run. Thus two sessions of one hub have two histories, and so have two scripts that serve the same address one after the other. A connection that comes back to its session continues the history of that session.
 
 The chart shows fewer steps in two cases. In each case the catalog entry of the series (`catalog.describe`) has a warning that gives the cause:
 
@@ -93,7 +93,9 @@ The cursor is the built-in state `cursor`. A reference reads its fields. Only th
 | `playing` | Boolean | Whether the cursor moves toward the newest step |
 | `speed` | Number | The steps for each second of play, from 0.1 to 1,000 |
 
-The cursor is live when a blueprint opens, and it moves to each new step. During playback it moves through the available range. It becomes live at the newest step. A held cursor stays at its step. Step back and step forward move between available steps. A request outside the range goes to the nearest available step. The result gives the applied step.
+The cursor starts live, and it moves to each new step. During playback it moves through the available range. When windows show different instruments, the play starts at the earliest step that one of them shows. An instrument whose steps start later shows its first one until the play comes to it. It becomes live at the newest step. A held cursor stays at its step. Step back and step forward move between available steps. A request outside the range goes to the nearest available step. The result gives the applied step.
+
+All instruments share one cursor, and each instrument reads it within the steps that it keeps. If an instrument does not keep the held step, it shows its first available step. If a required source has no sample, the instrument shows the newest step. Neither case moves the cursor for the other instruments. Thus the held step returns when the first instrument opens again. Step back and step forward start at the step that the window shows.
 
 The range starts at the first cursor step that the retained bindings in each panel with a fixed required window can serve. The window needs a retained sample at or before that step. A direct binding without a retained sample can use a live value without a step stamp. The current source choices and window bounds apply to the range. Static inputs and on-demand replies use their own availability rules.
 
@@ -105,7 +107,7 @@ Each panel shows, for each timed source, the newest kept value at or before the 
 
 An evaluation source (`live:eval.*`) with no `history` or `history = 0` keeps no steps and shows its newest reply at any cursor step. It contributes no step to the source gate and sets `live_only` in its data at a held cursor. While a new live evaluation runs, a panel holds its previous complete frame without blanking, as in Stroke Evidence. In `sdk/python/caliper/_watch_eval.py`, cached `run.eval` replies preserve the step at which the model evaluated the input. Thus a later subscriber or a held cursor receives the true evaluated step rather than a later live step. A UI piece can request a new evaluation when its result is absent at that step.
 
-The transport in Caliper App sends `cursor.set` and `cursor.step` to the session queue. Each command takes effect at the next drain. The session advances playback once before the app draws the frame. A request for `page.snapshot` does not advance playback.
+The transport in Caliper App sends `cursor.set` and `cursor.step` to the session queue. A browser window that shows another instrument sends them with the ID of its instrument, and they then use the kept steps of that instrument. Each command takes effect at the next drain. The session advances playback once before the app draws the frame. A request for `page.snapshot` does not advance playback. Playback stops while no window shows an instrument, and it continues while the app window or a browser window shows one.
 
 The browser session shows the same cursor as Caliper App. The session applies cursor commands from both windows in queue order. A viewer link keeps a private cursor and sends its step with `page.snapshot`. That request does not move the session cursor.
 

@@ -111,18 +111,18 @@ test('the chart draws the eight named series and the next palette color goes to 
 });
 
 test('a saved dashboard distinguishes Not Open from an offline source', async ({ page }) => {
-  let openInApp = false;
+  let displayed = false;
   const instrument = 'mnist_dashboard';
   const offline = panelData('class_scores', 'series', [], { error: {
     code: 'resolve.unavailable', message: 'The live source live:probe.logits is not attached.', where: 'digit_0',
   } });
   const panels = mnistPanels().map((panel) => panel.panel === 'class_scores' ? offline : panel);
   const app: MockApp = { snapshots: { [instrument]: (args) => {
-    const frameVersion = openInApp ? 'f2' : 'f1';
+    const frameVersion = displayed ? 'f2' : 'f1';
     return snapshot(instrument, MNIST_DASHBOARD, {
       ...(args.known_blueprint === 'b1' ? { blueprint: undefined } : {}),
-      open_in_app: openInApp, frame_version: frameVersion,
-      frame: args.known_frame === frameVersion && openInApp ? undefined : { panels },
+      displayed, frame_version: frameVersion,
+      frame: args.known_frame === frameVersion && displayed ? undefined : { panels },
     });
   } }, requests: [] };
   await mockApp(page, app);
@@ -157,7 +157,7 @@ test('a saved dashboard distinguishes Not Open from an offline source', async ({
   // This strip holds the banner. Its text has more than 50 letters and each letter covers at least one pixel.
   expect(inkCoverage).toBeGreaterThan(50);
 
-  openInApp = true;
+  displayed = true;
   await expect.poll(state).toBe('Source offline');
   const after = await pageState(page);
   expect(after.notOpen).toBe(false);

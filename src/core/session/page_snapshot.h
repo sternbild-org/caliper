@@ -1,7 +1,7 @@
 #pragma once
 // The snapshot of the session that the browser's instrument page draws from (the command
 // page.snapshot; design: Browser Session Control, PR 1). The app's blueprint runtime, compiled into
-// the browser module, draws the instrument that is open in the app from it, through a mirror of the
+// the browser module, draws an instrument that a window shows from it, through a mirror of the
 // session (src/runtime/blueprint_runtime/blueprint_mirror.h). It has two parts, each with its own
 // version, and a page that sends the versions it holds gets only the parts that changed:
 //   - the blueprint part: the open blueprint and the workspace pieces that its programs pin, which
@@ -12,7 +12,7 @@
 //     values that bound texts read, the run's state and progress, what the loading surfaces read, and
 //     the panels' notices.
 //
-//   {"instrument", "open_in_app", "blueprint_version", "frame_version",
+//   {"instrument", "displayed", "blueprint_version", "frame_version",
 //    "blueprint"?: {"text", "pieces": [{"name", "version", "manifest", "files": {"<file>": text}, "error"?}]},
 //    "frame"?: {"catalog_revision", "panels": [panel], "shown"?: [shown panel], "states": {id: value}, "controls": {id: value},
 //               "picks": {panel: pick}, "run": "<run>", "cursor": cursor, "page_step"?: step | null,
@@ -21,13 +21,15 @@
 //                              "fields": [{"name", "type", "offset"}], "at"?: version}],
 //               "kept_values": [{"source", "step", "tensor"}], "run_state": state | null,
 //               "progress": progress | null, "load": {"state", "shaders": [done, total] | null},
-//               "notices": {panel: {"command", "code", "message", "where"}}}}
+//               "notices": {panel: {"command", "code", "message", "where"}},
+//               "program_entities": {scene: {path: own path}}}}
 //
 // Everything here is written field by field and read back to the same values. Nothing here throws.
 #include <core/load_stage.h>
 #include <core/loaders/tensor.h>
 #include <core/session/history.h>
 #include <core/session/panel_data.h>
+#include <core/session/program_host.h>
 #include <core/session/resolve.h>
 #include <core/session/run_control.h>
 #include <core/session/shown_panel.h>
@@ -70,9 +72,10 @@ struct SnapshotKeptValue {
     TensorData value;
 };
 
-// The refusal of the last command that a piece of a panel sent, as the app's panel shows it.
+// The refusal of the last command that a piece of a panel sent, or else of a program that the panel
+// reads, as the app's panel shows it.
 struct SnapshotNotice {
-    std::string command;
+    std::string command;                 // the name of the command, or "Program <id>"
     Error error;
 };
 
@@ -119,6 +122,7 @@ struct PageFrame {
     // person's windows get its readings. A viewer gets the state and the step, which run_state has too.
     std::optional<RunReadout> readout;
     std::map<std::string, SnapshotNotice> notices;
+    ProgramEntities program_entities;    // the entities that a live scene panel hides or gives another path
 };
 
 // The shown panel `panel` of the frame, or null when the frame has none for it.
@@ -132,7 +136,7 @@ nlohmann::json frame_value(const PageFrame& frame, const blueprint::Reference& r
 
 struct PageSnapshot {
     std::string instrument;
-    bool open_in_app = false;
+    bool displayed = false;
     std::string blueprint_version;
     std::string frame_version;
     std::uint64_t completed = 0;   // FrameSnapshot::completed

@@ -308,10 +308,11 @@ void draw_blueprint_held_title(ImDrawList* list, const ImRect& strip, const std:
 // scene panel `panel_id`, which draws the live scene `scene`, from the scene
 // view's detail (live_scene.h: pick_detail(), select_polygon()): kind pick or
 // select, the panel, the scene as its view, origin "ui" and the detail's keys
-// as its fields; a cleared selection ("{}") has no entities. False when the
-// detail is not a JSON object.
+// as its fields; a cleared selection ("{}") has no entities. Each entity has its path
+// in the blueprint (`paths`, ProgramPaths in live_views_scene.h). False when the detail is not a JSON object.
 bool blueprint_scene_event(const char* type, const std::string& panel_id, const std::string& scene,
-                      const std::string& detail, caliper_builder::Event* out);
+                      const std::string& detail, const std::map<std::string, std::string>& paths,
+                      caliper_builder::Event* out);
 
 // The stored state of a data panel in its scope: the run identity, the instrument and the panel id.
 // Loading while the scope has no settled frame; Settled while its settled frame is the newest; Held
@@ -635,6 +636,8 @@ private:
     void prepare_scene(Entry& e, const caliper_builder::blueprint::Panel& shown,
                        const caliper_builder::PanelData& data, const caliper_builder::blueprint::Blueprint* blueprint);
     const caliper_builder::PageFrame* displayed_frame() const;
+    // What the displayed page says about the programs in the live scene `scene` (PageFrame::program_entities).
+    std::map<std::string, std::string> program_paths(const std::string& scene) const;
     std::string run_attachment() const;
     void scene_input(const caliper_builder::Event& event);
     void prepare(Entry& e, const caliper_builder::PanelData& data, const caliper_builder::blueprint::Blueprint* blueprint = nullptr);

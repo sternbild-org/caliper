@@ -51,27 +51,13 @@ void AppProviders::frame(AppSession& session, const caliper_live::Attachment& li
 }
 
 void AppProviders::connect(AppSession& session, caliper_live::Attachment& live,
-                           caliper_live::AppProgramHost& programs, const std::string& run) {
+                           caliper_live::AppProgramHost& programs, const std::string& run,
+                           const std::string& stream) {
     frame(session, live, programs);
     if (!impl_->session || !impl_->providers.live) return;
     if (impl_->retention) impl_->retention->close();
-    impl_->providers.live->reset_probe();
-    impl_->session->history().select_run(run);
     impl_->retention = std::make_shared<caliper_live::Retention>();
-    impl_->providers.live->connect_evaluations(*impl_->retention, run);
-    impl_->retention->session = [catalog = impl_->providers.live](const auto& wire_session, auto probe_rows,
-                                                                  const auto& series_ids) {
-        catalog->set_probe_offer(wire_session, probe_rows, series_ids);
-    };
-    impl_->retention->snapshot = [catalog = impl_->providers.live](const auto& name, const auto& snapshot) {
-        catalog->retain_snapshot(name, snapshot);
-    };
-    impl_->retention->series = [catalog = impl_->providers.live](const auto& wire_session, const auto& name,
-                                                                 std::uint64_t view_id, std::uint64_t start,
-                                                                 std::uint64_t, const auto& values,
-                                                                 const auto& steps) {
-        catalog->retain_column(wire_session, name, view_id, start, values, steps);
-    };
+    impl_->providers.live->connect(*impl_->retention, run, stream);
     refresh_retention(programs);
     live.set_retention(impl_->retention);
 }
@@ -129,7 +115,8 @@ AppProviders::~AppProviders() = default;
 std::string AppProviders::next_run(caliper_runner::ModelRunner&, const caliper_live::Attachment&, const std::string&) { return {}; }
 void AppProviders::frame(AppSession&, const caliper_live::Attachment&, const caliper_live::AppProgramHost&) {}
 void AppProviders::close(AppSession&) {}
-void AppProviders::connect(AppSession&, caliper_live::Attachment&, caliper_live::AppProgramHost&, const std::string&) {}
+void AppProviders::connect(AppSession&, caliper_live::Attachment&, caliper_live::AppProgramHost&, const std::string&,
+                           const std::string&) {}
 void AppProviders::detach(caliper_live::Attachment&) {}
 void AppProviders::refresh_retention(caliper_live::AppProgramHost&) {}
 void AppProviders::restore(const std::string&) {}

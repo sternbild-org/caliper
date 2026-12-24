@@ -292,10 +292,13 @@ caliper_ui::UiFrameInput make_exemplar_input(const std::string& name) {
         in.states["flip_prob"] = 0.51;
         in.states["flip_slope"] = 3.2;
         in.states["flip_count"] = 1;
+        in.states["flip_scan"] = {"", "100 1 32 72 linear", "0.5 4 9 0.51 3.2"};
         in.series["acc"] = make_series(40, 0.35, 0.96);
         in.series["loss"] = make_series(40, 1.80, 0.12);
     }
     if (name == "morph_boundary_stage") {
+        in.states["flip_run"] = "earlier";   // the stored flips are of an earlier run
+        in.states["flip_scan"][0] = "earlier";
         in.tensors["eval_probs"] = make_probs_tensor(1, 4);
         in.tensors["eval_output"] = make_logits_tensor(1, 4);
         in.tensors["eval_input"] = make_synthetic_tensor({1, 1, 28, 28}, 0.45, 0.5);
@@ -318,6 +321,8 @@ caliper_ui::UiFrameInput make_exemplar_input(const std::string& name) {
         const auto probabilities = make_probs_tensor(1, 4);
         for (int c = 0; c < 10; ++c) in.states["sr_score_" + std::to_string(c)] = probabilities.values[c];
         in.states["sr_digit"] = 0;
+        // The view of the grid pass exists before its first reply too.
+        in.tensors["grid_reply"] = in.tensors.at("eval_reply");
     }
     if (name == "occlusion_probe_scores") {
         const auto probabilities = make_probs_tensor(1, 4);
@@ -416,7 +421,7 @@ void service_synthetic_eval(const caliper_ui::UiPanelDrawOutput& out, caliper_ui
 TEST_CASE("Morph bars use only the matching endpoint label") {
     HeadlessImGui ui;
     const auto path = std::filesystem::path(CALIPER_TEST_SOURCE_ROOT) /
-        "examples/mnist/pieces/morph_boundary_stage/6/ui.luau";
+        "examples/mnist/pieces/morph_boundary_stage/7/ui.luau";
     std::string source = read_file_text(path);
     const auto call = source.find("class_bars.draw(0, 0, cw, bars_h,");
     REQUIRE(call != std::string::npos);
@@ -458,7 +463,7 @@ TEST_CASE("Morph sweep completes when the input view retains one image") {
     HeadlessImGui ui;
     caliper_ui::UiPanelHost host;
     const auto path = std::filesystem::path(CALIPER_TEST_SOURCE_ROOT) /
-        "examples/mnist/pieces/morph_boundary_stage/6/ui.luau";
+        "examples/mnist/pieces/morph_boundary_stage/7/ui.luau";
     host.set_piece("morph", "morph", read_file_text(path));
     REQUIRE_MESSAGE(host.diagnostic().ok(), host.diagnostic().message);
     auto in = make_exemplar_input("morph_boundary_stage");
@@ -490,7 +495,7 @@ TEST_CASE("Morph rail cancellation restores alpha before the press") {
     HeadlessImGui ui;
     ImGui::GetIO().ConfigInputTrickleEventQueue = false;
     const auto path = std::filesystem::path(CALIPER_TEST_SOURCE_ROOT) /
-        "examples/mnist/pieces/morph_boundary_stage/6/ui.luau";
+        "examples/mnist/pieces/morph_boundary_stage/7/ui.luau";
     std::string source = read_file_text(path);
     const auto point = source.find("local lp = canvas.local_pointer()");
     REQUIRE(point != std::string::npos);
@@ -534,7 +539,7 @@ namespace {
 // last scored image, the model step of the shown curve and the number of samples of the shown curve.
 std::string probed_morph_source(bool probe_recompute = false) {
     const auto path = std::filesystem::path(CALIPER_TEST_SOURCE_ROOT) /
-        "examples/mnist/pieces/morph_boundary_stage/6/ui.luau";
+        "examples/mnist/pieces/morph_boundary_stage/7/ui.luau";
     std::string source = read_file_text(path);
     auto replace_once = [&](const std::string& from, const std::string& to) {
         const auto at = source.find(from);
@@ -543,8 +548,8 @@ std::string probed_morph_source(bool probe_recompute = false) {
     };
     replace_once("class_bars.draw(0, 0, cw, bars_h,", "observe_bars(0, 0, cw, bars_h,");
     replace_once("ui.progress_bar(rows / SCAN_ROWS_MAX,", "observe_progress(rows / SCAN_ROWS_MAX,");
-    replace_once("\tscored_step = result.values[1]\n",
-                 "\tscored_step = result.values[1]\n\tstate.set(\"test_scored_alpha\", alpha)\n");
+    replace_once("\tscored_step = step\n",
+                 "\tscored_step = step\n\tstate.set(\"test_scored_alpha\", alpha)\n");
     replace_once("\tcurve_step = work_curve_step\n\tcurve_version += 1\n",
                  "\tcurve_step = work_curve_step\n\tcurve_version += 1\n"
                  "\tstate.set(\"test_samples\", #samples)\n\tstate.set(\"test_curve_step\", curve_step)\n");
@@ -1332,6 +1337,113 @@ TEST_CASE("ui_piece: a window that cannot evaluate keeps the results of the wind
     }
 }
 
+TEST_CASE("ui_piece: a stored result goes when another run is on screen, and a new attachment to its own run keeps it") {
+    struct Piece {
+        std::string name, folder;
+        std::string run, value;   // the state with the run of the result, and one state of the result
+        std::string scans_in;     // the run state in which the piece evaluates it
+    };
+    const std::vector<Piece> pieces = {
+        {"digit_occlusion", "mnist_transform_probe", "score_run", "score_0", "running"},
+        {"mnist_probe_scores", "mnist_probe_scores", "sr_grid_run", "sr_grid_value", "paused"},
+        {"spatial_robustness", "spatial_robustness", "sr_land_run", "sr_digit", "running"},
+        {"morph_boundary_stage", "morph_boundary_stage", "flip_run", "flip_alpha", "running"},
+    };
+    HeadlessImGui ui;
+    const caliper_ui::UiLookColors look = caliper_ui::sternbild_ui_look();
+    for (const Piece& piece : pieces) {
+        // The panel shows the start of the new run, or its tab is hidden until that run makes steps.
+        for (const bool tab_shown : {true, false}) {
+            CAPTURE(piece.name);
+            CAPTURE(tab_shown);
+            const auto folder = std::filesystem::path(CALIPER_TEST_SOURCE_ROOT) / "examples/mnist/pieces" / piece.folder;
+            const std::string src = read_file_text(std::filesystem::directory_iterator(folder)->path() / "ui.luau");
+            caliper_ui::UiFrameInput in = make_exemplar_input(piece.name);
+            const nlohmann::json none = -1;
+            in.states[piece.value] = none;
+            in.states.erase("flip_count");
+            const auto draw = [&](caliper_ui::UiPanelHost& host) {
+                ++in.frame;
+                ui.new_frame();
+                ImGui::SetNextWindowSize(ImVec2(800.0f, 640.0f));
+                ImGui::Begin("Results");
+                auto out = host.draw(ImVec2(8.0f, 8.0f), ImVec2(768.0f, 608.0f), in, look);
+                ImGui::End();
+                ui.end_frame();
+                REQUIRE_MESSAGE(out.error.ok(), out.error.code << ": " << out.error.message);
+                service_synthetic_eval(out, in);
+                return out;
+            };
+            const auto evaluations = [](const caliper_ui::UiPanelDrawOutput& out) {
+                return std::count_if(out.commands.begin(), out.commands.end(),
+                                     [](const auto& command) { return command.name == "run.eval"; });
+            };
+            const auto evaluate = [&](caliper_ui::UiPanelHost& host) {
+                in.run_state = piece.scans_in;
+                const auto start = in.frame;
+                while (in.states[piece.value] == none) {
+                    REQUIRE(in.frame - start < 2000);
+                    draw(host);
+                }
+                CHECK(in.states.value(piece.run, "") == in.run);
+            };
+            const auto start_run = [&](const std::string& run, const std::string& run_state) {
+                in.run = run;
+                in.run_state = run_state;
+                in.step = in.cursor.step = in.cursor.first = in.cursor.latest = 1;
+                in.cursor.steps = {1};
+                // The frame has the sources of its own run only.
+                in.tensors = make_exemplar_input(piece.name).tensors;
+            };
+
+            caliper_ui::UiPanelHost app;
+            app.set_piece("app_" + piece.name, "sha256:app_" + piece.name, src);
+            in.run = "first";
+            evaluate(app);
+            // The person attaches again. The run has a newer step, and nothing can answer before its script sends
+            // its controls.
+            in.run_state.reset();
+            draw(app);
+            const nlohmann::json kept = in.states.at(piece.value);
+            in.step = in.cursor.step = ++in.cursor.latest;
+            in.cursor.steps.push_back(in.cursor.latest);
+            in.run_state = "none";
+            CHECK(evaluations(draw(app)) == 0);
+            CHECK(in.states.at(piece.value) == kept);
+            in.run_state = piece.scans_in;
+            const auto attached = in.frame;
+            while (evaluations(draw(app)) == 0) REQUIRE(in.frame - attached < 2000);
+            CHECK(in.states.at(piece.value) != none);
+            CHECK(in.states.value(piece.run, "") == "first");
+            const nlohmann::json stored = in.states;
+
+            start_run("second", tab_shown ? "none" : "running");
+            draw(app);
+            CHECK(in.states.at(piece.value) == none);
+            CHECK(in.states.value(piece.run, "?") == "");
+            evaluate(app);
+
+            // The script of a second window starts after the new run. It never had the old result.
+            in.states = stored;
+            start_run("second", "running");
+            caliper_ui::UiPanelHost later;
+            later.set_piece("later_" + piece.name, "sha256:later_" + piece.name, src);
+            draw(later);
+            CHECK(in.states.at(piece.value) == none);
+            CHECK(in.states.value(piece.run, "?") == "");
+
+            // A window that cannot evaluate changes no result.
+            in.states = stored;
+            in.can_evaluate = false;
+            caliper_ui::UiPanelHost page;
+            page.set_piece("page_" + piece.name, "sha256:page_" + piece.name, src);
+            draw(page);
+            CHECK(in.states.at(piece.value) == stored.at(piece.value));
+            CHECK(in.states.value(piece.run, "") == "first");
+        }
+    }
+}
+
 TEST_CASE("ui_piece soak: 2,000 frames on every MNIST exemplar shows zero refusals and flat post-GC heap" * doctest::test_suite("nightly")) {
     const std::filesystem::path root(CALIPER_TEST_SOURCE_ROOT);
     const std::vector<std::string> exemplars = {
@@ -1478,7 +1590,7 @@ TEST_CASE("ui_piece soak: 2,000 frames on every MNIST exemplar shows zero refusa
 
 TEST_CASE("Decision Boundary v5 keeps the previous complete curve, filmstrip, and bars across pair and mode recomputes and swaps in one frame") {
     const auto path = std::filesystem::path(CALIPER_TEST_SOURCE_ROOT) /
-        "examples/mnist/pieces/morph_boundary_stage/6/ui.luau";
+        "examples/mnist/pieces/morph_boundary_stage/7/ui.luau";
     std::string source = read_file_text(path);
     auto replace_once = [&](const std::string& from, const std::string& to) {
         const auto at = source.find(from);
@@ -1487,8 +1599,8 @@ TEST_CASE("Decision Boundary v5 keeps the previous complete curve, filmstrip, an
     };
     replace_once("class_bars.draw(0, 0, cw, bars_h,", "observe_bars(0, 0, cw, bars_h,");
     replace_once("ui.progress_bar(rows / SCAN_ROWS_MAX,", "observe_progress(rows / SCAN_ROWS_MAX,");
-    replace_once("\tscored_step = result.values[1]\n",
-                 "\tscored_step = result.values[1]\n\tstate.set(\"test_scored_alpha\", alpha)\n");
+    replace_once("\tscored_step = step\n",
+                 "\tscored_step = step\n\tstate.set(\"test_scored_alpha\", alpha)\n");
     replace_once("\tcurve_step = work_curve_step\n\tcurve_version += 1\n",
                  "\tcurve_step = work_curve_step\n\tcurve_version += 1\n"
                  "\tstate.set(\"test_samples\", #samples)\n\tstate.set(\"test_curve_step\", curve_step)\n");
@@ -1636,6 +1748,7 @@ end
     // must dispatch zero requests and draw zero progress bars during "none", then accept step 0 immediately on "running".
     run.in.cursor.live = true;
     run.in.cursor.latest = 110;
+    run.in.run = "second";
     run.in.run_state = "none";
     for (int f = 0; f < 2; ++f) {
         const auto& none_out = run.frame();

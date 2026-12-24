@@ -95,7 +95,7 @@ The workspace name excludes the local path because every command client can read
 | `job` | `where` | Location of the command error, if known. Only the submitter of the command and the person receive it. |
 | `app` | `page` | Page on display. Values are `landing`, `instrument`, `live`, `blueprint`. |
 | `app` | `workspace` | Workspace name without the local path. |
-| `app` | `instrument` | Instrument ID of the open blueprint or app page. Empty outside an instrument. |
+| `app` | `instrument` | Instrument ID of the open blueprint or app page. Empty outside an instrument. For pick, select, control and state: the instrument of the panel or input. For program: the instrument that has the program, and a program that instruments share gives one event for each. Absent for an unsaved blueprint, a run control and a view outside an instrument. |
 | `app` | `attached` | True while a live source is attached, even before it sends its session ID. |
 | `app` | `attachment` | Attachment ID, or an empty string when absent. |
 | `app` | `run` | ID of the managed run of the attachment. Empty without a managed run. |

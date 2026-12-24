@@ -149,7 +149,7 @@ void CaliperApp::restore_previous(const Previous& p) {
     if (!p.attached) return;
     std::string err;
 #if CALIPER_WITH_BUILDER
-    providers_.connect(*session_, live_, program_host_, p.run);
+    providers_.connect(*session_, live_, program_host_, p.run, p.managed_run.empty() ? p.url : std::string());
 #endif
     const bool ok = p.url.empty() ? live_.attach(renderer_.get(), p.session, &err)
                                   : live_.attach_url(renderer_.get(), p.url, &err);
@@ -253,7 +253,8 @@ void CaliperApp::attach_stream(caliper_host::StreamAttachRequest request) {
     std::string err;
 #if CALIPER_WITH_BUILDER
     const auto managed = runner_ ? runner_->run_for_stream(link) : std::string();
-    providers_.connect(*session_, live_, program_host_, managed.empty() ? shown : managed);
+    providers_.connect(*session_, live_, program_host_, managed.empty() ? caliper_live::stream_run(link, {}) : managed,
+                       managed.empty() ? link : std::string());
 #endif
     if (!live_.attach_url(renderer_.get(), link, &err)) {
 #if CALIPER_WITH_BUILDER

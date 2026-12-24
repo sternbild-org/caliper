@@ -431,6 +431,9 @@ A server refuses a PROGRAM with a non-fatal ERROR that names it in `in_reply_to`
 | `forbidden` | The server does not allow control, or the token may only watch |
 | `not_attached` | The viewer of a hub is not attached to a session |
 | `bad_request` | The message breaks this page, or `sha256` is not the hash of the source |
+| `limit` | The script holds 16 programs and the `id` is new, or the queue of a hub is busy |
+
+The status list has no item for a program that the script refuses with `limit`. The app shows this program with the code `program.over_limits` when the last list names 16 programs that the page wants, and it sends the program again after it removes one. In each other case, `limit` can come from a busy hub, and the app sends the message again. A new program goes out at most three times in this way, and then its status shows the text of the error. An app sends its removals before its new programs. A removed program keeps its place in the script until its output is clear, and the answer to a new program that needs this place comes after that.
 
 A hub maps the `request_id` of a PROGRAM as it maps the one of a CONTROL, and keeps the latest PROGRAM_STATE without `request_id` for a viewer that attaches later. The script removes every program when no viewer with `programs` stayed connected for 5 seconds, and the app sends each program again after it attaches.
 

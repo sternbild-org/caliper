@@ -144,6 +144,8 @@ public:
         if (server_) server_->end_session(why);
     }
     bool browser_session_open() const { return server_ && server_->session_open(); }
+    // CommandSource::connection of the present browser session, or empty without one.
+    std::string browser_connection() const { return server_ ? server_->browser_connection() : std::string(); }
     // Whether browser_link() can give a link of `instrument` once the API runs:
     // false, with the reason, for a build with no browser viewer or an id that
     // is not a workspace's instrument id: a lower-case letter, then at most 63

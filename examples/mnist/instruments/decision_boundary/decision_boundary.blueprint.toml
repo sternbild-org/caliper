@@ -127,6 +127,26 @@ min = 0.0
 max = 16.0
 
 [[state]]
+id = "flip_run"
+title = "Flip Run"
+type = "text"
+default = ""
+
+[[state]]
+id = "flip_scan"
+title = "Shown Scan"
+type = "list"
+default = []
+
+[[state]]
+id = "flip_choice"
+title = "Shown Flip"
+type = "integer"
+default = 1
+min = 1.0
+max = 4.0
+
+[[state]]
 id = "rescan_seq"
 title = "Rescan Trigger"
 type = "integer"
@@ -291,13 +311,13 @@ fn build_meta(@builtin(global_invocation_id) gid: vec3<u32>) {
 [[program]]
 id = "digit_selector_ui"
 title = "Test Digit Selector"
-piece = { from = "workspace", hash = "sha256:8e9b1f11a6168e66823630ad9d74e2da65e2e0febe1f812b7d17ab6f0f6a8fb0", name = "morph_digit_selector", version = 3 }
+piece = { from = "workspace", hash = "sha256:90ac7770365559406ed2805891e0625e70658eb40e8c6f0c02d0d648f5ed81f7", name = "morph_digit_selector", version = 4 }
 panel = "digit_selector"
 
 [[program]]
 id = "morph_stage_ui"
 title = "Decision Boundary"
-piece = { from = "workspace", hash = "sha256:7ba79d05153501a46d2b25149ef9035e26432f13f11223e6c199a0f80535b06e", name = "morph_boundary_stage", version = 6 }
+piece = { from = "workspace", hash = "sha256:3f92c2797edd353db69a924708ededa5ff34e6451842fd0222ada007be507675", name = "morph_boundary_stage", version = 7 }
 panel = "morph_stage"
 
 [layout]

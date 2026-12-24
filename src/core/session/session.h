@@ -329,7 +329,6 @@ struct PermissionCodeRules {
 // additional observations of the graph and the window's activity indicator.
 struct EvaluationFrame;
 struct FrameGraph {
-    std::uint64_t epoch = 0;
     std::string run;
     CursorState cursor;
     std::size_t kept_steps = 0;
@@ -445,9 +444,9 @@ public:
     // the four commands answer command.not_available.
     void set_chat_control(ChatControl* control);
 
-    // The hosts of the open blueprint's GPU programs (in the attached script) and
-    // pieces' draw halves (in the viewer), which program.status reads and which the
-    // session reconciles with the open blueprint after each change of it
+    // The hosts of the shown instruments' GPU programs (in the attached script) and of the
+    // draw halves of the open blueprint's pieces (in the viewer), which program.status reads.
+    // The session gives the shown instruments to the program host after each change of them
     // (program_host.h, design/gpu-programs.md). The app gives its own and takes
     // them back with null before it destroys them; without them program.status
     // reports host none.
@@ -468,6 +467,11 @@ public:
     void show_window_file(std::weak_ptr<const blueprint::Blueprint> file);
     // A window reads the publication. A headless owner without a frame loop publishes on demand.
     std::shared_ptr<const FrameSnapshot> window_frame();
+    // The browser session shows its own windows beside the app window (page.snapshot with `window`). Its owner
+    // gives the connection of the present browser session in each frame, or an empty text without one. The
+    // windows of each other connection end. has_browser_window() tells whether one shows an instrument.
+    void keep_browser_windows(const std::string& connection);
+    bool has_browser_window() const;
     // Navigation needs the title before the live catalog update. It prepares only
     // the document part of the next frame, without a publication or a panel read.
     std::shared_ptr<const PageBlueprint> page_blueprint();
@@ -494,12 +498,14 @@ public:
     // The frame calls this after the drain. A new cursor starts with a
     // snapshot because a decision can precede the first frame of a pane.
     std::optional<CommandResult> follow_approval(const std::string& id, std::optional<std::uint64_t>& cursor);
-    // The current values of controls, state, picks and the cursor, and the
-    // kept steps of the open blueprint (design/instrument-interface.md). The
-    // session resets them when the open blueprint changes; the app's blueprint runtime
-    // reads them on the frame thread and the live catalog appends steps.
+    // The current values of controls, state, picks and the cursor of the open
+    // instrument, and the kept steps (design/instrument-interface.md). Each
+    // instrument has its own values, thus a caller takes the reference again
+    // after the open blueprint changed. The app's blueprint runtime reads them
+    // on the frame thread and the live catalog appends steps.
     ValueStore& values();
-    StepHistory& history();
+    StepHistorySource& open_history();   // the kept steps as the open instrument reads them
+    StepHistory& history();              // the kept steps of the run, and the reads of the app window
 
     // Turns the review of blueprint edits on or off for one origin, from the
     // app's settings; it holds from the next invocation the policy sees.

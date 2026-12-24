@@ -2333,8 +2333,8 @@ class = "input_safety"
 value = 4096
 copies = [
     { file = "src/protocol/net/wire_controls.cpp", pattern = 'kEvalReplyRowsMax = (?P<value>\d+);' },
-    { file = "examples/mnist/pieces/mnist_probe_scores/5/ui.luau", pattern = '^local REPLY_ROWS_MAX = (?P<value>\d+)' },
-    { file = "examples/mnist/pieces/spatial_robustness/3/ui.luau", pattern = '^local REPLY_ROWS_MAX = (?P<value>\d+)' },
+    { file = "examples/mnist/pieces/mnist_probe_scores/6/ui.luau", pattern = '^local REPLY_ROWS_MAX = (?P<value>\d+)' },
+    { file = "examples/mnist/pieces/spatial_robustness/4/ui.luau", pattern = '^local REPLY_ROWS_MAX = (?P<value>\d+)' },
     { file = "src/core/session/intervene_commands.cpp", pattern = 'kEvalReplyRowsMax = (?P<value>\d+);' },
     { file = "sdk/python/caliper/_interpret_protocol.py", pattern = '^EVAL_REPLY_ROWS_MAX = (?P<value>\d+)$' },
 ]
@@ -4983,7 +4983,7 @@ copies = [
 
 [limit.live_program_max_sends]
 summary = "Maximum wire delivery attempts per installed GPU program before backoff stops."
-source = "3-attempt retry cap in src/runtime/live/live_programs.h."
+source = "Sends of one program with the same text before the app shows it as refused. A script can drop a program again and again, and the wire has one error for a busy hub and for a script with no place. The value is an estimate from src/runtime/live/live_programs.h and counts sends, not time. The second reason ends when the live protocol has a code for each of the two causes."
 status = "active"
 class = "tuning"
 value = 3
@@ -5549,7 +5549,7 @@ status = "active"
 class = "wait"
 value = 5.0
 copies = [
-    { file = "sdk/python/caliper/_net_programs.py", pattern = 'timeout=_PERIOD_S if self\._installed else (?P<value>[0-9.]+)\)' },
+    { file = "sdk/python/caliper/_net_programs.py", pattern = 'timeout=_PERIOD_S if self\._installed or self\._held else (?P<value>[0-9.]+)\)' },
 ]
 
 [limit.agent_probe_silence_watchdog]

@@ -236,6 +236,8 @@ inline bool operator==(const Provenance& a, const Provenance& b) {
 inline std::string default_entity(std::string_view program_id) { return "programs/" + std::string(program_id); }
 // The live view that carries a pixels output: "program.<id>".
 inline std::string program_view_name(std::string_view program_id) { return "program." + std::string(program_id); }
+// What stands before the program ID in the catalog ID of that view.
+inline constexpr std::string_view kProgramCatalogPrefix = "live:program.";
 // The targets of provenance.reviewed.
 inline std::string program_target(const Program& p) { return "program:" + p.id; }
 

@@ -374,7 +374,10 @@ void CaliperApp::run(const caliper_host::StopRequest& stop) {
                 page_run_failure_ ? page_run_failure_->shared : std::string(),
                 readout ? std::optional(*readout) : std::nullopt);
             // Publish after the catalog and run transition. Audio playback supplies its own clock.
-            const bool play = page_ == AppPage::Blueprint && !blueprint_page_->audio_playing();
+            // Play goes on while a window shows an instrument: the app window or one of the browser session.
+            s->keep_browser_windows(api_.browser_connection());
+            const bool shows = page_ == AppPage::Blueprint || s->has_browser_window();
+            const bool play = shows && !blueprint_page_->audio_playing();
             window_frame = s->publish_frame(play ? ImGui::GetIO().DeltaTime : 0);
         }
 

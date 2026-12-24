@@ -4,6 +4,7 @@
 #include <doctest/doctest.h>
 
 #include "runtime/catalog_providers/live_catalog.h"
+#include "runtime/live/live_attach.h"
 #include "compute/live/live_source.h"
 
 #include <caliper/live_net.h>
@@ -79,7 +80,29 @@ struct Fixture {
         o.clock = [this] { return clock; };
         catalog = std::make_shared<LiveCatalog>(o);
     }
+    void connect(caliper_live::Retention& sink, const std::string& link) {
+        catalog->connect(sink, caliper_live::stream_run(link, {}), link);
+    }
+    std::vector<std::int64_t> kept() const {
+        std::vector<std::int64_t> steps;
+        for (const auto& entry : history.window("act", 0, 100)) steps.push_back(entry.first);
+        return steps;
+    }
 };
+
+// One value of the view `act` arrives on a connection.
+void arrive(caliper_live::Retention& sink, std::int64_t step) {
+    float value = float(step);
+    caliper_live::Snapshot snapshot;
+    snapshot.host_base = &value;
+    snapshot.kind = CALIPER_LIVE_KIND_HEATMAP;
+    snapshot.dtype = CALIPER_DT_F32;
+    snapshot.ndim = 2;
+    snapshot.shape[0] = snapshot.shape[1] = 1;
+    snapshot.step = step;
+    snapshot.copied_bytes = sizeof value;
+    sink.snapshot("act", snapshot);
+}
 
 }  // namespace
 
@@ -105,6 +128,114 @@ TEST_CASE("scene messages keep one generation through the frame and change it on
     CHECK(second != first);
     f.catalog->apply(true, "run", {scene});
     CHECK(sources.generation("live:model") == second);
+}
+
+TEST_CASE("live catalog: each session behind a stream link is a run of its own") {
+    Fixture f;
+    DataSources sources;
+    sources.set(CatalogKind::live, f.catalog);
+    const std::string hub = "ws://127.0.0.1:7340/v3/stream?token=private";
+    // Whether the model evaluates for a command that names this run.
+    const auto evaluates = [&](const std::string& run) {
+        CommandInvocation inv;
+        inv.name = "run.eval";
+        inv.source_panel = "pad";
+        inv.evaluation_owner = "stroke";
+        inv.evaluation_attachment = "session/9";
+        inv.evaluation_run = run;
+        inv.evaluation_id = std::string(32, 'a');
+        inv.args = {{"reply", "full"}, {"expand", {{"occlude", {{"size", 3}, {"stride", 1}, {"fill", 0}}}}}};
+        return watch_evaluation(&sources, inv) != nullptr;
+    };
+    const std::vector<std::int64_t> first_steps{1, 2};
+
+    caliper_live::Retention sink, next;
+    caliper_live::Retention* second = &sink;
+    f.connect(sink, hub + "&session=first");
+    sink.session("first", {}, {});
+    const auto first_run = f.history.run();
+    arrive(sink, 1);
+    arrive(sink, 2);
+    REQUIRE(f.kept() == first_steps);
+    CHECK(first_run.find("private") == std::string::npos);
+
+    SUBCASE("another link selects the second session of the hub") {
+        sink.close();
+        second = &next;
+        f.connect(next, hub + "&session=second");
+    }
+    SUBCASE("a second script answers behind the same address") {}
+    second->session("second", {}, {});
+    second->evaluation({caliper_live::EvaluationEvent::Connection, 9, {}, 0, 0, true});
+    CHECK(f.history.run() != first_run);
+    CHECK(f.kept().empty());
+    CHECK(evaluates(f.history.run()));
+    CHECK_FALSE(evaluates(first_run));
+    arrive(*second, 2);
+    CHECK(f.kept() == std::vector<std::int64_t>{2});
+
+    // The first session answers again after a lost connection, and its run goes on.
+    second->session("first", {}, {});
+    CHECK(f.history.run() == first_run);
+    CHECK(f.kept() == first_steps);
+    arrive(*second, 3);
+    CHECK(f.kept() == std::vector<std::int64_t>{1, 2, 3});
+}
+
+TEST_CASE("live catalog: the shown session stays at a new attachment until the server names another one") {
+    Fixture f;
+    DataSources sources;
+    sources.set(CatalogKind::live, f.catalog);
+    const std::string address = "ws://127.0.0.1:7340/v3/stream", link = address + "?token=private";
+    const std::vector<std::int64_t> steps{1, 2};
+
+    caliper_live::Retention sink, next;
+    f.connect(sink, link);
+    CHECK(f.history.run() == address);
+    sink.session("first", {}, {});
+    const auto shown = f.history.run();
+    arrive(sink, 1);
+    arrive(sink, 2);
+    CursorState held = f.history.cursor();
+    held.live = false;
+    held.step = 1;
+    f.history.set_cursor(held);
+    const auto epoch = f.history.epoch();
+    sink.close();
+
+    SUBCASE("the same session answers") {
+        f.connect(next, link);
+        CHECK(f.history.run() == shown);
+        CHECK(f.kept() == steps);
+        next.session("first", {}, {});
+        CHECK(f.history.epoch() == epoch);
+        CHECK(f.kept() == steps);
+        CHECK(f.history.cursor().step == 1);
+        CHECK_FALSE(f.history.cursor().live);
+        arrive(next, 3);
+        CHECK(f.kept() == std::vector<std::int64_t>{1, 2, 3});
+    }
+    SUBCASE("another session answers") {
+        f.connect(next, link + "&session=second");
+        CHECK(f.history.run() == shown);
+        next.session("second", {}, {});
+        CHECK(f.history.run() == address + "?session=second");
+        CHECK(f.kept().empty());
+    }
+    SUBCASE("another address has another run at once") {
+        const std::string other = "ws://127.0.0.1:7341/v3/stream";
+        f.connect(next, other + "?token=private");
+        CHECK(f.history.run() == other);
+        CHECK(f.kept().empty());
+    }
+    SUBCASE("the server names no session, for example a hub that no script uses") {
+        f.connect(next, link);
+        // No view and no value comes on such a connection. The app goes on with the steps that it showed before.
+        f.catalog->apply(true, {}, {});
+        CHECK(f.history.run() == shown);
+        CHECK(f.kept() == steps);
+        CHECK(f.history.cursor().step == 1);
+    }
 }
 
 TEST_CASE("live evaluation: receipt and control have independent, scoped outcomes") {

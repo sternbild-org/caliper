@@ -125,10 +125,7 @@ std::optional<RootLiveSource> resolve_root_live_source(const caliper_builder::bl
         if (src->catalog && starts_with_sv(*src->catalog, "live:")) {
             const bool is_static = src->history.has_value() && *src->history == 0;
             const std::string& cat = *src->catalog;
-            const std::string& wire_cat =
-                (!src->evaluation_catalog.empty() && starts_with_sv(src->evaluation_catalog, "live:"))
-                    ? src->evaluation_catalog
-                    : cat;
+            const std::string wire_cat = bp.read_catalog(*src);
             const bool on_demand =
                 caliper::is_on_demand_catalog(cat) || caliper_builder::is_owned_evaluation_catalog(wire_cat);
             std::vector<std::string> ids;
@@ -188,7 +185,7 @@ std::vector<std::string> extract_blueprint_live_sources(const caliper_builder::b
     std::set<std::string> all_keys;
     for (const auto& src : bp.sources) {
         if (src.catalog && starts_with_sv(*src.catalog, "live:")) {
-            const auto& catalog = src.evaluation_catalog.empty() ? *src.catalog : src.evaluation_catalog;
+            const std::string catalog = bp.read_catalog(src);
             all_keys.insert(catalog);
             if (!src.history.has_value() || *src.history != 0) {
                 dynamic_keys.insert(catalog);
@@ -248,8 +245,6 @@ void AliveHost::reset() {
     prev_attached_ = false;
     saw_producer_alive_in_session_ = false;
     disconnected_in_session_ = false;
-    awaiting_history_epoch_ = false;
-    baseline_history_epoch_ = 0;
     last_steady_now_ns_ = 0;
     last_wall_now_ns_ = 0;
     last_workspace_dir_.clear();
@@ -428,16 +423,6 @@ void AliveHost::sync(const AliveHostFrameInput& in) {
     }
 
     // 2. Launch epoch detection, M27 launch.tsv polling, and GPU program counts.
-    auto snapshot_history_epoch_gate = [&]() {
-        if (frame) {
-            baseline_history_epoch_ = frame->graph->epoch;
-            awaiting_history_epoch_ = frame->graph->last_step.has_value();
-        } else {
-            baseline_history_epoch_ = 0;
-            awaiting_history_epoch_ = false;
-        }
-    };
-
     auto begin_new_run_epoch = [&](bool start_launch_log) {
         if (start_launch_log) {
             launch_log_.note_launch_started(steady_now, backend_label);
@@ -445,7 +430,6 @@ void AliveHost::sync(const AliveHostFrameInput& in) {
         }
         saw_producer_alive_in_session_ = false;
         disconnected_in_session_ = false;
-        snapshot_history_epoch_gate();
         freshness_.clear();
         tabs_.reset_run_epoch();
         view_stamps_.clear();
@@ -550,7 +534,6 @@ void AliveHost::sync(const AliveHostFrameInput& in) {
         if (disconnected_in_session_) {
             disconnected_in_session_ = false;
             launch_control_baseline_.reset();
-            snapshot_history_epoch_gate();
             freshness_.clear();
             view_stamps_.clear();
             series_history_updates_.clear();
@@ -564,15 +547,10 @@ void AliveHost::sync(const AliveHostFrameInput& in) {
     bool history_matches_current_run = false;
     if (frame) {
         const auto& history = *frame->graph;
-        if (awaiting_history_epoch_) {
-            if (history.epoch != baseline_history_epoch_ || !history.last_step) {
-                awaiting_history_epoch_ = false;
-            }
-        }
         const auto attached_run = !in.attached_managed_run_id.empty() ? in.attached_managed_run_id
-            : !in.live_url.empty() ? in.live_url.substr(0, in.live_url.find('?')) : live_session;
-        history_matches_current_run = !awaiting_history_epoch_ &&
-            (!in.live || (attached && !attached_run.empty() && history.run == attached_run));
+            : !in.live_url.empty() ? caliper_live::stream_run(in.live_url, live_session) : live_session;
+        // The name of a run has its session or its managed run, thus the steps of an earlier run do not count.
+        history_matches_current_run = attached && !attached_run.empty() && history.run == attached_run;
     }
 
     if (!is_remote_stream && !eff_load_log_path.empty() &&
@@ -816,7 +794,8 @@ void AliveHost::sync(const AliveHostFrameInput& in) {
         if (ps.every.has_value() && *ps.every > 0) {
             ev = std::max<std::int64_t>(ev, static_cast<std::int64_t>(*ps.every));
         }
-        const std::string pkey = "live:program." + ps.id;
+        const std::string pkey =
+            "live:program." + (frame && frame->blueprint ? frame->blueprint->resolved.script_id(ps.id) : ps.id);
         program_every_map[pkey] = std::max<std::int64_t>(program_every_map[pkey], ev);
     }
 
@@ -834,7 +813,7 @@ void AliveHost::sync(const AliveHostFrameInput& in) {
             const auto& bp = frame->blueprint->resolved;
             for (const auto& prog : bp.programs) {
                 if (prog.id.empty() || caliper_builder::blueprint::is_piece_instance(prog)) continue;
-                const std::string pkey = "live:program." + prog.id;
+                const std::string pkey = "live:program." + bp.script_id(prog.id);
                 const std::int64_t bp_ev = static_cast<std::int64_t>(prog.limits.every_or_default());
                 program_every_map[pkey] = std::max<std::int64_t>(1, std::max(program_every_map[pkey], bp_ev));
             }

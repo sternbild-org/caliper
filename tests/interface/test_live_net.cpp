@@ -2300,7 +2300,6 @@ TEST_CASE("live/net: a histogram that arrives while a frame holds an older one k
         "caliper_blueprint = 4\n[[source]]\nid = 'loss'\ncatalog = 'live:loss'\nhistory = 1024\n");
     REQUIRE(parsed.ok());
     history.configure(parsed.blueprint);
-    history.select_run("run");
     caliper_host::LiveCatalog::Options options;
     options.history = &history;
     caliper_host::LiveCatalog catalog(options);
@@ -2309,18 +2308,20 @@ TEST_CASE("live/net: a histogram that arrives while a frame holds an older one k
         for (const auto& [step, value] : history.window(source, 0, 1000)) steps += std::to_string(step) + " ";
         return steps;
     };
-    // The connection of the app (AppProviders::connect).
-    auto retention = std::make_shared<caliper_live::Retention>();
-    retention->snapshot = [&](const std::string& name, const caliper_live::Snapshot& snapshot) {
-        catalog.retain_snapshot(name, snapshot);
-    };
-    std::promise<void> views;
-    retention->session = [&](const auto&, auto, const auto&) { views.set_value(); };
-    core->live_retention = retention;
-
     FakeProducer p;
     p.list_timelines();
     p.start();
+    // The connection of the app. Before the producer names its session, the run has the address alone as its name.
+    const std::string address = caliper_live::stream_run(p.url(), {});
+    auto retention = std::make_shared<caliper_live::Retention>();
+    catalog.connect(*retention, address, p.url());
+    REQUIRE(history.run() == address);
+    std::promise<void> views;
+    retention->session = [&, connected = retention->session](const auto& session, auto rows, const auto& series) {
+        connected(session, rows, series);
+        views.set_value();
+    };
+    core->live_retention = retention;
     REQUIRE_MESSAGE(caliper_core_live_attach_url(core, p.url().c_str()) == 1, caliper_core_last_error(core));
     views.get_future().get();
     REQUIRE(p.fence(1));  // The subscriptions precede the PONG.
@@ -2364,6 +2365,12 @@ TEST_CASE("live/net: a histogram that arrives while a frame holds an older one k
     caliper_core_live_detach(core);
     retention->close();
     guard.close();
+
+    // The session came before the first data, thus no step is kept under the address alone.
+    REQUIRE(history.run() != address);
+    history.select_run(address);
+    CHECK(kept("loss").empty());
+    CHECK(kept("live:hist").empty());
 }
 #endif  // CALIPER_WITH_BUILDER
 
@@ -4819,11 +4826,11 @@ TEST_CASE("live/programs: an attachment sends each program again unless the scri
     link.answers.push_back(state(std::nullopt, {item("a", "stopped", kShaA, "program.device_lost"),
                                                 item("zombie", "running", kShaA)}));
     sync.poll(link);
-    // a still runs (stopped) with the same source: not sent again; b goes again; the
-    // script's program that the app does not want is removed.
+    // a still runs (stopped) with the same source: not sent again; the script's program that
+    // the app does not want is removed first, because it holds a place; b goes again.
     REQUIRE(link.sent.size() == 4);
-    CHECK((link.sent[2].id == "b" && link.sent[2].op == CALIPER_NET_PROGRAM_SET));
-    CHECK((link.sent[3].id == "zombie" && link.sent[3].op == CALIPER_NET_PROGRAM_REMOVE));
+    CHECK((link.sent[2].id == "zombie" && link.sent[2].op == CALIPER_NET_PROGRAM_REMOVE));
+    CHECK((link.sent[3].id == "b" && link.sent[3].op == CALIPER_NET_PROGRAM_SET));
     auto r = sync.records();
     CHECK(r.at(0).state == "stopped");
     CHECK(r.at(0).error_code == "program.device_lost");

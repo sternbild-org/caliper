@@ -157,6 +157,7 @@ struct PublishedPage {
     BlueprintTextures textures;
     BlueprintRuntime rt;
     std::shared_ptr<caliper_builder::PageBlueprint> document = std::make_shared<caliper_builder::PageBlueprint>();
+    std::vector<std::int64_t> kept_steps{1, 2, 3, 4, 5, 6, 7, 8, 9};
 
     PublishedPage(const std::string& luau, bool live_pieces) : rt(textures, live_pieces) {
         ImGuiIO& io = ImGui::GetIO();
@@ -197,7 +198,7 @@ children = ["main"]
     std::optional<caliper_ui::UiPanelDrawOutput> draw(caliper_builder::ShownPanel shown, const caliper_builder::CursorState& cursor) {
         auto frame = std::make_shared<caliper_builder::PageFrame>();
         frame->cursor = cursor;
-        frame->kept_steps = {1, 2, 3, 4, 5, 6, 7, 8, 9};
+        frame->kept_steps = kept_steps;
         frame->shown.push_back(std::make_shared<const caliper_builder::ShownPanel>(std::move(shown)));
         rt.set_frame_snapshot(document, frame);
         ImGui::NewFrame();
@@ -404,6 +405,43 @@ end }
     }
     page.rt.frame_includes(completed);
     CHECK_FALSE(page.rt.asked_cursor());
+}
+
+// The instrument can lose a step before the session completes the request for it. The session then holds the nearest
+// step that the instrument has, thus the frame never shows the asked step. The request ends with its command, and not
+// with a step of the frame.
+TEST_CASE("frame model: a request for a step ends with its command when the frame holds the nearest kept step") {
+    PublishedPage page(R"luau(
+return { draw = function(_ctx: UiContext): ()
+    local values = sources.tensor("values")
+    if not values then return end
+    ui.text(tostring(values.values[1]))
+    if values.values[1] == 1 then cursor.set(7) end
+    if values.values[1] == 2 then cursor.step(-1) end
+end }
+)luau", /*live_pieces=*/false);
+    const auto draw = [&](float request, std::int64_t step) {
+        REQUIRE(page.draw(caliper_builder::ShownPanel::settled(PublishedPage::value(step, request), {}), step));
+        return page.rt.take_control_commands();
+    };
+    const auto asked = draw(1, 5);
+    REQUIRE(asked.size() == 1);
+    CHECK(page.rt.asked_cursor()->step == 7);
+
+    page.kept_steps = {1, 3, 9};
+    auto answer = caliper_builder::CommandResult::success("", json::object());
+    answer.completed = 1;
+    page.rt.note_command_answer(asked.front().source_panel, asked.front().window_command, &answer);
+    page.rt.frame_includes(0);
+    CHECK(draw(0, 5).empty());
+    CHECK(page.rt.asked_cursor());
+    page.rt.frame_includes(1);
+    CHECK(draw(0, 9).empty());
+    CHECK_FALSE(page.rt.asked_cursor());
+    // The next request of the window starts from the step that the frame holds.
+    REQUIRE(draw(2, 9).size() == 1);
+    REQUIRE(page.rt.asked_cursor());
+    CHECK(page.rt.asked_cursor()->step == 3);
 }
 
 // A busy loader names no sources. A panel without data then waits, and it does not report an unavailable source.

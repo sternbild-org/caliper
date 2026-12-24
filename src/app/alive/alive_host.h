@@ -170,8 +170,6 @@ private:
     bool prev_attached_ = false;
     bool saw_producer_alive_in_session_ = false;
     bool disconnected_in_session_ = false;
-    bool awaiting_history_epoch_ = false;
-    std::uint64_t baseline_history_epoch_ = 0;
     std::int64_t last_steady_now_ns_ = 0;
     std::int64_t last_wall_now_ns_ = 0;
     std::string last_workspace_dir_;
