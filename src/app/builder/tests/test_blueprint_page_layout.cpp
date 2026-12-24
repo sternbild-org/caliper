@@ -1,5 +1,6 @@
 // The headless page shares its draw with the script driver and the session
 // queue. A command result can arrive between a draw and the next input.
+#include "blueprint_test_data.h"
 #include "blueprint_test_workspace.h"
 #include "app/alive/alive_host.h"
 #include "app/builder/app_session.h"
@@ -12,6 +13,8 @@
 #include "app/pages/instrument_page.h"
 #include "runtime/live/live_attach.h"
 #include "app/pages/page_capture.h"
+#include "runtime/blueprint_runtime/blueprint_runtime.h"
+#include "runtime/blueprint_runtime/stroke_evidence.h"
 #include "app/builder/workspace_events.h"
 #include "runtime/live/live_ui_driver.h"
 #include "runtime/loading/loading_run.h"
@@ -19,6 +22,8 @@
 #include "runtime/ui/sternbild_fonts.h"
 #include "runtime/ui/sternbild_theme.h"
 
+#include <compute/programs/pieces.h>
+#include <core/session/history.h>
 #include <core/session/session.h>
 #include "core/workspace/workspace_files.h"
 
@@ -27,6 +32,7 @@
 #include <imgui.h>
 #include <imgui_internal.h>
 
+#include <algorithm>
 #include <filesystem>
 #include <fstream>
 #include <functional>
@@ -858,6 +864,161 @@ TEST_CASE("blueprint page: Home cancels a tab open queued by Don't Save") {
     draw();
     CHECK(page.instrument_id() == "meter_copy");
     CHECK(prompt.instruments.tabs.marks("meter_copy") == "unsaved");
+}
+
+TEST_CASE("blueprint page: a value that a piece writes does not end the refusal of its command") {
+    namespace blueprint = caliper_builder::blueprint;
+    blueprint::Piece piece;
+    piece.name = "refused_command";
+    piece.version = 1;
+    piece.ui = blueprint::Ui{16.0};
+    piece.files["ui.luau"] = R"luau(
+--!strict
+local draws = 0
+return {
+    draw = function(_ctx: UiContext): ()
+        draws += 1
+        if draws == 1 then
+            cmd.run("panel.data", { panel = "nowhere" })
+        end
+        state.set("draws", draws)
+    end,
+}
+)luau";
+    piece.hash = caliper_builder::programs::piece_hash(piece);
+    auto parsed = blueprint::parse_toml(R"(caliper_blueprint = 4
+[[state]]
+id = "draws"
+type = "integer"
+default = 0
+[[panel]]
+id = "main"
+primitive = "ui"
+)");
+    REQUIRE(parsed.ok());
+    auto& board = parsed.blueprint;
+    board.pieces.push_back(piece);
+    blueprint::Program program;
+    program.id = "p_main";
+    program.panel = "main";
+    program.piece = blueprint::PieceRef{piece.name, piece.version, piece.hash, blueprint::PieceFrom::inline_piece};
+    board.programs.push_back(program);
+    const std::filesystem::path ws = blueprint_test::fresh_dir("page-piece-notice");
+    write_instrument(ws, "board", "Board");
+    std::ofstream(ws / "instruments/board/board.blueprint.toml") << blueprint::to_toml(board);
+    HeadlessPageUi ui;
+    PageSession fixture(ws);
+    fixture.open("board");
+    auto& page = fixture.page;
+    const auto draw = [&] {
+        fixture.app.frame();
+        ui.frame(fixture.app, [&] { page.draw(fixture.app, "headless", nullptr); });
+        return fixture.app.session()->frame_snapshot()->page->states.at("draws").get<int>();
+    };
+    // The queue refuses the command of the first draw before it takes the values of the later draws.
+    while (draw() < 10) {}
+    CHECK(page.stroke_runtime()->panel_notice("main").find("panel.data was refused") == 0);
+}
+
+// The reply of one evaluation, in the form that the wrapper of the model sends.
+static caliper_builder::TensorData evaluation_reply(char name, int step) {
+    const auto views = nlohmann::json::array({
+        {"input", {28, 28}}, {"classification", {1, 795}}, {"probs", {1, 10}}, {"conv1.act", {32, 26, 26}},
+        {"conv2.act", {64, 24, 24}}, {"dropout1.act", {64, 12, 12}}, {"fc1.act", {1, 128}},
+        {"dropout2.act", {1, 128}}, {"fc2.act", {1, 10}}, {"occlusion", {530, 12}}});
+    const std::string header = nlohmann::json{{"format", "instrument_eval/1"}, {"single", true},
+        {"id", std::string(32, name)}, {"step", step}, {"views", views}}.dump();
+    std::vector<float> data{static_cast<float>(header.size())};
+    data.insert(data.end(), header.begin(), header.end());
+    std::vector<float> values(784 + 795 + 10 + 32 * 26 * 26 + 64 * 24 * 24 + 64 * 12 * 12 + 256 + 10);
+    values[784] = static_cast<float>(step);
+    std::fill_n(values.begin() + 784 + 785, 20, 0.1f);
+    data.insert(data.end(), values.begin(), values.end());
+    for (int row = 0; row < 530; ++row) {
+        data.push_back(1);
+        data.push_back(static_cast<float>(step));
+        data.insert(data.end(), 10, -2.302585f);
+    }
+    return blueprint_test::f32("", "", {1, static_cast<std::int64_t>(data.size())}, data).tensor;
+}
+
+TEST_CASE("blueprint page: Build keeps the pad and the result of Stroke Evidence") {
+    const std::filesystem::path ws = blueprint_test::fresh_dir("page-stroke-build");
+    const std::filesystem::path demo = CALIPER_EXAMPLES_DIR "/mnist";
+    for (const char* part : {"pieces", "instruments/stroke_evidence"}) {
+        std::filesystem::create_directories((ws / part).parent_path());
+        std::filesystem::copy(demo / part, ws / part, std::filesystem::copy_options::recursive);
+    }
+    HeadlessPageUi ui;
+    set_program_workspace([ws] { return ws.string(); });
+    PageSession fixture(ws);
+    fixture.open("stroke_evidence");
+    auto& session = *fixture.app.session();
+    auto& page = fixture.page;
+    const auto draw = [&] {
+        fixture.app.frame();
+        ui.frame(fixture.app, [&] { page.draw(fixture.app, "headless", nullptr); });
+        const auto* pen = page.stroke_runtime()->stroke_controller();
+        REQUIRE(pen);
+        return pen;
+    };
+    const auto* pen = draw();
+    const std::string pad = pen->bindings.pad, catalog = pen->bindings.full.catalog, result(32, 'a');
+    session.history().append_view(catalog, 5, evaluation_reply('a', 5));
+    while (pen->displayed_id().empty()) pen = draw();
+
+    // The square of the pad is at the top of its panel.
+    const std::string stroke = "drag panel:" + pad + " .4 .2 to panel:" + pad + " .6 .25";
+    const auto play = [&](const std::string& step) {
+        BlueprintUiDriver driver(step, "");
+        while (!driver.done() || !driver.released()) {
+            driver.feed(page);
+            driver.begin_draw("blueprint", fixture.app);
+            draw();
+            driver.finish_draw(page, fixture.app, {});
+        }
+        REQUIRE_MESSAGE(driver.error().empty(), driver.error());
+        return draw();
+    };
+    pen = play(stroke);
+    const auto revision = pen->revision();
+    const auto ink = pen->pixels();
+    REQUIRE(*std::max_element(ink.begin(), ink.end()) > 0);
+    for (const bool build : {true, false, true}) {
+        CAPTURE(build);
+        page.builder()->set_build_mode(build);
+        draw();
+        pen = draw();
+        CHECK(pen->revision() == revision);
+        CHECK(pen->pixels() == ink);
+        CHECK(pen->displayed_id() == result);
+    }
+
+    SUBCASE("A person draws in Build") {
+        CHECK(play("click ui:" + pad + ":Clear")->pixels() == std::vector<float>(784));
+        const auto drawn = play(stroke)->pixels();
+        CHECK(*std::max_element(drawn.begin(), drawn.end()) > 0);
+        page.builder()->set_build_mode(false);
+        draw();
+        CHECK(draw()->pixels() == drawn);
+    }
+    SUBCASE("A draft has its own ink and result") {
+        // Build draws the draft, whose evaluations have other names. The page still shows the instrument.
+        const std::string text = blueprint_test::read_text((demo / "instruments/stroke_evidence/stroke_evidence.blueprint.toml").string());
+        blueprint_test::ok(session, "blueprint.new", {{"title", "Draft"}, {"staged", true}});
+        blueprint_test::ok(session, "blueprint.set_text", {{"text", text}, {"staged", true}});
+        do pen = draw();
+        while (!page.stroke_runtime()->stroke_frame(pad));
+        CHECK(pen->bindings.full.catalog != catalog);
+        CHECK(pen->pixels() == std::vector<float>(784));
+        CHECK(pen->displayed_id().empty());
+        page.builder()->set_build_mode(false);
+        pen = draw();
+        CHECK(pen->bindings.full.catalog == catalog);
+        while (pen->displayed_id().empty()) pen = draw();
+        CHECK(pen->displayed_id() == result);
+    }
+    set_program_workspace({});
 }
 
 TEST_CASE("blueprint page: a press that leaves a field keeps its edit while an agent reads") {

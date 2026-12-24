@@ -227,7 +227,7 @@ struct BlueprintPage::Impl {
     // A command that a control of the page sent, until the queue completes its result.
     struct ControlCommand {
         std::string control, name;
-        std::uint64_t generation = 0;
+        std::uint64_t generation = 0, window_command = 0;
         std::future<cb::CommandResult> result;
     };
     std::vector<ControlCommand> control_commands;
@@ -235,7 +235,7 @@ struct BlueprintPage::Impl {
     // refusal shows on the control that the person used.
     void send_control_commands(cb::Session& session) {
         for (auto& command : runtime->take_control_commands()) {
-            ControlCommand sent{command.source_panel, command.name, runtime->blueprint_generation(), {}};
+            ControlCommand sent{command.source_panel, command.name, runtime->blueprint_generation(), command.window_command, {}};
             sent.result = session.queue().submit(std::move(command));
             control_commands.push_back(std::move(sent));
         }
@@ -247,10 +247,12 @@ struct BlueprintPage::Impl {
                 continue;
             }
             const auto result = it->result.get();
+            runtime->note_command_answer(it->control, it->window_command, &result);
+            const bool piece_write = it->window_command > 0;
             if (session && it->generation == runtime->blueprint_generation())
-                session->note_page_command(it->control, it->name, result.error);
+                session->note_page_command(it->control, it->name, result.error, piece_write);
             else if (!session)
-                runtime->note_command_result(it->control, it->name, result, it->generation);
+                runtime->note_command_result(it->control, it->name, result, it->generation, piece_write);
             it = control_commands.erase(it);
         }
     }
@@ -260,6 +262,7 @@ struct BlueprintPage::Impl {
     bool opened_by_agent = false;           // every open the last take_open() took was an agent's
     std::shared_ptr<const cb::PageBlueprint> document;
     std::shared_ptr<const cb::FrameSnapshot> frame;
+    bool drew_draft = false;                // the last frame drew the Builder's draft and not the displayed instrument
 
     std::string title;
     std::string instrument_id;
@@ -1150,7 +1153,13 @@ struct BlueprintPage::Impl {
             if (from_file && frame) runtime->set_frame_snapshot(frame->file.blueprint, frame->file.frame);
             else if (snapshot && building()) runtime->set_frame_snapshot(snapshot->editor.blueprint, snapshot->editor.page);
             else runtime->set_frame_snapshot(snapshot ? snapshot->blueprint : nullptr, snapshot ? snapshot->page : nullptr);
-            runtime->set_evaluations(snapshot && !building() ? snapshot->graph->evaluations : nullptr,
+            if (frame) runtime->frame_includes(frame->completed);
+            // The Builder drew a draft. The page draws the displayed instrument again.
+            const bool draft_page = snapshot && building() && snapshot->editor.blueprint != snapshot->blueprint;
+            if (drew_draft && !draft_page && snapshot && snapshot->blueprint) runtime->set_blueprint(snapshot->blueprint->resolved);
+            drew_draft = draft_page;
+            // Each page has its own evaluations, thus the runtime gets those of the blueprint that it draws.
+            runtime->set_evaluations(!snapshot ? nullptr : building() ? snapshot->editor.evaluations : snapshot->graph->evaluations,
                 [ses](cb::EvaluationChange change) {
                     ses->queue().post_reply([ses, change = std::move(change)]() mutable {
                         change.apply(ses->history());
@@ -1302,7 +1311,7 @@ struct BlueprintPage::Impl {
                         piece_commands.push_back(std::move(pending));
                     }
                     note_piece_commands(*ses);
-                    if (const auto* pen = runtime->stroke_controller(); pen && pen->bindings.combined && snapshot && snapshot->page) {
+                    if (const auto* pen = runtime->stroke_controller(); pen && pen->bindings.combined && snapshot && snapshot->page && !drew_draft) {
                         const auto& panel = pen->bindings.pad;
                         const auto saved = snapshot->page->notices.find(panel);
                         const bool shown = saved != snapshot->page->notices.end() && saved->second.command == "run.eval";

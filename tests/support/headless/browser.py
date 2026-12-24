@@ -21,6 +21,7 @@ import contextlib
 import functools
 import http.server
 import os
+import sys
 import tempfile
 import threading
 from pathlib import Path
@@ -38,7 +39,8 @@ MODES: dict[str, tuple[str, ...]] = {
     "swiftshader": (
         "--enable-unsafe-webgpu",
         "--use-angle=swiftshader",
-        "--use-webgpu-adapter=swiftshader",
+        # On Linux the headless shell needs Vulkan to present the WebGPU canvas.
+        "--enable-features=Vulkan,WebGPU" if sys.platform == "linux" else "--use-webgpu-adapter=swiftshader",
     ),
     "canvas2d": (),
 }

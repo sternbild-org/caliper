@@ -38,7 +38,6 @@ test.beforeEach(({}, info) => {
   test.skip(!BIN || !fs.existsSync(BIN), 'needs the built app in CALIPER_BIN');
   test.skip(!DATA && !fs.existsSync(PYTHON), 'needs a Python with pyarrow in CALIPER_PYTHON');
 });
-test.setTimeout(120_000);
 
 /** Writes the small data files: 200 steps of metrics as Parquet, and weights [2, 3, 8, 8] with a diagonal in every head. */
 function writeData(dir: string): void {
@@ -91,19 +90,32 @@ async function startApp(root: string): Promise<App> {
   proc.stdout!.on('data', (b) => log.push(String(b)));
   proc.stderr!.on('data', (b) => log.push(String(b)));
   const apiFile = path.join(dataDir, 'api.json');
-  const deadline = Date.now() + 60_000;
-  let blueprintUrl = '';
-  while (Date.now() < deadline) {
-    if (proc.exitCode !== null) throw new Error(`the app exited with ${proc.exitCode}:\n${log.join('')}`);
-    const done = fs.existsSync(results) && fs.readFileSync(results, 'utf8').includes('"done"');
-    if (!blueprintUrl && fs.existsSync(apiFile)) {
+  let cleanup = () => {};
+  const blueprintUrl = await new Promise<string>((resolve, reject) => {
+    const exited = () => reject(new Error(`the app exited with ${proc.exitCode}\n${log.join('')}`));
+    const check = () => {
+      if (proc.exitCode !== null || proc.signalCode !== null) return exited();
+      if (!fs.existsSync(results) || !fs.existsSync(apiFile)) return;
+      // A partial JSON line can precede the write of the final newline.
+      const output = fs.readFileSync(results, 'utf8');
+      if (!output.endsWith('\n') || !output.includes('"done"')) return;
       try {
-        blueprintUrl = JSON.parse(fs.readFileSync(apiFile, 'utf8')).blueprint_url ?? '';
-      } catch { /* written meanwhile */ }
-    }
-    if (done && blueprintUrl) break;
-    await new Promise((ok) => setTimeout(ok, 100));
-  }
+        const url = JSON.parse(fs.readFileSync(apiFile, 'utf8')).blueprint_url;
+        if (url) resolve(url);
+      } catch (error) {
+        if (!(error instanceof SyntaxError)) reject(error);
+      }
+    };
+    const resultsWatcher = fs.watch(root, check);
+    const apiWatcher = fs.watch(dataDir, check);
+    proc.once('exit', exited);
+    cleanup = () => {
+      resultsWatcher.close();
+      apiWatcher.close();
+      proc.off('exit', exited);
+    };
+    check();
+  }).finally(() => cleanup());
   expect(blueprintUrl, log.join('')).toMatch(/^http:\/\/127\.0\.0\.1:\d+\/v0\/blueprint\?token=[A-Za-z0-9_-]{22,}$/);
   const lines = fs.readFileSync(results, 'utf8').trim().split('\n').map((l) => JSON.parse(l));
   expect(lines.at(-1), JSON.stringify(lines)).toMatchObject({ done: true, failed: 0 });

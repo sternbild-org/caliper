@@ -104,7 +104,7 @@
 //                        above 1 is points from the item's left or top edge,
 //                        so that a drag of n points moves one point a frame)
 //   release [item fx fy] lets go of a held drag, optionally at a new point
-//   pen ready            waits for a live Digit Canvas replay
+//   pen ready            waits for a live Digit Canvas replay without a cover
 //   pen live|finished|scrub|off
 //                        labels a display interval for Metal readback
 //   selection <path>     writes the page's selection as JSON to <path>
@@ -442,13 +442,11 @@ public:
             }
         }
         if (s.verb == "pen" && s.arg == "ready") {
+            // The page names the pad only when no cover lies over the instrument.
             const auto* runtime = page.stroke_runtime();
-            if (runtime && runtime->stroke_frame("draw_pad")) {
-                const auto pad = runtime->ui_panel_output("draw_pad");
-                draw_.pad_ready = pad && std::any_of(pad->widgets.begin(), pad->widgets.end(), [](const auto& widget) {
-                    return widget.kind == "canvas" && widget.label == "digit_pad";
-                });
-            }
+            float pad[4];
+            draw_.pad_ready = runtime && runtime->stroke_frame("draw_pad") &&
+                              page.item_rect("ui:draw_pad:digit_pad", pad);
         }
         if (s.verb == "catalog") {
             // A live page can open before the first source publication.

@@ -603,7 +603,9 @@ struct CommandServer::Impl {
         const bool page = inv.name == "page.snapshot" && inv.args.contains("follow");
         auto result = session.queue().submit(std::move(inv)).get();
         if (page && result.deferred) return follow(fd, {}, &result);
-        return json_response(command_result_to_json(result));
+        Response response = json_response(command_result_to_json(result));
+        if (result.completed) response.headers.emplace_back("X-Caliper-Completed", std::to_string(result.completed));
+        return response;
     }
 
     Response follow(int fd, CommandInvocation inv, const CommandResult* page = nullptr) {

@@ -10,14 +10,14 @@
 //   mcp            reports the cwd, the MCP servers and the _meta of
 //                  session/new as JSON (_meta is null when there was none)
 //   caps           reports the clientCapabilities and clientInfo of initialize
-//   slow           streams a chunk every 20 ms for 4 s, honouring session/cancel
+//   slow           streams chunks until session/cancel
 //   probe          calls fs/read_text_file and terminal/create and reports the
 //                  error codes the client answered with
 //   withdraw       asks permission, then withdraws the request with
 //                  $/cancel_request and reports the outcome it got
 //   malformed      writes broken lines of many kinds, then carries on
 //   oversize [N]   writes one message of N bytes (default 9 MiB), then carries on
-//   stall          stays silent for 1.5 s, then ends the turn
+//   stall          stays silent until session/cancel, then ends the turn
 //   hang           never answers and ignores session/cancel
 //   freeze         like hang, and also ignores SIGTERM and the end of its input
 //   crash          sends one chunk and exits with code 3 in the middle of the turn
@@ -34,6 +34,7 @@
 
 #include <atomic>
 #include <chrono>
+#include <condition_variable>
 #include <csignal>
 #include <cstdio>
 #include <cstdlib>
@@ -57,7 +58,8 @@ std::mutex g_state_mutex;
 json g_init_params;
 json g_session_params;
 std::string g_session_id = "stub-session-1";
-std::atomic<bool> g_cancelled{false};
+std::condition_variable g_cancel;
+bool g_cancelled = false;  // under g_state_mutex
 std::atomic<bool> g_frozen{false};
 std::atomic<int> g_next_id{1000};
 std::map<int, std::promise<json>> g_waiting;
@@ -92,17 +94,17 @@ void chunk(const std::string& text, const char* kind = "agent_message_chunk") {
 void end_turn(const json& id, const std::string& reason = "end_turn") { respond(id, {{"stopReason", reason}}); }
 
 // Sends a request to the client and waits for its response (the whole
-// response object), or returns null after `timeout_ms`.
-json ask_client(const std::string& method, const json& params, int timeout_ms, std::atomic<int>* id_out = nullptr) {
+// response object). A withdrawal follows the request on the same stream.
+json ask_client(const std::string& method, const json& params, bool withdraw = false) {
     const int id = g_next_id++;
     std::future<json> f;
     {
         std::lock_guard<std::mutex> lock(g_state_mutex);
         f = g_waiting[id].get_future();
     }
-    if (id_out) *id_out = id;
     send({{"jsonrpc", "2.0"}, {"id", id}, {"method", method}, {"params", params}});
-    if (f.wait_for(std::chrono::milliseconds(timeout_ms)) != std::future_status::ready) return nullptr;
+    if (withdraw)
+        send({{"jsonrpc", "2.0"}, {"method", "$/cancel_request"}, {"params", {{"requestId", id}}}});
     return f.get();
 }
 
@@ -165,8 +167,7 @@ void run_turn(json id, std::string text) {
         tc["sessionUpdate"] = "tool_call";
         update(tc);
         json answer = ask_client("session/request_permission",
-                                 {{"sessionId", g_session_id}, {"toolCall", call}, {"options", permission_options()}},
-                                 60000);
+                                 {{"sessionId", g_session_id}, {"toolCall", call}, {"options", permission_options()}});
         const json outcome = answer.is_object() && answer.contains("result") ? answer["result"].value("outcome", json())
                                                                              : json();
         const std::string kind = outcome.is_object() ? outcome.value("outcome", std::string()) : std::string();
@@ -208,20 +209,18 @@ void run_turn(json id, std::string text) {
         chunk(report.dump());
         end_turn(id);
     } else if (word == "slow") {
-        for (int i = 0; i < 200; ++i) {
-            if (g_cancelled) {
-                chunk("Stopped.");
-                end_turn(id, "cancelled");
-                return;
-            }
+        // Simulate a 50-token/s stream for the harness timeout and stall watchdog.
+        for (int i = 0;; ++i) {
             chunk("tick " + std::to_string(i) + " ");
-            std::this_thread::sleep_for(std::chrono::milliseconds(20));
+            std::unique_lock<std::mutex> lock(g_state_mutex);
+            if (g_cancel.wait_for(lock, std::chrono::milliseconds(20), [] { return g_cancelled; })) break;
         }
-        end_turn(id);
+        chunk("Stopped.");
+        end_turn(id, "cancelled");
     } else if (word == "probe") {
         const std::string cwd = session_cwd();
-        json fs = ask_client("fs/read_text_file", {{"sessionId", g_session_id}, {"path", cwd + "/x.txt"}}, 5000);
-        json term = ask_client("terminal/create", {{"sessionId", g_session_id}, {"command", "ls"}}, 5000);
+        json fs = ask_client("fs/read_text_file", {{"sessionId", g_session_id}, {"path", cwd + "/x.txt"}});
+        json term = ask_client("terminal/create", {{"sessionId", g_session_id}, {"command", "ls"}});
         auto code_of = [](const json& r) {
             return r.is_object() && r.contains("error") ? r["error"].value("code", 0) : 0;
         };
@@ -229,19 +228,13 @@ void run_turn(json id, std::string text) {
         end_turn(id);
     } else if (word == "withdraw") {
         json call = edit_tool_call("call_2");
-        std::atomic<int> request_id{0};
-        std::thread asker([&] {
-            json answer = ask_client("session/request_permission",
-                                     {{"sessionId", g_session_id}, {"toolCall", call}, {"options", permission_options()}},
-                                     10000, &request_id);
-            const json outcome = answer.is_object() && answer.contains("result")
-                                     ? answer["result"].value("outcome", json())
-                                     : json();
-            chunk("withdrawn: " + (outcome.is_object() ? outcome.value("outcome", std::string("?")) : std::string("none")));
-        });
-        std::this_thread::sleep_for(std::chrono::milliseconds(200));
-        send({{"jsonrpc", "2.0"}, {"method", "$/cancel_request"}, {"params", {{"requestId", request_id.load()}}}});
-        asker.join();
+        json answer = ask_client("session/request_permission",
+                                 {{"sessionId", g_session_id}, {"toolCall", call}, {"options", permission_options()}},
+                                 true);
+        const json outcome = answer.is_object() && answer.contains("result")
+                                 ? answer["result"].value("outcome", json())
+                                 : json();
+        chunk("withdrawn: " + (outcome.is_object() ? outcome.value("outcome", std::string("?")) : std::string("none")));
         end_turn(id);
     } else if (word == "malformed") {
         write_raw("{not json");
@@ -265,16 +258,20 @@ void run_turn(json id, std::string text) {
         chunk("After.");
         end_turn(id);
     } else if (word == "stall") {
-        std::this_thread::sleep_for(std::chrono::milliseconds(1500));
+        {
+            std::unique_lock<std::mutex> lock(g_state_mutex);
+            g_cancel.wait(lock, [] { return g_cancelled; });
+        }
         chunk("Back.");
         end_turn(id);
     } else if (word == "hang") {
-        // Never answers.
+        chunk("Ready.");
     } else if (word == "freeze") {
 #ifndef _WIN32
         std::signal(SIGTERM, SIG_IGN);
 #endif
         g_frozen = true;
+        chunk("Ready.");
     } else if (word == "crash") {
         chunk("About to exit.");
         std::fflush(stdout);
@@ -319,6 +316,10 @@ int main(int argc, char** argv) {
                                {"mcpCapabilities", {{"http", false}, {"sse", false}}}}},
                              {"authMethods", json::array({{{"id", "stub-login"}, {"name", "Stub login"}}})},
                              {"agentInfo", {{"name", "caliper-acp-stub"}, {"title", "Caliper ACP stub agent"}, {"version", "1"}}}});
+            } else if (method == "authenticate") {
+                // A synchronous reply after the last turn also fences the event queue.
+                if (turn.joinable()) turn.join();
+                respond(id, json::object());
             } else if (method == "session/new") {
                 if (g_auth_required) {
                     respond_error(id, -32000, "Authentication required");
@@ -343,7 +344,9 @@ int main(int argc, char** argv) {
                     if (block.is_object() && block.value("type", "") == "text") text += block.value("text", "");
                 turn = std::thread(run_turn, id, text);
             } else if (method == "session/cancel") {
+                std::lock_guard<std::mutex> lock(g_state_mutex);
                 g_cancelled = true;
+                g_cancel.notify_all();
             } else if (is_request) {
                 respond_error(id, -32601, "Method not found: " + method);
             }
@@ -358,7 +361,7 @@ int main(int argc, char** argv) {
         }
     }
     // The end of the input: a frozen stub keeps running until it is killed.
-    while (g_frozen) std::this_thread::sleep_for(std::chrono::milliseconds(50));
+    if (g_frozen) std::promise<void>().get_future().wait();
     if (turn.joinable()) turn.detach();
     std::fflush(stdout);
     std::_Exit(0);

@@ -14,10 +14,33 @@ export interface ControlContext {
 }
 
 interface Waiting {
+  /** The value that the command sets (valueKey()). */
+  key: string | null;
   name: string;
   body: string;
   context: ControlContext;
-  answer(envelope: string): void;
+  answer(answer: CommandAnswer): void;
+}
+
+/** The answer of one command of the person. */
+export interface CommandAnswer {
+  /** The command's envelope as JSON text, or '' when the command did not reach the app. */
+  envelope: string;
+  /** The place of the command in the order of the completed commands, or 0. A page includes it when its `completed` is not smaller. */
+  completed: number;
+}
+
+const NO_ANSWER: CommandAnswer = { envelope: '', completed: 0 };
+
+/**
+ * The value that a command sets, or null for a command that does more than set a value. A cursor.set with other
+ * arguments sets another part of the cursor.
+ */
+function valueKey(name: string, body: string, context: ControlContext): string | null {
+  if (context.parameter_drag) return JSON.stringify([name, context.source_panel]);
+  if (name !== 'cursor.set' && name !== 'state.set') return null;
+  const args = JSON.parse(body) as Record<string, unknown>;
+  return JSON.stringify([name, context.source_panel, name === 'state.set' ? args.id : Object.keys(args).sort()]);
 }
 
 /** The answer of a request that the server refused before the command layer, in the form of a command's envelope. */
@@ -58,21 +81,18 @@ export class SessionConnection {
   }
 
   /**
-   * A command of the person's control. The answer is the command's envelope as JSON text, or '' when
-   * the command did not reach the app. Commands go one at a time, in the order of the person's input,
+   * A command of the person's control. Commands go one at a time, in the order of the person's input,
    * because two requests on separate connections can reach the app in either order: a drag value that
-   * came after the release would stay on the run. A drag value that waits behind another command gives
-   * way to a newer drag value of the same control, because only the last preview counts, and its own
-   * answer is ''.
+   * came after the release would stay on the run. A waiting value gives way to a newer one of the same
+   * parameter drag, cursor or state, because only the last value counts, and it gets no answer. It stays
+   * when a command that sets no such value came after it, because that command can read it.
    */
-  submit(name: string, body: string, context: ControlContext): Promise<string> {
+  submit(name: string, body: string, context: ControlContext): Promise<CommandAnswer> {
     return new Promise((answer) => {
-      if (context.parameter_drag) {
-        const older = this.waiting.findIndex((w) => w.context.parameter_drag && w.name === name &&
-          w.context.source_panel === context.source_panel);
-        if (older >= 0) this.waiting.splice(older, 1)[0].answer('');
-      }
-      this.waiting.push({ name, body, context, answer });
+      const key = valueKey(name, body, context);
+      const older = key === null ? -1 : this.waiting.findLastIndex((w) => w.key === key || w.key === null);
+      if (this.waiting[older]?.key === key) this.waiting.splice(older, 1)[0].answer(NO_ANSWER);
+      this.waiting.push({ key, name, body, context, answer });
       void this.pump();
     });
   }
@@ -83,7 +103,7 @@ export class SessionConnection {
     try {
       for (let next = this.waiting.shift(); next; next = this.waiting.shift()) {
         if (this.signal().aborted) {
-          next.answer('');
+          next.answer(NO_ANSWER);
           continue;
         }
         next.answer(await this.answer(next));
@@ -93,14 +113,17 @@ export class SessionConnection {
     }
   }
 
-  private async answer(command: Waiting): Promise<string> {
+  private async answer(command: Waiting): Promise<CommandAnswer> {
     try {
       const response = await this.post(command.name, command.body, command.context);
       const text = await response.text();
-      return response.ok ? text : refusalEnvelope(response.status, text);
+      return {
+        envelope: response.ok ? text : refusalEnvelope(response.status, text),
+        completed: Number(response.headers.get('X-Caliper-Completed') ?? 0),
+      };
     } catch {
       // No answer: the next read of page.snapshot shows the page offline.
-      return '';
+      return NO_ANSWER;
     }
   }
 }

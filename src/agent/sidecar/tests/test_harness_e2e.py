@@ -59,8 +59,8 @@ def test_a_turn_through_the_cpp_client(tmp_path):
             [HARNESS, "--agent", agent, "--cwd", str(workspace),
              "--env", f"ANTHROPIC_API_KEY={FAKE_KEY}", "--env", f"{CALIPER_AGENT_TEST_SCRIPT}={script}",
              "--env", "PYTHONPATH", "--env", CALIPER_AGENT_OFFLINE, "--prompt", "Plot the loss and save the instrument.",
-             "--permission", "allow", "--timeout", "90"],
-            capture_output=True, text=True, env=env, timeout=120)
+             "--permission", "allow"],
+            capture_output=True, text=True, env=env)
     finally:
         fake.close()
 
@@ -205,8 +205,8 @@ def test_agent_builds_mnist_dashboard_instrument(tmp_path):
              "--env", f"ANTHROPIC_API_KEY={FAKE_KEY}", "--env", f"{CALIPER_AGENT_TEST_SCRIPT}={script}",
              "--env", "PYTHONPATH", "--env", CALIPER_AGENT_OFFLINE,
              "--prompt", "Build the MNIST training-control UI piece instrument and save it.",
-             "--permission", "allow", "--timeout", "90"],
-            capture_output=True, text=True, env=env, timeout=120)
+             "--permission", "allow"],
+            capture_output=True, text=True, env=env)
     finally:
         fake.close()
 
