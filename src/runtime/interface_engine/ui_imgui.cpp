@@ -3461,8 +3461,8 @@ UiPanelDrawOutput UiPanelHost::draw(
             }
             out.source_gate = check_sources();
         }
-        if (impl_->active_scan.active() &&
-            staged_scan_stale(impl_->active_scan, make_dispatch_snapshot(input))) {
+        if (impl_->active_scan.active() && (!impl_->active_scan.reads(ui_cursor_step(*adjusted_input)) ||
+            staged_scan_stale(impl_->active_scan, make_dispatch_snapshot(input)))) {
             impl_->scan_writes.clear();
             impl_->active_scan.clear();
         }
@@ -3526,11 +3526,11 @@ UiPanelDrawOutput UiPanelHost::draw(
         backend.reset();
     };
     // A newly built caller input can change while the private frame is held.
-    const auto dispatch_snapshot =
+    const auto dispatch_snapshot = make_dispatch_snapshot(*active_input,
 #ifdef __EMSCRIPTEN__
-        browser ? make_dispatch_snapshot(*active_input, frame.display_states) :
+        browser ? frame.display_states :
 #endif
-        current_snapshot;
+        input.states);
     auto finish_piece_frame = [&](UiPieceReplay* replay = nullptr) {
         const bool visible = frame.finish(parent.imgui, replay);
         parent.restore();
@@ -3700,11 +3700,9 @@ UiPanelDrawOutput UiPanelHost::draw(
     }
 
     if (res.scan) {
-        // The stages of a scan read one step.
-        const bool stale = resuming && (frame.source_step != source_step ||
-            scan_stage_stale(dispatch_snapshot, current_snapshot,
+        const bool stale = resuming && scan_stage_stale(dispatch_snapshot, current_snapshot,
                 impl_->active_scan.active() ? &impl_->active_scan : nullptr,
-                res.state_reads, res.param_reads, res.key_space_reads, res.state_writes));
+                res.state_reads, res.param_reads, res.key_space_reads, res.state_writes);
         if (stale) {
             impl_->scan_writes.clear();
             impl_->active_scan.clear();

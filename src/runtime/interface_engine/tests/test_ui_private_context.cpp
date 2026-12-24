@@ -3826,6 +3826,61 @@ end }
     }
 }
 
+TEST_CASE("ui_piece: the stages of a scan read one step when the data arrives between them") {
+    using namespace caliper_ui;
+    for (const auto mode : {UiPanelHost::Mode::Synchronous, UiPanelHost::Mode::Live}) {
+        CAPTURE(mode == UiPanelHost::Mode::Live);
+        PanelSurface surface;
+        UiPanelHost host{mode};
+        UiFrameLimits limits;
+        limits.quality_frame_ms = 0;
+        host.set_piece("scan_steps", "scan_steps", R"luau(
+return { draw = function(_ctx: UiContext)
+    if not state.get("active") then
+        ui.text("Idle")
+        return
+    end
+    local first = state.get("first") :: number?
+    if not first then
+        state.set("first", cursor.get().step)
+        ui.scan_progress(1, 2)
+        return
+    end
+    state.set("steps", tostring(first) .. " " .. tostring(cursor.get().step))
+    ui.text("Done")
+end }
+)luau", limits);
+        UiFrameInput input;
+        input.panel_id = "scan_steps_panel";
+        input.run = "run_a";
+        input.states = {{"active", false}};
+        const auto draw = [&] {
+            surface.begin({3, 3}, false);
+            ++input.frame;
+            auto out = host.draw({12, 12}, {300, 250}, input, {});
+            surface.end();
+            REQUIRE_MESSAGE(out.error.ok(), out.error.message);
+            return out;
+        };
+        input.cursor.live = false;
+        input.cursor.step = 5;
+        draw_live_until(draw, [&](const auto& frame) {
+            return frame.published || mode == UiPanelHost::Mode::Synchronous;
+        });
+        // The page asks for step 6. The first stage still reads the data of step 5.
+        input.states["active"] = true;
+        input.page_cursor = input.cursor;
+        input.page_cursor->step = 6;
+        REQUIRE(draw().state_writes.empty());
+        draw_live_until([&] { return host.busy(); }, [](bool busy) { return !busy; });
+        input.cursor.step = 6;
+        input.page_cursor.reset();
+        const auto done = draw_live_until(draw, [](const auto& frame) { return wrote(frame, "steps"); });
+        for (const auto& write : done.state_writes)
+            if (write.id == "steps") CHECK(write.value == "6 6");
+    }
+}
+
 TEST_CASE("ui_piece: live mask rollback covers clear-all drops and GPU region gestures (F2, F3)") {
     using namespace caliper_ui;
     PanelSurface surface;

@@ -361,7 +361,7 @@ void UiLivePanel::dispatch(const UiPieceContextScope& parent, const ImGuiViewpor
     job.output.retried_after_gc = retry_;
     if (input.width <= 0) input.width = max.x - min.x;
     if (input.height <= 0) input.height = max.y - min.y;
-    if (scan_.active() && staged_scan_stale(scan_, make_dispatch_snapshot(input)))
+    if (scan_.active() && (!scan_.reads(cursor_step(input)) || staged_scan_stale(scan_, make_dispatch_snapshot(input))))
         scan_.clear();
     job.display_states = input.states;
     for (const auto& [key, value] : scan_.writes.items()) input.states[key] = value;
