@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import os
-import subprocess
 
 import pytest
 
@@ -27,9 +26,7 @@ class ListedApp(AppLog):
         user = folder / "user"
         user.mkdir()
         env = {**os.environ, CALIPER_USER_INSTRUMENTS_DIR: str(user), CALIPER_AUTOATTACH: str(os.getpid())}
-        self.p = subprocess.Popen([EXE, "--hidden", *api_args(folder / "api-token")], env=env,
-                                  stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
-        self.read_output()
+        self.start(None, env, *api_args(folder / "api-token"))
 
     def close(self):
         self.p.terminate()
