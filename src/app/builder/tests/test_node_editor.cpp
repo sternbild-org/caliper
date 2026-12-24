@@ -4217,3 +4217,42 @@ TEST_CASE("node_editor: Sugiyama determinism, non-overlap across full corpus, an
         check_visible("graph:node:state:selected_digit");
     }
 }
+
+TEST_CASE("builder-draft-reply") {
+    struct Deferred : ReadOnlyMemoryPort {
+        using ReadOnlyMemoryPort::ReadOnlyMemoryPort;
+        std::vector<cb::CommandInvocation> sent;
+        std::promise<cb::CommandResult> reply;
+        std::future<cb::CommandResult> submit_edits(std::vector<cb::CommandInvocation> edits) override {
+            sent = std::move(edits);
+            reply = {};
+            return reply.get_future();
+        }
+    };
+    const auto initial = blueprint::parse_toml("caliper_blueprint = 4\n");
+    REQUIRE(initial.ok());
+    auto port = std::make_unique<Deferred>(initial.blueprint);
+    auto& pending = *port;
+    BuilderPane pane(std::move(port));
+    auto titled = initial.blueprint;
+    titled.instrument.title = "First";
+    const auto first = blueprint::to_toml(titled);
+    titled.instrument.title = "Second";
+    const auto second = blueprint::to_toml(titled);
+
+    REQUIRE(pane.set_draft(first));
+    REQUIRE(pending.sent.size() == 1);
+    REQUIRE(pending.sent.front().args.at("text") == first);
+    REQUIRE_FALSE(pane.set_draft(second));
+    REQUIRE(pane.error().code == "command.busy");
+    REQUIRE(pane.diagnostics().empty());
+    REQUIRE(pane.text() == second);
+    const auto applied = blueprint::parse_toml(pending.sent.front().args.at("text").get<std::string>());
+    REQUIRE(applied.ok());
+    pending.set_blueprint(applied.blueprint, "test");
+    pending.reply.set_value(cb::CommandResult::success({}, json::object()));
+    pane.update();
+    REQUIRE(pane.open_blueprint()->text == first);
+    CHECK(pane.text().find("Second") != std::string::npos);
+    CHECK_FALSE(pane.text() == first);
+}

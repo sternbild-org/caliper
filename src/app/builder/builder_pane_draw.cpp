@@ -2100,7 +2100,7 @@ void BuilderPane::draw_text_strip(const BlueprintRect& rect) {
         const ImRect head(v2(rect.x, rect.y), v2(rect.right(), rect.y + d.m.header));
         std::string sub;
         if (open_) sub = open_->path.value_or("unsaved");
-        if (editing_ && draft_pending_)
+        if (editing_ && !diagnostics_.empty())
             sub = std::to_string(diagnostics_.size()) + (diagnostics_.size() == 1 ? " error" : " errors");
         header_strip(L, dl, head, "Blueprint text", sub);
         {

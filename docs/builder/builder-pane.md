@@ -130,7 +130,11 @@ With nothing focused, Properties shows the blueprint's title, description, Lock 
 
 ## Blueprint Text
 
-Click **Text** to show the blueprint TOML beneath the canvas. Click **Edit** to edit it. Click **Done** or press Esc to leave the editor. An edit applies as soon as the text is a valid blueprint, and the panels follow. While the text is not valid, each error's line is marked with its code and the message is in the line's tooltip. The panels keep the last valid blueprint, and other changes wait until you fix the text or leave the editor. A change made on the canvas or in Properties shows in the text at once, and the strip scrolls to the changed line.
+Click **Text** to show the blueprint TOML beneath the canvas. Click **Edit** to edit it. Click **Done** or press Esc to leave the editor.
+
+The editor submits valid text to the session. If the editor still waits for a reply to an earlier edit, the new draft stays in the editor. The reply updates the open blueprint and leaves the new draft intact.
+
+For invalid text, the editor marks each line that has an error. The mark shows the error code and the tooltip gives the message. The panels keep the last valid blueprint. Other changes wait until you correct the text or leave the editor. The text strip shows changes from the canvas or Properties and scrolls to the changed line.
 
 ## Browser Preview
 
