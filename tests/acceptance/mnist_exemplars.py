@@ -76,27 +76,37 @@ def check_morph_scores(s: Session, ws: Path, paused_step: int) -> None:
         # These 32 rows hold the chart in the paused 1280 by 800 capture.
         return pixels[685:717, columns]
 
-    def capture(name, alpha, target_right=right):
-        pixels = capture_pixels(name)
-        # Sample the 28 texel centers measured in the paused app capture.
-        centers = (np.arange(28) + .5) * 86 / 28
-        digit = pixels[(190 + centers).astype(int)[:, None], (538 + centers).astype(int), 0]
-        # Two 8-bit levels cover greyscale quantization and raster rounding.
-        np.testing.assert_allclose(digit, ((1 - alpha) * left + alpha * target_right) * 255, atol=2, rtol=0)
-        return chart_pixels(pixels)
-
-    def check_bars(bars, expected):
+    def bars_show(bars, expected) -> bool:
         background = bars[1, expected.argmin()]
         fill = np.any(bars != background, axis=2)
         # The first and last rows have partial pixel coverage.
         fill[[0, -1]] = False
-        np.testing.assert_allclose(fill.sum(axis=0), expected * len(bars), atol=2, rtol=0)
-        return fill
+        return np.allclose(fill.sum(axis=0), expected * len(bars), atol=2, rtol=0)
+
+    def capture(name, alpha, target_right=right, scores=None):
+        """The chart of the first frame that draws the digit, and with `scores` also their bars.
+
+        A piece draws a new state or a new reply after the commands show it.
+        """
+        seen = {}
+
+        def drawn():
+            pixels = capture_pixels(name)
+            # Sample the 28 texel centers measured in the paused app capture.
+            centers = (np.arange(28) + .5) * 86 / 28
+            digit = pixels[(190 + centers).astype(int)[:, None], (538 + centers).astype(int), 0]
+            error = np.abs(digit - ((1 - alpha) * left + alpha * target_right) * 255).max()
+            seen["largest difference of the digit"] = float(error)
+            chart = chart_pixels(pixels)
+            seen["bars show the scores"] = scores is None or bars_show(chart, scores)
+            # Two 8-bit levels cover greyscale quantization and raster rounding.
+            return (chart,) if error <= 2 and seen["bars show the scores"] else None
+
+        return s.until(f"{name} shows its digit and its scores", drawn, seen=seen)[0]
 
     alpha = state["morph_alpha"]
     _, scores = s.until("Decision Boundary initial scores", lambda: matching_scores(alpha))
-    previous_bars = capture("decision-boundary-initial", alpha)
-    check_bars(previous_bars, scores)
+    previous_bars = capture("decision-boundary-initial", alpha, scores=scores)
 
     for name in ("rail", "plot"):
         previous_alpha = alpha
@@ -114,8 +124,7 @@ def check_morph_scores(s: Session, ws: Path, paused_step: int) -> None:
             os.kill(pid, signal.SIGCONT)
         reply_step, scores = s.until(f"Decision Boundary {name} scores", lambda: matching_scores(alpha))
         assert reply_step == paused_step
-        previous_bars = capture(f"decision-boundary-{name}-settled", alpha)
-        fill = check_bars(previous_bars, scores)
+        previous_bars = capture(f"decision-boundary-{name}-settled", alpha, scores=scores)
 
     next_slot_b = (state["digit_b"] + 1) % 80
     new_right = atlas[next_slot_b // 8, :, next_slot_b % 8, :]
@@ -125,10 +134,9 @@ def check_morph_scores(s: Session, ws: Path, paused_step: int) -> None:
             ["ps", "-o", "state=", "-p", str(pid)], text=True).strip().startswith("T"))
         s.call("state_set", {"id": "digit_b", "value": next_slot_b})
         s.until("Decision Boundary pair state update", lambda: panel()["states"].get("digit_b") == next_slot_b)
-        s.pace(2)
+        bars = capture("decision-boundary-pair-pending", alpha, new_right)
         assert matching_scores(alpha, new_right) is None
         assert panel()["states"].get("flip_alpha", -1.0) >= -0.25
-        bars = capture("decision-boundary-pair-pending", alpha, new_right)
         # Recompute without blanking: the blended input updates to the new target digit while the
         # previous complete probability bars and flip result remain on screen until the new sweep finishes.
         np.testing.assert_array_equal(bars, previous_bars)
@@ -136,8 +144,7 @@ def check_morph_scores(s: Session, ws: Path, paused_step: int) -> None:
         os.kill(pid, signal.SIGCONT)
     reply_step, pair_scores = s.until("Decision Boundary new pair scores", lambda: matching_scores(alpha, new_right))
     assert reply_step == paused_step
-    settled_pair_bars = capture("decision-boundary-pair-settled", alpha, new_right)
-    check_bars(settled_pair_bars, pair_scores)
+    capture("decision-boundary-pair-settled", alpha, new_right, pair_scores)
     # Restore digit_b so subsequent checks see the configured default pair.
     s.call("state_set", {"id": "digit_b", "value": state["digit_b"]})
     s.until("Decision Boundary restored pair scores", lambda: matching_scores(alpha, right))
@@ -170,7 +177,12 @@ def check_probe_recompute(s: Session, ws: Path, name: str, panel: str, scan_comp
         map_box = (0.35, 0.39, 0.58, 0.70)
         bar_box = (0.31, 0.24, 0.64, 0.39)
 
-    s.pace(2)
+    def states() -> dict:
+        return s.call("panel_data", {"panel": panel})["data"]["states"]
+
+    # The piece writes these values in the draw that shows their map, thus a later capture has the map.
+    if name == "spatial_robustness":
+        s.until("complete Spatial Robustness map", lambda: (d := states())["sr_land_done"] == d["sr_land_total"])
     before = capture_rgb(f"{name}-recompute-before")
     before_map = crop(before, map_box)
     assert np.unique(before_map.reshape(-1, 3), axis=0).shape[0] > 1, f"{name} initial map capture is blank"
@@ -182,39 +194,35 @@ def check_probe_recompute(s: Session, ws: Path, name: str, panel: str, scan_comp
         s.call("state_set", {"id": "probe_digit", "value": 511})
         if name == "spatial_robustness":
             s.until("Spatial Robustness pending digit change", lambda: (
-                (d := s.call("panel_data", {"panel": panel})["data"]["states"]).get("probe_digit") == 511
-                and d.get("sr_land_done") == 0
-            ))
-            s.pace(3)
-            states = s.call("panel_data", {"panel": panel})["data"]["states"]
-            assert states.get("sr_digit") == 0 and states.get("sr_wrong", -1) >= 0
-            assert all(states.get(f"sr_score_{c}", -1.0) >= 0.0 for c in range(10))
+                (d := states()).get("probe_digit") == 511 and d.get("sr_land_done") == 0))
         else:
             s.until("Digit Occlusion pending digit change", lambda: (
-                (d := s.call("panel_data", {"panel": panel})["data"]["states"]).get("probe_digit") == 511
-                and d.get("completed") == 0
-            ))
-            s.pace(3)
-            states = s.call("panel_data", {"panel": panel})["data"]["states"]
-            assert states.get("retained") is True and states.get("score_step", -1) >= 0
-            assert all(states.get(f"score_{c}", -1.0) >= 0.0 for c in range(10))
+                (d := states()).get("probe_digit") == 511 and d.get("completed") == 0))
 
-        pending = capture_rgb(f"{name}-recompute-pending")
-        assert not np.array_equal(crop(pending, left_box), crop(before, left_box)), (
-            f"{name} input digit preview did not update to digit 511"
-        )
+        drawn = {}
+
+        def pending_drawn():
+            shot = capture_rgb(f"{name}-recompute-pending")
+            for part, box in (("digit preview", left_box), ("progress indicator", bar_box)):
+                drawn[part] = not np.array_equal(crop(shot, box), crop(before, box))
+            return (shot,) if all(drawn.values()) else None
+
+        pending, = s.until(f"{name} shows digit 511 and its progress", pending_drawn, seen=drawn)
         np.testing.assert_array_equal(
             crop(pending, map_box), before_map,
             err_msg=f"{name} map blanked or changed partially before recompute completed",
         )
-        assert not np.array_equal(crop(pending, bar_box), crop(before, bar_box)), (
-            f"{name} did not show a recompute progress indicator above the retained map"
-        )
+        kept = states()
+        if name == "spatial_robustness":
+            assert kept.get("sr_digit") == 0 and kept.get("sr_wrong", -1) >= 0
+            assert all(kept.get(f"sr_score_{c}", -1.0) >= 0.0 for c in range(10))
+        else:
+            assert kept.get("retained") is True and kept.get("score_step", -1) >= 0
+            assert all(kept.get(f"score_{c}", -1.0) >= 0.0 for c in range(10))
     finally:
         os.kill(pid, signal.SIGCONT)
 
     s.until("last probe digit", lambda: scan_complete(511))
-    s.pace(2)
     settled = capture_rgb(f"{name}-recompute-settled")
     assert not np.array_equal(crop(settled, map_box), before_map), (
         f"{name} did not replace digit 0 map with digit 511 map after recompute completed"
@@ -395,7 +403,7 @@ def drive(s: Session, data_dir: Path, ws: Path, pids: set[int]) -> dict:
                 (s.capture_dir / f"fix-pr9-{name}{suffix}-check.json").write_text(json.dumps(check, indent=2))
             if name == "class_separation":
                 s.call("cursor_set", {"live": True})
-                s.pace(1)
+                s.until("each panel shows its newest data", lambda: not s.call("capture_frame")["unsettled"])
             elif name in ("digit_occlusion", "spatial_robustness"):
                 s.until("probe scores after replay", lambda: scan_complete(511))
             capture = s.capture(f"fix-pr9-{name}")

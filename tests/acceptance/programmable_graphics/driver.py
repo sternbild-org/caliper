@@ -229,7 +229,8 @@ class Run:
             self.step_n(run, burst)
             st2 = self.status("digit_bars") or {}
             if int(st2.get("last_step") or 0) >= ready:
-                self.c.pace(0.5)
+                self.c.until(f"digit_bars keeps its metrics of step {ready}",
+                             lambda: (self.metrics()[0].get("step") or 0) >= ready)
                 return self.run_step(run)
         raise Fail(f"digit_bars did not run past step {ready}: {self.status('digit_bars')}")
 
@@ -431,9 +432,15 @@ def steps(r):
     c.until("the run paused", lambda: (c.runs().get(c.run) or {}).get("state") == "paused", trains=True)
     _, cur_els, cur_accs = r.metrics()
     best = max(range(10), key=lambda i: cur_accs[i])
-    r.call("state_set", {"id": "digit", "value": (best + 1) % 10})
-    c.pace(0.5)
-    cap("pick-before")
+    shown = {s["id"]: s["value"] for s in r.call("state_get", {})["states"]}.get("digit")
+
+    def matrix_changed(before, after):
+        cap(after)
+        return _differs(c, before, after, 1000)
+
+    cap("pick-start")
+    r.call("state_set", {"id": "digit", "value": next(d for d in range(10) if d not in (best, shown))})
+    c.until("the confusion matrix shows another digit", lambda: matrix_changed("pick-start", "pick-before"))
     picked_resp = r.call("selection_set", {"panel": "digits", "program": "digit_bars", "item": best})
     fields = picked_resp["fields"]
     ev = c.event("the pick event", {"kind": "pick", "program": "digit_bars"})
@@ -447,10 +454,7 @@ def steps(r):
     state = {s["id"]: s["value"] for s in r.call("state_get", {})["states"]}
     if state.get("digit") != best:
         raise Fail(f"the state digit is {state.get('digit')}, not {best}")
-    def matrix_changed():
-        cap("pick-after")
-        return _differs(c, "pick-before", "pick-after", 1000)
-    c.until("the confusion matrix follows the pick", matrix_changed)
+    c.until("the confusion matrix follows the pick", lambda: matrix_changed("pick-before", "pick-after"))
     r.result["pick"] = {"item": best, "digit": best, "accuracy": round(cur_accs[best], 4)}
     cap("digits-parent")
 

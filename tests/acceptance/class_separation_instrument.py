@@ -352,6 +352,11 @@ def check_ui_panel_ready(s: AgentSession, panel_id: str, expected_digit: int | N
     return ui_piece
 
 
+def page_png(s: AgentSession) -> bytes:
+    reply = s.call_raw("capture_frame", {})
+    return base64.b64decode(next(item for item in reply["content"] if item["type"] == "image")["data"])
+
+
 def check_probe_history(s: AgentSession, data_dir: Path, frame_log: Path, *,
                         finished_step: int | None = None, first_step: int = 0) -> list[int]:
     import torch
@@ -713,10 +718,12 @@ def drive(args) -> dict:
             check_ui_panel_ready(s, pid)
 
         # 5. Select digit 259 via state.set and verify both panels observe it with zero errors.
-        s.call("state_set", {"id": "selected_digit", "value": 63})
-        s.pace(0.2)
-        s.call("state_set", {"id": "selected_digit", "value": 259})
-        s.pace(0.35)
+        # The run is paused, thus only the new selection changes the page.
+        png_bytes = page_png(s)
+        for digit in (63, 259):
+            s.call("state_set", {"id": "selected_digit", "value": digit})
+            png_bytes = s.until(f"the page draws digit {digit}",
+                                lambda old=png_bytes: (new := page_png(s)) != old and new)
         st_map = {
             st["id"]: st.get("value")
             for st in (s.call("state_get", {"ids": ["selected_digit", "projection_space"]}).get("states") or [])
@@ -754,18 +761,7 @@ def drive(args) -> dict:
             if pstate == "refused" or prog.get("error") is not None:
                 raise Fail(f"UI program failed: {prog}")
 
-        # 7. Capture frame via MCP and verify non-blank RGBA PNG pixels.
-        cap_raw = s.call_raw("capture_frame", {})
-        cap_sc = cap_raw.get("structuredContent") or {}
-        png_b64 = cap_sc.get("png_base64") or ""
-        if not png_b64:
-            for item in cap_raw.get("content") or []:
-                if isinstance(item, dict) and item.get("type") == "image" and item.get("data"):
-                    png_b64 = str(item["data"])
-                    break
-        if not png_b64:
-            raise Fail(f"capture_frame returned empty image payload: {cap_sc}")
-        png_bytes = base64.b64decode(png_b64)
+        # 7. Verify non-blank RGBA PNG pixels.
         w, h, ctype, distinct = inspect_png_rgba(png_bytes)
         if w < 1280 or h < 720 or distinct < 16:
             raise Fail(f"captured frame looks blank or undersized: {w}x{h}, ctype={ctype}, distinct={distinct}")
