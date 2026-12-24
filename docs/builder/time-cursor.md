@@ -93,7 +93,7 @@ The cursor is the built-in state `cursor`. A reference reads its fields. Only th
 | `playing` | Boolean | Whether the cursor moves toward the newest step |
 | `speed` | Number | The steps for each second of play, from 0.1 to 1,000 |
 
-The cursor starts live, and it moves to each new step. During playback it moves through the available range. It becomes live at the newest step. A held cursor stays at its step. Step back and step forward move between available steps. A request outside the range goes to the nearest available step. The result gives the applied step.
+The cursor starts live, and it moves to each new step. During playback it moves through the available range. When windows show different instruments, the play starts at the earliest step that one of them shows. An instrument whose steps start later shows its first one until the play comes to it. It becomes live at the newest step. A held cursor stays at its step. Step back and step forward move between available steps. A request outside the range goes to the nearest available step. The result gives the applied step.
 
 All instruments share one cursor, and each instrument reads it within the steps that it keeps. If an instrument does not keep the held step, it shows its first available step. If a required source has no sample, the instrument shows the newest step. Neither case moves the cursor for the other instruments. Thus the held step returns when the first instrument opens again. Step back and step forward start at the step that the window shows.
 

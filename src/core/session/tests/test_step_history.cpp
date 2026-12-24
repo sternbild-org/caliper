@@ -641,7 +641,7 @@ transform = [{ op = "window", steps = 8 }]
     CHECK(a.step_cursor(-3).step == 5);
     CHECK(b.cursor().step == 7);
 
-    // Play starts at the step of the app window.
+    // Play moves from the earliest step that an instrument shows. The app window shows b from step 7 on.
     want = a.cursor();
     want.playing = true;
     want.speed = 1;
@@ -649,7 +649,12 @@ transform = [{ op = "window", steps = 8 }]
     h.tick(1);
     CHECK(h.cursor().step == 6);
     h.show({{"b", shallow, {}}, {"a", deep, {}}});
+    CHECK(h.cursor().step == 7);
     h.tick(1);
+    CHECK(a.cursor().step == 7);
+    CHECK(h.cursor().step == 7);
+    h.tick(1);
+    CHECK(a.cursor().step == 8);
     CHECK(h.cursor().step == 8);
     CHECK(h.cursor().playing);
 }

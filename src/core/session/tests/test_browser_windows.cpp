@@ -360,6 +360,34 @@ TEST_CASE("browser window: the cursor moves over the steps of the named instrume
     CHECK(frame->page_of("loss").frame->cursor.step == 1);
 }
 
+TEST_CASE("browser window: the play moves over the steps of the instrument that has the earliest one") {
+    Browser b("browser-window-play");
+    for (std::int64_t step = 4; step <= 10; ++step) b.s->history().append_view("live:loss", step, one_value(1));
+    for (std::int64_t step : {8, 10}) b.s->history().append_view("live:scores", step, one_value(1));
+    b.save("late", instrument("Late", "live:late", 0.5));
+    b.save("text", "caliper_blueprint = 4\n[instrument]\ntitle = \"Text\"\n");
+    b.s->history().append_view("live:late", 9, one_value(1));
+
+    // The app window shows an instrument that starts later, or one without a source.
+    std::string open;
+    SUBCASE("a later start") { open = "late"; }
+    SUBCASE("no source") { open = "text"; }
+    b.open(open);
+    b.read({{"window", "w1"}, {"instrument", "loss"}});
+    ok(*b.s, "cursor.set", {{"step", 4}, {"playing", true}, {"speed", 1}, {"instrument", "loss"}});
+    const auto at = [&](const std::string& id) { return b.s->publish_frame()->page_of(id).frame->cursor.step; };
+    REQUIRE(at("loss") == 4);
+    b.s->publish_frame(1.0);
+    CHECK(at("loss") == 5);
+    b.s->publish_frame(2.0);
+    CHECK(at("loss") == 7);
+    CHECK(b.s->publish_frame()->page_of("loss").frame->cursor.playing);
+    // The play ends at the latest step.
+    b.s->publish_frame(3.0);
+    CHECK(at("loss") == 10);
+    CHECK(b.s->publish_frame()->page_of("loss").frame->cursor.live);
+}
+
 TEST_CASE("browser window: an evaluation reads the sources of the named instrument") {
     Browser b("browser-window-eval");
     EvalRun run;

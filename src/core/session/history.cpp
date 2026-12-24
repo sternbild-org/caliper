@@ -1971,10 +1971,15 @@ CursorState StepHistory::step_cursor(std::int64_t count) {
 void StepHistory::tick(double seconds) {
     std::lock_guard<std::mutex> lock(impl_->mutex);
     impl_->refresh_cursor_scope();
-    // Play moves the wanted step from the one that the app window shows.
-    const CursorState shown = impl_->cursor_of(impl_->parts.front());
-    if (!shown.playing) return;
-    impl_->cursor = shown;
+    // The windows share one cursor. An instrument whose steps start later shows its first one until the play is
+    // there, thus the play moves from the earliest step that an instrument shows.
+    std::optional<CursorState> earliest;
+    for (const Impl::Part& part : impl_->parts) {
+        const CursorState shown = impl_->cursor_of(part);
+        if (shown.playing && (!earliest || shown.step < earliest->step)) earliest = shown;
+    }
+    if (!earliest) return;
+    impl_->cursor = *earliest;
     cursor_tick(seconds, &impl_->cursor, &impl_->play);
 }
 
