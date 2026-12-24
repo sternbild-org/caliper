@@ -1675,11 +1675,12 @@ BlueprintPanelBands blueprint_panel_bands(const ImRect& rect, const BlueprintLoo
 }
 
 
+// The name of the panel at the left of its strip. `keep` is the width that the name leaves free at the right.
 float draw_panel_title(ImDrawList* dl, const ImRect& strip, const BlueprintLook& L, const std::string& title,
-                       bool preview = false) {
+                       bool preview = false, float keep = 0.0f) {
     const float s = L.text_scale, pad = std::round(8.0f * s);
     const float tag_w = preview ? preview_tag_width(L) + std::round(12.0f * s) : 0.0f;
-    const float avail = strip.GetWidth() - 2.0f * pad - tag_w;
+    const float avail = strip.GetWidth() - 2.0f * pad - tag_w - keep;
     const std::string visible = fit_text(L.ui, L.ui_size, title, avail);
     const ImVec2 ts = text_size(L.ui, L.ui_size, visible);
     if (!visible.empty())
@@ -1694,45 +1695,51 @@ float draw_panel_title(ImDrawList* dl, const ImRect& strip, const BlueprintLook&
     return end;
 }
 
+// The width of the step in a title, 0 for a title with no step, and null when `room` cannot show the whole step. A cut
+// step states another step ("step 4..." for step 400), thus a title shows its step whole or not at all.
+std::optional<float> whole_step_width(const BlueprintLook& L,
+                                      const std::optional<caliper_alive::PanelHeaderFreshness>& fresh, float room) {
+    if (!fresh || fresh->step_text.empty()) return 0.0f;
+    const float width = text_size(L.mono, L.mono_size, fresh->step_text).x;
+    return width <= room ? std::optional(width) : std::nullopt;
+}
+
+// The right part of a title: the step of the shown data, then the age of a late source and the info of the panel, which
+// give way before the step does. The caller has room for the step (whole_step_width).
 void draw_panel_header_info(ImDrawList* dl, const ImRect& rect, const BlueprintLook& L, std::string_view raw_info,
                             const std::optional<caliper_alive::PanelHeaderFreshness>& fresh) {
-    const float hh = rect.GetHeight();
-    const std::string clean_info = caliper_alive::sanitize_view_header_info(raw_info);
-    const float avail_w = rect.GetWidth();
-    if (fresh && !fresh->step_text.empty() && avail_w > 0.0f) {
-        std::string tail;
-        if (fresh->is_behind && !fresh->age_text.empty()) tail += " \xC2\xB7 " + fresh->age_text;
-        if (!clean_info.empty()) tail += " \xC2\xB7 " + clean_info;
-        const ImVec2 step_sz = text_size(L.mono, L.mono_size, fresh->step_text);
-        const ImU32 step_col = fresh->is_behind ? sternbild::col::primary_action : L.faint;
-        if (step_sz.x <= avail_w) {
-            const std::string fit_tail =
-                tail.empty() ? std::string() : fit_text(L.mono, L.mono_size, tail, avail_w - step_sz.x);
-            const ImVec2 tail_sz =
-                fit_tail.empty() ? ImVec2(0.0f, 0.0f) : text_size(L.mono, L.mono_size, fit_tail);
-            const float draw_x = rect.Max.x - (step_sz.x + tail_sz.x);
-            text_at(dl, L.mono, L.mono_size, ImVec2(draw_x, rect.Min.y + (hh - step_sz.y) * 0.5f),
-                    step_col, fresh->step_text);
-            if (!fit_tail.empty()) {
-                text_at(dl, L.mono, L.mono_size,
-                        ImVec2(draw_x + step_sz.x, rect.Min.y + (hh - tail_sz.y) * 0.5f), L.faint, fit_tail);
-            }
-        } else {
-            const std::string fit_step = fit_text(L.mono, L.mono_size, fresh->step_text, avail_w);
-            if (!fit_step.empty()) {
-                const ImVec2 is = text_size(L.mono, L.mono_size, fit_step);
-                text_at(dl, L.mono, L.mono_size, ImVec2(rect.Max.x - is.x, rect.Min.y + (hh - is.y) * 0.5f),
-                        step_col, fit_step);
-            }
-        }
-    } else if (!clean_info.empty()) {
-        const std::string info = fit_text(L.mono, L.mono_size, clean_info, avail_w);
-        if (!info.empty()) {
-            const ImVec2 is = text_size(L.mono, L.mono_size, info);
-            text_at(dl, L.mono, L.mono_size, ImVec2(rect.Max.x - is.x, rect.Min.y + (hh - is.y) * 0.5f),
-                    L.faint, info);
-        }
-    }
+    const auto put = [&](float x, ImU32 color, const std::string& text) {
+        const float height = text_size(L.mono, L.mono_size, text).y;
+        text_at(dl, L.mono, L.mono_size, ImVec2(x, rect.Min.y + (rect.GetHeight() - height) * 0.5f), color, text);
+    };
+    const auto width = [&](const std::string& text) { return text_size(L.mono, L.mono_size, text).x; };
+    const std::string separator = " \xC2\xB7 ";
+    const std::string step = fresh ? fresh->step_text : std::string();
+    std::string tail = caliper_alive::sanitize_view_header_info(raw_info);
+    if (!step.empty() && fresh->is_behind && !fresh->age_text.empty())
+        tail = fresh->age_text + (tail.empty() ? "" : separator + tail);
+    // The separator stays whole, because an ellipsis at the step would read as a cut step.
+    const float taken = step.empty() ? 0.0f : width(step) + width(separator);
+    tail = fit_text(L.mono, L.mono_size, tail, rect.GetWidth() - taken);
+    if (!step.empty() && !tail.empty()) tail = separator + tail;
+    const float tail_x = rect.Max.x - (tail.empty() ? 0.0f : width(tail));
+    if (!step.empty())
+        put(tail_x - width(step), fresh->is_behind ? sternbild::col::primary_action : L.faint, step);
+    if (!tail.empty()) put(tail_x, L.faint, tail);
+}
+
+// A title strip: the name at the left and the step with its text at the right. When they do not fit, the text after the
+// step gives way first, then the name, and then the step goes.
+void draw_title_strip(ImDrawList* dl, const ImRect& strip, const BlueprintLook& L, const std::string& title,
+                      std::string_view info, const std::optional<caliper_alive::PanelHeaderFreshness>& fresh,
+                      bool preview = false) {
+    const float pad = std::round(8.0f * L.text_scale), gap = 14.0f * L.text_scale;
+    const auto step = whole_step_width(L, fresh, strip.GetWidth() - 2.0f * pad);
+    const float end = draw_panel_title(dl, strip, L, title, preview, step.value_or(0.0f) > 0.0f ? *step + gap : 0.0f);
+    if (!step) return;
+    const float right = strip.Max.x - pad;
+    draw_panel_header_info(dl, ImRect(ImVec2(std::min(end + gap, right - *step), strip.Min.y), ImVec2(right, strip.Max.y)),
+                           L, info, fresh);
 }
 
 std::optional<std::int64_t> displayed_ui_step(const caliper_ui::UiPanelDrawOutput* output) {
@@ -1759,9 +1766,7 @@ void draw_ui_panel_header(ImDrawList* dl, const ImRect& strip, const BlueprintLo
         return;
     }
     dl->PushClipRect(strip.Min, strip.Max, true);
-    const float left = draw_panel_title(dl, strip, L, title) + 14.0f * L.text_scale;
-    const float right = strip.Max.x - std::round(8.0f * L.text_scale);
-    draw_panel_header_info(dl, ImRect(ImVec2(left, strip.Min.y), ImVec2(right, strip.Max.y)), L, info, fresh);
+    draw_title_strip(dl, strip, L, title, info, fresh);
     dl->PopClipRect();
 }
 
@@ -1832,9 +1837,9 @@ BlueprintPanelFrame draw_blueprint_panel(BlueprintPanelView& view, const ImRect&
                            !f.header_has_notice && !view.preview;
     if (hh > 0.0f && !f.ui_header_deferred) {
         if (reserved) dl->PushClipRect(f.header_text.Min, f.header_text.Max, true);
-        const float left = draw_panel_title(dl, f.header_text, L, view.data.title, view.preview) + 14.0f * s;
-        const float right = f.header_text.Max.x - pad;
         if (f.header_has_notice) {
+            const float left = draw_panel_title(dl, f.header_text, L, view.data.title, view.preview) + 14.0f * s;
+            const float right = f.header_text.Max.x - pad;
             const std::string line = notice.label + "  " + notice.detail;
             f.notice = fit_text(L.mono, L.mono_size, line, right - left);
             if (!f.notice.empty()) {
@@ -1845,8 +1850,9 @@ BlueprintPanelFrame draw_blueprint_panel(BlueprintPanelView& view, const ImRect&
         } else if (view.data.state.ready()) {
             const auto fresh = view.live_header && !view.held_sources && !view.preview
                 ? caliper_alive::query_panel_header_freshness(view.data.id) : std::nullopt;
-            draw_panel_header_info(dl, ImRect(ImVec2(left, rect.Min.y), ImVec2(right, f.header.Max.y)),
-                                   L, view.data.info, fresh);
+            draw_title_strip(dl, f.header_text, L, view.data.title, view.data.info, fresh, view.preview);
+        } else {
+            draw_panel_title(dl, f.header_text, L, view.data.title, view.preview);
         }
         if (reserved) dl->PopClipRect();
     }
@@ -4237,7 +4243,6 @@ void BlueprintRuntime::draw_tabs(const BlueprintLayoutTabs& t, const BlueprintLo
             left += preview_tag_width(L) + 14.0f * s;
         }
         if (!e->view.data.state.ready()) break;
-        const std::string clean_info = caliper_alive::sanitize_view_header_info(e->view.data.info);
         std::optional<caliper_alive::PanelHeaderFreshness> fresh;
         const auto* frame = displayed_frame();
         if (!blueprint_preview_ && pv == previews_.end()) {
@@ -4248,41 +4253,10 @@ void BlueprintRuntime::draw_tabs(const BlueprintLayoutTabs& t, const BlueprintLo
             } else if ((frame ? frame->cursor.live : history_ && history_->frame_cursor().live) && !e->view.held_sources)
                 fresh = caliper_alive::query_panel_header_freshness(e->view.data.id);
         }
+        // The names of the tabs are controls, thus they keep their width, and the step goes when the rest has no room.
         const float right = b.x - std::round(8.0f * s);
-        const float avail_w = right - left;
-        if (fresh && !fresh->step_text.empty() && avail_w > 0.0f) {
-            std::string tail;
-            if (fresh->is_behind && !fresh->age_text.empty()) tail += " \xC2\xB7 " + fresh->age_text;
-            if (!clean_info.empty()) tail += " \xC2\xB7 " + clean_info;
-            const ImVec2 step_sz = text_size(L.mono, L.mono_size, fresh->step_text);
-            const ImU32 step_col = fresh->is_behind ? sternbild::col::primary_action : L.faint;
-            if (step_sz.x <= avail_w) {
-                const std::string fit_tail =
-                    tail.empty() ? std::string() : fit_text(L.mono, L.mono_size, tail, avail_w - step_sz.x);
-                const ImVec2 tail_sz =
-                    fit_tail.empty() ? ImVec2(0.0f, 0.0f) : text_size(L.mono, L.mono_size, fit_tail);
-                const float draw_x = right - (step_sz.x + tail_sz.x);
-                text_at(dl, L.mono, L.mono_size, ImVec2(draw_x, a.y + (t.bar.h - step_sz.y) * 0.5f),
-                        step_col, fresh->step_text);
-                if (!fit_tail.empty()) {
-                    text_at(dl, L.mono, L.mono_size,
-                            ImVec2(draw_x + step_sz.x, a.y + (t.bar.h - tail_sz.y) * 0.5f), L.faint, fit_tail);
-                }
-            } else {
-                const std::string fit_step = fit_text(L.mono, L.mono_size, fresh->step_text, avail_w);
-                if (!fit_step.empty()) {
-                    const ImVec2 is = text_size(L.mono, L.mono_size, fit_step);
-                    text_at(dl, L.mono, L.mono_size, ImVec2(right - is.x, a.y + (t.bar.h - is.y) * 0.5f),
-                            step_col, fit_step);
-                }
-            }
-            break;
-        }
-        if (clean_info.empty()) break;
-        const std::string info = fit_text(L.mono, L.mono_size, clean_info, avail_w);
-        if (info.empty()) break;
-        const ImVec2 is = text_size(L.mono, L.mono_size, info);
-        text_at(dl, L.mono, L.mono_size, ImVec2(right - is.x, a.y + (t.bar.h - is.y) * 0.5f), L.faint, info);
+        if (whole_step_width(L, fresh, right - left))
+            draw_panel_header_info(dl, ImRect(ImVec2(left, a.y), ImVec2(right, b.y)), L, e->view.data.info, fresh);
         break;
     }
 }
