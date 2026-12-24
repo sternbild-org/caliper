@@ -1,124 +1,10 @@
-// The caliper command line's subcommands (src/cli/cli.h), called as
-// main() calls them but with a CliContext of temporary folders, so nothing
-// touches the user's instruments and no window ever opens. `dev` starts the app,
-// so only its parsing is tested.
-#include <doctest/doctest.h>
+#include "cli_support.h"
+#include "cli/platform/tools.h"
+#include "protocol/platform/process.h"
+
 #ifdef CALIPER_WITH_BUILDER
 #include "core/commands/command_table.h"
-#include "core/session/command_server.h"
-#include "core/session/session.h"
-#endif
-#include "cli/cli_build.h"
-#include "cli/cli.h"
-#include "protocol/caliper_versions.gen.h"
-#include "protocol/net/json.h"
-#include "protocol/net/wire.h"
-#include "protocol/net/ws.h"
-#include "../support/blueprint_instrument_fixture.h"
-#include "../support/test_proc.h"
-#include "../support/test_temp.h"
-#include <cstdlib>
-#include <filesystem>
-#include <functional>
-#include <fstream>
-#include <sstream>
-#include <string>
-#include <vector>
-#ifndef _WIN32
-#include <arpa/inet.h>
-#include <fcntl.h>
-#include <netinet/in.h>
-#include <poll.h>
-#include <signal.h>
-#include <spawn.h>
-#include <sys/socket.h>
-#include <sys/wait.h>
-#include <unistd.h>
-#ifdef CALIPER_WITH_BUILDER
-#include "agent/mcp/tests/fake_http.h"
-#endif
-extern char** environ;
-#endif
-namespace fs = std::filesystem;
-using namespace caliper_host;
-using Command = CommandLine::Command;
 
-namespace {
-
-std::string lib_name(const std::string& stem) {
-#ifdef _WIN32
-    return stem + ".dll";
-#elif defined(__APPLE__)
-    return "lib" + stem + ".dylib";
-#else
-    return "lib" + stem + ".so";
-#endif
-}
-
-// A new folder of this run's own (../support/test_temp.h), removed when the case ends.
-struct TempDir {
-    fs::path path;
-    explicit TempDir(const std::string& name)
-        : path(caliper_test::unique_temp_path("caliper-cli-" + name)) {
-        fs::create_directories(path);
-    }
-    ~TempDir() {
-        std::error_code ec;
-        fs::remove_all(path, ec);
-    }
-    std::string str(const std::string& sub) const { return (path / sub).string(); }
-};
-
-void fake_instrument(const fs::path& dir, const std::string& stem, const std::string& id,
-                     const std::string& version, const std::string& extra = "") {
-    fs::create_directories(dir);
-    std::ofstream(dir / (stem + ".caliper.toml")) <<
-        "[instrument]\nid=\"" << id << "\"\nname=\"Example\"\nversion=\"" << version <<
-        "\"\n[compat]\nabi_epoch=4\n" << extra;
-    std::ofstream(dir / lib_name(stem)) << "library bytes";
-}
-
-CommandLine parse(std::vector<const char*> args) {
-    args.insert(args.begin(), "caliper");
-    return parse_command_line((int)args.size(), args.data());
-}
-
-struct Run {
-    int code = -1;
-    std::string out, err;
-};
-
-Run run(const std::vector<const char*>& args, const CliContext& ctx) {
-    const CommandLine cl = parse(args);
-    REQUIRE_MESSAGE(cl.error.empty(), cl.error);
-    std::ostringstream out, err;
-    Run r;
-    r.code = run_subcommand(cl, ctx, out, err);
-    r.out = out.str();
-    r.err = err.str();
-    return r;
-}
-
-CliContext context(const TempDir& t) {
-    CliContext c;
-    c.caps = HostCaps{4, "0.6.0", {"caliper.ui.v1", "caliper.log.v1"}, "", ""};
-    c.sdk_version = "0.3.0";
-    c.user_dir = t.str("user");
-    c.shipped_dir = t.str("shipped");
-    c.data_root = t.str("data");
-    return c;
-}
-
-std::string slurp(const fs::path& p) {
-    std::ifstream f(p);
-    std::stringstream ss;
-    ss << f.rdbuf();
-    return ss.str();
-}
-
-} // namespace
-
-#ifdef CALIPER_WITH_BUILDER
 TEST_CASE("cli: session help and flags come from each command row") {
     TempDir t("command-help");
     auto ctx = context(t);
@@ -138,64 +24,6 @@ TEST_CASE("cli: session help and flags come from each command row") {
     CHECK(run({"instrument", "list", "--input-json", "[]"}, ctx).code == 2);
     CHECK(run({"instrument", "list", "--input-json", "{}", "--include_occupied"}, ctx).code == 2);
     CHECK(run({"instrument", "list", "--input-json", R"({"include_occupied":2})"}, ctx).code == 1);
-}
-
-TEST_CASE("cli: session verbs wait for approval and job events on the command server") {
-    using namespace caliper_builder;
-    TempDir t("command-client");
-    auto ctx = context(t);
-    auto opened = Session::open(t.str("workspace"));
-    REQUIRE_FALSE(opened.error);
-    auto& session = *opened.session;
-    CommandServerOptions options;
-    options.token = generate_session_token();
-    CommandServer server(session, options);
-    REQUIRE_FALSE(server.start());
-    REQUIRE_FALSE(write_api_file(t.path.string(), server.port(), options.token, &ctx.api_file, true));
-    session.queue().start_headless([&] {
-        for (const auto& pending : session.registry().pending_approvals())
-            session.queue().approve(pending.approval);
-    });
-    const auto create = run({"blueprint", "new", "--title", "CLI document", "--no-layout_locked"}, ctx);
-    INFO(create.err);
-    REQUIRE(create.code == 0);
-    const auto edit = run({"source", "add", "--id", "one", "--sql", "SELECT 1 AS one"}, ctx);
-    INFO(edit.err);
-    REQUIRE(edit.code == 0);
-    CHECK(edit.err.find("Waiting for approval") != std::string::npos);
-    CHECK(nlohmann::json::parse(create.out).contains("text"));
-    const auto receipt = run({"instrument", "list", "--include_occupied", "--async"}, ctx);
-    INFO(receipt.err);
-    REQUIRE(receipt.code == 0);
-    CHECK(nlohmann::json::parse(receipt.out).contains("job"));
-    const auto list = run({"instrument", "list", "--input-json", "{}"}, ctx);
-    INFO(list.err);
-    REQUIRE(list.code == 0);
-    CHECK(nlohmann::json::parse(list.out).contains("instruments"));
-    const auto refused = run({"data", "query", "--sql", "SELECT * FROM no_such_table"}, ctx);
-    CHECK(refused.code == 1);
-    CHECK(refused.out.empty());
-    CHECK(refused.err.find("no_such_table") != std::string::npos);
-    server.stop();
-    options.origin = CommandOrigin::api;
-    options.token = generate_session_token();
-    CommandServer owner(session, options);
-    REQUIRE_FALSE(owner.start());
-    // Discovery still supplies the agent token. Only the explicit token works here.
-    REQUIRE_FALSE(write_api_file(t.path.string(), owner.port(), generate_session_token(), &ctx.api_file, true));
-    const auto file = t.str("session-token");
-    std::ofstream(file) << options.token << '\n';
-    fs::permissions(file, fs::perms::owner_read | fs::perms::owner_write);
-    ctx.api_token_env = options.token.c_str();
-    CHECK(run({"review", "status"}, ctx).code == 0);
-    ctx.api_token_env = "invalid";
-    CHECK(run({"review", "status"}, ctx).code == 1);
-    const auto direct = run({"review", "status", "--api-token-file", file.c_str()}, ctx);
-    INFO(direct.err);
-    REQUIRE(direct.code == 0);
-    CHECK(direct.out.find(options.token) == std::string::npos);
-    session.queue().shutdown(End(EndReason::shutdown, "The test closed the queue."));
-    owner.stop();
 }
 #endif
 
@@ -346,93 +174,6 @@ TEST_CASE("cli: the -psn_ argument Finder passes is ignored") {
     CHECK(dev.error.empty());
     CHECK(dev.instrument_dirs == std::vector<std::string>{"/a"});
 }
-
-// Not on Windows, which refuses serve before it runs: a Hub opens a socket
-// even when it fails before listening (caliper_net_tests in tests/CMakeLists.txt).
-#ifndef _WIN32
-#ifdef CALIPER_WITH_BUILDER
-TEST_CASE("cli: a session verb takes its answer from the stated end of the job") {
-    using caliper_builder::mcp::test::FakeConnection;
-    using caliper_builder::mcp::test::FakeHttpServer;
-    using caliper_builder::mcp::test::FakeRequest;
-    using nlohmann::json;
-    TempDir t("command-end");
-    auto ctx = context(t);
-
-    // Each wait gives the arguments that the verb must send, and the events or the lost count of the answer.
-    struct Wait { json args; json events; int lost = 0; };
-    const json snapshot = {{"job", 7}, {"snapshot", true}};
-    const json follow = {{"job", 7}, {"cursor", 12}, {"follow", true}};
-    std::vector<Wait> waits;
-    std::vector<json> asked;
-    FakeHttpServer app;
-    REQUIRE(app.start([&](const FakeRequest& request, FakeConnection& connection) {
-        json result = {{"job", 7}};
-        if (request.target == "/v0/commands/events.wait") {
-            asked.push_back(json::parse(request.body));
-            if (asked.size() > waits.size()) return;  // No answer: the count below reports the extra read.
-            const auto& wait = waits[asked.size() - 1];
-            result = {{"events", wait.events}, {"cursor", 12}, {"lost", wait.lost}, {"more", false}};
-        }
-        connection.write(caliper_builder::mcp::test::http_response(200, "application/json",
-            json{{"id", "api-1"}, {"ok", true}, {"result", result}}.dump()));
-    }));
-    const std::string token = caliper_builder::generate_session_token();
-    REQUIRE_FALSE(caliper_builder::write_api_file(t.path.string(), app.port(), token, &ctx.api_file));
-    const auto query = [&](std::vector<Wait> script) {
-        waits = std::move(script);
-        asked.clear();
-        const auto out = run({"data", "query", "--sql", "SELECT 1"}, ctx);
-        REQUIRE(asked.size() == waits.size());
-        for (std::size_t i = 0; i < waits.size(); ++i) CHECK(asked[i] == waits[i].args);
-        return out;
-    };
-    const auto event = [](const char* state, const char* end, json answer = json::object()) {
-        answer.update({{"kind", "job"}, {"job", 7}, {"state", state}, {"end", end}});
-        return json::array({answer});
-    };
-
-    const auto done = query({{snapshot, event("started", "")}, {follow, event("done", "normal", {{"result", {{"rows", 1}}}})}});
-    CHECK(done.code == 0);
-    CHECK(json::parse(done.out) == json{{"rows", 1}});
-
-    const auto failed = query({{snapshot, event("failed", "error", {{"code", "data.query_failed"}, {"reason", "No such table."}})}});
-    CHECK(failed.code == 1);
-    CHECK(failed.err == "data.query_failed No such table.\n");
-
-    // Another connection reads the end without the private answer.
-    CHECK(query({{snapshot, event("cancelled", "shutdown")}}).err == "command.failed The end reason of the job is shutdown.\n");
-    CHECK(query({{snapshot, event("done", "normal")}}).err == "command.failed The job result is unavailable.\n");
-
-    const std::string left_tray = "command.failed The job left the tray before its result arrived.\n";
-    CHECK(query({{snapshot, event("started", "")}, {follow, event("removed", "")}}).err == left_tray);
-    // The ring dropped events, and the new snapshot has no such job.
-    CHECK(query({{snapshot, event("started", "")}, {follow, json::array(), 3}, {snapshot, json::array()}}).err == left_tray);
-}
-#endif
-
-TEST_CASE("cli: serve refuses a token file it cannot use, before it listens") {
-    TempDir t("serve-refuse");
-    CommandLine cl = parse({"serve", "--port", "0"});
-    cl.token_file = t.str("missing");
-    CliContext ctx;
-    std::ostringstream out, err;
-    CHECK(run_serve(cl, ctx, out, err) == 1);
-    CHECK(err.str().find("cannot read the token file") != std::string::npos);
-    std::ofstream(t.str("short")) << "too-short\n";
-    fs::permissions(t.str("short"), fs::perms::owner_read | fs::perms::owner_write);
-    cl.token_file = t.str("short");
-    std::ostringstream out2, err2;
-    CHECK(run_serve(cl, ctx, out2, err2) == 1);
-    CHECK(err2.str().find("does not start with a session token") != std::string::npos);
-    cl.token_file.clear();
-    cl.assets_dir = t.str("no-such-folder");
-    std::ostringstream out3, err3;
-    CHECK(run_serve(cl, ctx, out3, err3) == 1);
-    CHECK(err3.str().find("not a folder") != std::string::npos);
-    CHECK(out.str().empty());
-}
-#endif
 
 TEST_CASE("cli: info prints the versions and every service") {
     TempDir t("info");
@@ -741,21 +482,16 @@ TEST_CASE("cli: build finds cmake by CALIPER_CMAKE, then PATH, then the fallback
         std::ofstream(p) << "#!/bin/sh\n";
         fs::permissions(p, executable ? fs::perms::owner_all : fs::perms::owner_read | fs::perms::owner_write);
     };
-#ifdef _WIN32
-    const char* name = "cmake.exe";
-    const std::string sep = ";";
-#else
-    const char* name = "cmake";
-    const std::string sep = ":";
-#endif
+    const auto name = program_name("cmake");
+    const std::string sep(1, caliper::platform::path_list_separator());
     make_program(t.path / "one" / name, false);   // not executable: skipped on POSIX
     make_program(t.path / "two" / name, true);
     make_program(t.path / "app" / "cmake", true);
     std::string err;
     const std::string path = t.str("missing") + sep + sep + t.str("one") + sep + t.str("two");
-#ifndef _WIN32
-    CHECK(find_cmake(nullptr, path.c_str(), {}, &err) == (t.path / "two" / name).string());
-#endif
+    // Windows uses the executable suffix. POSIX skips a file without the execute bit.
+    const auto first_program = tool_runner() ? "two" : "one";
+    CHECK(find_cmake(nullptr, path.c_str(), {}, &err) == (t.path / first_program / name).string());
     CHECK(find_cmake("", t.str("missing").c_str(), {t.str("app/cmake")}, &err) == t.str("app/cmake"));
     CHECK(find_cmake(t.str("app/cmake").c_str(), path.c_str(), {}, &err) == t.str("app/cmake"));
     CHECK(find_cmake(t.str("nope").c_str(), path.c_str(), {}, &err).empty());
@@ -923,8 +659,8 @@ TEST_CASE("cli: install copies passing instruments into the user folder, or noth
     CHECK(r.code == 0);
     CHECK(r.out.find("installed x.a 1.0.0 in " + t.str("user") + "\n") != std::string::npos);
     CHECK(slurp(t.path / "user" / "a.caliper.toml").find("x.a") != std::string::npos);
-    CHECK(slurp(t.path / "user" / lib_name("a")) == "library bytes");
-    CHECK_FALSE(fs::exists(t.path / "user" / (lib_name("a") + ".tmp")));
+    CHECK(slurp(t.path / "user" / instrument_library_name("a")) == "library bytes");
+    CHECK_FALSE(fs::exists(t.path / "user" / (instrument_library_name("a") + ".tmp")));
 
     // An update replaces the installed copy.
     fake_instrument(t.path / "build", "a", "x.a", "1.1.0");
@@ -1180,7 +916,7 @@ TEST_CASE("cli: an install that cannot stage a file installs nothing") {
     const Run r = run({"install", t.str("build").c_str()}, ctx);
     CHECK(r.code == 1);
     CHECK(r.err.rfind("caliper: nothing installed; ", 0) == 0);
-    CHECK_FALSE(fs::exists(t.path / "user" / lib_name("a")));
+    CHECK_FALSE(fs::exists(t.path / "user" / instrument_library_name("a")));
     CHECK_FALSE(fs::exists(t.path / "user" / "a.caliper.toml"));
     CHECK_FALSE(fs::exists(t.path / "user" / "b.caliper.toml"));
     CHECK(hidden_in(t.path / "user").empty());
@@ -1376,202 +1112,4 @@ TEST_CASE("cli: install refuses an invalid blueprint and rolls back a mixed batc
     CHECK(slurp(dst / "bp2" / "bp2.blueprint.toml") == "bp2 blueprint");
     CHECK(hidden_in(dst).empty());
 }
-
-// ---- caliper serve as a process --------------------------------------------
-// Runs the caliper executable named by CALIPER_TEST_CALIPER_EXE (the ctest
-// entry caliper_cli_serve sets it) as a user runs it: it must print its link,
-// write the hub file, serve a viewer and a producer, stop on SIGTERM with BYE
-// to both, exit with 0, and leave neither the hub file nor a listening socket.
-// POSIX only (it sends a signal).
-#ifndef _WIN32
-namespace {
-
-// A client that says HELLO and collects what the hub sends.
-struct HubClient {
-    caliper_net::Client c;
-    std::vector<caliper_net::wire::Message> got;
-    bool open = false, closed = false;
-    uint16_t code = 0;
-    void poll() {
-        for (auto& e : c.poll(-1)) {
-            using T = caliper_net::Event::Type;
-            if (e.type == T::Open) open = true;
-            if (e.type == T::Closed) {
-                closed = true;
-                code = e.code;
-            }
-            if (e.type == T::Message) {
-                caliper_net::wire::Message m;
-                if (caliper_net::wire::decode(e.data.data(), e.data.size(), &m).ok()) got.push_back(m);
-            }
-        }
-    }
-    template <typename T>
-    const T* find() const {
-        for (const auto& m : got)
-            if (auto* p = std::get_if<T>(&m)) return p;
-        return nullptr;
-    }
-    bool until(const std::function<bool()>& f) {
-        while (!closed && !f()) poll();
-        return f();
-    }
-    void send(const caliper_net::wire::Message& m) {
-        std::vector<uint8_t> b;
-        REQUIRE(caliper_net::wire::encode(m, &b));
-        c.send(b.data(), b.size());
-    }
-};
-
-}  // namespace
-
-TEST_CASE("cli: --url stdin keeps the input out of startup errors") {
-    const char* exe = std::getenv("CALIPER_TEST_CALIPER_EXE");
-    if (!exe || !*exe) {
-        MESSAGE("CALIPER_TEST_CALIPER_EXE is not set: run the ctest entry caliper_cli_url_stdin");
-        return;
-    }
-    TempDir t("url-stdin");
-    const std::string data = t.str("data");
-    const std::string marker = "private_link_fixture_0123456789";
-    const std::string link = "http://127.0.0.1:8765/?token=" + marker;
-    const auto check = [&](const std::vector<std::string>& args, const std::string& input,
-                           int code, const char* message, bool keep_input_open = false) {
-        Proc p;
-        REQUIRE(p.start(exe, args, {"CALIPER_DATA_DIR=" + data, "CALIPER_HIDDEN=1",
-                                   "CALIPER_TEST_RENDERER_FAIL=1"}, input, keep_input_open));
-        REQUIRE_MESSAGE(p.wait() == code, p.text);
-        CHECK_MESSAGE(p.text.find(message) != std::string::npos, p.text);
-        CHECK(p.text.find(marker) == std::string::npos);
-        CHECK(p.text.find("=== ") == std::string::npos);
-        CHECK_FALSE(fs::exists(data));
-        if (keep_input_open && !input.empty()) {
-            // A complete line must still be in the pipe after the child exits.
-            REQUIRE(::fcntl(p.input_reader, F_SETFL, O_NONBLOCK) == 0);
-            std::string unread(input.size(), '\0');
-            CHECK(::read(p.input_reader, unread.data(), unread.size()) == static_cast<ssize_t>(input.size()));
-        }
-    };
-    check({"--url", "-", "--help"}, marker, 0, "usage: caliper");
-    check({"list", "--url=-"}, marker, 2, "--url applies only to starting the app and dev");
-    check({"--url=-", "--api-port", "0"}, marker, 2, "--api-port needs --api");
-    check({"dev", t.str("missing"), "--url=-"}, "", 1, "not a folder");
-#ifdef __APPLE__
-    const char* invalid = "--url - needs a valid stream link on stdin";
-    check({"--url", "-"}, "", 2, invalid);
-    check({"dev", t.path.string(), "--url=-"}, " \t\r\n", 2, invalid);
-    check({"--url=-"}, link + '\0' + "\n", 2, invalid);
-    check({"--url=-"}, marker, 2, invalid);
-    check({"--url", "-"}, "ws://127.0.0.1:8765/" + marker + "?token=" + marker + "\n", 2, invalid);
-    check({"--url", "-"}, link + "&session=bad/id\n", 2, invalid);
-
-    // A valid session ID can contain the token. Stop before window creation or attachment.
-    const auto check_valid = [&](const std::vector<std::string>& args, const std::string& session) {
-        Proc p;
-        REQUIRE(p.start(exe, args, {"CALIPER_DATA_DIR=" + data, "CALIPER_HIDDEN=1", "CALIPER_RENDERER=gl"},
-                        link + "&session=" + session + "\n"));
-        REQUIRE_MESSAGE(p.wait() == 1, p.text);
-        CHECK_MESSAGE(p.text.find("CALIPER_RENDERER=gl") != std::string::npos, p.text);
-        CHECK(p.text.find(invalid) == std::string::npos);
-        CHECK(p.text.find(marker) == std::string::npos);
-    };
-    check_valid({"--url", "-"}, marker);
-    check_valid({"dev", t.path.string(), "--url=-"}, "run." + marker + "-1");
-#else
-    const char* unsupported = "attaching to a stream from stdin requires macOS";
-    check({"--url", "-"}, link + "\n", 1, unsupported, true);
-    check({"--url=-"}, "", 1, unsupported);
-    // The writer stays open without a line or EOF until the child exits.
-    check({"dev", t.path.string(), "--url=-"}, "", 1, unsupported, true);
-#endif
-}
-
-TEST_CASE("cli: caliper serve runs as a process, serves, stops on SIGTERM and leaves nothing behind") {
-    namespace wire = caliper_net::wire;
-    const char* exe = std::getenv("CALIPER_TEST_CALIPER_EXE");
-    if (!exe || !*exe) {
-        MESSAGE("CALIPER_TEST_CALIPER_EXE is not set: run the ctest entry caliper_cli_serve");
-        return;
-    }
-    TempDir t("serve-process");
-    const std::string token = "cli_serve_token-0123456789abcdef";
-    std::ofstream(t.str("token")) << token << "\n";
-    fs::permissions(t.str("token"), fs::perms::owner_read | fs::perms::owner_write);
-    const std::string hub_file = t.str("hub.json");
-
-    Proc p;
-    REQUIRE(p.start(exe, {"serve", "--port", "0", "--token-file", t.str("token")}, {"CALIPER_HUB_FILE=" + hub_file}));
-    REQUIRE_MESSAGE(p.read_until("stop with Ctrl-C"), p.text);
-    // viewers   http://127.0.0.1:<port>/?token=<token>
-    const std::string tag = "viewers   http://127.0.0.1:";
-    const size_t at = p.text.find(tag);
-    REQUIRE(at != std::string::npos);
-    const int port = std::atoi(p.text.c_str() + at + tag.size());
-    REQUIRE(port > 0);
-    CHECK(p.text.find("http://127.0.0.1:" + std::to_string(port) + "/?token=" + token + "\n") != std::string::npos);
-    CHECK(p.text.find("producers ws://127.0.0.1:" + std::to_string(port) + "/v3/stream") != std::string::npos);
-    // The hub file: owner only, with the address and the token.
-    REQUIRE(fs::exists(hub_file));
-    CHECK((fs::status(hub_file).permissions() & (fs::perms::group_all | fs::perms::others_all)) == fs::perms::none);
-    std::ifstream hf(hub_file);
-    const std::string hub_text((std::istreambuf_iterator<char>(hf)), std::istreambuf_iterator<char>());
-    CHECK(hub_text.find("\"token\":\"" + token + "\"") != std::string::npos);
-    CHECK(hub_text.find("\"port\":" + std::to_string(port)) != std::string::npos);
-
-    const std::string url = "ws://127.0.0.1:" + std::to_string(port) + "/v3/stream?token=" + token;
-    std::string err;
-    HubClient producer, viewer;
-    REQUIRE(producer.c.connect(url, &err));
-    REQUIRE(producer.until([&] { return producer.open; }));
-    wire::Hello ph;
-    ph.role = CALIPER_NET_ROLE_PRODUCER;
-    ph.session = wire::Identity{"cli-session", "train.py", 77, 1}.to_json();
-    producer.send(ph);
-    REQUIRE(producer.until([&] { return producer.find<wire::Welcome>() != nullptr; }));
-    CHECK(producer.find<wire::Welcome>()->role == CALIPER_NET_ROLE_HUB);
-    REQUIRE(viewer.c.connect(url, &err));
-    REQUIRE(viewer.until([&] { return viewer.open; }));
-    wire::Hello vh;
-    vh.role = CALIPER_NET_ROLE_VIEWER;
-    viewer.send(vh);
-    REQUIRE(viewer.until([&] {
-        auto* s = viewer.find<wire::Sessions>();
-        return s && s->list.size() == 1 && viewer.find<wire::Views>();
-    }));
-    CHECK(viewer.find<wire::Sessions>()->list[0].identity.id == "cli-session");
-    REQUIRE(p.read_until("session cli-session started"));
-
-    p.stop();
-    REQUIRE(viewer.until([&] { return viewer.closed; }));
-    REQUIRE(producer.until([&] { return producer.closed; }));
-    REQUIRE(viewer.find<wire::Bye>());
-    CHECK(viewer.find<wire::Bye>()->reason == CALIPER_NET_BYE_SHUTDOWN);
-    CHECK(viewer.code == CALIPER_NET_CLOSE_GOING_AWAY);
-    REQUIRE(producer.find<wire::Bye>());
-    CHECK(producer.code == CALIPER_NET_CLOSE_GOING_AWAY);
-    CHECK(p.wait() == 0);
-    CHECK(p.text.find("hub stopped") != std::string::npos);
-    CHECK(p.text.find(token, p.text.find("producers")) == std::string::npos);   // the log never repeats it
-
-    // Nothing left: no hub file, nothing listening on the port.
-    CHECK_FALSE(fs::exists(hub_file));
-    for (const auto& e : fs::directory_iterator(t.path))
-        CHECK_MESSAGE(e.path().filename() == "token", e.path().string());
-    const int fd = ::socket(AF_INET, SOCK_STREAM, 0);
-    sockaddr_in a{};
-    a.sin_family = AF_INET;
-    a.sin_port = htons((uint16_t)port);
-    inet_pton(AF_INET, "127.0.0.1", &a.sin_addr);
-    CHECK(::connect(fd, (sockaddr*)&a, sizeof a) != 0);
-    ::close(fd);
-
-    // A token file other users can read is refused, and nothing is written.
-    fs::permissions(t.str("token"), fs::perms::owner_read | fs::perms::owner_write | fs::perms::others_read);
-    Proc q;
-    REQUIRE(q.start(exe, {"serve", "--port", "0", "--token-file", t.str("token")}, {"CALIPER_HUB_FILE=" + hub_file}));
-    CHECK(q.wait() == 1);
-    CHECK(q.text.find("chmod 600") != std::string::npos);
-    CHECK_FALSE(fs::exists(hub_file));
-}
-#endif
 

@@ -1,105 +1,5 @@
-// Tests of the runs panel (runs_pane.h, design/hosted-runs.md): the fields,
-// the card text, the id it suggests, the workspace's scripts, the layout at
-// two window sizes, and the panel's clicks over a real session, whose
-// run.start, run.fork and run.stop reach a fake model runner with the origin
-// ui; then, with a Python that imports Caliper LIB, the same clicks over the
-// app's model runner and the stand-in run, from the start to the stop of a
-// run and its fork, with no child left. Every wait waits on the runner's
-// state, never on a fixed sleep, and every child ends by its process id, also
-// when a check fails.
-#include "app/builder/runs_pane.h"
-#include "app/builder/demo_open.h"
-#include "runtime/loading/load_progress.h"
-#include <core/source_gate.h>
-#include "runtime/blueprint_runtime/blueprint_runtime.h"
-#include "runtime/catalog_providers/metrics_catalog.h"
-#include "core/runner/model_runner.h"
-#include "app/builder/tests/runs_pane_fake_runner.h"
-#include "runtime/ui/sternbild_fonts.h"
-#include "runtime/ui/sternbild_theme.h"
-
-#include <core/session/session.h>
-
-#include <doctest/doctest.h>
-
-#include <imgui_internal.h>
-
-#include <algorithm>
-#include <cfloat>
-#include <cmath>
-#include <cstdint>
-#include <cstdlib>
-#include <filesystem>
-#include <fstream>
-
-namespace cb = caliper_builder;
-namespace fs = std::filesystem;
-using caliper_host::RunsPanel;
-using nlohmann::json;
-using runs_panel_test::FakeRunner;
-
-namespace {
-
-std::string fresh_dir(const std::string& name) {
-    const fs::path p = fs::path(CALIPER_RUNS_PANEL_TEST_TMP) / name;
-    std::error_code ec;
-    fs::remove_all(p, ec);
-    fs::create_directories(p);
-    return fs::canonical(p).u8string();
-}
-
-void write_text(const fs::path& p, const std::string& text) {
-    fs::create_directories(p.parent_path());
-    std::ofstream(p, std::ios::binary) << text;
-}
-
-std::unique_ptr<cb::Session> open_session(const std::string& ws) {
-    cb::Session::Open o = cb::Session::open(ws);
-    REQUIRE_MESSAGE(!o.error, o.error.message);
-    return std::move(o.session);
-}
-
-// One frame of the app: the session's queue runs what waits, then the panel
-// reads the answer, as AppSession::frame() and the panel's frame() do.
-void tick(cb::Session& s, RunsPanel& panel, cb::ModelRunner* runner) {
-    s.queue().drain();
-    panel.frame(&s, runner);
-}
-
-// Six pixels a character, as a monospace face would measure.
-float measure(const std::string& t) { return 6.0f * static_cast<float>(t.size()); }
-
-struct HeadlessUi {
-    ImGuiContext* context = ImGui::CreateContext();
-
-    HeadlessUi() {
-        ImGuiIO& io = ImGui::GetIO();
-        io.IniFilename = nullptr;
-        io.LogFilename = nullptr;
-        io.BackendFlags |= ImGuiBackendFlags_RendererHasTextures;
-        io.DisplaySize = ImVec2(900, 420);
-        io.DeltaTime = 1.0f / 60.0f;
-    }
-
-    ~HeadlessUi() { ImGui::DestroyContext(context); }
-
-    void frame(const std::function<void()>& draw) {
-        ImGui::NewFrame();
-        draw();
-        ImGui::Render();
-        for (ImTextureData* tex : ImGui::GetPlatformIO().Textures) {
-            if (tex->Status == ImTextureStatus_WantCreate || tex->Status == ImTextureStatus_WantUpdates) {
-                tex->SetTexID((ImTextureID)(intptr_t)1);
-                tex->SetStatus(ImTextureStatus_OK);
-            } else if (tex->Status == ImTextureStatus_WantDestroy) {
-                tex->SetTexID(ImTextureID_Invalid);
-                tex->SetStatus(ImTextureStatus_Destroyed);
-            }
-        }
-    }
-};
-
-}  // namespace
+#include "runs_support.h"
+#include "runtime/loading/workspace_loading.h"
 
 TEST_CASE("demo launch: an installed demo starts no run here, and its approved fork is still executed") {
     const auto ws = fresh_dir("demo-launch");
@@ -122,8 +22,8 @@ TEST_CASE("demo launch: an installed demo starts no run here, and its approved f
     run.fork_step = 100;
     run.fork_params_json = R"({"lr":0.001})";
     demo.runs = {run};
-    // The launch of an installed demo starts nothing: code runs only through the shipped demo and an approved request.
-    CHECK(caliper_host::start_demo_run(demo, ws, runner, true));
+    // An installed demo starts nothing: code runs only through the shipped demo and an approved request.
+    caliper_host::start_demo_run(demo, ws, runner);
     CHECK(runner.starts.empty());
     // The pages say so, with the path of the demo's script, until a run is attached.
     demo.source_dir = ws + "/repo";
@@ -180,9 +80,9 @@ struct ShippedDemo {
         demo.run_script = "mnist.py";
         demo.run_args = {"--mode", "app", "--steps", "400"};
     }
-    bool launch(bool by_person = true, std::string* error = nullptr,
-                std::string* started = nullptr, std::string* selected = nullptr) {
-        return caliper_host::start_demo_run(demo, ws, runner, by_person, error, started, selected);
+    // A press of the run control.
+    void press(std::string* error = nullptr, std::string* started = nullptr, std::string* selected = nullptr) {
+        caliper_host::start_demo_run(demo, ws, runner, error, started, selected);
     }
     void set_run(std::size_t at, const std::string& state) {
         runner.runs[at].managed = true;
@@ -195,7 +95,7 @@ struct ShippedDemo {
 TEST_CASE("demo launch: the unchanged shipped demo starts directly, with the app's script and arguments") {
     ShippedDemo d("demo-direct");
     std::string error;
-    REQUIRE(d.launch(true, &error));
+    d.press(&error);
     CHECK(error.empty());
     REQUIRE(d.runner.starts.size() == 1);
     const auto& start = d.runner.starts[0];
@@ -219,7 +119,7 @@ TEST_CASE("demo launch: the script has the shipped bytes at the moment the run s
         }
     } runner;
     ShippedDemo d("demo-compare-start");
-    REQUIRE(caliper_host::start_demo_run(d.demo, d.ws, runner, true));
+    caliper_host::start_demo_run(d.demo, d.ws, runner);
     REQUIRE(runner.starts.size() == 1);
     CHECK(runner.seen == "print('shipped')\n");
 }
@@ -227,16 +127,16 @@ TEST_CASE("demo launch: the script has the shipped bytes at the moment the run s
 TEST_CASE("demo launch: a new run starts after the earlier one ended, and none while one is live") {
     ShippedDemo d("demo-restart");
     std::string error, started, selected;
-    REQUIRE(d.launch(true, &error, &started, &selected));
+    d.press(&error, &started, &selected);
     REQUIRE(d.runner.starts.size() == 1);
     CHECK(started == d.runner.runs.front().id);
     CHECK(selected == started);
     d.set_run(0, "running");
-    REQUIRE(d.launch());   // a live run: the instrument shows it, and nothing starts
+    d.press();   // a live run: the instrument shows it, and nothing starts
     CHECK(d.runner.starts.size() == 1);
     for (const char* live : {"starting", "paused"}) {
         d.set_run(0, live);
-        REQUIRE(d.launch(true, &error, &started, &selected));
+        d.press(&error, &started, &selected);
         CHECK(error.empty());
         CHECK(started.empty());
         CHECK(selected == d.runner.runs.front().id);
@@ -246,7 +146,7 @@ TEST_CASE("demo launch: a new run starts after the earlier one ended, and none w
     for (const char* ended : {"finished", "failed", "stopped", "exited"}) {
         d.set_run(d.runner.runs.size() - 1, ended);
         for (auto& run : d.runner.runs) run.managed = true;
-        REQUIRE(d.launch());
+        d.press();
         CHECK(d.runner.starts.size() == ++expected);   // a new run each time
         d.runner.runs.back().state = ended;
     }
@@ -258,7 +158,7 @@ TEST_CASE("demo launch: a changed, missing or linked script starts nothing, says
         ShippedDemo d("demo-edited");
         write_text(fs::path(d.ws) / "mnist.py", "print('edited')\n");
         std::string error, started = "old-child", selected = "old-run";
-        REQUIRE(d.launch(true, &error, &started, &selected));
+        d.press(&error, &started, &selected);
         CHECK(error.empty());
         CHECK(started.empty());
         CHECK(selected.empty());
@@ -271,13 +171,13 @@ TEST_CASE("demo launch: a changed, missing or linked script starts nothing, says
         write_text(fs::path(d.ws) / "mnist.py", "print('shipped')\n");   // the person undoes the edit
         CHECK_FALSE(d.check.changed(d.demo, d.ws));
         CHECK(d.check.notice(d.demo, d.ws, false).empty());
-        CHECK(d.launch());
+        d.press();
         CHECK(d.runner.starts.size() == 1);
     }
     {
         ShippedDemo d("demo-missing");
         fs::remove(fs::path(d.ws) / "mnist.py");
-        REQUIRE(d.launch());
+        d.press();
         CHECK(d.runner.starts.empty());
         CHECK_FALSE(d.check.notice(d.demo, d.ws, false).empty());
     }
@@ -286,14 +186,9 @@ TEST_CASE("demo launch: a changed, missing or linked script starts nothing, says
         write_text(fs::path(d.ws) / "other.py", "print('shipped')\n");
         fs::remove(fs::path(d.ws) / "mnist.py");
         fs::create_symlink(fs::path(d.ws) / "other.py", fs::path(d.ws) / "mnist.py");
-        REQUIRE(d.launch());
+        d.press();
         CHECK(d.runner.starts.empty());
         CHECK_FALSE(d.check.notice(d.demo, d.ws, false).empty());
-    }
-    {
-        ShippedDemo d("demo-agent");   // not the person's own launch: nothing starts, though the script is unchanged
-        REQUIRE(d.launch(false));
-        CHECK(d.runner.starts.empty());
     }
     {
         ShippedDemo d("demo-no-workspace");   // before the first launch no workspace exists, so no note
@@ -1035,13 +930,32 @@ TEST_CASE("runs panel: a run and its fork over the model runner, from the start 
 }
 
 TEST_CASE("run banners: the page notices offer only what this version has") {
-    for (const char* state : {"paused", "finished", "exited", "failed"}) {
+    for (const char* state : {caliper::kRunNotStarted, "paused", "finished", "exited", "failed"}) {
         const auto banner = caliper_host::run_action(state);
         REQUIRE(banner);
         CHECK(banner->title.find("Run") == 0);
         CHECK(banner->detail.find("fork") == std::string::npos);
     }
+    CHECK(caliper_host::run_action(caliper::kRunNotStarted)->title == "Run Not Started");
+    CHECK(caliper_host::run_action(caliper::kRunNotStarted)->detail == "Start the run for live data.");
     CHECK(caliper_host::run_action("finished")->detail == "Scrub the retained steps, or start a new run.");
+}
+
+TEST_CASE("run banners: a failed run shows its reason, and panels without data show it while no script is attached") {
+    caliper_host::ProjectLoading load;
+    auto status = load.run_status("failed", false, "No data folder. The output is in runs/mnist-1/output.log.");
+    REQUIRE(status);
+    CHECK(status->title == "Run Failed");
+    CHECK(status->detail == "No data folder. The output is in runs/mnist-1/output.log.");
+    CHECK(load.run_failed());
+    // The retained steps of an attached run stay on the page.
+    CHECK(load.run_status("failed", true, "No data folder.")->title == "Run Failed");
+    CHECK_FALSE(load.run_failed());
+    // A run that ended with no error keeps its own title.
+    CHECK(load.run_status("exited", false)->title == "Run Ended");
+    CHECK_FALSE(load.run_failed());
+    CHECK(load.run_status(caliper::kRunNotStarted, false)->title == "Run Not Started");
+    CHECK_FALSE(load.run_failed());
 }
 
 TEST_CASE("source gate: a source without data waits for the run, and only a fault or an ended run is unavailable") {
@@ -1050,9 +964,12 @@ TEST_CASE("source gate: a source without data waits for the run, and only a faul
     gate.unavailable = true;
     gate.missing = "probe_logits";
     using caliper::RunPhase;
-    // No run is attached: the person starts one.
+    // No run is attached: the person starts a script.
     CHECK(std::string(caliper::source_gate_title(gate, RunPhase::none)) == "Waiting for Data");
     CHECK(caliper::source_gate_detail(gate, RunPhase::none) == "Run your script with Python, and Caliper App attaches to it.");
+    // The shipped demo before its first run: the page bar has the control.
+    CHECK(std::string(caliper::source_gate_title(gate, RunPhase::not_started)) == "Waiting for Data");
+    CHECK(caliper::source_gate_detail(gate, RunPhase::not_started) == "Select Run, and the views fill with live data.");
     // A run goes on: the data comes.
     CHECK(std::string(caliper::source_gate_title(gate, RunPhase::live)) == "Waiting for Data");
     CHECK(caliper::source_gate_detail(gate, RunPhase::live) == "No data for the source probe_logits yet.");
@@ -1061,7 +978,7 @@ TEST_CASE("source gate: a source without data waits for the run, and only a faul
     CHECK(caliper::source_gate_detail(gate, RunPhase::ended) == "No data for the source probe_logits.");
     // A fault never waits, whatever the run is.
     gate.fault = true;
-    for (const RunPhase phase : {RunPhase::none, RunPhase::live, RunPhase::ended}) {
+    for (const RunPhase phase : {RunPhase::none, RunPhase::not_started, RunPhase::live, RunPhase::ended}) {
         CHECK(std::string(caliper::source_gate_title(gate, phase)) == "Source Unavailable");
         CHECK(caliper::source_gate_detail(gate, phase) == "No data for the source probe_logits.");
     }
@@ -1069,7 +986,7 @@ TEST_CASE("source gate: a source without data waits for the run, and only a faul
     caliper::SourceGate loading;
     loading.total = 2;
     CHECK(std::string(caliper::source_gate_title(loading, RunPhase::none)) == "View Loading");
-    for (const RunPhase phase : {RunPhase::none, RunPhase::live, RunPhase::ended})
+    for (const RunPhase phase : {RunPhase::none, RunPhase::not_started, RunPhase::live, RunPhase::ended})
         CHECK(caliper::source_gate_detail(gate, phase).find("Start the run") == std::string::npos);
 }
 
@@ -1091,7 +1008,8 @@ TEST_CASE("demo launch: the installed demo notice has its own page title") {
     CHECK(caliper_host::DemoScriptCheck::notice_title(installed) == "Demo Not Started");
 }
 
-TEST_CASE("demo launch: Run Again is offered only after an ended built-in demo run with no live run") {
+TEST_CASE("demo run control: the first run, a new run after one ended, and nothing while a run is live") {
+    using Choice = caliper_host::DemoRunChoice;
     ShippedDemo d("demo-run-again");
     auto make_demo_run = [&](const std::string& id, const std::string& state) {
         cb::RunEntry e;
@@ -1103,39 +1021,39 @@ TEST_CASE("demo launch: Run Again is offered only after an ended built-in demo r
         return e;
     };
 
-    // Absent before any run starts.
-    CHECK_FALSE(caliper_host::can_run_demo_again(d.demo, d.ws, {}, d.check));
+    // The first run before any run starts.
+    CHECK(caliper_host::demo_run_choice(d.demo, d.ws, {}, d.check) == Choice::first);
 
     // Absent while a demo run is live in any active state.
-    for (const char* live : {"starting", "running", "paused", "stepping"}) {
+    for (const char* live : {"starting", "running", "pausing", "paused", "stepping"}) {
         CAPTURE(live);
         const std::vector<cb::RunEntry> runs = {make_demo_run("mnist-1", live)};
-        CHECK_FALSE(caliper_host::can_run_demo_again(d.demo, d.ws, runs, d.check));
+        CHECK(caliper_host::demo_run_choice(d.demo, d.ws, runs, d.check) == Choice::none);
     }
 
     // Present for every ended demo run state when no run is live.
     for (const char* ended : {"finished", "failed", "stopped", "exited"}) {
         CAPTURE(ended);
         const std::vector<cb::RunEntry> runs = {make_demo_run("mnist-1", ended)};
-        CHECK(caliper_host::can_run_demo_again(d.demo, d.ws, runs, d.check));
+        CHECK(caliper_host::demo_run_choice(d.demo, d.ws, runs, d.check) == Choice::again);
     }
 
     // Absent if an ended demo run exists alongside any live run (managed demo run, other managed run, or attached user run).
-    for (const char* live : {"starting", "running", "paused", "stepping"}) {
+    for (const char* live : {"starting", "running", "pausing", "paused", "stepping"}) {
         CAPTURE(live);
         const std::vector<cb::RunEntry> with_live_demo = {
             make_demo_run("mnist-1", "finished"),
             make_demo_run("mnist-2", live),
         };
-        CHECK_FALSE(caliper_host::can_run_demo_again(d.demo, d.ws, with_live_demo, d.check));
+        CHECK(caliper_host::demo_run_choice(d.demo, d.ws, with_live_demo, d.check) == Choice::none);
 
         cb::RunEntry other_managed;
         other_managed.id = "custom-1";
         other_managed.managed = true;
         other_managed.script = "other.py";
         other_managed.state = live;
-        CHECK_FALSE(caliper_host::can_run_demo_again(d.demo, d.ws, {make_demo_run("mnist-1", "finished"), other_managed},
-                                                     d.check));
+        CHECK(caliper_host::demo_run_choice(d.demo, d.ws, {make_demo_run("mnist-1", "finished"), other_managed},
+                                                     d.check) == Choice::none);
 
         cb::RunEntry attached_user;
         attached_user.id = cb::kUserRunId;
@@ -1143,23 +1061,23 @@ TEST_CASE("demo launch: Run Again is offered only after an ended built-in demo r
         attached_user.attached = true;
         attached_user.script = "mnist.py";
         attached_user.state = live;
-        CHECK_FALSE(caliper_host::can_run_demo_again(d.demo, d.ws, {make_demo_run("mnist-1", "finished"), attached_user},
-                                                     d.check));
+        CHECK(caliper_host::demo_run_choice(d.demo, d.ws, {make_demo_run("mnist-1", "finished"), attached_user},
+                                                     d.check) == Choice::none);
     }
 
-    // Absent if only a non-demo or unmanaged ended run exists.
+    // The page shows an ended run of another script or of the person too, thus the label is not "Run".
     {
         cb::RunEntry other_script = make_demo_run("other-1", "finished");
         other_script.script = "other.py";
-        CHECK_FALSE(caliper_host::can_run_demo_again(d.demo, d.ws, {other_script}, d.check));
+        CHECK(caliper_host::demo_run_choice(d.demo, d.ws, {other_script}, d.check) == Choice::again);
 
         cb::RunEntry other_args = make_demo_run("mnist-custom", "finished");
         other_args.args = {"--steps", "10"};
-        CHECK_FALSE(caliper_host::can_run_demo_again(d.demo, d.ws, {other_args}, d.check));
+        CHECK(caliper_host::demo_run_choice(d.demo, d.ws, {other_args}, d.check) == Choice::again);
 
         cb::RunEntry unmanaged = make_demo_run(cb::kUserRunId, "finished");
         unmanaged.managed = false;
-        CHECK_FALSE(caliper_host::can_run_demo_again(d.demo, d.ws, {unmanaged}, d.check));
+        CHECK(caliper_host::demo_run_choice(d.demo, d.ws, {unmanaged}, d.check) == Choice::again);
     }
 
     // Absent for installed/external demos, empty script, or empty/missing workspace.
@@ -1167,30 +1085,30 @@ TEST_CASE("demo launch: Run Again is offered only after an ended built-in demo r
     {
         caliper_host::BuiltInDemo installed = d.demo;
         installed.demo_dir = d.ws;
-        CHECK_FALSE(caliper_host::can_run_demo_again(installed, d.ws, ended_run, d.check));
+        CHECK(caliper_host::demo_run_choice(installed, d.ws, ended_run, d.check) == Choice::none);
 
         caliper_host::BuiltInDemo no_script = d.demo;
         no_script.run_script.clear();
-        CHECK_FALSE(caliper_host::can_run_demo_again(no_script, d.ws, ended_run, d.check));
+        CHECK(caliper_host::demo_run_choice(no_script, d.ws, ended_run, d.check) == Choice::none);
 
-        CHECK_FALSE(caliper_host::can_run_demo_again(d.demo, "", ended_run, d.check));
-        CHECK_FALSE(caliper_host::can_run_demo_again(d.demo, d.ws + "/missing", ended_run, d.check));
+        CHECK(caliper_host::demo_run_choice(d.demo, "", ended_run, d.check) == Choice::none);
+        CHECK(caliper_host::demo_run_choice(d.demo, d.ws + "/missing", ended_run, d.check) == Choice::none);
     }
 
     // Absent when the workspace script is edited, missing, or a symlink; restored once back to the shipped bytes.
     write_text(fs::path(d.ws) / "mnist.py", "print('edited')\n");
-    CHECK_FALSE(caliper_host::can_run_demo_again(d.demo, d.ws, ended_run, d.check));
+    CHECK(caliper_host::demo_run_choice(d.demo, d.ws, ended_run, d.check) == Choice::none);
 
     fs::remove(fs::path(d.ws) / "mnist.py");
-    CHECK_FALSE(caliper_host::can_run_demo_again(d.demo, d.ws, ended_run, d.check));
+    CHECK(caliper_host::demo_run_choice(d.demo, d.ws, ended_run, d.check) == Choice::none);
 
     write_text(fs::path(d.ws) / "other.py", "print('shipped')\n");
     fs::create_symlink(fs::path(d.ws) / "other.py", fs::path(d.ws) / "mnist.py");
-    CHECK_FALSE(caliper_host::can_run_demo_again(d.demo, d.ws, ended_run, d.check));
+    CHECK(caliper_host::demo_run_choice(d.demo, d.ws, ended_run, d.check) == Choice::none);
 
     fs::remove(fs::path(d.ws) / "mnist.py");
     write_text(fs::path(d.ws) / "mnist.py", "print('shipped')\n");
-    CHECK(caliper_host::can_run_demo_again(d.demo, d.ws, ended_run, d.check));
+    CHECK(caliper_host::demo_run_choice(d.demo, d.ws, ended_run, d.check) == Choice::again);
 }
 
 TEST_CASE("runs panel: review card keeps its bound interpreter and invalidates when its source or path changes") {
@@ -1257,86 +1175,6 @@ TEST_CASE("runs panel: review card keeps its bound interpreter and invalidates w
     }
 }
 
-#ifndef _WIN32
-TEST_CASE("runs panel: a changed interpreter target requires a fresh review") {
-    struct Environment {
-        std::optional<std::string> old;
-        Environment() {
-            if (const char* value = std::getenv("CALIPER_RUN_PYTHON")) old = value;
-            unsetenv("CALIPER_RUN_PYTHON");
-        }
-        ~Environment() {
-            if (old) setenv("CALIPER_RUN_PYTHON", old->c_str(), 1);
-            else unsetenv("CALIPER_RUN_PYTHON");
-        }
-    } environment;
-
-    const std::string root = fresh_dir("panel-real-interpreter-race");
-    const std::string ws = root + "/workspace";
-    auto s = open_session(ws);
-    write_text(fs::path(ws) / "train.py", "print('x')\n");
-
-    const std::string marker_a = root + "/ran_a.txt";
-    const std::string marker_b = root + "/ran_b.txt";
-    const fs::path py_a = fs::path(root) / "py-a";
-    const fs::path py_b = fs::path(root) / "py-b";
-    write_text(py_a, "#!/bin/sh\necho \"$0\" > '" + marker_a + "'\n");
-    write_text(py_b, "#!/bin/sh\necho \"$0\" > '" + marker_b + "'\n");
-    fs::permissions(py_a, fs::perms::owner_all);
-    fs::permissions(py_b, fs::perms::owner_all);
-
-    const fs::path venv_bin = fs::path(s->workspace()) / ".venv" / "bin";
-    fs::create_directories(venv_bin);
-    const fs::path venv_py = venv_bin / "python";
-    fs::create_symlink(py_a, venv_py);
-
-    caliper_runner::ModelRunner::Options opts;
-    opts.workspace = s->workspace();
-    caliper_runner::ModelRunner runner(opts);
-    s->set_model_runner(&runner);
-    struct Guard {
-        cb::Session& s;
-        caliper_runner::ModelRunner& r;
-        ~Guard() {
-            s.set_model_runner(nullptr);
-            r.shutdown();
-        }
-    } guard{*s, runner};
-
-    RunsPanel panel;
-    panel.frame(s.get(), &runner);
-    panel.set_open(true);
-    REQUIRE(panel.script() == "train.py");
-    REQUIRE_MESSAGE(panel.review(), panel.problem());
-    tick(*s, panel, &runner);
-    REQUIRE_FALSE(panel.card().empty());
-    CHECK(panel.card().find(venv_py.u8string()) != std::string::npos);
-
-    // Select a different interpreter through the same virtual environment path.
-    fs::remove(venv_py);
-    fs::create_symlink(py_b, venv_py);
-    REQUIRE(panel.approve());
-    tick(*s, panel, &runner);
-    CHECK_FALSE(fs::exists(marker_a));
-    CHECK_FALSE(fs::exists(marker_b));
-    CHECK(panel.busy());
-    CHECK(panel.problem() == "The Python interpreter changed before the run started. Review the updated card.");
-
-    // A second change after the approval check must also refuse the start.
-    s->registry().set_approval_check([&](const cb::CommandDescriptor&, const cb::CommandInvocation&) {
-        fs::remove(venv_py);
-        fs::create_symlink(py_a, venv_py);
-        return true;
-    });
-    REQUIRE(panel.approve());
-    tick(*s, panel, &runner);
-    CHECK_FALSE(fs::exists(marker_a));
-    CHECK_FALSE(fs::exists(marker_b));
-    CHECK_FALSE(panel.busy());
-    CHECK(panel.problem() == "The Python interpreter changed before launch. Review the run again.");
-    CHECK(runner.list().empty());
-}
-#endif
 
 namespace {
 

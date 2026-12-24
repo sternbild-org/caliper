@@ -13,7 +13,7 @@ function(caliper_surface_match_targets)
         "${CMAKE_SOURCE_DIR}/src" "${CMAKE_SOURCE_DIR}/third_party/stb")
     target_link_libraries(caliper_surface_match_tests PRIVATE caliper_blueprint_runtime caliper_producer
         caliper_builder_operators caliper_draw caliper_draw_host caliper_scene caliper_net caliper::sdk
-        doctest::doctest "-framework Metal" "-framework MetalPerformanceShaders" "-framework Foundation")
+        caliper_test_support "-framework Metal" "-framework MetalPerformanceShaders" "-framework Foundation")
     set_source_files_properties("${_dir}/test_surface_match.mm" PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
     set_target_properties(caliper_surface_match_tests PROPERTIES
         CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON OBJCXX_STANDARD 17 OBJCXX_STANDARD_REQUIRED ON)

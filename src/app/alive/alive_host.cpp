@@ -2,7 +2,6 @@
 
 #include "app/alive/alive_ui.h"
 #include "runtime/embed/embed_core.h"
-#include "runtime/instrument_host/host_services.h"
 #include "runtime/live/live_attach.h"
 #include "runtime/live/live_controls.h"
 #include "runtime/live/live_views_state.h"
@@ -28,9 +27,7 @@
 #include <set>
 #include <sstream>
 
-#ifdef __APPLE__
-#include <time.h>
-#endif
+#include "protocol/base/load_log.h"
 
 namespace caliper_alive {
 
@@ -220,34 +217,10 @@ void draw_status_separator_dot() {
     ImGui::SameLine(0.0f, sternbild::metric::gap * 0.5f);
 }
 
-float estimate_sparkline_width(const SparklineModel& model, float scale) {
-    const std::string fallback = "Loss --";
-    const std::string_view readout = !model.readout_text.empty() ? std::string_view(model.readout_text)
-                                                                 : std::string_view(fallback);
-    ImGui::PushFont(sternbild::fonts().mono, sternbild::font_size::ui_small);
-    const float text_w = ImGui::CalcTextSize(readout.data(), readout.data() + readout.size()).x;
-    ImGui::PopFont();
-    return std::ceil(std::round(96.0f * scale) + std::round(6.0f * scale) + text_w + std::round(16.0f * scale));
-}
-
-float estimate_presence_width(const AgentPresenceSnapshot& presence, float scale) {
-    ImGui::PushFont(sternbild::fonts().ui, sternbild::font_size::ui_small);
-    const float text_w =
-        ImGui::CalcTextSize(presence.text.data(), presence.text.data() + presence.text.size()).x;
-    ImGui::PopFont();
-    return std::ceil(std::round(36.0f * scale) + text_w + std::round(16.0f * scale));
-}
-
 }  // namespace
 
 std::int64_t now_steady_ns() {
-#ifdef __APPLE__
-    return static_cast<std::int64_t>(clock_gettime_nsec_np(CLOCK_UPTIME_RAW));
-#else
-    return std::chrono::duration_cast<std::chrono::nanoseconds>(
-               std::chrono::steady_clock::now().time_since_epoch())
-        .count();
-#endif
+    return caliper_load::now();
 }
 
 std::int64_t now_wall_ns() {
@@ -272,8 +245,6 @@ void AliveHost::reset() {
     }
     has_synced_ = false;
     build_mode_ = false;
-    prev_app_launch_inflight_ = false;
-    pending_launch_started_ = false;
     launch_control_baseline_.reset();
     prev_attached_ = false;
     saw_producer_alive_in_session_ = false;
@@ -285,11 +256,6 @@ void AliveHost::reset() {
     last_workspace_dir_.clear();
     last_managed_run_id_.clear();
     last_live_session_.clear();
-    last_sparkline_tag_.clear();
-    last_sparkline_updates_ = 0;
-    last_sparkline_count_ = 0;
-    last_store_sparkline_poll_ns_ = 0;
-    last_store_sparkline_run_id_.clear();
 
     heartbeat_.reset();
     heartbeat_snap_ = {};
@@ -297,7 +263,6 @@ void AliveHost::reset() {
     freshness_.clear();
     run_ctx_ = {};
     tabs_.clear();
-    sparkline_ = {};
     presence_ = {};
     launch_log_.reset("MPS");
     view_stamps_.clear();
@@ -503,10 +468,6 @@ void AliveHost::sync(const AliveHostFrameInput& in) {
         series_history_updates_.clear();
         eval_watches_.clear();
         last_bound_panel_ids_.clear();
-        sparkline_ = {};
-        last_sparkline_tag_.clear();
-        last_sparkline_updates_ = 0;
-        last_sparkline_count_ = 0;
     };
 
     const bool workspace_changed = !last_workspace_dir_.empty() && !in.workspace_dir.empty() &&
@@ -514,47 +475,31 @@ void AliveHost::sync(const AliveHostFrameInput& in) {
     if (workspace_changed) {
         // Run IDs and first-step progress belong to the workspace that launched them.
         launch_log_.reset(backend_label);
-        pending_launch_started_ = false;
         launch_control_baseline_.reset();
-        prev_app_launch_inflight_ = false;
         last_managed_run_id_.clear();
     }
 
     const bool is_local_managed =
-        (!in.managed_run_id.empty() || in.app_launch_inflight || pending_launch_started_ || in.app_launch_without_child) &&
+        (!in.managed_run_id.empty() || in.app_launch_without_child) &&
         (in.live_url.empty() || is_loopback_endpoint(in.live_url));
     const bool is_remote_stream = is_network && !is_local_managed;
 
     const bool settled_without_child = !is_remote_stream && in.app_launch_without_child.has_value();
-    if (settled_without_child) {
-        if (!in.app_launch_without_child->empty()) {
-            if (!pending_launch_started_) {
-                launch_log_.note_launch_started(steady_now, backend_label);
-                launch_control_baseline_.reset();
-            }
-            launch_log_.note_launch_ended(steady_now, *in.app_launch_without_child);
-        } else if (pending_launch_started_) {
-            launch_log_.reset(backend_label);
-            launch_control_baseline_.reset();
-        }
-        pending_launch_started_ = false;
+    if (settled_without_child && !in.app_launch_without_child->empty()) {
+        launch_log_.note_launch_started(steady_now, backend_label);
+        launch_control_baseline_.reset();
+        launch_log_.note_launch_ended(steady_now, *in.app_launch_without_child);
     }
 
-    const bool app_launch_inflight = in.app_launch_inflight && !settled_without_child;
-    const bool launching_new_run = app_launch_inflight || pending_launch_started_;
-    const bool ignore_previous_run = settled_without_child ||
-        (launching_new_run && !in.app_launch_owns_managed_run);
-    std::string eff_managed_id = ignore_previous_run ? std::string() : in.managed_run_id;
-    std::string eff_managed_state = ignore_previous_run ? std::string() : in.managed_run_state;
-    std::string eff_load_log_path = ignore_previous_run ? std::string() : in.load_log_path;
+    std::string eff_managed_id = settled_without_child ? std::string() : in.managed_run_id;
+    std::string eff_managed_state = settled_without_child ? std::string() : in.managed_run_state;
+    std::string eff_load_log_path = settled_without_child ? std::string() : in.load_log_path;
 
     if (is_remote_stream) {
-        const bool leaving_local_run =
-            launch_log_.has_launch() || pending_launch_started_ || !last_managed_run_id_.empty();
+        const bool leaving_local_run = launch_log_.has_launch() || !last_managed_run_id_.empty();
         if (launch_log_.has_launch()) {
             launch_log_.reset();
         }
-        pending_launch_started_ = false;
         launch_control_baseline_.reset();
         last_managed_run_id_.clear();
         eff_managed_id.clear();
@@ -569,19 +514,18 @@ void AliveHost::sync(const AliveHostFrameInput& in) {
         }
     }
 
-    if (!is_remote_stream && (launching_new_run || eff_managed_state == "starting") && !producer_alive) {
+    if (!is_remote_stream && eff_managed_state == "starting" && !producer_alive) {
         has_step = false;
         step = 0;
         if (is_ended_run_state(run_state)) {
             run_state.clear();
         }
-    } else if (!is_remote_stream && ignore_previous_run && (run_state == in.managed_run_state)) {
+    } else if (settled_without_child && (run_state == in.managed_run_state)) {
         run_state.clear();
     }
 
     if (workspace_changed && !settled_without_child) {
-        if (!app_launch_inflight && !pending_launch_started_ &&
-            eff_managed_id.empty() && !attached) {
+        if (eff_managed_id.empty() && !attached) {
             saw_producer_alive_in_session_ = false;
             disconnected_in_session_ = false;
             freshness_.clear();
@@ -591,11 +535,6 @@ void AliveHost::sync(const AliveHostFrameInput& in) {
             series_history_updates_.clear();
             eval_watches_.clear();
             last_bound_panel_ids_.clear();
-            sparkline_ = {};
-            last_sparkline_tag_.clear();
-            last_sparkline_updates_ = 0;
-            last_sparkline_count_ = 0;
-            last_store_sparkline_run_id_.clear();
         }
     }
     if (!in.workspace_dir.empty()) {
@@ -603,20 +542,9 @@ void AliveHost::sync(const AliveHostFrameInput& in) {
     }
 
     const bool managed_starting_or_live = is_active_run_state(eff_managed_state);
-    if (!is_remote_stream && app_launch_inflight && !prev_app_launch_inflight_) {
-        if (!launch_log_.has_launch() || launch_log_.complete() || launch_log_.ended()) {
-            begin_new_run_epoch(/*start_launch_log=*/true);
-            pending_launch_started_ = true;
-        }
-    }
-    prev_app_launch_inflight_ = !is_remote_stream && app_launch_inflight;
-
     if (!is_remote_stream && !eff_managed_id.empty() && eff_managed_id != last_managed_run_id_) {
         last_managed_run_id_ = eff_managed_id;
-        if (pending_launch_started_ && in.app_launch_owns_managed_run) {
-            // Adopt the new managed run ID into the launch that started while in-flight.
-            pending_launch_started_ = false;
-        } else if (managed_starting_or_live || in.app_launch_owns_managed_run) {
+        if (managed_starting_or_live || in.app_launch_owns_managed_run) {
             begin_new_run_epoch(/*start_launch_log=*/true);
         }
     }
@@ -680,12 +608,12 @@ void AliveHost::sync(const AliveHostFrameInput& in) {
 
     if (!is_remote_stream && !eff_load_log_path.empty() &&
         !launch_log_.first_step_arrived() && !launch_log_.ended() &&
-        (launch_log_.has_launch() || app_launch_inflight || managed_starting_or_live)) {
+        (launch_log_.has_launch() || managed_starting_or_live)) {
         launch_log_.poll_load_log_file(eff_load_log_path, steady_now);
     }
 
     const bool current_producer = !eff_managed_id.empty() ? eff_managed_id == in.attached_managed_run_id
-        : !launching_new_run && in.attached_managed_run_id.empty();
+        : in.attached_managed_run_id.empty();
     int gpu_installed = 0;
     int gpu_total = 0;
     for (const auto& ps : in.program_statuses) {
@@ -726,7 +654,7 @@ void AliveHost::sync(const AliveHostFrameInput& in) {
         !saw_producer_alive_in_session_ && !explicit_terminal;
     const bool initial_launch_in_progress = initial_remote_connect ||
         (!saw_producer_alive_in_session_ && !source_reconnecting &&
-         ((!is_remote_stream && app_launch_inflight) || managed_starting ||
+         (managed_starting ||
           (launch_log_.has_launch() && !launch_log_.first_step_arrived() && !launch_log_.ended())));
     const bool net_reconnecting =
         is_network && attached && !producer_alive &&
@@ -746,7 +674,7 @@ void AliveHost::sync(const AliveHostFrameInput& in) {
         !(is_network && explicit_terminal) &&
         (initial_remote_connect ||
          ((!has_step || awaiting_first_step_launch) &&
-          ((!is_remote_stream && app_launch_inflight) || managed_starting || awaiting_first_step_launch ||
+          (managed_starting || awaiting_first_step_launch ||
            (attached && pending_attachment && !producer_alive))));
 
     HeartbeatInput hb;
@@ -1090,56 +1018,7 @@ void AliveHost::sync(const AliveHostFrameInput& in) {
         set_panel_header_freshness_fn(nullptr);
     }
 
-    // 5. Run Sparkline from live loss series (or throttled fallback to host MetricsStore).
-    bool updated_live_sparkline = false;
-    if (core && core->live_views) {
-        std::vector<std::string> series_names;
-        for (const auto& v : core->live_views->views) {
-            if (!v || v->kind != CALIPER_LIVE_KIND_SERIES || v->values.empty()) continue;
-            series_names.push_back(v->name);
-        }
-        if (const auto chosen_tag = select_loss_tag(series_names)) {
-            for (const auto& v : core->live_views->views) {
-                if (!v || v->kind != CALIPER_LIVE_KIND_SERIES || v->name != *chosen_tag) continue;
-                updated_live_sparkline = true;
-                if (v->name != last_sparkline_tag_ || v->updates != last_sparkline_updates_ ||
-                    v->values.size() != last_sparkline_count_) {
-                    std::vector<std::int64_t> steps;
-                    if (caliper_live::Source* src = caliper_live_stream(core)) {
-                        src->series_steps(v->name, v->first, v->values.size(), &steps);
-                    }
-                    const std::int64_t* step_ptr = (steps.size() == v->values.size()) ? steps.data() : nullptr;
-                    sparkline_ = build_run_sparkline(v->name, v->values.data(), step_ptr, v->values.size());
-                    last_sparkline_tag_ = v->name;
-                    last_sparkline_updates_ = v->updates;
-                    last_sparkline_count_ = v->values.size();
-                }
-                break;
-            }
-        }
-    }
-    if (!updated_live_sparkline) {
-        if (!attached && !eff_managed_id.empty()) {
-            constexpr std::int64_t kStorePollIntervalNs = 1'000'000'000LL;
-            if (eff_managed_id != last_store_sparkline_run_id_ ||
-                steady_now - last_store_sparkline_poll_ns_ >= kStorePollIntervalNs) {
-                last_store_sparkline_run_id_ = eff_managed_id;
-                last_store_sparkline_poll_ns_ = steady_now;
-                auto from_store =
-                    build_run_sparkline_from_store(caliper_host::host_metrics_store(), eff_managed_id);
-                if (from_store.has_data) {
-                    sparkline_ = std::move(from_store);
-                }
-            }
-        } else if (!attached && eff_managed_id.empty()) {
-            sparkline_ = {};
-            last_sparkline_tag_.clear();
-            last_sparkline_updates_ = 0;
-            last_sparkline_count_ = 0;
-        }
-    }
-
-    // 6. Agent Presence from side chat + pending command approvals.
+    // 5. Agent Presence from side chat + pending command approvals.
     const std::vector<caliper_builder::PendingApproval> empty;
     const auto& pending_approvals = frame ? frame->approvals->list->pending : empty;
     if (in.side_chat) {
@@ -1177,30 +1056,13 @@ std::optional<PanelHeaderFreshness> AliveHost::panel_header_freshness(std::strin
     return out;
 }
 
-void AliveHost::draw_header_items(float right_edge_x, std::map<std::string, ImRect>* items) {
-    if (!has_synced_) return;
-    const float scale = ui_scale();
+void AliveHost::draw_agent_status_item(std::map<std::string, ImRect>* items) {
+    if (!has_synced_ || presence_.kind == AgentActivityKind::none || presence_.text.empty()) return;
 
-    if (sparkline_.has_data) {
-        const float avail = right_edge_x - ImGui::GetCursorPosX() - sternbild::metric::pad;
-        if (avail >= estimate_sparkline_width(sparkline_, scale)) {
-            ImGui::Separator();
-            const ImRect bb = draw_run_sparkline(sparkline_);
-            if (items && bb.GetWidth() > 0.0f && bb.GetHeight() > 0.0f) {
-                (*items)["alive:sparkline"] = bb;
-            }
-        }
-    }
-
-    if (presence_.kind != AgentActivityKind::none && !presence_.text.empty()) {
-        const float avail = right_edge_x - ImGui::GetCursorPosX() - sternbild::metric::pad;
-        if (avail >= estimate_presence_width(presence_, scale)) {
-            ImGui::Separator();
-            const ImRect bb = draw_agent_presence(presence_);
-            if (items && bb.GetWidth() > 0.0f && bb.GetHeight() > 0.0f) {
-                (*items)["alive:agent-presence"] = bb;
-            }
-        }
+    draw_status_separator_dot();
+    const ImRect bb = draw_agent_presence(presence_);
+    if (items && bb.GetWidth() > 0.0f && bb.GetHeight() > 0.0f) {
+        (*items)["alive:agent-presence"] = bb;
     }
 }
 
@@ -1274,8 +1136,8 @@ void set_host_build_mode(bool build_mode) {
     alive_host().set_build_mode(build_mode);
 }
 
-void draw_host_header_alive_items(float right_edge_x, std::map<std::string, ImRect>* items) {
-    alive_host().draw_header_items(right_edge_x, items);
+void draw_host_agent_status_item(std::map<std::string, ImRect>* items) {
+    alive_host().draw_agent_status_item(items);
 }
 
 void draw_host_alive_status_items(std::map<std::string, ImRect>* items) {

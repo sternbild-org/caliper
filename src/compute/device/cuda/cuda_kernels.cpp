@@ -3,6 +3,7 @@
 #include "compute/device/cuda/cuda_kernels.h"
 
 #include "compute/device/cuda/cuda_context.h"
+#include "compute/device/cuda/platform/driver.h"
 
 #include <algorithm>
 #include <functional>
@@ -11,10 +12,6 @@
 #include <mutex>
 #include <type_traits>
 #include <utility>
-
-#if defined(__linux__)
-#include <dlfcn.h>
-#endif
 
 namespace caliper::device {
 namespace {
@@ -43,12 +40,11 @@ struct Nvrtc {
 // A library stays loaded for the life of the process, as the driver does. The
 // framework can hold the same file.
 bool load_nvrtc(const std::string& name, Nvrtc& rtc) {
-#if defined(__linux__)
-    void* library = dlopen(name.c_str(), RTLD_NOW | RTLD_LOCAL);
+    void* library = cu::open_compiler(name.c_str());
     if (!library) return false;
     bool complete = true;
     auto resolve = [&](auto& slot, const char* symbol) {
-        slot = reinterpret_cast<std::remove_reference_t<decltype(slot)>>(dlsym(library, symbol));
+        slot = reinterpret_cast<std::remove_reference_t<decltype(slot)>>(cu::lib_sym(library, symbol));
         complete = complete && slot;
     };
     resolve(rtc.nvrtcVersion, "nvrtcVersion");
@@ -68,11 +64,6 @@ bool load_nvrtc(const std::string& name, Nvrtc& rtc) {
     if (rtc.nvrtcGetNumSupportedArchs(&count) || count <= 0) return false;
     rtc.architectures.resize(size_t(count));
     return !rtc.nvrtcGetSupportedArchs(rtc.architectures.data());
-#else
-    (void)name;
-    (void)rtc;
-    return false;  // only the Linux package has the producer
-#endif
 }
 
 // The package beside the framework, then the library of the system.

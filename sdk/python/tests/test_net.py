@@ -24,6 +24,7 @@ from pathlib import Path
 
 import numpy as np
 import pytest
+from _platform import records
 import torch
 import torch.nn.functional as F
 
@@ -250,13 +251,13 @@ def test_serve_writes_its_stream_file_for_the_app(mode, tmp_path, monkeypatch):
     assert _net.app_data_dir() == str(data)
     s = caliper.serve()
     try:
-        name = s.session if sys.platform == "linux" else str(os.getpid())
+        name = records.stream_name(s)
         path = data / "streams" / f"{name}.json"
         assert list((data / "streams").glob("*.json")) == [path]
         assert path.stat().st_mode & 0o777 == 0o600
         assert (data / "streams").stat().st_mode & 0o777 == 0o700
         info = json.loads(path.read_text())
-        assert info["version"] == (2 if sys.platform == "linux" else 1)
+        assert info["version"] == records.version
         assert info["pid"] == os.getpid()
         assert info["host"] == socket.gethostname()
         assert info["session"] == s.session
@@ -270,10 +271,7 @@ def test_serve_writes_its_stream_file_for_the_app(mode, tmp_path, monkeypatch):
         assert info["control"] is True
         fields = {"version", "pid", "host", "session", "script", "start_unix_ms", "port",
                   "stream_url", "control", "views"}
-        if sys.platform == "linux":
-            fields.update(("boot_id", "net_ns"))
-            assert info["boot_id"] == Path("/proc/sys/kernel/random/boot_id").read_text().strip()
-            assert info["net_ns"] == Path("/proc/thread-self/ns/net").stat().st_ino
+        fields.update(records.identity(info))
         assert set(info) == fields
         # A new view reaches the file from the pump thread (a series registers
         # its view at once; a heatmap only once a viewer is attached).
@@ -296,7 +294,7 @@ def test_serve_writes_its_stream_file_for_the_app(mode, tmp_path, monkeypatch):
     assert not path.exists()
     s = caliper.serve(control=False)
     try:
-        name = s.session if sys.platform == "linux" else str(os.getpid())
+        name = records.stream_name(s)
         path = data / "streams" / f"{name}.json"
         assert list((data / "streams").glob("*.json")) == [path]
         assert json.loads(path.read_text())["control"] is False
@@ -328,7 +326,7 @@ def test_stream_file_is_never_written_through_a_shared_folder(mode, tmp_path, mo
         s.close()
 
 
-@pytest.mark.skipif(sys.platform == "linux", reason="fixed temporary name belongs to version 1")
+@pytest.mark.skipif(records.version != 1, reason="fixed temporary name belongs to version 1")
 def test_stream_file_replaces_a_leftover_without_following_it(mode, tmp_path, monkeypatch):
     """In a folder of this user's alone, a leftover at the temporary name is
     removed and the file is made new, never written through."""
@@ -365,7 +363,7 @@ def linux_stream_record(tmp_path, monkeypatch):
         record.remove()
 
 
-@pytest.mark.skipif(sys.platform != "linux", reason="Linux owner locks")
+@pytest.mark.skipif(records.version != 2, reason="Linux owner locks")
 def test_stream_file_locks_both_inodes_before_replacement(linux_stream_record, monkeypatch):
     import fcntl
 
@@ -392,7 +390,7 @@ def test_stream_file_locks_both_inodes_before_replacement(linux_stream_record, m
     assert json.loads(path.read_text())["views"] == ["second"]
 
 
-@pytest.mark.skipif(sys.platform != "linux", reason="Linux record names and ownership")
+@pytest.mark.skipif(records.version != 2, reason="Linux record names and ownership")
 def test_stream_file_collision_and_unowned_replacement(linux_stream_record, tmp_path):
     record = linux_stream_record
     original = Path(record.path)
@@ -416,7 +414,7 @@ def test_stream_file_collision_and_unowned_replacement(linux_stream_record, tmp_
     assert original.read_text() == "other owner's file"
 
 
-@pytest.mark.skipif(sys.platform != "linux", reason="Linux owner locks and fork")
+@pytest.mark.skipif(records.version != 2, reason="Linux owner locks and fork")
 def test_stream_file_fork_child_releases_the_descriptor(linux_stream_record):
     import errno
     import fcntl
@@ -448,7 +446,7 @@ def test_stream_file_fork_child_releases_the_descriptor(linux_stream_record):
     assert not path.exists()
 
 
-@pytest.mark.skipif(sys.platform != "linux", reason="Linux network namespace identity")
+@pytest.mark.skipif(records.version != 2, reason="Linux network namespace identity")
 def test_stream_file_without_network_identity_leaves_serve_working(mode, tmp_path, monkeypatch):
     monkeypatch.setenv("CALIPER_DATA_DIR", str(tmp_path))
     monkeypatch.setattr(_net, "_stream_scope", lambda: None)
@@ -819,6 +817,80 @@ def test_histogram(server, device):
     run(go())
 
 
+def test_a_subscription_during_the_first_call_of_a_series_gets_its_values(server, monkeypatch):
+    """The sender announces a new series while the script is still in its first call. A viewer that
+    subscribes at once gets each value, as a viewer that comes later does."""
+    ring = server.producer.ring
+    wake = ring._wake
+    subscribed = threading.Event()
+
+    def attach(viewer):
+        viewer.send(w.Hello("viewer", [], {"name": "test", "version": "0"}))
+        return viewer.expect(lambda m: isinstance(m, w.Views) and m.session, "the attachment")
+
+    def subscribe(viewer, sub, name):
+        viewer.send(w.Subscribe(sub, name, sub))
+        reply = viewer.expect(lambda m: isinstance(m, w.ViewReply) and m.sub == sub, "the reply")
+        assert reply.error is None
+
+    def values(viewer, name, last):
+        """The values of each series of this viewer, up to the value `last` of the series `name`."""
+        got = collections.defaultdict(list)
+        while last not in got[name]:
+            m = viewer.expect(lambda m: isinstance(m, w.Series), f"values of {name}")
+            got[m.view] += m.values.array().tolist()
+        return got
+
+    caliper.series(0.0, name="mark")
+    with RawViewer(server) as early, RawViewer(server) as late:
+        attach(early)
+        attach(late)
+
+        def subscribe_early():
+            try:
+                early.expect(lambda m: isinstance(m, w.Views) and any(v["name"] == "loss" for v in m.views),
+                             "the new series")
+                subscribe(early, 1, "loss")
+                subscribe(early, 2, "mark")
+            finally:
+                subscribed.set()                      # a failed viewer also releases the script
+
+        def wake_and_hold():
+            wake()
+            if "loss" in ring.views:
+                subscribed.wait()
+
+        monkeypatch.setattr(ring, "_wake", wake_and_hold)
+        with ThreadPoolExecutor(1) as pool:
+            viewer = pool.submit(subscribe_early)
+            caliper.series(1.0, name="loss")
+            viewer.result()
+        # The late viewer proves that the sender holds the value. The mark comes after it, and a viewer gets
+        # the values of its first subscription first.
+        subscribe(late, 1, "loss")
+        assert values(late, "loss", 1.0)["loss"] == [1.0]
+        caliper.series(2.0, name="mark")
+        assert values(early, "mark", 2.0)["loss"] == [1.0]
+
+
+def test_a_series_that_another_thread_removes_in_its_first_call_is_listed_again(server, monkeypatch):
+    """caliper.remove() can run between the entry of a new series and the read of its state."""
+    ring = server.producer.ring
+    wake = ring._wake
+    removed = []
+
+    def wake_and_remove():
+        wake()
+        if "loss" in ring.views and not removed:
+            removed.append(ring.views["loss"])
+            ring.forget("loss")
+
+    monkeypatch.setattr(ring, "_wake", wake_and_remove)
+    caliper.series(1.0, name="loss")
+    assert ring.views["loss"] is not removed[0]
+    assert ring.series["loss"].view is ring.views["loss"] and ring.series["loss"].accepted == 1
+
+
 @pytest.mark.parametrize("device", DEVICES)
 def test_series_backfill_for_a_late_subscriber(server, device):
     # values appended before any viewer connected are retained
@@ -990,7 +1062,7 @@ def _rss_now_mb() -> float:
 
 def _memory_now_mb():
     """The RSS and the physical footprint in MB, sampled together."""
-    from footprint import footprint_mb
+    from _platform import footprint_mb
     return _rss_now_mb(), footprint_mb()
 
 
@@ -2088,16 +2160,11 @@ def test_hub_abort_keeps_the_local_listener(hub):
 @needs_native
 def test_serve_and_connect_share_one_producer(hub, monkeypatch):
     conn = caliper.connect(hub.url)
-    if sys.platform == "linux":
-        scope = _net._stream_scope()
-        assert scope is not None
-        monkeypatch.setattr(_net, "_stream_scope", lambda: None)
+    check_scope = records.preserve_scope(_net, monkeypatch)
     server = caliper.serve()                                        # starts listening on the same producer
     hub.wait_for(lambda m: isinstance(m, w.Views))
     assert conn.connected and server is _net._producer
-    if sys.platform == "linux":
-        info = json.loads(Path(server._stream_file.path).read_text())
-        assert (info["boot_id"], info["net_ns"]) == scope
+    check_scope(server)
     W = torch.randn(64, 64, device=DEV)
     show = lambda: caliper.show(W, name="w", rate=0)  # noqa: E731
     hub.wait_for(lambda m: isinstance(m, w.Views) and any(v["name"] == "w" for v in m.views), pump=show)

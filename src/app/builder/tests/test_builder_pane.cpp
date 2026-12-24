@@ -6,6 +6,7 @@
 // fit refused before anything is sent; drops on slots, edges, centres and
 // the whole layout; the blueprint text both ways, an invalid draft included;
 // undo, redo and save; a busy session; renames.
+#include "runtime/interface_engine/luau_checks.h"
 #include "app/builder/builder_pane.h"
 #include "app/builder/inline_chat_agent.h"
 #include "app/builder/inline_chat_surface.h"
@@ -93,7 +94,7 @@ Rig rig(const std::string& name) {
     write_safetensors_f32(r.data + "/attn.safetensors", "weights", {2, 3, 8, 8}, w);
     cb::SessionOptions options;
     options.registry.check_results = true;
-    auto opened = cb::Session::open(r.ws, options);
+    auto opened = cb::Session::open(caliper_ui::luau_checks(), r.ws, options);
     REQUIRE_MESSAGE(opened.error.ok(), opened.error.message);
     r.s = std::move(opened.session);
     const blueprint::Blueprint d = dashboard_fixture();

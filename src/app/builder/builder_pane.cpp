@@ -1,5 +1,6 @@
 // builder_pane.cpp: the builder pane's state and gestures (builder_pane.h).
 // The ImGui side is in builder_pane_draw.cpp.
+#include "runtime/interface_engine/luau_checks.h"
 #include "app/builder/builder_pane.h"
 
 #include "protocol/caliper_codes.gen.h"
@@ -621,7 +622,7 @@ PanePlan BuilderPane::simulate(std::vector<CommandInvocation> commands) const {
     const blueprint::SourceResolver resolver = port_->resolver();
     for (const auto& c : plan.commands) {
         if (!cb::is_blueprint_edit_command(c.name)) continue;
-        cb::BlueprintEdit e = cb::apply_blueprint_edit(s, c.name, c.args, resolver);
+        cb::BlueprintEdit e = cb::apply_blueprint_edit(caliper_ui::luau_checks(), s, c.name, c.args, resolver);
         if (e.error) {
             plan.refusal = e.error;
             return plan;
@@ -1152,7 +1153,7 @@ bool BuilderPane::set_source_id(const std::string& id) {
         probe.id = id;
         probe.catalog = r->catalog;
         trial.sources.push_back(probe);
-        const blueprint::ValidationReport rep = blueprint::validate(trial);
+        const blueprint::ValidationReport rep = blueprint::validate(caliper_ui::luau_checks(), trial);
         for (const auto& d : rep.diagnostics)
             if (d.code == caliper_codes::kBlueprintBadId) return refuse(d.to_error());
         return refuse(Error(caliper_codes::kBlueprintBadId, "The id " + id + " is not an id.", ""));
@@ -1435,7 +1436,7 @@ bool BuilderPane::set_draft(std::string text) {
         draft_pending_ = true;
         return refuse(Error(caliper_codes::kBuilderBusy, "A loader is running; the change waits until it is done.", ""));
     }
-    const cb::BlueprintTextCheck check = cb::check_blueprint_text(draft_, port_->resolver());
+    const cb::BlueprintTextCheck check = cb::check_blueprint_text(caliper_ui::luau_checks(), draft_, port_->resolver());
     diagnostics_.clear();
     if (check.error) {
         for (const auto& d : check.diagnostics)

@@ -1,4 +1,5 @@
 // Host gestures gallery and offscreen GPU replay tests (PR 4, M15).
+#include "runtime/interface_engine/luau_checks.h"
 #include "runtime/blueprint_runtime/blueprint_offscreen.h"
 #include "runtime/blueprint_runtime/blueprint_runtime.h"
 #include "runtime/live/ui_scene_host.h"
@@ -247,7 +248,7 @@ TEST_CASE("gallery: host_gestures replays path drag, plot brush, and scene lasso
 
     caliper_builder::SessionOptions opts;
     opts.registry.check_results = true;
-    auto opened = caliper_builder::Session::open(ws, opts);
+    auto opened = caliper_builder::Session::open(caliper_ui::luau_checks(), ws, opts);
     REQUIRE_MESSAGE(opened.error.ok(), opened.error.message);
     auto& s = *opened.session;
     auto host = std::make_shared<GestureReplaySessionHost>(c, &s, ws);
@@ -325,7 +326,7 @@ TEST_CASE("gallery: host_gestures Escape cancellation snaps drag back and out-of
 
     caliper_builder::SessionOptions opts;
     opts.registry.check_results = true;
-    auto opened = caliper_builder::Session::open(ws, opts);
+    auto opened = caliper_builder::Session::open(caliper_ui::luau_checks(), ws, opts);
     REQUIRE_MESSAGE(opened.error.ok(), opened.error.message);
     auto& s = *opened.session;
     auto host = std::make_shared<GestureReplaySessionHost>(c, &s, ws);

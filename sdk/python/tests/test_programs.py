@@ -18,6 +18,7 @@ import warnings
 from types import SimpleNamespace
 
 import pytest
+from _platform import has_cuda_slots
 import torch
 
 import caliper
@@ -29,7 +30,7 @@ try:
     NATIVE = True
 except ImportError:
     NATIVE = False
-CUDA = sys.platform == "linux" and torch.cuda.is_available()
+CUDA = has_cuda_slots and torch.cuda.is_available()
 DEVICE = "mps" if MPS else "cuda" if CUDA else "cpu"
 needs_device = pytest.mark.skipif(not ((MPS and NATIVE) or CUDA), reason="needs MPS or Linux CUDA")
 needs_mps = pytest.mark.skipif(not (MPS and NATIVE), reason="needs MPS and caliper._producer")

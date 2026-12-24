@@ -4,6 +4,7 @@
 // text scales, what gives way on a small window, the drop zones, the
 // dividers and the strips of the dashboard's layout, the pane's bindings for
 // dropped data, and the layout tree's edits.
+#include "runtime/interface_engine/luau_checks.h"
 #include "app/builder/builder_pane_edits.h"
 #include "app/builder/builder_pane_layout.h"
 
@@ -322,11 +323,11 @@ TEST_CASE("pane edits: ids, renames and the layout tree") {
     const blueprint::Blueprint p = pane_rename_panel(s, "rows", "table");
     CHECK(p.find_panel("table"));
     CHECK(caliper_builder::layout_to_flat(*p.layout, p).dump().find("\"table\"") != std::string::npos);
-    CHECK(blueprint::validate(p).ok());
+    CHECK(blueprint::validate(caliper_ui::luau_checks(), p).ok());
     const blueprint::Blueprint r = pane_rename_source(s, "metrics", "m");
     CHECK(r.find_panel("curves")->bind.at("y").bindings == std::vector<std::string>{"m.loss", "m.accuracy"});
     CHECK(r.find_panel("rows")->bind.at("rows").bindings == std::vector<std::string>{"m"});
-    CHECK(blueprint::validate(r).ok());
+    CHECK(blueprint::validate(caliper_ui::luau_checks(), r).ok());
 
     // The layout tree: the root's ratio, a panel at the whole layout's
     // bottom, a panel on another's left.

@@ -9,6 +9,7 @@
 // cases read the typed view of the options of each draw kind. The colormaps
 // cases check the sixteen names and their ids. All test case names start with
 // "entities: " or "colormaps: ", so that a filter can run them alone.
+#include "support/builder/format_checks.h"
 #include <doctest/doctest.h>
 
 #include <core/blueprint/colormaps.h>
@@ -64,7 +65,7 @@ std::string entity(const std::string& path, const std::string& draw, const std::
     return s;
 }
 
-std::vector<cs::Diagnostic> check(const std::string& text) { return cs::check_toml(text).diagnostics; }
+std::vector<cs::Diagnostic> check(const std::string& text) { return cs::check_toml(caliper_test::format_checks, text).diagnostics; }
 
 // The diagnostics of one surface, lines or points entity with the given options.
 std::vector<cs::Diagnostic> with_options(const std::string& draw, const std::string& bind,
@@ -87,7 +88,7 @@ TEST_CASE("entities: a valid scene panel has no entity diagnostic") {
               "{ up = \"+z\", box = [3.0, 1.0, 0.8], views = [{ name = \"overview\", azimuth = 30.0, "
               "distance = 4.0, elevation = 20.0, target = [0.0, 1.0, 0.0] }, { name = \"top\", azimuth = 0.0, "
               "distance = 2.0, elevation = 89.0, target = [0.0, 0.0, 0.0] }] }");
-    const auto r = cs::check_toml(text);
+    const auto r = cs::check_toml(caliper_test::format_checks, text);
     for (const auto& d : r.diagnostics) {
         INFO(dump(r.diagnostics));
         CHECK_FALSE(entity_codes().count(d.code));

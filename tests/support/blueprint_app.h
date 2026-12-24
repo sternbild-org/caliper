@@ -4,7 +4,7 @@
 // separately because the browser tests check which stream received a value.
 // A stopped script leaves the app open. End it on a stop or an early test exit.
 #include "app_renderer.h"
-#include "test_proc.h"
+#include "platform/test_proc_posix.h"
 
 #include "core/platform/subprocess.h"
 

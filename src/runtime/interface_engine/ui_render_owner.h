@@ -29,16 +29,12 @@ public:
         : previous_(current_) {
         current_ = context;
     }
-#ifdef __EMSCRIPTEN__
     UiPieceRenderOwner(ImGuiContext* context, int frame) : UiPieceRenderOwner(context) {
         frame_ = frame;
     }
-#endif
     ~UiPieceRenderOwner() {
         current_ = previous_;
-#ifdef __EMSCRIPTEN__
         frame_ = previous_frame_;
-#endif
     }
 
     UiPieceRenderOwner(const UiPieceRenderOwner&) = delete;
@@ -49,19 +45,15 @@ public:
     }
 
     static int frame() {
-#ifdef __EMSCRIPTEN__
         if (frame_ >= 0) return frame_;
-#endif
         return context()->FrameCount;
     }
 
 private:
     inline static thread_local ImGuiContext* current_ = nullptr;
     ImGuiContext* previous_;
-#ifdef __EMSCRIPTEN__
     inline static thread_local int frame_ = -1;
     int previous_frame_ = std::exchange(frame_, -1);
-#endif
 };
 
 } // namespace caliper_ui

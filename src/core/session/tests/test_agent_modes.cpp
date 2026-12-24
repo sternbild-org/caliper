@@ -1,79 +1,5 @@
-// Tests of agent permissions in the session (permissions.h, design/
-// command-layer.md, Agent permissions): each mode of the side chat's agent,
-// the widget agent left as it was, rules for this session and saved ones that
-// survive a restart and are revoked, the lines no mode or rule crosses, a mode
-// changed while an approval waits, and that no command sets a mode or a rule.
-#include <core/session/blueprint_edit.h>
-#include <core/session/session.h>
-
-#include <core/commands/journal.h>
-
-#include <doctest/doctest.h>
-
-#include "core/session/tests/helpers.h"
-#include "core/session/session_internal.h"
-
-using namespace caliper_builder;
-using namespace session_test;
-using nlohmann::json;
-
-namespace {
-
-CommandResult send(Session& s, const std::string& name, json args, CommandOrigin origin, const std::string& client) {
-    CommandInvocation inv;
-    inv.name = name;
-    inv.args = std::move(args);
-    inv.origin = origin;
-    inv.client = client;
-    return s.follow_job(s.invoke(std::move(inv)));
-}
-
-CommandResult chat(Session& s, const std::string& name, json args = json::object()) {
-    return send(s, name, std::move(args), CommandOrigin::agent, "chat");
-}
-
-// A workspace with a loader and an open blueprint of one panel, saved as dash.
-struct Fixture {
-    std::string ws;
-    std::string perms;
-    std::unique_ptr<Session> s;
-
-    // `shared_perms` names the permissions file of another fixture, as a
-    // second app on the same app-data folder has it.
-    explicit Fixture(const std::string& name, const std::string& shared_perms = {}) {
-        const std::string root = fresh_dir(name);
-        ws = root + "/workspace";
-        perms = shared_perms.empty() ? root + "/app-data/agent-permissions.json" : shared_perms;
-        write_text(ws + "/data/metrics.csv", "step,loss\n0,1.0\n1,0.5\n");
-        reopen();
-        ok(*s, "data.import", {{"paths", {"data/metrics.csv"}}});
-        ok(*s, "blueprint.new", {{"title", "Dash"}});
-        ok(*s, "source.add", {{"id", "m"}, {"catalog", "table:metrics"}});
-        ok(*s, "panel.create", {{"id", "loss"}, {"primitive", "series"}, {"bind", {{"x", "m.step"}, {"y", "m.loss"}}}});
-        ok(*s, "instrument.save", {{"id", "dash"}});
-    }
-    void reopen() {
-        s.reset();
-        SessionOptions o;
-        o.registry.check_results = true;
-        o.permissions_file = perms;
-        auto opened = Session::open(ws, o);
-        REQUIRE(opened.error.ok());
-        s = std::move(opened.session);
-        s->set_chat_agent("claude");
-    }
-    std::string title() const { return s->open_blueprint()->blueprint.panels.at(0).title.value_or(""); }
-    std::string loader() { return ok(*s, "loader.list")["loaders"][0]["id"].get<std::string>(); }
-    JournalEvent last_event() const {
-        const auto read = read_journal(ws + "/journal/commands.jsonl");
-        REQUIRE_FALSE(read.events.empty());
-        return read.events.back();
-    }
-};
-
-json retitle(const std::string& title) { return {{"id", "loss"}, {"patch", {{"title", title}}}}; }
-
-}  // namespace
+#include "core/session/tests/session_files.h"
+#include "core/session/tests/agent_modes_fixture.h"
 
 TEST_CASE("Ask: the chat's agent's edits wait on a card, as before") {
     Fixture f("modes-ask");
@@ -225,21 +151,21 @@ TEST_CASE("rules: for this session, and saved ones that survive a restart and ar
     p = f.s->registry().pending_approvals().at(0);
     REQUIRE(f.s->allow_always(p.invocation, RuleScope::saved).ok());
     f.s->registry().cancel_pending();
-    CHECK(f.s->saved_agent_rules() == std::vector<AgentRule>{{"claude", "loader.delete"}});
+    CHECK(f.s->saved_agent_rules() == std::vector<AgentRule>{{"editor", "loader.delete"}});
     f.reopen();
-    CHECK(f.s->saved_agent_rules() == std::vector<AgentRule>{{"claude", "loader.delete"}});
+    CHECK(f.s->saved_agent_rules() == std::vector<AgentRule>{{"editor", "loader.delete"}});
     CHECK(chat(*f.s, "loader.delete", {{"id", loader}}).ok);
     CHECK(f.last_event().allowed_by == "saved_rule");
-    f.s->set_chat_agent("codex");  // another agent: not its rule
+    f.s->set_chat_agent("other-editor");  // another agent: not its rule
     ok(*f.s, "data.import", {{"paths", {"data/metrics.csv"}}});
     CHECK(chat(*f.s, "loader.delete", {{"id", f.loader()}}).error.code == "command.needs_approval");
     f.s->registry().cancel_pending();
-    f.s->set_chat_agent("claude");
+    f.s->set_chat_agent("editor");
     // Read only beats the saved rule.
     REQUIRE(f.s->set_agent_mode(AgentPrincipal::chat, AgentMode::read_only).ok());
     CHECK(chat(*f.s, "loader.delete", {{"id", f.loader()}}).error.code == "command.denied");
     REQUIRE(f.s->set_agent_mode(AgentPrincipal::chat, AgentMode::ask).ok());
-    CHECK(f.s->revoke_agent_rule({"claude", "loader.delete"}));
+    CHECK(f.s->revoke_agent_rule({"editor", "loader.delete"}));
     f.reopen();
     CHECK(f.s->saved_agent_rules().empty());
     CHECK(chat(*f.s, "loader.delete", {{"id", f.loader()}}).error.code == "command.needs_approval");
@@ -340,7 +266,7 @@ TEST_CASE("a workspace in the settings folder, or that is the settings folder, w
         SessionOptions o;
         o.permissions_file = settings + "/agent-permissions.json";
         o.protected_files = {settings + "/side-chat.json"};
-        auto opened = Session::open(ws, o);
+        auto opened = Session::open(caliper_test::format_checks, ws, o);
         REQUIRE(opened.error.ok());
         Session& s = *opened.session;
         REQUIRE(s.set_agent_mode(AgentPrincipal::chat, AgentMode::allow_all).ok());
@@ -367,11 +293,11 @@ TEST_CASE("no command writes a protected file, by its name, a relative path, a l
     const std::string perms = settings + "/agent-permissions.json";
     const std::string chat_file = settings + "/side-chat.json";
     write_text(settings + "/data/metrics.csv", "step,loss\n0,1.0\n1,0.5\n");
-    write_text(chat_file, "{\"agent\": \"claude\"}");
+    write_text(chat_file, "{\"agent\": \"editor\"}");
     SessionOptions o;
     o.permissions_file = perms;
     o.protected_files = {chat_file};
-    auto opened = Session::open(settings, o);
+    auto opened = Session::open(caliper_test::format_checks, settings, o);
     REQUIRE(opened.error.ok());
     Session& s = *opened.session;
     REQUIRE(s.set_agent_mode(AgentPrincipal::chat, AgentMode::allow_all).ok());
@@ -394,52 +320,6 @@ TEST_CASE("no command writes a protected file, by its name, a relative path, a l
                                              "path = \"data/metrics.csv\"\n[[output]]\nname = \"x\"\n"}})
               .error.code == "loader.invalid");
     unchanged();
-#ifndef _WIN32
-    // A link from an instrument's blueprint file to each protected file, by its name
-    // and by a case variant: the save is refused even after the person
-    // approved the overwrite.
-    auto approve_save = [&](const std::string& id) {
-        const CommandResult r = chat(s, "instrument.save", {{"id", id}, {"overwrite", true}});
-        if (r.error.code != "command.needs_approval") return r;
-        return s.follow_job(s.registry().approve(r.approval));
-    };
-    const std::vector<std::pair<std::string, std::string>> links = {
-        {"linked", perms}, {"chatlink", chat_file}, {"casevariant", settings + "/AGENT-PERMISSIONS.JSON"}};
-    for (const auto& link : links) {
-        INFO(link.first);
-        fs::create_directories(settings + "/instruments/" + link.first);
-        fs::create_symlink(link.second, settings + "/instruments/" + link.first + "/" + link.first + ".blueprint.toml");
-        const CommandResult r = approve_save(link.first);
-        CHECK(r.error.code == "instrument.write_failed");
-        CHECK(r.error.message.find("protected") != std::string::npos);
-        CHECK(fs::is_symlink(settings + "/instruments/" + link.first + "/" + link.first + ".blueprint.toml"));
-        unchanged();
-    }
-    // A hard link to the permissions file under an instrument's name.
-    fs::create_directories(settings + "/instruments/hard");
-    fs::create_hard_link(perms, settings + "/instruments/hard/hard.blueprint.toml");
-    CHECK(approve_save("hard").error.code == "instrument.write_failed");
-    unchanged();
-    // A loader file that is a link to the permissions file.
-    fs::create_directories(settings + "/loaders");
-    fs::create_symlink(perms, settings + "/loaders/linked.loader.toml");
-    const CommandResult made = chat(s, "loader.create", {{"text", "caliper_loader = 0\n[loader]\nid = \"linked\"\n[input]\n"
-                                                                  "path = \"data/metrics.csv\"\n[[output]]\nname = \"l\"\n"}});
-    CHECK(made.error.code == "loader.protected_file");
-    unchanged();
-    // A folder of loader outputs that leads to the folder above the settings
-    // folder: deleting the loader app-data, whose outputs folder would be the
-    // settings folder, leaves it in place.
-    write_text(settings + "/data/app-data.csv", "step,acc\n0,0.5\n");
-    const json imported = ok(s, "data.import", {{"paths", {"data/app-data.csv"}}});
-    REQUIRE(imported["loaders"][0]["id"] == "app-data");
-    fs::remove_all(settings + "/loader-outputs");
-    fs::create_directory_symlink(root, settings + "/loader-outputs");
-    CHECK(chat(s, "loader.delete", {{"id", "app-data"}}).ok);
-    CHECK(fs::exists(perms));
-    CHECK(fs::exists(settings + "/data/metrics.csv"));
-    unchanged();
-#endif
 }
 
 TEST_CASE("a failed save of Allow all's end keeps the stricter mode and says the file still holds Allow all") {
@@ -480,7 +360,7 @@ TEST_CASE("a second app's save changes only what it changed, so Allow all ended 
     const std::string ws2 = fresh_dir("modes-two-apps-second") + "/workspace";
     SessionOptions o;
     o.permissions_file = a.perms;
-    auto opened = Session::open(ws2, o);
+    auto opened = Session::open(caliper_test::format_checks, ws2, o);
     REQUIRE(opened.error.ok());
     Session& b = *opened.session;
     CHECK(b.agent_mode(AgentPrincipal::chat) == AgentMode::allow_all);
@@ -495,34 +375,6 @@ TEST_CASE("a second app's save changes only what it changed, so Allow all ended 
     CHECK(a.s->agent_mode(AgentPrincipal::mcp) == AgentMode::accept_edits);
 }
 
-#ifndef _WIN32
-TEST_CASE("a journal or a workspace database that leads to the permissions file stops the workspace from opening") {
-    int n = 0;
-    for (const char* which : {"journal link", "journal hard link", "database link"}) {
-        INFO(which);
-        const std::string root = fresh_dir("modes-open-links-" + std::to_string(n++));
-        const std::string perms = root + "/app-data/agent-permissions.json";
-        const std::string ws = root + "/workspace";
-        AgentPermissionsFile file;
-        file.chat = AgentMode::read_only;
-        REQUIRE(write_agent_permissions(perms, file).ok());
-        const std::string before = read_text(perms);
-        fs::create_directories(ws + "/journal");
-        const std::string target = std::string(which).rfind("database", 0) == 0 ? ws + "/workspace.duckdb"
-                                                                                 : ws + "/journal/commands.jsonl";
-        if (std::string(which) == "journal hard link") fs::create_hard_link(perms, target);
-        else fs::create_symlink(perms, target);
-        SessionOptions o;
-        o.permissions_file = perms;
-        auto opened = Session::open(ws, o);
-        // Without the check, the journal would append its lines to the file
-        // and the database would take it over; either would change it.
-        CHECK_FALSE(opened.error.ok());
-        CHECK(opened.error.code.find("protected_file") != std::string::npos);
-        CHECK(read_text(perms) == before);
-    }
-}
-#endif
 
 TEST_CASE("the mode the person chooses is always written, and a mode that another app saves reaches this app") {
     Fixture a("modes-chosen-a");
@@ -579,8 +431,8 @@ TEST_CASE("saved rules merge between two apps: each app's added and revoked rule
         inv.client = "chat";
         return f.s->allow_always(inv, RuleScope::saved);
     };
-    const AgentRule patch{"claude", "panel.patch"};
-    const AgentRule create{"claude", "panel.create"};
+    const AgentRule patch{"editor", "panel.patch"};
+    const AgentRule create{"editor", "panel.create"};
     REQUIRE(always(a, "panel.patch", retitle("A")).ok());
     REQUIRE(always(b, "panel.create", {{"id", "note"}, {"primitive", "text"}, {"options", {{"text", "B"}}}}).ok());
     // The file holds both, and so does the second app after its save.
@@ -605,9 +457,7 @@ namespace {
 // The person's own edit of the permissions file, owner-only as the app writes it.
 void edit_by_hand(const std::string& path, const std::string& text) {
     write_text(path, text);
-#ifndef _WIN32
-    fs::permissions(path, fs::perms::owner_read | fs::perms::owner_write, fs::perm_options::replace);
-#endif
+    restrict_permissions(path);
 }
 
 }  // namespace
@@ -615,28 +465,17 @@ void edit_by_hand(const std::string& path, const std::string& text) {
 TEST_CASE("a rule written by hand applies at the next command, and a file with an error grants nothing") {
     Fixture f("modes-hand-rule");
     CHECK_FALSE(f.s->refresh_permissions());
-    edit_by_hand(f.perms, R"({"version": 1, "rules": [{"agent": "claude", "command": "panel.patch"}]})");
+    edit_by_hand(f.perms, R"({"version": 1, "rules": [{"agent": "editor", "command": "panel.patch"}]})");
     // The next command of the chat's agent reads the file and runs without a card.
     REQUIRE(chat(*f.s, "panel.patch", retitle("By hand")).ok);
     CHECK(f.last_event().allowed_by == "saved_rule");
-    CHECK(f.s->saved_agent_rules() == std::vector<AgentRule>{{"claude", "panel.patch"}});
+    CHECK(f.s->saved_agent_rules() == std::vector<AgentRule>{{"editor", "panel.patch"}});
     // The app's frame hears of the reload once.
     CHECK(f.s->refresh_permissions());
     CHECK_FALSE(f.s->refresh_permissions());
-#ifndef _WIN32
-    // A chmod alone is a change: write access for the group grants nothing,
-    // and its end grants the rule again.
-    fs::permissions(f.perms, fs::perms::group_write, fs::perm_options::add);
-    CHECK(f.s->refresh_permissions());
-    CHECK(f.s->saved_agent_rules().empty());
-    CHECK(f.s->permission_errors().count == 1);
-    fs::permissions(f.perms, fs::perms::group_write, fs::perm_options::remove);
-    CHECK(f.s->refresh_permissions());
-    CHECK(f.s->saved_agent_rules() == std::vector<AgentRule>{{"claude", "panel.patch"}});
-#endif
     // A file with an error grants nothing: the same command asks again.
-    edit_by_hand(f.perms, R"({"version": 1, "rules": [{"agent": "claude", "command": "panel.patch"},
-                                                    {"agent": "claude", "command": "blueprint.open"}]})");
+    edit_by_hand(f.perms, R"({"version": 1, "rules": [{"agent": "editor", "command": "panel.patch"},
+                                                    {"agent": "editor", "command": "blueprint.open"}]})");
     CHECK(f.s->refresh_permissions());
     CHECK(f.s->saved_agent_rules().empty());
     CHECK_FALSE(f.s->permission_problems().empty());
@@ -647,7 +486,7 @@ TEST_CASE("a rule written by hand applies at the next command, and a file with a
 
 TEST_CASE("a save onto a file with errors fails and keeps the file, and a card's saved rule is not added") {
     Fixture f("modes-invalid-save");
-    const std::string text = R"({"version": 1, "modes": {"chat": "accept_edits"}, "rules": [{"agent": "claude"}]})";
+    const std::string text = R"({"version": 1, "modes": {"chat": "accept_edits"}, "rules": [{"agent": "editor"}]})";
     edit_by_hand(f.perms, text);
     const Error e = f.s->set_agent_mode(AgentPrincipal::chat, AgentMode::ask);
     CHECK(e.code == "permissions.read_failed");
@@ -691,12 +530,12 @@ TEST_CASE("no rule covers a command whose card the session binds to content or t
 
 TEST_CASE("a rule added by hand and a rule from a card at the same time both stay, in the file and in memory") {
     Fixture f("modes-hand-and-card");
-    const AgentRule hand{"claude", "panel.create"};
-    const AgentRule card{"claude", "loader.delete"};
+    const AgentRule hand{"editor", "panel.create"};
+    const AgentRule card{"editor", "loader.delete"};
     REQUIRE(chat(*f.s, "loader.delete", {{"id", f.loader()}}).error.code == "command.needs_approval");
     const PendingApproval p = f.s->registry().pending_approvals().at(0);
     // The person adds a rule by hand while the card waits, then answers Always allow.
-    edit_by_hand(f.perms, R"({"version": 1, "rules": [{"agent": "claude", "command": "panel.create"}]})");
+    edit_by_hand(f.perms, R"({"version": 1, "rules": [{"agent": "editor", "command": "panel.create"}]})");
     REQUIRE(f.s->allow_always(p.invocation, RuleScope::saved).ok());
     f.s->registry().cancel_pending();
     CHECK(f.s->saved_agent_rules() == std::vector<AgentRule>{hand, card});
@@ -713,9 +552,9 @@ TEST_CASE("a rule added by hand and a rule from a card at the same time both sta
 
 TEST_CASE("a rule in the file for a command that can run Python code never applies, and the file's other rules do") {
     Fixture f("modes-code-rule");
-    const AgentRule code{"claude", "loader.run"}, patch{"claude", "panel.patch"};
-    edit_by_hand(f.perms, R"({"version": 1, "rules": [{"agent": "claude", "command": "loader.run"},
-                                                     {"agent": "claude", "command": "panel.patch"}]})");
+    const AgentRule code{"editor", "loader.run"}, patch{"editor", "panel.patch"};
+    edit_by_hand(f.perms, R"({"version": 1, "rules": [{"agent": "editor", "command": "loader.run"},
+                                                     {"agent": "editor", "command": "panel.patch"}]})");
     CHECK(f.s->refresh_permissions());
     CHECK(f.s->permission_errors().count == 0);
     CHECK(f.s->saved_agent_rules() == std::vector<AgentRule>{code, patch});

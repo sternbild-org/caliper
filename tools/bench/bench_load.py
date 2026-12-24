@@ -412,7 +412,7 @@ def switch_pass(args, work, state, repeat, programs, rows):
     ui = "; ".join([
         "patience event", "setup dismiss", "page landing",
         "press section:demos", "press demo:mnist", "touch launch.ready", "wait-file launch.go",
-        "press demo-launch:mnist", "page blueprint", "cards 0", "tab class_separation", "touch launch.selected",
+        "press demo-launch:mnist", "page blueprint", "tab class_separation", "press page:run", "cards 0", "touch launch.selected",
         *[action for tab in TABS for action in (
             f"wait-file {tab}.go", f"press tab:{tab}", f"tab {tab}", f"touch {tab}.selected",
         )],

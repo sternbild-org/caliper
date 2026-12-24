@@ -219,7 +219,7 @@ def main(args) -> dict:
         "patience event", "setup until offered", "setup skip cli", "setup install python", "setup until done",
         "setup install feature examples", "setup until done", "setup dismiss",
         "press section:demos", "press demo:mnist", "press demo-launch:mnist",
-        "page blueprint", "tab class_separation", f"wait-file {work / 'finished'}", f"wait-file {work / 'end'}", "quit",
+        "page blueprint", "tab class_separation", "press page:run", f"wait-file {work / 'finished'}", f"wait-file {work / 'end'}", "quit",
     ])
     env = dict(os.environ, CALIPER_AGENT_OFFLINE="1", CALIPER_HIDDEN="1", CALIPER_TEST_NO_WINDOW="1",
                CALIPER_TEST_RUN="1", CALIPER_DATA_DIR=str(work / "data"),

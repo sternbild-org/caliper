@@ -333,7 +333,7 @@ Additional daemon threads handle shared-memory publication (`caliper.publish`), 
 | Thread | Owner | Responsibility | Synchronization |
 |---|---|---|---|
 | Desktop frame thread | `CaliperApp` (`src/app/application/application.h`) | Window events, ImGui, `BlueprintRuntime`, `SceneView`, `DrawRuntime`, `caliper_gfx::Backend`, 4 ms drain | Sole owner of changes to the session |
-| Native UI piece thread | `UiLivePanel` (`src/runtime/interface_engine/ui_live.cpp`) | Luau VM, private UI context, module load, and draw | Receives input and source snapshots, returns complete frame results |
+| Native UI piece thread | `UiLivePanel` (`src/runtime/interface_engine/platform/worker_native.cpp`) | Luau VM, private UI context, module load, and draw | Receives input and source snapshots, returns complete frame results |
 | Browser page thread | Caliper Web | Browser events, Luau slices, and WebGPU replay | Keeps each private context across slices |
 | Host job workers | `JobSystem` (`src/core/jobs/job_system.h`) | Instrument `caliper.jobs.v1` tasks | Job events |
 | Command worker | `CommandJobs` (`src/core/session/command_jobs.h`) | The worker legs of granted jobs: queries, imports, loaders, instrument files, piece scans or removal, and history records with SQL or file access | Claims on the drain, queue reply and job end |

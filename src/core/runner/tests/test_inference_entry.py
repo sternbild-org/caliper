@@ -16,8 +16,7 @@ from inference_probe import prepare
 def installation(tmp_path_factory):
     workspace = tmp_path_factory.mktemp("inference-entry")
     source = Path(__file__).resolve().parents[4] / "sdk" / "python"
-    prepare(workspace, source, editable=True)
-    python = workspace / ".venv" / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
+    python = prepare(workspace, source, editable=True)
     return workspace, python
 
 

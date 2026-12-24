@@ -10,9 +10,7 @@
 #include <utility>
 
 namespace caliper::device {
-#ifdef _WIN32
 std::unique_ptr<Interop> pair_device(const uint8_t* uuid);
-#endif
 namespace {
 namespace cu = caliper_host::cudadrv;
 
@@ -81,10 +79,7 @@ class Cuda final : public DeviceAdapter {
 public:
     CaliperDeviceKind kind() const override { return CALIPER_DEV_CUDA; }
 
-#ifdef _WIN32
-    // Only the Windows backend exports native image handles.
     std::unique_ptr<Interop> pair(const uint8_t* uuid) override { return pair_device(uuid); }
-#endif
     std::vector<Info> probe() const override {
         const auto& driver = cu::host_api();
         int count = 0;

@@ -50,9 +50,9 @@ def allowed(path, expected, files):
         case ("src", "compute", "device", adapter, "tests", *_):
             return "compute" in expected and Path("src/compute/device", adapter) in ADAPTERS
         case ("src", layer, "tests", *_):
-            # A layer without module folders is itself one module, such as Caliper CLI.
+            # A layer can be one module. Its platform files implement that same module.
             folders = {p.parts[2] for p in files if p.parts[:2] == ("src", layer) and len(p.parts) > 3}
-            return layer in expected and folders == {"tests"}
+            return layer in expected and folders <= {"tests", "platform"}
         case ("sdk", "python" | "js" | "instrument" | "cpp", "tests", *_):
             return True
         case ("examples", module, "tests", *_):

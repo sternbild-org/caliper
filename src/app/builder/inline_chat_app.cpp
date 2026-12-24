@@ -20,11 +20,6 @@
 #include <sstream>
 #include <string>
 
-#ifdef _WIN32
-#include <process.h>
-#else
-#include <unistd.h>
-#endif
 
 #ifndef CALIPER_WIDGET_AGENT_SOURCE
 #define CALIPER_WIDGET_AGENT_SOURCE ""

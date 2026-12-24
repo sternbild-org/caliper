@@ -390,9 +390,6 @@ struct PageSnapshotCache {
     std::shared_ptr<const OpenBlueprint> editor;
     std::weak_ptr<const Preview> preview;
     std::map<std::string, std::pair<std::uint64_t, std::shared_ptr<const PanelData>>> panels;
-    // The runner's last list: a frame never waits on the runner, thus while a start holds its lock the last
-    // list stands, as on the app's page (ProjectLoading::run_status()).
-    std::vector<RunEntry> run_entries;
     // Only fields visible to the page contribute to the version. Keep the values for the next comparison.
     nlohmann::json run_fields;
     std::uint64_t run_version = 0;
@@ -501,6 +498,27 @@ CommandOutput Session::Impl::saved_page_snapshot(const CommandContext& ctx) {
     out.deferred = std::make_shared<PageSnapshotWrite>(std::move(snap), known ? nullptr : cache.frame, workspace,
                                                        std::move(pinned_blueprint), known_blueprint, known_frame,
                                                        PageAudience::viewer);
+    return out;
+}
+
+Session::Impl::PageRun Session::Impl::page_run(const RunState& attached_run) {
+    PageRun out;
+    out.state = attached_run.state;
+    std::lock_guard<std::mutex> lock(page_run_mutex);
+    if (ModelRunner* runner = model_runner.load()) {
+        if (auto fresh = runner->try_list()) page_run_entries = std::move(*fresh);
+        if (const RunEntry* entry = awaited_run(out.state, attached_run.attached, history.run(), page_run_entries)) {
+            out.state = entry->state;
+            if (out.state == "failed") out.failure = run_failure(*entry).shared;
+        }
+    }
+    switch (page_run_transition) {
+        case Session::PageRunTransition::not_started: return {caliper::kRunNotStarted, {}, false};
+        case Session::PageRunTransition::starting: return {"starting", {}, false};
+        case Session::PageRunTransition::failed:
+            return {page_run_failure.empty() ? "exited" : "failed", page_run_failure, true};
+        case Session::PageRunTransition::none: break;
+    }
     return out;
 }
 
@@ -639,14 +657,12 @@ PageRead Session::Impl::read_page(PageSnapshotCache& c, const ShownDocument& sho
     json progress;
     // What the app page's loading surfaces read: the state of the run that the page waits for, and the
     // compile units of the attached script's programs, as ProjectLoading::run_status() and report() read them.
-    std::string load_state;
     std::optional<caliper::LoadUnits> load_shaders;
     if (control) {
         // Two scripts can have identical run state. The control must address the one on screen.
         run_attachment = control->control_session();
         m.str(run_attachment);
         run_state = control->state();
-        load_state = run_state->state;
         if (run_state->attached) {
             if (graph) load_shaders = program_compile_units(graph->programs, *bp);
             else if (ProgramHost* host = program_host.load()) load_shaders = program_compile_units(host->status(), *bp);
@@ -679,17 +695,11 @@ PageRead Session::Impl::read_page(PageSnapshotCache& c, const ShownDocument& sho
         }
         m.u64(c.run_version);
     }
-    if ((load_state.empty() || load_state == "none") && model_runner.load()) {
-        if (auto fresh = model_runner.load()->try_list()) c.run_entries = std::move(*fresh);
-        load_state = run_load_state(load_state, run_state && run_state->attached, run, c.run_entries);
-    }
-    switch (page_run_transition.load()) {
-        case Session::PageRunTransition::starting: load_state = "starting"; break;
-        // An old run can itself have failed. Only this state describes the requested launch.
-        case Session::PageRunTransition::failed: load_state = "restart_failed"; break;
-        case Session::PageRunTransition::none: break;
-    }
+    PageRun awaited = page_run(run_state.value_or(RunState{}));
+    // An old run can itself have failed. Only this state describes the requested launch.
+    std::string load_state = awaited.requested ? "restart_failed" : std::move(awaited.state);
     m.str(load_state);
+    m.str(awaited.failure);
     m.u64(load_shaders ? 1 : 0);
     if (load_shaders) {
         m.i64(load_shaders->done);
@@ -802,6 +812,7 @@ PageRead Session::Impl::read_page(PageSnapshotCache& c, const ShownDocument& sho
         f.run_attachment = std::move(run_attachment);
         f.progress = std::move(progress);
         f.load_state = std::move(load_state);
+        f.load_reason = std::move(awaited.failure);
         f.load_shaders = load_shaders;
         if (!local_file) f.notices = page_notices;
         c.frame_version = m.hex();

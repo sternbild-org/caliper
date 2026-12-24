@@ -1,5 +1,5 @@
 # Live interface layer and launch log (src/app/alive/):
-#   caliper_alive         the eight behavioral live-interface and launch-log modules
+#   caliper_alive         the seven behavioral live-interface and launch-log modules
 #                         plus Sternbild Dear ImGui chrome widgets
 #   caliper-alive-shot    offscreen screenshot tool rendering all eight scenarios
 #                         as PNGs without opening any visible window
@@ -16,17 +16,20 @@ add_library(caliper_alive STATIC
     ${_alive_dir}/heartbeat.cpp
     ${_alive_dir}/freshness.cpp
     ${_alive_dir}/tab_activity.cpp
-    ${_alive_dir}/run_sparkline.cpp
     ${_alive_dir}/agent_presence.cpp
     ${_alive_dir}/connection_pill.cpp
     ${_alive_dir}/load_log.cpp
     ${_alive_dir}/reason_line.cpp
     ${_alive_dir}/alive_ui.cpp
     ${_alive_dir}/alive_host.cpp)
+if(APPLE)
+    target_sources(caliper_alive PRIVATE ${_alive_dir}/platform/device_names_mac.cpp)
+else()
+    target_sources(caliper_alive PRIVATE ${_alive_dir}/platform/device_names_desktop.cpp)
+endif()
 target_include_directories(caliper_alive PUBLIC ${CMAKE_SOURCE_DIR}/src)
 target_compile_definitions(caliper_alive PUBLIC CALIPER_WITH_ALIVE=1)
-target_link_libraries(caliper_alive PUBLIC caliper_blueprint_runtime caliper_builder_acp caliper_builder_session
-                                   PRIVATE caliper_catalog_providers)
+target_link_libraries(caliper_alive PUBLIC caliper_blueprint_runtime caliper_builder_acp caliper_builder_session)
 set_target_properties(caliper_alive PROPERTIES CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON)
 if(NOT MSVC)
     target_compile_options(caliper_alive PRIVATE -Wall -Wextra)
@@ -45,7 +48,10 @@ if(BUILD_TESTS AND TARGET doctest::doctest)
         set(_alive_python "${CALIPER_BUILDER_TEST_PYTHON}")
     endif()
     add_executable(caliper_alive_tests ${_alive_dir}/tests/test_alive.cpp)
-    target_link_libraries(caliper_alive_tests PRIVATE caliper_alive caliper_builder_test_main doctest::doctest)
+    if(UNIX)
+        target_sources(caliper_alive_tests PRIVATE ${_alive_dir}/tests/platform/test_python_launch_posix.cpp)
+    endif()
+    target_link_libraries(caliper_alive_tests PRIVATE caliper_alive caliper_builder_test_main caliper_test_support)
     target_compile_definitions(caliper_alive_tests PRIVATE
         CALIPER_ALIVE_TEST_PYTHON="${_alive_python}"
         CALIPER_ALIVE_PYTHONPATH="${CMAKE_SOURCE_DIR}/sdk/python"

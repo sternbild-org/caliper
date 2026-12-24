@@ -17,6 +17,7 @@
 // scripts/eval.py. It prints one JSON object: the file, the scenario and
 // what the panel shows. Without a canvas (no GPU) it prints
 // "caliper_runs_panel_shot skipped: <why>" and exits with 0.
+#include "runtime/interface_engine/luau_checks.h"
 #include "app/builder/runs_pane.h"
 #include "app/builder/tests/runs_pane_fake_runner.h"
 #include "runtime/blueprint_runtime/blueprint_offscreen.h"
@@ -87,7 +88,7 @@ int main(int argc, char** argv) {
     fs::create_directories(fs::u8path(workspace) / "scripts", ec);
     for (const char* name : {"train.py", "eval.py"})
         std::ofstream(fs::u8path(workspace) / "scripts" / name) << "print('" << name << "')\n";
-    caliper_builder::Session::Open opened = caliper_builder::Session::open(workspace);
+    caliper_builder::Session::Open opened = caliper_builder::Session::open(caliper_ui::luau_checks(), workspace);
     if (opened.error) return fail("cannot open the workspace: " + opened.error.message);
     caliper_builder::Session& session = *opened.session;
     runs_panel_test::FakeRunner runner;

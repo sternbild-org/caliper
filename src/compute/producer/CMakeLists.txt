@@ -1,12 +1,12 @@
 # caliper_producer: the producer runtime's core (caliper_producer.h,
 # design/gpu-programs.md and design/producer-runtime.md), which the native
 # module caliper._producer links: the graphics layer without a window, the
-# runtime WGSL compiler and the sandbox of caliper_builder_programs.
+# runtime WGSL compiler and the sandbox of caliper_programs.
 #
 # Linux needs both checked WGSL translation and the declaration sandbox. The
 # producer loads the CUDA driver at run time and needs no graphics API.
 # Other configurations keep the unsupported implementation.
-if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND TARGET caliper::wgsl AND TARGET caliper_builder_programs)
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND TARGET caliper::wgsl AND TARGET caliper_programs)
     set(_producer_cuda ON)
 endif()
 if(APPLE)
@@ -28,8 +28,8 @@ if(TARGET caliper::wgsl)
     target_link_libraries(caliper_producer PRIVATE caliper::wgsl)
     target_compile_definitions(caliper_producer PUBLIC CALIPER_PRODUCER_HAVE_WGSL=1)
 endif()
-if(TARGET caliper_builder_programs)
-    target_link_libraries(caliper_producer PRIVATE caliper_builder_programs)
+if(TARGET caliper_programs)
+    target_link_libraries(caliper_producer PRIVATE caliper_programs)
     target_compile_definitions(caliper_producer PRIVATE CALIPER_PRODUCER_HAVE_SANDBOX=1)
 endif()
 if(NOT MSVC)
@@ -37,9 +37,13 @@ if(NOT MSVC)
 endif()
 
 if(BUILD_TESTS AND TARGET doctest::doctest)
-    add_executable(caliper_producer_tests tests/test_producer.cpp tests/test_producer_operators.cpp
+    add_executable(caliper_producer_tests tests/test_producer.cpp
                                           tests/test_producer_derive.cpp)
-    target_link_libraries(caliper_producer_tests PRIVATE caliper_producer doctest::doctest)
+    # The native operator cases read the shaders from core and use shared Metal buffers.
+    if(CALIPER_BUILD_core AND APPLE)
+        target_sources(caliper_producer_tests PRIVATE tests/platform/test_producer_operators_mac.cpp)
+    endif()
+    target_link_libraries(caliper_producer_tests PRIVATE caliper_producer caliper_test_support)
     set_target_properties(caliper_producer_tests PROPERTIES CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON)
     if(APPLE)
         # The runtime's cases on the Metal device: imports, programs, passes, outputs and refusals.
@@ -48,8 +52,8 @@ if(BUILD_TESTS AND TARGET doctest::doctest)
                                     PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
         set_target_properties(caliper_producer_tests PROPERTIES OBJCXX_STANDARD 17 OBJCXX_STANDARD_REQUIRED ON)
         # The built-in lib modules, for the case of a derive half whose common carries them.
-        if(TARGET caliper_builder_programs)
-            target_link_libraries(caliper_producer_tests PRIVATE caliper_builder_programs)
+        if(TARGET caliper_programs)
+            target_link_libraries(caliper_producer_tests PRIVATE caliper_programs)
             target_compile_definitions(caliper_producer_tests PRIVATE CALIPER_PRODUCER_HAVE_LIB_MODULES=1)
         endif()
     endif()
@@ -66,7 +70,9 @@ endif()
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux" OR WIN32)
     if(TARGET caliper_producer_tests)
         target_sources(caliper_producer_tests PRIVATE ../device/cuda/tests/test_cuda_storage.cpp)
-        if(NOT WIN32)   # the Windows package has no producer, thus nothing there loads NVRTC
+        if(WIN32)
+            target_sources(caliper_producer_tests PRIVATE ../device/cuda/tests/platform/test_cuda_storage_win.cpp)
+        else()   # the Windows package has no producer, thus nothing there loads NVRTC
             target_sources(caliper_producer_tests PRIVATE ../device/cuda/tests/test_cuda_kernels.cpp
                                                           ../gfx/tests/test_cuda_backend.cpp)
         endif()

@@ -27,6 +27,8 @@
 #include <utility>
 #include <vector>
 
+#include "mnist_environment.hpp"
+#include "mnist_device.hpp"
 namespace mnist {
 
 // Published hyperparameters from pytorch/examples/cpp/mnist/mnist.cpp.
@@ -50,27 +52,12 @@ inline constexpr int kFilterScale = 8;
 inline constexpr int kActScale    = 2;
 inline constexpr int kTilePad     = 4;
 
-inline std::string read_env(const char* name) {
-#ifdef _WIN32
-    char* value = nullptr;
-    size_t len = 0;
-    if (_dupenv_s(&value, &len, name) != 0 || !value) return {};
-    std::string out(value);
-    std::free(value);
-    return out;
-#else
-    const char* value = std::getenv(name);
-    return value ? std::string(value) : std::string();
-#endif
-}
 
 inline std::filesystem::path expand_home(const std::string& raw) {
     namespace fs = std::filesystem;
     if (raw.empty() || raw[0] != '~') return fs::path(raw);
     std::string home = read_env("HOME");
-#ifdef _WIN32
-    if (home.empty()) home = read_env("USERPROFILE");
-#endif
+    if (home.empty()) home = profile_home();
     if (home.empty()) return fs::path(raw);
     if (raw.size() == 1) return fs::path(home);
     if (raw[1] == '/' || raw[1] == '\\') return fs::path(home) / raw.substr(2);
@@ -111,11 +98,9 @@ inline std::string find_mnist_dir(const std::string& explicit_dir = {}) {
         if (std::string home = read_env("HOME"); !home.empty()) {
             push_root(fs::path(home) / ".cache" / "caliper" / "mnist");
         }
-#ifdef _WIN32
-        if (std::string profile = read_env("USERPROFILE"); !profile.empty()) {
+        if (std::string profile = profile_home(); !profile.empty()) {
             push_root(fs::path(profile) / ".cache" / "caliper" / "mnist");
         }
-#endif
     }
 
     for (const fs::path& candidate : candidates) {
@@ -135,11 +120,9 @@ inline std::string expected_cache_path(const std::string& explicit_dir = {}) {
     if (std::string home = read_env("HOME"); !home.empty()) {
         return (fs::path(home) / ".cache" / "caliper" / "mnist" / "MNIST" / "raw").string();
     }
-#ifdef _WIN32
-    if (std::string profile = read_env("USERPROFILE"); !profile.empty()) {
+    if (std::string profile = profile_home(); !profile.empty()) {
         return (fs::path(profile) / ".cache" / "caliper" / "mnist" / "MNIST" / "raw").string();
     }
-#endif
     return "~/.cache/caliper/mnist/MNIST/raw";
 }
 
@@ -263,12 +246,7 @@ TORCH_MODULE(Net);
 // --8<-- [end:model]
 
 inline void sync_device(const torch::Device& device) {
-#if defined(__APPLE__)
-    if (device.is_mps()) {
-        torch::mps::synchronize();
-        return;
-    }
-#endif
+    if (device.is_mps()) sync_mps();
     if (device.is_cuda()) {
         torch::cuda::synchronize();
     }

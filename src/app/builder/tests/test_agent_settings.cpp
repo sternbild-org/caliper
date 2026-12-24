@@ -35,14 +35,12 @@
 #include <tuple>
 #include "../../../../tests/support/gpu_skip.h"
 #include "../../../../tests/support/test_wait.h"
-#include "../../../../tests/support/test_proc.h"
+#include "../../../../tests/support/platform/test_proc_posix.h"
 
-#ifndef _WIN32
 #include <csignal>
 #include <cerrno>
 #include <sys/types.h>
 #include <sys/stat.h>
-#endif
 
 using namespace caliper_host;
 namespace agent = caliper_builder::agent;
@@ -196,7 +194,7 @@ if pid_file:
         raise SystemExit(0)
     signal.signal(signal.SIGTERM, stop)
     with open(pid_file, "w") as out:
-        out.write(str(os.getpid()))
+        out.write(f"{os.getpid()}\n")
     signal.pause()
 gate = os.environ.get("FAKE_PROBE_GATE", "")
 deadline = time.monotonic() + 600
@@ -206,7 +204,6 @@ print(os.environ.get("FAKE_PROBE_ANSWER", "{}"), flush=True)
 )";
 }
 
-#ifndef _WIN32
 bool alive(long pid) { return pid > 0 && (::kill((pid_t)pid, 0) == 0 || errno == EPERM); }
 
 void write_executable_script(const fs::path& path, const std::string& content) {
@@ -232,9 +229,6 @@ std::string fake_probe_python(const std::string& dir, const std::string& python)
     write_executable_script(wrapper, "#!/bin/sh\nexec '" + python + "' -S \"$@\"\n");
     return wrapper.string();
 }
-#else
-std::string fake_probe_python(const std::string&, const std::string& python) { return python; }
-#endif
 
 // Waits until `ready()` is true, at most `limit`.
 template <class F>
@@ -1175,7 +1169,6 @@ TEST_CASE("agent settings: default options hide Python Features without probing"
     CHECK_FALSE(s.remove_demo("circuit-trace"));
 }
 
-#ifndef _WIN32
 TEST_CASE("agent settings: Python Features probe, layout, install success and failure") {
     const std::string dir = tmp_dir("python-features");
     const fs::path rt = fs::path(dir) / "rt";
@@ -1204,16 +1197,19 @@ TEST_CASE("agent settings: Python Features probe, layout, install success and fa
         "  printf 'ARGS:%s\\n' \"$*\"\n"
         "  printf 'UV_PYTHON_INSTALL_DIR=%s\\n' \"$UV_PYTHON_INSTALL_DIR\"\n"
         "} > '" + uv_log.string() + "'\n"
-        "case \"$*\" in\n"
-        "  *torch*)\n"
+        // Match package arguments. The Python path can contain "notorch".
+        "for arg do\n"
+        "case \"$arg\" in\n"
+        "  torch|torch'>'*)\n"
         "    : > '" + torch_flag.string() + "'\n"
         "    exit 0\n"
         "    ;;\n"
-        "  *anywidget*|*notebook*)\n"
+        "  anywidget|notebook)\n"
         "    printf 'network error: offline\\n' >&2\n"
         "    exit 1\n"
         "    ;;\n"
         "esac\n"
+        "done\n"
         "exit 0\n");
 
     agent::MemoryKeyStore keys;
@@ -1380,7 +1376,7 @@ TEST_CASE("agent settings: shutdown asks the feature install to stop") {
     REQUIRE(s.has_python_features());
 
     REQUIRE(s.install_feature("torch"));
-    const long pid = std::stol(read_text(pid_file.string()));
+    const long pid = std::stol(caliper_test::read_line(pid_file.string()));
     REQUIRE(alive(pid));
     s.shutdown();
     CHECK_FALSE(s.features_busy());
@@ -2242,7 +2238,7 @@ TEST_CASE("agent settings: shutdown asks the demo subprocess to stop") {
     REQUIRE(s.has_demos());
 
     REQUIRE(s.install_demo("fixture-ext"));
-    const long pid = std::stol(read_text(pid_file.string()));
+    const long pid = std::stol(caliper_test::read_line(pid_file.string()));
     REQUIRE(alive(pid));
     s.shutdown();
     CHECK_FALSE(s.demos_busy());
@@ -2403,7 +2399,6 @@ TEST_CASE("agent settings: ImGui clicks drive Python feature Remove and Demos in
         CHECK(s.demos_state().demos[1].status == DemoInstallStatus::NotInstalled);
     }
 }
-#endif
 
 TEST_SUITE_END();
 
@@ -2591,7 +2586,6 @@ TEST_CASE("agent settings: the probe never passes on a key or an endpoint from t
     }
 }
 
-#ifndef _WIN32
 TEST_CASE("agent settings: the probe's child ends when the app shuts the settings down or they go") {
     const std::string python = CALIPER_BUILDER_TEST_PYTHON;
     if (python.empty()) {
@@ -2615,7 +2609,7 @@ TEST_CASE("agent settings: the probe's child ends when the app shuts the setting
         s->set_model("local-model");
         s->probe(true);
         REQUIRE(s->busy());
-        const long pid = std::stol(read_text(pid_file));
+        const long pid = std::stol(caliper_test::read_line(pid_file));
         REQUIRE(alive(pid));
         if (destroy) s.reset();
         else s->shutdown();
@@ -2625,7 +2619,6 @@ TEST_CASE("agent settings: the probe's child ends when the app shuts the setting
         caliper_test::end_child((pid_t)pid);   // only a failed check leaves it
     }
 }
-#endif
 
 TEST_CASE("agent settings: a late answer for a model no longer chosen leaves the current tags") {
     const std::string python = CALIPER_BUILDER_TEST_PYTHON;
@@ -2865,7 +2858,6 @@ TEST_CASE("agent settings: caliper-agent-settings-shot draws the cache note of a
     stbi_image_free(px);
 }
 
-#ifndef _WIN32
 TEST_CASE("agent settings: caliper-agent-settings-shot draws the Demos scenarios") {
     const std::string dir = tmp_dir("shot-demos");
     const std::string fake_caliper_data = (fs::path(dir) / "caliper-data").string();
@@ -2930,6 +2922,5 @@ TEST_CASE("agent settings: caliper-agent-settings-shot draws the Demos scenarios
         stbi_image_free(px);
     }
 }
-#endif
 
 TEST_SUITE_END();

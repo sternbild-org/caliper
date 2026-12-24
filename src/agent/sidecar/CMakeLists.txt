@@ -32,9 +32,42 @@ endif()
 
 set(_agent_sources key_store.cpp)
 if(APPLE)
-    list(APPEND _agent_sources keychain_store_macos.cpp)
+    list(APPEND _agent_sources platform/keychain_store_macos.cpp)
 elseif(_agent_secret_service)
-    list(APPEND _agent_sources secret_service_store_linux.cpp)
+    list(APPEND _agent_sources platform/secret_service_store_linux.cpp)
+else()
+    list(APPEND _agent_sources platform/store_unsupported.cpp)
+    if(WIN32)
+        set(_store_reason "Keeping a key in the Windows Credential Manager is planned but not built yet.")
+    elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+        set(_store_reason "This build of Caliper disables the Secret Service key store.")
+    else()
+        set(_store_reason "This system has no credential store that Caliper supports yet.")
+    endif()
+    # Only the explanation differs between builds without a system store.
+    set_source_files_properties(platform/store_unsupported.cpp PROPERTIES
+        COMPILE_DEFINITIONS "CALIPER_STORE_REASON=\"${_store_reason}\"")
+endif()
+
+# The sidecar and the native key store use the same provider IDs and key variables.
+get_filename_component(_caliper_repo_root "${CMAKE_CURRENT_LIST_DIR}/../../.." ABSOLUTE)
+set(_presets "${_caliper_repo_root}/sdk/python/caliper/agent/presets.json")
+file(READ "${_presets}" CALIPER_PRESETS_JSON)
+configure_file(presets_json.h.in "${CMAKE_CURRENT_BINARY_DIR}/generated/caliper_builder/presets_json.h" @ONLY)
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${_presets}")
+
+if(WIN32 AND NOT TARGET caliper_builder_acp)
+    # Only the refusal cases need these sources without the builder libraries.
+    caliper_fetch_nlohmann_json()
+    caliper_module_tests(agent_platform SOURCES
+        ${_agent_sources} tests/platform/test_store_unsupported.cpp
+        ../acp/platform/channel_win.cpp ../acp/tests/platform/test_spawn_win.cpp
+        ../../core/platform/subprocess.cpp ../../core/platform/subprocess_win.cpp
+        ../../core/commands/sha256.cpp
+        LIBS nlohmann_json::nlohmann_json)
+    target_include_directories(caliper_agent_platform_tests PRIVATE
+        "${_caliper_repo_root}/src" "${CMAKE_CURRENT_BINARY_DIR}/generated")
+    return()
 endif()
 
 add_library(caliper_builder_agent STATIC ${_agent_sources})
@@ -45,13 +78,6 @@ target_link_libraries(caliper_builder_agent PUBLIC caliper_builder_acp)
 target_compile_features(caliper_builder_agent PUBLIC cxx_std_17)
 # The layers above include only these headers (tools/boundaries/includes/deps.py).
 set_target_properties(caliper_builder_agent PROPERTIES PUBLIC_HEADER "key_store.h")
-# The provider presets, which caliper-agent reads at start, embedded in the key
-# store (key_store.cpp) so that both know the same ids and key variables; the
-# SHA-256 of a Custom entry's base URL comes from the commands library.
-set(_presets "${_caliper_repo_root}/sdk/python/caliper/agent/presets.json")
-file(READ "${_presets}" CALIPER_PRESETS_JSON)
-configure_file(presets_json.h.in "${CMAKE_CURRENT_BINARY_DIR}/generated/caliper_builder/presets_json.h" @ONLY)
-set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${_presets}")
 target_include_directories(caliper_builder_agent PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated")
 target_link_libraries(caliper_builder_agent PRIVATE caliper_builder_commands nlohmann_json::nlohmann_json)
 if(APPLE)
@@ -65,11 +91,14 @@ elseif(_agent_secret_service)
     target_include_directories(caliper_builder_agent SYSTEM PRIVATE ${CALIPER_LIBSECRET_INCLUDE_DIRS})
     target_compile_options(caliper_builder_agent PRIVATE ${CALIPER_LIBSECRET_CFLAGS_OTHER})
     target_link_libraries(caliper_builder_agent PRIVATE ${CMAKE_DL_LIBS})
-    # Without it, key_store.cpp builds the stub and test_key_store.cpp tests it.
     target_compile_definitions(caliper_builder_agent PUBLIC CALIPER_WITH_SECRET_SERVICE=1)
 endif()
 
 caliper_builder_add_tests(agent KEEP_MAC SOURCES tests/test_key_store.cpp LIBS caliper_builder_agent)
+if(TARGET caliper_builder_agent_tests AND NOT APPLE AND NOT _agent_secret_service)
+    # Only the unsupported implementation can accept probes without a system prompt.
+    target_sources(caliper_builder_agent_tests PRIVATE tests/platform/test_store_unsupported.cpp)
+endif()
 
 # The Linux store against a private Secret Service: gnome-keyring-daemon on a
 # private D-Bus session bus (GLib's GTestDBus), with private folders
@@ -116,9 +145,9 @@ if(BUILD_TESTS AND NOT WIN32 AND TARGET caliper_builder_session_host AND TARGET 
     # A widget session end to end: the sidecar, driven by caliper-acp-harness
     # and by a small client, edits a panel on a stacked preview of a session
     # that runs in the test behind the stand-in's server, and the test commits
-    # it from the builder origin (tests/test_inline_chat_e2e.cpp).
-    caliper_builder_add_tests(agent_widget SOURCES tests/test_inline_chat_e2e.cpp
-        LIBS caliper_builder_session_host caliper_builder_session caliper_builder_acp caliper_builder_duckdb)
+    # it from the builder origin (tests/commands/test_inline_chat_e2e.cpp).
+    caliper_builder_add_tests(agent_widget SOURCES "${_caliper_repo_root}/tests/commands/test_inline_chat_e2e.cpp"
+        LIBS caliper_builder_session_host caliper_ui_vm caliper_builder_acp caliper_builder_duckdb)
     add_dependencies(caliper_builder_agent_widget_tests caliper-acp-harness)
     target_compile_definitions(caliper_builder_agent_widget_tests PRIVATE
         CALIPER_ACP_HARNESS="$<TARGET_FILE:caliper-acp-harness>"
@@ -127,7 +156,7 @@ if(BUILD_TESTS AND NOT WIN32 AND TARGET caliper_builder_session_host AND TARGET 
         SKIP_REGULAR_EXPRESSION "builder_agent_widget skipped" ENVIRONMENT "CALIPER_AGENT_OFFLINE=1")
 endif()
 
-# The provider conformance suite (conformance/conformance_main.cpp): the widget
+# The provider conformance suite (tests/commands/conformance_main.cpp): the widget
 # agent's tasks on a fixture workspace, through the real session, context bundle
 # and ACP client. A tool for tests and for on-demand runs, so it is built with
 # the tests; POSIX only, like the stand-in's server. tests/test_conformance.py
@@ -138,11 +167,16 @@ if(BUILD_TESTS AND NOT WIN32 AND TARGET caliper_builder_session_host AND TARGET 
     configure_file(conformance/tasks_json.h.in
         "${CMAKE_CURRENT_BINARY_DIR}/generated/caliper_builder/conformance_tasks_json.h" @ONLY)
     set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${_tasks}")
-    add_executable(caliper-agent-conformance conformance/conformance_main.cpp)
+    add_executable(caliper-agent-conformance "${_caliper_repo_root}/tests/commands/conformance_main.cpp")
+    if(APPLE)
+        target_sources(caliper-agent-conformance PRIVATE platform/hardware_mac.cpp)
+    else()
+        target_sources(caliper-agent-conformance PRIVATE platform/hardware_linux.cpp)
+    endif()
     target_include_directories(caliper-agent-conformance
         PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated"
         PRIVATE "${_caliper_repo_root}/src")
-    target_link_libraries(caliper-agent-conformance PRIVATE caliper_builder_session_host caliper_builder_session
+    target_link_libraries(caliper-agent-conformance PRIVATE caliper_system caliper_builder_session_host caliper_ui_vm
         caliper_builder_acp caliper_builder_agent caliper_builder_duckdb)
     target_compile_definitions(caliper-agent-conformance PRIVATE
         CALIPER_TEST_SOURCE_ROOT="${_caliper_repo_root}")
