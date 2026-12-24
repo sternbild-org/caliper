@@ -435,8 +435,11 @@ struct LiveCatalog::Evaluations {
 
 void LiveCatalog::connect(caliper_live::Retention& sink, const std::string& run, const std::string& stream) {
     reset_probe();
-    if (options_.history) options_.history->select_run(run);
-    connect_evaluations(sink, run);
+    // The shown run can be the session that answers here. It stays until the server names another one.
+    auto first = options_.history ? options_.history->run() : run;
+    if (stream.empty() || caliper_live::stream_run(first, {}) != run) first = run;
+    if (options_.history) options_.history->select_run(first);
+    connect_evaluations(sink, first);
     sink.session = [this, stream, records = evaluations_](const std::string& session, std::optional<std::size_t> rows,
                                                           const std::map<std::string, std::uint64_t>& series_ids) {
         if (!stream.empty()) {
