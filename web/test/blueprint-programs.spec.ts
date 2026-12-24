@@ -521,6 +521,8 @@ fn quad_fs(in: QuadOut) -> @location(0) vec4<f32> {
 }
 `;
 
+const SCENE_PANEL = { id: 'view', primitive: 'scene', title: 'Scene' };
+
 function attachDrawProbe(blueprint: Json, panel: string, params: Json, manifest: Json = CHANNEL_PROBE_MANIFEST,
   draw = CHANNEL_PROBE_DRAW_WGSL): void {
   const body = `caliper-piece/1\n${JSON.stringify(manifest)}\n--- draw.wgsl ${Buffer.byteLength(draw)}\n${draw}`;
@@ -711,7 +713,8 @@ async function expectCursor(
   // Only Play starts playback. Only the embedded panel draws a resource with a shown step.
   { after, playing = false, shownStep = null }: { after?: number; playing?: boolean; shownStep?: number | null } = {},
 ): Promise<Json> {
-  // The scene can advance while a suspended piece exposes only Stop. All panels must publish together.
+  // The scene can advance while a script is suspended, and the result of that script comes first.
+  // All panels must then publish the new cursor together.
   const { page: state } = await waitForBlueprintDraw(page, { pieces: panels, after });
   // The probe draws the resource at the cursor. Each script labels that same cursor.
   expect(state.cursor).toMatchObject({ step, live, playing });
@@ -756,7 +759,7 @@ return { draw = draw }
     ],
     panel: [
       { id: 'ctrl', primitive: 'ui', title: 'Controls' },
-      { id: 'view', primitive: 'scene', title: 'Scene' },
+      SCENE_PANEL,
     ],
     layout: { split: 'horizontal', ratio: 0.4, children: ['ctrl', 'view'] },
   };
@@ -845,7 +848,7 @@ return { draw = draw }
     panel: [
       { id: 'scrubber', primitive: 'ui', title: 'Scrubber' },
       { id: 'mirror', primitive: 'ui', title: 'Mirror' },
-      { id: 'view', primitive: 'scene', title: 'Scene' },
+      SCENE_PANEL,
     ],
     layout: {
       split: 'horizontal', ratio: 0.45,
@@ -987,7 +990,7 @@ return { draw = draw }
     panel: [
       { id: 'scrubber', primitive: 'ui', title: 'Scrubber' },
       { id: 'mirror', primitive: 'ui', title: 'Mirror' },
-      { id: 'view', primitive: 'scene', title: 'Scene' },
+      SCENE_PANEL,
     ],
     program: [{ id: 'mirror_prog', panel: 'mirror', params: { p_step: { state: 'cursor' } } }],
     layout: {
@@ -1573,10 +1576,47 @@ return { draw = draw }
   else onlyReads(app);
 });
 
+// This loop needs more than one display frame.
+const SLOW_LUAU = `local total = 0
+    for _i = 1, 2000000 do
+        total += 1
+    end`;
+
+test('a slow panel shows a new live step after the draw that the step met', async ({ page }) => {
+  const instId = 'ui_slow_live_step';
+  const blueprint = uiPanelBlueprint('slow', 'Slow Live Step', `--!strict
+return { draw = function(_ctx: UiContext)
+    local cur = cursor.get()
+    ${SLOW_LUAU}
+    ui.small_button(string.format("Cursor %d live=%s playing=%s", cur.step, tostring(cur.live), tostring(cur.playing)))
+end }
+`);
+  blueprint.panel.push(SCENE_PANEL);
+  blueprint.layout = { split: 'horizontal', ratio: 0.5, children: ['slow', 'view'] };
+  attachDrawProbe(blueprint, 'view', { gain: 1, invert: 0 });
+  const history: ProbeHistory = {
+    version: 'live-30', run: 'slow-run', step: 30, live: true, resources: [swatchResource(30, [0, 0, 1, 1])],
+  };
+  let advance = false;
+  const app = await openProgramPage(page, instId, async (args) => {
+    if (advance) {
+      // The new step arrives while the script still draws step 30.
+      await page.waitForFunction(() => (window as any).caliperBlueprint.debugState().page.uiPieces.slow.state === 'held');
+      Object.assign(history, { version: 'live-40', step: 40, resources: [...history.resources, swatchResource(40, [1, 1, 0, 1])] });
+      advance = false;
+    }
+    return probeReply(instId, blueprint, {}, history, args);
+  }, 960, 540);
+  const first = await expectCursor(page, 30, true, ['slow']);
+  advance = true;
+  await expectCursor(page, 40, true, ['slow'], { after: first.framesApplied });
+  onlyReads(app);
+});
+
 test('a drag of the step slider shows each complete result of a script that needs several display frames', async ({ page }) => {
   test.setTimeout(0);
   const retainedSteps = Array.from({ length: 51 }, (_, i) => i + 1);
-  // The loop needs more than one display frame. The number of the draw shows a complete result that never came to the page.
+  // The number of the draw shows a complete result that never came to the page.
   const uiScript = `--!strict
 local draws = 0
 local function draw(_ctx: UiContext): ()
@@ -1585,10 +1625,7 @@ local function draw(_ctx: UiContext): ()
     ui.set_next_width(500)
     local step, changed = ui.slider_int("##step", cursor.get().step, 1, 51)
     if changed then cursor.set(step) end
-    local total = 0
-    for _i = 1, 2000000 do
-        total += 1
-    end
+    ${SLOW_LUAU}
     draws += 1
     ui.small_button(string.format("Draw %d Data %d Handle %d", draws, data, step))
 end

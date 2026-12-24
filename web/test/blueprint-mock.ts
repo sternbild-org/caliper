@@ -152,7 +152,9 @@ export const pageState = (page: Page): Promise<PageState> =>
  * Return the first uncovered canvas submission after this call that meets the request.
  * Use versions for an edit. Set after to the previous framesApplied count to require
  * a new payload, or omit it to allow another draw of the same snapshot.
- * Each named UI piece must publish on that draw. Compare its output in the caller.
+ * Each named UI piece must publish on that draw, from a script that started with the same snapshot.
+ * Compare its output in the caller. The wait goes by the start of the script and not by a label,
+ * thus a wrong label is a failed check and not a wait without an end.
  * Await one request per page at a time because the observer wraps the page's WebGPU calls.
  */
 export function waitForBlueprintDraw(page: Page, request: {
@@ -192,6 +194,7 @@ export function waitForBlueprintDraw(page: Page, request: {
 
       let submitted = false;
       let previous: Json = {};
+      const started: Record<string, number> = {};
       for (;;) {
         const app = browser.caliperBlueprint.debugState();
         const state = app.page;
@@ -218,7 +221,10 @@ export function waitForBlueprintDraw(page: Page, request: {
           const ui = state.uiPieces?.[id];
           // An error, Stop or an empty panel ends the piece without a publication.
           if (ui?.errorCard || ui?.stopped || ui?.emptyState) throw new Error(`${id}: ${ui.message || ui.state}`);
-          if (!ui?.published || ui.partialFrame || ui.frames === previous[id]?.frames) complete = false;
+          // A piece that did not publish on the previous submission still draws the snapshot of its first slice.
+          if ((previous[id] ?? ui)?.published) started[id] = state.framesApplied;
+          if (!ui?.published || ui.partialFrame || ui.frames === previous[id]?.frames ||
+            started[id] !== state.framesApplied) complete = false;
         }
         if (complete) return app;
         previous = state.uiPieces ?? {};
