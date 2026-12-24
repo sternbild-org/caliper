@@ -353,12 +353,19 @@ def test_a_known_period_stays_when_the_passes_come_close_together():
     assert _step_pattern.find(steps, [48e-3] * len(steps), passes, found) is None
 
 
-def test_steps_that_miss_a_phase_do_not_change_the_known_pattern():
-    # With N equal to the period, the second halves never show the slow step. Their equal times are
-    # not a reason to drop the pattern, and they cannot give its curve.
-    steps, passes = _stretches(10, 25)
-    found = _step_pattern.Pattern([85e-3, *[-5e-3 + 1e-3 / 19] * 19])
-    assert _step_pattern.find(steps, [10e-3] * len(steps), passes, found) is found
+def test_a_pattern_stays_while_the_second_halves_miss_its_slow_step(loop):
+    # Each 32nd step is slow, and the right N is 24. While N is near 32, the second halves of many
+    # cycles miss the slow step, which is not a reason to drop the pattern. Without that rule, N
+    # rises to 170 in this loop.
+    draw, right, mean = random.Random(10), 24, (100e-3 + 31 * 10e-3) / 32
+    times = [(100e-3 if (k + 3) % 32 == 0 else 10e-3) * (1 + 0.03 * draw.gauss(0, 1)) for k in range(5200)]
+    s = loop(cpu=times.__getitem__, gpu=0.5e-3, snap_s=right * P.VIEWS_SHARE * mean, rate=1000.0)
+    n = []
+    for first in range(0, 5000, 100):
+        s.train(100, first=first)
+        n.append(P._CAD.n)
+    assert P._CAD.pattern.period == 32
+    assert max(n[20:]) < 2 * right
 
 
 @pytest.mark.parametrize("f, n1, n2, tail", [(3.326, 5, 10, 0.05), (3.368, 10, 20, 0.01), (2.201, 30, 40, 0.01)])

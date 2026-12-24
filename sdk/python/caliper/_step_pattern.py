@@ -39,13 +39,17 @@ class Pattern:
 def find(steps, times, passes, present: Pattern | None = None) -> Pattern | None:
     """The most significant pattern in the ``times`` of the numbered ``steps``, or None.
 
-    ``passes`` gives for each step the pass before it. The passes come at equal distances, thus an
-    effect that they have on the steps after them looks like a period too. A new period therefore
-    has to repeat between two passes: the steps after each pass get their own bins in a second test,
-    as section II c does for the observations of each year. The period of the ``present`` pattern
-    showed this before, thus only the first test decides if it stays. When N is near a period, the
-    steps can miss some phases for a long time. Such steps cannot give the curve of that period,
-    thus the present pattern then stays as it is.
+    Two rules are not from the paper, because its observations do not depend on its result, and here
+    the passes come at the distance N that the result gives.
+
+    1. A new period has to repeat between two passes, whose steps ``passes`` gives for each step. The
+       steps after each pass get their own bins in a second test, as section II c does for the
+       observations of each year. Without this rule, a loop of equal steps that the GPU limits gets
+       periods of 17 to 58 steps, because the marks after a pass are seen late. The period of the
+       ``present`` pattern showed this before, thus only the first test decides if it stays.
+    2. When N is near a period, the steps can miss some phases of it for a long time and cannot give
+       its curve. The present pattern then stays as it is. Without this rule, N rises to 170 for
+       a time in a loop with a slow step at each 32nd step, where the right N is 24.
     """
     n = len(times)
     periods = np.arange(2, min(PATTERN_PERIOD_MAX, n // STEPS_PER_PHASE) + 1)
@@ -70,8 +74,7 @@ def find(steps, times, passes, present: Pattern | None = None) -> Pattern | None
     level = _deviate(within, n - np.add.reduceat(count > 0, starts, dtype=np.int64), float(x @ x), n - 1)
     stretch, length = np.unique(np.asarray(passes), return_inverse=True, return_counts=True)[1:]
     for i in np.argsort(-level):
-        # The probability is that of one period. The search tries many, thus it counts for each.
-        if math.erfc(level[i] / math.sqrt(2)) * len(periods) >= SIGNIFICANCE:
+        if math.erfc(level[i] / math.sqrt(2)) >= SIGNIFICANCE:
             return kept
         period = int(periods[i])
         if complete[i] and ((present is not None and present.period == period) or

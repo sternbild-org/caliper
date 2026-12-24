@@ -97,9 +97,18 @@ From the completion times, it measures two times for each cycle between two pass
 
 In each cycle, `D` is the time of the first half less the time of as many steps of the second half. A loop can also do more work in some steps, for example at each second step. The two halves then hold different numbers of slow steps, and that difference is not a cost of the pass. N keeps the passes at the same place of such a pattern, thus the error has the same sign in each cycle, and a mean does not remove it.
 
-The script therefore looks for the period of the pattern and removes the mean curve of the period from `b` and `D`. It uses phase dispersion minimization, the method of [R. F. Stellingwerf, *The Astrophysical Journal* 224, 953 (1978)](https://doi.org/10.1086/156444). The search uses the last 500 steps of the second halves. It tries each period from 2 to 100 steps, because many training loops report the loss at each 100th step. The method loses accuracy with fewer than 5 steps for each phase, thus a period of 100 steps needs 500 steps. The significance test of the paper decides, with a probability of 1 % for all tried periods together. A new period must also repeat between two passes, because an effect of the passes on the steps after them looks like a period too.
+The script therefore looks for the period of the pattern and removes the mean curve of the period from `b` and `D`. It uses phase dispersion minimization, the method of [R. F. Stellingwerf, *The Astrophysical Journal* 224, 953 (1978)](https://doi.org/10.1086/156444). The search uses the last 500 steps of the second halves. It tries each period from 2 to 100 steps, because many training loops report the loss at each 100th step. The method loses accuracy with fewer than 5 steps for each phase, thus a period of 100 steps needs 500 steps. The significance test of the paper decides, with a probability of 1 %. The search adds an estimated 1 to 2 microseconds to each step.
 
-The method has a limit. A slow step at a random place has no period, thus its time stays in `D` when it falls in the first half of a cycle. A period of more than 100 steps has the same effect, and so has a period that is too long to repeat between two passes. In such a loop, N can stay above the right value for some cycles, and the passes then cost less than their share. In a simulated loop where 2 % of the steps took 8 times as long, the median cycle was 2 times the right one.
+Two more rules are not from the paper. They are necessary because the passes depend on the result of the search:
+
+- **Repeat between two passes:** A new period must also be significant in the steps between two passes alone. Without this rule, a simulated loop of equal steps that the GPU limits got periods of 17 to 58 steps, because the script sees the marks after a pass late.
+- **Missing places of the pattern:** When N is near the period, the second halves can miss some steps of the pattern for a long time. The script then keeps the pattern that it knows. Without this rule, N rose to 170 for a time in a simulated loop with a slow step at each 32nd step, where the right N is 24.
+
+The method has three limits. In each case, N can stay above the right value, thus the passes cost less than their share and the views update less often. The numbers are medians of simulated loops:
+
+- **Slow steps at random places:** They have no period, thus their time stays in `D` when they fall in the first half of a cycle. When 2 % of the steps took 8 times as long, N was 2 times the right value.
+- **A long period with short cycles:** The script finds a period only when half a cycle is longer than the period. When each 100th step took 10 times as long and the right N was 16, N was 6 times the right value. When the right N was 64 or more, N was at most 1.2 times the right value.
+- **A period of more than 100 steps:** The script does not look for it. When each 120th step took 10 times as long and the right N was 64, N was 2.9 times the right value.
 
 Then N follows from this rule:
 
