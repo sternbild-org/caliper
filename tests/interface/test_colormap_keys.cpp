@@ -2,29 +2,25 @@
 // of each boundary range, the integer decision against the reference map_f32_to_rgba8 byte for
 // byte on the boundary sets of tests/support/shaders/colormap_cases.h, the mapping's AUTO ends and the
 // cache of key blocks. The same decision for all 2^32 inputs is caliper_colormap_exhaustive
-// (label slow). CALIPER_CMAP_BENCH=1 runs a row that times a derivation and a cache hit.
+// (label slow).
 #include <doctest/doctest.h>
 
-#include "protocol/env_gen.h"
 #include "gpu/colormaps/colormap_keys.h"
 #include "../support/shaders/colormap_cases.h"
 #include "runtime/tensor_bridge/tensor_bridge.h"
 #include <caliper/live_net.h>
 
 #include <algorithm>
-#include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <ios>
 #include <limits>
 #include <memory>
+#include <ostream>
 #include <string>
 #include <vector>
-
-#if !defined(_WIN32)
-#include <unistd.h>   // getloadavg; the load is reported as 0 on Windows
-#endif
 
 using namespace caliper_gfx;
 using colormap_cases::as_bits;
@@ -247,71 +243,4 @@ TEST_CASE("colormap keys: the cache derives each mapping once, keeps exact bits 
     CHECK(shared->stats().hits == 1);
     cache.clear();
     CHECK(cache.size() == 0);
-}
-
-TEST_CASE("colormap keys: timing — one derivation and one cache hit") {
-    if (std::getenv(caliper_env::kCmapBench) == nullptr) return;
-    using clock = std::chrono::steady_clock;
-    auto median = [](std::vector<double> v) { std::sort(v.begin(), v.end()); return v[v.size() / 2]; };
-    auto p95 = [](std::vector<double> v) { std::sort(v.begin(), v.end()); return v[size_t(0.95 * (v.size() - 1))]; };
-    double load[3] = {};
-#if !defined(_WIN32)
-    getloadavg(load, 3);
-#endif
-    // The evaluations of the reference that a derivation makes, counted by repeating its searches
-    // over the (flipped) keys of -inf to +inf, 0x007fffff to 0xff800000 whether flipped or not,
-    // with the derived keys standing in for the reference.
-    auto evaluations = [](float vmin, float vmax) {
-        size_t n = 2;
-        const std::vector<uint32_t> keys = keys_of(colormap_cases::block({"", vmin, vmax}, colormap_cases::lut()));
-        uint32_t from = 0x007fffffu;
-        for (uint32_t l = 1; l < 256; ++l) {
-            if (keys[l] == cmap::kSentinel) continue;
-            uint32_t a = from, b = 0xff800000u;
-            while (a < b) { const uint32_t mid = a + (b - a) / 2; ++n; if (mid >= keys[l]) b = mid; else a = mid + 1; }
-            from = a;
-        }
-        return n;
-    };
-    const float ranges[][2] = {{0.0f, 1.0f}, {-3.5f, 7.25f}, {2.0f, -1.0f}, {0.0f, FLT_MAX}};
-    for (const auto& r : ranges) {
-        std::vector<double> us;
-        volatile uint32_t sink = 0;
-        for (int i = 0; i < 400; ++i) {
-            const auto t0 = clock::now();
-            const cmap::Keys k = cmap::derive_keys(r[0], r[1]);
-            const auto t1 = clock::now();
-            sink = sink + k.key[128];
-            us.push_back(std::chrono::duration<double, std::micro>(t1 - t0).count());
-        }
-        std::printf("[cmap-bench] derive_keys(%g, %g): median %.1f us, p95 %.1f us, %zu evaluations of the reference; load %.2f\n",
-                    double(r[0]), double(r[1]), median(us), p95(us), evaluations(r[0], r[1]), load[0]);
-    }
-    // The hit path: the block's pointer, and the copy a view makes into its arena.
-    cmap::KeyBlockCache cache;
-    const float lo[4] = {0.0f, -1.0f, 2.0f, -3.5f};
-    for (float l : lo) cache.block(CALIPER_CMAP_VIRIDIS, l, l + 1.0f);
-    const int kHits = 1000000;
-    shaders::Cmap out;
-    std::vector<double> ns_block, ns_fill;
-    for (int rep = 0; rep < 9; ++rep) {
-        const auto t0 = clock::now();
-        uintptr_t acc = 0;
-        for (int i = 0; i < kHits; ++i) acc += uintptr_t(cache.block(CALIPER_CMAP_VIRIDIS, lo[i & 3], lo[i & 3] + 1.0f));
-        const auto t1 = clock::now();
-        uint32_t seen = 0;   // reads each copy, so that the copies are not elided
-        for (int i = 0; i < kHits; ++i) {
-            cache.fill(CALIPER_CMAP_VIRIDIS, lo[i & 3], lo[i & 3] + 1.0f, &out);
-            seen += out.levels[(i * 7) & 255][i & 3] + out.levels[(i * 13) & 255][2];
-        }
-        const auto t2 = clock::now();
-        CHECK(acc != 0);
-        CHECK(seen != 1);
-        ns_block.push_back(std::chrono::duration<double, std::nano>(t1 - t0).count() / kHits);
-        ns_fill.push_back(std::chrono::duration<double, std::nano>(t2 - t1).count() / kHits);
-    }
-    std::printf("[cmap-bench] cache hit: block() median %.1f ns, fill() with the 4,112-byte copy median %.1f ns; "
-                "%llu hits, %llu misses; load %.2f\n", median(ns_block), median(ns_fill),
-                (unsigned long long)cache.stats().hits, (unsigned long long)cache.stats().misses, load[0]);
-    std::fflush(stdout);
 }

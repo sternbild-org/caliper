@@ -477,8 +477,10 @@ public:
     enum class PageRunTransition { none, not_started, starting, failed };
     void set_page_run_transition(PageRunTransition transition, std::string failure = {},
                                  std::optional<RunReadout> readout = {});
-    // The final reply of a piece command sets or clears its panel notice.
-    void note_page_command(const std::string& panel, const std::string& command, const Error& error);
+    // The final reply of a piece command sets or clears its panel notice. A piece can write a value in each
+    // draw, thus a successful `piece_write` clears only a refusal of the same command.
+    void note_page_command(const std::string& panel, const std::string& command, const Error& error,
+                           bool piece_write = false);
     DrawStatusHost* draw_host() const;
 
     // Reconcile a newly attached host on the frame thread.

@@ -11,7 +11,7 @@ W, H = 64, 48
 
 
 @pytest.fixture(scope="module", autouse=True)
-def canvas_64x48():
+def canvas_64x48(native_window):
     caliper.offscreen(W, H)     # a canvas exactly the view's size; RAW draws 1:1 at (0,0)
     yield
     caliper.close()

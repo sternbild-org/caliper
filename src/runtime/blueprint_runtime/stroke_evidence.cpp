@@ -697,12 +697,6 @@ bool Controller::same_cursor(const cb::CursorState& cursor) const {
     return cursor.live == cursor_.live && (cursor.live || cursor.step == cursor_.step);
 }
 
-std::uint64_t History::target_version(const cb::ValueStore* store) const {
-    if (!frame_) return store ? store->version(target_class) : 0;
-    const auto it = frame_->state_versions.find("target_class");
-    return it != frame_->state_versions.end() ? it->second : 0;
-}
-
 void Controller::prepare(UiFrameInput& input, bool previous, const cb::ValueStore* store) const {
     const auto& pair = previous ? shown_ : next_;
     const bool request = writable_ && input.can_evaluate && !input.viewer_only && cursor_.live && !pad_stopped_;
@@ -736,7 +730,7 @@ void Controller::prepare(UiFrameInput& input, bool previous, const cb::ValueStor
             }
         }
     } else if (input.panel_id == bindings.evidence) {
-        pen["target_version"] = history_.target_version(store);
+        pen["target_version"] = store ? store->version(target_class) : 0;
         if (local_target_) input.states["target_class"] = *local_target_;
         if (request && !evidence_stopped_ && !scores_ && needs_scores()) {
             const auto& tensor = work_->slots.at("eval_input");
@@ -747,7 +741,8 @@ void Controller::prepare(UiFrameInput& input, bool previous, const cb::ValueStor
     }
 }
 
-void Controller::intake(const UiFrameInput& input, UiPanelDrawOutput& out, int stamp, const cb::ValueStore* store) {
+void Controller::intake(const UiFrameInput& input, UiPanelDrawOutput& out, int stamp, const cb::ValueStore* store,
+                        std::optional<int> target) {
     const bool pad = input.panel_id == bindings.pad;
     if (!bindings.combined && !pad && input.panel_id != bindings.evidence) return;
     auto commands = take_inputs(out.commands, [this](const auto& cmd) {
@@ -822,14 +817,10 @@ void Controller::intake(const UiFrameInput& input, UiPanelDrawOutput& out, int s
                 // Drop the worker's map as well as its write if the visible pin is obsolete.
                 invalidated = true;
                 if (writable && cursor_.live) {
-                    if (pen.at("target_version") != history_.target_version(store)) continue;
-                    if (history_.frame_ && !local_target_) {
-                        const auto& states = history_.frame_->page->states;
-                        const auto target = states.find("target_class");
-                        if (target != states.end() && target->second != input.states.value("target_class", -1)) continue;
-                    }
+                    if (store && pen.at("target_version") != store->version(target_class)) continue;
                     if (store && !local_target_ && input.states.value("target_class", -1) != store->value(target_class))
                         continue;
+                    if (target && !local_target_ && input.states.value("target_class", -1) != *target) continue;
                     local_target_.reset();
                     writes.push_back(write);
                 } else local_target_ = value;

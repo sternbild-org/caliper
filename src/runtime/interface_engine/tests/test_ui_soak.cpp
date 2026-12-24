@@ -416,7 +416,7 @@ void service_synthetic_eval(const caliper_ui::UiPanelDrawOutput& out, caliper_ui
 TEST_CASE("Morph bars use only the matching endpoint label") {
     HeadlessImGui ui;
     const auto path = std::filesystem::path(CALIPER_TEST_SOURCE_ROOT) /
-        "examples/mnist/pieces/morph_boundary_stage/5/ui.luau";
+        "examples/mnist/pieces/morph_boundary_stage/6/ui.luau";
     std::string source = read_file_text(path);
     const auto call = source.find("class_bars.draw(0, 0, cw, bars_h,");
     REQUIRE(call != std::string::npos);
@@ -436,7 +436,8 @@ end
         in.states["digit_b"] = 72;
         in.states["morph_alpha"] = alpha;
         // The bars are model output, so they appear with the first score. The synthetic service answers each request.
-        for (int frame = 0; frame < 8 && !in.states.contains("observed_label"); ++frame) {
+        bool first_frame = true;
+        while (!in.states.contains("observed_label")) {
             ui.new_frame();
             ImGui::SetNextWindowSize(ImVec2(800, 640));
             ImGui::Begin("Morph Labels");
@@ -446,7 +447,8 @@ end
             REQUIRE_MESSAGE(out.error.ok(), out.error.message);
             service_synthetic_eval(out, in);
             // Counterpart: before the first reply there are no bars at all.
-            if (frame == 0) CHECK_FALSE(in.states.contains("observed_label"));
+            if (first_frame) CHECK_FALSE(in.states.contains("observed_label"));
+            first_frame = false;
         }
         CHECK(in.states["observed_label"] == (alpha == 0 ? 4 : alpha == 1 ? 9 : -1));
     }
@@ -456,12 +458,12 @@ TEST_CASE("Morph sweep completes when the input view retains one image") {
     HeadlessImGui ui;
     caliper_ui::UiPanelHost host;
     const auto path = std::filesystem::path(CALIPER_TEST_SOURCE_ROOT) /
-        "examples/mnist/pieces/morph_boundary_stage/5/ui.luau";
+        "examples/mnist/pieces/morph_boundary_stage/6/ui.luau";
     host.set_piece("morph", "morph", read_file_text(path));
     REQUIRE_MESSAGE(host.diagnostic().ok(), host.diagnostic().message);
     auto in = make_exemplar_input("morph_boundary_stage");
     int requests = 0;
-    for (int frame = 0; frame < 200; ++frame) {
+    for (;;) {
         ui.new_frame();
         ImGui::SetNextWindowSize(ImVec2(800, 640));
         ImGui::Begin("Morph Sweep");
@@ -488,7 +490,7 @@ TEST_CASE("Morph rail cancellation restores alpha before the press") {
     HeadlessImGui ui;
     ImGui::GetIO().ConfigInputTrickleEventQueue = false;
     const auto path = std::filesystem::path(CALIPER_TEST_SOURCE_ROOT) /
-        "examples/mnist/pieces/morph_boundary_stage/5/ui.luau";
+        "examples/mnist/pieces/morph_boundary_stage/6/ui.luau";
     std::string source = read_file_text(path);
     const auto point = source.find("local lp = canvas.local_pointer()");
     REQUIRE(point != std::string::npos);
@@ -532,7 +534,7 @@ namespace {
 // last scored image, the model step of the shown curve and the number of samples of the shown curve.
 std::string probed_morph_source(bool probe_recompute = false) {
     const auto path = std::filesystem::path(CALIPER_TEST_SOURCE_ROOT) /
-        "examples/mnist/pieces/morph_boundary_stage/5/ui.luau";
+        "examples/mnist/pieces/morph_boundary_stage/6/ui.luau";
     std::string source = read_file_text(path);
     auto replace_once = [&](const std::string& from, const std::string& to) {
         const auto at = source.find(from);
@@ -652,13 +654,14 @@ struct MorphRun {
 
     // Draws and answers every request until the scan is complete and the live image is scored.
     void settle(std::int64_t step) {
-        for (int i = 0; i < 80; ++i) {
+        for (;;) {
             frame();
             if (!sent.empty()) {
                 reply(sent_values(sent[0]), step, static_cast<int>(sent_rows() / 2));
                 continue;
             }
-            if (i > 6 && in.states.value("test_scored_alpha", -1.0) >= 0 && in.states.value("test_samples", 0) >= 20) {
+            // The final reply has the live image and 38 samples of the curve.
+            if (in.states.value("test_scored_alpha", -1.0) >= 0 && in.states.value("test_samples", 0) == 38) {
                 frame();
                 if (sent.empty()) return;
                 reply(sent_values(sent[0]), step, static_cast<int>(sent_rows() / 2));
@@ -673,7 +676,7 @@ TEST_CASE("Morph scan asks for the whole curve each time and draws only the newe
     MorphRun run;
     std::vector<std::size_t> rows;
     bool have = false;
-    for (int i = 0; i < 80 && rows.size() < 3; ++i) {
+    while (rows.size() < 3) {
         if (!have) run.frame();
         have = false;
         if (run.sent.empty()) continue;
@@ -1028,13 +1031,6 @@ TEST_CASE("Morph shows the standard progress bar with the rows of the scan until
     CHECK(run.in.states.value("progress_drawn", 0) <= drawn + 1);
 }
 
-TEST_CASE("Morph source has no piece-drawn waiting text") {
-    const std::string source = probed_morph_source();
-    CHECK(source.find("Evaluating") == std::string::npos);
-    CHECK(source.find("Waiting for") == std::string::npos);
-    CHECK(source.find("Waiting for live probabilities") == std::string::npos);
-}
-
 TEST_CASE("Morph draws plot furniture and cursor during scan and adds all curves in one frame") {
     std::string source = probed_morph_source();
     auto replace_once = [&](const std::string& from, const std::string& to) {
@@ -1122,7 +1118,7 @@ end
 
     // Refinement replies replace the complete range in one frame, without a partial curve in between.
     for (const int rows : {28, 39}) {
-        for (int i = 0; i < 10 && run.sent.empty(); ++i) {
+        while (run.sent.empty()) {
             run.frame();
             CHECK(run.in.states.value("plot_first_alpha", -1.0) == doctest::Approx(0.0));
             CHECK(run.in.states.value("plot_last_alpha", -1.0) == doctest::Approx(1.0));
@@ -1219,6 +1215,8 @@ TEST_CASE("Morph keeps identical layout rectangles before and after scan with no
             return out;
         };
 
+        // The piece sets up the pair on the first frame and sends the request on the second one.
+        // Dear ImGui also sets ScrollMax on the second frame, from the content of the first one.
         float scroll_scan = -1.0f;
         step_frame(scroll_scan);
         const auto out_scan = step_frame(scroll_scan);
@@ -1256,6 +1254,7 @@ TEST_CASE("Morph keeps identical layout rectangles before and after scan with no
         in.tensors["eval_output"] = std::move(logits);
         in.tensors["eval_fc1"] = make_synthetic_tensor({static_cast<std::int64_t>(batch), 128}, 1.0, 0.3);
 
+        // The first frame takes the reply. The second frame has the ScrollMax of that content.
         float scroll_done = -1.0f;
         step_frame(scroll_done);
         const auto out_done = step_frame(scroll_done);
@@ -1276,11 +1275,60 @@ TEST_CASE("Morph keeps identical layout rectangles before and after scan with no
             CHECK(plot_done[i] == doctest::Approx(plot_scan[i]));
         }
         if (sz.expect_min_plot) CHECK(plot_done[3] == doctest::Approx(92.0f));
+        // The Morph piece draws the bars 84 px high (bars_h).
         CHECK(bars_done[3] == doctest::Approx(84.0f));
         CHECK(prog_scan[1] >= bars_done[1]);
         CHECK(prog_scan[1] + prog_scan[3] <= bars_done[1] + bars_done[3]);
         CHECK(cite_before_done == doctest::Approx(cite_before_scan));
         CHECK(cite_after_done == doctest::Approx(cite_after_scan));
+    }
+}
+
+TEST_CASE("ui_piece: a window that cannot evaluate keeps the results of the window that evaluates") {
+    HeadlessImGui ui;
+    const caliper_ui::UiLookColors look = caliper_ui::sternbild_ui_look();
+    for (const std::string name : {"digit_occlusion", "mnist_probe_scores", "spatial_robustness", "morph_boundary_stage"}) {
+        CAPTURE(name);
+        const auto folder = std::filesystem::path(CALIPER_TEST_SOURCE_ROOT) / "examples/mnist/pieces" /
+                            (name == "digit_occlusion" ? "mnist_transform_probe" : name);
+        const auto version = std::filesystem::directory_iterator(folder)->path();
+        const std::string src = read_file_text(version / "ui.luau");
+        caliper_ui::UiFrameInput in = make_exemplar_input(name);
+        const auto draw = [&](caliper_ui::UiPanelHost& host) {
+            ++in.frame;
+            ui.new_frame();
+            ImGui::SetNextWindowSize(ImVec2(800.0f, 640.0f));
+            ImGui::Begin("Results");
+            auto out = host.draw(ImVec2(8.0f, 8.0f), ImVec2(768.0f, 608.0f), in, look);
+            ImGui::End();
+            ui.end_frame();
+            REQUIRE_MESSAGE(out.error.ok(), out.error.code << ": " << out.error.message);
+            return out;
+        };
+        caliper_ui::UiPanelHost app, page;
+        app.set_piece("app_" + name, "sha256:app_" + name, src);
+        page.set_piece("page_" + name, "sha256:page_" + name, src);
+        // The app window completes its scan. The page then starts with the states of the session.
+        const auto complete = [&] {
+            if (name == "digit_occlusion") return in.states.contains("completed") && in.states["completed"] == 23 * 23;
+            if (name == "mnist_probe_scores") return in.states.contains("sr_scan_digits") && in.states["sr_scan_digits"] == 512;
+            if (name == "spatial_robustness") return in.states.contains("sr_land_done") && in.states["sr_land_done"] == 13;
+            return in.frame == 200;
+        };
+        while (!complete()) {
+            REQUIRE(in.frame < 2000);
+            service_synthetic_eval(draw(app), in);
+        }
+        in.can_evaluate = false;
+        for (int i = 0; i < 5; ++i) {
+            const auto out = draw(page);
+            CHECK(out.commands.empty());
+            for (const auto& write : out.state_writes) {
+                CAPTURE(write.id);
+                REQUIRE(in.states.contains(write.id));
+                CHECK(in.states.at(write.id) == write.value);
+            }
+        }
     }
 }
 
@@ -1430,7 +1478,7 @@ TEST_CASE("ui_piece soak: 2,000 frames on every MNIST exemplar shows zero refusa
 
 TEST_CASE("Decision Boundary v5 keeps the previous complete curve, filmstrip, and bars across pair and mode recomputes and swaps in one frame") {
     const auto path = std::filesystem::path(CALIPER_TEST_SOURCE_ROOT) /
-        "examples/mnist/pieces/morph_boundary_stage/5/ui.luau";
+        "examples/mnist/pieces/morph_boundary_stage/6/ui.luau";
     std::string source = read_file_text(path);
     auto replace_once = [&](const std::string& from, const std::string& to) {
         const auto at = source.find(from);

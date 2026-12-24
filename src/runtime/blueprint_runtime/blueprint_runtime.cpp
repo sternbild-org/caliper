@@ -3,6 +3,7 @@
 // out and keeps its panels' data.
 #include "runtime/ui/control_press.h"
 #include "runtime/blueprint_runtime/blueprint_runtime.h"
+#include "runtime/blueprint_runtime/asked_values.h"
 #ifndef __EMSCRIPTEN__
 #include "runtime/blueprint_runtime/stroke_evidence.h"
 #endif
@@ -948,7 +949,8 @@ caliper_ui::UiFrameInput build_ui_frame_input(
     std::uint64_t picks_next_seq = 0,
     const std::map<std::string, std::string>* panel_selection_spaces = nullptr,
     const std::map<std::string, caliper_ui::UiPickData>* prior_implicit_hovers = nullptr,
-    std::shared_ptr<const caliper_builder::PageFrame> published = {}) {
+    std::shared_ptr<const caliper_builder::PageFrame> published = {},
+    const std::map<std::string, nlohmann::json>& published_states = {}) {
     caliper_ui::UiFrameInput input;
     input.panel_id = panel_id;
     input.width = content.GetWidth();
@@ -994,7 +996,7 @@ caliper_ui::UiFrameInput build_ui_frame_input(
             input.resources[kr.key] = std::move(rd);
         }
     }
-    input.states = published ? nlohmann::json(published->states) : ui_states_snapshot(shown, values);
+    input.states = published ? nlohmann::json(published_states) : ui_states_snapshot(shown, values);
     for (const blueprint::PieceParam& pp : resolved.piece_params) input.params[pp.name] = pp.default_value;
     for (const auto& [name, place] : prog.params) {
         double v = 0.0;
@@ -1002,7 +1004,8 @@ caliper_ui::UiFrameInput build_ui_frame_input(
             v = std::get<double>(place);
         } else {
             const blueprint::Reference& r = std::get<blueprint::Reference>(place);
-            const auto now = published ? caliper_builder::frame_value(*published, r) : read_ui_ref(r, values, history);
+            const auto now = published ? caliper_builder::frame_value(*published, r, published_states)
+                                       : read_ui_ref(r, values, history);
             if (now.is_number() && std::isfinite(now.get<double>())) v = now.get<double>();
             else if (r.fallback.is_number()) v = r.fallback.get<double>();
         }
@@ -2923,6 +2926,22 @@ struct BlueprintRuntime::UiPanelStates {
     std::vector<ForeignPieceApproval> pending_foreign_approvals;
     using CommandRefusal = std::pair<std::string, caliper_builder::Error>;
     std::vector<caliper_builder::CommandInvocation> control_commands;   // take_control_commands()
+    std::uint64_t window_commands = 0;   // the last CommandInvocation::window_command
+    AskedValues asked;
+    // A state write that the session did not take, by state ID. A piece can repeat its write in each draw. The
+    // window sends it again after a draw without it, with another value, or over another value of the frame.
+    // Only a draw in which the panel gave an output shows that its write ended, and only after the whole draw,
+    // because one panel can give its writes in several steps.
+    struct RefusedWrite {
+        std::string panel;
+        nlohmann::json value, frame;
+        bool drawn = false, repeated = false;   // in the last draw
+    };
+    std::map<std::string, RefusedWrite> refused_writes;
+    void drop_asked() {
+        asked.clear();
+        refused_writes.clear();
+    }
     std::map<std::string, CommandRefusal> command_refusals;  // by panel id (note_command_result)
     std::map<std::string, std::string> drawn_notices;    // by panel id, as the last draw showed them
     std::string command_notice_run;                      // the run they were refused in
@@ -3646,6 +3665,7 @@ void BlueprintRuntime::clear_blueprint() {
     ui_states_->pending_cursor_writes.clear();
     ui_states_->pending_commands.clear();
     ui_states_->control_commands.clear();
+    ui_states_->drop_asked();
     ui_states_->pending_foreign_approvals.clear();
     ui_states_->command_refusals.clear();
     ui_states_->drawn_notices.clear();
@@ -3870,6 +3890,7 @@ void BlueprintRuntime::sync_scope() {
         for (auto& [id, entry] : entries_) drop_frame(entry);
         for (auto& [id, entry] : blueprint_preview_entries_) drop_frame(entry);
         for (auto& [id, entry] : previews_) drop_frame(entry);
+        ui_states_->drop_asked();
     }
     phases_.clear();
     page_open_ = false;
@@ -3906,12 +3927,15 @@ void BlueprintRuntime::note_panel(const std::string& panel_id, PanelAnswer answe
 }
 
 void BlueprintRuntime::open_page() {
-    if (page_open_) return;
-    if (page_matches_ && !blueprint_preview_ && page_frame_ && page_frame_->waiting_for_sources(drawn_)) return;
+    if (page_open_ || waiting_for_sources()) return;
     // Each client can still wait for its own upload, scan or first draw.
     page_open_ = std::none_of(drawn_.begin(), drawn_.end(), [this](const std::string& id) {
         return panel_phase(id) == BlueprintPanelPhase::loading;
     });
+}
+
+bool BlueprintRuntime::waiting_for_sources() const {
+    return page_matches_ && !blueprint_preview_ && page_frame_ && page_frame_->waiting_for_sources(drawn_);
 }
 
 bool BlueprintRuntime::page_covered() const {
@@ -4134,11 +4158,26 @@ const stroke::Controller* BlueprintRuntime::stroke_owner(const caliper_builder::
 }
 #endif
 
+void BlueprintRuntime::note_command_answer(const std::string& panel_id, std::uint64_t command,
+                                           const caliper_builder::CommandResult* answer) {
+    auto lost = ui_states_->asked.answer(command, answer && answer->ok ? std::optional(answer->completed) : std::nullopt);
+    const auto* frame = displayed_frame();
+    if (!lost || !frame) return;
+    for (const auto& [id, value] : frame->states)
+        if (lost->first == AskedValues::state(id))
+            ui_states_->refused_writes[id] = {panel_id, std::move(lost->second), value};
+}
+
+void BlueprintRuntime::frame_includes(std::uint64_t completed) { ui_states_->asked.show(completed); }
+
 void BlueprintRuntime::note_command_result(const std::string& panel_id, const std::string& command,
-                                           const caliper_builder::CommandResult& result, std::uint64_t generation) {
+                                           const caliper_builder::CommandResult& result, std::uint64_t generation,
+                                           bool piece_write) {
     if (generation != ui_states_->blueprint_gen) return;
     if (result.ok) {
-        ui_states_->command_refusals.erase(panel_id);
+        auto& refusals = ui_states_->command_refusals;
+        const auto it = refusals.find(panel_id);
+        if (it != refusals.end() && (!piece_write || it->second.first == command)) refusals.erase(it);
         return;
     }
     if (result.error.code == caliper_codes::kCommandNeedsApproval) return;
@@ -4384,7 +4423,13 @@ void BlueprintRuntime::draw(const ImRect& area, const BlueprintLook& L) {
     ui_states_->pending_picks.clear();
     ui_states_->pending_cursor_writes.clear();
     ui_states_->pending_commands.clear();
+    // A command that no host took asks for nothing.
+    for (const auto& command : ui_states_->control_commands) ui_states_->asked.answer(command.window_command, {});
     ui_states_->control_commands.clear();
+    for (auto it = ui_states_->refused_writes.begin(); it != ui_states_->refused_writes.end();) {
+        const bool drawn = std::exchange(it->second.drawn, false), repeated = std::exchange(it->second.repeated, false);
+        it = drawn && !repeated ? ui_states_->refused_writes.erase(it) : std::next(it);
+    }
     ui_states_->pending_foreign_approvals.clear();
     ui_states_->foreign_approve_rects.clear();
     ui_states_->last_draw_links = DrawLinkEvents{};
@@ -4599,6 +4644,14 @@ void BlueprintRuntime::draw(const ImRect& area, const BlueprintLook& L) {
         }
         return nullptr;
     };
+    // The states of the frame, with the values that this window asked for and that the frame does not include.
+    auto window_states = [&] {
+        if (!instruments.frame) return std::map<std::string, nlohmann::json>{};
+        auto states = instruments.frame->states;
+        for (auto& [id, value] : states)
+            if (const auto* own = ui_states_->asked.asked(AskedValues::state(id))) value = *own;
+        return states;
+    };
     auto make_panel_ui_frame_input = [&](const std::string& panel_id, const blueprint::Program& prog,
                                          const ResolvedUiProgram& resolved, const ImRect& content, bool viewer_only,
                                          const PreparedUi& ui_data, bool title_strip) {
@@ -4612,7 +4665,7 @@ void BlueprintRuntime::draw(const ImRect& area, const BlueprintLook& L) {
             viewer_only, values_, history_, ui_data, hovered,
             &read_key_spaces, ui_states_->key_spaces.global_version,
             ui_states_->key_spaces.next_seq, &ui_states_->key_spaces.panel_selection_space,
-            &prior_implicit_hovers, instruments.frame ? page_frame_ : nullptr);
+            &prior_implicit_hovers, instruments.frame ? page_frame_ : nullptr, window_states());
         input.can_evaluate = ui_states_->can_evaluate;
         input.run_state = ui_states_->run_state;
         input.run = displayed_run;
@@ -4635,10 +4688,38 @@ void BlueprintRuntime::draw(const ImRect& area, const BlueprintLook& L) {
         command.source_panel = panel;
         command.name = name;
         command.args = std::move(args);
+        command.window_command = ++ui_states_->window_commands;
         ui_states_->control_commands.push_back(std::move(command));
+        return ui_states_->window_commands;
     };
+    // The last valid write of a draw counts, and a write of the value that the window has sends no command.
     auto submit_states = [&](const std::string& panel, const auto& writes) {
-        for (const auto& w : writes) submit(panel, "state.set", {{"id", w.id}, {"value", w.value}});
+        std::map<std::string, const caliper_ui::UiStateWrite*> last;
+        for (const auto& w : writes)
+            if (const auto* state = shown.find_state(w.id); state && blueprint::state_value_problem(*state, w.value).empty())
+                last[w.id] = &w;
+        auto& refused = ui_states_->refused_writes;
+        const auto& frame = instruments.frame->states;
+        for (const auto& w : writes) {
+            const auto& id = w.id;
+            if (const auto it = last.find(id); it == last.end() || it->second != &w) continue;
+            const auto type = shown.find_state(id)->type;
+            const auto same = [type](const nlohmann::json& a, const nlohmann::json& b) {
+                return blueprint::same_value(blueprint::state_value_form(type, a), blueprint::state_value_form(type, b));
+            };
+            const auto published = frame.find(id);
+            const nlohmann::json now = published == frame.end() ? nlohmann::json() : published->second;
+            const auto* own = ui_states_->asked.asked(AskedValues::state(id));
+            if (same(own ? *own : now, w.value)) continue;
+            if (const auto it = refused.find(id); it != refused.end()) {
+                it->second.repeated = same(it->second.value, w.value) && same(it->second.frame, now);
+                if (it->second.repeated) continue;
+                refused.erase(it);
+            }
+            auto value = blueprint::state_value_form(type, w.value);
+            const auto command = submit(panel, "state.set", {{"id", id}, {"value", value}});
+            ui_states_->asked.record(AskedValues::state(id), std::move(value), command);
+        }
     };
     auto submit_cursor = [&](const std::string& panel, const auto& writes) {
         for (const auto& w : writes) {
@@ -4678,6 +4759,7 @@ void BlueprintRuntime::draw(const ImRect& area, const BlueprintLook& L) {
         }
         if (!panel_preview && accepted) {
             if (instruments.frame) {
+                for (auto& [id, refused] : ui_states_->refused_writes) refused.drawn |= refused.panel == panel_id;
                 submit_states(panel_id, out.state_writes);
             } else if (values_ != nullptr) {
                 if (apply_ui_state_writes(&shown, out.state_writes, values_, events_) && out_changed)
@@ -5165,9 +5247,10 @@ void BlueprintRuntime::draw(const ImRect& area, const BlueprintLook& L) {
                     if (linked && pen->bindings.programs.at(panel_id) == prog->id) {
                         auto& place = placements[panel_id];
                         place.current = pen->current;
-                        place.intake = [this, pen, stamp = input.states.value("stamp_digit", -1)](
-                                           const auto& frame, auto& result) {
-                            pen->intake(frame, result, stamp, values_);
+                        place.intake = [this, pen, stamp = input.states.value("stamp_digit", -1),
+                                        target = input.states.value("target_class", -1)](const auto& frame, auto& result) {
+                            // A page with no store compares with the value that its window has in this draw.
+                            pen->intake(frame, result, stamp, values_, values_ ? std::nullopt : std::optional(target));
                         };
                         place.controls = [this, pen](auto& frame, const auto* visible) {
                             pen->prepare(frame, true, values_);
@@ -5436,7 +5519,7 @@ void BlueprintRuntime::draw(const ImRect& area, const BlueprintLook& L) {
             const auto* host = ui_panel_host(id);
             return host && host->stopped();
         };
-        if (pen->begin(instruments.sources, (instruments.frame ? nlohmann::json(instruments.frame->states) : ui_states_snapshot(shown, values_)).value("square_size", 6),
+        if (pen->begin(instruments.sources, (instruments.frame ? nlohmann::json(window_states()) : ui_states_snapshot(shown, values_)).value("square_size", 6),
                        ui_states_->can_evaluate, stopped(pen->bindings.pad), stopped(pen->bindings.evidence),
                        ImGui::GetIO().DeltaTime)) {
             for (auto& [id, host] : ui_states_->hosts)
@@ -5738,7 +5821,7 @@ void BlueprintRuntime::draw(const ImRect& area, const BlueprintLook& L) {
             }
         }
         if (ui_states_->can_evaluate) {
-            const auto state = instruments.frame ? nlohmann::json(instruments.frame->states) : ui_states_snapshot(shown, values_);
+            const auto state = instruments.frame ? nlohmann::json(window_states()) : ui_states_snapshot(shown, values_);
             std::vector<caliper_ui::UiStateWrite> status;
             const bool updating = pen->updating() || pen->current != pen->wanted;
             if (state.value("draw_evaluation", "") != pen->work_id())

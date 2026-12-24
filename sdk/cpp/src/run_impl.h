@@ -10,7 +10,9 @@
 #include "scene_packer.h"
 #include "tensor_ops.h"
 
+#include <algorithm>
 #include <atomic>
+#include <cmath>
 #include <cstdint>
 #include <functional>
 #include <map>
@@ -61,6 +63,13 @@ struct ViewRecord {
     std::optional<PreparedSnapshot> latest_audio_snap;
     uint32_t audio_sample_rate = 0;
 };
+
+inline bool rate_limited(const ViewRecord& view, std::optional<double> rate_hz, uint64_t now) {
+    const double rate = rate_hz.value_or(view.rate_hz);
+    if (view.seq == 0 || !(rate > 0.0)) return false;
+    const uint64_t elapsed = now - std::min(now, view.last_emit_ns);
+    return static_cast<double>(elapsed) < std::floor(1e9 / rate);
+}
 
 struct GroupRecord {
     int64_t id = 0;
